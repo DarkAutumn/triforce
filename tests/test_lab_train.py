@@ -290,6 +290,32 @@ def test_route_only_keeps_the_routes_states_and_tracks(tmp_path):
                               for t in tracks)
 
 
+def test_route_only_runs_with_other_seeds_keep_each_others_links(tmp_path):
+    """FableRules82 P2: the link folder ``<tracks_dir>/<route>/<family>`` is shared by every run of the family in a
+    checkout. Two runs with different seed sets each link every track of the route, so neither prunes the other's
+    (the native ``Curriculum::of_seeds`` keeps each task's own); a track that failed or holds no point is no track
+    (``inputs.track_starts`` as the native ``load_tracks``)."""
+    from pathlib import Path
+    from triforce.lab.collect import route_only
+    states = ROOT / 'triforce' / 'states'
+    base = load_specialist('ow-lynel')
+    seeds = sorted(Path(p).stem for p in base.replace(state_routes=['d3first']).resolve_start_states(states))[:2]
+    assert len(seeds) == 2
+    source = tmp_path / 'source'
+    for seed, success in [(seeds[0], True), (seeds[1], True), (seeds[1] + '~bad', False)]:
+        track = source / seed
+        track.mkdir(parents=True)
+        (track / 'trajectory.json').write_text(json.dumps({'success': success, 'start_state': seeds[1] if '~' in seed
+                                                           else seed}))
+        (track / '0000.state').write_bytes(b'')
+    curriculum = {**base.to_dict()['curriculum'], 'enabled': True, 'trajectories': str(source)}
+    out = tmp_path / 'links'
+    for seed in seeds:
+        config = base.replace(curriculum=curriculum, start_states=[seed[len('d3first_'):]])
+        route_only(config, 'd3first', states_dir=states, tracks_dir=out)
+    assert sorted(p.name for p in (out / 'd3first' / 'ow-lynel').iterdir()) == seeds
+
+
 def test_a_rollouts_time_ends_with_its_last_familys_pool(monkeypatch):
     """Perf56 (the review's gap): ``rollout_seconds`` runs from the rollout's start to the end of its last family's
     pool, not to the learner's ``take`` (a learner-bound run waits longer before it takes); ``rollout_family_wait``

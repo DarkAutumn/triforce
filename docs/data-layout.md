@@ -51,13 +51,51 @@ and the store keeps them in `layout.json` for tools that are not Python.
    job that made it, indexed by the run (`triforce store outputs --run FAMILY/RUN`); the act mode is the run's sealed
    default and each team slot's. A tool given a team reads a run's filed evaluations as files of the run (the view).
 4. **A team** names per slot a sealed run, its checkpoint SHA-1, its act mode and whether it has a hit head. Slots:
-   `family` (what `promoted` was), `family@route` (`promoted.<route>`), `family@route:late` (`late.<route>`). A tool
+   `family` (what `promoted` was), `family@route` (`promoted.<route>`), `family@route:late` (`late.<route>`),
+   `family@route[ROOM]` (`room.<route>.<ROOM>`; 2.0.3.0, the owner, Dec 7: a **room slot**, that one room of the family
+   on the route, every step it is played, by a run of its own; `ROOM` in the owner's notation, `7x0d`, `ox1f`, or
+   `7:0x0d`, written `7x0d`). A tool
    plays `--team NAME` (default the current one) or an experiment's override, `--team NAME+zol@d3first=r40-x-s401`
    (`+SLOT=RUN`, repeatable, a later one winning; `RUN` alone is of the slot's family; round 40: `+@GROUP=FAMILY/RUN`
    puts one run in every slot of a teacher's families, `family@route` and `family@route:late` each, `store.groups`;
    a family, run or team name holding `+` cannot be written in a spec and is refused when allocated), and records the
    effective team (name, overrides, content hash, every slot) with its result: a chain's provenance `team`, a run's
    `run.json` and index row. `triforce-lead team new NAME --base TEAM --slot @GROUP=FAMILY/RUN` makes it lasting.
+   **Which slot plays a room:** its room slot, else (before the route's `own_models_until`) its `family@route`, else
+   its `family@route:late` / `family`: room over family over group. No group or family override ever sets a room slot,
+   so a room slot wins **whatever the order written** (`+wallmaster@d3first[7x0d]=gen3-wallmaster/s1+@others=...` and
+   `+@others=...+wallmaster@d3first[7x0d]=gen3-wallmaster/s1` are the same team); between a group and a family slot
+   the later override still wins, as before (Stage85: `+wallmaster@d3first=RUN` before `+@others=` is overwritten).
+   A room slot of a room its family does not play on its route is refused (spec, `team new`, `--checkpoint`, the
+   engine). **A base team's room slot is named again or dropped:** a spec or `team new --slot` that sets the family's
+   slot on that route (its own or a group's) while not naming the room slot is refused, so a new teacher never leaves
+   the room on the old run unseen; `+wallmaster@d3first[7x0d]=-` drops it (the family's slots play the room again).
+   An `eval-chain --checkpoint wallmaster@d3first=X` while the team has that room slot is refused too (X would never
+   play the room): override the room's key as well, or the family (`wallmaster=X` plays all its rooms); `triforce
+   select` from a room-slot room replaces the room's key, and `lab.bench --team` plays an entry in that room by it. The
+   chain records the room's key as the room's `policy` and names it in the provenance, the manifest's `networks` and
+   each replay's META (every decision's policy index); `triforce store teams SPEC` shows it with its step; `run_stats`
+   expects it on its step. **On disk** a room slot's key is written `@wallmaster@d3first[7x0d]` (`read_team` and
+   `create_team` translate): code from before room slots (r42-int and every frozen worktree before it; checked in
+   gen42) splits a slot on its first `@`, finds no family and refuses the team ("bad slot") rather than playing the
+   room with the family's slot;
+   given a spec with a room slot on the command line, old code still ignores it. In a shell, quote a spec holding `[`:
+   `--team '2.0.3.0+wallmaster@d3first[7x0d]=gen3-wallmaster/s1'`.
+   **An override plays a step of the chain or is refused** (Scope88, Dec 7: D9x86's chain from `9_76s_0` named
+   `+patra@d3first=gen3-patra/c1` alone, and every patra room past d3first's `own_models_until`, step 192, was played by
+   the base team's `patra@d3first:late`: the arm was the baseline). Before anything plays, `eval-chain`, `eval-batch`
+   and `triforce select` (`runner.check_scope`, `eval_batch.check_chain_scopes`) refuse an override (`+SLOT=RUN`,
+   `+@GROUP=RUN`, `--checkpoint`) that plays no step from `--from` to `--stop-at` while its family plays there by any
+   slot no override sets (the early part vs `:late`, a room slot vs its family's part), naming both slots and the fix
+   (name `family@route:late` too, or `+@GROUP=`); and one whose family plays no step there at all, unless
+   `--allow-unplayed` says it is meant (a whole team given for a segment). A batch decides per override across its
+   chains: one that plays in a chain naming it passes (`+zol@d3first=RUN` over d3first's segments is the arm in the
+   early ones, zol's baseline in the late ones by design), and its chains skip the check. `lab.bench run` refuses a
+   `--keys`/`--checkpoint` key no manifest entry plays, and `lab.record`/`lab.train` a `--teacher` key that is none of
+   theirs. After the fact `run_stats` expects on each step the slot that plays it (room slot, else `family@route` /
+   `family@route:late`, else the bare family; a family's `--checkpoint` plays its part and room slots) and raises
+   `network-no-decisions` for a slot the spec names that made no decision while slots no override sets played its
+   family.
 5. **Data** is read by name: `train --data harvested=NAME` (default the kind's current snapshot), recorded with the
    run. `eval-chain --harvest` without a folder writes into the job's folder, never into a snapshot; a harvest becomes
    training data only when the lead installs it.
@@ -185,12 +223,12 @@ reads the pins of the checkout `triforce/paths.py` lives in, Rust those of the c
 from. `triforce job doctor` says `store snapshot NAME (pinned by .../triforce/data_pins.yaml: ...)`, a training's
 source line `pinned by triforce/data_pins.yaml`, and its manifest's data record carries `'pinned': true` beside the
 snapshot's name; the test suites' session store links the pinned snapshots beside the current ones. No file, no
-pins: the default. `main` pins `trajectories: 261124-gen2` (the store's current, `261125-all4`, is the fresh
-generation's, without the old `d3first` tracks of the walked doors that main's three-chain states and tasks
-draw); the generation's branch `r40-int` has no pins: it deletes the file in one commit after it merges main, and
-keeps it deleted on every later merge (git keeps a deletion against an unchanged file; when main changes the file,
-the merge stops on a modify/delete conflict, resolved with `git rm triforce/data_pins.yaml`). When a branch catches
-up with the current snapshot it deletes its pin.
+pins: the default. On Nov 25 `main` pinned `trajectories: 261124-gen2` (the store's current then, `261125-all4`, was
+the fresh generation's, without the old `d3first` tracks of the walked doors that main's three-chain states and
+tasks drew), and the generation's branch `r40-int` deleted the file; `main` has had no pins since. 2.0.3.0's branch
+`r42-int` pins its own tracks and demonstrations (Stage78, Dec 4: `261204-gen8`, `261204-gen6`, then the rebuild of
+Dec 5) while the store's current snapshots stay 2.0.2.0's for main. When a branch catches up with the current
+snapshot it deletes its pin.
 
 Every tool that plays or trains says at its start, in one line, which it took and why, and its manifest carries the
 same line (`models.why`; a training's `sources`): `models: store team 2.0.0.13 (--team; sha256 ...)`,
@@ -307,7 +345,8 @@ Two facts frame everything below:
 - **What:** chain handoff states (a family's room entered as the route hands it over, with the hearts and items the
   run brought), the start states a family draws at `harvested_fraction`.
 - **Read by:** the Rust start-state pool of every training env (`crates/env/src/start_states.rs:275-331`,
-  `config.rs:1124-1140`: `<states dir>/harvested/<family>` unless the yaml names `harvested_states`), so by
+  `config.rs:1124-1140`: `<states dir>/harvested/<family>` unless the yaml names `harvested_states`, a path, or
+  `harvested_snapshot`, a store snapshot's name: `<store>/data/harvested/<name>/<family>`, 2.0.3.0), so by
   `triforce train` (`train.py:609`) **and by the lab's trainings** (`triforce/lab/collect.py:207`, its own
   `TrainTask`); `train.py:574-588` records the source in `run.json` `harvested`; `GameData::drawn_namespaces`
   (`config.rs:1477-1479`).
@@ -327,6 +366,13 @@ Two facts frame everything below:
   it stands (exit 1 on an invalid state); a training reset refuses a harvested start off the route's progress
   (`zelda::objectives::start_on_route`) and a chain's harvest writes none. Run it on a snapshot before it is set
   current and before a retrain.
+- **What made it (2.0.3.0):** a harvest of `python -m triforce.arrivals harvest --model NAME` (a model's whole-game
+  arrivals, from its replays) has `harvest.json` at its root, beside the family folders: the model, the games, the
+  code, the doors with their counts, and the route's steps, the walk and the state format its states were last
+  validated against. `python -m triforce.arrivals check DIR` reads it, and a training whose task names the model
+  (`arrivals_from`) or a chain started `--arrivals` refuses a folder of another model or route, or one validated
+  against another route, walk or format (`arrivals validate DIR` checks every state again). A chain's own
+  `--harvest` and the snapshots made before write none: what made them is still unrecorded.
 - **Nature:** shared data set. **Backup:** none for main's folder (783M); a removed worktree's harvests are under
   `/backup/triforce/worktree-data/<date>_<branch>/`.
 

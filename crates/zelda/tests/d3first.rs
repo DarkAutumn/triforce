@@ -62,7 +62,7 @@ fn pieces(levels: &[u8]) -> u8 {
 fn the_route_runs_from_the_start_to_the_end_of_the_game() {
     let map = map();
     let steps = steps(&map);
-    assert_eq!(steps.len(), 292);
+    assert_eq!(steps.len(), 275, "2.0.3.0: 292 less 0x47's six steps and the red ring's eleven");
     let (first, last) = (&steps[0], steps.last().unwrap());
     assert_eq!((first.level, first.room, first.entry.as_str(), first.exit.as_str()), (0, 0x77, "start", "cave"));
     assert_eq!((last.level, last.room, last.exit.as_str()), (9, 0x32, "end"));
@@ -72,14 +72,15 @@ fn the_route_runs_from_the_start_to_the_end_of_the_game() {
     let stretches: Vec<&str> = map.stretches[ROUTE].iter().map(|s| s.name.as_str()).collect();
     assert_eq!(
         stretches,
-        ["d4-island", "ring-07", "patra-61", "arrow-20", "arrow-20n", "patra-61n"],
-        "the blocks' and 9x61's own (round 44: the block clip past the Patra, both ways)"
+        ["d4-island", "patra-61", "arrow-20", "arrow-20n", "patra-61n"],
+        "the blocks' and 9x61's own (round 44: the block clip past the Patra, both ways); no `ring-07` (2.0.3.0)"
     );
 }
 
 /// The wood sword until the grave's magic sword, the items and pieces in the route's order, and the heart containers
 /// the owner's list gives: 3, +1 for each of Dungeons 3, 4, 1, the heart rock, Dungeons 2, 5, 7, the ladder heart, the
-/// raft heart (12 at the sword), Dungeons 6, 8 and 0x47's.
+/// raft heart (12 at the sword), Dungeons 6 and 8: 14 into Level 9 and to the end (2.0.3.0, the owner, Dec 3: 0x47's
+/// heart is left, and the red ring with its stretch of Level 9).
 #[test]
 fn link_holds_the_routes_things_at_each_dungeons_entrance() {
     let map = map();
@@ -103,7 +104,7 @@ fn link_holds_the_routes_things_at_each_dungeons_entrance() {
         (7, Wood, 9, &[1, 2, 3, 4, 5], &["bow", "raft", "ladder", "recorder"]),
         (6, Magic, 12, &[1, 2, 3, 4, 5, 7], &["bow", "raft", "ladder", "recorder"]),
         (8, Magic, 13, &[1, 2, 3, 4, 5, 6, 7], &["bow", "raft", "ladder", "recorder"]),
-        (9, Magic, 15, &[1, 2, 3, 4, 5, 6, 7, 8], &["bow", "raft", "ladder", "recorder"]),
+        (9, Magic, 14, &[1, 2, 3, 4, 5, 6, 7, 8], &["bow", "raft", "ladder", "recorder"]),
     ];
     for (level, sword, containers, levels, items) in want {
         let i = entrance(level);
@@ -114,17 +115,22 @@ fn link_holds_the_routes_things_at_each_dungeons_entrance() {
             "Dungeon {level}'s entrance, step {i}"
         );
     }
-    assert_eq!(hearts(&map, steps, steps.len()), 15);
+    assert_eq!(hearts(&map, steps, steps.len()), 14);
     let rock = index(steps, 0, 0x2c, "cave", "E");
     let raft_heart = index(steps, 0, 0x2f, "cave", "S");
     let ladder_heart = index(steps, 0, 0x5f, "E", "N");
-    let tree_heart = index(steps, 0, 0x47, "cave", "E");
     assert_eq!(
-        [rock, ladder_heart + 1, raft_heart, tree_heart].map(|i| hearts(&map, steps, i)),
-        [7, 11, 12, 15],
-        "the heart rock, the ladder heart, the raft heart, 0x47's"
+        [rock, ladder_heart + 1, raft_heart].map(|i| hearts(&map, steps, i)),
+        [7, 11, 12],
+        "the heart rock, the ladder heart, the raft heart"
     );
-    assert!(!progress[entrance(9)].silver_arrow && progress[steps.len() - 1].ring && progress[steps.len() - 1].silver_arrow);
+    // 0x47 is crossed once, W -> E on the way from Level 4 to Level 1; its cave (the heart) is no step.
+    let tree: Vec<(&str, &str, bool)> =
+        steps.iter().filter(|s| (s.level, s.room) == (0, 0x47)).map(|s| (s.entry.as_str(), s.exit.as_str(), s.in_cave)).collect();
+    assert_eq!(tree, [("W", "E", false)]);
+    let last = &progress[steps.len() - 1];
+    assert!(!progress[entrance(9)].silver_arrow && last.silver_arrow);
+    assert!(progress.iter().all(|p| !p.ring), "no step holds the red ring");
 }
 
 /// The five warps (round 36, `scripts/experiments/r36_recorder_search.py`): out of Level 5 (index 0, pieces 1-5) two

@@ -1,28 +1,409 @@
-//! Look-ahead predictions and their discounting (`Prediction`, `FutureCreditLedger`).
+//! Look-ahead predictions and their settlement (`Prediction`, `FutureCreditLedger`, `Settlement`), and who dealt each
+//! monster's drop, frame by frame (`HitFrame`, `FrameLog`).
+//!
+//! A weapon's look-ahead (`crate::change::Change::predict`) credits its firing step with the hits it will land. The
+//! ledger keeps what is still to land so the landing is not credited again, and settles each prediction when its
+//! weapon ends. 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends"; Bombs68,
+//! `~/zelda/2.0.3.0-bomb-lookahead.md` §5):
+//!
+//! - **Own hits only.** A prediction is consumed only by drops its own weapon makes: on the frame of the drop, the
+//!   weapon's hitting state overlapped the monster by the game's own test (asm:Collision_CheckMonsterVsWeaponsAndLink
+//!   and the per-weapon tests it calls; [`HitFrame`]). The executor logs every real frame's drops
+//!   (`crate::executor::Machine::step`), the look-ahead its own.
+//! - **Settled when the weapon ends**, or the room is left, or Link dies, or [`PREDICTION_EXPIRY_FRAMES`] played frames
+//!   on (the item sub-screen's left out: `Change::frames`; until 2.0.2.0 200 frames of the session's clock, sub-screen
+//!   included, so a landing after two sub-screen trips was paid twice). A [`Settlement`] names what never landed; the
+//!   critic takes back what the firing step was paid for it (`env::critic`).
+//! - **A death into the dead dummy is a kill** ([`HitFrame::log`]): a monster whose slot turns into type `$5D` on a
+//!   frame died on it, by the weapons that touched it (Audit79, Dec 5: until then read as a slot emptied by no weapon,
+//!   so only the last Manhandla hand was ever credited).
+//! - **Bombs** ([`is_bomb`]): another weapon's hit on a pending bomb's target is held ([`Prediction::held`]) until the
+//!   blast resolves: paid on the step the bomb lands on that target, dropped if the bomb's hit there never lands (the
+//!   swing spoiled it: its flash timer, `ObjInvincibilityTimer`, lets no weapon test the monster, asm:Shove_Begin). A
+//!   target another weapon kills first is paid to that step, and the bomb's credit for it is taken back without the
+//!   spoil penalty ([`Prediction::killed_first`]).
+//! - **A monster a credited hit brought to 0 HP without killing it** (Manhandla's base, which takes hits but can't die,
+//!   asm:Manhandla_CheckCollisions) is credited nothing when it dies (until 2.0.2.0 such a death counted 1, paid to the
+//!   next bomb laid).
 
-/// Predictions older than this many frames are discarded.
-pub const PREDICTION_EXPIRY_FRAMES: u64 = 200;
+use crate::bombs::BombTarget;
+use crate::drops::DEAD_DUMMY;
+use crate::enums::AnimationKind;
+use crate::game::GameView;
+use crate::tables;
 
-/// Effects one look-ahead predicted.
+/// A prediction its weapon's end has not settled is settled after this many played frames (`Change::frames`, the item
+/// sub-screen's left out): no look-ahead sees further ([`crate::change::LOOK_AHEAD_MAX_FRAMES`]).
+pub const PREDICTION_EXPIRY_FRAMES: u64 = crate::change::LOOK_AHEAD_MAX_FRAMES as u64;
+
+/// Link's weapon object slots (asm:Collision_CheckMonsterVsWeaponsAndLink tests them boomerang, shot, bombs, sword,
+/// arrow): the sword `$0D`, the sword or magic shot `$0E`, the boomerang `$0F`,
+/// bombs or fires `$10` and `$11`, the arrow or the rod `$12`.
+pub const SWORD: u8 = 0x0D;
+pub const SHOT: u8 = 0x0E;
+pub const BOOMERANG: u8 = 0x0F;
+pub const BOMB_1: u8 = 0x10;
+pub const BOMB_2: u8 = 0x11;
+pub const ARROW: u8 = 0x12;
+const WEAPON_SLOTS: usize = (ARROW - SWORD + 1) as usize;
+
+/// The bit of weapon object slot `slot` in [`FrameHit::weapons`] and [`FrameLog::ended`].
+pub const fn weapon_bit(slot: u8) -> u8 {
+    1 << (slot - SWORD)
+}
+
+/// A swing: the sword, a shot, an arrow or the rod. Its hit on a pending bomb's target is held for the blast.
+const SWING_BITS: u8 = weapon_bit(SWORD) | weapon_bit(SHOT) | weapon_bit(ARROW);
+
+/// The slot a look-ahead weapon lives in: its prediction ends when that slot does.
+pub fn weapon_slot(kind: AnimationKind) -> u8 {
+    match kind {
+        AnimationKind::Beams | AnimationKind::Magic => SHOT,
+        AnimationKind::Bomb1 | AnimationKind::Flame1 => BOMB_1,
+        AnimationKind::Bomb2 | AnimationKind::Flame2 => BOMB_2,
+        AnimationKind::Arrow => ARROW,
+        AnimationKind::Boomerang | AnimationKind::Bait => BOOMERANG,
+    }
+}
+
+/// The slots whose hits are a look-ahead weapon's own: its slot, and for the rod's magic shot the fire the book makes
+/// of it in `$10` (asm:SwordShot_CheckMonsterCollision).
+pub fn weapon_bits(kind: AnimationKind) -> u8 {
+    match kind {
+        AnimationKind::Magic => weapon_bit(SHOT) | weapon_bit(BOMB_1),
+        kind => weapon_bit(weapon_slot(kind)),
+    }
+}
+
+pub fn is_bomb(kind: AnimationKind) -> bool {
+    matches!(kind, AnimationKind::Bomb1 | AnimationKind::Bomb2)
+}
+
+/// asm:ObjAttr: bit `$20` no weapon touches the object, bit `$40` half width for collisions (asm:Obj_GetMiddle).
+const OBJ_ATTR: usize = 0x4BF;
+const OBJ_STATE: usize = tables::OBJ_STATUS.0;
+/// Slots 1-11 are monsters, items and shots (0 is Link).
+const OBJECT_SLOTS: usize = 0xC;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Monster {
+    kind: u8,
+    metastate: u8,
+    hp: u8,
+    x: u8,
+    y: u8,
+    attr: u8,
+    stun: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Weapon {
+    state: u8,
+    x: u8,
+    y: u8,
+}
+
+/// |a − b| as the game takes it: the 8-bit difference as a signed byte (asm:Collision_TestPointsWithThresholds).
+fn distance(a: u8, b: u8) -> u8 {
+    (a.wrapping_sub(b) as i8).unsigned_abs()
+}
+
+fn near(a: (u8, u8), b: (u8, u8), (dx, dy): (u8, u8)) -> bool {
+    distance(a.0, b.0) < dx && distance(a.1, b.1) < dy
+}
+
+/// What one frame's collision tests read: each object slot's monster and each weapon slot, and Link's facing (the
+/// thin weapons' hit point turns with it, asm:Collision_CheckThinWeaponVsMonster_Thresholds). Small and `Copy`: read
+/// before and after every frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HitFrame {
+    monsters: [Monster; OBJECT_SLOTS],
+    weapons: [Weapon; WEAPON_SLOTS],
+    link_direction: u8,
+}
+
+impl HitFrame {
+    /// Reads CPU RAM (`ram[..0x800]`).
+    pub fn read(ram: &[u8]) -> HitFrame {
+        let mut frame = HitFrame { link_direction: ram[tables::OBJ_DIRECTION.0], ..HitFrame::default() };
+        for (slot, m) in frame.monsters.iter_mut().enumerate().skip(1) {
+            *m = Monster {
+                kind: ram[tables::OBJ_ID.0 + slot],
+                metastate: ram[tables::OBJ_SPAWN_STATE.0 + slot],
+                hp: ram[tables::OBJ_HEALTH.0 + slot],
+                x: ram[tables::OBJ_POS_X.0 + slot],
+                y: ram[tables::OBJ_POS_Y.0 + slot],
+                attr: ram[OBJ_ATTR + slot],
+                stun: ram[tables::OBJ_STUN_TIMER.0 + slot],
+            };
+        }
+        for (i, w) in frame.weapons.iter_mut().enumerate() {
+            let slot = usize::from(SWORD) + i;
+            *w = Weapon { state: ram[OBJ_STATE + slot], x: ram[tables::OBJ_POS_X.0 + slot], y: ram[tables::OBJ_POS_Y.0 + slot] };
+        }
+        frame
+    }
+
+    /// Weapon slot `slot` in this frame's state overlaps `m` by its own test (asm:Collision_CheckMonsterVsWeaponsAndLink:
+    /// the monster's middle, asm:Obj_GetMiddle, against the weapon's hit point): the sword fully out (state 2) and the
+    /// rod by the stab box, `$0C` across Link's facing and `$10` along it; the shot `$0C` and the arrow `$0B` from the
+    /// thin weapons' point; the boomerang `$0A` from (X+4, Y+8); a bomb only in its blast (state `$13`) `$18`, a fire
+    /// `$0E` from (X+8, Y+8). No weapon touches an object with attribute `$20` (the big Digdogger).
+    fn touches(&self, slot: u8, m: &Monster) -> bool {
+        let w = self.weapons[usize::from(slot - SWORD)];
+        if w.state == 0 || m.attr & 0x20 != 0 {
+            return false;
+        }
+        let middle = (m.x.wrapping_add(if m.attr & 0x40 != 0 { 4 } else { 8 }), m.y.wrapping_add(8));
+        let vertical = self.link_direction & 0x0C != 0;
+        let thin = |reach: (u8, u8)| {
+            let point = if vertical {
+                (w.x.wrapping_add(6), w.y.wrapping_add(8))
+            } else {
+                (w.x.wrapping_add(8), w.y.wrapping_add(6))
+            };
+            near(middle, point, reach)
+        };
+        let stab = || thin(if vertical { (0x0C, 0x10) } else { (0x10, 0x0C) });
+        let centre = (w.x.wrapping_add(8), w.y.wrapping_add(8));
+        match slot {
+            SWORD => w.state == 2 && stab(),
+            SHOT => thin((0x0C, 0x0C)),
+            BOOMERANG => w.state & 0x80 == 0 && near(middle, (w.x.wrapping_add(4), w.y.wrapping_add(8)), (0x0A, 0x0A)),
+            BOMB_1 | BOMB_2 => match w.state {
+                0x13 => near(middle, centre, (0x18, 0x18)),
+                s if s >= 0x20 => near(middle, centre, (0x0E, 0x0E)),
+                _ => false,
+            },
+            ARROW if w.state >= 0x30 => stab(),
+            ARROW => thin((0x0B, 0x0B)),
+            _ => false,
+        }
+    }
+
+    /// Logs the monsters' drops, deaths and boomerang stuns from this frame to `after` (one frame on, the `frame`th),
+    /// each with the weapons that touched it on either frame, and the weapon slots that emptied.
+    pub fn log(&self, after: &HitFrame, frame: u64, log: &mut FrameLog) {
+        for (i, (b, a)) in self.weapons.iter().zip(&after.weapons).enumerate() {
+            if b.state != 0 && a.state == 0 {
+                log.ended |= 1 << i;
+            }
+        }
+        for slot in 1..OBJECT_SLOTS {
+            let (b, a) = (&self.monsters[slot], &after.monsters[slot]);
+            // A dead dummy died already: its death was logged on the frame its slot turned into one.
+            if b.kind == 0 || b.metastate != 0 || b.kind == DEAD_DUMMY {
+                continue;
+            }
+            let hp = |m: &Monster| i32::from(m.hp >> 4);
+            let splits = matches!(b.kind, crate::enums::enemy::VIRE | crate::enums::enemy::ZOL);
+            let (damage, killed, stunned, by_weapon, split) = if a.kind == DEAD_DUMMY {
+                // Died into the dead dummy (`$5D`: no kill counted, no drop) on this frame, by the weapons that touched
+                // it: a Manhandla hand not the last (asm:Manhandla_CheckCollisions@MakeDeadDummy) and the base with the
+                // last one, a Patra eye (asm:Patra_UpdateChild), an Armos (asm:Armos_DrawAndCheckCollisions), a guard
+                // fire (asm:GuardFire_Update), the tail a Moldorm or Lanmola loses for the segment hit, moved onto it
+                // while the hit one revives (asm:Moldorm_Update, asm:Lanmola_Update).
+                (hp(b).max(1), true, false, true, false)
+            } else if a.kind != b.kind {
+                // Emptied or replaced, not killed by a weapon (a kill starts the death sparkle first): the split, a
+                // dive, a despawn. Credited as `crate::change` credits it, to no weapon. A Vire or a Zol that goes so
+                // split (asm:Vire_Update@SplitUp, asm:Zol_State2Split): its slot freed, its children made; no death.
+                (hp(b).max(1), !splits, false, false, splits)
+            } else {
+                let lost = hp(b) - hp(a);
+                let killed = a.metastate >= 0x10;
+                let damage = if lost > 0 { lost } else if killed { hp(b).max(1) } else { 0 };
+                (damage, killed, a.stun > b.stun, true, false)
+            };
+            if damage == 0 && !killed && !stunned {
+                continue;
+            }
+            let mut weapons = 0;
+            if by_weapon {
+                for w in SWORD..=ARROW {
+                    if self.touches(w, b) || self.touches(w, a) || after.touches(w, a) || after.touches(w, b) {
+                        weapons |= weapon_bit(w);
+                    }
+                }
+            }
+            // A stun is the boomerang's (asm:Boomerang_CheckMonsterCollision); a timer rising otherwise is no stun.
+            let stunned = stunned && weapons & weapon_bit(BOOMERANG) != 0;
+            if damage == 0 && !killed && !stunned {
+                continue;
+            }
+            // A bomb's blast (state `$13`) rather than a fire in the same slots ($20 and up).
+            let blast = [BOMB_1, BOMB_2].into_iter().any(|w| {
+                let i = usize::from(w - SWORD);
+                weapons & weapon_bit(w) != 0 && (self.weapons[i].state == 0x13 || after.weapons[i].state == 0x13)
+            });
+            log.hits.push(FrameHit { frame, slot: slot as u8, damage, killed, stunned, weapons, blast, split });
+        }
+    }
+}
+
+/// One monster's drop on one frame ([`HitFrame::log`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameHit {
+    pub frame: u64,
+    pub slot: u8,
+    /// HP lost (a death: what it had left, 1 at 0 HP), as `crate::change` observes it.
+    pub damage: i32,
+    pub killed: bool,
+    /// The boomerang stunned it.
+    pub stunned: bool,
+    /// The weapon slots that touched it ([`weapon_bit`]); 0: no weapon (a slot emptied).
+    pub weapons: u8,
+    /// A bomb's blast touched it (FableReward82 P3: a blast hit the look-ahead did not predict is still a bomb's, in
+    /// the NSU Room's Keese and Manhandla's hands, `env::critic`).
+    pub blast: bool,
+    /// A Vire or a Zol split on this frame into its Red Keese or Gels (2.0.3.0, the owner, Dec 5: "the split pays
+    /// nothing"): no kill, and no hit `crate::change` credits; `damage` is the HP it had left. What was still to land on
+    /// it is dropped ([`FutureCreditLedger::discount`]).
+    pub split: bool,
+}
+
+/// The drops of the frames of one step, in frame order, and the weapon slots that emptied in them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FrameLog {
+    pub hits: Vec<FrameHit>,
+    pub ended: u8,
+}
+
+impl FrameLog {
+    pub fn clear(&mut self) {
+        self.hits.clear();
+        self.ended = 0;
+    }
+
+    /// The Vires and Zols that split in these frames ([`FrameHit::split`]): (slot, the HP it had left).
+    pub fn splits(&self) -> Vec<(u8, i32)> {
+        self.hits.iter().filter(|h| h.split).map(|h| (h.slot, h.damage)).collect()
+    }
+}
+
+/// Effects one look-ahead predicted, and how far they landed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prediction {
+    /// Unique in the ledger, set when it is recorded ([`FutureCreditLedger::add_prediction`]): the critic's price of
+    /// it is kept under this id until it is settled.
+    pub id: u64,
+    /// The ledger's played frames when it was recorded ([`FutureCreditLedger::played`]).
     pub frame: u64,
-    /// (slot, damage) in insertion order.
+    /// (slot, damage) credited and not landed yet, in insertion order.
     pub enemy_hits: Vec<(u8, i32)>,
     pub enemy_stuns: Vec<u8>,
     pub items: Vec<i16>,
-    /// The weapon whose look-ahead made it: its unconsumed entries go when that weapon is seen inactive again.
-    pub weapon: Option<crate::enums::AnimationKind>,
+    /// The weapon whose look-ahead made it: it is settled when that weapon ends.
+    pub weapon: Option<AnimationKind>,
+    /// What the firing step was credited (fixed): hits, stuns, and the monsters the hits kill.
+    pub credited: Vec<(u8, i32)>,
+    pub credited_stuns: Vec<u8>,
+    pub kills: Vec<u8>,
+    /// Credited slots its own weapon landed on.
+    pub landed: Vec<u8>,
+    /// A bomb's: (slot, damage) of other weapons' swings on its pending targets, held for the blast.
+    pub held: Vec<(u8, i32)>,
+    /// A bomb's: targets another weapon killed before its blast reached them.
+    pub killed_first: Vec<u8>,
+    /// A bomb's: the shut bomb wall or rock wall it lay in reach of when laid (`crate::bombs::wall_in_reach`).
+    pub wall: Option<BombTarget>,
 }
 
 impl Prediction {
     pub fn is_empty(&self) -> bool {
         self.enemy_hits.is_empty() && self.enemy_stuns.is_empty() && self.items.is_empty()
     }
+
+    pub fn is_bomb(&self) -> bool {
+        self.weapon.is_some_and(is_bomb)
+    }
+
+    /// A drop by these weapon slots is this prediction's own.
+    fn owns(&self, weapons: u8) -> bool {
+        self.weapon.is_some_and(|w| weapon_bits(w) & weapons != 0)
+    }
+
+    fn pending(&self, slot: u8) -> i32 {
+        self.enemy_hits.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d)
+    }
+
+    fn drop_pending(&mut self, slot: u8) {
+        self.enemy_hits.retain(|(s, _)| *s != slot);
+    }
+
+    fn take_held(&mut self, slot: u8) -> i32 {
+        let held = self.pending_held(slot);
+        self.held.retain(|(s, _)| *s != slot);
+        held
+    }
+
+    fn pending_held(&self, slot: u8) -> i32 {
+        self.held.iter().filter(|(s, _)| *s == slot).map(|(_, d)| d).sum()
+    }
+}
+
+/// A prediction settled: its weapon ended, the room was left, Link died or it expired. What the critic takes back and
+/// charges (`env::critic`, `penalty-unlanded-credit`, `penalty-bomb-spoiled`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Settlement {
+    pub id: u64,
+    pub weapon: Option<AnimationKind>,
+    /// What its firing step was credited.
+    pub credited: Vec<(u8, i32)>,
+    pub credited_stuns: Vec<u8>,
+    /// Credited slots its weapon never landed on, and predicted stuns that never happened.
+    pub unlanded: Vec<u8>,
+    pub unlanded_stuns: Vec<u8>,
+    /// A bomb's targets another weapon killed first.
+    pub killed_first: Vec<u8>,
+    /// Settled because Link left the room (or a maze loop scrolled it in again) or died before its weapon ended:
+    /// what it didn't land never will ([`FutureCreditLedger::cut_short`]).
+    pub cut_short: bool,
+    /// A bomb laid in reach of a shut wall that stands open now ([`Prediction::wall`]).
+    pub opened_wall: bool,
+}
+
+impl Settlement {
+    pub fn is_bomb(&self) -> bool {
+        self.weapon.is_some_and(is_bomb)
+    }
+
+    /// Something credited didn't land.
+    pub fn any_unlanded(&self) -> bool {
+        !self.unlanded.is_empty() || !self.unlanded_stuns.is_empty()
+    }
+
+    /// Nothing credited landed.
+    pub fn landed_nothing(&self) -> bool {
+        self.unlanded.len() == self.credited.len() && self.unlanded_stuns.len() == self.credited_stuns.len()
+    }
+
+    /// A bomb whose own predicted hit didn't land on a target that lived through its blast (a swing's flash timer,
+    /// a shove out of the blast, a target that went elsewhere): the owner's "bombs missing when they should hit should
+    /// be a penalty overall". Not when another weapon killed that target first, nor when it was cut short.
+    pub fn spoiled(&self) -> bool {
+        self.is_bomb() && !self.cut_short && self.unlanded.iter().any(|s| !self.killed_first.contains(s))
+    }
+}
+
+/// Subtracts up to `dmg` from `slot` of an insertion-ordered (slot, damage) map; returns what it took.
+pub fn take_hit(hits: &mut Vec<(u8, i32)>, slot: u8, dmg: i32) -> i32 {
+    let Some(i) = hits.iter().position(|(s, _)| *s == slot) else {
+        return 0;
+    };
+    let taken = dmg.min(hits[i].1).max(0);
+    hits[i].1 -= taken;
+    if hits[i].1 <= 0 {
+        hits.remove(i);
+    }
+    taken
 }
 
 /// Adds `dmg` to `slot` of an insertion-ordered (slot, damage) map.
 pub fn add_hit(hits: &mut Vec<(u8, i32)>, slot: u8, dmg: i32) {
+    if dmg <= 0 {
+        return;
+    }
     match hits.iter_mut().find(|(s, _)| *s == slot) {
         Some((_, d)) => *d += dmg,
         None => hits.push((slot, dmg)),
@@ -39,59 +420,146 @@ fn remove_first<T: PartialEq>(v: &mut Vec<T>, x: &T) -> bool {
     }
 }
 
-/// Predicted effects not yet observed, so they aren't rewarded twice.
+/// Predicted effects not yet observed, so they aren't rewarded twice, and their settlement.
 #[derive(Clone, Debug, Default)]
 pub struct FutureCreditLedger {
     predictions: Vec<Prediction>,
+    next_id: u64,
+    /// Played frames (`Change::frames` of every step in a room): the expiry's clock.
+    played: u64,
+    /// (slot, type) of monsters a hit brought to 0 HP without killing them (Manhandla's base): their death is
+    /// credited nothing.
+    zeroed: Vec<(u8, u8)>,
 }
 
 impl FutureCreditLedger {
+    /// Forgets every prediction unsettled (a load: the critic starts over too). Ids keep counting.
     pub fn clear(&mut self) {
         self.predictions.clear();
+        self.zeroed.clear();
     }
 
     pub fn predictions(&self) -> &[Prediction] {
         &self.predictions
     }
 
-    pub fn add_prediction(&mut self, prediction: Prediction) {
-        if !prediction.is_empty() {
-            self.predictions.push(prediction);
+    pub fn played(&self) -> u64 {
+        self.played
+    }
+
+    /// Records a non-empty prediction: its id and its frame are set here, its credit fixed. Returns it as recorded.
+    pub fn add_prediction(&mut self, mut prediction: Prediction) -> Option<&Prediction> {
+        if prediction.is_empty() {
+            return None;
+        }
+        self.next_id += 1;
+        prediction.id = self.next_id;
+        prediction.frame = self.played;
+        prediction.credited = prediction.enemy_hits.clone();
+        prediction.credited_stuns = prediction.enemy_stuns.clone();
+        self.predictions.push(prediction);
+        self.predictions.last()
+    }
+
+    /// `slot` holds the monster of type `kind` a hit brought to 0 HP without killing it.
+    pub fn is_zeroed(&self, slot: u8, kind: u8) -> bool {
+        self.zeroed.contains(&(slot, kind))
+    }
+
+    /// Follows the monsters at 0 HP from `prev` to `curr` (one step in a room): a monster still alive at 0 HP that
+    /// had more is zeroed until its slot holds another or it dies.
+    pub fn follow_zeroed(&mut self, prev: &GameView, curr: &GameView) {
+        self.zeroed.retain(|&(slot, kind)| curr.enemy_by_index(slot).is_some_and(|e| e.id == kind && !e.is_dying()));
+        for e in curr.enemies.iter().filter(|e| e.health == 0 && !e.is_dying()) {
+            let hit = prev.enemy_by_index(e.index).is_some_and(|p| p.id == e.id && p.health > 0);
+            if hit && !self.is_zeroed(e.index, e.id) {
+                self.zeroed.push((e.index, e.id));
+            }
         }
     }
 
-    /// Subtracts already-predicted effects from this step's observations (in place); drops expired and consumed
-    /// predictions.
+    /// One step in a room of `frames` played frames whose drops `log` logged frame by frame (empty: not logged, then
+    /// every observed hit is anyone's, as before 2.0.3.0): takes what earlier predictions credited out of the step's
+    /// credit (`enemies_hit`, `enemies_stunned`, `items_gained`, the step's observations on entry).
+    ///
+    /// A drop by a prediction's own weapon lands it (a kill lands it whole) and pays the swings held on that target;
+    /// another swing's drop on a pending bomb's target is held off the step's credit; another weapon's kill of it is
+    /// the step's, and the bomb's credit for it is left to be taken back. A Vire or a Zol that split ([`FrameHit::split`])
+    /// is no target any more: what was still to land on it never will (the split one flies off untested,
+    /// asm:Vire_CheckCollisions, and its slot may hold a child next), and the swings held for a bomb there are dropped:
+    /// the swing spoiled the bomb. An observed hit the log doesn't account for (Gleeok's heads share one HP byte outside
+    /// the object slots) lands any prediction on its slot.
     pub fn discount(
         &mut self,
-        current_frame: u64,
+        frames: u32,
+        log: &FrameLog,
         enemies_hit: &mut Vec<(u8, i32)>,
         enemies_stunned: &mut Vec<u8>,
         items_gained: &mut Vec<i16>,
     ) {
-        self.predictions
-            .retain(|p| current_frame.saturating_sub(p.frame) < PREDICTION_EXPIRY_FRAMES);
-        for pred in &mut self.predictions {
-            let slots: Vec<u8> = pred.enemy_hits.iter().map(|(s, _)| *s).collect();
-            for slot in slots {
-                let Some(ai) = enemies_hit.iter().position(|(s, _)| *s == slot) else {
-                    continue;
-                };
-                let pi = pred
-                    .enemy_hits
-                    .iter()
-                    .position(|(s, _)| *s == slot)
-                    .unwrap();
-                let subtract = enemies_hit[ai].1.min(pred.enemy_hits[pi].1);
-                enemies_hit[ai].1 -= subtract;
-                pred.enemy_hits[pi].1 -= subtract;
-                if enemies_hit[ai].1 <= 0 {
-                    enemies_hit.remove(ai);
+        self.played += u64::from(frames);
+        let observed = enemies_hit.clone();
+        let mut logged: Vec<(u8, i32)> = Vec::new();
+        for h in log.hits.iter().filter(|h| h.damage > 0 || h.killed) {
+            if h.split {
+                for p in &mut self.predictions {
+                    p.drop_pending(h.slot);
+                    p.take_held(h.slot);
                 }
-                if pred.enemy_hits[pi].1 <= 0 {
-                    pred.enemy_hits.remove(pi);
+                continue;
+            }
+            add_hit(&mut logged, h.slot, h.damage);
+            let mut left = h.damage;
+            for p in self.predictions.iter_mut().filter(|p| p.owns(h.weapons)) {
+                let pending = p.pending(h.slot);
+                if pending == 0 {
+                    continue;
+                }
+                let credit = if h.killed { pending } else { pending.min(left) };
+                let dealt = credit.min(left);
+                take_hit(&mut p.enemy_hits, h.slot, credit);
+                if !p.landed.contains(&h.slot) {
+                    p.landed.push(h.slot);
+                }
+                // Paid at the firing step. The swings held on this target are paid now, less what the firing step
+                // was credited beyond what the weapon dealt (the swing took that HP first).
+                take_hit(enemies_hit, h.slot, dealt);
+                left -= dealt;
+                add_hit(enemies_hit, h.slot, p.take_held(h.slot) - (credit - dealt));
+            }
+            if left <= 0 && !h.killed {
+                continue;
+            }
+            let Some(p) = self.predictions.iter_mut().find(|p| p.is_bomb() && !p.owns(h.weapons) && p.pending(h.slot) > 0)
+            else {
+                continue;
+            };
+            if h.killed {
+                p.drop_pending(h.slot);
+                p.killed_first.push(h.slot);
+                add_hit(enemies_hit, h.slot, p.take_held(h.slot));
+            } else if h.weapons & SWING_BITS != 0 {
+                let held = take_hit(enemies_hit, h.slot, left);
+                add_hit(&mut p.held, h.slot, held);
+            }
+        }
+        for (slot, dmg) in observed {
+            let mut left = dmg - logged.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d);
+            for p in &mut self.predictions {
+                if left <= 0 {
+                    break;
+                }
+                let taken = take_hit(&mut p.enemy_hits, slot, left);
+                if taken > 0 {
+                    take_hit(enemies_hit, slot, taken);
+                    left -= taken;
+                    if !p.landed.contains(&slot) {
+                        p.landed.push(slot);
+                    }
                 }
             }
+        }
+        for pred in &mut self.predictions {
             for slot in pred.enemy_stuns.clone() {
                 if remove_first(enemies_stunned, &slot) {
                     remove_first(&mut pred.enemy_stuns, &slot);
@@ -103,13 +571,50 @@ impl FutureCreditLedger {
                 }
             }
         }
-        self.predictions.retain(|p| !p.is_empty());
     }
 
-    /// Drops what weapons that have finished still had pending (`finished(weapon)`): such a prediction named a hit
-    /// that didn't land as predicted (another slot was hit, or nothing), and must not swallow a later real hit.
-    pub fn drop_finished(&mut self, finished: impl Fn(crate::enums::AnimationKind) -> bool) {
-        self.predictions.retain(|p| p.weapon.is_none_or(|w| !finished(w)));
+    /// Settles every prediction whose weapon ended (`ended(weapon)`), that expired, or that has nothing left to land
+    /// or hold, in `state`'s room.
+    pub fn settle(&mut self, ended: impl Fn(AnimationKind) -> bool, state: &GameView) -> Vec<Settlement> {
+        let played = self.played;
+        let done = |p: &Prediction| {
+            p.weapon.is_some_and(&ended)
+                || played.saturating_sub(p.frame) >= PREDICTION_EXPIRY_FRAMES
+                || (p.is_empty() && p.held.is_empty())
+        };
+        let mut settled = Vec::new();
+        let mut i = 0;
+        while i < self.predictions.len() {
+            if done(&self.predictions[i]) {
+                settled.push(settlement(self.predictions.remove(i), state, false));
+            } else {
+                i += 1;
+            }
+        }
+        settled
+    }
+
+    /// Link left `state`'s room (or a maze loop scrolled it in again), or died in it (`state` the step's last, the
+    /// episode ends: until Audit79, Dec 5, a credit pending at Link's death stood): every prediction is settled there,
+    /// cut short.
+    pub fn cut_short(&mut self, state: &GameView) -> Vec<Settlement> {
+        self.zeroed.clear();
+        self.predictions.drain(..).map(|p| settlement(p, state, true)).collect()
+    }
+}
+
+fn settlement(p: Prediction, state: &GameView, cut_short: bool) -> Settlement {
+    let unlanded = p.credited.iter().map(|&(s, _)| s).filter(|s| !p.landed.contains(s)).collect();
+    Settlement {
+        id: p.id,
+        weapon: p.weapon,
+        unlanded,
+        unlanded_stuns: p.enemy_stuns,
+        killed_first: p.killed_first,
+        cut_short,
+        opened_wall: p.wall.is_some_and(|w| w.opened(state)),
+        credited: p.credited,
+        credited_stuns: p.credited_stuns,
     }
 }
 
@@ -117,27 +622,59 @@ impl FutureCreditLedger {
 mod tests {
     use super::*;
 
-    fn prediction(frame: u64, hits: &[(u8, i32)], stuns: &[u8], items: &[i16]) -> Prediction {
+    fn prediction(hits: &[(u8, i32)], stuns: &[u8], items: &[i16]) -> Prediction {
         Prediction {
-            frame,
             enemy_hits: hits.to_vec(),
             enemy_stuns: stuns.to_vec(),
             items: items.to_vec(),
-            weapon: None,
+            ..Default::default()
         }
     }
 
-    /// (hits, stuns, items) left after discounting the observations at `frame`.
+    fn bomb(hits: &[(u8, i32)]) -> Prediction {
+        Prediction { weapon: Some(AnimationKind::Bomb1), ..prediction(hits, &[], &[]) }
+    }
+
+    fn beam(hits: &[(u8, i32)]) -> Prediction {
+        Prediction { weapon: Some(AnimationKind::Beams), ..prediction(hits, &[], &[]) }
+    }
+
+    /// (hits, stuns, items) left after discounting the observations of a step of `frames` played frames, unlogged.
     fn discount(
         ledger: &mut FutureCreditLedger,
-        frame: u64,
+        frames: u32,
         hits: &[(u8, i32)],
         stuns: &[u8],
         items: &[i16],
     ) -> (Vec<(u8, i32)>, Vec<u8>, Vec<i16>) {
         let (mut h, mut s, mut i) = (hits.to_vec(), stuns.to_vec(), items.to_vec());
-        ledger.discount(frame, &mut h, &mut s, &mut i);
+        ledger.discount(frames, &FrameLog::default(), &mut h, &mut s, &mut i);
         (h, s, i)
+    }
+
+    /// The step's credit after the frames `hits` logged: (slot, damage, killed, weapon slot) a frame each.
+    fn logged(ledger: &mut FutureCreditLedger, hits: &[(u8, i32, bool, u8)]) -> Vec<(u8, i32)> {
+        let mut log = FrameLog::default();
+        let mut observed = Vec::new();
+        for (frame, &(slot, damage, killed, weapon)) in hits.iter().enumerate() {
+            let weapons = if weapon == 0 { 0 } else { weapon_bit(weapon) };
+            let frame = frame as u64;
+            let blast = matches!(weapon, BOMB_1 | BOMB_2);
+            log.hits.push(FrameHit { frame, slot, damage, killed, stunned: false, weapons, blast, split: false });
+            add_hit(&mut observed, slot, damage);
+        }
+        ledger.discount(8, &log, &mut observed, &mut Vec::new(), &mut Vec::new());
+        observed
+    }
+
+    fn settle_all(ledger: &mut FutureCreditLedger) -> Vec<Settlement> {
+        let state = GameView::new(
+            &[0; tables::RAM_SIZE],
+            0,
+            false,
+            std::sync::Arc::new(crate::game_map::GameMap::builtin()),
+        );
+        ledger.settle(|_| true, &state)
     }
 
     #[test]
@@ -146,53 +683,53 @@ mod tests {
         add_hit(&mut hits, 3, 1);
         add_hit(&mut hits, 1, 2);
         add_hit(&mut hits, 3, 4);
+        add_hit(&mut hits, 5, 0);
         assert_eq!(hits, vec![(3, 5), (1, 2)]);
+        assert_eq!(take_hit(&mut hits, 3, 7), 5);
+        assert_eq!(hits, vec![(1, 2)]);
     }
 
     #[test]
-    fn empty_predictions_are_not_recorded() {
+    fn empty_predictions_are_not_recorded_and_ids_are_unique() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(10, &[], &[], &[]));
-        assert!(ledger.predictions().is_empty());
-        ledger.add_prediction(prediction(10, &[], &[2], &[]));
-        assert_eq!(ledger.predictions().len(), 1);
+        assert!(ledger.add_prediction(prediction(&[], &[], &[])).is_none());
+        let a = ledger.add_prediction(prediction(&[], &[2], &[])).unwrap().id;
+        ledger.clear();
+        let b = ledger.add_prediction(prediction(&[(1, 1)], &[], &[])).unwrap();
+        assert!(b.id > a, "a cleared ledger keeps counting");
+        assert_eq!(b.credited, vec![(1, 1)]);
     }
 
     #[test]
     fn predicted_effects_are_not_credited_twice() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(100, &[(2, 3)], &[4], &[0x18]));
+        ledger.add_prediction(prediction(&[(2, 3)], &[4], &[0x18]));
         // The beam lands later: the observed hit, stun and pickup were credited at the firing step.
-        let left = discount(&mut ledger, 120, &[(2, 3), (5, 1)], &[4, 6], &[0x18, 0x22]);
+        let left = discount(&mut ledger, 20, &[(2, 3), (5, 1)], &[4, 6], &[0x18, 0x22]);
         assert_eq!(left, (vec![(5, 1)], vec![6], vec![0x22]));
-        assert!(
-            ledger.predictions().is_empty(),
-            "a fully observed prediction is consumed"
-        );
-        // Once consumed, the same effects are new again.
-        let left = discount(&mut ledger, 130, &[(2, 3)], &[4], &[0x18]);
+        let settled = settle_all(&mut ledger);
+        assert!(!settled[0].any_unlanded(), "a fully observed prediction is settled landed");
+        // Once settled, the same effects are new again.
+        let left = discount(&mut ledger, 10, &[(2, 3)], &[4], &[0x18]);
         assert_eq!(left, (vec![(2, 3)], vec![4], vec![0x18]));
     }
 
     #[test]
     fn partial_hits_carry_the_remainder_either_way() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(0, &[(2, 3)], &[], &[]));
+        ledger.add_prediction(prediction(&[(2, 3)], &[], &[]));
         // Observed less than predicted: nothing new, 2 damage still predicted.
         assert_eq!(discount(&mut ledger, 5, &[(2, 1)], &[], &[]).0, vec![]);
         assert_eq!(ledger.predictions()[0].enemy_hits, vec![(2, 2)]);
         // Observed more than what remains: only the excess is new.
-        assert_eq!(
-            discount(&mut ledger, 6, &[(2, 5)], &[], &[]).0,
-            vec![(2, 3)]
-        );
-        assert!(ledger.predictions().is_empty());
+        assert_eq!(discount(&mut ledger, 1, &[(2, 5)], &[], &[]).0, vec![(2, 3)]);
+        assert!(ledger.predictions()[0].is_empty());
     }
 
     #[test]
     fn duplicate_ids_are_matched_one_for_one() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(0, &[], &[3], &[0x18]));
+        ledger.add_prediction(prediction(&[], &[3], &[0x18]));
         let left = discount(&mut ledger, 1, &[], &[3, 3], &[0x18, 0x18]);
         assert_eq!((left.1, left.2), (vec![3], vec![0x18]));
     }
@@ -200,44 +737,265 @@ mod tests {
     #[test]
     fn each_prediction_discounts_its_own_share() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(0, &[(1, 1)], &[], &[]));
-        ledger.add_prediction(prediction(4, &[(1, 2)], &[], &[]));
-        assert_eq!(
-            discount(&mut ledger, 8, &[(1, 4)], &[], &[]).0,
-            vec![(1, 1)]
+        ledger.add_prediction(prediction(&[(1, 1)], &[], &[]));
+        ledger.add_prediction(prediction(&[(1, 2)], &[], &[]));
+        assert_eq!(discount(&mut ledger, 8, &[(1, 4)], &[], &[]).0, vec![(1, 1)]);
+        assert!(ledger.predictions().iter().all(Prediction::is_empty));
+    }
+
+    /// 2.0.3.0 (B): the expiry counts played frames only, so a prediction across item sub-screen trips (which no
+    /// step's `frames` holds) is still pending when its landing comes, and is not paid twice; past
+    /// `PREDICTION_EXPIRY_FRAMES` played frames it is settled, unlanded.
+    #[test]
+    fn predictions_expire_after_the_played_frames_of_a_look_ahead() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        let state = GameView::new(
+            &[0; tables::RAM_SIZE],
+            0,
+            false,
+            std::sync::Arc::new(crate::game_map::GameMap::builtin()),
         );
+        // Three steps of 40 played frames, each behind a 124-frame sub-screen trip: 492 frames of the session's
+        // clock, 120 played. The bomb is still burning.
+        for _ in 0..3 {
+            assert_eq!(discount(&mut ledger, 40, &[], &[], &[]).0, vec![]);
+            assert!(ledger.settle(|_| false, &state).is_empty());
+        }
+        // Its blast lands: credited at the firing step, nothing new now.
+        assert_eq!(logged(&mut ledger, &[(2, 4, false, BOMB_1)]), vec![]);
+
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        discount(&mut ledger, (PREDICTION_EXPIRY_FRAMES - 1) as u32, &[], &[], &[]);
+        assert!(ledger.settle(|_| false, &state).is_empty());
+        discount(&mut ledger, 1, &[], &[], &[]);
+        let settled = ledger.settle(|_| false, &state);
+        assert_eq!((settled.len(), settled[0].unlanded.clone()), (1, vec![2]));
         assert!(ledger.predictions().is_empty());
     }
 
     #[test]
-    fn predictions_expire_after_200_frames() {
+    fn a_finished_weapon_is_settled_with_what_never_landed() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(1000, &[(2, 1)], &[], &[]));
-        // 199 frames later the prediction still applies.
-        assert_eq!(discount(&mut ledger, 1199, &[(2, 1)], &[], &[]).0, vec![]);
-
-        ledger.add_prediction(prediction(1000, &[(2, 1)], &[], &[]));
-        // 200 frames later it is dropped and the hit counts.
-        assert_eq!(
-            discount(&mut ledger, 1200, &[(2, 1)], &[], &[]).0,
-            vec![(2, 1)]
-        );
-        assert!(ledger.predictions().is_empty());
-    }
-
-    #[test]
-    fn unmatched_predictions_wait_and_clear_drops_them() {
-        let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(prediction(0, &[(2, 1)], &[], &[]));
-        assert_eq!(
-            discount(&mut ledger, 10, &[(3, 1)], &[], &[]).0,
-            vec![(3, 1)]
-        );
+        ledger.add_prediction(Prediction { weapon: Some(AnimationKind::Beams), ..prediction(&[(2, 1)], &[4], &[]) });
+        assert_eq!(discount(&mut ledger, 10, &[(3, 1)], &[], &[]).0, vec![(3, 1)]);
         assert_eq!(ledger.predictions().len(), 1);
-        ledger.clear();
-        assert_eq!(
-            discount(&mut ledger, 11, &[(2, 1)], &[], &[]).0,
-            vec![(2, 1)]
+        let settled = settle_all(&mut ledger);
+        assert_eq!((settled[0].unlanded.clone(), settled[0].unlanded_stuns.clone()), (vec![2], vec![4]));
+        assert!(settled[0].landed_nothing() && !settled[0].spoiled(), "no bomb: no spoil");
+        assert_eq!(discount(&mut ledger, 1, &[(2, 1)], &[], &[]).0, vec![(2, 1)]);
+    }
+
+    /// 2.0.3.0 (A): only the weapon's own drop lands its prediction; another weapon's hit is the step's own credit.
+    #[test]
+    fn only_the_own_weapons_drop_lands_a_prediction() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(beam(&[(2, 1)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![(2, 1)], "the sword's hit is paid");
+        assert_eq!(ledger.predictions()[0].enemy_hits, vec![(2, 1)], "the shot's is still to land");
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SHOT)]), vec![]);
+        assert!(!settle_all(&mut ledger)[0].any_unlanded());
+    }
+
+    /// 2.0.3.0 (D), Bombs68's 5x24 seed 574: a swing lands on the bomb's target 8 frames before the blast and its
+    /// flash lets the blast pass: the swing is held, then dropped; the bomb is spoiled.
+    #[test]
+    fn a_swing_that_spoils_the_bomb_is_held_and_dropped() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![], "held for the blast");
+        assert_eq!(ledger.predictions()[0].held, vec![(2, 1)]);
+        let s = settle_all(&mut ledger).remove(0);
+        assert!(s.spoiled() && s.landed_nothing() && s.killed_first.is_empty());
+    }
+
+    /// The same swing early enough that the blast lands after the flash: the swing is paid when the bomb lands.
+    #[test]
+    fn a_swing_before_a_landed_blast_is_paid_when_it_lands() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![]);
+        assert_eq!(logged(&mut ledger, &[(2, 4, false, BOMB_1)]), vec![(2, 1)], "the swing's own hit, paid now");
+        let s = settle_all(&mut ledger).remove(0);
+        assert!(!s.any_unlanded() && !s.spoiled());
+
+        // The blast kills a target the swing had taken 1 of 2 HP from: the bomb was credited 2, dealt 1; the swing's
+        // hit is inside what the bomb was paid.
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 2)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![]);
+        assert_eq!(logged(&mut ledger, &[(2, 1, true, BOMB_1)]), vec![]);
+    }
+
+    /// A target the sword kills before the blast: the kill is the sword's step, the bomb's credit is unlanded but no
+    /// spoil.
+    #[test]
+    fn a_target_killed_first_pays_the_killer_and_spares_the_bomb_the_penalty() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 2)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![]);
+        assert_eq!(logged(&mut ledger, &[(2, 1, true, SWORD)]), vec![(2, 2)], "the kill and the held swing");
+        let s = settle_all(&mut ledger).remove(0);
+        assert_eq!((s.unlanded.clone(), s.killed_first.clone()), (vec![2], vec![2]));
+        assert!(!s.spoiled());
+    }
+
+    /// 2.0.3.0 (the owner, Dec 5; Fix81's 4x31 replays: SWORD on a bombed Vire, its split before the blast): the swing
+    /// that splits a pending bomb's Vire spoiled the bomb. The split is no kill: the swing held for the blast is
+    /// dropped, the bomb's credit there can't land any more (not even on a Keese that takes the slot), and it is spoiled.
+    #[test]
+    fn a_swing_that_splits_the_bombs_vire_spoils_the_bomb() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        assert_eq!(logged(&mut ledger, &[(2, 1, false, SWORD)]), vec![], "held for the blast");
+        let mut log = FrameLog::default();
+        let split =
+            FrameHit { frame: 9, slot: 2, damage: 3, killed: false, stunned: false, weapons: 0, blast: false, split: true };
+        log.hits.push(split);
+        let mut hits = Vec::new();
+        ledger.discount(8, &log, &mut hits, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(hits, vec![], "the split pays nothing, the held swing is dropped");
+        assert_eq!(logged(&mut ledger, &[(2, 1, true, BOMB_1)]), vec![(2, 1)], "a Keese in the slot is no landing");
+        let s = settle_all(&mut ledger).remove(0);
+        assert_eq!((s.unlanded.clone(), s.killed_first.clone()), (vec![2], vec![]));
+        assert!(s.spoiled());
+    }
+
+    /// A drop no weapon made (the recorder's split clears the big Digdogger) lands nothing and is not held.
+    #[test]
+    fn a_drop_by_no_weapon_lands_nothing() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(1, 4)]));
+        assert_eq!(logged(&mut ledger, &[(1, 15, true, 0)]), vec![(1, 15)]);
+        assert_eq!(ledger.predictions()[0].killed_first, vec![1]);
+    }
+
+    #[test]
+    fn leaving_the_room_settles_everything() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(2, 4)]));
+        let state = GameView::new(
+            &[0; tables::RAM_SIZE],
+            0,
+            false,
+            std::sync::Arc::new(crate::game_map::GameMap::builtin()),
         );
+        let s = ledger.cut_short(&state).remove(0);
+        assert!(s.cut_short && s.landed_nothing() && !s.spoiled());
+        assert!(ledger.predictions().is_empty());
+    }
+
+    /// Audit79's 3x4d (route-po seed 5, visit 2, frame 10057): a blast kills hands 1, 2 and 4 in one frame; 2 and 4
+    /// turn into the dead dummy (asm:Manhandla_CheckCollisions@MakeDeadDummy), 1 keeps `$3C` (the last living hand),
+    /// the base at 0 HP turns into the dead dummy with it. Every death is the blast's (until then 2, 4 and the base
+    /// were "emptied by no weapon"); a dead dummy's sparkle on the next frames is no second death, nor is a Moldorm
+    /// tail's (asm:Moldorm_Update: `$5D` at metastate 0, then `$10`).
+    #[test]
+    fn a_death_into_the_dead_dummy_is_the_weapons_kill() {
+        use crate::enums::enemy::MANHANDLA;
+        let mut ram = [0u8; 0x800];
+        for slot in 1..=5 {
+            ram[tables::OBJ_ID.0 + slot] = MANHANDLA;
+            ram[tables::OBJ_HEALTH.0 + slot] = if slot == 5 { 0 } else { 0x40 };
+            (ram[tables::OBJ_POS_X.0 + slot], ram[tables::OBJ_POS_Y.0 + slot]) = (100, 100);
+        }
+        ram[tables::OBJ_ID.0 + 3] = 0; // hand 3 died earlier
+        let bomb = usize::from(BOMB_1);
+        (ram[OBJ_STATE + bomb], ram[tables::OBJ_POS_X.0 + bomb], ram[tables::OBJ_POS_Y.0 + bomb]) = (0x13, 100, 100);
+        let mut blast = ram;
+        for slot in [1, 2, 4] {
+            blast[tables::OBJ_HEALTH.0 + slot] = 0;
+            blast[tables::OBJ_SPAWN_STATE.0 + slot] = 0x10;
+        }
+        for slot in [2, 4, 5] {
+            blast[tables::OBJ_ID.0 + slot] = DEAD_DUMMY;
+        }
+        blast[tables::OBJ_SPAWN_STATE.0 + 5] = 0x10;
+        let mut log = FrameLog::default();
+        HitFrame::read(&ram).log(&HitFrame::read(&blast), 9, &mut log);
+        let kill = |slot: u8, damage: i32| FrameHit {
+            frame: 9,
+            slot,
+            damage,
+            killed: true,
+            stunned: false,
+            blast: true,
+            weapons: weapon_bit(BOMB_1),
+            split: false,
+        };
+        assert_eq!(log.hits, vec![kill(1, 4), kill(2, 4), kill(4, 4), kill(5, 1)]);
+        let mut sparkle = blast;
+        for slot in [1, 2, 4, 5] {
+            sparkle[tables::OBJ_SPAWN_STATE.0 + slot] = 0x11;
+        }
+        let mut log = FrameLog::default();
+        HitFrame::read(&blast).log(&HitFrame::read(&sparkle), 10, &mut log);
+        assert_eq!(log.hits, vec![]);
+
+        // A Moldorm's tail (slot 1) takes the death of the segment hit, at its place: one kill, the blast's.
+        let mut worm = [0u8; 0x800];
+        worm[tables::OBJ_ID.0 + 1] = 0x41;
+        worm[tables::OBJ_HEALTH.0 + 1] = 0x20;
+        (worm[OBJ_STATE + bomb], worm[tables::OBJ_POS_X.0 + bomb], worm[tables::OBJ_POS_Y.0 + bomb]) = (0x13, 100, 100);
+        let mut tail = worm;
+        tail[tables::OBJ_ID.0 + 1] = DEAD_DUMMY;
+        (tail[tables::OBJ_POS_X.0 + 1], tail[tables::OBJ_POS_Y.0 + 1]) = (100, 100);
+        let mut sparkle = tail;
+        sparkle[tables::OBJ_SPAWN_STATE.0 + 1] = 0x10;
+        let mut log = FrameLog::default();
+        HitFrame::read(&worm).log(&HitFrame::read(&tail), 9, &mut log);
+        HitFrame::read(&tail).log(&HitFrame::read(&sparkle), 10, &mut log);
+        assert_eq!(log.hits, vec![kill(1, 2)]);
+    }
+
+    /// The asm's tests: a blast `$18` from the bomb's middle only in state `$13`; a thin shot from Link's facing.
+    #[test]
+    fn frame_hits_name_the_weapons_that_touched_the_monster() {
+        let mut ram = [0u8; 0x800];
+        let slot = 3;
+        ram[tables::OBJ_ID.0 + slot] = crate::enums::enemy::STALFOS;
+        ram[tables::OBJ_HEALTH.0 + slot] = 0x40;
+        (ram[tables::OBJ_POS_X.0 + slot], ram[tables::OBJ_POS_Y.0 + slot]) = (100, 100);
+        // A bomb 0x17 px off on both axes, in its blast; a shot far away.
+        let bomb = usize::from(BOMB_1);
+        (ram[OBJ_STATE + bomb], ram[tables::OBJ_POS_X.0 + bomb], ram[tables::OBJ_POS_Y.0 + bomb]) = (0x13, 123, 77);
+        let shot = usize::from(SHOT);
+        (ram[OBJ_STATE + shot], ram[tables::OBJ_POS_X.0 + shot], ram[tables::OBJ_POS_Y.0 + shot]) = (0x10, 10, 10);
+        let before = HitFrame::read(&ram);
+        let mut hurt = ram;
+        hurt[tables::OBJ_HEALTH.0 + slot] = 0;
+        hurt[tables::OBJ_SPAWN_STATE.0 + slot] = 0x10;
+        let mut log = FrameLog::default();
+        before.log(&HitFrame::read(&hurt), 7, &mut log);
+        assert_eq!(
+            log.hits,
+            vec![FrameHit {
+                frame: 7,
+                slot: slot as u8,
+                damage: 4,
+                killed: true,
+                stunned: false,
+                weapons: weapon_bit(BOMB_1),
+                blast: true,
+                split: false
+            }]
+        );
+        // A fuse (state $12) or a bomb 0x18 off touches nothing.
+        for (state, x) in [(0x12, 123), (0x13, 124)] {
+            let mut r = ram;
+            (r[OBJ_STATE + bomb], r[tables::OBJ_POS_X.0 + bomb]) = (state, x);
+            let mut h = hurt;
+            (h[OBJ_STATE + bomb], h[tables::OBJ_POS_X.0 + bomb]) = (state, x);
+            let mut log = FrameLog::default();
+            HitFrame::read(&r).log(&HitFrame::read(&h), 7, &mut log);
+            assert_eq!(log.hits[0].weapons, 0, "state {state:#x} x {x}");
+        }
+        // The shot ends (its slot empties): logged as ended.
+        let mut gone = hurt;
+        gone[OBJ_STATE + shot] = 0;
+        let mut log = FrameLog::default();
+        before.log(&HitFrame::read(&gone), 7, &mut log);
+        assert_eq!(log.ended, weapon_bit(SHOT));
     }
 }

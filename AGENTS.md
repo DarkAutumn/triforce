@@ -6,7 +6,32 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Dec 3)
+## Where things stand (Dec 8)
+
+- **Now: 2.0.3.0 landed (Dec 8): the third fresh generation's one network, `gen3-one/a3-mwg-s1`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.3.0"; `docs/retrospectives/2.0.3.md`). The route has no
+  red ring and no 0x47 heart; observation schema 12. The whole game from power on: **441 of 1000 on fresh seeds
+  1000-1999 (2.0.2.0: 315, +12.6 ± 2.1 paired), 467 on seeds 0-999**; 9x76 reached by 655 (482); the median win
+  33:56.1 (36:29.1), 439 wins inside 37:00 (248), 29 with nothing cheated (7). The golden race 32:03.199 with nothing
+  cheated (35:47.447); the 250 test 123 of 250 (71). Where games end: Manhandla 3x4d, the Dungeon 9 Wizzrobes (9x30,
+  9x10, 9x04), Ganon, Gleeok 4x13.
+- **Branches.** `main` is the r42 line since the landing (action schema 4, observation schema 12, state format 7,
+  replay version 6): `r42-int` is merged into it. `triforce/data_pins.yaml` is gone: trajectories `261205-gen11` and
+  demonstrations `261204-gen6` are the store's current.
+- **Frozen worktrees.** 2.0.3.0 trained and was measured from `../triforce-gen46` (r42-int `6b2b6273`); 2.0.2.0's is
+  `../triforce-gen31`, the place to play 2.0.2.0 (`--team 2.0.2.0`), or a worktree at `v2.0.2.0`.
+- **What main no longer plays:** every network before 2.0.3.0 (observation schemas below 12), so no older team
+  loads and `--route d2first` does not play; every older replay still verifies and plays.
+- **The store team** `2.0.3.0` is 2.0.2.0's team with `gen3-one/a3-mwg-s1` in all 68 `d3first` slots (made by
+  `--base 2.0.2.0` and the fourteen `@GROUP=` slots; the 38 default slots keep the old `d2first` networks). The
+  teachers are `gen3-teachers-d9`. A student's spec: `scripts/experiments/r52_one_team.py gen3-one/RUN --base
+  2.0.2.0`. Its replays: `triforce replays 2.0.3.0` (the official sets are the whole game from power on only:
+  `route-po-fresh` seeds 1000-1999, `route-po` seeds 0-999).
+- **Pitfalls that still hold** (Dec 3 below, and training-mistakes M25-M29 from this generation): read a chain's
+  `provenance.models` before its numbers, and fill both slots of a family (`+@GROUP=`, M29); read every checkpoint
+  of a run, not the last (M26); judge an arm on fresh seeds when its starts were harvested from seeds 0-999.
+
+## Where things stood (Dec 3)
 
 - **Now: 2.0.2.0 landed (Dec 3): the second fresh generation's one network, `gen2-one/a4-dig-s2`, the best model and
   the store's current team** (`docs/model-versions.md` "2.0.2.0"; `docs/experiments/round41.md` "Summary"). The whole
@@ -81,7 +106,12 @@ there).
 - **The shared store** (`~/triforce-shared/`; `docs/data-layout.md`, `docs/store-paths.md`, `docs/lab.md`): runs as
   `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (2.0.0.15's
   store team) plus slots: `current+@GROUP=gen1-GROUP/RUN` fills every member family of a group (`groups.yaml`; after
-  the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`). Teachers train with `python -m
+  the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`); a later `+family@route=RUN` or
+  `+@GROUP=` wins over an earlier one; `'+wallmaster@d3first[7x0d]=RUN'` (quoted: `[`) is a **room slot**, that one
+  room by its own run over the family's and group's slots whatever the order written, a room the family doesn't play
+  there refused; a base team's room slot must be named again or dropped (`=-`) when the spec sets its family's slot
+  on that route; frozen worktrees refuse a stored team with one ("bad slot") (Dec 7; `docs/data-layout.md` "A team",
+  `docs/lab.md` "A room slot"). Teachers train with `python -m
   triforce.lab.train --name gen1-GROUP --run-id RUN --group GROUP [--load NAME/RUN or path]` (a `--load` of a network
   without a newer token group widens it with zero weights). Chains of a team: `triforce eval-batch NAME --team SPEC
   --chain 'SEG: --runs N --act model --route d3first --from STATE --stop-at step:N'`, through `triforce job run
@@ -95,6 +125,22 @@ there).
   mistake in what a training consumed or how it was judged that cost a run, hours of training or a version's numbers
   (not an experiment result; see its header) goes there the day it is found, and, if a check would have caught it,
   into the checklist too.
+- **The start rules for 2.0.3.0 (the owner, Dec 3; built by Starts65, nothing run):** every `d3first` task draws its
+  hearts and bombs as `specialists/d3first/_generation.yaml` says or gives the reason in
+  `ram_randomization.reasons`; the generation draws half the seed resets' hearts and bombs from the table refitted
+  from `arrivals_from: 2.0.2.0`'s whole games (`chain_hp`, `chain_bombs` 0.5: the owner, Dec 4, question 28), and
+  until that table exists **a training of any `d3first` task is refused at launch** (`inputs.check_arrival_table`;
+  an arm that must train sooner states `chain_hp: 0`, `chain_bombs: 0` with reasons in its overlay); a seed door the
+  refitted table falls back at is declared by the table (after a route change) or the task (`fallback_doors`);
+  staged kills (`room_kills`) are off, and the loader refuses one without its `room_kills_evidence` (what was
+  staged: `_staged_kills_off.yaml`; goriya's staged 7x49 track is untracked); `scripts/training_starts.py` exits 1
+  on either (`tests/test_starts.py` too). Once 2.0.2.0 has landed, as queue jobs: `python -m triforce.arrivals
+  harvest --model 2.0.2.0 --out DIR` (its whole games' arrival states, from the replays; a task draws them at its
+  own `harvested_fraction`), `python -m triforce.chain_hp --model 2.0.2.0` (the hearts and bombs table by door,
+  each arrival placed by its own record on today's route, never by step number: run it after route65 is merged;
+  committed, it is the generation's draw with no other edit); a segment is measured both ways with `eval-chain
+  --from STATE --arrivals SET` (`python -m triforce.arrivals plan`, `compare`).
+  docs/lab.md "What a generation's tasks start from".
 - **Pitfalls found Nov 27:** give every `eval-batch` job its own NAME (one name over several jobs is refused as a
   duplicate entry); `eval-batch --teacher` adds its own scope entries, so don't combine it with a `--chain` of the same
   scope (use `--team`); read a detached job's log the moment it starts (a refused job only says so there); after
@@ -996,7 +1042,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.2.0`, the second fresh generation's one
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.3.0`, the third fresh generation's one
   network; every version since 2.0.1.0 is in
   `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
@@ -1075,14 +1121,20 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   independent of the repo version. Every format change bumps it (the owner, Nov 23: replays never need to be
   readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS, version 3 (Nov 25) the RESET
   event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`, version 4 (Nov 28) the
-  LOAD event and LOADED state, a savestate loaded mid-replay, stored once); a reader refuses a newer replay by name and
+  LOAD event and LOADED state, a savestate loaded mid-replay, stored once, version 6 (2.0.3.0) the embedded states are
+  `TFZSTATE` version 7); a reader refuses a newer replay by name and
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
   ones. Replacing a corpus file pins new facts: `crates/tools/tests/cli.rs` `the_replay_corpus_still_verifies`
   checks each named file's frames and version, so update it and run `cargo test --release -p triforce-tools
   --features zelda/zcore --test cli` with the swap (Nov 22: a swap without it failed the suite; the core was
   sound). From 1.3.1.0 a `MachineState` layout change adds a decoder for the previous `TFZSTATE` version instead of
-  refusing it (replays embed states). Play (play-zelda with its live cell, zelda-headless, the golden path) is
+  refusing it (replays embed states). **`TFZSTATE` version 7 (2.0.3.0; the owner, Dec 3: "The observation's per-frame
+  memory is saved in state files") changes no byte of the machine**: it adds sections beside it, of which the watch
+  (`zelda::watch`, section `WTCH` with its own `SECTION_VERSION`) is the first; version 6 files load bit for bit and
+  unwatched, a state the emulator alone writes carries no section, and nothing derived ever goes into `MachineState`
+  (the rule sound follows, below; `docs/architecture.md` "State files": what a load keeps of a saved watch, what a
+  new field of the watch must do, `tf state info`). Play (play-zelda with its live cell, zelda-headless, the golden path) is
   stochastic by default (one constant, `registry.PLAY_ACT`, since round 23 `temperature:0.5+relax:16`, the same
   rule as every `act` file); `--act model` or any act mode
   (`argmax`, `floor:0.1`, `temperature:0.75`, `escape:16`, `temperature:0.75+relax:16`, ...: `docs/rust-actor.md`

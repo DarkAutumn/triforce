@@ -66,6 +66,19 @@ def cmd_runs(args) -> int:
     return 0
 
 
+def _room_slot_text(key: str) -> str:
+    """What a room slot plays (2.0.3.0): ``  room 7x0d of d3first (step 173), over wallmaster's other slots``; ''
+    for any other slot."""
+    room = store.slot_room(key)
+    if room is None:
+        return ''
+    from . import registry  # pylint: disable=import-outside-toplevel
+    family, route, _ = store.split_slot(key)
+    steps = registry.room_steps(family, route, room)
+    return (f"  room {room} of {route} (step{'s' if len(steps) > 1 else ''} {', '.join(map(str, steps))}), "
+            f"over {family}'s other slots")
+
+
 def cmd_teams(args) -> int:
     if args.name:
         team = store.effective_team(args.name) if '+' in args.name else store.read_team(args.name)
@@ -75,7 +88,7 @@ def cmd_teams(args) -> int:
         print(f"team {team['name']} (sha256 {team['sha256'][:16]})")
         for key, slot in team['slots'].items():
             print(f"  {key:32} {slot['run']:48} {slot['sha1'][:12]} {slot['act']}"
-                  f"{'  hit head' if slot.get('hit_head') else ''}")
+                  f"{'  hit head' if slot.get('hit_head') else ''}{_room_slot_text(key)}")
         return 0
     rows = store.teams()
     if args.json:

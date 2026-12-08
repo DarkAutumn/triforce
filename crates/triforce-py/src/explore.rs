@@ -8,7 +8,7 @@ use crate::errors::env_err;
 use crate::game::{PyGameState, PySnapshot};
 use crate::signals::{interruptible, interruptible_ticking};
 use env::config::{GameData, SpecialistConfig};
-use env::explore::{AcceptSpec, ExploreResult, Explorer, KillSpec};
+use env::explore::{AcceptSpec, ExploreResult, Explorer, KillSpec, LineSpec};
 use env::start_states::state_label;
 use parking_lot::Mutex;
 use pyo3::prelude::*;
@@ -36,6 +36,12 @@ pub fn extract_layout(layout: &Bound<'_, PyAny>) -> PyResult<Layout> {
             "layout {other:?}: 'route', 'valid' or a spawn cycle 0-8"
         ))),
     }
+}
+
+/// An explorer line as Python names it (2.0.3.0, `LineSpec::named`): `'bomb-recorder-bomb'`.
+pub fn extract_line(name: &str) -> PyResult<LineSpec> {
+    LineSpec::named(name)
+        .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("line {name:?}: 'bomb-recorder-bomb'")))
 }
 
 /// Success for route-state builds: Link entered `target` (level, room, in_cave) holding at least `min_keys`,
@@ -225,9 +231,10 @@ impl PyExplorer {
     /// `room_kills`: [(level, room, kills)] banked before the entry of a pre-entry start into those dungeon rooms (a
     /// staged start, round 24); kept for later `replay`/`write` until the next `explore`.
     /// `max_kills`, `exit_kills`, `clear` (round 44, `KillSpec`): the room's kill count never above `max_kills`,
-    /// exactly `exit_kills` on the last frame in the room, and with `clear` no monster living there then.
+    /// exactly `exit_kills` on the last frame in the room, and with `clear` no monster living there then. `line`
+    /// (2.0.3.0, `LineSpec::named`: `'bomb-recorder-bomb'`): the order of play a success must follow.
     #[pyo3(signature = (start_state, iterations=3000, explore_steps=25, patience=300, accept=None, room_kills=None,
-                        clips=None, max_kills=None, exit_kills=None, clear=false))]
+                        clips=None, max_kills=None, exit_kills=None, clear=false, line=None))]
     #[allow(clippy::too_many_arguments)]
     fn explore(
         &self,
@@ -242,15 +249,18 @@ impl PyExplorer {
         max_kills: Option<u8>,
         exit_kills: Option<u8>,
         clear: bool,
+        line: Option<&str>,
     ) -> PyResult<PyExploreResult> {
         let accept = accept.map(|a| a.spec());
         let kills = (max_kills.is_some() || exit_kills.is_some() || clear)
             .then_some(KillSpec { max: max_kills, exact: exit_kills, clear });
+        let line = line.map(extract_line).transpose()?;
         {
             let mut explorer = self.inner.lock();
             explorer.set_banked_kills(room_kills.map(|r| r.into_iter().map(|(l, room, k)| ((l, room), k)).collect()));
             explorer.set_clips_allowed(clips);
             explorer.set_kills(kills);
+            explorer.set_line(line);
         }
         let stop = Arc::new(AtomicBool::new(false));
         let result = interruptible(
@@ -335,12 +345,14 @@ fn explore_one(
     room_kills: Option<&[((u8, u8), u8)]>,
     clips: Option<bool>,
     layout: Layout,
+    line: Option<LineSpec>,
 ) -> Explored {
     let mut explorer = new_explorer(config, data.clone(), rom.clone(), seed)?;
     explorer.set_stop(Some(stop.clone()));
     explorer.set_banked_kills(room_kills.map(<[_]>::to_vec));
     explorer.set_clips_allowed(clips);
     explorer.set_layout(layout);
+    explorer.set_line(line);
     let (iterations, explore_steps, patience) = budget;
     let result = explorer.explore(state, iterations, explore_steps, patience, None)?;
     // A staged start's track is `<state>~k<kills>`, beside the seed state's own (round 24).
@@ -371,12 +383,14 @@ fn explore_one(
 /// [(level, room, kills)] explores staged starts (kills banked before the entry, round 24) into
 /// `<out>/<specialist>/<state>~k<kills>`; `clips=False` explores with the run-time clips switch off (a plain-way
 /// track, `<state>[~k<kills>]~plain`). `layout` (round 45, `extract_layout`; default `'route'`): the layout the
-/// resets serve, a spawn cycle writing `<state>[...]~c<cycle>`. `progress(done, total)` is called on the calling
+/// resets serve, a spawn cycle writing `<state>[...]~c<cycle>`. `line` (2.0.3.0, `LineSpec::named`:
+/// `'bomb-recorder-bomb'`, Digdogger 7:0x1c): only paths that play the order count; the track is the state's own
+/// (`<state>`), so it replaces a door-whistle track. `progress(done, total)` is called on the calling
 /// thread with the states explored so far: at the start and whenever the count moves (an exception from it stops the
 /// search).
 #[pyfunction]
 #[pyo3(signature = (specialist, out, states=None, iterations=3000, explore_steps=25, patience=300, parallel=1,
-                    seed=0, states_dir=None, room_kills=None, clips=None, progress=None, layout=None))]
+                    seed=0, states_dir=None, room_kills=None, clips=None, progress=None, layout=None, line=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn explore_states(
     py: Python<'_>,
@@ -393,8 +407,10 @@ pub fn explore_states(
     clips: Option<bool>,
     progress: Option<Bound<'_, PyAny>>,
     layout: Option<Bound<'_, PyAny>>,
+    line: Option<&str>,
 ) -> PyResult<Vec<(PyExploreResult, bool)>> {
     let layout = layout.as_ref().map(extract_layout).transpose()?.unwrap_or(Layout::Route);
+    let line = line.map(extract_line).transpose()?;
     let room_kills: Option<Vec<((u8, u8), u8)>> =
         room_kills.map(|r| r.into_iter().map(|(l, room, k)| ((l, room), k)).collect());
     let config = extract_config(py, specialist)?;
@@ -440,7 +456,7 @@ pub fn explore_states(
                         while !stop.load(Ordering::Relaxed) {
                             let i = next.fetch_add(1, Ordering::Relaxed);
                             let Some(state) = states.get(i) else { break };
-                            let r = explore_one(&config, &data, &rom, state, &out, budget, seed, &stop, room_kills.as_deref(), clips, layout);
+                            let r = explore_one(&config, &data, &rom, state, &out, budget, seed, &stop, room_kills.as_deref(), clips, layout, line);
                             *results[i].lock() = Some(r);
                             explored.fetch_add(1, Ordering::Relaxed);
                         }

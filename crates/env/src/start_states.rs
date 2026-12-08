@@ -11,7 +11,8 @@
 //!   harvested room entries alike, then a state of it by the entry's own selector, so a room's share does not depend
 //!   on how many files were harvested for it.
 //! - [`ram_randomization_values`]: reset-time hp/bombs/keys; [`apply_room_values`]: a listed room's own bombs and
-//!   drop cycle, by the side the start enters from; [`apply_drop_state`]: the forced-drop counters real play holds at
+//!   drop cycle, by the side the start enters from; [`apply_low_hearts`]: a listed room's low-heart starts (seed
+//!   starts only); [`apply_drop_state`]: the forced-drop counters real play holds at
 //!   a door and the drop cycle (`drop_state: real`, round 43).
 //!
 //! States are opaque here: a [`StateStore`] turns names into emulator states and writes captures.  Python's
@@ -44,8 +45,15 @@ pub const MIN_HARVESTED_ENTRY: usize = 20;
 /// Loads named or path savestates and writes captured ones.  Names are bare state names (`'1_44w_0'`, `'start'`)
 /// or paths; the store owns the file format.  The provided methods are what recording (`crates/replay`) and
 /// the chain's power-on and checkpoint starts need; a store without them fails those runs with a state error.
+///
+/// A state is saved and loaded with the session's watch (`zelda::watch`; `TFZSTATE` version 7, the owner, Dec 3:
+/// "The observation's per-frame memory is saved in state files"): `save` and `encode` write the snapshot's, `load`
+/// and `decode` give back the file's (never watched for a file without one).  What a load then keeps of it is
+/// `zelda::Session::load_watched`'s rule.
 pub trait StateStore<S> {
-    fn load(&self, name: &str) -> Result<S, EnvError>;
+    /// The state file `name` as a snapshot: the machine, the file's flags and its watch, `total_frames` and `steps`
+    /// 0 (what `decode` gives of its bytes).
+    fn load(&self, name: &str) -> Result<SessionSnapshot<S>, EnvError>;
 
     /// Writes a snapshot atomically (parallel workers may race on the same file).
     fn save(&self, path: &Path, snapshot: &SessionSnapshot<S>) -> Result<(), EnvError>;
@@ -60,7 +68,7 @@ pub trait StateStore<S> {
         Err(EnvError::State("this store cannot encode a state".into()))
     }
 
-    /// State-file bytes as a snapshot: the machine and the file's flags, `total_frames` and `steps` 0.
+    /// State-file bytes as a snapshot: the machine, the file's flags and its watch, `total_frames` and `steps` 0.
     fn decode(&self, _bytes: &[u8]) -> Result<SessionSnapshot<S>, EnvError> {
         Err(EnvError::State("this store cannot decode a state".into()))
     }
@@ -285,6 +293,8 @@ fn entry_key(name: &str) -> EntryKey {
 #[derive(Clone, Debug)]
 pub struct StartStatePool {
     harvested_dir: PathBuf,
+    /// The store snapshot the task names (`harvested_snapshot`), for the refusal when it is not installed.
+    harvested_snapshot: Option<String>,
     /// The family's start-state namespaces ([`SpecialistConfig::namespaces`]): only harvested files of these are drawn.
     namespaces: Vec<Option<String>>,
     harvested_fraction: f64,
@@ -310,6 +320,7 @@ impl StartStatePool {
         let seeds = path_strings(config.resolve_start_states(states_dir));
         let mut pool = StartStatePool {
             harvested_dir: config.harvested_dir(states_dir),
+            harvested_snapshot: config.harvested_snapshot.clone(),
             namespaces: config.namespaces().into_iter().map(|ns| ns.map(str::to_owned)).collect(),
             harvested_fraction: config.harvested_fraction,
             seed: if seeds.is_empty() {
@@ -357,9 +368,13 @@ impl StartStatePool {
             .collect();
         if paths.is_empty() {
             let namespaces: Vec<&str> = self.namespaces.iter().map(|n| n.as_deref().unwrap_or("bare names")).collect();
-            // Neither the caller's harvested folder nor a store snapshot (`paths::data_dir`): say both.
-            let missing = match self.harvested_dir.parent() {
-                Some(folder) if !folder.exists() => format!("; {}", ::paths::data_missing("harvested", folder)),
+            // A snapshot the task names: that it is not installed. Else neither the caller's harvested folder nor a
+            // store snapshot (`paths::data_dir`): say both.
+            let missing = match (self.harvested_dir.parent(), &self.harvested_snapshot) {
+                (Some(folder), Some(name)) if !folder.exists() => {
+                    format!("; the task's harvested_snapshot {name:?} is not in the store at {}", folder.display())
+                }
+                (Some(folder), None) if !folder.exists() => format!("; {}", ::paths::data_missing("harvested", folder)),
                 _ => String::new(),
             };
             return Err(EnvError::StartState(format!(
@@ -570,27 +585,49 @@ pub fn hearts_encoding(half_hearts: i64, max_health: i64) -> [(Var, u8); 2] {
     ]
 }
 
+/// The arrivals of the fitted table a seed reset may draw its hearts and bombs from (`GameData::arrivals`: the
+/// start's door in a table keyed by door, its room in one of the old format).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arrivals<'a> {
+    /// The hearts of each arrival.
+    pub hearts: &'a [f64],
+    /// The same arrivals' bombs, index for index; None for a table of the old format (hearts alone).
+    pub bombs: Option<&'a [u8]>,
+}
+
 /// RAM variable values for one reset: hp in half hearts within [min, max] of max hp (at least half a heart);
-/// `full_hp` that share at full health, the rest below; `chain_hp` that share from `chain_samples` (when at
-/// least `MIN_CHAIN_SAMPLES`).  Rounding is Python's (half to even).
+/// `full_hp` that share at full health, the rest below; `chain_hp` that share the hearts of one of `arrivals`, and
+/// `chain_bombs` that share its bombs (when the door has at least `MIN_CHAIN_SAMPLES`): one share draw and one
+/// arrival for both, so a reset that takes both holds the hearts and the bombs one real arrival held, and equal
+/// shares always go together. Without `chain_bombs` the draws are those of the table's hearts alone, call for call.
+/// Rounding is Python's (half to even).
 pub fn ram_randomization_values<R: Rng + ?Sized>(
     spec: &crate::config::RamRandomization,
     max_health: i32,
     rng: &mut R,
-    chain_samples: Option<&[f64]>,
+    arrivals: Option<Arrivals<'_>>,
 ) -> Vec<(Var, u8)> {
     let mut values = Vec::new();
+    let table = arrivals.filter(|a| a.hearts.len() >= MIN_CHAIN_SAMPLES);
+    let hearts_share = spec.chain_hp.filter(|p| *p != 0.0 && spec.hp.is_some());
+    let bombs_share = spec.chain_bombs.filter(|p| *p != 0.0 && table.is_some_and(|t| t.bombs.is_some()));
+    // (the share draw, the arrival's index, the table) of a reset that takes something from the table.
+    let arrival = match table {
+        Some(table) if hearts_share.is_some() || bombs_share.is_some() => {
+            let share = rng.random::<f64>();
+            (share < hearts_share.unwrap_or(0.0).max(bombs_share.unwrap_or(0.0)))
+                .then(|| (share, rng.random_range(0..table.hearts.len()), table))
+        }
+        _ => None,
+    };
     if let Some((lo, hi)) = spec.hp {
         let total = 2 * max_health as i64;
         let low = ((lo.value() * total as f64).round_ties_even() as i64).max(1);
         let high = ((hi.value() * total as f64).round_ties_even() as i64).max(1);
-        let chain = chain_samples.filter(|s| s.len() >= MIN_CHAIN_SAMPLES);
-        let half_hearts = if let (Some(p), Some(samples)) =
-            (spec.chain_hp.filter(|p| *p != 0.0), chain)
-            && rng.random::<f64>() < p
+        let half_hearts = if let Some((share, index, table)) = arrival
+            && hearts_share.is_some_and(|p| share < p)
         {
-            let sample = samples[rng.random_range(0..samples.len())];
-            ((2.0 * sample).round_ties_even() as i64).max(1).min(total)
+            ((2.0 * table.hearts[index]).round_ties_even() as i64).max(1).min(total)
         } else if let Some(full_hp) = spec.full_hp
             && high >= total
         {
@@ -604,8 +641,13 @@ pub fn ram_randomization_values<R: Rng + ?Sized>(
         };
         values.extend(hearts_encoding(half_hearts, max_health as i64));
     }
-    // `bombs_share`: the rest of the resets keep the start state's bombs (what the route carries there).
-    if let Some((lo, hi)) = spec.bombs
+    if let Some((share, index, table)) = arrival
+        && let (Some(p), Some(bombs)) = (bombs_share, table.bombs)
+        && share < p
+    {
+        values.push((Var::Bombs, bombs[index]));
+    } else if let Some((lo, hi)) = spec.bombs
+        // `bombs_share`: the rest of the resets keep the start state's bombs (what the route carries there).
         && spec.bombs_share.is_none_or(|p| rng.random::<f64>() < p)
     {
         values.push((Var::Bombs, rng.random_range(lo..=hi) as u8));
@@ -656,6 +698,30 @@ pub fn apply_room_values<R: Rng + ?Sized>(
     if let Some(cycles) = spec.room_kill_cycle_at(at, entry) {
         set(Var::WorldKillCycle, cycles[rng.random_range(0..cycles.len())]);
     }
+}
+
+/// A listed room's low-heart start (`room_low_hearts`, 2.0.3.0: Boss71's probe conditions, 7x2a at 1 heart or less
+/// with no bomb): with probability the entry's `share`, the hearts from its range (half-heart steps, each as likely)
+/// and its bombs, in place of every hearts and bombs value among `values`. Seed starts only (and a track's first
+/// point): `SpecialistEnv` calls it after [`apply_room_values`], never for a harvested start. A room not listed draws
+/// nothing (the random stream stays the family's).
+pub fn apply_low_hearts<R: Rng + ?Sized>(
+    spec: &crate::config::RamRandomization,
+    at: MapLocation,
+    entry: Option<&str>,
+    max_health: i32,
+    rng: &mut R,
+    values: &mut Vec<(Var, u8)>,
+) {
+    let Some(low) = spec.room_low_hearts_at(at, entry) else { return };
+    if rng.random::<f64>() >= low.share {
+        return;
+    }
+    let (lo, hi) = ((2.0 * low.hearts.0) as i64, (2.0 * low.hearts.1) as i64);
+    let hearts = hearts_encoding(rng.random_range(lo..=hi), max_health as i64);
+    values.retain(|(v, _)| !matches!(v, Var::HeartsAndContainers | Var::PartialHearts | Var::Bombs));
+    values.extend(hearts);
+    values.push((Var::Bombs, low.bombs as u8));
 }
 
 /// The share of `drop_state: real` draws that take the kill count from real play's distribution at the start's kind
@@ -798,6 +864,16 @@ pub fn harvested_room_values<R: Rng + ?Sized>(
     values
 }
 
+/// Which of `n` arrival states a chain run of `seed` starts from (`chain::Route::with_arrivals`; `n` above 0): the
+/// seed mixed (SplitMix64's finalizer) and reduced, so neighbouring seeds land on unrelated arrivals and the same
+/// seed always on the same one.
+pub fn arrival_index(seed: u64, n: usize) -> usize {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) % n as u64) as usize
+}
+
 /// A chain handoff's harvested start-state file name, `[<ns>_]<stem>_h<seed>_<n>.state` (`n`: the run's room index;
 /// the stem [`StateName::stem`] of the routes.yaml entry (`zelda::objectives::route_entry`) and `visit`, the route
 /// visit of the step Link plays there, 1 off the route; `ns` the run's route's start-state namespace, phase X), so
@@ -814,6 +890,53 @@ pub fn harvest_filename(
     let entry = route_entry(prev, curr)?;
     let stem = StateName { location: curr, entry, visit }.stem();
     Some(zelda::game_map::namespaced_state(ns, &format!("{stem}_h{seed}_{n}.state")))
+}
+
+/// asm:ObjType of a dropped item (asm:Obj_EndMetastate@DropItem); asm:Item_ObjItemId ($AC, ObjState) of the clock;
+/// asm:Item_ObjItemLifetime ($3A8, ObjPosFrac) of a fresh drop (asm:Drop_SetUpItem@Commit: `$FF`, about 510 frames, not
+/// takeable and flashing while `$F0` or more).
+const DROPPED_ITEM: u8 = 0x60;
+const CLOCK_ITEM: u8 = zelda::enums::item::CLOCK as u8;
+const FRESH_DROP: u8 = 0xFF;
+/// Pixels a planted clock lies at least from Link on one axis (two squares): no drop lands under his feet.
+const CLOCK_CLEARANCE: i32 = 32;
+
+/// Where a planted clock goes (`ram_randomization.planted_clock`, 2.0.3.0, the owner, Dec 4), drawn by `draw`: a free
+/// object slot (`$01-$0B`, ObjType 0; a real drop takes its monster's own) and a grid point (X a multiple of 8, Y `$3D`
+/// + a multiple of 8, where monsters walk and die) whose tile Link reaches from where he stands (the room's path
+/// search), off the wall lines (strictly between X `$20` and `$D0`, Y `$5D` and `$BD`: where a Wallmaster comes out,
+/// asm:Wallmaster_Update@CheckLinkAtWall) and two squares or more from Link on some axis. None when no slot is free or
+/// no spot is left (the caller tries again at its next decision).
+pub fn clock_spot(state: &zelda::GameView, draw: u64) -> Option<(u8, (u8, u8))> {
+    let ram = state.ram();
+    let slot = (1..=0x0Bu8).find(|&s| ram[0x34F + s as usize] == 0)?;
+    let wavefront = state.room().wavefront(&[zelda::room::Target::Tile(state.link.tile())], &[], &[], false);
+    let (lx, ly) = (state.link.position.x, state.link.position.y);
+    let spots: Vec<(u8, u8)> = (0..32)
+        .flat_map(|c| (0..22).map(move |r| (c, r)))
+        .filter(|&tile| wavefront.get(tile).is_some())
+        .map(|(c, r)| (8 * c, 0x3D + 8 * r))
+        .filter(|&(x, y)| 0x20 < x && x < 0xD0 && 0x5D < y && y < 0xBD)
+        .filter(|&(x, y)| (x - lx).abs() >= CLOCK_CLEARANCE || (y - ly).abs() >= CLOCK_CLEARANCE)
+        .map(|(x, y)| (x as u8, y as u8))
+        .collect();
+    let spot = *spots.get((draw % spots.len().max(1) as u64) as usize)?;
+    Some((slot, spot))
+}
+
+/// The RAM writes that put a fresh dropped clock in object slot `slot` at (`x`, `y`), as the game leaves a monster's
+/// drop (asm:Obj_EndMetastate@DropItem, asm:Drop_SetUpItem@Commit): type `$60`, item id `$21`, metastate 0, lifetime
+/// `$FF`.
+pub fn clock_writes(slot: u8, (x, y): (u8, u8)) -> [(u16, u8); 6] {
+    let s = u16::from(slot);
+    [
+        (0x34F + s, DROPPED_ITEM),
+        (0xAC + s, CLOCK_ITEM),
+        (0x70 + s, x),
+        (0x84 + s, y),
+        (0x405 + s, 0),
+        (0x3A8 + s, FRESH_DROP),
+    ]
 }
 
 #[cfg(test)]
@@ -1307,15 +1430,140 @@ mod tests {
             ..spec
         };
         let samples = [0.5; 10];
+        let table = Arrivals { hearts: &samples, bombs: None };
         let draws: Vec<_> = (0..400)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(&samples)))
+            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(table)))
             .collect();
         let chain = draws.iter().filter(|v| hearts(v) == 0.5).count();
         assert!((160..240).contains(&chain), "{chain}");
         let sparse: Vec<_> = (0..100)
-            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(&[0.5])))
+            .map(|_| ram_randomization_values(&spec, 3, &mut r, Some(Arrivals { hearts: &[0.5], bombs: None })))
             .collect();
         assert!(!sparse.iter().any(|v| hearts(v) == 0.5));
+    }
+
+    /// `chain_bombs` (2.0.3.0): a reset that takes the table's bombs takes them from the arrival its hearts come
+    /// from; at equal shares the two always go together, the other resets keep the `hp` and `bombs` draws; a table of
+    /// the old format (no bombs) leaves the `bombs` draw alone.
+    #[test]
+    fn hearts_and_bombs_come_from_one_arrival() {
+        let mut r = rng();
+        // Arrival i holds (i + 1) / 2 hearts and i bombs: a pair never drawn by the plain draws below.
+        let hearts_in: Vec<f64> = (0..6).map(|i| f64::from(i + 1) / 2.0).collect();
+        let bombs_in: Vec<u8> = (0..6).collect();
+        let table = Arrivals { hearts: &hearts_in, bombs: Some(&bombs_in) };
+        let spec = RamRandomization {
+            hp: Some((HpBound::Max, HpBound::Max)),
+            bombs: Some((8, 8)),
+            chain_hp: Some(0.5),
+            chain_bombs: Some(0.5),
+            ..Default::default()
+        };
+        let bombs = |v: &[(Var, u8)]| v.iter().find(|(var, _)| *var == Var::Bombs).map(|b| b.1);
+        let mut from_table = 0;
+        for _ in 0..400 {
+            let values = ram_randomization_values(&spec, 8, &mut r, Some(table));
+            let (h, b) = (hearts(&values), bombs(&values).expect("bombs drawn"));
+            if b == 8 {
+                assert_eq!(h, 8.0, "the plain draws: full health and 8 bombs");
+            } else {
+                assert_eq!(h, f64::from(b + 1) / 2.0, "hearts and bombs of one arrival");
+                from_table += 1;
+            }
+        }
+        assert!((160..240).contains(&from_table), "{from_table}");
+        // Bombs alone from the table: the hearts keep the `hp` draw.
+        let only_bombs = RamRandomization { chain_hp: None, chain_bombs: Some(1.0), ..spec.clone() };
+        for _ in 0..50 {
+            let values = ram_randomization_values(&only_bombs, 8, &mut r, Some(table));
+            assert!(hearts(&values) == 8.0 && bombs(&values).unwrap() < 6);
+        }
+        // A table without bombs: `chain_bombs` draws nothing, the `bombs` draw stands.
+        let old = Arrivals { hearts: &hearts_in, bombs: None };
+        assert!((0..50).all(|_| bombs(&ram_randomization_values(&only_bombs, 8, &mut r, Some(old))) == Some(8)));
+    }
+
+    /// `ram_randomization_values` as 2.0.2.0 trained with it, word for word (before the table could hold bombs): what
+    /// the draw must still be, call for call, for every task that does not draw `chain_bombs`.
+    fn values_before_bombs<R: Rng + ?Sized>(
+        spec: &RamRandomization,
+        max_health: i32,
+        rng: &mut R,
+        chain_samples: Option<&[f64]>,
+    ) -> Vec<(Var, u8)> {
+        let mut values = Vec::new();
+        if let Some((lo, hi)) = spec.hp {
+            let total = 2 * max_health as i64;
+            let low = ((lo.value() * total as f64).round_ties_even() as i64).max(1);
+            let high = ((hi.value() * total as f64).round_ties_even() as i64).max(1);
+            let chain = chain_samples.filter(|s| s.len() >= MIN_CHAIN_SAMPLES);
+            let half_hearts = if let (Some(p), Some(samples)) = (spec.chain_hp.filter(|p| *p != 0.0), chain)
+                && rng.random::<f64>() < p
+            {
+                let sample = samples[rng.random_range(0..samples.len())];
+                ((2.0 * sample).round_ties_even() as i64).max(1).min(total)
+            } else if let Some(full_hp) = spec.full_hp
+                && high >= total
+            {
+                if rng.random::<f64>() < full_hp || low >= total { total } else { rng.random_range(low..=total - 1) }
+            } else {
+                rng.random_range(low..=high)
+            };
+            values.extend(hearts_encoding(half_hearts, max_health as i64));
+        }
+        if let Some((lo, hi)) = spec.bombs
+            && spec.bombs_share.is_none_or(|p| rng.random::<f64>() < p)
+        {
+            values.push((Var::Bombs, rng.random_range(lo..=hi) as u8));
+        }
+        if let Some((lo, hi)) = spec.keys {
+            values.push((Var::Keys, rng.random_range(lo..=hi) as u8));
+        }
+        values.extend(help_count_values(spec, rng));
+        values
+    }
+
+    /// Without `chain_bombs` a reset draws from the generator exactly what it drew before the table could hold bombs
+    /// (2.0.2.0's trainings), whatever else the task draws and whether or not the table holds bombs.
+    #[test]
+    fn without_chain_bombs_the_draw_is_call_for_call_the_old_one() {
+        let base = RamRandomization {
+            hp: Some((HpBound::Fraction(0.15), HpBound::Max)),
+            full_hp: Some(0.5),
+            bombs: Some((0, 8)),
+            bombs_share: Some(0.5),
+            help_count: Some((0, 9)),
+            ..Default::default()
+        };
+        let specs = [
+            base.clone(),
+            RamRandomization { chain_hp: Some(0.5), ..base.clone() },
+            RamRandomization { chain_hp: Some(1.0), keys: Some((0, 2)), ..base.clone() },
+            RamRandomization {
+                chain_hp: Some(0.5),
+                hp: Some((HpBound::Fraction(0.15), HpBound::Fraction(0.45))),
+                ..base.clone()
+            },
+            RamRandomization { chain_hp: Some(0.5), full_hp: None, bombs_share: None, ..base.clone() },
+            RamRandomization { chain_hp: Some(0.5), hp: None, ..base.clone() },
+            RamRandomization { chain_hp: Some(0.0), ..base },
+        ];
+        let many: Vec<f64> = (1..=12).map(|i| f64::from(i) / 2.0).collect();
+        let few = [1.0; MIN_CHAIN_SAMPLES - 1];
+        let table_bombs = [3u8; 12];
+        for spec in &specs {
+            for hearts in [None, Some(&many[..]), Some(&few[..])] {
+                for seed in 0..100 {
+                    let expected =
+                        values_before_bombs(spec, 6, &mut ChaCha8Rng::seed_from_u64(seed), hearts);
+                    for bombs in [None, Some(&table_bombs[..hearts.map_or(0, <[f64]>::len)])] {
+                        let table = hearts.map(|hearts| Arrivals { hearts, bombs });
+                        let drawn = ram_randomization_values(spec, 6, &mut ChaCha8Rng::seed_from_u64(seed), table);
+                        assert_eq!(drawn, expected, "seed {seed}, {spec:?}");
+                    }
+                }
+            }
+        }
     }
 
     /// `bombs_share`: that share of resets draws the bomb count; the rest keep the start state's (no bombs value).
@@ -1359,6 +1607,54 @@ mod tests {
         apply_room_values(&spec, MapLocation::new(3, 0x5c, false), Some("W"), &mut a, &mut values);
         assert_eq!(values, before);
         ram_randomization_values(&spec, 3, &mut b, None);
+        assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
+    }
+
+    /// `room_low_hearts` (2.0.3.0): its share of a listed room's resets hold its hearts (half-heart steps) and its
+    /// bombs, over the hearts and bombs drawn before; the rest keep them; a room not listed draws nothing more.
+    #[test]
+    fn room_low_hearts_replace_the_hearts_and_bombs_in_their_room() {
+        let room = MapLocation::new(7, 0x2a, false);
+        let spec = RamRandomization {
+            hp: Some((HpBound::Fraction(0.15), HpBound::Max)),
+            bombs: Some((0, 8)),
+            room_bombs: [("(7, 0x2a)".to_owned(), (6, 6))].into(),
+            room_low_hearts: [(
+                "(7, 0x2a)".to_owned(),
+                crate::config::LowHearts { share: 0.2, hearts: (0.5, 1.0), bombs: 0 },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let one = |values: &[(Var, u8)], var: Var| {
+            let found: Vec<u8> = values.iter().filter(|(v, _)| *v == var).map(|p| p.1).collect();
+            assert_eq!(found.len(), 1, "{values:?}");
+            found[0]
+        };
+        let mut r = rng();
+        let (mut low, mut halves) = (0, [0; 2]);
+        for _ in 0..1000 {
+            let mut values = ram_randomization_values(&spec, 9, &mut r, None);
+            apply_room_values(&spec, room, Some("W"), &mut r, &mut values);
+            apply_low_hearts(&spec, room, Some("W"), 9, &mut r, &mut values);
+            let (hearts, partial, bombs) =
+                (one(&values, Var::HeartsAndContainers), one(&values, Var::PartialHearts), one(&values, Var::Bombs));
+            assert_eq!(hearts >> 4, 8, "nine containers");
+            if bombs == 6 {
+                continue;
+            }
+            assert_eq!((bombs, hearts & 0x0F), (0, 0), "{values:?}");
+            low += 1;
+            halves[usize::from(partial == 0xFF)] += 1;
+        }
+        assert!((150..250).contains(&low), "{low}");
+        assert!(halves.iter().all(|&n| n > 50), "half and whole hearts: {halves:?}");
+        let (mut a, mut b) = (rng(), rng());
+        let mut values = ram_randomization_values(&spec, 9, &mut a, None);
+        let before = values.clone();
+        apply_low_hearts(&spec, MapLocation::new(1, 0x35, false), Some("S"), 9, &mut a, &mut values);
+        assert_eq!(values, before);
+        ram_randomization_values(&spec, 9, &mut b, None);
         assert_eq!(a.random::<u64>(), b.random::<u64>(), "no draw for a room not listed");
     }
 

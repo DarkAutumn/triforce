@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from argparse import Namespace
@@ -15,9 +16,10 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from triforce import build, job, paths, registry, train
-from triforce.inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, check_task,
-                             declaration, track_starts, untracked)
+from triforce import _native, arrivals, build, chain_hp, inputs, job, paths, registry, train
+from triforce.inputs import (MissingInput, check_arrival_table, check_curriculum, check_harvested,
+                             check_start_states, check_task, declaration, track_starts, untracked,
+                             unwatched_track_points, watch_note)
 from triforce.runner import Policies, Route, RunnerError, check_configs, check_inputs, check_team, switched_reads
 from triforce.specialist import SpecialistConfig, load_specialist, task_files
 
@@ -58,15 +60,86 @@ def test_harvested_states_a_task_draws_must_be_there(zol, tmp_path):
     with pytest.raises(MissingInput):
         check_harvested(zol.replace(harvested_states=str(other)), REPO_STATES_DIR)
     own = _harvested(tmp_path / 'own', ['d3first_3_7cs_h1_0'])
-    assert len(check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)) == 1
+    # A folder without a manifest (a chain's own --harvest) is drawn only by a task that names no model (a PPO arm's
+    # overlay: `arrivals_from: null`); the generation's tasks name 2.0.2.0 and draw only its harvest (2.0.3.0).
+    with pytest.raises(MissingInput, match="no harvest.json.*names '2.0.2.0'"):
+        check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)
+    unnamed = zol.replace(harvested_states=str(own), arrivals_from=None)
+    assert len(check_harvested(unnamed, REPO_STATES_DIR)) == 1
     assert check_harvested(zol.replace(harvested_fraction=0.0, harvested_states=str(tmp_path / 'none'))) == []
+
+
+def _table(path: Path, counts: dict, model='2.0.2.0', steps=None, unfitted=None) -> Path:
+    """A fitted table of format 2 (``python -m triforce.chain_hp --model``) with ``counts`` arrivals at its doors."""
+    provenance = {'model': model, 'route': 'd3first',
+                  'identity': {'route_steps_sha256': steps or arrivals.route_identity('d3first')},
+                  'mapping': {'offset': 0, 'route_change': None, 'left_out': {}, 'unfitted': unfitted or {}}}
+    doors = {door: {'hearts': [2.0] * n, 'bombs': [4] * n} for door, n in counts.items()}
+    path.write_text(json.dumps({'format': 2, 'provenance': provenance, 'doors': doors}))
+    return path
+
+
+def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says_where_it_falls_back(
+        tmp_path, monkeypatch):
+    """The review of ``starts65`` (P1): before the refit, a task naming 2.0.2.0 (`arrivals_from`) with
+    `chain_hp`/`chain_bombs` above 0 drew nothing from the table without a word (Nov 23: "a run drew nothing from an
+    input that was not there"); the launch refuses it, naming the refit and the overlay that trains on the old draws.
+    (P2) A seed door with fewer than 5 arrivals keeps the old draws only where the table says why (after a route
+    change) or the task declares it (`fallback_doors`); the doors are listed. With no table, nothing more is refused
+    than the table's absence."""
+    require_rom()
+    task = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'zol.yaml'))
+    spec = task.to_dict()['ram_randomization']
+    doors = sorted({arrivals.door_name(*_native.state_name(Path(p).stem))
+                    for p in task.resolve_start_states(str(REPO_STATES_DIR))})
+    path = tmp_path / 'chain_hp.d3first.json'
+    monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
+    # A table of the old format (Teach61's, hearts by room): no table of 2.0.2.0's arrivals.
+    path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
+    with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.5 of its seed resets.*"
+                                           r"old format.*"
+                                           r"python -m triforce\.chain_hp --model 2\.0\.2\.0.*"
+                                           r"chain_hp: 0, chain_bombs: 0"):
+        check_arrival_table(task, REPO_STATES_DIR)
+    with pytest.raises(MissingInput, match='old format'):
+        check_task(task, REPO_STATES_DIR)
+    assert check_arrival_table(task.replace(ram_randomization={**spec, 'chain_hp': 0.0, 'chain_bombs': 0.0}),
+                               REPO_STATES_DIR) == {}
+    assert check_arrival_table(task.replace(arrivals_from=None), REPO_STATES_DIR) == {}
+    path.unlink()
+
+    with pytest.raises(MissingInput, match='is not there'):
+        check_arrival_table(task, REPO_STATES_DIR)
+    full = {door: _native.MIN_CHAIN_SAMPLES for door in doors}
+    _table(path, full, model='2.0.1.0')
+    with pytest.raises(MissingInput, match="fitted from '2.0.1.0'"):
+        check_arrival_table(task, REPO_STATES_DIR)
+    _table(path, full, steps='0' * 64)
+    with pytest.raises(MissingInput, match="steps as they were, not today's"):
+        check_arrival_table(task, REPO_STATES_DIR)
+    _table(path, full)
+    assert check_arrival_table(task, REPO_STATES_DIR) == {} == check_task(task, REPO_STATES_DIR)
+
+    few, gone, after = doors[0], doors[1], doors[-1]
+    counts = {**full, few: _native.MIN_CHAIN_SAMPLES - 1}
+    del counts[gone], counts[after]
+    _table(path, counts, unfitted={after: 'after the route change (the test)'})
+    with pytest.raises(MissingInput, match='fallback_doors') as refused:
+        check_arrival_table(task, REPO_STATES_DIR)
+    assert "at 2 of its seed doors" in str(refused.value) and str(sorted([few, gone])) in str(refused.value)
+    declared = task.replace(ram_randomization={**spec, 'fallback_doors': {
+        few: 'four arrivals: few games reach it', f'{gone[:4]}*': 'no game reached it'}})
+    assert check_arrival_table(declared, REPO_STATES_DIR) == {
+        few: 'four arrivals: few games reach it', gone: 'no game reached it',
+        after: 'after the route change (the test)'}
 
 
 def _tracks(directory: Path, starts) -> Path:
     for index, start in enumerate(starts):
         track = directory / f'{start}~t{index}'
         track.mkdir(parents=True)
-        (track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state'}))
+        (track / 'trajectory.json').write_text(json.dumps({'start_state': f'{start}.state', 'success': True}))
+        (track / '0000.state').write_bytes(b'')
     return directory
 
 
@@ -83,6 +156,31 @@ def test_every_seed_state_has_a_track_or_is_declared_untracked(zol, tmp_path):
     assert f"curriculum.untracked: ['{glob}']" in str(refused.value)
     declared = zol.replace(curriculum={'enabled': True, 'untracked': [glob]})
     assert len(check_curriculum(declared, tracked, REPO_STATES_DIR)) == len(seeds) - 1
+    # Every seed declared (Stage84, Dec 6: the r40-switch arms play 7x0d alone, whose track wallmaster@d3first left
+    # out): no track drawn, as the lab trains it with the curriculum off.
+    every = zol.replace(curriculum={'enabled': True, 'untracked': [s[:-1] + '[0-9]' for s in seeds]})
+    assert check_curriculum(every, tmp_path / 'nothing', REPO_STATES_DIR) == {}
+
+
+def test_track_points_inside_the_room_without_a_watch_are_reported_not_refused(zol, game, tmp_path):
+    """2.0.3.0 (FableObs70; the owner's question): a curriculum point past ``0000`` saved without the watch (every
+    track explored before ``TFZSTATE`` 7) starts unwatched; the preflight names them per track and refuses nothing."""
+    old = sorted((ROOT / 'corpus' / 'states').glob('*.tfzstate'))[0].read_bytes()      # TFZSTATE 6
+    game.load('start')
+    game.act('MOVE N 16')
+    watched = game.save_state()                                                       # TFZSTATE 7 with the watch
+    tracks = _tracks(tmp_path / 'tracks', ['a_0', 'b_0'])
+    for track, points in (('a_0~t0', [old, old, watched, old]), ('b_0~t1', [old, watched])):
+        for index, data in enumerate(points):
+            (tracks / track / f'{index:04}.state').write_bytes(data)
+    assert unwatched_track_points(tracks) == {'a_0~t0': ['0001', '0003']}
+    note = watch_note(zol, str(tracks))
+    assert note.startswith(f'{zol.name}: 2 curriculum track points inside the room carry no watch') and \
+        note.endswith('tracks: a_0~t0 (2)'), note
+    assert watch_note(zol, None) is None and watch_note(zol, str(tmp_path / 'none')) is None
+    for index, data in enumerate([old, watched, watched, watched]):
+        (tracks / 'a_0~t0' / f'{index:04}.state').write_bytes(data)
+    assert unwatched_track_points(tracks) == {} and watch_note(zol, str(tracks)) is None
 
 
 def test_a_declaration_never_covers_a_tracked_state():
@@ -90,16 +188,38 @@ def test_a_declaration_never_covers_a_tracked_state():
     assert declaration(['a_1', 'b_0', 'b_1'], seeds) == ['a_1', 'b_[0-9]']
 
 
+def _draws_a_named_models_table(config) -> bool:
+    spec = config.to_dict()['ram_randomization']
+    return config.arrivals_from is not None and ((spec.get('chain_hp') or 0) > 0 or (spec.get('chain_bombs') or 0) > 0)
+
+
 def test_the_shipped_tasks_declare_every_input_they_draw():
-    """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40)."""
+    """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40); until
+    the refit from 2.0.2.0's whole games is committed (`triforce/chain_hp.d3first.json` of format 2, fitted from
+    2.0.2.0), every task drawing that table is refused instead: all of the d3first generation's tasks (its
+    `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names 2.0.2.0) and the experiments extending them."""
     require_rom()
+    table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
+    refit = 'doors' in table and (table.get('provenance') or {}).get('model') == '2.0.2.0'
+    refused = []
     for path in task_files():
         config = load_specialist(str(path))
         trajectories = (str(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
                         if config.curriculum.enabled else None)
         if trajectories is not None and not Path(trajectories).is_dir():
             pytest.skip(f"{trajectories}: this checkout has no trajectories")
-        check_task(config, REPO_STATES_DIR, trajectories)
+        if refit or not _draws_a_named_models_table(config):
+            check_task(config, REPO_STATES_DIR, trajectories)
+            continue
+        with pytest.raises(MissingInput, match='refit it'):
+            check_task(config, REPO_STATES_DIR, trajectories)
+        check_start_states(config, REPO_STATES_DIR)
+        check_harvested(config, REPO_STATES_DIR)
+        if trajectories is not None:
+            check_curriculum(config, trajectories, REPO_STATES_DIR)
+        refused.append(path.relative_to(ROOT / 'specialists').as_posix())
+    generation = {f'd3first/{p.name}' for p in task_files(ROOT / 'specialists' / 'd3first')}
+    assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did
@@ -154,13 +274,21 @@ def test_every_walked_door_is_a_seed_of_its_steps_task():
     there; a door the task deliberately leaves to the chains is listed in `NOT_DRAWN` with its reason."""
     require_rom()
     from triforce import entry_states   # pylint: disable=import-outside-toplevel
-    steps = {step.index: step for step in entry_states.route_steps('d3first')}
+    index = entry_states.RouteIndex('d3first')
+    steps = {step.index: step for step in index.steps}
     doors = json.loads((REPO_STATES_DIR / 'd3first_walk.json').read_text(encoding='utf-8'))['doors']
     seeds = {}
     missing = []
-    for name, record in doors.items():
+    for name in doors:
         stem = Path(name).stem
-        family = steps[record['route_step']].specialist
+        # 2.0.3.0: a door that waits for the route's next walk is its name's step on the route as it stands; one the
+        # route no longer has (`entry_states.pending_walk`: retired; pinned in test_entry_states.PENDING_RETIRED) is
+        # no task's seed by rule.
+        step = index.step_of(str(REPO_STATES_DIR / name))
+        if step is None:
+            assert index.pending(str(REPO_STATES_DIR / name)) == 'retired', name
+            continue
+        family = steps[step].specialist
         if family not in seeds:
             config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
             seeds[family] = {Path(p).stem for p in config.resolve_start_states(str(REPO_STATES_DIR))}
@@ -186,13 +314,14 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # d3first door got tracks): boss-dodongo, boss-gleeok, boss-gohma, boss-manhandla, d2-rope, darknut, dodongo-crossing,
 # equipment-room, ganon, gibdo, goriya, lanmola, like-like, moldorm, ow-boulder, ow-ghini, ow-lynel, ow-moblin,
 # ow-peahat, ow-start, ow-zora, patra, pols-voice, trap-room, vire, wizzrobe and zol. Obs58 (2.0.2.0, schema 11):
-# `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it.
+# `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it. Stage78 (2.0.3.0): goriya
+# declares `d3first_7_49s_[0-9]` untracked again (its one track was the staged-kill `~k4`, left out of 261204-gen8).
 BARE_EFFECTIVE = {
     'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
     'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
     'd2-rope': 'a004246227823820', 'darknut': 'e8d472f4dd59112f', 'dodongo-crossing': '33f858cda4f576e9',
     'equipment-room': 'f2db7b2ddbe74926', 'ganon': '25f24e8fa8d37c52', 'gibdo': '15cf6bdbe30b9da1',
-    'goriya': '8de2b3eece85fa2e', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
+    'goriya': '3cdfd1e794729fc8', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
     'moldorm': '9f00f07bf4a9d694', 'ow-boulder': 'ed01603ceb9ba94f', 'ow-ghini': '62e11332ad22e626',
     'ow-leever': 'a907ce40b003cd0a', 'ow-lynel': '41d5f1e3b34f5af2', 'ow-moblin': 'cf6528021f285b39',
     'ow-octorok': 'd02adb10e8a104a1', 'ow-peahat': 'ba4e0edb38f6237d', 'ow-start': '4f224c58f627c10e',
@@ -554,3 +683,144 @@ def test_a_missing_demonstration_file_is_refused(tmp_path):
                              '--models-dir', str(tmp_path)], capture_output=True, text=True, check=False,
                             env={**os.environ, 'TRIFORCE_JOB_ESTIMATE': str(tmp_path / 'work.json')})
     assert result.returncode == 2 and f"--demos {tmp_path}/gone.npz: no such file" in result.stderr, result.stderr
+
+
+def test_a_task_that_starts_from_doors_waiting_for_the_walk_is_refused(tmp_path, monkeypatch):
+    """2.0.3.0 (`inputs.check_pending_walk`, in `check_task`): a task whose seed states include doors that wait for
+    their route's next walk (`entry_states.pending_walk`: a route changed after its walk) is refused with their names,
+    unless `$TRIFORCE_ALLOW_PENDING_WALK` is set; a task of doors the walk made as the route stands is not. Since
+    Stage78's walk of Dungeon 9 no `d3first` door waits: a copy of the states plays one, 9:0x16 from W recorded at
+    another step (walked on the route before a change) and from S (a door the route lost)."""
+    require_rom()
+    # `arrivals_from: null`: nothing here is about the generation's hearts and bombs table (check_arrival_table)
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml')).replace(arrivals_from=None)
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '0')
+    assert inputs.check_pending_walk(patra, str(REPO_STATES_DIR)) == {}
+    states = tmp_path / 'states'
+    shutil.copytree(REPO_STATES_DIR, states, symlinks=True)
+    record = json.loads((states / 'd3first_walk.json').read_text(encoding='utf-8'))
+    record['doors']['d3first_9_16s_0.state'] = dict(record['doors']['d3first_9_16w_0.state'])
+    record['doors']['d3first_9_16w_0.state']['route_step'] += 6
+    (states / 'd3first_walk.json').write_text(json.dumps(record), encoding='utf-8')
+    shutil.copyfile(states / 'd3first_9_16w_0.state', states / 'd3first_9_16s_0.state')
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '1')
+    assert inputs.check_pending_walk(patra, str(states)) == {'d3first_9_16w_0': 'rebuild',
+                                                             'd3first_9_16s_0': 'retired'}
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, value)
+        with pytest.raises(MissingInput, match=r'2 of its start states wait.*d3first_9_16s_0 \(retired\)'):
+            inputs.check_task(patra, str(states))
+    monkeypatch.delenv(inputs.ALLOW_PENDING_WALK)
+    with pytest.raises(MissingInput, match='TRIFORCE_ALLOW_PENDING_WALK'):
+        inputs.check_pending_walk(patra, str(states))
+    assert inputs.check_pending_walk(darknut, str(states)) == {}
+
+
+def test_a_training_draws_only_the_tracks_of_its_seeds(tmp_path, monkeypatch):
+    """2.0.3.0 (the owner, Dec 4: "tracks that are no seed of the task are filtered out"; `inputs.seed_tracks`, as the
+    native `Curriculum::of_seeds` keeps them): a family's folder holding, beside its seeds' tracks, another route's
+    track of the same room, a retired door's (`d3first_9_27w`: the ring stretch's Patra) and a changed door's that is
+    no seed of the task (`d3first_0_38w_v2`, waiting for the walk) trains on its seeds' tracks alone: nothing to
+    refuse (before, `check_pending_tracks` refused the folder, the native curriculum drawing every track of it). A
+    folder of no seed's track is refused as one of no track."""
+    require_rom()
+    # `arrivals_from: null`: the generation's draw from 2.0.2.0's table is refused until its refit (check_arrival_table)
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
+    seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
+    folder = _tracks(tmp_path / 'tracks', [*seeds, '9_27w_0', 'd3first_9_27w_0', 'd3first_0_38w_v2_0'])
+    assert len(track_starts(folder)) == len(seeds) + 3
+    assert sorted(inputs.seed_tracks(darknut, folder, REPO_STATES_DIR).values()) == seeds
+    monkeypatch.setenv(inputs.ALLOW_PENDING_WALK, '0')
+    check_task(darknut, REPO_STATES_DIR, folder)
+    assert check_curriculum(darknut, folder, REPO_STATES_DIR) == inputs.seed_tracks(darknut, folder, REPO_STATES_DIR)
+    foreign = _tracks(tmp_path / 'foreign', ['9_27w_0', 'd3first_9_27w_0'])
+    with pytest.raises(MissingInput, match='holds no track .* of its seed states'):
+        check_curriculum(darknut, foreign, REPO_STATES_DIR)
+    # A seed the task declares untracked (goriya's staged-kill track of 7x49 from S) is left out too.
+    declared = darknut.replace(curriculum={**darknut.to_dict()['curriculum'], 'untracked': [seeds[0]]})
+    assert seeds[0] not in inputs.seed_tracks(declared, folder, REPO_STATES_DIR).values()
+
+
+def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(tmp_path, monkeypatch):
+    """2.0.3.0 (the review of route65; `inputs.check_pending_refit`, in `check_task`): a heart-value table realigned
+    onto a changed route, not refitted (`pending_refit.from_step`, as `heart_value.d3first.json` was at 229 until
+    Stage78 took those rows' curves out): a task with a `reward.heart_value` term whose seeds (so its drawn tracks'
+    seeds, `inputs.seed_tracks`) sit at or after that step is refused naming them, unless
+    `$TRIFORCE_ALLOW_PENDING_REFIT` is set; one before it, or one that prices no hearts, is not.  The checked-in table
+    (refitted from 229 by D9x86) refuses nothing."""
+    require_rom()
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    zora = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ow-zora.yaml'))
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, value)
+        assert inputs.check_pending_refit(patra, REPO_STATES_DIR) == {}
+    table = json.loads((ROOT / 'triforce' / 'heart_value.d3first.json').read_text(encoding='utf-8'))
+    table['pending_refit'] = {'from_step': 229, 'why': 'realigned, not refitted'}
+    (tmp_path / 'heart_value.d3first.json').write_text(json.dumps(table), encoding='utf-8')
+    monkeypatch.setattr('triforce.heart_value.TABLE_PATH', str(tmp_path / 'heart_value.json'))
+    monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, '1')
+    late = inputs.check_pending_refit(patra, REPO_STATES_DIR)
+    assert late and min(late.values()) >= 229 and 'd3first_9_16w_0' in late
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, value)
+        with pytest.raises(MissingInput, match=r"waits for its refit .* d3first_9_16w_0 \(step 245\).*"
+                                               r"TRIFORCE_ALLOW_PENDING_REFIT"):
+            inputs.check_pending_refit(patra, REPO_STATES_DIR)
+    assert inputs.check_pending_refit(darknut, REPO_STATES_DIR) == {}
+    assert zora.to_dict()['reward']['heart_value']['potential'] == 0
+    assert inputs.check_pending_refit(zora, REPO_STATES_DIR) == {}
+    seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
+    tracks = _tracks(tmp_path / 'tracks', [*seeds, 'd3first_9_16w_0'])
+    # A late track in the folder that is no seed of the task is not drawn (Dec 4): nothing to price from it.
+    assert 'd3first_9_16w_0' not in inputs.seed_tracks(darknut, tracks, REPO_STATES_DIR).values()
+
+
+def test_a_task_on_unfitted_heart_rows_is_refused_or_stated(tmp_path, monkeypatch):
+    """FableData82 P2 (`inputs.check_unfitted_hearts`, in `check_task` and `lab.train`): a table that leaves its rows
+    from a step on without curves (`unfitted`; the checked-in d3first table did from 229, the owner's stage-1 ruling of
+    Dec 5, until D9x86's refit). A task that prices hearts with seeds there is refused naming them and the table's
+    why, unless `$TRIFORCE_ALLOW_UNFITTED_HEARTS` is set; then the seeds are stated in one line. One before the step
+    is neither, and the checked-in table, fitted throughout, refuses nothing."""
+    require_rom()
+    patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    table = json.loads((ROOT / 'triforce' / 'heart_value.d3first.json').read_text(encoding='utf-8'))
+    assert 'unfitted' not in table
+    monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, '0')
+    assert inputs.check_unfitted_hearts(patra, REPO_STATES_DIR) == {}
+    from triforce import heart_value                             # pylint: disable=import-outside-toplevel
+    table = heart_value.unfit_table(table, 229, 'no chain of the route yet')
+    (tmp_path / 'heart_value.d3first.json').write_text(json.dumps(table), encoding='utf-8')
+    monkeypatch.setattr('triforce.heart_value.TABLE_PATH', str(tmp_path / 'heart_value.json'))
+    for value in ('0', ''):
+        monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, value)
+        with pytest.raises(MissingInput, match=r"unfitted .*d3first_9_16w_0 \(step 245\).*TRIFORCE_ALLOW_UNFITTED"):
+            inputs.check_unfitted_hearts(patra, REPO_STATES_DIR)
+        assert inputs.check_unfitted_hearts(darknut, REPO_STATES_DIR) == {}
+    monkeypatch.setenv(inputs.ALLOW_UNFITTED_HEARTS, '1')
+    lines = []
+    late = inputs.check_unfitted_hearts(patra, REPO_STATES_DIR, log=lines.append)
+    assert 'd3first_9_16w_0' in late and len(lines) == 1 and table['unfitted']['why'] in lines[0]
+
+
+def test_a_task_with_no_fitted_door_in_its_rooms_is_refused(tmp_path, monkeypatch):
+    """FableData82 P3: the env refuses a task drawing from the arrivals table when no door of its rooms holds enough
+    arrivals (`GameData::check_chain_hp`, "one of its rooms"); `check_arrival_table` refuses it before the job waits,
+    though every seed door's fallback is declared (here the table's own `unfitted`)."""
+    darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
+    from triforce import chain_hp                                # pylint: disable=import-outside-toplevel
+    table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
+    rooms = {(3, 0x5b), (3, 0x59), (3, 0x69), (3, 0x5c), (5, 0x64), (5, 0x06), (5, 0x05), (5, 0x37), (8, 0x5e),
+             (8, 0x4e), (8, 0x3e), (8, 0x3f)}
+    unfitted = table['provenance']['mapping'].setdefault('unfitted', {})
+    for name, door in table['doors'].items():
+        if (int(name.split('_')[0]), int(name.split('_')[1][:2], 16)) in rooms:
+            door['hearts'] = []
+            unfitted[name] = 'none here'
+    path = tmp_path / 'chain_hp.d3first.json'
+    path.write_text(json.dumps(table), encoding='utf-8')
+    monkeypatch.setattr(chain_hp, 'table_path', lambda ns: str(path))
+    with pytest.raises(MissingInput, match="in any of the task's rooms"):
+        inputs.check_arrival_table(darknut, REPO_STATES_DIR)

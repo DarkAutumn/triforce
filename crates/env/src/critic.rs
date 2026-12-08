@@ -2,13 +2,13 @@
 //!
 //! Term names, magnitudes, clamps and the order the critiques run in are those of the old Python critic: combat
 //! decay per room, health halving of positive rewards, the room-stall ramp, Wallmaster shaping, one-time puzzle
-//! rewards and PBRS on the previous state's wavefront.
+//! rewards and PBRS, a true potential on each state's own wavefront (2.0.3.0).
 
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
-    NEUTRAL, Outcome, REWARD_LARGE, REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL,
-    REWARD_TINY, StepRewards,
+    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_UNLANDED_CREDIT, REWARD_LARGE, REWARD_MANHANDLA_HAND,
+    REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use std::collections::{HashMap, HashSet};
 use zelda::enums::{
@@ -18,10 +18,18 @@ use zelda::game::GameView;
 use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, exit_is_correct};
 use zelda::room::{Target, Wavefront};
 use zelda::room_state::{SecretTrigger, decode_room_state, room_flags};
+use zelda::change::CreditEntry;
+use zelda::ledger::Settlement;
 use zelda::{Change, GameMap, Var, beams, tables};
 
 pub const BEAM_DISTANCE_THRESHOLD: f32 = 48.0;
 pub const PBRS_SCALE: f64 = 20.0;
+/// The trainer's discount (`triforce.ppo.PPOConfig.gamma`) per [`PBRS_FRAMES_PER_DISCOUNT`] frames of a step
+/// (`triforce.rollout_buffer`'s frame-aware GAE: a step of `f` frames is discounted `gamma ** (f / 8)`). PBRS is
+/// `gamma ** (f / 8) * Φ(s') − Φ(s)` with the same numbers, so its discounted sum telescopes (2.0.3.0, fix 7);
+/// `tests/test_rollout_buffer.py` pins the trainer to these two.
+pub const PBRS_GAMMA: f64 = 0.99;
+pub const PBRS_FRAMES_PER_DISCOUNT: f64 = 8.0;
 /// Steps in a room before the stalling penalty starts.
 pub const ROOM_STEP_GRACE: u32 = 150;
 pub const ROOM_STEP_PENALTY_MIN: f64 = 0.01;
@@ -38,6 +46,100 @@ pub const REWARD_PROFILES: [&str; 1] = ["default"];
 const PUSH_BLOCK_DIRECTION: u16 = 0x98 + 0x0B;
 /// asm:FluteUsedState: 0 until the recorder is played in the room (the game zeroes it on room entry).
 const FLUTE_USED_STATE: u16 = 0x51B;
+/// 2.0.3.0 (the owner, Dec 4: "bombs missing when they should hit should be a penalty overall"; Bombs68,
+/// `~/zelda/2.0.3.0-bomb-lookahead.md` §5 D): `penalty-bomb-spoiled`, a bomb whose own predicted hit didn't land, on
+/// top of the take-back: a spoiled bomb nets −0.50 at 5x24, a landed one +1.00, the swing alone +0.75.
+pub const BOMB_SPOILED_PENALTY: f64 = REWARD_SMALL;
+/// The same where the bomb opened the wall it was laid at (the owner: "make sure it's not a negative reward there
+/// [...] Bomb -> push enemies away -> hits wall = same reward for hitting the wall with a bomb with no enemies nearby.
+/// Perhaps slightly lower to penalize the push-away, but not negative or 0"): a quarter of `reward-opened-bomb-wall`,
+/// so the wall pays 0.75 of itself when the bomb's enemy credit was spoiled (the bomb nets +0.31 against +0.50).
+pub const WALL_BOMB_SPOILED_PENALTY: f64 = REWARD_LARGE * 0.25;
+/// `reward-manhandla-hand` (2.0.3.0, the owner, Dec 4, "Manhandla: the bomb pays per hand killed";
+/// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d, option 2): a BOMB step, per hand its blast kills in the
+/// look-ahead, outside the step's clamp (four hands pay 3.00, one 0.75; the clamp paid one like four).
+pub const MANHANDLA_HAND_REWARD: f64 = REWARD_LARGE;
+/// Manhandla's base: object slot 5 (asm:Manhandla_Init). It takes hits but can't die (asm:Manhandla_CheckCollisions)
+/// and pays nothing (2.0.3.0).
+const MANHANDLA_BASE_SLOT: u8 = 5;
+/// The NSU Room (2.0.3.0, the owner, Dec 4: "Don't bomb keese"; restored after the split pricing of Dec 5 removed it):
+/// a Keese a bomb hurts there pays nothing, not even its split share ([`SPLIT_CHILD_REWARD`]), whether the bomb's
+/// look-ahead predicted it (the BOMB step) or not (the step its blast lands, [`zelda::change::Observed::blasted`]).
+/// The change document names this room alone; the route's `bomb_rules: {min_enemies}` also lists the Breakfast Room
+/// 4x32, so it can't stand for "4x31" here.
+const NO_KEESE_BOMB_PAY: MapLocation = MapLocation::new(4, 0x31, false);
+
+fn is_keese(id: u8) -> bool {
+    matches!(id, enemy::BLUE_KEESE | enemy::RED_KEESE | enemy::BLACK_KEESE)
+}
+
+/// A sword shot at `e` would not kill a whole monster's worth: `e` is a split's child, or a Vire or a Zol the shot's
+/// damage (the sword's: wooden `$10`, white `$20`, magic `$40`, asm:Sword_DamagePoints) leaves alive, so it splits
+/// (asm:Vire_CheckCollisions, asm:Zol_CheckCollisions).
+fn splits_under_shot(state: &GameView, e: &zelda::game::Enemy) -> bool {
+    let damage = match state.sword() {
+        zelda::enums::SwordKind::Magic => 4,
+        zelda::enums::SwordKind::White => 2,
+        _ => 1,
+    };
+    enemy::is_split_child(e.id) || (matches!(e.id, enemy::VIRE | enemy::ZOL) && damage < e.health)
+}
+
+/// `reward-split-child` (2.0.3.0, the owner, Dec 5: "make a bomb kill of a vire roughly the same or slightly more value
+/// than swording it down, and the extra swings shouldn't count for extra reward. Same with zol/gel really"): a Vire
+/// with the Red Keese it splits into, and a Zol with its Gels, is one price however it dies. The hit that splits it
+/// pays `reward-hit` (`REWARD_SMALL`, one combat event, a sword shot's too: [`GameplayCritic::critique_attack`]); the
+/// split pays nothing (`zelda::change`); each child ([`enemy::is_split_child`]) killed by any weapon, a bomb's too,
+/// pays this share, decayed as the room's combat rewards are now, without counting an event. The sword's way is
+/// 0.25 + 2 × 0.10 = 0.45; a bomb's outright kill (`$40` kills either, asm:Damage_DealToMonster) −0.25 + 0.25 + 0.50 =
+/// 0.50, `REWARD_TINY` more: a bomb leaves no children to hunt and its kill moves the drop cycle and may drop, while
+/// the children never drop (asm:Drop_NoDropTypes, asm:Obj_EndMetastate). A bomb that kills only children pays their
+/// shares and no hit: 0.10 each against its 0.25 (elsewhere until then 0.75), except the NSU Room's Keese, which pay
+/// nothing for a bomb ([`NO_KEESE_BOMB_PAY`]).
+pub const SPLIT_CHILD_REWARD: f64 = 0.1;
+
+/// What a look-ahead prediction's firing step was paid for it ([`crate::rewards::price_predictions`]), kept by the
+/// critic until the prediction settles ([`GameplayCritic::set_prices`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Price {
+    /// The step's value with the prediction minus without it, after the step's clamp, over its shaping scale.
+    pub whole: f64,
+    /// A prediction of more than one entry: its entries, and the same price for proper, non-empty sets of them taken
+    /// out together, as (the set's bits, bit `i` for entry `i`; its price): every set up to
+    /// [`crate::rewards::PRICED_SUBSET_ENTRIES`] entries, the singles alone above that.
+    pub entries: Vec<CreditEntry>,
+    pub subsets: Vec<(usize, f64)>,
+}
+
+impl Price {
+    /// What to take back when the prediction settles: nothing when everything landed, the whole price when nothing
+    /// did, else the joint price of the entries that didn't (Audit79, Dec 5: until then the sum of their single
+    /// prices, 0 for each where the landed rest kept the step at its clamp; still so, capped at the whole, for a set a
+    /// prediction of many entries did not price). Never a gain: a prediction that cost its step is not paid back.
+    pub fn take_back(&self, s: &Settlement) -> f64 {
+        if !s.any_unlanded() {
+            return 0.0;
+        }
+        let value = if s.landed_nothing() {
+            self.whole
+        } else {
+            let unlanded = |e: &CreditEntry| match *e {
+                CreditEntry::Hit(slot) => s.unlanded.contains(&slot),
+                CreditEntry::Stun(slot) => s.unlanded_stuns.contains(&slot),
+            };
+            let bits = self.entries.iter().enumerate().filter(|(_, e)| unlanded(e)).fold(0, |b, (i, _)| b | 1 << i);
+            match self.subsets.iter().find(|&&(set, _)| set == bits) {
+                Some(&(_, price)) => price,
+                None if bits == 0 => self.whole,
+                None => {
+                    let single = |i: usize| self.subsets.iter().find(|&&(set, _)| set == 1 << i).map_or(0.0, |s| s.1);
+                    (0..self.entries.len()).filter(|i| bits >> i & 1 != 0).map(single).sum::<f64>().min(self.whole)
+                }
+            }
+        };
+        value.max(0.0)
+    }
+}
 
 /// Equipment pickups, in `_EQUIPMENT_ATTRS` order: (name, value). Bombs pay like rupees (a dropped resource); the
 /// cheat ledger's grants happen outside the action's `Change`, so a grant is no pickup. Rupees pay once per pickup by
@@ -157,6 +259,8 @@ pub struct Critique<'a> {
     pub objective: &'a Objective,
     /// The PBRS wavefront of `change.previous` (None with PBRS off).
     pub prev_wavefront: Option<&'a Wavefront>,
+    /// The PBRS wavefront of `change.state` (None with PBRS off): the potential after the step is read on it.
+    pub wavefront: Option<&'a Wavefront>,
     /// The shared linger tracker's tail steps after this step.
     pub quiet_steps: u32,
 }
@@ -202,6 +306,13 @@ pub struct GameplayCritic {
     timed_shots: HashMap<MapLocation, i32>,
     /// `reward-block-projectile` payments per room with `block_own_decay`, decayed as combat rewards are.
     blocks: HashMap<MapLocation, i32>,
+    /// What each pending look-ahead prediction's firing step was paid for it, by prediction id (2.0.3.0,
+    /// [`GameplayCritic::set_prices`]); taken back from when it settles ([`GameplayCritic::critique_settlement`]).
+    prices: HashMap<u64, Price>,
+    /// The room's last defined potential and the discounted frames since it (2.0.3.0, FableReward82 P1): a step
+    /// whose potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) is unshaped, and
+    /// the next defined one settles the whole gap from here ([`GameplayCritic::critique_movement`]).
+    last_potential: Option<(f64, u32)>,
 }
 
 impl GameplayCritic {
@@ -229,6 +340,8 @@ impl GameplayCritic {
             puzzles_rewarded: HashSet::new(),
             timed_shots: HashMap::new(),
             blocks: HashMap::new(),
+            prices: HashMap::new(),
+            last_potential: None,
         }
     }
 
@@ -269,6 +382,20 @@ impl GameplayCritic {
         self.puzzles_rewarded.clear();
         self.timed_shots.clear();
         self.blocks.clear();
+        self.prices.clear();
+        self.last_potential = None;
+    }
+
+    /// Keeps what a step was paid for each look-ahead prediction it recorded
+    /// ([`crate::rewards::price_predictions`]) until the prediction settles.
+    pub fn set_prices(&mut self, prices: impl IntoIterator<Item = (u64, Price)>) {
+        self.prices.extend(prices);
+    }
+
+    /// The first prediction `change` settles that no step priced ([`GameplayCritic::set_prices`]): a pricing bug,
+    /// which would otherwise show only as a missing take-back (FableReward82 P3).
+    pub fn unpriced(&self, change: &Change) -> Option<u64> {
+        change.credit.settled.iter().map(|s| s.id).find(|id| !self.prices.contains_key(id))
     }
 
     /// Decay multiplier for combat rewards in a room (counts the event).
@@ -301,6 +428,7 @@ impl GameplayCritic {
         self.critique_dodongo(c, rewards);
         self.critique_recorder(c, rewards);
         self.critique_item_usage(c, rewards);
+        self.critique_settlement(c, rewards);
         self.critique_equipment_pickup(c, rewards);
         self.critique_puzzles(c, rewards);
         self.critique_location_change(c, rewards);
@@ -328,7 +456,8 @@ impl GameplayCritic {
         }
         self.critique_wallmaster(c, rewards);
         if change.health_lost > 0.0 {
-            rewards.scale_rewards(0.5, &["reward-gained-"]);
+            // The potential's terms keep their value (2.0.3.0): halving them would break the telescoping sum.
+            rewards.scale_rewards(0.5, &["reward-gained-", "reward-pbrs-"]);
         }
     }
 
@@ -520,15 +649,38 @@ impl GameplayCritic {
     /// `reward.bomb_catch_min` (round 40, Darknut40's switched-off proposal): the step placed a bomb that hurt fewer
     /// monsters than the minimum, where one bomb is not right (no boss hit, not the 10th damage-free kill's bomb, not
     /// a `requires_bombs` room). Such a bomb pays no hit reward (`reward-hit`, `reward-bomb-hit`); its cost stands.
+    /// What a bomb hurts is its own look-ahead's credit (2.0.3.0: `Change::credit`).
     fn short_catch(&self, c: &Critique) -> bool {
         let change = c.change;
         let prev = &change.previous;
+        let own: Vec<u8> = change.credit.bombs().flat_map(|p| p.credited.iter().map(|&(slot, _)| slot)).collect();
         self.bomb_catch_min > 0
             && change.placed_bomb()
-            && change.hits() < usize::from(self.bomb_catch_min)
+            && own.len() < usize::from(self.bomb_catch_min)
             && !prev.next_kill_arms_drop()
             && !c.map.requires_bombs(prev.full_location())
-            && !change.enemies_hit.iter().any(|&(slot, _)| prev.enemy_by_index(slot).is_some_and(|e| enemy::is_boss(e.id)))
+            && !own.iter().any(|&slot| prev.enemy_by_index(slot).is_some_and(|e| enemy::is_boss(e.id)))
+    }
+
+    /// The type of the monster in `slot` at the step's start, else its end.
+    fn kind_of(change: &Change, slot: u8) -> Option<u8> {
+        change.previous.enemy_by_index(slot).or_else(|| change.state.enemy_by_index(slot)).map(|e| e.id)
+    }
+
+    /// `slot` holds a Vire's Red Keese or a Zol's child Gel ([`SPLIT_CHILD_REWARD`]).
+    fn is_child(change: &Change, slot: u8) -> bool {
+        Self::kind_of(change, slot).is_some_and(enemy::is_split_child)
+    }
+
+    /// A hit on `slot` the hit terms pay no matter what (2.0.3.0): Manhandla's base pays nothing (the owner, Dec 4,
+    /// "Manhandla: the bomb pays per hand killed"; its HP goes to 0 on its first hit and it can't die); nor, when a bomb
+    /// made it (a BOMB step's predicted hits, or a blast's on any step), do Manhandla's hands (`reward-manhandla-hand`
+    /// pays those) or the NSU Room's Keese ([`NO_KEESE_BOMB_PAY`]).
+    fn unpaid(change: &Change, slot: u8) -> bool {
+        let id = Self::kind_of(change, slot);
+        let bombed = change.action.kind == ActionKind::Bomb || change.observed.blasted.contains(&slot);
+        (id == Some(enemy::MANHANDLA) && (slot == MANHANDLA_BASE_SLOT || bombed))
+            || (bombed && change.previous.full_location() == NO_KEESE_BOMB_PAY && id.is_some_and(is_keese))
     }
 
     fn critique_attack(&mut self, c: &Critique, rewards: &mut StepRewards) {
@@ -540,13 +692,37 @@ impl GameplayCritic {
                 .or_else(|| curr.enemy_by_index(index))
                 .is_some_and(|e| enemy::is_boss(e.id))
         };
-        let boss_hits: i32 = change
-            .enemies_hit
+        // A Vire or a Zol, and its children, is one price however it dies ([`SPLIT_CHILD_REWARD`]): the hit that
+        // splits it (one it survives, asm:Vire_CheckCollisions, asm:Zol_CheckCollisions) pays `reward-hit` whatever
+        // weapon made it, and each child its share.
+        let splits = |&(slot, damage): &(u8, i32)| {
+            prev.enemy_by_index(slot).is_some_and(|e| matches!(e.id, enemy::VIRE | enemy::ZOL) && damage < e.health)
+        };
+        let (mut split_hit, mut children) = (false, 0);
+        let mut paid: Vec<(u8, i32)> = Vec::new();
+        for hit in change.enemies_hit.iter().filter(|&&(slot, _)| !Self::unpaid(change, slot)) {
+            if Self::is_child(change, hit.0) {
+                children += 1;
+            } else if splits(hit) {
+                split_hit = true;
+            } else {
+                paid.push(*hit);
+            }
+        }
+        if children != 0 && !curr.in_cave() {
+            let events = self.room_combat_counts.get(&curr.full_location()).copied().unwrap_or(0);
+            rewards.add(Outcome {
+                name: "reward-split-child",
+                value: SPLIT_CHILD_REWARD * Self::decay_after(events) * f64::from(children),
+                count: children,
+            });
+        }
+        let boss_hits: i32 = paid
             .iter()
             .filter(|(i, _)| is_boss(*i))
             .map(|(_, n)| n)
             .sum();
-        let hits = change.hits();
+        let hits = paid.len();
         if boss_hits != 0 {
             rewards.add_scaled(
                 Outcome::reward("reward-boss-hit", REWARD_LARGE),
@@ -558,7 +734,7 @@ impl GameplayCritic {
         {
             let decay = self.combat_decay(curr.full_location());
             rewards.add(Outcome::reward("reward-beam-hit", REWARD_MEDIUM * decay));
-            for (index, _) in &change.enemies_hit {
+            for (index, _) in &paid {
                 if curr
                     .enemy_by_index(*index)
                     .is_some_and(|e| e.distance > BEAM_DISTANCE_THRESHOLD)
@@ -567,7 +743,7 @@ impl GameplayCritic {
                     break;
                 }
             }
-        } else if hits != 0 && !self.short_catch(c) {
+        } else if (hits != 0 || split_hit) && !self.short_catch(c) {
             if !curr.in_cave() {
                 let decay = self.combat_decay(curr.full_location());
                 rewards.add(Outcome::reward("reward-hit", REWARD_SMALL * decay));
@@ -585,6 +761,10 @@ impl GameplayCritic {
                 | ActionKind::Food
                 | ActionKind::Candle
         ) && change.enemies_stunned.is_empty()
+            // A hit that landed is no miss, paid or not (2.0.3.0: a swing held for a pending bomb's blast,
+            // `zelda::ledger`, or Manhandla's base).
+            && change.enemies_hit.is_empty()
+            && change.observed.enemies_hit.is_empty()
         {
             rewards.add(Outcome::penalty("penalty-attack-miss", -REWARD_MINIMUM));
         }
@@ -610,11 +790,15 @@ impl GameplayCritic {
     /// Round 38, sword shots at range ([`zelda::beams`]; the owner: "The model is super happy to walk up to enemies
     /// and just hit them up close. It should get more reward for long range kills (out of melee range), and possibly
     /// a small penalty for ignoring a lined up shot"). On a step that fires a shot ([`beams::fired`]):
-    /// `reward-beam-kill` when the hits the look-ahead credits to it kill a monster (not a boss) that stood out of
+    /// `reward-beam-kill` when the hits the look-ahead credits to it kill a monster (not a boss, nor a split's child:
+    /// [`SPLIT_CHILD_REWARD`]) that stood out of
     /// melee range ([`beams::MELEE_REACH`]), decayed with the room's combat rewards; `reward-beam-timed` when the
     /// decision's projection ([`beams::lined_up`]) had the shot meet a monster in the direction fired, whether it
-    /// does or not (decayed on its own count per room). On a MOVE or WAIT from a decision lined up so (the shot not
-    /// taken; another weapon used is a choice, not an oversight): `penalty-beam-unfired`, flat.
+    /// does or not (decayed on its own count per room), unless the monster it meets is a split's child or a Vire or a
+    /// Zol the shot would split rather than kill (FableFix81 P2: the timed shot let a far shot's split out-pay the
+    /// bomb, against the owner's Dec 5 "bombing vire shouldn't pay less"; [`SPLIT_CHILD_REWARD`]). On a MOVE or WAIT
+    /// from a decision lined up so (the shot not taken; another weapon used is a choice, not an oversight):
+    /// `penalty-beam-unfired`, flat.
     fn critique_beams(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         if change.entered_room() {
@@ -626,7 +810,10 @@ impl GameplayCritic {
         if fired && self.beam_kill_reward > 0.0 {
             let far_kill = change.enemies_hit.iter().any(|&(slot, damage)| {
                 prev.enemy_by_index(slot).is_some_and(|e| {
-                    !enemy::is_boss(e.id) && e.distance > beams::MELEE_REACH && damage >= e.health.max(1)
+                    !enemy::is_boss(e.id)
+                        && !enemy::is_split_child(e.id)
+                        && e.distance > beams::MELEE_REACH
+                        && damage >= e.health.max(1)
                 })
             });
             if far_kill {
@@ -639,7 +826,7 @@ impl GameplayCritic {
         if self.beam_timed_reward <= 0.0 && self.beam_unfired_penalty <= 0.0 {
             return;
         }
-        let lined = beams::lined_up(prev);
+        let lined = beams::lined_up_at(prev);
         if lined.is_empty() {
             return;
         }
@@ -647,17 +834,24 @@ impl GameplayCritic {
             if self.beam_unfired_penalty > 0.0 && matches!(change.action.kind, ActionKind::Move | ActionKind::Wait) {
                 rewards.add(Outcome::penalty("penalty-beam-unfired", -self.beam_unfired_penalty));
             }
-        } else if self.beam_timed_reward > 0.0 && lined.contains(&change.action.direction) {
+        } else if self.beam_timed_reward > 0.0
+            && let Some(&(_, slot)) = lined.iter().find(|(d, _)| *d == change.action.direction)
+            && !prev.enemy_by_index(slot).is_some_and(|e| splits_under_shot(prev, e))
+        {
             let decay = Self::decay(&mut self.timed_shots, location);
             rewards.add(Outcome::reward("reward-beam-timed", self.beam_timed_reward * decay));
         }
     }
 
-    /// Bombs: placing one costs (`penalty-bomb-used`: a bomb that hits nothing is a loss), each hit the look-ahead
-    /// credits to the placing step pays (`reward-bomb-hit`), and a 10th damage-free kill made with a bomb, which
-    /// arms a forced drop of 4 bombs, pays `reward-armed-bomb-drop` on the step it happens (the owner, Nov 11; picking
-    /// the bombs up is `reward-gained-bombs`). With `reward.bomb_catch_min` the hits of a bomb that hurt fewer pay
-    /// nothing ([`GameplayCritic::short_catch`]).
+    /// Bombs: placing one costs (`penalty-bomb-used`: a bomb that hits nothing is a loss), each hit the bomb's own
+    /// look-ahead credits to the placing step pays (`reward-bomb-hit`; 2.0.3.0: only its own prediction's,
+    /// `Change::credit`, not another bomb's landing in the same step; never a split's child, which pays its share,
+    /// [`SPLIT_CHILD_REWARD`], nor Manhandla),
+    /// each Manhandla hand its blast kills pays `reward-manhandla-hand` ([`MANHANDLA_HAND_REWARD`], outside the
+    /// clamp), and a 10th damage-free kill made with a bomb, which arms a forced drop of 4 bombs, pays
+    /// `reward-armed-bomb-drop` on the step it happens (the owner, Nov 11; picking the bombs up is
+    /// `reward-gained-bombs`). With `reward.bomb_catch_min` the hits of a bomb that hurt fewer pay nothing
+    /// ([`GameplayCritic::short_catch`]).
     fn critique_item_usage(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         if change.armed_bomb_drop() {
@@ -665,9 +859,78 @@ impl GameplayCritic {
         }
         if change.placed_bomb() {
             rewards.add(Outcome::penalty("penalty-bomb-used", -REWARD_SMALL));
-            if change.hits() != 0 && !self.short_catch(c) {
-                rewards.add_scaled(Outcome::reward("reward-bomb-hit", REWARD_MEDIUM), change.hits() as f64);
+            let hits = change
+                .credit
+                .bombs()
+                .flat_map(|p| &p.credited)
+                .filter(|&&(slot, _)| !Self::unpaid(change, slot) && !Self::is_child(change, slot))
+                .count();
+            if hits != 0 && !self.short_catch(c) {
+                rewards.add_scaled(Outcome::reward("reward-bomb-hit", REWARD_MEDIUM), hits as f64);
             }
+        }
+        // Each hand a blast kills pays: on its BOMB step as the look-ahead predicted it, or on the step it dies where
+        // the look-ahead did not (FableReward82 P3: it was paid `reward-boss-hit` per HP, up to the clamp's 1.00).
+        let hand = |slot: u8| slot != MANHANDLA_BASE_SLOT && Self::kind_of(change, slot) == Some(enemy::MANHANDLA);
+        let predicted = if change.placed_bomb() {
+            change.credit.bombs().flat_map(|p| &p.kills).filter(|&&slot| hand(slot)).count()
+        } else {
+            0
+        };
+        let unpredicted = change
+            .observed
+            .enemies_killed
+            .iter()
+            .filter(|&&slot| {
+                hand(slot) && change.observed.blasted.contains(&slot) && change.enemies_hit.iter().any(|h| h.0 == slot)
+            })
+            .count();
+        let hands = predicted + unpredicted;
+        if hands != 0 {
+            rewards.add(Outcome {
+                name: REWARD_MANHANDLA_HAND,
+                value: MANHANDLA_HAND_REWARD * hands as f64,
+                count: hands as u32,
+            });
+        }
+    }
+
+    /// The look-ahead's settlement (2.0.3.0, the owner, Dec 4: "Look-ahead settled when the weapon ends"; Bombs68,
+    /// `~/zelda/2.0.3.0-bomb-lookahead.md` §5 C and D). For each prediction the step settled (`Change::credit`,
+    /// `zelda::ledger`: its weapon ended, the room was left, or it expired):
+    ///
+    /// - `penalty-unlanded-credit`: what its firing step was paid for what never landed ([`Price::take_back`]), every
+    ///   weapon alike (the owner: "It's ok if a sword beam doesn't hit, or an arrow doesn't hit [...] Negate the
+    ///   reward"); a boomerang stun that never happened is no longer the monster's paid stun (a real one pays later);
+    /// - `penalty-bomb-spoiled`: a bomb whose own predicted hit didn't land on a target no other weapon killed first
+    ///   ([`BOMB_SPOILED_PENALTY`]; "bombs missing when they should hit should be a penalty overall"); a quarter of the
+    ///   wall's pay where the bomb opened the wall it lay at ([`WALL_BOMB_SPOILED_PENALTY`]: "not negative or 0").
+    ///
+    /// Both sit outside the step's clamp (`rewards::is_unclamped`), so the take-back is exact on any step.
+    fn critique_settlement(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        let change = c.change;
+        let room = change.previous.full_location();
+        let (mut taken, mut unlanded, mut spoil, mut spoiled) = (0.0, 0, 0.0, 0);
+        for s in &change.credit.settled {
+            let price = self.prices.remove(&s.id).unwrap_or_default();
+            let back = price.take_back(s);
+            if back > 0.0 {
+                taken += back;
+                unlanded += 1;
+                for &slot in &s.unlanded_stuns {
+                    self.stunned_enemies.remove(&(room, slot));
+                }
+            }
+            if s.spoiled() {
+                spoiled += 1;
+                spoil += if s.opened_wall { WALL_BOMB_SPOILED_PENALTY } else { BOMB_SPOILED_PENALTY };
+            }
+        }
+        if unlanded != 0 {
+            rewards.add(Outcome { name: PENALTY_UNLANDED_CREDIT, value: -taken, count: unlanded });
+        }
+        if spoiled != 0 {
+            rewards.add(Outcome { name: PENALTY_BOMB_SPOILED, value: -spoil, count: spoiled });
         }
     }
 
@@ -756,50 +1019,85 @@ impl GameplayCritic {
         }
     }
 
-    /// Room stall penalty plus PBRS: F = (d(prev tile) − d(curr tile)) / PBRS_SCALE on the previous state's
-    /// wavefront; MOVE always, other kinds only when Link's tile changed. Not on a step that enters a room (a maze
-    /// loop too: it puts Link back at the far edge, no fall in potential) or takes damage (no cross-room distances,
-    /// no credit for a knockback); the step after one pays from where it left Link.
+    /// Room stall penalty plus PBRS, a true potential (2.0.3.0, fix 7; the owner, Dec 4: "a true potential
+    /// (balanced), everywhere"): Φ(s) = −d(s) / [`PBRS_SCALE`], `d` Link's distance on the state's *own* wavefront
+    /// ([`potential`]), and F = γ^(frames / 8) · Φ(s') − Φ(s) on every step inside a room, whatever the action and
+    /// whether Link was hurt ([`pbrs_term`]). So a target that moves charges or pays Link (a Goriya shoved off him, a
+    /// monster walking up), a knockback costs what walking back pays, and the discounted sum over a room telescopes to
+    /// γ^T Φ(end) − Φ(start): walking back and forth nets exactly zero. Until 2.0.2.0 both ends were read on the
+    /// previous state's wavefront and steps with damage paid nothing, so closing on a monster after each shove paid
+    /// again (7x1b: +2.8 a visit in the fight against +1.3 for every sword hit, `~/zelda/2.0.2.0-deaths-investigation.md`
+    /// §7x1b). A step that enters a room pays none (the potential starts again in the new room, as a training episode
+    /// ends there). A step where Link stands off the wavefront (no target: the sword cursed in a fight, every target
+    /// gone; or none reachable) pays nothing either, and the next step where the potential is defined again pays
+    /// γ^(frames / 8) · Φ(now) − γ^(−gap / 8) · Φ(last defined), `gap` the frames from the last defined potential to
+    /// this step's start: the unpaid steps then read as a potential Φ(last) · γ^(−t / 8) (each step's term 0), so the
+    /// discounted sum still telescopes exactly. A retreat made while the targets were gone is charged when they
+    /// return (FableReward82 P1, the Bubble's curse; any net approach made in the gap is paid then too). The terms sit
+    /// outside the step's ±1 clamp and the lost-health halving ([`crate::rewards::StepRewards::value`]).
     fn critique_movement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
-        if change.health_lost != 0.0 || change.entered_room() {
+        if change.entered_room() {
             self.room_steps = 0;
+            self.last_potential = None;
             return;
         }
-        // A kill counts even when the game's RoomKills ($34F) doesn't (a Vire's Red Keese, Gleeok's heads).
-        if !change.items_gained.is_empty()
-            || curr.room_kills() > prev.room_kills()
-            || !change.observed.enemies_killed.is_empty()
-        {
+        if change.health_lost != 0.0 {
             self.room_steps = 0;
-        }
-        self.room_steps += 1;
-        if self.room_steps > ROOM_STEP_GRACE {
-            let excess = (self.room_steps - ROOM_STEP_GRACE) as f64;
-            let t = (excess / ROOM_STEP_RAMP).min(1.0);
-            let penalty =
-                -(ROOM_STEP_PENALTY_MIN + t * (ROOM_STEP_PENALTY_MAX - ROOM_STEP_PENALTY_MIN));
-            rewards.add(Outcome::penalty("penalty-room-stalling", penalty));
+        } else {
+            // A kill counts even when the game's RoomKills ($34F) doesn't (a Vire's Red Keese, Gleeok's heads).
+            if !change.items_gained.is_empty()
+                || curr.room_kills() > prev.room_kills()
+                || !change.observed.enemies_killed.is_empty()
+            {
+                self.room_steps = 0;
+            }
+            self.room_steps += 1;
+            if self.room_steps > ROOM_STEP_GRACE {
+                let excess = (self.room_steps - ROOM_STEP_GRACE) as f64;
+                let t = (excess / ROOM_STEP_RAMP).min(1.0);
+                let penalty =
+                    -(ROOM_STEP_PENALTY_MIN + t * (ROOM_STEP_PENALTY_MAX - ROOM_STEP_PENALTY_MIN));
+                rewards.add(Outcome::penalty("penalty-room-stalling", penalty));
+            }
         }
         if !self.pbrs {
             return;
         }
-        let tile = curr.link.tile();
-        if change.action.kind != ActionKind::Move && tile == prev.link.tile() {
-            return;
-        }
-        let Some(wf) = c.prev_wavefront else {
+        let then = match potential(prev, c.prev_wavefront) {
+            Some(old) => Some((old, 0)),
+            None => self.last_potential,
+        };
+        let Some(now) = potential(curr, c.wavefront) else {
+            self.last_potential = then.map(|(old, since)| (old, since + change.frames));
             return;
         };
-        let (Some(old), Some(new)) = (wf.get(prev.link.tile()), wf.get(tile)) else {
+        self.last_potential = Some((now, 0));
+        let Some((old, since)) = then else {
             return;
         };
-        let shaped = (old - new) as f64 / PBRS_SCALE;
+        let shaped = pbrs_term(old, since, now, change.frames);
         if shaped > 0.0 {
             rewards.add(Outcome::reward("reward-pbrs-movement", shaped));
         } else if shaped < 0.0 {
             rewards.add(Outcome::penalty("penalty-pbrs-movement", shaped));
         }
     }
+}
+
+/// The potential of `state` on its own PBRS wavefront `wavefront`: −(Link's distance to the targets) /
+/// [`PBRS_SCALE`]; None without a wavefront or where Link's tile is off it (no target, or none reachable).
+pub fn potential(state: &GameView, wavefront: Option<&Wavefront>) -> Option<f64> {
+    let distance = wavefront?.get(state.link.tile())?;
+    Some(-f64::from(distance) / PBRS_SCALE)
+}
+
+/// The PBRS term of a step of `frames` (the frames the trainer discounts: the item sub-screen's left out, as
+/// `Change::frames`) inside one room, to the potential `new` from the potential `old` read `gap` frames before the
+/// step's start (0 but after unshaped steps): γ^(frames / 8) · new − γ^(−gap / 8) · old ([`PBRS_GAMMA`],
+/// [`potential`]).
+pub fn pbrs_term(old: f64, gap: u32, new: f64, frames: u32) -> f64 {
+    let discount = |f: u32| PBRS_GAMMA.powf(f64::from(f) / PBRS_FRAMES_PER_DISCOUNT);
+    discount(frames) * new - old / discount(gap)
 }

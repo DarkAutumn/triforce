@@ -42,7 +42,8 @@ pub struct LoadOptions {
 
 /// Everything needed to resume a session exactly: the machine, the executor's flags, the counters and the watch (what a
 /// player watching the frames so far remembers, `crate::watch`). A state decoded from bytes (`TFZSTATE` files, replay
-/// keyframes, chain checkpoints) has none: the format holds the machine only, so its watch starts unwatched.
+/// keyframes, chain checkpoints) has the watch its file carries (`crate::state_file`: a file a session wrote from
+/// `TFZSTATE` version 7 on); a file without one (version 6, or written by the emulator alone) starts unwatched.
 #[derive(Clone, Debug)]
 pub struct SessionSnapshot<S> {
     pub machine: S,
@@ -54,7 +55,7 @@ pub struct SessionSnapshot<S> {
 }
 
 /// Everything needed to continue a session mid-episode exactly (search): the snapshot (with the watch) plus the
-/// real-frame counter (the ledger's discount and expiry read it), the credit ledger and the current state and mask.
+/// real-frame counter, the credit ledger (its played frames are the expiry's clock) and the current state and mask.
 #[derive(Clone, Debug)]
 pub struct SessionCheckpoint<S> {
     snapshot: SessionSnapshot<S>,
@@ -445,14 +446,47 @@ impl<N: Nes> Session<N> {
         self.state()
     }
 
-    /// Loads a machine state, applies randomization and overrides, and gains control of Link.
+    /// Loads a machine state that has no watch of its own (power on, a state the emulator alone wrote):
+    /// [`Session::load_watched`] of it, never watched.
     pub fn load<R: Rng + ?Sized>(
         &mut self,
         state: &N::State,
         opts: &LoadOptions,
         rng: &mut R,
     ) -> Result<&Arc<GameView>, ZeldaError> {
-        self.machine.watch.reset();
+        self.load_watched(state, &Watch::default(), opts, rng)
+    }
+
+    /// Loads a machine state saved with `watch` (its state file's, `crate::state_file`; one never watched for a file
+    /// without), applies randomization and overrides, and gains control of Link.
+    ///
+    /// **What becomes of the saved watch** (the owner, Dec 3: "The observation's per-frame memory is saved in state
+    /// files"):
+    /// - **A pre-entry state** (a door, `room_entry::is_pre_entry`) starts unwatched, whatever its file holds. Its
+    ///   slot memories are of the room before, which the entry clears (asm:Room_EnterCommon zeroes `$300-$51F`;
+    ///   [`Watch::frame`] starts a slot afresh on the new room's object). Its belief is over the chase state, which a
+    ///   reset's entry draw rewrites (`room_entry::EntryDraw`), and the spawn draw, the fresh room and the banked
+    ///   kills make the room another than the one the saved frames led to. (The game itself keeps the chase state
+    ///   across a door, and live play its belief; a load that writes nothing could keep that one memory. It is
+    ///   dropped too, so that every door state starts alike, with a watch in its file or without.) So a door state
+    ///   loads exactly as it did before files held a watch.
+    /// - **A state inside a room** keeps it: nothing this load writes there is what a memory stands for. The random
+    ///   register (`randomize_rng`): the memories hold what was seen, and their chances already take the register's
+    ///   phase as unknown. The spawn draw, the fresh room, the banked kills and the entry draw: written to pre-entry
+    ///   states only. An override of a byte a memory stands for ([`Watch::remembers`]: a monster slot's bytes, the
+    ///   chase state, the frame counter, the level, room and room item bytes the treasure carrier was seen by) forgets
+    ///   the watch whole; any other (hearts, the bag, the counters) leaves it.
+    ///
+    /// The frames this load runs to gain control are watched on top of it, as live play's are. A caller that writes
+    /// RAM after the load (`apply_ram`: a training reset's hearts, bombs, keys and drop counters) is held to the same
+    /// rule: `SpecialistEnv::reset` forgets the watch on a value [`Watch::remembers`].
+    pub fn load_watched<R: Rng + ?Sized>(
+        &mut self,
+        state: &N::State,
+        watch: &Watch,
+        opts: &LoadOptions,
+        rng: &mut R,
+    ) -> Result<&Arc<GameView>, ZeldaError> {
         let nes = &mut self.machine.nes;
         nes.restore(state);
         self.executor.reset();
@@ -465,7 +499,8 @@ impl<N: Nes> Session<N> {
             rng::write(nes, phase);
             self.rng_phase = Some(phase);
         }
-        if is_pre_entry(|a| nes.peek(a)) {
+        let pre_entry = is_pre_entry(|a| nes.peek(a));
+        if pre_entry {
             let source = if opts.randomize_rng {
                 if opts.entry.as_ref().is_some_and(|entry| entry.draw(nes, rng)) {
                     crate::room_entry::EntrySource::Rule
@@ -496,6 +531,11 @@ impl<N: Nes> Session<N> {
         for &(var, value) in &opts.overrides {
             nes.poke(var.addr(), value);
         }
+        if pre_entry || opts.overrides.iter().any(|&(var, _)| Watch::remembers(var.addr())) {
+            self.machine.watch.reset();
+        } else {
+            self.machine.watch.clone_from(watch);
+        }
         if opts.controllable {
             self.executor.was_in_cave = nes.peek(Var::Mode.addr()) == MODE_CAVE;
         } else {
@@ -511,9 +551,21 @@ impl<N: Nes> Session<N> {
         Ok(self.state())
     }
 
-    /// Forgets the watch (the machine was replaced underneath the session: a savestate loaded, the console reset).
+    /// Forgets the watch (the machine was replaced underneath the session: the console reset).
     pub fn reset_watch(&mut self) {
         self.machine.watch.reset();
+    }
+
+    /// Takes `watch` as the session's (the machine was replaced underneath it by a savestate, which carried this
+    /// one; one never watched for a savestate without).
+    pub fn set_watch(&mut self, watch: &Watch) {
+        self.machine.watch.clone_from(watch);
+    }
+
+    /// Takes the observation's memory of hidden-position objects after an observation (`watch::LastSeen`): saved with
+    /// the watch from here on; the state already built keeps the one before (no frame or state changes).
+    pub fn set_last_seen(&mut self, last_seen: crate::watch::LastSeen) {
+        self.machine.watch.set_last_seen(last_seen);
     }
 
     /// Holds the raw controller byte for one real frame through the machine (the frame counter and the watch see it),
@@ -833,16 +885,17 @@ impl<N: Nes> Session<N> {
 /// The mask of a dock warp (round 36, docs/routes/d3first.md "The wrong warps"), played by the engine once Link
 /// reaches it, while its whirlwind is still to be called (`crate::whirlwind::Plan::Play`); None elsewhere (the mask
 /// as it is). On the land below the dock's row W of the dock, CLIP N into the water only (with clips on:
-/// [`clips::dock_clip_target`]); in the water on the row, RECORDER only (the executor plays every play the
-/// whirlwind's index needs and waits for the pickup: `Executor::run_warp`); on the dock below its trigger after
-/// the raft's ride down, MOVE S only (any other first step puts Link on the trigger, and the raft takes him back up:
-/// asm:Dock_Update). Two of them give way to what would otherwise get Link hit (round 36, the dock warps with the
-/// monsters live, docs/routes/d3first-walks-c.md §3): on the dock, SWORD S instead of the step off while a monster
-/// stands on the land below it (its touch there knocks Link back onto the dock's trigger and the raft takes him up;
-/// waiting lets it reach him on the dock), and on the water spot WAIT instead of the plays while a shot is in the
-/// air (a Zora's fireball or an Octorok's rock: hit during the plays, he is knocked off the whirlwind's row and it
-/// goes by, `Plan::Missed`, none again until the room is entered again). The clip is not held back: waiting on the
-/// land beside an Octorok gets him hit there.
+/// [`clips::dock_clip_target`]), or MOVE E only where Link's X is below [`clips::DOCK_CLIP_WEST_BOUND`] (too near the
+/// screen's W edge for the plays: on to the clip's legal X beyond it; the owner, Dec 3); in the water on the row,
+/// RECORDER only (the executor plays every play the whirlwind's index needs and waits for the pickup:
+/// `Executor::run_warp`); on the dock below its trigger after the raft's ride down, MOVE S only (any other first step
+/// puts Link on the trigger, and the raft takes him back up: asm:Dock_Update). Two of them give way to what would
+/// otherwise get Link hit (round 36, the dock warps with the monsters live, docs/routes/d3first-walks-c.md §3): on
+/// the dock, SWORD S instead of the step off while a monster stands on the land below it (its touch there knocks Link
+/// back onto the dock's trigger and the raft takes him up; waiting lets it reach him on the dock), and on the water
+/// spot WAIT instead of the plays while a shot is in the air (a Zora's fireball or an Octorok's rock: hit during the
+/// plays, he is knocked off the whirlwind's row and it goes by, `Plan::Missed`, none again until the room is entered
+/// again). The clip is not held back: waiting on the land beside an Octorok gets him hit there.
 fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionMask> {
     use crate::whirlwind::{Plan, plan};
     if state.level() != 0 || !matches!(plan(state, level), Plan::Play { .. }) {
@@ -862,7 +915,11 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
             only.allow(ActionKind::Recorder, None);
         }
     } else if clips_on && clips::dock_clip_target(state).is_some() {
-        only.allow(ActionKind::Clip, Some(Direction::N));
+        if x < clips::DOCK_CLIP_WEST_BOUND {
+            only.allow(ActionKind::Move, Some(Direction::E));
+        } else {
+            only.allow(ActionKind::Clip, Some(Direction::N));
+        }
     } else if x == dock_x && (row + 1..row + 8).contains(&y) {
         // The land tile the step off the dock ends on: a monster within a tile and a half of it touches Link there.
         let below = (dock_x, row + 16);
@@ -886,7 +943,8 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
 /// "gets no help from swords or dodging [...] it's ok to mask it if it wouldn't perform the trick correctly"): the
 /// plays of [`dock_warp_mask`] are offered where Link's position lets them work, beside the family's own actions,
 /// and the network chooses the moment; no monster or shot changes the mask. In the water on the dock's row RECORDER
-/// (the whole sequence, `Executor::run_warp`); where the block clip into the water is legal (clips on) CLIP N; on the
+/// (the whole sequence, `Executor::run_warp`); where the block clip into the water is legal (clips on) CLIP N, but
+/// not below [`clips::DOCK_CLIP_WEST_BOUND`] (too near the screen's W edge for the plays: the owner, Dec 3); on the
 /// dock below its trigger after the raft's ride down MOVE S, and no MOVE N, W or E (each puts Link on the trigger
 /// and the raft takes him back up: asm:Dock_Update). While the whirlwind is still to be called only
 /// (`crate::whirlwind::Plan::Play`); elsewhere the mask is left as it is.
@@ -901,7 +959,7 @@ fn unaided_dock_mask(mask: &mut ActionMask, state: &GameView, level: u8, clips_o
         if crate::actions::recorder_playable(state) {
             mask.allow(ActionKind::Recorder, None);
         }
-    } else if clips_on && clips::dock_clip_target(state).is_some() {
+    } else if clips_on && x >= clips::DOCK_CLIP_WEST_BOUND && clips::dock_clip_target(state).is_some() {
         mask.allow(ActionKind::Clip, Some(Direction::N));
         // On the clip's column a MOVE W or E ends before its first frame (`Executor::run_timed`): not offered there.
         if state.var(crate::Var::LinkGridOffset) == 0 && clips::on_dock_column(state.room(), x, y) {

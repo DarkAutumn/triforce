@@ -9,7 +9,8 @@ Read-only, a few seconds; run it with any checkout's Python:
     python scripts/room_arrivals.py 4 0x13 --chains 2.0.1.0=preset:2.0.1.0 --chains 2.0.2.0=preset:2.0.2.0 \\
       [--chains new=PATH/*.jsonl] [--scope d4]
 
-A set is ``LABEL=preset:VERSION`` (the version's teachers' step-1 chains in the store) or ``LABEL=FILE[,FILE...]``
+A set is ``LABEL=preset:VERSION`` (the version's teachers' step-1 chains in the store), ``LABEL=whole:VERSION`` (the
+landed version's whole games from power on: the hearts and bag real play brings, M24) or ``LABEL=FILE[,FILE...]``
 (globs); a part that matches no file stops it. Runs pair by the file's scope (its name past the set's common prefix)
 and seed. A visit is the run's first visit to the room (not in a cave)."""
 

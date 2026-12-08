@@ -54,3 +54,24 @@ def test_the_block_is_threat_blocks_with_the_switch_and_zero_without():
     names = list(ENTITY_THREAT_FEATURES)
     assert seen[names.index('soon_stand')] > 0 or seen[names.index('soon_N')] > 0, "a Goriya came near"
     assert seen[names.index('lane_ready')] > 0, "a Goriya could throw"
+
+
+def test_under_the_clock_nothing_threatens_and_no_lane_is_ready():
+    """2.0.3.0 (the owner, Dec 4; ``~/zelda/2.0.3.0-clocks.md`` §1A): the Goriya room's states with ``InvClock``
+    ($66C) poked: every present row reads no touch soon (``soon_*`` 0), far (``near_*`` 1) and no lane (``lane_*`` 0),
+    where the same states without it had a Goriya ready to throw."""
+    names = list(ENTITY_THREAT_FEATURES)
+    soon = [names.index(f'soon_{m}') for m in ('stand', 'N', 'S', 'W', 'E')]
+    near = [names.index(f'near_{m}') for m in ('stand', 'N', 'S', 'W', 'E')]
+    lane = [names.index(n) for n in ('lane_ready', 'lane_wait', 'lane_in', 'lane_soon')]
+    ready = 0.0
+    for obs, ram in _play(True):
+        grid, feats = obs['grid'][None].astype(np.uint8), obs['entity_features'][None]
+        ready = max(ready, float(_native.threat_blocks(ram[None], grid, feats)[0][:, lane[0]].max()))
+        clocked = ram.copy()
+        clocked[0x66C] = 1
+        got = _native.threat_blocks(clocked[None], grid, feats)[0]
+        present = obs['entity_features'][:, 0] > 0
+        assert not got[present][:, soon].any() and (got[present][:, near] == 1).all()
+        assert not got[:, lane].any()
+    assert ready > 0, "a Goriya could throw without the clock"

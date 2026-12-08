@@ -16,7 +16,8 @@
 //! quantized DECISIONS with the draw, the danger and the foresight, the VISIT event, META `tables`, DECISIONS
 //! always recorded; 3 (Nov 25): the RESET event, the console's RESET button (`emu-zelda.py --reset`); 4 (Nov 28):
 //! the LOAD event and the LOADED state, a savestate loaded mid-replay; 5 (2.0.2.0): META `actions` names WAIT's own
-//! lengths (`wait_durations`) and its direction head (action schema 4).
+//! lengths (`wait_durations`) and its direction head (action schema 4); 6 (2.0.3.0): the STATES blobs are `TFZSTATE`
+//! version 7 (a state a live session recorded carries its watch beside the machine; the player reads machines only).
 //!
 //! # Loading a savestate
 //!

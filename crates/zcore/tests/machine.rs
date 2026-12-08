@@ -431,12 +431,13 @@ fn trace_hook_observes_without_changing_anything() {
 
 /// Pins the `postcard` body of the power-on state (not the zstd file, whose bytes a zstd upgrade may
 /// change): any change to `MachineState`'s layout or to the power-on state changes it and must bump
-/// `state_file::VERSION` (then update this digest).
+/// `state_file::VERSION` with a decoder for the version before (then update this digest). Version 7 did not
+/// change it (sections beside the machine): the digest is version 6's.
 #[test]
 fn power_on_state_body_is_pinned() {
     let Some(rom) = rom() else { return };
     let body = postcard::to_allocvec(&ZCore::power_on(rom.clone()).snapshot()).unwrap();
-    assert_eq!(state_file::VERSION, 6);
+    assert_eq!((state_file::OLDEST_VERSION, state_file::VERSION), (6, 7));
     assert_eq!(
         blake3::hash(&body).to_hex().as_str(),
         "6d71c4d4481ba5590740e2c14198d3c22694a91ba7a3edc0e4f485b5738ba0d4"
@@ -476,8 +477,9 @@ fn shipped_states_replay_to_pinned_digests() {
     assert_eq!(got, want);
 }
 
-/// The shipped start states are current-version files: each decodes, restores and plays on. A layout
-/// change that bumps `state_file::VERSION` fails here until the states are regenerated.
+/// The shipped start states are files of a version this build reads (6 until the next walk, which writes 7): each
+/// decodes, restores and plays on. A layout change that bumps `state_file::VERSION` without a decoder for their
+/// version fails here until the states are regenerated.
 #[test]
 fn shipped_start_states_decode_and_run() {
     let Some(rom) = rom() else { return };

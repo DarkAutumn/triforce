@@ -328,8 +328,12 @@ plain prose. The owner, Nov 28: "editable by me [...] crack open notepad and go 
   the replay render draws it, on frames that show play in a room, a cave or a cellar (`highlight::lights`: not over
   the item submenu, a scroll or a curtain). A monster, a dropped item, the room's treasure, the whirlwind, Zelda: a
   gold ring round the sprites the game drew for that thing, a thin dark rim outside it (contrast on sand), the
-  sprite left alone. The picture of frame f shows the `$0200` table frame f - 1 wrote (asm:Nmi_Isr's DMA comes before
-  the frame's update; measured 99.4% against 81.7% for frame f's), so an object's sprites are `draw_object` of its
+  sprite left alone. Who is lit is the replay's word alone: a monster is ringed when the run's objective named it at
+  that decision (a bomb carrier of a crossing: `zelda::bomb_windows::bomb_carriers`, the observation's `bomb_carrier`
+  list; schema 12: the Gibdo in object slot 1 only where the run saw no treasure on it when Link entered), never by
+  a rule of the video's own on RAM. The picture of frame f shows the `$0200` table frame f - 1 wrote
+  (asm:Nmi_Isr's DMA comes before the frame's update; measured 99.4% against 81.7% for frame f's), so an object's
+  sprites are `draw_object` of its
   slot's `obj_view` from the RAM before the frame, kept where that table holds them; a thing drawn alone on its row
   (a dropped item, the room's item on the floor or on its carrier, a cave's ware) the table's sprites there, less
   every object's own and Link's (the carrier is not the key). In a cave slot $13 is the wares' cursor

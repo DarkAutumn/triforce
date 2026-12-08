@@ -21,7 +21,7 @@ flowchart LR
 
 | Crate / module | Owns |
 |---|---|
-| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)`, `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files; gzip (legacy stable-retro) files raise `StateFormatError`. |
+| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)`, `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
 | `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
 | `crates/env` | `config.rs` (`SpecialistConfig`, `GameData`, cross-file validation), `rewards.rs` + `critic.rs`, `end_conditions.rs`, `observation.rs` (`ObservationBuilder`, schema v2), `objective.rs`, `start_states.rs`, `curriculum.rs`, `specialist_env.rs` (`SpecialistEnv`), `chain.rs` (`ChainEnv`, `Route`, `RoomRecord`, `RunResult`), `explore.rs` (`Explorer`, `AcceptSpec`). |
 | `crates/pool` | Generic threaded `Pool<E: PoolEnv>` (`pool.rs`), buffer layout (`layout.rs`), frame pacing/render control (`control.rs`); `zelda/` holds the Train/Eval/ChainRun envs and pool events. |
@@ -190,7 +190,19 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   frame, as BOMB). Offered with the food held, slot `$0F` empty (no boomerang out, no bait down) and (round 26) a
   Grumble waiting for it (`actions::food_wanted`: slot 1 type `$36` in its state 1, its text typed); never used up.
   While placed food lies (slot `$0F`'s state bit 7, `actions::food_lies`) BOOMERANG is not offered: the throw would
-  take the food away (asm:Boomerang_Wield).
+  take the food away (asm:Boomerang_Wield). Nor in a game.yaml `no_boomerang` room (2.0.3.0, the owner, Dec 4: 7:0x0d,
+  "red candle is the right secondary weapon"; `GameMap::no_boomerang`): it would fetch a lying clock.
+- **The clock fence** (2.0.3.0, the owner, Dec 4, on 7:0x0d: "Fence it"; `zelda::game::CLOCK_FENCE`,
+  `actions::fence_clocks`). While a Wallmaster is still to come (`game::wallmaster_to_come`: out or waiting in the
+  wall, not dying), Link keeps out of every place he or his sword could take a lying clock from: Link's corner minus
+  the clock's within X −19..+19, Y −24..+19 (asm:Item_TryTake's box, |X| < 9 and |Y + 3| < 9, from Link's corner or
+  the sword's, which asm:Sword_LinkToWeaponOffsetsX/Y puts at X −11..+11, Y −14..+13 from his over a swing's
+  states). No MOVE whose next frame's walk enters it (or goes deeper into one he stands in; `game::fence_blocks`,
+  `game::walk_way`) and no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
+  included) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
+  (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
+  `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
+  Wallmaster the clock is an ordinary drop.
 - **CANDLE** `<N|S|W|E>`: a fire in slot `$10`/`$11` ahead of Link that moves on 16 px and stands (about 94
   frames). Offered with a candle held, a free fire slot and, blue, no fire yet in this room (`HasUsedCandle` `$513`).
 
@@ -239,6 +251,15 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   Nov 29 correction of Nov 28's First Factor, 3:0x5b, which keeps no weapon bomb), the Breakfast Room 4:0x32 2/3
   (the owner lowered its floor from 5, Dec 2), Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
 
+**Bombs need two targets** (2.0.3.0, routes.yaml `bomb_rules: {min_enemies}`; the owner, Dec 4, on the NSU Room
+4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these
+bomb changes do NOT affect the 10th bomb streak)"): in a listed room BOMB is a weapon only while `count` (2 in both)
+or more monsters a bomb is for are alive (`zelda::bomb_windows::bomb_worthy_enemies`: out of their cloud, not dying;
+no Keese, no Gel: one hit of anything kills them; Bubbles are hazards, never counted). 4:0x31 counts its Vires,
+never their Red Keese; 4:0x32 its Like-Likes and Zols. Below the count `GameCompletion::weapon_bombs_off` caps the
+mode at `required` (mask reason `required`): the wall the step leaves through and the 10th damage-free kill's bomb
+stay offered. The Breakfast Room's budget holds beside it.
+
 The 10th damage-free kill lifts the limits but the cheated bomb's (that bomb pays itself back): a cheated bomb is
 not spent on a monster even for a forced drop. The game's own rule comes first (bombs held, a free slot, an enemy or a bomb wall) and BOMB stays legal at an
 unopened overworld rock wall. MOVE N at the overworld top edge scrolls; a key works only at the
@@ -272,7 +293,9 @@ route step wants it) and in the objective (targets, outcomes).
   maps the jump to `recorder`) is a dock-warp step (`GameCompletion::warp` gives `whirlwind::Warp::Dock`;
   `Session::set_warp`, set every step by chain and specialist envs). Its mask (`zelda::session::dock_warp_mask`)
   leaves MOVE S on the dock below its trigger (SWORD S instead while a monster stands on the land below), CLIP N where
-  the block clip into the water is legal (`zelda::clips::dock_clip_at`), and RECORDER on the water spot
+  the block clip into the water is legal (`zelda::clips::dock_clip_at`) and Link's X is `clips::DOCK_CLIP_WEST_BOUND`
+  (`$1F`) or more (the owner, Dec 3: not a tile and a half or closer to the W edge, where facing W drops the play's B
+  and X `$00` scrolls W; MOVE E alone below it), and RECORDER on the water spot
   (`clips::dock_spot`: 0x55 X `$78`, 0x3f X `$58`; WAIT instead while a shot is in the air); elsewhere the family's own
   mask, and a MOVE W/E on the step stops on the clip's column where the clip is offered there (clips on, the whirlwind
   still to be called, `clips::on_dock_column`), and is not offered on that column (it would stop before its first
@@ -291,15 +314,19 @@ route step wants it) and in the objective (targets, outcomes).
   executor turns him (`attack::next`'s RECORDER with a direction turns as FOOD), plays, and `Executor::run_warp` (on
   land: no turn while his facing makes the play, else E or W) plays the rest and waits for the pickup.
   `unaided_docks: true`: `Warp::Dock { unaided }` swaps `dock_warp_mask` for `unaided_dock_mask`: the same plays added
-  to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger), no
-  give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`.
+  to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger; no
+  CLIP N below `DOCK_CLIP_WEST_BOUND`), no give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`,
+  `crates/zelda/tests/dock_warp.rs`.
 - **Masks.** RECORDER (`Session::set_recorder_facings`, set every step from `GameCompletion::recorder_facings`):
   on the whirlwind step only facing the way the next play must step the game's counter (`TeleportingLevelIndex`
   `$523`: +1 facing right or up, -1 left or down, then on past the levels whose piece Link lacks; only the first play
   of a room entry makes a whirlwind, `$508`), while plays remain (`whirlwind::plan`, computed from the counter, never
   assumed: out of Dungeon 5 with the counter at 0, two plays facing down); at the pond while the objective heads for
   its stairs and the pond is full (it fills again on every visit); in a dungeon only while the objective fights a big
-  Digdogger that hasn't heard it (5:0x24, 7:0x1c; never 7:0x39, which Link only crosses). FOOD and BOOMERANG as in
+  Digdogger that hasn't heard it (5:0x24, 7:0x1c; never 7:0x39, which Link only crosses); on a step that says
+  `recorder: near` (2.0.3.0, 7:0x1c; the owner, Dec 4: "don't whistle until link is near the boss") only while
+  Link's middle is within 40 px of the big one's on both axes (`actions::near_big_digdogger`,
+  `DIGDOGGER_BOMB_REACH`: the bomb 16 px ahead, its blast 24). FOOD and BOOMERANG as in
   "Item kinds" above. MOVE E or W into a secret Armos (`GameView::is_secret_armos_direction`: a room with a `cave`
   exit, the statue's tiles `$C0`-`$C3` still standing, Link on a grid point pressing into it from its side; from
   above it wakes too but costs a heart, and the statue is a wall to `can_link_move`). ARROW is off in every family
@@ -817,7 +844,9 @@ exists, so every specialist shares one layout). It reads the PBRS wavefront, whi
 `target_N/S/W/E` is a one-hot of the neighbour of Link's tile (off the grid the tile of the grid point a press across
 his line takes him to, `GameView::press_tile`, 2.0.2.0; his own tile where that one takes no step) whose distance
 plus the step's cost (1, plus the
-room's `path_costs` on that tile) is lowest and no more than his own, over legal steps only (ties N, S, W, E; all 0
+room's `path_costs` on that tile) is lowest and no more than his own, over legal steps only (the wavefront's steps use
+the mask's own tile rules: one vertical rule, `Room::is_vertical_walkable`, M28, under which a doorway corridor passes
+on either tile of the pair; `can_move` keeps its own E-column bound and gap test) (ties N, S, W, E; all 0
 on a target tile, when unreachable or when no legal step goes lower), `target_distance` is Link's wavefront distance / 32 clamped
 to 1 (1 when unreachable or without a wavefront), `target_dx`/`target_dy` are the pixel offset from Link to the
 target tile the steepest descent reaches (/256, /176; 0 if none) and `target_is_item` says whether that tile
@@ -849,11 +878,11 @@ tests or draws the object on every other frame only. `hurts_on_touch` (14), `kil
 | entity 36 | `visible` | the game draws it every frame 1, every other frame 0.5, not at all 0 |
 | entity 37, 38 | `phase`, `phase_time` | the type's phase, normalised, and frames to its next event / 512, clamped (table below; 0 elsewhere) |
 | entity 39 | `in_line` | Link's 16×16 box is in the 16-px lane ahead of a shooter (Lynels, Moblins, Goriyas, Octoroks `$01-$0A`, Wizzrobes `$23/$24`) along its cardinal ObjDir, or of a flying straight shot (`$53`, `$57-$59`, `$5B`, `$5C` in ObjState `$10-$1F`) along its direction; 0 when `visible` is 0 |
-| entity 40 | `ringleader` | the living monster in NES slot 1 of a room whose secret trigger is 2 (killing it kills every monster, asm:Secret_Trigger2Ringleader) |
+| (entity 40) | `ringleader`, schema 6-11 | removed in schema 12 (the owner, Dec 3: which monster holds NES slot 1 of a ringleader room is nothing a player sees); `room_state` `trigger_ringleader` still says the room is one |
 | link 87, 88 | `sword_blocked`, `sword_blocked_time` | `GameView::is_sword_blocked` (`$4C` ≠ 0 or `$52E` ≠ 0); `$4C` / 16 (a Bubble's touch loads `$10`, one down every 10 frames) |
 | link 89 | `arrow_usable` | the mask's ARROW bit |
 | link 90-92 | `rupee_reserve`, `rupees_spare`, `rupees_few` | the route step's rupee reserve / 16, the purse above it / 16, min(purse, 16) / 16 (all clamped; the reserve is `GameCompletion::rupee_reserve`, set beside the bomb reserve in both envs' `update_disabled_kinds`: 0 on all of `d2first`, 2 from the arrow shop on along `d7`). Schema 11: the purse (`GameView::purse`), as `rupees` (link 42) too, not `InvRupees` |
-| room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64: the Blue Wizzrobes' and Ganon's shot beats |
+| room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64. Schema 12: only in Ganon's room 9:0x42, by Link's location (his fight keeps the game's frame phase, the owner, Dec 3); 0 in every other room, where `shot_beat_known` and `shot_beat_time` (89, 90, below) give the Blue Wizzrobes' beat as a player has it |
 | room_state 87 | `wallmaster_cooldown` | with a `$27` in the room: min(ObjTimer of slot 1 `$29` / `$60`, 1) (one hand per `$60` frames, the timer shared whatever slot 1 holds); else 0 |
 | room_state 88 | `wallmaster_lure` | a `$27` waits in the wall (state 0) and Link stands where asm:Wallmaster_Update lets one out: X `$20` or `$D0` with Y in `$6D-$B4`, or Y `$5D` or `$BD` with X in `$29-$C7` (the shared timer and Link not halted are the game's other conditions) |
 
@@ -865,7 +894,7 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 |---|---|---|---|---|---|
 | Red Wizzrobe `$24`, clock held | 0 | 1 | 1 | s/255 | 0 |
 | Red Wizzrobe `$24` | solid `$80-$BF` 1, fading `$40-$7F`/`$C0-$FE` 0.5, hidden `$00-$3F`/`$FF` 0 (walked) | as `touch_harms` | as `touch_harms` | s/255 | to its shot at `$B0` (a lower bound: a rejected spot repeats `$00`) |
-| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0 | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version) |
+| Blue Wizzrobe `$23` | teleporting (ObjRemDistance `$394` ≠ 0) 0.5, else 1, also flashing (walked); 0 under the clock | teleporting and no clock 0.5, else 1 | as `weapon_target` | teleporting 1, standing (ObjTimer < `$10`) 0.5, walking 0; 0 under the clock (2.0.3.0) | ObjRemDistance, or ObjTimer standing; 0 walking (schema 11: the walk's length is a draw, `entity_wizzrobe` gives its fair version); 0 under the clock (2.0.3.0: it does nothing, its timer runs on unread) |
 | Gohma `$33/$34` | `legacy_touch` | eye state (`$46B`) = 3 | 1 | eye / 3 | open timer `$444`; closed, schema 11: the expected frames to the next opening over the reloads (`$C0-$FF`, two frames a step) still possible since the last opening began (`object_rules::gohma_next_open`, the watch's), not 2 × `$42C` |
 | Ganon `$3E`, `$445` < 2 (the entry scene) | 0 | 0 | 1 | 0 | 0 |
 | Ganon dying (`$42C` ≠ 0) | 0 (walked) | 0 | count < `$50` 1, else 0 | 1 | `$A0` − count |
@@ -879,7 +908,7 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 | Manhandla `$3C` in slot 5 (the base) | `legacy_touch` | 0 | 1 | 0 | 0 |
 | Gleeok's neck base (slot 1, `$42-$45`), big Digdogger `$38/$39`, flying Ghini `$22` | `legacy_touch` | 0 | 1 | 0 | 0 |
 | Goriya `$05/$06` | `legacy_touch` | `legacy_target` | 1 | 1 while s bit 7 (waiting for its boomerang) | 0 |
-| Leever `$0F/$10`, Zora `$11` | `legacy_touch` | `legacy_target` | `active` | 0 | 0 |
+| Leever `$0F/$10`, Zora `$11` | `legacy_touch` (out of the ground: s = 3, the Zora 2-4) | `legacy_target`, the Zora 0 under the clock | schema 12: s ≠ 0, the mound too (asm:Burrower_AnimateDrawAndCheckCollisions draws states 1-5; the Zora not under the clock, asm:Zora_Update; a dying one 1); schema 6-11: `active` | 0 | 0 |
 | shots `$53-$5C` | s & `$F0` = `$10` and no clock (a boomerang coming home harms nothing) | 0 | 1 | 0 | 0 |
 | guard fire `$3F` | `legacy_touch` | `active` ∧ ¬dying ∧ ¬spawning | 1 | 0 | 0 |
 | other monsters; Gleeok's synthesized heads (`legacy_target` 1) | `legacy_touch` | `legacy_target` | 1 | 0 | 0 |
@@ -888,11 +917,15 @@ walked = seen in the game by `scripts/experiments/r26_obs_probes.py`, Nov 16):
 
 **Hidden positions** (`obs: {hidden_positions: ram | last_seen | zero}`, default `last_seen` since 2.0.2.0 (`ram`
 before), `env::config::HiddenPositions`): for an entity of `zelda::object_rules::HIDDEN_POSITION_TYPES` (a Red
-Wizzrobe, Ganon) whose `visible` is 0, `ram` shows the RAM position (more than a player sees), `last_seen` where it was
-at its last observation with a nonzero `visible` in this room (0 if never) with `dx`/`dy` relative to Link now, `zero`
-nothing; in both, its velocity is 0 while hidden and on its first visible observation after. Every other type and
-column is the same in every mode. The owner's rule (2.0.2.0: never a hidden value) made `last_seen` the default for
-every family.
+Wizzrobe, Ganon; schema 12: a Leever, the Zora) whose `visible` is 0, `ram` shows the RAM position (more than a player
+sees), `last_seen` where it was at its last observation with a nonzero `visible` in this room (0 if never) with
+`dx`/`dy` relative to Link now, `zero` nothing; in both, its velocity is 0 while hidden and on its first visible
+observation after. Every other type is the same in every mode. The owner's rule (2.0.2.0: never a hidden value) made
+`last_seen` the default for every family. **Schema 12** (`object_rules::hides_heading`, every such type but Ganon): in
+every mode, while its `visible` is 0 its `facing_*` are 0, its `entity_contact` row is that of a slot that does not
+harm (velocity 0, `harms` 0, no contact, far), its `entity_threat` `soon_*` are 0 and `near_*` 1, and it has no
+`entity_chase` row; Ganon keeps his facing, RAM velocity and forecasts while invisible
+(docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)").
 
 **Schema 7 (round 36, `docs/experiments/round36.md` "Observation v7 and the hit network").** Two NEW keys, after
 `action_mask`; no schema 6 key or column changes (`tests/test_obs_legacy.py` still hashes every schema 5 column, the
@@ -915,8 +948,8 @@ of goriya, Gleeok and darknut, bit for bit.
 | `entity_rel` 2-4 | `gap_x`, `gap_y`, `gap` | max(\|d\| − 8, 0) / 8 per axis (pixels before the 9-pixel touch test passes on it) and the larger, clipped to 0-12 |
 | `entity_rel` 5-7 | `touching`, `in_row`, `in_column` | both \|d\| under 9; \|dy\| under 9; \|dx\| under 9 |
 | `entity_rel` 8, 9 | `dx_coarse`, `dy_coarse` | the offset / 64 |
-| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot) |
-| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch_NoReset's condition: ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
+| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap) |
+| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
 | `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity: how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
 | `entity_contact` 8-12 | `closest_{stand,N,S,W,E}` | the smallest gap (max(\|dx\|, \|dy\|) − 9) over those frames, clipped to 0-64, / 32; 2 when it does not harm |
 | `entity_contact` 13-22 | `wall_contact_*`, `wall_closest_*` | the same with both stopped at walls: Link where his lower half (rows 8-15 of his 16 × 16 box) meets a tile class he cannot cross (all but walkable, the door corridors, stairs) or the play area's edge, searched up to 48 px; a walking monster likewise along its velocity; shots and fliers (Keese, Gleeok, Peahat) never |
@@ -942,11 +975,11 @@ else.
 |---|---|---|
 | `entity_threat` 0-4 | `soon_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving on at its RAM velocity, both stopped at walls (`danger_blocks`' wall rule): the first frame `t` at which both middles are within 9 px on both axes, searched from Link's invincibility timer `$4F0` on (no touch harms him before it runs out) to `H`; `(H + 1 − t) / (H + 1)`, 0 when none or when the object does not harm |
 | `entity_threat` 5-9 | `near_{stand,N,S,W,E}` | the smallest gap before the test passes (max(\|dx\|, \|dy\|) − 9, at least 0) over frames 0-`H`, / 16, at most 1; 1 when it does not harm |
-| `entity_threat` 10 | `lane_ready` | a shooter whose shot flies straight along its facing (`zelda::threat::shooter`: Lynels `$01/$02` sword shot 3 px a frame, Moblins `$03/$04` arrow 2, Goriyas `$05/$06` boomerang 2.5 for `$51` px, Octoroks `$07-$0A` rock 3, stopped by walls) can fire: live, not stunned, its shot not flying (a Goriya: ObjState bit 7 clear; the others: ObjShootTimer `$451` 0 or above `$10`) |
+| `entity_threat` 10 | `lane_ready` | a shooter whose shot flies straight along its facing (`zelda::threat::shooter`: Lynels `$01/$02` sword shot 3 px a frame, Moblins `$03/$04` arrow 2, Goriyas `$05/$06` boomerang 2.5 for `$51` px, Octoroks `$07-$0A` rock 3, stopped by walls) can fire: live, not stunned, no clock held (2.0.3.0), its shot not flying (a Goriya: ObjState bit 7 clear; the others: ObjShootTimer `$451` 0 or above `$10`) |
 | `entity_threat` 11 | `lane_wait` | frames until its next shot can leave, / 32, at most 1: a Goriya's ObjTimer `$28`; a standing shooter's `$451` − `$10`; a walking one 33 (it must stand 32 frames first, asm:Shooter_RunShootTimer); 0 when not ready |
 | `entity_threat` 12 | `lane_in` | ready, and Link's middle is ahead along its facing (ObjDir `$98`), within 9 px across, within the shot's reach (the rock's to the first tile it cannot cross) |
 | `entity_threat` 13 | `lane_soon` | the owner's threat lane: in the lane, the shot's arrival `t` = wait + 1 + (distance − 8) / speed as `(H + 1 − ⌈t⌉) / (H + 1)`, kept only while `t` ≤ `H` and `t` ≤ the frames Link needs to step 9 px out of the lane sideways (the nearer side a wall leaves open; never where both are walled) + `zelda::threat::LANE_SLACK`; 0 otherwise: where he can still leave, a shot is no threat this decision |
-| `entity_threat` 14 | `bomb_carrier` | this monster's death may drop bombs now: while `zelda::bomb_windows::bomb_carrier_window` (the owner's Metric B) is open, each monster `is_bomb_carrier` names; Link's own bombs the bag, the bomb rule the mask's BOMB, kill-all a FIGHT objective (`observation::bomb_carriers`) |
+| `entity_threat` 14 | `bomb_carrier` | this monster's death may drop bombs now, as far as a player can tell: while `zelda::bomb_windows::bomb_carrier_window` (the owner's Metric B) is open, each monster `is_bomb_carrier` names; Link's own bombs the bag, the bomb rule the mask's BOMB, kill-all a FIGHT objective (`observation::bomb_carriers`). Schema 12: the Gibdo in object slot 1, which never drops, is left out only where the room's treasure was seen on it in this visit (`Watch::treasure_carrier_seen`) |
 
 Aimed shots (Zora, Aquamentus, Gleeok, Gohma fireballs) and the Wizzrobes' magic have no lane: their shots are seen
 by `soon_*` once they exist. The treasure slot and Gleeok's heads have no RAM slot and so no lane.
@@ -1039,9 +1072,11 @@ Goriya's catch or spawn cloud, Aquamentus's volley, a blue Wizzrobe's walking ph
 shooter has been able to act without acting, a grid-point walker's turns and the chance its "wants to shoot" is set,
 whether a blue Wizzrobe's periodic turn is known; and the belief over the chase target (`zelda::belief`).
 `executor::Machine::step` feeds it with CPU RAM and PRG-RAM (the tiles) after every real frame (look-ahead frames do
-not; movie playback does), `Session::build_state` builds `GameView::watched` with it, a load (and a savestate loaded or
-the console reset under `LiveGame`) forgets it, `SessionSnapshot` carries it (`snapshot`/`restore`, `checkpoint`/
-`resume`); a state decoded from bytes has none (`TFZSTATE` holds the machine only). The changes:
+not; movie playback does), `Session::build_state` builds `GameView::watched` with it, the console reset under
+`LiveGame` forgets it, `SessionSnapshot` carries it (`snapshot`/`restore`, `checkpoint`/`resume`), and from `TFZSTATE`
+version 7 (2.0.3.0) so does every state file a session writes ("State files" below: a state decoded from bytes has
+its file's watch, none for a version 6 file or one the emulator alone wrote; a load keeps it inside a room and drops
+it at a door). The changes:
 
 - `link` `rupees`, `rupees_spare`, `rupees_few` read the purse (`InvRupees` + to add − to subtract), not `InvRupees`
   (the table above); 3 columns at `link`'s end: 93-94 `shove_land_dx`, `shove_land_dy` (where Link's running shove
@@ -1065,11 +1100,36 @@ the console reset under `LiveGame`) forgets it, `SessionSnapshot` carries it (`s
 | Key, columns | Names | Value |
 |---|---|---|
 | `entity_wizzrobe` 0 | `blue` | a live blue Wizzrobe `$23` |
-| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible |
+| `entity_wizzrobe` 1-3 | `walking`, `walked`, `stop_soon` | ObjTimer `$10`+; frames since its walking phase began / 256; while walking, the chance its stand begins within 16 frames over the phase lengths (`$70-$7F`, `$F0-$FF` alike) still possible. Under the clock (2.0.3.0) not walking, `stop_soon` 0, `walked` held (the watch counts no frame) |
 | `entity_wizzrobe` 4-5 | `standing`, `try_time` | ObjTimer `$02-$0F`; frames to its teleport try / 14 |
 | `entity_wizzrobe` 6-9 | `land_NW`, `land_NE`, `land_SW`, `land_SE` | that diagonal's target tile (`$20` px on both axes) walkable by asm:Wizzrobe_Blue_ChooseTeleportTarget's own test |
-| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128 |
-| `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128 and its axis (bit 6) |
+| `entity_wizzrobe` 10-12 | `teleporting`, `land_dx`, `land_dy` | ObjTimer 0 with distance left; its landing corner minus Link's / 128. Under the clock (2.0.3.0) 0, and `standing`, `try_time` 0: frozen where it is for the visit |
+| `entity_wizzrobe` 13-15 | `turn_known`, `turn_time`, `turn_vertical` | a turn of its step counter `$412` was seen; then walking frames to the next (every 64 steps) / 128, in 2-frame steps (schema 12), and its axis (bit 6) |
+
+**Schema 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3, and on the slot-1 carrier, Nov 30;
+docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)").** `OLDEST_OBS_SCHEMA` 12: columns are removed and change meaning,
+every 2.0.2.x network is refused. The entity column `ringleader` is gone (`entity_features` `[12, 40]`); a Leever and
+the Zora are hidden-position types, `visible` from the mound on; an object that hides its heading shows none while it
+is not drawn (above); `frame_phase_*` are filled in Ganon's room only; `entity_threat`'s `bomb_carrier` leaves out the
+slot-1 Gibdo only where a player saw the room's treasure on it (below); two columns at `room_state`'s end (`[91]`)
+give the Blue Wizzrobes' shot beat from the watch (`Watch::beat`: the frames since a shot was seen leaving in this
+visit of the room, modulo 32; forgotten when play in the room ends), with a Blue Wizzrobe `$23` in a slot:
+
+| Key, columns | Names | Value |
+|---|---|---|
+| `room_state` 89 | `shot_beat_known` | a Blue Wizzrobe's shot (`$58`) was seen leaving in this visit |
+| `room_state` 90 | `shot_beat_time` | then the frames to the next frame one can shoot on (FrameCounter a multiple of 32, asm:Wizzrobe_Blue_TryShooting) / 32, in 2-frame steps: 1 on the beat and the frame after, 2/32 on the two frames before the next |
+
+The slot-1 carrier (the owner, Nov 30: which Gibdo or Stalfos cannot drop is "hidden knowledge to the player and
+should be hidden knowledge to the agent"; docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)" §6). The game gives the
+Stalfos or Gibdo in object slot 1 no drop in every room (asm:Drop_SetUpItem; `zelda::bomb_windows::never_drops`, the
+truth); a player knows which monster that is only where he saw the room's treasure on it
+(asm:Item_MoveAndDrawRoomItem). The watch remembers that for the visit (`Watch::treasure_carrier_seen`: the game's
+draw test held on a frame since Link entered; forgotten with the first frame outside game mode 5; a watch never fed
+answers by the frame at hand, so a state loaded mid-room takes its first look for the entry), and `is_bomb_carrier`
+leaves the slot-1 Gibdo out only then. One definition for the column, the route's carrier targets, Metric B (the
+window, `hit` and `miss`) and, through the TARGETS a replay records, the video's gold ring. What a death drops is read
+from RAM as before. A Stalfos is drop group 1 (no bomb column): never a carrier.
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
@@ -1105,8 +1165,11 @@ order, each over the one before (a base's whole merged task, its own inherited k
 over them all. A loop or a missing base is refused naming the file. The manifest's `task.extends` lists every base
 in merge order with its SHA-256. The fresh generation's tasks use it (round40.md "The generation's tasks"): each
 `specialists/d3first/<family>.yaml` extends `_generation.yaml` (the generation's switches: `obs.threat`,
-`obs.chase`, `reward.aimless_penalty` 0.002, no `warm_start`) last, after the family's own yaml where it has no
-full d3first task of its own. A file named `_*.yaml` is a common block, no task: no family, never listed as one.
+`obs.chase`, `reward.aimless_penalty` 0.002, no `warm_start`; since 2.0.3.0 the default hearts and bombs draws,
+`arrivals_from` and the staged-kill switch) last, after the family's own yaml where it has no
+full d3first task of its own. A file named `_*.yaml` is a common block or a record
+(`_staged_kills_off.yaml`), no task: no family, never listed as one. A YAML `null` for `room_kills` takes the map
+of the files before it away (mappings are otherwise merged key by key).
 
 `SpecialistEnv` runs one specialist on one `Session`: `reset`, `step(action)`, `restore(snapshot)`. Pools wrap it
 (`TrainTask`, `EvalTask`); `triforce._native.Env` exposes a single env with gym-like `reset`/`step` for tests.
@@ -1370,7 +1433,8 @@ when the hit lands (to 10; harm zeroes it, `$51` and `$627`); `$51` is set by th
 dead dummy, and that death's drop is then a fairy (`$627` = 16), else the forced drop (`$50` ≥ 10: bombs if `$51`,
 else 5 rupees), else `Drop_ItemTable[group × 10 + cycle]` if the slot's random byte is below the group's rate. Drop
 group 2 (blue Octoroks, Moblin `$03`, Lynel `$01`, Vire, Goriya `$06`, Darknut `$0B`, Red Wizzrobe, Gibdo) has bombs
-in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carrier) drops nothing.
+in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 drops nothing, whatever its room (the room's item is
+drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomItem).
 
 - **Metric A, the 10th-kill bomb** (`tenth_bomb_window`): `$50` = 9, a bomb of Link's own in the bag (the bag less
   the cheated wall bombs not yet spent: a replay's EDITS raising `$658`), and the bomb mode is not `never` (every
@@ -1388,13 +1452,15 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   bag), nothing gained and the 5 rupees lost. Judged at the close it would never read full after a bomb (8 → 7). The
   forced drop is followed (`drop`: `pending`, `fell`, `taken`, `wasted` (expired or left), `lost` (harm or the
   fairy before it fell)).
-- **Metric B, the bomb carrier** (`bomb_carrier_window`: the future observation flag, written for it to call; the
-  observation does not use it yet): the cycle reads 0, 5 or 7 and no death sparkle that will move it is under way
-  (else the cycle speaks for a kill already made; with it a kill streak of 16 and a death pending, a forced fairy,
-  is out like 15); no forced drop overrides the table (`$50` < 9 and `$627` ≠ 15); the bag is not full; an
-  **eligible carrier** lives (a group-2 type, not slot 1's Gibdo, a Vire only with the magic sword or with BOMB
-  allowed by the rule and a bomb of his own: else it splits into Keese); and a **choice** exists: the objective Link
-  was given at that moment is not FIGHT (MOVE through 3:0x5b or 0x69 on a crossing counts like 6:0x78), or a monster
+- **Metric B, the bomb carrier** (`bomb_carrier_window`: the observation's `bomb_carrier` column and the route's
+  carrier targets call it too, one definition): the cycle reads 0, 5 or 7 and no death sparkle that will move it is
+  under way (else the cycle speaks for a kill already made; with it a kill streak of 16 and a death pending, a
+  forced fairy, is out like 15); no forced drop overrides the table (`$50` < 9 and `$627` ≠ 15); the bag is not
+  full; an **eligible carrier** lives (a group-2 type, not the slot-1 Gibdo where the room's treasure was seen on
+  it in this visit, schema 12: where none was seen it counts like the others, as the agent is told, and its death
+  is a `hit` that brings no bombs; a Vire only with the magic sword or with BOMB allowed by the rule and a bomb of
+  his own: else it splits into Keese); and a **choice** exists: the objective Link was given at that moment is not
+  FIGHT (MOVE through 3:0x5b or 0x69 on a crossing counts like 6:0x78), or a monster
   whose death moves the cycle and is no carrier lives too. Bubbles, traps, fires and Gleeok's flying heads are no
   monsters on either side. An open window stays open through a pending death. Resolution: the next death that moves
   the cycle (attributed by slot: the slot turned into a dropped item, whose Item_ObjMonsterType `$412` names the
@@ -1402,6 +1468,10 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   → **miss**; Link leaves the room first (another room, or any transition frame: a maze loop) → **left**, credited
   to the room left; harm changes nothing. A window whose conditions end with no death pending: `closed`. Full bag:
   at the close (the kill does not change the bag; the carrier's drop comes after). `drop` follows a hit's bombs.
+  What a player saw is not in one frame's RAM: `env::bomb_windows::BombFrames` keeps a watch of its own, fed every
+  frame of the replay as the env's was. One rule scores every version's replays, so a replay of schema 11 or older
+  (whose network was told the slot-1 Gibdo is never a carrier) is judged by schema 12's list in a Gibdo room entered
+  with no treasure on a monster: its windows there are not what that network was shown (on `d3first`: 5x47, 5x26).
 - **Dodongo's rooms** are outside both metrics (his own bomb rules): nothing opens or closes there; a window open
   on entering (or when he appears) is `suspended`, and after Link leaves a new one may open.
 - **Frames, not steps.** `zelda::bomb_windows::BombWindows` takes every frame of a replay: play frames (modes 5, 9,
@@ -1428,7 +1498,13 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   magic sword); the dropped bombs are taken as under a floor (`Objective::bag_drops`: once no fight, the only
   targets while reachable). When the kill is made the cycle moves on (with a drop or without: a Red Darknut's
   table drop is a 41% draw), the window closes and the room is a plain crossing; a Zol split by the sword and its
-  child Gels move nothing, a Gel does. 3:0x69's two steps opt out (its line, no hit). **Dungeon rooms only, on
+  child Gels move nothing, a Gel does. 3:0x69's two steps opt out (its line, no hit), and 6:0x2c's Wizzrobe
+  crossing (2.0.3.0, the owner, Dec 4: "mostly it's a quick left then up"). **The carriers end with the step's
+  goal** (2.0.3.0, the owner, Dec 4, 5:0x65 eastbound: "Once the bombs are grabbed from the gibdo, the ONLY reward
+  shape should be heading to the exit"; `GameCompletion::step_goal_met`): once the room's treasure is taken in this
+  visit on a step that takes it (its item-taken flag clear on entering, set now) or Link's own bombs went up in the
+  room, no carrier is a target (no aim, no PBRS) on any step: the exit alone. The `bomb_carrier` column still names
+  them. **Dungeon rooms only, on
   purpose**: the overworld's carriers are group 2's Blue Octoroks, Blue Moblins and Blue Lynels; as targets they
   would steer Link into fights the route never asks for, and before Dungeon 3 every such kill moves the drop cycle
   off the 0 that 3:0x5b's first Darknut needs (the owner: no kill before 0x5b).
@@ -1450,6 +1526,33 @@ in columns 1, 6 and 8 at 41%; a Stalfos or Gibdo in slot 1 (the room item's carr
   wall, out with 7; in with 0, the fight (no bomb in the bag), the bombs, the wall by one of them, out with 3. Before
   (2.0.0.6's floor judged on entering) a full bag crossed the room, left its four and came out with 7. `d2first`
   names no such room.
+- **The wall before the fight** (2.0.3.0; routes.yaml `bomb_rules: {wall_fight_rooms}` lists 1:0x53 alone on
+  `d3first`, decisions 2026-12-05 "Stage 1's open choices";
+  docs/experiments/wall-fights.md; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully
+  kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off"): on a step that leaves a
+  listed room through its own bomb wall, while the wall is intact and no bomb has been laid at it this visit, the
+  room objective is none (`GameCompletion::wall_before_fight`): no fight, no treasure, so the objective is the way
+  out, the spot the wall is bombed from, with the room behind it the next room. The mask and the cheat ledger follow
+  from that as in any room the route crosses to a wall: BOMB is kept to the wall, and with an empty bag it is offered
+  on demand (`env::objective::wall_is_next`). A bomb laid in the wall's reach, Link's own or the on-demand one
+  (`GameCompletion::laid_at_route_wall`), ends it for the visit and the room is played in today's order while the
+  fuse runs (asm:Bomb_StateTimes: the blast 48 frames on; asm:Bomb_TryOpenWall and asm:Door_Update: the wall open 80
+  frames on). With no bomb of his own Link keeps today's order on a step that takes the room's own bombs (3:0x5b:
+  the fight's four open the wall, nothing cheated); 3:0x5b's floor and its `wall_first_rooms` ordering are judged as
+  before. `crates/env/tests/wall_fights.rs` plays the four rooms both ways.
+- **The finder and the visit's wall bomb** (`crates/zelda/src/wall_fights.rs`, `triforce/wall_fights.py`):
+  `wall_fights::wall_steps` lists every step of a route that leaves through a wall a bomb opens with what it is
+  (`fight`: it opens the wall on that visit and the plan fights the room; `open`: an earlier step opened it, from
+  either side, asm:Door_Update; `empty`: no monster on the visit; `crossing`), from route data alone
+  (`_native.wall_fight_steps`, `python -m triforce.wall_fights rooms [--all]`). A chain's room record holds the
+  visit's bombs at the wall its step leaves through for any model (`wall_bomb_laid`, `wall_bomb_laid_frame`,
+  `wall_bomb_laid_alive`, `wall_bomb_hits`, `wall_bomb_kills`, `wall_bomb_opened`, `wall_bomb_open_frame`:
+  `wall_fights::WallBombStats`, fed by `GameCompletion::wall_event`; hits and kills are the look-ahead's own credit
+  on the step that laid the bomb, `wall_fights::look_ahead_hits`: its bomb's prediction (`Change::credit`), so a
+  beam's or a sword's hit landing on that step is left out, which `bomb_hits` counts); `python -m triforce.wall_fights records RUNS.jsonl...` prints the
+  fight rooms' table from chain records, and `... passes REPLAY...` (a queue job for many) reads any replay frame by
+  frame, a take of the owner's as a chain's: each bomb, the wall it reaches, the monsters inside its blast and those
+  it hurt and killed, the frame the wall opened (`BombWatch`, RAM alone).
 
 ### Route goals (`crates/zelda/src/goals.rs`, `run_stats.py`; round 40)
 
@@ -1519,8 +1622,9 @@ not change. This is not the old heart-only objective.
 
 `reward.item_targets` (default false) makes every dropped item (bombs, rupees, clock, heart, fairy; not the room's
 treasure) a PBRS target the same way, hearts and fairies only while Link is below max health (they only heal). A
-lying clock is none while a Wallmaster lives, and the wavefront goes round the tiles on which Link would touch it,
-so no lure spot under it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
+lying clock is none while a Wallmaster is still to come, and the wavefront goes round its fence (2.0.3.0: every tile
+from which Link or his swing would take it, "The clock fence" above; until then the tiles on which he would touch it),
+so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
 stays two squares inside its wall, out of the sword's reach, and the room can't be cleared).
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
@@ -1553,7 +1657,7 @@ The owner's Darknut lesson's two proposals (round 40, Darknut40; `zelda::darknut
 `reward.chase_penalty` is `penalty-chase`, the value times the step's frames and the shaping scale, on a step that ends
 with some Darknut set to reverse onto Link at its next grid point (`darknut_rules::chasing`: `zelda::chase::TurnAt`'s
 `reverse_link`, the condition `entity_chase` shows; asm:Wanderer_MoveAndTurn's homing turn); training envs only.
-`reward.bomb_catch_min` withholds `reward-bomb-hit` and the step's `reward-hit` from a bomb whose credited hits are
+`reward.bomb_catch_min` withholds `reward-bomb-hit` and the step's `reward-hit` from a bomb whose own look-ahead's hits are
 fewer; `items.bomb_catch` offers a `free` family's BOMB only facing where `darknut_rules::bomb_catch` counts that many
 monsters (each walked straight on at its q-speed through the blast's frames, out of its flash, not bomb-immune, a
 Darknut not facing against the bomb; MASKS reason `bomb-catch`; `Session::set_bomb_catch`, set by the env and the
@@ -1572,6 +1676,14 @@ the fight; `kill` is `reward-clump-kill`, the value per Darknut's worth of healt
 the shaping scale; training envs only. A chain's room record counts the fight from the spot for any model
 (`clump_hits`, `clump_spot_hits`, `clump_kills`, `clump_spot_kills`, `clump_fight_frames`, `clump_spot_frames`:
 `zelda::clump::ClumpStats`, a step counted by where it began).
+The wall bomb's kills (2.0.3.0, docs/experiments/wall-fights.md; off by default, absent from the task JSON while off):
+`reward.wall_bomb_kill` (≥ 0) is `reward-wall-bomb-kill`, the value per monster the bomb laid at the wall the route
+leaves the room through kills, as the look-ahead credits the step that lays it (`GameCompletion::wall_event`,
+`zelda::wall_fights::look_ahead_kills`: the kills of that bomb's own prediction, `Prediction::kills`), times
+the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit`); training envs only. It is part
+of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
+rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
+want of that take-back, wall-fights.md §9, arm B).
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -1656,7 +1768,8 @@ pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
 `reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
-same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1), and
+same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1; the
+terms outside the clamp are `rewards::is_unclamped`'s), and
 scaled by `shaping_scale` like the critic's terms. Training and a chain's reward recording build the same
 `HeartContext` (the route step before and after the action, the clips switch) for `score_step`.
 `reward.shaping_scale` (default 1.0, in [0, 1]) multiplies every term the critic produces each step, rewards and
@@ -1779,8 +1892,60 @@ empty. `Session.look_ahead` (`zelda::LookAhead`): `All` in training, `Bombs` in 
 (`EnvOptions.skip_look_ahead`), chains and exploration (bombs only: their hits are counted, the rest credits only
 rewards), `Off` only by request (`Game(look_ahead=False)`).
 
+**The look-ahead's settlement** (2.0.3.0; the owner, Dec 4, "Look-ahead settled when the weapon ends"; Bombs68,
+`~/zelda/2.0.3.0-bomb-lookahead.md` §5, per-frame attribution). `zelda::ledger`:
+
+- *Own hits only.* The executor logs every real frame's monster drops with the weapons whose hitting state touched
+  the monster by the game's own tests (`ledger::HitFrame`, `Machine::hits`: a bomb only in its blast, state `$13`,
+  within `$18` of the monster's middle, asm:Bomb_CheckBombOrFireVsMonster; a fire `$0E`; the shot `$0C` and the arrow
+  `$0B` from the thin weapons' point; the boomerang `$0A`; the sword fully out). The look-ahead credits only its
+  weapon's own drops and boomerang stuns (until 2.0.2.0 anything in the window: the recorder's split, read as a 15-HP
+  boss kill, paid the bomb laid during it); a prediction is consumed only by its own weapon's drops. A slot turning
+  into the dead dummy (`$5D`) dies on that frame, by the weapons touching it: Manhandla's hands but the last
+  (asm:Manhandla_CheckCollisions@MakeDeadDummy), Patra's eyes, an Armos, Moldorm's and Lanmola's tails (Audit79, Dec 5:
+  until then a slot "emptied by no weapon", so a bomb was credited only Manhandla's last hand). Gleeok's attached
+  heads, outside the object slots, keep the window's credit and any observed hit. The big Digdogger is no monster a
+  step hits (`observe_damage`): the recorder's split clears its type without the death code, and until Audit79 it
+  read as a 15-HP boss kill that paid `reward-boss-hit` to whatever step saw it.
+- *Settled when the weapon ends*: its slot empties on some frame of a step or is inactive at its end, the room is left
+  or Link dies (`Change::credit.settled`; `Settlement::cut_short`: the step's frames before the exit still land their
+  hits, and a death step settles all that is pending: until Audit79 a blast inside the step leaving the room was taken
+  back, and a credit pending at Link's death stood), or `PREDICTION_EXPIRY_FRAMES` (400, the look-ahead's cap) played
+  frames pass, counted in `Change::frames` (until 2.0.2.0, 200 frames of the session's clock, item sub-screen
+  included: a 5x24 landing after two BOMB ↔ BOOMERANG trips was paid twice).
+- *The take-back.* The env prices each prediction on its firing step (`rewards::price_predictions`): the step's value
+  with it minus without it (`Change::without`), after the clamp, the critic re-run on its state before the step, and
+  for every proper set of its entries taken out together for a prediction of several (2ⁿ − 2 more scorings); the
+  critic keeps the price (`GameplayCritic::set_prices`) and, when the prediction settles with something unlanded, pays
+  `penalty-unlanded-credit` (everything when nothing landed, else the unlanded entries' joint price: until Audit79 the
+  sum of their single prices, 0 for each where the rest kept the step at its clamp), every weapon alike. A boomerang
+  stun taken back is no longer the monster's paid stun. A bomb that landed in part keeps the marginal price of what
+  landed: where the landed hits alone reach the step's +1 clamp nothing is taken back, and it pays the spoil if a swing
+  spoiled the rest (a 7x1c bomb on three small Digdoggers that lands on two nets +0.75).
+- *Bombs.* A swing (sword, shot, arrow) landing on a pending bomb's target is held off its step's credit until the
+  blast resolves: paid on the step the bomb lands there, dropped if it never does (the swing's flash timer let the
+  blast pass: asm:Shove_Begin, asm:Collision_CheckMonsterVsWeaponsAndLink). A bomb whose own predicted hit didn't land
+  pays `penalty-bomb-spoiled` (0.25) on top of the take-back (a spoiled 5x24 bomb nets −0.50, a landed one +1.00);
+  not when another weapon killed that target first (the kill is that step's) nor when Link left the room; where the
+  bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
+  wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
+- *The step's own pay.* `reward-bomb-hit` counts the placed bomb's own prediction's hits only. A monster a hit left at
+  0 HP alive (Manhandla's base) is credited nothing at its death. Manhandla: a BOMB step pays `reward-manhandla-hand`
+  (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere.
+- *A Vire with its Red Keese, a Zol with its Gels: one price however it dies* (the owner, Dec 5;
+  `env::critic::SPLIT_CHILD_REWARD`). The split is no hit and no kill on the step that sees it (`FrameHit::split`,
+  `change::observe_damage`; until then its leftover HP paid `reward-hit` there, a MOVE or WAIT as often as not), and
+  what was still to land on the split one is dropped: a bomb laid at it is spoiled, the swing held for it unpaid. The
+  hit that splits it pays `reward-hit` (0.25, one combat event; a sword shot's too, no `reward-beam-hit`); each child
+  (`enemy::is_split_child`: types `$1C`, `$14`, made only by a split) killed by any weapon pays `reward-split-child`
+  (0.10, decayed with the room's combat rewards, no event of its own), never `reward-bomb-hit` or a hit term. The
+  sword's way pays 0.45; one bomb's outright kill nets 0.50 (`$40` kills either outright: −0.25 + 0.25 + 0.50); a bomb
+  that kills only children nets 0.10 each − 0.25. This replaced the NSU Room's "no bomb pay for Keese" (every Keese
+  there is a Vire's; Dec 4).
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled` and `reward-manhandla-hand` sit outside the step's ±1 clamp.
+
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
-hit the look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
+hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
 made with a bomb (it arms a forced drop of 4 bombs) pays `reward-armed-bomb-drop` (0.75) on the step it happens, and
 a bomb pickup pays `reward-gained-bombs` (0.5) like other item
 pickups (cheat grants don't count), but the room treasure of a route step with `treasure: refuse` (round 24, 5:0x65
@@ -1789,12 +1954,21 @@ rising); the map/compass reward is not paid on a level change; dropped-item life
 count half-frames; the look-ahead credits only what a prediction adds over the ones still pending. Curriculum
 starts take their track's seed state's route step.
 
-PBRS (`critic.rs` `critique_movement`: F = (d(prev tile) − d(curr tile)) / `PBRS_SCALE` on the previous state's
-wavefront) telescopes exactly in the exit, treasure and item phases, whose targets don't move. Every step is
-shaped from Link's tile before it, the first of an episode and the one after a room change or a hit included; the
-step that changes rooms or takes damage itself is not (no cross-room distance, no credit for knockback). In a fight
-room it is an approach reward, not potential-based: the targets are the moving enemies and the wavefront is rebuilt
-every step, so following an enemy that moves away pays again, and knockback resets the baseline for free.
+PBRS (`critic.rs` `critique_movement`, `pbrs_term`; 2.0.3.0, fix 7, the owner, Dec 4: "a true potential (balanced),
+everywhere") is a true potential: Φ(s) = −d(s) / `PBRS_SCALE`, `d` Link's distance on the state's *own* wavefront,
+and F = γ^(frames / 8) · Φ(s') − Φ(s) with the trainer's γ (`PBRS_GAMMA` 0.99, `PBRS_FRAMES_PER_DISCOUNT` 8, the
+frame-aware GAE's, `Change::frames` without the item sub-screen; `tests/test_rollout_buffer.py` pins them together).
+Every step inside a room is shaped, WAIT and steps that take damage included, so the discounted sum over a room
+telescopes: walking back and forth nets zero, a target that moves (a monster shoved off Link, one that walks up)
+charges or pays what it moved, and a knockback costs what the walk back pays (until 2.0.2.0 both ends were read on
+the previous state's wavefront and hurt steps paid nothing: an approach reward that paid again after every shove,
++2.8 a visit in 7x1b's fight). Standing still pays the discount's share, (1 − γ^(f/8)) · d / 20, which the discounted
+sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there). A step
+with Link off the wavefront (no target: the sword cursed by a Bubble, `objective::attach_objective`, every target gone;
+or none reachable) pays nothing, and the next step whose potential is defined pays γ^(f/8) · Φ(now) − γ^(−gap/8) ·
+Φ(last defined), `gap` the frames since that potential (`GameplayCritic::last_potential`, reset on room entry), so the
+sum still telescopes: a retreat made under the curse is charged when the targets return (FableReward82, until then
+the curse's free walk). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
 
 ## Learning (`model.py`, `ppo.py`, `train.py`, `registry.py`)
 
@@ -1806,7 +1980,7 @@ every step, so following an enemy that moves away pays again, and knockback rese
   Whether a model loads is decided by these alone, never by the run's `version` (AGENTS.md "Versioning", the
   owner's rule of Nov 23; `registry.schema_problem`): loading raises `SchemaMismatchError` (the path, what differs,
   the version that trained it) on a different action schema, a network architecture (`model_config['arch']`) that
-  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (11) to `OBS_SCHEMA_VERSION` (11;
+  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (12) to `OBS_SCHEMA_VERSION` (12;
   both `crates/env/src/observation.rs`), or an older one whose `model_config.obs_spec` isn't a subset of the current
   `OBS_SPEC` (same shape and vocabulary per key); a change to what an existing column means raises
   `OLDEST_OBS_SCHEMA`. The run dir's `version` (the code that saved it) is provenance only. The
@@ -2206,8 +2380,10 @@ every step, so following an enemy that moves away pays again, and knockback rese
     `harvested_fraction > 0` finds harvested states of its namespaces (`check_harvested`; the lab's trainings drew
     none silently); with the curriculum on, a track for every seed state except those the task declares in
     `curriculum.untracked` (globs of state names; `check_curriculum`: a seed state without a track trained without
-    one, seen only in `run.json`). `untracked` is read by these checks only (the Rust config keeps it, the env never
-    reads it); the refusal prints the declaration to add.
+    one, seen only in `run.json`). A training draws only the tracks of the task's seed states that `untracked` does
+    not declare (2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered out"; the train pool's
+    `Curriculum::of_seeds`, `inputs.seed_tracks` for the checks): another route's or a retired door's track in the
+    family's folder is left out. The refusal prints the declaration to add.
   - The native start-state pool (`crates/env/src/start_states.rs`): a pool that draws harvested states and finds
     none is refused when it is built, and a harvested file removed under a running pool is an error (F159 had the
     resets fall back to the seed states).
@@ -2305,7 +2481,8 @@ every step, so following an enemy that moves away pays again, and knockback rese
   it reaches the room entry; a start is uniform in [point, point + stride). Progress is kept in memory, shared by all
   envs of the pool, and rewritten atomically to `<run dir>/curriculum.json` on every change. It starts fresh with
   each training, except a `--load` continuation on the same trajectories, which resumes the loaded run's progress
-  (tracks that changed length or are new start over). Curriculum episodes are reported as `curriculum/*` and excluded
+  (tracks that changed length or are new start over). A training's curriculum holds only its task's seed states'
+  tracks (`Curriculum::of_seeds`, above). Curriculum episodes are reported as `curriculum/*` and excluded
   from the room-entry metrics.
   Saved curriculum frames are already controllable: resets use `Session::load` with `controllable: true`
   without idle input or a second cave-entry cooldown. RNG/HP randomization still applies. Ordinary entry-state
@@ -2317,6 +2494,16 @@ every step, so following an enemy that moves away pays again, and knockback rese
   `ram_randomization: {chain_hp: p}` draws its reset hp from its start room's list in a share `p` of room-entry
   resets (not curriculum starts); the rest keep the `hp` / `full_hp` draw. A config with `chain_hp` and no room
   with at least 5 arrivals is refused.
+  With `--model NAME` (2.0.3.0) the table is fitted from the named model's whole games from power on only and has
+  format 2 (`env::config::ArrivalTable`): `{"format": 2, "provenance": {"model", "route", "chains", "identity",
+  ...}, "doors": {"7_1cw": {"hearts": [...], "bombs": [...]}}}`, keyed by door (a start state's name without its
+  chain: the room, the side and the route visit), one hearts and one bombs entry an arrival. A seed reset then
+  draws at its own door (`GameData::arrivals`), `chain_hp: p` the hearts and `chain_bombs: p` the bombs of one
+  arrival (one share draw for both, `start_states::ram_randomization_values`; without `chain_bombs` the random
+  stream is the old one call for call); `chain_bombs` on a table of the old format is refused. A task whose
+  `arrivals_from` names a model (every `d3first` task, `_generation.yaml`) draws only from a table keyed by door
+  fitted from it: none (the old format) draws nothing, another model's or one that does not say refuses the task
+  (`GameData::arrivals`, `GameData::check_chain_hp`).
 - The hp a reset draws is written in the game's own bytes (`start_states::hearts_encoding`, `_native.hearts_encoding`;
   zelda-asm/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
   besides the partial heart, `$FF` for a whole number of hearts and `$7F` for a half, full health every container
@@ -2340,6 +2527,13 @@ every step, so following an enemy that moves away pays again, and knockback rese
   as likely, in place of the `bombs` and `room_bombs` draws; `room_kill_cycle: {'(3, 0x5b, S)': [0, 1]}` holds the
   game's drop cycle (`$52A`, asm:Drop_SetUpItem) at one of the listed values (darknut@d3first's fresh-generation
   starts: 0x5b's first pass at 0, one Darknut's death drops bombs, or 1, it drops none).
+- A room's low-heart starts (2.0.3.0; boss-aquamentus@d3first at 7x2a, after its teacher hid at Boss71's probe):
+  `ram_randomization: {room_low_hearts: {'(7, 0x2a)': {share: 0.2, hearts: [0.5, 1.0], bombs: 0}}}` puts a `share`
+  of the seed resets into a listed room (by side, if the key names one) at `hearts` hearts (half-heart steps, each
+  as likely) with exactly `bombs` bombs, together, over every other hearts and bombs draw
+  (`start_states::apply_low_hearts`, after `apply_room_values`). Seed starts and a track's first point only:
+  harvested starts keep the hearts their run handed over. A reset into any other room draws nothing more. The
+  probes (`lab.health`) clear it.
 - The drop state as real play brings it (round 43, the fresh generation's `_generation.yaml`; the owner, Nov 25):
   `ram_randomization: {drop_state: real}` replaces the `help_count` streak at a seed reset with a triple (`$627`,
   `$50`, `$51`) real play held at a door of the same kind (dungeon, overworld), from `triforce/drop_state.json`
@@ -2358,13 +2552,33 @@ every step, so following an enemy that moves away pays again, and knockback rese
   (`EnvOptions::forced_drops`, set by the training pool; Python `Env(..., forced_drops=True)`, `Env.drop_bombs`).
   Under `drop_state: real` (round 43) each arming writes a real armed triple (`$627`, `$50` = $0A, `$51`) copied from
   `triforce/drop_state.json` (`start_states::armed_drop_values`) instead of the two bytes alone.
+- A planted clock (2.0.3.0, the owner, Dec 4: "SOME of our training needs to be explicitly with clocks [...] SMALL
+  percentage", "ONLY for rooms we have to clear enemies"): `ram_randomization: {planted_clock: {share: P, rooms:
+  [...]}}` (`config::PlantedClock`; dungeon rooms without a side). A training reset into a listed room draws, with
+  probability P, a wait of 1-40 decisions (`specialist_env::CLOCK_PLANT_WINDOW`) and a placing draw; after that many
+  real decisions (never a simulated one), with Link still in the room and a monster left there, a fresh dropped
+  clock goes down (ObjType `$60`, item `$21`, metastate 0, lifetime `$FF`: asm:Drop_SetUpItem@Commit) in a free
+  object slot on a grid point Link reaches from where he stands, off the wall lines and two squares or more from him
+  (`start_states::clock_spot`, `clock_writes`); tried again each decision while no slot or spot is free, given up
+  once he leaves or the room is clear. Only a training env draws it (`EnvOptions::forced_drops`, as `drop_bombs`;
+  `SpecialistEnv::clock_plant`, `clock_planted`); a room not listed draws nothing. The d3first generation plants in
+  7.5% of the resets into its 22 fight rooms with a clock-dropping monster and 7:0x0d
+  (`specialists/d3first/_generation.yaml`; `~/zelda/2.0.3.0-clocks.md` §5).
 - Staged starts (round 24; darknut): `ram_randomization: {room_kills: {'(5, 0x05)': [1, 5]}, room_kills_share: 0.5}`
   banks k kills in `LevelKillCounts` before a pre-entry start's dungeon room is entered (`LoadOptions::banked_kills`,
   asm:RoomHistory_ModifyObjCountUW), so the game makes k fewer monsters and clearing the rest clears the room. Only a
   training env draws it (`EnvOptions::staged_kills`, set by the training pool; Python `Env(..., staged_kills=True)`,
   `Env.banked_kills`); evaluation, chains, exploration, state builds and play never stage. The explorer stages by
   request: `python -m triforce.explore --room-kills 5:0x05=K` writes the track `<state>~k<K>`; `--clips off` explores
-  with the run-time switch off (`<state>~plain`, 5:0x64's plain way).
+  with the run-time switch off (`<state>~plain`, 5:0x64's plain way); `--line bomb-recorder-bomb` (2.0.3.0, the
+  owner's Digdogger line, `explore::LineSpec`) counts a success only on a path that plays the recorder while a bomb
+  of Link's waits on its fuse by the big Digdogger (`zelda::actions::bomb_waits_by_big_digdogger`) and lays a second
+  bomb after it, dropping a recorder without one at once (failure `line`; docs/routes/d7.md 7:0x1c). Staged starts
+  are off for the `d3first` generation's tasks
+  since 2.0.3.0 (the owner, Dec 3): `_generation.yaml` clears the families' entries (`room_kills: null`) and sets
+  `room_kills_need_evidence`, under which the loader refuses an entry without a `room_kills_evidence` entry of its
+  key citing the run (`NAME/RUN`) or job (`#1234`) that shows a from-scratch teacher failing the room without it;
+  the families' own files stage as before.
 - `evaluate.evaluate_specialist(specialist, checkpoint, episodes_per_state=100, parallel=1, seed=0,
   act=None, on_episode=None, *, threads=None, states_dir=None, events=None, replays=None, streams=(),
   state='embed', keyframe_frames=600)` plays every seed start state N
@@ -2774,6 +2988,17 @@ every step, so following an enemy that moves away pays again, and knockback rese
   specialist handed over (positions too; enemies spawn as the entry draws them). Units granted in the previous room
   are taken out of the saved snapshot, as the game takes them back on leaving; entry-state builds do the same.
   Refresh the harvest after promoting an upstream specialist.
+- Whole-game arrivals (2.0.3.0, `triforce/arrivals.py`; docs/lab.md "What a generation's tasks start from"):
+  `python -m triforce.arrivals harvest --model NAME --out DIR` takes the same pre-entry states from a model's
+  recorded whole games without playing them again (`_native.replay_arrivals`: the replay played once on the
+  emulator alone, the machine kept on the last frame `zelda::room_entry::is_pre_entry` holds before each ROOM
+  event, the bombs and keys of the room's VISIT record written in; bit for bit the state the chain's own
+  `--harvest` saved, `tests/test_arrivals.py`), in the layout above, with `DIR/harvest.json` (the model, the games,
+  the doors, and the route's steps, the walk and the state format the states were last validated against). A
+  training that draws the folder (`harvested_fraction`, the task's `arrivals_from` naming the model) and
+  `eval-chain --from STATE --arrivals SET` (each run from the arrival at STATE's door that its seed picks,
+  `chain::Route::with_arrivals`: the room's memory as saved, no fresh room, no banked kills) refuse a harvest of
+  another model or route or one validated against another route, walk or format (`arrivals.harvest_problems`).
 
 ## Run statistics (`run_stats.py`; round 40)
 
@@ -2870,9 +3095,72 @@ file; the tools write it themselves, nobody runs anything for it.
   `lost_frame`, the visit's frame at the end of the first step that began holding them and ended without (null:
   not lost in the visit). The step entering the next room counts nothing (as for the other beam counters).
 
+## State files (`crates/zcore/src/state_file.rs`, `crates/zelda/src/state_file.rs`)
+
+A state file (`TFZSTATE`: the start states, a curriculum track's points, harvested arrivals, a saved game, the states
+a replay embeds) is the emulated machine (`zcore::MachineState` as `postcard`, zstd with its checksum), the ROM it was
+saved with and the executor's two flags; the layout is in `zcore::state_file`'s header. **Version 7 (2.0.3.0) adds
+sections beside the machine, and with them the watch** (the owner, Dec 3: "The observation's per-frame memory is
+saved in state files (a format bump; every state is re-walked for the new route anyway)").
+
+- **Beside the machine, never in it** (the decision). After the machine the body may hold sections, each a 4-byte
+  tag, a length and that many bytes, under the body's checksum; `zcore` carries them as opaque bytes and knows none
+  of them. The watch is the section `WTCH`: a version of its own (`zelda::watch::SECTION_VERSION`), then
+  `zelda::watch::Watch` as `serde` derives it (`Watch::encode`/`decode`). `MachineState` is the console byte for
+  byte: `machines_equal`, `same_machine` and replay verification compare it, and the emulator alone must reproduce it
+  (`tf replay verify`, `tf replay clip`); `zcore` knows nothing of Zelda. The watch is the game model's memory of the
+  frames a session saw. In the machine it would make two states of the same console differ by who watched them,
+  fail every such comparison and tie the emulator's layout to the observation's. It is the rule sound follows
+  (AGENTS.md: "no sound state goes into `MachineState`"); unlike sound the watch is stored, because nothing can
+  compute it again from the machine.
+- **Version 6 keeps loading, bit for bit.** The machine's bytes did not change: a version 6 file is a version 7 file
+  that can hold no section, read by the same code (`OLDEST_VERSION`; bytes after its machine are refused, as they
+  always were). The shipped states, tracks, harvests, corpus states and every replay's embedded states stay as they
+  are, load unwatched as they always did, and are never converted; this build writes version 7. Decoding refuses a
+  bad checksum, bytes after the body, bytes after the machine that are no whole section, a tag twice or not
+  printable, sections over 64 KiB and a machine that fails `MachineState::validate`; and a watch section of a
+  version this build does not read (`Watch::decode`: by name, never loaded as no watch; missing is an error).
+- **Who writes the watch.** Every state a session writes goes through `zelda::state_file::encode` (every
+  `StateStore`: `Game.save_state`/`save_state_file`, `Snapshot.state_file`/`to_bytes` (pickles), `LiveGame.state_file`,
+  the explorer's track points, the chain's harvests, a recording's END, KEYFRAME and CHECKPOINT states). A state the
+  emulator alone writes has none (`zcore::state_file::encode`: the power-on idle states, `tf`'s states, a replay's cut
+  states and the END a rewrite plays to), and a watch that never saw a frame is not written. Beside what the frames
+  fed it the watch holds the observation's own memory of hidden-position objects (`watch::LastSeen`: where each
+  was last drawn), which the env hands the session after every observation it builds (`Session::set_last_seen`) and
+  a builder's first observation after a load in the same room takes back (`ObservationBuilder::reset`).
+- **Who reads it.** `StateStore::load` and `decode`, `Snapshot.from_state_file`/`from_bytes` give the file's watch
+  with the machine (`zelda::state_file::decode`; never watched for a file without the section, refused for one of
+  another version). **A restore takes it whole** (`Session::restore`: a chain's checkpoint start, `Game.restore`,
+  `SpecialistEnv::restore`, `LiveGame.load_savestate`): play resumed from the file observes, decision for decision and
+  frame for frame, what the session that saved it went on to observe, where a version 6 file of the same machine
+  does not (`crates/env/tests/watch_session.rs`). **A load keeps it inside a room and drops it at a door**
+  (`Session::load_watched`: a training reset, `Game.load`, `LiveGame.load`, the chain's start state):
+
+  | What the reset writes | Where | The saved watch |
+  |---|---|---|
+  | the spawn draw, the fresh room, the banked (staged) kills, the entry rule's draw | pre-entry states only | dropped whole: a door starts unwatched, as it always did. Its slot memories are of the room before, which the entry clears (asm:Room_EnterCommon zeroes `$300-$51F`); its belief is over the chase state the entry draw rewrites |
+  | the random register (`randomize_rng`) | any state | kept: the memories hold what was seen, their chances take the register's phase as unknown |
+  | hearts, bombs, keys, the kill and drop counters (`ram_randomization`, a track point's hearts, the armed bomb drop) | after the load | kept: no memory stands for them |
+  | an override of a byte a memory stands for (`Watch::remembers`: a monster slot's bytes, the chase state, the mode, the frame counter, and what the treasure carrier was seen by: CurLevel, RoomId, the room item's ObjDir and ObjState, the room flags) | any state | forgotten whole |
+
+  So the door states behave exactly as before; the gain is for states saved inside a room: a curriculum track's
+  points (`controllable` starts), a chain resumed from a replay's keyframe or checkpoint, a saved game
+  (`emu-zelda.py`'s state key), a pickled `Snapshot`. Harvested arrivals are pre-entry states: they carry the
+  watch of the room before, which only a restore reads.
+- **Telling.** `_native.state_info(bytes)` (`version`, `sections`, `watch`: the watch's version or None,
+  `watch_read`), `Snapshot.watched`, `tf state info FILE...` ("TFZSTATE 7, flags 0, sections WTCH 612, watch 1"),
+  `python -m triforce.entry_states audit` (`v7+watch` or `v6` on each line), `scripts/training_inputs.py --tree .`
+  (each task's start states and track points by format).
+- **A new memory in the watch** (a field of `Watch` or of a struct in it): its type derives `serde`'s traits; bump
+  `SECTION_VERSION` and the pin of `zelda::watch`'s test `the_sections_layout_is_pinned`, which fails on any change
+  of the bytes (sections of the version before are then refused by name; a decoder for them in `Watch::decode` keeps
+  them); name in `Watch::remembers` any byte it stands for that a reset could write; say in
+  `Session::load_watched` whether a door's load may keep it. Neither `TFZSTATE`'s version nor `REPLAY_VERSION`
+  moves.
+
 ## Replays (`crates/replay`, `crates/pool/src/zelda`, `replay.py`)
 
-A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 5; versions 0-4 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`) is one run or episode, exact enough to play back bit for
+A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 6; versions 0-5 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`; 6, 2.0.3.0: the STATES blobs are `TFZSTATE` version 7, "State files" above) is one run or episode, exact enough to play back bit for
 bit on the emulator alone: no env, reward or model code is needed, so a replay outlives changes to all three.
 Since version 2 (the owner, Nov 23) it also says on its own what the agent was steered to, what it could do and
 what it chose, named by its own META, so it can be shared and filmed without route data, networks or this code.
@@ -2885,7 +3173,7 @@ The file layout is in `crates/replay/src/lib.rs`. It holds:
 | INPUTS | the controller byte of every frame, run-length encoded |
 | EDITS | every memory write that was not the game's: `(frame, address, previous byte, new byte)` (load randomization, hp draws, cheat grants, anything poked) |
 | CHEATS | cheated items spent: `(frame, item, count)` |
-| STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary), LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it |
+| STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary), LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it. Version 6: a state a live session recorded carries the session's watch beside the machine (a chain continued from it observes as the run that recorded it went on to); the player compares and restores machines only, and a state the emulator alone writes (a cut, a rewrite's END) carries none |
 | EVENTS | CONTROL (the models take over), ROOM (level, room, route step, acting policy), OUTCOME (a room visit's), EPISODE (a training-style episode's ending), SEGMENT (a stitch boundary), VISIT (version 2: a room visit's record as the chain wrote it, at its close), RESET (version 3: the console's RESET button, `ZCore::reset`, pressed before the frame and its edits; `emu-zelda.py --reset`), LOAD (version 4: a savestate loaded, "Loading a savestate" below) |
 | REWARDS (optional) | every reward term of every step, scored by the code training uses (`rewards::score_step`, `env::RewardTrack`; chains are cut into the acting specialist's episodes) |
 | DECISIONS (always, version 2) | every model decision: policy, action, value, how the act mode drew it (META `tables.draws`), the factored distribution (143 log-probabilities: kind[11], direction[kind][8], duration[kind][4]; version 2 keeps the finite ones, a bitmap and one byte each, -byte/16 nats; META `actions` describes the space, so replays recorded with 7 kinds and 91, or 8 kinds and 104, still read), the hit head's P(Link is hit) per legal action where the network has one, and the planner's vetoes when the act mode plans |
@@ -3026,7 +3314,8 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   replay ends in the room, and `clip` (source file name, room, visit and the number of visits, the visit's
   frames, `from`/`to` in the source's frames, `playable`, the source's `kind`). A clip verifies and plays the
   source's frames machine for machine (`crates/replay/tests/player.rs`, `crates/tools/tests/cli.rs`); `tf replay
-  info` prints its `clip:`. Like any replay from a state it starts silent.
+  info` prints its `clip:`. Like any replay from a state it starts silent, and unwatched: its START is cut by the
+  emulator alone and carries no watch.
 - **Compatibility.** `REPLAY_VERSION` is its own integer, bumped by every format change (the owner, Nov 23:
   replays never need to be readable by older readers); a reader refuses a newer version by name and reads every
   older one. `corpus/replays/` holds recorded replays that must keep verifying (`AGENTS.md`, Versioning).
@@ -3194,7 +3483,7 @@ has every flag and key).
   take a count or `infinite`: 8, 8, 255 at the start and back to it the frame after one is spent
   (`emu.COUNTS`).
 - **The state key** (L1, F5; any state, play goes on): `Played.save_state` writes `LiveGame.state_file()` (the
-  machine and the session's flags, a `TFZSTATE` that `Game.load` reads) into `--out` as
+  machine, the session's flags and its watch, a `TFZSTATE` that `Game.load` reads) into `--out` as
   `<room>[c]_frame<N>_<yymmdd-HHMMSS>.state`, the room Link stands in by the owner's notation.
 - **The start** (`emu.Spec`, `emu.find_start`): the route's own start state for the room (`--route`, default
   `d3first`): the side the route first enters it by, its first visit, chain 0 (`--entry N|S|E|W|cave`,
@@ -3555,7 +3844,7 @@ No model input changes: no COMPAT bump for any of this (2.0.0.0 is the owner's M
 
 ## Entry states (`entry_states.py`)
 
-Start states are `TFZSTATE` files in `triforce/states/` (`paths.STATES_DIR`, `$TRIFORCE_STATES_DIR`), listed in
+Start states are `TFZSTATE` files (version 6 as shipped; the next walk writes version 7, "State files") in `triforce/states/` (`paths.STATES_DIR`, `$TRIFORCE_STATES_DIR`), listed in
 `triforce/states/entry_states.json`. `python -m triforce.entry_states start` writes `start.state` from the base
 movie `corpus/movies/power_on_to_start.tfmovie` at its first controllable frame; `build [--chains 0,1,2]
 [--start-step N --source STATE] [--attempts N] [--skip-fights L:0xRR:ENTRY,...]` follows the route (round 24:
@@ -3570,8 +3859,8 @@ default `target/entry-states/<yymmdd-HHMMSS>`), merging each file's manifest ent
 (atomically) as soon as the file is written, and exit 1 when a crossing failed; `install DIR [--partial]` copies a
 finished build into the states dir and merges its manifest. `audit [--dir DIR | --specialist S | --states GLOB]`
 checks start states against the owner's rules and exits 1 on any flag: NAME, MISNAMED, ENTRY, POST-ENTRY, SHORT, HEARTS,
-HP, OFFROUTE, BOSS-ENTRY, UNWALKED and, for a whole directory, MISSING, WALK-RECORD and ORPHAN (meanings in the module
-docstring). All use `Game`, `Explorer` and `AcceptSpec` from `triforce._native`.
+HP, OFFROUTE, BOSS-ENTRY, UNWALKED, PENDING-WALK, RETIRED and, for a whole directory, MISSING, WALK-RECORD and ORPHAN
+(meanings in the module docstring). All use `Game`, `Explorer` and `AcceptSpec` from `triforce._native`.
 
 **The real walk** (round 44, the owner, Nov 25: "We should only need 1 save state per 'door/entry' to a room", "The
 layout that spawns should be real, not fake", "We should never train on an un-real state"). A route with its own start
@@ -3613,6 +3902,16 @@ sha256; `install` merges it into `triforce/states/<ns>_walk.json` (the start rul
 the route's planned value, round 43) and, unless `--partial`, removes the namespace's states no walk in it made. The
 audit's UNWALKED flags a namespaced state its record does not list with these bytes, WALK-RECORD a walk with no
 commit or start; `build` and `path` refuse the route.
+**A route that changed after its walk** (2.0.3.0: `d3first` lost the red ring's stretch and 0x47's heart while no walk
+could run): `entry_states.pending_walk(route)` names the doors that wait for the next walk, from the record alone: a
+door whose record numbers another step than the route now gives its name was walked on the route before the change
+(`rebuild`: its Link is the old route's), as is one walked to another exit than its step has now (each door records
+its `exit`; `WALKED_EXITS` for records before that), a name that is no step any more is `retired`. The audit flags
+them PENDING-WALK and RETIRED and nothing else on them, `triforce.inputs.check_task` refuses a task that would start
+from one (a training draws no track of a door that is no seed of its task); `$TRIFORCE_ALLOW_PENDING_WALK=1`
+overrides it (the suites), and the next walk's `install` (a segment's too) drops
+the retired doors from the record, the states and the manifest. `docs/routes/d3first.md` "2.0.3.0: without the red
+ring" lists them and the walk.
 What the walk holds that a real run would not: full hearts in each file (a run is hurt); the explorer's way through
 each room (the spot and frame Link leaves by, hence the random phase, the chase state and the overworld's edge cells
 and `$524`, which depend on where Link crosses each screen edge); bombs used only where a room needs them

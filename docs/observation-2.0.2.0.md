@@ -9,7 +9,7 @@ game code it rests on (`asm:Name` = the routine in `zelda-asm/src`).
 
 One schema bump for all of it: `OBS_SCHEMA_VERSION` 11, `OLDEST_OBS_SCHEMA` 11 (existing columns change meaning, so
 every 2.0.1.x checkpoint, schema 10, is refused by name: `registry.schema_problem`, `tests/test_registry.py`
-`test_a_2_0_1_checkpoint_is_refused`).
+`test_an_earlier_generations_checkpoint_is_refused`). Schema 12 (2.0.3.0) is §7.
 
 **The working rule.** A value is a *hidden random outcome* when a random byte drew it at some moment and nothing on
 the screen shows it until it acts. Such a value is never read. What a player can see (positions, facings, the moment a
@@ -21,7 +21,9 @@ watched), and the observation reads it with the RAM (`GameView::watched`, `GameV
 a savestate loaded or the console reset under a live game) forgets it; an in-memory snapshot carries it
 (`Session::snapshot`/`restore`, `checkpoint`/`resume`: search trials, `SpecialistEnv::save`/`load`, the explorer's
 cells); a state decoded from bytes (`TFZSTATE` files, replay keyframes, a chain's checkpoint) has none, the format holds
-the machine only (§6).
+the machine only (§6). **Since 2.0.3.0's code (the owner, Dec 3) the state files carry it too**: `TFZSTATE` version 7
+saves the watch beside the machine, a load keeps it for a state inside a room and a savestate loaded under a live
+game brings its own (docs/architecture.md "State files"); 2.0.2.0's states are version 6 and start as described here.
 
 ## 1. Rupees read the purse (`link` `rupees`, `rupees_spare`, `rupees_few`)
 
@@ -302,7 +304,11 @@ but for the register (one with the Goriya's byte at `$23`, a throw, on every fra
   replay keyframe), a `SpecialistEnv::restore` of a decoded state. An in-memory snapshot carries the watch
   (`SessionSnapshot::watch`: `Session::snapshot`/`restore`, the pre-entry captures, the pool's snapshots); bytes do
   not: `TFZSTATE` holds the machine only (adding the watch is a format version, which stales every state), so those
-  starts begin unwatched.
+  starts begin unwatched. (The format version came with 2.0.3.0's code, the owner, Dec 3: "The observation's per-frame
+  memory is saved in state files (a format bump; every state is re-walked for the new route anyway)". `TFZSTATE` 7
+  holds the watch beside the machine and still reads version 6, so no state went stale: these three starts keep
+  their watch once their states are saved by that code, and a door state starts unwatched as before;
+  docs/architecture.md "State files".)
 - **The decisions read.** A slot starts afresh on a new object type and on a spawn cloud beginning (metastate 1 from
   0: asm:Obj_SetTypeAndClear; the same type in the next room's slot, which the room's entry cleared, read as a
   spawn). A monster's own update, and so its decision, runs only from the frame after its cloud ends
@@ -369,3 +375,380 @@ chase keys 14 µs (the belief's favoured target, every row against every row), a
 at that load). Schema 11's first round, without the belief: 0.22 µs against 89.6 µs (0.25%), load ~30-40. The env's
 decisions a second (random legal actions, five families) were within the noise of a machine at load 30-50 (r41-int
 184 and 165 a second, obs58 167 and 159, interleaved; the same tree swung by half per family between repeats).
+
+## 2.0.3.0 (schema 12)
+
+The owner's rulings (Dec 3) on the audit of what the network is told that a player might not know
+(`/home/leculver/zelda/2.0.3.0-scout.md` part (b); "item" below is the audit's number). 2.0.2.0's audit replaced every
+timer a random byte drew and the chase flag; this one is about objects a player does not see and counters nothing
+shows. With them, the carrier rule (the slot-1 Gibdo or Stalfos, item 6, the owner's Nov 30 ruling: §6 below).
+`OBS_SCHEMA_VERSION` 12, `OLDEST_OBS_SCHEMA` 12, one bump for all of it: an entity column is removed and existing
+columns change meaning, so every 2.0.2.x checkpoint (schema 11) is refused by name (`registry.schema_problem`,
+`tests/test_registry.py` `test_an_earlier_generations_checkpoint_is_refused`) and 2.0.3.0 retrains, as a fresh
+generation does; `triforce convert-model` still widens schema 5 only. Built on `hidden65` (Hidden65) and `carrier65`
+(Carrier65); nothing was trained or walked for it.
+
+| Block | Column | Schema 11 | Schema 12 |
+|---|---|---|---|
+| `entity_features` `[12, 40]` | `ringleader` | 1 on the monster in object slot 1 of a ringleader room | removed |
+| `entity_features` | `visible` | a Leever or the Zora: 1 only out of the ground | 1 from its mound's first frame to its last |
+| `entity_features` | `x`, `y`, `dx`, `dy`, `vx`, `vy` | a Leever, the Zora: RAM's, drawn or not | not drawn: where it was last drawn (nowhere before the first time), velocity 0 |
+| `entity_features` | `facing_N/S/W/E` | ObjDir, drawn or not | 0 for a Red Wizzrobe, a Leever, the Zora while not drawn |
+| `entity_features` | `weapon_target` | the Zora under the clock: 1 while out | 0 (its update does not run) |
+| `entity_contact` `[12, 23]` | `vx`, `vy`, `harms`, the four forecast groups | RAM's velocity from the last-seen place | the same three types while not drawn: 0, 0, 0, no contact, far |
+| `entity_threat` `[12, 15]` | `soon_*`, `near_*` | as `entity_contact` | the same: 0 and 1 |
+| `entity_threat` | `bomb_carrier` | a monster whose death may drop bombs, the Gibdo in slot 1 left out | the slot-1 Gibdo too, unless the room's treasure was seen on it in this visit (§6) |
+| `entity_chase` `[12, 12]` | the row | a Blue Leever's next grid point from RAM, under ground too | no row under ground |
+| `chase`, `entity_chase` `timer_turn` | the belief, a Blue Leever's turn memory | weighed by its turns under ground | not weighed by them; its memory starts over at each mound |
+| `room_state` `[91]` | `frame_phase_32`, `frame_phase_64` | the frame counter's phase, every room | Ganon's room only; 0 elsewhere |
+| `room_state` | `shot_beat_known`, `shot_beat_time` (new, at its end) | | the Blue Wizzrobes' beat since a shot was seen |
+| `entity_wizzrobe` | `turn_time` | walking frames to the next turn, odd or even by the frame counter's lowest bit | in 2-frame steps (the next whole step's frames) |
+| `entity_contact` | `vx`, `vy`, `harms`, the four forecast groups, under the clock | the RAM velocity and touch rule: frozen monsters "walking at Link" | a monster the clock stops: 0, 0, 0, no contact, far; nothing harms (the clock section below) |
+| `entity_threat` | `soon_*`, `near_*`, `lane_*`, under the clock | as `entity_contact`; a frozen Goriya "ready to throw" | 0, 1, no lane |
+| `entity_wizzrobe`, entity `phase`, `phase_time` (Blue) | under the clock | walking, standing, teleporting by its running timer; `walked` counting | none of them, 0; `walked` held |
+| `grid` | a lying clock's fence in a Wallmaster room | the room's tiles | walls while a Wallmaster is still to come |
+
+Nothing else moves: for an object that is drawn, every column but `bomb_carrier` and `turn_time` reads as in schema
+11 outside the clock. Ganon's room reads as in schema 11 altogether (§5 below).
+
+**The clock (2.0.3.0, decisions 2026-12-04, the owner: "Does the movement vectors for enemies still show they are
+moving in their direction? That should STOP with the clock, so the agent knows the enemy has paused (this is what a
+human would know too)"; `~/zelda/2.0.3.0-clocks.md` §1 option A).** Values only, inside schema 12's bump (no key or
+column moves). With `InvClock` (`$66C`) held no touch is tested against Link (asm:Link_CheckMonsterTouch's first
+entry), so `zelda::contact::harms_on_touch` is false for every object, and a monster the clock stops
+(`zelda::contact::frozen`: below the shots, not Gohma, Manhandla, Gleeok, Patra and its children, Ganon or a blade
+trap, whose updates have no clock test) has velocity 0 though its direction and q-speed bytes keep their values: its
+`entity_contact` row reads 0, 0, 0, no contact, far, its `entity_threat` row no touch soon, `near_*` 1. No shooter's
+lane is ready (`zelda::threat::lane`; as `entity_shooter` already said). A Blue Wizzrobe neither walks, stands nor
+teleports (`zelda::wizzrobe::blue`), the watch holds its `walked`, and its entity `phase` and `phase_time` are 0
+(`object_rules`), as a Red one's time was. `facing_*` stays (it is what the player sees). The numpy twin
+(`scripts/experiments/r36_hit_bench.py`) applies the same rule (`tests/test_obs_v7.py`, `tests/test_obs_threat.py`).
+The 7:0x0d fence's grid walls: docs/architecture.md "The clock fence".
+
+**The wavefront's vertical rule (2.0.3.0, Stage85, Dec 7; training-mistakes M28).** Values only, inside schema 12 (the
+column's meaning is unchanged; its values are corrected where two rules disagreed). The wavefront's N and S steps
+(`zelda::room::Room::can_move`) needed both tiles of the pair walkable on their own, where the mask
+(`Room::can_link_move_from`) and the game read the larger tile value with the overworld override: at 0:0x4c's E edge
+($DD beside the override $DF, row 9) Link entering on row $75 could step S, yet his tile was off the wavefront, so
+`target` was blank (no direction, distance 1) and the PBRS potential missing there. Both now call
+`Room::is_vertical_walkable`. The horizontal steps already shared `Room::passable`. Two more differences from the old
+wavefront rule: a doorway corridor now passes on either tile of the pair (it needed both), so the wall columns beside
+an N or S doorway (14 and 17, rows 0-2 and 18-21) take N/S steps, at the distances they already had sideways; and
+`$8D`/`$91` beside a higher-valued ladder-crossing water tile is now blocked (the mask's existing reading). A scan of
+every room's ROM layout (overworld with and without its secret, dungeons with doors shut and open, ladder on and off;
+Dec 7) found no such narrowing pair anywhere; the widenings are 409 pairs in 77 overworld rooms (an override with the
+larger value beside a wall or water: $DD/$DF 191, $D0/$D2 142, $AA/$AC and $AB/$AD 25 each, $9A/$9C 13, $8F/$91 6,
+and 7 beside water) and the dungeon doorway columns. Wherever such a pair lies, the wavefront, `target` and the
+shaping change with it.
+
+### 1. The ringleader mark is gone (item 3)
+
+The owner: *"we are removing the ringleader mark, that's too much hidden knowledge."*
+
+**What was told.** `entity_features` `ringleader` (schema 6): 1 on the living monster in object slot 1 of a room whose
+secret trigger is 2. Once slot 1 is empty the game kills every other monster of the room
+(asm:Secret_Trigger2Ringleader); first quest: 2x5E (Red Goriyas), 6x78 (Red Wizzrobes), 7x6A.
+
+**Why a player does not know it.** The monsters of such a room are of one kind and nothing drawn tells which holds
+slot 1 (the precedent, Nov 30: the slot-1 Gibdo, "hidden knowledge to the player and should be hidden knowledge to the
+agent"). What a veteran does know stays: the room is a ringleader room (`room_state` `trigger_ringleader`), so killing
+*some* monster there ends the fight.
+
+**Every reader of "slot 1 of a ringleader room" was looked for.** The column was the only one: `env::observation`
+built it and nothing else in `crates/` or `triforce/` read it or computed its condition.
+
+- **Objectives and targets** (`zelda::objectives`): `SecretTrigger::Ringleader` is read once, in
+  `COMBAT_SHUTTER_TRIGGERS`: a shut shutter of such a room needs a fight. A FIGHT's targets are every active monster's
+  tiles alike (`dungeon_room_objective`), never slot 1's alone, so the `target` block and the replay's TARGETS point at
+  the nearest monster, whichever it is. The route crosses its ringleader rooms (6x78 E to N is a MOVE with `drops:
+  first`, which means "the wanted drops before the door", not "the first monster"): no monster is a target there at
+  all.
+- **Rewards, critic, goals, the video and the thoughts overlay**: none names the ringleader. The reward pays each kill
+  as the game makes it (the ringleader's death kills the rest: paid as kills when the game counts them).
+- **`triforce/convert.py`** listed `ringleader` among schema 6's added columns: taken out.
+
+Tests: `env::observation::tests::no_column_tells_slot_one_in_a_ringleader_room` (two Red Wizzrobes with their slots
+exchanged read as the same rows exchanged, in every per-entity block) and, on the walked 6x78,
+`crates/env/tests/hidden.rs` `the_ringleader_room_tells_no_slot`: no feature is named for a slot or a ringleader; the
+route's objective has no monster target; and with every byte of slots 1 and 3 exchanged in the machine the observation
+is the same with rows 1 and 3 exchanged and the objective's targets unchanged.
+
+### 2. A Leever under ground and the Zora before its mound (item 5)
+
+The owner: *"zora too. He gets position when they surface."*
+
+**What was told.** A Leever's and the Zora's RAM position, facing and velocity on every frame; only the Red Wizzrobe and
+Ganon were hidden-position types (`zelda::object_rules::HIDDEN_POSITION_TYPES`). What each of them is in the game, read
+in the disassembly (asm:Leever_UpdateBlue, asm:Leever_UpdateRed, asm:Zora_Update, asm:Zora_TrySpawn,
+asm:Burrower_Update with asm:Burrower_StateTimes and asm:Burrower_StateQSpeeds; all three end their update in
+asm:Burrower_AnimateDrawAndCheckCollisions, which draws nothing in ObjState 0 and tests Link and his weapons only when
+the monster is out) and walked frame by frame on 0x75 (two Blue Leevers, a Red one, the Zora) and 0x29 (four Red
+Leevers), the sprite buffer counted at each object's place:
+
+| Blue Leever `$0F`, ObjState | Frames | Drawn | Moves, pixels a frame | Touch and weapons |
+|---|---|---|---|---|
+| 0 under ground | 128; its first time (slot + 1) × 16 (asm:Leever_Init) | nothing | 0.125; its first time 0.5 | none |
+| 1 mound | 32 | the mound | 0.156 | none |
+| 2 half out | 15 | half its body | 0.25 | none |
+| 3 out | 255 | its body | 0.5 | tested |
+| 4 half out | 16 | half its body | 0.25 | none |
+| 5 mound | 96 | the mound | 0.156 | none |
+
+It walks toward the chase target in every state, under ground too (asm:Wanderer_MoveAndTurn, turn rate `$A0`): on 0x75
+slot 1's Leever went 15 pixels in its first 32 frames before any mound showed, and 10 during a later dive.
+
+| Red Leever `$10`, ObjState | Frames | Drawn | Moves | Touch and weapons |
+|---|---|---|---|---|
+| 0 under ground | until `RedLeeverLongTimer` is 0 and fewer than two are out | nothing | no; ObjX/ObjY hold its old place, or a place beside Link it tried that frame and gave up | none |
+| 1 mound, 2 half out | 16, 8 | the mound, half its body | no | none |
+| 3 out | until a tile or the room's edge stops it | its body | 0.5 | tested |
+| 4 half out, 5 mound | 8, 16 | half its body, the mound | no | none |
+
+It surfaces `$28` pixels from Link along his facing (1 time in 4 behind him) and picks the place on the frame its mound
+appears: nothing of the *next* place is in RAM before, but RAM's position under ground is no place a player was shown
+either, so it is treated as the Blue one.
+
+| Zora `$11` | Frames | Drawn | Touch and weapons |
+|---|---|---|---|
+| no object | from its dive until asm:Zora_TrySpawn draws a water square (the same frame, or later) | | |
+| ObjState 0 | 2: the object made on its square, then its init | nothing | none |
+| 1 mound | 32 | the ripple | none |
+| 2, 3, 4 out | 15, 34 (its fireball on the third frame of 3), 16 | its body | tested |
+| 5 mound | 96 | the ripple | none |
+
+Reaching state 0 again destroys it. It never moves. Under the clock its update does not run at all (asm:Zora_Update):
+not drawn, not hit, no harm.
+
+**"Surfaced" is the first frame anything of it is drawn: the mound.** A player has the position from then on, and
+keeps it until the mound is gone. `visible` was 1 only where the monster is out (its `active`: state 3, the Zora 2-4),
+so it now reads "the game draws it" for these types too, as for every other (`object_rules::burrower_drawn`: ObjState
+not 0, the Zora not under the clock; a dying one is its death cloud). `active`, `touch_harms` and `weapon_target` still
+say when it is out and can be hit. (Open, for the owner: if "when they surface" means fully out, the Blue Leever would
+be shown 47 frames later and hidden 112 frames sooner each cycle, a Red one 24 and 24, the Zora 32 and 96.)
+
+**What the network gets now** (`obs.hidden_positions: last_seen`, the default; the three join the Red Wizzrobe's rule
+as it stood): while nothing of it is drawn the row is at the position of its last observation with `visible` not 0 in
+this room, `dx`/`dy` from Link now, measured velocity 0 (and on its first visible observation after); before its
+first appearance in the room the position columns are 0, the row saying only that it is there (so every Leever on
+entering a room, and a Zora made in a slot that was empty the frame before; a Zora made on the frame the last one
+dived is shown where that one sank for its two frames). On the mound's first frame the row is at RAM's position.
+`ram` remains a value a task may name. 700 frames of 0x75: a Blue Leever was hidden with RAM's position off the shown
+one on more than 200 frames, and every Zora for exactly the 2 frames before its mound.
+
+**The watch does not see under ground either** (`zelda::watch::decide`): a Blue Leever is the one hidden type that
+decides at grid points by the wanderer rule, and what it does there weighed the belief over the chase target and its
+own turn memory (§5 of 2.0.2.0). Under ground, and on the frame its mound shows (a turn from a facing not seen), it
+now weighs nothing; its turn timer and wish are as a monster's first seen (`TurnMemory::default()`, wish 0.5) until it
+is watched again. `entity_chase` has no row for it under ground (`object_rules::unseen`).
+
+Tests: `zelda::object_rules::tests::burrowers_are_visible_from_the_mound_and_unseen_under_ground` (the state tables,
+the clock, a dying one; `unseen` is `visible` 0), `zelda::watch::tests::a_blue_leever_under_ground_decides_unseen`,
+and on the walked states `crates/env/tests/hidden.rs`
+`a_leever_under_ground_and_the_zora_before_its_mound_are_where_they_were_last_drawn`: on every frame `visible` is 0
+exactly in ObjState 0 and a drawn one has a sprite at its place; a hidden row does not move while RAM's position does;
+the row is at RAM's position on the first drawn frame, with velocity 0.
+
+### 3. No heading while not drawn (item 2, all but Ganon)
+
+**What was told.** For a hidden-position object the position was `last_seen` since 2.0.2.0, but three things still
+came from RAM whatever `visible` said: `facing_N/S/W/E` (ObjDir), `entity_contact` `vx`, `vy` (`zelda::contact::velocity`:
+ObjDir and the q-speed) and the touch forecasts built on them (`entity_contact` `contact_*`/`closest_*` and their wall
+twins, `entity_threat` `soon_*`/`near_*`: RAM's velocity applied to the last-seen position). For a Blue Leever that is
+where it is walking under ground; for a Red Wizzrobe the facing it will appear with, a frame early
+(asm:Wizzrobe_Red_State3Appear).
+
+**Now.** While `visible` is 0 for a type that hides its heading (`object_rules::hides_heading`: the Red Wizzrobe, both
+Leevers, the Zora; every hidden-position type but Ganon), in every `obs.hidden_positions` mode:
+
+- `facing_*` are 0;
+- `entity_contact` reads as a slot that does not harm: `vx`, `vy`, `harms` 0, `contact_*` 0, `closest_*` 2 (no contact,
+  far), the wall twins alike; `entity_threat` `soon_*` 0 and `near_*` 1;
+- `entity_rel` stays geometry from where the observation shows the object (its last-seen place).
+
+**Why "does not harm" and not "velocity 0 from the last-seen place".** Both were on offer. The game runs no touch test
+for any of them while it is not drawn: a hidden Red Wizzrobe's update returns before it (asm:Wizzrobe_Red_State0Hidden;
+a fading one is tested exactly on the frames it is drawn, asm:Wizzrobe_DrawAndCheckCollisionsIntermittently), a Leever's
+and the Zora's in state 0 (asm:Burrower_AnimateDrawAndCheckCollisions), the Zora's under the clock (asm:Zora_Update).
+And the place shown is where it was, not where it is. A forecast from there with velocity 0 would say "walk onto its
+old spot and be hit", which is false twice over; "no contact, far" is what is true and what a player knows.
+
+Tests: `env::observation::tests::an_object_not_drawn_has_no_heading_and_ganon_keeps_his` (each type drawn, then not
+drawn with RAM moved on: the rows above; `obs.hidden_positions: ram` hides the heading too), and on the walked states
+`crates/env/tests/hidden.rs` (`a_red_wizzrobe_between_appearances_has_no_heading` on 6x78's five, and the Leever and
+Zora test of §2): every hidden frame's facing, velocity, `entity_contact`, `entity_threat` and `entity_chase` rows.
+
+### 4. The frame counter gives way to the beat a player has (item 4)
+
+**What was told.** `room_state` `frame_phase_32` = (`FrameCounter` AND `$1F`) / 32 and `frame_phase_64` = (AND `$3F`) /
+64, in every room (schema 6). A Blue Wizzrobe shoots only on a frame whose counter is a multiple of 32
+(asm:Wizzrobe_Blue_TryShooting); the counter is the game's own (asm:FrameCounter, one up every frame the NMI runs,
+paused or not).
+
+**Why a player does not know it, and what he does know.** Before the first shot of a visit nothing shows the counter's
+phase: it is the game's internal value. Once a shot has left, every later one leaves a multiple of 32 frames on: a
+player who counts from the shot he saw has the beat. The counter's lowest bit he never has.
+
+**Now.** The watch keeps the count (`zelda::watch::Watch::beat`): the frames since a Blue Wizzrobe's magic shot (`$58`,
+made only by asm:Wizzrobe_ShootMagicShot58) was last seen to appear in a monster slot, modulo 32, on every frame the
+counter moves; none until one is seen; forgotten as soon as play in the room ends (any game mode but 5: the scroll
+out, a cellar, a death) and with a door state's load; kept by a load inside the room from a state file that carries
+the watch (`TFZSTATE` 7), unknown on the first frame of a watch that starts with nothing saved (a version 6 state). A shot
+refused for want of a slot only sounds (asm:Wizzrobe_ShootMagicShot) and is not counted: the cautious side. Two
+columns at `room_state`'s end, filled where it matters, with a Blue Wizzrobe `$23` in a slot:
+
+| Column | Value | Why a player could know it |
+|---|---|---|
+| `shot_beat_known` | a Blue Wizzrobe's shot was seen leaving in this visit of the room | he saw it |
+| `shot_beat_time` | with `shot_beat_known`, the frames to the next frame a shot can leave on / 32, in 2-frame steps: 1 on the beat and the frame after, down to 2/32 on the two frames before the next | the period is fixed (32 frames) and its phase seen; counting is what a watcher does; two frames read alike, so the counter's lowest bit is not told |
+
+`frame_phase_32` and `frame_phase_64` keep their places and are 0 in every room but Ganon's (§5).
+
+Tests: `zelda::watch::tests::the_shot_beat_runs_from_a_shot_seen_and_is_forgotten_on_leaving_the_room` (a shot already
+flying when the watch starts, a Red Wizzrobe's shot, a lag frame, a pause, the room left),
+`env::observation::tests::the_shot_beat_columns_are_the_watchs_count`, and on the walked 9x15 (three Blue Wizzrobes)
+`crates/env/tests/hidden.rs` `the_shot_beat_is_unknown_until_a_shot_is_seen_then_tells_the_next`: both columns and both
+frame phase columns 0 until the first shot; from then on `shot_beat_time` equals (32 − (`FrameCounter` AND `$1E`)) / 32
+read from RAM on every frame; every later shot leaves on a frame whose counter is a multiple of 32, and the frame
+before it read 2/32.
+
+### 5. Ganon's fight keeps what it had (items 1, 2 and 4 as far as they are his)
+
+The owner: *"it's a big problem but that fight is going to be so annoying without it."* Nothing of Ganon's is in
+2.0.3.0, and nothing in 2.0.3.0 may change his fight. He keeps: the fight objective's target at his RAM position while
+he is invisible (`zelda::objectives::ganon_tiles`), his `facing_*`, RAM velocity and touch forecasts while invisible
+(`object_rules::hides_heading` leaves him out), and the frame counter's phase: `frame_phase_32` and `frame_phase_64`
+are filled by schema 11's formula in his room, 9:0x42, by Link's location (the whole room: before he is made, through
+the scene and the fight, after his ashes) (`frame_phase_64` is his fireball's beat, asm:Ganon_MoveAndShoot, and with
+his `phase_time` its parity gives the side he jumps to after a hit, asm:Ganon_RandomizeLocation, asm:Ganon_StartXs).
+What a later retrain would give instead is in backlog.md, "Ganon's hidden position and heading reach the network".
+
+**His room is pinned against schema 11.** `tests/fixtures/ganon_schema11.json` was recorded on the schema 11 code
+(`r42-int` at `ea0045af`): an episode of the `ganon` task from the walked `d3first_9_42s_0`, 147 decisions down the
+target's wavefront with a swing every third (Ganon blue for 76 of them, the scene and the fight invisible, shown after
+a hit for 17, brown for 54, an arrow shot at him), each observation hashed over every schema 11 column but
+`ringleader`. `tests/test_obs_schema12.py` `test_ganons_room_reads_as_schema_11_read_it` replays the actions on this
+code and hashes the same columns by name: bit for bit, every step in his room; the two new columns are 0. The record's
+last observation is 9:0x32 (after the kill Link walks out north): its frame phase is 0 on this code, as in every room
+but his, and with schema 11's formula put back from RAM's counter it hashes as recorded. On the same state
+frame by frame, `crates/env/tests/hidden.rs` `ganons_room_is_observed_as_schema_11_observed_it`: 900 frames, the frame
+phase columns against schema 11's formula from RAM, his facing against ObjDir and his `entity_contact` velocity against
+`contact::velocity` drawn or not, and on every invisible frame the route's FIGHT objective aiming at the tiles around
+his RAM position.
+
+### 6. The monster that cannot drop is told only where a player saw it (item 6)
+
+The owner (Nov 30), on the Gibdo or Stalfos in object slot 1, which 2.0.2.0's `bomb_carrier` left out everywhere:
+*"That's actually hidden knowledge to the player and should be hidden knowledge to the agent."* And of the video
+(the same day): *"make sure the 'knows vs doesn't know' properly reflects with the golden highlight."* Like-Likes are
+not covered (the owner, Dec 3: "Like likes don't drop items so there's nothing to cover": Gibdos and Stalfos only).
+No key, shape or name changes for it, but `entity_threat`'s `bomb_carrier` changes meaning (a `ZeldaPolicy` never
+reads `entity_threat`, so a converted schema 5 model is not touched by it).
+
+**The game (what is true).** asm:Drop_SetUpItem@Found: a death in object slot 1 (`CPX #$01`) of a Stalfos (`$2A`) or
+a Gibdo (`$30`) frees the slot before the drop table, the fairy at 16 kills and the forced 10th-kill drop are looked
+at. Nothing else is read: not the room's item, its flags or its secret. So that monster drops nothing in every room,
+whether its room has a treasure or not, and a forced drop it would have taken stays armed for the next death. The
+death still moves the kill cycle (asm:Obj_EndMetastate). Separately, asm:Item_MoveAndDrawRoomItem draws the room's
+item on the monster in slot 1 when that slot holds a Stalfos, a Gibdo or a Like-Like (`$17`) and the item is there:
+the room's item-taken flag (`$10`, asm:RoomFlags_GetItemTaken) clear, ObjState+$13 not negative and RoomItemId not
+`$3F`. asm:Room_SetUpItemAndPushBlock leaves ObjState+$13 negative where the room has no item (attribute 3), where
+the item was taken, and where the room's secret trigger is 3 or 7 (the item appears when the room is cleared). On
+`d3first`: 5x66's key and 5x65's bombs ride the slot-1 Gibdo, 1x33's key the slot-1 Stalfos; 5x47's, 5x26's and
+1x53's keys are hidden until the clear; 1x63 has no item.
+
+**What a player knows.** He sees a treasure on a monster or he sees none. Where one rides a monster he knows that
+monster is the room's treasure carrier, which never drops; where none does, the Gibdos look alike and he cannot tell
+which one is in slot 1. The owner's rule (backlog, "The slot-1 Gibdo or Stalfos is a hidden non-carrier"):
+
+- The room has no carried treasure when Link enters (the monsters carried none, or Link took the treasure on an
+  earlier visit without killing them): every Gibdo or Stalfos is treated the same, the slot-1 one included.
+- One is carrying a treasure when Link enters: that monster is known not to be a drop carrier for the whole visit,
+  even after the treasure is taken, because a player saw it carry it.
+
+**How it is built.** `zelda::watch::treasure_on_monster(ram)` is the game's own draw test for a Stalfos or Gibdo in
+slot 1 (game mode 5, a dungeon). The watch keeps one more thing a frame's RAM does not hold:
+`Watch::treasure_carrier_seen(ram)`, true once that test held on a frame of this visit (or holds on the frame at
+hand) and until the first frame outside game mode 5: a scroll, the stairs or Link's death ends the visit, and the
+room entered again decides anew. It lives in the watch and not in the route's visit state because it is exactly what
+the watch is for (what a player watching the frames remembers), the watch already sees every real frame of every
+session (training, chains, play, movie playback), `GameView::watch` hands it to every consumer with the RAM, and an
+in-memory snapshot already carries it (`SessionSnapshot::watch`); the route's visit state exists only where a route
+is played. It is one `bool` (`Watch::treasure_carrier`), plain data for a state file that carries the watch.
+
+- **A training reset into the room and a chain's room change** come through the room's entry (the start states are
+  pre-entry states; a chain scrolls in), so the entering frames decide, as the owner's rule says.
+- **A state loaded mid-room without a watch** (a version 6 file, a state the emulator alone wrote: a replay's cut,
+  `tf`'s states): the first look counts as the entry. A treasure on the monster then is seen. One taken earlier in
+  the same visit is not, and the slot-1 monster is then told like the others: nothing hidden is told, and the only
+  cost is that a player who had watched from the door would know more. A state file a session wrote (`TFZSTATE` 7,
+  the watch beside the machine) and a replay's states a live session recorded carry the watch and have no such gap.
+
+`zelda::bomb_windows` keeps the two apart by name: `never_drops(kind, slot)` is the game's truth; `known_no_drop` is
+that and `treasure_carrier_seen`; `is_bomb_carrier` (a group-2 type, a Vire only where it can die outright) leaves
+out only the known one. A Stalfos is drop group 1 (asm:Drop_Group1Types), whose row of asm:Drop_ItemTable has no
+bomb: no Stalfos is a bomb carrier, in slot 1 or not, seen carrying or not, so the rule changes nothing the agent is
+told about a Stalfos room; the watch still remembers the Stalfos seen carrying, for whatever later speaks of drops in
+general.
+
+**Who reads which answer.**
+
+| Reader | Answer | |
+|---|---|---|
+| `entity_threat` `bomb_carrier` (`env::observation::bomb_carriers`) | told | lit for every Gibdo of a room entered with none carrying; not for the one seen carrying |
+| The route's carrier targets (`GameCompletion::objectives`, `Objective::carriers`, a step's `carriers: fight`) | told | the same list (`zelda::bomb_windows::bomb_carriers`) |
+| The visit's goals record (`zelda::goals`: carrier seen, killed, bombs dropped and taken) | told, then the drops in RAM | it follows the objective's targets; the bombs are counted from the slots |
+| Metric B (`bomb_carrier_window`, `BombWindows`): the window, the other side of a FIGHT's choice, `hit` and `miss` | told | the death of a monster told a carrier is a `hit`; the slot-1 Gibdo's then brings `drop: none` |
+| Metric B over a replay (`env::bomb_windows::BombFrames`, `_native.replay_bomb_windows`) | told | its own watch, fed the replay's frames as the env's was |
+| The video's gold ring (`video_render::highlight`) | told | drawn from the replay's TARGETS, which record the objective's targets at each decision: no RAM is read to choose who is lit |
+| What a death drops, the kill cycle, the forced 10th-kill drop (`cycle_deaths`, `DropFate`, Metric A, the reward's drops, the cheat ledger, `drop_state`) | true | read from RAM as the game leaves it; none of them asks who is a carrier |
+
+**What it costs.** In a Gibdo room entered with no treasure on a monster, one of the Gibdos lit can never pay: with
+n Gibdos and the first kill taken among them alike, the chance it drops bombs is 41% × (n − 1) / n and no longer 41%
+(arithmetic, not measured), and Metric B's bombs per `hit` fall with it (a `hit` whose `killed` is type `$30` in
+slot 1 is that one). On `d3first` those rooms are 5x47 and 5x26, five Gibdos each. In a room of Gibdos alone that
+must be cleared, the column is now dark where 2.0.2.0 lit all but the slot-1 one: every monster looks like a carrier,
+so there is no choice to show.
+
+**Tests.** `zelda::watch` (the draw test's conditions one by one; remembered after the pickup, over a lag frame and a
+pause, forgotten on leaving and by a reset) and `zelda::bomb_windows` (the three ways a room shows no treasure, the
+pickup within the visit, the next visit, the Stalfos, `hit` and `miss`) on constructed RAM.
+`crates/env/tests/hidden_carrier.rs` on `d3first`'s own states, the cycle at 0: 5x66 with the key carried (slots 2
+and 3 told, before and after Link takes the key; the slot-1 Gibdo's death a `miss` that leaves nothing, slot 2's a
+`hit` that leaves bombs), 5x66 with the key taken on an earlier visit and 5x47 (every Gibdo told; the slot-1 one's
+death a `hit` with no bombs), the Stalfos rooms 1x33 from both sides, 1x63 and 1x53 (none told), and a snapshot
+against the same machine's bytes; at each decision the column, the carrier targets and Metric B's window agree. The
+same file plays every frame of the corpus's golden `d3first` run: a treasure is on the slot-1 monster on a visit's
+first frame or on none of its frames (five visits begin with one: 1x33 from S, 5x66 and 5x65 both ways), so "the
+entering state decides" and "a player saw it" are one rule on a whole game.
+`crates/pool/tests/zelda.rs` records the run and reads the replay back: its TARGETS, the rings
+`video_render::highlight` finds in the picture, and Metric B over its frames name the monsters the column lit.
+
+### 7. Kept as they are (items 7-23), and what was found on the way
+
+The owner: *"The rest is as you say."* Items 7-23 stay: the drop cycle behind `bomb_carrier` and the carrier targets
+(item 7: kept), the 10-kill streak columns, a room's treasure before it appears, bomb walls and the push block, the
+overworld's secret tile object as an entity, the secret trigger, monsters not yet on screen, the counted and watched
+values, the mask echoed into `link`, the route's targets, the MOVE into a secret Armos, the whirlwind's index.
+
+Found while building, not changed, listed for the owner in backlog.md ("What the network is told that a player might
+not know"): the engine's `enemy-near` interrupt reads RAM positions, hidden ones too; before its first appearance a
+hidden object's `entity_rel` is geometry from the screen's corner; a FIGHT's targets in a Red Wizzrobe room are RAM
+positions; the Zora's and a drawn Red Wizzrobe's RAM "velocity" is no motion.
+
+### 8. The watch's new state, the schema 5 record, and what is stale
+
+- **`Watch`** has three new fields, `beat: Option<u8>` (the count of §4; None until a shot is seen),
+  `treasure_carrier: bool` (§6) and `last_seen: LastSeen` (the observation builder's memory of where each
+  hidden-position object was last drawn, handed to the session after every observation and taken back by the next
+  reset in the same room, so a state file saved inside a room carries it: the owner's E1), plain values like the
+  rest; nothing else of its layout changed (the Blue Leever's rule of §2 reuses `TurnMemory` and `Slot::wish`). A
+  watch saved by other code has to carry them.
+- **`tests/fixtures/obs_schema5.json`** (`tests/test_obs_legacy.py`: every schema 5 column over every family's
+  `d2first` start states and 50 seeded steps) was recorded again after a step-by-step comparison of the same traces on
+  schema 11 (`r42-int`) and this code, 13,646 observations of 592 traces: the actions drawn, the game and every key
+  but `entity_features` were equal; 108 traces moved, in 1,291 values, each a position, velocity or facing column of a
+  Leever or Zora that is not drawn (1,272) or the velocity of one on its first drawn observation after (19). No Red
+  Wizzrobe's facing differed on those traces.
+- **Every stored observation is schema 11's.** Demonstration files, distillation caches and the hit bench's
+  collections hold 41 entity columns and the old meanings; they are recorded again with the generation.
+  `lab.recipe.check_demos` checks that a file holds the keys a network reads, not their shapes or schema.

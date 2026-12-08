@@ -4891,6 +4891,7 @@ rooms:
   trigger: push-block-stairs  # attr F & 7 = 5
   push_block: [W]  # the block at ($C0,$90) has blocks N and S of it; pushed W from the E side the stairs (NE corner) are 3 squares up; pushed E from inside the C of blocks (which also makes them) Link walks out the C's open W side and round the top to the stairs, a detour of about 300 frames, not a dead end (walked Nov 16, docs/routes/d7-walks.md §7); it needs the room clear (walked Nov 13)
   stairs: [26, 4]
+  no_boomerang: true  # 2.0.3.0 (the owner, Dec 4): "red candle is the right secondary weapon"; a boomerang takes a lying clock it flies over, and a clock taken while a hand waits in the wall loses the room (zelda::game::CLOCK_FENCE)
 - level: 7
   location: '0x18'
   specialist: goriya  # Dungeon 7 (round 26): Blue Goriyas (the lead's answer 6)

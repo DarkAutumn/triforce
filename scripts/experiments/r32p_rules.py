@@ -63,8 +63,12 @@ Later rooms (round 32's training of Level 5 to the ending; the walks: docs/route
     digdogger-24  5:0x24 E->N (boss-digdogger, step 143): RECORDER where the mask offers it, then the bomb fighter on
                   the small one (`r32b_d5.DigFighter`'s: bombs only on it, no shield), the heart container where it
                   lies (the room item), the N door.
-    digdogger-1c  7:0x1c W->N (boss-digdogger, step 171): RECORDER, the bomb fighter on the three small ones, the N
-                  shutter.
+    digdogger-1c  7:0x1c W->N (boss-digdogger, step 171; 2.0.3.0 the owner's line, Dec 4: "close distance until you
+                  are close enough to drop a bomb but not close enough to hit. Bomb -> flute whistle -> bomb"):
+                  `digdogger_line_rule`: in to a square 24-40 px from the big one's middle (the lab's line: 24 px
+                  W of it, on its row), BOMB toward it, RECORDER while that bomb waits on its fuse (the route's
+                  `recorder: near` offers it only within 40 px), BOMB toward the three once the freeze ends, then the
+                  bomb fighter on what is left and the N shutter.  Round 32's door whistle is gone with the mask.
     goriya-1b     7:0x1b W->E (goriya, step 170; round 34; round 45 as the route judges it): with 7 bombs or fewer
                   in the bag on entering (d3first's floor, routes.yaml round 37 `bomb_rules`: a fight for the room's
                   bombs whenever the bag isn't full; leaving E without them is `exit-wrong` there), the stun fighter
@@ -93,6 +97,9 @@ ROUTE = 'd3first'
 RUPEES, INV_CANDLE, HEARTS, KEYS = 0x66D, 0x65B, 0x66F, 0x66E
 GLEEOK2 = 0x43                                                    # level 4's two-headed Gleeok (r32_walks.GLEEOK2)
 DIGDOGGER_SMALL = 0x18                                            # r26_walks.DIGDOGGER_SMALL
+DIGDOGGER_BIG = (0x38, 0x39)                                     # zelda::enums::enemy::DIGDOGGER2, DIGDOGGER3
+LINE_REACH = 40                                                  # zelda::actions::DIGDOGGER_BOMB_REACH
+LINE_TOUCH = 24                                                  # middles closer than this: its 32x32 body touches
 
 # room -> (family, d3first's route step: 2.0.0.7's numbers, round 40; the 0:0x2d cave, 0:0x0c and 0:0x62 rooms are no
 # longer on the route)
@@ -542,6 +549,92 @@ def digdogger_rule(way_of):
     return rule
 
 
+def big_digdogger(ram):
+    """The big Digdogger's middle (its top-left + 16), or None once it split."""
+    for s in range(1, 12):
+        if ram[OBJ_TYPE + s] in DIGDOGGER_BIG:
+            return ram[OBJ_X + s] + 16, ram[OBJ_Y + s] + 16
+    return None
+
+
+def small_digdoggers(ram):
+    """The small Digdoggers' middles (top-left + 8)."""
+    return [(ram[OBJ_X + s] + 8, ram[OBJ_Y + s] + 8) for s in range(1, 12) if ram[OBJ_TYPE + s] == DIGDOGGER_SMALL]
+
+
+def facing_toward(ram, mid):
+    """The letter Link faces to lay a bomb toward the middle `mid` (the longer axis)."""
+    dx, dy = mid[0] - (ram[OBJ_X] + 8), mid[1] - (ram[OBJ_Y] + 8)
+    if abs(dx) >= abs(dy):
+        return 'E' if dx > 0 else 'W'
+    return 'S' if dy > 0 else 'N'
+
+
+def digdogger_line_rule(way_of, second_wait=40):
+    """The owner's line in 7:0x1c (2.0.3.0, Dec 4; Deaths67's lab: all three dead in 34 of 40 runs, 0-0.5 hearts):
+    `close`: the floor walk to a square whose middle is 24-40 px from the big one's on the longer axis and within 40
+    on both (a bomb's reach, `zelda::actions::near_big_digdogger`, but not its touch), the nearest first (from the W
+    door: its W side, the lab's stand); there BOMB toward it.  `whistle`: RECORDER as soon as the mask offers it
+    (the route's `recorder: near`), the bomb still on its fuse (its blast waits for the freeze's end and catches the
+    three where they are made); WAIT meanwhile, walking back in reach if the big one moved off.  `second`: BOMB toward
+    the three's middle as soon as the mask offers it after the freeze (at most `second_wait` decisions).  Then the
+    bomb fighter on what is left, then `way_of(bot)`."""
+    state = {'stage': 'close', 'waited': 0}
+    fight = fight_rule(dig_fighter, way_of)
+
+    def stands(bot, mid):
+        def fits(n):
+            dx, dy = abs(n[0] + 8 - mid[0]), abs(n[1] + 8 - mid[1])
+            return dx <= LINE_REACH and dy <= LINE_REACH and max(dx, dy) >= LINE_TOUCH
+        return {n for n in bot.graph if fits(n)}
+
+    def close_in(bot, ram, mid, ok):
+        goals = stands(bot, mid)
+        if (ram[OBJ_X], ram[OBJ_Y]) in goals:
+            return None
+        return action(bot, lambda: bot.toward(goals), ok)
+
+    def rule(ram, ok):
+        if 'bot' not in state:
+            state['bot'] = make_bot(r32_walks.Fighter, ram)
+        bot = state['bot']
+        bot.sync(ram)
+        big = big_digdogger(ram)
+        if state['stage'] in ('close', 'whistle') and big is None:
+            state['stage'] = 'second'
+        if state['stage'] == 'close':
+            step = close_in(bot, ram, big, ok)
+            if step is not None:
+                return step
+            letter = facing_toward(ram, big)
+            if ok(f'BOMB {letter}'):
+                state['stage'] = 'whistle'
+                return f'BOMB {letter}'
+            return 'WAIT 4'
+        if state['stage'] == 'whistle':
+            if ok('RECORDER'):
+                state['stage'] = 'second'
+                return 'RECORDER'
+            return close_in(bot, ram, big, ok) or 'WAIT 4'
+        if state['stage'] == 'second':
+            smalls = small_digdoggers(ram)
+            if smalls and state['waited'] < second_wait:
+                mid = (sum(p[0] for p in smalls) / len(smalls), sum(p[1] for p in smalls) / len(smalls))
+                letter = facing_toward(ram, mid)
+                if ok(f'BOMB {letter}'):
+                    state['stage'] = 'fight'
+                    return f'BOMB {letter}'
+                state['waited'] += 1
+                return 'WAIT 4'
+            if smalls or state['waited'] >= second_wait:
+                state['stage'] = 'fight'
+            else:
+                state['waited'] += 1
+                return 'WAIT 4'
+        return fight(ram, ok)
+    return rule
+
+
 def heart_item_way(door):
     """A boss room's end where the heart container lies wherever it appeared: the room item, then the N door."""
     def way(bot):
@@ -589,7 +682,7 @@ RULES = {
     'scroll-2b': scroll_rule,
     'tree-62': lambda: walk_rule(lambda bot: Way(go(bot, (0xA0, 0x5D), 'W'), burn('W'), out('W'))),
     'digdogger-24': lambda: digdogger_rule(heart_item_way((0x78, 0x5D))),
-    'digdogger-1c': lambda: digdogger_rule(lambda bot: Way(go(bot, (0x78, 0x5D), 'N'), out('N'))),
+    'digdogger-1c': lambda: digdogger_line_rule(lambda bot: Way(go(bot, (0x78, 0x5D), 'N'), out('N'))),
     'goriya-1b': goriya_1b_rule,
 }
 

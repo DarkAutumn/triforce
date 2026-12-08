@@ -40,6 +40,26 @@ impl BombTarget {
     pub fn awaits_bomb(&self, state: &GameView) -> bool {
         live_bombs(state).any(|b| self.in_reach(b))
     }
+
+    /// The target is open in `state`'s room: its wall's bomb door, or the rock wall's cave found.
+    pub fn opened(&self, state: &GameView) -> bool {
+        match *self {
+            BombTarget::Wall(d) => state.is_bomb_door_open(d),
+            BombTarget::Rock(_) => !state.ow_bomb_secret_closed(),
+        }
+    }
+}
+
+/// The shut bomb wall or rock wall of `state`'s room that a bomb lying at `bomb` opens (2.0.3.0: a bomb whose wall
+/// then opened is never a spoiled bomb, `crate::ledger::Prediction::wall`).
+pub fn wall_in_reach(state: &GameView, bomb: Position) -> Option<BombTarget> {
+    let walls = state.bomb_walls().iter().map(|w| BombTarget::Wall(w.wall_direction));
+    let rock = state
+        .ow_bomb_secret_closed()
+        .then(|| state.game_map().get(state.full_location()).and_then(|r| r.bomb_secret))
+        .flatten()
+        .map(BombTarget::rock);
+    walls.chain(rock).find(|t| t.in_reach(bomb))
 }
 
 /// Where Link's bombs lie: object slots `$10` and `$11` in a bomb state, `$11` (placed) to `$14` (fading, after the
@@ -64,6 +84,22 @@ pub fn new_bombs<'a>(prev: &'a GameView, state: &'a GameView) -> impl Iterator<I
                 && (!(0x11..=0x14).contains(&was) || now < was || at(state, slot) != at(prev, slot))
         })
         .map(move |slot| Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot))))
+}
+
+/// Frames since the bomb lying at `at` went down, from its state and its timer (asm:Bomb_StateTimes: the fuse `$30`
+/// frames, the blast `$18`, the clouds `$0C`; `ObjTimer`, `$28` + slot, counts each state down). None: no bomb of
+/// Link's lies there past the frame it was placed on.
+pub fn bomb_age(state: &GameView, at: Position) -> Option<u32> {
+    [0x10u16, 0x11].into_iter().find_map(|slot| {
+        let here = Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot)));
+        let (before, length): (u32, u32) = match state.peek(0xAC + slot) {
+            0x12 => (0, 0x30),
+            0x13 => (0x30, 0x18),
+            0x14 => (0x48, 0x0C),
+            _ => return None,
+        };
+        (here == at).then(|| before + length.saturating_sub(u32::from(state.peek(0x28 + slot))))
+    })
 }
 
 /// Where a BOMB in `d` lands from `state`: 16 px ahead of Link, facing `d`, on the frame its press comes after the

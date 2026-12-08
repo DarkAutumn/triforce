@@ -630,3 +630,46 @@ fn replay_clip_writes_a_replay_for_each_visit() {
     assert_eq!(out.status.code(), Some(1));
     assert!(stdout(&out).contains("no visit 3 to 0:0x77 (2 visits)"), "{}", stdout(&out));
 }
+
+/// `tf state info`: a line a file with its version, its sections and the watch it carries (`zelda::watch`): a
+/// version 6 state of the corpus has none, nor has a version 7 file the emulator wrote; a file with the watch's
+/// section says its version, and one of a version this build does not read says a load refuses it. No state: exit 2.
+#[test]
+fn state_info_says_what_a_state_file_carries() {
+    if !have_rom() {
+        return;
+    }
+    use zelda::watch::{SECTION, SECTION_VERSION, Watch};
+    let rom = Rom::from_ines(&test_rom::bytes().unwrap()).unwrap();
+    let tmp = TempDir::new("state-info");
+    let old = "corpus/states/1_73s_0-55fb1e5efd5d2668.tfzstate";
+    let machine = state_file::decode(&rom, &std::fs::read(repo().join(old)).unwrap()).unwrap().machine;
+    let watch = Watch::default().encode();
+    let mut newer = watch.clone();
+    newer[..2].copy_from_slice(&(SECTION_VERSION + 1).to_le_bytes());
+    std::fs::write(tmp.join("alone.state"), state_file::encode(&rom, &machine, 1)).unwrap();
+    std::fs::write(tmp.join("watched.state"), state_file::encode_with(&rom, &machine, 2, &[(SECTION, &watch)])).unwrap();
+    std::fs::write(tmp.join("newer.state"), state_file::encode_with(&rom, &machine, 0, &[(SECTION, &newer)])).unwrap();
+    let out = tf(&["state", "info", old, &tmp.arg("alone.state"), &tmp.arg("watched.state"), &tmp.arg("newer.state")]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = stdout(&out);
+    let lines: Vec<&str> = text.lines().map(|line| line.split_once(": ").expect("path: line").1).collect();
+    let size = watch.len();
+    assert_eq!(
+        lines,
+        [
+            "TFZSTATE 6, flags 0, no sections, no watch".to_owned(),
+            "TFZSTATE 7, flags 1, no sections, no watch".to_owned(),
+            format!("TFZSTATE 7, flags 2, sections WTCH {size}, watch {SECTION_VERSION}"),
+            format!(
+                "TFZSTATE 7, flags 0, sections WTCH {size}, watch {} (refused: this build reads {SECTION_VERSION})",
+                SECTION_VERSION + 1
+            ),
+        ]
+    );
+    assert!(text.starts_with(&format!("{old}: ")), "{text}");
+    std::fs::write(tmp.join("junk.state"), b"not a state").unwrap();
+    let out = tf(&["state", "info", &tmp.arg("junk.state")]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("not a TFZSTATE file"), "{}", stderr(&out));
+}

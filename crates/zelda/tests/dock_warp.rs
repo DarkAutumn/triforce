@@ -156,6 +156,99 @@ fn the_dock_warp_out_of_0x3f_lands_in_the_graveyard() {
     assert_eq!(s.state().peek(LEVEL_INDEX) & 7, 6, "the index on Level 7");
 }
 
+/// The owner, Dec 3 (2.0.3.0): no dock clip a tile and a half or closer to the screen's W edge
+/// (`zelda::clips::DOCK_CLIP_WEST_BOUND`, asm:Link_BorderBounds' inner left bound `$1F`). 0x3f's clip is legal by its
+/// tiles from X `$00` (2.0.2.0's stuck runs clipped there with the index already on Level 7, played N, turned W onto
+/// the screen edge's bound and scrolled into 0x3e): at `$00`-`$18` neither dock mask offers CLIP N, the helped one
+/// MOVE E alone, the unaided one the family's own actions, MOVE E among them; from `$20`, and at the route's `$58`,
+/// CLIP N as before. The helped dock from `$00` walks E and warps from `$20` with that index: N, then W, whose B
+/// `$20` lets through, into 0x31.
+#[test]
+fn no_dock_clip_near_the_west_edge() {
+    let Some(mut s) = off_the_raft("d3first_0_3fn_0", 0x5F, 6) else { return };
+    tidy(&mut s);
+    act(&mut s, "MOVE S 8");
+    let room = s.state().room().clone();
+    // SETUP: Link on the land below the dock's row at grid X `x`, on G (Y `$8D`), between moves (grid offset 0).
+    let y = 0x8D;
+    let put = |s: &mut S, x: u8| {
+        for (address, value) in [(0x70, x), (0x84, y as u8), (0x394, 0)] {
+            zelda::Nes::poke(s.nes_mut(), address, value);
+        }
+        s.apply_ram(&[]);
+        assert_eq!(at(s).1, i32::from(x));
+    };
+    assert_eq!(zelda::clips::DOCK_CLIP_WEST_BOUND, 0x1F);
+    for unaided in [false, true] {
+        s.set_warp(Some(Warp::Dock { level: 7, unaided }));
+        for x in [0x00, 0x08, 0x10, 0x18] {
+            put(&mut s, x);
+            assert!(dock_clip_at(&room, i32::from(x), y).is_some(), "the tiles allow the clip at ${x:02X}");
+            assert!(!allowed(&s, "CLIP N") && allowed(&s, "MOVE E 8"), "unaided {unaided}: {:?}", at(&s));
+            assert_eq!(!unaided, !allowed(&s, "MOVE W 8") && !allowed(&s, "WAIT 4"), "unaided {unaided}: {:?}", at(&s));
+        }
+        for x in [0x20, 0x58] {
+            put(&mut s, x);
+            assert!(allowed(&s, "CLIP N"), "unaided {unaided}: {:?}", at(&s));
+            // Helped: CLIP N alone; unaided: the family's MOVE E too, but on the dock's column (`$58`).
+            assert_eq!(!unaided || x == 0x58, !allowed(&s, "MOVE E 8"), "unaided {unaided}: {:?}", at(&s));
+        }
+    }
+    s.set_warp(Some(Warp::Dock { level: 7, unaided: false }));
+    put(&mut s, 0x00);
+    for _ in 0..8 {
+        if allowed(&s, "CLIP N") {
+            break;
+        }
+        act(&mut s, "MOVE E 8");
+    }
+    assert_eq!(at(&s).1, 0x20, "the helped dock walks E to the westmost clip it offers");
+    act(&mut s, "CLIP N");
+    assert_eq!((at(&s).1, at(&s).2), (0x20, 0x7D), "in the water on the dock's row");
+    act(&mut s, "RECORDER");
+    for _ in 0..100 {
+        let st = s.state();
+        if st.mode() == 5 && st.link.status == 0 && st.full_location() != ow(0x3f) {
+            break;
+        }
+        act(&mut s, "WAIT 4");
+    }
+    assert_eq!((at(&s).0, at(&s).1), (ow(0x31), 0x80), "set down in the graveyard, not scrolled into 0x3e");
+    assert_eq!(s.state().peek(LEVEL_INDEX) & 7, 6, "the index on Level 7");
+}
+
+/// Why (`Session::act` plays a refused action all the same): the helped dock's clip taken at 0x3f's X `$00`-`$18`
+/// with the index on Level 7 (two plays: N, then one stepping down, facing W) never reaches 0x31; from `$20` it does.
+/// Below `$1F` facing W drops the second play's B (asm:Link_FilterInput's inner band) and the whirlwind takes Link
+/// with the index on Level 1, to its dock landing 0x26. At `$00` the one-frame turn W is also a W input on the screen
+/// edge's bound (asm:Link_CheckScreenEdge): in 2.0.2.0's stuck runs it beat the pickup and the room scrolled into
+/// 0x3e; here the pickup comes first.
+#[test]
+fn the_clip_near_the_west_edge_misses_the_graveyard() {
+    for (x, landing) in [(0x00u8, 0x26), (0x08, 0x26), (0x10, 0x26), (0x18, 0x26), (0x20, 0x31)] {
+        let Some(mut s) = off_the_raft("d3first_0_3fn_0", 0x5F, 6) else { return };
+        tidy(&mut s);
+        act(&mut s, "MOVE S 8");
+        for (address, value) in [(0x70, x), (0x84, 0x8D), (0x394, 0)] {
+            zelda::Nes::poke(s.nes_mut(), address, value);
+        }
+        s.apply_ram(&[]);
+        s.set_warp(Some(Warp::Dock { level: 7, unaided: false }));
+        assert_eq!(allowed(&s, "CLIP N"), landing == 0x31, "the clip at ${x:02X}");
+        act(&mut s, "CLIP N");
+        assert_eq!((at(&s).1, at(&s).2), (i32::from(x), 0x7D), "in the water on the dock's row");
+        act(&mut s, "RECORDER");
+        for _ in 0..100 {
+            let st = s.state();
+            if st.mode() == 5 && st.link.status == 0 && st.full_location() != ow(0x3f) {
+                break;
+            }
+            act(&mut s, "WAIT 4");
+        }
+        assert_eq!(at(&s).0, ow(landing), "the clip at ${x:02X}: {:?}", at(&s));
+    }
+}
+
 /// Without a dock warp (every route but the step that plays one, d2first's dock rooms among them) no N clip is
 /// offered on the overworld and the dock's mask is the game's.
 #[test]

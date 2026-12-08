@@ -131,6 +131,11 @@ pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<(u8, u3
 /// one (full hearts, the shot's slot free, the sword ready: `GameView::are_beams_available`, `weapon_ready`). Empty
 /// otherwise, and without building the tile grid when no monster stands out of melee range.
 pub fn lined_up(state: &GameView) -> Vec<Direction> {
+    lined_up_at(state).into_iter().map(|(d, _)| d).collect()
+}
+
+/// [`lined_up`] with the slot of the monster the shot meets first each way.
+pub fn lined_up_at(state: &GameView) -> Vec<(Direction, u8)> {
     if !state.are_beams_available()
         || !state.weapon_ready(ActionKind::Beams)
         || !state.enemies.iter().any(|e| e.distance > MELEE_REACH && e.is_active() && !e.is_dying())
@@ -138,7 +143,7 @@ pub fn lined_up(state: &GameView) -> Vec<Direction> {
         return Vec::new();
     }
     let grid = build_grid(state, &decode_room_state(state.ram()));
-    Direction::CARDINALS.into_iter().filter(|&d| shot_meets(state, &grid, d).is_some()).collect()
+    Direction::CARDINALS.into_iter().filter_map(|d| shot_meets(state, &grid, d).map(|(slot, _)| (d, slot))).collect()
 }
 
 /// The step fired a sword shot: a BEAMS action from a state that could, and the shot's slot holds a flying sword shot

@@ -56,15 +56,15 @@ def entity(game, slot):
 
 
 def test_a_red_wizzrobe_shoots_when_its_phase_time_runs_out(probe):
-    """6:0x78 (five Red Wizzrobes, secret trigger 2): slot 1 is the ringleader; at state $B0 it is solid with
-    `phase_time` 0, and its magic shot ($59) is out by the frame after, where it stands
+    """6:0x78 (five Red Wizzrobes, secret trigger 2): no column names slot 1, the ringleader (schema 12); at state $B0
+    it is solid with `phase_time` 0, and its magic shot ($59) is out by the frame after, where it stands
     (asm:Wizzrobe_Red_State2Solid)."""
     probe.enter_room(6, 0x78)
     game = probe.game
     frames = Frames(game)
     frames.step()
     assert game.read(TYPE + 1) == RED_WIZZROBE
-    assert [entity(game, s)['ringleader'] for s in range(1, 7)] == [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert 'ringleader' not in entity(game, 1)
     frames.until(lambda g: g.read(STATE + 1) == 0xBF, 200)
     solid = entity(game, 1)
     assert (solid['visible'], solid['touch_harms'], solid['weapon_target']) == (1.0, 1.0, 1.0)

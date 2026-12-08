@@ -1,4 +1,4 @@
-//! `tf`: movie, replay, zcore self-diff, trace, corpus and benchmark tooling for zcore.
+//! `tf`: movie, replay, state-file, zcore self-diff, trace, corpus and benchmark tooling for zcore.
 //!
 //! The heavy subcommands (`ladder-golden`, `ladder-diff`, `corpus check`, `replay verify` and `replay clip` of a
 //! folder or of more than one file, `bench` of movies or recordings, `asmc-record`) run as jobs of the machine's queue
@@ -106,12 +106,28 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ReplayCmd,
     },
+    /// Inspect TFZSTATE files (`zcore::state_file`).
+    State {
+        #[command(subcommand)]
+        cmd: StateCmd,
+    },
     /// Record real calls of chosen routines (RAM before, the external calls they make, hardware accesses, RAM
     /// after) for the pseudo-C proof (`scripts/asmc/prove.py` writes SPEC and reads OUT). A job.
     AsmcRecord {
         spec: PathBuf,
         #[arg(short, long)]
         out: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum StateCmd {
+    /// One line a state file: its format version (6: the machine alone; 7: sections beside it), its executor
+    /// flags, its sections with their sizes, and the watch it carries (`zelda::watch`, the observation's memory
+    /// of the frames before the save; "no watch": play from the file starts unwatched).
+    Info {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
     },
 }
 
@@ -316,6 +332,7 @@ fn run(cli: Cli) -> Result<i32> {
             CorpusCmd::Check { jobs: j } => corpus::check(&rom, jobs(j)),
         },
         Cmd::Replay { cmd } => replay_cmd(cmd, &rom),
+        Cmd::State { cmd: StateCmd::Info { files } } => state_info(&files),
         Cmd::AsmcRecord { spec, out } => asmc::record(&rom.bytes, &spec, &out),
         Cmd::Bench { frames, mut movies, agent, recordings, windows, window_frames, cache, render } => {
             if agent {
@@ -647,6 +664,30 @@ fn replay_targets(replay: &tfreplay::Replay, only: Option<&str>, masks: bool, de
         }
     }
     Ok(())
+}
+
+/// `tf state info`: a line a file (`describe_state`).
+fn state_info(files: &[PathBuf]) -> Result<i32> {
+    for path in files {
+        let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
+        let (_, file) = ::zcore::state_file::inspect(&bytes).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        println!("{}: {}", path.display(), describe_state(&file));
+    }
+    Ok(0)
+}
+
+/// A state file in a line: "TFZSTATE 7, flags 0, sections WTCH 612, watch 1".
+fn describe_state(file: &::zcore::state_file::StateFile) -> String {
+    let sections: Vec<String> =
+        file.sections.iter().map(|s| format!("{} {}", String::from_utf8_lossy(&s.tag), s.bytes.len())).collect();
+    let sections = if sections.is_empty() { "no sections".to_owned() } else { format!("sections {}", sections.join(" ")) };
+    let read = zelda::watch::SECTION_VERSION;
+    let watch = match file.section(zelda::watch::SECTION).and_then(zelda::watch::Watch::section_version) {
+        Some(version) if version == read => format!("watch {version}"),
+        Some(version) => format!("watch {version} (refused: this build reads {read})"),
+        None => "no watch".to_owned(),
+    };
+    format!("TFZSTATE {}, flags {}, {sections}, {watch}", file.version, file.flags)
 }
 
 fn replay_cmd(cmd: ReplayCmd, rom: &rom::RomInfo) -> Result<i32> {

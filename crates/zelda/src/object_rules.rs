@@ -49,9 +49,62 @@ const DAMAGE_TO_LINK: [u8; 0x5D] = [
     0x80, 0x80, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, // $40
     0x00, 0x00, 0x00, 0x80, 0x80, 0x80, 0x01, 0x02, 0x02, 0x04, 0x04, 0x80, 0x01, // $50
 ];
-/// Objects whose position the game keeps while it is not drawn and that the owner's question names (a Red Wizzrobe
-/// between appearances, Ganon while invisible): the types `obs.hidden_positions` acts on.
-pub const HIDDEN_POSITION_TYPES: [u8; 2] = [enemy::RED_WIZZROBE, enemy::GANON];
+/// asm:InvClock ($66C).
+const INV_CLOCK: usize = 0x66C;
+/// asm:ObjMetastate ($405 + slot): `$10-$13` the death cloud.
+const OBJ_METASTATE: usize = 0x405;
+/// Objects that are in the room while nothing of them is drawn: the types `obs.hidden_positions` acts on. A Red
+/// Wizzrobe between appearances and Ganon while invisible (round 26); since schema 12 (2.0.3.0, the owner, Dec 3:
+/// "zora too. He gets position when they surface.") a Leever under ground and the Zora before its mound shows
+/// ([`burrower_drawn`]). A Blue Leever walks on under ground (asm:Leever_UpdateBlue), a Red one keeps its old place or
+/// a place it tried and gave up (asm:Leever_UpdateRed), the Zora's object is made on its water square two frames
+/// before its mound (asm:Zora_TrySpawn).
+pub const HIDDEN_POSITION_TYPES: [u8; 5] =
+    [enemy::RED_WIZZROBE, enemy::GANON, enemy::BLUE_LEEVER, enemy::RED_LEEVER, enemy::ZORA];
+
+/// Whether an object of `obj_type` hides its heading with its position while it is not drawn (schema 12): its facing,
+/// its RAM velocity and every forecast built on them read as nothing. Every [`HIDDEN_POSITION_TYPES`] type but Ganon,
+/// whose fight keeps what it had (the owner, Dec 3: "it's a big problem but that fight is going to be so annoying
+/// without it"; docs/experiments/backlog.md "Ganon's hidden position and heading reach the network").
+pub fn hides_heading(obj_type: u8) -> bool {
+    obj_type != enemy::GANON && HIDDEN_POSITION_TYPES.contains(&obj_type)
+}
+
+/// Whether the game draws the Leever or Zora in NES slot `slot` this frame (asm:Burrower_AnimateDrawAndCheckCollisions,
+/// which both Leevers and the Zora end their update in): nothing in ObjState 0 (under ground; a new Zora's two frames
+/// before its first update), its mound in states 1 and 5, its body in 2-4 (a Leever half out in 2 and 4). The mound
+/// is "surfaced": from its first frame a player has the position. The Zora's update does not run under the clock
+/// (asm:Zora_Update: not drawn, not hit, no harm); a Leever's does. A dying one is its death cloud, drawn where it
+/// died.
+pub fn burrower_drawn(ram: &[u8], slot: usize, clock: bool) -> bool {
+    let dying = (0x10..=0x13).contains(&ram[OBJ_METASTATE + slot]);
+    let held = clock && ram[OBJ_TYPE + slot] == enemy::ZORA;
+    dying || (ram[OBJ_STATE + slot] != 0 && !held)
+}
+
+/// How much of a Red Wizzrobe the game draws in ObjState `s` without the clock: 1 solid (`$80-$BF`), 0.5 fading out
+/// (`$40-$7F`) and in (`$C0-$FE`), drawn and tested every other frame
+/// (asm:Wizzrobe_DrawAndCheckCollisionsIntermittently), 0 hidden (`$00-$3F`, asm:Wizzrobe_Red_State0Hidden) and
+/// choosing its place (`$FF`, asm:Wizzrobe_Red_State3Appear).
+fn red_wizzrobe_drawn(s: u8) -> f32 {
+    match s {
+        0x80..=0xBF => 1.0,
+        0x40..=0x7F | 0xC0..=0xFE => 0.5,
+        _ => 0.0,
+    }
+}
+
+/// The object in NES slot `slot` is of a type that hides its heading ([`hides_heading`]) and the game does not draw it
+/// on the frame that left `ram` (CPU RAM): its row's `visible` is 0 ([`object_rules`]). For the readers that have no
+/// entity features (`crate::watch`, the observation's `entity_chase`).
+pub fn unseen(ram: &[u8], slot: usize) -> bool {
+    let clock = ram[INV_CLOCK] != 0;
+    match ram[OBJ_TYPE + slot] {
+        enemy::RED_WIZZROBE => !clock && red_wizzrobe_drawn(ram[OBJ_STATE + slot]) == 0.0,
+        enemy::BLUE_LEEVER | enemy::RED_LEEVER | enemy::ZORA => !burrower_drawn(ram, slot, clock),
+        _ => false,
+    }
+}
 
 /// The schema 5 rules of an object (env::observation, frozen): `hurts_on_touch`, and `killable` ∧ `active` ∧
 /// ¬dying ∧ ¬spawning (`target`), `active` ∧ ¬dying (`active`), ¬dying ∧ ¬spawning (`settled`).
@@ -125,13 +178,9 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy, memory
         // under the clock (asm:Link_CheckMonsterTouch).
         enemy::RED_WIZZROBE if clock => Rules::new(0.0, 1.0, 1.0).phased(f32::from(s) / 255.0, 0.0),
         enemy::RED_WIZZROBE => {
-            // $80-$BF solid; $40-$7F fading out and $C0-$FE fading in, tested and drawn every other frame
-            // (asm:Wizzrobe_DrawAndCheckCollisionsIntermittently); $00-$3F hidden and $FF choosing: never.
-            let v = match s {
-                0x80..=0xBF => 1.0,
-                0x40..=0x7F | 0xC0..=0xFE => 0.5,
-                _ => 0.0,
-            };
+            // Tested exactly when it is drawn ([`red_wizzrobe_drawn`]): every frame solid, every other one fading,
+            // never hidden or choosing.
+            let v = red_wizzrobe_drawn(s);
             // Frames to its shot at $B0 (asm:Wizzrobe_Red_State2Solid): the state counts down a frame at a time,
             // $80 jumps to $4F, $00 to $FF, $FF to $B0 takes 79. A rejected spot repeats $00 a frame: a lower bound.
             let to_shot = if s >= 0xB0 {
@@ -150,8 +199,12 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy, memory
             let v = if teleporting && !clock { 0.5 } else { 1.0 };
             // Schema 11: no `phase_time` while it walks (its ObjTimer is the walking phase's random draw, asm:
             // Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer; `entity_wizzrobe` gives what a player knows of
-            // it); the stand (14 frames) and the teleport (`$20`) run from a start that is seen.
-            let (phase, left) = if teleporting {
+            // it); the stand (14 frames) and the teleport (`$20`) run from a start that is seen. 2.0.3.0 (the owner,
+            // Dec 4: "a frozen Wizzrobe's timer held"): under the clock it does none of them (asm:Wizzrobe_Blue_Update)
+            // though its ObjTimer runs on: phase and `phase_time` 0, as a Red one's time under the clock.
+            let (phase, left) = if clock {
+                (0.0, 0)
+            } else if teleporting {
                 (1.0, rem)
             } else if timer < 0x10 {
                 (0.5, timer)
@@ -206,9 +259,12 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy, memory
         enemy::DIGDOGGER2 | enemy::DIGDOGGER3 | enemy::FLYING_GHINI => Rules::new(b(legacy.touch), 0.0, 1.0),
         // A Goriya stands from its throw until it catches its boomerang (ObjState bit 7, asm:Goriya_Update).
         enemy::BLUE_GORIYA | enemy::RED_GORIYA => Rules::legacy(legacy).phased(b(s & 0x80 != 0), 0.0),
-        // Underground or under water unless surfaced.
+        // Schema 12: `visible` is "the game draws it", the mound too ([`burrower_drawn`]; until then it read as
+        // `active`, out of the ground only). Touched and hit only when out (`legacy`: a Leever in state 3, the Zora in
+        // 2-4, asm:Burrower_AnimateDrawAndCheckCollisions); the Zora not at all under the clock (asm:Zora_Update).
         enemy::BLUE_LEEVER | enemy::RED_LEEVER | enemy::ZORA => {
-            Rules::new(b(legacy.touch), b(legacy.target), b(legacy.active))
+            let held = clock && t == enemy::ZORA;
+            Rules::new(b(legacy.touch), b(legacy.target && !held), b(burrower_drawn(ram, slot, clock)))
         }
         // A shot harms in states $10-$1F only (asm:Link_CheckMonsterTouch_NoReset), never under the clock.
         0x53..=0x5C => Rules::new(b(s & 0xF0 == 0x10 && !clock), 0.0, 1.0),
@@ -371,7 +427,11 @@ mod tests {
         r[OBJ_TIMER + 2] = 0;
         r[OBJ_REM_DISTANCE + 2] = 32;
         assert_eq!(rules(&r, 2, false, ALIVE), [0.5, 0.5, 0.5, 1.0, time(32.0)]);
-        assert_eq!(rules(&r, 2, true, ALIVE), [0.0, 1.0, 1.0, 1.0, time(32.0)]);
+        // 2.0.3.0: under the clock it does nothing, mid-teleport too; its timers run on unread (phase and time 0).
+        assert_eq!(rules(&r, 2, true, ALIVE), [0.0, 1.0, 1.0, 0.0, 0.0]);
+        (r[OBJ_TIMER + 2], r[OBJ_REM_DISTANCE + 2]) = (0x0F, 0);
+        assert_eq!(rules(&r, 2, true, ALIVE), [0.0, 1.0, 1.0, 0.0, 0.0]);
+        (r[OBJ_TIMER + 2], r[OBJ_REM_DISTANCE + 2]) = (0, 32);
         // A flash (no legacy touch) does not stop its touch.
         assert_eq!(rules(&r, 2, false, Legacy { touch: false, ..ALIVE })[0], 0.5);
     }
@@ -459,6 +519,53 @@ mod tests {
         assert_eq!(rules(&ram(3, enemy::STALFOS, 0), 3, false, ALIVE), [1.0, 1.0, 1.0, 0.0, 0.0]);
         assert_eq!(rules(&ram(3, object::DROPPED_ITEM, 0), 3, false, Legacy::default()), [0.0, 0.0, 1.0, 0.0, 0.0]);
         assert_eq!(rules(&ram(3, 0x4B, 0), 3, false, Legacy::default()), [0.0, 0.0, 1.0, 0.0, 0.0]);
+    }
+
+    /// Schema 12: a Leever or the Zora is `visible` from its mound on (asm:Burrower_AnimateDrawAndCheckCollisions
+    /// draws states 1-5), touched and hit only when out; [`unseen`] is `visible` 0 for the types that hide their
+    /// heading, never Ganon.
+    #[test]
+    fn burrowers_are_visible_from_the_mound_and_unseen_under_ground() {
+        let out = |t: u8, s: u8| {
+            let up = if t == enemy::ZORA { (2..=4).contains(&s) } else { s == 3 };
+            Legacy { touch: up, target: up, active: up, settled: true }
+        };
+        for t in [enemy::BLUE_LEEVER, enemy::RED_LEEVER, enemy::ZORA] {
+            for s in 0..=5u8 {
+                let r = ram(2, t, s);
+                let up = b(out(t, s).active);
+                assert_eq!(rules(&r, 2, false, out(t, s)), [up, up, b(s != 0), 0.0, 0.0], "${t:02X} state {s}");
+                assert_eq!(unseen(&r, 2), s == 0, "${t:02X} state {s}");
+            }
+        }
+        // The clock: the Zora's update does not run (not drawn, not hit); a Leever's does.
+        let mut r = ram(2, enemy::ZORA, 3);
+        r[INV_CLOCK] = 1;
+        let held = Legacy { touch: false, ..out(enemy::ZORA, 3) };
+        assert_eq!(rules(&r, 2, true, held), [0.0; 5]);
+        assert!(unseen(&r, 2));
+        (r[OBJ_TYPE + 2], r[OBJ_STATE + 2]) = (enemy::BLUE_LEEVER, 5);
+        assert_eq!(rules(&r, 2, true, Legacy::default())[2], 1.0);
+        assert!(!unseen(&r, 2));
+        // Dying: the death cloud is drawn where it died, whatever the state.
+        let mut r = ram(2, enemy::RED_LEEVER, 0);
+        r[OBJ_METASTATE + 2] = 0x10;
+        assert_eq!(rules(&r, 2, false, Legacy::default())[2], 1.0);
+        assert!(!unseen(&r, 2));
+        // A Red Wizzrobe: unseen exactly where `visible` is 0; drawn every frame under the clock.
+        for s in 0..=0xFFu8 {
+            let mut r = ram(3, enemy::RED_WIZZROBE, s);
+            assert_eq!(unseen(&r, 3), rules(&r, 3, false, ALIVE)[2] == 0.0, "${s:02X}");
+            r[INV_CLOCK] = 1;
+            assert!(!unseen(&r, 3));
+        }
+        // Ganon, invisible: his row is `visible` 0, his heading is not hidden.
+        let mut r = ram(1, enemy::GANON, 0);
+        r[GANON_SCENE_PHASE] = 2;
+        assert_eq!(rules(&r, 1, false, ALIVE)[2], 0.0);
+        assert!(!unseen(&r, 1) && !hides_heading(enemy::GANON));
+        assert!(HIDDEN_POSITION_TYPES.iter().all(|&t| t == enemy::GANON || hides_heading(t)));
+        assert!(!hides_heading(enemy::BLUE_WIZZROBE) && !hides_heading(enemy::WALLMASTER));
     }
 
     #[test]

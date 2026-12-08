@@ -5,7 +5,9 @@ Every operation here is a row of the store's audit log with entry point ``lead``
 
 - ``init``: make the store (root, index, README, layout).
 - ``team new NAME (--from-models DIR | --from-manifest FILE | --base TEAM) [--slot SLOT=RUN ...]``: an immutable team
-  (``--slot @GROUP=FAMILY/RUN``: the run in every slot of a teacher's families, ``store.group_slots``).
+  (``--slot @GROUP=FAMILY/RUN``: the run in every slot of a teacher's families, ``store.group_slots``; ``--slot
+  family@route[ROOM]=RUN``: a room slot, that room alone over the family's other slots whatever the order of the
+  ``--slot``s; a room the family does not play on the route is refused).
 - ``team set-current NAME``: the team of record (replaces ``triforce promote``).
 - ``data install KIND NAME --from DIR``, ``data set-current KIND NAME``: named snapshots (copies).
 - ``import-legacy --checkout DIR [--apply] [--manifests DIR]``: a copy of today's checkout into the store (dry run
@@ -33,7 +35,7 @@ BACKUP_ENV = 'TRIFORCE_BACKUP'
 DEFAULT_BACKUP = Path('/backup/triforce')
 MANIFESTS = DEFAULT_BACKUP / 'models' / 'teams'
 CURRENT_TEAM = '2.0.0.13'
-POINTERS = ('promoted', 'late')
+POINTERS = ('promoted', 'late', 'room')
 RECORD_SUFFIXES = ('.jsonl', '.json', '.csv', '.tsv', '.md', '.txt', '.log')
 
 
@@ -42,15 +44,16 @@ RECORD_SUFFIXES = ('.jsonl', '.json', '.csv', '.tsv', '.md', '.txt', '.log')
 
 def pointer_slots(models: Path) -> dict:
     """slot key -> (family, run name) of every pointer file of a models folder (``promoted``,
-    ``promoted.<route>``, ``late.<route>``)."""
+    ``promoted.<route>``, ``late.<route>``, ``room.<route>.<room>``)."""
     found = {}
     for family in sorted(p for p in Path(models).iterdir() if p.is_dir()):
         for pointer in sorted(family.iterdir()):
             head, _, route = pointer.name.partition('.')
             if not pointer.is_file() or head not in POINTERS or pointer.suffix == '.tmp' or \
-                    (head == 'late' and not route):
+                    (head != 'promoted' and not route):
                 continue
-            key = store.slot_key(family.name, route or None, head == 'late')
+            route, _, room = route.partition('.') if head == 'room' else (route, '', '')
+            key = store.slot_key(family.name, route or None, head == 'late', room or None)
             found[key] = (family.name, pointer.read_text(encoding='utf-8').strip())
     return found
 
@@ -543,8 +546,11 @@ def main(argv=None) -> int:
     source.add_argument('--from-manifest', type=Path, help="an archive manifest (/backup/triforce/models/teams)")
     source.add_argument('--base', help="an existing team, changed by --slot")
     new.add_argument('--slot', action='append', default=[], metavar='SLOT=RUN',
-                     help="family, family@route or family@route:late = RUN or FAMILY/RUN (a sealed run); @GROUP = "
-                          "FAMILY/RUN: that run in every slot of the group's families (store.group_slots)")
+                     help="family, family@route, family@route:late or family@route[ROOM] (a room slot: ROOM 7x0d or "
+                          "7:0x0d, that room alone over the family's other slots; =- drops a base team's) = RUN or "
+                          "FAMILY/RUN (a sealed run); @GROUP = FAMILY/RUN: that run in every slot of the group's "
+                          "families (store.group_slots). A base's room slot whose family's slot on its route a --slot "
+                          "sets must be named again or dropped")
     new.add_argument('--note')
     current = team.add_parser('set-current', help="the team of record (replaces triforce promote)")
     current.add_argument('name')
@@ -590,10 +596,8 @@ def main(argv=None) -> int:
             else:
                 slots = dict(store.read_team(args.base)['slots'])
                 source_text = f"team {args.base}"
-            for item in args.slot:
-                key, _, value = item.partition('=')
-                keys = store.apply_override(slots, key, value)
-                source_text += f" +{key}={slots[keys[0]]['run']}"
+            for key, _, run in store.apply_overrides(slots, [item.partition('=')[::2] for item in args.slot]):
+                source_text += f" +{key}={store.DROP if run is None else run}"
             if problems:
                 raise store.StoreError('; '.join(problems))
             print(json.dumps(store.create_team(args.name, slots, source_text, args.note), indent=2))

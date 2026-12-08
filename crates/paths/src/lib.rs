@@ -88,11 +88,7 @@ pub fn pins(checkout: &Path) -> Result<Vec<(String, String)>, String> {
         let pin = body.split_once(':').map(|(kind, name)| (kind.trim(), name.trim()));
         match pin {
             Some((kind, name))
-                if DATA_KINDS.contains(&kind)
-                    && !name.is_empty()
-                    && !name.contains(' ')
-                    && name != "current"
-                    && !found.iter().any(|(k, _)| k == kind) =>
+                if DATA_KINDS.contains(&kind) && is_snapshot_name(name) && !found.iter().any(|(k, _)| k == kind) =>
             {
                 found.push((kind.to_owned(), name.to_owned()));
             }
@@ -145,6 +141,19 @@ pub fn current_snapshot(kind: &str) -> Option<PathBuf> {
 fn current_snapshot_in(kind: &str, shared: &Path) -> Option<PathBuf> {
     let name = std::fs::read_to_string(shared.join("data").join(kind).join("current")).ok()?;
     snapshot_in(kind, name.trim(), shared)
+}
+
+/// Whether `name` can name a snapshot (a pin's, a task's `harvested_snapshot`): not empty, one path component without
+/// spaces, and not `current` (the pointer file), `.` or `..`.
+pub fn is_snapshot_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', ' ']) && !matches!(name, "current" | "." | "..")
+}
+
+/// The folder of `kind`'s snapshot `name` (an [`is_snapshot_name`]) in the store, whether installed or not (a reader
+/// that names a snapshot is refused by its own check when the folder is missing: `triforce.inputs.check_harvested`);
+/// the path `paths.data(kind, name)` checks.
+pub fn snapshot_dir(kind: &str, name: &str) -> PathBuf {
+    shared_root().join("data").join(kind).join(name)
 }
 
 fn snapshot_in(kind: &str, name: &str, shared: &Path) -> Option<PathBuf> {

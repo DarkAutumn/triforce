@@ -5,7 +5,7 @@ layout (the owner, Nov 25, on 5x37: "I'm not sure if holding pure north is possi
         .venv/bin/python scripts/solved_phases.py ROOM [--seeds N] [--first-seed S] [--workers W] \\
         [--out DIR] [--keep K] [--json FILE]
 
-ROOM is a solved room's key (``5x47-S``, ``5x37-S``, ``3x69-N``, ``3x69-cave``); every script of ``SCRIPTS[ROOM]``
+ROOM is a solved room's key (``5x47-S``, ``5x37-S``, ``3x69-N``, ``3x69-cave``, ``8x4c-cave``); every script of ``SCRIPTS[ROOM]``
 plays the room from the route's start states (``d3first_<level>_<room><side>_<chain>``, chains in turn by seed),
 loaded by ``_native.LiveGame.load(state, seed, layout='route')``: the round-43 load rule with the route's planned
 ``$524`` for the door, the chase flag drawn 50/50 and the natural random phase from the seed (needs a checkout with
@@ -28,9 +28,10 @@ from pathlib import Path
 
 from triforce import _native, jobs
 
-UP, DOWN, LEFT, RIGHT, A = 0x10, 0x20, 0x40, 0x80, 0x01
+UP, DOWN, LEFT, RIGHT, A, B = 0x10, 0x20, 0x40, 0x80, 0x01, 0x02
 MODE, SPAWN_CYCLE, CHASE_FLAG = 0x12, 0x524, 0x60
 PLAY_MODE, DEATH_MODE = 5, 0x11
+SELECTED_ITEM, BOMB_SLOT = 0x656, 1
 LIMIT = 900                 # frames a run may take before it counts as stuck
 DOOR_ROW = 189              # Link's Y in the S doorway's top tile (the doorway ends here)
 TOP_ROW = 93                # Link's Y on a dungeon room's top floor row ($5D)
@@ -95,6 +96,39 @@ def line_69_in(**swing) -> Legs:
                  (DOWN, lambda l: l['y'] >= 0x8D), (RIGHT, None)], **swing)
 
 
+class Bombed(Legs):
+    """``Legs`` with B pressed once, facing the first leg's way, when that leg is done (bombs on B: the load's
+    ``$656`` edit, ``BOMB_ON_B``); ``swing_x``: a swing E once Link's X reaches it (on a leg held E)."""
+
+    def __init__(self, legs, swing_x: int = 0, **swing):
+        super().__init__(legs, **swing)
+        self.bombed, self.swing_x, self.swung = False, swing_x, False
+
+    def __call__(self, state) -> int:
+        link = state.link
+        if not self.bombed and self.legs[0][1](link):
+            self.bombed = True
+            self.leg = 1
+            return self.legs[0][0] | B
+        if not self.bombed:
+            return self.legs[0][0]
+        button = super().__call__(state)
+        if (self.swing_x and not self.swung and button == RIGHT and link['x'] >= self.swing_x
+                and not link['status'] & 0x30):
+            self.swung = True
+            return RIGHT | A
+        return button
+
+
+def owner_4c(**swing) -> Legs:
+    """8x4c up the stairs: N a step to Y $75, a bomb N over the block row at the N door, W to X $60, S to Y $95
+    (the stairs' enclosure's bottom row), E out of its gap to X $B0, N up the corridor to the top row, W to the
+    door's X $78, N out (the owner's take, Dec 4)."""
+    return Bombed([(UP, lambda l: l['y'] <= 0x75), (LEFT, lambda l: l['x'] <= 0x60),
+                   (DOWN, lambda l: l['y'] >= 0x95), (RIGHT, lambda l: l['x'] >= 0xB0),
+                   (UP, lambda l: l['y'] <= TOP_ROW), (LEFT, lambda l: l['x'] <= 0x78), (UP, None)], **swing)
+
+
 SCRIPTS = {
     # 5x47 from S: hold north from the door to the N door, X $78 the whole way: alone; with a swing whenever a
     # Gibdo is in the blade's reach; with one swing as Link reaches the second row from the top (Y $71); with two,
@@ -128,9 +162,22 @@ SCRIPTS = {
                                      (UP, None)]),
         'east-first': lambda: Legs([(RIGHT, lambda l: l['x'] >= 0x78), (UP, None)]),
     },
+    # 8x4c up the stairs (the owner, Dec 4: "bomb north, go right around the block, sword into the pols voice, walk
+    # through them then out the room to the top"): his line with his one swing E at X $7F into the Pols Voices
+    # gathered in the enclosure's gap; the same with up to 3 more whenever a monster is in the blade's reach (the
+    # rule of the other rooms, "maybe occasionally you'll have to sword one more time"); the line with the reach
+    # rule alone. Bombs on B from the load (BOMB_ON_B): the line, not the swap to bombs.
+    '8x4c-cave': {
+        'owner': lambda: owner_4c(swing_x=0x7F),
+        'owner+swing-in-reach': lambda: owner_4c(swing_x=0x7F, reach=True, max_swings=3),
+        'line+swing-in-reach': lambda: owner_4c(reach=True, max_swings=3),
+    },
 }
-EXITS = {'5x47-S': 'N', '5x37-S': 'N', '3x69-N': 'cave', '3x69-cave': 'N'}
-STATES = {'5x47-S': 'd3first_5_47s', '5x37-S': 'd3first_5_37s', '3x69-N': 'd3first_3_69n', '3x69-cave': 'd3first_3_69c'}
+EXITS = {'5x47-S': 'N', '5x37-S': 'N', '3x69-N': 'cave', '3x69-cave': 'N', '8x4c-cave': 'N'}
+STATES = {'5x47-S': 'd3first_5_47s', '5x37-S': 'd3first_5_37s', '3x69-N': 'd3first_3_69n', '3x69-cave': 'd3first_3_69c',
+          '8x4c-cave': 'd3first_8_4cc'}
+BOMB_ON_B = {'8x4c-cave'}   # the route's state holds the boomerang on B: a `$656` edit at the load puts bombs there
+CHAINS = {'8x4c-cave': 1}  # start states a room has (`d3first_<...>_<chain>`), when not 3
 
 
 def side_left(x: int, y: int):
@@ -142,13 +189,24 @@ def side_left(x: int, y: int):
         return 'W'
     if x >= 0xE0:
         return 'E'
+    near_door_x, near_door_y = abs(x - 0x78) <= 8, abs(y - 0x8D) <= 8      # in a doorway (a bombed wall, a shutter)
+    if near_door_x and y <= 0x5D:
+        return 'N'
+    if near_door_x and y >= 0xBD:
+        return 'S'
+    if near_door_y and x <= 0x20:
+        return 'W'
+    if near_door_y and x >= 0xD0:
+        return 'E'
     return None
 
 
-def play(room: str, script: str, seed: int, chains: int = 3):
+def play(room: str, script: str, seed: int):
     """One run: the measurement (a dict) and the take's bytes."""
     game = _native.LiveGame('d3first')
-    state = game.load(f"{STATES[room]}_{seed % chains}", seed, layout='route')
+    state = game.load(f"{STATES[room]}_{seed % CHAINS.get(room, 3)}", seed, layout='route')
+    if room in BOMB_ON_B:
+        game.poke(SELECTED_ITEM, BOMB_SLOT)
     policy = SCRIPTS[room][script]()
     frames = hits = swings = 0
     start, health, exit_, last_a, xy = None, None, None, False, None

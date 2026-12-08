@@ -13,8 +13,12 @@ pub const MAGIC: &[u8; 8] = b"TFREPLAY";
 /// event (the console's RESET button, `zcore::ZCore::reset`, pressed before that frame; `emu-zelda.py --reset`).
 /// Version 4 (Nov 28): the LOAD event and the LOADED state (a savestate loaded mid-replay, [`Event::Load`]). Version 5
 /// (2.0.2.0, action schema 4): META `actions` names WAIT's own lengths (`wait_durations`) and WAIT's direction head
-/// (`directional`); a replay without `wait_durations` reads its WAIT with `durations`, as recorded.
-pub const REPLAY_VERSION: u32 = 5;
+/// (`directional`); a replay without `wait_durations` reads its WAIT with `durations`, as recorded.  Version 6
+/// (2.0.3.0): the STATES blobs are `TFZSTATE` version 7, which an older reader refuses: a state a live session
+/// recorded (START from a file, END, KEYFRAME, CHECKPOINT, LOADED) carries the session's watch beside the machine
+/// (`zelda::watch`); the player compares and restores machines only, as before, and a state the emulator alone
+/// writes (a cut, a rewrite's END) carries none.  Earlier versions hold version 6 states and play as they did.
+pub const REPLAY_VERSION: u32 = 6;
 
 pub(crate) const HEADER_LEN: usize = 48;
 pub(crate) const ENTRY_LEN: usize = 32;

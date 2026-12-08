@@ -8,14 +8,25 @@ import numpy as np
 import pytest
 import torch
 
-from triforce._native import INTERRUPTS
+from triforce._native import INTERRUPTS, PBRS_FRAMES_PER_DISCOUNT, PBRS_GAMMA
 from triforce.actions import MASK_SIZE
 from triforce.metrics import RolloutMetrics
 from triforce.model import ModelConfig, ZeldaPolicy
-from triforce.ppo import PPO, Collector, PPOConfig
-from triforce.rollout_buffer import RolloutBuffer, frame_aware_gae
+from triforce.ppo import PPO, Collector, PPOConfig, check_discount
+from triforce.rollout_buffer import FRAMES_PER_DISCOUNT, RolloutBuffer, frame_aware_gae
 
 from . import synthetic
+
+
+def test_the_trainers_discount_is_the_potentials():
+    """2.0.3.0, fix 7: PBRS is γ^(f/8) · Φ(s') − Φ(s) (``env::critic::pbrs_term``); its discounted sum telescopes only
+    with the discount the trainer's frame-aware GAE applies, so the two are one number."""
+    assert PPOConfig().gamma == PBRS_GAMMA
+    assert FRAMES_PER_DISCOUNT == PBRS_FRAMES_PER_DISCOUNT
+    # Where a training builds its collector (FableReward82's test gap): another discount is refused, not run.
+    check_discount(PBRS_GAMMA)
+    with pytest.raises(ValueError, match='walking potential'):
+        check_discount(PBRS_GAMMA - 0.01)
 
 
 def test_frame_aware_gae_matches_hand_computation_with_termination():

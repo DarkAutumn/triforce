@@ -93,3 +93,39 @@ def test_the_engine_fills_the_keys_from_its_own_state(game):
         if not legal:
             break
         game.act(legal[step % len(legal)])
+
+
+def test_under_the_clock_every_monster_reads_standing_and_harmless(game):
+    """2.0.3.0 (the owner, Dec 4; ``~/zelda/2.0.3.0-clocks.md`` §1A): with ``InvClock`` ($66C) held nothing harms on
+    touch and a monster the clock stops has velocity 0, whatever its direction and q-speed bytes kept, so every
+    ``entity_contact`` row reads standing and harmless (0, 0, 0, no contact, far), the engine's and the bench's numpy
+    alike; the same RAM without the clock reads a Red Goriya walking at Link (Dungeon 1, 1_44w_0, the clocks doc's
+    Goriya room; 7_79s_0's saved room holds no monster)."""
+    game.load(str(REPO_STATES_DIR / '1_44w_0.state'), randomize_rng=False)
+    moves = ('MOVE N 8', 'MOVE W 8', 'MOVE E 8', 'MOVE S 8')
+    for step in range(80):
+        obs = _native.observe(game.state)
+        ram = np.frombuffer(game.state.ram, dtype=np.uint8)[:0x800].copy()
+        _, contact = _native.danger_blocks(ram[None], obs['grid'][None].astype(np.uint8), obs['entity_features'][None])
+        walking = contact[0][:11, :2].any(axis=1) & (contact[0][:11, 2] > 0) & (ram[0x34F + 1:0x34F + 12] < 0x53)
+        if walking.any():
+            break
+        legal = [a for a in moves if game.is_allowed(a)]
+        game.act(legal[step % len(legal)] if legal else 'WAIT 4')
+    else:
+        pytest.fail("no Goriya walked and harmed in 80 steps")
+    clocked = ram.copy()
+    clocked[0x66C] = 1
+    present = obs['entity_features'][:, 0] > 0
+    for r in (ram, clocked):
+        d = {'ram': r[None], 'row_episode': np.zeros(1, dtype=np.int64),
+             **{f'obs/{k}': np.asarray(v)[None] for k, v in obs.items()}}
+        rel, contact = _native.danger_blocks(r[None], obs['grid'][None].astype(np.uint8), obs['entity_features'][None])
+        want_rel, want_contact = python_blocks(d, slice(0, 1))
+        assert np.array_equal(rel, want_rel) and np.array_equal(contact, want_contact)
+    # Every present row harmless (a boomerang in flight flies on, harmless); every monster standing.
+    far = np.array([2.0 if 'closest' in name else 0.0 for name in ENTITY_CONTACT_FEATURES[2:]], dtype=np.float32)
+    assert np.array_equal(contact[0][present, 2:], np.broadcast_to(far, contact[0][present, 2:].shape))
+    monsters = present.copy()
+    monsters[:11] &= ram[0x34F + 1:0x34F + 12] < 0x53
+    assert monsters.any() and not contact[0][monsters, :2].any()

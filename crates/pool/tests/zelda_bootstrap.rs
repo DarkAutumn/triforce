@@ -25,12 +25,10 @@ fn rom() -> Option<Arc<Rom>> {
 struct TfzStore(Arc<Rom>);
 
 impl StateStore<MachineState> for TfzStore {
-    fn load(&self, name: &str) -> Result<MachineState, EnvError> {
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, EnvError> {
         let path = repo().join(format!("triforce/states/{name}.state"));
         let bytes = std::fs::read(&path).map_err(|e| EnvError::State(format!("{}: {e}", path.display())))?;
-        Ok(zcore::state_file::decode(&self.0, &bytes)
-            .map_err(|e| EnvError::State(format!("{}: {e}", path.display())))?
-            .machine)
+        zelda::state_file::decode(&self.0, &bytes).map_err(|e| EnvError::State(format!("{}: {e}", path.display())))
     }
 
     fn save(&self, _: &Path, _: &SessionSnapshot<MachineState>) -> Result<(), EnvError> {

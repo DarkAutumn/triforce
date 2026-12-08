@@ -20,7 +20,7 @@ from . import registry
 from .paths import BACKUP_DIR
 
 BACKUP_RUNS = BACKUP_DIR / 'models' / 'runs'
-POINTERS = (registry.PROMOTED_NAME, f'{registry.PROMOTED_NAME}.', f'{registry.LATE_NAME}.')
+POINTERS = (registry.PROMOTED_NAME, f'{registry.PROMOTED_NAME}.', f'{registry.LATE_NAME}.', f'{registry.ROOM_NAME}.')
 
 
 def identity(checkpoint: dict, path) -> dict:
@@ -124,7 +124,7 @@ def chain(lineage: Lineage, family: str, run: str) -> tuple:
 
 def pointers(models_dir=None, route: Optional[str] = None) -> list:
     """(family, pointer file name, run) of every promoted pointer in the models dir (on ``route``: ``promoted`` and
-    the route's own ``promoted.<route>`` and ``late.<route>``)."""
+    the route's own ``promoted.<route>``, ``late.<route>`` and room slots ``room.<route>.<room>``)."""
     found = []
     root = registry.models_root(models_dir)
     for family in sorted(p for p in root.iterdir() if p.is_dir()):
@@ -135,7 +135,8 @@ def pointers(models_dir=None, route: Optional[str] = None) -> list:
             if name != registry.PROMOTED_NAME and not any(name.startswith(p) for p in POINTERS[1:]):
                 continue
             if route is not None and name not in (registry.PROMOTED_NAME, f'{registry.PROMOTED_NAME}.{route}',
-                                                  f'{registry.LATE_NAME}.{route}'):
+                                                  f'{registry.LATE_NAME}.{route}') \
+                    and not name.startswith(f'{registry.ROOM_NAME}.{route}.'):
                 continue
             found.append((family.name, name, pointer.read_text(encoding='utf-8').strip()))
     return found
@@ -144,7 +145,8 @@ def pointers(models_dir=None, route: Optional[str] = None) -> list:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='triforce lineage', description=__doc__.split('\n\n', maxsplit=1)[0])
     parser.add_argument('--models-dir', default=None)
-    parser.add_argument('--route', default=None, help="only promoted and this route's promoted.<route>, late.<route>")
+    parser.add_argument('--route', default=None,
+                        help="only promoted and this route's promoted.<route>, late.<route>, room.<route>.<room>")
     parser.add_argument('--backup', type=Path, default=BACKUP_RUNS, help=f"kept run dirs (default {BACKUP_RUNS})")
     parser.add_argument('--json', action='store_true', help="one JSON line a pointer")
     args = parser.parse_args(argv)

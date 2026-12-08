@@ -25,14 +25,11 @@ obs:
 # quarter of the resets at full health (was 0.5 and a half). Stage60's chains bring Link to 4:0x13 at 1 heart or
 # less in 106 of 275 arrivals (D4 from its entrance), where s1-c3 (trained from 2 hearts up) passed 25 of 106.
 ram_randomization:
-  hp:
-  - 0.15
-  - max
   full_hp: 0.25
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
+  reasons:
+    full_hp: 'Teach61 (Dec 2; M18): a quarter of the resets at full health (was a half, from 2 hearts up): Stage60''s
+      chains bring Link to 4:0x13 at 1 heart or less in 106 of 275 arrivals (D4 from its entrance), where
+      gen2-boss-gleeok/s1-c3 (trained from 2 hearts up) passed 25 of 106.'
 items:
   bombs: never
 curriculum:

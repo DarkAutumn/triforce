@@ -79,32 +79,107 @@ def test_dungeon_1_leaves_by_its_entrance_and_comes_back_in():
 def test_d3first_runs_from_the_start_to_the_end_of_the_game():
     """Phase X, round 36 (the owner's corrected order, Nov 21): d3first's steps (Dungeons 3, 4, 1, 2, 5, 7, 6, 8, 9),
     its heart containers at each dungeon's entrance as the audit counts them (``entry_states.RouteIndex``: 3, then one
-    per heart-container room before it: 7 at Level 2, 8 at Level 5, 9 at Level 7, 12 at the sword), its purchases and
-    secrets (no blue candle), its five whirlwinds: two of them the dock warps out of 0x55 and 0x3f."""
+    per heart-container room before it: 7 at Level 2, 8 at Level 5, 9 at Level 7, 12 at the sword; 2.0.3.0: 14 at
+    Level 9, 0x47's heart left), its purchases and secrets (no blue candle), its five whirlwinds: two of them the dock
+    warps out of 0x55 and 0x3f."""
     from triforce.entry_states import RouteIndex                 # pylint: disable=import-outside-toplevel
     steps = native.route_steps('d3first')
     first, last = steps[0], steps[-1]
     assert (first['level'], first['room'], first['entry'], last['level'], last['room'], last['exit']) == (
-        0, 0x77, 'start', 9, 0x32, 'end') and len(steps) == 292      # round 44: 9x61's two stretches
+        0, 0x77, 'start', 9, 0x32, 'end') and len(steps) == 275      # 2.0.3.0: 292 less 0x47's six and the ring's eleven
     assert [s['level'] for s in steps if s['exit'] == 'triforce'] == [3, 4, 1, 2, 5, 7, 6, 8]
     index = RouteIndex('d3first')
     entrances = {}
     for step in steps:
         entrances.setdefault(step['level'], step['index'])
     assert {level: index.hearts(i) for level, i in entrances.items() if level} == {
-        3: 3, 4: 4, 1: 5, 2: 7, 5: 8, 7: 9, 6: 12, 8: 13, 9: 15}
-    assert index.max_hearts == 15
+        3: 3, 4: 4, 1: 5, 2: 7, 5: 8, 7: 9, 6: 12, 8: 13, 9: 14}
+    assert index.max_hearts == 14
     sword = next(s['index'] for s in steps if s['waypoint'] == 'sword')
     assert index.hearts(sword) == 12
     assert [(s['room'], s['waypoint']) for s in steps if s['waypoint'] and s['level'] == 0] == [
         (0x2c, 'heart'), (0x3d, 'rupees'), (0x0f, 'rupees'), (0x34, 'food'), (0x44, 'arrows'),
-        (0x2f, 'heart'), (0x21, 'sword'), (0x47, 'heart')]
+        (0x2f, 'heart'), (0x21, 'sword')]
     assert [(s['room'], steps[s['index'] + 1]['room']) for s in steps if s['exit'] == 'recorder'] == [
         (0x0b, 0x45), (0x55, 0x34), (0x3f, 0x31), (0x22, 0x3c), (0x6d, 0x37)]
     assert [(s['level'], s['room'], s['bomb_reserve']) for s in steps[:179] if s['bomb_reserve'] is not None] == [
         (3, 0x7c, 6), (3, 0x59, 5), (3, 0x5b, 0), (3, 0x5c, 6), (3, 0x4d, 0), (3, 0x3d, 6), (4, 0x71, 2), (0, 0x45, 8),
         (0, 0x37, 8), (5, 0x76, 8), (5, 0x05, 0), (5, 0x05, 8), (5, 0x24, 0), (7, 0x79, 8), (7, 0x1b, 2), (7, 0x2a, 0),
         (0, 0x42, 8)]
+
+
+def _route_ledger():
+    """scripts/experiments/r40_route.py (the route's key and bomb ledger), loaded by path."""
+    import importlib.util                                        # pylint: disable=import-outside-toplevel
+    path = Path(__file__).resolve().parent.parent / 'scripts' / 'experiments' / 'r40_route.py'
+    spec = importlib.util.spec_from_file_location('r40_route', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_d3first_plays_dungeon_9_without_the_red_ring():
+    """2.0.3.0 (the owner, Nov 28: "in TWO retrains from now, we are removing the red ring"; Dec 3: "The red ring is a
+    simple snip of the route, as we hit Patra 1 both times", "skip the walk south for the extra heart between d8 and
+    d9, the route lines up"): d3first crosses 0x38 W -> N once (no 0x48, no 0x47) and 9:0x16 W -> N once (no 0x26,
+    0x27, 0x17, 0x07, no ring cellar): no `ring` waypoint, no ring stretch; d2first keeps both (its steps are its
+    golden list's, `test_d2first_is_its_golden_list`).  Patra 1's floor (`bomb_rules: treasure_below_rooms`) is the
+    owner's "minimum number to complete the game": the walls the route still opens after his room, recounted here from
+    the route (`r40_route.walls_ahead`), and the bomb reserve from Level 8's exit to his room is every wall still
+    ahead (the owner, Dec 3: "We don't have forced drops other than Patra 1, we can count on Patra 1 to drop bombs,
+    otherwise has to reserve").  A run with no drop cheats no wall and passes him with 5."""
+    steps = native.route_steps('d3first')
+    tail = steps[next(s['index'] for s in steps if (s['level'], s['room'], s['entry']) == (0, 0x6d, 'cave')):]
+    way = [s for s in tail if s['way'] in (None, 'clips')]
+    assert [(s['level'], s['room'], s['entry'], s['exit']) for s in way[:9]] == [
+        (0, 0x6d, 'cave', 'recorder'), (0, 0x37, 'recorder', 'E'), (0, 0x38, 'W', 'N'), (0, 0x28, 'S', 'W'),
+        (0, 0x27, 'E', 'N'), (0, 0x17, 'S', 'N'), (0, 0x07, 'S', 'W'), (0, 0x06, 'E', 'W'), (0, 0x05, 'E', 'cave')]
+    assert [f"{s['room']:02x}{'c' if s['in_cave'] else ''}" for s in way[9:]] == (
+        '76 66 56 55 60c 14 15 16 06 05 70c 63 62 61 75c 20 10 4fc 10 20 75c 61 51 41 31 30 67c 04 03 77c 52 42 32'.split())
+    snipped = {(0, 0x48), (0, 0x47), (9, 0x26), (9, 0x27), (9, 0x17), (9, 0x07), (9, 0x00)}
+    assert not snipped & {(s['level'], s['room']) for s in steps[tail[0]['index']:]}
+    assert not [s for s in steps if s['waypoint'] == 'ring'] and 'ring-07' not in {s['stretch'] for s in steps}
+    patra = [s for s in steps if (s['level'], s['room']) == (9, 0x16)]
+    assert [(s['entry'], s['exit'], s['treasure'], s['clear'], s['specialist']) for s in patra] == [
+        ('W', 'N', None, False, 'patra')]
+    for route, ring in (('d2first', 1), ('d3first', 0)):
+        assert sum(s['waypoint'] == 'ring' for s in native.route_steps(route)) == ring, route
+    ledger = _route_ledger()
+    clip_way = ledger.route()
+    rooms, raw = native.game_rooms('d3first'), ledger.raw_rooms()
+    ahead = ledger.walls_ahead(clip_way, rooms, raw)
+    at = {(s['level'], s['room'], s['entry']): s['index'] for s in clip_way if s['index'] >= tail[0]['index']}
+    floors = ledger.room_floors()
+    assert floors[(9, 0x16, False)] == ahead[at[(9, 0x16, 'W')]] == 4, "Patra 1's floor is the walls left after him"
+    # The reserve covers every wall still ahead: on the step that sets one it is the walls from that step on (the
+    # entrance block's 4 at 9:0x76 is d2first's too, in two rooms where nothing is fought).
+    from_here = {s['index']: ahead[before['index']] for before, s in zip(clip_way, clip_way[1:])}
+    reserves = [(s['level'], s['room'], s['bomb_reserve'], from_here[s['index']]) for s in clip_way
+                if s['index'] >= tail[0]['index'] and s['bomb_reserve'] is not None]
+    assert reserves == [(0, 0x6d, 6, 6), (9, 0x76, 4, 5), (9, 0x56, 5, 5), (9, 0x55, 4, 4), (9, 0x06, 4, 4),
+                        (9, 0x05, 3, 3), (9, 0x10, 2, 2), (9, 0x30, 1, 1), (9, 0x03, 0, 0)]
+    # The rule the list follows (the review of route65): the reserve in force (the last step's that set one) covers
+    # every wall from the step on wherever a step from 0x6d through Patra 1's room has monsters (game.yaml's,
+    # `Unknown_` objects aside), and from 9:0x06 on it is exactly those walls.
+    held, patra_at, after = None, at[(9, 0x16, 'W')], at[(9, 0x06, 'S')]
+    for s in clip_way:
+        held = s['bomb_reserve'] if s['bomb_reserve'] is not None else held
+        if s['index'] < tail[0]['index']:
+            continue
+        room = rooms[(s['level'], s['room'], s['in_cave'])]
+        monsters = any(not name.startswith('Unknown') for name in room['enemies'])
+        where = f"step {s['index']} {s['level']}:0x{s['room']:02x}"
+        if s['index'] <= patra_at and monsters:
+            assert held >= from_here[s['index']], f"{where}: reserve {held} below the walls ahead"
+        elif s['index'] >= after:
+            assert held == from_here[s['index']], f"{where}: the reserve is the walls ahead"
+    events = [e for e in ledger.bomb_events(clip_way, rooms, raw) if e[0] >= tail[0]['index']]
+    assert [(room, what, count, cheated) for _, room, what, count, cheated, _ in events] == [
+        ('0:0x05', 'cave rock wall', 6, 0), ('9:0x56', 'W wall', 5, 0), ('9:0x06', 'W wall', 4, 0),
+        ('9:0x20', 'N wall', 3, 0), ('9:0x31', 'W wall', 2, 0), ('9:0x04', 'W wall', 1, 0)]
+    keys = ledger.ledger_after(clip_way, ledger.key_events(clip_way, rooms))
+    assert [keys[at[door]] for door in ((9, 0x56, 'S'), (9, 0x14, 'cave'), (9, 0x16, 'W'), (9, 0x63, 'cave'))] == [
+        3, 2, 1, 0] and keys[clip_way[-1]['index']] == 0
 
 
 def test_d3first_the_bomb_reserve_through_dungeon_3():
@@ -129,9 +204,10 @@ def test_d3first_the_bomb_reserve_through_dungeon_3():
 def test_d3first_keeps_the_bag_through_dungeon_7_to_0x1b():
     """The lead, Nov 21 (round 34): d3first holds 8 bombs from Dungeon 7's entrance to 0x1b (the walls of 0x69, 0x19
     and 0x1a are its only bombs); 2 from 0x1b, 0 on Aquamentus.  0x1b's own step names no treasure rule since round
-    37: the route's `bomb_rules` floor (8, the owner's blanket rule; `zelda::game_map::BombRules`) wants its four
-    (round 34's `if_bombs_below: 2` would be the room's override, `treasure_below_rooms`).  d2first keeps 3 and
-    `if_bombs_below: 5` (its golden lists above); both routes' step counts are unchanged."""
+    37: the route's `bomb_rules` floor wants its four (`zelda::game_map::BombRules`): the blanket 8 until 2.0.3.0, then
+    the room's own 6 (`treasure_below_rooms`; the owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+.").
+    d2first keeps 3 and `if_bombs_below: 5` (its golden lists above); both routes' step counts are unchanged."""
+    assert _route_ledger().room_floors()[(7, 0x1b, False)] == 6
     for route, entrance, wanted in (('d3first', 8, None), ('d2first', 3, 'if_bombs_below: 5')):
         held, along = 0, []
         for step in native.route_steps(route):
@@ -143,7 +219,7 @@ def test_d3first_keeps_the_bag_through_dungeon_7_to_0x1b():
                          (0x1a, entrance), (0x1b, 2), (0x1c, 2), (0x0c, 2), (0x0d, 2), (0x29, 2), (0x2a, 0),
                          (0x2b, 0)], route
         assert [s['treasure'] for s in native.route_steps(route) if (s['level'], s['room']) == (7, 0x1b)] == [wanted]
-    assert [len(native.route_steps(r)) for r in ('d2first', 'd3first')] == [354, 292]
+    assert [len(native.route_steps(r)) for r in ('d2first', 'd3first')] == [354, 275]
 
 
 def test_d3first_fights_moldorm_and_takes_0x56s_key():
@@ -158,7 +234,7 @@ def test_d3first_fights_moldorm_and_takes_0x56s_key():
             ('moldorm', 'S', 'N', wanted[0]), ('like-like', 'S', 'W', wanted[1])], route
     game = native.game_rooms()
     assert game[(2, 0x3e, False)]['treasure'] == game[(9, 0x56, False)]['treasure'] == 'key'
-    assert [s['index'] for s in native.route_steps('d3first') if (s['level'], s['room']) in rooms] == [100, 246]
+    assert [s['index'] for s in native.route_steps('d3first') if (s['level'], s['room']) in rooms] == [100, 240]
 
 
 def test_rooms_visited_more_than_once_have_later_visit_names():
@@ -172,7 +248,7 @@ def test_rooms_visited_more_than_once_have_later_visit_names():
         '0_50e_v2', '0_51e_v2', '0_52e_v2', '0_53e_v2', '0_54e_v2', '0_55n_v2', '0_59w_v2', '0_5aw_v2', '0_5bw_v2',
         '0_5cw_v2', '0_5dw_v2', '0_64e_v2', '0_6dn_v2', '1_73s_v2', '5_07cave_v2', '9_75cave_v2']
     assert later['d3first'] == [
-        'd3first_0_28s_v2', 'd3first_0_37c_v2', 'd3first_0_38s_v2', 'd3first_0_38w_v2', 'd3first_0_48w_v2',
+        'd3first_0_28s_v2', 'd3first_0_37c_v2', 'd3first_0_38w_v2',
         'd3first_0_4cn_v2', 'd3first_0_4dw_v2', 'd3first_0_55n_v2', 'd3first_1_73s_v2', 'd3first_5_07cave_v2',
         'd3first_9_75cave_v2']
 
@@ -490,3 +566,15 @@ def test_bad_names_raise_config_error():
         native.route_steps('no-such-route')
     with pytest.raises(ValueError):
         native.specialist_for('(1; 0x44)')
+
+
+def test_d3first_crosses_the_wizzrobes_without_carriers():
+    """2.0.3.0 (the owner, Dec 4, 6:0x2c: "mostly it's a quick left then up to get to the next room"): d3first's
+    Wizzrobe crossing (E -> N) says ``carriers: false``, so no Red Wizzrobe is a bomb-carrier target there and its
+    goals expect none; the other carrier opt-outs are 3:0x69's two steps."""
+    steps = native.route_steps('d3first')
+    wizzrobes = [s for s in steps if (s['level'], s['room'], s['in_cave']) == (6, 0x2c, False)]
+    assert [(s['entry'], s['exit'], s['carriers']) for s in wizzrobes] == [('E', 'N', False)]
+    assert 'carriers' not in wizzrobes[0]['goals']
+    assert sorted((s['level'], s['room'], s['entry']) for s in steps if not s['carriers']) == [
+        (3, 0x69, 'N'), (3, 0x69, 'cave'), (6, 0x2c, 'E')]

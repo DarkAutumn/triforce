@@ -15,6 +15,9 @@ items: {bombs: free, food: true}           # The owner, Nov 11: bombs as a weapo
 clips: {enabled: true, off_share: 0}      # round 26: 7:0x1a's block clip to the stairs; clips only (the owner, Nov 18): no episode with CLIP masked
 curriculum:                              # trajectories/goriya (Go-Explore paths per start state)
   enabled: true                           # round 45: d3first's walked doors tracked too (Tracks45)
+  # 2.0.3.0 (Stage78): d3first's 7x49 from S has no track any more: its one track started with four kills banked
+  # (`d3first_7_49s_0~k4`), which 2.0.3.0's snapshot leaves out (staged kills off, question 27; goriya@d3first).
+  untracked: ['d3first_7_49s_[0-9]']
 # Round 27 (round26.md §17): Dungeon 2's two rooms had 6 of 15 seed states (40% of the resets) before Dungeon 7 joined
 # and 6 of 54 (11%) after.  Resets start from handoffs harvested from chains (triforce/states/harvested/goriya, not
 # in git), at the hearts and bombs the chain brings.  Round 30 (round30.md): beside Dungeon 2's 566 (`eval-chain
