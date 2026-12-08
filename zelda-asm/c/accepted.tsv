@@ -623,3 +623,11 @@ Submenu_UpdateAndDrawMeters	domain	SubmenuState <= (CurLevel == Level_Overworld 
 Submenu_CueAttrs2	branch	Submenu_CueAttrs2+2	always taken: BNE right after LDA #$4A (the asm's comment: always taken)
 Submenu_CueBlankBottomRow	branch	Submenu_CueBlankBottomRow+2	always taken: BNE right after LDA #$4C (the asm's comment: always taken)
 Submenu_CueTriforceText	branch	Submenu_CueTriforceText+2	always taken: BNE right after LDA #$5C (the asm's comment: always taken)
+Submenu_DrawItems	branch	Submenu_DrawItems+12	always taken: BEQ @DrawOtherItems right after a BNE on the same CPX #$1C that was not taken (the asm's comment: neither boomerang)
+Submenu_UpdateSelection	branch	Submenu_UpdateSelection+17	always taken: BEQ @AfterSelectedItem right after a BNE on the same CPX #$1C that was not taken
+Inv_FindAndSelectOccupiedSlot_CheckLetter	branch	Inv_FindAndSelectOccupiedSlot_CheckLetter+9	always taken: BNE right after LDY #$07 (the asm's comment: always taken)
+Inv_FindAndSelectOccupiedSlot_CheckLetter	branch	Inv_FindAndSelectOccupiedSlot_CheckLetter+18	always taken: BNE right after LDY #$07
+submenu-items.c	mutant	bank5/submenu-items.c: `#define ItemSlot_FiveRupees 0x1C`: 0x1C -> 0x1B	equivalent in the game: the mutant's boomerang search tests one more slot before it stops, $1C (InvFiveRupees, never written: Variables.inc), which is always 0, so it finds the same boomerang or none
+submenu-items.c	mutant	bank5/submenu-items.c: `#define CursorFlashBit 0x08`: 0x08 -> 0x09	equivalent: bit 0 of FrameCounter is shifted out by the >> 3 that follows (the asm's AND #$08 / LSR x3)
+submenu-items.c	mutant	bank5/submenu-items.c: `Tune1Request >>= 1;`: 1 -> 2	equivalent: Tune1Request is 1 there (set just before; Inv_FindAndSelectOccupiedSlot does not write it), and 1 >> 1 = 1 >> 2 = 0
+submenu-items.c	mutant	bank5/submenu-items.c: `if (input_dir == Dir_None || input_dir >= Dir_Down) {`: >= -> >	differs only for a change to down alone (4) whose search changes the selection or with Tune1Request nonzero at entry: the mutant writes the tune and cancels it unless the selection moved. In the submenu the selected slot is always held (StatusBar_DrawItemsAndEnsureSelection reselects an empty one every play frame, nothing in the submenu empties one), so a search that does not step keeps it, and Audio_Drive clears Tune1Request every frame
