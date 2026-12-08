@@ -131,8 +131,8 @@ def main():
         for k, (seed, path) in enumerate(todo):
             f = fight(path)
             jobs.progress(k + 1, len(todo), 'fights', label=set_name)
-            if f is None:
-                continue
+            if f is None or not f['rows']:
+                continue        # no fight of his in it (an episode of 9x32), or none with him invisible
             s = summary(f['rows'])
             per_fight.append({'seed': seed, 'replay': path.name, 'hits': f['hits'], 'corrections': f['corrections'],
                               'jumps': f['jumps'], **s})
