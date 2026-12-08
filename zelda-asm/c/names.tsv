@@ -253,3 +253,6 @@ Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	A	addr_lo
 Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	Y	attrs_last
 Door_LayOut_LoopDoors	X	door_index
 Door_LayOut_LoopHalves	X	door_index
+Warp_CheckUnderLink	X	link_index
+Warp_StartStairsMode	A	next_mode
+Warp_HandleOW	A	tile
