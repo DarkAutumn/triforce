@@ -14,13 +14,21 @@ console's own frame rate.
 """
 
 import argparse
+import array
 import dataclasses
+import datetime
+import gc
+import heapq
 import json
+import os
 import re
+import sys
 import time
 from typing import Callable, Optional
 
-from PySide6.QtCore import QRect, Qt, QTimer
+import numpy as np
+from PySide6 import __version__ as PYSIDE_VERSION
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer, qVersion
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontDatabase, QImage, QPainter, QPalette, QPen
 from PySide6.QtWidgets import QApplication, QGridLayout, QLayout, QMainWindow, QWidget
 
@@ -31,9 +39,19 @@ FPS_STEP = 10               # +/- change the frame-rate cap by this much
 MIN_FPS = 10
 STRIP_HEIGHT = 22
 SPACING = 4
-TICK_MS = 16
+# The window's tick.  A cell plays at the NES's 60.0988 frames a second on its own clock; a tick on another clock
+# (16 ms was 62.5 a second) doubled one frame and skipped another every 0.42 s, on every display (--perf-log;
+# docs/architecture.md "Watching").  So the window looks for the heard cell's new frame every TICK_MS and shows it at
+# once.  The other cells' new frames are shown together every BATCH_MS, in one repaint, as before: a repaint for
+# each cell as its frame came out cost the heard cell more than it gained, and taking theirs with the heard cell's
+# showed a cell whose frames came out just after the heard one's every other frame late.
+TICK_MS = 1
+BATCH_MS = 16
 FPS_WINDOW = 2.0            # seconds per on-screen frame-rate reading (window title)
 BENCHMARK_SETTLE = 10.0     # seconds between every cell playing and the start of a --benchmark measurement
+PERF_DOUBLED = 1.5          # --perf-log: a frame up this many frame periods or longer was doubled (the next came late)
+PERF_WORST = 10             # --perf-log: the longest gaps the summary lists
+PERF_FLUSH = 1.0            # --perf-log: seconds between writes to the file
 
 BG = '#0e1116'
 STRIP = '#161a22'
@@ -46,7 +64,8 @@ HEARD_WIDTH = 3
 OUTCOME_STYLE = {'milestone': ('MILESTONE', '#3d8bff'), 'death': ('DIED', '#ff4d5e'), 'stuck': ('STUCK', '#f2c14e'),
                  'exit-wrong': ('LEFT ROUTE', '#f2c14e'), 'missed': ('MISSED', '#f2c14e'),
                  'retreat-limit': ('RETREATS', '#f2c14e'),
-                 'error': ('ERROR', '#a95cf0'), 'crash': ('CRASH', '#a95cf0')}
+                 'error': ('ERROR', '#a95cf0'), 'crash': ('CRASH', '#a95cf0'),
+                 'unknown': ('DONE', '#3d8bff')}   # a replay whose ending isn't recorded (a person's play, a clip)
 OTHER_COLOR = '#f2c14e'
 CLIPS_COLOR = '#d9b8ff'     # the strip's word on a run played without clips (lavender: not an outcome colour)
 SOURCE_KEYS = {Qt.Key.Key_B: 'best', Qt.Key.Key_W: 'success', Qt.Key.Key_K: 'stuck', Qt.Key.Key_D: 'died',
@@ -257,7 +276,8 @@ def title_text(stats: dict, fps: Optional[float], cap: float, paused: bool, soun
 
 class CellView(QWidget):
     """One cell: a replay's picture at an integer scale with a status strip underneath, and a yellow frame while
-    it is the cell that is heard.  A click calls ``clicked()``."""
+    it is the cell that is heard.  A click calls ``clicked()``.  ``perf``: the ``PerfLog`` told of every paint of a
+    picture (the watched cell's)."""
 
     def __init__(self, scale: int, clicked: Optional[Callable[[], None]] = None):
         super().__init__()
@@ -269,7 +289,7 @@ class CellView(QWidget):
         self.frame_no = 0
         self.painted = 0        # frames this cell has shown (for the frame rate)
         self.image: Optional[QImage] = None
-        self._pixels = None
+        self.perf: Optional['PerfLog'] = None
 
     def set_scale(self, scale: int):
         """Shows the picture at another integer scale."""
@@ -279,13 +299,14 @@ class CellView(QWidget):
 
     def clear(self):
         """Drops the picture (the cell's next replay is loading); a later frame shows again."""
-        self.image = self._pixels = None
+        self.image = None
         self.update()
 
     def set_frame(self, number: int, pixels):
-        """Shows a FRAME_SHAPE uint8 RGB frame."""
-        self._pixels = pixels           # QImage borrows this buffer
-        self.image = QImage(pixels.data, FRAME_WIDTH, FRAME_HEIGHT, FRAME_WIDTH * 3, QImage.Format.Format_RGB888)
+        """Shows a FRAME_SHAPE uint8 RGB frame (copied, as 32-bit RGB: drawn scaled it paints in about half the time
+        RGB888 took, which matters for a grid repainting all its cells at once)."""
+        self.image = QImage(pixels.data, FRAME_WIDTH, FRAME_HEIGHT, FRAME_WIDTH * 3,
+                            QImage.Format.Format_RGB888).convertToFormat(QImage.Format.Format_RGB32)
         self.frame_no = number
         self.update()
 
@@ -299,6 +320,8 @@ class CellView(QWidget):
             super().mousePressEvent(event)
 
     def paintEvent(self, _event):  # pylint: disable=invalid-name
+        perf = self.perf if self.image is not None else None
+        started = perf.clock() if perf is not None else 0.0
         painter = QPainter(self)
         game = QRect(0, 0, FRAME_WIDTH * self.scale, FRAME_HEIGHT * self.scale)
         painter.fillRect(self.rect(), QColor(BG))
@@ -348,6 +371,9 @@ class CellView(QWidget):
             painter.setPen(pen)
             inset = HEARD_WIDTH // 2
             painter.drawRect(self.rect().adjusted(inset, inset, -inset - 1, -inset - 1))
+        if perf is not None:
+            painter.end()
+            perf.painted(self.frame_no, started)
 
     def _paint_thoughts(self, painter: QPainter, game: QRect):
         """The thoughts overlay: its lines on a dark band over the bottom of the picture, each cut to the width."""
@@ -405,6 +431,273 @@ class Benchmark:
                 'tick_ms_p95': round(gaps[int(0.95 * (len(gaps) - 1))], 1), 'tick_ms_max': round(gaps[-1], 1)}
 
 
+def _load() -> Optional[list]:
+    """The machine's load averages over 1, 5 and 15 minutes (None where the system has none)."""
+    try:
+        return [round(load, 2) for load in os.getloadavg()]
+    except OSError:
+        return None
+
+
+def _spread(values) -> Optional[dict]:
+    """The least, the median, the 90th and 99th percentiles and the most of ``values`` (milliseconds), or None for
+    none."""
+    if len(values) == 0:
+        return None
+    p50, p90, p99 = np.percentile(np.asarray(values, dtype=np.float64), (50, 90, 99))
+    return {'min': round(float(min(values)), 3), 'p50': round(float(p50), 3), 'p90': round(float(p90), 3),
+            'p99': round(float(p99), 3), 'max': round(float(max(values)), 3)}
+
+
+class PerfLog:
+    """``--perf-log FILE``: how the frames of the watched cell (the one heard; a click moves it) reach the screen,
+    to find stutters.  JSON lines: first ``start`` (the command, the platform and its screens' refresh rates, the
+    tick, the cap, the machine's load), then one line per frame the cell shows (a paint with a frame it had not
+    shown; a repaint of the same frame is no line), then ``summary``.  A frame's line:
+
+    - ``t``: seconds since the log started, when the paint began; ``frame``: the cell's frame counter (every frame
+      its replays played, shown or not).
+    - ``gap_ms``: since the last frame shown began, i.e. how long that one was up; ``stepped``: frames played since
+      it (1 is right; 2 or more: the ones between were never shown).  Both None after a break.
+    - ``ticks``: the window's ticks since the last frame shown, ``tick_ms`` the longest gap between two of them.
+    - ``fetched``: new frames the tick that took this one found (2 or more: frames went by between two ticks);
+      ``copy_ms``: that tick's copy of the frame into a picture; ``wait_ms``: from that copy to the paint (Qt's
+      paint scheduling; on a compositor that paces it, the wait for its frame callback).  None when the paint took
+      a frame no tick logged.
+    - ``paint_ms``: the cell's paint; ``present_ms``: from its start to the end of the window's repaint (the other
+      cells painted with it, and the picture handed to the window system); None for a repaint outside one.
+    - ``step_ms``, ``render_ms``, ``sound_ms``: the grid's own timing of the frame (``ReplayGrid.timings``): running
+      it on the emulator with its sound, its picture and publishing, and the sound queued for the device after it
+      (None while the cell is not heard); None from a grid without them.
+    - ``gc_ms``: Python's garbage collections since the last line (any thread's: they hold every thread up).
+
+    ``break`` lines (``reason``: start, end, wait, crash, pause, resume, cap, heard, remake) cut the timing: from
+    an end, wait or crash to the next start the cell rests (its result is up, the next replay loads) and its
+    frames count for nothing.  The summary: frames ``shown``; of the timed ones ``played`` (stepped), ``skipped``
+    (never shown) in ``skips`` jumps and ``doubled`` (up ``PERF_DOUBLED`` frame periods or longer: the next came
+    late), also per minute; the spread of the gaps, ticks, copies, waits, paints, presents and of the grid's steps,
+    renders and sound queue over every frame played (``min``, ``p50``, ``p90``, ``p99``, ``max`` ms), the
+    ``PERF_WORST`` longest gaps with when they were, and the collections.  It also goes to stderr in one line.
+    A frame's line is written at the tick after its paint, when the grid's timing of it is in."""
+    # pylint: disable=too-many-instance-attributes
+
+    BREAKS = {'start': False, 'end': True, 'wait': True, 'crash': True}     # status event -> the cell rests after it
+    TIMINGS_KEPT = 1024                     # the grid's timings of frames not shown yet, at most
+
+    def __init__(self, path, cell: int, cap: float, clock: Callable[[], float] = time.perf_counter):
+        self.path = str(path)
+        self.cell = cell
+        self.cap = cap
+        self.clock = clock
+        self.origin = clock()
+        self._file = open(self.path, 'w', encoding='utf-8')     # pylint: disable=consider-using-with
+        self._flushed = self.origin
+        self._resting = False               # an end, wait or crash came and no start since
+        self._last_tick: Optional[float] = None
+        self._ticks = 0                     # ticks since the last frame shown
+        self._tick_max = 0.0                # the longest gap between two of them (ms)
+        self._fetch: Optional[tuple] = None     # the latest frame a tick took: (counter, new frames, copy ms, when)
+        self._painted: Optional[int] = None     # the frame the cell's picture shows: painting it again is a repaint
+        self._shown: Optional[tuple] = None     # the timing base, the last frame shown: (counter, when); None after a
+        #                                         break until a frame a tick took is shown
+        self._pending: Optional[dict] = None    # the last frame shown's line, until the next tick writes it
+        self._painted_at = 0.0              # when its paint began
+        self._timings: dict = {}            # the grid's timing of frames not shown yet: counter -> (step, render, sound)
+        self._gc_started: Optional[float] = None
+        self._gc_ms = 0.0                   # collections since the last line (ms)
+        self._gc_generations = [0, 0, 0]    # collections by generation
+        self._gc_slowest: list = []         # a heap of the PERF_WORST longest collections: (ms, t, generation)
+        self.shown = self.played = self.skipped = self.skips = self.doubled = self.repaints = self.breaks = 0
+        self._spreads = {key: array.array('d') for key in ('gap_ms', 'tick_ms', 'copy_ms', 'wait_ms', 'paint_ms',
+                                                             'present_ms', 'step_ms', 'render_ms', 'sound_ms')}
+        self._collections = array.array('d')
+        self._worst: list = []              # a heap of the PERF_WORST longest gaps: (ms, t, frame, stepped)
+        self._closed = False
+        gc.callbacks.append(self._gc)
+
+    def start(self, **fields):
+        """The first line: the command, ``fields`` (the window's: platform, screens, tick, cells, ...) and the
+        machine."""
+        self._write({'event': 'start', 'time': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
+                     'argv': sys.argv, 'cell': self.cell, 'cap': self.cap, **fields,
+                     'session': os.environ.get('XDG_SESSION_TYPE'), 'desktop': os.environ.get('XDG_CURRENT_DESKTOP'),
+                     'qt': qVersion(), 'pyside': PYSIDE_VERSION, 'python': sys.version.split()[0],
+                     'cpus': os.cpu_count(), 'load': _load()})
+
+    def tick(self, timings=()):
+        """A window tick began.  ``timings``: the grid's timing of the watched cell's frames since the last tick,
+        as (frame counter, step ms, render ms, sound ms or None)."""
+        now = self.clock()
+        for frame, step, render, sound in timings:
+            self._timings[frame] = (step, render, sound)
+            self._spreads['step_ms'].append(step)
+            self._spreads['render_ms'].append(render)
+            if sound is not None:
+                self._spreads['sound_ms'].append(sound)
+        while len(self._timings) > self.TIMINGS_KEPT:     # nothing shown for a while (a minimised window)
+            del self._timings[next(iter(self._timings))]
+        self._finish()
+        if self._last_tick is not None:
+            gap = 1000 * (now - self._last_tick)
+            self._spreads['tick_ms'].append(gap)
+            self._tick_max = max(self._tick_max, gap)
+        self._last_tick = now
+        self._ticks += 1
+        if now - self._flushed >= PERF_FLUSH:
+            self._file.flush()
+            self._flushed = now
+
+    def status(self, event: Optional[str]):
+        """A status message for the watched cell: a start, end, wait or crash breaks the timing."""
+        if event in self.BREAKS:
+            self._resting = self.BREAKS[event]
+            self.cut(event)
+
+    def cut(self, reason: str, restart: bool = False):
+        """Breaks the timing: the next frame shown starts afresh.  ``restart``: the frame numbers are another
+        cell's or grid's from now on (the heard cell moved, the grid was remade)."""
+        self._finish()
+        self._shown = self._fetch = self._last_tick = None
+        if restart:
+            self._painted = None
+            self._timings.clear()
+        self._ticks, self._tick_max = 0, 0.0
+        self.breaks += 1
+        self._write({'event': 'break', 't': round(self.clock() - self.origin, 4), 'reason': reason})
+
+    def watch(self, cell: int):
+        """Watches ``cell`` from now on."""
+        if cell != self.cell:
+            self.cell, self._resting = cell, False
+            self.cut('heard', restart=True)
+
+    def fetched(self, counter: int, new: int, started: float):
+        """A tick took frame ``counter``, ``new`` frames after the one before, copying it from ``started`` on."""
+        now = self.clock()
+        self._fetch = (counter, new, 1000 * (now - started), now)
+
+    def painted(self, counter: int, started: float):
+        """The watched cell painted frame ``counter`` from ``started`` until now."""
+        now = self.clock()
+        if counter == self._painted:
+            self.repaints += 1
+            return
+        self._finish()
+        t = round(started - self.origin, 4)
+        gap = stepped = None
+        if self._shown is not None:
+            gap, stepped = 1000 * (started - self._shown[1]), counter - self._shown[0]
+            self._account(gap, stepped, t, counter)
+        fetch = self._fetch if self._fetch is not None and self._fetch[0] == counter else None
+        wait = None if fetch is None else 1000 * (started - fetch[3])
+        paint = 1000 * (now - started)
+        self._spreads['paint_ms'].append(paint)
+        if fetch is not None:
+            self._spreads['copy_ms'].append(fetch[2])
+            self._spreads['wait_ms'].append(wait)
+        self.shown += 1
+        self._pending = {'t': t, 'frame': counter, 'gap_ms': None if gap is None else round(gap, 3),
+                         'stepped': stepped, 'ticks': self._ticks, 'tick_ms': round(self._tick_max, 3),
+                         'fetched': None if fetch is None else fetch[1],
+                         'copy_ms': None if fetch is None else round(fetch[2], 3),
+                         'wait_ms': None if wait is None else round(wait, 3), 'paint_ms': round(paint, 3),
+                         'present_ms': None, 'step_ms': None, 'render_ms': None, 'sound_ms': None,
+                         'gc_ms': round(self._gc_ms, 3)}
+        self._painted_at = started
+        self._painted = counter
+        # A frame no tick took since the break (the picture from before it) is no timing base.
+        self._shown = None if self._resting or fetch is None else (counter, started)
+        self._ticks, self._tick_max, self._gc_ms = 0, 0.0, 0.0
+
+    def presented(self):
+        """The window finished a repaint (its cells painted, the picture handed to the window system)."""
+        if self._pending is not None and self._pending['present_ms'] is None:
+            present = 1000 * (self.clock() - self._painted_at)
+            self._pending['present_ms'] = round(present, 3)
+            self._spreads['present_ms'].append(present)
+
+    def _finish(self):
+        """Writes the last frame shown's line, with the grid's timing of that frame if it came."""
+        line, self._pending = self._pending, None
+        if line is None:
+            return
+        timing = self._timings.get(line['frame'])
+        for frame in [frame for frame in self._timings if frame <= line['frame']]:
+            del self._timings[frame]
+        if timing is not None:
+            line['step_ms'], line['render_ms'] = round(timing[0], 3), round(timing[1], 3)
+            line['sound_ms'] = None if timing[2] is None else round(timing[2], 3)
+        self._write(line)
+
+    def _account(self, gap: float, stepped: int, t: float, counter: int):
+        self.played += stepped
+        if stepped > 1:
+            self.skips += 1
+            self.skipped += stepped - 1
+        if self.cap > 0 and gap >= PERF_DOUBLED * 1000 / self.cap:
+            self.doubled += 1
+        self._spreads['gap_ms'].append(gap)
+        entry = (round(gap, 3), t, counter, stepped)
+        if len(self._worst) < PERF_WORST:
+            heapq.heappush(self._worst, entry)
+        else:
+            heapq.heappushpop(self._worst, entry)
+
+    def _gc(self, phase: str, info: dict):
+        if phase == 'start':
+            self._gc_started = self.clock()
+        elif self._gc_started is not None:
+            pause = 1000 * (self.clock() - self._gc_started)
+            self._gc_started = None
+            self._gc_ms += pause
+            self._collections.append(pause)
+            generation = info.get('generation', 0)
+            self._gc_generations[generation] += 1
+            entry = (round(pause, 3), round(self.clock() - self.origin, 4), generation)
+            if len(self._gc_slowest) < PERF_WORST:
+                heapq.heappush(self._gc_slowest, entry)
+            else:
+                heapq.heappushpop(self._gc_slowest, entry)
+
+    def summary(self, **fields) -> dict:
+        """The summary line (``fields``: the window's, at the end)."""
+        minutes = sum(self._spreads['gap_ms']) / 60000
+        rate = (lambda count: round(count / minutes, 2)) if minutes > 0 else (lambda count: None)
+        worst = sorted(self._worst, reverse=True)
+        return {'event': 'summary', 'seconds': round(self.clock() - self.origin, 1), 'timed_seconds':
+                round(60 * minutes, 1), 'shown': self.shown, 'played': self.played, 'skipped': self.skipped,
+                'skips': self.skips, 'doubled': self.doubled,
+                'per_minute': {'skips': rate(self.skips), 'skipped': rate(self.skipped), 'doubled': rate(self.doubled)},
+                'repaints': self.repaints, 'breaks': self.breaks,
+                'worst': [{'t': t, 'gap_ms': gap, 'frame': frame, 'stepped': stepped}
+                          for gap, t, frame, stepped in worst],
+                **{key: _spread(values) for key, values in self._spreads.items()},
+                'gc': {'count': len(self._collections), 'total_ms': round(sum(self._collections), 1),
+                       'by_generation': self._gc_generations,
+                       'slowest': [{'t': t, 'ms': pause, 'generation': generation}
+                                   for pause, t, generation in sorted(self._gc_slowest, reverse=True)]},
+                **fields, 'load': _load()}
+
+    def close(self, **fields) -> Optional[dict]:
+        """Writes the summary (``fields``: the window's), closes the file and says it on stderr (once)."""
+        if self._closed:
+            return None
+        self._closed = True
+        gc.callbacks.remove(self._gc)
+        self._finish()
+        summary = self.summary(**fields)
+        self._write(summary)
+        self._file.close()
+        worst = f"{summary['worst'][0]['gap_ms']} ms" if summary['worst'] else 'none'
+        print(f"perf log {self.path}: {summary['shown']} frames shown in {summary['seconds']} s, "
+              f"{summary['skipped']} skipped in {summary['skips']} skips, {summary['doubled']} doubled, "
+              f"worst gap {worst}", file=sys.stderr)
+        return summary
+
+    def _write(self, line: dict):
+        self._file.write(json.dumps(line, separators=(',', ':')) + '\n')
+
+
 class Window(QMainWindow):
     """The cells of a ReplayGrid-like object (start / frame / poll_status / stats / select / skip / set_fps /
     set_paused / set_sound / frame_counters / emulated_frames / stop, ``fps``, ``source``; ``clips`` / ``set_clips``
@@ -419,12 +712,20 @@ class Window(QMainWindow):
     off / on; m music, e sound effects, h the low-hearts beep off / on (``mix``: ``grid.set_mix``, at once); u uncap
     / cap at the NES rate; + and - the cap in FPS_STEP steps (capped only); p pause; c the run-time clips switch off
     / on (``grid.set_clips``: new runs, and a live cell's run from its next decision; not for files).
-    ``add_menus`` puts the same, and what has no key, into a menu bar."""
-    # pylint: disable=too-many-instance-attributes
+    ``add_menus`` puts the same, and what has no key, into a menu bar.
+
+    Every TICK_MS it applies the status messages and shows the heard cell's new frame (while the cells are
+    capped); the other cells' new frames every ``batch_ms`` (BATCH_MS), all at once (TICK_MS's comment says why).
+    ``batch_ms`` 0: every tick shows every cell's new frame (``create-video.py``, which ticks once a film frame).
+
+    ``perf_log``: a file for ``PerfLog``, the timing of every frame the heard cell shows (``--perf-log``), with the
+    grid's own timing of that cell's frames when it has it (``set_timing`` / ``timings``: ``ReplayGrid``)."""
+    # pylint: disable=too-many-instance-attributes, too-many-public-methods
 
     def __init__(self, grid, cols: int, rows: int, scale: int, benchmark: Optional[float] = None,
-                 sound: bool = True, heard: int = 0, mix: Mix = Mix()):
+                 sound: bool = True, heard: int = 0, mix: Mix = Mix(), perf_log=None, batch_ms: float = BATCH_MS):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
+        self.perf: Optional[PerfLog] = None     # first: ``event`` reads it
         super().__init__()
         self.grid = grid
         self.clock = time.monotonic
@@ -445,6 +746,11 @@ class Window(QMainWindow):
         self.benchmark = Benchmark(benchmark) if benchmark else None
         self.benchmark_result: Optional[dict] = None
         self._shut_down = False
+        self.batch_ms = batch_ms
+        self._batch_due = 0.0               # when the other cells' new frames are next taken (``clock``)
+        if perf_log is not None:
+            self.perf = PerfLog(perf_log, heard, self.cap)
+            self.views[heard].perf = self.perf
 
         central = QWidget()
         palette = central.palette()
@@ -468,6 +774,11 @@ class Window(QMainWindow):
     def start(self):
         self.grid.start()
         self.timer.start()
+        if self.perf is not None:
+            app = QApplication.instance()
+            self.perf.start(platform=app.platformName(), tick_ms=TICK_MS, cells=len(self.views), scale=self.scale,
+                            sound=self.sound, screens=[{'name': screen.name(), 'refresh_hz': screen.refreshRate()}
+                                                       for screen in app.screens()])
 
     def now(self) -> float:
         """The window's clock minus every pause (frozen while paused)."""
@@ -487,6 +798,8 @@ class Window(QMainWindow):
             self._paused_at = None
             self._restart_rate()
         self.grid.set_paused(on)
+        if self.perf is not None:
+            self.perf.cut('pause' if on else 'resume')
         self.update_title()
 
     def _restart_rate(self):
@@ -500,12 +813,15 @@ class Window(QMainWindow):
         self.grid.set_fps(cap)
         self.fps = None
         self._restart_rate()
+        if self.perf is not None:
+            self.perf.cap = cap
+            self.perf.cut('cap')
         self._apply_sound()
 
     def _apply_sound(self):
         """Tells the grid which cell to play the sound of (none while sound is off or the cells don't play at the
         console's rate) and which parts of it, frames that cell while it sounds (a lone cell needs no frame), and
-        says so in the title."""
+        says so in the title.  The perf log follows the heard cell."""
         audible = self.sound and self.cap == NES_FPS
         self.grid.set_mix(self.mix)
         self.grid.set_sound(self.heard if audible else None)
@@ -513,6 +829,12 @@ class Window(QMainWindow):
             if view.heard != (audible and len(self.views) > 1 and cell == self.heard):
                 view.heard = not view.heard
                 view.update()
+            if self.perf is not None:
+                view.perf = self.perf if cell == self.heard else None
+        if self.perf is not None:
+            self.perf.watch(self.heard)
+            if hasattr(self.grid, 'set_timing'):
+                self.grid.set_timing(self.heard)
         self.update_title()
 
     def hear(self, cell: int):
@@ -615,6 +937,8 @@ class Window(QMainWindow):
             self.grid.set_paused(True)
         self.fps = None
         self._restart_rate()
+        if self.perf is not None:
+            self.perf.cut('remake', restart=True)
         self._apply_sound()
         self.grid.start()
 
@@ -701,20 +1025,30 @@ class Window(QMainWindow):
             sync()
 
     def tick(self):
-        """Applies status messages, then shows any new frames.  Does nothing while paused."""
+        """Applies status messages, then shows the heard cell's new frame and, once every ``batch_ms``, the other
+        cells' (class doc).  Does nothing while paused."""
         if self._shut_down or self.paused:
             return
+        perf = self.perf
+        if perf is not None:
+            perf.tick(self.grid.timings(perf.cell) if hasattr(self.grid, 'timings') else ())
         for message in self.grid.poll_status():
             view = self.views[message['cell']]
             view.state.apply(message)
             if message.get('event') in ('wait', 'start', 'crash'):
                 view.clear()            # the last replay's picture goes; the next one's frames follow
             view.update()
-        for cell, view in enumerate(self.views):
-            latest = self.grid.frame(cell, view.frame_no)
-            if latest is not None and not view.state.waiting:
-                view.set_frame(*latest)
-                view.painted += 1
+            if perf is not None and message['cell'] == perf.cell:
+                perf.status(message.get('event'))
+        clock = self.clock()
+        if self.cap > 0:                # uncapped, the heard cell is no faster than the screen
+            self._show(self.heard)
+        if self.batch_ms <= 0 or clock >= self._batch_due:
+            for cell in range(len(self.views)):
+                self._show(cell)
+            self._batch_due += self.batch_ms / 1000
+            if self._batch_due <= clock:        # the first batch, or the window fell behind: start afresh
+                self._batch_due = clock + self.batch_ms / 1000
         now = self.now()
         if now - self._rate_since >= FPS_WINDOW:
             # The median of the cells' frame rates; a cell that showed nothing (a result, a wait) is out.
@@ -731,6 +1065,19 @@ class Window(QMainWindow):
                 print(json.dumps(self.benchmark_result), flush=True)
                 QTimer.singleShot(0, QApplication.instance().quit)
 
+    def _show(self, cell: int):
+        """Shows ``cell``'s new frame if it has one (and is not waiting for a replay)."""
+        view, perf = self.views[cell], self.perf
+        started = perf.clock() if perf is not None and cell == perf.cell else None
+        latest = self.grid.frame(cell, view.frame_no)
+        if latest is None or view.state.waiting:
+            return
+        new = latest[0] - view.frame_no
+        view.set_frame(*latest)
+        view.painted += 1
+        if started is not None:
+            perf.fetched(latest[0], new, started)
+
     def update_title(self):
         stats = self.grid.stats()
         sound = sound_text(self.sound, self.cap, stats.get('sound_error'), self.mix)
@@ -744,7 +1091,17 @@ class Window(QMainWindow):
         self._shut_down = True
         self.timer.stop()
         self.grid.stop()
+        if self.perf is not None:
+            screen = self.screen()
+            self.perf.close(screen={'name': screen.name(), 'refresh_hz': screen.refreshRate()})
 
     def closeEvent(self, event):  # pylint: disable=invalid-name
         self.shutdown()
         super().closeEvent(event)
+
+    def event(self, event):
+        """Tells the perf log when a repaint of the window (an update request) is done."""
+        handled = super().event(event)
+        if self.perf is not None and event.type() == QEvent.Type.UpdateRequest:
+            self.perf.presented()
+        return handled

@@ -61,7 +61,7 @@ def test_arrival_targets_compare_room_numbers_and_reject_bad_text(tmp_path):
 def test_chain_file_with_a_repeated_seed_is_an_error(tmp_path):
     run = _run(0, [_room(0, '0x77')])
     with pytest.raises(yardstick.YardstickError, match='more than once'):
-        yardstick.chain_row('full', _chain(tmp_path, [run, run]))
+        yardstick.chain_row('game-start', _chain(tmp_path, [run, run]))
 
 
 def test_an_old_format_evaluation_is_an_error_naming_the_file():
@@ -73,14 +73,14 @@ def test_compare_prints_rows_present_on_one_side(tmp_path, capsys):
     row = {'act': 'argmax', 'success': [0.9, 0.85, 0.95], 'hearts_lost_per_visit': None, 'health_change': None,
            'frames_per_visit': None}
     base = {'specialists': [{'specialist': 'goriya', **row}, {'specialist': 'zol', **row}],
-            'chains': [{'segment': 'full', 'arrivals': [0.1, 0.05, 0.2], 'hearts_at_arrival': None}]}
+            'chains': [{'segment': 'game-start', 'arrivals': [0.1, 0.05, 0.2], 'hearts_at_arrival': None}]}
     new = {'specialists': [{'specialist': 'goriya', **row}], 'chains': []}
     for name, report in (('base.json', base), ('new.json', new)):
         (tmp_path / name).write_text(json.dumps(report))
     assert yardstick.main(['compare', str(tmp_path / 'base.json'), str(tmp_path / 'new.json')]) == 0
     out = capsys.readouterr().out
     assert '| zol | - | present | missing | missing |' in out
-    assert '| chain full | - | present | missing | missing |' in out
+    assert '| chain game-start | - | present | missing | missing |' in out
 
 
 def test_compare_refuses_rows_measured_in_different_act_modes(tmp_path, capsys):
@@ -216,8 +216,8 @@ def test_chain_row_counts_arrivals_hearts_and_where_the_others_end(tmp_path):
             _run(2, [_room(0, '0x77'), _room(2, '0x7e', outcome='death')]),
             _run(3, [_room(0, '0x77'), _room(2, '0x7e', outcome='death')]),
             _run(4, [_room(0, '0x77'), {**_room(0, '0x2c', outcome='timeout'), 'in_cave': True}])]
-    row = yardstick.chain_row('full', _chain(tmp_path, runs))
-    assert (row['segment'], row['target'], row['runs'], row['arrived']) == ('full', None, 5, 2)
+    row = yardstick.chain_row('game-start', _chain(tmp_path, runs))
+    assert (row['segment'], row['target'], row['runs'], row['arrived']) == ('game-start', None, 5, 2)
     assert row['arrivals'] == yardstick.wilson(2, 5)
     assert row['hearts_at_arrival'] == yardstick.mean_ci([4.0, 2.0])
     assert row['where_runs_end'] == [('2:0x7e death', 2), ('0:0x2c:cave timeout', 1)]
@@ -241,10 +241,10 @@ def test_hearts_at_arrival_are_the_health_before_the_triforce_refill():
 
 def test_chain_files_without_runs_or_with_several_routes_are_errors(tmp_path):
     with pytest.raises(yardstick.YardstickError, match='no chain runs'):
-        yardstick.chain_row('full', _chain(tmp_path, []))
+        yardstick.chain_row('game-start', _chain(tmp_path, []))
     other = {**_run(1, [_room(0, '0x77')]), 'route': 'other'}
     with pytest.raises(yardstick.YardstickError, match='several routes'):
-        yardstick.chain_row('full', _chain(tmp_path, [_run(0, [_room(0, '0x77')]), other]))
+        yardstick.chain_row('game-start', _chain(tmp_path, [_run(0, [_room(0, '0x77')]), other]))
 
 
 def test_a_chain_row_counts_the_cheated_items_up_to_the_arrival(tmp_path):

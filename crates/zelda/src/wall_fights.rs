@@ -9,8 +9,8 @@
 //! - **The visit's record** ([`WallBombStats`], the chain record's `wall_bomb_<field>`): when the wall's bomb went
 //!   down, what it caught, when the wall opened.
 //!
-//! The game's rules the two rest on (zelda-asm `src/bank7/bomb.asm`, `src/bank5/update-doors.asm`,
-//! `src/bank1/sword-bomb-arrow-collision.asm`):
+//! The game's rules the two rest on (zelda-asm `asm/bank7/bomb.asm`, `asm/bank5/update-doors.asm`,
+//! `asm/bank1/sword-bomb-arrow-collision.asm`):
 //! - a bomb's fuse is `$30` frames, its blast `$18`, its clouds `$0C` (asm:Bomb_StateTimes); only the blast hurts, `$40`
 //!   to every monster whose middle is under `$18` pixels from the bomb's on both axes
 //!   (asm:Bomb_CheckBombOrFireVsMonster), and nothing in it harms Link (asm:Bomb_Update);

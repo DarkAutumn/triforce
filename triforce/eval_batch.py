@@ -93,6 +93,26 @@ EXIT_INTERRUPTED = 130
 POLL_SECONDS = 0.2
 TERMINATE_SECONDS = 60
 
+# The scope, segment and chain file from the game start.  Outputs from before Dec 2026 (chain files
+# ``<TAG>-full.jsonl``, room-stats files, a landing's filed ``1000/full/``) name it ``full``: ``scope_name`` and
+# ``chain_file`` are the one reader of that name; nothing writes it.
+GAME_START = 'game-start'
+OLD_GAME_START = 'full'
+
+
+def scope_name(name: str) -> str:
+    """A scope, segment or chain file name as an output names it: an old output's ``full`` is ``game-start``."""
+    return GAME_START if name == OLD_GAME_START else name
+
+
+def chain_file(chains_dir, tag: str, file: str) -> Path:
+    """``<chains_dir>/<tag>-<file>.jsonl``; for the game start an old output's ``<tag>-full.jsonl`` where only it
+    exists."""
+    path = Path(chains_dir) / f'{tag}-{file}.jsonl'
+    old = Path(chains_dir) / f'{tag}-{OLD_GAME_START}.jsonl'
+    return old if file == GAME_START and not path.is_file() and old.is_file() else path
+
+
 # The chain segments (r56_chains.sh): name:start state ('start' = the game start).  Every segment plays on to the
 # route's end; its arrival is the first entry into the next segment's start room (TARGETS).  Round 26: `post-d5`
 # (the leg: the whirlwind, the shops, the pond) and `d7` (Dungeon 7 to its triforce).  Round 27: `post-d7` (the leg
@@ -103,7 +123,7 @@ TERMINATE_SECONDS = 60
 # 0x05) and `d9` (Dungeon 9, Ganon and Zelda: the end of the game, the route's end).  Round 31 (phase IX): Dungeon 1
 # leaves by its entrance and comes back in before its triforce, so `post-d1` starts at `0_37c_v2_0` (0:0x37 out of
 # the D1 triforce, the room's second entry from its mouth) and `d1` arrives at route step 64, not at the first 0:0x37.
-SEGMENTS = ('full:start d2:2_7ds_0 post-d2:0_3cc_0 d1:1_73s_0 post-d1:0_37c_v2_0 d3:3_7cs_0 post-d3:0_74c_0 '
+SEGMENTS = ('game-start:start d2:2_7ds_0 post-d2:0_3cc_0 d1:1_73s_0 post-d1:0_37c_v2_0 d3:3_7cs_0 post-d3:0_74c_0 '
             'd4:4_71s_0 post-d4:0_45c_0 d5:5_76s_0 post-d5:0_0bc_0 d7:7_79s_0 post-d7:0_42c_0 d6:6_79s_0 '
             'post-d6:0_22c_0 d8:8_7es_0 post-d8:0_6dc_0 d9:9_76s_0')
 # 0x0b is entered twice (into Dungeon 5 and out of it): Dungeon 5's arrival is the entry after 5:0x14, the triforce
@@ -115,7 +135,7 @@ TARGETS = {'d2': '0:0x3c', 'post-d2': '1:0x73', 'd1': f'step:{D1_EXIT_STEP}', 'p
            'post-d3': '4:0x71', 'd4': '0:0x45', 'post-d4': '5:0x76', 'd5': '5:0x14,0:0x0b', 'post-d5': '7:0x79',
            'd7': '7:0x2b,0:0x42', 'post-d7': '6:0x79', 'd6': '6:0x0c,0:0x22', 'post-d6': '8:0x7e',
            'd8': '8:0x2c,0:0x6d', 'post-d8': '9:0x76'}
-# The full run is also reported at each milestone room, in order (yardstick ``@L:0xRR,...``).
+# The run from the game start is also reported at each milestone room, in order (yardstick ``@L:0xRR,...``).
 MILESTONES = (('d2', '2:0x7d'), ('post-d2', '0:0x3c'), ('d1', '1:0x73'), ('post-d1', f'step:{D1_EXIT_STEP}'),
               ('d3', '3:0x7c'), ('post-d3', '0:0x74'), ('d4', '4:0x71'), ('post-d4', '0:0x45'), ('d5', '5:0x76'),
               ('post-d5', '5:0x14,0:0x0b'), ('d7', '7:0x79'), ('post-d7', '7:0x2b,0:0x42'), ('d6', '6:0x79'),
@@ -127,7 +147,8 @@ EVAL_RESERVED = ('--events', '--no-log', '--logs-dir')
 @dataclass(frozen=True)
 class RouteSegments:
     """A route's chain segments (``SEGMENTS``' form; start states by bare name, phase X: a route with a start-state
-    namespace reads them in it), each segment's arrival (``TARGETS``) and the full run's milestones (``MILESTONES``)."""
+    namespace reads them in it), each segment's arrival (``TARGETS``) and the game start's milestones
+    (``MILESTONES``)."""
     segments: str
     targets: dict
     milestones: tuple
@@ -138,7 +159,7 @@ class RouteSegments:
 # twice (into Level 3, out of it), 0x45 twice (out of Level 4, the whirlwind from Level 5), 0x37 out of Dungeon 1
 # after its entrance, 0x3c into Level 2 and out of it, 0x0b and 0x42 into their levels and out: an arrival or
 # milestone out of a dungeon is ordered after the dungeon's triforce room.
-D3FIRST_SEGMENTS = ('full:start d3:3_7cs_0 post-d3:0_74c_0 d4:4_71s_0 post-d4:0_45c_0 d1:1_73s_0 '
+D3FIRST_SEGMENTS = ('game-start:start d3:3_7cs_0 post-d3:0_74c_0 d4:4_71s_0 post-d4:0_45c_0 d1:1_73s_0 '
                     'post-d1:0_37c_v2_0 d2:2_7ds_0 post-d2:0_3cc_0 d5:5_76s_0 post-d5:0_0bc_0 d7:7_79s_0 '
                     'post-d7:0_42c_0 d6:6_79s_0 post-d6:0_22c_0 d8:8_7es_0 post-d8:0_6dc_0 d9:9_76s_0')
 D3FIRST_TARGETS = {'d3': '3:0x3d,0:0x74', 'post-d3': '4:0x71', 'd4': '4:0x03,0:0x45', 'post-d4': '1:0x73',
@@ -623,7 +644,7 @@ def chains_entries(tag: str, options: Options, *, act: str, runs: int, segments:
 
 def report_commands(tag: str, segments: list[str], chains_dir: Path, models_dir: Optional[str],
                     table: Optional[RouteSegments] = None) -> list[list[str]]:
-    """``scripts/yardstick.py report`` over the segment outputs that exist (the full run also at every milestone of
+    """``scripts/yardstick.py report`` over the segment outputs that exist (the game start also at every milestone of
     the route's ``table``, default the main route's), then ``triforce room-stats TAG``."""
     table = table or route_segments()
     chains = []
@@ -633,11 +654,11 @@ def report_commands(tag: str, segments: list[str], chains_dir: Path, models_dir:
             continue
         target = table.targets.get(name)
         chains += ['--chain', f"{name}={out}" + (f"@{target}" if target else '')]
-        if name == 'full':
+        if name == GAME_START:
             sequence = ''
             for milestone, room in table.milestones:
                 sequence = f"{sequence},{room}" if sequence else room
-                chains += ['--chain', f"full→{milestone}={out}@{sequence}"]
+                chains += ['--chain', f"{GAME_START}→{milestone}={out}@{sequence}"]
     models = ['--models-dir', models_dir] if models_dir else []
     return [[sys.executable, str(ROOT / 'scripts' / 'yardstick.py'), 'report', '--run', 'promoted', *models, *chains,
              '--output', str(chains_dir / f"{tag}-yardstick.json")],

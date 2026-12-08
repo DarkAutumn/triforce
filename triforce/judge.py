@@ -8,7 +8,7 @@
 
 **Where a teacher plays** (``teacher_plan``).  A route's room statistics cut it into scopes
 (``room_stats.ROUTE_SCOPES``): per dungeon the leg from the previous triforce through the dungeon (``to-dN``: the file
-of the segment that starts after the previous dungeon, ``full`` for the first) and the dungeon from its own entrance
+of the segment that starts after the previous dungeon, ``game-start`` first) and the dungeon from its own entrance
 (``dN``), both cut at the dungeon's exit.  A teacher is judged on a scope when one of its families plays a route step
 inside it (``_native.route_steps``: each step's ``specialist``), on that scope's own stretch only: its chain stops at
 the cut (``--stop-at step:N``), so a group that plays only in Dungeons 3 to 5 is not chained through Dungeon 9.  The
@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import room_stats
+from .eval_batch import scope_name
 from .room_stats import Scope
 
 BASELINE = 'r40-2015-1k'        # 2.0.0.15's team, 1000 runs a segment (round40.md "The baseline ..."; store job 615)
@@ -179,22 +180,23 @@ def _store_files(tag: str) -> tuple[dict[str, Path], dict[str, Path]]:
     for row in store.outputs(kind='chain'):
         name = row['name'] or Path(row['path']).name
         if name.startswith(prefix) and name.endswith('.jsonl'):
-            chains[name[len(prefix):-len('.jsonl')]] = store.root() / row['path']
+            chains[scope_name(name[len(prefix):-len('.jsonl')])] = store.root() / row['path']
     for row in store.outputs(kind='chain-meta'):
         name = row['name'] or Path(row['path']).name
         if name.startswith(prefix) and name.endswith('.jsonl.meta.json'):
-            metas[name[len(prefix):-len('.jsonl.meta.json')]] = store.root() / row['path']
+            metas[scope_name(name[len(prefix):-len('.jsonl.meta.json')])] = store.root() / row['path']
     return chains, metas
 
 
 def find_files(tag: str, chains_dir: Optional[Path]) -> dict[str, tuple[Path, Optional[Path]]]:
-    """File name (``full``, ``post-d3``, ``d4``...) -> (chain records, their ``.meta.json`` or None) of ``tag``:
+    """File name (``game-start``, ``post-d3``, ``d4``...; an old output's ``full`` read as ``game-start``) -> (chain
+    records, their ``.meta.json`` or None) of ``tag``:
     ``<chains_dir>/<tag>-<file>.jsonl`` where it exists, else the store's filed copy."""
     found: dict = {}
     if chains_dir is not None:
         for path in sorted(Path(chains_dir).glob(f'{tag}-*.jsonl')):
             meta = path.with_name(path.name + '.meta.json')
-            found[path.name[len(tag) + 1:-len('.jsonl')]] = (path, meta if meta.is_file() else None)
+            found[scope_name(path.name[len(tag) + 1:-len('.jsonl')])] = (path, meta if meta.is_file() else None)
     chains, metas = _store_files(tag)
     for name, path in chains.items():
         found.setdefault(name, (path, metas.get(name)))

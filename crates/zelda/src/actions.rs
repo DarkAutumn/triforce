@@ -582,7 +582,7 @@ pub fn recorder_playable(state: &GameView) -> bool {
 /// Where playing the recorder does something a dungeon route wants (round 24): a dungeon room in play (mode 5) that
 /// holds a big Digdogger ($38, $39) and has not heard the recorder since Link came in (`FluteUsedState` $51B = 0; the
 /// game zeroes it on room entry). There the tune starts the Digdogger's shrink and split (asm:Digdogger_HandleFlute,
-/// zelda-asm/enemies.md "Digdogger"); a second play changes nothing. Without a route nowhere else: on the overworld
+/// zelda-asm/docs/enemies.md "Digdogger"); a second play changes nothing. Without a route nowhere else: on the overworld
 /// it summons the whirlwind (asm:Whirlwind_Summon) or drains the pond of Q1 room 0x42 (asm:Flute_SecretRoomIdsOW),
 /// which only a route step wants (round 26: `crate::objectives::GameCompletion::recorder_facings`, which also keeps it
 /// from a big Digdogger Link only crosses, 7:0x39, and, 2.0.3.0, holds it on a `recorder: near` step, 7:0x1c, until

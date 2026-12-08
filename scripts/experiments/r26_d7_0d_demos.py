@@ -4,7 +4,7 @@ through the environment's own actions, measured, and its demonstration rows for 
     python scripts/experiments/r26_d7_0d_demos.py --measure [RUNS_PER_STATE] [--policy RUN_DIR]
     python scripts/experiments/r26_d7_0d_demos.py OUT.npz [RUNS_PER_STATE] [--policy RUN_DIR]
 
-The room (docs/routes/d7-walks.md §7, zelda-asm/enemies.md "Wallmaster"): five Wallmasters that come out of a wall
+The room (docs/routes/d7-walks.md §7, zelda-asm/docs/enemies.md "Wallmaster"): five Wallmasters that come out of a wall
 only while Link stands against it (one per $60 frames, on a path fixed as it comes out: two squares out of the wall,
 three along it toward where Link stood, two back in), three Bubbles (a touch takes the sword for 150 frames), a
 block that moves once the five are dead and stairs in the NE corner.  The room's walkable ring IS the wall line;

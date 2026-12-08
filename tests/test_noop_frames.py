@@ -56,7 +56,7 @@ def test_no_decision_comes_in_the_boomerang_catch_pose():
 
 
 def test_the_attacks_are_offered_in_the_catch_poses_tail():
-    """FableNoops (Nov 28): after a catch Link is `$31` for six frames (zelda-asm/items.md's trace), in which he
+    """FableNoops (Nov 28): after a catch Link is `$31` for six frames (zelda-asm/docs/items.md's trace), in which he
     walks but the game still refuses A (asm:Link_HandleInput reads A and B at state 0 only). On every one of them the
     mask offers the beam; the executor waits the tail out with nothing pressed (`run_attack`), so the strike chosen on
     its first frame is made, six frames later than from the first free one."""

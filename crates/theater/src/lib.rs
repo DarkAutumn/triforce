@@ -11,7 +11,7 @@
 //! - [`screen`]: cells that play replays on the emulator alone, paced at a frame rate, each publishing its
 //!   latest frame; one of them is heard.
 //! - [`speaker`]: where that cell's sound goes (a [`Ring`] of samples, played by the default sound device).
-//! - [`overlay`]: the controller drawn into a frame, its held buttons lit.
+//! - [`overlay`]: the controller drawn into a frame, its held buttons lit (controller 2's too while it holds one).
 //!
 //! The crate knows replays and the emulator, not the game model, the envs or the models.
 
@@ -22,9 +22,9 @@ pub mod screen;
 pub mod speaker;
 
 pub use feed::{Feed, Finished, Producer, Stats};
-pub use overlay::draw_controller;
+pub use overlay::draw_controllers;
 pub use queues::{Entry, QUEUES, Queue, Queues};
-pub use screen::{CellState, Resolver, Screen, Status};
+pub use screen::{CellState, FrameTiming, Resolver, Screen, Status};
 pub use speaker::{Ring, Speaker};
 
 /// Link's health in half hearts and his heart containers, from `$66F` (containers - 1 in the high nibble,

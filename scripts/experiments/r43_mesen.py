@@ -124,6 +124,8 @@ def main(argv=None):
     rep = _native.Replay(data)
     if (rep.source or {}).get('kind') != 'power-on':
         sys.exit(f"{args.replay}: not a power-on replay ({rep.source})")
+    if rep.uses_pad2:
+        sys.exit(f"{args.replay}: presses controller 2 (INPUTS2), which this comparison does not feed Mesen")
     inputs = rep.inputs()
     by_frame = {}
     for frame, address, _, value in rep.edits():

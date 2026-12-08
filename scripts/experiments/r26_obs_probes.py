@@ -9,7 +9,7 @@ kept because the document cites its output; nothing here is how the game is play
 the machine's queue (``jobs.require_job``: ``triforce job run ... --timeout 20m -- .venv/bin/python
 scripts/experiments/r26_obs_probes.py ...``).
 
-RAM (zelda-asm/src/Variables.inc, ObjVars.inc, CommonVars.inc): ObjType $34F, ObjX $70, ObjY $84, ObjDir $98,
+RAM (zelda-asm/asm/Variables.inc, ObjVars.inc, CommonVars.inc): ObjType $34F, ObjX $70, ObjY $84, ObjDir $98,
 ObjState $AC, ObjTimer $28, ObjMetastate $405, ObjHP $485, ObjInvincibilityTimer $4F0, ObjRemDistance $394,
 FrameCounter $15, SwordBlockedLongTimer $4C, IsSwordBlocked $52E, Gohma_ObjEyeState $46B, Gohma_ObjEyeOpenTimer
 $444, Gohma_ObjNextOpenEyeCounter $42C, Ganon_ScenePhase $445, Ganon_ObjDyingCount $42C.

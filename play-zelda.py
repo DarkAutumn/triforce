@@ -9,6 +9,7 @@
     .venv/bin/python play-zelda.py run.tfreplay        # one replay, on loop
     .venv/bin/python play-zelda.py 2x3 runs/replays    # a folder's replays (top level), six at a time, round and round
     .venv/bin/python play-zelda.py 3x2 --benchmark 30  # print the frame rate on screen, then quit
+    .venv/bin/python play-zelda.py run.tfreplay --perf-log perf.jsonl   # log how every frame reaches the screen
     .venv/bin/python play-zelda.py 2x2 --controller    # draw the controller, its held buttons lit, in every cell
     .venv/bin/python play-zelda.py run.tfreplay --thoughts   # what the agent was steered to, could do and chose
     .venv/bin/python play-zelda.py 3x2 --live          # the top left cell is a live game: c turns its clips off
@@ -76,7 +77,8 @@ With the effects off the music keeps every voice, also those an effect would hav
 The strip under a cell names the run's seed (a replay file: its name), the room, the specialist acting, and any
 cheated items the run used.  When a replay ends its result shows for a few seconds, then the cell takes the next
 one.  A run from console power on is shown from the moment the models take over.  --controller draws the
-controller in the top right of every cell (over -LIFE-), the buttons held on each frame lit white.  --thoughts
+controller in the top right of every cell (over -LIFE-), the buttons held on each frame lit white, and controller
+2's under it on a frame that holds one of its buttons (the Up+A trick, a replay's INPUTS2).  --thoughts
 draws what each replay says the agent was thinking over the bottom of its cell (triforce/thoughts.py): the
 objective and its targets with the rooms they lead to, the actions it could take (and the rule behind each
 blocked one), and the network that acted, the action it chose with its probability and danger estimate, and the
@@ -138,6 +140,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--benchmark', type=float, default=None, metavar='SECONDS',
                         help="once every cell is playing, measure the on-screen frame rate this long, print it "
                              "and quit")
+    parser.add_argument('--perf-log', metavar='FILE', default=None,
+                        help="write how the heard cell's frames reach the screen to FILE, to find stutters (off by "
+                             "default): JSON lines, one per frame shown (when its paint began, how long the frame "
+                             "before was up, frames played since it: 2 or more means some were never shown, the "
+                             "window's ticks, the copy, the wait for the paint, the paint and the window's whole "
+                             "repaint, the emulator's step and render of the frame and the sound queued after it, "
+                             "Python's garbage collections), and when the window closes a summary (frames shown, "
+                             "skipped, doubled, the worst gaps), also on stderr.  triforce/play_view.py PerfLog has "
+                             "every field")
     parser.add_argument('--controller', action='store_true',
                         help="draw the controller in the top right of every cell (over -LIFE-), the buttons held "
                              "on each frame lit white")
@@ -289,9 +300,15 @@ def main(argv=None) -> int:
         parser.error(str(error))
     # A benchmark is a measurement, often run unattended: it stays silent.  A live cell has no sound: the next one
     # is heard.
-    window = Window(grid, cols, rows, args.scale, benchmark=args.benchmark,
-                    sound=args.sound and args.benchmark is None, heard=1 if args.live and cols * rows > 1 else 0,
-                    mix=Mix(music=args.music, effects=args.effects, heart_beep=args.heart_beep))
+    try:
+        window = Window(grid, cols, rows, args.scale, benchmark=args.benchmark,
+                        sound=args.sound and args.benchmark is None, heard=1 if args.live and cols * rows > 1 else 0,
+                        mix=Mix(music=args.music, effects=args.effects, heart_beep=args.heart_beep),
+                        perf_log=args.perf_log)
+    except OSError as error:
+        if args.perf_log is None:
+            raise
+        parser.error(f"--perf-log: {error}")   # its file
     fixed_delay = args.power_on is not None and args.power_on['delay'] is not None
     window.add_menus(remake=None if args.path is not None else make_grid, act=args.act,
                      acts=menu_acts(args.act, fixed_delay), live=args.live)

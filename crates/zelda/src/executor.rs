@@ -255,9 +255,14 @@ impl<N: Nes> Machine<N> {
 
     /// Holds `buttons` for `frames` real frames.
     pub fn step(&mut self, buttons: u8, frames: u32) {
+        self.step_pads(buttons, 0, frames);
+    }
+
+    /// Holds `buttons` on controller 1 and `buttons2` on controller 2 for `frames` real frames.
+    pub fn step_pads(&mut self, buttons: u8, buttons2: u8, frames: u32) {
         let mut before = crate::ledger::HitFrame::read(self.nes.ram());
         for _ in 0..frames {
-            self.nes.run_frame(buttons, self.render);
+            self.nes.run_frame_pads(buttons, buttons2, self.render);
             self.frame += 1;
             let after = crate::ledger::HitFrame::read(self.nes.ram());
             before.log(&after, self.frame, &mut self.hits);
@@ -791,7 +796,7 @@ impl<S> Executor<S> {
     /// once (as a MOVE); spawns and nearby monsters don't. Missed presses back off and retry; the presses, a
     /// stand-still and a frame cap end it cleanly. Link is left where he stands, from where MOVE (and the skip itself,
     /// after its back-off) works again; a wrap exit cut past the bound leaves him at X `$F1`-`$00` on its row, where
-    /// MOVE E or W goes on and MOVE W from X `$00` leaves by the W edge (zelda-asm/mechanics.md). A returning boomerang
+    /// MOVE E or W goes on and MOVE W from X `$00` leaves by the W edge (zelda-asm/docs/mechanics.md). A returning boomerang
     /// caught during the skip puts Link in the catch pose (`$20` a frame, `$21` six, then `$31` six), in which the game
     /// zeroes his move (`$2x`, asm:Walker_Move@SetMovingDir) and refuses A and B: those frames are waited out with
     /// nothing pressed (at most `MAX_POSE_FRAMES`), outside the decision table and the stand-still count, as
@@ -1648,7 +1653,7 @@ pub(crate) mod tests {
     }
 
     /// The boomerang's catch on frame 2: Link's state `$20` after it, `$21` after frames 3-8, `$31` after frames 9-14
-    /// (asm:Boomerang_UpdateSlowAndReturn, asm:Link_AdvanceItemUseState; zelda-asm/items.md's trace). Link walks W a
+    /// (asm:Boomerang_UpdateSlowAndReturn, asm:Link_AdvanceItemUseState; zelda-asm/docs/items.md's trace). Link walks W a
     /// pixel a frame but in the pose (`$2x`; `$31` does not stop him, asm:Walker_Move@SetMovingDir).
     fn catch_on_frame_2(frame: u64, ram: &mut [u8; 0x800]) {
         ram[ADDR_LINK_STATUS] = match frame {

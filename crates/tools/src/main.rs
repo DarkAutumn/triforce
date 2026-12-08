@@ -461,6 +461,7 @@ struct Recording {
 
 fn read_recording(path: &Path) -> Result<Recording> {
     let replay = read_replay(path)?;
+    ensure!(!replay.uses_pad2(), "{} presses controller 2, which a TFMOVIE does not record", path.display());
     let state = replay
         .start_state()
         .with_context(|| format!("{} does not carry its start state (record it with --state embed)", path.display()))?
@@ -538,6 +539,27 @@ fn state_path(dir: &Path, name: &str) -> PathBuf {
     } else {
         dir.join(format!("{name}.state"))
     }
+}
+
+/// Controller 2's presses (`tf replay info`): each run of held buttons as `UP+A at frames 1234-1240`, the first
+/// eight, then how many more.
+fn pad2_text(replay: &tfreplay::Replay) -> String {
+    let (mut frame, mut held, mut runs) = (0u32, 0u32, Vec::new());
+    for (buttons, count) in replay.runs2() {
+        if buttons != 0 {
+            held += count;
+            let names: Vec<&str> =
+                tfreplay::BUTTONS.iter().rev().filter(|&&(_, bit)| buttons & bit != 0).map(|&(name, _)| name).collect();
+            runs.push(format!("{} at frames {frame}-{}", names.join("+"), frame + count - 1));
+        }
+        frame += count;
+    }
+    let more = runs.len().saturating_sub(8);
+    runs.truncate(8);
+    if more > 0 {
+        runs.push(format!("{more} more"));
+    }
+    format!("{held} frames held: {}", runs.join(", "))
 }
 
 /// What the replay's start wrote into the RNG register (`$18-$24`): the frame-0 EDITS read back as a phase of
@@ -742,6 +764,9 @@ fn replay_cmd(cmd: ReplayCmd, rom: &rom::RomInfo) -> Result<i32> {
             if let Some(control) = control {
                 let before = replay.edits().filter_map(|e| e.ok()).filter(|e| e.frame < control).count();
                 println!("control:  frame {control} ({before} edits before it)");
+            }
+            if replay.uses_pad2() {
+                println!("pad 2:    {}", pad2_text(&replay));
             }
             for (kind, count, len) in replay.sections() {
                 let name = tfreplay::section::NAMES.get(kind as usize).copied().unwrap_or("?");

@@ -13,7 +13,7 @@ Staging (nothing here is how the game is played: it writes the room id, the leve
 - **Dungeon 8**: `triforce.probe` from `start.state` with `D8_INVENTORY`, the doors the route opened before
   (`d8_ledger`: WorldFlags of levels 7-9), its keys and bombs; `d8_state` saves the pre-entry state.
 
-Addresses are the disassembly's (zelda-asm/src/Variables.inc)."""
+Addresses are the disassembly's (zelda-asm/asm/Variables.inc)."""
 
 import collections
 import tempfile
@@ -36,7 +36,7 @@ CANDLE_USED = 0x513                           # HasUsedCandle (unused by the red
 LINK_STATE = 0xAC                             # ObjState of Link (slot 0)
 CELLAR = 9                                    # GameMode in a cellar
 
-# Object types (asm: ObjType values; zelda-asm/enemies.md)
+# Object types (asm: ObjType values; zelda-asm/docs/enemies.md)
 DARKNUT_RED, DARKNUT_BLUE, GIBDO, POLS_VOICE, BUBBLE, KEESE_BLUE = 0x0B, 0x0C, 0x30, 0x16, 0x2B, 0x1B
 MANHANDLA, GLEEOK4, FLYING_HEAD, GLEEOK_NECK = 0x3C, 0x45, 0x46, 0x45
 OCTOROK_RED, OCTOROK_RED_FAST, OCTOROK_BLUE, OCTOROK_BLUE_FAST = 0x07, 0x08, 0x09, 0x0A

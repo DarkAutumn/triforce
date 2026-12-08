@@ -19,7 +19,7 @@ two ways:
 
 Nothing here is how the route plays: the actions press buttons (and the clip by the session's `CLIP` macro, as the
 agent plays it); the staging pins monsters and writes the inventory where it says so.  Addresses are the
-disassembly's (zelda-asm/src/Variables.inc)."""
+disassembly's (zelda-asm/asm/Variables.inc)."""
 
 import collections
 import heapq
@@ -44,7 +44,7 @@ SWORD_SHOT_STATE = 0xAC + 0x0E                      # ObjState of the sword beam
 CAVE, CELLAR = 0x0B, 0x09                           # GameMode in a cave, in a cellar
 DEAD_MODE = 0x11                                    # GameMode while Link dies
 
-# Object types (asm: ObjType values; zelda-asm/enemies.md)
+# Object types (asm: ObjType values; zelda-asm/docs/enemies.md)
 DARKNUT_RED, DARKNUT_BLUE, ZOL, GEL, PEAHAT, ZORA, LEEVER_BLUE, LEEVER_RED = 0x0B, 0x0C, 0x13, 0x14, 0x1A, 0x11, 0x0F, \
     0x10
 MANHANDLA, GLEEOK2, AQUAMENTUS, WALLMASTER, VIRE, LIKE_LIKE = 0x3C, 0x43, 0x3D, 0x27, 0x12, 0x17
