@@ -568,3 +568,12 @@ Damage_ParryOrShove	Y	weapon_index
 Person_InitUnderworld_Full	X	obj_index
 Person_DestroyIfTaken	X	obj_index
 Shove_Begin	X	attacker_index
+RoomFlags_GetItemTaken	*Y	room_id
+Item_TryTake	X	item_index
+Item_Take	A	item_id
+Item_Take_SetValue	A	value
+Item_Take_SetValue	Y	slot
+Item_Take_CheckClass1	A	item_class
+Item_Take_CheckClass1	Y	slot
+Item_TakeClass0PerLevel	Y	slot
+Item_TakeClass2Grade	Y	slot
