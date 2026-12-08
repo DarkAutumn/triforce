@@ -13,15 +13,11 @@
 #define GoriyaThrowDelayMask      0x3F        /* after a throw, ObjTimer = Random AND this: 0-$3F frames */
 #define RedGoriyaThrowRoll1       0x23        /* a red Goriya throws only on frames its Random byte is one */
 #define RedGoriyaThrowRoll2       0x77        /*   of these two (2 chances in 256) */
-#define ImpossibleLinkState       0xFF        /* tested by the asm, but no code gives Link this state */
 
 /* The monster boomerang at the throw. */
 #define BoomerangQSpeed           0xA0        /* 2.5 pixels a frame */
 #define BoomerangRange            0x51        /* flies out up to $51 pixels */
 #define BoomerangFirstFrameTime   3           /* frames of its first animation frame */
-
-/* On a grid point a walker's offset is 0, $10 or $F0: its low four bits are 0. */
-#define GridOffsetFineMask        0x0F
 
 /* Scratch bytes Goriya_Update leaves behind (the asm works in them; callees may read them). */
 #define DistanceY      Tmp[0x00]
@@ -57,7 +53,7 @@ void Goriya_Update(u8 goriya_index /*X*/)
     if (moving && on_grid_point) {
         ObjGridOffset[goriya_index] = 0;
 
-        if (ObjState[Link_Id] == ImpossibleLinkState) {
+        if (ObjState[Link_Id] == LinkState_Impossible) {
             Walker_SetInputDirAndTryThrowBoomerang(goriya_index);
             return;
         }

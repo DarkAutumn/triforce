@@ -40,12 +40,12 @@
 ;     Item_ObjMonsterType = the old type; Drop_SetUpItem decides what, if anything, drops.
 ; CONTENTS: (generated; L = line in this file)
 ;   L0070 Obj_TypeAttributes    data  TABLE: behaviour attribute bits per object type; index = object type $00-$5E; value = bits, copied
-;   L0105 Obj_TypeHpPairs       data  TABLE: starting HP, two object types per byte; index = object type / 2; value = HP nibble of the
-;   L0120 Obj_Update            code  Runs one object slot for this frame: its init, its spawn cloud or death sparkle, or its update.
-;   L0172 Obj_Update_JumpTable  data  TABLE: update routine per object type; index = object type $00-$69; value = routine address.
-;   L0285 Obj_UpdateMetastate   code  Draws and times an object's spawn cloud or death sparkle; hands the last step to the end routine.
-;   L0295 Obj_DoNothing         code  Does nothing (RTS): the update or init routine of object types that have none of their own.
-;   L0308 Obj_EndMetastate      code  Ends a spawn cloud (object starts acting) or a death (kill counters, slot becomes a dropped item).
+;   L0107 Obj_TypeHpPairs       data  TABLE: starting HP, two object types per byte; index = object type / 2; value = HP nibble of the
+;   L0122 Obj_Update            code  Runs one object slot for this frame: its init, its spawn cloud or death sparkle, or its update.
+;   L0174 Obj_Update_JumpTable  data  TABLE: update routine per object type; index = object type $00-$69; value = routine address.
+;   L0287 Obj_UpdateMetastate   code  Draws and times an object's spawn cloud or death sparkle; hands the last step to the end routine.
+;   L0297 Obj_DoNothing         code  Does nothing (RTS): the update or init routine of object types that have none of their own.
+;   L0310 Obj_EndMetastate      code  Ends a spawn cloud (object starts acting) or a death (kill counters, slot becomes a dropped item).
 ; ============================================================================
 
 ; TABLE: behaviour attribute bits per object type; index = object type $00-$5E; value = bits, copied
@@ -96,8 +96,10 @@ Obj_TypeAttributes:
 ;     test only the touch on Link (Link_CheckMonsterTouch), never his weapons.
 ;   $1F boulder spawner, $2F pond fairy, $35 rupee stash, $37 Zelda: their updates run no
 ;     collision test at all. $19 has no init and no update routine (Obj_DoNothing).
-;   $36 Grumble Goriya: weapons are tested (Person_CheckCollisions) and lower its HP of $F0; at 0
-;     it does not die: the metastate is cleared and IsPersonFireballsEnabled is set.
+;   $36 Grumble Goriya: the table's $F is overwritten: Grumble_Init_Full calls Person_SetUpWithFires,
+;     which stores HP 0. Weapons are tested (Person_CheckCollisions) and any hit kills it at once
+;     (Damage_DealToMonster); it does not die: the metastate is cleared and IsPersonFireballsEnabled
+;     is set.
 ;   $3E Ganon: $F0 is the HP his own test counts sword hits against (Ganon_CheckCollisions).
 ; NOTE: 38 bytes cover types $00-$4B. Obj_Init does not bound the index, so types $4C and up are
 ;       given a nibble of the bytes that follow the table (the code of Obj_Update: $48, $A9, $04,

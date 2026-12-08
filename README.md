@@ -131,6 +131,7 @@ uv pip install --python .venv/bin/python -e '.[dev]'             # builds trifor
 `triforce job build` (and `job setup`, `job test --build`) builds both modules and stamps each with the sources it was
 built from (`triforce/build.py`); a module built by hand has no stamp. The queued tools refuse a stale
 `triforce._native`; `trivideo` says so on stderr when it is imported, and every job start notes it (`video-stale`).
+It then builds the `tf` tool (`target/release/tf`, `--features zelda/zcore`), which the disassembly's C proof runs.
 
 The ROM isn't included. Put an uncompressed *Legend of Zelda (U)* ROM at `roms/zelda.nes` or point
 `$TRIFORCE_ROM` at it. The ROM payload (after the 16-byte iNES header) must have SHA-1

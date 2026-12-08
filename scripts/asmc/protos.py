@@ -16,9 +16,13 @@ own code is an edge, to another global label (or a branch or fall into one) a ta
 the end. `JSR Util_TableJump` does not return: the table after it (up to the next label) lists tail calls. A
 call from fixed or RAM code into $8000-$BFFF goes to the bank selected by `LDA #n / JSR Mmc1_SwitchBank*`
 before it, else to the banks its callers run it with, else to every bank with a code label there. A call to an
-unlabelled address is analysed as a hidden routine (`Parent@Cheap`). `JMP (ind)`, BRK, an unofficial opcode,
-an unbalanced stack (PLA of the return address, a push left at RTS) or a target that cannot be decoded make a
-routine opaque: inputs A X Y, writes everything, outputs none.
+unlabelled address is analysed as a hidden routine (`Parent@Cheap`). A branch, fall or JMP into another global
+label made while the routine has bytes of its own on the stack is no tail call: that code is the routine's own
+(Item_DrawObject's `PHA ... BCC Item_DrawObject_PopAndReturn`, which pulls the byte and returns). Such a label
+that no call, jump or table reaches is part of that routine: `void Name(void);  /* part of Owner: never called */`
+(its C an empty body saying so; the proof gives it no cases). `JMP (ind)`,
+BRK, an unofficial opcode, an unbalanced stack (PLA of the return address, a push left at RTS) or a target that
+cannot be decoded make a routine opaque: inputs A X Y, writes everything, outputs none.
 
 Per routine, to a fixpoint over all routines: inputs = registers and flags (A X Y C Z N V) read before being
 written on some path from the entry (through the callees' inputs; a PHA or PHP reads what it pushes only as
@@ -30,14 +34,22 @@ X preserved = X written on no path. A routine reached only through tables or vec
 The prototype: a C output -> `bool` (carry); else Z or N as the only flag output -> `bool ... /* returns Z */`;
 else an A output -> `u8`; else a lone X or Y output -> `u8 ... /* returns X */`. Other outputs are pointer
 parameters (`u8 *slot /*Y*/`, `bool *zero_out /*Z*/`) after the inputs (A, X, Y, then flags as
-`bool carry_in /*C*/`). Z and N are left out when at every return they describe a register handed back (LDA x /
-RTS: a caller's BEQ tests the u8). A routine that may write X but hands it to no caller ends with
+`bool carry_in /*C*/`). An output not written on every path to the return (must-write) is handed back
+unchanged on some path, so its entry value is an input too: the return value then also takes it as an input
+parameter, any other such output is one in-out pointer (`u8 *y /*Y in-out*/`, holding the entry value when the
+routine starts). Such an input matters only at a call whose caller reads the register after it; elsewhere the
+caller may pass anything (Program.passthrough_sites lists the calls where it matters; the proof compares it
+there only). It is not carried back to the earlier writer of the register: making it live at every call would
+turn 444 prototypes' left-over registers into outputs no caller reads (Dec 7). Z and N are left out when at
+every return they describe a register handed back (LDA x / RTS: a caller's BEQ tests the u8). A routine that
+may write X but hands it to no caller ends with
 `/* clobbers X */`. Names: c/names.tsv (routine, slot, name; slot A X Y C Z N V for an input, *A *X *Y *C *Z
-*N *V for an output, `ret` for the return value: `!Z` inverts it, another value names it;
-`x_preserved_by_value` (name: why) = X is written but put back, as LDX CurObjIndex does, so the routine counts
-as preserving it); else the header's IN:/OUT: line (`X = object slot` -> obj_index, `X = weapon object slot`
--> weapon_index, a short lower-case noun -> that noun); else a_in/x_in/y_in/carry_in, a_out/x_out/y_out/
-carry_out/zero_out ...
+*N *V for an output, &A &X &Y &C &Z &N &V for an in-out (else its *R or R name), `ret` for the return value:
+`!Z` inverts it, another value names it; `x_preserved_by_value` (name: why) = X is written but put back, as LDX
+CurObjIndex does, so the routine counts as preserving it; `always_written` (`REG: why`) = REG is written on
+every path though the analysis sees a path without the write, so it is no in-out); else the header's IN:/OUT:
+line (`X = object slot` -> obj_index, `X = weapon object slot` -> weapon_index, a short lower-case noun -> that
+noun); else a_in/x_in/y_in/carry_in, a_out/x_out/y_out/carry_out/zero_out, y_io/carry_io ...
 """
 
 import argparse
@@ -143,6 +155,11 @@ HEAD = """\
 #include "modes.h"
 #include "input.h"
 #include "ppu.h"
+#include "doors.h"
+
+/* An argument the callee only hands back unchanged and this caller never reads afterwards: any value is right
+ * (the proof compares such an argument only where the caller reads it). */
+#define Unused 0
 
 /* Zero page $00-$0F: scratch bytes and parameters, named only by their address in the source ([0F]).
  * A file names the ones it uses: #define MovingDir Tmp[0x0F]. */
@@ -151,6 +168,18 @@ HEAD = """\
 /* The 16-bit value at MEM[lo] (low byte) and MEM[lo + 1] (high byte), as ADC/SBC pairs and ($00),Y see it. */
 static inline u16 W16(u16 lo) { return (u16)(MEM[lo] | (MEM[(u16)(lo + 1)] << 8)); }
 static inline void SetW16(u16 lo, u16 value) { MEM[lo] = (u8)value; MEM[(u16)(lo + 1)] = (u8)(value >> 8); }
+
+/* asm:Util_TableJump, the jump through the table of 2-byte addresses that follows its JSR, as a switch:
+ * `switch (TableJump(index, Some_JumpTable))`. It leaves [00:01] = the address it pops (the JSR's last byte, the
+ * table's address - 1) and [02:03] = the entry it jumps to, and those writes happen here, in order with the
+ * caller's own; returns index. */
+static inline u8 TableJump(u8 index, const u8 *table)
+{
+    u16 at = (u16)(table - MEM);
+    SetW16(0x00, (u16)(at - 1));
+    SetW16(0x02, W16((u16)(at + 2 * index)));
+    return index;
+}
 
 /* Hardware registers (the enum HwReg at the end of ram.h). Each call is one bus access, in program order. */
 u8   hw_read(u16 reg);
@@ -421,6 +450,7 @@ class Routine:
         self.exit_bank = "E"
         self.entry_banks = set()
         self.stack_anomalies = []
+        self.through = set()    # global code labels its flow runs into as its own code (its bytes on the stack)
         self.pulls, self.unsure = {}, set()
         self.out_sites = {}     # slot -> [(caller, address)]
 
@@ -454,7 +484,7 @@ class Program:
         work, nodes, runs = [r.key], r.nodes, {}
 
         def successor(key):
-            if key != r.key and labels.kind_at(key) == "code":
+            if key != r.key and labels.kind_at(key) == "code" and key not in r.through:
                 tid = ("tail",) + key
                 if tid not in nodes:
                     nodes[tid] = Node("tail", f"-> {labels.at[key]}", raw=[key[1]])
@@ -624,12 +654,13 @@ class Program:
     def forward(self, r):
         """Stack contents (which PHA/PHP pushed each byte), the bank selected and A when constant, per instruction;
         resolves calls; pairs each PLA/PLP with the push it pulls (r.pulls: push -> pulls; r.unsure: pushes
-        pulled from more than one place or never)."""
+        pulled from more than one place or never). Flow into a global label with bytes of its own on the stack
+        makes that label's code the routine's own (r.through): the routine is built again and run again."""
         start = ((), r.space if isinstance(r.space, int) else "E", None)
         state = {r.key: start}
         work = [r.key]
         exits = []
-        anomalies = set()
+        anomalies, into = set(), set()
         pulls, unsure = {}, set()
         while work:
             key = work.pop()
@@ -672,7 +703,9 @@ class Program:
                 if n.kind == "call":
                     outs = (stack, after, None)
                 else:
-                    if stack and r.key != self.utj_key:
+                    if stack and r.key != self.utj_key and key[0] == "tail":
+                        into.add(key[1:])
+                    elif stack and r.key != self.utj_key:
                         anomalies.add(f"tail call with {len(stack)} byte(s) of its own on the stack ({n.text})")
                     exits.append(after)
             elif n.kind == "exit":
@@ -705,10 +738,26 @@ class Program:
         if isinstance(r.space, int) and e == r.space:
             e = "E"
         r.exit_bank = e if e is not None else "E"
+        if into - r.through:
+            r.through |= into
+            r.nodes = {}
+            self.build(r)
+            self.forward(r)
 
     def finish_opaque(self):
         for r in self.routines.values():
             r.opaque = sorted(set(r.opaque) | set(r.stack_anomalies))
+
+    def owned(self):
+        """{label key: owner name}: the global labels no call, jump or table reaches that another routine's flow
+        runs through (Routine.through). Execution passing over such a label is no call; the label is part of its
+        owner (Save_FileBChecksums: save file B's checksums, inside ModeBCave_Init_Sub7_EnterCave's PHA ... PLA)."""
+        reached = set()
+        for r in self.routines.values():
+            for n in r.nodes.values():
+                for keys in n.callees:
+                    reached.update(keys)
+        return {k: r.name for r in self.routines.values() for k in r.through if k not in reached}
 
     # ---- registers ----
 
@@ -926,6 +975,55 @@ class Program:
         print("warning: outputs did not settle", file=sys.stderr)
         return rounds
 
+    def passthrough_sites(self, names):
+        """{callee name: (only, {(bank or 255, return address): live})} for the routines with inputs that are
+        inputs only because a path hands them back unchanged (`only`: passthrough, not read). Such an input
+        matters at a call only when the caller reads the register after the call (`live` at that call's return
+        address, the JSR's address + 2; bank 255 for fixed and RAM code); elsewhere any value is right, as the
+        liveness has it (a register handed back is live before the call only when live after it). A tail call or
+        a table entry returns to its caller's caller: its sites are the calls of the routine that jumped (and
+        theirs, up a chain of tail calls). A routine no JSR reaches (a vector, the NMI) gives the return address
+        None, live as its outputs: every call checks those."""
+        R = self.routines
+        into = {}        # callee key: [(site or ("via", jumping routine key), live after)]
+        for r in R.values():
+            if r.opaque:
+                continue
+            live = self.liveness(r, r.outputs)
+            for k in r.order:
+                n = r.nodes[k]
+                if n.kind == "call":
+                    after = 0
+                    for s in n.succ:
+                        after |= live[s]
+                    for c in n.callees[0]:
+                        into.setdefault(c, []).append(((k[0] if isinstance(k[0], int) else 255, k[1] + 2), after))
+                elif n.kind in ("tail", "table"):
+                    for ks in n.callees[1:] if n.kind == "table" else n.callees:
+                        for c in ks:
+                            into.setdefault(c, []).append((("via", r.key), None))
+
+        def resolve(key, only, seen):
+            found = {}
+            entries = into.get(key)
+            if not entries:
+                found[None] = only & R[key].outputs
+            for site, after in entries or ():
+                if site[0] == "via":
+                    if site[1] not in seen:
+                        for s, m in resolve(site[1], only, seen | {site[1]}).items():
+                            found[s] = found.get(s, 0) | m
+                else:
+                    found[site] = found.get(site, 0) | (only & after)
+            return found
+
+        sites = {}
+        for c in R.values():
+            only = 0 if c.opaque or not c.is_global else passthrough(c, names) & ~c.inputs
+            if only:
+                sites[c.name] = (only, resolve(c.key, only, {c.key}))
+        return sites
+
     # ---- explanations ----
 
     def why_input(self, r, slot):
@@ -985,7 +1083,12 @@ def read_names():
         routine, slot, value = parts
         if slot == "x_preserved_by_value":
             x_by_value.add(routine)
-        elif slot in ("ret",) or slot.lstrip("*") in SLOTS and len(slot.lstrip("*")) == 1:
+        elif slot == "always_written":
+            m = re.match(r"([AXYCZNV]):\s*\S", value)
+            if not m:
+                sys.exit(f"{NAMES}:{no}: always_written wants `REG: why` (A: the loop loads it at least once)")
+            names[(routine, slot)] = names.get((routine, slot), 0) | BIT[m[1]]
+        elif slot in ("ret",) or slot.lstrip("*&") in SLOTS and len(slot.lstrip("*&")) == 1:
             names[(routine, slot)] = value
         else:
             sys.exit(f"{NAMES}:{no}: unknown slot `{slot}`")
@@ -1070,13 +1173,27 @@ def default_name(slot, out, header):
     return f"{FLAG_WORD[reg]}_{'out' if out else 'in'}"
 
 
+def proto_outputs(r, names):
+    """The outputs a prototype shows: Z and N are left out when at every return they describe a register handed
+    back (a BEQ after the call tests the register), unless names.tsv names the return value."""
+    outputs = r.outputs
+    if outputs & (BIT["Z"] | BIT["N"]) and not names.get((r.name, "ret")) and any(outputs & BIT[x] for x in r.mirror):
+        outputs &= ~(BIT["Z"] | BIT["N"])
+    return outputs
+
+
+def passthrough(r, names):
+    """The outputs a path to the return leaves unwritten (not must-written, not `always_written` in names.tsv):
+    handed back unchanged there, so their entry values are inputs of the prototype (in-out, or an input beside
+    the return value)."""
+    return proto_outputs(r, names) & ~r.must & ~names.get((r.name, "always_written"), 0)
+
+
 class Proto:
-    def __init__(self, r, names, header):
-        name, inputs, outputs = r.name, r.inputs, r.outputs
+    def __init__(self, r, names, header, part_of=None):
+        name, inputs, outputs = r.name, r.inputs, proto_outputs(r, names)
+        self.part_of = part_of
         override = names.get((name, "ret"))
-        if outputs & (BIT["Z"] | BIT["N"]) and not override and \
-                any(outputs & BIT[x] for x in r.mirror):
-            outputs &= ~(BIT["Z"] | BIT["N"])   # a BEQ after the call tests the register handed back
         self.name = name
         self.inputs, self.outputs = inputs, outputs
         self.clobbers_x = bool(r.may & BIT["X"]) and not outputs & BIT["X"]
@@ -1096,32 +1213,57 @@ class Proto:
             else:
                 ret_name = override
         self.ret, self.invert, self.ret_name = ret, invert, ret_name
+        # An output not written on every path to the return is handed back unchanged on some path: its entry
+        # value is an input too. The return value takes it as an input parameter; any other such output is one
+        # in-out pointer parameter (`u8 *y /*Y in-out*/`), holding the entry value when the routine starts.
+        # names.tsv `always_written` says the analysis missed a write on every path (a loop that runs once).
+        passthru = passthrough(r, names)
+        if ret and passthru & BIT[ret]:
+            inputs |= BIT[ret]
+        inout = passthru & ~(BIT[ret] if ret else 0)
+        self.inputs = inputs
         used = set()
 
-        def pick(slot, out):
-            n = names.get((name, slot)) or default_name(slot, out, header)
+        def pick(slot, kind):
+            reg = slot.lstrip("*&")
+            tried = [f"&{reg}", f"*{reg}", reg] if kind == "inout" else [slot]
+            n = next((names[(name, s)] for s in tried if (name, s) in names), None)
+            if n is None:
+                header_out = default_name(reg, True, header)
+                n = (default_name(reg, kind == "out", header) if kind != "inout" else
+                     header_out if not header_out.endswith("_out") else default_name(reg, False, header))
+                if kind == "inout" and n.endswith(("_in", "_out")):
+                    n = n.rsplit("_", 1)[0] + "_io"
             if n in used:
-                n = f"{n}_out" if out and f"{n}_out" not in used else f"{n}_{slot.lstrip('*').lower()}"
+                n = f"{n}_out" if kind == "out" and f"{n}_out" not in used else f"{n}_{reg.lower()}"
             used.add(n)
             return n
 
         for (routine, slot), _ in names.items():
-            if routine == name and slot != "ret":
-                reg, out = slot.lstrip("*"), slot.startswith("*")
-                if not (outputs if out else inputs) & BIT[reg] or (out and reg == ret):
-                    print(f"warning: names.tsv: {name} {slot} is not a{'n output' if out else 'n input'} "
-                          f"parameter", file=sys.stderr)
+            if routine == name and slot not in ("ret", "always_written"):
+                reg = slot.lstrip("*&")
+                ok = (inout & BIT[reg] if slot.startswith("&") else
+                      outputs & BIT[reg] and reg != ret if slot.startswith("*") else
+                      (inputs | inout) & BIT[reg])
+                if not ok:
+                    what = {"&": "n in-out", "*": "n output"}.get(slot[0], "n input")
+                    print(f"warning: names.tsv: {name} {slot} is not a{what} parameter", file=sys.stderr)
         self.params = []
-        for r in SLOTS:
-            if inputs & BIT[r]:
-                self.params.append(("u8" if r in "AXY" else "bool", pick(r, False), r, False))
-        for r in SLOTS:
-            if outputs & BIT[r] and r != ret:
-                self.params.append(("u8" if r in "AXY" else "bool", pick("*" + r, True), r, True))
+        for s in SLOTS:
+            if inputs & BIT[s] and not inout & BIT[s]:
+                self.params.append(("u8" if s in "AXY" else "bool", pick(s, "in"), s, "in"))
+        for s in SLOTS:
+            if outputs & BIT[s] and s != ret:
+                kind = "inout" if inout & BIT[s] else "out"
+                self.params.append(("u8" if s in "AXY" else "bool", pick(("&" if kind == "inout" else "*") + s, kind),
+                                    s, kind))
 
     def text(self):
+        if self.part_of:
+            return f"void {self.name}(void);  /* part of {self.part_of}: never called */"
         rtype = "void" if not self.ret else "bool" if self.ret in "CZNV" else "u8"
-        ps = ", ".join(f"{t} {'*' if out else ''}{n} /*{r}*/" for t, n, r, out in self.params) or "void"
+        ps = ", ".join(f"{t} {'' if kind == 'in' else '*'}{n} /*{r}{' in-out' if kind == 'inout' else ''}*/"
+                       for t, n, r, kind in self.params) or "void"
         line = f"{rtype:<4} {self.name}({ps});"
         default = {"u8": "A", "bool": "C"}.get(rtype)
         notes = []
@@ -1144,10 +1286,12 @@ def parse_proto(line):
     for p in (q.strip() for q in m[3].split(",")):
         if p in ("", "void"):
             continue
-        q = re.fullmatch(r"(u8|bool)\s*(\*?)\s*[a-z_]\w*\s*/\*\s*([AXYCZNV])\s*\*/", p)
+        q = re.fullmatch(r"(u8|bool)\s*(\*?)\s*[a-z_]\w*\s*/\*\s*([AXYCZNV])( in-out)?\s*\*/", p)
         if not q:
             return None
         (outs if q[2] else ins).add(q[3])
+        if q[4]:
+            ins.add(q[3])
     r = re.search(r"returns (!?)([AXYCZNV])\b", m[4])
     if r:
         outs.add(r[2])
@@ -1261,31 +1405,38 @@ def report(labels, prog, protos):
             print("    (same registers; the return value is chosen differently)")
 
 
+def analyse():
+    """(labels, program, names, rounds): the whole analysis, for main and for the proof (prove.py reads
+    `Program.passthrough_sites` from it)."""
+    labels = Labels()
+    rom = Rom(labels.addresses)
+    names, x_by_value = read_names()
+    prog = Program(labels, rom)
+    rounds = {"banks": prog.bank_pass()}
+    prog.finish_opaque()
+    rounds["summaries"] = prog.summaries(x_by_value)
+    rounds["flags"] = prog.mirrors()
+    rounds["outputs"] = prog.outputs()
+    return labels, prog, names, rounds
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true",
                     help="write nothing; exit 1 (showing the first differing line) when c/zelda.h is not current")
     args = ap.parse_args(argv)
-    labels = Labels()
-    rom = Rom(labels.addresses)
-    names, x_by_value = read_names()
-    prog = Program(labels, rom)
-    bank_rounds = prog.bank_pass()
-    prog.finish_opaque()
+    labels, prog, names, rounds = analyse()
     used = set()
     for r in prog.routines.values():
         for n in r.nodes.values():
             for ks in n.callees:
                 used.update(ks)
-    sum_rounds = prog.summaries(x_by_value)
-    mirror_rounds = prog.mirrors()
-    out_rounds = prog.outputs()
 
     protos = {}
+    owned = prog.owned()
     for name in labels.code:
         space, addr, _ = labels.globals[name]
-        r = prog.routines[(space, addr)]
-        protos[name] = Proto(r, names, header_regs(labels, name))
+        protos[name] = Proto(prog.routines[(space, addr)], names, header_regs(labels, name), owned.get((space, addr)))
     text = render(labels, prog, protos)
     if args.check:
         old = OUT_H.read_text().split("\n") if OUT_H.is_file() else []
@@ -1310,8 +1461,8 @@ def main(argv=None):
 
     hidden = [r for r in prog.routines.values() if not r.is_global and r.key in used]
     print(f"{OUT_H.relative_to(ROOT)}, {REGS_TSV.relative_to(ROOT)}: written")
-    print(f"routines analysed: {len(labels.code)} code labels + {len(hidden)} hidden entries "
-          f"(rounds: banks {bank_rounds}, summaries {sum_rounds}, flags {mirror_rounds}, outputs {out_rounds})")
+    print(f"routines analysed: {len(labels.code)} code labels + {len(hidden)} hidden entries (rounds: "
+          f"{', '.join(f'{k} {v}' for k, v in rounds.items())})")
     for kind, rs in (("code labels", [prog.routines[labels.globals[n][:2]] for n in labels.code]),
                      ("hidden entries", hidden)):
         opaque = [r for r in rs if r.opaque]

@@ -20,6 +20,11 @@
 #include "modes.h"
 #include "input.h"
 #include "ppu.h"
+#include "doors.h"
+
+/* An argument the callee only hands back unchanged and this caller never reads afterwards: any value is right
+ * (the proof compares such an argument only where the caller reads it). */
+#define Unused 0
 
 /* Zero page $00-$0F: scratch bytes and parameters, named only by their address in the source ([0F]).
  * A file names the ones it uses: #define MovingDir Tmp[0x0F]. */
@@ -28,6 +33,18 @@
 /* The 16-bit value at MEM[lo] (low byte) and MEM[lo + 1] (high byte), as ADC/SBC pairs and ($00),Y see it. */
 static inline u16 W16(u16 lo) { return (u16)(MEM[lo] | (MEM[(u16)(lo + 1)] << 8)); }
 static inline void SetW16(u16 lo, u16 value) { MEM[lo] = (u8)value; MEM[(u16)(lo + 1)] = (u8)(value >> 8); }
+
+/* asm:Util_TableJump, the jump through the table of 2-byte addresses that follows its JSR, as a switch:
+ * `switch (TableJump(index, Some_JumpTable))`. It leaves [00:01] = the address it pops (the JSR's last byte, the
+ * table's address - 1) and [02:03] = the entry it jumps to, and those writes happen here, in order with the
+ * caller's own; returns index. */
+static inline u8 TableJump(u8 index, const u8 *table)
+{
+    u16 at = (u16)(table - MEM);
+    SetW16(0x00, (u16)(at - 1));
+    SetW16(0x02, W16((u16)(at + 2 * index)));
+    return index;
+}
 
 /* Hardware registers (the enum HwReg at the end of ram.h). Each call is one bus access, in program order. */
 u8   hw_read(u16 reg);
@@ -58,13 +75,13 @@ void hw_write(u16 reg, u8 value);
 /* ---- bank0/drive-audio-tune0 ---- */
 /* asm:Audio_Drive  bank 0 $9825. Runs the sound driver for one frame: all channel drivers, then clears the
  * sound requests. */
-u8   Audio_Drive(u8 x_in /*X*/);  /* returns X */
+void Audio_Drive(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Audio_DriveTune0_SilenceSong  bank 0 $98C9. Jump to Song_Silence for tune 0 request $80 (within branch
  * range of Audio_DriveTune0). */
 void Audio_DriveTune0_SilenceSong(void);
 /* asm:Audio_DriveTune0  bank 0 $98CC. Starts a requested tune on square channel 0 or plays the next script
  * byte of the current one. */
-u8   Audio_DriveTune0(void);  /* returns X */
+void Audio_DriveTune0(void);  /* clobbers X */
 
 #define Audio_Tune0Scripts (&MEM[0x985B])  /* asm:Audio_Tune0Scripts  bank 0 $985B; TABLE: tune channel 0 scripts. Bytes 0-6 = script offset (from Audio_Tune0Scripts) of tune bit 0-6; the */
 
@@ -73,14 +90,14 @@ u8   Audio_DriveTune0(void);  /* returns X */
 void Sample_Silence(void);
 /* asm:Sfx_StartArrow  bank 0 $993A. Starts the arrow effect (5 frames). The effect entry points below share
  * code by falling through. */
-u8   Sfx_StartArrow(u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartArrow(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueArrow  bank 0 $994B. Plays the next note of the arrow effect. */
-u8   Sfx_ContinueArrow(void);  /* returns X */
+u8   Sfx_ContinueArrow(u8 x_in /*X*/);  /* returns X */
 /* asm:Sfx_StartStairs  bank 0 $9952. Starts the stairs effect ($38 frames). IN: Y = original EffectRequest. */
-u8   Sfx_StartStairs(u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartStairs(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueStairs  bank 0 $995D. Plays the next frame of the stairs effect; EffectScratch counts
  * $0C..1 within one step. */
-u8   Sfx_ContinueStairs(void);  /* returns X */
+u8   Sfx_ContinueStairs(u8 x_in /*X*/);  /* returns X */
 /* asm:Sfx_PlayNote  bank 0 $996E. Sets the noise channel from a sound effect note. IN: A = volume (high
  * nibble), period (low nibble). */
 u8   Sfx_PlayNote(u8 volume /*A*/);  /* returns X */
@@ -91,21 +108,21 @@ void Sfx_SetVolumeAndLength(u8 a_in /*A*/);
  * flag is set (counter reached 0). */
 void Sfx_SilenceIfEnded(bool zero_in /*Z*/);
 /* asm:Sfx_StartSword  bank 0 $9992. Starts the sword effect ($0A frames). IN: Y = original EffectRequest. */
-u8   Sfx_StartSword(u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartSword(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueSword  bank 0 $9999. Plays the next note of the sword effect. */
-u8   Sfx_ContinueSword(void);  /* returns X */
+u8   Sfx_ContinueSword(u8 x_in /*X*/);  /* returns X */
 /* asm:Sfx_Drive  bank 0 $99A0. Starts a requested noise effect or continues the one playing, for one frame. */
-u8   Sfx_Drive(void);  /* returns X */
+u8   Sfx_Drive(u8 x_in /*X*/);  /* returns X */
 
 #define Sfx_BombNotes (&MEM[0x9A3D])  /* asm:Sfx_BombNotes  bank 0 $9A3D; TABLE: bomb effect notes; index = EffectCounter - 1 (read from the end); volume/period nibbles. */
 
 /* ---- bank0/tune1-and-samples ---- */
 /* asm:Audio_DriveTune1  bank 0 $9AD5. Starts a requested tune on square channel 1 or advances the current
  * one by one frame. */
-u8   Audio_DriveTune1(void);  /* returns X */
+u8   Audio_DriveTune1(u8 x_in /*X*/);  /* returns X */
 /* asm:Sample_Drive  bank 0 $9B85. Starts a requested DMC sample, times the one playing, and restarts looping
  * or background samples. */
-u8   Sample_Drive(u8 x_in /*X*/);  /* returns X */
+void Sample_Drive(u8 x_in /*X*/);  /* clobbers X */
 
 #define Audio_Tune1Scripts (&MEM[0x9A55])  /* asm:Audio_Tune1Scripts  bank 0 $9A55; TABLE: tune channel 1 scripts. Bytes 0-7 = script offset (from Audio_Tune1Scripts) of tune bit 0-7; the */
 #define Audio_Tune1EnvelopeDuties (&MEM[0x9B65])  /* asm:Audio_Tune1EnvelopeDuties  bank 0 $9B65; TABLE: Sq1Duty values (duty $80, constant volume 5-$F) for tunes $10 and $80; index = */
@@ -141,34 +158,34 @@ u8   Audio_VibratePitch(u8 counter /*A*/, u8 period_low_byte /*X*/);  /* returns
 
 /* ---- bank0/drive-song ---- */
 /* asm:Song_Drive_KeepPlaying  bank 0 $9C68. Jump to Song_PlayFrame (within branch range of Song_Drive). */
-u8   Song_Drive_KeepPlaying(void);  /* returns X */
+void Song_Drive_KeepPlaying(void);  /* clobbers X */
 /* asm:Song_Drive  bank 0 $9C6B. Starts the song in SongRequest, or plays one frame of the current song. */
-u8   Song_Drive(void);  /* returns X */
+void Song_Drive(void);  /* clobbers X */
 /* asm:Song_SetPrevPhraseIndex  bank 0 $9C9D. Stores Y as the phrase index before the first phrase of a
  * multi-phrase song (or its loop point). */
-u8   Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* returns X */
+void Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
 /* asm:Song_PlayNextPhrase  bank 0 $9C9F. Picks the next phrase of the song in A: advances SongPhraseIndex,
  * wrapping to the song's loop point. */
-u8   Song_PlayNextPhrase(u8 a_in /*A*/);  /* returns X */
+void Song_PlayNextPhrase(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_PrepPhrase  bank 0 $9CE5. Loads the phrase header for Song_PhraseHeaderOffsets entry Y (1-based)
  * and resets all track positions and counters. */
-u8   Song_PrepPhrase(u8 y_in /*Y*/);  /* returns X */
+void Song_PrepPhrase(u8 y_in /*Y*/);  /* clobbers X */
 /* asm:Song_PlayFrame  bank 0 $9D2C. Plays one frame of the current phrase, starting with the square 1 track. */
-u8   Song_PlayFrame(void);  /* returns X */
+void Song_PlayFrame(void);  /* clobbers X */
 /* asm:Song_Silence  bank 0 $9D46. Stops the song: clears CurSong and disables, then re-enables, the four
  * tone and noise channels. */
 void Song_Silence(void);
 /* asm:Song_PlayAgain  bank 0 $9D54. Jump to Song_PlayNextPhrase for a song that repeats or continues. */
-u8   Song_PlayAgain(u8 a_in /*A*/);  /* returns X */
+void Song_PlayAgain(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_PrepSq1Note  bank 0 $9D57. Handles a square 1 length control byte: sets the note length, then
  * reads the note that follows. */
-u8   Song_PrepSq1Note(u8 a_in /*A*/);  /* returns X */
+void Song_PrepSq1Note(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_PlaySq1Note  bank 0 $9D65. Starts the square 1 note in A (unless tune channel 1 is playing) and
  * reloads its note counter. */
-u8   Song_PlaySq1Note(u8 a_in /*A*/);  /* returns X */
+void Song_PlaySq1Note(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_ApplySq1Effects  bank 0 $9D83. Per-frame volume envelope and vibrato for square 1; then the
  * square 0, triangle and noise tracks. */
-u8   Song_ApplySq1Effects(void);  /* returns X */
+void Song_ApplySq1Effects(void);  /* clobbers X */
 
 /* ---- bank0/song-note-tables ---- */
 /* asm:Song_GetNoiseNoteLength  bank 0 $9EE0. Gets the length in frames of a noise track byte, then falls
@@ -225,13 +242,13 @@ void Person_SetUpWithFires(u8 a_in /*A*/, u8 person_index /*X*/, u8 y_in /*Y*/);
 /* ---- bank1/cave-person-prices ---- */
 /* asm:Cave_UpdatePerson  bank 1 $86DB. Updates the cave person in object slot 1: draws it and its wares,
  * then runs its state handler. */
-void Cave_UpdatePerson(u8 x_in /*X*/);  /* clobbers X */
+void Cave_UpdatePerson(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Cave_DrawPerson  bank 1 $8736. Draws the cave person at its position: unmirrored for types >= $7B,
  * mirrored for the others. */
-u8   Cave_DrawPerson(u8 person_index /*X*/);  /* returns Y; clobbers X */
+void Cave_DrawPerson(u8 person_index /*X*/);  /* clobbers X */
 /* asm:Cave_DrawWares  bank 1 $8749. Draws the cave's three wares and, when prices are shown, the rupee icon
  * left of the price row. */
-void Cave_DrawWares(u8 y_in /*Y*/);  /* clobbers X */
+void Cave_DrawWares(void);  /* clobbers X */
 /* asm:Cave_State0TransferPrices  bank 1 $878B. Cave person state 0: writes the price list if the cave shows
  * prices, then goes to state 1. */
 void Cave_State0TransferPrices(void);  /* clobbers X */
@@ -240,16 +257,16 @@ void Cave_State0TransferPrices(void);  /* clobbers X */
 void Cave_WritePriceList(void);  /* clobbers X */
 /* asm:Cave_WritePriceListWithChar  bank 1 $8797. Formats the three CavePrices into the price row already
  * copied to DynTileBuf. */
-void Cave_WritePriceListWithChar(u8 character /*A*/);  /* clobbers X */
+void Cave_WritePriceListWithChar(u8 first_char /*A*/);  /* clobbers X */
 /* asm:Person_CueTransferBufAndAdvanceState  bank 1 $87F2. Requests a static PPU transfer buffer and advances
  * the person in slot 1 to its next state. */
-void Person_CueTransferBufAndAdvanceState(u8 transfer_buffer_selector /*A*/);
+void Person_CueTransferBufAndAdvanceState(u8 selector /*A*/);
 /* asm:Person_AdvanceState  bank 1 $87F4. Advances the person in object slot 1 to its next state (ObjState+1
  * + 1). */
 void Person_AdvanceState(void);
 /* asm:Cave_SwapSpaceAndSign  bank 1 $87F7. If the given character is a blank, exchanges it with the prefix
  * character in [04]. */
-u8   Cave_SwapSpaceAndSign(u8 a_in /*A*/);  /* clobbers X */
+u8   Cave_SwapSpaceAndSign(u8 tile /*A*/);  /* clobbers X */
 /* asm:Cave_CopyPriceListTemplate  bank 1 $8801. Copies the 17-byte price row template to the start of
  * DynTileBuf. */
 void Cave_CopyPriceListTemplate(void);
@@ -292,7 +309,7 @@ void Inv_PostRupeeCredit(u8 amount /*A*/);
 void Inv_PostRupeeDebit(u8 amount /*A*/);
 /* asm:Cave_PrependSignToPrice  bank 1 $89E6. Writes "+" before a money game amount of 20 or 50 and "-"
  * before any other amount. */
-void Cave_PrependSignToPrice(u8 amount /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Cave_PrependSignToPrice(u8 amount /*A*/, u8 cell /*Y*/);  /* clobbers X */
 /* asm:Cave_State8DoNothing  bank 1 $89F6. Cave person state 8: does nothing (the person stays shown); also
  * the return of the routine above. */
 void Cave_State8DoNothing(void);
@@ -315,7 +332,7 @@ void Person_InitUnderworldLevels1257(u8 obj_index /*X*/);
 void Person_InitLifeOrMoney_Full(u8 obj_index /*X*/);
 /* asm:Person_DestroyIfTaken  bank 1 $8A52. Removes the person in slot X and unhalts Link if the room's
  * item-taken flag is set. */
-void Person_DestroyIfTaken(u8 x_in /*X*/);
+void Person_DestroyIfTaken(u8 obj_index /*X*/);
 /* asm:Person_GoPlayCharacterSfx  bank 1 $8A5E. Branch island: jumps to Person_PlayCharacterSfx. */
 void Person_GoPlayCharacterSfx(void);
 /* asm:Person_InitUnderworldLevels3468  bank 1 $8A69. Inits a dungeon person of levels 3, 4, 6, 8: places him
@@ -363,7 +380,7 @@ void Person_ComplexState2SellBombCapacity(void);
 void Person_State4DelayAndQuit(void);
 /* asm:Person_DrawAndCheckCollisions  bank 1 $8B9D. Checks the person's collisions (see
  * Person_CheckCollisions), then draws him mirrored. */
-u8   Person_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* returns Y; clobbers X */
+void Person_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
 
 #define Person_UpdateUnderworldTalker_JumpTable (&MEM[0x8AF2])  /* asm:Person_UpdateUnderworldTalker_JumpTable  bank 1 $8AF2; TABLE: states of a talk-only dungeon person; index = ObjState+1; value = routine address. */
 #define Person_UpdateUnderworldComplex_JumpTable (&MEM[0x8B3B])  /* asm:Person_UpdateUnderworldComplex_JumpTable  bank 1 $8B3B; TABLE: states of a dungeon person in levels 1, 2, 5, 7; index = ObjState+1; value = routine address. */
@@ -374,7 +391,7 @@ u8   Person_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* returns Y; clobbers 
 void Person_UpdateLifeOrMoney_Full(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Person_DrawLifeOrMoneyItems  bank 1 $8BCB. Draws the heart container at ($58, $98) and the rupee at
  * ($98, $98) through object slot $13. */
-void Person_DrawLifeOrMoneyItems(u8 y_in /*Y*/);  /* clobbers X */
+void Person_DrawLifeOrMoneyItems(void);  /* clobbers X */
 /* asm:Person_LifeOrMoneyState0ShowCosts  bank 1 $8BE6. Life-or-money state 0: shows the costs "-1" and "-50"
  * and waits $0A frames before the text starts. */
 void Person_LifeOrMoneyState0ShowCosts(void);
@@ -414,7 +431,7 @@ void Bank_CopyCommonCodeToRam(void);
 void Chr_TransferDemoPatterns(void);  /* clobbers X */
 /* asm:Chr_TransferPatternBlock_Bank1  bank 1 $8D84. Writes one pattern block to the PPU and increments
  * PatternBlockIndex. */
-void Chr_TransferPatternBlock_Bank1(u8 a_in /*A*/);
+void Chr_TransferPatternBlock_Bank1(u8 ppu_addr_lo /*A*/);
 
 #define Chr_DemoPatternBlockAddrs (&MEM[0x8D3B])  /* asm:Chr_DemoPatternBlockAddrs  bank 1 $8D3B; TABLE: addresses of the demo pattern blocks; index = PatternBlockIndex (0 sprites, 1 background); */
 #define Chr_DemoPatternBlockSizes (&MEM[0x8D3F])  /* asm:Chr_DemoPatternBlockSizes  bank 1 $8D3F; TABLE: sizes of the demo pattern blocks; index = PatternBlockIndex; value = bytes, high byte first. */
@@ -425,13 +442,13 @@ void Chr_TransferPatternBlock_Bank1(u8 a_in /*A*/);
 /* ---- bank1/whirlwind ---- */
 /* asm:Whirlwind_SetLinkYAndSetUp  bank 1 $A000. Moves Link to Y = A, then falls through to set up a
  * whirlwind on that Y in object slot X. */
-void Whirlwind_SetLinkYAndSetUp(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Whirlwind_SetLinkYAndSetUp(u8 y /*A*/, u8 obj_index /*X*/);
 /* asm:Whirlwind_SetUp  bank 1 $A002. Makes object slot X a whirlwind (type $2E) at the left screen edge on
  * Link's Y. */
 void Whirlwind_SetUp(u8 obj_index /*X*/);
 /* asm:Whirlwind_Update_Full  bank 1 $A018. Whirlwind update: moves right 2 pixels per frame, picks Link up,
  * carries him off or drops him. */
-void Whirlwind_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void Whirlwind_Update_Full(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Whirlwind_Destroy  bank 1 $A08D. Frees the whirlwind's object slot and resets its per-slot fields. */
 void Whirlwind_Destroy(u8 obj_index /*X*/);
 /* asm:Whirlwind_Summon  bank 1 $A0A8. Flute use on the overworld: picks the next destination level and makes
@@ -447,7 +464,7 @@ void Whirlwind_StepLevelIndex_Return(void);
 void Whirlwind_Draw(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Whirlwind_InitDropOffAndBeginUpdate  bank 1 $A121. On starting play in a room: sets up the drop-off if
  * a whirlwind carries Link; then Mode_BeginUpdate. */
-u8   Whirlwind_InitDropOffAndBeginUpdate(void);  /* returns X */
+void Whirlwind_InitDropOffAndBeginUpdate(void);  /* clobbers X */
 
 #define Whirlwind_PrevRoomIds (&MEM[0xA010])  /* asm:Whirlwind_PrevRoomIds  bank 1 $A010; TABLE: room the screen scrolls in from when the whirlwind delivers Link; index = level - 1 */
 #define Whirlwind_DropOffYs (&MEM[0xA119])  /* asm:Whirlwind_DropOffYs  bank 1 $A119; TABLE: Y coordinate of Link and the whirlwind in the destination room; index = level - 1 */
@@ -534,7 +551,7 @@ void Inv_ChangeRupees(void);  /* clobbers X */
 void StatusBar_FormatText(void);  /* clobbers X */
 /* asm:Text_FormatDecimalCountByteInTextBuf  bank 1 (RAM) $6D50. Formats a count as three tiles ("X" and
  * digits) and writes them into the dynamic transfer buffer. */
-void Text_FormatDecimalCountByteInTextBuf(u8 value /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Text_FormatDecimalCountByteInTextBuf(u8 value /*A*/, u8 end_offset /*Y*/);  /* clobbers X */
 /* asm:Text_CopyTripletToTextBuf  bank 1 (RAM) $6D55. Copies the three tiles in [01], [02], [03] into the
  * dynamic transfer buffer. */
 void Text_CopyTripletToTextBuf(void);  /* clobbers X */
@@ -555,10 +572,10 @@ void Sample_Play(u8 sample_bit /*A*/);
 void Sfx_Play(u8 effect_bit /*A*/);
 /* asm:ModeBCave_Init_Sub7_EnterCave  bank 1 (RAM) $6D89. Init submode 7 of modes $B and $C: sets up the cave
  * room and puts Link at its entrance. */
-void ModeBCave_Init_Sub7_EnterCave(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void ModeBCave_Init_Sub7_EnterCave(void);  /* clobbers X */
 /* asm:Save_FileBChecksums  bank 1 (RAM) $6D9C. RAM $6D9C-$6DA1 (6 bytes): save file B's checksums, 2 bytes
  * per save slot; not an entry point. */
-void Save_FileBChecksums(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Save_FileBChecksums(void);  /* part of ModeBCave_Init_Sub7_EnterCave: never called */
 /* asm:Room_ResetTileObjInfo  bank 1 (RAM) $6DB7. Forgets the tile object found while laying out the room
  * (type, X, Y = 0). */
 u8   Room_ResetTileObjInfo(void);
@@ -575,7 +592,7 @@ void Sprite_HideObjectSprites(void);  /* clobbers X */
 u8   Sprite_CycleCurIndex(void);
 /* asm:Sprite_CycleIndexInA  bank 1 (RAM) $6E39. Second entry: A = a sprite index; stores (A + 1) wrapped at
  * $28 in RollingSpriteIndex and A. */
-u8   Sprite_CycleIndexInA(u8 a_in /*A*/);
+u8   Sprite_CycleIndexInA(u8 sprite_index /*A*/);
 /* asm:Sprite_ResetCurIndex  bank 1 (RAM) $6E40. Third entry (also the wrap case above): RollingSpriteIndex =
  * 0; A = 0. */
 u8   Sprite_ResetCurIndex(void);
@@ -591,12 +608,12 @@ void Person_BlockLinkMovingUp(void);
 /* ---- bank1/format-decimal-hearts ---- */
 /* asm:Text_FormatDecimalByte  bank 1 (RAM) $6E55. Converts a byte to three decimal digit tiles, with blank
  * tiles ($24) in place of leading zeros. */
-u8   Text_FormatDecimalByte(u8 value /*A*/, u8 *y_out /*Y*/);  /* clobbers X */
+u8   Text_FormatDecimalByte(u8 value /*A*/, u8 *hundreds /*Y*/);  /* clobbers X */
 /* asm:Math_DivideBy10  bank 1 (RAM) $6E6E. Divides A by 10 by repeated subtraction. */
 u8   Math_DivideBy10(u8 value /*A*/, u8 *quotient /*Y*/);  /* clobbers X */
 /* asm:Text_FormatHeartRows  bank 1 (RAM) $6E79. Writes the two rows of eight heart tiles for a heart byte
  * and partial byte into DynTileBuf. */
-u8   Text_FormatHeartRows(u8 y_in /*Y*/, u8 *y_out /*Y*/);  /* clobbers X */
+u8   Text_FormatHeartRows(u8 first_tile /*Y*/, u8 *row_counter /*Y*/);  /* clobbers X */
 
 /* ---- bank1/room-bounds ---- */
 /* asm:Audio_SilenceAll  bank 1 (RAM) $6EE9. Stops the song, the samples and both tune channels. */
@@ -609,7 +626,7 @@ void Link_PutSpritesBehindSideDoorways(void);  /* clobbers X */
 void Room_BoundDirHorizontally(u8 obj_index /*X*/);
 /* asm:Room_BoundDir_Cancel  bank 1 (RAM) $6F6B. A bound test failed with Y = that bound's direction bit:
  * zero [0F] if it contains that bit. */
-void Room_BoundDir_Cancel(u8 y_in /*Y*/);
+void Room_BoundDir_Cancel(u8 bound_dir /*Y*/);
 /* asm:Room_BoundDirVertically  bank 1 (RAM) $6F73. Cancels the move in [0F] when it would take the object
  * past the room's top or bottom bound. */
 void Room_BoundDirVertically(u8 obj_index /*X*/);
@@ -617,7 +634,7 @@ void Room_BoundDirVertically(u8 obj_index /*X*/);
 void Room_BoundDir_Return(void);
 /* asm:Room_BoundDirA  bank 1 (RAM) $6FB6. Stores direction A in [0F], then tests it against the room bounds
  * (falls into Room_BoundDir). */
-bool Room_BoundDirA(u8 moving_direction /*A*/, u8 obj_index /*X*/);  /* returns Z */
+bool Room_BoundDirA(u8 moving_dir /*A*/, u8 obj_index /*X*/);  /* returns Z */
 /* asm:Room_BoundDir  bank 1 (RAM) $6FB8. Zeroes the moving direction in [0F] if it leads past any of the
  * room's four bounds. */
 u8   Room_BoundDir(u8 obj_index /*X*/);
@@ -645,19 +662,19 @@ u8   Math_Negate(u8 value /*A*/);
 /* ---- bank1/shot-aim-boomerang-speed ---- */
 /* asm:Obj_MoveShot  bank 1 (RAM) $7027. Moves a shot or boomerang along one direction unless that would
  * cross a room bound. */
-void Obj_MoveShot(u8 direction_to_move /*A*/, u8 obj_index /*X*/);
+void Obj_MoveShot(u8 dir /*A*/, u8 obj_index /*X*/);
 /* asm:Dir_GetDirsAndDistancesToTarget  bank 1 (RAM) $704A. Finds the horizontal and vertical direction and
  * distance from one object to another. */
-void Dir_GetDirsAndDistancesToTarget(u8 a_in /*A*/, u8 x_in /*X*/);
+void Dir_GetDirsAndDistancesToTarget(u8 target_index /*A*/, u8 origin_index /*X*/);
 /* asm:Dir_CalcAimSpeedIndex  bank 1 (RAM) $706F. Picks one of nine aim angles (speed table index 0-8) from
  * the two axis distances to a target. */
-u8   Dir_CalcAimSpeedIndex(u8 starting_index /*Y*/);  /* returns Y */
+u8   Dir_CalcAimSpeedIndex(u8 start_index /*Y*/);  /* returns Y */
 /* asm:Boomerang_SetReturnSpeed  bank 1 (RAM) $70AB. Sets a returning boomerang's q-speed: half in state $4x
  * (which it also times), full otherwise. */
-void Boomerang_SetReturnSpeed(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Boomerang_SetReturnSpeed(u8 qspeed /*A*/, u8 obj_index /*X*/);
 /* asm:Dir_GetAxisDirAndDistanceToTarget  bank 1 (RAM) $70C3. Finds direction and distance from an origin to
  * a target coordinate on one axis. */
-u8   Dir_GetAxisDirAndDistanceToTarget(u8 target_coordinate /*A*/, u8 origin_coordinate /*Y*/);
+u8   Dir_GetAxisDirAndDistanceToTarget(u8 target /*A*/, u8 origin /*Y*/);
 /* asm:Dir_ToTarget_Return  bank 1 (RAM) $70DC. Shared RTS; Bomb_Wield (bank1/bomb-candle-wield.asm) also
  * branches here to return. */
 void Dir_ToTarget_Return(void);
@@ -677,13 +694,13 @@ void Link_UseItem_SetAnimCounter1(u8 weapon_index /*X*/);
 void Link_UseItem_SetState10(u8 weapon_index /*X*/);
 /* asm:Link_PlaceWeaponAhead  bank 1 (RAM) $711F. Puts object X at Link's position plus A pixels in the
  * direction Link faces; copies Link's direction. */
-void Link_PlaceWeaponAhead(u8 distance_in_pixels /*A*/, u8 obj_index /*X*/);
+void Link_PlaceWeaponAhead(u8 distance /*A*/, u8 obj_index /*X*/);
 /* asm:Link_PlaceWeaponAhead_Return  bank 1 (RAM) $713B. Shared RTS of Link_PlaceWeaponAhead; Bomb_Wield also
  * returns through it when a bomb is refused. */
 void Link_PlaceWeaponAhead_Return(void);
 /* asm:Dir_ChooseHorizontalOffset  bank 1 (RAM) $713C. Chooses one of two values by the horizontal bits of a
  * direction, or 0 if neither is set. */
-bool Dir_ChooseHorizontalOffset(u8 direction_bits /*A*/, u8 *a_out /*A*/);
+bool Dir_ChooseHorizontalOffset(u8 dir /*A*/, u8 *offset /*A*/);
 /* asm:Dir_ChooseHorizontalOffset_Return  bank 1 (RAM) $714E. Shared RTS of Dir_ChooseHorizontalOffset;
  * Candle_Wield also returns through it when a fire is refused. */
 void Dir_ChooseHorizontalOffset_Return(void);
@@ -692,13 +709,13 @@ void Dir_ChooseHorizontalOffset_Return(void);
 u8   Candle_Wield(void);  /* returns X */
 /* asm:Room_GetShortcutOrItemXY  bank 1 (RAM) $718A. Gets the current room's shortcut stairs position
  * (overworld) or room item position (dungeon). */
-u8   Room_GetShortcutOrItemXY(u8 *y_out /*Y*/);
+u8   Room_GetShortcutOrItemXY(u8 *y /*Y*/);
 /* asm:Room_GetShortcutOrItemXYForRoomId  bank 1 (RAM) $718C. Gets the shortcut stairs position (overworld)
  * or room item position (dungeon) of room Y. */
-u8   Room_GetShortcutOrItemXYForRoomId(u8 room_id /*Y*/, u8 *y_out /*Y*/);
+u8   Room_GetShortcutOrItemXYForRoomId(u8 room_id /*Y*/, u8 *y /*Y*/);
 /* asm:Obj_ResetSlotFields  bank 1 (RAM) $71A5. Clears an object slot's state, timer, knockback and
  * invincibility and marks it uninitialized. */
-void Obj_ResetSlotFields(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Obj_ResetSlotFields(u8 zero /*A*/, u8 obj_index /*X*/);
 /* asm:Bomb_UpdateFlashEffect  bank 1 (RAM) $71BB. Flashes the screen during a bomb blast by switching the
  * PPU mask's grayscale bit (bit 0). */
 void Bomb_UpdateFlashEffect(u8 bomb_index /*X*/);
@@ -737,19 +754,19 @@ void Math_Sub1FromInt16At4(void);
 /* asm:RoomFlags_SetItemTaken  bank 1 (RAM) $730C. Sets bit $10 ("item taken") in the current room's flags. */
 void RoomFlags_SetItemTaken(void);
 /* asm:RoomFlags_GetItemTaken  bank 1 (RAM) $7314. Tests bit $10 ("item taken") of the current room's flags. */
-bool RoomFlags_GetItemTaken(u8 *y_out /*Y*/);  /* returns Z */
+bool RoomFlags_GetItemTaken(u8 *room_id /*Y*/);  /* returns Z */
 /* asm:Item_TryTakeRoomItem  bank 1 (RAM) $7328. Lets Link take the room item (object slot $13) if he is in
  * range; run every frame in play. */
 void Item_TryTakeRoomItem(void);  /* clobbers X */
 /* asm:Item_TryTake  bank 1 (RAM) $733F. Takes item object X if Link's position is within range of it, and
  * applies the item. */
-void Item_TryTake(u8 x_in /*X*/);  /* clobbers X */
+void Item_TryTake(u8 item_index /*X*/);  /* clobbers X */
 /* asm:Item_Take  bank 1 (RAM) $7370. Gives Link an item: plays its sound, starts the lift outside mode 5,
  * and updates the inventory. */
 void Item_Take(u8 item_id /*A*/);  /* clobbers X */
 /* asm:Item_Take_SetValue  bank 1 (RAM) $73B5. Stores A in item slot Y (InvItems+Y); the class 1 code jumps
  * here with its capped sum. */
-void Item_Take_SetValue(u8 a_in /*A*/, u8 y_in /*Y*/);
+void Item_Take_SetValue(u8 value /*A*/, u8 slot /*Y*/);
 /* asm:Item_Take_Return  bank 1 (RAM) $73B8. Shared RTS of Item_TryTake, Item_Take and the heart container
  * code. */
 void Item_Take_Return(void);
@@ -758,10 +775,10 @@ void Item_Take_Return(void);
 void Item_Take5Rupees(void);
 /* asm:Item_Take_CheckClass1  bank 1 (RAM) $73C2. Second part of Item_Take: handles class 1 (amount) items
  * and passes classes 2 and 3 on. */
-void Item_Take_CheckClass1(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_Take_CheckClass1(u8 item_class /*A*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Item_TakeClass0PerLevel  bank 1 (RAM) $7419. Class 0 items kept per level: map, compass, Triforce
  * piece; passes the Triforce of Power on. */
-void Item_TakeClass0PerLevel(u8 item_index /*Y*/);  /* clobbers X */
+void Item_TakeClass0PerLevel(u8 slot /*Y*/);  /* clobbers X */
 /* asm:Item_TakeHearts  bank 1 (RAM) $744B. Takes a heart: plays the heart/key tune, then adds [0A] + 1
  * hearts. */
 void Item_TakeHearts(void);  /* clobbers X */
@@ -776,7 +793,7 @@ bool Inv_CompareHeartsToContainers(void);  /* returns Z */
 void Item_Take_GoPowerTriforce(void);
 /* asm:Item_TakeClass2Grade  bank 1 (RAM) $7484. Class 2 items (sword, candle, arrow, ring, red potion):
  * keeps the higher grade; a ring recolors Link. */
-void Item_TakeClass2Grade(u8 item_index /*Y*/);  /* clobbers X */
+void Item_TakeClass2Grade(u8 slot /*Y*/);  /* clobbers X */
 /* asm:Item_TakeOneRupee  bank 1 (RAM) $74A3. Takes one rupee: plays the rupee tune and adds 1 to
  * InvRupeesToAdd (credited to InvRupees later). */
 void Item_TakeOneRupee(void);
@@ -820,28 +837,28 @@ void Ppu_MapScreenPosToAddr(void);
 void Anim_AnimateAndDrawObjectWalking(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Anim_DrawObjectMirrored  bank 1 (RAM) $77DB. Draws object X with frame A as a mirrored pair: the right
  * sprite is the left tile flipped. */
-void Anim_DrawObjectMirrored(u8 frame /*A*/, u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectMirrored(u8 frame /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_DrawObjectNotMirrored  bank 1 (RAM) $77DF. Draws object X with frame A as two different halves,
  * flipped horizontally when [0F] is nonzero. */
-void Anim_DrawObjectNotMirrored(u8 frame /*A*/, u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectNotMirrored(u8 frame /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_DrawObjectWithType  bank 1 (RAM) $77E6. Draws an object with the animation of object type Y
  * (animation index Y + 1). */
-void Anim_DrawObjectWithType(u8 frame /*A*/, u8 obj_index /*X*/, u8 object_type /*Y*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectWithType(u8 frame /*A*/, u8 obj_index /*X*/, u8 obj_type /*Y*/);  /* returns X */
 /* asm:Anim_DrawObjectWithAnim  bank 1 (RAM) $77E7. Draws an object with animation index Y, using Link's own
  * sprite records or the next rolling pair. */
-void Anim_DrawObjectWithAnim(u8 frame /*A*/, u8 obj_index /*X*/, u8 animation_index /*Y*/, u8 *obj_index_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectWithAnim(u8 frame /*A*/, u8 obj_index /*X*/, u8 anim_index /*Y*/);  /* returns X */
 /* asm:Anim_DrawObjectWithAnimAndSpecificSprites  bank 1 (RAM) $7804. Looks up the frame's tile and
  * attributes and writes the object's one or two sprites. */
-void Anim_DrawObjectWithAnimAndSpecificSprites(u8 a_in /*A*/, u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectWithAnimAndSpecificSprites(u8 right_offset /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_WriteHorizontallyFlippableSpritePair  bank 1 (RAM) $784E. Writes the sprite pair, first swapping
  * the halves and flipping both when [0F] is nonzero. */
-void Anim_WriteHorizontallyFlippableSpritePair(u8 x_in /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteHorizontallyFlippableSpritePair(u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_WriteSpritePair  bank 1 (RAM) $7868. Writes one or two sprites from the descriptor in [00]-[0A];
  * a slot with invincibility time flashes. */
-void Anim_WriteSpritePair(u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteSpritePair(u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_WriteSpritePairNotFlashing  bank 1 (RAM) $7885. Entry that skips the flash: writes the sprites
  * with [04], [05] as given. X need not be set. */
-u8   Anim_WriteSpritePairNotFlashing(u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteSpritePairNotFlashing(u8 *obj_out /*X*/);
 
 #define Anim_ObjFrameOffsets (&MEM[0x7594])  /* asm:Anim_ObjFrameOffsets  bank 1 (RAM) $7594; TABLE: where each animation's frames start; index = animation index (0 = Link, else object type + 1); */
 #define Anim_ObjFrameTiles (&MEM[0x7613])  /* asm:Anim_ObjFrameTiles  bank 1 (RAM) $7613; TABLE: sprite tile of every animation frame; index = Anim_ObjFrameOffsets[animation index] + frame; value = */
@@ -851,21 +868,21 @@ u8   Anim_WriteSpritePairNotFlashing(u8 *x_out /*X*/, u8 *y_out /*Y*/);
 /* ---- bank1/item-sprite-draw ---- */
 /* asm:Anim_WriteStaticItemSpritesWithAttributes  bank 1 (RAM) $790C. Draws frame 0 of an item, unflipped,
  * with attributes A on both sprites. */
-void Anim_WriteStaticItemSpritesWithAttributes(u8 sprite_attributes /*A*/, u8 obj_index /*X*/, u8 item_index /*Y*/);  /* clobbers X */
+void Anim_WriteStaticItemSpritesWithAttributes(u8 attrs /*A*/, u8 obj_index /*X*/, u8 item_slot /*Y*/);  /* clobbers X */
 /* asm:Anim_WriteItemSprites  bank 1 (RAM) $7915. Draws an item frame in the next rolling sprite records. */
-void Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_index /*Y*/, u8 *obj_index_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/);  /* returns X */
 /* asm:Anim_WriteSpecificItemSprites  bank 1 (RAM) $792C. Draws an item frame in the sprite records the
  * caller chose; the tile number selects the shape. */
-void Anim_WriteSpecificItemSprites(u8 x_in /*X*/, u8 y_in /*Y*/, u8 *obj_index /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteSpecificItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/);  /* returns X */
 /* asm:Anim_WriteMirroredSpritePair  bank 1 (RAM) $7979. Writes a sprite pair whose right half is the left
  * tile flipped horizontally. */
-void Anim_WriteMirroredSpritePair(u8 x_in /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteMirroredSpritePair(u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_SetSpriteDescriptorRedPaletteRow  bank 1 (RAM) $7986. Sets both sprites' attributes to 2: sprite
  * palette row 2 (the red row), no flip, in front. */
 u8   Anim_SetSpriteDescriptorRedPaletteRow(void);
 /* asm:Anim_SetSpriteDescriptorAttributes  bank 1 (RAM) $7988. Entry with A = the attribute byte for both
  * sprites: [04] := [05] := A. A is unchanged. */
-void Anim_SetSpriteDescriptorAttributes(u8 a_in /*A*/);
+void Anim_SetSpriteDescriptorAttributes(u8 attrs /*A*/);
 /* asm:Anim_WriteLevelPaletteSprite  bank 1 (RAM) $798D. Writes one sprite of tile A at object X's position
  * with sprite palette row 3 (the per-level row). */
 void Anim_WriteLevelPaletteSprite(u8 tile /*A*/, u8 obj_index /*X*/);
@@ -874,10 +891,10 @@ void Anim_WriteLevelPaletteSprite(u8 tile /*A*/, u8 obj_index /*X*/);
 void Anim_WriteSprite(u8 tile /*A*/, u8 obj_index /*X*/);
 /* asm:Anim_WriteSpecificSprite  bank 1 (RAM) $79A5. Writes one sprite of tile A at object X's position in
  * the sprite record at offset Y. */
-void Anim_WriteSpecificSprite(u8 tile /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);
+void Anim_WriteSpecificSprite(u8 tile /*A*/, u8 obj_index /*X*/, u8 offset /*Y*/);
 /* asm:Anim_EndWriteSprite  bank 1 (RAM) $79AF. Entry with A = the sprite's Y coordinate; tile and X are
  * already in the record at offset Y. */
-void Anim_EndWriteSprite(u8 a_in /*A*/, u8 y_in /*Y*/);
+void Anim_EndWriteSprite(u8 sprite_y /*A*/, u8 offset /*Y*/);
 
 #define Anim_ItemFrameOffsets (&MEM[0x78B7])  /* asm:Anim_ItemFrameOffsets  bank 1 (RAM) $78B7; TABLE: where each item's frames start; index = item slot (Item_IdToSlot; $20-$24 are image-only */
 #define Anim_ItemFrameTiles (&MEM[0x78DC])  /* asm:Anim_ItemFrameTiles  bank 1 (RAM) $78DC; TABLE: left tile of every item frame; index = Anim_ItemFrameOffsets[item slot] + frame; value = tile. */
@@ -891,7 +908,7 @@ void Person_DrawAndCheckCollisions_Common(u8 obj_index /*X*/);  /* clobbers X */
 u8   Person_Draw(u8 obj_index /*X*/);  /* returns X */
 /* asm:Collision_CheckMonsterVsWeaponsAndLink  bank 1 (RAM) $79D0. Tests the monster in slot X against Link's
  * six weapon slots, then against Link himself. */
-void Collision_CheckMonsterVsWeaponsAndLink(u8 x_in /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+void Collision_CheckMonsterVsWeaponsAndLink(u8 *monster_index /*X in-out*/, u8 *caller_y /*Y in-out*/);
 /* asm:Obj_GetMiddle  bank 1 (RAM) $7A2D. Computes the middle point of object X for the collision tests. */
 void Obj_GetMiddle(u8 obj_index /*X*/);
 
@@ -900,18 +917,18 @@ void Obj_GetMiddle(u8 obj_index /*X*/);
 /* ---- bank1/link-collision-harm ---- */
 /* asm:Link_CheckMonsterTouch  bank 1 (RAM) $7AA7. Tests whether the monster or shot in slot X touches Link
  * and, unless parried, harms and shoves him. */
-u8   Link_CheckMonsterTouch(u8 x_in /*X*/);  /* returns Y */
+u8   Link_CheckMonsterTouch(u8 obj_index /*X*/);  /* returns Y */
 /* asm:Link_CheckMonsterTouch_NoReset  bank 1 (RAM) $7AC5. Second entry: the caller has set [02],[03] (object
  * middle), [00] = 0 and cleared the results itself. */
-u8   Link_CheckMonsterTouch_NoReset(u8 x_in /*X*/);  /* returns Y */
+u8   Link_CheckMonsterTouch_NoReset(u8 obj_index /*X*/, u8 caller_y /*Y*/);  /* returns Y */
 /* asm:Link_CheckMonsterTouch_Return  bank 1 (RAM) $7B39. Shared exit of Link_CheckMonsterTouch. */
 void Link_CheckMonsterTouch_Return(void);
 /* asm:Link_HarmByObjType  bank 1 (RAM) $7B3A. Starts Link's knockback and harms him by the touching object's
  * damage from Damage_ObjTypeDamageToLink. */
-u8   Link_HarmByObjType(u8 x_in /*X*/);  /* returns Y */
+u8   Link_HarmByObjType(u8 attacker_index /*X*/);  /* returns Y */
 /* asm:Link_BeHarmed  bank 1 (RAM) $7B4F. Takes damage [0D]:[0E], halved per ring grade, from Link's hearts;
  * starts death mode when he dies. */
-u8   Link_BeHarmed(u8 x_in /*X*/);  /* returns Y */
+u8   Link_BeHarmed(u8 attacker_index /*X*/);  /* returns Y */
 /* asm:Link_BeHarmed_Return  bank 1 (RAM) $7BC1. Shared exit: the RTS of Link_BeHarmed, also used by
  * Boomerang_CheckMonsterCollision. */
 void Link_BeHarmed_Return(void);
@@ -922,7 +939,7 @@ void Link_BeHarmed_Return(void);
 void Boomerang_CheckMonsterCollision(u8 monster_index /*X*/, u8 weapon_index /*Y*/);
 /* asm:Collision_CheckWeaponPointVsMonster  bank 1 (RAM) $7BE2. Tests a weapon point against a monster and,
  * on overlap, applies the hit (stun, damage or parry). */
-u8   Collision_CheckWeaponPointVsMonster(u8 a_in /*A*/, u8 monster_index /*X*/);  /* returns Y */
+u8   Collision_CheckWeaponPointVsMonster(u8 point_y /*A*/, u8 monster_index /*X*/);  /* returns Y */
 /* asm:Damage_HandleWeaponHit  bank 1 (RAM) $7C16. Applies a weapon hit to a monster: immunity mask, Gohma,
  * Zol/Vire turning, Darknut parry, then damage. */
 void Damage_HandleWeaponHit(u8 monster_index /*X*/, u8 weapon_index /*Y*/);
@@ -940,7 +957,7 @@ void Damage_PlayParryTuneUnlessBombOrFire(void);
 void Damage_KillMonster(u8 monster_index /*X*/);
 /* asm:Shove_ResetAndClearInvincibility  bank 1 (RAM) $7C96. Clears the slot's knockback direction, knockback
  * distance and invincibility timer. */
-void Shove_ResetAndClearInvincibility(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Shove_ResetAndClearInvincibility(u8 zero /*A*/, u8 obj_index /*X*/);
 
 /* ---- bank1/sword-bomb-arrow-collision ---- */
 /* asm:SwordShot_CheckMonsterCollision  bank 1 (RAM) $7C9D. Tests Link's sword shot or magic shot (slot Y =
@@ -983,15 +1000,15 @@ u8   Collision_CheckThinWeaponVsMonster(u8 damage_points /*A*/, u8 monster_index
 u8   Collision_CheckThinWeaponVsMonster_Thresholds(u8 monster_index /*X*/);  /* returns Y */
 /* asm:Collision_TestPoints  bank 1 (RAM) $7DFB. Tests whether two points are closer than A pixels on both
  * axes. */
-bool Collision_TestPoints(u8 threshold /*A*/, u8 *y_out /*Y*/);  /* returns Z */
+bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns !Z */
 /* asm:Collision_TestPointsWithThresholds  bank 1 (RAM) $7DFF. Tests whether two points are closer than [0D]
  * pixels horizontally and [0E] pixels vertically. */
-bool Collision_TestPointsWithThresholds(u8 *y_out /*Y*/);  /* returns Z */
+bool Collision_TestPointsWithThresholds(u8 *weapon_index /*Y*/);  /* returns !Z */
 
 /* ---- bank1/shove-knockback ---- */
 /* asm:Shove_Begin  bank 1 (RAM) $7E26. Starts a knockback: sets the shove direction, distance and
  * invincibility timer of the object hit. */
-void Shove_Begin(u8 monster_index /*X*/);
+void Shove_Begin(u8 attacker_index /*X*/);
 /* asm:Mmc1_SwitchBank_Bank1  bank 1 $BFAC. Bank 1's copy of Mmc1_SwitchBank: maps program bank A at
  * $8000-$BFFF through the MMC1. */
 void Mmc1_SwitchBank_Bank1(u8 bank_number /*A*/);
@@ -1103,16 +1120,16 @@ void Demo_FreeScrolledOffObjects(void);  /* clobbers X */
 void Demo_SpawnLineItems(void);  /* clobbers X */
 /* asm:Demo_AnimateObjects  bank 2 $979D. Draws every shown parade object in slots $0A down to $01 according
  * to its DemoItemIds value. */
-void Demo_AnimateObjects(u8 y_in /*Y*/);  /* clobbers X */
+void Demo_AnimateObjects(void);  /* clobbers X */
 /* asm:Unused_DemoDecSpriteYs  bank 2 $97C5. Dead code (no reference to it): decrements bytes of Sprites+80
  * indexed by 4 or $C, then A-4 down. */
 void Unused_DemoDecSpriteYs(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Demo_DrawFairy  bank 2 $97D8. Draws the parade fairy (item id $23) in place, switching between 2
  * frames every 4 frames. */
-u8   Demo_DrawFairy(u8 obj_index /*X*/);  /* returns Y; clobbers X */
+void Demo_DrawFairy(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Demo_DrawStoryFinalItem  bank 2 $97EA. Draws one row (up to 6 sprites, 8 pixels apart) of the closing
  * picture for item ids $30-$33. */
-u8   Demo_DrawStoryFinalItem(u8 obj_index /*X*/);  /* returns Y; clobbers X */
+void Demo_DrawStoryFinalItem(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Mode0Demo_Animate_Phase1_Sub3  bank 2 $9830. Story subphase 3: keeps drawing the parade objects for
  * 256 frames, then advances the subphase. */
 void Mode0Demo_Animate_Phase1_Sub3(void);  /* clobbers X */
@@ -1470,34 +1487,34 @@ void Chr_TransferPatternBlock_Bank3(void);  /* clobbers X */
 /* ---- bank4/walker-wanderer-common ---- */
 /* asm:Sample_PlayBossHitCryIfHit  bank 4 $8000. Starts the boss cry sample on the frame a boss has just been
  * hit. */
-void Sample_PlayBossHitCryIfHit(u8 obj_index /*X*/);
+void Sample_PlayBossHitCryIfHit(u8 boss_index /*X*/);
 /* asm:Sample_PlayBossDeathCryIfDying  bank 4 $800D. Plays the boss death cry when the object is dying
  * (ObjMetastate <> 0). */
-void Sample_PlayBossDeathCryIfDying(u8 obj_index /*X*/);
+void Sample_PlayBossDeathCryIfDying(u8 boss_index /*X*/);
 /* asm:MonsterShot_Init  bank 4 $8015. Init for monster shot types $53 and $55-$5A: q-speed $C0, and the shot
  * updates at once. */
-void MonsterShot_Init(u8 obj_index /*X*/);
+void MonsterShot_Init(u8 shot_index /*X*/);
 /* asm:MonsterShot_InitType54  bank 4 $8019. Init for shot type $54: as MonsterShot_Init, but q-speed $E0
  * (3.5 pixels a frame). */
-void MonsterShot_InitType54(u8 x_in /*X*/);
+void MonsterShot_InitType54(u8 shot_index /*X*/);
 /* asm:Unused_Walker_InitWithTimer80  bank 4 $8021. Dead code (nothing refers to it): sets the object timer
  * to $80 frames, then falls into Walker_Init. */
-void Unused_Walker_InitWithTimer80(u8 x_in /*X*/);
+void Unused_Walker_InitWithTimer80(u8 walker_index /*X*/);
 /* asm:Walker_Init  bank 4 $8025. Init for walking monsters: chooses the first facing direction, unless one
  * is already set. */
-void Walker_Init(u8 obj_index /*X*/);
+void Walker_Init(u8 walker_index /*X*/);
 /* asm:StandingFire_Update  bank 4 $804F. Standing fire (type $40): hurts Link on contact, animates and draws
  * the flame. */
-void StandingFire_Update(u8 obj_index /*X*/);  /* clobbers X */
+void StandingFire_Update(u8 fire_index /*X*/);  /* clobbers X */
 /* asm:Wanderer_Update  bank 4 $806E. Wanderer update: knockback if shoved; nothing with the clock or while
  * stunned; else move and turn. */
-u8   Wanderer_Update(u8 turn_rate /*A*/, u8 obj_index /*X*/);  /* returns X */
+u8   Wanderer_Update(u8 turn_rate /*A*/, u8 wanderer_index /*X*/);  /* returns X */
 /* asm:Unused_Wanderer_SetTurnRateByType  bank 4 $8082. Dead code (nothing refers to it): a wanderer entry
  * with turn rate $70 for type $05, else $A0. */
-void Unused_Wanderer_SetTurnRateByType(u8 x_in /*X*/);  /* clobbers X */
+void Unused_Wanderer_SetTurnRateByType(u8 wanderer_index /*X*/);  /* clobbers X */
 /* asm:Wanderer_MoveAndTurn  bank 4 $8094. Moves a wanderer one frame and, on a grid point, chooses its next
  * facing direction. */
-u8   Wanderer_MoveAndTurn(u8 obj_index /*X*/);  /* returns X */
+u8   Wanderer_MoveAndTurn(u8 wanderer_index /*X*/);  /* returns X */
 /* asm:Wanderer_Return  bank 4 $80A3. Shared exit of the wanderer routines above and below. */
 void Wanderer_Return(void);
 
@@ -1512,20 +1529,20 @@ void Walker_SetInputDirAndTryThrowBoomerang(u8 walker_index /*X*/);
 /* ---- bank4/push-block ---- */
 /* asm:PushBlock_Update  bank 4 $81F7. Push block (type $68) update: dispatches on the low 2 bits of its
  * state. */
-void PushBlock_Update(u8 obj_index /*X*/);  /* clobbers X */
+void PushBlock_Update(u8 block_index /*X*/);  /* clobbers X */
 /* asm:PushBlock_State0Idle  bank 4 $8204. Push block state 0: counts the frames Link pushes it and starts it
  * sliding after $10 frames. */
-void PushBlock_State0Idle(u8 obj_index /*X*/);  /* clobbers X */
+void PushBlock_State0Idle(u8 block_index /*X*/);  /* clobbers X */
 /* asm:PushBlock_Draw  bank 4 $8253. Draws the push block as sprites (frame image 0) at the object's X and Y
  * - 1. */
-u8   PushBlock_Draw(u8 x_in /*X*/);  /* returns X */
+u8   PushBlock_Draw(u8 block_index /*X*/);  /* returns X */
 /* asm:PushBlock_ResetPushTimer  bank 4 $825D. Sets the push timer to 0: Link is not pushing on this frame. */
-void PushBlock_ResetPushTimer(u8 x_in /*X*/);
+void PushBlock_ResetPushTimer(u8 block_index /*X*/);
 /* asm:PushBlock_State0Idle_Return  bank 4 $8262. Shared exit of PushBlock_State0Idle. */
 void PushBlock_State0Idle_Return(void);
 /* asm:PushBlock_State1Moving  bank 4 $8263. Push block state 1: slides the block; after $10 pixels turns it
  * back into tiles and flags it. */
-void PushBlock_State1Moving(u8 obj_index /*X*/);  /* clobbers X */
+void PushBlock_State1Moving(u8 block_index /*X*/);  /* clobbers X */
 /* asm:PushBlock_State2Done  bank 4 $8289. Push block state 2: finished, nothing to do. Also the exit of
  * PushBlock_State1Moving. */
 void PushBlock_State2Done(void);
@@ -1545,31 +1562,31 @@ u8   Sprite_DrawObjMirroredOverLink(u8 frame_image /*A*/, u8 obj_index /*X*/);  
 /* ---- bank4/monster-shots-fireballs ---- */
 /* asm:Fireball_Shoot  bank 4 $82AF. Creates a fireball object of the given type 4 pixels right of the
  * shooter. */
-void Fireball_Shoot(u8 object_type /*A*/, u8 shooter_index /*X*/, u8 *shooter_index_out /*X*/, u8 *new_index /*Y*/);
+void Fireball_Shoot(u8 fireball_type /*A*/, u8 *shooter_index /*X in-out*/, u8 *new_index /*Y*/);
 /* asm:MonsterShot_Update  bank 4 $82D7. Updates a straight-flying monster shot: types $53, $54, $57, $58,
  * $59 and $5A. */
-void MonsterShot_Update(u8 obj_index /*X*/);  /* clobbers X */
+void MonsterShot_Update(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:MonsterShot_Draw  bank 4 $8305. Draws a monster shot according to its type; also the draw step of
  * fireballs and bouncing shots. */
-void MonsterShot_Draw(u8 x_in /*X*/);  /* clobbers X */
+void MonsterShot_Draw(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:MonsterShot_Destroy  bank 4 $833B. Destroys a monster shot; MonsterShotCount is decremented unless it
  * is a fireball ($55, $56). */
-void MonsterShot_Destroy(u8 obj_index /*X*/);
+void MonsterShot_Destroy(u8 shot_index /*X*/);
 /* asm:MonsterShot_DestroyCounted  bank 4 $8346. Destroys a counted shot (also monster arrows and
  * boomerangs): decrements MonsterShotCount first. */
-void MonsterShot_DestroyCounted(u8 x_in /*X*/);
+void MonsterShot_DestroyCounted(u8 shot_index /*X*/);
 /* asm:MonsterShot_Bounce  bank 4 $834C. Moves a shot that Link's shield blocked: 2 pixels per frame the way
  * Link faced, for $10 frames. */
-void MonsterShot_Bounce(u8 obj_index /*X*/);  /* clobbers X */
+void MonsterShot_Bounce(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:MonsterShot_CheckLinkCollision  bank 4 $8371. Tests a shot against Link and starts its bounce (state
  * $30) when it touched him. */
 void MonsterShot_CheckLinkCollision(u8 shot_index /*X*/);
 /* asm:Fireball_Update  bank 4 $8399. Updates a fireball (types $55, $56): aims at Link once, holds still,
  * then flies straight. */
-void Fireball_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Fireball_Update(u8 fireball_index /*X*/);  /* clobbers X */
 /* asm:Fireball_MoveOneAxis  bank 4 $8407. Moves a fireball along one axis with that axis's own q-speed and
  * position fraction. */
-u8   Fireball_MoveOneAxis(u8 a_in /*A*/, u8 obj_index /*X*/, u8 position_fraction /*Y*/);
+u8   Fireball_MoveOneAxis(u8 qspeed /*A*/, u8 fireball_index /*X*/, u8 position_fraction /*Y*/);
 
 #define MonsterShot_BounceStepsX (&MEM[0x82D1])  /* asm:MonsterShot_BounceStepsX  bank 4 $82D1; TABLE: X step per frame of a bouncing shot; index = reverse direction index of Link's facing */
 #define MonsterShot_BounceStepsY (&MEM[0x82D3])  /* asm:MonsterShot_BounceStepsY  bank 4 $82D3; TABLE: Y step per frame of a bouncing shot; same index; value = signed pixels. */
@@ -1579,64 +1596,64 @@ u8   Fireball_MoveOneAxis(u8 a_in /*A*/, u8 obj_index /*X*/, u8 position_fractio
 /* ---- bank4/bubble-keese ---- */
 /* asm:Bubble_Init  bank 4 $8415. Initializes a Bubble (types $2B-$2D): q-speed $40 (1 px/frame), then the
  * walker init. */
-void Bubble_Init(u8 obj_index /*X*/);
+void Bubble_Init(u8 bubble_index /*X*/);
 /* asm:Keese_InitBlue  bank 4 $841D. Initializes a Blue Keese (type $1B): random 8-way direction, speed $1F,
  * top speed $C0. */
-void Keese_InitBlue(u8 obj_index /*X*/);
+void Keese_InitBlue(u8 keese_index /*X*/);
 /* asm:Keese_InitRedOrBlack  bank 4 $8435. Initializes a Red or Black Keese (types $1C, $1D): as the blue
  * one, but start speed $7F. */
-void Keese_InitRedOrBlack(u8 obj_index /*X*/);
+void Keese_InitRedOrBlack(u8 keese_index /*X*/);
 /* asm:Bubble_Update  bank 4 $843E. Updates a Bubble: wanders, draws itself, and blocks or unblocks Link's
  * sword when it touches him. */
-void Bubble_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Bubble_Update(u8 bubble_index /*X*/);  /* clobbers X */
 /* asm:Obj_AnimateAndDrawCommon  bank 4 $8476. Advances the object's two-frame animation and draws frame
  * image 0, flipped on its second frame. */
-u8   Obj_AnimateAndDrawCommon(u8 animation_counter_reload /*A*/, u8 obj_index /*X*/);  /* returns X */
+u8   Obj_AnimateAndDrawCommon(u8 frames_per_image /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Keese_Update  bank 4 $8481. Updates a Keese (types $1B-$1D): flight state, movement, wing animation,
  * collisions. */
-void Keese_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Keese_Update(u8 keese_index /*X*/);  /* clobbers X */
 /* asm:Keese_ControlFlight  bank 4 $84A1. Runs the Keese's current flight state handler. */
-void Keese_ControlFlight(u8 obj_index /*X*/);
+void Keese_ControlFlight(u8 keese_index /*X*/);
 /* asm:Flyer_KeeseDecideState  bank 4 $84B3. Keese flight state 1: picks the next state from Random+1,X and
  * loads 6 turns. */
-void Flyer_KeeseDecideState(u8 obj_index /*X*/);
+void Flyer_KeeseDecideState(u8 keese_index /*X*/);
 /* asm:Flyer_SetStateAndTurns  bank 4 $84C1. Sets the flying state from Y and the turn counter to 6 (also
  * used by the flying Gleeok head). */
-void Flyer_SetStateAndTurns(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Flyer_SetStateAndTurns(u8 flyer_index /*X*/, u8 flying_state /*Y*/);
 
 #define Keese_ControlFlight_JumpTable (&MEM[0x84A7])  /* asm:Keese_ControlFlight_JumpTable  bank 4 $84A7; TABLE: Keese flight state handlers; index = Flyer_ObjFlyingState. */
 
 /* ---- bank4/zol-gel ---- */
 /* asm:Zol_Update  bank 4 $84CB. Updates a Zol (type $13): runs its state, tests collisions (state 0 only)
  * and draws it. */
-void Zol_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Zol_Update(u8 zol_index /*X*/);  /* clobbers X */
 /* asm:Zol_UpdateState  bank 4 $84E1. Runs the Zol's state handler: 0 wander, 1 slide after a hit, 2 split. */
-u8   Zol_UpdateState(u8 obj_index /*X*/);  /* returns X */
+u8   Zol_UpdateState(u8 zol_index /*X*/);  /* returns X */
 /* asm:Zol_State0Wander  bank 4 $84EC. Zol state 0: walks with pauses at q-speed $18 (0.375 px/frame). */
-u8   Zol_State0Wander(u8 x_in /*X*/);  /* returns X */
+u8   Zol_State0Wander(u8 zol_index /*X*/);  /* returns X */
 /* asm:Zol_State1Slide  bank 4 $84F1. Zol state 1: slides straight at q-speed $FF until a tile or the room
  * boundary blocks it. */
-void Zol_State1Slide(u8 obj_index /*X*/);
+void Zol_State1Slide(u8 zol_index /*X*/);
 /* asm:Zol_State2Split  bank 4 $84F9. Zol state 2: destroys the Zol and creates two child Gels facing
  * opposite ways. */
-void Zol_State2Split(u8 obj_index /*X*/);
+void Zol_State2Split(u8 zol_index /*X*/);
 /* asm:Zol_CreateChildGel  bank 4 $8519. Creates one child Gel (type $14) at the Zol's position, in state 0. */
-u8   Zol_CreateChildGel(u8 zol_index /*X*/);  /* returns Y */
+u8   Zol_CreateChildGel(u8 zol_index /*X*/);  /* returns Y: gel_index */
 /* asm:Zol_CheckCollisions  bank 4 $852C. Tests a wandering Zol against Link and his weapons and starts the
  * split when it was hit. */
-u8   Zol_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Zol_CheckCollisions(u8 zol_index /*X*/);  /* returns X */
 /* asm:Gel_Init  bank 4 $8561. Initializes a Gel placed by the room (type $15): state 2 (wander), then the
  * walker init. */
-void Gel_Init(u8 obj_index /*X*/);
+void Gel_Init(u8 gel_index /*X*/);
 /* asm:Gel_Update  bank 4 $8568. Updates a Gel (types $14, $15): moves, tests collisions in every state, and
  * draws it. */
-void Gel_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Gel_Update(u8 gel_index /*X*/);  /* clobbers X */
 /* asm:Gel_Move  bank 4 $858F. Moves a Gel by state: 0 set up the dash, 1 dash away from the split, 2 wander
  * with pauses. */
-u8   Gel_Move(u8 obj_index /*X*/);  /* returns X */
+u8   Gel_Move(u8 gel_index /*X*/);  /* returns X */
 /* asm:Zol_WalkAndPause  bank 4 $85C8. Walks a Zol or Gel one grid square at a time as a wanderer, with a
  * random pause at each square. */
-u8   Zol_WalkAndPause(u8 a_in /*A*/, u8 obj_index /*X*/);  /* returns X */
+u8   Zol_WalkAndPause(u8 qspeed /*A*/, u8 walker_index /*X*/);  /* returns X */
 /* asm:Gel_MoveSplitting  bank 4 $85FE. Moves a struck Zol or a new child Gel straight ahead at q-speed $FF
  * (about 4 px/frame). */
 bool Gel_MoveSplitting(u8 obj_index /*X*/);
@@ -1694,23 +1711,23 @@ void PondFairy_Init(u8 obj_index /*X*/);
 void PondFairy_Init_Return(void);
 /* asm:Zora_Update  bank 4 $8798. Updates the Zora: runs the burrower state cycle, shoots one fireball per
  * surfacing, removes it on dive. */
-void Zora_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Zora_Update(u8 zora_index /*X*/);  /* clobbers X */
 
 #define Tektite_StartDirs (&MEM[0x8733])  /* asm:Tektite_StartDirs  bank 4 $8733; TABLE: starting directions of a Tektite or Boulder; index = Random+1,X AND 3; value = direction bits. */
 
 /* ---- bank4/moblin-lynel-shooting ---- */
 /* asm:Moblin_Update  bank 4 $87BF. Updates a Moblin (types $03, $04): wanders toward Link with turn rate $A0
  * and shoots arrows. */
-void Moblin_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Moblin_Update(u8 moblin_index /*X*/);  /* clobbers X */
 /* asm:Lynel_Update  bank 4 $87CC. Updates a Lynel (types $01, $02): moves and aims with the Goriya routine
  * and shoots sword shots. */
-void Lynel_Update(u8 obj_index /*X*/);
+void Lynel_Update(u8 lynel_index /*X*/);
 /* asm:Shooter_RunShootTimer  bank 4 $87D3. Runs a walking shooter's shoot timer: stop for $30 frames, fire
  * at $10, and set its q-speed. */
-void Shooter_RunShootTimer(u8 a_in /*A*/, u8 obj_index /*X*/, u8 shot_object_type /*Y*/);
+void Shooter_RunShootTimer(u8 walk_qspeed /*A*/, u8 shooter_index /*X*/, u8 shot_type /*Y*/);
 /* asm:Shooter_ShootAndSetTimer  bank 4 $8832. Shoots through Shooter_ShootIfWanted and, on success, sets the
  * shooter's object timer to $80. */
-bool Shooter_ShootAndSetTimer(u8 shot_object_type /*A*/, u8 shooter_index /*X*/);
+bool Shooter_ShootAndSetTimer(u8 shot_type /*A*/, u8 shooter_index /*X*/);
 /* asm:Shooter_ShootAndSetTimer_Return  bank 4 $883E. Shared RTS of Shooter_ShootAndSetTimer and
  * MonsterArrow_Update. */
 void Shooter_ShootAndSetTimer_Return(void);
@@ -1721,27 +1738,27 @@ void MonsterArrow_Update(u8 arrow_index /*X*/);  /* clobbers X */
 /* ---- bank4/tektite-boulder ---- */
 /* asm:Boulder_UpdateSpawner  bank 4 $8886. Updates the boulder spawner (type $1F): makes a new Boulder
  * whenever its timer runs out. */
-void Boulder_UpdateSpawner(u8 x_in /*X*/);  /* clobbers X */
+void Boulder_UpdateSpawner(u8 spawner_index /*X*/);  /* clobbers X */
 /* asm:Jumper_Update  bank 4 $88F8. Updates a Tektite (types $0D, $0E) or a Boulder (type $20): wait on the
  * ground, then jump. */
-void Jumper_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Jumper_Update(u8 jumper_index /*X*/);  /* clobbers X */
 /* asm:Jumper_AnimateAndCheckCollisions  bank 4 $89CB. Draws a Tektite or a Boulder and checks its
  * collisions; destroys a Boulder at the bottom of the screen. */
-void Jumper_AnimateAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
+void Jumper_AnimateAndCheckCollisions(u8 jumper_index /*X*/);  /* clobbers X */
 /* asm:Jumper_GetKind  bank 4 $8A03. Gets the kind of jumper an object is, which indexes the jumper tables. */
-u8   Jumper_GetKind(u8 obj_index /*X*/);  /* returns Y */
+u8   Jumper_GetKind(u8 jumper_index /*X*/);  /* returns Y: kind */
 /* asm:Jumper_GetKind_Return  bank 4 $8A10. Shared exit of Jumper_AnimateAndCheckCollisions and
  * Jumper_GetKind. */
 void Jumper_GetKind_Return(void);
 /* asm:Jumper_PointBoulderDownward  bank 4 $8A11. Makes a Boulder (type $20) point down: keeps the horizontal
  * bits of ObjDir and sets down (4). */
-void Jumper_PointBoulderDownward(u8 obj_index /*X*/);
+void Jumper_PointBoulderDownward(u8 jumper_index /*X*/);
 /* asm:Jumper_MoveY  bank 4 $8A21. Moves a jumper vertically by its speed, then adds gravity to the speed and
  * caps the falling speed. */
-void Jumper_MoveY(u8 acceleration /*A*/, u8 obj_index /*X*/, u8 speed_cap /*Y*/, bool carry_in /*C*/);
+void Jumper_MoveY(u8 acceleration /*A*/, u8 jumper_index /*X*/, u8 speed_cap /*Y*/, bool carry_in /*C*/);
 /* asm:Jumper_ResetSpeedFracY  bank 4 $8A4D. Clears a jumper's vertical speed fraction; also the tail of
  * Jumper_MoveY. */
-void Jumper_ResetSpeedFracY(u8 x_in /*X*/);
+void Jumper_ResetSpeedFracY(u8 jumper_index /*X*/);
 /* asm:Jumper_MoveY_Return  bank 4 $8A52. Shared exit of Jumper_MoveY. */
 void Jumper_MoveY_Return(void);
 
@@ -1753,22 +1770,22 @@ void Jumper_MoveY_Return(void);
 /* ---- bank4/leever ---- */
 /* asm:Leever_UpdateBlue  bank 4 $8A65. Updates a Blue Leever (type $0F): walks toward the chase target, then
  * runs the burrower cycle. */
-void Leever_UpdateBlue(u8 obj_index /*X*/);  /* clobbers X */
+void Leever_UpdateBlue(u8 leever_index /*X*/);  /* clobbers X */
 /* asm:Burrower_Update  bank 4 $8A6D. Runs the six-state burrower cycle of a Blue Leever or Zora, then draws
  * it and checks collisions. */
-u8   Burrower_Update(u8 obj_index /*X*/);  /* returns X */
+u8   Burrower_Update(u8 burrower_index /*X*/);  /* returns X */
 /* asm:Burrower_AnimateDrawAndCheckCollisions  bank 4 $8AA6. Animates and draws a burrower (Leever or Zora)
  * and checks its collisions in the states where it is out. */
-u8   Burrower_AnimateDrawAndCheckCollisions(u8 reload_value /*A*/, u8 obj_index /*X*/);  /* returns X */
+u8   Burrower_AnimateDrawAndCheckCollisions(u8 frame_time /*A*/, u8 burrower_index /*X*/);  /* returns X */
 /* asm:Leever_UpdateRed  bank 4 $8B09. Updates a Red Leever (type $10): surfaces near Link, runs in a
  * straight line, sinks when blocked. */
-void Leever_UpdateRed(u8 obj_index /*X*/);  /* clobbers X */
+void Leever_UpdateRed(u8 leever_index /*X*/);  /* clobbers X */
 /* asm:Leever_CycleRedStateAndDraw  bank 4 $8BDA. Advances a Red Leever to its next state (5 wraps to 0 and
  * frees its place), then draws it. */
-u8   Leever_CycleRedStateAndDraw(u8 x_in /*X*/);  /* returns X */
+u8   Leever_CycleRedStateAndDraw(u8 leever_index /*X*/);  /* returns X */
 /* asm:Leever_AnimateRedAndCheckCollisions  bank 4 $8BF6. Animates and draws a Red Leever with its state's
  * animation time; collisions only in state 3. */
-u8   Leever_AnimateRedAndCheckCollisions(u8 x_in /*X*/);  /* returns X */
+u8   Leever_AnimateRedAndCheckCollisions(u8 leever_index /*X*/);  /* returns X */
 
 #define Burrower_StateQSpeeds (&MEM[0x8A53])  /* asm:Burrower_StateQSpeeds  bank 4 $8A53; TABLE: q-speed of a Blue Leever or Zora in each burrower state; index = ObjState (0-5); value = */
 #define Burrower_StateTimes (&MEM[0x8A59])  /* asm:Burrower_StateTimes  bank 4 $8A59; TABLE: length of each burrower state of a Blue Leever or Zora; index = ObjState (0-5); value = frames */
@@ -1780,7 +1797,7 @@ u8   Leever_AnimateRedAndCheckCollisions(u8 x_in /*X*/);  /* returns X */
 /* ---- bank4/octorok ---- */
 /* asm:Octorok_Update  bank 4 $8BFF. Updates an Octorok: walks and turns toward Link, tries to spit a rock,
  * animates, draws, checks hits. */
-void Octorok_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Octorok_Update(u8 octorok_index /*X*/);  /* clobbers X */
 /* asm:Obj_DrawMirroredAndCheckCollisions  bank 4 $8C65. Draws the object mirrored, then checks it against
  * Link's weapons and Link (shared tail). */
 void Obj_DrawMirroredAndCheckCollisions(u8 frame_image /*A*/, u8 obj_index /*X*/);  /* clobbers X */
@@ -1788,25 +1805,25 @@ void Obj_DrawMirroredAndCheckCollisions(u8 frame_image /*A*/, u8 obj_index /*X*/
 /* ---- bank4/ghini-armos ---- */
 /* asm:Ghini_Update  bank 4 $8C6B. Updates a Ghini ($21): wanders toward Link, draws, checks hits; its death
  * kills all flying Ghinis. */
-void Ghini_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Ghini_Update(u8 ghini_index /*X*/);  /* clobbers X */
 /* asm:Ghini_DrawAndCheckLinkCollision  bank 4 $8C8D. Draws a Ghini or flying Ghini facing its direction,
  * then checks its collision with Link only. */
-u8   Ghini_DrawAndCheckLinkCollision(u8 obj_index /*X*/);  /* returns X */
+u8   Ghini_DrawAndCheckLinkCollision(u8 ghini_index /*X*/);  /* returns X */
 /* asm:Obj_DrawNotMirroredAndCheckLinkCollision  bank 4 $8CAC. Draws the object not mirrored, then checks its
  * collision with Link only (no weapon tests). */
 u8   Obj_DrawNotMirroredAndCheckLinkCollision(u8 frame_image /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Armos_InitOrFlyingGhiniFadeIn  bank 4 $8CC0. Fades in an Armos ($1E) or flying Ghini ($22) over
  * ObjTimer frames, then finishes waking it. */
-void Armos_InitOrFlyingGhiniFadeIn(u8 obj_index /*X*/);  /* clobbers X */
+void Armos_InitOrFlyingGhiniFadeIn(u8 statue_index /*X*/);  /* clobbers X */
 /* asm:Ghini_FinishFlyingFadeIn  bank 4 $8D42. Flying Ghini tail of the fade-in above: draws it and, once the
  * timer is 0, starts it as a flyer. */
-void Ghini_FinishFlyingFadeIn(u8 x_in /*X*/);  /* clobbers X */
+void Ghini_FinishFlyingFadeIn(u8 ghini_index /*X*/);  /* clobbers X */
 /* asm:Armos_Update  bank 4 $8D50. Updates a woken Armos ($1E): walks like a Goriya (never shoots), animates,
  * draws, checks hits. */
-void Armos_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Armos_Update(u8 armos_index /*X*/);  /* clobbers X */
 /* asm:Armos_DrawAndCheckCollisions  bank 4 $8D69. Draws an Armos and checks collisions: with Link only while
  * it fades in, with weapons too afterwards. */
-void Armos_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
+void Armos_DrawAndCheckCollisions(u8 armos_index /*X*/);  /* clobbers X */
 
 #define Armos_SecretRoomIds (&MEM[0x8CB2])  /* asm:Armos_SecretRoomIds  bank 4 $8CB2; TABLE: overworld rooms with a secret under an Armos; index = secret 0-6; value = RoomId. */
 #define Armos_SecretXs (&MEM[0x8CB9])  /* asm:Armos_SecretXs  bank 4 $8CB9; TABLE: X coordinate of the Armos that hides the secret; index = secret 0-6 (as Armos_SecretRoomIds); */
@@ -1814,10 +1831,10 @@ void Armos_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
 /* ---- bank4/pond-fairy ---- */
 /* asm:PondFairy_Update  bank 4 $8D90. Updates the pond fairy ($2F): draws it; starts the heart refill when
  * Link stands at the pond's edge. */
-void PondFairy_Update(u8 obj_index /*X*/);  /* clobbers X */
+void PondFairy_Update(u8 fairy_index /*X*/);  /* clobbers X */
 /* asm:PondFairy_UpdateStates1To3  bank 4 $8DB0. Pond fairy states 1-3 (A = state): waits for the refill,
  * then $50 frames, then releases Link. */
-void PondFairy_UpdateStates1To3(u8 a_in /*A*/);  /* clobbers X */
+void PondFairy_UpdateStates1To3(u8 state /*A*/);  /* clobbers X */
 /* asm:PondFairy_MoveHearts  bank 4 $8DEA. Starts, moves and draws the eight hearts that orbit the pond while
  * the fairy heals Link. */
 void PondFairy_MoveHearts(void);  /* clobbers X */
@@ -1827,27 +1844,27 @@ void PondFairy_MoveHearts(void);  /* clobbers X */
 /* ---- bank4/rock-wall-tree-secrets ---- */
 /* asm:Rock_Update  bank 4 $8E44. Updates a pushable rock ($62) or gravestone ($65): waits for Link's push,
  * slides, reveals stairs. */
-void Rock_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Rock_Update(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealTileObj  bank 4 $8EE0. Puts a secret's tiles at the tile object's position, removes the
  * object and plays the secret tune. */
-void Secret_RevealTileObj(u8 a_in /*A*/, u8 obj_index /*X*/);  /* clobbers X */
+void Secret_RevealTileObj(u8 first_tile /*A*/, u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:RockWall_Update  bank 4 $8EEB. Updates a bombable rock wall ($63): opens a cave mouth when a bomb
  * blast touches it. */
-void RockWall_Update(u8 obj_index /*X*/);  /* clobbers X */
+void RockWall_Update(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Tree_Update  bank 4 $8F0E. Updates a burnable tree ($64): turns into stairs when one of Link's fires
  * burns out on it. */
-void Tree_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Tree_Update(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealAndFlagStairsObj  bank 4 $8F32. Reveals stairs (tile $70) at the tile object's position
  * and flags the room's secret found. */
-void Secret_RevealAndFlagStairsObj(u8 x_in /*X*/);  /* clobbers X */
+void Secret_RevealAndFlagStairsObj(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealAndFlagTileObj  bank 4 $8F34. Second entry: reveals the square starting with tile A, then
  * sets room flag $80 (secret found). */
-void Secret_RevealAndFlagTileObj(u8 a_in /*A*/, u8 x_in /*X*/);  /* clobbers X */
+void Secret_RevealAndFlagTileObj(u8 first_tile /*A*/, u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealAndFlag_Return  bank 4 $8F3E. Shared exit of Tree_Update and the reveal routines above. */
 void Secret_RevealAndFlag_Return(void);
 /* asm:Collision_CheckTileObjWeapon  bank 4 $8F3F. Tests whether a weapon object (bomb or fire) touches a
  * tile object. */
-bool Collision_CheckTileObjWeapon(u8 tile_index /*X*/, u8 weapon_index /*Y*/);  /* returns Z */
+bool Collision_CheckTileObjWeapon(u8 tile_obj_index /*X*/, u8 weapon_index /*Y*/);  /* returns Z */
 /* asm:Secret_IsForOtherQuest  bank 4 $8F5A. Tests whether the room's secret belongs to the quest that is not
  * being played. */
 bool Secret_IsForOtherQuest(void);
@@ -1858,32 +1875,32 @@ bool Secret_IsForOtherQuest(void);
 /* ---- bank4/dock-raft ---- */
 /* asm:Dock_Update  bank 4 $8F76. Updates the dock (type $61): starts a raft ride when Link stands on it,
  * then carries him 1 px/frame. */
-void Dock_Update(u8 x_in /*X*/);  /* clobbers X */
+void Dock_Update(u8 dock_index /*X*/);  /* clobbers X */
 
 #define Dock_RaftLinkDirs (&MEM[0x8F74])  /* asm:Dock_RaftLinkDirs  bank 4 $8F74; TABLE: direction Link faces during a raft ride; index = dock state - 1; value = direction bits. */
 
 /* ---- bank4/flying-ghini-peahat ---- */
 /* asm:Ghini_UpdateFlying  bank 4 $8FEF. Updates a flying Ghini (type $22): flies unless the clock is held,
  * draws, harms Link on touch. */
-void Ghini_UpdateFlying(u8 obj_index /*X*/);  /* clobbers X */
+void Ghini_UpdateFlying(u8 ghini_index /*X*/);  /* clobbers X */
 /* asm:Ghini_ControlFlight  bank 4 $9005. Runs the flying Ghini's handler for its flight state
  * (Flyer_ObjFlyingState). */
-void Ghini_ControlFlight(u8 obj_index /*X*/);
+void Ghini_ControlFlight(u8 ghini_index /*X*/);
 /* asm:Ghini_DecideFlightState  bank 4 $9017. Flying Ghini flight state 1: picks the next flight state at
  * random and sets 6 turns. */
-void Ghini_DecideFlightState(u8 obj_index /*X*/);
+void Ghini_DecideFlightState(u8 ghini_index /*X*/);
 /* asm:Peahat_Update  bank 4 $9028. Updates a Peahat (type $1A): knockback or flight, draws, and checks
  * collisions by flight state. */
-void Peahat_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Peahat_Update(u8 peahat_index /*X*/);  /* clobbers X */
 /* asm:Peahat_ControlFlight  bank 4 $9057. Runs the Peahat's handler for its flight state
  * (Flyer_ObjFlyingState). */
-void Peahat_ControlFlight(u8 obj_index /*X*/);
+void Peahat_ControlFlight(u8 peahat_index /*X*/);
 /* asm:Peahat_DecideFlightState  bank 4 $9069. Peahat flight state 1: picks the next flight state at random
  * and sets 6 turns. */
-void Peahat_DecideFlightState(u8 obj_index /*X*/);
+void Peahat_DecideFlightState(u8 peahat_index /*X*/);
 /* asm:Flyer_SetFlyingStateAnd6Turns  bank 4 $9077. Sets a flyer's flight state to Y and its turn counter to
  * 6. */
-void Flyer_SetFlyingStateAnd6Turns(u8 obj_index /*X*/, u8 flight_state /*Y*/);
+void Flyer_SetFlyingStateAnd6Turns(u8 flyer_index /*X*/, u8 flying_state /*Y*/);
 /* asm:Sfx_PlaySecretFoundTune  bank 4 $9081. Requests the "secret found" tune (square-1 tune request $04). */
 bool Sfx_PlaySecretFoundTune(void);  /* returns Z */
 
@@ -1893,22 +1910,22 @@ bool Sfx_PlaySecretFoundTune(void);  /* returns Z */
 /* ---- bank4/wallmaster ---- */
 /* asm:Wallmaster_Update  bank 4 $90E4. Updates a Wallmaster (type $27): in state 0 waits for Link to touch a
  * wall, then starts a trip. */
-void Wallmaster_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Wallmaster_Update(u8 wallmaster_index /*X*/);  /* clobbers X */
 /* asm:Wallmaster_State1Trip  bank 4 $917D. Wallmaster state 1: makes the 7-square trip, grabs Link on touch,
  * and at its end takes him away. */
-void Wallmaster_State1Trip(u8 obj_index /*X*/);  /* clobbers X */
+void Wallmaster_State1Trip(u8 wallmaster_index /*X*/);  /* clobbers X */
 /* asm:Wallmaster_PrepareToDraw  bank 4 $9242. Steps the Wallmaster's animation (8 frames per image) and sets
  * its position and attributes. */
-void Wallmaster_PrepareToDraw(u8 obj_index /*X*/);
+void Wallmaster_PrepareToDraw(u8 wallmaster_index /*X*/);
 /* asm:Wallmaster_CalcStartPosition  bank 4 $9262. Picks the Wallmaster's trip (first step index) and where
  * along the wall it starts. */
-u8   Wallmaster_CalcStartPosition(u8 base_step /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);  /* returns Y */
+u8   Wallmaster_CalcStartPosition(u8 base_step /*A*/, u8 wallmaster_index /*X*/, u8 near_wall_major /*Y*/);  /* returns Y: wall */
 /* asm:Wallmaster_PutSpritesBehindBgIfNeeded  bank 4 $929E. Puts each of the Wallmaster's two sprites behind
  * the background if it is near a screen side. */
 void Wallmaster_PutSpritesBehindBgIfNeeded(void);  /* clobbers X */
 /* asm:Wallmaster_PutSpriteBehindBgIfNeeded  bank 4 $92A5. Sets a sprite's behind-background bit if its X or
  * X + 8 is below $18 or at least $E9. */
-void Wallmaster_PutSpriteBehindBgIfNeeded(u8 y_in /*Y*/);  /* clobbers X */
+void Wallmaster_PutSpriteBehindBgIfNeeded(u8 record /*Y*/);  /* clobbers X */
 
 #define Wallmaster_StepsLeft (&MEM[0x90A0])  /* asm:Wallmaster_StepsLeft  bank 4 $90A0; TABLE: Wallmaster steps from the left wall; index = step; value = attributes (high), direction (low). */
 #define Wallmaster_StepsRight (&MEM[0x90B0])  /* asm:Wallmaster_StepsRight  bank 4 $90B0; TABLE: Wallmaster steps from the right wall; index = step - $10; value as above. */
@@ -1920,15 +1937,15 @@ void Wallmaster_PutSpriteBehindBgIfNeeded(u8 y_in /*Y*/);  /* clobbers X */
 /* ---- bank4/rope ---- */
 /* asm:Rope_Init  bank 4 $92C2. Initializes a Rope (type $28): HP $10 in Q1 or $40 in Q2, then the common
  * walker init. */
-void Rope_Init(u8 obj_index /*X*/);
+void Rope_Init(u8 rope_index /*X*/);
 /* asm:Rope_Update  bank 4 $92D6. Updates a Rope: walks at 0.5 px/frame, turns at random, rushes at 1.5
  * px/frame when Link lines up. */
-void Rope_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Rope_Update(u8 rope_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/stalfos ---- */
 /* asm:Stalfos_Update  bank 4 $9377. Updates a Stalfos: wanders, checks collisions, draws; in Q2 also runs
  * its sword-shot timer. */
-void Stalfos_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Stalfos_Update(u8 stalfos_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/moldorm-init ---- */
 /* asm:Moldorm_Init  bank 4 $93E2. Creates the ten Moldorm segments (two worms of five) in object slots
@@ -1938,89 +1955,89 @@ void Moldorm_Init(void);
 /* ---- bank4/aquamentus-digdogger-dodongo-inits ---- */
 /* asm:Aquamentus_Init  bank 4 $9447. Initializes Aquamentus: immunity to boomerang and fire, roar, fixed
  * start position ($B0, $80). */
-void Aquamentus_Init(u8 obj_index /*X*/);
+void Aquamentus_Init(u8 aquamentus_index /*X*/);
 /* asm:Digdogger_InitWith3Children  bank 4 $945A. Initializes a Digdogger that splits into 3 (type $38); also
  * the common init of every small one. */
-void Digdogger_InitWith3Children(u8 obj_index /*X*/);
+void Digdogger_InitWith3Children(u8 digdogger_index /*X*/);
 /* asm:Digdogger_InitWith1Child  bank 4 $9479. Initializes a Digdogger that splits into 1 (type $39), then
  * turns it into type $38. */
-void Digdogger_InitWith1Child(u8 obj_index /*X*/);
+void Digdogger_InitWith1Child(u8 digdogger_index /*X*/);
 /* asm:Dodongo_Init  bank 4 $9487. Initializes a Dodongo (type $31 or $32): roar, and a random facing
  * direction, right or left. */
-void Dodongo_Init(u8 obj_index /*X*/);
+void Dodongo_Init(u8 dodongo_index /*X*/);
 
 /* ---- bank4/moldorm ---- */
 /* asm:Moldorm_Update  bank 4 $9498. Updates one Moldorm segment: move, draw, collide; on death hands the
  * death to the worm's tail. */
-void Moldorm_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Moldorm_Update(u8 segment_index /*X*/);  /* clobbers X */
 /* asm:Moldorm_ControlFlight  bank 4 $9502. Runs the flight routine for the segment's flying state (0-2
  * chase, 3 wander). */
-void Moldorm_ControlFlight(u8 obj_index /*X*/);
+void Moldorm_ControlFlight(u8 segment_index /*X*/);
 /* asm:Moldorm_Chase  bank 4 $9510. Flying states 0-2 of a Moldorm head: turn toward the chase target every
  * $10 frames. */
-void Moldorm_Chase(u8 obj_index /*X*/);
+void Moldorm_Chase(u8 segment_index /*X*/);
 /* asm:Moldorm_ChangeFlyingState  bank 4 $951F. Timer = 0, so the flying state has ended: picks a new state
  * and rearms the timer to $10 frames. */
-void Moldorm_ChangeFlyingState(u8 x_in /*X*/);
+void Moldorm_ChangeFlyingState(u8 head_index /*X*/);
 /* asm:Moldorm_Wander  bank 4 $952B. Flying state 3 of a Moldorm head: turn at random every $10 frames. */
-void Moldorm_Wander(u8 obj_index /*X*/);
+void Moldorm_Wander(u8 segment_index /*X*/);
 /* asm:Moldorm_PropagateDirs  bank 4 $953A. Once per $10 frames (head's timer = $10): each segment takes the
  * direction of the one ahead. */
-void Moldorm_PropagateDirs(u8 x_in /*X*/);
+void Moldorm_PropagateDirs(u8 head_index /*X*/);
 /* asm:Moldorm_PropagateDirs_Return  bank 4 $956B. Shared exit of the Moldorm flight routines above. */
 void Moldorm_PropagateDirs_Return(void);
 /* asm:Moldorm_DecideFlightState  bank 4 $956C. Picks a Moldorm head's next flying state: 2 (chase) if
  * Random,X >= $40, else 3 (wander); 8 turns. */
-void Moldorm_DecideFlightState(u8 obj_index /*X*/);
+void Moldorm_DecideFlightState(u8 head_index /*X*/);
 
 #define Moldorm_ControlFlight_JumpTable (&MEM[0x9508])  /* asm:Moldorm_ControlFlight_JumpTable  bank 4 $9508; TABLE: Moldorm flight routines; index = Flyer_ObjFlyingState; value = routine address. */
 
 /* ---- bank4/digdogger ---- */
 /* asm:Digdogger_HandleFlute  bank 4 $9587. Runs a Digdogger after the flute was played: shrink for $40
  * frames, then split into small ones. */
-void Digdogger_HandleFlute(u8 obj_index /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Digdogger_HandleFlute(u8 digdogger_index /*X*/, u8 flute_state /*Y*/);  /* clobbers X */
 /* asm:Digdogger_TurnTowardTargetAndMove  bank 4 $95EA. Digdogger turn, Random,X >= $80:
  * Dir_TurnObjTowardTarget8 (at most one 8-way step, steering at the */
-void Digdogger_TurnTowardTargetAndMove(u8 x_in /*X*/);  /* clobbers X */
+void Digdogger_TurnTowardTargetAndMove(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_Update  bank 4 $95F0. Updates a Digdogger of either size (object types $18, $38, $39) for
  * one frame. */
-void Digdogger_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Digdogger_Update(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_ChangeSpeedAndTurn  bank 4 $95FC. Normal movement of a Digdogger: change speed, turn every
  * $10 frames, move, check collisions, draw. */
-void Digdogger_ChangeSpeedAndTurn(u8 x_in /*X*/);  /* clobbers X */
+void Digdogger_ChangeSpeedAndTurn(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_MoveAndCheckCollisions  bank 4 $9610. Moves the Digdogger, then checks collisions and draws
  * it. */
-void Digdogger_MoveAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Digdogger_MoveAndCheckCollisions(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_CheckCollisionsAndDraw  bank 4 $9613. Checks room bounds and collisions and draws the
  * Digdogger without moving it. */
-void Digdogger_CheckCollisionsAndDraw(u8 x_in /*X*/);  /* clobbers X */
+void Digdogger_CheckCollisionsAndDraw(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_CheckBigCollisionsAndDraw  bank 4 $9621. Bounds and collision-tests the big Digdogger at its
  * four corners, then draws it. */
-void Digdogger_CheckBigCollisionsAndDraw(u8 obj_index /*X*/);  /* clobbers X */
+void Digdogger_CheckBigCollisionsAndDraw(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_DrawAsLittle  bank 4 $9658. Draws a small Digdogger 8 pixels right of and below the object's
  * position (the big one's centre). */
-void Digdogger_DrawAsLittle(u8 obj_index /*X*/);  /* clobbers X */
+void Digdogger_DrawAsLittle(u8 digdogger_index /*X*/);  /* clobbers X */
 /* asm:Digdogger_ChangeSpeed  bank 4 $968E. Moves a Digdogger's 16-bit speed 1 unit toward its target: up
  * when the speed flag is 0, else down. */
-void Digdogger_ChangeSpeed(u8 obj_index /*X*/);
+void Digdogger_ChangeSpeed(u8 digdogger_index /*X*/);
 /* asm:Digdogger_SpeedUp  bank 4 $9698. Adds 1 to the 16-bit speed; at the target speed, switches to slowing
  * down toward $0040/$0140. */
-void Digdogger_SpeedUp(u8 obj_index /*X*/);
+void Digdogger_SpeedUp(u8 digdogger_index /*X*/);
 /* asm:Digdogger_SlowDown  bank 4 $96B8. Subtracts 1 from the 16-bit speed; at the target speed, switches to
  * speeding up toward $0080/$0180. */
-void Digdogger_SlowDown(u8 obj_index /*X*/);
+void Digdogger_SlowDown(u8 digdogger_index /*X*/);
 /* asm:Digdogger_SetTargetSpeed  bank 4 $96DA. Sets the target speed to A (low byte), with high byte 0 for
  * the big Digdogger and 1 for a small one. */
-void Digdogger_SetTargetSpeed(u8 a_in /*A*/, u8 x_in /*X*/);
+void Digdogger_SetTargetSpeed(u8 target_frac /*A*/, u8 digdogger_index /*X*/);
 /* asm:Digdogger_ChangeSpeed_Return  bank 4 $96EA. Shared exit of Digdogger_SpeedUp, Digdogger_SlowDown and
  * Digdogger_SetTargetSpeed. */
 void Digdogger_ChangeSpeed_Return(void);
 /* asm:Digdogger_Move  bank 4 $96EB. Moves a Digdogger by its 16-bit speed along each axis of its 8-way
  * direction. */
-void Digdogger_Move(u8 obj_index /*X*/);
+void Digdogger_Move(u8 digdogger_index /*X*/);
 /* asm:Digdogger_Draw  bank 4 $9748. Draws a Digdogger: four 16x16 parts when big, one mirrored 16x16 image
  * when small. */
-u8   Digdogger_Draw(u8 obj_index /*X*/);  /* returns X */
+u8   Digdogger_Draw(u8 digdogger_index /*X*/);  /* returns X */
 
 #define Digdogger_CornerOffsetsX (&MEM[0x957F])  /* asm:Digdogger_CornerOffsetsX  bank 4 $957F; TABLE: X steps between the corners of the big Digdogger tested for collisions; index = corner 0-3; */
 #define Digdogger_CornerOffsetsY (&MEM[0x9583])  /* asm:Digdogger_CornerOffsetsY  bank 4 $9583; TABLE: Y steps between the tested corners of the big Digdogger; index = corner 0-3; value = signed */
@@ -2032,22 +2049,22 @@ u8   Digdogger_Draw(u8 obj_index /*X*/);  /* returns X */
 /* ---- bank4/aquamentus ---- */
 /* asm:Aquamentus_Update  bank 4 $9786. Updates Aquamentus for one frame: move, shoot, draw, check
  * collisions, cry when hit or killed. */
-void Aquamentus_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Aquamentus_Update(u8 aquamentus_index /*X*/);  /* clobbers X */
 /* asm:Obj_PlayBossDeathCryAndResetShove  bank 4 $979A. Plays the boss death cry if the monster is dying
  * (ObjMetastate <> 0) and cancels any knockback. */
-void Obj_PlayBossDeathCryAndResetShove(u8 obj_index /*X*/);
+void Obj_PlayBossDeathCryAndResetShove(u8 boss_index /*X*/);
 /* asm:Aquamentus_Move  bank 4 $97A2. Paces Aquamentus left or right: 1 pixel every 8 frames, in legs of 7 or
  * $F pixels. */
-void Aquamentus_Move(u8 obj_index /*X*/);
+void Aquamentus_Move(u8 aquamentus_index /*X*/);
 /* asm:Aquamentus_Shoot  bank 4 $97EF. Fires a volley of three fireballs when ObjTimer runs out; otherwise
  * spreads the fireballs in flight. */
-u8   Aquamentus_Shoot(u8 obj_index /*X*/);  /* returns X */
+u8   Aquamentus_Shoot(u8 aquamentus_index /*X*/);  /* returns X */
 /* asm:Fireball_ShootType55  bank 4 $982F. Creates a fireball of type $55 at the shooter's position (X+4, Y)
  * if a monster slot is free. */
-void Fireball_ShootType55(u8 shooter_index /*X*/, u8 *x_out /*X*/, u8 *fireball_index /*Y*/);
+void Fireball_ShootType55(u8 *shooter_index /*X in-out*/, u8 *fireball_index /*Y*/);
 /* asm:Aquamentus_Draw  bank 4 $984C. Draws Aquamentus as six sprites (3 columns of 8 pixels, 2 rows of 16),
  * animated every $10 frames. */
-void Aquamentus_Draw(u8 obj_index /*X*/);
+void Aquamentus_Draw(u8 aquamentus_index /*X*/);
 /* asm:Sprite_WriteBossSprite  bank 4 $9893. Writes one sprite of a boss at the next rolling sprite record
  * and advances the record index. */
 void Sprite_WriteBossSprite(u8 tile /*A*/);
@@ -2060,51 +2077,51 @@ void Sprite_WriteBossSprite(u8 tile /*A*/);
 /* ---- bank4/dodongo ---- */
 /* asm:Dodongo_Update  bank 4 $98A9. Updates a Dodongo (types $31, $32) for one frame: state, collisions,
  * bomb test, drawing. */
-void Dodongo_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Dodongo_Update(u8 dodongo_index /*X*/);  /* clobbers X */
 /* asm:Dodongo_UpdateState  bank 4 $98BD. Runs the handler of the Dodongo's current state. */
-u8   Dodongo_UpdateState(u8 obj_index /*X*/);  /* returns X */
+u8   Dodongo_UpdateState(u8 dodongo_index /*X*/);  /* returns X */
 /* asm:Dodongo_State0Move  bank 4 $98C8. State 0: walks the Dodongo for one frame as a wanderer with turn
  * rate $20. */
-u8   Dodongo_State0Move(u8 obj_index /*X*/);  /* returns X */
+u8   Dodongo_State0Move(u8 dodongo_index /*X*/);  /* returns X */
 /* asm:Dodongo_State2Stunned  bank 4 $98F2. State 2: keeps the Dodongo stunned until its stun timer runs
  * down, then returns it to walking. */
-void Dodongo_State2Stunned(u8 obj_index /*X*/);
+void Dodongo_State2Stunned(u8 dodongo_index /*X*/);
 /* asm:Dodongo_State1Bloated  bank 4 $9900. State 1: runs the bloated substate of a Dodongo that swallowed a
  * bomb. */
-void Dodongo_State1Bloated(u8 obj_index /*X*/);
+void Dodongo_State1Bloated(u8 dodongo_index /*X*/);
 /* asm:Dodongo_State1Bloated_Wait  bank 4 $9910. Bloated substates 0-2: times the wait, counts the swallowed
  * bomb and picks the next substate. */
-void Dodongo_State1Bloated_Wait(u8 obj_index /*X*/);
+void Dodongo_State1Bloated_Wait(u8 dodongo_index /*X*/);
 /* asm:Dodongo_State1Bloated_DecTimer  bank 4 $994E. Shared tail of the bloated wait substates: counts the
  * bloated timer down by 1. */
-void Dodongo_State1Bloated_DecTimer(u8 x_in /*X*/);
+void Dodongo_State1Bloated_DecTimer(u8 dodongo_index /*X*/);
 /* asm:Dodongo_State1Bloated_Die  bank 4 $9952. Bloated substate 3: starts the Dodongo's death (sparkle, boss
  * death cry) and resets its state. */
-void Dodongo_State1Bloated_Die(u8 obj_index /*X*/);
+void Dodongo_State1Bloated_Die(u8 dodongo_index /*X*/);
 /* asm:Dodongo_State1Bloated_End  bank 4 $9958. Bloated substate 4, and the end of the stun: returns the
  * Dodongo to state 0 and substate 0. */
-void Dodongo_State1Bloated_End(u8 x_in /*X*/);
+void Dodongo_State1Bloated_End(u8 dodongo_index /*X*/);
 /* asm:Dodongo_CheckCollisions  bank 4 $995F. Checks collisions for one or both 16-pixel halves of the
  * Dodongo and kills it if the sword hit. */
-u8   Dodongo_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Dodongo_CheckCollisions(u8 dodongo_index /*X*/);  /* returns X */
 /* asm:Dodongo_CheckCollisions_Return  bank 4 $9989. Shared exit of Dodongo_CheckCollisions and
  * Dodongo_CheckCollisionsStandardSize. */
 void Dodongo_CheckCollisions_Return(void);
 /* asm:Dodongo_CheckCollisionsStandardSize  bank 4 $998A. Checks weapons and Link against the 16-pixel box at
  * ObjX; the sword can hit only a stunned Dodongo. */
-u8   Dodongo_CheckCollisionsStandardSize(u8 obj_index /*X*/);  /* returns X */
+u8   Dodongo_CheckCollisionsStandardSize(u8 dodongo_index /*X*/);  /* returns X */
 /* asm:Dodongo_CheckBombHit  bank 4 $99B9. Tests the bomb in slot $10 against a walking Dodongo: a ticking
  * bomb may be eaten, a blast stuns. */
-void Dodongo_CheckBombHit(u8 obj_index /*X*/);
+void Dodongo_CheckBombHit(u8 dodongo_index /*X*/);
 /* asm:Dodongo_TryEatBomb  bank 4 $99FB. Makes the Dodongo swallow the ticking bomb in slot $10 if the bomb
  * lies just ahead of its centre. */
-void Dodongo_TryEatBomb(u8 obj_index /*X*/);
+void Dodongo_TryEatBomb(u8 dodongo_index /*X*/);
 /* asm:Dodongo_IsBombInRange  bank 4 $9A32. Tests whether the bomb's centre is within a square range of the
  * Dodongo's centre. */
-bool Dodongo_IsBombInRange(u8 range /*Y*/);  /* returns Z */
+bool Dodongo_IsBombInRange(u8 range /*Y*/);  /* returns Z: in_range */
 /* asm:Dodongo_Draw  bank 4 $9A84. Draws the Dodongo: one 16-pixel image facing up or down, two side by side
  * facing left or right. */
-void Dodongo_Draw(u8 obj_index /*X*/);  /* clobbers X */
+void Dodongo_Draw(u8 dodongo_index /*X*/);  /* clobbers X */
 /* asm:Anim_SetSpriteDescriptorLevelPaletteRow  bank 4 $9AFB. Sets both sprite attribute bytes of the sprite
  * descriptor to 3 (sprite palette 3). */
 void Anim_SetSpriteDescriptorLevelPaletteRow(void);
@@ -2129,33 +2146,33 @@ void Dodongo_Draw_Return(void);
 /* ---- bank4/darknut-gibdo ---- */
 /* asm:Darknut_Init  bank 4 $9B20. Initializes a Darknut (type $0B red, $0C blue): weapon immunities, speed,
  * facing direction. */
-void Darknut_Init(u8 obj_index /*X*/);
+void Darknut_Init(u8 darknut_index /*X*/);
 /* asm:Gibdo_Update  bank 4 $9B36. Updates a Gibdo (type $30): wanders with turn rate $80, checks collisions,
  * draws itself. */
-void Gibdo_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Gibdo_Update(u8 gibdo_index /*X*/);  /* clobbers X */
 /* asm:Darknut_Update  bank 4 $9B4B. Updates a Darknut (types $0B, $0C): wanders with turn rate $80, checks
  * collisions, draws itself. */
-void Darknut_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Darknut_Update(u8 darknut_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/pols-voice ---- */
 /* asm:PolsVoice_Update  bank 4 $9BA2. Updates a Pols Voice: walks or jumps on even frames, turns at walls,
  * draws it and checks collisions. */
-void PolsVoice_Update(u8 obj_index /*X*/);  /* clobbers X */
+void PolsVoice_Update(u8 pols_index /*X*/);  /* clobbers X */
 /* asm:PolsVoice_DrawAndCheckCollisions  bank 4 $9C26. Shared tail of PolsVoice_Update: animates and draws
  * the Pols Voice, sets its mask, checks collisions. */
-void PolsVoice_DrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void PolsVoice_DrawAndCheckCollisions(u8 pols_index /*X*/);  /* clobbers X */
 /* asm:PolsVoice_State1Jumping  bank 4 $9C3A. Moves a jumping Pols Voice vertically and, when it lands, picks
  * its next direction and walk distance. */
-void PolsVoice_State1Jumping(u8 obj_index /*X*/);
+void PolsVoice_State1Jumping(u8 pols_index /*X*/);
 /* asm:PolsVoice_IsSquareWalkable  bank 4 $9C8F. Tests the tiles under a Pols Voice at two points; C set if
  * either one is unwalkable. */
-bool PolsVoice_IsSquareWalkable(u8 obj_index /*X*/);
+bool PolsVoice_IsSquareWalkable(u8 pols_index /*X*/);
 /* asm:PolsVoice_GetCollidingTile  bank 4 $9CAE. Reads the tile at (ObjX, ObjY+$0B) and compares it with the
  * first unwalkable tile. */
-bool PolsVoice_GetCollidingTile(u8 obj_index /*X*/);
+bool PolsVoice_GetCollidingTile(u8 pols_index /*X*/);
 /* asm:PolsVoice_MoveX  bank 4 $9CBD. Adds the X step for the Pols Voice's facing direction to its X
  * coordinate. */
-u8   PolsVoice_MoveX(u8 obj_index /*X*/);  /* returns Y */
+u8   PolsVoice_MoveX(u8 pols_index /*X*/);  /* returns Y: dir_index */
 
 #define PolsVoice_WalkSpeedsX (&MEM[0x9B7A])  /* asm:PolsVoice_WalkSpeedsX  bank 4 $9B7A; TABLE: Pols Voice X step; index = ObjDir - 1 (0-9); value = signed pixels per moving frame. */
 #define PolsVoice_WalkSpeedsY (&MEM[0x9B84])  /* asm:PolsVoice_WalkSpeedsY  bank 4 $9B84; TABLE: Pols Voice Y step while walking (state 0); index = ObjDir - 1 (0-9); value = signed pixels per */
@@ -2166,23 +2183,23 @@ u8   PolsVoice_MoveX(u8 obj_index /*X*/);  /* returns Y */
 /* ---- bank4/like-like ---- */
 /* asm:LikeLike_Update  bank 4 $9CC9. Updates a Like-Like: wanders toward Link; once it touches him, holds
  * him and eats the magic shield. */
-void LikeLike_Update(u8 obj_index /*X*/);  /* clobbers X */
+void LikeLike_Update(u8 likelike_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/vire ---- */
 /* asm:Vire_Update  bank 4 $9D57. Updates a Vire: runs its state, then checks collisions and draws it, or
  * splits it into two red Keese. */
-void Vire_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Vire_Update(u8 vire_index /*X*/);  /* clobbers X */
 /* asm:Vire_UpdateState  bank 4 $9D82. Runs the handler for the Vire's state (0 wander and hop, 1 fly away
  * after a hit). */
-u8   Vire_UpdateState(u8 obj_index /*X*/);  /* returns X */
+u8   Vire_UpdateState(u8 vire_index /*X*/);  /* returns X */
 /* asm:Vire_State0Wander  bank 4 $9D9B. Vire state 0: wanders toward Link (turn rate $80) and hops while
  * facing left or right. */
-u8   Vire_State0Wander(u8 obj_index /*X*/);  /* returns X */
+u8   Vire_State0Wander(u8 vire_index /*X*/);  /* returns X */
 /* asm:Vire_CheckCollisions  bank 4 $9DBD. Checks a wandering Vire's collisions and starts the split if it
  * was hit and survived. */
-u8   Vire_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Vire_CheckCollisions(u8 vire_index /*X*/);  /* returns X */
 /* asm:Vire_Draw  bank 4 $9DD1. Animates and draws a Vire: frame images 0-1 normally, 2-3 when it faces up. */
-void Vire_Draw(u8 obj_index /*X*/);  /* clobbers X */
+void Vire_Draw(u8 vire_index /*X*/);  /* clobbers X */
 
 #define Vire_UpdateState_JumpTable (&MEM[0x9D87])  /* asm:Vire_UpdateState_JumpTable  bank 4 $9D87; TABLE: Vire state handlers; index = ObjState,X (0-1); value = routine address. State 2 is never */
 #define Vire_HopYOffsets (&MEM[0x9D8B])  /* asm:Vire_HopYOffsets  bank 4 $9D8B; TABLE: Vire hop; index = abs(ObjGridOffset,X) (0-$F); value = signed pixels added to Y on each frame */
@@ -2190,97 +2207,97 @@ void Vire_Draw(u8 obj_index /*X*/);  /* clobbers X */
 /* ---- bank4/wizzrobe ---- */
 /* asm:Wizzrobe_Blue_Update  bank 4 $9DE3. Updates a Blue Wizzrobe (type $23): walk or teleport, try to
  * shoot, then draw and check collisions. */
-void Wizzrobe_Blue_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Blue_Update(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_DrawAndCheckCollisionsIntermittently  bank 4 $9DEE. Draws and checks collisions only on
  * frames where ObjRemDistance,X is even (flicker while fading). */
-void Wizzrobe_DrawAndCheckCollisionsIntermittently(u8 x_in /*X*/);  /* clobbers X */
+void Wizzrobe_DrawAndCheckCollisionsIntermittently(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_JumpToDrawAndCheckCollisions  bank 4 $9DF4. Jumps to Wizzrobe_DrawAndCheckCollisions (out of
  * branch range from above); also the clock path. */
-void Wizzrobe_JumpToDrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Wizzrobe_JumpToDrawAndCheckCollisions(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_Blue_WalkOrTeleport  bank 4 $9DF7. Runs one frame of the Blue Wizzrobe's walk, pause or
  * teleport, chosen by ObjTimer and ObjRemDistance. */
-void Wizzrobe_Blue_WalkOrTeleport(u8 obj_index /*X*/);
+void Wizzrobe_Blue_WalkOrTeleport(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_WalkOrTeleport_Return  bank 4 $9E17. Shared exit of the routines above. */
 void Wizzrobe_Blue_WalkOrTeleport_Return(void);
 /* asm:Wizzrobe_Blue_WalkEveryOtherFrame  bank 4 $9E18. Walking step: on even frames count a step, turn if
  * due and move; on odd frames only test the turn. */
-void Wizzrobe_Blue_WalkEveryOtherFrame(u8 x_in /*X*/);
+void Wizzrobe_Blue_WalkEveryOtherFrame(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile  bank 4 $9E1D. Counts a step, turns toward Link if due,
  * moves 1 pixel and handles the tile ahead. */
-void Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile(u8 obj_index /*X*/);
+void Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_MoveAndCheckTile  bank 4 $9E20. Moves 1 pixel in ObjDir, then reverses at a wall or
  * starts a teleport through a block or water tile. */
-void Wizzrobe_Blue_MoveAndCheckTile(u8 obj_index /*X*/);
+void Wizzrobe_Blue_MoveAndCheckTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded  bank 4 $9E58. Adds 1 to the Blue Wizzrobe's
  * turn counter, then turns toward Link if the counter's low 6 bits are 0. */
-void Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded(u8 obj_index /*X*/);
+void Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TurnTowardLinkIfNeeded  bank 4 $9E5B. Turns toward Link when the turn counter is a
  * multiple of $40; otherwise returns. */
-void Wizzrobe_Blue_TurnTowardLinkIfNeeded(u8 x_in /*X*/);
+void Wizzrobe_Blue_TurnTowardLinkIfNeeded(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TurnTowardLink  bank 4 $9E62. Faces the Blue Wizzrobe toward Link on one axis and, if
  * the direction changed, aligns it to a square. */
-void Wizzrobe_Blue_TurnTowardLink(u8 obj_index /*X*/);
+void Wizzrobe_Blue_TurnTowardLink(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_Move  bank 4 $9E9D. Moves the object 1 pixel in its 8-way direction ObjDir (no fraction,
  * no collision test). */
-void Wizzrobe_Blue_Move(u8 obj_index /*X*/);
+void Wizzrobe_Blue_Move(u8 mover_index /*X*/);
 /* asm:Wizzrobe_Blue_Move_Return  bank 4 $9EAF. Shared exit of Wizzrobe_Blue_Move and the turn routines
  * above. */
 void Wizzrobe_Blue_Move_Return(void);
 /* asm:Wizzrobe_Blue_ChooseTeleportTarget  bank 4 $9EBC. Picks a random diagonal spot 2 squares away;
  * teleports there if its tile is walkable, else walks on. */
-void Wizzrobe_Blue_ChooseTeleportTarget(u8 obj_index /*X*/);
+void Wizzrobe_Blue_ChooseTeleportTarget(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_BeginTeleporting  bank 4 $9EEB. Starts a Blue Wizzrobe teleport of $20 pixels in the
  * current ObjDir and aligns it to a square. */
-void Wizzrobe_Blue_BeginTeleporting(u8 obj_index /*X*/);
+void Wizzrobe_Blue_BeginTeleporting(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer  bank 4 $9EFC. Starts a walking phase: ObjTimer
  * = Random,X OR $70, then aligns to the nearest square. */
-void Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer(u8 x_in /*X*/);
+void Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_AlignWithNearestSquare  bank 4 $9F02. Snaps the object to the nearest 16-pixel square: X
  * to a multiple of $10, Y to a multiple of $10 minus 3. */
-void Wizzrobe_Blue_AlignWithNearestSquare(u8 obj_index /*X*/);
+void Wizzrobe_Blue_AlignWithNearestSquare(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_SetYAlignedToSquare  bank 4 $9F10. Second entry: A = a Y coordinate; stores (A AND $F0) - 3
  * in ObjY,X and returns it in A. */
-u8   Wizzrobe_SetYAlignedToSquare(u8 a_in /*A*/, u8 x_in /*X*/);
+u8   Wizzrobe_SetYAlignedToSquare(u8 y /*A*/, u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_GetCollidableTile  bank 4 $9F2C. Tests the tile in front of a Wizzrobe (or Ganon) for its
  * facing direction ObjDir. */
-bool Wizzrobe_GetCollidableTile(u8 obj_index /*X*/);
+bool Wizzrobe_GetCollidableTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_GetCollidableTileForDir  bank 4 $9F2E. Tests the tile at the object's position plus the test
  * offset of an 8-way direction. */
-bool Wizzrobe_GetCollidableTileForDir(u8 obj_index /*X*/, u8 direction_value /*Y*/);
+bool Wizzrobe_GetCollidableTileForDir(u8 wizzrobe_index /*X*/, u8 dir /*Y*/);
 /* asm:Wizzrobe_GetBaseCollidableTile  bank 4 $9F4B. Reads the tile at (ObjX, ObjY + $0B) and compares it
  * with the room's first unwalkable tile. */
-bool Wizzrobe_GetBaseCollidableTile(u8 obj_index /*X*/);
+bool Wizzrobe_GetBaseCollidableTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TryShooting  bank 4 $9F58. Lets a Blue Wizzrobe shoot magic shot $58 when it faces Link
  * along its row or column. */
-void Wizzrobe_Blue_TryShooting(u8 obj_index /*X*/);
+void Wizzrobe_Blue_TryShooting(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TryShooting_Return  bank 4 $9F7E. Shared exit of the shooting routines. */
 void Wizzrobe_Blue_TryShooting_Return(void);
 /* asm:Wizzrobe_Blue_TryShooting_CheckColumn  bank 4 $9F7F. Column half of Wizzrobe_Blue_TryShooting: shoots
  * if Link is in the monster's column and it faces him. */
-void Wizzrobe_Blue_TryShooting_CheckColumn(u8 x_in /*X*/);
+void Wizzrobe_Blue_TryShooting_CheckColumn(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_ShootMagicShot58  bank 4 $9F98. Shoots the Blue Wizzrobe's magic shot (object type $58). */
 void Wizzrobe_ShootMagicShot58(void);
 /* asm:Wizzrobe_ShootMagicShot  bank 4 $9F9A. Shoots a magic shot of the given object type from the monster,
  * with the magic sound. */
-void Wizzrobe_ShootMagicShot(u8 shot_object_type /*A*/);
+void Wizzrobe_ShootMagicShot(u8 shot_type /*A*/);
 /* asm:Wizzrobe_Red_Update  bank 4 $9FA9. Updates a Red Wizzrobe (type $24): counts ObjState down and runs
  * the handler for its top two bits. */
-void Wizzrobe_Red_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Red_Update(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_Red_State1FadeOut  bank 4 $9FED. Red Wizzrobe state group 1 ($7F-$40), fading out: flickers
  * for 16 frames. */
-void Wizzrobe_Red_State1FadeOut(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Red_State1FadeOut(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_Red_State3Appear  bank 4 $9FFD. Red Wizzrobe state group 3 ($FF-$C0): at $FF picks where to
  * appear; $FE-$C0 fades in (63 frames). */
-void Wizzrobe_Red_State3Appear(u8 obj_index /*X*/, bool carry_in /*C*/);  /* clobbers X */
+void Wizzrobe_Red_State3Appear(u8 wizzrobe_index /*X*/, bool carry_in /*C*/);  /* clobbers X */
 /* asm:Wizzrobe_Red_State0Hidden  bank 4 $A034. Red Wizzrobe state group 0 ($3F-$00), hidden: does nothing
  * (not drawn, no collisions) for 64 frames. */
 void Wizzrobe_Red_State0Hidden(void);
 /* asm:Wizzrobe_Red_State2Solid  bank 4 $A035. Red Wizzrobe state group 2 ($BF-$80), solid for 64 frames:
  * shoots magic shot $59 at state $B0. */
-void Wizzrobe_Red_State2Solid(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Red_State2Solid(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_DrawAndCheckCollisions  bank 4 $A040. Tests a Wizzrobe against Link's weapons and against
  * Link, then draws it. */
-void Wizzrobe_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_DrawAndCheckCollisions(u8 wizzrobe_index /*X*/);  /* clobbers X */
 
 #define Wizzrobe_Blue_DirStepsX (&MEM[0x9E87])  /* asm:Wizzrobe_Blue_DirStepsX  bank 4 $9E87; TABLE: X step of Wizzrobe_Blue_Move; index = direction value $00-$0A (8-way); value = signed pixels. */
 #define Wizzrobe_Blue_DirStepsY (&MEM[0x9E92])  /* asm:Wizzrobe_Blue_DirStepsY  bank 4 $9E92; TABLE: Y step of Wizzrobe_Blue_Move; index = direction value $00-$0A (8-way); value = signed pixels. */
@@ -2300,13 +2317,13 @@ void Wizzrobe_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
 void Gleeok_Init(void);  /* clobbers X */
 /* asm:Manhandla_Init  bank 4 $A10C. Initializes Manhandla (type $3C): makes object slots 1-4 the hands and
  * slot 5 the base. */
-void Manhandla_Init(u8 x_in /*X*/);
+void Manhandla_Init(u8 manhandla_index /*X*/);
 /* asm:Gohma_Init  bank 4 $A161. Initializes Gohma (types $33, $34): arrow-only mask, shoot timer 1, position
  * ($80, $70). */
-void Gohma_Init(u8 obj_index /*X*/);
+void Gohma_Init(u8 gohma_index /*X*/);
 /* asm:Gleeok_InitFlyingHead  bank 4 $A179. Initializes a flying Gleeok head (type $46) as a fast blue
  * Keese-style flyer. */
-void Gleeok_InitFlyingHead(u8 obj_index /*X*/);
+void Gleeok_InitFlyingHead(u8 head_index /*X*/);
 
 #define Gleeok_SegmentStartYs (&MEM[0xA087])  /* asm:Gleeok_SegmentStartYs  bank 4 $A087; TABLE: start Y of the 6 stored segments of every Gleeok neck; index = segment (object slot - 1); pixels. */
 #define Manhandla_BaseFrameImagesAndAttrs (&MEM[0xA100])  /* asm:Manhandla_BaseFrameImagesAndAttrs  bank 4 $A100; TABLE: start value of Manhandla_ObjFrame; index = segment 0-4 (slots 1-5); frame image and sprite bits. */
@@ -2316,36 +2333,36 @@ void Gleeok_InitFlyingHead(u8 obj_index /*X*/);
 /* ---- bank4/manhandla ---- */
 /* asm:Manhandla_Update  bank 4 $A187. Updates one Manhandla segment: the base steers and speeds up all, each
  * moves, collides, draws. */
-void Manhandla_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Manhandla_Update(u8 segment_index /*X*/);  /* clobbers X */
 /* asm:Manhandla_CheckCollisions  bank 4 $A225. Checks one segment against Link and his weapons; handles the
  * death of a hand and of the base. */
-u8   Manhandla_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Manhandla_CheckCollisions(u8 segment_index /*X*/);  /* returns X */
 /* asm:Manhandla_SetAllSegmentsDirection  bank 4 $A285. Sets the facing direction of all five segments
  * (object slots 1-5). */
 void Manhandla_SetAllSegmentsDirection(u8 direction /*A*/);
 /* asm:Manhandla_Move  bank 4 $A28E. Moves a segment by its 16-bit speed along its direction and turns it
  * around at the room boundary. */
-void Manhandla_Move(u8 obj_index /*X*/);
+void Manhandla_Move(u8 segment_index /*X*/);
 /* asm:Manhandla_Draw  bank 4 $A2EF. Draws one segment from its "frame image and sprite attributes" byte
  * (Manhandla_ObjFrame). */
-void Manhandla_Draw(u8 obj_index /*X*/);  /* clobbers X */
+void Manhandla_Draw(u8 segment_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/gohma ---- */
 /* asm:Gohma_Update  bank 4 $A316. Updates Gohma: moves it out and back, runs the eye's open/closed cycle,
  * shoots, draws, collides. */
-void Gohma_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Gohma_Update(u8 gohma_index /*X*/);  /* clobbers X */
 /* asm:Gohma_AnimateAndDraw  bank 4 $A3E3. Draws Gohma: the eye at its position with the given frame image,
  * then the legs on both sides. */
-u8   Gohma_AnimateAndDraw(u8 eye_frame_image /*A*/, u8 obj_index /*X*/);  /* returns X */
+u8   Gohma_AnimateAndDraw(u8 eye_image /*A*/, u8 gohma_index /*X*/);  /* returns X */
 /* asm:Gohma_DrawLegsOneSide  bank 4 $A3FA. Draws the legs on one side of Gohma, $10 pixels left or right of
  * the eye. */
-u8   Gohma_DrawLegsOneSide(u8 obj_index /*X*/, u8 side /*Y*/);  /* returns X */
+u8   Gohma_DrawLegsOneSide(u8 gohma_index /*X*/, u8 side /*Y*/);  /* returns X */
 /* asm:Gohma_SetSpriteAttributes  bank 4 $A419. Sets both sprite attribute bytes to Gohma's palette row:
  * object type - $32 (1 for $33, 2 for $34). */
-void Gohma_SetSpriteAttributes(u8 obj_index /*X*/);
+void Gohma_SetSpriteAttributes(u8 gohma_index /*X*/);
 /* asm:Gohma_CheckCollisions  bank 4 $A422. Checks Gohma's collisions with Link and his weapons in five
  * parts, 8 pixels apart. */
-void Gohma_CheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
+void Gohma_CheckCollisions(u8 gohma_index /*X*/);  /* clobbers X */
 /* asm:Gohma_HandleWeaponCollision  bank 4 $A440. Decides what a weapon that got past Gohma's invincibility
  * mask does: harm through the eye, or parry. */
 void Gohma_HandleWeaponCollision(u8 gohma_index /*X*/, u8 weapon_index /*Y*/);
@@ -2355,63 +2372,63 @@ void Gohma_HandleWeaponCollision(u8 gohma_index /*X*/, u8 weapon_index /*Y*/);
 /* ---- bank4/gleeok ---- */
 /* asm:Gleeok_UpdateFlyingHead  bank 4 $A477. Updates a cut-off flying Gleeok head (type $46): flies, may
  * shoot a fireball, draws, harms Link. */
-void Gleeok_UpdateFlyingHead(u8 obj_index /*X*/);  /* clobbers X */
+void Gleeok_UpdateFlyingHead(u8 head_index /*X*/);  /* clobbers X */
 /* asm:Gleeok_ControlFlyingHeadFlight  bank 4 $A4AC. Runs the flying Gleeok head's current flight state. */
-void Gleeok_ControlFlyingHeadFlight(u8 obj_index /*X*/);
+void Gleeok_ControlFlyingHeadFlight(u8 head_index /*X*/);
 /* asm:Flyer_GleeokHeadDecideState  bank 4 $A4BA. Flying Gleeok head flight state 1: picks chase (Random+1,X
  * < $D0) or wander; turn counter 6. */
-void Flyer_GleeokHeadDecideState(u8 obj_index /*X*/);
+void Flyer_GleeokHeadDecideState(u8 head_index /*X*/);
 /* asm:Gleeok_Update  bank 4 $A4DE. Updates Gleeok (types $42-$45): draws the body, then moves, draws and
  * hit-tests every living neck. */
 void Gleeok_Update(void);  /* clobbers X */
 /* asm:Gleeok_FetchNeckAddrs  bank 4 $A54D. Loads the addresses of the current neck's X, Y and head movement
  * arrays. */
-void Gleeok_FetchNeckAddrs(u8 *neck_index /*X*/, u8 *y_out /*Y*/);
+void Gleeok_FetchNeckAddrs(u8 *neck_index /*X*/, u8 *last_byte /*Y*/);
 /* asm:Gleeok_MoveNeck_DivideBy4Unsigned  bank 4 $A571. Gleeok_MoveNeck branches here when the head is not
  * left of the base: A = distance / 4. */
-void Gleeok_MoveNeck_DivideBy4Unsigned(u8 a_in /*A*/);  /* clobbers X */
+void Gleeok_MoveNeck_DivideBy4Unsigned(u8 distance /*A*/);  /* clobbers X */
 /* asm:Gleeok_MoveNeck  bank 4 $A576. Bends the current neck (object slots 1-5) so its segments follow the
  * head. */
 void Gleeok_MoveNeck(void);  /* clobbers X */
 /* asm:Gleeok_MoveNeck_StoreRefDistance  bank 4 $A585. Both paths of Gleeok_MoveNeck join here with A =
  * signed (head X - base X) / 4. */
-void Gleeok_MoveNeck_StoreRefDistance(u8 a_in /*A*/, bool negative_in /*N*/);  /* clobbers X */
+void Gleeok_MoveNeck_StoreRefDistance(u8 quarter_x /*A*/, bool negative /*N*/);  /* clobbers X */
 /* asm:Gleeok_CalcSegmentLimits  bank 4 $A621. Derives the three neck segment spacing limits of one axis from
  * a quarter head-to-base distance. */
-void Gleeok_CalcSegmentLimits(u8 a_in /*A*/, u8 x_in /*X*/);
+void Gleeok_CalcSegmentLimits(u8 quarter_distance /*A*/, u8 axis /*X*/);
 /* asm:Gleeok_StretchNeck  bank 4 $A643. Moves one middle neck segment 2 pixels away from or toward the next
  * segment, or leaves it. */
-void Gleeok_StretchNeck(u8 x_in /*X*/);
+void Gleeok_StretchNeck(u8 middle /*X*/);
 /* asm:Gleeok_ExpandSegment  bank 4 $A687. Moves a neck segment 2 pixels away from the next segment,
  * horizontally or vertically at random. */
-void Gleeok_ExpandSegment(u8 x_in /*X*/);
+void Gleeok_ExpandSegment(u8 middle /*X*/);
 /* asm:Gleeok_StepSegmentYMinus2  bank 4 $A696. Shared tail: turns the prepared segment Y + 2 into segment Y
  * - 2. */
-void Gleeok_StepSegmentYMinus2(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Gleeok_StepSegmentYMinus2(u8 middle /*X*/, u8 plus_two /*Y*/);
 /* asm:Gleeok_StoreSegmentY  bank 4 $A69A. Shared tail: stores the Y register as the Y of the segment in slot
  * 2+X. */
-void Gleeok_StoreSegmentY(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Gleeok_StoreSegmentY(u8 middle /*X*/, u8 y /*Y*/);
 /* asm:Gleeok_IgnoreSegment  bank 4 $A69C. Segment handler that does nothing (also the return of the handlers
  * above). */
 void Gleeok_IgnoreSegment(void);
 /* asm:Gleeok_ContractSegmentY  bank 4 $A69D. Moves a neck segment 2 pixels toward the next segment
  * vertically. */
-void Gleeok_ContractSegmentY(u8 x_in /*X*/);
+void Gleeok_ContractSegmentY(u8 middle /*X*/);
 /* asm:Gleeok_ExpandSegmentX  bank 4 $A6AA. Horizontal half of Gleeok_ExpandSegment: X + 2 if this segment's
  * X >= the next one's, else - 2. */
-void Gleeok_ExpandSegmentX(u8 x_in /*X*/);
+void Gleeok_ExpandSegmentX(u8 middle /*X*/);
 /* asm:Gleeok_ContractSegmentX  bank 4 $A6B5. Moves a neck segment 2 pixels toward the next segment
  * horizontally. */
-void Gleeok_ContractSegmentX(u8 x_in /*X*/);
+void Gleeok_ContractSegmentX(u8 middle /*X*/);
 /* asm:Gleeok_StepSegmentXMinus2  bank 4 $A6BE. Shared tail: turns the prepared segment X + 2 into segment X
  * - 2. */
-void Gleeok_StepSegmentXMinus2(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Gleeok_StepSegmentXMinus2(u8 middle /*X*/, u8 plus_two /*Y*/);
 /* asm:Gleeok_StoreSegmentX  bank 4 $A6C2. Shared tail: stores the Y register as the X of the segment in slot
  * 2+X. */
-void Gleeok_StoreSegmentX(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Gleeok_StoreSegmentX(u8 middle /*X*/, u8 x /*Y*/);
 /* asm:Gleeok_ContractSegmentXOrY  bank 4 $A6C5. Moves a neck segment toward the next one, horizontally or
  * vertically at random. */
-void Gleeok_ContractSegmentXOrY(u8 x_in /*X*/);
+void Gleeok_ContractSegmentXOrY(u8 middle /*X*/);
 
 #define Gleeok_FlyingHeadFlight_JumpTable (&MEM[0xA4B2])  /* asm:Gleeok_FlyingHeadFlight_JumpTable  bank 4 $A4B2; TABLE: flight state handlers of the flying Gleeok head; index = Flyer_ObjFlyingState. */
 #define Gleeok_NeckXAddrsLo (&MEM[0xA4C6])  /* asm:Gleeok_NeckXAddrsLo  bank 4 $A4C6; TABLE: low address bytes of each neck's segment X array; index = neck 0-3; Gleeok_NeckXs0-3. */
@@ -2425,16 +2442,16 @@ void Gleeok_ContractSegmentXOrY(u8 x_in /*X*/);
 /* ---- bank4/gleeok-head-body ---- */
 /* asm:Gleeok_WriteHeadOrBaseSpriteAndCheckCollisions  bank 4 $A6CB. Draws a Gleeok head or neck base in a
  * fixed front sprite record, then checks its collisions. */
-void Gleeok_WriteHeadOrBaseSpriteAndCheckCollisions(u8 tile /*A*/, u8 obj_index /*X*/);  /* clobbers X */
+void Gleeok_WriteHeadOrBaseSpriteAndCheckCollisions(u8 tile /*A*/, u8 segment /*X*/);  /* clobbers X */
 /* asm:Gleeok_DrawNeckAndCheckCollisions  bank 4 $A6E5. Draws the current neck from the head (slot 5) down to
  * the base (slot 1) and checks collisions. */
 void Gleeok_DrawNeckAndCheckCollisions(void);  /* clobbers X */
 /* asm:Gleeok_DrawSegmentAndCheckCollisions  bank 4 $A6E7. Loop entry: draws the segment in slot X (tile $DC
  * for the head, $DA for the others). */
-void Gleeok_DrawSegmentAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Gleeok_DrawSegmentAndCheckCollisions(u8 segment /*X*/);  /* clobbers X */
 /* asm:Gleeok_CheckSegmentCollisions  bank 4 $A6FA. Checks the head (slot 5) or base (slot 1) against Link
  * and his weapons; handles a cut-off head. */
-void Gleeok_CheckSegmentCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Gleeok_CheckSegmentCollisions(u8 segment /*X*/);  /* clobbers X */
 /* asm:Gleeok_MoveHead  bank 4 $A7A4. Moves the attached head (slot 5) of the current neck one step of its
  * weaving pattern. */
 void Gleeok_MoveHead(void);
@@ -2446,7 +2463,7 @@ void Gleeok_MoveHead_Return(void);
 void Gleeok_DecHeadDelay(void);
 /* asm:Gleeok_ChangeCoordinateBySpeedFlag  bank 4 $A7FF. Adds 1 to A or subtracts 1 from it, according to a
  * step flag. */
-u8   Gleeok_ChangeCoordinateBySpeedFlag(u8 coordinate /*A*/, bool zero_in /*Z*/);
+u8   Gleeok_ChangeCoordinateBySpeedFlag(u8 coordinate /*A*/, bool step_plus /*Z*/);
 /* asm:Gleeok_DecAnimTimerAndDrawBody  bank 4 $A81F. Body animation timer still running: count it down and
  * draw the current frame. */
 void Gleeok_DecAnimTimerAndDrawBody(void);  /* clobbers X */
@@ -2489,10 +2506,10 @@ void Zelda_Update_Return(void);
 void Zelda_State1WaitForEnding(u8 zelda_index /*X*/);  /* clobbers X */
 /* asm:GuardFire_Update  bank 4 $A9D8. Animates a guard fire and checks it against Link and his weapons; a
  * killed fire becomes type $5D. */
-void GuardFire_Update(u8 obj_index /*X*/);  /* clobbers X */
+void GuardFire_Update(u8 fire_index /*X*/);  /* clobbers X */
 /* asm:DeadDummy_SetObjType  bank 4 $A9E5. Changes the object in slot X to type $5D (dead dummy); its dying
  * metastate carries on. */
-void DeadDummy_SetObjType(u8 x_in /*X*/);
+void DeadDummy_SetObjType(u8 obj_index /*X*/);
 /* asm:GuardFire_Update_Return  bank 4 $A9EA. Shared return of GuardFire_Update (also used by
  * Lanmola_Update). */
 void GuardFire_Update_Return(void);
@@ -2500,34 +2517,34 @@ void GuardFire_Update_Return(void);
 /* ---- bank4/lanmola ---- */
 /* asm:Lanmola_Update  bank 4 $A9EB. Updates one Lanmola segment: moves it, draws it, takes weapon hits and
  * shortens the worm on a kill. */
-void Lanmola_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Lanmola_Update(u8 segment_index /*X*/);  /* clobbers X */
 /* asm:Lanmola_UpdateHead_Return  bank 4 $AA6F. Shared RTS for the early exits of Lanmola_UpdateHead. */
 void Lanmola_UpdateHead_Return(void);
 /* asm:Lanmola_UpdateHead  bank 4 $AA70. Steers a Lanmola head: passes directions down the chain every 8
  * pixels, picks a new one every 16. */
 void Lanmola_UpdateHead(u8 head_index /*X*/);
 /* asm:Lanmola_Move  bank 4 $AB24. Moves a Lanmola segment Lanmola_Speed pixels (1 or 2) in its direction. */
-void Lanmola_Move(u8 obj_index /*X*/);
+void Lanmola_Move(u8 segment_index /*X*/);
 
 /* ---- bank4/patra ---- */
 /* asm:Patra_Update  bank 4 $AB66. Updates Patra: flies, draws, checks collisions, and switches the
  * children's orbit pattern. */
-void Patra_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Patra_Update(u8 patra_index /*X*/);  /* clobbers X */
 /* asm:Patra_ControlFlight  bank 4 $ABAE. Runs Patra's flight state (Flyer_ObjFlyingState,X) through the
  * table below. */
-void Patra_ControlFlight(u8 obj_index /*X*/);
+void Patra_ControlFlight(u8 patra_index /*X*/);
 /* asm:Patra_DecideFlightState  bank 4 $ABBC. Flight state 1: picks chase (Random,X >= $40) or wander
  * (Random,X < $40) with turn counter 8. */
-void Patra_DecideFlightState(u8 obj_index /*X*/);
+void Patra_DecideFlightState(u8 patra_index /*X*/);
 /* asm:Patra_UpdateChild  bank 4 $ABDA. Updates a Patra child: state 0 waits for its turn to appear above
  * Patra, state 1 orbits. */
-void Patra_UpdateChild(u8 obj_index /*X*/);  /* clobbers X */
+void Patra_UpdateChild(u8 child_index /*X*/);  /* clobbers X */
 /* asm:Patra_UpdateChild_State1Orbit  bank 4 $AC1D. Patra child state 1: follows Patra, steps its orbit
  * angle, moves along the orbit, draws, collides. */
-void Patra_UpdateChild_State1Orbit(u8 obj_index /*X*/);  /* clobbers X */
+void Patra_UpdateChild_State1Orbit(u8 child_index /*X*/);  /* clobbers X */
 /* asm:Patra_DrawChild  bank 4 $AC71. Draws a Patra child with sprite palette 2, a new animation frame every
  * 2 frames. */
-u8   Patra_DrawChild(u8 obj_index /*X*/);  /* returns X */
+u8   Patra_DrawChild(u8 child_index /*X*/);  /* returns X */
 
 #define Patra_ManeuverTimes (&MEM[0xAB64])  /* asm:Patra_ManeuverTimes  bank 4 $AB64; TABLE: frames until the next orbit-pattern switch is allowed; index = Y left by the collision */
 #define Patra_ControlFlight_JumpTable (&MEM[0xABB4])  /* asm:Patra_ControlFlight_JumpTable  bank 4 $ABB4; TABLE: Patra's flight state handlers; index = Flyer_ObjFlyingState,X. */
@@ -2539,34 +2556,34 @@ u8   Patra_DrawChild(u8 obj_index /*X*/);  /* returns X */
 /* ---- bank4/ganon ---- */
 /* asm:Ganon_Update  bank 4 $AC7D. Updates Ganon: runs the handler of the current scene phase
  * (Ganon_ScenePhase). */
-void Ganon_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_Update(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_ScenePhase0_LiftInDark  bank 4 $AC89. Scene phase 0: Link holds up a Triforce piece in the dark;
  * then the room fades to light. */
-void Ganon_ScenePhase0_LiftInDark(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_ScenePhase0_LiftInDark(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_ScenePhase1_LiftInLight  bank 4 $ACC6. Scene phase 1: Link holds up the Triforce piece in the
  * lit room until his timer ($C0) runs out. */
-void Ganon_ScenePhase1_LiftInLight(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_ScenePhase1_LiftInLight(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_DrawBodyFrame0  bank 4 $ACDC. Draws Ganon with animation frame 0 (the pose used during the entry
  * scene). */
-void Ganon_DrawBodyFrame0(u8 x_in /*X*/);  /* clobbers X */
+void Ganon_DrawBodyFrame0(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_ScenePhase2_Fight  bank 4 $ACE4. Scene phase 2, the fight: collisions, then the blue (state 0)
  * or brown state, or the death. */
-void Ganon_ScenePhase2_Fight(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_ScenePhase2_Fight(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_RandomizeLocation  bank 4 $ACFB. Puts Ganon at Y = $A0 and X = $30 (FrameCounter even) or $B0
  * (FrameCounter odd). */
-void Ganon_RandomizeLocation(u8 obj_index /*X*/);
+void Ganon_RandomizeLocation(u8 ganon_index /*X*/);
 /* asm:Ganon_MoveAndShoot  bank 4 $AD0A. Blue Ganon, not visible: steps his animation frame, moves 1 pixel,
  * shoots every $40 frames. */
-void Ganon_MoveAndShoot(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_MoveAndShoot(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_UpdateBrownState  bank 4 $AD2F. Brown Ganon: counts ObjState down every other frame; at 0 he
  * turns blue at a new start spot. */
-void Ganon_UpdateBrownState(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_UpdateBrownState(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_DrawBodyAndReturn  bank 4 $AD49. Draws Ganon's body and returns; shared by the blue, brown and
  * dying code. */
-void Ganon_DrawBodyAndReturn(u8 x_in /*X*/);  /* clobbers X */
+void Ganon_DrawBodyAndReturn(u8 ganon_index /*X*/);  /* clobbers X */
 /* asm:Ganon_UpdateDying  bank 4 $AD4D. Ganon's death: counts Ganon_ObjDyingCount up each frame; body, then
  * ashes and burst, then the item. */
-void Ganon_UpdateDying(u8 obj_index /*X*/);  /* clobbers X */
+void Ganon_UpdateDying(u8 ganon_index /*X*/);  /* clobbers X */
 
 #define Ganon_Update_JumpTable (&MEM[0xAC83])  /* asm:Ganon_Update_JumpTable  bank 4 $AC83; TABLE: scene phase handlers; index = Ganon_ScenePhase. */
 #define Ganon_StartXs (&MEM[0xAD2D])  /* asm:Ganon_StartXs  bank 4 $AD2D; TABLE: Ganon's start X coordinates; index = FrameCounter AND 1; value = pixels. */
@@ -2627,16 +2644,16 @@ void Ganon_ActivateRoomItem(void);
 /* ---- bank4/drop-items ---- */
 /* asm:Obj_ExtractStartHp  bank 4 $B000. Extracts one object type's starting HP from a packed byte of
  * Obj_TypeHpPairs. */
-u8   Obj_ExtractStartHp(u8 a_in /*A*/);
+u8   Obj_ExtractStartHp(u8 hp_pair /*A*/);
 /* asm:Sample_PlayBossDeathCry  bank 4 $B010. Requests the boss death sounds: DMC sample 2 (the boss cry) and
  * noise effect $80. */
 void Sample_PlayBossDeathCry(void);
 /* asm:Drop_SetUpItem  bank 4 $B06A. Decides what a monster that finished dying drops, and makes the slot
  * that item or frees it. */
-void Drop_SetUpItem(u8 obj_index /*X*/);
+void Drop_SetUpItem(u8 item_index /*X*/);
 /* asm:Drop_UpdateItem  bank 4 $B0FC. Updates a dropped item (type $60): ages it, draws it, and lets Link or
  * his weapons take it. */
-void Drop_UpdateItem(u8 obj_index /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Drop_UpdateItem(u8 item_index /*X*/);  /* clobbers X */
 /* asm:Obj_DestroyMonster_Bank4  bank 4 $B15F. Frees an object slot: type 0, no knockback, timer, state and
  * invincibility timer cleared. */
 void Obj_DestroyMonster_Bank4(u8 obj_index /*X*/);
@@ -2653,7 +2670,7 @@ void Obj_DestroyMonster_Bank4(u8 obj_index /*X*/);
 /* ---- bank4/shoot-helpers-candle ---- */
 /* asm:Shooter_ShootIfWanted  bank 4 $B179. Makes a shot of type A for the monster in slot X, if that monster
  * currently wants to shoot. */
-bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y*/);
+bool Shooter_ShootIfWanted(u8 shot_type /*A*/, u8 shooter_index /*X*/, u8 *shot_index /*Y in-out*/);
 /* asm:Shooter_ShootLimited  bank 4 $B180. Makes an object of type [00] in a free monster slot, enforcing the
  * limit of 4 counted shots. */
 bool Shooter_ShootLimited(u8 *new_index /*Y*/);
@@ -2681,97 +2698,97 @@ void Candle_StopBrightening(void);
  * ends the brightening. */
 void Candle_State1Brightening(void);  /* clobbers X */
 /* asm:Room_IsDark_Bank4  bank 4 $B1EA. Tests whether a room is a dark dungeon room. */
-bool Room_IsDark_Bank4(u8 room_id /*Y*/);  /* returns Z */
+bool Room_IsDark_Bank4(u8 room_id /*Y*/);  /* returns !Z */
 
 #define Candle_UpdateRoomLight_JumpTable (&MEM[0xB1C4])  /* asm:Candle_UpdateRoomLight_JumpTable  bank 4 $B1C4; TABLE: handlers of Candle_UpdateRoomLight; index = CandleState 0-2. */
 
 /* ---- bank4/fairy-flyer-common ---- */
 /* asm:Fairy_Init  bank 4 $B1F4. Turns a new item object into a flying fairy: jingle, facing up, speed $7F,
  * top speed $A0. */
-void Fairy_Init(u8 x_in /*X*/);
+void Fairy_Init(u8 fairy_index /*X*/);
 /* asm:Flyer_ResetState  bank 4 $B20B. Zeroes a flyer's position fraction, turn count, distance, flight state
  * and invincibility timer. */
-void Flyer_ResetState(u8 obj_index /*X*/);
+void Flyer_ResetState(u8 flyer_index /*X*/);
 /* asm:Fairy_Update  bank 4 $B21D. Runs the fairy item for one frame: flight state, movement, then drawing. */
-void Fairy_Update(u8 x_in /*X*/);  /* clobbers X */
+void Fairy_Update(u8 fairy_index /*X*/);  /* clobbers X */
 /* asm:Fairy_Draw  bank 4 $B223. Draws a fairy at the object's position, flapping between two frames every 4
  * frames. */
-void Fairy_Draw(u8 obj_index /*X*/);  /* clobbers X */
+void Fairy_Draw(u8 fairy_index /*X*/);  /* clobbers X */
 /* asm:Fairy_ControlFlight  bank 4 $B235. Dispatches the fairy item's flight state (Flyer_ObjFlyingState,X:
  * 0-3). */
-void Fairy_ControlFlight(u8 obj_index /*X*/);
+void Fairy_ControlFlight(u8 fairy_index /*X*/);
 /* asm:Fairy_DecideFlightState  bank 4 $B243. Fairy flight state 1: go to state 3 (wander) with the turn
  * counter at 6. */
-void Fairy_DecideFlightState(u8 obj_index /*X*/);
+void Fairy_DecideFlightState(u8 fairy_index /*X*/);
 /* asm:Fairy_DoNothingInFlightState2  bank 4 $B24D. Fairy flight state 2: returns at once. Also the RTS of
  * Fairy_DecideFlightState. */
 void Fairy_DoNothingInFlightState2(void);
 /* asm:Flyer_State5Delay  bank 4 $B256. Flight state 5: wait for ObjTimer,X to run out, then go to state 0
  * (speed up). */
-void Flyer_State5Delay(u8 obj_index /*X*/);
+void Flyer_State5Delay(u8 flyer_index /*X*/);
 /* asm:Flyer_State4SlowDown  bank 4 $B260. Flight state 4: lose 1 speed unit per frame; below $20 start a
  * random delay and go to state 5. */
-void Flyer_State4SlowDown(u8 obj_index /*X*/);
+void Flyer_State4SlowDown(u8 flyer_index /*X*/);
 /* asm:Flyer_State0SpeedUp  bank 4 $B266. Flight state 0: gain 1 speed unit per frame; at the room's top
  * speed go to state 1 (decide). */
-void Flyer_State0SpeedUp(u8 obj_index /*X*/);
+void Flyer_State0SpeedUp(u8 flyer_index /*X*/);
 /* asm:Flyer_SetFlyingState  bank 4 $B27A. Stores A as the flight state of slot X and returns. Tail of the
  * speed states; also jumped to. */
-void Flyer_SetFlyingState(u8 a_in /*A*/, u8 x_in /*X*/);
+void Flyer_SetFlyingState(u8 flying_state /*A*/, u8 flyer_index /*X*/);
 /* asm:Flyer_CompareMaxSpeed  bank 4 $B27E. Tail of Flyer_State0SpeedUp and Flyer_State4SlowDown: A = speed
  * AND $E0 (nonzero); state 1 once A >= top speed. */
-void Flyer_CompareMaxSpeed(u8 a_in /*A*/, u8 x_in /*X*/);
+void Flyer_CompareMaxSpeed(u8 speed_bits /*A*/, u8 flyer_index /*X*/);
 /* asm:Flyer_Move  bank 4 $B288. Moves a flyer 1 pixel along its 8-way direction whenever its position
  * fraction overflows. */
-void Flyer_Move(u8 obj_index /*X*/);
+void Flyer_Move(u8 flyer_index /*X*/);
 /* asm:Flyer_BoundByRoom  bank 4 $B2CD. Tests an 8-way mover against the room bounds and reverses its
  * direction if it crossed one. */
-void Flyer_BoundByRoom(u8 obj_index /*X*/);
+void Flyer_BoundByRoom(u8 flyer_index /*X*/);
 /* asm:Dir_ReverseObjDir8  bank 4 $B2E2. Turns an 8-way mover around (180 degrees); a Moldorm head defers the
  * turn instead. */
-void Dir_ReverseObjDir8(u8 obj_index /*X*/);
+void Dir_ReverseObjDir8(u8 mover_index /*X*/);
 /* asm:Flyer_BoundByRoom_Return  bank 4 $B2F8. Shared exit of Flyer_BoundByRoom and Dir_ReverseObjDir8. */
 void Flyer_BoundByRoom_Return(void);
 /* asm:Moldorm_DeferBounce  bank 4 $B2F9. Moldorm part of Dir_ReverseObjDir8: a head stores the reversed
  * direction for its next turn. */
-void Moldorm_DeferBounce(u8 obj_index /*X*/, u8 y_in /*Y*/);
+void Moldorm_DeferBounce(u8 segment_index /*X*/, u8 reverse_index /*Y*/);
 /* asm:Moldorm_DeferBounce_Return  bank 4 $B307. Shared exit of Moldorm_DeferBounce and Flyer_State2Chase. */
 void Moldorm_DeferBounce_Return(void);
 /* asm:Flyer_State2Chase  bank 4 $B308. Flight state 2: every $10 frames turn one step toward the chase
  * target; then state 1. */
-void Flyer_State2Chase(u8 obj_index /*X*/);
+void Flyer_State2Chase(u8 flyer_index /*X*/);
 /* asm:Flyer_GoToState1Decide  bank 4 $B311. Sets flight state 1 (decide) for slot X. Shared by
  * Flyer_State2Chase and Flyer_State3Wander. */
-void Flyer_GoToState1Decide(u8 x_in /*X*/);
+void Flyer_GoToState1Decide(u8 flyer_index /*X*/);
 /* asm:Flyer_State2Chase_DelayAndTurn  bank 4 $B316. Part of Flyer_State2Chase: starts the $10-frame delay,
  * then falls into the turn. */
-void Flyer_State2Chase_DelayAndTurn(u8 x_in /*X*/);
+void Flyer_State2Chase_DelayAndTurn(u8 flyer_index /*X*/);
 /* asm:Dir_TurnObjTowardTarget8  bank 4 $B31A. Turns an 8-way mover at most one 45-degree step, toward the
  * chase target when a test allows it. */
-void Dir_TurnObjTowardTarget8(u8 obj_index /*X*/);
+void Dir_TurnObjTowardTarget8(u8 mover_index /*X*/);
 /* asm:Dir_TurnObjTowardTarget8_ScanCandidates  bank 4 $B359. Candidate loop of Dir_TurnObjTowardTarget8
  * (step 2). */
-void Dir_TurnObjTowardTarget8_ScanCandidates(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Dir_TurnObjTowardTarget8_ScanCandidates(u8 mover_index /*X*/, u8 index /*Y*/);
 /* asm:Dir_TurnObjTowardTarget8_NextCandidate  bank 4 $B364. Advances to the next candidate (one step
  * clockwise); after the third, turns clockwise. */
-void Dir_TurnObjTowardTarget8_NextCandidate(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Dir_TurnObjTowardTarget8_NextCandidate(u8 mover_index /*X*/, u8 index /*Y*/);
 /* asm:Dir_SetObjDir8FromIndex  bank 4 $B36A. Sets ObjDir,X to Dir_EightWayDirs[Y]. Also the tail of
  * Dir_TurnObjRandomly8. */
-void Dir_SetObjDir8FromIndex(u8 x_in /*X*/, u8 y_in /*Y*/);
+void Dir_SetObjDir8FromIndex(u8 mover_index /*X*/, u8 index /*Y*/);
 /* asm:Dir_TurnObjTowardTarget8_Return  bank 4 $B36F. Shared exit of Dir_TurnObjTowardTarget8. */
 void Dir_TurnObjTowardTarget8_Return(void);
 /* asm:Dir_TurnObjTowardTarget8_TestCandidate  bank 4 $B370. Test of step 2 in Dir_TurnObjTowardTarget8: A =
  * candidate direction, [00] = target direction. */
-void Dir_TurnObjTowardTarget8_TestCandidate(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);
+void Dir_TurnObjTowardTarget8_TestCandidate(u8 candidate /*A*/, u8 mover_index /*X*/, u8 index /*Y*/);
 /* asm:Flyer_State3Wander  bank 4 $B378. Flight state 3: every $10 frames turn at random
  * (Dir_TurnObjRandomly8); then state 1. */
-void Flyer_State3Wander(u8 obj_index /*X*/);
+void Flyer_State3Wander(u8 flyer_index /*X*/);
 /* asm:Dir_TurnObjRandomly8  bank 4 $B388. Turns an 8-way mover one 45-degree step clockwise,
  * counter-clockwise, or not at all, at random. */
-void Dir_TurnObjRandomly8(u8 obj_index /*X*/);
+void Dir_TurnObjRandomly8(u8 mover_index /*X*/);
 /* asm:Dir_GetObjDir8Index  bank 4 $B39F. Finds the 8-way index (0-7, clockwise from up) of an object's
  * direction in Dir_EightWayDirs. */
-u8   Dir_GetObjDir8Index(u8 obj_index /*X*/);  /* returns Y */
+u8   Dir_GetObjDir8Index(u8 mover_index /*X*/);  /* returns Y */
 /* asm:Dir_GetObjDir8Index_Return  bank 4 $B3AC. Shared exit of Dir_GetObjDir8Index and Flyer_State3Wander. */
 void Dir_GetObjDir8Index_Return(void);
 
@@ -2781,13 +2798,13 @@ void Dir_GetObjDir8Index_Return(void);
 /* ---- bank4/orbit-rotation-math ---- */
 /* asm:Obj_MoveAlongOrbit  bank 4 $B3BD. Moves an orbiting object one frame along its circle, from its angle
  * and q-speed. */
-u8   Obj_MoveAlongOrbit(u8 a_in /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);
+u8   Obj_MoveAlongOrbit(u8 cosine_bits /*A*/, u8 orbiter_index /*X*/, u8 sine_bits /*Y*/);
 /* asm:Math_ShiftMultiply  bank 4 $B43A. Multiplies A by the top Y bits of [00], giving a 16-bit product in
  * [02] (low) and [03] (high). */
-void Math_ShiftMultiply(u8 multiplicand /*A*/, u8 y_in /*Y*/);
+void Math_ShiftMultiply(u8 multiplicand /*A*/, u8 bits /*Y*/);
 /* asm:Obj_DecreaseOrbitAngle  bank 4 $B459. Subtracts a 16-bit amount from an orbiting object's angle and
  * wraps it to $00-$1F. */
-void Obj_DecreaseOrbitAngle(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Obj_DecreaseOrbitAngle(u8 step_lo /*A*/, u8 orbiter_index /*X*/);
 
 #define Math_OrbitSines (&MEM[0xB3AD])  /* asm:Math_OrbitSines  bank 4 $B3AD; TABLE: half sine wave, amplitude $80; index = angle AND $0F (16 steps = 180 degrees); */
 
@@ -2860,7 +2877,7 @@ void Mode7Scroll_ResetVScrollLo(void);
 void Mode7Scroll_ScrollWorld_IncSubmode(void);
 /* asm:Mode7Scroll_ScrollWorldDownOrH  bank 5 $8228. Vertical step frame, Link not facing up: scrolls down
  * one row if he faces down, else horizontally. */
-void Mode7Scroll_ScrollWorldDownOrH(u8 a_in /*A*/);  /* clobbers X */
+void Mode7Scroll_ScrollWorldDownOrH(u8 up_bit /*A*/);  /* clobbers X */
 /* asm:Mode7Scroll_ScrollWorldH  bank 5 $8255. Horizontal part of the scroll step: scrolls left if Link faces
  * left, else tries right. */
 void Mode7Scroll_ScrollWorldH(void);  /* clobbers X */
@@ -2871,7 +2888,7 @@ void Mode7Scroll_SwitchToNT1(void);
 void Mode7Scroll_ScrollWorld_Return(void);
 /* asm:Mode7Scroll_ScrollWorldRight  bank 5 $8288. Scrolls right by [00] pixels if Link faces right;
  * otherwise does nothing. */
-void Mode7Scroll_ScrollWorldRight(u8 a_in /*A*/);
+void Mode7Scroll_ScrollWorldRight(u8 left_bit /*A*/);
 
 /* ---- bank5/mode7-scroll-init ---- */
 /* asm:Mode7Scroll_InitSubmodes  bank 5 $82A8. Runs the mode 7 init step selected by GameSubmode. */
@@ -2933,7 +2950,7 @@ void Mode7Scroll_Update_Sub0(void);  /* clobbers X */
 void Mode7Scroll_Inc2Submodes(void);
 /* asm:Mode7Scroll_Update_Sub0_Horizontal  bank 5 $8457. Submode 0, left or right: chooses the first
  * CurColumn value, then goes to submode 2. */
-void Mode7Scroll_Update_Sub0_Horizontal(u8 a_in /*A*/);  /* clobbers X */
+void Mode7Scroll_Update_Sub0_Horizontal(u8 down_bit /*A*/);  /* clobbers X */
 /* asm:Mode7Scroll_Update_Sub0_Up  bank 5 $8471. Submode 0, up: sets the scroll start, fills the new room's
  * attributes, falls into submode 1's code. */
 void Mode7Scroll_Update_Sub0_Up(void);  /* clobbers X */
@@ -2942,10 +2959,10 @@ void Mode7Scroll_Update_Sub0_Up(void);  /* clobbers X */
 void Mode7Scroll_Update_Sub1(void);  /* clobbers X */
 /* asm:Transfer_ChoosePlayAreaAttrsHalfBySubmode  bank 5 $8484. Picks the top half of the play-area
  * attributes in submode 0, the bottom half in any other submode. */
-u8   Transfer_ChoosePlayAreaAttrsHalfBySubmode(u8 *y_out /*Y*/);  /* clobbers X */
+u8   Transfer_ChoosePlayAreaAttrsHalfBySubmode(u8 *attrs_last /*Y*/);  /* clobbers X */
 /* asm:Transfer_GetPlayAreaAttrsBottomHalf  bank 5 $848C. Turns a top-half attribute request into the
  * bottom-half one. */
-u8   Transfer_GetPlayAreaAttrsBottomHalf(u8 a_in /*A*/, u8 *y_out /*Y*/);
+u8   Transfer_GetPlayAreaAttrsBottomHalf(u8 addr_lo /*A*/, u8 *attrs_last /*Y*/);
 /* asm:Mode7Scroll_Update_Sub2  bank 5 $8492. Submode 2: sets VScrollStartFrame so that a vertical scroll
  * moves its first row on the next frame. */
 void Mode7Scroll_Update_Sub2(void);
@@ -2966,7 +2983,7 @@ void Mode7Scroll_Update_Sub4(void);  /* clobbers X */
 void Mode7Scroll_Update_Sub4And5_TransferAttrs(void);  /* clobbers X */
 /* asm:Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode  bank 5 $8501. Cues a half of PlayAreaAttrs for
  * transfer to NT 0's attribute table ($23xx); advances GameSubmode. */
-void Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode(u8 addr_lo /*A*/, u8 attrs_last /*Y*/);  /* clobbers X */
 /* asm:Transfer_CopyColumnOrRowToTileBuf  bank 5 $8506. Copies the current tile row, or else the current tile
  * column, of the new room to the transfer buffer. */
 void Transfer_CopyColumnOrRowToTileBuf(void);  /* clobbers X */
@@ -3013,10 +3030,10 @@ void Mode4Enter_Init_Sub3(void);  /* clobbers X */
 void Mode4Enter_Init_GoToSub0(void);
 /* asm:Room_EnterCommon  bank 5 $87C6. Common room entry: clears per-room state, places Link, creates the
  * room's monsters and tile object. */
-u8   Room_EnterCommon(void);  /* returns X */
+void Room_EnterCommon(void);  /* clobbers X */
 /* asm:Link_DrawBetweenRooms  bank 5 $8929. Draws Link for a frame between rooms; behind the background while
  * he is leaving underground. */
-u8   Link_DrawBetweenRooms(void);  /* returns X */
+void Link_DrawBetweenRooms(void);  /* clobbers X */
 /* asm:Room_SetUpTileObjOW  bank 5 $8941. Puts the overworld room's tile object in object slot $0B and
  * activates it. */
 void Room_SetUpTileObjOW(void);
@@ -3060,7 +3077,7 @@ void RoomFlags_ClearDoorOpened(u8 door_direction_index /*X*/);
  * closed shutter door. */
 void Shutter_OpenTriggered(void);
 /* asm:Door_TriggerOpen  bank 5 $8ADA. Starts a door's opening animation. */
-void Door_TriggerOpen(u8 a_in /*A*/);
+void Door_TriggerOpen(u8 door_dir /*A*/);
 
 /* ---- bank5/mode8-continue-mode10-stairs ---- */
 /* asm:Mode8Continue_Update_Full  bank 5 $8AF4. Mode 8 update: moves the cursor with Select, confirms with
@@ -3189,7 +3206,7 @@ void Mode11Death_Update_SubCEnd(void);  /* clobbers X */
 void Link_FilterInput(void);
 /* asm:Link_MaskInputInBorder  bank 5 $8DC5. Tests one coordinate of Link against one border bound and masks
  * ButtonsPressed when it is reached. */
-void Link_MaskInputInBorder(u8 a_in /*A*/, u8 y_in /*Y*/);
+void Link_MaskInputInBorder(u8 mask /*A*/, u8 bound_index /*Y*/);
 /* asm:Link_MaskInputInBorder_Return  bank 5 $8DFF. Shared exit: the RTS of Link_MaskInputInBorder, also
  * branched to by Sword_Wield. */
 void Link_MaskInputInBorder_Return(void);
@@ -3233,7 +3250,7 @@ void Rod_Wield(void);  /* clobbers X */
 void Warp_CheckSubroomExit(void);
 /* asm:ModeALeaveCellar_GoFromCellar  bank 5 $8F58. Makes room A the current room, marks it visited and
  * starts mode $A (leave cellar or cave). */
-void ModeALeaveCellar_GoFromCellar(u8 a_in /*A*/);
+void ModeALeaveCellar_GoFromCellar(u8 room_id /*A*/);
 /* asm:ModeALeaveCellar_GoFromCave  bank 5 $8F5D. Starts mode $A without changing RoomId: Link leaves a cave
  * back into the room it belongs to. */
 void ModeALeaveCellar_GoFromCave(void);
@@ -3263,10 +3280,10 @@ void EdgeSpawn_FindNextCell(void);
 /* ---- bank5/room-history-ow ---- */
 /* asm:ModeBCave_Init  bank 5 $9080. Runs the current submode of the init of mode $B (entering an overworld
  * cave). */
-void ModeBCave_Init(u8 x_in /*X*/);  /* clobbers X */
+void ModeBCave_Init(void);  /* clobbers X */
 /* asm:ModeCShortcut_Init  bank 5 $9097. Runs the current submode of the init of mode $C (entering the
  * shortcut stairs cave). */
-void ModeCShortcut_Init(u8 x_in /*X*/);  /* clobbers X */
+void ModeCShortcut_Init(void);  /* clobbers X */
 /* asm:RoomHistory_ModifyObjCountOW  bank 5 $90AE. Reduces the monster count of the overworld room being
  * entered by its saved kill count. */
 void RoomHistory_ModifyObjCountOW(void);
@@ -3352,10 +3369,10 @@ void RoomHistory_SaveKillCountUW(void);
 /* ---- bank5/boss-sound-door-face ---- */
 /* asm:Sample_SetBossRoarUW  bank 5 $9328. Starts a dungeon room's looping boss roar, or silences it when the
  * boss is dead or it has none. */
-u8   Sample_SetBossRoarUW(void);  /* returns X */
+void Sample_SetBossRoarUW(void);  /* clobbers X */
 /* asm:Door_WriteFaceTileHorizontally  bank 5 $9400. Copies one tile of a door face to the dynamic transfer
  * buffer, reading the face row by row. */
-bool Door_WriteFaceTileHorizontally(u8 x_in /*X*/, u8 *x_out /*X*/);  /* returns Z */
+bool Door_WriteFaceTileHorizontally(u8 buf_offset /*X*/, u8 *next_offset /*X*/);  /* returns Z */
 
 #define Sample_BossRoarRequests (&MEM[0x9324])  /* asm:Sample_BossRoarRequests  bank 5 $9324; TABLE: boss roar sample requests; index = roar index (LevelBlockAttrsE bits 6-5); value = */
 
@@ -3435,10 +3452,10 @@ void RoomLayout_FillWalls_NextTile(u8 y_in /*Y*/);  /* clobbers X */
 void Door_LayOut(void);  /* clobbers X */
 /* asm:Door_LayOut_LoopDoors  bank 5 $A4F8. Door_LayOut loop over the four sides: X = direction index, 3 (up)
  * down to 0 (right). */
-void Door_LayOut_LoopDoors(u8 x_in /*X*/);  /* clobbers X */
+void Door_LayOut_LoopDoors(u8 door_index /*X*/);  /* clobbers X */
 /* asm:Door_LayOut_LoopHalves  bank 5 $A4FC. Door_LayOut loop over the two halves of one door: X = direction
  * index, [06] = 1 then 0. */
-void Door_LayOut_LoopHalves(u8 x_in /*X*/);  /* clobbers X */
+void Door_LayOut_LoopHalves(u8 door_index /*X*/);  /* clobbers X */
 /* asm:Door_FetchFaceTilesAndPlayAreaAddrs  bank 5 $A5B4. Points [02:03] at one door face's 12 tiles and
  * [00:01] at the door's place in the tile map. */
 u8   Door_FetchFaceTilesAndPlayAreaAddrs(u8 direction_index /*A*/, u8 face_index /*Y*/);  /* returns X */
@@ -3467,7 +3484,7 @@ void Door_Return(void);
 void Door_Update(void);  /* clobbers X */
 /* asm:Door_Update_SetOpenedMaskAndFinish  bank 5 $A680. Door_Update, end of a command: stores A as
  * CurOpenedDoors, then falls into the reset below. */
-void Door_Update_SetOpenedMaskAndFinish(u8 a_in /*A*/);  /* clobbers X */
+void Door_Update_SetOpenedMaskAndFinish(u8 opened_doors /*A*/);  /* clobbers X */
 /* asm:Door_Update_ResetCmdAndLayOut  bank 5 $A682. Door_Update, end of a command: clears TriggeredDoorCmd
  * and redraws the doors in the tile map. */
 void Door_Update_ResetCmdAndLayOut(void);  /* clobbers X */
@@ -3621,7 +3638,7 @@ void Room_SetUpObjBounds(void);  /* clobbers X */
 void Mode6Leave_Init(void);  /* clobbers X */
 /* asm:Obj_ResetWeaponSlotsAndLadder  bank 5 $B0B6. Clears the ladder slot and the state of Link's six weapon
  * slots ($0D-$12). */
-u8   Obj_ResetWeaponSlotsAndLadder(void);  /* returns Y */
+void Obj_ResetWeaponSlotsAndLadder(void);
 /* asm:Door_GetPassedType  bank 5 $B0C3. Gets the type of the dungeon door Link passes: ahead of him in mode
  * 6, behind him otherwise. */
 u8   Door_GetPassedType(u8 *y_out /*Y*/);
@@ -3731,13 +3748,13 @@ void Submenu_CueTransferRowOW_Return(void);
 u8   Link_HandleInput(void);  /* returns X */
 /* asm:Link_ModifyDirAtGridPoint  bank 5 $B2CF. Grid-point rules: picks Link's direction from the held
  * directions and which of them are walkable. */
-u8   Link_ModifyDirAtGridPoint(u8 a_in /*A*/, u8 x_in /*X*/);  /* returns X */
+u8   Link_ModifyDirAtGridPoint(u8 zero /*A*/, u8 link_index /*X*/);  /* returns X */
 /* asm:Link_HandleInput_Return  bank 5 $B2FC. Shared return of Link_HandleInput and
  * Link_ModifyDirAtGridPoint. */
 void Link_HandleInput_Return(void);
 /* asm:Link_ModifyDirAtGridPoint_HaveInput  bank 5 $B2FD. Grid-point rules, second part: at least one
  * direction is held; Y = their count, X = 0. */
-u8   Link_ModifyDirAtGridPoint_HaveInput(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Link_ModifyDirAtGridPoint_HaveInput(u8 link_index /*X*/, u8 held_count /*Y*/);  /* returns X */
 /* asm:Link_InitSpeed  bank 5 $B366. Sets Link's walking q-speed: $60 (1.5 pixels per frame), or $30 (0.75)
  * on OW tiles $74 and $75. */
 void Link_InitSpeed(void);
@@ -3748,17 +3765,17 @@ void Link_ModifyDirOnGridLine(void);
 void Link_SetDirAndInputDir(u8 direction /*A*/);
 /* asm:Link_SetInputDir  bank 5 $B3AB. Sets Link's input direction to A and returns; cases 4-6 of
  * Link_ModifyDirOnGridLine follow. */
-void Link_SetInputDir(u8 a_in /*A*/);
+void Link_SetInputDir(u8 direction /*A*/);
 
 #define Dir_AxisMasks (&MEM[0xB296])  /* asm:Dir_AxisMasks  bank 5 $B296; TABLE: direction bits on the same axis as a direction; index = reverse direction index (0 up, 1 down, */
 
 /* ---- bank5/warps-stairs-caves ---- */
 /* asm:Warp_CheckUnderLink  bank 5 $B3F4. Starts a stairs, cave or level-entrance transition when Link stands
  * on such a tile. */
-void Warp_CheckUnderLink(u8 x_in /*X*/);  /* clobbers X */
+void Warp_CheckUnderLink(u8 link_index /*X*/);  /* clobbers X */
 /* asm:Warp_StartStairsMode  bank 5 $B44C. Starts mode $10 (stairs) and records the mode to enter when it
  * ends. */
-void Warp_StartStairsMode(u8 a_in /*A*/);
+void Warp_StartStairsMode(u8 next_mode /*A*/);
 /* asm:RoomHistory_SaveKillCount  bank 5 $B464. Banks the current room's kill count into the room's saved
  * state (OW or UW version). */
 void RoomHistory_SaveKillCount(void);
@@ -3767,7 +3784,7 @@ void RoomHistory_SaveKillCount(void);
 void Warp_CheckUnderLink_Return(void);
 /* asm:Warp_HandleOW  bank 5 $B46F. Overworld part of Warp_CheckUnderLink: enters the cave, shortcut cave or
  * level under Link. */
-void Warp_HandleOW(u8 a_in /*A*/);
+void Warp_HandleOW(u8 tile /*A*/);
 
 /* ---- bank5/save-ram-clear-ram ---- */
 /* asm:Save_InitSaveRam  bank 5 $B4AC. Zeroes save RAM from $6530 up when its two validity markers are
@@ -3812,7 +3829,7 @@ u8   Submenu_WriteScanningMapRoomMark(u8 y_in /*Y*/);  /* returns Y; clobbers X 
 /* ---- bank5/door-flags-dark-room ---- */
 /* asm:Door_ShiftOpenDoorwayMask  bank 5 $B641. Shifts one bit into OpenDoorwayMask: 1 if the room's side
  * with this door type can be walked through. */
-u8   Door_ShiftOpenDoorwayMask(u8 a_in /*A*/, u8 direction_index /*X*/);  /* returns X */
+void Door_ShiftOpenDoorwayMask(u8 door_type /*A*/, u8 direction_index /*X*/);
 /* asm:Door_AddRoomFlagsToOpenedDoors  bank 5 $B66C. ORs the current room's saved opened-door flags (room
  * flags bits 0-3) into CurOpenedDoors. */
 void Door_AddRoomFlagsToOpenedDoors(void);  /* clobbers X */
@@ -3821,7 +3838,7 @@ void Door_AddRoomFlagsToOpenedDoors(void);  /* clobbers X */
 void Unused_SplitRoomId(void);  /* clobbers X */
 /* asm:Room_IsDark_Bank5  bank 5 $B68D. Tests whether a room is dark (bank 5 copy; Room_IsDark_Bank4 is
  * identical). */
-bool Room_IsDark_Bank5(u8 room_id /*Y*/);  /* returns Z */
+bool Room_IsDark_Bank5(u8 room_id /*Y*/);  /* returns !Z */
 
 /* ---- bank5/submenu-items ---- */
 /* asm:Submenu_DrawItems  bank 5 $B6A7. Draws the sprites of every held inventory item in the submenu (item
@@ -4024,7 +4041,7 @@ void Reset_ClearAudioAndVideo(void);  /* clobbers X */
 void Ppu_TurnOffVideoAndClearNameTables(void);  /* clobbers X */
 /* asm:Ppu_ClearNameTableAtHiAddr  bank 7 $E47D. Fills the name table at address A * $100 with blank tile $24
  * and attribute byte 0. */
-void Ppu_ClearNameTableAtHiAddr(u8 a_in /*A*/);  /* clobbers X */
+void Ppu_ClearNameTableAtHiAddr(u8 name_table_hi /*A*/);  /* clobbers X */
 /* asm:Nmi_Isr  bank 7 $E484. NMI handler: runs one complete game frame, once per vertical blank. */
 void Nmi_Isr(void);  /* clobbers X */
 
@@ -4037,16 +4054,16 @@ void Nmi_Isr(void);  /* clobbers X */
 void Ppu_ResetRegisters(void);
 /* asm:Ppu_ClearNameTable  bank 7 $E594. Fills one name table with a tile and its attribute table with one
  * attribute byte. */
-void Ppu_ClearNameTable(u8 a_in /*A*/, u8 tile /*X*/, u8 attribute_byte /*Y*/);  /* clobbers X */
+void Ppu_ClearNameTable(u8 name_table_hi /*A*/, u8 tile /*X*/, u8 attribute_byte /*Y*/);  /* clobbers X */
 /* asm:Util_TableJump  bank 7 $E5E2. Jumps to entry A of the address table that directly follows the JSR to
  * this routine. */
-bool Util_TableJump(u8 entry_index /*A*/, u8 *a_out /*A*/, u8 *y_out /*Y*/);
+bool Util_TableJump(u8 entry_index /*A*/);
 /* asm:Sprite_HideAll  bank 7 $E5F7. Hides all 64 sprites by setting the Y of every record in the sprite
  * buffer to $F8. */
-u8   Sprite_HideAll(void);  /* returns Y; clobbers X */
+void Sprite_HideAll(void);  /* clobbers X */
 /* asm:Util_ClearRam0300UpTo  bank 7 $E608. Zeroes RAM from $0300 up to and including byte Y of page A, then
  * marks DynTileBuf empty. */
-void Util_ClearRam0300UpTo(u8 a_in /*A*/, u8 y_in /*Y*/);
+void Util_ClearRam0300UpTo(u8 last_page /*A*/, u8 last_low /*Y*/);
 /* asm:Ppu_TurnOffAllVideo  bank 7 $E625. Turns all rendering off: writes 0 to the PPU mask register and to
  * CurPpuMask. */
 void Ppu_TurnOffAllVideo(void);
@@ -4082,19 +4099,19 @@ u8   RoomFlags_Get(u8 *y_out /*Y*/);
 /* ---- bank7/room-item-draw ---- */
 /* asm:Item_DrawRoomItemOnMonster  bank 7 $E6DD. Moves the room item (object slot $13) onto the monster in
  * object slot 1 and draws it there. */
-void Item_DrawRoomItemOnMonster(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawRoomItemOnMonster(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject_PopAndReturn  bank 7 $E6E8. Exit of Item_DrawObject when the item is not drawn this
  * frame: drops the saved item id, returns. */
-void Item_DrawObject_PopAndReturn(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never called */
 /* asm:Item_MoveAndDrawRoomItem  bank 7 $E6EA. Draws the room item if the room has one that is still there,
  * on the slot 1 monster if it carries it. */
 void Item_MoveAndDrawRoomItem(void);  /* clobbers X */
 /* asm:Item_DrawRoomItemAtSlot  bank 7 $E70C. Draws the room item (RoomItemId) at the position of object slot
  * X; falls into Item_DrawObject. */
-void Item_DrawRoomItemAtSlot(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawRoomItemAtSlot(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject  bank 7 $E70E. Draws item id A at the position of object slot X, flashing while its
  * lifetime byte is >= $F0. */
-void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventory  bank 7 $E735. Draws the item of an item slot as Link owns it: palette base = the
  * inventory value of the slot. */
 void Item_DrawInInventory(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
@@ -4104,28 +4121,28 @@ void Item_DrawBySlot(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
 /* ---- bank7/status-bar-lift-item ---- */
 /* asm:StatusBar_SelectAndDrawPotion  bank 7 $E783. Switches the selection from the letter to the potion
  * (item slot 7) and draws the potion as B item. */
-void StatusBar_SelectAndDrawPotion(u8 a_in /*A*/);  /* clobbers X */
+void StatusBar_SelectAndDrawPotion(u8 item_value /*A*/);  /* clobbers X */
 /* asm:StatusBar_DrawItemsAndEnsureSelection  bank 7 $E78A. Draws the B item and the sword in the status bar,
  * first repairing SelectedItemSlot if needed. */
 void StatusBar_DrawItemsAndEnsureSelection(void);  /* clobbers X */
 /* asm:StatusBar_DrawItemB  bank 7 $E7A0. Draws the item of item slot X at the B position of the status bar,
  * then goes on to the sword. */
-void StatusBar_DrawItemB(u8 a_in /*A*/, u8 item_index /*X*/);  /* clobbers X */
+void StatusBar_DrawItemB(u8 item_value /*A*/, u8 item_slot /*X*/);  /* clobbers X */
 /* asm:StatusBar_DrawBoomerang  bank 7 $E7B5. Selection 0: draws the magic boomerang if owned, else the
  * wooden one; with neither, reselects. */
 void StatusBar_DrawBoomerang(void);  /* clobbers X */
 /* asm:StatusBar_FindItemOrDrawSword  bank 7 $E7C6. Draws only the sword if slot X holds an item (the B item
  * follows next frame); else falls into the search. */
-void StatusBar_FindItemOrDrawSword(u8 x_in /*X*/);  /* clobbers X */
+void StatusBar_FindItemOrDrawSword(u8 item_slot /*X*/);  /* clobbers X */
 /* asm:StatusBar_EnsureSelectedItem  bank 7 $E7CB. Sets SelectedItemSlot to an occupied selectable item slot,
  * searching backward from slot X. */
-void StatusBar_EnsureSelectedItem(u8 x_in /*X*/);  /* clobbers X */
+void StatusBar_EnsureSelectedItem(u8 start_slot /*X*/);  /* clobbers X */
 /* asm:StatusBar_DrawSword  bank 7 $E7D7. Draws Link's sword at the A position of the status bar, if he has
  * one. */
 void StatusBar_DrawSword(void);  /* clobbers X */
 /* asm:StatusBar_CheckMissingItem  bank 7 $E7EE. Handles an empty selected slot: the potion slot falls back
  * to the letter, any other slot is reselected. */
-void StatusBar_CheckMissingItem(u8 x_in /*X*/);  /* clobbers X */
+void StatusBar_CheckMissingItem(u8 item_slot /*X*/);  /* clobbers X */
 /* asm:Link_CheckLiftItem  bank 7 $E7FE. While Link holds up an item: keeps him halted, counts the lift timer
  * down and draws the pose. */
 void Link_CheckLiftItem(void);  /* clobbers X */
@@ -4156,9 +4173,9 @@ void Tile_FillTileMap(void);
 /* ---- bank7/init-mode-dispatch ---- */
 /* asm:Mode_InitGameOrMode  bank 7 $E8F8. Per-frame entry while a mode is initializing: sets the game up
  * once, then runs the mode's init. */
-void Mode_InitGameOrMode(u8 x_in /*X*/);  /* clobbers X */
+void Mode_InitGameOrMode(void);  /* clobbers X */
 /* asm:Mode_Init  bank 7 $E919. Switches to bank 5 and jumps to the init routine of the current game mode. */
-void Mode_Init(u8 x_in /*X*/);  /* clobbers X */
+void Mode_Init(void);  /* clobbers X */
 /* asm:Mode0Demo_InitPatternsOrDemo  bank 7 $E94B. Mode 0 init: loads the common and the demo pattern tables
  * if missing, else runs the demo init tasks. */
 void Mode0Demo_InitPatternsOrDemo(void);  /* clobbers X */
@@ -4209,10 +4226,10 @@ void Mode5Play_Init(void);  /* clobbers X */
 void Room_RunEntryTasks_SetBounds(void);  /* clobbers X */
 /* asm:Room_RunEntryTasks_MarkVisited  bank 7 $EAD3. Room tasks, entry 2 of 3: in a dungeon marks the room
  * visited and blanks the priority sprites. */
-u8   Room_RunEntryTasks_MarkVisited(void);  /* returns X */
+void Room_RunEntryTasks_MarkVisited(void);  /* clobbers X */
 /* asm:Room_RunEntryTasks  bank 7 $EADD. Room tasks, entry 3 of 3: creates room objects, records the room in
  * RoomHistory, begins updating. */
-u8   Room_RunEntryTasks(void);  /* returns X */
+void Room_RunEntryTasks(void);  /* clobbers X */
 
 #define Palette_BossTransferBufSelectors (&MEM[0xEA59])  /* asm:Palette_BossTransferBufSelectors  bank 7 $EA59; TABLE: palette transfer buffer for a boss room; index = same as Palette_BossObjTypes; */
 #define Palette_BossObjTypes (&MEM[0xEA62])  /* asm:Palette_BossObjTypes  bank 7 $EA62; TABLE: object types that get their own sprite palette row 7; index 0-8; value = object type. */
@@ -4306,7 +4323,7 @@ void Shove_Update(u8 obj_index /*X*/);
 u8   Shove_Reset(u8 obj_index /*X*/);
 /* asm:Shove_SetDirAndDistance  bank 7 $EEE6. Second entry: stores A (callers pass 0) in ObjShoveDir,X and
  * ObjShoveDistance,X. A is unchanged. */
-void Shove_SetDirAndDistance(u8 a_in /*A*/, u8 x_in /*X*/);
+void Shove_SetDirAndDistance(u8 value /*A*/, u8 obj_index /*X*/);
 /* asm:Shove_MovePixels  bank 7 $EEEB. Moves a shoved object up to 4 pixels, one at a time, stopping the
  * shove at the first obstacle. */
 void Shove_MovePixels(u8 obj_index /*X*/);
@@ -4335,19 +4352,19 @@ void Obj_MoveByQSpeed(u8 obj_index /*X*/);
 void Walker_CheckTileCollision(u8 walker_index /*X*/);
 /* asm:Unused_WalkerReverseWhenBlocked  bank 7 $F110. Dead code: a blocked monster with object attribute $10
  * would reverse ObjDir here. */
-void Unused_WalkerReverseWhenBlocked(u8 x_in /*X*/);  /* clobbers X */
+void Unused_WalkerReverseWhenBlocked(u8 walker_index /*X*/);  /* clobbers X */
 /* asm:Walker_TestTileAhead  bank 7 $F116. Tests the tile ahead in direction [0F]; loop head of the monsters'
  * alternate direction search. */
-void Walker_TestTileAhead(u8 x_in /*X*/);  /* clobbers X */
+void Walker_TestTileAhead(u8 walker_index /*X*/);  /* clobbers X */
 /* asm:Walker_RejectDirAndTryNext  bank 7 $F122. Monster's direction rejected (tile or room bound): turn
  * around (attribute $10) or try the next. */
-void Walker_RejectDirAndTryNext(u8 x_in /*X*/);  /* clobbers X */
+void Walker_RejectDirAndTryNext(u8 walker_index /*X*/);  /* clobbers X */
 /* asm:Walker_TryNextAltDir  bank 7 $F129. Takes the next alternate direction into [0F] and tests it, until
  * the search ends. */
-void Walker_TryNextAltDir(u8 x_in /*X*/);  /* clobbers X */
+void Walker_TryNextAltDir(u8 walker_index /*X*/);  /* clobbers X */
 /* asm:Link_StopAtUnwalkableTile  bank 7 $F133. Link on a grid point facing an unwalkable tile: stop; in the
  * OW still run the screen edge test. */
-void Link_StopAtUnwalkableTile(u8 x_in /*X*/);  /* clobbers X */
+void Link_StopAtUnwalkableTile(u8 link_index /*X*/);  /* clobbers X */
 /* asm:Walker_CheckTileCollision_Return  bank 7 $F148. Shared RTS of Walker_CheckTileCollision and
  * Walker_AcceptMovingDir. */
 void Walker_CheckTileCollision_Return(void);
@@ -4355,7 +4372,7 @@ void Walker_CheckTileCollision_Return(void);
 u8   Obj_ResetMovingDir(void);
 /* asm:Walker_AcceptMovingDir  bank 7 $F14E. Accepts direction [0F]: a monster goes to the room bound test,
  * Link to the screen edge test. */
-void Walker_AcceptMovingDir(u8 x_in /*X*/);  /* clobbers X */
+void Walker_AcceptMovingDir(u8 walker_index /*X*/);  /* clobbers X */
 /* asm:Link_CheckScreenEdge  bank 7 $F161. Starts a room change when Link stands exactly on the screen edge
  * his input direction points at. */
 void Link_CheckScreenEdge(void);  /* clobbers X */
@@ -4367,7 +4384,7 @@ void Mode5Play_GoToNextMode(void);  /* clobbers X */
 void Link_CheckScreenEdge_ReturnX0(void);  /* clobbers X */
 /* asm:Walker_CheckRoomBound  bank 7 $F198. Monster with a walkable tile ahead: accepts [0F] as ObjDir unless
  * it leads across a room bound. */
-void Walker_CheckRoomBound(u8 x_in /*X*/);  /* clobbers X */
+void Walker_CheckRoomBound(u8 walker_index /*X*/);  /* clobbers X */
 /* asm:Walker_GetNextAltDir  bank 7 $F1A0. Gives the next direction to try for a blocked walker and advances
  * the search step [0E]. */
 u8   Walker_GetNextAltDir(u8 obj_index /*X*/);
@@ -4404,16 +4421,16 @@ void Link_EndMoveAndDraw_ReturnToBank1(void);  /* clobbers X */
 void Link_EndMoveAndAnimate_ReturnToBank1(void);  /* clobbers X */
 /* asm:Link_EndMoveAndDraw_ReturnToBank4  bank 7 $F229. Link_EndMoveAndDraw for callers in bank 4: returns
  * with bank 4 switched in. */
-u8   Link_EndMoveAndDraw_ReturnToBank4(void);  /* returns X */
+u8   Link_EndMoveAndDraw_ReturnToBank4(u8 caller_x /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndDraw  bank 7 $F231. Link_EndMoveAndAnimate with the animation frozen: Link is drawn in
  * his current walk frame. */
-u8   Link_EndMoveAndDraw(void);  /* returns X */
+u8   Link_EndMoveAndDraw(u8 caller_x /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndAnimateBetweenRooms  bank 7 $F238. Link_EndMoveAndAnimate for the frames between rooms:
  * OW only; in a dungeon Link is not drawn. */
-u8   Link_EndMoveAndAnimateBetweenRooms(void);  /* returns X */
+void Link_EndMoveAndAnimateBetweenRooms(void);  /* clobbers X */
 /* asm:Link_EndMoveAndAnimate  bank 7 $F23C. Link's end-of-frame step: resets a finished grid step, lays the
  * ladder, checks warps, draws him. */
-u8   Link_EndMoveAndAnimate(void);  /* returns X */
+u8   Link_EndMoveAndAnimate(u8 caller_x /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndAnimate_Return  bank 7 $F36A. Shared RTS of Link_EndMoveAndAnimate; also used by the
  * sword shot code (SwordShot_UpdateOrMagicShot). */
 void Link_EndMoveAndAnimate_Return(void);
@@ -4427,10 +4444,10 @@ void Link_EndMoveAndAnimate_Return(void);
 /* ---- bank7/sword-shot-magic-shot ---- */
 /* asm:SwordShot_UpdateOrMagicShot  bank 7 $F36F. Updates Link's sword shot or magic shot each frame: moves
  * it, stops it at the room bounds, draws it. */
-void SwordShot_UpdateOrMagicShot(u8 obj_index /*X*/);  /* clobbers X */
+void SwordShot_UpdateOrMagicShot(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:SwordShot_DrawOrMagicShot  bank 7 $F391. Draws a flying sword shot or magic shot, flashing through the
  * four sprite palettes. */
-void SwordShot_DrawOrMagicShot(u8 obj_index /*X*/);  /* clobbers X */
+void SwordShot_DrawOrMagicShot(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:SwordShot_HandleBlocked  bank 7 $F3D4. Stops Link's shot: a sword shot starts spreading; a magic shot
  * vanishes (leaving a fire with the book). */
 void SwordShot_HandleBlocked(u8 shot_index /*X*/);  /* clobbers X */
@@ -4438,7 +4455,7 @@ void SwordShot_HandleBlocked(u8 shot_index /*X*/);  /* clobbers X */
  * SwordShot_HandleBlocked and the end of SwordShot_UpdateSpread. */
 void SwordShot_DeactivateSlot0E(void);  /* clobbers X */
 /* asm:SwordShot_Deactivate  bank 7 $F413. Deactivates the shot in slot X (state = 0). */
-void SwordShot_Deactivate(u8 x_in /*X*/);
+void SwordShot_Deactivate(u8 shot_index /*X*/);
 /* asm:SwordShot_StartSpread  bank 7 $F416. Puts a stopped sword shot into the spreading state ($10 becomes
  * $11) with corner offset -2. */
 void SwordShot_StartSpread(u8 shot_index /*X*/);
@@ -4459,10 +4476,10 @@ void Boomerang_UpdateOrFood(u8 obj_index /*X*/);  /* clobbers X */
  * flight out, spark, boomerang return. */
 u8   Boomerang_UpdateOrArrow(u8 obj_index /*X*/);  /* returns X */
 /* asm:Arrow_Draw  bank 7 $F57B. Draws a flying arrow (Link's or a monster's) pointing in its direction. */
-u8   Arrow_Draw(u8 obj_index /*X*/);  /* returns X */
+u8   Arrow_Draw(u8 arrow_index /*X*/);  /* returns X */
 /* asm:Arrow_SetAttrAndDraw  bank 7 $F592. Second entry of Arrow_Draw: A = base sprite attribute, Y = reverse
  * direction index, [0C], [0F] set. */
-u8   Arrow_SetAttrAndDraw(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Arrow_SetAttrAndDraw(u8 base_attr /*A*/, u8 arrow_index /*X*/, u8 dir_index /*Y*/);  /* returns X */
 /* asm:Boomerang_UpdateOrArrow_State2Spark  bank 7 $F5B6. Handles the spark state ($2x) of an arrow or
  * boomerang; passes other states to Boomerang_UpdateSlowAndReturn. */
 u8   Boomerang_UpdateOrArrow_State2Spark(u8 major_state /*A*/, u8 obj_index /*X*/);  /* returns X */
@@ -4491,27 +4508,27 @@ u8   Boomerang_UpdateSlowAndReturn(u8 major_state /*A*/, u8 boomerang_index /*X*
 u8   Boomerang_AnimateAndCheckCollision(u8 boomerang_index /*X*/);  /* returns X */
 /* asm:Boomerang_DrawAndCheckCollision  bank 7 $F6D3. Draws a boomerang; a monster's boomerang that touches
  * Link first turns into a spark (state $20). */
-u8   Boomerang_DrawAndCheckCollision(u8 x_in /*X*/);  /* returns X */
+u8   Boomerang_DrawAndCheckCollision(u8 boomerang_index /*X*/);  /* returns X */
 /* asm:Boomerang_DrawSpinFrame  bank 7 $F6E8. Picks the boomerang's frame and sprite attributes for its spin
  * step and draws it. */
-u8   Boomerang_DrawSpinFrame(u8 x_in /*X*/);  /* returns X */
+u8   Boomerang_DrawSpinFrame(u8 boomerang_index /*X*/);  /* returns X */
 /* asm:Arrow_OffsetAndDraw  bank 7 $F714. Draws an arrow, shifted so that the narrow sprite lines up with its
  * flight path. */
-u8   Arrow_OffsetAndDraw(u8 arrow_index /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Arrow_OffsetAndDraw(u8 arrow_index /*X*/, u8 dir_index /*Y*/);  /* returns X */
 /* asm:Arrow_DrawArrowOrBoomerang  bank 7 $F720. Draws an arrow or boomerang (item slot in Y) at its position
  * plus [00], [01]; a spark in row 5. */
-u8   Arrow_DrawArrowOrBoomerang(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Arrow_DrawArrowOrBoomerang(u8 obj_index /*X*/, u8 item_slot /*Y*/);  /* returns X */
 
 /* ---- bank7/sword-and-rod ---- */
 /* asm:Rod_UpdateRodOrArrow  bank 7 $F73E. Updates object slot $12: a rod (state $3x) goes to the sword
  * routine, an arrow to the arrow one. */
-void Rod_UpdateRodOrArrow(u8 x_in /*X*/);  /* clobbers X */
+void Rod_UpdateRodOrArrow(u8 weapon_index /*X*/);  /* clobbers X */
 /* asm:Sword_UpdateSwordOrRod  bank 7 $F769. Runs the swing of the sword (slot $0D) or rod (slot $12): states
  * 1 to 5, drawing, and the shot. */
-void Sword_UpdateSwordOrRod(u8 x_in /*X*/);  /* clobbers X */
+void Sword_UpdateSwordOrRod(u8 weapon_index /*X*/);  /* clobbers X */
 /* asm:SwordShot_SetUpWithState  bank 7 $F82A. Starts the shot in slot $0E: state from A, $10 pixels ahead of
  * Link, speed by kind of shot. */
-void SwordShot_SetUpWithState(u8 state /*A*/, u8 x_in /*X*/);
+void SwordShot_SetUpWithState(u8 state /*A*/, u8 shot_index /*X*/);
 /* asm:Sword_UpdateSwordOrRod_Return  bank 7 $F854. Shared return of Sword_UpdateSwordOrRod,
  * SwordShot_SetUpWithState and SwordShot_Make. */
 void Sword_UpdateSwordOrRod_Return(void);
@@ -4528,9 +4545,9 @@ void SwordShot_Make(void);  /* clobbers X */
 /* ---- bank7/fire ---- */
 /* asm:Fire_Update  bank 7 $F886. Updates one fire of Link's (candle or book): moves it, burns it out, lights
  * the room, hurts Link. */
-void Fire_Update(u8 x_in /*X*/);  /* clobbers X */
+void Fire_Update(u8 fire_index /*X*/);  /* clobbers X */
 /* asm:Obj_GetWideMiddle  bank 7 $F90D. Stores the midpoint of a 16-pixel-wide object: X + 8, Y + 8. */
-void Obj_GetWideMiddle(u8 obj_index /*X*/, u8 y_in /*Y*/);
+void Obj_GetWideMiddle(u8 obj_index /*X*/, u8 result_offset /*Y*/);
 /* asm:Fire_Update_Return  bank 7 $F91D. Shared return of Fire_Update and Obj_GetWideMiddle. */
 void Fire_Update_Return(void);
 
@@ -4540,27 +4557,27 @@ void Fire_Update_Return(void);
 void Bomb_UpdateBombOrFire(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Bomb_Update  bank 7 $F937. Steps a bomb through fuse, blast and fade when its timer runs out, then
  * draws it. */
-void Bomb_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Bomb_Update(u8 bomb_index /*X*/);  /* clobbers X */
 /* asm:Bomb_Update_Return  bank 7 $F95F. Shared exit of the bomb routines above and below. */
 void Bomb_Update_Return(void);
 /* asm:Bomb_TryOpenWall  bank 7 $F960. On the frame a bomb's blast ends (state becomes $14), opens a bombable
  * dungeon wall near it. */
-void Bomb_TryOpenWall(u8 a_in /*A*/, u8 x_in /*X*/);  /* clobbers X */
+void Bomb_TryOpenWall(u8 step /*A*/, u8 bomb_index /*X*/);  /* clobbers X */
 /* asm:Bomb_Draw  bank 7 $F9AE. Draws the bomb (state $12) or its dust clouds (states $13, $14) at the bomb's
  * position. */
-void Bomb_Draw(u8 x_in /*X*/);  /* clobbers X */
+void Bomb_Draw(u8 bomb_index /*X*/);  /* clobbers X */
 /* asm:Bomb_DrawBombOrCloudAt  bank 7 $F9BF. Runs the blast's screen flash, then draws the bomb or one cloud
  * at ([00], [01]). */
-u8   Bomb_DrawBombOrCloudAt(u8 x_in /*X*/);  /* returns X */
+u8   Bomb_DrawBombOrCloudAt(u8 bomb_index /*X*/);  /* returns X */
 /* asm:Bomb_DrawBombOrCloudNoFlash  bank 7 $F9C2. Draws the bomb or one cloud at ([00], [01]) with frame
  * image = low nibble of the state - 2. */
-u8   Bomb_DrawBombOrCloudNoFlash(u8 x_in /*X*/);  /* returns X */
+u8   Bomb_DrawBombOrCloudNoFlash(u8 bomb_index /*X*/);  /* returns X */
 /* asm:Anim_DrawCloud  bank 7 $F9C9. Writes the sprites of one frame image of the bomb item slot (0 bomb, 1-3
  * dust cloud). */
 u8   Anim_DrawCloud(u8 frame_image /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Bomb_DrawOuterClouds  bank 7 $F9E5. Draws the three outer dust clouds of a blast, using a different
  * set of positions on odd frames. */
-void Bomb_DrawOuterClouds(u8 x_in /*X*/);  /* clobbers X */
+void Bomb_DrawOuterClouds(u8 bomb_index /*X*/);  /* clobbers X */
 
 #define Bomb_StateTimes (&MEM[0xF91E])  /* asm:Bomb_StateTimes  bank 7 $F91E; TABLE: bomb timer loaded when a state begins; index = low nibble of the state being left - 1; */
 #define Bomb_WallHotspotsX (&MEM[0xF922])  /* asm:Bomb_WallHotspotsX  bank 7 $F922; TABLE: X of the four bombable-wall hotspots, compared with the bomb's ObjX; index 0 up wall, */
@@ -4573,25 +4590,25 @@ void Bomb_DrawOuterClouds(u8 x_in /*X*/);  /* clobbers X */
 /* ---- bank7/object-animation ---- */
 /* asm:Obj_AnimateMetastate  bank 7 $FA0C. Draws an object's spawn cloud or death sparkle and advances
  * ObjMetastate when its timer is 0. */
-u8   Obj_AnimateMetastate(u8 x_in /*X*/);  /* returns X */
+u8   Obj_AnimateMetastate(u8 obj_index /*X*/);  /* returns X */
 /* asm:Link_AnimateWalking  bank 7 $FA3C. Advances Link's walking animation when he is moving or busy, then
  * picks his walking frame. */
-u8   Link_AnimateWalking(u8 x_in /*X*/);  /* returns Y */
+u8   Link_AnimateWalking(u8 link_index /*X*/);  /* returns Y */
 /* asm:Anim_AnimateObjWalking  bank 7 $FA4F. Counts down an object's animation counter, flips its walking
  * frame every 6 frames, picks the frame. */
 u8   Anim_AnimateObjWalking(u8 obj_index /*X*/);  /* returns Y */
 /* asm:Anim_SetUpWalkingSprites  bank 7 $FA62. Picks the walking frame and flip for the object's facing
  * direction; entry that skips the counter. */
-u8   Anim_SetUpWalkingSprites(u8 x_in /*X*/);  /* returns Y */
+u8   Anim_SetUpWalkingSprites(u8 obj_index /*X*/);  /* returns Y */
 /* asm:Anim_SetObjHFlipForSpriteDescriptor  bank 7 $FA72. Sets the horizontal flip [0F] from the object's
  * animation frame (0 or 1). */
 void Anim_SetObjHFlipForSpriteDescriptor(u8 obj_index /*X*/);
 /* asm:Anim_SetUpHorizontalWalkingSprites  bank 7 $FA78. Second half of Anim_SetUpWalkingSprites for an
  * object facing left or right. */
-u8   Anim_SetUpHorizontalWalkingSprites(u8 x_in /*X*/);  /* returns Y */
+u8   Anim_SetUpHorizontalWalkingSprites(u8 obj_index /*X*/);  /* returns Y */
 /* asm:Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor  bank 7 $FA89. Counts down an object's
  * animation counter with a caller-chosen period, then fetches its position. */
-void Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(u8 period /*A*/, u8 obj_index /*X*/);
 /* asm:Anim_FetchObjPosForSpriteDescriptor  bank 7 $FA93. Copies an object's position into the sprite
  * descriptor and clears the horizontal flip. */
 u8   Anim_FetchObjPosForSpriteDescriptor(u8 obj_index /*X*/);
@@ -4608,7 +4625,7 @@ void Link_AdvanceItemUseState(void);
 void Obj_Update(u8 object_type /*A*/, u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Obj_UpdateMetastate  bank 7 $FC88. Draws and times an object's spawn cloud or death sparkle; hands the
  * last step to the end routine. */
-void Obj_UpdateMetastate(u8 x_in /*X*/);  /* clobbers X */
+void Obj_UpdateMetastate(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Obj_DoNothing  bank 7 $FC94. Does nothing (RTS): the update or init routine of object types that have
  * none of their own. */
 void Obj_DoNothing(void);
@@ -4633,32 +4650,32 @@ void Obj_Init(void);  /* clobbers X */
 void Whirlwind_Update(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Init  bank 7 $FE48. Rupee stash ($35) init: switches to bank 1 and jumps to
  * RupeeStash_Init_Full. */
-void RupeeStash_Init(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update  bank 7 $FE50. Rupee stash ($35) update: switches to bank 1 and jumps to
  * RupeeStash_Update_Full. */
-void RupeeStash_Update(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Update(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Trap_Init  bank 7 $FE58. Trap ($49, $4A) init: switches to bank 1 and jumps to Trap_Init_Full. */
-void Trap_Init(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update  bank 7 $FE60. Trap ($49, $4A) update: switches to bank 1 and jumps to Trap_Update_Full. */
-void Trap_Update(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Update(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Person_InitUnderworld  bank 7 $FE68. Dungeon person ($4B-$50, $52) init: switches to bank 1 and jumps
  * to Person_InitUnderworld_Full. */
-void Person_InitUnderworld(u8 x_in /*X*/);
+void Person_InitUnderworld(u8 obj_index /*X*/);
 /* asm:Person_InitLifeOrMoney  bank 7 $FE70. Life-or-money man ($51) init: switches to bank 1, jumps to
  * Person_InitLifeOrMoney_Full. */
-void Person_InitLifeOrMoney(u8 x_in /*X*/);
+void Person_InitLifeOrMoney(u8 obj_index /*X*/);
 /* asm:Grumble_Init  bank 7 $FE78. Grumble Goriya ($36) init: switches to bank 1 and jumps to
  * Grumble_Init_Full. */
-void Grumble_Init(u8 x_in /*X*/);
+void Grumble_Init(u8 obj_index /*X*/);
 /* asm:Person_UpdateUnderworld  bank 7 $FE80. Dungeon person update: switches to bank 1 and jumps to
  * Person_UpdateUnderworld_Full. */
-void Person_UpdateUnderworld(u8 x_in /*X*/);  /* clobbers X */
+void Person_UpdateUnderworld(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Person_UpdateLifeOrMoney  bank 7 $FE88. Life-or-money man update: switches to bank 1, jumps to
  * Person_UpdateLifeOrMoney_Full. */
-void Person_UpdateLifeOrMoney(u8 x_in /*X*/);  /* clobbers X */
+void Person_UpdateLifeOrMoney(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Grumble_Update  bank 7 $FE90. Grumble Goriya update: switches to bank 1 and jumps to
  * Grumble_Update_Full. */
-void Grumble_Update(u8 x_in /*X*/);  /* clobbers X */
+void Grumble_Update(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Obj_DecInvincibilityTimer  bank 7 $FE98. Counts an object's invincibility timer down by 1 on every
  * second frame. */
 void Obj_DecInvincibilityTimer(u8 obj_index /*X*/);
@@ -4683,10 +4700,10 @@ void Obj_InitTileObjOrItem(u8 obj_index /*X*/);
 void FluteSecret_Init(u8 obj_index /*X*/);
 /* asm:Obj_ResetMetastateAndTimer  bank 7 $FED6. Init tail: clears the object's timer and metastate (no spawn
  * cloud). Also the init routine of */
-void Obj_ResetMetastateAndTimer(u8 x_in /*X*/);
+void Obj_ResetMetastateAndTimer(u8 obj_index /*X*/);
 /* asm:Obj_ResetMetastate  bank 7 $FEDA. Init tail: sets ObjMetastate,X = 0, the normal state in which the
  * object's own update routine */
-u8   Obj_ResetMetastate(u8 x_in /*X*/);
+u8   Obj_ResetMetastate(u8 obj_index /*X*/);
 /* asm:FluteSecret_Update  bank 7 $FEF4. Update of the flute secret object ($5E): steps the pond cycle every
  * 8 frames, then makes stairs. */
 void FluteSecret_Update(u8 obj_index /*X*/);  /* clobbers X */
@@ -4698,7 +4715,7 @@ void FluteSecret_CuePondPaletteRow(u8 cycle_step /*Y*/);
 void FluteSecret_Return(void);
 /* asm:FluteSecret_RevealPondStairs  bank 7 $FF29. Moves the flute secret object to X = $60, Y = $90 and
  * turns it into the revealed stairs. */
-void FluteSecret_RevealPondStairs(u8 x_in /*X*/);  /* clobbers X */
+void FluteSecret_RevealPondStairs(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:FluteSecret_ReversePondCycle  bank 7 $FF34. Runs the pond colour cycle one step backwards; called each
  * frame while leaving the room. */
 void FluteSecret_ReversePondCycle(void);

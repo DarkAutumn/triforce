@@ -6,7 +6,32 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Dec 3)
+## Where things stand (Dec 8)
+
+- **Now: 2.0.3.0 landed (Dec 8): the third fresh generation's one network, `gen3-one/a3-mwg-s1`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.3.0"; `docs/retrospectives/2.0.3.md`). The route has no
+  red ring and no 0x47 heart; observation schema 12. The whole game from power on: **441 of 1000 on fresh seeds
+  1000-1999 (2.0.2.0: 315, +12.6 ± 2.1 paired), 467 on seeds 0-999**; 9x76 reached by 655 (482); the median win
+  33:56.1 (36:29.1), 439 wins inside 37:00 (248), 29 with nothing cheated (7). The golden race 32:03.199 with nothing
+  cheated (35:47.447); the 250 test 123 of 250 (71). Where games end: Manhandla 3x4d, the Dungeon 9 Wizzrobes (9x30,
+  9x10, 9x04), Ganon, Gleeok 4x13.
+- **Branches.** `main` is the r42 line since the landing (action schema 4, observation schema 12, state format 7,
+  replay version 6): `r42-int` is merged into it. `triforce/data_pins.yaml` is gone: trajectories `261205-gen11` and
+  demonstrations `261204-gen6` are the store's current.
+- **Frozen worktrees.** 2.0.3.0 trained and was measured from `../triforce-gen46` (r42-int `6b2b6273`); 2.0.2.0's is
+  `../triforce-gen31`, the place to play 2.0.2.0 (`--team 2.0.2.0`), or a worktree at `v2.0.2.0`.
+- **What main no longer plays:** every network before 2.0.3.0 (observation schemas below 12), so no older team
+  loads and `--route d2first` does not play; every older replay still verifies and plays.
+- **The store team** `2.0.3.0` is 2.0.2.0's team with `gen3-one/a3-mwg-s1` in all 68 `d3first` slots (made by
+  `--base 2.0.2.0` and the fourteen `@GROUP=` slots; the 38 default slots keep the old `d2first` networks). The
+  teachers are `gen3-teachers-d9`. A student's spec: `scripts/experiments/r52_one_team.py gen3-one/RUN --base
+  2.0.2.0`. Its replays: `triforce replays 2.0.3.0` (the official sets are the whole game from power on only:
+  `route-po-fresh` seeds 1000-1999, `route-po` seeds 0-999).
+- **Pitfalls that still hold** (Dec 3 below, and training-mistakes M25-M29 from this generation): read a chain's
+  `provenance.models` before its numbers, and fill both slots of a family (`+@GROUP=`, M29); read every checkpoint
+  of a run, not the last (M26); judge an arm on fresh seeds when its starts were harvested from seeds 0-999.
+
+## Where things stood (Dec 3)
 
 - **Now: 2.0.2.0 landed (Dec 3): the second fresh generation's one network, `gen2-one/a4-dig-s2`, the best model and
   the store's current team** (`docs/model-versions.md` "2.0.2.0"; `docs/experiments/round41.md` "Summary"). The whole
@@ -1017,7 +1042,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.2.0`, the second fresh generation's one
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.3.0`, the third fresh generation's one
   network; every version since 2.0.1.0 is in
   `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
@@ -1222,7 +1247,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
   worktree that reads the store. After changing
   any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced; then
-  the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need). The
+  the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need; then
+  `tf`, `cargo build --release -p triforce-tools --features zelda/zcore`, which the C proof of `zelda-asm/c` runs). The
   build stamps each module with the sources it was built from; the queued tools refuse a module without that stamp
   or older than its sources (round 40, `triforce.build`): rebuild with `triforce job build`. A stale `trivideo` is
   said on stderr when it is imported and as the note `video-stale` at job starts.
