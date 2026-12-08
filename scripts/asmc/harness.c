@@ -49,6 +49,7 @@ static char fail_msg[512];
 static unsigned long long path;
 static int case_tier;         /* 0 played, 1 swept, 2 forced */
 static int case_outside;      /* the failure shows the case's inputs are outside the domain */
+static u8 case_sp;            /* the stack pointer at the routine's entry */
 static const char *const reg_names[R_COUNT] = {"A", "X", "Y", "C", "Z", "N", "V"};
 
 static void fail(const char *fmt, ...)
@@ -62,15 +63,39 @@ static void fail(const char *fmt, ...)
 
 static void mix(unsigned v) { path = (path ^ v) * 1099511628211ULL; }
 
+static int mem_bank;          /* the bank MEM has at $8000-$BFFF */
+
+static void map_mem(int bank)
+{
+    mem_bank = bank & 7;
+    memcpy(MEM + 0x8000, prg + mem_bank * 0x4000, 0x4000);
+}
+
 /* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
  * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (the C reads but never writes
  * them; code that walks past $07FF, as a transfer through a bad pointer does, reads the mirror). */
 static void map_bank(int bank)
 {
-    memcpy(MEM + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
+    map_mem(bank);
     memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
     for (int m = 0x0800; m < 0x2000; m += 0x0800)
         memcpy(MEM + m, MEM, 0x0800);
+}
+
+/* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
+ * a switch the C leaves out), the caller's back after it (harness.h). */
+int bank_enter(int bank)
+{
+    int saved = mem_bank;
+    if (bank != mem_bank)
+        map_mem(bank);
+    return saved;
+}
+
+void bank_leave(int saved)
+{
+    if (saved != mem_bank)
+        map_mem(saved);
 }
 
 static void apply(u8 *mem, const Event *e)
@@ -194,6 +219,17 @@ void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_o
         if (in[r] >= 0 && !(skip >> r & 1) && in[r] != reg_of(&e->r, r))
             fail("%s: %s = $%02X in C, $%02X in the game", name, reg_names[r], in[r], reg_of(&e->r, r));
     Event *l = &ev[cur + 1];
+    /* A call from the routine's own code (below its entry stack pointer; a tail jump returns to its caller, at
+     * its level) returning into $8000-$BFFF with another bank mapped than at the call: the game goes on in that
+     * bank's bytes, not the caller's code (a swept ReturnToBank4 of $FF that the caller's INC makes 0, so
+     * Tile_ChangeTileObjTiles leaves bank 5 in place). Outside the domain for a swept or forced call, a failure
+     * for a played one. */
+    u16 back = (u16)((emu[0x100 + (u8)(e->r.sp + 1)] | emu[0x100 + (u8)(e->r.sp + 2)] << 8) + 1);
+    if (e->r.sp < case_sp && back >= 0x8000 && back < 0xC000 && l->bank != e->bank) {
+        case_outside = case_tier != 0;
+        fail("%s returns to $%04X with bank %d mapped, the caller's code being in bank %d", name, back, l->bank,
+             e->bank);
+    }
     if (!x_out && l->r.x != e->r.x)
         fail("%s changes X ($%02X -> $%02X) but its prototype keeps X", name, e->r.x, l->r.x);
     apply(emu, l);
@@ -361,6 +397,7 @@ int main(int argc, char **argv)
             continue;
         }
         case_tier = tier;
+        case_sp = in.sp;
         case_outside = 0;
         if (setjmp(fail_jump) == 0) {
             Outcome o;

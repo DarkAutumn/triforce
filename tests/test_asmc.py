@@ -76,7 +76,8 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     """Dec 7 (AsmC7): Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. The
     caller does not read Y after the call, so the value does not matter there and is not compared; only the calls
     whose caller reads it after count (the liveness: a register handed back is live before a call only when it is
-    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.)"""
+    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.) The
+    stub is generated for the routine as an untranslated one whether or not a slice translates it (Dec 8)."""
     require_rom()
     prove = load("prove")
     sites = prove.passthrough_sites()
@@ -86,7 +87,9 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     assert only == y and len(table) > 10 and [site for site, live in table.items() if live] == [(4, 0xAB8B)]
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
-    prove.write_generated(tmp_path, labels, translated, externals, [], sites=sites)
+    name = "Collision_CheckMonsterVsWeaponsAndLink"
+    proto = externals[name] if name in externals else translated[name][:3]
+    prove.write_generated(tmp_path, labels, {}, {name: proto}, [], sites=sites)
     stubs = (tmp_path / "stubs.c").read_text()
     assert f"sites_Collision_CheckMonsterVsWeaponsAndLink[] = {{{{0xAB8B, 4, {y}}}}};" in stubs
     assert f", {y}, sites_Collision_CheckMonsterVsWeaponsAndLink, 1, r);" in stubs
@@ -126,6 +129,23 @@ def test_a_routine_running_into_a_label_with_its_own_push_owns_that_code():
     h = (prove.CDIR / "zelda.h").read_text()
     assert "void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);" in h
     assert "void Cave_DrawWares(void);" in h and "void Person_DrawLifeOrMoneyItems(void);" in h
+
+
+def test_a_label_only_passed_over_is_part_of_its_routine():
+    """Dec 8 (AsmC1): Save_FileBChecksums ($6D9C) lies inside ModeBCave_Init_Sub7_EnterCave, after its PHA and
+    before the PLA; nothing calls or jumps to it (its bytes are also save file B's checksums). The proof gave it
+    ModeBCave's 612 played calls, as if passing over its label were a call, and an (A, X, Y) prototype from its
+    opaque bytes. A label no call, jump or table reaches that another routine's flow runs through is part of that
+    routine: `void Save_FileBChecksums(void)`, noted, and no target of the proof."""
+    require_rom()
+    prove = load("prove")
+    prog, _ = prove.analysis()
+    owned = {prog.labels.at[k]: owner for k, owner in prog.owned().items()}
+    assert owned["Save_FileBChecksums"] == "ModeBCave_Init_Sub7_EnterCave"
+    assert owned["Item_DrawObject_PopAndReturn"] == "Item_DrawObject"
+    assert "ModeBCave_Init_Sub7_EnterCave" not in owned and "Save_FileBChecksums" in prove.owned_labels()
+    h = (prove.CDIR / "zelda.h").read_text()
+    assert "void Save_FileBChecksums(void);  /* part of ModeBCave_Init_Sub7_EnterCave: never called */" in h
 
 
 def build_harness(prove, out):
@@ -334,6 +354,46 @@ def test_a_call_made_with_another_bank_mapped_is_outside_the_domain_unless_playe
     assert "outside the domain: C calls Mode0Demo_Update" in lines[0], lines[0]
 
 
+def test_a_call_returning_into_another_bank_is_outside_the_domain_unless_played(tmp_path):
+    """Dec 7 (AsmC4a, ghini-armos.c): Armos_InitOrFlyingGhiniFadeIn (bank 4) with ReturnToBank4 swept to $FF
+    does INC ReturnToBank4 (0), so Tile_ChangeTileObjTiles leaves bank 5 mapped and the game goes on in bank 5's
+    bytes at the return address (`after the return: RAM $00FC is $04 in C, $00 in the game`). Hand-made: a C
+    Moldorm_Init (bank 4) calling Sprite_HideOverLink (bank 4), which returns with bank 5 mapped: swept and forced
+    outside the domain, played a failure; bank 4 back, or a tail call (at the entry stack pointer, returning to
+    the routine's caller), agrees."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "test.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n    Sprite_HideOverLink();\n}\n')
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["Moldorm_Init"])
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    hide = labels.get("Sprite_HideOverLink")[2]
+    regs = bytes([0, 0, 0, 0x04])                                       # A X Y P
+
+    def case(tier, back_bank, sp):
+        rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([4]) + regs + bytes([0xF0])
+        rec += diff_record([])
+        ret = [(0x100 + sp + 1, 0x12), (0x100 + sp + 2, 0x8F)] if sp < 0xF0 else []   # back to $8F13
+        rec += bytes([1]) + struct.pack("<HB", hide, 4) + regs + bytes([sp]) + diff_record(ret)
+        rec += bytes([2]) + regs + bytes([sp + 2, back_bank]) + struct.pack("<I", 10) + diff_record([])
+        rec += bytes([7]) + struct.pack("<HH", 0, 0)
+        rec += bytes([6]) + regs + bytes([sp, back_bank]) + diff_record([])         # the lowest SP, then the bank
+        return rec
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, 5, 0xEE) + case(2, 5, 0xEE)
+                     + case(0, 5, 0xEE) + case(1, 4, 0xEE) + case(0, 5, 0xF0))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert [line.split()[6] for line in lines[:5]] == ["skip", "skip", "FAIL", "ok", "ok"], lines[:5]
+    assert "Sprite_HideOverLink returns to $8F13 with bank 5 mapped" in lines[0], lines[0]
+
+
 def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
     """With `TableJump()` the C makes Util_TableJump's scratch writes itself: a run of such a file records
     Util_TableJump as translated (no absorbed stretch, no fold), other runs absorb it."""
@@ -403,3 +463,36 @@ def test_a_bank_switch_copy_is_absorbed_in_every_bank_that_holds_it(tmp_path):
                    check=True, capture_output=True)
     [events] = events_of((tmp_path / "cases.bin").read_bytes())
     assert 5 in [k for k, _ in events] and not [pc for k, pc in events if k == 1], events
+
+
+def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
+    """Dec 8 (AsmC5): Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`; the C
+    leaves the switch out, so Doorway_CheckLink, translated too, read its bank-5 tables with Walker_Move's entry
+    bank in MEM (no doorway found, about 3,000 mismatches). A translated routine of a switchable bank runs with its
+    bank in MEM, the caller's back after it. Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init
+    (bank 4), which copies ROM $8000 to [00]; the case starts with bank 5 mapped and the game's [00] is bank 4's
+    byte ($BD; bank 5's is $20). Then the caller reads $8000 again into [01]: bank 5's, its own mapping back."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    assert (prg[4 * 0x4000], prg[5 * 0x4000]) == (0xBD, 0x20)
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n    Moldorm_Init();\n'
+                                  "    MEM[0x01] = MEM[0x8000];\n}\n")
+    (cdir / "bank4.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n    MEM[0x00] = MEM[0x8000];\n}\n')
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    assert (out / "wraps.txt").read_text().split() == ["Moldorm_Init"]
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([5]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([6]) + regs + bytes([0xF0, 5]) + diff_record([(0x00, 0xBD), (0x01, 0x20)])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]

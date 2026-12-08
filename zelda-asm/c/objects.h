@@ -7,6 +7,8 @@
 #define Link_Id            0x00
 #define Person_Id          0x01    /* a cave or dungeon person is always in slot 1 */
 #define FirstMonster_Id    0x01
+#define MoldormHeadA_Id    0x05    /* the head of the Moldorm worm in slots 1-5 */
+#define MoldormHeadB_Id    0x0A    /* the head of the Moldorm worm in slots 6-$0A */
 #define LastMonster_Id     0x0B
 #define Sword_Id           0x0D    /* Link's weapon slots: the sword */
 #define SwordShot_Id       0x0E    /* the sword shot or the magic shot */
@@ -154,5 +156,25 @@
 #define ObjAttr_DrawsItself  0x04    /* the object draws itself; the play loop still checks its collisions */
 #define ObjAttr_ReverseWhenBlocked 0x10  /* turn around when blocked: no type has it */
 #define ObjAttr_KeepsDirOnHit 0x80   /* the object does not turn around after hitting Link */
+/* Link's bomb and fire (slots $10, $11). */
+#define BombState_Blast      0x13    /* the explosion, $18 frames */
+#define FireState_Standing   0x22    /* the fire stopped and burning */
+/* A monster shot (and the monster boomerang): the high nibble is its state. */
+#define ShotState_Spark      0x20    /* stopped at the room bounds: a spark, then gone */
+#define ShotState_Bounce     0x30    /* blocked by Link's shield: bounces off, then gone */
+#define ShotState_Mask       0xF0
+/* A flyer (Flyer_ObjFlyingState): the index of its type's flight routines (Patra, Moldorm ...). */
+#define FlyerState_SpeedUp   0x00
+#define FlyerState_Decide    0x01    /* the turns ran out: pick chase or wander */
+#define FlyerState_Chase     0x02
+#define FlyerState_Wander    0x03
+#define FlyerState_SlowDown  0x04
+#define FlyerState_Delay     0x05
+
+/* ---- Invincibility masks (ObjInvincibilityMask: the damage types that cannot hurt the monster) ---- */
+#define SwordOnlyMask      0xFE    /* only damage type 1 (sword, sword shot, rod swing) hurts */
+
+/* ---- Metastates (ObjMetastate) ---- */
+#define Metastate_FirstDeathSparkle 0x10
 
 #endif

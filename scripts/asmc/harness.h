@@ -38,5 +38,10 @@ void run_target(int target, const u8 in[4], Outcome *o);
  * preconditions; accepted.tsv rows of kind `domain`). A swept or forced case outside it is skipped; a played
  * one fails (the domain is wrong). */
 int in_domain(int target, const u8 in[4]);
+/* Around a call of a translated routine of a switchable bank (prove.py's wraps.c, linked with --wrap): MEM gets
+ * the routine's bank at $8000-$BFFF for the call, as the asm's `LDA #n / JSR Mmc1_SwitchBank` before it does
+ * (the C leaves bank switches out), so the routine reads its own tables; bank_leave puts the caller's back. */
+int bank_enter(int bank);
+void bank_leave(int saved);
 
 #endif
