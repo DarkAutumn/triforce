@@ -10,9 +10,9 @@
 # phase tracks `d3first_7_0dw_0~phase-flush*` in the trajectories snapshot). 2.0.3.0's teacher, from the W door
 # alone, learned one line: stand at the W wall below the door, where every hand comes up the wall from the S, and lay
 # the fire S. A share of the resets starts from the phase tracks, drawn as mid-room track points: their bag and
-# counters kept, the hearts drawn, never retired. T4 draws the phase tracks alike, one of all of them: with some 300
-# flush starts beside the room's few clear starts (`scripts/phase_starts.py`, if the trajectories snapshot holds
-# them) the share is almost all flush starts. 1x45 keeps its seed states and tracks as before. Read the result with
+# counters kept, the hearts drawn, never retired. T4's draw takes a phase kind first, alike, then a door, then a
+# track: with the room's clear starts in the trajectories snapshot too (`scripts/phase_starts.py`), the flush starts
+# and the clear starts each take half the share. 1x45 keeps its seed states and tracks as before. Read the result with
 # `triforce stats show` "Wallmaster hands" (the walls the hands came out of, the sides they came at Link from, his
 # fires by direction and toward a near hand).
 extends: ../../specialists/d3first/wallmaster.yaml
