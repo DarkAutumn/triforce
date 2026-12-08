@@ -1270,6 +1270,13 @@ fn the_target_takes_no_ladder_that_leads_nowhere() {
     assert_eq!(state(&env).link.position.x, 152, "the WAIT moved nothing");
     assert_eq!(objective(&env).kind, ObjectiveKind::Treasure);
     assert_eq!(target_step(&obs).0, 'E', "{:?}", obs.target);
+    // The path map: the ladder's tiles below the bank (feet over column 19's water) are no closer than the bank, so
+    // the walking reward pays nothing for stepping onto the ladder.
+    let wavefront = env.objective().unwrap().wavefront.clone().expect("a wavefront");
+    let bank = wavefront.get((19, 6)).expect("the bank");
+    for on in [(19, 7), (19, 8)] {
+        assert!(wavefront.get(on).is_some_and(|d| d > bank), "{on:?}: {:?} against the bank's {bank}", wavefront.get(on));
+    }
     release(env);
 }
 
