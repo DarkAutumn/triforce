@@ -6,7 +6,8 @@
 //! **On demand: bombs, and the arrows' rupees** ([`CheatLedger::on_demand`]). Where Link must use the item to
 //! progress and holds none, its action is offered all the same (`Session::set_on_demand` lifts the game's own
 //! refusal from the mask) and choosing it writes the one unit in just before the action plays (`Session::act`,
-//! `Change::on_demand`): a room's grant used by the action itself, so one cheated use. Nothing is written up front,
+//! `Change::on_demand`; a bomb comes selected on B too, so it needs no trip to the item screen: the owner, Dec 8): a
+//! room's grant used by the action itself, so one cheated use. Nothing is written up front,
 //! so nothing is ever taken back unused (2.0.1.x primed a wall's bomb on entering, and seed 817's 9x17 and 9x20 held
 //! one for about a second, never used). One unit at a time: none while a room's grant of the item is outstanding.
 //! - BOMB with an empty bag ([`bomb_required`]): in a room whose bomb opens something ([`bomb_opens`]: an overworld

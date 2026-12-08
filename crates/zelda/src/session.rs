@@ -681,8 +681,12 @@ impl<N: Nes> Session<N> {
     /// Executes one option and returns what changed (a plain WAIT as the WAIT toward Link's facing,
     /// [`Action::resolved`], which the change reports). An action offered on demand ([`Session::set_on_demand`]) and
     /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
-    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. When
-    /// the option fails, the unit written for it is taken out again (no unit in RAM the ledger never hears of).
+    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. An
+    /// on-demand bomb comes selected on B as well, part of the same cheat: the empty bag is what took bombs off B
+    /// (asm:StatusBar_CheckMissingItem reselects every frame the selected slot is empty), so without it every cheated
+    /// bomb cost a trip to the item screen (124 frames; the owner, Dec 8: "when cheating a bomb, the agent menus to
+    /// select it. That was not intended."). When the option fails, what was written for it is taken out again (no
+    /// unit in RAM the ledger never hears of).
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
         let on_demand = if self.on_demand.offers(action.kind) && self.mask.is_allowed(&action) {
             crate::cheats::CheatItem::of_kind(action.kind)
@@ -690,9 +694,18 @@ impl<N: Nes> Session<N> {
             None
         };
         let mut before = 0;
+        let mut deselected = None;
         if let Some(item) = on_demand {
-            before = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?.var(item.var());
+            let state = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?;
+            before = state.var(item.var());
+            let selected = state.var(Var::SelectedItem);
             self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
+            if let Some(slot) = crate::submenu::slot(action.kind).filter(|_| item == crate::cheats::CheatItem::Bombs)
+                && i32::from(slot) != selected
+            {
+                deselected = u8::try_from(selected).ok();
+                self.machine.set_var(Var::SelectedItem, slot);
+            }
             self.rebuild();
         }
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
@@ -706,6 +719,9 @@ impl<N: Nes> Session<N> {
                     && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
                 {
                     self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    if let Some(selected) = deselected {
+                        self.machine.set_var(Var::SelectedItem, selected);
+                    }
                     self.rebuild();
                 }
                 return Err(e);

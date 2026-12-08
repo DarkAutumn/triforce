@@ -2690,9 +2690,10 @@ fn full_hp_share_splits_resets_between_beams_and_no_beams() {
 
 /// game.yaml `requires_bombs` + `bomb_weapon` (Dodongo's room), 2.0.2.0: nothing is written up front; with no bombs
 /// BOMB is offered on demand while Dodongo lives (the mask names it `on-demand`), and placing it writes the one bomb
-/// in and counts it used and cheated; a natural last bomb counts only used; either way the bag stays empty after it
-/// (no floor re-arms) and BOMB is offered on demand again. Outside such rooms the count is untouched and BOMB is never
-/// offered at zero.
+/// in, selected on B (the empty bag took bombs off B; the owner, Dec 8: no trip to the item screen for a cheated
+/// bomb), and counts it used and cheated; a natural last bomb counts only used; either way the bag stays empty after
+/// it (no floor re-arms) and BOMB is offered on demand again. Outside such rooms the count is untouched and BOMB is
+/// never offered at zero.
 #[test]
 fn the_weapon_room_offers_its_bomb_on_demand_and_counts_it_when_placed() {
     let Some(mut nes) = open_core() else { return };
@@ -2719,7 +2720,13 @@ fn the_weapon_room_offers_its_bomb_on_demand_and_counts_it_when_placed() {
             .find(|t| env.session().mask().is_allowed(&Action::parse(t).unwrap()))
             .expect("a bomb direction");
         assert_eq!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), start == 0, "start {start}");
+        if start == 0 {
+            assert_ne!(state(&env).var(Var::SelectedItem), 1, "the game took bombs off B at an empty bag");
+        }
         let r = act(&mut env, place);
+        if start == 0 {
+            assert_eq!(r.info.menu_frames, 0, "the cheated bomb comes selected: no item screen");
+        }
         assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs), (1, cheated), "start {start}");
         assert_eq!(r.info.cheated.bombs, cheated);
         assert_eq!(state(&env).bombs(), 0, "nothing re-armed");
