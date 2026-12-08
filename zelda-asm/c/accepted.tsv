@@ -617,3 +617,4 @@ Mode3Unfurl_Init_Sub2_FillAttrsCuePalettes	branch	Mode3Unfurl_Init_Sub2_FillAttr
 Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs	branch	Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs+4	always taken: BNE right after LDY #$2F (the asm's comment: always taken)
 Mode3Unfurl_Init_Sub6_CueStatusBarMap	branch	Mode3Unfurl_Init_Sub6_CueStatusBarMap+11	always taken: BNE right after LDA #$44 (the asm's comment: always taken)
 Mode3Unfurl_Init_Sub7_CueLevelNumber	branch	Mode3Unfurl_Init_Sub7_CueLevelNumber+10	always taken: BNE right after LDA #$0C (the asm's comment: always taken)
+Inv_HasCompass	branch	Inv_HasCompass+2	always taken: BNE right after LDX #$10, into Inv_HasMap's test
