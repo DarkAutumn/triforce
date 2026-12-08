@@ -190,8 +190,8 @@ check, which is closed, or a change that truly makes no difference, which is wri
 So "proven" means: in every situation the check could produce, the C does exactly what the game's code does,
 byte for byte. It is strong evidence, not a mathematical proof for every possible input. It does not check
 that a name or a comment describes the code well (a function can be proven and still be explained badly), it
-says nothing about timing within a frame (which happens before what is in the assembly), and code that no
-moment reaches is listed in `accepted.tsv` as a gap rather than claimed.
+says nothing about timing (on which frame something happens, and what runs first within a frame, are only in
+the assembly), and code that no moment reaches is listed in `accepted.tsv` as a gap rather than claimed.
 
 The rest of this section is the same thing in full detail.
 
