@@ -83,9 +83,21 @@ static void map_bank(int bank)
 }
 
 /* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
- * a switch the C leaves out); after it, the bank it leaves selected, or the caller's (harness.h). */
-int bank_enter(int bank)
+ * a switch the C leaves out); after it, the bank it leaves selected, or the caller's (harness.h). The game has
+ * that bank at the call when it is mapped or one of the absorbed switches still pending selects it (`LDA #n / JSR
+ * Mmc1_SwitchBank` just before it; a switch back after it may be pending too). Otherwise the game runs another
+ * bank's bytes at the routine's address (a swept ObjType making Damage_HandleWeaponHit, bank-1 RAM code, call
+ * Gohma_HandleWeaponCollision with another bank than 4 mapped): outside the domain for a swept or forced case, a
+ * failure for a played one. */
+int bank_enter(const char *name, int bank)
 {
+    int there = mem_bank == (bank & 7);
+    for (int i = cur; ev[i].kind == EV_ABSORB; i++)
+        there |= (ev[i].bank & 7) == (bank & 7);
+    if (!there) {
+        case_outside = case_tier != 0;
+        fail("enters %s (bank %d) with bank %d mapped", name, bank, mem_bank);
+    }
     int saved = mem_bank;
     if (bank != mem_bank)
         map_mem(bank);
