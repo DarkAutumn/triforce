@@ -22,8 +22,6 @@
 #define WalkableDir     Tmp[0x0D]   /*   the last walkable held direction found */
 #define HeldDir         Tmp[0x0F]   /*   the last held direction found (also Tile_GetAheadOfObj's direction) */
 
-#define Dir_Horizontal  (Dir_Right | Dir_Left)
-#define Dir_Vertical    (Dir_Down | Dir_Up)
 #define Dir_Backward    (Dir_Left | Dir_Up)     /* the headings that count the grid offset down */
 
 #define LinkGridCell    0x08        /* Link's grid: 8 pixels */

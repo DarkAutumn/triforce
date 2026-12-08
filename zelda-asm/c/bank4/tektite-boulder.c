@@ -38,8 +38,6 @@
 /* Jumper_GetKind: the index of the jumper tables. */
 #define Kind_Boulder          2
 
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-
 /* Scratch bytes. */
 #define FrameImage      Tmp[0x0D]   /* never read: the draw tails store it again */
 #define BoundDir        Tmp[0x0F]   /* Flyer_BoundByRoom: 0 when a bound was crossed */

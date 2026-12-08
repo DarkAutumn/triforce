@@ -20,9 +20,6 @@
 #define DoorwayResult   Tmp[0x0E]   /* the doorway's reverse direction index; Door_Touch sets $FF when it blocks */
 #define MovingDir       Tmp[0x0F]   /* the direction of this frame's move */
 
-/* A direction on the left-right axis. */
-#define Dir_Horizontal      (Dir_Right | Dir_Left)
-
 /* Sprites $10 and $11 (4 bytes each); a sprite at Y $F8 is below the screen. */
 #define Sprite10_Y          (16 * 4)
 #define Sprite11_Y          (17 * 4)

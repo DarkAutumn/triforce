@@ -14,8 +14,6 @@
 #define VireAnimTime          0x0A
 #define FacingUpImageShift    2       /* Dir_Up >> 2: frame images 2-3 when facing up */
 
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-
 #define NewObjectType   Tmp[0x00]   /* Shooter_Shoot: the type to make */
 
 /* ------------------------------------------------------------------------------------------------

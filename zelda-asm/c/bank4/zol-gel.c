@@ -31,9 +31,6 @@
 #define SquareHalf            0x08
 #define SquareMask            0xF0
 
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-#define Dir_Vertical          (Dir_Down | Dir_Up)
-
 /* Drawing. */
 #define ZolAnimBit            0x08    /* frame image 1 on the frames this bit of FrameCounter is clear */
 #define GelAnimBit            0x02
