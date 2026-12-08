@@ -34,12 +34,14 @@ def _room(**facts):
 
 
 def test_what_is_left_after_the_clear():
-    step = SimpleNamespace(exit='cave')
+    step = SimpleNamespace(exit='cave', treasure=None)
     assert phase.after_clear(_room(has_push_block=True), step) == ['block', 'stairs']
     assert phase.after_clear(_room(has_push_block=True, push_block_done=True), step) == ['stairs']
-    step = SimpleNamespace(exit='N')
+    step = SimpleNamespace(exit='N', treasure=None)
     assert phase.after_clear(_room(has_item=True, doors={'N': 'shutter', 'S': 'open'}), step) == ['item', 'shutter']
     assert phase.after_clear(_room(has_item=True, item_taken=True, doors={'S': 'shutter', 'N': 'open'}), step) == []
+    # A treasure the route leaves (routes.yaml `treasure: skip`/`refuse`) is nothing to do.
+    assert phase.after_clear(_room(has_item=True), SimpleNamespace(exit='N', treasure='skip')) == []
 
 
 def test_door_paths_read_ordinary_tracks_of_the_door_only(tmp_path):
@@ -87,9 +89,14 @@ def test_7x0d_clear_is_the_games_clear_and_the_curriculum_draws_it(tmp_path):
     assert objects(index - 1)[1] == 1, 'the point before: the last Wallmaster still in its slot'
 
     out = tmp_path / 'wallmaster'
-    track = phase.write_phase(out, 'd3first_7_0dw_0', 0, points[index], kinds,
+    track = phase.write_phase(out, 'd3first_7_0dw_0', 0, points, index, kinds,
                               {'path': 'd3first_7_0dw_0', 'index': index, 'finish': len(points) - index})
     assert (track / '0000.state').read_bytes() == points[index].read_bytes()
+    assert (track / 'entry.state').read_bytes() == points[0].read_bytes()
+    phase.clear_old(out, 'd3first_7_0dw_0')
+    assert not track.exists()
+    track = phase.write_phase(out, 'd3first_7_0dw_0', 0, points, index, kinds,
+                              {'path': 'd3first_7_0dw_0', 'index': index, 'finish': len(points) - index})
     # Every reset at a phase share of 1 starts there, as a moment inside the room: the fight over, the block to push.
     on = _native.CurriculumSpec(str(out), str(tmp_path / 'progress.json'), fraction=0.0, phase_fraction=1.0)
     env = _native.Env(_task('wallmaster@d3first'), curriculum=on)

@@ -205,22 +205,24 @@ class RolloutMetrics:
 
     def add_episode(self, info: dict):
         """Folds one finished episode's terminal info into the counts."""
+        curriculum = info.get('curriculum')
+        if curriculum and curriculum.get('phase'):
+            # A phase start (2.0.4.0, T4): its counts alone, none of the curriculum's or the room starts'.
+            self.phase_episodes += 1
+            self.phase_successes += int(info.get('outcome') == 'success')
+            room = room_key(info)
+            if room is not None:
+                self.rooms[(*room, 'phase_episodes')] += 1
+                self.rooms[(*room, 'phase_successes')] += info.get('outcome') == 'success'
+            return
         if info.get('linger'):
-            self.record_linger(info['linger'], bool(info.get('curriculum')), info.get('linger_room'))
+            self.record_linger(info['linger'], bool(curriculum), info.get('linger_room'))
         if 'blocks' in info:
-            prefix = 'curriculum_' if info.get('curriculum') else ''
+            prefix = 'curriculum_' if curriculum else ''
             setattr(self, f'{prefix}block_episodes', getattr(self, f'{prefix}block_episodes') + 1)
             setattr(self, f'{prefix}blocks', getattr(self, f'{prefix}blocks') + info['blocks'])
-        if info.get('curriculum'):
-            curriculum = info['curriculum']
+        if curriculum:
             room = room_key(info)
-            if curriculum.get('phase'):
-                self.phase_episodes += 1
-                self.phase_successes += int(info.get('outcome') == 'success')
-                if room is not None:
-                    self.rooms[(*room, 'phase_episodes')] += 1
-                    self.rooms[(*room, 'phase_successes')] += info.get('outcome') == 'success'
-                return
             self.curriculum_episodes += 1
             self.curriculum_successes += int(info.get('outcome') == 'success')
             self.curriculum_start += curriculum['index'] / curriculum['length']

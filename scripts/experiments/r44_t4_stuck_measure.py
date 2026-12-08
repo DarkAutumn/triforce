@@ -3,11 +3,12 @@ the teachers' training logs, to choose its numbers (docs/lab.md "Two curriculum 
 
 Every ``<runs>/gen[23]-*/*/metrics.jsonl``: per family and start room (``family/<key>/room/<room>/<entry>/
 curriculum_episodes``, ``curriculum_success_rate``, ``curriculum_point``, 2.0.2.x on), the starts and wins since the
-room's mean point last moved, iteration by iteration; a room is flagged once ``episodes`` starts have finished there
-at a win share under ``success``. Printed per grid cell: rooms flagged, those whose point never moved again in the run,
-those whose point moved later (by itself, after how long); and the flagged rooms of the cells named by ``--detail``.
-An approximation of the native rule: it counts a room's tracks together (a variant beside its door's track) and every
-curriculum start in the room, the native rule only the starts of the track's current stage.
+room's mean point last moved, iteration by iteration, judged in blocks of ``episodes`` starts as the native rule does:
+a block won at a share under ``success`` flags the room, any other block starts the next. Printed per grid cell: rooms
+flagged, those whose point never moved again in the run, those whose point moved later (by itself, after how long);
+and the flagged rooms of the cells named by ``--detail``. An approximation of the native rule: it counts a room's
+tracks together (a variant beside its door's track) and every curriculum start in the room, the native rule only the
+starts of the track's current stage, and an iteration's starts as one step (a block may close a few starts late).
 
     .venv/bin/python scripts/experiments/r44_t4_stuck_measure.py [--runs ~/triforce-shared/runs]
 """
@@ -41,8 +42,8 @@ def series(path: Path) -> dict:
 
 
 def simulate(rows: list, episodes: int, success: float):
-    """(flag iteration, point, starts at the flag, the iteration the point moved after it or None, the point then),
-    or None."""
+    """(flag iteration, point, starts in the flagged block, the iteration the point moved after it or None, the point
+    then), or None."""
     since_e = since_s = 0.0
     last, flagged = None, None
     for it, e, won, point in rows:
@@ -53,8 +54,10 @@ def simulate(rows: list, episodes: int, success: float):
         last = point
         since_e += e
         since_s += won
-        if flagged is None and since_e >= episodes and since_s < success * since_e:
-            flagged = (it, point, since_e)
+        if flagged is None and since_e >= episodes:
+            if since_s < success * since_e:
+                flagged = (it, point, since_e)
+            since_e = since_s = 0.0
     return (*flagged, None, None) if flagged else None
 
 

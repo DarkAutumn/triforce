@@ -22,24 +22,29 @@ clear leaves nothing of these to do is skipped:
 
 - ``block``: a push block not yet pushed (``has_push_block``, its push not done);
 - ``stairs``: the step leaves by the stairs (routes.yaml ``exit: cave``);
-- ``item``: the room's treasure not yet taken (a key, a map, the compass, a heart container ...);
-- ``shutter``: the door the step leaves by is a shutter.
+- ``item``: the room's treasure not yet taken (a key, a map, the compass, a heart container ...), unless the route
+  leaves it (routes.yaml ``treasure: skip`` or ``refuse``);
+- ``shutter``: the door the step leaves by is a shutter (it opens at the clear, and Link walks out through it).
 
 **What is written.** ``<out>/<family>/<door>~phase-clear<k>/0000.state`` (the point's bytes, its saved watch with
-it) and ``trajectory.json``: ``start_state`` (the door), ``success: true``, ``phase: "clear"``, ``after`` (the kinds
+it), ``entry.state`` (the path's first point, the room's entry: the entry facts a start inside the room reads, the
+bag and the treasure's flag, as a track's first point gives them; the curriculum's ``[0-9]*.state`` glob leaves it
+out) and ``trajectory.json``: ``start_state`` (the door), ``success: true``, ``phase: "clear"``, ``after`` (the kinds
 above), ``source`` (the track or explore run and the point's index), ``finish`` (the path's decisions after the clear),
-``steps: 1``, ``actions: []``. ``k`` numbers the door's sources in order. The folder is the input of a trajectories
-snapshot: a track folder is copied in beside the family's tracks (``r40_tracks.py compose --add``, whose audit
-verdicts a phase track ``phase``), never into ``triforce/states``.
+``steps: 1``, ``actions: []``. ``k`` numbers the door's sources in order; a door's earlier ``~phase-clear*`` folders
+under ``--out`` are removed first. The folder is the input of a trajectories snapshot: a track folder is copied in
+beside the family's tracks (``r40_tracks.py compose --add``, whose audit verdicts a phase track ``phase``), never into
+``triforce/states``.
 
 **How a training draws them** (``env::curriculum``): ``curriculum.phase_starts: SHARE`` in the task (with the
-curriculum enabled) draws a reset from one of the task's phase tracks (those of its seed states, ``untracked`` or not)
-with probability SHARE, as a track point inside the room (its bag, kill counters and drop cycle kept, the hearts
-drawn, its door's route step); never retired. Logged per room as ``room/<room>/<entry>/phase_episodes`` and
+curriculum enabled) draws a reset from the task's phase tracks (those of its seed states, ``untracked`` or not) with
+probability SHARE: a kind alike, then a door of it alike, then one of its tracks; it starts as a track point inside
+the room (its bag, kill counters and drop cycle kept, the hearts drawn, its door's route step, the entry facts its
+``entry.state``'s); never retired. Logged per room as ``room/<room>/<entry>/phase_episodes`` and
 ``phase_success_rate`` and ``phase/episodes``, ``phase/success_rate`` (``triforce.metrics``).
 
-    triforce job run --agent A --task T --subtask phase --desc 'phase starts' --express -- \\
-        .venv/bin/python scripts/phase_starts.py --family wallmaster@d3first [--family KEY ...] [--route d3first] \\
+    triforce job run --agent A --task T --subtask phase --desc 'phase starts' --express --timeout 30m -- \\
+        .venv/bin/python scripts/phase_starts.py --family wallmaster@d3first [KEY ...] [--route d3first] \\
         [--trajectories DIR] [--doors GLOB ...] [--explore N] --out DIR [--json FILE]
 
 Prints a line a door: the clears written and their kinds, or why none (no track, no fight, nothing after the clear,
@@ -55,6 +60,7 @@ from pathlib import Path
 
 PHASE = 'clear'
 PHASE_TAG = f'~phase-{PHASE}'
+ENTRY_FILE = 'entry.state'          # env::curriculum::PHASE_ENTRY_FILE
 
 
 def door_steps(route: str) -> dict:
@@ -75,7 +81,7 @@ def after_clear(room: dict, step) -> list:
         kinds.append('block')
     if step.exit == 'cave':
         kinds.append('stairs')
-    if room['has_item'] and not room['item_taken']:
+    if room['has_item'] and not room['item_taken'] and step.treasure not in ('skip', 'refuse'):
         kinds.append('item')
     if room['doors'].get(step.exit) == 'shutter':
         kinds.append('shutter')
@@ -118,13 +124,13 @@ def door_paths(folder: Path, door: str) -> list:
     return out
 
 
-def explore_path(config, door: str, iterations: int, scratch: Path, seed: int):
-    """The explorer's way through the door's room from its walked state, as the walk runs it (``exact_starts``):
-    (name, point files) or None."""
+def explore_path(config, door: str, step, iterations: int, scratch: Path, seed: int):
+    """The explorer's way through the door's room from its walked state, as the walk runs it (``exact_starts``, the
+    step's kills: ``RouteStep.planned_kills``, every monster for a fight to the end): (name, point files) or None."""
     from triforce import _native  # pylint: disable=import-outside-toplevel
     from triforce.paths import STATES_DIR  # pylint: disable=import-outside-toplevel
     explorer = _native.Explorer(config, seed=seed, states_dir=str(STATES_DIR), exact_starts=True)
-    result = explorer.explore(door, iterations, 25, max(300, iterations // 10))
+    result = explorer.explore(door, iterations, 25, max(300, iterations // 10), **step.planned_kills())
     if not result.success:
         return None
     out = scratch / door
@@ -133,12 +139,19 @@ def explore_path(config, door: str, iterations: int, scratch: Path, seed: int):
     return f'explore seed {seed} ({result.iterations} iterations)', sorted(out.glob('[0-9]*.state'))
 
 
-def write_phase(out: Path, door: str, k: int, point: Path, kinds: list, source: dict) -> Path:
-    track = out / f'{door}{PHASE_TAG}{k}'
-    if track.exists():
+def clear_old(out: Path, door: str):
+    """Removes the door's phase tracks of an earlier run under ``out``."""
+    for track in out.glob(f'{door}{PHASE_TAG}*'):
         shutil.rmtree(track)
+
+
+def write_phase(out: Path, door: str, k: int, points: list, index: int, kinds: list, source: dict) -> Path:
+    """The phase track ``<door>~phase-clear<k>``: point ``index`` of ``points`` as its ``0000.state``, the path's first
+    point as its ``entry.state``."""
+    track = out / f'{door}{PHASE_TAG}{k}'
     track.mkdir(parents=True)
-    shutil.copyfile(point, track / '0000.state')
+    shutil.copyfile(points[index], track / '0000.state')
+    shutil.copyfile(points[0], track / ENTRY_FILE)
     meta = {'start_state': door, 'success': True, 'phase': PHASE, 'after': kinds, 'steps': 1, 'actions': [],
             'source': source,
             'crafted': f"phase start (scripts/phase_starts.py): the clear of {door}'s room on {source['path']}, "
@@ -149,8 +162,9 @@ def write_phase(out: Path, door: str, k: int, point: Path, kinds: list, source: 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
-    parser.add_argument('--family', action='append', required=True, metavar='KEY',
-                        help="policy key (wallmaster@d3first): its task yaml (lab.collect.task_yaml) and seed states")
+    parser.add_argument('--family', nargs='+', action='extend', required=True, metavar='KEY',
+                        help="policy keys (wallmaster@d3first): each one's task yaml (lab.collect.task_yaml) and seed "
+                             "states")
     parser.add_argument('--route', default='d3first')
     parser.add_argument('--trajectories', default=None,
                         help="the trajectories root (<root>/<family>/<track>); default: paths.data_dir('trajectories')")
@@ -189,19 +203,20 @@ def main(argv=None) -> int:
                     continue
                 sources = door_paths(folder, door)
                 if not sources and args.explore:
-                    found = explore_path(config, door, args.explore, Path(tmp) / config.name, args.seed)
+                    found = explore_path(config, door, step, args.explore, Path(tmp) / config.name, args.seed)
                     sources = [found] if found else []
                     if not found:
                         row['skipped'].append(f'the explorer found no way in {args.explore} iterations')
                 if not sources and not row['skipped']:
                     row['skipped'].append(f'no track in {folder}' + ('' if args.explore else ' (no --explore)'))
+                clear_old(out, door)
                 for k, (name, points) in enumerate(sources):
                     index, kinds = find_clear(game, points, step)
                     if index is None:
                         row['skipped'].append(f'{name}: {kinds}')
                         continue
                     source = {'path': name, 'index': index, 'finish': len(points) - index}
-                    track = write_phase(out, door, k, points[index], kinds, source)
+                    track = write_phase(out, door, k, points, index, kinds, source)
                     row['written'].append({'track': track.name, 'after': kinds, **source})
                 for written in row['written']:
                     print(f"{key} {door}: {written['track']} at point {written['index']} of {written['path']} "

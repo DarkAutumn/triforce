@@ -741,7 +741,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut entry_name = None;
         let mut first_point = None;
         // A start inside the room's play: a track's point past its first, or a phase start (2.0.4.0, T4: one point,
-        // the room's clear; its entry facts are its own, it has no earlier point).
+        // e.g. the room's clear; its entry facts its `entry.state`'s, the path's first point, else its own).
         let mut inside = false;
         if name.is_none()
             && let Some(c) = &self.curriculum
@@ -750,10 +750,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             if let Some((path, tag)) = c.next(&mut self.rng) {
                 name = Some(path.to_string_lossy().into_owned());
                 entry_name = c.start_state(&tag.0).map(str::to_owned);
-                if tag.1 > 0 {
+                inside = tag.1 > 0 || c.is_phase(&tag.0);
+                if inside {
                     first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
                 }
-                inside = tag.1 > 0 || c.is_phase(&tag.0);
                 self.curriculum_tag = Some(tag);
             }
         }

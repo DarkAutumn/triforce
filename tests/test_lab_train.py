@@ -316,9 +316,11 @@ def test_route_only_runs_with_other_seeds_keep_each_others_links(tmp_path):
     assert sorted(p.name for p in (out / 'd3first' / 'ow-lynel').iterdir()) == seeds
 
 
-def test_route_only_links_phase_tracks_only_when_the_task_draws_them(tmp_path):
+def test_route_only_keeps_the_curriculum_on_for_phase_starts_and_shares_its_links(tmp_path):
     """2.0.4.0 (T4): with every seed untracked (7x0d's way), the curriculum is off unless the task draws phase starts
-    (`curriculum.phase_starts`); then the seeds' phase tracks alone keep it on, linked beside nothing else."""
+    (`curriculum.phase_starts`); then the seed's phase track alone keeps it on. The link folder is shared by every run
+    of the family (FableT4): every run whose curriculum is on links every track of the route and every phase track,
+    so a run with the share on, one without it, and one whose seeds are all untracked never prune each other's."""
     from pathlib import Path
     from triforce.lab.collect import route_only
     states = ROOT / 'triforce' / 'states'
@@ -330,14 +332,21 @@ def test_route_only_links_phase_tracks_only_when_the_task_draws_them(tmp_path):
         (source / name).mkdir(parents=True)
         (source / name / 'trajectory.json').write_text(json.dumps(meta))
         (source / name / '0000.state').write_bytes(b'')
-    curriculum = {**base.to_dict()['curriculum'], 'enabled': True, 'trajectories': str(source), 'untracked': [seed]}
-    task = base.replace(curriculum=curriculum, start_states=[seed[len('d3first_'):]])
-    off = route_only(task, 'd3first', states_dir=states, tracks_dir=tmp_path / 'off')
-    assert not off.curriculum.enabled
-    on = route_only(task.replace(curriculum={**curriculum, 'phase_starts': 0.3}), 'd3first', states_dir=states,
-                    tracks_dir=tmp_path / 'on')
+    plain = {**base.to_dict()['curriculum'], 'enabled': True, 'trajectories': str(source)}
+    untracked = {**plain, 'untracked': [seed]}
+    task = base.replace(curriculum=untracked, start_states=[seed[len('d3first_'):]])
+    links = tmp_path / 'links'
+    folder = links / 'd3first' / 'ow-lynel'
+    both = sorted([seed, f'{seed}~phase-clear0'])
+    on = route_only(task.replace(curriculum={**untracked, 'phase_starts': 0.3}), 'd3first', states_dir=states,
+                    tracks_dir=links)
     assert on.curriculum.enabled and on.to_dict()['curriculum']['phase_starts'] == 0.3
-    assert [p.name for p in (tmp_path / 'on' / 'd3first' / 'ow-lynel').iterdir()] == [f'{seed}~phase-clear0']
+    assert sorted(p.name for p in folder.iterdir()) == both
+    off = route_only(task, 'd3first', states_dir=states, tracks_dir=links)
+    assert not off.curriculum.enabled
+    tracked = route_only(task.replace(curriculum=plain), 'd3first', states_dir=states, tracks_dir=links)
+    assert tracked.curriculum.enabled and 'phase_starts' not in tracked.to_dict()['curriculum']
+    assert sorted(p.name for p in folder.iterdir()) == both
 
 
 def test_a_rollouts_time_ends_with_its_last_familys_pool(monkeypatch):

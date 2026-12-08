@@ -399,8 +399,9 @@ def test_training_logs_phase_starts_apart_and_the_stuck_tracks():
     ``curriculum_stuck``; the family's episodes count the phase starts too."""
     rollout = metrics.RolloutMetrics()
     room = {'linger_room': [7, 0x0d, False], 'entry': 'W'}
+    linger = {'max_steps': 5, 'max_frames': 40, 'tail_steps': 2, 'tail_frames': 10, 'steps': 50, 'frames': 900}
     for outcome in ('success', 'success', 'failure-hard'):
-        rollout.add_episode({**room, 'outcome': outcome,
+        rollout.add_episode({**room, 'outcome': outcome, 'blocks': 1, 'linger': linger,
                              'curriculum': {'track': 'd3first_7_0dw_0~phase-clear0', 'index': 0, 'length': 1,
                                             'point': 0, 'phase': 'clear'}})
     rollout.add_episode({**room, 'outcome': 'failure-hard',
@@ -413,6 +414,7 @@ def test_training_logs_phase_starts_apart_and_the_stuck_tracks():
     assert summary['curriculum/episodes'] == 1.0 and summary['room/7:0x0d/W/curriculum_episodes'] == 1.0
     assert summary['curriculum/stuck'] == 1.0 and summary['room/7:0x0d/W/curriculum_stuck'] == 1.0
     assert summary['episodes'] == 0.0
+    assert not any(k.startswith(('curriculum/blocks', 'curriculum/linger', 'linger/', 'blocks')) for k in summary)
     assert health._FAMILY_EPISODES.match('family/wallmaster@d3first/phase/episodes')
 
 

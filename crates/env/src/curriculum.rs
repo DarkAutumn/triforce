@@ -17,13 +17,15 @@
 //! made standing"):
 //!
 //! - **The stuck rule** (`curriculum.stuck: {episodes, success}`, [`StuckRule`]): a track whose point has not moved
-//!   over `episodes` starts of its current stage, at a success share under `success`, is retired as stuck (`stuck` in
-//!   its progress): no longer drawn, so its door trains from its seed states alone and its share of the curriculum's
-//!   resets goes to the other tracks. 2.0.3.0's lesson: a curriculum stuck on one room holds back the family's
-//!   other rooms (7x0d turned right after 1x45's track, at 0.00-0.01 success for 600 iterations, finally moved).
+//!   over a block of `episodes` starts of its current stage, won at a share under `success`, is retired as stuck
+//!   (`stuck` in its progress): no longer drawn, so its door trains from its seed states alone and its share of the
+//!   curriculum's resets goes to the other tracks. 2.0.3.0's lesson: a curriculum stuck on one room holds back the
+//!   family's other rooms (7x0d turned right after 1x45's track, at 0.00-0.01 success for 600 iterations, finally
+//!   moved).
 //! - **Phase starts** (`curriculum.phase_starts: SHARE`): one-point *phase tracks*, a `trajectory.json` with a
-//!   `phase` (`"clear"`: the room's clear, `scripts/phase_starts.py`), whose `0000.state` is a moment inside the
-//!   room. A reset draws one of them, alike, with probability SHARE; it starts as a track point inside the room
+//!   `phase` (its kind: `"clear"`, the room's clear, `scripts/phase_starts.py`; `"flush"`, 7x0d's hands), whose
+//!   `0000.state` is a moment inside the room. A reset draws one with probability SHARE: a kind alike, then a door
+//!   of it alike, then one of that door's tracks; it starts as a track point inside the room
 //!   does (the env's `track_point_values`) and is never retired. Loaded only when SHARE is above 0 (else the folder's
 //!   phase tracks are left out, as other routes' tracks are), and kept for every seed state of the task, those it
 //!   declares `untracked` too (`untracked` names the doors without a backward track). They have no progress.
@@ -43,8 +45,8 @@ use std::sync::Arc;
 
 pub const TRAJECTORY_FILE: &str = "trajectory.json";
 
-/// `curriculum.stuck` (2.0.4.0, T4): a track is stuck once `episodes` starts of its current stage have finished
-/// since its point last moved (or since it began) with fewer than `success` of them succeeding.
+/// `curriculum.stuck` (2.0.4.0, T4): the starts of a track's current stage since its point last moved are judged in
+/// blocks of `episodes`; a block won at a share under `success` retires the track, any other block starts the next.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StuckRule {
@@ -195,7 +197,18 @@ struct Loaded {
     paths: Vec<PathBuf>,
     /// Its trajectory.json `phase` (a phase track: a start inside the room, its first point alone is drawn).
     phase: Option<String>,
+    /// A phase track's `entry.state` (its path's first point, the room's entry: the entry facts a start inside the
+    /// room reads, as a track's first point gives them), when it has one.
+    entry: Option<PathBuf>,
 }
+
+/// The phase kinds a phase track may name (one stratum of the draw each): `clear`, a room's clear
+/// (`scripts/phase_starts.py`); `flush`, Link at a Wallmaster's flush spot in 7x0d (T1). A misspelt kind would take a
+/// stratum of its own, so any other is refused.
+pub const PHASE_KINDS: [&str; 2] = ["clear", "flush"];
+
+/// A phase track's file beside its `0000.state`: the room's entry its path started from.
+pub const PHASE_ENTRY_FILE: &str = "entry.state";
 
 /// Track name -> its seed state, paths and phase.
 fn load_tracks(directory: &Path) -> Result<IndexMap<String, Loaded>, EnvError> {
@@ -225,14 +238,16 @@ fn load_tracks(directory: &Path) -> Result<IndexMap<String, Loaded>, EnvError> {
             };
             let phase = match meta.get("phase") {
                 None | Some(serde_json::Value::Null) => None,
-                Some(serde_json::Value::String(kind)) if !kind.is_empty() => Some(kind.clone()),
+                Some(serde_json::Value::String(kind)) if PHASE_KINDS.contains(&kind.as_str()) => Some(kind.clone()),
                 Some(other) => {
                     return Err(EnvError::State(format!(
-                        "{}: phase {other} is not a kind's name",
+                        "{}: phase {other} is no phase kind ({PHASE_KINDS:?})",
                         meta_path.display()
                     )));
                 }
             };
+            let entry = meta_path.with_file_name(PHASE_ENTRY_FILE);
+            let entry = (phase.is_some() && entry.is_file()).then_some(entry);
             let name = meta_path
                 .parent()
                 .and_then(Path::file_name)
@@ -244,6 +259,7 @@ fn load_tracks(directory: &Path) -> Result<IndexMap<String, Loaded>, EnvError> {
                     start: start_state.to_owned(),
                     paths,
                     phase,
+                    entry,
                 },
             );
         }
@@ -265,8 +281,12 @@ pub struct Curriculum {
     /// too.
     starts: IndexMap<String, String>,
     progress: IndexMap<String, Track>,
-    /// Phase track name -> (its one start, its kind); empty unless `spec.phase_fraction` is above 0.
-    phases: IndexMap<String, (PathBuf, String)>,
+    /// Phase track name -> (its one start, its kind, its `entry.state` when it has one); empty unless
+    /// `spec.phase_fraction` is above 0.
+    phases: IndexMap<String, (PathBuf, String, Option<PathBuf>)>,
+    /// The phase tracks by kind, then by seed state (indices into `phases`): a draw takes a kind alike, then a door
+    /// alike, then one of its tracks, so 300 starts of one kind at a door do not drown 1 of another.
+    phase_strata: IndexMap<String, IndexMap<String, Vec<usize>>>,
 }
 
 /// Every env of a run holds one of these.
@@ -313,11 +333,18 @@ impl Curriculum {
         let starts = loaded.iter().map(|(name, t)| (name.clone(), t.start.clone())).collect();
         let mut tracks: IndexMap<String, Vec<PathBuf>> = IndexMap::new();
         let mut phases = IndexMap::new();
+        let mut phase_strata: IndexMap<String, IndexMap<String, Vec<usize>>> = IndexMap::new();
         for (name, t) in loaded {
             match t.phase {
                 Some(kind) => {
                     let first = t.paths.into_iter().next().expect("a loaded track has a point");
-                    phases.insert(name, (first, kind));
+                    phase_strata
+                        .entry(kind.clone())
+                        .or_default()
+                        .entry(state_label(&t.start).to_owned())
+                        .or_default()
+                        .push(phases.len());
+                    phases.insert(name, (first, kind, t.entry));
                 }
                 None => {
                     tracks.insert(name, t.paths);
@@ -327,6 +354,14 @@ impl Curriculum {
         if tracks.is_empty() && phases.is_empty() {
             return Err(EnvError::State(format!(
                 "No successful trajectories under {} (of the task's seed states, for a training)",
+                spec.trajectories.display()
+            )));
+        }
+        // Missing is never none (round 40): a share of phase starts with no phase track to draw is an error.
+        if draws_phases && phases.is_empty() {
+            return Err(EnvError::State(format!(
+                "curriculum phase_starts {} and no phase track under {} (of the task's seed states)",
+                spec.phase_fraction,
                 spec.trajectories.display()
             )));
         }
@@ -358,6 +393,7 @@ impl Curriculum {
             starts,
             progress,
             phases,
+            phase_strata,
         };
         curriculum.write()?;
         Ok(curriculum)
@@ -377,9 +413,12 @@ impl Curriculum {
         self.starts.get(track).map(String::as_str)
     }
 
-    /// The savestate of `track`'s first point (the room's entry).
+    /// The savestate of `track`'s first point (the room's entry); a phase track's `entry.state` when it has one.
     pub fn first_point(&self, track: &str) -> Option<&Path> {
-        self.tracks.get(track)?.first().map(PathBuf::as_path)
+        match self.tracks.get(track) {
+            Some(paths) => paths.first().map(PathBuf::as_path),
+            None => self.phases.get(track)?.2.as_deref(),
+        }
     }
 
     /// `track` is a phase track this curriculum draws (its start is a moment inside the room).
@@ -410,17 +449,20 @@ impl Curriculum {
     }
 
     /// (savestate path, tag) for a curriculum start, or None (not this reset, or every track complete or stuck).
-    /// One draw decides: below the phase share (0 without phase tracks) a phase track's start, alike; then the next
-    /// `fraction` of the draw a backward track's (what is left of it when the two pass 1). Without phase tracks the
-    /// draws are the ones this made before them.
+    /// One draw decides: below the phase share (0 without phase tracks) a phase track's start (a kind alike, then a
+    /// door of it alike, then one of its tracks: `phase_strata`); then the next `fraction` of the draw a backward
+    /// track's (what is left of it when the two pass 1). Without phase tracks the draws are the ones this made before
+    /// them.
     pub fn next<R: Rng + ?Sized>(&self, rng: &mut R) -> Option<(PathBuf, CurriculumTag)> {
         let phase_share = if self.phases.is_empty() { 0.0 } else { self.spec.phase_fraction };
         let draw = rng.random::<f64>();
         if draw < phase_share {
-            let (name, (path, _)) = self
+            let doors = &self.phase_strata[rng.random_range(0..self.phase_strata.len())];
+            let starts = &doors[rng.random_range(0..doors.len())];
+            let (name, (path, _, _)) = self
                 .phases
-                .get_index(rng.random_range(0..self.phases.len()))
-                .expect("an index below the length");
+                .get_index(starts[rng.random_range(0..starts.len())])
+                .expect("a stratum holds indices of phase tracks");
             return Some((path.clone(), (name.clone(), 0)));
         }
         if draw >= phase_share + self.spec.fraction {
@@ -443,15 +485,17 @@ impl Curriculum {
     }
 
     /// Counts an episode started from `tag`; advances the stage when the window is full, and under the stuck rule
-    /// retires a track whose current stage has had the rule's starts since its point last moved at a success share
-    /// under the rule's. A phase start counts nothing (its info says its kind).
+    /// judges the current stage by blocks of the rule's `episodes` starts since its point last moved: a block won
+    /// under the rule's share retires the track, any other block starts the next one. A retired track counts nothing
+    /// more (an episode still in flight when it retired moves no point). A phase start counts nothing (its info says
+    /// its kind).
     pub fn record(
         &mut self,
         tag: &CurriculumTag,
         success: bool,
     ) -> Result<CurriculumInfo, EnvError> {
         let (name, index) = (&tag.0, tag.1);
-        if let Some((_, kind)) = self.phases.get(name) {
+        if let Some((_, kind, _)) = self.phases.get(name) {
             return Ok(CurriculumInfo {
                 track: name.clone(),
                 index,
@@ -470,7 +514,7 @@ impl Curriculum {
         let stride = stride_for(track.length, stages);
         let mut changed = false;
         let mut retired = false;
-        if track.point <= index && index < track.point + stride {
+        if !track.stuck && track.point <= index && index < track.point + stride {
             track.attempts += 1;
             track.successes += success as u32;
             if rule.is_some() {
@@ -488,13 +532,16 @@ impl Curriculum {
                 track.successes = 0;
             }
             if let Some(rule) = rule
-                && !track.stuck
-                && track.point > 0
                 && track.since_moved >= rule.episodes
-                && (track.since_moved_successes as f64) < rule.success * track.since_moved as f64
             {
-                track.stuck = true;
-                retired = true;
+                if track.point > 0
+                    && (track.since_moved_successes as f64) < rule.success * track.since_moved as f64
+                {
+                    track.stuck = true;
+                    retired = true;
+                }
+                track.since_moved = 0;
+                track.since_moved_successes = 0;
             }
             changed = true;
         }
@@ -766,21 +813,29 @@ mod tests {
         assert!(!c.record(&("a".to_owned(), 2), false).unwrap().stuck);
         let info = c.record(&a, false).unwrap();
         assert!(info.stuck && c.progress()["a"].stuck && info.point == 6);
-        // Retired once: the next record says nothing more, and the track is never drawn again.
+        // Retired once: the next record says nothing more, an episode in flight moves no point (a full window of
+        // wins), and the track is never drawn again.
         assert!(!c.record(&a, false).unwrap().stuck);
+        c.record(&a, true).unwrap();
+        c.record(&a, true).unwrap();
+        assert_eq!((c.progress()["a"].point, c.progress()["a"].attempts), (6, 0));
         let mut rng = ChaCha8Rng::seed_from_u64(3);
         for _ in 0..200 {
             let (_, tag) = c.next(&mut rng).unwrap();
             assert_eq!(tag.0, "b");
         }
-        // One success in four (0.25) under 0.3 is stuck; 2 of 4 is not, and a moved point starts the count again.
+        // One success in four (0.25) under 0.3 is stuck; 2 of 4 is not: that block is over and the next begins, and a
+        // moved point starts the count again.
         let b = ("b".to_owned(), 6);
         for success in [true, false, true, false] {
             c.record(&b, success).unwrap();
         }
-        assert!(!c.progress()["b"].stuck && c.progress()["b"].since_moved == 4);
+        assert!(!c.progress()["b"].stuck && c.progress()["b"].since_moved == 0);
+        c.record(&b, false).unwrap();
+        assert_eq!(c.progress()["b"].since_moved, 1);
         c.record(&b, true).unwrap();
         c.record(&b, true).unwrap();
+        c.record(&b, true).unwrap(); // the window F, T fails; T, T passes
         assert_eq!((c.progress()["b"].point, c.progress()["b"].since_moved), (4, 0));
         // The progress file keeps the retirement: a resumed run draws "b" alone too.
         let text = std::fs::read_to_string(&c.spec.state_path).unwrap();
@@ -890,19 +945,74 @@ mod tests {
 
     #[test]
     fn without_phase_tracks_the_draws_are_the_ones_before_them() {
+        // Phase tracks in the folder and the share 0: the draws of a folder without them. A share with none: an error.
         let tmp = tempfile::tempdir().unwrap();
         let trajectories = tmp.path().join("t");
+        let bare = tmp.path().join("bare");
         make_track(&trajectories, "a", 8, true);
-        let mut plain = spec(&trajectories, &tmp.path().join("run"));
+        make_track(&bare, "a", 8, true);
+        make_phase(&trajectories, "a~phase-clear0", "a", "clear".into());
+        let mut plain = spec(&bare, &tmp.path().join("run"));
         plain.fraction = 0.5;
-        let mut asked = plain.clone();
-        asked.phase_fraction = 0.3;
-        let (plain, asked) = (Curriculum::new(plain).unwrap(), Curriculum::new(asked).unwrap());
+        let mut off = spec(&trajectories, &tmp.path().join("run2"));
+        off.fraction = 0.5;
+        let (plain, off) = (Curriculum::new(plain).unwrap(), Curriculum::new(off).unwrap());
         let (mut r1, mut r2) = (ChaCha8Rng::seed_from_u64(11), ChaCha8Rng::seed_from_u64(11));
         for _ in 0..500 {
-            assert_eq!(plain.next(&mut r1), asked.next(&mut r2));
+            let (x, y) = (plain.next(&mut r1), off.next(&mut r2));
+            assert_eq!(x.map(|(_, tag)| tag), y.map(|(_, tag)| tag));
         }
-        make_phase(&trajectories, "bad", "a", 3.into());
-        assert!(matches!(Curriculum::new(spec(&trajectories, &tmp.path().join("run"))), Err(EnvError::State(_))));
+        let mut asked = spec(&bare, &tmp.path().join("run3"));
+        asked.phase_fraction = 0.3;
+        assert!(matches!(Curriculum::new(asked), Err(EnvError::State(_))));
+        for kind in [serde_json::Value::from(3), "Clear".into(), "".into()] {
+            make_phase(&bare, "bad", "a", kind);
+            assert!(matches!(Curriculum::new(spec(&bare, &tmp.path().join("run4"))), Err(EnvError::State(_))));
+            std::fs::remove_dir_all(bare.join("bad")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_phase_draw_takes_a_kind_then_a_door_then_a_track() {
+        // Wall7x0d's 7x0d flush starts (many) beside one clear start, and a second door's clear: each kind half the
+        // phase draws, the clear kind's two doors a quarter each.
+        let tmp = tempfile::tempdir().unwrap();
+        let trajectories = tmp.path().join("t");
+        for k in 0..30 {
+            make_phase(&trajectories, &format!("d3first_7_0dw_0~phase-flush{k:03}"), "d3first_7_0dw_0", "flush".into());
+        }
+        make_phase(&trajectories, "d3first_7_0dw_0~phase-clear0", "d3first_7_0dw_0", "clear".into());
+        make_phase(&trajectories, "d3first_1_45w_0~phase-clear0", "d3first_1_45w_0.state", "clear".into());
+        let mut s = spec(&trajectories, &tmp.path().join("run"));
+        s.phase_fraction = 1.0;
+        let c = Curriculum::new(s).unwrap();
+        let mut rng = ChaCha8Rng::seed_from_u64(5);
+        let mut by: IndexMap<String, u32> = IndexMap::new();
+        for _ in 0..4000 {
+            let (_, (name, index)) = c.next(&mut rng).unwrap();
+            assert_eq!(index, 0);
+            let key = if name.contains("flush") { "flush".to_owned() } else { name };
+            *by.entry(key).or_default() += 1;
+        }
+        assert!((1900..2100).contains(&by["flush"]), "{by:?}");
+        assert!((900..1100).contains(&by["d3first_7_0dw_0~phase-clear0"]), "{by:?}");
+        assert!((900..1100).contains(&by["d3first_1_45w_0~phase-clear0"]), "{by:?}");
+    }
+
+    #[test]
+    fn a_phase_tracks_entry_file_is_its_first_point() {
+        // The room's entry facts of a start inside the room come from its path's first point (`entry.state`, which
+        // the `[0-9]*.state` glob leaves out); without the file the start's own.
+        let tmp = tempfile::tempdir().unwrap();
+        let trajectories = tmp.path().join("t");
+        make_phase(&trajectories, "a~phase-clear0", "a", "clear".into());
+        make_phase(&trajectories, "a~phase-flush000", "a", "flush".into());
+        std::fs::write(trajectories.join("a~phase-clear0").join(PHASE_ENTRY_FILE), b"x").unwrap();
+        let mut s = spec(&trajectories, &tmp.path().join("run"));
+        s.phase_fraction = 1.0;
+        let c = Curriculum::new(s).unwrap();
+        assert!(c.first_point("a~phase-clear0").unwrap().ends_with(format!("a~phase-clear0/{PHASE_ENTRY_FILE}")));
+        assert!(c.first_point("a~phase-flush000").is_none());
+        assert_eq!(load_trajectories(&trajectories).unwrap().len(), 0);
     }
 }

@@ -1759,6 +1759,19 @@ impl SpecialistConfig {
         if let Some(rule) = &self.curriculum.stuck {
             rule.validate().map_err(|e| fail("curriculum.stuck", e.0))?;
         }
+        let curriculum = &self.curriculum;
+        if curriculum.phase_starts > 0.0 && !curriculum.enabled {
+            return Err(fail("curriculum.phase_starts", "draws phase tracks of the curriculum: it needs enabled".into()));
+        }
+        if curriculum.phase_starts + curriculum.fraction > 1.0 {
+            return Err(fail(
+                "curriculum.phase_starts",
+                format!(
+                    "{} and fraction {} pass 1: the backward tracks would get less than their fraction",
+                    curriculum.phase_starts, curriculum.fraction
+                ),
+            ));
+        }
         if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
             return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
         }
@@ -2970,6 +2983,8 @@ mod tests {
             "curriculum: {threshold: -0.1}",
             "curriculum: {phase_starts: 1.5}",
             "curriculum: {phase_starts: -0.1}",
+            "curriculum: {phase_starts: 0.2}",
+            "curriculum: {enabled: true, fraction: 0.9, phase_starts: 0.2}",
             "curriculum: {stuck: {episodes: 0, success: 0.05}}",
             "curriculum: {stuck: {episodes: 300, success: 1.5}}",
             "curriculum: {stuck: {episodes: 300}}",

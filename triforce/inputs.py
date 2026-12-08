@@ -458,11 +458,14 @@ def unwatched_track_points(trajectories) -> dict[str, list[str]]:
     one keeps the saved watch, ``zelda::Session::load_watched``) whose file carries no watch, by track (track ->
     point names; tracks with none left out). Every track explored before ``TFZSTATE`` 7 is such: its starts begin
     unwatched (a first look), not as the play that saved them had watched. A file whose watch is of a version this
-    build does not read is refused at load and is not counted here."""
+    build does not read is refused at load and is not counted here. A phase track's ``0000`` is inside the room too
+    (2.0.4.0, T4)."""
     out = {}
-    for track in sorted(track_starts(trajectories)):
+    phases = phase_tracks(trajectories)
+    for track in sorted({**track_starts(trajectories), **phases}):
         points = sorted(Path(trajectories, track).glob('[0-9][0-9][0-9][0-9].state'))
-        bare = [p.stem for p in points if p.stem != '0000' and _native.state_info(p.read_bytes())['watch'] is None]
+        inside = [p for p in points if p.stem != '0000' or track in phases]
+        bare = [p.stem for p in inside if _native.state_info(p.read_bytes())['watch'] is None]
         if bare:
             out[track] = bare
     return out
