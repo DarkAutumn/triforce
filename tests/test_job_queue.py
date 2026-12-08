@@ -683,3 +683,119 @@ def test_a_detached_units_job_is_read_from_its_log(tmp_path, monkeypatch):
     q.detached_dir().mkdir()
     (q.detached_dir() / 'tfjob-x.log').write_text('starting\ntriforce job: #42 a-b-c queued\n', encoding='utf-8')
     assert q.unit_job('tfjob-x') == 42
+
+
+# ------------------------------------------------------------------------------------------------ --item
+# (docs/run-plan.md §3 "Linking at the source": main's CLI checks before the job queues, links once it joined, and
+# settles before the wrapper exits; the test's "main" is this checkout's own console script, the writer of the
+# test's plan.db)
+
+THIS_CLI = Path(sys.executable).parent / 'triforce'
+
+
+def plan_prelude(cli) -> str:
+    return f"from pathlib import Path\nfrom triforce import job as _job\n_job.main_cli = lambda: Path({str(cli)!r})\n"
+
+
+def item_in_progress(queue, title='tracks'):
+    from triforce import runplan as rp
+    con = rp.connect(queue.folder)
+    try:
+        if not con.execute('SELECT 1 FROM plans').fetchone():
+            rp.new_plan(con, '2.0.4.0', 'Lead', template='none', writer_root=rp.code_root())
+            rp.add_phase(con, None, 'data', 'Lead', 'Data', no_gate=True)
+        item = rp.add_item(con, None, 'data', title, 'Lead', key=title)['item']
+        rp.start(con, item, 'tester')
+        return item
+    finally:
+        con.close()
+
+
+def plan_item(queue, item) -> tuple:
+    from triforce import runplan as rp
+    con = rp.connect(queue.folder)
+    try:
+        state = con.execute('SELECT state FROM items WHERE id = ?', (item,)).fetchone()[0]
+        links = [int(row[0]) for row in con.execute("SELECT value FROM links WHERE item = ? AND kind = 'job'", (item,))]
+        return state, links
+    finally:
+        con.close()
+
+
+def item_run(queue, name, *command, item, cwd=ROOT, cli=THIS_CLI):
+    return queue.start('run', '--agent', 'tester', '--task', 'queue', '--subtask', name, '--desc', f'The {name} job.',
+                       '--timeout', '1h', '--item', str(item), '--', *command, cwd=cwd, prelude=plan_prelude(cli))
+
+
+def test_main_cli_is_found_from_the_codes_own_checkout_whatever_the_folder(tmp_path, monkeypatch):
+    from triforce import job
+    monkeypatch.chdir(tmp_path)
+    assert job.main_checkout(Path(job.__file__).resolve().parent) == Path(
+        subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                       capture_output=True, text=True, check=True).stdout.strip()).parent
+    found = job.main_cli()
+    assert found is None or found == job.main_checkout(Path(job.__file__).resolve().parent) / '.venv/bin/triforce'
+
+
+def test_a_wrong_item_refuses_the_job_before_it_queues(queue):
+    item_in_progress(queue)
+    process = item_run(queue, 'wrong', 'true', item=99)
+    assert process.wait(timeout=60) == 2
+    assert 'triforce job: error: --item 99: no item #99' in process.out.read_text()
+    assert not queue.rows()
+
+
+def test_a_job_with_item_is_linked_at_join_and_checks_its_item_off_from_outside_any_repository(queue, tmp_path):
+    item = item_in_progress(queue)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    process = item_run(queue, 'linked', PYTHON, '-c', 'pass', item=item, cwd=outside)
+    assert process.wait(timeout=90) == 0, process.out.read_text()
+    out = process.out.read_text()
+    assert f'run plan: #{item} linked by tester:' in out
+    job_id = queue.row('linked')['id']
+    assert plan_item(queue, item) == ('done', [job_id])
+
+
+def test_a_failing_command_is_still_linked_and_its_item_blocked(queue):
+    from triforce import runplan as rp
+    item = item_in_progress(queue)
+    process = item_run(queue, 'fails', 'false', item=item)
+    assert process.wait(timeout=90) == 1
+    job_id = queue.row('fails')['id']
+    assert plan_item(queue, item) == ('doing', [job_id])
+    con = rp.connect(queue.folder)
+    try:
+        state = rp.load(con, 1)
+        rows = rp.read_linked_jobs(state, 5.0)
+        assert rp.derive(state, rows, time.time()).item_state[item] == 'blocked'
+    finally:
+        con.close()
+
+
+def test_an_unreachable_plan_warns_and_the_job_queues_anyway(queue):
+    from triforce import runplan as rp
+    item = item_in_progress(queue)
+    con = rp.connect(queue.folder)
+    con.execute("UPDATE meta SET value = '2' WHERE key = 'schema'")     # a schema waiting for migrate
+    con.close()
+    process = item_run(queue, 'unreachable', 'true', item=item)
+    assert process.wait(timeout=90) == 0
+    out = process.out.read_text()
+    assert 'the run plan can\'t be reached' in out and f'plan link {item} --job ID' in out
+    assert queue.status('unreachable') == 'completed'
+
+
+def test_a_failing_link_leaves_the_job_running_to_its_end(queue, tmp_path):
+    item = item_in_progress(queue)
+    fake = tmp_path / 'triforce'
+    fake.write_text('#!/bin/sh\n[ "$2" = check-link ] && exit 0\necho "triforce plan: error: boom" >&2\nexit 2\n',
+                    encoding='utf-8')
+    fake.chmod(0o755)
+    process = item_run(queue, 'linkfails', PYTHON, '-c', 'import time; time.sleep(1)', item=item, cli=fake)
+    assert process.wait(timeout=90) == 0
+    out = process.out.read_text()
+    assert 'the run plan link failed (exit 2: triforce plan: error: boom); link it by hand' in out
+    row = queue.row('linkfails')
+    assert row['status'] == 'completed' and row['exit_code'] == 0
+    assert plan_item(queue, item) == ('doing', [])

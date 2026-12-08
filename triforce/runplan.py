@@ -83,7 +83,8 @@ class AlreadySo(PlanError):
 
 
 class Unavailable(PlanError):
-    """``plan.db`` can't be read by this code (no file yet, a schema it doesn't know): the GUI draws the message."""
+    """``plan.db`` can't be used by this code (no file yet, a schema it doesn't know): the GUI draws the message,
+    the CLI exits 4 (``triforce job run --item`` then warns and queues the job anyway)."""
 
 
 # ------------------------------------------------------------------------------------------------ the database
@@ -120,27 +121,31 @@ def _setup(con: sqlite3.Connection):
     con.execute('PRAGMA foreign_keys=ON')
 
 
-def connect(directory: Optional[Path] = None, check: bool = True) -> sqlite3.Connection:
+def connect(directory: Optional[Path] = None, check: bool = True, create: bool = True) -> sqlite3.Connection:
     """``plan.db`` in ``directory`` (default ``jobqueue.queue_dir()``), created with this code's schema when it does
-    not exist.  An existing file's schema is never changed here: one other than ``SCHEMA`` is refused (``PlanError``)
-    unless ``check`` is False (``migrate``'s own connection)."""
+    not exist and ``create`` (else ``Unavailable``).  An existing file's schema is never changed here: one other than
+    ``SCHEMA`` is refused (``Unavailable``) unless ``check`` is False (``migrate``'s own connection)."""
     path = db_path(directory)
+    if not create and not path.is_file():
+        raise Unavailable("no run plan yet: `triforce plan new VERSION --agent NAME`")
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=q.BUSY_SECONDS, isolation_level=None)
-    _setup(con)
-    if _schema_of(con) is None:
-        with q.transaction(con, PATIENCE, what=WHAT):
-            if _schema_of(con) is None:
-                if con.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]:
-                    con.close()
-                    raise PlanError(f"{path} is not a run plan's database (it has tables but no schema)")
-                for statement in _statements(_TABLES):
-                    con.execute(statement)
-                con.execute("INSERT INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA),))
-    found = _schema_of(con)
-    if check and found != SCHEMA:
+    try:
+        _setup(con)
+        if _schema_of(con) is None:
+            with q.transaction(con, PATIENCE, what=WHAT):
+                if _schema_of(con) is None:
+                    if con.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]:
+                        raise PlanError(f"{path} is not a run plan's database (it has tables but no schema)")
+                    for statement in _statements(_TABLES):
+                        con.execute(statement)
+                    con.execute("INSERT INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA),))
+        found = _schema_of(con)
+        if check and found != SCHEMA:
+            raise Unavailable(_schema_message(found))
+    except BaseException:
         con.close()
-        raise PlanError(_schema_message(found))
+        raise
     return con
 
 
@@ -1859,7 +1864,7 @@ def link(con: sqlite3.Connection, item, agent: str, plan: Optional[int] = None, 
         for answered_link in answered:
             write.answer(answered_link['id'], index, f"answered by the link of job {', '.join(map(str, job))}")
             write.say(f"job #{answered_link['value']} answered")
-        write.lines.insert(0, f"#{iid} links:")
+        write.lines.insert(0, f"#{iid} linked by {agent}:")
         write.result['item'] = iid
     return _write(con, plan, agent, change, item_ref=item)
 

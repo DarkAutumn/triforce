@@ -19,6 +19,7 @@ takes --json.  This module imports neither ``triforce._native`` nor torch."""
 
 import argparse
 import json
+import sqlite3
 import subprocess
 import sys
 import time
@@ -260,7 +261,7 @@ class Context:
 
     def __init__(self, args):
         self.args = args
-        self.con = rp.connect(check=getattr(args, 'verb', None) != 'migrate')
+        self.con = rp.connect(check=args.verb != 'migrate', create=args.verb == 'new')
         self.plan = rp.plan_id(self.con, args.plan) if getattr(args, 'plan', None) else None
         self._rows = None
         self._read = False
@@ -766,6 +767,14 @@ def main(argv=None) -> int:
             return run_read(ctx)
         finally:
             ctx.con.close()
+    except rp.Unavailable as error:
+        print(f"triforce plan: unavailable: {error}", file=sys.stderr)
+        return 4
+    except sqlite3.OperationalError as error:
+        if not q.locked(error):
+            raise
+        print(f"triforce plan: unavailable: plan.db is locked ({error}); try again", file=sys.stderr)
+        return 4
     except rp.AlreadySo as error:
         if getattr(args, 'json', False):
             print(json.dumps({'ok': False, 'already': True, 'message': str(error)}))
