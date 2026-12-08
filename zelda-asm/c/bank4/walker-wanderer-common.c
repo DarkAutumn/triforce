@@ -129,8 +129,7 @@ void StandingFire_Update(u8 fire_index /*X*/)
     if (ObjType[fire_index] != StandingFire)
         FlipHorizontally = 0;
 
-    u8 x_out, y_out;
-    Anim_DrawObjectNotMirrored(FlameFrame, fire_index, &x_out, &y_out);
+    Anim_DrawObjectNotMirrored(FlameFrame, fire_index);
 }
 
 /* ------------------------------------------------------------------------------------------------
