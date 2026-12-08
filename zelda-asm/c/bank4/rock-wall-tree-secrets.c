@@ -77,8 +77,7 @@ void Rock_Update(u8 tile_obj_index /*X*/)  /* clobbers X */
     Obj_MoveByQSpeed(tile_obj_index);
     u8 frame = Anim_FetchObjPosForSpriteDescriptor(tile_obj_index);    /* 0 */
     SpriteY--;
-    u8 unused_y;
-    Anim_DrawObjectNotMirrored(frame, tile_obj_index, &tile_obj_index, &unused_y);
+    tile_obj_index = Anim_DrawObjectNotMirrored(frame, tile_obj_index);
 
     u8 offset = ObjGridOffset[tile_obj_index];
     if (offset != SquareSize && offset != (u8)-SquareSize)
