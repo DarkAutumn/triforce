@@ -46,3 +46,5 @@ mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsFirst 0
 mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsEnd 0x27`: 0x27 -> 0x28	equivalent: the extra offset $27 is column 7 of a row, which the loop skips (offset & 7 == 7)
 mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsHalfRow 0x21`: 0x21 -> 0x20	equivalent: offset $20 is column 0, skipped before the half-row test
 mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `for (u8 offset = InnerAttrsFirst; offset < InnerAttrsEnd; offset++) {`: < -> <=	equivalent: the extra offset $27 is column 7 of a row, which the loop skips
+Mode7Scroll_UpdateSubmode	domain	GameSubmode <= 7	mode 7 update steps are 0-7 (Mode7Scroll_UpdateSubmode_JumpTable has 8 entries; step 7 leaves the mode)
+Mode7Scroll_UpdateSubmodeAndDrawLink	domain	GameSubmode <= 7	mode 7 update steps are 0-7 (Mode7Scroll_UpdateSubmode_JumpTable has 8 entries; step 7 leaves the mode)

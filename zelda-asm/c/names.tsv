@@ -50,3 +50,9 @@ Link_ModifyDirAtGridPoint	X	link_index
 Link_ModifyDirAtGridPoint_HaveInput	X	link_index
 Link_ModifyDirAtGridPoint_HaveInput	Y	held_count
 Link_SetInputDir	A	direction
+Mode7Scroll_Update_Sub0_Horizontal	A	down_bit
+Transfer_ChoosePlayAreaAttrsHalfBySubmode	*Y	attrs_last
+Transfer_GetPlayAreaAttrsBottomHalf	A	addr_lo
+Transfer_GetPlayAreaAttrsBottomHalf	*Y	attrs_last
+Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	A	addr_lo
+Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	Y	attrs_last
