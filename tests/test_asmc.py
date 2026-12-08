@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -120,6 +121,37 @@ def build_harness(prove, out):
     prove.build(out, os.environ.get("CC", "cc"))
 
 
+def test_a_routines_instructions_are_what_control_flow_reaches():
+    """Dec 7: Obj_DecreaseOrbitAngle, bank 4's last label, counted 2,908 instructions (its label's bytes run over
+    the reset stub, the padding and the vectors); the $FF filler after Dodongo_Draw_Return's RTS and after
+    World_UpdateHeartsAndRupees' JMP was decoded as code. Only what control flow reaches counts, and a routine's
+    range ends at its last instruction."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    counts = {n: len(prove.instructions(labels, n, prg)) for n in
+              ("Obj_DecreaseOrbitAngle", "Dodongo_Draw_Return", "World_UpdateHeartsAndRupees", "Walker_Move")}
+    assert counts == {"Obj_DecreaseOrbitAngle": 10, "Dodongo_Draw_Return": 1, "World_UpdateHeartsAndRupees": 4,
+                      "Walker_Move": 85}
+    assert labels.range_of("Obj_DecreaseOrbitAngle") == [4, 0xB459, 0xB46E]
+    assert labels.range_of("Dodongo_Draw_Return")[1:] == [0x9B00, 0x9B00]
+
+
+def test_a_run_judges_the_inlined_labels_of_its_own_files():
+    """A run restricted to walker-move.c judges Flute_Wield_Return (written inline there), not other files' shared
+    returns (Shooter_ReturnDidNotShoot), which no call of it runs."""
+    prove = load("prove")
+    translated, inlined, _ = prove.read_c()
+    assert prove.inlined_in_scope(["Walker_Move"], translated, inlined) == ["Flute_Wield_Return"]
+    assert "Shooter_ReturnDidNotShoot" in prove.inlined_in_scope(["Shooter_Shoot"], translated, inlined)
+
+
+def test_a_poke_names_its_bytes():
+    prove = load("prove")
+    assert prove.poke_writes("SelectedItemSlot=15 InvLetter=1 MEM[0x0700]=0xA9") == [
+        [0x0656, 15], [0x0666, 1], [0x0700, 0xA9]]
+
+
 def test_the_c_builds_into_the_harness(tmp_path):
     require_rom()
     prove = load("prove")
@@ -162,3 +194,93 @@ def test_a_small_proof_agrees_and_catches_a_change(tmp_path, monkeypatch):
     monkeypatch.setattr(prove, "CDIR", cdir)
     prove.build(out, os.environ.get("CC", "cc"), cdir)
     assert prove.run_harness(out, out / "cases.bin", first_fail=True).returncode == 1
+
+
+def test_a_moment_condition_reads_ram_by_its_names():
+    moments = load("moments")
+    ram = bytearray(0x2800)
+    ram[0x10], ram[0xEB], ram[0x034F + 5] = 3, 0x4D, 0x5D
+    ram[0x800 + 0x6A7E - 0x6000] = 0x80                             # battery RAM $6000- follows RAM at $800
+    names = moments.ram_names()
+    holds = lambda text: moments.holds(compile(text, "test", "eval"), names, ram)
+    assert holds("CurLevel == 3 and RoomId == 0x4D and ObjType[5] == 0x5D")
+    assert holds("MEM[0x6A7E] == 0x80")
+    assert holds("sum(ObjType[s] == 0x5D for s in range(1, 12)) == 1")       # names inside a generator
+    assert moments.frames_before("1-3,6") == [1, 2, 3, 6]
+    with pytest.raises(NameError):
+        holds("NoSuchVariable")
+
+
+def test_places_walks_link_up_to_a_caves_ware():
+    """Link is put in cave $6C (the game start's room 0x77 given that cave) and walks up to its left ware: the states
+    kept are near it, the last the closest."""
+    require_rom()
+    places = load("places")
+    from triforce._native import Game
+    game = Game(render=False, states_dir=str(places.STATES))
+    assert places.enter_cave(game, 0x6C)
+    target = places.CAVE_TARGETS["ware0"]
+    states = places.walk(game, target, 24, 2, 4)
+    assert len(states) == 4
+    distance = [abs(x - target[0]) + abs(y - target[1]) for _, x, y in states]
+    assert max(distance) <= 24 and distance[-1] == min(distance)
+
+
+def test_an_absorbed_write_gives_way_to_the_cs_later_write(tmp_path):
+    """Dec 7 (AsmC5: an NMI writes $00-$03 before Link_HandleInput writes [01]; AsmC4b: Wizzrobe_Red_Update's table
+    jump writes [00]=$C0 [01]=$9F, its handler stores [00]=$59, then calls Obj_FindEmptyMonsterSlot, whose diff lists
+    $00): an absorbed stretch is applied when the C reaches its next event, after the C's writes that followed it.
+    A byte the next diff lists was written after the stretch: the C's value stands. Hand-made Mode_Update cases:
+    the stretch writes [00]-[04] ($11, or $C0 $9F ...), TableJump then writes [00]-[03] (listed in the call's
+    diff), and the absorbed values land only on bytes not listed ($04)."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, externals = prove.read_c()
+    prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
+    prove.build(tmp_path, os.environ.get("CC", "cc"))
+    prg = prove.prg_image()
+    table, play = labels.get("Mode_Update_JumpTable")[2], labels.get("Mode5Play_Update")[2]
+    entry = prg[7 * 0x4000 + table + 2 * 5 - 0xC000:][:2]               # Mode_Play's entry, as TableJump reads it
+    jump = {0x00: (table - 1) & 0xFF, 0x01: (table - 1) >> 8, 0x02: entry[0], 0x03: entry[1]}
+    base = bytearray(0x2800)
+    base[0x12] = 5                                                      # GameMode = Mode_Play
+    regs = bytes([0x00, 0x03, 0x00, 0x04, 0xF0])                        # A X Y P SP
+
+    def diff(items):
+        out = struct.pack("<I", len(items))
+        for addr, value in items:
+            out += struct.pack("<HB", addr, value)
+        return out
+
+    def case(listed, absorbed):
+        rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + diff([])
+        rec += bytes([5, 7]) + diff(list(enumerate(absorbed)))         # ABSORB: `absorbed` to $00-$04
+        rec += bytes([1]) + struct.pack("<HB", play, 7) + regs + diff(listed)
+        rec += bytes([2]) + regs + bytes([7]) + struct.pack("<I", 100) + diff([])
+        rec += bytes([7]) + struct.pack("<HH", 0, 0)
+        rec += bytes([6]) + regs[:4] + bytes([0xF0, 7]) + diff([])
+        return rec
+
+    cases = tmp_path / "cases.bin"
+    good = sorted(jump.items())                                         # the call's diff lists TableJump's bytes
+    elevens, wizzrobe = [0x11] * 5, [0xC0, 0x9F, 0x11, 0x11, 0x22]
+    cases.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(base) + case(good, elevens) + case([], elevens)
+                      + case(good, wizzrobe))
+    lines = prove.run_harness(tmp_path, cases).stdout.split("\n")
+    # Listed: the C's TableJump values stand (the stretch's overwrote them before: "RAM $0000 is $11 in C", the
+    # Wizzrobe's `RAM $0000 ... at the call of Obj_FindEmptyMonsterSlot`); $04 is the stretch's on both sides.
+    # Not listed (the game's [00]-[03] stayed the stretch's): the stretch's values go to both.
+    assert all(" ok " in line for line in lines[:3]), lines[:3]
+
+
+def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
+    """With `TableJump()` the C makes Util_TableJump's scratch writes itself: a run of such a file records
+    Util_TableJump as translated (no absorbed stretch, no fold), other runs absorb it."""
+    prove = load("prove")
+    labels = prove.Labels()
+    translated, _, _ = prove.read_c()
+    absorbed, own = prove.absorbed_and_own(labels, translated, ["Mode_Update"])
+    assert own == ["Util_TableJump"] and "Util_TableJump" not in absorbed
+    absorbed, own = prove.absorbed_and_own(labels, translated, ["Walker_Move"])
+    assert own == [] and "Util_TableJump" in absorbed and any(n.startswith("Mmc1_SwitchBank") for n in absorbed)

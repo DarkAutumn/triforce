@@ -108,13 +108,16 @@ CLC / ADC $00 / STA $00 / BCC :+ / INC $01    ->   SetW16(Int16At0, W16(Int16At0
 SEC / TYA / ADC $00 / STA $00 / LDA #$00 / ADC $01 / STA $01    ->   SetW16(TransferPtr, record + offset + 1);
 ```
 
-**Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A, cases named after the
-table's labels and the constants of the index ([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62),
-`bank7/update-mode-dispatch.c`). Util_TableJump pops its caller's return address to find the table, so the
-entry's RTS returns from the caller too: every case is the last thing the function does.
+**Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A through `TableJump`,
+cases named after the table's labels and the constants of the index
+([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62), `bank7/update-mode-dispatch.c`).
+Util_TableJump pops its caller's return address to find the table, so the entry's RTS returns from the
+caller too: every case is the last thing the function does. `TableJump(index, Table)` (zelda.h) makes its
+scratch writes where the asm makes them, [00:01] = the popped address and [02:03] = the target, so a caller
+that goes on to use [00]-[03] after a switch sees them in the right order.
 
 ```
-LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (GameMode) { case Mode_Demo: Mode0Demo_Update(); break; ... }
+LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (TableJump(GameMode, Mode_Update_JumpTable)) { case Mode_Demo: Mode0Demo_Update(); break; ... }
 ```
 
 **Flags.** A routine that answers in the carry returns `bool`; one that answers in Z or N says so
@@ -169,10 +172,11 @@ calls:
 
 - **played:** the game was played from hundreds of saved positions (overworld, all nine dungeons, caves;
   random walking and diagonals, sword, items, now and then Start and Select) one instruction at a time, and
-  the real calls of the routine were kept;
-- **swept:** for a few of those calls, each RAM byte the routine reads (with the pointers it reads through)
-  was set to each of its 256 values at the entry and the original routine run again from there: every
-  comparison meets its edge;
+  the real calls of the routine were kept; for code that runs rarely, also from positions cut from real games
+  a few frames before it runs (a boss's last hit) or made by putting Link in a cave or room by its wares;
+- **swept:** for a few of those calls (and of the forced ones), each RAM byte the routine reads (with the
+  pointers it reads through) was set to each of its 256 values at the entry and the original routine run
+  again from there: every comparison meets its edge;
 - **forced:** the routine was started from saved positions with chosen registers, as if called, reaching
   code that play rarely runs (a routine run on the object being updated also gets `CurObjIndex` = X).
 
