@@ -1895,6 +1895,63 @@ fn a_track_point_keeps_its_own_cycle_bag_and_counters() {
     release(env);
 }
 
+/// 2.0.4.0 (T4): a phase start (a one-point phase track, `curriculum.phase_starts`) is a moment inside the room as a
+/// track point past its first is: it keeps its own cycle, bag and counters (`track_point_values`), takes its seed
+/// state's route step, and its terminal info names its kind; the curriculum's progress file never holds it. Every
+/// reset draws it at a share of 1; at 0 (off) the env never draws it and the folder has no backward track: an error.
+#[test]
+fn a_phase_start_is_a_moment_inside_the_room_and_takes_its_doors_step() {
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let seed = "d3first_3_5bs_0";
+    let track = dir.path().join(format!("{seed}~phase-clear0"));
+    std::fs::create_dir_all(&track).unwrap();
+    let mut s = session(nes);
+    load(&mut s, seed, LoadOptions::default());
+    s.act(Action::parse("MOVE N 4").unwrap()).unwrap();
+    s.apply_ram(&[(Var::WorldKillCycle, 1), (Var::HelpDropCount, 3), (Var::KillStreak, 3), (Var::Bombs, 6)]);
+    TfzStore::new().save(&track.join("0000.state"), &s.snapshot()).unwrap();
+    std::fs::write(
+        track.join("trajectory.json"),
+        format!(r#"{{"start_state": "{seed}", "success": true, "phase": "clear", "steps": 1}}"#),
+    )
+    .unwrap();
+    let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/darknut.yaml"), Some(&data().map))
+        .expect("darknut@d3first");
+    let mut off = CurriculumSpec::new(dir.path().to_path_buf(), dir.path().join("progress.json"), 1.0, 0.8);
+    assert!(Curriculum::new(off.clone()).is_err(), "off: the phase track is no track");
+    off.phase_fraction = 1.0;
+    let opts = EnvOptions { curriculum: Some(Curriculum::new(off).unwrap().shared()), ..Default::default() };
+    let mut env = SpecialistEnv::new(Arc::new(task), data().clone(), s.into_nes(), TfzStore::new(), opts).unwrap();
+    let (mut ends, mut routes) = (0, Vec::new());
+    for seed_no in 0..8 {
+        let (_, info) = env.reset(Some(seed_no), None).unwrap();
+        assert!(info.start_state.as_deref().is_some_and(|n| n.ends_with("~phase-clear0/0000.state")));
+        let st = state(&env);
+        assert_eq!(
+            (st.world_kill_cycle(), st.help_drop_count(), st.kill_streak(), st.bombs()),
+            (1, 3, 3, 6),
+            "seed {seed_no}: the phase start's own values"
+        );
+        let route = (env.route().0.to_owned(), env.route().1);
+        assert!(route.1.is_some(), "the seed's route step");
+        routes.push(route);
+        let infos = walk(&mut env, 80);
+        if let Some(c) = infos.last().and_then(|i| i.terminal.as_ref()?.curriculum.clone()) {
+            assert_eq!((c.phase.as_deref(), c.index, c.stuck), (Some("clear"), 0, false));
+            ends += 1;
+        }
+    }
+    assert!(ends > 0, "some phase episode ended inside 80 steps");
+    let progress = std::fs::read_to_string(dir.path().join("progress.json")).unwrap();
+    assert_eq!(progress.trim(), "{}");
+    let mut seeded = make_env(release(env), "darknut", Some(seed), |_| {});
+    seeded.reset(Some(0), None).unwrap();
+    let door = (seeded.route().0.to_owned(), seeded.route().1);
+    assert!(routes.iter().all(|r| *r == door), "{routes:?} against the door's {door:?}");
+    release(seeded);
+}
+
 // --- tests/test_nearby_items.py ---
 
 /// stalfos-keese-gel at 1_73s_v2 (one empty room) with Link hurt at (120, y) and `drops` (kind, x, y) placed in

@@ -740,6 +740,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // A curriculum start (`NNNN.state`) takes its track's seed state's route entry, so it gets the seed's step.
         let mut entry_name = None;
         let mut first_point = None;
+        // A start inside the room's play: a track's point past its first, or a phase start (2.0.4.0, T4: one point,
+        // the room's clear; its entry facts are its own, it has no earlier point).
+        let mut inside = false;
         if name.is_none()
             && let Some(c) = &self.curriculum
         {
@@ -750,6 +753,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 if tag.1 > 0 {
                     first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
                 }
+                inside = tag.1 > 0 || c.is_phase(&tag.0);
                 self.curriculum_tag = Some(tag);
             }
         }
@@ -880,14 +884,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 None
             };
             let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
-            // A curriculum start past its track's first point is a moment inside the room's play (round 43, Tracks45):
-            // it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass point after the kill stays at
-            // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's
+            // A start inside the room's play (a curriculum track's point past its first, a phase start) is a moment of
+            // it (round 43, Tracks45): it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass
+            // point after the kill stays at cycle 1), and takes only the hearts draw
+            // (`start_states::track_point_values`). A seed start, or a track's
             // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
             // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
             // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door; and a
             // listed room's low-heart start over all of the hearts and bombs (2.0.3.0, `room_low_hearts`).
-            if self.curriculum_tag.as_ref().is_some_and(|tag| tag.1 > 0) {
+            if inside {
                 crate::start_states::track_point_values(&mut values);
             } else {
                 let (at, entry) = (state.full_location(), state_entry(seed_name));

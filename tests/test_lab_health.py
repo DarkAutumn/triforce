@@ -392,6 +392,30 @@ def test_training_logs_the_aimless_frames_and_long_episodes_by_start_room():
     assert summary['aimless/frames'] == 310.0       # room starts only: the curriculum's episode is left out
 
 
+def test_training_logs_phase_starts_apart_and_the_stuck_tracks():
+    """``triforce.metrics`` (2.0.4.0, T4): a phase start (``info['curriculum']['phase']``) counts as ``phase/*`` and
+    the room's ``phase_*``, never as a curriculum start (``lab.health``'s curriculum flags read the backward tracks
+    alone); a record that retired its track under the stuck rule counts in ``curriculum/stuck`` and the room's
+    ``curriculum_stuck``; the family's episodes count the phase starts too."""
+    rollout = metrics.RolloutMetrics()
+    room = {'linger_room': [7, 0x0d, False], 'entry': 'W'}
+    for outcome in ('success', 'success', 'failure-hard'):
+        rollout.add_episode({**room, 'outcome': outcome,
+                             'curriculum': {'track': 'd3first_7_0dw_0~phase-clear0', 'index': 0, 'length': 1,
+                                            'point': 0, 'phase': 'clear'}})
+    rollout.add_episode({**room, 'outcome': 'failure-hard',
+                         'curriculum': {'track': 'd3first_7_0dw_0', 'index': 130, 'length': 211, 'point': 123,
+                                        'stuck': True}})
+    summary = rollout.summary()
+    assert summary['phase/episodes'] == 3.0 and summary['phase/success_rate'] == pytest.approx(2 / 3)
+    assert summary['room/7:0x0d/W/phase_episodes'] == 3.0
+    assert summary['room/7:0x0d/W/phase_success_rate'] == pytest.approx(2 / 3)
+    assert summary['curriculum/episodes'] == 1.0 and summary['room/7:0x0d/W/curriculum_episodes'] == 1.0
+    assert summary['curriculum/stuck'] == 1.0 and summary['room/7:0x0d/W/curriculum_stuck'] == 1.0
+    assert summary['episodes'] == 0.0
+    assert health._FAMILY_EPISODES.match('family/wallmaster@d3first/phase/episodes')
+
+
 def test_training_logs_the_time_from_a_bosss_kill_and_the_long_tails_by_start_room():
     """``triforce.metrics``: ``info['linger']``'s kill and heart container times by start room (the kill to the
     episode's end over the episodes with a kill, to the container over those that took it, the long ones), and the

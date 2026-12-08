@@ -316,6 +316,30 @@ def test_route_only_runs_with_other_seeds_keep_each_others_links(tmp_path):
     assert sorted(p.name for p in (out / 'd3first' / 'ow-lynel').iterdir()) == seeds
 
 
+def test_route_only_links_phase_tracks_only_when_the_task_draws_them(tmp_path):
+    """2.0.4.0 (T4): with every seed untracked (7x0d's way), the curriculum is off unless the task draws phase starts
+    (`curriculum.phase_starts`); then the seeds' phase tracks alone keep it on, linked beside nothing else."""
+    from pathlib import Path
+    from triforce.lab.collect import route_only
+    states = ROOT / 'triforce' / 'states'
+    base = load_specialist('ow-lynel')
+    seed = sorted(Path(p).stem for p in base.replace(state_routes=['d3first']).resolve_start_states(states))[0]
+    source = tmp_path / 'source'
+    for name, meta in [(seed, {'success': True, 'start_state': seed}),
+                       (f'{seed}~phase-clear0', {'success': True, 'start_state': seed, 'phase': 'clear'})]:
+        (source / name).mkdir(parents=True)
+        (source / name / 'trajectory.json').write_text(json.dumps(meta))
+        (source / name / '0000.state').write_bytes(b'')
+    curriculum = {**base.to_dict()['curriculum'], 'enabled': True, 'trajectories': str(source), 'untracked': [seed]}
+    task = base.replace(curriculum=curriculum, start_states=[seed[len('d3first_'):]])
+    off = route_only(task, 'd3first', states_dir=states, tracks_dir=tmp_path / 'off')
+    assert not off.curriculum.enabled
+    on = route_only(task.replace(curriculum={**curriculum, 'phase_starts': 0.3}), 'd3first', states_dir=states,
+                    tracks_dir=tmp_path / 'on')
+    assert on.curriculum.enabled and on.to_dict()['curriculum']['phase_starts'] == 0.3
+    assert [p.name for p in (tmp_path / 'on' / 'd3first' / 'ow-lynel').iterdir()] == [f'{seed}~phase-clear0']
+
+
 def test_a_rollouts_time_ends_with_its_last_familys_pool(monkeypatch):
     """Perf56 (the review's gap): ``rollout_seconds`` runs from the rollout's start to the end of its last family's
     pool, not to the learner's ``take`` (a learner-bound run waits longer before it takes); ``rollout_family_wait``

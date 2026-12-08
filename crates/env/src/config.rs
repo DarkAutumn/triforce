@@ -9,6 +9,7 @@
 //! agree (checked at load).
 
 use crate::critic::REWARD_PROFILES;
+use crate::curriculum::StuckRule;
 use crate::end_conditions::{
     DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
     validate_success_kind,
@@ -540,6 +541,12 @@ pub enum HiddenPositions {
 /// seed state must have one, or `triforce train` refuses (`triforce.inputs.check_curriculum`): a missing track is
 /// an error, a declared one is the recipe.  A training's curriculum draws only the tracks of the task's seed states
 /// that `untracked` does not declare (2.0.3.0, [`crate::curriculum::Curriculum::of_seeds`]).
+///
+/// Two switches, off unless a task sets them (2.0.4.0, T4; `env::curriculum`'s module notes): `stuck: {episodes,
+/// success}` retires a track whose point has not moved over `episodes` starts of its stage at a success share under
+/// `success` (its door then trains from its seed states); `phase_starts: SHARE` draws that share of the resets from
+/// the folder's phase tracks of the task's seed states (`scripts/phase_starts.py`: the state at a room's clear),
+/// `untracked` ones too. Neither is written out while off, so a task without them reads as it did.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurriculumConfig {
@@ -553,10 +560,18 @@ pub struct CurriculumConfig {
     pub threshold: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untracked: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuck: Option<StuckRule>,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub phase_starts: f64,
 }
 
 fn default_threshold() -> f64 {
     0.6
+}
+
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
 }
 
 impl Default for CurriculumConfig {
@@ -567,6 +582,8 @@ impl Default for CurriculumConfig {
             fraction: 0.5,
             threshold: 0.6,
             untracked: Vec::new(),
+            stuck: None,
+            phase_starts: 0.0,
         }
     }
 }
@@ -1732,11 +1749,15 @@ impl SpecialistConfig {
         for (key, value) in [
             ("curriculum.fraction", self.curriculum.fraction),
             ("curriculum.threshold", self.curriculum.threshold),
+            ("curriculum.phase_starts", self.curriculum.phase_starts),
             ("harvested_fraction", self.harvested_fraction),
         ] {
             if !(0.0..=1.0).contains(&value) {
                 return Err(fail(key, format!("must be in [0, 1], got {value}")));
             }
+        }
+        if let Some(rule) = &self.curriculum.stuck {
+            rule.validate().map_err(|e| fail("curriculum.stuck", e.0))?;
         }
         if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
             return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
@@ -2947,6 +2968,12 @@ mod tests {
             "reward: {exit_health_weight: -0.1}",
             "curriculum: {fraction: 1.5}",
             "curriculum: {threshold: -0.1}",
+            "curriculum: {phase_starts: 1.5}",
+            "curriculum: {phase_starts: -0.1}",
+            "curriculum: {stuck: {episodes: 0, success: 0.05}}",
+            "curriculum: {stuck: {episodes: 300, success: 1.5}}",
+            "curriculum: {stuck: {episodes: 300}}",
+            "curriculum: {stuck: {episodes: 300, success: 0.05, window: 3}}",
             "harvested_fraction: 2",
             "route: nowhere",
             // review F085
@@ -3050,6 +3077,26 @@ mod tests {
         let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
         assert_eq!(again, c);
         assert_eq!(c.namespaces(), [None, Some("d3first")]);
+    }
+
+    #[test]
+    fn the_curriculum_switches_parse_and_stay_out_of_the_json_while_off() {
+        // 2.0.4.0 (T4): `stuck` and `phase_starts`, off unless set; a task without them reads (and writes) as before.
+        let c = minimal("").unwrap();
+        let json = c.to_json();
+        assert!(json["curriculum"].get("stuck").is_none() && json["curriculum"].get("phase_starts").is_none());
+        let c = minimal("curriculum: {enabled: true, stuck: {episodes: 300, success: 0.05}, phase_starts: 0.2}\n")
+            .unwrap();
+        assert_eq!(
+            c.curriculum.stuck,
+            Some(StuckRule {
+                episodes: 300,
+                success: 0.05
+            })
+        );
+        assert_eq!(c.curriculum.phase_starts, 0.2);
+        let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
+        assert_eq!(again, c);
     }
 
     /// Bombs by mode: `never` never; the 10th kill (`$50` = 9) in every other mode; `required` in requires_bombs
