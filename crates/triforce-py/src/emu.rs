@@ -65,13 +65,13 @@ impl Inner {
         });
     }
 
-    fn step(&mut self, buttons: u8) {
+    fn step(&mut self, buttons: u8, buttons2: u8) {
         let Inner { session, tracks, speaker, audio, speed, .. } = self;
         if let (Some(tracks), Some(speaker)) = (tracks.as_mut(), speaker.as_ref()) {
             tracks.set_rate(speaker.ring().feed_rate() / *speed);
             tracks.prepare(session.nes().inner());
         }
-        session.press(buttons, 1);
+        session.press_pads(buttons, buttons2, 1);
         if let (Some(tracks), Some(speaker)) = (tracks.as_mut(), speaker.as_ref()) {
             tracks.run(session.nes().inner(), audio);
             speaker.ring().push(audio);
@@ -80,9 +80,9 @@ impl Inner {
     }
 }
 
-/// A game played by hand and recorded: `load` a start, `step(buttons)` one frame at a time, `screen()` its
-/// picture, `replay(...)` the recording so far as TFREPLAY bytes (the recording goes on).  `set_sound(True)`
-/// plays each frame's sound on the default device from the next frame on.
+/// A game played by hand and recorded: `load` a start, `step(buttons, buttons2)` one frame at a time (controller 2
+/// idle unless given), `screen()` its picture, `replay(...)` the recording so far as TFREPLAY bytes (the recording
+/// goes on).  `set_sound(True)` plays each frame's sound on the default device from the next frame on.
 #[pyclass(module = "triforce._native", name = "LiveGame", frozen)]
 pub struct PyLiveGame {
     inner: Mutex<Inner>,
@@ -310,14 +310,17 @@ impl PyLiveGame {
     }
 
     /// Runs one frame with the controller byte `buttons` (A 0x01, B 0x02, SELECT 0x04, START 0x08, UP 0x10, DOWN
-    /// 0x20, LEFT 0x40, RIGHT 0x80), recorded, rendered and heard.
-    fn step(&self, py: Python<'_>, buttons: u8) -> PyResult<PyGameState> {
+    /// 0x20, LEFT 0x40, RIGHT 0x80) on controller 1 and `buttons2` on controller 2 (nothing by default; Up+A,
+    /// 0x11, held there in the item sub-screen goes to the continue/save/retry screen), recorded (controller 2 in
+    /// the replay's INPUTS2 section once it presses a button), rendered and heard.
+    #[pyo3(signature = (buttons, buttons2=0))]
+    fn step(&self, py: Python<'_>, buttons: u8, buttons2: u8) -> PyResult<PyGameState> {
         let mut g = self.inner.lock();
         if !g.loaded {
             return Err(PyRuntimeError::new_err("call load() first"));
         }
         let inner = &mut *g;
-        py.detach(|| inner.step(buttons));
+        py.detach(|| inner.step(buttons, buttons2));
         g.view()
     }
 

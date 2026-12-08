@@ -49,11 +49,11 @@ impl<S> PoolState<S> {
 ///   the next frame. Look-ahead frames (`run_frame(_, false)`) never render.
 /// - **Pausing.** A real frame first waits while the pool is paused (`Pool::set_paused`), so a paused env stops
 ///   before its next frame, mid-step if need be; look-ahead frames don't wait.
-/// - **Recording.** While recording, every frame's buttons and every poke (with the byte it replaces) go to a
-///   [`Recorder`]. Restoring one of this recording's own snapshots (the session's look-ahead, a search) cuts
-///   the recording back to it, so look-ahead frames and pokes never reach a replay; restoring any other state
-///   (an episode's start state) drops the recording and, when that state has an [`Origin`], begins a new one
-///   from it.
+/// - **Recording.** While recording, every frame's buttons (both controllers') and every poke (with the byte it
+///   replaces) go to a [`Recorder`]. Restoring one of this recording's own snapshots (the session's look-ahead, a
+///   search) cuts the recording back to it, so look-ahead frames and pokes never reach a replay; restoring any
+///   other state (an episode's start state) drops the recording and, when that state has an [`Origin`], begins a
+///   new one from it.
 pub struct PoolNes<N: Nes> {
     inner: N,
     control: Option<EnvControl>,
@@ -130,14 +130,18 @@ impl<N: Nes> Nes for PoolNes<N> {
     type State = PoolState<N::State>;
 
     fn run_frame(&mut self, buttons: u8, render: bool) {
+        self.run_frame_pads(buttons, 0, render);
+    }
+
+    fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
         if render && let Some(control) = &self.control {
             control.wait_while_paused();
         }
         let render = render && self.control.as_ref().is_some_and(EnvControl::render);
-        self.inner.run_frame(buttons, render);
+        self.inner.run_frame_pads(buttons, buttons2, render);
         self.rendered = render;
         if let Some(rec) = &mut self.rec {
-            rec.frame(buttons);
+            rec.frame_pads(buttons, buttons2);
         }
     }
 

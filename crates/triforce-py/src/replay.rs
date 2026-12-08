@@ -107,6 +107,18 @@ impl PyReplay {
         PyArray::from_vec(py, self.replay.inputs())
     }
 
+    /// Controller 2's byte of every frame (all 0 when it pressed nothing: `uses_pad2` False, or a replay before
+    /// version 7).
+    fn inputs2<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u8>> {
+        PyArray::from_vec(py, self.replay.inputs2())
+    }
+
+    /// Whether controller 2 pressed a button anywhere (the INPUTS2 section; the Up+A trick).
+    #[getter]
+    fn uses_pad2(&self) -> bool {
+        self.replay.uses_pad2()
+    }
+
     /// Every memory edit as an int64 [n, 4] array of (frame, address, previous byte, new byte); an edit at
     /// frame `k` is made before input frame `k` runs.
     fn edits<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -753,14 +765,15 @@ impl PyReplayPlayer {
     }
 
     /// The last frame as a (240, 256, 3) uint8 array; it must have been run with `render=True`.  With
-    /// `controller` the pad is drawn into it, the buttons held on that frame lit (as `ReplayScreen` draws it).
+    /// `controller` the pad is drawn into it, the buttons held on that frame lit, and controller 2's under it on a
+    /// frame that holds one of its buttons (as `ReplayScreen` draws them).
     #[pyo3(signature = (controller=false))]
     fn screen<'py>(&self, py: Python<'py>, controller: bool) -> PyResult<Bound<'py, PyAny>> {
         let player = self.player.lock();
-        let buttons = player.buttons();
+        let (buttons, buttons2) = (player.buttons(), player.buttons2());
         screen_with(py, player.nes(), true, |frame| {
             if controller {
-                ::theater::draw_controller(frame, buttons);
+                ::theater::draw_controllers(frame, buttons, buttons2);
             }
         })
     }
@@ -770,6 +783,12 @@ impl PyReplayPlayer {
     #[getter]
     fn buttons(&self) -> u8 {
         self.player.lock().buttons()
+    }
+
+    /// Controller 2's byte of the last frame run (0 before the first, and in a replay that presses nothing there).
+    #[getter]
+    fn buttons2(&self) -> u8 {
+        self.player.lock().buttons2()
     }
 
     /// Turns sound on at `rate` samples per second, or off (None).  It starts from whatever the game is

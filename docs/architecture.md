@@ -21,7 +21,7 @@ flowchart LR
 
 | Crate / module | Owns |
 |---|---|
-| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)`, `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
+| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)` (controller 2 idle) and `run_frame_pads(buttons, buttons2, render)` (both pads set every frame), `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
 | `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
 | `crates/env` | `config.rs` (`SpecialistConfig`, `GameData`, cross-file validation), `rewards.rs` + `critic.rs`, `end_conditions.rs`, `observation.rs` (`ObservationBuilder`, schema v2), `objective.rs`, `start_states.rs`, `curriculum.rs`, `specialist_env.rs` (`SpecialistEnv`), `chain.rs` (`ChainEnv`, `Route`, `RoomRecord`, `RunResult`), `explore.rs` (`Explorer`, `AcceptSpec`). |
 | `crates/pool` | Generic threaded `Pool<E: PoolEnv>` (`pool.rs`), buffer layout (`layout.rs`), frame pacing/render control (`control.rs`); `zelda/` holds the Train/Eval/ChainRun envs and pool events. |
@@ -3160,7 +3160,7 @@ saved in state files (a format bump; every state is re-walked for the new route 
 
 ## Replays (`crates/replay`, `crates/pool/src/zelda`, `replay.py`)
 
-A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 6; versions 0-5 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`; 6, 2.0.3.0: the STATES blobs are `TFZSTATE` version 7, "State files" above) is one run or episode, exact enough to play back bit for
+A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 7; versions 0-6 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`; 6, 2.0.3.0: the STATES blobs are `TFZSTATE` version 7, "State files" above; 7, Dec 8: controller 2, the INPUTS2 section) is one run or episode, exact enough to play back bit for
 bit on the emulator alone: no env, reward or model code is needed, so a replay outlives changes to all three.
 Since version 2 (the owner, Nov 23) it also says on its own what the agent was steered to, what it could do and
 what it chose, named by its own META, so it can be shared and filmed without route data, networks or this code.
@@ -3171,6 +3171,7 @@ The file layout is in `crates/replay/src/lib.rs`. It holds:
 | META | JSON: what played (`triforce` version, `code`, `data`, `commit`, `kind` chain/eval/train, `route`, `stop_at`, `models`: each network described without a path: name, family, run, iterations, steps, act mode, obs/action schema, checkpoint SHA-1, architecture and parameters, and the names of its `outputs` (distribution, value, hit), each described once in META `outputs` (stream, shape, labels, meaning, units)), `seed`, `source`, `ending` (`kind`, `result`, `outcome`, `reason`), `rng_phase` (the natural RNG state a start state or redrawn checkpoint wrote, steps from reset; a stitch keeps each segment's), the tables the streams index (`buttons`, `cheat_items`, `reward_terms`, `actions` with which kinds are directional and timed, `tables`: objective kinds, target roles with their fields, mask reasons, draws, routes, stretches), a chain run's `run` (its chain record without rooms) and `chain` (route, start state by name, max steps, missing families, the route's step count and triforce steps). No filesystem path (`tests/test_replay.py`) |
 | SOURCE | where the machine starts: console power on (name, idle delay), a state file by name (and its hash), or the embedded START state |
 | INPUTS | the controller byte of every frame, run-length encoded |
+| INPUTS2 (version 7, only when used) | controller 2's byte of every frame, encoded as INPUTS, written only when some frame pressed one of its buttons: the Up+A trick (Up+A held on controller 2 while the item screen is active leaves play for GameMode 8, CONTINUE / SAVE / RETRY, without dying; asm:Submenu_UpdateActive; `emu-zelda.py`'s `2` key or R3). A replay that never pressed one has no such section, so it is version 6's bytes but the version number (the same size); a file without it, every earlier version too, plays with nothing on controller 2. Every writer (the recorder, `stitch`, `truncate`, `rewrite`, `tf replay clip`) keeps controller 2's frames where they land and writes the section only when its frames hold a press; a rewrite never strips it (playback needs it). `tf replay info` prints `pad 2:` with the runs held; `tf movie import` refuses such a replay (a TFMOVIE has one controller) |
 | EDITS | every memory write that was not the game's: `(frame, address, previous byte, new byte)` (load randomization, hp draws, cheat grants, anything poked) |
 | CHEATS | cheated items spent: `(frame, item, count)` |
 | STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary), LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it. Version 6: a state a live session recorded carries the session's watch beside the machine (a chain continued from it observes as the run that recorded it went on to); the player compares and restores machines only, and a state the emulator alone writes (a cut, a rewrite's END) carries none |
@@ -3439,9 +3440,12 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   sound effects and the low-hearts beep ("Sound" below; `play_grid.Mix`, `Window.toggle_part`,
   `ReplayScreen.set_mix`): at once, without a break in what stays on (the heard cell keeps both tracks running,
   `Player::set_split(_, warm=true)`); the title says what is off ("sound on (no music, no beep)").
-- **The controller** (`--controller`, off by default): `theater::overlay::draw_controller` draws the pad into
+- **The controller** (`--controller`, off by default): `theater::overlay::draw_controllers` draws the pad into
   each frame at the console's resolution, top right over the HUD's `-LIFE-` (x 182–243, y 14–37; the hearts
-  start at y 40): a translucent grey plate, idle buttons dark, the buttons held on that frame opaque white.
+  start at y 40): a translucent grey plate, idle buttons dark, the buttons held on that frame opaque white.  On a
+  frame that holds a button of controller 2 (a replay's INPUTS2: the Up+A trick) its pad is drawn under it
+  (y 40–63, over the hearts), lit the same way; `ReplayPlayer.screen(controller=True)` (`create-video.py`) draws
+  both alike.
 - **The thoughts** (`--thoughts`, off by default): each replayed cell sends a `thoughts` message whenever its
   `triforce.thoughts.Thoughts.at(frame)` lines change (`Show.thoughts_at`), and `play_view.CellView` draws them on
   a dark band over the bottom of the picture, each cut to the width: the objective with its targets and the rooms
@@ -3509,8 +3513,9 @@ has every flag and key).
   env records through. `load(state, seed, overrides)` loads the start as a chain start loads it (the natural RNG
   phase drawn from the seed, "Randomness at a start"; the overrides written before control is gained) and begins
   a new recording: the start state embedded by name, the RNG bytes and the overrides as frame-0 EDITS, META
-  `rng_phase`, the frames to control as the first INPUTS, a CONTROL event where the player takes over. `step(b)`
-  runs one frame with controller byte `b`, rendered. `replay(meta, ending)` finishes a copy (the END state is
+  `rng_phase`, the frames to control as the first INPUTS, a CONTROL event where the player takes over. `step(b,
+  b2=0)` runs one frame with controller byte `b` and controller 2's `b2` (`emu.UP_A`: the Up+A trick; INPUTS2 once
+  a button of it is pressed), rendered. `replay(meta, ending)` finishes a copy (the END state is
   the machine as it stands), so saving goes on recording. META `kind` is `human`; META `human` holds the room,
   state, entry, visit, chain, overrides and the DONE rule and its reason; the ending is `death`, `other` (left
   the room) or `unknown` (saved while paused). `tf replay verify` passes and `play-zelda.py FILE` plays it.
@@ -3532,8 +3537,10 @@ has every flag and key).
   seed, R1 / `T` the same) in PAUSED and DONE for a room and in DONE only for the whole game (a power on again,
   the take saved first if it holds unsaved frames, as on closing the window); a reset is READY again with a new
   recording. The controller is read through SDL's game-controller mapping (`emu_view.Pad`, pygame;
-  `PAD_INPUTS`): the d-pad, cross = B, circle = A, Options = Start, L3 = Select, L1 = the state key, Create = the
-  hard pause, never the sticks; the keyboard (`KEY_INPUTS`: Shift = Select, F5 = the state key) always works too.
+  `PAD_INPUTS`): the d-pad, cross = B, circle = A, Options = Start, L3 = Select, R3 = Up+A on controller 2
+  (`PAD2_INPUTS`, `UP_A_2`: in the item screen, the CONTINUE / SAVE / RETRY screen), L1 = the state key, Create = the
+  hard pause, never the sticks; the keyboard (`KEY_INPUTS`: Shift = Select, `2` = controller 2's Up+A, F5 = the
+  state key) always works too.
   Alt-F4 or closing the window quits. The picture is the NES's 256x240 times `--scale` (3), sharp, with a status
   strip (the session's line: room, entry, seed or name, hearts, bombs, keys, rupees, the frame; the last file
   saved, or the hand-over; the last state saved) and the overlays of the state (`compose()`).

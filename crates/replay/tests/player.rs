@@ -29,6 +29,11 @@ fn buttons(frame: u32) -> u8 {
 
 /// Runs `frames` frames on `nes` into `rec`: a poke of `$0700 + k` every 50 frames, a keyframe every 120.
 fn drive(nes: &mut ZCore, rec: &mut Recorder, rom: &Rom, frames: u32) {
+    drive_pads(nes, rec, rom, frames, &|_| 0);
+}
+
+/// [`drive`] with `pad2(k)` held on controller 2 at frame `k`.
+fn drive_pads(nes: &mut ZCore, rec: &mut Recorder, rom: &Rom, frames: u32, pad2: &dyn Fn(u32) -> u8) {
     for _ in 0..frames {
         let k = rec.frames();
         if k % 50 == 10 {
@@ -36,8 +41,8 @@ fn drive(nes: &mut ZCore, rec: &mut Recorder, rom: &Rom, frames: u32) {
             rec.edit(addr, nes.ram()[addr as usize], k as u8 | 1);
             nes.poke(addr, k as u8 | 1);
         }
-        nes.run_frame(buttons(k), false);
-        rec.frame(buttons(k));
+        nes.run_frame_pads(buttons(k), pad2(k), false);
+        rec.frame_pads(buttons(k), pad2(k));
         if rec.frames() % 120 == 0 {
             rec.state(StateKind::Keyframe, Context::default(), &state_file::encode(rom, &nes.snapshot(), 0));
         }
@@ -626,4 +631,57 @@ fn sound_beside_the_player_picks_up_at_a_load() {
     assert!(own.iter().any(|&s| s != 0.0), "the title screen has music");
     assert_eq!(heard, own);
     assert_ne!(missed, own);
+}
+
+/// Controller 2 (version 7): its buttons reach the game (`ButtonsDown+1`, `$FB`, holds Up+A as `$88`: A in bit 7,
+/// Up in bit 3) and play back from the replay's INPUTS2, so a keyframe taken while they are held verifies; the same
+/// recording without them leaves the machine there.  A window and a cut where they were held keep them.
+#[test]
+fn controller_2_plays_back() {
+    let Some(rom) = rom() else { return };
+    const UP_A: u8 = 0x11;
+    let pad2 = |k: u32| if (200..250).contains(&k) { UP_A } else { 0 };
+    let mut nes = ZCore::power_on(rom.clone());
+    let options = Arc::new(RecordOptions::default());
+    let (mut rec, mut plain) = (Recorder::new(options.clone()), Recorder::new(options));
+    for r in [&mut rec, &mut plain] {
+        r.set_source(Source::PowerOn { name: "LINK".into(), delay: 0 });
+    }
+    for k in 0..400 {
+        nes.run_frame_pads(buttons(k), pad2(k), false);
+        rec.frame_pads(buttons(k), pad2(k));
+        plain.frame(buttons(k));
+        assert_eq!(nes.ram()[0xFB], if pad2(k) == UP_A { 0x88 } else { 0 }, "frame {k}");
+        if (k + 1) % 120 == 0 {
+            let blob = state_file::encode(&rom, &nes.snapshot(), 0);
+            rec.state(StateKind::Keyframe, Context::default(), &blob);
+            plain.state(StateKind::Keyframe, Context::default(), &blob);
+        }
+    }
+    let replay = Replay::parse(finish(&nes, rec, &rom)).unwrap();
+    assert_eq!((replay.version(), replay.uses_pad2()), (REPLAY_VERSION, true));
+    assert_eq!(verify(rom.clone(), replay.clone(), &no_files), Ok(Report { frames: 400, edits: 0, states: 4 }));
+    let plain = Replay::parse(finish(&nes, plain, &rom)).unwrap();
+    assert!(!plain.uses_pad2());
+    let error = verify(rom.clone(), plain, &no_files).unwrap_err();
+    assert_eq!(error.to_string(), "diverged at frame 240: machine state differs from the recorded keyframe");
+
+    let mut player = Player::open(rom.clone(), replay.clone(), &no_files).unwrap();
+    player.seek(210).unwrap();
+    assert_eq!((player.buttons2(), player.nes().ram()[0xFB]), (UP_A, 0x88));
+    let mark = player.mark();
+    player.seek(300).unwrap();
+    assert_eq!(player.buttons2(), 0);
+    player.restore_mark(&mark);
+    assert_eq!(player.buttons2(), UP_A);
+
+    let (start, end) = window_states(&rom, &replay, 190, 260);
+    let window = Window { from: 190, to: 260, start: &start, end: Some(&end), about: Map::new() };
+    let clip = Replay::parse(rewrite(&replay, &Rewrite { windows: vec![window], ..Rewrite::watching() }).unwrap()).unwrap();
+    assert_eq!(clip.runs2().collect::<Vec<_>>(), [(0, 10), (UP_A, 50), (0, 10)]);
+    assert!(verify(rom.clone(), clip.clone(), &no_files).is_ok());
+    plays_like(&rom, &replay, clip, &[(190, 260)]);
+    let cut = Replay::parse(truncate(&replay, 1).unwrap()).unwrap();
+    assert_eq!(cut.runs2().collect::<Vec<_>>(), [(0, 200), (UP_A, 40)]);
+    assert!(verify(rom.clone(), cut, &no_files).is_ok());
 }

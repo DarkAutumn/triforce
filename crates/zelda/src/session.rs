@@ -587,7 +587,12 @@ impl<N: Nes> Session<N> {
     /// debugging, movie playback), then rebuilds the state and mask. Frames count toward `frame()` and reach
     /// the frame sink; `total_frames`, `steps` and the executor flags are unchanged.
     pub fn press(&mut self, buttons: u8, frames: u32) -> &Arc<GameView> {
-        self.machine.step(buttons, frames);
+        self.press_pads(buttons, 0, frames)
+    }
+
+    /// [`Session::press`] with `buttons2` held on controller 2 as well (`LiveGame.step`: the Up+A trick).
+    pub fn press_pads(&mut self, buttons: u8, buttons2: u8, frames: u32) -> &Arc<GameView> {
+        self.machine.step_pads(buttons, buttons2, frames);
         self.rebuild();
         self.state()
     }

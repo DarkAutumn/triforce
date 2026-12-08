@@ -612,7 +612,7 @@ fn newer_and_damaged_files_are_refused_without_a_panic() {
     assert!(Replay::parse(swapped).unwrap_err().to_string().contains("out of order or repeated"));
     let mut frames = bytes.clone();
     frames[12] += 1;
-    assert!(Replay::parse(frames).unwrap_err().to_string().contains("the inputs run 100 frames"));
+    assert!(Replay::parse(frames).unwrap_err().to_string().contains("the INPUTS section runs 100 frames"));
     let mut no_end = bytes.clone();
     let states = entry(section::STATES);
     let offset = u64::from_le_bytes(no_end[states + 16..states + 24].try_into().unwrap()) as usize;
@@ -639,6 +639,103 @@ fn newer_and_damaged_files_are_refused_without_a_panic() {
     let mut fewer = bytes;
     fewer[count] -= 1;
     assert!(Replay::parse(fewer).unwrap_err().to_string().contains("edit counts are out of order"));
+}
+
+/// `frames` frames with `pad2(k)` held on controller 2 at frame `k` (version 7) and a keyframe at frame 20, from the
+/// state file `0_77c_0` or (`start`) the embedded `blob(start)`, ending in `blob(end)`.
+fn with_pad2(frames: u32, pad2: &dyn Fn(u32) -> u8, start: Option<u8>, end: u8) -> Replay {
+    let mut rec = Recorder::new(options(false));
+    match start {
+        Some(tag) => rec.state(StateKind::Start, Context::default(), &blob(tag)),
+        None => rec.set_source(Source::File { name: "0_77c_0".into(), file_hash: 1 }),
+    }
+    for k in 0..frames {
+        rec.frame_pads((k / 6 % 4) as u8 * 16, pad2(k));
+        if rec.frames() == 20 {
+            rec.state(StateKind::Keyframe, Context::default(), &blob(20));
+        }
+    }
+    Replay::parse(rec.finish(1, ending(1), Context::default(), &blob(end))).unwrap()
+}
+
+/// Controller 2 (version 7) is recorded (INPUTS2) only when one of its buttons was pressed: a replay that pressed
+/// none is version 6's bytes but the version, reads with nothing on controller 2, and is the same size; a cut, a
+/// stitch and a rewrite keep controller 2's frames where they land and leave the section out where none pressed.
+#[test]
+fn controller_2_is_recorded_only_where_a_button_of_it_was_pressed() {
+    const UP_A: u8 = 0x11;
+    let pad2 = |k: u32| match k {
+        10..13 => UP_A,
+        30 => 0x80,
+        _ => 0,
+    };
+    let replay = with_pad2(50, &pad2, None, 9);
+    assert!(replay.uses_pad2());
+    assert_eq!(replay.runs2().collect::<Vec<_>>(), [(0, 10), (UP_A, 3), (0, 17), (0x80, 1), (0, 19)]);
+    assert_eq!(replay.inputs2(), (0..50).map(pad2).collect::<Vec<_>>());
+    assert_eq!(replay.inputs(), (0..50).map(|k| (k / 6 % 4) as u8 * 16).collect::<Vec<_>>());
+    let table = |r: &Replay| r.sections().map(|(kind, count, _)| (kind, count)).collect::<Vec<_>>();
+    assert_eq!(table(&replay).last(), Some(&(section::INPUTS2, 5)));
+
+    // Nothing pressed: no INPUTS2, the bytes `frame` alone records, and a version 6 file but the version number.
+    let idle = with_pad2(50, &|_| 0, None, 9);
+    assert!(!idle.uses_pad2() && !idle.has(section::INPUTS2));
+    assert_eq!((idle.runs2().collect::<Vec<_>>(), idle.inputs2()), (vec![(0, 50)], vec![0; 50]));
+    let mut rec = Recorder::new(options(false));
+    rec.set_source(Source::File { name: "0_77c_0".into(), file_hash: 1 });
+    for k in 0..50 {
+        if k == 25 {
+            // A look-ahead that pressed controller 2, cut back: nothing of it stays.
+            let mark = rec.mark();
+            rec.frame_pads(0, UP_A);
+            rec.truncate(mark);
+        }
+        rec.frame((k / 6 % 4) as u8 * 16);
+        if rec.frames() == 20 {
+            rec.state(StateKind::Keyframe, Context::default(), &blob(20));
+        }
+    }
+    assert_eq!(rec.finish(1, ending(1), Context::default(), &blob(9)), idle.bytes());
+    let mut v6 = idle.bytes().to_vec();
+    v6[8] = 6;
+    let old = Replay::parse(v6).unwrap();
+    assert_eq!((old.version(), old.uses_pad2(), old.inputs(), old.inputs2()), (6, false, idle.inputs(), vec![0; 50]));
+    assert_eq!(old.bytes().len(), idle.bytes().len());
+    // Pressed, the file grows by the section's table entry and its runs, nothing else.
+    let runs: usize = replay.sections().filter(|s| s.0 == section::INPUTS2).map(|s| s.2).sum();
+    assert_eq!(replay.bytes().len(), idle.bytes().len() + 32 + runs);
+    // Controller 2 is version 7's: an older file with the section is damaged.
+    let mut older = replay.bytes().to_vec();
+    older[8] = 6;
+    let error = Replay::parse(older).unwrap_err().to_string();
+    assert!(error.contains("an INPUTS2 section in a version 6 replay (from version 7)"), "{error}");
+
+    // A cut at the keyframe keeps what was pressed before it.
+    let cut = Replay::parse(truncate(&replay, 0).unwrap()).unwrap();
+    assert_eq!(cut.runs2().collect::<Vec<_>>(), [(0, 10), (UP_A, 3), (0, 7)]);
+    let idle_cut = Replay::parse(truncate(&idle, 0).unwrap()).unwrap();
+    assert!(!idle_cut.uses_pad2());
+    // Joined to a continuation, with or without controller 2 there, either side's presses stay where they were.
+    let same = |a: &[u8], b: &[u8]| a == b;
+    let rest = with_pad2(30, &|k| pad2(k + 20), Some(20), 9);
+    let quiet = with_pad2(30, &|_| 0, Some(20), 9);
+    let joined = Replay::parse(stitch(&cut, &rest, &same).unwrap()).unwrap();
+    assert_eq!(joined.inputs2(), replay.inputs2());
+    let joined = Replay::parse(stitch(&cut, &quiet, &same).unwrap()).unwrap();
+    assert_eq!(joined.runs2().collect::<Vec<_>>(), [(0, 10), (UP_A, 3), (0, 37)]);
+    let joined = Replay::parse(stitch(&idle_cut, &rest, &same).unwrap()).unwrap();
+    assert_eq!(joined.runs2().collect::<Vec<_>>(), [(0, 30), (0x80, 1), (0, 19)]);
+    assert!(!Replay::parse(stitch(&idle_cut, &quiet, &same).unwrap()).unwrap().uses_pad2());
+    // A rewrite keeps controller 2 (playback needs it) over the frames it keeps.
+    let watch = Replay::parse(rewrite(&replay, &Rewrite::watching()).unwrap()).unwrap();
+    assert_eq!(watch.inputs2(), replay.inputs2());
+    let (start, end) = (blob(1), blob(2));
+    let clip = |from, to| {
+        let windows = vec![window(from, to, &start, &end)];
+        Replay::parse(rewrite(&replay, &Rewrite { windows, ..Rewrite::default() }).unwrap()).unwrap()
+    };
+    assert_eq!(clip(11, 40).runs2().collect::<Vec<_>>(), [(UP_A, 2), (0, 17), (0x80, 1), (0, 9)]);
+    assert!(!clip(35, 50).uses_pad2());
 }
 
 /// A rewrite that keeps everything is the file itself; one for watching leaves out the optional sections, the

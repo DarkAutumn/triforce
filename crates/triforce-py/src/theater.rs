@@ -298,7 +298,7 @@ impl PyReplayScreen {
     }
 
     /// Draws the controller into every frame from the next one on, its held buttons lit (top right, over
-    /// the HUD's -LIFE-), or stops drawing it.
+    /// the HUD's -LIFE-; controller 2's under it on a frame that holds one of its buttons), or stops drawing it.
     fn set_controller(&self, on: bool) {
         self.screen.set_controller(on);
     }
