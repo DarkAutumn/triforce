@@ -28,12 +28,12 @@
  * fixed-bank ones switch banks as they need): here the calls are plain calls, so it disappears.
  * asm: LDA GameMode / JSR Util_TableJump / .ADDR ... (Mode_Update_JumpTable): the switch. Util_TableJump
  * pops the return address of its JSR to find the table and jumps to the entry, so the entry's RTS
- * returns from Mode_Update too: each case is the last thing Mode_Update does. Util_TableJump also
- * leaves [00:01] = the popped address and [02:03] = the target, which no mode routine reads.
+ * returns from Mode_Update too: each case is the last thing Mode_Update does. TableJump also leaves its
+ * scratch, [00:01] = the popped address and [02:03] = the target, which no mode routine reads.
  */
 void Mode_Update(void)
 {
-    switch (GameMode) {
+    switch (TableJump(GameMode, Mode_Update_JumpTable)) {
     case Mode_Demo:           Mode0Demo_Update();              break;
     case Mode_FileMenu:       Mode1Menu_Update();              break;
     case Mode_LoadLevel:      Mode2Load_Update();              break;

@@ -113,6 +113,33 @@ static const char *describe(const Event *e)
     return s;
 }
 
+/* Whether event `e`'s diff lists address `a`. */
+static int lists(const Event *e, u16 a)
+{
+    for (u32 i = 0; i < e->ndiff; i++)
+        if ((e->diff[3 * i] | e->diff[3 * i + 1] << 8) == a)
+            return 1;
+    return 0;
+}
+
+/* An absorbed stretch (an interrupt, a table jump, a bank switch) is applied when the C reaches the next event,
+ * after the C's code that ran after it in the game. A byte translated code wrote after the stretch is listed in
+ * the next diff (the recorder counts the stretch's writes as logged), and the C's own value for it stands: the
+ * stretch's value goes to the game's side only. Every other byte it wrote goes to both. */
+static void absorb(const Event *e)
+{
+    const Event *next = e;
+    while (next->kind != EV_ENTER && next->kind != EV_END)
+        next++;
+    for (u32 i = 0; i < e->ndiff; i++) {
+        const u8 *d = e->diff + 3 * i;
+        u16 a = (u16)(d[0] | d[1] << 8);
+        emu[a] = d[2];
+        if (!lists(next, a))
+            MEM[a] = d[2];
+    }
+}
+
 /* Absorbed stretches, and externals of one instruction that write nothing (a branch to a shared RTS), need
  * nothing of the C. */
 static void skip_quiet(void)
@@ -120,8 +147,7 @@ static void skip_quiet(void)
     for (;;) {
         Event *e = &ev[cur];
         if (e->kind == EV_ABSORB) {
-            apply(emu, e);
-            apply(MEM, e);
+            absorb(e);
             map_bank(e->bank);
             cur++;
         } else if (e->kind == EV_ENTER && ev[cur + 1].kind == EV_LEAVE && ev[cur + 1].ninstr == 1
@@ -230,12 +256,26 @@ static void cover_set(int target, int kind, int bank, u16 pc)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) { fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE]\n"); return 2; }
+    if (argc < 3) {
+        fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE] [--cases N,N,...]\n");
+        return 2;
+    }
     int first_fail = 0;
     const char *cover_file = NULL;
+    /* --cases: run only these cases (the others are read and passed over), in file order. */
+    static char only[1 << 20];
+    int only_set = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--first-fail")) first_fail = 1;
         else if (!strcmp(argv[i], "--cover") && i + 1 < argc) cover_file = argv[++i];
+        else if (!strcmp(argv[i], "--cases") && i + 1 < argc) {
+            only_set = 1;
+            for (char *s = argv[++i], *e; *s; s = *e == ',' ? e + 1 : e) {
+                long c = strtol(s, &e, 10);
+                if (e == s) break;
+                if (c >= 0 && c < (long)sizeof only) only[c] = 1;
+            }
+        }
     }
     long size, prg_size;
     const u8 *p = read_file(argv[1], &size), *end = p + size;
@@ -302,6 +342,10 @@ int main(int argc, char **argv)
         const char *volatile name = target_name(target);
         volatile int failed = 0;
         const u8 regs_in[4] = {in.a, in.x, in.y, in.p};
+        if (only_set && (n >= (int)sizeof only || !only[n])) {
+            n++;
+            continue;
+        }
         if (tier != 0 && !in_domain(target, regs_in)) {
             printf("case %d %s %d %d %u skip 0 outside the domain\n", n, name, tier, state, frame);
             n++;

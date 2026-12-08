@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -987,7 +988,15 @@ def test_setup_makes_the_worktree_its_links_venv_and_build_as_one_tools_entry(tm
     monkeypatch.setattr(job, 'run_job', run_job)
     assert job.main(['setup', 'r41-x']) == 0
     assert seen['fields']['lane'] == q.TOOLS_LANE and seen['fields']['nice'] >= job.TOOL_NICE
-    assert [step.name for step in seen['steps']] == ['worktree', 'links', 'venv', 'install', 'build', 'stamp']
+    assert [step.name for step in seen['steps']] == ['worktree', 'links', 'venv', 'build requirement', 'install',
+                                                     'build', 'stamp']
+    # maturin goes in on its own before the editable install, whose build may fail (Dec 7: a venv without maturin,
+    # where `triforce job build` could not run); it is pyproject.toml's build requirement.
+    (need,) = [step for step in seen['steps'] if step.name == 'build requirement']
+    pyproject = tomllib.loads((Path(job.__file__).parents[1] / 'pyproject.toml').read_text())
+    assert need.command[-1] == job.BUILD_REQUIREMENT and pyproject['build-system']['requires'] == [need.command[-1]]
+    (install,) = [step for step in seen['steps'] if step.name == 'install']
+    assert 'maturin' not in ' '.join(install.command)
     assert seen['steps'][0].command[-3:] == ['-b', 'r41-x', 'main']
     target = tmp_path / 'triforce-r41-x'
     assert all((target / name).resolve() == main / name
