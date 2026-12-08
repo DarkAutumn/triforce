@@ -292,7 +292,6 @@ Walker_TryNextAltDir	X	walker_index
 Link_EndMoveAndAnimate	X	caller_x
 Link_EndMoveAndDraw	X	caller_x
 Link_EndMoveAndDraw_ReturnToBank4	X	caller_x
-Obj_FindEmptyMonsterSlot	always_written	A: the loop loads slot $0B's type before it can end
 Manhandla_Update	X	segment_index
 Manhandla_CheckCollisions	X	segment_index
 Manhandla_Move	X	segment_index

@@ -124,7 +124,8 @@ void Keese_Update(u8 keese_index /*X*/)  /* clobbers X */
     Anim_FetchObjPosForSpriteDescriptor(keese_index);
     u8 wing_image = (Flyer_ObjDistTraveled[keese_index] & WingFrameBit) >> 1;
     keese_index = Anim_DrawObjectMirrored(wing_image, keese_index);
-    Collision_CheckMonsterVsWeaponsAndLink(keese_index, Unused);
+    u8 unused_y = Unused;                    /* Y is only handed back */
+    Collision_CheckMonsterVsWeaponsAndLink(&keese_index, &unused_y);
     Shove_Reset(keese_index);
 }
 
