@@ -131,3 +131,6 @@ Cave_UpdatePerson	domain	ObjState[1] <= 8 && PersonTextSelector <= 0x4A && (Pers
 Person_UpdateState_Textbox	domain	PersonTextSelector <= 0x4A && (PersonTextSelector & 1) == 0	PersonTextSelector is an even offset into Person_TextAddrs, $00-$4A (38 strings; set only from Cave_PersonTextSelectors, Cave_HintTextSelectors*, Person_TextSelectors* and the constants $24, $36)
 cave-person-prices.c	mutant	bank1/cave-person-prices.c: `#define CaveState_Stay 8`: 8 -> 9	equivalent: state 8 runs Cave_State8DoNothing, which does nothing, and a state with no case does nothing either (Cave_UpdatePerson_JumpTable)
 Cave_WritePriceListWithChar	branch	Cave_WritePriceListWithChar@Align+49	always taken: BNE right after LDA #$0A / STA ObjTimer+1 (Cave_WritePriceListWithChar)
+Chr_TransferDemoPatterns	domain	PatternBlockIndex == 0	called from mode 0 init with PatternBlockIndex = 0 (Chr_TransferDemoPatterns NOTE)
+Chr_TransferPatternBlock_Bank1	domain	W16(0x00) >= 0x8000	[00:01] points into Chr_DemoSpritePatterns or Chr_DemoBackgroundPatterns of bank 1 (Chr_TransferDemoPatterns)
+Bank_CopyCommonCodeToRam	branch	Bank_CopyCommonCodeToRam@Loop+38	never taken: the destination high byte becomes $7F only when its low byte wraps to $00, which is the end address $7F00 (Bank_CopyCommonCodeToRam)

@@ -134,3 +134,4 @@ Boomerang_SetReturnSpeed	A	qspeed
 Boomerang_SetReturnSpeed	X	obj_index
 Dir_GetAxisDirAndDistanceToTarget	A	target
 Dir_GetAxisDirAndDistanceToTarget	Y	origin
+Chr_TransferPatternBlock_Bank1	A	ppu_addr_lo
