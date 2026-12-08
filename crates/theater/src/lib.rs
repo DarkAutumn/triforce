@@ -24,7 +24,7 @@ pub mod speaker;
 pub use feed::{Feed, Finished, Producer, Stats};
 pub use overlay::draw_controllers;
 pub use queues::{Entry, QUEUES, Queue, Queues};
-pub use screen::{CellState, Resolver, Screen, Status};
+pub use screen::{CellState, FrameTiming, Resolver, Screen, Status};
 pub use speaker::{Ring, Speaker};
 
 /// Link's health in half hearts and his heart containers, from `$66F` (containers - 1 in the high nibble,

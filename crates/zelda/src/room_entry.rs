@@ -39,7 +39,7 @@ pub const ENTER_MODES: [u8; 4] = [0x04, 0x09, 0x0B, 0x0C];
 /// reset until the first edge spawn (asm:Reset_ClearRam), and every cell of the outer ring the search
 /// (asm:EdgeSpawn_FindNextCell) can stop on, i.e. whose top left tile is below `$84` in at least one overworld
 /// room with edge spawns (`tests::edge_spawn_cells_are_the_ones_the_game_can_hold` derives them from
-/// zelda-asm/data).  The corners `$E0` and `$4F` are never held (the step into either moves on along the next
+/// zelda-asm/docs).  The corners `$E0` and `$4F` are never held (the step into either moves on along the next
 /// edge): a search that starts from one leaves the ring (from `$E0`: `$F0`, `$00`, ..., `$30`, `$3F`, `$2F`, ...)
 /// and either places the monster off the screen or never ends.
 pub const EDGE_SPAWN_CELLS: [u8; 41] = [
@@ -382,12 +382,12 @@ mod tests {
     }
 
     /// `$40` and every ring cell whose top left tile is below `$84` in an overworld room with edge spawns (attribute
-    /// F bit 3), from the ROM's decoded tables in zelda-asm/data: the room's layout (`levelblock-ow.md` D bits
+    /// F bit 3), from the ROM's decoded tables in zelda-asm/docs: the room's layout (`levelblock-ow.md` D bits
     /// 0-6), its 11 x 16 squares (`room-layouts.md` "# Overworld layouts") and each square's tiles ("# Overworld
     /// squares", top left first).
     #[test]
     fn edge_spawn_cells_are_the_ones_the_game_can_hold() {
-        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../zelda-asm/data");
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../zelda-asm/docs");
         let read = |name: &str| std::fs::read_to_string(data.join(name)).unwrap();
         let block = read("levelblock-ow.md");
         let rooms = block.split("# Rooms (first quest)").nth(1).unwrap().split("```").nth(1).unwrap();

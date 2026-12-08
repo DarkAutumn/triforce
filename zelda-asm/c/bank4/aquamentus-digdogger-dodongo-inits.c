@@ -1,4 +1,4 @@
-/* bank4/aquamentus-digdogger-dodongo-inits.c: src/bank4/aquamentus-digdogger-dodongo-inits.asm as pseudo-C.
+/* bank4/aquamentus-digdogger-dodongo-inits.c: asm/bank4/aquamentus-digdogger-dodongo-inits.asm as pseudo-C.
  *
  * The init routines of Aquamentus, the big Digdogger (also run for each small one) and the Dodongo: each
  * requests its roar, then sets a start position or direction, immunities, or Digdogger's speed and child

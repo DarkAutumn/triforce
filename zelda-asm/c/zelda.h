@@ -230,7 +230,7 @@ void Link_Unhalt(void);
 void Cave_Init_SetUpTextAndWares(void);  /* clobbers X */
 /* asm:Person_SetUpWithFires  bank 1 $86A3. Places a cave or dungeon person with a standing fire on each
  * side, and halts Link. */
-void Person_SetUpWithFires(u8 a_in /*A*/, u8 person_index /*X*/, u8 y_in /*Y*/);
+void Person_SetUpWithFires(u8 x /*A*/, u8 person_index /*X*/, u8 y /*Y*/);
 
 #define Person_TextAddrs (&MEM[0x8000])  /* asm:Person_TextAddrs  bank 1 $8000; TABLE: address of each person text string in Person_Text; index = text selector (even, 2 bytes per */
 #define Person_Text (&MEM[0x804C])  /* asm:Person_Text  bank 1 $804C; DATA: the text strings of all cave and dungeon persons (1366 bytes). Each byte: bits 0-5 = character */
@@ -490,7 +490,7 @@ void Unused_ReplaceGanonBluePaletteRow_Bank1(void);  /* clobbers X */
 void Ganon_AppendAshesPaletteRow_Bank1(void);  /* clobbers X */
 /* asm:Unused_DrawAshes_Bank1  bank 1 $A200. Never referenced: draws the pile of ashes (frame image $0B) at
  * object slot X's position. */
-void Unused_DrawAshes_Bank1(u8 x_in /*X*/);  /* clobbers X */
+void Unused_DrawAshes_Bank1(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Unused_ActivateRoomItem_Bank1  bank 1 $A208. Never referenced: makes the room item appear (state 0)
  * unless it was already taken. */
 void Unused_ActivateRoomItem_Bank1(void);
@@ -509,22 +509,22 @@ u8   Spawn_CheckTouchedArmosOrGravestone(void);  /* returns X */
 /* ---- bank1/trap-rupee-stash ---- */
 /* asm:RupeeStash_Init_Full  bank 1 $A2E2. Turns the rupee stash object (type $35) into ten rupee objects in
  * object slots $0A-$01. */
-void RupeeStash_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Init_Full(u8 stash_index /*X*/);  /* clobbers X */
 /* asm:Obj_InitSimpleObject  bank 1 $A2FE. Gives object slot X a type and attributes and marks it as already
  * initialized. */
 void Obj_InitSimpleObject(u8 obj_index /*X*/);
 /* asm:Trap_Init_Full  bank 1 $A31A. Turns the trap generator (type $49 or $4A) into six or four traps of
  * type $49 at fixed spots. */
-void Trap_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Init_Full(u8 generator_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update_Full  bank 1 $A34A. Updates one blade trap: waits for Link to line up, charges to the
  * room's middle, creeps back. */
-void Trap_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Update_Full(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:Trap_DrawAndCheckCollisions  bank 1 $A3EB. Shared tail of Trap_Update_Full: tests the collision with
  * Link and draws the trap. */
-void Trap_DrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Trap_DrawAndCheckCollisions(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update_Full  bank 1 $A3EE. Updates one rupee of the rupee stash: Link takes it by touching
  * it, otherwise it is drawn. */
-void RupeeStash_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Update_Full(u8 rupee_index /*X*/);
 
 #define RupeeStash_RupeeXs (&MEM[0xA2CE])  /* asm:RupeeStash_RupeeXs  bank 1 $A2CE; TABLE: X of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjX */
 #define RupeeStash_RupeeYs (&MEM[0xA2D8])  /* asm:RupeeStash_RupeeYs  bank 1 $A2D8; TABLE: Y of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjY */
@@ -2826,7 +2826,7 @@ void Submenu_Update_Return(void);
 void Submenu_CueAttrs1(void);
 /* asm:Submenu_SelectTransferBufAndIncState  bank 5 $8059. Sets TileBufSelector = A (a static transfer buffer
  * for this frame) and advances SubmenuState. */
-void Submenu_SelectTransferBufAndIncState(u8 a_in /*A*/);
+void Submenu_SelectTransferBufAndIncState(u8 selector /*A*/);
 /* asm:Submenu_CueAttrs2  bank 5 $805E. Submenu set-up state: cues the second set of submenu name table
  * attributes for NT 2. */
 void Submenu_CueAttrs2(void);
@@ -2852,7 +2852,7 @@ void Submenu_UpdateActive(void);  /* clobbers X */
 void Submenu_ScrollUp(void);  /* clobbers X */
 /* asm:Submenu_MovePositionMarkers  bank 5 $8130. Moves the status bar position markers (Link's, and the
  * Triforce's in UW) vertically by A pixels. */
-void Submenu_MovePositionMarkers(u8 a_in /*A*/);  /* clobbers X */
+void Submenu_MovePositionMarkers(u8 step /*A*/);  /* clobbers X */
 /* asm:Submenu_Return  bank 5 $8151. Shared exit of the submenu routines above. */
 void Submenu_Return(void);
 /* asm:Submenu_BuildTriforceOW  bank 5 $819A. OW state 1: rebuilds the Triforce tiles in the Triforce row
@@ -3044,7 +3044,7 @@ void Room_SetUpTileObjOW(void);
 void Spawn_AssignPositions(void);  /* clobbers X */
 /* asm:Spawn_IsSafeSpot  bank 5 $8A04. Tests whether an object may spawn where it is: walkable tile, and not
  * close to Link. */
-bool Spawn_IsSafeSpot(u8 obj_index /*X*/, u8 y_in /*Y*/, u8 *y_out /*Y*/);
+bool Spawn_IsSafeSpot(u8 obj_index /*X*/, u8 spot_index /*Y*/, u8 *kept_spot_index /*Y*/);
 /* asm:Spawn_IsFarFromLink  bank 5 $8A13. Tests whether an object is far enough from Link to spawn. */
 bool Spawn_IsFarFromLink(u8 obj_index /*X*/);
 /* asm:Spawn_ReturnUnsafe  bank 5 $8A2D. Shared "not safe" exit of the two tests above: returns C set. */
@@ -3107,7 +3107,7 @@ void Secret_CheckUnderworld(void);  /* clobbers X */
  * Secret_CheckUnderworld. */
 void Secret_Trigger0None(void);
 /* asm:Secret_RunTrigger  bank 5 $8BE7. Jumps to the handler of a secret trigger type. */
-bool Secret_RunTrigger(u8 a_in /*A*/);  /* clobbers X */
+bool Secret_RunTrigger(u8 trigger /*A*/);  /* clobbers X */
 /* asm:Secret_UpdateRoomAllDead  bank 5 $8BFA. Flags the room as empty of monsters when no counting monster
  * is left in slots $01-$0C. */
 void Secret_UpdateRoomAllDead(void);
@@ -3150,10 +3150,10 @@ void Mode11Death_Update_Sub1(void);  /* clobbers X */
 void Mode11Death_Update_Sub0(void);  /* clobbers X */
 /* asm:Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode  bank 5 $8CA4. Cues a transfer of half the play-area
  * attributes to nametable 2 ($2Bxx), then advances the submode. */
-void Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode(u8 addr_lo /*A*/, u8 attrs_last /*Y*/);  /* clobbers X */
 /* asm:Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode  bank 5 $8CA6. Cues a transfer of half the play-area
  * attributes ($18 bytes), then advances the submode. */
-void Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode(u8 addr_lo /*A*/, u8 addr_hi /*X*/, u8 attrs_last /*Y*/);  /* clobbers X */
 /* asm:Mode11Death_Update_Sub2  bank 5 $8CAC. Death step 2: copies the play-area tiles to nametable 2, one
  * row per frame (rows 0-$15). */
 void Mode11Death_Update_Sub2(void);  /* clobbers X */
@@ -3162,7 +3162,7 @@ void Mode11Death_Update_Sub2(void);  /* clobbers X */
 void Mode11Death_Update_Sub3(void);
 /* asm:Mode11Death_SelectTransferBufAndAdvanceSubmode  bank 5 $8CC0. Sets TileBufSelector = A and advances
  * the submode (jump to the shared helper). */
-void Mode11Death_SelectTransferBufAndAdvanceSubmode(u8 a_in /*A*/);
+void Mode11Death_SelectTransferBufAndAdvanceSubmode(u8 selector /*A*/);
 /* asm:Mode11Death_Update_Sub4  bank 5 $8CC3. Death step 4: cues the static transfer of the death attributes,
  * bottom half (selector $62). */
 void Mode11Death_Update_Sub4(void);
@@ -3188,7 +3188,7 @@ void Mode11Death_Update_Sub9GreyLink(void);
 void Mode11Death_Update_SubASpark(void);  /* clobbers X */
 /* asm:Mode11Death_SetTimerAndAdvanceSubmode  bank 5 $8D51. Shared tail: ObjTimer[$0B] = A, advances the
  * submode. */
-void Mode11Death_SetTimerAndAdvanceSubmode(u8 a_in /*A*/);
+void Mode11Death_SetTimerAndAdvanceSubmode(u8 frames /*A*/);
 /* asm:Mode11Death_Update_Return  bank 5 $8D55. Shared return of the death steps. */
 void Mode11Death_Update_Return(void);
 /* asm:Mode11Death_Update_SubBGameOver  bank 5 $8D56. Death step $0B: after the wait, cues the GAME OVER text
@@ -3298,7 +3298,7 @@ void Mode9Cellar_Init(void);  /* clobbers X */
 void Unused_DrawObjectNotMirroredOverLink_Bank5(u8 frame_image /*A*/, u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Unused_DrawObjectOverLinkTail_Bank5  bank 5 $9129. Unused shared tail of the copy above (bank 4:
  * Sprite_DrawObjMirroredOverLink after its LDY #$01). */
-void Unused_DrawObjectOverLinkTail_Bank5(u8 frame_image /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Unused_DrawObjectOverLinkTail_Bank5(u8 frame_image /*A*/, u8 obj_index /*X*/, u8 mirrored /*Y*/);  /* clobbers X */
 
 #define ModeBCave_Init_JumpTable (&MEM[0x9085])  /* asm:ModeBCave_Init_JumpTable  bank 5 $9085; TABLE: mode $B init submode handlers; index = GameSubmode (0-8); value = routine address. */
 #define ModeCShortcut_Init_JumpTable (&MEM[0x909C])  /* asm:ModeCShortcut_Init_JumpTable  bank 5 $909C; TABLE: mode $C init submode handlers; index = GameSubmode (0-8); value = routine address. */
@@ -3429,22 +3429,22 @@ bool Door_WriteFaceTileHorizontally(u8 buf_offset /*X*/, u8 *next_offset /*X*/);
 u8   Door_FindTypeByDirBit(void);
 /* asm:RoomLayout_FillWalls_EndTopWallColumn  bank 5 $A434. RoomLayout_FillWalls, part: a $00 in
  * RoomLayout_UWWallTiles ends a 3-tile top-wall column; steps both pointers on. */
-void RoomLayout_FillWalls_EndTopWallColumn(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_EndTopWallColumn(u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_DecBottomPtr  bank 5 $A43C. RoomLayout_FillWalls, part: moves the bottom pointer
  * up one row after a tile pair. */
-void RoomLayout_FillWalls_DecBottomPtr(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_DecBottomPtr(u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls  bank 5 $A442. Writes the wall outline shared by all dungeon rooms into the play
  * area tile map. */
 void RoomLayout_FillWalls(void);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_LoopTile  bank 5 $A460. RoomLayout_FillWalls pass 1 loop: writes one tile of
  * RoomLayout_UWWallTiles at the top pointer and at the bottom pointer. */
-void RoomLayout_FillWalls_LoopTile(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_LoopTile(u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_MovePtrs  bank 5 $A484. RoomLayout_FillWalls, part: adds A to the top pointer; X
  * = 1 moves the bottom pointer up a row, else adds X. */
-void RoomLayout_FillWalls_MovePtrs(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_MovePtrs(u8 top_step /*A*/, u8 bottom_step /*X*/, u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_FillWalls_NextTile  bank 5 $A48E. RoomLayout_FillWalls, part: advances the list pointer;
  * after the last list byte, falls into pass 2 (rotation). */
-void RoomLayout_FillWalls_NextTile(u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_FillWalls_NextTile(u8 offset /*Y*/);  /* clobbers X */
 
 /* ---- bank5/lay-out-doors ---- */
 /* asm:Door_LayOut  bank 5 $A4F6. Draws the four doors of the dungeon room RoomId into the play area tile
@@ -3498,7 +3498,7 @@ u8   Door_PrepareTransferRecords(void);  /* returns X */
 void RoomLayout_LayOutUWFloor(void);  /* clobbers X */
 /* asm:RoomLayout_WriteSquareUW  bank 5 $A7C1. Writes one 2 x 2 tile dungeon square into the play area tile
  * map. */
-void RoomLayout_WriteSquareUW(u8 square_tile /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_WriteSquareUW(u8 square_tile /*A*/, u8 offset /*Y*/);  /* clobbers X */
 /* asm:PushBlock_FindAndCreate  bank 5 $A7F1. Creates the push block object (type $68) in object slot $0B at
  * the room's block tile. */
 void PushBlock_FindAndCreate(void);  /* clobbers X */
@@ -3562,7 +3562,7 @@ u8   RoomLayout_CheckTileObj(u8 square_tile /*A*/);  /* clobbers X */
 void RoomLayout_CheckTileObj_Return(void);
 /* asm:RoomLayout_WriteSquareOW  bank 5 $AAF1. Writes one 2 x 2 tile overworld square into the play area tile
  * map. */
-void RoomLayout_WriteSquareOW(u8 square_first_tile /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_WriteSquareOW(u8 first_tile /*A*/, u8 offset /*Y*/);  /* clobbers X */
 /* asm:RoomLayout_PatchColumnDirectoryForCellar  bank 5 $AB30. Points entry 0 of RoomLayout_ColumnDirectoryOW
  * at the overworld heap 0 or, in a dungeon, at the cellar heap. */
 void RoomLayout_PatchColumnDirectoryForCellar(void);  /* clobbers X */
@@ -3665,7 +3665,7 @@ void Mode_InitSubroom_DrawSpritesAndAdvanceSubmode(void);  /* clobbers X */
 void Mode9Cellar_Init_Sub5_TransferAttrs(void);
 /* asm:Mode_InitSubroom_SelectTransferBuf  bank 5 $B12E. Stores static transfer buffer selector A in
  * TileBufSelector and goes to the next submode. */
-void Mode_InitSubroom_SelectTransferBuf(u8 a_in /*A*/);
+void Mode_InitSubroom_SelectTransferBuf(u8 selector /*A*/);
 /* asm:Mode_InitSubroom_AdvanceSubmode  bank 5 $B130. Submode step that only goes to the next submode
  * (submode 2 of modes $B and $C); shared exit. */
 void Mode_InitSubroom_AdvanceSubmode(void);
@@ -3735,7 +3735,7 @@ void Submenu_WriteBlankRowTransferRecord(u8 submenu_row /*Y*/);
 void Submenu_CueTransferRowOW(void);
 /* asm:Submenu_SelectTransferBufAndDecScrollProgress  bank 5 $B291. Cues static transfer buffer A
  * (TileBufSelector) and counts SubmenuScrollProgress down. */
-void Submenu_SelectTransferBufAndDecScrollProgress(u8 a_in /*A*/);
+void Submenu_SelectTransferBufAndDecScrollProgress(u8 selector /*A*/);
 /* asm:Submenu_CueTransferRowOW_Return  bank 5 $B295. Shared exit of Submenu_CueTransferRowOW. */
 void Submenu_CueTransferRowOW_Return(void);
 
@@ -3822,7 +3822,7 @@ u8   Inv_HasCompass(void);  /* clobbers X */
 u8   Inv_HasMap(void);  /* clobbers X */
 /* asm:Submenu_WriteScanningMapRoomMark  bank 5 $B608. Writes the map sheet tile for room SubmenuScanRoomId
  * into the row being built. */
-u8   Submenu_WriteScanningMapRoomMark(u8 y_in /*Y*/);  /* returns Y; clobbers X */
+u8   Submenu_WriteScanningMapRoomMark(u8 column /*Y*/);  /* returns Y; clobbers X */
 
 #define Submenu_MapRowMasks (&MEM[0xB577])  /* asm:Submenu_MapRowMasks  bank 5 $B577; TABLE: bit of LevelInfo_SubmenuMapMask for a map row; index = map row 0 (top) to 7; value = $80 >> row. */
 
@@ -3849,33 +3849,33 @@ void Submenu_DrawItems(void);  /* clobbers X */
 void Submenu_UpdateSelection(void);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot  bank 5 $B7C8. Sets SelectedItemSlot to the first occupied selectable
  * item slot, searching from Y in direction A. */
-void Inv_FindAndSelectOccupiedSlot(u8 search_direction /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot(u8 search_dir /*A*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Loop  bank 5 $B7CC. Loop of Inv_FindAndSelectOccupiedSlot: step Y to the
  * next slot and test it. */
-void Inv_FindAndSelectOccupiedSlot_Loop(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_Loop(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Next  bank 5 $B7E0. Loop tail of Inv_FindAndSelectOccupiedSlot: count
  * the try; falls through to select slot 0 when out. */
-void Inv_FindAndSelectOccupiedSlot_Next(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_Next(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow  bank 5 $B7E5. An occupied slot Y was found: an arrow
  * (slot 2) is rejected unless the bow is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Store  bank 5 $B7EE. Stores Y as the selected item slot. */
-void Inv_FindAndSelectOccupiedSlot_Store(u8 y_in /*Y*/);
+void Inv_FindAndSelectOccupiedSlot_Store(u8 slot /*Y*/);
 /* asm:Inv_FindAndSelectOccupiedSlot_Return  bank 5 $B7F1. Shared return of Submenu_UpdateSelection and
  * Inv_FindAndSelectOccupiedSlot. */
 void Inv_FindAndSelectOccupiedSlot_Return(void);
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckBoomerangs  bank 5 $B7F2. Slot 0 of the search: counts as occupied
  * if the magic ($1E) or wooden ($1D) boomerang is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckBoomerangs(u8 x_in /*X*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckBoomerangs(u8 tries /*X*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckLetter  bank 5 $B808. Potion slot (7) is empty in the search:
  * select the letter slot ($F) if the letter is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckLetter(u8 x_in /*X*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckLetter(u8 tries /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventoryWithX  bank 5 $B81C. Draws the item of item slot X at ([00], [01]) (copies X to Y,
  * then Item_DrawInInventory). */
-void Item_DrawInInventoryWithX(u8 item_index /*X*/);  /* clobbers X */
+void Item_DrawInInventoryWithX(u8 item_slot /*X*/);  /* clobbers X */
 /* asm:Inv_StepItemSlotInSearchDir  bank 5 $B821. Steps the item slot in Y one place around the ring 0-8 in
  * the direction held in SubmenuSearchDir. */
-u8   Inv_StepItemSlotInSearchDir(u8 y_in /*Y*/);  /* returns Y */
+u8   Inv_StepItemSlotInSearchDir(u8 slot /*Y*/);  /* returns Y */
 
 #define Submenu_ItemXs (&MEM[0xB697])  /* asm:Submenu_ItemXs  bank 5 $B697; TABLE: sprite X of each item in the submenu; index = item slot $00-$0F; value = X (pixels). */
 #define Submenu_CursorXs (&MEM[0xB71D])  /* asm:Submenu_CursorXs  bank 5 $B71D; TABLE: sprite X of the selection cursor's left half; index = selectable item slot 0-8; value = X */
@@ -3945,11 +3945,11 @@ void Mode2Load_Update_Full(void);  /* clobbers X */
 /* ---- bank6/level-blocks-common-data ---- */
 
 #define Level_BlockOW (&MEM[0x8400])  /* asm:Level_BlockOW  bank 6 $8400; DATA: overworld level block, both quests (768 bytes: arrays A-F x 128 rooms). */
-#define Level_BlockUW1to6Q1 (&MEM[0x8700])  /* asm:Level_BlockUW1to6Q1  bank 6 $8700; DATA: level block of levels 1-6, Q1 (768 bytes). Listing: data/levelblock-uw-1to6-q1.md. */
-#define Level_BlockUW7to9Q1 (&MEM[0x8A00])  /* asm:Level_BlockUW7to9Q1  bank 6 $8A00; DATA: level block of levels 7-9, Q1 (768 bytes). Listing: data/levelblock-uw-7to9-q1.md. */
-#define Level_BlockUW1to6Q2 (&MEM[0x8D00])  /* asm:Level_BlockUW1to6Q2  bank 6 $8D00; DATA: level block of levels 1-6, Q2 (768 bytes). Listing: data/levelblock-uw-1to6-q2.md. */
-#define Level_BlockUW7to9Q2 (&MEM[0x9000])  /* asm:Level_BlockUW7to9Q2  bank 6 $9000; DATA: level block of levels 7-9, Q2 (768 bytes). Listing: data/levelblock-uw-7to9-q2.md. */
-#define Level_InfoOW (&MEM[0x9300])  /* asm:Level_InfoOW  bank 6 $9300; DATA: level info of the overworld (252 bytes, LevelInfo_* layout). Listing: data/levelinfo.md. */
+#define Level_BlockUW1to6Q1 (&MEM[0x8700])  /* asm:Level_BlockUW1to6Q1  bank 6 $8700; DATA: level block of levels 1-6, Q1 (768 bytes). Listing: docs/levelblock-uw-1to6-q1.md. */
+#define Level_BlockUW7to9Q1 (&MEM[0x8A00])  /* asm:Level_BlockUW7to9Q1  bank 6 $8A00; DATA: level block of levels 7-9, Q1 (768 bytes). Listing: docs/levelblock-uw-7to9-q1.md. */
+#define Level_BlockUW1to6Q2 (&MEM[0x8D00])  /* asm:Level_BlockUW1to6Q2  bank 6 $8D00; DATA: level block of levels 1-6, Q2 (768 bytes). Listing: docs/levelblock-uw-1to6-q2.md. */
+#define Level_BlockUW7to9Q2 (&MEM[0x9000])  /* asm:Level_BlockUW7to9Q2  bank 6 $9000; DATA: level block of levels 7-9, Q2 (768 bytes). Listing: docs/levelblock-uw-7to9-q2.md. */
+#define Level_InfoOW (&MEM[0x9300])  /* asm:Level_InfoOW  bank 6 $9300; DATA: level info of the overworld (252 bytes, LevelInfo_* layout). Listing: docs/levelinfo.md. */
 #define Level_InfoUW1 (&MEM[0x93FC])  /* asm:Level_InfoUW1  bank 6 $93FC; DATA: level info of level 1 (252 bytes); in Q2 the RAM copy is patched from offset $29 on. */
 #define Level_InfoUW2 (&MEM[0x94F8])  /* asm:Level_InfoUW2  bank 6 $94F8; DATA: level info of level 2 (252 bytes); patched in Q2 like level 1. */
 #define Level_InfoUW3 (&MEM[0x95F4])  /* asm:Level_InfoUW3  bank 6 $95F4; DATA: level info of level 3 (252 bytes); patched in Q2 like level 1. */
@@ -4082,7 +4082,7 @@ void StatusBar_UpdateTriforceMarker(void);  /* clobbers X */
  * there lets him through. */
 void Room_CalcNext(void);  /* clobbers X */
 /* asm:Room_CalcNext_Dispatch  bank 7 $E6A1. Second entry: A = door type (table index), Y = direction bit. */
-void Room_CalcNext_Dispatch(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Room_CalcNext_Dispatch(u8 door_type /*A*/, u8 dir_bit /*Y*/);  /* clobbers X */
 /* asm:Room_CalcNext_OW  bank 7 $E6B8. OW path of Room_CalcNext: Link's direction with door type 0 (open). */
 void Room_CalcNext_OW(void);  /* clobbers X */
 /* asm:RoomFlags_MarkVisited  bank 7 $E6C6. Sets bit 5 ($20) of the current room's flag byte. */
@@ -4091,7 +4091,7 @@ void RoomFlags_MarkVisited(void);
  * StatusBar_UpdateTriforceMarker. */
 void RoomFlags_MarkVisited_Return(void);
 /* asm:RoomFlags_Get  bank 7 $E6CE. Reads the current room's flag byte. */
-u8   RoomFlags_Get(u8 *y_out /*Y*/);
+u8   RoomFlags_Get(u8 *room_id /*Y*/);
 
 #define Room_CalcNext_JumpTable (&MEM[0xE6A6])  /* asm:Room_CalcNext_JumpTable  bank 7 $E6A6; TABLE: handler per door type for Room_CalcNext; index = door type; value = routine address. */
 #define Util_BitMasks (&MEM[0xE6BE])  /* asm:Util_BitMasks  bank 7 $E6BE; TABLE: single-bit masks; index = bit number 0-7; value = 1 << index. */
@@ -4099,7 +4099,7 @@ u8   RoomFlags_Get(u8 *y_out /*Y*/);
 /* ---- bank7/room-item-draw ---- */
 /* asm:Item_DrawRoomItemOnMonster  bank 7 $E6DD. Moves the room item (object slot $13) onto the monster in
  * object slot 1 and draws it there. */
-void Item_DrawRoomItemOnMonster(u8 x_in /*X*/);  /* clobbers X */
+void Item_DrawRoomItemOnMonster(u8 carrier_index /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject_PopAndReturn  bank 7 $E6E8. Exit of Item_DrawObject when the item is not drawn this
  * frame: drops the saved item id, returns. */
 void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never called */
@@ -4108,15 +4108,15 @@ void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never call
 void Item_MoveAndDrawRoomItem(void);  /* clobbers X */
 /* asm:Item_DrawRoomItemAtSlot  bank 7 $E70C. Draws the room item (RoomItemId) at the position of object slot
  * X; falls into Item_DrawObject. */
-void Item_DrawRoomItemAtSlot(u8 x_in /*X*/);  /* clobbers X */
+void Item_DrawRoomItemAtSlot(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject  bank 7 $E70E. Draws item id A at the position of object slot X, flashing while its
  * lifetime byte is >= $F0. */
 void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventory  bank 7 $E735. Draws the item of an item slot as Link owns it: palette base = the
  * inventory value of the slot. */
-void Item_DrawInInventory(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawInInventory(u8 slot /*X*/, u8 image_slot /*Y*/);  /* clobbers X */
 /* asm:Item_DrawBySlot  bank 7 $E73A. Picks the sprite palette for an item slot and writes its sprites. */
-void Item_DrawBySlot(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawBySlot(u8 slot /*X*/, u8 image_slot /*Y*/);  /* clobbers X */
 
 /* ---- bank7/status-bar-lift-item ---- */
 /* asm:StatusBar_SelectAndDrawPotion  bank 7 $E783. Switches the selection from the letter to the potion
@@ -4653,7 +4653,7 @@ void Whirlwind_Update(u8 obj_index /*X*/);  /* clobbers X */
 void RupeeStash_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update  bank 7 $FE50. Rupee stash ($35) update: switches to bank 1 and jumps to
  * RupeeStash_Update_Full. */
-void RupeeStash_Update(u8 obj_index /*X*/);  /* clobbers X */
+void RupeeStash_Update(u8 obj_index /*X*/);
 /* asm:Trap_Init  bank 7 $FE58. Trap ($49, $4A) init: switches to bank 1 and jumps to Trap_Init_Full. */
 void Trap_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update  bank 7 $FE60. Trap ($49, $4A) update: switches to bank 1 and jumps to Trap_Update_Full. */

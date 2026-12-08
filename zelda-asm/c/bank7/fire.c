@@ -1,4 +1,4 @@
-/* bank7/fire.c: src/bank7/fire.asm as pseudo-C.
+/* bank7/fire.c: asm/bank7/fire.asm as pseudo-C.
  *
  * Link's fires (candle or book) in slots $10 and $11: state $21 moves half a pixel a frame for $10 pixels,
  * state $22 stands $3F frames (the book's starts standing, with $4F), then the slot is freed. A standing
@@ -82,7 +82,7 @@ void Fire_Update(u8 fire_index /*X*/)
     FireIndex = fire_index;
     Obj_GetWideMiddle(Link_Id, LinkMiddle);
     Obj_GetWideMiddle(FireIndex, FireMiddle);
-    if (Collision_TestPoints(FireContactRange, &unused_y))
+    if (!Collision_TestPoints(FireContactRange, &unused_y))
         return;     /* not touching */
 
     /* Knock Link back ($20 pixels, $18 invincibility) and take half a heart, less with a ring. */

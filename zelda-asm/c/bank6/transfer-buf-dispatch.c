@@ -1,4 +1,4 @@
-/* bank6/transfer-buf-dispatch.c: MINI-PILOT, the transfer of src/bank6/transfer-buf-dispatch.asm.
+/* bank6/transfer-buf-dispatch.c: MINI-PILOT, the transfer of asm/bank6/transfer-buf-dispatch.asm.
  * It shows a pointer read through [00:01] into the ROM of a switched bank (asm: LDA ($00), Y), the PPU
  * written record by record, the pointer advanced as a 16-bit value, and a loop made of a fall-through.
  *

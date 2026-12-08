@@ -1,4 +1,4 @@
-/* bank1/world-fading.c: src/bank1/world-fading.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/world-fading.c: asm/bank1/world-fading.asm as pseudo-C (code bank 1, run from RAM).
  *
  * The dungeon palette fade (cellar, dark room, death): one 8-byte half palette to the PPU every 10 frames.
  * Also the 16 blank mask sprites that hide Link in a dungeon's top and bottom doorways.

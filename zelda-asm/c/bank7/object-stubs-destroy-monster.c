@@ -1,4 +1,4 @@
-/* bank7/object-stubs-destroy-monster.c: src/bank7/object-stubs-destroy-monster.asm as pseudo-C.
+/* bank7/object-stubs-destroy-monster.c: asm/bank7/object-stubs-destroy-monster.asm as pseudo-C.
  *
  * Trampolines from the object tables to routines of bank 1 (the bank switch is not written in C, and none
  * of them switches back: bank 1 stays selected), the invincibility countdown, the start of a monster's

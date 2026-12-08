@@ -5,7 +5,7 @@
 
 1. Reads the C: every function definition in zelda-asm/c/**/*.c named after a global label is a translated
    routine (a target of the proof); `inlined here: asm:Name` marks a label the C writes inline (a shared RTS).
-   Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/index/addresses.tsv.
+   Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/tools/index/addresses.tsv.
 2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
    targets): played (from the --extra-states folders, then the start states in triforce/states, shuffled, with
    random input; up to --cases, at most --per-state from one state, and on while an instruction not accepted as
@@ -52,7 +52,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CDIR = ROOT / "zelda-asm/c"
-ADDRESSES = ROOT / "zelda-asm/index/addresses.tsv"
+ADDRESSES = ROOT / "zelda-asm/tools/index/addresses.tsv"
 ACCEPTED = CDIR / "accepted.tsv"
 
 TYPE = r"(void|u8|bool)"

@@ -1,4 +1,4 @@
-/* bank4/stalfos.c: src/bank4/stalfos.asm as pseudo-C.
+/* bank4/stalfos.c: asm/bank4/stalfos.asm as pseudo-C.
  *
  * The Stalfos (type $2A): a common wanderer that, in the second quest only, stops and fires a sword shot
  * in its facing direction, with the same shoot timer as the Moblin's (Shooter_RunShootTimer).

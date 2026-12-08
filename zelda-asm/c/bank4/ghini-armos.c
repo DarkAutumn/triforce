@@ -1,4 +1,4 @@
-/* bank4/ghini-armos.c: src/bank4/ghini-armos.asm as pseudo-C.
+/* bank4/ghini-armos.c: asm/bank4/ghini-armos.asm as pseudo-C.
  *
  * The Ghini (type $21) and its sprite; the fade-in shared by the Armos (type $1E) and the flying Ghini
  * (type $22), with the secrets under seven Armos statues; the Armos's update and sprite. A Ghini's death

@@ -60,9 +60,9 @@ reasoning) will take it and fix the problems. Write each entry for that agent.
   - `docs/experiments/round16.md` §0–§2, for what changed most recently.
 - **Zelda 1 disassembly**, the ground truth for game behaviour and RAM: `zelda-asm/` in this repo (start at
   `zelda-asm/README.md`).
-  - Variable names: `zelda-asm/src/Variables.inc`, `zelda-asm/src/ObjVars.inc`, `zelda-asm/src/CommonVars.inc`,
-    `zelda-asm/src/CaveVars.inc` (by address: `zelda-asm/index/ram.md`).
-  - Code: `zelda-asm/src/bank0.asm`–`bank7.asm` and their topic files `zelda-asm/src/bankN/*.asm`. Citation style
+  - Variable names: `zelda-asm/asm/Variables.inc`, `zelda-asm/asm/ObjVars.inc`, `zelda-asm/asm/CommonVars.inc`,
+    `zelda-asm/asm/CaveVars.inc` (by address: `zelda-asm/docs/ram.md`).
+  - Code: `zelda-asm/asm/bank0.asm`–`bank7.asm` and their topic files `zelda-asm/asm/bankN/*.asm`. Citation style
     used in the repo: `asm:Goriya_Update` or `asm:Mode5Play_UpdateWorld@NotInvincible`;
     `zelda-asm/tools/asm.py where` resolves a name.
   - `docs/ram-catalog.md`: every RAM variable the project reads, with its disassembly citation. Verify the Rust
@@ -165,7 +165,7 @@ The order is bottom-up, so each layer is reviewed before the code that trusts it
 ### Pass 2: Zelda game layer (`crates/zelda`)
 - **Files, in order:**
   - `vars.rs`, `enums.rs`, `tables.rs`: RAM addresses. Check each against the disassembly
-    (`zelda-asm/src/Variables.inc` and friends, and the routines that read or write the address), not only
+    (`zelda-asm/asm/Variables.inc` and friends, and the routines that read or write the address), not only
     against `docs/ram-catalog.md`.
   - `nes.rs`, `session.rs`: load, randomization, snapshot/restore, `SessionCheckpoint`, the frame sink.
   - `executor.rs`: running actions frame by frame, cave entry/exit, the frame counter.

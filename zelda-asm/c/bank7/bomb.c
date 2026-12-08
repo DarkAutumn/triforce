@@ -1,4 +1,4 @@
-/* bank7/bomb.c: src/bank7/bomb.asm as pseudo-C.
+/* bank7/bomb.c: asm/bank7/bomb.asm as pseudo-C.
  *
  * Link's bombs in slots $10 and $11 (shared with the candle's fires): $11 placed, $12 the fuse ($30 frames),
  * $13 the blast ($18 frames, the only state that hurts; monsters and rock walls test it themselves), $14 the

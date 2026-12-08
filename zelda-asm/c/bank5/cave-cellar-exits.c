@@ -1,4 +1,4 @@
-/* bank5/cave-cellar-exits.c: src/bank5/cave-cellar-exits.asm as pseudo-C.
+/* bank5/cave-cellar-exits.c: asm/bank5/cave-cellar-exits.asm as pseudo-C.
  *
  * Leaving a cellar (up its stairs), a cave (off a screen edge) or the shortcut cave (down one of its three
  * stairs): picks the destination room and starts mode $A. Every exit clears Link's state, knockback,

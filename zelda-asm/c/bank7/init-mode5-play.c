@@ -1,4 +1,4 @@
-/* bank7/init-mode5-play.c: src/bank7/init-mode5-play.asm as pseudo-C.
+/* bank7/init-mode5-play.c: asm/bank7/init-mode5-play.asm as pseudo-C.
  *
  * The init of mode 5 (one frame): Link drawn, the sprite palette row 7 chosen (a boss's own row in a
  * dungeon; by the tile object in the OW), then the room tasks shared with the other room inits: object

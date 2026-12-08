@@ -1,4 +1,4 @@
-/* bank1/take-item.c: src/bank1/take-item.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/take-item.c: asm/bank1/take-item.asm as pseudo-C (code bank 1, run from RAM).
  *
  * Picking up items: the "item taken" room flag, the pickup range test for the room item and dropped items,
  * and Item_Take, which applies every item's effect on the inventory, hearts and rupees. Item slot n is the

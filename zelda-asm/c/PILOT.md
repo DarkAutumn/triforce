@@ -1,15 +1,15 @@
 # Pilot report: the disassembly as pseudo-C
 
-A trial of writing the routines of `src/` again as C that reads naturally, approved by the owner on Dec 7
+A trial of writing the routines of `asm/` again as C that reads naturally, approved by the owner on Dec 7
 for the whole tree. Conventions and the method of the proof: [README.md](README.md); the plan for the rest:
 [PLAN.md](PLAN.md).
 
 ## Read first
 
-1. `bank7/walker-move.c` beside [src/bank7/walker-move.asm](../src/bank7/walker-move.asm): how Link and every
+1. `bank7/walker-move.c` beside [asm/bank7/walker-move.asm](../asm/bank7/walker-move.asm): how Link and every
    walking monster move one frame, with the grid alignment (the grid offset and its limits) explained at the
    top of the file.
-2. `bank4/goriya.c` beside [src/bank4/goriya.asm](../src/bank4/goriya.asm): one monster whole, the Goriya,
+2. `bank4/goriya.c` beside [asm/bank4/goriya.asm](../asm/bank4/goriya.asm): one monster whole, the Goriya,
    whose update is also the step of the Lynel and the Armos. It calls `Walker_Move` from the first file.
 3. `bank1/qspeed-direction-math.c`: the q-speed steps `Walker_Move` ends with (a fraction that carries into
    whole pixels, held at the limits of the grid offset).
@@ -27,14 +27,14 @@ routines (the mini-pilot) tried the idioms the pilot had not met.
 
 | File | Covers | Routines |
 |---|---|---|
-| `bank7/walker-move.c` | all of `src/bank7/walker-move.asm`: Link's and the walkers' move: direction choice, blockers, grid steps | [`Walker_Move`](../src/bank7/walker-move.asm#L64), [`Obj_MoveByQSpeed`](../src/bank7/walker-move.asm#L244) |
-| `bank4/goriya.c` | all of `src/bank4/goriya.asm`: the Goriya, turning toward Link, the boomerang throw | [`Goriya_Update`](../src/bank4/goriya.asm#L45), [`Walker_SetInputDirAndTryThrowBoomerang`](../src/bank4/goriya.asm#L156) |
-| `bank1/qspeed-direction-math.c` | all of `src/bank1/qspeed-direction-math.asm`: q-speed steps (a carry kept on the stack), direction index, absolute value (reads the caller's N flag) | [`Obj_AddQSpeedToPosFrac`](../src/bank1/qspeed-direction-math.asm#L52), [`Obj_SubQSpeedFromPosFrac`](../src/bank1/qspeed-direction-math.asm#L94), [`Dir_GetOpposite`](../src/bank1/qspeed-direction-math.asm#L137), [`Math_Abs`](../src/bank1/qspeed-direction-math.asm#L155), [`Math_Negate`](../src/bank1/qspeed-direction-math.asm#L163) |
-| `bank6/transfer-buf-dispatch.c` | mini-pilot: reading records through a pointer into the ROM of a switched bank, the PPU written record by record, a 16-bit pointer advance | [`Transfer_SendCurBuf`](../src/bank6/transfer-buf-dispatch.asm#L116), [`Transfer_WriteRecord`](../src/bank6/transfer-buf-dispatch.asm#L141), [`Transfer_WriteBuf`](../src/bank6/transfer-buf-dispatch.asm#L217) |
-| `bank1/map-marker-curtain.c` | mini-pilot: a 16-bit addition | [`Math_Add1ToInt16At0`](../src/bank1/map-marker-curtain.asm#L181), [`Math_AddToInt16At0`](../src/bank1/map-marker-curtain.asm#L189) |
-| `bank7/update-mode-dispatch.c` | review only: a table jump as a switch; its stack trick; a bank switch | [`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62) |
-| `bank7/ppu-tablejump-input.c` | review only: hardware (the controller port), part of the NMI's work | [`Input_ReadControllers`](../src/bank7/ppu-tablejump-input.asm#L200), [`Input_ReadOneController`](../src/bank7/ppu-tablejump-input.asm#L223) |
-| `bank4/shoot-helpers-candle.c` | review only: carry results as bool, a chain of fall-throughs | [`Shooter_ShootIfWanted`](../src/bank4/shoot-helpers-candle.asm#L56), [`Shooter_ShootLimited`](../src/bank4/shoot-helpers-candle.asm#L70), [`Shooter_Shoot`](../src/bank4/shoot-helpers-candle.asm#L94) |
+| `bank7/walker-move.c` | all of `asm/bank7/walker-move.asm`: Link's and the walkers' move: direction choice, blockers, grid steps | [`Walker_Move`](../asm/bank7/walker-move.asm#L64), [`Obj_MoveByQSpeed`](../asm/bank7/walker-move.asm#L244) |
+| `bank4/goriya.c` | all of `asm/bank4/goriya.asm`: the Goriya, turning toward Link, the boomerang throw | [`Goriya_Update`](../asm/bank4/goriya.asm#L45), [`Walker_SetInputDirAndTryThrowBoomerang`](../asm/bank4/goriya.asm#L156) |
+| `bank1/qspeed-direction-math.c` | all of `asm/bank1/qspeed-direction-math.asm`: q-speed steps (a carry kept on the stack), direction index, absolute value (reads the caller's N flag) | [`Obj_AddQSpeedToPosFrac`](../asm/bank1/qspeed-direction-math.asm#L52), [`Obj_SubQSpeedFromPosFrac`](../asm/bank1/qspeed-direction-math.asm#L94), [`Dir_GetOpposite`](../asm/bank1/qspeed-direction-math.asm#L137), [`Math_Abs`](../asm/bank1/qspeed-direction-math.asm#L155), [`Math_Negate`](../asm/bank1/qspeed-direction-math.asm#L163) |
+| `bank6/transfer-buf-dispatch.c` | mini-pilot: reading records through a pointer into the ROM of a switched bank, the PPU written record by record, a 16-bit pointer advance | [`Transfer_SendCurBuf`](../asm/bank6/transfer-buf-dispatch.asm#L116), [`Transfer_WriteRecord`](../asm/bank6/transfer-buf-dispatch.asm#L141), [`Transfer_WriteBuf`](../asm/bank6/transfer-buf-dispatch.asm#L217) |
+| `bank1/map-marker-curtain.c` | mini-pilot: a 16-bit addition | [`Math_Add1ToInt16At0`](../asm/bank1/map-marker-curtain.asm#L181), [`Math_AddToInt16At0`](../asm/bank1/map-marker-curtain.asm#L189) |
+| `bank7/update-mode-dispatch.c` | review only: a table jump as a switch; its stack trick; a bank switch | [`Mode_Update`](../asm/bank7/update-mode-dispatch.asm#L62) |
+| `bank7/ppu-tablejump-input.c` | review only: hardware (the controller port), part of the NMI's work | [`Input_ReadControllers`](../asm/bank7/ppu-tablejump-input.asm#L200), [`Input_ReadOneController`](../asm/bank7/ppu-tablejump-input.asm#L223) |
+| `bank4/shoot-helpers-candle.c` | review only: carry results as bool, a chain of fall-throughs | [`Shooter_ShootIfWanted`](../asm/bank4/shoot-helpers-candle.asm#L56), [`Shooter_ShootLimited`](../asm/bank4/shoot-helpers-candle.asm#L70), [`Shooter_Shoot`](../asm/bank4/shoot-helpers-candle.asm#L94) |
 | `zelda.h` | every routine (1,253 prototypes, computed) and table (576) of the tree | |
 | `ram.h` | every RAM symbol of the five `.inc` files and the hardware registers | |
 

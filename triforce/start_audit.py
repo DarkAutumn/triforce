@@ -43,7 +43,7 @@ from pathlib import Path
 from . import _native
 
 ROOT = Path(__file__).resolve().parent.parent
-# RAM (zelda-asm/index/ram.md)
+# RAM (zelda-asm/docs/ram.md)
 MODE, UPDATING, LEVEL, ROOM, NEXT_ROOM = 0x12, 0x11, 0x10, 0xEB, 0xEC
 LINK_X, LINK_Y, LINK_DIR = 0x70, 0x84, 0x98
 ROOM_HISTORY, DROP_CYCLE, HELP_DROP = 0x621, 0x52A, 0x50

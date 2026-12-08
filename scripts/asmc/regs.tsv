@@ -119,7 +119,7 @@ Obj_InitSimpleObject	X	-	yes
 Trap_Init_Full	X	-	no	
 Trap_Update_Full	X	-	no	
 Trap_DrawAndCheckCollisions	X	-	no	
-RupeeStash_Update_Full	X	-	no	
+RupeeStash_Update_Full	X	-	yes	
 Mode_BeginUpdate	-	A	yes	
 Mode_BeginUpdate_Return	-	-	yes	
 Inv_ChangeRupees	-	-	no	
@@ -1226,7 +1226,7 @@ Obj_EndMetastate	X	-	yes
 Obj_Init	-	-	no	
 Whirlwind_Update	X	-	no	
 RupeeStash_Init	X	-	no	
-RupeeStash_Update	X	-	no	
+RupeeStash_Update	X	-	yes	
 Trap_Init	X	-	no	
 Trap_Update	X	-	no	
 Person_InitUnderworld	X	-	yes	

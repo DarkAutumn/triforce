@@ -342,7 +342,7 @@ def grid_gap(value, base):
 def link_path(x, y, facing, moves, horizon, bounds=FLOOR):
     """Link's predicted place after each of `horizon` frames: `moves` = [(facing bit or 0, frames)], the last one
     held to the horizon.  A turn across his heading between two grid points first walks him on to the nearer grid
-    point (zelda-asm/mechanics.md "Between grid points", cases 5 and 6); the floor's edge stops him."""
+    point (zelda-asm/docs/mechanics.md "Between grid points", cases 5 and 6); the floor's edge stops him."""
     out, heading = [], facing if facing in VEC else 8
     fx, fy = float(x), float(y)
     plan = [d for d, n in moves[:-1] for _ in range(n)]

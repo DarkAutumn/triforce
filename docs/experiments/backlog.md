@@ -565,7 +565,7 @@ paired on fresh seeds and 9x16's hits a visit.
   0x5b's first pass, the Moldorm's key back; in the retrain, not before.)** **Speedrunners bypass 3:0x6b on entry**: they kill nothing before the first Darknut encounter (3:0x5b), so they do
   not take 0x6b's key (it appears when its five Zols are dead). Where they make that key up is not known to us yet
   ("I'm not sure where they make up the key without digging into it"). The route is NOT changing for it now; when
-  Dungeon 3's route is next looked at, find the key they use instead (levels/level-3.md: keys at 0x7b, 0x6b, 0x49,
+  Dungeon 3's route is next looked at, find the key they use instead (zelda-asm/docs/level-3.md: keys at 0x7b, 0x6b, 0x49,
   0x4b, 0x2a; locked doors 0x59|0x5a, 0x4a|0x4b, 0x4b|0x4c, 0x4b|0x3b) and measure the route without the 0x6b fight
   (today 1,164 frames a visit and 7 deaths in 1000 runs).
 - **Damage from range, after the retrain**: firing-line targets were rejected on zol@d3first (Zols split, the Gels
@@ -608,7 +608,7 @@ paired on fresh seeds and 9x16's hits a visit.
   it can be in the next retrain"; not this generation). A dungeon statue is no object: `Statue_Update` makes type
   `$55` fireballs at fixed source points in layouts `$24` (4 sources) and `$23` (2), and beside an attacked person
   (2); the network sees a fireball only once it exists, and the statue only as a solid grid tile. The mechanics, with
-  labels: zelda-asm/enemies.md "Statue fireballs" (sources and where they stand, a volley from every source as play
+  labels: zelda-asm/docs/enemies.md "Statue fireballs" (sources and where they stand, a volley from every source as play
   starts in the room, reloads of 81 / 129 / 241 / 97 frames, the 1-in-16 skip of 256 frames, about 154 frames
   between one source's shots, timers frozen while slots `$06`-`$0B` are full, the magic shield). **The safe square**:
   a source does not shoot while Link's position is within `$18` px (24 px, 1.5 squares) of its source point on both
@@ -1005,7 +1005,7 @@ paired on fresh seeds and 9x16's hits a visit.
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
   they fire but when they change direction. [...] Typically chasing a blue wizzrobe is safest. They seem to have a
   clear movement pattern."). Today `entity_shooter`'s rows are 0 for the blue Wizzrobe `$23` (Shooters49: its shot
-  depends on its walk and teleports). Its movement (zelda-asm/enemies.md "Wizzrobe", `asm:Wizzrobe_Blue_WalkOrTeleport`,
+  depends on its walk and teleports). Its movement (zelda-asm/docs/enemies.md "Wizzrobe", `asm:Wizzrobe_Blue_WalkOrTeleport`,
   `asm:Wizzrobe_Blue_TurnTowardLink`, `asm:Wizzrobe_Blue_ChooseTeleportTarget`) is almost all known from RAM: the
   walking phase's length (`ObjTimer` = `Random,X` OR `$70`, set when the phase starts), the 14-frame stand before a
   teleport try, the next turn toward Link (every `$40` walking steps of `Wizzrobe_ObjBlueTurnCounter`, 128 frames,
@@ -1055,6 +1055,12 @@ paired on fresh seeds and 9x16's hits a visit.
   certainty. The measurement over 2.0.2.0's 1000 games (how often 7x1a was a kill or two from a bomb column, whether
   the carrier rule pushed toward the Red Goriyas there, what a drop saved in 7x1b): Cycle74,
   `~/zelda/brainstorm-7x1a-drops.md`.
+- **Before the next retrain starts: put the queues back** (the owner, Dec 8: "Open up one more express lane and one
+  more spare lane for now [...] Add a note to remove these (without approval just do it) before we start the next
+  retrain"). For the C proofs and the cleanup, `~/.local/state/triforce/queues.yaml` has express 2 places, spare 2
+  places with `start-every: 1m` (at most one start a minute, so both don't start off one low load reading). Before
+  the first training of the next generation, the lead sets it back to express 1, spare 1 (no `start-every`), without
+  asking. The `start-every` key itself stays in the code.
 - **A real cost for a wasted bomb, for 2.0.4** (the owner, Dec 8, watching 2.0.3.0's fastest clean win, seed 1227:
   "D4 wasted a lot of bombs [...] Put a real cost of the wasted bomb on the backlog for 2.0.4"). In that run Dungeon 4
   used 9 bombs: 2 on the route's walls (4x21, 4x11) and 7 as weapons, 4 of which did nothing useful (4x31: one
@@ -1082,7 +1088,7 @@ paired on fresh seeds and 9x16's hits a visit.
   super useful where you have an enemy on each side of you and need to hit both. Especially in magic breakfast, where
   two wizzrobes can come straight to you, and they are separated by a full tile, so you can walk between them, attack
   up AND down at the same time. The model also needs to understand when the beam would fire too. [...] this breaks
-  some of the model we have [...] put it on the backlog for the next retrain"). The mechanics (zelda-asm/items.md):
+  some of the model we have [...] put it on the backlog for the next retrain"). The mechanics (zelda-asm/docs/items.md):
   directions are processed during a use, the sword takes Link's facing every frame (`Sword_UpdateSwordOrRod`), and the
   beam made on frame 12 takes the facing he has then (`Link_PlaceWeaponAhead`), so a turn after A and before frame 12
   swings the blade first one way and then the other, with the beam leaving in the new facing; without beams it is a
@@ -1103,6 +1109,18 @@ paired on fresh seeds and 9x16's hits a visit.
   hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
   plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
   plain swing.
+- **7x0d Wallmasters: fire toward every side they can come from, for the next retrain** (the owner, Dec 8, watching
+  2.0.3.0's slow 7x0d visits: "link always shoots fire south, even when he's been knocked into a position that means
+  the wallmasters are coming from the east instead of the south. The general idea is nice, but this room needs to also
+  show link how to kill wallmasters coming from the east/west (even north) positions. This one was 'over solved'").
+  The 7x0d teacher (`gen3-wallmaster/s1`, the room slot) learned one line: fire south. Starts and phases for the next
+  teacher: Link knocked or walked to positions where the hands come from the east, west and north walls (the flush
+  pixels, insight-uses T6, C93/C95), and a check of the room's spread of fire directions against where the hands come
+  from, per visit.
+- **Investigating (Dec 8), from the owner's notes on the review package:** the cellar stalls in 3x0f and 9x75
+  (`~/zelda/research/cellar-stall.md`); the item-screen trip after a cheated bomb in 3x4d
+  (`cheated-bomb-menu.md`); the ladder stucks in 1x33 and 4x31, and whether 4x31 needs a teacher with the ladder and
+  one without (`ladder-stuck.md`).
 - **9x56: the wall's bomb first, then the fight, for the next retrain** (the owner, Dec 8: "Just like 1x53 we need to
   focus on getting the bomb down first then fighting. It's ok if the bomb doesn't hit enemies (they aren't perfectly
   aligned like the stalfos room) but getting the bomb down early means the door is open when we are done killing and
@@ -1125,10 +1143,31 @@ paired on fresh seeds and 9x16's hits a visit.
   the rod are never tested: no damage, no stun. It can't fetch anything either: Ganon never drops an item, and the
   Triforce of Power is the room item, taken only by Link's own position (`Item_TryTakeRoomItem`; the boomerang
   carries dropped items only, `Drop_UpdateItem`). It costs item-screen trips too (seed 1227: two in 9x42). So:
-  BOOMERANG masked in 9x42 (and no item-screen trip to it there); the first decision a walk to his start spot and a
-  stab (a scripted opening, a demonstration, or a start-of-room objective, to decide); then the sword phase, the
-  silver arrow when he turns brown. Why it will matter more: today the observation shows where Ganon is while he is
-  invisible; a fairer observation that hides it leaves the known start spot as the one free hit.
+  BOOMERANG masked in 9x42 (and no item-screen trip to it there); then the sword phase, the silver arrow when he
+  turns brown. **The opening hit is free** (the owner, Dec 8, correcting the lead's "not free": "Even if he's moving
+  he can still be hit. You aren't hitting before he starts moving, you are hitting JUST AFTER he starts moving. The
+  fixed position + fixed link movement means that if you can hit him at all, you CAN hit him every time. And you can
+  hit him at all. The fireball sometimes gets in the way, but IIRC that's just a choice of whether you take a hit,
+  not whether gannon gets hit"). The facts behind it: he always spawns at (`$50`, `$5D`) (827 of 827 arrivals; enemies.md
+  "Ganon"), Link is halted through the same 258-frame scene, and the known line (up the X `$78` column to row `$6D`,
+  left to X `$70`, as he steps toward Link; `C115-9x42-opening-fastest-hit`) lands 71 frames after control, just after
+  he starts moving. On 2.0.3.0 (8 wins of the 1000-game set, games 0, 1, 3, 4, 7, 8, 9, 10) the network's first hit
+  came 301-304 frames after control in 6 of 8 and 429-435 in 2: ~4-6 s (230-360 frames) a run lost against the line.
+  The first decision is that walk-stab (a scripted opening, a demonstration, or a start-of-room objective, to
+  decide). To confirm in the emulator before building: the line from many real arrivals (different RNG and frame
+  phase), counting hits and fireball hits taken.
+  Why it will matter more: today the observation shows where Ganon is while he is invisible; a fairer observation
+  that hides it leaves the known spawn as the one predictable hit.
+  **Then stunlock him at one corner** (insight-uses #7, R2; C112-C114, bosses.md; enemies.md "Ganon"; the owner, Dec
+  8: "add this to the ganon thing"): after a sword hit he is visible and still for 64 frames, then reappears at Y
+  `$A0`, X `$30` if the frame counter is even on his timer-1 frame, `$B0` if odd (an odd number of paused frames
+  in the visible phase swaps it). With L = `FrameCounter AND $3F` at the first hit (L ≥ 1) and each re-hit d frames
+  after he vanishes, he fires nothing while L + Σd ≤ 64 (247 real chains fit); even d keeps the corner. Camp that
+  corner facing up against the bottom wall (X `$B0`/`$B8` or `$30`-`$46`, Y `$B1`-`$BC`) and press A 5 frames
+  before he reappears; after the brown phase he always returns at `$B0` (C113), so a missed silver arrow camps
+  there. Worth ~8-12 s against 9x42's 27.1 s median (2.0.1.0's wins) and no sword-phase fireballs [estimate].
+  Teach it by demonstrations or a ganon curriculum track; the room keeps the frame phase in the observation, so
+  the parity is computable. Test first: `C114-9x42-lock-L52-sum64-no-fireball` and `ganon_spots.py`.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
@@ -1154,3 +1193,132 @@ paired on fresh seeds and 9x16's hits a visit.
   each door and print `objective`, the room's enemies and the wavefront's grid at the first decision; then decide
   whether the objective should be empty there or the target should name the exit. No teacher trained on the walk met
   them, so the re-visit plays them blind until then.
+- **Patra 1 and 2: sword through the orbiters when bypassing, for the next retrain** (the owner, Dec 8: "link
+  didn't sword through the 'bees' to avoid damage when bypassing him [...] Did the same on patra 2"). Review203 over
+  2.0.3.0's 1000 fresh games (`~/zelda/slices/2.0.3.0-a3-mwg-s1/patra-bypass/README.md`): the 9x16 bypass took
+  damage in 428 of 445 visits, 1.09 hits a visit, all 2 hearts (no ring), 463 of the 487 hits from orbiters; 350 of
+  the damage visits never swung, and only 86 of 445 visits swung at all. The 9x61 second pass took damage in 536 of
+  583 visits, 505 of them with no swing, and 17 deaths. Swinging through would have carried beams to Reverse C
+  (9x10) in 53 games instead of 16; not to Patra 3 (9x10, 9x30, 9x05 and 9x04 hit those games anyway). Idea: a
+  reward or mask shaping for the sword through the orbiters in the Patra crossings, and the hit forecast covering
+  orbiters.
+
+### From the verified insights (Dec 8)
+
+From `~/zelda/insights-uses.md` (the ids are `~/zelda/zelda-curiosities.md`'s; the facts are verified in
+`~/zelda/verify/` and folded into `zelda-asm/`). Ganon's stunlock (#7) is in the Ganon 9x42 item above. Nothing
+here is scheduled; each names its first test.
+
+- **Fireballs are forecast with the wrong speed** (#1, T1; C49, enemies.md "# Fireball", Behaviour). A fireball
+  stands still and harmful for 17 frames, then flies on one of 9 X/Y speed pairs kept in `Fireball_ObjQSpeedX`/`Y`
+  (`$41F`/`$444` + slot). `zelda::contact::velocity` reads `ObjQSpeedFrac` (`$3BC`), where `Fireball_MoveOneAxis`
+  leaves only the vertical speed, so a sideways fireball reads as still and the hold as whatever the byte held.
+  Fix: velocity 0 during the hold, then the pair / 64 signed by `$412`/`$437`. ~0.3-0.9 hearts a run [estimate; statue
+  fireballs alone cost ~3 a run]. S, a schema bump (with the next retrain). Test first: forecast against a real
+  track on one 8x5e or 5x24 replay.
+- **A weapon-efficacy mask: no BOOMERANG or BOMB where nothing it hits is alive** (#3, T3; C85, C117, C129, the
+  weapon lines of enemies.md). A table by monster type of what BOOMERANG, BOMB and ARROW do (damage, stun,
+  nothing); offer the item, and the item-screen trip to it, only while a live monster it affects is in the room or
+  a drop lies for the boomerang to fetch. Each trip is 123-125 frames; seed 1227's win made 44. ~5-30 s a run and
+  fewer wasted bombs [estimate]. S, no retrain: 2.0.3.0 can play with it on paired seeds. Generalises Ganon's mask.
+- **A flashing monster cannot touch Link** (#4, T4; C40, mechanics.md "# Combat", Order and gates). While its
+  `ObjInvincibilityTimer` runs nothing is tested, touch included (1,939 overlap episodes in 50 games, no hurt but
+  the exceptions). `contact::harms_on_touch` ignores the timer, so a just-hit monster reads harmful for ~32 frames.
+  Add the test, keeping `harms` for the Ghini, the Wizzrobes, a Peahat taking off and Patra with live children.
+  Small payoff; S, bundle with the fireball fix's schema bump. Test first: count decisions with a flashing
+  monster's `harms` set.
+- **Bomb walls: stand at the wall through the blast** (#5, R1; C23, items.md "# Bombs"). A wall is tested once, on
+  the frame the blast ends (72 after the bomb is laid), skipped if a door command runs then; bombs never hurt Link.
+  Measure first on 2.0.3.0's replays: frames from frame 72 to Link entering the doorway, and his distance from the
+  wall at 72. If he steps back, make the wall tile the target through fuse and blast. Up to ~17 s a run [estimate:
+  ~25 walls × ~40 frames]; nothing if he already waits. S to measure, M to fix.
+- **Wallmasters by the exact flush rule** (#8, T6; C93, C95, enemies.md "# Wallmaster"). A hand comes only when
+  Link's X is exactly `$20`/`$D0` or Y `$5D`/`$BD`, not in a corner square, one per 96 frames. `critique_wallmaster`
+  penalises whole wall tiles. Shape on the exact pixels (a `flush` input beside `wallmaster_cooldown`); in 7x0d stand
+  flush facing along the wall to summon hands into the sword. 7x0d cost ~3.4 s a winning run (5 of 2.0.1.0's 133
+  wins sent back to Level 7's entrance). S. Test first: `~/zelda/verify/tests/P93-wallmasters.py`.
+- **Manhandla: one bomb where the base will be at the blast** (#11, R3; C141, C142, enemies.md "# Manhandla"). A
+  bomb within 8 px of the base on both axes kills all four hands and the base (3 of 102 real fights). Aim at where
+  the base will be 48 frames on (its speed and direction are in RAM); a placement probe and a bombs-per-kill
+  measure, a Dodongo-style trainer. ~1-2 bombs and 1-3 s a run [estimate]. M. Test first:
+  `C141-3x4d-one-bomb-four-hands`, scripted placements from `d3first_3_4d`.
+- **Keep the 16th-kill fairy** (#12, T9; C53, C57, C58, mechanics.md "# Combat", Kill counters). A Keese, Gel,
+  Like-Like or Armos as the 16th kill, a 17th within ~19 frames, or a 15-to-17 double kill throws the fairy away
+  until kill 272. While `fairy_next` is set, mark those kills non-targets and pay the pickup like a heal (the
+  `bomb_windows` machinery). M. Count first on 2.0.3.0's replays: streaks at 15 whose 16th was a no-drop type or
+  a double kill.
+- **Kill a Goriya while its boomerang is out** (#13, T10; C64, C65, enemies.md "# Goriya"). Such a kill takes one of
+  the room's 4 shots with it until Link leaves (not on the catch frame); four silence the room. A small reward for
+  it in 7x1b, 7x49, 7x2b, 2x1e. 7x1b ended 40 of 2.0.2.0's 1000 games. M. Test first: scripted kills from
+  `d3first_7_1b` entries.
+- **7x1c: one small Digdogger, then out W and back** (#14, R4; C128, C130, bosses.md). Bosses don't recur: once one
+  small Digdogger dies the room is saved empty. In the ~15% of visits the `recorder: near` line leaves some alive,
+  make the objective "out W and back" instead of chasing them; ~5-10 s and the statue fireballs in those visits
+  [estimate]. S-M. Test first: `C128-7x1c-one-small-killed-out-and-back`.
+- **Aquamentus's safe stances and tempo** (#15, R5; C121-C123, bosses.md). Only the head's 16 × 16 box touches; the
+  stances row `$75` ~14 px left facing right, rows `$7D`/`$85` facing right, row `$8D` facing up on X `$B0` took 0
+  touches in 32 walked fights. Targets at those stances in 1x35 and 7x2a, demonstrations from the walked fights.
+  M. Test first: `~/zelda/verify/tests/play/aqua.py`.
+- **Dodongo: one bomb at a time, then the stab** (#16, R6; C124, C125). Only bomb slot `$10` is eaten; a stab while
+  stunned forces a bomb drop. Mask a second BOMB in 2x0e while the first is out. ~0.1 bombs a run (12 of 102 real
+  kills were two-bomb). S. Test first: replays.
+- **Small beam corrections** (#17, T11; C4, C5, C21, items.md "# Sword beam"). `penalty-lost-beams` should use
+  `holds_beams` (last heart at least half full) rather than exact full health; mask BEAMS facing a side wall from a
+  dungeon's outer column (no beam is made). S. Test first: `C05-1x73-beam-sound-no-beam`.
+- **Micro-saves and the frame rule** (#18, R7; C199, mechanics.md "# Random numbers"). Stairs and cave walks move on
+  frames where `FrameCounter` is a multiple of 4, so only whole frame rules count before them. A rule for judging
+  small saves (C161 ox22's wide door, C158, C177, C15, C19), not worth building alone.
+- **Up+A on controller 2** (#19, K1; C165, mechanics.md "Mode 8"). CONTINUE without dying keeps the inventory, sets
+  3 hearts and restarts at the level's start room. Candidates: Level 9's walk out after the silver arrow (13
+  entries) and Level 5's second passes; the price is arriving at Ganon on 3 hearts. A different category from
+  `d3first`'s; S per leg to price with the route search, emulator first.
+- **The raft skip** (#20, K2; `zelda-asm/c/RAFT-SKIP.md`). From 0x46's shop cave into Dungeon 4 without the raft.
+  Nothing on `d3first`; price it for a route that puts Level 4 before 3 or skips the dock warps. M.
+- **The keyless pass** (#21, K3; C175, world-doors.md). While a door command runs, a locked door lets Link through
+  with 0 keys. Nothing on `d3first` as built; a tool for key-tight routes (rooms listed in the insight). M,
+  `C175-in-play.py`.
+- **100%: the economy** (#22, K4; C185, C186, C189, C191, C192, C162, C169, C170, C54). Money-game rules, rupee cap,
+  potion and bomb-upgrade order, bracelet and rock moves, and the 15-kill graveyard fairy bank. For a 100% route.
+- **100%: combat with the full kit** (#23, K5; C35, C34, C38, C39, C82, C3, C139, C140, C144, C145, C105). Rod and
+  sword together, the clock on Red Wizzrobes, the magic shield, Lanmola, Moldorm and Peahat lines. For rooms
+  `d3first` does not fight.
+- **TAS and RNG** (#24, K6; C198, C52, C185, C203). Pauses reroll later outcomes at no game time; drops are fixed by
+  the kill cycle. TAS only: the network does not see the random register. Ganon's corner flip (#7) is the one
+  exception, through the frame phase his room keeps.
+- **Rejected: kill a Zora before the docks** (#9, T7; C96). The owner, Dec 8: "You need the magic sword to
+  reliably kill a zora, unless you had some other suggestion. Zora heals when it submerges, so you have to land two
+  quick swords in succession (and beams are too slow, it has to be next to you)."
+- **The blue Wizzrobe's cast lane as an input, for the next retrain: encoding A** (#6; C80;
+  `~/zelda/research/wizzrobe-lane.md`). The game's test: a blue Wizzrobe casts every 32 frames, only when not
+  teleporting and facing Link, and only with Link in its row (13 px above its Y to 2 px below; it stands at 16n−3) or
+  exactly on its column; so half a square below the row (and half a square either side of the column) is never cast
+  at, sword reach kept. In 9,000 replays (2.0.1.0-2.0.3.0) no cast came 3-12 px below the row (20,201 facing beats
+  within 3 squares) or off a column (26,834); 2 in 1,439,457 where the rule says none. No version learned it: Link
+  stands half a square below on 23-35% of level beats (chance about a third), takes 40-65% as many hits a beat there,
+  and 750 of 2.0.3.0's 848 blue spell hits in 1000 games came in the lane within 3 squares (up to ~2.3 hearts a run
+  reaching Level 9, an upper bound). Today `entity_threat` `lane_*` and `entity_shooter` are 0 for blue Wizzrobes and
+  `entity_rel` `in_row` reads above and below the same. **The owner, Dec 8: "A only"**: fill `entity_threat`
+  `lane_ready/wait/in/soon` for blue Wizzrobes with that exact test (no new columns; a schema bump, with the retrain).
+  **B, to investigate after the next retrain** (the owner): `entity_wizzrobe` `cast_stand/N/S/W/E`, whether it would
+  cast if Link stayed or stepped half a square each way (the input that names the spot).
+- **The Darknut's bomb parry: already learned, no input needed** (#10; C77, C78; `~/zelda/research/darknut-bombs.md`).
+  The rule (`weapon-damage-death.c`): parried when, on the blast frame, the Darknut faces opposite to Link's facing
+  when he laid the bomb (24,691 of 24,745 hits match). Over 4,846 replays (2.0.0.x-2.0.3.0, 17,438 bomb-Darknut
+  pairs) the network lays head-on 14% of the time (random 25%, facing it 31%), the same in every version. What is
+  left is the Darknut turning during the 48-frame fuse: head-on parried 61%, from the side 48%; 77% of parries are
+  not head-on; 60% parried when Link faced the Darknut while laying it, 7% when he didn't. 11% of bombs that reach a
+  Darknut are lost to a parry (about 0.9 a 2.0.3.0 game, mostly 5x05 and 8x5e), 55% of parried blasts still hurt
+  something; blasts on a Darknut still flashing from a sword hit waste more (27% of pairs). If anything: "don't lay a
+  bomb while facing the Darknut" (3x5b First Factor lays head-on 43%). The facing and next turn are already inputs.
+- **Rejected: no RECORDER while Link flashes** (#2; C171, C13; `~/zelda/research/recorder-flash.md`). Over 3,730
+  replays (2.0.0.0-2.0.3.0, 8,343 whirlwinds) a whirlwind was missed because Link flashed at the play 12 times, all
+  before 2.0.2.0 and all from the hit's knockback moving him off the row; 0 in 2,021 replays of 2.0.2.0 and 2.0.3.0,
+  where the mask would have held back 157 plays, 129 of which worked. The clock was never held at a play.
+- **The dock wait at ox55 and ox3f costs the whirlwinds** (found by the #2 study). 833 of 8,343 whirlwinds were
+  missed (816 from a hit while Link waited on the dock row, all but one at ox55 or ox3f) and 420 more abandoned; on
+  2.0.3.0 ox55 misses 24% (and 13% more end with Link rafting north to ox45), ox3f 7%; a miss costs ~1,350 frames
+  (~22 s), 0.32 a game (~7 s a game). The route plays twice there, so Link sits through two 152-frame freezes while
+  the monsters' timers run, then stands ~58 frames; the first hit comes 40-60 frames after the last freeze (743 of
+  1,224). To look at: which monster hits him (the Zora, ox55's red Octorok), whether the Zora's shot lines up with
+  the end of the second freeze [guess, unchecked], and a play timed off the Zora's cycle or a different spot on the
+  row. Tools and a line per miss for slicing: `~/zelda/research/recorder-flash-tools/`.

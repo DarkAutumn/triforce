@@ -1,4 +1,4 @@
-/* bank5/ladder.c: src/bank5/ladder.asm as pseudo-C.
+/* bank5/ladder.c: asm/bank5/ladder.asm as pseudo-C.
  *
  * The laid-down ladder: each frame it is put away, or it is drawn and decides Link's moving direction on
  * it. LadderSlot = its object slot (0: no ladder out). Its ObjState: 1 laid down, Link not on it yet; 2 Link

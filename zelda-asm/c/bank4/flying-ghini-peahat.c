@@ -1,4 +1,4 @@
-/* bank4/flying-ghini-peahat.c: src/bank4/flying-ghini-peahat.asm as pseudo-C.
+/* bank4/flying-ghini-peahat.c: asm/bank4/flying-ghini-peahat.asm as pseudo-C.
  *
  * The flying Ghini (type $22) and the Peahat (type $1A): their updates and flight states, on the shared
  * flyer code of fairy-flyer-common. Each picks chase, wander or slow down in its own "decide" state. A

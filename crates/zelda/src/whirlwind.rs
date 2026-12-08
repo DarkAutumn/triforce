@@ -1,4 +1,4 @@
-//! The recorder's whirlwind on the overworld (round 26; `docs/routes/late-mechanics.md` §2.9, zelda-asm/items.md
+//! The recorder's whirlwind on the overworld (round 26; `docs/routes/late-mechanics.md` §2.9, zelda-asm/docs/items.md
 //! "Recorder"): which way Link must face and how many times he must play for it to set him down in a given landing
 //! room, read from the game's own counter.
 //!

@@ -1,4 +1,4 @@
-/* bank7/run-game-nmi.c: src/bank7/run-game-nmi.asm as pseudo-C.
+/* bank7/run-game-nmi.c: asm/bank7/run-game-nmi.asm as pseudo-C.
  *
  * Reset and the NMI. The main thread clears everything, enables the NMI and idles forever; every frame of
  * the game is one run of Nmi_Isr: PPU control and mask, sprite DMA, the transfer buffer, the sprite-0

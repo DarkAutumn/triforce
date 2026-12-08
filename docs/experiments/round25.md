@@ -231,7 +231,7 @@ Branch `r25-pickups` (merged into `r25` at `f2ca1e4`).
   `is_item_target`). The overworld families pointed only at the exit.
 - **Turned on** for `ow-tektite`, `ow-octorok` and `ow-zora` in its own commit (`8584d90`), with no training.
 
-**The drop rule** (`zelda-asm/enemies.md` "Drop tables", asm:Drop_SetUpItem). The checks run in order:
+**The drop rule** (`zelda-asm/docs/enemies.md` "Drop tables", asm:Drop_SetUpItem). The checks run in order:
 
 1. some types never drop;
 2. a fairy if the damage-free streak reads exactly 16;

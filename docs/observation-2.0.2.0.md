@@ -5,7 +5,7 @@ but don't cheat. A player doesn't know what the internal values are for where it
 definitely ok to give hints about behavior that a player could learn. [...] the 'could throw now, with an increasing
 heat of they could throw but didn't' isn't cheating. [...] you will have to justify what we put into the obs
 afterwards."* This is that justification: every new or changed column, what it is, why a player could know it, and the
-game code it rests on (`asm:Name` = the routine in `zelda-asm/src`).
+game code it rests on (`asm:Name` = the routine in `zelda-asm/asm`).
 
 One schema bump for all of it: `OBS_SCHEMA_VERSION` 11, `OLDEST_OBS_SCHEMA` 11 (existing columns change meaning, so
 every 2.0.1.x checkpoint, schema 10, is refused by name: `registry.schema_problem`, `tests/test_registry.py`

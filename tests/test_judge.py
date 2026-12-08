@@ -113,6 +113,22 @@ def test_a_base_filed_in_the_store_is_read_from_there(shared, tmp_path):
     assert n['rate_diff']['diff'] == pytest.approx(0.5) and n['base']['n'] == 2
 
 
+def test_an_old_full_file_reads_as_game_start_filed_or_local(shared, tmp_path):
+    """Outputs from before Dec 2026 name the game start's file ``full``: a filed one and a local one both read as
+    ``game-start``; a new local file is found by its own name."""
+    made = tmp_path / 'made'
+    made.mkdir()
+    _write(made / 'b-full.jsonl', [_won(0, False)])
+    store.file_output(made / 'b-full.jsonl', 'chain', team='b')
+    store.file_output(made / 'b-full.jsonl.meta.json', 'chain-meta', team='b')
+    path, meta = judge.find_files('b', tmp_path / 'nowhere')['game-start']
+    assert path.name == 'b-full.jsonl' and meta.name == 'b-full.jsonl.meta.json'
+    _write(tmp_path / 'o-full.jsonl', [_won(0, True)])
+    _write(tmp_path / 'n-game-start.jsonl', [_won(0, True)])
+    assert list(judge.find_files('o', tmp_path)) == ['game-start']
+    assert judge.find_files('n', tmp_path)['game-start'][0].name == 'n-game-start.jsonl'
+
+
 def _sealed(family, name):
     import torch  # pylint: disable=import-outside-toplevel
     run = store.allocate_run(family, name)

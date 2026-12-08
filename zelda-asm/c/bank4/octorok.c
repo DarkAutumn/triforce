@@ -1,4 +1,4 @@
-/* bank4/octorok.c: src/bank4/octorok.asm as pseudo-C.
+/* bank4/octorok.c: asm/bank4/octorok.asm as pseudo-C.
  *
  * The Octorok (RedOctorok, RedFastOctorok, BlueOctorok, BlueFastOctorok): walk and turn toward the chase
  * target, spit flying rocks, pick the sprite frame for the facing; and the shared tail "draw mirrored,

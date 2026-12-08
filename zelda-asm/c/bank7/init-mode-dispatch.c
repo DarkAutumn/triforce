@@ -1,4 +1,4 @@
-/* bank7/init-mode-dispatch.c: src/bank7/init-mode-dispatch.asm as pseudo-C.
+/* bank7/init-mode-dispatch.c: asm/bank7/init-mode-dispatch.asm as pseudo-C.
  *
  * The init side of the game modes. While IsUpdatingMode is 0 the NMI runs the mode's init every frame; an
  * init may take many frames, stepping GameSubmode, until Mode_BeginUpdate starts the update. The first

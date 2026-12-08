@@ -1,4 +1,4 @@
-//! What the screen is showing, read from RAM (`zelda-asm/mechanics.md` "Game modes"): every game mode and the step
+//! What the screen is showing, read from RAM (`zelda-asm/docs/mechanics.md` "Game modes"): every game mode and the step
 //! it is at, by the mode's init and update jump tables. Only the game's state: what a tool does with it (leave frames
 //! out, place them) is the tool's.
 //!
@@ -19,7 +19,7 @@ use crate::graphics::{ROOM_HEIGHT, ROOM_WIDTH};
 /// This file's source: a cache of anything read through it is keyed by its hash (edit this file, the cache goes).
 pub const SOURCE: &str = include_str!("screen.rs");
 
-/// RAM read here (`zelda-asm/src/Variables.inc`).
+/// RAM read here (`zelda-asm/asm/Variables.inc`).
 mod ram {
     pub const CUR_LEVEL: usize = 0x10;
     pub const IS_UPDATING_MODE: usize = 0x11;

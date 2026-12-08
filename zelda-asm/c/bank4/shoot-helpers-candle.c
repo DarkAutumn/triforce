@@ -1,4 +1,4 @@
-/* bank4/shoot-helpers-candle.c: src/bank4/shoot-helpers-candle.asm as pseudo-C.
+/* bank4/shoot-helpers-candle.c: asm/bank4/shoot-helpers-candle.asm as pseudo-C.
  *
  * How a monster makes a shot or a child object in a free monster slot (at most 4 counted shots at once), and
  * the fade that lights a dark dungeon room when candle fire burns in it. The shooter routines show a carry

@@ -1103,7 +1103,7 @@ def test_steps(root: Path, suites: list[str], extra: list[str]) -> list[Step]:
     commands = {
         'python': ('test python', [python, '-m', 'pytest', '-q', '-n', str(PYTEST_WORKERS), '--dist', 'worksteal',
                                    'tests', *extra]),
-        'asm': ('test asm', [python, '-m', 'pytest', '-q', 'zelda-asm/tests', *extra]),
+        'asm': ('test asm', [python, '-m', 'pytest', '-q', 'zelda-asm/tools', *extra]),
         'check': ('asm check', [python, 'zelda-asm/tools/asm.py', 'check', *extra]),
         'rust': ('test rust', [python, '-m', 'triforce.cargo_tests', '--', *cargo]),
     }

@@ -1,4 +1,4 @@
-/* bank5/scroll-world.c: src/bank5/scroll-world.asm as pseudo-C.
+/* bank5/scroll-world.c: asm/bank5/scroll-world.asm as pseudo-C.
  *
  * One step of the scroll between rooms (mode 7), in the direction Link faces. Vertical: one tile row (8
  * pixels) on the frames whose FrameCounter phase is VScrollStartFrame, every 2nd frame in the OW, every 4th

@@ -1,4 +1,4 @@
-/* bank5/doorway.c: src/bank5/doorway.asm as pseudo-C.
+/* bank5/doorway.c: asm/bank5/doorway.asm as pseudo-C.
  *
  * Dungeon doorways: finding the doorway Link stands at or in, touching its door, locking his input to the
  * doorway's axis, and leaving the room at once through false and bombed walls.

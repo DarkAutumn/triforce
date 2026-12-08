@@ -2,7 +2,7 @@
 
 The owner (Nov 14): "The route to d5 should have already been captured by the other agent, and checked in with d5-9
 routes." (`triforce/draft_routes.yaml` `first-quest`, `docs/routes/first-quest.md`, `docs/routes/overworld.md`,
-`zelda-asm/levels/level-5.md`.) "This is the new round. What we saved to the backlog will be after d5, which is
+`zelda-asm/docs/level-5.md`.) "This is the new round. What we saved to the backlog will be after d5, which is
 incredibly hard. We want d5 completed so we can raise its success rate with the next round's work."
 
 His Dungeon 5 notes (verbatim essentials; §6 says how each is carried and what the models do):
@@ -107,7 +107,7 @@ documents).
   adds a white-sword swing on that frame (A at B+157..164, no direction held: `$20` left) and one more hit when its
   invincibility ends at B+199/200: killed at B+199..243 in 11 of 12 RNG phases, 528-968 frames from entering, 0-4
   hearts lost (median 0.75), almost all to the statues' fireballs. The split comes at **B+152**, not `$98` + `$40`
-  frames after B as `zelda-asm/enemies.md` said (corrected in this round): the shrink runs inside the freeze.
+  frames after B as `zelda-asm/docs/enemies.md` said (corrected in this round): the shrink runs inside the freeze.
 
 ## 2. Action kinds and the conversion proof (1.4.2.0)
 

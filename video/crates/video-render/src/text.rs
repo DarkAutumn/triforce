@@ -1,6 +1,6 @@
 //! Text drawn at any size into a picture (`video/DESIGN.md` "Scenes"): a TrueType font (`fontdue`), or the game's own
 //! font, its 8 x 8 background tiles (asm:Chr_CommonBackgroundPatterns: `$00`-`$09` digits, `$0A`-`$23` A-Z, `$24`
-//! blank, `$28`-`$2F` punctuation; zelda-asm `data/README.md`) scaled up by a whole number, sharp. Each glyph of
+//! blank, `$28`-`$2F` punctuation; zelda-asm `docs/rom-data.md`) scaled up by a whole number, sharp. Each glyph of
 //! each size is drawn once and kept.
 
 use crate::Image;
@@ -40,7 +40,7 @@ impl std::fmt::Debug for Font {
     }
 }
 
-/// The game's character codes, by background tile (zelda-asm `data/README.md`).
+/// The game's character codes, by background tile (zelda-asm `docs/rom-data.md`).
 const GAME_CHARS: &[(u8, char)] = &[
     (0x28, ','),
     (0x29, '!'),
