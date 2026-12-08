@@ -37,3 +37,6 @@ Goriya_Update	x_preserved_by_value	X comes back from Walker_Move, which changes 
 Link_MaskInputInBorder	A	mask
 Link_MaskInputInBorder	Y	bound_index
 Door_TriggerOpen	A	door_dir
+Door_ShiftOpenDoorwayMask	A	door_type
+Door_ShiftOpenDoorwayMask	x_preserved_by_value	TXA / PHA ... PLA / TAX puts the direction index back
+Room_IsDark_Bank5	ret	!Z
