@@ -575,7 +575,7 @@ void Sfx_Play(u8 effect_bit /*A*/);
 void ModeBCave_Init_Sub7_EnterCave(void);  /* clobbers X */
 /* asm:Save_FileBChecksums  bank 1 (RAM) $6D9C. RAM $6D9C-$6DA1 (6 bytes): save file B's checksums, 2 bytes
  * per save slot; not an entry point. */
-void Save_FileBChecksums(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Save_FileBChecksums(void);  /* part of ModeBCave_Init_Sub7_EnterCave: never called */
 /* asm:Room_ResetTileObjInfo  bank 1 (RAM) $6DB7. Forgets the tile object found while laying out the room
  * (type, X, Y = 0). */
 u8   Room_ResetTileObjInfo(void);
@@ -4102,7 +4102,7 @@ u8   RoomFlags_Get(u8 *y_out /*Y*/);
 void Item_DrawRoomItemOnMonster(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject_PopAndReturn  bank 7 $E6E8. Exit of Item_DrawObject when the item is not drawn this
  * frame: drops the saved item id, returns. */
-void Item_DrawObject_PopAndReturn(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawObject_PopAndReturn(void);  /* part of Item_DrawObject: never called */
 /* asm:Item_MoveAndDrawRoomItem  bank 7 $E6EA. Draws the room item if the room has one that is still there,
  * on the slot 1 monster if it carries it. */
 void Item_MoveAndDrawRoomItem(void);  /* clobbers X */

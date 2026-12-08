@@ -128,6 +128,23 @@ def test_a_routine_running_into_a_label_with_its_own_push_owns_that_code():
     assert "void Cave_DrawWares(void);" in h and "void Person_DrawLifeOrMoneyItems(void);" in h
 
 
+def test_a_label_only_passed_over_is_part_of_its_routine():
+    """Dec 8 (AsmC1): Save_FileBChecksums ($6D9C) lies inside ModeBCave_Init_Sub7_EnterCave, after its PHA and
+    before the PLA; nothing calls or jumps to it (its bytes are also save file B's checksums). The proof gave it
+    ModeBCave's 612 played calls, as if passing over its label were a call, and an (A, X, Y) prototype from its
+    opaque bytes. A label no call, jump or table reaches that another routine's flow runs through is part of that
+    routine: `void Save_FileBChecksums(void)`, noted, and no target of the proof."""
+    require_rom()
+    prove = load("prove")
+    prog, _ = prove.analysis()
+    owned = {prog.labels.at[k]: owner for k, owner in prog.owned().items()}
+    assert owned["Save_FileBChecksums"] == "ModeBCave_Init_Sub7_EnterCave"
+    assert owned["Item_DrawObject_PopAndReturn"] == "Item_DrawObject"
+    assert "ModeBCave_Init_Sub7_EnterCave" not in owned and "Save_FileBChecksums" in prove.owned_labels()
+    h = (prove.CDIR / "zelda.h").read_text()
+    assert "void Save_FileBChecksums(void);  /* part of ModeBCave_Init_Sub7_EnterCave: never called */" in h
+
+
 def build_harness(prove, out):
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
