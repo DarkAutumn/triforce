@@ -87,7 +87,7 @@ void Moldorm_Update(u8 segment_index /*X*/)  /* clobbers X */
  */
 void Moldorm_ControlFlight(u8 segment_index /*X*/)
 {
-    switch (Flyer_ObjFlyingState[segment_index]) {
+    switch (TableJump(Flyer_ObjFlyingState[segment_index], Moldorm_ControlFlight_JumpTable)) {
     case FlyerState_SpeedUp:   /* never set for a Moldorm */
     case FlyerState_Decide:
     case FlyerState_Chase:  Moldorm_Chase(segment_index);  break;
