@@ -37,7 +37,7 @@
 
 /* Scratch bytes. */
 #define HpPairType      Tmp[0x00]   /* Obj_ExtractStartHp: the object type */
-#define DroppedItem     Tmp[0x00]   /* Drop_SetUpItem: the item id */
+#define DropItemId      Tmp[0x00]   /* Drop_SetUpItem: the item id */
 #define DropGroup       Tmp[0x01]   /* 0-3 */
 #define ItemToTake      Tmp[0x04]   /* Item_TryTake: the item id */
 #define TakerNumber     Tmp[0x0D]   /* 1-based index into Drop_ItemTakerObjSlots, 4 down to 1 */
@@ -113,7 +113,7 @@ void Drop_SetUpItem(u8 item_index /*X*/)
     }
 
     /* asm:Drop_SetUpItem@LookUpItem */
-    DroppedItem = Drop_ItemTable[(u8)(Drop_GroupRowOffsets[DropGroup] + WorldKillCycle)];
+    DropItemId = Drop_ItemTable[(u8)(Drop_GroupRowOffsets[DropGroup] + WorldKillCycle)];
     bool forced = true;
     u8 forced_item;
     if (WorldKillCount == FairyKillCount)
@@ -124,7 +124,7 @@ void Drop_SetUpItem(u8 item_index /*X*/)
         forced = false;
 
     if (forced) {
-        DroppedItem = forced_item;
+        DropItemId = forced_item;
         HelpDropCount = 0;
         IsHelpDropBomb = 0;
     } else if (Random[item_index] >= Drop_GroupRates[DropGroup]) {
@@ -134,8 +134,8 @@ void Drop_SetUpItem(u8 item_index /*X*/)
 
     /* asm:Drop_SetUpItem@Commit */
     Item_ObjItemLifetime[item_index] = NewItemLifetime;
-    Item_ObjItemId[item_index] = DroppedItem;
-    if (DroppedItem == Item_Fairy)
+    Item_ObjItemId[item_index] = DropItemId;
+    if (DropItemId == Item_Fairy)
         Fairy_Init(item_index);              /* a fairy flies */
 }
 
