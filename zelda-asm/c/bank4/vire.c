@@ -56,7 +56,7 @@ void Vire_Update(u8 vire_index /*X*/)  /* clobbers X */
  */
 u8 Vire_UpdateState(u8 vire_index /*X*/)  /* returns X */
 {
-    switch (ObjState[vire_index]) {
+    switch (TableJump(ObjState[vire_index], Vire_UpdateState_JumpTable)) {
     case VireState_Wander:
         return Vire_State0Wander(vire_index);
     case VireState_Fly:
@@ -117,6 +117,5 @@ void Vire_Draw(u8 vire_index /*X*/)  /* clobbers X */
 {
     Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(VireAnimTime, vire_index);
     u8 frame = ((ObjDir[vire_index] & Dir_Up) >> FacingUpImageShift) + ObjAnimFrame[vire_index];
-    u8 unused_x, unused_y;
-    Anim_DrawObjectMirrored(frame, vire_index, &unused_x, &unused_y);
+    Anim_DrawObjectMirrored(frame, vire_index);
 }
