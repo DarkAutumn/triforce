@@ -623,3 +623,4 @@ Cave_Init	domain	ObjType[1] >= 0x6A && ObjType[1] <= 0x7D && W16(0x6BAF) >= 0x06
 Cave_Init_SetUpTextAndWares	domain	ObjType[1] >= 0x6A && ObjType[1] <= 0x7D	the cave person in slot 1 is type $6A + cave index, $6A-$7D (Cave_Init header; Cave_PersonTextSelectors has 20 entries)
 cave-init-person-text.c	mutant	bank1/cave-init-person-text.c: `#define Selector_TextMask 0x3F`: 0x3F -> 0x3E	equivalent: every Cave_PersonTextSelectors byte has bit 0 clear (text selectors are even)
 cave-init-person-text.c	mutant	bank1/cave-init-person-text.c: `#define Selector_FlagsMask 0xC0`: 0xC0 -> 0xC1	equivalent: every Cave_PersonTextSelectors byte has bit 0 clear (text selectors are even)
+Maze_CheckStep	branch	Maze_CheckStep@Reset+3	always taken: BEQ right after @ResetMazeStep returns A = 0 (Maze_CheckStep@Reset)
