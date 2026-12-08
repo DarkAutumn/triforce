@@ -21,7 +21,8 @@ first agent's ``obs``). Inputs, computed from the observation and the RAM by sma
 - per entity token (observation slot ``i`` is RAM object slot ``i + 1``; the treasure slot and Gleeok's heads from
   the observation alone): ``rel`` the middle-to-middle offset from Link in pixels / 8 (the game's 9-pixel touch test
   is one step), the gaps before it passes per axis, touching / in his row / in his column, the coarse offset / 64;
-  ``ramvel`` the velocity from ObjDir and the q-speed (px / frame) and the game's "harms on touch" rule;
+  ``ramvel`` the velocity from ObjDir and the q-speed (px / frame) and the game's "harms on touch" rule (2.0.3.0:
+  under the clock nothing harms and a monster the clock stops stands);
   ``contact`` the first agent's extrapolation per token (both in straight lines for 32 frames, Link standing or
   walking N S W E: how soon they touch, how close they come); ``wall`` the same stopped at walls (the tile grid:
   Link stops where his lower half meets a tile he cannot walk; walkers stop likewise, shots and fliers do not);
@@ -92,6 +93,9 @@ JOINT = KINDS * DIRS * DURS
 WALKABLE = np.zeros(256, dtype=bool)
 WALKABLE[[0, 3, 4, 5, 6, 11]] = True     # walkable, the four door corridors, stairs (zelda::tiles::TileClass)
 FLIERS = {0x1B, 0x1C, 0x1D, 0x46, 0x2F, 0x42, 0x43, 0x44, 0x45}   # Keese, Gleeok's heads and body, Peahat: no walls
+# Below the shots, the objects the clock does not stop (zelda::contact::CLOCK_PROOF): Patra's children, Gohma,
+# Manhandla, Ganon, Gleeok and a flying head, Patra, the blade traps
+CLOCK_PROOF = [0x25, 0x26, 0x33, 0x34, 0x3C, 0x3E, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A]
 PATCH = 9
 BINS = np.array([0] * 4 + [1] * 4 + [2] * 8 + [3] * 10000)
 
@@ -213,14 +217,17 @@ def token_features(data: Data, lo: int, hi: int) -> dict[str, np.ndarray]:
                            np.clip(gy / 8, 0, 12), np.clip(np.maximum(gx, gy) / 8, 0, 12),
                            (np.abs(ddx) < 9) & (np.abs(ddy) < 9), np.abs(ddy) < 9, np.abs(ddx) < 9,
                            ddx / 64, ddy / 64], axis=-1).astype(np.float32) * pm
-    # RAM velocity and the touch rule (asm:Link_CheckMonsterTouch_NoReset), r36_hit_common.contact_features
+    # RAM velocity and the touch rule (asm:Link_CheckMonsterTouch), r36_hit_common.contact_features. 2.0.3.0: under the
+    # clock (InvClock $66C) nothing harms and a monster it stops has velocity 0 (zelda::contact::frozen)
+    clock = (ram[:, 0x66C] != 0)[:, None]
+    frozen = clock & (rtyp != 0) & (rtyp < 0x53) & ~np.isin(rtyp, CLOCK_PROOF)
     vx = np.zeros((n, 12), dtype=np.float32)
     vy = np.zeros((n, 12), dtype=np.float32)
-    direction, speed = ram[:, 0x98 + slots], ram[:, 0x3BC + slots] / 64.0
+    direction, speed = ram[:, 0x98 + slots], np.where(frozen, 0, ram[:, 0x3BC + slots] / 64.0)
     vx[:, :11] = np.where(direction & 1, speed, 0) - np.where(direction & 2, speed, 0)
     vy[:, :11] = np.where(direction & 4, speed, 0) - np.where(direction & 8, speed, 0)
     state, meta, stun = ram[:, 0xAC + slots], ram[:, 0x405 + slots], ram[:, 0x3D + slots]
-    rule = (rtyp != 0) & (meta == 0) & (stun == 0) & ((rtyp < 0x53) | ((state & 0xF0) == 0x10))
+    rule = ~clock & (rtyp != 0) & (meta == 0) & (stun == 0) & ((rtyp < 0x53) | ((state & 0xF0) == 0x10))
     harmful = ef[..., col['touch_harms']] > 0
     harmful[:, :11] = np.where(backed[:, :11], rule, harmful[:, :11])
     harmful &= present

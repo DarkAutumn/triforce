@@ -295,11 +295,12 @@ def proof(root: Path, out: Path = None):
             args = train.parse_args(['--specialist', task])
             train.validate_args(args)
             registry.use_team(args.team, args.models_dir)
-            probe = train.Where(Path(), Path(), data=train.data_sources(args))
+            loaded = load_specialist(task)
+            probe = train.Where(Path(), Path(), data=train.data_sources(args, loaded))
             if probe.folder('trajectories') is None or probe.folder('trajectories').resolve() != root.resolve():
                 raise SystemExit(f"the training's trajectories are {probe.folder('trajectories')}, not {root}")
-            sources = train.source_lines(args, probe.data)
-            config = train.with_data(load_specialist(task), probe)
+            sources = train.source_lines(args, probe.data, loaded)
+            config = train.with_data(loaded, probe)
             folder = train.curriculum_dir(args, config, probe.folder('trajectories'))
             row = {'route': route, 'family': family, 'task': task, 'trajectories': sources['trajectories'],
                    'folder': folder}

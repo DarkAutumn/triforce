@@ -12,5 +12,7 @@ ram_randomization:
   help_count: [0, 0]
   hp: [0.15, max]
   full_hp: 0.0
+  chain_hp: 0               # the case's hearts and bag, not the refitted table's arrivals (2.0.3.0's draws 0.5)
+  chain_bombs: 0
   room_kill_cycle:
     (3, 0x5b, S): [0, 1]
