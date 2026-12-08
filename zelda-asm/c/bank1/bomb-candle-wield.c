@@ -13,7 +13,6 @@
 
 #define WeaponStateMask     0xF0
 #define BombState_Placed    0x11
-#define BombState_Blast     0x13     /* $13 and up: exploding (or a fire): another bomb may be placed */
 #define BombState_Major     0x10
 #define FireState_Moving    0x21
 #define FireQSpeed          0x20     /* half a pixel a frame */
@@ -60,7 +59,7 @@ void Bomb_Wield(void)  /* clobbers X */
     }
 
     u8 other = slot ^ 1;
-    if (ObjState[other] != 0 && ObjState[other] < BombState_Blast)
+    if (ObjState[other] != 0 && ObjState[other] < BombState_Blast)    /*  and up: exploding, or a fire */
         return;
 
     InvBombs--;
