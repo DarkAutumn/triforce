@@ -118,7 +118,7 @@ stage 2 waits.
 | **ready** | `todo`, no hold, every prerequisite finished | derived |
 | **in progress** | `doing`, no hold, no unanswered failed job (§3) | `start` |
 | **blocked** | `todo` or `doing` with a hold (`block ITEM --reason`), or `doing` with a linked job that failed, died or vanished and is not answered yet (§3) | `block`, or derived from the queue |
-| **done** | `done` | `done ITEM --note` |
+| **done** | `done`; or `doing`, not `--manual`, its jobs since the start all ended and at least one `completed` with exit 0, the rest answered (§3: the owner, Dec 8) | `done ITEM --note`, or the jobs (stored by `settle`) |
 | **cancelled** | `cancelled` | `cancel ITEM --reason` |
 
 "Blocked" always means *something needs a person*: an outside wait (the owner's ruling) or a job that ended badly. An
@@ -128,8 +128,8 @@ truthful record and shows the chain.
 
 Three marks ride on top of the state, never instead of it:
 
-- **results in**: `doing`, at least one job linked since the current start, every such job ended, none an
-  unanswered failure (§3). A person must read the result and check the item off.
+- **results in**: only for an item marked `--manual` (§3): `doing`, at least one job linked since the current start,
+  every such job ended, none an unanswered failure. A person must read the result and check the item off.
 - **out of order**: `doing` or `done` with a prerequisite not finished (started or finished `--anyway`, a dependency
   added after the start, a prerequisite reopened). It names the **root**: the nearest prerequisite that is not
   `done`. An item whose own prerequisites are all `done` but rest on such a root gets the quieter **rests on #44**
@@ -245,17 +245,23 @@ unit's log (`jobqueue.unit_job`, moved there from `job.py`), waiting up to 30 se
 Unresolved after 30 seconds (refused at once, or still starting), the command is refused: "unit tfjob-... has not
 joined the queue; link it with `--job ID` once it has, or queue with `triforce job run --detach --item ITEM`".
 
-**A job's end changes no stored state.** The plan never marks an item done by itself: a finished training is not a
-finished piece of work (it is read, health-checked, compared, P11; 2.0.3.0's Aquamentus shipped a numbered checkpoint
-because the last one hid, M26), and a job's status is not a result (a golden race that runs out of time ends
-`completed` with exit 0). What the queue does change is derived:
+**A job's end checks its item off** (the owner, Dec 8, answering open question 3: "items check themselves off as
+work goes"). An item in progress whose jobs linked since its current start have all ended, at least one `completed`
+with exit 0 and every other one an answered failure (below), and that has no hold, **is done**: shown done (and
+finished) by `derive` at once, from the queue, and stored as `done` by `triforce plan settle` (main's CLI: the
+wrapper of a `--item` job runs it when its job ends, and every write of main's CLI that read the queue settles the
+plan first). The stored event says it was the jobs (`done` with `auto` and the job ids; the note "job #5501
+completed"). Until it is stored, the card says "done by its jobs"; the export renders the stored record only, and
+`export` settles first. An item whose result must be read by a person first (a golden race that runs out of time
+ends `completed`, exit 0) is marked **`--manual`** at `add` or `link`: it is never checked off by its jobs and gets
+the **results in** mark instead, as the first design had for every item. Items with no job are checked off by hand,
+as before.
 
-Only the jobs linked **since the item's current start** count for its marks; jobs of an earlier round (before a
-`stop` or a `reopen-item`) are drawn as history.
+Only the jobs linked **since the item's current start** count, for its marks and for checking it off; jobs of an
+earlier round (before a `stop` or a `reopen-item`) are drawn as history.
 
-- **completed** (exit 0): the item stays in progress. Once every job linked since its start has ended and none is
-  an unanswered failure, it gets the **results in** mark; `triforce plan mine` and the GUI list it under "results
-  in: read and check off". The owner sees "results in" on the card, not "done".
+- **completed** (exit 0): when it is the last of the item's jobs to end, the item is done (above), or, `--manual`,
+  gets the **results in** mark; `triforce plan mine` and the GUI list those under "results in: read and check off".
 - **failed, interrupted, timeout, dead** (any job linked since its start): the item is shown **blocked** ("job
   #5501 failed, exit 1, 2h10m in"). It stays blocked until someone answers that job deliberately: `ack ITEM --job N
   --note "OOM at it412; relaunched as s1b"`, or a link that names it (`plan link ITEM --job M --answers N`, `triforce
@@ -284,6 +290,9 @@ never from the caller's directory, which may be outside any repository or in ano
   with `Popen` (no thread), so the wrapper's turn never waits on it. The wrapper reaps it in its waiting and running
   loops and, before it exits, waits for it (up to 30 seconds), so a job that fails in its first second is still
   linked. Its result goes to the job's log and stderr; if it fails, the line gives the command to link it by hand.
+- After the job's row has its end (the wrapper's last transaction): `triforce plan settle --job ID --agent A`, waited
+  for up to 30 seconds, so the item its job checked off is stored at once (§3, "A job's end checks its item off");
+  a failure is a warning with the command, as for the link.
 - A worktree cut before the run plan merged has no `--item`: link after the job joins, with `plan link ITEM --job ID`
   (the ID from the wrapper's first line, or `triforce job list`).
 
@@ -421,7 +430,7 @@ triforce plan phase remove KEY [--move-items-to P] [--regate [--regate-to-phase 
 Items:
 
 ```
-triforce plan add PHASE "title" --agent A [--key K] [--owner O] [--desc TEXT] [--estimate 3h] [--after ITEM...] [--closing] [--anyway REASON]
+triforce plan add PHASE "title" --agent A [--key K] [--owner O] [--desc TEXT] [--estimate 3h] [--after ITEM...] [--closing] [--manual] [--anyway REASON]
 triforce plan edit ITEM [--title] [--desc] [--key] [--owner O|--no-owner] [--estimate D|--no-estimate] [--closing|--not-closing] --agent A
 triforce plan move ITEM --phase P [--before ITEM] --agent A
 triforce plan start ITEM --agent A [--owner O] [--for OWNER] [--job ID | --unit UNIT] [--anyway REASON]
@@ -433,11 +442,12 @@ triforce plan block ITEM --reason TEXT --agent A
 triforce plan unblock ITEM --agent A [--note TEXT]
 triforce plan depend ITEM --on ITEM... --agent A
 triforce plan undepend ITEM --on ITEM... --agent A --reason TEXT
-triforce plan link ITEM (--job ID | --unit UNIT | --branch B | --commit C | --doc PATH)... [--answers JOB...] --agent A
+triforce plan link ITEM (--job ID | --unit UNIT | --branch B | --commit C | --doc PATH)... [--answers JOB...] [--manual] --agent A
 triforce plan unlink ITEM (--job ID | --branch B | ...) --agent A --reason TEXT
 triforce plan ack ITEM --job ID --note TEXT --agent A
 triforce plan note (ITEM | --phase P | --on-plan) TEXT --agent A      # exactly one target
 triforce plan check-link ITEM --agent A [--answers JOB...]            # what `triforce job run --item` asks first
+triforce plan settle --agent A [--job ID]                             # stores the items their jobs checked off (§3)
 ```
 
 Reading (texts for agents; ASCII bars are allowed here, as in `triforce job list`):
@@ -573,7 +583,8 @@ con = rp.open_readonly()                  # plan.db read-only; raises rp.Unavail
                                           # a schema this code doesn't know ("restart the training GUI from main")
 states = rp.load_shown(con, versions=())  # every active plan, plus the closed ones named (the picker's choice)
 ids = rp.linked_job_ids(states)           # set[int]: the job ids the plans link, removed links included
-rows = rp.read_linked_rows(qcon, ids)     # inside the scan's own queue transaction: {id: row of read_jobs};
+rows = rp.read_linked_rows(qcon, ids)     # inside the scan's own queue transaction: {id: row of read_jobs} of the
+                                          # linked ids and of every running job (for "unplanned");
                                           # None when the queue could not be read this scan
 doc = rp.document(con, states, rows, now) # the dict below
 doc = rp.error_document(message, now)     # the same shape for rp.Unavailable: 'error' set, 'plans' empty
@@ -626,6 +637,8 @@ ITEM = {"id": int, "key": str | None, "title", "description", "phase": str, "pos
         "owner": str | None, "stored": "todo" | "doing" | "done" | "cancelled",
         "state": "planned" | "ready" | "in_progress" | "blocked" | "done" | "cancelled",
         "finished": bool, "closing": bool,
+        "manual": bool,                               # --manual: never checked off by its jobs; "results_in" instead
+        "auto_done": bool,                            # shown done because its jobs completed, not stored yet (settle)
         "hold": {"reason", "by", "ts"} | None,
         "blocked_text": str | None,                   # the hold's reason, or the job's failure, for a blocked item
         "marks": [{"mark": "results_in" | "out_of_order" | "rests_on" | "anyway", "text": str, "root": int | None}],
@@ -757,11 +770,13 @@ on that line, without the icon and indent; the CLI and the GUI's detail pane ren
 >   changed plan, a number); `depend ITEM --on OTHER` when your work needs another item (another agent's fix too);
 >   `block ITEM --reason` the moment you wait on something outside the plan (the owner's ruling) and `unblock` when it
 >   clears; a job of yours that failed shows your item blocked until you answer it: `ack ITEM --job N --note "what
->   you did"`, or link its relaunch with `--answers N`; `done ITEM --note "what came of it"` only once the result is
->   read and checked (a job that completes is *results in*, not done); `add PHASE "title" --after ITEM` for work
->   you discover; `stop ITEM --reason` for work you put aside. Exit 2 is a refusal that says what to run instead;
->   exit 3 means your own identical change was already made (someone else's is exit 2, naming them). Never use
->   `--anyway` without the reason in it; act on another agent's item only on the lead's word, with `--for OWNER`.
+>   you did"`, or link its relaunch with `--answers N`; an item whose linked jobs all complete (exit 0) checks
+>   itself off; `done ITEM --note "what came of it"` for work without a job, and for an item marked `--manual`
+>   (`add ... --manual` or `link ... --manual`: its result must be read first) once you have read it; `add PHASE
+>   "title" --after ITEM` for work you discover; `stop ITEM --reason` for work you put aside. Exit 2 is a refusal
+>   that says what to run instead; exit 3 means your own identical change was already made (someone else's is exit
+>   2, naming them). Never use `--anyway` without the reason in it; act on another agent's item only on the lead's
+>   word, with `--for OWNER`.
 >   The lead owns the phases (add, move, gate, remove), cancels items, exports and backs up at every phase finished
 >   and at landing, and runs `triforce plan migrate` after a merge that changes its schema.
 
@@ -771,8 +786,9 @@ on that line, without the icon and indent; the CLI and the GUI's detail pane ren
 > as numbers or keys (never `#57`): `~/git/triforce/.venv/bin/triforce plan start 57 --agent YOURNAME`. Link each
 > queue job: `triforce job run --item 57 ...` (or `triforce plan link 57 --job ID --agent YOURNAME`). As you go:
 > `note`, `depend` on what you need, `block --reason` when waiting on something outside the plan, `ack` (or relaunch
-> with `--answers N`) a failed job. Finish: `triforce plan done 57 --note "what came of it" --agent YOURNAME` after you
-> have read the result. New work you find: `triforce plan add PHASE "title" --after 57 --agent YOURNAME`, and tell
+> with `--answers N`) a failed job. An item checks itself off when its linked jobs complete; check off by hand what
+> has no job, and `--manual` items after you have read the result: `triforce plan done 57 --note "what came of it"
+> --agent YOURNAME`. New work you find: `triforce plan add PHASE "title" --after 57 --agent YOURNAME`, and tell
 > the lead.
 
 ## 6. The GUI tab and the web view
@@ -1045,6 +1061,9 @@ selected card's and the long pole's lines are the readable ones).
 
 ## Open questions for the owner
 
+The owner's answers (Dec 8): 1. read-only, as designed; 2. a top-level tab, as designed; 3. **changed**: items check
+themselves off as work goes (§3, "A job's end checks its item off"), `--manual` for an item a person must read first.
+
 1. **Edits from the GUI**: read-only now (§6, "Read-only"). Do you want to check items off, add items or set the
    target from the window yourself? It would go through the same checked functions, as the job queue's right click
    does.
@@ -1098,3 +1117,7 @@ were taken.
 | F8 | The main-only guard passed any clone's primary worktree; ownership overrides used `--anyway`, whose mark means order | minor | §4: the database records its writer's root at creation and refuses others (tests need no switch); §5: `--for OWNER` for acting on another's item, no mark; who may hand over with `start --owner` |
 | F9 | `export --check` fails after any state change since the last export | minor | §4: the merge checklist runs it only on merges that carry an export; holds and their reasons are in the block |
 | nits | `done` from todo costs two calls; `unlink` missing from the table; reads through main's CLI too | nit | `done --unstarted`; `unlink` in the table; §4 says agents read with main's CLI |
+
+**The owner's override** (Dec 8, after both reviews): open question 3 answered the other way. Finding 14's single
+"results in" mark stands, but only for items marked `--manual`; every other item linked to jobs is done when they
+complete (§2's table, §3), stored by `triforce plan settle`.

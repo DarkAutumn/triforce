@@ -1481,7 +1481,7 @@ def job_counters(job: dict, now: float, has_plan: bool = False) -> list[dict]:
         complete = total is not None and done >= total
         if has_plan and (complete or not running or now - (report.get('ts') or now) > COUNTER_STALE):
             continue
-        left = (total - done) / rate if total is not None and rate and rate > 0 and not complete else None
+        left = jobqueue.counter_left(report)
         timing = (f"~{jobqueue.short(left)} left" if left is not None else '') if total is not None else (
             f"{jobqueue.short(elapsed)}{estimate}" if running else '')
         counters.append({'name': name, 'label': name if name != unit else '', 'done': done, 'total': total,
