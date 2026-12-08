@@ -11,14 +11,15 @@ comes 2 squares out and 3 along the wall toward where he stood. So where Link st
 the side the hand comes at him from.
 
 **Build.** Each start is one walk: a real arrival at the W door (a 7x0d arrival file of a harvested snapshot, drawn
-as the training draws a harvested start: its hearts, bag and counters kept, the room's own reset rule (the RNG
-redraw, the entry rule) applied), then the env's own MOVE and WAIT actions round the ring to a target spot on one wall
-(the E column `$6D-$AD`, the top row `$30-$C0`, the W column `$6D-$AD`), from either way round, or past it and back,
-so Link arrives facing either way along the wall (every wall alike, each facing alike: a walk ending with the other
-facing is dropped); a random pause now and then (the Bubbles, the hands and the shared timer in other phases).
-Nothing is written into the machine: the hands, the Bubbles, the timer and Link are where the walk left them. A walk
-that leaves the room (a capture, the W door), dies, or takes too long is dropped, and so is an arrival with an out
-hand touching Link (within 16 pixels on both axes), Link held by one or knocked back.
+as the training draws a harvested start: its hearts, bag and counters kept; of the reset's writes only the room's
+own reset rule, the RNG redraw and the entry rule, and the room values a task lists for a harvested start, none for
+7x0d), then the env's own MOVE and WAIT actions round the ring to a target spot on one wall (the E column
+`$6D-$AD`, the top row `$30-$C0`, the W column `$6D-$AD`), from either way round, or past it and back, so Link
+arrives facing either way along the wall (every wall alike, each facing alike: a walk ending with the other facing
+is dropped); a random pause now and then (the Bubbles, the hands and the shared timer in other phases). Nothing is
+written into the machine after the reset: the hands, the Bubbles, the timer and Link are where the walk left them.
+A walk that leaves the room (a capture, the W door), dies, or takes too long is dropped, and so is an arrival with
+an out hand touching Link (within 16 pixels on both axes), Link held by one or knocked back.
 
 **Kept** as T4's phase tracks (`scripts/phase_starts.py`): one point each,
 `<OUT>/wallmaster/d3first_7_0dw_0~phase-flush<WALL><NNN>/0000.state` (the snapshot with its watch) and its
@@ -145,8 +146,10 @@ def acceptable(r: bytes) -> bool:
 
 
 def builder_config(arrivals: Path):
-    """The family's task (`specialists/d3first/wallmaster.yaml`) drawing `arrivals` as its harvested states (as a
-    training draws them), no curriculum."""
+    """The family's task (`specialists/d3first/wallmaster.yaml`) with `arrivals` as its harvested states, no
+    curriculum: an env with a start-state pool (no `explicit_starts`) takes a reset named by one of the folder's
+    files as a harvested start (`StartStatePool::is_harvested`), keeping the hearts, bag and counters the arrival
+    holds; a seed start would write the task's `ram_randomization` draws."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'builder.yaml'
         path.write_text(json.dumps({'extends': task_yaml(f'{FAMILY}@d3first'), 'start_states': ['7_0d*_[0-9]'],
@@ -164,7 +167,7 @@ def build(out: Path, arrivals: Path, per_wall: int, seed: int) -> dict:
     if not files:
         raise SystemExit(f"no 7x0d arrival ({ARRIVALS}) in {arrivals}")
     config = builder_config(arrivals)
-    env = _native.Env(config, strict_actions=False, explicit_starts=True)
+    env = _native.Env(config, strict_actions=False)
     rng = random.Random(seed)
     kept, tried, endings = Counter(), Counter(), Counter()
     facing = Counter()
@@ -208,8 +211,9 @@ def build(out: Path, arrivals: Path, per_wall: int, seed: int) -> dict:
                 'start_state': DOOR, 'success': True, 'phase': 'flush', 'ending': None, 'steps': 1, 'actions': [],
                 'health': hearts(r), 'source': source,
                 'crafted': (f"2.0.4.0 T1 (the owner, Dec 8: hands from every side): Link walked from the real 7x0d "
-                            f"arrival {arrival.name} ({len(actions)} actions, {way}) to the {wall} wall at "
-                            f"({r[LINK_X]:02X},{r[LINK_Y]:02X}) facing {face}; nothing written into the machine "
+                            f"arrival {arrival.name} (a harvested start: the room's reset rule only) "
+                            f"({len(actions)} actions, {way}) to the {wall} wall at ({r[LINK_X]:02X},{r[LINK_Y]:02X}) "
+                            f"facing {face}; nothing written after the reset "
                             f"(scripts/experiments/r44_7x0d_flush_starts.py)")}, indent=1))
             break
         if sum(kept.values()) % 30 == 0:

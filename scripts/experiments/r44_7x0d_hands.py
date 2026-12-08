@@ -33,19 +33,29 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 LEVEL, ROOM = 7, '0x0d'
-OBJ_META, DYING = 0x405, 0x10
+OBJ_META, DYING, TILES = 0x405, 0x10, 0x41F
 WALLMASTER, OBJ_TYPE, OBJ_STATE, OBJ_DIR, OBJ_X, OBJ_Y, OBJ_STEP = 0x27, 0x34F, 0xAC, 0x98, 0x70, 0x84, 0x412
+GAME_MODE, PLAY = 0x12, 5
 FIRE_SLOTS, FIRE = (0x10, 0x11), (0x21, 0x22)
 WALLS = ('W', 'E', 'N', 'S')                        # Wallmaster_ObjStep >> 4
 DIRS = {1: 'E', 2: 'W', 4: 'S', 8: 'N'}
+REACH = 0x40                                        # zelda::hands::REACH
 
 
-def approach(wall: str, dx: int, dy: int) -> str:
-    """The side a hand of ``wall`` comes at Link from, ``(dx, dy)`` from him: along a side wall N or S of him, along
-    the top or bottom wall W or E of him ('' when level with him)."""
-    if wall in ('W', 'E'):
-        return 'S' if dy > 0 else 'N' if dy < 0 else ''
-    return 'E' if dx > 0 else 'W' if dx < 0 else ''
+def side_of(dx: int, dy: int) -> str:
+    """The side something ``(dx, dy)`` pixels from Link is on, by the longer axis ('' on a diagonal or on him):
+    ``zelda::hands::side_of``. A hand coming out is ``$24``/``$32`` along its wall and ``$20`` across: the side it
+    comes at him from."""
+    if abs(dx) > abs(dy):
+        return 'E' if dx > 0 else 'W'
+    if abs(dy) > abs(dx):
+        return 'S' if dy > 0 else 'N'
+    return ''
+
+
+def near_sides(out_hands: list) -> set:
+    """The sides of the out hands (``(wall, dx, dy)``) within ``REACH`` of Link on both axes."""
+    return {side_of(dx, dy) for _, dx, dy in out_hands if abs(dx) <= REACH and abs(dy) <= REACH}
 
 
 def scan_replay(path: str) -> list:
@@ -80,12 +90,14 @@ def scan_replay(path: str) -> list:
             for s in range(1, 0x0C):
                 if not alive(prev, s):
                     continue
-                if alive(ram, s) and prev[OBJ_STATE + s] == 0 and ram[OBJ_STATE + s] == 1:
-                    wall = WALLS[(ram[OBJ_STEP + s] >> 4) & 3]
-                    v['hands'].append({'f': f, 'slot': s, 'wall': wall, 'link': link,
+                # Out of the wall (or back out at once after a trip: one frame in state 0 between, never skipped
+                # here, but its squares crossed back to 0 all the same).
+                if alive(ram, s) and ram[OBJ_STATE + s] == 1 and (prev[OBJ_STATE + s] == 0
+                                                                   or ram[TILES + s] < prev[TILES + s]):
+                    v['hands'].append({'f': f, 'slot': s, 'wall': WALLS[(ram[OBJ_STEP + s] >> 4) & 3], 'link': link,
                                        'at': (ram[OBJ_X + s], ram[OBJ_Y + s]),
-                                       'from': approach(wall, ram[OBJ_X + s] - ram[OBJ_X], ram[OBJ_Y + s] - ram[OBJ_Y])})
-                elif not alive(ram, s) and prev[OBJ_STATE + s] == 1:
+                                       'from': side_of(ram[OBJ_X + s] - ram[OBJ_X], ram[OBJ_Y + s] - ram[OBJ_Y])})
+                elif not alive(ram, s) and prev[OBJ_STATE + s] == 1 and ram[GAME_MODE] == PLAY:
                     v['kills'].append({'f': f, 'slot': s, 'wall': WALLS[(prev[OBJ_STEP + s] >> 4) & 3]})
             for s in FIRE_SLOTS:
                 if (ram[OBJ_STATE + s] in FIRE and prev[OBJ_STATE + s] not in FIRE
@@ -95,7 +107,7 @@ def scan_replay(path: str) -> list:
                                   prev[OBJ_Y + h] - prev[OBJ_Y]) for h in range(1, 0x0C)
                                  if alive(prev, h) and prev[OBJ_STATE + h] == 1]
                     v['fires'].append({'f': f, 'dir': d, 'link': link, 'out': out_hands,
-                                       'toward': any(approach(w, dx, dy) == d for w, dx, dy in out_hands)})
+                                       'toward': d in near_sides(out_hands)})
             prev = ram
         out.append(v)
     return out
@@ -118,17 +130,27 @@ def scan(dest: Path, folders: list, parallel: int):
     print(f"{n} visits in {time.time() - t0:.0f} s", flush=True)
 
 
+def hand_side(h: dict) -> str:
+    """A scanned hand's side, from where it and Link stood as it came out (the rule of this file, whatever scan
+    wrote the line)."""
+    return side_of(h['at'][0] - h['link'][0], h['at'][1] - h['link'][1])
+
+
+def fire_toward(f: dict) -> bool:
+    return f['dir'] in near_sides(f['out'])
+
+
 def tables(path: Path):
     rows = [json.loads(line) for line in open(path, encoding='utf-8')]
-    walls, sides, fires, kills = Counter(), Counter(), Counter(), Counter()
-    pair = Counter()            # (an out hand's approach side, the fire's direction)
-    n_out = n_toward = n_none = 0
-    visits_with = Counter()
+    walls, sides, fires, kills, toward = Counter(), Counter(), Counter(), Counter(), Counter()
+    pair = Counter()            # (a near out hand's side, the fire's direction)
+    n_out = n_none = 0
+    visits_with, covered = Counter(), [0, 0]
     for v in rows:
         for w in {h['wall'] for h in v['hands']}:
             visits_with[w] += 1
         walls.update(h['wall'] for h in v['hands'])
-        sides.update(h['from'] for h in v['hands'])
+        sides.update(hand_side(h) for h in v['hands'])
         fires.update(f['dir'] for f in v['fires'])
         kills.update(k['wall'] for k in v['kills'])
         for f in v['fires']:
@@ -136,17 +158,25 @@ def tables(path: Path):
                 n_none += 1
                 continue
             n_out += 1
-            n_toward += f['toward']
-            for side in {approach(w, dx, dy) for w, dx, dy in f['out']}:
+            if fire_toward(f):
+                toward[f['dir']] += 1
+            for side in near_sides(f['out']):
                 pair[(side, f['dir'])] += 1
+        came = {hand_side(h) for h in v['hands']} - {''}
+        if came:
+            covered[1] += 1
+            covered[0] += came <= {f['dir'] for f in v['fires'] if fire_toward(f)}
     print(f"{len(rows)} visits of 7x0d ({len({v['seed'] for v in rows})} games); outcomes "
           f"{dict(Counter(v['outcome'] for v in rows))}")
     print("hands out by wall:", dict(walls), "; visits with a hand from each wall:", dict(visits_with))
     print("hands by the side they come at Link from:", dict(sides))
     print("hands killed by wall:", dict(kills))
     print("fires by direction:", dict(fires))
-    print(f"fires with a hand out: {n_out}, of them toward an out hand's side: {n_toward}; with none out: {n_none}")
-    print("fires with a hand out, by the hand's side (rows) and the fire's direction (columns N S W E):")
+    print(f"fires with a hand out: {n_out}, of them toward a near hand's side: {sum(toward.values())} "
+          f"({dict(toward)}); with none out: {n_none}")
+    print(f"visits a hand came out in: {covered[1]}, of them with a fire toward every side one came from: "
+          f"{covered[0]}")
+    print("fires with a hand near, by its side (rows) and the fire's direction (columns N S W E):")
     for side in 'NSWE':
         print(f"  from {side}: " + "  ".join(f"{pair[(side, d)]:5d}" for d in 'NSWE'))
 
@@ -154,37 +184,43 @@ def tables(path: Path):
 def scanned_fields(v: dict) -> dict:
     """A scanned visit as the record's ``hand_*`` fields (``crates/zelda/src/hands.rs`` HandStats)."""
     out = {}
-    for group, key, events in (('out', 'wall', v['hands']), ('from', 'from', v['hands']),
-                               ('killed', 'wall', v['kills']), ('fires', 'dir', v['fires'])):
-        counts = Counter(e[key] for e in events)
+    toward = [f for f in v['fires'] if fire_toward(f)]
+    for group, events in (('out', [h['wall'] for h in v['hands']]), ('from', [hand_side(h) for h in v['hands']]),
+                          ('killed', [k['wall'] for k in v['kills']]), ('fires', [f['dir'] for f in v['fires']]),
+                          ('toward', [f['dir'] for f in toward])):
+        counts = Counter(events)
         out.update({f'hand_{group}_{side.lower()}': counts[side] for side in 'NSWE'})
     out['hand_fires_hand_out'] = sum(1 for f in v['fires'] if f['out'])
-    out['hand_fires_toward'] = sum(1 for f in v['fires'] if f['toward'])
     return out
 
 
-def verify(eval_json: Path, replays: Path, parallel: int):
-    """The env's per-step counters (an evaluation's visits) against the frame-by-frame scan of its replays: every
-    episode's first 7x0d visit, field by field."""
-    records = json.loads(eval_json.read_text())['records']
+def verify(records_path: Path, replays: Path, parallel: int):
+    """The env's per-step counters against the frame-by-frame scan of the same games' replays, field by field: an
+    evaluation's json (each episode's first 7x0d visit; its replays `<seed>-<ending>.tfreplay`) or a chain's jsonl
+    (each run's 7x0d room records, matched with the replay's VISIT windows in order)."""
+    if records_path.suffix == '.jsonl':
+        runs = [json.loads(line) for line in open(records_path, encoding='utf-8')]
+        visits = {int(r['seed']): [v for v in r.get('rooms') or () if (v['level'], v['room'], v.get('in_cave'))
+                                   == (LEVEL, ROOM, False) and v.get('outcome') != 'milestone'] for r in runs}
+    else:
+        records = json.loads(records_path.read_text())['records']
+        visits = {int(r['seed']): [v for v in r.get('visits') or () if (v['level'], v['room']) == (LEVEL, 0x0D)][:1]
+                  for r in records}
     files = {int(p.name.split('-')[0].split('#')[-1]): str(p) for p in replays.glob('*.tfreplay')}
+    files = {seed: path for seed, path in files.items() if visits.get(seed)}
     with ProcessPoolExecutor(parallel) as pool:
         scanned = dict(zip(files, pool.map(scan_replay, files.values())))
     totals, diffs, n = Counter(), Counter(), 0
-    for record in records:
-        visit = next((v for v in record.get('visits') or () if (v['level'], v['room']) == (7, 0x0D)), None)
-        seed = int(record['seed'])
-        if visit is None or not scanned.get(seed):
-            continue
-        n += 1
-        truth = scanned_fields(scanned[seed][0])
-        for name, value in truth.items():
-            totals[name] += value
-            if visit.get(name) != value:
-                diffs[name] += 1
-                print(f"  seed {seed}: {name} env {visit.get(name)} scan {value}", flush=True)
-    print(f"{n} episodes compared; scanned totals {dict(totals)}")
-    print(f"fields that differ (episodes): {dict(diffs) or 'none'}")
+    for seed, scans in sorted(scanned.items()):
+        for k, (visit, scan_visit) in enumerate(zip(visits[seed], scans)):
+            n += 1
+            for name, value in scanned_fields(scan_visit).items():
+                totals[name] += value
+                if visit.get(name) != value:
+                    diffs[name] += 1
+                    print(f"  seed {seed} visit {k + 1}: {name} env {visit.get(name)} scan {value}", flush=True)
+    print(f"{n} visits compared; scanned totals {dict(totals)}")
+    print(f"fields that differ (visits): {dict(diffs) or 'none'}")
 
 
 def main():

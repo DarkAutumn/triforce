@@ -3103,17 +3103,20 @@ file; the tools write it themselves, nobody runs anything for it.
   7x0d: "link always shoots fire south, even when he's been knocked into a position that means the wallmasters are
   coming from the east"; additive, nothing a network sees or a reward pays): a chain record's and an evaluation
   visit's `hand_<field>`, per step from the step's two RAM images, only inside one room and while a Wallmaster lives
-  there: `out_{n,s,w,e}`, hands come out (ObjState 0 -> 1, asm:Wallmaster_Update) by the wall their trip names
-  (`Wallmaster_ObjStep` `$412` bits 4-5: left, right, top, bottom; asm:Wallmaster_CalcStartPosition);
-  `from_{n,s,w,e}`, by the side they come at Link from (a side wall's hand runs along it, N or S of him; a top or
-  bottom wall's W or E); `killed_{n,s,w,e}`, hands out that died (ObjMetastate `$10` and up) by wall;
+  there: `out_{n,s,w,e}`, hands come out (ObjState 0 -> 1, asm:Wallmaster_Update; or a trip begun again inside the
+  step, `Wallmaster_ObjTilesCrossed` `$41F` back to 0) by the wall their trip names (`Wallmaster_ObjStep` `$412`
+  bits 4-5: left, right, top, bottom; asm:Wallmaster_CalcStartPosition); `from_{n,s,w,e}`, by the side they come at
+  Link from (`hands::side_of`, the longer axis of the hand's offset from him: a hand comes out `$24`/`$32` along its
+  wall and `$20` across, so a side wall's comes N or S of him, a top or bottom wall's W or E); `killed_{n,s,w,e}`,
+  hands out that died (ObjMetastate `$10` and up, or gone) by wall, on a step ending in play (not Link's death);
   `fires_{n,s,w,e}`, new fires (slot `$10`/`$11` taking ObjState `$21` or `$22`, asm:Candle_Wield) by their ObjDir;
-  `fires_hand_out` and `fires_toward`, those made with a hand out and those toward the side one of them comes at him
-  from (positions as the step began). `run_stats` `hands` by room: the sums, the visits with a hand from each wall, the
-  share of fires toward an out hand's side, and the per-visit check (of the visits a hand came at Link in, those where
-  he fired toward every side one came from); `runs.hand_fires_toward` is paired by `compare`.
-  `scripts/experiments/r44_7x0d_hands.py` reads the same rules from replays frame by frame (`scan`) and holds the
-  env's counters to them (`verify`).
+  `fires_hand_out`, those made with a hand out, and `toward_{n,s,w,e}`, by direction those toward the side an out
+  hand within `hands::REACH` (`$40` pixels on both axes) stood on (positions as the step began). `run_stats`
+  `hands` by room: the sums, the visits with a hand from each wall, the share of fires toward a near hand's side, and
+  the per-visit check (of the visits a hand came out in, those with a fire toward a near hand on every side one came
+  at Link from); `runs.hand_toward_share` is paired by `compare`. `scripts/experiments/r44_7x0d_hands.py` reads the
+  same rules from replays frame by frame (`scan`) and holds the env's counters to them (`verify`, an evaluation's
+  json or a chain's jsonl with their replays).
 
 ## State files (`crates/zcore/src/state_file.rs`, `crates/zelda/src/state_file.rs`)
 

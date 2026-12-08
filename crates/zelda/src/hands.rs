@@ -1,22 +1,26 @@
 //! Wallmaster hands against Link's fire, per room visit (2.0.4.0, T1; the owner, Dec 8, on 2.0.3.0's 7:0x0d: "link
 //! always shoots fire south, even when he's been knocked into a position that means the wallmasters are coming from
 //! the east instead of the south"): which walls the hands came out of and which side they came at Link from, which
-//! way Link's fires went, and whether a fire went toward a hand. The chain record's `hand_<field>` and an evaluation visit's (`run_stats`, "Wallmaster hands").
+//! way Link's fires went, and which side's hands a fire went toward. The chain record's `hand_<field>` and an
+//! evaluation visit's (`run_stats` `hands`).
 //!
 //! The game's rules (zelda-asm `c/bank4/wallmaster.c`, `c/bank1/bomb-candle-wield.c`):
 //! - a hand comes out when its ObjState goes 0 -> 1 (asm:Wallmaster_Update), inside the wall Link stands flush
 //!   with; its trip (`Wallmaster_ObjStep`, `$412` + slot) is a row of 8 steps whose row says the wall: `$00-$0F` the
 //!   left wall, `$10-$1F` the right, `$20-$2F` the top, `$30-$3F` the bottom (asm:Wallmaster_CalcStartPosition:
-//!   `Steps_TopBottomWalls` `$20`, `Steps_FarWall` `$10`, `Steps_OtherWay` `$08`, at most 7 steps on). It comes 2
-//!   squares out of the wall onto Link's line, then 3 along the wall toward where Link stood: a hand of the W wall
-//!   reaches Link along the W wall, from N or S of him;
+//!   `Steps_TopBottomWalls` `$20`, `Steps_FarWall` `$10`, `Steps_OtherWay` `$08`, at most 7 steps on). It starts
+//!   `$24` or `$32` pixels along the wall from Link and `$20` across (inside the wall), comes 2 squares out onto his
+//!   line, then 3 along the wall toward where he stood: a hand of the W wall comes at Link along the W wall, from N
+//!   or S of him. A trip that ends without Link sets ObjState 0, and the next frame the hand comes out again if Link
+//!   stands flush and the shared timer has run out: inside one step that is a trip restarted
+//!   (`Wallmaster_ObjTilesCrossed`, `$41F` + slot, back to 0) with ObjState 1 at both ends;
 //! - a fire is slot `$10` or `$11` taking ObjState `$21` (moving) or `$22` (burning) (asm:Candle_Wield), its
 //!   direction its ObjDir (Link's facing);
 //! - a hand that dies takes ObjMetastate `$10` and up (the death's sparkle) and then stops being ObjType `$27` (a
 //!   drop or nothing); one that ends its trip without Link goes back to state 0, alive.
 //!
 //! A step is counted only inside one room (a capture's carry, a room change, counts nothing), and only while a
-//! Wallmaster is in the room.
+//! Wallmaster is in the room; a hand is counted killed only on a step that ends in play (not Link's death).
 
 use crate::change::Change;
 use crate::enums::{Direction, enemy};
@@ -29,6 +33,11 @@ const OBJ_X: usize = 0x70;
 const OBJ_Y: usize = 0x84;
 /// `Wallmaster_ObjStep`: the index of the hand's step in its trip table (asm:Wallmaster_StepsLeft).
 const WALLMASTER_STEP: usize = 0x412;
+/// `Wallmaster_ObjTilesCrossed`: squares of its trip crossed, 0 when it comes out.
+const TILES_CROSSED: usize = 0x41F;
+/// GameMode, and its value in play.
+const GAME_MODE: usize = 0x12;
+const PLAY: u8 = 5;
 /// ObjMetastate: `$10` and up, the monster is dying (the death's sparkle; `game::wallmaster_to_come`).
 const OBJ_METASTATE: usize = 0x405;
 const DYING: u8 = 0x10;
@@ -38,6 +47,9 @@ const MONSTERS: std::ops::RangeInclusive<usize> = 0x01..=0x0B;
 const FIRE_SLOTS: [usize; 2] = [0x10, 0x11];
 const FIRE_MOVING: u8 = 0x21;
 const FIRE_STANDING: u8 = 0x22;
+/// How far (pixels, on each axis) an out hand may be from Link for a fire to go toward it: the farthest a hand
+/// starts from him (`$32` along the wall, `$20` across) and a square more.
+pub const REACH: i32 = 0x40;
 
 /// The wall a hand's trip step comes out of (`Wallmaster_ObjStep` bits 4-5).
 pub fn hand_wall(step: u8) -> Direction {
@@ -49,28 +61,40 @@ pub fn hand_wall(step: u8) -> Direction {
     }
 }
 
-/// The side a hand of `wall` comes at Link from, standing `(dx, dy)` pixels from him: a hand of a side wall comes
-/// along it from N or S of him, one of the top or bottom wall from W or E of him (its trip's 3 squares along the
-/// wall run toward where he stood); `Direction::None` level with him.
-pub fn approach(wall: Direction, dx: i32, dy: i32) -> Direction {
-    let (along, more, less) = match wall {
-        Direction::W | Direction::E => (dy, Direction::S, Direction::N),
-        _ => (dx, Direction::E, Direction::W),
-    };
-    match along.signum() {
-        1 => more,
-        -1 => less,
+/// The side something `(dx, dy)` pixels from Link is on, by the longer axis (`Direction::None` on a diagonal or on
+/// him). A hand coming out is `$24`/`$32` along its wall from Link and `$20` across: the side it comes at him from
+/// along the wall.
+pub fn side_of(dx: i32, dy: i32) -> Direction {
+    match (dx.abs().cmp(&dy.abs()), dx.signum(), dy.signum()) {
+        (std::cmp::Ordering::Greater, 1, _) => Direction::E,
+        (std::cmp::Ordering::Greater, _, _) => Direction::W,
+        (std::cmp::Ordering::Less, _, 1) => Direction::S,
+        (std::cmp::Ordering::Less, _, _) => Direction::N,
         _ => Direction::None,
     }
 }
 
-/// Slot `s`'s coordinate at `axis` (`OBJ_X`, `OBJ_Y`) less Link's.
-fn offset(ram: &[u8], s: usize, axis: usize) -> i32 {
-    i32::from(ram[axis + s]) - i32::from(ram[axis])
+/// Slot `s`'s offset from Link (pixels).
+fn offset(ram: &[u8], s: usize) -> (i32, i32) {
+    (i32::from(ram[OBJ_X + s]) - i32::from(ram[OBJ_X]), i32::from(ram[OBJ_Y + s]) - i32::from(ram[OBJ_Y]))
 }
 
 fn is_fire(state: u8) -> bool {
     matches!(state, FIRE_MOVING | FIRE_STANDING)
+}
+
+fn alive(ram: &[u8], s: usize) -> bool {
+    ram[OBJ_TYPE + s] == enemy::WALLMASTER && ram[OBJ_METASTATE + s] < DYING
+}
+
+fn side_bit(d: Direction) -> u8 {
+    match d {
+        Direction::N => 1,
+        Direction::S => 2,
+        Direction::W => 4,
+        Direction::E => 8,
+        _ => 0,
+    }
 }
 
 /// Counts by side, N, S, W, E.
@@ -106,45 +130,51 @@ impl AddAssign for Sides {
 /// The visit's hands and fires ([`HandStats::update`] per step).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandStats {
-    /// Hands that came out, by the wall they came out of, and by the side they came at Link from ([`approach`],
-    /// from where he stood then).
+    /// Hands that came out (a trip begun), by the wall they came out of, and by the side they came at Link from
+    /// ([`side_of`], from where he stood then).
     pub out: Sides,
     pub from: Sides,
     /// Hands killed, by the wall they came out of.
     pub killed: Sides,
     /// Fires made while a Wallmaster was in the room, by direction.
     pub fires: Sides,
-    /// Of those fires, the ones made while a hand was out, and the ones toward the side an out hand comes at Link
-    /// from ([`approach`], where Link and the hands stood when the step began).
+    /// Of those fires, the ones made while a hand was out, and by direction the ones toward the side an out hand
+    /// within [`REACH`] of Link stood on ([`side_of`], where Link and the hands stood when the step began).
     pub fires_hand_out: u32,
-    pub fires_toward: u32,
+    pub toward: Sides,
 }
 
 impl HandStats {
     /// Counts one step.
     pub fn update(&mut self, change: &Change) {
         let (prev, curr) = (change.previous.ram(), change.state.ram());
-        if change.previous.full_location() != change.state.full_location()
-            || !MONSTERS.clone().any(|s| prev[OBJ_TYPE + s] == enemy::WALLMASTER && prev[OBJ_METASTATE + s] < DYING)
+        if change.previous.full_location() != change.state.full_location() || !MONSTERS.clone().any(|s| alive(prev, s))
         {
             return;
         }
-        let mut out_hands = Vec::new();
-        let alive = |ram: &[u8], s: usize| ram[OBJ_TYPE + s] == enemy::WALLMASTER && ram[OBJ_METASTATE + s] < DYING;
+        let (mut any_out, mut near) = (false, 0u8);
         for s in MONSTERS {
             if !alive(prev, s) {
                 continue;
             }
-            let wall = hand_wall(prev[WALLMASTER_STEP + s]);
-            if prev[OBJ_STATE + s] == 1 {
-                if !alive(curr, s) {
-                    self.killed.add(wall);
+            let was_out = prev[OBJ_STATE + s] == 1;
+            if was_out {
+                any_out = true;
+                let (dx, dy) = offset(prev, s);
+                if dx.abs() <= REACH && dy.abs() <= REACH {
+                    near |= side_bit(side_of(dx, dy));
                 }
-                out_hands.push(approach(wall, offset(prev, s, OBJ_X), offset(prev, s, OBJ_Y)));
-            } else if prev[OBJ_STATE + s] == 0 && alive(curr, s) && curr[OBJ_STATE + s] == 1 {
-                let wall = hand_wall(curr[WALLMASTER_STEP + s]);
-                self.out.add(wall);
-                self.from.add(approach(wall, offset(curr, s, OBJ_X), offset(curr, s, OBJ_Y)));
+                if !alive(curr, s) && curr[GAME_MODE] == PLAY {
+                    self.killed.add(hand_wall(prev[WALLMASTER_STEP + s]));
+                }
+            }
+            let came_out = alive(curr, s)
+                && curr[OBJ_STATE + s] == 1
+                && (!was_out || curr[TILES_CROSSED + s] < prev[TILES_CROSSED + s]);
+            if came_out {
+                self.out.add(hand_wall(curr[WALLMASTER_STEP + s]));
+                let (dx, dy) = offset(curr, s);
+                self.from.add(side_of(dx, dy));
             }
         }
         for s in FIRE_SLOTS {
@@ -153,17 +183,19 @@ impl HandStats {
             }
             let dir = Direction::from_ram_value(curr[OBJ_DIR + s]);
             self.fires.add(dir);
-            if !out_hands.is_empty() {
+            if any_out {
                 self.fires_hand_out += 1;
-                self.fires_toward += u32::from(out_hands.contains(&dir));
+                if near & side_bit(dir) != 0 {
+                    self.toward.add(dir);
+                }
             }
         }
     }
 
     /// `{out_n, out_s, out_w, out_e, from_n, from_s, from_w, from_e, killed_n, killed_s, killed_w, killed_e,
-    /// fires_n, fires_s, fires_w, fires_e, fires_hand_out, fires_toward}`.
-    pub fn fields(&self) -> [(&'static str, u32); 18] {
-        let (o, a, k, f) = (self.out, self.from, self.killed, self.fires);
+    /// fires_n, fires_s, fires_w, fires_e, fires_hand_out, toward_n, toward_s, toward_w, toward_e}`.
+    pub fn fields(&self) -> [(&'static str, u32); 21] {
+        let (o, a, k, f, t) = (self.out, self.from, self.killed, self.fires, self.toward);
         [
             ("out_n", o.n),
             ("out_s", o.s),
@@ -182,7 +214,10 @@ impl HandStats {
             ("fires_w", f.w),
             ("fires_e", f.e),
             ("fires_hand_out", self.fires_hand_out),
-            ("fires_toward", self.fires_toward),
+            ("toward_n", t.n),
+            ("toward_s", t.s),
+            ("toward_w", t.w),
+            ("toward_e", t.e),
         ]
     }
 }
@@ -194,7 +229,7 @@ impl AddAssign for HandStats {
         self.killed += o.killed;
         self.fires += o.fires;
         self.fires_hand_out += o.fires_hand_out;
-        self.fires_toward += o.fires_toward;
+        self.toward += o.toward;
     }
 }
 
@@ -225,9 +260,10 @@ mod tests {
         r
     }
 
-    /// Slot `s`'s hand out on its trip `step` (its row the wall) at (x, y).
-    fn out(r: &mut [u8; RAM_SIZE], s: usize, step: u8, x: u8, y: u8) {
-        (r[OBJ_STATE + s], r[WALLMASTER_STEP + s], r[OBJ_X + s], r[OBJ_Y + s]) = (1, step, x, y);
+    /// Slot `s`'s hand out on its trip `step` (its row the wall) at (x, y), `tiles` squares crossed.
+    fn out(r: &mut [u8; RAM_SIZE], s: usize, step: u8, tiles: u8, x: u8, y: u8) {
+        (r[OBJ_STATE + s], r[WALLMASTER_STEP + s], r[TILES_CROSSED + s], r[OBJ_X + s], r[OBJ_Y + s]) =
+            (1, step, tiles, x, y);
     }
 
     fn fire(r: &mut [u8; RAM_SIZE], slot: usize, dir: Direction) {
@@ -269,14 +305,17 @@ mod tests {
         }
     }
 
-    /// A side wall's hand comes along it from N or S of Link, a top or bottom wall's from W or E.
+    /// A hand coming out is `$24`/`$32` along its wall from Link and `$20` across: the longer axis is along the wall,
+    /// the side it comes at him from. Out of a wall, the longer axis says where it stands.
     #[test]
     fn a_hand_comes_along_its_wall() {
-        assert_eq!(approach(Direction::W, -0x20, 0x24), Direction::S);
-        assert_eq!(approach(Direction::E, 0x20, -0x32), Direction::N);
-        assert_eq!(approach(Direction::N, 0x32, -0x20), Direction::E);
-        assert_eq!(approach(Direction::S, -0x24, 0x20), Direction::W);
-        assert_eq!(approach(Direction::W, 0, 0), Direction::None);
+        assert_eq!(side_of(-0x20, 0x24), Direction::S);
+        assert_eq!(side_of(0x20, -0x32), Direction::N);
+        assert_eq!(side_of(0x32, -0x20), Direction::E);
+        assert_eq!(side_of(-0x24, 0x20), Direction::W);
+        assert_eq!(side_of(-0x10, 0), Direction::W);
+        assert_eq!(side_of(0, 0), Direction::None);
+        assert_eq!(side_of(0x10, 0x10), Direction::None);
     }
 
     /// 2.0.3.0's line in 7x0d: Link at the W wall below the door, a hand of the W wall coming up it from the S, the
@@ -285,7 +324,7 @@ mod tests {
     fn hands_and_fires_are_counted_by_wall_side_and_direction() {
         let still = room(0x20, 0x8E);
         let mut emerged = still;
-        out(&mut emerged, 8, 0x00, 0x00, 0xB2);
+        out(&mut emerged, 8, 0x00, 0, 0x00, 0xB2);
         let mut s = HandStats::default();
         s.update(&step(&still, &emerged, "WAIT 8"));
         assert_eq!((s.out, s.from), (Sides { w: 1, ..Sides::default() }, Sides { s: 1, ..Sides::default() }));
@@ -300,7 +339,7 @@ mod tests {
         burning[OBJ_STATE + 0x10] = FIRE_STANDING;
         s.update(&step(&north, &burning, "WAIT 8"));
         assert_eq!(s.fires, Sides { s: 1, n: 1, ..Sides::default() });
-        assert_eq!((s.fires_hand_out, s.fires_toward), (2, 1));
+        assert_eq!((s.fires_hand_out, s.toward), (2, Sides { s: 1, ..Sides::default() }));
         // The hand dies (the death's sparkle): killed, by its wall.
         let mut dying = burning;
         dying[OBJ_METASTATE + 8] = DYING;
@@ -324,12 +363,58 @@ mod tests {
         assert_eq!(s, before);
     }
 
+    /// A fire goes toward a hand only on the side it stands on and near Link: a W wall's hand at the far end of the
+    /// room, a little below Link's row, is no hand a fire S from the E column goes toward; one a square W of him on his
+    /// row is one a fire W goes toward (not along its wall, N or S).
+    #[test]
+    fn a_fire_goes_toward_a_near_hand_on_its_side() {
+        let mut far = room(0xD0, 0x8D);
+        out(&mut far, 4, 0x06, 6, 0x20, 0x90);
+        let mut fired = far;
+        fire(&mut fired, 0x10, Direction::S);
+        let mut s = HandStats::default();
+        s.update(&step(&far, &fired, "CANDLE S"));
+        assert_eq!((s.fires_hand_out, s.toward), (1, Sides::default()));
+        let mut level = room(0x30, 0x8D);
+        out(&mut level, 4, 0x02, 2, 0x20, 0x8D);
+        let mut west = level;
+        fire(&mut west, 0x10, Direction::W);
+        s.update(&step(&level, &west, "CANDLE W"));
+        assert_eq!(s.toward, Sides { w: 1, ..Sides::default() });
+    }
+
+    /// A trip that ends without Link and starts again inside one step (ObjState 1 at both ends, its squares crossed
+    /// back to 0) is a hand come out; one going on is not. A hand gone (ObjType no longer `$27`, no sparkle seen) is
+    /// killed; slots cleared by Link's death are not.
+    #[test]
+    fn a_trip_begun_again_and_a_kill_by_type() {
+        let mut ending = room(0x20, 0x8D);
+        out(&mut ending, 6, 0x06, 6, 0x00, 0xB0);
+        let mut again = room(0x20, 0x8D);
+        out(&mut again, 6, 0x08, 0, 0x00, 0x69);
+        let mut on = ending;
+        on[OBJ_Y + 6] = 0xB4;
+        let mut s = HandStats::default();
+        s.update(&step(&ending, &on, "WAIT 8"));
+        assert_eq!(s.out, Sides::default());
+        s.update(&step(&ending, &again, "WAIT 8"));
+        assert_eq!((s.out, s.from), (Sides { w: 1, ..Sides::default() }, Sides { n: 1, ..Sides::default() }));
+        let mut gone = ending;
+        gone[OBJ_TYPE + 6] = 0x60;
+        s.update(&step(&ending, &gone, "WAIT 8"));
+        assert_eq!(s.killed, Sides { w: 1, ..Sides::default() });
+        let mut died = gone;
+        died[GAME_MODE] = 0x11;
+        s.update(&step(&ending, &died, "WAIT 8"));
+        assert_eq!(s.killed, Sides { w: 1, ..Sides::default() });
+    }
+
     /// A step that changes rooms (a capture's carry to the level's start, a door) counts nothing.
     #[test]
     fn a_room_change_counts_nothing() {
         let still = room(0xD0, 0x8D);
         let mut carried = still;
-        out(&mut carried, 5, 0x10, 0xF0, 0x6B);
+        out(&mut carried, 5, 0x10, 0, 0xF0, 0x6B);
         carried[Var::Location.addr() as usize] = 0x79;
         let mut s = HandStats::default();
         s.update(&step(&still, &carried, "WAIT 8"));
@@ -339,15 +424,16 @@ mod tests {
     /// An evaluation visit sums its steps.
     #[test]
     fn stats_add_up() {
-        let mut a = HandStats { fires_hand_out: 2, fires_toward: 1, ..HandStats::default() };
+        let mut a = HandStats { fires_hand_out: 2, ..HandStats::default() };
         a.out.e = 1;
+        a.toward.n = 1;
         let mut b = HandStats { fires_hand_out: 1, ..HandStats::default() };
         b.out.e = 2;
         b.killed.n = 1;
         a += b;
-        assert_eq!((a.out.e, a.killed.n, a.fires_hand_out, a.fires_toward), (3, 1, 3, 1));
+        assert_eq!((a.out.e, a.killed.n, a.fires_hand_out, a.toward.n), (3, 1, 3, 1));
         let names: Vec<_> = a.fields().iter().map(|&(n, _)| n).collect();
-        assert_eq!(names.len(), 18);
+        assert_eq!(names.len(), 21);
         assert_eq!(a.fields()[3], ("out_e", 3));
     }
 }

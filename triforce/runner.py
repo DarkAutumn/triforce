@@ -386,7 +386,8 @@ class RoomRecord:
     wall_bomb_open_frame: Optional[int] = None
     # 2.0.4.0 T1 (None/absent in older records; crates/zelda/src/hands.rs HandStats): Wallmaster hands that came out,
     # by the wall (out_*) and by the side they came at Link from (from_*), hands killed by wall, fires made while a
-    # Wallmaster was in the room by direction, those made while a hand was out and those toward an out hand's side.
+    # Wallmaster was in the room by direction, those made while a hand was out, and by direction those toward the side
+    # a near out hand stood on (toward_*).
     hand_out_n: Optional[int] = None
     hand_out_s: Optional[int] = None
     hand_out_w: Optional[int] = None
@@ -404,7 +405,10 @@ class RoomRecord:
     hand_fires_w: Optional[int] = None
     hand_fires_e: Optional[int] = None
     hand_fires_hand_out: Optional[int] = None
-    hand_fires_toward: Optional[int] = None
+    hand_toward_n: Optional[int] = None
+    hand_toward_s: Optional[int] = None
+    hand_toward_w: Optional[int] = None
+    hand_toward_e: Optional[int] = None
     # Decisions taken in the visit (crates/zelda/src/decisions.rs, triforce/variety.py): n, low1/low5 (chosen with
     # probability under 1%/5% under the policy), low1_hit/low5_hit/low1_death/low5_death (followed by a hit or death
     # within 4 decisions), surprisal, act_entropy, actions (hex, two digits per decision), health ([decisions,
