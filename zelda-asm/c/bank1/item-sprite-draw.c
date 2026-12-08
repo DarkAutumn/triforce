@@ -45,20 +45,19 @@ void Anim_WriteStaticItemSpritesWithAttributes(u8 attrs /*A*/, u8 obj_index /*X*
     Anim_SetSpriteDescriptorAttributes(attrs);
     FlipH = false;
     ItemFrame = 0;
-    u8 sprites;
-    Anim_WriteItemSprites(obj_index, item_slot, &obj_index, &sprites);   /* falls in */
+    Anim_WriteItemSprites(obj_index, item_slot);   /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
  * Anim_WriteItemSprites  bank 1 (RAM) $7915                                    asm:Anim_WriteItemSprites
  * Draws an item frame in the next rolling sprite records.
  */
-void Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/, u8 *obj_out /*X*/, u8 *sprites /*Y*/)
+u8 Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/)  /* returns X */
 {
     IsDrawnItemNarrow = false;
     LeftSpriteOffset = Sprite_RollingOffsets[RollingSpriteIndex];
     RightSpriteOffset = Sprite_RollingOffsets[RollingSpriteIndex + 1];
-    Anim_WriteSpecificItemSprites(obj_index, item_slot, obj_out, sprites);   /* falls in */
+    return Anim_WriteSpecificItemSprites(obj_index, item_slot);   /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -68,7 +67,7 @@ void Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/, u8 *obj_out /
  * One sprite: SpriteX + NarrowItemOffset unless LeftAlignHalfWidthObj (Link lifting an item), and
  * IsDrawnItemNarrow + 1 (not cleared here). Link's lifting pose is drawn through here into his own records.
  */
-void Anim_WriteSpecificItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/, u8 *obj_out /*X*/, u8 *sprites /*Y*/)
+u8 Anim_WriteSpecificItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/)  /* returns X */
 {
     DrawnSlot = obj_index;
     SpritesLeft = 1;
@@ -83,27 +82,25 @@ void Anim_WriteSpecificItemSprites(u8 obj_index /*X*/, u8 item_slot /*Y*/, u8 *o
             SpriteX += NarrowItemOffset;
         IsDrawnItemNarrow++;
         SpritesLeft = 0;
-        Anim_WriteSpritePair(obj_index, obj_out, sprites);
-        return;
+        return Anim_WriteSpritePair(obj_index);
     }
     if (tile >= FirstFlippableTile) {
-        Anim_WriteHorizontallyFlippableSpritePair(obj_index, obj_out, sprites);
-        return;
+        return Anim_WriteHorizontallyFlippableSpritePair(obj_index);
     }
     if (tile < FirstMirroredTile)
         SpriteSpacing = SlimPairSpacing;
-    Anim_WriteMirroredSpritePair(obj_index, obj_out, sprites);   /* falls in */
+    return Anim_WriteMirroredSpritePair(obj_index);   /* falls in */
 }
 
 /* ------------------------------------------------------------------------------------------------
  * Anim_WriteMirroredSpritePair  bank 1 (RAM) $7979                      asm:Anim_WriteMirroredSpritePair
  * Writes a sprite pair whose right half is the left tile flipped horizontally.
  */
-void Anim_WriteMirroredSpritePair(u8 obj_index /*X*/, u8 *obj_out /*X*/, u8 *sprites /*Y*/)
+u8 Anim_WriteMirroredSpritePair(u8 obj_index /*X*/)  /* returns X */
 {
     RightTile = LeftTile;
     RightAttr ^= SpriteAttr_FlipH;
-    Anim_WriteSpritePair(obj_index, obj_out, sprites);
+    return Anim_WriteSpritePair(obj_index);
 }
 
 /* ------------------------------------------------------------------------------------------------

@@ -88,15 +88,9 @@ Anim_WriteStaticItemSpritesWithAttributes	X	obj_index
 Anim_WriteStaticItemSpritesWithAttributes	Y	item_slot
 Anim_WriteItemSprites	X	obj_index
 Anim_WriteItemSprites	Y	item_slot
-Anim_WriteItemSprites	*X	obj_out
-Anim_WriteItemSprites	*Y	sprites
 Anim_WriteSpecificItemSprites	X	obj_index
 Anim_WriteSpecificItemSprites	Y	item_slot
-Anim_WriteSpecificItemSprites	*X	obj_out
-Anim_WriteSpecificItemSprites	*Y	sprites
 Anim_WriteMirroredSpritePair	X	obj_index
-Anim_WriteMirroredSpritePair	*X	obj_out
-Anim_WriteMirroredSpritePair	*Y	sprites
 Anim_SetSpriteDescriptorAttributes	A	attrs
 Anim_WriteSpecificSprite	Y	offset
 Anim_EndWriteSprite	A	sprite_y
