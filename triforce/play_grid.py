@@ -50,7 +50,9 @@ that moment; a cell's sound is made as its frames are played, so it is only righ
 switches the heard cell's music, sound effects and low-hearts beep (``Mix``) at once.  ``controller``
 draws the controller, its held buttons lit, into every replayed frame.  ``thoughts``: a replayed cell also sends
 ``thoughts`` (``lines``: what its replay says the agent was steered to, could do and chose there,
-``triforce.thoughts``) whenever they change, which the window draws over the picture.
+``triforce.thoughts``) whenever they change, which the window draws over the picture.  ``set_timing(cell)`` makes
+one replayed cell time each frame it plays (the step, the render, the sound queued), which ``timings(cell)`` takes
+(``play-zelda.py --perf-log``).
 """
 
 import bisect
@@ -347,7 +349,10 @@ class LiveCell:
             self._out.append({'cell': 0, 'event': 'clips', 'clips': on, 'clips_from': self._clips_from})
 
     def frame(self, since: int):
-        return self.pool.pool.frame(0, since=since)
+        """(frame number, RGB copy) of the live game's latest frame, or None when it is still frame ``since`` (looked
+        at first: the window asks every millisecond, and a frame copy allocates)."""
+        pool = self.pool.pool
+        return None if pool.frame_counter(0) <= since else pool.frame(0, since=since)
 
     def poll(self, now: float) -> Tuple[List[dict], List[Tuple[int, bytes, bool]]]:
         self.pool.pool.wait_idle(timeout=0)         # raises the env's failure
@@ -467,6 +472,7 @@ class ReplayGrid:
         self._clips = clips
         self._live: Optional[LiveCell] = None
         self._sound: Optional[int] = None   # the cell that is heard
+        self._timing: Optional[int] = None  # the cell whose frames are timed (``set_timing``)
         self._sound_error: Optional[str] = None
         self._mix = Mix()
         self._source = FILES if path is not None else source
@@ -588,6 +594,25 @@ class ReplayGrid:
             if self._screen is not None:
                 self._screen.set_controller(on)
 
+    def set_timing(self, cell: Optional[int]) -> None:
+        """Makes ``cell`` the one whose frames are timed for ``timings`` (None: none; a live cell is not)."""
+        with self._lock:
+            self._timing = cell
+            self._apply_timing()
+
+    def _apply_timing(self) -> None:
+        """Tells the screen who is timed (the lock is held)."""
+        if self._screen is not None:
+            self._screen.set_timing(None if self.live and self._timing == 0 else self._timing)
+
+    def timings(self, cell: int) -> List[tuple]:
+        """The timed cell's frames since the last call, oldest first: (frame counter, step ms, render ms, sound ms
+        or None) (``_native.ReplayScreen.timings``); none for another cell."""
+        screen = self._screen
+        if screen is None or (self.live and cell == 0):
+            return []
+        return screen.timings(cell)
+
     def _apply_sound(self) -> None:
         """Tells the screen who is heard (the lock is held); a live cell has no sound."""
         if self._screen is None:
@@ -672,6 +697,7 @@ class ReplayGrid:
             screen.set_controller(self.controller)
             screen.set_mix(**self._mix.native())
             self._apply_sound()
+            self._apply_timing()
         cells = [_Cell() for _ in range(self.cells)]
         replayed = range(1 if self.live else 0, self.cells)    # the cells that play replays
         selection = -1

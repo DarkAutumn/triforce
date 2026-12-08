@@ -147,7 +147,7 @@
 .EXPORT Gleeok_UpdateFlyingHead
 .EXPORT Gohma_Update
 .EXPORT Goriya_Update
-.EXPORT GuardFire_Update
+.EXPORT FirePrison_Update
 .EXPORT Drop_UpdateItem
 .EXPORT Keese_Update
 .EXPORT Lanmola_Update

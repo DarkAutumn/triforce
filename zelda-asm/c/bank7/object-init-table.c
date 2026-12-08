@@ -132,7 +132,7 @@ void Obj_Init(void)
     case Manhandla:          Manhandla_Init(obj_index);                 break;
     case Aquamentus:         Aquamentus_Init(obj_index);                break;
     case Ganon:              Ganon_Init(obj_index);                     break;
-    case GuardFire:
+    case FirePrison:
     case StandingFire:       Obj_DoNothing();                           break;
     case Moldorm:            Moldorm_Init();                            break;
     case Gleeok1:

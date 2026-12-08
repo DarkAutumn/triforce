@@ -380,7 +380,7 @@ pub mod object {
     pub const BOULDER_SET: u8 = 0x1F;
     /// A falling boulder (asm:Jumper_Update; it destroys itself off screen).
     pub const BOULDER: u8 = 0x20;
-    /// asm:GuardFire_Update: the fires beside an underworld person (asm:Collision_CheckMonsterVsWeaponsAndLink: they
+    /// asm:FirePrison_Update: the fires beside an underworld person (asm:Collision_CheckMonsterVsWeaponsAndLink: they
     /// hurt).
     pub const GUARD_FIRE: u8 = 0x3F;
     pub const STANDING_FIRE: u8 = 0x40;

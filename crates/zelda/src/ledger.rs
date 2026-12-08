@@ -201,7 +201,7 @@ impl HitFrame {
                 // Died into the dead dummy (`$5D`: no kill counted, no drop) on this frame, by the weapons that touched
                 // it: a Manhandla hand not the last (asm:Manhandla_CheckCollisions@MakeDeadDummy) and the base with the
                 // last one, a Patra eye (asm:Patra_UpdateChild), an Armos (asm:Armos_DrawAndCheckCollisions), a guard
-                // fire (asm:GuardFire_Update), the tail a Moldorm or Lanmola loses for the segment hit, moved onto it
+                // fire (asm:FirePrison_Update), the tail a Moldorm or Lanmola loses for the segment hit, moved onto it
                 // while the hit one revives (asm:Moldorm_Update, asm:Lanmola_Update).
                 (hp(b).max(1), true, false, true, false)
             } else if a.kind != b.kind {

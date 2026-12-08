@@ -478,7 +478,7 @@ Wallmaster_CalcStartPosition	X	wallmaster_index
 Wallmaster_CalcStartPosition	Y	near_wall_major
 Wallmaster_CalcStartPosition	ret	wall
 Wallmaster_PutSpriteBehindBgIfNeeded	Y	record
-GuardFire_Update	X	fire_index
+FirePrison_Update	X	fire_index
 DeadDummy_SetObjType	X	obj_index
 Zol_Update	X	zol_index
 Zol_UpdateState	X	zol_index

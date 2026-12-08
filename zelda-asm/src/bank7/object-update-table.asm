@@ -235,7 +235,7 @@ Obj_Update_JumpTable:
     .ADDR Manhandla_Update                       ; $3C Manhandla                attr $89  HP 4
     .ADDR Aquamentus_Update                      ; $3D Aquamentus               attr $89  HP 6
     .ADDR Ganon_Update                           ; $3E Ganon                    attr $81  HP F
-    .ADDR GuardFire_Update                       ; $3F Guard fire               attr $81  HP 1
+    .ADDR FirePrison_Update                       ; $3F Prison fire              attr $81  HP 1
     .ADDR StandingFire_Update                    ; $40 Standing fire            attr $81  HP F
     .ADDR Moldorm_Update                         ; $41 Moldorm                  attr $C1  HP 2
     .ADDR Gleeok_Update                          ; $42 Gleeok                   attr $C1  HP A

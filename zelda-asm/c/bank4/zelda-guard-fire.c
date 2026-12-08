@@ -1,8 +1,8 @@
 /* bank4/zelda-guard-fire.c: src/bank4/zelda-guard-fire.asm as pseudo-C.
  *
  * Zelda (type $37): waits for Link to stand in front of her, then starts the ending (Mode_WinGame). The
- * guard fires (type $3F) around her, which can be killed. And the helper that turns a dying object into a
- * DeadDummy.
+ * fire prison around her: four fires (type $3F), which can be killed. And the helper that turns a dying
+ * object into a DeadDummy.
  */
 #include "../zelda.h"
 
@@ -13,7 +13,7 @@
 #define LinkBesideZelda       0x88    /* Link is put at ($88, $88) */
 #define ZeldaWaitTime         0x80
 #define Song_Zelda            0x06    /* one song of its own, not the bits $02 and $04 */
-#define GuardFireAnimTime     6
+#define FirePrisonAnimTime    6
 
 /* Mode_WinGame's closing curtain: its two moving columns are kept in ObjX of slots $0C and $0D. */
 #define CurtainLeftSlot       0x0C
@@ -27,7 +27,7 @@
  * Zelda_Update  bank 4 $A987                                                         asm:Zelda_Update
  * Draws Zelda and, once Link stands in front of her, halts him and starts the fanfare.
  *
- * zelda_index = her slot (1). The guard fires are not tested: Link only has to reach her. She has no
+ * zelda_index = her slot (1). The prison fires are not tested: Link only has to reach her. She has no
  * collision check of her own.
  */
 void Zelda_Update(u8 zelda_index /*X*/)  /* clobbers X */
@@ -76,18 +76,18 @@ void Zelda_State1WaitForEnding(u8 zelda_index /*X*/)  /* clobbers X */
 }
 
 /* ------------------------------------------------------------------------------------------------
- * GuardFire_Update  bank 4 $A9D8                                                 asm:GuardFire_Update
- * Animates a guard fire and checks it against Link and his weapons; a killed fire becomes type $5D.
+ * FirePrison_Update  bank 4 $A9D8                                                 asm:FirePrison_Update
+ * Animates a prison fire and checks it against Link and his weapons; a killed fire becomes type $5D.
  *
  * It does not move. Its death counts as a DeadDummy's: no kill cycle step, no room kill.
  */
-void GuardFire_Update(u8 fire_index /*X*/)  /* clobbers X */
+void FirePrison_Update(u8 fire_index /*X*/)  /* clobbers X */
 {
-    fire_index = Obj_AnimateAndDrawCommon(GuardFireAnimTime, fire_index);
+    fire_index = Obj_AnimateAndDrawCommon(FirePrisonAnimTime, fire_index);
     u8 unused_y;
     Collision_CheckMonsterVsWeaponsAndLink(&fire_index, &unused_y);
     if (ObjMetastate[fire_index] == Metastate_Normal)
-        return;                                 /* inlined here: asm:GuardFire_Update_Return */
+        return;                                 /* inlined here: asm:FirePrison_Update_Return */
     DeadDummy_SetObjType(fire_index);           /* falls in */
 }
 

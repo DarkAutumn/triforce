@@ -2480,14 +2480,14 @@ void Gleeok_WriteBodySprites(void);  /* clobbers X */
 #define Gleeok_BodyTileOffsets (&MEM[0xA81B])  /* asm:Gleeok_BodyTileOffsets  bank 4 $A81B; TABLE: offset of a frame's six tiles from Gleeok_BodyTiles0; index = GleeokBodyAnimationFrame 0-3; */
 
 /* ---- bank4/zelda-lanmola-inits ---- */
-/* asm:Zelda_Init  bank 4 $A8CA. Places Zelda in object slot 1 and four guard fires in slots 2-5. */
+/* asm:Zelda_Init  bank 4 $A8CA. Places Zelda in object slot 1 and the fire prison's four fires in slots 2-5. */
 void Zelda_Init(void);  /* clobbers X */
 /* asm:Lanmola_Init  bank 4 $A8E4. Makes the ten Lanmola segments (two worms of five) in object slots
  * $01-$0A. */
 void Lanmola_Init(void);
 
-#define Zelda_RoomObjXs (&MEM[0xA8C0])  /* asm:Zelda_RoomObjXs  bank 4 $A8C0; TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard */
-#define Zelda_RoomObjYs (&MEM[0xA8C5])  /* asm:Zelda_RoomObjYs  bank 4 $A8C5; TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard */
+#define Zelda_RoomObjXs (&MEM[0xA8C0])  /* asm:Zelda_RoomObjXs  bank 4 $A8C0; TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison */
+#define Zelda_RoomObjYs (&MEM[0xA8C5])  /* asm:Zelda_RoomObjYs  bank 4 $A8C5; TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison */
 
 /* ---- bank4/patra-ganon-inits ---- */
 /* asm:Patra_Init  bank 4 $A92E. Sets up Patra and turns object slots $02-$09 into its eight children. */
@@ -2504,15 +2504,15 @@ void Zelda_Update_Return(void);
 /* asm:Zelda_State1WaitForEnding  bank 4 $A9B8. Zelda state 1: draws Link once, then switches the game to
  * mode $13. The code reads Zelda's timer after */
 void Zelda_State1WaitForEnding(u8 zelda_index /*X*/);  /* clobbers X */
-/* asm:GuardFire_Update  bank 4 $A9D8. Animates a guard fire and checks it against Link and his weapons; a
+/* asm:FirePrison_Update  bank 4 $A9D8. Animates a prison fire and checks it against Link and his weapons; a
  * killed fire becomes type $5D. */
-void GuardFire_Update(u8 fire_index /*X*/);  /* clobbers X */
+void FirePrison_Update(u8 fire_index /*X*/);  /* clobbers X */
 /* asm:DeadDummy_SetObjType  bank 4 $A9E5. Changes the object in slot X to type $5D (dead dummy); its dying
  * metastate carries on. */
 void DeadDummy_SetObjType(u8 obj_index /*X*/);
-/* asm:GuardFire_Update_Return  bank 4 $A9EA. Shared return of GuardFire_Update (also used by
+/* asm:FirePrison_Update_Return  bank 4 $A9EA. Shared return of FirePrison_Update (also used by
  * Lanmola_Update). */
-void GuardFire_Update_Return(void);
+void FirePrison_Update_Return(void);
 
 /* ---- bank4/lanmola ---- */
 /* asm:Lanmola_Update  bank 4 $A9EB. Updates one Lanmola segment: moves it, draws it, takes weapon hits and

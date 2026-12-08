@@ -112,7 +112,7 @@ void Obj_Update(u8 object_type /*A*/, u8 obj_index /*X*/)
     case Manhandla:          Manhandla_Update(obj_index);          break;
     case Aquamentus:         Aquamentus_Update(obj_index);         break;
     case Ganon:              Ganon_Update(obj_index);              break;
-    case GuardFire:          GuardFire_Update(obj_index);          break;
+    case FirePrison:         FirePrison_Update(obj_index);         break;
     case StandingFire:       StandingFire_Update(obj_index);       break;
     case Moldorm:            Moldorm_Update(obj_index);            break;
     case Gleeok1:
