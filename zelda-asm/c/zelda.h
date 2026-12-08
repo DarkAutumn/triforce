@@ -442,13 +442,13 @@ void Chr_TransferPatternBlock_Bank1(u8 ppu_addr_lo /*A*/);
 /* ---- bank1/whirlwind ---- */
 /* asm:Whirlwind_SetLinkYAndSetUp  bank 1 $A000. Moves Link to Y = A, then falls through to set up a
  * whirlwind on that Y in object slot X. */
-void Whirlwind_SetLinkYAndSetUp(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Whirlwind_SetLinkYAndSetUp(u8 y /*A*/, u8 obj_index /*X*/);
 /* asm:Whirlwind_SetUp  bank 1 $A002. Makes object slot X a whirlwind (type $2E) at the left screen edge on
  * Link's Y. */
 void Whirlwind_SetUp(u8 obj_index /*X*/);
 /* asm:Whirlwind_Update_Full  bank 1 $A018. Whirlwind update: moves right 2 pixels per frame, picks Link up,
  * carries him off or drops him. */
-void Whirlwind_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void Whirlwind_Update_Full(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Whirlwind_Destroy  bank 1 $A08D. Frees the whirlwind's object slot and resets its per-slot fields. */
 void Whirlwind_Destroy(u8 obj_index /*X*/);
 /* asm:Whirlwind_Summon  bank 1 $A0A8. Flute use on the overworld: picks the next destination level and makes
@@ -551,7 +551,7 @@ void Inv_ChangeRupees(void);  /* clobbers X */
 void StatusBar_FormatText(void);  /* clobbers X */
 /* asm:Text_FormatDecimalCountByteInTextBuf  bank 1 (RAM) $6D50. Formats a count as three tiles ("X" and
  * digits) and writes them into the dynamic transfer buffer. */
-void Text_FormatDecimalCountByteInTextBuf(u8 value /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Text_FormatDecimalCountByteInTextBuf(u8 value /*A*/, u8 end_offset /*Y*/);  /* clobbers X */
 /* asm:Text_CopyTripletToTextBuf  bank 1 (RAM) $6D55. Copies the three tiles in [01], [02], [03] into the
  * dynamic transfer buffer. */
 void Text_CopyTripletToTextBuf(void);  /* clobbers X */
@@ -754,19 +754,19 @@ void Math_Sub1FromInt16At4(void);
 /* asm:RoomFlags_SetItemTaken  bank 1 (RAM) $730C. Sets bit $10 ("item taken") in the current room's flags. */
 void RoomFlags_SetItemTaken(void);
 /* asm:RoomFlags_GetItemTaken  bank 1 (RAM) $7314. Tests bit $10 ("item taken") of the current room's flags. */
-bool RoomFlags_GetItemTaken(u8 *y_out /*Y*/);  /* returns Z */
+bool RoomFlags_GetItemTaken(u8 *room_id /*Y*/);  /* returns Z */
 /* asm:Item_TryTakeRoomItem  bank 1 (RAM) $7328. Lets Link take the room item (object slot $13) if he is in
  * range; run every frame in play. */
 void Item_TryTakeRoomItem(void);  /* clobbers X */
 /* asm:Item_TryTake  bank 1 (RAM) $733F. Takes item object X if Link's position is within range of it, and
  * applies the item. */
-void Item_TryTake(u8 x_in /*X*/);  /* clobbers X */
+void Item_TryTake(u8 item_index /*X*/);  /* clobbers X */
 /* asm:Item_Take  bank 1 (RAM) $7370. Gives Link an item: plays its sound, starts the lift outside mode 5,
  * and updates the inventory. */
 void Item_Take(u8 item_id /*A*/);  /* clobbers X */
 /* asm:Item_Take_SetValue  bank 1 (RAM) $73B5. Stores A in item slot Y (InvItems+Y); the class 1 code jumps
  * here with its capped sum. */
-void Item_Take_SetValue(u8 a_in /*A*/, u8 y_in /*Y*/);
+void Item_Take_SetValue(u8 value /*A*/, u8 slot /*Y*/);
 /* asm:Item_Take_Return  bank 1 (RAM) $73B8. Shared RTS of Item_TryTake, Item_Take and the heart container
  * code. */
 void Item_Take_Return(void);
@@ -775,10 +775,10 @@ void Item_Take_Return(void);
 void Item_Take5Rupees(void);
 /* asm:Item_Take_CheckClass1  bank 1 (RAM) $73C2. Second part of Item_Take: handles class 1 (amount) items
  * and passes classes 2 and 3 on. */
-void Item_Take_CheckClass1(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_Take_CheckClass1(u8 item_class /*A*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Item_TakeClass0PerLevel  bank 1 (RAM) $7419. Class 0 items kept per level: map, compass, Triforce
  * piece; passes the Triforce of Power on. */
-void Item_TakeClass0PerLevel(u8 item_index /*Y*/);  /* clobbers X */
+void Item_TakeClass0PerLevel(u8 slot /*Y*/);  /* clobbers X */
 /* asm:Item_TakeHearts  bank 1 (RAM) $744B. Takes a heart: plays the heart/key tune, then adds [0A] + 1
  * hearts. */
 void Item_TakeHearts(void);  /* clobbers X */
@@ -793,7 +793,7 @@ bool Inv_CompareHeartsToContainers(void);  /* returns Z */
 void Item_Take_GoPowerTriforce(void);
 /* asm:Item_TakeClass2Grade  bank 1 (RAM) $7484. Class 2 items (sword, candle, arrow, ring, red potion):
  * keeps the higher grade; a ring recolors Link. */
-void Item_TakeClass2Grade(u8 item_index /*Y*/);  /* clobbers X */
+void Item_TakeClass2Grade(u8 slot /*Y*/);  /* clobbers X */
 /* asm:Item_TakeOneRupee  bank 1 (RAM) $74A3. Takes one rupee: plays the rupee tune and adds 1 to
  * InvRupeesToAdd (credited to InvRupees later). */
 void Item_TakeOneRupee(void);
@@ -3250,7 +3250,7 @@ void Rod_Wield(void);  /* clobbers X */
 void Warp_CheckSubroomExit(void);
 /* asm:ModeALeaveCellar_GoFromCellar  bank 5 $8F58. Makes room A the current room, marks it visited and
  * starts mode $A (leave cellar or cave). */
-void ModeALeaveCellar_GoFromCellar(u8 a_in /*A*/);
+void ModeALeaveCellar_GoFromCellar(u8 room_id /*A*/);
 /* asm:ModeALeaveCellar_GoFromCave  bank 5 $8F5D. Starts mode $A without changing RoomId: Link leaves a cave
  * back into the room it belongs to. */
 void ModeALeaveCellar_GoFromCave(void);
