@@ -32,10 +32,10 @@ Contents (generated; `L` = line in this file):
 - L174 Rooms
 - L248 Floor plans
 - L582 Monsters and boss
-- L624 Route
-- L687 Optional detours
-- L698 Hazards and rules that matter here
-- L716 Second quest
+- L625 Route
+- L688 Optional detours
+- L699 Hazards and rules that matter here
+- L717 Second quest
 <!-- /toc -->
 
 # At a glance
@@ -616,6 +616,7 @@ Damage to Link is before rings. Sections named are in [enemies.md](../enemies.md
 
 - Entry scene: Link is halted for `$40` frames in the dark, the room fades to light, and control returns `$C0` frames later (trace: 272 frames after he is in the room, 20 entries; Ganon stands on the room's spawn spot for its first object, which differs from entry to entry: (`$50`,`$5D`), (`$A0`,`$5D`), (`$60`,`$7D`) and four others were seen; with seven Triforce pieces written the scene was the same). Both shutters of the room are shut and stay shut until the Triforce of Power is taken. [`Ganon_Init`](../src/bank4/patra-ganon-inits.asm#L96), [`Ganon_ScenePhase0_LiftInDark`](../src/bank4/ganon.asm#L71), [`Ganon_ScenePhase1_LiftInLight`](../src/bank4/ganon.asm#L127)
 - Sword phase (blue): Ganon is invisible, moves 1 pixel per frame turning toward Link at intervals, and shoots a fireball at Link every 64 frames. The sword hits him only while he is invisible and only at full extension; each hit shows him for `$40` frames, during which he cannot be hurt, then he jumps to Y = `$A0`, X = `$30` or `$B0` and vanishes again. (trace) With Link standing 8 pixels left of Ganon's X and 8 below his Y, facing right, one press of A hits; a hit every 71 frames is possible, each right after he vanishes at his new spot. [`Ganon_MoveAndShoot`](../src/bank4/ganon.asm#L195), [`Ganon_RandomizeLocation`](../src/bank4/ganon.asm#L180), [`Ganon_CheckCollisions@CheckHarmed`](../src/bank4/ganon-draw-collisions.asm#L408)
+- Two safe spots for the sword phase: facing up against the bottom wall (Y `$B1`-`$BD`) at X `$30`-`$46` (left spot) or `$B0`-`$C6` (right spot), a swing at full extension on his first invisible frame at that spot hits him with Link unhurt; after a missed silver arrow he always comes back at the right spot (trace). [`Ganon_RandomizeLocation`](../src/bank4/ganon.asm#L180), [`Ganon_UpdateBrownState`](../src/bank4/ganon.asm#L234)
 - Hits needed: 15 wooden, 8 white, 4 magic (trace, magic sword: HP `$F0` -> `$B0` -> `$70` -> `$30` -> brown). The sword beam, bombs, the rod and every other weapon are never tested against him. His touch (within 9 pixels of his middle at X + `$10`, Y + `$10`) costs 4 hearts and is tested while he is invisible too. [`Ganon_CheckCollisions`](../src/bank4/ganon-draw-collisions.asm#L360), [`Sword_DamagePoints`](../src/bank1/sword-bomb-arrow-collision.asm#L182)
 - Arrow phase (brown): after the last sword hit he stands still for about 510 frames (flickering for the last 96), does not shoot, and takes no sword hit. An arrow in flight that overlaps him kills him if [`InvArrow`](../src/Variables.inc#L559) = 2; a wooden arrow passes through. If the time runs out he turns blue again and the whole sword count starts over. (trace) One silver arrow shot along his row from `$30` pixels away started his death 8 frames later and cost 1 rupee; a wooden arrow shot the same way flew through him, and with 0 rupees B shot nothing: both times he turned blue again. [`Ganon_UpdateBrownState`](../src/bank4/ganon.asm#L234), [`Ganon_CheckCollisions@CheckArrowCollision`](../src/bank4/ganon-draw-collisions.asm#L427)
 - After the arrow: `$50` frames later he bursts into ashes, at `$A0` frames the Triforce of Power appears there; taking it (`$C0` frames) opens the north and south shutters (trace: 160 frames to the Triforce, Link halted 192 frames, both shutters open after that and not before). He leaves no heart container and no drop. [`Ganon_UpdateDying`](../src/bank4/ganon.asm#L271), [`Ganon_ActivateRoomItem`](../src/bank4/ganon-draw-collisions.asm#L541), [`Secret_Trigger3PowerTriforce`](../src/bank5/underworld-secrets.asm#L255)

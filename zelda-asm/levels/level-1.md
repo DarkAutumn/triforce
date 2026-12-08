@@ -18,10 +18,10 @@ Contents (generated; `L` = line in this file):
 - L162 Rooms
 - L189 Floor plans
 - L385 Monsters and boss
-- L417 Route
-- L466 Optional detours
-- L476 Hazards and rules that matter here
-- L496 Second quest
+- L418 Route
+- L467 Optional detours
+- L477 Hazards and rules that matter here
+- L497 Second quest
 <!-- /toc -->
 
 # At a glance
@@ -407,6 +407,7 @@ as in [`room-layouts.md`](../data/room-layouts.md) (sections "Cave and cellar la
 
 - It stands at the right of the room: Y fixed at `$80`, X pacing between `$88` and `$C7` at 1 pixel every 8 frames; it never comes to Link. [`Aquamentus_Move`](../src/bank4/aquamentus.asm#L86), [`Aquamentus_Init`](../src/bank4/aquamentus-digdogger-dodongo-inits.asm#L40)
 - Every weapon is tested against one point, its head at (X + 8, Y + 8); the body below does not count. The sword blade reaches it from the row Y `$7D`, Link 16 to 24 pixels left of its X, facing right (trace: three white sword hits from there; from the row Y `$8D` the blade never hit). [`Obj_GetMiddle`](../src/bank1/monster-collisions.asm#L173), [`Sword_CheckMonsterCollision`](../src/bank1/sword-bomb-arrow-collision.asm#L192)
+- The touch is tested at the same point, so the drawn body below the head is not solid: a Link standing 9 or more pixels lower than its Y is never touched, even overlapping the body, and a sideways swing still reaches the head from Link's Y - its Y = -12 to +10, so Y 9 or 10 below it (between grid rows) both hits and is safe (trace). [`Obj_GetMiddle`](../src/bank1/monster-collisions.asm#L173), [`Link_CheckMonsterTouch_NoReset`](../src/bank1/link-collision-harm.asm#L73)
 - At full health the sword beam does the sword's damage from across the room and hits from the rows Y `$7D` to `$8D` (trace: three white sword beams from X `$48`, Y `$8D` killed it, Link unhurt). [`SwordShot_Make`](../src/bank7/sword-and-rod.asm#L327), [`Sword_DamagePoints`](../src/bank1/sword-bomb-arrow-collision.asm#L182)
 - After each hit it flashes for about 32 frames and nothing can hit it: with the wooden sword the fight is 6 hits at least 32 frames apart. [`Shove_Begin`](../src/bank1/shove-knockback.asm#L65), [`Obj_DecInvincibilityTimer`](../src/bank7/object-stubs-destroy-monster.asm#L119)
 - It breathes three fireballs at Link every `$70`-`$7F` or `$F0`-`$FF` frames (the first volley 6 frames after it appears); each aims once at where Link is, waits about 16 frames, then flies straight, the outer two spreading up and down. Move one square off the line after it opens its mouth. [`Aquamentus_Shoot`](../src/bank4/aquamentus.asm#L166), [`Fireball_Update`](../src/bank4/monster-shots-fireballs.asm#L286)
