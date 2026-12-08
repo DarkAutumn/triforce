@@ -71,15 +71,18 @@ static void map_mem(int bank)
     memcpy(MEM + 0x8000, prg + mem_bank * 0x4000, 0x4000);
 }
 
+static u8 mirrors[0x1800];    /* $0800-$1FFF as map_bank last laid them out */
+
 /* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
- * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (the C reads but never writes
- * them; code that walks past $07FF, as a transfer through a bad pointer does, reads the mirror). */
+ * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (code that walks past $07FF, as a
+ * transfer through a bad pointer does, reads the mirror; what the C writes there is folded back by compare). */
 static void map_bank(int bank)
 {
     map_mem(bank);
     memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
     for (int m = 0x0800; m < 0x2000; m += 0x0800)
         memcpy(MEM + m, MEM, 0x0800);
+    memcpy(mirrors, MEM + 0x0800, sizeof mirrors);
 }
 
 /* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
@@ -130,6 +133,11 @@ static void apply(u8 *mem, const Event *e)
 
 static void compare(const char *when)
 {
+    /* A C write to $0800-$1FFF lands on $0000-$07FF, as on the console (save-ram-clear-ram.c's mutant
+     * ClearLastPage $07 -> $08 clears $0800-$08FE, which is $0000-$00FE). */
+    for (int m = 0x0800; m < 0x2000; m++)
+        if (MEM[m] != mirrors[m - 0x0800])
+            MEM[m & 0x07FF] = MEM[m];
     for (int a = 0; a < 0x8000; a++) {
         if (a >= 0x0800 && a < 0x6000) { a = 0x5FFF; continue; }
         if (a >= 0x0100 + stack_lo && a < 0x0200) continue;
