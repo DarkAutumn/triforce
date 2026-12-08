@@ -75,6 +75,9 @@ def test_one_start_a_wall_from_a_real_arrival(builder, tmp_path):
         meta = json.loads((track / 'trajectory.json').read_text())
         assert (meta['start_state'], meta['phase'], meta['steps'], meta['success']) == (DOOR, 'flush', 1, True)
         wall = meta['source']['wall']
+        exact.reset(seed=0, options={'start_state': str(track / 'entry.state')})
+        entry = bytes(exact.state.ram)
+        assert (entry[0x70], entry[0x658]) == (arrived[0x70], arrived[0x658]), "the entry: the arrival, its bag"
         exact.reset(seed=0, options={'start_state': str(track / '0000.state')})
         ram = bytes(exact.state.ram)
         assert [ram[0x70], ram[0x84]] == meta['source']['spot']

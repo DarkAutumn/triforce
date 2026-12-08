@@ -22,7 +22,8 @@ A walk that leaves the room (a capture, the W door), dies, or takes too long is 
 an out hand touching Link (within 16 pixels on both axes), Link held by one or knocked back.
 
 **Kept** as T4's phase tracks (`scripts/phase_starts.py`): one point each,
-`<OUT>/wallmaster/d3first_7_0dw_0~phase-flush<WALL><NNN>/0000.state` (the snapshot with its watch) and its
+`<OUT>/wallmaster/d3first_7_0dw_0~phase-flush<WALL><NNN>/0000.state` (the snapshot with its watch), `entry.state`
+(the arrival as the reset left it: the room's entry facts, the bag and the treasure flag, for the env) and its
 `trajectory.json` (`start_state` the door's seed state, `success: true`, `phase: "flush"`, `steps: 1`, `actions: []`,
 `source` the arrival and the walk), drawn by a task's `curriculum: {phase_starts: SHARE}` like a mid-room track point
 (its bag and counters kept, the hearts drawn) and never retired. `<OUT>/flush_starts.json`: what was built from
@@ -188,6 +189,7 @@ def build(out: Path, arrivals: Path, per_wall: int, seed: int) -> dict:
             way = rng.choice(WAYS[wall])
             tried[wall] += 1
             env.reset(seed=rng.randrange(1 << 31), options={'start_state': str(arrival)})
+            entry = env.snapshot()
             ending, actions = walk(env, route(wall, spot, way), rng)
             r = ram(env)
             if ending == 'there' and not acceptable(r):
@@ -204,6 +206,7 @@ def build(out: Path, arrivals: Path, per_wall: int, seed: int) -> dict:
             track = tracks / f'{DOOR}~phase-flush{wall}{n:03d}'
             track.mkdir(parents=True, exist_ok=True)
             (track / '0000.state').write_bytes(env.snapshot().state_file())
+            (track / 'entry.state').write_bytes(entry.state_file())
             source = {'arrival': arrival.name, 'wall': wall, 'spot': [r[LINK_X], r[LINK_Y]], 'way': way,
                       'facing': face, 'walk': actions, 'shared_timer': r[SHARED_TIMER], 'hands_out': hands_out(r),
                       'hands_alive': hands_alive(r)}
