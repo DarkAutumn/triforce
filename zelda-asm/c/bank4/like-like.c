@@ -32,8 +32,7 @@ void LikeLike_Update(u8 likelike_index /*X*/)  /* clobbers X */
             ObjAnimFrame[likelike_index] = (ObjAnimFrame[likelike_index] + 1) & LikeLikeAnimFrameMask;
         }
         Anim_FetchObjPosForSpriteDescriptor(likelike_index);
-        u8 y_out;
-        Anim_DrawObjectMirrored(ObjAnimFrame[likelike_index], likelike_index, &likelike_index, &y_out);
+        likelike_index = Anim_DrawObjectMirrored(ObjAnimFrame[likelike_index], likelike_index);
 
         /* The collision code starts the capture timer of a Like-Like whose touch harmed Link. */
         Collision_CheckMonsterVsWeaponsAndLink(likelike_index, Unused);
