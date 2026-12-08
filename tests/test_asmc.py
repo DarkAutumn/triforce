@@ -514,6 +514,38 @@ def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
     assert " ok " in lines[0], lines[0]
 
 
+def test_a_c_write_to_the_ram_mirror_lands_on_ram(tmp_path):
+    """Dec 8 (AsmModes, save-ram-clear-ram.c): the mutant ClearLastPage $07 -> $08 made the C clear $0800-$08FE,
+    which the console mirrors onto $0000-$00FE; the harness neither folded nor compared it, so the mutant lived.
+    A C write to $0800-$1FFF lands on $0000-$07FF. Hand-made: a C RoomFlags_MarkVisited writes $42 to $0805;
+    the game writing $42 to $0005 agrees, the game writing nothing does not."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n'
+                                  "    MEM[0x0805] = 0x42;\n}\n")
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+
+    def case(writes):
+        rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
+        rec += diff_record([]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record(writes)
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case([(0x0005, 0x42)]) + case([]))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+    assert lines[1].endswith("after the return: RAM $0005 is $42 in C, $00 in the game"), lines[1]
+
+
 def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):
     """Dec 8 (AsmC1, underworld-person-update.c): Link_EndMoveAndDraw_ReturnToBank1 (fixed bank) ends `LDA #$01 /
     JMP Mmc1_SwitchBank`, which the C leaves out; its bank-1 caller then read Person_TextAddrs with the bank its
@@ -553,6 +585,8 @@ def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tm
     Likewise a switchable-bank callee the game reaches with another bank mapped (no `JSR Mmc1_SwitchBank`, an
     absorbed switch, before it): weapon-damage-death.c's swept ObjType made Damage_HandleWeaponHit (bank-1 RAM
     code) call Gohma_HandleWeaponCollision ($A440, bank 4) with another bank mapped; C ran the C Gohma code.
+    For a mutant (--agreed: only the cases the clean C agreed on) such an exit is the C's doing and fails:
+    save-ram-clear-ram.c's ClearLastPage $07 -> $08 entered Util_ClearRam0300UpTo outside its domain and lived.
     Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init (bank 4, empty), whose domain is
     MEM[0x0700] == 0."""
     require_rom()
@@ -585,6 +619,9 @@ def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tm
     assert [line.split()[6] for line in lines[:6]] == ["skip", "skip", "FAIL", "ok", "skip", "FAIL"], lines[:6]
     assert lines[0].endswith("outside the domain: enters Moldorm_Init outside its domain"), lines[0]
     assert lines[4].endswith("outside the domain: enters Moldorm_Init (bank 4) with bank 7 mapped"), lines[4]
+    (out / "agreed.bin").write_bytes(bytes([1, 0, 0, 1, 1]))
+    lines = prove.run_harness(out, path, agreed=out / "agreed.bin").stdout.split("\n")
+    assert [line.split()[1] + " " + line.split()[6] for line in lines[:3]] == ["0 FAIL", "3 ok", "4 FAIL"], lines
 
 
 def test_a_flipped_return_sense_lists_the_callers_in_other_files():
