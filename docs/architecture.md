@@ -31,7 +31,7 @@ flowchart LR
 | `crates/theater` | Replays for watching: `queues.rs` (`Queues`: `success`/`stuck`/`died`/`random` first-in-first-out and `best`, the top runs seen), `feed.rs` (`Feed`: the background thread that files every finished run of a `Producer` and pauses it while nothing is wanted), `screen.rs` (`Screen`: one thread per cell playing a replay at a frame rate, one cell heard), `speaker.rs` (`Ring`, `Speaker`: the sound device, `cpal`), `overlay.rs` (the controller drawn into a frame). Knows replays and the emulator only. |
 | `crates/policy` | `Policy`: the network's Rust copy that acts inside the pool (forward pass, masked heads, keyed Gumbel noise `noise.rs`). |
 | `crates/tools` | The `tf` CLI (below). |
-| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
+| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `runplan.py` / `runplan_cli.py` (the run plan, `triforce plan`; Dec 8), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
 
 ## Processes and threads
 
@@ -2372,6 +2372,23 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   and exit 2. Every script that plays, trains, collects or crunches calls `jobs.require_job()` first. Library code
   calls neither, so the play, replay and build tools that share the evaluation code (play-zelda, zelda-headless
   without `--golden`, create-video, zelda-map, `tf replay`) are not queued.
+- The run plan (`runplan.py` the record and its rules, `runplan_cli.py` the `triforce plan` command; the owner,
+  Dec 8; `docs/run-plan.md`): each retrain's phases, work items, owners, dependencies, gates and the queue jobs
+  linked to them, in `queue_dir()/plan.db` (SQLite beside `queue.db`, a file of its own so a plan write never holds
+  the queue's lock; WAL, `synchronous=FULL`, an append-only `events` table by trigger). Every write is one
+  `jobqueue.transaction` (`what='plan.db'`) that re-reads what it checks, writes, rebuilds the graph and refuses a
+  cycle (printed), then appends its events; a refusal (`PlanError`, exit 2) writes nothing, the caller's own repeat is
+  `AlreadySo` (exit 3). Only the stored decisions are kept (`todo`, `doing`, `done`, `cancelled`, a hold): `derive`
+  computes every shown state (planned, ready, in progress, blocked, done, cancelled), the marks (results in, out of
+  order, rests on, anyway), the phase states, blockers, the long pole, its head and the last leg, ready, who and the
+  ETAs (`jobqueue.time_left`) from the record and the queue's rows on every read; a job that completes shows its item
+  done at once and `plan settle` stores it (the owner's rule; `--manual` opts out). `snapshot`/`document` are the
+  JSON-safe dict the GUI tab and the web view draw ("The snapshot" in the design); `export_block` renders the record
+  alone (no queue, no clock) into the version's document. One code writes: `plan new` records its checkout as the
+  writer and every later write from another is refused. `connect` never migrates (`triforce plan migrate` does);
+  reads never create `plan.db`. `triforce job run|golden --item` links through main's CLI (`job.PlanLink`):
+  `check-link` before the job queues, `link` after it joins, `settle` before the wrapper exits. Standard library only
+  (the GUI imports it).
 - **Missing is an error, never "none"** (round 40, the owner: two results of Nov 23 were void because a run drew
   nothing from an input that was not there; `docs/data-layout.md` "Silent defaults found"). Every input a run
   declares is checked before the job waits its turn, and a refusal names where it looked (exit 2):

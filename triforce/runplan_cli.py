@@ -14,8 +14,9 @@
 
 Type an item as its number (57) or key (teacher-ganon), or VERSION:57; never #57 unquoted (the shell drops it).
 Every write needs --agent and runs only from the code that made the database (main's).  Exit 2: refused, nothing
-changed (the message says what to run instead); exit 3: your own identical change was already made.  Every command
-takes --json.  This module imports neither ``triforce._native`` nor torch."""
+changed (the message says what to run instead); exit 3: your own identical change was already made; exit 4: plan.db
+can't be used (none yet, another schema, locked).  Every command takes --json.  This module imports neither
+``triforce._native`` nor torch."""
 
 import argparse
 import json

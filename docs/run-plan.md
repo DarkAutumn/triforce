@@ -1,8 +1,9 @@
 # The run plan: a whole retrain from planning to landing, as phases and work items
 
-Design, Dec 8 (RunPlanDesign, for the owner's request of Dec 8), reviewed twice (the last section). Nothing here is
-built yet; the build plan is §8. The next retrain, 2.0.4.0, starts once this is built and its API works, and its plan
-is the first one entered.
+Design, Dec 8 (RunPlanDesign, for the owner's request of Dec 8), reviewed twice (the last section). Built Dec 8
+(RunPlanCore, branch `run-plan`): steps 1-5 of §8 and the docs; the GUI tab and the web view (step 7) are built on
+"The snapshot" (§5). What the build decided where this text was silent, and where it differs, is "Build notes" (§8).
+The next retrain, 2.0.4.0, is the first plan entered.
 
 ## What it is for
 
@@ -732,7 +733,7 @@ waits on #3 and on `data`). Lists cut short with `...` are filled the same way i
     "blocked_text": "the owner's ruling on the boomerang", "marks": [], "...": "..."},
    {"id": 4, "key": "teacher-ganon", "title": "Teacher: ganon", "phase": "stage1", "position": 2,
     "owner": "GanonScout", "stored": "todo", "state": "planned", "finished": false, "estimate": 21600.0,
-    "time_left": 21600.0, "time_left_text": "6h00m",
+    "time_left": 21600.0, "time_left_text": "6h",
     "waits_for": [{"ref": {"item": 3}, "finished": false, "why": "depends"},
                   {"ref": {"phase": "stage1", "node": "start"}, "finished": false, "why": "phase"}],
     "blockers": {"ref": {"item": 4}, "state": "planned",
@@ -1053,6 +1054,36 @@ Order (each step committed with its tests green before the next):
    status line.
 
 Nothing here changes what plays or trains: no version bump (AGENTS "Versioning": tool and GUI changes bump nothing).
+
+### Build notes (Dec 8)
+
+Where the design was silent, the boring choice; where the build differs, why:
+
+- **Exit 4**: a `plan.db` this code can't use (none yet, another schema, locked) exits 4 (`rp.Unavailable`), not 2,
+  so `triforce job run --item`'s `check-link` tells "the item is wrong" (2: the job is refused) from "the plan can't
+  be reached" (anything else: a warning, the job queues). Reads never create `plan.db`; only `plan new` does.
+- **`move ITEM --phase P`** also takes `--after ITEM...` and `--anyway REASON`, the two ways out its refusal names
+  (§2: moving into a done phase is refused like `add`).
+- **`settle`** (`triforce plan settle --agent A [--job ID]`) stores the items the owner's rule checks off (§3); the
+  wrapper runs it before it exits, and every write of the CLI that read the queue runs it first. Reads only show
+  them done ("done by its jobs", `auto_done` in the snapshot); `export` settles first when its code is the writer.
+- **The frontier's word for a held item** is "blocked: needs a person" (§5's example says "needs the owner": the
+  plan does not know whom a hold waits on); the rest of §5's `blockers` example is reproduced literally by a test.
+- **§5's `path` example** counts "3 items without an estimate" on a pole that shows four (#74, #86, #87, #88); the
+  code counts the pole's own (the test reproduces the example with 4). The pole line wraps before a step that would
+  pass 128 characters (`runplan_cli.POLE_WIDTH`), which gives the example's two lines.
+- **The template's dependencies inside a phase** (§1 names only some): `scope` after `changes` and `carry-over`; every
+  data item after `data-freeze`, and `preflight-1` after every other data item; stage 2's four in a chain (record,
+  imitate, correct, student-sets), the review's three in a chain, `preflight-ppo` after `ppo-harvest`, `pick` after
+  `official-sets`. `merged` and `arms-entered` are owned by the agent that ran `new` (the lead).
+- **A cancelled item keeps its own dependencies** (reopening it restores them); those on items cancelled meanwhile are
+  dropped by its `reopen-item`, each with a `release` event. A removed phase's own gate rows are deleted (recorded in
+  its `phase-remove` event).
+- **The snapshot's size**: every item carries its own blocker tree, so a plan of 70 items is a few hundred kilobytes
+  of JSON; the web view fetches it only while its tab is shown (§6).
+- **The unreachable-plan test** uses a schema waiting for `migrate`, not a held lock: in WAL a writer never blocks
+  `check-link`'s read.
+- **Not tested here** (the GUI's step): §6's target line, `/api/runplan`, the GUI's queue read with linked rows.
 
 Cut from the first draft, and why: copying a plan's shape from another plan (`--from-plan`; the template is the
 shape until 2.0.5.0 asks), a table of old plan names (the rename events answer the same question), a live `unit`

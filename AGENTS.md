@@ -1420,6 +1420,38 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   at 10 below it). For the fastest start of the player: `.venv/bin/python play-zelda.py 3x3` in the foreground or
   with `&!` after `setopt nobgnice`; `uv run play-zelda.py` also works but rebuilds the module (40 s or more) the
   first time after `pyproject.toml` changed, which is every landing.
+- **The run plan: every retrain's work, phase by phase, and you keep it current** (the owner, Dec 8: "I should be
+  able to tab over to that page and see 'here's what we are doing before the ppo phase can begin'";
+  `docs/run-plan.md`). Each version's plan (phases in order, work items, owners, dependencies, the queue jobs doing
+  the work) is in `plan.db` beside `queue.db`; the training GUI's **Run plan** tab and the web view draw it, and
+  `triforce plan export` writes it into the version's retrospective document. Write with **main's** CLI from
+  anywhere, `~/git/triforce/.venv/bin/triforce plan ...` (a worktree's refuses to write), always with `--agent
+  NAME` (your name, as for `triforce job`). Type an item as its number or key, never `#57` (the shell drops it).
+  Read `triforce plan mine --agent NAME` when you start and `triforce plan show` for where the retrain stands.
+  **Your duties:** `start ITEM` before you work on it; link every queue job of it (`triforce job run --item ITEM
+  ...`, or `triforce plan link ITEM --job ID`); `note ITEM "..."` for what the lead should know (a finding, a
+  changed plan, a number); `depend ITEM --on OTHER` when your work needs another item (another agent's fix too);
+  `block ITEM --reason` the moment you wait on something outside the plan (the owner's ruling) and `unblock` when it
+  clears; a job of yours that failed shows your item blocked until you answer it: `ack ITEM --job N --note "what
+  you did"`, or link its relaunch with `--answers N`; an item whose linked jobs all complete (exit 0) checks
+  itself off; `done ITEM --note "what came of it"` for work without a job, and for an item marked `--manual`
+  (`add ... --manual` or `link ... --manual`: its result must be read first) once you have read it; `add PHASE
+  "title" --after ITEM` for work you discover; `stop ITEM --reason` for work you put aside. Exit 2 is a refusal
+  that says what to run instead; exit 3 means your own identical change was already made (someone else's is exit
+  2, naming them). Never use `--anyway` without the reason in it; act on another agent's item only on the lead's
+  word, with `--for OWNER`.
+  The lead owns the phases (add, move, gate, remove), cancels items, exports and backs up at every phase finished
+  and at landing, and runs `triforce plan migrate` after a merge that changes its schema. The lead pastes this into
+  every agent brief:
+
+  > **Run plan.** Your items in plan VERSION: 57 "title" (and any others the lead names). Use main's CLI, typing
+  > items as numbers or keys (never `#57`): `~/git/triforce/.venv/bin/triforce plan start 57 --agent YOURNAME`. Link
+  > each queue job: `triforce job run --item 57 ...` (or `triforce plan link 57 --job ID --agent YOURNAME`). As you
+  > go: `note`, `depend` on what you need, `block --reason` when waiting on something outside the plan, `ack` (or
+  > relaunch with `--answers N`) a failed job. An item checks itself off when its linked jobs complete; check off by
+  > hand what has no job, and `--manual` items after you have read the result: `triforce plan done 57 --note "what
+  > came of it" --agent YOURNAME`. New work you find: `triforce plan add PHASE "title" --after 57 --agent
+  > YOURNAME`, and tell the lead.
 - **Compare models fairly:** re-evaluate the old model under the *current* yaml (hp distribution, one_room) before
   comparing, and rank by success **and** `mean_health_change` (per-room numbers are in `eval.json` `by_room`). A model
   that wins 3% more but takes twice the damage loses in a chain. When a schema change refuses the old model:
