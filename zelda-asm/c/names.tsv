@@ -45,3 +45,8 @@ Door_WriteFaceTileHorizontally	*X	next_offset
 Door_Update_SetOpenedMaskAndFinish	A	opened_doors
 Mode7Scroll_ScrollWorldDownOrH	A	up_bit
 Mode7Scroll_ScrollWorldRight	A	left_bit
+Link_ModifyDirAtGridPoint	A	zero
+Link_ModifyDirAtGridPoint	X	link_index
+Link_ModifyDirAtGridPoint_HaveInput	X	link_index
+Link_ModifyDirAtGridPoint_HaveInput	Y	held_count
+Link_SetInputDir	A	direction
