@@ -237,9 +237,8 @@ void Manhandla_Draw(u8 segment_index /*X*/)  /* clobbers X */
         FlipHorizontally++;
 
     u8 image = frame & Frame_ImageMask;
-    u8 unused_x, unused_y;
     if (image == Image_HorizontalHand0 || image == Image_HorizontalHand1)
-        Anim_DrawObjectNotMirrored(image, segment_index, &unused_x, &unused_y);
+        Anim_DrawObjectNotMirrored(image, segment_index);
     else
-        Anim_DrawObjectMirrored(image, segment_index, &unused_x, &unused_y);
+        Anim_DrawObjectMirrored(image, segment_index);
 }
