@@ -579,3 +579,7 @@ Item_TakeClass0PerLevel	Y	slot
 Item_TakeClass2Grade	Y	slot
 Whirlwind_SetLinkYAndSetUp	A	y
 Whirlwind_Update_Full	X	obj_index
+Text_FormatDecimalCountByteInTextBuf	A	value
+Text_FormatDecimalCountByteInTextBuf	Y	end_offset
+Text_FormatDecimalCountByte	A	value
+Text_FormatCharDoublet	A	tile
