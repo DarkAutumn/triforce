@@ -11,26 +11,26 @@ Contents (generated; `L` = line in this file):
 <!-- toc -->
 - L36 Weapon object slots and limits
 - L83 Animation and state values
-- L134 Sword (Wooden, White, Magic) and sword beam
-- L186 Bombs
-- L237 Arrows and Bow (wooden, silver)
-- L280 Boomerang (wooden, magic)
-- L327 Candle (blue, red)
-- L373 Recorder (flute, whistle)
-- L434 Food (bait, meat)
-- L474 Potion (blue, red) and Letter
-- L524 Magic Rod and Book
-- L575 Raft
-- L611 Ladder
-- L654 Keys and Magic Key
-- L690 Power Bracelet
-- L720 Ring (blue, red)
-- L745 Shield (small, magic)
-- L788 Hearts, Heart Containers and Fairies
-- L833 Rupees
-- L873 Clock
-- L912 Map and Compass
-- L945 Triforce pieces and the Triforce of Power
+- L136 Sword (Wooden, White, Magic) and sword beam
+- L192 Bombs
+- L246 Arrows and Bow (wooden, silver)
+- L290 Boomerang (wooden, magic)
+- L339 Candle (blue, red)
+- L387 Recorder (flute, whistle)
+- L449 Food (bait, meat)
+- L489 Potion (blue, red) and Letter
+- L539 Magic Rod and Book
+- L593 Raft
+- L629 Ladder
+- L672 Keys and Magic Key
+- L708 Power Bracelet
+- L738 Ring (blue, red)
+- L763 Shield (small, magic)
+- L807 Hearts, Heart Containers and Fairies
+- L852 Rupees
+- L894 Clock
+- L933 Map and Compass
+- L966 Triforce pieces and the Triforce of Power
 <!-- /toc -->
 
 # Weapon object slots and limits
@@ -90,6 +90,8 @@ Link's state is `ObjState` of slot 0 (`$AC`); a weapon's state is `ObjState` + s
 - A step happens only when Link's animation counter reaches 0; the counter is then reloaded with 6, so a step lasts 6 frames unless other code writes the counter. [`Anim_AnimateObjWalking`](src/bank7/object-animation.asm#L121) [`Link_AdvanceItemUseState`](src/bank7/object-animation.asm#L223)
 - While (state AND `$F0`) is `$10` or `$20` Link's moving direction is zeroed; `$31` does not stop him. A doorway or the laid ladder can still move him. [`Walker_Move@SetMovingDir`](src/bank7/walker-move.asm#L104)
 - Directions are still processed during a use, so Link can turn; the sword and rod take his facing every frame (trace: turning from down to up in mid-swing turned the sword with him). [`Link_HandleInput`](src/bank5/link-handle-input.asm#L68) [`Sword_UpdateSwordOrRod`](src/bank7/sword-and-rod.asm#L100)
+- The turn obeys the walking rules: on a grid point any direction, between grid points only a reversal. [`Link_ModifyDirOnGridLine`](src/bank5/link-handle-input.asm#L338)
+- The beam made on frame 12 takes the facing Link has at that moment, and a Darknut's parry tests the weapon's own direction, so a turn in mid-swing changes both. [`Link_PlaceWeaponAhead`](src/bank1/bomb-candle-wield.asm#L154) [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127)
 - While (state AND `$30`) is `$10` or `$20` Link is drawn in the item-use pose (frame + 4); `$31` uses the walk frames again. [`Link_EndMoveAndAnimate@ChangeLookForState`](src/bank7/link-animate-ladder.asm#L312)
 - (state AND `$C0`) = `$40` = halted: Link's update does only the invincibility timer step; no input, movement or animation. [`Link_Update`](src/bank7/mode5-play-update.asm#L330)
 - `$40` is stored by cave and dungeon persons, by the item lift (`$7F` frames after a pickup outside mode 5), the whirlwind, the raft, the pond fairy, the Wallmaster, the Triforce of Power fanfare, Zelda and Ganon; released by storing 0. [`Person_SetUpWithFires`](src/bank1/cave-init-person-text.asm#L304) [`Link_CheckLiftItem`](src/bank7/status-bar-lift-item.asm#L162) [`Link_Unhalt`](src/bank1/cave-init-person-text.asm#L130)
@@ -161,17 +163,21 @@ The code calls the beam the "sword shot".
 - Hit test: the sword's point (X+6, Y+8 when Link faces up or down; X+8, Y+6 when left or right) against the monster's middle, less than `$10` pixels along Link's facing axis and less than `$0C` across it. [`Collision_CheckStabVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L215) [`Collision_CheckThinWeaponVsMonster_Thresholds`](src/bank1/object-overlap-test.asm#L47)
 - A monster whose invincibility mask has bit 1 takes nothing (parry tune); a Darknut facing exactly against the sword takes nothing. [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127)
 - A monster that is hit is shoved `$40` pixels the way the sword points and gets invincibility timer `$10` (about 32 frames), during which no weapon is tested against it. [`Shove_Begin`](src/bank1/shove-knockback.asm#L65) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
-- The sword's position picks up dropped items in any state of the swing. [`Drop_UpdateItem`](src/bank4/drop-items.asm#L297)
+- The sword's position picks up dropped items in any state of the swing, including state 1 (frames 0-3), where it is placed but not drawn: facing down that is (+1, -14) from Link, over and behind his head, so a swing facing down takes a drop up to 19 pixels above Link, where Link alone takes it only up to 5 (trace). [`Drop_UpdateItem`](src/bank4/drop-items.asm#L297) [`Item_TryTake`](src/bank1/take-item.asm#L206) [`Sword_LinkToWeaponOffsetsY`](src/bank7/sword-and-rod.asm#L74)
 
 **Sword beam**
 - Made on frame 12 of a swing (sword entering state 3) when slot `$0E` is empty and health is full. [`SwordShot_Make`](src/bank7/sword-and-rod.asm#L327)
 - Full health test: high nibble of `HeartValues` (containers - 1) = low nibble (full hearts), and `HeartPartial` >= `$80`; up to just under half a heart may be missing (trace: `$22`/`$80` fires; `$22`/`$7F` and `$21`/`$FF` do not). [`SwordShot_Make`](src/bank7/sword-and-rod.asm#L327) [`HeartValues`](src/Variables.inc#L593) [`HeartPartial`](src/Variables.inc#L595)
+- With a ring a half-heart hit costs less, so beams survive more of them: with the red ring three half-heart hits from full leave `HeartPartial` at `$DF`, `$BF`, `$9F` and the fourth (`$7F`) stops the beam; with the blue ring the first hit (`$BF`) still leaves it. [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193) [`SwordShot_Make`](src/bank7/sword-and-rod.asm#L327)
 - `IsSwordShotForced` would skip the health test, but nothing ever sets it. [`IsSwordShotForced`](src/Variables.inc#L467)
 - Starts `$10` pixels ahead of Link in state `$10` at q-speed `$C0` (3 pixels a frame); facing left or right with the shot's X < `$14` or >= `$EC` it is dropped at once. [`SwordShot_SetUpWithState`](src/bank7/sword-and-rod.asm#L272)
+- The beam sound is played before that test, so a dropped beam is still heard. In a dungeon Link at X `$20` facing left puts the shot at `$10` and it is dropped; at X `$D0` facing right the shot starts at `$E0`, past the dungeon bound `$DC`, and spreads at once. [`SwordShot_Make`](src/bank7/sword-and-rod.asm#L327) [`Room_BoundDirHorizontally`](src/bank1/room-bounds.asm#L116)
 - Flies until a room bound (tiles do not stop it) or until it overlaps a monster, immune or not. [`SwordShot_UpdateOrMagicShot`](src/bank7/sword-shot-magic-shot.asm#L56) [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64)
 - Damage type 1 and the damage of the sword held (`$10`/`$20`/`$40`); hit test less than `$0C` pixels on both axes. [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64)
+- The shot's hit point is (X+6, Y+8) or (X+8, Y+6) by Link's facing, not the shot's: a shot in flight moves its hit point 2 pixels on each axis when Link turns to the other axis. The same holds for the magic shot and the arrow. [`Collision_CheckThinWeaponVsMonster_Thresholds`](src/bank1/object-overlap-test.asm#L47)
 - Spread: when stopped it becomes state `$11`: four corner sprites move diagonally 1 pixel a frame, from 2 to 23 pixels out, for 22 frames, doing no damage. [`SwordShot_StartSpread`](src/bank7/sword-shot-magic-shot.asm#L239) [`SwordShot_UpdateSpread`](src/bank7/sword-shot-magic-shot.asm#L255)
 - The slot stays busy while the beam flies and spreads, so a swing made meanwhile gets no beam. [`SwordShot_Make`](src/bank7/sword-and-rod.asm#L327)
+- So a near beam frees the slot sooner than a far one: at point blank about frame 35 of its swing (flight plus 22 frames of spread), so at one swing per 16 frames only every second swing makes a beam. [`SwordShot_UpdateSpread`](src/bank7/sword-shot-magic-shot.asm#L255) [`SwordShot_Make`](src/bank7/sword-and-rod.asm#L327)
 
 **Pickup**
 - Class 2 (grade 1, 2, 3): the grade is stored only if it is not lower than the one held; a better sword is never downgraded. [`Item_IdToDescriptor`](src/bank1/take-item.asm#L111) [`Item_TakeClass2Grade`](src/bank1/take-item.asm#L536)
@@ -202,11 +208,13 @@ A bomb is an object in slot `$10` or `$11` (shared with fires) that sits where i
 - Weapon slots update after Link in the same frame, so state `$11` ends on the frame of placement. [`Mode5Play_UpdateWorld`](src/bank7/mode5-play-update.asm#L129) [`Bomb_Update`](src/bank7/bomb.asm#L89)
 - States: `$12` fuse `$30` (48) frames, `$13` blast `$18` (24) frames, `$14` fading clouds `$0C` (12) frames, then the slot is freed: `$54` (84) frames in all. [`Bomb_StateTimes`](src/bank7/bomb.asm#L55) [`Bomb_Update`](src/bank7/bomb.asm#L89)
 - The explosion sound is requested once, on entering state `$13`; the screen flashes grayscale at timer `$16` and `$11` (off at `$12` and `$0D`) in state `$13` only. [`Bomb_Update`](src/bank7/bomb.asm#L89) [`Bomb_UpdateFlashEffect`](src/bank1/bomb-candle-wield.asm#L328)
+- A recorder freeze or a dark room's fade that starts while the grayscale bit is set leaves the screen grey: the flash is cleared only by the bomb's update, which the freeze skips, while the object timers run on and the blast ends meanwhile. Pause, the submenu, a room change, stairs and death clear it (trace: bomb laid on frame 0, recorder played on frames 50-53 or 55-58: still grey 200 frames later; any other frame: not). [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59) [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Ppu_ClearGrayscaleInMask`](src/bank5/next-room-calc.asm#L121)
+- A blast whose timer runs out during a recorder freeze resumes in state `$14` and does no more damage. [`Bomb_Update`](src/bank7/bomb.asm#L89) [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239)
 
 **Limits**
 - Slot choice: `$10` if it is empty or holds a fire, else `$11` if it is empty or holds a fire, else refused (both slots hold bombs). [`Bomb_Wield`](src/bank1/bomb-candle-wield.asm#L63)
 - Then the other slot must be empty or in a state >= `$13` (a bomb already blasting or fading, or any fire); a bomb in state `$11`/`$12` there refuses the new bomb. [`Bomb_Wield@FoundSlot`](src/bank1/bomb-candle-wield.asm#L87)
-- Result: at most two bombs exist, and at most one of them unexploded; the second can be placed `$30` frames after the first, when its blast begins. [`Bomb_Wield@FoundSlot`](src/bank1/bomb-candle-wield.asm#L87) [`Bomb_StateTimes`](src/bank7/bomb.asm#L55)
+- Result: at most two bombs exist, and at most one of them unexploded; with the first placed on frame 0 the second is accepted from frame 49, since the first enters its blast during frame 48's update, after that frame's input was read: one bomb every 49 frames at best (trace). [`Bomb_Wield@FoundSlot`](src/bank1/bomb-candle-wield.asm#L87) [`Bomb_StateTimes`](src/bank7/bomb.asm#L55)
 - A bomb placed in a slot that holds a fire overwrites the fire; with a fire in `$10` and nothing in `$11` the bomb still takes `$10`. [`Bomb_Wield@FoundSlot`](src/bank1/bomb-candle-wield.asm#L87)
 - With an unexploded bomb in one slot and a fire in the other, no bomb can be placed until the first blasts. [`Bomb_Wield@FoundSlot`](src/bank1/bomb-candle-wield.asm#L87)
 - A refused bomb costs nothing. [`Bomb_Wield`](src/bank1/bomb-candle-wield.asm#L63)
@@ -218,7 +226,7 @@ A bomb is an object in slot `$10` or `$11` (shared with fires) that sits where i
 - A Darknut facing exactly against the bomb's stored direction (the direction Link faced when placing it) takes no damage. [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127)
 - The bomb routines hold no test against Link: nothing there harms him. [`Bomb_Update`](src/bank7/bomb.asm#L89)
 - Overworld rock wall (tile object `$63`): opens while a bomb in slot `$10` or `$11` is in state `$13` with midpoints less than `$10` pixels apart on both axes, and only in the quest the secret belongs to. [`RockWall_Update`](src/bank4/rock-wall-tree-secrets.asm#L214) [`Secret_IsForOtherQuest`](src/bank4/rock-wall-tree-secrets.asm#L331)
-- Dungeon bomb wall: tested once per bomb, on the frame the state changes `$13` -> `$14` (the end of the blast), never during the fuse or blast. [`Bomb_TryOpenWall`](src/bank7/bomb.asm#L136)
+- Dungeon bomb wall: tested once per bomb, on the frame the state changes `$13` -> `$14` (the end of the blast, frame 72 of the bomb, 24 frames after the explosion sound), never during the fuse or blast. [`Bomb_TryOpenWall`](src/bank7/bomb.asm#L136)
 - The wall test needs a dungeon (not a cellar, mode 9), the bomb's `ObjX` and `ObjY` each less than `$18` pixels from a hotspot, that door not already open, no door command running, and door type 4 (bombable) on that side. [`Bomb_TryOpenWall`](src/bank7/bomb.asm#L136)
 - Hotspots (bomb X, Y): up wall `$78,$5D`; down `$78,$BD`; left `$20,$8D`; right `$D0,$8D`; searched right, left, down, up and only the first in range counts. [`Bomb_WallHotspotsX`](src/bank7/bomb.asm#L60) [`Bomb_WallHotspotsY`](src/bank7/bomb.asm#L64) [`Bomb_TryOpenWall@LoopHotspot`](src/bank7/bomb.asm#L154)
 - A passing test starts door command 6 (open) for that side. [`Bomb_TryOpenWall`](src/bank7/bomb.asm#L136) [`TriggeredDoorCmd`](src/Variables.inc#L85)
@@ -228,7 +236,8 @@ A bomb is an object in slot `$10` or `$11` (shared with fires) that sits where i
 - A bomb taken outside mode 5 (a cave) is not held up over Link's head, though the lift timer and item song still start. [`Item_Take`](src/bank1/take-item.asm#L259)
 - More-bombs offer: the dungeon person of type `$4F` in levels 1, 2, 5, 7 sells capacity; Link must stand at X = `$78` exactly, within 5 pixels of Y = `$98`, with `InvRupees` >= 100. [`Person_ComplexState2SellBombCapacity`](src/bank1/underworld-person-update.asm#L171)
 - The purchase posts 100 rupees to subtract, adds 4 to `InvMaxBombs`, refills `InvBombs` to the new maximum and sets the room's item-taken flag, so the man is gone on later visits. [`Person_ComplexState2SellBombCapacity`](src/bank1/underworld-person-update.asm#L171) [`Person_InitUnderworldLevels1257`](src/bank1/underworld-person-init.asm#L77)
-- Q1 has two such rooms: level 5 room `$17` and level 7 room `$48` (capacity 8 -> 12 -> 16); the code itself sets no cap. [`Level_BlockUW1to6Q1`](src/bank6/level-blocks-common-data.asm#L70) [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74)
+- Q1 has two such rooms: level 5 room `$17` and level 7 room `$48` (capacity 8 -> 12 -> 16); Q2 has level 7 room `$6B`. The code itself sets no cap. [`Level_BlockUW1to6Q1`](src/bank6/level-blocks-common-data.asm#L70) [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74)
+- In levels 3, 4, 6, 8 and 9 the same person only talks (Q1 level 8 room `$3D`). [`Person_UpdateUnderworld_Full`](src/bank1/underworld-person-update.asm#L44)
 
 **Notes**
 - A kill counts toward the forced bomb drop only when the kill that brings `HelpDropCount` to exactly `$0A` is made with a bomb. [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
@@ -256,6 +265,7 @@ The arrow is an object in slot `$12`, which it shares with the rod. The bow enab
 **Limits**
 - Refused without the bow (`InvBow` = 0). [`Arrow_Wield`](src/bank5/wield-items.asm#L187)
 - Refused with `InvRupees` = 0; each shot posts 1 rupee to `InvRupeesToSubtract`. [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`InvRupeesToSubtract`](src/Variables.inc#L610)
+- Only the balance is tested, not the pending debit: while a debit at least as large as `InvRupees` counts down, arrows are free, because the whole debit is dropped when `InvRupees` reaches 0 (trace: 250 rupees with 250 pending, as after buying with exactly that much: 14 arrows shot during the count, ending at 0 rupees and 0 pending). [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Inv_ChangeRupees`](src/bank1/status-bar-rupees.asm#L95)
 - Refused while slot `$12` is busy: one arrow at a time (flight or spark), and none during a rod swing. [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Rod_UpdateRodOrArrow`](src/bank7/sword-and-rod.asm#L57)
 - `InvArrow` is not tested at the shot; the submenu is what keeps the arrow slot from being selected without the bow. [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow`](src/bank5/submenu-items.asm#L344)
 
@@ -292,7 +302,8 @@ The boomerang is an object in slot `$0F`, which it shares with the food. It does
 **Use**
 - B with slot 0 selected: state `$10`, q-speed `$C0` (3 pixels per frame), `$10` pixels ahead of Link; Link's state `$10`, his animation counter 1. [`Boomerang_Wield`](src/bank5/wield-items.asm#L124)
 - Direction = the held direction bits if any (two bits for a diagonal throw), else Link's facing. [`Boomerang_Wield`](src/bank5/wield-items.asm#L124)
-- A diagonal throw moves 3 pixels per frame on both axes; only the horizontal part counts toward the range. [`Boomerang_UpdateOrArrow`](src/bank7/boomerang-arrow-food.asm#L192) [`Obj_MoveShot`](src/bank1/shot-aim-boomerang-speed.asm#L49)
+- A diagonal throw moves 3 pixels per frame on both axes; only the horizontal part counts toward the range, so the wooden boomerang goes 51 pixels on each axis, about 72 along the diagonal. [`Boomerang_UpdateOrArrow`](src/bank7/boomerang-arrow-food.asm#L192) [`Obj_MoveShot`](src/bank1/shot-aim-boomerang-speed.asm#L49)
+- In the slowing state `$3x` a diagonal boomerang moves along one axis only, horizontally. [`Boomerang_UpdateSlowAndReturn`](src/bank7/boomerang-return-draw.asm#L52)
 - Wooden: range `$31` pixels, reached after 17 frames (51 pixels); then state `$3x`: `$10` frames at q-speed `$40` (1 pixel per frame) in the same direction. [`Boomerang_RangeLimits`](src/bank5/wield-items.asm#L85) [`Boomerang_UpdateSlowAndReturn`](src/bank7/boomerang-return-draw.asm#L52)
 - Then state `$4x`: `$10` frames toward Link at half the return speed; then `$5x` at full speed (2 pixels per frame along an axis, 1.5 + 1.5 on the diagonal) until caught. [`Boomerang_UpdateSlowAndReturn@MoveTowardThrower`](src/bank7/boomerang-return-draw.asm#L166) [`Boomerang_SetReturnSpeed`](src/bank1/shot-aim-boomerang-speed.asm#L186) [`Boomerang_ReturnQSpeedsX`](src/bank7/boomerang-arrow-food.asm#L147)
 - Magic: limit `$FF` is never reached (the compared distance is at most `$80`), so it flies at 3 pixels per frame until a room bound or a monster stops it, and never passes through states `$3x`/`$4x`. [`Boomerang_RangeLimits`](src/bank5/wield-items.asm#L85) [`Boomerang_UpdateOrArrow@CompareLimit`](src/bank7/boomerang-arrow-food.asm#L263)
@@ -323,6 +334,7 @@ The boomerang is an object in slot `$0F`, which it shares with the food. It does
 - Caught during the throw pose (Link's state `$10`/`$11`), the OR makes `$30`/`$31`, the last step of an item use. [`Boomerang_UpdateSlowAndReturn@ReturnToThrower`](src/bank7/boomerang-return-draw.asm#L96)
 - A boomerang moving left in state `$3x` with X < 2 goes to state `$40` at once. [`Boomerang_UpdateSlowAndReturn`](src/bank7/boomerang-return-draw.asm#L52)
 - Sound: effect 2 when the spin advances (every 2 frames), at most once per `$0A` frames. [`Boomerang_AnimateAndCheckCollision`](src/bank7/boomerang-return-draw.asm#L199) [`Boomerang_PlaySfx`](src/bank1/modeb-cave-save-sprites.asm#L223)
+- The spin's palette is taken from `InvMagicBoomerang` for every boomerang drawn, so with the magic boomerang held the Goriyas' boomerangs (type `$5C`) are drawn in its colour too (trace: a red Goriya's boomerang went from sprite palette 0 to 1 on the frame the byte was set). [`Boomerang_DrawSpinFrame`](src/bank7/boomerang-return-draw.asm#L232) [`Boomerang_DrawAndCheckCollision`](src/bank7/boomerang-return-draw.asm#L217)
 
 # Candle (blue, red)
 
@@ -354,8 +366,10 @@ The candle makes a fire in object slot `$10` or `$11` (shared with bombs). The s
 - A hit monster is knocked back unless its mask holds type `$20`; an immune hit plays no parry tune. [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126) [`Damage_PlayParryTuneUnlessBombOrFire`](src/bank1/weapon-damage-death.asm#L199)
 - Link: his own fire, moving or standing, hurts him when the midpoints are less than `$0E` pixels apart on both axes and his invincibility timer is 0. [`Fire_Update@DrawAndCheckCollisions`](src/bank7/fire.asm#L92)
 - Damage to Link `$0080` (half a heart with no ring; halved per ring grade) plus knockback. [`Fire_Update@DrawAndCheckCollisions`](src/bank7/fire.asm#L92) [`Link_BeHarmed`](src/bank1/link-collision-harm.asm#L193)
-- Burning a tree (tile object `$64`): only a standing fire with `ObjTimer` < 2 (its last frames), midpoints less than `$10` pixels apart on both axes; the tree becomes stairs and room flag `$80` is set. [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249) [`Secret_RevealAndFlagStairsObj`](src/bank4/rock-wall-tree-secrets.asm#L283)
+- Burning a tree (tile object `$64`): only a standing fire with `ObjTimer` < 2, midpoints less than `$10` pixels apart on both axes; the tree becomes stairs and room flag `$80` is set. [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249) [`Secret_RevealAndFlagStairsObj`](src/bank4/rock-wall-tree-secrets.asm#L283)
+- In effect only the frame with timer 1 counts: on timer 0 the fire frees its slot before the tree is updated. [`Fire_Update@StandingFire`](src/bank7/fire.asm#L75) [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249)
 - So a tree's stairs appear about 94 frames after the candle is used, and the fire must have come to rest on the tree. [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249) [`Fire_Update`](src/bank7/fire.asm#L44)
+- The recorder loses the tree: the fire's timer keeps running through the 152-frame freeze, longer than the 63 frames it stands, so a tune played while the fire stands with timer 2 or more ends with the fire gone and no stairs. A fire still moving when the tune starts comes to rest after the freeze and burns (trace: tree of overworld room `$6D`, tune on fire frames 32-92: no stairs; on frame 30 or from 94: stairs). [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59)
 - A tree does nothing in the quest its secret does not belong to. [`Secret_IsForOtherQuest`](src/bank4/rock-wall-tree-secrets.asm#L331)
 - Lighting: only a standing fire, only in a dungeon (`CurLevel` <> 0), calls the room light routine each frame. [`Fire_Update@StandingFire`](src/bank7/fire.asm#L75)
 - In a dark room (bit 7 of the room's attribute byte E) the first call starts the fade to light; the fade has 4 palette steps 10 frames apart. [`Candle_State0Begin`](src/bank4/shoot-helpers-candle.asm#L147) [`Candle_State1Brightening`](src/bank4/shoot-helpers-candle.asm#L173) [`Room_IsDark_Bank4`](src/bank4/shoot-helpers-candle.asm#L184)
@@ -387,6 +401,7 @@ The source calls it the flute. Using it always plays the tune and freezes play; 
 **Use**
 - Every use requests the tune (`Tune1Request` = `$10`) and sets `FluteTimer` = `$98` (152 frames); no object slot is used and Link's state stays 0. [`Flute_Wield`](src/bank7/flute.asm#L49)
 - While `FluteTimer` is nonzero the whole play update is skipped: no input, no pause, no movement of Link, monsters or weapons. [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59)
+- The object timers are counted in the NMI, stopped only by the submenu and pause, so they run through the freeze: monster timers, stun timers, the sword-block timer, bomb and fire timers. Link's invincibility timer is counted in the play update and does not run. [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Obj_DecInvincibilityTimer`](src/bank7/object-stubs-destroy-monster.asm#L119)
 - Objects the flute creates (whirlwind, flute secret) are made on the frame of use but first update when the freeze ends. [`Flute_Wield`](src/bank7/flute.asm#L49) [`FluteSecret_Init`](src/bank7/flute-secret-pond.asm#L63)
 
 **Limits**
@@ -469,7 +484,7 @@ The food is an object lying in slot `$0F` (shared with the boomerang). It redire
 - When the timer ends: the food object is removed, `InvFood` = 0 (the only place the food is used up), Link is released and the Goriya's slot is freed. [`Grumble_State3TakeFood`](src/bank1/grumble-goriya.asm#L109)
 - While the Goriya stands in slot 1, Link cannot move up when his Y < `$8E`. [`Person_BlockLinkMovingUp`](src/bank1/modeb-cave-save-sprites.asm#L289)
 - With the flag set the Goriya is not created on later visits. [`Grumble_Init_Full`](src/bank1/underworld-person-init.asm#L216)
-- Q1 has one Grumble room: level 7 room `$28`. [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74)
+- Grumble rooms: Q1 level 7 room `$28`; Q2 level 2 room `$25` and level 7 room `$2F` (level numbers as stored in the level blocks), so Q2 takes the food twice. [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74) [`Grumble_State3TakeFood`](src/bank1/grumble-goriya.asm#L109)
 
 # Potion (blue, red) and Letter
 
@@ -494,7 +509,7 @@ prices are listed per cave in `data/levelblock-ow.md` ("Caves").
 - The refill ends when full hearts equal containers - 1 and the partial heart is set to `$FF`; it then clears `PauseState`, `World_IsFillingHearts` and `IsSwordBlocked`. [`World_FillHearts`](src/bank5/cave-cellar-enter.asm#L343)
 - Every refill frame requests square-0 tune `$10` (the tick). [`World_FillHearts`](src/bank5/cave-cellar-enter.asm#L343)
 - B with the letter selected does nothing outside a medicine shop: slot `$0F` returns before the dispatch. [`Link_WieldItem`](src/bank5/wield-items.asm#L95)
-- In a medicine shop (person type `$74`), B pressed with `SelectedItemSlot` = `$0F` sets `InvLetter` to 2, selects slot 7 and starts the shop in the same frame. [`Cave_UpdatePerson`](src/bank1/cave-person-prices.asm#L66)
+- In a medicine shop (person type `$74`), B pressed with `SelectedItemSlot` = `$0F` sets `InvLetter` to 2, writes slot 7 to the selection and starts the shop in the same frame. With no potion held the selection goes back to the letter later in that frame; it moves to the potion only once one is bought. [`Cave_UpdatePerson`](src/bank1/cave-person-prices.asm#L66) [`StatusBar_CheckMissingItem`](src/bank7/status-bar-lift-item.asm#L146)
 
 **Limits**
 - The only refusal is `InvPotion` = 0. Health is not tested: at full health a dose is still spent and the refill ends after one frame. [`Potion_Wield`](src/bank5/wield-items.asm#L269), [`World_FillHearts`](src/bank5/cave-cellar-enter.asm#L343)
@@ -508,7 +523,7 @@ prices are listed per cave in `data/levelblock-ow.md` ("Caves").
 - A finished refill also lifts a Bubble's sword block (`IsSwordBlocked` = 0). [`World_FillHearts`](src/bank5/cave-cellar-enter.asm#L343)
 
 **Pickup**
-- Blue potion: doses + 1, capped at 2. [`Item_Take_CheckClass1`](src/bank1/take-item.asm#L337)
+- Blue potion: doses + 1, capped at 2. Shops do not test what Link holds, so with one dose left a blue potion (40 rupees) gives the same two doses as a red one (68). [`Item_Take_CheckClass1`](src/bank1/take-item.asm#L337) [`Cave_State2TalkOrShopOrDoorCharge`](src/bank1/cave-shop.asm#L55)
 - Red potion: doses = 2 unless the byte already holds more (it cannot). [`Item_TakeClass2Grade`](src/bank1/take-item.asm#L536)
 - Medicine shop (cave `$1A`, person `$74`): blue potion 40 rupees, red potion 68 rupees. [`Cave_Init_SetUpTextAndWares`](src/bank1/cave-init-person-text.asm#L145)
 - The "take any one" cave (cave `$11`, person `$6B`) offers a free red potion or a heart container. [`Cave_Init_SetUpTextAndWares`](src/bank1/cave-init-person-text.asm#L145)
@@ -544,17 +559,19 @@ prices are listed per cave in `data/levelblock-ow.md` ("Caves").
 - One magic shot at a time: a swing whose frame 12 comes while a magic shot is still flying makes none. [`Sword_UpdateSwordOrRod@MakeMagicShot`](src/bank7/sword-and-rod.asm#L258)
 - A new B press is discarded in the border bands near a screen edge. [`Link_FilterInput`](src/bank5/border-input-mask.asm#L54)
 - Sword and rod, what the code enforces: they use different slots (`$0D`, `$12`) and neither wield routine tests the other slot; the only gate is Link's state, which both set to `$10`. [`Sword_Wield`](src/bank5/wield-items.asm#L59) [`Rod_Wield`](src/bank5/wield-items.asm#L294) [`Link_HandleInput`](src/bank5/link-handle-input.asm#L68)
-- A and B pressed on the same frame start both swings; they run in step and both can hit on frames 4-11 (trace). [`Link_HandleInput`](src/bank5/link-handle-input.asm#L68)
+- A and B pressed on the same frame start both swings; they run in step, overlap from frame 0 and both hit on frames 4-11, each with its own damage on the same frame (trace: magic sword `$40`, rod `$20`, together `$60`). [`Link_HandleInput`](src/bank5/link-handle-input.asm#L68) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
 - In that case the sword's beam is made first on frame 12 (slot `$0D` is updated before `$12`) and the rod's magic shot overwrites it in the same frame: slot `$0E` ends frame 12 as `$80` even at full health (trace). [`Mode5Play_UpdateWorld`](src/bank7/mode5-play-update.asm#L129) [`Sword_UpdateSwordOrRod@MakeMagicShot`](src/bank7/sword-and-rod.asm#L258)
 - A first, then B: B is accepted from frame 14, while the sword is still in states 4-5; a beam made on frame 12 that is still flying or spreading is replaced by the magic shot 12 frames after the B press (trace: B on frame 14, slot `$0E` `$10` -> `$80` on frame 26). [`Sword_UpdateSwordOrRod@MakeMagicShot`](src/bank7/sword-and-rod.asm#L258)
-- In that sequence the sword's last two state changes set Link's animation counter to 1, so his state is 0 again on frame 16 with the rod still in `$31`; A on frame 17 starts a new swing, and sword state 2 then overlaps rod states `$32`-`$33`, both hitting (trace). [`Sword_UpdateSwordOrRod`](src/bank7/sword-and-rod.asm#L100) [`Link_AdvanceItemUseState`](src/bank7/object-animation.asm#L223)
+- In that sequence the sword's last two state changes set Link's animation counter to 1, so his state is 0 again on frame 16 with the rod still in `$31`; A on frame 17 starts a new swing, and sword state 2 (frames 21-28) then overlaps rod states `$32`-`$35`, both hitting (trace). [`Sword_UpdateSwordOrRod`](src/bank7/sword-and-rod.asm#L100) [`Link_AdvanceItemUseState`](src/bank7/object-animation.asm#L223)
 - The magic shot and the sword beam can never coexist: one slot. [`SwordShot_UpdateOrMagicShot`](src/bank7/sword-shot-magic-shot.asm#L56)
 
 **Effect**
 - Rod swing (melee): damage type 1, the sword's type, damage `$20` (as the white sword), with the sword's hit test. [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Collision_CheckStabVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L215)
 - Unlike the sword it is tested in every state `$31`-`$35`, frames 0-14 of the swing. [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249)
 - In `$31` (frames 0-3) the rod is not drawn but already hits where it is placed: over Link's head, at Link's X, Y plus (-1, -9) facing up, (+1, -14) down, (0, -11) left, (-8, -11) right. [`Sword_LinkToWeaponOffsetsX`](src/bank7/sword-and-rod.asm#L68) [`Sword_LinkToWeaponOffsetsY`](src/bank7/sword-and-rod.asm#L74)
+- So the rod hits behind Link facing down (directly over him) or right (8 pixels back); facing left the area is centred over him. Measured area of a monster's top-left corner minus Link's that the rod hits in `$31`: down X -12..+11, Y -29..+1; right X -23..+8, Y -24..-2; up X -14..+9, Y -24..+6; left X -15..+16, Y -24..-2 (trace: facing down, a Stalfos 14 pixels above Link hit in `$31`, where the sword does nothing). [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Collision_CheckStabVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L215)
 - Monsters immune to sword damage (mask bit 1) are immune to the swing; the Darknut's frontal block applies. [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127)
+- Ganon, the Wizzrobes and a stunned Dodongo never test slot `$12`: the swing does nothing to them, alone or with the sword. [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Wizzrobe_DrawAndCheckCollisions`](src/bank4/wizzrobe.asm#L683) [`Dodongo_CheckCollisionsStandardSize`](src/bank4/dodongo.asm#L347)
 - Magic shot: damage type `$10`, damage `$20`, hit test less than `$0C` pixels on both axes. [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64)
 - The shot ends on the first monster it overlaps, immune or not, or at a room bound; tiles do not stop it. [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64) [`SwordShot_UpdateOrMagicShot`](src/bank7/sword-shot-magic-shot.asm#L56)
 - Book: when a magic shot ends and `InvBook` is not 0, a standing fire (state `$22`, timer `$4F` = 79 frames; a candle's standing fire gets `$3F`) is made at the shot's position in fire slot `$10`, else `$11`, if one is empty (trace: `$22` on frames 65-143 for a shot stopped on frame 65). [`SwordShot_HandleBlocked`](src/bank7/sword-shot-magic-shot.asm#L172)
@@ -569,7 +586,8 @@ prices are listed per cave in `data/levelblock-ow.md` ("Caves").
 
 **Notes**
 - The fire does not hit the monster on the frame the shot does: placing the fire overwrites [02], the monster's middle X used by the rest of that monster's weapon tests, with `$F0` (trace: a bomb blast overlapping the same monster on that frame added its `$40` without the book and nothing with it). [`Link_PlaceWeaponAhead`](src/bank1/bomb-candle-wield.asm#L154) [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64)
-- If both fire slots are busy and slot `$11` holds a moving candle fire (`$21`), that fire is turned into the book's standing fire at the shot's position. [`SwordShot_HandleBlocked`](src/bank7/sword-shot-magic-shot.asm#L172)
+- Those later tests are fire, bomb, sword and rod (slots `$10`, `$11`, `$0D`, `$12`), so with the book a point-blank rod swing loses its double hit with its own shot on frame 12 (trace: `$40` without the book, `$20` with it). It happens only when a fire is made: with both fire slots busy nothing is placed and the damage still adds up (trace: two standing fires, `$40` with or without the book). [`Candle_Wield`](src/bank1/bomb-candle-wield.asm#L220) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
+- If both fire slots are busy and slot `$11` holds a moving candle fire (`$21`), that fire is turned into the book's standing fire at the shot's position, also when the shot ends at a room bound; a bomb in `$10` with one blue-candle fire in `$11` is enough (trace: the moving fire in `$11` jumped from (112, 119) to the shot's (112, 90) and stood; without the book it kept moving). [`SwordShot_HandleBlocked`](src/bank7/sword-shot-magic-shot.asm#L172) [`Candle_Wield`](src/bank1/bomb-candle-wield.asm#L220)
 - The rod's position picks up dropped items during the swing, as the sword's does. [`Drop_UpdateItem`](src/bank4/drop-items.asm#L297)
 
 # Raft
@@ -757,14 +775,15 @@ The shield is passive: it is one test inside the routine that decides whether a 
 - Only shots are ever blocked: object types `$53` and up, in a state `$10`-`$1F`, whose middle is less than 9 pixels from Link's middle on both axes. A monster (type below `$53`) that touches Link harms him at once. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 - Condition 1, Link's state: `$00`-`$0F`. Any swing, item use or boomerang catch (`$10`, `$11`, `$20`, `$21`, `$31`) disables the shield. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 - Condition 2, facing: Link's direction and the shot's direction together must contain both up and down, or both left and right; a diagonal shot qualifies if either of its components opposes Link's facing. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
+- Every fireball (`$55`, `$56`) has two direction bits, one per axis, set once when it is aimed; an axis on which the two positions are equal gets left or up. So a fireball coming from the side can be blocked by facing against its vertical bit as well as by facing it (trace, magic shield, statue fireball 3 pixels below Link's row moving right and up: blocked facing down or left, harmed facing up or right; exactly level: moving right and up, blocked facing down). [`Fireball_Update`](src/bank4/monster-shots-fireballs.asm#L286) [`Dir_GetDirsAndDistancesToTarget`](src/bank1/shot-aim-boomerang-speed.asm#L86)
 - Condition 3, type: `$53` (flying rock), `$54`, `$5B` (monster arrow) and `$5C` (monster boomerang) are blocked by either shield. [`Link_CheckMonsterTouch_NoReset@FacingOpposite`](src/bank1/link-collision-harm.asm#L138)
-- `$55` (fireball), `$57` (monster sword shot), `$58` and `$59` (monster magic shots) are blocked only with the magic shield. [`Link_CheckMonsterTouch_NoReset@FacingOpposite`](src/bank1/link-collision-harm.asm#L138)
+- `$55` (the fireball of Aquamentus, the statues and Zoras), `$57` (monster sword shot), `$58` and `$59` (monster magic shots) are blocked only with the magic shield. [`Link_CheckMonsterTouch_NoReset@FacingOpposite`](src/bank1/link-collision-harm.asm#L138) [`Aquamentus_Shoot`](src/bank4/aquamentus.asm#L166) [`Statue_Update`](src/bank4/statues.asm#L86)
 - `$56` (the fireball of Gohma, Manhandla, Gleeok and Ganon) and `$5A` are never blocked. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73) [`Fireball_Shoot`](src/bank4/monster-shots-fireballs.asm#L58)
 - Neither movement nor input is tested: Link may walk or stand, as long as he faces the shot. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 
 **Limits**
 - During a sword or rod swing the shield is off on frames 0-12 (Link's state `$11`, then `$31`); during a bomb, arrow, boomerang or food use on frames 0-11; during a boomerang catch for 13 frames. [`Sword_UpdateSwordOrRod`](src/bank7/sword-and-rod.asm#L100) [`Link_AdvanceItemUseState`](src/bank7/object-animation.asm#L223)
-- A shot from the side or from behind always harms. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
+- A straight shot from the side or from behind always harms; a fireball's second direction bit can still be opposed (see Use). [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 - Nothing is tested at all (no harm, no block) while Link's invincibility timer, the clock, Link's stun timer or the shot's stun timer is not 0, while Link's state is exactly `$40`, or while a Like-Like holds him. [`Link_CheckMonsterTouch`](src/bank1/link-collision-harm.asm#L48) [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 
 **Effect**
@@ -783,7 +802,7 @@ The shield is passive: it is one test inside the routine that decides whether a 
 - The Like-Like's code never restores the shield, also not when it dies or lets Link go. [`LikeLike_Update@IncCaptureTime`](src/bank4/like-like.asm#L111)
 
 **Notes**
-- The drawn shield is cosmetic and separate from the test: without the magic shield a shield tile shows only on the facing-down walk frames; with it, on the sideways and facing-down walk frames; never facing up or in the item-use pose. Facing up still blocks. [`Link_EndMoveAndAnimate@HandleMagicShield`](src/bank7/link-animate-ladder.asm#L352) [`Link_ShieldHalfTiles`](src/bank7/link-animate-ladder.asm#L68) [`Link_MagicShieldHalfTiles`](src/bank7/link-animate-ladder.asm#L72)
+- The drawn shield is cosmetic and separate from the test. The code patches shield tiles only on the facing-down walk frames for the small shield, and on the sideways and facing-down walk frames for the magic one; Link's base sideways tiles already show a small shield edge (trace). No shield is drawn facing up or in the item-use pose; facing up still blocks. [`Link_EndMoveAndAnimate@HandleMagicShield`](src/bank7/link-animate-ladder.asm#L352) [`Link_ShieldHalfTiles`](src/bank7/link-animate-ladder.asm#L68) [`Link_MagicShieldHalfTiles`](src/bank7/link-animate-ladder.asm#L72)
 
 # Hearts, Heart Containers and Fairies
 
@@ -827,7 +846,7 @@ Link's health is two bytes. One heart is `$0100` in damage terms: one step of th
 
 **Notes**
 - Sword caves test containers only: `HeartValues` >= `$40` (5 containers) for person `$6C`, >= `$B0` (12) for the other; current health cannot change the result. [`Cave_State2TalkOrShopOrDoorCharge`](src/bank1/cave-shop.asm#L55)
-- Life-or-money man, "life" choice with 4 or more containers: one container and one full heart removed. With 3 or fewer: containers kept, full hearts and `HeartPartial` set to 0, and no death is started by that routine. [`Person_LifeOrMoneyState2Choose`](src/bank1/life-or-money.asm#L121)
+- Life-or-money man, "life" choice with 4 or more containers: one container and one full heart removed. With 3 or fewer: containers kept, full hearts and `HeartPartial` set to 0, and no death is started by that routine, so Link plays on at zero health until the next hit (trace: `$22`/`$FF` became `$20`/`$00`, Link still in play 300 frames later; the next touch of the man's fire killed him). [`Person_LifeOrMoneyState2Choose@PayWithHeartContainer`](src/bank1/life-or-money.asm#L166) [`Link_BeHarmed@HandleDied`](src/bank1/link-collision-harm.asm#L254)
 - Any refill that runs to the end clears `IsSwordBlocked`. [`World_FillHearts`](src/bank5/cave-cellar-enter.asm#L343)
 
 # Rupees
@@ -838,7 +857,7 @@ Link's health is two bytes. One heart is `$0100` in damage terms: one step of th
 
 **RAM**
 - `$066D`: rupees, 0-`$FF`. [`InvRupees`](src/Variables.inc#L583)
-- `$067D`: rupees still to be credited. `$067E`: rupees still to be taken. [`InvRupeesToAdd`](src/Variables.inc#L608), [`InvRupeesToSubtract`](src/Variables.inc#L610)
+- `$067D`: rupees still to be credited. `$067E`: rupees still to be taken. Both are single bytes, so more than 255 posted in all wraps. [`InvRupeesToAdd`](src/Variables.inc#L608), [`InvRupeesToSubtract`](src/Variables.inc#L610)
 - `$0673`, the 5-rupee item's slot, is never written. [`InvFiveRupees`](src/Variables.inc#L600)
 
 **Effect**
@@ -857,6 +876,8 @@ Link's health is two bytes. One heart is `$0100` in damage terms: one step of th
 - Taking one stash rupee zeroes `RoomObjCount`: the room is saved as cleared on leaving and rupees left behind are lost. [`RupeeStash_Update_Full`](src/bank1/trap-rupee-stash.asm#L338)
 - Secret rupee caves (persons `$7B`-`$7D`) give 30, 100 or 10 rupees, once. [`Cave_State5HintOrMoneyGame`](src/bank1/cave-hint-money-game.asm#L61), [`Cave_Init`](src/bank1/cave-init-person-text.asm#L101)
 - Money game: the three amounts are fixed when the cave person is set up: one win of 20 or 50, one loss of 10, one loss of 10 or 40. [`Cave_Init_SetUpTextAndWares`](src/bank1/cave-init-person-text.asm#L145), [`Cave_MoneyGamePermutations`](src/bank1/cave-init-person-text.asm#L83)
+- The order is drawn once on entry (order 0 with 41/256, orders 1-5 with 43/256 each) and never re-rolled by the pick, so the win is on the left 86 times in 256, in the middle 86, on the right 84; the expected result of one play is +50/256 rupee on the left, +20/256 in the middle, -70/256 on the right. [`Cave_MoneyGamePermutations`](src/bank1/cave-init-person-text.asm#L83) [`Cave_State5HintOrMoneyGame@HandleMoneyGame`](src/bank1/cave-hint-money-game.asm#L119)
+- The game needs at least 10 rupees; a loss is a debit, which stops at 0, so with 10-39 rupees a loss of 40 costs only what Link has. At exactly 10 the left and middle picks average about +5.1 rupees a play and the right +4.8. [`Cave_State5HintOrMoneyGame@HandleMoneyGame`](src/bank1/cave-hint-money-game.asm#L119) [`Inv_ChangeRupees`](src/bank1/status-bar-rupees.asm#L95)
 - A forced help drop is 5 rupees unless it is a bomb. [`Drop_SetUpItem@SetHelpItem`](src/bank4/drop-items.asm#L244)
 
 **Limits**
