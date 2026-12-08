@@ -230,7 +230,7 @@ void Link_Unhalt(void);
 void Cave_Init_SetUpTextAndWares(void);  /* clobbers X */
 /* asm:Person_SetUpWithFires  bank 1 $86A3. Places a cave or dungeon person with a standing fire on each
  * side, and halts Link. */
-void Person_SetUpWithFires(u8 a_in /*A*/, u8 person_index /*X*/, u8 y_in /*Y*/);
+void Person_SetUpWithFires(u8 x /*A*/, u8 person_index /*X*/, u8 y /*Y*/);
 
 #define Person_TextAddrs (&MEM[0x8000])  /* asm:Person_TextAddrs  bank 1 $8000; TABLE: address of each person text string in Person_Text; index = text selector (even, 2 bytes per */
 #define Person_Text (&MEM[0x804C])  /* asm:Person_Text  bank 1 $804C; DATA: the text strings of all cave and dungeon persons (1366 bytes). Each byte: bits 0-5 = character */
@@ -490,7 +490,7 @@ void Unused_ReplaceGanonBluePaletteRow_Bank1(void);  /* clobbers X */
 void Ganon_AppendAshesPaletteRow_Bank1(void);  /* clobbers X */
 /* asm:Unused_DrawAshes_Bank1  bank 1 $A200. Never referenced: draws the pile of ashes (frame image $0B) at
  * object slot X's position. */
-void Unused_DrawAshes_Bank1(u8 x_in /*X*/);  /* clobbers X */
+void Unused_DrawAshes_Bank1(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Unused_ActivateRoomItem_Bank1  bank 1 $A208. Never referenced: makes the room item appear (state 0)
  * unless it was already taken. */
 void Unused_ActivateRoomItem_Bank1(void);
@@ -509,22 +509,22 @@ u8   Spawn_CheckTouchedArmosOrGravestone(void);  /* returns X */
 /* ---- bank1/trap-rupee-stash ---- */
 /* asm:RupeeStash_Init_Full  bank 1 $A2E2. Turns the rupee stash object (type $35) into ten rupee objects in
  * object slots $0A-$01. */
-void RupeeStash_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Init_Full(u8 stash_index /*X*/);  /* clobbers X */
 /* asm:Obj_InitSimpleObject  bank 1 $A2FE. Gives object slot X a type and attributes and marks it as already
  * initialized. */
 void Obj_InitSimpleObject(u8 obj_index /*X*/);
 /* asm:Trap_Init_Full  bank 1 $A31A. Turns the trap generator (type $49 or $4A) into six or four traps of
  * type $49 at fixed spots. */
-void Trap_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Init_Full(u8 generator_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update_Full  bank 1 $A34A. Updates one blade trap: waits for Link to line up, charges to the
  * room's middle, creeps back. */
-void Trap_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Update_Full(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:Trap_DrawAndCheckCollisions  bank 1 $A3EB. Shared tail of Trap_Update_Full: tests the collision with
  * Link and draws the trap. */
-void Trap_DrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Trap_DrawAndCheckCollisions(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update_Full  bank 1 $A3EE. Updates one rupee of the rupee stash: Link takes it by touching
  * it, otherwise it is drawn. */
-void RupeeStash_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Update_Full(u8 rupee_index /*X*/);
 
 #define RupeeStash_RupeeXs (&MEM[0xA2CE])  /* asm:RupeeStash_RupeeXs  bank 1 $A2CE; TABLE: X of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjX */
 #define RupeeStash_RupeeYs (&MEM[0xA2D8])  /* asm:RupeeStash_RupeeYs  bank 1 $A2D8; TABLE: Y of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjY */
@@ -4653,7 +4653,7 @@ void Whirlwind_Update(u8 obj_index /*X*/);  /* clobbers X */
 void RupeeStash_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update  bank 7 $FE50. Rupee stash ($35) update: switches to bank 1 and jumps to
  * RupeeStash_Update_Full. */
-void RupeeStash_Update(u8 obj_index /*X*/);  /* clobbers X */
+void RupeeStash_Update(u8 obj_index /*X*/);
 /* asm:Trap_Init  bank 7 $FE58. Trap ($49, $4A) init: switches to bank 1 and jumps to Trap_Init_Full. */
 void Trap_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update  bank 7 $FE60. Trap ($49, $4A) update: switches to bank 1 and jumps to Trap_Update_Full. */
