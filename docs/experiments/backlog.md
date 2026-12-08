@@ -1113,6 +1113,22 @@ paired on fresh seeds and 9x16's hits a visit.
   `WALL_BOMB_SPOILED_PENALTY` and the take-back keep it positive), and the room's Like-Likes are fought while the fuse
   runs. Check 9x56's step (`like-like`, `bombs: required`, `clear: true`, exit W) offers BOMB at the wall with bombs in
   the bag before listing it, as the rule requires.
+- **Ganon 9x42: the opening walk-stab, then only the sword and the silver arrow, for the next retrain** (the owner,
+  Dec 8, after watching 2.0.3.0: "the ganon fight was abysmal. It worked, but could have been a lot better. Ganon
+  always starts in the same spot and can be sworded immediately by just walking up and stabbing him. Then link stood
+  around and threw his boomerang. [...] we want to ensure that the ganon fight does the walk-stab right off to get one
+  hit out of the way, then disable boomerang for that room [...] The only things link should use in that room is the
+  sword and the silver arrow to finish the fight. It may not matter now, but if we stop giving ganon's position away
+  that's going to be a big deal"). **No reason to keep the boomerang**, from the code (`c/bank4/ganon-draw-collisions.c`
+  `Ganon_CheckCollisions`; enemies.md "Ganon"): blue, only the sword in slot `$0D` is tested (fully extended, while
+  he is invisible); brown, only a silver arrow in flight in slot `$12`. The boomerang, bombs, fire, the sword shot and
+  the rod are never tested: no damage, no stun. It can't fetch anything either: Ganon never drops an item, and the
+  Triforce of Power is the room item, taken only by Link's own position (`Item_TryTakeRoomItem`; the boomerang
+  carries dropped items only, `Drop_UpdateItem`). It costs item-screen trips too (seed 1227: two in 9x42). So:
+  BOOMERANG masked in 9x42 (and no item-screen trip to it there); the first decision a walk to his start spot and a
+  stab (a scripted opening, a demonstration, or a start-of-room objective, to decide); then the sword phase, the
+  silver arrow when he turns brown. Why it will matter more: today the observation shows where Ganon is while he is
+  invisible; a fairer observation that hides it leaves the known start spot as the one free hit.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
