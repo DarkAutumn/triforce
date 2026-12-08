@@ -15,23 +15,23 @@ Contents (generated; `L` = line in this file):
 - L157 Random numbers
 - L200 Timers
 - L241 Link's movement: grid, speed and sub-pixels
-- L306 Tile collision and walking half into blocks
-- L363 Screen edges and room transitions
-- L419 Screen wrap (overworld)
-- L508 Grid-point skip: block clip, ladder clip and their run-up
-- L802 Doorways, doors, keys, shutters and bomb walls
-- L859 Push blocks and room secrets
-- L894 Stairs, cellars and caves
-- L937 Lost Woods and Lost Hills (mazes)
-- L952 Special-cased rooms
-- L993 Ladder and raft
-- L1017 Monster spawning, edge spawns and respawn (room history)
-- L1083 Who chases what
-- L1137 Combat: collision boxes, damage, invincibility, knockback, stun
-- L1214 Hearts, rings and death
-- L1251 Room flags and saved state
-- L1280 Level data formats
-- L1293 Second quest differences
+- L307 Tile collision and walking half into blocks
+- L364 Screen edges and room transitions
+- L420 Screen wrap (overworld)
+- L509 Grid-point skip: block clip, ladder clip and their run-up
+- L803 Doorways, doors, keys, shutters and bomb walls
+- L860 Push blocks and room secrets
+- L895 Stairs, cellars and caves
+- L938 Lost Woods and Lost Hills (mazes)
+- L953 Special-cased rooms
+- L994 Ladder and raft
+- L1018 Monster spawning, edge spawns and respawn (room history)
+- L1084 Who chases what
+- L1138 Combat: collision boxes, damage, invincibility, knockback, stun
+- L1215 Hearts, rings and death
+- L1252 Room flags and saved state
+- L1281 Level data formats
+- L1294 Second quest differences
 <!-- /toc -->
 
 # Game modes and the frame loop

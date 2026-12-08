@@ -35,7 +35,7 @@ Contents (generated; `L` = line in this file):
 - L625 Route
 - L688 Optional detours
 - L699 Hazards and rules that matter here
-- L718 Second quest
+- L717 Second quest
 <!-- /toc -->
 
 # At a glance
