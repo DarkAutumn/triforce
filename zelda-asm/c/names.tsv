@@ -619,3 +619,4 @@ Inv_FindAndSelectOccupiedSlot_CheckBoomerangs	X	tries
 Inv_FindAndSelectOccupiedSlot_CheckLetter	X	tries
 Item_DrawInInventoryWithX	X	item_slot
 Inv_StepItemSlotInSearchDir	Y	slot
+RoomLayout_WriteSquareUW	Y	offset
