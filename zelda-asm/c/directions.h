@@ -6,9 +6,9 @@
 #define Dir_None   0x00
 #define Dir_Right  0x01
 #define Dir_Left   0x02
-#define Dir_Horizontal 0x03  /* right or left */
 #define Dir_Down   0x04
 #define Dir_Up     0x08
+#define Dir_Horizontal 0x03  /* right or left */
 #define Dir_Vertical   0x0C  /* down or up */
 #define Dir_Mask   0x0F    /* the four direction bits of a byte */
 

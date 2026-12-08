@@ -2945,17 +2945,17 @@ Link_AdvanceItemUseState@CombineStateWith30	cheap	7	src/bank7/object-animation.a
 Link_AdvanceItemUseState@SetAnimFrame1	cheap	7	src/bank7/object-animation.asm	253	@SetMovementFrame1	
 Link_AdvanceItemUseState@CheckState30	cheap	7	src/bank7/object-animation.asm	260	@CheckState30	
 Obj_TypeAttributes	data	7	src/bank7/object-update-table.asm	70	ObjectTypeToAttributes	TABLE: behaviour attribute bits per object type; index = object type $00-$5E; value = bits, copied
-Obj_TypeHpPairs	data	7	src/bank7/object-update-table.asm	105	ObjectTypeToHpPairs	TABLE: starting HP, two object types per byte; index = object type / 2; value = HP nibble of the
-Obj_Update	code	7	src/bank7/object-update-table.asm	120	UpdateObject	Runs one object slot for this frame: its init, its spawn cloud or death sparkle, or its update.
-Obj_Update@Init	cheap	7	src/bank7/object-update-table.asm	144	@Init	
-Obj_Update@Update	cheap	7	src/bank7/object-update-table.asm	150	@Update	
-Obj_Update@NormalObject	cheap	7	src/bank7/object-update-table.asm	165	@NormalObject	
-Obj_Update_JumpTable	data	7	src/bank7/object-update-table.asm	172	UpdateObject_JumpTable	TABLE: update routine per object type; index = object type $00-$69; value = routine address.
-Obj_UpdateMetastate	code	7	src/bank7/object-update-table.asm	285	UpdateMetaObject	Draws and times an object's spawn cloud or death sparkle; hands the last step to the end routine.
-Obj_DoNothing	code	7	src/bank7/object-update-table.asm	295	DoNothing	Does nothing (RTS): the update or init routine of object types that have none of their own.
-Obj_EndMetastate	code	7	src/bank7/object-update-table.asm	308	UpdateMetaObjectEnd	Ends a spawn cloud (object starts acting) or a death (kill counters, slot becomes a dropped item).
-Obj_EndMetastate@DropItem	cheap	7	src/bank7/object-update-table.asm	345	@DropItem	
-Obj_EndMetastate@Reset	cheap	7	src/bank7/object-update-table.asm	354	@Reset	
+Obj_TypeHpPairs	data	7	src/bank7/object-update-table.asm	107	ObjectTypeToHpPairs	TABLE: starting HP, two object types per byte; index = object type / 2; value = HP nibble of the
+Obj_Update	code	7	src/bank7/object-update-table.asm	122	UpdateObject	Runs one object slot for this frame: its init, its spawn cloud or death sparkle, or its update.
+Obj_Update@Init	cheap	7	src/bank7/object-update-table.asm	146	@Init	
+Obj_Update@Update	cheap	7	src/bank7/object-update-table.asm	152	@Update	
+Obj_Update@NormalObject	cheap	7	src/bank7/object-update-table.asm	167	@NormalObject	
+Obj_Update_JumpTable	data	7	src/bank7/object-update-table.asm	174	UpdateObject_JumpTable	TABLE: update routine per object type; index = object type $00-$69; value = routine address.
+Obj_UpdateMetastate	code	7	src/bank7/object-update-table.asm	287	UpdateMetaObject	Draws and times an object's spawn cloud or death sparkle; hands the last step to the end routine.
+Obj_DoNothing	code	7	src/bank7/object-update-table.asm	297	DoNothing	Does nothing (RTS): the update or init routine of object types that have none of their own.
+Obj_EndMetastate	code	7	src/bank7/object-update-table.asm	310	UpdateMetaObjectEnd	Ends a spawn cloud (object starts acting) or a death (kill counters, slot becomes a dropped item).
+Obj_EndMetastate@DropItem	cheap	7	src/bank7/object-update-table.asm	347	@DropItem	
+Obj_EndMetastate@Reset	cheap	7	src/bank7/object-update-table.asm	356	@Reset	
 Obj_Init	code	7	src/bank7/object-init-table.asm	45	InitObject	Initializes the object in slot CurObjIndex: edge entry, start timer, attributes, HP, type's init.
 Obj_Init@UninitMonsterFromEdge	cheap	7	src/bank7/object-init-table.asm	70	@UninitMonsterFromEdge	
 Obj_Init@InitMonsterFromEdge	cheap	7	src/bank7/object-init-table.asm	79	@InitMonsterFromEdge	
