@@ -83,7 +83,7 @@ static void map_bank(int bank)
 }
 
 /* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
- * a switch the C leaves out), the caller's back after it (harness.h). */
+ * a switch the C leaves out); after it, the bank it leaves selected, or the caller's (harness.h). */
 int bank_enter(int bank)
 {
     int saved = mem_bank;
@@ -92,10 +92,10 @@ int bank_enter(int bank)
     return saved;
 }
 
-void bank_leave(int saved)
+void bank_leave(int bank)
 {
-    if (saved != mem_bank)
-        map_mem(saved);
+    if (bank != mem_bank)
+        map_mem(bank);
 }
 
 static void apply(u8 *mem, const Event *e)
