@@ -618,3 +618,8 @@ Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs	branch	Mode3Unfurl_Init_Sub4_Trans
 Mode3Unfurl_Init_Sub6_CueStatusBarMap	branch	Mode3Unfurl_Init_Sub6_CueStatusBarMap+11	always taken: BNE right after LDA #$44 (the asm's comment: always taken)
 Mode3Unfurl_Init_Sub7_CueLevelNumber	branch	Mode3Unfurl_Init_Sub7_CueLevelNumber+10	always taken: BNE right after LDA #$0C (the asm's comment: always taken)
 Inv_HasCompass	branch	Inv_HasCompass+2	always taken: BNE right after LDX #$10, into Inv_HasMap's test
+Submenu_Update	domain	SubmenuState <= (CurLevel == Level_Overworld ? 9 : 8)	SubmenuState indexes Submenu_UpdateUW_JumpTable (states 0-8) or Submenu_UpdateOW_JumpTable (0-9): Mode5Play_Update sets it to 1, each state handler counts it up by one to the last, which sets it to 0 (Submenu_ScrollUp)
+Submenu_UpdateAndDrawMeters	domain	SubmenuState <= (CurLevel == Level_Overworld ? 9 : 8)	SubmenuState indexes Submenu_UpdateUW_JumpTable (states 0-8) or Submenu_UpdateOW_JumpTable (0-9) through Submenu_Update: Mode5Play_Update sets it to 1, each state handler counts it up by one to the last, which sets it to 0 (Submenu_ScrollUp)
+Submenu_CueAttrs2	branch	Submenu_CueAttrs2+2	always taken: BNE right after LDA #$4A (the asm's comment: always taken)
+Submenu_CueBlankBottomRow	branch	Submenu_CueBlankBottomRow+2	always taken: BNE right after LDA #$4C (the asm's comment: always taken)
+Submenu_CueTriforceText	branch	Submenu_CueTriforceText+2	always taken: BNE right after LDA #$5C (the asm's comment: always taken)
