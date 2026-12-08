@@ -97,8 +97,7 @@ u8 Burrower_AnimateDrawAndCheckCollisions(u8 frame_time /*A*/, u8 burrower_index
     /* A Zora's body image is never 0; if it were, the image would be computed from it as from a state. */
     u8 base = zora_body ? ObjDir[burrower_index] : state;
     u8 image = (zora_body && base != 0) ? base : (u8)((u8)(base - 1) << 1) + ObjAnimFrame[burrower_index];
-    u8 y_out;
-    Anim_DrawObjectMirrored(image, burrower_index, &burrower_index, &y_out);
+    burrower_index = Anim_DrawObjectMirrored(image, burrower_index);
 
     state = ObjState[burrower_index];
     bool can_collide = state == Burrower_Out
