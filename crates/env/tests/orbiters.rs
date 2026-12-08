@@ -1,16 +1,27 @@
-//! Patra's orbiters on recorded frames (2.0.4.0, W2): `zelda::threat::orbit_path` against where the game puts each
-//! child, on two of 2.0.3.0's crossings (Review203's slices, `~/zelda/slices/2.0.3.0-a3-mwg-s1/patra-bypass/`, copied
-//! into the corpus): 9x16 passed W -> N with 4 bombs (seed 1113, type `$26`: the sword hits two children and kills
-//! one), and 9x61's second pass (seed 1726, type `$25`: eight killed).
+//! Patra's orbiters on recorded frames (2.0.4.0, W2), on two of 2.0.3.0's crossings (Review203's slices,
+//! `~/zelda/slices/2.0.3.0-a3-mwg-s1/patra-bypass/`, copied into the corpus): 9x16 passed W -> N with 4 bombs (seed
+//! 1113, type `$26`: the sword hits two children and kills one), and 9x61's second pass (seed 1726, type `$25`: eight
+//! killed).
+//!
+//! - `zelda::threat::orbit_path` against where the game puts each child.
+//! - `reward-orbiter-hit` (`env::critic`) on the steps of the recorded swings: a step is the swing's frames, from the
+//!   frame before the sword's slot comes out to the frame it is put away (the slices keep no decisions), and the
+//!   children it hit are the game's: HP down, or the child turned into a dead dummy (`$5D`).
 //!
 //! Skipped without the ROM.
 
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::{Arc, LazyLock};
 
+use env::critic::{Critique, GameplayCritic, ORBITER_HITS_PAID};
+use env::rewards::{REWARD_SMALL, StepRewards};
 use replay::{Player, Replay};
 use zcore::Rom;
-use zelda::tables::RAM_SIZE;
+use zelda::objectives::{Objective, ObjectiveKind};
+use zelda::tables::{OBJ_HEALTH, RAM_SIZE};
 use zelda::threat::{is_orbiter, orbit_path};
+use zelda::{Action, ActionMask, Change, GameMap, GameView, Observed};
 
 const CROSSING_16: &str = "corpus/replays/patra-9x16-crossing-1113.tfreplay";
 const CROSSING_61: &str = "corpus/replays/patra-9x61-second-pass-1726.tfreplay";
@@ -131,4 +142,186 @@ fn without_its_orbit_a_child_reads_as_standing() {
         }
     }
     assert!(seen > 1000, "{seen}");
+}
+
+static MAP: LazyLock<Arc<GameMap>> = LazyLock::new(|| Arc::new(GameMap::builtin()));
+
+/// The sword's slot (`$0D`) state, asm:ObjState + `$0D`: nonzero while the sword is out (the rod's too: none here).
+const SWORD_STATE: usize = OBJ_STATE + 0x0D;
+/// A killed child becomes a dead dummy (asm:DeadDummy_SetObjType).
+const DEAD_DUMMY: u8 = 0x5D;
+/// The Patra task's `reward.orbiter_hit` (`specialists/d3first/patra.yaml`).
+const ORBITER_HIT: f64 = 0.5;
+
+/// The recorded swings: the frame before the sword's slot comes out and the frame it is put away.
+fn swings(ram: &[Ram]) -> Vec<(usize, usize)> {
+    (1..ram.len())
+        .filter(|&i| ram[i][SWORD_STATE] != 0 && ram[i - 1][SWORD_STATE] == 0)
+        .map(|i| (i - 1, (i..ram.len()).find(|&j| ram[j][SWORD_STATE] == 0).unwrap_or(ram.len() - 1)))
+        .collect()
+}
+
+/// The children the game hurt or killed from `prev` to `curr`, with the HP taken.
+fn children_hit(prev: &Ram, curr: &Ram) -> Vec<(u8, i32)> {
+    (2..10usize)
+        .filter(|&s| is_orbiter(prev[OBJ_TYPE + s]))
+        .filter_map(|s| {
+            let (before, after) = (i32::from(prev[OBJ_HEALTH.0 + s]), i32::from(curr[OBJ_HEALTH.0 + s]));
+            if curr[OBJ_TYPE + s] == DEAD_DUMMY {
+                Some((s as u8, before.max(1)))
+            } else {
+                (curr[OBJ_TYPE + s] == prev[OBJ_TYPE + s] && after < before).then_some((s as u8, before - after))
+            }
+        })
+        .collect()
+}
+
+/// The step from frame `from` to frame `to` as the critic sees it: `action`, the children it hit credited.
+fn step(ram: &[Ram], from: usize, to: usize, action: &str) -> Change {
+    let view = |i: usize| Arc::new(GameView::new(&ram[i], i as u64, false, MAP.clone()));
+    let (previous, state) = (view(from), view(to));
+    let delta = state.health() - previous.health();
+    let hit = children_hit(&ram[from], &ram[to]);
+    Change {
+        action: Action::parse(action).unwrap(),
+        frames: (to - from) as u32,
+        menu_frames: 0,
+        interrupt: None,
+        control_frames: (to - from) as u32,
+        projectile_blocks: Vec::new(),
+        clip: None,
+        clip_finished_by_move: false,
+        on_demand: None,
+        previous,
+        state,
+        action_mask: ActionMask::default(),
+        health_lost: (-delta).max(0.0),
+        health_gained: delta.max(0.0),
+        observed: Observed { enemies_hit: hit.clone(), ..Observed::default() },
+        enemies_hit: hit,
+        enemies_stunned: Vec::new(),
+        items_gained: Vec::new(),
+        credit: Default::default(),
+    }
+}
+
+/// The route's objective in the room: `kind` (a crossing's MOVE; a fight's FIGHT), nothing else asked here.
+fn objective(kind: ObjectiveKind) -> Objective {
+    Objective {
+        kind,
+        targets: BTreeSet::new(),
+        next_rooms: BTreeSet::new(),
+        pbrs_targets: BTreeSet::new(),
+        retreats: BTreeSet::new(),
+        clips: false,
+        treasure_refused: false,
+        drops_first: false,
+        bag_drops: false,
+        own_bombs: 0,
+        labels: Vec::new(),
+    }
+}
+
+fn critique(critic: &mut GameplayCritic, change: &Change, kind: ObjectiveKind) -> StepRewards {
+    let objective = objective(kind);
+    let c = Critique {
+        change,
+        map: &MAP,
+        prev_objective: &objective,
+        objective: &objective,
+        prev_wavefront: None,
+        wavefront: None,
+        quiet_steps: 0,
+    };
+    let mut rewards = StepRewards::default();
+    critic.critique(&c, &mut rewards);
+    rewards
+}
+
+fn patra_critic() -> GameplayCritic {
+    let mut critic = GameplayCritic::new(false, 1.0, 0.0);
+    critic.orbiter_hit = ORBITER_HIT;
+    critic
+}
+
+#[test]
+fn the_swing_that_kills_an_orbiter_in_the_crossing_pays() {
+    let Some(ram) = frames(CROSSING_16) else { return };
+    // The second swing kills the child in slot 9 (its second hit) and hurts slot 8's.
+    let swung = swings(&ram);
+    let &(from, to) = swung
+        .iter()
+        .find(|&&(from, to)| (2..10).any(|s| is_orbiter(ram[from][OBJ_TYPE + s]) && ram[to][OBJ_TYPE + s] == DEAD_DUMMY))
+        .expect("a swing that kills a child");
+    let change = step(&ram, from, to, "SWORD E");
+    let hit = &change.enemies_hit;
+    assert!(hit.iter().any(|&(s, _)| ram[to][OBJ_TYPE + usize::from(s)] == DEAD_DUMMY), "{hit:?}");
+    assert_eq!(change.health_lost, 0.0, "the slice's swings came through clean");
+    let r = critique(&mut patra_critic(), &change, ObjectiveKind::Move);
+    let paid = r.get("reward-orbiter-hit").expect("paid");
+    assert_eq!((paid.count, paid.value), (hit.len() as u32, ORBITER_HIT * hit.len() as f64));
+    assert_eq!(r.get("reward-hit").map(|o| o.value), Some(REWARD_SMALL), "beside the hit's own reward");
+    // Not in a fight (its children are its targets), not for a step that is no swing, not with the term off.
+    assert!(!critique(&mut patra_critic(), &change, ObjectiveKind::Fight).contains("reward-orbiter-hit"));
+    let walked = step(&ram, from, to, "MOVE E 8");
+    assert!(!critique(&mut patra_critic(), &walked, ObjectiveKind::Move).contains("reward-orbiter-hit"));
+    let mut off = patra_critic();
+    off.orbiter_hit = 0.0;
+    assert!(!critique(&mut off, &change, ObjectiveKind::Move).contains("reward-orbiter-hit"));
+}
+
+#[test]
+fn a_crossing_pays_its_first_orbiter_hits_only() {
+    for (name, least) in [(CROSSING_16, 3), (CROSSING_61, 8)] {
+        let Some(ram) = frames(name) else { return };
+        let mut critic = patra_critic();
+        let (mut hits, mut paid) = (0, 0);
+        for (from, to) in swings(&ram) {
+            let change = step(&ram, from, to, "SWORD E");
+            hits += change.enemies_hit.len() as u32;
+            let r = critique(&mut critic, &change, ObjectiveKind::Move);
+            paid += r.get("reward-orbiter-hit").map_or(0, |o| o.count);
+        }
+        assert!(hits >= least, "{name}: {hits} children hit");
+        assert_eq!(paid, hits.min(ORBITER_HITS_PAID), "{name}");
+        // A new episode pays again.
+        critic.clear();
+        let &(from, to) = swings(&ram).iter().find(|&&(f, t)| !children_hit(&ram[f], &ram[t]).is_empty()).unwrap();
+        assert!(critique(&mut critic, &step(&ram, from, to, "SWORD E"), ObjectiveKind::Move).contains("reward-orbiter-hit"));
+    }
+}
+
+/// The route's step of `room` in Dungeon 9 entered from `entry` (the first: the clip way's where there are two).
+fn route_step(room: u8, entry: &str) -> usize {
+    MAP.routes["d3first"]
+        .iter()
+        .position(|s| (s.level, s.room, s.entry.as_str()) == (9, room, entry))
+        .unwrap_or_else(|| panic!("d3first has no step 9x{room:02x} from {entry}"))
+}
+
+/// The level ($10).
+const LEVEL: usize = 0x10;
+
+#[test]
+fn the_recorded_crossings_are_no_fights() {
+    // The term pays only where the step's objective is no FIGHT: the route's own objective on every frame of the two
+    // recorded visits with a child alive (the 9x16 visit carries 4 bombs, the route's bypass floor).
+    for (name, room, entry) in [(CROSSING_16, 0x16u8, "W"), (CROSSING_61, 0x61, "cave")] {
+        let Some(ram) = frames(name) else { return };
+        let mut route = zelda::objectives::GameCompletion::new(MAP.clone(), "d3first", Some(route_step(room, entry)))
+            .expect("the route");
+        let mut prev: Option<Arc<GameView>> = None;
+        let mut kinds = std::collections::BTreeMap::new();
+        for (i, image) in ram.iter().enumerate() {
+            let view = Arc::new(GameView::new(image, i as u64, false, MAP.clone()));
+            let crossing = image[ROOM] == room && image[LEVEL] == 9 && (2..10).any(|s| is_orbiter(image[OBJ_TYPE + s]));
+            if crossing {
+                *kinds.entry(format!("{:?}", route.objectives(prev.as_deref(), &view).kind)).or_insert(0) += 1;
+                prev = Some(view);
+            }
+        }
+        // A MOVE on every frame (225 of 9x16's, 520 of 9x61's).
+        assert_eq!(kinds.keys().collect::<Vec<_>>(), ["Move"], "{name}");
+        assert!(kinds["Move"] > 200, "{name}: {kinds:?}");
+    }
 }

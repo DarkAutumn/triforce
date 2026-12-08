@@ -1684,6 +1684,13 @@ the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-
 of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
 rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
 want of that take-back, wall-fights.md §9, arm B).
+The sword through Patra's orbiters (2.0.4.0, W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid
+damage when bypassing him"; off by default, absent from the task JSON while off, 0.5 in `patra@d3first`):
+`reward.orbiter_hit` (≥ 0) is `reward-orbiter-hit`, the value per Patra child (`$25`/`$26`) a SWORD or BEAMS step hits
+while the step's objective is no FIGHT (a crossing: 9x16 passed with 4 bombs or more, 9x61's passes), for the first
+`env::critic::ORBITER_HITS_PAID` (4) such hits a room in the episode, beside the hit's own `reward-hit`, inside the
+step's clamp (`GameplayCritic::critique_orbiter_hit`; `crates/env/tests/orbiters.rs` on two recorded crossings, one
+swing killing a child). A hit child flashes about 32 frames and touches nothing meanwhile.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
