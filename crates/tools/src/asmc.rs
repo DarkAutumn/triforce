@@ -748,7 +748,9 @@ impl Recorder<'_> {
     /// ran an instruction or branch direction the calls swept so far did not.
     fn sweep_if_new(&mut self, nes: &mut ZCore, case: &Case) -> Result<()> {
         let t = case.target;
-        // A call that read no RAM has nothing to sweep: it keeps no slot.
+        // A call that read no RAM has nothing to sweep: it keeps no slot. Its target then takes a snapshot on every
+        // played call while it is recorded (`open`, `wanted`), as does one whose paths were all swept already;
+        // marking the state instead would deny the slot to a later call on it that reads RAM.
         if case.snapshot.is_none() || case.reads.is_empty() || !self.needs_sweep(t) {
             return Ok(());
         }
@@ -874,6 +876,13 @@ fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<(
         &std::fs::read_to_string(spec_path).with_context(|| format!("reading {}", spec_path.display()))?,
     )?;
     ensure!(spec.step_every > 0, "step_every must be at least 1");
+    ensure!(spec.states.len() <= 1 << 16, "{} start states: at most 65,536 (the case records' state is u16)",
+            spec.states.len());
+    for start in &spec.states {
+        for &(addr, _) in start.pokes() {
+            ensure!(index(addr).is_some(), "{}: poke ${addr:04X} is not RAM or battery RAM", start.path().display());
+        }
+    }
     let rom = Rom::from_ines(rom_bytes).context("zcore ROM")?;
     let mut nes = ZCore::power_on(rom.clone());
     let nmi = u16::from_le_bytes([nes.bus().peek(0xFFFA), nes.bus().peek(0xFFFB)]);
@@ -907,13 +916,6 @@ fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<(
         frame: 0,
         frame_base: None,
     };
-    ensure!(spec.states.len() <= 1 << 16, "{} start states: at most 65,536 (the case records' state is u16)",
-            spec.states.len());
-    for start in &spec.states {
-        for &(addr, _) in start.pokes() {
-            ensure!(index(addr).is_some(), "{}: poke ${addr:04X} is not RAM or battery RAM", start.path().display());
-        }
-    }
     for (s, start) in spec.states.iter().enumerate() {
         let playing = (0..n).any(|t| rec.wanted(t));
         let forcing = (0..n).any(|t| rec.forced[t] < spec.targets[t].forced);
@@ -1222,6 +1224,60 @@ mod tests {
         assert!(swept.iter().all(|c| c.bank == forced[0].bank && c.regs == forced[0].regs));
         assert!(cases.iter().any(|c| c.branches.contains(&(0x0703, true))));
         assert!(cases.iter().any(|c| c.branches.contains(&(0x0703, false))));
+    }
+
+    /// A call that read no RAM keeps no sweep slot: R ($0700: EOR #$FF; RTS) forced on two states with `sweep: 1`
+    /// gives (0, 0, 2) and no swept case; without the rule the first call took the slot, (0, 1, 2).
+    #[test]
+    fn a_call_that_read_no_ram_takes_no_sweep_slot() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let poke = program(&[(0x0700, &[0x49, 0xFF, 0x60])]);
+        let state = serde_json::json!({"state": shipped("0_05e_0.state"), "poke": poke});
+        let (counts, cases) = record_spec(&rom, "no-reads", serde_json::json!({
+            "states": [state, state],
+            "translated": [[255, 0x0700, 0x0702]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
+                         "forced": 2}],
+        }));
+        assert_eq!(counts, vec![(0, 0, 2)], "(played, swept origins, forced)");
+        assert!(cases.iter().all(|c| c.tier == 2));
+    }
+
+    /// The pokes hold at the anchor: the game's NMI increments FrameCounter ($15) before it calls Mode_Update (the
+    /// anchor), so the poke written on loading is gone by then; the forced call of R ($0700: LDA $15; RTS) still
+    /// starts with the poked $5A.
+    #[test]
+    fn a_poke_holds_at_the_anchor_on_a_byte_the_game_writes_every_frame() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let mut poke = program(&[(0x0700, &[0xA5, 0x15, 0x60])]);
+        poke.push((0x0015, 0x5A));
+        let (counts, cases) = record_spec(&rom, "poke-at-anchor", serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}],
+            "translated": [[255, 0x0700, 0x0702]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                         "forced": 1}],
+        }));
+        assert_eq!(counts, vec![(0, 0, 1)]);
+        assert_eq!(cases[0].entry[index(0x0015).unwrap()], 0x5A);
+    }
+
+    /// A spec that fails its checks leaves the previous output alone: a poke outside RAM is refused before the
+    /// output file is created.
+    #[test]
+    fn a_refused_spec_keeps_the_previous_output() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let dir = std::env::temp_dir().join(format!("asmc-refused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (spec_path, out) = (dir.join("spec.json"), dir.join("cases.bin"));
+        std::fs::write(&out, b"previous").unwrap();
+        std::fs::write(&spec_path, serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": [[0x2000, 1]]}], "translated": [], "targets": [],
+            "frames": 0, "step_every": 1, "seed": 1, "anchor": 0xEB30, "absorbed": [],
+        }).to_string()).unwrap();
+        let err = record_counts(&rom, &spec_path, &out).unwrap_err();
+        assert!(err.to_string().contains("poke $2000"), "{err}");
+        assert_eq!(std::fs::read(&out).unwrap(), b"previous");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A stretch entered at its caller's own level ends at SP + 2: target P ($0700: JSR T; STA $0760; RTS) calls
