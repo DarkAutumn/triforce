@@ -563,6 +563,185 @@ Every write function opens its own `transaction`, validates, writes, appends its
 are pure functions of their inputs (the tests feed them made-up records and queue rows); an inconsistent record gives
 a view that says so, never an exception.
 
+### The snapshot (what the GUI tab and the web view draw)
+
+The GUI and the web view draw one JSON-safe dict, the **document**, and nothing else of the plan (they never call
+`derive`'s queries themselves). Built in the scan's order (§3), all in `triforce.runplan`:
+
+```python
+con = rp.open_readonly()                  # plan.db read-only; raises rp.Unavailable(message): no plan.db yet,
+                                          # a schema this code doesn't know ("restart the training GUI from main")
+states = rp.load_shown(con, versions=())  # every active plan, plus the closed ones named (the picker's choice)
+ids = rp.linked_job_ids(states)           # set[int]: the job ids the plans link, removed links included
+rows = rp.read_linked_rows(qcon, ids)     # inside the scan's own queue transaction: {id: row of read_jobs};
+                                          # None when the queue could not be read this scan
+doc = rp.document(con, states, rows, now) # the dict below
+doc = rp.error_document(message, now)     # the same shape for rp.Unavailable: 'error' set, 'plans' empty
+```
+
+`rp.snapshot(view, events)` is one plan's dict (`PLAN` below); `document` wraps them. Conventions: times are epoch
+seconds (float), durations seconds (float) beside a `*_text` the CLI prints; ids are ints; a node of the graph is a
+**ref**: `{"item": 57}`, `{"phase": "ppo", "node": "start"}` or `{"phase": "ppo", "node": "end"}`. Every list is in
+the plan's order (phases by position, items by phase then position) unless said otherwise. Texts are plain (the GUI
+draws icons from the state names, never from the texts).
+
+```
+DOCUMENT = {"format": 1, "now": float, "error": str | None,
+            "plans": [PLAN, ...],                     # active first, by version; then the closed ones asked for
+            "others": [{"id", "version", "status", "title"}, ...]}   # plans not in "plans" (the picker's rest)
+PLAN = {"plan": {"id", "version", "title", "doc", "status", "created_ts", "created_by"},
+        "now": float,
+        "queue": "ok" | "unreadable",                 # unreadable: every job's "status" is "unreadable"
+        "inconsistent": str | None,                   # derive's message; then the lists below may be empty
+        "counts": COUNTS,                             # every item of the plan by shown state
+        "default_target": str | None,                 # the earliest phase that is waiting (the target line's default)
+        "phases": [PHASE, ...],
+        "items": [ITEM, ...],
+        "now_strip": {"running": [int], "ready": [int], "blocked": [int], "results_in": [int]},
+                                                      # item ids; running = every item shown in progress
+        "unplanned": [JOB_ROW_SUMMARY, ...],          # running jobs-lane jobs linked to no item of an active plan
+        "who": [{"agent": str, "items": [int], "unplanned": [int]}, ...]}   # by agent name
+COUNTS = {"planned": int, "ready": int, "in_progress": int, "blocked": int, "done": int, "cancelled": int}
+PHASE = {"key", "title", "description", "position": int,
+         "state": "empty" | "dropped" | "done" | "done_rests" | "active" | "open" | "waiting",
+         "rests_on": int | None,                      # the root item, for "done_rests"
+         "gate": [{"ref": REF, "finished": bool, "backwards": bool}],   # backwards: a phase placed after it
+         "gate_met": bool, "gate_text": str,          # "waiting on data, #21 Every change merged" / "gate not met" / ""
+         "items": [int],                              # its items in order, cancelled ones included
+         "closing": int | None,                       # its closing item
+         "counts": COUNTS,
+         "target": TARGET}                            # the answers for "Before [this phase]": its start node
+TARGET = {"left": int,                                # unfinished items it waits for (transitively)
+          "blockers": TREE,                           # root: the phase's start node
+          "frontier": [REF],                          # can be worked on now to unblock it
+          "long_pole": {"refs": [REF], "seconds": float, "unknown": int, "text": str},
+                                                      # refs: items (and an empty phase) first to last
+          "eta_text": str,                            # "at the earliest 13h10m (3 items without an estimate)"; "" when left is 0
+          "head": REF | None, "head_text": str,
+          "last_leg": {"phase": str, "item": int | None, "done": int, "total": int, "left": int, "text": str} | None}
+TREE = {"ref": REF, "state": str, "text": str,        # state: an item's shown state, or a phase's
+        "repeat": bool,                               # "see #44 above": no children repeated
+        "children": [TREE, ...]}                      # unfinished prerequisites only (pruned at finished nodes)
+ITEM = {"id": int, "key": str | None, "title", "description", "phase": str, "position": int,
+        "owner": str | None, "stored": "todo" | "doing" | "done" | "cancelled",
+        "state": "planned" | "ready" | "in_progress" | "blocked" | "done" | "cancelled",
+        "finished": bool, "closing": bool,
+        "hold": {"reason", "by", "ts"} | None,
+        "blocked_text": str | None,                   # the hold's reason, or the job's failure, for a blocked item
+        "marks": [{"mark": "results_in" | "out_of_order" | "rests_on" | "anyway", "text": str, "root": int | None}],
+        "estimate": float | None, "time_left": float | None, "time_left_text": str, "over_estimate": bool,
+        "created_ts", "created_by", "started_ts", "ended_ts",
+        "done_note": str | None, "cancel_reason": str | None, "anyway": str | None,
+        "waits_for": [{"ref": REF, "finished": bool, "why": "depends" | "phase" | "closing"}],
+        "needed_by": [{"ref": REF, "why": "depends" | "gate" | "phase" | "closing"}],
+        "jobs": [JOB, ...], "links": [{"kind": "branch" | "commit" | "doc", "value": str, "ts", "by"}],
+        "blockers": TREE, "frontier": [REF],
+        "events": [EVENT, ...]}                       # its last ten, oldest first
+JOB = {"job": int, "name": str, "linked_ts": float, "linked_by": str,
+       "current": bool,                               # linked since the item's current start (counts for its marks)
+       "answered": bool, "removed": bool,
+       "status": "queued" | "running" | "completed" | "failed" | "interrupted" | "timeout" | "dead"
+                 | "vanished" | "replaced" | "unreadable",
+       "row": dict | None,                            # the queue's row as jobqueue.read_jobs gives it (job_view's input)
+       "tags": str | None,                            # jobqueue.tags
+       "time_left": float | None, "time_left_text": str, "once_it_starts": bool,
+       "overrun": bool, "slow": str | None,           # the row's speed_mark
+       "failure": str | None}                         # "job #5501 failed, exit 1, 2h10m in" / "... is another job now (...)"
+JOB_ROW_SUMMARY = {"job": int, "name": str, "agent": str, "status": str, "admitted_ts": float | None}
+EVENT = {"id": int, "ts": float, "actor": str, "action": str, "phase": str | None, "item": int | None,
+         "detail": dict, "text": str}                 # text: "Lead added #4 to stage1"
+```
+
+An example: two phases, four items (`now` 1765300000; #1 running a job 20 minutes in with 40 left; #3 held; #4
+waits on #3 and on `data`). Lists cut short with `...` are filled the same way in the real dict.
+
+```json
+{"format": 1, "now": 1765300000.0, "error": null, "others": [],
+ "plans": [{
+  "plan": {"id": 1, "version": "2.0.4.0", "title": "2.0.4.0", "doc": "docs/retrospectives/2.0.4.md",
+           "status": "active", "created_ts": 1765200000.0, "created_by": "Lead"},
+  "now": 1765300000.0, "queue": "ok", "inconsistent": null,
+  "counts": {"planned": 1, "ready": 0, "in_progress": 1, "blocked": 1, "done": 1, "cancelled": 0},
+  "default_target": "stage1",
+  "phases": [
+   {"key": "data", "title": "Data", "description": "", "position": 1, "state": "active", "rests_on": null,
+    "gate": [], "gate_met": true, "gate_text": "", "items": [1, 2], "closing": null,
+    "counts": {"planned": 0, "ready": 0, "in_progress": 1, "blocked": 0, "done": 1, "cancelled": 0},
+    "target": {"left": 0, "blockers": {"ref": {"phase": "data", "node": "start"}, "state": "open",
+               "text": "phase data can start", "repeat": false, "children": []},
+               "frontier": [], "long_pole": {"refs": [], "seconds": 0.0, "unknown": 0, "text": ""},
+               "eta_text": "", "head": null, "head_text": "", "last_leg": null}},
+   {"key": "stage1", "title": "Stage 1", "description": "", "position": 2, "state": "waiting", "rests_on": null,
+    "gate": [{"ref": {"phase": "data", "node": "end"}, "finished": false, "backwards": false}],
+    "gate_met": false, "gate_text": "waiting on data", "items": [3, 4], "closing": null,
+    "counts": {"planned": 1, "ready": 0, "in_progress": 0, "blocked": 1, "done": 0, "cancelled": 0},
+    "target": {
+     "left": 1,
+     "blockers": {"ref": {"phase": "stage1", "node": "start"}, "state": "waiting",
+                  "text": "phase stage1 starts after phase data (1 of 2 items left)", "repeat": false,
+                  "children": [{"ref": {"phase": "data", "node": "end"}, "state": "active",
+                                "text": "phase data (1 of 2 items left)", "repeat": false,
+                                "children": [{"ref": {"item": 1}, "state": "in_progress",
+                                              "text": "#1 Tracks rebuilt and pinned (Stage90) IN PROGRESS · job #5501 running 60% · ~40m left",
+                                              "repeat": false, "children": []}]}]},
+     "frontier": [{"item": 1}],
+     "long_pole": {"refs": [{"item": 1}], "seconds": 2400.0, "unknown": 0,
+                   "text": "#1 Tracks rebuilt and pinned ▶ 40m"},
+     "eta_text": "at the earliest 40m",
+     "head": {"item": 1}, "head_text": "#1 Tracks rebuilt and pinned (Stage90), in progress, job #5501 60% · ~40m left",
+     "last_leg": {"phase": "data", "item": 1, "done": 1, "total": 2, "left": 1,
+                  "text": "phase data, 1 of 2 done: #1 Tracks rebuilt and pinned is the last"}}}],
+  "items": [
+   {"id": 1, "key": "tracks", "title": "Tracks rebuilt and pinned", "description": "", "phase": "data",
+    "position": 1, "owner": "Stage90", "stored": "doing", "state": "in_progress", "finished": false,
+    "closing": false, "hold": null, "blocked_text": null, "marks": [],
+    "estimate": 3600.0, "time_left": 2400.0, "time_left_text": "~40m", "over_estimate": false,
+    "created_ts": 1765200100.0, "created_by": "Lead", "started_ts": 1765298800.0, "ended_ts": null,
+    "done_note": null, "cancel_reason": null, "anyway": null,
+    "waits_for": [{"ref": {"phase": "data", "node": "start"}, "finished": true, "why": "phase"}],
+    "needed_by": [{"ref": {"phase": "data", "node": "end"}, "why": "phase"}],
+    "jobs": [{"job": 5501, "name": "Stage90-tracks-all", "linked_ts": 1765298810.0, "linked_by": "Stage90",
+              "current": true, "answered": false, "removed": false, "status": "running",
+              "row": {"id": 5501, "status": "running", "progress": {"train": {"done": 150, "total": 250, "unit": "steps", "rate": 0.0416667}}, "...": "..."},
+              "tags": "RUNNING regular 20m of ~1h00m", "time_left": 2400.0, "time_left_text": "~40m",
+              "once_it_starts": false, "overrun": false, "slow": null, "failure": null}],
+    "links": [{"kind": "branch", "value": "tracks-2.0.4", "ts": 1765298700.0, "by": "Stage90"}],
+    "blockers": {"ref": {"item": 1}, "state": "in_progress", "text": "#1 Tracks rebuilt and pinned (data, Stage90) is IN PROGRESS",
+                 "repeat": false, "children": []},
+    "frontier": [],
+    "events": [{"id": 7, "ts": 1765298800.0, "actor": "Stage90", "action": "start", "phase": "data", "item": 1,
+                "detail": {"job": 5501}, "text": "Stage90 started #1; job #5501 linked"}]},
+   {"id": 2, "key": "walk", "title": "States re-walked", "phase": "data", "position": 2, "stored": "done",
+    "state": "done", "finished": true, "done_note": "audit clean", "...": "..."},
+   {"id": 3, "key": "ganon-fixes", "title": "Ganon's fixes built", "phase": "stage1", "position": 1,
+    "owner": "GanonScout", "stored": "todo", "state": "blocked", "finished": false,
+    "hold": {"reason": "the owner's ruling on the boomerang", "by": "GanonScout", "ts": 1765290000.0},
+    "blocked_text": "the owner's ruling on the boomerang", "marks": [], "...": "..."},
+   {"id": 4, "key": "teacher-ganon", "title": "Teacher: ganon", "phase": "stage1", "position": 2,
+    "owner": "GanonScout", "stored": "todo", "state": "planned", "finished": false, "estimate": 21600.0,
+    "time_left": 21600.0, "time_left_text": "6h00m",
+    "waits_for": [{"ref": {"item": 3}, "finished": false, "why": "depends"},
+                  {"ref": {"phase": "stage1", "node": "start"}, "finished": false, "why": "phase"}],
+    "blockers": {"ref": {"item": 4}, "state": "planned",
+                 "text": "#4 Teacher: ganon (stage1, GanonScout) is PLANNED: 2 items ahead of it", "repeat": false,
+                 "children": [
+                  {"ref": {"item": 3}, "state": "blocked", "text": "#3 Ganon's fixes built (GanonScout) BLOCKED: the owner's ruling on the boomerang",
+                   "repeat": false, "children": [{"ref": {"phase": "stage1", "node": "start"}, "state": "waiting",
+                                                  "text": "phase stage1 starts after phase data (1 of 2 items left)", "repeat": false,
+                                                  "children": ["... #1, as in the phase's target ..."]}]},
+                  {"ref": {"phase": "stage1", "node": "start"}, "state": "waiting", "text": "phase stage1: see above",
+                   "repeat": true, "children": []}]},
+    "frontier": [{"item": 1}], "...": "..."}],
+  "now_strip": {"running": [1], "ready": [], "blocked": [3], "results_in": []},
+  "unplanned": [{"job": 5510, "name": "Foo-x-y", "agent": "Foo", "status": "running", "admitted_ts": 1765299280.0}],
+  "who": [{"agent": "Foo", "items": [], "unplanned": [5510]},
+          {"agent": "GanonScout", "items": [3], "unplanned": []},
+          {"agent": "Stage90", "items": [1], "unplanned": []}]}]}
+```
+
+`who` lists in-progress and blocked items by owner (§2). The blockers' `text` is what `triforce plan blockers` prints
+on that line, without the icon and indent; the CLI and the GUI's detail pane render the same `TREE`.
+
 ### The AGENTS.md section (text to paste)
 
 > - **The run plan: every retrain's work, phase by phase, and you keep it current** (the owner, Dec 8: "I should be
