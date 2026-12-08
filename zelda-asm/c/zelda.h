@@ -75,13 +75,13 @@ void hw_write(u16 reg, u8 value);
 /* ---- bank0/drive-audio-tune0 ---- */
 /* asm:Audio_Drive  bank 0 $9825. Runs the sound driver for one frame: all channel drivers, then clears the
  * sound requests. */
-u8   Audio_Drive(u8 x_in /*X*/);  /* returns X */
+void Audio_Drive(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Audio_DriveTune0_SilenceSong  bank 0 $98C9. Jump to Song_Silence for tune 0 request $80 (within branch
  * range of Audio_DriveTune0). */
 void Audio_DriveTune0_SilenceSong(void);
 /* asm:Audio_DriveTune0  bank 0 $98CC. Starts a requested tune on square channel 0 or plays the next script
  * byte of the current one. */
-u8   Audio_DriveTune0(u8 x_in /*X*/);  /* returns X */
+void Audio_DriveTune0(void);  /* clobbers X */
 
 #define Audio_Tune0Scripts (&MEM[0x985B])  /* asm:Audio_Tune0Scripts  bank 0 $985B; TABLE: tune channel 0 scripts. Bytes 0-6 = script offset (from Audio_Tune0Scripts) of tune bit 0-6; the */
 
@@ -122,7 +122,7 @@ u8   Sfx_Drive(u8 x_in /*X*/);  /* returns X */
 u8   Audio_DriveTune1(u8 x_in /*X*/);  /* returns X */
 /* asm:Sample_Drive  bank 0 $9B85. Starts a requested DMC sample, times the one playing, and restarts looping
  * or background samples. */
-u8   Sample_Drive(u8 x_in /*X*/);  /* returns X */
+void Sample_Drive(u8 x_in /*X*/);  /* clobbers X */
 
 #define Audio_Tune1Scripts (&MEM[0x9A55])  /* asm:Audio_Tune1Scripts  bank 0 $9A55; TABLE: tune channel 1 scripts. Bytes 0-7 = script offset (from Audio_Tune1Scripts) of tune bit 0-7; the */
 #define Audio_Tune1EnvelopeDuties (&MEM[0x9B65])  /* asm:Audio_Tune1EnvelopeDuties  bank 0 $9B65; TABLE: Sq1Duty values (duty $80, constant volume 5-$F) for tunes $10 and $80; index = */
@@ -158,34 +158,34 @@ u8   Audio_VibratePitch(u8 counter /*A*/, u8 period_low_byte /*X*/);  /* returns
 
 /* ---- bank0/drive-song ---- */
 /* asm:Song_Drive_KeepPlaying  bank 0 $9C68. Jump to Song_PlayFrame (within branch range of Song_Drive). */
-u8   Song_Drive_KeepPlaying(u8 x_in /*X*/);  /* returns X */
+void Song_Drive_KeepPlaying(void);  /* clobbers X */
 /* asm:Song_Drive  bank 0 $9C6B. Starts the song in SongRequest, or plays one frame of the current song. */
-u8   Song_Drive(u8 x_in /*X*/);  /* returns X */
+void Song_Drive(void);  /* clobbers X */
 /* asm:Song_SetPrevPhraseIndex  bank 0 $9C9D. Stores Y as the phrase index before the first phrase of a
  * multi-phrase song (or its loop point). */
-u8   Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* returns X */
+void Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
 /* asm:Song_PlayNextPhrase  bank 0 $9C9F. Picks the next phrase of the song in A: advances SongPhraseIndex,
  * wrapping to the song's loop point. */
-u8   Song_PlayNextPhrase(u8 a_in /*A*/);  /* returns X */
+void Song_PlayNextPhrase(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_PrepPhrase  bank 0 $9CE5. Loads the phrase header for Song_PhraseHeaderOffsets entry Y (1-based)
  * and resets all track positions and counters. */
-u8   Song_PrepPhrase(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+void Song_PrepPhrase(u8 y_in /*Y*/);  /* clobbers X */
 /* asm:Song_PlayFrame  bank 0 $9D2C. Plays one frame of the current phrase, starting with the square 1 track. */
-u8   Song_PlayFrame(u8 x_in /*X*/);  /* returns X */
+void Song_PlayFrame(void);  /* clobbers X */
 /* asm:Song_Silence  bank 0 $9D46. Stops the song: clears CurSong and disables, then re-enables, the four
  * tone and noise channels. */
 void Song_Silence(void);
 /* asm:Song_PlayAgain  bank 0 $9D54. Jump to Song_PlayNextPhrase for a song that repeats or continues. */
-u8   Song_PlayAgain(u8 a_in /*A*/);  /* returns X */
+void Song_PlayAgain(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_PrepSq1Note  bank 0 $9D57. Handles a square 1 length control byte: sets the note length, then
  * reads the note that follows. */
-u8   Song_PrepSq1Note(u8 a_in /*A*/);  /* returns X */
+void Song_PrepSq1Note(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_PlaySq1Note  bank 0 $9D65. Starts the square 1 note in A (unless tune channel 1 is playing) and
  * reloads its note counter. */
-u8   Song_PlaySq1Note(u8 a_in /*A*/);  /* returns X */
+void Song_PlaySq1Note(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Song_ApplySq1Effects  bank 0 $9D83. Per-frame volume envelope and vibrato for square 1; then the
  * square 0, triangle and noise tracks. */
-u8   Song_ApplySq1Effects(u8 x_in /*X*/);  /* returns X */
+void Song_ApplySq1Effects(void);  /* clobbers X */
 
 /* ---- bank0/song-note-tables ---- */
 /* asm:Song_GetNoiseNoteLength  bank 0 $9EE0. Gets the length in frames of a noise track byte, then falls
@@ -245,10 +245,10 @@ void Person_SetUpWithFires(u8 a_in /*A*/, u8 person_index /*X*/, u8 y_in /*Y*/);
 void Cave_UpdatePerson(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Cave_DrawPerson  bank 1 $8736. Draws the cave person at its position: unmirrored for types >= $7B,
  * mirrored for the others. */
-u8   Cave_DrawPerson(u8 person_index /*X*/);  /* returns Y; clobbers X */
+void Cave_DrawPerson(u8 person_index /*X*/);  /* clobbers X */
 /* asm:Cave_DrawWares  bank 1 $8749. Draws the cave's three wares and, when prices are shown, the rupee icon
  * left of the price row. */
-void Cave_DrawWares(u8 y_in /*Y*/);  /* clobbers X */
+void Cave_DrawWares(void);  /* clobbers X */
 /* asm:Cave_State0TransferPrices  bank 1 $878B. Cave person state 0: writes the price list if the cave shows
  * prices, then goes to state 1. */
 void Cave_State0TransferPrices(void);  /* clobbers X */
@@ -380,7 +380,7 @@ void Person_ComplexState2SellBombCapacity(void);
 void Person_State4DelayAndQuit(void);
 /* asm:Person_DrawAndCheckCollisions  bank 1 $8B9D. Checks the person's collisions (see
  * Person_CheckCollisions), then draws him mirrored. */
-u8   Person_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* returns Y; clobbers X */
+void Person_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
 
 #define Person_UpdateUnderworldTalker_JumpTable (&MEM[0x8AF2])  /* asm:Person_UpdateUnderworldTalker_JumpTable  bank 1 $8AF2; TABLE: states of a talk-only dungeon person; index = ObjState+1; value = routine address. */
 #define Person_UpdateUnderworldComplex_JumpTable (&MEM[0x8B3B])  /* asm:Person_UpdateUnderworldComplex_JumpTable  bank 1 $8B3B; TABLE: states of a dungeon person in levels 1, 2, 5, 7; index = ObjState+1; value = routine address. */
@@ -391,7 +391,7 @@ u8   Person_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* returns Y; clobbers 
 void Person_UpdateLifeOrMoney_Full(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Person_DrawLifeOrMoneyItems  bank 1 $8BCB. Draws the heart container at ($58, $98) and the rupee at
  * ($98, $98) through object slot $13. */
-void Person_DrawLifeOrMoneyItems(u8 y_in /*Y*/);  /* clobbers X */
+void Person_DrawLifeOrMoneyItems(void);  /* clobbers X */
 /* asm:Person_LifeOrMoneyState0ShowCosts  bank 1 $8BE6. Life-or-money state 0: shows the costs "-1" and "-50"
  * and waits $0A frames before the text starts. */
 void Person_LifeOrMoneyState0ShowCosts(void);
@@ -464,7 +464,7 @@ void Whirlwind_StepLevelIndex_Return(void);
 void Whirlwind_Draw(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Whirlwind_InitDropOffAndBeginUpdate  bank 1 $A121. On starting play in a room: sets up the drop-off if
  * a whirlwind carries Link; then Mode_BeginUpdate. */
-u8   Whirlwind_InitDropOffAndBeginUpdate(u8 x_in /*X*/);  /* returns X */
+void Whirlwind_InitDropOffAndBeginUpdate(void);  /* clobbers X */
 
 #define Whirlwind_PrevRoomIds (&MEM[0xA010])  /* asm:Whirlwind_PrevRoomIds  bank 1 $A010; TABLE: room the screen scrolls in from when the whirlwind delivers Link; index = level - 1 */
 #define Whirlwind_DropOffYs (&MEM[0xA119])  /* asm:Whirlwind_DropOffYs  bank 1 $A119; TABLE: Y coordinate of Link and the whirlwind in the destination room; index = level - 1 */
@@ -572,7 +572,7 @@ void Sample_Play(u8 sample_bit /*A*/);
 void Sfx_Play(u8 effect_bit /*A*/);
 /* asm:ModeBCave_Init_Sub7_EnterCave  bank 1 (RAM) $6D89. Init submode 7 of modes $B and $C: sets up the cave
  * room and puts Link at its entrance. */
-void ModeBCave_Init_Sub7_EnterCave(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void ModeBCave_Init_Sub7_EnterCave(void);  /* clobbers X */
 /* asm:Save_FileBChecksums  bank 1 (RAM) $6D9C. RAM $6D9C-$6DA1 (6 bytes): save file B's checksums, 2 bytes
  * per save slot; not an entry point. */
 void Save_FileBChecksums(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
@@ -837,28 +837,28 @@ void Ppu_MapScreenPosToAddr(void);
 void Anim_AnimateAndDrawObjectWalking(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Anim_DrawObjectMirrored  bank 1 (RAM) $77DB. Draws object X with frame A as a mirrored pair: the right
  * sprite is the left tile flipped. */
-void Anim_DrawObjectMirrored(u8 frame /*A*/, u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectMirrored(u8 frame /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_DrawObjectNotMirrored  bank 1 (RAM) $77DF. Draws object X with frame A as two different halves,
  * flipped horizontally when [0F] is nonzero. */
-void Anim_DrawObjectNotMirrored(u8 frame /*A*/, u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectNotMirrored(u8 frame /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_DrawObjectWithType  bank 1 (RAM) $77E6. Draws an object with the animation of object type Y
  * (animation index Y + 1). */
-void Anim_DrawObjectWithType(u8 frame /*A*/, u8 obj_index /*X*/, u8 object_type /*Y*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectWithType(u8 frame /*A*/, u8 obj_index /*X*/, u8 object_type /*Y*/);  /* returns X */
 /* asm:Anim_DrawObjectWithAnim  bank 1 (RAM) $77E7. Draws an object with animation index Y, using Link's own
  * sprite records or the next rolling pair. */
-void Anim_DrawObjectWithAnim(u8 frame /*A*/, u8 obj_index /*X*/, u8 animation_index /*Y*/, u8 *obj_index_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectWithAnim(u8 frame /*A*/, u8 obj_index /*X*/, u8 animation_index /*Y*/);  /* returns X */
 /* asm:Anim_DrawObjectWithAnimAndSpecificSprites  bank 1 (RAM) $7804. Looks up the frame's tile and
  * attributes and writes the object's one or two sprites. */
-void Anim_DrawObjectWithAnimAndSpecificSprites(u8 a_in /*A*/, u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_DrawObjectWithAnimAndSpecificSprites(u8 a_in /*A*/, u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_WriteHorizontallyFlippableSpritePair  bank 1 (RAM) $784E. Writes the sprite pair, first swapping
  * the halves and flipping both when [0F] is nonzero. */
-void Anim_WriteHorizontallyFlippableSpritePair(u8 x_in /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteHorizontallyFlippableSpritePair(u8 x_in /*X*/);  /* returns X */
 /* asm:Anim_WriteSpritePair  bank 1 (RAM) $7868. Writes one or two sprites from the descriptor in [00]-[0A];
  * a slot with invincibility time flashes. */
-void Anim_WriteSpritePair(u8 obj_index /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteSpritePair(u8 obj_index /*X*/);  /* returns X */
 /* asm:Anim_WriteSpritePairNotFlashing  bank 1 (RAM) $7885. Entry that skips the flash: writes the sprites
  * with [04], [05] as given. X need not be set. */
-u8   Anim_WriteSpritePairNotFlashing(u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteSpritePairNotFlashing(u8 *x_out /*X*/);
 
 #define Anim_ObjFrameOffsets (&MEM[0x7594])  /* asm:Anim_ObjFrameOffsets  bank 1 (RAM) $7594; TABLE: where each animation's frames start; index = animation index (0 = Link, else object type + 1); */
 #define Anim_ObjFrameTiles (&MEM[0x7613])  /* asm:Anim_ObjFrameTiles  bank 1 (RAM) $7613; TABLE: sprite tile of every animation frame; index = Anim_ObjFrameOffsets[animation index] + frame; value = */
@@ -870,13 +870,13 @@ u8   Anim_WriteSpritePairNotFlashing(u8 *x_out /*X*/, u8 *y_out /*Y*/);
  * with attributes A on both sprites. */
 void Anim_WriteStaticItemSpritesWithAttributes(u8 sprite_attributes /*A*/, u8 obj_index /*X*/, u8 item_index /*Y*/);  /* clobbers X */
 /* asm:Anim_WriteItemSprites  bank 1 (RAM) $7915. Draws an item frame in the next rolling sprite records. */
-void Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_index /*Y*/, u8 *obj_index_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteItemSprites(u8 obj_index /*X*/, u8 item_index /*Y*/);  /* returns X */
 /* asm:Anim_WriteSpecificItemSprites  bank 1 (RAM) $792C. Draws an item frame in the sprite records the
  * caller chose; the tile number selects the shape. */
-void Anim_WriteSpecificItemSprites(u8 x_in /*X*/, u8 y_in /*Y*/, u8 *obj_index /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteSpecificItemSprites(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
 /* asm:Anim_WriteMirroredSpritePair  bank 1 (RAM) $7979. Writes a sprite pair whose right half is the left
  * tile flipped horizontally. */
-void Anim_WriteMirroredSpritePair(u8 x_in /*X*/, u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Anim_WriteMirroredSpritePair(u8 x_in /*X*/);  /* returns X */
 /* asm:Anim_SetSpriteDescriptorRedPaletteRow  bank 1 (RAM) $7986. Sets both sprites' attributes to 2: sprite
  * palette row 2 (the red row), no flip, in front. */
 u8   Anim_SetSpriteDescriptorRedPaletteRow(void);
@@ -1120,16 +1120,16 @@ void Demo_FreeScrolledOffObjects(void);  /* clobbers X */
 void Demo_SpawnLineItems(void);  /* clobbers X */
 /* asm:Demo_AnimateObjects  bank 2 $979D. Draws every shown parade object in slots $0A down to $01 according
  * to its DemoItemIds value. */
-void Demo_AnimateObjects(u8 y_in /*Y*/);  /* clobbers X */
+void Demo_AnimateObjects(void);  /* clobbers X */
 /* asm:Unused_DemoDecSpriteYs  bank 2 $97C5. Dead code (no reference to it): decrements bytes of Sprites+80
  * indexed by 4 or $C, then A-4 down. */
 void Unused_DemoDecSpriteYs(u8 a_in /*A*/);  /* clobbers X */
 /* asm:Demo_DrawFairy  bank 2 $97D8. Draws the parade fairy (item id $23) in place, switching between 2
  * frames every 4 frames. */
-u8   Demo_DrawFairy(u8 obj_index /*X*/);  /* returns Y; clobbers X */
+void Demo_DrawFairy(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Demo_DrawStoryFinalItem  bank 2 $97EA. Draws one row (up to 6 sprites, 8 pixels apart) of the closing
  * picture for item ids $30-$33. */
-u8   Demo_DrawStoryFinalItem(u8 obj_index /*X*/);  /* returns Y; clobbers X */
+void Demo_DrawStoryFinalItem(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Mode0Demo_Animate_Phase1_Sub3  bank 2 $9830. Story subphase 3: keeps drawing the parade objects for
  * 256 frames, then advances the subphase. */
 void Mode0Demo_Animate_Phase1_Sub3(void);  /* clobbers X */
@@ -2653,7 +2653,7 @@ void Sample_PlayBossDeathCry(void);
 void Drop_SetUpItem(u8 obj_index /*X*/);
 /* asm:Drop_UpdateItem  bank 4 $B0FC. Updates a dropped item (type $60): ages it, draws it, and lets Link or
  * his weapons take it. */
-void Drop_UpdateItem(u8 obj_index /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Drop_UpdateItem(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Obj_DestroyMonster_Bank4  bank 4 $B15F. Frees an object slot: type 0, no knockback, timer, state and
  * invincibility timer cleared. */
 void Obj_DestroyMonster_Bank4(u8 obj_index /*X*/);
@@ -3030,10 +3030,10 @@ void Mode4Enter_Init_Sub3(void);  /* clobbers X */
 void Mode4Enter_Init_GoToSub0(void);
 /* asm:Room_EnterCommon  bank 5 $87C6. Common room entry: clears per-room state, places Link, creates the
  * room's monsters and tile object. */
-u8   Room_EnterCommon(void);  /* returns X */
+void Room_EnterCommon(void);  /* clobbers X */
 /* asm:Link_DrawBetweenRooms  bank 5 $8929. Draws Link for a frame between rooms; behind the background while
  * he is leaving underground. */
-u8   Link_DrawBetweenRooms(u8 x_in /*X*/);  /* returns X */
+void Link_DrawBetweenRooms(void);  /* clobbers X */
 /* asm:Room_SetUpTileObjOW  bank 5 $8941. Puts the overworld room's tile object in object slot $0B and
  * activates it. */
 void Room_SetUpTileObjOW(void);
@@ -3280,10 +3280,10 @@ void EdgeSpawn_FindNextCell(void);
 /* ---- bank5/room-history-ow ---- */
 /* asm:ModeBCave_Init  bank 5 $9080. Runs the current submode of the init of mode $B (entering an overworld
  * cave). */
-void ModeBCave_Init(u8 x_in /*X*/);  /* clobbers X */
+void ModeBCave_Init(void);  /* clobbers X */
 /* asm:ModeCShortcut_Init  bank 5 $9097. Runs the current submode of the init of mode $C (entering the
  * shortcut stairs cave). */
-void ModeCShortcut_Init(u8 x_in /*X*/);  /* clobbers X */
+void ModeCShortcut_Init(void);  /* clobbers X */
 /* asm:RoomHistory_ModifyObjCountOW  bank 5 $90AE. Reduces the monster count of the overworld room being
  * entered by its saved kill count. */
 void RoomHistory_ModifyObjCountOW(void);
@@ -3369,7 +3369,7 @@ void RoomHistory_SaveKillCountUW(void);
 /* ---- bank5/boss-sound-door-face ---- */
 /* asm:Sample_SetBossRoarUW  bank 5 $9328. Starts a dungeon room's looping boss roar, or silences it when the
  * boss is dead or it has none. */
-u8   Sample_SetBossRoarUW(u8 x_in /*X*/);  /* returns X */
+void Sample_SetBossRoarUW(void);  /* clobbers X */
 /* asm:Door_WriteFaceTileHorizontally  bank 5 $9400. Copies one tile of a door face to the dynamic transfer
  * buffer, reading the face row by row. */
 bool Door_WriteFaceTileHorizontally(u8 x_in /*X*/, u8 *x_out /*X*/);  /* returns Z */
@@ -3638,7 +3638,7 @@ void Room_SetUpObjBounds(void);  /* clobbers X */
 void Mode6Leave_Init(void);  /* clobbers X */
 /* asm:Obj_ResetWeaponSlotsAndLadder  bank 5 $B0B6. Clears the ladder slot and the state of Link's six weapon
  * slots ($0D-$12). */
-u8   Obj_ResetWeaponSlotsAndLadder(void);  /* returns Y */
+void Obj_ResetWeaponSlotsAndLadder(void);
 /* asm:Door_GetPassedType  bank 5 $B0C3. Gets the type of the dungeon door Link passes: ahead of him in mode
  * 6, behind him otherwise. */
 u8   Door_GetPassedType(u8 *y_out /*Y*/);
@@ -4057,10 +4057,10 @@ void Ppu_ResetRegisters(void);
 void Ppu_ClearNameTable(u8 a_in /*A*/, u8 tile /*X*/, u8 attribute_byte /*Y*/);  /* clobbers X */
 /* asm:Util_TableJump  bank 7 $E5E2. Jumps to entry A of the address table that directly follows the JSR to
  * this routine. */
-bool Util_TableJump(u8 entry_index /*A*/, u8 *a_out /*A*/, u8 *y_out /*Y*/);
+bool Util_TableJump(u8 entry_index /*A*/);
 /* asm:Sprite_HideAll  bank 7 $E5F7. Hides all 64 sprites by setting the Y of every record in the sprite
  * buffer to $F8. */
-u8   Sprite_HideAll(void);  /* returns Y; clobbers X */
+void Sprite_HideAll(void);  /* clobbers X */
 /* asm:Util_ClearRam0300UpTo  bank 7 $E608. Zeroes RAM from $0300 up to and including byte Y of page A, then
  * marks DynTileBuf empty. */
 void Util_ClearRam0300UpTo(u8 a_in /*A*/, u8 y_in /*Y*/);
@@ -4099,7 +4099,7 @@ u8   RoomFlags_Get(u8 *y_out /*Y*/);
 /* ---- bank7/room-item-draw ---- */
 /* asm:Item_DrawRoomItemOnMonster  bank 7 $E6DD. Moves the room item (object slot $13) onto the monster in
  * object slot 1 and draws it there. */
-void Item_DrawRoomItemOnMonster(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawRoomItemOnMonster(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject_PopAndReturn  bank 7 $E6E8. Exit of Item_DrawObject when the item is not drawn this
  * frame: drops the saved item id, returns. */
 void Item_DrawObject_PopAndReturn(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
@@ -4108,10 +4108,10 @@ void Item_DrawObject_PopAndReturn(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/); 
 void Item_MoveAndDrawRoomItem(void);  /* clobbers X */
 /* asm:Item_DrawRoomItemAtSlot  bank 7 $E70C. Draws the room item (RoomItemId) at the position of object slot
  * X; falls into Item_DrawObject. */
-void Item_DrawRoomItemAtSlot(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawRoomItemAtSlot(u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawObject  bank 7 $E70E. Draws item id A at the position of object slot X, flashing while its
  * lifetime byte is >= $F0. */
-void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventory  bank 7 $E735. Draws the item of an item slot as Link owns it: palette base = the
  * inventory value of the slot. */
 void Item_DrawInInventory(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
@@ -4173,9 +4173,9 @@ void Tile_FillTileMap(void);
 /* ---- bank7/init-mode-dispatch ---- */
 /* asm:Mode_InitGameOrMode  bank 7 $E8F8. Per-frame entry while a mode is initializing: sets the game up
  * once, then runs the mode's init. */
-void Mode_InitGameOrMode(u8 x_in /*X*/);  /* clobbers X */
+void Mode_InitGameOrMode(void);  /* clobbers X */
 /* asm:Mode_Init  bank 7 $E919. Switches to bank 5 and jumps to the init routine of the current game mode. */
-void Mode_Init(u8 x_in /*X*/);  /* clobbers X */
+void Mode_Init(void);  /* clobbers X */
 /* asm:Mode0Demo_InitPatternsOrDemo  bank 7 $E94B. Mode 0 init: loads the common and the demo pattern tables
  * if missing, else runs the demo init tasks. */
 void Mode0Demo_InitPatternsOrDemo(void);  /* clobbers X */
@@ -4226,10 +4226,10 @@ void Mode5Play_Init(void);  /* clobbers X */
 void Room_RunEntryTasks_SetBounds(void);  /* clobbers X */
 /* asm:Room_RunEntryTasks_MarkVisited  bank 7 $EAD3. Room tasks, entry 2 of 3: in a dungeon marks the room
  * visited and blanks the priority sprites. */
-u8   Room_RunEntryTasks_MarkVisited(void);  /* returns X */
+void Room_RunEntryTasks_MarkVisited(void);  /* clobbers X */
 /* asm:Room_RunEntryTasks  bank 7 $EADD. Room tasks, entry 3 of 3: creates room objects, records the room in
  * RoomHistory, begins updating. */
-u8   Room_RunEntryTasks(void);  /* returns X */
+void Room_RunEntryTasks(void);  /* clobbers X */
 
 #define Palette_BossTransferBufSelectors (&MEM[0xEA59])  /* asm:Palette_BossTransferBufSelectors  bank 7 $EA59; TABLE: palette transfer buffer for a boss room; index = same as Palette_BossObjTypes; */
 #define Palette_BossObjTypes (&MEM[0xEA62])  /* asm:Palette_BossObjTypes  bank 7 $EA62; TABLE: object types that get their own sprite palette row 7; index 0-8; value = object type. */
@@ -4427,7 +4427,7 @@ u8   Link_EndMoveAndDraw_ReturnToBank4(u8 x_in /*X*/);  /* returns X */
 u8   Link_EndMoveAndDraw(u8 x_in /*X*/);  /* returns X */
 /* asm:Link_EndMoveAndAnimateBetweenRooms  bank 7 $F238. Link_EndMoveAndAnimate for the frames between rooms:
  * OW only; in a dungeon Link is not drawn. */
-u8   Link_EndMoveAndAnimateBetweenRooms(u8 x_in /*X*/);  /* returns X */
+void Link_EndMoveAndAnimateBetweenRooms(void);  /* clobbers X */
 /* asm:Link_EndMoveAndAnimate  bank 7 $F23C. Link's end-of-frame step: resets a finished grid step, lays the
  * ladder, checks warps, draws him. */
 u8   Link_EndMoveAndAnimate(u8 x_in /*X*/);  /* returns X */

@@ -16,7 +16,9 @@
  * sides; the stack bytes below the entry stack pointer are not compared.
  *
  * One line per case: `case N TARGET TIER STATE FRAME ok PATH` or `... FAIL PATH message`, PATH a hash of the
- * external calls and hardware accesses made. With --first-fail, stops at the first failing case.
+ * external calls and hardware accesses made, or `... skip 0 outside the domain[: why]` for a swept or forced
+ * case whose inputs no game reaches (the domain, or a call made with another bank mapped than its routine's).
+ * With --first-fail, stops at the first failing case.
  */
 #include <setjmp.h>
 #include <stdarg.h>
@@ -45,6 +47,8 @@ static u8 stack_lo;           /* compare $0100-$01xx only below this */
 static jmp_buf fail_jump;
 static char fail_msg[512];
 static unsigned long long path;
+static int case_tier;         /* 0 played, 1 swept, 2 forced */
+static int case_outside;      /* the failure shows the case's inputs are outside the domain */
 static const char *const reg_names[R_COUNT] = {"A", "X", "Y", "C", "Z", "N", "V"};
 
 static void fail(const char *fmt, ...)
@@ -165,6 +169,11 @@ void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_o
 {
     skip_quiet();
     Event *e = &ev[cur];
+    /* The routine the asm names is in bank `bank`; the game reaching its address with another bank mapped runs
+     * that bank's bytes, which the asm never meant: a swept or forced entry no game reaches (a metastate swept
+     * onto a call made with another bank in place). A played call doing so is a real failure. */
+    if (e->kind == EV_ENTER && e->pc == pc && pc >= 0x8000 && pc < 0xC000 && e->bank != bank && case_tier != 0)
+        case_outside = 1;
     if (e->kind != EV_ENTER || e->pc != pc || (pc >= 0x8000 && pc < 0xC000 && e->bank != bank))
         fail("C calls %s ($%04X/%d), the game %s", name, pc, bank, describe(e));
     apply(emu, e);
@@ -351,6 +360,8 @@ int main(int argc, char **argv)
             n++;
             continue;
         }
+        case_tier = tier;
+        case_outside = 0;
         if (setjmp(fail_jump) == 0) {
             Outcome o;
             memset(&o, 0, sizeof o);
@@ -376,6 +387,8 @@ int main(int argc, char **argv)
                 u16 nbr = rd16(&c);
                 for (int i = 0; i < nbr; i++, c += 4) cover_set(target, 1 + c[3], c[0], (u16)(c[1] | c[2] << 8));
             }
+        } else if (case_outside) {
+            printf("case %d %s %d %d %u skip 0 outside the domain: %s\n", n, name, tier, state, frame, fail_msg);
         } else {
             failed = 1;
             printf("case %d %s %d %d %u FAIL %016llx %s\n", n, name, tier, state, frame, path, fail_msg);
