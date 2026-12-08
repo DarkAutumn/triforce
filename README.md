@@ -124,8 +124,14 @@ Needs Linux, Python 3.12 and stable Rust (`rust-toolchain.toml`).
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'             # builds triforce._native through maturin
+(cd video/py && VIRTUAL_ENV=$PWD/../../.venv ../../.venv/bin/maturin develop --release)   # the video's module trivideo (zelda-map's room pictures, video/)
 .venv/bin/maturin develop --release                              # rebuild the module after Rust changes (agents: triforce job build)
 ```
+
+`triforce job build` (and `job setup`, `job test --build`) builds both modules and stamps each with the sources it was
+built from (`triforce/build.py`); a module built by hand has no stamp. The queued tools refuse a stale
+`triforce._native`; `trivideo` says so on stderr when it is imported, and every job start notes it (`video-stale`).
+It then builds the `tf` tool (`target/release/tf`, `--features zelda/zcore`), which the disassembly's C proof runs.
 
 The ROM isn't included. Put an uncompressed *Legend of Zelda (U)* ROM at `roms/zelda.nes` or point
 `$TRIFORCE_ROM` at it. The ROM payload (after the 16-byte iNES header) must have SHA-1
@@ -215,7 +221,8 @@ The training GUI also serves a read-only web view of what runs now, for a phone 
 can watch; `--no-web` turns it off, `--web-only` runs it without a window or display). No picking: one card per
 training run, evaluation and eval-chain, what runs now on top (the newest start first; a run that starts pushes the
 others down), the runs that just ended below (the newest end first), with the window's row and detail tabs (bar,
-steps or episodes, speed, elapsed, time left, success, the charts, the evaluation, the last 15 console lines), one
+steps or episodes, speed, elapsed, time left, success, the charts, a family's rooms, the evaluation, the last 15
+console lines), one
 line per live plan with its progress and queue, and the machine line. A run that ends stays 60 seconds with its
 final figures. The page asks for `/api/state` (JSON) every second; nothing else is served. The web view is on unless
 `--no-web` is given; a taken port (a second training-gui) is an error: one line and exit 1 (`--web-port N` for
@@ -253,7 +260,7 @@ The machine's job queue (the owner, Nov 23): everything heavier than a build or 
 ```bash
 triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] -- COMMAND...
 triforce job golden --agent A --task T --timeout 10m [-- racer options]  # zelda-headless.py --golden --power-on --clips on --act model --parallel 16
-triforce job build --agent A --task T                                    # maturin develop --release
+triforce job build --agent A --task T                                    # maturin develop --release, the native module then trivideo, each stamped
 triforce job test SUITE... --agent A --task T [--build]                 # python, asm, check, rust or all, side by side (--build: build first, one entry)
 triforce job setup BRANCH [--from main]                                  # worktree ../triforce-<branch>: links, venv, build
 triforce job list [--calibration]                                        # what runs, what waits in order, what ended in the last hour
@@ -282,7 +289,7 @@ rest (names, descriptions, ending a job, an old tree's commands): AGENTS.md "The
 
 `zelda-map.py` lays each level's rooms (Overworld, Dungeon 1–9) out as one zoomable map, pictured by the video's
 renders (`video/DESIGN.md`, `trivideo`: the rooms drawn from the ROM, dark rooms lit, every room's monsters where the
-game places them; build the module once with `cd video/py && maturin develop --release`, else the tiles are dark),
+game places them; `triforce job build` builds the module, else the tiles are dark),
 so the overworld is always all 128 rooms; a dungeon's item cellars are
 drawn with their entrance room. It overlays per-room statistics (hits taken, hearts ± per visit, death rate, reach)
 in a **scope**: Full run, a Segment (To D2 / To D1 / To D3 / To D4, the route cut at the dungeon exits, or a dungeon

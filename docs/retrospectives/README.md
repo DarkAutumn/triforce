@@ -1,0 +1,10 @@
+# Retrospectives
+
+One document per version line, written after it closed: what the version is, the big changes that went into it, how
+it was made, the results in depth (whole game, dungeon by dungeon, the 250 test, golden race, best runs, against the
+version before), where games ended, what we learned and the lead's mistakes. Every number comes from a named source
+(`docs/model-versions.md`, the round documents, `docs/decisions.md`, `docs/runs250/`, the replay store).
+
+- [2.0.0](2.0.0.md): 2.0.0.0-2.0.0.16 (Nov 20-27), `d3first` the main route, played by specialists carried over from 1.x.
+- [2.0.1](2.0.1.md): 2.0.1.0-2.0.1.2 (Nov 23-28), the first fresh generation, one network, PPO made to work.
+- [2.0.2](2.0.2.md): 2.0.2.0 (Nov 28-Dec 3), the second fresh generation, a third of whole games finished.
