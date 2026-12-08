@@ -17,8 +17,8 @@ half a heart. The video opens on his death in room `$67` and the CONTINUE, then 
 to `$46` and does the trick from the cave exit into Dungeon 4, by controller input only.
 
 > **DRAFT.** The sections marked **WAITING** quote routines whose C is not yet in `c/`. They describe the
-> code in prose until it lands: `bank5/enter-room.c`, `bank5/warps-stairs-caves.c`,
-> `bank5/cave-cellar-exits.c` and `bank5/mode3-mode6-init.c`.
+> code in prose until it lands: `bank5/enter-room.c`, `bank5/cave-cellar-exits.c` and
+> `bank5/mode3-mode6-init.c`.
 
 Contents
 - [What the trick does](#what-the-trick-does)
@@ -469,14 +469,79 @@ level, 34 have it at (`$00`, `$4D`), the top-left corner of the play area (`$31`
 
 ### 9. Into Dungeon 4
 
-**WAITING** for `bank5/warps-stairs-caves.c`: `Warp_CheckUnderLink` [[asm](../src/bank5/warps-stairs-caves.asm#L55)],
-`Warp_HandleOW` [[asm](../src/bank5/warps-stairs-caves.asm#L178)] and `Warp_StartStairsMode`
-[[asm](../src/bank5/warps-stairs-caves.asm#L131)]. The entrance check returns unless:
+The entrance check runs from `Link_EndMoveAndAnimate` (section 3) in mode 5. It returns unless:
 - `UndergroundExitType` = 0 and the grid offset is 0;
 - X is a multiple of `$10` and the low nibble of Y is `$D`.
 
-Then it reads the tile at (X, Y + `$0B`). In the overworld, `$24`, `$88` or `$70`-`$73` start the stairs
-mode, and the room's cave index (attribute B bits 7-2) picks the destination: 4 for room `$45`, level 4.
+Then it reads the tile at (X, Y + `$0B`), the lower left tile of the square Link stands on. In the
+overworld, `$24` (the black opening), `$88` or the stairs `$70`-`$73` start the stairs mode. The room's
+cave index (attribute B bits 7-2) picks the destination: below `$10` it is a level number, 4 for room
+`$45`.
+
+`Warp_CheckUnderLink` [[asm](../src/bank5/warps-stairs-caves.asm#L55) | [c](bank5/warps-stairs-caves.c#L42)]
+```c
+void Warp_CheckUnderLink(u8 link_index /*X*/)
+{
+    if ((UndergroundExitType | ObjGridOffset[Link_Id]) != 0)
+        return;     /* a branch to Warp_CheckUnderLink_Return */
+
+    if (CurLevel == Level_Overworld && RoomId == Room_Level6Entrance) {
+        if (ObjX[Link_Id] & HalfSquareMask)
+            return;
+    } else if (ObjX[Link_Id] & SquareMask) {
+        return;
+    }
+    if ((ObjY[Link_Id] & SquareMask) != SquareRowY)
+        return;
+
+    Tile_GetUnderObj(link_index);
+    u8 tile = ObjCollidedTile[Link_Id];
+    if (CurLevel == Level_Overworld) {
+        Warp_HandleOW(tile);
+        return;
+    }
+    /* ... dungeon stairs: the cellar ... */
+}
+```
+
+`Warp_HandleOW` [[asm](../src/bank5/warps-stairs-caves.asm#L178) | [c](bank5/warps-stairs-caves.c#L127)]
+```c
+void Warp_HandleOW(u8 tile /*A*/)
+{
+    UndergroundEntranceTile = tile;
+    if (tile != OpeningTile && tile != WaterfallFootTile) {
+        if (tile < StairsFirstTile || tile >= StairsEndTile)
+            return;
+        ObjCollidedTile[Link_Id] = StairsFirstTile;
+    }
+
+    RoomHistory_SaveKillCount();
+    u8 cave_index_shifted = LevelBlockAttrsB[RoomId] & CaveIndexMask;
+    if (cave_index_shifted < FirstCaveIndexShifted) {
+        CurLevel = cave_index_shifted >> CaveIndexShift;
+        LevelEntranceRoomId = RoomId;   /* mode 3 puts Link back here when the OW is loaded again */
+        Warp_StartStairsMode(Mode_LoadLevel);
+        return;
+    }
+    Warp_StartStairsMode(cave_index_shifted == ShortcutCaveIndexShifted ? Mode_ShortcutStairs : Mode_Cave);
+}
+```
+
+`Warp_StartStairsMode` [[asm](../src/bank5/warps-stairs-caves.asm#L131) | [c](bank5/warps-stairs-caves.c#L85)]
+```c
+void Warp_StartStairsMode(u8 next_mode /*A*/)
+{
+    ModeAfterStairs = next_mode;
+    if (next_mode != Mode_Cellar) {
+        u8 zero = Audio_SilenceAll();
+        Tune1Request = zero;
+        FluteTimer = zero;
+    }
+    GameMode = Mode_Stairs;
+    Ppu_ClearGrayscaleInMask();
+    Mode_EndPrepareMode();
+}
+```
 
 Link arrives standing on the entrance, but the flag is still 1, so nothing happens. One step down to Y `$85`:
 the offset reaches +8, section 3 resets it and clears the flag. Y `$85` is not a `$xD` row, so there is no
@@ -484,6 +549,13 @@ entrance there. One step up: on the frame the offset reaches -8, `Link_EndMoveAn
 calls `Warp_CheckUnderLink` with offset 0, flag 0, (`$80`, `$7D`) and tile `$24` under him. Mode `$10`
 starts, `CurLevel` becomes 4, and Link sinks into Dungeon 4 (trace: on the 11th moving frame in `$45`, 6
 Down and 5 Up; play inside level 4, room `$71`, about 180 frames later).
+
+The same code also explains the first half of the trick. In `$46`, Link at (`$90`, `$AD`) on the burned
+tree's stairs: `Warp_HandleOW` records the tile (`$71`) in `UndergroundEntranceTile` and starts the cave
+(cave index `$1F`). Coming back out, that recorded tile is what makes `Mode4Enter_StepOutside` end at once
+(section 2) and later skip the walk in modes 6 and 4 (section 8). In the same room after the exit, the flag
+is what stops Link from going straight back down: a Zora shot once knocked him onto the stairs at
+(`$90`, `$AD`) with `UndergroundExitType` 1, and nothing happened (trace).
 
 ### 10. Damage boosts work too
 
