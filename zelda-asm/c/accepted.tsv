@@ -41,7 +41,7 @@ Bubble_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x =
 Keese_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
 StandingFire_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
 Aquamentus_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
-Digdogger_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
+Digdogger_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && Digdogger_ObjSpeedFlag[in_x] <= 1	a Digdogger updated by the object loop (CurObjIndex, a monster slot); its speed flag is 0 or 1 (Digdogger_ChangeSpeed_JumpTable has 2 entries)
 Dodongo_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
 Peahat_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
 Ghini_UpdateFlying	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
@@ -52,3 +52,70 @@ Leever_UpdateBlue	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in
 Leever_UpdateRed	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
 Gleeok_UpdateFlyingHead	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
 Dock_Update	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex	called by the object loop (Obj_Update_JumpTable) for the object being updated, CurObjIndex, a monster slot; its callees (collisions, shots, the shove) read CurObjIndex
+Aquamentus_Move	branch	Aquamentus_Move@Move+20	always taken: BNE right after LDA #$01
+Digdogger_HandleFlute	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && Digdogger_ObjSpeedFlag[in_x] <= 1 && in_y == FluteUsedState && (in_y == 1 || in_y == 2)	a Digdogger updated by the object loop (CurObjIndex, a monster slot); its speed flag is 0 or 1 (Digdogger_ChangeSpeed_JumpTable has 2 entries); called by Digdogger_Update with Y = FluteUsedState, 1 or 2 (Flute_Wield sets 1, the shrink 2)
+Digdogger_ChangeSpeedAndTurn	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && Digdogger_ObjSpeedFlag[in_x] <= 1	a Digdogger updated by the object loop (CurObjIndex, a monster slot); its speed flag is 0 or 1 (Digdogger_ChangeSpeed_JumpTable has 2 entries)
+Digdogger_TurnTowardTargetAndMove	domain	in_x >= FirstMonster_Id && in_x <= LastMonster_Id && in_x == CurObjIndex && Digdogger_ObjSpeedFlag[in_x] <= 1	a Digdogger updated by the object loop (CurObjIndex, a monster slot); its speed flag is 0 or 1 (Digdogger_ChangeSpeed_JumpTable has 2 entries)
+Ghini_DrawAndCheckLinkCollision	branch	Ghini_DrawAndCheckLinkCollision+19	always taken: BNE after a BEQ on the same AND #$01 result that was not taken
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+1	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+2	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+3	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+4	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+5	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+6	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+7	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+8	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+9	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+10	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_ActivateRoomItem	instruction	Ganon_ActivateRoomItem@Exit+11	not code: the 70 bytes of $FF filler after the RTS (ganon-draw-collisions.asm, "Filler: 70 bytes of $FF")
+Ganon_AppendPaletteRowTransferRecord_Brown	branch	Ganon_AppendPaletteRowTransferRecord_Brown+2	always taken: BNE right after LDY #$02
+Ganon_AppendPaletteRowTransferRecord_Blue	branch	Ganon_AppendPaletteRowTransferRecord_Blue+2	always taken: BNE right after LDY #$05
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+67	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+68	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+69	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+70	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+71	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+72	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+73	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+74	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+75	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+76	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+77	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+78	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+79	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+80	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+81	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+82	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+83	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+84	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+85	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+86	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+87	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+88	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+89	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+90	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+91	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+92	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+93	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+94	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+95	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+96	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+97	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+98	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+99	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+100	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+101	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+102	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+103	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+104	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+105	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+106	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+107	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+108	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_WriteBodySprites	instruction	Gleeok_WriteBodySprites@LoopDrawColumn+109	not code: the 43 bytes of $FF filler after the RTS (gleeok-head-body.asm, "DATA: filler")
+Gleeok_CheckSegmentCollisions	branch	Gleeok_CheckSegmentCollisions+51	never taken: X is always 5 here (slot 1 branched away before, slots 2-4 skip the collision test), as the asm comment says
+Leever_AnimateRedAndCheckCollisions	instruction	Leever_AnimateRedAndCheckCollisions+8	dead code: the RTS after the JMP, no label (leever.asm: "Unreachable")
+leever.c	mutant	bank4/leever.c: `#define SquareRowMask 0xF0`: 0xF0 -> 0xF1	equivalent: the row is ORed with $0D just after, which sets bit 0 either way
+leever.c	mutant	bank4/leever.c: `#define WrapDistance 0x30`: 0x30 -> 0x31	equivalent: the distance is $21-$2F when X did not wrap (Link's X +- $28, ANDed with $F8) and $D1 or more when it did; it is never $30
+leever.c	mutant	bank4/leever.c: `if ((u8)(LinkX - LeeverX) >= WrapDistance)`: >= -> >	equivalent: the distance is never exactly $30 (see the WrapDistance row)
+leever.c	mutant	bank4/leever.c: `if (x >= LinkX) {`: >= -> >	equivalent: when the two are equal the swap changes nothing
