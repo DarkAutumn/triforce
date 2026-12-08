@@ -1076,6 +1076,24 @@ paired on fresh seeds and 9x16's hits a visit.
   the same recipe with it: the rate first, then the time (menu frames saved against stuns lost), hearts, and the rooms
   that lean on the stun (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang pickup stays (skipping
   it is a rejected idea); only its use goes.
+- **The split swing: melee one way, beam the other, for the next retrain** (the owner, Dec 8: "One thing you can do at
+  full health with beams is melee attack one way then sword beam the other in the same attack. You hit the attack
+  button, then you press the opposite dpad of where you are facing [...] Actually it works without beams too. This is
+  super useful where you have an enemy on each side of you and need to hit both. Especially in magic breakfast, where
+  two wizzrobes can come straight to you, and they are separated by a full tile, so you can walk between them, attack
+  up AND down at the same time. The model also needs to understand when the beam would fire too. [...] this breaks
+  some of the model we have [...] put it on the backlog for the next retrain"). The mechanics (zelda-asm/items.md):
+  directions are processed during a use, the sword takes Link's facing every frame (`Sword_UpdateSwordOrRod`), and the
+  beam made on frame 12 takes the facing he has then (`Link_PlaceWeaponAhead`), so a turn after A and before frame 12
+  swings the blade first one way and then the other, with the beam leaving in the new facing; without beams it is a
+  two-sided swing. What has to change: the action (a SWORD with a turn: `SWORD <dir> THEN <opposite>`, or the turn
+  frame as a parameter; today SWORD and BEAMS are one facing each, diagonals included); the look-ahead and reward
+  credit (a step's attack can hit on two sides, the beam possibly far away; the hit prediction and `reward-beam-*`
+  assume one direction); the observation (whether a beam would fire: full hearts and no beam out, so the network can
+  tell a two-sided melee from melee plus beam); and the mask (offered only where a monster is on each side, or
+  always?). Open: how to fit a two-direction attack into the one-direction action and credit model; to design before
+  the next retrain. First check in the emulator the exact frame windows (when the turn must come for the blade to
+  sweep both sides, and which side the beam takes) and record a demonstration in 6x3a.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
