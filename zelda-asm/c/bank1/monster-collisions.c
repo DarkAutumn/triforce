@@ -24,9 +24,10 @@
  * becomes IsPersonFireballsEnabled and is cleared, so the object in slot 1 does not die. In a trap room
  * this never happens (see the asm's NOTE): slot 1 holds a trap, which Link's weapons cannot touch.
  */
-void Person_DrawAndCheckCollisions_Common(u8 obj_index /*X*/)  
+void Person_DrawAndCheckCollisions_Common(u8 obj_index /*X*/)  /* clobbers X */
 {
-    Collision_CheckMonsterVsWeaponsAndLink(obj_index, Unused);
+    u8 y = Unused;                              /* Y: no caller reads it */
+    Collision_CheckMonsterVsWeaponsAndLink(&obj_index, &y);
 
     if (ObjMetastate[Person_Id] != Metastate_Normal) {
         IsPersonFireballsEnabled = ObjMetastate[Person_Id];
@@ -52,26 +53,28 @@ u8 Person_Draw(u8 obj_index /*X*/)  /* returns X */
  * Order: boomerang (food never hits), sword shot or magic shot, the two bomb or fire slots, sword, arrow or
  * rod, then the touch on Link. ObjAttr_Untouchable skips the weapons and the timer test; otherwise a
  * nonzero ObjInvincibilityTimer skips everything, the touch on Link included. A monster killed here still
- * gets its touch test. Leaves MiddleX, MiddleY and LinkHarmed. Returns Y as the asm leaves it: caller_y on
- * the early exit.
+ * gets its touch test. Leaves MiddleX, MiddleY and LinkHarmed. *monster_io: X, handed back as it came (the
+ * sword shot's test keeps it on the stack). *y_io: Y as the asm leaves it, the caller's on the early exit.
  */
-u8 Collision_CheckMonsterVsWeaponsAndLink(u8 monster_index /*X*/, u8 caller_y /*Y*/)  /* returns Y */
+void Collision_CheckMonsterVsWeaponsAndLink(u8 *monster_io /*X in-out*/, u8 *y_io /*Y in-out*/)
 {
+    u8 monster_index = *monster_io;
     Obj_GetMiddle(monster_index);
 
     if (!(ObjAttr[monster_index] & ObjAttr_Untouchable)) {
         /* Still flashing from an earlier hit: no test at all this frame. */
         if (ObjInvincibilityTimer[monster_index] != 0) {
-            return caller_y;
+            return;
         }
         Boomerang_CheckMonsterCollision(monster_index, Boomerang_Id);
-        SwordShot_CheckMonsterCollision(monster_index, SwordShot_Id);
+        monster_index = SwordShot_CheckMonsterCollision(monster_index, SwordShot_Id);
         Bomb_CheckBombOrFireVsMonster(monster_index, FirstBomb_Id);
         Bomb_CheckBombOrFireVsMonster(monster_index, FirstBomb_Id + 1);
         Sword_CheckMonsterCollision(monster_index, Sword_Id);
         Arrow_CheckArrowOrRodVsMonster(monster_index, Arrow_Id);
     }
 
+    *monster_io = monster_index;
     u8 y = Link_CheckMonsterTouch(monster_index);
 
     u8 type = ObjType[monster_index];
@@ -80,7 +83,8 @@ u8 Collision_CheckMonsterVsWeaponsAndLink(u8 monster_index /*X*/, u8 caller_y /*
         /* Alive: a Wallmaster or Like-Like whose touch harmed Link starts the capture. */
         if ((type == Wallmaster || type == LikeLike) && LinkHarmed != 0)
             ObjCaptureTimer[monster_index]++;
-        return y;
+        *y_io = y;
+        return;
     }
 
     /* Dying (a weapon above killed it): a Goriya waiting for its boomerang empties the boomerang's slot. */
@@ -88,7 +92,7 @@ u8 Collision_CheckMonsterVsWeaponsAndLink(u8 monster_index /*X*/, u8 caller_y /*
         y = ObjRefId[monster_index];
         ObjType[y] = 0;
     }
-    return y;
+    *y_io = y;
 }
 
 /* ------------------------------------------------------------------------------------------------
