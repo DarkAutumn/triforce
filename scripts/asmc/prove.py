@@ -332,23 +332,32 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
 
 
 def write_wraps(out, labels, translated):
-    """OUT/wraps.c and OUT/wraps.txt: each translated routine of a switchable bank runs with its bank in MEM
-    (bank_enter, harness.h), as the asm's switch before the call has it: Walker_Move (fixed bank) does `LDA #$05 /
-    JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`, and Doorway_CheckLink reads its bank-5 tables. The linker's
-    --wrap sends every call from another file (the only kind that crosses banks) through the wrapper."""
+    """OUT/wraps.c and OUT/wraps.txt: the banks around a call of a translated routine, as the asm's switches (which
+    the C leaves out) have them. A routine of a switchable bank runs with its bank in MEM (bank_enter, harness.h):
+    Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`, and Doorway_CheckLink
+    reads its bank-5 tables. On return MEM has the bank the routine leaves selected (protos.py's exit bank:
+    Link_EndMoveAndDraw_ReturnToBank1 ends `LDA #$01 / JMP Mmc1_SwitchBank`, and its bank-1 caller then reads its
+    own tables), else the caller's again. The linker's --wrap sends every call from another file through the
+    wrapper; a call inside one file is not wrapped (one bank, and the exit bank is the file's own)."""
     protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
+    prog, _ = analysis()
     wraps, names = ['#include "harness.h"\n'], []
     for name in sorted(translated):
         _, bank, addr, _, _ = labels.get(name)
-        if not 0x8000 <= addr < 0xC000 or name not in protos:
+        banked = 0x8000 <= addr < 0xC000
+        exit_bank = prog.routines[prog.labels.globals[name][:2]].exit_bank
+        leave = exit_bank if isinstance(exit_bank, int) and not (banked and exit_bank == bank) else None
+        if not (banked or leave is not None) or name not in protos:
             continue
         rtype, ps = protos[name][1], protos[name][3]
         args = [re.search(r"(\w+)\s*(/\*.*\*/)?\s*$", p)[1] for p in ps.split(",") if p.strip() not in ("", "void")]
         call = f"__real_{name}({', '.join(args)})"
-        body = (f"    {rtype} r = {call};\n    bank_leave(saved);\n    return r;" if rtype != "void" else
-                f"    {call};\n    bank_leave(saved);")
-        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n"
-                     f"    int saved = bank_enter({bank});\n{body}\n}}\n")
+        enter = "" if not banked else f"    bank_enter({bank});\n" if leave is not None else \
+            f"    int saved = bank_enter({bank});\n"
+        after = f"bank_leave({'saved' if leave is None else leave});"
+        body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else
+                f"    {call};\n    {after}")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{enter}{body}\n}}\n")
         names.append(name)
     (out / "wraps.c").write_text("\n".join(wraps))
     (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
