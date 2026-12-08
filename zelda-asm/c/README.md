@@ -12,6 +12,7 @@ rest of the tree, with the acceptance of a file: [PLAN.md](PLAN.md).
 
 ```
 c/README.md  PILOT.md  PLAN.md   this file; the pilot's report; the plan for the whole tree
+c/RAFT-SKIP.md                 a trick explained from the code: the raft skip into Dungeon 4, with the C it runs
 c/zelda.h                      every routine (its prototype) and every table of the tree, with label, bank and
                                address; generated, do not edit; includes the headers below
 c/names.tsv                    the names of routines' parameters and results (zelda.h reads them), hand-kept
