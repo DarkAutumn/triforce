@@ -1,4 +1,5 @@
-"""The ``triforce`` command: promote, eval-chain, list, ``job`` (the machine's job queue, ``triforce.job``), and
+"""The ``triforce`` command: promote, eval-chain, list, ``job`` (the machine's job queue, ``triforce.job``), ``plan``
+(the run plan, ``triforce.runplan_cli``), and
 shortcuts to train/run/play/evaluate/eval-batch/room-stats/convert-model/select-checkpoint.  ``eval-chain`` runs as a
 job (``triforce job run -- triforce eval-chain ...``; ``jobs.announce``)."""
 
@@ -506,6 +507,9 @@ def main(argv=None):
     if rest and rest[0] == 'job':       # the job queue: before anything that needs the native module or torch
         from .job import main as job_main  # pylint: disable=import-outside-toplevel
         return job_main(rest[1:])
+    if rest and rest[0] == 'plan':      # the run plan (triforce.runplan_cli): before the native module, as job
+        from .runplan_cli import main as plan_main  # pylint: disable=import-outside-toplevel
+        return plan_main(rest[1:])
     if rest and rest[0] == 'store':     # the shared store's listings (triforce.store_cli)
         from .store_cli import main as store_main  # pylint: disable=import-outside-toplevel
         return store_main(rest[1:])
@@ -533,6 +537,8 @@ def main(argv=None):
                         help="the store's team to play: NAME, current, or NAME+SLOT=RUN... (an experiment's "
                              "overrides; SLOT: family, family@route, family@route:late or @GROUP)")
     sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('plan', help="the run plan: each retrain's phases and work items (triforce plan "
+                                "new|show|ready|blockers|path|mine|who|item|history|add|start|done|link|export|...)")
     sub.add_parser('store', help="where the shared things are and what the shared store holds (triforce store "
                                  "paths|data|runs|teams|summaries|outputs|log|view)")
     sub.add_parser('land', help="land a version's replays in the store: its golden race, its best whole run, its "
