@@ -96,16 +96,17 @@ void Item_DrawRoomItemAtSlot(u8 obj_index /*X*/)
  * Item_DrawObject  bank 7 $E70E                                                       asm:Item_DrawObject
  * Draws item id A at the position of object slot X, flashing while its lifetime byte is >= $F0.
  *
+ * x_in: the object slot whose position and lifetime byte are used.
  * From $F0 the item is drawn only on odd values. The lifetime byte is an alias of the slot's position
  * fraction: for a carried room item (slot 1) it is whatever the monster keeps there. ItemValue = the value
  * nibble of the item's descriptor (grade or amount), the palette base of some slots (Item_DrawBySlot).
  */
-void Item_DrawObject(u8 item_id /*A*/, u8 obj_index /*X*/)
+void Item_DrawObject(u8 item_id /*A*/, u8 x_in /*X*/)
 {
-    u8 lifetime = Item_ObjItemLifetime[obj_index];
+    u8 lifetime = Item_ObjItemLifetime[x_in];
     if (lifetime >= FlashLifetime && !(lifetime & 1))
         return;                         /* asm: Item_DrawObject_PopAndReturn */
-    Anim_FetchObjPosForSpriteDescriptor(obj_index);
+    Anim_FetchObjPosForSpriteDescriptor(x_in);
 
     u8 descriptor = Item_IdToDescriptor[item_id];
     ItemValue = descriptor == UnusedDescriptor ? UnusedValue : descriptor & DescriptorValueMask;
