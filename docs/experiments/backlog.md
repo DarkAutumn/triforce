@@ -311,6 +311,8 @@ to the action taken; look-ahead for the others), never looking ahead at play.
   lost an episode, 0.697 hits a room visit, 20 minutes): a fixed, cheap suite (representative rooms at the hearts runs bring, with
   success, hearts lost and hits a visit) and a full tier (segment chains, the route from the start, the golden
   path), so two networks are compared on the same thing in an hour, not a day.
+- [ ] **Stage 2's record by the team in use drops late states** (Stage86, Dec 7): `r36_merge_record.py`'s `entry_states` hands an `entries`/`rooms` state past `own_models_until` to the family's key only with named teachers (`whole_route`); with none (`TRIFORCE_TEAM`), patra, lanmola, ganon, wizzrobe, ow-boulder and boss-gohma got no rooms rows and others lost their late rooms, silently.
+  2.0.3.0 recorded with the team's slots named (`target/s86/s2.sh`); the fix: route such a state to the key whose teacher plays its step (`:late` slot), or refuse.
 
 ### Experiment queue (in order; each names the decision it feeds)
 
@@ -477,6 +479,23 @@ the segments from harvested whole-game arrivals beside the states (2.0.3.0 does 
 "Training starts match real play"). A change of the states is a change of the official measurement: with the
 lead, before the next version is measured.
 
+### 9x16 Patra 1's one hit (D9x86, Dec 7; a candidate PPO arm or next-generation item, not scheduled)
+
+The route's one crossing of Patra 1, W -> N (`d3first` step 245, no fight with 4 or more bombs: 98-100% of
+arrivals), costs one hit of 2 hearts in about 99% of visits, for every patra teacher measured: gen3-others/s1b (1.15
+hits a visit, 2.30 hearts) and gen3-patra/c1 with hearts priced in Level 9 (1.08-1.09, 2.16-2.19), in 2.0.3.0's
+Dungeon 9 chains (seeds 1300-1599). The crossing is deterministic: Link enters at the same frame each time, walks
+row y=93 over the Patra (which sits at about (130, 110), below the N key door at x=120), turns up x=120, and a child
+of the swelling ring ($48: 21 -> 85 px once an orbit) hits him at y≈70, about 320 frames into the visit
+(`scripts/experiments/r42_d9_probe16.py` on chain replays). **Worth:** with gen3-teachers-d9 Link reaches Ganon
+with 6.0-6.4 hearts, and Ganon's win rate there rises with them (0.50 at 2, 0.72 at 4, 0.87 at 6, 0.94 at 8; a
+logistic fit over 532 arrivals); two more hearts carried to Ganon would be up to +8 points a scope, likely +3-6 (124
+of 532 runs heal to within 2 of full before Ganon, and arrival hearts also stand for how well the run played).
+**The plan:** search a hit-free timing for the fixed crossing (hold near (120, 93) until the ring contracts, then go
+up; 2 of 300 stage-1 crossings were hit-free by chance), record it as 9x16's curriculum track or a demonstration, and
+continue patra from gen3-patra/c1 on it (a short run, both `patra@d3first` slots); judged by Dungeon 9's chains
+paired on fresh seeds and 9x16's hits a visit.
+
 ## Carried over from the old backlog
 
 - **Link never learns to pick up items with the boomerang** (the owner, Nov 23; an idea, not scheduled, not part of
@@ -581,6 +600,10 @@ lead, before the next version is measured.
   distribution of bombs Link brings into the room from the south (the bypass also needs 8 bombs to be worth it: the
   drop is useless with a full bag). Measure: hearts lost fighting vs a trained bypass, and the bag on entering 9x16
   from S, on the new team's chains.
+  **Decided for 2.0.3.0 (the owner, Dec 3; decisions "the route without the red ring is approved"):** with the ring
+  stretch gone 9x16 is one visit, W → N, and the bag decides: "If less than the minimum number to complete the game,
+  kill; if we have them, skip." The minimum is the four walls left after his room; route data on `route65`
+  (`bomb_rules: treasure_below_rooms` 9x16 below 4). The weighing of hearts against a trained bypass is not part of it.
 - **Statues as "fake" entities, in the next retrain** (the owner, Nov 26: "I don't want statues as enemies YET [...]
   it can be in the next retrain"; not this generation). A dungeon statue is no object: `Statue_Update` makes type
   `$55` fireballs at fixed source points in layouts `$24` (4 sources) and `$23` (2), and beside an attacked person
@@ -831,6 +854,19 @@ lead, before the next version is measured.
   not survive either. The retrain without the ring trains under full damage and should learn the cleaner play
   itself; what 2.0.2.0 can add is the measure: its Dungeon 9 runs recounted at no-ring damage, to see beforehand
   whether the Patras and 9x10 are getting clean enough.
+  **The route is built (Dec 3, branch `route65`; not walked):** `d3first` crosses 0x38 W → N once (0x47's heart left: "skip the
+  walk south for the extra heart between d8 and d9, the route lines up"; 14 containers into Level 9) and 9x16 once,
+  W → N; 275 steps (292). Walked in the real game by its objective from the door out of Level 8 to the ending, both
+  ways (`crates/zelda/tests/d9.rs`, the `d3first_without_the_ring` tests). What 2.0.2.0's candidate's whole games
+  say (2,000 games, `a4-dig-s1-1k` and `-s2-1k`): the two snips are 1:47 of a finished game (the ring stretch 68-78 s,
+  0x47 29 s); finished games lose 7.7-8.0 hearts after the ring cellar at the ring's damage, about 31 at the game's
+  own, so 3 and 6 of the 315 and 317 would still finish on the same hits; 44-46% of arrivals at 9x16 from W hold 3
+  bombs or fewer (on today's reserve of 3 there; 4 from 9x55 on the new route). **Waits for the walk** (a queue job,
+  after 2.0.2.0 lands): 39 doors from 0x28 to Zelda's room hold the old route's Link (15 containers, the old walk's
+  bombs and kills) and 16 are no door of the route any more (`entry_states.pending_walk`; pinned in
+  `tests/test_entry_states.py`); a task that would start from one is refused (`inputs.check_pending_walk`). Then the
+  tracks and demonstrations of those doors, `heart_value.d3first.json` (realigned without a fit: `pending_refit`
+  from step 229), `chain_hp.d3first.json`, the lab's yardstick and reference.
 - **The slot-1 Gibdo or Stalfos is a hidden non-carrier: hide it, for the next retrain (2.0.3.0)** (the owner, Nov
   30; 2.0.2.0's teachers were already training). Today `is_bomb_carrier` (`crates/zelda/src/bomb_windows.rs`) leaves
   out the Gibdo or Stalfos in object slot 1, which the game gives no random drop (it carries the room item,
@@ -851,6 +887,14 @@ lead, before the next version is measured.
     reflects with the golden highlight"): in a room entered with a key carrier, the carrier is not highlighted for
     bomb drops; in a Gibdo room entered with no carried treasure, every Gibdo is. Today the video highlights all
     but the slot-1 one, the observation's answer: fix it with the observation, so the two stay one definition.
+  - **Built (Carrier65, Dec 3, branch `carrier65`; merged in `int70`, nothing walked or trained): observation schema
+    12, docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)" §6.** The watch remembers the treasure seen on the slot-1
+    monster for the visit
+    (`zelda::watch::Watch::treasure_carrier_seen`); `zelda::bomb_windows::is_bomb_carrier` leaves the slot-1 Gibdo
+    out only then, for the column, the carrier targets and Metric B alike; the video needed no change of its own (it
+    rings the targets a replay recorded) and is tested on a recorded run. A Stalfos is drop group 1, never a bomb
+    carrier, so its rooms read as before. `OLDEST_OBS_SCHEMA` 12: every 2.0.2.x network is refused, the generation
+    retrains.
 - **Bomb-wall rooms that are also fights: the wall's bomb as a weapon, for 2.0.3.0** (the owner, Nov 30): "Rooms
   where we need to bomb a wall to go through AND kill enemies we should try to train the bomb drop to kill more
   enemies instead of clearing the room then dropping the bomb. Best example is 1x53 but there are others too. The
@@ -867,6 +911,95 @@ lead, before the next version is measured.
   - Then the design (open): the wall's bomb rewarded for the kills it makes, the wall offered as a target during the
     fight, the order of the objective (FIGHT then MOVE today), demos from a scripted line like the owner's.
     Measured on time a visit and hearts lost, at equal success.
+  - **Started (Wall65, Dec 3, branch `wall65`; nothing trained or walked: decisions 2026-12-03):**
+    docs/experiments/wall-fights.md has the rooms (`python -m triforce.wall_fights rooms`: 3x5b's last pass, 1x53,
+    9x56, 9x20 on the plain way), today's order and numbers, the game's rules, the designs and the one recommended:
+    the wall first, as route data (`bomb_rules: {wall_fight_rooms}`; off then, 1:0x53 listed since Dec 5), then the
+    fight under
+    the fuse; a term for the wall bomb's kills (`reward.wall_bomb_kill`, 0; refused at load, so arm B is blocked,
+    until the look-ahead's take-back for 5x24 lands: wall-fights.md §9, 5); the visit's wall bomb in the chain
+    record (`wall_bomb_*`) and read from any replay (`wall_fights passes`). Scripted demonstrations of his line are
+    allowed (Dec 3). The goal for this run (the owner, Dec 3, 1x53): "a reminder this run we want to try to get the
+    agent to bomb the wall while enemies are alive, bonus if they hit enemies": arm A lists 1x53 alone and passes on
+    success, hearts and frames a visit; `wall_bomb_laid` with `wall_bomb_laid_alive` >= 1 (the goal, which the switch
+    all but guarantees) is a diagnostic and `wall_bomb_hits` / `_kills` the bonus. His takes, his answers to its six
+    open questions and every measurement wait.
+- **What the network is told that a player might not know: the audit's rulings, for 2.0.3.0** (the owner, Dec 3; the
+  audit is `/home/leculver/zelda/2.0.3.0-scout.md` part (b), 23 items, read-only on `r42-int`; his rule, Nov 28:
+  "Give as much info as possible, but don't cheat"). The rulings, by the audit's item:
+  - **Item 3, the ringleader mark: removed.** "we are removing the ringleader mark, that's too much hidden
+    knowledge". `entity_features` `ringleader` marked the monster in object slot 1 of a ringleader room (2x5E, 6x78,
+    7x6A; asm:Secret_Trigger2Ringleader); `room_state` `trigger_ringleader` stays (a veteran knows the room).
+  - **Item 5, a Leever under ground, and the Zora: hidden until they surface.** "zora too. He gets position when
+    they surface." They join the Red Wizzrobe's rule (`obs.hidden_positions: last_seen`): where they were last
+    drawn, nowhere before the first time. "Surfaced" is the first frame anything of them is drawn, the mound.
+  - **Item 2, the heading of an object that is not drawn: hidden, Ganon aside.** No facing, no RAM velocity, no
+    touch forecast for a Red Wizzrobe between appearances, a Leever under ground, the Zora before its mound.
+  - **Item 4, the frame counter: replaced by the beat since a shot was seen**, in 2-frame steps, where a Blue
+    Wizzrobe is in the room. **Ganon's room keeps the counter** (next entry).
+  - **Item 6, the slot-1 Gibdo or Stalfos:** the entry above (decided Nov 30; branch `carrier65`).
+  - **Items 7-23: kept as they are.** "The rest is as you say": the drop cycle behind `bomb_carrier` (item 7) is
+    kept, the 10-kill streak, a room's treasure before it appears, bomb walls and the push block, the overworld's
+    secret tile object as an entity, the secret trigger, monsters not yet on screen, the counted and watched values,
+    the mask echoed into `link`, the route's targets, the secret Armos's MOVE, the whirlwind's index.
+
+  **Built (Hidden65, Dec 3, branch `hidden65`): observation schema 12, docs/observation-2.0.2.0.md "2.0.3.0 (schema
+  12)"** (one schema bump with `carrier65`'s; every 2.0.2.x network is refused, 2.0.3.0 retrains). Nothing was
+  trained or walked. For the owner, found on the way and not changed:
+  - **"When they surface": the mound, or fully out?** Built as the mound (a player sees it). Fully out would show a
+    Blue Leever 47 frames later and hide it 112 frames sooner each cycle (a Red one 24 and 24), the Zora 32 frames
+    later and 96 sooner.
+  - **The engine's `enemy-near` interrupt reads RAM positions** (`crates/zelda/src/executor.rs`
+    `FrameWatch::new`): a MOVE or WAIT ends early when a Leever under ground, a hidden Red Wizzrobe's old place or
+    invisible Ganon comes within the interrupt radius, and `history` `interrupt_enemy-near` says so: one bit of a
+    hidden position. Changing it changes how actions play (the walks and the tracks explored on them).
+  - **Before its first appearance a hidden object's `entity_rel` row is geometry from the screen's top-left corner**
+    (its position columns are 0): the Red Wizzrobe's rule since schema 6, now every Leever's for its first
+    half-second to three seconds in a room.
+  - **A FIGHT's targets in a Red Wizzrobe room are RAM positions**: a hidden Wizzrobe's is where it last stood, but
+    for the one frame it has chosen its next place and is not yet drawn (asm:Wizzrobe_Red_State3Appear).
+  - **Two RAM velocities that are not motion** (`entity_contact` `vx`, `vy` and their forecasts, drawn objects):
+    the Zora's ObjDir is its body image (2 front, 3 back, asm:Burrower_Update), read with its state's q-speed as a
+    walk to the left; a Red Wizzrobe never walks but keeps the q-speed `$20` of its init, read as half a pixel a
+    frame along its facing. Wrong values, not hidden ones; one line each in `zelda::contact::velocity`.
+- **Ganon's hidden position and heading reach the network (for a later retrain)** (the owner, Dec 3: "it's a big
+  problem but that fight is going to be so annoying without it"; nothing of it is in 2.0.3.0, and nothing in 2.0.3.0
+  may change his fight). The audit's findings (items 1, 2 and 4; file and line are `r42-int`'s):
+  - **Item 1, his true position through the target.** While he is blue and not drawn the fight objective's targets
+    are the tiles around his RAM position (`crates/zelda/src/objectives.rs:2651`, `ganon_tiles`:
+    `GanonPhase::Scene | GanonPhase::Hidden => body(g.position.x, g.position.y)`, used at `:2150`); the `ganon` task
+    observes the target (`specialists/ganon.yaml` `obs: {objective: true, target: true}`), so the `target` block
+    (`crates/env/src/observation.rs:1714` `target_features`) points at him every decision, and the reward's shaping
+    pays along the same wavefront (`crates/env/src/critic.rs:800`). The game: he walks a pixel a frame unseen and
+    turns toward Link every 64 frames (asm:Ganon_MoveAndShoot,
+    asm:Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded). The entity row already shows `last_seen`
+    (2.0.2.0). `specialists/ganon.yaml`'s own note: "A rule with his position from RAM wins 20 of 20 [...]; from
+    the screen alone 10-14 of 20."
+  - **Item 2, his heading while invisible.** `facing_*` (`observation.rs:1495-1499`, ObjDir whatever `visible`
+    says), `entity_contact` `vx`, `vy` (`observation.rs:1003`, `crates/zelda/src/contact.rs:64`) and the forecasts
+    built on them (`contact_*`/`closest_*`, `entity_threat` `soon_*`/`near_*`: his true velocity from the last-seen
+    position). He moves by ObjDir while hidden (asm:Ganon_MoveAndShoot); with item 1 fixed the heading and the
+    64-frame turn rule add up to his track. Schema 12 hides this for every other hidden-position type
+    (`zelda::object_rules::hides_heading` leaves Ganon out).
+  - **Item 4, the frame counter in his room.** `room_state` `frame_phase_64` is his fireball's beat
+    (asm:Ganon_MoveAndShoot: a fireball on `FrameCounter AND $3F` = 0), which a player has only after a fireball;
+    and its parity with his `phase_time` (the frames to his jump after a sword hit) gives the side he jumps to (X
+    `$30` on an even frame, `$B0` on an odd one, asm:Ganon_RandomizeLocation, asm:Ganon_StartXs), which nothing on
+    screen shows: his position on the first frame he is invisible again. The objective names both spots because the
+    state does not hold which ("the parity of the hit's frame"); the observation holds it. Schema 12 keeps
+    `frame_phase_32` and `frame_phase_64` in his room only, as schema 11 read them.
+  - **What a player would have instead.** Where he was last drawn (after a hit, both jump spots); a fireball born 4
+    pixels right of him every 64 frames (asm:Fireball_Shoot); his rule (a pixel a frame, a turn toward Link every
+    64 frames on alternating axes), which can be learned and walked forward in the watch (`zelda::watch`) from the
+    last sighting or the newest fireball; the fireballs' beat counted from one seen, in 2-frame steps (the Blue
+    Wizzrobes' `shot_beat_*` of schema 12, with a 64-frame period).
+  - **The cost.** Retrain `ganon` (and the one network on 9x42). The target change needs no schema bump (the
+    `target` block's columns keep their meaning; the replay's TARGETS role stays `monster`); the heading and the frame
+    phase change what columns mean (a schema bump, with whatever else that retrain changes). The owner decides
+    whether the reward's shaping may keep the true position ("look-ahead in training only") when the observation's
+    target does not. Pinned until then: `tests/test_obs_schema12.py` `test_ganons_room_reads_as_schema_11_read_it`
+    (his room hashed against a schema 11 record), `crates/env/tests/hidden.rs`
+    `ganons_room_is_observed_as_schema_11_observed_it`.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
   shooter key] but add to the backlog to investigate later. [...] the blue wizzrobes are less interesting in when
@@ -905,3 +1038,45 @@ lead, before the next version is measured.
   returns at the landing, with the mid-shove attack as its own decision. **Built for 2.0.2.0 (Obs58, Nov 28, branch
   `obs58`): the first idea, `link` `shove_land_dx`, `shove_land_dy`, `shove_frames` (schema 11,
   docs/observation-2.0.2.0.md); today's mask stays.**
+- **Kills timed to the drop cycle, for 2.0.4.0 or later** (the owner, Dec 4, watching 2.0.2.0's best run: "link
+  doesn't go for kills with anticipation. For example, in 7x1a this is a good room to line up kills onto the global
+  counter to try to get bomb drops. There's 3 red goriyas in the room, and we hit the bat cave below during it. This
+  is a solid 1-2 opportunities to kill OTHER monsters until we are on a 0, 5, or 7 then try to kill a red goriya.
+  Getting a drop in this room would usually completely skip 0x1b which is a big time waster and difficult room."
+  "How would we design training to teach the model to understand 'I'm close to a bomb drop cycle, killing 2 enemies
+  then a bomb dropping one would net bombs'?"; "Put this on the backlog for 2.0.4 or beyond"). Today the network is
+  told only a one-step answer (`bomb_carrier`, the carrier targets: this monster's kill now drops bombs). The lead's
+  view (Dec 4): not impossible, a two- or three-kill plan over countable state (the drop cycle is LEARN-count, the
+  audit's item 7, kept). Three pieces: (1) the input: per monster, kills until its next bomb column (fair: a player
+  counts); (2) frequency: starts with the cycle one or two kills before a bomb column in rooms like 7x1a, since the
+  game's natural rate is too rare to learn from; (3) the payoff, the open problem: a drop in 7x1a is worth skipping
+  7x1b, the next room, which a single-room teacher never sees: bombs priced by their worth to the rest of the route
+  (as `heart_value` prices hearts), or training on whole-game segments. Drops are a roll, so it is a bet, not a
+  certainty. The measurement over 2.0.2.0's 1000 games (how often 7x1a was a kill or two from a bomb column, whether
+  the carrier rule pushed toward the Red Goriyas there, what a drop saved in 7x1b): Cycle74,
+  `~/zelda/brainstorm-7x1a-drops.md`.
+- **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
+  the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
+  then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
+  something about this...maybe, it depends how often it comes up"). Prime82, over 2.0.2.0's 1000 games
+  (`~/zelda/brainstorm-primed-bomb.md`): 298 times in 263 games; the bombs collected 111 (37%, a median 11 s later,
+  often rooms on: leaving a room never clears the armed drop), lost 187 (a monster's hit 127, 61 of them in Gleeok's
+  4x13; a Bubble's touch 57, which does no damage but clears it through `asm:Link_BeHarmed@ResetHelp`, 46 in the
+  Breakfast Room 4x32; death 2; a fairy 1); more non-dropping kills after priming in 207 (1,944 kills, mostly the
+  Red Keese of Vires split by the sword). Net +0.35 bombs a case, by room: it pays in 3x5a, 5x66 and the cellars 3x0f,
+  5x07; it loses on Level 4's stretch from 4x51/4x21 to Gleeok (−34 bombs per 1000 games; 4x21's is the wall bomb,
+  collected 1 time in 50) and in 9x14's Like-Likes (−11). Options: `tenth_off` for the Level 4 rooms and 9x14 (about
+  +45 bombs per 1000 games); dropping monsters as targets while a drop is armed; a Bubble's touch counted as a loss
+  while one is armed. Re-measure on 2.0.3.0 first: the Vire split's pricing, the 2-enemy bomb rule in 4x31/4x32 and
+  the settlement change how often it arises.
+- **Three blank targets on re-visits only, after 2.0.3.0** (Stage85's scan, Dec 7,
+  `scripts/experiments/r42_blank_targets.py` over every walk state and the `harvested/261207-gen3t` arrivals; M28).
+  With the one vertical rule (target85) the arrivals that are blank (no direction, the objective set) where the
+  walk's state of the same door is not are three doors: 7x1c W, 7x49 S and 8x3e S, in re-visits from seeds 1008,
+  1009, 1068 and 1081 (the team walking Dungeon 7 again after the 7x0d grab). Not the M28 cause: a dungeon door
+  fixes where Link stands on entry, so the arrival stands where the walk's state does, and the difference is on the
+  target side (the objective set while no target tile is reachable at the first decision: the re-visit's monsters not
+  yet active, or every monster tile cut off; FableTarget85b's reading, not checked). To do: load one blank arrival of
+  each door and print `objective`, the room's enemies and the wavefront's grid at the first decision; then decide
+  whether the objective should be empty there or the target should name the exit. No teacher trained on the walk met
+  them, so the re-visit plays them blind until then.

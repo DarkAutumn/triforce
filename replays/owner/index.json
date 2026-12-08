@@ -298,6 +298,43 @@
   "triforce": "2.0.0.15",
   "version": 2
  },
+ "7500dc9b6e30bbf0e3ec8521bac9f87871dfeb82": {
+  "came_with": {
+   "hearts": "13/13",
+   "items": {
+    "arrows": 1,
+    "bombs": 8,
+    "boomerang": 1,
+    "bow": 1,
+    "candle": 2,
+    "keys": 2,
+    "ladder": 1,
+    "raft": 1,
+    "recorder": 1,
+    "rupees": 14,
+    "sword": 3
+   }
+  },
+  "chase": 1,
+  "cheats": {
+   "infinite": [],
+   "invincible": false
+  },
+  "date": "2026-12-04 09:57",
+  "ending": "other / left-room / left for 8x3c",
+  "entry": "cave",
+  "frames": 561,
+  "kind": "room",
+  "layout": 0,
+  "name": "8x4c_cave_seed137589_261204-095732.tfreplay",
+  "overrides": {},
+  "path": "replays/owner/8x4c/8x4c_cave_seed137589_261204-095732.tfreplay",
+  "room": "8:0x4c",
+  "seed": 137589,
+  "state": "d3first_8_4cc_0",
+  "triforce": "2.0.1.2",
+  "version": 5
+ },
  "9b3fd31b48bb3d6ebf5b0150e6d00ded58999a78": {
   "came_with": {
    "hearts": "8/8",
@@ -427,6 +464,40 @@
   "state": "d3first_5_64e_0",
   "triforce": "2.0.0.16",
   "version": 2
+ },
+ "cc02aa994fd6197badf6d6a8daa2d6195003f8b3": {
+  "came_with": {
+   "hearts": "5/5",
+   "items": {
+    "bombs": 1,
+    "keys": 2,
+    "ladder": 1,
+    "raft": 1,
+    "rupees": 8,
+    "sword": 1
+   }
+  },
+  "chase": 0,
+  "cheats": {
+   "infinite": [],
+   "invincible": false
+  },
+  "date": "2026-12-04 09:56",
+  "ending": "other / left-room / left for 1x43",
+  "entry": "S",
+  "frames": 438,
+  "kind": "room",
+  "layout": 4,
+  "name": "1x53_S_bombs1_seed57007_261204-095614.tfreplay",
+  "overrides": {
+   "bombs": 1
+  },
+  "path": "replays/owner/1x53/1x53_S_bombs1_seed57007_261204-095614.tfreplay",
+  "room": "1:0x53",
+  "seed": 57007,
+  "state": "d3first_1_53s_0",
+  "triforce": "2.0.1.2",
+  "version": 5
  },
  "e1d9bf4b0ee41eab270b6aad50368468e30db2b1": {
   "came_with": {
