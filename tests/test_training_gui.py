@@ -1236,7 +1236,7 @@ def test_queue_listing_orders_live_jobs_by_admission_and_line_and_ended_ones_by_
     queue.add(subtask='failed', status='failed', exit_code=1, finished_ts=now - 60)
     queue.add(subtask='ancient', status='completed', exit_code=0, finished_ts=now - gui.RECENT_SECONDS - 60)
     queue.gone(queue.add(subtask='dies', admitted_ts=now - 30))
-    jobs, _ = gui.read_queue(now)
+    jobs, _, _ = gui.read_queue(now)
     live, ended = gui.queue_listing(jobs, now)
     assert [(job['subtask'], place) for job, place in live] == [
         ('new', None), ('old', None), ('patient', 1), ('short', 2), ('long', 3), ('build-early', 1),
@@ -1355,7 +1355,7 @@ def test_the_queues_by_name_head_the_window_and_the_web_view_and_say_when_the_fi
     queue.add(subtask='b', place='regular-2')
     queue.add(subtask='w', status='queued', estimate=3600.0)
     (queue.directory / 'loadavg').write_text('22.40 20.00 18.00 3/900 4242\n', encoding='utf-8')
-    jobs, queues = gui.read_queue(now)
+    jobs, queues, _ = gui.read_queue(now)
     summary = 'express 0/1 · regular 2/2 · spare 0/1 closed: load 22.4 above 15 · tools 0/2'
     assert queues == {'summary': summary, 'warning': ''}
     (waiting,) = [job for job in jobs if job['subtask'] == 'w']
@@ -2212,7 +2212,7 @@ def test_each_running_jobs_cpu_and_load_sit_at_its_cards_top_right_and_give_way_
             assert card.head.aside_text(room - 2) != expected or not expected
         window.resize(1400, 900)
         window.show()
-        splitter = window.findChild(gui.QSplitter)
+        splitter = window.jobs_splitter
         splitter.setSizes([int(headline) + 60, 1400 - int(headline) - 60])   # the list as narrow as a headline
         qapp.processEvents()
         assert card.head.width() < headline + gui.ASIDE_GAP + 40
@@ -2281,3 +2281,15 @@ def test_each_running_jobs_cpu_and_load_sit_at_its_cards_top_right_and_give_way_
                                                 '(5.8 cores): python stray.py')
     assert gui.C.warn.name() in gui.loads_html(line) and 'python stray.py' in gui.loads_tip(line)
     assert gui.loads_line(None) is None and gui.loads_html(None) == ''
+
+
+def test_a_cards_counter_left_is_the_queues_time_left():
+    """The queue's card and the run plan agree (docs/run-plan.md §3): ``job_counters``' 'left' is
+    ``jobqueue.counter_left``, and the largest of them is ``jobqueue.time_left``."""
+    now = 10_000.0
+    job = {'status': 'running', 'admitted_ts': now - 60, 'estimate': 600.0,
+           'progress': {'runs': {'done': 50, 'total': 250, 'rate': 2.0, 'unit': 'runs', 'ts': now},
+                        'steps': {'done': 10, 'total': 40, 'rate': 0.1, 'unit': 'steps', 'ts': now}}}
+    lefts = [counter['left'] for counter in gui.job_counters(job, now)]
+    assert lefts == [100.0, 300.0]
+    assert gui.jobqueue.time_left(job, now) == max(lefts)
