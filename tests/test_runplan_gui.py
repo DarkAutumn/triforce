@@ -6,6 +6,7 @@ import colorsys
 import importlib.util
 import json
 import os
+import time
 import urllib.request
 from pathlib import Path
 
@@ -288,7 +289,7 @@ def test_the_tab_draws_the_plan_line_target_line_now_strip_board_and_detail(qapp
     assert tab.target_lines.texts()[1] == 'last leg: not yet'
     # NOW: #3 running with its job's counter drawn as the queue's cards draw it; #5 blocked with why
     running, = tab.now.running
-    assert running.key == 3 and running.head.texts()[0] == '#3 Tracks rebuilt and pinned'
+    assert running.key == 3 and running.head.texts() == ['#3 Tracks rebuilt and pinned  ·  Stage90']
     assert [bar.counter['numbers'] for bar in running.bars] == ['150 / 250 steps']
     assert tab.now.lists['blocked'].texts() == ['#5 Fixes  (GanonScout)', "the owner's ruling on the boomerang"]
     assert tab.now.lists['ready'].texts() == ['none']
@@ -362,6 +363,73 @@ def test_the_window_has_jobs_and_run_plan_tabs_and_reads_the_plan_only_while_sho
         window.close()
 
 
+def queue_job(directory: Path, now: float, **fields) -> tuple[int, int]:
+    """A running job in the test's queue, its wrapper's lock held (so the GUI's sweep keeps it alive): (id, lock)."""
+    row = {'agent': 'Stage90', 'task': 'tracks', 'subtask': 'all', 'verb': 'run', 'lane': 'jobs', 'kind': 'script',
+           'command': ['python', 'tracks.py'], 'cwd': str(ROOT), 'checkout': str(ROOT), 'status': 'running',
+           'place': 'regular-1', 'queued_ts': now - 1300, 'admitted_ts': now - 1200, 'estimate': 3600.0,
+           'queues_aware': 1, 'name': 'Stage90-tracks-all', **fields}
+    con = gui.jobqueue.connect(directory)
+    try:
+        job_id = con.execute("INSERT INTO jobs (status) VALUES ('queued')").lastrowid
+        gui.jobqueue.update(con, job_id, **row)
+    finally:
+        con.close()
+    return job_id, gui.jobqueue.take_lock(gui.jobqueue.lock_path(directory, f'job-{job_id}'))
+
+
+def test_the_tab_and_the_web_view_draw_a_plan_made_through_the_cli(qapp, queue_dir):
+    """A real ``plan.db`` in the test's queue folder, made with ``triforce plan``; the window's queue read builds its
+    document around the queue transaction (the linked job's row beside, not among, the jobs listed)."""
+    from triforce import runplan_cli
+    now = time.time()
+    job_id, lock = queue_job(queue_dir, now, progress={'tracks': {'done': 150, 'total': 250, 'unit': 'tracks',
+                                                                  'rate': 0.0625, 'ts': now - 2}})
+    try:
+        def plan(*args, agent='Lead'):
+            assert runplan_cli.main([*map(str, args), '--agent', agent]) == 0, args
+        plan('new', '2.0.4.0', '--template', 'none')
+        plan('phase', 'add', 'data', '--title', 'Data', '--no-gate')
+        plan('phase', 'add', 'stage1', '--title', 'Stage 1', '--on-phase', 'data')
+        plan('phase', 'add', 'ppo', '--title', 'PPO arms', '--on-phase', 'stage1')
+        plan('add', 'data', 'Tracks rebuilt', '--key', 'tracks', '--owner', 'Stage90', '--estimate', '1h')
+        plan('add', 'data', "Ganon's fixes", '--key', 'fixes', '--owner', 'GanonScout')
+        plan('add', 'stage1', 'Teacher: ganon', '--key', 'teacher-ganon', '--owner', 'GanonScout',
+             '--after', 'fixes', '--estimate', '6h')
+        plan('start', 'tracks', '--job', job_id, agent='Stage90')
+        plan('block', 'fixes', '--reason', "the owner's ruling", agent='GanonScout')
+
+        jobs, _, doc = gui.read_queue(now, plan_versions=())
+        assert [job['id'] for job in jobs] == [job_id] and doc['error'] is None
+        shown, = doc['plans']
+        ids = {item['key']: item['id'] for item in shown['items']}
+        assert shown['now_strip']['running'] == [ids['tracks']] and shown['now_strip']['blocked'] == [ids['fixes']]
+        assert shown['default_target'] == 'stage1'
+        assert [phase['state'] for phase in shown['phases']] == ['active', 'waiting', 'empty']
+
+        tab = gui.RunPlanTab()
+        tab.resize(1400, 900)
+        tab.show()
+        tab.show_document(doc)
+        qapp.processEvents()
+        running, = tab.now.running
+        assert [bar.counter['numbers'] for bar in running.bars] == ['150 / 250 tracks']
+        assert tab.now.lists['blocked'].texts()[1] == "the owner's ruling"
+        layout = tab.board.layout_
+        assert [column['key'] for column in layout['columns']] == ['data', 'stage1', 'ppo']
+        assert layout['target'] == 'stage1'
+        assert any(connector['kind'] == 'pole' for connector in layout['connectors'])
+        tab.select(ids['teacher-ganon'])
+        assert tab.detail.head.texts()[0] == '#3 Teacher: ganon' and not tab.detail_scroll.isHidden()
+        assert not tab.grab().isNull()
+
+        page = json.loads(json.dumps(gui.json_safe(gui.web_runplan(doc, now))))
+        item = next(item for item in page['plans'][0]['items'] if item['key'] == 'tracks')
+        assert item['jobs'][0]['counters'][0]['numbers'] == '150 / 250 tracks' and 'row' not in item['jobs'][0]
+    finally:
+        os.close(lock)
+
+
 # ---------------------------------------------------------------------------------------------- the web view
 
 def test_web_runplan_serves_the_document_with_the_windows_lines(qapp, tmp_path, monkeypatch):
@@ -385,7 +453,7 @@ def test_web_runplan_serves_the_document_with_the_windows_lines(qapp, tmp_path, 
     job, = items[3]['jobs']
     assert 'row' not in job and job['counters'][0]['numbers'] == '150 / 250 steps'
     assert job['lines'][0]['text'].startswith('job #5501 Stage90-tracks-all')
-    assert items[3]['running'][0]['text'] == '#3 Tracks rebuilt and pinned'
+    assert items[3]['running'][0]['text'] == '#3 Tracks rebuilt and pinned  ·  Stage90'
     assert items[7]['detail']['head'][0]['text'] == '#7 Teacher: ganon'
     assert plan['view']['targets']['stage1']['summary'] == '2 items ahead · at the earliest 40m'
     assert plan['view']['now']['blocked'][1]['text'] == "the owner's ruling on the boomerang"

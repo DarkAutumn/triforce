@@ -4310,6 +4310,8 @@ class FolderView(QWidget):
 # colour alone, progress always a widget.
 
 RUNPLAN_FRAME = 0.1        # seconds between redraws of the moving icons and hatches while the tab is shown
+RUNPLAN_NOW_MAX = 230      # pixels: the NOW strip's first height at most (it scrolls; the splitter moves it)
+RUNPLAN_DETAIL = 440       # pixels: the detail pane's first width, at the board's right
 JOB_LOOKS = {'queued': 'ready', 'running': 'in_progress', 'completed': 'done', 'failed': 'blocked',
              'interrupted': 'blocked', 'timeout': 'blocked', 'dead': 'blocked', 'vanished': 'blocked',
              'replaced': 'blocked', 'unreadable': 'planned'}     # a linked job's status drawn as the item state alike
@@ -4341,11 +4343,11 @@ def plan_item(plan: dict, item_id) -> dict | None:
 
 
 def ref_label(plan: dict, ref: dict) -> str:
-    """``#57 Teacher: ganon``; ``phase data``."""
+    """``#57 Teacher: ganon``; ``phase stage1 starts``, ``phase data finished``."""
     if 'item' in ref:
         item = plan_item(plan, ref['item'])
         return f"#{ref['item']} {item['title']}" if item else f"#{ref['item']}"
-    return f"phase {ref.get('phase')}"
+    return f"phase {ref.get('phase')} " + ('starts' if ref.get('node') == 'start' else 'finished')
 
 
 def plan_clock(ts) -> str:
@@ -4370,7 +4372,8 @@ def item_fraction(item: dict, now: float) -> float | None:
 
 
 def item_tip(item: dict) -> str:
-    """A card's tooltip: its title, state and owner, its marks with their reasons, why it is blocked."""
+    """A card's tooltip: its title, state and owner, its marks with their reasons, why it is blocked, its time left
+    and its current jobs."""
     lines = [f"#{item['id']} {item['title']}",
              f"{runplan_board.STATE_WORDS.get(item['state'], item['state'])} · {item.get('owner') or 'no owner'}"]
     if item.get('blocked_text'):
@@ -4379,6 +4382,8 @@ def item_tip(item: dict) -> str:
               for mark in item.get('marks') or []]
     if item.get('time_left_text'):
         lines.append(f"time left: {item['time_left_text']}")
+    lines += [f"job #{job['job']} {job.get('name') or ''}: {job.get('tags') or job.get('status')}"
+              for job in item.get('jobs') or [] if job.get('current') and not job.get('removed')]
     return '\n'.join(lines + ['right click: copy its reference and the commands that ask about it'])
 
 
@@ -4692,20 +4697,21 @@ def counter_color(plan: dict, job: dict, now: float) -> QColor:
 
 
 def running_lines(plan: dict, item: dict) -> list[dict]:
-    """An item in progress, as the NOW strip's running column shows it over its jobs' bars: its icon, id and title;
-    its owner, live jobs and time left; OVERRUN and SLOW; without a live job, since when it is in progress."""
+    """An item in progress, as the NOW strip's running column shows it over its jobs' bars (which carry their own
+    rate and time left): its icon, id, title and owner; OVERRUN and SLOW; without a live job, since when it is in
+    progress and its time left."""
     live = live_jobs(item)
-    facts = [item.get('owner') or 'no owner'] + [f"job #{job['job']}" for job in live]
-    if item.get('time_left_text'):
-        facts.append(item['time_left_text'] + (' (over its estimate)' if item.get('over_estimate') else ''))
     warnings = [word for job in live for word, shown in (('OVERRUN', job.get('overrun')),
                                                          (job.get('slow') or '', job.get('slow'))) if shown]
-    lines = [plan_line(f"#{item['id']} {item['title']}", C.text, 10, QFont.Weight.Bold, plan_icon(item['state'])),
-             plan_line(' · '.join(facts), C.muted, 9, indent=1)]
+    lines = [plan_line(f"#{item['id']} {item['title']}  ·  {item.get('owner') or 'no owner'}", C.text, 10,
+                       QFont.Weight.Bold, plan_icon(item['state']))]
     if warnings:
         lines.append(plan_line(' · '.join(warnings), C.warn, 9, QFont.Weight.Bold, indent=1))
     if not live:
-        lines.append(plan_line(f"in progress since {plan_clock(item.get('started_ts'))}", C.muted, 9, indent=1))
+        left = item.get('time_left_text')
+        lines.append(plan_line(f"in progress since {plan_clock(item.get('started_ts'))}, no live job"
+                               + (f" · {left} left" if left else '')
+                               + (' (over its estimate)' if item.get('over_estimate') else ''), C.muted, 9, indent=1))
     if plan.get('queue') == 'unreadable':
         lines.append(plan_line('queue unreadable', C.faint, 9, indent=1))
     return lines
@@ -4916,6 +4922,7 @@ class RunPlanBoard(QWidget):
                 self.unfolded.discard(column['key'])
                 self.relayout()
                 return
+        self.selected.emit(None)        # the background: no card selected
 
     def mouseMoveEvent(self, event):
         point = event.position()
@@ -4990,13 +4997,13 @@ class RunPlanBoard(QWidget):
         p.drawText(QRectF(head.left() + 32, head.top() + 8, head.width() - 40 - tag_w, 20),
                    Qt.AlignmentFlag.AlignVCenter,
                    p.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, int(head.width() - 40 - tag_w)))
-        paint_segments(p, QRectF(head.left() + 10, head.top() + 34, head.width() - 20, 12), counts)
-        paint_counts(p, head.left() + 10, head.top() + 60, counts, 8.5, head.right() - 8)
+        paint_segments(p, QRectF(head.left() + 10, head.top() + 32, head.width() - 20, 12), counts)
+        paint_counts(p, head.left() + 10, head.top() + 56, counts, 8.5, head.right() - 8)
         words = runplan_board.phase_words(phase)
         p.setFont(font(8.5))
         p.setPen(C.bad if phase['state'] == 'empty' else C.muted)
         for index, line in enumerate(two_lines(words, p.fontMetrics(), head.width() - 20)):
-            p.drawText(QPointF(head.left() + 10, head.top() + 82 + index * 13), line)
+            p.drawText(QPointF(head.left() + 10, head.top() + 76 + index * 13), line)
         fold = column['cancelled']
         if fold is not None:
             rect = rect_f(fold['rect'])
@@ -5046,23 +5053,26 @@ class RunPlanBoard(QWidget):
         p.setFont(font(9.5, QFont.Weight.DemiBold))
         p.setPen(C.faint if item['state'] == 'cancelled' else C.text)
         for index, line in enumerate(two_lines(item['title'], p.fontMetrics(), width - 22)):
-            p.drawText(QPointF(left, top + 38 + index * 15), line)
-        x, row = left, top + 52 + 4
+            p.drawText(QPointF(left, top + 35 + index * 14), line)
+        x, row = left, top + 49
         for mark in item.get('marks') or []:
             x += paint_badge(p, x, row, mark['mark']) + 4
         aside, aside_color = item.get('time_left_text') or '', C.muted
         if item['state'] == 'blocked' and item.get('blocked_text'):
             aside, aside_color = item['blocked_text'], C.bad
-        if aside:
-            p.setFont(font(8.5, QFont.Weight.DemiBold if aside_color == C.bad else QFont.Weight.Normal))
-            p.setPen(aside_color)
-            room = rect.right() - 8 - x
-            p.drawText(QRectF(x, row, room, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                       p.fontMetrics().elidedText(aside, Qt.TextElideMode.ElideRight, int(room)))
+        p.setFont(font(8.5, QFont.Weight.DemiBold if aside_color == C.bad else QFont.Weight.Normal))
         fraction = item_fraction(item, time.time())
-        if fraction is not None:
+        right = rect.right() - 8
+        if fraction is not None:      # a live job's thin bar, in the row's room before its time left
+            aside_w = p.fontMetrics().horizontalAdvance(aside) + 12 if aside else 0.0
             bar_color = C.faint if self.plan.get('queue') == 'unreadable' else C.accent
-            paint_bar(p, QRectF(left, rect.bottom() - 8, width - 22, 4), fraction, bar_color, 0.0)
+            bar_right = max(x + 30, right - aside_w)
+            paint_bar(p, QRectF(x, row + 6, bar_right - x, 4), fraction, bar_color, 0.0)
+            x = bar_right + 6
+        if aside and right > x:
+            p.setPen(aside_color)
+            p.drawText(QRectF(x, row, right - x, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(aside, Qt.TextElideMode.ElideRight, int(right - x)))
 
     def paint_connector(self, p: QPainter, connector: dict):
         color, width, style = CONNECTOR_PENS[connector['kind']]
@@ -5114,6 +5124,10 @@ def detail_lines(plan: dict, item: dict) -> tuple[list[dict], list[dict]]:
         facts.append(f"key {item['key']}")
     if item.get('closing'):
         facts.append('closing item: waits for the rest of its phase')
+    if item.get('auto_done'):
+        facts.append('done by its jobs completing (stored at the next `triforce plan settle`)')
+    if item.get('manual'):
+        facts.append('manual: its jobs never check it off')
     head = [plan_line(f"#{item['id']} {item['title']}", C.text, 11, QFont.Weight.Bold, plan_icon(item['state'])),
             plan_line(' · '.join(facts), C.muted, 9, indent=1),
             plan_line(item.get('description') or '', C.muted, 9, indent=1)]
@@ -5131,8 +5145,9 @@ def detail_lines(plan: dict, item: dict) -> tuple[list[dict], list[dict]]:
     waits = item.get('waits_for') or []
     if waits:
         head.append(plan_line('WAITS FOR', C.muted, 8.5, QFont.Weight.Bold))
-        head += [plan_line(ref_label(plan, wait['ref']) + (f"  ({wait['why']})" if wait.get('why') != 'depends'
-                                                            else ''),
+        head += [plan_line(ref_label(plan, wait['ref']) + ('  (closing: the rest of its phase)'
+                                                          if wait.get('why') == 'closing' else '')
+                           + ('  ✓' if wait.get('finished') else ''),
                            C.muted if wait.get('finished') else C.text, 9, icon=ref_icon(plan, wait['ref']),
                            indent=1, key=wait['ref'].get('item')) for wait in waits]
     blockers = item.get('blockers') or {}
@@ -5271,6 +5286,7 @@ class RunPlanTab(QWidget):
         self.selections: dict[str, int] = {}     # plan version -> the selected card
         self.scrolled: set[str] = set()          # plans whose board was scrolled to its first phase not done
         self._frame = 0.0
+        self._sized = False                      # the NOW strip / board / detail split set to the first plan shown
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(6)
@@ -5337,16 +5353,20 @@ class RunPlanTab(QWidget):
         self.board_scroll.setWidget(self.board)
         self.board_scroll.setWidgetResizable(False)
         board_layout.addWidget(self.board_scroll, 1)
-        self.body.addWidget(board_page)
-
+        # the selected card's details at the board's right (as the Jobs tab's are), shown while a card is selected
+        self.lower = QSplitter(Qt.Orientation.Horizontal)
+        self.lower.addWidget(board_page)
         self.detail = RunPlanDetail()
         self.detail.selected.connect(self.select)
         self.detail_scroll = scrolling(self.detail)
-        self.body.addWidget(self.detail_scroll)
-        self.body.setStretchFactor(0, 2)
-        self.body.setStretchFactor(1, 5)
-        self.body.setStretchFactor(2, 2)
-        self.body.setSizes([200, 470, 190])
+        self.detail_scroll.hide()
+        self.lower.addWidget(self.detail_scroll)
+        self.lower.setStretchFactor(0, 3)
+        self.lower.setStretchFactor(1, 1)
+        self.lower.splitterMoved.connect(lambda *_: self._fit_board())
+        self.body.addWidget(self.lower)
+        self.body.setStretchFactor(0, 1)
+        self.body.setStretchFactor(1, 3)
         layout.addWidget(self.body, 1)
         self.show_document(runplan.error_document('reading the run plan…', time.time()))
 
@@ -5373,8 +5393,15 @@ class RunPlanTab(QWidget):
             self.show_document(self.document)
 
     def select(self, item_id):
-        """Selects a card (from the board, the NOW strip, the target line or the detail pane) and shows it."""
-        if item_id is None or not self.version or plan_item(self.plan, item_id) is None:
+        """Selects a card (from the board, the NOW strip, the target line or the detail pane) and shows it; None
+        (a click on the board's background) clears the selection and hides the detail pane."""
+        if not self.version:
+            return
+        if item_id is None:
+            self.selections.pop(self.version, None)
+            self._draw(time.time())
+            return
+        if plan_item(self.plan, item_id) is None:
             return
         self.selections[self.version] = item_id
         item = plan_item(self.plan, item_id)
@@ -5451,6 +5478,9 @@ class RunPlanTab(QWidget):
         self.target_text.setText(summary)
         self.target_lines.set_lines(lines)
         self.now.set_plan(plan, now)
+        if not self._sized and self.isVisible():
+            self._sized = True
+            QTimer.singleShot(0, self._size_body)
         unplanned = plan.get('unplanned') or []
         self.unplanned.setText('not in the plan: ' + ' · '.join(
             f"job #{job['job']} {job['name']} ({job['status']}"
@@ -5462,15 +5492,31 @@ class RunPlanTab(QWidget):
             selection = None
         self.board.set_plan(plan, target, selection, float(self.board_scroll.viewport().width()))
         self.detail.show_item(plan, plan_item(plan, selection), now)
+        if self.detail_scroll.isHidden() == (selection is not None):
+            self.detail_scroll.setVisible(selection is not None)
+            if selection is not None:
+                total = sum(self.lower.sizes())
+                self.lower.setSizes([max(300, total - RUNPLAN_DETAIL), RUNPLAN_DETAIL])
+            QTimer.singleShot(0, self._fit_board)
         if meta['version'] not in self.scrolled and self.isVisible():
             self.scrolled.add(meta['version'])
             self.board_scroll.horizontalScrollBar().setValue(int(self.board.layout_['scroll_to']))
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
+    def _size_body(self):
+        """The first split: the NOW strip as tall as it needs (at most ``RUNPLAN_NOW_MAX``), the board the rest."""
+        total = sum(self.body.sizes())
+        strip = min(RUNPLAN_NOW_MAX, self.now_scroll.widget().sizeHint().height() + 4)
+        self.body.setSizes([strip, max(240, total - strip)])
+
+    def _fit_board(self):
+        """Lays the board out again for its viewport's width (the tab resized, the detail pane shown or hidden)."""
         if self.plan:
             self.board.view_width = float(self.board_scroll.viewport().width())
             self.board.relayout()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_board()
 
     def frame(self):
         """Redraws the moving icons and hatches (in progress), every ``RUNPLAN_FRAME`` seconds while shown."""
@@ -6779,32 +6825,33 @@ nav.tabs a.on{color:var(--text);border-bottom-color:var(--ok)}
   cursor:pointer}
 #rp-unplanned{color:var(--faint);font-size:12.5px;margin:6px 2px 0}
 .rp-board{position:relative;overflow:auto;max-height:72vh;border:1px solid var(--border);border-radius:10px;
+  scrollbar-color:#2a3140 transparent;
   background:var(--bg)}
 .rp-inner{position:relative;display:inline-flex;align-items:flex-start;gap:34px;padding:12px}
 .rp-inner svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .col{flex:none;width:214px;display:flex;flex-direction:column;gap:10px}
 .col.folded{width:58px;cursor:pointer}
-.ph{height:104px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:7px 10px;
-  display:flex;flex-direction:column;gap:5px;overflow:hidden}
+.ph{height:96px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:5px 10px;
+  display:flex;flex-direction:column;gap:3px;overflow:hidden}
 .col.target .ph{border:1.5px solid var(--text)}
 .ph .pt{font-weight:700;white-space:nowrap;overflow:hidden;display:flex;gap:4px;align-items:baseline}
 .ph .pt b{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis}
-.ph .pg{color:var(--muted);font-size:11.5px;line-height:1.3;overflow:hidden;display:-webkit-box;
+.ph .pg{color:var(--muted);font-size:11px;line-height:1.25;max-height:2.5em;overflow:hidden;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical}
 .ph .pg.bad{color:var(--bad)}
 .col.folded .ph{padding:6px 4px;align-items:center;text-align:center;font-size:12px;color:var(--muted)}
 .col.folded .seg{width:100%}
 .col.folded .vt{writing-mode:vertical-rl;color:var(--faint);font-weight:600;font-size:12px;white-space:nowrap;
   align-self:center}
-.pc{position:relative;height:78px;flex:none;background:var(--card);border:1px solid var(--border);border-radius:8px;
-  padding:5px 8px 5px 12px;cursor:pointer;overflow:hidden;font-size:12.5px}
+.pc{position:relative;height:70px;flex:none;background:var(--card);border:1px solid var(--border);border-radius:8px;
+  padding:4px 8px 4px 12px;cursor:pointer;overflow:hidden;font-size:12.5px}
 .pc:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
 .pc.sel{border:1.8px solid var(--accent);background:var(--card-hi)}
 .pc.rel{border-color:var(--muted)}
 .pc.pole{border:1.4px solid var(--text);outline:1.4px solid var(--text);outline-offset:2px}
 .pc.cancelled{background:repeating-linear-gradient(-45deg,transparent 0 8px,rgba(91,100,117,.25) 8px 9px),
   var(--card)}
-.pc .r1{display:flex;gap:4px;align-items:baseline;color:var(--muted);font-weight:700;font-size:12px}
+.pc .r1{display:flex;gap:4px;align-items:baseline;color:var(--muted);font-weight:700;font-size:12px;line-height:16px}
 .pc .r1 .own{margin-left:auto;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc .star{font-size:14px;color:var(--text);line-height:1}
 .pc .tt{font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;
@@ -6813,7 +6860,7 @@ nav.tabs a.on{color:var(--text);border-bottom-color:var(--ok)}
 .pc .r3{display:flex;gap:4px;align-items:center;font-size:11.5px;margin-top:2px;white-space:nowrap}
 .pc .r3 .as{margin-left:auto;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .pc .r3 .as.bad{color:var(--bad);font-weight:600}
-.pc .thin{position:absolute;left:12px;right:10px;bottom:4px;height:4px;border-radius:2px;background:var(--track)}
+.pc .thin{flex:1 1 auto;min-width:30px;height:4px;border-radius:2px;background:var(--track);overflow:hidden}
 .pc .thin span{display:block;height:100%;border-radius:2px;background:var(--accent)}
 .mk{display:inline-block;border-radius:8px;padding:0 5px;font-size:11px;font-weight:700;line-height:15px;
   border:1px solid var(--c);color:var(--c)}
@@ -7265,10 +7312,10 @@ function cardHtml(plan, item, pole, selected, related) {
   return `<div class="${cls}" data-item="${item.id}" style="--c:var(--${item.state === 'planned' ? 'faint' : color})" ` +
     `title="${esc(tip)}"><div class="r1">${lookIcon(item.state, 'states')}#${item.id}` +
     `<span class="own">${esc(item.owner || '—')}</span>${pole ? '<span class="star">★</span>' : ''}</div>` +
-    `<div class="tt">${esc(item.title)}</div><div class="r3">${marks}<span class="as${blocked ? ' bad' : ''}">` +
-    `${esc(aside)}</span></div>` + (item.fraction != null ? `<div class="thin"><span style="width:` +
-    `${pct(item.fraction)}%${plan.queue === 'unreadable' ? ';background:var(--faint)' : ''}"></span></div>` : '') +
-    '</div>';
+    `<div class="tt">${esc(item.title)}</div><div class="r3">${marks}` + (item.fraction != null ?
+      `<span class="thin"><span style="width:${pct(item.fraction)}%` +
+      `${plan.queue === 'unreadable' ? ';background:var(--faint)' : ''}"></span></span>` : '') +
+    `<span class="as${blocked ? ' bad' : ''}">${esc(aside)}</span></div></div>`;
 }
 
 // A phase's column: its head (number, title, icon, its items by state, the counts, what it waits on), its cards,
@@ -7450,6 +7497,7 @@ $('#runplan').addEventListener('click', event => {
   if (unfold) rp.unfolded.add(unfold.dataset.unfold);
   else if (fold) rp.unfolded.has(fold.dataset.fold) ? rp.unfolded.delete(fold.dataset.fold) :
     rp.unfolded.add(fold.dataset.fold);
+  else if (event.target.closest('#rp-board')) delete rp.selections[rp.version];     // the background: none
   else return;
   renderRunplan(rp.doc);
 });

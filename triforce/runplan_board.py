@@ -58,8 +58,8 @@ MARGIN = 12.0
 COL_W, COL_MAX = 214.0, 290.0       # an open column's width: at least, and at most when the columns fit the width
 FOLDED_W = 58.0                     # a folded (done or dropped) phase's column
 COL_GAP = 34.0                      # between columns: the connectors' room
-HEAD_H = 104.0                      # a column's head: number, title, icon; its bar; its counts; what it waits on
-CARD_H, CARD_GAP = 78.0, 10.0
+HEAD_H = 96.0                       # a column's head: number, title, icon; its bar; its counts; what it waits on
+CARD_H, CARD_GAP = 70.0, 10.0
 FOLD_H = 24.0                       # the "2 cancelled" line
 BEND = 36.0                         # how far a connector bows out of a card in its own column, or going back
 KIND_ORDER = ('gate', 'selected', 'blocked', 'pole')    # drawn in this order (the pole on top)
@@ -156,7 +156,11 @@ def connections(plan: dict, target: str | None = None, selected: int | None = No
                 result.append(('selected', {'item': item['id']}, need['ref'], False))
         chain: list = []
         _tree_edges(item.get('blockers') or {}, chain)
-        result += [('blocked', source, sink, False) for source, sink in chain]
+        # a phase's start into one of its own items is what its column already says: not drawn
+        phase_of = {other['id']: other['phase'] for other in plan.get('items') or []}
+        result += [('blocked', source, sink, False) for source, sink in chain
+                   if not ('item' in sink and source.get('node') == 'start'
+                           and source.get('phase') == phase_of.get(sink['item']))]
     goal = phases.get(target)
     if goal is not None:
         refs = pole_refs(goal)
