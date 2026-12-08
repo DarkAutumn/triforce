@@ -64,3 +64,17 @@ Damage_KillMonster	X	monster_index
 Shove_ResetAndClearInvincibility	A	zero
 Shove_ResetAndClearInvincibility	X	obj_index
 Grumble_Update_Full	X	obj_index
+Link_UseItem_SetWeaponState	A	initial_state
+Link_UseItem_SetWeaponState	X	weapon_index
+Link_UseItem_SetAnimCounter1	X	weapon_index
+Link_UseItem_SetState10	X	weapon_index
+Link_PlaceWeaponAhead	A	distance
+Link_PlaceWeaponAhead	X	obj_index
+Dir_ChooseHorizontalOffset	A	dir
+Dir_ChooseHorizontalOffset	*A	offset
+Room_GetShortcutOrItemXY	*Y	y
+Room_GetShortcutOrItemXYForRoomId	Y	room_id
+Room_GetShortcutOrItemXYForRoomId	*Y	y
+Obj_ResetSlotFields	A	zero
+Obj_ResetSlotFields	X	obj_index
+Bomb_UpdateFlashEffect	X	bomb_index
