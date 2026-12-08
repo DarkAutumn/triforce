@@ -53,7 +53,8 @@ void Aquamentus_Update(u8 aquamentus_index /*X*/)  /* clobbers X */
         aquamentus_index = Aquamentus_Shoot(aquamentus_index);
     }
     Aquamentus_Draw(aquamentus_index);
-    Collision_CheckMonsterVsWeaponsAndLink(aquamentus_index, Unused);
+    u8 unused_y = Unused;                    /* Y is only handed back */
+    Collision_CheckMonsterVsWeaponsAndLink(&aquamentus_index, &unused_y);
     Sample_PlayBossHitCryIfHit(aquamentus_index);
     Obj_PlayBossDeathCryAndResetShove(aquamentus_index);    /* falls in */
 }
