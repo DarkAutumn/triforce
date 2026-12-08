@@ -358,7 +358,6 @@ impl fmt::Display for ActionMask {
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
 /// ([`shove_duration`], `Executor::run_shove`), and no WAIT. Otherwise WAIT toward Link's facing always, and toward
 /// another direction where [`wait_turns`]. While a Wallmaster is still to come, the clock fence ([`fence_clocks`]).
-/// No MOVE onto a ladder that leads nowhere ([`strands_on_ladder`]), though the game makes it.
 /// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
@@ -384,7 +383,7 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
     for d in CARDINALS {
         if !held
             && shove.is_none()
-            && ((state.can_link_move(d) && !strands_on_ladder(state, d))
+            && (state.can_link_move(d)
                 || state.is_push_block_direction(d)
                 || state.is_secret_armos_direction(d)
                 || state.is_secret_push_direction(d))
@@ -460,17 +459,6 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
     }
     fence_clocks(&mut mask, state);
     mask
-}
-
-/// A MOVE `d` walks Link onto a ladder that leads nowhere ([`GameView::ladder_dead_end`]: water wider than one square
-/// beyond it, or a wall; on it he can only come back) and no ladder clip goes on from it (`crate::clips::skip_target`
-/// offers none that way; 4:0x21's island is left by MOVE N onto the ladder, then CLIP N from it). The game makes the
-/// MOVE (Act58), so it is no wall to the executor, but the mask leaves it out (the 2.0.3.0 review, Dec 8): in 1:0x33
-/// and 1:0x23 Link went onto such a ladder and back, in 1:0x23 against the target, until the chain's step limit in 5
-/// of 1000 whole games.
-pub fn strands_on_ladder(state: &GameView, d: Direction) -> bool {
-    state.ladder_dead_end(d)
-        && !crate::clips::skip_target(state, d).is_some_and(|t| t.kind == crate::clips::SkipKind::Ladder)
 }
 
 /// 2.0.3.0's clock fence (the owner, Dec 4, on 7:0x0d: "Fence it"; [`crate::game::CLOCK_FENCE`]): while a Wallmaster

@@ -989,8 +989,7 @@ fn a_boomerang_caught_around_a_clip() {
 /// Wherever a clip can be cut short (a hit, a stand-still, a miss or the frame cap leave Link where he stands: every
 /// frame of each clip of [`clip_ends`], from its start to its end, partly inside a block, over the water on a
 /// ladder or past the screen's bound), the masks are the game's: the MOVE mask allows exactly the directions that
-/// move Link (or change the room) within 8 frames of holding them, bar a MOVE onto a ladder that leads nowhere
-/// (`zelda::actions::strands_on_ladder`: sideways off 4:$21's island), and on every third such frame every attack
+/// move Link (or change the room) within 8 frames of holding them, and on every third such frame every attack
 /// offered is struck the way asked and every one refused is one the buttons can't make (but after a walk out of a
 /// border band).
 #[test]
@@ -1026,7 +1025,6 @@ fn the_masks_are_the_games_wherever_a_clip_is_cut() {
                 s.restore(&here);
                 let start = link_at(&s);
                 let across = s.state().press_point(d).is_some();
-                let stranded = zelda::actions::strands_on_ladder(s.state(), d);
                 s.press(direction_buttons(d), 8);
                 // Off the grid a press across Link's line must move him that way (u8 coordinates: a wrap crosses $00):
                 // a refused one still walks him along his line to the grid point where the game refuses it (2.0.2.0).
@@ -1040,7 +1038,7 @@ fn the_masks_are_the_games_wherever_a_clip_is_cut() {
                 let shifted = if across { along > 0 } else { x != start.0 || y != start.1 };
                 let moved = shifted || !in_play(&s, room);
                 let legal = mask.is_allowed(&Action::new(ActionKind::Move, d, 8).unwrap());
-                if legal != (moved && !stranded) {
+                if legal != moved {
                     problems.push(format!("{at}: MOVE {} legal {legal}, the game moved {moved}", d.name()));
                 }
             }
