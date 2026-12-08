@@ -645,7 +645,8 @@ def main(argv=None):
             "states": states, "frames": args.frames, "step_every": args.step_every, "seed": args.seed,
             "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
                          "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
-                         "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
+                         "forced": args.forced, "x_also_at": x_also_at(n), "own": labels.ranges_of(n)}
+                        for n in targets],
             "translated": [r for n in sorted(translated) + sorted(inlined) + own for r in labels.ranges_of(n)],
             "absorbed": absorbed_ranges(labels, absorbed, prg),
             "anchor": labels.get(ANCHOR)[2],
@@ -725,9 +726,10 @@ def main(argv=None):
         stats[n]["unswept"] = u
     lost = {n: u for n, u in unswept.items() if any(u.values())}
     if lost:
-        rows.append("\nNot swept, or swept in part (too long, over the sweep budget, random registers, cut short):")
+        rows.append("\nNot swept, or swept in part (too long, over the sweep budget, random registers, cut short),"
+                    " and the bytes only callees read (not swept):")
         rows += [f"  {n:40} long {u['long']}, budget {u['budget']}, random {u['random']}, cut short "
-                 f"{u['cut_short']}" for n, u in lost.items()]
+                 f"{u['cut_short']}, callee-read bytes {u.get('callee_reads', 0)}" for n, u in lost.items()]
     if gaps:
         rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
         rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]

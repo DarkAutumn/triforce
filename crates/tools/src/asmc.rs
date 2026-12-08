@@ -9,11 +9,11 @@
 //!   instruction or branch direction no kept case ran is kept as well, and a target goes on being recorded past
 //!   `max_cases` while an instruction of its routine (`code`) has not run.
 //! - **swept**: for up to `sweep` played or forced calls per target, from different start states, each running a
-//!   translated instruction or branch direction the calls swept before did not, every RAM byte the translated code
-//!   read (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255
-//!   values in the machine state at the call's entry, and the routine is run again. Sweeps are capped by size,
-//!   per target (`max_swept_events`, `max_swept_bytes`); every new-path call left unswept or swept in part is
-//!   counted by reason (`Unswept`) and written to `OUT.cover.json`.
+//!   translated instruction or branch direction the calls swept before did not, every RAM byte the target's own
+//!   code (`own`; not its translated callees') read (with the zero-page pointers of its `(zp,X)` and `(zp),Y`
+//!   accesses) is set to each of its other 255 values in the machine state at the call's entry, and the routine
+//!   is run again. Sweeps are capped by size, per target (`max_swept_events`, `max_swept_bytes`); every new-path
+//!   call left unswept or swept in part is counted by reason (`Unswept`) and written to `OUT.cover.json`.
 //! - **forced**: `forced` calls per target are started on start states at `anchor` (a routine the NMI handler
 //!   calls every frame) with `ZCore::redirect`: PC at the target, its bank selected, A, X, Y taken from the
 //!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
@@ -160,7 +160,8 @@ fn max_swept_bytes() -> usize {
     MAX_SWEPT_BYTES
 }
 
-/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why.
+/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why; and the RAM
+/// bytes of swept calls that only translated callees read, left unswept (`Target::own`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Unswept {
     /// Its events took more than `max_swept_events`.
@@ -172,12 +173,14 @@ struct Unswept {
     /// Swept in part: the budget ran out, or a byte stopped at its `MAX_LONG_RERUNS`th rerun over
     /// `max_swept_events` (`Sweep`).
     cut_short: usize,
+    /// Bytes, summed over the swept calls: read by the call's translated callees, not by the target's own code.
+    callee_reads: usize,
 }
 
 impl Unswept {
     fn json(&self) -> serde_json::Value {
         serde_json::json!({ "long": self.long, "budget": self.budget, "random": self.random,
-                            "cut_short": self.cut_short })
+                            "cut_short": self.cut_short, "callee_reads": self.callee_reads })
     }
 }
 
@@ -195,6 +198,20 @@ struct Target {
     /// RAM addresses a forced call writes X to as well.
     #[serde(default)]
     x_also_at: Vec<u16>,
+    /// `[bank, first, last]` ranges of the target routine's own code (bank 255 = any). Only RAM its own
+    /// instructions read is swept: its translated callees are proven in their own right, and sweeping their reads
+    /// grows with every routine translated. Empty: every translated instruction of the call counts as its own.
+    #[serde(default)]
+    own: Vec<(u8, u16, u16)>,
+}
+
+impl Target {
+    fn owns(&self, bank: u8, pc: u16) -> bool {
+        self.own.is_empty()
+            || self.own.iter().any(|&(b, first, last)| {
+                (first..=last).contains(&pc) && (b == 255 || b == bank || !(0x8000..0xC000).contains(&pc))
+            })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -272,8 +289,9 @@ struct Case {
     absorbed: Option<Mem>,
     covered: HashSet<(u8, u16)>,
     branches: HashSet<(u8, u16, bool)>,
-    /// RAM addresses the translated code read.
+    /// RAM addresses the target's own code read (`Target::own`), and those only its translated callees read.
     reads: HashSet<u16>,
+    callee_reads: HashSet<u16>,
 }
 
 fn memory(nes: &ZCore) -> Mem {
@@ -551,6 +569,7 @@ impl Recorder<'_> {
             covered: HashSet::new(),
             branches: HashSet::new(),
             reads: HashSet::new(),
+            callee_reads: HashSet::new(),
         }
     }
 
@@ -699,11 +718,16 @@ impl Recorder<'_> {
                 Class::Translated => {
                     case.covered.insert((b, pc));
                     if let Some(a) = access {
+                        let reads = if self.spec.targets[case.target].owns(b, pc) {
+                            &mut case.reads
+                        } else {
+                            &mut case.callee_reads
+                        };
                         if a.kind != Access::Write && sweepable(a.addr) {
-                            case.reads.insert(a.addr);
+                            reads.insert(a.addr);
                         }
                         if let Some(p) = a.pointer {
-                            case.reads.extend([u16::from(p), u16::from(p.wrapping_add(1))]);
+                            reads.extend([u16::from(p), u16::from(p.wrapping_add(1))]);
                         }
                     }
                 }
@@ -907,6 +931,7 @@ impl Recorder<'_> {
             if how != Sweep::Whole {
                 self.unswept[t].cut_short += 1;
             }
+            self.unswept[t].callee_reads += case.callee_reads.difference(&case.reads).count();
         }
         Ok(())
     }
@@ -1010,7 +1035,7 @@ impl Player {
 pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
     for (t, (played, swept, forced, u)) in record_counts(rom_bytes, spec_path, out)?.into_iter().enumerate() {
         let notes: Vec<String> = [(u.long, "too long"), (u.budget, "over budget"), (u.random, "random registers"),
-                                  (u.cut_short, "swept in part")]
+                                  (u.cut_short, "swept in part"), (u.callee_reads, "callee-read bytes")]
             .iter()
             .filter(|(n, _)| *n > 0)
             .map(|(n, why)| format!("{n} {why}"))
@@ -1298,7 +1323,31 @@ mod tests {
         cases
     }
 
-    const NONE: Unswept = Unswept { long: 0, budget: 0, random: 0, cut_short: 0 };
+    const NONE: Unswept = Unswept { long: 0, budget: 0, random: 0, cut_short: 0, callee_reads: 0 };
+
+    /// Only the target's own reads are swept: R ($0700: LDA $0710; JSR S; RTS) calls the translated S ($0740:
+    /// LDA $0711; RTS). With R's own range given, $0710 is swept (255 cases) and $0711, read only by S, is not
+    /// and is counted; without it, both are (510 cases).
+    #[test]
+    fn a_byte_only_a_callee_reads_is_not_swept() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let poke = program(&[(0x0700, &[0xAD, 0x10, 0x07, 0x20, 0x40, 0x07, 0x60]),
+                             (0x0740, &[0xAD, 0x11, 0x07, 0x60])]);
+        for (own, want_swept, want_callee) in [(serde_json::json!([[255, 0x0700, 0x0706]]), 255, 1),
+                                               (serde_json::json!([]), 510, 0)] {
+            let (counts, cases) = record_spec(&rom, "own-reads", serde_json::json!({
+                "states": [{"state": shipped("0_05e_0.state"), "poke": poke}],
+                "translated": [[255, 0x0700, 0x0706], [255, 0x0740, 0x0743]],
+                "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
+                             "forced": 1, "own": own}],
+            }));
+            assert_eq!(counts, vec![(0, 1, 1, Unswept { callee_reads: want_callee, ..NONE })]);
+            let swept: Vec<_> = cases.iter().filter(|c| c.tier == 1).collect();
+            assert_eq!(swept.len(), want_swept);
+            let s = index(0x0711).unwrap();
+            assert_eq!(swept.iter().any(|c| c.entry[s] != cases[0].entry[s]), want_callee == 0);
+        }
+    }
 
     /// Records `spec` (its states, targets and ranges; the rest defaulted) in a temporary folder: the counts and
     /// the cases. The unswept counts in `OUT.cover.json` are the counts returned.
