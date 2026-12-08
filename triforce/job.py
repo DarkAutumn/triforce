@@ -12,6 +12,7 @@ the exit code is the command's (the wrapper's own lines go to stderr, ``triforce
     triforce job list [--all] [--calibration]
     triforce job history [--since 24h] [--agent A] [--metrics] [--json]
     triforce job run|golden|build|test ... --detach     (start outside this shell; prints a unit name)
+    triforce job run|golden ... --item ITEM [--answers N]  (link the job to a run plan item, through main's CLI)
     triforce job wait UNIT... [--timeout 30m]           (follow detached jobs; stopping it stops nothing)
     triforce job top ID [--undo]                        (the owner's: a waiting job to the top of its own line)
     triforce job queues [--init]                        (the queues in force, what runs and waits; --init: the file)
@@ -61,6 +62,8 @@ RUN_NICE = 15               # trainings, evaluations, chains, golden races, scri
 TOOL_NICE = 10              # builds and test suites: above the jobs, below the owner's player
 CARGO_JOBS = 4
 GRACE_SECONDS = 30.0        # after a timeout's or a stop's SIGTERM, the command's group is killed
+PLAN_SECONDS = 30.0         # ``--item``: how long main's `triforce plan` may take to check, link or settle
+PLAN_POLL_SECONDS = 1.0     # ... and how often a running job looks whether its link ended (to reap it)
 STEP_POLL_SECONDS = 0.25    # how often a job with several commands running looks which of them ended
 WAIT_POLL_SECONDS = 5.0     # how often `triforce job wait` looks whether a detached job ended
 WAIT_REPORT_SECONDS = 300.0 # how often `triforce job wait` says a running job's progress and steps a second
@@ -249,6 +252,7 @@ class Wrapper:
         self.stopped: Optional[int] = None
         self.timed_out = False
         self.deadline: Optional[float] = None
+        self.plan_link: Optional['PlanLink'] = None     # ``--item``: its link process, reaped in the loops
         for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(signum, self._signal)
         signal.signal(signal.SIGALRM, self._alarm)
@@ -336,6 +340,8 @@ class Wrapper:
                 say(f"{self.name} {current.reason(self.row)}. It starts by itself; next update in "
                     f"{q.duration(q.UPDATE_SECONDS)}.")
                 update, ignored = time.monotonic() + q.UPDATE_SECONDS, current.ignored
+            if self.plan_link is not None:
+                self.plan_link.poll()
             time.sleep(q.POLL_SECONDS)
 
     def set_steps(self, steps: list[dict]):
@@ -408,6 +414,8 @@ class Wrapper:
                     continue
                 # One command left: sleep until it ends; several: look at each a few times a second.
                 pause = STEP_POLL_SECONDS if len(pending) > 1 else None
+                if self.plan_link is not None and self.plan_link.poll():
+                    pause = PLAN_POLL_SECONDS if pause is None else min(pause, PLAN_POLL_SECONDS)
                 if remaining is not None:
                     pause = remaining if pause is None else min(pause, remaining)
                 try:
@@ -522,15 +530,145 @@ def count_lines(path: Path, total: Optional[float], unit: str, stop) -> None:
         jobs.progress(done, total, unit)
 
 
+class PlanLink:
+    """``run|golden --item ITEM [--answers N]``: the job linked to a run plan item by **main's** CLI (the console
+    script of the checkout this code's git common directory names, ``main_checkout``; docs/run-plan.md §3), never by
+    this checkout's code: ``check`` before the job queues (a wrong item refuses the job; a plan that can't be reached
+    is a warning and the job queues), ``start`` after it joins (a process the wrapper never waits on for its turn,
+    reaped by ``poll`` in its loops), ``finish`` before it exits: the link waited for (``PLAN_SECONDS``), then
+    ``plan settle --job`` so an item its job checked off is stored."""
+
+    def __init__(self, item: str, agent: str, answers: Optional[list] = None):
+        self.item, self.agent, self.answers = item, agent, [str(number) for number in answers or []]
+        self.cli = main_cli()
+        self.process: Optional[subprocess.Popen] = None
+        self.reported = False
+
+    def _command(self, *args: str) -> list[str]:
+        return [str(self.cli), 'plan', *args]
+
+    def by_hand(self, job: Optional[int]) -> str:
+        answers = f" --answers {' '.join(self.answers)}" if self.answers else ''
+        return (f"~/git/triforce/.venv/bin/triforce plan link {self.item} --job {job if job else 'ID'} "
+                f"--agent {self.agent}{answers}")
+
+    def check(self):
+        """``plan check-link``: ``JobError`` when the item is wrong (exit 2); a warning when the plan can't be
+        reached (no main CLI, a timeout, plan.db unusable): the job queues anyway."""
+        if self.cli is None:
+            say(f"warning: --item {self.item}: main's `triforce` CLI is not there; the job queues unlinked: link it "
+                f"by hand once it joins ({self.by_hand(None)})")
+            return
+        command = self._command('check-link', self.item, '--agent', self.agent,
+                                *(['--answers', *self.answers] if self.answers else []))
+        try:
+            out = subprocess.run(command, capture_output=True, text=True, timeout=PLAN_SECONDS, check=False,
+                                 stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            say(f"warning: --item {self.item}: the run plan can't be reached ({error}); the job queues unlinked: "
+                f"{self.by_hand(None)}")
+            return
+        if out.returncode == 2:
+            message = (out.stderr or out.stdout).strip().removeprefix('triforce plan: error: ')
+            raise JobError(f"--item {self.item}: {message}")
+        if out.returncode != 0:
+            say(f"warning: --item {self.item}: the run plan can't be reached ({(out.stderr or out.stdout).strip()}); "
+                f"the job queues unlinked: {self.by_hand(None)}")
+
+    def start(self, job: int):
+        if self.cli is None:
+            return
+        command = self._command('link', self.item, '--job', str(job), '--agent', self.agent,
+                                *(['--answers', *self.answers] if self.answers else []))
+        try:
+            self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,  # pylint: disable=consider-using-with
+                                            stdin=subprocess.DEVNULL)
+        except OSError as error:
+            say(f"warning: the run plan link of job #{job} could not start ({error}); {self.by_hand(job)}")
+
+    def poll(self) -> bool:
+        """Reaps the link once it ended (its result said); True while it still runs."""
+        if self.process is None or self.reported:
+            return False
+        if self.process.poll() is None:
+            return True
+        self._report()
+        return False
+
+    def _report(self):
+        self.reported = True
+        output = (self.process.stdout.read() if self.process.stdout else '').strip()
+        if self.process.returncode == 0:
+            say(f"run plan: {output.splitlines()[0] if output else 'linked'}"
+                + ''.join(f"\n  {line}" for line in output.splitlines()[1:]))
+        else:
+            say(f"warning: the run plan link failed (exit {self.process.returncode}: {output}); link it by hand: "
+                f"{self.by_hand(self.job)}")
+
+    @property
+    def job(self) -> Optional[str]:
+        args = self.process.args if self.process is not None else []
+        return args[args.index('--job') + 1] if '--job' in args else None
+
+    def finish(self, job: int):
+        """Before the wrapper exits: the link waited for (up to ``PLAN_SECONDS``), then the plan settled."""
+        if self.process is not None and not self.reported:
+            try:
+                self.process.wait(timeout=PLAN_SECONDS)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+            self._report()
+        if self.cli is None or self.process is None or self.process.returncode != 0:
+            return
+        try:
+            out = subprocess.run(self._command('settle', '--job', str(job), '--agent', self.agent),
+                                 capture_output=True, text=True, timeout=PLAN_SECONDS, check=False,
+                                 stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            out = None
+            say(f"warning: the run plan was not settled ({error}): `triforce plan settle --job {job}`")
+        if out is not None and out.returncode != 0:
+            say(f"warning: the run plan was not settled ({(out.stderr or out.stdout).strip()}): "
+                f"`triforce plan settle --job {job} --agent {self.agent}`")
+        elif out is not None and out.stdout.strip() and out.stdout.strip() != 'nothing to settle':
+            say(f"run plan: {out.stdout.strip()}")
+
+
+def main_cli() -> Optional[Path]:
+    """Main's ``triforce`` console script, found from this code's own checkout (its git common directory), never
+    from the caller's folder; None when there is none."""
+    try:
+        main = main_checkout(Path(__file__).resolve().parent)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    script = main / '.venv' / 'bin' / 'triforce'
+    return script if script.is_file() else None
+
+
 def run_job(fields: dict, steps: list[Step], timeout: Optional[float] = None,
             on_timeout: Optional[Callable[[], str]] = None, after: Optional[Callable[[], None]] = None,
-            lines: Optional[tuple] = None) -> int:
+            lines: Optional[tuple] = None, plan_link: Optional[PlanLink] = None) -> int:
     """Joins, waits, runs ``steps`` and finishes one job; returns the exit code.  ``on_timeout``: running out of
     time is a result (its text; exit 0); ``after``: runs inside the job's place once its steps ended (an archive);
-    ``lines``: (file, total, unit) counted as the job's progress."""
+    ``lines``: (file, total, unit) counted as the job's progress; ``plan_link``: ``--item``'s link, started once the
+    job joined and finished before the wrapper returns."""
     wrapper = Wrapper()
     try:
+        return _run_job(wrapper, fields, steps, timeout, on_timeout, after, lines, plan_link)
+    finally:
+        if plan_link is not None and wrapper.id is not None:
+            plan_link.finish(wrapper.id)
+
+
+def _run_job(wrapper: 'Wrapper', fields: dict, steps: list[Step], timeout: Optional[float],
+             on_timeout: Optional[Callable[[], str]], after: Optional[Callable[[], None]], lines: Optional[tuple],
+             plan_link: Optional[PlanLink]) -> int:
+    try:
         wrapper.join(fields)
+        if plan_link is not None:
+            plan_link.start(wrapper.id)
+            wrapper.plan_link = plan_link
         waited = wrapper.wait()
         row = wrapper.row
         est = '' if row.get('estimate') is None else f", estimated {q.duration(row['estimate'])}"
@@ -579,6 +717,25 @@ def run_job(fields: dict, steps: list[Step], timeout: Optional[float] = None,
 
 # --------------------------------------------------------------------------------------------------- verbs
 
+def plan_link(args) -> Optional['PlanLink']:
+    """``--item``'s link (checked now: a wrong item refuses the job), None without ``--item``."""
+    if getattr(args, 'item', None) is None:
+        if getattr(args, 'answers', None):
+            raise JobError("--answers goes with --item")
+        return None
+    link = PlanLink(args.item, args.agent, args.answers)
+    link.check()
+    return link
+
+
+def _item_arguments(parser: argparse.ArgumentParser):
+    parser.add_argument('--item', default=None, metavar='ITEM',
+                        help="the run plan item this job works on (57, a key, or VERSION:57; docs/run-plan.md): "
+                             "linked by main's `triforce plan` when the job joins")
+    parser.add_argument('--answers', nargs='+', type=int, default=[], metavar='JOB',
+                        help="with --item: the item's failed jobs this one answers (a relaunch)")
+
+
 def _common(parser: argparse.ArgumentParser, subtask: bool = True, desc: bool = True):
     parser.add_argument('--agent', required=True,
                         help="the agent's name or its worktree/branch, whichever says more; the same for all its work")
@@ -608,6 +765,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="count FILE's lines as the job's progress (e.g. a chain's --output JSON lines)")
     run.add_argument('--total', type=float, default=None, help="with --progress-lines: the lines at the end")
     run.add_argument('--unit', default='lines', help="with --progress-lines: what a line is (default lines)")
+    _item_arguments(run)
     report = sub.add_parser('progress', help="report the progress of the job this command runs in")
     report.add_argument('done', type=float)
     report.add_argument('total', type=float, nargs='?', default=None)
@@ -625,6 +783,7 @@ def build_parser() -> argparse.ArgumentParser:
     golden.add_argument('--version', default=None,
                         help="the version the race lands (its replays archived under it; default the checkout's "
                              "VERSION: a replay's META says the version of the code that played)")
+    _item_arguments(golden)
     builder = sub.add_parser('build', help="maturin develop --release in this checkout (tools lane), then its stamp")
     _common(builder, subtask=False, desc=False)
     builder.add_argument('--timeout', type=parse_duration, default=None)
@@ -675,16 +834,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def detached_dir() -> Path:
-    """Where detached jobs' output is kept (one file a unit)."""
-    return q.queue_dir() / 'detached'
-
-
 def detach(args, head: list[str], extra: list[str]) -> int:
     """``--detach``: this same ``triforce job`` command started as a transient systemd user unit, outside the
     caller's process tree, and the caller returns at once.  A job that waits its turn for hours then no longer dies
     with the shell or the agent that queued it (Nov 23: with 30 jobs in line, callers' own time limits killed
-    waiting wrappers).  Its output goes to ``detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it;
+    waiting wrappers).  Its output goes to ``q.detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it;
     ``systemctl --user stop UNIT`` stops it (one SIGTERM to the wrapper, as for any job).  What the job would refuse
     at once (a ``--desc`` past ``DESC_LIMIT``, a refused command) is refused here, before the unit starts: the
     caller's exit code and stderr say so, not only the unit's log (Rooms49, Nov 27)."""
@@ -693,13 +847,14 @@ def detach(args, head: list[str], extra: list[str]) -> int:
         check_command(extra)
     elif args.verb == 'golden' and args.desc is not None:
         check_description(args.desc)
+    plan_link(args)
     if shutil.which('systemd-run') is None:
         raise JobError("--detach needs systemd-run (a systemd user session); run the job without it")
     label = '-'.join(str(part) for part in (args.agent, args.task, getattr(args, 'subtask', None) or args.verb)
                      if part)
     unit = f"tfjob-{re.sub(r'[^A-Za-z0-9_.]+', '-', label)[:80]}-{time.strftime('%H%M%S')}-{os.getpid()}"
-    detached_dir().mkdir(parents=True, exist_ok=True)
-    log = detached_dir() / f'{unit}.log'
+    q.detached_dir().mkdir(parents=True, exist_ok=True)
+    log = q.detached_dir() / f'{unit}.log'
     command = [*(arg for arg in head if arg != '--detach'), *(['--', *extra] if extra else [])]
     env = [f'--setenv={key}={value}' for key, value in os.environ.items() if '\n' not in value]
     # ``-P``: the unit starts in the caller's folder, which must not be searched for modules (an old-version tree's
@@ -715,22 +870,6 @@ def detach(args, head: list[str], extra: list[str]) -> int:
 def unit_active(unit: str) -> bool:
     state = subprocess.run(['systemctl', '--user', 'is-active', unit], capture_output=True, text=True, check=False)
     return state.stdout.strip() in ('active', 'activating')
-
-
-UNIT_JOB = re.compile(r'^triforce job: #(\d+) ')
-
-
-def unit_job(unit: str) -> Optional[int]:
-    """The queue's id of a detached unit's job (its log's first ``triforce job: #ID`` line), None before it joined."""
-    try:
-        with open(detached_dir() / f'{unit}.log', encoding='utf-8', errors='replace') as file:
-            for line in file:
-                found = UNIT_JOB.match(line)
-                if found:
-                    return int(found.group(1))
-    except OSError:
-        return None
-    return None
 
 
 def wait_report(con, job_id: int, now: float) -> list[str]:
@@ -767,7 +906,7 @@ def cmd_wait(args) -> int:
                 con = q.connect()
                 try:
                     for unit in pending:
-                        job_id = unit_job(unit)
+                        job_id = q.unit_job(unit)
                         for line in [] if job_id is None else wait_report(con, job_id, time.time()):
                             say(line)
                 finally:
@@ -778,7 +917,7 @@ def cmd_wait(args) -> int:
             if unit_active(unit):
                 continue
             pending.remove(unit)
-            log = detached_dir() / f'{unit}.log'
+            log = q.detached_dir() / f'{unit}.log'
             if not log.is_file():
                 say(f"{unit}: no such detached job (no {log})")
                 worst = max(worst, 2)
@@ -790,7 +929,7 @@ def cmd_wait(args) -> int:
             if closing is None:
                 say(f"{unit} ended without its closing line (killed?); its output: {log}")
             worst = max(worst, 1 if closing is None else int(closing.group(1)))
-            verdict = final_speed(unit_job(unit))
+            verdict = final_speed(q.unit_job(unit))
             if verdict:
                 say(verdict)
         if pending:
@@ -988,7 +1127,8 @@ def cmd_run(args, command: list[str]) -> int:
     fields = _fields(args, 'run', q.JOBS_LANE, kind, command, cwd, RUN_NICE, args.subtask, description,
                      work=work, estimate=estimate, express=int(args.express), timeout=args.timeout)
     lines = None if args.progress_lines is None else (cwd / args.progress_lines, args.total, args.unit)
-    return run_job(fields, [Step('run', command, cwd)], args.timeout, lines=lines)
+    link = plan_link(args)
+    return run_job(fields, [Step('run', command, cwd)], args.timeout, lines=lines, plan_link=link)
 
 
 def cmd_progress(args) -> int:
@@ -1049,8 +1189,9 @@ def cmd_golden(args, extra: list[str]) -> int:
         if out.is_dir() and any(out.glob('*.tfreplay')):
             subprocess.run([python, str(archiver), str(out), *(['--version', version] if named else [])], cwd=root,
                            check=False)
+    link = plan_link(args)
     return run_job(fields, [Step('golden', command, root)], args.timeout,
-                   on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive)
+                   on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive, plan_link=link)
 
 
 def build_steps(root: Path, extra: list[str], video: Optional[bool] = None, tf: Optional[bool] = None) -> list[Step]:
@@ -1312,7 +1453,7 @@ def cmd_speed(args) -> int:
     try:
         if args.backfill:
             with q.transaction(con, q.LOCKED_SECONDS, say):
-                filled = jobspeed.backfill(con, detached_dir())
+                filled = jobspeed.backfill(con, q.detached_dir())
             print(f"backfilled {filled} trainings")
             return 0
         if args.series is not None:
