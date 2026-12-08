@@ -17,7 +17,6 @@
 #define FrozenAnimCounter  6          /* Link_EndMoveAndDraw holds the counter here: it never reaches 0 */
 #define LinkGridStepMask   0x07       /* a grid offset with these bits clear is a whole step (+-8) */
 #define LadderRoomsOW      6          /* entries of Ladder_RoomIdsOW */
-#define WaterTileUW        0xF4       /* the dungeon's water, as the tile lookup returns it */
 #define FirstWaterTileOW   0x8D       /* the OW's water tiles; the lookup has turned $8D and $91 into $26 */
 #define LastWaterTileOW    0x98
 #define LadderState_Laid   1          /* laid down, Link not on it yet (Ladder_CheckAndDraw sets 2) */
@@ -123,7 +122,7 @@ static void CheckLadderRoom(void)
      * ObjCollidedTile behind. */
     ProbeDir = ObjDir[Link_Id];
     u8 tile = Tile_GetAheadOfObj(Link_Id);
-    bool water = CurLevel != Level_Overworld ? tile == WaterTileUW
+    bool water = CurLevel != Level_Overworld ? tile == Tile_Water
                                              : tile >= FirstWaterTileOW && tile <= LastWaterTileOW;
     if (!water)
         return;

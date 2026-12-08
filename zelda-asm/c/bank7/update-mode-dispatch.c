@@ -16,7 +16,6 @@
 
 #define Mmc1Ctrl_Horizontal   0x0F        /* MMC1 control: horizontal mirroring, the normal PRG bank mode */
 #define LinkGridLimit         0x08        /* Obj_MoveByQSpeed no longer moves Link at +8 or -8 */
-#define Tile_Opening          0x24        /* UndergroundEntranceTile: an opening (else stairs) */
 #define RiseFrameMask         0x03        /* Link rises a pixel on the frames with FrameCounter & 3 = 0 */
 
 /* ------------------------------------------------------------------------------------------------
@@ -221,7 +220,7 @@ void Mode_GoToNext_ResetGridOffset(void)
  */
 void Mode4Enter_StepOutside(void)
 {
-    if (CurLevel != Level_Overworld || UndergroundEntranceTile != Tile_Opening) {
+    if (CurLevel != Level_Overworld || UndergroundEntranceTile != Tile_Black) {
         Mode_GoToNext_PlayLevelSong();
         return;
     }

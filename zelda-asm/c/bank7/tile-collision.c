@@ -26,7 +26,6 @@
 #define RowShift        3
 #define ColumnRows      0x16        /* 22 tiles a column: the next column is $16 bytes on */
 #define WalkableTilesOW 9           /* entries of Tile_WalkableTilesOW */
-#define Tile_Walkable   0x26        /* what a listed OW tile comes back as */
 #define WallRoomOW      0x1F        /* OW room $1F: Link walks through the wall at X $80, Y < $56 */
 #define WallRoomX       0x80
 #define WallRoomMaxY    0x56
@@ -101,13 +100,13 @@ u8 Tile_GetAtObjOffset(u8 obj_index /*X*/, u8 signed_pixel_offset /*Y*/)
     u8 tile = ObjCollidedTile[obj_index];
     for (int i = WalkableTilesOW - 1; i >= 0; i--) {
         if (tile == Tile_WalkableTilesOW[i]) {
-            tile = Tile_Walkable;
+            tile = Tile_OWFloor;    /* walkable: the callers' compare passes it */
             break;
         }
     }
     ObjCollidedTile[obj_index] = tile;
     if (obj_index == Link_Id && RoomId == WallRoomOW && (ProbeDir & Dir_Vertical)
         && ObjX[Link_Id] == WallRoomX && ObjY[Link_Id] < WallRoomMaxY)
-        ObjCollidedTile[Link_Id] = Tile_Walkable;
+        ObjCollidedTile[Link_Id] = Tile_OWFloor;
     return ObjCollidedTile[obj_index];
 }
