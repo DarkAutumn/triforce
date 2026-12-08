@@ -4,33 +4,36 @@ Everything the code says about each item and weapon: two system sections first (
 out at once; state values and frame counts), then one section per item family with every variant in the
 heading, so a search for `# Magic Rod` or `# Candle` lands on it. Every bullet ends with the label that proves
 it. `(trace)` marks a result observed in the running game; `(unverified)` a statement not confirmed in the
-code. Monsters are in [enemies.md](enemies.md), shared rules in [mechanics.md](mechanics.md).
+code. In a trace, `in play` means from a room entry a game reached by playing (most from a first-quest walk:
+one game played from power-on through the first quest), then controller input only; a trace set up by writing
+RAM names the write. `recorded games` (also `real games`): whole games played from power-on, read back frame by
+frame. Monsters are in [enemies.md](enemies.md), shared rules in [mechanics.md](mechanics.md).
 
 Contents (generated; `L` = line in this file):
 
 <!-- toc -->
-- L36 Weapon object slots and limits
-- L83 Animation and state values
-- L136 Sword (Wooden, White, Magic) and sword beam
-- L192 Bombs
-- L247 Arrows and Bow (wooden, silver)
-- L291 Boomerang (wooden, magic)
-- L340 Candle (blue, red)
-- L388 Recorder (flute, whistle)
-- L450 Food (bait, meat)
-- L490 Potion (blue, red) and Letter
-- L540 Magic Rod and Book
-- L595 Raft
-- L631 Ladder
-- L674 Keys and Magic Key
-- L710 Power Bracelet
-- L740 Ring (blue, red)
-- L765 Shield (small, magic)
-- L809 Hearts, Heart Containers and Fairies
-- L854 Rupees
-- L896 Clock
-- L935 Map and Compass
-- L968 Triforce pieces and the Triforce of Power
+- L39 Weapon object slots and limits
+- L86 Animation and state values
+- L139 Sword (Wooden, White, Magic) and sword beam
+- L195 Bombs
+- L250 Arrows and Bow (wooden, silver)
+- L294 Boomerang (wooden, magic)
+- L343 Candle (blue, red)
+- L391 Recorder (flute, whistle)
+- L453 Food (bait, meat)
+- L493 Potion (blue, red) and Letter
+- L543 Magic Rod and Book
+- L598 Raft
+- L634 Ladder
+- L677 Keys and Magic Key
+- L713 Power Bracelet
+- L743 Ring (blue, red)
+- L768 Shield (small, magic)
+- L812 Hearts, Heart Containers and Fairies
+- L857 Rupees
+- L899 Clock
+- L938 Map and Compass
+- L971 Triforce pieces and the Triforce of Power
 <!-- /toc -->
 
 # Weapon object slots and limits
@@ -266,7 +269,7 @@ The arrow is an object in slot `$12`, which it shares with the rod. The bow enab
 **Limits**
 - Refused without the bow (`InvBow` = 0). [`Arrow_Wield`](src/bank5/wield-items.asm#L187)
 - Refused with `InvRupees` = 0; each shot posts 1 rupee to `InvRupeesToSubtract`. [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`InvRupeesToSubtract`](src/Variables.inc#L610)
-- Only the balance is tested, not the pending debit: while a debit at least as large as `InvRupees` counts down, arrows are free, because the whole debit is dropped when `InvRupees` reaches 0 (trace, debit written on the overworld: 250 rupees with 250 pending, 14 arrows shot during the count, ending at 0 rupees and 0 pending). After a purchase the shopkeeper's exit halts Link for 126 frames while 63 rupees already count down, so arrows are free only for about (price - 63) x 2 frames after it (trace, in play: shield bought with exactly 130 in overworld room `$44`: 5 free arrows; arrows bought with exactly 80: none). [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Inv_ChangeRupees`](src/bank1/status-bar-rupees.asm#L95) [`Cave_State4DelayThenHide`](src/bank1/cave-shop.asm#L221)
+- Only the balance is tested, not the pending debit: while a debit at least as large as `InvRupees` counts down, arrows are free, because the whole debit is dropped when `InvRupees` reaches 0 (trace, debit written on the overworld: 250 rupees with 250 pending, 14 arrows shot during the count, ending at 0 rupees and 0 pending). After a purchase the shopkeeper's exit halts Link for 126 frames while 63 rupees already count down, so arrows are free only for about (price - 63) x 2 frames after it (trace, in play: shield bought with exactly 130 in overworld room `$44`: 5 free arrows; arrows bought with exactly 80: none, since 34 rupees were left when the halt ended and the submenu needed to put the arrows on B used up the rest of the count). [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Inv_ChangeRupees`](src/bank1/status-bar-rupees.asm#L95) [`Cave_State4DelayThenHide`](src/bank1/cave-shop.asm#L221)
 - Refused while slot `$12` is busy: one arrow at a time (flight or spark), and none during a rod swing. [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Rod_UpdateRodOrArrow`](src/bank7/sword-and-rod.asm#L57)
 - `InvArrow` is not tested at the shot; the submenu is what keeps the arrow slot from being selected without the bow. [`Arrow_Wield`](src/bank5/wield-items.asm#L187) [`Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow`](src/bank5/submenu-items.asm#L344)
 
@@ -370,7 +373,7 @@ The candle makes a fire in object slot `$10` or `$11` (shared with bombs). The s
 - Burning a tree (tile object `$64`): only a standing fire with `ObjTimer` < 2, midpoints less than `$10` pixels apart on both axes; the tree becomes stairs and room flag `$80` is set. [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249) [`Secret_RevealAndFlagStairsObj`](src/bank4/rock-wall-tree-secrets.asm#L283)
 - In effect only the frame with timer 1 counts: on timer 0 the fire frees its slot before the tree is updated. [`Fire_Update@StandingFire`](src/bank7/fire.asm#L75) [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249)
 - So a tree's stairs appear about 94 frames after the candle is used, and the fire must have come to rest on the tree. [`Tree_Update`](src/bank4/rock-wall-tree-secrets.asm#L249) [`Fire_Update`](src/bank7/fire.asm#L44)
-- The recorder loses the tree: the fire's timer keeps running through the 152-frame freeze, longer than the 63 frames it stands, so a tune played while the fire stands with timer 2 or more ends with the fire gone and no stairs. A fire still moving when the tune starts comes to rest after the freeze and burns (trace: tree of overworld room `$6D`, tune on fire frames 32-92: no stairs; on frame 30 or from 94: stairs; in play with the submenu: no stairs for tunes on fire frames 30-90 and 92). A second fire burns it: the red candle can light again at once, the blue candle only after a new room entry; with Triforce pieces the tune also calls the whirlwind. [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59) [`Candle_Wield@NotInUse`](src/bank1/bomb-candle-wield.asm#L233)
+- The recorder loses the tree: the fire's timer keeps running through the 152-frame freeze, longer than the 63 frames it stands, so a tune played while the fire stands with timer 2 or more ends with the fire gone and no stairs. A fire still moving when the tune starts comes to rest after the freeze and burns (trace, recorder put on B by RAM write: tree of overworld room `$6D`, tune on fire frames 32-92: no stairs; on frame 30 or from 94: stairs; in play, the recorder picked in the submenu and F the fire frame the submenu was opened on: no stairs for F = 30-90 and 92, stairs for 2-29, 91 and from 93; the tune comes only after the submenu closes, so these counts sit about 2 frames earlier than the first trace's, which is why frame 30 differs). A second fire burns it: the red candle can light again at once, the blue candle only after a new room entry; with Triforce pieces the tune also calls the whirlwind. [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59) [`Candle_Wield@NotInUse`](src/bank1/bomb-candle-wield.asm#L233)
 - A tree does nothing in the quest its secret does not belong to. [`Secret_IsForOtherQuest`](src/bank4/rock-wall-tree-secrets.asm#L331)
 - Lighting: only a standing fire, only in a dungeon (`CurLevel` <> 0), calls the room light routine each frame. [`Fire_Update@StandingFire`](src/bank7/fire.asm#L75)
 - In a dark room (bit 7 of the room's attribute byte E) the first call starts the fade to light; the fade has 4 palette steps 10 frames apart. [`Candle_State0Begin`](src/bank4/shoot-helpers-candle.asm#L147) [`Candle_State1Brightening`](src/bank4/shoot-helpers-candle.asm#L173) [`Room_IsDark_Bank4`](src/bank4/shoot-helpers-candle.asm#L184)
@@ -571,7 +574,7 @@ prices are listed per cave in `data/levelblock-ow.md` ("Caves").
 - Rod swing (melee): damage type 1, the sword's type, damage `$20` (as the white sword), with the sword's hit test. [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Collision_CheckStabVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L215)
 - Unlike the sword it is tested in every state `$31`-`$35`, frames 0-14 of the swing. [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249)
 - In `$31` (frames 0-3) the rod is not drawn but already hits where it is placed: over Link's head, at Link's X, Y plus (-1, -9) facing up, (+1, -14) down, (0, -11) left, (-8, -11) right. [`Sword_LinkToWeaponOffsetsX`](src/bank7/sword-and-rod.asm#L68) [`Sword_LinkToWeaponOffsetsY`](src/bank7/sword-and-rod.asm#L74)
-- So the rod hits behind Link facing down (directly over him) or right (8 pixels back); facing left the area is centred over him, and facing up it covers the square ahead (see A+B above). Measured area of a monster's top-left corner minus Link's that the rod hits in `$31`: down X -12..+11, Y -29..+1; right X -23..+8, Y -24..-2; up X -14..+9, Y -24..+6; left X -15..+16, Y -24..-2 (trace, Stalfos held in place every frame: facing down, a Stalfos 14 pixels above Link hit in `$31`, where the sword does nothing; in play, level 5 room `$47`: a Gibdo 24 pixels behind a down-facing Link hit in `$31` on 756 of 781 frames tried). [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Collision_CheckStabVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L215)
+- So the rod hits behind Link facing down (directly over him) or right (8 pixels back); facing left the area is centred over him, and facing up it covers the square ahead (see A+B above). Measured area of a monster's top-left corner minus Link's that the rod hits in `$31`: down X -12..+11, Y -29..+1; right X -23..+8, Y -24..-2; up X -14..+9, Y -24..+6; left X -15..+16, Y -24..-2 (trace, Stalfos held in place every frame: facing down, a Stalfos 14 pixels above Link hit in `$31`, where the sword does nothing; in play, level 5 room `$47`: a Gibdo 9-29 pixels behind a down-facing Link hit in `$31` on 756 of 781 frames tried). [`Arrow_CheckArrowOrRodVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L249) [`Collision_CheckStabVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L215)
 - Monsters immune to sword damage (mask bit 1) are immune to the swing; the Darknut's frontal block applies. [`Damage_HandleWeaponHit`](src/bank1/weapon-damage-death.asm#L127)
 - The rod swing never hurts Ganon (he tests slot `$12` only for a flying arrow, state `$10`), the Wizzrobes (they never test slot `$12`) or a Dodongo (its general pass masks every damage type, so the rod is parried; the stunned sword-only pass tests only slot `$0D`), alone or with the sword. [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Wizzrobe_DrawAndCheckCollisions`](src/bank4/wizzrobe.asm#L683) [`Dodongo_CheckCollisionsStandardSize`](src/bank4/dodongo.asm#L347)
 - Magic shot: damage type `$10`, damage `$20`, hit test less than `$0C` pixels on both axes. [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64)
@@ -588,7 +591,7 @@ prices are listed per cave in `data/levelblock-ow.md` ("Caves").
 
 **Notes**
 - The fire does not hit the monster on the frame the shot does: placing the fire overwrites [02], the monster's middle X used by the rest of that monster's weapon tests, with `$F0` (trace: a bomb blast overlapping the same monster on that frame added its `$40` without the book and nothing with it). [`Link_PlaceWeaponAhead`](src/bank1/bomb-candle-wield.asm#L154) [`SwordShot_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L64)
-- Those later tests are fire, bomb, sword and rod (slots `$10`, `$11`, `$0D`, `$12`), so with the book a rod swing loses its double hit with its own shot on frame 12 when the monster first comes within reach (or its invincibility ends) on frame 12; a monster already in front is hit by the rod from frame 4 and is invincible by frame 12 (trace, monster placed in front of Link on frame 12: `$40` without the book, `$20` with it; in play: one frame-12 double hit in 992 point-blank rod presses, and with the book that one gave `$20`). It happens only when a fire is made: with both fire slots busy nothing is placed and the damage still adds up (trace: two standing fires, `$40` with or without the book). [`Candle_Wield`](src/bank1/bomb-candle-wield.asm#L220) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
+- Those later tests are fire, bomb, sword and rod (slots `$10`, `$11`, `$0D`, `$12`), so with the book a rod swing loses its double hit with its own shot on frame 12 when the monster first comes within reach (or its invincibility ends) on frame 12; a monster already in front is hit by the rod by frame 4 (on frame 0 facing up within about 24 pixels, see A+B above) and is invincible by frame 12 (trace, monster placed in front of Link on frame 12: `$40` without the book, `$20` with it; in play: one frame-12 double hit in 992 point-blank rod presses, and with the book that one gave `$20`). It happens only when a fire is made: with both fire slots busy nothing is placed and the damage still adds up (trace: two standing fires, `$40` with or without the book). [`Candle_Wield`](src/bank1/bomb-candle-wield.asm#L220) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
 - If both fire slots are busy and slot `$11` holds a moving candle fire (`$21`), that fire is turned into the book's standing fire at the shot's position (trace, two red-candle fires and a shot that hit a monster: the moving fire in `$11` jumped from (112, 119) to the shot's (112, 90) and stood; without the book it kept moving). The same happens when the shot ends at a room bound (trace, in play: fire, rod, then a second fire from Y `$9D` facing up: the moving fire jumped from Y 129 to Y 78 when the shot ended at the top bound), and a bomb in `$10` with one blue-candle fire in `$11` is enough. [`SwordShot_HandleBlocked`](src/bank7/sword-shot-magic-shot.asm#L172) [`Candle_Wield`](src/bank1/bomb-candle-wield.asm#L220) [`SwordShot_UpdateOrMagicShot`](src/bank7/sword-shot-magic-shot.asm#L56)
 - The rod's position picks up dropped items during the swing, as the sword's does. [`Drop_UpdateItem`](src/bank4/drop-items.asm#L297)
 

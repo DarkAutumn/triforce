@@ -4,34 +4,37 @@ How the game works underneath: modes and the frame loop, object slots, random nu
 movement, tile collision, screen edges, the overworld screen wrap and the grid-point skip (block and ladder clips), doors and secrets, stairs and caves, the
 mazes, rooms the code treats specially, spawning and room history, combat, hearts and death, saved state, level
 data and the second quest. Every bullet ends with the label that proves it. `(trace)` marks a result observed
-in the running game; `(unverified)` a statement not confirmed in the code. Monsters are in
+in the running game; `(unverified)` a statement not confirmed in the code. In a trace, `in play` means from a
+room entry a game reached by playing (most from a first-quest walk: one game played from power-on through the
+first quest), then controller input only; a trace set up by writing RAM names the write. `recorded games` (also
+`real games`): whole games played from power-on, read back frame by frame. Monsters are in
 [enemies.md](enemies.md), items in [items.md](items.md), decoded level data in [data/](data/README.md).
 
 Contents (generated; `L` = line in this file):
 
 <!-- toc -->
-- L37 Game modes and the frame loop
-- L106 Object slots and update order
-- L157 Random numbers
-- L200 Timers
-- L241 Link's movement: grid, speed and sub-pixels
-- L307 Tile collision and walking half into blocks
-- L364 Screen edges and room transitions
-- L420 Screen wrap (overworld)
-- L509 Grid-point skip: block clip, ladder clip and their run-up
-- L803 Doorways, doors, keys, shutters and bomb walls
-- L860 Push blocks and room secrets
-- L895 Stairs, cellars and caves
-- L938 Lost Woods and Lost Hills (mazes)
-- L953 Special-cased rooms
-- L994 Ladder and raft
-- L1018 Monster spawning, edge spawns and respawn (room history)
-- L1084 Who chases what
-- L1138 Combat: collision boxes, damage, invincibility, knockback, stun
-- L1215 Hearts, rings and death
-- L1252 Room flags and saved state
-- L1281 Level data formats
-- L1294 Second quest differences
+- L40 Game modes and the frame loop
+- L109 Object slots and update order
+- L160 Random numbers
+- L203 Timers
+- L244 Link's movement: grid, speed and sub-pixels
+- L310 Tile collision and walking half into blocks
+- L367 Screen edges and room transitions
+- L423 Screen wrap (overworld)
+- L512 Grid-point skip: block clip, ladder clip and their run-up
+- L806 Doorways, doors, keys, shutters and bomb walls
+- L863 Push blocks and room secrets
+- L898 Stairs, cellars and caves
+- L941 Lost Woods and Lost Hills (mazes)
+- L956 Special-cased rooms
+- L997 Ladder and raft
+- L1021 Monster spawning, edge spawns and respawn (room history)
+- L1087 Who chases what
+- L1141 Combat: collision boxes, damage, invincibility, knockback, stun
+- L1218 Hearts, rings and death
+- L1255 Room flags and saved state
+- L1284 Level data formats
+- L1297 Second quest differences
 <!-- /toc -->
 
 # Game modes and the frame loop
@@ -847,7 +850,7 @@ Dungeon rooms only. Each side of a room has one door type from the level block; 
 - Key doors and shutters request the door sound on both steps; a bombable wall requests none. [`Door_PrepareTransferRecords`](src/bank5/update-doors.asm#L217)
 
 **Shutters**
-- Shutters open only while `ShutterTrigger` is nonzero; each frame the first closed shutter in the order up, down, left, right gets an open command, one at a time (trace, in play: level 2 room `$1E`, the N shutter's command for 7 frames, 1 free frame, then the S shutter's for 8). [`Shutter_OpenTriggered`](src/bank5/shutters-door-flags.asm#L68)
+- Shutters open only while `ShutterTrigger` is nonzero; each frame the first closed shutter in the order up, down, left, right gets an open command, one at a time (trace, in play: level 2 room `$1E`, the N shutter's command, 1 free frame, then the S shutter's for 8 frames; the log began on the frame after the last kill and caught 7 frames of the N command, which had started on the kill frame, as `DoorTimer` gives every command 8). [`Shutter_OpenTriggered`](src/bank5/shutters-door-flags.asm#L68) [`Door_Update`](src/bank5/update-doors.asm#L60)
 - `ShutterTrigger` is cleared on the first frame no closed shutter is left, so a shutter that closes behind Link needs a new trigger. [`Shutter_OpenTriggered`](src/bank5/shutters-door-flags.asm#L68)
 - `ShutterTrigger` is set by secret triggers 1, 3, 4, 6 and 7 (next section), by paying the life-or-money man, and by the level 9 man's init when `InvTriforce` = `$FF`. [`Shutter_SetTrigger`](src/bank5/underworld-secrets.asm#L158) [`Person_LifeOrMoneyState2Choose`](src/bank1/life-or-money.asm#L121) [`Person_InitUnderworldLevel9`](src/bank1/underworld-person-init.asm#L172)
 
@@ -1144,7 +1147,7 @@ Every collision is a test between two points: a hit needs the distance on each a
 - `ObjAttr` bit `$20` (Digdogger `$38`/`$39`, Trap, monster shots `$53`-`$5C`): no weapon is tested, only the touch on Link. [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101) [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 - While the monster's `ObjInvincibilityTimer` is nonzero nothing is tested: it cannot be hit and its touch does not hurt Link (trace: level 1 room `$33`, Link put on a stabbed Stalfos every frame: unharmed for the 29 frames its timer ran, harmed on the frame it reached 0). [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
 - Weapons fly through such a monster: a sword shot does not end, an arrow makes no spark and the boomerang does not turn back, so they reach what is behind it. [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
-- Monsters that test their touch on Link in their own update without reading their timer hurt Link while flashing: the Ghini, the Wizzrobes (their timer skips only the weapons) and a Peahat that takes off while still flashing (trace: graveyard room `$21`, the Ghini harmed Link on the first frame with its timer at 15). Patra tests its own touch only while its children remain (its weapons are not tested then); once they are dead it uses the common test, which skips the touch while it flashes. Bubbles, flying Ghinis, an Armos fading in, Traps and the big Digdogger also test their own touch, but no weapon hits them, so they never flash. [`Ghini_DrawAndCheckLinkCollision`](src/bank4/ghini-armos.asm#L91) [`Wizzrobe_DrawAndCheckCollisions`](src/bank4/wizzrobe.asm#L683) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
+- Monsters that test their touch on Link in their own update without reading their timer hurt Link while flashing: the Ghini, the Wizzrobes (their timer skips only the weapons) and a Peahat that takes off while still flashing (trace in play: graveyard room `$21`, Link stabbed the Ghini and walked into it: hurt with its timer at 6-12 in 11 of 12 runs). Patra tests its own touch only while its children remain (its weapons are not tested then); once they are dead it uses the common test, which skips the touch while it flashes. Bubbles, flying Ghinis, an Armos fading in, Traps and the big Digdogger also test their own touch, but no weapon hits them, so they never flash. [`Ghini_DrawAndCheckLinkCollision`](src/bank4/ghini-armos.asm#L91) [`Wizzrobe_DrawAndCheckCollisions`](src/bank4/wizzrobe.asm#L683) [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
 - The timer is tested once, before the first weapon: two weapons overlapping a monster in one frame both deal damage, and both can run the death code (kill counters + 1 twice) (trace with the clock held, the counters and Link's position written: level 1 room `$33`, a bomb's blast and a stab on one frame: `WorldKillCount` 15 -> 17, `HelpDropCount` 0 -> 2, no fairy; in play, real games counted one monster twice with two candle fires (level 7 room `$0D`, 11 times), sword and bomb (level 5 room `$24`), sword and sword shot (level 3 room `$59`, level 5 room `$65`), sword and boomerang (level 1 room `$23`, level 2 room `$1E`)). [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
 - A monster in its spawn cloud or death sparkle (`ObjMetastate` not 0) gets no collision pass from the object loop; on the frame the cloud ends only Lynels, Moblins and Goriyas (attribute bit `$01` clear) are already tested by the loop, and the rest test themselves from their next update (trace: level 1 room `$53`, Stalfos clouds ended on frames 15-19 for slots 1-5, slot + 14, confirmed on real entries; Link written onto one and stabbing it in its cloud was not hurt and did not hit; in real games 5,368 frames of Link overlapping a clouded monster brought no harm; overworld room `$38`'s Octoroks on frame (slot + 1) x 16 + 14). [`Mode5Play_UpdateWorld@LoopObject`](src/bank7/mode5-play-update.asm#L198) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
 - The monster's point is its middle (X + 8, Y + 8), or (X + 4, Y + 8) with `ObjAttr` bit `$40` (Gels, Patra children, Gohma, Lanmola, Moldorm, Gleeok, most shots). [`Obj_GetMiddle`](src/bank1/monster-collisions.asm#L173) [`Obj_TypeAttributes`](src/bank7/object-update-table.asm#L70)
@@ -1172,7 +1175,7 @@ Every collision is a test between two points: a hit needs the distance on each a
 - Death start: `ObjMetastate` = `$10`, stun timer, knockback and invincibility timer cleared; the sparkle runs 6 frames for each of three images, then the slot becomes a dropped item (type `$60`). [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216) [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 
 **Parry (Darknut) and Link's shield**
-- A Darknut (`$0B`, `$0C`) takes no damage when the weapon's direction and its own are exact opposites (together `$0C` or `$03`); hits from the side or behind go through. A parried sword, rod, arrow or shot also gives no knockback, but a parried bomb blast still knocks it back and starts its 32-frame invincibility: the bomb test calls the knockback whether or not the hit was parried (trace, in play: level 3 room `$59`, 145 of 145 parried blasts shoved the Darknut). [`Damage_HandleWeaponHit@CheckDarknut`](src/bank1/weapon-damage-death.asm#L157) [`Damage_ParryOrShove`](src/bank1/sword-bomb-arrow-collision.asm#L318) [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126)
+- A Darknut (`$0B`, `$0C`) takes no damage when the weapon's direction and its own are exact opposites (together `$0C` or `$03`); hits from the side or behind go through. A parried sword, rod, arrow or shot also gives no knockback, but a parried bomb blast still knocks it back and starts its 32-frame invincibility: the bomb test calls the knockback whether or not the hit was parried (trace, in play: 30 entries of level 3 rooms `$59`, `$5B`, `$5C` and `$69`, 145 of 145 parried blasts shoved the Darknut). [`Damage_HandleWeaponHit@CheckDarknut`](src/bank1/weapon-damage-death.asm#L157) [`Damage_ParryOrShove`](src/bank1/sword-bomb-arrow-collision.asm#L318) [`Bomb_CheckBombOrFireVsMonster`](src/bank1/sword-bomb-arrow-collision.asm#L126)
 - Link parries a shot only in state `$00`-`$0F` (not swinging or using an item) and facing against it on one axis. [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 - Any shield parries types `$53`, `$54`, `$5B` (arrow), `$5C` (boomerang); the magic shield is needed for `$55` (fireball), `$57` (sword shot), `$58`, `$59` (magic shots); `$56` and `$5A` are never parried. [`Link_CheckMonsterTouch_NoReset@FacingOpposite`](src/bank1/link-collision-harm.asm#L138) [`InvMagicShield`](src/Variables.inc#L604)
 
@@ -1191,7 +1194,7 @@ Every collision is a test between two points: a hit needs the distance on each a
 **Knockback**
 - Link: `$20` pixels; monster: `$40` pixels; both move up to 4 pixels per frame (8 and 16 frames), one pixel at a time. [`Shove_Begin`](src/bank1/shove-knockback.asm#L65) [`Shove_MovePixels`](src/bank7/shove.asm#L129)
 - Nothing new starts while the object hit still has a nonzero invincibility timer. [`Shove_Begin@CheckInvincible`](src/bank1/shove-knockback.asm#L187)
-- A monster is pushed in the direction the weapon faces, not away from Link. A bomb takes Link's facing when it is set, so its blast pushes every monster in it that way, one on the far side included (through the bomb); a push across the monster's axis between grid points is dropped (below) (trace, in play: level 8 room `$5E` from the route's entry, 4 bombs: the push followed Link's facing on 60 of 60 hits, 43 of them on monsters behind the bomb, 5 thrown 16 or more pixels through it; 27 of 28 Darknuts crossing the axis between grid points did not move. An earlier trace with a Stalfos written beside the bomb each frame in level 1 room `$53` agreed). [`Shove_Begin@MonsterDefender`](src/bank1/shove-knockback.asm#L171) [`Link_PlaceWeaponAhead`](src/bank1/bomb-candle-wield.asm#L154)
+- A monster is pushed in the direction the weapon faces, not away from Link. A bomb takes Link's facing when it is set, so its blast pushes every monster in it that way, one on the far side included (through the bomb); a push across the monster's axis between grid points is dropped (below) (trace, in play: level 8 room `$5E` entered on a first-quest walk, 4 bombs: the push followed Link's facing on 60 of 60 hits, 43 of them on monsters behind the bomb, 5 thrown 16 or more pixels through it; 27 of 28 Darknuts crossing the axis between grid points did not move. An earlier trace with a Stalfos written beside the bomb each frame in level 1 room `$53` agreed). [`Shove_Begin@MonsterDefender`](src/bank1/shove-knockback.asm#L171) [`Link_PlaceWeaponAhead`](src/bank1/bomb-candle-wield.asm#L154)
 - Link is pushed away from the attacker along one axis: between grid points the axis he faces; on a grid point sideways when the attacker's middle is within 3 pixels of his height, else up or down (trace, level 1 room `$74`, a scripted Link chasing and stabbing, no position writes: all 74 hits matched, off grid along the axis he faced, 13 of them from the side, and 3 vertical pushes on grid points; the on-grid sideways case did not occur). [`Shove_Begin@UseDistance`](src/bank1/shove-knockback.asm#L100)
 - After hitting Link a monster reverses its direction, unless its `ObjAttr` has bit `$80` (Darknuts, Stalfos, Gibdos, Ropes, Keese, Wizzrobes) or it is a Vire; Octoroks, Moblins, Lynels, Goriyas, Leevers, Zols, Gels, Peahats, Armos and Lanmolas reverse. The reverse keeps only the lowest set bit (right, left, down, up), so a diagonal becomes the opposite of its horizontal part (trace: Peahats down-right and up-right -> left, up -> down; Octoroks reversed, red Darknuts kept their direction). [`Shove_Begin`](src/bank1/shove-knockback.asm#L65) [`Dir_GetOpposite`](src/bank1/qspeed-direction-math.asm#L137)
 - The first frame of a knockback moves nothing; between grid points a knockback across a monster's facing axis is cancelled (its invincibility timer stays). [`Shove_Update@CheckPerpendicularShove`](src/bank7/shove.asm#L74)
@@ -1208,9 +1211,9 @@ Every collision is a test between two points: a hit needs the distance on each a
 - Any harm to Link zeroes those three counters, damage 0 included (Bubble touch, whirlwind pickup) (trace, in play: level 3 room `$49`, two kills then a Bubble: counters 2/2 -> 0/0, no heart lost; in real games all 1,405 Bubble touches reset them). [`Link_BeHarmed@ResetHelp`](src/bank1/link-collision-harm.asm#L210)
 - When the death sparkle ends: `WorldKillCycle` steps 0..9 except for dead dummy `$5D`, child Gel `$14` and red Keese `$1C`; `RoomKillCount` + 1 except for those and Zora `$11`. `WorldKillCycle` (`$052A`) lies above the room-entry clear and is zeroed only by reset. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`WorldKillCycle`](src/Variables.inc#L468) [`RoomKillCount`](src/CommonVars.inc#L32) [`Reset_ClearRam`](src/bank5/save-ram-clear-ram.asm#L81)
 - A Dodongo killed by the sword sets `HelpDropCount` and `IsHelpDropBomb` to `$0A` itself (the next drop is a bomb). [`Dodongo_CheckCollisions`](src/bank4/dodongo.asm#L296) [`HelpDropCount`](src/Variables.inc#L72)
-- The drop is decided when the sparkle ends (about 19 frames after the killing hit), in this order: a no-drop type, or a Stalfos or Gibdo in slot `$01`, drops nothing; else a fairy when `WorldKillCount` is exactly `$10`; else the help drop when `HelpDropCount` >= `$0A`; both zero the help bytes (table and groups: [enemies.md](enemies.md) "# Drop tables"). So a help drop earned on a no-drop death waits for the next death, while a 16th kill that drops nothing loses the fairy (the next kill makes 17); `WorldKillCount` is a byte with no cap, so it reads 16 again 256 kills later (trace: level 3 room `$49`, count 15, a Keese killed: 16, no drop, then a Zol: 17, no fairy; help count 9, a Keese as 10th, then the Zol dropped 5 rupees; level 1 room `$33`, the slot-1 Stalfos killed as kill 16: no drop). [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157) [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
+- The drop is decided when the sparkle ends (about 19 frames after the killing hit), in this order: a no-drop type, or a Stalfos or Gibdo in slot `$01`, drops nothing; else a fairy when `WorldKillCount` is exactly `$10`; else the help drop when `HelpDropCount` >= `$0A`; both zero the help bytes (table and groups: [enemies.md](enemies.md) "# Drop tables"). So a help drop earned on a no-drop death waits for the next death, while a 16th kill that drops nothing loses the fairy (the next kill makes 17); `WorldKillCount` is a byte with no cap, so it reads 16 again 256 kills later (trace with the counters, Link's position and the clock written: level 3 room `$49`, count 15, a Keese killed: 16, no drop, then a Zol: 17, no fairy; help count 9, a Keese as 10th, then the Zol dropped 5 rupees; level 1 room `$33`, the slot-1 Stalfos killed as kill 16: no drop. In recorded games: 76 deaths of no-drop types at count 16 (49 Keese, 27 child Gels) dropped nothing and the next kill made 17; all 236 single deaths with the help count at `$0A` or more gave the help drop; none of 144 deaths of a slot-1 Stalfos or Gibdo dropped anything). [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157) [`Drop_NoDropTypes`](src/bank4/drop-items.asm#L96)
 - Deaths started without `Damage_KillMonster` (the flying Ghinis when the Ghini dies, ringleader deaths) still run the drop code and leave `WorldKillCount` as it is, so at 16 each of them drops a fairy (trace with the count written to 15 and Link kept invincible: graveyard room `$21`, the Ghini killed with five flying Ghinis out: 6 deaths, 6 fairies, count 16 after). In play the Ghini's kill adds 1 and each death rolls its own drop; flying Ghinis cannot be hurt, so the first 15 kills must come from other rooms. A ghost woken by pushing Up into a gravestone appears 5 pixels above Link and hits him at once, which zeroes the counters: wake them from the side (trace, in play, room `$21`). [`Ghini_Update`](src/bank4/ghini-armos.asm#L56) [`Secret_Trigger2Ringleader`](src/bank5/underworld-secrets.asm#L176) [`Spawn_CheckTouchedArmosOrGravestone`](src/bank1/armos-ghini-spawn.asm#L54)
-- A dungeon person or the Grumble Goriya has HP 0: any hit, the boomerang's included, runs `Damage_KillMonster` (both counters + 1) and enables the person's fireballs, and the person stays. A sword hit also gives its `$10` timer, so stabbing counts one kill per 32 frames; the boomerang sets no timer and counts several per throw (trace with Link held under an old man by position writes and the magic shield: 19 kills in 600 frames of stabbing, 32 frames apart; 7 from one boomerang throw; in play, level 1 room `$41` with the wooden sword: his fireballs end a stab streak after 1 to 15 kills without the magic shield (5 of 30 streaks reached 10) and after 1 to 34 with it (13 of 30); a boomerang throw counts 7). [`Person_CheckCollisions`](src/bank1/underworld-person-update.asm#L89) [`Person_SetUpWithFires`](src/bank1/cave-init-person-text.asm#L304)
+- A dungeon person or the Grumble Goriya has HP 0: any hit, the boomerang's included, runs `Damage_KillMonster` (both counters + 1) and enables the person's fireballs, and the person stays. A sword hit also gives its `$10` timer, so stabbing counts one kill per 32 frames; the boomerang sets no timer and counts several per throw (trace with Link held under an old man by position writes and the magic shield: 19 kills in 600 frames of stabbing, 32 frames apart; 7 from one boomerang throw; level 1 room `$41`, Link placed in room `$42` and walked in, wooden sword written, controller input only after: his fireballs end a stab streak after 1 to 15 kills without the magic shield (5 of 30 streaks reached 10) and after 1 to 34 with it (13 of 30); a boomerang throw counted 6 to 8 (54 throws)). [`Person_CheckCollisions`](src/bank1/underworld-person-update.asm#L89) [`Person_SetUpWithFires`](src/bank1/cave-init-person-text.asm#L304)
 
 # Hearts, rings and death
 

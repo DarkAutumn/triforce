@@ -4,63 +4,66 @@ Everything the code says about each object that can hurt Link, be hurt, or stand
 entity, variants in the heading, so a search for `# Zora` or `# Dodongo` lands on it. Order: drop tables;
 overworld monsters; dungeon monsters; bosses; hazards and projectiles; other objects. Every bullet ends with
 the label that proves it. `(trace)` marks a result observed in the running game; `(unverified)` a statement not
-confirmed in the code. Items and weapons are in [items.md](items.md), shared rules (combat, spawning, room
+confirmed in the code. In a trace, `in play` means from a room entry a game reached by playing (most from a
+first-quest walk: one game played from power-on through the first quest), then controller input only; a trace
+set up by writing RAM names the write. `recorded games` (also `real games`): whole games played from power-on,
+read back frame by frame. Items and weapons are in [items.md](items.md), shared rules (combat, spawning, room
 history) in [mechanics.md](mechanics.md), room contents in [data/](data/README.md).
 
 Contents (generated; `L` = line in this file):
 
 <!-- toc -->
-- L66 How to read this
-- L88 Drop tables
-- L133 Octorok (red, blue; slow, fast)
-- L176 Tektite (blue, red)
-- L214 Leever (blue, red)
-- L252 Peahat
-- L290 Moblin (blue, red)
-- L325 Lynel (blue, red)
-- L361 Zora
-- L406 Armos
-- L441 Ghini (and flying Ghini)
-- L478 Boulder
-- L512 Keese (blue, red, black)
-- L564 Gel
-- L605 Zol
-- L652 Rope
-- L693 Stalfos
-- L738 Goriya (blue, red)
-- L788 Wallmaster
-- L835 Bubble (flashing, red, blue)
-- L879 Darknut (red, blue)
-- L923 Gibdo
-- L959 Pols Voice
-- L1002 Like-Like
-- L1045 Vire
-- L1090 Wizzrobe (blue, red)
-- L1147 Lanmola (red, blue)
-- L1197 Aquamentus
-- L1255 Dodongo
-- L1324 Manhandla
-- L1382 Gleeok
-- L1442 Digdogger
-- L1499 Gohma (blue, red)
-- L1546 Moldorm
-- L1591 Patra
-- L1640 Ganon
-- L1694 Trap
-- L1725 Statue fireballs
-- L1762 Fireball
-- L1793 Monster shots (rock, sword shot, magic shot)
-- L1829 Monster arrow
-- L1854 Monster boomerang
-- L1880 Standing fire
-- L1905 Guard fire
-- L1928 Zelda
-- L1949 Old men and shopkeepers (cave and dungeon persons)
-- L2008 Grumble Goriya
-- L2033 Rupee stash
-- L2052 Pond fairy
-- L2075 Item fairy
-- L2098 Dropped items
+- L69 How to read this
+- L91 Drop tables
+- L136 Octorok (red, blue; slow, fast)
+- L179 Tektite (blue, red)
+- L217 Leever (blue, red)
+- L255 Peahat
+- L293 Moblin (blue, red)
+- L328 Lynel (blue, red)
+- L364 Zora
+- L409 Armos
+- L444 Ghini (and flying Ghini)
+- L481 Boulder
+- L515 Keese (blue, red, black)
+- L567 Gel
+- L608 Zol
+- L655 Rope
+- L696 Stalfos
+- L741 Goriya (blue, red)
+- L791 Wallmaster
+- L838 Bubble (flashing, red, blue)
+- L882 Darknut (red, blue)
+- L926 Gibdo
+- L962 Pols Voice
+- L1005 Like-Like
+- L1048 Vire
+- L1093 Wizzrobe (blue, red)
+- L1150 Lanmola (red, blue)
+- L1200 Aquamentus
+- L1258 Dodongo
+- L1327 Manhandla
+- L1385 Gleeok
+- L1445 Digdogger
+- L1502 Gohma (blue, red)
+- L1549 Moldorm
+- L1594 Patra
+- L1643 Ganon
+- L1697 Trap
+- L1728 Statue fireballs
+- L1765 Fireball
+- L1796 Monster shots (rock, sword shot, magic shot)
+- L1832 Monster arrow
+- L1857 Monster boomerang
+- L1883 Standing fire
+- L1908 Guard fire
+- L1931 Zelda
+- L1952 Old men and shopkeepers (cave and dungeon persons)
+- L2011 Grumble Goriya
+- L2036 Rupee stash
+- L2055 Pond fairy
+- L2078 Item fairy
+- L2101 Dropped items
 <!-- /toc -->
 
 # How to read this
@@ -82,7 +85,7 @@ Every monster section has the same eight labelled lines in the same order. Numbe
 - "Clock" is `InvClock` = 1, from a dropped clock until Link leaves the room: no touch or shot is tested against Link; what each monster still does is in its section. [`Link_CheckMonsterTouch`](src/bank1/link-collision-harm.asm#L48), [`Link_ResetStateAndClock`](src/bank7/init-mode-dispatch.asm#L354)
 - **Spawn**: room entry writes the room's monster types to slots 1..count; positions come from fixed spot lists, or in rooms with the edge attribute monsters walk in from the screen edge one at a time. Rooms per type: `data/levelblock-ow.md`, `data/objlists.md`. [`Room_EnterCommon`](src/bank5/enter-room.asm#L143), [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64), [`Obj_Init@InitMonsterFromEdge`](src/bank7/object-init-table.asm#L79)
 - During the spawn cloud (metastate 1-3) a monster's update does not run and nothing is tested against it: it cannot hurt or be hurt. [`Obj_Update`](src/bank7/object-update-table.asm#L122), [`Obj_AnimateMetastate`](src/bank7/object-animation.asm#L54)
-- First facing of a walker: its init, on the slot's first frame and before the spawn cloud, faces it vertically toward the chase target when (target Y - Y) < (target X - X), both taken as unsigned bytes (a target up or to the left counts as far), else horizontally away from it. The init sets no input direction, so on its first frame out of the cloud the move code finds none and starts the blocked-walker search, whose first step is a random turn perpendicular to that facing: if the walker moves a pixel on that frame it is off the grid point and walks that way for a whole square; only if no pixel moves does its grid decision run (a wanderer's turn timer is 0 then, so it turns toward the chase target; a Goriya or Lynel faces the target along the longer axis when that distance is under `$51` pixels). There is no spawn grace, but the first square can be a sidestep (trace, from the route's own room entries: 1222 of 1222 cloud facings matched the unsigned rule; 1432 of 1664 wanderers faced the chase target after their first frame out, and 223 of the other 232 had moved a pixel on it; Goriyas and Lynels 176 toward, 28 kept, 70 turned elsewhere). [`Walker_Init`](src/bank4/walker-wanderer-common.asm#L113), [`Walker_CheckTileCollision`](src/bank7/walker-collision-screen-edge.asm#L89), [`Walker_AltDir_GetRandomObjPerpendicularDir`](src/bank7/walker-collision-screen-edge.asm#L335), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224), [`Goriya_Update`](src/bank4/goriya.asm#L45)
+- First facing of a walker: its init, on the slot's first frame and before the spawn cloud, faces it vertically toward the chase target when (target Y - Y) < (target X - X), both taken as unsigned bytes (a target up or to the left counts as far), else horizontally away from it. The init sets no input direction, so on its first frame out of the cloud the move code finds none and starts the blocked-walker search, whose first step is a random turn perpendicular to that facing: if the walker moves a pixel on that frame it is off the grid point and walks that way for a whole square; only if no pixel moves does its grid decision run (a wanderer's turn timer is 0 then, so it turns toward the chase target; a Goriya or Lynel faces the target along the longer axis when that distance is under `$51` pixels). There is no spawn grace, but the first square can be a sidestep (trace, from the room entries of a first-quest walk: 1222 of 1222 cloud facings matched the unsigned rule; 1432 of 1664 wanderers faced the chase target after their first frame out, and 223 of the other 232 had moved a pixel on it; Goriyas and Lynels 176 toward, 28 kept, 70 turned elsewhere). [`Walker_Init`](src/bank4/walker-wanderer-common.asm#L113), [`Walker_CheckTileCollision`](src/bank7/walker-collision-screen-edge.asm#L89), [`Walker_AltDir_GetRandomObjPerpendicularDir`](src/bank7/walker-collision-screen-edge.asm#L335), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224), [`Goriya_Update`](src/bank4/goriya.asm#L45)
 - **Drops** names the drop group explained in `# Drop tables`. To reach the code: every label starts with its subject, so `grep -P "^Zora_" index/symbols.tsv` lists a monster's routines; shared movement is under `Wanderer_`, `Walker_`, `Shooter_`, `Jumper_`, `Burrower_`, `Flyer_`. [`Drop_SetUpItem`](src/bank4/drop-items.asm#L157), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
 
 # Drop tables
@@ -153,7 +156,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - Every turn reloads the turn timer with `Random,X` frames and sets "wants to shoot"; a grid point without a turn clears the flag. [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224)
 - Speed: slow types q-speed `$20` (0.5 px/frame), fast types `$40` (1 px/frame). Type `$08` starts at `$30` (0.75) and gets `$40` only when its shoot gate first passes. [`Octorok_Update`](src/bank4/octorok.asm#L48), [`Octorok_InitFast`](src/bank4/zora-ow-inits.asm#L219)
 - Shoot sequence: with the flag set the shoot timer starts at `$30`; the Octorok stands still (and cannot turn) for 48 frames; the rock leaves when the timer reaches `$10`, 32 frames after it stopped. [`Shooter_RunShootTimer`](src/bank4/moblin-lynel-shooting.asm#L96)
-- Blue types test the flag every frame, so they stop to shoot at the grid point where they turned; red types only on frames where `Random,X` >= `$F8` (8 of 256), and only while the flag is still up. How long it stays up depends on the decision. Right and down moves add to the position fraction and left and up moves subtract from the same byte, so at q-speed `$20` a walker that turns between right and down or between left and up, or keeps its direction, moves no pixel on the next frame, decides again on the same grid point and there usually clears the flag; after the other eight turns it walks on and the flag stays up for the whole 32-frame square. `Random,X` shares 7 bits from one frame to the next, so the lucky frames come in clusters: counted over the 32767-frame cycle of the random generator, a 32-frame window holds one in 43.7% of cases and a 16-frame window (a fast Octorok at q-speed `$40`, one decision per grid point) in 25.0%. Traced (227 overworld rooms with red Octoroks or Moblins, 3000 frames each from room entry, Link standing at his entry spot): a red slow Octorok shot after 32-42% of the grid decisions that set its flag for the eight walking-on turns, 7-9% for the four same-fraction turns (the flag survived the second frame about 1 time in 5) and 18-23% when it kept its direction; 28.7% overall, and 43.5% of the flags still up when it left the grid point. A red fast Octorok gets almost no second frame and shot after 25% of its flag-setting decisions on every turn. [`Shooter_RunShootTimer`](src/bank4/moblin-lynel-shooting.asm#L96), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224), [`Obj_AddQSpeedToPosFrac`](src/bank1/qspeed-direction-math.asm#L52), [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279)
+- Blue types test the flag every frame, so they stop to shoot at the grid point where they turned; red types only on frames where `Random,X` >= `$F8` (8 of 256), and only while the flag is still up. How long it stays up depends on the decision. Right and down moves add to the position fraction and left and up moves subtract from the same byte, so at q-speed `$20` a walker that turns between right and down or between left and up, or keeps its direction, moves no pixel on the next frame, decides again on the same grid point and there usually clears the flag; after the other eight turns it walks on and the flag stays up for the whole 32-frame square. `Random,X` shares 7 bits from one frame to the next, so the lucky frames come in clusters: counted over the 32767-frame cycle of the random generator, a 32-frame window holds one in 43.7% of cases and a 16-frame window (a fast Octorok at q-speed `$40`, one decision per grid point) in 25.0%. Traced (227 entries of overworld rooms with red Octoroks or Moblins, 3000 frames each from room entry, Link standing at his entry spot): a red slow Octorok shot after 32-42% of the grid decisions that set its flag for the eight walking-on turns, 7-9% for the four same-fraction turns (the flag survived the second frame about 1 time in 5) and 18-23% when it kept its direction; 28.7% overall, and 43.5% of the flags still up when it left the grid point. A red fast Octorok gets almost no second frame and shot after 19-26% of its flag-setting decisions for each kind of turn, 24.7% overall. [`Shooter_RunShootTimer`](src/bank4/moblin-lynel-shooting.asm#L96), [`Wanderer_MoveAndTurn`](src/bank4/walker-wanderer-common.asm#L224), [`Obj_AddQSpeedToPosFrac`](src/bank1/qspeed-direction-math.asm#L52), [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279)
 - Rock: starts at the Octorok's position, flies in its facing direction at q-speed `$C0` (3 px/frame); destroyed by an unwalkable tile ahead, the room bound, or on harming Link. [`MonsterShot_Update`](src/bank4/monster-shots-fireballs.asm#L102), [`MonsterShot_Init`](src/bank4/walker-wanderer-common.asm#L82)
 - A parried rock drifts 2 pixels per frame the way Link faced for `$10` frames, harmless, then vanishes. [`MonsterShot_Bounce`](src/bank4/monster-shots-fireballs.asm#L209)
 - No rock when no object slot `$01`-`$0B` is free or 4 counted monster shots are already in flight. [`Shooter_ShootLimited`](src/bank4/shoot-helpers-candle.asm#L70)
@@ -400,7 +403,7 @@ When a monster's death sparkle ends, its object slot becomes a dropped item obje
 - A killed Zora advances `WorldKillCycle` but is not added to `RoomKillCount`. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 
 **Notes**
-- A killed Zora leaves `IsZoraActive` set: no Zora appears again until the room is re-entered (trace, 6 Zora screens entered from the route, one sword-beam kill each: no Zora in the 1500 frames after any kill, against one every ~195 frames before). [`Zora_Update`](src/bank4/zora-ow-inits.asm#L301), [`IsZoraActive`](src/Variables.inc#L430)
+- A killed Zora leaves `IsZoraActive` set: no Zora appears again until the room is re-entered (trace, 6 Zora screens entered on a first-quest walk, one sword-beam kill each: no Zora in the 1500 frames after any kill, against one every ~195 frames before). [`Zora_Update`](src/bank4/zora-ow-inits.asm#L301), [`IsZoraActive`](src/Variables.inc#L430)
 - Two wooden sword hits fit in one surfacing only if the first lands in its first half: 65 frames surfaced against about 32 frames of invincibility. [`Burrower_StateTimes`](src/bank4/leever.asm#L63), [`Shove_Begin@SetShoveDir`](src/bank1/shove-knockback.asm#L215)
 
 # Armos
@@ -547,7 +550,7 @@ An 8-way flyer with no tile collision. All three colours run the same update; on
 
 **Spawn**
 - Made on room entry from the room's monster list, with a spawn cloud. [`Room_EnterCommon`](src/bank5/enter-room.asm#L143)
-- Every cellar (mode 9) gets four blue Keese in object slots `$01`-`$04`, whatever the room data says. All four start on Y `$9D`, at X `$20`, `$60`, `$90`, `$D0`: the Y table is indexed by `RoomObjCount`, which is 0 in a cellar, instead of the slot (trace: all 72 cellar entries of the route, levels 1-9). [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`Mode9Cellar_KeeseXs`](src/bank5/spawn-positions.asm#L44) [`Mode9Cellar_KeeseYs`](src/bank5/spawn-positions.asm#L49)
+- Every cellar (mode 9) gets four blue Keese in object slots `$01`-`$04`, whatever the room data says. All four start on Y `$9D`, at X `$20`, `$60`, `$90`, `$D0`: the Y table is indexed by `RoomObjCount`, which is 0 in a cellar, instead of the slot (trace: all 72 cellar entries of a first-quest walk, levels 1-9). [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`Mode9Cellar_KeeseXs`](src/bank5/spawn-positions.asm#L44) [`Mode9Cellar_KeeseYs`](src/bank5/spawn-positions.asm#L49)
 - Red Keese are made by a Vire that splits (up to two, type `$1C`); no level block in `data/` lists type `$1C`. [`Vire_Update`](src/bank4/vire.asm#L51)
 - Black Keese (`$1D`) appear only in the Q2 level blocks (`data/levelblock-uw-*-q2.md`). [`Keese_InitRedOrBlack`](src/bank4/bubble-keese.asm#L77)
 
@@ -559,7 +562,7 @@ An 8-way flyer with no tile collision. All three colours run the same update; on
 - A blue or black Keese death advances `WorldKillCycle` (the drop table column) and `RoomKillCount`; a red Keese (`$1C`) death advances neither. [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310)
 - The flying Gleeok head is initialized through the blue Keese init. [`Keese_InitBlue`](src/bank4/bubble-keese.asm#L57)
 - A turn toward the chase target tries counter-clockwise, straight and clockwise, and falls back to one step clockwise: of the 40 pairs of facing and target direction that need a turn, 36 turn clockwise, 12 of them the long way round, and every turn toward a target above the flyer is clockwise (trace, 35 room entries with Keese or Peahats, Link walking: 1037 of 1042 turn chances matched, the 5 others on lag frames; 558 clockwise and 42 counter-clockwise turns, none counter-clockwise toward a target above). Peahats and flying Ghinis chase with the same routine. [`Dir_TurnObjTowardTarget8`](src/bank4/fairy-flyer-common.asm#L407) [`Flyer_State2Chase`](src/bank4/fairy-flyer-common.asm#L377)
-- After a dropped fairy sets `FlyerMaxSpeedFrac` to `$A0`, a Keese already cruising at `$C0` can no longer slow down: the slow-down state compares the speed with the same byte and returns to state 1 after one step while the speed AND `$E0` is still `$A0` or more, so the Keese flies on at `$A0`-`$BF` and practically never rests again during the visit (trace, level 5 room `$27`, the fairy forced by RAM writes (`WorldKillCount` set to `$0F`, a Pols Voice moved onto Link's row) before an arrow kill: with the fairy the Keese never landed in 4000 frames; without it they rested 635 frames; not reached from the route). The fairy accelerates only in its first 32 frames, so a later `$C0` written by a Keese init does not speed it up. [`Flyer_State4SlowDown`](src/bank4/fairy-flyer-common.asm#L200) [`Flyer_CompareMaxSpeed`](src/bank4/fairy-flyer-common.asm#L234) [`Fairy_Init`](src/bank4/fairy-flyer-common.asm#L82)
+- After a dropped fairy sets `FlyerMaxSpeedFrac` to `$A0`, a Keese already cruising at `$C0` can no longer slow down: the slow-down state compares the speed with the same byte and returns to state 1 after one step while the speed AND `$E0` is still `$A0` or more, so the Keese flies on at `$A0`-`$BF` and practically never rests again during the visit (trace, level 5 room `$27`, the fairy forced by RAM writes (`WorldKillCount` set to `$0F`, a Pols Voice moved onto Link's row) before an arrow kill: with the fairy the Keese never landed in 4000 frames; without it they rested 635 frames; not reached on a first-quest walk). The fairy accelerates only in its first 32 frames, so a later `$C0` written by a Keese init does not speed it up. [`Flyer_State4SlowDown`](src/bank4/fairy-flyer-common.asm#L200) [`Flyer_CompareMaxSpeed`](src/bank4/fairy-flyer-common.asm#L234) [`Fairy_Init`](src/bank4/fairy-flyer-common.asm#L82)
 
 # Gel
 
@@ -780,7 +783,7 @@ A walker that throws a boomerang and stands still until it comes back. Lynel and
 
 **Notes**
 - A Goriya killed while its boomerang is out has the boomerang's slot emptied in the same call. [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101)
-- That removal does not decrement `MonsterShotCount`, while a caught boomerang does: each such kill uses up one of the room's 4 counted shots until the next room entry zeroes the count. A kill on the frame of the catch costs nothing, since the catch has already given the shot back (trace, level 2 room `$1E` from the route's entry, wooden sword: after four Goriyas were killed while waiting the count stayed at 4 with no boomerang out, and the fifth threw nothing in 2400 frames; in another entry one kill fell on the catch frame, the count ended at 3 and the survivor threw). [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101) [`MonsterShot_DestroyCounted`](src/bank4/monster-shots-fireballs.asm#L198) [`MonsterShotCount`](src/Variables.inc#L295)
+- That removal does not decrement `MonsterShotCount`, while a caught boomerang does: each such kill uses up one of the room's 4 counted shots until the next room entry zeroes the count. A kill on the frame of the catch costs nothing, since the catch has already given the shot back (trace, level 2 room `$1E` entered on a first-quest walk, wooden sword: after four Goriyas were killed while waiting the count stayed at 4 with no boomerang out, and the fifth threw nothing in 2400 frames; in another entry one kill fell on the catch frame, the count ended at 3 and the survivor threw). [`Collision_CheckMonsterVsWeaponsAndLink`](src/bank1/monster-collisions.asm#L101) [`MonsterShot_DestroyCounted`](src/bank4/monster-shots-fireballs.asm#L198) [`MonsterShotCount`](src/Variables.inc#L295)
 - The "waiting for the boomerang" test is skipped when the object in the next slot (X + 1) is an Armos: the code reads `ObjType+1,X`. [`Goriya_Update`](src/bank4/goriya.asm#L45)
 - Lynel and Armos call the same routine for movement and aiming; only types `$05` and `$06` throw. [`Lynel_Update`](src/bank4/moblin-lynel-shooting.asm#L69) [`Armos_Update`](src/bank4/ghini-armos.asm#L304) [`Walker_SetInputDirAndTryThrowBoomerang`](src/bank4/goriya.asm#L156)
 - Byte n + 1 of the random register holds what byte n held 8 register steps earlier (one step per frame, except on a lag frame, about 0.1% of play frames, which skips the step), so a red Goriya's lucky roll comes to the Goriya in the next slot 8 frames later, and to the one after 16 frames later, whenever those are ready (flag up, timer 0); a slot that is not ready is skipped (trace, level 2 room `$1E`, 4 room entries, Link standing: first throws 30 to 271 frames after entry; 10 of 29 throws followed by the next slot's 8 frames later, twice through three slots). [`Nmi_Isr@ScrambleRandom`](src/bank7/run-game-nmi.asm#L279) [`Walker_SetInputDirAndTryThrowBoomerang`](src/bank4/goriya.asm#L156)
@@ -1671,7 +1674,7 @@ Type `$3E`. The fight has an entry scene, an invisible sword phase, and a brown 
 
 **Spawn**
 - No spawn cloud. The init halts Link (state `$40`) with Link's timer at `$40` and requests the roar. [`Ganon_Init`](src/bank4/patra-ganon-inits.asm#L96)
-- The init sets no position: he stands on the spawn spot the room gave slot `$01`, which differs from entry to entry (trace, 20 entries by the south door: (`$50`,`$5D`) 5, (`$A0`,`$5D`) 4, (`$60`,`$7D`) 4, (`$A0`,`$9D`) 2, (`$90`,`$7D`) 2, (`$30`,`$6D`) 2, (`$80`,`$8D`) 1). The spot follows `SpawnCycle`, which games taking the same path through the level reach with the same value: in 827 recorded arrivals along one route he stood at (`$50`,`$5D`) every time, and from the south door no stance beside that spot is reachable in his 63 still frames (the fastest hit came about 71 frames after control returned). He is drawn there from frame 50 of the scene to its end at frame 272. [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`SpawnCycle`](src/Variables.inc#L460) [`Ganon_Init`](src/bank4/patra-ganon-inits.asm#L96)
+- The init sets no position: he stands on the spawn spot the room gave slot `$01`, which differs from entry to entry (trace, 20 entries by the south door, each with `SpawnCycle` written to a random value: (`$50`,`$5D`) 5, (`$A0`,`$5D`) 4, (`$60`,`$7D`) 4, (`$A0`,`$9D`) 2, (`$90`,`$7D`) 2, (`$30`,`$6D`) 2, (`$80`,`$8D`) 1). The spot follows `SpawnCycle`, which games taking the same path through the level reach with the same value: in 827 recorded arrivals along one first-quest walk he stood at (`$50`,`$5D`) every time, and from the south door no stance beside that spot is reachable in his 63 still frames (the fastest hit came about 71 frames after control returned). He is drawn there from frame 50 of the scene to its end at frame 272. [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`SpawnCycle`](src/Variables.inc#L460) [`Ganon_Init`](src/bank4/patra-ganon-inits.asm#L96)
 - He starts the fight with direction 0 and so stands still, hidden, on that spot until his turn counter first reads a multiple of `$40`: his first step comes 63 frames into the fight, toward Link on the vertical axis; after that he turns every 64 frames, each time on the other axis (trace, 20 entries: 440 of 440 turns). [`Ganon_MoveAndShoot`](src/bank4/ganon.asm#L195) [`Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded`](src/bank4/wizzrobe.asm#L226)
 
 **Drops**
@@ -1689,7 +1692,7 @@ Type `$3E`. The fight has an entry scene, an invisible sword phase, and a brown 
 - The death burst uses object slots `$02`-`$09` for its rays without testing that they are free. [`Ganon_SetUpBurstRays`](src/bank4/ganon-draw-collisions.asm#L86)
 - Pause and submenu stop the object timers but not `FrameCounter`: an odd number of paused frames during his visible phase swaps the corner he comes back at (trace: after a hit on an even frame, 13 paused frames brought him back at `$30`, 12 at `$B0`). [`Nmi_Isr@UpdateTimers`](src/bank7/run-game-nmi.asm#L239) [`Ganon_RandomizeLocation`](src/bank4/ganon.asm#L180)
 - He shoots only while invisible, on frames with `FrameCounter AND $3F` = 0. The first frame he can be hit again is 64 frames after a hit (on the 63rd he is already invisible, but his timer still reads 1 and the sword is not tested). If the first hit lands L frames after a shooting frame and each re-hit d frames after that 64th frame (d = 0: a hit on it), no fireball comes during the sword phase as long as L is at least 1 and L plus the sum of the d is at most 64; an odd d moves the next reappearance to the other corner. A first hit on a shooting frame (L = 0) cancels that shot, but he then fires on his first hittable frame unless every re-hit lands on it (d = 0) (trace, 10 cases: none at 5, 63 and 64; at least one at 65 to 71; in 827 recorded fights, 247 chains at most 64 without a fireball and 319 over 64 with one, the only 8 exceptions all with L = 0). [`Ganon_MoveAndShoot`](src/bank4/ganon.asm#L195) [`Ganon_CheckCollisions@CheckHarmed`](src/bank4/ganon-draw-collisions.asm#L408)
-- His touch needs Link's middle within 9 pixels of his, while the sword reaches farther, so Link can stand inside his sprite and stab: facing up against the bottom wall (Y `$B1`-`$BD`) on column X `$30`, `$38` or `$40` at the left spot, or `$B0`, `$B8` or `$C0` at the right one (facing up Link's X is a multiple of 8), a swing extended 64 frames after the previous hit, his first hittable frame, hits him with Link unhurt. Facing left from the right wall also works, on rows `$A5`/`$AD` with X `$C2`-`$D0`; there the earliest re-hit is 4 frames after he vanishes (trace in play, walked from real arrivals). [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Sword_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L192)
+- His touch needs Link's middle within 9 pixels of his, while the sword reaches farther, so Link can stand inside his sprite and stab: facing up against the bottom wall (Y `$B1`-`$BD`) on column X `$30`, `$38` or `$40` at the left spot, or `$B0`, `$B8` or `$C0` at the right one (facing up Link's X is a multiple of 8), a swing extended 64 frames after the previous hit, his first hittable frame, hits him with Link unhurt. Facing left from the right wall also works, on rows `$A5`/`$AD` with X `$C2`-`$D0`; there he must first walk about 4 pixels toward Link, so the earliest re-hit has d = 4 (trace in play, walked from real arrivals; column `$C0` is from the code: in play the bottom-right statue blocked the way down to it). [`Ganon_CheckCollisions`](src/bank4/ganon-draw-collisions.asm#L360) [`Sword_CheckMonsterCollision`](src/bank1/sword-bomb-arrow-collision.asm#L192)
 
 # Trap
 
@@ -1741,7 +1744,7 @@ Dungeon statues are not objects: a per-frame routine creates type `$55` fireball
 
 **Behaviour**
 - Runs once per frame from the play update (modes 5 and 9-`$C`) whenever `CurLevel` is not 0, after the object loop; so not while the room scrolls in or is entered, nor while the flute tune plays, a dark room brightens, the game is paused or the submenu is open: timers stand still then. [`Mode5Play_Update`](src/bank7/mode5-play-update.asm#L59) [`Mode5Play_UpdateWorld@CheckUW`](src/bank7/mode5-play-update.asm#L244)
-- Each source has its own timer, zeroed on every room entry, so every source has its first chance at once when play starts in the room: a volley from all of them on the second frame in the room, unless a source rolls its 1-in-16 skip (trace in play: all four shot on 77% of the entries of 4-statue rooms in recorded games). [`Statue_FireballTimers`](src/ObjVars.inc#L99) [`Room_EnterCommon`](src/bank5/enter-room.asm#L143) [`Statue_Update@NextStatue`](src/bank4/statues.asm#L137)
+- Each source has its own timer, zeroed on every room entry, so every source has its first chance at once when play starts in the room: a volley from all of them on the second frame in the room, unless a source rolls its 1-in-16 skip (trace in play: all four shot on 2,739 of 3,574 entries (77%) of 4-statue rooms, Link stepping back out and in by a door after 0 to 1,500 idle frames). [`Statue_FireballTimers`](src/ObjVars.inc#L99) [`Room_EnterCommon`](src/bank5/enter-room.asm#L143) [`Statue_Update@NextStatue`](src/bank4/statues.asm#L137)
 - When a timer runs out: with `Random,X >= $F0` (X = statue number 0-3; 16 of the 256 values, 1 chance in 16) nothing is shot and the statue waits `$100` frames for its next chance; otherwise the timer is reloaded with `$50`, `$80`, `$F0` or `$60` frames (`Random,X AND 3`, each 1 in 4) and it shoots. The next chance comes 81, 129, 241 or 97 frames later. [`Statue_FireballStartTimes`](src/bank4/statues.asm#L54) [`Statue_Update@NextStatue`](src/bank4/statues.asm#L137)
 - Rate, from those numbers: 137 frames between chances on average; with the 1-in-16 waits of 256 frames, a source shoots every 154 frames (2.6 seconds) on average while Link stays out of its safe square. A layout `$24` room makes about 1.6 fireballs a second, a layout `$23` room about 0.8. [`Statue_FireballStartTimes`](src/bank4/statues.asm#L54) [`Statue_Update@NextStatue`](src/bank4/statues.asm#L137)
 - **The safe square.** No shot when Link's position (`ObjX`, `ObjY` of slot 0: his top-left corner) minus the source point (without the +4) is from -`$18` to +`$17` on both axes: 24 pixels, 1.5 squares of 16 pixels, either way. Link's positions that silence a source form a 48 by 48 pixel square (3 by 3 squares) around the source point; the timer is reloaded anyway, so the source's next chance is a whole reload time later. [`Statue_Update@LoopAxis`](src/bank4/statues.asm#L194)
@@ -1757,7 +1760,7 @@ Dungeon statues are not objects: a per-frame routine creates type `$55` fireball
 
 **Notes**
 - Keeping object slots `$06`-`$0B` full (six or more live objects in the high slots) silences the statues completely. [`Statue_Update@Shoot`](src/bank4/statues.asm#L106)
-- When several statues shoot in one frame, the frame's first fireball ends up at the start point of the last statue that passed its timer and 1-in-16 test (each such statue moves the shooter slot, where that fireball was made, to its point before its near-Link test). On entry every statue may fire on the second play frame; when the bottom-left one (statue 0 in layout `$24`, the last in the loop) passes, the first fireball comes out there even if Link beside it stops its own shot, and if it also fires and a slot is free it sends two and the top-right none (trace, level 2 room `$4F`, all four fired: fireballs at (`$28`,`$64`), (`$CC`,`$BC`), (`$28`,`$C0`) and (`$24`,`$C0`); in recorded games the bottom-left got the moved fireball on 93% of entries). Each fireball needs a free slot: in level 6 room `$58` the eight Keese leave three, so the entry volley is three fireballs, one at the bottom left. [`Statue_Update@Shoot`](src/bank4/statues.asm#L106) [`Fireball_Shoot`](src/bank4/monster-shots-fireballs.asm#L58)
+- When several statues shoot in one frame, the frame's first fireball ends up at the start point of the last statue that passed its timer and 1-in-16 test (each such statue moves the shooter slot, where that fireball was made, to its point before its near-Link test). On entry every statue may fire on the second play frame; when the bottom-left one (statue 0 in layout `$24`, the last in the loop) passes, the first fireball comes out there even if Link beside it stops its own shot, and if it also fires and a slot is free it sends two and the top-right none (trace, level 2 room `$4F`, all four fired: fireballs at (`$28`,`$64`), (`$CC`,`$BC`), (`$28`,`$C0`) and (`$24`,`$C0`); in the same door re-entries in play the bottom-left got the moved fireball on 93% of entries). Each fireball needs a free slot: in level 6 room `$58` the eight Keese leave three, so the entry volley is three fireballs, one at the bottom left. [`Statue_Update@Shoot`](src/bank4/statues.asm#L106) [`Fireball_Shoot`](src/bank4/monster-shots-fireballs.asm#L58)
 
 # Fireball
 
@@ -2002,7 +2005,7 @@ under `# Caves` in `data/levelblock-ow.md`; all texts are in `data/person-text.m
 - Either payment sets `ShutterTrigger` = 1 (the shutters open) and room flag `$10`; he vanishes after `$40` frames and is not made again. [`Person_LifeOrMoneyState2Choose@Paid`](src/bank1/life-or-money.asm#L207), [`Person_InitLifeOrMoney_Full`](src/bank1/underworld-person-init.asm#L105)
 - Level 9, type `$4B`: with all eight Triforce pieces (`InvTriforce` = `$FF`) he sets `ShutterTrigger`, releases Link and disappears during init; otherwise he stays and blocks the way up. [`Person_InitUnderworldLevel9`](src/bank1/underworld-person-init.asm#L172)
 - Attacking a dungeon person (or the Grumble Goriya) does not kill him: the hit sets `IsPersonFireballsEnabled`, and from then on fireballs are shot at Link from (`$48`,`$82`) and (`$A8`,`$86`), beside the two fires. [`Person_CheckCollisions`](src/bank1/underworld-person-update.asm#L89), [`Statue_Update`](src/bank4/statues.asm#L86)
-- The person's HP is 0, so every weapon hit, the boomerang's included, is a kill that is then cancelled, and each runs the kill counting (`WorldKillCount` + 1, `HelpDropCount` + 1 up to `$0A`). A sword hit's knockback timer allows one every 32 frames; the boomerang sets no timer and counts several per throw (trace, Link held under him by RAM writes with the magic shield: 19 kills in 600 frames of stabbing; 7 for one boomerang throw). Without the magic shield his fireballs soon hit Link and zero the count (trace in play: stab streaks of 1 to 15 kills, 5 of 30 reaching 10). [`Person_CheckCollisions`](src/bank1/underworld-person-update.asm#L89), [`Person_SetUpWithFires`](src/bank1/cave-init-person-text.asm#L304), [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216), [`Link_BeHarmed@ResetHelp`](src/bank1/link-collision-harm.asm#L210)
+- The person's HP is 0, so every weapon hit, the boomerang's included, is a kill that is then cancelled, and each runs the kill counting (`WorldKillCount` + 1, `HelpDropCount` + 1 up to `$0A`). A sword hit's knockback timer allows one every 32 frames; the boomerang sets no timer and counts several per throw (trace, Link held under him by RAM writes with the magic shield: 19 kills in 600 frames of stabbing; 7 for one boomerang throw). Without the magic shield his fireballs soon hit Link and zero the count (trace, level 1 room `$41`, Link placed in room `$42` and walked in, wooden sword written, controller input only after: stab streaks of 1 to 15 kills, 5 of 30 reaching 10). [`Person_CheckCollisions`](src/bank1/underworld-person-update.asm#L89), [`Person_SetUpWithFires`](src/bank1/cave-init-person-text.asm#L304), [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216), [`Link_BeHarmed@ResetHelp`](src/bank1/link-collision-harm.asm#L210)
 - The fireballs stop only on leaving: the flag lies in the RAM that room entry zeroes. [`Room_EnterCommon`](src/bank5/enter-room.asm#L143), [`IsPersonFireballsEnabled`](src/Variables.inc#L383)
 
 # Grumble Goriya
