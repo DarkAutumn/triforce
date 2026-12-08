@@ -2752,10 +2752,11 @@ pub const GANON_JUMP_SPOTS: [(i32, i32); 2] = [(0x30, 0xA0), (0xB0, 0xA0)];
 /// walk-stab, then only the sword and the silver arrow", zelda-asm/docs/enemies.md "Ganon", C112): Link facing up
 /// against the bottom wall inside the lower part of his sprite and out of his touch (Link's middle 13 pixels or more
 /// below his), X `$30`, `$38`, `$40` under the left spot and `$B0`, `$B8` under the right (`$C0` is behind the
-/// bottom-right statue), Y `$B5` or `$BD`. A swing pressed about 5 frames before he reappears there hits him on the
-/// first frame he can be hit again, Link unhurt.
+/// bottom-right statue), on the bottom tile row (Y `$B8`-`$BD`: Link's lowest row; the row above holds Y `$B0`,
+/// inside his touch at the right corner, so it is no camp). A swing pressed about 5 frames before he reappears there
+/// hits him on the first frame he can be hit again, Link unhurt.
 const GANON_CAMP_XS: [&[i32]; 2] = [&[0x30, 0x38, 0x40], &[0xB0, 0xB8]];
-const GANON_CAMP_YS: [i32; 2] = [0xB5, 0xBD];
+const GANON_CAMP_YS: [i32; 1] = [0xBD];
 /// Zelda's object type (asm:Zelda_Update).
 const ZELDA: u8 = 0x37;
 

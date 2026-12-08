@@ -175,7 +175,7 @@ fn the_corner_camp_rehits_on_the_first_hittable_frame() {
         let spot = ganon_next_spot(&state, g);
         let camp_x = [0x38, 0xB0][spot];
         let camp = ganon_camp_tiles(spot);
-        s.apply_ram(&[(Var::LinkX, camp_x), (Var::LinkY, 0xB5), (Var::LinkDirection, 8)]);
+        s.apply_ram(&[(Var::LinkX, camp_x), (Var::LinkY, 0xBD), (Var::LinkDirection, 8)]);
         assert!(camp.contains(&s.state().link.tile()), "delay {delay}: the camp is a target tile");
         let hearts = s.state().health();
         while s.state().ram()[OBJ_TIMER + slot] > 6 {
