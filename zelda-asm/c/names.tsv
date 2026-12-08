@@ -111,3 +111,8 @@ Anim_DrawObjectWithAnimAndSpecificSprites	X	obj_index
 Anim_WriteHorizontallyFlippableSpritePair	X	obj_index
 Anim_WriteSpritePair	X	obj_index
 Anim_WriteSpritePairNotFlashing	*X	obj_out
+Person_DrawAndCheckCollisions_Common	X	obj_index
+Person_Draw	X	obj_index
+Collision_CheckMonsterVsWeaponsAndLink	X	monster_index
+Collision_CheckMonsterVsWeaponsAndLink	Y	caller_y
+Obj_GetMiddle	X	obj_index
