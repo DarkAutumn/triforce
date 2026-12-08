@@ -2281,3 +2281,15 @@ def test_each_running_jobs_cpu_and_load_sit_at_its_cards_top_right_and_give_way_
                                                 '(5.8 cores): python stray.py')
     assert gui.C.warn.name() in gui.loads_html(line) and 'python stray.py' in gui.loads_tip(line)
     assert gui.loads_line(None) is None and gui.loads_html(None) == ''
+
+
+def test_a_cards_counter_left_is_the_queues_time_left():
+    """The queue's card and the run plan agree (docs/run-plan.md §3): ``job_counters``' 'left' is
+    ``jobqueue.counter_left``, and the largest of them is ``jobqueue.time_left``."""
+    now = 10_000.0
+    job = {'status': 'running', 'admitted_ts': now - 60, 'estimate': 600.0,
+           'progress': {'runs': {'done': 50, 'total': 250, 'rate': 2.0, 'unit': 'runs', 'ts': now},
+                        'steps': {'done': 10, 'total': 40, 'rate': 0.1, 'unit': 'steps', 'ts': now}}}
+    lefts = [counter['left'] for counter in gui.job_counters(job, now)]
+    assert lefts == [100.0, 300.0]
+    assert gui.jobqueue.time_left(job, now) == max(lefts)

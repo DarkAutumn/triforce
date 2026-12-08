@@ -209,11 +209,13 @@ def locked(error: BaseException) -> bool:
             and (getattr(error, 'sqlite_errorcode', None) or 0) & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED))
 
 
-def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None):
+def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None,
+          what: str = "the queue's database"):
     """``BEGIN IMMEDIATE``, tried again while the database stays locked (``locked``), for up to ``patience`` seconds
     in all (0: once, the busy timeout alone), pausing a little longer each time (``LOCKED_PAUSES``); past
     ``patience`` the error is raised.  ``say`` (a wrapper's log) hears of it at the first failure, then once every
-    ``LOCKED_NOTICE_SECONDS``, and when the database is free again."""
+    ``LOCKED_NOTICE_SECONDS``, and when the database is free again; ``what`` names the file (the run plan's
+    ``plan.db`` uses it too)."""
     began = time.monotonic()
     noticed: Optional[float] = None
     pause = LOCKED_PAUSES[0]
@@ -225,22 +227,23 @@ def begin(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable
             if not locked(error) or waited >= patience:
                 raise
             if say is not None and (noticed is None or time.monotonic() - noticed >= LOCKED_NOTICE_SECONDS):
-                say(f"the queue's database is locked ({error}) for {duration(waited)} now; trying again, for up to "
+                say(f"{what} is locked ({error}) for {duration(waited)} now; trying again, for up to "
                     f"{duration(patience)} in all")
                 noticed = time.monotonic()
             time.sleep(min(pause, patience - waited))
             pause = min(2 * pause, LOCKED_PAUSES[1])
             continue
         if noticed is not None:
-            say(f"the queue's database is free again after {duration(time.monotonic() - began)}")
+            say(f"{what} is free again after {duration(time.monotonic() - began)}")
         return
 
 
 @contextmanager
-def transaction(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None):
+def transaction(con: sqlite3.Connection, patience: float = 0.0, say: Optional[Callable[[str], None]] = None,
+                what: str = "the queue's database"):
     """One decision: ``BEGIN IMMEDIATE`` (no other wrapper decides meanwhile; ``begin``: a database locked past the
     busy timeout is tried again for up to ``patience`` seconds) ... ``COMMIT`` (rolled back on error)."""
-    begin(con, patience, say)
+    begin(con, patience, say, what)
     try:
         yield con
     except BaseException:
@@ -1151,6 +1154,33 @@ def overrun(job: dict, now: float) -> bool:
             and now - job['admitted_ts'] > OVERRUN * job['estimate'])
 
 
+def counter_left(report: dict) -> Optional[float]:
+    """Seconds one counter of a job (``jobs.progress``) has left at its rate: ``(total - done) / rate`` when it has
+    a total and a rate above zero and is not complete; None otherwise.  The GUI's ``job_counters`` and ``time_left``
+    both use it, so the queue's card and the run plan agree."""
+    done, total, rate = report.get('done') or 0, report.get('total') or None, report.get('rate') or None
+    if total is None or not rate or rate <= 0 or done >= total:
+        return None
+    return (total - done) / rate
+
+
+def time_left(job: dict, now: float) -> Optional[float]:
+    """A job's time left: running, the largest left among its counters that have one (``counter_left``), else its
+    estimate less the time it ran (0 past it: ``overrun`` shows the rest), else None; queued, its estimate (once it
+    starts: the wait is the queue's and is not guessed), None without one; ended, 0."""
+    status = job.get('status')
+    if status == 'running':
+        lefts = [left for left in map(counter_left, (job.get('progress') or {}).values()) if left is not None]
+        if lefts:
+            return max(lefts)
+        if job.get('estimate') is None:
+            return None
+        return max(0.0, job['estimate'] - (now - (job.get('admitted_ts') or now)))
+    if status == 'queued':
+        return job.get('estimate')
+    return 0.0
+
+
 # ------------------------------------------------------------------------------------------------ the record
 
 QUICK_SECONDS = 120.0                # "always quick": every job of a kind out of the queue this soon after joining
@@ -1412,3 +1442,26 @@ def git_facts(cwd: Path) -> dict:
         return out.stdout.strip() or None if out.returncode == 0 else None
     return {'checkout': git('rev-parse', '--show-toplevel'), 'branch': git('rev-parse', '--abbrev-ref', 'HEAD'),
             'commit_id': git('rev-parse', '--short', 'HEAD')}
+
+
+# ------------------------------------------------------------------------------------------- detached units
+
+UNIT_JOB = re.compile(r'^triforce job: #(\d+) ')
+
+
+def detached_dir() -> Path:
+    """Where detached jobs' output is kept (one file a unit, ``triforce job ... --detach``)."""
+    return queue_dir() / 'detached'
+
+
+def unit_job(unit: str) -> Optional[int]:
+    """The queue's id of a detached unit's job (its log's first ``triforce job: #ID`` line), None before it joined."""
+    try:
+        with open(detached_dir() / f'{unit}.log', encoding='utf-8', errors='replace') as file:
+            for line in file:
+                found = UNIT_JOB.match(line)
+                if found:
+                    return int(found.group(1))
+    except OSError:
+        return None
+    return None

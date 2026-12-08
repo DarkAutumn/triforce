@@ -634,3 +634,52 @@ def test_a_suite_that_ends_is_shown_done_while_the_others_still_run(queue, tmp_p
     assert seen == {'test asm': 'completed', 'asm check': 'running'}, seen
     assert process.wait(timeout=120) == 0
     assert [step['status'] for step in queue.row('asm+check')['steps']] == ['completed', 'completed']
+
+
+# ------------------------------------------------------------------------------------------- time left, begin
+# (the run plan's needs, docs/run-plan.md §3: one rule for the queue's card and the plan's ETAs)
+
+def test_time_left_running_takes_the_largest_counter_left_else_the_estimate_less_the_time_run():
+    now = 10_000.0
+    job = {'status': 'running', 'admitted_ts': now - 600, 'estimate': 3600.0,
+           'progress': {'runs': {'done': 50, 'total': 250, 'rate': 2.0},          # 100 s left
+                        'train': {'done': 100, 'total': 400, 'rate': 0.5},        # 600 s left
+                        'stalled': {'done': 1, 'total': 9, 'rate': 0},            # no rate: not counted
+                        'open': {'done': 7, 'total': None, 'rate': 3.0}}}         # no total: not counted
+    assert q.time_left(job, now) == 600.0
+    assert q.counter_left({'done': 9, 'total': 9, 'rate': 1.0}) is None             # complete
+    assert q.counter_left({'done': 1, 'total': 9, 'rate': -1.0}) is None            # a rate under zero
+    no_counter = {'status': 'running', 'admitted_ts': now - 600, 'estimate': 3600.0, 'progress': {}}
+    assert q.time_left(no_counter, now) == 3000.0
+    assert q.time_left({**no_counter, 'admitted_ts': now - 9000}, now) == 0.0       # past its estimate: OVERRUN's
+    assert q.time_left({**no_counter, 'estimate': None}, now) is None
+    assert q.time_left({'status': 'queued', 'estimate': 120.0}, now) == 120.0       # once it starts
+    assert q.time_left({'status': 'queued', 'estimate': None}, now) is None
+    for status in q.ENDED:
+        assert q.time_left({'status': status, 'estimate': 99.0}, now) == 0.0
+
+
+def test_begin_names_its_file_in_the_locked_notice(tmp_path):
+    import sqlite3
+    path = tmp_path / 'plan.db'
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute('PRAGMA journal_mode=WAL')
+    holder.execute('BEGIN IMMEDIATE')
+    con = sqlite3.connect(path, timeout=0.01, isolation_level=None)
+    heard = []
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            q.begin(con, 0.3, heard.append, what='plan.db')
+    finally:
+        holder.execute('ROLLBACK')
+        holder.close()
+        con.close()
+    assert heard and heard[0].startswith('plan.db is locked')
+
+
+def test_a_detached_units_job_is_read_from_its_log(tmp_path, monkeypatch):
+    monkeypatch.setenv(q.QUEUE_DIR_ENV, str(tmp_path))
+    assert q.unit_job('tfjob-x') is None
+    q.detached_dir().mkdir()
+    (q.detached_dir() / 'tfjob-x.log').write_text('starting\ntriforce job: #42 a-b-c queued\n', encoding='utf-8')
+    assert q.unit_job('tfjob-x') == 42

@@ -675,16 +675,11 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def detached_dir() -> Path:
-    """Where detached jobs' output is kept (one file a unit)."""
-    return q.queue_dir() / 'detached'
-
-
 def detach(args, head: list[str], extra: list[str]) -> int:
     """``--detach``: this same ``triforce job`` command started as a transient systemd user unit, outside the
     caller's process tree, and the caller returns at once.  A job that waits its turn for hours then no longer dies
     with the shell or the agent that queued it (Nov 23: with 30 jobs in line, callers' own time limits killed
-    waiting wrappers).  Its output goes to ``detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it;
+    waiting wrappers).  Its output goes to ``q.detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it;
     ``systemctl --user stop UNIT`` stops it (one SIGTERM to the wrapper, as for any job).  What the job would refuse
     at once (a ``--desc`` past ``DESC_LIMIT``, a refused command) is refused here, before the unit starts: the
     caller's exit code and stderr say so, not only the unit's log (Rooms49, Nov 27)."""
@@ -698,8 +693,8 @@ def detach(args, head: list[str], extra: list[str]) -> int:
     label = '-'.join(str(part) for part in (args.agent, args.task, getattr(args, 'subtask', None) or args.verb)
                      if part)
     unit = f"tfjob-{re.sub(r'[^A-Za-z0-9_.]+', '-', label)[:80]}-{time.strftime('%H%M%S')}-{os.getpid()}"
-    detached_dir().mkdir(parents=True, exist_ok=True)
-    log = detached_dir() / f'{unit}.log'
+    q.detached_dir().mkdir(parents=True, exist_ok=True)
+    log = q.detached_dir() / f'{unit}.log'
     command = [*(arg for arg in head if arg != '--detach'), *(['--', *extra] if extra else [])]
     env = [f'--setenv={key}={value}' for key, value in os.environ.items() if '\n' not in value]
     # ``-P``: the unit starts in the caller's folder, which must not be searched for modules (an old-version tree's
@@ -715,22 +710,6 @@ def detach(args, head: list[str], extra: list[str]) -> int:
 def unit_active(unit: str) -> bool:
     state = subprocess.run(['systemctl', '--user', 'is-active', unit], capture_output=True, text=True, check=False)
     return state.stdout.strip() in ('active', 'activating')
-
-
-UNIT_JOB = re.compile(r'^triforce job: #(\d+) ')
-
-
-def unit_job(unit: str) -> Optional[int]:
-    """The queue's id of a detached unit's job (its log's first ``triforce job: #ID`` line), None before it joined."""
-    try:
-        with open(detached_dir() / f'{unit}.log', encoding='utf-8', errors='replace') as file:
-            for line in file:
-                found = UNIT_JOB.match(line)
-                if found:
-                    return int(found.group(1))
-    except OSError:
-        return None
-    return None
 
 
 def wait_report(con, job_id: int, now: float) -> list[str]:
@@ -767,7 +746,7 @@ def cmd_wait(args) -> int:
                 con = q.connect()
                 try:
                     for unit in pending:
-                        job_id = unit_job(unit)
+                        job_id = q.unit_job(unit)
                         for line in [] if job_id is None else wait_report(con, job_id, time.time()):
                             say(line)
                 finally:
@@ -778,7 +757,7 @@ def cmd_wait(args) -> int:
             if unit_active(unit):
                 continue
             pending.remove(unit)
-            log = detached_dir() / f'{unit}.log'
+            log = q.detached_dir() / f'{unit}.log'
             if not log.is_file():
                 say(f"{unit}: no such detached job (no {log})")
                 worst = max(worst, 2)
@@ -790,7 +769,7 @@ def cmd_wait(args) -> int:
             if closing is None:
                 say(f"{unit} ended without its closing line (killed?); its output: {log}")
             worst = max(worst, 1 if closing is None else int(closing.group(1)))
-            verdict = final_speed(unit_job(unit))
+            verdict = final_speed(q.unit_job(unit))
             if verdict:
                 say(verdict)
         if pending:
@@ -1312,7 +1291,7 @@ def cmd_speed(args) -> int:
     try:
         if args.backfill:
             with q.transaction(con, q.LOCKED_SECONDS, say):
-                filled = jobspeed.backfill(con, detached_dir())
+                filled = jobspeed.backfill(con, q.detached_dir())
             print(f"backfilled {filled} trainings")
             return 0
         if args.series is not None:
