@@ -623,3 +623,6 @@ Secret_UpdateRoomAllDead	domain	CurObjIndex >= FirstMonster_Id && CurObjIndex <=
 Secret_Trigger2Ringleader	domain	CurObjIndex >= FirstMonster_Id && CurObjIndex <= LastMonster_Id	CurObjIndex is $0B between frames (the object loop leaves it there); the scan covers slots CurObjIndex + 1 down to 1 (DEY / BPL)
 Secret_Trigger4BlockShutters	branch	Secret_Trigger4BlockShutters+5	always taken: BNE right after a BEQ on the same LDA BlockPushComplete not taken (Secret_Trigger4BlockShutters)
 underworld-secrets.c	mutant	bank5/underworld-secrets.c: `for (int slot = CurObjIndex + 1; slot >= FirstMonster_Id; slot--) {`: >= -> > #2	equivalent: Secret_Trigger2Ringleader reaches the loop only when slot $01 is empty or holds a type $53 or up, and the loop skips exactly those, so leaving slot $01 out of the scan changes nothing (Secret_Trigger2Ringleader)
+Mode11Death_Update_Full	domain	GameSubmode <= 0x0C	the death steps are $00-$0C (Mode11Death_Update_Full_JumpTable has 13 entries; step $0C leaves the mode)
+Mode11Death_Update_Sub7Spin	branch	Mode11Death_Update_Sub7Spin@CheckOtherDirs+4	always taken: BNE right after LDA #$08 (Mode11Death_Update_Sub7Spin@CheckOtherDirs)
+Mode11Death_Update_Sub9GreyLink	branch	Mode11Death_Update_Sub9GreyLink+10	always taken: BNE right after LDA #$18 (Mode11Death_Update_Sub9GreyLink)
