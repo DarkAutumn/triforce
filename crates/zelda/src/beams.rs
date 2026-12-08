@@ -345,3 +345,32 @@ impl AddAssign for BeamStats {
         self.beams_lost += o.beams_lost;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tables::RAM_SIZE;
+
+    /// Link in play at (`x`, `$8D`) facing `facing` in `level` (0: the overworld).
+    fn view(level: u8, x: u8, facing: Direction) -> GameView {
+        let mut ram = [0u8; RAM_SIZE];
+        ram[0x10] = level;
+        ram[0x12] = 5;
+        (ram[0x70], ram[0x84], ram[0x98]) = (x, 0x8D, facing.value());
+        GameView::new(&ram, 0, false, std::sync::Arc::new(crate::GameMap::builtin()))
+    }
+
+    /// asm:SwordShot_SetUpWithState's bounds: a sideways shot whose corner (Link's X ± `$10`, 8-bit) is below `$14`
+    /// or at `$EC` and up is deleted; up and down never are.
+    #[test]
+    fn a_sideways_shot_outside_14_to_eb_is_never_made() {
+        let dropped = |level, x, d| shot_dropped(&view(level, x, d), d);
+        assert!(dropped(1, 0x20, Direction::W) && dropped(1, 0x23, Direction::W), "a dungeon's W column");
+        assert!(!dropped(1, 0x24, Direction::W) && !dropped(1, 0xD0, Direction::E), "made, the E wall's too");
+        assert!(!dropped(0, 0xDB, Direction::E) && dropped(0, 0xDC, Direction::E), "the overworld's E edge");
+        assert!(dropped(0, 0x08, Direction::W), "wrapped past 0");
+        for d in [Direction::N, Direction::S] {
+            assert!(!dropped(1, 0x20, d) && !dropped(0, 0x08, d));
+        }
+    }
+}

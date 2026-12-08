@@ -60,8 +60,9 @@ fn toward(s: &GameView, (x, y): (i32, i32)) -> [Direction; 2] {
     if dx.abs() >= dy.abs() { [h, v] } else { [v, h] }
 }
 
-/// From the arrival: BOMB is never masked by `efficacy` while the big Digdogger lives; a bomb is laid toward him,
-/// then the recorder played; after the split the small ones keep BOMB (and BOOMERANG) offered.
+/// From the arrival: BOMB is never masked by `efficacy` while the big Digdogger lives, spawning too, and is offered at
+/// the first decision the game would lay one (the bag, a free bomb slot, the buttons, the item screen); a bomb is
+/// laid toward him, then the recorder played; after the split the small ones keep BOMB (and BOOMERANG) offered.
 fn bomb_then_recorder(nes: ZCore, state: &str) -> ZCore {
     let mut c = chain(nes, state);
     let (mut bombed, mut played) = (false, false);
@@ -80,6 +81,11 @@ fn bomb_then_recorder(nes: ZCore, state: &str) -> ZCore {
         let ways = toward(&s, at);
         let action = if !bombed {
             let bomb = ways.iter().chain(&Direction::CARDINALS).find_map(|d| offered(&c, &format!("BOMB {}", d.name())));
+            let layable = s.bombs() > 0
+                && s.weapon_ready(ActionKind::Bomb)
+                && !s.attack_directions(ActionKind::Bomb).is_empty()
+                && zelda::submenu::can_open(&s);
+            assert!(bomb.is_some() || !layable, "{what}: the game would lay a bomb here");
             bombed = bomb.is_some();
             bomb.or_else(|| ways.iter().find_map(|d| offered(&c, &format!("MOVE {} 8", d.name()))))
         } else {
@@ -190,10 +196,11 @@ fn no_beams_where_the_game_makes_no_shot() {
     }
     assert!(c.session().state().has_active_enemies(), "{state}: the room's monsters");
     let snapshot = c.session().snapshot();
-    for (x, facing, made) in [(0x20u8, Direction::W, false), (0x28, Direction::W, true), (0xD0, Direction::E, true)] {
+    // Link at (x, $8D) facing `facing` with full hearts, the clock out (the Stalfos hold still and can't touch him).
+    let place = |c: &mut Chain, x: u8, facing: Direction| {
         let s = c.session_mut();
         s.restore(&snapshot);
-        s.nes_mut().poke(0x66C, 1); // InvClock: the Stalfos hold still and can't touch Link
+        s.nes_mut().poke(0x66C, 1);
         let full = s.state().var(Var::HeartsAndContainers) as u8 >> 4;
         s.apply_ram(&[
             (Var::LinkX, x),
@@ -203,6 +210,10 @@ fn no_beams_where_the_game_makes_no_shot() {
             (Var::HeartsAndContainers, full << 4 | full),
             (Var::PartialHearts, 0xFF),
         ]);
+    };
+    for (x, facing, made) in [(0x20u8, Direction::W, false), (0x28, Direction::W, true), (0xD0, Direction::E, true)] {
+        place(&mut c, x, facing);
+        let s = c.session_mut();
         let what = format!("{state} X {x:#04x} facing {}: {}", facing.name(), s.mask());
         assert!(s.state().has_beams(), "{what}");
         let beams = s.mask().is_allowed(&Action::parse(&format!("BEAMS {}", facing.name())).unwrap());
@@ -218,5 +229,10 @@ fn no_beams_where_the_game_makes_no_shot() {
         }
         assert_eq!(shot, made, "{what}: the shot made in the emulator");
     }
+    // SWORD W played through the env from the W column with the beams held: a swing, no shot, the hearts kept.
+    place(&mut c, 0x20, Direction::W);
+    act(&mut c, state, Action::parse("SWORD W").unwrap());
+    let s = c.session().state();
+    assert!(s.ram()[0xBA] == 0 && s.holds_beams(), "{state}: SWORD W from X $20");
     release(c);
 }

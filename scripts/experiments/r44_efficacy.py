@@ -1,7 +1,7 @@
 """2.0.4.0's efficacy mask (O4) and W7's BEAMS mask, measured on recorded play before they train: what they would
 have saved 2.0.3.0's whole games (docs/retrospectives/2.0.4.md).
 
-    triforce job run --agent A --task R44 --subtask efficacy --express -- \\
+    triforce job run --item 73 --agent A --task R44 --subtask efficacy --express --timeout 1h -- \\
         .venv/bin/python scripts/experiments/r44_efficacy.py DIR... --out target/r44/efficacy.json [--limit N]
 
 DIR holds whole-game replays (`triforce replays 2.0.3.0`: `1000/route-po-fresh`). Every decision is read at its
@@ -11,9 +11,9 @@ chosen with an empty bag (a cheated bomb, offered on demand only where the wall 
 
 Counted per game: BOMBs and BOOMERANGs the mask would have taken away (each BOMB a bomb laid), BEAMS swings that
 made no shot, and the item-screen trips: today's (a B item chosen while another is selected, `$656`) against the
-same decisions with the masked ones left out (the selection carried from the last B item kept). The counterfactual
-assumes the rest of the game unchanged: the network's next choice after a masked one is not known, so the trips
-saved are those of the masked decisions themselves and the trips back they caused.
+same decisions with the masked ones left out: a kept decision after masked ones is judged against the selection
+held before them (the trip back they caused is saved, or a trip they spared it is added). The counterfactual
+assumes the rest of the game unchanged: the network's next choice after a masked one is not known.
 """
 
 import argparse
@@ -58,7 +58,8 @@ def scan(path):
     if not rows:
         return c, rooms
     offered = _native.efficacy_probe(np.stack(rows), [k for k, *_ in labels], [d for _, d, *_ in labels])
-    sim = None
+    # The selection the game would hold without the masked decisions since the last kept one (None: as recorded).
+    held = None
     for (kind, _, selected, bombs, room), ok in zip(labels, offered):
         ok = bool(ok) or (kind == 'BOMB' and bombs == 0)
         if kind in PROBED:
@@ -70,13 +71,14 @@ def scan(path):
             continue
         today = selected != SLOT[kind]
         c['trips today'] += today
-        if today and not ok:
-            c['trips of masked decisions'] += 1
-        if sim is None:
-            sim = selected
-        if ok:
-            c['trips with the mask'] += sim != SLOT[kind]
-            sim = SLOT[kind]
+        if not ok:
+            c['trips of masked decisions'] += today
+            held = selected if held is None else held
+            continue
+        with_mask = (held if held is not None else selected) != SLOT[kind]
+        c['trips with the mask'] += with_mask
+        c['trips back saved'] += today and not with_mask and held is not None
+        held = None
     return c, rooms
 
 
@@ -116,6 +118,8 @@ def main():
         print(f'| {kind} | {chosen / g:.2f} | {(chosen - masked) / g:.2f} | {masked / g:.2f} |')
     print(f"| item-screen trips | {total['trips today'] / g:.2f} | {total['trips with the mask'] / g:.2f} | "
           f'{saved / g:.2f} ({saved * TRIP_FRAMES / 60.0988 / g:.1f} s) |')
+    print(f"\nTrips of the masked decisions {total['trips of masked decisions'] / g:.2f} a game, trips back saved "
+          f"{total['trips back saved'] / g:.2f} a game.")
     print('\nMasked decisions by room (top 25):')
     for key, n in rooms.most_common(25):
         print(f'  {key}: {n} ({n / g:.3f} a game)')

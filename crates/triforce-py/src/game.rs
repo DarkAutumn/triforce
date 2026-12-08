@@ -1157,22 +1157,26 @@ pub fn exposed_probe<'py>(
     Ok(PyArray::from_vec(py, out).reshape([n, 4])?.into_any())
 }
 
-/// 2.0.4.0's game-side masks of `N` decisions (RAM rows as [`exposed_probe`]'s, each decision's `kinds` and
-/// `directions` names): `[N]` bool, the action would still be offered by them: BOMB by the efficacy mask's
-/// `zelda::efficacy::bomb_offered` (no bomb on demand), BOOMERANG by `zelda::efficacy::boomerang_useful`, BEAMS where
-/// the game makes the shot (`zelda::beams::shot_dropped`, W7); every other kind true. For
-/// `scripts/experiments/r44_efficacy.py` (the measurement on 2.0.3.0's replays).
+/// 2.0.4.0's game-side masks of `N` decisions of `route` (RAM rows as [`exposed_probe`]'s, each decision's `kinds`
+/// and `directions` names), judged with the route's map (`GameMap::route_map`: its rooms' `requires_bombs`): `[N]`
+/// bool, the action would still be offered by them: BOMB by the efficacy mask's `zelda::efficacy::bomb_offered` (no
+/// bomb on demand), BOOMERANG by `zelda::efficacy::boomerang_useful`, BEAMS where the game makes the shot
+/// (`zelda::beams::shot_dropped`, W7); every other kind true. For `scripts/experiments/r44_efficacy.py` (the
+/// measurement on 2.0.3.0's replays).
 #[pyfunction]
+#[pyo3(signature = (ram, kinds, directions, route="d3first"))]
 pub fn efficacy_probe<'py>(
     py: Python<'py>,
     ram: &Bound<'py, PyAny>,
     kinds: Vec<String>,
     directions: Vec<String>,
+    route: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     use std::sync::{Arc, LazyLock};
     use zelda::tables::RAM_SIZE;
     use zelda::{ActionKind, Direction, efficacy};
     static MAP: LazyLock<Arc<zelda::GameMap>> = LazyLock::new(|| Arc::new(zelda::GameMap::builtin()));
+    let map = MAP.route_map(route);
     let (ram, n, width) = ram_rows(py, ram)?;
     if width < RAM_SIZE || kinds.len() != n || directions.len() != n {
         return Err(PyValueError::new_err(format!(
@@ -1190,9 +1194,9 @@ pub fn efficacy_probe<'py>(
         let direction = Direction::from_name(&directions[i])
             .ok_or_else(|| PyValueError::new_err(format!("unknown direction {:?}", directions[i])))?;
         let image: &[u8; RAM_SIZE] = ram[i * width..i * width + RAM_SIZE].try_into().unwrap();
-        let view = zelda::game::GameView::new(image, 0, false, MAP.clone());
+        let view = zelda::game::GameView::new(image, 0, false, map.clone());
         out.push(match kind {
-            ActionKind::Bomb => efficacy::bomb_offered(&MAP, &view, false),
+            ActionKind::Bomb => efficacy::bomb_offered(&map, &view, false),
             ActionKind::Boomerang => efficacy::boomerang_useful(&view),
             ActionKind::Beams => !zelda::beams::shot_dropped(&view, direction),
             _ => true,

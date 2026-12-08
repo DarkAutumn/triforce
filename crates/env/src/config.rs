@@ -852,20 +852,24 @@ impl ItemsConfig {
     /// The efficacy mask (2.0.4.0, O4; `zelda::efficacy`): BOMB where a bomb would hurt no live monster and the room
     /// needs none otherwise (`zelda::efficacy::bomb_offered`: its shut wall, a `bomb_weapon` boss, a bomb offered on
     /// demand), BOOMERANG where it would hurt or stun no live monster and fetch no drop
-    /// (`zelda::efficacy::boomerang_useful`); each only where `rules` (the other rules) leave it on. Masking the kind
-    /// masks its item-screen trip.
+    /// (`zelda::efficacy::boomerang_useful`); each only where `rules` (the other rules) leave it on and Link holds
+    /// the item (or it is offered on demand): where the game refuses it, the mask names no rule. Masking the kind masks
+    /// its item-screen trip.
     pub fn efficacy_rules(
         &self,
         map: &zelda::GameMap,
         state: &zelda::GameView,
         rules: &[(ActionKind, &'static str)],
     ) -> Vec<(ActionKind, &'static str)> {
-        let off = |kind: ActionKind| rules.iter().any(|&(k, _)| k == kind);
+        let held = state.available_actions();
+        let on = |kind: ActionKind| {
+            (held[kind.index()] || self.on_demand.offers(kind)) && !rules.iter().any(|&(k, _)| k == kind)
+        };
         let mut out = Vec::new();
-        if !off(ActionKind::Bomb) && !zelda::efficacy::bomb_offered(map, state, self.on_demand.bomb) {
+        if on(ActionKind::Bomb) && !zelda::efficacy::bomb_offered(map, state, self.on_demand.bomb) {
             out.push((ActionKind::Bomb, "efficacy"));
         }
-        if !off(ActionKind::Boomerang) && !zelda::efficacy::boomerang_useful(state) {
+        if on(ActionKind::Boomerang) && !zelda::efficacy::boomerang_useful(state) {
             out.push((ActionKind::Boomerang, "efficacy"));
         }
         out
@@ -3157,6 +3161,7 @@ mod tests {
             ram[Var::Location.addr() as usize] = room;
             ram[Var::Bombs.addr() as usize] = 8;
             ram[Var::HelpDropCount.addr() as usize] = help;
+            ram[Var::RegularBoomerang.addr() as usize] = 1;
             for (i, &id) in slots.iter().enumerate() {
                 ram[zelda::tables::OBJ_ID.0 + 1 + i] = id;
             }
@@ -3192,6 +3197,11 @@ mod tests {
         let tenth = ItemsConfig { bombs: BombUse::Tenth, boomerang: false, ..Default::default() };
         assert_eq!(efficacy(&tenth, &plain(&[enemy::POLS_VOICE])), vec![]);
         assert!(tenth.mask_rules(&map, &plain(&[enemy::POLS_VOICE]), 0, 0).contains(&(bomb, "tenth")));
+        // An item Link doesn't hold is the game's refusal: no rule named.
+        let mut empty = *plain(&[enemy::POLS_VOICE]).ram();
+        empty[Var::Bombs.addr() as usize] = 0;
+        empty[Var::RegularBoomerang.addr() as usize] = 0;
+        assert_eq!(efficacy(&free, &GameView::new(&empty, 0, false, map.clone())), vec![]);
     }
 
     /// 2.0.2.0, a room's bomb budget (`bomb_rules: {bomb_budgets}`): once its cap of weapon bombs is laid

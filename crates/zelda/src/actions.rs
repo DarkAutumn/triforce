@@ -430,7 +430,9 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
             ActionKind::Sword | ActionKind::Beams | ActionKind::Boomerang | ActionKind::Arrow
         );
         if kind == ActionKind::Bomb {
-            if !(has_enemies || has_bomb_walls) {
+            // The big Digdogger takes a bomb from Link's entry, spawning too (2.0.4.0, `crate::efficacy`).
+            let digdogger = state.enemies.iter().any(|e| e.is_big_digdogger() && !e.is_dying());
+            if !(has_enemies || has_bomb_walls || digdogger) {
                 continue;
             }
         } else if !has_enemies && !(has_items && pickup) {

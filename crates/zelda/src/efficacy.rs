@@ -15,17 +15,20 @@
 //! - The boomerang (asm:Collision_CheckWeaponPointVsMonster, `weapon-damage-death.c`) stuns (`ObjStunTimer` = `$10`)
 //!   and deals 0 damage, killing only the HP-0 types (Keese, Gel), unless the mask holds bit `$02` (a parry). A stun
 //!   always stops the monster's touch from hurting Link (asm:Link_CheckMonsterTouch, `bank1/link-collision-harm.c`),
-//!   so a Zora, Lanmola, Moldorm or flying Gleeok head it stuns (they keep moving) counts.
+//!   so a Zora, Lanmola or Moldorm it stuns (they keep moving) counts.
 //! - The masks the monsters write (`bank4/`): Darknut `$F6` (`darknut-gibdo.c` asm:Darknut_Init), Wizzrobe `$F6`
 //!   every frame and no boomerang test at all (`wizzrobe.c`), Aquamentus `$E2` (`aquamentus-digdogger-dodongo-inits.c`),
 //!   Manhandla `$E2`, Gleeok's necks `$FE`, Gohma `$FB` (`gleeok-manhandla-gohma-inits.c`), Patra and its orbiters
 //!   `$FE` (`patra-ganon-inits.c`), Pols Voice `$FE` every frame (`pols-voice.c` asm:PolsVoice_DrawAndCheckCollisions),
 //!   Dodongo `$FF`/`$FE` (`dodongo.c`: its bombs are eaten from slot `$10` or stun it, its own rules). Ganon tests
 //!   only the sword (blue) and the silver arrow (brown) (`ganon-draw-collisions.c` asm:Ganon_CheckCollisions).
-//! - Untouchable by both: the flying Ghini `$22` (`ghini-armos.c`), the Bubbles, the boulders, the standing fire:
-//!   their updates test only their touch on Link.
+//! - The flying Ghini `$22` tests only its touch on Link (`ghini-armos.c`).
 //! - The boomerang fetches a dropped item (type `$60`, every taker slot of asm:Drop_UpdateItem, `bank4/drop-items.c`,
 //!   a fairy too) but never the room item (slot `$13`, asm:Item_TryTakeRoomItem: Link's own position only).
+//!
+//! The table names only types [`GameView::enemies`] holds (`crate::enums::ObjectClass::Monster`; Gleeok's attached
+//! heads under `GLEEOK`): the hazards (Bubbles, boulders, Traps, fires, the flying Gleeok head, Gleeok's body) and
+//! the shots are no monster of the room's to the mask.
 //!
 //! **Digdogger counts as hurtable by the bomb from the moment Link enters** (the owner, Dec 8: in 5:0x24 and 7:0x1c
 //! the bomb is laid before the recorder, its blast meeting the small ones the recorder makes): the big one is the
@@ -44,23 +47,12 @@ pub fn bomb_affects(id: u8) -> bool {
             | enemy::FLYING_GHINI
             | enemy::PATRA_CHILD1
             | enemy::PATRA_CHILD2
-            | enemy::BUBBLE
-            | enemy::BLUE_BUBBLE
-            | enemy::RED_BUBBLE
             | enemy::BLUE_GOHMA
             | enemy::RED_GOHMA
             | enemy::GANON
             | enemy::GLEEOK
-            | enemy::GLEEOK2
-            | enemy::GLEEOK3
-            | enemy::GLEEOK4
             | enemy::PATRA
             | enemy::PATRA2
-            | crate::enums::object::BOULDER_SET
-            | crate::enums::object::BOULDER
-            | crate::enums::object::STANDING_FIRE
-            | crate::enums::object::TRAP
-            | crate::enums::object::TRAP2
     )
 }
 
@@ -77,9 +69,6 @@ pub fn boomerang_affects(id: u8) -> bool {
             | enemy::RED_WIZZROBE
             | enemy::PATRA_CHILD1
             | enemy::PATRA_CHILD2
-            | enemy::BUBBLE
-            | enemy::BLUE_BUBBLE
-            | enemy::RED_BUBBLE
             | enemy::DODONGO
             | enemy::DODONGO2
             | enemy::BLUE_GOHMA
@@ -90,16 +79,8 @@ pub fn boomerang_affects(id: u8) -> bool {
             | enemy::AQUAMENTUS
             | enemy::GANON
             | enemy::GLEEOK
-            | enemy::GLEEOK2
-            | enemy::GLEEOK3
-            | enemy::GLEEOK4
             | enemy::PATRA
             | enemy::PATRA2
-            | crate::enums::object::BOULDER_SET
-            | crate::enums::object::BOULDER
-            | crate::enums::object::STANDING_FIRE
-            | crate::enums::object::TRAP
-            | crate::enums::object::TRAP2
     )
 }
 
@@ -172,7 +153,7 @@ mod tests {
             enemy::ZORA,
             enemy::MOLDORM,
             enemy::RED_LAMNOLA,
-            enemy::GLEEOK_HEAD,
+            enemy::WALLMASTER,
             enemy::ROPE,
             enemy::GHINI,
         ] {
@@ -180,5 +161,26 @@ mod tests {
         }
         // A type the table doesn't name stays unmasked.
         assert!(bomb_affects(0x19) && boomerang_affects(0x19));
+    }
+
+    /// The big Digdogger in its spawn cloud (metastate 1, no active monster yet): the game-side mask offers BOMB, as
+    /// the efficacy mask counts him, from Link's entry.
+    #[test]
+    fn the_spawning_big_digdogger_takes_a_bomb() {
+        use crate::enums::ActionKind;
+        use crate::tables::{OBJ_ID, OBJ_SPAWN_STATE, RAM_SIZE};
+        let map = std::sync::Arc::new(GameMap::builtin());
+        let mut ram = [0u8; RAM_SIZE];
+        (ram[0x10], ram[0x12], ram[0xEB]) = (5, 5, 0x24);
+        (ram[0x70], ram[0x84], ram[0x98]) = (0x78, 0x8D, crate::enums::Direction::N.value());
+        ram[0x658] = 4; // bombs
+        ram[0x656] = 1; // the bombs selected: no item screen
+        (ram[OBJ_ID.0 + 1], ram[OBJ_SPAWN_STATE.0 + 1]) = (enemy::DIGDOGGER2, 1);
+        let view = GameView::new(&ram, 0, false, map.clone());
+        assert!(!view.has_active_enemies() && bomb_useful(&view));
+        assert!(crate::actions::compute_action_mask(&view).kind[ActionKind::Bomb.index()]);
+        ram[OBJ_ID.0 + 1] = enemy::STALFOS;
+        let stalfos = GameView::new(&ram, 0, false, map);
+        assert!(!bomb_useful(&stalfos) && !crate::actions::compute_action_mask(&stalfos).kind[ActionKind::Bomb.index()]);
     }
 }
