@@ -21,6 +21,8 @@ here. Every original name and line can still be found (see "Finding things").
 | A RAM address | [index/ram.md](index/ram.md) (by address), `src/*.inc` (by topic) |
 | A label or symbol by name or prefix | `grep -P "^Dodongo_" index/symbols.tsv` |
 | Which file holds a topic | [index/files.md](index/files.md); each file's header lists its labels with line numbers |
+| A routine as pseudo-C, with its inputs and outputs named | [c/README.md](c/README.md), then `c/bankN/<topic>.c` |
+| The bank, CPU address or ROM offset of a label | `grep -P "^Goriya_Update\t" index/addresses.tsv` |
 | A name or line of the original disassembly | `tools/asm.py where UpdateDodongo`, `tools/asm.py where Z_04:5855` |
 
 The three documents start with a generated table of contents (`- L<line> <heading>`), so a section can be read
@@ -38,7 +40,9 @@ src/Variables.inc ObjVars.inc CommonVars.inc CaveVars.inc BeginEndVars.inc    RA
 src/dat/*.inc                                      address tables included by the code
 src/Z.cfg  src/bins.xml                            linker memory map; where each .INCBIN blob sits in the ROM
 data/                                              level blocks, level info, monster lists, layouts, texts, decoded
+c/README.md  c/*.h  c/bankN/<topic>.c              pseudo-C of the routines; c/ram.h is generated from src/*.inc
 index/symbols.tsv  files.md  ram.md  renames.tsv   generated indexes; upstream name -> current name
+index/addresses.tsv                                label -> bank, address, ROM offset (cheap labels with their parent)
 index/upstream/                                    frozen canonical form of the original (never edited)
 tools/asm.py  tools/romdata.py  tools/subjects.txt checker and generator; data decoder; label subjects
 build/                                             the original build script and iNES header
@@ -91,8 +95,8 @@ tools/asm.py where UpdateDodongo      # original name -> current name, file:line
 tools/asm.py where Z_07:3025          # original file:line -> current file:line, label
 tools/asm.py check                    # code unchanged, links and indexes current
 tools/asm.py check --final            # also naming, headers and summaries, self-containment
-tools/asm.py gen                      # regenerate indexes, file headers, contents, link targets
-tools/asm.py rename map.tsv           # rename labels/symbols everywhere (rows: Old<TAB>New)
+tools/asm.py gen                      # regenerate indexes, file headers, contents, link targets, c/ram.h
+tools/asm.py rename map.tsv           # rename labels/symbols everywhere, c/ included (rows: Old<TAB>New)
 tools/romdata.py --rom <PRG0 rom>     # regenerate data/ from the ROM
 ```
 
@@ -103,10 +107,13 @@ tools/romdata.py --rom <PRG0 rom>     # regenerate data/ from the ROM
    positions) and compares it with the frozen original in `index/upstream/`. Allowed in `src/`: comments and
    blank lines; turning an unnamed label into a cheap label; writing a raw address as a symbol of the same
    value.
-2. **Rename only through `tools/asm.py rename`.** It rewrites every use, the comments, the documents and
-   `index/renames.tsv`, then runs the check; it changes nothing if the check fails.
+2. **Rename only through `tools/asm.py rename`.** It rewrites every use, the comments, the documents, the
+   pseudo-C in `c/` (code, comments and citations), `index/addresses.tsv` and `index/renames.tsv`, then runs the
+   check; it changes nothing if the check fails.
 3. **After any edit run `tools/asm.py gen` and `tools/asm.py check --final`.** `gen` refreshes the file
-   headers' contents, the indexes, the documents' tables of contents and every link's path and line.
+   headers' contents, the indexes, `c/ram.h`, the documents' tables of contents and every link's path and line.
+   `check` also proves `c/`: every `asm:Name` resolves, every `Name  bank B $ADDR` citation has the label's
+   bank and address from `index/addresses.tsv`, and that file has exactly one row per label.
 4. **Stay self-contained.** Nothing in this tree refers to another project, tool or emulator; a fact is stated
    with the label that proves it.
 5. **Documents.** Each bullet in `enemies.md`, `items.md` and `mechanics.md` carries at least one link written
