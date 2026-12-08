@@ -675,12 +675,16 @@ fn controller_2_plays_back() {
     player.restore_mark(&mark);
     assert_eq!(player.buttons2(), UP_A);
 
-    let (start, end) = window_states(&rom, &replay, 190, 260);
-    let window = Window { from: 190, to: 260, start: &start, end: Some(&end), about: Map::new() };
-    let clip = Replay::parse(rewrite(&replay, &Rewrite { windows: vec![window], ..Rewrite::watching() }).unwrap()).unwrap();
-    assert_eq!(clip.runs2().collect::<Vec<_>>(), [(0, 10), (UP_A, 50), (0, 10)]);
-    assert!(verify(rom.clone(), clip.clone(), &no_files).is_ok());
-    plays_like(&rom, &replay, clip, &[(190, 260)]);
+    // A window from before the hold, and one starting inside it (its START holds controller 2's register).
+    for (from, to, runs) in [(190, 260, vec![(0, 10), (UP_A, 50), (0, 10)]), (210, 260, vec![(UP_A, 40), (0, 10)])] {
+        let (start, end) = window_states(&rom, &replay, from, to);
+        let window = Window { from, to, start: &start, end: Some(&end), about: Map::new() };
+        let spec = Rewrite { windows: vec![window], ..Rewrite::watching() };
+        let clip = Replay::parse(rewrite(&replay, &spec).unwrap()).unwrap();
+        assert_eq!(clip.runs2().collect::<Vec<_>>(), runs, "{from}..{to}");
+        assert!(verify(rom.clone(), clip.clone(), &no_files).is_ok(), "{from}..{to}");
+        plays_like(&rom, &replay, clip, &[(from, to)]);
+    }
     let cut = Replay::parse(truncate(&replay, 1).unwrap()).unwrap();
     assert_eq!(cut.runs2().collect::<Vec<_>>(), [(0, 200), (UP_A, 40)]);
     assert!(verify(rom.clone(), cut, &no_files).is_ok());

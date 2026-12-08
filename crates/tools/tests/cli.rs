@@ -449,8 +449,8 @@ fn movie_import_writes_a_movie_that_plays_to_the_recorded_end() {
 /// `golden-d3first-single-network` (one network in every slot, 2.0.0.11), `single-run-d3first-old-order-51-networks`
 /// and `planner-d2first`; `v6-power-on-load` (version 6, a game played by hand on 2.0.2.0: power on, then a savestate
 /// loaded, a LOADED `TFZSTATE` version 7 state) and `v7-up-a-continue` (version 7: power on, the item screen, Up+A on
-/// controller 2, CONTINUE; the INPUTS2 section).  A failure here means replays people kept no longer replay: read the
-/// AGENTS.md rule before touching the files.
+/// controller 2, CONTINUE; the INPUTS2 section; `scripts/record_up_a_demo.py`).  A failure here means replays people
+/// kept no longer replay: read the AGENTS.md rule before touching the files.
 #[test]
 fn the_replay_corpus_still_verifies() {
     if !have_rom() {
@@ -513,6 +513,19 @@ fn the_replay_corpus_still_verifies() {
                  " INPUTS2 "] {
         assert!(up_a.contains(line), "{line}: {up_a}");
     }
+}
+
+/// A TFMOVIE has one controller: `tf movie import` refuses a replay that pressed controller 2, and writes nothing.
+#[test]
+fn movie_import_refuses_a_replay_that_presses_controller_2() {
+    if !have_rom() {
+        return;
+    }
+    let tmp = TempDir::new("import-pad2");
+    let out = tf(&["movie", "import", "corpus/replays/v7-up-a-continue.tfreplay", "-o", &tmp.arg("movies/up-a.tfmovie")]);
+    assert_eq!(out.status.code(), Some(2), "{}{}", stdout(&out), stderr(&out));
+    assert!(stderr(&out).contains("presses controller 2, which a TFMOVIE does not record"), "{}", stderr(&out));
+    assert!(!tmp.join("movies/up-a.tfmovie").exists());
 }
 
 #[test]

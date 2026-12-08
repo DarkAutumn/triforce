@@ -149,6 +149,14 @@ impl MachineState {
         }
     }
 
+    /// Releases controller 2's buttons in a saved state about to become a state file (a snapshot taken while the
+    /// Up+A trick was held): a build before replay version 7 loads it, and its `run_frame` never writes controller
+    /// 2, so a button held in the file would stay held there for the whole run.  This build sets both pads every
+    /// frame ([`ZCore::run_frame_pads`]), so playing on from the state is the same either way.
+    pub fn release_pad2(&mut self) {
+        self.state.input.joypad_mut(Player::Two).buttons = 0;
+    }
+
     /// The checks a decoded state must pass before a [`ZCore`] runs it: the fields that only ever
     /// hold one value, positions in range and indexes that can't leave their tables. A state that
     /// fails them would load a different machine, panic or never finish a frame.

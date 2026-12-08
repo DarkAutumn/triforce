@@ -282,7 +282,7 @@ impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
 mod tests {
     use super::*;
 
-    /// A RAM-only machine: a frame adds the buttons to $00 and counts in $01.
+    /// A RAM-only machine: a frame adds the buttons to $00 (controller 2's to $02) and counts in $01.
     #[derive(Clone)]
     struct Fake {
         ram: [u8; 0x800],
@@ -296,6 +296,10 @@ mod tests {
             self.ram[0] = self.ram[0].wrapping_add(buttons);
             self.ram[1] = self.ram[1].wrapping_add(1);
             self.rendered.push(render);
+        }
+        fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
+            self.ram[2] = self.ram[2].wrapping_add(buttons2);
+            self.run_frame(buttons, render);
         }
         fn ram(&self) -> &[u8; 0x800] {
             &self.ram
@@ -439,5 +443,29 @@ mod tests {
         assert!(nes.recorder().is_none());
         nes.restore(&start);
         assert!(nes.recorder().is_none());
+    }
+
+    /// Controller 2's frames are recorded as controller 1's are: a look-ahead that pressed it and was rolled back
+    /// leaves no INPUTS2 section; a real frame that presses it writes one.
+    #[test]
+    fn controller_2_is_recorded_and_rolled_back_with_the_look_ahead() {
+        let start = PoolState { inner: ([0; 0x800], [0; 0x2000]), origin: Some(Origin::PowerOn), mark: None };
+        let mut nes = PoolNes::new(fake(), None);
+        nes.set_recording(Some(Arc::new(RecordOptions::default())));
+        nes.restore(&start);
+        nes.run_frame(1, true);
+        let snap = nes.snapshot();
+        nes.run_frame_pads(0, 0x11, false);
+        nes.restore(&snap);
+        nes.run_frame(2, true);
+        let replay = recorded(nes.recorder().unwrap().clone());
+        assert_eq!((replay.inputs(), replay.uses_pad2()), (vec![1, 2], false));
+        assert_eq!(nes.inner().ram[2], 0);
+        nes.run_frame_pads(3, 0x11, true);
+        nes.run_frame(4, true);
+        let replay = recorded(nes.take_recorder().unwrap());
+        assert!(replay.uses_pad2());
+        assert_eq!((replay.inputs(), replay.inputs2()), (vec![1, 2, 3, 4], vec![0, 0, 0x11, 0]));
+        assert_eq!(nes.inner().ram[2], 0x11);
     }
 }

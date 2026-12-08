@@ -2,6 +2,7 @@
 and its hand-over (the same twice for a name and a delay), the name and the second quest, --invincible (hits put
 back, a killing hit undone), infinite counts, the ending's detection, the state key's file, the replays verifying."""
 
+import importlib.util
 from datetime import datetime
 
 import numpy as np
@@ -118,6 +119,28 @@ def test_up_a_on_controller_2_in_the_item_screen_goes_to_the_continue_screen():
     assert (player.buttons2, player.ram()[emu.GAME_MODE]) == (emu.UP_A, emu.CONTINUE_MODE)
     player.step(1)
     assert player.buttons2 == 0
+
+
+def test_the_up_a_demo_script_plays_the_corpus_file():
+    """``scripts/record_up_a_demo.py`` regenerates ``corpus/replays/v7-up-a-continue.tfreplay``: the same inputs on
+    both controllers and the same RAM and battery RAM at the end (META names the checkout that recorded it, so the
+    bytes differ)."""
+    require_rom()
+    spec = importlib.util.spec_from_file_location('record_up_a_demo', ROOT / 'scripts' / 'record_up_a_demo.py')
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+    data, steps = demo.record()
+    corpus = (ROOT / 'corpus' / 'replays' / 'v7-up-a-continue.tfreplay').read_bytes()
+    made, kept = _native.Replay(data), _native.Replay(corpus)
+    assert made.frames == kept.frames == steps['frames']
+    assert list(made.inputs()) == list(kept.inputs()) and list(made.inputs2()) == list(kept.inputs2())
+    ends = []
+    for replay_bytes in (data, corpus):
+        player = _native.ReplayPlayer(replay_bytes)
+        player.step(steps['frames'])
+        ends.append(bytes(player.ram()))
+    assert ends[0] == ends[1]
+    assert [k for k, b in enumerate(made.inputs2()) if b] == list(range(steps['up_a_from'], steps['up_a_until']))
 
 
 def test_a_reset_hands_over_the_same_game_for_the_same_name_and_delay(tmp_path):

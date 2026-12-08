@@ -700,7 +700,6 @@ fn controller_2_is_recorded_only_where_a_button_of_it_was_pressed() {
     v6[8] = 6;
     let old = Replay::parse(v6).unwrap();
     assert_eq!((old.version(), old.uses_pad2(), old.inputs(), old.inputs2()), (6, false, idle.inputs(), vec![0; 50]));
-    assert_eq!(old.bytes().len(), idle.bytes().len());
     // Pressed, the file grows by the section's table entry and its runs, nothing else.
     let runs: usize = replay.sections().filter(|s| s.0 == section::INPUTS2).map(|s| s.2).sum();
     assert_eq!(replay.bytes().len(), idle.bytes().len() + 32 + runs);
@@ -709,6 +708,16 @@ fn controller_2_is_recorded_only_where_a_button_of_it_was_pressed() {
     older[8] = 6;
     let error = Replay::parse(older).unwrap_err().to_string();
     assert!(error.contains("an INPUTS2 section in a version 6 replay (from version 7)"), "{error}");
+    // An INPUTS2 section is there only when it presses a button: one whose runs press nothing is damaged.
+    let mut idle2 = replay.bytes().to_vec();
+    let sections = usize::from(u16::from_le_bytes([idle2[18], idle2[19]]));
+    let entry = 48 + 32 * (sections - 1);
+    assert_eq!(u16::from_le_bytes([idle2[entry], idle2[entry + 1]]), section::INPUTS2);
+    let at = u64::from_le_bytes(idle2[entry + 16..entry + 24].try_into().unwrap()) as usize;
+    assert_eq!(idle2[at..], [0, 10, UP_A, 3, 0, 17, 0x80, 1, 0, 19]);
+    (idle2[at + 2], idle2[at + 6]) = (0, 0);
+    let error = Replay::parse(idle2).unwrap_err().to_string();
+    assert!(error.contains("an INPUTS2 section that presses no button"), "{error}");
 
     // A cut at the keyframe keeps what was pressed before it.
     let cut = Replay::parse(truncate(&replay, 0).unwrap()).unwrap();
@@ -726,6 +735,12 @@ fn controller_2_is_recorded_only_where_a_button_of_it_was_pressed() {
     let joined = Replay::parse(stitch(&idle_cut, &rest, &same).unwrap()).unwrap();
     assert_eq!(joined.runs2().collect::<Vec<_>>(), [(0, 30), (0x80, 1), (0, 19)]);
     assert!(!Replay::parse(stitch(&idle_cut, &quiet, &same).unwrap()).unwrap().uses_pad2());
+    // Held across the join (frames 15..25, cut at 20): the two halves' runs merge into one.
+    let across = |k: u32| if (15..25).contains(&k) { UP_A } else { 0 };
+    let first = Replay::parse(truncate(&with_pad2(50, &across, None, 9), 0).unwrap()).unwrap();
+    let second = with_pad2(30, &|k| across(k + 20), Some(20), 9);
+    let joined = Replay::parse(stitch(&first, &second, &same).unwrap()).unwrap();
+    assert_eq!(joined.runs2().collect::<Vec<_>>(), [(0, 15), (UP_A, 10), (0, 25)]);
     // A rewrite keeps controller 2 (playback needs it) over the frames it keeps.
     let watch = Replay::parse(rewrite(&replay, &Rewrite::watching()).unwrap()).unwrap();
     assert_eq!(watch.inputs2(), replay.inputs2());

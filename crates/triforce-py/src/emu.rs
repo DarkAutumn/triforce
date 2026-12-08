@@ -299,13 +299,16 @@ impl PyLiveGame {
     }
 
     /// The machine as it stands as a `TFZSTATE` file (with the session's flags), as `Game.load` and
-    /// `LiveGame.load` read it.
+    /// `LiveGame.load` read it.  Controller 2's buttons are released in it (`MachineState::release_pad2`: an older
+    /// build would hold them for good).
     fn state_file<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let g = self.inner.lock();
         if !g.loaded {
             return Err(PyRuntimeError::new_err("call load() or power_on() first"));
         }
-        let bytes = g.store.encode(&g.session.snapshot()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let mut snapshot = g.session.snapshot();
+        snapshot.machine.inner.release_pad2();
+        let bytes = g.store.encode(&snapshot).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(PyBytes::new(py, &bytes))
     }
 
