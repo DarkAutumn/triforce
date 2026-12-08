@@ -130,8 +130,10 @@ class Labels:
 
     def code_of(self, name):
         """[(address, length)] of a routine's instructions: what control flow reaches from its entry, or from a
-        hidden entry inside its label range (protos.py's graphs), within that range. Never the filler, data or
-        other code after it (a bank's last routine is followed by the reset stub and the vectors)."""
+        hidden entry inside its label range (protos.py's graphs), up to the next global code label (a tail call).
+        Never the filler, data or other code after it (a bank's last routine is followed by the reset stub and the
+        vectors). Code without a global label of its own that a branch or JMP reaches outside the label range (the
+        tail after another routine's RTS, a neighbour's RTS) is every reaching routine's: the C inlines it."""
         _, bank, addr, _, _ = self.get(name)
         first, last = self.label_range(name)
         space = bank if 0x8000 <= addr < 0xC000 else "F" if addr >= 0xC000 else "R"
@@ -139,19 +141,27 @@ class Labels:
         found = set()
         for r in prog.routines.values():
             if r.space == space and first <= r.entry <= last:
-                found.update(k[1] for k, n in r.nodes.items()
-                             if len(k) == 2 and k[0] == space and n.kind != "opaque" and first <= k[1] <= last)
+                found.update(k[1] for k, n in r.nodes.items() if len(k) == 2 and k[0] == space and n.kind != "opaque")
         return [(pc, oplen(prog.rom.byte(space, pc))) for pc in sorted(found)]
 
-    def range_of(self, name):
-        """(bank or 255, first, last) of a routine: its entry to the end of its last instruction (`code_of`; the
-        label's bytes when no instruction decodes)."""
+    def ranges_of(self, name):
+        """[[bank or 255, first, last], ...] of a routine: its entry to the end of its last instruction in its label
+        range (the label's bytes when no instruction decodes), then each run of its code outside that range
+        (`code_of`: shared tails)."""
         _, bank, addr, _, _ = self.get(name)
         first, last = self.label_range(name)
+        b = bank if 0x8000 <= addr < 0xC000 else 255
         code = self.code_of(name)
-        if code:
-            last = max(pc + n - 1 for pc, n in code)
-        return [bank if 0x8000 <= addr < 0xC000 else 255, first, last]
+        inside = [pc + n - 1 for pc, n in code if first <= pc <= last]
+        ranges = [[b, first, max(inside) if inside else last]]
+        for pc, n in code:
+            if first <= pc <= last:
+                continue
+            if len(ranges) > 1 and ranges[-1][2] + 1 == pc:
+                ranges[-1][2] = pc + n - 1
+            else:
+                ranges.append([b, pc, pc + n - 1])
+        return ranges
 
     def where(self, addr, bank):
         """`Label+offset` of an address, cheap labels as `Parent@Name`."""
@@ -388,8 +398,7 @@ def absorbed_ranges(labels, names, prg):
     whichever bank is mapped, whatever label the asm names (code in RAM or the fixed bank reaches $BFAC in any
     bank), so each bank holding the same bytes at the same addresses gets the range too."""
     out = []
-    for n in names:
-        bank, first, last = labels.range_of(n)
+    for bank, first, last in (r for n in names for r in labels.ranges_of(n)):
         banks = [bank]
         if bank != 255:
             at = lambda b: prg[b * 0x4000 + first - 0x8000:][:last - first + 1]
@@ -602,7 +611,7 @@ def main(argv=None):
             "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
                          "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
                          "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
-            "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined) + own],
+            "translated": [r for n in sorted(translated) + sorted(inlined) + own for r in labels.ranges_of(n)],
             "absorbed": absorbed_ranges(labels, absorbed, prg),
             "anchor": labels.get(ANCHOR)[2],
         }

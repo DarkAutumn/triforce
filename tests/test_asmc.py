@@ -133,8 +133,27 @@ def test_a_routines_instructions_are_what_control_flow_reaches():
               ("Obj_DecreaseOrbitAngle", "Dodongo_Draw_Return", "World_UpdateHeartsAndRupees", "Walker_Move")}
     assert counts == {"Obj_DecreaseOrbitAngle": 10, "Dodongo_Draw_Return": 1, "World_UpdateHeartsAndRupees": 4,
                       "Walker_Move": 85}
-    assert labels.range_of("Obj_DecreaseOrbitAngle") == [4, 0xB459, 0xB46E]
-    assert labels.range_of("Dodongo_Draw_Return")[1:] == [0x9B00, 0x9B00]
+    assert labels.ranges_of("Obj_DecreaseOrbitAngle") == [[4, 0xB459, 0xB46E]]
+    assert labels.ranges_of("Dodongo_Draw_Return") == [[4, 0x9B00, 0x9B00]]
+
+
+def test_code_without_a_label_of_its_own_belongs_to_every_routine_that_reaches_it():
+    """Dec 7: ranges cut at the next global label made code reached past it nobody's, and a branch into it was
+    recorded as a call. AsmC5: Link_ModifyDirOnGridLine branches (`BNE :++`) to the code after Link_SetInputDir's
+    RTS ($B3AF) and back to its neighbour's RTS ($B38C): `C returns, the game calls $B3AF`, 15,528 calls. AsmC4a:
+    Wanderer_MoveAndTurn's `BEQ :+` jumps past the lone RTS labelled Wanderer_Return ($80A3) to the rest of its body
+    ($80A4): `C returns, the game calls $80A4` in every wanderer. That code is each reaching routine's (the C
+    inlines it); a routine that never reaches it keeps its own range."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    assert labels.ranges_of("Link_ModifyDirOnGridLine") == [[5, 0xB38D, 0xB3A8], [5, 0xB38C, 0xB38C],
+                                                            [5, 0xB3AF, 0xB3F3]]
+    assert labels.ranges_of("Link_SetInputDir") == [[5, 0xB3AB, 0xB3AE]]
+    assert {0xB38C, 0xB3AF, 0xB3F3} <= {pc for pc, _ in prove.instructions(labels, "Link_ModifyDirOnGridLine", prg)}
+    move, ret = labels.ranges_of("Wanderer_MoveAndTurn"), labels.ranges_of("Wanderer_Return")
+    assert move[0][1:] == [0x8094, 0x80A2] and any(f <= 0x80A4 <= l for _, f, l in move[1:]), move
+    assert ret == [[4, 0x80A3, 0x80A3]], ret
 
 
 def test_a_run_judges_the_inlined_labels_of_its_own_files():
