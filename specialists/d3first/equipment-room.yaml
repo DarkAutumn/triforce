@@ -9,3 +9,14 @@ start_states: ['1_7f*_[0-9]', '3_0f*_[0-9]', '4_60*_[0-9]', '5_04*_[0-9]', '5_07
                '6_08*_[0-9]', '8_2f*_[0-9]', '9_60*_[0-9]', '9_70*_[0-9]', '9_75*_[0-9]', '9_4f*_[0-9]', '9_67*_[0-9]',
                '9_77*_[0-9]']
 clips: false                             # the owner, Nov 25: no clipping in the equipment rooms (the one exception)
+# A stall is a failure (2.0.4.0, the cellar stall, ~/zelda/research/cellar-stall.md §7, accepted by the owner Dec 8):
+# 2.0.3.0's teacher paced the cellars' bottom walkway after the item, and a stall there ended as a 600-step no-damage
+# cut, bootstrapped with the critic's value (about 15), instead of failing. In 2.0.3.0's games every 3x0f cave and
+# 9x75 cave visit that reached 100 quiet steps was a back-and-forth one; 2.0.2.0's 11,237 successful equipment-room
+# visits peaked at 85.
+endings: {no-damage: hard-failure, max-steps: hard-failure}
+no_damage_steps: 150
+# Pacing under a Keese costs from the first wasted frame (§7 2-3): with the exit the objective, the Keese neither make
+# the cellar threatened for `penalty-aimless` nor pay a hit, and the aimless charge is 0.006 a wasted frame (-0.23/s
+# net of the walking reward's discount refund).
+reward: {aimless_penalty: 0.006, cellar_keese: true}

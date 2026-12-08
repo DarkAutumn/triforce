@@ -666,3 +666,44 @@ fn a_bomb_budget_counts_each_visit_afresh() {
     w.gc.objectives(Some(&c), &d);
     assert_eq!(spent(&w, &d), Some((1, 0)), "back in from S: a new visit, the cap whole");
 }
+
+/// 2.0.4.0 (W6, `GameCompletion::set_keep_fairy`): while the damage-free streak stands at 15, a FIGHT aims past the
+/// monsters that never drop (a Keese, a Gel, a Like-Like, an Armos) while one that can drop the fairy is left: 1:0x53's
+/// Stalfos fight with a Blue Keese written into one slot. At 14, or with the switch off, every monster is aimed at; a
+/// room of Keese alone (3:0x4a) still aims at them, there being nothing else to make the 16th.
+#[test]
+fn the_16th_kill_aims_past_the_monsters_that_never_drop() {
+    use std::collections::BTreeSet;
+    let aimed = |state: &str, keese_slot: Option<u16>, streak: u8, keep: bool| {
+        let core = open_core()?;
+        let map = map();
+        let mut s = Session::new(Counted(core, 0), map.clone());
+        s.load(&load_named_state(state), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+        for _ in 0..30 {
+            s.act(Action::parse("WAIT 8").unwrap()).unwrap();
+        }
+        if let Some(slot) = keese_slot {
+            zelda::Nes::poke(s.nes_mut(), OBJ_TYPE + slot, 0x1B);
+        }
+        s.apply_ram(&[(Var::KillStreak, streak)]);
+        let st = s.state().clone();
+        let mut gc = GameCompletion::new(map.clone(), ROUTE, None).unwrap();
+        gc.set_keep_fairy(keep);
+        let o = gc.objectives(None, &st);
+        assert_eq!(o.kind, ObjectiveKind::Fight, "{state}");
+        let kinds: BTreeSet<u8> = o
+            .labels
+            .iter()
+            .filter_map(|(_, r)| match *r {
+                Role::Monster { kind, .. } => Some(kind),
+                _ => None,
+            })
+            .collect();
+        Some(kinds)
+    };
+    let Some(kept) = aimed("d3first_1_53s_0", Some(1), 15, true) else { return };
+    assert_eq!(kept, BTreeSet::from([0x2A]), "the Stalfos alone");
+    assert_eq!(aimed("d3first_1_53s_0", Some(1), 14, true), Some(BTreeSet::from([0x1B, 0x2A])), "not the 16th");
+    assert_eq!(aimed("d3first_1_53s_0", Some(1), 15, false), Some(BTreeSet::from([0x1B, 0x2A])), "switch off");
+    assert_eq!(aimed("d3first_3_4ae_0", None, 15, true), Some(BTreeSet::from([0x1B])), "Keese alone");
+}

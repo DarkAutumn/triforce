@@ -1185,6 +1185,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut gc = GameCompletion::new(self.session.game_map().clone(), &self.route, self.route_step)
             .map_err(|e| EnvError::Config(crate::ConfigError(e)))?;
         gc.set_clips(self.config.clips.enabled);
+        gc.set_keep_fairy(self.config.reward.keep_fairy);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
@@ -1219,7 +1220,13 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             .reset(&LingerState::of(state, &attached.objective), || {
                 linger_wavefront(state, &attached.objective, attached.wavefront.clone())
             });
-        let at = AimlessState::of(state, &attached.objective, pulled(&self.config.reward, &attached.objective, state));
+        let reward = &self.config.reward;
+        let at = AimlessState::of_cellar(
+            state,
+            &attached.objective,
+            pulled(reward, &attached.objective, state),
+            reward.cellar_keese,
+        );
         self.aimless.reset(&at, || linger_wavefront(state, &attached.objective, None));
         self.aimless_at = Some(at);
         self.episode_aimless = AimlessSummary::default();
@@ -1390,7 +1397,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // The aimless score (round 38) follows real steps only: a simulated one is undone by `load`.
         let mut aimless = AimlessDecision::default();
         if !sim {
-            let at = AimlessState::of(&state, &curr.objective, pulled(&self.config.reward, &curr.objective, &state));
+            let reward = &self.config.reward;
+            let pull = pulled(reward, &curr.objective, &state);
+            let at = AimlessState::of_cellar(&state, &curr.objective, pull, reward.cellar_keese);
             if let Some(prev_at) = self.aimless_at.replace(at) {
                 let at = self.aimless_at.as_ref().expect("just set");
                 aimless = self.aimless.update(&prev_at, at, &AimlessStep::of(&change), false, || {

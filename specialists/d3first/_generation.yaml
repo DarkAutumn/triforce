@@ -8,6 +8,10 @@ obs:
   # entity_shooter and entity_wizzrobe (schema 11, docs/observation-2.0.2.0.md) are always filled: no switch.
 reward:
   aimless_penalty: 0.002    # the lead's default (round40.md "What came after the report"); the owner may change it
+  # 2.0.4.0 (W6, the 16th-kill fairy): at a damage-free streak of 15 a FIGHT aims past the monsters that never drop,
+  # such a kill or a double kill pays no hit, and taking a fairy pays like a heal. 2.0.3.0's 1000 fresh games threw
+  # the fairy away about 2-3 times a game (docs/retrospectives/2.0.4.md).
+  keep_fairy: true
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:

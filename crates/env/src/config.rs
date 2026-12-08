@@ -394,6 +394,20 @@ pub struct RewardConfig {
     /// Hearts priced by what they are worth to the run (`env::heart_value`, round 25); all off by default.
     #[serde(default)]
     pub heart_value: HeartValueConfig,
+    /// 2.0.4.0 (W6, "Keep the 16th-kill fairy"; C53, C57, C58): while the next kill is the 16th of the damage-free
+    /// streak (`$627` at 15, the observation's `fairy_next`), a kill that throws the fairy away (a monster that
+    /// never drops: a Keese, a Gel, a Like-Like, an Armos, a slot-1 Stalfos or Gibdo; or two kills in one step) is no
+    /// target of a FIGHT while another monster could make the 16th (`zelda::objectives`), and pays no hit reward
+    /// (`env::critic`); taking the fairy the 16th kill drops pays `reward-gained-fairy` once, as a heart heal pays.
+    /// Off by default (absent from the JSON).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub keep_fairy: bool,
+    /// 2.0.4.0 (W3, the cellar stall: `~/zelda/research/cellar-stall.md` §7): in an underworld cellar whose objective
+    /// is the exit (the item taken, or a tunnel), the Keese neither make the room threatened for `penalty-aimless`
+    /// (`zelda::aimless::AimlessState::of_cellar`) nor pay for a hit (`reward-hit`, the beam terms). Off by default
+    /// (absent from the JSON).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub cellar_keese: bool,
 }
 
 impl Default for RewardConfig {
@@ -424,6 +438,8 @@ impl Default for RewardConfig {
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
             heart_value: HeartValueConfig::default(),
+            keep_fairy: false,
+            cellar_keese: false,
         }
     }
 }

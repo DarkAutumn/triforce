@@ -1145,6 +1145,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             None => self.cheats.begin(&mut self.session, &gc),
         };
         gc.set_clips(self.clips_in(state.full_location()));
+        gc.set_keep_fairy(self.keep_fairy_in(state.full_location()));
         self.clips_allowed = self.route.clips;
         self.pending_clips = None;
         self.clips_flipped = false;
@@ -1231,11 +1232,14 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let prev_objective = self.objective.take().expect("run started");
         let route_step = self.objectives.as_ref().and_then(GameCompletion::step);
         let entered = state.full_location() != change.previous.full_location();
-        // A new room: the path search follows its family's `clips:` switch from the objective on.
-        let clips = entered.then(|| self.clips_in(state.full_location()));
+        // A new room: the path search follows its family's `clips:` switch from the objective on, the fight's targets
+        // its `reward.keep_fairy`.
+        let here = state.full_location();
+        let switches = entered.then(|| (self.clips_in(here), self.keep_fairy_in(here)));
         let gc = self.objectives.as_mut().expect("run started");
-        if let Some(clips) = clips {
+        if let Some((clips, keep_fairy)) = switches {
             gc.set_clips(clips);
+            gc.set_keep_fairy(keep_fairy);
         }
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let mut flip = self.pending_clips.take().filter(|&on| on != self.clips_allowed);
@@ -1516,15 +1520,24 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.builder.rupee_reserve = rupees;
     }
 
-    /// The `clips:` switch of the family `location` is tagged with in the route's game.yaml rooms (false for an
-    /// untagged room or a family that doesn't load: the acting specialist's errors are reported where it is chosen).
-    fn clips_in(&self, location: MapLocation) -> bool {
+    /// The config of the family `location` is tagged with in the route's game.yaml rooms (None for an untagged room or
+    /// a family that doesn't load: the acting specialist's errors are reported where it is chosen).
+    fn room_config(&self, location: MapLocation) -> Option<Arc<SpecialistConfig>> {
         self.session
             .game_map()
             .get(location)
             .and_then(|room| room.specialist.clone())
             .and_then(|name| self.config_for(&name).ok())
-            .is_some_and(|config| config.clips.enabled)
+    }
+
+    /// The `clips:` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn clips_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.clips.enabled)
+    }
+
+    /// The `reward.keep_fairy` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn keep_fairy_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.reward.keep_fairy)
     }
 
     /// The aimless score's view of `state` (`zelda::aimless`): the acting family's shaping says which dropped items

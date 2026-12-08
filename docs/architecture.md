@@ -1146,6 +1146,10 @@ but where every monster is a Wallmaster in its wall they are the spots that brin
 `object_rules::wallmaster_lure_tiles`: Link's tiles against the four walls outside the corners), because a hidden
 hand's RAM position is a spawn spot the game never uses, in the middle of the room, and none comes out while Link
 stands there.
+With the acting family's `reward.keep_fairy` (2.0.4.0, W6; `GameCompletion::set_keep_fairy`, a chain sets it per
+room) and the damage-free streak at 15 (`$627`, the next kill is the 16th: the fairy's), the targets leave out the
+monsters that never drop (`drops::no_drop_type`: a Keese, a Gel, a Like-Like, an Armos) while one that can drop the
+fairy is left; a room of them alone still aims at them.
 
 `game.yaml` and `routes.yaml` are validated strictly: unknown keys, YAML 1.1 booleans such as `yes`, unquoted hex
 ids and route steps whose exit isn't an exit of the room are load errors. Dungeon exits follow one convention,
@@ -1631,6 +1635,21 @@ so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: u
 stays two squares inside its wall, out of the sword's reach, and the room can't be cleared).
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
+`reward.keep_fairy` (2.0.4.0, W6; on in every d3first task through `_generation.yaml`; default false): at a
+damage-free streak of 15 a kill that throws the fairy away (a type that never drops, or two or more kills in the step)
+pays no hit term (`reward-hit`, `reward-beam-hit`, `reward-beam-distance`, `reward-beam-kill`: withheld, no penalty,
+no miss), and taking a fairy (seen, not predicted) pays `reward-gained-fairy` once, what a heart heal pays at the
+step's start (`REWARD_SMALL` at full health); its healing goes on paying `reward-gained-health`. The fight's targets
+follow it (above). `reward.cellar_keese` (2.0.4.0, W3, the cellar stall, `~/zelda/research/cellar-stall.md`; on in
+`equipment-room@d3first` with `aimless_penalty` 0.006, `no_damage_steps` 150 and both cuts hard failures; default
+false): in an underworld cellar whose objective is the way out (`aimless::cellar_exit`: the item taken, or a tunnel)
+a Keese pays no hit term (nor `reward-beam-timed`), and no Keese makes the decision uncalm for `penalty-aimless`
+(`AimlessState::of_cellar`; training envs only, the chains' aimless records keep `AimlessState::of`).
+The Wallmaster shaping (`critique_wallmaster`; 2.0.4.0, T2, C93): `penalty-fighting-wallmaster` /
+`penalty-moved-onto-wallmaster` (`REWARD_TINY`) for a step that ends where a hand would come out
+(`object_rules::wallmaster_lets_one_out`: exactly flush, not in a corner square) while a hand waits in its wall and
+the shared 96-frame timer (`$29`) has run out, `reward-moved-off-wallmaster` for a MOVE off such a spot; Link's tile
+the objective's is exempt. `penalty-lost-beams` (2.0.4.0, W7) is paid when a hit takes away `GameView::holds_beams`.
 `reward.drops_first` (round 25, boss-manhandla; default false): once the objective is no fight, the wanted drops
 (bombs below Link's bomb maximum, a heart or fairy below max health; `objective::wanted_drop`) replace the
 objective's PBRS and `target` destinations until they are taken or gone, so Link takes them before the treasure and

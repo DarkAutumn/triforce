@@ -352,7 +352,16 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert config.name == family
         assert config.obs.threat and config.obs.chase and 'shooter' not in config.to_dict()['obs'], family
-        assert config.reward.aimless_penalty == 0.002 and config.reward.chase_penalty == 0, family
+        # 2.0.4.0: the cellars charge 0.006 (cellar-stall.md §7) and their Keese pay nothing once the exit is the
+        # objective; every generation task keeps the 16th-kill fairy (W6).
+        aimless = 0.006 if family == 'equipment-room' else 0.002
+        assert config.reward.aimless_penalty == aimless and config.reward.chase_penalty == 0, family
+        assert config.to_dict()['reward'].get('keep_fairy') is True, family
+        assert bool(config.to_dict()['reward'].get('cellar_keese')) == (family == 'equipment-room'), family
+        if family == 'equipment-room':      # a stall is a failure (cellar-stall.md §7)
+            task = config.to_dict()
+            assert task['no_damage_steps'] == 150, task.get('no_damage_steps')
+            assert task['endings'] == {'no-damage': 'hard-failure', 'max-steps': 'hard-failure'}, task['endings']
         assert config.to_dict()['reward'].get('exposed_attack_penalty', 0) == (0.1 if family in exposed else 0), family
         assert config.warm_start is None, family
         assert list(config.state_routes) == ['d3first'], family

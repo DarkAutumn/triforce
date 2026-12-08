@@ -3767,3 +3767,35 @@ fn no_arrow_among_8_4cs_pols_voices() {
     assert!(env.mask_rules().contains(&(ActionKind::Arrow, "arrows-off")), "{:?}", env.mask_rules());
     assert_eq!((state(&env).rupees(), env.cheats.granted(CheatItem::Rupees)), (50, 0));
 }
+
+/// 2.0.4.0 (W3, the cellar stall: `~/zelda/research/cellar-stall.md` §7): in 9:0x75's tunnel cellar (the exit the
+/// objective from the entry) Link waiting under the Blue Keese is charged `penalty-aimless` only with
+/// `reward.cellar_keese`: without it the Keese make every decision uncalm and the wait is free.
+#[test]
+fn cellar_keese_leave_waiting_under_them_charged() {
+    let Some(nes) = open_core() else { return };
+    let keese = |s: &GameView| s.enemies.iter().filter(|e| e.id == enemy::BLUE_KEESE && !e.is_dying()).count();
+    let mut charged = Vec::new();
+    let mut nes = Some(nes);
+    for on in [false, true] {
+        let mut env = make_env(nes.take().unwrap(), "equipment-room", Some("9_75cave_0"), |c| {
+            c.reward.aimless_penalty = 0.006;
+            c.reward.cellar_keese = on;
+        });
+        env.reset(Some(0), None).unwrap();
+        assert!(zelda::aimless::cellar_exit(state(&env), objective(&env)), "a tunnel: the exit from the entry");
+        let mut paid = 0.0;
+        for _ in 0..40 {
+            let r = act(&mut env, "WAIT 8");
+            assert!(keese(state(&env)) > 0, "the Keese fly throughout");
+            paid += term(&r.info, "penalty-aimless").unwrap_or(0.0);
+            if r.terminated || r.truncated {
+                break;
+            }
+        }
+        charged.push(paid);
+        nes = Some(release(env));
+    }
+    assert_eq!(charged[0], 0.0, "Keese in the room: never calm");
+    assert!(charged[1] < -0.5, "waiting under the Keese charged: {charged:?}");
+}

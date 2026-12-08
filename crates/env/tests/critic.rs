@@ -2368,3 +2368,118 @@ fn a_truncation_named_a_failure_ends_as_one() {
     }
     assert!(wait_scored(&config, None, 1).ending.is_none(), "before the budget nothing ends");
 }
+
+/// 2.0.4.0 (W7): `penalty-lost-beams` follows `GameView::holds_beams` (the NES's own test, asm:SwordShot_Make: every
+/// container full but the last, the last at least half full). `health()` already rounds a last heart at least half
+/// full up to a full one, so the two agree but where the hearts byte reads every container filled (`$23`: the low
+/// nibble past the last, a value the health view clamps to full): that holds no beams to lose.
+#[test]
+fn lost_beams_follow_holds_beams() {
+    let full = Ram::new();
+    let half = full.with(Var::PartialHearts, 0x80);
+    let below = full.with(Var::PartialHearts, 0x7F);
+    assert!(half.view().holds_beams() && !below.view().holds_beams());
+    let r = critique(&mut critic(), &step(&half, &below, "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health", "penalty-lost-beams"], "from half full: lost");
+    let r = critique(&mut critic(), &step(&below, &below.with(Var::PartialHearts, 0), "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health"], "nothing left to lose");
+    let clamped = full.with(Var::HeartsAndContainers, 0x23).with(Var::PartialHearts, 0);
+    assert!(clamped.view().is_health_full() && !clamped.view().holds_beams());
+    let hurt = clamped.with(Var::HeartsAndContainers, 0x21).with(Var::PartialHearts, 0x80);
+    let r = critique(&mut critic(), &step(&clamped, &hurt, "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health"], "full by the health view, but no beams held");
+}
+
+/// 2.0.4.0 (T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`): the Wallmaster shaping charges only the exact
+/// pixels a hand comes out at (X $20/$D0 or Y $5D/$BD, outside the corner squares) while a hand waits in the wall and
+/// the shared 96-frame timer has run out; half a square off, a corner, the timer running or no hand waiting cost none.
+#[test]
+fn wallmaster_shaping_by_the_exact_flush() {
+    let mut base = Ram::new();
+    base.enemy(5, enemy::WALLMASTER, 200, 100);
+    let center = base.link(0x60, 0x8D);
+    let obj = objective(&[EAST]);
+    let onto = |to: &Ram| names(&critique_with(&mut critic(), &step(&center, to, "MOVE W 16"), &obj, None, 0));
+    for (x, y) in [(0x20, 0x8D), (0xD0, 0x6D), (0x60, 0x5D), (0x30, 0xBD), (0xC0, 0x5D)] {
+        assert_eq!(onto(&base.link(x, y)), ["penalty-moved-onto-wallmaster"], "flush ({x:#x}, {y:#x})");
+    }
+    for (x, y) in [(0x28, 0x8D), (0xC8, 0x8D), (0x60, 0x65), (0x60, 0xB5), (0x20, 0x5D), (0x20, 0x65), (0x28, 0x5D)] {
+        assert!(onto(&base.link(x, y)).is_empty(), "off the line or in a corner ({x:#x}, {y:#x})");
+    }
+    let mut timer = base.link(0x20, 0x8D);
+    timer.0[0x29] = 0x30;
+    assert!(onto(&timer).is_empty(), "the shared timer runs: no hand can come");
+    let mut out = base.link(0x20, 0x8D);
+    out.0[tables::OBJ_STATUS.0 + 5] = 1;
+    assert!(onto(&out).is_empty(), "no hand waits in the wall");
+}
+
+/// 2.0.4.0 (W6): with `keep_fairy`, at a damage-free streak of 15 a kill that throws the fairy away (a type that never
+/// drops, or two kills in the step) pays no hit (and is no miss); a kill that can drop it pays as before; taking a
+/// fairy pays `reward-gained-fairy` once, as a heal (REWARD_SMALL at full health).
+#[test]
+fn keep_fairy_withholds_the_kills_that_throw_it_away() {
+    let mut room = Ram::new();
+    room.enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::STALFOS, 140, 100).enemy(6, enemy::STALFOS, 60, 100);
+    let at15 = room.with(Var::KillStreak, 15);
+    let keep = || {
+        let mut c = critic();
+        c.keep_fairy = true;
+        c
+    };
+    let paid = |c: &mut GameplayCritic, from: &Ram, kills: &[(u8, i32)]| {
+        names(&critique(c, &hits(step(from, from, "SWORD N"), kills))).contains(&"reward-hit")
+    };
+    assert!(!paid(&mut keep(), &at15, &[(3, 1)]), "a Keese as the 16th");
+    assert!(names(&critique(&mut keep(), &hits(step(&at15, &at15, "SWORD N"), &[(3, 1)]))).is_empty(), "no miss");
+    assert!(!paid(&mut keep(), &at15, &[(4, 1), (6, 1)]), "a double kill");
+    assert!(paid(&mut keep(), &at15, &[(4, 1)]), "a Stalfos can drop the fairy");
+    assert!(paid(&mut keep(), &at15, &[(3, 0)]), "a hit that doesn't kill");
+    assert!(paid(&mut keep(), &room.with(Var::KillStreak, 14), &[(3, 1)]), "not the 16th");
+    assert!(paid(&mut critic(), &at15, &[(3, 1)]), "switch off");
+    let mut pickup = step(&room, &room, "MOVE N 8");
+    pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
+    assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), REWARD_SMALL));
+    assert!(!names(&critique(&mut critic(), &pickup)).contains(&"reward-gained-fairy"), "switch off");
+    let hurt = room.with(Var::HeartsAndContainers, 0x20);
+    let mut pickup = step(&hurt, &hurt, "MOVE N 8");
+    pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
+    let heal = REWARD_SMALL + REWARD_MEDIUM * (2.0 / 3.0);
+    assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), heal));
+    pickup.items_gained = pickup.observed.items_gained.clone();
+    pickup.observed.items_gained.clear();
+    let r = critique(&mut keep(), &pickup);
+    assert!(!names(&r).contains(&"reward-gained-fairy"), "a predicted pickup pays nothing");
+}
+
+/// 2.0.4.0 (W3, the cellar stall): with `cellar_keese`, a Keese hit in a cellar whose objective is the way out pays
+/// nothing; while the item is the objective (TREASURE), outside a cellar, or with the switch off it pays as before.
+#[test]
+fn cellar_keese_pay_nothing_once_the_exit_is_the_objective() {
+    let mut cellar = Ram::new();
+    cellar.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::STALFOS, 140, 100);
+    let mut c = critic();
+    c.cellar_keese = true;
+    let exit = objective(&[EAST]);
+    let treasure = Objective { kind: ObjectiveKind::Treasure, ..objective(&[EAST]) };
+    let pay = |from: &Ram, obj: &Objective, slot: u8, critic: &mut GameplayCritic| {
+        let r = critique_with(critic, &hits(step(from, from, "SWORD N"), &[(slot, 1)]), obj, None, 0);
+        names(&r).contains(&"reward-hit")
+    };
+    assert!(!pay(&cellar, &exit, 3, &mut c), "a Keese with the exit the objective");
+    assert!(pay(&cellar, &treasure, 3, &mut c), "the item still to take");
+    assert!(pay(&cellar, &exit, 4, &mut c), "not a Keese");
+    assert!(pay(&cellar.with(Var::Mode, 5), &exit, 3, &mut c), "not a cellar");
+    assert!(pay(&cellar, &exit, 3, &mut critic()), "switch off");
+    // The aimless score's calm test: the Keese make the cellar threatened only without the switch.
+    let state = cellar.view();
+    let mut empty = Ram::new();
+    empty.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100);
+    let keese_only = empty.view();
+    let goal = Objective { pbrs_targets: [Target::Tile((4, 10))].into_iter().collect(), ..objective(&[EAST]) };
+    assert!(!zelda::aimless::AimlessState::of(&keese_only, &goal, false).quiet);
+    assert!(zelda::aimless::AimlessState::of_cellar(&keese_only, &goal, false, true).quiet);
+    assert!(!zelda::aimless::AimlessState::of_cellar(&state, &goal, false, true).quiet, "a Stalfos still threatens");
+    let item = Objective { kind: ObjectiveKind::Treasure, ..goal.clone() };
+    assert!(!zelda::aimless::AimlessState::of_cellar(&keese_only, &item, false, true).quiet, "item still to take");
+}

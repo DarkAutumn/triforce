@@ -728,6 +728,8 @@ pub struct GameCompletion {
     clips: bool,
     /// The run-time clips switch (round 22; default on).
     clips_allowed: bool,
+    /// The acting specialist's `reward.keep_fairy` ([`GameCompletion::set_keep_fairy`]; default off).
+    keep_fairy: bool,
     /// The way the route follows through its stretches (true: the clip way). It is the switch's, but for one case:
     /// turned on while Link is on a plain-way step, the plain way holds until the stretch's rejoin (round 22).
     way: bool,
@@ -810,6 +812,7 @@ impl GameCompletion {
             missed: None,
             rafts_open: false,
             clips: false,
+            keep_fairy: false,
             clips_allowed: true,
             way: start.and_then(|s| s.way).is_none_or(Way::clips),
             entry: start.map(|s| s.entry.clone()),
@@ -822,6 +825,12 @@ impl GameCompletion {
     /// Whether the acting specialist has clips on (its `clips:` switch; a chain sets it per room).
     pub fn set_clips(&mut self, clips: bool) {
         self.clips = clips;
+    }
+
+    /// The acting specialist's `reward.keep_fairy` (2.0.4.0, W6; a chain sets it per room): while the damage-free
+    /// streak stands at 15, a FIGHT aims only at the monsters whose death can drop the fairy, while one is left.
+    pub fn set_keep_fairy(&mut self, keep: bool) {
+        self.keep_fairy = keep;
     }
 
     /// The run-time clips switch (round 22). From the next [`GameCompletion::objectives`] on, the path search and the
@@ -2289,9 +2298,17 @@ impl GameCompletion {
             } else if state.has_active_enemies() {
                 // A Patra's body takes no hit while a child lives (round 29): the children first.
                 let children = patra_children(state);
+                let fighting = |e: &&crate::game::Enemy| !(children && is_patra(e.id));
+                // 2.0.4.0 (W6, `set_keep_fairy`): while the next kill is the streak's 16th, a monster that never
+                // drops would throw the fairy away; it is no target while another one can make the 16th.
+                let drops = |e: &&crate::game::Enemy| !crate::drops::no_drop_type(e.id);
+                let spare = self.keep_fairy
+                    && state.kill_streak() == 15
+                    && state.active_enemies().filter(fighting).any(|e| drops(&e));
                 state
                     .active_enemies()
-                    .filter(|e| !(children && is_patra(e.id)))
+                    .filter(fighting)
+                    .filter(|e| !spare || drops(e))
                     .flat_map(|e| aims(e.link_overlap_tiles(), monster(e)))
                     .collect()
             } else if state.enemies.iter().all(|e| e.id == enemy::WALLMASTER) {

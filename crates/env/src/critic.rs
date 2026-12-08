@@ -11,9 +11,7 @@ use crate::rewards::{
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use std::collections::{HashMap, HashSet};
-use zelda::enums::{
-    ActionKind, AnimationKind, AnimationState, Direction, MapLocation, SwordKind, Tile, enemy,
-};
+use zelda::enums::{ActionKind, AnimationKind, AnimationState, Direction, MapLocation, enemy};
 use zelda::game::GameView;
 use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, exit_is_correct};
 use zelda::room::{Target, Wavefront};
@@ -68,6 +66,10 @@ const MANHANDLA_BASE_SLOT: u8 = 5;
 /// The change document names this room alone; the route's `bomb_rules: {min_enemies}` also lists the Breakfast Room
 /// 4x32, so it can't stand for "4x31" here.
 const NO_KEESE_BOMB_PAY: MapLocation = MapLocation::new(4, 0x31, false);
+
+/// The Wallmasters' shared timer (ObjTimer[1], `$29`): set to `$60` (96 frames) as a hand comes out, and none comes
+/// while it runs (asm:Wallmaster_Update; the observation's `wallmaster_cooldown`).
+const WALLMASTER_TIMER: u16 = 0x29;
 
 fn is_keese(id: u8) -> bool {
     matches!(id, enemy::BLUE_KEESE | enemy::RED_KEESE | enemy::BLACK_KEESE)
@@ -295,6 +297,13 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
+    /// `reward.keep_fairy` (2.0.4.0, W6): a kill that throws the 16th-kill fairy away pays no hit reward
+    /// ([`GameplayCritic::withheld`]), and taking a fairy pays `reward-gained-fairy`
+    /// ([`GameplayCritic::critique_fairy`]).
+    pub keep_fairy: bool,
+    /// `reward.cellar_keese` (2.0.4.0, W3): a Keese in a cellar whose objective is the way out pays no hit reward
+    /// ([`GameplayCritic::withheld`]).
+    pub cellar_keese: bool,
     correct_locations: HashSet<MapLocation>,
     /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
     correct_loops: HashSet<(MapLocation, u8)>,
@@ -332,6 +341,8 @@ impl GameplayCritic {
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
+            keep_fairy: false,
+            cellar_keese: false,
             correct_locations: HashSet::new(),
             correct_loops: HashSet::new(),
             room_combat_counts: HashMap::new(),
@@ -369,6 +380,8 @@ impl GameplayCritic {
         critic.bomb_catch_min = config.reward.bomb_catch_min;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
+        critic.keep_fairy = config.reward.keep_fairy;
+        critic.cellar_keese = config.reward.cellar_keese;
         Ok(critic)
     }
 
@@ -448,6 +461,7 @@ impl GameplayCritic {
             ));
         }
         self.critique_health_change(c, rewards);
+        self.critique_fairy(c, rewards);
         // Round 38: a Bubble's touch costs no health but blocks the sword for 151-160 frames (asm:Bubble_Update) and
         // shoves Link; one payment a touch (the block timer's rise: a second touch while blocked restarts it, and
         // pays again), flat, whatever the hearts.
@@ -582,12 +596,34 @@ impl GameplayCritic {
             let half_hearts = change.health_lost * 2.0;
             let penalty = (REWARD_SMALL * half_hearts).min(REWARD_MAXIMUM);
             rewards.add(Outcome::penalty("penalty-lost-health", -penalty));
-            if prev.is_health_full() && !curr.is_health_full() && curr.sword() != SwordKind::None {
+            // 2.0.4.0 (W7): the beams are lost when the hit takes away what a shot needs (`GameView::holds_beams`:
+            // the last heart at least half full), not on any hit from exact full health.
+            if prev.holds_beams() && !curr.holds_beams() {
                 rewards.add(Outcome::penalty("penalty-lost-beams", -REWARD_SMALL));
             }
         }
     }
 
+    /// `reward-gained-fairy` (2.0.4.0, W6, `reward.keep_fairy`): taking a fairy pays once, on the step Link takes it
+    /// (seen, not predicted), what a heart heal pays (`reward-gained-health`'s value at the step's start: more the
+    /// more hurt Link is, `REWARD_SMALL` at full health, where the fairy heals nothing and paid nothing before). Its
+    /// healing goes on paying `reward-gained-health` as it comes.
+    fn critique_fairy(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        let change = c.change;
+        if !self.keep_fairy || !change.observed.items_gained.contains(&zelda::enums::item::FAIRY) {
+            return;
+        }
+        let prev = &change.previous;
+        let urgency = 1.0 - prev.health() / prev.max_health() as f64;
+        rewards.add(Outcome::reward("reward-gained-fairy", REWARD_SMALL + REWARD_MEDIUM * urgency));
+    }
+
+    /// The Wallmaster shaping (2.0.4.0, T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`): a hand comes out only
+    /// while Link stands exactly flush with a wall outside the corner squares
+    /// ([`zelda::object_rules::wallmaster_lets_one_out`]), a hand waits in the wall (state 0) and the hands' shared
+    /// timer ([`WALLMASTER_TIMER`], 96 frames after each) has run out. Ending a step there is charged (standing or
+    /// fighting, or moving onto it), stepping off it pays back, unless Link's tile is the objective's. Half a square
+    /// off the wall, in a corner, or with the timer running is safe and charged nothing.
     fn critique_wallmaster(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
@@ -599,9 +635,17 @@ impl GameplayCritic {
         let tile = curr.link.tile();
         let objective_tile = c.objective.targets.contains(&Target::Tile(tile))
             || c.objective.pbrs_targets.contains(&Target::Tile(tile));
-        let on_wall = |t: Tile| t.0 == 0x4 || t.0 == 0x1a || t.1 == 0x4 || t.1 == 0x10;
-        let curr_on = on_wall(tile) && !objective_tile;
-        let prev_on = on_wall(prev.link.tile()) && !objective_tile;
+        let lure = |s: &GameView| {
+            let waiting = (1..0xCu16).any(|i| {
+                s.peek(tables::OBJ_ID.0 as u16 + i) == enemy::WALLMASTER && s.peek(tables::OBJ_STATUS.0 as u16 + i) == 0
+            });
+            let (x, y) = (s.link.position.x, s.link.position.y);
+            waiting
+                && s.peek(WALLMASTER_TIMER) == 0
+                && zelda::object_rules::wallmaster_lets_one_out(x as u8, y as u8)
+        };
+        let curr_on = lure(curr) && !objective_tile;
+        let prev_on = lure(prev) && !objective_tile;
         let moving = change.action.kind == ActionKind::Move;
         if curr_on {
             if !moving {
@@ -683,6 +727,32 @@ impl GameplayCritic {
             || (bombed && change.previous.full_location() == NO_KEESE_BOMB_PAY && id.is_some_and(is_keese))
     }
 
+    /// A hit on `slot` the hit terms withhold under the task's switches (2.0.4.0), no penalty: with `keep_fairy`, a
+    /// kill made at a damage-free streak of 15 (the next kill is the 16th, the fairy's: the observation's
+    /// `fairy_next`) that throws the fairy away, a monster that never drops ([`zelda::drops::no_drop_type`]) or one
+    /// of two or more kills in the step (C53, C57, C58); with `cellar_keese`, a Keese in a cellar whose objective is
+    /// the way out ([`zelda::aimless::cellar_exit`]: no Keese is worth waiting for once the item is taken).
+    fn withheld(&self, c: &Critique, slot: u8) -> bool {
+        let change = c.change;
+        let prev = &change.previous;
+        let id = Self::kind_of(change, slot);
+        if self.cellar_keese_unpaid(c, id) {
+            return true;
+        }
+        if !self.keep_fairy || prev.kill_streak() != 15 {
+            return false;
+        }
+        let kills = |&&(s, damage): &&(u8, i32)| prev.enemy_by_index(s).is_some_and(|e| damage >= e.health.max(1));
+        let killed: Vec<u8> = change.enemies_hit.iter().filter(kills).map(|&(s, _)| s).collect();
+        killed.contains(&slot) && (killed.len() >= 2 || id.is_some_and(zelda::drops::no_drop_type))
+    }
+
+    /// `cellar_keese`: a monster of type `id` is a Keese in a cellar whose objective is the way out
+    /// ([`zelda::aimless::cellar_exit`]: no Keese is worth waiting for once the item is taken).
+    fn cellar_keese_unpaid(&self, c: &Critique, id: Option<u8>) -> bool {
+        self.cellar_keese && id.is_some_and(is_keese) && zelda::aimless::cellar_exit(&c.change.previous, c.objective)
+    }
+
     fn critique_attack(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
@@ -700,7 +770,8 @@ impl GameplayCritic {
         };
         let (mut split_hit, mut children) = (false, 0);
         let mut paid: Vec<(u8, i32)> = Vec::new();
-        for hit in change.enemies_hit.iter().filter(|&&(slot, _)| !Self::unpaid(change, slot)) {
+        let counted = |&&(slot, _): &&(u8, i32)| !Self::unpaid(change, slot) && !self.withheld(c, slot);
+        for hit in change.enemies_hit.iter().filter(counted) {
             if Self::is_child(change, hit.0) {
                 children += 1;
             } else if splits(hit) {
@@ -809,12 +880,13 @@ impl GameplayCritic {
         let location = prev.full_location();
         if fired && self.beam_kill_reward > 0.0 {
             let far_kill = change.enemies_hit.iter().any(|&(slot, damage)| {
-                prev.enemy_by_index(slot).is_some_and(|e| {
-                    !enemy::is_boss(e.id)
-                        && !enemy::is_split_child(e.id)
-                        && e.distance > beams::MELEE_REACH
-                        && damage >= e.health.max(1)
-                })
+                !self.withheld(c, slot)
+                    && prev.enemy_by_index(slot).is_some_and(|e| {
+                        !enemy::is_boss(e.id)
+                            && !enemy::is_split_child(e.id)
+                            && e.distance > beams::MELEE_REACH
+                            && damage >= e.health.max(1)
+                    })
             });
             if far_kill {
                 // `reward-beam-hit` counted this step's event already.
@@ -837,6 +909,7 @@ impl GameplayCritic {
         } else if self.beam_timed_reward > 0.0
             && let Some(&(_, slot)) = lined.iter().find(|(d, _)| *d == change.action.direction)
             && !prev.enemy_by_index(slot).is_some_and(|e| splits_under_shot(prev, e))
+            && !self.cellar_keese_unpaid(c, prev.enemy_by_index(slot).map(|e| e.id))
         {
             let decay = Self::decay(&mut self.timed_shots, location);
             rewards.add(Outcome::reward("reward-beam-timed", self.beam_timed_reward * decay));
