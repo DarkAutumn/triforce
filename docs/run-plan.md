@@ -855,10 +855,12 @@ that could not be read this scan (the job parts greyed, "queue unreadable", the 
 - **The target line**: "Before [PHASE ▾]": the phase whose blockers the board highlights (default: the earliest
   phase that is waiting), with its count of items ahead, its earliest time, **the head** of its long pole (what must
   move now, its owner and state) and **the last leg** once a join on the pole is down to one ("last leg: stage1 13
-  of 14 done, #57 Teacher: ganon"). Picking a phase is view state only (kept for the session).
-- **The NOW strip**, four columns: running (in-progress items with a live job, the job's counter drawn as the queue's
-  cards draw it, `CounterBar`/`paint_counter` from the same `job_view` data, its time left, SLOW and OVERRUN marks;
-  in-progress items with no live job with a plain "in progress since" line), ready, blocked (with the hold reason or
+  of 14 done, #57 Teacher: ganon"). Picking a phase is view state only (kept for the session); picking it scrolls the
+  board to its column.
+- **The NOW strip**, four columns: running (one compact card per in-progress item: its title and owner over a
+  `CounterBar` for each of its live jobs' counters, drawn as the queue's cards draw them from the same `job_view` data,
+  with their rate and time left; SLOW and OVERRUN marked; job ids in the tooltip and the detail pane; an in-progress
+  item with no live job says "in progress since"), ready, blocked (with the hold reason or
   the job's failure), results in. Under the strip, muted, and only while a plan is active: the running jobs of the
   jobs lane linked to no item ("not in the plan").
 - **The phase board**: one column a phase, in order, scrolled both ways (fourteen teachers and fourteen reads don't
@@ -866,18 +868,25 @@ that could not be read this scan (the job parts greyed, "queue unreadable", the 
   first phase that is not done. Each column's head: number, title, a state icon, a **segmented bar of its items by
   state** (a widget: one segment per item, coloured and shaped by state), its counts and, when waiting, on what
   ("waiting on Data, #21 merged"). Below it, the item cards in their order: state icon, `#id`, title (two lines,
-  elided), owner, marks, and for a live job a thin progress bar. Cancelled items fold into one "2 cancelled" line per
-  column (click to unfold).
+  elided), owner, marks, and for a live job a thin progress bar in the card's bottom row, before its time left.
+  Cancelled items fold into one "2 cancelled" line per column (click to unfold).
 - **Arrows**: drawn for the selected card (what it waits for, what waits for it) and for the long pole to the
   target phase; gates are drawn between column heads. Not every dependency at once: 60 items' worth of lines is
   noise. The long pole is drawn as thick lines with the cards on it framed twice and starred (★); the blocked chain
-  from the selection to a blocked item is drawn dashed in the "bad" colour.
-- **The detail pane** (the selected card): every field, its marks with their reasons, its blockers (the tree of
-  `blockers`), what needs it, its links with live jobs (each job's headline, state and counters from `job_view`,
-  drawn with `CounterBar`), and its recent history, newest last.
+  from the selection to a blocked item is drawn dashed in the "bad" colour. An arrow from a phase's start into one of
+  its own items is not drawn: the column already says it. The edges come from one function,
+  `runplan_board.connections`, for the window and the page alike.
+- **The detail pane** (the selected card), at the board's right (as the Jobs tab's details are at its list's right),
+  shown only while a card is selected (a click on the board's background clears the selection and hides it; the
+  board then takes the whole width): every field, its marks with their reasons, whether its jobs checked it off
+  (`auto_done`) or it opted out (`manual`), what it waits for, its blockers (the tree of `blockers`), its jobs (each
+  one's state and failure, and for a live one its counters drawn with `CounterBar`), what needs it, its other links,
+  and its recent history, newest last. Placed below the board, as first drawn, it left the board two rows of cards
+  at the window's 920 pixels.
 - The board is one custom-painted widget (`QPainter`, as `ChainCard` and `LineChart` are), laid out by a pure
-  function (`board_layout(snapshot, width)` → rectangles and connector paths) that the tests check without a
-  screen.
+  function (`triforce/runplan_board.py`, standard library only: `board_layout(plan, width)` → rectangles and
+  connector paths) that the tests check without a screen. The same module holds the icon and colour table below
+  (`STATES`, `MARKS`, `PHASES`), which the window and the page both draw from.
 
 ### Colour and shape (the owner is colourblind)
 
@@ -896,19 +905,29 @@ also has its own icon, so no state is told by colour alone:
 | results in (mark) | ✓? | `C.warn` purple badge |
 | out of order (mark) | ↯ | `C.warn` purple outline badge, the unfinished prerequisite in the tooltip |
 | anyway (mark) | ! | `C.text` outline badge, its reason in the tooltip |
+| rests on (mark) | ↯ | `C.muted` outline badge (the quieter out of order) |
+
+A phase's head uses the same shapes: done ✓ blue, active ▶ gold, open ● purple, waiting ○ grey, dropped ✕ hatched,
+done-rests-on ↯ purple, empty ∅ purple with its "no items yet" in the bad colour (an empty phase blocks what is gated
+on it).
 
 The long pole is told by line weight, the double frame and the star, not by a hue. Progress is always a widget
 (bars, segments, icons); numbers beside them are counts and times, never a text bar.
 
 ### The web view
 
-The server's snapshot thread builds the run plan's snapshot beside the jobs' (`rp.snapshot`: every active plan, and
-per phase of each its blockers, long pole, head and last leg, so the page picks the plan and the target itself; each
-item with its last ten events) and serves it at **`/api/runplan`** (not `/api/plan`, and under its own key: the state
-JSON's `plans` already means the log folders' `training.json`). The page gets the same two tabs at its top ("Jobs" /
-"Run plan", the hash `#runplan` selecting the second), asks for `/api/runplan` only while that tab is shown, and draws
-the plan line, the target line, the NOW strip and the phase board in HTML, with one SVG overlay for the selected
-card's and the long pole's connectors, from the same palette (`WEB_PALETTE`). Read-only, like the rest of the page.
+The server's snapshot thread reads the run plan's document every scan, beside the jobs (`read_queue`, whatever the
+page shows: the server can't know which tab a browser has open), and serves it at **`/api/runplan`** (not
+`/api/plan`, and under its own key: the state JSON's `plans` already means the log folders' `training.json`), with
+the window's own text lines for the target line, the NOW columns, the running cards, each card's details and each
+job, and the board's edges (`runplan_board.connections`), so the page says what the window says; the jobs' queue rows
+are replaced by their counters. The page gets the same two tabs at its top ("Jobs" / "Run plan", the hash `#runplan`
+selecting the second), embeds the document for its first paint, asks for `/api/runplan` only while that tab is
+shown, and draws the plan line, the target line, the NOW strip and the phase board in HTML, with one SVG overlay
+for the connectors, from the same palette (`WEB_PALETTE`) and icon table. The selected card's details are drawn
+under the board (the page scrolls). It shows the active plans only: the closed ones are listed in its picker,
+disabled ("in the window"), since the server reads one document for every browser and the window's picker is the
+one that asks for a closed plan. Read-only, like the rest of the page.
 
 ### Read-only
 

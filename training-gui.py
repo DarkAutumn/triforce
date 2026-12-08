@@ -50,6 +50,15 @@ shown, the one that ended last first: a job that ends joins that list at its top
 ever changes places.  A finished one leaves the list by itself 60 minutes after it ended, so the list never piles
 up; 'Clear finished' hides them at once, leaving the live ones, and jobs that start later still appear.
 
+The window has two top-level tabs: Jobs (all of the above) and Run plan (``docs/run-plan.md`` §6: the retrain's plan
+of ``triforce.runplan``, read-only, read from ``plan.db`` beside ``queue.db`` on the scan only while it is shown):
+the plan line (every item by state as one segmented bar), "Before [phase]" (the items ahead of it, its earliest time,
+its long pole's head and last leg), the NOW strip (running with each job's bars, ready, blocked and why, results
+in), and the phase board (``triforce.runplan_board.board_layout``: a column a phase, done ones folded, the long pole
+starred and drawn thick, a selected card's prerequisites and dependents, the chain to a blocked item dashed), the
+selected card's details at its right.  No green anywhere; every state has its own icon.  The web view has the same
+two tabs (``#runplan``; ``/api/runplan``, asked for only while that tab is shown).
+
 A training run's Rooms tab (and its web card's Rooms) splits its family's success per start room and door, from
 its progress events' ``room/...`` metrics: over the last 50 iterations, episode-weighted, with each start's split
 (seed or harvested state, route or other layout), hits an episode and its share of the episodes; below, each room's
@@ -86,9 +95,9 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetrics, QLinearGr
                            QPalette, QPen, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
-                               QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
+                               QStackedWidget, QTabBar, QTabWidget, QVBoxLayout, QWidget)
 
-from triforce import jobload, jobqueue, jobspeed
+from triforce import jobload, jobqueue, jobspeed, runplan, runplan_board
 
 PLAN_FILE = 'training.json'
 LOGS_DIR_ENV = 'TRIFORCE_LOGS_DIR'
@@ -1321,30 +1330,56 @@ class LiveScanner:
 RECENT_SECONDS = 3600          # ended jobs stay in [currently running] (under 'finished') this long, then leave
 
 
-def read_queue(now: float, recent: float = RECENT_SECONDS) -> tuple[list[dict], dict]:
+def read_queue(now: float, recent: float = RECENT_SECONDS,
+               plan_versions: tuple[str, ...] | None = None) -> tuple[list[dict], dict, dict | None]:
     """The queue's jobs that are running or queued, or ended in the last ``recent`` seconds (rows of
     ``jobqueue.read_jobs``), those whose wrapper is gone marked dead first (``jobqueue.sweep``, as ``triforce job
     list`` does), each waiting one with what it waits for (``'waits'``, ``jobqueue.Survey.waits``: "waits for a
-    place in regular (2 of 2 running); spare is closed: load 22.4 above 15"); and the queues by name from the
+    place in regular (2 of 2 running); spare is closed: load 22.4 above 15"); the queues by name from the
     configuration in force ({'summary': "express 1/1 · regular 2/2 · ...", 'warning': why the queues' file is
-    ignored, or ''}, ``jobqueue.survey``).  ([], {}) while the queue can't be read."""
+    ignored, or ''}, ``jobqueue.survey``); and, given ``plan_versions`` (the closed plans the Run plan tab's picker
+    asks for beside the active ones), the run plan's document (``runplan.document``; docs/run-plan.md §3: the
+    plans loaded from ``plan.db`` first, their linked jobs' rows read in this same queue transaction and kept apart
+    from the jobs listed, so an old linked job never shows under 'finished'.  Never raised: an unreadable
+    ``plan.db`` gives ``runplan.error_document``, an unreadable queue a document whose jobs say "queue
+    unreadable"), else None.  ([], {}, ...) while the queue can't be read."""
+    con = plans = document = None
+    if plan_versions is not None:
+        try:
+            con = runplan.open_readonly()
+            plans = runplan.load_shown(con, versions=plan_versions)
+        except (runplan.Unavailable, OSError, sqlite3.Error) as error:
+            document = runplan.error_document(str(error), now)
+    wanted = plan_versions is not None and document is None
+    jobs, queues, rows = [], {}, None
     try:
-        con = jobqueue.connect()
+        qcon = jobqueue.connect()
     except (OSError, sqlite3.Error):
-        return [], {}
-    try:
-        with jobqueue.transaction(con):
-            jobqueue.sweep(con, jobqueue.queue_dir(), now)
-            jobs = jobqueue.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (now - recent,))
-            state = jobqueue.survey(con, jobqueue.queue_dir(), now, jobs)
-    except (OSError, sqlite3.Error):
-        return [], {}
-    finally:
+        qcon = None
+    if qcon is not None:
+        try:
+            with jobqueue.transaction(qcon):
+                jobqueue.sweep(qcon, jobqueue.queue_dir(), now)
+                jobs = jobqueue.read_jobs(qcon, "status IN ('queued', 'running') OR finished_ts >= ?", (now - recent,))
+                state = jobqueue.survey(qcon, jobqueue.queue_dir(), now, jobs)
+                if wanted:
+                    rows = runplan.read_linked_rows(qcon, runplan.linked_job_ids(plans))
+            for job in jobs:
+                if job.get('status') == 'queued':
+                    job['waits'] = state.waits(job)
+            queues = {'summary': state.summary(), 'warning': state.config.warning() or ''}
+        except (OSError, sqlite3.Error):
+            jobs, queues, rows = [], {}, None
+        finally:
+            qcon.close()
+    if wanted:
+        try:
+            document = runplan.document(con, plans, rows, now)
+        except (OSError, sqlite3.Error) as error:
+            document = runplan.error_document(f"plan.db could not be read: {error}", now)
+    if con is not None:
         con.close()
-    for job in jobs:
-        if job.get('status') == 'queued':
-            job['waits'] = state.waits(job)
-    return jobs, {'summary': state.summary(), 'warning': state.config.warning() or ''}
+    return jobs, queues, document
 
 
 def queues_html(queues: dict) -> str:
@@ -4273,6 +4308,1243 @@ class FolderView(QWidget):
             menu.exec(position)
 
 
+# -------------------------------------------------------------------------------------------------------- run plan
+# The Run plan tab (docs/run-plan.md §6): a retrain's plan as ``triforce.runplan``'s document draws it (read by
+# ``read_queue`` in the scan's own queue transaction, and only while the tab is shown).  Top to bottom: the plan
+# line (the picker, every item by state in one segmented bar), the target line ("Before [phase]": what is ahead of
+# it, its long pole's head and its last leg), the NOW strip (running, ready, blocked, results in), the phase board
+# (``runplan_board.board_layout``, painted by ``RunPlanBoard``) and the selected card's details.  Read-only: the one
+# action, a right click on a card, copies its reference and the commands that ask about it.  Every state and mark is
+# drawn with its own icon and colour (``runplan_board.STATES``, ``MARKS``, ``PHASES``): no green, nothing told by
+# colour alone, progress always a widget.
+
+RUNPLAN_FRAME = 0.1        # seconds between redraws of the moving icons and hatches while the tab is shown
+RUNPLAN_NOW_MAX = 230      # pixels: the NOW strip's first height at most (it scrolls; the splitter moves it)
+RUNPLAN_DETAIL = 440       # pixels: the detail pane's first width, at the board's right
+JOB_LOOKS = {'queued': 'ready', 'running': 'in_progress', 'completed': 'done', 'failed': 'blocked',
+             'interrupted': 'blocked', 'timeout': 'blocked', 'dead': 'blocked', 'vanished': 'blocked',
+             'replaced': 'blocked', 'unreadable': 'planned'}     # a linked job's status drawn as the item state alike
+
+
+def plan_look(state: str, table: dict = runplan_board.STATES) -> tuple[str, QColor, str]:
+    """A state's (icon, colour, style) by ``runplan_board``'s table, in the window's palette (``C``)."""
+    icon, color, style = table.get(state, ('○', 'muted', 'plain'))
+    return icon, getattr(C, color), style
+
+
+def plan_icon(state: str, table: dict = runplan_board.STATES) -> tuple[str, QColor]:
+    """A state's icon and colour, as a line of ``StateLines`` takes them."""
+    icon, color, _ = plan_look(state, table)
+    return icon, color
+
+
+def ref_icon(plan: dict, ref: dict) -> tuple[str, QColor]:
+    """A graph node's icon: an item's state's, a phase's state's."""
+    if 'item' in ref:
+        item = plan_item(plan, ref['item'])
+        return plan_icon(item['state'] if item else 'planned')
+    phase = next((phase for phase in plan.get('phases') or [] if phase['key'] == ref.get('phase')), None)
+    return plan_icon(phase['state'] if phase else 'waiting', runplan_board.PHASES)
+
+
+def plan_item(plan: dict, item_id) -> dict | None:
+    return next((item for item in plan.get('items') or [] if item['id'] == item_id), None)
+
+
+def ref_label(plan: dict, ref: dict) -> str:
+    """``#57 Teacher: ganon``; ``phase stage1 starts``, ``phase data finished``."""
+    if 'item' in ref:
+        item = plan_item(plan, ref['item'])
+        return f"#{ref['item']} {item['title']}" if item else f"#{ref['item']}"
+    return f"phase {ref.get('phase')} " + ('starts' if ref.get('node') == 'start' else 'finished')
+
+
+def plan_clock(ts) -> str:
+    """``Dec 9 10:02``."""
+    if ts is None:
+        return ''
+    moment = datetime.fromtimestamp(ts)
+    return f"{moment:%b} {moment.day} {moment:%H:%M}"
+
+
+def live_jobs(item: dict) -> list[dict]:
+    """An item's jobs of its current start that are queued or running, with their queue rows."""
+    return [job for job in item.get('jobs') or []
+            if job.get('current') and not job.get('removed') and job.get('status') in jobqueue.LIVE and job.get('row')]
+
+
+def item_fraction(item: dict, now: float) -> float | None:
+    """A card's thin bar: the least done share among its running jobs' counters with a total, None without one."""
+    shares = [counter['fraction'] for job in live_jobs(item) if job['status'] == 'running'
+              for counter in job_counters(job['row'], now) if counter['fraction'] is not None]
+    return min(shares) if shares else None
+
+
+def item_tip(item: dict) -> str:
+    """A card's tooltip: its title, state and owner, its marks with their reasons, why it is blocked, its time left
+    and its current jobs."""
+    lines = [f"#{item['id']} {item['title']}",
+             f"{runplan_board.STATE_WORDS.get(item['state'], item['state'])} · {item.get('owner') or 'no owner'}"]
+    if item.get('blocked_text'):
+        lines.append(f"blocked: {item['blocked_text']}")
+    lines += [f"{runplan_board.MARK_WORDS.get(mark['mark'], mark['mark'])}: {mark['text']}"
+              for mark in item.get('marks') or []]
+    if item.get('time_left_text'):
+        lines.append(f"time left: {item['time_left_text']}")
+    lines += [f"job #{job['job']} {job.get('name') or ''}: {job.get('tags') or job.get('status')}"
+              for job in item.get('jobs') or [] if job.get('current') and not job.get('removed')]
+    return '\n'.join(lines + ['right click: copy its reference and the commands that ask about it'])
+
+
+def item_commands(item: dict) -> str:
+    """What a right click on a card copies."""
+    return (f"#{item['id']} {item['title']}\ntriforce plan item {item['id']}\n"
+            f"triforce plan blockers {item['id']}\n")
+
+
+def paint_plan_icon(p: QPainter, center: QPointF, icon: str, color: QColor, radius: float = 7.0):
+    """A state's icon (``runplan_board``'s glyph) drawn as a shape: ✓ a filled disc with a check, ▶ a turning ring
+    round a triangle (as a running job's), ● a ring round a dot, ○ a ring, ■ a filled square, ✕ a cross, ∅ a struck
+    ring, ↯ a ring with a bolt, ! a ring with a bang, ✓? a disc with a question mark."""
+    x, y, r = center.x(), center.y(), radius
+    rect = QRectF(x - r, y - r, 2 * r, 2 * r)
+    inner = rect.adjusted(1, 1, -1, -1)
+    pen = QPen(color, 1.8)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.save()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if icon in ('✓', '✓?'):
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(rect)
+        if icon == '✓':
+            check = QPen(C.bg, max(1.6, r / 3.6))
+            check.setCapStyle(Qt.PenCapStyle.RoundCap)
+            check.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(check)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            path = QPainterPath(QPointF(x - r * 0.45, y + r * 0.03))
+            path.lineTo(x - r * 0.12, y + r * 0.36)
+            path.lineTo(x + r * 0.48, y - r * 0.33)
+            p.drawPath(path)
+        else:
+            p.setPen(QColor('white'))
+            p.setFont(font(r * 1.05, QFont.Weight.Black))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, '?')
+    elif icon == '▶':
+        p.setPen(QPen(with_alpha(color, 70), 1.8))
+        p.drawEllipse(inner)
+        p.setPen(pen)
+        p.drawArc(inner, int(-(time.monotonic() * 400) % 360 * 16), 110 * 16)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawPolygon(QPolygonF([QPointF(x - r * 0.28, y - r * 0.42), QPointF(x + r * 0.46, y),
+                                 QPointF(x - r * 0.28, y + r * 0.42)]))
+    elif icon == '●':
+        p.setPen(pen)
+        p.drawEllipse(inner)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(center, r * 0.42, r * 0.42)
+    elif icon == '■':
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawRoundedRect(inner, 2.5, 2.5)
+    elif icon == '✕':
+        p.setPen(pen)
+        d = r * 0.6
+        p.drawLine(QPointF(x - d, y - d), QPointF(x + d, y + d))
+        p.drawLine(QPointF(x - d, y + d), QPointF(x + d, y - d))
+    else:
+        ring = QPen(pen)
+        if icon == '○':
+            ring.setColor(color.lighter(160))
+        p.setPen(ring)
+        p.drawEllipse(inner)
+        if icon == '∅':
+            p.drawLine(QPointF(x - r * 0.55, y + r * 0.55), QPointF(x + r * 0.55, y - r * 0.55))
+        elif icon == '↯':
+            bolt = QPainterPath(QPointF(x + r * 0.22, y - r * 0.6))
+            bolt.lineTo(x - r * 0.25, y + r * 0.05)
+            bolt.lineTo(x + r * 0.22, y - r * 0.05)
+            bolt.lineTo(x - r * 0.22, y + r * 0.6)
+            p.drawPath(bolt)
+        elif icon == '!':
+            p.drawLine(QPointF(x, y - r * 0.5), QPointF(x, y + r * 0.1))
+            p.drawPoint(QPointF(x, y + r * 0.45))
+    p.restore()
+
+
+def paint_star(p: QPainter, center: QPointF, radius: float, color: QColor):
+    """The long pole's star (★), a shape not a hue."""
+    points = [QPointF(center.x() + (radius if i % 2 == 0 else radius * 0.45) * math.sin(i * math.pi / 5),
+                      center.y() - (radius if i % 2 == 0 else radius * 0.45) * math.cos(i * math.pi / 5))
+              for i in range(10)]
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(color)
+    p.drawPolygon(QPolygonF(points))
+    p.restore()
+
+
+def paint_swatch(p: QPainter, rect: QRectF, color: QColor, style: str):
+    """One stretch of a segmented bar in its state's style: solid, moving (the running fill's moving hatch),
+    outline, plain (grey) or hatched (cancelled)."""
+    if style == 'solid':
+        p.fillRect(rect, color)
+    elif style == 'moving':
+        p.fillRect(rect, color)
+        paint_lines(p, rect, QColor(255, 255, 255, 70), 8, 3, time.monotonic() * 20)
+    elif style == 'outline':
+        p.fillRect(rect, with_alpha(color, 70))
+        p.setPen(QPen(color.lighter(120), 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRect(rect.adjusted(0.6, 0.6, -0.6, -0.6))
+    elif style == 'hatched':
+        p.fillRect(rect, with_alpha(color, 40))
+        paint_lines(p, rect, with_alpha(color, 170), 5, 1.2)
+    else:
+        p.fillRect(rect, color.lighter(125))
+
+
+def paint_segments(p: QPainter, rect: QRectF, counts: dict):
+    """Items by state as one bar (``runplan_board.segments``): a segment an item while each gets 5 pixels, else a
+    stretch a state; empty, the bare track."""
+    parts = runplan_board.segments(counts)
+    total = sum(count for _, count in parts)
+    path = rounded(rect, min(4.0, rect.height() / 2))
+    p.save()
+    p.fillPath(path, C.track)
+    p.setClipPath(path)
+    each = rect.width() / total if total else 0.0
+    gap = 1.5 if each >= 5 else 0.0
+    x = rect.left()
+    for state, count in parts:
+        _, color, style = plan_look(state)
+        if gap:
+            for index in range(count):
+                paint_swatch(p, QRectF(x + index * each, rect.top(), each - gap, rect.height()), color, style)
+        else:
+            paint_swatch(p, QRectF(x, rect.top(), each * count, rect.height()), color, style)
+        x += each * count
+    p.restore()
+
+
+def paint_counts(p: QPainter, x: float, cy: float, counts: dict, size: float = 9.0, right: float | None = None) -> float:
+    """Each state's icon and count (``runplan_board.STATE_ORDER``), from ``x``; stops before ``right``.  Returns the
+    x after the last."""
+    p.setFont(font(size, QFont.Weight.Bold))
+    radius = size * 0.62
+    for state in runplan_board.STATE_ORDER:
+        count = counts.get(state) or 0
+        if not count:
+            continue
+        width = 2 * radius + 4 + p.fontMetrics().horizontalAdvance(str(count))
+        if right is not None and x + width > right:
+            break
+        icon, color, _ = plan_look(state)
+        paint_plan_icon(p, QPointF(x + radius, cy), icon, color, radius)
+        p.setPen(C.text)
+        p.drawText(QPointF(x + 2 * radius + 4, cy + p.fontMetrics().ascent() / 2 - 1), str(count))
+        x += width + 10
+    return x
+
+
+def paint_badge(p: QPainter, x: float, y: float, mark: str, size: float = 8.0) -> float:
+    """A mark's badge (``runplan_board.MARKS``): its icon in a pill, filled or outlined.  Returns its width."""
+    icon, color, style = plan_look(mark, runplan_board.MARKS)
+    p.setFont(font(size, QFont.Weight.Bold))
+    width = p.fontMetrics().horizontalAdvance(icon) + 12
+    height = p.fontMetrics().height() + 2
+    rect = QRectF(x, y, width, height)
+    p.setPen(QPen(color, 1.2))
+    p.setBrush(color if style == 'badge' else with_alpha(color, 30))
+    p.drawRoundedRect(rect.adjusted(0.6, 0.6, -0.6, -0.6), height / 2, height / 2)
+    p.setPen(QColor('white') if style == 'badge' else color.lighter(130))
+    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, icon)
+    return width
+
+
+def two_lines(text: str, metrics: QFontMetrics, width: float) -> list[str]:
+    """``text`` wrapped at its words into at most two lines of ``width`` pixels, the second elided."""
+    words, first = text.split(), ''
+    while words and metrics.horizontalAdvance((first + ' ' + words[0]).strip()) <= width:
+        first = (first + ' ' + words.pop(0)).strip()
+    if not first:
+        return [metrics.elidedText(text, Qt.TextElideMode.ElideRight, int(width))]
+    rest = ' '.join(words)
+    return [first] + ([metrics.elidedText(rest, Qt.TextElideMode.ElideRight, int(width))] if rest else [])
+
+
+class SegmentBar(QWidget):
+    """Items by state as one segmented bar (``paint_segments``), then each state's icon and count."""
+
+    def __init__(self, height: int = 14):
+        super().__init__()
+        self.counts: dict = {}
+        self.setFixedHeight(max(height, 18))
+        self.bar_height = height
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def set_counts(self, counts: dict):
+        self.counts = dict(counts)
+        self.update()
+
+    def counts_width(self) -> float:
+        metrics = QFontMetrics(font(9.0, QFont.Weight.Bold))
+        return sum(2 * 9.0 * 0.62 + 14 + metrics.horizontalAdvance(str(count))
+                   for count in self.counts.values() if count)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        counts_w = self.counts_width()
+        cy = self.height() / 2
+        bar = QRectF(0, cy - self.bar_height / 2, max(40.0, self.width() - counts_w - 14), self.bar_height)
+        paint_segments(p, bar, self.counts)
+        paint_counts(p, bar.right() + 14, cy, self.counts)
+
+
+def plan_line(text: str, color: QColor | None = None, size: float = 9.5, weight=QFont.Weight.Normal, icon=None,
+              indent: int = 0, key=None) -> dict:
+    """A line of ``StateLines``: its text, colour and font, an icon ((glyph, colour) of ``runplan_board``'s
+    tables) before it, its indent (levels), the key a click on it reports.  JSON-safe (colours as #rrggbb, the
+    weight as CSS's number): the web view draws the very same lines (``web_runplan``)."""
+    return {'text': text, 'color': (color or C.text).name(), 'size': size, 'weight': weight.value,
+            'icon': None if icon is None else [icon[0], icon[1].name()], 'indent': indent, 'key': key}
+
+
+def line_font(line: dict) -> QFont:
+    return font(line['size'], QFont.Weight(line['weight']))
+
+
+class StateLines(QWidget):
+    """Lines one under another, each with its state's icon before it (``paint_plan_icon``), indented, elided to the
+    width; a line with a key is a link: hovering it points, a click reports the key (``clicked``)."""
+
+    clicked = Signal(object)
+    INDENT = 18.0
+
+    def __init__(self):
+        super().__init__()
+        self.lines: list[dict] = []
+        self.setMouseTracking(True)
+
+    @staticmethod
+    def line_height(line: dict) -> int:
+        return QFontMetrics(line_font(line)).height() + 5
+
+    def set_lines(self, lines: list[dict]):
+        self.lines = [line for line in lines if line['text']]
+        self.setFixedHeight(sum(self.line_height(line) for line in self.lines))
+        self.setVisible(bool(self.lines))
+        self.update()
+
+    def texts(self) -> list[str]:
+        return [line['text'] for line in self.lines]
+
+    def line_at(self, y: float) -> dict | None:
+        top = 0
+        for line in self.lines:
+            height = self.line_height(line)
+            if top <= y < top + height:
+                return line
+            top += height
+        return None
+
+    def animating(self) -> bool:
+        return any(line['icon'] and line['icon'][0] == '▶' for line in self.lines)
+
+    def mouseMoveEvent(self, event):
+        line = self.line_at(event.position().y())
+        self.setCursor(Qt.CursorShape.PointingHandCursor if line and line['key'] is not None
+                       else Qt.CursorShape.ArrowCursor)
+
+    def mousePressEvent(self, event):
+        line = self.line_at(event.position().y())
+        if event.button() == Qt.MouseButton.LeftButton and line and line['key'] is not None:
+            self.clicked.emit(line['key'])
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        y = 0
+        for line in self.lines:
+            height = self.line_height(line)
+            x = line['indent'] * self.INDENT
+            if line['icon']:
+                radius = min(6.5, height / 2 - 2)
+                paint_plan_icon(p, QPointF(x + radius + 1, y + height / 2), line['icon'][0], QColor(line['icon'][1]),
+                                radius)
+                x += 2 * radius + 8
+            p.setFont(line_font(line))
+            p.setPen(QColor(line['color']))
+            p.drawText(QRectF(x, y, self.width() - x, height), Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(line['text'], Qt.TextElideMode.ElideRight, int(self.width() - x)))
+            y += height
+
+
+def job_lines(plan: dict, job: dict, indent: int = 0) -> list[dict]:
+    """A linked job's lines: its icon, id, name and state (``jobqueue.tags``), then its failure, whether it was
+    answered or is of an earlier round."""
+    status = job.get('status') or 'unreadable'
+    state = job.get('tags') or status
+    notes = [note for note, shown in (('earlier round', not job.get('current')), ('answered', job.get('answered')),
+                                      ('unlinked', job.get('removed'))) if shown]
+    head = f"job #{job['job']} {job.get('name') or ''} · {state}" + (f" · {', '.join(notes)}" if notes else '')
+    color = C.faint if plan.get('queue') == 'unreadable' else C.text
+    lines = [plan_line(head, color, 9.5, QFont.Weight.DemiBold, plan_icon(JOB_LOOKS.get(status, 'planned')), indent)]
+    if job.get('failure'):
+        lines.append(plan_line(job['failure'], C.faint if job.get('answered') else C.bad, 9, indent=indent + 1))
+    return lines
+
+
+def counter_color(plan: dict, job: dict, now: float) -> QColor:
+    """A linked job's bars: its card's colour (``job_color``), grey while the queue can't be read."""
+    return C.faint if plan.get('queue') == 'unreadable' or not job.get('row') else job_color(job['row'], now)
+
+
+def running_lines(plan: dict, item: dict) -> list[dict]:
+    """An item in progress, as the NOW strip's running column shows it over its jobs' bars (which carry their own
+    rate and time left): its icon, id, title and owner; OVERRUN and SLOW; without a live job, since when it is in
+    progress and its time left."""
+    live = live_jobs(item)
+    warnings = [word for job in live for word, shown in (('OVERRUN', job.get('overrun')),
+                                                         (job.get('slow') or '', job.get('slow'))) if shown]
+    lines = [plan_line(f"#{item['id']} {item['title']}  ·  {item.get('owner') or 'no owner'}", C.text, 10,
+                       QFont.Weight.Bold, plan_icon(item['state']))]
+    if warnings:
+        lines.append(plan_line(' · '.join(warnings), C.warn, 9, QFont.Weight.Bold, indent=1))
+    if not live:
+        left = item.get('time_left_text')
+        lines.append(plan_line(f"in progress since {plan_clock(item.get('started_ts'))}, no live job"
+                               + (f" · {left} left" if left else '')
+                               + (' (over its estimate)' if item.get('over_estimate') else ''), C.muted, 9, indent=1))
+    if plan.get('queue') == 'unreadable':
+        lines.append(plan_line('queue unreadable', C.faint, 9, indent=1))
+    return lines
+
+
+class NowRunning(Clickable):
+    """An item in progress in the NOW strip: its icon, id and title, its owner, its jobs and time left (SLOW and
+    OVERRUN marked), and a bar a counter of each live job as the queue's cards draw it (``CounterBar``); without a
+    live job, since when it is in progress."""
+
+    def __init__(self):
+        super().__init__(None)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(2)
+        self.head = StateLines()
+        self.head.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        layout.addWidget(self.head)
+        self.bars_layout = QVBoxLayout()
+        self.bars_layout.setSpacing(2)
+        layout.addLayout(self.bars_layout)
+        self.bars: list[CounterBar] = []
+
+    def set_item(self, plan: dict, item: dict, now: float):
+        self.key = item['id']
+        live = live_jobs(item)
+        self.head.set_lines(running_lines(plan, item))
+        counters = [(counter, counter_color(plan, job, now)) for job in live
+                    for counter in job_counters(job['row'], now)]
+        while len(self.bars) > len(counters):
+            bar = self.bars.pop()
+            self.bars_layout.removeWidget(bar)
+            bar.deleteLater()
+        while len(self.bars) < len(counters):
+            bar = CounterBar()
+            self.bars_layout.addWidget(bar)
+            self.bars.append(bar)
+        for bar, (counter, color) in zip(self.bars, counters):
+            bar.set_counter(counter, color)
+        self.setFixedHeight(12 + self.head.height() + sum(bar.height() + 2 for bar in self.bars))
+        self.setToolTip(item_tip(item))
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.paint_card(p)
+
+
+NOW_COLUMNS = (('running', 'in_progress', 'RUNNING'), ('ready', 'ready', 'READY'), ('blocked', 'blocked', 'BLOCKED'),
+               ('results_in', 'results_in', 'RESULTS IN'))
+
+
+def now_lines(plan: dict, column: str) -> list[dict]:
+    """A NOW column's lines but the running one's (its cards): ready: each item and its owner; blocked: each and
+    why (its hold's reason or its job's failure); results in: each and its ended jobs, to be read and checked off."""
+    lines = []
+    for item_id in (plan.get('now_strip') or {}).get(column) or []:
+        item = plan_item(plan, item_id)
+        if item is None:
+            continue
+        icon = plan_icon('results_in', runplan_board.MARKS) if column == 'results_in' else plan_icon(item['state'])
+        lines.append(plan_line(f"#{item['id']} {item['title']}  ({item.get('owner') or '—'})", C.text, 9.5,
+                               QFont.Weight.DemiBold, icon, key=item['id']))
+        if column == 'blocked':
+            lines.append(plan_line(item.get('blocked_text') or '', C.bad, 9, indent=1, key=item['id']))
+        elif column == 'results_in':
+            ended = [f"job #{job['job']} {job.get('status')}" for job in item.get('jobs') or [] if job.get('current')]
+            lines.append(plan_line(' · '.join(ended), C.muted, 9, indent=1, key=item['id']))
+    return lines
+
+
+class NowStrip(QWidget):
+    """The NOW strip: four columns, what runs (``NowRunning`` cards), what is ready, what is blocked, what has
+    results in; each headed by its icon, its name and its count.  A click on an entry selects its card."""
+
+    selected = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        self.heads: dict[str, StateLines] = {}
+        self.lists: dict[str, StateLines] = {}
+        self.running_layout = QVBoxLayout()
+        self.running_layout.setSpacing(6)
+        self.running: list[NowRunning] = []
+        for column, _, _ in NOW_COLUMNS:
+            box = QVBoxLayout()
+            box.setSpacing(4)
+            head = self.heads[column] = StateLines()
+            box.addWidget(head)
+            if column == 'running':
+                box.addLayout(self.running_layout)
+            entries = self.lists[column] = StateLines()
+            entries.clicked.connect(self.selected.emit)
+            box.addWidget(entries)
+            box.addStretch(1)
+            layout.addLayout(box, 3 if column == 'running' else 2)
+
+    def set_plan(self, plan: dict, now: float):
+        strip = plan.get('now_strip') or {}
+        for column, state, title in NOW_COLUMNS:
+            table = runplan_board.MARKS if column == 'results_in' else runplan_board.STATES
+            count = len(strip.get(column) or [])
+            self.heads[column].set_lines([plan_line(f"{title}   {count}", C.muted if not count else C.text, 9.5,
+                                                    QFont.Weight.Bold, plan_icon(state, table))])
+            if column != 'running':
+                self.lists[column].set_lines(now_lines(plan, column) or
+                                             [plan_line('none', C.faint, 9, indent=1)])
+        items = [item for item in map(lambda item_id: plan_item(plan, item_id), strip.get('running') or []) if item]
+        while len(self.running) > len(items):
+            card = self.running.pop()
+            self.running_layout.removeWidget(card)
+            card.deleteLater()
+        while len(self.running) < len(items):
+            card = NowRunning()
+            card.clicked.connect(self.selected.emit)
+            self.running_layout.addWidget(card)
+            self.running.append(card)
+        for card, item in zip(self.running, items):
+            card.set_item(plan, item, now)
+        self.lists['running'].set_lines([] if items else [plan_line('nothing in progress', C.faint, 9, indent=1)])
+
+
+CONNECTOR_PENS = {      # kind -> (colour, width, style): the long pole by its weight, never by a hue
+    'gate': (C.faint, 1.2, Qt.PenStyle.SolidLine),
+    'selected': (C.text, 1.6, Qt.PenStyle.SolidLine),
+    'blocked': (C.bad, 2.2, Qt.PenStyle.DashLine),
+    'pole': (C.text, 3.6, Qt.PenStyle.SolidLine),
+}
+
+
+def rect_f(rect) -> QRectF:
+    return QRectF(*rect)
+
+
+class RunPlanBoard(QWidget):
+    """The phase board: one custom-painted widget laid out by ``runplan_board.board_layout``.  A column a phase in
+    order (a done or dropped one folded to its head: a click unfolds it, a click on its head folds it again), its
+    head (number, title, icon, its items by state as a segmented bar, the counts, what it waits on), its item cards
+    (icon, id, owner, title on two lines, marks, time left, a thin bar for a live job; the long pole's framed twice
+    and starred), a "N cancelled" line per column (a click lists them), and the connectors: the gates between heads,
+    the long pole to the target phase (thick), the selected card's (what it waits for, what waits for it) and the
+    chain from it to a blocked item (dashed, red).  A click on a card selects it (``selected``); a right click copies
+    its reference and the commands that ask about it."""
+
+    selected = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.plan: dict = {}
+        self.target: str | None = None
+        self.selection: int | None = None
+        self.unfolded: set[str] = set()
+        self.view_width = 900.0
+        self.layout_: dict = runplan_board.board_layout({}, self.view_width)
+        self.setMouseTracking(True)
+
+    def set_plan(self, plan: dict, target: str | None, selection: int | None, view_width: float):
+        self.plan, self.target, self.selection, self.view_width = plan, target, selection, view_width
+        self.relayout()
+
+    def relayout(self):
+        self.layout_ = runplan_board.board_layout(self.plan, self.view_width, target=self.target,
+                                                  selected=self.selection, unfolded=frozenset(self.unfolded))
+        self.setFixedSize(math.ceil(self.layout_['width']), math.ceil(self.layout_['height']))
+        self.update()
+
+    def animating(self) -> bool:
+        return any(item['state'] == 'in_progress' for item in self.plan.get('items') or [])
+
+    def card_at(self, point: QPointF) -> dict | None:
+        return next((card for card in self.layout_['cards'] if rect_f(card['rect']).contains(point)), None)
+
+    def card_rect(self, item_id) -> QRectF | None:
+        card = next((card for card in self.layout_['cards'] if card['item'] == item_id), None)
+        return rect_f(card['rect']) if card else None
+
+    def mousePressEvent(self, event):
+        point = event.position()
+        card = self.card_at(point)
+        if card is not None:
+            if event.button() == Qt.MouseButton.RightButton:
+                item = plan_item(self.plan, card['item'])
+                QApplication.clipboard().setText(item_commands(item))
+                self.setToolTip(f"copied #{item['id']} and: triforce plan item {item['id']}, "
+                                f"triforce plan blockers {item['id']}")
+            elif event.button() == Qt.MouseButton.LeftButton:
+                self.selected.emit(card['item'])
+            return
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        for column in self.layout_['columns']:
+            fold = column['cancelled']
+            if column['folded'] or (column['state'] in runplan_board.FOLDED_STATES and
+                                    rect_f(column['head']).contains(point)):
+                if rect_f(column['rect']).contains(point) or rect_f(column['head']).contains(point):
+                    self.unfolded ^= {column['key']}
+                    self.relayout()
+                    return
+            if fold is not None and rect_f(fold['rect']).contains(point):
+                self.unfolded.add(column['key'])
+                self.relayout()
+                return
+            if (column['key'] in self.unfolded and column['state'] not in runplan_board.FOLDED_STATES
+                    and rect_f(column['head']).contains(point)):
+                self.unfolded.discard(column['key'])
+                self.relayout()
+                return
+        self.selected.emit(None)        # the background: no card selected
+
+    def mouseMoveEvent(self, event):
+        point = event.position()
+        card = self.card_at(point)
+        column = next((column for column in self.layout_['columns'] if rect_f(column['head']).contains(point)
+                       or (column['folded'] and rect_f(column['rect']).contains(point))), None)
+        clickable = card is not None or (column is not None and (column['folded'] or column['key'] in self.unfolded
+                                                                  or column['state'] in runplan_board.FOLDED_STATES))
+        clickable = clickable or any(column['cancelled'] and rect_f(column['cancelled']['rect']).contains(point)
+                                     for column in self.layout_['columns'])
+        self.setCursor(Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor)
+        if card is not None:
+            self.setToolTip(item_tip(plan_item(self.plan, card['item'])))
+        elif column is not None:
+            phase = self.phase(column['key'])
+            self.setToolTip(f"{phase['position']} {phase['title']} ({phase['key']}): "
+                            f"{runplan_board.PHASE_WORDS.get(phase['state'], phase['state'])}"
+                            + (f"\n{phase['gate_text']}" if phase.get('gate_text') else '')
+                            + (f"\n{phase['description']}" if phase.get('description') else ''))
+        else:
+            self.setToolTip('')
+
+    def phase(self, key: str) -> dict:
+        return next(phase for phase in self.plan.get('phases') or [] if phase['key'] == key)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for column in self.layout_['columns']:
+            self.paint_column(p, column, self.phase(column['key']))
+        for card in self.layout_['cards']:
+            self.paint_card(p, card, plan_item(self.plan, card['item']))
+        for connector in self.layout_['connectors']:
+            self.paint_connector(p, connector)
+
+    def paint_column(self, p: QPainter, column: dict, phase: dict):
+        head = rect_f(column['head'])
+        icon, color, _ = plan_look(phase['state'], runplan_board.PHASES)
+        p.setPen(QPen(C.text if column['target'] else C.border, 1.6 if column['target'] else 1))
+        p.setBrush(C.card)
+        p.drawRoundedRect(head.adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
+        counts = phase.get('counts') or {}
+        total = sum(counts.get(state) or 0 for state in runplan_board.STATE_ORDER if state != 'cancelled')
+        if column['folded']:
+            p.setFont(font(10, QFont.Weight.Bold))
+            p.setPen(C.muted)
+            p.drawText(QRectF(head.left(), head.top() + 6, head.width(), 18), Qt.AlignmentFlag.AlignCenter,
+                       str(phase['position']))
+            paint_plan_icon(p, QPointF(head.center().x(), head.top() + 38), icon, color, 8)
+            p.setFont(font(8.5))
+            p.drawText(QRectF(head.left(), head.top() + 52, head.width(), 16), Qt.AlignmentFlag.AlignCenter,
+                       f"{counts.get('done') or 0}/{total}")
+            paint_segments(p, QRectF(head.left() + 10, head.top() + 74, head.width() - 20, 8), counts)
+            p.setFont(font(8.5, QFont.Weight.DemiBold))
+            p.setPen(C.faint)
+            p.save()
+            p.translate(head.center().x() + 4, head.bottom() + 12)
+            p.rotate(90)
+            p.drawText(QPointF(0, 0), QFontMetrics(p.font()).elidedText(phase['title'], Qt.TextElideMode.ElideRight,
+                                                                         240))
+            p.restore()
+            return
+        paint_plan_icon(p, QPointF(head.left() + 18, head.top() + 18), icon, color, 8)
+        p.setFont(font(10.5, QFont.Weight.Bold))
+        p.setPen(C.text)
+        tag_w = 0.0
+        if column['target']:
+            tag_w = paint_pill(p, head.right() - 8, head.top() + 8, 'BEFORE', C.text, 7.5, right=True) + 6
+        title = f"{phase['position']}  {phase['title']}"
+        p.setFont(font(10.5, QFont.Weight.Bold))
+        p.setPen(C.text)
+        p.drawText(QRectF(head.left() + 32, head.top() + 8, head.width() - 40 - tag_w, 20),
+                   Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, int(head.width() - 40 - tag_w)))
+        paint_segments(p, QRectF(head.left() + 10, head.top() + 32, head.width() - 20, 12), counts)
+        paint_counts(p, head.left() + 10, head.top() + 56, counts, 8.5, head.right() - 8)
+        words = runplan_board.phase_words(phase)
+        p.setFont(font(8.5))
+        p.setPen(C.bad if phase['state'] == 'empty' else C.muted)
+        for index, line in enumerate(two_lines(words, p.fontMetrics(), head.width() - 20)):
+            p.drawText(QPointF(head.left() + 10, head.top() + 76 + index * 13), line)
+        fold = column['cancelled']
+        if fold is not None:
+            rect = rect_f(fold['rect'])
+            paint_plan_icon(p, QPointF(rect.left() + 10, rect.center().y()), *plan_icon('cancelled'), 6)
+            p.setFont(font(9))
+            p.setPen(C.faint)
+            p.drawText(rect.adjusted(24, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, f"{fold['count']} cancelled  ▸")
+
+    def paint_card(self, p: QPainter, card: dict, item: dict):
+        rect = rect_f(card['rect'])
+        icon, color, _ = plan_look(item['state'])
+        if card['pole']:
+            p.setPen(QPen(C.text, 1.4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(rect.adjusted(-3.5, -3.5, 3.5, 3.5), 11, 11)
+        border = (C.accent, 1.8) if card['selected'] else (C.text, 1.4) if card['pole'] else (
+            (C.muted, 1.2) if card['related'] else (C.border, 1.0))
+        path = rounded(rect.adjusted(0.5, 0.5, -0.5, -0.5), 8)
+        p.fillPath(path, C.card_hi if card['selected'] else C.card)
+        p.save()
+        p.setClipPath(path)
+        p.fillRect(QRectF(rect.left(), rect.top(), 4, rect.height()), color if item['state'] != 'planned'
+                   else C.idle.lighter(140))
+        if item['state'] == 'cancelled':
+            paint_lines(p, rect, with_alpha(C.faint, 60), 9, 1.2)
+        p.restore()
+        p.setPen(QPen(*border))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        left, top, width = rect.left() + 12, rect.top(), rect.width()
+        paint_plan_icon(p, QPointF(left + 7, top + 15), icon, color, 7)
+        p.setFont(font(9, QFont.Weight.Bold))
+        p.setPen(C.muted)
+        number = f"#{item['id']}"
+        p.drawText(QPointF(left + 20, top + 19), number)
+        right = rect.right() - 8
+        if card['pole']:
+            paint_star(p, QPointF(right - 6, top + 14), 6.5, C.text)
+            right -= 18
+        owner_left = left + 26 + p.fontMetrics().horizontalAdvance(number)
+        p.setFont(font(8.5))
+        p.setPen(C.muted)
+        p.drawText(QRectF(owner_left, top + 6, right - owner_left, 18),
+                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(item.get('owner') or '—', Qt.TextElideMode.ElideRight,
+                                              int(right - owner_left)))
+        p.setFont(font(9.5, QFont.Weight.DemiBold))
+        p.setPen(C.faint if item['state'] == 'cancelled' else C.text)
+        for index, line in enumerate(two_lines(item['title'], p.fontMetrics(), width - 22)):
+            p.drawText(QPointF(left, top + 35 + index * 14), line)
+        x, row = left, top + 49
+        for mark in item.get('marks') or []:
+            x += paint_badge(p, x, row, mark['mark']) + 4
+        aside, aside_color = item.get('time_left_text') or '', C.muted
+        if item['state'] == 'blocked' and item.get('blocked_text'):
+            aside, aside_color = item['blocked_text'], C.bad
+        p.setFont(font(8.5, QFont.Weight.DemiBold if aside_color == C.bad else QFont.Weight.Normal))
+        fraction = item_fraction(item, time.time())
+        right = rect.right() - 8
+        if fraction is not None:      # a live job's thin bar, in the row's room before its time left
+            aside_w = p.fontMetrics().horizontalAdvance(aside) + 12 if aside else 0.0
+            bar_color = C.faint if self.plan.get('queue') == 'unreadable' else C.accent
+            bar_right = max(x + 30, right - aside_w)
+            paint_bar(p, QRectF(x, row + 6, bar_right - x, 4), fraction, bar_color, 0.0)
+            x = bar_right + 6
+        if aside and right > x:
+            p.setPen(aside_color)
+            p.drawText(QRectF(x, row, right - x, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(aside, Qt.TextElideMode.ElideRight, int(right - x)))
+
+    def paint_connector(self, p: QPainter, connector: dict):
+        color, width, style = CONNECTOR_PENS[connector['kind']]
+        if connector['kind'] == 'gate' and not connector['finished']:
+            color = C.muted
+        start, c1, c2, end = (QPointF(*point) for point in connector['points'])
+        path = QPainterPath(start)
+        path.cubicTo(c1, c2, end)
+        pen = QPen(color, width, style)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(path)
+        dx, dy = end.x() - c2.x(), end.y() - c2.y()
+        length = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / length, dy / length
+        size = 5 + width * 1.4
+        head = QPolygonF([end, QPointF(end.x() - ux * size - uy * size * 0.6, end.y() - uy * size + ux * size * 0.6),
+                          QPointF(end.x() - ux * size + uy * size * 0.6, end.y() - uy * size - ux * size * 0.6)])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(color)
+        p.drawPolygon(head)
+
+
+def tree_lines(plan: dict, tree: dict, indent: int = 0) -> list[dict]:
+    """A blockers tree (``TREE``) as lines: each node's icon (an item's state, a phase's), its text, indented by
+    depth; a node already shown says "see above" and is not repeated (its text says so)."""
+    ref = tree.get('ref') or {}
+    table = runplan_board.STATES if 'item' in ref else runplan_board.PHASES
+    lines = [plan_line(tree.get('text') or ref_label(plan, ref), C.faint if tree.get('repeat') else C.text, 9,
+                       icon=plan_icon(tree.get('state') or '', table), indent=indent, key=ref.get('item'))]
+    for child in tree.get('children') or []:
+        if isinstance(child, dict):
+            lines += tree_lines(plan, child, indent + 1)
+    return lines
+
+
+def detail_lines(plan: dict, item: dict) -> tuple[list[dict], list[dict]]:
+    """The detail pane of a card: (the lines above its jobs: title, facts, marks, what it waits for and its
+    blockers; the lines under them: what needs it, its other links, its history, newest last)."""
+    phase = next((phase for phase in plan.get('phases') or [] if phase['key'] == item['phase']), {})
+    facts = [runplan_board.STATE_WORDS.get(item['state'], item['state']), f"owner {item.get('owner') or 'none'}",
+             f"{phase.get('title') or item['phase']} ({item['phase']})"]
+    if item.get('estimate'):
+        facts.append(f"estimate {jobqueue.short(item['estimate'])}")
+    if item.get('time_left_text'):
+        facts.append(f"{item['time_left_text']} left" + (', over its estimate' if item.get('over_estimate') else ''))
+    if item.get('key'):
+        facts.append(f"key {item['key']}")
+    if item.get('closing'):
+        facts.append('closing item: waits for the rest of its phase')
+    if item.get('auto_done'):
+        facts.append('done by its jobs completing (stored at the next `triforce plan settle`)')
+    if item.get('manual'):
+        facts.append('manual: its jobs never check it off')
+    head = [plan_line(f"#{item['id']} {item['title']}", C.text, 11, QFont.Weight.Bold, plan_icon(item['state'])),
+            plan_line(' · '.join(facts), C.muted, 9, indent=1),
+            plan_line(item.get('description') or '', C.muted, 9, indent=1)]
+    if item.get('blocked_text'):
+        head.append(plan_line(f"blocked: {item['blocked_text']}", C.bad, 9.5, QFont.Weight.Bold,
+                              plan_icon('blocked'), indent=1))
+    for mark in item.get('marks') or []:
+        head.append(plan_line(f"{runplan_board.MARK_WORDS.get(mark['mark'], mark['mark'])}: {mark['text']}",
+                              plan_look(mark['mark'], runplan_board.MARKS)[1].lighter(130), 9, QFont.Weight.DemiBold,
+                              plan_icon(mark['mark'], runplan_board.MARKS), indent=1, key=mark.get('root')))
+    for label, text, color in (('done', item.get('done_note'), C.ok), ('cancelled', item.get('cancel_reason'), C.faint),
+                               ('anyway', item.get('anyway'), C.text)):
+        if text:
+            head.append(plan_line(f"{label}: {text}", color, 9, indent=1))
+    waits = item.get('waits_for') or []
+    if waits:
+        head.append(plan_line('WAITS FOR', C.muted, 8.5, QFont.Weight.Bold))
+        head += [plan_line(ref_label(plan, wait['ref']) + ('  (closing: the rest of its phase)'
+                                                          if wait.get('why') == 'closing' else '')
+                           + ('  ✓' if wait.get('finished') else ''),
+                           C.muted if wait.get('finished') else C.text, 9, icon=ref_icon(plan, wait['ref']),
+                           indent=1, key=wait['ref'].get('item')) for wait in waits]
+    blockers = item.get('blockers') or {}
+    if blockers.get('children'):
+        head.append(plan_line('BLOCKERS', C.muted, 8.5, QFont.Weight.Bold))
+        for child in blockers['children']:
+            if isinstance(child, dict):
+                head += tree_lines(plan, child, 1)
+    tail = []
+    needs = item.get('needed_by') or []
+    if needs:
+        tail.append(plan_line('NEEDED BY', C.muted, 8.5, QFont.Weight.Bold))
+        tail += [plan_line(ref_label(plan, need['ref']), C.text, 9, icon=ref_icon(plan, need['ref']), indent=1,
+                           key=need['ref'].get('item')) for need in needs]
+    links = item.get('links') or []
+    if links:
+        tail.append(plan_line('LINKS', C.muted, 8.5, QFont.Weight.Bold))
+        tail += [plan_line(f"{link['kind']} {link['value']}", C.text, 9, indent=1) for link in links]
+    events = item.get('events') or []
+    if events:
+        tail.append(plan_line('HISTORY', C.muted, 8.5, QFont.Weight.Bold))
+        tail += [plan_line(f"{plan_clock(event['ts'])}   {event['text']}", C.muted, 9, indent=1) for event in events]
+    return head, tail
+
+
+class RunPlanDetail(QWidget):
+    """The selected card's every field: its state and facts, its marks with their reasons, what it waits for and
+    the tree of its blockers, its jobs (each one's state and a bar a counter, ``CounterBar``), what needs it, its
+    other links and its recent history.  A click on an item's line selects that card (``selected``)."""
+
+    selected = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(4)
+        self.head = StateLines()
+        self.head.clicked.connect(self.selected.emit)
+        layout.addWidget(self.head)
+        self.jobs_layout = QVBoxLayout()
+        self.jobs_layout.setSpacing(2)
+        layout.addLayout(self.jobs_layout)
+        self.tail = StateLines()
+        self.tail.clicked.connect(self.selected.emit)
+        layout.addWidget(self.tail)
+        layout.addStretch(1)
+        self.job_widgets: list[QWidget] = []
+
+    def show_item(self, plan: dict, item: dict | None, now: float):
+        for widget in self.job_widgets:
+            self.jobs_layout.removeWidget(widget)
+            widget.deleteLater()
+        self.job_widgets = []
+        if item is None:
+            self.head.set_lines([plan_line('Click a card for its details; right click copies its reference and '
+                                           'the commands that ask about it.', C.faint, 9.5)])
+            self.tail.set_lines([])
+            return
+        head, tail = detail_lines(plan, item)
+        self.head.set_lines(head)
+        self.tail.set_lines(tail)
+        jobs = item.get('jobs') or []
+        if jobs:
+            title = StateLines()
+            title.set_lines([plan_line('JOBS', C.muted, 8.5, QFont.Weight.Bold)])
+            self.job_widgets.append(title)
+        for job in jobs:
+            lines = StateLines()
+            lines.set_lines(job_lines(plan, job, 1))
+            self.job_widgets.append(lines)
+            if job.get('row') and job.get('status') in jobqueue.LIVE:
+                for counter in job_counters(job['row'], now):
+                    bar = CounterBar()
+                    bar.set_counter(counter, counter_color(plan, job, now))
+                    bar.setContentsMargins(36, 0, 0, 0)
+                    self.job_widgets.append(bar)
+        for widget in self.job_widgets:
+            self.jobs_layout.addWidget(widget)
+
+
+def target_texts(plan: dict, phase: dict | None) -> tuple[str, list[dict]]:
+    """The target line's: (its summary beside the picker: the items ahead of the phase and its earliest time, or
+    that it can start; the lines under it: the long pole's head, what must move now, and its last leg)."""
+    if phase is None:
+        return 'no phases', []
+    target = phase.get('target') or {}
+    left = target.get('left') or 0
+    if phase['state'] in runplan_board.FOLDED_STATES:
+        summary = f"phase {phase['key']} is {runplan_board.PHASE_WORDS[phase['state']]}"
+    elif not left:
+        summary = 'nothing ahead of it: it can start' if phase.get('gate_met', True) else phase.get('gate_text', '')
+    else:
+        summary = f"{left} item{'s' if left != 1 else ''} ahead" + (f" · {target['eta_text']}"
+                                                                     if target.get('eta_text') else '')
+    lines = []
+    head = target.get('head')
+    if head:
+        lines.append(plan_line(f"head: {target.get('head_text') or ref_label(plan, head)}", C.text, 10,
+                               QFont.Weight.Bold, ref_icon(plan, head), key=head.get('item')))
+    leg = target.get('last_leg')
+    if leg:
+        lines.append(plan_line(f"last leg: {leg['text']}", C.text if leg.get('item') else C.muted, 9.5,
+                               icon=ref_icon(plan, {'item': leg['item']}) if leg.get('item') else None,
+                               key=leg.get('item')))
+    elif left:
+        lines.append(plan_line('last leg: not yet', C.muted, 9.5))
+    pole = (target.get('long_pole') or {}).get('text')
+    if pole:
+        lines.append(plan_line(f"long pole ★  {pole}", C.muted, 9))
+    return summary, lines
+
+
+def section_label(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setStyleSheet(f"color: {C.muted.name()}; font-weight: 700; letter-spacing: 1px; padding: 4px 2px 0 2px;")
+    return label
+
+
+class RunPlanTab(QWidget):
+    """The window's Run plan tab (docs/run-plan.md §6), drawn from ``runplan``'s document (``show_document``); the
+    window reads one on its scan only while the tab is shown (``read_queue`` with ``versions``: the closed plans
+    picked beside the active ones).  The plan picked, the target phase and the selected card are view state, kept
+    for the session.  Empty and error states are drawn as one line (no ``plan.db`` yet, a newer schema, no active
+    plan, an inconsistent record), never raised."""
+
+    wants_scan = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.document: dict = {}
+        self.plan: dict = {}
+        self.version: str | None = None          # the plan picked
+        self.asked: set[str] = set()             # closed plans picked (read beside the active ones)
+        self.targets: dict[str, str] = {}        # plan version -> the target phase picked
+        self.selections: dict[str, int] = {}     # plan version -> the selected card
+        self.scrolled: set[str] = set()          # plans whose board was scrolled to its first phase not done
+        self._frame = 0.0
+        self._sized = False                      # the NOW strip / board / detail split set to the first plan shown
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(6)
+
+        top = QHBoxLayout()
+        self.plan_combo = QComboBox()
+        self.plan_combo.setStyleSheet('min-width: 150px;')
+        self.plan_combo.activated.connect(self._plan_picked)
+        top.addWidget(self.plan_combo)
+        self.plan_status = QLabel()
+        self.plan_status.setTextFormat(Qt.TextFormat.RichText)
+        top.addWidget(self.plan_status)
+        self.plan_bar = SegmentBar(14)
+        top.addWidget(self.plan_bar, 1)
+        layout.addLayout(top)
+
+        target = QHBoxLayout()
+        before = QLabel('BEFORE')
+        before.setStyleSheet('font-weight: 800; letter-spacing: 1px;')
+        target.addWidget(before)
+        self.target_combo = QComboBox()
+        self.target_combo.setStyleSheet('min-width: 150px;')
+        self.target_combo.activated.connect(self._target_picked)
+        target.addWidget(self.target_combo)
+        self.target_text = QLabel()
+        self.target_text.setStyleSheet('font-weight: 700;')
+        target.addWidget(self.target_text, 1)
+        layout.addLayout(target)
+        self.target_lines = StateLines()
+        self.target_lines.clicked.connect(self.select)
+        layout.addWidget(self.target_lines)
+
+        self.message = QLabel()
+        self.message.setWordWrap(True)
+        self.message.setTextFormat(Qt.TextFormat.RichText)
+        self.message.hide()
+        layout.addWidget(self.message)
+
+        self.body = QSplitter(Qt.Orientation.Vertical)
+        now_page = QWidget()
+        now_layout = QVBoxLayout(now_page)
+        now_layout.setContentsMargins(0, 0, 0, 0)
+        now_layout.setSpacing(4)
+        now_layout.addWidget(section_label('NOW'))
+        self.now = NowStrip()
+        self.now.selected.connect(self.select)
+        now_layout.addWidget(self.now)
+        self.unplanned = QLabel()
+        self.unplanned.setWordWrap(True)
+        self.unplanned.setStyleSheet(f"color: {C.faint.name()};")
+        now_layout.addWidget(self.unplanned)
+        now_layout.addStretch(1)
+        self.now_scroll = scrolling(now_page)
+        self.body.addWidget(self.now_scroll)
+
+        board_page = QWidget()
+        board_layout = QVBoxLayout(board_page)
+        board_layout.setContentsMargins(0, 0, 0, 0)
+        board_layout.setSpacing(2)
+        board_layout.addWidget(section_label('PHASES'))
+        self.board = RunPlanBoard()
+        self.board.selected.connect(self.select)
+        self.board_scroll = QScrollArea()
+        self.board_scroll.setWidget(self.board)
+        self.board_scroll.setWidgetResizable(False)
+        board_layout.addWidget(self.board_scroll, 1)
+        # the selected card's details at the board's right (as the Jobs tab's are), shown while a card is selected
+        self.lower = QSplitter(Qt.Orientation.Horizontal)
+        self.lower.addWidget(board_page)
+        self.detail = RunPlanDetail()
+        self.detail.selected.connect(self.select)
+        self.detail_scroll = scrolling(self.detail)
+        self.detail_scroll.hide()
+        self.lower.addWidget(self.detail_scroll)
+        self.lower.setStretchFactor(0, 3)
+        self.lower.setStretchFactor(1, 1)
+        self.lower.splitterMoved.connect(lambda *_: self._fit_board())
+        self.body.addWidget(self.lower)
+        self.body.setStretchFactor(0, 1)
+        self.body.setStretchFactor(1, 3)
+        layout.addWidget(self.body, 1)
+        self.show_document(runplan.error_document('reading the run plan…', time.time()))
+
+    @property
+    def versions(self) -> tuple[str, ...]:
+        """The closed plans to read beside the active ones (picked in the picker)."""
+        return tuple(sorted(self.asked))
+
+    def _plan_picked(self, index: int):
+        version = self.plan_combo.itemData(index)
+        if version is None or version == self.version:
+            return
+        self.version = version
+        if not any(plan['plan']['version'] == version for plan in self.document.get('plans') or []):
+            self.asked.add(version)
+            self.wants_scan.emit()
+        else:
+            self.show_document(self.document)
+
+    def _target_picked(self, index: int):
+        key = self.target_combo.itemData(index)
+        if key and self.version:
+            self.targets[self.version] = key
+            self.show_document(self.document)
+            column = next((column for column in self.board.layout_['columns'] if column['key'] == key), None)
+            if column is not None:          # the target's column in view
+                x, y, w, h = column['head']
+                self.board_scroll.ensureVisible(int(x + w / 2), int(y + h / 2), int(w / 2 + 40), 20)
+
+    def select(self, item_id):
+        """Selects a card (from the board, the NOW strip, the target line or the detail pane) and shows it; None
+        (a click on the board's background) clears the selection and hides the detail pane."""
+        if not self.version:
+            return
+        if item_id is None:
+            self.selections.pop(self.version, None)
+            self._draw(time.time())
+            return
+        if plan_item(self.plan, item_id) is None:
+            return
+        self.selections[self.version] = item_id
+        item = plan_item(self.plan, item_id)
+        phase = next((phase for phase in self.plan.get('phases') or [] if phase['key'] == item['phase']), None)
+        if phase and phase['state'] in runplan_board.FOLDED_STATES:
+            self.board.unfolded.add(phase['key'])
+        self._draw(time.time())
+        rect = self.board.card_rect(item_id)
+        if rect is not None:
+            self.board_scroll.ensureVisible(int(rect.center().x()), int(rect.center().y()),
+                                            int(rect.width() / 2 + 40), int(rect.height() / 2 + 20))
+
+    def show_document(self, document: dict):
+        """Draws a document of ``runplan`` (``runplan.document`` or ``runplan.error_document``)."""
+        self.document = document
+        plans = document.get('plans') or []
+        others = document.get('others') or []
+        entries = [(plan['plan']['version'], f"{plan['plan']['version']}  ·  {plan['plan']['status']}")
+                   for plan in plans]
+        entries += [(other['version'], f"{other['version']}  ·  {other['status']}") for other in others]
+        if [self.plan_combo.itemData(index) for index in range(self.plan_combo.count())] != [v for v, _ in entries]:
+            self.plan_combo.clear()
+            for version, label in entries:
+                self.plan_combo.addItem(label, version)
+        shown = {plan['plan']['version']: plan for plan in plans}
+        if self.version not in shown:
+            self.version = plans[0]['plan']['version'] if plans else None
+        self.plan = shown.get(self.version) or {}
+        index = self.plan_combo.findData(self.version)
+        if index >= 0:
+            self.plan_combo.setCurrentIndex(index)
+        message = ''
+        if document.get('error'):
+            message = f"<span style='color:{C.warn.name()}; font-weight:700'>{html.escape(document['error'])}</span>"
+        elif not plans:
+            message = (f"<span style='color:{C.muted.name()}'>no active run plan"
+                       + (': pick a closed one above' if others else ': <tt>triforce plan new VERSION</tt>')
+                       + '</span>')
+        elif self.plan.get('inconsistent'):
+            message = (f"<span style='color:{C.bad.name()}; font-weight:700'>the record is inconsistent: "
+                       f"{html.escape(self.plan['inconsistent'])}</span>")
+        self.message.setText(message)
+        self.message.setVisible(bool(message))
+        for widget in (self.plan_status, self.plan_bar, self.target_combo, self.target_text, self.target_lines,
+                       self.body):
+            widget.setVisible(bool(self.plan))
+        self.plan_combo.setVisible(bool(entries))
+        if self.plan:
+            self._draw(document.get('now') or time.time())
+
+    def _draw(self, now: float):
+        plan = self.plan
+        meta = plan['plan']
+        total = sum((plan.get('counts') or {}).values())
+        status = f"{html.escape(meta['status'])} · {total} items"
+        if plan.get('queue') == 'unreadable':
+            status += f" · <span style='color:{C.warn.name()}; font-weight:700'>queue unreadable</span>"
+        self.plan_status.setText(f"<span style='color:{C.muted.name()}'>{status}</span>")
+        self.plan_bar.set_counts(plan.get('counts') or {})
+        phases = runplan_board.column_order(plan)
+        keys = [phase['key'] for phase in phases]
+        if [self.target_combo.itemData(index) for index in range(self.target_combo.count())] != keys:
+            self.target_combo.clear()
+            for phase in phases:
+                self.target_combo.addItem(f"{phase['position']}  {phase['title']}", phase['key'])
+        target = self.targets.get(meta['version'])
+        if target not in keys:
+            target = plan.get('default_target') or next(
+                (phase['key'] for phase in phases if phase['state'] not in runplan_board.FOLDED_STATES),
+                keys[-1] if keys else None)
+        self.target_combo.setCurrentIndex(max(0, self.target_combo.findData(target)))
+        goal = runplan_board.target_phase(plan, target)
+        summary, lines = target_texts(plan, goal)
+        self.target_text.setText(summary)
+        self.target_lines.set_lines(lines)
+        self.now.set_plan(plan, now)
+        if not self._sized and self.isVisible():
+            self._sized = True
+            QTimer.singleShot(0, self._size_body)
+        unplanned = plan.get('unplanned') or []
+        self.unplanned.setText('not in the plan: ' + ' · '.join(
+            f"job #{job['job']} {job['name']} ({job['status']}"
+            + (f" {jobqueue.short(now - job['admitted_ts'])}" if job.get('admitted_ts') else '') + ')'
+            for job in unplanned) if unplanned and meta['status'] == 'active' else '')
+        self.unplanned.setVisible(bool(unplanned) and meta['status'] == 'active')
+        selection = self.selections.get(meta['version'])
+        if plan_item(plan, selection) is None:
+            selection = None
+        self.board.set_plan(plan, target, selection, float(self.board_scroll.viewport().width()))
+        self.detail.show_item(plan, plan_item(plan, selection), now)
+        if self.detail_scroll.isHidden() == (selection is not None):
+            self.detail_scroll.setVisible(selection is not None)
+            if selection is not None:
+                total = sum(self.lower.sizes())
+                self.lower.setSizes([max(300, total - RUNPLAN_DETAIL), RUNPLAN_DETAIL])
+            QTimer.singleShot(0, self._fit_board)
+        if meta['version'] not in self.scrolled and self.isVisible():
+            self.scrolled.add(meta['version'])
+            self.board_scroll.horizontalScrollBar().setValue(int(self.board.layout_['scroll_to']))
+
+    def _size_body(self):
+        """The first split: the NOW strip as tall as it needs (at most ``RUNPLAN_NOW_MAX``), the board the rest."""
+        total = sum(self.body.sizes())
+        strip = min(RUNPLAN_NOW_MAX, self.now_scroll.widget().sizeHint().height() + 4)
+        self.body.setSizes([strip, max(240, total - strip)])
+
+    def _fit_board(self):
+        """Lays the board out again for its viewport's width (the tab resized, the detail pane shown or hidden)."""
+        if self.plan:
+            self.board.view_width = float(self.board_scroll.viewport().width())
+            self.board.relayout()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_board()
+
+    def frame(self):
+        """Redraws the moving icons and hatches (in progress), every ``RUNPLAN_FRAME`` seconds while shown."""
+        tick = time.monotonic()
+        if not self.plan or not self.isVisible() or tick - self._frame < RUNPLAN_FRAME:
+            return
+        self._frame = tick
+        if self.board.animating():
+            self.board.update()
+            self.plan_bar.update()
+        for widget in [self.target_lines, *self.now.heads.values(), *(card.head for card in self.now.running)]:
+            if widget.animating():
+                widget.update()
+
+
 MACHINE_MS = 2000      # status bar refresh
 NVIDIA_SMI = ['nvidia-smi', '--query-gpu=utilization.gpu', '--format=csv,noheader,nounits']
 
@@ -4407,40 +5679,63 @@ class Window(QMainWindow):
                        f"<span style='color:{C.muted.name()}'>&nbsp;&nbsp;training monitor</span>")
         top.addWidget(brand)
         top.addStretch(1)
+        # The Jobs tab's controls, hidden while the Run plan tab is shown.
+        self.jobs_controls = QWidget()
+        controls = QHBoxLayout(self.jobs_controls)
+        controls.setContentsMargins(0, 0, 0, 0)
         self.skip_startup = QCheckBox('Skip startup')
         self.skip_startup.setChecked(True)
         self.skip_startup.setToolTip(f"Charts leave out each run's first {STARTUP_ITERATIONS} iterations "
                                      "(few finished episodes, wild swings)")
         self.skip_startup.toggled.connect(self._skip_startup_toggled)
-        top.addWidget(self.skip_startup)
+        controls.addWidget(self.skip_startup)
         self.combo = FolderCombo()
         self.combo.activated.connect(self._picked)
-        top.addWidget(self.combo)
+        controls.addWidget(self.combo)
         self.clear_button = QPushButton('Clear finished')
         self.clear_button.setToolTip("Hides the folders whose training has finished from [currently running], "
                                      "leaving the live ones; trainings that start later still appear")
         self.clear_button.clicked.connect(self.clear_finished)
-        top.addWidget(self.clear_button)
+        controls.addWidget(self.clear_button)
         open_button = QPushButton('Open…')
         open_button.clicked.connect(self._open)
-        top.addWidget(open_button)
+        controls.addWidget(open_button)
+        top.addWidget(self.jobs_controls)
         outer.addLayout(top)
+        # Two top-level tabs under the header row (docs/run-plan.md §6): Jobs (the queue and the runs) and Run plan.
+        self.page_tabs = QTabBar()
+        self.page_tabs.setDrawBase(False)
+        self.page_tabs.setExpanding(False)
+        self.page_tabs.addTab('Jobs')
+        self.page_tabs.addTab('Run plan')
+        outer.addWidget(self.page_tabs)
+        self.pages = QStackedWidget()
+        outer.addWidget(self.pages, 1)
+        jobs_page = QWidget()
+        jobs_layout = QVBoxLayout(jobs_page)
+        jobs_layout.setContentsMargins(0, 0, 0, 0)
+        jobs_layout.setSpacing(10)
+        self.pages.addWidget(jobs_page)
+        self.run_plan = RunPlanTab()
+        self.run_plan.wants_scan.connect(self._scan_and_update)
+        self.pages.addWidget(self.run_plan)
+        self.page_tabs.currentChanged.connect(self._page_changed)
         # The queues by name, their places taken, the ignored queues' file's warning (``read_queue``).
         self.queues: dict = {}
         self.queues_label = QLabel()
         self.queues_label.setWordWrap(True)
         self.queues_label.setTextFormat(Qt.TextFormat.RichText)
         self.queues_label.hide()
-        outer.addWidget(self.queues_label)
+        jobs_layout.addWidget(self.queues_label)
         # The running jobs' CPU and load summed beside the machine's, and what is outside the queue (``loads_line``).
         self.loads_label = QLabel()
         self.loads_label.setWordWrap(True)
         self.loads_label.setTextFormat(Qt.TextFormat.RichText)
         self.loads_label.hide()
-        outer.addWidget(self.loads_label)
+        jobs_layout.addWidget(self.loads_label)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        outer.addWidget(splitter, 1)
+        splitter = self.jobs_splitter = QSplitter(Qt.Orientation.Horizontal)
+        jobs_layout.addWidget(splitter, 1)
         left = QWidget()
         self.views_layout = QVBoxLayout(left)
         self.views_layout.setContentsMargins(0, 0, 6, 0)
@@ -4518,7 +5813,10 @@ class Window(QMainWindow):
         dirs = find_log_dirs(self.root)
         root = self.root.resolve()
         now = time.time()
-        jobs, self.queues = read_queue(now)
+        shown = self.pages.currentWidget() is self.run_plan
+        jobs, self.queues, document = read_queue(now, plan_versions=self.run_plan.versions if shown else None)
+        if document is not None:
+            self.run_plan.show_document(document)
         self.queues_label.setText(queues_html(self.queues))
         self.queues_label.setVisible(bool(self.queues))
         self.queue_live, self.queue_ended = queue_listing(jobs, now)
@@ -4555,6 +5853,13 @@ class Window(QMainWindow):
             if index >= 0:
                 self.combo.setCurrentIndex(index)
         self.combo.blockSignals(False)
+
+    def _page_changed(self, index: int):
+        """Shows a top-level tab; the Run plan tab is read at once (and then on every scan while shown)."""
+        self.pages.setCurrentIndex(index)
+        self.jobs_controls.setVisible(self.pages.currentWidget() is not self.run_plan)
+        if self.pages.currentWidget() is self.run_plan:
+            self._scan_and_update()
 
     def _scan_and_update(self):
         self._scan()
@@ -4776,6 +6081,7 @@ class Window(QMainWindow):
         self.t = time.monotonic() - self._t0
         for view in self.views:
             view.frame()
+        self.run_plan.frame()
 
 
 # -------------------------------------------------------------------------------------------------------- web view
@@ -5093,6 +6399,43 @@ class MachineSampler:
         return machine_text(self.cpu, self.gpu, self.load)
 
 
+def web_runplan(document: dict, now: float) -> dict:
+    """The run plan's document (``read_queue``'s) as the page draws it, with the window's own lines for its texts
+    (``plan_line``'s, so the page and the window say the same): each item's detail (``detail_lines``), its card's
+    thin bar (``item_fraction``) and, in progress, its NOW card's lines (``running_lines``); each phase's target line
+    (``target_texts``); the NOW columns' (``now_lines``); each linked job's lines (``job_lines``) and, live, its
+    counters (``job_counters``, as the queue's cards draw them) and their colour (``counter_color``), its queue row
+    left out."""
+    plans = []
+    for plan in document.get('plans') or []:
+        items = []
+        for item in plan.get('items') or []:
+            jobs = []
+            for job in item.get('jobs') or []:
+                row = job.get('row')
+                live = row is not None and job.get('status') in jobqueue.LIVE
+                jobs.append({**{key: value for key, value in job.items() if key != 'row'},
+                             'counters': job_counters(row, now) if live else [],
+                             'color': counter_color(plan, job, now).name(), 'lines': job_lines(plan, job, 1)})
+            head, tail = detail_lines(plan, item)
+            items.append({**item, 'jobs': jobs, 'detail': {'head': head, 'tail': tail},
+                          'running': running_lines(plan, item) if item['state'] == 'in_progress' else [],
+                          'fraction': item_fraction(item, now)})
+        targets = {phase['key']: dict(zip(('summary', 'lines'), target_texts(plan, phase)))
+                   for phase in plan.get('phases') or []}
+        columns = {column: now_lines(plan, column) for column, _, _ in NOW_COLUMNS if column != 'running'}
+        # the board's connectors (``runplan_board.connections``): the gates; each phase's long pole; each card's
+        edges = {'gates': runplan_board.connections(plan),
+                 'poles': {phase['key']: [edge for edge in runplan_board.connections(plan, phase['key'])
+                                          if edge[0] == 'pole'] for phase in plan.get('phases') or []},
+                 'items': {item['id']: [edge for edge in runplan_board.connections(plan, None, item['id'])
+                                        if edge[0] != 'gate'] for item in plan.get('items') or []}}
+        words = {phase['key']: runplan_board.phase_words(phase) for phase in plan.get('phases') or []}
+        plans.append({**plan, 'items': items, 'view': {'targets': targets, 'now': columns, 'edges': edges,
+                                                        'phase_words': words}})
+    return {**document, 'plans': plans}
+
+
 class WebState:
     """What the page shows: the queue's jobs as [currently running] lists them (``queue_listing``: the running ones,
     the one that began to run last first, the queued ones in the order they will start with their place in line,
@@ -5131,11 +6474,18 @@ class WebState:
         self._lock = threading.Lock()
         self.snapshot: dict = {}
         self._body = json.dumps({'loading': True, 'cards': [], 'plans': [], 'jobs': []}).encode()
+        self.runplan: dict = {}               # the run plan's document for the page (``web_runplan``)
+        self._runplan_body = json.dumps({'loading': True, 'plans': [], 'others': []}).encode()
 
     def body(self) -> bytes:
         """The latest snapshot as JSON."""
         with self._lock:
             return self._body
+
+    def runplan_body(self) -> bytes:
+        """The run plan's latest document as JSON (``/api/runplan``)."""
+        with self._lock:
+            return self._runplan_body
 
     def _recent(self, plan: dict, now: float) -> bool:
         """Did the plan end (or last write itself) under ``expire`` seconds ago?"""
@@ -5143,10 +6493,15 @@ class WebState:
         return ended is not None and now - ended < self.expire
 
     def scan(self, now: float):
-        """Reads the job queue and finds the folders to read: the root's and the queue's jobs' whose plan runs, or
-        ended within ``expire`` seconds."""
+        """Reads the job queue and the run plan around it (``read_queue``: every scan, whatever the page shows: the
+        server can't know which tab a browser has open) and finds the folders to read: the root's and the queue's
+        jobs' whose plan runs, or ended within ``expire`` seconds."""
         dirs = find_log_dirs(self.root)
-        self.jobs, self.queues = read_queue(now)
+        self.jobs, self.queues, document = read_queue(now, plan_versions=())
+        runplan_view = json_safe(web_runplan(document, now))
+        body = json.dumps(runplan_view, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        with self._lock:
+            self.runplan, self._runplan_body = runplan_view, body
         listed = {path.resolve() for path in dirs}
         folders = [folder for folder in map(job_folder, self.jobs) if folder is not None]
         candidates = dirs + [folder for folder in dict.fromkeys(folders) if folder.resolve() not in listed]
@@ -5279,9 +6634,14 @@ WEB_PALETTE = ('bg', 'card', 'card_hi', 'border', 'track', 'text', 'muted', 'fai
 
 
 def web_page() -> bytes:
-    """The page, in the window's palette (``C``: ``--card-hi`` etc.)."""
+    """The page, in the window's palette (``C``: ``--card-hi`` etc.), with the run plan's icons and colours
+    (``runplan_board``'s tables)."""
     palette = ''.join(f"--{name.replace('_', '-')}:{getattr(C, name).name()};" for name in WEB_PALETTE)
-    return WEB_PAGE.replace('/*PALETTE*/', palette).encode('utf-8')
+    looks = json.dumps({'states': runplan_board.STATES, 'marks': runplan_board.MARKS,
+                        'phases': runplan_board.PHASES, 'state_words': runplan_board.STATE_WORDS,
+                        'mark_words': runplan_board.MARK_WORDS, 'phase_words': runplan_board.PHASE_WORDS,
+                        'order': runplan_board.STATE_ORDER}, ensure_ascii=False)
+    return WEB_PAGE.replace('/*PALETTE*/', palette).replace('/*RUNPLAN_LOOKS*/null', looks).encode('utf-8')
 
 
 # The page: no external assets; it asks for api/state every second and updates its cards in place (newest start
@@ -5443,6 +6803,86 @@ svg .co{font:700 12px system-ui,sans-serif;fill:var(--muted)}
 pre.log{margin:6px 0 0;background:#11141a;border-radius:8px;padding:8px 10px;color:#c9cfdb;
   font:12px/1.45 ui-monospace,"DejaVu Sans Mono",Menlo,Consolas,monospace;max-height:330px;overflow:auto;
   white-space:pre}
+nav.tabs{display:flex;gap:4px;align-items:baseline}
+nav.tabs a{color:var(--muted);text-decoration:none;font-weight:600;padding:2px 10px 4px;border-bottom:2px solid
+  transparent}
+nav.tabs a.on{color:var(--text);border-bottom-color:var(--ok)}
+#runplan .rl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.55}
+#runplan .rl.link{cursor:pointer}
+#runplan .rl.link:hover{text-decoration:underline}
+.ic{display:inline-block;width:1.25em;text-align:center;color:var(--c);font-weight:700;font-style:normal}
+.ic.run,.ic-moving{animation:blink 1.2s ease-in-out infinite}
+.ic-plain,.ic.plain{color:color-mix(in srgb,var(--c) 50%,white 50%)}
+.rp-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:2px 0 6px}
+.rp-line select{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:6px;
+  padding:4px 8px;font:inherit}
+.rp-line .grow{flex:1 1 260px;min-width:160px;display:flex;align-items:center;gap:12px}
+.rp-line .grow .seg{flex:1 1 auto}
+.rp-before{font-weight:800;letter-spacing:.06em}
+#rp-msg{font-weight:700;margin:8px 2px}
+.rp-h{color:var(--muted);font-weight:700;font-size:12px;letter-spacing:.08em;margin:12px 2px 4px}
+.seg{display:flex;gap:1.5px;height:12px;border-radius:4px;overflow:hidden;background:var(--track)}
+.seg.wide{gap:0}
+.sw{display:block;height:100%;min-width:1px}
+.sw-solid{background:var(--c)}
+.sw-moving{background:var(--c) repeating-linear-gradient(-45deg,rgba(255,255,255,.28) 0 3px,transparent 3px 8px);
+  background-size:17px 17px;animation:stripes 1s linear infinite}
+.sw-outline{background:color-mix(in srgb,var(--c) 30%,transparent);box-shadow:inset 0 0 0 1px var(--c)}
+.sw-plain{background:color-mix(in srgb,var(--c) 80%,white 20%)}
+.sw-hatched{background:repeating-linear-gradient(-45deg,var(--c) 0 1px,transparent 1px 5px)}
+.cnts{display:inline-flex;gap:10px;font-weight:700;font-size:12.5px;white-space:nowrap}
+.rp-now{display:grid;grid-template-columns:3fr 2fr 2fr 2fr;gap:14px}
+.rp-now>div{min-width:0}
+.rp-now .nh{font-weight:700;font-size:13px;margin-bottom:4px}
+.nr{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:6px 10px;margin-bottom:6px;
+  cursor:pointer}
+#rp-unplanned{color:var(--faint);font-size:12.5px;margin:6px 2px 0}
+.rp-board{position:relative;overflow:auto;max-height:72vh;border:1px solid var(--border);border-radius:10px;
+  scrollbar-color:#2a3140 transparent;
+  background:var(--bg)}
+.rp-inner{position:relative;display:inline-flex;align-items:flex-start;gap:34px;padding:12px}
+.rp-inner svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.col{flex:none;width:214px;display:flex;flex-direction:column;gap:10px}
+.col.folded{width:58px;cursor:pointer}
+.ph{height:96px;background:var(--card);border:1px solid var(--border);border-radius:9px;padding:5px 10px;
+  display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.col.target .ph{border:1.5px solid var(--text)}
+.ph .pt{font-weight:700;white-space:nowrap;overflow:hidden;display:flex;gap:4px;align-items:baseline}
+.ph .pt b{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis}
+.ph .pg{color:var(--muted);font-size:11px;line-height:1.25;max-height:2.5em;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ph .pg.bad{color:var(--bad)}
+.col.folded .ph{padding:6px 4px;align-items:center;text-align:center;font-size:12px;color:var(--muted)}
+.col.folded .seg{width:100%}
+.col.folded .vt{writing-mode:vertical-rl;color:var(--faint);font-weight:600;font-size:12px;white-space:nowrap;
+  align-self:center}
+.pc{position:relative;height:70px;flex:none;background:var(--card);border:1px solid var(--border);border-radius:8px;
+  padding:4px 8px 4px 12px;cursor:pointer;overflow:hidden;font-size:12.5px}
+.pc:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.pc.sel{border:1.8px solid var(--accent);background:var(--card-hi)}
+.pc.rel{border-color:var(--muted)}
+.pc.pole{border:1.4px solid var(--text);outline:1.4px solid var(--text);outline-offset:2px}
+.pc.cancelled{background:repeating-linear-gradient(-45deg,transparent 0 8px,rgba(91,100,117,.25) 8px 9px),
+  var(--card)}
+.pc .r1{display:flex;gap:4px;align-items:baseline;color:var(--muted);font-weight:700;font-size:12px;line-height:16px}
+.pc .r1 .own{margin-left:auto;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc .star{font-size:14px;color:var(--text);line-height:1}
+.pc .tt{font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;height:2.5em}
+.pc.cancelled .tt{color:var(--faint)}
+.pc .r3{display:flex;gap:4px;align-items:center;font-size:11.5px;margin-top:2px;white-space:nowrap}
+.pc .r3 .as{margin-left:auto;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.pc .r3 .as.bad{color:var(--bad);font-weight:600}
+.pc .thin{flex:1 1 auto;min-width:30px;height:4px;border-radius:2px;background:var(--track);overflow:hidden}
+.pc .thin span{display:block;height:100%;border-radius:2px;background:var(--accent)}
+.mk{display:inline-block;border-radius:8px;padding:0 5px;font-size:11px;font-weight:700;line-height:15px;
+  border:1px solid var(--c);color:var(--c)}
+.mk.badge{background:var(--c);color:#fff}
+.pfold{color:var(--faint);font-size:12.5px;cursor:pointer;padding:2px 4px}
+#rp-detail{margin-top:12px;background:var(--card);border:1px solid var(--border);border-radius:10px;
+  padding:10px 14px}
+#rp-detail .ctr{margin-left:36px}
+@keyframes blink{50%{opacity:.45}}
 @keyframes shimmer{from{background-position:150% 0}to{background-position:-150% 0}}
 @keyframes stripes{from{background-position:0 0}to{background-position:17px 0}}
 @keyframes pulse{0%{box-shadow:0 0 0 0 var(--c)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0
@@ -5454,11 +6894,20 @@ pre.log{margin:6px 0 0;background:#11141a;border-radius:8px;padding:8px 10px;col
   pre.log{font-size:11px;max-height:260px}.plan .faint,.where{display:none}}
 </style></head>
 <body>
-<header><span class="brand">&#9650; Triforce<small>training monitor &middot; currently running</small></span>
+<header><span class="brand">&#9650; Triforce<small>training monitor</small></span>
+<nav class="tabs"><a href="#" id="tab-jobs">Jobs</a><a href="#runplan" id="tab-runplan">Run plan</a></nav>
 <span class="machine" id="machine"></span><span class="conn" id="conn">connecting…</span></header>
-<main><div id="queues"></div><div id="loads"></div><div id="jobs"></div><div id="plans"></div>
+<main><div id="jobspage"><div id="queues"></div><div id="loads"></div><div id="jobs"></div><div id="plans"></div>
 <div id="empty" hidden></div>
-<div id="cards"></div></main>
+<div id="cards"></div></div>
+<div id="runplan" hidden><div id="rp-msg" hidden></div><div id="rp-body">
+<div class="rp-line"><select id="rp-plan"></select><span id="rp-status" class="muted"></span>
+<span class="grow" id="rp-bar"></span></div>
+<div class="rp-line"><span class="rp-before">BEFORE</span><select id="rp-target"></select><b id="rp-summary"></b></div>
+<div id="rp-lines"></div>
+<div class="rp-h">NOW</div><div class="rp-now" id="rp-now"></div><div id="rp-unplanned"></div>
+<div class="rp-h">PHASES</div><div class="rp-board" id="rp-board"><div class="rp-inner" id="rp-inner"></div></div>
+<div id="rp-detail"></div></div></div></main>
 <script>
 'use strict';
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -5815,28 +7264,310 @@ function show(state) {
   setText(conn, state.loading ? 'loading…' : `${state.host} · ${state.clock}`);
 }
 
-async function poll() {
+// The Run plan tab (``web_runplan``: runplan's document with the window's own lines): the plan line, the target line
+// ("Before [phase]"), the NOW strip, the phase board with its connectors (``runplan_board.connections``, one SVG
+// over the board) and the selected card's details.  Asked for only while the tab is shown (``#runplan``).
+const LOOKS = /*RUNPLAN_LOOKS*/null;     // ``runplan_board``'s icons and colours of every state and mark
+const FOLDED = ['done', 'dropped'];
+const rp = {doc: null, version: null, targets: {}, selections: {}, unfolded: new Set(), scrolled: new Set()};
+const runplanShown = () => location.hash === '#runplan';
+const WORDS = {states: 'state_words', marks: 'mark_words', phases: 'phase_words'};
+
+function lookIcon(state, table) {
+  const [glyph, color, style] = LOOKS[table][state] || ['○', 'muted', 'plain'];
+  return `<span class="ic ic-${style}" style="--c:var(--${color})" title="${esc(LOOKS[WORDS[table]][state] || state)}">` +
+    `${esc(glyph)}</span>`;
+}
+
+// The window's lines (``plan_line``): an icon, the text in its colour, size and weight, indented; a link selects.
+function linesHtml(lines) {
+  return lines.filter(line => line.text).map(line => {
+    const icon = line.icon ? `<span class="ic${line.icon[0] === '▶' ? ' run' : line.icon[0] === '○' ? ' plain' : ''}" ` +
+      `style="--c:${line.icon[1]}">` +
+      `${esc(line.icon[0])}</span>` : '';
+    const link = line.key != null;
+    return `<div class="rl${link ? ' link' : ''}"${link ? ` data-item="${line.key}"` : ''} style="padding-left:` +
+      `${line.indent * 18}px;color:${line.color};font-size:${(line.size * 4 / 3).toFixed(1)}px;` +
+      `font-weight:${line.weight}">${icon}${esc(line.text)}</div>`;
+  }).join('');
+}
+
+// Items by state as one bar: a segment an item while there are 60 or fewer, else a stretch a state.
+function segHtml(counts) {
+  const parts = LOOKS.order.filter(state => counts[state]).map(state => [state, counts[state]]);
+  const total = parts.reduce((sum, [, count]) => sum + count, 0), each = total <= 60;
+  return `<div class="seg${each ? '' : ' wide'}">` + parts.map(([state, count]) => {
+    const [, color, style] = LOOKS.states[state];
+    const span = `<span class="sw sw-${style}" style="--c:var(--${color});flex:${each ? 1 : count} 1 0" ` +
+      `title="${count} ${esc(LOOKS.state_words[state])}"></span>`;
+    return each ? span.repeat(count) : span;
+  }).join('') + '</div>';
+}
+
+function countsHtml(counts) {
+  return '<span class="cnts">' + LOOKS.order.filter(state => counts[state]).map(state =>
+    `<span>${lookIcon(state, 'states')}${counts[state]}</span>`).join('') + '</span>';
+}
+
+function cardHtml(plan, item, pole, selected, related) {
+  const color = (LOOKS.states[item.state] || [0, 'muted'])[1];
+  const marks = (item.marks || []).map(mark => {
+    const [glyph, markColor, style] = LOOKS.marks[mark.mark] || ['?', 'muted', 'outline'];
+    return `<span class="mk${style === 'badge' ? ' badge' : ''}" style="--c:var(--${markColor})" ` +
+      `title="${esc(LOOKS.mark_words[mark.mark] + ': ' + mark.text)}">${esc(glyph)}</span>`;
+  }).join('');
+  const blocked = item.state === 'blocked' && item.blocked_text;
+  const aside = blocked ? item.blocked_text : (item.time_left_text || '');
+  const tip = [`#${item.id} ${item.title}`, `${LOOKS.state_words[item.state]} · ${item.owner || 'no owner'}`,
+    ...(blocked ? [`blocked: ${item.blocked_text}`] : []),
+    ...(item.marks || []).map(mark => `${LOOKS.mark_words[mark.mark]}: ${mark.text}`)].join('\n');
+  const cls = ['pc', item.state, pole && 'pole', selected && 'sel', related && 'rel'].filter(Boolean).join(' ');
+  return `<div class="${cls}" data-item="${item.id}" style="--c:var(--${item.state === 'planned' ? 'faint' : color})" ` +
+    `title="${esc(tip)}"><div class="r1">${lookIcon(item.state, 'states')}#${item.id}` +
+    `<span class="own">${esc(item.owner || '—')}</span>${pole ? '<span class="star">★</span>' : ''}</div>` +
+    `<div class="tt">${esc(item.title)}</div><div class="r3">${marks}` + (item.fraction != null ?
+      `<span class="thin"><span style="width:${pct(item.fraction)}%` +
+      `${plan.queue === 'unreadable' ? ';background:var(--faint)' : ''}"></span></span>` : '') +
+    `<span class="as${blocked ? ' bad' : ''}">${esc(aside)}</span></div></div>`;
+}
+
+// A phase's column: its head (number, title, icon, its items by state, the counts, what it waits on), its cards,
+// its cancelled items folded into one line; a done or dropped phase folded to its head until clicked.
+function columnHtml(plan, phase, items, target, pole, selected, related) {
+  const key = esc(phase.key), counts = phase.counts || {};
+  const folded = FOLDED.includes(phase.state) && !rp.unfolded.has(phase.key);
+  if (folded) {
+    const total = LOOKS.order.filter(state => state !== 'cancelled').reduce((sum, state) => sum + (counts[state] || 0), 0);
+    return `<div class="col folded" data-col="${key}" data-fold="${key}" title="${esc(phase.title)}: ` +
+      `${esc(LOOKS.phase_words[phase.state])} (click to unfold)"><div class="ph"><b>${phase.position}</b>` +
+      `${lookIcon(phase.state, 'phases')}<span>${counts.done || 0}/${total}</span>${segHtml(counts)}</div>` +
+      `<div class="vt">${esc(phase.title)}</div></div>`;
+  }
+  const words = plan.view.phase_words[phase.key];
+  let cards = '', hidden = 0;
+  for (const id of phase.items) {
+    const item = items.get(id);
+    if (!item) continue;
+    if (item.state === 'cancelled' && !rp.unfolded.has(phase.key)) { hidden++; continue; }
+    cards += cardHtml(plan, item, pole.has(id), id === selected, related.has(id));
+  }
+  const refold = rp.unfolded.has(phase.key) ? ` data-fold="${key}"` : '';
+  return `<div class="col${target ? ' target' : ''}" data-col="${key}"><div class="ph"${refold} title="` +
+    `${esc(phase.key + ': ' + (phase.description || phase.title))}"><div class="pt">${lookIcon(phase.state, 'phases')}` +
+    `<b>${phase.position}&nbsp;&nbsp;${esc(phase.title)}</b>` +
+    (target ? '<span class="pill" style="color:var(--text)">BEFORE</span>' : '') + `</div>${segHtml(counts)}` +
+    `${countsHtml(counts)}<div class="pg${phase.state === 'empty' ? ' bad' : ''}">${esc(words)}</div></div>${cards}` +
+    (hidden ? `<div class="pfold" data-unfold="${key}">${lookIcon('cancelled', 'states')}${hidden} cancelled ▸</div>` :
+      '') + '</div>';
+}
+
+// A connector from what is waited for to what waits, as ``runplan_board._anchor`` places it: left to right, out of
+// one card's right edge into the other's left; in one column, out of the right edge and back in; backwards, out of
+// the left edge into the right one.
+function anchor(a, b) {
+  const sy = a.y + a.h / 2, ey = b.y + b.h / 2, BEND = 36;
+  if (b.x >= a.x + a.w) {
+    const s = [a.x + a.w, sy], e = [b.x, ey], bow = Math.max(BEND, (e[0] - s[0]) / 2);
+    return [s, [s[0] + bow, sy], [e[0] - bow, ey], e];
+  }
+  if (b.x + b.w <= a.x) return [[a.x, sy], [a.x - BEND, sy + BEND], [b.x + b.w + BEND, ey + BEND], [b.x + b.w, ey]];
+  const right = Math.max(a.x + a.w, b.x + b.w);
+  return [[a.x + a.w, sy], [right + BEND, sy], [right + BEND, ey], [b.x + b.w, ey]];
+}
+const PENS = {gate: ['var(--faint)', 1.2, ''], selected: ['var(--text)', 1.6, ''], blocked: ['var(--bad)', 2.2, '7 5'],
+              pole: ['var(--text)', 3.6, '']};
+
+function drawEdges(inner, items, edges) {
+  const box = inner.getBoundingClientRect();
+  const head = key => inner.querySelector(`.col[data-col="${CSS.escape(key)}"] > .ph`);
+  const node = ref => {
+    if (ref.item == null) return head(ref.phase);
+    const item = items.get(ref.item);
+    return inner.querySelector(`.pc[data-item="${ref.item}"]`) || (item ? head(item.phase) : null);
+  };
+  const rectOf = el => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height};
+  };
+  let svg = `<svg width="${inner.scrollWidth}" height="${inner.scrollHeight}"><defs>` +
+    Object.entries(PENS).map(([kind, [color]]) => `<marker id="ah-${kind}" viewBox="0 0 10 10" refX="8" refY="5" ` +
+      `markerUnits="userSpaceOnUse" markerWidth="${kind === 'pole' ? 14 : 10}" markerHeight="${kind === 'pole' ? 14 : 10}" ` +
+      `orient="auto"><path d="M0 0L10 5L0 10z" style="fill:${color}"/></marker>`).join('') + '</defs>';
+  const seen = new Set();
+  for (const [kind, from, to, finished] of edges) {
+    const a = rectOf(node(from)), b = rectOf(node(to));
+    if (!a || !b || (a.x === b.x && a.y === b.y)) continue;
+    const seenKey = kind + JSON.stringify([a, b]);
+    if (seen.has(seenKey)) continue;
+    seen.add(seenKey);
+    const [s, c1, c2, e] = anchor(a, b);
+    const [color, width, dash] = PENS[kind];
+    const stroke = kind === 'gate' && !finished ? 'var(--muted)' : color;
+    svg += `<path d="M${s} C${c1} ${c2} ${e}" fill="none" style="stroke:${stroke}" stroke-width="${width}" ` +
+      `${dash ? `stroke-dasharray="${dash}" ` : ''}stroke-linecap="round" marker-end="url(#ah-${kind})"/>`;
+  }
+  const old = inner.querySelector('svg');
+  if (old) old.remove();
+  inner.insertAdjacentHTML('beforeend', svg + '</svg>');
+}
+
+function renderRunplan(doc) {
+  rp.doc = doc;
+  const plans = doc.plans || [], others = doc.others || [];
+  const options = plans.map(plan => [plan.plan.version, `${plan.plan.version} · ${plan.plan.status}`, false])
+    .concat(others.map(other => [other.version, `${other.version} · ${other.status} (in the window)`, true]));
+  setHTML($('#rp-plan'), options.map(([version, label, closed]) =>
+    `<option value="${esc(version)}"${closed ? ' disabled' : ''}>${esc(label)}</option>`).join(''));
+  if (!plans.some(plan => plan.plan.version === rp.version)) rp.version = plans.length ? plans[0].plan.version : null;
+  $('#rp-plan').value = rp.version || '';
+  const plan = plans.find(plan => plan.plan.version === rp.version);
+  const message = doc.loading ? ['loading…', 'muted'] : doc.error ? [doc.error, 'warn'] :
+    !plans.length ? ['no active run plan' + (others.length ? '' : ': triforce plan new VERSION'), 'muted'] :
+    plan.inconsistent ? ['the record is inconsistent: ' + plan.inconsistent, 'bad'] : null;
+  const msg = $('#rp-msg');
+  msg.hidden = !message;
+  if (message) { setText(msg, message[0]); msg.style.color = `var(--${message[1]})`; }
+  $('#rp-body').hidden = !plan;
+  if (!plan) return;
+  const total = Object.values(plan.counts).reduce((sum, count) => sum + count, 0);
+  setHTML($('#rp-status'), `${esc(plan.plan.status)} · ${total} items` + (plan.queue === 'unreadable' ?
+    ' · <b style="color:var(--warn)">queue unreadable</b>' : ''));
+  setHTML($('#rp-bar'), segHtml(plan.counts) + countsHtml(plan.counts));
+  const phases = [...plan.phases].sort((a, b) => a.position - b.position);
+  setHTML($('#rp-target'), phases.map(phase =>
+    `<option value="${esc(phase.key)}">${phase.position}  ${esc(phase.title)}</option>`).join(''));
+  let target = rp.targets[rp.version];
+  if (!phases.some(phase => phase.key === target)) {
+    target = plan.default_target || (phases.find(phase => !FOLDED.includes(phase.state)) || phases[phases.length - 1]
+      || {}).key;
+  }
+  $('#rp-target').value = target;
+  const line = plan.view.targets[target] || {summary: '', lines: []};
+  setText($('#rp-summary'), line.summary);
+  setHTML($('#rp-lines'), linesHtml(line.lines));
+
+  const items = new Map(plan.items.map(item => [item.id, item]));
+  const strip = plan.now_strip || {};
+  const columns = [['running', 'in_progress', 'states', 'RUNNING'], ['ready', 'ready', 'states', 'READY'],
+                   ['blocked', 'blocked', 'states', 'BLOCKED'], ['results_in', 'results_in', 'marks', 'RESULTS IN']];
+  setHTML($('#rp-now'), columns.map(([column, state, table, title]) => {
+    const ids = strip[column] || [];
+    const body = column === 'running' ?
+      ids.map(id => items.get(id)).filter(Boolean).map(item => `<div class="nr" data-item="${item.id}">` +
+        linesHtml(item.running) + item.jobs.filter(job => job.current && job.counters.length).map(job =>
+          '<div class="ctrs">' + job.counters.map(counter => counterHtml(counter, job.color)).join('') + '</div>')
+          .join('') + '</div>').join('') || '<div class="faint">nothing in progress</div>' :
+      linesHtml(plan.view.now[column] || []) || '<div class="faint">none</div>';
+    return `<div><div class="nh" style="color:var(--${ids.length ? 'text' : 'muted'})">${lookIcon(state, table)} ` +
+      `${title}&nbsp;&nbsp;${ids.length}</div>${body}</div>`;
+  }).join(''));
+  const unplanned = plan.plan.status === 'active' ? plan.unplanned || [] : [];
+  setText($('#rp-unplanned'), unplanned.length ? 'not in the plan: ' + unplanned.map(job =>
+    `job #${job.job} ${job.name} (${job.status})`).join(' · ') : '');
+
+  const selected = items.has(rp.selections[rp.version]) ? rp.selections[rp.version] : null;
+  const goal = phases.find(phase => phase.key === target);
+  const pole = new Set(((goal && goal.target && goal.target.long_pole.refs) || []).filter(ref => ref.item != null)
+    .map(ref => ref.item));
+  const chosen = items.get(selected);
+  const related = new Set(chosen ? [...chosen.waits_for || [], ...chosen.needed_by || []].map(edge => edge.ref.item)
+    .filter(id => id != null) : []);
+  const inner = $('#rp-inner');
+  setHTML(inner, phases.map(phase => columnHtml(plan, phase, items, phase.key === target, pole, selected, related))
+    .join(''));
+  const edges = plan.view.edges;
+  drawEdges(inner, items, [...edges.gates, ...(selected != null ? edges.items[selected] || [] : []),
+                           ...(edges.poles[target] || [])]);
+  if (!rp.scrolled.has(rp.version)) {
+    rp.scrolled.add(rp.version);
+    const first = inner.querySelector('.col:not(.folded)');
+    if (first) $('#rp-board').scrollLeft = Math.max(0, first.offsetLeft - 12);
+  }
+  setHTML($('#rp-detail'), chosen ? linesHtml(chosen.detail.head) + (chosen.jobs.length ?
+    '<div class="rl" style="color:var(--muted);font-size:11.3px;font-weight:700">JOBS</div>' : '') +
+    chosen.jobs.map(job => linesHtml(job.lines) + job.counters.map(counter => counterHtml(counter, job.color))
+      .join('')).join('') + linesHtml(chosen.detail.tail) :
+    '<div class="faint">Click a card for its details.</div>');
+}
+
+function selectItem(id) {
+  const plan = (rp.doc.plans || []).find(plan => plan.plan.version === rp.version);
+  const item = plan && plan.items.find(item => item.id === id);
+  if (!item) return;
+  rp.selections[rp.version] = id;
+  const phase = plan.phases.find(phase => phase.key === item.phase);
+  if (phase && FOLDED.includes(phase.state)) rp.unfolded.add(phase.key);
+  renderRunplan(rp.doc);
+  const card = $(`#rp-inner .pc[data-item="${id}"]`);
+  if (card) card.scrollIntoView({block: 'nearest', inline: 'nearest'});
+}
+
+$('#runplan').addEventListener('click', event => {
+  const item = event.target.closest('[data-item]'), unfold = event.target.closest('[data-unfold]');
+  const fold = event.target.closest('[data-fold]');
+  if (item) { selectItem(+item.dataset.item); return; }
+  if (unfold) rp.unfolded.add(unfold.dataset.unfold);
+  else if (fold) rp.unfolded.has(fold.dataset.fold) ? rp.unfolded.delete(fold.dataset.fold) :
+    rp.unfolded.add(fold.dataset.fold);
+  else if (event.target.closest('#rp-board')) delete rp.selections[rp.version];     // the background: none
+  else return;
+  renderRunplan(rp.doc);
+});
+$('#rp-plan').addEventListener('change', event => { rp.version = event.target.value; renderRunplan(rp.doc); });
+$('#rp-target').addEventListener('change', event => {
+  rp.targets[rp.version] = event.target.value;
+  renderRunplan(rp.doc);
+});
+
+function showTab() {
+  const plan = runplanShown();
+  $('#jobspage').hidden = plan;
+  $('#runplan').hidden = !plan;
+  $('#tab-jobs').classList.toggle('on', !plan);
+  $('#tab-runplan').classList.toggle('on', plan);
+}
+
+// One poll a second of the shown tab's snapshot: api/state for Jobs, api/runplan for Run plan.
+let generation = 0;
+async function poll(mine) {
+  const plan = runplanShown();
   try {
-    const response = await fetch('api/state', {cache: 'no-store'});
+    const response = await fetch(plan ? 'api/runplan' : 'api/state', {cache: 'no-store'});
     if (!response.ok) throw new Error(response.status);
-    show(await response.json());
+    const data = await response.json();
+    if (mine !== generation) return;
+    if (plan) {
+      renderRunplan(data);
+      const conn = $('#conn');
+      conn.classList.remove('lost');
+      setText(conn, data.loading ? 'loading…' : new Date(data.now * 1000).toLocaleTimeString());
+    } else {
+      show(data);
+    }
   } catch (error) {
+    if (mine !== generation) return;
     const conn = $('#conn');
     conn.classList.add('lost');
     setText(conn, 'connection lost, retrying…');
   }
-  setTimeout(poll, 1000);
+  setTimeout(() => poll(mine), 1000);
 }
+window.addEventListener('hashchange', () => { showTab(); poll(++generation); });
+showTab();
 const INITIAL = /*STATE*/null;      // the snapshot when the page was served: the first paint has the cards
+const INITIAL_RUNPLAN = /*RUNPLAN*/null;    // and the run plan's, for a page opened on #runplan
 if (INITIAL) show(INITIAL);
-setTimeout(poll, INITIAL ? 1000 : 0);
+if (INITIAL_RUNPLAN && runplanShown()) renderRunplan(INITIAL_RUNPLAN);
+setTimeout(() => poll(generation), (runplanShown() ? INITIAL_RUNPLAN : INITIAL) ? 1000 : 0);
 </script>
 </body></html>
 '''
 
 
 class WebHandler(BaseHTTPRequestHandler):
-    """GET (and HEAD) ``/`` (the page) and ``/api/state`` (the snapshot); 404 for anything else."""
+    """GET (and HEAD) ``/`` (the page), ``/api/state`` (the snapshot) and ``/api/runplan`` (the run plan's document,
+    ``web_runplan``); 404 for anything else."""
 
     server_version = 'triforce-training-gui'
 
@@ -5849,12 +7580,19 @@ class WebHandler(BaseHTTPRequestHandler):
     def _respond(self, with_body: bool):
         path = urlsplit(self.path).path
         if path == '/':
-            # '<' only occurs inside JSON strings, where \u003c means the same and can't end the script element
-            before, after = self.server.web.page.split(b'/*STATE*/null', 1)
-            data = before + self.server.web.state.body().replace(b'<', b'\\u003c') + after
+            # '<' only occurs inside JSON strings, where \u003c means the same and can't end the script element;
+            # both snapshots are in the page, so its first paint has the cards, or the plan (``#runplan``)
+            page = self.server.web.page
+            for mark, body in ((b'/*STATE*/null', self.server.web.state.body()),
+                               (b'/*RUNPLAN*/null', self.server.web.state.runplan_body())):
+                before, after = page.split(mark, 1)
+                page = before + body.replace(b'<', b'\\u003c') + after
+            data = page
             kind = 'text/html; charset=utf-8'
         elif path == '/api/state':
             data, kind = self.server.web.state.body(), 'application/json; charset=utf-8'
+        elif path == '/api/runplan':
+            data, kind = self.server.web.state.runplan_body(), 'application/json; charset=utf-8'
         else:
             self.send_error(404)
             return
