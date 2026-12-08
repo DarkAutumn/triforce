@@ -1109,6 +1109,18 @@ paired on fresh seeds and 9x16's hits a visit.
   hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
   plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
   plain swing.
+- **7x0d Wallmasters: fire toward every side they can come from, for the next retrain** (the owner, Dec 8, watching
+  2.0.3.0's slow 7x0d visits: "link always shoots fire south, even when he's been knocked into a position that means
+  the wallmasters are coming from the east instead of the south. The general idea is nice, but this room needs to also
+  show link how to kill wallmasters coming from the east/west (even north) positions. This one was 'over solved'").
+  The 7x0d teacher (`gen3-wallmaster/s1`, the room slot) learned one line: fire south. Starts and phases for the next
+  teacher: Link knocked or walked to positions where the hands come from the east, west and north walls (the flush
+  pixels, insight-uses T6, C93/C95), and a check of the room's spread of fire directions against where the hands come
+  from, per visit.
+- **Investigating (Dec 8), from the owner's notes on the review package:** the cellar stalls in 3x0f and 9x75
+  (`~/zelda/research/cellar-stall.md`); the item-screen trip after a cheated bomb in 3x4d
+  (`cheated-bomb-menu.md`); the ladder stucks in 1x33 and 4x31, and whether 4x31 needs a teacher with the ladder and
+  one without (`ladder-stuck.md`).
 - **9x56: the wall's bomb first, then the fight, for the next retrain** (the owner, Dec 8: "Just like 1x53 we need to
   focus on getting the bomb down first then fighting. It's ok if the bomb doesn't hit enemies (they aren't perfectly
   aligned like the stalfos room) but getting the bomb down early means the door is open when we are done killing and
