@@ -35,7 +35,8 @@ void LikeLike_Update(u8 likelike_index /*X*/)  /* clobbers X */
         likelike_index = Anim_DrawObjectMirrored(ObjAnimFrame[likelike_index], likelike_index);
 
         /* The collision code starts the capture timer of a Like-Like whose touch harmed Link. */
-        Collision_CheckMonsterVsWeaponsAndLink(likelike_index, Unused);
+        u8 unused_y = Unused;                /* Y is only handed back */
+        Collision_CheckMonsterVsWeaponsAndLink(&likelike_index, &unused_y);
         if (ObjCaptureTimer[likelike_index] == 0)
             return;
 
@@ -72,7 +73,8 @@ void LikeLike_Update(u8 likelike_index /*X*/)  /* clobbers X */
     likelike_index = Sprite_DrawObjMirroredOverLink(ObjAnimFrame[likelike_index], likelike_index);
 
     /* Link's weapons can hit it; Link himself cannot be touched while held. */
-    Collision_CheckMonsterVsWeaponsAndLink(likelike_index, Unused);
+    u8 unused_y = Unused;
+    Collision_CheckMonsterVsWeaponsAndLink(&likelike_index, &unused_y);
     if (ObjMetastate[likelike_index] == Metastate_Normal)
         return;
 
