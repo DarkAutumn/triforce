@@ -577,3 +577,5 @@ Item_Take_CheckClass1	A	item_class
 Item_Take_CheckClass1	Y	slot
 Item_TakeClass0PerLevel	Y	slot
 Item_TakeClass2Grade	Y	slot
+Whirlwind_SetLinkYAndSetUp	A	y
+Whirlwind_Update_Full	X	obj_index
