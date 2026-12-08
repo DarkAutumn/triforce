@@ -1,8 +1,8 @@
 # The run plan: a whole retrain from planning to landing, as phases and work items
 
-Design, Dec 8 (RunPlanDesign, for the owner's request of Dec 8). Nothing here is built yet; the build plan is the
-last section. The next retrain, 2.0.4.0, starts once this is built and its API works, and its plan is the first one
-entered.
+Design, Dec 8 (RunPlanDesign, for the owner's request of Dec 8), reviewed twice (the last section). Nothing here is
+built yet; the build plan is §8. The next retrain, 2.0.4.0, starts once this is built and its API works, and its plan
+is the first one entered.
 
 ## What it is for
 
@@ -91,11 +91,15 @@ review before PPO, the lesson both retrospectives name). A plan that wants overl
   note's text). Notes are events (`note`), so an item's notes and its history are one list. The table is
   append-only (SQLite triggers abort any `UPDATE` or `DELETE` on it). Events are ordered by `id`, not by `ts`.
 
-**A closing item** waits for every other item of its phase that is not cancelled and does not itself wait for it
-(directly or through others), including items added after it. It is how "every change merged" waits for build work
-an agent adds next week without anyone remembering a `depend`. The template marks three: `merged` (build), `teachers-team`
-(reads) and `tag` (land; `backup` and `agents-now` come after the tag and depend on it, so the tag does not wait for
-them). `edit ITEM --closing` / `--not-closing` sets it; a second closing item in a phase is refused.
+**A closing item** waits for every other item of its phase that is not cancelled and does not itself wait for it,
+including items added after it. "Does not wait for it" is computed over dependencies and gates only (not over other
+closing edges); a loop the closing edges then close is refused by the ordinary cycle check, whose printed cycle
+names the closing edge. It is how "every change merged" waits for build work an agent adds next week without anyone
+remembering a `depend`. The template marks three: `merged` (build), `teachers-team` (reads) and `tag` (land;
+`backup` and `agents-now` come after the tag and depend on it, so the tag does not wait for them). `edit ITEM
+--closing` / `--not-closing` sets it. At most one a phase, checked on every write that can bring a second one in:
+`edit --closing`, `move`, `phase remove --move-items-to`, and `reopen-item` of a cancelled closing item. `cancel
+--replace-with` never carries the flag to the replacement.
 
 ### Item states: what is stored, what is derived
 
@@ -124,11 +128,22 @@ truthful record and shows the chain.
 
 Three marks ride on top of the state, never instead of it:
 
-- **results in**: `doing`, at least one job linked, every linked job ended, none an unanswered failure (§3). A person
-  must read the result and check the item off.
+- **results in**: `doing`, at least one job linked since the current start, every such job ended, none an
+  unanswered failure (§3). A person must read the result and check the item off.
 - **out of order**: `doing` or `done` with a prerequisite not finished (started or finished `--anyway`, a dependency
-  added after the start, a prerequisite reopened). Shown on the card and in `show`, with the prerequisite named.
+  added after the start, a prerequisite reopened). It names the **root**: the nearest prerequisite that is not
+  `done`. An item whose own prerequisites are all `done` but rest on such a root gets the quieter **rests on #44**
+  instead, so one reopen marks the work it touches and not forty cards alike.
 - **anyway**: a rule was overridden for it; the reason is on the card.
+
+**A write that un-finishes finished work says so.** Any change that turns a finished node unfinished (a reopen, a
+`depend` of a done item on new work, an item added or moved into a done phase that others wait on) prints its reach
+("this un-finishes #21 merged and 31 items after it") and records it in its event. Adding or moving an item into a
+phase that is done and gated on, or whose closing item is done, is refused (exit 2) with the real choices: `--after
+CLOSING` (it comes after the closing item, so it is outside the closing wait; the usual case: late build work after
+the merge), or `--anyway REASON` (the phase really is unfinished again; the reach is printed and recorded). Late
+build work during stage 1 is routine (2.0.3.0 cut gen42 to gen46 while teachers trained), so this must never happen
+by accident.
 
 ### Phase states (all derived)
 
@@ -140,10 +155,12 @@ In this order of precedence (the first that holds is the phase's state):
 2. **dropped**: items, every one cancelled. It counts as finished for gates (the plan decided that work is not
    needed) and is drawn hatched.
 3. **done**: every item that is not cancelled is finished.
-4. **active**: an item in it is in progress or blocked-while-doing (a phase whose gate is unmet with work started
+4. **done, rests on #44**: every item that is not cancelled is `done`, but not all are finished (something they rest
+   on was reopened or finished over); the root is named. It does not satisfy gates.
+5. **active**: an item in it is in progress or blocked-while-doing (a phase whose gate is unmet with work started
    `--anyway` is active, and its gate line says "gate not met").
-5. **open**: its gate is met.
-6. **waiting**: its gate is not met.
+6. **open**: its gate is met.
+7. **waiting**: its gate is not met.
 
 A phase's state never hides its blocked items: its head always shows the counts by state (blocked among them), and
 its progress is its items by state, never a percentage of effort.
@@ -174,12 +191,12 @@ node, so a ready item has no blockers and every blocker tree ends in work that c
 - **The long pole to X** (its critical path): of the chains of unfinished nodes ending at X, the one with the most
   remaining time (§3: a running job's time left, else the item's estimate less the time since it started, else its
   estimate); items with no estimate count 0 seconds and are counted, and ties go to the chain with more such items,
-  then more items. A longest-path pass over the DAG, memoised. Its first unfinished item is **the head**: what must
-  move now, with its owner and state.
-- **The last leg to X**: walking the long pole from X back toward the work, the first *join* (a phase's end, or a
-  start or item with several prerequisites) where every prerequisite is finished but one. That one is the last leg:
-  "stage1: 13 of 14 done; #57 Teacher: ganon is the last". Where no join on the pole is down to one, there is no last
-  leg yet, and the head is shown alone.
+  then more items. A longest-path pass over the DAG, memoised. Its first unfinished node is **the head**: what must
+  move now, with its owner and state. The head is usually an item, and may be an empty phase ("phase ppo has no
+  items yet").
+- **The last leg to X**: the head is the last leg when it is the only unfinished item of its phase that is not
+  cancelled: "stage1: 13 of 14 done; #57 Teacher: ganon is the last". Otherwise there is no last leg yet, and the line
+  says how far: "not yet: 4 left in build". It follows the board's columns, which is how the owner reads them.
 - **Ready now**: items shown ready, grouped by phase in order.
 - **What each agent is doing**: in-progress and blocked items by owner, with their live jobs and marks; and, while a
   plan is active, the queue's running jobs of the jobs lane linked to no item of an active plan, by agent
@@ -201,8 +218,13 @@ live from `queue.db` with `jobqueue`'s own functions, **once per read of the pla
 reader reads of the queue**:
 
 - The GUI and the web view already read the queue every scan (`read_queue`: one `jobqueue.transaction` with no
-  patience, `sweep`, `read_jobs` of the live and recent jobs). That one read is widened to `... OR id IN (<the
-  plan's linked ids>)`, and the plan is derived from those rows. The plan adds no transaction on the queue's lock.
+  patience, `sweep`, `read_jobs` of the live and recent jobs). In that same transaction it also reads the rows of the
+  plan's linked ids, and returns them **as a separate value**, never inside the jobs list (an old linked job must
+  not appear under the Jobs tab's "finished"). A queue that can't be read returns a distinct "unreadable" result
+  (`None`), not an empty list, so the plan shows "queue unreadable" instead of deriving every job as vanished. The
+  order in each scan: `load` the plan (for the linked ids), the one queue read, then `derive`. The web view's thread
+  does this every scan whatever the page shows (the server can't know which tab a browser has open). The plan adds
+  no transaction on the queue's lock.
 - The CLI reads the same way as `triforce job list` (sweep, then read), with a patience of 10 seconds; past it,
   every job link shows "queue unreadable" and nothing is derived from the queue (the state is not guessed in either
   direction).
@@ -228,30 +250,40 @@ finished piece of work (it is read, health-checked, compared, P11; 2.0.3.0's Aqu
 because the last one hid, M26), and a job's status is not a result (a golden race that runs out of time ends
 `completed` with exit 0). What the queue does change is derived:
 
-- **completed** (exit 0): the item stays in progress. Once every job linked to it has ended and none is an
-  unanswered failure, it gets the **results in** mark; `triforce plan mine` and the GUI list it under "results in:
-  read and check off". The owner sees "results in" on the card, not "done".
-- **failed, interrupted, timeout, dead** (any job linked to the item): the item is shown **blocked** ("job #5501
-  failed, exit 1, 2h10m in"). It stays blocked until someone answers that job deliberately: `ack ITEM --job N --note
-  "OOM at it412; relaunched as s1b"`, or a link that names it (`plan link ITEM --job M --answers N`, `triforce job run
-  --item ITEM --answers N`), or by cancelling, finishing or reopening the item (each records that it answered the
-  failure). A plain link never answers anything: two seeds queued with `--item` must not have the second hide the
-  first's failure. A link made while a failure is unanswered says so ("job #5497 failed and is still unanswered").
+Only the jobs linked **since the item's current start** count for its marks; jobs of an earlier round (before a
+`stop` or a `reopen-item`) are drawn as history.
+
+- **completed** (exit 0): the item stays in progress. Once every job linked since its start has ended and none is
+  an unanswered failure, it gets the **results in** mark; `triforce plan mine` and the GUI list it under "results
+  in: read and check off". The owner sees "results in" on the card, not "done".
+- **failed, interrupted, timeout, dead** (any job linked since its start): the item is shown **blocked** ("job
+  #5501 failed, exit 1, 2h10m in"). It stays blocked until someone answers that job deliberately: `ack ITEM --job N
+  --note "OOM at it412; relaunched as s1b"`, or a link that names it (`plan link ITEM --job M --answers N`, `triforce
+  job run --item ITEM --answers N`), or by stopping, cancelling, finishing or reopening the item (each records that
+  it answered the failure, and says so). A plain link never answers anything: two seeds queued with `--item` must
+  not have the second hide the first's failure. A link made while a failure is unanswered says so ("job #5497
+  failed and is still unanswered").
 - **vanished**: the linked id is no longer in `queue.db`, or its row's `queued_ts` or `name` differ from the
   fingerprint taken at link time (the queue's file was replaced and ids were reused). Shown blocked: "job #5501 is
   not in the queue any more" / "job #5501 is another job now (Dec 9 12:00, Foo-bar-baz)". Answered the same way.
 
 **Linking at the source.** `triforce job run|golden ... --item ITEM [--answers N]` (with `--detach` too) links the job
 to the item when the wrapper joins the queue, so an agent can't forget. Only main's code writes the plan (§4), and
-jobs run each worktree's own `triforce`, so the wrapper never writes `plan.db` itself: it runs **main's CLI** as a
-subprocess (main's checkout found by `job.main_checkout`, its `.venv/bin/triforce plan ...`).
+jobs run each worktree's own `triforce`, so the wrapper never writes `plan.db` itself: it runs **main's CLI**, the
+console script `.venv/bin/triforce` of the main checkout, as a subprocess. Main is found from the wrapper code's own
+location (`job.main_checkout(Path(__file__).parent)`: the git common directory of the checkout the code is in),
+never from the caller's directory, which may be outside any repository or in another clone.
 
-- Before the job queues (and before a `--detach` unit starts): `triforce plan check-link ITEM --agent A [--answers N]`,
-  with a 30-second limit. A refusal (unknown item, not in progress, closed plan, no main CLI, a database that can't be
-  read in time) refuses the job with that message, exit 2, like a bad `--desc`.
-- After the wrapper's `join` transaction: `triforce plan link ITEM --job ID --agent A [--answers N]`, started in a
-  thread so the wrapper's turn never waits on it. Its result goes to the job's log and stderr; if it fails, the job
-  runs anyway and the line gives the command to link it by hand. The job matters more than its link.
+- Before the job queues (and before a `--detach` unit starts): `triforce plan check-link ITEM --agent A [--answers
+  N]`, with a 30-second limit. Two outcomes. **The item is wrong** (unknown, not in progress, closed plan, a bad
+  `--answers`): exit 2, and the job is refused with that message, like a bad `--desc`. **The plan can't be reached**
+  (no main CLI, `plan.db` locked past the limit, a schema waiting for `migrate`): a loud warning with the command to
+  link by hand, and the job queues anyway. The job matters more than its link; an overnight launch never dies of
+  bookkeeping.
+- After the wrapper's `join` transaction: `triforce plan link ITEM --job ID --agent A [--answers N]`, started at once
+  with `Popen` (no thread), so the wrapper's turn never waits on it. The wrapper reaps it in its waiting and running
+  loops and, before it exits, waits for it (up to 30 seconds), so a job that fails in its first second is still
+  linked. Its result goes to the job's log and stderr; if it fails, the line gives the command to link it by hand.
 - A worktree cut before the run plan merged has no `--item`: link after the job joins, with `plan link ITEM --job ID`
   (the ID from the wrapper's first line, or `triforce job list`).
 
@@ -285,8 +317,9 @@ queue. The plan reads `queue.db` only inside reads the reader makes anyway (§3)
 
 **Durability settings**: WAL; `synchronous=FULL`, not the queue's `NORMAL`. The queue writes every second and chose
 not to wait on a stalled disk with the lock held; the plan writes a few times an hour by hand, every write is a
-record someone relies on, and a command waiting out a stalled disk costs one agent a minute (the wrapper's link runs
-in a thread, §3, so no job waits on it). `foreign_keys=ON`. The events table is append-only by trigger.
+record someone relies on, and a command waiting out a stalled disk costs one agent a minute (the wrapper's link is a
+subprocess it does not wait on before its turn, §3, so no job waits on it). `foreign_keys=ON`. The events table is
+append-only by trigger.
 
 **Reading is one snapshot**: `runplan.load` reads plans, phases, items, dependencies, gates and links inside one
 deferred `BEGIN ... COMMIT`, so a writer's commit can't fall between two of its selects. It leaves the events out
@@ -301,10 +334,11 @@ developing schema 2 tests in its own `$TRIFORCE_QUEUE_DIR` and can never upgrade
 command.
 
 **One code writes: main's.** Every write goes through main's CLI, `~/git/triforce/.venv/bin/triforce plan ...`, run
-from any directory; the wrapper's link calls it too (§3). It is enforced: `runplan_cli` refuses any write when the
-code running is not the main checkout's (its root compared with the git common directory's parent, as
-`job.main_checkout` finds it), with the exact command to run instead; tests turn this off as `jobs.ENFORCE` is
-turned off (a module constant, `runplan_cli.MAIN_ONLY`). Reads work from any checkout. The GUI is started from main.
+from any directory; the wrapper's link calls it too (§3). Agents read with it as well, so one `derive` is in use. It
+is enforced: `plan new` on a fresh database records the writing code's checkout root in `meta` (`writer`), and every
+later write is refused when the code running is from another root, with the exact command to run instead. A second
+clone or a stray worktree can't pass it, and a test's database records the test's own tree, so tests need no
+switch. Reads work from any checkout. The GUI is started from main.
 
 **The same truth for everyone**: there is one database and one derivation (`runplan.derive`); the CLI's texts, its
 `--json`, the GUI tab and the web view are all renderings of `derive`'s result. Nothing caches a derived state
@@ -329,14 +363,16 @@ across reads. The export renders the same record without the queue (below).
   markers gets the block appended at its end (said so in the output); a document that does not exist is refused
   ("create docs/retrospectives/2.0.4.md first, or pass --create": `--create` writes it with a `# 2.0.4.0` title
   line).
-- **Contents**: each phase in order with its gate and its items (state, owner, the done date, the done note or the
-  cancel reason, links: branch, commit, jobs by id and name, documents), the dependencies, and "Changes to the plan":
-  phases added, removed or moved, items cancelled or reopened, renames, each with who, when and why, from the events.
+- **Contents**: each phase in order with its gate and its items (state, owner, a hold and its reason, the done date,
+  the done note or the cancel reason, links: branch, commit, jobs by id and name, documents), the dependencies, and
+  "Changes to the plan": phases added, removed or moved, items cancelled or reopened, renames, each with who, when
+  and why, from the events.
 - **Who and where**: the lead exports, in the checkout where the document is edited (main, or the generation's
   integration branch), at every phase finished and at landing, and commits it (`--repo PATH`, default the git checkout
-  of the current directory). `export --check` exits 1 when the block differs from what export would write: the
-  merge checklist's line. A merge conflict inside the markers is resolved by running export again, never by hand.
-  `land`'s `retro` item is checked off only after the last export.
+  of the current directory). `export --check` exits 1 when the block differs from what export would write; the
+  merge checklist runs it only on the merges that carry an export (a phase finished, the landing), since any
+  `start` or `done` since the last export changes the block. A merge conflict inside the markers is resolved by
+  running export again, never by hand. `land`'s `retro` item is checked off only after the last export.
 
 **Backup: `triforce plan backup`** writes a consistent copy of the whole database, history included
 (`VACUUM INTO`), to `/backup/triforce/plan/plan-<yymmdd-HHMMSS>.db`, the archive `triforce-lead backup` writes the
@@ -385,13 +421,13 @@ triforce plan phase remove KEY [--move-items-to P] [--regate [--regate-to-phase 
 Items:
 
 ```
-triforce plan add PHASE "title" --agent A [--key K] [--owner O] [--desc TEXT] [--estimate 3h] [--after ITEM...] [--closing]
+triforce plan add PHASE "title" --agent A [--key K] [--owner O] [--desc TEXT] [--estimate 3h] [--after ITEM...] [--closing] [--anyway REASON]
 triforce plan edit ITEM [--title] [--desc] [--key] [--owner O|--no-owner] [--estimate D|--no-estimate] [--closing|--not-closing] --agent A
 triforce plan move ITEM --phase P [--before ITEM] --agent A
-triforce plan start ITEM --agent A [--owner O] [--job ID | --unit UNIT] [--anyway REASON]
-triforce plan stop ITEM --reason TEXT --agent A [--anyway REASON]     # back to todo: started by mistake, or put aside
-triforce plan done ITEM --note TEXT --agent A [--anyway REASON]
-triforce plan cancel ITEM --reason TEXT --agent A [--release | --replace-with ITEM] [--anyway REASON]
+triforce plan start ITEM --agent A [--owner O] [--for OWNER] [--job ID | --unit UNIT] [--anyway REASON]
+triforce plan stop ITEM --reason TEXT --agent A [--for OWNER] [--anyway REASON]     # back to todo: started by mistake, or put aside
+triforce plan done ITEM --note TEXT --agent A [--for OWNER] [--unstarted] [--anyway REASON]
+triforce plan cancel ITEM --reason TEXT --agent A [--for OWNER] [--release | --replace-with ITEM] [--anyway REASON]
 triforce plan reopen-item ITEM --reason TEXT --agent A
 triforce plan block ITEM --reason TEXT --agent A
 triforce plan unblock ITEM --agent A [--note TEXT]
@@ -444,33 +480,41 @@ the last leg: phase stage1, 13 of 14 done: #57 Teacher: ganon is the last
 
 ### Hard to misuse
 
-A refusal exits **2** with `triforce plan: error: <what> (<how to do it>)`, changes nothing and writes no event. A
-change that is already so (start an item in progress, depend twice, done twice) exits **3** with the earlier change
-named ("#57 is in progress since Dec 9 10:12, GanonScout"), so an agent retrying a command whose output it lost can
-tell "already done" from "refused". Success exits 0 and prints what changed (`#57 started by GanonScout; owner
-GanonScout; job #5501 linked`). There is no silent no-op.
+A refusal exits **2** with `triforce plan: error: <what> (<how to do it>)`, changes nothing and writes no event.
+Exit **3** ("already so") is only for the caller repeating **its own** change exactly: the same `--agent`, and the
+same text where the command takes one (a `start` by the agent that started it, a `depend` already there, a `done`
+with the note already recorded). Anything else that finds the change made is exit 2 naming who made it ("#57 was
+started by GanonScout at Dec 9 10:12, not by you"; "#57 is done with another note: add yours with `note`"). So an
+agent retrying a command whose output it lost can tell "mine went through" from "refused", and two agents can never
+both think they own one item. Success exits 0 and prints what changed (`#57 started by GanonScout; owner
+GanonScout; job #5501 linked`). There is no silent no-op: `start 57 --job J` on an item the caller already started
+exits 3 *and* says the job was not linked, with the `link` command to run.
 
-What each command does in each stored state (anything not listed is refused, exit 2, with what to run instead):
+What each command does in each stored state (anything not listed is refused, exit 2, with what to run instead;
+"exit 3" is under the rule above):
 
 | command | todo | doing | done | cancelled |
 |---|---|---|---|---|
-| `start` | → doing; refused while held (unblock first) or while a prerequisite is unfinished (`--anyway`) | exit 3 | reopen first | reopen first |
-| `stop` | — | → todo; `started_ts` cleared; links kept; refused with a queued or running job (`--anyway`) | — | — |
-| `done` | start first (a done item has a start) | → done; refused while held, with a queued or running job, or with an unfinished prerequisite (`--anyway`) | exit 3 | — |
-| `cancel` | → cancelled | → cancelled; refused with a queued or running job (`--anyway`: the job is not stopped; stop it yourself) | reopen first | exit 3 |
-| `reopen-item` | — | `stop` instead | → todo; `ended_ts` cleared; unanswered job failures answered by the reopen | → todo |
+| `start` | → doing; refused while held (unblock first) or while a prerequisite is unfinished (`--anyway`) | exit 3 (the starter) or 2 | reopen first | reopen first |
+| `stop` | — | → todo; `started_ts` cleared; links kept as history; unanswered failures answered (said so); refused with a queued or running job (`--anyway`) | — | — |
+| `done` | start first, or `done --unstarted` (a checklist item with no work to watch: `bump`, `owner-watched`; one start and one done event) | → done; refused while held, with a queued or running job, or with an unfinished prerequisite (`--anyway`) | exit 3 or 2 | — |
+| `cancel` | → cancelled | → cancelled; refused with a queued or running job (`--anyway`: the job is not stopped; stop it yourself) | reopen first | exit 3 or 2 |
+| `reopen-item` | — | `stop` instead | → todo; `ended_ts` cleared; unanswered failures answered; prints the done items that rested on the old result ("#70 Read: ganon was done on the earlier result: reopen it if it must be redone") | → todo |
 | `block` | hold set | hold set | — | — |
 | `unblock` | hold cleared | hold cleared | — | — |
 | `link --job/--unit` | start first (`start --job`) | linked | — | — |
 | `link --branch/--commit/--doc` | linked | linked | linked | — |
-| `ack` | — | answers a failed or vanished job | answers | answers |
-| `depend`, `edit`, `move`, `note` | yes | yes (`depend` on an unfinished item marks it out of order, said so) | yes (the same) | `note` only |
+| `unlink` | removed (`removed_ts`) | removed; a job link's failure is answered by the unlink, said so | removed | — |
+| `ack` | answers (a failure of an earlier round) | answers a failed or vanished job | answers | answers |
+| `depend`, `edit`, `move`, `note` | yes | yes (`depend` on an unfinished item marks it out of order; the reach is printed) | yes (the same) | `note` only |
 
-`block` on a held item is exit 3 naming the hold; `unblock` without one is exit 3.
+`block` on an item the caller already held with the same reason is exit 3; with another reason, or another agent's
+hold, exit 2 naming it. `unblock` without a hold is exit 2.
 
-- **Ownership**: `done`, `cancel` and `stop` of an item owned by another agent are refused unless `--anyway REASON`
-  ("the lead's call"), so a mistyped id can't close someone else's work. `start` of an item owned by another agent is
-  refused the same way; `start --owner O` hands it over.
+- **Ownership**: `done`, `cancel`, `stop` and `start` of an item owned by another agent are refused unless `--for
+  OWNER` names its current owner: a check against a mistyped id that sets no mark (the lead's cancels use it; it is
+  not `--anyway`, which is for overriding order). `start --owner O` hands an item over; the current owner, or anyone
+  with `--for` the current owner, may do it, and the event records both names.
 - **Names**: an unknown item, phase or plan is refused with the closest matches (`difflib`); a renamed plan's old
   name is refused with its new name and when it changed. An agent name is matched case-insensitively against the
   plan's owners and actors and the queue's agents: `mine --agent stage90` says "no items for stage90; did you mean
@@ -537,9 +581,10 @@ a view that says so, never an exception.
 >   you did"`, or link its relaunch with `--answers N`; `done ITEM --note "what came of it"` only once the result is
 >   read and checked (a job that completes is *results in*, not done); `add PHASE "title" --after ITEM` for work
 >   you discover; `stop ITEM --reason` for work you put aside. Exit 2 is a refusal that says what to run instead;
->   exit 3 means it was already so. Never use `--anyway` without the reason in it, and never on another agent's item
->   without the lead's word. The lead owns the phases (add, move, gate, remove), cancels items, exports and backs up
->   at every phase finished and at landing, and runs `triforce plan migrate` after a merge that changes its schema.
+>   exit 3 means your own identical change was already made (someone else's is exit 2, naming them). Never use
+>   `--anyway` without the reason in it; act on another agent's item only on the lead's word, with `--for OWNER`.
+>   The lead owns the phases (add, move, gate, remove), cancels items, exports and backs up at every phase finished
+>   and at landing, and runs `triforce plan migrate` after a merge that changes its schema.
 
 ### The brief snippet (the lead pastes into every agent brief)
 
@@ -576,7 +621,7 @@ that could not be read this scan (the job parts greyed, "queue unreadable", the 
 ├────────────────────────────────────────────────────────────────────────────────────────────────────┤
 │ 2.0.4.0 ▾   active · 68 items   ████████████▒▒▒▒●●●●○○○○○○○○○○○○○○○○■■  12 done · 3 ▶ · 5 ● · 46 ○ · 2 ■│
 │ BEFORE [ PPO ▾ ]  51 items · at the earliest ≥ 20h (31 without an estimate)                          │
-│   head: ■ #44 Ganon's fixes (GanonScout) · last leg: not yet (no join down to one)                  │
+│   head: ■ #44 Ganon's fixes (GanonScout) · last leg: not yet, 4 left in Build                       │
 ├─ NOW ──────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ▶ RUNNING                     │ ● READY                     │ ■ BLOCKED                  │ ✓? RESULTS IN│
 │ ┌#61 Tracks rebuilt ───────┐  │ #63 Heart values  (—)        │ #44 Ganon's fixes          │ #58 Teacher: │
@@ -718,37 +763,47 @@ question 1).
 ### Tests
 
 `tests/test_runplan.py` (the module, the CLI, the derivation), each test with its own `$TRIFORCE_QUEUE_DIR` (both
-databases in `tmp_path`, as `test_job_queue.py` does), `runplan_cli.MAIN_ONLY` off, no native module, no GPU:
+databases in `tmp_path`, as `test_job_queue.py` does; a test's database records the test's tree as its writer), no
+native module, no GPU:
 
 - the template: `new` makes eleven phases with their gates, items, closing items and `arms-entered`, one teacher and
   one read per group of `groups.yaml` (read from a test copy); `--template none`.
 - derived states: one test per row of the state table, each mark, and each phase state in its precedence.
 - finished is recursive: done over an unfinished prerequisite (`--anyway`) is not finished; reopening a prerequisite
-  of a doing and of a done item marks them out of order and holds the downstream gate.
+  of a doing and of a done item marks the root out of order and the rest "rests on", holds the downstream gate, and
+  gives the phase "done, rests on #N"; the reach is printed.
 - a closing item waits for an item added to its phase after it, and not for an item that depends on it; a second
-  closing item in a phase is refused.
+  closing item arriving by `edit --closing`, `move`, `--move-items-to` or a reopen is refused; `add` into a phase
+  whose closing item is done is refused, and accepted with `--after` the closing item.
 - cycles: direct, through a phase gate, through moving an item, through `--closing`, through `--replace-with`,
   through `--regate`; each refused with its cycle printed, the database unchanged, no event written.
 - blockers, long pole, head and last leg on a hand-built plan with known estimates and live jobs; ties; unknown
-  estimates counted; "no last leg yet"; the frontier.
+  estimates counted; the head an empty phase; the frontier; §5's `blockers` and `path` examples and §6's target line
+  reproduced literally.
 - a property test over random sequences of operations: ready ⇔ no blockers; the frontier is inside the blockers;
   every frontier item is ready, in progress, blocked, or an empty phase.
 - phase removal: refused with items, `--move-items-to`, refused with dependents, `--regate` keeps an unfinished moved
   item in the dependent's way.
 - cancel: refused with dependents, `--release`, `--replace-with`; `depend` on a cancelled item refused.
-- the transition table, cell by cell, with exit codes 0, 2 and 3; ownership refusals and `--anyway`.
+- the transition table, cell by cell, with exit codes 0, 2 and 3: exit 3 only for the caller's own identical
+  change, 2 for another's (by actor and by text); `start --job` on an item already started says the job was not
+  linked; ownership refusals and `--for`; `done --unstarted`.
 - the queue: a linked running job's time left (`jobqueue.time_left`, also through the GUI's `job_counters`);
   completed → results in, not done; failed, dead, interrupted, timeout → blocked; a plain link does not answer a
-  failure and `--answers` does; `ack` clears; a deleted row and a reused id (fingerprint) → vanished; a locked
-  `queue.db` → "queue unreadable" within the patience; a unit resolved once, and refused when it never joins.
-- `triforce job run --item`: refused before queueing for a bad item or an unreachable plan; linked at join through
-  main's CLI (the test points `main_checkout` at the test's tree); the link failing leaves the job running to its
-  end and its row correct (through `test_job_queue.py`'s wrapper harness).
-- one code writes: a write from a checkout that is not main's is refused with the command to run.
+  failure and `--answers` does; `ack`, `stop` and `unlink` answer; after `reopen-item` then `start`, no results-in
+  until a new job ends; a deleted row and a reused id (fingerprint) → vanished; a locked `queue.db` → "queue
+  unreadable" within the patience, not blocked; a unit resolved once, and refused when it never joins.
+- the GUI's queue read: a linked job that ended two hours ago is not in the Jobs list; an unreadable queue gives
+  "queue unreadable".
+- `triforce job run --item`: refused before queueing for a wrong item; queued with a warning when the plan can't be
+  reached (`plan.db` held locked); run from a directory outside any repository; linked at join through main's CLI
+  found from the code's own checkout; a job whose command is `false` is still linked; the link failing leaves the
+  job running to its end and its row correct (through `test_job_queue.py`'s wrapper harness).
+- one code writes: a write from a checkout other than the database's recorded writer is refused with the command.
 - concurrent writers: eight processes adding items and dependencies between random pairs at once, a ninth looping
   `load` + `derive`; afterwards the graph has no cycle, every success has exactly its events and every refusal none,
   and the reader never saw an inconsistent record; two processes racing `start` on one item: exactly one wins and
-  the other exits 3 naming it.
+  the other exits 2 naming it.
 - names: unknown item, phase, plan with suggestions; a renamed plan's old name; an agent near miss in `mine`.
 - rename: the doc moved, back to a former name allowed, another plan's name refused.
 - export: the block replaced in place, the text around it untouched; the same bytes after a job ends, a note, and
@@ -770,10 +825,10 @@ Files:
 | file | what |
 |---|---|
 | `triforce/runplan.py` | new, standard library only (imports `jobqueue`): the database (`connect`, schema, guard, `migrate`, `backup`), the template, every write with its validation and events, `load`, `read_linked_jobs`, `derive` (the graph, states, marks, blockers, long pole, head, last leg, ready, who, ETAs), `snapshot`, `export_block` |
-| `triforce/runplan_cli.py` | new: `triforce plan`'s argparse and texts (the shape of `job.py`: `PlanError` → exit 2, `AlreadySo` → exit 3), the main-only guard (`MAIN_ONLY`) |
+| `triforce/runplan_cli.py` | new: `triforce plan`'s argparse and texts (the shape of `job.py`: `PlanError` → exit 2, `AlreadySo` → exit 3), the writer guard (`meta.writer`) |
 | `triforce/cli.py` | `plan` dispatched before the native import, beside `job`; its help line |
 | `triforce/jobqueue.py` | `detached_dir`, `UNIT_JOB`, `unit_job` moved here from `job.py`; `time_left(job, now)` (the counter rule moved from the GUI's `job_counters`); `begin`'s `what` argument |
-| `triforce/job.py` | uses `q.unit_job`; `--item ITEM [--answers N]` on `run` and `golden` (checked through main's CLI before the job queues, linked through it in a thread after the job joins) |
+| `triforce/job.py` | uses `q.unit_job`; `--item ITEM [--answers N]` on `run` and `golden` (checked through main's CLI before the job queues; linked through it by a subprocess started after the job joins, reaped in the loops and waited for, bounded, before the wrapper exits) |
 | `training-gui.py` | `job_counters` on `jobqueue.time_left`; `read_queue` also reads the plan's linked ids; the two top-level tabs; `RunPlanTab` (plan line, target line, NOW strip, `RunPlanBoard`, detail pane); `board_layout`; `/api/runplan` and the page's Run plan tab |
 | `tests/test_runplan.py` | new (§7) |
 | `tests/test_training_gui.py`, `tests/test_job_queue.py` | the GUI's, `time_left`'s and `--item`'s tests |
@@ -847,3 +902,20 @@ none was rejected.
 | 18 | Scope: `plan_names`, `--from-plan`, the all-dependencies toggle; enter 2.0.4.0's plan before the GUI | minor | all three cut (§8, "Cut from the first draft"); the build order merges the CLI first and enters 2.0.4.0's plan before the GUI step |
 | 19 | Nits: machine status is in the status bar; `begin`'s message names the queue; the board's height; gates on later phases; renaming back; `--unit` clash; the wrapper's synchronous commit | nit | the mock fixed; `begin(what=...)`; the board scrolls both ways and folds done phases; a backwards gate is warned; renaming back allowed; `job run` gets no `--unit`; the wrapper's link runs in a thread |
 | 20 | Test gaps | — | §7's list now covers each: the link failing, auto-links not answering, a property test, reopen and out of order, closing items, export stability, GUI error states, no migration on connect, the snippets under `bash -c` |
+
+**Second review** (the same reviewer, on a1dce7fb: "ship after fixes; no third full round needed"). 18 of the 20
+resolutions held; finding 1 was still wrong against its own examples, and the changes brought new problems. All
+were taken.
+
+| # | finding | severity | what changed |
+|---|---|---|---|
+| F1 | The last-leg rule (first join down to one) answered "#74" and "#57" where the examples printed "#57" and "not yet": an item's phase start counts as a prerequisite, so nearly every item was a "join down to one" | major | §2: the last leg is the head when it is the only unfinished item of its phase, else "not yet: N left in <phase>"; the head may be an empty phase; §6's mock says "not yet, 4 left in Build"; §7 reproduces the examples literally |
+| F2 | Recursive *finished* plus closing items: one late `add` to build after the merge un-finished every teacher silently | major | §2: a write that un-finishes finished work prints and records its reach; `add`/`move` into a done, gated-on phase or one whose closing item is done is refused unless `--after CLOSING` or `--anyway`; out of order names the root, the rest "rests on #N"; the phase state "done, rests on #N" |
+| F3 | Exit 3 on another agent's `start` let two agents work one item, and dropped the caller's note or reason | major | §5: exit 3 only for the caller's own identical change; anything else is exit 2 naming who; `start --job` on an already-started item says the job was not linked; the racing test expects 2 |
+| F4 | The wrapper's link in a thread is lost when a short job ends; `main_checkout(cwd)` fails outside a repository and finds another clone; an unreachable plan refused the job | major | §3: `Popen` after join, reaped and waited for (bounded) before exit; main found from the wrapper code's own checkout, the console script run; `check-link` refuses only a wrong item, and an unreachable plan is a warning while the job queues |
+| F5 | Old rounds' jobs resurfaced after `stop` or `reopen-item`; a failure couldn't be answered after `stop` | major | §2, §3: marks count only jobs linked since the current start; `stop` and `unlink` answer failures; `ack` works in every state; `reopen-item` lists the done items that rested on the old result |
+| F6 | Widening `read_queue` would leak old linked jobs into the Jobs list; an unreadable queue read as empty | major | §3: linked rows returned separately; unreadable is `None`; the order load, queue read, derive; the web thread every scan |
+| F7 | Closing items under-specified | minor | §2: "does not wait for it" over dependencies and gates only, loops left to the cycle check; at most one checked on `move`, `--move-items-to` and reopen too; `--replace-with` never carries the flag |
+| F8 | The main-only guard passed any clone's primary worktree; ownership overrides used `--anyway`, whose mark means order | minor | §4: the database records its writer's root at creation and refuses others (tests need no switch); §5: `--for OWNER` for acting on another's item, no mark; who may hand over with `start --owner` |
+| F9 | `export --check` fails after any state change since the last export | minor | §4: the merge checklist runs it only on merges that carry an export; holds and their reasons are in the block |
+| nits | `done` from todo costs two calls; `unlink` missing from the table; reads through main's CLI too | nit | `done --unstarted`; `unlink` in the table; §4 says agents read with main's CLI |
