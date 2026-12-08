@@ -79,9 +79,7 @@ void Peahat_Update(u8 peahat_index /*X*/)  /* clobbers X */
 
     /* asm:Peahat_Update@DrawAndCheckCollisions */
     Anim_FetchObjPosForSpriteDescriptor(peahat_index);
-    u8 y_out;
-    Anim_DrawObjectMirrored(Flyer_ObjDistTraveled[peahat_index] & FlapImageBit, peahat_index,
-                            &peahat_index, &y_out);
+    peahat_index = Anim_DrawObjectMirrored(Flyer_ObjDistTraveled[peahat_index] & FlapImageBit, peahat_index);
 
     /* Stopped, the weapons can hurt it; in flight only its touch on Link is tested. */
     if (Flyer_ObjFlyingState[peahat_index] == FlyerState_Delay)
