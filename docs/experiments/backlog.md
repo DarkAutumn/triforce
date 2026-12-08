@@ -1094,6 +1094,15 @@ paired on fresh seeds and 9x16's hits a visit.
   always?). Open: how to fit a two-direction attack into the one-direction action and credit model; to design before
   the next retrain. First check in the emulator the exact frame windows (when the turn must come for the blade to
   sweep both sides, and which side the beam takes) and record a demonstration in 6x3a.
+  **The reward must be proportional** (the owner, Dec 8: "if enemies are on two sides of link, and attacking just left
+  or just right rewards 1.0 for the hit (for example) we need to reward MORE than 1.0 for a split swing so the model
+  learns to do this correctly. If we split swing and only hit ONE enemy, we should reward LESS than 1.0 for the hit
+  (even if it's just .9 or .8, a small hit). We want the model to learn the correct timing for this and not just
+  replace regular gameplay with split swings, or the opposite (ignore it)"). So, with a plain one-sided hit paying H:
+  a split swing that hits on both sides pays more than H (both hits, or at least clearly above H); a split swing that
+  hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
+  plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
+  plain swing.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do
