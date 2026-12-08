@@ -2,9 +2,11 @@
 whole game).
 
 - **Inputs.** The controller (a PS5 DualSense, read through SDL's game-controller mapping by ``Pad``) and the
-  keyboard both become named inputs: the game's buttons (``GAME_INPUTS``: the d-pad, B, A, START, SELECT) and the
-  window's (``PAUSE``, ``SAVE``, ``STATE``, ``RESET_NEW``, ``RESET_SAME``, ``FASTER``, ``SLOWER``).
-  ``PAD_INPUTS`` and ``KEY_INPUTS`` map them; the sticks map to nothing.
+  keyboard both become named inputs: the game's buttons (``GAME_INPUTS``: the d-pad, B, A, START, SELECT; and
+  ``PAD2_INPUTS``: ``UP_A_2``, Up+A held on controller 2, which in the item screen goes to the continue/save/retry
+  screen) and the window's (``PAUSE``, ``SAVE``, ``STATE``, ``RESET_NEW``, ``RESET_SAME``, ``FASTER``,
+  ``SLOWER``).  ``PAD_INPUTS`` and ``KEY_INPUTS`` map them; the sticks map to nothing.  Controller 2's buttons are
+  recorded as the replay's INPUTS2 (version 7) only once one is pressed.
 - **The states** (``Machine``, pure): ``READY`` (the start loaded and paused: any game button starts it, counting on
   the first frame; ``PAUSE`` starts it with nothing held), ``PLAYING``, ``PAUSED`` (the emulator's own hard pause:
   only ``PAUSE`` leaves it; nothing runs or is recorded), ``DONE`` (the session's DONE rule fired).  ``SAVE`` and the
@@ -45,24 +47,29 @@ STATUS_H = 20                           # the status strip's two lines, in NES p
 READY, PLAYING, PAUSED, DONE = 'ready', 'playing', 'paused', 'done'
 GAME_INPUTS = {'UP': emu.UP, 'DOWN': emu.DOWN, 'LEFT': emu.LEFT, 'RIGHT': emu.RIGHT, 'B': emu.B, 'A': emu.A,
                'START': emu.START, 'SELECT': emu.SELECT}
+PAD2_INPUTS = {'UP_A_2': emu.UP_A}       # controller 2's buttons, held as the game's are
+PADS = (GAME_INPUTS, PAD2_INPUTS)        # each controller's inputs, controller 1 first
 WINDOW_INPUTS = ('PAUSE', 'SAVE', 'STATE', 'RESET_NEW', 'RESET_SAME', 'FASTER', 'SLOWER')
 # SDL game-controller buttons (SDL_GameControllerGetStringForButton names) on a DualSense: cross is SDL's a,
-# circle b, square x, triangle y, Create back, Options start, L1 leftshoulder, R1 rightshoulder, L3 leftstick.
+# circle b, square x, triangle y, Create back, Options start, L1 leftshoulder, R1 rightshoulder, L3 leftstick,
+# R3 rightstick.
 PAD_INPUTS = {'dpup': 'UP', 'dpdown': 'DOWN', 'dpleft': 'LEFT', 'dpright': 'RIGHT', 'a': 'B', 'b': 'A',
               'start': 'START', 'leftstick': 'SELECT', 'back': 'PAUSE', 'x': 'SAVE', 'leftshoulder': 'STATE',
-              'y': 'RESET_NEW', 'rightshoulder': 'RESET_SAME'}
+              'y': 'RESET_NEW', 'rightshoulder': 'RESET_SAME', 'rightstick': 'UP_A_2'}
 KEY_INPUTS = {Qt.Key.Key_Up: 'UP', Qt.Key.Key_Down: 'DOWN', Qt.Key.Key_Left: 'LEFT', Qt.Key.Key_Right: 'RIGHT',
               Qt.Key.Key_Z: 'B', Qt.Key.Key_X: 'A', Qt.Key.Key_Return: 'START', Qt.Key.Key_Enter: 'START',
               Qt.Key.Key_Shift: 'SELECT', Qt.Key.Key_P: 'PAUSE', Qt.Key.Key_S: 'SAVE', Qt.Key.Key_F5: 'STATE',
-              Qt.Key.Key_R: 'RESET_NEW', Qt.Key.Key_T: 'RESET_SAME',
+              Qt.Key.Key_R: 'RESET_NEW', Qt.Key.Key_T: 'RESET_SAME', Qt.Key.Key_2: 'UP_A_2',
               Qt.Key.Key_Minus: 'SLOWER', Qt.Key.Key_Plus: 'FASTER', Qt.Key.Key_Equal: 'FASTER'}
 KEYS_HELP = """Controller (PS5): d-pad = directions, cross = B, circle = A, Options = Start (the item screen),
-  L3 (press the left stick) = Select, Create = pause the emulator (also starts the game),
+  L3 (press the left stick) = Select, R3 (press the right stick) = Up+A on controller 2 (in the item screen:
+  the continue/save/retry screen), Create = pause the emulator (also starts the game),
   square = save the replay (paused or DONE), L1 = save the machine state now (play goes on),
   triangle = start over with a new seed, R1 = start over with the same seed (one room: paused or DONE;
   the whole game: DONE only, from power on again).
-Keyboard: arrows, Z = B, X = A, Enter = Start, Shift = Select, P = pause, S = save, F5 = save the state,
-  R = new seed, T = same seed, - and + (or =, the keypad's) = 5 frames a second slower / faster.
+Keyboard: arrows, Z = B, X = A, Enter = Start, Shift = Select, 2 = Up+A on controller 2, P = pause, S = save,
+  F5 = save the state, R = new seed, T = same seed, - and + (or =, the keypad's) = 5 frames a second slower /
+  faster.
 A state is a TFZSTATE file beside the replays (--out), named for the room Link stands in, the frame and the
   time: 5x47_frame81234_261125-101502.state.
 Alt-F4 or closing the window quits (the whole game's take is saved first if it holds unsaved frames)."""
@@ -133,7 +140,7 @@ class Machine:
                 self.state = PAUSED
                 return 'pause'
             return None
-        if name in GAME_INPUTS:
+        if name in GAME_INPUTS or name in PAD2_INPUTS:
             if state == READY:
                 self.state = PLAYING
                 return 'start'
@@ -180,7 +187,8 @@ class Pad:
         self._names = {getattr(pygame, f"CONTROLLER_BUTTON_{suffix}"): name for suffix, name in (
             ('DPAD_UP', 'dpup'), ('DPAD_DOWN', 'dpdown'), ('DPAD_LEFT', 'dpleft'), ('DPAD_RIGHT', 'dpright'),
             ('A', 'a'), ('B', 'b'), ('X', 'x'), ('Y', 'y'), ('BACK', 'back'), ('START', 'start'),
-            ('LEFTSHOULDER', 'leftshoulder'), ('RIGHTSHOULDER', 'rightshoulder'), ('LEFTSTICK', 'leftstick'))}
+            ('LEFTSHOULDER', 'leftshoulder'), ('RIGHTSHOULDER', 'rightshoulder'), ('LEFTSTICK', 'leftstick'),
+            ('RIGHTSTICK', 'rightstick'))}
         self._open()
 
     def _open(self):
@@ -246,7 +254,8 @@ class Window(QWidget):
         self.whole = isinstance(session, emu.GameSession)
         self.machine = Machine(reset_paused=not self.whole)
         self.held: set = set()               # game inputs held now
-        self.latched = 0                     # game buttons pressed since the last frame (a tap shorter than one)
+        self.latched = [0, 0]                # each controller's buttons pressed since the last frame (a tap
+                                             # shorter than one)
         self.rate_steps = 0
         self.sound_error: Optional[str] = None
         self.heard: Optional[tuple] = None   # the last (on, speed) the session was given
@@ -275,14 +284,15 @@ class Window(QWidget):
             self._update_sound()
             self._update_title()
             return
-        if name in GAME_INPUTS:
-            self.held.add(name)
-            self.latched |= GAME_INPUTS[name]
+        for pad, inputs in enumerate(PADS):
+            if name in inputs:
+                self.held.add(name)
+                self.latched[pad] |= inputs[name]
         action = self.machine.press(name)
         if action in ('start', 'resume'):
             self._clock = None
             if action == 'start' and name == 'PAUSE':
-                self.latched = 0                # Create starts the game with no button held
+                self.latched = [0, 0]           # Create starts the game with no button held
         elif action == 'save':
             self.save()
         elif action == 'state':
@@ -292,7 +302,7 @@ class Window(QWidget):
             if self.whole:
                 self.autosave()
             self.session.reset(None if action == 'reset-new' else self.session.seed)
-            self.latched = 0
+            self.latched = [0, 0]
             self.saved_frames = 0
             self.picture = self._image()
             print(self.session.start_text(), flush=True)
@@ -322,11 +332,13 @@ class Window(QWidget):
             self.autosave()
         super().closeEvent(event)
 
-    def buttons(self) -> int:
-        """The controller byte of the next frame: what is held and what was pressed since the last frame."""
-        byte = self.latched
+    def buttons(self, pad: int = 0) -> int:
+        """Controller ``pad``'s byte of the next frame (0: controller 1, 1: controller 2): what is held and what was
+        pressed since the last frame."""
+        inputs = PADS[pad]
+        byte = self.latched[pad]
         for name in self.held:
-            byte |= GAME_INPUTS[name]
+            byte |= inputs.get(name, 0)
         return byte
 
     def keyPressEvent(self, event: QKeyEvent):  # pylint: disable=invalid-name
@@ -350,9 +362,9 @@ class Window(QWidget):
 
     def run_frame(self) -> Optional[str]:
         """One frame of the game with the buttons held; DONE when the session says so."""
-        byte = self.buttons()
-        self.latched = 0
-        done = self.session.step(byte)
+        byte, byte2 = self.buttons(0), self.buttons(1)
+        self.latched = [0, 0]
+        done = self.session.step(byte, byte2)
         self._frame += 1
         if done is not None:
             self.machine.finish()

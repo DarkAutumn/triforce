@@ -1055,6 +1055,17 @@ paired on fresh seeds and 9x16's hits a visit.
   certainty. The measurement over 2.0.2.0's 1000 games (how often 7x1a was a kill or two from a bomb column, whether
   the carrier rule pushed toward the Red Goriyas there, what a drop saved in 7x1b): Cycle74,
   `~/zelda/brainstorm-7x1a-drops.md`.
+- **A real cost for a wasted bomb, for 2.0.4** (the owner, Dec 8, watching 2.0.3.0's fastest clean win, seed 1227:
+  "D4 wasted a lot of bombs [...] Put a real cost of the wasted bomb on the backlog for 2.0.4"). In that run Dungeon 4
+  used 9 bombs: 2 on the route's walls (4x21, 4x11) and 7 as weapons, 4 of which did nothing useful (4x31: one
+  killed only a Keese, which pays nothing there; 4x32: two hit nothing; 4x12: one hit nothing), traced frame by frame
+  from RAM. Today a weapon bomb costs `penalty-bomb-used` −0.25, a predicted hit pays +0.5 and is taken back if it
+  misses, and a spoiled one costs −0.25 more (net −0.50, `critic.rs` `BOMB_SPOILED_PENALTY`); a bomb that predicted
+  nothing keeps −0.25. That is about two sword hits against a kill and, in 4x32, the 10th-kill drop. Ideas: price a
+  bomb by what it is worth to the rest of the route (as `heart_value` prices hearts: the walls and bomb fights ahead,
+  Link's count against the reserve), so a wasted bomb costs what the route will miss; and/or offer BOMB as a weapon
+  only where its blast reaches a monster it is for (a placement check, as the wall rule is), beside 4x31/4x32's
+  `min_enemies` rule, which counts monsters but not reach and does not cover 4x12.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do

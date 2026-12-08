@@ -255,9 +255,14 @@ impl<N: Nes> Machine<N> {
 
     /// Holds `buttons` for `frames` real frames.
     pub fn step(&mut self, buttons: u8, frames: u32) {
+        self.step_pads(buttons, 0, frames);
+    }
+
+    /// Holds `buttons` on controller 1 and `buttons2` on controller 2 for `frames` real frames.
+    pub fn step_pads(&mut self, buttons: u8, buttons2: u8, frames: u32) {
         let mut before = crate::ledger::HitFrame::read(self.nes.ram());
         for _ in 0..frames {
-            self.nes.run_frame(buttons, self.render);
+            self.nes.run_frame_pads(buttons, buttons2, self.render);
             self.frame += 1;
             let after = crate::ledger::HitFrame::read(self.nes.ram());
             before.log(&after, self.frame, &mut self.hits);

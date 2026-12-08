@@ -3021,7 +3021,7 @@ void Mode10Stairs_Init(void);  /* clobbers X */
  * common room entry. */
 void Mode4Enter_Init(void);  /* clobbers X */
 /* asm:Palette_SetFadeCycleAndAdvanceSubmode  bank 5 $87B3. Starts a palette fade and advances the submode. */
-void Palette_SetFadeCycleAndAdvanceSubmode(u8 a_in /*A*/);
+void Palette_SetFadeCycleAndAdvanceSubmode(u8 fade_cycle /*A*/);
 /* asm:Mode4Enter_Init_Sub3  bank 5 $87B9. Mode 4 init submode 3: runs the fade-in each frame; when it is
  * done, falls into the next label. */
 void Mode4Enter_Init_Sub3(void);  /* clobbers X */
@@ -3617,7 +3617,7 @@ void Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs(void);  /* clobbers X */
 void Mode3Unfurl_Init_Sub5_CueStatusBar(void);
 /* asm:Mode3Unfurl_Init_SelectTransferBuf  bank 5 $B018. Stores static transfer buffer selector A in
  * TileBufSelector and goes to the next submode. */
-void Mode3Unfurl_Init_SelectTransferBuf(u8 a_in /*A*/);
+void Mode3Unfurl_Init_SelectTransferBuf(u8 selector /*A*/);
 /* asm:Mode3Unfurl_Init_AdvanceSubmode  bank 5 $B01A. Shared exit of the mode 3 init submodes in this file:
  * next submode. */
 void Mode3Unfurl_Init_AdvanceSubmode(void);
@@ -3641,10 +3641,10 @@ void Mode6Leave_Init(void);  /* clobbers X */
 void Obj_ResetWeaponSlotsAndLadder(void);
 /* asm:Door_GetPassedType  bank 5 $B0C3. Gets the type of the dungeon door Link passes: ahead of him in mode
  * 6, behind him otherwise. */
-u8   Door_GetPassedType(u8 *y_out /*Y*/);
+u8   Door_GetPassedType(u8 *facing_right_down /*Y*/);
 /* asm:Transfer_CopyPlayAreaAttrsHalf  bank 5 $B0E1. Writes a transfer record of 24 play area attribute bytes
  * at the start of DynTileBuf. */
-void Transfer_CopyPlayAreaAttrsHalf(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CopyPlayAreaAttrsHalf(u8 addr_lo /*A*/, u8 addr_hi /*X*/, u8 attrs_last /*Y*/);  /* clobbers X */
 
 #define Room_ObjBoundsOW (&MEM[0xB054])  /* asm:Room_ObjBoundsOW  bank 5 $B054; TABLE: overworld room bounds for objects; index = left, right, up, down, first unwalkable tile. */
 #define Room_ObjBoundsUW (&MEM[0xB059])  /* asm:Room_ObjBoundsUW  bank 5 $B059; TABLE: dungeon room bounds for objects; same five entries as Room_ObjBoundsOW. */

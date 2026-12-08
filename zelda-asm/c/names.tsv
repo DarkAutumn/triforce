@@ -587,3 +587,9 @@ Text_FormatDecimalCountByteInTextBuf	Y	end_offset
 Text_FormatDecimalCountByte	A	value
 Text_FormatCharDoublet	A	tile
 ModeALeaveCellar_GoFromCellar	A	room_id
+Palette_SetFadeCycleAndAdvanceSubmode	A	fade_cycle
+Mode3Unfurl_Init_SelectTransferBuf	A	selector
+Door_GetPassedType	*Y	facing_right_down
+Transfer_CopyPlayAreaAttrsHalf	A	addr_lo
+Transfer_CopyPlayAreaAttrsHalf	X	addr_hi
+Transfer_CopyPlayAreaAttrsHalf	Y	attrs_last

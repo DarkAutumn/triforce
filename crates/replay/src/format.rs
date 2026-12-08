@@ -18,7 +18,10 @@ pub const MAGIC: &[u8; 8] = b"TFREPLAY";
 /// recorded (START from a file, END, KEYFRAME, CHECKPOINT, LOADED) carries the session's watch beside the machine
 /// (`zelda::watch`); the player compares and restores machines only, as before, and a state the emulator alone
 /// writes (a cut, a rewrite's END) carries none.  Earlier versions hold version 6 states and play as they did.
-pub const REPLAY_VERSION: u32 = 6;
+/// Version 7 (Dec 8): controller 2 (the INPUTS2 section, [`section::INPUTS2`]), written only when a pad-2 button
+/// was pressed (the Up+A trick): a replay that never pressed one is byte for byte what version 6 wrote but the
+/// version number, and an earlier version has nothing pressed on controller 2.
+pub const REPLAY_VERSION: u32 = 7;
 
 pub(crate) const HEADER_LEN: usize = 48;
 pub(crate) const ENTRY_LEN: usize = 32;
@@ -36,15 +39,20 @@ pub mod section {
     pub const DECISIONS: u16 = 9;
     pub const TARGETS: u16 = 10;
     pub const MASKS: u16 = 11;
+    /// Controller 2's buttons (version 7): INPUTS' encoding, present only when some frame pressed a pad-2 button
+    /// (no section: nothing pressed on controller 2).  Playback needs it: a rewrite never leaves it out.
+    pub const INPUTS2: u16 = 12;
+    /// The newest kind this build knows.
+    pub const LAST: u16 = INPUTS2;
     /// Sections every replay has.
     pub const REQUIRED: [u16; 7] = [META, SOURCE, INPUTS, EDITS, CHEATS, STATES, EVENTS];
-    /// Sections a replay may leave out (the recorder writes DECISIONS, TARGETS and MASKS always, REWARDS on request;
-    /// a rewrite may drop any of them).
+    /// Sections a rewrite may leave out (the recorder writes DECISIONS, TARGETS and MASKS always, REWARDS on
+    /// request; a rewrite may drop any of them).  INPUTS2, present or not by what was pressed, is neither.
     pub const OPTIONAL: [u16; 4] = [REWARDS, DECISIONS, TARGETS, MASKS];
     /// Display names, indexed by kind (index 0 unused).
-    pub const NAMES: [&str; 12] = [
+    pub const NAMES: [&str; 13] = [
         "", "META", "SOURCE", "INPUTS", "EDITS", "CHEATS", "STATES", "EVENTS", "REWARDS", "DECISIONS", "TARGETS",
-        "MASKS",
+        "MASKS", "INPUTS2",
     ];
 }
 
@@ -636,12 +644,14 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(text.as_bytes());
 }
 
-/// Run-length encoder of the INPUTS section.
+/// Run-length encoder of the INPUTS and INPUTS2 sections.
 #[derive(Default)]
 pub(crate) struct Runs {
     pub stream: Stream,
     pub frames: u32,
     run: Option<(u8, u32)>,
+    /// Some run held a button.
+    pressed: bool,
 }
 
 impl Runs {
@@ -650,6 +660,7 @@ impl Runs {
             return;
         }
         self.frames += count;
+        self.pressed |= buttons != 0;
         match &mut self.run {
             Some((b, n)) if *b == buttons => *n += count,
             _ => {
@@ -670,6 +681,12 @@ impl Runs {
     pub fn finish(mut self) -> Stream {
         self.flush();
         self.stream
+    }
+
+    /// The INPUTS2 section: None when no frame pressed a button (the section is left out).
+    pub fn finish_pad2(self) -> Option<Stream> {
+        let pressed = self.pressed;
+        Some(self.finish()).filter(|_| pressed)
     }
 }
 
