@@ -835,6 +835,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   training for it, and the lead confirms it for every task before the first training of a retrain (2.0.1.0's
   first teachers inherited round 22's bare `clips: true`, half the episodes with CLIP masked, in five task files).
   The lab trainer refuses a task with `off_share` above 0 unless `--allow-clips-off` (`lab.recipe.check_clips_off`).
+- **A feature switched off for the route stays working: a 100% run is coming** (the owner, Dec 8: "a 100% run is in
+  the cards in the future, so when we disable boomerangs here, the underlying rust code has to still work and be
+  maintained because we DO get a boomerang in a 100% run. This may be a theme."). Turning an item, action or rule off
+  for `d3first` is a mask, a route setting or a task switch, never a deletion: the code behind it (the boomerang's
+  action and executor, its look-ahead, its observation, its tests) stays built, tested and maintained, and a change
+  elsewhere that breaks it is a bug even while no route uses it.
 - **No potions, no CONTINUE** (the owner, Nov 19: "We aren't doing potions or continues, that's the call"): a run is one
   life from where it starts to the ending, and it never buys or takes a potion (0x47's take-any gives the heart
   container; the medicine shops are not on the route). A death ends the run; the game's CONTINUE is not modelled,
