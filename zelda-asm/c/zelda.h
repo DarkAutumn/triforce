@@ -3772,10 +3772,10 @@ void Link_SetInputDir(u8 direction /*A*/);
 /* ---- bank5/warps-stairs-caves ---- */
 /* asm:Warp_CheckUnderLink  bank 5 $B3F4. Starts a stairs, cave or level-entrance transition when Link stands
  * on such a tile. */
-void Warp_CheckUnderLink(u8 x_in /*X*/);  /* clobbers X */
+void Warp_CheckUnderLink(u8 link_index /*X*/);  /* clobbers X */
 /* asm:Warp_StartStairsMode  bank 5 $B44C. Starts mode $10 (stairs) and records the mode to enter when it
  * ends. */
-void Warp_StartStairsMode(u8 a_in /*A*/);
+void Warp_StartStairsMode(u8 next_mode /*A*/);
 /* asm:RoomHistory_SaveKillCount  bank 5 $B464. Banks the current room's kill count into the room's saved
  * state (OW or UW version). */
 void RoomHistory_SaveKillCount(void);
@@ -3784,7 +3784,7 @@ void RoomHistory_SaveKillCount(void);
 void Warp_CheckUnderLink_Return(void);
 /* asm:Warp_HandleOW  bank 5 $B46F. Overworld part of Warp_CheckUnderLink: enters the cave, shortcut cave or
  * level under Link. */
-void Warp_HandleOW(u8 a_in /*A*/);
+void Warp_HandleOW(u8 tile /*A*/);
 
 /* ---- bank5/save-ram-clear-ram ---- */
 /* asm:Save_InitSaveRam  bank 5 $B4AC. Zeroes save RAM from $6530 up when its two validity markers are
