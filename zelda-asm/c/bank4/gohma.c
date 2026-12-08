@@ -178,7 +178,8 @@ void Gohma_CheckCollisions(u8 gohma_index /*X*/)
     ObjX[gohma_index] = saved_x - FirstPartOffset;
     Part = PartCount;
     do {
-        Collision_CheckMonsterVsWeaponsAndLink(gohma_index, Unused);
+        u8 unused_y = Unused;                /* Y is only handed back */
+        Collision_CheckMonsterVsWeaponsAndLink(&gohma_index, &unused_y);
         ObjX[gohma_index] += PartSpacing;
     } while (--Part != 0);
     ObjX[gohma_index] = saved_x;
