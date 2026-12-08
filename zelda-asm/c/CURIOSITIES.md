@@ -84,8 +84,6 @@ C92, C135, C205-C212) are left out.
     every room change).
   - C112: the facing-up camp under Ganon off the grid columns X $30/$38/$40 and $B0/$B8/$C0.
   - C114: a silent chain started by a first hit on a fireball frame (L = 0).
-  - C115: the free first hit from the usual route: his spawn spot ($50,$5D) is out of reach from the S door for
-    his 63 still frames.
   - C121: the sideways spot 9-10 px below the head (facing left or right Link always stands on a grid row).
   - C123: the clock straightening Aquamentus's fan, the fan bending other shooters' fireballs, and the slot-0
     write (1x35 and 7x2a hold Aquamentus alone, with no shooting statues and nothing that drops a clock).
@@ -194,7 +192,8 @@ rules:
   skipped one fireball. Hit him just after a fireball and keep re-hitting as he reappears: he never fires, as
   long as your first hit comes at least 1 frame after a fireball and its lateness plus every re-hit's delay is at
   most 64 frames in total (4 hits with the magic sword, 8 white, 15 wooden).
-- **The opening**: he stands still where you last saw him for about one second (C115): a free first hit.
+- **The opening**: he stands still where you last saw him for about one second, then steps toward you; from the
+  S door the fastest walk hits him just after that first step, on every arrival (C115): a free first hit.
 - Supporting facts: invisible Ganon is solid and visible Ganon is untouchable (C116); only the sword in your
   hand hurts him (C117); turning brown refills his HP and the brown phase is 510 frames with a flicker tell
   (C118); his fireballs mark where he is and cannot be blocked (C119); the clock would barely protect you
@@ -4445,10 +4444,18 @@ His start spot is just the spawn spot the room handed to slot 1. That spot depen
 `Ganon_Init` [[asm](../src/bank4/patra-ganon-inits.asm#L96) | [c](bank4/patra-ganon-inits.c#L61)], sets no position. [enemies.md](../enemies.md) (Ganon, observed in play) records the first step at
 frame 63 in 440/440 turns.
 
-**How a player would see it.** He stays where you last saw him for 63 frames after control returns. On the usual route he stands at ($50,$5D), too far from the S door to reach in time: walk straight up the middle and left to row $6D, and the first hit comes about 71 frames after control, as he steps toward you. A free first hit at his start spot needs a spawn spot within about 60 frames' walk of Link.
-**Interest:** ★★★ a free first hit, when his start spot is in reach.
+**How a player would see it.** He stays where you last saw him for 63 frames after control returns, then steps
+toward you. On the usual route he stands at ($50,$5D), too far from the S door to reach while he is still, but
+the hit just after he starts moving is free: walk straight up the X $78 column to row $6D, left to X $70 and
+stab. The hit lands 71 frames after control, 8 frames after his first step, with him at ($50,$64).
+His spot, his first step and Link's walk are all fixed, so the same walk hits him on every arrival.
+**Interest:** ★★★ a free first hit, every time.
 **Probably known?** Niche runner knowledge.
-**Possible in real play?** partly in play: the 63 still frames hold (827 of 827 real arrivals); the free first hit only if his spawn spot is within reach of the door. On the usual route it is ($50,$5D) and is not: from the S door the fastest first hit comes 71 frames after control.
+**Possible in real play?** in play: from 40 real arrivals in 9x42 (37 different frame counters at control, 31
+different fireball phases, 36 different random bytes), the walk above hit him 71 frames after control on all 40,
+and no fireball hit Link before the stab (one he fired while still can reach Link after it: a hit for Link, not
+a lost hit on Ganon). The 63 still frames hold (827 of 827 real arrivals); a hit *before*
+he moves needs a spawn spot within about 60 frames' walk of the door, which the usual route ($50,$5D) is not.
 **Real-play replay:** a replay exists.
 **Confidence:** High.
 
