@@ -383,6 +383,21 @@ def absorbed_and_own(labels, translated, targets):
     return absorbed, own
 
 
+def absorbed_ranges(labels, names, prg):
+    """The recorder's absorbed ranges for `names`. A helper in the switched window ($8000-$BFFF) is called in
+    whichever bank is mapped, whatever label the asm names (code in RAM or the fixed bank reaches $BFAC in any
+    bank), so each bank holding the same bytes at the same addresses gets the range too."""
+    out = []
+    for n in names:
+        bank, first, last = labels.range_of(n)
+        banks = [bank]
+        if bank != 255:
+            at = lambda b: prg[b * 0x4000 + first - 0x8000:][:last - first + 1]
+            banks = [b for b in range(len(prg) // 0x4000) if at(b) == at(bank)]
+        out += [[b, first, last] for b in banks if [b, first, last] not in out]
+    return out
+
+
 def load_accepted():
     """(accepted gaps and mutants {(routine, kind, item)}, domains [(routine, C expression)])."""
     accepted, domains = set(), []
@@ -588,7 +603,7 @@ def main(argv=None):
                          "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
                          "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
             "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined) + own],
-            "absorbed": [labels.range_of(n) for n in absorbed],
+            "absorbed": absorbed_ranges(labels, absorbed, prg),
             "anchor": labels.get(ANCHOR)[2],
         }
         (args.out / "spec.json").write_text(json.dumps(spec, indent=1))

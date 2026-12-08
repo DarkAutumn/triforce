@@ -284,3 +284,62 @@ def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
     assert own == ["Util_TableJump"] and "Util_TableJump" not in absorbed
     absorbed, own = prove.absorbed_and_own(labels, translated, ["Walker_Move"])
     assert own == [] and "Util_TableJump" in absorbed and any(n.startswith("Mmc1_SwitchBank") for n in absorbed)
+
+
+def events_of(cases_bin):
+    """The event kinds and ENTER addresses of each case in a recorder output: [[(kind, pc or None), ...], ...]."""
+    out, p, cases = cases_bin, 0, []
+    u16 = lambda at: out[at] | out[at + 1] << 8
+
+    def skip_diff(at):
+        return at + 4 + 3 * struct.unpack_from("<I", out, at)[0]
+
+    while p < len(out):
+        if out[p] == 0xFB:
+            p += 5 + 0x2800
+            continue
+        p, events = skip_diff(p + 20), []
+        while True:
+            kind = out[p]
+            p += 1
+            events.append((kind, u16(p) if kind == 1 else None))
+            if kind == 7:
+                p += 2 + 3 * u16(p)
+                p += 2 + 4 * u16(p)
+                continue
+            p = {1: lambda: skip_diff(p + 8), 2: lambda: skip_diff(p + 10), 3: lambda: p + 3, 4: lambda: p + 3,
+                 5: lambda: skip_diff(p + 1), 6: lambda: skip_diff(p + 6)}[kind]()
+            if kind == 6:
+                break
+        cases.append(events)
+    return cases
+
+
+def test_a_bank_switch_copy_is_absorbed_in_every_bank_that_holds_it(tmp_path):
+    """Dec 7 (AsmC1, take-item.c): Item_Take_GoPowerTriforce runs in RAM and calls Mmc1_SwitchBank_Bank5 at $BFAC
+    with whichever bank is mapped; every switched bank holds the same helper there, labelled in banks 1, 2 and 5
+    only. A forced call of R ($0700: LDA #$04; JSR $FFAC; LDA #$01; JSR $BFAC; RTS) maps bank 4 and calls its
+    copy: two absorbed stretches, no call of $BFAC (it was `C returns, the game calls $BFAC`)."""
+    require_rom()
+    if not TF.is_file():
+        pytest.skip("target/release/tf is not built: run triforce job build")
+    prove = load("prove")
+    labels = prove.Labels()
+    prg = prove.prg_image()
+    absorbed = prove.absorbed_ranges(labels, ["Mmc1_SwitchBank", "Mmc1_SwitchBank_Bank5"], prg)
+    assert absorbed[0] == [255, 0xFFAC, 0xFFBF]
+    assert {b for b, first, _ in absorbed[1:] if first == 0xBFAC} >= set(range(7))
+    program = [0xA9, 0x04, 0x20, 0xAC, 0xFF, 0xA9, 0x01, 0x20, 0xAC, 0xBF, 0x60]
+    spec = {
+        "states": [{"state": str(ROOT / "triforce/states/0_05e_0.state"),
+                    "poke": [[0x0700 + i, b] for i, b in enumerate(program)]}],
+        "frames": 0, "step_every": 1, "seed": 1, "anchor": labels.get(prove.ANCHOR)[2],
+        "translated": [[255, 0x0700, 0x0700 + len(program) - 1]], "absorbed": absorbed,
+        "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
+                     "forced": 1}],
+    }
+    (tmp_path / "spec.json").write_text(json.dumps(spec))
+    subprocess.run([str(TF), "asmc-record", str(tmp_path / "spec.json"), "--out", str(tmp_path / "cases.bin")],
+                   check=True, capture_output=True)
+    [events] = events_of((tmp_path / "cases.bin").read_bytes())
+    assert 5 in [k for k, _ in events] and not [pc for k, pc in events if k == 1], events
