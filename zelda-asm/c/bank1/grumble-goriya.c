@@ -26,10 +26,9 @@ void Grumble_Update_Full(u8 obj_index /*X*/)  /* clobbers X */
     if (ObjState[Person_Id] != GrumbleState_TakeFood || !(FrameCounter & 1)) {
         Person_CheckCollisions(obj_index);
         u8 frame = Anim_FetchObjPosForSpriteDescriptor(obj_index);
-        u8 sprites;
-        Anim_DrawObjectNotMirrored(frame, obj_index, &obj_index, &sprites);
+        Anim_DrawObjectNotMirrored(frame, obj_index);
     }
-    switch (ObjState[Person_Id]) {
+    switch (TableJump(ObjState[Person_Id], Grumble_Update_JumpTable)) {
     case GrumbleState_Text:      Person_UpdateState_Textbox();       break;  /* then Link is unhalted */
     case GrumbleState_WaitFood:  Grumble_State1WaitForFood();        break;
     case GrumbleState_BlankRows: Person_UpdateState_BlankPriceRow(); break;  /* one frame */
