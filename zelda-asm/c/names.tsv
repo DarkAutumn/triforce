@@ -78,3 +78,8 @@ Room_GetShortcutOrItemXYForRoomId	*Y	y
 Obj_ResetSlotFields	A	zero
 Obj_ResetSlotFields	X	obj_index
 Bomb_UpdateFlashEffect	X	bomb_index
+Room_BoundDirHorizontally	X	obj_index
+Room_BoundDir_Cancel	Y	bound_dir
+Room_BoundDirVertically	X	obj_index
+Room_BoundDirA	A	moving_dir
+Room_BoundDirA	X	obj_index
