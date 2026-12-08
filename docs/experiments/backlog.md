@@ -311,6 +311,8 @@ to the action taken; look-ahead for the others), never looking ahead at play.
   lost an episode, 0.697 hits a room visit, 20 minutes): a fixed, cheap suite (representative rooms at the hearts runs bring, with
   success, hearts lost and hits a visit) and a full tier (segment chains, the route from the start, the golden
   path), so two networks are compared on the same thing in an hour, not a day.
+- [ ] **Stage 2's record by the team in use drops late states** (Stage86, Dec 7): `r36_merge_record.py`'s `entry_states` hands an `entries`/`rooms` state past `own_models_until` to the family's key only with named teachers (`whole_route`); with none (`TRIFORCE_TEAM`), patra, lanmola, ganon, wizzrobe, ow-boulder and boss-gohma got no rooms rows and others lost their late rooms, silently.
+  2.0.3.0 recorded with the team's slots named (`target/s86/s2.sh`); the fix: route such a state to the key whose teacher plays its step (`:late` slot), or refuse.
 
 ### Experiment queue (in order; each names the decision it feeds)
 
