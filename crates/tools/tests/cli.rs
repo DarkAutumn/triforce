@@ -447,9 +447,10 @@ fn movie_import_writes_a_movie_that_plays_to_the_recorded_end() {
 /// `golden-d2first-34-networks` (1.9.0.0), `golden-d3first-51-networks` (the owner's corrected order with its two
 /// dock warps, his bomb rules and without 0:0x2d's cave: recorded on 2.0.0.12, 153,136 frames, 2 cheated bombs),
 /// `golden-d3first-single-network` (one network in every slot, 2.0.0.11), `single-run-d3first-old-order-51-networks`
-/// and `planner-d2first`; `v6-power-on-load` (version 6, a game played by hand on 2.0.2.0: power on, then a savestate
-/// loaded, a LOADED `TFZSTATE` version 7 state) and `v7-up-a-continue` (version 7: power on, the item screen, Up+A on
-/// controller 2, CONTINUE; the INPUTS2 section; `scripts/record_up_a_demo.py`).  A failure here means replays people
+/// and `planner-d2first`; `v6-power-on-load` (version 6, the released v2.0.3.0 build, by `LiveGame`: power on, 40
+/// frames walking up, a savestate saved, 60 walking left, the savestate loaded again (a LOADED `TFZSTATE` version 7
+/// state), 60 walking right) and `v7-up-a-continue` (version 7: power on, the item screen, Up+A on controller 2,
+/// CONTINUE; the INPUTS2 section; `scripts/record_up_a_demo.py`).  A failure here means replays people
 /// kept no longer replay: read the AGENTS.md rule before touching the files.
 #[test]
 fn the_replay_corpus_still_verifies() {
@@ -504,13 +505,13 @@ fn the_replay_corpus_still_verifies() {
     }
     // Version 6 has no controller 2; version 7 records it where it pressed a button.
     let v6 = info("v6-power-on-load");
-    for line in ["version:  6", "frames:   2115", "source:   power-on VERIFY 0", "states:   1 END, 1 LOADED", "triforce: 2.0.2.0"] {
+    for line in ["version:  6", "frames:   823", "source:   power-on LINK 0", "states:   1 END, 1 LOADED", "triforce: 2.0.3.0"] {
         assert!(v6.contains(line), "{line}: {v6}");
     }
     assert!(!v6.contains("pad 2:") && !v6.contains("INPUTS2"), "{v6}");
     let up_a = info("v7-up-a-continue");
     for line in ["version:  7", "frames:   1120", "source:   power-on LINK 0", "pad 2:    13 frames held: UP+A at frames 833-845",
-                 " INPUTS2 "] {
+                 " INPUTS2 ", "triforce: 2.0.3.0"] {
         assert!(up_a.contains(line), "{line}: {up_a}");
     }
 }
