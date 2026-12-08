@@ -3461,7 +3461,8 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   behind the others' repaints, and taking theirs with the heard cell's frame made a cell whose frames came out
   just after it show every other frame late. A frame is copied as 32-bit RGB (`CellView.set_frame`), which halves
   the scaled paint and so the time a grid's repaint holds the heard cell up. `create-video.py` ticks once a film
-  frame and takes every cell's (`Window(batch_ms=0)`). What is left on a 60 Hz display is 60.0988 against 60:
+  frame and takes every cell's (`Window(batch_ms=0)`); `--benchmark`'s `tick_ms_p95` and `tick_ms_max` are now
+  the 1 ms ticks' (16 ms before). What is left on a 60 Hz display is 60.0988 against 60:
   one frame in about 600 is never shown, and while the two clocks pass each other (a second or two in every ten)
   a frame now and then is shown twice and the next one skipped; only a picture paced by the display (and the
   sound resampled to it) takes that away, and only cells sharing one frame clock take the beat off the others.

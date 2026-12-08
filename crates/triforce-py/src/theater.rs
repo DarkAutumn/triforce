@@ -314,9 +314,10 @@ impl PyReplayScreen {
         Ok(())
     }
 
-    /// The timed `cell`'s frames since the last call, oldest first (the newest 1024 at most): (frame counter,
-    /// step ms, render ms, sound ms), the step running the frame on the emulator with its sound, the render
-    /// its picture and publishing, the sound what waited for the device after it (None while not heard).
+    /// The timed `cell`'s frames since the last call, oldest first (the newest `theater::screen::TIMINGS_KEPT` at
+    /// most): (frame counter, step ms, render ms, sound ms), the step running the frame on the emulator with its
+    /// sound, the render its picture and publishing, the sound what waited for the device after it (None while not
+    /// heard).
     fn timings(&self, cell: usize) -> PyResult<Vec<(u64, f64, f64, Option<f64>)>> {
         let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
         let timings = self.screen.timings(self.cell(cell)?);

@@ -752,26 +752,54 @@ def test_perf_log_times_every_frame_shown_and_sums_up_skips_and_doubles(tmp_path
     assert 'perf log' in capsys.readouterr().err
 
 
+class TimedGrid(FakeGrid):
+    """A FakeGrid that times its frames (``ReplayGrid.set_timing`` / ``timings``): ``rows`` is what ``timings``
+    hands out next."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.timed = []         # every set_timing call
+        self.rows = []
+
+    def set_timing(self, cell):
+        self.timed.append(cell)
+
+    def timings(self, cell):  # pylint: disable=unused-argument
+        rows, self.rows = self.rows, []
+        return rows
+
+
 def test_the_perf_log_follows_the_heard_cell_and_its_paints(qapp, tmp_path):  # pylint: disable=redefined-outer-name, unused-argument
     path = tmp_path / 'perf.jsonl'
-    fake = FakeGrid(cells=2, messages=[{'cell': 0, 'event': 'start', 'seed': 5, 'source': 'best', 'name': None}])
+    fake = TimedGrid(cells=2, messages=[{'cell': 0, 'event': 'start', 'seed': 5, 'source': 'best', 'name': None}])
+    fake.framed = {0, 1}
     window = play_view.Window(fake, cols=2, rows=1, scale=1, perf_log=path)
-    assert window.views[0].perf is window.perf and window.views[1].perf is None
+    assert window.views[0].perf is window.perf and window.views[1].perf is None and fake.timed[-1] == 0
     window.start()
-    window.tick()
+    fake.rows = [(1, 1.25, 0.5, None)]
+    window.tick()                   # frame 1 in both cells, cell 0's timing of it
     window.views[0].grab()          # paints frame 1
     window.views[0].grab()          # a repaint
+    fake.messages = [{'cell': 0, 'event': 'end', 'seed': 5, 'result': 'failure', 'outcome': 'death', 'reason': 'x'}]
+    window.tick()                   # frame 1's line; the end breaks the timing
+    window.views[0].grab()          # the result over the last frame: a repaint
     window.hear(1)
     assert window.perf.cell == 1 and window.views[1].perf is window.perf and window.views[0].perf is None
+    assert fake.timed[-1] == 1
+    window.views[1].grab()          # cell 1's picture from before: a frame shown, no timing base
     window.set_paused(True)
     window.set_paused(False)
     window.shutdown()
     window.shutdown()
     lines = [json.loads(line) for line in path.read_text().splitlines()]
     assert lines[0]['event'] == 'start' and lines[0]['cells'] == 2 and lines[0]['tick_ms'] == play_view.TICK_MS
-    assert [line['frame'] for line in lines if 'event' not in line] == [1]
-    assert [line['reason'] for line in lines if line.get('event') == 'break'] == ['start', 'heard', 'pause', 'resume']
-    assert lines[-1]['event'] == 'summary' and lines[-1]['shown'] == 1 and lines[-1]['repaints'] == 1
+    frames = [line for line in lines if 'event' not in line]
+    assert [line['frame'] for line in frames] == [1, 1]
+    assert (frames[0]['step_ms'], frames[0]['render_ms'], frames[0]['fetched']) == (1.25, 0.5, 1)
+    assert (frames[1]['gap_ms'], frames[1]['fetched'], frames[1]['step_ms']) == (None, None, None)
+    assert [line['reason'] for line in lines if line.get('event') == 'break'] == \
+        ['start', 'end', 'heard', 'pause', 'resume']
+    assert lines[-1]['event'] == 'summary' and lines[-1]['shown'] == 2 and lines[-1]['repaints'] == 2
 
 
 def test_perf_log_on_the_command_line(tmp_path):
@@ -825,6 +853,7 @@ def test_one_replay_file_plays_on_loop(recordings, monkeypatch):  # pylint: disa
     grid = ReplayGrid(2, fps=0, path=path)
     assert (grid.source, grid.stats()) == ('files', {'source': 'files', 'feed': None, 'golden': None, 'files': 1,
                                                      'sound_error': None, 'clips': None, 'live': False})
+    grid.set_timing(0)                          # before the screen exists: applied once it does
     try:
         grid.start()
         messages = _collect(grid, lambda m: len(_events(m, 'end', 0)) >= 3)
@@ -838,6 +867,19 @@ def test_one_replay_file_plays_on_loop(recordings, monkeypatch):  # pylint: disa
         assert picture.shape == FRAME_SHAPE and picture.dtype == np.uint8 and picture.any()
         assert grid.frame(1, 0) is None and number >= 1
         assert grid.emulated_frames()[0] >= 3 * watched > 0 and grid.emulated_frames()[1] == 0
+        # The timed cell's frames: (counter, step ms, render ms, sound ms: not heard), in order, up to its latest.
+        timings = grid.timings(0)
+        assert timings and all(len(row) == 4 and row[1] > 0 and row[2] > 0 and row[3] is None for row in timings)
+        counters = [row[0] for row in timings]
+        assert counters == sorted(set(counters)) and counters[-1] <= grid.frame_counters()[0]
+        assert all(row[0] > counters[-1] for row in grid.timings(0)), 'taken once'
+        assert grid.timings(1) == []
+        screen = _native.ReplayScreen(1, 0.0)
+        with pytest.raises(IndexError):
+            screen.set_timing(1)
+        with pytest.raises(IndexError):
+            screen.timings(1)
+        screen.close()
         with pytest.raises(ValueError, match='plays replay files'):
             grid.select('best')
         with pytest.raises(ValueError, match='plays replay files'):

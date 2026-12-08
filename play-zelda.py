@@ -304,8 +304,10 @@ def main(argv=None) -> int:
                         sound=args.sound and args.benchmark is None, heard=1 if args.live and cols * rows > 1 else 0,
                         mix=Mix(music=args.music, effects=args.effects, heart_beep=args.heart_beep),
                         perf_log=args.perf_log)
-    except OSError as error:            # the perf log's file
-        parser.error(f"--perf-log: {error}")
+    except OSError as error:
+        if args.perf_log is None:
+            raise
+        parser.error(f"--perf-log: {error}")   # its file
     fixed_delay = args.power_on is not None and args.power_on['delay'] is not None
     window.add_menus(remake=None if args.path is not None else make_grid, act=args.act,
                      acts=menu_acts(args.act, fixed_delay), live=args.live)

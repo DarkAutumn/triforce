@@ -349,7 +349,10 @@ class LiveCell:
             self._out.append({'cell': 0, 'event': 'clips', 'clips': on, 'clips_from': self._clips_from})
 
     def frame(self, since: int):
-        return self.pool.pool.frame(0, since=since)
+        """(frame number, RGB copy) of the live game's latest frame, or None when it is still frame ``since`` (looked
+        at first: the window asks every millisecond, and a frame copy allocates)."""
+        pool = self.pool.pool
+        return None if pool.frame_counter(0) <= since else pool.frame(0, since=since)
 
     def poll(self, now: float) -> Tuple[List[dict], List[Tuple[int, bytes, bool]]]:
         self.pool.pool.wait_idle(timeout=0)         # raises the env's failure

@@ -399,11 +399,25 @@ fn the_timed_cell_keeps_a_timing_per_frame_it_publishes() {
 
     // A cell keeps the newest TIMINGS_KEPT until they are taken.
     let long = recording(&rom, TIMINGS_KEPT as u32 + 50, 0, 0, &[], ENDING_WIN);
-    screen.play(1, Arc::from(long), 0, false);
+    screen.play(1, Arc::from(long.clone()), 0, false);
     wait_for("the long replay's end", || screen.state(1).status == Status::Finished);
     let timings = screen.timings(1);
     assert_eq!(timings.len(), TIMINGS_KEPT);
     assert_eq!(timings.last().map(|timing| timing.frame), Some(screen.frame_counter(1)), "the newest");
+
+    // Moved off a cell while it plays and back: it keeps only its frames since, in order.
+    let start = screen.frame_counter(1);
+    screen.play(1, Arc::from(long), 0, false);
+    wait_for("the long replay under way", || screen.frame_counter(1) > start + 100);
+    screen.set_timing(Some(0));
+    let moved = screen.frame_counter(1);
+    screen.set_timing(Some(1));
+    wait_for("the long replay's second end", || screen.state(1).status == Status::Finished);
+    let timings = screen.timings(1);
+    // (A frame under way at the move may still be kept: its number is `moved` at most.)
+    assert!(timings.first().is_some_and(|timing| timing.frame >= moved), "nothing from before the move");
+    assert!(timings.windows(2).all(|pair| pair[1].frame > pair[0].frame), "in order");
+    assert_eq!(timings.last().map(|timing| timing.frame), Some(screen.frame_counter(1)));
     screen.set_timing(None);
     play(1, 0);
     assert!(screen.timings(1).is_empty());

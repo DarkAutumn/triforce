@@ -416,10 +416,15 @@ fn play(
             player.finish()?;
             return Ok(true);
         }
+        // The sound waiting for the device right after this frame's was added (the timed cell's, while heard).
+        let mut sound = None;
         if let Some(ring) = &heard {
             ring.push(player.audio());
             player.audio().clear();
             player.tune(ring.feed_rate());
+            if timed {
+                sound = Some(Duration::from_secs_f64(ring.len() as f64 / f64::from(ring.rate())));
+            }
         }
         let stepped = timed.then(Instant::now);
         let (nes, buttons) = (player.nes(), player.buttons());
@@ -431,12 +436,9 @@ fn play(
             }
             rendered
         });
-        // Timed still: set_timing may have moved to another cell (and dropped this one's) during the frame.
         if let (Some(started), Some(stepped)) = (started, stepped)
             && published
-            && shared.timed.load(Ordering::Acquire) == cell.control.index()
         {
-            let sound = heard.as_ref().map(|ring| Duration::from_secs_f64(ring.len() as f64 / f64::from(ring.rate())));
             let timing = FrameTiming {
                 frame: cell.control.frame_counter(),
                 step: stepped - started,
@@ -444,10 +446,13 @@ fn play(
                 sound,
             };
             let mut timings = cell.timings.lock();
-            if timings.len() == TIMINGS_KEPT {
-                timings.pop_front();
+            // Still the timed cell, read under the lock `set_timing` clears with: it may have moved meanwhile.
+            if shared.timed.load(Ordering::Acquire) == cell.control.index() {
+                if timings.len() == TIMINGS_KEPT {
+                    timings.pop_front();
+                }
+                timings.push_back(timing);
             }
-            timings.push_back(timing);
         }
         cell.played.fetch_add(1, Ordering::Relaxed);
         let frame = player.frame();

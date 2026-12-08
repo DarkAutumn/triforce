@@ -430,6 +430,14 @@ class Benchmark:
                 'tick_ms_p95': round(gaps[int(0.95 * (len(gaps) - 1))], 1), 'tick_ms_max': round(gaps[-1], 1)}
 
 
+def _load() -> Optional[list]:
+    """The machine's load averages over 1, 5 and 15 minutes (None where the system has none)."""
+    try:
+        return [round(load, 2) for load in os.getloadavg()]
+    except OSError:
+        return None
+
+
 def _spread(values) -> Optional[dict]:
     """The least, the median, the 90th and 99th percentiles and the most of ``values`` (milliseconds), or None for
     none."""
@@ -473,6 +481,7 @@ class PerfLog:
     # pylint: disable=too-many-instance-attributes
 
     BREAKS = {'start': False, 'end': True, 'wait': True, 'crash': True}     # status event -> the cell rests after it
+    TIMINGS_KEPT = 1024                     # the grid's timings of frames not shown yet, at most
 
     def __init__(self, path, cell: int, cap: float, clock: Callable[[], float] = time.perf_counter):
         self.path = str(path)
@@ -487,7 +496,9 @@ class PerfLog:
         self._ticks = 0                     # ticks since the last frame shown
         self._tick_max = 0.0                # the longest gap between two of them (ms)
         self._fetch: Optional[tuple] = None     # the latest frame a tick took: (counter, new frames, copy ms, when)
-        self._shown: Optional[tuple] = None     # the last frame shown: (counter, when); None after a break
+        self._painted: Optional[int] = None     # the frame the cell's picture shows: painting it again is a repaint
+        self._shown: Optional[tuple] = None     # the timing base, the last frame shown: (counter, when); None after a
+        #                                         break until a frame a tick took is shown
         self._pending: Optional[dict] = None    # the last frame shown's line, until the next tick writes it
         self._painted_at = 0.0              # when its paint began
         self._timings: dict = {}            # the grid's timing of frames not shown yet: counter -> (step, render, sound)
@@ -510,7 +521,7 @@ class PerfLog:
                      'argv': sys.argv, 'cell': self.cell, 'cap': self.cap, **fields,
                      'session': os.environ.get('XDG_SESSION_TYPE'), 'desktop': os.environ.get('XDG_CURRENT_DESKTOP'),
                      'qt': qVersion(), 'pyside': PYSIDE_VERSION, 'python': sys.version.split()[0],
-                     'cpus': os.cpu_count(), 'load': [round(load, 2) for load in os.getloadavg()]})
+                     'cpus': os.cpu_count(), 'load': _load()})
 
     def tick(self, timings=()):
         """A window tick began.  ``timings``: the grid's timing of the watched cell's frames since the last tick,
@@ -522,6 +533,8 @@ class PerfLog:
             self._spreads['render_ms'].append(render)
             if sound is not None:
                 self._spreads['sound_ms'].append(sound)
+        while len(self._timings) > self.TIMINGS_KEPT:     # nothing shown for a while (a minimised window)
+            del self._timings[next(iter(self._timings))]
         self._finish()
         if self._last_tick is not None:
             gap = 1000 * (now - self._last_tick)
@@ -539,12 +552,15 @@ class PerfLog:
             self._resting = self.BREAKS[event]
             self.cut(event)
 
-    def cut(self, reason: str):
-        """Breaks the timing: the next frame shown starts afresh."""
+    def cut(self, reason: str, restart: bool = False):
+        """Breaks the timing: the next frame shown starts afresh.  ``restart``: the frame numbers are another
+        cell's or grid's from now on (the heard cell moved, the grid was remade)."""
         self._finish()
         self._shown = self._fetch = self._last_tick = None
+        if restart:
+            self._painted = None
+            self._timings.clear()
         self._ticks, self._tick_max = 0, 0.0
-        self._timings.clear()
         self.breaks += 1
         self._write({'event': 'break', 't': round(self.clock() - self.origin, 4), 'reason': reason})
 
@@ -552,7 +568,7 @@ class PerfLog:
         """Watches ``cell`` from now on."""
         if cell != self.cell:
             self.cell, self._resting = cell, False
-            self.cut('heard')
+            self.cut('heard', restart=True)
 
     def fetched(self, counter: int, new: int, started: float):
         """A tick took frame ``counter``, ``new`` frames after the one before, copying it from ``started`` on."""
@@ -562,7 +578,7 @@ class PerfLog:
     def painted(self, counter: int, started: float):
         """The watched cell painted frame ``counter`` from ``started`` until now."""
         now = self.clock()
-        if self._shown is not None and counter == self._shown[0]:
+        if counter == self._painted:
             self.repaints += 1
             return
         self._finish()
@@ -587,7 +603,9 @@ class PerfLog:
                          'present_ms': None, 'step_ms': None, 'render_ms': None, 'sound_ms': None,
                          'gc_ms': round(self._gc_ms, 3)}
         self._painted_at = started
-        self._shown = None if self._resting else (counter, started)
+        self._painted = counter
+        # A frame no tick took since the break (the picture from before it) is no timing base.
+        self._shown = None if self._resting or fetch is None else (counter, started)
         self._ticks, self._tick_max, self._gc_ms = 0, 0.0, 0.0
 
     def presented(self):
@@ -657,7 +675,7 @@ class PerfLog:
                        'by_generation': self._gc_generations,
                        'slowest': [{'t': t, 'ms': pause, 'generation': generation}
                                    for pause, t, generation in sorted(self._gc_slowest, reverse=True)]},
-                **fields, 'load': [round(load, 2) for load in os.getloadavg()]}
+                **fields, 'load': _load()}
 
     def close(self, **fields) -> Optional[dict]:
         """Writes the summary (``fields``: the window's), closes the file and says it on stderr (once)."""
@@ -919,7 +937,7 @@ class Window(QMainWindow):
         self.fps = None
         self._restart_rate()
         if self.perf is not None:
-            self.perf.cut('remake')
+            self.perf.cut('remake', restart=True)
         self._apply_sound()
         self.grid.start()
 
