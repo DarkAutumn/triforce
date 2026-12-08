@@ -293,3 +293,17 @@ Sfx_Play	A	effect_bit
 Boomerang_PlaySfx	Y	effect_bit
 Sprite_CycleIndexInA	A	sprite_index
 Person_UpdateLifeOrMoney_Full	X	obj_index
+SwordShot_CheckMonsterCollision	X	monster_index
+SwordShot_CheckMonsterCollision	Y	weapon_index
+Bomb_CheckBombOrFireVsMonster	X	monster_index
+Bomb_CheckBombOrFireVsMonster	Y	weapon_index
+Sword_CheckMonsterCollision	X	monster_index
+Sword_CheckMonsterCollision	Y	weapon_index
+Collision_CheckStabVsMonster	A	damage_points
+Collision_CheckStabVsMonster	X	monster_index
+Arrow_CheckArrowOrRodVsMonster	X	monster_index
+Arrow_CheckArrowOrRodVsMonster	Y	weapon_index
+Collision_CheckShotVsMonster	A	damage_points
+Collision_CheckShotVsMonster	X	monster_index
+Damage_ParryOrShove	X	monster_index
+Damage_ParryOrShove	Y	weapon_index
