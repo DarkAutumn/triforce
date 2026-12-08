@@ -579,3 +579,4 @@ take-item.c	mutant	bank1/take-item.c: `value = sum > Byte_Max ? Byte_Max : (u8)s
 take-item.c	mutant	bank1/take-item.c: `if (slot == Slot_Potion && value > MaxPotionDoses)`: > -> >=	equivalent: a value of exactly 2 is capped to 2 (Item_Take_CheckClass1)
 take-item.c	mutant	bank1/take-item.c: `if (slot == Slot_Bombs && value >= InvMaxBombs)`: >= -> >	equivalent: a value equal to InvMaxBombs is capped to InvMaxBombs (Item_Take_CheckClass1)
 Whirlwind_Update_Full	domain	Damage_ObjTypeDamageToLink[0] == 0x60	Obj_GetMiddle ends on the first byte of Damage_ObjTypeDamageToLink, the RTS opcode $60 of the code copied to RAM (Bank_CopyCommonCodeToRam); no code writes it, a sweep that changes it runs other code
+Warp_CheckSubroomExit	domain	in_x == Link_Id	called by Walker_Move for Link only (X = 0 = Link_Id); its paths that write X leave 0 (names.tsv x_preserved_by_value)
