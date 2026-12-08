@@ -489,12 +489,14 @@ def load_accepted():
     return accepted, domains
 
 
-def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None):
-    """The harness on `cases` (`only_cases`: only those case numbers). Past `timeout` seconds (a mutant that
-    loops forever) the run counts as failed: returncode 1."""
+def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None, agreed=None):
+    """The harness on `cases` (`only_cases`: only those case numbers; `agreed`: a file of one byte per case, only
+    the cases it marks, a C-made exit from the domain failing). Past `timeout` seconds (a mutant that loops
+    forever) the run counts as failed: returncode 1."""
     cmd = [str(out / "harness"), str(cases), str(out / "prg.bin")] + (["--first-fail"] if first_fail else []) \
         + (["--cover", str(cover)] if cover else []) \
-        + (["--cases", ",".join(map(str, only_cases))] if only_cases else [])
+        + (["--cases", ",".join(map(str, only_cases))] if only_cases else []) \
+        + (["--agreed", str(agreed)] if agreed else [])
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -549,10 +551,13 @@ MUTANT_TIMES = 4       # a mutant's run past this many times the clean run's (at
 
 
 def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
-    """{file: (killed, total, [surviving ids])}. A mutant is killed by its first failing case: the cases that
-    killed the latest mutants are tried first (`--cases`), and only a mutant they all pass runs every case (to
-    its first failure); one that runs past MUTANT_TIMES the clean run (`clean_seconds`) loops forever, killed.
-    `jobs` mutants at a time, each in its own copy of the C and of the objects."""
+    """{file: (killed, total, [surviving ids])}. A mutant runs the cases the clean run agreed on (OUT/agreed.bin),
+    and a case it takes outside the domain fails: the entry did not change, the C did (Util_ClearRam0300UpTo
+    entered outside its domain because save-ram-clear-ram.c's mutant ClearLastPage $07 -> $08 passed it 8). It
+    is killed by its first failing case: the cases that killed the latest mutants are tried first (`--cases`),
+    and only a mutant they all pass runs every case (to its first failure); one that runs past MUTANT_TIMES the
+    clean run (`clean_seconds`) loops forever, killed. `jobs` mutants at a time, each in its own copy of the C
+    and of the objects."""
     limit = max(10.0, MUTANT_TIMES * clean_seconds)
     with tempfile.TemporaryDirectory() as tmp:
         slots = queue.Queue()
@@ -578,10 +583,10 @@ def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
                     return True               # does not compile: not a behaviour mutant, counts as killed
                 with lock:
                     first = killers[-KILLERS_TRIED:]
-                if first and run_harness(mout, cases, True, only_cases=first,
-                                         timeout=limit).returncode != 0:
+                if first and run_harness(mout, cases, True, only_cases=first, timeout=limit,
+                                         agreed=out / "agreed.bin").returncode != 0:
                     return True
-                run = run_harness(mout, cases, first_fail=True, timeout=limit)
+                run = run_harness(mout, cases, first_fail=True, timeout=limit, agreed=out / "agreed.bin")
                 if run.returncode == 0:
                     return False
                 m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", run.stdout, re.M)
@@ -705,6 +710,7 @@ def main(argv=None):
     fails = collections.defaultdict(list)
     named = lambda s: re.sub(r"\$([0-9A-F]{4})/(\d)", lambda m: labels.name_at(int(m[1], 16), int(m[2])), s)
     tiers = ("played", "swept", "forced")
+    agreed = []
     for line in run.stdout.split("\n"):
         parts = line.split(" ", 8)
         if len(parts) < 8:
@@ -723,10 +729,16 @@ def main(argv=None):
         s["paths"].add(path)
         if status == "ok":
             s["agree"] += 1
+            agreed.append(int(n))
         else:
             s["mismatch"] += 1
             fails[(name, named(parts[8]))].append(
                 f"case {n} ({tiers[int(tier)]}, state {state}{', poked' if is_poked(state) else ''})")
+    # The agreeing cases, one byte per case, for the mutants (mutation_scores).
+    flags = bytearray(max(agreed, default=-1) + 1)
+    for n in agreed:
+        flags[n] = 1
+    (args.out / "agreed.bin").write_bytes(flags)
     # Coverage of the agreeing cases only (the harness writes it): target, kind (0 run, 1 not taken, 2 taken),
     # bank, address.
     covered, branches = set(), set()

@@ -585,6 +585,8 @@ def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tm
     Likewise a switchable-bank callee the game reaches with another bank mapped (no `JSR Mmc1_SwitchBank`, an
     absorbed switch, before it): weapon-damage-death.c's swept ObjType made Damage_HandleWeaponHit (bank-1 RAM
     code) call Gohma_HandleWeaponCollision ($A440, bank 4) with another bank mapped; C ran the C Gohma code.
+    For a mutant (--agreed: only the cases the clean C agreed on) such an exit is the C's doing and fails:
+    save-ram-clear-ram.c's ClearLastPage $07 -> $08 entered Util_ClearRam0300UpTo outside its domain and lived.
     Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init (bank 4, empty), whose domain is
     MEM[0x0700] == 0."""
     require_rom()
@@ -617,6 +619,9 @@ def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tm
     assert [line.split()[6] for line in lines[:6]] == ["skip", "skip", "FAIL", "ok", "skip", "FAIL"], lines[:6]
     assert lines[0].endswith("outside the domain: enters Moldorm_Init outside its domain"), lines[0]
     assert lines[4].endswith("outside the domain: enters Moldorm_Init (bank 4) with bank 7 mapped"), lines[4]
+    (out / "agreed.bin").write_bytes(bytes([1, 0, 0, 1, 1]))
+    lines = prove.run_harness(out, path, agreed=out / "agreed.bin").stdout.split("\n")
+    assert [line.split()[1] + " " + line.split()[6] for line in lines[:3]] == ["0 FAIL", "3 ok", "4 FAIL"], lines
 
 
 def test_a_flipped_return_sense_lists_the_callers_in_other_files():
