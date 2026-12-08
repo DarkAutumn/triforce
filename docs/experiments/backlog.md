@@ -1126,16 +1126,18 @@ paired on fresh seeds and 9x16's hits a visit.
   Triforce of Power is the room item, taken only by Link's own position (`Item_TryTakeRoomItem`; the boomerang
   carries dropped items only, `Drop_UpdateItem`). It costs item-screen trips too (seed 1227: two in 9x42). So:
   BOOMERANG masked in 9x42 (and no item-screen trip to it there); then the sword phase, the silver arrow when he
-  turns brown. **The opening hit is not free** (InsightBacklog's check, Dec 8): on the route he always spawns at
-  (`$50`, `$5D`) (827 of 827 arrivals, fixed by `SpawnCycle`; enemies.md "Ganon"), and Link is halted through the
-  scene (`Ganon_Init` sets Link's state `$40`; `Ganon_ScenePhase1_LiftInLight` gives control back only when Link's
-  `$C0`-frame timer ends, `c/bank4/ganon.c`, `patra-ganon-inits.c`), so the walk starts only when the fight does.
-  From the S door no stance beside his spot is reachable in his 63 still frames; the fastest hit found is 71 frames
-  after control (up the X `$78` column to row `$6D`, left to X `$70`, as he steps toward Link;
-  `C115-9x42-opening-fastest-hit`). On 2.0.3.0 (8 wins of the 1000-game set, games 0, 1, 3, 4, 7, 8, 9, 10) the
-  network's first hit came 301-304 frames after control in 6 of 8 and 429-435 in 2 (258 frames of halted scene
-  before that). So the opening is a timed first hit worth ~4-6 s (230-360 frames) a run, not a free stab: the first
-  decision is the walk on that line (a scripted opening, a demonstration, or a start-of-room objective, to decide).
+  turns brown. **The opening hit is free** (the owner, Dec 8, correcting the lead's "not free": "Even if he's moving
+  he can still be hit. You aren't hitting before he starts moving, you are hitting JUST AFTER he starts moving. The
+  fixed position + fixed link movement means that if you can hit him at all, you CAN hit him every time. And you can
+  hit him at all. The fireball sometimes gets in the way, but IIRC that's just a choice of whether you take a hit,
+  not whether gannon gets hit"). The facts behind it: he always spawns at (`$50`, `$5D`) (827 of 827 arrivals; enemies.md
+  "Ganon"), Link is halted through the same 258-frame scene, and the known line (up the X `$78` column to row `$6D`,
+  left to X `$70`, as he steps toward Link; `C115-9x42-opening-fastest-hit`) lands 71 frames after control, just after
+  he starts moving. On 2.0.3.0 (8 wins of the 1000-game set, games 0, 1, 3, 4, 7, 8, 9, 10) the network's first hit
+  came 301-304 frames after control in 6 of 8 and 429-435 in 2: ~4-6 s (230-360 frames) a run lost against the line.
+  The first decision is that walk-stab (a scripted opening, a demonstration, or a start-of-room objective, to
+  decide). To confirm in the emulator before building: the line from many real arrivals (different RNG and frame
+  phase), counting hits and fireball hits taken.
   Why it will matter more: today the observation shows where Ganon is while he is invisible; a fairer observation
   that hides it leaves the known spawn as the one predictable hit.
   **Then stunlock him at one corner** (insight-uses #7, R2; C112-C114, bosses.md; enemies.md "Ganon"; the owner, Dec
