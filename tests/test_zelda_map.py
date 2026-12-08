@@ -154,12 +154,12 @@ def test_level_bounds_and_badges():
     assert zelda_map.overlay_badge('deaths', 0x7, stats) == ('50%', zelda_map.C.bad)
     assert zelda_map.overlay_badge('reach', 0x7, stats)[0] == '25%'
     assert zelda_map.overlay_badge('hits', 0x7, {**stats, 'hits_per_visit': None}) is None    # chains count none
-    # The death rate's scale depends on the scope: 1% is half way to red on a full run, nearly blue in one room.
+    # The death rate's scale depends on the scope: 1% is half way to red from the game start, nearly blue in one room.
     one = {'death_rate': 0.01}
-    assert zelda_map.overlay_badge('deaths', 0x7, one, 'full') == ('1.0%', zelda_map.C.warn)
+    assert zelda_map.overlay_badge('deaths', 0x7, one, 'game-start') == ('1.0%', zelda_map.C.warn)
     assert zelda_map.overlay_badge('deaths', 0x7, one, 'room')[1] != zelda_map.C.warn
-    title, parts = zelda_map.scale_parts('deaths', 'full')
-    assert 'full runs' in title and [text for text, _ in parts] == ['0', '1.0%', '≥ 2.0%']
+    title, parts = zelda_map.scale_parts('deaths', 'game-start')
+    assert 'game start' in title and [text for text, _ in parts] == ['0', '1.0%', '≥ 2.0%']
     assert [color for _, color in parts] == [zelda_map.C.ok, zelda_map.C.warn, zelda_map.C.bad]
     assert 'isolated episodes' in zelda_map.scale_html('deaths', 'room') and zelda_map.scale_html('none', 'room') == ''
 
@@ -210,7 +210,8 @@ def scope_entry(runs, visits, death, reach=None, change=-0.5, steps=None, hits=N
 
 
 def write_room_stats(path):
-    """1:0x44 on the full run (two route steps), on To D1 and alone; 1:0x35 on the full run only."""
+    """An old file (before the clips switch and the scope's rename: `full`, read as `game-start`): 1:0x44 from the
+    game start (two route steps), on To D1 and alone; 1:0x35 from the game start only."""
     full = {'1:0x44': scope_entry(100, 80, 0.03, reach=0.5, steps={
                 '57': scope_entry(100, 50, 0.01, reach=0.5), '61': scope_entry(100, 30, 0.02, reach=0.3)}),
             '1:0x35': scope_entry(100, 20, 0.0, reach=0.2)}
@@ -232,14 +233,14 @@ def test_window_scopes_from_a_room_stats_file(qapp, models, tmp_path):
     window.show()
     qapp.processEvents()
     assert window.status.text().startswith('Room stats r99 (r99-room-stats.json')
-    assert window.scope == 'full' and window.segment == 'to-d1'      # the first segment with data
+    assert window.scope == 'game-start' and window.segment == 'to-d1'      # the first segment with data
     enabled = {name for name, button in zip(zelda_map.SEGMENTS, window.segment_group.buttons()) if button.isEnabled()}
     assert enabled == {'to-d1'}
 
     window.tabs.setCurrentIndex(1)
     window.set_overlay('deaths')
-    assert window.view.badges[0x44] == ('3.0%', zelda_map.C.bad)     # 3% of full runs: past the full-run scale
-    assert 'full runs' in window.legend.text() and '100 runs from start' in window.scope_info.text()
+    assert window.view.badges[0x44] == ('3.0%', zelda_map.C.bad)     # 3% from the game start: past its scale
+    assert 'game start' in window.legend.text() and '100 runs from start' in window.scope_info.text()
     window.set_segment('to-d1')
     assert window.scope == 'segment' and window.view.badges[0x44][0] == '10%'
     assert 0x35 not in window.view.badges and 0x35 in window.view.dimmed and 0x44 not in window.view.dimmed
@@ -251,16 +252,16 @@ def test_window_scopes_from_a_room_stats_file(qapp, models, tmp_path):
     assert window.view.badges[0x44][0] == '1.50'
     window.set_overlay('reach')
     assert 0x44 not in window.view.badges                          # isolated episodes have no reach
-    window.set_scope('full')
+    window.set_scope('game-start')
     assert window.view.badges[0x44][0] == '50%' and window.view.badges[0x35][0] == '20%'
 
     # The sidebar: one row per scope with data, a row per route step where a scope visits the room on several.
     rows = zelda_map.scope_rows(window.scopes, '1:0x44', window.current_scope())
     assert [(label, current) for label, _, _, current in rows] == [
-        ('Full run', True), ('· #57', False), ('· #61', False), ('To D1', False), ('Room only', False)]
+        ('Game start', True), ('· #57', False), ('· #61', False), ('To D1', False), ('Room only', False)]
     window.select_room(0x44)
     html = window.details.text()
-    for text in ('Room · by scope', 'Full run', '· #61', 'To D1', 'Room only', '3.0%', '75%', '-0.50',
+    for text in ('Room · by scope', 'Game start', '· #61', 'To D1', 'Room only', '3.0%', '75%', '-0.50',
                  'Room · eval of the promoted models'):
         assert text in html
     # A file from before the clips switch: its visits played on, there is nothing to show with it off.
@@ -269,7 +270,7 @@ def test_window_scopes_from_a_room_stats_file(qapp, models, tmp_path):
     assert window.view.badges[0x44][0] == '50%' and '100 runs with clips on from start' in window.scope_info.text()
     rows = zelda_map.scope_rows(window.scopes, '1:0x44', window.current_scope(), 'on')
     assert [(label, current) for label, _, _, current in rows][:3] == [
-        ('Full run', True), ('· on #57', False), ('· on #61', False)]
+        ('Game start', True), ('· on #57', False), ('· on #61', False)]
     window.close()
     window = zelda_map.MapWindow(models, {}, {}, stats_path=path, clips='off')
     assert window.clips == 'both'
@@ -374,8 +375,8 @@ def test_window_finds_the_newest_room_stats_file(qapp, models, tmp_path):
     write_room_stats(tmp_path / 'r99-room-stats.json')
     window.reload()
     assert window.stats_file == tmp_path / 'r99-room-stats.json' and window.scope == 'room'
-    window.set_scope('full')
-    assert window.current_scope() == 'full'
+    window.set_scope('game-start')
+    assert window.current_scope() == 'game-start'
     (tmp_path / 'broken-room-stats.json').write_text('{"format": 0}')
     window.reload()                                                   # the newest is unreadable: say why
     assert 'not a room-stats file' in window.status.text() and window.scope == 'room'

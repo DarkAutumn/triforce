@@ -208,5 +208,5 @@ def test_the_rooms_manifest_keeps_the_room_entries_that_cost_the_team(tmp_path):
 def test_the_committed_manifest_covers_the_team():
     manifest = bench.load_manifest()
     assert manifest['act'] == registry.DEFAULT_ACT and len(manifest['entries']) == 51
-    assert manifest['full']['segments'][0].startswith('full:')
+    assert manifest['full']['segments'][0].startswith('game-start:')        # the tier `full`, its first segment
     assert bench.manifest_route(manifest) == manifest['full']['route'] == 'd3first'

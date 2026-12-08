@@ -2846,7 +2846,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   the run in every member family's `family@route` and `family@route:late` slot, the bare `d2first` slots kept) on
   every scope of the route's room statistics (below) in which a family of the group plays a step
   (`judge.teacher_plan`), each dungeon both ways: from the previous triforce (`to-dN`: the file of the segment after
-  the previous dungeon, `full` for the first) and from its entrance (`dN`), each chain stopped at the dungeon's exit
+  the previous dungeon, `game-start` for the first) and from its entrance (`dN`), each chain stopped at the dungeon's exit
   (`--stop-at step:N`; Dungeon 9 runs to the end), written as `<chains-dir>/<NAME>-<file>.jsonl` and filed by the
   job, then the yardstick report, `room-stats NAME` and `triforce judge compare NAME`. `--plan` prints the scopes,
   the team spec and every command and runs nothing; `--dungeons d4,d5` judges only those dungeons' scopes;
@@ -2889,9 +2889,11 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
 - `triforce room-stats TAG [--noclips [TAG2]] [--chains-dir DIR] [--output FILE] [--route NAME]` (`room_stats.py`)
   writes `<chains-dir>/<TAG>-room-stats.json` (default `target/r56-chains`, beside the chain files it reads;
   `scripts/experiments/r56_chains.sh report` writes it after the yardstick): per-room statistics in every **scope**
-  (`room_stats.SCOPES`), one entry per room (`L:0xRR[:cave]`) with the same fields everywhere. `full`: the
-  `<TAG>-full` runs (game start to the D4 triforce); `death_rate` = runs that died in the room / runs started.
-  Segments, the route cut at the dungeon exits: `to-d2` (start → out of Dungeon 2, 0:0x3c; `<TAG>-full`), `to-d1`
+  (`room_stats.SCOPES`), one entry per room (`L:0xRR[:cave]`) with the same fields everywhere. `game-start`: the
+  `<TAG>-game-start` runs (game start to the end; outputs from before Dec 2026 name the scope, the segment and the
+  file `full`, and `eval_batch.scope_name` / `chain_file` read them as `game-start`); `death_rate` = runs that died in
+  the room / runs started.
+  Segments, the route cut at the dungeon exits: `to-d2` (start → out of Dungeon 2, 0:0x3c; `<TAG>-game-start`), `to-d1`
   (0:0x3c → out of Dungeon 1, 0:0x37; `post-d2`), `to-d3` (0:0x37 → out of Dungeon 3, 0:0x74; `post-d1`), `to-d4`
   (0:0x74 → the triforce; `post-d3`): each file's runs up to their first entry into the next segment's start step
   (the chain files play on to the route's end), `death_rate` per run started on the segment. `d2`..`d4`: the
@@ -2913,7 +2915,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   format-1 files still read, as clips on),
   `tag`, `version`, `route`, `team` (the chains' runs and act modes), `promoted` (the models dir's promoted runs
   when written), the scope definitions (`segments`) and each scope's `source` (file, runs, start, act modes,
-  code, data, version). `zelda-map.py` draws the scopes (Full run, Segment: the `to-*` segments and the dungeons
+  code, data, version). `zelda-map.py` draws the scopes (Game start, Segment: the `to-*` segments and the dungeons
   alone, rooms off the segment dimmed; Room only), each with its own death-rate colour scale (`DEATHS_BAD`), and
   its sidebar tabulates a room's scopes side by side; it reads the newest `*-room-stats.json` by mtime
   (`room_stats.newest()`) or `--stats FILE`, and without one shows Room only from the promoted models' evaluations.

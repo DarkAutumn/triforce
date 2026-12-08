@@ -1472,7 +1472,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   plainer terminal).
 - **Chain segments** (20–40 runs each; several at once go in one batch: `triforce eval-batch NAME --chain 'd3:
   --from 3_7cs_0 --runs 40' --chain ...`, or every segment of a route with `--chains TAG [--route R]`). **`d3first`
-  (the main route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):** full
+  (the main route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):**
+  `game-start` (the whole game from the start state; outputs from before Dec 2026 call it `full`, read as `game-start`
+  by `eval_batch.scope_name` / `chain_file`, the only reader of the old name):
   `triforce eval-chain --runs 20 --parallel 10`; Dungeon 3 `--from 3_7cs_0` (to `step:24`); after Dungeon 3 `--from
   0_74c_0` (`step:31`); Dungeon 4 `--from 4_71s_0` (`step:53`); after Dungeon 4 `--from 0_45c_0` (`step:61`); Dungeon
   1 `--from 1_73s_0` (`step:79`); after Dungeon 1 `--from 0_37c_v2_0` (`step:95`: 0x2c's heart, 0x3d's rupees, to
@@ -1483,7 +1485,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   magic sword); Dungeon 6 `--from 6_79s_0` (`step:213`); after Dungeon 6 `--from 0_22c_0` (`step:219`); Dungeon 8
   `--from 8_7es_0` (`step:229`); after Dungeon 8 `--from 0_6dc_0` (`step:244`); Dungeon 9 `--from 9_76s_0` (to the
   ending). (2.0.0.7's numbers: 0x2d's cave left the route, every step after 90 two lower than 2.0.0.6's.)
-  **`d2first` (`--route d2first`):** full `triforce eval-chain --route d2first --runs 20
+  **`d2first` (`--route d2first`):** `game-start` `triforce eval-chain --route d2first --runs 20
   --parallel 10`; Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`;
   Dungeon 1 `--from 1_73s_0` (round 31: to its triforce's exit, `step:64`; the door trick leaves by 0:0x37 first);
   after Dungeon 1 `--from 0_37c_v2_0` (round 31: 0:0x37's second entry from its mouth); Dungeon 3 `--from

@@ -745,13 +745,14 @@ def describe(stats: dict) -> str:
     """What the file IS, in the words a person scanning ``stats list`` needs: a chain's segment (or start), end, runs
     and its ``--checkpoint`` overrides (the arm); an evaluation's family, run, act mode and episodes; a training's
     family, run and iterations."""
+    from .eval_batch import scope_name  # pylint: disable=import-outside-toplevel
     prov = stats.get('provenance') or {}
     if stats['kind'] == 'chain':
         start = prov.get('start_from')
         if start and prov.get('route') and start.startswith(f"{prov['route']}_"):
             start = start[len(prov['route']) + 1:]
         start = start or ('power on' if prov.get('power_on') else 'the start')
-        where = prov.get('segment') or start
+        where = scope_name(prov['segment']) if prov.get('segment') else start     # an old file's `full`: game-start
         end = (f"step {prov['stop_step']}" if prov.get('stop_step') is not None
                else prov.get('stop_at') or 'the end')
         arm = ', '.join(prov.get('overrides') or ()) or 'no --checkpoint override'
@@ -839,7 +840,7 @@ def route_context(route: Optional[str]) -> tuple:
 def compute_chain(path, overrides: Optional[list] = None) -> dict:
     """The statistics of the chain output ``path`` (its runs and ``.meta.json``; ``overrides`` as ``chain_stats``)."""
     # pylint: disable=import-outside-toplevel
-    from .eval_batch import bare_state, segment_starts
+    from .eval_batch import GAME_START, bare_state, segment_starts
     path = Path(path)
     meta = read_json(f'{path}.meta.json')
     runs = read_jsonl(path)
@@ -849,7 +850,7 @@ def compute_chain(path, overrides: Optional[list] = None) -> dict:
     start = provenance.get('start_from')
     segment = (segment_starts(route).get(bare_state(start)) if start else None) if steps else None
     if segment is None and steps and not start and not provenance.get('power_on'):
-        segment = 'full'
+        segment = GAME_START
     return chain_stats(runs, meta, steps, until, source=str(path.resolve()), segment=segment, overrides=overrides)
 
 
