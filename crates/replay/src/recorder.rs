@@ -1,5 +1,5 @@
-//! Recording a run: inputs one byte per frame, every other stream already in its file encoding, so
-//! [`Recorder::finish`] is a header, a table and one copy per section.
+//! Recording a run: inputs one byte per frame (controller 2's up to the last frame that pressed a button), every
+//! other stream already in its file encoding, so [`Recorder::finish`] is a header, a table and one copy per section.
 
 use std::sync::Arc;
 
@@ -40,6 +40,8 @@ pub struct Recorder {
     source: Source,
     start_name: Option<String>,
     inputs: Vec<u8>,
+    /// Controller 2's buttons up to the last frame that pressed one (empty: none yet; the frames after are 0).
+    inputs2: Vec<u8>,
     edits: Stream,
     cheats: Stream,
     states: Stream,
@@ -90,6 +92,7 @@ impl Recorder {
             source: Source::Embedded,
             start_name: None,
             inputs: Vec::new(),
+            inputs2: Vec::new(),
             edits: Stream::default(),
             cheats: Stream::default(),
             states: Stream::default(),
@@ -121,8 +124,17 @@ impl Recorder {
         u32::try_from(self.inputs.len()).expect("a run under 2^32 frames")
     }
 
-    /// One input frame.
+    /// One input frame (nothing pressed on controller 2).
     pub fn frame(&mut self, buttons: u8) {
+        self.inputs.push(buttons);
+    }
+
+    /// One input frame with `buttons2` held on controller 2 (the INPUTS2 section, written once one is pressed).
+    pub fn frame_pads(&mut self, buttons: u8, buttons2: u8) {
+        if buttons2 != 0 {
+            self.inputs2.resize(self.inputs.len(), 0);
+            self.inputs2.push(buttons2);
+        }
         self.inputs.push(buttons);
     }
 
@@ -154,6 +166,7 @@ impl Recorder {
     pub fn truncate(&mut self, mark: Mark) {
         assert_eq!(self.loads, mark.loads, "a LOAD was recorded since the mark: a look-ahead cut back loads nothing");
         self.inputs.truncate(mark.frames);
+        self.inputs2.truncate(mark.frames);
         self.edits.bytes.truncate(mark.edits);
         self.edits.count = mark.edit_count;
         self.edits.last_frame = mark.edit_frame;
@@ -358,6 +371,12 @@ impl Recorder {
             runs.push(buttons, 1);
         }
         let inputs = runs.finish();
+        let mut runs2 = Runs::default();
+        for &buttons in &self.inputs2 {
+            runs2.push(buttons, 1);
+        }
+        runs2.push(0, frames - self.inputs2.len() as u32);
+        let inputs2 = runs2.finish_pad2();
         let (source, source_bytes) = encode_source(&self.source);
         let mut sections = vec![
             SectionOut { kind: section::META, count: 1, last_frame: 0, bytes: &meta },
@@ -374,6 +393,9 @@ impl Recorder {
         sections.push(SectionOut::stream(section::DECISIONS, &self.decisions));
         sections.push(SectionOut::stream(section::TARGETS, &self.targets));
         sections.push(SectionOut::stream(section::MASKS, &self.masks));
+        if let Some(inputs2) = &inputs2 {
+            sections.push(SectionOut::stream(section::INPUTS2, inputs2));
+        }
         write_file(frames, ending.kind, source, &rom_sha1, &sections)
     }
 }

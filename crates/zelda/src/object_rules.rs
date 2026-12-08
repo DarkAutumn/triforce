@@ -268,7 +268,7 @@ pub fn object_rules(ram: &[u8], slot: usize, clock: bool, legacy: Legacy, memory
         }
         // A shot harms in states $10-$1F only (asm:Link_CheckMonsterTouch_NoReset), never under the clock.
         0x53..=0x5C => Rules::new(b(s & 0xF0 == 0x10 && !clock), 0.0, 1.0),
-        // The guard fire dies to any damaging weapon (HP $10, asm:GuardFire_Update) though `killable` says 0.
+        // The guard fire dies to any damaging weapon (HP $10, asm:FirePrison_Update) though `killable` says 0.
         object::GUARD_FIRE => Rules::new(b(legacy.touch), b(legacy.active && legacy.settled), 1.0),
         _ => match ObjectClass::of(t) {
             ObjectClass::Monster => Rules::legacy(legacy),

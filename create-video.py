@@ -36,7 +36,8 @@ plays the default track (the music) until another is chosen.  Both .mkv and .mp4
 their titles.
 
 --controller draws the controller in the top right of every cell (over -LIFE-), the buttons held on each frame
-lit white.
+lit white, and controller 2's under it on a frame that holds one of its buttons (the Up+A trick, a replay's
+INPUTS2).
 
 --thoughts draws what each replay says the agent was thinking over the bottom of its cell, as play-zelda.py
 --thoughts does (triforce/thoughts.py): the objective and its targets with the rooms they lead to, the actions it

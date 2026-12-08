@@ -254,7 +254,8 @@ def test_a_savestate_loaded_mid_take_replays_and_cuts_bit_for_bit():
     play(session, 'R25')
     data = session.replay()
     recording = _native.Replay(data)
-    assert recording.version == _native.REPLAY_VERSION == 6
+    assert recording.version == _native.REPLAY_VERSION == 7
+    assert not recording.uses_pad2                   # controller 2 pressed nothing: no INPUTS2 section
     states = recording.states()
     load, = [e for e in recording.events() if e['type'] == 'load']
     assert load['frame'] == loaded and states[load['state']]['kind'] == 'loaded'

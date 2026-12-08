@@ -1,8 +1,9 @@
 //! `TFREPLAY`: a recorded run that replays bit-exactly on the emulator alone (no env, reward or model
-//! code): where it starts, every frame's buttons, every memory edit, the cheated-item ledger, the state it
-//! ends in, how it ended, what the agent was steered to and could do (TARGETS, MASKS), what it thought
-//! (DECISIONS), and optional streams (rewards, keyframe states); a savestate may be loaded mid-replay (LOAD).  This
-//! crate builds and parses the bytes; callers read and write the files.  Replays can be joined ([`stitch`]) and cut
+//! code): where it starts, every frame's buttons (controller 2's too when it pressed any), every memory edit, the
+//! cheated-item ledger, the state it ends in, how it ended, what the agent was steered to and could do (TARGETS,
+//! MASKS), what it thought (DECISIONS), and optional streams (rewards, keyframe states); a savestate may be loaded
+//! mid-replay (LOAD).  This crate builds and parses the bytes; callers read and write the files.  Replays can be
+//! joined ([`stitch`]) and cut
 //! at a keyframe ([`truncate`]) so a run continues from there, and rewritten ([`rewrite`], the building block for
 //! cutting them down): only some streams (what watching needs, [`Rewrite::watching`]), only some stretches of
 //! frames, each starting from the machine state there ([`cut_states`]), the stretches after the first joined by
@@ -17,7 +18,11 @@
 //! always recorded; 3 (Nov 25): the RESET event, the console's RESET button (`emu-zelda.py --reset`); 4 (Nov 28):
 //! the LOAD event and the LOADED state, a savestate loaded mid-replay; 5 (2.0.2.0): META `actions` names WAIT's own
 //! lengths (`wait_durations`) and its direction head (action schema 4); 6 (2.0.3.0): the STATES blobs are `TFZSTATE`
-//! version 7 (a state a live session recorded carries its watch beside the machine; the player reads machines only).
+//! version 7 (a state a live session recorded carries its watch beside the machine; the player reads machines only);
+//! 7 (Dec 8): controller 2's buttons, the INPUTS2 section, written only when a pad-2 button was pressed (the Up+A
+//! trick: Up+A held on controller 2 in the item sub-screen goes to the continue/save/retry screen,
+//! asm:Submenu_UpdateActive), so a replay that pressed none is version 6's bytes but the version number; a replay
+//! without the section (every earlier version too) has nothing pressed on controller 2.
 //!
 //! # Loading a savestate
 //!
@@ -42,7 +47,7 @@
 //! and `tables` the names TARGETS, MASKS and DECISIONS index.  A new output, role or table entry is written with
 //! its META description.
 //!
-//! # File layout, version 5
+//! # File layout, version 7
 //!
 //! All integers are little-endian; `varint` is unsigned LEB128.
 //!
@@ -77,13 +82,15 @@
 //! | 9 | DECISIONS | version 2: `(varint dframe, policy: u8, kind: u8, direction: u8, duration: u8, draw: u8 (bits 0-6 index META tables.draws, bit 7 the act mode's low-health part), value: f32, flags: u8 (bit 0 danger, bit 1 foresight), finite: [u8; ceil(N/8)] (bit i%8 of byte i/8: entry i is finite; the others are masked, -inf), dist: one u8 per finite entry in order (the log-probability is -byte/16 nats), [danger: varint n, [u8; n]: P(hit) x 255 per legal joint action, joint order], [foresight: outcome: u8 (1 safe, 2 replaced, 3 unsafe), varint trials, varint frames, n: u8, [u16; n] vetoed joint actions in the order tried])`; versions 0-1: `(varint dframe, policy: u8, kind: u8, direction: u8, duration: u8, value: f32, dist: [f32; N])`; `N` = META `actions.distribution`, a joint action is legal when its kind's, direction's and duration's entries are finite ([`legal_joint`]) |
 //! | 10 | TARGETS | `(varint dframe, objective: u8 (META tables.objective_kinds), flags: u8 (bit 0 treasure refused, 1 drops first, 2 bag drops, 3 the path search knows the clips), route: u8 (tables.routes, 0xFF none), step: u16 (0xFFFF none), way: u8 (0 none, 1 clips, 2 plain), stretch: u8 (tables.stretches, 0xFF none), n: u8, n x (level, room, in_cave: u8) next rooms, n: u8, n x the same retreat rooms, n: u8, n x (role: u8 (tables.target_roles), flags: u8 (bit 0 obs, bit 1 reward-only), fields: [u8; 4] (the role's named fields)))`, written at a decision when it differs from the last (version 2) |
 //! | 11 | MASKS | `(varint dframe, kinds: u16 (bit k: META actions.kinds[k] legal), per legal kind in order (directions: u8, durations: u8 bits), n: u8, n x (kind: u8, reason: u8 (tables.mask_reasons)))`, written at a decision when it differs from the last (version 2) |
+//! | 12 | INPUTS2 | controller 2's buttons as INPUTS has controller 1's: runs `(buttons: u8, varint count >= 1)` summing to `frames`; present only when some frame pressed a pad-2 button (version 7; no section: nothing pressed there) |
 //!
 //! META, SOURCE, INPUTS, EDITS, CHEATS, STATES and EVENTS are always present; STATES always has the END
 //! (last, at frame `frames`) and, for an embedded source, the START (first, at frame 0).  From version 2 the
 //! recorder always writes DECISIONS, TARGETS and MASKS; REWARDS and KEYFRAME entries are optional, and a rewrite may
 //! leave out any of the four optional sections ([`section::OPTIONAL`]), keyframes and the judging events (META
-//! `stripped` says which).  The provenance label of TARGETS (route, step, way, stretch) is for people; no metric may
-//! depend on it.
+//! `stripped` says which).  INPUTS2 is there exactly when controller 2 pressed a button: every writer (the recorder,
+//! a stitch, a cut, a rewrite) writes it when its frames hold one and leaves it out when they hold none.  The
+//! provenance label of TARGETS (route, step, way, stretch) is for people; no metric may depend on it.
 //!
 //! # META
 //!
@@ -91,7 +98,8 @@
 //! `models`, ...) plus, added by [`Recorder::finish`]: `seed`; `source` (`{"kind": "power-on", "name",
 //! "delay"}`, `{"kind": "state", "name"}` or `{"kind": "checkpoint"}`); `ending` (`{"kind", "result",
 //! "outcome", "reason"}`); `rng_phase` when the start wrote a natural RNG state (its steps from reset; the
-//! bytes are the frame-0 EDITS of `$18-$24`); `buttons` (the controller byte's bits); `cheat_items`; with
+//! bytes are the frame-0 EDITS of `$18-$24`); `buttons` (the controller byte's bits, INPUTS' and INPUTS2's alike);
+//! `cheat_items`; with
 //! REWARDS `reward_terms` (names in first-use order); `actions` ([`actions`]); the env's entries
 //! ([`Recorder::set_meta`]: `tables`, a chain run's `run`); after a stitch `segments` (`{frames, seed, ending}` per
 //! joined replay, with its `rng_phase` when it has one).  A rewrite with windows ([`rewrite`]) has `kind` `clip` and

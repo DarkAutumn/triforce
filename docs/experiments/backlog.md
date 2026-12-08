@@ -1066,6 +1066,69 @@ paired on fresh seeds and 9x16's hits a visit.
   Link's count against the reserve), so a wasted bomb costs what the route will miss; and/or offer BOMB as a weapon
   only where its blast reaches a monster it is for (a placement check, as the wall rule is), beside 4x31/4x32's
   `min_enemies` rule, which counts monsters but not reach and does not cover 4x12.
+- **A run with the boomerang removed and nothing else changed, 2.0.5 perhaps** (the owner, Dec 8: "Add to the backlog
+  (2.0.5 perhaps) to try a run where the only thing we do is remove the boomerang"). Why: in 2.0.3.0's fastest clean
+  win (seed 1227, 33:05) the item screen was opened 44 times to switch B between the boomerang and bombs: 25 trips to
+  the boomerang (51.4 s) and 19 back to bombs (38.9 s), 1:30 of the run; every trip costs 123-125 frames (2.05 s)
+  however quickly the item is picked, so the cost is the count (5x65 flips three times in 318 frames; the two
+  Digdoggers four trips each; Dungeon 9 a pair in most rooms). The arm: the same generation recipe with BOOMERANG
+  masked everywhere (and the boomerang never put on B), one change only, judged on whole games from power on against
+  the same recipe with it: the rate first, then the time (menu frames saved against stuns lost), hearts, and the rooms
+  that lean on the stun (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang pickup stays (skipping
+  it is a rejected idea); only its use goes.
+- **The split swing: melee one way, beam the other, for the next retrain** (the owner, Dec 8: "One thing you can do at
+  full health with beams is melee attack one way then sword beam the other in the same attack. You hit the attack
+  button, then you press the opposite dpad of where you are facing [...] Actually it works without beams too. This is
+  super useful where you have an enemy on each side of you and need to hit both. Especially in magic breakfast, where
+  two wizzrobes can come straight to you, and they are separated by a full tile, so you can walk between them, attack
+  up AND down at the same time. The model also needs to understand when the beam would fire too. [...] this breaks
+  some of the model we have [...] put it on the backlog for the next retrain"). The mechanics (zelda-asm/items.md):
+  directions are processed during a use, the sword takes Link's facing every frame (`Sword_UpdateSwordOrRod`), and the
+  beam made on frame 12 takes the facing he has then (`Link_PlaceWeaponAhead`), so a turn after A and before frame 12
+  swings the blade first one way and then the other, with the beam leaving in the new facing; without beams it is a
+  two-sided swing. What has to change: the action (a SWORD with a turn: `SWORD <dir> THEN <opposite>`, or the turn
+  frame as a parameter; today SWORD and BEAMS are one facing each, diagonals included); the look-ahead and reward
+  credit (a step's attack can hit on two sides, the beam possibly far away; the hit prediction and `reward-beam-*`
+  assume one direction); the observation (whether a beam would fire: full hearts and no beam out, so the network can
+  tell a two-sided melee from melee plus beam); and the mask (offered only where a monster is on each side, or
+  always?). Open: how to fit a two-direction attack into the one-direction action and credit model; to design before
+  the next retrain. First check in the emulator the exact frame windows (when the turn must come for the blade to
+  sweep both sides, and which side the beam takes) and record a demonstration in 6x3a.
+  **The reward must be proportional** (the owner, Dec 8: "if enemies are on two sides of link, and attacking just left
+  or just right rewards 1.0 for the hit (for example) we need to reward MORE than 1.0 for a split swing so the model
+  learns to do this correctly. If we split swing and only hit ONE enemy, we should reward LESS than 1.0 for the hit
+  (even if it's just .9 or .8, a small hit). We want the model to learn the correct timing for this and not just
+  replace regular gameplay with split swings, or the opposite (ignore it)"). So, with a plain one-sided hit paying H:
+  a split swing that hits on both sides pays more than H (both hits, or at least clearly above H); a split swing that
+  hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
+  plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
+  plain swing.
+- **9x56: the wall's bomb first, then the fight, for the next retrain** (the owner, Dec 8: "Just like 1x53 we need to
+  focus on getting the bomb down first then fighting. It's ok if the bomb doesn't hit enemies (they aren't perfectly
+  aligned like the stalfos room) but getting the bomb down early means the door is open when we are done killing and
+  we don't have to wait for the bomb animation to finish"). The rule exists: add `{level: 9, room: '0x56'}` to
+  `bomb_rules: wall_fight_rooms` in routes.yaml (today only 1:0x53 is listed; 9:0x56 is one of the four rooms it was
+  built for, with 3:0x5b's last pass and 9:0x20). The difference from 1x53: the bomb's purpose here is time, not
+  kills, so a wall bomb that catches no monster must not be priced as a spoiled bomb (the wall's own pay stands; check
+  `WALL_BOMB_SPOILED_PENALTY` and the take-back keep it positive), and the room's Like-Likes are fought while the fuse
+  runs. Check 9x56's step (`like-like`, `bombs: required`, `clear: true`, exit W) offers BOMB at the wall with bombs in
+  the bag before listing it, as the rule requires.
+- **Ganon 9x42: the opening walk-stab, then only the sword and the silver arrow, for the next retrain** (the owner,
+  Dec 8, after watching 2.0.3.0: "the ganon fight was abysmal. It worked, but could have been a lot better. Ganon
+  always starts in the same spot and can be sworded immediately by just walking up and stabbing him. Then link stood
+  around and threw his boomerang. [...] we want to ensure that the ganon fight does the walk-stab right off to get one
+  hit out of the way, then disable boomerang for that room [...] The only things link should use in that room is the
+  sword and the silver arrow to finish the fight. It may not matter now, but if we stop giving ganon's position away
+  that's going to be a big deal"). **No reason to keep the boomerang**, from the code (`c/bank4/ganon-draw-collisions.c`
+  `Ganon_CheckCollisions`; enemies.md "Ganon"): blue, only the sword in slot `$0D` is tested (fully extended, while
+  he is invisible); brown, only a silver arrow in flight in slot `$12`. The boomerang, bombs, fire, the sword shot and
+  the rod are never tested: no damage, no stun. It can't fetch anything either: Ganon never drops an item, and the
+  Triforce of Power is the room item, taken only by Link's own position (`Item_TryTakeRoomItem`; the boomerang
+  carries dropped items only, `Drop_UpdateItem`). It costs item-screen trips too (seed 1227: two in 9x42). So:
+  BOOMERANG masked in 9x42 (and no item-screen trip to it there); the first decision a walk to his start spot and a
+  stab (a scripted opening, a demonstration, or a start-of-room objective, to decide); then the sword phase, the
+  silver arrow when he turns brown. Why it will matter more: today the observation shows where Ganon is while he is
+  invisible; a fairer observation that hides it leaves the known start spot as the one free hit.
 - **The 10th-kill bomb primed on a monster that can't drop, after 2.0.3.0** (the owner, Dec 5: "Investigate how often
   the 10th bomb comes up, and we bomb-kill something that doesn't drop (like-like, gel, keese), priming the bomb, but
   then needing to kill something that drops bombs to get it [...] record in the backlog (not for this run) to do

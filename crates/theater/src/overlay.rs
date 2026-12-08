@@ -1,5 +1,6 @@
 //! The controller overlay: a small picture of the pad in the top right of a frame, over the HUD's `-LIFE-`,
-//! whose d-pad arms and buttons light up while they are held.
+//! whose d-pad arms and buttons light up while they are held; on a frame that holds a button of controller 2 (the
+//! Up+A trick) a second pad under it, controller 2's.
 //!
 //! It is drawn into the RGB frame at the console's resolution, so it scales with the picture and a frame and
 //! its buttons can never be out of step.  The pad's plate is a translucent grey, an idle button a darker one,
@@ -21,6 +22,8 @@ pub const X: usize = 182;
 pub const Y: usize = 14;
 pub const PLATE_WIDTH: usize = 62;
 pub const PLATE_HEIGHT: usize = 24;
+/// Controller 2's plate, under controller 1's (over the hearts, while one of its buttons is held).
+pub const Y2: usize = Y + PLATE_HEIGHT + 2;
 
 const PLATE: ([u8; 3], u32) = ([118, 118, 126], 185);
 const IDLE: ([u8; 3], u32) = ([34, 34, 40], 200);
@@ -59,10 +62,19 @@ fn blend(pixel: &mut [u8], (color, alpha): ([u8; 3], u32)) {
     }
 }
 
-/// Draws the pad with `buttons` (the controller byte) held into `frame` (RGB, 240 rows of 256).
-pub fn draw_controller(frame: &mut [u8], buttons: u8) {
+/// Draws controller 1's pad with `buttons` (the controller byte) held into `frame` (RGB, 240 rows of 256), and
+/// controller 2's under it when `buttons2` holds a button.
+pub fn draw_controllers(frame: &mut [u8], buttons: u8, buttons2: u8) {
     assert_eq!(frame.len(), WIDTH * HEIGHT * 3, "an RGB frame");
-    let pixel = |x: usize, y: usize| 3 * ((Y + y) * WIDTH + X + x);
+    draw_pad(frame, Y, buttons);
+    if buttons2 != 0 {
+        draw_pad(frame, Y2, buttons2);
+    }
+}
+
+/// One pad with its plate's top at row `top`.
+fn draw_pad(frame: &mut [u8], top: usize, buttons: u8) {
+    let pixel = |x: usize, y: usize| 3 * ((top + y) * WIDTH + X + x);
     for y in 0..PLATE_HEIGHT {
         for x in 0..PLATE_WIDTH {
             // The corners are cut.
@@ -117,7 +129,7 @@ mod tests {
         let buttons = [A, B, SELECT, START, UP, DOWN, LEFT, RIGHT];
         for held in [0u8, A, UP | B, LEFT | START, 0xFF] {
             let mut drawn = frame(0);
-            draw_controller(&mut drawn, held);
+            draw_controllers(&mut drawn, held, 0);
             for button in buttons {
                 let (x, y) = middle(button);
                 assert_eq!(at(&drawn, x, y) == HELD, held & button != 0, "button {button:#04x} of {held:#04x}");
@@ -132,11 +144,36 @@ mod tests {
     }
 
     #[test]
+    fn controller_2_is_drawn_under_controller_1_while_it_holds_a_button() {
+        let (mut one, mut both) = (frame(0), frame(0));
+        draw_controllers(&mut one, A, 0);
+        draw_controllers(&mut both, A, UP | A);
+        let below = |button: u8| {
+            let (x, y) = middle(button);
+            at(&both, x, y - Y + Y2)
+        };
+        // Controller 2's Up and A are lit, its B is not.
+        assert_eq!((below(UP), below(A)), (HELD, HELD));
+        assert_ne!(below(B), HELD);
+        // Everything outside controller 2's plate is as without it; the plate is drawn only while it holds a button.
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                if (X..X + PLATE_WIDTH).contains(&x) && (Y2..Y2 + PLATE_HEIGHT).contains(&y) {
+                    assert_eq!(at(&one, x, y), [0, 0, 0], "({x}, {y})");
+                } else {
+                    assert_eq!(at(&one, x, y), at(&both, x, y), "({x}, {y})");
+                }
+            }
+        }
+        assert!(Y2 >= Y + PLATE_HEIGHT && Y2 + PLATE_HEIGHT <= HEIGHT);
+    }
+
+    #[test]
     fn the_plate_is_translucent_and_stays_clear_of_the_hearts() {
         // Over white the plate is a light grey, over black a dark one: the picture shows through.
         let (mut white, mut black) = (frame(255), frame(0));
-        draw_controller(&mut white, 0);
-        draw_controller(&mut black, 0);
+        draw_controllers(&mut white, 0, 0);
+        draw_controllers(&mut black, 0, 0);
         let (over_white, over_black) = (at(&white, X + 2, Y + 2), at(&black, X + 2, Y + 2));
         assert!(over_white[0] > over_black[0] + 60 && over_white[0] < 255 && over_black[0] > 0);
         // An idle button is darker than the plate around it, and never white.

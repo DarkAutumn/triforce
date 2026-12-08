@@ -112,23 +112,14 @@ impl Replay {
                 return format_error(format!("no {} section", section::NAMES[kind as usize]));
             }
         }
-        let (mut frames, mut runs) = (0u64, 0u32);
-        let mut cursor = self.cursor(section::INPUTS);
-        while !cursor.done() {
-            cursor.u8()?;
-            let count = cursor.varint()?;
-            if count == 0 {
-                return cursor.error("an empty run");
+        self.check_runs(section::INPUTS)?;
+        if self.has(section::INPUTS2) {
+            if self.version < 7 {
+                return format_error(format!("an INPUTS2 section in a version {} replay (from version 7)", self.version));
             }
-            frames += u64::from(count);
-            runs += 1;
-        }
-        if frames != u64::from(self.frames) || runs != self.count(section::INPUTS) {
-            return format_error(format!(
-                "the inputs run {frames} frames in {runs} runs, the header says {} in {}",
-                self.frames,
-                self.count(section::INPUTS)
-            ));
+            if !self.check_runs(section::INPUTS2)? {
+                return format_error("an INPUTS2 section that presses no button (it is left out)");
+            }
         }
         let mut states = Vec::new();
         for state in self.state_records() {
@@ -155,6 +146,31 @@ impl Replay {
         }
         self.check_loads(&states, edits)?;
         Ok(())
+    }
+
+    /// Checks a runs section (INPUTS, INPUTS2): no empty run, the runs the table counts, the header's frames in
+    /// all.  Returns whether some run presses a button.
+    fn check_runs(&self, kind: u16) -> Result<bool, ReplayError> {
+        let (mut frames, mut runs, mut pressed) = (0u64, 0u32, false);
+        let mut cursor = self.cursor(kind);
+        while !cursor.done() {
+            pressed |= cursor.u8()? != 0;
+            let count = cursor.varint()?;
+            if count == 0 {
+                return cursor.error("an empty run");
+            }
+            frames += u64::from(count);
+            runs += 1;
+        }
+        if frames != u64::from(self.frames) || runs != self.count(kind) {
+            return format_error(format!(
+                "the {} section runs {frames} frames in {runs} runs, the header says {} in {}",
+                section::NAMES[kind as usize],
+                self.frames,
+                self.count(kind)
+            ));
+        }
+        Ok(pressed)
     }
 
     /// LOAD events and LOADED states are version 4's.  Every LOAD event is at a point of the STATES order (`states`:
@@ -346,18 +362,43 @@ impl Replay {
 
     /// The inputs as `(buttons, frames)` runs.
     pub fn runs(&self) -> impl Iterator<Item = (u8, u32)> + '_ {
-        let mut cursor = self.cursor(section::INPUTS);
+        self.runs_of(section::INPUTS)
+    }
+
+    fn runs_of(&self, kind: u16) -> impl Iterator<Item = (u8, u32)> + '_ {
+        let mut cursor = self.cursor(kind);
         // `parse` checked the section, so neither read fails.
         std::iter::from_fn(move || Some((cursor.u8().ok()?, cursor.varint().ok()?)))
     }
 
     /// The inputs, one controller byte per frame.
     pub fn inputs(&self) -> Vec<u8> {
+        self.expand(self.runs())
+    }
+
+    fn expand(&self, runs: impl Iterator<Item = (u8, u32)>) -> Vec<u8> {
         let mut inputs = Vec::with_capacity(self.frames as usize);
-        for (buttons, count) in self.runs() {
+        for (buttons, count) in runs {
             inputs.resize(inputs.len() + count as usize, buttons);
         }
         inputs
+    }
+
+    /// Whether controller 2 pressed a button anywhere (the INPUTS2 section, version 7; the Up+A trick).
+    pub fn uses_pad2(&self) -> bool {
+        self.has(section::INPUTS2)
+    }
+
+    /// Controller 2's inputs as `(buttons, frames)` runs: without an INPUTS2 section (nothing pressed there, or a
+    /// version before 7) one run of nothing over every frame.
+    pub fn runs2(&self) -> impl Iterator<Item = (u8, u32)> + '_ {
+        let idle = (!self.uses_pad2() && self.frames > 0).then_some((0, self.frames));
+        self.runs_of(section::INPUTS2).chain(idle)
+    }
+
+    /// Controller 2's inputs, one controller byte per frame (all 0 without an INPUTS2 section).
+    pub fn inputs2(&self) -> Vec<u8> {
+        self.expand(self.runs2())
     }
 
     /// Every memory edit, in order.

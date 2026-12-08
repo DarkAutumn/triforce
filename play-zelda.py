@@ -77,7 +77,8 @@ With the effects off the music keeps every voice, also those an effect would hav
 The strip under a cell names the run's seed (a replay file: its name), the room, the specialist acting, and any
 cheated items the run used.  When a replay ends its result shows for a few seconds, then the cell takes the next
 one.  A run from console power on is shown from the moment the models take over.  --controller draws the
-controller in the top right of every cell (over -LIFE-), the buttons held on each frame lit white.  --thoughts
+controller in the top right of every cell (over -LIFE-), the buttons held on each frame lit white, and controller
+2's under it on a frame that holds one of its buttons (the Up+A trick, a replay's INPUTS2).  --thoughts
 draws what each replay says the agent was thinking over the bottom of its cell (triforce/thoughts.py): the
 objective and its targets with the rooms they lead to, the actions it could take (and the rule behind each
 blocked one), and the network that acted, the action it chose with its probability and danger estimate, and the

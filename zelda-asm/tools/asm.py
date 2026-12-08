@@ -57,6 +57,10 @@ RE_RULE = re.compile(r"^;\s*[=\-]{8,}\s*$")
 RE_HRULE = re.compile(r"^;\s*={8,}\s*$")
 DOC_FILES = ("enemies.md", "items.md", "mechanics.md")
 RE_ANYLINK = re.compile(r"\]\(([^)#\s]+)(#[^)\s]*)?\)")
+# A routine quoted in a document: `Name` [[asm](path#L)] or `Name` [[asm](path#L) | [c](path#L)]. `gen` keeps
+# the asm link on the label and the c link on the definition in the C file beside it; `check` also compares a
+# ```c block right below with that definition (a line holding `/* ...` stands for omitted lines).
+RE_QUOTELINK = re.compile(r"`(%s)` \[\[asm\]\(([^)#\s]*)#L(\d+)\)(?: \| \[c\]\(([^)#\s]*)#L(\d+)\))?\]" % IDENT)
 # `Name  bank B $ADDR` / `Name  bank 1 (RAM) $ADDR` citations in c/: the label's bank and address.
 RE_CCITE = re.compile(r"\b([A-Z]\w*)\s+bank (\d)(?: \(RAM\))? \$([0-9A-F]{4})\b")
 ADDRESSES_HEADER = "name\tbank\taddress\toffset\tparent"
@@ -1018,7 +1022,66 @@ def fix_links(prog, root, path, text):
             return m.group(0)
         relp = os.path.relpath(prog._abs(file), os.path.dirname(path))
         return "[`%s`](%s#L%d)" % (m.group(1), relp, no)
-    return RE_MDLINK.sub(repl, text)
+    text = RE_MDLINK.sub(repl, text)
+
+    def repl_quote(m):
+        try:
+            kind, file, no, obj = prog.resolve_name(m.group(1))
+        except AsmError:
+            return m.group(0)
+        asm = prog._abs(file)
+        out = "`%s` [[asm](%s#L%d)" % (m.group(1), os.path.relpath(asm, os.path.dirname(path)), no)
+        if m.group(4) is not None:
+            found = c_definition(root, asm, m.group(1))
+            if found is None:
+                out += " | [c](%s#L%s)" % (m.group(4), m.group(5))
+            else:
+                out += " | [c](%s#L%d)" % (os.path.relpath(found[0], os.path.dirname(path)), found[1])
+        return out + "]"
+    return RE_QUOTELINK.sub(repl_quote, text)
+
+
+def c_definition(root, asm_path, name):
+    """The C of a routine: (path of the .c file beside asm_path, line of the definition, lines of the function
+    from the definition to its closing brace), or None."""
+    rel = os.path.relpath(asm_path, os.path.join(root, "src"))
+    cpath = os.path.join(root, "c", os.path.splitext(rel)[0] + ".c")
+    if not os.path.exists(cpath):
+        return None
+    lines = read_text(cpath).split("\n")
+    head = re.compile(r"^[A-Za-z_][\w \*]*\b%s\(" % re.escape(name))
+    for i, line in enumerate(lines):
+        if head.match(line) and not line.rstrip().endswith(";"):
+            end = i
+            while end < len(lines) - 1 and lines[end] != "}":
+                end += 1
+            return cpath, i + 1, lines[i:end + 1]
+    return None
+
+
+def quote_mismatch(quote, body):
+    """The first line of a quoted block that is not in body: the runs of lines between `/* ...` lines must each
+    appear in body as written, contiguous and in order. None when the quote matches."""
+    runs, cur = [], []
+    for line in quote:
+        if "/* ..." in line:
+            runs.append(cur)
+            cur = []
+        else:
+            cur.append(line)
+    runs.append(cur)
+    pos = 0
+    for run in runs:
+        if not run:
+            continue
+        for j in range(pos, len(body) - len(run) + 1):
+            if body[j:j + len(run)] == run:
+                pos = j + len(run)
+                break
+        else:
+            missing = [line for line in run if line not in body]
+            return missing[0] if missing else run[0]
+    return None
 
 
 def md_headings(lines):
@@ -1222,6 +1285,28 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
                         continue
                     if not os.path.exists(os.path.normpath(os.path.join(os.path.dirname(path), target))):
                         E(relp, no, "link target does not exist: %s" % target)
+            lines = text.split("\n")
+            for no, line in enumerate(lines, 1):
+                for m in RE_QUOTELINK.finditer(line):
+                    if m.group(4) is None:
+                        continue
+                    try:
+                        kind, file, _, _ = prog.resolve_name(m.group(1))
+                    except AsmError as e:
+                        E(relp, no, "reference does not resolve: %s" % e)
+                        continue
+                    found = c_definition(root, prog._abs(file), m.group(1))
+                    if found is None:
+                        E(relp, no, "%s has no C definition beside its asm" % m.group(1))
+                        continue
+                    if no < len(lines) and lines[no] == "```c":
+                        end = no + 1
+                        while end < len(lines) and lines[end] != "```":
+                            end += 1
+                        bad = quote_mismatch(lines[no + 1:end], found[2])
+                        if bad is not None:
+                            E(relp, no + 2, "quoted C of %s differs from %s: %r" % (
+                                m.group(1), os.path.relpath(found[0], root), bad))
             kind = doc_kind(root, path)
             if kind:
                 lines = text.split("\n")

@@ -149,6 +149,14 @@ impl MachineState {
         }
     }
 
+    /// Releases controller 2's buttons in a saved state about to become a state file (a snapshot taken while the
+    /// Up+A trick was held): a build before replay version 7 loads it, and its `run_frame` never writes controller
+    /// 2, so a button held in the file would stay held there for the whole run.  This build sets both pads every
+    /// frame ([`ZCore::run_frame_pads`]), so playing on from the state is the same either way.
+    pub fn release_pad2(&mut self) {
+        self.state.input.joypad_mut(Player::Two).buttons = 0;
+    }
+
     /// The checks a decoded state must pass before a [`ZCore`] runs it: the fields that only ever
     /// hold one value, positions in range and indexes that can't leave their tables. A state that
     /// fails them would load a different machine, panic or never finish a frame.
@@ -213,10 +221,19 @@ impl ZCore {
     }
 
     /// Run one frame with the NES controller byte (A=0x01, B=0x02, Select=0x04, Start=0x08, Up, Down,
-    /// Left, Right). With `render` false no pixel is produced; emulation is identical either way.
+    /// Left, Right) on controller 1 and nothing pressed on controller 2. With `render` false no pixel is
+    /// produced; emulation is identical either way.
     pub fn run_frame(&mut self, buttons: u8, render: bool) {
+        self.run_frame_pads(buttons, 0, render);
+    }
+
+    /// [`ZCore::run_frame`] with `buttons2` held on controller 2 (`$4017`; Zelda reads it every frame, and Up+A
+    /// held on it in the item sub-screen goes to the continue/save/retry screen, asm:Submenu_UpdateActive). Both
+    /// pads are set every frame, so a frame's buttons never depend on the state it starts from.
+    pub fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
         self.bus.render = render;
         self.bus.input.joypad_mut(Player::One).buttons = buttons;
+        self.bus.input.joypad_mut(Player::Two).buttons = buttons2;
         let start = self.bus.cpu.cycle;
         self.bus.sound.begin_frame(self.bus.apu.cpu_cycle);
         self.bus.clock_frame();
@@ -354,7 +371,8 @@ impl ZCore {
         self.bus.trace = hook;
     }
 
-    /// Run one CPU instruction (and any interrupt it lets in) with the NES controller byte held, keeping the
+    /// Run one CPU instruction (and any interrupt it lets in) with the NES controller byte held on controller 1
+    /// (nothing on controller 2, as [`ZCore::run_frame`]), keeping the
     /// PPU, APU and board in step: a debugger's single step, for tools that stop the game mid-frame (at a
     /// routine's entry or return). Stepping with the same `buttons` until the PPU starts the next frame runs
     /// the instructions [`ZCore::run_frame`] would run and leaves the same machine and cycle count; only the
@@ -372,6 +390,7 @@ impl ZCore {
     /// step does nothing) until a [`ZCore::restore`].
     pub fn step_instruction(&mut self, buttons: u8) -> Result<(), CpuJammed> {
         self.bus.input.joypad_mut(Player::One).buttons = buttons;
+        self.bus.input.joypad_mut(Player::Two).buttons = 0;
         let start = self.bus.cpu.cycle;
         let frame = self.bus.ppu.frame_number();
         self.bus.clock_instr();

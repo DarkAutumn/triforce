@@ -478,7 +478,7 @@ Wallmaster_CalcStartPosition	X	wallmaster_index
 Wallmaster_CalcStartPosition	Y	near_wall_major
 Wallmaster_CalcStartPosition	ret	wall
 Wallmaster_PutSpriteBehindBgIfNeeded	Y	record
-GuardFire_Update	X	fire_index
+FirePrison_Update	X	fire_index
 DeadDummy_SetObjType	X	obj_index
 Zol_Update	X	zol_index
 Zol_UpdateState	X	zol_index
@@ -588,3 +588,8 @@ Text_FormatDecimalCountByte	A	value
 Text_FormatCharDoublet	A	tile
 ModeALeaveCellar_GoFromCellar	A	room_id
 Palette_SetFadeCycleAndAdvanceSubmode	A	fade_cycle
+Mode3Unfurl_Init_SelectTransferBuf	A	selector
+Door_GetPassedType	*Y	facing_right_down
+Transfer_CopyPlayAreaAttrsHalf	A	addr_lo
+Transfer_CopyPlayAreaAttrsHalf	X	addr_hi
+Transfer_CopyPlayAreaAttrsHalf	Y	attrs_last

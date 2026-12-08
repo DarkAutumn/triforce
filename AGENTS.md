@@ -1122,7 +1122,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS, version 3 (Nov 25) the RESET
   event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`, version 4 (Nov 28) the
   LOAD event and LOADED state, a savestate loaded mid-replay, stored once, version 6 (2.0.3.0) the embedded states are
-  `TFZSTATE` version 7); a reader refuses a newer replay by name and
+  `TFZSTATE` version 7, version 7 (Dec 8) controller 2's buttons, the INPUTS2 section, written only when one was
+  pressed (the Up+A trick), so a replay without it is version 6's size); a reader refuses a newer replay by name and
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
   ones. Replacing a corpus file pins new facts: `crates/tools/tests/cli.rs` `the_replay_corpus_still_verifies`

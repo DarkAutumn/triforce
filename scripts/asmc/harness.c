@@ -98,6 +98,16 @@ void bank_leave(int bank)
         map_mem(bank);
 }
 
+/* At a translated callee's entry (wraps.c): whether its domain holds. A swept or forced case that enters it
+ * outside is outside its own domain too; a played one fails (the callee's domain, or the C, is wrong). */
+void callee_domain(const char *name, int ok)
+{
+    if (ok)
+        return;
+    case_outside = case_tier != 0;
+    fail("enters %s outside its domain", name);
+}
+
 static void apply(u8 *mem, const Event *e)
 {
     for (u32 i = 0; i < e->ndiff; i++) {

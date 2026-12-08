@@ -5,11 +5,12 @@ A ``Spec`` says what to play: a room (level, room id), the route whose start sta
 visit from its first side by default; ``entry``, ``visit``, ``chain`` pick another), and what to write over that
 state (``bombs``, ``hearts``, ``keys``).  A ``Session`` plays it with no window: ``reset(seed)`` loads the start
 (the natural RNG phase drawn from the seed, as every chain start draws it; AGENTS.md "Natural RNG at every start"),
-``step(buttons)`` runs one frame and says when the take is DONE, ``screen()`` is its picture, ``replay()`` the
-recording so far and ``save(folder)`` writes it.
+``step(buttons, buttons2=0)`` runs one frame (``buttons2``: controller 2's) and says when the take is DONE,
+``screen()`` is its picture, ``replay()`` the recording so far and ``save(folder)`` writes it.
 
 The recording is a TFREPLAY like a chain run's (``_native.LiveGame``, ``crates/replay``): it embeds the start state,
-the RNG phase and the overrides are its frame-0 EDITS, every frame from the load on is in INPUTS, the END state
+the RNG phase and the overrides are its frame-0 EDITS, every frame from the load on is in INPUTS (controller 2's in
+INPUTS2 once it presses a button: the Up+A trick, ``UP_A``), the END state
 closes it; so ``tf replay verify`` passes and ``play-zelda.py FILE`` plays it.  META ``kind`` is ``human``; META
 ``human`` says what was played (``room``, ``state``, ``entry``, ``overrides``, ``done``).
 
@@ -49,6 +50,10 @@ STATE_SUFFIX = '.state'                 # a TFZSTATE file, as triforce/states na
 SEED_RANGE = 1_000_000                  # a new seed is drawn below this: short enough to read off the screen
 # The controller byte, as META ``buttons`` of every replay names it (crates/replay BUTTONS).
 A, B, SELECT, START, UP, DOWN, LEFT, RIGHT = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80
+# Controller 2's Up+A: held in the item sub-screen it goes to the continue/save/retry screen (GameMode 8) without
+# dying (asm:Submenu_UpdateActive); recorded in the replay's INPUTS2 section (version 7).
+UP_A = UP | A
+CONTINUE_MODE = 8                       # GameMode: the continue/save/retry screen
 PLAY_MODE = 5                           # GameMode: Link in play in a room (not scrolling, entering, in a menu)
 DEATH_MODE = 0x11                       # GameMode: Link died (asm:Link_BeHarmed)
 ENDING_MODE = 0x13                      # GameMode: the ending, from the frame after Link touches Zelda
@@ -466,10 +471,10 @@ class Session(Played):
         self.hold()
         self.done = None
 
-    def step(self, buttons: int) -> Optional[str]:
+    def step(self, buttons: int, buttons2: int = 0) -> Optional[str]:
         if self.done is not None:
             raise RuntimeError(f"the take is DONE ({self.done}): reset first")
-        self.game.step(buttons)
+        self.game.step(buttons, buttons2)
         self.hold()
         self.done = DONE_RULES[self.done_rule](self.home, Where.of(self.game.state))
         return self.done
@@ -645,10 +650,10 @@ class GameSession(Played):
         self.hand_over = HandOver(game.frames, bytes(game.state.ram[RNG]))
         self.done = None
 
-    def step(self, buttons: int) -> Optional[str]:
+    def step(self, buttons: int, buttons2: int = 0) -> Optional[str]:
         if self.done is not None:
             raise RuntimeError(f"the take is DONE ({self.done}): start again first")
-        self.game.step(buttons)
+        self.game.step(buttons, buttons2)
         self.hold()
         self.done = ENDED if ended(self.game.state.ram) else None
         return self.done

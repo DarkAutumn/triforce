@@ -651,9 +651,9 @@ Ganon_Init	X	-	yes
 Zelda_Update	X	-	no	
 Zelda_Update_Return	-	-	yes	
 Zelda_State1WaitForEnding	X	-	no	
-GuardFire_Update	X	-	no	
+FirePrison_Update	X	-	no	
 DeadDummy_SetObjType	X	-	yes	
-GuardFire_Update_Return	-	-	yes	
+FirePrison_Update_Return	-	-	yes	
 Lanmola_Update	X	-	no	
 Lanmola_UpdateHead_Return	-	-	yes	
 Lanmola_UpdateHead	X	-	yes	

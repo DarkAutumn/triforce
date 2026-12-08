@@ -118,7 +118,7 @@ $3B   Lanmola
 $3C   Manhandla
 $3D   Aquamentus
 $3E   Ganon
-$3F   Guard fire
+$3F   Prison fire
 $40   Standing fire
 $41   Moldorm
 $42   Gleeok
