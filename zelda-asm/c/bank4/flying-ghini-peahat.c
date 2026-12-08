@@ -82,10 +82,12 @@ void Peahat_Update(u8 peahat_index /*X*/)  /* clobbers X */
     peahat_index = Anim_DrawObjectMirrored(Flyer_ObjDistTraveled[peahat_index] & FlapImageBit, peahat_index);
 
     /* Stopped, the weapons can hurt it; in flight only its touch on Link is tested. */
-    if (Flyer_ObjFlyingState[peahat_index] == FlyerState_Delay)
-        Collision_CheckMonsterVsWeaponsAndLink(peahat_index, Unused);
-    else
+    if (Flyer_ObjFlyingState[peahat_index] == FlyerState_Delay) {
+        u8 unused_y = Unused;                /* Y is only handed back */
+        Collision_CheckMonsterVsWeaponsAndLink(&peahat_index, &unused_y);
+    } else {
         Link_CheckMonsterTouch(peahat_index);
+    }
 }
 
 /* ------------------------------------------------------------------------------------------------
