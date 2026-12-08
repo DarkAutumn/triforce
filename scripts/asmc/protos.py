@@ -18,7 +18,9 @@ call from fixed or RAM code into $8000-$BFFF goes to the bank selected by `LDA #
 before it, else to the banks its callers run it with, else to every bank with a code label there. A call to an
 unlabelled address is analysed as a hidden routine (`Parent@Cheap`). A branch, fall or JMP into another global
 label made while the routine has bytes of its own on the stack is no tail call: that code is the routine's own
-(Item_DrawObject's `PHA ... BCC Item_DrawObject_PopAndReturn`, which pulls the byte and returns). `JMP (ind)`,
+(Item_DrawObject's `PHA ... BCC Item_DrawObject_PopAndReturn`, which pulls the byte and returns). Such a label
+that no call, jump or table reaches is part of that routine: `void Name(void);  /* part of Owner: never called */`
+(its C an empty body saying so; the proof gives it no cases). `JMP (ind)`,
 BRK, an unofficial opcode, an unbalanced stack (PLA of the return address, a push left at RTS) or a target that
 cannot be decoded make a routine opaque: inputs A X Y, writes everything, outputs none.
 
@@ -746,6 +748,17 @@ class Program:
         for r in self.routines.values():
             r.opaque = sorted(set(r.opaque) | set(r.stack_anomalies))
 
+    def owned(self):
+        """{label key: owner name}: the global labels no call, jump or table reaches that another routine's flow
+        runs through (Routine.through). Execution passing over such a label is no call; the label is part of its
+        owner (Save_FileBChecksums: save file B's checksums, inside ModeBCave_Init_Sub7_EnterCave's PHA ... PLA)."""
+        reached = set()
+        for r in self.routines.values():
+            for n in r.nodes.values():
+                for keys in n.callees:
+                    reached.update(keys)
+        return {k: r.name for r in self.routines.values() for k in r.through if k not in reached}
+
     # ---- registers ----
 
     def apply_names_override(self, r, x_by_value):
@@ -1177,8 +1190,9 @@ def passthrough(r, names):
 
 
 class Proto:
-    def __init__(self, r, names, header):
+    def __init__(self, r, names, header, part_of=None):
         name, inputs, outputs = r.name, r.inputs, proto_outputs(r, names)
+        self.part_of = part_of
         override = names.get((name, "ret"))
         self.name = name
         self.inputs, self.outputs = inputs, outputs
@@ -1245,6 +1259,8 @@ class Proto:
                                     s, kind))
 
     def text(self):
+        if self.part_of:
+            return f"void {self.name}(void);  /* part of {self.part_of}: never called */"
         rtype = "void" if not self.ret else "bool" if self.ret in "CZNV" else "u8"
         ps = ", ".join(f"{t} {'' if kind == 'in' else '*'}{n} /*{r}{' in-out' if kind == 'inout' else ''}*/"
                        for t, n, r, kind in self.params) or "void"
@@ -1417,9 +1433,10 @@ def main(argv=None):
                 used.update(ks)
 
     protos = {}
+    owned = prog.owned()
     for name in labels.code:
         space, addr, _ = labels.globals[name]
-        protos[name] = Proto(prog.routines[(space, addr)], names, header_regs(labels, name))
+        protos[name] = Proto(prog.routines[(space, addr)], names, header_regs(labels, name), owned.get((space, addr)))
     text = render(labels, prog, protos)
     if args.check:
         old = OUT_H.read_text().split("\n") if OUT_H.is_file() else []

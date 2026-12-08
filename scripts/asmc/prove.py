@@ -248,6 +248,12 @@ def passthrough_sites():
     return prog.passthrough_sites(names)
 
 
+def owned_labels():
+    """The labels execution only passes over inside another routine (protos.py Program.owned): no call, no cases."""
+    prog, _ = analysis()
+    return {prog.labels.at[k] for k in prog.owned()}
+
+
 def write_generated(out, labels, translated, externals, targets, domains=(), sites=None):
     """The generated C. `sites` (passthrough_sites) says where an input that is only handed back unchanged is
     compared; without it every call compares it."""
@@ -576,6 +582,8 @@ def main(argv=None):
         targets = [n for n in targets if n in keep]
         if not targets:
             sys.exit(f"--only {' '.join(args.only)}: no translated routine")
+    owned = owned_labels()
+    targets = [n for n in targets if n not in owned]
     args.out.mkdir(parents=True, exist_ok=True)
     accepted, domains = load_accepted()
     write_generated(args.out, labels, translated, externals, targets, domains, passthrough_sites())
