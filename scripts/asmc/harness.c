@@ -16,7 +16,9 @@
  * sides; the stack bytes below the entry stack pointer are not compared.
  *
  * One line per case: `case N TARGET TIER STATE FRAME ok PATH` or `... FAIL PATH message`, PATH a hash of the
- * external calls and hardware accesses made. With --first-fail, stops at the first failing case.
+ * external calls and hardware accesses made, or `... skip 0 outside the domain[: why]` for a swept or forced
+ * case whose inputs no game reaches (the domain, or a call made with another bank mapped than its routine's).
+ * With --first-fail, stops at the first failing case.
  */
 #include <setjmp.h>
 #include <stdarg.h>
@@ -45,6 +47,9 @@ static u8 stack_lo;           /* compare $0100-$01xx only below this */
 static jmp_buf fail_jump;
 static char fail_msg[512];
 static unsigned long long path;
+static int case_tier;         /* 0 played, 1 swept, 2 forced */
+static int case_outside;      /* the failure shows the case's inputs are outside the domain */
+static u8 case_sp;            /* the stack pointer at the routine's entry */
 static const char *const reg_names[R_COUNT] = {"A", "X", "Y", "C", "Z", "N", "V"};
 
 static void fail(const char *fmt, ...)
@@ -58,15 +63,39 @@ static void fail(const char *fmt, ...)
 
 static void mix(unsigned v) { path = (path ^ v) * 1099511628211ULL; }
 
+static int mem_bank;          /* the bank MEM has at $8000-$BFFF */
+
+static void map_mem(int bank)
+{
+    mem_bank = bank & 7;
+    memcpy(MEM + 0x8000, prg + mem_bank * 0x4000, 0x4000);
+}
+
 /* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
  * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (the C reads but never writes
  * them; code that walks past $07FF, as a transfer through a bad pointer does, reads the mirror). */
 static void map_bank(int bank)
 {
-    memcpy(MEM + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
+    map_mem(bank);
     memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
     for (int m = 0x0800; m < 0x2000; m += 0x0800)
         memcpy(MEM + m, MEM, 0x0800);
+}
+
+/* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
+ * a switch the C leaves out); after it, the bank it leaves selected, or the caller's (harness.h). */
+int bank_enter(int bank)
+{
+    int saved = mem_bank;
+    if (bank != mem_bank)
+        map_mem(bank);
+    return saved;
+}
+
+void bank_leave(int bank)
+{
+    if (bank != mem_bank)
+        map_mem(bank);
 }
 
 static void apply(u8 *mem, const Event *e)
@@ -113,6 +142,33 @@ static const char *describe(const Event *e)
     return s;
 }
 
+/* Whether event `e`'s diff lists address `a`. */
+static int lists(const Event *e, u16 a)
+{
+    for (u32 i = 0; i < e->ndiff; i++)
+        if ((e->diff[3 * i] | e->diff[3 * i + 1] << 8) == a)
+            return 1;
+    return 0;
+}
+
+/* An absorbed stretch (an interrupt, a table jump, a bank switch) is applied when the C reaches the next event,
+ * after the C's code that ran after it in the game. A byte translated code wrote after the stretch is listed in
+ * the next diff (the recorder counts the stretch's writes as logged), and the C's own value for it stands: the
+ * stretch's value goes to the game's side only. Every other byte it wrote goes to both. */
+static void absorb(const Event *e)
+{
+    const Event *next = e;
+    while (next->kind != EV_ENTER && next->kind != EV_END)
+        next++;
+    for (u32 i = 0; i < e->ndiff; i++) {
+        const u8 *d = e->diff + 3 * i;
+        u16 a = (u16)(d[0] | d[1] << 8);
+        emu[a] = d[2];
+        if (!lists(next, a))
+            MEM[a] = d[2];
+    }
+}
+
 /* Absorbed stretches, and externals of one instruction that write nothing (a branch to a shared RTS), need
  * nothing of the C. */
 static void skip_quiet(void)
@@ -120,8 +176,7 @@ static void skip_quiet(void)
     for (;;) {
         Event *e = &ev[cur];
         if (e->kind == EV_ABSORB) {
-            apply(emu, e);
-            apply(MEM, e);
+            absorb(e);
             map_bank(e->bank);
             cur++;
         } else if (e->kind == EV_ENTER && ev[cur + 1].kind == EV_LEAVE && ev[cur + 1].ninstr == 1
@@ -134,20 +189,47 @@ static void skip_quiet(void)
     }
 }
 
-void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, u8 out[4])
+void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_out, int only, const Site *sites,
+              int nsites, u8 out[4])
 {
     skip_quiet();
     Event *e = &ev[cur];
+    /* The routine the asm names is in bank `bank`; the game reaching its address with another bank mapped runs
+     * that bank's bytes, which the asm never meant: a swept or forced entry no game reaches (a metastate swept
+     * onto a call made with another bank in place). A played call doing so is a real failure. */
+    if (e->kind == EV_ENTER && e->pc == pc && pc >= 0x8000 && pc < 0xC000 && e->bank != bank && case_tier != 0)
+        case_outside = 1;
     if (e->kind != EV_ENTER || e->pc != pc || (pc >= 0x8000 && pc < 0xC000 && e->bank != bank))
         fail("C calls %s ($%04X/%d), the game %s", name, pc, bank, describe(e));
     apply(emu, e);
     char when[128];
     snprintf(when, sizeof when, "at the call of %s", name);
     compare(when);
+    /* A pass-through-only input counts where the caller reads the register after the call (Site). */
+    int skip = 0;
+    if (only) {
+        u16 ret = emu[0x100 + (u8)(e->r.sp + 1)] | emu[0x100 + (u8)(e->r.sp + 2)] << 8;
+        int live = 0;
+        for (int i = 0; i < nsites; i++)
+            if (sites[i].bank == 254 || (sites[i].ret == ret && (sites[i].bank == 255 || sites[i].bank == e->bank)))
+                live |= sites[i].live;
+        skip = only & ~live;
+    }
     for (int r = 0; r < R_COUNT; r++)
-        if (in[r] >= 0 && in[r] != reg_of(&e->r, r))
+        if (in[r] >= 0 && !(skip >> r & 1) && in[r] != reg_of(&e->r, r))
             fail("%s: %s = $%02X in C, $%02X in the game", name, reg_names[r], in[r], reg_of(&e->r, r));
     Event *l = &ev[cur + 1];
+    /* A call from the routine's own code (below its entry stack pointer; a tail jump returns to its caller, at
+     * its level) returning into $8000-$BFFF with another bank mapped than at the call: the game goes on in that
+     * bank's bytes, not the caller's code (a swept ReturnToBank4 of $FF that the caller's INC makes 0, so
+     * Tile_ChangeTileObjTiles leaves bank 5 in place). Outside the domain for a swept or forced call, a failure
+     * for a played one. */
+    u16 back = (u16)((emu[0x100 + (u8)(e->r.sp + 1)] | emu[0x100 + (u8)(e->r.sp + 2)] << 8) + 1);
+    if (e->r.sp < case_sp && back >= 0x8000 && back < 0xC000 && l->bank != e->bank) {
+        case_outside = case_tier != 0;
+        fail("%s returns to $%04X with bank %d mapped, the caller's code being in bank %d", name, back, l->bank,
+             e->bank);
+    }
     if (!x_out && l->r.x != e->r.x)
         fail("%s changes X ($%02X -> $%02X) but its prototype keeps X", name, e->r.x, l->r.x);
     apply(emu, l);
@@ -219,12 +301,26 @@ static void cover_set(int target, int kind, int bank, u16 pc)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) { fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE]\n"); return 2; }
+    if (argc < 3) {
+        fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE] [--cases N,N,...]\n");
+        return 2;
+    }
     int first_fail = 0;
     const char *cover_file = NULL;
+    /* --cases: run only these cases (the others are read and passed over), in file order. */
+    static char only[1 << 20];
+    int only_set = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--first-fail")) first_fail = 1;
         else if (!strcmp(argv[i], "--cover") && i + 1 < argc) cover_file = argv[++i];
+        else if (!strcmp(argv[i], "--cases") && i + 1 < argc) {
+            only_set = 1;
+            for (char *s = argv[++i], *e; *s; s = *e == ',' ? e + 1 : e) {
+                long c = strtol(s, &e, 10);
+                if (e == s) break;
+                if (c >= 0 && c < (long)sizeof only) only[c] = 1;
+            }
+        }
     }
     long size, prg_size;
     const u8 *p = read_file(argv[1], &size), *end = p + size;
@@ -291,11 +387,18 @@ int main(int argc, char **argv)
         const char *volatile name = target_name(target);
         volatile int failed = 0;
         const u8 regs_in[4] = {in.a, in.x, in.y, in.p};
+        if (only_set && (n >= (int)sizeof only || !only[n])) {
+            n++;
+            continue;
+        }
         if (tier != 0 && !in_domain(target, regs_in)) {
             printf("case %d %s %d %d %u skip 0 outside the domain\n", n, name, tier, state, frame);
             n++;
             continue;
         }
+        case_tier = tier;
+        case_sp = in.sp;
+        case_outside = 0;
         if (setjmp(fail_jump) == 0) {
             Outcome o;
             memset(&o, 0, sizeof o);
@@ -321,6 +424,8 @@ int main(int argc, char **argv)
                 u16 nbr = rd16(&c);
                 for (int i = 0; i < nbr; i++, c += 4) cover_set(target, 1 + c[3], c[0], (u16)(c[1] | c[2] << 8));
             }
+        } else if (case_outside) {
+            printf("case %d %s %d %d %u skip 0 outside the domain: %s\n", n, name, tier, state, frame, fail_msg);
         } else {
             failed = 1;
             printf("case %d %s %d %d %u FAIL %016llx %s\n", n, name, tier, state, frame, path, fail_msg);

@@ -27,16 +27,16 @@ Contents (generated; `L` = line in this file):
 
 <!-- toc -->
 - L42 At a glance
-- L82 What Link must bring
-- L98 What Link gets here
-- L155 Map
-- L190 Rooms
-- L227 Floor plans
-- L429 Monsters and boss
-- L475 Route
-- L536 Optional detours
-- L551 Hazards and rules that matter here
-- L573 Second quest
+- L83 What Link must bring
+- L99 What Link gets here
+- L156 Map
+- L191 Rooms
+- L228 Floor plans
+- L430 Monsters and boss
+- L476 Route
+- L537 Optional detours
+- L552 Hazards and rules that matter here
+- L574 Second quest
 <!-- /toc -->
 
 # At a glance
@@ -70,6 +70,7 @@ Room by room data: [`levelblock-uw-7to9-q1.md`](../data/levelblock-uw-7to9-q1.md
 - Entrance, Q1: overworld room `$6D`. Its layout is a wood with a one-square path along the row at Y = `$5D`; the square at X = `$A0` of that path is the tree tile object (type `$64`, at `$A0`,`$60`), listed in [data/levelblock-ow.md](../data/levelblock-ow.md) (row `$6D`, `qs` = Q1) and drawn in [data/room-layouts.md](../data/room-layouts.md) (overworld layout `$68`, square `$28`). The path is open at the W edge and joins openings on the N and E edges. [`Tree_Update`](../src/bank4/rock-wall-tree-secrets.asm#L249)
 - Opening it: a standing fire must burn out on the tree (its last frames, midpoints less than `$10` pixels apart on both axes). A candle fire comes to rest `$20` pixels ahead of Link, so Link stands on the path at X = `$80` facing right (or X = `$C0` facing left) and uses the candle; the stairs appear about 94 frames later. The blue candle gives one fire per room entry. [items.md](../items.md) "Candle (blue, red)". [`Candle_Wield`](../src/bank1/bomb-candle-wield.asm#L220), [`Fire_Update`](../src/bank7/fire.asm#L44), [`Tree_Update`](../src/bank4/rock-wall-tree-secrets.asm#L249)
 - (trace, Nov 17) Link written to every X of the path's row (Y = `$5D`): the tree burns from X = `$B8` to `$CF` facing left and from X = `$78` to `$8F` facing right (24 pixels each, every X between), and facing left from the column X = `$C0` at Y = `$50` to `$6F`. The stairs are there 92 frames after the button and room flag `$80` is set. The fire moves for its first 29 frames and stands from frame 30 at Link's X - `$20`; walking into the moving fire costs half a heart (at frame 15 from X = `$C0`), standing still costs nothing, and from frame 40 on Link can hold Left: the tree stops him at X = `$B0`, out of the fire's reach, until the stairs appear. From X = `$C0` he is on the stairs after 23 frames of Left and can move in `$7E` 122 frames later. The red candle makes a second fire while the first is out (two slots); a third use does nothing. [`Tree_Update`](../src/bank4/rock-wall-tree-secrets.asm#L249), [`Fire_Update`](../src/bank7/fire.asm#L44)
+- The recorder during the burn loses it: its freeze stops the play update but not the timers, so a fire standing on the tree with timer 2 or more runs out during the freeze without its last-frame test (trace: the tune played on fire frames 32 to 92: no stairs). [`Nmi_Isr@UpdateTimers`](../src/bank7/run-game-nmi.asm#L239), [`Tree_Update`](../src/bank4/rock-wall-tree-secrets.asm#L249), [`Fire_Update@StandingFire`](../src/bank7/fire.asm#L75)
 - The burned tree is saved (overworld room flag `$80`): the stairs are there on every later visit, also after a death or a reset. The tree in room `$6C` is the Q2 entrance and does nothing in Q1. [`Secret_IsForOtherQuest`](../src/bank4/rock-wall-tree-secrets.asm#L331), [`Warp_HandleOW`](../src/bank5/warps-stairs-caves.asm#L178)
 - Entry: Link starts in room `$7E` at X = `$78`, Y = `$DD` (just inside the S door) facing up; the room has no monsters and open doors on all four sides. [`LevelInfo_StartY`](../src/Variables.inc#L717), [`Mode3Unfurl_Init_Sub8_LayOutRoomPlaceLink`](../src/bank5/mode3-mode6-init.asm#L129)
 - Walking out: the S door of `$7E` has no room behind it; going through it loads the overworld, and Link appears in room `$6D` at `$60`,`$5D`, on the path four squares W of the stairs. [`Room_CalcNextRoomForDoor`](../src/bank5/next-room-calc.asm#L76), [`Mode_LeaveLevelToOW`](../src/bank5/next-room-calc.asm#L107)
@@ -444,7 +445,7 @@ damage to Link is without a ring. "Route" rooms are in bold.
 | Gohma (`$33`) | **`$1E`** 1, `$4D` 1 | `$60` | an arrow flying up into the fully open eye, nothing else | 2 hearts; fireballs 1 heart | Gohma (blue, red) |
 | Gleeok, 4 heads (`$45`) | **`$3C`** 1 (boss) | `$A0`, then `$60` per further head | sword, beam, rod swing only | neck base and flying head 1 heart, attached head 3/8 heart, fireball 1 heart | Gleeok |
 | Rupee stash (`$35`) | `$2D` | - | - | - | Rupee stash |
-| Old men (`$4F`, `$50`) | `$3D`, `$3B` | - | cannot die; a weapon hit turns on fireballs | no damage | Old men and shopkeepers |
+| Old men (`$4F`, `$50`) | `$3D`, `$3B` | - | cannot die; a weapon hit turns on fireballs | no damage; the `$4F` of `$3D` only talks (level 8 sells no bomb capacity) | Old men and shopkeepers |
 
 **Getting through the hard rooms**
 

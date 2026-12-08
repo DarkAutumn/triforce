@@ -43,12 +43,15 @@ void Goriya_Update(u8 goriya_index /*X*/)
   ([`Goriya_Update`](../src/bank4/goriya.asm#L45)); the second is the summary of the routine's header in
   `src/`. Comments inside follow the asm's comments.
 - Parameters are named for what they mean; the comment after each names the register or flag that carries it
-  (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back.
+  (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back; an
+  in-out one (`u8 *shot_index /*Y in-out*/`) holds the register's value at the call and keeps it on the paths
+  that do not write it.
 - The return value is A (`u8`) or the carry (`bool`), unless the prototype in `zelda.h` ends with `returns X`
   (or Y, Z, `!Z`, N). X comes back unchanged unless the routine hands it back or its prototype says
   `clobbers X` (the caller does not use it after).
 - The prototypes are computed from the code: an input is a register or flag the routine reads before it
-  writes it, an output one it writes and some caller reads after the call. The names come from `names.tsv`.
+  writes it, an output one it writes and some caller reads after the call; an output some path leaves as it
+  was is an input too (in-out, or an input beside the return value). The names come from `names.tsv`.
 - Quirks are kept, not fixed: a comment says where the code does something odd on purpose or by accident.
 
 ## Names
@@ -105,13 +108,16 @@ CLC / ADC $00 / STA $00 / BCC :+ / INC $01    ->   SetW16(Int16At0, W16(Int16At0
 SEC / TYA / ADC $00 / STA $00 / LDA #$00 / ADC $01 / STA $01    ->   SetW16(TransferPtr, record + offset + 1);
 ```
 
-**Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A, cases named after the
-table's labels and the constants of the index ([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62),
-`bank7/update-mode-dispatch.c`). Util_TableJump pops its caller's return address to find the table, so the
-entry's RTS returns from the caller too: every case is the last thing the function does.
+**Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A through `TableJump`,
+cases named after the table's labels and the constants of the index
+([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62), `bank7/update-mode-dispatch.c`).
+Util_TableJump pops its caller's return address to find the table, so the entry's RTS returns from the
+caller too: every case is the last thing the function does. `TableJump(index, Table)` (zelda.h) makes its
+scratch writes where the asm makes them, [00:01] = the popped address and [02:03] = the target, so a caller
+that goes on to use [00]-[03] after a switch sees them in the right order.
 
 ```
-LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (GameMode) { case Mode_Demo: Mode0Demo_Update(); break; ... }
+LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (TableJump(GameMode, Mode_Update_JumpTable)) { case Mode_Demo: Mode0Demo_Update(); break; ... }
 ```
 
 **Flags.** A routine that answers in the carry returns `bool`; one that answers in Z or N says so
@@ -159,6 +165,36 @@ LDA Ctrl1, X              ->   u8 port = hw_read(Ctrl1 + controller);
 plain calls in C. The function's comment says when the bank matters (a caller that relies on the bank left
 selected).
 
+## What "proven" means, in plain words
+
+Every function here compiles, and every function was checked against the game's own code like this:
+
+1. Take a real moment of the game: a copy of the NES's memory just before the game calls the routine.
+2. Run the original 6502 routine from that moment and write down everything it does: each byte of memory it
+   changes, each other routine it calls (and with what), and each write to the hardware (picture, sound,
+   controllers), in order.
+3. Run the C function from the same moment.
+4. Compare. Any difference (a byte, a call, a hardware write) is a failure.
+
+That is done on many moments, not one: tens of thousands of calls for a typical file, some files hundreds of
+thousands. They come from ordinary play across the overworld and all nine dungeons; from the same moments with
+one byte the routine reads set to each of its 256 values in turn, so that every comparison is tried at its
+edge (`<` against `<=`); and, for code that play rarely reaches, from moments cut out of real games just before
+it runs (a boss's last hit, a shopkeeper's wares) or from the routine started directly.
+
+Then the check itself is tested. The C is broken on purpose, one small change at a time (a comparison flipped,
+a constant moved by one), and each broken version must fail. A change no call catches is either a gap in the
+check, which is closed, or a change that truly makes no difference, which is written down with its reason in
+`accepted.tsv` (at most 5% of a file's changes).
+
+So "proven" means: in every situation the check could produce, the C does exactly what the game's code does,
+byte for byte. It is strong evidence, not a mathematical proof for every possible input. It does not check
+that a name or a comment describes the code well (a function can be proven and still be explained badly), it
+says nothing about timing (on which frame something happens, and what runs first within a frame, are only in
+the assembly), and code that no moment reaches is listed in `accepted.tsv` as a gap rather than claimed.
+
+The rest of this section is the same thing in full detail.
+
 ## What is proven, and how
 
 Each translated function was compared with the original routine, run as machine code, on three kinds of
@@ -166,10 +202,16 @@ calls:
 
 - **played:** the game was played from hundreds of saved positions (overworld, all nine dungeons, caves;
   random walking and diagonals, sword, items, now and then Start and Select) one instruction at a time, and
-  the real calls of the routine were kept;
-- **swept:** for a few of those calls, each RAM byte the routine reads (with the pointers it reads through)
-  was set to each of its 256 values at the entry and the original routine run again from there: every
-  comparison meets its edge;
+  the real calls of the routine were kept; for code that runs rarely, also from positions cut from real games
+  a few frames before it runs (a boss's last hit) or made by putting Link in a cave or room by its wares;
+- **swept:** for a few of those calls (and of the forced ones), each RAM byte the routine's own instructions
+  read (with the pointers it reads through) was set to each of its 256 values at the entry and the original
+  routine run again from there, so every comparison on the routine's own reads meets its edge. A byte only a
+  translated routine it calls reads was set to its edge values only (0, 1, $7F, $80, $FF, and one either side
+  of its value): that routine is swept in its own proof, and a comparison on what it hands back meets its edge
+  only when a real call, or one of those values, gives it. A byte only an untranslated routine reads is not
+  swept, nor is a byte written during the call before it is read; sweeps are capped by size, and the report
+  names what was left out;
 - **forced:** the routine was started from saved positions with chosen registers, as if called, reaching
   code that play rarely runs (a routine run on the object being updated also gets `CurObjIndex` = X).
 
@@ -177,10 +219,11 @@ For each call the machine's RAM and registers at the entry were kept, then every
 its RTS: each call it made to an untranslated routine (address, argument registers and flags, RAM at that
 moment, what the callee changed and handed back), each hardware register access, and the RAM after. The C
 function then ran on a copy of the entry RAM. Each call it makes to an untranslated routine must be the
-original's next call, with the same arguments and all of RAM equal to the original's at that moment; the
-callee's recorded effect is then put in place. Each `hw_read` / `hw_write` must be the original's next
-access. After the return, all of RAM (but the stack), every result the prototype declares and X (unless
-handed back or clobbered) must be equal.
+original's next call, with the same arguments (an argument the callee only hands back, an in-out it does not
+always write, counts only where the caller reads it after the call) and all of RAM equal to the original's at
+that moment; the callee's recorded effect is then put in place. Each `hw_read` / `hw_write` must be the
+original's next access. After the return, all of RAM (but the stack), every result the prototype declares
+and X (unless handed back or clobbered) must be equal.
 
 A swept or forced call can break a condition the game always keeps (a game mode above $13, a transfer
 buffer without its end); such a call is outside the routine's domain and not counted. Each domain is a

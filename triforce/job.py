@@ -85,6 +85,8 @@ PYTEST_WORKERS = 8
 # crates (video/crates/*) build with the workspace but are their own suite (video/DESIGN.md "Ground rules").
 CARGO_TEST = ('cargo', 'test', '--profile', 'release-tests', '--workspace', '--features', 'zelda/zcore',
               '--exclude', 'video-render', '--exclude', 'video-py')
+TF_BUILD = ('cargo', 'build', '--release', '-p', 'triforce-tools', '--features', 'zelda/zcore')
+BUILD_REQUIREMENT = 'maturin>=1.9,<2'     # pyproject.toml's [build-system] requires (a test keeps them equal)
 
 
 class JobError(Exception):
@@ -1051,11 +1053,13 @@ def cmd_golden(args, extra: list[str]) -> int:
                    on_timeout=lambda: f"no golden path in {minutes:g} minutes", after=archive)
 
 
-def build_steps(root: Path, extra: list[str], video: Optional[bool] = None) -> list[Step]:
+def build_steps(root: Path, extra: list[str], video: Optional[bool] = None, tf: Optional[bool] = None) -> list[Step]:
     """``maturin develop --release`` in ``root``, then the module's stamp (``triforce.build``: the sources it was
     built from, which the tools check before they start); then the same for the video's module ``trivideo`` in
     ``video/py`` (zelda-map's room pictures and ``video/``'s tools) when ``video`` (default: when ``root`` has it; an
-    older tree builds only the first).  ``extra`` goes to the first build only."""
+    older tree builds only the first); then the ``tf`` tool (``TF_BUILD``: release, with the Zelda core, as the
+    disassembly's C proof runs it) when ``tf`` (default: when ``root`` has ``crates/tools``).  ``extra`` goes to the
+    first build only."""
     maturin = str(root / '.venv' / 'bin' / 'maturin')
     env = {'CARGO_BUILD_JOBS': str(CARGO_JOBS), 'VIRTUAL_ENV': str(root / '.venv')}
     steps = [Step('build', [maturin, 'develop', '--release', *extra], root, env),
@@ -1065,6 +1069,10 @@ def build_steps(root: Path, extra: list[str], video: Optional[bool] = None) -> l
     if video:
         steps += [Step('build video', [maturin, 'develop', '--release'], root / build.VIDEO.project, env),
                   Step('stamp video', lambda: build.write_stamp(root, build.VIDEO), root)]
+    if tf is None:
+        tf = (root / 'crates' / 'tools' / 'Cargo.toml').is_file()
+    if tf:
+        steps.append(Step('build tf', list(TF_BUILD), root, {'CARGO_BUILD_JOBS': str(CARGO_JOBS)}))
     return steps
 
 
@@ -1162,17 +1170,20 @@ def cmd_setup(args) -> int:
                 (target / name).symlink_to(main / name)
         return 0
     venv_python = str(target / '.venv' / 'bin' / 'python')
-    # The worktree isn't there yet: whether it builds the video's module is read from the start's tree.
-    video = subprocess.run(['git', '-C', str(main), 'cat-file', '-e',
-                            f'{args.start}:{build.VIDEO.project}/pyproject.toml'],
-                           capture_output=True, check=False).returncode == 0
+    # The worktree isn't there yet: whether it builds the video's module and tf is read from the start's tree.
+    def has(path: str) -> bool:
+        return subprocess.run(['git', '-C', str(main), 'cat-file', '-e', f'{args.start}:{path}'],
+                              capture_output=True, check=False).returncode == 0
     steps = [Step('worktree', ['git', '-C', str(main), 'worktree', 'add', str(target), '-b', args.branch, args.start],
                   main),
              Step('links', link, main),
              Step('venv', ['uv', 'venv', '--python', '3.12', str(target / '.venv')], main),
-             Step('install', ['uv', 'pip', 'install', '--python', venv_python, '-e', '.[dev]', 'maturin'], target,
+             # The build requirement on its own first: when the editable install's build fails, the venv still has
+             # maturin, so `triforce job build` can be run there (AsmC4a's worktree, Dec 7).
+             Step('build requirement', ['uv', 'pip', 'install', '--python', venv_python, BUILD_REQUIREMENT], target),
+             Step('install', ['uv', 'pip', 'install', '--python', venv_python, '-e', '.[dev]'], target,
                   {'CARGO_BUILD_JOBS': str(CARGO_JOBS)}),
-             *build_steps(target, [], video)]
+             *build_steps(target, [], has(f'{build.VIDEO.project}/pyproject.toml'), has('crates/tools/Cargo.toml'))]
     fields = _fields(args, 'setup', q.TOOLS_LANE, 'setup', ['triforce', 'job', 'setup', args.branch, '--from',
                                                            args.start], main, TOOL_NICE, args.branch,
                      f"Worktree {target.name} from {args.start}: links, venv and build.")

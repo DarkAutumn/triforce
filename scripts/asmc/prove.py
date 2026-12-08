@@ -7,9 +7,10 @@
    routine (a target of the proof); `inlined here: asm:Name` marks a label the C writes inline (a shared RTS).
    Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/index/addresses.tsv.
 2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
-   targets): played (from the start states in triforce/states, shuffled, with random input; up to --cases, at
-   most --per-state from one state, and on while an instruction not accepted as dead code has not run), swept
-   (--sweep kept calls, each RAM byte the C's code reads set to every other value) and forced (--forced calls
+   targets): played (from the --extra-states folders, then the start states in triforce/states, shuffled, with
+   random input; up to --cases, at most --per-state from one state, and on while an instruction not accepted as
+   dead code has not run), swept (--sweep kept calls, each RAM byte the routine's own code reads set to every
+   other value, a byte only its translated callees read to its edge values) and forced (--forced calls
    started at Mode_Update's entry on start states with `ZCore::redirect`; a routine whose domain has
    `in_x == CurObjIndex` gets CurObjIndex set to its X).
 3. Builds the harness (harness.c) with the C files and generated stubs (one per external routine: ext_call with
@@ -18,7 +19,9 @@
    and branches taken both ways; every mismatch grouped by message; the gaps (no cases, an instruction no case
    ran, a branch taken one way only) not in zelda-asm/c/accepted.tsv. --mutate (on recorded cases, with
    --reuse) also mutates each C file (comparisons <, <=, >, >=, ==, != swapped; numbers +-1) and reports the
-   share of mutants some case kills: a file's acceptance number. Writes OUT/report.txt and OUT/summary.json.
+   share of mutants some case kills: a file's acceptance number (not computed while calls mismatch). A mutant
+   stops at its first failing case, the cases that killed the latest mutants tried first; --jobs mutants run
+   at a time. Writes OUT/report.txt and OUT/summary.json.
 Exit status 1 on any mismatch or unaccepted gap (or surviving mutant with --mutate).
 
 zelda-asm/c/accepted.tsv: `routine<TAB>kind<TAB>item<TAB>reason`, kind `no-cases`, `instruction` or `branch`
@@ -31,14 +34,19 @@ fails, since the game itself left the domain.
 
 import argparse
 import collections
+import concurrent.futures
+import importlib.util
 import json
 import os
+import queue
 import random
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -82,6 +90,18 @@ def ram_address(name):
     return int(m[1], 16)
 
 
+def poke_writes(text):
+    """[[address, value]] of `Name=value ...` (one-byte variables of zelda-asm/c/ram.h, `MEM[0x...]` for others)."""
+    writes = []
+    for item in text.split():
+        name, _, value = item.partition("=")
+        if not value:
+            sys.exit(f"--poke {item!r}: want Name=value")
+        m = re.fullmatch(r"MEM\[(0x[0-9A-Fa-f]+)\]", name)
+        writes.append([int(m[1], 16) if m else ram_address(name), int(value, 0) & 0xFF])
+    return writes
+
+
 class Labels:
     def __init__(self):
         self.rows = []
@@ -100,14 +120,48 @@ class Labels:
             sys.exit(f"{name}: no such label in {ADDRESSES.relative_to(ROOT)}")
         return self.globals[name]
 
-    def range_of(self, name):
-        """(bank or 255, first, last) of a routine: up to the next global label in its bank and window
-        (bank 1's RAM code $6C90-$7FFF, a switchable bank $8000-$BFFF, the fixed bank $C000-$FFFF)."""
+    def label_range(self, name):
+        """(first, last) of a label's bytes: up to the next global label in its bank and window (bank 1's RAM
+        code $6C90-$7FFF, a switchable bank $8000-$BFFF, the fixed bank $C000-$FFFF)."""
         _, bank, addr, _, _ = self.get(name)
         top = 0x7FFF if addr < 0x8000 else 0xBFFF if addr < 0xC000 else 0xFFFF
         later = sorted(r[2] for r in self.rows if r[1] == bank and not r[4] and addr < r[2] <= top)
-        last = (later[0] - 1) if later else top
-        return [bank if 0x8000 <= addr < 0xC000 else 255, addr, last]
+        return addr, (later[0] - 1) if later else top
+
+    def code_of(self, name):
+        """[(address, length)] of a routine's instructions: what control flow reaches from its entry, or from a
+        hidden entry inside its label range (protos.py's graphs), up to the next global code label (a tail call).
+        Never the filler, data or other code after it (a bank's last routine is followed by the reset stub and the
+        vectors). Code without a global label of its own that a branch or JMP reaches outside the label range (the
+        tail after another routine's RTS, a neighbour's RTS) is every reaching routine's: the C inlines it."""
+        _, bank, addr, _, _ = self.get(name)
+        first, last = self.label_range(name)
+        space = bank if 0x8000 <= addr < 0xC000 else "F" if addr >= 0xC000 else "R"
+        prog, _ = analysis()
+        found = set()
+        for r in prog.routines.values():
+            if r.space == space and first <= r.entry <= last:
+                found.update(k[1] for k, n in r.nodes.items() if len(k) == 2 and k[0] == space and n.kind != "opaque")
+        return [(pc, oplen(prog.rom.byte(space, pc))) for pc in sorted(found)]
+
+    def ranges_of(self, name):
+        """[[bank or 255, first, last], ...] of a routine: its entry to the end of its last instruction in its label
+        range (the label's bytes when no instruction decodes), then each run of its code outside that range
+        (`code_of`: shared tails)."""
+        _, bank, addr, _, _ = self.get(name)
+        first, last = self.label_range(name)
+        b = bank if 0x8000 <= addr < 0xC000 else 255
+        code = self.code_of(name)
+        inside = [pc + n - 1 for pc, n in code if first <= pc <= last]
+        ranges = [[b, first, max(inside) if inside else last]]
+        for pc, n in code:
+            if first <= pc <= last:
+                continue
+            if len(ranges) > 1 and ranges[-1][2] + 1 == pc:
+                ranges[-1][2] = pc + n - 1
+            else:
+                ranges.append([b, pc, pc + n - 1])
+        return ranges
 
     def where(self, addr, bank):
         """`Label+offset` of an address, cheap labels as `Parent@Name`."""
@@ -124,16 +178,18 @@ class Labels:
 
 
 def params(text):
-    """[(register or flag, is_output)] of a parameter list; each parameter names its register in a comment
-    after it: `u8 goriya_index /*X*/`, `bool carry_in /*C*/`, `u8 *shot_index /*Y*/` (a pointer is handed back)."""
+    """[(register or flag, is_pointer, is_in_out)] of a parameter list; each parameter names its register in a
+    comment after it: `u8 goriya_index /*X*/`, `bool carry_in /*C*/`, `u8 *shot_index /*Y*/` (a pointer is handed
+    back), `u8 *slot /*Y in-out*/` (a pointer that holds the register's entry value and is handed back)."""
     out = []
     for p in (q.strip() for q in text.split(",")):
         if p in ("", "void"):
             continue
-        m = re.fullmatch(r"(u8|bool)\s*(\*?)\s*\w+\s*/\*\s*([AXYCZNV])\s*\*/", p)
-        if not m or (m[1] == "u8") != (m[3] in "AXY"):
-            sys.exit(f"parameter `{p}`: write the register or flag after it (u8 goriya_index /*X*/, bool c /*C*/)")
-        out.append((m[3], bool(m[2])))
+        m = re.fullmatch(r"(u8|bool)\s*(\*?)\s*\w+\s*/\*\s*([AXYCZNV])( in-out)?\s*\*/", p)
+        if not m or (m[1] == "u8") != (m[3] in "AXY") or (m[4] and not m[2]):
+            sys.exit(f"parameter `{p}`: write the register or flag after it (u8 goriya_index /*X*/, bool c /*C*/, "
+                     f"u8 *slot /*Y in-out*/)")
+        out.append((m[3], bool(m[2]), bool(m[4])))
     return out
 
 
@@ -146,15 +202,15 @@ def returns(rtype, note):
 
 
 def read_c():
-    """Translated definitions {name: (rtype, params, note, file)}, inlined labels, externals {name: (rtype, params,
-    note)}."""
-    translated, inlined = {}, set()
+    """Translated definitions {name: (rtype, params, note, file)}, inlined labels {name: file}, externals {name:
+    (rtype, params, note)}."""
+    translated, inlined = {}, {}
     for path in sorted(CDIR.rglob("*.c")):
         for line in path.read_text().split("\n"):
             d = DEF.match(line)
             if d:
                 translated[d[2]] = (d[1], params(d[3]), d[4] or "", path)
-            inlined.update(m[1] for m in INLINED.finditer(line))
+            inlined.update((m[1], path) for m in INLINED.finditer(line))
     externals = {}
     for line in (CDIR / "zelda.h").read_text().split("\n"):
         p = PROTO.match(line)
@@ -172,22 +228,56 @@ def flag_expr(reg, src):
             "Z": f"(({src}[3] >> 1) & 1)", "N": f"(({src}[3] >> 7) & 1)", "V": f"(({src}[3] >> 6) & 1)"}[reg]
 
 
-def write_generated(out, labels, translated, externals, targets, domains=()):
+_ANALYSIS = []
+
+
+def analysis():
+    """(program, names) of protos.py's analysis of the ROM, the one zelda.h comes from; run once."""
+    if not _ANALYSIS:
+        spec = importlib.util.spec_from_file_location("asmc_protos", HERE / "protos.py")
+        protos = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(protos)
+        _, prog, names, _ = protos.analyse()
+        _ANALYSIS.append((prog, names))
+    return _ANALYSIS[0]
+
+
+def passthrough_sites():
+    """protos.py's pass-through call sites ({name: (only bits, {(bank, return address) or None: live bits})})."""
+    prog, names = analysis()
+    return prog.passthrough_sites(names)
+
+
+def owned_labels():
+    """The labels execution only passes over inside another routine (protos.py Program.owned): no call, no cases."""
+    prog, _ = analysis()
+    return {prog.labels.at[k] for k in prog.owned()}
+
+
+def write_generated(out, labels, translated, externals, targets, domains=(), sites=None):
+    """The generated C. `sites` (passthrough_sites) says where an input that is only handed back unchanged is
+    compared; without it every call compares it."""
     stubs = ['#include "harness.h"\n']
     for name, (rtype, ps, note) in externals.items():
         _, bank, addr, _, _ = labels.get(name)
         args = []
         ins = ["-1"] * 7
-        for i, (r, ptr) in enumerate(ps):
+        for i, (r, ptr, inout) in enumerate(ps):
             typ = "u8" if r in "AXY" else "bool"
             args.append(f"{typ} {'*' if ptr else ''}p{i}")
-            if not ptr:
-                ins[REGS.index(r)] = f"(int)p{i}"
+            if not ptr or inout:
+                ins[REGS.index(r)] = f"(int){'*' if ptr else ''}p{i}"
         ret = returns(rtype, note)
-        x_out = any(r == "X" and ptr for r, ptr in ps) or (ret and ret[0] == "X") or CLOBBERS_X.search(note or "")
+        x_out = any(r == "X" and ptr for r, ptr, _ in ps) or (ret and ret[0] == "X") or CLOBBERS_X.search(note or "")
+        only, table = (sites or {}).get(name, (0, {}))
+        rows = [f"{{0x{site[1]:04X}, {site[0]}, {live}}}" if site else f"{{0, 254, {live}}}"
+                for site, live in sorted(table.items(), key=lambda kv: kv[0] or (-1, 0)) if live]
+        if rows:
+            stubs.append(f"static const Site sites_{name}[] = {{{', '.join(rows)}}};")
+        where = f"sites_{name}, {len(rows)}" if rows else "0, 0"
         body = [f"    const int in[R_COUNT] = {{{', '.join(ins)}}};", "    u8 r[4];",
-                f'    ext_call("{name}", 0x{addr:04X}, {bank}, in, {int(bool(x_out))}, r);']
-        for i, (r, ptr) in enumerate(ps):
+                f'    ext_call("{name}", 0x{addr:04X}, {bank}, in, {int(bool(x_out))}, {only}, {where}, r);']
+        for i, (r, ptr, _) in enumerate(ps):
             if ptr:
                 body.append(f"    *p{i} = {flag_expr(r, 'r')};")
         if ret:
@@ -199,9 +289,10 @@ def write_generated(out, labels, translated, externals, targets, domains=()):
     for i, name in enumerate(targets):
         rtype, ps, note, _ = translated[name]
         lines, args = [], []
-        for j, (r, ptr) in enumerate(ps):
+        for j, (r, ptr, inout) in enumerate(ps):
             if ptr:
-                lines.append(f"    {'u8' if r in 'AXY' else 'bool'} out{j} = 0;")
+                start = flag_expr(r, "in") if inout else "0"    # an in-out starts at the register's entry value
+                lines.append(f"    {'u8' if r in 'AXY' else 'bool'} out{j} = {start};")
                 args.append(f"&out{j}")
             else:
                 args.append(flag_expr(r, "in"))
@@ -215,9 +306,11 @@ def write_generated(out, labels, translated, externals, targets, domains=()):
             lines.append(f"    {call};")
         if CLOBBERS_X.search(note or ""):
             lines.append("    o->x_clobbered = 1;")
-        for j, (r, ptr) in enumerate(ps):
+        for j, (r, ptr, inout) in enumerate(ps):
             if ptr:
-                guard = "if (res) " if rtype == "bool" and ret and ret[0] == "C" else ""
+                # A plain out-parameter of a routine returning the carry counts only when it returns true (on
+                # false the routine may leave anything there); an in-out holds the entry value or the new one.
+                guard = "if (res) " if rtype == "bool" and ret and ret[0] == "C" and not inout else ""
                 lines.append(f"    {guard}{{ o->has[{REGS.index(r)}] = 1; o->value[{REGS.index(r)}] = (u8)out{j}; }}")
         tg.append(f"static void t{i}(const u8 in[4], Outcome *o)\n{{\n    (void)in; (void)o;\n" + "\n".join(lines) + "\n}\n")
     tg.append("static void (*const run[])(const u8 *, Outcome *) = {" + ", ".join(f"t{i}" for i in range(len(targets)))
@@ -235,27 +328,68 @@ def write_generated(out, labels, translated, externals, targets, domains=()):
     dom += ["    default: return 1;", "    }", "}", ""]
     (out / "domains.c").write_text("\n".join(dom))
     (out / "prg.bin").write_bytes(prg_image())
+    write_wraps(out, labels, translated)
 
 
-def compile_obj(cc, src, obj, cdir):
+def write_wraps(out, labels, translated):
+    """OUT/wraps.c and OUT/wraps.txt: the banks around a call of a translated routine, as the asm's switches (which
+    the C leaves out) have them. A routine of a switchable bank runs with its bank in MEM (bank_enter, harness.h):
+    Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`, and Doorway_CheckLink
+    reads its bank-5 tables. On return MEM has the bank the routine leaves selected (protos.py's exit bank:
+    Link_EndMoveAndDraw_ReturnToBank1 ends `LDA #$01 / JMP Mmc1_SwitchBank`, and its bank-1 caller then reads its
+    own tables), else the caller's again. The linker's --wrap sends every call from another file through the
+    wrapper; a call inside one file is not wrapped (one bank, and the exit bank is the file's own)."""
+    protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
+    prog, _ = analysis()
+    wraps, names = ['#include "harness.h"\n'], []
+    for name in sorted(translated):
+        _, bank, addr, _, _ = labels.get(name)
+        banked = 0x8000 <= addr < 0xC000
+        exit_bank = prog.routines[prog.labels.globals[name][:2]].exit_bank
+        leave = exit_bank if isinstance(exit_bank, int) and not (banked and exit_bank == bank) else None
+        if not (banked or leave is not None) or name not in protos:
+            continue
+        rtype, ps = protos[name][1], protos[name][3]
+        args = [re.search(r"(\w+)\s*(/\*.*\*/)?\s*$", p)[1] for p in ps.split(",") if p.strip() not in ("", "void")]
+        call = f"__real_{name}({', '.join(args)})"
+        enter = "" if not banked else f"    bank_enter({bank});\n" if leave is not None else \
+            f"    int saved = bank_enter({bank});\n"
+        after = f"bank_leave({'saved' if leave is None else leave});"
+        body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else
+                f"    {call};\n    {after}")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{enter}{body}\n}}\n")
+        names.append(name)
+    (out / "wraps.c").write_text("\n".join(wraps))
+    (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
+
+
+def compile_obj(cc, src, obj, cdir, quiet=False):
     subprocess.run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function",
-                    "-I", str(cdir), "-I", str(HERE), "-c", str(src), "-o", str(obj)], check=True)
+                    "-I", str(cdir), "-I", str(HERE), "-c", str(src), "-o", str(obj)], check=True,
+                   capture_output=quiet)
 
 
-def build(out, cc, cdir=None, only=None):
-    """Compiles every object (or only `only`, a C file of `cdir`) and links OUT/harness."""
+def object_of(out, src, cdir):
+    """OUT/obj/<name>.o of a source (a C file of `cdir` named by its path there)."""
+    name = src.relative_to(cdir).as_posix().replace("/", "_") if src.is_relative_to(cdir) else src.name
+    return (out / "obj" / name).with_suffix(".o")
+
+
+def build(out, cc, cdir=None, only=None, quiet=False):
+    """Compiles every object (or only `only`, a C file of `cdir`) and links OUT/harness, the switchable-bank
+    routines wrapped (write_wraps)."""
     cdir = cdir or CDIR
-    obj = out / "obj"
-    obj.mkdir(exist_ok=True)
-    sources = [HERE / "harness.c", out / "stubs.c", out / "targets.c", out / "domains.c"] + sorted(cdir.rglob("*.c"))
+    (out / "obj").mkdir(exist_ok=True)
+    sources = [HERE / "harness.c", out / "stubs.c", out / "targets.c", out / "domains.c", out / "wraps.c"]
+    sources += sorted(cdir.rglob("*.c"))
     objs = []
     for src in sources:
-        o = obj / (src.relative_to(cdir).as_posix().replace("/", "_") if src.is_relative_to(cdir) else src.name)
-        o = o.with_suffix(".o")
+        o = object_of(out, src, cdir)
         if only is None or src == only:
-            compile_obj(cc, src, o, cdir)
+            compile_obj(cc, src, o, cdir, quiet)
         objs.append(str(o))
-    subprocess.run([cc, "-o", str(out / "harness"), *objs], check=True)
+    wrap = [f"-Wl,--wrap={n}" for n in (out / "wraps.txt").read_text().split()]
+    subprocess.run([cc, "-o", str(out / "harness"), *objs, *wrap], check=True, capture_output=quiet)
 
 
 def oplen(op):
@@ -271,14 +405,47 @@ def oplen(op):
 
 
 def instructions(labels, name, prg):
-    """[(address, opcode)] of the instructions of a routine (its label up to the next global label)."""
-    _, first, last = labels.range_of(name)
+    """[(address, opcode)] of the instructions of a routine (`Labels.code_of`; when none decode, its label's
+    bytes taken as instructions)."""
+    first, last = labels.label_range(name)
     offset = labels.get(name)[3]
-    out, pc = [], first
-    while pc <= last:
-        op = prg[offset + pc - first]
-        out.append((pc, op))
-        pc += oplen(op)
+    code = [pc for pc, _ in labels.code_of(name)]
+    if not code:
+        pc = first
+        while pc <= last:
+            code.append(pc)
+            pc += oplen(prg[offset + pc - first])
+    return [(pc, prg[offset + pc - first]) for pc in code]
+
+
+def inlined_in_scope(targets, translated, inlined):
+    """The shared-return labels a run judges besides its targets: those written inline in its targets' files
+    (a run restricted to a file judges that file's labels only)."""
+    files = {translated[n][3] for n in targets}
+    return sorted(n for n, path in inlined.items() if path in files)
+
+
+def absorbed_and_own(labels, translated, targets):
+    """(absorbed helpers, helpers the C does itself) for a run. Util_TableJump is the C's own (translated: its
+    scratch writes, [00:01] and [02:03], are the C's to make, in order with its own) when a file in scope
+    dispatches with `TableJump(...)` (zelda.h); otherwise it is absorbed, its writes applied at the next event."""
+    uses = any("TableJump(" in blank_comments(translated[t][3].read_text()) for t in targets)
+    own = [n for n in ABSORBED if uses]
+    absorbed = [n for n in labels.globals if (n in ABSORBED and n not in own) or n.startswith(ABSORBED_PREFIX)]
+    return absorbed, own
+
+
+def absorbed_ranges(labels, names, prg):
+    """The recorder's absorbed ranges for `names`. A helper in the switched window ($8000-$BFFF) is called in
+    whichever bank is mapped, whatever label the asm names (code in RAM or the fixed bank reaches $BFAC in any
+    bank), so each bank holding the same bytes at the same addresses gets the range too."""
+    out = []
+    for bank, first, last in (r for n in names for r in labels.ranges_of(n)):
+        banks = [bank]
+        if bank != 255:
+            at = lambda b: prg[b * 0x4000 + first - 0x8000:][:last - first + 1]
+            banks = [b for b in range(len(prg) // 0x4000) if at(b) == at(bank)]
+        out += [[b, first, last] for b in banks if [b, first, last] not in out]
     return out
 
 
@@ -296,10 +463,16 @@ def load_accepted():
     return accepted, domains
 
 
-def run_harness(out, cases, first_fail=False, cover=None):
+def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None):
+    """The harness on `cases` (`only_cases`: only those case numbers). Past `timeout` seconds (a mutant that
+    loops forever) the run counts as failed: returncode 1."""
     cmd = [str(out / "harness"), str(cases), str(out / "prg.bin")] + (["--first-fail"] if first_fail else []) \
-        + (["--cover", str(cover)] if cover else [])
-    return subprocess.run(cmd, capture_output=True, text=True)
+        + (["--cover", str(cover)] if cover else []) \
+        + (["--cases", ",".join(map(str, only_cases))] if only_cases else [])
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 1, "", f"timed out after {timeout} s")
 
 
 # ---- mutation ----------------------------------------------------------------------------------------------
@@ -345,34 +518,64 @@ def mutants(path, text=None):
     return out
 
 
-def mutation_scores(out, cc, cases, files):
-    """{file: (killed, total, [surviving ids])}."""
-    scores = {}
+KILLERS_TRIED = 32      # the cases that killed the latest mutants, tried first on each mutant
+MUTANT_TIMES = 4       # a mutant's run past this many times the clean run's (at least 10 s) loops forever: killed
+
+
+def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
+    """{file: (killed, total, [surviving ids])}. A mutant is killed by its first failing case: the cases that
+    killed the latest mutants are tried first (`--cases`), and only a mutant they all pass runs every case (to
+    its first failure); one that runs past MUTANT_TIMES the clean run (`clean_seconds`) loops forever, killed.
+    `jobs` mutants at a time, each in its own copy of the C and of the objects."""
+    limit = max(10.0, MUTANT_TIMES * clean_seconds)
     with tempfile.TemporaryDirectory() as tmp:
-        cdir = Path(tmp) / "c"
-        shutil.copytree(CDIR, cdir)
-        mout = Path(tmp) / "out"
-        mout.mkdir()
-        for name in ("stubs.c", "targets.c", "domains.c", "prg.bin"):
-            shutil.copy(out / name, mout / name)
-        build(mout, cc, cdir)
-        for path in files:
-            rel = path.relative_to(CDIR)
-            killed, survivors, ms = 0, [], mutants(path)
-            for mid, text in ms:
-                (cdir / rel).write_text(text)
+        slots = queue.Queue()
+        for i in range(max(1, jobs)):
+            cdir, mout = Path(tmp) / f"c{i}", Path(tmp) / f"out{i}"
+            shutil.copytree(CDIR, cdir)
+            mout.mkdir()
+            for name in ("stubs.c", "targets.c", "domains.c", "wraps.c", "wraps.txt", "prg.bin"):
+                shutil.copy(out / name, mout / name)
+            build(mout, cc, cdir)
+            originals = {path: object_of(mout, cdir / path.relative_to(CDIR), cdir).read_bytes() for path in files}
+            slots.put((cdir, mout, originals))
+        killers, lock = [], threading.Lock()
+
+        def killed(path, text):
+            cdir, mout, originals = slots.get()
+            src = cdir / path.relative_to(CDIR)
+            try:
+                src.write_text(text)
                 try:
-                    build(mout, cc, cdir, only=cdir / rel)
+                    build(mout, cc, cdir, only=src, quiet=True)
                 except subprocess.CalledProcessError:
-                    killed += 1           # does not compile: not a behaviour mutant, counts as killed
-                    continue
-                if run_harness(mout, cases, first_fail=True).returncode != 0:
-                    killed += 1
-                else:
-                    survivors.append(mid)
-            (cdir / rel).write_text(path.read_text())
-            build(mout, cc, cdir, only=cdir / rel)
-            scores[str(rel)] = (killed, len(ms), survivors)
+                    return True               # does not compile: not a behaviour mutant, counts as killed
+                with lock:
+                    first = killers[-KILLERS_TRIED:]
+                if first and run_harness(mout, cases, True, only_cases=first,
+                                         timeout=limit).returncode != 0:
+                    return True
+                run = run_harness(mout, cases, first_fail=True, timeout=limit)
+                if run.returncode == 0:
+                    return False
+                m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", run.stdout, re.M)
+                if m:
+                    with lock:
+                        if int(m[1]) not in killers:
+                            killers.append(int(m[1]))
+                return True
+            finally:
+                src.write_text(path.read_text())
+                object_of(mout, src, cdir).write_bytes(originals[path])
+                slots.put((cdir, mout, originals))
+
+        scores = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+            for path in files:
+                ms = mutants(path)
+                results = list(pool.map(lambda m, path=path: killed(path, m[1]), ms))
+                survivors = [mid for (mid, _), k in zip(ms, results) if not k]
+                scores[str(path.relative_to(CDIR))] = (len(ms) - len(survivors), len(ms), survivors)
     return scores
 
 
@@ -389,12 +592,19 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=240, help="frames played from each start state")
     ap.add_argument("--step-every", type=int, default=3, help="single-step one frame in this many")
     ap.add_argument("--states", type=int, default=0, help="use only this many start states (0: all)")
+    ap.add_argument("--extra-states", type=Path, nargs="*", default=[],
+                    help="folders of start states cut from real games before rare events (moments.py), played first")
+    ap.add_argument("--poke", action="append", default=[],
+                    help="RAM writes `Name=value ...` (ram.h names) applied to --poke-states start states, for bytes "
+                         "play never gives together; repeatable; their cases are marked poked")
+    ap.add_argument("--poke-states", type=int, default=10, help="start states each --poke is applied to (10)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", type=Path, default=ROOT / "target/asmc")
     ap.add_argument("--tf", type=Path, default=ROOT / "target/release/tf")
     ap.add_argument("--cc", default=os.environ.get("CC", "cc"))
     ap.add_argument("--reuse", action="store_true", help="reuse OUT/cases.bin instead of recording")
     ap.add_argument("--mutate", action="store_true", help="also score each C file in scope by mutation")
+    ap.add_argument("--jobs", type=int, default=4, help="mutants run at a time (default 4)")
     args = ap.parse_args(argv)
 
     labels = Labels()
@@ -408,9 +618,11 @@ def main(argv=None):
         targets = [n for n in targets if n in keep]
         if not targets:
             sys.exit(f"--only {' '.join(args.only)}: no translated routine")
+    owned = owned_labels()
+    targets = [n for n in targets if n not in owned]
     args.out.mkdir(parents=True, exist_ok=True)
     accepted, domains = load_accepted()
-    write_generated(args.out, labels, translated, externals, targets, domains)
+    write_generated(args.out, labels, translated, externals, targets, domains, passthrough_sites())
     build(args.out, args.cc)
     prg = prg_image()
 
@@ -420,7 +632,12 @@ def main(argv=None):
         random.Random(args.seed).shuffle(states)
         if args.states:
             states = states[:args.states]
-        absorbed = [n for n in labels.globals if n in ABSORBED or n.startswith(ABSORBED_PREFIX)]
+        # Moments cut from real games (moments.py) come first: each is a few frames before a rare event. Then the
+        # poked states: the first --poke-states start states with each --poke's RAM writes (bytes play never
+        # gives together); their cases are marked poked in the report.
+        poked = [{"state": s, "poke": poke_writes(text)} for text in args.poke for s in states[:args.poke_states]]
+        states = [str(p) for d in args.extra_states for p in sorted(d.glob("*.state"))] + poked + states
+        absorbed, own = absorbed_and_own(labels, translated, targets)
 
         def code(n):
             """The instructions the recorder plays for until each has run: accepted dead code left out."""
@@ -437,19 +654,26 @@ def main(argv=None):
             "states": states, "frames": args.frames, "step_every": args.step_every, "seed": args.seed,
             "targets": [{"bank": labels.get(n)[1], "addr": labels.get(n)[2], "max_cases": args.cases,
                          "max_per_state": args.per_state, "code": code(n), "sweep": args.sweep,
-                         "forced": args.forced, "x_also_at": x_also_at(n)} for n in targets],
-            "translated": [labels.range_of(n) for n in sorted(translated) + sorted(inlined)],
-            "absorbed": [labels.range_of(n) for n in absorbed],
+                         "forced": args.forced, "x_also_at": x_also_at(n),
+                         "own": [r for m in [n] + inlined_in_scope([n], translated, inlined)
+                                 for r in labels.ranges_of(m)]}
+                        for n in targets],
+            "translated": [r for n in sorted(translated) + sorted(inlined) + own for r in labels.ranges_of(n)],
+            "absorbed": absorbed_ranges(labels, absorbed, prg),
             "anchor": labels.get(ANCHOR)[2],
         }
         (args.out / "spec.json").write_text(json.dumps(spec, indent=1))
         subprocess.run([str(args.tf), "asmc-record", str(args.out / "spec.json"), "--out", str(cases)], check=True)
 
+    spec_states = json.loads((args.out / "spec.json").read_text())["states"]
+    is_poked = lambda state: isinstance(spec_states[int(state)], dict)
     proven = args.out / "proven.cover.txt"
+    clean = time.monotonic()
     run = run_harness(args.out, cases, cover=proven)
+    clean = time.monotonic() - clean
     if run.returncode != 0:
         sys.exit(f"harness failed: {run.stderr}")
-    new_stats = lambda: {"played": 0, "swept": 0, "forced": 0, "agree": 0, "mismatch": 0, "outside": 0,
+    new_stats = lambda: {"played": 0, "swept": 0, "forced": 0, "poked": 0, "agree": 0, "mismatch": 0, "outside": 0,
                          "states": set(), "paths": set()}
     stats = {n: new_stats() for n in targets}
     fails = collections.defaultdict(list)
@@ -465,14 +689,15 @@ def main(argv=None):
             s["outside"] += 1
             continue
         s[tiers[int(tier)]] += 1
+        s["poked"] += is_poked(state)
         s["states"].add(state)
         s["paths"].add(path)
         if status == "ok":
             s["agree"] += 1
         else:
             s["mismatch"] += 1
-            fails[(name, named(parts[8]))].append(f"case {n} ({tiers[int(tier)]}, state {state})")
-
+            fails[(name, named(parts[8]))].append(
+                f"case {n} ({tiers[int(tier)]}, state {state}{', poked' if is_poked(state) else ''})")
     # Coverage of the agreeing cases only (the harness writes it): target, kind (0 run, 1 not taken, 2 taken),
     # bank, address.
     covered, branches = set(), set()
@@ -485,10 +710,10 @@ def main(argv=None):
                 branches.add((b, pc, kind == 2))
     seen = lambda pc, bank, rest=(): any((b, pc, *rest) in (branches if rest else covered)
                                          for b in ([bank] if 0x8000 <= pc < 0xC000 else range(8)))
-    rows = [f"{'routine':40} {'played':>6} {'swept':>6} {'forced':>6} {'agree':>7} {'mismatch':>8} {'outside':>7} "
-            f"{'states':>6} {'paths':>6} {'instructions':>12} {'branches both ways':>18}"]
+    rows = [f"{'routine':40} {'played':>6} {'swept':>6} {'forced':>6} {'poked':>6} {'agree':>7} {'mismatch':>8} "
+            f"{'outside':>7} {'states':>6} {'paths':>6} {'instructions':>12} {'branches both ways':>18}"]
     gaps = []
-    for n in targets + sorted(inlined):
+    for n in targets + inlined_in_scope(targets, translated, inlined):
         code = instructions(labels, n, prg)
         bank = labels.get(n)[1]
         ran = [pc for pc, _ in code if seen(pc, bank)]
@@ -497,14 +722,26 @@ def main(argv=None):
         s = stats.setdefault(n, new_stats())
         s.update(instructions=len(code), instructions_run=len(ran), branches=len(brs), branches_both_ways=len(both))
         total = s["played"] + s["swept"] + s["forced"]
-        rows.append(f"{n:40} {s['played']:6} {s['swept']:6} {s['forced']:6} {s['agree']:7} {s['mismatch']:8} "
-                    f"{s['outside']:7} {len(s['states']):6} {len(s['paths']):6} {len(ran):>5} of {len(code):<4} "
-                    f"{len(both):>9} of {len(brs):<4}")
+        rows.append(f"{n:40} {s['played']:6} {s['swept']:6} {s['forced']:6} {s['poked']:6} {s['agree']:7} "
+                    f"{s['mismatch']:8} {s['outside']:7} {len(s['states']):6} {len(s['paths']):6} {len(ran):>5} of "
+                    f"{len(code):<4} {len(both):>9} of {len(brs):<4}")
         if n in targets and not total:
             gaps.append((n, "no-cases", n))
         gaps += [(n, "instruction", labels.where(pc, bank)) for pc, _ in code if pc not in ran]
         gaps += [(n, "branch", labels.where(pc, bank)) for pc in brs if pc not in both and pc in ran]
     open_gaps = [g for g in gaps if g not in accepted]
+    # Calls the recorder left unswept or swept in part (tf asmc-record's caps), per target, from OUT.cover.json.
+    recorded = json.loads(cases.with_suffix(".cover.json").read_text())
+    unswept = {n: c.get("unswept", {}) for n, c in zip(targets, recorded)}
+    for n, u in unswept.items():
+        stats[n]["unswept"] = u
+    lost = {n: u for n, u in unswept.items() if any(u.values())}
+    if lost:
+        rows.append("\nNot swept, or swept in part (too long, over the sweep budget, random registers, cut short);"
+                    " bytes only callees read (swept at edge values only), calls with no own reads:")
+        rows += [f"  {n:40} long {u['long']}, budget {u['budget']}, random {u['random']}, cut short "
+                 f"{u['cut_short']}, callee-read bytes {u.get('callee_reads', 0)}, no own reads "
+                 f"{u.get('no_own_reads', 0)}" for n, u in lost.items()]
     if gaps:
         rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
         rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]
@@ -512,9 +749,13 @@ def main(argv=None):
         rows.append(f"\n{name}: {len(where)} x {msg}\n    {', '.join(where[:8])}")
 
     surviving = []
-    if args.mutate:
+    mismatches = sum(s.get("mismatch", 0) for n, s in stats.items() if n != "mutation")
+    if args.mutate and mismatches:
+        # A mutant is killed when some case fails; with cases already failing every mutant would count as killed.
+        rows.append(f"\nmutation score: not computed: {mismatches} calls mismatch")
+    elif args.mutate:
         files = sorted({translated[n][3] for n in targets})
-        scores = mutation_scores(args.out, args.cc, cases, files)
+        scores = mutation_scores(args.out, args.cc, cases, files, args.jobs, clean)
         rows.append(f"\n{'mutation score':40} {'killed':>6} {'accepted':>8} {'of':>6}  score (killed or accepted)")
         for f, (killed, total, survivors) in scores.items():
             routine = Path(f).name
