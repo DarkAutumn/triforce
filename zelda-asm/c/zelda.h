@@ -3107,7 +3107,7 @@ void Secret_CheckUnderworld(void);  /* clobbers X */
  * Secret_CheckUnderworld. */
 void Secret_Trigger0None(void);
 /* asm:Secret_RunTrigger  bank 5 $8BE7. Jumps to the handler of a secret trigger type. */
-bool Secret_RunTrigger(u8 a_in /*A*/);  /* clobbers X */
+bool Secret_RunTrigger(u8 trigger /*A*/);  /* clobbers X */
 /* asm:Secret_UpdateRoomAllDead  bank 5 $8BFA. Flags the room as empty of monsters when no counting monster
  * is left in slots $01-$0C. */
 void Secret_UpdateRoomAllDead(void);
@@ -3150,10 +3150,10 @@ void Mode11Death_Update_Sub1(void);  /* clobbers X */
 void Mode11Death_Update_Sub0(void);  /* clobbers X */
 /* asm:Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode  bank 5 $8CA4. Cues a transfer of half the play-area
  * attributes to nametable 2 ($2Bxx), then advances the submode. */
-void Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode(u8 addr_lo /*A*/, u8 attrs_last /*Y*/);  /* clobbers X */
 /* asm:Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode  bank 5 $8CA6. Cues a transfer of half the play-area
  * attributes ($18 bytes), then advances the submode. */
-void Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode(u8 addr_lo /*A*/, u8 addr_hi /*X*/, u8 attrs_last /*Y*/);  /* clobbers X */
 /* asm:Mode11Death_Update_Sub2  bank 5 $8CAC. Death step 2: copies the play-area tiles to nametable 2, one
  * row per frame (rows 0-$15). */
 void Mode11Death_Update_Sub2(void);  /* clobbers X */
@@ -3162,7 +3162,7 @@ void Mode11Death_Update_Sub2(void);  /* clobbers X */
 void Mode11Death_Update_Sub3(void);
 /* asm:Mode11Death_SelectTransferBufAndAdvanceSubmode  bank 5 $8CC0. Sets TileBufSelector = A and advances
  * the submode (jump to the shared helper). */
-void Mode11Death_SelectTransferBufAndAdvanceSubmode(u8 a_in /*A*/);
+void Mode11Death_SelectTransferBufAndAdvanceSubmode(u8 selector /*A*/);
 /* asm:Mode11Death_Update_Sub4  bank 5 $8CC3. Death step 4: cues the static transfer of the death attributes,
  * bottom half (selector $62). */
 void Mode11Death_Update_Sub4(void);
@@ -3188,7 +3188,7 @@ void Mode11Death_Update_Sub9GreyLink(void);
 void Mode11Death_Update_SubASpark(void);  /* clobbers X */
 /* asm:Mode11Death_SetTimerAndAdvanceSubmode  bank 5 $8D51. Shared tail: ObjTimer[$0B] = A, advances the
  * submode. */
-void Mode11Death_SetTimerAndAdvanceSubmode(u8 a_in /*A*/);
+void Mode11Death_SetTimerAndAdvanceSubmode(u8 frames /*A*/);
 /* asm:Mode11Death_Update_Return  bank 5 $8D55. Shared return of the death steps. */
 void Mode11Death_Update_Return(void);
 /* asm:Mode11Death_Update_SubBGameOver  bank 5 $8D56. Death step $0B: after the wait, cues the GAME OVER text
@@ -3498,7 +3498,7 @@ u8   Door_PrepareTransferRecords(void);  /* returns X */
 void RoomLayout_LayOutUWFloor(void);  /* clobbers X */
 /* asm:RoomLayout_WriteSquareUW  bank 5 $A7C1. Writes one 2 x 2 tile dungeon square into the play area tile
  * map. */
-void RoomLayout_WriteSquareUW(u8 square_tile /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void RoomLayout_WriteSquareUW(u8 square_tile /*A*/, u8 offset /*Y*/);  /* clobbers X */
 /* asm:PushBlock_FindAndCreate  bank 5 $A7F1. Creates the push block object (type $68) in object slot $0B at
  * the room's block tile. */
 void PushBlock_FindAndCreate(void);  /* clobbers X */
@@ -3665,7 +3665,7 @@ void Mode_InitSubroom_DrawSpritesAndAdvanceSubmode(void);  /* clobbers X */
 void Mode9Cellar_Init_Sub5_TransferAttrs(void);
 /* asm:Mode_InitSubroom_SelectTransferBuf  bank 5 $B12E. Stores static transfer buffer selector A in
  * TileBufSelector and goes to the next submode. */
-void Mode_InitSubroom_SelectTransferBuf(u8 a_in /*A*/);
+void Mode_InitSubroom_SelectTransferBuf(u8 selector /*A*/);
 /* asm:Mode_InitSubroom_AdvanceSubmode  bank 5 $B130. Submode step that only goes to the next submode
  * (submode 2 of modes $B and $C); shared exit. */
 void Mode_InitSubroom_AdvanceSubmode(void);

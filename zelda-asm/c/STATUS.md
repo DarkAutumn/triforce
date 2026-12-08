@@ -16,11 +16,13 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 | 2 | title, story, file menu, save, ending, credits | 17 | 0 | all (assembly only) |
 | 3 | pattern transfer | 1 | 0 | `level-pattern-blocks` (assembly only) |
 | 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
-| 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 32 | the death and continue modes, mode setups, secrets, cellar entry, push blocks, save and clear RAM (in progress); `room-layouts-ow`, `room-layouts-uw` (data) |
-| 6 | level data, transfer buffers | 5 | 1 | `level-load-mode2`, `quest2-replacements` (in progress); `level-blocks-common-data`, `transfer-bufs-static` (data) |
+| 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 41 | `room-layouts-ow`, `room-layouts-uw` (data) |
+| 6 | level data, transfer buffers | 5 | 1 | `quest2-replacements`, `level-blocks-common-data`, `transfer-bufs-static` (data) |
 | 7 | reset, NMI, modes, play update, Link, weapons, object tables | 28 | 27 | `reset-mmc1-vectors` (mapper writes; left as assembly) |
 
-Every file with C here is proven, with the caveats below.
+Every file with C here is proven, with the caveats below: all of the code the game runs while it is played, from
+the start of a game to the ending, apart from the reset code in bank 7. The sound driver, the title, the file menus,
+saving, the ending and the credits (banks 0, 2 and 3) are assembly only.
 
 ## Caveats
 
@@ -35,8 +37,12 @@ Every file with C here is proven, with the caveats below.
   cases per call, the full number not fitting in the time allowed. The room layout routines (`RoomLayout_LayOutRoomOW`,
   `RoomLayout_FillWalls` and its parts, `Tile_FillTileMap`, the cave and cellar layouts) have no recorded calls yet:
   no recorded game lays out a room on a frame the recording steps, so they are proven on added and set-up cases
-  only. In `bank5/ow-shortcut-map-square.c` 3 of 43 changed instructions are accepted as unable to change a result,
-  over the 5% the other files keep to.
+  only; so are `RoomLayout_LayOutRoom` and `RoomLayout_LayOutUWFloor`, the SAVE choice of the continue menu
+  (`ModeDSave_Init`: no recorded game picks it), a death in a cellar, and the power-on routines (`Save_InitSaveRam`,
+  `Reset_ClearRam`). In `bank5/ow-shortcut-map-square.c` 3 of 43 changed instructions are accepted as unable to
+  change a result, over the 5% the other files keep to. In `bank5/save-ram-clear-ram.c` one changed instruction is
+  still open: clearing one page further writes zeros over RAM's mirror of the zero page, which the proof does not
+  compare.
 - **Callees that changed after a caller was proven.** When one file's routine changes what it returns (for example
   a test that reported "no touch" now reporting "touching"), a caller in another file that was proven earlier must
   be proven again. These are being proven again now: `bank5/mode7-scroll-init.c`, `bank5/mode7-scroll-update.c`,
