@@ -204,9 +204,12 @@ calls:
   random walking and diagonals, sword, items, now and then Start and Select) one instruction at a time, and
   the real calls of the routine were kept; for code that runs rarely, also from positions cut from real games
   a few frames before it runs (a boss's last hit) or made by putting Link in a cave or room by its wares;
-- **swept:** for a few of those calls (and of the forced ones), each RAM byte the routine reads (with the
-  pointers it reads through) was set to each of its 256 values at the entry and the original routine run
-  again from there: every comparison meets its edge;
+- **swept:** for a few of those calls (and of the forced ones), each RAM byte the routine's own instructions
+  read (with the pointers it reads through) was set to each of its 256 values at the entry and the original
+  routine run again from there, so every comparison on the routine's own reads meets its edge. A byte only a
+  translated routine it calls reads was set to its edge values only (0, 1, $7F, $80, $FF, and one either side
+  of its value): that routine is swept in its own proof, and a comparison on what it hands back meets its edge
+  only when a real call, or one of those values, gives it;
 - **forced:** the routine was started from saved positions with chosen registers, as if called, reaching
   code that play rarely runs (a routine run on the object being updated also gets `CurObjIndex` = X).
 

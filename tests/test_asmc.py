@@ -252,7 +252,7 @@ def test_a_small_proof_agrees_and_catches_a_change(tmp_path, monkeypatch):
     summary = json.loads((out / "summary.json").read_text())
     moves = summary["Walker_Move"]
     assert moves["mismatch"] == 0 and moves["played"] >= 20 and moves["swept"] > 0 and moves["forced"] > 0
-    assert set(moves["unswept"]) == {"long", "budget", "random", "cut_short", "callee_reads"}    # tf's counts
+    assert set(moves["unswept"]) == {"long", "budget", "random", "cut_short", "callee_reads", "no_own_reads"}
 
     # The same cases fail a C whose grid cell for Link is off by one.
     cdir = tmp_path / "c"

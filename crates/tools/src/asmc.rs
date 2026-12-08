@@ -160,8 +160,8 @@ fn max_swept_bytes() -> usize {
     MAX_SWEPT_BYTES
 }
 
-/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why; and the RAM
-/// bytes of swept calls that only translated callees read, left unswept (`Target::own`).
+/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why; and how far
+/// its swept calls reached past the target's own reads (`Target::own`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Unswept {
     /// Its events took more than `max_swept_events`.
@@ -173,16 +173,24 @@ struct Unswept {
     /// Swept in part: the budget ran out, or a byte stopped at its `MAX_LONG_RERUNS`th rerun over
     /// `max_swept_events` (`Sweep`).
     cut_short: usize,
-    /// Bytes, summed over the swept calls: read by the call's translated callees, not by the target's own code.
+    /// Bytes, summed over the swept calls, that only the call's translated callees read: swept with the edge
+    /// values (`EDGE_VALUES`, the original ± 1) only.
     callee_reads: usize,
+    /// Swept calls whose own code read no RAM: swept at their callees' bytes' edge values only.
+    no_own_reads: usize,
 }
 
 impl Unswept {
     fn json(&self) -> serde_json::Value {
         serde_json::json!({ "long": self.long, "budget": self.budget, "random": self.random,
-                            "cut_short": self.cut_short, "callee_reads": self.callee_reads })
+                            "cut_short": self.cut_short, "callee_reads": self.callee_reads,
+                            "no_own_reads": self.no_own_reads })
     }
 }
+
+/// The values a byte only translated callees read is swept with (with its original ± 1): zero, sign and
+/// carry edges of their results, at about 3% of a full sweep. Callees get full sweeps in their own proofs.
+const EDGE_VALUES: [u8; 5] = [0x00, 0x01, 0x7F, 0x80, 0xFF];
 
 #[derive(Deserialize)]
 struct Target {
@@ -839,17 +847,26 @@ impl Recorder<'_> {
         let snapshot = origin.snapshot.as_ref().expect("a sweep origin keeps its machine");
         let resume = nes.snapshot();
         let base = origin.entry.clone();
-        let mut reads: Vec<u16> = origin.reads.iter().copied().collect();
-        reads.sort_unstable();
+        let mut own: Vec<u16> = origin.reads.iter().copied().collect();
+        own.sort_unstable();
+        let mut callees: Vec<u16> = origin.callee_reads.difference(&origin.reads).copied().collect();
+        callees.sort_unstable();
         let mut how = Sweep::Whole;
-        for addr in reads {
+        for (addr, full) in own.into_iter().map(|a| (a, true)).chain(callees.into_iter().map(|a| (a, false))) {
             if self.swept_bytes[t] >= self.spec.max_swept_bytes {
                 how = Sweep::Budget;
                 break;
             }
             let original = origin.entry[index(addr).expect("RAM")];
+            let mut values: Vec<u8> = if full {
+                (0..=255).collect()
+            } else {
+                EDGE_VALUES.into_iter().chain([original.wrapping_sub(1), original.wrapping_add(1)]).collect()
+            };
+            values.sort_unstable();
+            values.dedup();
             let mut long = 0;
-            for value in 0..=255u8 {
+            for value in values {
                 if value == original {
                     continue;
                 }
@@ -901,7 +918,7 @@ impl Recorder<'_> {
         // A call that read no RAM has nothing to sweep: it keeps no slot. Its target then takes a snapshot on every
         // played call while it is recorded (`open`, `wanted`), as does one whose paths were all swept already;
         // marking the state instead would deny the slot to a later call on it that reads RAM.
-        if case.reads.is_empty() || !self.slot_open(t) {
+        if (case.reads.is_empty() && case.callee_reads.is_empty()) || !self.slot_open(t) {
             return Ok(());
         }
         let path: HashSet<(u8, u16, u8)> = case
@@ -932,6 +949,7 @@ impl Recorder<'_> {
                 self.unswept[t].cut_short += 1;
             }
             self.unswept[t].callee_reads += case.callee_reads.difference(&case.reads).count();
+            self.unswept[t].no_own_reads += usize::from(case.reads.is_empty());
         }
         Ok(())
     }
@@ -1035,7 +1053,8 @@ impl Player {
 pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
     for (t, (played, swept, forced, u)) in record_counts(rom_bytes, spec_path, out)?.into_iter().enumerate() {
         let notes: Vec<String> = [(u.long, "too long"), (u.budget, "over budget"), (u.random, "random registers"),
-                                  (u.cut_short, "swept in part"), (u.callee_reads, "callee-read bytes")]
+                                  (u.cut_short, "swept in part"), (u.callee_reads, "callee-read bytes at edges"),
+                                  (u.no_own_reads, "with no own reads")]
             .iter()
             .filter(|(n, _)| *n > 0)
             .map(|(n, why)| format!("{n} {why}"))
@@ -1323,30 +1342,80 @@ mod tests {
         cases
     }
 
-    const NONE: Unswept = Unswept { long: 0, budget: 0, random: 0, cut_short: 0, callee_reads: 0 };
+    const NONE: Unswept = Unswept { long: 0, budget: 0, random: 0, cut_short: 0, callee_reads: 0, no_own_reads: 0 };
 
-    /// Only the target's own reads are swept: R ($0700: LDA $0710; JSR S; RTS) calls the translated S ($0740:
-    /// LDA $0711; RTS). With R's own range given, $0710 is swept (255 cases) and $0711, read only by S, is not
-    /// and is counted; without it, both are (510 cases).
+    /// Records R ($0700, `own` its first `own_len` bytes or, with 0, none given) calling the translated S ($0740),
+    /// forced once and swept: the counts and the swept cases.
+    fn record_own(rom: &[u8], name: &str, r: &[u8], s: &[u8], own_len: u16, poke: &[(u16, u8)])
+                  -> (Vec<Counts>, Vec<Rec>) {
+        let mut bytes = program(&[(0x0700, r), (0x0740, s)]);
+        bytes.extend_from_slice(poke);
+        let own = if own_len == 0 { vec![] } else { vec![(255, 0x0700, 0x0700 + own_len - 1)] };
+        let (counts, cases) = record_spec(rom, name, serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": bytes}],
+            "translated": [[255, 0x0700, 0x0700 + r.len() as u16 - 1], [255, 0x0740, 0x0740 + s.len() as u16 - 1]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
+                         "forced": 1, "own": own}],
+        }));
+        (counts, cases.into_iter().filter(|c| c.tier == 1).collect())
+    }
+
+    /// The values a callee-only byte at `addr` is swept with, given the forced call's entry.
+    fn edges(entry: &[u8], addr: u16) -> HashSet<u8> {
+        let o = entry[index(addr).unwrap()];
+        EDGE_VALUES.into_iter().chain([o.wrapping_sub(1), o.wrapping_add(1)]).filter(|&v| v != o).collect()
+    }
+
+    /// The target's own reads are swept in full, its callees' only at edge values: R ($0700: LDA $0710; JSR S;
+    /// RTS) calls S ($0740: LDA $0711; RTS). With R's own range, $0710 takes 255 values and $0711, read only by S,
+    /// its edges (0, 1, $7F, $80, $FF, the original ± 1), counted; without `own`, both take 255.
     #[test]
-    fn a_byte_only_a_callee_reads_is_not_swept() {
+    fn a_byte_only_a_callee_reads_is_swept_at_its_edges() {
         let Some(rom) = test_rom::bytes() else { return };
-        let poke = program(&[(0x0700, &[0xAD, 0x10, 0x07, 0x20, 0x40, 0x07, 0x60]),
-                             (0x0740, &[0xAD, 0x11, 0x07, 0x60])]);
-        for (own, want_swept, want_callee) in [(serde_json::json!([[255, 0x0700, 0x0706]]), 255, 1),
-                                               (serde_json::json!([]), 510, 0)] {
-            let (counts, cases) = record_spec(&rom, "own-reads", serde_json::json!({
-                "states": [{"state": shipped("0_05e_0.state"), "poke": poke}],
-                "translated": [[255, 0x0700, 0x0706], [255, 0x0740, 0x0743]],
-                "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
-                             "forced": 1, "own": own}],
-            }));
-            assert_eq!(counts, vec![(0, 1, 1, Unswept { callee_reads: want_callee, ..NONE })]);
-            let swept: Vec<_> = cases.iter().filter(|c| c.tier == 1).collect();
-            assert_eq!(swept.len(), want_swept);
-            let s = index(0x0711).unwrap();
-            assert_eq!(swept.iter().any(|c| c.entry[s] != cases[0].entry[s]), want_callee == 0);
-        }
+        let (r, s) = ([0xAD, 0x10, 0x07, 0x20, 0x40, 0x07, 0x60], [0xAD, 0x11, 0x07, 0x60]);
+        let (counts, swept) = record_own(&rom, "own-callee", &r, &s, 7, &[]);
+        assert_eq!(counts, vec![(0, 1, 1, Unswept { callee_reads: 1, ..NONE })]);
+        let at = index(0x0711).unwrap();
+        let base = swept[0].entry.clone();
+        let callee: HashSet<u8> = swept.iter().map(|c| c.entry[at]).filter(|&v| v != base[at]).collect();
+        let want = edges(&base, 0x0711);
+        assert_eq!((swept.len(), callee), (255 + want.len(), want));
+        let (counts, swept) = record_own(&rom, "own-none", &r, &s, 0, &[]);
+        assert_eq!((counts, swept.len()), (vec![(0, 1, 1, NONE)], 510));
+    }
+
+    /// A byte both the target and a callee read is swept in full, not counted as a callee's: R ($0700: LDA $0710;
+    /// JSR S; RTS), S ($0740: LDA $0710; RTS).
+    #[test]
+    fn a_byte_both_read_is_swept_in_full() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let (r, s) = ([0xAD, 0x10, 0x07, 0x20, 0x40, 0x07, 0x60], [0xAD, 0x10, 0x07, 0x60]);
+        let (counts, swept) = record_own(&rom, "own-both", &r, &s, 7, &[]);
+        assert_eq!((counts, swept.len()), (vec![(0, 1, 1, NONE)], 255));
+    }
+
+    /// A target whose own code reads no RAM is swept at its callee's bytes' edges and counted: R ($0700: JSR S;
+    /// RTS) calls S ($0740: LDA ($20),Y; RTS), whose pointer bytes $20-$21 (= $0750) and target byte are all the
+    /// callee's.
+    #[test]
+    fn a_target_without_own_reads_is_swept_at_its_callees_edges() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let (counts, swept) = record_own(&rom, "own-empty", &[0x20, 0x40, 0x07, 0x60], &[0xB1, 0x20, 0x60], 4,
+                                         &[(0x0020, 0x50), (0x0021, 0x07)]);
+        assert_eq!(counts, vec![(0, 1, 1, Unswept { callee_reads: 3, no_own_reads: 1, ..NONE })]);
+        assert!(!swept.is_empty() && swept.len() <= 3 * 7, "{} swept cases", swept.len());
+    }
+
+    /// A banked `own` range is the target's in its own bank only.
+    #[test]
+    fn a_banked_own_range_is_not_another_banks() {
+        let target: Target = serde_json::from_value(serde_json::json!({
+            "bank": 4, "addr": 0x8000, "max_cases": 0, "max_per_state": 0, "code": [], "sweep": 0, "forced": 0,
+            "own": [[4, 0x8000, 0x8010], [255, 0xE000, 0xE001]],
+        }))
+        .unwrap();
+        assert!(target.owns(4, 0x8005) && !target.owns(5, 0x8005) && !target.owns(4, 0x8011));
+        assert!(target.owns(5, 0xE001), "bank 255: any bank");
     }
 
     /// Records `spec` (its states, targets and ranges; the rest defaulted) in a temporary folder: the counts and
