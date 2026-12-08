@@ -596,3 +596,9 @@ Transfer_CopyPlayAreaAttrsHalf	Y	attrs_last
 Cave_Init	X	person_index
 Person_SetUpWithFires	A	x
 Person_SetUpWithFires	Y	y
+RupeeStash_Init_Full	X	stash_index
+Trap_Init_Full	X	generator_index
+Trap_Update_Full	X	trap_index
+Trap_DrawAndCheckCollisions	X	trap_index
+RupeeStash_Update_Full	X	rupee_index
+RupeeStash_Update_Full	x_preserved_by_value	X is pushed at the entry and pulled back before the RTS (TXA/PHA ... PLA/TAX)
