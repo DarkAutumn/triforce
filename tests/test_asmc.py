@@ -511,3 +511,70 @@ def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
     path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
     lines = prove.run_harness(out, path).stdout.split("\n")
     assert " ok " in lines[0], lines[0]
+
+
+def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):
+    """Dec 8 (AsmC1, underworld-person-update.c): Link_EndMoveAndDraw_ReturnToBank1 (fixed bank) ends `LDA #$01 /
+    JMP Mmc1_SwitchBank`, which the C leaves out; its bank-1 caller then read Person_TextAddrs with the bank its
+    stub callee had left in MEM (`RAM $0000 is $01 in C, $68 in the game`). After a translated routine with an
+    exit bank, MEM has that bank. Hand-made: a C RoomFlags_MarkVisited calls Link_EndMoveAndDraw_ReturnToBank1
+    (empty), then copies ROM $8000 to [00]; the case starts with bank 5 mapped, and the game's [00] is bank 1's."""
+    require_rom()
+    prove = load("prove")
+    labels, prg = prove.Labels(), prove.prg_image()
+    assert prg[1 * 0x4000] != prg[5 * 0x4000]
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n'
+                                  "    Link_EndMoveAndDraw_ReturnToBank1();\n    MEM[0x00] = MEM[0x8000];\n}\n")
+    (cdir / "ladder.c").write_text('#include "zelda.h"\n\nvoid Link_EndMoveAndDraw_ReturnToBank1(void)\n{\n}\n')
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    assert (out / "wraps.txt").read_text().split() == ["Link_EndMoveAndDraw_ReturnToBank1"]
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([5]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([6]) + regs + bytes([0xF0, 1]) + diff_record([(0x00, prg[1 * 0x4000])])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+
+
+def test_a_callee_entered_outside_its_domain_is_outside_unless_played(tmp_path):
+    """Dec 8 (AsmC7b): Mode5Play_Update's edge sweeps put translated callees outside their own domains (Vire
+    ObjState $80, Moblin ObjShootTimer $FF): 9 of 72,747 swept calls failed. A case that enters a translated
+    callee outside its domain (its accepted.tsv rows) is outside if swept or forced, a failure if played.
+    Hand-made: a C RoomFlags_MarkVisited calls Moldorm_Init (empty), whose domain is MEM[0x0700] == 0."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*", "accepted.tsv"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n    Moldorm_Init();\n}\n')
+    (cdir / "bank4.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n}\n')
+    (cdir / "accepted.tsv").write_text("routine\tkind\titem\treason\nMoldorm_Init\tdomain\tMEM[0x0700] == 0\ttest\n")
+    prove.CDIR, prove.ACCEPTED = cdir, cdir / "accepted.tsv"
+    translated, _, externals = prove.read_c()
+    _, domains = prove.load_accepted()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"], domains)
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+
+    def case(tier, value):
+        rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
+        rec += diff_record([(0x0700, value)]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, 1) + case(2, 1) + case(0, 1)
+                     + case(1, 0))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
+    assert lines[0].endswith("outside the domain: enters Moldorm_Init outside its domain"), lines[0]

@@ -27,6 +27,9 @@ const OBJ_STATE: usize = 0xAC;
 /// asm:ObjMetastate ($405 + slot), asm:ObjStunTimer ($3D + slot).
 const OBJ_METASTATE: usize = 0x405;
 const OBJ_STUN: usize = 0x3D;
+/// asm:InvClock ($66C): no shooter of [`shooter`] moves or shoots while it is held (asm:Goriya_Update's throw test,
+/// asm:Shooter_RunShootTimer).
+const INV_CLOCK: usize = 0x66C;
 /// asm:ObjShootTimer ($451 + slot): a walking shooter stands still from $30 and its shot leaves at $10
 /// (asm:Shooter_RunShootTimer).
 const OBJ_SHOOT_TIMER: usize = 0x451;
@@ -108,8 +111,9 @@ pub fn soon(t: Option<usize>, horizon: usize) -> f32 {
 /// A shooter's lane against Link ([`lane`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lane {
-    /// The shooter can fire: live, not stunned, its last shot not flying (a Goriya not waiting for its boomerang; a
-    /// walking shooter not between its shot's release and its next walk).
+    /// The shooter can fire: live, not stunned, no clock held (2.0.3.0, the owner, Dec 4: a frozen Goriya is not ready
+    /// to throw), its last shot not flying (a Goriya not waiting for its boomerang; a walking shooter not between its
+    /// shot's release and its next walk).
     pub ready: bool,
     /// Frames until its next shot can leave (a walking shooter [`WALKING_WAIT`]).
     pub wait: f32,
@@ -129,7 +133,7 @@ pub struct Lane {
 pub fn lane(ram: &[u8], slot: usize, grid: &Grid, watch: &crate::watch::Watch) -> Option<Lane> {
     let obj_type = ram[OBJ_TYPE + slot];
     let s = shooter(obj_type)?;
-    let live = ram[OBJ_METASTATE + slot] == 0 && ram[OBJ_STUN + slot] == 0;
+    let live = ram[OBJ_METASTATE + slot] == 0 && ram[OBJ_STUN + slot] == 0 && ram[INV_CLOCK] == 0;
     let (ready, wait) = if s.goriya {
         // It throws when its timer is 0 and it wants to; the wish is set only at a grid point, so without it the
         // next throw is at least the frames to the next grid point away. A red Goriya (`$06`) throws besides only on

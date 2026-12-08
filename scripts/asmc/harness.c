@@ -83,7 +83,7 @@ static void map_bank(int bank)
 }
 
 /* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
- * a switch the C leaves out), the caller's back after it (harness.h). */
+ * a switch the C leaves out); after it, the bank it leaves selected, or the caller's (harness.h). */
 int bank_enter(int bank)
 {
     int saved = mem_bank;
@@ -92,10 +92,20 @@ int bank_enter(int bank)
     return saved;
 }
 
-void bank_leave(int saved)
+void bank_leave(int bank)
 {
-    if (saved != mem_bank)
-        map_mem(saved);
+    if (bank != mem_bank)
+        map_mem(bank);
+}
+
+/* At a translated callee's entry (wraps.c): whether its domain holds. A swept or forced case that enters it
+ * outside is outside its own domain too; a played one fails (the callee's domain, or the C, is wrong). */
+void callee_domain(const char *name, int ok)
+{
+    if (ok)
+        return;
+    case_outside = case_tier != 0;
+    fail("enters %s outside its domain", name);
 }
 
 static void apply(u8 *mem, const Event *e)

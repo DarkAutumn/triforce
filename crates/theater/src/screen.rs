@@ -24,7 +24,7 @@ use zcore::machine::{HEIGHT, WIDTH};
 use zcore::Rom;
 use zcore::tracks::Mix;
 
-use crate::overlay::draw_controller;
+use crate::overlay::draw_controllers;
 use crate::speaker::Ring;
 
 /// Bytes of one frame: RGB, 240 rows of 256.
@@ -255,7 +255,8 @@ impl Screen {
         *self.shared.mix.lock() = mix;
     }
 
-    /// Draws the held buttons into every frame from the next one on ([`crate::overlay`]), or stops.
+    /// Draws the held buttons into every frame from the next one on (controller 2's on a frame that holds one;
+    /// [`crate::overlay`]), or stops.
     pub fn set_controller(&self, on: bool) {
         self.shared.controller.store(on, Ordering::Relaxed);
     }
@@ -372,12 +373,12 @@ fn play(
             player.audio().clear();
             player.tune(ring.feed_rate());
         }
-        let (nes, buttons) = (player.nes(), player.buttons());
+        let (nes, buttons, buttons2) = (player.nes(), player.buttons(), player.buttons2());
         let controller = shared.controller.load(Ordering::Relaxed);
         cell.control.publish(|out| {
             let rendered = nes.rgb((&mut *out).try_into().expect("a frame buffer"));
             if rendered && controller {
-                draw_controller(out, buttons);
+                draw_controllers(out, buttons, buttons2);
             }
             rendered
         });

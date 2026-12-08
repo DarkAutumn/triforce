@@ -65,13 +65,13 @@ impl Inner {
         });
     }
 
-    fn step(&mut self, buttons: u8) {
+    fn step(&mut self, buttons: u8, buttons2: u8) {
         let Inner { session, tracks, speaker, audio, speed, .. } = self;
         if let (Some(tracks), Some(speaker)) = (tracks.as_mut(), speaker.as_ref()) {
             tracks.set_rate(speaker.ring().feed_rate() / *speed);
             tracks.prepare(session.nes().inner());
         }
-        session.press(buttons, 1);
+        session.press_pads(buttons, buttons2, 1);
         if let (Some(tracks), Some(speaker)) = (tracks.as_mut(), speaker.as_ref()) {
             tracks.run(session.nes().inner(), audio);
             speaker.ring().push(audio);
@@ -80,9 +80,9 @@ impl Inner {
     }
 }
 
-/// A game played by hand and recorded: `load` a start, `step(buttons)` one frame at a time, `screen()` its
-/// picture, `replay(...)` the recording so far as TFREPLAY bytes (the recording goes on).  `set_sound(True)`
-/// plays each frame's sound on the default device from the next frame on.
+/// A game played by hand and recorded: `load` a start, `step(buttons, buttons2)` one frame at a time (controller 2
+/// idle unless given), `screen()` its picture, `replay(...)` the recording so far as TFREPLAY bytes (the recording
+/// goes on).  `set_sound(True)` plays each frame's sound on the default device from the next frame on.
 #[pyclass(module = "triforce._native", name = "LiveGame", frozen)]
 pub struct PyLiveGame {
     inner: Mutex<Inner>,
@@ -171,9 +171,9 @@ impl PyLiveGame {
         };
         let mut g = self.inner.lock();
         let g = &mut *g;
-        let machine = match &name {
+        let saved = match &name {
             Some(name) => g.store.load(name),
-            None => g.store.decode(&bytes).map(|s| s.machine),
+            None => g.store.decode(&bytes),
         }
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let nes = g.session.nes_mut();
@@ -185,7 +185,8 @@ impl PyLiveGame {
             meta: serde_json::Value::Null,
         })));
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
-        py.detach(|| g.session.load(&machine, &opts, &mut rng).map(|_| ())).map_err(zelda_err)?;
+        py.detach(|| g.session.load_watched(&saved.machine, &saved.watch, &opts, &mut rng).map(|_| ()))
+            .map_err(zelda_err)?;
         let phase = g.session.rng_phase();
         let start = match &name {
             Some(name) => Some(g.store.bytes(name).map_err(|e| PyValueError::new_err(e.to_string()))?),
@@ -265,19 +266,20 @@ impl PyLiveGame {
 
     /// Loads a savestate (TFZSTATE bytes, as `state_file()` gives them) before the next frame: the machine becomes
     /// it and the run plays on from there, recorded as a LOADED state and a LOAD event (replay version 4), so the
-    /// replay plays the same.
+    /// replay plays the same.  The session's watch becomes the savestate's (`state_file()` saves it beside the
+    /// machine; never watched for a savestate without one).
     fn load_savestate(&self, state: &[u8]) -> PyResult<PyGameState> {
         let mut g = self.inner.lock();
         if !g.loaded {
             return Err(PyRuntimeError::new_err("call load() or power_on() first"));
         }
-        let machine = g.store.decode(state).map_err(|e| PyValueError::new_err(e.to_string()))?.machine;
+        let saved = g.store.decode(state).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let nes = g.session.nes_mut();
-        nes.inner_mut().restore(&machine.inner);
+        nes.inner_mut().restore(&saved.machine.inner);
         if let Some(rec) = nes.recorder_mut() {
             rec.load_state(Context::default(), state);
         }
-        g.session.reset_watch();
+        g.session.set_watch(&saved.watch);
         g.session.apply_ram(&[]);
         g.restart_sound();
         g.view()
@@ -297,25 +299,31 @@ impl PyLiveGame {
     }
 
     /// The machine as it stands as a `TFZSTATE` file (with the session's flags), as `Game.load` and
-    /// `LiveGame.load` read it.
+    /// `LiveGame.load` read it.  Controller 2's buttons are released in it (`MachineState::release_pad2`: an older
+    /// build would hold them for good).
     fn state_file<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
         let g = self.inner.lock();
         if !g.loaded {
             return Err(PyRuntimeError::new_err("call load() or power_on() first"));
         }
-        let bytes = g.store.encode(&g.session.snapshot()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let mut snapshot = g.session.snapshot();
+        snapshot.machine.inner.release_pad2();
+        let bytes = g.store.encode(&snapshot).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(PyBytes::new(py, &bytes))
     }
 
     /// Runs one frame with the controller byte `buttons` (A 0x01, B 0x02, SELECT 0x04, START 0x08, UP 0x10, DOWN
-    /// 0x20, LEFT 0x40, RIGHT 0x80), recorded, rendered and heard.
-    fn step(&self, py: Python<'_>, buttons: u8) -> PyResult<PyGameState> {
+    /// 0x20, LEFT 0x40, RIGHT 0x80) on controller 1 and `buttons2` on controller 2 (nothing by default; Up+A,
+    /// 0x11, held there in the item sub-screen goes to the continue/save/retry screen), recorded (controller 2 in
+    /// the replay's INPUTS2 section once it presses a button), rendered and heard.
+    #[pyo3(signature = (buttons, buttons2=0))]
+    fn step(&self, py: Python<'_>, buttons: u8, buttons2: u8) -> PyResult<PyGameState> {
         let mut g = self.inner.lock();
         if !g.loaded {
             return Err(PyRuntimeError::new_err("call load() first"));
         }
         let inner = &mut *g;
-        py.detach(|| inner.step(buttons));
+        py.detach(|| inner.step(buttons, buttons2));
         g.view()
     }
 

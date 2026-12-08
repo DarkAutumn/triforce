@@ -140,11 +140,15 @@ pub fn stitch(
     if end.blob != start.blob && !same_state(end.blob, start.blob) {
         return stitch_error("the second replay does not start in the state the first one ends in");
     }
-    let kinds: Vec<u16> = a.sections().map(|(kind, ..)| kind).collect();
-    if !kinds.iter().copied().eq(b.sections().map(|(kind, ..)| kind)) {
+    // Controller 2's section is there when its replay pressed a pad-2 button: the joined one has it when either did.
+    let streams_of = |r: &Replay| -> Vec<u16> {
+        r.sections().map(|(kind, ..)| kind).filter(|&kind| kind != section::INPUTS2).collect()
+    };
+    let kinds = streams_of(a);
+    if kinds != streams_of(b) {
         return stitch_error("the replays do not record the same streams");
     }
-    if let Some(kind) = kinds.iter().find(|&&kind| kind > section::MASKS) {
+    if let Some(kind) = kinds.iter().find(|&&kind| kind > section::LAST) {
         return stitch_error(format!("section kind {kind} is not known to this build"));
     }
     if a.has(section::DECISIONS) && a.version().min(b.version()) < 2 {
@@ -191,6 +195,11 @@ pub fn stitch(
         runs.push(buttons, count);
     }
     let inputs = runs.finish();
+    let mut runs2 = Runs::default();
+    for (buttons, count) in a.runs2().chain(b.runs2()) {
+        runs2.push(buttons, count);
+    }
+    let inputs2 = runs2.finish_pad2();
 
     let mut states = Stream::default();
     for s in a.states() {
@@ -213,7 +222,7 @@ pub fn stitch(
         };
         streams.push((kind, stream));
     }
-    let sections: Vec<SectionOut<'_>> = kinds
+    let mut sections: Vec<SectionOut<'_>> = kinds
         .iter()
         .map(|&kind| match kind {
             section::META => SectionOut { kind, count: 1, last_frame: 0, bytes: &meta },
@@ -226,6 +235,9 @@ pub fn stitch(
             }
         })
         .collect();
+    if let Some(inputs2) = &inputs2 {
+        sections.push(SectionOut::stream(section::INPUTS2, inputs2));
+    }
     Ok(crate::format::write_file(frames, b.ending(), a.source_byte(), &a.rom_sha1(), &sections))
 }
 
@@ -298,6 +310,11 @@ pub fn truncate(replay: &Replay, state_index: usize) -> Result<Vec<u8>, ReplayEr
         runs.push(buttons, count.min(frame - runs.frames));
     }
     let inputs = runs.finish();
+    let mut runs2 = Runs::default();
+    for (buttons, count) in replay.runs2() {
+        runs2.push(buttons, count.min(frame - runs2.frames));
+    }
+    let inputs2 = runs2.finish_pad2();
 
     let mut states = Stream::default();
     for s in &all[..state_index] {
@@ -345,6 +362,9 @@ pub fn truncate(replay: &Replay, state_index: usize) -> Result<Vec<u8>, ReplayEr
         SectionOut::stream(section::STATES, &states),
     ];
     sections.extend(streams.iter().map(|(kind, stream)| SectionOut::stream(*kind, stream)));
+    if let Some(inputs2) = &inputs2 {
+        sections.push(SectionOut::stream(section::INPUTS2, inputs2));
+    }
     sections.sort_by_key(|s| s.kind);
     Ok(crate::format::write_file(frame, ENDING_UNKNOWN, replay.source_byte(), &replay.rom_sha1(), &sections))
 }
@@ -489,7 +509,7 @@ struct OutState<'s> {
 /// KEYFRAME before the next part's load, whatever `keyframes` says).  META `stripped` names the sections, events
 /// ([`EVENT_NAMES`]) and `keyframes` left out (with what the source had left out).
 pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayError> {
-    if let Some((kind, ..)) = replay.sections().find(|&(kind, ..)| kind > section::MASKS) {
+    if let Some((kind, ..)) = replay.sections().find(|&(kind, ..)| kind > section::LAST) {
         return format_error(format!("section kind {kind} is not known to this build"));
     }
     let keep = |kind: u16| replay.has(kind) && (section::REQUIRED.contains(&kind) || spec.sections.contains(&kind));
@@ -523,7 +543,7 @@ pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayErr
     let edit_frames: Vec<u32> = replay.edits().map(|e| e.map(|e| e.frame)).collect::<Result<_, _>>()?;
     let all_events = replay.events().collect::<Result<Vec<_>, _>>()?;
 
-    let mut runs = Runs::default();
+    let (mut runs, mut runs2) = (Runs::default(), Runs::default());
     let (mut edits, mut cheats, mut events, mut rewards) =
         (Stream::default(), Stream::default(), Stream::default(), Stream::default());
     let (mut decisions, mut targets, mut masks) = (Stream::default(), Stream::default(), Stream::default());
@@ -545,14 +565,8 @@ pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayErr
             states.push(OutState { frame: base, kind, context: Context::default(), edits: edit_base, blob: start });
         }
 
-        let mut frame = 0u32;
-        for (buttons, count) in replay.runs() {
-            let (lo, hi) = (frame.max(from), (frame + count).min(to));
-            if lo < hi {
-                runs.push(buttons, hi - lo);
-            }
-            frame += count;
-        }
+        window_runs(replay.runs(), from..to, &mut runs);
+        window_runs(replay.runs2(), from..to, &mut runs2);
         // What the env writes after a step goes with the stretch the step is in (`Window`).
         let post = if windowed { from + u32::from(from > 0)..to.saturating_add(1) } else { from..limit };
         copy(replay.edits(), from..limit, from, base, false, &mut edits)?;
@@ -701,6 +715,7 @@ pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayErr
         out_states.state(s.frame, s.kind, s.context, s.edits, s.blob);
     }
     let inputs = runs.finish();
+    let inputs2 = runs2.finish_pad2();
     let (source, source_bytes) =
         if windowed { (SOURCE_EMBEDDED, &[][..]) } else { (replay.source_byte(), replay.section_bytes(section::SOURCE)) };
     let mut sections = vec![
@@ -722,7 +737,22 @@ pub fn rewrite(replay: &Replay, spec: &Rewrite<'_>) -> Result<Vec<u8>, ReplayErr
             sections.push(SectionOut::stream(kind, stream));
         }
     }
+    if let Some(inputs2) = &inputs2 {
+        sections.push(SectionOut::stream(section::INPUTS2, inputs2));
+    }
     Ok(write_file(base, ending.kind, source, &replay.rom_sha1(), &sections))
+}
+
+/// Appends the frames `keep` of a runs section (`(buttons, frames)`, from frame 0) to `out`.
+fn window_runs(source: impl Iterator<Item = (u8, u32)>, keep: Range<u32>, out: &mut Runs) {
+    let mut frame = 0u32;
+    for (buttons, count) in source {
+        let (lo, hi) = (frame.max(keep.start), (frame + count).min(keep.end));
+        if lo < hi {
+            out.push(buttons, hi - lo);
+        }
+        frame += count;
+    }
 }
 
 /// META `stripped`: the sections, events and `keyframes` a rewrite left out, with what the source had left out.

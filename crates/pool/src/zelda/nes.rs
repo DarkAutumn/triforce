@@ -49,11 +49,11 @@ impl<S> PoolState<S> {
 ///   the next frame. Look-ahead frames (`run_frame(_, false)`) never render.
 /// - **Pausing.** A real frame first waits while the pool is paused (`Pool::set_paused`), so a paused env stops
 ///   before its next frame, mid-step if need be; look-ahead frames don't wait.
-/// - **Recording.** While recording, every frame's buttons and every poke (with the byte it replaces) go to a
-///   [`Recorder`]. Restoring one of this recording's own snapshots (the session's look-ahead, a search) cuts
-///   the recording back to it, so look-ahead frames and pokes never reach a replay; restoring any other state
-///   (an episode's start state) drops the recording and, when that state has an [`Origin`], begins a new one
-///   from it.
+/// - **Recording.** While recording, every frame's buttons (both controllers') and every poke (with the byte it
+///   replaces) go to a [`Recorder`]. Restoring one of this recording's own snapshots (the session's look-ahead, a
+///   search) cuts the recording back to it, so look-ahead frames and pokes never reach a replay; restoring any
+///   other state (an episode's start state) drops the recording and, when that state has an [`Origin`], begins a
+///   new one from it.
 pub struct PoolNes<N: Nes> {
     inner: N,
     control: Option<EnvControl>,
@@ -130,14 +130,18 @@ impl<N: Nes> Nes for PoolNes<N> {
     type State = PoolState<N::State>;
 
     fn run_frame(&mut self, buttons: u8, render: bool) {
+        self.run_frame_pads(buttons, 0, render);
+    }
+
+    fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
         if render && let Some(control) = &self.control {
             control.wait_while_paused();
         }
         let render = render && self.control.as_ref().is_some_and(EnvControl::render);
-        self.inner.run_frame(buttons, render);
+        self.inner.run_frame_pads(buttons, buttons2, render);
         self.rendered = render;
         if let Some(rec) = &mut self.rec {
-            rec.frame(buttons);
+            rec.frame_pads(buttons, buttons2);
         }
     }
 
@@ -232,9 +236,21 @@ fn from<S>(inner: S, origin: Origin) -> PoolState<S> {
     }
 }
 
+/// A snapshot of the store underneath with its machine as a [`PoolState`] from `origin`.
+fn outer_snapshot<S>(snapshot: SessionSnapshot<S>, origin: Origin) -> SessionSnapshot<PoolState<S>> {
+    SessionSnapshot {
+        machine: from(snapshot.machine, origin),
+        was_in_cave: snapshot.was_in_cave,
+        just_exited_cave: snapshot.just_exited_cave,
+        total_frames: snapshot.total_frames,
+        steps: snapshot.steps,
+        watch: snapshot.watch,
+    }
+}
+
 impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
-    fn load(&self, name: &str) -> Result<PoolState<S>, EnvError> {
-        Ok(from(self.0.load(name)?, Origin::Name(Arc::from(name))))
+    fn load(&self, name: &str) -> Result<SessionSnapshot<PoolState<S>>, EnvError> {
+        Ok(outer_snapshot(self.0.load(name)?, Origin::Name(Arc::from(name))))
     }
 
     fn save(&self, path: &Path, snapshot: &SessionSnapshot<PoolState<S>>) -> Result<(), EnvError> {
@@ -250,15 +266,7 @@ impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<SessionSnapshot<PoolState<S>>, EnvError> {
-        let snapshot = self.0.decode(bytes)?;
-        Ok(SessionSnapshot {
-            machine: from(snapshot.machine, Origin::Bytes(Arc::from(bytes))),
-            was_in_cave: snapshot.was_in_cave,
-            just_exited_cave: snapshot.just_exited_cave,
-            total_frames: snapshot.total_frames,
-            steps: snapshot.steps,
-            watch: snapshot.watch,
-        })
+        Ok(outer_snapshot(self.0.decode(bytes)?, Origin::Bytes(Arc::from(bytes))))
     }
 
     fn power_on(&self) -> Result<PoolState<S>, EnvError> {
@@ -274,7 +282,7 @@ impl<S: Clone, St: StateStore<S>> StateStore<PoolState<S>> for PoolStore<St> {
 mod tests {
     use super::*;
 
-    /// A RAM-only machine: a frame adds the buttons to $00 and counts in $01.
+    /// A RAM-only machine: a frame adds the buttons to $00 (controller 2's to $02) and counts in $01.
     #[derive(Clone)]
     struct Fake {
         ram: [u8; 0x800],
@@ -288,6 +296,10 @@ mod tests {
             self.ram[0] = self.ram[0].wrapping_add(buttons);
             self.ram[1] = self.ram[1].wrapping_add(1);
             self.rendered.push(render);
+        }
+        fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
+            self.ram[2] = self.ram[2].wrapping_add(buttons2);
+            self.run_frame(buttons, render);
         }
         fn ram(&self) -> &[u8; 0x800] {
             &self.ram
@@ -431,5 +443,29 @@ mod tests {
         assert!(nes.recorder().is_none());
         nes.restore(&start);
         assert!(nes.recorder().is_none());
+    }
+
+    /// Controller 2's frames are recorded as controller 1's are: a look-ahead that pressed it and was rolled back
+    /// leaves no INPUTS2 section; a real frame that presses it writes one.
+    #[test]
+    fn controller_2_is_recorded_and_rolled_back_with_the_look_ahead() {
+        let start = PoolState { inner: ([0; 0x800], [0; 0x2000]), origin: Some(Origin::PowerOn), mark: None };
+        let mut nes = PoolNes::new(fake(), None);
+        nes.set_recording(Some(Arc::new(RecordOptions::default())));
+        nes.restore(&start);
+        nes.run_frame(1, true);
+        let snap = nes.snapshot();
+        nes.run_frame_pads(0, 0x11, false);
+        nes.restore(&snap);
+        nes.run_frame(2, true);
+        let replay = recorded(nes.recorder().unwrap().clone());
+        assert_eq!((replay.inputs(), replay.uses_pad2()), (vec![1, 2], false));
+        assert_eq!(nes.inner().ram[2], 0);
+        nes.run_frame_pads(3, 0x11, true);
+        nes.run_frame(4, true);
+        let replay = recorded(nes.take_recorder().unwrap());
+        assert!(replay.uses_pad2());
+        assert_eq!((replay.inputs(), replay.inputs2()), (vec![1, 2, 3, 4], vec![0, 0, 0x11, 0]));
+        assert_eq!(nes.inner().ram[2], 0x11);
     }
 }

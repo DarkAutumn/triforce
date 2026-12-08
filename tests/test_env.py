@@ -76,3 +76,25 @@ def test_render_gives_full_frames(states_dir):
     frame = env.screen()
     assert frame.shape == native.FRAME_SHAPE and frame.dtype == np.uint8
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) > 1
+
+
+def test_an_exact_start_keeps_the_states_rng_and_frame_counter(states_dir, game):
+    """`exact_starts=True` (the 7x1b scout's rescoring of recorded visits): a reset loads the machine as the file
+    holds it, its random numbers ($18-$24) and frame counter ($15) the state's, whatever the seed; a reset without it
+    draws the random numbers."""
+    def rng_and_counter(ram):
+        ram = np.frombuffer(bytes(ram), dtype=np.uint8)
+        return bytes(ram[0x18:0x25]), int(ram[0x15])
+
+    game.load('start', randomize_rng=False)
+    want = rng_and_counter(game.state.ram)
+    exact = make_env(states_dir, explicit_starts=True, exact_starts=True)
+    for seed in (1, 2):
+        exact.reset(seed=seed, options={'start_state': 'start'})
+        assert rng_and_counter(exact.state.ram) == want
+    drawn = make_env(states_dir, explicit_starts=True)
+    drawn_rng = set()
+    for seed in (1, 2):
+        drawn.reset(seed=seed, options={'start_state': 'start'})
+        drawn_rng.add(rng_and_counter(drawn.state.ram)[0])
+    assert drawn_rng != {want[0]}

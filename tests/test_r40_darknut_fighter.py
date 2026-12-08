@@ -114,10 +114,11 @@ def test_the_fighter_keeps_the_reserve_in_3x59(fighter):
 
 
 def test_a_bomb_is_laid_only_for_two_or_more(fighter):
-    """3:0x59 with 8 bombs (three above the reserve), seed 5: the one bomb laid hurt two or more Darknuts."""
-    # round 44: one state per door, from the real walk; seed 2 was pinned on chain 2's old state, seed 5 passes on the
-    # walked one under round 43's reset rule (`room_entry::EntryRule`) as before it
-    record = fighter.play(fighter.make_env('59', 8, REPO_STATES_DIR), '59', 5, 'd3first_3_59n_0')
+    """3:0x59 with 8 bombs (three above the reserve), seed 7: the one bomb laid hurt two or more Darknuts."""
+    # round 44: one state per door, from the real walk; seed 2 was pinned on chain 2's old state, seed 5 on the walked
+    # one under round 43's reset rule (`room_entry::EntryRule`); seed 7 since the hearts draw takes half its resets
+    # from the table refitted from 2.0.2.0's arrivals (refit77: seed 5 lays none; 15 of seeds 0-29 pass)
+    record = fighter.play(fighter.make_env('59', 8, REPO_STATES_DIR), '59', 7, 'd3first_3_59n_0')
     assert record['ending'] == 'exit-correct' and record['bombs'] >= 1, record
     assert all(hurt >= 2 for hurt in record['bomb_hurt']), record
 

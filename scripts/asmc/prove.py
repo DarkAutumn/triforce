@@ -328,27 +328,58 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     dom += ["    default: return 1;", "    }", "}", ""]
     (out / "domains.c").write_text("\n".join(dom))
     (out / "prg.bin").write_bytes(prg_image())
-    write_wraps(out, labels, translated)
+    write_wraps(out, labels, translated, domains)
 
 
-def write_wraps(out, labels, translated):
-    """OUT/wraps.c and OUT/wraps.txt: each translated routine of a switchable bank runs with its bank in MEM
-    (bank_enter, harness.h), as the asm's switch before the call has it: Walker_Move (fixed bank) does `LDA #$05 /
-    JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`, and Doorway_CheckLink reads its bank-5 tables. The linker's
-    --wrap sends every call from another file (the only kind that crosses banks) through the wrapper."""
+def write_wraps(out, labels, translated, domains=()):
+    """OUT/wraps.c and OUT/wraps.txt: around a call of a translated routine, what its caller's C cannot show.
+    - Banks, as the asm's switches (which the C leaves out) have them. A routine of a switchable bank runs with its
+      bank in MEM (bank_enter, harness.h): Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR
+      Doorway_CheckLink`, and Doorway_CheckLink reads its bank-5 tables. On return MEM has the bank the routine
+      leaves selected (protos.py's exit bank: Link_EndMoveAndDraw_ReturnToBank1 ends `LDA #$01 / JMP
+      Mmc1_SwitchBank`, and its bank-1 caller then reads its own tables), else the caller's again.
+    - Its domain (its accepted.tsv rows) at its entry (callee_domain, harness.h): a swept or forced case that
+      enters it outside is outside the caller's domain too (Mode5Play_Update's swept Vire ObjState $80); a played
+      one fails. Checked when every register the rows name is an input the prototype hands it.
+    The linker's --wrap sends every call from another file through the wrapper; a call inside one file is not
+    wrapped (one bank, the exit bank the file's own, and no domain check)."""
     protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
-    wraps, names = ['#include "harness.h"\n'], []
+    prog, _ = analysis()
+    wraps = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
+             "#define in_y in[2]\n"]
+    names = []
     for name in sorted(translated):
-        _, bank, addr, _, _ = labels.get(name)
-        if not 0x8000 <= addr < 0xC000 or name not in protos:
+        if name not in protos:
             continue
+        _, bank, addr, _, _ = labels.get(name)
+        banked = 0x8000 <= addr < 0xC000
+        exit_bank = prog.routines[prog.labels.globals[name][:2]].exit_bank
+        leave = exit_bank if isinstance(exit_bank, int) and not (banked and exit_bank == bank) else None
         rtype, ps = protos[name][1], protos[name][3]
         args = [re.search(r"(\w+)\s*(/\*.*\*/)?\s*$", p)[1] for p in ps.split(",") if p.strip() not in ("", "void")]
+        # The entry registers the domain rows read, from the parameters that hand them in.
+        regs = {}
+        for arg, (reg, ptr, inout) in zip(args, params(ps)):
+            if reg in "AXY" and (not ptr or inout):
+                regs[reg] = f"*{arg}" if ptr else arg
+        conds = [expr for routine, expr in domains if routine == name]
+        if any(re.search(rf"\bin_{r.lower()}\b", c) for c in conds for r in "AXY" if r not in regs):
+            conds = []
+        if not (banked or leave is not None or conds):
+            continue
+        check = ""
+        if conds:
+            ins = ", ".join(regs.get(r, "0") for r in "AXY")
+            check = (f"    {{\n        const u8 in[4] = {{{ins}, 0}};\n        (void)in;\n"
+                     f"        callee_domain(\"{name}\", {' && '.join(f'({c})' for c in conds)});\n    }}\n")
         call = f"__real_{name}({', '.join(args)})"
-        body = (f"    {rtype} r = {call};\n    bank_leave(saved);\n    return r;" if rtype != "void" else
-                f"    {call};\n    bank_leave(saved);")
-        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n"
-                     f"    int saved = bank_enter({bank});\n{body}\n}}\n")
+        if banked:
+            enter = f"    bank_enter({bank});\n" if leave is not None else f"    int saved = bank_enter({bank});\n"
+            after = f"bank_leave({'saved' if leave is None else leave});"
+        else:
+            enter, after = "", f"bank_leave({leave});" if leave is not None else ""
+        body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else f"    {call};\n    {after}")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{check}{enter}{body}\n}}\n")
         names.append(name)
     (out / "wraps.c").write_text("\n".join(wraps))
     (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
@@ -678,6 +709,9 @@ def main(argv=None):
         s = stats[name]
         if status == "skip":
             s["outside"] += 1
+            callee = re.match(r"outside the domain: enters (\w+) outside its domain", (parts[8:] or [""])[0])
+            if callee:
+                s.setdefault("callee_domain", collections.Counter())[callee[1]] += 1
             continue
         s[tiers[int(tier)]] += 1
         s["poked"] += is_poked(state)
@@ -733,6 +767,10 @@ def main(argv=None):
         rows += [f"  {n:40} long {u['long']}, budget {u['budget']}, random {u['random']}, cut short "
                  f"{u['cut_short']}, callee-read bytes {u.get('callee_reads', 0)}, no own reads "
                  f"{u.get('no_own_reads', 0)}" for n, u in lost.items()]
+    entered = {n: s["callee_domain"] for n, s in stats.items() if s.get("callee_domain")}
+    if entered:
+        rows.append("\nOutside a translated callee's domain at its entry (swept or forced; counted outside):")
+        rows += [f"  {n:40} " + ", ".join(f"{c} {k}" for c, k in sorted(cs.items())) for n, cs in entered.items()]
     if gaps:
         rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
         rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]

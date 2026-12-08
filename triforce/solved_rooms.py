@@ -329,7 +329,9 @@ def in_the_way(swing: tuple, ahead: int, aside: int) -> Optional[str]:
 
 
 def _side_left(x: int, y: int) -> Optional[str]:
-    """The side of the room Link leaves by, from where he stood on his last frame in play."""
+    """The side of the room Link leaves by, from where he stood on his last frame in play: past the floor's edge
+    (an open door, walked through in play), or in a doorway on the floor's edge (a bombed wall or a shutter: the
+    game takes over there, the 8x4c and 1x53 takes leave N from ($78, $5D))."""
     if y <= 0x45:
         return 'N'
     if y >= 0xD0:
@@ -337,6 +339,15 @@ def _side_left(x: int, y: int) -> Optional[str]:
     if x <= 0x10:
         return 'W'
     if x >= 0xE0:
+        return 'E'
+    near_door_x, near_door_y = abs(x - 0x78) <= 8, abs(y - 0x8D) <= 8
+    if near_door_x and y <= 0x5D:
+        return 'N'
+    if near_door_x and y >= 0xBD:
+        return 'S'
+    if near_door_y and x <= 0x20:
+        return 'W'
+    if near_door_y and x >= 0xD0:
         return 'E'
     return None
 
@@ -354,12 +365,13 @@ def _side_entered(first_link: dict, inside: bool = False) -> Optional[str]:
 
 
 class _Reader:
-    """Plays one replay and cuts it into passes of the wanted rooms."""
+    """Plays one replay and cuts it into passes of the wanted rooms.  ``watch(pass, frame, ram, state)``, when given,
+    is called on every frame in play of a pass (``triforce.wall_fights`` reads the bombs and the monsters there)."""
 
-    def __init__(self, data: bytes, source: str, wanted: Optional[set]):
+    def __init__(self, data: bytes, source: str, wanted: Optional[set], watch=None):
         from . import _native  # pylint: disable=import-outside-toplevel
         self.native = _native
-        self.data, self.source, self.wanted = data, source, wanted
+        self.data, self.source, self.wanted, self.watch = data, source, wanted, watch
         self.replay = _native.Replay(data)
         self.edits0 = {int(a): int(n) for f, a, _o, n in self.replay.edits() if int(f) == 0}
         human = (self.replay.meta or {}).get('human') or {}
@@ -471,6 +483,8 @@ class _Reader:
             if last_health is not None and state.health < last_health:
                 current.hits += 1
             last_health = state.health
+            if self.watch is not None:
+                self.watch(current, frame, ram, state)
         if current is not None:
             if frame >= self.replay.frames and self.replay.ending == 'death':
                 current.exit = 'death'
@@ -478,10 +492,11 @@ class _Reader:
         return out
 
 
-def read_passes(data: bytes, source: str = '', rooms: Optional[Iterable[SolvedRoom]] = None) -> list:
-    """Every pass through the ``rooms`` (default: any room) in a replay's bytes."""
+def read_passes(data: bytes, source: str = '', rooms: Optional[Iterable[SolvedRoom]] = None, watch=None) -> list:
+    """Every pass through the ``rooms`` (default: any room; anything with ``level`` and ``room``) in a replay's
+    bytes; ``watch``: ``_Reader``'s."""
     wanted = {(r.level, r.room) for r in rooms} if rooms is not None else None
-    return _Reader(data, source, wanted).passes()
+    return _Reader(data, source, wanted, watch).passes()
 
 
 # ----------------------------------------------------------------------------------------------- the criteria

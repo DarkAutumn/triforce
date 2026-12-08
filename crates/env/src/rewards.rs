@@ -1,14 +1,14 @@
 //! Named reward/penalty outcomes, per-step clamping, terminal rewards and the scoring of one step.
 
 use crate::config::{ClumpSpotConfig, SpecialistConfig};
-use crate::critic::{Critique, GameplayCritic};
+use crate::critic::{Critique, GameplayCritic, Price};
 use crate::end_conditions::{
     DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView, classify_ending,
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
 use zelda::game::GameView;
-use zelda::change::Change;
+use zelda::change::{Change, CreditEntry};
 use zelda::clump;
 
 pub const REWARD_MINIMUM: f64 = 0.01;
@@ -34,13 +34,33 @@ pub const PENALTY_TERMINAL_FAILURE: &str = "penalty-terminal-failure";
 /// The hearts priced by `reward.heart_value` (`env::heart_value`): outside the step's ±`REWARD_MAXIMUM` clamp.
 pub const REWARD_HEART_VALUE: &str = "reward-heart-value";
 pub const PENALTY_HEART_VALUE: &str = "penalty-heart-value";
+/// 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends"; `crate::critic::GameplayCritic`): what a
+/// weapon's firing step was paid for a predicted hit that never landed, taken back when the weapon ends; a bomb whose
+/// own predicted hit didn't land pays `penalty-bomb-spoiled` on top; a Manhandla bomb pays by the hands it kills.
+pub const PENALTY_UNLANDED_CREDIT: &str = "penalty-unlanded-credit";
+pub const PENALTY_BOMB_SPOILED: &str = "penalty-bomb-spoiled";
+pub const REWARD_MANHANDLA_HAND: &str = "reward-manhandla-hand";
 
-fn is_heart_value(name: &str) -> bool {
-    name == REWARD_HEART_VALUE || name == PENALTY_HEART_VALUE
+/// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
+/// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
+/// telescope); the look-ahead's take-back and the spoiled bomb's penalty (a take-back cut short by the clamp on a step
+/// with other penalties would not be exact); Manhandla's hands (four hands must pay more than one: the clamp paid one
+/// like four, `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
+pub fn is_unclamped(name: &str) -> bool {
+    matches!(
+        name,
+        REWARD_HEART_VALUE
+            | PENALTY_HEART_VALUE
+            | PENALTY_UNLANDED_CREDIT
+            | PENALTY_BOMB_SPOILED
+            | REWARD_MANHANDLA_HAND
+            | "reward-pbrs-movement"
+            | "penalty-pbrs-movement"
+    )
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 70] = [
+pub const REWARD_TERMS: [&str; 75] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -73,8 +93,10 @@ pub const REWARD_TERMS: [&str; 70] = [
     "reward-beam-kill",
     "reward-beam-timed",
     "reward-hit",
+    "reward-split-child",
     "reward-boomerang-stun",
     "reward-bomb-hit",
+    REWARD_MANHANDLA_HAND,
     "reward-armed-bomb-drop",
     "reward-opened-locked-door",
     "reward-opened-bomb-wall",
@@ -89,6 +111,8 @@ pub const REWARD_TERMS: [&str; 70] = [
     "penalty-attack-miss",
     "penalty-attack-cave",
     "penalty-bomb-used",
+    PENALTY_UNLANDED_CREDIT,
+    PENALTY_BOMB_SPOILED,
     "penalty-refused-treasure",
     "penalty-boss-ate-bomb",
     "penalty-wrong-location",
@@ -111,6 +135,7 @@ pub const REWARD_TERMS: [&str; 70] = [
     "reward-clump-spot",
     "reward-clump-kill",
     "penalty-clump-spot",
+    "reward-wall-bomb-kill",
 ];
 
 /// A named reward (value >= 0, name `reward*`) or penalty (value <= 0, name `penalty*`).
@@ -188,19 +213,19 @@ impl StepRewards {
         self.outcomes.iter().map(|o| (o.name, o.value))
     }
 
-    /// The total, clamped to ±REWARD_MAXIMUM except for terminal rewards (Python `sum` order); the heart-value
-    /// terms (`reward.heart_value`) are added after the clamp.
+    /// The total, clamped to ±REWARD_MAXIMUM except for terminal rewards (Python `sum` order); the unclamped terms
+    /// ([`is_unclamped`]) are added after the clamp.
     pub fn value(&self) -> f64 {
-        let heart: Option<f64> = self
+        let unclamped: Option<f64> = self
             .outcomes
             .iter()
-            .filter(|o| is_heart_value(o.name))
+            .filter(|o| is_unclamped(o.name))
             .map(|o| o.value)
             .reduce(|a, b| a + b);
         let total = self
             .outcomes
             .iter()
-            .filter(|o| !is_heart_value(o.name))
+            .filter(|o| !is_unclamped(o.name))
             .fold(0.0, |acc, o| o.value + acc);
         let clamped = if self.outcome == Some(SUCCESS) && self.contains(REWARD_TERMINAL_SUCCESS) {
             clamp(total, -REWARD_MAXIMUM, TERMINAL_SUCCESS_REWARD_VALUE)
@@ -211,8 +236,8 @@ impl StepRewards {
         } else {
             clamp(total, -REWARD_MAXIMUM, REWARD_MAXIMUM)
         };
-        match heart {
-            Some(heart) => clamped + heart,
+        match unclamped {
+            Some(unclamped) => clamped + unclamped,
             None => clamped,
         }
     }
@@ -334,6 +359,9 @@ pub fn score_step(
     heart: &HeartContext,
 ) -> Result<Scored, EnvError> {
     let mut rewards = StepRewards::default();
+    if let Some(id) = critic.unpriced(c.change) {
+        return Err(EnvError::State(format!("look-ahead prediction {id} settled without a price (price_predictions)")));
+    }
     critic.critique(c, &mut rewards);
     add_heart_value(config, c, heart, &mut rewards);
     if scale != 1.0 {
@@ -391,6 +419,59 @@ pub fn score_step(
     })
 }
 
+/// 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends": "every predicted hit that does not land is
+/// taken back exactly"): what the step was paid for each look-ahead prediction it recorded (`Change::credit`), the
+/// step's value with the prediction minus its value without it (`Change::without`), both after the step's clamp, over
+/// `scale` (the shaping scale; the step that settles it applies its own). A prediction of more than one entry (hits on
+/// several monsters, stuns) is also priced for every proper set of its entries taken out together, for one that lands
+/// in part ([`Price::take_back`]: 2ⁿ − 2 more scorings for n entries up to [`PRICED_SUBSET_ENTRIES`], the n singles
+/// alone above it (FableReward82 P3: a blast or boomerang credited on 8 monsters was 255 scorings); a bomb's blast
+/// credited at most 6 in 2.0.2.0's play, 1-3 nearly always). `value` is the step's value as scored; `rescore` scores
+/// the step again from the trackers as they were before it (the critic, the end conditions), with every term its
+/// caller adds, for a change with less credit. With shaping off (`scale` ≤ 0) every prediction is priced 0. The
+/// critic keeps the prices until the predictions settle ([`GameplayCritic::set_prices`]); a settled prediction it
+/// holds no price for is an error ([`GameplayCritic::unpriced`]).
+pub fn price_predictions(
+    change: &Change,
+    value: f64,
+    scale: f64,
+    mut rescore: impl FnMut(&Change) -> Result<f64, EnvError>,
+) -> Result<Vec<(u64, Price)>, EnvError> {
+    let mut prices = Vec::new();
+    for p in &change.credit.predictions {
+        if scale <= 0.0 {
+            prices.push((p.id, Price::default()));
+            continue;
+        }
+        let whole = (value - rescore(&change.without(p.id, None))?) / scale;
+        let entries: Vec<CreditEntry> = p
+            .credited
+            .iter()
+            .map(|&(slot, _)| CreditEntry::Hit(slot))
+            .chain(p.credited_stuns.iter().map(|&slot| CreditEntry::Stun(slot)))
+            .collect();
+        let mut price = Price { whole, ..Price::default() };
+        if entries.len() > 1 {
+            let sets: Vec<usize> = if entries.len() <= PRICED_SUBSET_ENTRIES {
+                (1..(1usize << entries.len()) - 1).collect()
+            } else {
+                (0..entries.len()).map(|i| 1 << i).collect()
+            };
+            for bits in sets {
+                let set: Vec<CreditEntry> =
+                    entries.iter().enumerate().filter(|&(i, _)| bits >> i & 1 != 0).map(|(_, &e)| e).collect();
+                price.subsets.push((bits, (value - rescore(&change.without(p.id, Some(&set)))?) / scale));
+            }
+            price.entries = entries;
+        }
+        prices.push((p.id, price));
+    }
+    Ok(prices)
+}
+
+/// The most entries a prediction is priced for every set of ([`price_predictions`]).
+pub const PRICED_SUBSET_ENTRIES: usize = 6;
+
 /// The step leaves its room with wanted bomb drops lying behind ([`crate::objective::bombs_left_behind`] of the state
 /// before the exit, with the bag as that state's objective counted it).
 pub fn drops_left(c: &Critique) -> bool {
@@ -428,6 +509,23 @@ pub fn add_clump_spot(
         } else if value < 0.0 {
             rewards.add(Outcome::penalty("penalty-clump-spot", value));
         }
+    }
+}
+
+/// `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md; 0, the default, = off): on the step whose BOMB
+/// went down at the wall the route leaves the room through (`laid`:
+/// `zelda::objectives::GameCompletion::wall_event`), `reward-wall-bomb-kill`: `value` per monster the look-ahead
+/// credits that bomb with killing (`zelda::wall_fights::look_ahead_kills`: the blast's own kills played ahead on the
+/// step that lays it, as `reward-bomb-hit`), beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-hit` a
+/// monster hit). Part of what the step is paid for the bomb's prediction ([`price_predictions`]), so a predicted kill
+/// that doesn't land takes it back (`penalty-unlanded-credit`), with the bomb's other credit.
+pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, rewards: &mut StepRewards) {
+    if value <= 0.0 || !laid || !change.placed_bomb() {
+        return;
+    }
+    let kills = zelda::wall_fights::look_ahead_kills(change);
+    if kills > 0 {
+        rewards.add(Outcome::reward("reward-wall-bomb-kill", value * f64::from(kills) * scale));
     }
 }
 

@@ -52,6 +52,12 @@ Dungeon 3's triforce to Dungeon 4's, and so on (round40.md "Stage 2" §1).
 - **Fix:** the pool draws only its namespaces; snapshot `261124-gen2` (11,515 files out); `start_on_route` checked
   at every harvested reset; `python -m triforce.harvest_audit audit`; then harvested states retired for the teachers
   (round 43, `harvested_fraction: 0`).
+- **Later (Dec 3):** harvested starts come back for 2.0.3.0 as the previous model's whole-game arrivals (the owner:
+  "real states from real play"). A harvest of `python -m triforce.arrivals harvest` carries a manifest
+  (`harvest.json`: the model, the games, the route's steps, the walk and the state format it was last validated
+  against), and a training or a measurement that draws it is refused when the model is not the one the task names
+  or the route, walk or format is no longer this checkout's (`inputs.check_harvested`, `eval-chain --arrivals`);
+  `arrivals validate` checks every state against the route again.
 - **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route) (every data input
   of this route, order and walk), [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (the hearts and
   counters a start holds against what chains bring).
@@ -304,6 +310,11 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   from D7's entrance), where the segment was 56.0% against 78.3% (46 runs end at 7x1b, 51 at 7x1c; jobs 3379 and
   2568); both gen2 Goriya seeds (5 h 57 min, round41.md; 7 h 46 min, job #3316) trained this way.
 - **Fix:** 7x1b out of `room_kills` (Teach61, r41-int `141a6f0a`). 7x49 and 7x1a are still staged (Dec 2).
+- **Later (Dec 3):** the owner, for 2.0.3.0: "staged kills are off by default, kept only where a from-scratch
+  teacher can't learn the room otherwise, with the evidence written down." Every `d3first` task's staged kills are
+  off (7x49 and 7x1a with the eleven others: `specialists/d3first/_staged_kills_off.yaml`, training-preflight.md
+  P1); the loader refuses an entry without its `room_kills_evidence`, `tests/test_starts.py` holds every task to it,
+  and `training_starts.py` reports one as an error, no longer a look.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals).
 
 ### M22. The `chain_hp` table both generations drew from was made from older chains than the starts it served (Nov 20-Dec 2)
@@ -328,6 +339,14 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   (7.13), as the arrivals. Trainings started before it keep the old draws. The starts report flags a door that draws
   from the table far from the arrivals either way, and the inputs report prints the table's date against the last
   walk and route change.
+- **Later (Dec 3):** for 2.0.3.0 (the owner: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by
+  default") the table can say what it is: `python -m triforce.chain_hp --model VERSION` fits it from the named
+  model's whole games only, keyed by door (9x27 from W and from N apart), each arrival's bombs beside its hearts,
+  with the chain files, the route's steps and the walk it was fitted under. A task that names the model
+  (`arrivals_from`, every `d3first` task since Dec 3) draws only from a table fitted from it: nothing from one of
+  the old format, and one fitted from another refuses it; `training_inputs.py` and `training_starts.py` print what
+  the table says and whether the route or the walk changed since. Not yet refitted: today's table is still
+  Teach61's, by room, and no `d3first` task draws from it.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals),
   [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route).
 
@@ -347,6 +366,10 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   28 of the 252 runs that reach Ganon end there (2.0.1.2: 13 of 235).
 - **Fix:** none in the teacher yet. The PPO stage's arm 1 frees Ganon on the network's own arrivals (round41.md).
   A Ganon teacher trained again should draw what the route brings.
+- **Later (Dec 4, Stage78):** for 2.0.3.0 the refitted table leaves every door after the route change unfitted
+  (2.0.2.0's games played the red ring's stretch there), so Ganon's doors fell back to the generation's draws, this
+  mistake again at 14 containers. `ganon@d3first` states its own: `hp: [0.07, 0.6]`, `full_hp: 0` (1-8.4 hearts,
+  mean 4.7), with its reasons; P1 now asks for the last known arrivals at every fallback door.
 - **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals): read the mean and the full-health
   share of a boss door's draw against the arrivals' even when no look row marks it.
 
@@ -376,3 +399,109 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   game's chain file as `--arrivals`, not only the scopes from saved states, and read the bombs columns as well as the
   hearts; [P8](training-preflight.md#p8-the-judgement-can-see-the-failure): a scope that starts from a saved state
   judges the room with that state's bag.
+
+### M25. The reset rule's table was not rebuilt after a segment walk (Dec 4-5)
+
+- **What happened:** Stage78's walk of Dungeon 9 without the red ring (Dec 4) re-made 40 doors and their tracks, and
+  refitted the hearts and bombs table on it, but left `triforce/entry_rule.d3first.json` as Walk58's: every seed reset
+  writes `$524` from it, the door's `planned` value on half the resets. At 13 re-walked doors (`0_27e`, `0_17s`,
+  `0_07s`, `0_06e`, `0_05e`, `9_06s`, `9_05e`, `9_63c`, `9_62e`, `9_61e`, `9_20c`, `9_10s`, `9_10c`) it planned the old
+  walk's value; at the five overworld ones the walk's own layout was never served at all (M6 again). The table's
+  steps after 231 were the 292-step route's, and it still listed the retired 9x07. The explorer and the rules built
+  `261204-gen8`'s tracks of those doors in the route's layout, so the tracks held the stale layouts too, and the track
+  audit, which reads the same table, saw nothing. No check compared a walked door's own `$524` with its row.
+- **Noticed:** FableData82's review of the stage-1 data (Dec 5), comparing the walk record with the table by door.
+- **Cost:** caught before stage 1 trained: the table rebuilt, 24 tracks built again (explorer and rules), a new
+  trajectories snapshot (`261205-gen9`), a re-pin and the freeze moved.
+- **Fix:** `r43_seeds.py reach` and `rule` after the walk; `start_audit` flags `PLANNED` (a walked door whose recorded
+  `$524` is not its row's planned value at the first visit, or outside its set at a later one);
+  `tests/test_entry_rule.py::test_every_walked_door_is_planned_at_the_value_the_walk_brought`.
+- **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route): after any walk, the
+  tables made from the walk (the reset rule, the hearts and bombs table) are rebuilt on it, and `start_audit` is clean.
+
+### M26. A teacher's last checkpoint passed the training-window judge while one start had collapsed (Dec 5)
+
+- **What happened:** `gen3-boss-aquamentus/a1` (2.0.3.0's Aquamentus retrain, 733 iterations) was judged healthy at
+  its final it733 by `lab.health`, whose window read 1x35 at 0.98 over 120 training episodes (it730-733). Evaluated
+  from the seed state, it733 won 37 of 100 at 1x35: at full hearts (5 of 5; 49 of the 100 starts) Link walked straight
+  back out S on his first two or three decisions, 45 times out of 49. At 3-4.5 hearts he played as before. Sampling
+  as training does (`--act sample`) gave the same (44 won), so the policy itself had changed, not the act mode. it450,
+  it630 and it720 won 49, 49 and 98 there, full hearts included. A collapse in the last few iterations, at a start too
+  rare in the window for the judge to see.
+- **Noticed:** Stage78's quick read of the finished run beside 2.0.2.0's teacher on the same starts (Dec 5).
+- **Cost:** none shipped: a1@it720 read again (100 a state, the 1-heart probe on it) and kept as the candidate; the
+  final checkpoint dropped.
+- **Fix:** before a teacher ships, the checkpoint shipped is evaluated from every seed state of its rooms (100
+  episodes a state, the hearts and bombs the task draws, full hearts included) beside the previous teacher on the
+  same starts; a start that reads far below its training window, or below the previous teacher, is looked at before
+  shipping, and an earlier healthy checkpoint read the same way is the alternative.
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room):
+  the shipped checkpoint's evaluation read across its rooms' starts, not only the training window.
+
+### M27. "More episodes" read the same episodes again: evaluation seeds run on from the seed given (Dec 5)
+
+- **What happened:** `triforce.evaluate` seeds episode `i` with `seed + i` (its pool's jobs, every start state's
+  episodes in one run of numbers), and the 1-heart probe (`lab.health.run_probe`) does the same. Stage78 read
+  "200 more a room at seed 1" after a 100-a-room quick read at seed 0, for Gleeok (it3733, it2964, and 2.0.2.0's
+  t61a-s1) and Ganon (it733: "300 episodes" from seed 0's 100 and seed 1's 200), and checked Aquamentus a2@it630 "on
+  fresh seeds" at seed 1. Seed 1 replays seed 0's episodes shifted by one, so the second read was mostly the first
+  one again: a2's came back identical, to the episode, which is how it was noticed. The comparisons between teachers
+  stood (both sides played the same starts), but the sample sizes and the "fresh" confirmation did not.
+- **Noticed:** Stage78, when a2@it630's seed-1 probe and read matched seed 0's exactly (Dec 5).
+- **Cost:** none shipped on it: the Ganon read and a2's confirmation done again at seed 10000 (a2: probe 67/31/2 of
+  100, 178 of 200 as before; Ganon it733 at 9x42 253 of 300 against 2.0.2.0's 289); Gleeok's to be read on fresh
+  seeds with its continuation.
+- **Fix:** a fresh read starts past the last episode any earlier read used: `--seed` at least the earlier seed plus
+  its episode count (episodes a state × start states), e.g. 10000; the probe's `seed=` likewise.
+- **Check:** [P8](training-preflight.md#p8-the-judgement-can-see-the-failure),
+  [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room): a second
+  read, or a confirmation of a checkpoint picked out of several, starts on episodes no earlier read played.
+
+### M28. A teacher read only from the walk's states missed the row its door is entered on (Dec 7)
+
+- **What happened:** `gen3-overworld/s1` passed its P11 read everywhere, 0x4c from E 100 of 100 from the walk's
+  `d3first_0_4ce_0`, where Link enters on row Y $85. In gen3-teachers' whole routes (300 runs, seeds 1000-1299) the
+  team's own ow-moblin leaves 0x4d W on row $75, and there the octorok teacher's first decision is MOVE E with
+  certainty (log-prob ≈ 0), back out the door it came in: 147 of 300 runs ended at 0x4c on the bounce limit, the whole
+  route's entry to Dungeon 9 at 21.3% against 2.0.2.0's teachers' 39.3% (paired −18.0 ± 3.7). On the seeds that got
+  past it the route was level (64 of 153 against 64). 2.0.2.0's teachers left 0x4d on the walk's row. From the
+  harvested arrivals the teacher left 41 of 50 times by the wrong exit (the walk's state: 50 of 50 right): on row $75
+  Link stands on a tile the room's grid calls a wall (the E edge's trees), off the wavefront, so `obs.target` was
+  blank (no direction, distance 1.0) where the walk's row gives W; the teacher had never started without a target.
+- **Noticed:** Stage85, the stage-1 team's whole-route chain (Dec 7).
+- **Cost:** the stage-1 team's first route measurement; a fix of the target for a tile off the wavefront, the route
+  measured again, and an overworld continuation on the team's own arrivals (`harvested_from`) if still needed.
+- **Fix:** a teacher's read covers the chain arrivals at its doors, not only the walk's states: where Link stands as
+  he enters (the row or column along the door's edge), beside the hearts and bombs P1 already compares; a door where
+  the arrivals stand elsewhere than the walk's state is read from arrivals (`eval-chain --from` with `--arrivals`, or an
+  evaluation from harvested states) before the teacher ships.
+- **Check:** [P1](training-preflight.md#p1-the-starts-look-like-the-arrivals) (by position),
+  [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room).
+- **Later (D9x86, Dec 7):** the same gap the other way round. `gen3-ganon/c2`, trained with half its resets from
+  gen3-teachers' harvested 9x42 arrivals, read 89 of 100 from the walk's `d3first_9_42s_0` (11 deaths) against
+  `gen3-ganon/s1-c1`'s 100 of 100, while from the 98 harvested arrivals (`eval-chain --from 9_42s_0 --arrivals
+  261207-gen3t2`, 300 runs, seeds 1300-1599) it won 230 against 202 (+9.3 ± 3.5 paired; in-sample: c2 trained on those
+  states) and in the team's Dungeon 9 chains +4.0 ± 2.2 and +6.0 ± 2.6. It shipped on the chains. A read from the walk's
+  state alone can fail a teacher that plays the game's arrivals better, as it passed one that played them worse: read
+  both, and judge by the arrivals.
+
+### M29. A family override measured the team it was meant to replace: `fam@route` does not reach rooms past the sword (Dec 7)
+
+- **What happened:** `gen3-patra/c1` (patra@d3first continued alone, D9x86) was measured in Dungeon 9's chains with
+  the team `gen3-teachers+patra@d3first=gen3-patra/c1`. Every Level 9 room is past `d3first`'s `own_models_until`
+  (the sword), where a room is played by `family@route:late` (docs/data-layout.md "Which slot plays a room"), and that
+  slot was still `gen3-others/s1b`. The 600 runs (seeds 1300-1599, from 9_76s_0 and 0_6dc_0) were s1b's: identical to
+  the paired baseline run for run (85/300 and 59/300, every room's visits, deaths and hits). A `+@GROUP=` override
+  fills both slots (the wizzrobe and ganon arms were right); a family override fills only the slot it names.
+- **Noticed:** D9x86, the arm's chains beside the baseline: no seed differed. Nothing else flagged it: the stats
+  file's flags held only `seeds-nonstandard`. `network-no-decisions` did not fire: past `own_models_until` it expects
+  each step's bare family (`patra`; the room records carry no slot, only the family), so the overridden
+  `patra@d3first` was expected on no step of the chain's span and never looked at.
+- **Cost:** one 300+300-run chain batch (about 30 minutes of a queue place) and nearly a wrong read of the arm (no
+  gain from the continuation), set aside as `void-patra-*` and run again with both slots.
+- **Fix:** an override of a family on `d3first` past the sword names `fam@route:late` as well
+  (`+patra@d3first=RUN+patra@d3first:late=RUN`), or the family's group (`+@GROUP=RUN` fills both);
+  `experiments/r42-d9/measure.sh` does. Read a chain's provenance models for the overridden slot *and* the slot that
+  plays its rooms before reading the result.
+- **Check:** eval-chain refuses an override that plays no step in the chain's scope while its sibling slot does (the
+  lead's, Dec 7, to be built).

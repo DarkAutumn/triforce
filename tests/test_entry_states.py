@@ -55,6 +55,33 @@ def test_every_trainable_specialist_has_start_states():
         pytest.fail(f"missing start states for {', '.join(missing)}: {BUILD}", pytrace=False)
 
 
+# 2.0.3.0: the route lost 0x47's heart and the red ring's stretch (the owner, Nov 28 and Dec 3) while no walk could
+# run; Stage78's segment walk from `d3first_0_6dc_0` (step 229, docs/routes/d3first.md "The walk without the red
+# ring") re-made the 40 doors from 0x38 to Zelda's room, recording each door's exit, and its install removed the 16 the
+# route no longer has. No door waits for a walk (`entry_states.pending_walk`); a door that joins the list fails this.
+RETIRED = """0_38s_v2 0_47c 0_47cave 0_47e 0_48n 0_48w_v2 9_00cave 9_07c 9_07s 9_16s 9_17n 9_17s 9_26e 9_26n
+    9_27n 9_27w""".split()
+
+
+def test_no_door_waits_for_the_next_walk():
+    """`pending_walk`: a door whose walk record numbers another step than the route gives its name now, or whose step's
+    exit is not the one it was walked to (rebuild), or whose name is no step any more (retired): none on `d3first`
+    since Stage78's walk (0x38 from W walked to N, 9:0x16 from W at 245, the ring stretch's doors gone), none on a
+    route of bare names."""
+    assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == {}
+    assert entry_states.pending_walk(DEFAULT_ROUTE, str(REPO_STATES_DIR)) == {}
+    index = entry_states.RouteIndex('d3first')
+    states = str(REPO_STATES_DIR)
+    assert index.pending(os.path.join(states, 'd3first_0_38w_v2_0.state')) is None
+    assert index.step_of(os.path.join(states, 'd3first_9_16w_0.state')) == index.by_name['d3first_9_16w'] == 245
+    assert not any(os.path.exists(os.path.join(states, f'd3first_{name}_0.state')) for name in RETIRED)
+    row = {'name_ok': True, 'named_room_matches': True, 'pre_entry': True, 'full_count': 0, 'full': True,
+           'hearts': 15, 'expected_hearts': 14, 'route_step': 245}
+    assert audit_problems(row) == ['HEARTS']
+    assert audit_problems({**row, 'pending': 'rebuild'}) == ['PENDING-WALK']
+    assert audit_problems({**row, 'pending': 'retired', 'route_step': None}) == ['RETIRED']
+
+
 def test_configured_start_states_are_clean():
     """Every configured state passes the audit: named room and entry side, pre-entry, the full room, the route's max
     hearts at full health, a route step.  A state is audited against the route its manifest entry names (the shipped
@@ -117,7 +144,9 @@ def test_start_state_is_the_first_controllable_frame(tmp_path):
 
 
 def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
-    """The command that regenerates ``triforce/states/power_on`` writes what is checked in."""
+    """The command that regenerates ``triforce/states/power_on`` writes the machines that are checked in.  The format
+    version is no part of that: the shipped files are ``TFZSTATE`` 6 until they are next regenerated, the command
+    writes 7, and a state the emulator alone writes is otherwise the same bytes (no section; ``zcore::state_file``)."""
     require_rom()
     assert entry_states.main(['idle', '--out', str(tmp_path)]) == 0
     names = [f'idle_{frames:05}.state' for frames in range(2000, 130_001, 2000)]
@@ -125,7 +154,15 @@ def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
     assert written == sorted(names)
     assert capsys.readouterr().out.splitlines() == [str(tmp_path / name) for name in names]
     shipped = REPO_STATES_DIR / 'power_on'
-    stale = [name for name in written if (tmp_path / name).read_bytes() != (shipped / name).read_bytes()]
+
+    def machine(path):
+        data = path.read_bytes()
+        info = native.state_info(data)
+        assert info['version'] in (6, native.STATE_VERSION) and info['sections'] == {} and info['watch'] is None
+        return data[:8] + data[10:]
+
+    assert native.state_info((tmp_path / names[0]).read_bytes())['version'] == native.STATE_VERSION == 7
+    stale = [name for name in written if machine(tmp_path / name) != machine(shipped / name)]
     assert not stale, f"regenerate them with `python -m triforce.entry_states idle`: {stale}"
 
 
@@ -159,6 +196,9 @@ def test_pre_entry_snapshot_is_written_fresh_and_audits_clean(game, tmp_path):
     assert row['pre_entry'] and row['named_room_matches'] and row['full']
     assert (row['level'], row['room'], row['hearts']) == (0, '0x67', BASE_HEARTS)
     assert row['monsters_max'] == row['full_count'] > 0
+    # The door's file is a TFZSTATE 7 with the walk's watch beside the machine (a door's reset never reads it).
+    assert (row['format'], row['watch']) == (native.STATE_VERSION, native.WATCH_VERSION)
+    assert '  v7+watch  ' in format_audit([row])
 
 
 def test_build_path_writes_the_next_room_and_its_manifest_entry(states_dir, tmp_path):
@@ -204,6 +244,7 @@ def test_audit_problems_flag_each_defect():
     lines = format_audit([_row(), _row(state='1_45w_0', full=False, monsters_min=1)]).splitlines()
     assert lines[0].split()[:2] == ['1_44w_0', 'L1:44'] and not lines[0].endswith('SHORT')
     assert lines[1].endswith('SHORT') and 'monsters 1-3/3' in lines[1] and 'hearts  5.0/5' in lines[1]
+    assert 'triforce 1  v6  ' in format_audit([_row(format=6, watch=None)]) and ' v' not in lines[0]
 
 
 def test_route_hearts_follow_the_heart_containers():
@@ -677,3 +718,57 @@ def test_a_segment_walk_merges_into_the_record(tmp_path):
     assert {name: door['walk'] for name, door in merged['doors'].items()} == {
         'd3first_3_7cs_0.state': 'a', 'd3first_0_37c_v2_0.state': 'a', 'd3first_2_7ds_0.state': 'b'}
     assert not any(p.startswith('WALK-RECORD') for p in entry_states.directory_problems(str(states), 'd3first'))
+
+
+def test_a_walks_install_removes_the_doors_the_route_no_longer_has(tmp_path):
+    """2.0.3.0: a door of an earlier walk whose name is no step of the route any more (`d3first_9_16s`: 9:0x16 from S,
+    gone with the red ring's stretch) leaves the record, the states dir and the manifest when a later walk installs,
+    a segment's too; a door the route still has stays as it was until its own walk replaces it."""
+    states, staged = tmp_path / 'states', tmp_path / 'staged'
+    states.mkdir()
+    staged.mkdir()
+    doors = ('d3first_9_16s_0.state', 'd3first_9_16w_0.state', 'd3first_3_7cs_0.state')
+    for name in doors:
+        shutil.copyfile(REPO_STATES_DIR / '0_05e_0.state', states / name)
+    _merge_manifest(str(states), [{'file': name, 'chain': 0, 'route_step': 1} for name in doors])
+    first = {'route': 'd3first', 'walks': {'a': {'commit': 'c', 'boot': {'name': 'LINK', 'delay': 1}}},
+             'doors': {name: {'sha256': 'x', 'walk': 'a', 'route_step': 1} for name in doors}}
+    (states / 'd3first_walk.json').write_text(json.dumps(first))
+    assert entry_states.pending_walk('d3first', str(states))['d3first_9_16s_0.state'] == 'retired'
+    (staged / entry_states.BUILD_RECORD).write_text(json.dumps({'command': None, 'files': [], 'failed': []}))
+    step = entry_states.RouteIndex('d3first').by_name['d3first_9_16w']
+    second = {'route': 'd3first', 'current': 'b', 'walks': {'b': {'commit': 'c', 'segment': {'start_step': 231}}},
+              'doors': {'d3first_9_16w_0.state': {'sha256': 'z', 'walk': 'b', 'route_step': step}}}
+    (staged / entry_states.WALK_RECORD).write_text(json.dumps(second))
+    shutil.copyfile(REPO_STATES_DIR / '0_05e_0.state', staged / 'd3first_9_16w_0.state')
+    _merge_manifest(str(staged), [{'file': 'd3first_9_16w_0.state', 'chain': 0, 'route_step': step}])
+    install(str(staged), str(states), partial=True)
+    merged = entry_states.read_walk_record('d3first', str(states))
+    assert {name: door['walk'] for name, door in merged['doors'].items()} == {
+        'd3first_9_16w_0.state': 'b', 'd3first_3_7cs_0.state': 'a'}
+    assert sorted(f for f in os.listdir(states) if f.endswith('.state')) == [
+        'd3first_3_7cs_0.state', 'd3first_9_16w_0.state']
+    with open(states / MANIFEST, encoding='utf-8') as file:
+        assert sorted(e['file'] for e in json.load(file)) == ['d3first_3_7cs_0.state', 'd3first_9_16w_0.state']
+    pending = entry_states.pending_walk('d3first', str(states))
+    assert 'd3first_9_16w_0.state' not in pending and 'd3first_9_16s_0.state' not in pending
+
+
+def test_a_door_whose_step_changed_its_exit_waits_for_the_walk(tmp_path):
+    """2.0.3.0 (the review of route65): `d3first_0_38w_v2` kept its step (231) while the step's exit went S -> N, so
+    its tracks lead to the old exit: `pending_walk` compares the exit a walk recorded for the door (`exit`, written by
+    every walk since) with the step's, and a record without one by `WALKED_EXITS`; a walk to the step as it stands
+    clears it."""
+    states = tmp_path / 'states'
+    states.mkdir()
+    step = entry_states.RouteIndex('d3first').by_name['d3first_0_38w_v2']
+    assert step == 231 and entry_states.WALKED_EXITS['d3first'] == {'d3first_0_38w_v2': 'S'}
+
+    def pending(door):
+        record = {'route': 'd3first', 'current': 'a', 'walks': {'a': {'commit': 'c'}},
+                  'doors': {'d3first_0_38w_v2_0.state': {'sha256': 'x', 'walk': 'a', 'route_step': step, **door}}}
+        (states / 'd3first_walk.json').write_text(json.dumps(record))
+        return entry_states.pending_walk('d3first', str(states)).get('d3first_0_38w_v2_0.state')
+    assert pending({}) == 'rebuild'
+    assert pending({'exit': 'S'}) == 'rebuild'
+    assert pending({'exit': 'N'}) is None

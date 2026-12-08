@@ -1,0 +1,11 @@
+# 2.0.3.0 (D9x86, Dec 7; the lead's pick, candidate 2 of 2): wizzrobe@d3first continued from gen3-wizzrobe/s2
+# (`gen3-wizzrobe/c1`), Dungeon 6's starts kept (the task's own start_states). Hearts are priced in Level 9 now
+# (heart_value.d3first.json refit from 229, the task's `heart_value` term unchanged): stage 1 trained 9x05, 9x10,
+# 9x20, 9x30 and 9x04 with none, and without the ring a Blue Wizzrobe's shot costs 2 hearts (9x05: fewer hits than
+# 2.0.2.0's teacher, four times the hearts). Half the resets from the stage-1 team's own arrivals (gen3-teachers'
+# whole games from power on, Dungeon 6's doors and Level 9's): the chains bring 8.1 hearts to 9x10, 4.8 to 9x30 and
+# 4.4 to 9x04, where the task's own draws start at 10.5-11. The other half as the generation draws them.
+extends: ../../specialists/d3first/wizzrobe.yaml
+harvested_fraction: 0.5
+harvested_from: gen3-teachers
+harvested_snapshot: 261207-gen3t2

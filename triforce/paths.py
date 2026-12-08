@@ -137,6 +137,13 @@ def legacy_data(kind: str) -> Path:
     return _LEGACY_DATA[kind]
 
 
+def is_snapshot_name(name: str) -> bool:
+    """Whether ``name`` can name a snapshot (a pin's, a task's ``harvested_snapshot``): not empty, one path component
+    without spaces, and not ``current`` (the pointer file), ``.`` or ``..`` (the Rust twin
+    ``paths::is_snapshot_name``)."""
+    return bool(name) and '/' not in name and ' ' not in name and name not in (CURRENT, '.', '..')
+
+
 def pins(checkout: Optional[Path] = None) -> dict:
     """kind -> snapshot name the checkout pins (``<checkout>/triforce/data_pins.yaml``, default this one; {} without
     the file).  ``ValueError`` naming the line for anything but ``kind: name`` lines of known kinds, once each."""
@@ -149,7 +156,7 @@ def pins(checkout: Optional[Path] = None) -> dict:
         if not text:
             continue
         kind, sep, name = (part.strip() for part in text.partition(':'))
-        if not sep or kind not in DATA_KINDS or not name or kind in found or ' ' in name or name == CURRENT:
+        if not sep or kind not in DATA_KINDS or kind in found or not is_snapshot_name(name):
             raise ValueError(f"{path}:{number}: {line.strip()!r}: a pin is 'KIND: SNAPSHOT' with KIND one of "
                              f"{', '.join(DATA_KINDS)}, once each, and a snapshot name")
         found[kind] = name

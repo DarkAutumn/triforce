@@ -16,7 +16,10 @@ nothing and opening no wall, or was in the air when Link left) + ``other`` (the 
 it killed). Its full bag is the bag on the frame before the resolving action (the bomb placed, the other weapon's kill
 landing): with a full bag a bomb 10th kill goes 8 → 7 → 8, nothing gained and the 5 rupees lost.
 **Metric B** opportunities: ``hit`` (the next death a carrier's) + ``miss`` (another's) + ``left`` (Link left with an
-eligible carrier alive); its full bag is judged at the close.
+eligible carrier alive); its full bag is judged at the close. A carrier is one the agent was told (observation schema
+12: the Gibdo in object slot 1, which never drops, counts unless the room's treasure was seen on it in that visit; the
+calculation watches the replay's frames for it), so a ``hit`` whose ``killed_type`` is 48 (``$30``) in
+``killed_slot`` 1 can only have ``drop`` ``none``.
 Not opportunities, reported beside: ``lost`` (harm first), ``paused-out``, ``closed`` (B's conditions ended),
 ``suspended`` (Dodongo's room, outside both metrics), ``open-at-end``.
 """

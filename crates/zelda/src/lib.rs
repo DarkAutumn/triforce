@@ -40,6 +40,8 @@ pub mod room_state;
 pub mod screen;
 pub mod session;
 pub mod shooter;
+#[cfg(feature = "zcore")]
+pub mod state_file;
 pub mod submenu;
 pub mod supply;
 pub mod tables;
@@ -48,6 +50,7 @@ pub mod threat;
 pub mod vars;
 pub mod visits;
 pub mod watch;
+pub mod wall_fights;
 pub mod whirlwind;
 pub mod wizzrobe;
 

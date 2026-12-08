@@ -98,6 +98,7 @@ def test_the_controller_and_keyboard_maps():
     assert (pad['a'], pad['b'], pad['start'], pad['back']) == ('B', 'A', 'START', 'PAUSE')     # cross, circle
     assert (pad['x'], pad['y'], pad['rightshoulder']) == ('SAVE', 'RESET_NEW', 'RESET_SAME')   # square, triangle
     assert (pad['leftshoulder'], pad['leftstick']) == ('STATE', 'SELECT')                     # L1, L3
+    assert pad['rightstick'] == 'UP_A_2' and emu_view.PAD2_INPUTS['UP_A_2'] == emu.UP | emu.A  # R3
     assert {pad[d] for d in ('dpup', 'dpdown', 'dpleft', 'dpright')} == {'UP', 'DOWN', 'LEFT', 'RIGHT'}
     assert not {'leftx', 'lefty', 'rightx', 'righty', 'guide'} & set(pad)                     # sticks: nothing
     assert emu_view.GAME_INPUTS['SELECT'] == emu.SELECT
@@ -108,6 +109,7 @@ def test_the_controller_and_keyboard_maps():
     assert (keys[Qt.Key.Key_S], keys[Qt.Key.Key_R], keys[Qt.Key.Key_T]) == ('SAVE', 'RESET_NEW', 'RESET_SAME')
     assert (keys[Qt.Key.Key_F5], keys[Qt.Key.Key_Shift]) == ('STATE', 'SELECT')
     assert (keys[Qt.Key.Key_Minus], keys[Qt.Key.Key_Plus], keys[Qt.Key.Key_Equal]) == ('SLOWER', 'FASTER', 'FASTER')
+    assert keys[Qt.Key.Key_2] == 'UP_A_2'
 
 
 def test_the_rate_its_steps_and_limits():
@@ -167,6 +169,25 @@ def test_the_first_press_starts_and_counts_on_the_first_frame(qapp, tmp_path):
     inputs = _native.Replay(window.session.replay()).inputs()
     assert list(inputs[loaded:]) == [emu.A, emu.DOWN]
     assert window.windowTitle() == 'emu-zelda 3x59 - 60.1 fps'
+
+
+def test_controller_2_up_a_starts_and_is_recorded_as_held(qapp, tmp_path):
+    """The Up+A key (2, the pad's R3) is controller 2's: it starts the game like a game button, its taps and holds
+    reach controller 2 only, and the replay records them as INPUTS2 (version 7) and verifies."""
+    window, _ = window_of(qapp, emu.Spec(3, 0x59), 3, tmp_path)
+    loaded = window.session.frames
+    window.press('UP_A_2')
+    window.release('UP_A_2')                                          # a tap: still one frame of it
+    window.tick(100.0)
+    window.press('LEFT')
+    window.press('UP_A_2')
+    frames(window, 2)
+    window.release('UP_A_2')
+    frames(window, 1)
+    replay = _native.Replay(window.session.replay())
+    assert list(replay.inputs()[loaded:]) == [0, emu.LEFT, emu.LEFT, emu.LEFT]
+    assert list(replay.inputs2()[loaded:]) == [emu.UP_A, emu.UP_A, emu.UP_A, 0] and replay.uses_pad2
+    assert _native.replay_verify(window.session.replay())['frames'] == window.session.frames
 
 
 def test_create_starts_with_no_button_and_pauses_hard(qapp, tmp_path):

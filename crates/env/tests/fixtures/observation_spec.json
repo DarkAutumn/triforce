@@ -88,7 +88,9 @@
   "frame_phase_32",
   "frame_phase_64",
   "wallmaster_cooldown",
-  "wallmaster_lure"
+  "wallmaster_lure",
+  "shot_beat_known",
+  "shot_beat_time"
  ],
  "LINK_FEATURES": [
   "x",
@@ -228,8 +230,7 @@
   "visible",
   "phase",
   "phase_time",
-  "in_line",
-  "ringleader"
+  "in_line"
  ],
  "HISTORY_FEATURES": [
   "has_last_action",
@@ -417,7 +418,7 @@
   "entity_features": {
    "shape": [
     12,
-    41
+    40
    ],
    "dtype": "float32",
    "low": -1.0,
@@ -483,7 +484,7 @@
   },
   "room_state": {
    "shape": [
-    89
+    91
    ],
    "dtype": "float32",
    "low": 0.0,

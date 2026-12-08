@@ -1,0 +1,12 @@
+# 2.0.3.0 (D9x86, Dec 7; the lead's pick, candidate 1 of 2): patra@d3first continued alone from gen3-others/s1b
+# (`gen3-patra/c1`, shipped as a family slot `+patra@d3first=gen3-patra/c1` over @others: lanmola, pols-voice and
+# wallmaster keep s1b). Hearts are priced in Level 9 now (heart_value.d3first.json refit from 229, the task's
+# `heart_value` term unchanged): stage 1 trained these rooms with none, and 9x16's W -> N crossing takes one hit of 2
+# hearts in 99% of the chains' visits (a child of the swelling ring at the N key door, frames 320-323 of the visit),
+# worth +36-45 wins in 300 if crossed clean. Half the resets from the stage-1 team's own arrivals (gen3-teachers'
+# whole games from power on): the chains bring 3.8 hearts to 9x52 and 6.4 to 9x61's way out, where the task's own
+# draws start at 10-11. The other half as the generation draws them.
+extends: ../../specialists/d3first/patra.yaml
+harvested_fraction: 0.5
+harvested_from: gen3-teachers
+harvested_snapshot: 261207-gen3t

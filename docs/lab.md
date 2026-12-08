@@ -346,6 +346,21 @@ gen2 run logs the point yet: that row is uncalibrated.
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 
+**Probes** (2.0.3.0; the owner, Dec 4: "the Aquamentus teacher's health includes Boss71's 1-heart probe
+(`~/zelda/2.0.3.0-one-heart.md`); low-heart starts only if it hides"). A situation the training metrics never show,
+played on the checkpoint (`health.PROBES`): for `boss-aquamentus@d3first`, 100 episodes from the walked seed state
+`d3first_7_2aw_0`, every reset at 1 heart of its 9 containers (`hp` 1/9) with 0 bombs and no other hearts or bombs
+draw, to the chain's 2000 decisions, in the project's act mode (`triforce.evaluate`; 2.0.2.0's network won 0 of 100
+there, 95 with 6 bombs: Link goes back through the W door or paces in the NW corner). An episode that ends neither
+won nor dead **hides** (`exit-wrong`, `max-steps`, standing still); the checkpoint hides when more than 0.25 of them
+do. `lab.train` plays the probes of a run's families when it ends, on the final and the last healthy checkpoint
+(`health.probe_run`, into `health.json`), and `python -m triforce.lab.health RUN --probe [--parallel 8]` (a queue
+job) does the same for a run; the report and every consumer's teacher line show the result (`HIDES 97 of 100 (won
+0, died 3; ...) > 0.25 at it733`, `fights ...`), or `not run`. A probe is reported and judged, never a flag: a
+checkpoint that hides is not refused (2.0.2.0's network and its Aquamentus teacher both hid there: what the training
+taught, not a late collapse that an earlier checkpoint undoes); it decides the owner's next step, low-heart starts
+for Aquamentus.
+
 **Automatic.** `lab.train` judges every run when it ends (completed or stopped early, its checkpoint saved): its log
 prints the table and `health.json` goes into the run before a store run is sealed (and its store summary records the
 verdict and the last healthy checkpoint); a failure there is printed and the run sealed all the same. A consumer of a
@@ -577,6 +592,104 @@ on the tracks explored from the route's states, linked under `target/route-track
 The one network of the corrected route is trained with `--state-route d3first` (the owner, Nov 22: never on
 `d2first`'s states); `r36_merge_record.py --state-route d3first` records its teachers' rows the same way.
 
+## What a generation's tasks start from (2.0.3.0)
+
+The owner, Dec 3 ("Training starts match real play", decisions 2026-12-03): "teachers may also start from arrivals
+harvested from the previous model's whole games (real states from real play), the share a task setting, and segment
+measurements are also reported from typical whole-game arrivals; staged kills are off by default, kept only where a
+from-scratch teacher can't learn the room otherwise, with the evidence written down; the hearts and bombs draws are
+refitted from 2.0.2.0's whole games by default, a task differing only for a stated reason." The tools and settings
+are built; the numbers wait for 2.0.2.0's whole games (nothing below has been run). Until the table is refitted a
+training of any `d3first` task is refused at launch (`triforce.inputs.check_arrival_table`, below; the review of Dec
+3: before, the tasks silently drew nothing from the table); a PPO arm that must train before the refit says so in its
+overlay (`chain_hp: 0`, `chain_bombs: 0`, with their reasons). The commit that brings the refitted table switches
+every task to it, with no other edit. The share is 0.5 (the owner, Dec 4, question 28 of
+`~/zelda/2.0.3.0-scout.md`: "the share of resets drawn from real arrivals 0.5"; it was 1.0, the builder's reading).
+
+**The generation's defaults** are in `specialists/d3first/_generation.yaml`, which every `d3first` task extends: the
+hearts and bombs draws (`ram_randomization`'s `chain_hp: 0.5` and `chain_bombs: 0.5`, half the seed resets from the
+fitted table, and for the other half `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
+`harvested_fraction` (0: a task states its own share), `arrivals_from: 2.0.2.0` (the previous model) and the
+staged-kill switch. A task file states only what it draws otherwise.
+
+- **A draw that differs needs its reason.** A task whose resolved `hp`, `full_hp`, `chain_hp`, `chain_bombs`,
+  `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share`, `room_bomb_counts` or `room_low_hearts` is not the
+  generation's says why
+  in `ram_randomization.reasons: {SETTING: 'why'}`. The loader checks the names; `triforce.starts.draw_overrides`
+  finds the differences (it reads the generation's block), `tests/test_starts.py` fails on one without a reason,
+  and `scripts/training_starts.py` lists it as an error. None is without one today (`AWAITING_A_REASON` in the test
+  is empty): boss-manhandla's `bombs: [2, 8]` was removed, its bag now from the arrivals (the owner, Dec 4, question
+  26). (boss-aquamentus and wallmaster drew `chain_hp: 1.0` without a reason; the generation's share is 0.5 now,
+  so their files no longer state it.) ganon,
+  patra, wizzrobe, boss-digdogger, like-like and vire stated `chain_hp: 0.5` with reasons from the old table's rounds;
+  that is the generation's share since Dec 4, so they no longer state it (an idle reason is flagged).
+- **Staged kills are off.** `_generation.yaml` clears what a family's own file stages (`room_kills: null`: a YAML
+  null takes a map of the extended files away) and sets `room_kills_need_evidence`; the loader then refuses a
+  `room_kills` entry without a `room_kills_evidence` entry of the same key, which must cite the run (`NAME/RUN`) or
+  queue job (`#1234`) where a teacher trained from scratch without the staging failed the room. What was staged
+  until Dec 3 (13 entries at 17 doors, and 7:0x1b's taken out the day before) is kept with its values and reasons
+  in `specialists/d3first/_staged_kills_off.yaml`, which nothing loads. The families' own files
+  (`specialists/<family>.yaml`, which `d2first` and the 2.0.0.x team read) are unchanged. The one staged-kill
+  curriculum track on `d3first`, goriya's `d3first_7_49s_0~k4` (four kills banked at 7x49 from S), has no evidence
+  either: goriya's task declares the seed untracked, and no training draws a track of a seed its task declares
+  untracked (the train pool's `Curriculum::of_seeds`; `lab.collect.route_only` links none). The owner, Dec 4
+  (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
+- **The fitted table** (`triforce/chain_hp.<route>.json`). `python -m triforce.chain_hp --model 2.0.2.0` (a queue
+  job) refits it from the named model's whole games from power on (default: the landed version's
+  `<store>/replays/2.0.2.0/1000/chains/route-po.jsonl`; a chain from a saved state or cut short is refused, M24):
+  keyed by door (`7_1cw`, `9_27n`: a room entered from two sides has an entry a side, M22), each arrival's hearts
+  and bombs together, with `provenance` (the model, the chain files by SHA-256, the code, the route's steps and the
+  walk it was fitted under). An arrival's door is what its run's own record says (the room, the side Link crossed
+  from the room before, the visit counted along the run; `arrivals.run_arrivals`), never the door today's route has
+  at the record's step number: 2.0.2.0's games numbered the route before route65's change (292 steps; 275 after,
+  every step from 0x48's shifted). `arrivals.RouteMap` files each under today's door where the two routes agree (a
+  constant shift of the numbers is remapped), and from the first place they part leaves every arrival out; today's
+  doors from there on (after route65: from 0x28 from S on, all of Dungeon 9) are `provenance.mapping.unfitted` with
+  that reason, and the counts left out, by reason, are printed and kept. `chain_hp: p` draws the hearts and
+  `chain_bombs: p` the bombs of one arrival at the start's own door in a share `p` of seed resets (one share draw
+  and one arrival for both); a door with fewer than `MIN_CHAIN_SAMPLES` (5) arrivals keeps the `hp` and `bombs`
+  draws. A task that names the model its arrivals come from (`arrivals_from`, every `d3first` task by the
+  generation's block) draws only from a table keyed by door that says it was fitted from that model
+  (`env::config::GameData::arrivals`, `check_chain_hp`; a load draws nothing from another). **At launch**
+  (`triforce train`, `lab.train`) `triforce.inputs.check_arrival_table` refuses such a task while the namespace's
+  table is missing, of the old format (today's: hearts by room, Teach61's refit of Dec 2), of another model, or
+  fitted on another version of the route's steps, naming the refit and the overlay that trains on the old draws
+  instead (`chain_hp: 0`, `chain_bombs: 0`, with reasons); with the refitted table it lists every seed door that
+  falls back, and refuses one that neither the table (`unfitted`) nor the task declares
+  (`ram_randomization.fallback_doors: {DOOR_GLOB: 'why'}`, read by the check only). A task that names no model
+  reads the old format as before; `chain_bombs` is refused on it. `scripts/training_starts.py` warns of every
+  override a task's own share of 1.0 hides (drawn only at fallback doors; none today: under the builder's 1.0 they
+  were Gleeok's `full_hp: 0.25` and Manhandla's `bombs: [2, 8]`).
+- **Harvested arrivals** (`python -m triforce.arrivals`, its module doc). `harvest --model 2.0.2.0 --out DIR` (a
+  queue job) plays each of the model's whole-game replays once on the emulator and writes the machine before every
+  room entry the route makes (`DIR/<family>/d3first_<door>_h<seed>_<n>.state`, at most 300 a door), with
+  `DIR/harvest.json`: the model, the games, the code, the doors, and the route, walk and state format the states
+  were last validated against. A task draws them with `harvested_fraction: SHARE` (and `harvested_states`, a path;
+  or `harvested_snapshot: NAME`, a store snapshot no other task need read, 2.0.3.0; else the checkout's folder, its
+  pin or the store's current snapshot). A named snapshot the store lacks is an error at the training's checks and in
+  `scripts/training_starts.py` and `training_inputs.py`; the run records it as its harvested source (`run.json`
+  `data`, the manifest's `sources`, the store summary), and `--data harvested=X` naming another is refused. The
+  bench (`triforce.lab.bench`) and `triforce.harvest_audit` do not follow the field: they read the checkout's
+  snapshot (the audit `--snapshot NAME` when passed). `inputs.check_harvested` refuses a folder
+  harvested from another model than `arrivals_from`, on another route, or validated against another route, walk or
+  state format (`python -m triforce.arrivals check DIR`; `validate DIR`, a queue job, checks every state against
+  today's route again and moves the ones it cannot be in to `DIR/invalid/`). A reset from a harvested state keeps
+  its hearts, bombs and room memory and takes only the task's room values, as before. A PPO arm that draws its own
+  arrivals (a chain's `--harvest` folder, which carries no manifest) says so in its overlay with `arrivals_from:
+  null`: once the generation names a model, a folder that does not say what it is of is refused otherwise.
+
+**The two-way segment measurement.** A segment measured from a saved state judges the room with that state's bag
+(M24: Dungeon 7 read 81.3% from its saved state while the whole game passed 67.7% of the runs that entered it).
+`eval-chain --from STATE --arrivals SET` starts each run from one of SET's arrivals at STATE's door instead (SET: a
+harvest's folder or a harvested snapshot's name; the run's arrival by its seed alone, `_native.arrival_index`, so
+two teams on the same seeds start from the same arrivals; the room's memory as saved; the output's provenance and
+every replay's META name the set, its model and the door). `python -m triforce.arrivals plan NAME --team TEAM
+--arrivals SET [--runs 300 --first-seed 1000 --segments d7,post-d5]` prints the queue command that plays every
+saved-state segment of the route's table both ways (`<segment>` and `<segment>-arrivals`) as one `eval-batch`;
+`python -m triforce.arrivals compare --dir FOLDER` (the batch's output folder: `runs/NAME`, with a store team the
+job's `chain/` folder of the store) prints the two side by side: the runs that finished, the difference with its
+standard error, and the hearts and bombs each start held.
+
 ## Memory: training a recurrent network
 
 A `LabNet` with memory returns a state from `initial_state(batch)` (`[batch, ...]`) and takes and returns it in
@@ -680,6 +793,20 @@ The teacher of a row is the network that plays its family's rooms today (`regist
 family's `promoted`, or `promoted.d3first` for `family@d3first`; `--teacher KEY=CKPT` overrides), on the GPU, run
 once per rollout over its family's rows in batches of 4096 (`lab.collect.Teachers`).
 
+**A room slot** (2.0.3.0, the owner, Dec 7; `docs/data-layout.md` "A team": `wallmaster@d3first[7x0d]`, that room
+played by a run of its own) is a key of its own in the lab: `--families wallmaster@d3first
+'wallmaster@d3first[7x0d]'` trains or records the room's key on its room alone and the family's key on its other
+rooms (`lab.collect.room_task`: the task's `rooms` and start states cut to them; a glob over both rooms becomes its
+states' names; the curriculum off where every kept seed is declared untracked; a task drawing harvested states is
+refused, its harvest is not split by room), so every row of 7x0d is labelled, and with `--actor teacher` played, by
+the room's teacher and every row of 1x45 by the family's. The room's teacher is the team's `room.<route>.<room>` run
+(`registry.policy_checkpoint`), or `--teacher 'wallmaster@d3first[7x0d]=CKPT'`. A key whose teacher is the team's and
+whose family has a room slot in that team is refused without the room's key (`lab.collect.check_room_slots`: its
+room's rows would be the family teacher's; a bare key without `--state-route`, for a room slot on any route). A cave
+has no room slot: the family's key keeps its caves. The yardstick (`lab.bench`) keys a manifest entry a room slot
+(`team_keys` ends with them; the family's entries leave the room out) and `run --team` plays an entry in a room-slot
+room by that slot's run, refusing an entry over that room and another.
+
 - **With PPO** (`--mode ppo`): `loss += c · KL(teacher ‖ student)` over the 352 joint actions (the exact factored
   KL: kind, direction and duration together), plus `--teacher-value-coeff` · ½(V − V_teacher)² (off by default:
   teachers' values are on their own reward scales). The weight `c` is `--teacher-coeff` for `--teacher-hold`
@@ -710,7 +837,8 @@ The generation (2.0.1.0) trains group and boss teachers with `lab.train --group 
 learns from them; only the student is versioned and tested. Stage 2 is four commands, in order, each a job of the
 queue (`triforce job run ... --`); round 38 made its one network this way (`docs/experiments/round38-one.md`), and
 its numbers are the defaults and the scale below. A teacher is named per family or per group by run: a store run
-`NAME/RUN`, a run dir, a `ckpt.pt` or a team slot `family@route[:late]` (`train.resolve_warm_start`).
+`NAME/RUN`, a run dir, a `ckpt.pt` or a team slot `family@route[:late]` or `family@route[ROOM]`
+(`train.resolve_warm_start`).
 
 1. **Record the teachers' play** (`scripts/experiments/r36_merge_record.py`):
 
@@ -731,7 +859,11 @@ its numbers are the defaults and the scale below. A teacher is named per family 
    envs in round 40's proof; `4:0.25` is what the lab's trainings use). Refused: a key without a named teacher
    once any is named (never today's team in its place), and a teacher (or `--student`) that reads a block whose
    switch is off in the task (`lab.recipe.network_reads`: it would read zeros). Without any `--teacher` it records
-   the team in use's networks (`late.<route>` over `promoted` for a bare key), as round 38 did.
+   the team in use's networks (`late.<route>` over `promoted` for a bare key), as round 38 did, and the team's room
+   slots on `--state-route` as keys of their own (each its room alone, its family's keys the other rooms: "A room
+   slot" above). A room slot's key is recorded by its own `--keys 'family@route[ROOM]'` and named by its own
+   `--teacher 'family@route[ROOM]=NET'` (a family's `--teacher` names every key of it but a room slot's); each
+   `entries` state of that room goes to the room's key.
    `--sources rooms --harvest DIR` adds an every-room harvest (`eval-chain --harvest DIR --harvest-every-room`):
    the room entries a chain makes from a room of the same family, which the handoff harvest never saves.
 2. **Cache** (`scripts/experiments/r36_merge_distill.py cache --data DATA [DATA2...] --cache CACHE`): every shard

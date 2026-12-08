@@ -48,3 +48,19 @@ fn an_extending_route_keeps_the_cutoff_and_the_marker_names_one_step() {
     let e = with_routes("r32bad:\n  extends: d3first\n  own_models_until: {step: 3}\n  steps: []\n").unwrap_err();
     assert!(e.contains("own_models_until"), "{e}");
 }
+
+/// 2.0.3.0 (the owner, Dec 7): a room slot's key names its room in the owner's notation; it splits back to the
+/// family and route, and a cave has none.
+#[test]
+fn a_room_slot_key_names_its_room_in_the_owners_notation() {
+    use zelda::game_map::{room_policy, room_tag, split_room};
+    let d7 = MapLocation::new(7, 0x0d, false);
+    assert_eq!(room_tag(d7).as_deref(), Some("7x0d"));
+    assert_eq!(room_tag(MapLocation::new(0, 0x1f, false)).as_deref(), Some("ox1f"));
+    assert_eq!(room_tag(MapLocation::new(0, 0x77, true)), None, "a cave has no room slot");
+    let key = room_policy("wallmaster", "d3first", d7).unwrap();
+    assert_eq!(key, "wallmaster@d3first[7x0d]");
+    assert_eq!(split_room(&key), ("wallmaster@d3first", Some("7x0d")));
+    assert_eq!(split_policy(&key), ("wallmaster", Some("d3first")));
+    assert_eq!(split_room("wallmaster@d3first"), ("wallmaster@d3first", None));
+}

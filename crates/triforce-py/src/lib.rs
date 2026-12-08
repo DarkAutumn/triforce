@@ -123,6 +123,44 @@ fn route_stretches<'py>(py: Python<'py>, route: &str) -> PyResult<Vec<Bound<'py,
         .collect()
 }
 
+/// The route's steps that leave their room through a wall a bomb opens (`zelda::wall_fights::wall_steps`: a dungeon
+/// bomb wall, an overworld rock wall), in step order, as dicts: `index`, `level`, `room`, `entry`, `exit` (N/S/E/W,
+/// or `cave` for a rock wall), `way` ('clips' or 'plain' for a row of one way, None: both ways'), `kind` (`fight`:
+/// the step opens the wall and the plan fights the room; `open`: the wall is open before the step, `opened_by` the
+/// step that opened it; `empty`: the room makes no monster on the visit; `crossing`: the plan kills none),
+/// `monsters` and `kills` (the room's on this visit, at most, and the plan's), `why` (what the fight is for) and
+/// `listed` (the room is one of the route's `bomb_rules: {wall_fight_rooms}`).
+#[pyfunction]
+#[pyo3(signature = (route=zelda::game_map::DEFAULT_ROUTE))]
+fn wall_fight_steps<'py>(py: Python<'py>, route: &str) -> PyResult<Vec<Bound<'py, pyo3::types::PyDict>>> {
+    use zelda::wall_fights::WallExit;
+    let data = context::data(py, None)?;
+    let map = &known_route(&data, route)?.map;
+    let listed = map.bomb_rules.get(route).map(|rules| &rules.wall_fight_rooms);
+    zelda::wall_fights::wall_steps(map, route)
+        .iter()
+        .map(|row| {
+            let d = pyo3::types::PyDict::new(py);
+            d.set_item("index", row.index)?;
+            d.set_item("level", row.location.level)?;
+            d.set_item("room", row.location.value)?;
+            d.set_item("entry", &row.entry)?;
+            d.set_item("exit", &row.exit)?;
+            d.set_item("way", row.way.map(|w| w.name()))?;
+            d.set_item("kind", row.kind.name())?;
+            d.set_item("opened_by", match row.kind {
+                WallExit::Open { by } => Some(by),
+                _ => None,
+            })?;
+            d.set_item("monsters", row.monsters)?;
+            d.set_item("kills", row.kills)?;
+            d.set_item("why", &row.why)?;
+            d.set_item("listed", listed.is_some_and(|rooms| rooms.contains(&row.location)))?;
+            Ok(d)
+        })
+        .collect()
+}
+
 /// routes.yaml `alternates` as dicts: `replaces` [(level, room, in_cave)] and `with` [step dicts, `index`
 /// counting within the alternate, `visit` as if it stood at the default route's step of its replaced room].
 #[pyfunction]
@@ -274,6 +312,15 @@ fn state_namespace(name: &str) -> Option<&str> {
     zelda::game_map::state_namespace(name)
 }
 
+/// The side Link crossed from room `prev` into room `curr` (each `(level, room, in_cave)`), as a route step's `entry`
+/// names it (`zelda::objectives::route_entry`: 'N', 'S', 'E', 'W', 'cave', 'recorder'); None for a jump that is no
+/// room's entry (a Wallmaster's drag). What a run's own record says of an arrival's door (`triforce.arrivals`).
+#[pyfunction]
+fn room_entry(prev: (u8, u8, bool), curr: (u8, u8, bool)) -> Option<&'static str> {
+    let at = |(level, room, in_cave): (u8, u8, bool)| zelda::MapLocation::new(level, room, in_cave);
+    zelda::objectives::route_entry(at(prev), at(curr))
+}
+
 /// The start-state namespace of `route` (routes.yaml `states:`, phase X), None for bare names (`d2first`).
 #[pyfunction]
 fn route_namespace(py: Python<'_>, route: &str) -> PyResult<Option<String>> {
@@ -331,6 +378,16 @@ fn start_on_route(py: Python<'_>, route: &str, name: &str, state: &game::PyGameS
     }))
 }
 
+/// Which of `n` arrival states a chain run of `seed` starts from (`eval-chain --arrivals`,
+/// `env::start_states::arrival_index`: the seed alone decides).
+#[pyfunction]
+fn arrival_index(seed: u64, n: usize) -> PyResult<usize> {
+    if n == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err("no arrival state to pick from"));
+    }
+    Ok(env::start_states::arrival_index(seed, n))
+}
+
 #[pymodule]
 mod _native {
     use super::*;
@@ -338,8 +395,9 @@ mod _native {
 
     #[pymodule_export]
     use super::{
-        families, game_rooms, own_models_until, paths, route_alternates, route_namespace, route_state, route_steps,
-        route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace, step_policy,
+        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_namespace,
+        route_state, route_steps, route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace,
+        step_policy, wall_fight_steps,
     };
     #[pymodule_export]
     use crate::config::PySpecialistConfig;
@@ -361,14 +419,15 @@ mod _native {
     #[pymodule_export]
     use crate::game::{
         PyChange, PyGame, PyGameState, PySnapshot, PyWatch, chase_blocks, chase_probe, danger_blocks, exposed_probe,
-        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, threat_blocks,
+        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, state_info,
+        threat_blocks,
     };
     #[pymodule_export]
     use crate::policy::{PyPolicy, act_mode, act_probabilities, keyed_noise};
     #[pymodule_export]
     use crate::replay::{
-        PyReplay, PyReplayPlayer, replay_bomb_windows, replay_cut_states, replay_rewrite, replay_stitch,
-        replay_truncate, replay_verify,
+        PyReplay, PyReplayPlayer, replay_arrivals, replay_bomb_windows, replay_cut_states, replay_rewrite,
+        replay_stitch, replay_truncate, replay_verify,
     };
     #[pymodule_export]
     use crate::theater::{PyReplayFeed, PyReplayScreen};
@@ -379,9 +438,15 @@ mod _native {
         let py = m.py();
         m.add("VERSION", include_str!("../../../VERSION").trim())?;
         m.add("REPLAY_VERSION", ::replay::REPLAY_VERSION)?;
+        m.add("STATE_VERSION", ::zcore::state_file::VERSION)?;
+        m.add("WATCH_VERSION", zelda::watch::SECTION_VERSION)?;
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
         m.add("POWER_ON_FRAME_RULES", zelda::power_on::FRAME_RULES)?;
         m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;
+        m.add("MIN_CHAIN_SAMPLES", env::start_states::MIN_CHAIN_SAMPLES)?;
+        m.add("DRAW_SETTINGS", env::config::DRAW_SETTINGS.to_vec())?;
+        m.add("PBRS_GAMMA", env::critic::PBRS_GAMMA)?;
+        m.add("PBRS_FRAMES_PER_DISCOUNT", env::critic::PBRS_FRAMES_PER_DISCOUNT)?;
         m.add("POWER_ON_IDLE_STEP", zelda::power_on::IDLE_STEP)?;
         m.add("OBS_SCHEMA_VERSION", obs::OBS_SCHEMA_VERSION)?;
         m.add("OLDEST_OBS_SCHEMA", obs::OLDEST_OBS_SCHEMA)?;

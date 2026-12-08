@@ -16,6 +16,26 @@ use std::path::PathBuf;
 use zcore::state_file;
 use zcore::tracks::Mix;
 
+/// The watch a replay's start state carries (`zelda::state_file`: its embedded START or the state file it names; none
+/// from power on or from a file without one). A file this build cannot read is refused, as `Player::open` refuses its
+/// machine.
+fn start_watch(
+    rom: &zcore::Rom,
+    replay: &Replay,
+    resolve: &dyn Fn(&str) -> std::io::Result<Vec<u8>>,
+) -> Result<zelda::watch::Watch, ::replay::ReplayError> {
+    let bytes = match replay.source()? {
+        ::replay::Source::PowerOn { .. } => return Ok(zelda::watch::Watch::default()),
+        ::replay::Source::File { name, .. } => {
+            resolve(&name).map_err(|e| ::replay::ReplayError::Source(format!("state file {name}: {e}")))?
+        }
+        ::replay::Source::Embedded => replay.start_state().expect("parse checked the START state").blob.to_vec(),
+    };
+    zelda::state_file::decode(rom, &bytes)
+        .map(|snapshot| snapshot.watch)
+        .map_err(|e| ::replay::ReplayError::Source(format!("the start state: {e}")))
+}
+
 fn replay_err(e: ::replay::ReplayError) -> PyErr {
     ReplayError::new_err(e.to_string())
 }
@@ -85,6 +105,18 @@ impl PyReplay {
     /// The controller byte of every frame (META `buttons` names the bits).
     fn inputs<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u8>> {
         PyArray::from_vec(py, self.replay.inputs())
+    }
+
+    /// Controller 2's byte of every frame (all 0 when it pressed nothing: `uses_pad2` False, or a replay before
+    /// version 7).
+    fn inputs2<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u8>> {
+        PyArray::from_vec(py, self.replay.inputs2())
+    }
+
+    /// Whether controller 2 pressed a button anywhere (the INPUTS2 section; the Up+A trick).
+    #[getter]
+    fn uses_pad2(&self) -> bool {
+        self.replay.uses_pad2()
     }
 
     /// Every memory edit as an int64 [n, 4] array of (frame, address, previous byte, new byte); an edit at
@@ -493,9 +525,108 @@ pub fn replay_verify<'py>(py: Python<'py>, data: &[u8], states_dir: Option<PathB
     Ok(out)
 }
 
+/// The machine before each room a recorded chain run entered (2.0.3.0, `python -m triforce.arrivals harvest`: the
+/// arrival states of a model's whole games from their replays, no game played again). The replay is played once on
+/// the emulator; per room after the run's first (its ROOM events, each with its VISIT record) a dict:
+/// `index` (the room's index in the run), `frame` (the ROOM event's), `captured` (the input frame the state is of),
+/// `family` (the specialist that played the room; `-` for a run's closing milestone), `exit` (the outcome of the
+/// visit before: `exit-correct` is the route's way in), `step` (the step the run's own route numbered there, None off
+/// the route; the route may not be today's), `entry` (the side Link crossed into the room from the run's room before,
+/// as a route step's `entry` names it, `zelda::objectives::route_entry`: None for a jump that is no room's entry, a
+/// Wallmaster's drag; the door is the run's own, `triforce.arrivals.run_arrivals`, never the step's on today's
+/// route), `record` (the room's VISIT record) and `state` (a TFZSTATE's
+/// bytes, executor flags 0: the machine on the last frame before the entry on which the game had not yet made the
+/// room's monsters, `zelda::room_entry::is_pre_entry`, what a chain's `--harvest` saves, holding the bombs and keys
+/// the record says Link carried in: a room's cheat grant, taken back after that frame, is not in it). A room with
+/// no such frame since the room before is left out.
+#[pyfunction]
+#[pyo3(signature = (data, states_dir=None))]
+pub fn replay_arrivals<'py>(py: Python<'py>, data: &[u8], states_dir: Option<PathBuf>) -> PyResult<Bound<'py, PyList>> {
+    use zelda::{MapLocation, Nes, Var};
+    let (rom, replay, resolve) = (context::rom(py)?, parse(data)?, resolver(py, states_dir)?);
+    let (mut rooms, mut records) = (Vec::new(), Vec::new());
+    for record in replay.events() {
+        match record.map_err(replay_err)? {
+            ::replay::EventRecord { frame, event: Event::Room { level, room, in_cave, .. } } => {
+                rooms.push((frame, MapLocation::new(level, room, in_cave)));
+            }
+            ::replay::EventRecord { event: Event::Visit(text), .. } => {
+                let value: Value = serde_json::from_str(&text)
+                    .map_err(|e| ReplayError::new_err(format!("EVENTS section: a visit record: {e}")))?;
+                records.push((value, text));
+            }
+            _ => {}
+        }
+    }
+    let frames: Vec<u32> = rooms.iter().map(|room| room.0).collect();
+    let captures = py
+        .detach(|| -> Result<_, ::replay::ReplayError> {
+            let mut player = Player::open(rom.clone(), replay, &resolve)?;
+            let mut last = None;
+            let mut out = Vec::with_capacity(frames.len());
+            for frame in frames {
+                while player.frame() < frame {
+                    let (at, mut seen) = (player.frame(), None);
+                    let ran = player.step_watched(false, &mut |nes, when| {
+                        if matches!(when, ::replay::Watch::Before) && zelda::room_entry::is_pre_entry(|a| nes.peek(a)) {
+                            seen = Some(nes.snapshot());
+                        }
+                    })?;
+                    if let Some(machine) = seen {
+                        last = Some((at, machine));
+                    }
+                    if !ran {
+                        break;
+                    }
+                }
+                // A capture belongs to the entry that follows it, never to a later one.
+                out.push(last.take());
+            }
+            Ok(out)
+        })
+        .map_err(replay_err)?;
+    let json = py.import("json")?;
+    let out = PyList::empty(py);
+    for (index, capture) in captures.into_iter().enumerate().skip(1) {
+        let (Some((captured, mut machine)), Some((record, text))) = (capture, records.get(index)) else {
+            continue;
+        };
+        let ((frame, room), (_, previous)) = (rooms[index], rooms[index - 1]);
+        let count = |key: &str| record.get(key).and_then(Value::as_i64);
+        if let Some(bombs) = count("bombs_in") {
+            machine.poke(Var::Bombs.addr(), (bombs + count("route_bombs_in").unwrap_or(0)).clamp(0, 255) as u8);
+        }
+        if let Some(keys) = count("keys_in") {
+            machine.poke(Var::Keys.addr(), keys.clamp(0, 255) as u8);
+        }
+        if record.get("index").and_then(Value::as_u64) != Some(index as u64) {
+            return Err(ReplayError::new_err(format!(
+                "the replay's room {index} has the visit record of room {:?}: not a chain run's recording",
+                record.get("index")
+            )));
+        }
+        let step = record.get("step").and_then(Value::as_u64).map(|step| step as usize);
+        let d = PyDict::new(py);
+        d.set_item("index", index)?;
+        d.set_item("frame", frame)?;
+        d.set_item("captured", captured)?;
+        d.set_item("family", record.get("specialist").and_then(Value::as_str))?;
+        d.set_item("exit", records[index - 1].0.get("outcome").and_then(Value::as_str))?;
+        d.set_item("step", step)?;
+        d.set_item("entry", zelda::objectives::route_entry(previous, room))?;
+        // Python's parser, as `Replay.events` reads a visit record.
+        d.set_item("record", json.call_method1("loads", (text,))?)?;
+        d.set_item("state", PyBytes::new(py, &state_file::encode(&rom, &machine, 0)))?;
+        out.append(d)?;
+    }
+    Ok(out)
+}
+
 /// The owner's two bomb metrics over a replay (`env::bomb_windows::BombFrames`): every frame played from the
-/// replay's start, its EDITS (cheated bombs are not Link's own), and `facts`, the env's per-decision facts
-/// `[(frame, kill_all, bomb_allowed, tenth_off), ...]` in frame order (the replay's targets stream: the objective
+/// replay's start, watched from the watch its start state carries as the env's load kept it (inside a room; none at a
+/// door: `start_watch`), its EDITS (cheated bombs are not Link's own), and `facts`, the env's
+/// per-decision facts `[(frame, kill_all, bomb_allowed, tenth_off), ...]` in frame order (the replay's targets
+/// stream: the objective
 /// FIGHT, BOMB allowed by the bomb rule, the 10th kill's bomb not offered: the mode `never` or a `tenth_off` room;
 /// `frame` the input frames run before the decision). Returns
 /// the run's windows: `[{'metric': 'tenth'|'carrier', 'open_frame', 'open_room', 'close_frame', 'close_room'
@@ -521,11 +652,13 @@ pub fn replay_bomb_windows<'py>(
     let edits: Vec<::replay::Edit> = replay.edits().collect::<Result<_, _>>().map_err(replay_err)?;
     let windows = py
         .detach(|| {
-            let mut frames = BombFrames::new();
+            // The watch the env started from: the start state's, by `Session::load_watched`'s rule.
+            let saved = start_watch(&rom, &replay, &resolve)?;
+            let mut player = Player::open(rom, replay, &resolve)?;
+            let mut frames = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);
             for (frame, kill_all, bomb_allowed, tenth_off) in facts {
                 frames.facts(frame, StepFacts { kill_all, bomb_allowed, tenth_off });
             }
-            let mut player = Player::open(rom, replay, &resolve)?;
             let mut edit = edits.iter().peekable();
             let mut image = Box::new([0u8; zelda::tables::RAM_SIZE]);
             loop {
@@ -632,14 +765,15 @@ impl PyReplayPlayer {
     }
 
     /// The last frame as a (240, 256, 3) uint8 array; it must have been run with `render=True`.  With
-    /// `controller` the pad is drawn into it, the buttons held on that frame lit (as `ReplayScreen` draws it).
+    /// `controller` the pad is drawn into it, the buttons held on that frame lit, and controller 2's under it on a
+    /// frame that holds one of its buttons (as `ReplayScreen` draws them).
     #[pyo3(signature = (controller=false))]
     fn screen<'py>(&self, py: Python<'py>, controller: bool) -> PyResult<Bound<'py, PyAny>> {
         let player = self.player.lock();
-        let buttons = player.buttons();
+        let (buttons, buttons2) = (player.buttons(), player.buttons2());
         screen_with(py, player.nes(), true, |frame| {
             if controller {
-                ::theater::draw_controller(frame, buttons);
+                ::theater::draw_controllers(frame, buttons, buttons2);
             }
         })
     }
@@ -649,6 +783,12 @@ impl PyReplayPlayer {
     #[getter]
     fn buttons(&self) -> u8 {
         self.player.lock().buttons()
+    }
+
+    /// Controller 2's byte of the last frame run (0 before the first, and in a replay that presses nothing there).
+    #[getter]
+    fn buttons2(&self) -> u8 {
+        self.player.lock().buttons2()
     }
 
     /// Turns sound on at `rate` samples per second, or off (None).  It starts from whatever the game is

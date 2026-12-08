@@ -22,6 +22,7 @@ here. Every original name and line can still be found (see "Finding things").
 | A label or symbol by name or prefix | `grep -P "^Dodongo_" index/symbols.tsv` |
 | Which file holds a topic | [index/files.md](index/files.md); each file's header lists its labels with line numbers |
 | A routine as pseudo-C, with its inputs and outputs named | [c/README.md](c/README.md), then `c/bankN/<topic>.c` |
+| A trick explained step by step from the code: the raft skip into Dungeon 4 | [c/RAFT-SKIP.md](c/RAFT-SKIP.md) |
 | The bank, CPU address or ROM offset of a label | `grep -P "^Goriya_Update\t" index/addresses.tsv` |
 | A name or line of the original disassembly | `tools/asm.py where UpdateDodongo`, `tools/asm.py where Z_04:5855` |
 
@@ -118,7 +119,11 @@ tools/romdata.py --rom <PRG0 rom>     # regenerate data/ from the ROM
    with the label that proves it.
 5. **Documents.** Each bullet in `enemies.md`, `items.md` and `mechanics.md` carries at least one link written
    like the example under "Start here" (label name in backticks inside the brackets, then the file path and
-   `#L` line); write any line number, `gen` corrects path and line from the label name.
+   `#L` line); write any line number, `gen` corrects path and line from the label name. A document that quotes
+   a routine heads the quote as [c/RAFT-SKIP.md](c/RAFT-SKIP.md) does: the label name in backticks, then in
+   double brackets an `asm` link to the label and a `c` link to the C definition, and the C in a ```` ```c ````
+   block right below. `gen` keeps both lines current (the C is the file beside the asm), and `check` compares
+   the block with the C function; a line holding `/* ...` stands for omitted lines.
 
 ## Building (not set up here)
 

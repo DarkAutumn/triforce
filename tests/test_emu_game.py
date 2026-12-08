@@ -2,6 +2,7 @@
 and its hand-over (the same twice for a name and a delay), the name and the second quest, --invincible (hits put
 back, a killing hit undone), infinite counts, the ending's detection, the state key's file, the replays verifying."""
 
+import importlib.util
 from datetime import datetime
 
 import numpy as np
@@ -76,10 +77,70 @@ def test_the_whole_game_from_power_on_hands_over_on_the_first_screen(tmp_path):
     data = path.read_bytes()
     replay = _native.Replay(data)
     assert replay.source == {'kind': 'power-on', 'name': 'LINK', 'delay': 0}
-    assert replay.version == _native.REPLAY_VERSION == 5
+    assert replay.version == _native.REPLAY_VERSION == 7
+    assert not replay.uses_pad2 and not replay.inputs2().any()          # nothing on controller 2: no INPUTS2
     assert events(data) == [(game.hand_over.frame, 'control')]
     assert _native.replay_verify(data)['frames'] == game.frames
     assert replay.meta['human']['hand_over'] == {'frame': game.hand_over.frame, 'rng': game.hand_over.rng.hex()}
+
+
+def test_up_a_on_controller_2_in_the_item_screen_goes_to_the_continue_screen():
+    """The Up+A trick (asm:Submenu_UpdateActive): START opens the item screen; Up+A held on controller 2 does nothing
+    while it scrolls down, and once it is active leaves play for GameMode 8, the CONTINUE / SAVE / RETRY screen,
+    without dying; START on CONTINUE plays on from the first screen with three hearts.  Controller 2 is recorded
+    (INPUTS2, replay version 7) on the frames it was held, the replay verifies, and the player holds it there."""
+    game = game_of(GameSpec())
+    live, start = game.game, game.frames
+    game.step(emu.START)
+    held = 0
+    while live.state.ram[emu.GAME_MODE] != emu.CONTINUE_MODE:
+        assert held < 120, "Up+A on controller 2 never left the item screen"
+        game.step(0, emu.UP_A)
+        held += 1
+    assert held > 1                                                  # not while the item screen scrolls down
+    assert live.state.ram[0xFB] == 0x88                              # ButtonsDown+1: A ($80) and Up ($08)
+    pressed = game.frames
+    emu.run_until(live, emu.takes_input(emu.CONTINUE_MODE), 'the continue screen taking START')
+    game.step(emu.START)                                             # CONTINUE: the cursor's first line
+    emu.run_until(live, lambda ram: ram[emu.GAME_MODE] == emu.PLAY_MODE, 'play again')
+    state = game.state
+    assert state.full_location == (0, 0x77, False) and state.health == 3
+
+    data = game.replay()
+    replay = _native.Replay(data)
+    assert replay.version == 7 and replay.uses_pad2
+    inputs2 = replay.inputs2()
+    assert len(inputs2) == replay.frames == game.frames
+    assert [k for k, b in enumerate(inputs2) if b] == list(range(start + 1, pressed))
+    assert set(inputs2[start + 1:pressed]) == {emu.UP_A}
+    assert _native.replay_verify(data)['frames'] == game.frames
+    player = _native.ReplayPlayer(data)
+    player.step(pressed)
+    assert (player.buttons2, player.ram()[emu.GAME_MODE]) == (emu.UP_A, emu.CONTINUE_MODE)
+    player.step(1)
+    assert player.buttons2 == 0
+
+
+def test_the_up_a_demo_script_plays_the_corpus_file():
+    """``scripts/record_up_a_demo.py`` regenerates ``corpus/replays/v7-up-a-continue.tfreplay``: the same inputs on
+    both controllers and the same RAM and battery RAM at the end (META names the checkout that recorded it, so the
+    bytes differ)."""
+    require_rom()
+    spec = importlib.util.spec_from_file_location('record_up_a_demo', ROOT / 'scripts' / 'record_up_a_demo.py')
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+    data, steps = demo.record()
+    corpus = (ROOT / 'corpus' / 'replays' / 'v7-up-a-continue.tfreplay').read_bytes()
+    made, kept = _native.Replay(data), _native.Replay(corpus)
+    assert made.frames == kept.frames == steps['frames']
+    assert list(made.inputs()) == list(kept.inputs()) and list(made.inputs2()) == list(kept.inputs2())
+    ends = []
+    for replay_bytes in (data, corpus):
+        player = _native.ReplayPlayer(replay_bytes)
+        player.step(steps['frames'])
+        ends.append(bytes(player.ram()))
+    assert ends[0] == ends[1]
+    assert [k for k, b in enumerate(made.inputs2()) if b] == list(range(steps['up_a_from'], steps['up_a_until']))
 
 
 def test_a_reset_hands_over_the_same_game_for_the_same_name_and_delay(tmp_path):

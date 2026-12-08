@@ -447,8 +447,11 @@ fn movie_import_writes_a_movie_that_plays_to_the_recorded_end() {
 /// `golden-d2first-34-networks` (1.9.0.0), `golden-d3first-51-networks` (the owner's corrected order with its two
 /// dock warps, his bomb rules and without 0:0x2d's cave: recorded on 2.0.0.12, 153,136 frames, 2 cheated bombs),
 /// `golden-d3first-single-network` (one network in every slot, 2.0.0.11), `single-run-d3first-old-order-51-networks`
-/// and `planner-d2first`.  A failure here means replays people kept no longer replay: read the AGENTS.md rule
-/// before touching the files.
+/// and `planner-d2first`; `v6-power-on-load` (version 6, the released v2.0.3.0 build, by `LiveGame`: power on, 40
+/// frames walking up, a savestate saved, 60 walking left, the savestate loaded again (a LOADED `TFZSTATE` version 7
+/// state), 60 walking right) and `v7-up-a-continue` (version 7: power on, the item screen, Up+A on controller 2,
+/// CONTINUE; the INPUTS2 section; `scripts/record_up_a_demo.py`).  A failure here means replays people
+/// kept no longer replay: read the AGENTS.md rule before touching the files.
 #[test]
 fn the_replay_corpus_still_verifies() {
     if !have_rom() {
@@ -461,7 +464,7 @@ fn the_replay_corpus_still_verifies() {
         .collect();
     files.sort();
     for needed in ["golden-d2first-to-dungeon3-triforce", "v0-power-on", "v0-state", "golden-d2first-34-networks",
-                   "golden-d3first-51-networks", "golden-d3first-single-network"] {
+                   "golden-d3first-51-networks", "golden-d3first-single-network", "v6-power-on-load", "v7-up-a-continue"] {
         assert!(files.contains(&format!("corpus/replays/{needed}.tfreplay")), "{needed} is missing: {files:?}");
     }
     let out = tf(&["replay", "verify", "corpus/replays"]);         // the folder: every *.tfreplay in it
@@ -500,6 +503,30 @@ fn the_replay_corpus_still_verifies() {
                  "the game ended in (level 9, room 0x32)"] {
         assert!(single.contains(line), "{line}: {single}");
     }
+    // Version 6 has no controller 2; version 7 records it where it pressed a button.
+    let v6 = info("v6-power-on-load");
+    for line in ["version:  6", "frames:   823", "source:   power-on LINK 0", "states:   1 END, 1 LOADED", "triforce: 2.0.3.0"] {
+        assert!(v6.contains(line), "{line}: {v6}");
+    }
+    assert!(!v6.contains("pad 2:") && !v6.contains("INPUTS2"), "{v6}");
+    let up_a = info("v7-up-a-continue");
+    for line in ["version:  7", "frames:   1120", "source:   power-on LINK 0", "pad 2:    13 frames held: UP+A at frames 833-845",
+                 " INPUTS2 ", "triforce: 2.0.3.0"] {
+        assert!(up_a.contains(line), "{line}: {up_a}");
+    }
+}
+
+/// A TFMOVIE has one controller: `tf movie import` refuses a replay that pressed controller 2, and writes nothing.
+#[test]
+fn movie_import_refuses_a_replay_that_presses_controller_2() {
+    if !have_rom() {
+        return;
+    }
+    let tmp = TempDir::new("import-pad2");
+    let out = tf(&["movie", "import", "corpus/replays/v7-up-a-continue.tfreplay", "-o", &tmp.arg("movies/up-a.tfmovie")]);
+    assert_eq!(out.status.code(), Some(2), "{}{}", stdout(&out), stderr(&out));
+    assert!(stderr(&out).contains("presses controller 2, which a TFMOVIE does not record"), "{}", stderr(&out));
+    assert!(!tmp.join("movies/up-a.tfmovie").exists());
 }
 
 #[test]
@@ -629,4 +656,47 @@ fn replay_clip_writes_a_replay_for_each_visit() {
     let out = tf(&["replay", "clip", &source, "--room", "0:77", "--visit", "3", "--out", &tmp.arg("none")]);
     assert_eq!(out.status.code(), Some(1));
     assert!(stdout(&out).contains("no visit 3 to 0:0x77 (2 visits)"), "{}", stdout(&out));
+}
+
+/// `tf state info`: a line a file with its version, its sections and the watch it carries (`zelda::watch`): a
+/// version 6 state of the corpus has none, nor has a version 7 file the emulator wrote; a file with the watch's
+/// section says its version, and one of a version this build does not read says a load refuses it. No state: exit 2.
+#[test]
+fn state_info_says_what_a_state_file_carries() {
+    if !have_rom() {
+        return;
+    }
+    use zelda::watch::{SECTION, SECTION_VERSION, Watch};
+    let rom = Rom::from_ines(&test_rom::bytes().unwrap()).unwrap();
+    let tmp = TempDir::new("state-info");
+    let old = "corpus/states/1_73s_0-55fb1e5efd5d2668.tfzstate";
+    let machine = state_file::decode(&rom, &std::fs::read(repo().join(old)).unwrap()).unwrap().machine;
+    let watch = Watch::default().encode();
+    let mut newer = watch.clone();
+    newer[..2].copy_from_slice(&(SECTION_VERSION + 1).to_le_bytes());
+    std::fs::write(tmp.join("alone.state"), state_file::encode(&rom, &machine, 1)).unwrap();
+    std::fs::write(tmp.join("watched.state"), state_file::encode_with(&rom, &machine, 2, &[(SECTION, &watch)])).unwrap();
+    std::fs::write(tmp.join("newer.state"), state_file::encode_with(&rom, &machine, 0, &[(SECTION, &newer)])).unwrap();
+    let out = tf(&["state", "info", old, &tmp.arg("alone.state"), &tmp.arg("watched.state"), &tmp.arg("newer.state")]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = stdout(&out);
+    let lines: Vec<&str> = text.lines().map(|line| line.split_once(": ").expect("path: line").1).collect();
+    let size = watch.len();
+    assert_eq!(
+        lines,
+        [
+            "TFZSTATE 6, flags 0, no sections, no watch".to_owned(),
+            "TFZSTATE 7, flags 1, no sections, no watch".to_owned(),
+            format!("TFZSTATE 7, flags 2, sections WTCH {size}, watch {SECTION_VERSION}"),
+            format!(
+                "TFZSTATE 7, flags 0, sections WTCH {size}, watch {} (refused: this build reads {SECTION_VERSION})",
+                SECTION_VERSION + 1
+            ),
+        ]
+    );
+    assert!(text.starts_with(&format!("{old}: ")), "{text}");
+    std::fs::write(tmp.join("junk.state"), b"not a state").unwrap();
+    let out = tf(&["state", "info", &tmp.arg("junk.state")]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("not a TFZSTATE file"), "{}", stderr(&out));
 }

@@ -4379,3 +4379,224 @@ train yet." His answers to the lead's questions (`~/zelda/2.0.3.0-questions.md`)
 - **Out:** statues as entities; the items skipped in the 2.0.2.0 discussion (beams at range, the red candle in Bubble
   rooms, memory in the network, boomerang pickups).
 - **His 8x4c take**: yes, later.
+
+## 2026-12-03 — 2.0.3.0: the route without the red ring is approved; the audit is ruled (the owner)
+
+The owner's answers, Dec 3, to the scout's file (`~/zelda/2.0.3.0-scout.md`: the route proposal, the audit of what
+the network is told that a player might not know, the open questions). Still nothing is walked or trained: builds
+and tests only until 2.0.2.0 has landed and he says go.
+
+- **The route is as read** (built on `route65`): between Dungeons 8 and 9 `d3first` crosses 0x38 W → N once (no 0x48,
+  no 0x47's cave: 14 containers into Level 9), and 9x16 is one visit, W → N (9x26, 9x27, 9x17, 9x07 and the ring cellar
+  are off the route). 275 steps (292); every step before 0x38 is the same step; `d2first` keeps the ring and 0x47's
+  heart (its steps compare equal, `tests/fixtures/d2first_steps.json`).
+- **Patra 1 (9x16): the minimum is the walls only, 4** (9x06 W, 9x20 N, 9x31 W, 9x04 W). With 3 of his own bombs or
+  fewer as he enters, Link kills the Patra for the room's four; with 4 or more he passes him, and with 4 to 7 the
+  Patra's bombs are left, "as long as 4 bombs is enough to complete the run" (`bomb_rules: treasure_below_rooms`
+  9x16 below 4; `tests/test_game_map.py::test_d3first_plays_dungeon_9_without_the_red_ring` recounts the walls from
+  the route). The decision is made on entering and holds for the visit.
+- **The bomb reserve covers every wall still ahead and goes down by one as each wall is bombed**: 6 leaving 0x6d, 5 in
+  9x56, 4 from 9x55 through 9x16, then the blocks' 4, 3, 2, 1, 0. "We don't have forced drops other than Patra 1, we
+  can count on Patra 1 to drop bombs, otherwise has to reserve": he is the one certain refill and so the fallback
+  when Link arrives short; everywhere else the walls are reserved.
+- **The no-clips way keeps its shape.**
+- **The audit** (23 items; Audit65's list is part (b) of the scout's file):
+  - **The ringleader mark is removed** (`entity_features` `ringleader`: the monster in object slot 1 of a ringleader
+    room): "we are removing the ringleader mark, that's too much hidden knowledge."
+  - **A Blue Leever under ground is hidden, "zora too. He gets position when they surface."**
+  - **A Red Wizzrobe's heading, speed and touch forecasts are hidden while it is not drawn.**
+  - **The frame counter is replaced by the beat since a shot was seen**, but nothing changes in Ganon's room: the
+    true phase stays available there (its parity with his phase time is what tells the side he jumps to).
+  - **Ganon's hidden position and heading: not in 2.0.3.0.** "It's a big problem but that fight is going to be so
+    annoying without it." His fight keeps the target at his true position and his heading; the findings go to the
+    backlog for a later retrain.
+  - **The slot-1 Gibdo or Stalfos**: as decided Nov 30. **The drop cycle behind the carrier marks: keep.** "The rest
+    is as you say": every other line keeps what it has.
+  - One observation schema bump covers these (11 → 12, `OLDEST_OBS_SCHEMA` 12): branches `hidden65` (the four
+    observation rulings) and `carrier65` (the carrier rule).
+
+## 2026-12-03 — A room's fight is considered when its lying treasure is not taken (route65; its review)
+
+Built on `route65` for 9x61 on `d3first`'s plain way, recorded after FableRoute70's review: the route's other claim
+("the engine needed no change", in `docs/routes/d3first.md` and the scout's file, both corrected) was wrong.
+
+- **The change** (`crates/zelda/src/objectives.rs`, the room objective): before, any treasure lying in the room kept
+  the objective from considering a fight at all. Now a lying treasure the step does not take (`treasure: skip`, or a
+  map or compass) leaves the room's other reasons standing: a combat shutter, a push block that moves only once the
+  room is clear, `treasure: clear`. A treasure the step takes is still the target first. 9x61's key is skipped since
+  2.0.2.0 and lies there from the start, and its block to the stairs moves only once the Patra is dead: the objective
+  sent Link to push the block with the Patra alive, for ever.
+- **It applies on every route and step**, `d2first` included. The review counted the candidate steps (a skipped
+  treasure lying while monsters live): about 29 on `d3first` and 32 on `d2first` (3x6b key and Zols, 5x47, 5x26,
+  5x37, 6x68 compass and Zols, 8x4c key and Pols Voice, 9x61, 9x27 map and Patra on `d2first`, ...). Which of them
+  have a combat shutter or a wanted block, and so change kind, the data alone does not tell.
+- **Pinned**: `crates/zelda/tests/d9.rs` `a_skipped_key_lying_in_9_61_does_not_keep_the_plain_way_from_fighting_the_patra`
+  (step 252, key lying, Patra alive: Fight).
+- **Not done (the hard rule: no queue job but builds and tests until 2.0.2.0 lands)**: an objective digest over every
+  walked `d2first` and `d3first` state, at ea0045af against `route65`, listing the rooms whose objective kind changes.
+  It runs when 2.0.3.0 has queue time; any changed room other than 9x61 is a behaviour change to review then.
+
+## 2026-12-04 — 2.0.3.0's change document: what goes in before the teachers train (the owner)
+
+The owner, Dec 4: "I think we are ready to go on 2.0.3 training [...] The major timesave in the game is coming with
+the red ring/heart skip, so further refining .2.0 is likely out." His answers to the lead's list (A: rewards and
+objectives, B: open questions; "The rest looks good, no comments from me"). The room-by-room record is
+`~/zelda/2.0.3.0-feedback.md`; the investigations' write-ups are named there.
+
+- **Look-ahead settled when the weapon ends** (Bombs68): a weapon's look-ahead credits only its own weapon's hits;
+  the 200-frame expiry no longer counts the item sub-screen (no double payment); every predicted hit that does not
+  land is taken back exactly (outside the per-step cap); a bomb whose credited hit is spoiled ends net negative
+  (−0.25 on top of the take-back: a spoiled bomb nets −0.50); a swing on a pending bomb's target is held until the
+  blast resolves. **The wall's bomb** (the owner): "Taking back the hits in the bomb-wall case is fine, but make sure
+  it's not a negative reward there. If we push enemies out of the way when bombing the wall... don't reward for that
+  push, zero out both the sword swing and the bomb hit on the enemy, but link still gets a reward for hitting the
+  wall. It wasn't a wasted bomb. [...] Bomb -> push enemies away -> miss = net negative. Bomb -> push enemies away ->
+  hits wall = same reward for hitting the wall with a bomb with no enemies nearby. Perhaps slightly lower to
+  penalize the push-away, but not negative or 0." The take-back also covers `reward.wall_bomb_kill`.
+- **Carrier targets end with the step's goal** (Fort Gibdo 5x65 eastbound: only the exit once the bombs are
+  taken); **no carrier targets on 6x2c's crossing**.
+- **Bombs need two targets** in the NSU Room 4x31 and the Breakfast Room 4x32: BOMB as a weapon only while 2 or more
+  enemies are alive (`min_enemies: 2`); in 4x31 only Vires count. The 10th-kill bomb is untouched. **No bomb-hit
+  reward for Keese** in 4x31. **Both Blue Lagoons** (8x5e, 8x3e): cap 2, floor 2 (built Dec 4).
+- **Bubbles**: no walking reward toward monsters while the sword is cursed.
+- **Clocks**: under the clock the observation shows frozen monsters as frozen (velocities and touch forecasts zero,
+  Goriyas not ready to throw, a frozen Wizzrobe's timer held); a clock planted in 5-10% of episodes in the rooms the
+  route must clear. **Open, to discuss: 7x0d** (the Wallmaster room): the owner, "We need to practice with clock drops
+  in that room, but the agent must be explicitly pushed away from it. IE grabbing the clock ends the room with a
+  penalty. I worry this will push the agent away from other clocks in the run, as they are universally one of the
+  best drops in any other room. You may want to flag that clock 'hurts to touch' and 'unkillable' from the
+  sword/boomerang so it doesn't try to grab it? This warrants some discussion." **Decided the same day: "Fence it.
+  But also disable the boomerang in the room (red candle is the right secondary weapon). But keep in mind being hit
+  by a bubble and shoved into one, or swording it from a small distance will still pick it up, so the fence needs to
+  be far enough a sword swing won't reach it. The bubble shove is fine, that's sufficiently rare that we won't bother
+  with it."** While a Wallmaster is still to come, the moves that would bring Link or his sword onto a lying clock in
+  7x0d are not offered and the fenced squares are obstacles in the observation; no penalty (nothing to spread to
+  other clocks); BOOMERANG off in 7x0d; 7x0d joins the planted-clock share. In the Goriya scout run too.
+- **7x1b's bomb floor 5** (the owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+. We still need bombs
+  desperately, but fighting with 6 or 7 seems wasteful"; Cycle74, `~/zelda/brainstorm-7x1a-drops.md`: at the blanket
+  floor of 8, 60 of 63 runs that left 7x1a with more bombs fought 7x1b anyway): its treasure fight only with 5 or
+  fewer bombs. "We'll deal with the 'not killing for bombs' after 2.0.3.0" (the backlog's "Kills timed to the drop
+  cycle").
+- **The walking reward in fights** (fix 7, the 7x1b finding): a true potential (balanced), everywhere. **First a
+  scout run** (the owner: "I like the idea of training goriya with that change and see how it reacts before we do the
+  full training run. I think we'd want to just have all of the changes in this goriya scout run"): one Goriya
+  teacher by `gen2-goriya/t61e-s1`'s recipe with every change of this entry, then 1000 replays of 7x1b (the Blue
+  Goriya bomb room) on it and on 2.0.2.0 from the same starts, for him to watch. Top priority; the full stage 1 waits
+  for it.
+- **Digdogger 7x1c, the owner's line**: exploration paths that close in and lay the bomb before the recorder;
+  RECORDER held until Link is near the big Digdogger.
+- **Aquamentus at 1 heart** (7x2a): the owner, "Are we over-tuning this for a rare situation? Perhaps we add a step to
+  training to test whether the first teacher learns this behavior, then we decide to try to teach out of it [...]
+  Or do you think we should teach low-health fighting aquamentus?" Decision deferred to the check: the Aquamentus
+  teacher's health includes Boss71's 1-heart probe (`~/zelda/2.0.3.0-one-heart.md`); low-heart starts only if it hides.
+- **Manhandla**: the bomb pays per hand killed.
+- **B**: the share of resets drawn from real arrivals 0.5 (question 28); tracks that are no seed of the task are
+  filtered out; every track is rebuilt for the new route and state format; the saved memory carries across a family
+  switch inside one room; staged kills off everywhere unless a teacher fails without them (question 27); Manhandla's
+  bomb draw from real arrivals (question 26).
+- **The plan**: build, fable reviews, the Goriya scout run; then the walk (40 doors), the harvest and refit from
+  2.0.2.0's games, every track rebuilt, stage 1 (14 teachers, arrival starts from the first training, each judged on
+  whole games), stage 2, PPO arms by arm 4's recipe (the Wizzrobes first). Judged against 2.0.2.0 up to Dungeon 9's
+  entrance, both completion rates, speed first. 1x53's bomb-wall fight on as arm A (his take is the reference).
+
+## 2026-12-05 — The Goriya scout ships fix 7 everywhere (the owner)
+
+The scout run (`gen3-goriya-scout/s1`, from `gen33` at e46a3912; `~/zelda/slices/7x1b-scout/README.md`): against
+2.0.2.0 from the same 774 arrivals at 7x1b, passed 96.0% (94.8%), hearts lost 0.43 (0.65; paired −0.17), median pass
+22.2 s (25.6), slowest 33.9 s (60.7), boomerang 0.29 a visit (4.98), the sword landing 25.4 of 26.3 swings; the walking
+reward +0.48 a visit (2.0.2.0 under the old formula +3.81). The owner: "It's not a loss, this is actually fantastic
+play. The boomerang use I saw was good, just rare. We don't walk into them, we are blocking and waiting on enemy
+boomerangs appropriately. This all was a complete and total success. Ship this, entirely. Time to move on [...] this
+actually gives me a ton of confidence we found the right formula here." Every change of the document stands as built
+for stage 1; next, the walk, every track rebuilt, and the teachers.
+
+## 2026-12-05 — Stage 1's open choices (the owner; check-in of Dec 5)
+
+- **Heart values from Dungeon 8's exit on: off for stage 1** (Stage78's `--unfit-from 229`), refitted from 2.0.3.0's
+  own no-ring games before the PPO stage. The owner: "Don't be afraid to use more training (or restart if you have to)
+  if the model hasn't learned enough when updating the table. I know this is important because after the red ring, the
+  agent fights like hearts don't matter."
+- **Dungeon 9's unfitted doors: the generation's wide draw** until 2.0.3.0's own arrivals exist.
+- **Ganon's own draw** (`hp [0.07, 0.6]`, no full-health starts; M23). The owner: "Gannon's fight doesn't change
+  depending on the number of hearts (sword beams don't affect him), it's just how many hits link can take before dying.
+  Feel free to tune this however makes sense."
+- **1x53's bomb-wall fight on in stage 1** (`wall_fight_rooms`; the owner: "definitely on now, don't let teachers
+  learn bad habits then try to train it out of them"). Its track was not rebuilt: stalfos-keese-gel@d3first trains
+  with its curriculum off, so 1x53 has no track; instead the 14 doors from `1_43s` to Dungeon 1's exit were walked
+  again with the wall first and installed (Fix81, `docs/experiments/wall-fights.md` §9, 3).
+- **The Vire's and the Zol's splits priced as one kill** (the owner: "Fix it now. But a vire -> 2x keese should pay
+  less than killing a vire in one bomb [...] When link has bombs and when we should use them, bombing vire shouldn't pay
+  less than killing vire->2xkeese. This is because using the bomb is safer (kills outright, no keese to hunt down) and
+  possibly pays drops whereas keese do not. Bombs also cost a resource though. [...] make a bomb kill of a vire roughly
+  the same or slightly more value than swording it down, and the extra swings shouldn't count for extra reward. Same
+  with zol/gel really, but that really only matters in the breakfast room ...which is still important. Long story
+  short, make sure the price is right, and make sure Zol/Gel get the same treatment"): the split pays nothing on
+  whatever step sees it; a Vire (with its Keese) and a Zol (with its Gels) is worth one price however it dies, the bomb
+  kill net of the bomb's cost the same or slightly more than the sword's way.
+- **"No bomb-hit reward for Keese in 4x31" under the split pricing** (the Dec 4 line above, kept by the lead on Dec 5
+  after the split pricing first replaced it): in the NSU Room a Keese a bomb hurts pays nothing at all, neither
+  `reward-bomb-hit` nor the split child's share (`reward-split-child`), whether the bomb's look-ahead predicted it
+  (the BOMB step) or not (the step its blast lands); a swing on a Keese there still pays the child's share, and a
+  bombed Keese elsewhere its share. The Vire in the same blast pays as any bomb kill (`env::critic::NO_KEESE_BOMB_PAY`).
+  The split pricing's far shot pays no `reward-beam-timed` on a split or a split's child (FableFix81), so the bomb's
+  outright kill of a Vire or a Zol still pays at least the shot's or the sword's way, every term summed.
+
+## 2026-12-07 — Dungeon 9 without the red ring: the bar for 2.0.3.0 (the owner)
+
+The owner, Dec 7: "You are allowed to workshop d9 if needed. Dropping the red ring makes d9 incredibly difficult (even
+for me, a speedrunner) [...] be flexible, all up in this [...] if you have ideas to make d9 go better, you can try them
+out. Perhaps don't spend an entire week here, an extra day or two experimenting is fine [...] a lot of this run is just
+getting to d9 on a fast pace with a decent bomb count and high hearts [...] if we are back at the same success rate
+for ENTERING d9, and we do clear the dungeon (it's not a 95%+ failure rate from entry to do d9 to win), then this is
+probably good enough for 2.0.3. [...] Keep high standards for entering d9. Expect to clear the dungeon at LEAST 1 in 20
+times, hopefully far more than that. Experiment if you think you have something of value. Land the whole thing without
+wasting cycles if you run out of ideas...dropping the red ring and winning a few times is the minimum bar for 2.0.3.
+Losing all runs and never completing is the red line. (NOT maintaining 15-22% game clearance rate). But again, don't
+accept mediocrity when we can do better this round, if you have ideas or see the problem."
+
+- **The bar:** whole games from power on reach Dungeon 9's entrance at least as often as 2.0.2.0's (480 of 1000),
+  with hearts and bombs as good. Dungeon 9 from its entrance: 1 in 20 or better is acceptable, hoping for far more.
+  The 15-22% whole-game rate of 2.x is not the bar.
+- **Corrected the same day** (the owner): "If nothing moves D9 meaningfully AFTER TRYING and EVEN IF that is no
+  clears, land the model and we will work on it. The minimum bar isn't 1 in 20, it's '(1 in 20)+ would be acceptable,
+  landing the model with no wins is acceptable if there's no reasonable forward progress from simple fixes alone',
+  and we'll pick it up there." So no Dungeon 9 result blocks the landing once the simple fixes have been tried.
+- **Time for Dungeon 9 experiments:** a day or two, where there is an idea with a reason behind it.
+
+## 2026-12-07 — Wallmaster gets a teacher of its own (the owner)
+
+Stage 1's `others` teacher (`gen3-others/s1b`, 7x0d without its exploration path) still hid in 7x0d after 1,062 of
+its episodes there, more than the Wallmaster-only arm B needed to learn to fight (963), while its other rooms were at
+0.89-1.00: in the group, 7x0d is about 14% of each update, in B most of it. A Wallmaster-only teacher
+(`gen3-wallmaster/s1`, B's setup, 1,500 iterations) fills both of the family's slots (`wallmaster@d3first` and
+`wallmaster@d3first:late`, after `@others` in the team spec). The owner: "Good plan. A standalone wallmaster teacher
+seems the correct thing to do. Wallmasters are sufficiently different from other enemies I'm surprised we haven't
+split it before." For the next generation: Wallmaster as its own group in `triforce/groups.yaml`, as the Wizzrobes
+were split out (round 40).
+
+## 2026-12-07 — 7x0d's lessons made standing: the plan (the owner)
+
+The standalone Wallmaster teacher kills in 7x0d (19 of 40 clears at it900) but finishes 1 (the block push W and the
+stairs), and plays 1x45 like 7x0d's fight (0 of 40 crossed; `others` crosses 39 of 40). The owner: "Cleared-room path.
+In fact we should probably do this every time for this room. Do the recommended for both. This leads me to think we
+need to anticipate this problem in future runs and have a plan to fix them. [...] Do we need pre-staged fights to learn
+from at first? What would the right long term fix be here [...] so we don't re-fight this battle every new model." On
+the lead's plan: "YEs, that scope is fine, but keep a close eye on unintended consequences of this change."
+
+- **Now (2.0.3.0):** 7x0d's only curriculum track starts at the clear (real states) and runs to the block push and the
+  stairs, from now on every generation; a room-level team slot (`Slot87`) so 1x45 comes from `others` and 7x0d from
+  the standalone teacher.
+- **Built while stage 2 and PPO run, for the next generation's teachers, each off unless a task turns it on, each
+  measured before it becomes a default:** a stuck curriculum detected by the health check (a track point that hasn't
+  moved for N iterations at near-zero success) with the fall-back to the door's seeds, and the track probe's mid-track
+  refusals a preflight failure to answer; phase starts from the walk (the state at each room's clear, for rooms with
+  something to do after it: a block, stairs, a key, a shutter) as extra seeds; a preflight check of each room's share
+  of an update's steps, flagging a room for its own group; pre-staged fights as a scaffold that fades to none by
+  mid-training, per room, only where the room's own measurement shows it helps (never constant: M21); Wallmaster its
+  own group in `groups.yaml`.
+- **An experiment first, rewards:** a steady small cost for time in a fight room with monsters alive and no progress,
+  in place of the free run-out (hiding was the cheap ending for Aquamentus and 7x0d; making it a hard failure made
+  7x0d worse).
+- **Unintended consequences** (the owner's warning): every piece gets an arm against its absence on the rooms it
+  touches and the families beside them, judged on the full P11 read (every start, hearts, time), before it is a
+  default.

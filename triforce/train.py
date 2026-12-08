@@ -128,8 +128,8 @@ from .jobs import progress as job_progress
 from .metrics import MetricsLogger, format_summary
 from .model import ModelConfig, ZeldaPolicy, obs_spec_from_space
 from .observation import observation_space
-from .inputs import MissingInput, check_task, task_demos
-from .ppo import PPO, IterationResult, PPOConfig
+from .inputs import MissingInput, check_task, task_demos, watch_note
+from .ppo import PPO, IterationResult, PPOConfig, check_discount
 from .run_stats import TRAIN_NAME as TRAIN_STATS
 from .run_stats import write_train as write_train_stats
 from .specialist import SpecialistConfig, list_specialists, load_specialist
@@ -456,9 +456,10 @@ def cli(argv=None) -> int:
 
 def resolve_warm_start(value: str, root) -> Path:
     """A warm_start entry (``--load``, the yaml's ``warm_start``): a checkpoint file, a run dir holding one, a team
-    slot (``family@route``: its ``promoted.<route>``, ``family@route:late``: its ``late.<route>``), a store run
-    (``FAMILY/RUN``), or a family name (its promoted checkpoint).  Anything else raises ``MissingInput`` naming what
-    was looked for (round 40: a mistyped run dir was read as a family name)."""
+    slot (``family@route``: its ``promoted.<route>``, ``family@route:late``: its ``late.<route>``,
+    ``family@route[ROOM]``: its ``room.<route>.<room>``), a store run (``FAMILY/RUN``), or a family name (its promoted
+    checkpoint).  Anything else raises ``MissingInput`` naming what was looked for (round 40: a mistyped run dir was
+    read as a family name)."""
     path = Path(value)
     if path.is_file():
         return path
@@ -468,7 +469,9 @@ def resolve_warm_start(value: str, root) -> Path:
         raise MissingInput(f"warm start {value}: a directory without {registry.CHECKPOINT_NAME}")
     if '@' in value:
         family, route, late = store.split_slot(value)
-        pointer = (registry.late_pointer(family, root, route) if late else
+        room = store.slot_room(value)
+        pointer = (registry.room_pointer(family, root, route, room) if room is not None else
+                   registry.late_pointer(family, root, route) if late else
                    registry.promoted_pointer(family, root, route))
         if not pointer.is_file():
             raise MissingInput(f"warm start {value}: no {pointer.name} for {family} in {registry.models_root(root)}")
@@ -650,32 +653,42 @@ class Where:
         return [record for _, record in self.data.values() if record is not None]
 
 
-def data_sources(args) -> dict:
-    """kind -> (folder, record) of the harvested states and trajectories a training reads (``paths.data_source``:
-    ``--data KIND=NAME``, else this checkout's own folder while it has one, else the kind's current snapshot); a kind
-    that is nowhere is (None, None) and the training behaves as it always did without it (a named one is an
-    error)."""
+def data_sources(args, config) -> dict:
+    """kind -> (folder, record) of the harvested states and trajectories a training of task ``config`` reads
+    (``paths.data_source``: the task's ``harvested_snapshot`` or ``--data KIND=NAME``, else this checkout's own folder
+    while it has one, else the kind's current snapshot); a kind that is nowhere is (None, None) and the training
+    behaves as it always did without it (a named one is an error). ``--data harvested=X`` with a task naming another
+    snapshot is refused."""
     names = {}
     for item in args.data:
         kind, sep, name = item.partition('=')
         if not sep or kind not in ('harvested', 'trajectories') or not name:
             raise SystemExit(f"--data {item}: KIND=NAME with KIND harvested or trajectories")
         names[kind] = name
+    task = config.harvested_snapshot
+    if task is not None and names.get('harvested', task) != task:
+        raise SystemExit(f"triforce train: --data harvested={names['harvested']}: {config.name} names "
+                         f"harvested_snapshot {task!r}")
     found = {}
     for kind in ('harvested', 'trajectories'):
+        name = task if kind == 'harvested' and task is not None else names.get(kind)
         try:
-            found[kind] = paths.data_source(kind, names.get(kind))
+            found[kind] = paths.data_source(kind, name)
         except paths.MissingError as error:
             if kind in names:
                 raise SystemExit(f"triforce train: --data {kind}={names[kind]}: {error}") from error
+            if name is not None:
+                raise SystemExit(f"triforce train: {config.name} names harvested_snapshot {name!r}: {error}") \
+                    from error
             found[kind] = (None, None)
     return found
 
 
-def source_lines(args, data: dict) -> dict:
-    """kind -> one line saying which data the training reads and why (printed at its start, carried by its
-    manifest): this checkout's own folder (the layout before the store), a store snapshot (``--data``, the
-    checkout's pin in ``triforce/data_pins.yaml``, or the kind's current one), or none."""
+def source_lines(args, data: dict, config) -> dict:
+    """kind -> one line saying which data the training of task ``config`` reads and why (printed at its start,
+    carried by its manifest): this checkout's own folder (the layout before the store), a store snapshot (the task's
+    ``harvested_snapshot``, ``--data``, the checkout's pin in ``triforce/data_pins.yaml``, or the kind's current one),
+    or none."""
     named = {item.partition('=')[0] for item in args.data}
     lines = {}
     for kind, (path, record) in data.items():
@@ -685,18 +698,21 @@ def source_lines(args, data: dict) -> dict:
         elif record.get('legacy'):
             lines[kind] = f"this checkout's folder {path} (the layout before the store)"
         else:
-            why = '--data' if kind in named else f'pinned by {paths.PINS_FILE}' if record.get('pinned') else 'current'
+            why = ("named by the task's harvested_snapshot" if kind == 'harvested' and config.harvested_snapshot
+                   else '--data' if kind in named else f'pinned by {paths.PINS_FILE}' if record.get('pinned')
+                   else 'current')
             lines[kind] = f"store snapshot {record['snapshot']} ({why}: {path})"
     return lines
 
 
-def where_to(args, specialist: str) -> Where:
+def where_to(args, config) -> Where:
     """The training's ``Where``: in the store when a store team plays (``--team``, or no models folder here and the
     store has a current one) or ``--resume`` names an open run: its run allocated there (``--run-id`` its name;
     ``--load`` of a store run its parent) or resumed; else the models folder as before."""
+    specialist = config.name
     models = registry.models_root(args.models_dir)
     team = registry.team_in_use(args.models_dir)
-    data = data_sources(args)
+    data = data_sources(args, config)
     if team is None and args.resume is None:
         return Where(models, models, data=data)
     if args.resume is not None:
@@ -736,20 +752,28 @@ def main(argv=None) -> Path:
         raise SystemExit("--device cuda requested but CUDA is not available")
     registry.use_team(args.team, args.models_dir)
 
-    # The data snapshots the run reads (``data_sources``: this checkout's folders, else the store's), so the checks
-    # below look where the training will.
-    probe = Where(Path(), Path(), data=data_sources(args))
-    sources = source_lines(args, probe.data)
+    # The data snapshots the run reads (``data_sources``: the task's named snapshot, this checkout's folders, else the
+    # store's), so the checks below look where the training will.
+    task = load_specialist(args.specialist)
+    probe = Where(Path(), Path(), data=data_sources(args, task))
+    sources = source_lines(args, probe.data, task)
     for kind, line in sources.items():
         print(f"{kind}: {line}", file=sys.stderr, flush=True)
-    config = with_data(load_specialist(args.specialist), probe)
+    config = with_data(task, probe)
     specialist = config.name
     # Every input the task declares is checked before the job waits its turn (round 40: missing is an error, never
     # "none"); a pinned --start-state draws none of them.
     warm_start = args.load or config.warm_start
     source = resolve_warm_start(warm_start, registry.models_root(args.models_dir)) if warm_start else None
     if args.start_state is None:
-        check_task(config, args.states_dir, curriculum_dir(args, config, probe.folder('trajectories')))
+        trajectories = curriculum_dir(args, config, probe.folder('trajectories'))
+        fallback = check_task(config, args.states_dir, trajectories,
+                              log=lambda line: print(line, file=sys.stderr, flush=True))
+        for door, why in fallback.items():
+            print(f"{specialist}: seed door {door} keeps the hp and bombs draws: {why}", file=sys.stderr, flush=True)
+        # 2.0.3.0: a start inside a room without the watch is reported, not refused (an owner question).
+        if (note := watch_note(config, trajectories)) is not None:
+            print(f"note: {note}", file=sys.stderr, flush=True)
     missing = [path for path in args.demos or () if not Path(path).is_file()]
     if missing:
         raise MissingInput(f"--demos {', '.join(missing)}: no such file")
@@ -763,7 +787,7 @@ def main(argv=None) -> Path:
     if args.same_recipe_as:
         check_same_recipe(recipe, args.same_recipe_as, args.except_)
     announce('train', work(train_steps=args.iterations * steps_per_iteration(args)), specialist)
-    where = where_to(args, specialist)
+    where = where_to(args, task)
     run_id = where.run.name if where.run is not None else args.run_id or registry.new_run_id()
     out_dir = registry.run_dir(specialist, run_id, where.root)
     events, plan = open_events(args, specialist, run_id, out_dir, argv)
@@ -935,9 +959,9 @@ def curriculum_tracks(trajectories: Optional[str]) -> Optional[Dict[str, str]]:
 
 def with_data(config, where: Where):
     """``config`` reading the store's harvested snapshot (``harvested_states: <snapshot>/<family>``) when the
-    training reads one and the yaml names no folder of its own; else as it is."""
+    training reads one and the yaml names no folder or snapshot of its own (``harvested_snapshot``); else as it is."""
     snapshot = where.snapshot('harvested')
-    if snapshot is None or config.harvested_states:
+    if snapshot is None or config.harvested_states or config.harvested_snapshot:
         return config
     return config.replace(harvested_states=str(snapshot / config.name))
 
@@ -969,6 +993,7 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
                            ppg=args.ppg, ppg_every=args.ppg_every, ppg_aux_epochs=args.ppg_aux_epochs,
                            ppg_clone_coeff=args.ppg_clone_coeff)
     ppo = PPO(ppo_config, device=args.device, optimizer_state=optimizer_state)
+    check_discount(ppo_config.gamma)
 
     # Built before the 'start' event so bad start states or trajectories fail the run up front.
     pool_seed = args.seed if args.seed is not None else int.from_bytes(os.urandom(8), 'little') >> 1

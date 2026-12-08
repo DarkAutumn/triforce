@@ -1,7 +1,8 @@
 """A teacher's health by checkpoint (round 41, docs/lab.md "A teacher's health"): whether a checkpoint was taken after
-a collapse in some room, from its training's ``metrics.jsonl`` alone.
+a collapse in some room, from its training's ``metrics.jsonl`` alone; and its probes (below), played on it.
 
     python -m triforce.lab.health RUN [--window 30] [--episodes 100] [--at IT ...] [--json] [--write]
+                                      [--probe [--parallel 8]]
 
 RUN is a run dir, a store run ``FAMILY/RUN`` or a ``ckpt.pt``.  Two of the fourteen gen1 teachers shipped a final
 checkpoint taken after such a collapse, and success alone hid it (round40.md §7d): ``gen1-boss-aquamentus/s1r``
@@ -54,7 +55,15 @@ only a fall from where the run had been is flagged.
 
 A checkpoint is healthy when none of its rooms is flagged, unjudged when none could be judged; the last healthy
 checkpoint is the latest healthy one.  A dip that recovered before a checkpoint flags only the checkpoints whose
-windows fall in it."""
+windows fall in it.
+
+**Probes** (2.0.3.0, ``PROBES``): a situation the metrics never show, played on the run's final and last healthy
+checkpoints when the run trained the probe's key: Boss71's Aquamentus at 7x2a with 1 heart and no bomb
+(``boss-aquamentus@d3first``, 100 episodes from ``d3first_7_2aw_0``; 2.0.2.0's network won 0 of 100, leaving by the
+door or pacing in a corner).  ``lab.train`` plays them when a run ends, ``--probe`` here (a queue job); the report and
+every consumer's teacher line show each result, ``hides`` when more than ``HIDE_SHARE`` (0.25) of its episodes end
+neither won nor dead, or that it was not run.  A probe is no flag: the owner's rule (Dec 4) is "low-heart starts only
+if it hides"."""
 
 import argparse
 import functools
@@ -549,7 +558,8 @@ def run_health(run_dir, iteration: Optional[int], families: Optional[Iterable[st
                episodes: int = EPISODES) -> dict:
     """The health of ``run_dir``'s checkpoint of ``iteration`` (None: its final one): ``run``, ``iteration``,
     ``state`` (``healthy``, ``flagged`` or ``unjudged`` with ``why``), ``flags``, ``unjudged`` (the rooms without
-    enough episodes or a level), ``last_healthy`` and ``last_healthy_checkpoint`` (its file), and ``source``: the
+    enough episodes or a level), ``last_healthy`` and ``last_healthy_checkpoint`` (its file), ``probes`` (the
+    checkpoint's probes as text, ``probe_text``: a result, or that it was not run), and ``source``: the
     run's ``health.json`` when written with today's settings (``settings``), else its ``metrics.jsonl`` judged now,
     else none (``unjudged``).  ``families``: the keys the teacher is used for (a group teacher's other families' rooms
     do not count; a run that trained none of them under those names counts every family)."""
@@ -582,7 +592,9 @@ def run_health(run_dir, iteration: Optional[int], families: Optional[Iterable[st
                         if not wanted or u['family'] in wanted],
            'families': sorted(wanted), 'last_healthy': last,
            'last_healthy_checkpoint': None if last is None else str(checkpoint_file(run_dir, last, health['final'])),
-           'source': source}
+           'source': source,
+           'probes': [probe_text(p) for p in checkpoint_probes(health, iteration,
+                                                               wanted or set(health.get('families') or ()))]}
     if state == 'unjudged':
         out['why'] = verdict.get('why') or "none of the teacher's families had a room to judge"
     return out
@@ -692,7 +704,8 @@ def check_cache(cache, keys: Optional[Iterable[str]] = None, allowed: Iterable[s
 
 def teacher_line(name: str, record: dict) -> str:
     """One teacher's health in a line: ``ganon@d3first: flagged at it733 of <run> (health.json): <first flag>; last
-    healthy <file>``, ``zol@d3first: unjudged (<why>)``, with the rooms left unjudged and the override."""
+    healthy <file>``, ``zol@d3first: unjudged (<why>)``, with the rooms left unjudged, the override and the
+    checkpoint's probes (``probe_text``)."""
     where = (f" at it{record['iteration']} of {record['run']}" if record.get('iteration') is not None
              else f" ({record['run']})" if record.get('run') else '')
     text = f"{name}: {record['state']}{' (allowed)' if record.get('allowed') else ''}{where}"
@@ -707,6 +720,8 @@ def teacher_line(name: str, record: dict) -> str:
     if record.get('unjudged'):
         shown = ', '.join(record['unjudged'][:4]) + (', ...' if len(record['unjudged']) > 4 else '')
         text += f"; {len(record['unjudged'])} room(s) not judged: {shown}"
+    for probe in record.get('probes') or ():
+        text += f"; {probe}"
     return text
 
 
@@ -729,6 +744,136 @@ def refuse(records: dict, what: str, refuse_unjudged: bool = False):
                     + " (triforce.lab.health): use its last healthy checkpoint (the file named; eval-batch: "
                       f"FAMILY/RUN@itN), or pass --allow-unhealthy-teacher {' '.join(refused)} (recorded with the "
                       "run)\n  " + '\n  '.join(lines))
+
+
+# ----------------------------------------------------------------------------------------------------- probes
+#
+# A situation the training metrics never show, played on the checkpoint (2.0.3.0; the owner, Dec 4, decisions
+# "2.0.3.0's change document": "the Aquamentus teacher's health includes Boss71's 1-heart probe
+# (`~/zelda/2.0.3.0-one-heart.md`); low-heart starts only if it hides"). Reported beside the measures and judged
+# (``hides``), but no flag: a hiding teacher is what decides the low-heart starts, not a late collapse an earlier
+# checkpoint undoes (2.0.2.0's network and its Aquamentus teacher both hid there: what the training taught).
+
+HIDE_SHARE = 0.25       # a probe hides when more of its episodes than this end neither won nor dead
+PROBE_DEATH = 'death'   # the ending of a death (``env::end_conditions::DEATH``): a lost fight, not a hide
+
+
+@dataclass(frozen=True)
+class Probe:
+    """``episodes`` episodes of the policy ``key``'s task from the seed state ``state`` alone, every reset at
+    ``hearts`` hearts (``hp`` a fraction of the state's ``containers``) and ``bombs`` bombs, no other hearts or bombs
+    draw, to the chain's cap of ``max_steps`` decisions (no ``no_damage_steps``), in the project's act mode.  An
+    episode that ends neither won nor dead hides (the room's door back, a stall to the cap, standing still); the
+    checkpoint hides there when more than ``HIDE_SHARE`` of them do.  ``measured``: what the probe repeats."""
+    key: str
+    name: str
+    state: str
+    hearts: float
+    containers: int
+    bombs: int
+    measured: str
+    episodes: int = 100
+    max_steps: int = 2000
+
+
+PROBES = (
+    # Boss71 (`~/zelda/2.0.3.0-one-heart.md` §2 and the arrivals table): at 7x2a with 1 heart or less and no usable bomb
+    # Link goes back W through the door or paces in the NW corner; the walked seed state at 1 heart with 0 bombs won
+    # 0 of 100 for 2.0.2.0's network (gen2-one/a4-dig-s2), 95 of 100 with 6 bombs. 7x2a has 9 heart containers.
+    Probe('boss-aquamentus@d3first', '7x2a at 1 heart, no bomb', 'd3first_7_2aw_0', hearts=1.0, containers=9, bombs=0,
+          measured="Boss71: 2.0.2.0's network won 0 of 100 (with 6 bombs 95)"),
+)
+
+
+def probes_for(families: Iterable[str]) -> list[Probe]:
+    """The probes of the policy keys ``families`` (a run's families, or the keys a teacher is used for)."""
+    wanted = set(families)
+    return [probe for probe in PROBES if probe.key in wanted]
+
+
+def probe_config(probe: Probe):
+    """The ``SpecialistConfig`` a probe plays: ``probe.key``'s task (``lab.collect.task_yaml``) on ``probe.state``
+    alone, its hearts and bombs fixed (``hp`` and ``bombs`` single values at every reset; no ``full_hp``, no fitted
+    table, no ``room_bombs``, no ``room_low_hearts``), ``max_steps`` the probe's and no ``no_damage_steps``."""
+    from ..specialist import load_specialist    # pylint: disable=import-outside-toplevel
+    from .collect import task_yaml              # pylint: disable=import-outside-toplevel
+    config = load_specialist(task_yaml(probe.key))
+    share = probe.hearts / probe.containers
+    spec = {**config.to_dict()['ram_randomization'], 'hp': [share, share], 'full_hp': None, 'chain_hp': None,
+            'chain_bombs': None, 'bombs': [probe.bombs, probe.bombs], 'bombs_share': 1.0, 'room_bombs': {},
+            'room_bombs_share': None, 'room_bomb_counts': {}, 'room_low_hearts': {}, 'reasons': {}}
+    return config.replace(start_states=[probe.state], ram_randomization=spec, max_steps=probe.max_steps,
+                          no_damage_steps=None)
+
+
+def judge_probe(probe: Probe, records: list[dict], iteration: int, checkpoint) -> dict:
+    """A probe's result from its episodes' records (``triforce.evaluate``'s: ``success``, ``ending``): the episodes
+    won, died and hidden, the endings, and ``hides``."""
+    won = sum(1 for r in records if r['success'])
+    died = sum(1 for r in records if not r['success'] and r['ending'] == PROBE_DEATH)
+    hid = len(records) - won - died
+    endings: dict = defaultdict(int)
+    for r in records:
+        if not r['success']:
+            endings[r['ending']] += 1
+    return {'key': probe.key, 'name': probe.name, 'state': probe.state, 'hearts': probe.hearts, 'bombs': probe.bombs,
+            'iteration': iteration, 'checkpoint': str(checkpoint), 'episodes': len(records), 'won': won,
+            'died': died, 'hid': hid, 'endings': dict(sorted(endings.items())), 'limit': HIDE_SHARE,
+            'hides': hid > HIDE_SHARE * len(records), 'measured': probe.measured}
+
+
+def run_probe(probe: Probe, checkpoint, iteration: int, parallel: int = 8, states_dir=None, seed: int = 0) -> dict:
+    """Plays ``probe`` on ``checkpoint`` (``triforce.evaluate.evaluate_specialist``, the project's act mode) and
+    judges it (``judge_probe``)."""
+    from .. import registry                              # pylint: disable=import-outside-toplevel
+    from ..evaluate import evaluate_specialist           # pylint: disable=import-outside-toplevel
+    result = evaluate_specialist(probe_config(probe), checkpoint, episodes_per_state=probe.episodes,
+                                 parallel=parallel, seed=seed, act=registry.DEFAULT_ACT, states_dir=states_dir)
+    return judge_probe(probe, result['records'], iteration, checkpoint)
+
+
+def probe_run(run_dir, health: dict, parallel: int = 8, states_dir=None, log=print) -> dict:
+    """``health`` (``judge_run``'s) with ``probes``: every probe of the run's families played on its final checkpoint
+    and, when another, its last healthy one (the checkpoint a teacher would then be taken from).  A probe that
+    cannot be played is logged and left out (its line then says it was not run)."""
+    run_dir = Path(run_dir)
+    iterations = sorted({health['final'], *([health['last_healthy']] if health['last_healthy'] is not None else [])})
+    found = []
+    for probe in probes_for(health.get('families') or ()):
+        for iteration in iterations:
+            checkpoint = checkpoint_file(run_dir, iteration, health['final'])
+            try:
+                found.append(run_probe(probe, checkpoint, iteration, parallel, states_dir))
+            except Exception as error:  # pylint: disable=broad-except
+                log(f"[health] probe {probe.key} {probe.name} at it{iteration}: not run ({type(error).__name__}: "
+                    f"{error})")
+                continue
+            log(f"[health] {probe_text(found[-1])}")
+    return {**health, 'probes': found}
+
+
+def checkpoint_probes(health: dict, iteration: int, families: Iterable[str]) -> list[dict]:
+    """The probes of ``families`` at a checkpoint: each its result in ``health`` (``probe_run``'s), else
+    ``{'key', 'name', 'iteration', 'run': False}``."""
+    results = {(p['key'], p['name']): p for p in health.get('probes') or () if p['iteration'] == iteration}
+    return [results.get((probe.key, probe.name),
+                        {'key': probe.key, 'name': probe.name, 'iteration': iteration, 'run': False})
+            for probe in probes_for(families)]
+
+
+def probe_text(result: dict) -> str:
+    """A probe in a line: ``probe boss-aquamentus@d3first 7x2a at 1 heart, no bomb: HIDES 97 of 100 (won 0, died 3;
+    exit-wrong 61, max-steps 36) > 0.25 at it733``, ``...: fights ...``, or ``...: not run (python -m
+    triforce.lab.health RUN --probe)``."""
+    head = f"probe {result['key']} {result['name']}"
+    if result.get('run') is False:
+        return f"{head}: not run at it{result['iteration']} (python -m triforce.lab.health RUN --probe)"
+    endings = ', '.join(f"{name} {count}" for name, count in result['endings'].items())
+    verdict = 'HIDES' if result['hides'] else 'fights'
+    sign = '>' if result['hides'] else '<='
+    return (f"{head}: {verdict} {result['hid']} of {result['episodes']} (won {result['won']}, died "
+            f"{result['died']}{'; ' + endings if endings else ''}) {sign} {result['limit']:g} at "
+            f"it{result['iteration']}")
 
 
 # ----------------------------------------------------------------------------------------------------- report
@@ -766,8 +911,8 @@ def flag_text(entry: dict) -> str:
 
 
 def report(health: dict) -> str:
-    """The checkpoint table: verdict, then per metric the subject nearest its limit or the flags, and the rooms not
-    judged."""
+    """The checkpoint table: verdict, then per metric the subject nearest its limit or the flags, the rooms not
+    judged and the checkpoint's probes (the final one's also when not run)."""
     lines = [f"{health['run']}: final it{health['final']} {health['verdict']}; last healthy checkpoint: "
              + ('none' if health['last_healthy'] is None else f"it{health['last_healthy']}")]
     for iteration, verdict in sorted(health['checkpoints'].items()):
@@ -783,6 +928,9 @@ def report(health: dict) -> str:
         if unjudged:
             names = ', '.join(f"{u['family']} {u['room']} ({u['why']})".strip() for u in unjudged[:6])
             lines.append(f"      not judged ({len(unjudged)}): {names}" + (', ...' if len(unjudged) > 6 else ''))
+        for result in checkpoint_probes(health, iteration, health.get('families') or ()):
+            if result.get('run') is not False or iteration == health['final']:
+                lines.append(f"      {probe_text(result)}")
     return '\n'.join(lines)
 
 
@@ -809,9 +957,19 @@ def main(argv=None) -> int:
     parser.add_argument('--at', type=int, nargs='*', default=[], metavar='IT', help="also judge these iterations")
     parser.add_argument('--json', action='store_true', help="print health.json's content")
     parser.add_argument('--write', action='store_true', help="write health.json into the (open) run")
+    parser.add_argument('--probe', action='store_true',
+                        help="play the probes of the run's families (PROBES: Aquamentus at 7x2a with 1 heart and no "
+                             "bomb) on its final and last healthy checkpoints (a queue job)")
+    parser.add_argument('--parallel', type=int, default=8, help="the probes' envs")
     args = parser.parse_args(argv)
     run_dir, _ = locate(resolve_run(args.run))
     health = judge_run(run_dir, args.window, args.episodes, extra=args.at)
+    if args.probe:
+        from ..jobs import require_job  # pylint: disable=import-outside-toplevel
+        require_job()
+        health = probe_run(run_dir, health, args.parallel, log=lambda text: print(text, file=sys.stderr))
+    elif (written := read_health(run_dir)) is not None and written.get('probes'):
+        health['probes'] = written['probes']        # played on the same checkpoint files: kept
     if args.write:
         print(f"wrote {write_health(run_dir, health)}", file=sys.stderr)
     print(json.dumps(_keyed(health), indent=1) if args.json else report(health))

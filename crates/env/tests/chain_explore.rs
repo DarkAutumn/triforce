@@ -151,6 +151,7 @@ fn untag(data: &Arc<GameData>, location: MapLocation) -> Arc<GameData> {
         map: Arc::new(map),
         families: data.families.clone(),
         chain_hp: data.chain_hp.clone(),
+        arrival_tables: data.arrival_tables.clone(),
         heart_values: data.heart_values.clone(),
         namespace_heart_values: data.namespace_heart_values.clone(),
         specialists: data.specialists.clone(),
