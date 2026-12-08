@@ -826,7 +826,7 @@ bombs and fire never do; food never does. The 10 rupees of a rupee-stash room ar
 
 **Why, in the code.** `Drop_UpdateItem` [[asm](../src/bank4/drop-items.asm#L297) | [c](bank4/drop-items.c#L151)].
 *(code excerpt same as the main write-up's, omitted)*
-[`Drop_UpdateItem@LoopItemTaker`](../src/bank4/drop-items.asm#L331), `Drop_ItemTakerObjSlots` [[asm](../src/bank4/drop-items.asm#L280)], `RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338)].
+[`Drop_UpdateItem@LoopItemTaker`](../src/bank4/drop-items.asm#L331), `Drop_ItemTakerObjSlots` [[asm](../src/bank4/drop-items.asm#L280)], `RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)].
 
 **How a player would see it.** Face down and swing the sword with a heart just above Link's head: it is collected.
 **Interest:** ★★ (the over-the-head grab is the new bit).
@@ -2026,7 +2026,7 @@ candle fire touches you at 14 pixels, the biggest hurtbox in the game against Li
 
 `Fire_Update` [[asm](../src/bank7/fire.asm#L44) | [c](bank7/fire.c#L41)]
 ```c
-    if (Collision_TestPoints(FireContactRange, &unused_y))
+    if (!Collision_TestPoints(FireContactRange, &unused_y))
 ```
 
 `Bomb_CheckBombOrFireVsMonster` [[asm](../src/bank1/sword-bomb-arrow-collision.asm#L126) | [c](bank1/sword-bomb-arrow-collision.c#L92)]
@@ -2310,13 +2310,12 @@ flashing, so it adds 1 **every frame** it overlaps him. A player can top up the 
 or a bomb if the 10th "kill" was a bomb blast), or count up to 15 and make the next monster's death a fairy, as long as the
 fireballs don't touch him (any harm resets everything).
 
-**Why, in the code.** `Person_SetUpWithFires` [[asm](../src/bank1/cave-init-person-text.asm#L304)] (HP 0); [bank1/underworld-person-update.c](bank1/underworld-person-update.c),
+**Why, in the code.** `Person_SetUpWithFires` [[asm](../src/bank1/cave-init-person-text.asm#L304) | [c](bank1/cave-init-person-text.c#L140)] (HP 0); [bank1/underworld-person-update.c](bank1/underworld-person-update.c),
 `Person_CheckCollisions` [[asm](../src/bank1/underworld-person-update.asm#L89) | [c](bank1/underworld-person-update.c#L76)]; `Damage_DealToMonster` [[asm](../src/bank1/weapon-damage-death.asm#L181) | [c](bank1/weapon-damage-death.c#L120)] (HP 0 dies to any damage, even the boomerang's 0).
 
-`Person_SetUpWithFires` [[asm](../src/bank1/cave-init-person-text.asm#L304)]
-```asm
-    LDA #$00
-    STA ObjHP, X
+`Person_SetUpWithFires` [[asm](../src/bank1/cave-init-person-text.asm#L304) | [c](bank1/cave-init-person-text.c#L140)]
+```c
+    ObjHP[person_index] = 0;
 ```
 
 `Person_CheckCollisions` [[asm](../src/bank1/underworld-person-update.asm#L89) | [c](bank1/underworld-person-update.c#L76)]
@@ -2449,25 +2448,19 @@ death, but if it is the 16th clean kill the fairy is lost (the next kill makes 1
 cleared when you leave. The stash type is non-recurring, so the room never makes it again. Leave after one rupee and you lose
 nine. A stash left completely untouched comes back.
 
-**Why, in the code.** `RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338)].
+**Why, in the code.** `RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)].
 
-`RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338)]
-```asm
-    LDA ObjY
-    SEC
-    SBC ObjY, X
-    JSR Math_Abs
-    CMP #$09
-    BCS @DrawRupee
-    ; ...
-    JSR Item_TakeOneRupee
-    JSR Obj_DestroyMonster
-
-    ; From now on the room counts as cleared when Link leaves it (see the header).
-    LDA #$00
-    STA RoomObjCount
+`RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)]
+```c
+    if (Distance(ObjY[Link_Id], ObjY[rupee_index]) < RupeeTouchDistance
+        && Distance(ObjX[Link_Id], ObjX[rupee_index]) < RupeeTouchDistance) {
+        Item_TakeOneRupee();
+        Obj_DestroyMonster(rupee_index);
+        RoomObjCount = 0;
+        return;
+    }
 ```
-`RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338)], `RoomHistory_SaveKillCountUW` [[asm](../src/bank5/room-history-uw.asm#L110)], `RoomHistory_ModifyObjCountUW` [[asm](../src/bank5/room-history-uw.asm#L50)] (non-recurring types `$32`-`$48`).
+`RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)], `RoomHistory_SaveKillCountUW` [[asm](../src/bank5/room-history-uw.asm#L110)], `RoomHistory_ModifyObjCountUW` [[asm](../src/bank5/room-history-uw.asm#L50)] (non-recurring types `$32`-`$48`).
 
 **How a player would see it.** Grab one rupee, step out and back in: empty room.
 **Interest:** ★★.
@@ -2482,7 +2475,7 @@ nine. A stash left completely untouched comes back.
 room as cleared, so if you leave before taking all ten, the rest are gone for good. Take none and leave, and all
 ten wait for you.
 
-**Why, in the code.** `RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338)]:
+**Why, in the code.** `RupeeStash_Update_Full` [[asm](../src/bank1/trap-rupee-stash.asm#L338) | [c](bank1/trap-rupee-stash.c#L175)]:
 *(code excerpt same as the main write-up's, omitted)*
 **Interest:** ★★ **Probably known?** Niche. **Confidence:** High (room-history consequence per
 [mechanics.md](../mechanics.md); seen in play in 7x08: one rupee taken, out and back, the room is empty).
@@ -4090,28 +4083,20 @@ gravestone works again once its ghost has moved off its square. Only the 11 obje
 refusals: no free slot, or the slot found was freed "dirty" (its type zeroed without the full reset, as the whirlwind and the
 Goriya-boomerang delete do): then the gravestone or statue gives nothing. The same applies when something is still standing exactly on that square.
 
-**Why, in the code.** `Spawn_CheckTouchedArmosOrGravestone` [[asm](../src/bank1/armos-ghini-spawn.asm#L54)].
+**Why, in the code.** `Spawn_CheckTouchedArmosOrGravestone` [[asm](../src/bank1/armos-ghini-spawn.asm#L54) | [c](bank1/armos-ghini-spawn.c#L35)].
 
-`Spawn_CheckTouchedArmosOrGravestone` [[asm](../src/bank1/armos-ghini-spawn.asm#L54)]
-```asm
-    JSR Obj_FindEmptyMonsterSlot
-    BEQ @ReturnLinkSlot
-; ...
-    ; Return, if the empty slot is flagged initialized (ObjUninitialized = 0).
-    ; A slot freed by zeroing only its ObjType stays in that condition.
-    LDA ObjUninitialized, X
-    BEQ @ReturnLinkSlot
-; ...
-    LDA #$1E                    ; Armos
-    LDY $02                     ; [02] collided tile
-    CPY #$C0
-    BCS :+                      ; If tile >= $C0 (armos square), then make an armos.
-    LDA #$22                    ; Flying Ghini (gravestone square, tiles $BC-$BF)
-:
-    STA ObjType, X
-    JSR Obj_ResetMetastate       ; Metastate 0: no spawn cloud.
-    LDA #$3F                    ; Fade in for $3F frames (the object stays uninitialized until then).
-    STA ObjTimer, X
+`Spawn_CheckTouchedArmosOrGravestone` [[asm](../src/bank1/armos-ghini-spawn.asm#L54) | [c](bank1/armos-ghini-spawn.c#L35)]
+```c
+    u8 type_seen, free_slot;
+    if (!Obj_FindEmptyMonsterSlot(&type_seen, &free_slot))
+        return Link_Id;
+    /* ... */
+    if (ObjUninitialized[slot] == 0)
+        return Link_Id;
+    /* ... */
+    ObjType[slot] = TouchedTile >= FirstArmosTile ? Armos : FlyingGhini;
+    Obj_ResetMetastate(slot);
+    ObjTimer[slot] = FadeInTime;
 ```
 
 **How a player would see it.** Keep bumping one gravestone: ghost after ghost until the screen holds ten. Feeds 26.
@@ -5954,34 +5939,20 @@ already open on arrival, and stay open on later visits.
 counting itself, even if it was "up", the correct first move. Leaving right (to ox62) always works and does not
 reset the counter. The counter survives caves and dungeons; any other overworld screen change clears it.
 
-**Why, in the code.** `Maze_CheckStep` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L56)]:
-
-`Maze_CheckStep` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L56)]
-```asm
-    CMP Maze_LostWoodsDirs, X
-    BNE @Mismatch
-
-    ; Right direction for this step. The fourth one (step 3) lets Link out.
-    CPX #$03
-    BEQ @PlaySecretTune
-
-@AdvanceMaze:
-    ; A correct step before the last: count it, and make the next room this same room.
-    INC MazeStep
-
-@SetNextRoom:
-    STY NextRoomId
-    ; ...
-@Mismatch:
-    ; Wrong direction in the Lost Woods. Right (1) is the free exit: return with NextRoomId ($62) and
-    ; MazeStep untouched.
-    CMP #$01
-    BEQ @Exit
-
-@Reset:
-    ; Any other wrong direction: MazeStep := 0 and repeat the room.
-    JSR @ResetMazeStep
-    BEQ @SetNextRoom            ; Always taken (A = 0).
+**Why, in the code.** `Maze_CheckStep` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L56) | [c](bank1/mazes-lost-woods-hills.c#L35)]:
+```c
+    if (dir == sequence[step]) {
+        if (step == LastMazeStep) {
+            Tune1Request = Tune1_Secret;
+            return;
+        }
+        MazeStep++;
+    } else {
+        if (dir == free_exit)
+            return;
+        MazeStep = 0;
+    }
+    NextRoomId = room;
 ```
 **How a player would see it.** Up, Up, Left, Down, Left fails; Up, Up, Up, Left, Down, Left works.
 **Interest:** ★★ A classic pattern-matching bug (no restart on a partial match).
@@ -5996,7 +5967,7 @@ while the paid hint says "GO UP,UP, THE MOUNTAIN AHEAD.". Left out (to ox1A) alw
 and repeat the screen.
 
 **Why, in the code.** [src/bank1/mazes-lost-woods-hills.asm](../src/bank1/mazes-lost-woods-hills.asm): `Maze_LostHillsDirs` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L41)] = $08, $08, $08, $08, used
-by the same `Maze_CheckStep` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L56)] as above.
+by the same `Maze_CheckStep` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L56) | [c](bank1/mazes-lost-woods-hills.c#L35)] as above.
 **Interest:** ★★ The hint undersells the puzzle by half.
 **Probably known?** Known that it is "keep going up"; the count of four: niche.
 **Possible in real play?** in play.
@@ -6008,16 +5979,11 @@ by the same `Maze_CheckStep` [[asm](../src/bank1/mazes-lost-woods-hills.asm#L56)
 RETRY menu without dying. Continue restarts you at the level's start (or the last dungeon entrance in the
 overworld) with 3 hearts, but keeps the dungeon's kill counts.
 
-**Why, in the code.** No C yet. [src/bank5/submenu-states.asm](../src/bank5/submenu-states.asm), `Submenu_UpdateActive` [[asm](../src/bank5/submenu-states.asm#L301)]:
-```asm
-    LDA ButtonsDown+1               ; controller 2
-    AND #$88                        ; Up + A
-    CMP #$88
-    BNE @CheckStart
-    JSR Mode_End
-    STA SubmenuState
-    LDA #$08
-    STA GameMode                    ; continue / save / retry
+**Why, in the code.** `Submenu_UpdateActive` [[asm](../src/bank5/submenu-states.asm#L301) | [c](bank5/submenu-states.c#L265)]:
+```c
+    if ((ButtonsDown[Controller_2] & ExitButtons) == ExitButtons) {
+        SubmenuState = Mode_End();      /* 0 */
+        GameMode = Mode_ContinueMenu;
 ```
 **Interest:** ★★ **Probably known?** Common speedrunner knowledge. **Confidence:** High.
 **Possible in real play?** in play: needs a second controller.
@@ -6581,7 +6547,7 @@ timer is read with the slot the call that draws Link hands back"):
     /* ... */
     GameMode = Mode_WinGame;
 ```
-`GuardFire_Update` [[asm](../src/bank4/zelda-guard-fire.asm#L123) | [c](bank4/zelda-guard-fire.c#L84)]. Each fire's kill becomes a "dead
+`FirePrison_Update` [[asm](../src/bank4/zelda-guard-fire.asm#L123) | [c](bank4/zelda-guard-fire.c#L84)]. Each fire's kill becomes a "dead
 dummy": no drop, no kill-cycle step, but it still advances the fairy/forced-drop counters.
 
 **How a player would see it.** The fanfare starts and the screen closes almost instantly after Link reaches her.
@@ -6701,41 +6667,19 @@ harmless because the save sequence commits file B to file A straight away ([src/
 loss of 10, one loss of 10 or 40. The win is equally likely behind each rupee except
 the right one, which is a hair less likely; but the −40 sits on the right most often, so the right is the bad pick. Averaged over the three picks the result is almost exactly zero.
 
-**Why, in the code.** `Cave_Init_SetUpTextAndWares` [[asm](../src/bank1/cave-init-person-text.asm#L145)]
-(`Cave_Init_SetUpTextAndWares` [[asm](../src/bank1/cave-init-person-text.asm#L145)]):
-
-`Cave_Init_SetUpTextAndWares` [[asm](../src/bank1/cave-init-person-text.asm#L145)]
-```asm
-    LDA #$FF
-    LDY #$06
-
-@ChoosePermutation:
-    CMP Random+1
-    BCC @FoundPermutation
-    SEC
-    SBC #$2B
-    DEY
-    BNE @ChoosePermutation
-    ; ...
-    ; Amount 0 (MoneyGameBaseAmounts[0]): a loss of 10 (Random+2 bit 0 clear) or 40 (set).
-    LDA Random+2
-    AND #$01
-    TAY
-    LDA Cave_MoneyGameLossAmounts, Y
-    STA MoneyGameBaseAmounts
-
-    ; Amount 1 ($0470 = MoneyGameBaseAmounts[1]): always a loss of 10.
-    LDA #$0A
-    STA $0470
-
-    ; Amount 2 ($0471 = MoneyGameBaseAmounts[2]): a win of 20 (Random+2 bit 1 clear) or 50 (set).
-    LDY #$14
-    LDA Random+2
-    AND #$02
-    BEQ :+
-    LDY #$32
-:
-    STY $0471
+**Why, in the code.** `Cave_Init_SetUpTextAndWares` [[asm](../src/bank1/cave-init-person-text.asm#L145) | [c](bank1/cave-init-person-text.c#L91)]:
+```c
+        u8 band = OrderBandStart;
+        u8 order = MoneyGameOrders;
+        while (band >= Random[1]) {
+            band -= OrderBandWidth;
+            if (--order == 0)
+                break;
+        }
+        /* ... */
+        MoneyGameBaseAmounts[Amount_VariableLoss] = Cave_MoneyGameLossAmounts[Random[2] & BigLossBit];
+        MoneyGameBaseAmounts[Amount_FixedLoss] = FixedLoss;
+        MoneyGameBaseAmounts[Amount_Win] = (Random[2] & BigWinBit) ? BigWin : SmallWin;
 ```
 The six orders (`Cave_MoneyGamePermutations` [[asm](../src/bank1/cave-init-person-text.asm#L83)]): win at right for orders 0 and 5 (41 + 43 = 84/256), middle for 1
 and 3 (86/256), left for 2 and 4 (86/256). Expected value per play (with the link between the random bytes, see In play): left +50/256 ≈ +0.2, middle +50/256 ≈ +0.2,
@@ -6889,23 +6833,16 @@ still counting down.
     if (FrameCounter & 1)
         return;                         /* odd frame */
 ```
-`Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55)]:
-
-`Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55)]
-```asm
-    ; Unless this is the door repair person ($71), that is all.
-    LDA ObjType+1
-    CMP #$71
-    BNE @Exit
-
-    ; Door repair: post 20 rupees to subtract.
-    LDA InvRupeesToSubtract
-    CLC
-    ADC #$14
-    STA InvRupeesToSubtract
-
-    ; Set bit $10 of the room's flags, so that the person is gone on the next visit (Cave_Init).
-    JSR RoomFlags_SetItemTaken
+`Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55) | [c](bank1/cave-shop.c#L47)]:
+```c
+    if (!(CaveFlags & CaveFlag_PickUp)) {
+        ObjState[Person_Id] = CaveState_Stay;
+        if (ObjType[Person_Id] != DoorRepairMan)
+            return;
+        InvRupeesToSubtract += DoorRepairCharge;
+        RoomFlags_SetItemTaken();               /* gone on the next visit */
+        return;
+    }
 ```
 **How a player would see it.** Visit a door-repair cave with 5 rupees: you lose 5, not 20. Take a 100-rupee
 secret at 200 rupees: you end at 255. A 100-rupee purchase takes 200 frames to count, and the shop ignores you.
@@ -6919,23 +6856,17 @@ secret at 200 rupees: you end at 255. A 100-rupee purchase takes 200 frames to c
 TO TALK". At the ox1A man (5/10/20) only the 20 buys the hint. At the other (10/30/50) the 30 buys the Lost
 Woods route and the 50 buys "BOY, YOU'RE RICH!".
 
-**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55)]:
-
-`Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55)]
-```asm
-    ; "Hint": Link must have at least the price; if not, return.
-    LDA InvRupees
-    CMP CavePrices, X
-    BCC Cave_State2TalkOrShopOrDoorCharge_Return
-
-    ; Post the price of the hint to subtract.
-    LDA CavePrices, X
-    JSR Inv_PostRupeeDebit
-
-@GoToState5:
-    ; State 5 handles the hint, the money game and the rupee gift.
-    LDA #$05
-    STA ObjState+1
+**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55) | [c](bank1/cave-shop.c#L47)]:
+```c
+    if (CaveFlags & (CaveFlag_Hint | CaveFlag_MoneyGame)) {
+        if (CaveFlags & CaveFlag_Hint) {
+            if (InvRupees < CavePrices[ware])
+                return;                         /* inlined here: asm:Cave_State2TalkOrShopOrDoorCharge_Return */
+            Inv_PostRupeeDebit(CavePrices[ware]);
+        }
+        ObjState[Person_Id] = CaveState_Choice;
+        return;
+    }
 ```
 [src/bank1/cave-hint-money-game.asm](../src/bank1/cave-hint-money-game.asm): `Cave_HintTextSelectorsType75` [[asm](../src/bank1/cave-hint-money-game.asm#L42)] = $14, $14, $16 and
 `Cave_HintTextSelectorsOther` [[asm](../src/bank1/cave-hint-money-game.asm#L48)] = $14, $18, $1A (read through the first table with index + 3).
@@ -7059,24 +6990,13 @@ there has no end and relies on the room being in the list.
 health. The test compares the whole hearts byte against $40 / $B0, which works only because the low nibble
 (current full hearts) can never push it over the next container count.
 
-**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55)]:
-
-`Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55)]
-```asm
-    LDY #$40
-    LDA ObjType+1
-    CMP #$6C
-    BEQ :+
-    LDY #$B0
-:
-    CPY HeartValues
-
-    ; Minimum <= HeartValues: take the ware.
-    BEQ @Take
-    BCC @Take
-
-    ; Too few heart containers: nothing happens.
-    RTS
+**Why, in the code.** `Cave_State2TalkOrShopOrDoorCharge` [[asm](../src/bank1/cave-shop.asm#L55) | [c](bank1/cave-shop.c#L47)]:
+```c
+    if (CaveFlags & CaveFlag_NeedsHearts) {
+        u8 needed = ObjType[Person_Id] == WhiteSwordMan ? WhiteSwordHearts : MagicSwordHearts;
+        if (needed > HeartValues)
+            return;
+    }
 ```
 The same function posts the price *before* the heart test: a ware with both flags would charge you and not
 give the item. No cave has both, so it never happens.
@@ -7113,7 +7033,7 @@ per overworld *screen*. Q1 has four screens leading to the same 100-rupee secret
 six to the 10-rupee one: each pays once.
 
 **Why, in the code.** `RoomFlags_SetItemTaken` [[asm](../src/bank1/take-item.asm#L140) | [c](bank1/take-item.c#L77)] sets bit
-$10 of the *current room's* flag; `Cave_Init` [[asm](../src/bank1/cave-init-person-text.asm#L101)] removes a
+$10 of the *current room's* flag; `Cave_Init` [[asm](../src/bank1/cave-init-person-text.asm#L101) | [c](bank1/cave-init-person-text.c#L56)] removes a
 once-only person only if that room's bit is set.
 **Interest:** ★ **Probably known?** Known to completionists. **Confidence:** High.
 **Possible in real play?** in play.
@@ -7314,27 +7234,18 @@ to real time.
 inside a test that the timer is nonzero, and itself requires the timer to be zero. So the Triforce of Power heals
 nothing.
 
-**Why, in the code.** `Item_UpdatePowerTriforceFanfare` [[asm](../src/bank1/tile-block-power-triforce.asm#L99)]:
-
-`Item_UpdatePowerTriforceFanfare` [[asm](../src/bank1/tile-block-power-triforce.asm#L99)]
-```asm
-    ; When Link's timer expires, go finish up the fanfare.
-    LDA ObjTimer
-    BEQ @EndFanfare
-    ; ...
-    ; Redundant check of Link's timer: it was just found nonzero, so this never branches.
-    LDA ObjTimer
-    BEQ @FillHearts
-    ; ...
-@FillHearts:
-    ; Unreachable (see the redundant check above): would start a heart refill
-    ; (World_IsFillingHearts = 2) and advance the submode.
-    LDA #$02
-    STA World_IsFillingHearts
-    INC GameSubmode
-    RTS
+**Why, in the code.** `Item_UpdatePowerTriforceFanfare` [[asm](../src/bank1/tile-block-power-triforce.asm#L99) | [c](bank1/tile-block-power-triforce.c#L72)]:
+```c
+    if (ObjTimer[Link_Id] != 0) {
+        u8 selector = TileBuf_LevelPalettes;
+        if (ObjTimer[Link_Id] == 0) {
+            /* Dead: the timer was just found nonzero. Would start a heart refill. */
+            World_IsFillingHearts = FillHearts_Start;
+            GameSubmode++;
+            return;
+        }
 ```
-`Item_UpdatePowerTriforceFanfare` [[asm](../src/bank1/tile-block-power-triforce.asm#L99)] (the `@FillHearts` branch).
+`Item_UpdatePowerTriforceFanfare` [[asm](../src/bank1/tile-block-power-triforce.asm#L99) | [c](bank1/tile-block-power-triforce.c#L72)] (the dead branch inside the timer test).
 
 **How a player would see it.** Take the Triforce of Power at low health: you stay at low health for the walk to
 Zelda.
