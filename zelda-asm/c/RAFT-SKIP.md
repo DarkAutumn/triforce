@@ -18,7 +18,7 @@ to `$46` and does the trick from the cave exit into Dungeon 4, by controller inp
 
 > **DRAFT.** The sections marked **WAITING** quote routines whose C is not yet in `c/`. They describe the
 > code in prose until it lands: `bank5/enter-room.c`, `bank5/warps-stairs-caves.c`,
-> `bank5/cave-cellar-exits.c`, `bank5/mode3-mode6-init.c` and `bank1/modeb-cave-save-sprites.c`.
+> `bank5/cave-cellar-exits.c` and `bank5/mode3-mode6-init.c`.
 
 Contents
 - [What the trick does](#what-the-trick-does)
@@ -96,11 +96,33 @@ Link exactly on X `$F0` at offset 0. The right edge test fires, and he is placed
 `UndergroundExitType` (`$5A`) is nonzero while Link is leaving a cave or cellar (1) or a dungeon (2). Inside
 an overworld cave it is 1 from the cave's set-up on.
 
-**WAITING** for `bank1/modeb-cave-save-sprites.c`: `ModeBCave_Init_Sub7_EnterCave`
-[[asm](../src/bank1/modeb-cave-save-sprites.asm#L104)]. The cave's init places Link at the entrance (`$70`,
-`$DD`) facing up, gives him an 8-pixel walk-in, and sets `UndergroundExitType` = 1. It stays 1 for the whole
-stay, because the only clear (section 3) is in mode 5 and the cave is mode `$B` (trace: 1 from the cave's
-first frame to the exit).
+The cave's init (modes `$B` and `$C`, submode 7) lays out the cave room and places Link at the entrance
+(`$70`, `$DD`), facing up, with a walk-in of 8 pixels. Its last store sets `UndergroundExitType` to 1. The
+flag stays 1 for the whole stay, because the only clear (section 3) is in mode 5 and the cave is mode `$B`
+(trace: 1 from the cave's first frame to the exit).
+
+`ModeBCave_Init_Sub7_EnterCave` [[asm](../src/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)]
+```c
+void ModeBCave_Init_Sub7_EnterCave(void)  /* clobbers X */
+{
+    u8 submode = GameSubmode;
+    Room_EnterCommon();
+    Obj_ResetWeaponSlotsAndLadder();
+
+    ObjX[Link_Id] = CaveEntranceX;
+    ObjY[Link_Id] = CaveEntranceY;
+    /* Save_FileBChecksums: the next six code bytes are also save file B's checksums (see below). */
+    ObjDir[Link_Id] = Dir_Up;
+    Link_EndMoveAndAnimate(Unused);
+    Room_RunEntryTasks_SetBounds();
+
+    GameSubmode = submode;
+    IsUpdatingMode = false;
+    GameSubmode++;
+    ObjGridOffset[Link_Id] = CaveWalkInOffset;
+    UndergroundExitType = UndergroundExit_Cave;
+}
+```
 
 ### 2. Out of the cave: the exit position
 
