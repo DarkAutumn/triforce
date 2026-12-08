@@ -2550,3 +2550,32 @@ fn keep_fairy_reaches_bombs_beams_and_the_sparkle() {
     assert!(!critique(&mut c, &walk).contains("penalty-beam-unfired"), "a cellar Keese once the exit is the goal");
     assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
 }
+
+/// 2.0.4.0 (W3, the review): `cellar_keese` reads the objective the step began with: the step that takes the item
+/// (TREASURE before, the exit after) still pays its Keese hit; the next one (the exit before) does not.
+#[test]
+fn cellar_keese_read_the_objective_the_step_began_with() {
+    let mut cellar = Ram::new();
+    cellar.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100);
+    let exit = objective(&[EAST]);
+    let treasure = Objective { kind: ObjectiveKind::Treasure, ..objective(&[EAST]) };
+    let change = hits(step(&cellar, &cellar, "SWORD N"), &[(3, 1)]);
+    let pay = |prev_objective: &Objective| {
+        let mut critic = critic();
+        critic.cellar_keese = true;
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective,
+            objective: &exit,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let mut rewards = StepRewards::default();
+        critic.critique(&c, &mut rewards);
+        names(&rewards).contains(&"reward-hit")
+    };
+    assert!(pay(&treasure), "the item taken in this step");
+    assert!(!pay(&exit), "the exit already the objective");
+}

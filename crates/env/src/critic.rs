@@ -757,9 +757,15 @@ impl GameplayCritic {
         id.is_some_and(zelda::drops::no_drop_type) && prev.active_enemies().any(|e| !zelda::drops::no_drop_type(e.id))
     }
 
-    /// The streak's 16th kill is in its sparkle and can drop the fairy: the drop is still to be decided.
+    /// The streak's 16th kill is in its sparkle and can drop the fairy (not a never-dropping type, nor the room item's
+    /// slot-1 Stalfos or Gibdo: `zelda::bomb_windows::never_drops`): the drop is still to be decided.
     fn fairy_pending(prev: &GameView) -> bool {
-        prev.kill_streak() == 16 && prev.enemies.iter().any(|e| e.is_dying() && !zelda::drops::no_drop_type(e.id))
+        prev.kill_streak() == 16
+            && prev.enemies.iter().any(|e| {
+                e.is_dying()
+                    && !zelda::drops::no_drop_type(e.id)
+                    && !zelda::bomb_windows::never_drops(e.id, e.index)
+            })
     }
 
     /// A monster the switches tell Link to leave alone, for the beam terms that pay or charge a shot lined up on it
@@ -928,7 +934,8 @@ impl GameplayCritic {
             return;
         }
         // 2.0.4.0: a monster the switches spare is no shot to take ([`GameplayCritic::spared`]).
-        let lined: Vec<_> = beams::lined_up_at(prev).into_iter().filter(|&(_, slot)| !self.spared(c, slot)).collect();
+        let mut lined = beams::lined_up_at(prev);
+        lined.retain(|&(_, slot)| !self.spared(c, slot));
         if lined.is_empty() {
             return;
         }
