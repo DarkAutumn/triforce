@@ -568,3 +568,6 @@ Damage_ParryOrShove	Y	weapon_index
 Person_InitUnderworld_Full	X	obj_index
 Person_DestroyIfTaken	X	obj_index
 Shove_Begin	X	attacker_index
+Warp_CheckUnderLink	X	link_index
+Warp_StartStairsMode	A	next_mode
+Warp_HandleOW	A	tile

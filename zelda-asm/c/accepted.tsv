@@ -569,3 +569,5 @@ Person_InitUnderworldLevels1257	branch	Person_InitUnderworldLevels1257+27	always
 Shove_Begin	domain	(in_x >= FirstMonster_Id && in_x <= LastMonster_Id) || in_x == FirstBomb_Id || in_x == FirstBomb_Id + 1	X is the monster hit or the attacker that touched Link, a monster slot, or Link's own fire in slot $10 or $11 (fire.asm; Shove_Begin header)
 shove-knockback.c	mutant	bank1/shove-knockback.c: `bool has_mask = attacker_index < Sword_Id;`: < -> <=	equivalent in the domain: X is never Sword_Id ($0D): a monster slot or a fire slot (Shove_Begin)
 Shove_Begin	branch	Shove_Begin@CalcDir+28	always taken: BEQ right after a BNE on the same ObjDir & 3 (Shove_Begin@CalcDir)
+Warp_HandleOW	branch	Warp_HandleOW@LoadLevel+11	always taken: BNE right after LDA #$02
+Warp_CheckUnderLink	branch	Warp_CheckUnderLink+23	always taken: BEQ @EnsureSquareY right after a BNE on the same AND #$07 that was not taken (OW room $22, X a multiple of 8)
