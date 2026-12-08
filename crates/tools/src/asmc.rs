@@ -74,13 +74,29 @@ use zcore::{MachineState, Rom, ZCore};
 const MEM: usize = 0x2800;
 const MAX_PLAYED: u64 = 2_000_000;
 const MAX_RERUN: u64 = 300_000;
-/// A call whose events take more bytes than this is not swept, and a byte's sweep stops at a rerun that takes
-/// more: each of the 255 reruns per RAM byte read would replay them. Played calls take under 2.5 KiB (33,000 across
-/// the slices' runs, Dec 8); forced calls of Door_LayOut_LoopHalves with X out of its domain took 30-300 KB, and
-/// their sweeps 1.1 GB in 8 minutes. Caps on size, not time: a rerun past `MAX_RERUN` is dropped, uncounted.
+/// A call whose events take more bytes than this is not swept, and a byte's sweep stops at its
+/// `MAX_LONG_RERUNS`th rerun that takes more: each of the 255 reruns per RAM byte read would replay them. Played
+/// calls take under 2.5 KiB (33,000 across the slices' runs, Dec 8); forced calls of Door_LayOut_LoopHalves with X
+/// out of its domain took 30-300 KB, and their sweeps 1.1 GB in 8 minutes. Caps on size, not time: a rerun past
+/// `MAX_RERUN` is dropped, uncounted.
 const MAX_SWEPT_EVENTS: usize = 16 * 1024;
+/// Long reruns a byte's sweep takes before it stops: a few values out of range (a count-down bound of 0, swept
+/// first, is the longest) leave the byte's in-range values swept.
+const MAX_LONG_RERUNS: usize = 8;
 /// The events of one target's swept cases, past which it takes no more sweeps (a run's total is per target).
 const MAX_SWEPT_BYTES: usize = 256 << 20;
+
+/// How a sweep ended.
+#[derive(Clone, Copy, PartialEq)]
+enum Sweep {
+    /// Every value of every byte read was run.
+    Whole,
+    /// A byte stopped at its `MAX_LONG_RERUNS`th long rerun: the call's path counts as swept, so later calls on it
+    /// do not repeat the same cut.
+    LongReruns,
+    /// The target's budget ran out: the path stays open for a later call (none is swept past the budget).
+    Budget,
+}
 
 /// A start state: a TFZSTATE file, or one with RAM writes applied on loading (`{"state": path, "poke": [[addr,
 /// value], ...]}`): bytes play never gives together, for equivalence rather than realism.
@@ -153,8 +169,8 @@ struct Unswept {
     budget: usize,
     /// A forced call with random registers while played calls gave the target registers.
     random: usize,
-    /// Swept in part: the budget ran out, or a byte's rerun took more than `max_swept_events` (the rest of that
-    /// byte's values skipped). Its path is not counted as swept.
+    /// Swept in part: the budget ran out, or a byte stopped at its `MAX_LONG_RERUNS`th rerun over
+    /// `max_swept_events` (`Sweep`).
     cut_short: usize,
 }
 
@@ -792,22 +808,23 @@ impl Recorder<'_> {
     }
 
     /// Sweeps a kept call: each RAM byte its translated code read, set to each other value at the entry, while the
-    /// target's swept cases are within `max_swept_bytes`; a byte's values stop at a rerun over `max_swept_events`.
-    /// Whether every value of every byte was run.
-    fn sweep(&mut self, nes: &mut ZCore, origin: &Case) -> Result<bool> {
+    /// target's swept cases are within `max_swept_bytes`; a byte's values stop at its `MAX_LONG_RERUNS`th rerun over
+    /// `max_swept_events`.
+    fn sweep(&mut self, nes: &mut ZCore, origin: &Case) -> Result<Sweep> {
         let t = origin.target;
         let snapshot = origin.snapshot.as_ref().expect("a sweep origin keeps its machine");
         let resume = nes.snapshot();
         let base = origin.entry.clone();
         let mut reads: Vec<u16> = origin.reads.iter().copied().collect();
         reads.sort_unstable();
-        let mut whole = true;
+        let mut how = Sweep::Whole;
         for addr in reads {
             if self.swept_bytes[t] >= self.spec.max_swept_bytes {
-                whole = false;
+                how = Sweep::Budget;
                 break;
             }
             let original = origin.entry[index(addr).expect("RAM")];
+            let mut long = 0;
             for value in 0..=255u8 {
                 if value == original {
                     continue;
@@ -820,14 +837,17 @@ impl Recorder<'_> {
                     self.swept_bytes[t] += done.events.len();
                     self.write(&done)?;
                     if done.events.len() > self.spec.max_swept_events {
-                        whole = false;
-                        break;
+                        long += 1;
+                        if long == MAX_LONG_RERUNS {
+                            how = Sweep::LongReruns;
+                            break;
+                        }
                     }
                 }
             }
         }
         nes.restore(&resume);
-        Ok(whole)
+        Ok(how)
     }
 
     /// Plays one stepped frame: every target call in it is recorded; calls that need sweeping are swept.
@@ -878,12 +898,13 @@ impl Recorder<'_> {
         } else if self.swept_bytes[t] >= self.spec.max_swept_bytes || case.snapshot.is_none() {
             skipped.budget += 1;
         } else {
-            let whole = self.sweep(nes, case)?;
+            let how = self.sweep(nes, case)?;
             self.swept[t] += 1;
             self.swept_states[t].insert(self.state);
-            if whole {
+            if how != Sweep::Budget {
                 self.swept_cover[t].extend(path);
-            } else {
+            }
+            if how != Sweep::Whole {
                 self.unswept[t].cut_short += 1;
             }
         }
@@ -1382,23 +1403,29 @@ mod tests {
         assert_eq!(cases.iter().filter(|c| c.tier == 1).count(), 255);
     }
 
-    /// A byte's sweep stops at a rerun longer than `max_swept_events`: R ($0700: LDX $0720; loop JSR E ($0740:
-    /// RTS); DEX; BNE loop; RTS) with $0720 = 1 makes one call, but $0720 = 0, the first value swept, makes 256
-    /// (7 KB of events, over the cap of 1,024): one swept case, the origin counted as cut short.
+    /// A byte's sweep takes a few long reruns, then stops, and the path counts as swept: R ($0700: LDX $0720; loop
+    /// JSR E ($0740: RTS); DEX; BNE loop; RTS) with $0720 = 1 makes one call; swept, $0720 = n makes n calls (0:
+    /// 256), about 28 bytes each, so with a cap of 1,024 the values past about 35 are long. The short values 2-20
+    /// are all swept; the sweep stops at the 8th long rerun (0, then the 7 just over the cap), the origin counted
+    /// as cut short. The forced call on the second state, on the same path, takes no second sweep.
     #[test]
     fn a_long_rerun_stops_its_bytes_sweep() {
         let Some(rom) = test_rom::bytes() else { return };
         let mut poke = program(&[(0x0700, &[0xAE, 0x20, 0x07, 0x20, 0x40, 0x07, 0xCA, 0xD0, 0xFA, 0x60]),
                                  (0x0740, &[0x60])]);
         poke.push((0x0720, 1));
+        let state = serde_json::json!({"state": shipped("0_05e_0.state"), "poke": poke});
         let (counts, cases) = record_spec(&rom, "long-rerun", serde_json::json!({
-            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}], "translated": [[255, 0x0700, 0x0709]],
-            "max_swept_events": 1024,
-            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
-                         "forced": 1}],
+            "states": [state, state], "translated": [[255, 0x0700, 0x0709]], "max_swept_events": 1024,
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 2,
+                         "forced": 2}],
         }));
-        assert_eq!(counts, vec![(0, 1, 1, Unswept { cut_short: 1, ..NONE })]);
-        assert_eq!(cases.iter().filter(|c| c.tier == 1).count(), 1);
+        assert_eq!(counts, vec![(0, 1, 2, Unswept { cut_short: 1, ..NONE })]);
+        // The values run are 0 and 2 up to the one where the 8th long rerun stopped the byte, just past the cap.
+        let values: Vec<u8> = cases.iter().filter(|c| c.tier == 1).map(|c| c.entry[index(0x0720).unwrap()]).collect();
+        let last = *values.last().unwrap();
+        let want: Vec<u8> = std::iter::once(0).chain(2..=last).collect();
+        assert!(values == want && (30..60).contains(&last), "{values:?}");
     }
 
     /// A forced call with random registers is not swept once played calls gave the target registers, and is
