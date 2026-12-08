@@ -61,7 +61,7 @@ void Octorok_Update(u8 octorok_index /*X*/)  /* clobbers X */
         return;
     }
     u8 unused_y;
-    Anim_DrawObjectNotMirrored(image, octorok_index, &octorok_index, &unused_y);
+    octorok_index = Anim_DrawObjectNotMirrored(image, octorok_index);
     Collision_CheckMonsterVsWeaponsAndLink(&octorok_index, &unused_y);
 }
 
@@ -75,6 +75,6 @@ void Octorok_Update(u8 octorok_index /*X*/)  /* clobbers X */
 void Obj_DrawMirroredAndCheckCollisions(u8 frame_image /*A*/, u8 obj_index /*X*/)  /* clobbers X */
 {
     u8 unused_y;
-    Anim_DrawObjectMirrored(frame_image, obj_index, &obj_index, &unused_y);
+    obj_index = Anim_DrawObjectMirrored(frame_image, obj_index);
     Collision_CheckMonsterVsWeaponsAndLink(&obj_index, &unused_y);
 }
