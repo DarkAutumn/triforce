@@ -62,15 +62,39 @@ static void fail(const char *fmt, ...)
 
 static void mix(unsigned v) { path = (path ^ v) * 1099511628211ULL; }
 
+static int mem_bank;          /* the bank MEM has at $8000-$BFFF */
+
+static void map_mem(int bank)
+{
+    mem_bank = bank & 7;
+    memcpy(MEM + 0x8000, prg + mem_bank * 0x4000, 0x4000);
+}
+
 /* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
  * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (the C reads but never writes
  * them; code that walks past $07FF, as a transfer through a bad pointer does, reads the mirror). */
 static void map_bank(int bank)
 {
-    memcpy(MEM + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
+    map_mem(bank);
     memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
     for (int m = 0x0800; m < 0x2000; m += 0x0800)
         memcpy(MEM + m, MEM, 0x0800);
+}
+
+/* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
+ * a switch the C leaves out), the caller's back after it (harness.h). */
+int bank_enter(int bank)
+{
+    int saved = mem_bank;
+    if (bank != mem_bank)
+        map_mem(bank);
+    return saved;
+}
+
+void bank_leave(int saved)
+{
+    if (saved != mem_bank)
+        map_mem(saved);
 }
 
 static void apply(u8 *mem, const Event *e)
