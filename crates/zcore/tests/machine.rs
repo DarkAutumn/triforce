@@ -595,6 +595,32 @@ fn stepping_to_the_frame_boundary_leaves_run_frames_machine() {
     }
 }
 
+/// Controller 2 is set on every frame: from a machine that ran a frame with Up+A held there (`$FB`, its
+/// `ButtonsDown`, holds `$88`; the pad's register keeps `$11` in the state), `run_frame` and stepping each run the
+/// next frame with nothing on controller 2, to the same machine; a state written to a file has it released.
+#[test]
+fn run_frame_and_stepping_clear_controller_2() {
+    let Some(rom) = rom() else { return };
+    let mut nes = play_state(rom);
+    nes.run_frame_pads(0, 0x11, false);
+    assert_eq!((nes.ram()[0xFB], nes.bus().state.input.joypads[1].buttons), (0x88, 0x11));
+    let held = nes.snapshot();
+    nes.run_frame(0, false);
+    assert_eq!((nes.ram()[0xFB], nes.bus().state.input.joypads[1].buttons), (0, 0));
+    let framed = (state(&nes), nes.cycles());
+    nes.restore(&held);
+    step_frame(&mut nes, 0);
+    assert!(state(&nes) == framed.0, "stepping with controller 2 held in the state differs from run_frame");
+    assert_eq!(nes.cycles(), framed.1);
+
+    let mut saved = held;
+    saved.release_pad2();
+    nes.restore(&saved);
+    assert_eq!(nes.bus().state.input.joypads[1].buttons, 0);
+    nes.run_frame(0, false);
+    assert!(state(&nes) == framed.0, "a released state plays on as the held one");
+}
+
 /// Frames can be stepped without end: after 12,100 stepped frames (past the 12,000 at which the u32 master
 /// clocks would wrap if nothing rebased them; the step that starts a frame does, and so does the NMI's entry
 /// while the game has NMIs on) the machine equals one that ran the same frames.

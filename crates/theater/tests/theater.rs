@@ -289,7 +289,7 @@ fn the_controller_is_drawn_into_the_frames_while_it_is_on() {
     let data = recording(&rom, 60, overlay::START, 0, &[], ENDING_WIN);
     let plain = frame_at(&rom, &data, 60);
     let mut drawn = plain.clone();
-    overlay::draw_controller(&mut drawn, overlay::START);
+    overlay::draw_controllers(&mut drawn, overlay::START, 0);
     assert!(drawn != plain);
 
     let screen = Screen::new(rom.clone(), 1, 0.0, no_files());

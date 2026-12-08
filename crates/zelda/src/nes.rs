@@ -12,6 +12,14 @@ pub trait Nes {
     /// `render` false skips pixel output for this frame only; emulation is identical either way.
     fn run_frame(&mut self, buttons: u8, render: bool);
 
+    /// [`Nes::run_frame`] with `buttons2` held on controller 2 (`$4017`: Up+A held there in the item sub-screen
+    /// goes to the continue/save/retry screen).  `run_frame` holds nothing there.  An emulator without a second
+    /// controller (the test doubles) runs `run_frame` and refuses a pad-2 button.
+    fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
+        assert_eq!(buttons2, 0, "this emulator has no controller 2");
+        self.run_frame(buttons, render);
+    }
+
     /// CPU RAM $0000-$07FF.
     fn ram(&self) -> &[u8; 0x800];
 
@@ -59,6 +67,10 @@ impl Nes for zcore::ZCore {
 
     fn run_frame(&mut self, buttons: u8, render: bool) {
         zcore::ZCore::run_frame(self, buttons, render);
+    }
+
+    fn run_frame_pads(&mut self, buttons: u8, buttons2: u8, render: bool) {
+        zcore::ZCore::run_frame_pads(self, buttons, buttons2, render);
     }
 
     fn ram(&self) -> &[u8; 0x800] {
