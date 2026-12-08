@@ -307,3 +307,5 @@ Collision_CheckShotVsMonster	A	damage_points
 Collision_CheckShotVsMonster	X	monster_index
 Damage_ParryOrShove	X	monster_index
 Damage_ParryOrShove	Y	weapon_index
+Person_InitUnderworld_Full	X	obj_index
+Person_DestroyIfTaken	X	obj_index
