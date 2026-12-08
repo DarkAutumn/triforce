@@ -175,7 +175,6 @@ u8 Patra_DrawChild(u8 child_index /*X*/)  /* returns X */
 {
     u8 anim_time = Anim_SetSpriteDescriptorRedPaletteRow();     /* returns 2: the reload, passed on */
     Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(anim_time, child_index);
-    u8 unused_y;
-    Anim_DrawObjectNotMirrored(ObjAnimFrame[child_index], child_index, &child_index, &unused_y);
+    child_index = Anim_DrawObjectNotMirrored(ObjAnimFrame[child_index], child_index);
     return child_index;
 }
