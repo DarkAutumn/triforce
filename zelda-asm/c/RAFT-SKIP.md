@@ -16,9 +16,6 @@ Before it, the inventory was set to the wooden sword and the blue candle (no raf
 half a heart. The video opens on his death in room `$67` and the CONTINUE, then walks him from room `$77`
 to `$46` and does the trick from the cave exit into Dungeon 4, by controller input only.
 
-> **DRAFT.** The sections marked **WAITING** quote routines whose C is not yet in `c/`. They describe the
-> code in prose until it lands: `bank5/enter-room.c` and `bank5/mode3-mode6-init.c`.
-
 Contents
 - [What the trick does](#what-the-trick-does)
 - [The inputs](#the-inputs)
@@ -151,15 +148,76 @@ void ModeALeaveCellar_GoFromCave(void)
 }
 ```
 
-**WAITING** for `bank5/enter-room.c`: `Mode4Enter_Init` [[asm](../src/bank5/enter-room.asm#L65)] and
-`Room_EnterCommon` [[asm](../src/bank5/enter-room.asm#L143)]. With `UndergroundExitType` nonzero in the
-overworld, Link is put at the room's exit position:
+Mode 4's init enters the room in submode 0 through `Room_EnterCommon`. With `UndergroundExitType` nonzero
+in the overworld, Link is put at the room's exit position:
 - X = attribute A AND `$F0`;
 - Y = (attribute F AND 7) * `$10` + `$4D`;
 - facing down, grid offset 0.
 
-If he went down by an opening (`UndergroundEntranceTile` = `$24`), he starts `$10` lower and rises. By stairs
-(any other tile) he appears there at once.
+If he went down by the opening (`UndergroundEntranceTile` = `$24`), he starts `$10` lower and rises. By
+stairs (any other tile) he appears there at once.
+
+`Mode4Enter_Init` [[asm](../src/bank5/enter-room.asm#L65) | [c](bank5/enter-room.c#L67)]
+```c
+void Mode4Enter_Init(void)
+{
+    u8 submode = GameSubmode;
+    if (submode == EnterInit_Enter) {
+        Room_EnterCommon();
+        return;
+    }
+    /* ... submodes 1-3: the dark-room redraw and the fade-in, then back to submode 0 ... */
+}
+```
+
+`Room_EnterCommon` [[asm](../src/bank5/enter-room.asm#L143) | [c](bank5/enter-room.c#L148)]
+```c
+void Room_EnterCommon(void)
+{
+    Sprite_DrawBetweenRooms();
+    Link_ResetStateAndClock();              /* Link's state = 0; clock off */
+    Util_ClearRam0300UpTo(PerRoomRamLastPage, PerRoomRamLastLow);  /* per-room object arrays, room variables */
+    TriggeredDoorCmd = DoorCmd_None;
+    TriggeredDoorDir = Dir_None;
+    RoomAttrsF = LevelBlockAttrsF[RoomId];
+    Obj_ResetWeaponSlotsAndLadder();
+
+    u8 grid_offset;
+    if (UndergroundExitType != 0) {
+        /* Out of a cave, dungeon or cellar. Leaving a cellar inside a dungeon, Link's position is left alone. */
+        if (CurLevel == Level_Overworld) {
+            ObjX[Link_Id] = LevelBlockAttrsA[RoomId] & ExitColumnMask;
+            u8 exit_y = (u8)((LevelBlockAttrsF[RoomId] & ExitRowMask) << ExitRowShift) + ExitRowTopY;
+            ObjY[Link_Id] = exit_y;
+            /* By stairs Link appears at the exit; by the opening he starts below it and walks up (the mode 4
+             * update moves him 1 pixel every 4 frames until ObjY = StairsTargetY). */
+            if (UndergroundEntranceTile == EntranceTile) {
+                StairsTargetY = exit_y;
+                ObjY[Link_Id] = exit_y + WalkOutDistance;
+                EffectRequest = Sfx_Stairs;
+            }
+        }
+        ObjDir[Link_Id] = Dir_Down;
+        DoorwayDir = Dir_None;
+        grid_offset = 0;
+    } else {
+        /* From the next room: Link's direction is the way he travelled. */
+        /* ... the door behind him closes ... */
+
+        if (CurLevel == Level_Overworld) {
+            grid_offset = 0;                    /* Link stays where the scroll left him */
+        } else {
+            /* ... dungeon: the walk-in past the door ... */
+        }
+    }
+    ObjGridOffset[Link_Id] = grid_offset;   /* signed walk-in distance */
+    /* ... the room's monsters and tile object ... */
+}
+```
+
+The test is `UndergroundExitType != 0` and nothing else: the routine does not ask how Link got into the
+mode. A walk out of a cave and a room change by the screen edge both come here with the flag set, and both
+get the exit position (section 8).
 
 The burned tree is stairs (`Secret_RevealAndFlagStairsObj`, tile `$70`; the tile under Link was `$71`), so
 mode 4 ends on its first update.
@@ -443,8 +501,35 @@ makes mode 5 into mode 6 (leave the room). Nothing in it, or in the scroll, touc
 
 ### 8. The room change with the flag set: the teleport
 
-**WAITING** for `bank5/mode3-mode6-init.c`: `Mode6Leave_Init` [[asm](../src/bank5/mode3-mode6-init.asm#L214)].
-In the overworld it sets the walk-out distance to 0.
+Leaving by the screen edge, mode 6's init draws Link, banks the room's kills, and in the overworld sets the
+walk-out distance to 0. It does not look at `UndergroundExitType`.
+
+`Mode6Leave_Init` [[asm](../src/bank5/mode3-mode6-init.asm#L214) | [c](bank5/mode3-mode6-init.c#L184)]
+```c
+void Mode6Leave_Init(void)
+{
+    Link_ResetStateAndClock();
+    Sprite_DrawBetweenRooms();
+    if (CurLevel != Level_Overworld)
+        Sprite_WriteBlankPrioritySprites();
+    Link_EndMoveAndAnimateBetweenRooms();   /* draws Link in the overworld; returns at once in a dungeon */
+    RoomHistory_SaveKillCount();
+
+    u8 offset_index = NoWalkOut;
+    if (CurLevel != Level_Overworld) {
+        u8 facing_right_down;
+        u8 door_type = Door_GetPassedType(&facing_right_down);
+        if ((door_type & DoorType_Mask) == DoorType_FalseWall)
+            Tune1Request = Tune_Secret;
+        door_type &= DoorType_Mask;
+        if (door_type >= DoorType_FalseWall && door_type < DoorType_Locked)
+            offset_index = facing_right_down;   /* Link crosses the wall */
+    }
+    ObjGridOffset[Link_Id] = Mode6Leave_LinkGridOffsets[offset_index];
+    Room_RunEntryTasks();
+    Obj_ResetWeaponSlotsAndLadder();        /* falls in */
+}
+```
 
 Modes 6 and 4 share one update. With the flag set it does not walk Link but runs `Mode4Enter_StepOutside`
 (section 2). The tree's entrance tile is stairs, so each of the two modes ends at once with the level song
@@ -479,7 +564,7 @@ void Mode_GoToNext_PlayLevelSong(void)
 }
 ```
 
-After the scroll (mode 7), mode 4's init enters `$45` through `Room_EnterCommon` (**WAITING**, section 2)
+After the scroll (mode 7), mode 4's init enters `$45` through `Room_EnterCommon` (section 2)
 with `UndergroundExitType` still 1. That is the way out of the ground, so Link is put at `$45`'s exit
 position, (`$80`, `$7D`), facing down, offset 0, not where the scroll left him (trace: X `$F0`, Y `$8D` at
 the end of the scroll, then (`$80`, `$7D`) once mode 4's init has entered the room, the frame before play).
