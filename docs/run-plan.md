@@ -17,7 +17,7 @@ So the run plan is:
 - **one database of record** for each retrain's plan (one plan a version): its phases in order, the work items in
   each, who owns them, their state, what each waits for, and the queue jobs doing the work;
 - **one rule set** that derives everything shown from that record: each item's state, what blocks an item or a phase
-  (transitively), the critical path to a phase, what is ready now, what each agent is doing, ETAs where the queue
+  (transitively), the long pole to a phase and its last leg, what is ready now, what each agent is doing, ETAs where the queue
   has estimates;
 - **one CLI and Python API** (`triforce plan ...`, `triforce.runplan`) that the lead and every agent use to keep it
   current, and that refuses every misuse loudly;
@@ -39,176 +39,228 @@ and reorders phases freely. Each phase has a short key (used on the command line
 | # | key | title | gate | the template's items (keys in brackets) |
 |---|---|---|---|---|
 | 1 | `decide` | Planning and decisions | none | the owner's change list for the version (`decisions.md`) [`changes`]; the previous version's retrospective read, carry-overs into the backlog [`carry-over`]; the scope frozen: what goes in, what waits [`scope`] |
-| 2 | `build` | Build and review | none (each build item depends on the decision it builds) | the integration branch cut [`int-branch`]; every change merged by the lead, suites green with `--build` [`merged`] (depends on every build item an agent adds) |
+| 2 | `build` | Build and review | none (each build item depends on the decision it builds) | the integration branch cut [`int-branch`]; every change merged by the lead, suites green with `--build` [`merged`] (a **closing item**, §2: it waits for every build item, including those agents add later) |
 | 3 | `data` | Data: walk, tracks, harvest, tables | none (every data item waits for `data-freeze`, and `data-freeze` for the build items the data needs, named by the lead: 2.0.3.0's data was made from `gen34` while later changes were still being built) | the frozen data worktree cut at a reviewed commit [`data-freeze`]; the walk: states re-walked, `entry_states audit` clean [`walk`]; whole-game arrivals harvested from the previous version [`harvest`]; the hearts and bombs table (`chain_hp`) [`chain-hp`]; heart values (`heart_value`) [`heart-value`]; the reset rule's table (`entry_rule`) [`entry-rule`]; tracks rebuilt and pinned [`tracks`]; demonstrations recorded [`demos`]; the preflight card for stage 1 (P1-P6) [`preflight-1`] |
 | 4 | `stage1` | Stage 1: the teachers, by group | phase `data` and item `merged` (teachers train on every change) | one item a group of `triforce/groups.yaml` ("Teacher: ganon") [`teacher-<group>`] |
-| 5 | `reads` | Quick reads | none (each read depends on its teacher) | one read a group, P11 (health, 100 episodes a start beside the last teacher) [`read-<group>`], depending on `teacher-<group>`; the store team `genN-teachers` [`teachers-team`], after every read; the team's chains, 300 runs a scope [`team-chains`], after the team |
+| 5 | `reads` | Quick reads | none (each read depends on its teacher) | one read a group, P11 (health, 100 episodes a start beside the last teacher) [`read-<group>`], depending on `teacher-<group>`; the store team `genN-teachers` [`teachers-team`] (closing: after every read, a fallback teacher's included); the team's chains, 300 runs a scope [`team-chains`], after the team |
 | 6 | `stage2` | Stage 2: the student | phase `reads` | the recording [`record`]; the copy (imitation) [`imitate`]; the correction round [`correct`]; the student's official sets [`student-sets`] |
 | 7 | `review` | The owner's review | phase `stage2` | the review package on the student [`review-package`]; the owner watched, notes into the backlog [`owner-watched`]; the PPO arms decided [`arms`] |
-| 8 | `ppo` | PPO arms | phase `review` | the student's whole games harvested for the arms' starts [`ppo-harvest`]; the preflight per arm (P7) [`preflight-ppo`]; the arms themselves are added when decided |
+| 8 | `ppo` | PPO arms | phase `review` | the student's whole games harvested for the arms' starts [`ppo-harvest`]; the preflight per arm (P7) [`preflight-ppo`]; the decided arms entered as items [`arms-entered`] (the lead's: it keeps the phase from reading done before the arms are in); the arms themselves, added when decided |
 | 9 | `pick` | Official sets and the pick | phase `ppo` | each candidate's official sets [`official-sets`]; the pick, paired against the previous version [`pick`] |
-| 10 | `land` | Landing | phase `pick` | `VERSION` bump and `model-versions.md` [`bump`]; the store team [`store-team`]; the golden race [`golden`] and the 250 test [`runs250`] (both after `store-team`); replays landed (`triforce land`) [`replays`]; segment chains of 1000 runs [`segments`]; the tag pushed [`tag`] (after all of the above); the backup [`backup`]; AGENTS "Where things stand" [`agents-now`] |
+| 10 | `land` | Landing | phase `pick` | `VERSION` bump and `model-versions.md` [`bump`]; the store team [`store-team`]; the golden race [`golden`] and the 250 test [`runs250`] (both after `store-team`); replays landed (`triforce land`) [`replays`]; segment chains of 1000 runs [`segments`]; the tag pushed [`tag`] (closing: after everything else in the phase); the backup, the store's and `triforce plan backup` [`backup`], and AGENTS "Where things stand" [`agents-now`], both after the tag |
 | 11 | `retro` | Retrospective | phase `land` | the retrospective written [`retro`]; the training-mistakes ledger and preflight updated [`mistakes`] |
 
-The template lives in code (`runplan.TEMPLATE`, a Python literal: phases, items, gates, the item-to-item
-dependencies inside it); stage 1's and the reads' per-group items are made from `triforce/groups.yaml`'s `teachers:`
-at the time `new` runs (read by the CLI, which has PyYAML; the GUI never needs the template). `new VERSION
---template none` makes an empty plan; `new VERSION --from-plan OLD` copies another plan's phases, items (titles,
-descriptions, keys, estimates) and dependencies with every state reset to new and no owners, links or notes: the way
-to start 2.0.5.0 from 2.0.4.0's shape.
+The template lives in code (`runplan.TEMPLATE`, a Python literal: phases, items, gates, closing items, the
+item-to-item dependencies inside it); stage 1's and the reads' per-group items are made from the group names the CLI
+reads from `triforce/groups.yaml`'s `teachers:` when `new` runs (the CLI has PyYAML; `runplan` itself stays standard
+library only, and takes the names as an argument). `new VERSION --template none` makes an empty plan.
 
-The template's gates are its opinion of the normal order (data from frozen built code; the review before PPO, the
-lesson both retrospectives name). A plan that wants overlap removes a gate (`phase gate KEY --remove ...`) or gates on
-a single item instead (`--on-item`): the work is real, the order is the plan's.
+The template's gates are its opinion of the normal order (teachers on settled data and every merged change; the
+review before PPO, the lesson both retrospectives name). A plan that wants overlap removes a gate (`phase gate KEY
+--remove-phase P`) or gates on a single item instead (`--add-item`): the work is real, the order is the plan's.
 
 ## 2. The data model
 
 ### Records
 
-- **Plan**: one per version. `version` (`2.0.4.0`, unique), `title`, `doc` (the document it exports into,
-  default `docs/retrospectives/<MAJOR.MINOR.GEN>.md`, the version line's document), `status` (`active`, `landed`,
-  `abandoned`; a closed plan refuses every write but `reopen`), who made it and when. Old names after a rename are
-  kept (`plan_names`) so the old name gives a clear error, never "no such plan" (§7).
-- **Phase**: belongs to a plan. `key` (`[a-z][a-z0-9-]{0,23}`, unique in the plan), `title`, `description`,
-  `position` (its place in the order, 1..N, renumbered on every move), `removed_ts` (a removed phase is kept, hidden,
-  so the history's references stay valid). Its **gate**: zero or more entries, each a phase of the same plan ("phase
-  Q is finished") or an item of the same plan ("item X is done").
-- **Work item**: belongs to a plan and one phase. `id` (a plain integer for the whole database, shown `#57`), an
-  optional `key` (`[a-z][a-z0-9-]{0,39}`, not all digits, unique in the plan: `teacher-ganon`), `title` (1-100
-  characters), `description` (free text), `owner` (an agent name, or none), the stored `state` (below), `hold` (a
-  reason it is blocked from outside, or none), `estimate` (optional seconds: what the work takes from its start, given
-  as `3h`, `40m`, `1h30m`: `jobqueue.seconds`), `position` in its phase, who made it and when, `started_ts`,
-  `ended_ts`, and `anyway` (the reason given when a rule was overridden, below; shown as a mark).
-- **Dependency**: item → item, inside one plan ("#57 needs #44 done").
-- **Link**: item → something outside. Kinds: `job` (a queue id), `unit` (a detached unit, `tfjob-...`, resolved to
-  its job id through the unit's log as `triforce job wait` does), `branch`, `commit`, `doc` (a path, in the repo or
-  under `~/zelda`). A job link also stores the job's `name` and `queued_ts` when linked (its fingerprint, §3) and an
-  `acked_ts` (§3). Links are never deleted: an unlink sets `removed_ts`.
+- **Plan**: one per version. `id` (an integer, never changes), `version` (`2.0.4.0`, unique, editable by `rename`),
+  `title`, `doc` (the document it exports into, default `docs/retrospectives/<MAJOR.MINOR.GEN>.md`, the version
+  line's document), `status` (`active`, `landed`, `abandoned`; a closed plan refuses every write but `reopen`), who
+  made it and when. A renamed plan's old names are read from its `rename` events, so the old name gives a clear error,
+  never "no such plan" (§7).
+- **Phase**: belongs to a plan. `key` (`[a-z][a-z0-9-]{0,23}`, unique among the plan's phases not removed),
+  `title`, `description`, `position` (its place in the order, 1..N, renumbered on every move), `removed_ts` (a
+  removed phase is kept, hidden, so the history's references stay valid). Its **gate**: zero or more entries, each a
+  phase of the same plan ("phase Q is finished") or an item of the same plan ("item X is finished"). A gate on a phase
+  placed after it in the order is allowed and warned about (the board draws it backwards).
+- **Work item**: belongs to a plan and one phase. `id` (a plain integer for the whole database, shown `#57`, typed
+  `57`), an optional `key` (`[a-z][a-z0-9-]{0,39}`, not all digits, unique in the plan: `teacher-ganon`), `title`
+  (1-100 characters), `description` (free text), `owner` (an agent name, or none), the stored `state` (below), `hold`
+  (a reason it is blocked from outside, or none), `estimate` (optional seconds: what the work takes from its start,
+  given as `3h`, `40m`, `1h30m`: `jobqueue.seconds`), `closing` (a flag, at most one item a phase: below),
+  `position` in its phase, who made it and when, `started_ts`, `ended_ts`, and `anyway` (the reason given when a rule
+  was overridden, below; shown as a mark).
+- **Dependency**: item → item, inside one plan ("#57 needs #44 finished").
+- **Link**: item → something outside. Kinds: `job` (a queue id), `branch`, `commit`, `doc` (a path, in the repo or
+  under `~/zelda`). A job link also stores the job's `name` and `queued_ts` when linked (its fingerprint, §3) and
+  `answered_ts` with the event that answered it (§3). A detached unit is resolved to its job id once, when linked
+  (§3), and stored as a job link. Links are never deleted: an unlink sets `removed_ts`.
 - **Event**: the history. One row per change, written in the same transaction as the change: `ts`, `actor` (the
   agent that ran the command), the plan, the phase and item it touched, `action` (`plan-new`, `phase-add`, `add`,
   `start`, `done`, `depend`, `note`, `link`, ...) and `detail` (JSON: the fields before and after, the reason or the
   note's text). Notes are events (`note`), so an item's notes and its history are one list. The table is
-  append-only (SQLite triggers abort any `UPDATE` or `DELETE` on it).
+  append-only (SQLite triggers abort any `UPDATE` or `DELETE` on it). Events are ordered by `id`, not by `ts`.
+
+**A closing item** waits for every other item of its phase that is not cancelled and does not itself wait for it
+(directly or through others), including items added after it. It is how "every change merged" waits for build work
+an agent adds next week without anyone remembering a `depend`. The template marks three: `merged` (build), `teachers-team`
+(reads) and `tag` (land; `backup` and `agents-now` come after the tag and depend on it, so the tag does not wait for
+them). `edit ITEM --closing` / `--not-closing` sets it; a second closing item in a phase is refused.
 
 ### Item states: what is stored, what is derived
 
 Stored (`items.state`) is only what a person decided: `todo`, `doing`, `done`, `cancelled`, plus `hold`. Everything
-else is derived on every read, by one function (`runplan.derive`), so no stored state can go stale:
+else is derived on every read, by one function (`runplan.derive`), so no stored state can go stale.
+
+An item's **prerequisites** are its dependencies, its phase's gate, and (for a closing item) the rest of its phase.
+An item is **finished** when it is `done` *and* all its prerequisites are finished. So work built on work that was
+reopened, or finished over an unfinished prerequisite with `--anyway`, is not finished until what it rests on is:
+in 2.0.3.0's terms, a read that is done while its teacher is reopened and continued holds its phase open again, and
+stage 2 waits.
 
 | shown | when | set by |
 |---|---|---|
-| **planned** | `todo`, no hold, and something it waits for is not finished (its own dependencies or its phase's gate) | derived |
-| **ready** | `todo`, no hold, everything it waits for finished | derived |
-| **in progress** | `doing`, no hold, no failed job (§3) | `start` |
-| **blocked** | a hold is set (`block ITEM --reason`), or its job failed, died or vanished and nobody has answered for it yet (§3) | `block`, or derived from the queue |
+| **planned** | `todo`, no hold, a prerequisite not finished | derived |
+| **ready** | `todo`, no hold, every prerequisite finished | derived |
+| **in progress** | `doing`, no hold, no unanswered failed job (§3) | `start` |
+| **blocked** | `todo` or `doing` with a hold (`block ITEM --reason`), or `doing` with a linked job that failed, died or vanished and is not answered yet (§3) | `block`, or derived from the queue |
 | **done** | `done` | `done ITEM --note` |
 | **cancelled** | `cancelled` | `cancel ITEM --reason` |
 
-"Blocked" always means *something needs a person*: an outside wait (the owner's ruling, a bug elsewhere) or a job
-that ended badly. An item that is only waiting its turn behind unfinished work is *planned*, and its blockers say
-which work and what state each is in. So "we can't train Ganon's teacher because these 3 items are ahead of it" is
-planned with three blockers, and if one of the three is blocked the chain shows where.
+"Blocked" always means *something needs a person*: an outside wait (the owner's ruling) or a job that ended badly. An
+item that only waits its turn behind unfinished work is *planned*, and its blockers say which work and in what state.
+Waiting for another agent's fix is a dependency on that fix's item (`depend`), not a hold: the dependency is the
+truthful record and shows the chain.
 
-Two marks ride on top of the state, never instead of it: **to check** (an item in progress whose linked jobs have
-all ended `completed`: the result is in, a person must read it and check the item off, §3) and **anyway** (the item
-was started or finished over a rule, with the reason given).
+Three marks ride on top of the state, never instead of it:
+
+- **results in**: `doing`, at least one job linked, every linked job ended, none an unanswered failure (§3). A person
+  must read the result and check the item off.
+- **out of order**: `doing` or `done` with a prerequisite not finished (started or finished `--anyway`, a dependency
+  added after the start, a prerequisite reopened). Shown on the card and in `show`, with the prerequisite named.
+- **anyway**: a rule was overridden for it; the reason is on the card.
 
 ### Phase states (all derived)
 
-- **empty**: no items. *An empty phase is not finished*, so it blocks whatever is gated on it, and its blockers say
-  "phase ppo has no items yet". Missing is an error, never "none" (`docs/architecture.md` "Missing is an error"); a
-  phase nobody filled must not let landing start.
-- **waiting**: its gate is not met (nothing in it may start).
-- **open**: gate met, nothing in progress yet.
-- **active**: something in it in progress.
-- **done**: every item done or cancelled, at least one done.
-- **dropped**: items, every one cancelled. It counts as finished for gates (the plan decided that work is not
-  needed) and is drawn hatched.
+In this order of precedence (the first that holds is the phase's state):
 
-A phase's progress is its items by state (counts), never a percentage of effort.
+1. **empty**: no items. *An empty phase is not finished*, so it blocks whatever is gated on it, and its blockers
+   say "phase ppo has no items yet". Missing is an error, never "none" (`docs/architecture.md` "Missing is an
+   error"); a phase nobody filled must not let landing start.
+2. **dropped**: items, every one cancelled. It counts as finished for gates (the plan decided that work is not
+   needed) and is drawn hatched.
+3. **done**: every item that is not cancelled is finished.
+4. **active**: an item in it is in progress or blocked-while-doing (a phase whose gate is unmet with work started
+   `--anyway` is active, and its gate line says "gate not met").
+5. **open**: its gate is met.
+6. **waiting**: its gate is not met.
+
+A phase's state never hides its blocked items: its head always shows the counts by state (blocked among them), and
+its progress is its items by state, never a percentage of effort.
+
+The template keeps a phase from reading done before its work is entered: `ppo`'s `arms-entered` item (the lead's:
+"the decided arms are entered as items") stays open until the arms are in.
 
 ### The graph
 
 The derivation builds one directed graph per plan, edges pointing at what a node waits for:
 
-- an item node waits for its dependencies and for its phase's **start** node;
+- an item node waits for its dependencies and for its phase's **start** node; a closing item also waits for the
+  other items of its phase (as defined above);
 - a phase's start node waits for its gate: other phases' **end** nodes, or items;
 - a phase's end node waits for each of its items that is not cancelled.
 
-A node is *finished* when it is an item that is done, an end node whose phase is done or dropped, or a start node
-whose prerequisites are all finished. Cancelled items have no edges into them (cancel requires that, §5).
+An item node is finished as above; an end node when its phase is done or dropped; a start node when its
+prerequisites are all finished. Cancelled items have no edges into them (cancel requires that, §5).
 
-Everything the owner asks is a walk of this graph:
+Everything the owner asks is a walk of this graph, **pruned at finished nodes** (a walk never goes past a finished
+node, so a ready item has no blockers and every blocker tree ends in work that can move):
 
 - **What blocks X** (an item, or a phase: its start node): every unfinished node reachable from X, as a tree with
-  each item once (a later mention says "see #44 above"); each line the item's state, owner, live job and hold
+  each item once (a later mention says "see #44 above"); each line the item's state, marks, owner, live job and hold
   reason. Its **frontier** is the unfinished prerequisites whose own prerequisites are all finished: what someone
-  can work on now to unblock X. Phase nodes are printed as "phase stage2 finished" lines with their own unfinished
-  items beneath.
-- **The critical path to X**: of the chains of unfinished items ending at X, the one with the most remaining time
-  (§3: a running job's time left, else the item's estimate less the time since it started, else its estimate);
-  items with no estimate count 0 seconds and are counted, and ties go to the chain with more such items, then more
-  items. It is a longest-path pass over the DAG, memoised. The item on it nearest to X is **the last leg** ("PPO
-  can't start because Ganon is the last leg").
+  can work on now to unblock X (each ready, in progress, blocked, or an empty phase). Phase nodes are printed as
+  "phase data (2 of 9 left)" lines with their unfinished items beneath.
+- **The long pole to X** (its critical path): of the chains of unfinished nodes ending at X, the one with the most
+  remaining time (§3: a running job's time left, else the item's estimate less the time since it started, else its
+  estimate); items with no estimate count 0 seconds and are counted, and ties go to the chain with more such items,
+  then more items. A longest-path pass over the DAG, memoised. Its first unfinished item is **the head**: what must
+  move now, with its owner and state.
+- **The last leg to X**: walking the long pole from X back toward the work, the first *join* (a phase's end, or a
+  start or item with several prerequisites) where every prerequisite is finished but one. That one is the last leg:
+  "stage1: 13 of 14 done; #57 Teacher: ganon is the last". Where no join on the pole is down to one, there is no last
+  leg yet, and the head is shown alone.
 - **Ready now**: items shown ready, grouped by phase in order.
-- **What each agent is doing**: in-progress and blocked items by owner, with their live jobs; and the queue's
-  running jobs of the jobs lane linked to no item of an active plan, by agent ("unplanned work": either a link is
-  missing or the plan is). The tools lane (builds and suites) is left out of that list.
+- **What each agent is doing**: in-progress and blocked items by owner, with their live jobs and marks; and, while a
+  plan is active, the queue's running jobs of the jobs lane linked to no item of an active plan, by agent
+  ("unplanned work": either a link is missing or the plan is). The tools lane (builds and suites) is left out.
 
-The graph is acyclic by construction: every write that adds an edge (`depend`, `phase gate --add`, `add --after`,
-moving an item to another phase, `cancel --replace-with`, `phase remove --regate`) builds the graph with the new edge
-inside its transaction and refuses a cycle, printing it: `refused: a cycle: #57 teacher-ganon → phase stage1 starts →
-phase data finished → #61 tracks → #57 teacher-ganon`. Moving an item between phases is checked like a new edge: an
-item of `data` moved into `ppo` while `stage1`'s gate waits for `data` and `ppo` waits for `stage1` would wait for
-itself.
+The graph is acyclic by construction: every write that adds an edge (`depend`, `add --after`, `phase gate --add-*`,
+`phase add` with a gate, moving an item to another phase, `edit --closing`, `cancel --replace-with`, `phase remove
+--regate` or `--move-items-to`) builds the graph with the new edge inside its transaction and refuses a cycle,
+printing it: `refused: a cycle: #57 teacher-ganon → phase stage1 starts → phase data finished → #61 tracks → #57
+teacher-ganon`. Moving an item between phases is checked like a new edge: an item of `data` moved into `ppo` while
+`stage1`'s gate waits for `data` and `ppo` waits for `stage1` would wait for itself. `derive` checks the DAG too and,
+rather than raising, returns a view that says "the record is inconsistent: <why>", which every renderer shows (the
+GUI must never die on a timer).
 
 ## 3. Live linkage to the job queue
 
-A work item links any number of queue jobs (two seeds, a relaunch, a batch and its follow-up). Each is read live from
-`queue.db` by `jobqueue`'s own functions, the same way `triforce job list` reads it: in one
-`jobqueue.transaction(con, LOCKED_SECONDS)`, `jobqueue.sweep` (the dead marked dead) then `jobqueue.read_jobs` of the
-linked ids. What the plan shows of a job is what the GUI's job card shows: status (`jobqueue.tags`), progress counters
-(the row's `progress`), estimate, `overrun`, red flags, the SLOW mark (`speed_mark`). The plan has no copy of any of
-it.
+A work item links any number of queue jobs (two seeds, a relaunch, a batch and its follow-up). Their rows are read
+live from `queue.db` with `jobqueue`'s own functions, **once per read of the plan, together with whatever else that
+reader reads of the queue**:
 
-**Time left of a job** (`runplan.job_left`): running with a counter that has a total and a rate: `(total − done) /
-rate`; running otherwise: `estimate − elapsed` (0 past the estimate, with the `OVERRUN` mark the queue already
-gives); queued: its estimate, marked "once it starts" (the wait is the queue's and is not guessed); ended: 0.
+- The GUI and the web view already read the queue every scan (`read_queue`: one `jobqueue.transaction` with no
+  patience, `sweep`, `read_jobs` of the live and recent jobs). That one read is widened to `... OR id IN (<the
+  plan's linked ids>)`, and the plan is derived from those rows. The plan adds no transaction on the queue's lock.
+- The CLI reads the same way as `triforce job list` (sweep, then read), with a patience of 10 seconds; past it,
+  every job link shows "queue unreadable" and nothing is derived from the queue (the state is not guessed in either
+  direction).
 
-**A unit link** (`--unit tfjob-...`): resolved on every read to its job id through the unit's log
-(`jobqueue.unit_job`, moved there from `job.py`, §8). Until the wrapper has joined the queue the link shows "unit
-started, not in the queue yet".
+What the plan shows of a job is what the queue's job card shows: status (`jobqueue.tags`), progress counters (the
+row's `progress`), estimate, `overrun`, red flags, the SLOW mark (`speed_mark`). The plan keeps no copy of any of it.
+
+**Time left of a job** (`jobqueue.time_left(job, now)`, new, and used by the GUI's `job_counters` too, so the queue's
+card and the plan's agree): running, the largest time left among its counters that have a total and a rate above
+zero (`(total − done) / rate`); a running job with no such counter: `estimate − elapsed` (0 past the estimate, where
+the queue's `OVERRUN` mark already shows); queued: its estimate, marked "once it starts" (the wait is the queue's
+and is not guessed); ended: 0. The rules move out of `training-gui.py` (`job_counters`) into `jobqueue` so one
+function serves both and the standard-library-only `runplan` can call it.
+
+**A detached unit** (`plan link|start ... --unit tfjob-...`) is resolved once, by the CLI, to its job id through the
+unit's log (`jobqueue.unit_job`, moved there from `job.py`), waiting up to 30 seconds for the wrapper's `#ID` line
+(a wrapper prints it within a second of joining). It is then stored as an ordinary job link with its fingerprint.
+Unresolved after 30 seconds (refused at once, or still starting), the command is refused: "unit tfjob-... has not
+joined the queue; link it with `--job ID` once it has, or queue with `triforce job run --detach --item ITEM`".
 
 **A job's end changes no stored state.** The plan never marks an item done by itself: a finished training is not a
 finished piece of work (it is read, health-checked, compared, P11; 2.0.3.0's Aquamentus shipped a numbered checkpoint
-because the last one hid, M26). What the queue does change is derived:
+because the last one hid, M26), and a job's status is not a result (a golden race that runs out of time ends
+`completed` with exit 0). What the queue does change is derived:
 
-- **completed** (exit 0): the item stays in progress and gets the **to check** mark once every job linked to it has
-  ended and none is an unanswered failure. `triforce plan mine` and the GUI list it under "results in: check them
-  off". The owner sees "results in" on the card, not "done".
+- **completed** (exit 0): the item stays in progress. Once every job linked to it has ended and none is an
+  unanswered failure, it gets the **results in** mark; `triforce plan mine` and the GUI list it under "results in:
+  read and check off". The owner sees "results in" on the card, not "done".
 - **failed, interrupted, timeout, dead** (any job linked to the item): the item is shown **blocked** ("job #5501
-  failed, exit 1, 2h10m in"). It stays blocked until someone answers for it: links a newer job to the item (the link
-  answers every earlier failed job of the item, and says so in its output and its event: "answers job #5497, failed"),
-  or runs `ack ITEM --job N --note "OOM at it412; relaunched as s1b"`, or cancels, finishes or reopens the item. A
-  failure is never silent and never clears by itself.
+  failed, exit 1, 2h10m in"). It stays blocked until someone answers that job deliberately: `ack ITEM --job N --note
+  "OOM at it412; relaunched as s1b"`, or a link that names it (`plan link ITEM --job M --answers N`, `triforce job run
+  --item ITEM --answers N`), or by cancelling, finishing or reopening the item (each records that it answered the
+  failure). A plain link never answers anything: two seeds queued with `--item` must not have the second hide the
+  first's failure. A link made while a failure is unanswered says so ("job #5497 failed and is still unanswered").
 - **vanished**: the linked id is no longer in `queue.db`, or its row's `queued_ts` or `name` differ from the
   fingerprint taken at link time (the queue's file was replaced and ids were reused). Shown blocked: "job #5501 is
   not in the queue any more" / "job #5501 is another job now (Dec 9 12:00, Foo-bar-baz)". Answered the same way.
-- A job whose `queue.db` cannot be read at all (locked past the patience, missing file): every job link shows
-  "queue unreadable" and nothing is derived from it; the state is not guessed in either direction.
 
-**Linking at the source.** `triforce job run|golden ... --item REF` (with `--detach` too) links the job to the item
-when the wrapper joins the queue, so an agent can't forget. It is checked before the job queues (the item exists, is
-in progress, its plan is active: else exit 2 at once, like a bad `--desc`; `--detach` checks it before the unit
-starts); the link is one more write in the plan's database after the job's own `join` transaction, never inside the
-queue's. If that write fails (the plan's database locked past its patience), the job runs anyway and the wrapper
-says so in its log and on stderr with the command to link it by hand: the job matters more than its link.
+**Linking at the source.** `triforce job run|golden ... --item ITEM [--answers N]` (with `--detach` too) links the job
+to the item when the wrapper joins the queue, so an agent can't forget. Only main's code writes the plan (§4), and
+jobs run each worktree's own `triforce`, so the wrapper never writes `plan.db` itself: it runs **main's CLI** as a
+subprocess (main's checkout found by `job.main_checkout`, its `.venv/bin/triforce plan ...`).
+
+- Before the job queues (and before a `--detach` unit starts): `triforce plan check-link ITEM --agent A [--answers N]`,
+  with a 30-second limit. A refusal (unknown item, not in progress, closed plan, no main CLI, a database that can't be
+  read in time) refuses the job with that message, exit 2, like a bad `--desc`.
+- After the wrapper's `join` transaction: `triforce plan link ITEM --job ID --agent A [--answers N]`, started in a
+  thread so the wrapper's turn never waits on it. Its result goes to the job's log and stderr; if it fails, the job
+  runs anyway and the line gives the command to link it by hand. The job matters more than its link.
+- A worktree cut before the run plan merged has no `--item`: link after the job joins, with `plan link ITEM --job ID`
+  (the ID from the wrapper's first line, or `triforce job list`).
+
+`job test` and `job build` take no `--item`; a suite's job is linked by hand when it matters (`merged`).
 
 **ETAs.** An item's time left is the longest of its live jobs', else its estimate less the time since `started_ts`
-(0, marked "over its estimate", once past), else its estimate when not started, else unknown. A phase's time to
-start is its critical path's sum. Shown as "≥ 9h20m, 3 items without an estimate" when any is unknown. These are
-**lower bounds**: the path assumes the queue runs every ready job at once, which its places don't; the text says
-"at the earliest".
+(0, marked "over its estimate", once past), else its estimate when not started, else unknown. The time to X is the
+long pole's sum. Shown as "≥ 9h20m, 3 items without an estimate" when any is unknown. These are **lower bounds**:
+the pole assumes the queue runs every ready job at once, which its places don't; the text says "at the earliest".
 
 ## 4. Storage and concurrency
 
@@ -218,7 +270,8 @@ start is its critical path's sum. Shown as "≥ 9h20m, 3 items without an estima
 - It is the queue's own answer to the same problem (many wrappers in many worktrees writing, the GUI reading,
   no daemon), proven on this machine since Nov 23, with its lessons in code: WAL, `BEGIN IMMEDIATE` decisions,
   the busy timeout and `jobqueue.begin`'s retries for a stalled disk (the Nov 30 fstrim). The plan reuses
-  `jobqueue.begin`, `transaction` and `locked` as they are.
+  `jobqueue.begin`, `transaction` and `locked`; `begin` gains a `what` argument (default "the queue's database") so
+  its locked notice names `plan.db` when that is the file.
 - Transactions give the rules what they need: a check and its write are one decision (two agents starting the same
   item: the second is refused with who started it; two agents adding `A→B` and `B→A` at once: the second sees the
   first's edge and is refused for the cycle).
@@ -227,48 +280,68 @@ start is its critical path's sum. Shown as "≥ 9h20m, 3 items without an estima
   and `jobload` from its checkout) imports `runplan` the same way.
 
 **A separate file, not tables in `queue.db`**: the queue's database is the machine's hottest lock (every waiting
-wrapper decides once a second); plan writes and long plan reads must never hold it, and a plan bug can't damage the
-queue. The plan reads `queue.db` the way `triforce job list` does and never writes it beyond `sweep`.
+wrapper decides once a second); plan writes and plan reads must never hold it, and a plan bug can't damage the
+queue. The plan reads `queue.db` only inside reads the reader makes anyway (§3).
 
 **Durability settings**: WAL; `synchronous=FULL`, not the queue's `NORMAL`. The queue writes every second and chose
 not to wait on a stalled disk with the lock held; the plan writes a few times an hour by hand, every write is a
-record someone relies on, and a command waiting out a stalled disk costs one agent a minute. `foreign_keys=ON`. The
-events table is append-only by trigger.
+record someone relies on, and a command waiting out a stalled disk costs one agent a minute (the wrapper's link runs
+in a thread, §3, so no job waits on it). `foreign_keys=ON`. The events table is append-only by trigger.
 
-**Schema version**: a `meta` row `schema` (1 to start). A change adds columns in place as `jobqueue.connect` does and
-bumps the number; code that finds a number above its own refuses to open the file ("plan.db is schema 2; this code
-knows 1: run main's `triforce plan`"), so older code never writes what it does not understand.
+**Reading is one snapshot**: `runplan.load` reads plans, phases, items, dependencies, gates and links inside one
+deferred `BEGIN ... COMMIT`, so a writer's commit can't fall between two of its selects. It leaves the events out
+(`history`, the detail pane and the export ask for them). The GUI opens `plan.db` read-only (`file:...?mode=ro`) and
+never creates it.
 
-**One code writes**: agents run main's CLI, `~/git/triforce/.venv/bin/triforce plan ...`, from any directory (a
-worktree cut before the run plan merged has no `plan` verb; one cut after may be behind main). The GUI is started
-from main. The schema guard catches what this rule misses.
+**Schema version**: a `meta` row `schema` (1 to start). `connect` never changes the schema of an existing file: it
+refuses a number other than its own ("plan.db is schema 2; this code knows 1: run main's `triforce plan`" when the
+file is newer, "run `triforce plan migrate` (the lead, from main, after the merge that changed it)" when older).
+Only `triforce plan migrate` changes it: added columns and tables, the number bumped, an event written. A branch
+developing schema 2 tests in its own `$TRIFORCE_QUEUE_DIR` and can never upgrade the real file by running a stray
+command.
+
+**One code writes: main's.** Every write goes through main's CLI, `~/git/triforce/.venv/bin/triforce plan ...`, run
+from any directory; the wrapper's link calls it too (§3). It is enforced: `runplan_cli` refuses any write when the
+code running is not the main checkout's (its root compared with the git common directory's parent, as
+`job.main_checkout` finds it), with the exact command to run instead; tests turn this off as `jobs.ENFORCE` is
+turned off (a module constant, `runplan_cli.MAIN_ONLY`). Reads work from any checkout. The GUI is started from main.
 
 **The same truth for everyone**: there is one database and one derivation (`runplan.derive`); the CLI's texts, its
-`--json`, the GUI tab, the web view and the export are all renderings of `derive`'s result. Nothing caches a
-derived state across reads.
+`--json`, the GUI tab and the web view are all renderings of `derive`'s result. Nothing caches a derived state
+across reads. The export renders the same record without the queue (below).
 
 **Into git: `triforce plan export`.** It writes the plan into its version's document, between two marker lines:
 
 ```
 <!-- run-plan 2.0.4.0: written by `triforce plan export`; edits inside are overwritten -->
 ...
-<!-- run-plan end -->
+<!-- run-plan 2.0.4.0 end -->
 ```
 
-The block replaces the old one in place; the document's other text is untouched. A document without the markers gets
-the block appended at its end (said so in the output); a document that does not exist is refused ("create
-docs/retrospectives/2.0.4.md first, or pass --create": `--create` writes it with a `# 2.0.4.0` title line). The
-block holds: the plan's state as of its last event (`as of event #812, Dec 9 14:02`; no wall-clock time, so the same
-database always exports the same text), each phase in order with its gate and its items (state, owner, done date,
-the done note or the cancel reason, links: branch, commit, jobs by id and name, documents), the dependencies, and
-"Changes to the plan": phases added, removed or moved and items cancelled, each with who, when and why, from the
-events. `export --check` exits 1 when the document's block differs from what export would write, for the lead's
-merge checklist. It writes into the git checkout of the current directory (`--repo PATH` to choose); the agent commits
-it. The lead exports at every phase finished and at landing; `land`'s `retro` item is checked off only after the last
-export.
+- **Deterministic**: the block is rendered from the stored record and the graph alone (`export_block(state)`):
+  stored states, finished or not, planned or ready, the out-of-order mark. Nothing from the queue (no job status, no
+  progress, no results-in or job-blocked state; jobs are listed by id and name) and no clock: the same record always
+  exports the same bytes, and a job ending never makes the document stale. A note does not change the block either
+  (notes are history; the export carries done notes and cancel reasons).
+- **In place**: the block replaces its old one; the document's other text is untouched. The start marker is matched
+  against the plan's current and former versions (a renamed plan rewrites its own block, with the new name, in
+  place). Two plans of one version line in one document each have their own pair of markers. A document without the
+  markers gets the block appended at its end (said so in the output); a document that does not exist is refused
+  ("create docs/retrospectives/2.0.4.md first, or pass --create": `--create` writes it with a `# 2.0.4.0` title
+  line).
+- **Contents**: each phase in order with its gate and its items (state, owner, the done date, the done note or the
+  cancel reason, links: branch, commit, jobs by id and name, documents), the dependencies, and "Changes to the plan":
+  phases added, removed or moved, items cancelled or reopened, renames, each with who, when and why, from the events.
+- **Who and where**: the lead exports, in the checkout where the document is edited (main, or the generation's
+  integration branch), at every phase finished and at landing, and commits it (`--repo PATH`, default the git checkout
+  of the current directory). `export --check` exits 1 when the block differs from what export would write: the
+  merge checklist's line. A merge conflict inside the markers is resolved by running export again, never by hand.
+  `land`'s `retro` item is checked off only after the last export.
 
-What is *not* backed up separately: `plan.db` itself. The exported block in git is the durable copy of record; the
-database's full event history lives on the machine like the queue's history does.
+**Backup: `triforce plan backup`** writes a consistent copy of the whole database, history included
+(`VACUUM INTO`), to `/backup/triforce/plan/plan-<yymmdd-HHMMSS>.db`, the archive `triforce-lead backup` writes the
+store into. The lead runs it with every export, and the template's `backup` item names it. Restoring is copying a
+file back while nothing writes; the export in git is the readable record, the backup the complete one.
 
 ## 5. The API
 
@@ -276,17 +349,27 @@ database's full event history lives on the machine like the queue's history does
 
 Dispatched in `triforce/cli.py` before anything needs the native module or torch (as `job` and `store` are). Every
 command that writes takes `--agent A` (required: the actor in the history; the same name as `triforce job run
---agent`). `--plan VERSION` names the plan; without it, the one active plan is used, and two active plans are an error
-listing them. ITEM is `#57`, `57` or a key (`teacher-ganon`); PHASE is a phase key. Read commands take `--json`.
+--agent`) and runs only from main's code (§4). `--plan VERSION` names the plan; without it, the one active plan is
+used, and two active plans are an error listing them.
+
+**ITEM is typed `57` or a key** (`teacher-ganon`), or `VERSION:57` / `VERSION:key` to name the plan with it. Texts
+show `#57`, but an unquoted `#57` in a shell is a comment (`triforce plan start #57 --agent X` runs `triforce plan
+start`), so every command this document, AGENTS.md and the GUI's copied text give uses the bare number. A quoted
+`'#57'` is accepted. PHASE is a phase key.
+
+Every command takes `--json`: a read prints its result, a write prints `{"ok": true, "item": 57, ...}` (the new id
+of `add` among it); without `--json` a write's output starts with the id it touched (`#57 added to stage1 ...`).
 
 Plans:
 
 ```
-triforce plan new VERSION --agent A [--template default|none | --from-plan OLD] [--doc PATH] [--title TEXT]
+triforce plan new VERSION --agent A [--template default|none] [--doc PATH] [--title TEXT]
 triforce plan list                                       # every plan, its status and counts
-triforce plan rename OLD NEW --agent A                   # e.g. 2.0.4.0 -> 2.1.0.0; the doc follows unless --doc
+triforce plan rename OLD NEW --agent A [--doc PATH]      # e.g. 2.0.4.0 -> 2.1.0.0; the doc follows the new line
 triforce plan close VERSION --as landed|abandoned --agent A
 triforce plan reopen VERSION --agent A --reason TEXT
+triforce plan migrate --agent A                          # the lead, from main, after a merge that changed the schema
+triforce plan backup [--to DIR]                          # a full copy to /backup/triforce/plan/
 ```
 
 Phases:
@@ -296,44 +379,46 @@ triforce plan phase add KEY --title TEXT (--on-phase P... | --on-item ITEM... | 
 triforce plan phase edit KEY [--key NEW] [--title TEXT] [--desc TEXT] --agent A
 triforce plan phase move KEY (--before P | --after P) --agent A
 triforce plan phase gate KEY [--add-phase P...] [--add-item ITEM...] [--remove-phase P...] [--remove-item ITEM...] --agent A
-triforce plan phase remove KEY [--move-items-to P] [--regate] --agent A --reason TEXT
+triforce plan phase remove KEY [--move-items-to P] [--regate [--regate-to-phase P]] --agent A --reason TEXT
 ```
 
 Items:
 
 ```
-triforce plan add PHASE "title" --agent A [--key K] [--owner O] [--desc TEXT] [--estimate 3h] [--after ITEM...]
-triforce plan edit ITEM [--title] [--desc] [--key] [--owner O|--no-owner] [--estimate D|--no-estimate] --agent A
+triforce plan add PHASE "title" --agent A [--key K] [--owner O] [--desc TEXT] [--estimate 3h] [--after ITEM...] [--closing]
+triforce plan edit ITEM [--title] [--desc] [--key] [--owner O|--no-owner] [--estimate D|--no-estimate] [--closing|--not-closing] --agent A
 triforce plan move ITEM --phase P [--before ITEM] --agent A
 triforce plan start ITEM --agent A [--owner O] [--job ID | --unit UNIT] [--anyway REASON]
+triforce plan stop ITEM --reason TEXT --agent A [--anyway REASON]     # back to todo: started by mistake, or put aside
 triforce plan done ITEM --note TEXT --agent A [--anyway REASON]
-triforce plan cancel ITEM --reason TEXT --agent A [--release | --replace-with ITEM]
+triforce plan cancel ITEM --reason TEXT --agent A [--release | --replace-with ITEM] [--anyway REASON]
 triforce plan reopen-item ITEM --reason TEXT --agent A
 triforce plan block ITEM --reason TEXT --agent A
 triforce plan unblock ITEM --agent A [--note TEXT]
 triforce plan depend ITEM --on ITEM... --agent A
 triforce plan undepend ITEM --on ITEM... --agent A --reason TEXT
-triforce plan link ITEM (--job ID | --unit UNIT | --branch B | --commit C | --doc PATH)... --agent A
-triforce plan unlink ITEM (--job ID | ...) --agent A --reason TEXT
+triforce plan link ITEM (--job ID | --unit UNIT | --branch B | --commit C | --doc PATH)... [--answers JOB...] --agent A
+triforce plan unlink ITEM (--job ID | --branch B | ...) --agent A --reason TEXT
 triforce plan ack ITEM --job ID --note TEXT --agent A
 triforce plan note (ITEM | --phase P | --on-plan) TEXT --agent A      # exactly one target
+triforce plan check-link ITEM --agent A [--answers JOB...]            # what `triforce job run --item` asks first
 ```
 
 Reading (texts for agents; ASCII bars are allowed here, as in `triforce job list`):
 
 ```
-triforce plan show [--all]          # phases in order with counts, then NOW: running, ready, blocked (and on what), results in
+triforce plan show [--all]          # phases in order with counts, then NOW: running, ready, blocked (on what), results in
 triforce plan ready                 # what can start now, by phase
 triforce plan blockers ITEM | --phase P     # what blocks it, as a tree, with the frontier
-triforce plan path ITEM | --phase P         # the critical path and its time, the last leg
-triforce plan mine --agent A        # my items: in progress, blocked, results in, ready and owned by me
+triforce plan path ITEM | --phase P         # the long pole, its time, its head and the last leg
+triforce plan mine --agent A        # my items: in progress, blocked, results in, out of order, ready and owned by me
 triforce plan who                   # every agent: what it is doing; unplanned running jobs
 triforce plan item ITEM             # one item in full: fields, links with live jobs, blockers, dependents, history
 triforce plan history [--since 24h] [--item ITEM] [--agent A]
 triforce plan export [--check] [--repo PATH] [--create]
 ```
 
-What `blockers` prints for the owner's example:
+What `blockers` prints for the owner's example (Dec 9, data still being made):
 
 ```
 $ triforce plan blockers teacher-ganon
@@ -346,44 +431,66 @@ $ triforce plan blockers teacher-ganon
 can be worked on now to unblock it: #61 (running), #44 (blocked: needs the owner)
 ```
 
-And `path --phase ppo`:
+And `path --phase ppo` two days later, thirteen teachers shipped:
 
 ```
 $ triforce plan path --phase ppo
-before phase ppo: 9 items left, at the earliest 14h30m (2 items without an estimate)
-  #44 Ganon's fixes built ■ → #57 Teacher: ganon ○ 6h → #70 Read: ganon ○ 1h → #74 Team chains ○ 2h
-  → #80 Recording ○ … → #83 Correction ○ 3h → #86 Review package ○ → #87 Owner watched ○ → #88 Arms decided ○
-the last leg: #88 Arms decided (Lead)
+before phase ppo: 11 items left, at the earliest 13h10m (3 items without an estimate)
+the long pole: #57 Teacher: ganon ▶ 4h10m → #70 Read: ganon ○ 1h → #74 Store team gen4-teachers ○ → #75 Team chains ○ 2h
+  → #80 Recording ○ 2h → #81 Copy ○ 1h → #83 Correction ○ 3h → #86 Review package ○ → #87 Owner watched ○ → #88 Arms decided ○
+the head: #57 Teacher: ganon (GanonScout), in progress, job #5530 41% · ~4h10m left
+the last leg: phase stage1, 13 of 14 done: #57 Teacher: ganon is the last
 ```
 
 ### Hard to misuse
 
-Every refusal exits 2 with `triforce plan: error: <what> (<how to do it>)`, changes nothing and writes no event;
-success prints one line saying what changed (`#57 started by GanonScout; owner GanonScout; job #5501 linked`). There
-is no silent no-op: repeating a change is an error that names the earlier one.
+A refusal exits **2** with `triforce plan: error: <what> (<how to do it>)`, changes nothing and writes no event. A
+change that is already so (start an item in progress, depend twice, done twice) exits **3** with the earlier change
+named ("#57 is in progress since Dec 9 10:12, GanonScout"), so an agent retrying a command whose output it lost can
+tell "already done" from "refused". Success exits 0 and prints what changed (`#57 started by GanonScout; owner
+GanonScout; job #5501 linked`). There is no silent no-op.
 
+What each command does in each stored state (anything not listed is refused, exit 2, with what to run instead):
+
+| command | todo | doing | done | cancelled |
+|---|---|---|---|---|
+| `start` | → doing; refused while held (unblock first) or while a prerequisite is unfinished (`--anyway`) | exit 3 | reopen first | reopen first |
+| `stop` | — | → todo; `started_ts` cleared; links kept; refused with a queued or running job (`--anyway`) | — | — |
+| `done` | start first (a done item has a start) | → done; refused while held, with a queued or running job, or with an unfinished prerequisite (`--anyway`) | exit 3 | — |
+| `cancel` | → cancelled | → cancelled; refused with a queued or running job (`--anyway`: the job is not stopped; stop it yourself) | reopen first | exit 3 |
+| `reopen-item` | — | `stop` instead | → todo; `ended_ts` cleared; unanswered job failures answered by the reopen | → todo |
+| `block` | hold set | hold set | — | — |
+| `unblock` | hold cleared | hold cleared | — | — |
+| `link --job/--unit` | start first (`start --job`) | linked | — | — |
+| `link --branch/--commit/--doc` | linked | linked | linked | — |
+| `ack` | — | answers a failed or vanished job | answers | answers |
+| `depend`, `edit`, `move`, `note` | yes | yes (`depend` on an unfinished item marks it out of order, said so) | yes (the same) | `note` only |
+
+`block` on a held item is exit 3 naming the hold; `unblock` without one is exit 3.
+
+- **Ownership**: `done`, `cancel` and `stop` of an item owned by another agent are refused unless `--anyway REASON`
+  ("the lead's call"), so a mistyped id can't close someone else's work. `start` of an item owned by another agent is
+  refused the same way; `start --owner O` hands it over.
 - **Names**: an unknown item, phase or plan is refused with the closest matches (`difflib`); a renamed plan's old
-  name is refused with its new name and when it changed. Keys and titles are checked (patterns above); a key may not
-  be all digits (it would read as an id).
-- **States**: `start` refuses an item that is in progress ("in progress since Dec 9 10:12, GanonScout"), done,
-  cancelled, held (unblock it first), or not ready (lists what it waits for; `--anyway REASON` overrides, recorded
-  and marked). `done` requires `--note` (what came of it: the shipped run, the number; it goes into the export),
-  refuses a todo item (start it first: a done item has a start), an item with a queued or running linked job, and an
-  item whose blockers are unfinished (`--anyway REASON`). `cancel` requires `--reason`. `reopen-item` takes a done
-  or cancelled item back to todo (`--reason`); its old job links are acknowledged by the reopen.
-- **Dependencies**: no self-dependency, no duplicate (the earlier one named), none across plans, none on a cancelled
-  item, no cycle (printed). `cancel` of an item others depend on is refused, listing them, unless `--release` (those
-  dependencies are removed: the dependents no longer wait for it; each removal is an event) or `--replace-with
-  ITEM` (they wait for that item instead; cycle-checked). A dependency never points at a cancelled item, so "a
-  cancelled dependency" can't silently unblock or silently block anything.
+  name is refused with its new name and when it changed. An agent name is matched case-insensitively against the
+  plan's owners and actors and the queue's agents: `mine --agent stage90` says "no items for stage90; did you mean
+  Stage90?" instead of printing nothing, and a write with a near miss of a known name says so (the write goes
+  through: a new agent is a new name). Keys and titles are checked (patterns above); a key may not be all digits.
+- **Dependencies**: no self-dependency, no duplicate (exit 3), none across plans, none on a cancelled item, no cycle
+  (printed). `cancel` of an item others depend on (or a phase is gated on) is refused, listing them, unless
+  `--release` (those dependencies and gate entries are removed: nothing waits for it any more; each removal is an
+  event) or `--replace-with ITEM` (they wait for that item instead; cycle-checked). A dependency never points at a
+  cancelled item, so "a cancelled dependency" can't silently unblock or silently block anything.
 - **Phases**: `phase add` requires its gate to be stated (`--on-phase`, `--on-item` or `--no-gate`): an implicit
   "after the previous phase" would be a gate nobody chose. `phase remove` refuses a phase with items unless
-  `--move-items-to P` (cycle-checked), and a phase other phases are gated on unless `--regate` (each such gate is
-  replaced by the removed phase's own gate entries, so the order through it is kept; printed and recorded).
-- **Links**: a job id must exist in the queue when linked; the item must be in progress (`start --job` does both in
-  one step); a job already linked to another item is allowed (one batch can serve two items) and the output names
-  the other item. A unit must have a log under `detached/`.
-- **Closed plans** refuse writes; a write to a plan whose version string another plan holds is impossible (unique).
+  `--move-items-to P`, and a phase other phases are gated on unless `--regate`: each such gate is replaced by the
+  removed phase's own gate entries **and** by each item it held (as item gates, or by phase P when `--regate-to-phase`
+  is given), so whatever waited for that work still does. Both are cycle-checked, printed and recorded.
+- **Links**: a job id must exist in the queue when linked; a job link needs the item in progress (`start --job` does
+  both in one step), other links don't; a job already linked to another item is allowed (one batch can serve two
+  items) and the output names the other item.
+- **Closed plans** refuse writes. A rename onto a name another plan holds or held is refused; a plan may go back to
+  one of its own former names.
 - **The record**: `--agent` is required on every write; every override's reason is in the history and on the card.
 
 ### The Python API: `triforce.runplan`
@@ -393,23 +500,24 @@ Module functions over a connection, as `jobqueue` is (no classes holding state a
 ```python
 from triforce import runplan as rp
 
-con = rp.connect()                                     # plan.db in jobqueue.queue_dir(); schema checked
-plan = rp.plan_id(con, '2.0.4.0')                      # PlanError on unknown/renamed/ambiguous
+con = rp.connect()                                     # plan.db in jobqueue.queue_dir(); schema checked, never migrated
+plan = rp.plan_id(con, '2.0.4.0')                      # PlanError on unknown/renamed/ambiguous; None: the one active plan
 item = rp.add_item(con, plan, 'stage1', 'Teacher: ganon', agent='Lead', key='teacher-ganon', after=['ganon-fixes'])
 rp.start(con, item, agent='GanonScout', job=5501)
 rp.done(con, item, agent='GanonScout', note='ships gen4-ganon/s1 it733; P11 299/300')
 
-state = rp.load(con, plan)                             # the record: plan, phases, items, deps, gates, links, events
-jobs = rp.linked_jobs(state)                           # {job id: queue row or a vanished/unreadable marker}
+state = rp.load(con, plan)                             # the record in one read transaction; no events
+jobs = rp.read_linked_jobs(state, patience=10.0)       # the CLI's queue read; the GUI passes the rows of its own read
 view = rp.derive(state, jobs, now)                     # every derived state, the graph, the marks, the ETAs
-view.blockers(item) ; view.blockers_of_phase('ppo') ; view.critical_path(phase='ppo') ; view.ready() ; view.who()
-rp.snapshot(view)                                      # the JSON-safe dict the GUI tab and the web view draw
-rp.export_block(view)                                  # the Markdown block export writes
+view.blockers(item) ; view.blockers(phase='ppo') ; view.long_pole(phase='ppo') ; view.ready() ; view.who()
+rp.snapshot(view, rp.recent_events(con, plan))         # the JSON-safe dict the GUI tab and the web view draw
+rp.export_block(state, rp.events(con, plan))          # the Markdown block export writes: no queue, no clock
 ```
 
 Every write function opens its own `transaction`, validates, writes, appends its events, and raises `rp.PlanError`
-(a `ValueError`) with the same message the CLI prints. `derive` and everything after it are pure functions of their
-inputs (the tests feed them made-up records and queue rows).
+(a `ValueError`; `rp.AlreadySo` for exit 3) with the same message the CLI prints. `derive` and everything after it
+are pure functions of their inputs (the tests feed them made-up records and queue rows); an inconsistent record gives
+a view that says so, never an exception.
 
 ### The AGENTS.md section (text to paste)
 
@@ -417,48 +525,58 @@ inputs (the tests feed them made-up records and queue rows).
 >   able to tab over to that page and see 'here's what we are doing before the ppo phase can begin'";
 >   `docs/run-plan.md`). Each version's plan (phases in order, work items, owners, dependencies, the queue jobs doing
 >   the work) is in `plan.db` beside `queue.db`; the training GUI's **Run plan** tab and the web view draw it, and
->   `triforce plan export` writes it into the version's retrospective document. Run **main's** CLI from anywhere:
->   `~/git/triforce/.venv/bin/triforce plan ...` (your worktree's may be older), always with `--agent NAME` (your
->   name, as for `triforce job`). Read `triforce plan mine --agent NAME` when you start and `triforce plan show` for
->   where the retrain stands. **Your duties:** `start ITEM` before you work on it (with `--job ID` or `--unit UNIT`, or
->   queue with `triforce job run ... --item ITEM`, which links the job); `note ITEM "..."` for what the lead should
->   know (a finding, a changed plan, a number); `block ITEM --reason` the moment you wait on something outside
->   (the owner, another agent's fix) and `unblock` when it clears; `ack ITEM --job N --note` for a job that failed,
->   with what you did about it; `done ITEM --note "what came of it"` only once the result is read and checked
->   (a job that completes is *results in*, not done); `add PHASE "title"` for work you discover, with `--after`
->   for what it needs, and `depend` when you find one item needs another. Never mark another agent's item
->   done or cancelled without the lead's word; never use `--anyway` without saying why in it. The lead owns the
->   phases (add, move, gate, remove), cancels items and exports at every phase finished and at landing. A refusal
->   (exit 2) tells you what to run instead: read it, don't work around it.
+>   `triforce plan export` writes it into the version's retrospective document. Write with **main's** CLI from
+>   anywhere, `~/git/triforce/.venv/bin/triforce plan ...` (a worktree's refuses to write), always with `--agent
+>   NAME` (your name, as for `triforce job`). Type an item as its number or key, never `#57` (the shell drops it).
+>   Read `triforce plan mine --agent NAME` when you start and `triforce plan show` for where the retrain stands.
+>   **Your duties:** `start ITEM` before you work on it; link every queue job of it (`triforce job run --item ITEM
+>   ...`, or `triforce plan link ITEM --job ID`); `note ITEM "..."` for what the lead should know (a finding, a
+>   changed plan, a number); `depend ITEM --on OTHER` when your work needs another item (another agent's fix too);
+>   `block ITEM --reason` the moment you wait on something outside the plan (the owner's ruling) and `unblock` when it
+>   clears; a job of yours that failed shows your item blocked until you answer it: `ack ITEM --job N --note "what
+>   you did"`, or link its relaunch with `--answers N`; `done ITEM --note "what came of it"` only once the result is
+>   read and checked (a job that completes is *results in*, not done); `add PHASE "title" --after ITEM` for work
+>   you discover; `stop ITEM --reason` for work you put aside. Exit 2 is a refusal that says what to run instead;
+>   exit 3 means it was already so. Never use `--anyway` without the reason in it, and never on another agent's item
+>   without the lead's word. The lead owns the phases (add, move, gate, remove), cancels items, exports and backs up
+>   at every phase finished and at landing, and runs `triforce plan migrate` after a merge that changes its schema.
 
 ### The brief snippet (the lead pastes into every agent brief)
 
-> **Run plan.** Your items in plan VERSION: #N "title" (and any others the lead names). Use main's CLI:
-> `~/git/triforce/.venv/bin/triforce plan ... --agent YOURNAME`. Start: `triforce plan start #N --agent YOURNAME`
-> (link each queue job: `triforce job run ... --item #N`, or `triforce plan link #N --job ID`). As you go: `note`,
-> `block --reason` when waiting on something outside you, `ack` a failed job. Finish: `triforce plan done #N --note
-> "what came of it" --agent YOURNAME` after you have read the result. New work you find: `triforce plan add PHASE
-> "title" --after #N --agent YOURNAME` and tell the lead.
+> **Run plan.** Your items in plan VERSION: 57 "title" (and any others the lead names). Use main's CLI, typing items
+> as numbers or keys (never `#57`): `~/git/triforce/.venv/bin/triforce plan start 57 --agent YOURNAME`. Link each
+> queue job: `triforce job run --item 57 ...` (or `triforce plan link 57 --job ID --agent YOURNAME`). As you go:
+> `note`, `depend` on what you need, `block --reason` when waiting on something outside the plan, `ack` (or relaunch
+> with `--answers N`) a failed job. Finish: `triforce plan done 57 --note "what came of it" --agent YOURNAME` after you
+> have read the result. New work you find: `triforce plan add PHASE "title" --after 57 --agent YOURNAME`, and tell
+> the lead.
 
 ## 6. The GUI tab and the web view
 
 ### Where
 
 The window today is one view: the folder picker, the queues' line, the jobs on the left and the selected run's
-details (Charts, Eval, Rooms, Log, Events) on the right. The plan needs the whole width, so the window gets **two
-top-level tabs under its header row: "Jobs"** (everything there today, unchanged) **and "Run plan"**. The header row
-(brand, machine status) stays; the Jobs-only controls (Skip startup, the folder picker, Clear finished, Open…) are
-hidden while the Run plan tab is shown. The plan is read only while its tab is shown (`_when_shown`'s pattern), every
-2 seconds (the scan timer): `load` + `linked_jobs` + `derive` on a plan of a hundred items is a few milliseconds.
+details (Charts, Eval, Rooms, Log, Events) on the right; the machine's load is in its status bar. The plan needs the
+whole width, so the window gets **two top-level tabs under its header row: "Jobs"** (everything there today,
+unchanged) **and "Run plan"**. The header row (the brand) stays; the Jobs-only controls (Skip startup, the folder
+picker, Clear finished, Open…) are hidden while the Run plan tab is shown. The tab is filled only while shown
+(`_when_shown`'s pattern), on the window's 2-second scan, from the queue rows that scan already read (§3) and one
+`load` of `plan.db` (read-only): a plan of a hundred items derives in a few milliseconds.
+
+Its **empty and error states** are drawn, never raised (the GUI runs for days): no `plan.db` yet ("no run plan yet:
+`triforce plan new VERSION`"), no active plan (the closed ones in the picker), a schema newer than the running GUI
+("plan.db is schema 2: restart the training GUI from main"), an inconsistent record (`derive`'s message), a queue
+that could not be read this scan (the job parts greyed, "queue unreadable", the rest drawn from the plan).
 
 ### What it shows
 
 ```
-┌ ▲ Triforce  training monitor ─────────────────────────────────────── CPU 61% · GPU 98% · load 14.2 ┐
+┌ ▲ Triforce  training monitor ──────────────────────────────────────────────────────────────────────┐
 │ [ Jobs ]  [ Run plan ]                                                                             │
 ├────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ 2.0.4.0 ▾   active · 41 items   ████████████▒▒▒▒░░░░░░░░░░░░░░░░■■  12 done · 3 ▶ · 5 ● · 19 ○ · 2 ■  │
-│ BEFORE [ PPO ▾ ]  9 items · at the earliest 14h30m (2 without an estimate) · last leg: #88 Arms decided│
+│ 2.0.4.0 ▾   active · 68 items   ████████████▒▒▒▒●●●●○○○○○○○○○○○○○○○○■■  12 done · 3 ▶ · 5 ● · 46 ○ · 2 ■│
+│ BEFORE [ PPO ▾ ]  51 items · at the earliest ≥ 20h (31 without an estimate)                          │
+│   head: ■ #44 Ganon's fixes (GanonScout) · last leg: not yet (no join down to one)                  │
 ├─ NOW ──────────────────────────────────────────────────────────────────────────────────────────────┤
 │ ▶ RUNNING                     │ ● READY                     │ ■ BLOCKED                  │ ✓? RESULTS IN│
 │ ┌#61 Tracks rebuilt ───────┐  │ #63 Heart values  (—)        │ #44 Ganon's fixes          │ #58 Teacher: │
@@ -467,150 +585,183 @@ hidden while the Run plan tab is shown. The plan is read only while its tab is s
 │ └───────────────────────────┘  │                              │ #66 Demos · job #5497      │              │
 │ ┌#59 Ganon scout run ───────┐  │                              │  failed exit 1 · 2h10m     │              │
 │ │ GanonScout · job #5503    │  │                              │                            │              │
-│ │ [████▒▒▒▒▒▒▒▒▒▒▒▒] SLOW   │  │                              │ unplanned: #5510 Foo-x-y ◆ │              │
+│ │ [████▒▒▒▒▒▒▒▒▒▒▒▒] SLOW   │  │                              │                            │              │
 │ └───────────────────────────┘  │                              │                            │              │
-├─ PHASES ─────────────────────────────────────────────────────────────────── (scrolls sideways) ────┤
-│ 1 Planning ✓   2 Build          3 Data            4 Stage 1          5 Reads    6 Stage 2  … 11 Retro│
-│ [██████]       [████▒▒■░]       [█▒▒░░░░░░]       [░░░░░░░░░░░░░░]   [░░░░░░]   [░░░░]        [░░]   │
-│ done 6/6       7/11 ▶1 ■1       1/9 ▶1 ●2 ■1     waiting on Data    waiting     waiting     waiting │
-│ ┌──────────┐   ┌──────────┐     ┌──────────┐ ─┐   ┌──────────┐ ★                                    │
-│ │✓ #10 ... │   │✓ #20 ... │     │▶ #61 Trk ├──┼──▶│○ #57 Tea │━━━━━━━━━━▶ ○ #70 Read: ganon ━━▶ …  │
-│ └──────────┘   └──────────┘     └──────────┘  │   │  ganon   │                                     │
-│ ┌──────────┐   ┌──────────┐     ┌──────────┐  │   └──────────┘                                     │
-│ │✓ #11 ... │   │■ #44 Gan ├━━━━━━━━━━━━━━━━━━━┘   ┌──────────┐                                     │
-│ └──────────┘   │  fixes   │     │● #63 Hea │      │○ #58 Tea │                                     │
-│                └──────────┘     └──────────┘      │  walkers │                                     │
+│ not in the plan: job #5510 Foo-x-y (running 12m)                                                    │
+├─ PHASES ───────────────────────────────────────────────────────── (scrolls both ways; done folded) ─┤
+│ 1 ✓ 2 Build          3 Data            4 Stage 1          5 Reads    6 Stage 2  … 11 Retro          │
+│ ▕█▏ [████▒▒■○]       [█▒▒●●○○○○]       [○○○○○○○○○○○○○○]   [○○○○○○]   [○○○○]        [○○]             │
+│     7/11 ▶1 ■1       1/9 ▶1 ●2 ■1     waiting on Data,   waiting     waiting     waiting           │
+│                                        #21 merged                                                  │
+│     ┌──────────┐     ┌──────────┐ ─┐   ┌──────────┐ ★                                              │
+│     │✓ #20 ... │     │▶ #61 Trk ├──┼──▶│○ #57 Tea │━━━━━━━━━━▶ ○ #70 Read: ganon ━━▶ …            │
+│     └──────────┘     └──────────┘  │   │  ganon   │                                               │
+│     ┌──────────┐     ┌──────────┐  │   └──────────┘                                               │
+│     │■ #44 Gan ├━━━━━━━━━━━━━━━━━━━┘   ┌──────────┐                                               │
+│     │  fixes   │     │● #63 Hea │      │○ #58 Tea │                                               │
+│     └──────────┘     └──────────┘      │  walkers │                                               │
 ├─ #57 Teacher: ganon ───────────────────────────────────────────────────────────────────────────────┤
 │ planned · owner GanonScout · stage1 · estimate 6h · key teacher-ganon                              │
-│ waits for: ▶ #61 Tracks rebuilt (job #5501 ~40m) · ○ #62 Preflight card · ■ #44 Ganon's fixes        │
+│ waits for: ▶ #61 Tracks rebuilt (job #5501 ~40m) · ○ #62 Preflight card · ○ #21 merged ← ■ #44     │
 │ needed by: #70 Read: ganon → … → phase ppo                                                         │
 │ links: branch ganon-teacher · doc ~/zelda/research/ganon.md                                        │
 │ history: Dec 9 10:02 Lead added · Dec 9 10:05 Lead: depends on #44 · Dec 9 11:40 GanonScout: note …│
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
+  status bar: CPU 61% · GPU 98% · load 14.2 (as today)
 ```
 
 - **The plan line**: the plan picker (active plans first), and one segmented bar of every item by state.
 - **The target line**: "Before [PHASE ▾]": the phase whose blockers the board highlights (default: the earliest
-  phase that is waiting), with its count of items ahead, its earliest time and its last leg. Picking a phase is view
-  state only (kept for the session; the web view takes `?target=ppo`).
-- **The NOW strip**, four columns: running (in-progress items with a live job: a job progress bar drawn as the job
-  cards draw it, `CounterBar`/`paint_bar`, its time left, SLOW and OVERRUN marks), ready, blocked (with the hold
-  reason or the job's failure, and the unplanned running jobs at the bottom), results in (to check).
-  In-progress items with no live job sit in running with a plain "in progress since" line.
-- **The phase board**: one column a phase, in order, horizontally scrolled. Each column's head: number, title, a
-  state icon, a **segmented bar of its items by state** (a widget: one segment per item, coloured by state, hatched
-  when cancelled), its counts and, when waiting, on what ("waiting on Data"). Below it, the item cards in their
-  order: state icon, `#id`, title (two lines, elided), owner, and for a live job a thin progress bar. Cancelled
-  items fold into one "2 cancelled" line per column (click to unfold).
-- **Arrows**: drawn for the selected card (what it waits for, what waits for it) and for the critical path to the
-  target phase; gates are drawn between column heads. Not every dependency at once: 40 items' worth of lines is
-  noise. A toggle "all dependencies" draws them all, faint. The critical path is drawn as thick lines with the cards
-  on it framed twice and starred (★); the blocked chain from the selection to a blocked item is drawn dashed in the
-  "bad" colour.
-- **The detail pane** (the selected card): every field, its blockers (the tree of `blockers`), what needs it, its
-  links with live jobs (the queue job's own card widget, reused: `JobCard`), and its history, newest last.
+  phase that is waiting), with its count of items ahead, its earliest time, **the head** of its long pole (what must
+  move now, its owner and state) and **the last leg** once a join on the pole is down to one ("last leg: stage1 13
+  of 14 done, #57 Teacher: ganon"). Picking a phase is view state only (kept for the session).
+- **The NOW strip**, four columns: running (in-progress items with a live job, the job's counter drawn as the queue's
+  cards draw it, `CounterBar`/`paint_counter` from the same `job_view` data, its time left, SLOW and OVERRUN marks;
+  in-progress items with no live job with a plain "in progress since" line), ready, blocked (with the hold reason or
+  the job's failure), results in. Under the strip, muted, and only while a plan is active: the running jobs of the
+  jobs lane linked to no item ("not in the plan").
+- **The phase board**: one column a phase, in order, scrolled both ways (fourteen teachers and fourteen reads don't
+  fit 920 pixels). A done or dropped phase folds to its head (click to unfold); on opening, the board scrolls to the
+  first phase that is not done. Each column's head: number, title, a state icon, a **segmented bar of its items by
+  state** (a widget: one segment per item, coloured and shaped by state), its counts and, when waiting, on what
+  ("waiting on Data, #21 merged"). Below it, the item cards in their order: state icon, `#id`, title (two lines,
+  elided), owner, marks, and for a live job a thin progress bar. Cancelled items fold into one "2 cancelled" line per
+  column (click to unfold).
+- **Arrows**: drawn for the selected card (what it waits for, what waits for it) and for the long pole to the
+  target phase; gates are drawn between column heads. Not every dependency at once: 60 items' worth of lines is
+  noise. The long pole is drawn as thick lines with the cards on it framed twice and starred (★); the blocked chain
+  from the selection to a blocked item is drawn dashed in the "bad" colour.
+- **The detail pane** (the selected card): every field, its marks with their reasons, its blockers (the tree of
+  `blockers`), what needs it, its links with live jobs (each job's headline, state and counters from `job_view`,
+  drawn with `CounterBar`), and its recent history, newest last.
 - The board is one custom-painted widget (`QPainter`, as `ChainCard` and `LineChart` are), laid out by a pure
   function (`board_layout(snapshot, width)` → rectangles and connector paths) that the tests check without a
   screen.
 
 ### Colour and shape (the owner is colourblind)
 
-Never red against green: there is no green anywhere. Each state has a colour from the window's palette **and** an
-icon, so no state is told by colour alone:
+Never red against green: there is no green anywhere. The states keep the window's existing meanings (blue good, red
+bad, purple between, gold for what is moving, as `STATUS['running']` is `C.accent` for a running job), and each state
+also has its own icon, so no state is told by colour alone:
 
 | state | icon | colour |
 |---|---|---|
 | done | ✓ | `C.ok` blue, solid |
-| in progress | ▶ (animated, as a running job's icon) | `C.ok` blue, lighter, moving hatch (`paint_fill`'s running style) |
+| in progress | ▶ (animated, as a running job's icon) | `C.accent` gold, moving hatch (`paint_fill`'s running style) |
 | ready | ● | `C.warn` purple outline |
 | planned | ○ | `C.idle` grey |
 | blocked | ■ | `C.bad` red, solid |
 | cancelled | ✕ | `C.faint`, hatched |
 | results in (mark) | ✓? | `C.warn` purple badge |
-| anyway (mark) | ! | `C.accent` badge with its reason in the tooltip |
+| out of order (mark) | ↯ | `C.warn` purple outline badge, the unfinished prerequisite in the tooltip |
+| anyway (mark) | ! | `C.text` outline badge, its reason in the tooltip |
 
-The critical path is told by line weight, the double frame and the star, not by a hue. Progress is always a widget
+The long pole is told by line weight, the double frame and the star, not by a hue. Progress is always a widget
 (bars, segments, icons); numbers beside them are counts and times, never a text bar.
 
 ### The web view
 
-The same snapshot (`rp.snapshot(view)`) is served at `/api/plan` (`?plan=2.0.4.0`, default the active plan) by the
-existing server, refreshed by its snapshot thread at its own pace. The page gets the same two tabs at its top
-("Jobs" / "Run plan", the hash `#plan` selecting the second) and draws the plan line, the target line, the NOW strip
-and the phase board in HTML with one SVG overlay for the connectors, from the same palette (`WEB_PALETTE`). Read-only,
-like the rest of the page.
+The server's snapshot thread builds the run plan's snapshot beside the jobs' (`rp.snapshot`: every active plan, and
+per phase of each its blockers, long pole, head and last leg, so the page picks the plan and the target itself; each
+item with its last ten events) and serves it at **`/api/runplan`** (not `/api/plan`, and under its own key: the state
+JSON's `plans` already means the log folders' `training.json`). The page gets the same two tabs at its top ("Jobs" /
+"Run plan", the hash `#runplan` selecting the second), asks for `/api/runplan` only while that tab is shown, and draws
+the plan line, the target line, the NOW strip and the phase board in HTML, with one SVG overlay for the selected
+card's and the long pole's connectors, from the same palette (`WEB_PALETTE`). Read-only, like the rest of the page.
 
 ### Read-only
 
 The GUI and the web view change nothing in the plan. The plan's value is that agents keep it current through a
 checked API with a history of who did what; a GUI edit path would be a second writer with weaker checks, and the
 owner's need is to see, not to type. The one action is harmless: a right click on a card copies its reference and
-the commands to ask about it (`triforce plan item #57`, `blockers #57`). If the owner wants to check things off or
-add items from the window, that is a later, separate change through the same `runplan` functions (open question 1).
+the commands to ask about it (`triforce plan item 57`, `triforce plan blockers 57`). If the owner wants to check
+things off or add items from the window, that is a later, separate change through the same `runplan` functions (open
+question 1).
 
 ## 7. Edge cases and tests
 
 ### Edge cases, decided
 
-- **A cycle**: refused at the write that would close it, with the cycle printed (§2, "The graph"); checked for
-  `depend`, `add --after`, `phase gate --add-*`, `move`, `cancel --replace-with`, `phase remove --regate` and
-  `--move-items-to`. The database can never hold one, so `derive` assumes a DAG and asserts it.
+- **A cycle**: refused at the write that would close it, with the cycle printed (§2, "The graph"), for every write
+  that adds an edge. The database can never hold one; `derive` checks anyway and reports an inconsistent record
+  rather than raising.
 - **Deleting a phase that has items**: refused unless `--move-items-to P`; a phase others are gated on is refused
-  unless `--regate`. A removed phase is hidden (`removed_ts`), not deleted, so its events stay readable; its key is
-  free again for a new phase.
+  unless `--regate`, which carries the removed phase's gate and its moved items into each dependent gate (§5). A
+  removed phase is hidden (`removed_ts`), not deleted, so its events stay readable; its key is free again.
 - **A cancelled dependency**: can't exist. `cancel` of a depended-on item needs `--release` or `--replace-with`, and
   `depend --on` a cancelled item is refused. A phase gated on an item: the same rule (the gate is listed among the
   dependents). A phase whose items are all cancelled is *dropped* and satisfies its gates; an empty phase doesn't.
 - **A job that vanished**: id missing from `queue.db`, or the fingerprint differs (a reset queue reusing ids): the
-  item shows blocked with the reason until a newer job is linked or the failure is acked (§3). An unreadable queue
-  derives nothing.
+  item shows blocked with the reason until the job is answered (`ack`, or a link `--answers N`). A queue that can't
+  be read derives nothing.
+- **A job that failed while another of the item's jobs runs** (two seeds): the item is blocked until the failure is
+  answered; the running seed's bar still shows. Linking the relaunch answers the failure only with `--answers`.
 - **Concurrent writers**: every write is one `BEGIN IMMEDIATE` transaction that re-reads what it checks; the second
-  of two conflicting writes is refused against the first's result. The GUI and web view only read (WAL: readers never
-  wait for writers).
+  of two conflicting writes is refused against the first's result. The GUI and web view only read, in one read
+  transaction each (WAL: readers never wait for writers, and never see half a write).
 - **A plan for a version that is renamed** (the owner makes 2.0.4.0 a minor bump, 2.1.0.0): `rename 2.0.4.0
-  2.1.0.0` changes the version, moves `doc` to the new line's document unless `--doc` keeps it (it prints the old
-  document, whose exported block the lead removes or keeps), records the old name in `plan_names` and an event; ids,
-  items and history are untouched. `--plan 2.0.4.0` afterwards is an error naming 2.1.0.0. Renaming onto a name that
-  another plan holds, or held, is refused.
-- **Two active plans** (a 2.0.4.x arm planned while 2.0.5.0 is planned): allowed; `--plan` is then required, and the
-  GUI's picker shows both. Items and dependencies never cross plans.
-- **A done item reopened**: back to todo; whatever depended on it is planned again (derived); the reopen and its reason
-  are in the history and the export's changes.
-- **Clock and order**: events are ordered by their `id`, not their `ts`.
+  2.1.0.0` changes the version and an event records it; `doc` moves to the new line's document unless `--doc` keeps
+  it (it prints the old document, whose exported block the lead removes); ids, items and history are untouched.
+  `--plan 2.0.4.0` afterwards is an error naming 2.1.0.0 (from the rename events). Renaming onto a name another plan
+  holds or held is refused; going back to its own former name is allowed. Within one document (2.0.4.0 → 2.0.4.1)
+  the export rewrites its block in place under the new name.
+- **Two active plans** (a 2.0.4.x arm planned while 2.0.5.0 is planned): allowed; `--plan` (or `VERSION:` on an item)
+  is then required, and the GUI's picker shows both. Items and dependencies never cross plans.
+- **A done item reopened**: back to todo. Its todo dependents are planned again; its doing and done dependents get
+  the out-of-order mark and are not finished, so the phases and gates downstream wait again (§2). The reopen and its
+  reason are in the history and the export's changes.
+- **A phase filled later** (PPO's arms decided on the review): `arms-entered` keeps `ppo` open until the lead checks
+  it off; a closing item keeps waiting for items added to its phase later.
+- **A branch that changes the schema**: tests in its own queue directory; `connect` never migrates the real file;
+  after the merge the lead runs `triforce plan migrate`, and a GUI started before it says to restart.
 
 ### Tests
 
 `tests/test_runplan.py` (the module, the CLI, the derivation), each test with its own `$TRIFORCE_QUEUE_DIR` (both
-databases in `tmp_path`, as `test_job_queue.py` does), no native module, no GPU:
+databases in `tmp_path`, as `test_job_queue.py` does), `runplan_cli.MAIN_ONLY` off, no native module, no GPU:
 
-- the template: `new` makes eleven phases with their gates and items, one teacher and one read per group of
-  `groups.yaml` (read from a test copy); `--template none`; `--from-plan` copies the shape and resets states.
-- derived states: one test per row of the state table, and the phase states (empty blocks, dropped satisfies).
-- cycles: direct, through a phase gate, through moving an item, through `--replace-with`, through `--regate`; each
-  refused with its cycle printed, the database unchanged, no event written.
-- blockers and the critical path on a hand-built plan with known estimates and live jobs; ties; unknown estimates
-  counted; the last leg; the frontier.
-- phase removal: refused with items, `--move-items-to`, refused with dependents, `--regate` keeps the order.
+- the template: `new` makes eleven phases with their gates, items, closing items and `arms-entered`, one teacher and
+  one read per group of `groups.yaml` (read from a test copy); `--template none`.
+- derived states: one test per row of the state table, each mark, and each phase state in its precedence.
+- finished is recursive: done over an unfinished prerequisite (`--anyway`) is not finished; reopening a prerequisite
+  of a doing and of a done item marks them out of order and holds the downstream gate.
+- a closing item waits for an item added to its phase after it, and not for an item that depends on it; a second
+  closing item in a phase is refused.
+- cycles: direct, through a phase gate, through moving an item, through `--closing`, through `--replace-with`,
+  through `--regate`; each refused with its cycle printed, the database unchanged, no event written.
+- blockers, long pole, head and last leg on a hand-built plan with known estimates and live jobs; ties; unknown
+  estimates counted; "no last leg yet"; the frontier.
+- a property test over random sequences of operations: ready ⇔ no blockers; the frontier is inside the blockers;
+  every frontier item is ready, in progress, blocked, or an empty phase.
+- phase removal: refused with items, `--move-items-to`, refused with dependents, `--regate` keeps an unfinished moved
+  item in the dependent's way.
 - cancel: refused with dependents, `--release`, `--replace-with`; `depend` on a cancelled item refused.
-- the queue: a linked running job's progress and time left; completed → results in, not done; failed, dead,
-  interrupted, timeout → blocked; a newer link answers every earlier failure (said in its output); `ack` clears; a
-  deleted row and a reused id (fingerprint)
-  → vanished; an unreadable `queue.db` → nothing derived; a unit resolved through its log and before it joined.
-- `triforce job run --item`: refused before queueing for a bad item; linked at join (through `test_job_queue.py`'s
-  wrapper harness).
-- concurrent writers: eight processes adding items and dependencies between random pairs at once; afterwards the
-  graph has no cycle, every success has exactly its events and every refusal none; two processes racing `start` on
-  one item: exactly one wins and the other's error names it.
-- misuse: every refusal of §5's list exits 2 with its message and writes nothing; repeated changes are errors.
-- rename: the old name's error, the doc moved, aliases refused as new names.
-- export: the block replaced in place, the text around it untouched, the same database exports the same bytes,
-  `--check` exit codes, a missing document refused and `--create`.
-- the schema guard; the events table's triggers.
+- the transition table, cell by cell, with exit codes 0, 2 and 3; ownership refusals and `--anyway`.
+- the queue: a linked running job's time left (`jobqueue.time_left`, also through the GUI's `job_counters`);
+  completed → results in, not done; failed, dead, interrupted, timeout → blocked; a plain link does not answer a
+  failure and `--answers` does; `ack` clears; a deleted row and a reused id (fingerprint) → vanished; a locked
+  `queue.db` → "queue unreadable" within the patience; a unit resolved once, and refused when it never joins.
+- `triforce job run --item`: refused before queueing for a bad item or an unreachable plan; linked at join through
+  main's CLI (the test points `main_checkout` at the test's tree); the link failing leaves the job running to its
+  end and its row correct (through `test_job_queue.py`'s wrapper harness).
+- one code writes: a write from a checkout that is not main's is refused with the command to run.
+- concurrent writers: eight processes adding items and dependencies between random pairs at once, a ninth looping
+  `load` + `derive`; afterwards the graph has no cycle, every success has exactly its events and every refusal none,
+  and the reader never saw an inconsistent record; two processes racing `start` on one item: exactly one wins and
+  the other exits 3 naming it.
+- names: unknown item, phase, plan with suggestions; a renamed plan's old name; an agent near miss in `mine`.
+- rename: the doc moved, back to a former name allowed, another plan's name refused.
+- export: the block replaced in place, the text around it untouched; the same bytes after a job ends, a note, and
+  a minute passing; rename then export leaves one block; two plans in one document; `--check` exit codes; a missing
+  document refused and `--create`.
+- the schema guard both ways, `connect` never migrating, `migrate`; the events table's triggers; `backup` writes a
+  database that opens with the same record.
+- every command string in this document's AGENTS text and brief parses under `bash -c` into the intended argv.
 
-`tests/test_training_gui.py`: the Run plan tab builds from a test plan and redraws when it changes; `board_layout`
-places columns in phase order and draws the connectors of the critical path; the NOW strip's columns; every state's
-colour is one of `C.ok`, `C.warn`, `C.bad`, `C.idle`, `C.faint` with its icon; the web view's `/api/plan` returns the
-snapshot and the page has the tab.
+`tests/test_training_gui.py`: the Run plan tab builds from a test plan and redraws when it changes; its empty and
+error states (no `plan.db`, newer schema, a locked `queue.db`) paint their message and return within a bounded time;
+`board_layout` places columns in phase order, folds done phases and draws the long pole's connectors; the NOW strip's
+columns; every state's colour and icon are the table's; `/api/runplan` returns the snapshot and the page has the tab.
 
 ## 8. The build plan
 
@@ -618,35 +769,45 @@ Files:
 
 | file | what |
 |---|---|
-| `triforce/runplan.py` | new, standard library only (imports `jobqueue`): the database (`connect`, schema, guard), the template, every write with its validation and events, `load`, `linked_jobs`, `derive` (the graph, states, marks, blockers, critical path, ready, who, ETAs), `snapshot`, `export_block` |
-| `triforce/runplan_cli.py` | new: `triforce plan`'s argparse and texts (the shape of `job.py`: `PlanError` → exit 2) |
+| `triforce/runplan.py` | new, standard library only (imports `jobqueue`): the database (`connect`, schema, guard, `migrate`, `backup`), the template, every write with its validation and events, `load`, `read_linked_jobs`, `derive` (the graph, states, marks, blockers, long pole, head, last leg, ready, who, ETAs), `snapshot`, `export_block` |
+| `triforce/runplan_cli.py` | new: `triforce plan`'s argparse and texts (the shape of `job.py`: `PlanError` → exit 2, `AlreadySo` → exit 3), the main-only guard (`MAIN_ONLY`) |
 | `triforce/cli.py` | `plan` dispatched before the native import, beside `job`; its help line |
-| `triforce/jobqueue.py` | `detached_dir`, `UNIT_JOB`, `unit_job` moved here from `job.py` (both the CLI and the GUI resolve units; the GUI may import only standard-library modules) |
-| `triforce/job.py` | uses `q.unit_job`; `--item` on `run` and `golden` (checked before the job queues, linked after it joins) |
-| `training-gui.py` | the two top-level tabs; `RunPlanTab` (plan line, target line, NOW strip, `PlanBoard`, detail pane); `board_layout`; `/api/plan` and the page's Run plan tab |
+| `triforce/jobqueue.py` | `detached_dir`, `UNIT_JOB`, `unit_job` moved here from `job.py`; `time_left(job, now)` (the counter rule moved from the GUI's `job_counters`); `begin`'s `what` argument |
+| `triforce/job.py` | uses `q.unit_job`; `--item ITEM [--answers N]` on `run` and `golden` (checked through main's CLI before the job queues, linked through it in a thread after the job joins) |
+| `training-gui.py` | `job_counters` on `jobqueue.time_left`; `read_queue` also reads the plan's linked ids; the two top-level tabs; `RunPlanTab` (plan line, target line, NOW strip, `RunPlanBoard`, detail pane); `board_layout`; `/api/runplan` and the page's Run plan tab |
 | `tests/test_runplan.py` | new (§7) |
-| `tests/test_training_gui.py`, `tests/test_job_queue.py` | the GUI's and `--item`'s tests |
+| `tests/test_training_gui.py`, `tests/test_job_queue.py` | the GUI's, `time_left`'s and `--item`'s tests |
 | `AGENTS.md`, `docs/architecture.md`, `README.md` | the section of §5; the modules; the command list |
 
 The word "plan" already means a log folder's `training.json` in the GUI and the queue (`job['plan']`, `read_plan`,
-`plan_alive`). The new code says `runplan` everywhere in names (`runplan.py`, `RunPlanTab`, `runplan_snapshot`) and
-"Run plan" on screen; only the CLI verb is the short `triforce plan`.
+`plan_alive`, the web state's `plans`). The new code says `runplan` everywhere in names (`runplan.py`, `RunPlanTab`,
+`/api/runplan`) and "Run plan" on screen; only the CLI verb is the short `triforce plan`.
 
 Order (each step committed with its tests green before the next):
 
-1. **`jobqueue`**: move the unit helpers; `job.py` imports them. `test_job_queue.py` unchanged and green.
-2. **`runplan` storage and writes**: schema, `connect`, the guard, plans and phases and items and dependencies and
-   gates and links and events, every validation, the cycle check, the template. Tests for all of it.
-3. **`runplan` reads**: `load`, `linked_jobs`, `derive` and its queries, `snapshot`, `export_block`. Tests.
-4. **The CLI**: `runplan_cli.py`, the dispatch, the texts and `--json`, `export` with `--check`. Tests through
-   `main(argv)`.
+1. **`jobqueue`**: move the unit helpers; `time_left` and the GUI's `job_counters` on it; `begin`'s `what`.
+   `test_job_queue.py` and `test_training_gui.py` green.
+2. **`runplan` storage and writes**: schema, `connect`, the guard, `migrate`, plans and phases and items and
+   dependencies and gates and links and events, every validation and the transition table, the cycle check, closing
+   items, the template. Tests for all of it.
+3. **`runplan` reads**: `load`, `read_linked_jobs`, `derive` and its queries, `snapshot`, `export_block`, `backup`.
+   Tests.
+4. **The CLI**: `runplan_cli.py`, the dispatch, the texts and `--json`, the main-only guard, `export --check`. Tests
+   through `main(argv)`.
 5. **`triforce job ... --item`**. Tests.
-6. **The GUI tab and the web view**. Tests.
-7. **Docs**: the AGENTS.md section, architecture, README; this document's status line.
-8. **The lead enters 2.0.4.0's plan** with main's CLI: `triforce plan new 2.0.4.0 --agent Lead`, then edits it to the
-   generation's real work, and exports it into `docs/retrospectives/2.0.4.md`.
+6. **First merge, and the lead enters 2.0.4.0's plan** with main's CLI (`triforce plan new 2.0.4.0 --agent Lead`, then
+   edits it to the generation's real work, exports it into `docs/retrospectives/2.0.4.md`, backs up). The CLI and
+   its texts meet real data before the GUI is built on the snapshot; what grates is fixed in the GUI step.
+7. **The GUI tab and the web view**. Tests. Second merge.
+8. **Docs**: the AGENTS.md section, architecture, README (with the first merge for the CLI's parts); this document's
+   status line.
 
 Nothing here changes what plays or trains: no version bump (AGENTS "Versioning": tool and GUI changes bump nothing).
+
+Cut from the first draft, and why: copying a plan's shape from another plan (`--from-plan`; the template is the
+shape until 2.0.5.0 asks), a table of old plan names (the rename events answer the same question), a live `unit`
+link kind resolved on every read (resolved once instead), and a toggle drawing every dependency at once (the
+selected card's and the long pole's lines are the readable ones).
 
 ## Open questions for the owner
 
@@ -656,8 +817,33 @@ Nothing here changes what plays or trains: no version bump (AGENTS "Versioning":
 2. **Where the tab sits**: a top-level "Run plan" tab beside "Jobs" (the whole window), not a sixth tab in the run
    details pane, which is a third of the width and changes with the selected run.
 3. **A job finishing never checks an item off**: it shows "results in" until an agent reads the result and marks it
-   done. Is that what you want, or should some kinds of item (a golden race, a backup) be done when their job is?
+   done. The design keeps this for every kind of item: a job's exit is not a result (a golden race that runs out of
+   time ends `completed`, exit 0). Say if some kind (a backup, say) should check itself off.
 
 ## Review
 
-(Filled after the fable review.)
+**First review** (fable-reviewer `RunPlanReview`, Dec 8, on ef2f5667: "ship after fixes"). Every finding was taken;
+none was rejected.
+
+| # | finding | severity | what changed |
+|---|---|---|---|
+| 1 | "The last leg" as the pole's item nearest the target always named the final phase's last item ("Arms decided"), not the long pole the owner means | blocker | §2: the long pole, its **head** (what must move now) and the **last leg** (the first join on the pole down to one unfinished prerequisite: "stage1 13 of 14 done, Ganon is the last"); §5's and §6's examples redone |
+| 2 | Any later link answered earlier failures, and `job run --item` links automatically, so a second seed hid the first's failure | blocker | §3: only `ack` or an explicit `--answers N` answers a failure; a plain link warns of unanswered ones |
+| 3 | `#57` typed in bash is a comment | major | §5: items are typed `57` or a key (`VERSION:` prefix for two plans); every command in the doc, the AGENTS text, the brief and the GUI's copied text uses the bare number; a test parses them under `bash -c` |
+| 4 | `job run --item` would make every worktree's code a writer; a branch's schema bump would upgrade `plan.db` and lock main out | major | §3, §4: writes only from main's code (enforced in the CLI); the wrapper calls main's CLI as a subprocess, before queueing and in a thread after joining; `connect` never migrates, `triforce plan migrate` does; pre-merge trees link with `plan link` |
+| 5 | The export was derived from the live view and carried an event number: not deterministic, `--check` churn, rename and two-plan cases undefined | major | §4: rendered from the stored record and graph only (no queue, no clock, notes excluded); the lead exports where the document is edited; markers carry the version and match former names; conflicts re-exported |
+| 6 | A phase read done before its work was entered (PPO's arms); "depends on every item an agent adds" had no mechanism | major | §2: **closing items** (`merged`, `teachers-team`, `tag`) wait for their phase's other items, later ones included; `ppo` gets `arms-entered` |
+| 7 | Derived states were undefined or contradictory with `--anyway`, reopen and late dependencies; phase states not exclusive; transitions unspecified | major | §2: *finished* is recursive (done and every prerequisite finished), walks pruned at finished nodes, the **out of order** mark, phase states in precedence; §5: a transition table, `stop` added |
+| 8 | The GUI read path took the queue's write lock again every 2 s on the Qt thread with an hour's patience | major | §3, §6: one queue read per scan, `read_queue` widened to the linked ids; the CLI's patience 10 s; `plan.db` opened read-only; empty and error states drawn |
+| 9 | `phase remove --move-items-to --regate` dropped the wait on the moved items | major | §5: regating carries the removed phase's gate and its moved items (or `--regate-to-phase P`) |
+| 10 | The `unit` link kind, resolved from a log on every read, had no fingerprint and could hang at "not yet" forever | major | cut: a unit is resolved once by the CLI (30 s), stored as a job link, refused if it never joins |
+| 11 | Time left and the job card lived in the GUI script, out of reach of a standard-library `runplan`; `JobCard` isn't a bare widget | major | §3: `jobqueue.time_left` (the counter rule moved from `job_counters`, rate > 0 guarded), used by both; the plan's panes draw `CounterBar` from `job_view` |
+| 12 | `load` needs one read transaction; `derive` must not assert in the GUI | major | §4: `load` in one deferred transaction without events; `derive` returns an inconsistent-record view |
+| 13 | Missing `stop`; ownership unenforced; agent typos print nothing; writes return no id; repeats indistinguishable from refusals; `--item` with two plans; link rules too strict | major | §5: `stop`; ownership refused without `--anyway`; agent names matched with suggestions; `--json` and id-first output on writes; exit 3 for "already so"; `VERSION:key`; only job links need an item in progress |
+| 14 | "To check" defined two ways | minor | one definition, renamed **results in** (§2, §3) |
+| 15 | No restorable copy of `plan.db` | minor | §4: `triforce plan backup` (`VACUUM INTO /backup/triforce/plan/`), with every export and in the landing's `backup` item |
+| 16 | In progress in a second blue broke the window's "moving is gold" convention | minor | §6: in progress `C.accent`; the anyway mark an outline `!` in `C.text`; unplanned jobs a muted line, only while a plan is active |
+| 17 | The web server ignores queries; `plans` already names `training.json` plans in the state | minor | §6: `/api/runplan`, every active plan and every phase's answers in one snapshot, the page choosing; fetched only while its tab is shown |
+| 18 | Scope: `plan_names`, `--from-plan`, the all-dependencies toggle; enter 2.0.4.0's plan before the GUI | minor | all three cut (§8, "Cut from the first draft"); the build order merges the CLI first and enters 2.0.4.0's plan before the GUI step |
+| 19 | Nits: machine status is in the status bar; `begin`'s message names the queue; the board's height; gates on later phases; renaming back; `--unit` clash; the wrapper's synchronous commit | nit | the mock fixed; `begin(what=...)`; the board scrolls both ways and folds done phases; a backwards gate is warned; renaming back allowed; `job run` gets no `--unit`; the wrapper's link runs in a thread |
+| 20 | Test gaps | — | §7's list now covers each: the link failing, auto-links not answering, a property test, reopen and out of order, closing items, export stability, GUI error states, no migration on connect, the snippets under `bash -c` |
