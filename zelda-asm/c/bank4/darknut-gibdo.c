@@ -45,7 +45,8 @@ void Darknut_Init(u8 darknut_index /*X*/)
 void Gibdo_Update(u8 gibdo_index /*X*/)  /* clobbers X */
 {
     gibdo_index = Wanderer_Update(WandererTurnRate, gibdo_index);
-    Collision_CheckMonsterVsWeaponsAndLink(gibdo_index, Unused);
+    u8 unused_y = Unused;                    /* Y is only handed back */
+    Collision_CheckMonsterVsWeaponsAndLink(&gibdo_index, &unused_y);
     Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(FramesPerAnimFrame, gibdo_index);
     Anim_SetObjHFlipForSpriteDescriptor(gibdo_index);     /* flip on animation frame 1 */
     Anim_DrawObjectNotMirrored(GibdoImage, gibdo_index);
@@ -60,7 +61,8 @@ void Gibdo_Update(u8 gibdo_index /*X*/)  /* clobbers X */
 void Darknut_Update(u8 darknut_index /*X*/)  /* clobbers X */
 {
     darknut_index = Wanderer_Update(WandererTurnRate, darknut_index);
-    Collision_CheckMonsterVsWeaponsAndLink(darknut_index, Unused);
+    u8 unused_y = Unused;
+    Collision_CheckMonsterVsWeaponsAndLink(&darknut_index, &unused_y);
     ObjStunTimer[darknut_index] = 0;
     Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor(FramesPerAnimFrame, darknut_index);
 
