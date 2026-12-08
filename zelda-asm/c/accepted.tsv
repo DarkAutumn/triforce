@@ -122,3 +122,5 @@ rope.c	mutant	bank4/rope.c: `} else if (Math_Abs(dy, (s8)dy < 0) < InLineDistanc
 tektite-boulder.c	mutant	bank4/tektite-boulder.c: `if (Math_Abs(dy, (s8)dy < 0) >= LandingDistance) {`: 0 -> 1	equivalent: it differs only for dy = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
 tektite-boulder.c	mutant	bank4/tektite-boulder.c: `if (kind >= Kind_Boulder)`: >= -> >	equivalent: it differs only for kind = Kind_Boulder, which it sets to Kind_Boulder anyway
 tektite-boulder.c	mutant	bank4/tektite-boulder.c: `if (Math_Abs(dy, (s8)dy < 0) >= LandingDistance) {`: < -> <=	equivalent: it differs only for dy = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
+vire.c	mutant	bank4/vire.c: `u8 hop_index = Math_Abs(offset, (s8)offset < 0);`: < -> <=	equivalent: it differs only for offset = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
+vire.c	mutant	bank4/vire.c: `u8 hop_index = Math_Abs(offset, (s8)offset < 0);`: 0 -> 1	equivalent: it differs only for offset = 0, and Math_Abs gives 0 for 0 either way (Math_Negate(0) = 0)
