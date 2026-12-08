@@ -11,9 +11,9 @@
 //! - **swept**: for up to `sweep` played or forced calls per target, from different start states, each running a
 //!   translated instruction or branch direction the calls swept before did not, every RAM byte the translated code
 //!   read (with the zero-page pointers of its `(zp,X)` and `(zp),Y` accesses) is set to each of its other 255
-//!   values in the machine state at the call's entry, and the routine is run again. A call whose events take
-//!   more than `MAX_SWEPT_EVENTS` bytes, or any call once the target's swept cases took `MAX_SWEPT_BYTES`, is not
-//!   swept; it is counted as unswept.
+//!   values in the machine state at the call's entry, and the routine is run again. Sweeps are capped by size,
+//!   per target (`max_swept_events`, `max_swept_bytes`); every new-path call left unswept or swept in part is
+//!   counted by reason (`Unswept`) and written to `OUT.cover.json`.
 //! - **forced**: `forced` calls per target are started on start states at `anchor` (a routine the NMI handler
 //!   calls every frame) with `ZCore::redirect`: PC at the target, its bank selected, A, X, Y taken from the
 //!   played calls (or random, X and Y below $14), and X also written to the target's `x_also_at` addresses
@@ -74,11 +74,12 @@ use zcore::{MachineState, Rom, ZCore};
 const MEM: usize = 0x2800;
 const MAX_PLAYED: u64 = 2_000_000;
 const MAX_RERUN: u64 = 300_000;
-/// A call whose events take more bytes than this is not swept: its 255 reruns per RAM byte read would each replay
-/// them. Played calls take under 2.5 KiB (33,000 across the slices' runs, Dec 8); forced calls of
-/// Door_LayOut_LoopHalves with X out of its domain took 30-300 KB, and their sweeps 1.1 GB in 8 minutes.
+/// A call whose events take more bytes than this is not swept, and a byte's sweep stops at a rerun that takes
+/// more: each of the 255 reruns per RAM byte read would replay them. Played calls take under 2.5 KiB (33,000 across
+/// the slices' runs, Dec 8); forced calls of Door_LayOut_LoopHalves with X out of its domain took 30-300 KB, and
+/// their sweeps 1.1 GB in 8 minutes. Caps on size, not time: a rerun past `MAX_RERUN` is dropped, uncounted.
 const MAX_SWEPT_EVENTS: usize = 16 * 1024;
-/// The events of a target's swept cases, past which it takes no more sweeps.
+/// The events of one target's swept cases, past which it takes no more sweeps (a run's total is per target).
 const MAX_SWEPT_BYTES: usize = 256 << 20;
 
 /// A start state: a TFZSTATE file, or one with RAM writes applied on loading (`{"state": path, "poke": [[addr,
@@ -128,6 +129,40 @@ pub struct Spec {
     absorbed: Vec<(u8, u16, u16)>,
     /// Where forced calls start: the entry of a fixed-bank routine the NMI handler calls every frame.
     anchor: u16,
+    /// The sweep caps; `MAX_SWEPT_EVENTS` and `MAX_SWEPT_BYTES` unless given (the tests set them low).
+    #[serde(default = "max_swept_events")]
+    max_swept_events: usize,
+    #[serde(default = "max_swept_bytes")]
+    max_swept_bytes: usize,
+}
+
+fn max_swept_events() -> usize {
+    MAX_SWEPT_EVENTS
+}
+
+fn max_swept_bytes() -> usize {
+    MAX_SWEPT_BYTES
+}
+
+/// Per target, the calls on a path no sweep had run that were not swept, or swept in part, and why.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Unswept {
+    /// Its events took more than `max_swept_events`.
+    long: usize,
+    /// The target's swept cases had taken `max_swept_bytes`.
+    budget: usize,
+    /// A forced call with random registers while played calls gave the target registers.
+    random: usize,
+    /// Swept in part: the budget ran out, or a byte's rerun took more than `max_swept_events` (the rest of that
+    /// byte's values skipped). Its path is not counted as swept.
+    cut_short: usize,
+}
+
+impl Unswept {
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "long": self.long, "budget": self.budget, "random": self.random,
+                            "cut_short": self.cut_short })
+    }
 }
 
 #[derive(Deserialize)]
@@ -387,15 +422,15 @@ struct Recorder<'a> {
     targets_at: HashMap<u16, Vec<usize>>,
     nmi: u16,
     active: Vec<Case>,
-    /// Per target: played cases written, swept origins used, forced cases made, calls not swept for their length
-    /// or the target's budget (`MAX_SWEPT_EVENTS`, `MAX_SWEPT_BYTES`), register samples of played calls.
+    /// Per target: played cases written, swept origins used, forced cases made, calls not swept or swept in part
+    /// (`Unswept`), register samples of played calls.
     counts: Vec<usize>,
     swept: Vec<usize>,
     swept_states: Vec<HashSet<u16>>,
     /// Per target: the translated instructions (taken 2) and branch directions the swept calls so far ran.
     swept_cover: Vec<HashSet<(u8, u16, u8)>>,
     forced: Vec<usize>,
-    unswept: Vec<usize>,
+    unswept: Vec<Unswept>,
     /// Per target: the bytes of events its swept cases took.
     swept_bytes: Vec<usize>,
     samples: Vec<Vec<[u8; 3]>>,
@@ -417,6 +452,45 @@ struct Recorder<'a> {
     frame_base: Option<Rc<Mem>>,
 }
 
+impl<'a> Recorder<'a> {
+    /// A recorder of `spec` writing to `out`; `nmi`: the NMI handler's address.
+    fn new(spec: &'a Spec, nmi: u16, out: &Path) -> Result<Self> {
+        let n = spec.targets.len();
+        let mut targets_at: HashMap<u16, Vec<usize>> = HashMap::new();
+        for (t, target) in spec.targets.iter().enumerate() {
+            targets_at.entry(target.addr).or_default().push(t);
+        }
+        let file = std::fs::File::create(out).with_context(|| format!("creating {}", out.display()))?;
+        Ok(Recorder {
+            spec,
+            classes: Classes::new(&spec.translated, &spec.absorbed),
+            targets_at,
+            nmi,
+            active: Vec::new(),
+            counts: vec![0; n],
+            swept: vec![0; n],
+            swept_states: vec![HashSet::new(); n],
+            swept_cover: vec![HashSet::new(); n],
+            forced: vec![0; n],
+            unswept: vec![Unswept::default(); n],
+            swept_bytes: vec![0; n],
+            samples: vec![Vec::new(); n],
+            seen: vec![0; n],
+            kept: (0..n).map(|_| Vec::new()).collect(),
+            novel: (0..n).map(|_| Vec::new()).collect(),
+            rng: ChaCha8Rng::seed_from_u64(spec.seed),
+            covered: vec![HashSet::new(); n],
+            branches: vec![HashSet::new(); n],
+            out: std::io::BufWriter::new(file),
+            bases: HashMap::new(),
+            next_base: 0,
+            state: 0,
+            frame: 0,
+            frame_base: None,
+        })
+    }
+}
+
 impl Recorder<'_> {
     fn code_done(&self, t: usize) -> bool {
         self.spec.targets[t].code.iter().all(|&pc| self.covered[t].iter().any(|c| c.1 == pc))
@@ -427,7 +501,12 @@ impl Recorder<'_> {
         self.counts[t] < self.spec.targets[t].max_cases || !self.code_done(t)
     }
 
+    /// Whether a call of `t` could still take a sweep slot on this start state (its machine is kept for it).
     fn needs_sweep(&self, t: usize) -> bool {
+        self.slot_open(t) && self.swept_bytes[t] < self.spec.max_swept_bytes
+    }
+
+    fn slot_open(&self, t: usize) -> bool {
         self.swept[t] < self.spec.targets[t].sweep && !self.swept_states[t].contains(&self.state)
     }
 
@@ -713,15 +792,19 @@ impl Recorder<'_> {
     }
 
     /// Sweeps a kept call: each RAM byte its translated code read, set to each other value at the entry, while the
-    /// target's swept cases are within `MAX_SWEPT_BYTES`.
-    fn sweep(&mut self, nes: &mut ZCore, origin: &Case) -> Result<()> {
+    /// target's swept cases are within `max_swept_bytes`; a byte's values stop at a rerun over `max_swept_events`.
+    /// Whether every value of every byte was run.
+    fn sweep(&mut self, nes: &mut ZCore, origin: &Case) -> Result<bool> {
+        let t = origin.target;
         let snapshot = origin.snapshot.as_ref().expect("a sweep origin keeps its machine");
         let resume = nes.snapshot();
         let base = origin.entry.clone();
         let mut reads: Vec<u16> = origin.reads.iter().copied().collect();
         reads.sort_unstable();
+        let mut whole = true;
         for addr in reads {
-            if self.swept_bytes[origin.target] >= MAX_SWEPT_BYTES {
+            if self.swept_bytes[t] >= self.spec.max_swept_bytes {
+                whole = false;
                 break;
             }
             let original = origin.entry[index(addr).expect("RAM")];
@@ -731,16 +814,20 @@ impl Recorder<'_> {
                 }
                 nes.restore(snapshot);
                 nes.poke(addr, value);
-                let mut case = self.open(nes, origin.target, 1, MAX_RERUN, base.clone());
+                let mut case = self.open(nes, t, 1, MAX_RERUN, base.clone());
                 case.frame = origin.frame;
                 if let Some(done) = self.run_alone(nes, case) {
-                    self.swept_bytes[origin.target] += done.events.len();
+                    self.swept_bytes[t] += done.events.len();
                     self.write(&done)?;
+                    if done.events.len() > self.spec.max_swept_events {
+                        whole = false;
+                        break;
+                    }
                 }
             }
         }
         nes.restore(&resume);
-        Ok(())
+        Ok(whole)
     }
 
     /// Plays one stepped frame: every target call in it is recorded; calls that need sweeping are swept.
@@ -752,7 +839,7 @@ impl Recorder<'_> {
         while nes.bus().ppu.frame_count == ppu_frame && guard < 400_000 {
             let Some(done) = self.step(nes, buttons, true) else { break };
             for case in done {
-                self.sweep_if_new(nes, &case)?;
+                self.sweep_if_new(nes, &case, false)?;
                 self.finish_played(case);
             }
             guard += 1;
@@ -763,13 +850,14 @@ impl Recorder<'_> {
     }
 
     /// Sweeps a played or forced call when the target still takes sweeps on this start state and the call's path
-    /// ran an instruction or branch direction the calls swept so far did not.
-    fn sweep_if_new(&mut self, nes: &mut ZCore, case: &Case) -> Result<()> {
+    /// ran an instruction or branch direction the calls swept so far did not. Such a call left unswept, or swept in
+    /// part, is counted by reason (`Unswept`); `random`: a forced call with random registers the rule leaves out.
+    fn sweep_if_new(&mut self, nes: &mut ZCore, case: &Case, random: bool) -> Result<()> {
         let t = case.target;
         // A call that read no RAM has nothing to sweep: it keeps no slot. Its target then takes a snapshot on every
         // played call while it is recorded (`open`, `wanted`), as does one whose paths were all swept already;
         // marking the state instead would deny the slot to a later call on it that reads RAM.
-        if case.snapshot.is_none() || case.reads.is_empty() || !self.needs_sweep(t) {
+        if case.reads.is_empty() || !self.slot_open(t) {
             return Ok(());
         }
         let path: HashSet<(u8, u16, u8)> = case
@@ -778,17 +866,26 @@ impl Recorder<'_> {
             .map(|&(b, pc)| (b, pc, 2))
             .chain(case.branches.iter().map(|&(b, pc, taken)| (b, pc, u8::from(taken))))
             .collect();
-        if !path.is_subset(&self.swept_cover[t]) {
-            // Too long to sweep, or past the target's budget: no slot, no state, no path taken, so a shorter call
-            // on the same path still can (until the budget is spent).
-            if case.events.len() > MAX_SWEPT_EVENTS || self.swept_bytes[t] >= MAX_SWEPT_BYTES {
-                self.unswept[t] += 1;
-                return Ok(());
-            }
-            self.sweep(nes, case)?;
+        if path.is_subset(&self.swept_cover[t]) {
+            return Ok(());
+        }
+        // Left unswept: no slot, no state, no path taken, so another call on the same path still can be swept.
+        let skipped = &mut self.unswept[t];
+        if random {
+            skipped.random += 1;
+        } else if case.events.len() > self.spec.max_swept_events {
+            skipped.long += 1;
+        } else if self.swept_bytes[t] >= self.spec.max_swept_bytes || case.snapshot.is_none() {
+            skipped.budget += 1;
+        } else {
+            let whole = self.sweep(nes, case)?;
             self.swept[t] += 1;
             self.swept_states[t].insert(self.state);
-            self.swept_cover[t].extend(path);
+            if whole {
+                self.swept_cover[t].extend(path);
+            } else {
+                self.unswept[t].cut_short += 1;
+            }
         }
         Ok(())
     }
@@ -834,9 +931,7 @@ impl Recorder<'_> {
             if let Some(done) = self.run_alone(nes, case) {
                 self.write(&done)?;
                 self.forced[t] += 1;
-                if !random || self.samples[t].is_empty() {
-                    self.sweep_if_new(nes, &done)?;
-                }
+                self.sweep_if_new(nes, &done, random && !self.samples[t].is_empty())?;
             }
         }
         Ok(())
@@ -892,16 +987,22 @@ impl Player {
 }
 
 pub fn record(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<i32> {
-    for (t, (played, swept, forced, unswept)) in record_counts(rom_bytes, spec_path, out)?.into_iter().enumerate() {
-        let long = if unswept > 0 { format!(", {unswept} unswept: too long or over budget") } else { String::new() };
-        println!("target {t}: {played} played ({swept} swept origins, {forced} forced{long})");
+    for (t, (played, swept, forced, u)) in record_counts(rom_bytes, spec_path, out)?.into_iter().enumerate() {
+        let notes: Vec<String> = [(u.long, "too long"), (u.budget, "over budget"), (u.random, "random registers"),
+                                  (u.cut_short, "swept in part")]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, why)| format!("{n} {why}"))
+            .collect();
+        let unswept = if notes.is_empty() { String::new() } else { format!("; unswept: {}", notes.join(", ")) };
+        println!("target {t}: {played} played ({swept} swept origins, {forced} forced{unswept})");
     }
     Ok(0)
 }
 
-/// Per target: played calls written, swept origins (played or forced calls swept), forced calls written, calls
-/// not swept for their length or the target's budget.
-type Counts = (usize, usize, usize, usize);
+/// Per target: played calls written, swept origins (played or forced calls swept), forced calls written, the
+/// new-path calls not swept or swept in part.
+type Counts = (usize, usize, usize, Unswept);
 
 /// Records the spec's calls into `out` (and `OUT.cover.json`); its `Counts` per target.
 fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<Counts>> {
@@ -919,38 +1020,8 @@ fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<C
     let rom = Rom::from_ines(rom_bytes).context("zcore ROM")?;
     let mut nes = ZCore::power_on(rom.clone());
     let nmi = u16::from_le_bytes([nes.bus().peek(0xFFFA), nes.bus().peek(0xFFFB)]);
+    let mut rec = Recorder::new(&spec, nmi, out)?;
     let n = spec.targets.len();
-    let mut targets_at: HashMap<u16, Vec<usize>> = HashMap::new();
-    for (t, target) in spec.targets.iter().enumerate() {
-        targets_at.entry(target.addr).or_default().push(t);
-    }
-    let mut rec = Recorder {
-        spec: &spec,
-        classes: Classes::new(&spec.translated, &spec.absorbed),
-        targets_at,
-        nmi,
-        active: Vec::new(),
-        counts: vec![0; n],
-        swept: vec![0; n],
-        swept_states: vec![HashSet::new(); n],
-        swept_cover: vec![HashSet::new(); n],
-        forced: vec![0; n],
-        unswept: vec![0; n],
-        swept_bytes: vec![0; n],
-        samples: vec![Vec::new(); n],
-        seen: vec![0; n],
-        kept: (0..n).map(|_| Vec::new()).collect(),
-        novel: (0..n).map(|_| Vec::new()).collect(),
-        rng: ChaCha8Rng::seed_from_u64(spec.seed),
-        covered: vec![HashSet::new(); n],
-        branches: vec![HashSet::new(); n],
-        out: std::io::BufWriter::new(std::fs::File::create(out).with_context(|| format!("creating {}", out.display()))?),
-        bases: HashMap::new(),
-        next_base: 0,
-        state: 0,
-        frame: 0,
-        frame_base: None,
-    };
     for (s, start) in spec.states.iter().enumerate() {
         let playing = (0..n).any(|t| rec.wanted(t));
         let forcing = (0..n).any(|t| rec.forced[t] < spec.targets[t].forced);
@@ -988,7 +1059,7 @@ fn record_counts(rom_bytes: &[u8], spec_path: &Path, out: &Path) -> Result<Vec<C
             pcs.sort_unstable();
             let mut br: Vec<_> = rec.branches[t].iter().copied().collect();
             br.sort_unstable();
-            serde_json::json!({ "instructions": pcs, "branches": br })
+            serde_json::json!({ "instructions": pcs, "branches": br, "unswept": rec.unswept[t].json() })
         })
         .collect();
     let cover_path = out.with_extension("cover.json");
@@ -1206,8 +1277,10 @@ mod tests {
         cases
     }
 
+    const NONE: Unswept = Unswept { long: 0, budget: 0, random: 0, cut_short: 0 };
+
     /// Records `spec` (its states, targets and ranges; the rest defaulted) in a temporary folder: the counts and
-    /// the cases.
+    /// the cases. The unswept counts in `OUT.cover.json` are the counts returned.
     fn record_spec(rom: &[u8], name: &str, mut spec: serde_json::Value) -> (Vec<Counts>, Vec<Rec>) {
         let dir = std::env::temp_dir().join(format!("asmc-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1220,6 +1293,11 @@ mod tests {
         let out = dir.join("cases.bin");
         let counts = record_counts(rom, &spec_path, &out).unwrap();
         let cases = parse(&std::fs::read(&out).unwrap());
+        let cover: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out.with_extension("cover.json")).unwrap()).unwrap();
+        for (t, c) in counts.iter().enumerate() {
+            assert_eq!(cover[t]["unswept"], c.3.json(), "cover.json, target {t}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
         (counts, cases)
     }
@@ -1252,7 +1330,7 @@ mod tests {
             "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
                          "forced": 1}],
         }));
-        assert_eq!(counts, vec![(0, 1, 1, 0)], "(played, swept origins, forced, unswept)");
+        assert_eq!(counts, vec![(0, 1, 1, NONE)], "(played, swept origins, forced, unswept)");
         let forced: Vec<_> = cases.iter().filter(|c| c.tier == 2).collect();
         let swept: Vec<_> = cases.iter().filter(|c| c.tier == 1).collect();
         assert_eq!((forced.len(), swept.len()), (1, 2 * 255));
@@ -1267,7 +1345,8 @@ mod tests {
     #[test]
     fn a_call_too_long_to_sweep_is_counted_not_swept() {
         let Some(rom) = test_rom::bytes() else { return };
-        for (loops, counts_want, swept_want) in [(10u8, (0, 0, 1, 1), 0), (1, (0, 1, 1, 0), 255)] {
+        let long = Unswept { long: 1, ..NONE };
+        for (loops, counts_want, swept_want) in [(10u8, (0, 0, 1, long), 0), (1, (0, 1, 1, NONE), 255)] {
             #[rustfmt::skip]
             let poke = program(&[
                 (0x0700, &[0xA0, loops, 0xA2, 0x00, 0x20, 0x40, 0x07, 0xCA, 0xD0, 0xFA, 0x88, 0xD0, 0xF5, 0xAD, 0x20,
@@ -1285,6 +1364,82 @@ mod tests {
         }
     }
 
+    /// The budget stops a sweep at a byte boundary, and the cut-short origin is counted, its path not marked
+    /// swept: R ($0700: LDA $0710; LDA $0711; LDA $0712; RTS) reads 3 bytes; with `max_swept_bytes` 100, the first
+    /// byte's 255 reruns pass it and the other two are not swept. The forced call on the second state, a new path
+    /// still (the cut-short one was not marked), finds the budget spent: counted, not swept.
+    #[test]
+    fn the_sweep_budget_stops_at_a_byte_and_counts_what_it_left() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let poke = program(&[(0x0700, &[0xAD, 0x10, 0x07, 0xAD, 0x11, 0x07, 0xAD, 0x12, 0x07, 0x60])]);
+        let state = serde_json::json!({"state": shipped("0_05e_0.state"), "poke": poke});
+        let (counts, cases) = record_spec(&rom, "budget", serde_json::json!({
+            "states": [state, state], "translated": [[255, 0x0700, 0x0709]], "max_swept_bytes": 100,
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 2,
+                         "forced": 2}],
+        }));
+        assert_eq!(counts, vec![(0, 1, 2, Unswept { budget: 1, cut_short: 1, ..NONE })]);
+        assert_eq!(cases.iter().filter(|c| c.tier == 1).count(), 255);
+    }
+
+    /// A byte's sweep stops at a rerun longer than `max_swept_events`: R ($0700: LDX $0720; loop JSR E ($0740:
+    /// RTS); DEX; BNE loop; RTS) with $0720 = 1 makes one call, but $0720 = 0, the first value swept, makes 256
+    /// (7 KB of events, over the cap of 1,024): one swept case, the origin counted as cut short.
+    #[test]
+    fn a_long_rerun_stops_its_bytes_sweep() {
+        let Some(rom) = test_rom::bytes() else { return };
+        let mut poke = program(&[(0x0700, &[0xAE, 0x20, 0x07, 0x20, 0x40, 0x07, 0xCA, 0xD0, 0xFA, 0x60]),
+                                 (0x0740, &[0x60])]);
+        poke.push((0x0720, 1));
+        let (counts, cases) = record_spec(&rom, "long-rerun", serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}], "translated": [[255, 0x0700, 0x0709]],
+            "max_swept_events": 1024,
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
+                         "forced": 1}],
+        }));
+        assert_eq!(counts, vec![(0, 1, 1, Unswept { cut_short: 1, ..NONE })]);
+        assert_eq!(cases.iter().filter(|c| c.tier == 1).count(), 1);
+    }
+
+    /// A forced call with random registers is not swept once played calls gave the target registers, and is
+    /// counted: R ($0700: LDA $0710; CPX #5; BCS +3; INC $0711; RTS) with the played registers X = 1 (set as
+    /// samples), forced on 24 start states. Every swept case has X = 1; some forced calls have other X (so the
+    /// test can fail), and those of X >= 5, a new path, are counted as random.
+    #[test]
+    fn a_random_register_forced_call_is_counted_not_swept() {
+        let Some(rom_bytes) = test_rom::bytes() else { return };
+        let poke = program(&[(0x0700, &[0xAD, 0x10, 0x07, 0xE0, 0x05, 0xB0, 0x03, 0xEE, 0x11, 0x07, 0x60])]);
+        let spec: Spec = serde_json::from_value(serde_json::json!({
+            "states": [{"state": shipped("0_05e_0.state"), "poke": poke}], "frames": 0, "step_every": 1, "seed": 3,
+            "anchor": 0xEB30, "absorbed": [], "translated": [[255, 0x0700, 0x070A]],
+            "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 24,
+                         "forced": 24}],
+        }))
+        .unwrap();
+        let rom = Rom::from_ines(&rom_bytes).unwrap();
+        let mut nes = ZCore::power_on(rom.clone());
+        let nmi = u16::from_le_bytes([nes.bus().peek(0xFFFA), nes.bus().peek(0xFFFB)]);
+        let out = std::env::temp_dir().join(format!("asmc-random-{}.bin", std::process::id()));
+        let mut rec = Recorder::new(&spec, nmi, &out).unwrap();
+        rec.samples[0] = vec![[0, 1, 0]];
+        let start = &spec.states[0];
+        let file = zcore::state_file::decode(&rom, &std::fs::read(start.path()).unwrap()).unwrap();
+        for s in 0..24u16 {
+            rec.state = s;
+            start.load(&mut nes, &file.machine);
+            nes.run_frame(0, false);
+            rec.forced_calls(&mut nes, start.pokes()).unwrap();
+            rec.end_state().unwrap();
+        }
+        rec.out.flush().unwrap();
+        let random = rec.unswept[0].random;
+        drop(rec);
+        let cases = parse(&std::fs::read(&out).unwrap());
+        std::fs::remove_file(&out).unwrap();
+        assert!(cases.iter().filter(|c| c.tier == 1).all(|c| c.regs[1] == 1));
+        assert!(cases.iter().any(|c| c.tier == 2 && c.regs[1] >= 5) && random > 0, "random: {random}");
+    }
+
     /// A call that read no RAM keeps no sweep slot: R ($0700: EOR #$FF; RTS) forced on two states with `sweep: 1`
     /// gives (0, 0, 2) and no swept case; without the rule the first call took the slot, (0, 1, 2).
     #[test]
@@ -1298,7 +1453,7 @@ mod tests {
             "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 1,
                          "forced": 2}],
         }));
-        assert_eq!(counts, vec![(0, 0, 2, 0)], "(played, swept origins, forced, unswept)");
+        assert_eq!(counts, vec![(0, 0, 2, NONE)], "(played, swept origins, forced, unswept)");
         assert!(cases.iter().all(|c| c.tier == 2));
     }
 
@@ -1316,7 +1471,7 @@ mod tests {
             "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
                          "forced": 1}],
         }));
-        assert_eq!(counts, vec![(0, 0, 1, 0)]);
+        assert_eq!(counts, vec![(0, 0, 1, NONE)]);
         assert_eq!(cases[0].entry[index(0x0015).unwrap()], 0x5A);
     }
 
@@ -1357,7 +1512,7 @@ mod tests {
             "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
                          "forced": 1}],
         }));
-        assert_eq!(counts, vec![(0, 0, 1, 0)]);
+        assert_eq!(counts, vec![(0, 0, 1, NONE)]);
         assert_eq!(cases[0].events, vec![(1, 0x0740), (2, 1), (6, 0)]);
         assert!(cases[0].cover.contains(&0x0703));
     }
@@ -1380,7 +1535,7 @@ mod tests {
             "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
                          "forced": 1}],
         }));
-        assert_eq!(counts, vec![(0, 0, 1, 0)]);
+        assert_eq!(counts, vec![(0, 0, 1, NONE)]);
         assert_eq!(cases[0].events, vec![(1, 0x0740), (2, 2), (6, 0)]);
         assert!(cases[0].cover.contains(&0x0703) && !cases[0].cover.contains(&0x0750));
     }
@@ -1414,7 +1569,7 @@ mod tests {
                 "targets": [{"bank": 7, "addr": 0x0700, "max_cases": 0, "max_per_state": 1, "code": [], "sweep": 0,
                              "forced": 1}],
             }));
-            assert_eq!(counts, vec![(0, 0, 1, 0)]);
+            assert_eq!(counts, vec![(0, 0, 1, NONE)]);
             // The table jump's diff, E's stretch (entered at $0720, left at the end), the end.
             assert_eq!(kinds(&cases[0]), vec![5, 1, 2, 6]);
             assert_eq!(cases[0].events[1], (1, 0x0720));
