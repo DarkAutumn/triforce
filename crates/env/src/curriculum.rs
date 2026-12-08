@@ -99,7 +99,8 @@ impl CurriculumSpec {
     }
 
     /// The rule `curriculum` in a specialist yaml follows, for every way a spec is built (CLI overrides too):
-    /// `stages` and `window` at least 1, `fraction`, `threshold` and `phase_fraction` in [0, 1], the stuck rule's own.
+    /// `stages` and `window` at least 1, `fraction`, `threshold` and `phase_fraction` in [0, 1] ([`check_shares`]),
+    /// the stuck rule's own.
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.stages == 0 || self.window == 0 {
             return Err(ConfigError(format!(
@@ -116,11 +117,24 @@ impl CurriculumSpec {
                 return Err(ConfigError(format!("curriculum {name} {value} is not in [0, 1]")));
             }
         }
+        check_shares(self.fraction, self.phase_fraction).map_err(|e| ConfigError(format!("curriculum {e}")))?;
         if let Some(rule) = &self.stuck {
             rule.validate()?;
         }
         Ok(())
     }
+}
+
+/// A curriculum's draw of the phase starts and then the backward tracks fits in one reset: their shares sum to 1 at
+/// most (above it, the backward tracks would get less than their `fraction`).
+pub fn check_shares(fraction: f64, phase_fraction: f64) -> Result<(), String> {
+    if phase_fraction + fraction > 1.0 {
+        return Err(format!(
+            "phase_starts {phase_fraction} and fraction {fraction} pass 1: the backward tracks would get less than \
+             their fraction"
+        ));
+    }
+    Ok(())
 }
 
 /// One trajectory's progress (`curriculum.json` value). The stuck rule's fields are written only once they are set
@@ -587,13 +601,21 @@ mod tests {
     fn out_of_range_settings_are_config_errors_not_panics() {
         let tmp = tempfile::tempdir().unwrap();
         make_track(tmp.path(), "1_44w_0", 7, true);
-        let edits: [fn(&mut CurriculumSpec); 6] = [
+        let edits: [fn(&mut CurriculumSpec); 9] = [
             |s| s.stages = 0,
             |s| s.window = 0,
             |s| s.fraction = 2.0,
             |s| s.fraction = f64::NAN,
             |s| s.threshold = -0.1,
             |s| s.threshold = 5.0,
+            |s| s.phase_fraction = 0.5, // with fraction 1.0: past 1 (a CLI --curriculum-fraction too)
+            |s| s.phase_fraction = -0.5,
+            |s| {
+                s.stuck = Some(StuckRule {
+                    episodes: 10,
+                    success: 2.0,
+                })
+            },
         ];
         for edit in edits {
             let mut s = spec(tmp.path(), tmp.path());
@@ -934,7 +956,7 @@ mod tests {
         // A task whose only door is untracked trains from its phase starts alone; with them off it has no curriculum.
         let only = ["d3first_7_0dw_0".to_owned()];
         let mut alone = spec(&trajectories, &run);
-        alone.phase_fraction = 0.5;
+        (alone.fraction, alone.phase_fraction) = (0.5, 0.5);
         let alone = Curriculum::of_seeds(alone, &only, &untracked).unwrap();
         assert!(alone.tracks.is_empty() && alone.phases().count() == 1);
         assert!(matches!(
@@ -963,7 +985,7 @@ mod tests {
             assert_eq!(x.map(|(_, tag)| tag), y.map(|(_, tag)| tag));
         }
         let mut asked = spec(&bare, &tmp.path().join("run3"));
-        asked.phase_fraction = 0.3;
+        (asked.fraction, asked.phase_fraction) = (0.5, 0.3);
         assert!(matches!(Curriculum::new(asked), Err(EnvError::State(_))));
         for kind in [serde_json::Value::from(3), "Clear".into(), "".into()] {
             make_phase(&bare, "bad", "a", kind);
@@ -984,7 +1006,7 @@ mod tests {
         make_phase(&trajectories, "d3first_7_0dw_0~phase-clear0", "d3first_7_0dw_0", "clear".into());
         make_phase(&trajectories, "d3first_1_45w_0~phase-clear0", "d3first_1_45w_0.state", "clear".into());
         let mut s = spec(&trajectories, &tmp.path().join("run"));
-        s.phase_fraction = 1.0;
+        (s.fraction, s.phase_fraction) = (0.0, 1.0);
         let c = Curriculum::new(s).unwrap();
         let mut rng = ChaCha8Rng::seed_from_u64(5);
         let mut by: IndexMap<String, u32> = IndexMap::new();
@@ -1009,7 +1031,7 @@ mod tests {
         make_phase(&trajectories, "a~phase-flush000", "a", "flush".into());
         std::fs::write(trajectories.join("a~phase-clear0").join(PHASE_ENTRY_FILE), b"x").unwrap();
         let mut s = spec(&trajectories, &tmp.path().join("run"));
-        s.phase_fraction = 1.0;
+        (s.fraction, s.phase_fraction) = (0.0, 1.0);
         let c = Curriculum::new(s).unwrap();
         assert!(c.first_point("a~phase-clear0").unwrap().ends_with(format!("a~phase-clear0/{PHASE_ENTRY_FILE}")));
         assert!(c.first_point("a~phase-flush000").is_none());

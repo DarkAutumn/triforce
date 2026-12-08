@@ -347,6 +347,11 @@ def test_route_only_keeps_the_curriculum_on_for_phase_starts_and_shares_its_link
     tracked = route_only(task.replace(curriculum=plain), 'd3first', states_dir=states, tracks_dir=links)
     assert tracked.curriculum.enabled and 'phase_starts' not in tracked.to_dict()['curriculum']
     assert sorted(p.name for p in folder.iterdir()) == both
+    # The share on and no phase track of the seed (FableT4): refused, never trained silently without one.
+    (source / f'{seed}~phase-clear0').rename(tmp_path / 'elsewhere')
+    with pytest.raises(SystemExit, match='holds no phase track'):
+        route_only(task.replace(curriculum={**untracked, 'phase_starts': 0.3}), 'd3first', states_dir=states,
+                   tracks_dir=links)
 
 
 def test_a_rollouts_time_ends_with_its_last_familys_pool(monkeypatch):

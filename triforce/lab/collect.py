@@ -20,8 +20,8 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry, store
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, phase_tracks,
-                      seed_phase_tracks, seed_tracks, small_harvested_entries, track_starts, untracked)
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, phase_share,
+                      phase_tracks, seed_phase_tracks, seed_tracks, small_harvested_entries, track_starts, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
 from ..ppo import Collector, check_discount
@@ -94,6 +94,9 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
             raise SystemExit(f"{config.name}: the curriculum is on and {source} holds no track of route {route}'s "
                              f"states; explore them, or add to the task's curriculum.untracked: "
                              f"{declaration(undeclared, seeds)}")
+        if phase_share(config) > 0:
+            raise SystemExit(f"{config.name}: curriculum.phase_starts is {phase_share(config)} and {source} holds no "
+                             f"phase track of route {route}'s seed states (scripts/phase_starts.py)")
         return config.replace(curriculum={'enabled': False})
     # Every track of the route and every phase track of it, whatever this task's seeds and its phase share
     # (FableRules82 P2, FableT4: the folder is shared by every run of the family in this checkout, and a link only this
@@ -186,8 +189,15 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     config = config.replace(rooms=[f"({r[0]}, {r[1]:#04x}{', cave' if r[2] else ''})" for r in rooms],
                             start_states=kept)
     seeds = [Path(p).stem for p in config.resolve_start_states(folder)]
+    # Every kept seed untracked: no curriculum, unless the task draws phase starts (2.0.4.0, T4: 7x0d's room slot,
+    # `wallmaster@d3first[7x0d]`), which then need a phase track of a kept seed.
     if config.curriculum.enabled and all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
-        config = config.replace(curriculum={'enabled': False})
+        if phase_share(config) <= 0:
+            return config.replace(curriculum={'enabled': False})
+        source = config.curriculum.trajectories or paths.data_dir('trajectories') / config.name
+        if not seed_phase_tracks(config, source, folder):
+            raise SystemExit(f"{key}: curriculum.phase_starts is {phase_share(config)} and {source} holds no phase "
+                             f"track of its rooms' seed states")
     return config
 
 

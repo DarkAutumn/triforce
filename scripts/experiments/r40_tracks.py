@@ -156,7 +156,7 @@ def audit(roots: list, out: Path):
     from triforce import jobs  # pylint: disable=import-outside-toplevel
     from triforce._native import Game  # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist  # pylint: disable=import-outside-toplevel
-    from triforce.inputs import untracked  # pylint: disable=import-outside-toplevel
+    from triforce.inputs import PHASE_KINDS, untracked  # pylint: disable=import-outside-toplevel
     jobs.require_job()
     game = Game(seed=0, states_dir=str(STATES_DIR))
     seeds_read: dict = {}
@@ -183,9 +183,11 @@ def audit(roots: list, out: Path):
                 here = read_state(game, first)
                 if meta.get('phase') is not None:
                     # A phase track (2.0.4.0, T4, scripts/phase_starts.py): its point is a moment inside the room, not
-                    # the reset; it belongs while it is in its seed's room.
+                    # the reset; it belongs while it is in its seed's room and names a kind the loader takes.
                     diffs = [] if here['location'] == reference['location'] else \
                         [f"room {here['location']}->{reference['location']}"]
+                    if meta['phase'] not in PHASE_KINDS:
+                        diffs.append(f"phase {meta['phase']!r} is no phase kind {PHASE_KINDS}")
                     row.update(verdict='stale' if diffs else 'phase', diffs=diffs, task=reference['task'])
                 else:
                     diffs = differences(here, reference)

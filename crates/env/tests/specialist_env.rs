@@ -1920,7 +1920,7 @@ fn a_phase_start_is_a_moment_inside_the_room_and_takes_its_doors_step() {
         .expect("darknut@d3first");
     let mut off = CurriculumSpec::new(dir.path().to_path_buf(), dir.path().join("progress.json"), 1.0, 0.8);
     assert!(Curriculum::new(off.clone()).is_err(), "off: the phase track is no track");
-    off.phase_fraction = 1.0;
+    (off.fraction, off.phase_fraction) = (0.0, 1.0);
     let opts = EnvOptions { curriculum: Some(Curriculum::new(off).unwrap().shared()), ..Default::default() };
     let mut env = SpecialistEnv::new(Arc::new(task), data().clone(), s.into_nes(), TfzStore::new(), opts).unwrap();
     let (mut ends, mut routes) = (0, Vec::new());

@@ -244,11 +244,22 @@ def track_starts(trajectories) -> dict[str, str]:
     return {name: _start(name, data) for name, data in _successful_tracks(trajectories) if data.get('phase') is None}
 
 
+# The phase kinds a phase track may name (`env::curriculum::PHASE_KINDS`: any other fails every load of the folder).
+PHASE_KINDS = ('clear', 'flush')
+
+
 def phase_tracks(trajectories) -> dict[str, str]:
     """Phase track name -> its seed state (2.0.4.0, T4: a ``trajectory.json`` with a ``phase``; its ``0000.state`` a
-    moment inside the room, drawn at ``curriculum.phase_starts``)."""
-    return {name: _start(name, data) for name, data in _successful_tracks(trajectories)
-            if data.get('phase') is not None}
+    moment inside the room, drawn at ``curriculum.phase_starts``); a kind not in ``PHASE_KINDS`` is refused
+    (``MissingInput``), as the native loader refuses it."""
+    found = {}
+    for name, data in _successful_tracks(trajectories):
+        if data.get('phase') is None:
+            continue
+        if data['phase'] not in PHASE_KINDS:
+            raise MissingInput(f"{trajectories}/{name}: phase {data['phase']!r} is no phase kind {PHASE_KINDS}")
+        found[name] = _start(name, data)
+    return found
 
 
 def phase_share(config) -> float:

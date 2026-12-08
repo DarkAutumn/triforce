@@ -195,6 +195,12 @@ def test_phase_tracks_are_no_tracks_and_are_drawn_only_when_on(zol, tmp_path):
     shutil.rmtree(folder / clear)
     with pytest.raises(MissingInput, match='phase_starts is 0.2'):
         check_curriculum(on, folder, REPO_STATES_DIR)
+    # A kind the native loader does not take (it would fail every load of the folder) is refused here too.
+    track = _phase(folder, seeds[0])
+    meta = json.loads((track / 'trajectory.json').read_text())
+    (track / 'trajectory.json').write_text(json.dumps({**meta, 'phase': 'Clear'}))
+    with pytest.raises(MissingInput, match="phase 'Clear' is no phase kind"):
+        inputs.phase_tracks(folder)
 
 
 def test_curriculum_spec_carries_the_t4_switches(zol, tmp_path):

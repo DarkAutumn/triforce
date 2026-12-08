@@ -1763,15 +1763,8 @@ impl SpecialistConfig {
         if curriculum.phase_starts > 0.0 && !curriculum.enabled {
             return Err(fail("curriculum.phase_starts", "draws phase tracks of the curriculum: it needs enabled".into()));
         }
-        if curriculum.phase_starts + curriculum.fraction > 1.0 {
-            return Err(fail(
-                "curriculum.phase_starts",
-                format!(
-                    "{} and fraction {} pass 1: the backward tracks would get less than their fraction",
-                    curriculum.phase_starts, curriculum.fraction
-                ),
-            ));
-        }
+        crate::curriculum::check_shares(curriculum.fraction, curriculum.phase_starts)
+            .map_err(|e| fail("curriculum", e))?;
         if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
             return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
         }
