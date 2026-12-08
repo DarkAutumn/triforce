@@ -110,8 +110,7 @@ void MonsterShot_Draw(u8 shot_index /*X*/)  /* clobbers X */
         attributes = RockSpriteAttr;
     }
     Anim_SetSpriteDescriptorAttributes(attributes);
-    u8 unused_x, unused_y;
-    Anim_DrawObjectNotMirrored(FrameImage, shot_index, &unused_x, &unused_y);
+    Anim_DrawObjectNotMirrored(FrameImage, shot_index);
 }
 
 /* ------------------------------------------------------------------------------------------------
