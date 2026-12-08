@@ -18,6 +18,8 @@ use env::critic::{Critique, GameplayCritic, ORBITER_HITS_PAID};
 use env::rewards::{REWARD_SMALL, StepRewards};
 use replay::{Player, Replay};
 use zcore::Rom;
+use zelda::enums::AnimationKind;
+use zelda::ledger::{Prediction, Settlement};
 use zelda::objectives::{Objective, ObjectiveKind};
 use zelda::tables::{OBJ_HEALTH, RAM_SIZE};
 use zelda::threat::{is_orbiter, orbit_path};
@@ -38,6 +40,8 @@ const OBJ_METASTATE: usize = 0x405;
 const OBJ_ANGLE_FRAC: usize = 0x380;
 const OBJ_ANGLE_WHOLE: usize = 0x394;
 const ROOM: usize = 0xEB;
+/// asm:Patra_ObjManeuverIndex of Patra's slot ($45E + 1).
+const PATRA_MANEUVER: usize = 0x45E + 1;
 /// Patra's slot.
 const PATRA: usize = 1;
 /// The frames compared: the observation's touch forecast's horizon.
@@ -114,6 +118,10 @@ fn the_orbit_path_is_where_the_game_puts_each_child() {
             ram.iter().any(|r| (2..10).any(|s| r[OBJ_TYPE + s] == kind && orbit_path(&r[..], s).is_some())),
             "{name}: no orbiting child of type {kind:#04x}"
         );
+        // Both pattern flips of the visit fall inside it: the first on slot 3's angle alone, the second on the timer
+        // the first reloaded (in 9x61 while slot 2's child dies, whose death runs that timer).
+        let flips = ram.windows(2).filter(|w| w[0][PATRA_MANEUVER] != w[1][PATRA_MANEUVER]).count();
+        assert_eq!(flips, 2, "{name}");
         let c = compare(&ram);
         let rows = &c.by_frame;
         // The next frame always: the child's angle, orbit and fractions, and the move Patra made last.
@@ -223,11 +231,16 @@ fn objective(kind: ObjectiveKind) -> Objective {
 }
 
 fn critique(critic: &mut GameplayCritic, change: &Change, kind: ObjectiveKind) -> StepRewards {
-    let objective = objective(kind);
+    critique_across(critic, change, kind, kind)
+}
+
+/// The step judged with `before` as its start's objective and `after` as its end's.
+fn critique_across(critic: &mut GameplayCritic, change: &Change, before: ObjectiveKind, after: ObjectiveKind) -> StepRewards {
+    let (prev_objective, objective) = (objective(before), objective(after));
     let c = Critique {
         change,
         map: &MAP,
-        prev_objective: &objective,
+        prev_objective: &prev_objective,
         objective: &objective,
         prev_wavefront: None,
         wavefront: None,
@@ -261,6 +274,9 @@ fn the_swing_that_kills_an_orbiter_in_the_crossing_pays() {
     let paid = r.get("reward-orbiter-hit").expect("paid");
     assert_eq!((paid.count, paid.value), (hit.len() as u32, ORBITER_HIT * hit.len() as f64));
     assert_eq!(r.get("reward-hit").map(|o| o.value), Some(REWARD_SMALL), "beside the hit's own reward");
+    // Two children: 0.25 + 2 x 0.5 fills the step's clamp.
+    assert_eq!(hit.len(), 2, "{hit:?}");
+    assert_eq!(r.value(), 1.0);
     // Not in a fight (its children are its targets), not for a step that is no swing, not with the term off.
     assert!(!critique(&mut patra_critic(), &change, ObjectiveKind::Fight).contains("reward-orbiter-hit"));
     let walked = step(&ram, from, to, "MOVE E 8");
@@ -268,6 +284,62 @@ fn the_swing_that_kills_an_orbiter_in_the_crossing_pays() {
     let mut off = patra_critic();
     off.orbiter_hit = 0.0;
     assert!(!critique(&mut off, &change, ObjectiveKind::Move).contains("reward-orbiter-hit"));
+    // The objective the swing was chosen under decides, not the one it leaves.
+    let (crossing, fight) = (ObjectiveKind::Move, ObjectiveKind::Fight);
+    assert!(critique_across(&mut patra_critic(), &change, crossing, fight).contains("reward-orbiter-hit"));
+    assert!(!critique_across(&mut patra_critic(), &change, fight, crossing).contains("reward-orbiter-hit"));
+    // The cap within one step: three paid before, so one of its two children pays.
+    let mut critic = patra_critic();
+    let &(first, first_end) = swung.first().expect("a first swing");
+    let one = step(&ram, first, first_end, "SWORD E");
+    assert_eq!(one.enemies_hit.len(), 1, "the first swing hits one child");
+    for _ in 0..3 {
+        critique(&mut critic, &one, ObjectiveKind::Move);
+    }
+    let r = critique(&mut critic, &change, ObjectiveKind::Move);
+    assert_eq!(r.get("reward-orbiter-hit").map(|o| (o.count, o.value)), Some((1, ORBITER_HIT)));
+    assert!(!critique(&mut critic, &change, ObjectiveKind::Move).contains("reward-orbiter-hit"));
+}
+
+#[test]
+fn a_shot_that_never_lands_gives_its_count_back() {
+    let Some(ram) = frames(CROSSING_16) else { return };
+    let &(from, to) = swings(&ram).first().expect("a swing");
+    let slot = children_hit(&ram[from], &ram[to])[0].0;
+    // A sword shot credited its look-ahead's hit on the child, then settled without landing it.
+    let shot = |id: u64| {
+        let mut c = step(&ram, from, to, "BEAMS E");
+        c.observed = Observed::default();
+        c.credit.predictions.push(Prediction {
+            id,
+            weapon: Some(AnimationKind::Beams),
+            enemy_hits: vec![(slot, 1)],
+            credited: vec![(slot, 1)],
+            ..Default::default()
+        });
+        c
+    };
+    let missed = |id: u64| {
+        let mut c = step(&ram, to, to, "MOVE E 8");
+        c.credit.settled.push(Settlement {
+            id,
+            weapon: Some(AnimationKind::Beams),
+            credited: vec![(slot, 1)],
+            unlanded: vec![slot],
+            ..Default::default()
+        });
+        c
+    };
+    let mut critic = patra_critic();
+    for id in 1..=3 {
+        assert!(critique(&mut critic, &shot(id), ObjectiveKind::Move).contains("reward-orbiter-hit"));
+        critique(&mut critic, &missed(id), ObjectiveKind::Move);
+    }
+    // The three shots spent nothing: four more hits pay, then none.
+    for id in 4..=7 {
+        assert!(critique(&mut critic, &shot(id), ObjectiveKind::Move).contains("reward-orbiter-hit"), "shot {id}");
+    }
+    assert!(!critique(&mut critic, &shot(8), ObjectiveKind::Move).contains("reward-orbiter-hit"));
 }
 
 #[test]
