@@ -23,10 +23,10 @@ Contents (generated; `L` = line in this file):
 - L174 Rooms
 - L218 Floor plans
 - L497 Monsters and boss
-- L534 Route
-- L623 Optional detours
-- L635 Hazards and rules that matter here
-- L660 Second quest
+- L535 Route
+- L624 Optional detours
+- L636 Hazards and rules that matter here
+- L661 Second quest
 <!-- /toc -->
 
 # At a glance
@@ -136,7 +136,7 @@ Proved from the door types, floor plans and monster lists above and the code tha
 ## Bombs and rupees
 
 - Room bombs (item `$00`, +4 each, capped at `InvMaxBombs`), all hidden until the room is empty: `$69`, `$1B`, `$0C` on the route; `$68`, `$7A`, `$6C`, `$0B` off it. [`Item_Take_CheckClass1`](../src/bank1/take-item.asm#L337), [`Secret_CheckUnderworld`](../src/bank5/underworld-secrets.asm#L61)
-- Rupees: the stash of room `$08` (10 single rupees, on the route) and the 5-rupee items of `$09` (on the route, appears when the room is cleared), `$38` and `$58`. [`RupeeStash_Update_Full`](../src/bank1/trap-rupee-stash.asm#L338), [enemies.md](../enemies.md) "# Rupee stash"
+- Rupees: the stash of room `$08` (10 single rupees, on the route) and the 5-rupee items of `$09` (on the route, appears when the room is cleared), `$38` and `$58`. Take all ten of the stash or none: the first touch sets `RoomObjCount` to 0, so on leaving the room is banked all dead, and the stash is non-recurring (trace: 10 rupees, one taken, out of the S doorway and back: none left; untouched, back: 10). [`RupeeStash_Update_Full`](../src/bank1/trap-rupee-stash.asm#L338), [`RoomHistory_SaveKillCountUW`](../src/bank5/room-history-uw.asm#L110), [enemies.md](../enemies.md) "# Rupee stash"
 
 # Map
 
@@ -526,6 +526,7 @@ HP in the units of the damage table: wooden sword `$10`, white sword `$20`, magi
 - `$0C` and `$58` (three Dodongos each): the route only crosses `$0C` to its E wall. Killing them is needed only for the room bomb (`$0C`) or the 5 rupees (`$58`); smoke-then-sword costs one bomb per Dodongo and returns a bomb drop. [`Dodongo_CheckBombHit`](../src/bank4/dodongo.asm#L400), [`Dodongo_CheckCollisions`](../src/bank4/dodongo.asm#L296)
 - `$0D`: the five Wallmasters stay in the wall, unhittable, until Link stands exactly against a wall (X `$20` or `$D0` with Y `$6D`-`$B4`, or Y `$5D` or `$BD` with X `$29`-`$C7`); one emerges per `$60` frames and walks a fixed path of 7 squares. Stand at the wall, step away, hit the hand as it passes (one hit of the white sword or better). Three Bubbles roam the room and block the sword for about 160 frames on touch. [`Wallmaster_Update`](../src/bank4/wallmaster.asm#L91), [`Wallmaster_State1Trip`](../src/bank4/wallmaster.asm#L231), [`Bubble_Update`](../src/bank4/bubble-keese.asm#L93)
 - `$0D` (trace): Link comes in through the bombed W wall at X `$20`, Y `$8D`, which is against the wall, so the first hand is out 2 frames later, at X `$00`, Y `$B1`. Standing still there he is touched after 161 frames (half a heart), carried into the wall and stands in `$79` 240 frames later. Stepping to X `$30` and back to X `$20` brings the hands out one after another, 47 to 66 frames of standing at the wall each: five in 417 frames. Two were killed with the white sword from X `$2E` facing the wall, 176 and 214 frames after stepping away; a Bubble's touch then knocked Link along the wall and the fourth hand took him. Trace, Nov 16, 2026 (40 entries, a scripted Link): standing exactly at X `$20`, Y `$8D` until a hand is out, then at X `$30` (a square further while a Bubble blocks the sword) and striking west as the hand passes the door row, all five died in 1006 to 4353 frames (median 1739) with no heart lost. Pushed east from (9, 3) the block stops at X `$D0` and the stairs still appear at X `$D0`, Y `$60`, reached round the top by the west side of the room (6 of 6). [`Wallmaster_CalcStartPosition`](../src/bank4/wallmaster.asm#L434), [`Wallmaster_State1Trip@CheckCaptureAndDraw`](../src/bank4/wallmaster.asm#L302)
+- `$0D`, the push block (trace, monsters removed): the block is at (`$C0`, `$90`), the only block tile in row Y `$90`. Pushed up, it slid into (`$C0`, `$80`), already a block, after 16 frames of Up; that square stayed as it was, its own became floor, and the stairs appeared at (`$D0`, `$60`) all the same; pushed down into (`$C0`, `$A0`), the same. Any of the four directions opens the stairs, so push from the side Link already stands on. [`PushBlock_FindAndCreate`](../src/bank5/uw-floor-push-block.asm#L234), [`PushBlock_State1Moving`](../src/bank4/push-block.asm#L165), [`Secret_Trigger5BlockStairs`](../src/bank5/underworld-secrets.asm#L226)
 - **Boss: Aquamentus, room `$2A`.** It stands at X `$87`-`$C8`, Y `$80` in the pocket between the blocks on the east side and fires three fireballs every `$70`-`$7F` or `$F0`-`$FF` frames. Only its head box (X+8, Y+8) can be hit; boomerang and fire do nothing. Two bomb blasts, 2 magic, 3 white or 6 wooden sword hits kill it (the beam counts as the sword). [`Aquamentus_Update`](../src/bank4/aquamentus.asm#L54), [`Aquamentus_Shoot`](../src/bank4/aquamentus.asm#L166), [`Sword_DamagePoints`](../src/bank1/sword-bomb-arrow-collision.asm#L182)
 - Link enters `$2A` from the W wall with the whole room between him and the boss; the floor is open west of column 7, and the blocks lie only on the east side around the boss's row. [`RoomLayout_LayOutUWFloor`](../src/bank5/uw-floor-push-block.asm#L73), [`Aquamentus_Init`](../src/bank4/aquamentus-digdogger-dodongo-inits.asm#L40)
 - When it dies: the heart container appears at X `$80`, Y `$90`, the E shutter to `$2B` opens, and the room is saved as empty for good. Its own drop is the ordinary random one. [`Secret_CheckUnderworld`](../src/bank5/underworld-secrets.asm#L61), [`RoomHistory_SaveKillCountUW`](../src/bank5/room-history-uw.asm#L110), [`Drop_SetUpItem`](../src/bank4/drop-items.asm#L157)
