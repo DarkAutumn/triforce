@@ -30,3 +30,5 @@ Door_Update	domain	TriggeredDoorCmd == DoorCmd_None || TriggeredDoorDir == Dir_R
 update-doors.c	mutant	bank5/update-doors.c: `else if (OpenFace == 0 && face >= DoorFace_Shutter)`: >= -> >	differs only for a locked door of type 6 (face 6 - 3 = 3) at the first step of a command (closed face); no recorded call opened or closed a type 6 door (the recorded locked doors are type 5)
 Link_WieldItem	domain	SelectedItemSlot <= 0x08 || SelectedItemSlot == 0x0F	SelectedItemSlot is 0-8 or $F, the letter (SelectedItemSlot in Variables.inc; Link_WieldItem_JumpTable has 9 entries)
 Potion_Wield_Return	instruction	Potion_Wield_Return	a shared RTS that no code calls: it runs only as the end of the routines that branch to it (Potion_Wield_Return header), whose cases cover it
+Room_CalcNextRoomForDoor	domain	NextRoomDir != 0	Room_CalcNext_Dispatch stores a direction bit in NextRoomDir before dispatching here; with none the search for the bit never ends (Room_CalcNextRoomForDoor NOTE)
+Room_CalcNextRoomByDir	domain	in_a != 0	IN: A = direction bit; its callers pass ObjDir or the reverse of a door side, never 0; with 0 the loop never ends (Room_CalcNextRoomByDir NOTE)
