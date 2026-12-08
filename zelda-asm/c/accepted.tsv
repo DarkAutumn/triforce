@@ -38,3 +38,11 @@ Link_ModifyDirAtGridPoint_HaveInput	domain	(ObjDir[Link_Id] == Dir_Right || ObjD
 Link_ModifyDirAtGridPoint_HaveInput	branch	Link_ModifyDirAtGridPoint_HaveInput@SetLinkDirToObjDir+2	always taken: BNE on Link's ObjDir, which is never 0 (he always faces one direction; see the Link_HandleInput domain)
 Link_ModifyDirAtGridPoint_HaveInput	branch	Link_ModifyDirAtGridPoint_HaveInput@CheckGoStraightFlag+8	never taken: BEQ on CurLevel, reached only in a dungeon (the OW left this path at the LDY CurLevel / BEQ above; the asm's comment says so)
 Link_ModifyDirOnGridLine	branch	Link_SetInputDir+38	always taken: BMI @ReverseDir right after a BPL on the same LDA ObjGridOffset that was not taken, so N is set (case 6 of Link_ModifyDirOnGridLine)
+Mode7Scroll_InitSubmodes	domain	GameSubmode <= 6 && RoomId < 0x80	mode 7 init steps are 0-6 (Mode7Scroll_InitSubmodes_JumpTable has 7 entries; step 6 ends in Mode_BeginUpdate); RoomId is a room, $00-$7F
+Mode7Scroll_Init_Sub1	domain	RoomId < 0x80	RoomId is a room, $00-$7F (RoomId in Variables.inc); with bit 7 set the room tables are read out of their range
+Mode7Scroll_Init_Sub3And4_TransferAttrsToNT2	branch	Mode7Scroll_Init_Sub3And4_TransferAttrsToNT2@Horizontal+2	always taken: BNE right after LDA #$D0 (the asm's comment: always taken)
+Mode7Scroll_Init_Sub5	branch	Mode7Scroll_Init_Sub5@CheckIfLit+5	always taken: BEQ right after a BNE on the same LDA CandleState that was not taken (the asm's comment: always taken)
+mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsFirst 0x09`: 0x09 -> 0x08	equivalent: offset 8 is column 0 of a row, which the loop skips (offset & 7 == 0)
+mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsEnd 0x27`: 0x27 -> 0x28	equivalent: the extra offset $27 is column 7 of a row, which the loop skips (offset & 7 == 7)
+mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsHalfRow 0x21`: 0x21 -> 0x20	equivalent: offset $20 is column 0, skipped before the half-row test
+mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `for (u8 offset = InnerAttrsFirst; offset < InnerAttrsEnd; offset++) {`: < -> <=	equivalent: the extra offset $27 is column 7 of a row, which the loop skips
