@@ -397,6 +397,9 @@ Octorok_InitSlowOrGhini	branch	Octorok_InitSlowOrGhini+2	an always-taken branch:
 wizzrobe.c	mutant	bank4/wizzrobe.c: `if (y >= AppearMinY && y < AppearEndY && !Wizzrobe_GetCollidableTile(wizzrobe_index))`: < -> <=	equivalent: y is a square row, (value AND $F0) - 3 (Wizzrobe_SetYAlignedToSquare), never $C4, the only value where the bounds differ
 Lanmola_UpdateHead	branch	Lanmola_UpdateHead@LoopFindPerpendicular+16	always taken: BCC right after a CPY #$40 whose BCS was not taken, so C is clear (the asm comment says so)
 Lanmola_UpdateHead	branch	Lanmola_UpdateHead@LoopFindNonOpposite+10	always taken: BEQ after a BNE on the same BIT result that was not taken
+lanmola.c	mutant	bank4/lanmola.c: `#define GridMask 0x0F`: 0x0F -> 0x0E	equivalent: the head got there only with X and Y + 3 multiples of 8 (Lanmola_UpdateHead, the AND #$07 tests), so bit 0 of both is already clear
+lanmola.c	mutant	bank4/lanmola.c: `#define OppositeSwapHigh 0x0A`: 0x0A -> 0x0B	equivalent: the mask is applied to the facing shifted left once (Lanmola_UpdateHead: ASL / AND #$0A), whose bit 0 is always clear
+lanmola.c	mutant	bank4/lanmola.c: `#define WormATailBefore 0xFF`: 0xFF -> 0xFE	equivalent in the game: the extra first test reads ObjType + $100 = $044F, slot $0B of the per-slot array at $0444; Room_EnterCommon zeroes $0300-$051F and in a Lanmola room nothing takes slot $0B (Lanmola_Init fills slots 1-$0A), so it is 0, never Lanmola_Type ($3A or $3B)
 Door_TouchShutter	branch	Door_TouchShutter+15	always taken: BNE right after a BEQ on the same AND ShutterTouchedDirs result that was not taken, so Z is clear
 Door_TouchFalseWall	branch	Door_TouchFalseWall+6	taken only on the frame Link pushes a false wall with his ObjTimer at 1 (he passes); no recorded state has Link pushing a false wall (0 played calls), and a forced call does not set the timer
 Door_TouchFalseWall	instruction	Door_TouchFalseWall+8	the pass (RTS) when Link's ObjTimer is 1: see Door_TouchFalseWall+6
