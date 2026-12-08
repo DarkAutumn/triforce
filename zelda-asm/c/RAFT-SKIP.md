@@ -11,6 +11,11 @@ below is for the NES ROM (PRG0). It was reproduced there frame by frame with blo
 boosts), with controller input only from the cave exit to Dungeon 4. The RAM values are from that run
 (trace).
 
+Video of this NES run: <https://youtu.be/YT0e0OXPoH8> (47 seconds; the buttons held are drawn top right).
+Before it, the inventory was set to the wooden sword and the blue candle (no raft) and Link was left with
+half a heart. The video opens on his death in room `$67` and the CONTINUE, then walks him from room `$77`
+to `$46` and does the trick from the cave exit into Dungeon 4, by controller input only.
+
 > **DRAFT.** The sections marked **WAITING** quote routines whose C is not yet in `c/`. They describe the
 > code in prose until it lands: `bank5/enter-room.c`, `bank5/warps-stairs-caves.c`,
 > `bank5/cave-cellar-exits.c`, `bank5/mode3-mode6-init.c` and `bank1/modeb-cave-save-sprites.c`.
