@@ -59,6 +59,8 @@ pub struct Player {
     replay: Replay,
     origin: MachineState,
     inputs: Vec<u8>,
+    /// Controller 2's bytes (empty: the replay presses nothing there).
+    inputs2: Vec<u8>,
     edits: Vec<Edit>,
     /// The frames of the RESET events, in order.
     resets: Vec<u32>,
@@ -73,8 +75,9 @@ pub struct Player {
     load: usize,
     /// The next STATES entry: [`verify`] compares it when the machine is at its point.
     state: usize,
-    /// The controller byte of the last frame run.
+    /// The controller bytes (1 and 2) of the last frame run.
     buttons: u8,
+    buttons2: u8,
     /// The sound of the frames run since [`Player::set_sound`] turned it on, not yet taken.
     sound: Option<Tracks>,
     audio: Vec<f32>,
@@ -154,6 +157,7 @@ impl Player {
             origin: nes.snapshot(),
             nes,
             inputs: replay.inputs(),
+            inputs2: if replay.uses_pad2() { replay.inputs2() } else { Vec::new() },
             edits,
             resets,
             loads,
@@ -165,6 +169,7 @@ impl Player {
             load: 0,
             state: 0,
             buttons: 0,
+            buttons2: 0,
             sound: None,
             audio: Vec::new(),
             mix: Mix::ALL,
@@ -195,6 +200,12 @@ impl Player {
     /// The controller byte of the last frame run (0 before the first).
     pub fn buttons(&self) -> u8 {
         self.buttons
+    }
+
+    /// Controller 2's byte of the last frame run (0 before the first; always 0 when the replay presses nothing
+    /// there, [`Replay::uses_pad2`]).
+    pub fn buttons2(&self) -> u8 {
+        self.buttons2
     }
 
     /// Turns sound on at `rate` samples per second, or off (None).  The sound starts from what the machine's
@@ -338,8 +349,9 @@ impl Player {
             tracks.prepare(&self.nes);
         }
         watch(&self.nes, Watch::Before);
-        self.nes.run_frame(buttons, render);
-        self.buttons = buttons;
+        let buttons2 = self.inputs2.get(self.frame as usize).copied().unwrap_or(0);
+        self.nes.run_frame_pads(buttons, buttons2, render);
+        (self.buttons, self.buttons2) = (buttons, buttons2);
         if let Some(tracks) = &mut self.sound {
             tracks.run(&self.nes, &mut self.audio);
         }
@@ -433,6 +445,7 @@ impl Player {
             load: self.load,
             state: self.state,
             buttons: self.buttons,
+            buttons2: self.buttons2,
         }
     }
 
@@ -443,6 +456,7 @@ impl Player {
         self.edit = mark.edit;
         self.reset = mark.reset;
         self.buttons = mark.buttons;
+        self.buttons2 = mark.buttons2;
         // The cursors as they stood (a LOAD or a state at the mark's frame already passed or still to come).
         self.load = mark.load;
         self.state = mark.state;
@@ -470,6 +484,7 @@ pub struct PlayerMark {
     load: usize,
     state: usize,
     buttons: u8,
+    buttons2: u8,
 }
 
 impl PlayerMark {
