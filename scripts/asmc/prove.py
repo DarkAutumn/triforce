@@ -718,6 +718,16 @@ def main(argv=None):
         gaps += [(n, "instruction", labels.where(pc, bank)) for pc, _ in code if pc not in ran]
         gaps += [(n, "branch", labels.where(pc, bank)) for pc in brs if pc not in both and pc in ran]
     open_gaps = [g for g in gaps if g not in accepted]
+    # Calls the recorder left unswept or swept in part (tf asmc-record's caps), per target, from OUT.cover.json.
+    recorded = json.loads(cases.with_suffix(".cover.json").read_text())
+    unswept = {n: c.get("unswept", {}) for n, c in zip(targets, recorded)}
+    for n, u in unswept.items():
+        stats[n]["unswept"] = u
+    lost = {n: u for n, u in unswept.items() if any(u.values())}
+    if lost:
+        rows.append("\nNot swept, or swept in part (too long, over the sweep budget, random registers, cut short):")
+        rows += [f"  {n:40} long {u['long']}, budget {u['budget']}, random {u['random']}, cut short "
+                 f"{u['cut_short']}" for n, u in lost.items()]
     if gaps:
         rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
         rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]

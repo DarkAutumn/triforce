@@ -4,6 +4,9 @@ Without the ROM: the prover finds the translated routines and the external proto
 C file; the generated prototypes are current (protos.py --check). With the ROM: the C compiles into the harness
 and a C change that alters behaviour fails a recorded case. With the ROM and target/release/tf: a small proof
 of every tier (played, swept, forced) agrees on every case.
+
+A test that depends on which routines are translated runs on a pinned C tree (`pilot`: the live headers and
+the pilot's C files kept in tests/asmc_pilot), never on the live zelda-asm/c/, which grows as slices translate.
 """
 
 import importlib.util
@@ -22,6 +25,7 @@ from .conftest import require_rom
 ROOT = Path(__file__).resolve().parents[1]
 ASMC = ROOT / "scripts/asmc"
 TF = ROOT / "target/release/tf"
+PILOT = Path(__file__).resolve().parent / "asmc_pilot"
 
 
 def load(name):
@@ -32,12 +36,25 @@ def load(name):
     return module
 
 
-def test_the_prover_reads_the_c():
+def pilot(tmp_path):
+    """prove.py on a pinned C tree: the live headers (zelda.h, ram.h, ...) and the pilot's C files as of Dec 8
+    (tests/asmc_pilot: Walker_Move, Goriya_Update, Mode_Update, the controller reads, the transfers, the
+    shooters), so what is translated does not move as the slices translate more."""
     prove = load("prove")
+    cdir = tmp_path / "pilot-c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    shutil.copytree(PILOT, cdir, dirs_exist_ok=True)
+    prove.CDIR = cdir
+    return prove
+
+
+def test_the_prover_reads_the_c(tmp_path):
+    prove = pilot(tmp_path)
     translated, inlined, externals = prove.read_c()
-    assert {"Walker_Move", "Obj_MoveByQSpeed", "Goriya_Update", "Walker_SetInputDirAndTryThrowBoomerang",
-            "Mode_Update", "Input_ReadControllers", "Shooter_ShootIfWanted", "Obj_AddQSpeedToPosFrac",
-            "Transfer_WriteBuf", "Math_AddToInt16At0"} <= set(translated)
+    assert set(translated) == {
+        "Goriya_Update", "Input_ReadControllers", "Input_ReadOneController", "Mode_Update", "Obj_MoveByQSpeed",
+        "Shooter_Shoot", "Shooter_ShootIfWanted", "Shooter_ShootLimited", "Transfer_SendCurBuf", "Transfer_WriteBuf",
+        "Transfer_WriteRecord", "Walker_Move", "Walker_SetInputDirAndTryThrowBoomerang"}
     assert "Shooter_ReturnDidNotShoot" in inlined
     assert "Walker_CheckTileCollision" in externals
     assert prove.params("u8 goriya_index /*X*/, bool carry_in /*C*/, u8 *slot /*Y*/, u8 *y /*Y in-out*/") == [
@@ -60,7 +77,7 @@ def test_a_register_handed_back_unchanged_on_some_path_is_also_an_input():
 
 def test_an_in_out_parameter_starts_at_the_entry_value(tmp_path):
     require_rom()
-    prove = load("prove")
+    prove = pilot(tmp_path)
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
     ps = prove.params("u8 *x /*X in-out*/, u8 *y /*Y in-out*/")
@@ -76,10 +93,9 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     """Dec 7 (AsmC7): Mode5Play_UpdateWorld calls Collision_CheckMonsterVsWeaponsAndLink with a left-over Y. The
     caller does not read Y after the call, so the value does not matter there and is not compared; only the calls
     whose caller reads it after count (the liveness: a register handed back is live before a call only when it is
-    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.) The
-    stub is generated for the routine as an untranslated one whether or not a slice translates it (Dec 8)."""
+    live after it). (Link_DrawBetweenRooms' X, the other example, was an artefact of opaque Item_DrawObject.)"""
     require_rom()
-    prove = load("prove")
+    prove = pilot(tmp_path)
     sites = prove.passthrough_sites()
     assert "Link_DrawBetweenRooms" not in sites
     only, table = sites["Collision_CheckMonsterVsWeaponsAndLink"]
@@ -87,16 +103,14 @@ def test_a_handed_back_input_is_compared_only_where_the_caller_reads_it(tmp_path
     assert only == y and len(table) > 10 and [site for site, live in table.items() if live] == [(4, 0xAB8B)]
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
-    name = "Collision_CheckMonsterVsWeaponsAndLink"
-    proto = externals[name] if name in externals else translated[name][:3]
-    prove.write_generated(tmp_path, labels, {}, {name: proto}, [], sites=sites)
+    prove.write_generated(tmp_path, labels, translated, externals, [], sites=sites)
     stubs = (tmp_path / "stubs.c").read_text()
     assert f"sites_Collision_CheckMonsterVsWeaponsAndLink[] = {{{{0xAB8B, 4, {y}}}}};" in stubs
     assert f", {y}, sites_Collision_CheckMonsterVsWeaponsAndLink, 1, r);" in stubs
 
 
-def test_mutants_swap_comparisons_and_step_numbers():
-    prove = load("prove")
+def test_mutants_swap_comparisons_and_step_numbers(tmp_path):
+    prove = pilot(tmp_path)
     ids = [mid for mid, _ in prove.mutants(prove.CDIR / "bank4/goriya.c")]
     assert any("< -> <=" in mid for mid in ids) and any(">= -> >" in mid for mid in ids)
     assert any("0x51 -> 0x52" in mid for mid in ids)
@@ -190,10 +204,10 @@ def test_code_without_a_label_of_its_own_belongs_to_every_routine_that_reaches_i
     assert ret == [[4, 0x80A3, 0x80A3]], ret
 
 
-def test_a_run_judges_the_inlined_labels_of_its_own_files():
+def test_a_run_judges_the_inlined_labels_of_its_own_files(tmp_path):
     """A run restricted to walker-move.c judges Flute_Wield_Return (written inline there), not other files' shared
     returns (Shooter_ReturnDidNotShoot), which no call of it runs."""
-    prove = load("prove")
+    prove = pilot(tmp_path)
     translated, inlined, _ = prove.read_c()
     assert prove.inlined_in_scope(["Walker_Move"], translated, inlined) == ["Flute_Wield_Return"]
     assert "Shooter_ReturnDidNotShoot" in prove.inlined_in_scope(["Shooter_Shoot"], translated, inlined)
@@ -207,7 +221,7 @@ def test_a_poke_names_its_bytes():
 
 def test_the_c_builds_into_the_harness(tmp_path):
     require_rom()
-    prove = load("prove")
+    prove = pilot(tmp_path)
     build_harness(prove, tmp_path)
     assert (tmp_path / "harness").is_file()
 
@@ -231,13 +245,14 @@ def test_a_small_proof_agrees_and_catches_a_change(tmp_path, monkeypatch):
         pytest.skip("target/release/tf is not built: run triforce job build")
     newer = tf_newer_source()
     assert newer is None, f"tf is older than its sources ({newer}): run triforce job build"
-    prove = load("prove")
+    prove = pilot(tmp_path)
     out = tmp_path / "out"
     assert prove.main(["--only", "walker-move.c", "--cases", "20", "--states", "60", "--sweep", "1",
                        "--forced", "10", "--out", str(out), "--tf", str(TF)]) in (0, 1)
     summary = json.loads((out / "summary.json").read_text())
     moves = summary["Walker_Move"]
     assert moves["mismatch"] == 0 and moves["played"] >= 20 and moves["swept"] > 0 and moves["forced"] > 0
+    assert set(moves["unswept"]) == {"long", "budget", "random", "cut_short"}    # tf's counts, per routine
 
     # The same cases fail a C whose grid cell for Link is off by one.
     cdir = tmp_path / "c"
@@ -307,7 +322,7 @@ def mode_update_case(labels, prg, mode, tier=0, bank=None, absorbed=None, listed
 
 def run_mode_update_cases(tmp_path, cases):
     """The harness's lines for hand-made Mode_Update cases (`mode_update_case`), over a zeroed base."""
-    prove = load("prove")
+    prove = pilot(tmp_path)
     labels = prove.Labels()
     translated, _, externals = prove.read_c()
     prove.write_generated(tmp_path, labels, translated, externals, ["Mode_Update"])
@@ -394,10 +409,10 @@ def test_a_call_returning_into_another_bank_is_outside_the_domain_unless_played(
     assert "Sprite_HideOverLink returns to $8F13 with bank 5 mapped" in lines[0], lines[0]
 
 
-def test_a_file_using_tablejump_records_util_tablejump_as_its_own():
+def test_a_file_using_tablejump_records_util_tablejump_as_its_own(tmp_path):
     """With `TableJump()` the C makes Util_TableJump's scratch writes itself: a run of such a file records
     Util_TableJump as translated (no absorbed stretch, no fold), other runs absorb it."""
-    prove = load("prove")
+    prove = pilot(tmp_path)
     labels = prove.Labels()
     translated, _, _ = prove.read_c()
     absorbed, own = prove.absorbed_and_own(labels, translated, ["Mode_Update"])
