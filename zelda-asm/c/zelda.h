@@ -1529,20 +1529,20 @@ void Walker_SetInputDirAndTryThrowBoomerang(u8 walker_index /*X*/);
 /* ---- bank4/push-block ---- */
 /* asm:PushBlock_Update  bank 4 $81F7. Push block (type $68) update: dispatches on the low 2 bits of its
  * state. */
-void PushBlock_Update(u8 obj_index /*X*/);  /* clobbers X */
+void PushBlock_Update(u8 block_index /*X*/);  /* clobbers X */
 /* asm:PushBlock_State0Idle  bank 4 $8204. Push block state 0: counts the frames Link pushes it and starts it
  * sliding after $10 frames. */
-void PushBlock_State0Idle(u8 obj_index /*X*/);  /* clobbers X */
+void PushBlock_State0Idle(u8 block_index /*X*/);  /* clobbers X */
 /* asm:PushBlock_Draw  bank 4 $8253. Draws the push block as sprites (frame image 0) at the object's X and Y
  * - 1. */
-u8   PushBlock_Draw(u8 x_in /*X*/);  /* returns X */
+u8   PushBlock_Draw(u8 block_index /*X*/);  /* returns X */
 /* asm:PushBlock_ResetPushTimer  bank 4 $825D. Sets the push timer to 0: Link is not pushing on this frame. */
-void PushBlock_ResetPushTimer(u8 x_in /*X*/);
+void PushBlock_ResetPushTimer(u8 block_index /*X*/);
 /* asm:PushBlock_State0Idle_Return  bank 4 $8262. Shared exit of PushBlock_State0Idle. */
 void PushBlock_State0Idle_Return(void);
 /* asm:PushBlock_State1Moving  bank 4 $8263. Push block state 1: slides the block; after $10 pixels turns it
  * back into tiles and flags it. */
-void PushBlock_State1Moving(u8 obj_index /*X*/);  /* clobbers X */
+void PushBlock_State1Moving(u8 block_index /*X*/);  /* clobbers X */
 /* asm:PushBlock_State2Done  bank 4 $8289. Push block state 2: finished, nothing to do. Also the exit of
  * PushBlock_State1Moving. */
 void PushBlock_State2Done(void);
@@ -1562,31 +1562,31 @@ u8   Sprite_DrawObjMirroredOverLink(u8 frame_image /*A*/, u8 obj_index /*X*/);  
 /* ---- bank4/monster-shots-fireballs ---- */
 /* asm:Fireball_Shoot  bank 4 $82AF. Creates a fireball object of the given type 4 pixels right of the
  * shooter. */
-void Fireball_Shoot(u8 object_type /*A*/, u8 *shooter_index /*X in-out*/, u8 *new_index /*Y*/);
+void Fireball_Shoot(u8 fireball_type /*A*/, u8 *shooter_index /*X in-out*/, u8 *new_index /*Y*/);
 /* asm:MonsterShot_Update  bank 4 $82D7. Updates a straight-flying monster shot: types $53, $54, $57, $58,
  * $59 and $5A. */
-void MonsterShot_Update(u8 obj_index /*X*/);  /* clobbers X */
+void MonsterShot_Update(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:MonsterShot_Draw  bank 4 $8305. Draws a monster shot according to its type; also the draw step of
  * fireballs and bouncing shots. */
-void MonsterShot_Draw(u8 x_in /*X*/);  /* clobbers X */
+void MonsterShot_Draw(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:MonsterShot_Destroy  bank 4 $833B. Destroys a monster shot; MonsterShotCount is decremented unless it
  * is a fireball ($55, $56). */
-void MonsterShot_Destroy(u8 obj_index /*X*/);
+void MonsterShot_Destroy(u8 shot_index /*X*/);
 /* asm:MonsterShot_DestroyCounted  bank 4 $8346. Destroys a counted shot (also monster arrows and
  * boomerangs): decrements MonsterShotCount first. */
-void MonsterShot_DestroyCounted(u8 x_in /*X*/);
+void MonsterShot_DestroyCounted(u8 shot_index /*X*/);
 /* asm:MonsterShot_Bounce  bank 4 $834C. Moves a shot that Link's shield blocked: 2 pixels per frame the way
  * Link faced, for $10 frames. */
-void MonsterShot_Bounce(u8 obj_index /*X*/);  /* clobbers X */
+void MonsterShot_Bounce(u8 shot_index /*X*/);  /* clobbers X */
 /* asm:MonsterShot_CheckLinkCollision  bank 4 $8371. Tests a shot against Link and starts its bounce (state
  * $30) when it touched him. */
 void MonsterShot_CheckLinkCollision(u8 shot_index /*X*/);
 /* asm:Fireball_Update  bank 4 $8399. Updates a fireball (types $55, $56): aims at Link once, holds still,
  * then flies straight. */
-void Fireball_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Fireball_Update(u8 fireball_index /*X*/);  /* clobbers X */
 /* asm:Fireball_MoveOneAxis  bank 4 $8407. Moves a fireball along one axis with that axis's own q-speed and
  * position fraction. */
-u8   Fireball_MoveOneAxis(u8 a_in /*A*/, u8 obj_index /*X*/, u8 position_fraction /*Y*/);
+u8   Fireball_MoveOneAxis(u8 qspeed /*A*/, u8 fireball_index /*X*/, u8 position_fraction /*Y*/);
 
 #define MonsterShot_BounceStepsX (&MEM[0x82D1])  /* asm:MonsterShot_BounceStepsX  bank 4 $82D1; TABLE: X step per frame of a bouncing shot; index = reverse direction index of Link's facing */
 #define MonsterShot_BounceStepsY (&MEM[0x82D3])  /* asm:MonsterShot_BounceStepsY  bank 4 $82D3; TABLE: Y step per frame of a bouncing shot; same index; value = signed pixels. */
@@ -1626,34 +1626,34 @@ void Flyer_SetStateAndTurns(u8 x_in /*X*/, u8 y_in /*Y*/);
 /* ---- bank4/zol-gel ---- */
 /* asm:Zol_Update  bank 4 $84CB. Updates a Zol (type $13): runs its state, tests collisions (state 0 only)
  * and draws it. */
-void Zol_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Zol_Update(u8 zol_index /*X*/);  /* clobbers X */
 /* asm:Zol_UpdateState  bank 4 $84E1. Runs the Zol's state handler: 0 wander, 1 slide after a hit, 2 split. */
-u8   Zol_UpdateState(u8 obj_index /*X*/);  /* returns X */
+u8   Zol_UpdateState(u8 zol_index /*X*/);  /* returns X */
 /* asm:Zol_State0Wander  bank 4 $84EC. Zol state 0: walks with pauses at q-speed $18 (0.375 px/frame). */
-u8   Zol_State0Wander(u8 x_in /*X*/);  /* returns X */
+u8   Zol_State0Wander(u8 zol_index /*X*/);  /* returns X */
 /* asm:Zol_State1Slide  bank 4 $84F1. Zol state 1: slides straight at q-speed $FF until a tile or the room
  * boundary blocks it. */
-void Zol_State1Slide(u8 obj_index /*X*/);
+void Zol_State1Slide(u8 zol_index /*X*/);
 /* asm:Zol_State2Split  bank 4 $84F9. Zol state 2: destroys the Zol and creates two child Gels facing
  * opposite ways. */
-void Zol_State2Split(u8 obj_index /*X*/);
+void Zol_State2Split(u8 zol_index /*X*/);
 /* asm:Zol_CreateChildGel  bank 4 $8519. Creates one child Gel (type $14) at the Zol's position, in state 0. */
-u8   Zol_CreateChildGel(u8 zol_index /*X*/);  /* returns Y */
+u8   Zol_CreateChildGel(u8 zol_index /*X*/);  /* returns Y: gel_index */
 /* asm:Zol_CheckCollisions  bank 4 $852C. Tests a wandering Zol against Link and his weapons and starts the
  * split when it was hit. */
-u8   Zol_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Zol_CheckCollisions(u8 zol_index /*X*/);  /* returns X */
 /* asm:Gel_Init  bank 4 $8561. Initializes a Gel placed by the room (type $15): state 2 (wander), then the
  * walker init. */
-void Gel_Init(u8 obj_index /*X*/);
+void Gel_Init(u8 gel_index /*X*/);
 /* asm:Gel_Update  bank 4 $8568. Updates a Gel (types $14, $15): moves, tests collisions in every state, and
  * draws it. */
-void Gel_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Gel_Update(u8 gel_index /*X*/);  /* clobbers X */
 /* asm:Gel_Move  bank 4 $858F. Moves a Gel by state: 0 set up the dash, 1 dash away from the split, 2 wander
  * with pauses. */
-u8   Gel_Move(u8 obj_index /*X*/);  /* returns X */
+u8   Gel_Move(u8 gel_index /*X*/);  /* returns X */
 /* asm:Zol_WalkAndPause  bank 4 $85C8. Walks a Zol or Gel one grid square at a time as a wanderer, with a
  * random pause at each square. */
-u8   Zol_WalkAndPause(u8 a_in /*A*/, u8 obj_index /*X*/);  /* returns X */
+u8   Zol_WalkAndPause(u8 qspeed /*A*/, u8 walker_index /*X*/);  /* returns X */
 /* asm:Gel_MoveSplitting  bank 4 $85FE. Moves a struck Zol or a new child Gel straight ahead at q-speed $FF
  * (about 4 px/frame). */
 bool Gel_MoveSplitting(u8 obj_index /*X*/);
@@ -1711,23 +1711,23 @@ void PondFairy_Init(u8 obj_index /*X*/);
 void PondFairy_Init_Return(void);
 /* asm:Zora_Update  bank 4 $8798. Updates the Zora: runs the burrower state cycle, shoots one fireball per
  * surfacing, removes it on dive. */
-void Zora_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Zora_Update(u8 zora_index /*X*/);  /* clobbers X */
 
 #define Tektite_StartDirs (&MEM[0x8733])  /* asm:Tektite_StartDirs  bank 4 $8733; TABLE: starting directions of a Tektite or Boulder; index = Random+1,X AND 3; value = direction bits. */
 
 /* ---- bank4/moblin-lynel-shooting ---- */
 /* asm:Moblin_Update  bank 4 $87BF. Updates a Moblin (types $03, $04): wanders toward Link with turn rate $A0
  * and shoots arrows. */
-void Moblin_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Moblin_Update(u8 moblin_index /*X*/);  /* clobbers X */
 /* asm:Lynel_Update  bank 4 $87CC. Updates a Lynel (types $01, $02): moves and aims with the Goriya routine
  * and shoots sword shots. */
-void Lynel_Update(u8 obj_index /*X*/);
+void Lynel_Update(u8 lynel_index /*X*/);
 /* asm:Shooter_RunShootTimer  bank 4 $87D3. Runs a walking shooter's shoot timer: stop for $30 frames, fire
  * at $10, and set its q-speed. */
-void Shooter_RunShootTimer(u8 a_in /*A*/, u8 obj_index /*X*/, u8 shot_object_type /*Y*/);
+void Shooter_RunShootTimer(u8 walk_qspeed /*A*/, u8 shooter_index /*X*/, u8 shot_type /*Y*/);
 /* asm:Shooter_ShootAndSetTimer  bank 4 $8832. Shoots through Shooter_ShootIfWanted and, on success, sets the
  * shooter's object timer to $80. */
-bool Shooter_ShootAndSetTimer(u8 shot_object_type /*A*/, u8 shooter_index /*X*/);
+bool Shooter_ShootAndSetTimer(u8 shot_type /*A*/, u8 shooter_index /*X*/);
 /* asm:Shooter_ShootAndSetTimer_Return  bank 4 $883E. Shared RTS of Shooter_ShootAndSetTimer and
  * MonsterArrow_Update. */
 void Shooter_ShootAndSetTimer_Return(void);
@@ -1738,27 +1738,27 @@ void MonsterArrow_Update(u8 arrow_index /*X*/);  /* clobbers X */
 /* ---- bank4/tektite-boulder ---- */
 /* asm:Boulder_UpdateSpawner  bank 4 $8886. Updates the boulder spawner (type $1F): makes a new Boulder
  * whenever its timer runs out. */
-void Boulder_UpdateSpawner(u8 x_in /*X*/);  /* clobbers X */
+void Boulder_UpdateSpawner(u8 spawner_index /*X*/);  /* clobbers X */
 /* asm:Jumper_Update  bank 4 $88F8. Updates a Tektite (types $0D, $0E) or a Boulder (type $20): wait on the
  * ground, then jump. */
-void Jumper_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Jumper_Update(u8 jumper_index /*X*/);  /* clobbers X */
 /* asm:Jumper_AnimateAndCheckCollisions  bank 4 $89CB. Draws a Tektite or a Boulder and checks its
  * collisions; destroys a Boulder at the bottom of the screen. */
-void Jumper_AnimateAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
+void Jumper_AnimateAndCheckCollisions(u8 jumper_index /*X*/);  /* clobbers X */
 /* asm:Jumper_GetKind  bank 4 $8A03. Gets the kind of jumper an object is, which indexes the jumper tables. */
-u8   Jumper_GetKind(u8 obj_index /*X*/);  /* returns Y */
+u8   Jumper_GetKind(u8 jumper_index /*X*/);  /* returns Y: kind */
 /* asm:Jumper_GetKind_Return  bank 4 $8A10. Shared exit of Jumper_AnimateAndCheckCollisions and
  * Jumper_GetKind. */
 void Jumper_GetKind_Return(void);
 /* asm:Jumper_PointBoulderDownward  bank 4 $8A11. Makes a Boulder (type $20) point down: keeps the horizontal
  * bits of ObjDir and sets down (4). */
-void Jumper_PointBoulderDownward(u8 obj_index /*X*/);
+void Jumper_PointBoulderDownward(u8 jumper_index /*X*/);
 /* asm:Jumper_MoveY  bank 4 $8A21. Moves a jumper vertically by its speed, then adds gravity to the speed and
  * caps the falling speed. */
-void Jumper_MoveY(u8 acceleration /*A*/, u8 obj_index /*X*/, u8 speed_cap /*Y*/, bool carry_in /*C*/);
+void Jumper_MoveY(u8 acceleration /*A*/, u8 jumper_index /*X*/, u8 speed_cap /*Y*/, bool carry_in /*C*/);
 /* asm:Jumper_ResetSpeedFracY  bank 4 $8A4D. Clears a jumper's vertical speed fraction; also the tail of
  * Jumper_MoveY. */
-void Jumper_ResetSpeedFracY(u8 x_in /*X*/);
+void Jumper_ResetSpeedFracY(u8 jumper_index /*X*/);
 /* asm:Jumper_MoveY_Return  bank 4 $8A52. Shared exit of Jumper_MoveY. */
 void Jumper_MoveY_Return(void);
 
@@ -1797,7 +1797,7 @@ u8   Leever_AnimateRedAndCheckCollisions(u8 x_in /*X*/);  /* returns X */
 /* ---- bank4/octorok ---- */
 /* asm:Octorok_Update  bank 4 $8BFF. Updates an Octorok: walks and turns toward Link, tries to spit a rock,
  * animates, draws, checks hits. */
-void Octorok_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Octorok_Update(u8 octorok_index /*X*/);  /* clobbers X */
 /* asm:Obj_DrawMirroredAndCheckCollisions  bank 4 $8C65. Draws the object mirrored, then checks it against
  * Link's weapons and Link (shared tail). */
 void Obj_DrawMirroredAndCheckCollisions(u8 frame_image /*A*/, u8 obj_index /*X*/);  /* clobbers X */
@@ -1831,10 +1831,10 @@ void Armos_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
 /* ---- bank4/pond-fairy ---- */
 /* asm:PondFairy_Update  bank 4 $8D90. Updates the pond fairy ($2F): draws it; starts the heart refill when
  * Link stands at the pond's edge. */
-void PondFairy_Update(u8 obj_index /*X*/);  /* clobbers X */
+void PondFairy_Update(u8 fairy_index /*X*/);  /* clobbers X */
 /* asm:PondFairy_UpdateStates1To3  bank 4 $8DB0. Pond fairy states 1-3 (A = state): waits for the refill,
  * then $50 frames, then releases Link. */
-void PondFairy_UpdateStates1To3(u8 a_in /*A*/);  /* clobbers X */
+void PondFairy_UpdateStates1To3(u8 state /*A*/);  /* clobbers X */
 /* asm:PondFairy_MoveHearts  bank 4 $8DEA. Starts, moves and draws the eight hearts that orbit the pond while
  * the fairy heals Link. */
 void PondFairy_MoveHearts(void);  /* clobbers X */
@@ -1844,27 +1844,27 @@ void PondFairy_MoveHearts(void);  /* clobbers X */
 /* ---- bank4/rock-wall-tree-secrets ---- */
 /* asm:Rock_Update  bank 4 $8E44. Updates a pushable rock ($62) or gravestone ($65): waits for Link's push,
  * slides, reveals stairs. */
-void Rock_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Rock_Update(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealTileObj  bank 4 $8EE0. Puts a secret's tiles at the tile object's position, removes the
  * object and plays the secret tune. */
-void Secret_RevealTileObj(u8 a_in /*A*/, u8 obj_index /*X*/);  /* clobbers X */
+void Secret_RevealTileObj(u8 first_tile /*A*/, u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:RockWall_Update  bank 4 $8EEB. Updates a bombable rock wall ($63): opens a cave mouth when a bomb
  * blast touches it. */
-void RockWall_Update(u8 obj_index /*X*/);  /* clobbers X */
+void RockWall_Update(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Tree_Update  bank 4 $8F0E. Updates a burnable tree ($64): turns into stairs when one of Link's fires
  * burns out on it. */
-void Tree_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Tree_Update(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealAndFlagStairsObj  bank 4 $8F32. Reveals stairs (tile $70) at the tile object's position
  * and flags the room's secret found. */
-void Secret_RevealAndFlagStairsObj(u8 x_in /*X*/);  /* clobbers X */
+void Secret_RevealAndFlagStairsObj(u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealAndFlagTileObj  bank 4 $8F34. Second entry: reveals the square starting with tile A, then
  * sets room flag $80 (secret found). */
-void Secret_RevealAndFlagTileObj(u8 a_in /*A*/, u8 x_in /*X*/);  /* clobbers X */
+void Secret_RevealAndFlagTileObj(u8 first_tile /*A*/, u8 tile_obj_index /*X*/);  /* clobbers X */
 /* asm:Secret_RevealAndFlag_Return  bank 4 $8F3E. Shared exit of Tree_Update and the reveal routines above. */
 void Secret_RevealAndFlag_Return(void);
 /* asm:Collision_CheckTileObjWeapon  bank 4 $8F3F. Tests whether a weapon object (bomb or fire) touches a
  * tile object. */
-bool Collision_CheckTileObjWeapon(u8 tile_index /*X*/, u8 weapon_index /*Y*/);  /* returns Z */
+bool Collision_CheckTileObjWeapon(u8 tile_obj_index /*X*/, u8 weapon_index /*Y*/);  /* returns Z */
 /* asm:Secret_IsForOtherQuest  bank 4 $8F5A. Tests whether the room's secret belongs to the quest that is not
  * being played. */
 bool Secret_IsForOtherQuest(void);
@@ -1910,22 +1910,22 @@ bool Sfx_PlaySecretFoundTune(void);  /* returns Z */
 /* ---- bank4/wallmaster ---- */
 /* asm:Wallmaster_Update  bank 4 $90E4. Updates a Wallmaster (type $27): in state 0 waits for Link to touch a
  * wall, then starts a trip. */
-void Wallmaster_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Wallmaster_Update(u8 wallmaster_index /*X*/);  /* clobbers X */
 /* asm:Wallmaster_State1Trip  bank 4 $917D. Wallmaster state 1: makes the 7-square trip, grabs Link on touch,
  * and at its end takes him away. */
-void Wallmaster_State1Trip(u8 obj_index /*X*/);  /* clobbers X */
+void Wallmaster_State1Trip(u8 wallmaster_index /*X*/);  /* clobbers X */
 /* asm:Wallmaster_PrepareToDraw  bank 4 $9242. Steps the Wallmaster's animation (8 frames per image) and sets
  * its position and attributes. */
-void Wallmaster_PrepareToDraw(u8 obj_index /*X*/);
+void Wallmaster_PrepareToDraw(u8 wallmaster_index /*X*/);
 /* asm:Wallmaster_CalcStartPosition  bank 4 $9262. Picks the Wallmaster's trip (first step index) and where
  * along the wall it starts. */
-u8   Wallmaster_CalcStartPosition(u8 base_step /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);  /* returns Y */
+u8   Wallmaster_CalcStartPosition(u8 base_step /*A*/, u8 wallmaster_index /*X*/, u8 near_wall_major /*Y*/);  /* returns Y: wall */
 /* asm:Wallmaster_PutSpritesBehindBgIfNeeded  bank 4 $929E. Puts each of the Wallmaster's two sprites behind
  * the background if it is near a screen side. */
 void Wallmaster_PutSpritesBehindBgIfNeeded(void);  /* clobbers X */
 /* asm:Wallmaster_PutSpriteBehindBgIfNeeded  bank 4 $92A5. Sets a sprite's behind-background bit if its X or
  * X + 8 is below $18 or at least $E9. */
-void Wallmaster_PutSpriteBehindBgIfNeeded(u8 y_in /*Y*/);  /* clobbers X */
+void Wallmaster_PutSpriteBehindBgIfNeeded(u8 record /*Y*/);  /* clobbers X */
 
 #define Wallmaster_StepsLeft (&MEM[0x90A0])  /* asm:Wallmaster_StepsLeft  bank 4 $90A0; TABLE: Wallmaster steps from the left wall; index = step; value = attributes (high), direction (low). */
 #define Wallmaster_StepsRight (&MEM[0x90B0])  /* asm:Wallmaster_StepsRight  bank 4 $90B0; TABLE: Wallmaster steps from the right wall; index = step - $10; value as above. */
@@ -1937,15 +1937,15 @@ void Wallmaster_PutSpriteBehindBgIfNeeded(u8 y_in /*Y*/);  /* clobbers X */
 /* ---- bank4/rope ---- */
 /* asm:Rope_Init  bank 4 $92C2. Initializes a Rope (type $28): HP $10 in Q1 or $40 in Q2, then the common
  * walker init. */
-void Rope_Init(u8 obj_index /*X*/);
+void Rope_Init(u8 rope_index /*X*/);
 /* asm:Rope_Update  bank 4 $92D6. Updates a Rope: walks at 0.5 px/frame, turns at random, rushes at 1.5
  * px/frame when Link lines up. */
-void Rope_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Rope_Update(u8 rope_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/stalfos ---- */
 /* asm:Stalfos_Update  bank 4 $9377. Updates a Stalfos: wanders, checks collisions, draws; in Q2 also runs
  * its sword-shot timer. */
-void Stalfos_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Stalfos_Update(u8 stalfos_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/moldorm-init ---- */
 /* asm:Moldorm_Init  bank 4 $93E2. Creates the ten Moldorm segments (two worms of five) in object slots
@@ -1969,26 +1969,26 @@ void Dodongo_Init(u8 obj_index /*X*/);
 /* ---- bank4/moldorm ---- */
 /* asm:Moldorm_Update  bank 4 $9498. Updates one Moldorm segment: move, draw, collide; on death hands the
  * death to the worm's tail. */
-void Moldorm_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Moldorm_Update(u8 segment_index /*X*/);  /* clobbers X */
 /* asm:Moldorm_ControlFlight  bank 4 $9502. Runs the flight routine for the segment's flying state (0-2
  * chase, 3 wander). */
-void Moldorm_ControlFlight(u8 obj_index /*X*/);
+void Moldorm_ControlFlight(u8 segment_index /*X*/);
 /* asm:Moldorm_Chase  bank 4 $9510. Flying states 0-2 of a Moldorm head: turn toward the chase target every
  * $10 frames. */
-void Moldorm_Chase(u8 obj_index /*X*/);
+void Moldorm_Chase(u8 segment_index /*X*/);
 /* asm:Moldorm_ChangeFlyingState  bank 4 $951F. Timer = 0, so the flying state has ended: picks a new state
  * and rearms the timer to $10 frames. */
-void Moldorm_ChangeFlyingState(u8 x_in /*X*/);
+void Moldorm_ChangeFlyingState(u8 head_index /*X*/);
 /* asm:Moldorm_Wander  bank 4 $952B. Flying state 3 of a Moldorm head: turn at random every $10 frames. */
-void Moldorm_Wander(u8 obj_index /*X*/);
+void Moldorm_Wander(u8 segment_index /*X*/);
 /* asm:Moldorm_PropagateDirs  bank 4 $953A. Once per $10 frames (head's timer = $10): each segment takes the
  * direction of the one ahead. */
-void Moldorm_PropagateDirs(u8 x_in /*X*/);
+void Moldorm_PropagateDirs(u8 head_index /*X*/);
 /* asm:Moldorm_PropagateDirs_Return  bank 4 $956B. Shared exit of the Moldorm flight routines above. */
 void Moldorm_PropagateDirs_Return(void);
 /* asm:Moldorm_DecideFlightState  bank 4 $956C. Picks a Moldorm head's next flying state: 2 (chase) if
  * Random,X >= $40, else 3 (wander); 8 turns. */
-void Moldorm_DecideFlightState(u8 obj_index /*X*/);
+void Moldorm_DecideFlightState(u8 head_index /*X*/);
 
 #define Moldorm_ControlFlight_JumpTable (&MEM[0x9508])  /* asm:Moldorm_ControlFlight_JumpTable  bank 4 $9508; TABLE: Moldorm flight routines; index = Flyer_ObjFlyingState; value = routine address. */
 
@@ -2157,22 +2157,22 @@ void Darknut_Update(u8 obj_index /*X*/);  /* clobbers X */
 /* ---- bank4/pols-voice ---- */
 /* asm:PolsVoice_Update  bank 4 $9BA2. Updates a Pols Voice: walks or jumps on even frames, turns at walls,
  * draws it and checks collisions. */
-void PolsVoice_Update(u8 obj_index /*X*/);  /* clobbers X */
+void PolsVoice_Update(u8 pols_index /*X*/);  /* clobbers X */
 /* asm:PolsVoice_DrawAndCheckCollisions  bank 4 $9C26. Shared tail of PolsVoice_Update: animates and draws
  * the Pols Voice, sets its mask, checks collisions. */
-void PolsVoice_DrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void PolsVoice_DrawAndCheckCollisions(u8 pols_index /*X*/);  /* clobbers X */
 /* asm:PolsVoice_State1Jumping  bank 4 $9C3A. Moves a jumping Pols Voice vertically and, when it lands, picks
  * its next direction and walk distance. */
-void PolsVoice_State1Jumping(u8 obj_index /*X*/);
+void PolsVoice_State1Jumping(u8 pols_index /*X*/);
 /* asm:PolsVoice_IsSquareWalkable  bank 4 $9C8F. Tests the tiles under a Pols Voice at two points; C set if
  * either one is unwalkable. */
-bool PolsVoice_IsSquareWalkable(u8 obj_index /*X*/);
+bool PolsVoice_IsSquareWalkable(u8 pols_index /*X*/);
 /* asm:PolsVoice_GetCollidingTile  bank 4 $9CAE. Reads the tile at (ObjX, ObjY+$0B) and compares it with the
  * first unwalkable tile. */
-bool PolsVoice_GetCollidingTile(u8 obj_index /*X*/);
+bool PolsVoice_GetCollidingTile(u8 pols_index /*X*/);
 /* asm:PolsVoice_MoveX  bank 4 $9CBD. Adds the X step for the Pols Voice's facing direction to its X
  * coordinate. */
-u8   PolsVoice_MoveX(u8 obj_index /*X*/);  /* returns Y */
+u8   PolsVoice_MoveX(u8 pols_index /*X*/);  /* returns Y: dir_index */
 
 #define PolsVoice_WalkSpeedsX (&MEM[0x9B7A])  /* asm:PolsVoice_WalkSpeedsX  bank 4 $9B7A; TABLE: Pols Voice X step; index = ObjDir - 1 (0-9); value = signed pixels per moving frame. */
 #define PolsVoice_WalkSpeedsY (&MEM[0x9B84])  /* asm:PolsVoice_WalkSpeedsY  bank 4 $9B84; TABLE: Pols Voice Y step while walking (state 0); index = ObjDir - 1 (0-9); value = signed pixels per */
@@ -2188,18 +2188,18 @@ void LikeLike_Update(u8 obj_index /*X*/);  /* clobbers X */
 /* ---- bank4/vire ---- */
 /* asm:Vire_Update  bank 4 $9D57. Updates a Vire: runs its state, then checks collisions and draws it, or
  * splits it into two red Keese. */
-void Vire_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Vire_Update(u8 vire_index /*X*/);  /* clobbers X */
 /* asm:Vire_UpdateState  bank 4 $9D82. Runs the handler for the Vire's state (0 wander and hop, 1 fly away
  * after a hit). */
-u8   Vire_UpdateState(u8 obj_index /*X*/);  /* returns X */
+u8   Vire_UpdateState(u8 vire_index /*X*/);  /* returns X */
 /* asm:Vire_State0Wander  bank 4 $9D9B. Vire state 0: wanders toward Link (turn rate $80) and hops while
  * facing left or right. */
-u8   Vire_State0Wander(u8 obj_index /*X*/);  /* returns X */
+u8   Vire_State0Wander(u8 vire_index /*X*/);  /* returns X */
 /* asm:Vire_CheckCollisions  bank 4 $9DBD. Checks a wandering Vire's collisions and starts the split if it
  * was hit and survived. */
-u8   Vire_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Vire_CheckCollisions(u8 vire_index /*X*/);  /* returns X */
 /* asm:Vire_Draw  bank 4 $9DD1. Animates and draws a Vire: frame images 0-1 normally, 2-3 when it faces up. */
-void Vire_Draw(u8 obj_index /*X*/);  /* clobbers X */
+void Vire_Draw(u8 vire_index /*X*/);  /* clobbers X */
 
 #define Vire_UpdateState_JumpTable (&MEM[0x9D87])  /* asm:Vire_UpdateState_JumpTable  bank 4 $9D87; TABLE: Vire state handlers; index = ObjState,X (0-1); value = routine address. State 2 is never */
 #define Vire_HopYOffsets (&MEM[0x9D8B])  /* asm:Vire_HopYOffsets  bank 4 $9D8B; TABLE: Vire hop; index = abs(ObjGridOffset,X) (0-$F); value = signed pixels added to Y on each frame */
@@ -2207,97 +2207,97 @@ void Vire_Draw(u8 obj_index /*X*/);  /* clobbers X */
 /* ---- bank4/wizzrobe ---- */
 /* asm:Wizzrobe_Blue_Update  bank 4 $9DE3. Updates a Blue Wizzrobe (type $23): walk or teleport, try to
  * shoot, then draw and check collisions. */
-void Wizzrobe_Blue_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Blue_Update(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_DrawAndCheckCollisionsIntermittently  bank 4 $9DEE. Draws and checks collisions only on
  * frames where ObjRemDistance,X is even (flicker while fading). */
-void Wizzrobe_DrawAndCheckCollisionsIntermittently(u8 x_in /*X*/);  /* clobbers X */
+void Wizzrobe_DrawAndCheckCollisionsIntermittently(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_JumpToDrawAndCheckCollisions  bank 4 $9DF4. Jumps to Wizzrobe_DrawAndCheckCollisions (out of
  * branch range from above); also the clock path. */
-void Wizzrobe_JumpToDrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Wizzrobe_JumpToDrawAndCheckCollisions(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_Blue_WalkOrTeleport  bank 4 $9DF7. Runs one frame of the Blue Wizzrobe's walk, pause or
  * teleport, chosen by ObjTimer and ObjRemDistance. */
-void Wizzrobe_Blue_WalkOrTeleport(u8 obj_index /*X*/);
+void Wizzrobe_Blue_WalkOrTeleport(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_WalkOrTeleport_Return  bank 4 $9E17. Shared exit of the routines above. */
 void Wizzrobe_Blue_WalkOrTeleport_Return(void);
 /* asm:Wizzrobe_Blue_WalkEveryOtherFrame  bank 4 $9E18. Walking step: on even frames count a step, turn if
  * due and move; on odd frames only test the turn. */
-void Wizzrobe_Blue_WalkEveryOtherFrame(u8 x_in /*X*/);
+void Wizzrobe_Blue_WalkEveryOtherFrame(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile  bank 4 $9E1D. Counts a step, turns toward Link if due,
  * moves 1 pixel and handles the tile ahead. */
-void Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile(u8 obj_index /*X*/);
+void Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_MoveAndCheckTile  bank 4 $9E20. Moves 1 pixel in ObjDir, then reverses at a wall or
  * starts a teleport through a block or water tile. */
-void Wizzrobe_Blue_MoveAndCheckTile(u8 obj_index /*X*/);
+void Wizzrobe_Blue_MoveAndCheckTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded  bank 4 $9E58. Adds 1 to the Blue Wizzrobe's
  * turn counter, then turns toward Link if the counter's low 6 bits are 0. */
-void Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded(u8 obj_index /*X*/);
+void Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TurnTowardLinkIfNeeded  bank 4 $9E5B. Turns toward Link when the turn counter is a
  * multiple of $40; otherwise returns. */
-void Wizzrobe_Blue_TurnTowardLinkIfNeeded(u8 x_in /*X*/);
+void Wizzrobe_Blue_TurnTowardLinkIfNeeded(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TurnTowardLink  bank 4 $9E62. Faces the Blue Wizzrobe toward Link on one axis and, if
  * the direction changed, aligns it to a square. */
-void Wizzrobe_Blue_TurnTowardLink(u8 obj_index /*X*/);
+void Wizzrobe_Blue_TurnTowardLink(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_Move  bank 4 $9E9D. Moves the object 1 pixel in its 8-way direction ObjDir (no fraction,
  * no collision test). */
-void Wizzrobe_Blue_Move(u8 obj_index /*X*/);
+void Wizzrobe_Blue_Move(u8 mover_index /*X*/);
 /* asm:Wizzrobe_Blue_Move_Return  bank 4 $9EAF. Shared exit of Wizzrobe_Blue_Move and the turn routines
  * above. */
 void Wizzrobe_Blue_Move_Return(void);
 /* asm:Wizzrobe_Blue_ChooseTeleportTarget  bank 4 $9EBC. Picks a random diagonal spot 2 squares away;
  * teleports there if its tile is walkable, else walks on. */
-void Wizzrobe_Blue_ChooseTeleportTarget(u8 obj_index /*X*/);
+void Wizzrobe_Blue_ChooseTeleportTarget(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_BeginTeleporting  bank 4 $9EEB. Starts a Blue Wizzrobe teleport of $20 pixels in the
  * current ObjDir and aligns it to a square. */
-void Wizzrobe_Blue_BeginTeleporting(u8 obj_index /*X*/);
+void Wizzrobe_Blue_BeginTeleporting(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer  bank 4 $9EFC. Starts a walking phase: ObjTimer
  * = Random,X OR $70, then aligns to the nearest square. */
-void Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer(u8 x_in /*X*/);
+void Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_AlignWithNearestSquare  bank 4 $9F02. Snaps the object to the nearest 16-pixel square: X
  * to a multiple of $10, Y to a multiple of $10 minus 3. */
-void Wizzrobe_Blue_AlignWithNearestSquare(u8 obj_index /*X*/);
+void Wizzrobe_Blue_AlignWithNearestSquare(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_SetYAlignedToSquare  bank 4 $9F10. Second entry: A = a Y coordinate; stores (A AND $F0) - 3
  * in ObjY,X and returns it in A. */
-u8   Wizzrobe_SetYAlignedToSquare(u8 a_in /*A*/, u8 x_in /*X*/);
+u8   Wizzrobe_SetYAlignedToSquare(u8 y /*A*/, u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_GetCollidableTile  bank 4 $9F2C. Tests the tile in front of a Wizzrobe (or Ganon) for its
  * facing direction ObjDir. */
-bool Wizzrobe_GetCollidableTile(u8 obj_index /*X*/);
+bool Wizzrobe_GetCollidableTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_GetCollidableTileForDir  bank 4 $9F2E. Tests the tile at the object's position plus the test
  * offset of an 8-way direction. */
-bool Wizzrobe_GetCollidableTileForDir(u8 obj_index /*X*/, u8 direction_value /*Y*/);
+bool Wizzrobe_GetCollidableTileForDir(u8 wizzrobe_index /*X*/, u8 dir /*Y*/);
 /* asm:Wizzrobe_GetBaseCollidableTile  bank 4 $9F4B. Reads the tile at (ObjX, ObjY + $0B) and compares it
  * with the room's first unwalkable tile. */
-bool Wizzrobe_GetBaseCollidableTile(u8 obj_index /*X*/);
+bool Wizzrobe_GetBaseCollidableTile(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TryShooting  bank 4 $9F58. Lets a Blue Wizzrobe shoot magic shot $58 when it faces Link
  * along its row or column. */
-void Wizzrobe_Blue_TryShooting(u8 obj_index /*X*/);
+void Wizzrobe_Blue_TryShooting(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_Blue_TryShooting_Return  bank 4 $9F7E. Shared exit of the shooting routines. */
 void Wizzrobe_Blue_TryShooting_Return(void);
 /* asm:Wizzrobe_Blue_TryShooting_CheckColumn  bank 4 $9F7F. Column half of Wizzrobe_Blue_TryShooting: shoots
  * if Link is in the monster's column and it faces him. */
-void Wizzrobe_Blue_TryShooting_CheckColumn(u8 x_in /*X*/);
+void Wizzrobe_Blue_TryShooting_CheckColumn(u8 wizzrobe_index /*X*/);
 /* asm:Wizzrobe_ShootMagicShot58  bank 4 $9F98. Shoots the Blue Wizzrobe's magic shot (object type $58). */
 void Wizzrobe_ShootMagicShot58(void);
 /* asm:Wizzrobe_ShootMagicShot  bank 4 $9F9A. Shoots a magic shot of the given object type from the monster,
  * with the magic sound. */
-void Wizzrobe_ShootMagicShot(u8 shot_object_type /*A*/);
+void Wizzrobe_ShootMagicShot(u8 shot_type /*A*/);
 /* asm:Wizzrobe_Red_Update  bank 4 $9FA9. Updates a Red Wizzrobe (type $24): counts ObjState down and runs
  * the handler for its top two bits. */
-void Wizzrobe_Red_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Red_Update(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_Red_State1FadeOut  bank 4 $9FED. Red Wizzrobe state group 1 ($7F-$40), fading out: flickers
  * for 16 frames. */
-void Wizzrobe_Red_State1FadeOut(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Red_State1FadeOut(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_Red_State3Appear  bank 4 $9FFD. Red Wizzrobe state group 3 ($FF-$C0): at $FF picks where to
  * appear; $FE-$C0 fades in (63 frames). */
-void Wizzrobe_Red_State3Appear(u8 obj_index /*X*/, bool carry_in /*C*/);  /* clobbers X */
+void Wizzrobe_Red_State3Appear(u8 wizzrobe_index /*X*/, bool carry_in /*C*/);  /* clobbers X */
 /* asm:Wizzrobe_Red_State0Hidden  bank 4 $A034. Red Wizzrobe state group 0 ($3F-$00), hidden: does nothing
  * (not drawn, no collisions) for 64 frames. */
 void Wizzrobe_Red_State0Hidden(void);
 /* asm:Wizzrobe_Red_State2Solid  bank 4 $A035. Red Wizzrobe state group 2 ($BF-$80), solid for 64 frames:
  * shoots magic shot $59 at state $B0. */
-void Wizzrobe_Red_State2Solid(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_Red_State2Solid(u8 wizzrobe_index /*X*/);  /* clobbers X */
 /* asm:Wizzrobe_DrawAndCheckCollisions  bank 4 $A040. Tests a Wizzrobe against Link's weapons and against
  * Link, then draws it. */
-void Wizzrobe_DrawAndCheckCollisions(u8 obj_index /*X*/);  /* clobbers X */
+void Wizzrobe_DrawAndCheckCollisions(u8 wizzrobe_index /*X*/);  /* clobbers X */
 
 #define Wizzrobe_Blue_DirStepsX (&MEM[0x9E87])  /* asm:Wizzrobe_Blue_DirStepsX  bank 4 $9E87; TABLE: X step of Wizzrobe_Blue_Move; index = direction value $00-$0A (8-way); value = signed pixels. */
 #define Wizzrobe_Blue_DirStepsY (&MEM[0x9E92])  /* asm:Wizzrobe_Blue_DirStepsY  bank 4 $9E92; TABLE: Y step of Wizzrobe_Blue_Move; index = direction value $00-$0A (8-way); value = signed pixels. */
@@ -2333,19 +2333,19 @@ void Gleeok_InitFlyingHead(u8 obj_index /*X*/);
 /* ---- bank4/manhandla ---- */
 /* asm:Manhandla_Update  bank 4 $A187. Updates one Manhandla segment: the base steers and speeds up all, each
  * moves, collides, draws. */
-void Manhandla_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Manhandla_Update(u8 segment_index /*X*/);  /* clobbers X */
 /* asm:Manhandla_CheckCollisions  bank 4 $A225. Checks one segment against Link and his weapons; handles the
  * death of a hand and of the base. */
-u8   Manhandla_CheckCollisions(u8 obj_index /*X*/);  /* returns X */
+u8   Manhandla_CheckCollisions(u8 segment_index /*X*/);  /* returns X */
 /* asm:Manhandla_SetAllSegmentsDirection  bank 4 $A285. Sets the facing direction of all five segments
  * (object slots 1-5). */
 void Manhandla_SetAllSegmentsDirection(u8 direction /*A*/);
 /* asm:Manhandla_Move  bank 4 $A28E. Moves a segment by its 16-bit speed along its direction and turns it
  * around at the room boundary. */
-void Manhandla_Move(u8 obj_index /*X*/);
+void Manhandla_Move(u8 segment_index /*X*/);
 /* asm:Manhandla_Draw  bank 4 $A2EF. Draws one segment from its "frame image and sprite attributes" byte
  * (Manhandla_ObjFrame). */
-void Manhandla_Draw(u8 obj_index /*X*/);  /* clobbers X */
+void Manhandla_Draw(u8 segment_index /*X*/);  /* clobbers X */
 
 /* ---- bank4/gohma ---- */
 /* asm:Gohma_Update  bank 4 $A316. Updates Gohma: moves it out and back, runs the eye's open/closed cycle,
@@ -2506,10 +2506,10 @@ void Zelda_Update_Return(void);
 void Zelda_State1WaitForEnding(u8 zelda_index /*X*/);  /* clobbers X */
 /* asm:GuardFire_Update  bank 4 $A9D8. Animates a guard fire and checks it against Link and his weapons; a
  * killed fire becomes type $5D. */
-void GuardFire_Update(u8 obj_index /*X*/);  /* clobbers X */
+void GuardFire_Update(u8 fire_index /*X*/);  /* clobbers X */
 /* asm:DeadDummy_SetObjType  bank 4 $A9E5. Changes the object in slot X to type $5D (dead dummy); its dying
  * metastate carries on. */
-void DeadDummy_SetObjType(u8 x_in /*X*/);
+void DeadDummy_SetObjType(u8 obj_index /*X*/);
 /* asm:GuardFire_Update_Return  bank 4 $A9EA. Shared return of GuardFire_Update (also used by
  * Lanmola_Update). */
 void GuardFire_Update_Return(void);
@@ -2529,22 +2529,22 @@ void Lanmola_Move(u8 obj_index /*X*/);
 /* ---- bank4/patra ---- */
 /* asm:Patra_Update  bank 4 $AB66. Updates Patra: flies, draws, checks collisions, and switches the
  * children's orbit pattern. */
-void Patra_Update(u8 obj_index /*X*/);  /* clobbers X */
+void Patra_Update(u8 patra_index /*X*/);  /* clobbers X */
 /* asm:Patra_ControlFlight  bank 4 $ABAE. Runs Patra's flight state (Flyer_ObjFlyingState,X) through the
  * table below. */
-void Patra_ControlFlight(u8 obj_index /*X*/);
+void Patra_ControlFlight(u8 patra_index /*X*/);
 /* asm:Patra_DecideFlightState  bank 4 $ABBC. Flight state 1: picks chase (Random,X >= $40) or wander
  * (Random,X < $40) with turn counter 8. */
-void Patra_DecideFlightState(u8 obj_index /*X*/);
+void Patra_DecideFlightState(u8 patra_index /*X*/);
 /* asm:Patra_UpdateChild  bank 4 $ABDA. Updates a Patra child: state 0 waits for its turn to appear above
  * Patra, state 1 orbits. */
-void Patra_UpdateChild(u8 obj_index /*X*/);  /* clobbers X */
+void Patra_UpdateChild(u8 child_index /*X*/);  /* clobbers X */
 /* asm:Patra_UpdateChild_State1Orbit  bank 4 $AC1D. Patra child state 1: follows Patra, steps its orbit
  * angle, moves along the orbit, draws, collides. */
-void Patra_UpdateChild_State1Orbit(u8 obj_index /*X*/);  /* clobbers X */
+void Patra_UpdateChild_State1Orbit(u8 child_index /*X*/);  /* clobbers X */
 /* asm:Patra_DrawChild  bank 4 $AC71. Draws a Patra child with sprite palette 2, a new animation frame every
  * 2 frames. */
-u8   Patra_DrawChild(u8 obj_index /*X*/);  /* returns X */
+u8   Patra_DrawChild(u8 child_index /*X*/);  /* returns X */
 
 #define Patra_ManeuverTimes (&MEM[0xAB64])  /* asm:Patra_ManeuverTimes  bank 4 $AB64; TABLE: frames until the next orbit-pattern switch is allowed; index = Y left by the collision */
 #define Patra_ControlFlight_JumpTable (&MEM[0xABB4])  /* asm:Patra_ControlFlight_JumpTable  bank 4 $ABB4; TABLE: Patra's flight state handlers; index = Flyer_ObjFlyingState,X. */
@@ -2798,13 +2798,13 @@ void Dir_GetObjDir8Index_Return(void);
 /* ---- bank4/orbit-rotation-math ---- */
 /* asm:Obj_MoveAlongOrbit  bank 4 $B3BD. Moves an orbiting object one frame along its circle, from its angle
  * and q-speed. */
-u8   Obj_MoveAlongOrbit(u8 a_in /*A*/, u8 obj_index /*X*/, u8 y_in /*Y*/);
+u8   Obj_MoveAlongOrbit(u8 cosine_bits /*A*/, u8 orbiter_index /*X*/, u8 sine_bits /*Y*/);
 /* asm:Math_ShiftMultiply  bank 4 $B43A. Multiplies A by the top Y bits of [00], giving a 16-bit product in
  * [02] (low) and [03] (high). */
-void Math_ShiftMultiply(u8 multiplicand /*A*/, u8 y_in /*Y*/);
+void Math_ShiftMultiply(u8 multiplicand /*A*/, u8 bits /*Y*/);
 /* asm:Obj_DecreaseOrbitAngle  bank 4 $B459. Subtracts a 16-bit amount from an orbiting object's angle and
  * wraps it to $00-$1F. */
-void Obj_DecreaseOrbitAngle(u8 a_in /*A*/, u8 obj_index /*X*/);
+void Obj_DecreaseOrbitAngle(u8 step_lo /*A*/, u8 orbiter_index /*X*/);
 
 #define Math_OrbitSines (&MEM[0xB3AD])  /* asm:Math_OrbitSines  bank 4 $B3AD; TABLE: half sine wave, amplitude $80; index = angle AND $0F (16 steps = 180 degrees); */
 
