@@ -132,3 +132,43 @@ fn without_its_orbit_a_child_reads_as_standing() {
     }
     assert!(seen > 1000, "{seen}");
 }
+
+/// Schema 13: the observation's `entity_contact` `vx`, `vy` of an orbiting child are its move to the next frame
+/// (`env::observation::danger_blocks` on `orbit_path`), to the pixel on every frame the game moved it (a standing
+/// child read 0, 0 before: `without_its_orbit_a_child_reads_as_standing`); the touch forecasts run on the same path.
+#[test]
+fn the_observation_moves_each_child_on_its_orbit() {
+    use env::observation::{ENTITY_FEATURE_SIZE, NUM_ENTITY_SLOTS, danger_blocks, feature_names};
+    let names = feature_names();
+    let col = |n: &str| names.entity.iter().position(|x| x == n).unwrap();
+    let contact = |n: &str| names.entity_contact.iter().position(|x| x == n).unwrap();
+    let open = [[0u8; 32]; 22];
+    for name in [CROSSING_16, CROSSING_61] {
+        let Some(ram) = frames(name) else { return };
+        let mut checked = 0;
+        for (now, after) in ram.iter().zip(&ram[1..]) {
+            let mut feats = [[0f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS];
+            let orbiting: Vec<usize> = (2..10).filter(|&s| orbit_path(&now[..], s).is_some()).collect();
+            for &s in &orbiting {
+                let f = &mut feats[s - 1];
+                (f[col("presence")], f[col("visible")]) = (1.0, 1.0);
+                f[col("x")] = f32::from(now[OBJ_X + s]) / 255.0;
+                f[col("y")] = (f32::from(now[OBJ_Y + s]) - 64.0) / 176.0;
+            }
+            let (_, con) = danger_blocks(&now[..], &open, &feats);
+            for s in orbiting {
+                let angle = |r: &Ram| (r[OBJ_ANGLE_WHOLE + s], r[OBJ_ANGLE_FRAC + s]);
+                if after[OBJ_TYPE + s] != now[OBJ_TYPE + s] || after[ROOM] != now[ROOM] || angle(after) == angle(now) {
+                    continue;
+                }
+                let moved = (
+                    f32::from(after[OBJ_X + s]) - f32::from(now[OBJ_X + s]),
+                    f32::from(after[OBJ_Y + s]) - f32::from(now[OBJ_Y + s]),
+                );
+                assert_eq!((con[s - 1][contact("vx")], con[s - 1][contact("vy")]), moved, "{name} slot {s}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 1000, "{name}: {checked}");
+    }
+}

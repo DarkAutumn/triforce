@@ -244,3 +244,54 @@ fn no_touch_counts_while_link_is_invincible() {
     assert_eq!(t("soon_stand"), soon(16), "touching at 16, after the timer");
     assert_eq!(t("soon_E"), soon(10), "overlapping from 7, harmful from 10");
 }
+
+/// Schema 13 (O1): the blue Wizzrobe's cast lane fills the lane columns (`zelda::threat::wizzrobe_lane`). Link's corner
+/// (100, 120) is in the row of a Wizzrobe at Y `$7D` (both `$70` AND `$F0`) facing him; at Y `$6D` (Link half a square
+/// below its row, 11 px) the game never casts. No shot seen in the visit: the beat may be now (wait 0).
+#[test]
+fn a_blue_wizzrobe_has_its_cast_lane() {
+    let wizzrobe = |y: u8, dir: u8| {
+        let mut o = Obj::new(2, 0x23, 112).moving(dir, 0x20);
+        o.y = y;
+        o
+    };
+    let t = Room::new().put(wizzrobe(0x7D, 2)).threat(1);
+    assert_eq!((t("lane_ready"), t("lane_wait"), t("lane_in")), (1.0, 0.0, 1.0));
+    // The spell 12 px away along the row touches at 1 + 4 / 3 frames; leaving its band takes 3 (4 px up).
+    assert_eq!(t("lane_soon"), soon(3));
+    let t = Room::new().put(wizzrobe(0x6D, 2)).threat(1);
+    assert_eq!((t("lane_ready"), t("lane_in"), t("lane_soon")), (1.0, 0.0, 0.0), "the half square below");
+    let t = Room::new().put(wizzrobe(0x7D, 1)).threat(1);
+    assert_eq!((t("lane_ready"), t("lane_in")), (1.0, 0.0), "facing away");
+    let mut room = Room::new().put(wizzrobe(0x7D, 2));
+    room.ram[0x394 + 2] = 7;
+    let t = room.threat(1);
+    assert_eq!((t("lane_ready"), t("lane_in"), t("lane_soon")), (0.0, 0.0, 0.0), "teleporting");
+}
+
+/// Schema 13 (O3): a monster flashing from a weapon hit (ObjInvincibilityTimer `$4F0`) is not tested against Link: no
+/// touch forecast; a Wizzrobe tests its own touch whatever the timer.
+#[test]
+fn a_flashing_monster_forecasts_no_touch() {
+    for (kind, harms) in [(0x2Au8, false), (0x23, true)] {
+        let mut room = Room::new().put(Obj::new(1, kind, 124).moving(2, 0x40));
+        room.ram[0x4F0 + 1] = 0x10;
+        let t = room.threat(0);
+        assert_eq!(t("soon_stand"), if harms { soon(16) } else { 0.0 }, "${kind:02X}");
+        assert_eq!(t("near_stand"), if harms { 0.0 } else { 1.0 }, "${kind:02X}");
+    }
+}
+
+/// Schema 13 (O2): a fireball holds still until its ObjTimer reads 1, then flies on its own pair (`$412`/`$437`,
+/// `$41F`/`$444`), not ObjDir and ObjQSpeedFrac.
+#[test]
+fn a_fireball_touches_on_its_own_pair_after_the_hold() {
+    let fireball = |timer: u8| {
+        // Its middle 24 px left of Link's, aimed right at 1.625 px a frame; ObjQSpeedFrac holds the vertical's 0.
+        let mut room = Room::new().put(Obj { state: 0x10, ..Obj::new(1, 0x55, 76).moving(1 | 8, 0) });
+        (room.ram[0x28 + 1], room.ram[0x412 + 1], room.ram[0x437 + 1], room.ram[0x41F + 1]) = (timer, 1, 8, 0x68);
+        room.threat(0)
+    };
+    assert_eq!(fireball(1)("soon_stand"), soon(10), "24 - 1.625 t < 9 first at t = 10");
+    assert_eq!(fireball(5)("soon_stand"), 0.0, "holding: still");
+}
