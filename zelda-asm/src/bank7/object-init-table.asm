@@ -238,7 +238,7 @@ Obj_Init_JumpTable:
     .ADDR Manhandla_Init                   ; $3C Manhandla
     .ADDR Aquamentus_Init                  ; $3D Aquamentus
     .ADDR Ganon_Init                       ; $3E Ganon
-    .ADDR Obj_DoNothing                       ; $3F Guard fire
+    .ADDR Obj_DoNothing                       ; $3F Prison fire
     .ADDR Obj_DoNothing                       ; $40 Standing fire
     .ADDR Moldorm_Init                     ; $41 Moldorm
     .ADDR Gleeok_Init                      ; $42 Gleeok

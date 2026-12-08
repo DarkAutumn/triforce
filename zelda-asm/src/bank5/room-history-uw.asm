@@ -44,7 +44,7 @@
 ;       LevelKillCounts = $0F (all dead) goes negative for any count below $0F, so a cleared room in
 ;       the history is empty. The non-recurring ids are object types: $32 Dodongo, $33/$34 Gohma,
 ;       $35 rupee stash, $36 Grumble, $37 Zelda, $38/$39 Digdogger, $3C Manhandla, $3D Aquamentus,
-;       $3E Ganon, $3F guard fire, $40 standing fire, $41 Moldorm, $42-$45 Gleeok, $46 Gleeok head, $47/$48
+;       $3E Ganon, $3F prison fire, $40 standing fire, $41 Moldorm, $42-$45 Gleeok, $46 Gleeok head, $47/$48
 ;       Patra. $3A/$3B (Lanmola) are excluded; $31 (Dodongo) is below the range.
 ; ----------------------------------------------------------------------------
 RoomHistory_ModifyObjCountUW:

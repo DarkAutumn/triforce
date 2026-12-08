@@ -206,7 +206,8 @@ def test_the_default_file_is_yaml_and_holds_the_owners_queues():
     ('- name: regular\n  max-parallel: 2\n  max-parallel: 3\n',
      r"^line 3: max-parallel twice in one queue \(first on line 2\)"),
     ('- name: regular\n  max_parallel: 2\n' + TOOLS,
-     r"^line 2: unknown key 'max_parallel': a queue's keys are name, max-parallel, max-job-length, load-average-max$"),
+     r"^line 2: unknown key 'max_parallel': a queue's keys are name, max-parallel, max-job-length, load-average-max, "
+     r"start-every$"),
     ('- max-parallel: 2\n' + TOOLS, r"^line 1: a queue without a name"),
     ('- name: Regular\n  max-parallel: 2\n' + TOOLS, r"^line 1: name 'Regular': lower-case letters, digits and _"),
     ('- name: job\n  max-parallel: 2\n' + TOOLS, r"^line 1: name 'job': .*none of job, true"),
@@ -235,6 +236,12 @@ def test_the_default_file_is_yaml_and_holds_the_owners_queues():
     ('- name: express\n  max-parallel: 1\n  max-job-length: 10m\n- name: spare\n  max-parallel: 1\n'
      '  load-average-max: 15\n' + TOOLS,
      r"^every queue but tools has max-job-length or load-average-max: one at least"),
+    ('- name: regular\n  max-parallel: 2\n- name: spare\n  max-parallel: 2\n  start-every: 5s\n' + TOOLS,
+     r"^line 5: start-every 5s for queue spare: a duration from 10 seconds to 1 hour with its unit"),
+    ('- name: regular\n  max-parallel: 2\n- name: spare\n  max-parallel: 2\n  start-every: 60\n' + TOOLS,
+     r"^line 5: start-every 60 for queue spare: a duration"),
+    ('- name: regular\n  max-parallel: 2\n- name: tools\n  max-parallel: 2\n  start-every: 1m\n',
+     r"^line 3: queue tools takes name and max-parallel only"),
     ('- name: regular\n  max-parallel: 4\n- name: express\n  max-parallel: 3\n' + TOOLS,
      r"^9 places in all \(the max-parallel added up\): at most 8$"),
 ])
@@ -275,6 +282,28 @@ def test_each_field_decides_which_job_starts():
     assert q.assign(builds, ['tools-1', 'tools-2'], q.TOOLS_LANE, one_tool) == {5: 'tools-1'}
     assert q.assign(builds, ['regular-1'], q.TOOLS_LANE, one_tool) == {}
     assert q.assign([new(1, estimate=60)], ['tools-1'], q.JOBS_LANE, one_tool) == {}
+
+
+SPARE_TWO = ('- name: express\n  max-parallel: 2\n  max-job-length: 10m\n- name: regular\n  max-parallel: 2\n'
+             '- name: spare\n  max-parallel: 2\n  load-average-max: 15\n  start-every: 1m\n' + TOOLS)
+
+
+def test_a_cooldown_queue_starts_one_job_a_decision():
+    """The owner, Dec 8: two spare places must not both start off one low load reading ("There needs to be a
+    cooldown"): with ``start-every`` one long job takes a spare place, the next waits; a queue without it fills both
+    places in one decision."""
+    two = config(SPARE_TWO)
+    spare = [queue for queue in two.queues if queue.name == 'spare'][0]
+    assert spare.start_every == 60.0 and spare.terms().endswith(', one start every 1 minute')
+    longs = [new(1, estimate=3600), new(2, estimate=3600)]
+    assert q.assign(longs, ['spare-1', 'spare-2'], q.JOBS_LANE, two, is_open) == {1: 'spare-1'}
+    assert q.assign(longs, ['spare-1', 'spare-2', 'regular-1'], q.JOBS_LANE, two, is_open) == {
+        1: 'regular-1', 2: 'spare-1'}
+    no_cooldown = config(SPARE_TWO.replace('  start-every: 1m\n', ''))
+    assert q.assign(longs, ['spare-1', 'spare-2'], q.JOBS_LANE, no_cooldown, is_open) == {1: 'spare-1', 2: 'spare-2'}
+    express = [new(3, estimate=60), new(4, estimate=60)]
+    assert q.assign(express, ['express-1', 'express-2'], q.JOBS_LANE, two, is_open) == {3: 'express-1',
+                                                                                         4: 'express-2'}
 
 
 def old_assign(ordered: list, free: list, lane: str) -> dict:
@@ -419,6 +448,25 @@ def test_the_load_gate_opens_at_or_under_its_line_reads_once_a_minute_and_shares
     assert queue.turn(after, NOW + 140).place is None                                 # free, but closed: load 30
     queue.set_load(14.0)
     assert queue.turn(after, NOW + 182).place == 'spare-1' and queue.reads == 4
+
+
+def test_the_cooldown_holds_a_queue_for_its_time_after_a_start(queue):
+    """``start-every: 1m`` on two spare places under a low load: the first long job starts at once, the second
+    waits and says why until a minute after the first was admitted, then starts in the second place."""
+    q.config_path(queue.folder).write_text(SPARE_TWO, encoding='utf-8')
+    for place in ('regular-1', 'regular-2'):
+        queue.insert(status='running', place=place, estimate=3600)
+    queue.set_load(3.0)
+    first = queue.insert(status='queued', estimate=3600)
+    second = queue.insert(status='queued', estimate=3600, queued_ts=NOW + 1)
+    assert queue.turn(first, NOW).place == 'spare-1'
+    q.update(queue.con, first, status='running', place='spare-1', admitted_ts=NOW)
+    held = queue.turn(second, NOW + 30)
+    assert held.place is None
+    assert 'spare is closed: one start every 1 minute: the last 30 seconds ago' in held.reason(
+        q.read_jobs(queue.con, 'id = ?', (second,))[0])
+    assert queue.turn(second, NOW + 59).place is None
+    assert queue.turn(second, NOW + 60).place == 'spare-2'
 
 
 def test_a_file_that_cant_be_read_or_is_refused_keeps_the_configuration_last_in_force_and_says_why(queue):

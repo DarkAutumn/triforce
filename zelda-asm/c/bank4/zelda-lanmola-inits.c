@@ -1,12 +1,12 @@
 /* bank4/zelda-lanmola-inits.c: src/bank4/zelda-lanmola-inits.asm as pseudo-C.
  *
- * Two init routines: Zelda (slot 1) with her four guard fires (slots 2-5), and the Lanmola, which fills
+ * Two init routines: Zelda (slot 1) with the fire prison (slots 2-5), and the Lanmola, which fills
  * slots 1-$0A with two worms of five segments.
  */
 #include "../zelda.h"
 
 /* Zelda's room. */
-#define ZeldaRoomLastSlot     0x05    /* Zelda in slot 1, the guard fires in 2-5 */
+#define ZeldaRoomLastSlot     0x05    /* Zelda in slot 1, the prison fires in 2-5 */
 #define Zelda_Id              0x01
 
 /* The Lanmola. */
@@ -20,9 +20,9 @@
 
 /* ------------------------------------------------------------------------------------------------
  * Zelda_Init  bank 4 $A8CA                                                             asm:Zelda_Init
- * Places Zelda in object slot 1 and four guard fires in slots 2-5.
+ * Places Zelda in object slot 1 and the fire prison's four fires in slots 2-5.
  *
- * The guard fires keep the uninitialized flag of room entry: each is initialized as a GuardFire on its
+ * The prison fires keep the uninitialized flag of room entry: each is initialized as a FirePrison on its
  * own first update.
  */
 void Zelda_Init(void)  /* clobbers X */
@@ -30,7 +30,7 @@ void Zelda_Init(void)  /* clobbers X */
     for (u8 slot = ZeldaRoomLastSlot; slot != 0; slot--) {
         ObjX[slot] = Zelda_RoomObjXs[slot - 1];
         ObjY[slot] = Zelda_RoomObjYs[slot - 1];
-        ObjType[slot] = GuardFire;
+        ObjType[slot] = FirePrison;
     }
     ObjType[Zelda_Id] = Zelda;
 }

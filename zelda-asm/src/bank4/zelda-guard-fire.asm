@@ -1,42 +1,42 @@
 ; ============================================================================
 ; FILE:     bank4/zelda-guard-fire.asm   BANK: 4 (switchable, $8000-$BFFF)
 ; UPSTREAM: Z_04.asm 9587-9669
-; SUBJECTS: DeadDummy, GuardFire, Zelda
+; SUBJECTS: DeadDummy, FirePrison, Zelda
 ; TOPIC:    Zelda (type $37): waits for Link to stand in front of her, then starts the ending
-;           (mode $13). Guard fire (type $3F): the killable fires around her. The helper that turns
-;           a dying object into a dead dummy (type $5D).
+;           (mode $13). Fire prison (type $3F): the four killable fires around her. The helper
+;           that turns a dying object into a dead dummy (type $5D).
 ; SEE ALSO: bank4/zelda-lanmola-inits.asm (Zelda_Init and the positions of Zelda and the fires);
 ;           bank2/mode13-ending-init.asm (mode $13, which this file starts);
 ;           bank7/object-update-table.asm (Obj_EndMetastate: what type $5D changes at the end of a
 ;           death); bank7/object-stubs-destroy-monster.asm (DeadDummy_StartDeathSparkle); bank4/patra.asm and
-;           bank4/lanmola.asm (other users of DeadDummy_SetObjType and GuardFire_Update_Return).
+;           bank4/lanmola.asm (other users of DeadDummy_SetObjType and FirePrison_Update_Return).
 ; KEY FACTS:
 ;   - Zelda triggers when Link's X is $70-$80 and his Y is exactly $95. Nothing else is tested: the
-;     code does not ask whether the guard fires are dead (Zelda_Update).
+;     code does not ask whether the prison fires are dead (Zelda_Update).
 ;   - On the trigger Link is halted (ObjState $40), moved to ($88, $88) facing left, song request $06
 ;     (Zelda's song) is made and Zelda's timer is set to $80 frames (Zelda_Update).
 ;   - When that timer runs out the game goes to mode $13, submode 0, with the tile map filled with
 ;     blank tile $24 (Zelda_State1WaitForEnding).
-;   - A guard fire is an ordinary collision target: it hurts Link on contact (damage byte $80 of
+;   - A prison fire is an ordinary collision target: it hurts Link on contact (damage byte $80 of
 ;     type $3F in Damage_ObjTypeDamageToLink: half a heart) and can be killed (HP $10 from
 ;     Obj_TypeHpPairs; its invincibility mask is 0). It is never moved by knockback. When it
-;     dies its type becomes $5D (GuardFire_Update).
+;     dies its type becomes $5D (FirePrison_Update).
 ;   - A type $5D death does not advance WorldKillCycle and does not add to RoomKillCount
 ;     (DeadDummy_SetObjType, Obj_EndMetastate).
 ; CONTENTS: (generated; L = line in this file)
 ;   L0042 Zelda_Update               code  Draws Zelda and, once Link stands in front of her, halts him and starts the fanfare.
 ;   L0081 Zelda_Update_Return        code  Shared return of Zelda_Update and Zelda_State1WaitForEnding.
 ;   L0093 Zelda_State1WaitForEnding  code  Zelda state 1: draws Link once, then switches the game to mode $13.  The code reads Zelda's timer after
-;   L0123 GuardFire_Update           code  Animates a guard fire and checks it against Link and his weapons; a killed fire becomes type $5D.
+;   L0123 FirePrison_Update          code  Animates a prison fire and checks it against Link and his weapons; a killed fire becomes type $5D.
 ;   L0133 DeadDummy_SetObjType       code  Changes the object in slot X to type $5D (dead dummy); its dying metastate carries on.
-;   L0138 GuardFire_Update_Return    code  Shared return of GuardFire_Update (also used by Lanmola_Update).
+;   L0138 FirePrison_Update_Return   code  Shared return of FirePrison_Update (also used by Lanmola_Update).
 ; ============================================================================
 
 ; ----------------------------------------------------------------------------
 ; Draws Zelda and, once Link stands in front of her, halts him and starts the fanfare.
 ; IN:   X = Zelda's object slot (1).
 ; OUT:  on the trigger: ObjState,X = 1, ObjTimer,X = $80; Link halted at ($88, $88) facing left.
-; NOTE: State 0 waits for Link's X in $70-$80 and Y = $95 (Zelda is at ($78, $88)). The guard fires
+; NOTE: State 0 waits for Link's X in $70-$80 and Y = $95 (Zelda is at ($78, $88)). The prison fires
 ;       are not tested here. Zelda has no collision check of her own.
 ; ----------------------------------------------------------------------------
 Zelda_Update:
@@ -115,25 +115,25 @@ Zelda_State1WaitForEnding:
     JMP Tile_FillTileMap
 
 ; ----------------------------------------------------------------------------
-; Animates a guard fire and checks it against Link and his weapons; a killed fire becomes type $5D.
+; Animates a prison fire and checks it against Link and his weapons; a killed fire becomes type $5D.
 ; IN:   X = object slot.
 ; NOTE: The fire does not move. It can be killed like a monster; the type change makes its death
 ;       count as a dead dummy's (no kill cycle step, no room kill).
 ; ----------------------------------------------------------------------------
-GuardFire_Update:
+FirePrison_Update:
     LDA #$06                    ; Animation counter reload: 6 frames per animation frame.
     JSR Obj_AnimateAndDrawCommon
     JSR Collision_CheckMonsterVsWeaponsAndLink
 
     ; Metastate 0: not dying, return. Else fall through to change the type to dead dummy.
     LDA ObjMetastate, X
-    BEQ GuardFire_Update_Return
+    BEQ FirePrison_Update_Return
 
 ; Changes the object in slot X to type $5D (dead dummy); its dying metastate carries on.
 DeadDummy_SetObjType:
     LDA #$5D
     STA ObjType, X
 
-; Shared return of GuardFire_Update (also used by Lanmola_Update).
-GuardFire_Update_Return:
+; Shared return of FirePrison_Update (also used by Lanmola_Update).
+FirePrison_Update_Return:
     RTS

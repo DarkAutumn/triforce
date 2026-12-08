@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use replay::{Context, ENDING_DEATH, ENDING_STUCK, ENDING_WIN, Ending, Event, Player, RecordOptions, Recorder, Replay, Source};
-use theater::screen::FRAME_BYTES;
+use theater::screen::{FRAME_BYTES, TIMINGS_KEPT};
 use theater::{Entry, Feed, Finished, Producer, Queue, Queues, Resolver, Ring, Screen, Status, overlay};
 use zcore::tracks::Mix;
 use zcore::{Rom, ZCore, state_file};
@@ -352,6 +352,75 @@ fn a_cell_is_paced_paused_replaced_and_cleared() {
     let mut out = vec![0; FRAME_BYTES];
     assert_eq!(screen.frame(0, 0, &mut out), Some(counter));
     screen.close();
+    screen.close();
+}
+
+#[test]
+fn the_timed_cell_keeps_a_timing_per_frame_it_publishes() {
+    let Some(rom) = rom() else { return };
+    let data = recording(&rom, 120, 0, 0, &[], ENDING_WIN);
+    let screen = Screen::new(rom.clone(), 2, 0.0, no_files());
+    let play = |cell: usize, start: u32| {
+        screen.play(cell, Arc::from(data.clone()), start, false);
+        wait_for("the replay's end", || screen.state(cell).status == Status::Finished);
+    };
+
+    // No cell timed: nothing kept.
+    play(0, 0);
+    assert!(screen.timings(0).is_empty());
+
+    // Cell 0 timed and heard: a timing for each frame it published, numbered as the frames, its sound queued.
+    let ring = Arc::new(Ring::new(48_000));
+    screen.set_sound(Some((0, ring.clone())));
+    screen.set_timing(Some(0));
+    let before = screen.frame_counter(0);
+    play(0, 20);
+    play(1, 0);
+    let timings = screen.timings(0);
+    let frames: Vec<u64> = timings.iter().map(|timing| timing.frame).collect();
+    assert_eq!(frames, (before + 1..=before + 100).collect::<Vec<_>>());
+    assert!(timings.iter().all(|timing| timing.step > Duration::ZERO && timing.render > Duration::ZERO));
+    assert!(timings.iter().all(|timing| timing.sound.is_some_and(|sound| sound > Duration::ZERO)));
+    assert!(screen.timings(0).is_empty(), "taken");
+    assert!(screen.timings(1).is_empty(), "cell 1 is not timed");
+
+    // Not heard: no sound.  Another cell timed: what cell 0 kept goes, and it keeps no more.
+    screen.set_sound(None);
+    play(0, 110);
+    let timings = screen.timings(0);
+    assert_eq!(timings.len(), 10);
+    assert!(timings.iter().all(|timing| timing.sound.is_none()));
+    play(0, 110);
+    screen.set_timing(Some(1));
+    assert!(screen.timings(0).is_empty());
+    play(0, 0);
+    assert!(screen.timings(0).is_empty());
+    assert_eq!(screen.timings(1).len(), 0, "cell 1 played nothing since");
+
+    // A cell keeps the newest TIMINGS_KEPT until they are taken.
+    let long = recording(&rom, TIMINGS_KEPT as u32 + 50, 0, 0, &[], ENDING_WIN);
+    screen.play(1, Arc::from(long.clone()), 0, false);
+    wait_for("the long replay's end", || screen.state(1).status == Status::Finished);
+    let timings = screen.timings(1);
+    assert_eq!(timings.len(), TIMINGS_KEPT);
+    assert_eq!(timings.last().map(|timing| timing.frame), Some(screen.frame_counter(1)), "the newest");
+
+    // Moved off a cell while it plays and back: it keeps only its frames since, in order.
+    let start = screen.frame_counter(1);
+    screen.play(1, Arc::from(long), 0, false);
+    wait_for("the long replay under way", || screen.frame_counter(1) > start + 100);
+    screen.set_timing(Some(0));
+    let moved = screen.frame_counter(1);
+    screen.set_timing(Some(1));
+    wait_for("the long replay's second end", || screen.state(1).status == Status::Finished);
+    let timings = screen.timings(1);
+    // (A frame under way at the move may still be kept: its number is `moved` at most.)
+    assert!(timings.first().is_some_and(|timing| timing.frame >= moved), "nothing from before the move");
+    assert!(timings.windows(2).all(|pair| pair[1].frame > pair[0].frame), "in order");
+    assert_eq!(timings.last().map(|timing| timing.frame), Some(screen.frame_counter(1)));
+    screen.set_timing(None);
+    play(1, 0);
+    assert!(screen.timings(1).is_empty());
     screen.close();
 }
 

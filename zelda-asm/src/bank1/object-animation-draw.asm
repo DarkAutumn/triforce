@@ -72,7 +72,7 @@ Anim_ObjFrameOffsets:
     .BYTE $54, $9A, $9B, $9B, $A5, $A5, $AB, $AB
     ; Zelda $37, Digdogger $38 $39, Lanmola $3A $3B, Manhandla $3C, Aquamentus $3D, Ganon $3E
     .BYTE $AC, $AE, $AE, $AF, $AF, $B2, $B8, $B8
-    ; Guard fire $3F, Standing fire $40, Moldorm $41, Gleeok $42-$45, Gleeok head $46
+    ; Prison fire $3F, Standing fire $40, Moldorm $41, Gleeok $42-$45, Gleeok head $46
     .BYTE $08, $08, $C6, $C6, $C6, $C6, $C6, $C6
     ; Patra $47 $48, Trap $49 $4A, dungeon persons $4B-$4E
     .BYTE $C8, $C8, $C9, $C9, $CA, $CA, $CA, $CA
@@ -96,7 +96,7 @@ Anim_ObjFrameOffsets:
 ; Start offsets and the types that use them; (n) = bytes up to the next start, an upper bound on the
 ; frames (which frames are requested is up to each type's code):
 ;   $00 Link (8): 0, 1 walking sideways; 2 down; 3 up; 4-7 the same poses with a sword or item in use
-;   $08 type $00, guard fire $3F, standing fire $40, and Link's candle fire (1)
+;   $08 type $00, prison fire $3F, standing fire $40, and Link's candle fire (1)
 ;   $09 flying rock $53, type $54 (1)       $0A fireball $55, $56 (1)
 ;   $0B Lynel $01, shot types $57-$5C (4)   $0F Lynel $02 (4)
 ;   $13 Moblin $03 (4)                      $17 Moblin $04 (4)

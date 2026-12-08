@@ -56,7 +56,7 @@ Contents (generated; `L` = line in this file):
 - L1832 Monster arrow
 - L1857 Monster boomerang
 - L1883 Standing fire
-- L1908 Guard fire
+- L1908 Fire prison
 - L1931 Zelda
 - L1952 Old men and shopkeepers (cave and dungeon persons)
 - L2011 Grumble Goriya
@@ -1674,7 +1674,7 @@ Type `$3E`. The fight has an entry scene, an invisible sword phase, and a brown 
 
 **Spawn**
 - No spawn cloud. The init halts Link (state `$40`) with Link's timer at `$40` and requests the roar. [`Ganon_Init`](src/bank4/patra-ganon-inits.asm#L96)
-- The init sets no position: he stands on the spawn spot the room gave slot `$01`, which differs from entry to entry (trace, 20 entries by the south door, each with `SpawnCycle` written to a random value: (`$50`,`$5D`) 5, (`$A0`,`$5D`) 4, (`$60`,`$7D`) 4, (`$A0`,`$9D`) 2, (`$90`,`$7D`) 2, (`$30`,`$6D`) 2, (`$80`,`$8D`) 1). The spot follows `SpawnCycle`, which games taking the same path through the level reach with the same value: in 827 recorded arrivals along one first-quest walk he stood at (`$50`,`$5D`) every time, and from the south door no stance beside that spot is reachable in his 63 still frames (the fastest hit came about 71 frames after control returned). He is drawn there from frame 50 of the scene to its end at frame 272. [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`SpawnCycle`](src/Variables.inc#L460) [`Ganon_Init`](src/bank4/patra-ganon-inits.asm#L96)
+- The init sets no position: he stands on the spawn spot the room gave slot `$01`, which differs from entry to entry (trace, 20 entries by the south door, each with `SpawnCycle` written to a random value: (`$50`,`$5D`) 5, (`$A0`,`$5D`) 4, (`$60`,`$7D`) 4, (`$A0`,`$9D`) 2, (`$90`,`$7D`) 2, (`$30`,`$6D`) 2, (`$80`,`$8D`) 1). The spot follows `SpawnCycle`, which games taking the same path through the level reach with the same value: in 827 recorded arrivals along one first-quest walk he stood at (`$50`,`$5D`) every time. From the south door no stance beside that spot is reachable in his 63 still frames, but the hit just after his first step is certain: up the X `$78` column to row `$6D`, left to X `$70` and a stab hits him 71 frames after control returns, 8 frames after his first step (he is at (`$50`,`$64`)), on every arrival, since his spot, his first step and Link's walk are all fixed (in play: 40 of 40 real arrivals with different frame counters and random bytes). No fireball hits Link before the stab; one he fired while still can reach Link after it, which costs Link a hit, not Ganon his. He is drawn there from frame 50 of the scene to its end at frame 272. [`Spawn_AssignPositions`](src/bank5/spawn-positions.asm#L64) [`SpawnCycle`](src/Variables.inc#L460) [`Ganon_Init`](src/bank4/patra-ganon-inits.asm#L96)
 - He starts the fight with direction 0 and so stands still, hidden, on that spot until his turn counter first reads a multiple of `$40`: his first step comes 63 frames into the fight, toward Link on the vertical axis; after that he turns every 64 frames, each time on the other axis (trace, 20 entries: 440 of 440 turns). [`Ganon_MoveAndShoot`](src/bank4/ganon.asm#L195) [`Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded`](src/bank4/wizzrobe.asm#L226)
 
 **Drops**
@@ -1905,9 +1905,9 @@ The two flames beside every cave person and dungeon person.
 - These are not the sources of the fireballs shot after a person is attacked; those come from fixed points (`$48`,`$82`) and (`$A8`,`$86`) of the statue routine. [`Statue_Update`](src/bank4/statues.asm#L86)
 - Link's own candle fire is a different object (slots `$10`/`$11`) that only borrows this type's animation. [`Fire_Update`](src/bank7/fire.asm#L44)
 
-# Guard fire
+# Fire prison
 
-The four killable flames in front of Zelda.
+The four killable flames in front of Zelda; each is a prison fire.
 
 **Types**
 - `$3F`; four of them in object slots 2-5 at (`$60`,`$B5`), (`$70`,`$9D`), (`$80`,`$9D`), (`$90`,`$B5`). [`Zelda_Init`](src/bank4/zelda-lanmola-inits.asm#L45) [`Zelda_RoomObjXs`](src/bank4/zelda-lanmola-inits.asm#L31) [`Zelda_RoomObjYs`](src/bank4/zelda-lanmola-inits.asm#L36)
@@ -1919,7 +1919,7 @@ The four killable flames in front of Zelda.
 - None: it is not a shot (type below `$53`). [`Link_CheckMonsterTouch_NoReset`](src/bank1/link-collision-harm.asm#L73)
 
 **Behaviour**
-- Does not move and is never knocked back. Unlike the standing fire it runs the full collision pass: HP `$10`, no invincibility mask, so one hit of any damaging weapon kills it (the boomerang only stuns it). [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L123) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
+- Does not move and is never knocked back. Unlike the standing fire it runs the full collision pass: HP `$10`, no invincibility mask, so one hit of any damaging weapon kills it (the boomerang only stuns it). [`FirePrison_Update`](src/bank4/zelda-guard-fire.asm#L123) [`Obj_TypeHpPairs`](src/bank7/object-update-table.asm#L107)
 - A killed fire turns into a dead dummy (type `$5D`): no drop, no `WorldKillCycle` step, no `RoomKillCount`; `WorldKillCount` and `HelpDropCount` still rise. [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133) [`Obj_EndMetastate`](src/bank7/object-update-table.asm#L310) [`Damage_KillMonster`](src/bank1/weapon-damage-death.asm#L216)
 
 **Created by**
@@ -1933,13 +1933,13 @@ The four killable flames in front of Zelda.
 The goal object of level 9. She is scenery with one trigger; the four fires around her are separate objects.
 
 **Types**
-- Object type `$37`, always object slot `$01`, at (`$78`, `$88`); her init also places four guard fires (type `$3F`) in slots `$02`-`$05`. [`Zelda_Init`](src/bank4/zelda-lanmola-inits.asm#L45)
-- Guard fire positions: (`$60`,`$B5`), (`$70`,`$9D`), (`$80`,`$9D`), (`$90`,`$B5`). [`Zelda_RoomObjXs`](src/bank4/zelda-lanmola-inits.asm#L31), [`Zelda_RoomObjYs`](src/bank4/zelda-lanmola-inits.asm#L36)
+- Object type `$37`, always object slot `$01`, at (`$78`, `$88`); her init also places the fire prison, four fires of type `$3F`, in slots `$02`-`$05`. [`Zelda_Init`](src/bank4/zelda-lanmola-inits.asm#L45)
+- Fire prison positions: (`$60`,`$B5`), (`$70`,`$9D`), (`$80`,`$9D`), (`$90`,`$B5`). [`Zelda_RoomObjXs`](src/bank4/zelda-lanmola-inits.asm#L31), [`Zelda_RoomObjYs`](src/bank4/zelda-lanmola-inits.asm#L36)
 - Her room is level 9 room `$32` (see `data/levelblock-uw-7to9-q1.md`). [`Level_BlockUW7to9Q1`](src/bank6/level-blocks-common-data.asm#L74)
 
 **Conditions**
 - Trigger (state 0): Link's X in `$70`-`$80` and Link's Y exactly `$95`. Nothing else is tested. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
-- The guard fires need not be dead: the trigger does not look at them. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
+- The prison fires need not be dead: the trigger does not look at them. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
 
 **Effect**
 - On the trigger Link is halted (`ObjState` = `$40`), moved to (`$88`, `$88`) facing left, song request `$06` is made and Zelda's timer is set to `$80` frames. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
@@ -1947,7 +1947,7 @@ The goal object of level 9. She is scenery with one trigger; the four fires arou
 
 **Notes**
 - Zelda's update draws her and runs no collision check: weapons and contact do nothing. [`Zelda_Update`](src/bank4/zelda-guard-fire.asm#L42)
-- A guard fire is an ordinary collision target; when it dies its type becomes `$5D` (dead dummy), so the death steps neither the kill cycle nor the room kill count. [`GuardFire_Update`](src/bank4/zelda-guard-fire.asm#L123), [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133)
+- A prison fire is an ordinary collision target; when it dies its type becomes `$5D` (dead dummy), so the death steps neither the kill cycle nor the room kill count. [`FirePrison_Update`](src/bank4/zelda-guard-fire.asm#L123), [`DeadDummy_SetObjType`](src/bank4/zelda-guard-fire.asm#L133)
 
 # Old men and shopkeepers (cave and dungeon persons)
 
