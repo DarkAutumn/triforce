@@ -948,6 +948,10 @@ fn a_wasted_bomb_costs_a_third_of_a_wall_while_the_route_needs_it() {
     dodongo.enemy(3, enemy::DODONGO, 40, 60);
     assert!(MAP.bomb_weapon(MapLocation::new(2, 0x0e, false)));
     silent(&play(&need(3, 5), lay(&dodongo), &dodongo, false), "a bomb_weapon room");
+    // A Dodongo outside a `bomb_weapon` room (7:0x0c's three): his stun and his swallow cost no HP.
+    let mut crossing = room.clone();
+    crossing.enemy(4, enemy::DODONGO2, 160, 100);
+    silent(&play(&need(3, 5), lay(&crossing), &crossing, false), "a Dodongo in the room");
     // Link leaves under the fuse: the next room's blast end is not this bomb's.
     let mut c = critic();
     let o = need(3, 5);
@@ -960,6 +964,32 @@ fn a_wasted_bomb_costs_a_third_of_a_wall_while_the_route_needs_it() {
     critique_with(&mut c, &lay(&room), &o, None, 0);
     c.clear();
     silent(&[critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &o, None, 0)], "cleared");
+    // Link dies under the fuse: no blast, no price (the slot empties at the game over).
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let dead = at(&room, 0).with(Var::Mode, 17);
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x12), &dead, "WAIT 8"), &o, None, 0)], "Link died");
+    // The price is the one read when the bomb was laid, whatever the route needs by the blast's end.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let end = critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &need(3, 0), None, 0);
+    assert!(approx(value(&end, "penalty-bomb-wasted"), wasted));
+    // Per slot: a second bomb in `$11` while the first blasts in `$10`. The first's blast hurts (its bit), the
+    // second's ends on a step that sets only `$10`'s bit: the second is the one wasted, once.
+    let two = |a: u8, b: u8| at(&room, a).with(Var::BombOrFlameAnimation2, b);
+    let bit = |slot: u8| zelda::ledger::weapon_bit(slot);
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let second = critique_with(&mut c, &step(&at(&room, 0x13), &two(0x13, 0x12), "BOMB N"), &o, None, 0);
+    assert_eq!(names(&second), ["penalty-bomb-used"]);
+    let mut first_end = step(&two(0x13, 0x12), &two(0x14, 0x12), "WAIT 8");
+    first_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    silent(&[critique_with(&mut c, &first_end, &o, None, 0)], "the first bomb hurt");
+    silent(&[critique_with(&mut c, &step(&two(0x14, 0x12), &two(0, 0x13), "WAIT 8"), &o, None, 0)], "burning");
+    let mut second_end = step(&two(0, 0x13), &two(0, 0x14), "WAIT 8");
+    second_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    let r = critique_with(&mut c, &second_end, &o, None, 0);
+    assert_eq!((names(&r), r.get("penalty-bomb-wasted").map(|o| o.count)), (vec!["penalty-bomb-wasted"], Some(1)));
 }
 
 /// Audit79's check 1 (route-po seed 779, visit 8, 7x1c, BOMB at 77964: two of three unlanded, nothing taken back): a

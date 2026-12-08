@@ -173,11 +173,13 @@ pub fn wall_steps(map: &GameMap, route: &str) -> Vec<WallStep> {
 /// one entry a step): the walls its steps from that one on open ([`wall_steps`] that are not [`WallExit::Open`]: a
 /// wall opened once stays open from both sides) and its bomb fights (a game.yaml `bomb_weapon` room, Dodongo's and
 /// Manhandla's, counted once a room and at one bomb: what it takes at least). What a bomb is worth to the route ahead
-/// (2.0.4.0, W1: the critic's wasted bomb, `env::critic`): one Link holds no more of is one the route will miss.
-/// Drops along the way are not counted. Empty for a route the map lacks.
+/// (2.0.4.0, W1: the critic's wasted bomb, `env::critic`): one Link holds no more of is one the route will miss (a
+/// wall's bomb cheated). Drops along the way are not counted, and a step's own wall counts for the whole visit, its
+/// bomb laid or not. Empty for a route the map lacks.
 pub fn bombs_ahead(map: &GameMap, route: &str) -> [Vec<u8>; 2] {
     let Some(steps) = map.routes.get(route) else { return [Vec::new(), Vec::new()] };
     let walls = wall_steps(map, route);
+    let map = map.for_route(route);
     [Way::Clips, Way::Plain].map(|way| {
         let mut needs = vec![0u8; steps.len()];
         for row in walls.iter().filter(|r| r.way.is_none_or(|w| w == way) && !matches!(r.kind, WallExit::Open { .. })) {
