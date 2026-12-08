@@ -1014,7 +1014,7 @@ Submenu_WriteSheetMapRowTransferRecord	-	-	no
 Inv_HasCompass	-	AZ	no	
 Inv_HasMap	-	AZ	no	
 Submenu_WriteScanningMapRoomMark	Y	Y	no	
-Door_ShiftOpenDoorwayMask	AX	X	no	
+Door_ShiftOpenDoorwayMask	AX	-	yes	
 Door_AddRoomFlagsToOpenedDoors	-	-	no	
 Unused_SplitRoomId	-	-	no	
 Room_IsDark_Bank5	Y	Z	yes	

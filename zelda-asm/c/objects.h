@@ -10,6 +10,9 @@
 #define MoldormHeadA_Id    0x05    /* the head of the Moldorm worm in slots 1-5 */
 #define MoldormHeadB_Id    0x0A    /* the head of the Moldorm worm in slots 6-$0A */
 #define LastMonster_Id     0x0B
+#define Sword_Id           0x0D    /* Link's sword swing */
+#define Boomerang_Id       0x0F    /* the boomerang, or the food put down */
+#define Arrow_Id           0x12    /* the arrow, or the rod swing */
 
 /* ---- Object types (ObjType) ---- */
 #define BlueLynel          0x01
