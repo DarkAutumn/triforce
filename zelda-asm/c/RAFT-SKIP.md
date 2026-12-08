@@ -5,11 +5,13 @@ gets there from room `$46`, one screen east, by leaving the cave of `$46` and ca
 across two screen edges. The game then treats the walk into `$45` as a way out of the ground, and puts Link
 on the dungeon entrance.
 
-Credit: the trick was found by Schicksal (Famicom version, October 22, 2025) and shown in a video. The
-explanation quoted in "The runner's explanation, checked" is the runner's own, from that video. Everything
-below is for the NES ROM (PRG0). It was reproduced there frame by frame with block clips only (no damage
-boosts), with controller input only from the cave exit to Dungeon 4. The RAM values are from that run
-(trace).
+Credit: the trick was found by Schicksal (Famicom version, October 22, 2025) and shown in the runner's own
+video (not linked here). The runner's explanation, summarized in "The runner's explanation, checked", is
+from that video. Everything below is for the NES ROM (PRG0). It was reproduced there frame by frame with
+block clips only (no damage boosts), with controller input only from the cave exit to Dungeon 4. The RAM
+values are from that run (trace). The general rules of the screen wrap and of the grid-point skip are in
+[mechanics.md](../mechanics.md#screen-wrap-overworld), `# Screen wrap (overworld)` and
+`# Grid-point skip: block clip, ladder clip and their run-up`.
 
 Video of this NES run: <https://youtu.be/YT0e0OXPoH8> (47 seconds; the buttons held are drawn top right).
 Before it, the inventory was set to the wooden sword and the blue candle (no raft) and Link was left with
@@ -18,11 +20,12 @@ to `$46` and does the trick from the cave exit into Dungeon 4, by controller inp
 
 Contents
 - [What the trick does](#what-the-trick-does)
+- [Terms](#terms)
 - [The inputs](#the-inputs)
 - [Why it works](#why-it-works)
   - [1. The flag: `UndergroundExitType`](#1-the-flag-undergroundexittype)
   - [2. Out of the cave: the exit position](#2-out-of-the-cave-the-exit-position)
-  - [3. The only place the flag is cleared](#3-the-only-place-the-flag-is-cleared)
+  - [3. The only clear while walking](#3-the-only-clear-while-walking)
   - [4. How the grid offset counts](#4-how-the-grid-offset-counts)
   - [5. The tap: the reversal rule rewrites the offset](#5-the-tap-the-reversal-rule-rewrites-the-offset)
   - [6. Between grid points nothing is tested](#6-between-grid-points-nothing-is-tested)
@@ -42,8 +45,10 @@ The rooms, from the room attributes (exit position X = attribute A high nibble, 
 | `$46` | The east shore of the lake: land only at X `$70`-`$8F` (all rows from Y `$90` down) and on rows Y `$90`-`$AF` from X `$70` to the east edge. Trees from X `$90` on the rows below. A burnable tree (tile object `$64`) at (`$90`, `$B0`). Its secret is the shop cave (`$1F`). A Zora. | (`$80`, `$AD`): beside the tree |
 | `$45` | The island: Dungeon 4's entrance, tile `$24` at (`$80`, `$88`)-(`$8F`, `$8F`) | (`$80`, `$7D`): standing on the entrance |
 
-1. In `$46`, burn the tree with the candle (Link at (`$70`, `$AD`) facing right). It becomes stairs. Walk onto
-   them: the cave.
+1. In `$46`, burn the tree with the candle: Link walks to (`$70`, `$AD`), one frame of Right turns him (X
+   `$72`), B lights the fire, and the tree becomes stairs when the fire is about to go out
+   (`Tree_Update` [[asm](../src/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)]).
+   Walk onto the stairs: the cave.
 2. Leave the cave by its bottom edge as soon as the text lets Link move. He comes back at `$46`'s exit
    position (`$80`, `$AD`) with `UndergroundExitType` = 1.
 3. Move without ever completing a grid step: one perpendicular tap per 8-pixel cell. Go up to an open row,
@@ -52,13 +57,27 @@ The rooms, from the room attributes (exit position X = attribute A high nibble, 
    position, which is the dungeon entrance.
 5. One step down (the flag clears), one step up: Dungeon 4.
 
+## Terms
+
+- Grid offset: `ObjGridOffset` (`$394`), the signed count of pixels Link has moved since his last grid point.
+  His grid is 8 pixels, half a 16-pixel square.
+- Fraction: `ObjPosFrac` (`$3A8`), the sub-pixel byte. Link's q-speed `$60` is 1.5 pixels a frame: the fraction
+  alternates `$00`/`$80` and he moves 1, 2, 1, 2 pixels.
+- The flag: `UndergroundExitType` (`$5A`).
+- Tap: one frame holding only a direction perpendicular to Link's heading, less than 4 pixels from the grid
+  point he left (section 5). It is the runner's "block clip": the input that lets Link cross a grid point with
+  no frame starting on it, so nothing tested there is tested (a solid block, the screen edge).
+- Modes (`GameMode`, `$12`): 2 and 3 load a level, 4 enter a room, 5 play, 6 leave a room, 7 scroll to the next
+  room, 8 the continue menu, `$A` leave a cave, `$B` in a cave, `$10` stairs, `$11` death.
+
 ## The inputs
 
 From the first play frame after the cave exit (frame 0 below; Link at (`$80`, `$AD`), facing down, offset 0,
-fraction 0, `UndergroundExitType` 1). Frames are counted from there. "Tap" is one frame of a direction
-perpendicular to Link's heading. RAM after each frame: X `$70`, Y `$84`, dir `$98`, off = `ObjGridOffset`
-`$394`, frac = `ObjPosFrac` `$3A8`, UET = `UndergroundExitType` `$5A`. Room `$46`, mode 5 throughout until
-frame 147.
+fraction 0, `UndergroundExitType` 1). Frames are counted from there. "Tap" is one frame holding only a
+direction perpendicular to Link's heading: Right+Up counts as Right. Only one direction may be held when Link
+leaves a grid point, or the tap is ignored (`Link_GoStraight`, section 5). RAM after each frame: X `$70`,
+Y `$84`, dir `$98`, off = `ObjGridOffset` `$394`, frac = `ObjPosFrac` `$3A8`, UET = `UndergroundExitType`
+`$5A`. Room `$46`, mode 5 throughout until frame 147.
 
 | frames | inputs | after: X, Y, off, frac, UET | what it does |
 |---|---|---|---|
@@ -72,14 +91,16 @@ frame 147.
 | 135-142 | Right 7, Up (tap) | `$FA`, `$8D`, `$FA`, `$00`, 1 | Frame 139: grid point X `$F8` at off 0 (the tile there is land), no reset. Tap at X `$FB`. |
 | 143-146 | Right 4 | `$00`, `$8D`, `$00`, `$00`, 1 | X wraps `$FE` to `$00`, off 0. The tile ahead (X `$10`) is water: more Right stands still. |
 | 147 | Left | `$00`, `$8D`, `$00`, `$00`, 1; mode 6 | The left edge test fires: X = `$00` is the left bound. |
-| 148-250 | none | room `$45`, mode 4: `$80`, `$7D`, dir 4, off `$00`, UET 1 | The scroll (mode 7). On frame 250 mode 4 places Link at `$45`'s exit position. Play from frame 251. |
+| 148-250 | none | room `$45`, mode 4: `$80`, `$7D`, dir 4, off `$00`, UET 1 | The scroll (mode 7). On frame 250 mode 4 places Link at `$45`'s exit position. |
+| 251-252 | none | `$80`, `$7D`, `$00`, `$00`, 1; mode 5 | Play: Link stands on the entrance, nothing happens. |
 | 253-258 | Down 6 | `$80`, `$85`, `$00`, `$00`, 0 | One full step. On frame 258 the offset reaches +8 and is reset; UET is cleared. |
 | 259-263 | Up 5 | `$80`, `$7D`, `$00`, `$80`, 0; mode `$10`, `CurLevel` 4 | One full step back. The reset and the entrance check happen in the same frame. |
 
-The sequence per frame in the row phase, e.g. frames 22-36 (X, off, frac): `$8A` `$02` `$00`, `$8B` `$03`
+The sequence per frame in the row phase, e.g. frames 22-32 (X, off, frac): `$8A` `$02` `$00`, `$8B` `$03`
 `$80`, tap: `$8A` `$FA` `$00`, `$8B` `$FB` `$80`, `$8D` `$FD` `$00`, `$8E` `$FE` `$80`, `$90` `$00` `$00`
 (a grid point reached at 0), `$91` `$01` `$80`, `$93` `$03` `$00`, tap: `$91` `$F9` `$80`, `$93` `$FB`
-`$00` ... The offset goes 0, +2, +3, then -6 or -7 after the tap, back up through 0, and never reaches +8.
+`$00` ... From a grid point the offset goes 0, +2, +3 or 0, +1, +3, and after a skipped grid point +1, +2;
+the tap turns it into -6 or -7, it counts back up through 0, and it never reaches +8.
 
 Control (trace): without the two-cell climb at X `$E8` (row `$9D`, fraction `$80` there) the same taps land
 Link exactly on X `$F0` at offset 0. The right edge test fires, and he is placed at room `$47`'s exit position
@@ -94,8 +115,8 @@ an overworld cave it is 1 from the cave's set-up on.
 
 The cave's init (modes `$B` and `$C`, submode 7) lays out the cave room and places Link at the entrance
 (`$70`, `$DD`), facing up, with a walk-in of 8 pixels. Its last store sets `UndergroundExitType` to 1. The
-flag stays 1 for the whole stay, because the only clear (section 3) is in mode 5 and the cave is mode `$B`
-(trace: 1 from the cave's first frame to the exit).
+flag stays 1 for the whole stay, because the only clear reachable on foot (section 3) is in mode 5 and the
+cave is mode `$B` (trace: 1 from the cave's first frame to the exit).
 
 `ModeBCave_Init_Sub7_EnterCave` [[asm](../src/bank1/modeb-cave-save-sprites.asm#L104) | [c](bank1/modeb-cave-save-sprites.c#L59)]
 ```c
@@ -122,12 +143,12 @@ void ModeBCave_Init_Sub7_EnterCave(void)  /* clobbers X */
 
 ### 2. Out of the cave: the exit position
 
-In the cave, Link leaves by its bottom edge. The edge test is the same `Link_CheckScreenEdge` as in the
-overworld (section 7): when it fires it adds 1 to `GameMode` and clears `IsUpdatingMode`. The cave's edge
-check sees that and replaces the mode with `$A`, keeping `RoomId`. Mode `$A` leads back to the room
-through mode 4. Nothing on the way touches `UndergroundExitType` (trace: Down held from the cave's first
-play frame; Link cannot move while the text is written, walks down as soon as it is done, and mode `$A`
-starts 198 frames after the cave's first play frame with the flag 1).
+In the cave, Link leaves by its bottom edge. The cave calls the edge test `Link_CheckScreenEdge` (section 7)
+directly, without the offset-0 gate of the overworld: when it fires it adds 1 to `GameMode` and clears
+`IsUpdatingMode`. The cave's edge check sees that and replaces the mode with `$A`, keeping `RoomId`. Mode
+`$A` leads back to the room through mode 4. Nothing on the way touches `UndergroundExitType` (trace: Down
+held from the cave's first play frame; Link cannot move while the text is written, walks down as soon as it
+is done, and mode `$A` starts 198 frames after the cave's first play frame with the flag 1).
 
 `Warp_CheckCaveEdgeExit` [[asm](../src/bank5/cave-cellar-exits.asm#L209) | [c](bank5/cave-cellar-exits.c#L145)]
 ```c
@@ -222,31 +243,6 @@ get the exit position (section 8).
 The burned tree is stairs (`Secret_RevealAndFlagStairsObj`, tile `$70`; the tile under Link was `$71`), so
 mode 4 ends on its first update.
 
-`Tree_Update` [[asm](../src/bank4/rock-wall-tree-secrets.asm#L249) | [c](bank4/rock-wall-tree-secrets.c#L153)]
-```c
-void Tree_Update(u8 tile_obj_index /*X*/)  /* clobbers X */
-{
-    if (Secret_IsForOtherQuest())
-        return;                     /* inlined here: asm:Secret_RevealAndFlag_Return */
-
-    u8 fire;
-    if (ObjState[WeaponSlotA] == FireState_Standing)
-        fire = WeaponSlotA;
-    else if (ObjState[WeaponSlotB] == FireState_Standing)
-        fire = WeaponSlotB;
-    else
-        return;
-    WeaponSlot = fire;
-
-    if (ObjTimer[fire] >= FireAboutToGoOut)
-        return;
-    bool apart = Collision_CheckTileObjWeapon(tile_obj_index, fire);   /* Z: no touch */
-    if (apart)
-        return;
-    Secret_RevealAndFlagStairsObj(tile_obj_index);    /* falls in */
-}
-```
-
 `Mode4Enter_StepOutside` [[asm](../src/bank7/update-mode-dispatch.asm#L247) | [c](bank7/update-mode-dispatch.c#L221)]
 ```c
 void Mode4Enter_StepOutside(void)
@@ -266,12 +262,21 @@ void Mode4Enter_StepOutside(void)
 
 Trace: back in `$46` at (`$80`, `$AD`), offset 0, `UndergroundExitType` 1, `UndergroundEntranceTile` `$71`.
 
-### 3. The only place the flag is cleared
+### 3. The only clear while walking
 
 `Link_EndMoveAndAnimate` runs after Link's move every frame. In modes 5 and 7 up, an offset that is a
 nonzero multiple of 8 is a finished step: it becomes 0. Only then, and only in mode 5, is
 `UndergroundExitType` cleared. An offset that comes back to 0 by counting does not clear it. Note also the
 order: the reset comes before `Warp_CheckUnderLink`, in the same frame (section 9).
+
+Two other routines store 0 in the flag; neither runs in this trick:
+- the continue menu's init, `Mode8Continue_Init` [[asm](../src/bank5/mode-inits-obj-lists.asm#L49)], so a death
+  clears it (trace: standing still at `$46`'s exit, the Zora's third shot killed Link; the flag stayed 1 through
+  the death and became 0 on mode 8's first init frame);
+- the recorder's whirlwind when it picks Link up, `Whirlwind_Update_Full`
+  [[asm](../src/bank1/whirlwind.asm#L99) | [c](bank1/whirlwind.c#L65)].
+
+Between the cave exit and Dungeon 4 Link neither dies nor plays the recorder.
 
 `Link_EndMoveAndAnimate` [[asm](../src/bank7/link-animate-ladder.asm#L150) | [c](bank7/link-animate-ladder.c#L163)]
 ```c
@@ -310,8 +315,8 @@ must never leave his offset at +8 or -8.
 
 ### 4. How the grid offset counts
 
-Link's grid is 8 pixels (half a 16-pixel square). His q-speed `$60` is added to (right, down) or subtracted
-from (left, up) `ObjPosFrac` four times a frame. Each carry or borrow is a pixel, counted in
+Link's grid is 8 pixels (half a 16-pixel square). His q-speed `$60` (1.5 pixels a frame) is added to (right,
+down) or subtracted from (left, up) `ObjPosFrac` four times a frame. Each carry or borrow is a pixel, counted in
 `ObjGridOffset`: +1 right or down, -1 left or up. At +8 or -8 a pixel is withheld, so a normal step stops
 exactly at the limit, and section 3 then resets it. The fraction alternates `$00`/`$80`, so Link moves 1, 2,
 1, 2 pixels: 2 when the fraction is `$80` or more going right or down, below `$80` going left or up.
@@ -428,20 +433,30 @@ limit -8 is 1 or 2 pixels behind him and +8 is a whole cell ahead, so another ta
 starts the same again. One tap per cell, and his walking move never ends on +8 or -8. Section 3 never clears
 the flag.
 
-Two details from the trace:
+Three details from the trace:
 - The tap must come at +3, or at +2 when the reversing frame moves only 1 pixel. From +2 a 2-pixel step back
   would reach -8, and from +1 any step back would.
 - The tap is one frame. Held a second frame, the perpendicular direction does not turn Link back (at 6 or 7
   pixels the rule returns), so he walks on backward into the -8 limit and the flag is cleared (trace: X `$82`
   off -6, Up again: X `$80` off 0, `UndergroundExitType` 0). Once a frame of the forward direction has
-  turned him back, the perpendicular direction is harmless again: the offset's sign then disagrees with his
-  heading, the rule returns, and he keeps going forward.
+  turned him back, a held perpendicular direction does nothing while the offset is negative (its sign
+  disagrees with his heading). From +1 to +3 in the next cell it is the next tap, and at 0 it turns him.
+- The tap frame must hold only the perpendicular direction when Link heads left or right: the held bits are
+  reduced to one in the order right, left, down, up, so Right+Up reads as Right (trace: at X `$83` off +3,
+  Up+Right: X `$85` off +5, no reversal; the flag cleared at X `$88`). Heading up or down, Up or Down may
+  stay held. And Link must leave the last grid point with one direction held: a diagonal there sets
+  `Link_GoStraight`, and the next perpendicular frame is ignored (trace: at (`$80`, `$A5`), Up+Right for 2
+  frames: Link goes up with `Link_GoStraight` 1; Right at off -3 does nothing, and he walks on to -8, flag
+  cleared).
 
 ### 6. Between grid points nothing is tested
 
-On a frame that starts with offset nonzero, neither the tile ahead nor the screen edge is tested. Holding
-Right, the tests run only on frames that start at offset 0 (in this trick: at X `$88`, `$90`, ... `$E8`,
-`$F8`, `$00`, all on land or open water ahead, except at the end).
+On a frame that starts with offset nonzero, neither the tile ahead nor the screen edge is tested. In this
+run the row legs test only these grid points (frames that start at offset 0 with Right held): X `$80`
+(row `$A5`), `$88`, `$90`, `$A0`, `$A8`, `$B8`, `$C0`, `$D0`, `$D8` (row `$9D`), `$E8` and `$F8` (row `$8D`).
+The tile tested at each is land. With one tap per cell the cadence crosses every third grid point from -1 to
++1 with no frame on it: `$98`, `$B0`, `$C8`, `$E0` and `$F0` are never tested. At X `$00` the frame that
+starts at offset 0 holds Left (frame 147).
 
 `Walker_CheckTileCollision` [[asm](../src/bank7/walker-collision-screen-edge.asm#L89) | [c](bank7/walker-collision-screen-edge.c#L33)]
 ```c
@@ -499,6 +514,17 @@ void Link_CheckScreenEdge(void)
 `Mode5Play_GoToNextMode` [[asm](../src/bank7/walker-collision-screen-edge.asm#L281) | [c](bank7/walker-collision-screen-edge.c#L209)]
 makes mode 5 into mode 6 (leave the room). Nothing in it, or in the scroll, touches `UndergroundExitType`.
 
+The runner's other way into the wrap, "1 frame right, sword clip", does not work at this edge on the NES ROM.
+One frame of Right from the grid point X `$E8` leaves Link at X `$E9`, offset +1. That X is in the outer
+border band, where new buttons are cleared, so A does nothing and Link does not swing. The Up of Up+A is then
+a tap at +1: it reverses him into -8, the offset is reset and the flag cleared. Right then takes him onto X
+`$F0` at offset 0 and into `$47` by an ordinary room change (trace: from (`$E8`, `$8D`) with fraction `$00`,
+Right 1, Up+A: X `$E8`, offset 0, `ObjState` 0, `UndergroundExitType` 0).
+
+`Link_MaskInputInBorder` [[asm](../src/bank5/border-input-mask.asm#L119) | [c](bank5/border-input-mask.c#L70)]
+clears the new buttons in the band. Its outer overworld bounds are `$D6` (down), `$45` (up), `$E9` (right)
+and `$07` (left).
+
 ### 8. The room change with the flag set: the teleport
 
 Leaving by the screen edge, mode 6's init draws Link, banks the room's kills, and in the overworld sets the
@@ -533,7 +559,8 @@ void Mode6Leave_Init(void)
 
 Modes 6 and 4 share one update. With the flag set it does not walk Link but runs `Mode4Enter_StepOutside`
 (section 2). The tree's entrance tile is stairs, so each of the two modes ends at once with the level song
-requested: this is the music restart.
+requested: this is the music restart (trace: `SongRequest` = `$01`, the overworld song, on the frame mode 6
+ends and again on the first play frame in `$45`).
 
 `Mode4Enter_UpdateEnterOrLeave` [[asm](../src/bank7/update-mode-dispatch.asm#L197) | [c](bank7/update-mode-dispatch.c#L177)]
 ```c
@@ -659,16 +686,15 @@ The same code also explains the first half of the trick. In `$46`, Link at (`$90
 tree's stairs: `Warp_HandleOW` records the tile (`$71`) in `UndergroundEntranceTile` and starts the cave
 (cave index `$1F`). Coming back out, that recorded tile is what makes `Mode4Enter_StepOutside` end at once
 (section 2) and later skip the walk in modes 6 and 4 (section 8). In the same room after the exit, the flag
-is what stops Link from going straight back down: a Zora shot once knocked him onto the stairs at
-(`$90`, `$AD`) with `UndergroundExitType` 1, and nothing happened (trace).
+is what stops Link from going straight back down the stairs: `Warp_CheckUnderLink` returns at its first test.
 
 ### 10. Damage boosts work too
 
-The runner also uses Zora shots. A knockback moves Link 4 pixels a frame and keeps his offset itself,
-zeroing it at every multiple of 8 inside the move. When `Link_EndMoveAndAnimate` runs, the offset is 0 or
-4, never +8 or -8, so the flag survives any number of boosts. Trace: room `$46`, from the exit position,
-standing still. Zora hits shoved Link 32 pixels down, 32 up, and 16 right (a tile ended that one), with
-offsets 4, 0, 4, 0 ... and `UndergroundExitType` 1 after each.
+The runner also uses Zora shots. A knockback moves Link 4 pixels a frame and keeps his offset itself:
+`Shove_MovePixels` zeroes it whenever it reaches a multiple of 8, inside its per-pixel loop. So at the end of
+a frame the offset of a knockback is never +8 or -8, and section 3 never clears the flag, however many boosts
+(trace: standing still at `$46`'s exit, two Zora hits shoved Link 32 pixels up and 32 down, with offsets -4,
+0, -4, 0 ... and 4, 0, 4, 0 ..., `UndergroundExitType` 1 after each).
 
 `Shove_MovePixels` [[asm](../src/bank7/shove.asm#L129) | [c](bank7/shove.c#L90)]
 ```c
@@ -706,14 +732,14 @@ void Shove_MovePixels(u8 obj_index /*X*/)
 
 ## The runner's explanation, checked
 
-| the runner said | on the NES ROM |
+| the runner said (summarized) | on the NES ROM |
 |---|---|
 | Entering a cave sets a flag. | Right. It is `UndergroundExitType` = 1, set by the cave's init (inside the cave), not by the walk into the entrance. It is still 1 when Link comes back out (section 1). |
 | A screen transition made while the flag is set restarts the music and teleports Link to the destination screen's entrance location. | Right. Modes 6 and 4 run `Mode4Enter_StepOutside` instead of the walk and request the level song each time. `Room_EnterCommon` places Link at the destination's exit position (sections 2, 8). Shown twice: into `$45` at (`$80`, `$7D`), and in the control run into `$47` at (`$B0`, `$9D`). |
 | Every overworld screen has one, defaulting to the top left if there's no secret. | Right in effect. Every room has an exit position in attributes A and F. In 34 of the 36 rooms with no cave or level it is (`$00`, `$4D`), the top left. It is data, not a default in code. |
-| The flag is not cleared after the teleport. It stays set until Link "moves away", i.e. is aligned to the grid. | Partly. It stays set after the teleport, but not until "aligned": Link stood on grid points at offset 0 many times with the flag set (X `$88`, `$90`, `$F8`, `$00`). It is cleared only on the frame his walking move in mode 5 leaves the offset at +8 or -8, a whole step (section 3). |
-| The grid offset is kept between -7.5 and 7.5; reaching ±8 resets it to 0 and clears the flag. | Right apart from the halves. The offset is whole pixels, -7 to +7 between steps. The sub-pixel is a separate byte, `ObjPosFrac`. |
-| Block clips (every half tile) or damage boosts move Link without the grid offset ever reaching ±8. | Right, and "every half tile" is exact: one tap per 8-pixel cell, half a 16-pixel square. But a block clip doesn't keep the offset short by itself. The reversal rule does: it rewrites +3 to -5, so the count restarts from the far side (section 5). Boosts: the knockback zeroes the offset itself at multiples of 8 (section 10). |
-| A cave with a stairs-walk animation loops it on every transition. | Consistent with the code, not traced. With `UndergroundEntranceTile` = `$24`, `Mode4Enter_StepOutside` raises Link in mode 6 and again in mode 4 before each mode ends. |
+| The flag is not cleared after the teleport. It stays set until Link "moves away", i.e. is aligned to the grid. | Partly. It stays set after the teleport, but not until "aligned": Link stood on grid points at offset 0 many times with the flag set (X `$88`, `$90`, `$F8`, `$00`). Apart from a death or the whirlwind (section 3), it is cleared only on the frame his walking move in mode 5 leaves the offset at +8 or -8, a whole step. |
+| The grid offset is kept between -7.5 and 7.5; reaching ±8 resets it to 0 and clears the flag. | Right. The offset counts whole pixels and stays within -7 to +7 between steps; the half is the separate fraction byte `ObjPosFrac` (`$00`/`$80`), so offset and fraction together run from -7.5 to +7.5. |
+| Block clips (every half tile) or damage boosts move Link without the grid offset ever reaching ±8. | Right, and "every half tile" is exact: one tap per 8-pixel cell, half a 16-pixel square. The block clip is the tap. One tap does not keep the offset short for good: a cell later it reaches ±8 unless the next tap comes, so every cell needs one. What restarts the count is the reversal rule rewriting +3 to -5 (section 5); only every third grid point is actually skipped (section 6). Boosts: the knockback zeroes the offset itself at multiples of 8 (section 10). |
+| A cave with a stairs-walk animation loops it on every transition. | Consistent with the code, not traced. With `UndergroundEntranceTile` = `$24`, mode 6 runs `Mode4Enter_StepOutside`: Link rises 1 pixel every 4 frames until `ObjY` equals `StairsTargetY`, the target of the last exit, wrapping through the top of the screen when he is above it. Mode 4 then places him `$10` below the new room's exit and he rises again. |
 | Moving north a little clears the treeline. | Right: from the exit row `$AD`, trees start at X `$A0`; row `$9D` is open to the edge. In the run above Link also climbs from `$9D` to `$8D` at X `$E8`, only to put the fraction at `$00` for the wrap. |
-| After the boosts: 1 frame right and a sword clip, or 2 frames right and tap up/down; normal screen scroll; 6 frames right, tap; 7 frames right, tap; hold right against the water; left. | "2 frames right, tap up", "6 frames right, tap up", "7 frames right, tap up", right to X `$00` (more right stands against the water), "left" match the frames above exactly. "Normal screen scroll" matches no input here. The sword variant was not tried. |
+| After the boosts: 1 frame right and a sword clip, or 2 frames right and tap up/down; normal screen scroll; 6 frames right, tap; 7 frames right, tap; hold right against the water; left. | "2 frames right, tap up", "6 frames right, tap up", "7 frames right, tap up", right to X `$00` (more right stands against the water), "left" match the frames above exactly. "Normal screen scroll" is most likely the screen wrap itself: section 7, frames 125-132. The sword variant does not work at this edge on the NES ROM: at X `$E9` A is cleared by the border band, and the Up alone clears the flag (section 7). |
