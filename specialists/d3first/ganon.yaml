@@ -4,3 +4,27 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../ganon.yaml, _generation.yaml]
 state_routes: [d3first]
+# The family's file draws half its resets' hearts from the chain table; since the owner's answer to question 28 (Dec
+# 4: "the share of resets drawn from real arrivals 0.5") the generation draws that half from the refitted table
+# (_generation.yaml), and the family's own draw went (its old reason, round 29's table, with it). 2.0.3.0 (Stage78):
+# 9:0x42 and 9:0x32 have no fitted arrivals (`chain_hp.d3first.json` leaves every door after the route change
+# unfitted: 2.0.2.0's chains part from today's route at step 232, the detour for 0x47's heart), so every reset takes the
+# draw below; the generation's (15% of the containers up, half at full) would repeat M23 (twice the hearts the route
+# brings to 9:0x42).
+ram_randomization:
+  hp: [0.07, 0.6]
+  full_hp: 0
+  chain_hp: 0
+  chain_bombs: 0
+  reasons:
+    chain_hp: 'Stage78: every seed door (9x42 from S, 9x32 from S) lies after the route change, which chain_hp.d3first.json
+      leaves unfitted (2.0.2.0''s chains part from today''s route at step 232: they went S from 0x38 to 0x48 for 0x47''s
+      heart container, and came through 0x28 with 15 containers), and the native loader refuses a share
+      drawn from a table with no arrival in any of the task''s rooms: every reset takes the fallback draws until the
+      route''s own chains refit the table.'
+    chain_bombs: 'Stage78: as chain_hp (no arrival at any of its doors).'
+    hp: 'Stage78 (M23): 2.0.2.0 brought Link to 9:0x42 with 4.7 hearts of 15 on average, 85-87% at half the containers
+      or less, 19-21% at 2 hearts or less (gen2-teachers'' 19 scopes and c1-768''s harvest), with the red ring; without
+      it (2.0.3.0) every hit in Level 9 costs four times as much. 1 to 8.4 hearts of 14, mean 4.7, until the route''s
+      own chains refit the table.'
+    full_hp: 'Stage78 (M23): no arrival at 9:0x42 came in at full health (2.0.2.0, with the ring).'

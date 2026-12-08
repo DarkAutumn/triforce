@@ -8,9 +8,23 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   glob that matched nothing was dropped and the family trained on the others).
 - ``harvested_fraction`` > 0: harvested start states the resets draw; **the family's harvested dir must hold some
   of its namespaces** (``check_harvested``; the native pool refuses too, at build and when a file goes missing under
-  a running pool).
+  a running pool), **and be a harvest it may draw** (2.0.3.0, ``triforce.arrivals``: of the model ``harvested_from``
+  names, else ``arrivals_from``, of its route, validated against today's route, walk and state format; M2, M3). A
+  task naming a store snapshot (``harvested_snapshot``) needs the store to hold it, whatever its share
+  (``named_snapshot_missing``, which the preflight reports use too).
+- ``ram_randomization.chain_hp`` / ``chain_bombs`` > 0 with ``arrivals_from`` naming a model (2.0.3.0): the seed
+  resets draw hearts and bombs from the fitted table; **the namespace's table must be fitted from that model on
+  today's route's steps** (``check_arrival_table``: before the refit such a task drew nothing from it without a word),
+  **and every seed door with fewer than ``MIN_CHAIN_SAMPLES`` arrivals there is declared**, by the table
+  (``provenance.mapping.unfitted``: after a route change) or by the task (``ram_randomization.fallback_doors``).
 - ``curriculum.enabled``: a track for **every seed state, except those ``curriculum.untracked`` declares** (globs of
   state names; ``check_curriculum``: a seed state without a track trained without one, seen only in ``run.json``).
+  A training draws only those tracks (``seed_tracks``; 2.0.3.0, the owner, Dec 4: "tracks that are no seed of the
+  task are filtered out", the native ``Curriculum::of_seeds``): another route's track in the family's folder, a
+  retired door's (its state is no seed any more) and a declared seed's are left out, so a track from a door that
+  waits for its route's next walk is a seed's, refused with it (``check_pending_walk``). Reported, not refused
+  (2.0.3.0, an owner question): track points inside the room whose file carries no watch (``watch_note``:
+  ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched.
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
   folder**
   (``task_demos``: ``paths.data_dir('demos')``, the checkout's ``target/demos`` while it has one, else the store's
@@ -22,8 +36,9 @@ Locations come from the config and ``triforce.paths`` only."""
 
 import fnmatch
 import json
+import os
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Optional
 
@@ -64,17 +79,123 @@ def _routes(config) -> str:
     return f"the states of routes {routes}" if routes else "every route's states"
 
 
+def named_snapshot_missing(task: str, snapshot: Optional[str]) -> Optional[str]:
+    """Why the harvested snapshot task ``task`` names (its ``harvested_snapshot``) cannot be read: the store does not
+    hold it (None: it names none, or the store holds it). One message for the training's checks and the preflight
+    reports."""
+    if snapshot is None:
+        return None
+    try:
+        paths.data('harvested', snapshot)
+    except paths.MissingError as error:
+        return f"{task} names harvested_snapshot {snapshot!r}: {error}"
+    return None
+
+
 def check_harvested(config, states_dir=None) -> list[str]:
     """The harvested start states the family draws (``harvested_fraction`` > 0; none drawn: []); raises
-    ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces."""
+    ``MissingInput`` when it draws them and its harvested dir holds none of its namespaces, or (2.0.3.0) when the
+    harvest is not one it may draw (``arrivals.harvest_problems`` of the folder the family's states are in: the
+    harvest of another model than the task's ``harvested_from``, else its ``arrivals_from``, of another route, or last
+    validated against another route, walk or state format than this checkout's; a task that names a model also needs
+    the harvest to say what it is of, its ``harvest.json``). A task naming a store snapshot (``harvested_snapshot``)
+    that the store does not hold is refused whatever its share (``named_snapshot_missing``)."""
+    if (missing := named_snapshot_missing(config.name, config.harvested_snapshot)) is not None:
+        raise MissingInput(missing)
     if config.harvested_fraction <= 0:
         return []
     found = config.resolve_harvested_states(states_dir)
+    folder = config.harvested_dir(states_dir)
     if not found:
-        folder = config.harvested_dir(states_dir)
         raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
                            f"states and {folder} holds none ({_routes(config)}){_where('harvested', folder)}")
+    from .arrivals import harvest_model, harvest_problems  # pylint: disable=import-outside-toplevel
+    problems = harvest_problems(Path(folder).parent, harvest_model(config.to_dict()),
+                                config.to_dict().get('state_routes'))
+    if problems:
+        raise MissingInput(f"{config.name} draws {config.harvested_fraction:.0%} of its resets from harvested start "
+                           f"states it may not draw: {'; '.join(problems)}")
     return found
+
+
+def check_arrival_table(config, states_dir=None) -> dict[str, str]:
+    """The fitted table a task draws its seed resets' hearts and bombs from (2.0.3.0: ``ram_randomization.chain_hp``
+    or ``chain_bombs`` above 0 with ``arrivals_from`` naming the model; the review of ``starts65``: before the refit
+    such a task silently drew nothing from it, the Nov 23 failure, "a run drew nothing from an input that was not
+    there"). Returns the seed doors that keep the ``hp`` and ``bombs`` draws, door -> why: the table holds fewer than
+    ``MIN_CHAIN_SAMPLES`` arrivals there and says why (``provenance.mapping.unfitted``: after the route change) or the
+    task declares it (``ram_randomization.fallback_doors``, globs of doors with the reason); {} for a task that draws
+    nothing from a named model's table. Raises ``MissingInput`` when a namespace the task draws seed states from has
+    no table fitted from that model on today's route's steps (none, the old format, another model, another route's
+    steps), naming the refit and the overlay that trains on the old draws instead; or when a seed door falls back
+    and nothing declares it. The native loader (``env::config::GameData::check_chain_hp``) checks the table's model
+    for every load and refuses nothing before the refit: every specialist loads, a training does not start."""
+    from .arrivals import door_name, route_identity   # pylint: disable=import-outside-toplevel
+    from .chain_hp import table_path                   # pylint: disable=import-outside-toplevel
+    spec, named = config.to_dict()['ram_randomization'], config.arrivals_from
+    shares = {key: spec.get(key) or 0.0 for key in ('chain_hp', 'chain_bombs')}
+    if named is None or not any(share > 0 for share in shares.values()):
+        return {}
+    drawn = ' and '.join(f"{key} {share:g}" for key, share in shares.items() if share > 0)
+    declared = spec.get('fallback_doors') or {}
+    by_namespace = defaultdict(list)
+    # A seed that is no door's (the game start, `start`) is no arrival and draws nothing from any table.
+    for seed in sorted(_stem(p) for p in config.resolve_start_states(states_dir)):
+        if _native.state_name(seed) is not None:
+            by_namespace[_native.state_namespace(seed)].append(seed)
+    fallback = {}
+    for ns, seeds in sorted(by_namespace.items(), key=str):
+        path = Path(table_path(ns))
+        table = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
+        provenance = (table or {}).get('provenance') or {}
+        if table is None:
+            problem = f"{path} is not there"
+        elif 'doors' not in table:
+            problem = f"{path} is of the old format (hearts by room, fitted from no named model's play)"
+        elif provenance.get('model') != named:
+            problem = f"{path} was fitted from {provenance.get('model')!r}"
+        elif (provenance.get('identity') or {}).get('route_steps_sha256') != route_identity(provenance.get('route')):
+            problem = (f"{path} was fitted on route {provenance.get('route')}'s steps as they were, not today's (a "
+                       f"route change moves its doors)")
+        else:
+            problem = None
+        if problem:
+            raise MissingInput(
+                f"{config.name} draws {drawn} of its seed resets' hearts and bombs from the table fitted from "
+                f"{named}'s arrivals (arrivals_from), and {problem}: refit it, a queue job, with `python -m "
+                f"triforce.chain_hp --model {named}` and commit {path.name}; or train on the hp and bombs draws alone "
+                f"with an overlay of the task: `ram_randomization: {{chain_hp: 0, chain_bombs: 0, reasons: "
+                f"{{chain_hp: WHY, chain_bombs: WHY}}}}`")
+        unfitted = (provenance.get('mapping') or {}).get('unfitted') or {}
+        missing = []
+        for seed in seeds:
+            door = door_name(*_native.state_name(seed))
+            if len((table['doors'].get(door) or {}).get('hearts') or []) >= _native.MIN_CHAIN_SAMPLES:
+                continue
+            why = unfitted.get(door) or next((reason for glob, reason in declared.items()
+                                              if fnmatch.fnmatchcase(door, glob)), None)
+            if why is None:
+                missing.append(door)
+            else:
+                fallback[door] = why
+        if missing:
+            missing = sorted(set(missing))
+            raise MissingInput(
+                f"{config.name}: {path} holds fewer than {_native.MIN_CHAIN_SAMPLES} arrivals at {len(missing)} of its "
+                f"seed doors, which then keep the hp and bombs draws, and neither the table nor the task says why: "
+                f"{missing}. Declare them in the task's ram_randomization.fallback_doors (a door glob: the reason)")
+        # The native loader refuses a table with no fitted door in any of the task's rooms at the first env
+        # (`GameData::check_chain_hp`, "one of its rooms"): refused here before the job waits (FableData82 P3).
+        rooms = {tuple(int(part, 0) for part in room.strip('()').split(',')[:2]) for room in config.to_dict()['rooms']}
+        if not any(len(door.get('hearts') or []) >= _native.MIN_CHAIN_SAMPLES
+                   and (m := re.match(r'(\d+)_([0-9a-f]{2})', name)) and (int(m[1]), int(m[2], 16)) in rooms
+                   for name, door in table['doors'].items()):
+            raise MissingInput(
+                f"{config.name}: {path} holds no door with {_native.MIN_CHAIN_SAMPLES} arrivals or more in any of the "
+                f"task's rooms, which the env refuses at its first reset (every seed door unfitted: "
+                f"{sorted(fallback)}); train on the hp and bombs draws alone with an overlay of the task: "
+                f"`ram_randomization: {{chain_hp: 0, chain_bombs: 0, reasons: {{chain_hp: WHY, chain_bombs: WHY}}}}`")
+    return fallback
 
 
 def small_harvested_entries(found: list[str]) -> dict[str, int]:
@@ -101,10 +222,14 @@ def untracked(config) -> list[str]:
 
 def track_starts(trajectories) -> dict[str, str]:
     """Track name -> the seed state it was explored from (``<trajectories>/<track>/trajectory.json``
-    ``start_state``), as the native curriculum loads them."""
+    ``start_state``), as the native curriculum loads them (``load_tracks``): only a track whose ``success`` is true
+    and that holds at least one point (``[0-9]*.state``)."""
     starts = {}
     for meta in sorted(Path(trajectories).glob('*/trajectory.json')):
-        start = json.loads(meta.read_text(encoding='utf-8')).get('start_state')
+        data = json.loads(meta.read_text(encoding='utf-8'))
+        if data.get('success') is not True or not any(meta.parent.glob('[0-9]*.state')):
+            continue
+        start = data.get('start_state')
         starts[meta.parent.name] = _stem(str(start)) if start else meta.parent.name
     return starts
 
@@ -119,17 +244,29 @@ def declaration(missing, seeds) -> list[str]:
     return sorted(out)
 
 
+def seed_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
+    """The tracks of ``trajectories`` a training of ``config`` draws (``track_starts``, name -> seed state): those
+    explored from one of its seed states that ``curriculum.untracked`` does not declare, as the native
+    ``Curriculum::of_seeds`` keeps them (2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered
+    out")."""
+    seeds = {_stem(p) for p in config.resolve_start_states(states_dir)}
+    declared = untracked(config)
+    return {track: start for track, start in track_starts(trajectories).items()
+            if start in seeds and not any(fnmatch.fnmatchcase(start, g) for g in declared)}
+
+
 def check_curriculum(config, trajectories, states_dir=None) -> dict:
-    """The curriculum's tracks (name -> seed state); raises ``MissingInput`` when ``trajectories`` holds no track,
-    or a seed state of the task has no track and ``curriculum.untracked`` does not declare it."""
-    starts = track_starts(trajectories)
-    if not starts:
-        raise MissingInput(f"{config.name}: the curriculum is on and {trajectories} holds no track "
-                           f"(<track>/trajectory.json){_where('trajectories', trajectories)}")
+    """The curriculum's tracks a training draws (``seed_tracks``: name -> seed state); raises ``MissingInput`` when
+    a seed state of the task has no track and ``curriculum.untracked`` does not declare it. A task that declares
+    every seed untracked draws none (empty), as the lab trains it with the curriculum off (``lab.collect``)."""
+    starts = seed_tracks(config, trajectories, states_dir)
     seeds = sorted(_stem(p) for p in config.resolve_start_states(states_dir))
     declared = untracked(config)
     have = set(starts.values())
     missing = [s for s in seeds if s not in have and not any(fnmatch.fnmatchcase(s, g) for g in declared)]
+    if not starts and (missing or not seeds):
+        raise MissingInput(f"{config.name}: the curriculum is on and {trajectories} holds no track "
+                           f"(<track>/trajectory.json) of its seed states{_where('trajectories', trajectories)}")
     if missing:
         raise MissingInput(f"{config.name}: {len(missing)} of {len(seeds)} seed states have no curriculum track in "
                            f"{trajectories} and the task does not declare them: {missing}. Explore them, or add to "
@@ -137,12 +274,176 @@ def check_curriculum(config, trajectories, states_dir=None) -> dict:
     return starts
 
 
-def check_task(config, states_dir=None, trajectories: Optional[str] = None) -> None:
-    """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one)."""
+# The override of `check_pending_walk` (any value but empty or 0): the suites play the pending doors' rooms as they
+# are saved; a training or an evaluation that sets it says so in its command.
+ALLOW_PENDING_WALK = 'TRIFORCE_ALLOW_PENDING_WALK'
+
+
+def _allow_pending() -> bool:
+    return os.environ.get(ALLOW_PENDING_WALK, '0') not in ('', '0')
+
+
+def pending_states(names, states_dir=None) -> dict:
+    """The state names among ``names`` that wait for their route's next walk (``entry_states.pending_walk``), name ->
+    ``rebuild`` or ``retired``; a bare name or a route without a walk record is never pending."""
+    from . import entry_states                                   # pylint: disable=import-outside-toplevel
+    states_dir = str(states_dir or _native.paths()['states_dir'])
+    by_namespace: dict = {}
+    pending = {}
+    for name in names:
+        namespace = entry_states.state_namespace(name)
+        if namespace is None:
+            continue
+        if namespace not in by_namespace:
+            try:
+                route = entry_states.namespace_route(namespace)
+            except ValueError:
+                route = None
+            by_namespace[namespace] = entry_states.pending_walk(route, states_dir) if route else {}
+        kind = by_namespace[namespace].get(f'{name}.state')
+        if kind is not None:
+            pending[name] = kind
+    return pending
+
+
+def check_pending_walk(config, states_dir=None) -> dict:
+    """The seed states of ``config`` that wait for their route's next walk (``entry_states.pending_walk``: the route
+    changed after its walk; 2.0.3.0, ``d3first`` without the red ring's stretch and 0x47's heart), name -> ``rebuild``
+    or ``retired``; raises ``MissingInput`` naming them unless ``$TRIFORCE_ALLOW_PENDING_WALK`` is set: such a state
+    holds what the old route brought to its door (a heart container more, the old walk's bombs and kills), or a door
+    the route no longer has."""
+    pending = pending_states((_stem(p) for p in config.resolve_start_states(states_dir)), states_dir)
+    if pending and not _allow_pending():
+        raise MissingInput(
+            f"{config.name}: {len(pending)} of its start states wait for their route's next walk (the route changed "
+            f"after the walk that made them): {', '.join(f'{name} ({kind})' for name, kind in sorted(pending.items()))}; "
+            f"walk the route first (`python -m triforce.entry_states walk`, then `install`), or set "
+            f"${ALLOW_PENDING_WALK}=1 to start from them as they are")
+    return pending
+
+
+# The override of `check_pending_refit` (any value but empty or 0), as `ALLOW_PENDING_WALK`: a training that sets it
+# says so in its command.
+ALLOW_PENDING_REFIT = 'TRIFORCE_ALLOW_PENDING_REFIT'
+# The override of `check_unfitted_hearts` (any value but empty or 0): the owner's ruling for stage 1 of 2.0.3.0
+# (decisions, Dec 5: "Heart values from Dungeon 8's exit on: off for stage 1", refitted before the PPO stage); a
+# training that sets it says so in its command.
+ALLOW_UNFITTED_HEARTS = 'TRIFORCE_ALLOW_UNFITTED_HEARTS'
+
+
+def late_heart_rows(config, marker: str, states_dir=None) -> tuple[Optional[str], dict]:
+    """The seed states of ``config`` (and so its curriculum tracks' seeds: ``seed_tracks``) whose route step is at or
+    after their heart-value table's ``marker`` (``pending_refit`` or ``unfitted``: ``{from_step, why}``,
+    ``triforce/heart_value[.<ns>].json``), as (the marker's ``why``, state name -> step); none when the task prices no
+    hearts from the table (``reward.heart_value``: ``exit`` or ``potential``)."""
+    from . import entry_states                                   # pylint: disable=import-outside-toplevel
+    from .heart_value import TABLE_PATH                          # pylint: disable=import-outside-toplevel
+    heart_value = config.to_dict()['reward']['heart_value']
+    if not (heart_value.get('exit') or heart_value.get('potential')):
+        return None, {}
+    states_dir = Path(states_dir or _native.paths()['states_dir'])
+    names = {_stem(p) for p in config.resolve_start_states(str(states_dir))}
+    tables: dict = {}
+    late, why = {}, None
+    for name in sorted(names):
+        namespace = entry_states.state_namespace(name)
+        if namespace not in tables:
+            path = Path(TABLE_PATH if namespace is None else f'{os.path.splitext(TABLE_PATH)[0]}.{namespace}.json')
+            mark = json.loads(path.read_text(encoding='utf-8')).get(marker) if path.is_file() else None
+            tables[namespace] = (mark, entry_states.RouteIndex(entry_states.namespace_route(namespace))
+                                 if mark else None)
+        mark, index = tables[namespace]
+        step = index.step_of(str(states_dir / f'{name}.state')) if mark else None
+        if step is not None and step >= mark['from_step']:
+            late[name] = step
+            why = mark.get('why')
+    return why, late
+
+
+def check_pending_refit(config, states_dir=None) -> dict:
+    """The seed states of ``config`` at or after their heart-value table's ``pending_refit.from_step``
+    (``late_heart_rows``: a table ``python -m triforce.heart_value --realign`` carried onto a changed route; from
+    there each row is the old route's), state name -> step; raises ``MissingInput`` naming them unless
+    ``$TRIFORCE_ALLOW_PENDING_REFIT`` is set.  2.0.3.0 (the review of route65): the realigned ``d3first`` table passes
+    the native ``HeartValues::check``, so without this a Level 9 family would price hearts from the ring-era rows once
+    the walk is installed."""
+    _, late = late_heart_rows(config, 'pending_refit', states_dir)
+    if late and os.environ.get(ALLOW_PENDING_REFIT, '0') in ('', '0'):
+        raise MissingInput(
+            f"{config.name}: reward.heart_value prices hearts from a table that waits for its refit (`pending_refit`: "
+            f"every row from its step on is the old route's), and {len(late)} of its starts are there: "
+            f"{', '.join(f'{name} (step {step})' for name, step in late.items())}; refit the table from the route's "
+            f"chains (`python -m triforce.heart_value <chain jsonl>... --route <route>`), or set "
+            f"${ALLOW_PENDING_REFIT}=1 to price them from the old rows")
+    return late
+
+
+def check_unfitted_hearts(config, states_dir=None, log=None) -> dict:
+    """The seed states of ``config`` at or after their heart-value table's ``unfitted.from_step``
+    (``late_heart_rows``: rows left without curves, ``python -m triforce.heart_value --unfit-from``), state name ->
+    step. There a task that prices hearts gets no in-room term and an exit part of hearts over containers: several
+    times less per heart lost than in its fitted rooms (FableData82 P2). Raises ``MissingInput`` naming them and the
+    table's why, unless ``$TRIFORCE_ALLOW_UNFITTED_HEARTS`` is set; then ``log`` (a print) states them."""
+    why, late = late_heart_rows(config, 'unfitted', states_dir)
+    if not late:
+        return late
+    starts = ', '.join(f'{name} (step {step})' for name, step in late.items())
+    if os.environ.get(ALLOW_UNFITTED_HEARTS, '0') in ('', '0'):
+        raise MissingInput(
+            f"{config.name}: reward.heart_value prices hearts from a table whose rows from step "
+            f"{min(late.values())} on are unfitted (`unfitted`: {why}), and {len(late)} of its starts are there: "
+            f"{starts}; refit the table (`python -m triforce.heart_value <chain jsonl>... --route <route>`), or set "
+            f"${ALLOW_UNFITTED_HEARTS}=1 to train them with hearts unpriced in the room")
+    if log is not None:
+        log(f"{config.name}: {len(late)} seed states price hearts from unfitted rows (no in-room term; "
+            f"${ALLOW_UNFITTED_HEARTS} set; the table: {why}): {starts}")
+    return late
+
+
+def check_task(config, states_dir=None, trajectories: Optional[str] = None, log=None) -> dict[str, str]:
+    """Every input a training of ``config`` declares (``trajectories``: its curriculum's folder, None without one).
+    Returns the seed doors that keep the hp and bombs draws, with why (``check_arrival_table``); ``log`` states the
+    seed states that train on unfitted heart rows (``check_unfitted_hearts``)."""
     check_start_states(config, states_dir)
+    check_pending_walk(config, states_dir)
     check_harvested(config, states_dir)
+    fallback = check_arrival_table(config, states_dir)
     if trajectories is not None:
         check_curriculum(config, trajectories, states_dir)
+    check_pending_refit(config, states_dir)
+    check_unfitted_hearts(config, states_dir, log)
+    return fallback
+
+
+def unwatched_track_points(trajectories) -> dict[str, list[str]]:
+    """The curriculum's track points inside the room (``NNNN.state`` past ``0000``, the room's entry: a reset from
+    one keeps the saved watch, ``zelda::Session::load_watched``) whose file carries no watch, by track (track ->
+    point names; tracks with none left out). Every track explored before ``TFZSTATE`` 7 is such: its starts begin
+    unwatched (a first look), not as the play that saved them had watched. A file whose watch is of a version this
+    build does not read is refused at load and is not counted here."""
+    out = {}
+    for track in sorted(track_starts(trajectories)):
+        points = sorted(Path(trajectories, track).glob('[0-9][0-9][0-9][0-9].state'))
+        bare = [p.stem for p in points if p.stem != '0000' and _native.state_info(p.read_bytes())['watch'] is None]
+        if bare:
+            out[track] = bare
+    return out
+
+
+def watch_note(config, trajectories: Optional[str]) -> Optional[str]:
+    """The preflight's report on the starts inside a room that carry no watch (``unwatched_track_points``), or None.
+    A report, not a refusal: refusing them would refuse every curriculum training until the tracks are explored
+    again (an owner question, 2.0.3.0); door states load without a watch anyway (the load drops it)."""
+    if trajectories is None or not Path(trajectories).is_dir():
+        return None
+    bare = unwatched_track_points(trajectories)
+    if not bare:
+        return None
+    count = sum(len(points) for points in bare.values())
+    tracks = ', '.join(f'{track} ({len(points)})' for track, points in bare.items())
+    return (f"{config.name}: {count} curriculum track points inside the room carry no watch (TFZSTATE 6, or none "
+            f"saved) in {trajectories}: their starts begin unwatched, not as the play that saved them had watched; "
+            f"tracks: {tracks}")
 
 
 def task_demos(config) -> tuple[list[Path], Optional[float], Optional[list[str]]]:

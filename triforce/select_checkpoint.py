@@ -56,7 +56,8 @@ from typing import Callable, Optional
 
 from . import paths, store
 from .eval_batch import (BatchError, Entry, Options, arrival, arrival_hearts, bare_state, batch_work,
-                         chain_entry, parse_target, read_runs, route_segments, run_batch, segment_starts)
+                         chain_entry, check_chain_scopes, parse_target, read_runs, route_segments, run_batch,
+                         segment_starts)
 from .jobs import announce
 from .paths import scratch
 
@@ -565,7 +566,15 @@ def build_plan(args) -> tuple[Plan, list[Candidate]]:
                       args.redo, team and team['name'])
     # The part the candidates play (round 32): a start before the route's own_models_until selects its own run.
     route = args.route or registry.MAIN_ROUTE
-    key = step_policy(route, _start_step(route_steps(route), start), args.family)
+    steps = route_steps(route)
+    first = steps[_start_step(steps, start)]
+    key = step_policy(route, first['index'], args.family)
+    # 2.0.3.0: a start room the team plays by a room slot of the family: the candidates replace that slot, and the
+    # promoted baseline is its run (the part's or the family's run never plays the room).
+    if not first['in_cave']:
+        room = registry.room_policy(args.family, route, store.room_tag(first['level'], first['room']))
+        if room in registry.room_keys(args.family, args.models_dir, route):
+            key = room
     plan = Plan(args.family, run_dir, start, args.clips == 'on', args.route, args.stop_at, chain_args, target,
                 args.runs, args.first_seed, args.confirm, confirm_first, args.confirm_top, Path(chains_dir).resolve(),
                 options, key=key, headless=args.headless)
@@ -594,6 +603,14 @@ def main(argv=None) -> int:
     code = 0
     if not args.report_only:
         entries = selection.entries()
+        # Every chain plays the plan's segment with the team in use, a candidate's under --checkpoint KEY (Scope88).
+        candidate = next((c for c in pool if c.path is not None), pool[0])
+        try:
+            check_chain_scopes([chain_entry('scope', candidate_args(plan, candidate, 'screen'), plan.options)],
+                               args.models_dir)
+        except BatchError as error:
+            print(f"triforce select-checkpoint: error: {error}", file=sys.stderr)
+            return 2
         announce('batch', batch_work(entries), plan.options.batch)
         plan.chains_dir.mkdir(parents=True, exist_ok=True)
         code = run_batch(plan.options.batch, entries, logs_dir=args.logs_dir, cores=args.parallel,

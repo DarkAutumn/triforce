@@ -161,13 +161,6 @@ pub fn take_tiles(at: Position, take: Take, bounds: LinkBounds) -> Vec<Tile> {
     xs.iter().flat_map(|&c| ys.iter().map(move |&r| (c, r))).collect()
 }
 
-/// The tiles on which some position of Link within `bounds` takes an item at `at` (a trap's tiles: the path search
-/// goes round every one).
-pub fn touch_tiles(at: Position, take: Take, bounds: LinkBounds) -> Vec<Tile> {
-    let [xs, ys] = [0, 1].map(|axis| axis_tiles(take_window(take, at, axis), bounds[axis], axis, false));
-    xs.iter().flat_map(|&c| ys.iter().map(move |&r| (c, r))).collect()
-}
-
 /// Tiles an object of `dims` at `position` occupies (`self_tiles`).
 pub fn self_tiles(position: Position, dims: (i32, i32)) -> Vec<Tile> {
     let (tx, ty) = position.tile();
@@ -298,11 +291,6 @@ impl Item {
     /// The tiles Link takes it from ([`take_tiles`], asm:Item_TryTake).
     pub fn take_tiles(&self, bounds: LinkBounds) -> Vec<Tile> {
         take_tiles(self.position, Take::Box, bounds)
-    }
-
-    /// The tiles on which Link can touch it ([`touch_tiles`]).
-    pub fn touch_tiles(&self, bounds: LinkBounds) -> Vec<Tile> {
-        touch_tiles(self.position, Take::Box, bounds)
     }
 }
 
@@ -986,6 +974,16 @@ impl GameView {
         !self.is_door_locked(direction) && !self.is_door_barred(direction)
     }
 
+    /// The lying clocks Link is fenced from here ([`fenced_clocks`], 2.0.3.0: while a Wallmaster is still to come).
+    pub fn fenced_clocks(&self) -> Vec<(i32, i32)> {
+        fenced_clocks(&self.ram[..0x800])
+    }
+
+    /// The tiles of Link's positions inside a fence here ([`clock_fence_tiles`]): none without a fenced clock.
+    pub fn clock_fence_tiles(&self) -> Vec<Tile> {
+        self.fenced_clocks().into_iter().flat_map(|c| clock_fence_tiles(c, self.link_bounds())).collect()
+    }
+
     /// Whether Link can move in `direction` (the NES flow of asm:Walker_Move).
     pub fn can_link_move(&self, direction: Direction) -> bool {
         let (px, py) = (self.link.position.x, self.link.position.y);
@@ -1027,9 +1025,7 @@ impl GameView {
     /// The way a press across his line moves Link off the grid, facing `f` (asm:Link_ModifyDirOnGridLine cases 4-6):
     /// back while the offset is under 4 and he is still walking away from the grid point he left, else on.
     fn carried_way(&self, f: Direction) -> Direction {
-        let offset = self.byte(Var::LinkGridOffset) as i8;
-        let away = if f.value() & 0x0A != 0 { offset < 0 } else { offset > 0 };
-        if self.peek(LINK_GO_STRAIGHT) == 0 && offset.unsigned_abs() < 4 && away { f.opposite() } else { f }
+        carried_way(&self.ram[..0x800], f)
     }
 
     /// [`GameView::can_link_move`] for Link at (`px`, `py`) facing `facing` (game direction bits), off the grid or
@@ -1739,4 +1735,173 @@ pub fn at_doorway_mouth(ram: &[u8], direction: Direction) -> bool {
             Direction::N | Direction::S => px == DOORWAY_REQUIRED_X,
             _ => py == DOORWAY_REQUIRED_Y,
         }
+}
+
+/// The way a press across his line moves Link off the grid, facing `f`, from the CPU RAM ([`GameView::press_point`];
+/// asm:Link_ModifyDirOnGridLine cases 4-6): back while the offset is under 4 and he is still walking away from the grid
+/// point he left, else on.
+fn carried_way(ram: &[u8], f: Direction) -> Direction {
+    let offset = ram[Var::LinkGridOffset.addr() as usize] as i8;
+    let away = if f.value() & 0x0A != 0 { offset < 0 } else { offset > 0 };
+    if ram[LINK_GO_STRAIGHT as usize] == 0 && offset.unsigned_abs() < 4 && away { f.opposite() } else { f }
+}
+
+/// The way Link's next frame of a press of `direction` moves him, from the CPU RAM: off the grid, outside a doorway
+/// and without a ladder out, a press across his line carries him along it first ([`GameView::press_point`]); else
+/// `direction`.
+pub fn walk_way(ram: &[u8], direction: Direction) -> Direction {
+    let byte = |v: Var| ram[v.addr() as usize];
+    if byte(Var::LinkGridOffset) == 0 || byte(Var::DoorwayDir) != 0 || byte(Var::LadderSlot) != 0 {
+        return direction;
+    }
+    match Direction::from_value(byte(Var::LinkDirection)) {
+        Some(f) if direction != f && direction != f.opposite() => carried_way(ram, f),
+        _ => direction,
+    }
+}
+
+/// The clock fence (2.0.3.0, the owner, Dec 4, on 7:0x0d: "Fence it"): Link's corner minus a fenced clock's, X then
+/// Y, inclusive. A clock taken while a Wallmaster is still to come freezes the hand in the wall, out of reach, and the
+/// room can't be cleared (`~/zelda/2.0.3.0-clocks.md` §4), so while one is ([`fenced_clocks`]) Link keeps out of
+/// every place from which he could take a lying clock, himself or with his sword:
+/// - Link takes a dropped item when |his X − its X| < 9 and |his Y + 3 − its Y| < 9 (asm:Item_TryTake); the sword's
+///   slot `$0D` takes it the same way from the sword's corner, in every state of a swing (asm:Drop_UpdateItem,
+///   asm:Drop_ItemTakerObjSlots);
+/// - the sword's corner is Link's plus [`SWORD_REACH`] (asm:Sword_LinkToWeaponOffsetsX/Y, states 1-4; state 5 keeps
+///   state 4's place): X −11 to +11, Y −14 (state 1 facing down) to +13 (state 2 facing down);
+/// - so with Link's corner minus the clock's in X −19..+19 and Y −24..+19 some facing's swing (or Link) takes it, and
+///   from outside that box none does ([`swing_takes`]; the wooden, white and magic swords swing alike).
+///
+/// The boomerang, the third taker (slot `$0F`), is never offered in 7:0x0d (game.yaml `no_boomerang`), the arrow
+/// (slot `$12`) is off in the wallmaster family; a Bubble's or a hand's shove may still carry him in (the owner: "The
+/// bubble shove is fine, that's sufficiently rare that we won't bother with it"). After the last Wallmaster the clock
+/// is an ordinary drop: no fence.
+pub const CLOCK_FENCE: [(i32, i32); 2] = [(-19, 19), (-24, 19)];
+
+/// The sword's corner minus Link's in states 1-4 of a swing facing N, S, W, E (asm:Sword_LinkToWeaponOffsetsX/Y).
+pub const SWORD_REACH: [(Direction, [(i32, i32); 4]); 4] = [
+    (Direction::N, [(-1, -9), (-1, -10), (-1, -9), (-1, -1)]),
+    (Direction::S, [(1, -14), (1, 13), (1, 9), (1, 5)]),
+    (Direction::W, [(0, -11), (-11, 3), (-7, 3), (-3, 3)]),
+    (Direction::E, [(-8, -11), (11, 3), (7, 3), (3, 3)]),
+];
+
+/// A taker with its corner at `at` takes a dropped item at `item` (asm:Item_TryTake: X within 8, Y + 3 within 8).
+fn takes(at: (i32, i32), item: (i32, i32)) -> bool {
+    (at.0 - item.0).abs() < 9 && (at.1 + 3 - item.1).abs() < 9
+}
+
+/// Link with his corner at `link` takes a dropped item at `item` himself (asm:Item_TryTake).
+pub fn link_takes(link: (i32, i32), item: (i32, i32)) -> bool {
+    takes(link, item)
+}
+
+/// Link's corner at `link` takes the item at `item` himself, or a swing facing `facing` does in some state.
+pub fn swing_takes(link: (i32, i32), item: (i32, i32), facing: Direction) -> bool {
+    takes(link, item)
+        || SWORD_REACH
+            .iter()
+            .filter(|(d, _)| *d == facing)
+            .flat_map(|(_, states)| states.iter())
+            .any(|&(ox, oy)| takes((link.0 + ox, link.1 + oy), item))
+}
+
+/// Link's corner at `link` is inside the fence of the clock at `clock` ([`CLOCK_FENCE`]).
+pub fn in_clock_fence(link: (i32, i32), clock: (i32, i32)) -> bool {
+    let [(x0, x1), (y0, y1)] = CLOCK_FENCE;
+    let (dx, dy) = (link.0 - clock.0, link.1 - clock.1);
+    (x0..=x1).contains(&dx) && (y0..=y1).contains(&dy)
+}
+
+/// A Wallmaster (`$27`) is still to come in the CPU RAM's room: one in object slots `$01-$0B` out of the wall or
+/// waiting in it, not dying (ObjMetastate below `$10`).
+pub fn wallmaster_to_come(ram: &[u8]) -> bool {
+    (1..=0x0B).any(|s| ram[0x34F + s] == crate::enums::enemy::WALLMASTER && ram[0x405 + s] < 0x10)
+}
+
+/// The lying clocks (corners) Link is fenced from ([`CLOCK_FENCE`]), from the CPU RAM: every dropped clock (ObjType
+/// `$60`, item id `$21`) in object slots `$01-$0B` while a Wallmaster is still to come ([`wallmaster_to_come`]); none
+/// otherwise.
+pub fn fenced_clocks(ram: &[u8]) -> Vec<(i32, i32)> {
+    if !wallmaster_to_come(ram) {
+        return Vec::new();
+    }
+    (1..=0x0B)
+        .filter(|&s| ram[0x34F + s] == 0x60 && ram[0xAC + s] == crate::enums::item::CLOCK as u8)
+        .map(|s| (i32::from(ram[0x70 + s]), i32::from(ram[0x84 + s])))
+        .collect()
+}
+
+/// A frame's walk of Link's corner from `link` the way `way` is kept out by the fence of one of `clocks`: two pixels on
+/// (a frame walks 1 or 2) it is inside a fence he is outside of, or deeper in one he stands in (closer to its clock on
+/// that axis); a step out of a fence he stands in is let through.
+pub fn fence_blocks(clocks: &[(i32, i32)], link: (i32, i32), way: Direction) -> bool {
+    let (ux, uy) = match way {
+        Direction::N => (0, -1),
+        Direction::S => (0, 1),
+        Direction::W => (-1, 0),
+        Direction::E => (1, 0),
+        _ => return false,
+    };
+    let next = (link.0 + 2 * ux, link.1 + 2 * uy);
+    clocks.iter().any(|&c| {
+        let toward = ux * (c.0 - link.0) > 0 || uy * (c.1 - link.1) > 0;
+        in_clock_fence(next, c) && (!in_clock_fence(link, c) || toward)
+    })
+}
+
+/// The tiles ([`Position::tile`]) of Link's positions within `bounds` inside the fence of the clock at `clock`: the
+/// path search goes round them and the observation's grid marks them as walls (`crate::tiles::build_grid`).
+pub fn clock_fence_tiles(clock: (i32, i32), bounds: LinkBounds) -> Vec<Tile> {
+    let [xs, ys] = [0, 1].map(|axis| {
+        let (lo, hi) = CLOCK_FENCE[axis];
+        let at = if axis == 0 { clock.0 } else { clock.1 };
+        axis_tiles((at + lo, at + hi), bounds[axis], axis, false)
+    });
+    xs.iter().flat_map(|&c| ys.iter().map(move |&r| (c, r))).collect()
+}
+
+#[cfg(test)]
+mod clock_fence_tests {
+    use super::*;
+    use crate::enums::{enemy, item};
+
+    const FACINGS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
+
+    /// The fence is the swing's reach exactly: from every corner outside it neither Link nor any facing's swing takes
+    /// the clock, and on each of its four edges some facing's does.
+    #[test]
+    fn the_fence_is_the_swings_reach() {
+        let clock = (0x80, 0x9D);
+        let [(x0, x1), (y0, y1)] = CLOCK_FENCE;
+        let any = |dx: i32, dy: i32| FACINGS.iter().any(|&f| swing_takes((clock.0 + dx, clock.1 + dy), clock, f));
+        for dx in -48..=48 {
+            for dy in -48..=48 {
+                if !in_clock_fence((clock.0 + dx, clock.1 + dy), clock) {
+                    assert!(!any(dx, dy), "({dx}, {dy}) outside the fence takes it");
+                }
+            }
+        }
+        assert!((y0..=y1).any(|dy| any(x0, dy)) && (y0..=y1).any(|dy| any(x1, dy)), "the W and E edges are reached");
+        assert!((x0..=x1).any(|dx| any(dx, y0)) && (x0..=x1).any(|dx| any(dx, y1)), "the N and S edges are reached");
+    }
+
+    /// Fenced only while a Wallmaster is still to come; a walk into the fence is kept out, one out of it is not.
+    #[test]
+    fn the_fence_stands_while_a_wallmaster_is_to_come() {
+        let mut ram = vec![0u8; 0x800];
+        (ram[0x34F + 3], ram[0xAC + 3], ram[0x70 + 3], ram[0x84 + 3]) = (0x60, item::CLOCK as u8, 0x80, 0x9D);
+        assert!(fenced_clocks(&ram).is_empty(), "no Wallmaster: an ordinary drop");
+        ram[0x34F + 1] = enemy::WALLMASTER;
+        let fence = fenced_clocks(&ram);
+        assert_eq!(fence, [(0x80, 0x9D)]);
+        let edge = (0x80 - 20, 0x9D);
+        assert!(fence_blocks(&fence, edge, Direction::E), "into it from its W edge");
+        assert!(!fence_blocks(&fence, edge, Direction::W) && !fence_blocks(&fence, edge, Direction::N));
+        let inside = (0x80 - 10, 0x9D);
+        assert!(!fence_blocks(&fence, inside, Direction::W), "out of it");
+        assert!(fence_blocks(&fence, inside, Direction::E), "deeper in");
+        ram[0x405 + 1] = 0x10;
+        assert!(fenced_clocks(&ram).is_empty(), "the last hand dying");
+    }
 }

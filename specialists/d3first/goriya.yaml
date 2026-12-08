@@ -59,25 +59,6 @@ reward:
 obs:
   objective: true
   target: true
-ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
-  # Teach61 (Dec 2): 7x1b no longer staged. The route meets it once, all six Blue Goriyas (Stage60's chains: 1.58
-  # hearts lost a visit against gen1's 0.80), and half its starts here had 1-5 of them banked as kills.
-  room_kills:
-    (7, 0x49):
-    - 1
-    - 5
-    (7, 0x1a):
-    - 1
-    - 5
-  room_kills_share: 0.5
 items:
   bombs: free
   food: true
@@ -86,6 +67,18 @@ clips:
   off_share: 0
 curriculum:
   enabled: true                           # round 45: every walked door tracked (7x49 by a staged-kill track, Tracks45)
+  # 2.0.3.0 (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher can't learn
+  # the room otherwise, with the evidence written down"): 7x49 from S's one track, `d3first_7_49s_0~k4`, starts with
+  # four of the room's kills banked. The evidence the rule asks for is a run in which a teacher trained from scratch
+  # without the staging failed the room; none is on record (round40.md "Tracks in the route's layout": the explorer
+  # failed the full room in 6,000 iterations and the sword or stun fighter stalled there, 0 of 24: the track
+  # builders, not a teacher). So the seed trains without a track: every training leaves the staged track out (the
+  # train pool's curriculum keeps only the seeds' tracks this list does not declare, `env::curriculum::
+  # Curriculum::of_seeds`; the lab's `route_only` links none of it). Question 27, the owner, Dec 4 (decisions
+  # 2026-12-04: "staged kills off everywhere unless a teacher fails without them", the scout's "all off, that state
+  # too"): the track comes back, with its evidence, only if a fresh Goriya run fails 7x49.
+  untracked:
+  - d3first_7_49s_[0-9]
 one_room: true
 max_steps: 2000
 warm_start: null

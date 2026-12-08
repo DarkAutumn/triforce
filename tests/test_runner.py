@@ -87,7 +87,9 @@ def test_eval_chain_summary_names_every_model_and_its_act_mode(models_dir, tmp_p
     registry.promote('goriya', 'untrained', root=root, act='argmax')
     other = registry.save_checkpoint('zol', 'other', registry.load_model(
         registry.promoted_checkpoint('zol', root))[0], root=root)
-    _, summary = eval_chain('d2first', 1, models_dir=root, overrides={'zol': str(other)}, stop_at='0:0x77')
+    # zol plays no step before 0:0x77: the override is there for its provenance alone (Scope88).
+    _, summary = eval_chain('d2first', 1, models_dir=root, overrides={'zol': str(other)}, stop_at='0:0x77',
+                            allow_unplayed=True)
     provenance = summary['provenance']
     models = {model['name']: model for model in provenance['models']}
     assert sorted(models) == sorted(Policies(root).names)

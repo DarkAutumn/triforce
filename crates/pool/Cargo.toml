@@ -23,6 +23,8 @@ zelda = { path = "../zelda", optional = true }
 rand = "0.10.3"
 replay = { path = "../replay", features = ["zcore"] }
 test-rom = { path = "../test-rom" }
+# The video's highlight of a recorded run's targets (tests/zelda.rs: what a replay lights is what the agent was told).
+video-render = { path = "../../video/crates/video-render" }
 zcore = { path = "../zcore" }
 zelda = { path = "../zelda", features = ["zcore"] }
 

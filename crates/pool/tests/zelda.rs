@@ -20,7 +20,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use replay::{Event, Player, RecordOptions, Replay, Source, StateKind};
 use std::sync::{Arc, LazyLock};
-use zcore::{MachineState, Rom, ZCore, state_file};
+use zcore::{MachineState, Rom, ZCore};
 use zelda::{ActionKind, ActionMask, MASK_SIZE, Nes, SessionSnapshot};
 
 /// zcore as a `zelda::Nes`; `.1` counts every frame run (look-ahead included; restores don't rewind it).
@@ -107,8 +107,8 @@ fn state_error(e: impl std::fmt::Display) -> EnvError {
 struct TfzStore;
 
 impl StateStore<MachineState> for TfzStore {
-    fn load(&self, name: &str) -> Result<MachineState, EnvError> {
-        Ok(self.decode(&self.bytes(name)?)?.machine)
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, EnvError> {
+        self.decode(&self.bytes(name)?)
     }
 
     fn save(&self, _: &Path, _: &SessionSnapshot<MachineState>) -> Result<(), EnvError> {
@@ -121,21 +121,12 @@ impl StateStore<MachineState> for TfzStore {
 
     fn encode(&self, snapshot: &SessionSnapshot<MachineState>) -> Result<Vec<u8>, EnvError> {
         let rom = rom().ok_or_else(|| state_error("ROM not found"))?;
-        let flags = snapshot.was_in_cave as u8 | (snapshot.just_exited_cave as u8) << 1;
-        Ok(state_file::encode(&rom, &snapshot.machine, flags))
+        Ok(zelda::state_file::encode(&rom, snapshot))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<SessionSnapshot<MachineState>, EnvError> {
         let rom = rom().ok_or_else(|| state_error("ROM not found"))?;
-        let file = state_file::decode(&rom, bytes).map_err(state_error)?;
-        Ok(SessionSnapshot {
-            machine: file.machine,
-            was_in_cave: file.flags & 1 != 0,
-            just_exited_cave: file.flags & 2 != 0,
-            total_frames: 0,
-            steps: 0,
-            watch: Default::default(),
-        })
+        zelda::state_file::decode(&rom, bytes).map_err(state_error)
     }
 
     fn power_on(&self) -> Result<MachineState, EnvError> {
@@ -144,7 +135,7 @@ impl StateStore<MachineState> for TfzStore {
 
     /// The checked-in idle states (`triforce/states/power_on`).
     fn power_on_idle(&self, frames: u32) -> Result<Option<MachineState>, EnvError> {
-        Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?))
+        Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?.machine))
     }
 }
 
@@ -152,7 +143,7 @@ impl StateStore<MachineState> for TfzStore {
 struct NoIdleStore;
 
 impl StateStore<MachineState> for NoIdleStore {
-    fn load(&self, name: &str) -> Result<MachineState, EnvError> {
+    fn load(&self, name: &str) -> Result<SessionSnapshot<MachineState>, EnvError> {
         TfzStore.load(name)
     }
 
@@ -889,6 +880,21 @@ fn play_chain_recorded<St>(
     env: &mut ChainRunEnv<Counted, St>,
     control: &EnvControl,
     options: RecordOptions,
+    pick: impl FnMut(&ActionMask, &ObsData) -> zelda::Action,
+) -> (RunResult, Replay)
+where
+    St: StateStore<MachineState> + Send + 'static,
+{
+    play_chain(env, control, options, false, pick)
+}
+
+/// [`play_chain_recorded`]; with `told`, the env learns of each decision before it executes, as `Pool::play` tells
+/// it (`PoolEnv::decided`): the replay then carries every decision's TARGETS and MASKS.
+fn play_chain<St>(
+    env: &mut ChainRunEnv<Counted, St>,
+    control: &EnvControl,
+    options: RecordOptions,
+    told: bool,
     mut pick: impl FnMut(&ActionMask, &ObsData) -> zelda::Action,
 ) -> (RunResult, Replay)
 where
@@ -901,6 +907,12 @@ where
     loop {
         let flat: [bool; MASK_SIZE] = obs.bool(ACTION_MASK).try_into().unwrap();
         let action = indices_in(pick(&ActionMask::from_flat(&flat), &obs), &obs);
+        if told {
+            let decision = Decision::default();
+            let decided =
+                pool::Decided { policy: 0, action: &action, decision: &decision, distribution: None, danger: None, vetoed: &[] };
+            env.decided(&decided);
+        }
         if env.step(action, obs.row(), &mut events).unwrap().terminated {
             break;
         }
@@ -1025,6 +1037,258 @@ fn recorded_chain_runs_carry_the_cheated_items_spent() {
     assert!(cheats.windows(2).all(|w| w[0].frame < w[1].frame) && cheats[0].frame > 0, "{cheats:?}");
     // Nothing is held granted at the end: an on-demand bomb is spent by the action that asked for it.
     assert_eq!(replay.end_state().context.granted, [0, 0, 0]);
+}
+
+/// Schema 12 (2.0.3.0; the owner, Nov 30: "make sure the 'knows vs doesn't know' properly reflects with the golden
+/// highlight"): a recorded run's replay holds what the agent was told of the Gibdo in object slot 1, and everything
+/// computed from the replay says the same as the observation's `bomb_carrier` column did at each decision. 5:0x66
+/// from S on `d3first`, the drop cycle at 0 and 2 bombs in the bag, Link waiting in the doorway:
+/// - the key on the slot-1 Gibdo when Link enters: the column lights slots 2 and 3; the replay's TARGETS name those
+///   two monsters; the video's highlight (`video_render::highlight`, which reads nothing but the replay) rings them
+///   and not the key's carrier; Metric B over the replay's frames (`env::bomb_windows::BombFrames`, its own watch fed
+///   the replay's frames) has its window open;
+/// - the key taken on an earlier visit (the room's item-taken flag set, the Gibdos back): all three, everywhere;
+/// - 1:0x33 from S, the key on the slot-1 Stalfos: a Stalfos is no bomb carrier (drop group 1), so none is lit or
+///   ringed as one and Metric B never opens.
+///
+/// SETUP (RAM writes): the cycle, the bag and the flag on the start state, before the run loads it.
+#[test]
+fn a_replays_highlight_and_metric_b_follow_what_the_agent_was_told_of_the_slot_1_gibdo() {
+    use env::bomb_windows::{BombFrames, StepFacts};
+    use pool::zelda::ENTITY_THREAT;
+    use std::collections::BTreeSet;
+    use video_render::highlight::{Style, Target, Targeting};
+    use video_render::replays::{ReplayMode, ReplayRender, Skips};
+    use zelda::bomb_windows::{Metric, Outcome};
+
+    const GIBDO: u8 = 0x30;
+    const STALFOS: u8 = 0x2A;
+    /// `$52A` WorldKillCycle, `$658` the bag, 5:0x66's room flags (`$10`: item taken).
+    const CYCLE: u16 = 0x52A;
+    const BOMBS: u16 = 0x658;
+    const FLAGS_5_66: u16 = 0x6FF + 0x66;
+    // (the start state, its monsters' type, SETUP, the slots told carriers, the slots whose ring is looked for: 1:0x33's
+    // key is the objective's treasure, ringed where it is drawn, on its carrier).
+    let cases: [(&str, u8, &[(u16, u8)], &[u8], &[usize]); 3] = [
+        ("d3first_5_66s_0", GIBDO, &[], &[2, 3], &[1, 2, 3]),
+        ("d3first_5_66s_0", GIBDO, &[(FLAGS_5_66, 0x10)], &[1, 2, 3], &[1, 2, 3]),
+        ("d3first_1_33s_0", STALFOS, &[], &[], &[2, 3]),
+    ];
+    let data = data();
+    for (case, (state, kind, setup, lit, rings)) in cases.into_iter().enumerate() {
+        let Some(nes) = open_core() else { return };
+        let lit: BTreeSet<u8> = lit.iter().copied().collect();
+        let mut source = TfzStore.decode(&read_state(state).unwrap()).unwrap();
+        for &(addr, value) in [(CYCLE, 0), (BOMBS, 2)].iter().chain(setup) {
+            let value = if addr == FLAGS_5_66 { source.machine.peek(addr) | value } else { value };
+            source.machine.poke(addr, value);
+        }
+        // Under its own name (the name says the route step), in a folder of its own.
+        let dir = std::env::temp_dir().join(format!("pool-carrier-{}-{case}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = dir.join(format!("{state}.state"));
+        std::fs::write(&start, TfzStore.encode(&source).unwrap()).unwrap();
+        let route = Route::load(&data.map, &data.states_dir, "d3first", None, Some(start.to_str().unwrap())).unwrap();
+        let init = init();
+        let control = init.control.clone();
+        let mut env =
+            ChainRunEnv::new(data.clone(), nes, TfzStore, route, Jobs::new([0u64]), all_policies(&data), init, None);
+        env.chain_mut().max_steps = 40;
+        for (name, config) in &data.specialists {
+            let mut config = (**config).clone();
+            config.obs.threat = true;
+            env.chain_mut().configs.insert(name.clone(), Arc::new(config));
+        }
+        let mut columns: Vec<BTreeSet<u8>> = Vec::new();
+        let mut rng = ChaCha8Rng::seed_from_u64(7);
+        let options = RecordOptions { embed_start: true, ..Default::default() };
+        let (run, replay) = play_chain(&mut env, &control, options, true, |mask, obs| {
+            let threat = obs.f32(ENTITY_THREAT);
+            let width = threat.len() / 12;
+            columns.push((0..12u8).filter(|&i| threat[usize::from(i) * width + width - 1] > 0.0).map(|i| i + 1).collect());
+            let wait = zelda::Action::parse("WAIT 4").unwrap();
+            if mask.is_allowed(&wait) { wait } else { random_action(mask, &mut rng, None) }
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(run.rooms.len(), 1, "{state}: Link stayed in the room ({})", run.reason);
+        assert!(columns.len() >= 30 && columns.iter().all(|c| *c == lit), "{state}: the column said {columns:?}");
+
+        // The replay's TARGETS, as the video reads them: the monsters lit are the column's, from the first record on.
+        let targeting = Targeting::of(&replay).unwrap();
+        let rom = rom().unwrap();
+        let mut player = Player::open(rom.clone(), replay.clone(), &read_state).unwrap();
+        let saved = TfzStore.decode(replay.start_state().expect("an embedded START").blob).unwrap().watch;
+        let mut metric = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);
+        metric.facts(0, StepFacts::default());
+        let mut rams = Vec::new();
+        let mut image = Box::new([0u8; zelda::tables::RAM_SIZE]);
+        while player.step(false).unwrap() {
+            image[..0x800].copy_from_slice(player.nes().ram());
+            image[0x800..].copy_from_slice(player.nes().prg_ram());
+            metric.push(&image);
+            rams.push(*player.nes().ram());
+        }
+        let first = replay.targets().next().expect("a TARGETS record").unwrap().frame;
+        let slots_at = |f: u32| -> BTreeSet<u8> {
+            let slot = |t: &Target| if let Target::Slot(s) = t { Some(*s) } else { None };
+            targeting.at(f).iter().filter_map(slot).collect()
+        };
+        let wrong: Vec<u32> = (first..rams.len() as u32).filter(|&f| slots_at(f) != lit).collect();
+        assert!(wrong.is_empty(), "{state}: the monsters lit are not {lit:?} at frames {wrong:?}");
+
+        // The picture: at a frame with the monsters out and apart (from each other and from Link), a ring is drawn
+        // around each monster told a carrier and around no other.
+        let bytes = replay.bytes().to_vec();
+        let render = ReplayRender::open(rom, bytes, ReplayMode::AsPlayed, Skips::default(), 0).unwrap();
+        let render = render.highlighting().unwrap();
+        let at = |ram: &[u8; 0x800], slot: usize| (i32::from(ram[0x70 + slot]), i32::from(ram[0x84 + slot]));
+        let apart = |ram: &[u8; 0x800]| {
+            let far = |a: usize, b: usize| {
+                let (p, q) = (at(ram, a), at(ram, b));
+                (p.0 - q.0).abs() >= 24 || (p.1 - q.1).abs() >= 24
+            };
+            (1..=3).all(|s| ram[0x34F + s] == kind && ram[0x405 + s] == 0)
+                && (0..=3).all(|a| (a + 1..=3).all(|b| far(a, b)))
+        };
+        // Render frame `t` is drawn from the RAM `t` frames left (`video_render::highlight`): `rams[t - 1]`.
+        let t = (1..rams.len()).rev().find(|&t| apart(&rams[t - 1])).expect("a frame with the monsters apart");
+        let marks = render.marks(t as u64).unwrap();
+        let boxes: Vec<_> = marks.iter().map(|m| (m.style, m.x, m.y, m.w, m.h)).collect();
+        for &slot in rings {
+            let (x, y) = at(&rams[t - 1], slot);
+            let ringed = marks.iter().any(|m| {
+                let (cx, cy) = (m.x + m.w as i32 / 2, m.y + m.h as i32 / 2);
+                m.style == Style::Around && (x..x + 16).contains(&cx) && (y..y + 18).contains(&cy)
+            });
+            assert_eq!(ringed, lit.contains(&(slot as u8)), "{state}: frame {t}, slot {slot} at ({x}, {y}): {boxes:?}");
+        }
+
+        // Metric B over the replay's frames: open from the first decision (the frames before it gain control of
+        // Link) where a carrier was told, never where none was.
+        let windows: Vec<_> = metric.finish().into_iter().filter(|w| w.metric == Metric::Carrier).collect();
+        let seen: Vec<_> = windows.iter().map(|w| (w.outcome, w.open_frame <= u64::from(first) + 2)).collect();
+        let want = if lit.is_empty() { vec![] } else { vec![(Outcome::OpenAtEnd, true)] };
+        assert_eq!(seen, want, "{state}: {windows:?}");
+    }
+}
+
+/// A replay that starts inside a room from a state saved with the watch (`TFZSTATE` 7, a curriculum track point's
+/// kind): Metric B's watch starts where the env's did (the START's watch through `BombFrames::starting`, as
+/// `_native.replay_bomb_windows` reads it). The
+/// state: 5:0x66 from S on `d3first` (as above), played in a chain until the key on the slot-1 Gibdo was seen, then the
+/// key taken (the room's item-taken flag set: SETUP, the pickup without the walk), saved. A chain from it keeps the
+/// saved watch (`Session::load_watched`): the column lights slots 2 and 3 at every decision; Metric B over its replay
+/// names the same carriers at every frame, where a watch started fresh takes a first look and names all three.
+#[test]
+fn metric_b_over_a_replay_from_inside_a_room_starts_with_the_watch_the_env_kept() {
+    use env::bomb_windows::{BombFrames, StepFacts};
+    use pool::zelda::ENTITY_THREAT;
+    use std::collections::BTreeSet;
+    use zelda::game::GameView;
+
+    /// `$52A` WorldKillCycle, `$658` the bag, 5:0x66's room flags (`$10`: item taken).
+    const CYCLE: u16 = 0x52A;
+    const BOMBS: u16 = 0x658;
+    const FLAGS_5_66: u16 = 0x6FF + 0x66;
+    const STATE: &str = "d3first_5_66s_0";
+    let data = data();
+    let dir = std::env::temp_dir().join(format!("pool-carrier-mid-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let start = dir.join(format!("{STATE}.state"));
+    let column = |obs: &ObsData| -> BTreeSet<u8> {
+        let threat = obs.f32(ENTITY_THREAT);
+        let width = threat.len() / 12;
+        (0..12u8).filter(|&i| threat[usize::from(i) * width + width - 1] > 0.0).map(|i| i + 1).collect()
+    };
+    let chain = |nes: Counted, steps: u64| {
+        let route = Route::load(&data.map, &data.states_dir, "d3first", None, Some(start.to_str().unwrap())).unwrap();
+        let init = init();
+        let control = init.control.clone();
+        let mut env =
+            ChainRunEnv::new(data.clone(), nes, TfzStore, route, Jobs::new([0u64]), all_policies(&data), init, None);
+        env.chain_mut().max_steps = steps;
+        for (name, config) in &data.specialists {
+            let mut config = (**config).clone();
+            config.obs.threat = true;
+            env.chain_mut().configs.insert(name.clone(), Arc::new(config));
+        }
+        (env, control)
+    };
+    let wait = |mask: &ActionMask, rng: &mut ChaCha8Rng| {
+        let wait = zelda::Action::parse("WAIT 4").unwrap();
+        if mask.is_allowed(&wait) { wait } else { random_action(mask, rng, None) }
+    };
+
+    // The door state, then into the room until the watch has seen the key on the slot-1 Gibdo.
+    let Some(nes) = open_core() else { return };
+    let mut source = TfzStore.decode(&read_state(STATE).unwrap()).unwrap();
+    for (addr, value) in [(CYCLE, 0), (BOMBS, 2)] {
+        source.machine.poke(addr, value);
+    }
+    std::fs::write(&start, TfzStore.encode(&source).unwrap()).unwrap();
+    let (mut env, control) = chain(nes, 12);
+    let mut rng = ChaCha8Rng::seed_from_u64(7);
+    play_chain(&mut env, &control, RecordOptions::default(), true, |mask, _| wait(mask, &mut rng));
+    let session = env.chain_mut().session();
+    let mut ram = session.state().ram().to_vec();
+    assert!(zelda::watch::treasure_on_monster(&ram), "the key rides the slot-1 Gibdo");
+    let mut saved = session.snapshot();
+    // The pickup: the key taken, its carrier remembered.
+    let flags = saved.machine.inner.peek(FLAGS_5_66) | 0x10;
+    saved.machine.inner.poke(FLAGS_5_66, flags);
+    ram[usize::from(FLAGS_5_66)] = flags;
+    let point = SessionSnapshot {
+        machine: saved.machine.inner.clone(),
+        was_in_cave: saved.was_in_cave,
+        just_exited_cave: saved.just_exited_cave,
+        total_frames: 0,
+        steps: 0,
+        watch: saved.watch.clone(),
+    };
+    assert!(!zelda::watch::treasure_on_monster(&ram) && point.watch.treasure_carrier_seen(&ram));
+    std::fs::write(&start, TfzStore.encode(&point).unwrap()).unwrap();
+
+    // A chain from the point inside the room: the env keeps the saved watch.
+    let Some(nes) = open_core() else { return };
+    let (mut env, control) = chain(nes, 20);
+    let mut columns: Vec<BTreeSet<u8>> = Vec::new();
+    let options = RecordOptions { embed_start: true, ..Default::default() };
+    let (run, replay) = play_chain(&mut env, &control, options, true, |mask, obs| {
+        columns.push(column(obs));
+        wait(mask, &mut rng)
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(run.rooms.len(), 1, "Link stayed in the room ({})", run.reason);
+    let lit: BTreeSet<u8> = [2, 3].into();
+    assert!(columns.len() >= 15 && columns.iter().all(|c| *c == lit), "the column said {columns:?}");
+
+    // Metric B's watch over the replay, from the START's watch (and, for the difference, from none).
+    let rom = rom().unwrap();
+    let saved = TfzStore.decode(replay.start_state().expect("an embedded START").blob).unwrap().watch;
+    assert_eq!(saved, point.watch, "the embedded START carries the point's watch");
+    let mut player = Player::open(rom, replay, &read_state).unwrap();
+    let mut metric = BombFrames::starting(|a| player.nes().ram()[usize::from(a)], saved);
+    let mut fresh = BombFrames::new();
+    metric.facts(0, StepFacts::default());
+    let map = Arc::new(zelda::GameMap::builtin());
+    let carriers = |image: &[u8; zelda::tables::RAM_SIZE], watch: &zelda::watch::Watch| -> BTreeSet<u8> {
+        let view = GameView::watched(image, 0, false, map.clone(), watch.clone());
+        zelda::bomb_windows::bomb_carriers(&view, view.bombs(), false, false).iter().map(|e| e.index).collect()
+    };
+    let mut image = Box::new([0u8; zelda::tables::RAM_SIZE]);
+    let mut played = 0;
+    while player.step(false).unwrap() {
+        image[..0x800].copy_from_slice(player.nes().ram());
+        image[0x800..].copy_from_slice(player.nes().prg_ram());
+        metric.push(&image);
+        fresh.push(&image);
+        if image[0x12] == 5 {
+            played += 1;
+            assert_eq!(carriers(&image, metric.watch()), lit, "frame {played}: Metric B's carriers");
+            assert_eq!(carriers(&image, fresh.watch()), [1, 2, 3].into(), "frame {played}: a first look");
+        }
+    }
+    assert!(played >= 60, "{played} frames in play");
 }
 
 /// Recording a chain run's rewards scores every step with the acting specialist's training rewards and leaves

@@ -4,6 +4,10 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../wizzrobe.yaml, _generation.yaml]
 state_routes: [d3first]
+# 2.0.3.0 (no red ring): 9x17 and 9x07, the ring stretch's rooms, left d3first; they stay tagged for a Link who
+# strays (routes.yaml `families:`), without start states.
+start_states: ['6_78*_[0-9]', '6_38*_[0-9]', '6_28*_[0-9]', '6_29*_[0-9]', '6_3a*_[0-9]', '6_2c*_[0-9]', '9_15*_[0-9]',
+               '9_05*_[0-9]', '9_20*_[0-9]', '9_10*_[0-9]', '9_31*_[0-9]', '9_30*_[0-9]', '9_04*_[0-9]']
 items: {boomerang: true, candle: false}   # round 40 (Switch40): 6:0x38's Bubble room as measured: BOOMERANG on (the
                                           # Like-Likes), CANDLE off (fire cannot hurt a Wizzrobe or a Bubble)
 # A stall is a failure (Wizz50, Nov 27; trap-room's and boss-gleeok's rule): held by a Like-Like no shot or touch
@@ -15,3 +19,7 @@ items: {boomerang: true, candle: false}   # round 40 (Switch40): 6:0x38's Bubble
 # row without damage (the chain records' no_damage_max).
 endings: {no-damage: hard-failure, max-steps: hard-failure}
 no_damage_steps: 200
+# The family's file draws half its resets' hearts from the chain table; since the owner's answer to question 28 (Dec
+# 4: "the share of resets drawn from real arrivals 0.5") the generation draws that half from the refitted table
+# (_generation.yaml), so this task no longer states its own (its old reason, rounds 29-30's table, went with it). Its
+# staged kills (6:0x38, 6:0x3a, 9:0x05, 9:0x10) are off with the generation's (`_staged_kills_off.yaml`).

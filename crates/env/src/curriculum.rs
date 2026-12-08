@@ -8,11 +8,17 @@
 //! current stage finish, the point moves a stride earlier if at least `threshold` of them succeeded, else the
 //! stage's counters restart.  A trajectory whose point reaches 0 is complete and no longer sampled.
 //!
+//! A training's curriculum ([`Curriculum::of_seeds`]) keeps only the tracks explored from one of its task's seed
+//! states that the task does not declare to train without a track (`curriculum.untracked`): 2.0.3.0, the owner, Dec
+//! 4: "tracks that are no seed of the task are filtered out". A family's folder also holds other routes' tracks and
+//! the retired doors' (Dungeon 9's red-ring stretch), which a training on the folder drew from before.
+//!
 //! Progress lives in memory, shared by every env of a run through [`SharedCurriculum`], and is rewritten
 //! atomically to `state_path` (`<run dir>/curriculum.json`, the Python schema) on every change.
 
-use crate::config::{ConfigError, glob};
+use crate::config::{ConfigError, fnmatch, glob};
 use crate::error::EnvError;
+use crate::start_states::state_label;
 use indexmap::IndexMap;
 use parking_lot::Mutex;
 use rand::{Rng, RngExt};
@@ -157,14 +163,41 @@ impl Curriculum {
     /// it with the same length, any other track (new, or re-explored to another length) starts fresh, and saved
     /// tracks that are gone are dropped.  The merged progress is written back.
     pub fn new(spec: CurriculumSpec) -> Result<Curriculum, EnvError> {
+        Self::load(spec, |_| true)
+    }
+
+    /// [`Self::new`] on the tracks explored from one of `seeds` (the task's seed states, by [`state_label`]) that
+    /// `untracked` (the task's `curriculum.untracked` globs) does not declare to train without a track; the folder's
+    /// other tracks are left out, an error when none is left (2.0.3.0, the owner, Dec 4: "tracks that are no seed
+    /// of the task are filtered out"; goriya's staged-kill track of 7x49 from S, `d3first_7_49s_0~k4`, is a seed's
+    /// track the task declares untracked).
+    pub fn of_seeds(
+        spec: CurriculumSpec,
+        seeds: &[String],
+        untracked: &[String],
+    ) -> Result<Curriculum, EnvError> {
+        Self::load(spec, |start| {
+            let label = state_label(start);
+            seeds.iter().any(|seed| seed == label)
+                && !untracked
+                    .iter()
+                    .any(|pattern| fnmatch(pattern.as_bytes(), label.as_bytes()))
+        })
+    }
+
+    /// The tracks whose seed state (trajectory.json `start_state`) `keep` accepts, merged with the progress file.
+    fn load(spec: CurriculumSpec, keep: impl Fn(&str) -> bool) -> Result<Curriculum, EnvError> {
         spec.validate()?;
-        let loaded = load_tracks(&spec.trajectories)?;
+        let loaded: IndexMap<String, (String, Vec<PathBuf>)> = load_tracks(&spec.trajectories)?
+            .into_iter()
+            .filter(|(_, (start, _))| keep(start))
+            .collect();
         let starts = loaded.iter().map(|(name, (start, _))| (name.clone(), start.clone())).collect();
         let tracks: IndexMap<String, Vec<PathBuf>> =
             loaded.into_iter().map(|(name, (_, paths))| (name, paths)).collect();
         if tracks.is_empty() {
             return Err(EnvError::State(format!(
-                "No successful trajectories under {}",
+                "No successful trajectories under {} (of the task's seed states, for a training)",
                 spec.trajectories.display()
             )));
         }
@@ -214,6 +247,11 @@ impl Curriculum {
     /// The seed state `track` was explored from (trajectory.json `start_state`).
     pub fn start_state(&self, track: &str) -> Option<&str> {
         self.starts.get(track).map(String::as_str)
+    }
+
+    /// The savestate of `track`'s first point (the room's entry).
+    pub fn first_point(&self, track: &str) -> Option<&Path> {
+        self.tracks.get(track)?.first().map(PathBuf::as_path)
     }
 
     fn write(&self) -> Result<(), EnvError> {
@@ -467,5 +505,46 @@ mod tests {
         none.fraction = 0.0;
         let c = Curriculum::new(none).unwrap();
         assert!(c.next(&mut ChaCha8Rng::seed_from_u64(1)).is_none());
+    }
+
+    #[test]
+    fn a_training_keeps_only_its_seeds_tracks_and_not_the_untracked_ones() {
+        // 2.0.3.0 (the owner, Dec 4): "tracks that are no seed of the task are filtered out". The folder holds a
+        // seed's track and its variant, another route's track of the same door, a retired door's track and the
+        // staged-kill track of a seed the task declares untracked (goriya's 7x49 from S).
+        let tmp = tempfile::tempdir().unwrap();
+        let trajectories = tmp.path().join("t");
+        for (track, start) in [
+            ("d3first_7_79s_0", "d3first_7_79s_0.state"),
+            ("d3first_7_79s_0~s3", "d3first_7_79s_0.state"),
+            ("7_79s_0", "7_79s_0.state"),
+            ("d3first_9_27w_0", "d3first_9_27w_0.state"),
+            ("d3first_7_49s_0~k4", "d3first_7_49s_0.state"),
+        ] {
+            let dir = trajectories.join(track);
+            std::fs::create_dir_all(&dir).unwrap();
+            for i in 0..4 {
+                std::fs::write(dir.join(format!("{i:04}.state")), b"x").unwrap();
+            }
+            let meta = serde_json::json!({"start_state": start, "success": true});
+            std::fs::write(dir.join(TRAJECTORY_FILE), meta.to_string()).unwrap();
+        }
+        let seeds = ["d3first_7_79s_0", "d3first_7_49s_0", "d3first_7_69s_0"].map(str::to_owned);
+        let untracked = ["d3first_7_49s_[0-9]".to_owned()];
+        let run = tmp.path().join("run");
+        let c = Curriculum::of_seeds(spec(&trajectories, &run), &seeds, &untracked).unwrap();
+        assert_eq!(c.tracks.keys().collect::<Vec<_>>(), ["d3first_7_79s_0", "d3first_7_79s_0~s3"]);
+        assert_eq!(c.start_state("d3first_7_79s_0~s3"), Some("d3first_7_79s_0.state"));
+        assert_eq!(c.start_state("7_79s_0"), None);
+        let saved: IndexMap<String, Track> =
+            serde_json::from_str(&std::fs::read_to_string(&c.spec.state_path).unwrap()).unwrap();
+        assert_eq!(saved.keys().collect::<Vec<_>>(), ["d3first_7_79s_0", "d3first_7_79s_0~s3"]);
+        // Every track of the folder without the filter; none of the seeds' tracks: an error.
+        assert_eq!(Curriculum::new(spec(&trajectories, &run)).unwrap().tracks.len(), 5);
+        let other = ["d3first_7_69s_0".to_owned()];
+        assert!(matches!(
+            Curriculum::of_seeds(spec(&trajectories, &run), &other, &[]),
+            Err(EnvError::State(_))
+        ));
     }
 }

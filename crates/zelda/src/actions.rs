@@ -351,12 +351,13 @@ impl fmt::Display for ActionMask {
 /// CANDLE follow the same rules (the item held, the game would use it, the buttons can); RECORDER only where
 /// [`recorder_wanted`] (a route narrows it per step: `crate::Session::set_recorder_facings`), FOOD only where a
 /// Grumble waits for it ([`food_wanted`]), and no BOOMERANG while placed food lies (round 26: the boomerang shares its
-/// slot and would take it away, asm:Boomerang_Wield). MOVE also presses into a secret Armos from its side
+/// slot and would take it away, asm:Boomerang_Wield) or in a `no_boomerang` room (2.0.3.0: 7:0x0d,
+/// `crate::GameMap::no_boomerang`). MOVE also presses into a secret Armos from its side
 /// ([`GameView::is_secret_armos_direction`]) and into the secret gravestone from below (round 27,
 /// [`GameView::is_secret_push_direction`]); no MOVE at all while a Like-Like holds Link ([`GameView::link_held`]).
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
 /// ([`shove_duration`], `Executor::run_shove`), and no WAIT. Otherwise WAIT toward Link's facing always, and toward
-/// another direction where [`wait_turns`].
+/// another direction where [`wait_turns`]. While a Wallmaster is still to come, the clock fence ([`fence_clocks`]).
 /// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
@@ -417,7 +418,9 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
         ActionKind::Arrow,
         ActionKind::Bomb,
     ] {
-        if !ready(kind) || (kind == ActionKind::Boomerang && food_lies(state)) {
+        let barred = kind == ActionKind::Boomerang
+            && (food_lies(state) || state.game_map().no_boomerang(state.full_location()));
+        if !ready(kind) || barred {
             continue;
         }
         let pickup = matches!(
@@ -454,7 +457,61 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
             mask.allow(ActionKind::Move, Some(d));
         }
     }
+    fence_clocks(&mut mask, state);
     mask
+}
+
+/// 2.0.3.0's clock fence (the owner, Dec 4, on 7:0x0d: "Fence it"; [`crate::game::CLOCK_FENCE`]): while a Wallmaster
+/// is still to come, no MOVE whose walk takes Link into the fence of a lying clock (or deeper into one he stands in:
+/// [`crate::game::fence_blocks`], the way [`crate::game::walk_way`] says his next frame goes) and no SWORD or BEAMS
+/// whose swing would take it ([`crate::game::swing_takes`], from where he stands or, when the strike turns him first,
+/// from a step or two that way: a turn's press can move him) are offered; the executor ends a MOVE at the fence
+/// (`crate::executor`). A shove's MOVE stays: the shove carries him whatever is pressed.
+fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
+    let clocks = state.fenced_clocks();
+    if clocks.is_empty() {
+        return;
+    }
+    let ram = &state.ram()[..0x800];
+    let link = (state.link.position.x, state.link.position.y);
+    if shove_move(state).is_none() {
+        for d in CARDINALS {
+            if crate::game::fence_blocks(&clocks, link, crate::game::walk_way(ram, d)) {
+                mask.disallow(ActionKind::Move, d);
+            }
+        }
+    }
+    // A press across Link's line off a grid point first walks him along it to the grid point (asm:Link_ModifyDirOnGridLine)
+    // and strikes from there (FableRules82 P2: 0-2 pixels along the strike was a guess): the input model's position at
+    // the press ([`crate::attack::press_link`]). No attack whose turn walks Link onto a clock (his own take box on any
+    // pixel of that walk), nor a swing that takes one from where it starts.
+    let kinds = [
+        ActionKind::Sword,
+        ActionKind::Beams,
+        ActionKind::Bomb,
+        ActionKind::Boomerang,
+        ActionKind::Arrow,
+        ActionKind::Food,
+        ActionKind::Candle,
+    ];
+    for kind in kinds {
+        for d in mask.directions(kind) {
+            let Some(at) = crate::attack::press_link(state, kind, d) else {
+                continue;
+            };
+            let at = (i32::from(at.x), i32::from(at.y));
+            let (sx, sy) = ((at.0 - link.0).signum(), (at.1 - link.1).signum());
+            let walk = (link.0 - at.0).abs().max((link.1 - at.1).abs());
+            let walked_onto = (0..=walk).any(|k| {
+                let p = (link.0 + k * sx, link.1 + k * sy);
+                clocks.iter().any(|&c| crate::game::link_takes(p, c))
+            });
+            let swings = matches!(kind, ActionKind::Sword | ActionKind::Beams);
+            if walked_onto || (swings && clocks.iter().any(|&c| crate::game::swing_takes(at, c, d))) {
+                mask.disallow(kind, d);
+            }
+        }
+    }
 }
 
 /// The inventory holds `kind` (`available`, [`GameView::available_actions`]), the game would start it now and, for a B
@@ -528,13 +585,63 @@ pub fn recorder_playable(state: &GameView) -> bool {
 /// zelda-asm/enemies.md "Digdogger"); a second play changes nothing. Without a route nowhere else: on the overworld
 /// it summons the whirlwind (asm:Whirlwind_Summon) or drains the pond of Q1 room 0x42 (asm:Flute_SecretRoomIdsOW),
 /// which only a route step wants (round 26: `crate::objectives::GameCompletion::recorder_facings`, which also keeps it
-/// from a big Digdogger Link only crosses, 7:0x39).
+/// from a big Digdogger Link only crosses, 7:0x39, and, 2.0.3.0, holds it on a `recorder: near` step, 7:0x1c, until
+/// Link is within a bomb's reach of the big one: [`near_big_digdogger`]).
 pub fn recorder_wanted(state: &GameView) -> bool {
     use crate::enums::enemy::{DIGDOGGER2, DIGDOGGER3};
     state.level() != 0
         && state.peek(ADDR_MODE) == MODE_PLAY
         && state.peek(ADDR_FLUTE_USED_STATE) == 0
         && state.enemies.iter().any(|e| matches!(e.id, DIGDOGGER2 | DIGDOGGER3))
+}
+
+/// How far Link's middle may be from the small Digdoggers' middle (pixels, on each axis) for a bomb laid toward them to
+/// catch the three the big one splits into (2.0.3.0, [`near_big_digdogger`]): a bomb lies 16 px ahead of Link's middle
+/// and its blast reaches a monster whose middle is under 24 px (`$18`) off on both axes
+/// (asm:Bomb_CheckBombOrFireVsMonster): 16 + 24 = 40. The small ones are made at the big one's own position
+/// (asm:Digdogger_HandleFlute@LoopMakeChild), 16 x 16, so their middle is the big one's position + 8, not its middle
+/// (+ 16): FableRules82 P3, until then RECORDER was offered up to 8 px too far on the W and N sides. The lab's line
+/// (Deaths67: Link 24 px west of the big one; all three dead in 34 of 40 runs) is inside; the big one's touch (32 x 32
+/// against Link's 16 x 16: middles under 24 apart) is closer still, so the ring out to 40 is "close enough to drop a
+/// bomb but not close enough to hit" (the owner).
+pub const DIGDOGGER_BOMB_REACH: i32 = 40;
+
+/// The middle of the small Digdoggers a big one (`e`) would split into: its position + 8 ([`DIGDOGGER_BOMB_REACH`]).
+fn children_middle(e: &crate::game::Enemy) -> (i32, i32) {
+    (e.position.x + 8, e.position.y + 8)
+}
+
+/// Link is within a bomb's reach of a big Digdogger (`$38`, `$39`) in `state`'s room: his middle (position + 8) within
+/// [`DIGDOGGER_BOMB_REACH`] of the middle of the small ones it would split into on both axes. The route's
+/// `recorder: near` (7:0x1c, the owner, Dec 4: "don't whistle until link is near the boss") offers RECORDER only then
+/// (`crate::objectives::GameCompletion::recorder_facings`).
+pub fn near_big_digdogger(state: &GameView) -> bool {
+    let (lx, ly) = (state.link.position.x + 8, state.link.position.y + 8);
+    state.enemies.iter().filter(|e| e.is_big_digdogger()).any(|e| {
+        let (mx, my) = children_middle(e);
+        (mx - lx).abs() <= DIGDOGGER_BOMB_REACH && (my - ly).abs() <= DIGDOGGER_BOMB_REACH
+    })
+}
+
+/// A bomb of Link's is still on its fuse (object slots `$10`/`$11`, `ObjState` `$11`-`$12`, before the blast's `$13`:
+/// asm:Bomb_StateTimes) with its middle under 24 px (`$18`, the blast's reach) of the middle of the small ones a big
+/// Digdogger would split into on both axes (its position + 8: asm:Digdogger_HandleFlute@MakeChildren; FableData82 P3,
+/// until then 32 px from the big one's middle, which let a bomb 40 px from the small ones count). The fuse runs through
+/// the recorder's freeze and the blast waits for its end (Deaths67's lab), so a recorder played now splits the big one
+/// onto this bomb: the owner's "Bomb -> flute whistle -> bomb", judged by the explorer's line
+/// (`env::explore::LineSpec`).
+pub fn bomb_waits_by_big_digdogger(state: &GameView) -> bool {
+    const BLAST: i32 = 0x18;
+    let bomb = |slot: u16| {
+        (0x11..=0x12).contains(&state.peek(ADDR_OBJ_STATE + slot)).then(|| {
+            (i32::from(state.peek(ADDR_OBJ_X + slot)) + 8, i32::from(state.peek(ADDR_OBJ_Y + slot)) + 8)
+        })
+    };
+    let bombs = [bomb(0x10), bomb(0x11)];
+    state.enemies.iter().filter(|e| e.is_big_digdogger()).any(|e| {
+        let (mx, my) = children_middle(e);
+        bombs.iter().flatten().any(|&(bx, by)| (bx - mx).abs() < BLAST && (by - my).abs() < BLAST)
+    })
 }
 
 /// A Grumble Goriya waits for food (round 26, 7:0x28): slot 1 holds it (type `$36`) in its state 1, its text typed
@@ -557,6 +664,9 @@ const ADDR_FLUTE_USED_STATE: u16 = 0x51B;
 const ADDR_OBJ_TYPE: u16 = 0x34F;
 const ADDR_OBJ_STATE: u16 = 0xAC;
 const OBJ_GRUMBLE: u8 = 0x36;
+/// `ObjX` and `ObjY` tables (0: Link; `$10`/`$11`: his bombs).
+const ADDR_OBJ_X: u16 = 0x70;
+const ADDR_OBJ_Y: u16 = 0x84;
 
 #[cfg(test)]
 mod tests {

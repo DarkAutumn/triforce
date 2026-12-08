@@ -19,12 +19,12 @@ from typing import Optional
 
 import torch
 
-from .. import _native, lineage, paths, registry
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
-                      small_harvested_entries, untracked)
+from .. import _native, lineage, paths, registry, store
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, seed_tracks,
+                      small_harvested_entries, track_starts, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
-from ..ppo import Collector
+from ..ppo import Collector, check_discount
 from ..specialist import SpecialistConfig, load_specialist
 
 CHUNK = 4096
@@ -55,10 +55,14 @@ def task_yaml(key: str) -> str:
 def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir=None) -> SpecialistConfig:
     """``config`` on ``route``'s states alone (``state_routes: [route]``: its start-state globs and its harvested
     starts in the route's namespace, ``<route>_<name>``): the globs no state of the route matches (rooms the route
-    never plays) are dropped, and the curriculum keeps the tracks explored from the route's states (a folder of links,
-    ``<tracks_dir>/<route>/<family>``, default ``<checkout>/target/route-tracks``; none: no curriculum).  The tracks
-    come from the yaml's ``curriculum.trajectories``, else the family's folder of ``paths.data_dir('trajectories')``
-    (this checkout's ``trajectories/`` while it has one, else the store's current snapshot)."""
+    never plays) are dropped, and the curriculum keeps the tracks a training draws (``inputs.seed_tracks``: explored
+    from one of the states it keeps, 2.0.3.0, the owner, Dec 4: "tracks that are no seed of the task are filtered
+    out"; a folder of links, ``<tracks_dir>/<route>/<family>``, default ``<checkout>/target/route-tracks``; none: no
+    curriculum), but not those explored from a seed state the task declares to train without a track
+    (``curriculum.untracked``: 2.0.3.0, goriya's staged-kill track of 7x49 from S, ``d3first_7_49s_0~k4``, under the
+    owner's "staged kills are off").  The tracks come from the yaml's ``curriculum.trajectories``, else the family's
+    folder of ``paths.data_dir('trajectories')`` (this checkout's ``trajectories/`` while it has one, else the store's
+    current snapshot)."""
     folder = Path(states_dir or _native.paths()['states_dir'])
     prefix = f'{route}_'
     names = [p.stem[len(prefix):] for p in folder.glob(f'{prefix}*.state')]
@@ -78,13 +82,18 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
     if not config.curriculum.enabled:
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
-    tracks = sorted(p.parent for p in source.glob('*/trajectory.json')
-                    if (start := Path(json.loads(p.read_text(encoding='utf-8')).get('start_state', '')).stem)
-                    .startswith(prefix) and start[len(prefix):] not in left_out)
+    declared = untracked(config)
+    if not seed_tracks(config, source, states_dir):
+        tracks = []
+    else:
+        # Every track of the route, whatever this task's seeds (FableRules82 P2: the folder is shared by every run of
+        # the family in this checkout, and a link only this task's seeds kept was pruned by a run with other seeds,
+        # under the other's live curriculum); the native `Curriculum::of_seeds` keeps the task's own.
+        tracks = sorted(source / track for track, start in track_starts(source).items() if start.startswith(prefix))
     if not tracks:
         # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]
-        undeclared = [s for s in seeds if not any(fnmatch.fnmatchcase(s, g) for g in untracked(config))]
+        undeclared = [s for s in seeds if not any(fnmatch.fnmatchcase(s, g) for g in declared)]
         if undeclared:
             raise SystemExit(f"{config.name}: the curriculum is on and {source} holds no track of route {route}'s "
                              f"states; explore them, or add to the task's curriculum.untracked: "
@@ -123,21 +132,85 @@ def plain_way_only(config: SpecialistConfig, route: str, names: list[str]) -> li
     return [n for n in matched if ways.get(_native.state_name(n)) == {'plain'}]
 
 
+def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> SpecialistConfig:
+    """2.0.3.0 (the room slot, ``registry.room_policy``): a room slot's key (``wallmaster@d3first[7x0d]``) plays its
+    room alone, and a key of the same family on that route (or its bare key) the family's other rooms when a room's
+    key is among ``keys``, so each room's rows are its own teacher's (``Teachers``) and the room slot's teacher acts
+    in its room (``--actor teacher``).  ``config`` (the key's task, after ``route_only``) keeps those rooms (``rooms``)
+    and their start states (a glob over a kept and a dropped room becomes its kept states' names); the curriculum is
+    off where the task declares every kept seed untracked.  A task drawing harvested states is refused: its harvest
+    is not split by room.  Any other key's task as it is."""
+    family, route = registry.split_policy(key)
+    room = store.split_room(key)[1]
+    own = None if room is None else store.parse_room(room)
+    claimed = {store.parse_room(store.split_room(k)[1]) for k in keys if store.split_room(k)[1] is not None
+               and registry.split_policy(k)[0] == family and route in (None, registry.split_policy(k)[1])}
+    if own is None and not claimed:
+        return config
+
+    def keep(level: int, value: int, cave: bool) -> bool:
+        """A cave has no room slot: never a room key's, never claimed from its family's key."""
+        if cave:
+            return own is None
+        tag = store.room_tag(level, value)
+        return tag == own if own is not None else tag not in claimed
+    rooms = [r for r in config.rooms if keep(*r)]
+    if room is not None and not rooms:
+        raise SystemExit(f"{key}: {config.name}'s task plays no room {room} (its rooms: "
+                         f"{', '.join(store.room_tag(r[0], r[1]) for r in config.rooms)})")
+    if not rooms:
+        raise SystemExit(f"{key}: every room of {config.name}'s task is another key's ({sorted(claimed)})")
+    if config.to_dict().get('harvested_fraction'):
+        raise SystemExit(f"{key}: the task draws harvested states (harvested_fraction "
+                         f"{config.to_dict()['harvested_fraction']}), which are not split by room: a room slot's key "
+                         f"and its family's are trained or recorded on seed states only")
+    folder = Path(states_dir or _native.paths()['states_dir'])
+
+    def kept_state(path) -> bool:
+        parsed = _native.state_name(Path(path).stem)
+        if parsed is None:
+            raise SystemExit(f"{key}: start state {Path(path).stem} names no room, so it can't go to a room's key")
+        return keep(parsed[0], parsed[1], bool(parsed[2]))
+    kept = []
+    for glob in config.start_states:
+        found = config.replace(start_states=[glob]).resolve_start_states(folder)
+        if found and all(kept_state(p) for p in found):
+            kept.append(glob)
+        else:
+            kept += sorted(Path(p).stem for p in found if kept_state(p))
+    if not kept:
+        raise SystemExit(f"{key}: no start state of {config.name}'s task is in its rooms "
+                         f"({', '.join(store.room_tag(r[0], r[1]) for r in rooms)})")
+    config = config.replace(rooms=[f"({r[0]}, {r[1]:#04x}{', cave' if r[2] else ''})" for r in rooms],
+                            start_states=kept)
+    seeds = [Path(p).stem for p in config.resolve_start_states(folder)]
+    if config.curriculum.enabled and all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
+        config = config.replace(curriculum={'enabled': False})
+    return config
+
+
 def parse_families(items, parallel: int, shares: Optional[dict] = None, state_route: Optional[str] = None,
-                   curriculum: bool = True, states_dir=None, tracks_dir=None) -> list[Family]:
+                   curriculum: bool = True, states_dir=None, tracks_dir=None, others=()) -> list[Family]:
     """``key[=yaml]`` items (a key's task: the given yaml, else ``task_yaml``) with ``parallel`` envs split by
     ``shares`` (key -> weight; default equal), every family at least one; with ``state_route``, each task on that
-    route's states alone (``route_only``, its links under ``tracks_dir``).  Every input a task declares is checked
-    (``triforce.inputs``: its start-state globs and harvested states under ``states_dir``, with ``curriculum`` its
-    tracks); a missing one stops the run."""
+    route's states alone (``route_only``, its links under ``tracks_dir``); a room slot's key and its family's on their
+    rooms (``room_task``: the items' keys and ``others``, keys trained or recorded beside them).  Every input a task
+    declares is checked (``triforce.inputs``: its start-state globs and harvested states under ``states_dir``, with
+    ``curriculum`` its tracks); a missing one stops the run."""
     families = []
-    for item in items:
-        key, _, path = item.partition('=')
+    try:
+        named = [registry.canonical_policy(item.partition('=')[0]) for item in items]
+        beside = named + [registry.canonical_policy(key) for key in others]
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    for key, item in zip(named, items):
+        path = item.partition('=')[2]
         config = load_specialist(path or task_yaml(key))
         try:
             check_start_states(config, states_dir)
             if state_route:
                 config = route_only(config, state_route, states_dir, tracks_dir)
+            config = room_task(config, key, beside, states_dir)
             small = small_harvested_entries(check_harvested(config, states_dir))
             if small:
                 print(f"[lab] {key}: harvested room entries under {_native.MIN_HARVESTED_ENTRY} states are not drawn: "
@@ -165,17 +238,42 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
     return families
 
 
+def check_room_slots(keys, root=None, given=(), route: Optional[str] = None):
+    """2.0.3.0: SystemExit when a key's teacher is the team in use's (not in ``given``) and the team plays one of its
+    family's rooms on the key's route (a bare key without ``route``: on any route, its states not being held to one)
+    by a room slot (``registry.room_keys``) that ``keys`` lack: that room's rows would be labelled, and played, by the
+    family's teacher instead of the room's."""
+    for key in keys:
+        family, part = registry.split_policy(key)
+        if key in given or store.split_room(key)[1] is not None:
+            continue
+        routes = [part or route] if (part or route) is not None else _native.routes()
+        lacking = [k for r in routes for k in registry.room_keys(family, root, r) if k not in keys]
+        if lacking:
+            raise SystemExit(f"{key}: the team in use plays {', '.join(lacking)} by a room slot of its own; add "
+                             f"{'that key' if len(lacking) == 1 else 'those keys'} (each room's rows are its own "
+                             f"teacher's), or name {key}'s teacher")
+
+
 def teacher_paths(keys, root=None, checkpoints: Optional[dict] = None, route: Optional[str] = None) -> dict:
     """Each key's teacher checkpoint (``Teachers``): the given one, else ``registry.policy_checkpoint(key, root,
-    route)``."""
-    return {key: (checkpoints or {}).get(key) or registry.policy_checkpoint(key, root, route) for key in keys}
+    route)`` (a room slot's key: the team's run of that room; a key whose family has a room slot in the team must
+    come with the room's key, ``check_room_slots``).  A given key that is none of ``keys`` would never teach: refused
+    (Scope88: missing is an error)."""
+    given = {registry.canonical_policy(key): path for key, path in (checkpoints or {}).items()}
+    unknown = sorted(set(given) - set(keys))
+    if unknown:
+        raise SystemExit(f"teacher(s) for {', '.join(unknown)}: no such key among {', '.join(keys)}; a teacher names "
+                         "one of the keys recorded or trained")
+    check_room_slots(keys, root, given, route)
+    return {key: given.get(key) or registry.policy_checkpoint(key, root, route) for key in keys}
 
 
 class Teachers:
     """Each family's teacher (the network that plays its rooms today: ``registry.policy_checkpoint(key, root,
-    route)``, on ``route`` a family's ``late.<route>`` over its ``promoted``, or the given checkpoints), on ``device``,
-    labelling rows in batches: joint log-probs ``[n, 352]`` and values.  ``weights``: key -> the weight of its rows'
-    teacher term (default 1; 0: no teacher term for that key)."""
+    route)``, on ``route`` a family's ``late.<route>`` over its ``promoted``, a room slot's key its room's run, or the
+    given checkpoints; ``teacher_paths``), on ``device``, labelling rows in batches: joint log-probs ``[n, 352]`` and
+    values.  ``weights``: key -> the weight of its rows' teacher term (default 1; 0: no teacher term for that key)."""
 
     def __init__(self, keys, device, root=None, checkpoints: Optional[dict] = None,
                  weights: Optional[dict] = None, route: Optional[str] = None):
@@ -276,6 +374,7 @@ class MultiCollector:
         self.actor = actor
         self.pools = []
         self.collectors = []
+        check_discount(gamma)
         for i, family in enumerate(families):
             task_dir = Path(run_dir) / 'tasks' / family.key
             task_dir.mkdir(parents=True, exist_ok=True)

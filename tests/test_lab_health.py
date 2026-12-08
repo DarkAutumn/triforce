@@ -474,3 +474,94 @@ def test_training_logs_the_curriculum_point_by_start_room():
     summary = rollout.summary()
     assert summary['room/0:0x2f:cave/S/curriculum_episodes'] == 2
     assert abs(summary['room/0:0x2f:cave/S/curriculum_point'] - 7 / 9) < 1e-12
+
+
+# ------------------------------------------------------------------------------------------- probes (2.0.3.0)
+
+def _endings(**counts) -> list[dict]:
+    """Probe records as ``triforce.evaluate`` gives them: ``success`` and ``ending``, ``counts`` by ending."""
+    return [{'success': ending == 'exit_correct', 'ending': ending.replace('_', '-')}
+            for ending, count in counts.items() for _ in range(count)]
+
+
+def test_aquamentus_s_teacher_is_probed_at_7x2a_with_1_heart_and_no_bomb():
+    """The owner, Dec 4 (decisions "2.0.3.0's change document"): "the Aquamentus teacher's health includes Boss71's
+    1-heart probe; low-heart starts only if it hides". The plan is Boss71's (`~/zelda/2.0.3.0-one-heart.md`): the
+    walked seed state of 7x2a, every reset at 1 heart of its 9 containers with 0 bombs and no other hearts or bombs
+    draw, 100 episodes to the chain's 2000 decisions; only the Aquamentus key has it."""
+    from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
+    probe, = health.probes_for([FAMILY, 'zol@d3first'])
+    assert health.probes_for(['zol@d3first', GROUP]) == []
+    assert (probe.state, probe.hearts, probe.containers, probe.bombs, probe.episodes, probe.max_steps) == \
+        ('d3first_7_2aw_0', 1.0, 9, 0, 100, 2000)
+    config = health.probe_config(probe)
+    spec = config.to_dict()['ram_randomization']
+    assert config.name == GROUP and list(config.start_states) == ['d3first_7_2aw_0']
+    assert spec['hp'] == [1 / 9, 1 / 9] and spec['bombs'] == [0, 0] and spec['bombs_share'] == 1.0
+    assert not any(spec.get(key) for key in ('full_hp', 'chain_hp', 'chain_bombs', 'room_bombs', 'room_bomb_counts',
+                                             'room_low_hearts'))
+    assert config.max_steps == 2000 and config.to_dict().get('no_damage_steps') is None
+    states = config.resolve_start_states(str(REPO_STATES_DIR))
+    assert [p.rsplit('/', 1)[-1] for p in states] == ['d3first_7_2aw_0.state']
+
+
+def test_the_probes_hearts_are_a_share_of_its_states_containers(game):
+    """`hp` is a fraction of the state's heart containers: 1 heart is 1/9 only while the walked 7x2a state holds 9."""
+    from .conftest import REPO_STATES_DIR             # pylint: disable=import-outside-toplevel
+    for probe in health.PROBES:
+        state = game.load(str(REPO_STATES_DIR / f'{probe.state}.state'), randomize_rng=False, fresh_room=False)
+        assert state.max_health == probe.containers, probe
+
+
+def test_a_probe_that_hides_is_reported_beside_the_measures_but_flags_nothing(tmp_path, monkeypatch, capsys):
+    """An episode that ends neither won nor dead hides (Boss71: back through the door, `exit-wrong`, or pacing in the
+    corner to the cap, `max-steps`); a checkpoint hides when more than 0.25 of them do. The result is played on the
+    final and the last healthy checkpoint (`--probe`, a queue job; `lab.train` when a run ends), written into
+    `health.json`, shown in the report and in every consumer's teacher line, kept by a later judgement without
+    `--probe`; a checkpoint never probed says so. The verdict and the exit status stay the metrics' own."""
+    from triforce import jobs                          # pylint: disable=import-outside-toplevel
+    probe, = health.PROBES
+    hiding = _endings(exit_wrong=61, max_steps=36, death=3)
+    found = health.judge_probe(probe, hiding, 300, tmp_path / 'ckpt.pt')
+    assert (found['won'], found['died'], found['hid'], found['hides']) == (0, 3, 97, True)
+    assert found['endings'] == {'death': 3, 'exit-wrong': 61, 'max-steps': 36}
+    fought = health.judge_probe(probe, _endings(exit_correct=70, death=25, max_steps=5), 300, tmp_path / 'ckpt.pt')
+    assert (fought['won'], fought['died'], fought['hid'], fought['hides']) == (70, 25, 5, False)
+    assert 'fights 5 of 100 (won 70, died 25; death 25, max-steps 5) <= 0.25 at it300' in health.probe_text(fought)
+
+    run = _write_run(tmp_path / 'run', 300, {'7:0x2a': _steady()}, CHECKPOINTS)
+    assert f'probe {FAMILY} 7x2a at 1 heart, no bomb: not run at it300' in health.report(health.judge_run(run))
+    played = []
+
+    def evaluate(probe_, checkpoint, iteration, parallel=8, states_dir=None, seed=0):
+        del parallel, states_dir, seed
+        played.append((probe_.key, iteration, str(checkpoint)))
+        return health.judge_probe(probe_, hiding, iteration, checkpoint)
+
+    monkeypatch.setattr(health, 'run_probe', evaluate)
+    monkeypatch.setattr(jobs, 'require_job', lambda: None)
+    assert health.main([str(run), '--probe', '--write']) == 0          # healthy: the probe flags nothing
+    out = capsys.readouterr().out
+    assert 'final it300 healthy' in out
+    assert f'probe {FAMILY} 7x2a at 1 heart, no bomb: HIDES 97 of 100 (won 0, died 3; death 3, exit-wrong 61, ' \
+           'max-steps 36) > 0.25 at it300' in out
+    assert played == [(FAMILY, 300, str(run / 'ckpt.pt'))]
+    record = health.run_health(run, None, [FAMILY])
+    assert record['state'] == 'healthy' and record['source'] == health.HEALTH_NAME
+    assert record['probes'] == [health.probe_text(found)]
+    assert 'HIDES 97 of 100' in health.teacher_line(FAMILY, record)
+    assert health.main([str(run), '--write']) == 0                      # judged again: the probe is kept
+    assert health.read_health(run)['probes'][0]['hides'] is True
+    assert health.run_health(run, 270, [FAMILY])['probes'] == [
+        f'probe {FAMILY} 7x2a at 1 heart, no bomb: not run at it270 (python -m triforce.lab.health RUN --probe)']
+
+    # A flagged final: the probe is played on it and on the last healthy checkpoint, the one a teacher is then taken
+    # from; lab.train does the same when a run ends.
+    collapsed = _write_run(tmp_path / 'collapsed', 300, {'7:0x2a': _collapsing(281)}, CHECKPOINTS)
+    played.clear()
+    judged = train.write_run_health(collapsed, parallel=4)
+    assert judged['verdict'] == 'flagged' and judged['last_healthy'] == 270
+    assert [(key, it) for key, it, _ in played] == [(FAMILY, 270), (FAMILY, 300)]
+    assert played[0][2] == str(collapsed / 'checkpoints' / 'it000270' / 'ckpt.pt')
+    assert [p['iteration'] for p in health.read_health(collapsed)['probes']] == [270, 300]
+    assert health.run_health(collapsed, 270, [FAMILY])['probes'][0].startswith(f'probe {FAMILY} 7x2a at 1 heart')

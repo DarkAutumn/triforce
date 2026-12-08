@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """What a training consumed besides its task's draws (docs/training-preflight.md): the code, the network, the clips
 switch, the start states' walk, the curriculum (tracks, declared untracked doors), harvested states, demonstrations,
-the ``chain_hp`` table's age against the last walk and route change, the teachers it held or copied and their
-health, and the keys it rehearsed (with those an earlier arm had freed); and, for a PPO arm about to train, the rooms
-each key plays on the route against the rooms its task starts in.
+the fitted ``chain_hp`` table's age against the last walk and route change (and, for the running checkout, what the
+table says it was fitted from and under which route and walk), the teachers it held or copied and their
+health, and the keys it rehearsed (with those an earlier arm had freed); for the running checkout's task files the
+2.0.3.0 start rules (the model each task's arrivals come from, a draw that differs from the generation's without a
+reason, a staged kill without evidence, a harvested folder it may not draw: in bold); and, for a PPO arm about to
+train, the rooms each key plays on the route against the rooms its task starts in.
 
 Read-only. Run it from a generation's checkout with that checkout's venv (``triforce.lab.health`` judges the
 teachers: r41-int and later), through the queue (it reads every run's ``metrics.jsonl``):
@@ -76,6 +79,18 @@ def walks(names: list, records: list) -> str:
         record = by_file.get(name)
         count[(record.get('walk') or record.get('how') or '?')[:6] if record else 'no record'] += 1
     return ', '.join(f'{k} ×{v}' for k, v in sorted(count.items()))
+
+
+def formats(files) -> str:
+    """The state files' formats and how many each (``_native.state_info``): ``TFZSTATE 6`` holds the machine alone,
+    ``TFZSTATE 7+watch`` the observation's memory beside it (play from the file starts with it), ``TFZSTATE 7`` a
+    version 7 file without one."""
+    from triforce import _native   # pylint: disable=import-outside-toplevel
+    count = Counter()
+    for file in files:
+        info = _native.state_info(Path(file).read_bytes())
+        count[f"TFZSTATE {info['version']}" + ('+watch' if info['watch'] is not None else '')] += 1
+    return ', '.join(f'{k} ×{v}' for k, v in sorted(count.items())) or 'no files'
 
 
 def resolve(patterns, names) -> list:
@@ -227,6 +242,51 @@ def require_running(path: str) -> Path:
     return Path(path)
 
 
+def start_rules(key: str, effective: dict, harvested: str) -> str:
+    """The 2.0.3.0 start rules for a task file of the running checkout (``triforce.starts``,
+    ``triforce.arrivals``), in a cell: the model its arrivals come from, the store snapshot it names (bold: the store
+    does not hold it), the hearts and bombs draws that differ from the generation's (bold: no reason given), staged
+    kills (bold: no evidence), and why it may not draw its harvested folder (``harvested``, the one it draws)."""
+    from triforce import starts                          # pylint: disable=import-outside-toplevel
+    from triforce.arrivals import harvest_model, harvest_problems  # pylint: disable=import-outside-toplevel
+    from triforce.inputs import named_snapshot_missing   # pylint: disable=import-outside-toplevel
+    found = starts.task_problems(key, effective)
+    defaults = starts.generation_defaults(ROUTE)
+    cell = [f"arrivals_from {effective.get('arrivals_from') or 'none named'}"]
+    if effective.get('harvested_from'):
+        cell.append(f"harvested_from {effective['harvested_from']}")
+    missing = named_snapshot_missing(key, effective.get('harvested_snapshot'))
+    if effective.get('harvested_snapshot'):
+        cell.append(f"**{missing}**" if missing else f"harvested_snapshot {effective['harvested_snapshot']}")
+    for override in starts.draw_overrides(effective, defaults):
+        text = f"{override['setting']} {json.dumps(override['value'])}"
+        cell.append(text if override['reason'] else f"**{text}: no reason**")
+    cell += [f"reason for {setting}, drawn as the generation does" for setting in found['idle_reasons']]
+    for entry in starts.staged(effective):
+        text = f"kills staged at {entry['room']}"
+        cell.append(text if entry['evidence'] else f"**{text}: no evidence**")
+    if found['ungoverned']:
+        cell.append("**not under the generation's staged-kill switch (does not extend _generation.yaml)**")
+    if (effective.get('harvested_fraction') or 0) > 0 and missing is None:
+        cell += [f"**{problem}**" for problem in
+                 harvest_problems(Path(harvested).parent, harvest_model(effective),
+                                  effective.get('state_routes'))]
+    return '; '.join(cell)
+
+
+def table_says(tree: Path, named: set) -> str:
+    """What the checkout's fitted table says about itself against the models its tasks name
+    (``triforce.chain_hp.table_problems``: the old format, another model, a route or walk changed since the fit)."""
+    from triforce.chain_hp import table_problems         # pylint: disable=import-outside-toplevel
+    path = tree / f'triforce/chain_hp.{ROUTE}.json'
+    if not path.is_file():
+        return ''
+    table = json.loads(path.read_text(encoding='utf-8'))
+    problems = sorted({problem for model in (named or {None}) for problem in table_problems(table, model, ROUTE)})
+    fitted = (table.get('provenance') or {}).get('model')
+    return (f"; fitted from {fitted}" if fitted else '') + ''.join(f"; **{problem}**" for problem in problems)
+
+
 def tree_rows(path: str) -> dict:
     tree = require_running(path)
     from triforce import paths   # pylint: disable=import-outside-toplevel
@@ -234,28 +294,35 @@ def tree_rows(path: str) -> dict:
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
     names = sorted(p.stem for p in (tree / 'triforce/states').glob('*.state'))
     records = json.loads((tree / 'triforce/states/entry_states.json').read_text())
-    harvested_default = paths.data_dir('harvested')
-    tasks = []
+    tasks, named = [], set()
     for yaml in sorted((tree / 'specialists' / ROUTE).glob('*.yaml')):
         if yaml.stem.startswith('_'):
             continue
         key = f'{yaml.stem}@{ROUTE}'
-        config = route_only(load_specialist(task_yaml(key)).replace(curriculum={'enabled': False}), ROUTE)
-        effective = load_specialist(task_yaml(key)).to_dict()
+        task = load_specialist(task_yaml(key))
+        config = route_only(task.replace(curriculum={'enabled': False}), ROUTE)
+        effective = task.to_dict()
         clips = effective.get('clips') or {}
         curriculum = effective.get('curriculum') or {}
         source = curriculum.get('trajectories') or str(paths.data_dir('trajectories') / yaml.stem)
-        harvested = effective.get('harvested_states') or str(harvested_default / yaml.stem)
+        harvested = task.harvested_dir()     # the task's harvested_states, its harvested_snapshot's, else the rule's
+        spec = effective.get('ram_randomization') or {}
+        if spec.get('chain_hp') or spec.get('chain_bombs'):
+            named.add(effective.get('arrivals_from'))
+        seeds = resolve(config.to_dict().get('start_states') or [], names)
+        points = sorted(Path(source).glob('*/[0-9][0-9][0-9][0-9].state')) if curriculum.get('enabled') else []
         tasks.append({
             'key': key, 'clips': f"{'on' if clips.get('enabled') else 'OFF'}, off_share {clips.get('off_share')}",
             'harvested': f"{effective.get('harvested_fraction')} of {harvested}",
-            'curriculum': (f"{source} ({len(curriculum.get('untracked') or [])} untracked)"
-                           if curriculum.get('enabled') else 'off'),
-            'walks': walks(resolve(config.to_dict().get('start_states') or [], names), records),
+            'curriculum': (f"{source} ({len(curriculum.get('untracked') or [])} untracked; track points "
+                           f"{formats(points)})" if curriculum.get('enabled') else 'off'),
+            'walks': (walks(seeds, records) + '; '
+                      + formats(tree / 'triforce/states' / f'{name}.state' for name in seeds)),
+            'rules': start_rules(key, effective, harvested),
         })
     head = git('rev-parse', 'HEAD', check=False, repo=tree).strip()
     return {'run': f'tree:{path}', 'commit': head[:8], 'network': '(groups.yaml network:)',
-            'chain_hp': table_age('HEAD', repo=tree), 'demos': str(paths.data_dir('demos')),
+            'chain_hp': table_age('HEAD', repo=tree) + table_says(tree, named), 'demos': str(paths.data_dir('demos')),
             'tasks': tasks, 'teachers': [], 'rehearse': '(the command line)', 'mode': '–', 'health': '–'}
 
 
@@ -281,8 +348,8 @@ def plays(spec: str) -> list:
     effective = config.to_dict()
     started = {room_of(n) for n in seeds} - {None}
     harvested = []
-    if (effective.get('harvested_fraction') or 0) > 0 and effective.get('harvested_states'):
-        harvested = [p.stem for p in Path(effective['harvested_states']).glob(f'{ROUTE}_*.state')]
+    if (effective.get('harvested_fraction') or 0) > 0:      # the folder the pool draws (harvested_dir's rule)
+        harvested = [p.stem for p in Path(config.harvested_dir()).glob(f'{ROUTE}_*.state')]
         started |= {room_of(n) for n in harvested} - {None}
     name = lambda r: f"{r[0]}x{r[1]:02x}" + (' cave' if r[2] else '')
     missing = sorted(played - started)
@@ -298,12 +365,13 @@ def render(rows: list, play_rows: list, command: str) -> str:
         for r in rows:
             out.append(f"| {r['run']} | {r['commit']} | {r['network']} | {r['health']} | {r['chain_hp']} | "
                        f"{r['demos']} | {r['rehearse']} |")
-        out += ['', '## Tasks', '', '| run | task | clips | harvested | curriculum | start states by walk |',
-                '|---|---|---|---|---|---|']
+        out += ['', '## Tasks', '',
+                '| run | task | clips | harvested | curriculum | start states by walk | start rules |',
+                '|---|---|---|---|---|---|---|']
         for r in rows:
             for t in r['tasks']:
                 out.append(f"| {r['run']} | {t['key']} | {t['clips']} | {t['harvested']} | {t['curriculum']} | "
-                           f"{t['walks']} |")
+                           f"{t['walks']} | {t.get('rules', '–')} |")
         held = [r for r in rows if r['teachers']]
         if held:
             out += ['', '## Teachers held (the health check of the checkpoint each run held)', '']

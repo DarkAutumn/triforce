@@ -31,7 +31,7 @@ use crate::observation::{Observation, ObservationBuilder};
 use crate::rewards::{Outcome, SUCCESS, Scored, score_step};
 use std::sync::atomic::{AtomicU64, Ordering};
 use crate::start_states::{
-    StartStatePool, StartWeights, StateStore, apply_room_values, ram_randomization_values,
+    StartStatePool, StartWeights, StateStore, apply_low_hearts, apply_room_values, ram_randomization_values,
     state_entry, state_label, state_visit, verify_start_room,
 };
 use indexmap::IndexMap;
@@ -378,10 +378,15 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     /// Round 43: this env's decks of the reset rule (`zelda::room_entry::Decks`): each door's few-valued factors
     /// dealt evenly across this env's resets.
     entry_decks: std::sync::Arc<std::sync::Mutex<zelda::room_entry::Decks>>,
-    /// Training: `ram_randomization.drop_bombs` forces the room's next drop to be bombs (`EnvOptions::forced_drops`).
+    /// Training: `ram_randomization.drop_bombs` forces the room's next drop to be bombs and
+    /// `ram_randomization.planted_clock` plants a clock (`EnvOptions::forced_drops`).
     forced_drops: bool,
     /// This episode forces it (drawn at reset).
     pub drop_bombs: bool,
+    /// This episode's planted clock still to come (`ram_randomization.planted_clock`, drawn at reset; training only).
+    pub clock_plant: Option<ClockPlant>,
+    /// Where this episode's planted clock went down (its corner); None before, or in an episode without one.
+    pub clock_planted: Option<(u8, u8)>,
     /// Kills every reset banks, whatever the config draws ([`SpecialistEnv::set_banked_kills`]: exploring a staged
     /// start).
     fixed_kills: Option<Vec<((u8, u8), u8)>>,
@@ -402,6 +407,9 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     mask_rules: Vec<(zelda::ActionKind, &'static str)>,
     episode_state: String,
     curriculum_tag: Option<CurriculumTag>,
+    /// A curriculum start past its track's first point: that point's bag bombs and room item-taken flag, the room's
+    /// entry facts for the objective ([`GameCompletion::set_start_entry`]).
+    curriculum_entry: Option<(i32, bool)>,
     start_health: f64,
     done: bool,
     verified: HashSet<String>,
@@ -451,6 +459,21 @@ impl ShapingDial {
     }
 }
 
+/// A planted clock may wait from 1 to this many decisions of the fight before it goes down (drawn at reset; most
+/// listed rooms take 60-200 decisions to clear, `~/zelda/2.0.3.0-clocks.md` §3, so nearly every draw comes while
+/// monsters are left, as the clocks a kill drops do).
+pub const CLOCK_PLANT_WINDOW: u32 = 40;
+
+/// A planted clock still to come (`ram_randomization.planted_clock`, 2.0.3.0): the room it is for (the episode's start
+/// room), the real decisions still to play before it may go down, and the draw that places it
+/// (`start_states::clock_spot`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClockPlant {
+    pub room: zelda::MapLocation,
+    pub wait: u32,
+    pub draw: u64,
+}
+
 /// How a `SpecialistEnv` is built (the optional `ZeldaEnv.__init__` arguments).
 #[derive(Default)]
 pub struct EnvOptions {
@@ -478,7 +501,8 @@ pub struct EnvOptions {
     /// kills). Off for evaluation, chains, exploration, state builds and play: they meet the room as the game has it.
     pub staged_kills: bool,
     /// A training env: resets draw the family's `ram_randomization.drop_bombs` (round 25, the room's next drop forced
-    /// to bombs). Off for evaluation, chains, exploration, state builds and play: they meet the game's own drops.
+    /// to bombs) and `ram_randomization.planted_clock` (2.0.3.0, a clock put down in the fight). Off for evaluation,
+    /// chains, exploration, state builds and play: they meet the game's own drops.
     pub forced_drops: bool,
     /// Round 44 (the real walk, `entry_states walk`): every reset loads its start state's machine exactly as saved:
     /// no RNG, spawn-cycle or edge-cell redraw, no fresh room, no banked kills (`Session::load` with
@@ -549,6 +573,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             entry_decks: Default::default(),
             forced_drops: opts.forced_drops,
             drop_bombs: false,
+            clock_plant: None,
+            clock_planted: None,
             fixed_kills: None,
             pool,
             curriculum,
@@ -559,6 +585,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             mask_rules: Vec::new(),
             episode_state: String::new(),
             curriculum_tag: None,
+            curriculum_entry: None,
             start_health: 0.0,
             done: true,
             verified: HashSet::new(),
@@ -712,6 +739,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.curriculum_tag = None;
         // A curriculum start (`NNNN.state`) takes its track's seed state's route entry, so it gets the seed's step.
         let mut entry_name = None;
+        let mut first_point = None;
         if name.is_none()
             && let Some(c) = &self.curriculum
         {
@@ -719,9 +747,27 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             if let Some((path, tag)) = c.next(&mut self.rng) {
                 name = Some(path.to_string_lossy().into_owned());
                 entry_name = c.start_state(&tag.0).map(str::to_owned);
+                if tag.1 > 0 {
+                    first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
+                }
                 self.curriculum_tag = Some(tag);
             }
         }
+        // A curriculum start past its track's first point is inside the room's play: the room's entry facts (the bag,
+        // the treasure's flag) are the track's first point's, as live play would have them (FableRules82 P2: read from
+        // the start itself, a point past the pickup named the carriers again).
+        self.curriculum_entry = match first_point {
+            Some(first) => {
+                let snapshot = self.store.load(&first)?;
+                let view = self.session.restore(&snapshot);
+                let here = view.full_location();
+                let taken = here.level != 0
+                    && !here.in_cave
+                    && zelda::room_state::room_flags(view.ram(), here.value) & zelda::objectives::FLAG_ITEM_TAKEN != 0;
+                Some((view.bombs(), taken))
+            }
+            None => None,
+        };
         let name = match name {
             Some(n) => n,
             None => match &mut self.pool {
@@ -733,7 +779,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 }
             },
         };
-        let machine = self.store.load(&name)?;
+        // The file's machine and its watch (`TFZSTATE` 7): what the load keeps of the watch is `Session::load_watched`'s
+        // rule (a door starts unwatched as it always did; a state inside a room, a curriculum track's point, keeps it).
+        let saved = self.store.load(&name)?;
         // Phase X: the route a start plays is its state's namespace's (`d3first_3_7cs_0` plays `d3first`; a curriculum
         // start its track's seed state's), bare names the family's `route:` (None: any route with bare names); the
         // game start, shared by every route, the family's `route:`.
@@ -802,7 +850,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 }
             }),
         };
-        let mut state = self.session.load(&machine, &opts, &mut self.rng)?.clone();
+        let mut state = self.session.load_watched(&saved.machine, &saved.watch, &opts, &mut self.rng)?.clone();
         self.episode_layout = self.session.entry_values().and_then(|e| e.planned);
         let here = (state.level(), state.location());
         self.banked_kills = opts.banked_kills.iter().find(|(at, _)| *at == here && !state.full_location().in_cave).map_or(0, |b| b.1);
@@ -821,24 +869,30 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let values = if self.pool.as_ref().is_some_and(|p| p.is_harvested(&name)) {
             crate::start_states::harvested_room_values(spec, state.full_location(), state_entry(&name), &mut self.rng)
         } else {
-            let chain =
-                if spec.chain_hp.is_some_and(|p| p != 0.0) && self.curriculum_tag.is_none() {
-                    self.data.chain_profile(ns.as_deref(), state.full_location())
-                } else {
-                    None
-                };
-            let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, chain);
+            // A seed start draws from the fitted table at its own door (2.0.3.0: the room's side and route visit, where
+            // the table is keyed by door; a task naming `arrivals_from` only from a table fitted from that model); a
+            // curriculum start never does.
+            let from_table = spec.chain_hp.is_some_and(|p| p != 0.0) || spec.chain_bombs.is_some_and(|p| p != 0.0);
+            let arrivals = if from_table && self.curriculum_tag.is_none() {
+                let from = self.config.arrivals_from.as_deref();
+                self.data.arrivals(ns.as_deref(), seed_name, state.full_location(), from)
+            } else {
+                None
+            };
+            let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
             // A curriculum start past its track's first point is a moment inside the room's play (round 43, Tracks45):
             // it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass point after the kill stays at
             // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's
             // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
             // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
-            // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door.
+            // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door; and a
+            // listed room's low-heart start over all of the hearts and bombs (2.0.3.0, `room_low_hearts`).
             if self.curriculum_tag.as_ref().is_some_and(|tag| tag.1 > 0) {
                 crate::start_states::track_point_values(&mut values);
             } else {
                 let (at, entry) = (state.full_location(), state_entry(seed_name));
                 apply_room_values(spec, at, entry, &mut self.rng, &mut values);
+                apply_low_hearts(spec, at, entry, state.max_health(), &mut self.rng, &mut values);
                 if spec.drop_state.is_some() {
                     let table = self.drop_table()?;
                     crate::start_states::apply_drop_state(spec, &table, at, entry, &mut self.rng, &mut values);
@@ -847,6 +901,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             values
         };
         if !values.is_empty() {
+            // The saved watch outlives these writes: hearts, the bag, the keys and the kill and drop counters are
+            // nothing a memory stands for (as the armed bomb drop below). A value that is forgets it.
+            if values.iter().any(|&(var, _)| zelda::watch::Watch::remembers(var.addr())) {
+                self.session.reset_watch();
+            }
             state = self.session.apply_ram(&values).clone();
         }
         // A forced bomb drop (training only): the help drop armed as bombs from the start.
@@ -856,6 +915,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         if let Some(armed) = self.arm_bomb_drop()? {
             state = armed;
         }
+        // A planted clock (training only): drawn now, put down at a decision of the fight (`plant_clock`).
+        self.clock_planted = None;
+        self.clock_plant = self.draw_clock_plant(state.full_location());
         let entry_name = entry_name.as_deref().unwrap_or(&name);
         let (entry, visit) = (state_entry(entry_name), state_visit(entry_name));
         // A start the route enters on one way of a stretch only fixes the switch (4:0x21 from S: the clip way); else
@@ -879,6 +941,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &state,
             self.clips_allowed,
         );
+        // A planted clock only where the route's visit must clear the room (the owner, Dec 4: "ONLY for rooms we have
+        // to clear enemies and not just pass through"; FableRules82 P3: a listed room's crossing visit, `clear: false`,
+        // drew it too).
+        let crossing = step.and_then(|i| self.data.map.routes.get(&route)?.get(i)).is_some_and(|s| {
+            matches!(s.clear, Some(zelda::game_map::StepClear::None))
+        });
+        if crossing {
+            self.clock_plant = None;
+        }
         // Round 42: a harvested start is a state the route can be in (`zelda::objectives::start_on_route`: Link's
         // pieces and items are the route's at a step of the room). A handoff harvested on another order of the route
         // is refused, as a removed file is: it trains a room with no correct exit, or with what the route never brings.
@@ -909,6 +980,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.curriculum_tag = None;
         self.episode_layout = None;
         self.drop_bombs = false;
+        self.curriculum_entry = None;
+        (self.clock_plant, self.clock_planted) = (None, None);
         self.session.restore(snapshot);
         self.clips_fixed = None;
         if let Some(on) = self.clips_plan {
@@ -956,6 +1029,45 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             return Vec::new();
         }
         spec.staged_rooms(entry).into_iter().map(|(at, (lo, hi))| (at, rand::RngExt::random_range(&mut self.rng, lo..=hi))).collect()
+    }
+
+    /// A reset's planted clock (`ram_randomization.planted_clock`, the owner, Dec 4: a small share of training in the
+    /// rooms the route must clear): in a training env (`EnvOptions::forced_drops`), a start in a listed room plants
+    /// one with the listed share, after a wait drawn in 1-[`CLOCK_PLANT_WINDOW`] decisions. A start elsewhere draws
+    /// nothing (its random stream is unchanged).
+    fn draw_clock_plant(&mut self, room: zelda::MapLocation) -> Option<ClockPlant> {
+        let share = self.config.ram_randomization.planted_clock_at(room).filter(|_| self.forced_drops)?;
+        if rand::RngExt::random::<f64>(&mut self.rng) >= share {
+            return None;
+        }
+        let wait = rand::RngExt::random_range(&mut self.rng, 1..=CLOCK_PLANT_WINDOW);
+        Some(ClockPlant { room, wait, draw: rand::RngExt::random::<u64>(&mut self.rng) })
+    }
+
+    /// After a real decision, the episode's planted clock ([`SpecialistEnv::clock_plant`]): once its wait is played,
+    /// with Link in its room and a monster left there (not dying), a fresh dropped clock in a free slot on a spot he
+    /// can walk to (`start_states::clock_spot`, `start_states::clock_writes`); tried again at the next decision while
+    /// no slot or spot is free; given up once he leaves the room or its last monster dies. The state written, None
+    /// when nothing was.
+    fn plant_clock(&mut self) -> Option<Arc<GameView>> {
+        let plant = self.clock_plant.as_mut()?;
+        plant.wait = plant.wait.saturating_sub(1);
+        let (wait, draw, room) = (plant.wait, plant.draw, plant.room);
+        let state = self.session.state();
+        if state.full_location() != room || !state.enemies.iter().any(|e| !e.is_dying()) {
+            self.clock_plant = None;
+            return None;
+        }
+        if wait > 0 {
+            return None;
+        }
+        let (slot, spot) = crate::start_states::clock_spot(state, draw)?;
+        let nes = self.session.nes_mut();
+        for (address, value) in crate::start_states::clock_writes(slot, spot) {
+            nes.poke(address, value);
+        }
+        (self.clock_plant, self.clock_planted) = (None, Some(spot));
+        Some(self.session.apply_ram(&[]).clone())
     }
 
     /// With the episode's forced bomb drop ([`SpecialistEnv::drop_bombs`]) and a monster left in the room (alive or
@@ -1078,6 +1190,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
         let state = &self.cheats.begin(&mut self.session, &gc);
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
+        if let Some((bombs, taken)) = self.curriculum_entry {
+            gc.set_start_entry(bombs, taken);
+        }
         let attached = attach(
             &mut gc,
             None,
@@ -1124,6 +1239,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             attached.wavefront.as_deref(),
             self.session.mask(),
         );
+        // The observation's memory goes with the watch into whatever state is saved from here (E1).
+        self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(attached);
         let mut info = self.info(state);
         info.start_state = Some(name.clone());
@@ -1241,6 +1358,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &change,
         );
         let state = self.arm_bomb_drop()?.unwrap_or(state);
+        // A simulated step leaves the plant alone: `load` would not undo it.
+        let state = if sim { state } else { self.plant_clock().unwrap_or(state) };
         self.left_with = cheats.left_with;
         let taken = self.hearts.taken;
         self.hearts.follow(&HeartView::of(&state), &change);
@@ -1292,6 +1411,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             next: gc.step(),
             clips: gc.clips_allowed(),
         };
+        // 2.0.3.0: the trackers as they were before the step, to price the look-ahead's predictions it records.
+        let before = (!change.credit.predictions.is_empty()).then(|| (self.critic.clone(), self.end_conditions.clone()));
         let Scored { mut rewards, ending, outcome, terminated, truncated } = score_step(
             &self.config,
             &mut self.critic,
@@ -1302,6 +1423,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 prev_objective: &prev.objective,
                 objective: &curr.objective,
                 prev_wavefront: prev.wavefront.as_deref(),
+                wavefront: curr.wavefront.as_deref(),
                 quiet_steps: self.linger.tail_steps(),
             },
             scale,
@@ -1309,36 +1431,71 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             &state,
             &heart,
         )?;
-        // `penalty-aimless` (round 38, default off): a calm decision's rise of its stretch's waste
-        // (`zelda::aimless::AimlessDecision::waste_frames`), per frame, scaled like the other shaping terms.
-        if self.config.reward.aimless_penalty > 0.0 && aimless.waste_frames > 0.0 {
-            let value = self.config.reward.aimless_penalty * f64::from(aimless.waste_frames) * scale;
-            rewards.add(Outcome::penalty("penalty-aimless", -value));
-        }
-        // `penalty-chase` (round 40, Darknut40's switched-off proposal, default off): the step's frames when it ends
-        // with some Darknut set to reverse onto Link at its next grid point (`zelda::darknut_rules::chasing`).
-        if self.config.reward.chase_penalty > 0.0 && !change.entered_room() && zelda::darknut_rules::chasing(&state) {
-            let value = self.config.reward.chase_penalty * f64::from(change.frames) * scale;
-            rewards.add(Outcome::penalty("penalty-chase", -value));
-        }
-        // `penalty-exposed-attack` (round 40, "The Goriya teacher", default off): a decision that drops the shield
-        // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in.
-        if self.config.reward.exposed_attack_penalty > 0.0
-            && zelda::exposed::exposed(&change.previous, change.action.kind, change.action.direction)
-        {
-            let value = self.config.reward.exposed_attack_penalty * scale;
-            rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
-        }
-        // `reward.clump_spot` (Clump58, round40.md §7e, default off): fighting Darknuts from the clump spot.
+        let config = &self.config;
         let fights = |o: &zelda::objectives::Objective| o.kind == zelda::objectives::ObjectiveKind::Fight;
-        crate::rewards::add_clump_spot(
-            &self.config.reward.clump_spot,
-            &change,
-            &state,
-            (fights(&prev.objective), fights(&curr.objective)),
-            scale,
-            &mut rewards,
-        );
+        // The terms of the step outside the critic, for `change` (again for a look-ahead's price, below).
+        let extras = |change: &zelda::Change, rewards: &mut crate::rewards::StepRewards| {
+            // `penalty-aimless` (round 38, default off): a calm decision's rise of its stretch's waste
+            // (`zelda::aimless::AimlessDecision::waste_frames`), per frame, scaled like the other shaping terms.
+            if config.reward.aimless_penalty > 0.0 && aimless.waste_frames > 0.0 {
+                let value = config.reward.aimless_penalty * f64::from(aimless.waste_frames) * scale;
+                rewards.add(Outcome::penalty("penalty-aimless", -value));
+            }
+            // `penalty-chase` (round 40, Darknut40's switched-off proposal, default off): the step's frames when it
+            // ends with some Darknut set to reverse onto Link at its next grid point (`zelda::darknut_rules::chasing`).
+            if config.reward.chase_penalty > 0.0 && !change.entered_room() && zelda::darknut_rules::chasing(&state) {
+                let value = config.reward.chase_penalty * f64::from(change.frames) * scale;
+                rewards.add(Outcome::penalty("penalty-chase", -value));
+            }
+            // `penalty-exposed-attack` (round 40, "The Goriya teacher", default off): a decision that drops the shield
+            // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in.
+            if config.reward.exposed_attack_penalty > 0.0
+                && zelda::exposed::exposed(&change.previous, change.action.kind, change.action.direction)
+            {
+                let value = config.reward.exposed_attack_penalty * scale;
+                rewards.add(Outcome::penalty("penalty-exposed-attack", -value));
+            }
+            // `reward.clump_spot` (Clump58, round40.md §7e, default off): fighting Darknuts from the clump spot.
+            crate::rewards::add_clump_spot(
+                &config.reward.clump_spot,
+                change,
+                &state,
+                (fights(&prev.objective), fights(&curr.objective)),
+                scale,
+                rewards,
+            );
+            // `reward.wall_bomb_kill` (2.0.3.0, docs/experiments/wall-fights.md, default off): the kills of the bomb
+            // laid at the wall the route leaves the room through.
+            if config.reward.wall_bomb_kill > 0.0 {
+                let laid = gc.wall_event(&change.previous, &change.state).laid;
+                crate::rewards::add_wall_bomb_kill(config.reward.wall_bomb_kill, change, laid, scale, rewards);
+            }
+        };
+        extras(&change, &mut rewards);
+        // 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends"): what this step was paid for each
+        // prediction it recorded, kept by the critic to take back what doesn't land (`rewards::price_predictions`).
+        // A step that ends the episode settles nothing later.
+        if let Some((critic, ends)) = before
+            && ending.is_none()
+        {
+            let (map, quiet_steps, steps) = (self.session.game_map(), self.linger.tail_steps(), self.session.steps);
+            let prices = crate::rewards::price_predictions(&change, rewards.value(), scale, |without| {
+                let (mut critic, mut ends) = (critic.clone(), ends.clone());
+                let critique = Critique {
+                    change: without,
+                    map,
+                    prev_objective: &prev.objective,
+                    objective: &curr.objective,
+                    prev_wavefront: prev.wavefront.as_deref(),
+                    wavefront: curr.wavefront.as_deref(),
+                    quiet_steps,
+                };
+                let mut scored = score_step(config, &mut critic, &mut ends, &critique, scale, steps, &state, &heart)?;
+                extras(without, &mut scored.rewards);
+                Ok(scored.rewards.value())
+            })?;
+            self.critic.set_prices(prices);
+        }
 
         self.episode_steps += 1;
         self.episode_frames += (change.frames + change.menu_frames) as u64;
@@ -1441,6 +1598,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             curr.wavefront.as_deref(),
             self.session.mask(),
         );
+        self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(curr);
         let mut info = self.info(&state);
         info.frames = change.frames;

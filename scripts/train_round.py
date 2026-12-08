@@ -550,8 +550,11 @@ def _run_round(args, names, models: Path, log_dir: Path, plan: TrainingPlan, eve
     if args.chain_runs > 0:
         overrides = None
         if not args.promote:
+            # Only the families the route plays: an off-route specialist's checkpoint would play no step of the chain
+            # (refused, runner.check_scope).
+            on_route = set(route_order())
             overrides = {name: str(registry.checkpoint_path(name, args.round, models)) for name in names
-                         if summary['specialists'][name]['status'] in TRAINED}
+                         if summary['specialists'][name]['status'] in TRAINED and name in on_route}
         say(f"[round] eval-chain {_native.DEFAULT_ROUTE}: {args.chain_runs} runs, {args.chain_parallel} envs")
         events.emit('chain_start', runs=args.chain_runs, parallel=args.chain_parallel, overrides=overrides)
         chain_path = models / f"{args.round}-chain.jsonl"

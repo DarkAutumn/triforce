@@ -39,8 +39,6 @@ const OBJ_METASTATE: usize = 0x405;
 const OBJ_REM_DISTANCE: usize = 0x394;
 /// asm:Wizzrobe_ObjBlueTurnCounter ($412 + slot).
 const TURN_COUNTER: usize = 0x412;
-/// asm:FrameCounter ($15).
-const FRAME_COUNTER: usize = 0x15;
 /// asm:RoomFirstUnwalkableTile ($34A): tiles at or above it block.
 const FIRST_UNWALKABLE: usize = 0x34A;
 /// The play area's tiles (PRG-RAM `$6530`), 22 rows a column (asm:Tile_PlayAreaColumnAddrs).
@@ -48,6 +46,10 @@ const PLAY_AREA_TILES: usize = 0x6530;
 const BLUE_WIZZROBE: u8 = 0x23;
 /// The timer read on the walking phase's last walking frame; the stand's first reads `$0F`.
 const WALKS_FROM: u8 = 0x10;
+/// asm:InvClock ($66C): while it is held a Blue Wizzrobe neither walks, teleports nor shoots
+/// (asm:Wizzrobe_Blue_Update: `LDA InvClock / BNE ...DrawAndCheckCollisions`), but its ObjTimer still counts down
+/// (asm:Nmi_Isr@UpdateTimers).
+const INV_CLOCK: usize = 0x66C;
 /// The teleport's diagonals (asm:Wizzrobe_Blue_TeleportTargetOffsetsX/Y, asm:Wizzrobe_Blue_TeleportDirs): up-left,
 /// up-right, down-left, down-right, with the target tile's test point (asm:Wizzrobe_TileTestOffsetsX/Y at the
 /// direction's index).
@@ -77,7 +79,9 @@ pub struct Blue {
     pub landing: Option<(u8, u8)>,
     /// A turn of its step counter has been seen (the watch's `turn_seen`).
     pub turn_known: bool,
-    /// With `turn_known`: walking frames to its next turn toward Link (the counter's next multiple of `$40`).
+    /// With `turn_known`: walking frames to its next turn toward Link (the counter's next multiple of `$40`), in
+    /// 2-frame steps (it steps on every second frame; which of the two is the frame counter's lowest bit, which no
+    /// player sees: schema 12, as the shot beat's columns).
     pub turn_frames: u32,
     /// With `turn_known`: that turn faces Link vertically (bit 6 of the counter there; a teleport first flips it).
     pub turn_vertical: bool,
@@ -96,9 +100,13 @@ pub fn blue(image: &[u8], slot: usize, memory: &Slot, horizon: u32) -> Option<Bl
     };
     let timer = image[OBJ_TIMER + slot];
     let rem = image[OBJ_REM_DISTANCE + slot];
-    let walking = timer >= WALKS_FROM;
-    let standing = (2..WALKS_FROM).contains(&timer);
-    let teleporting = timer == 0 && rem != 0;
+    // 2.0.3.0 (the owner, Dec 4: "a frozen Wizzrobe's timer held"): under the clock it stands where it is, mid-walk or
+    // mid-teleport, for the rest of the visit; its timer running on says nothing a player sees. Neither walking,
+    // standing nor teleporting, no landing; `walked` is what the watch held when the clock came (it does not count on).
+    let frozen = image[INV_CLOCK] != 0;
+    let walking = !frozen && timer >= WALKS_FROM;
+    let standing = !frozen && (2..WALKS_FROM).contains(&timer);
+    let teleporting = !frozen && timer == 0 && rem != 0;
     let (x, y) = (image[OBJ_X + slot], image[OBJ_Y + slot]);
     let mut out = Blue {
         walking,
@@ -127,8 +135,7 @@ pub fn blue(image: &[u8], slot: usize, memory: &Slot, horizon: u32) -> Option<Bl
         let counter = image[TURN_COUNTER + slot];
         let steps = 0x40 - (counter & 0x3F) as u32;
         let next = counter.wrapping_add(steps as u8);
-        let next_even = image[FRAME_COUNTER].wrapping_add(1) & 1 == 0;
-        out.turn_frames = 2 * steps - u32::from(next_even);
+        out.turn_frames = 2 * steps;
         out.turn_vertical = next & 0x40 != 0;
     }
     Some(out)
@@ -160,6 +167,9 @@ mod tests {
     use super::*;
     use crate::tables::RAM_SIZE;
     use crate::watch::Watch;
+
+    /// asm:FrameCounter ($15).
+    const FRAME_COUNTER: usize = 0x15;
 
     /// A blue Wizzrobe in slot 1 at a square (0x50, 0x8D) in an open room (every tile 0, the first unwalkable `$78`).
     fn room() -> Vec<u8> {
@@ -234,10 +244,11 @@ mod tests {
         r[FRAME_COUNTER] = 0;
         let b = blue(&r, 1, &w.slot(1), 16).unwrap();
         assert!(b.turn_known);
-        // 64 steps to $80: bit 6 clear there, horizontal; frame counter 0 now, so the next frame (odd) steps not.
+        // 64 steps to $80: bit 6 clear there, horizontal; 128 frames, whichever frame of two the next step comes on
+        // (the frame counter's lowest bit, no player's: schema 12).
         assert_eq!((b.turn_frames, b.turn_vertical), (128, false));
         r[FRAME_COUNTER] = 1;
-        assert_eq!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_frames, 127);
+        assert_eq!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_frames, 128);
         // A step onto $80 that did not change its facing is not seen.
         let mut r = room();
         let mut w = Watch::default();
@@ -255,5 +266,33 @@ mod tests {
         (r[OBJ_TYPE + 1], r[OBJ_TIMER + 1]) = (BLUE_WIZZROBE, 0xF0);
         frame(&mut w, &mut r);
         assert!(blue(&r, 1, &w.slot(1), 16).unwrap().turn_known);
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4: "a frozen Wizzrobe's timer held"): under the clock its timer runs on, but it reads
+    /// neither walking, standing nor teleporting, and the watch does not count `walked` on.
+    #[test]
+    fn under_the_clock_it_reads_frozen_and_walked_is_held() {
+        let mut r = room();
+        let mut w = Watch::default();
+        for timer in (0xE0..=0xF0u8).rev() {
+            r[OBJ_TIMER + 1] = timer;
+            frame(&mut w, &mut r);
+        }
+        let walked = blue(&r, 1, &w.slot(1), 16).unwrap().walked;
+        assert!(walked > 0);
+        r[INV_CLOCK] = 1;
+        for timer in (0x02..0xE0u8).rev() {
+            r[OBJ_TIMER + 1] = timer;
+            frame(&mut w, &mut r);
+        }
+        let b = blue(&r, 1, &w.slot(1), 16).unwrap();
+        assert_eq!((b.walking, b.standing, b.teleporting, b.stop_soon, b.try_frames), (false, false, false, 0.0, 0));
+        assert_eq!(b.walked, walked, "held under the clock");
+        // Frozen mid-teleport: no landing; the same bytes without the clock teleport.
+        (r[OBJ_TIMER + 1], r[OBJ_REM_DISTANCE + 1], r[OBJ_DIR + 1]) = (0, 0x10, 0x06);
+        let b = blue(&r, 1, &w.slot(1), 16).unwrap();
+        assert!(!b.teleporting && b.landing.is_none());
+        r[INV_CLOCK] = 0;
+        assert!(blue(&r, 1, &w.slot(1), 16).unwrap().teleporting);
     }
 }

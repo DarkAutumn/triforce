@@ -47,7 +47,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
-from .. import __version__, _native, paths, registry
+from .. import __version__, _native, paths, registry, store
 from ..eval_batch import route_segments
 from ..evaluate import evaluate_specialist
 from ..events import progress_job, write_json_atomic
@@ -67,9 +67,11 @@ _ENTRY = re.compile(r'^(.*)_h\d+_\d+$')
 
 def team_keys(root=None) -> list[str]:
     """Every policy key of today's team: each family with a promoted run, and ``family@route`` for each route with its
-    own runs where the family has a ``promoted.<route>`` or a ``late.<route>`` (``registry.route_part_key``)."""
-    keys = []
+    own runs where the family has a ``promoted.<route>`` or a ``late.<route>`` (``registry.route_part_key``); then
+    (2.0.3.0) every room slot, ``family@route[ROOM]`` (``registry.room_keys``), last."""
+    keys, rooms = [], []
     for family in sorted(_native.families()):
+        rooms += [key for route in _native.routes() for key in registry.room_keys(family, root, route)]
         try:
             registry.promoted_run(family, root)
         except FileNotFoundError:
@@ -78,7 +80,45 @@ def team_keys(root=None) -> list[str]:
         for route in sorted({*registry.route_promotions(family, root), *registry.late_promotions(family, root)}):
             if registry.route_part_key(family, root, route) is not None:
                 keys.append(registry.route_policy(family, route))
-    return keys
+    return keys + rooms
+
+
+def _state_room(name: str) -> Optional[str]:
+    """The room a state's name says (``store.room_tag``), None for a cave or a name that says none."""
+    parsed = _native.state_name(Path(name).name)
+    return None if parsed is None or parsed[2] else store.room_tag(parsed[0], parsed[1])
+
+
+def room_states(key: str, keys, states: list[str], route: str) -> list[str]:
+    """2.0.3.0: of ``states``, those ``key`` plays: a room slot's key its room's, another key of a family the states
+    of the rooms no room slot among ``keys`` (of that family on ``route``) claims."""
+    family = registry.split_policy(key)[0]
+    room = store.split_room(key)[1]
+    if room is not None:
+        return [s for s in states if _state_room(s) == room]
+    claimed = {store.split_room(k)[1] for k in keys if store.split_room(k)[1] is not None
+               and registry.split_policy(k) == (family, route)}
+    return [s for s in states if _state_room(s) not in claimed]
+
+
+def team_entry_key(entry: dict, root, route: str) -> str:
+    """The key that plays ``entry`` in the team of ``root``: a room slot of the entry's family (2.0.3.0) when every
+    state of the entry is in that room, else the entry's key; an entry whose states are partly in a room slot's room
+    is refused (no one network plays it)."""
+    family = registry.split_policy(entry['key'])[0]
+    slots = set(registry.room_keys(family, root, route))
+    if not slots:
+        return entry['key']
+    keys = {(registry.room_policy(family, route, room) if room is not None else None) for room in
+            map(_state_room, entry['states'])}
+    keys = {key if key in slots else None for key in keys}
+    if keys == {None}:
+        return entry['key']
+    if len(keys) > 1:
+        raise SystemExit(f"bench entry {entry.get('name', entry['key'])}: its states are in rooms the team plays by "
+                         f"{', '.join(sorted(k or entry['key'] for k in keys))}; no one network plays it (make the "
+                         f"manifest again: an entry a key)")
+    return keys.pop()
 
 
 def _order(name: str) -> str:
@@ -88,7 +128,8 @@ def _order(name: str) -> str:
 def choose_states(family: str, count: int, states_dir: Path, route: str = ROUTE) -> tuple[list[str], str]:
     """(state names relative to ``states_dir``, source) of ``family``: harvested entries spread evenly over its
     room entries (the route's own, ``<route>_*``, where it has them), else its seed start states.  The harvested
-    folder is ``paths.data_dir``'s (``<states_dir>/harvested`` while it exists, else the store's snapshot)."""
+    folder is ``paths.data_dir``'s (``<states_dir>/harvested`` while it exists, else the store's snapshot), not a
+    task's ``harvested_snapshot``: the yardstick's entries stay the checkout's whichever snapshot a family trains on."""
     directory = paths.data_dir(HARVESTED, states_dir / HARVESTED) / family
     files = sorted(p.stem for p in directory.glob('*.state')) if directory.is_dir() else []
     source = HARVESTED
@@ -121,10 +162,13 @@ def make_manifest(states_per_family: int, episodes: int, seed: int, root=None, s
     --states-dir DIR --models-dir DIR``)."""
     states_dir = Path(states_dir or _native.paths()['states_dir'])
     entries = []
-    for key in team_keys(root):
+    keys = team_keys(root)
+    for key in keys:
         family = registry.split_policy(key)[0]
         states, source = choose_states(family, states_per_family, states_dir, route)
-        entries.append({'key': key, 'family': family, 'source': source, 'states': states})
+        states = room_states(key, keys, states, route)
+        if states:
+            entries.append({'key': key, 'family': family, 'source': source, 'states': states})
     segments = route_segments(route).segments.split()
     return {'format': FORMAT, 'act': ACT, 'episodes': episodes, 'seed': seed, 'clips': 'on',
             'states_per_family': states_per_family, 'entries': entries,
@@ -385,6 +429,8 @@ def make_rooms_manifest(harvest: Path, chains: list[str], states_per_room: int, 
             step = steps.get(tuple(parsed))
             key = _native.step_policy(route, step, family) if step is not None else family
             key = key if key in team else family        # a family without the route's own run plays its default
+            if not parsed[2] and registry.room_policy(family, route, store.room_tag(parsed[0], parsed[1])) in team:
+                key = registry.room_policy(family, route, store.room_tag(parsed[0], parsed[1]))     # a room slot's
             chosen = sorted(files, key=lambda p: _order(p.stem))[:states_per_room]
             target = states_dir / ROOMS / family
             target.mkdir(parents=True, exist_ok=True)
@@ -526,12 +572,20 @@ def main(argv=None) -> int:
     networks: dict[str, str] = {}
     if args.team:
         for entry in manifest['entries']:
+            # 2.0.3.0: an entry in a room the team plays by a room slot is played, and named, by that slot's key.
+            entry['key'] = team_entry_key(entry, args.models_dir, manifest_route(manifest))
             networks[entry['key']] = str(registry.policy_checkpoint(entry['key'], args.models_dir,
                                                                     manifest_route(manifest)))
     if args.network:
         for key in args.keys or [e['key'] for e in manifest['entries']]:
             networks[key] = args.network
     networks.update(item.split('=', 1) for item in args.checkpoint)
+    # Scope88 (missing is an error): a key no manifest entry plays would report the team's network as the arm's.
+    known = {entry['key'] for entry in manifest['entries']}
+    unknown = sorted({*(args.keys or ()), *(item.split('=', 1)[0] for item in args.checkpoint)} - known)
+    if unknown:
+        raise SystemExit(f"--keys/--checkpoint {', '.join(unknown)}: no entry of the manifest plays "
+                         f"{'it' if len(unknown) == 1 else 'them'} (its keys: {', '.join(sorted(known))})")
     episodes = sum(len(e['states']) * manifest['episodes'] for e in manifest['entries'] if e['key'] in networks)
     announce('eval', work(eval_episodes=episodes), 'lab-bench')
     with progress_job('lab-bench', 'eval', episodes, root=args.logs_dir,

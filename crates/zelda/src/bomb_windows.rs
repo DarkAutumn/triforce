@@ -29,7 +29,20 @@
 //!   but the dead dummy `$5D`, a child Gel `$14` and a Red Keese `$1C`; the drop is then decided at once
 //!   (asm:Drop_SetUpItem): a fairy if WorldKillCount = `$10`, else the forced drop if `$50` >= `$0A` (bombs if `$51`,
 //!   else 5 rupees), else `Drop_ItemTable[group * 10 + cycle]` if the slot's random byte is under the group's rate
-//!   (group 2: `$68`, 41%). A Stalfos or Gibdo in slot 1 (the room item's carrier) drops nothing.
+//!   (group 2: `$68`, 41%). A Stalfos or Gibdo in slot 1 drops nothing, whatever its room (asm:Drop_SetUpItem@Found
+//!   tests the slot and the type; the room item is drawn on that monster where the room has one,
+//!   asm:Item_MoveAndDrawRoomItem).
+//!
+//! **What is true and what is told** (schema 12, 2.0.3.0; the owner, Nov 30: "That's actually hidden knowledge to the
+//! player and should be hidden knowledge to the agent"). The slot-1 Gibdo never drops ([`never_drops`]: the game's
+//! truth, which the drops in RAM follow by themselves). A player knows which Gibdo that is only where he saw it carry
+//! the room's treasure in this visit (`crate::watch::Watch::treasure_carrier_seen`: the treasure drawn on it when
+//! Link entered; known for the whole visit, after the treasure is taken too). So the carriers the agent is told
+//! ([`is_bomb_carrier`]: the observation's `bomb_carrier`, the route's carrier targets, Metric B's window, hit and
+//! miss, and through the targets a replay records the video's highlight) leave the slot-1 Gibdo out only then; in a
+//! room entered with no treasure on it (none, one hidden until the clear, or one taken on an earlier visit) every
+//! Gibdo is a carrier alike, and a `hit` on the slot-1 one brings no bombs (`drop`: `none`). A Stalfos is drop group
+//! 1, whose row has no bomb: none is a carrier, in slot 1 or not, seen carrying or not.
 
 use crate::enums::{AnimationKind, AnimationState, Direction, MapLocation, ObjectClass, SwordKind, enemy, item};
 use crate::game::{Enemy, GameView};
@@ -137,9 +150,23 @@ fn advances_cycle(kind: u8) -> bool {
     !NO_CYCLE_TYPES.contains(&kind)
 }
 
-/// A group-2 type outside slot 1's room-item exception: its death reads the group-2 row (whatever weapon).
-fn carrier_type(kind: u8, slot: u8) -> bool {
-    BOMB_CARRIER_TYPES.contains(&kind) && !(slot == 1 && matches!(kind, enemy::STALFOS | enemy::GIBDO))
+/// **The game's truth**: a monster of `kind` in object slot `slot` drops nothing, in every room: a Stalfos or Gibdo in
+/// slot 1 (asm:Drop_SetUpItem@Found: `CPX #$01`, then the two types, before the table, the fairy and the forced drop
+/// are looked at; the room's item, flags and secret are not read). Not told to the agent as such ([`known_no_drop`]).
+pub fn never_drops(kind: u8, slot: u8) -> bool {
+    slot == 1 && matches!(kind, enemy::STALFOS | enemy::GIBDO)
+}
+
+/// **What a player knows of it** in `state`: the monster is the one that never drops ([`never_drops`]) and he saw it
+/// carry the room's treasure in this visit (`state`'s watch: `crate::watch::Watch::treasure_carrier_seen`).
+fn known_no_drop(state: &GameView, kind: u8, slot: u8) -> bool {
+    never_drops(kind, slot) && state.watch().treasure_carrier_seen(state.ram())
+}
+
+/// A death of `kind` in `slot` reads the group-2 row as far as a player watching `state` can tell (whatever weapon): a
+/// group-2 type, but for the slot-1 Gibdo he saw carry the room's treasure ([`known_no_drop`]).
+fn carrier_type(state: &GameView, kind: u8, slot: u8) -> bool {
+    BOMB_CARRIER_TYPES.contains(&kind) && !known_no_drop(state, kind, slot)
 }
 
 /// A Vire dies only to a hit of `$40` or more (the magic sword or its beam, a bomb, the silver arrow); any weaker
@@ -149,18 +176,19 @@ fn vire_dies(state: &GameView, own_bombs: i32, bomb_rule: bool) -> bool {
     state.sword() == SwordKind::Magic || (bomb_rule && own_bombs > 0)
 }
 
-/// `e` is an **eligible carrier**: a group-2 type, not the slot-1 room-item Gibdo, and a Vire only where Link can
-/// kill it outright ([`vire_dies`]).
+/// `e` is an **eligible carrier**, as the agent is told: a group-2 type, not the slot-1 Gibdo seen carrying the room's
+/// treasure ([`carrier_type`]; the slot-1 Gibdo of a room entered with no treasure on it is one like the others,
+/// though it never drops: [`never_drops`]), and a Vire only where Link can kill it outright ([`vire_dies`]).
 pub fn is_bomb_carrier(state: &GameView, e: &Enemy, own_bombs: i32, bomb_rule: bool) -> bool {
-    carrier_type(e.id, e.index) && (e.id != enemy::VIRE || vire_dies(state, own_bombs, bomb_rule))
+    carrier_type(state, e.id, e.index) && (e.id != enemy::VIRE || vire_dies(state, own_bombs, bomb_rule))
 }
 
-/// `e` is the other side of the choice: a monster whose death moves the cycle and reads no bomb column (a
-/// non-carrier, the slot-1 Gibdo or Stalfos). A Vire that only splits, a Red Keese and a child Gel are neither; the
-/// big Digdogger dies only after the recorder splits it. Hazards (Bubbles, traps, fires, Gleeok's flying heads) and
-/// shots are not in `state.enemies` at all.
-fn is_other_kill(e: &Enemy) -> bool {
-    !carrier_type(e.id, e.index) && e.id != enemy::VIRE && advances_cycle(e.id) && !e.is_big_digdogger()
+/// `e` is the other side of the choice: a monster whose death moves the cycle and reads no bomb column as far as a
+/// player can tell (a non-carrier, the slot-1 Gibdo seen carrying the room's treasure). A Vire that only splits, a
+/// Red Keese and a child Gel are neither; the big Digdogger dies only after the recorder splits it. Hazards (Bubbles,
+/// traps, fires, Gleeok's flying heads) and shots are not in `state.enemies` at all.
+fn is_other_kill(state: &GameView, e: &Enemy) -> bool {
+    !carrier_type(state, e.id, e.index) && e.id != enemy::VIRE && advances_cycle(e.id) && !e.is_big_digdogger()
 }
 
 /// What [`bomb_carrier_window`] tests without the rules: the cycle, no death pending (so a kill streak of 16 with a
@@ -171,7 +199,7 @@ fn carrier_window_possible(state: &GameView, own_bombs: i32) -> bool {
         && state.help_drop_count() < 9
         && state.kill_streak() != 15
         && own_bombs < state.bomb_max()
-        && state.enemies.iter().any(|e| carrier_type(e.id, e.index))
+        && state.enemies.iter().any(|e| carrier_type(state, e.id, e.index))
 }
 
 /// **Metric B's window**, the future observation flag "next kill may drop bombs": every one of
@@ -189,17 +217,38 @@ fn carrier_window_possible(state: &GameView, own_bombs: i32) -> bool {
 pub fn bomb_carrier_window(state: &GameView, own_bombs: i32, bomb_rule: bool, kill_all: bool) -> bool {
     carrier_window_possible(state, own_bombs)
         && state.enemies.iter().any(|e| is_bomb_carrier(state, e, own_bombs, bomb_rule))
-        && (!kill_all || state.enemies.iter().any(is_other_kill))
+        && (!kill_all || state.enemies.iter().any(|e| is_other_kill(state, e)))
 }
 
-/// The monsters whose death may drop bombs now: every eligible carrier ([`is_bomb_carrier`]) while
-/// [`bomb_carrier_window`] is open, none otherwise. One definition for the observation's `bomb_carrier` column
-/// (`env::observation`) and the route's carrier targets (`crate::objectives::GameCompletion::carrier_targets`).
+/// The monsters whose death may drop bombs now, as the agent is told: every eligible carrier ([`is_bomb_carrier`])
+/// while [`bomb_carrier_window`] is open, none otherwise. One definition for the observation's `bomb_carrier` column
+/// (`env::observation`), the route's carrier targets (`crate::objectives::GameCompletion::carrier_targets`; a
+/// replay's TARGETS record them, which the video's highlight draws) and Metric B ([`BombWindows`]).
 pub fn bomb_carriers(state: &GameView, own_bombs: i32, bomb_rule: bool, kill_all: bool) -> Vec<&Enemy> {
     if !bomb_carrier_window(state, own_bombs, bomb_rule, kill_all) {
         return Vec::new();
     }
     state.enemies.iter().filter(|e| is_bomb_carrier(state, e, own_bombs, bomb_rule)).collect()
+}
+
+/// A monster type a bomb is for, counted by a room's `bomb_rules: {min_enemies}` (2.0.3.0, the owner, Dec 4, the NSU
+/// Room 4:0x31: "once the vire are dead they become keese. Don't bomb keese", and "Only allow bomb dropping if there
+/// are 2+ enemies in the room"): every monster ([`ObjectClass::Monster`]: Bubbles, traps and fires are hazards, never
+/// one) but the Keese (`$1B`-`$1D`, a Vire's Red Keese among them) and the Gels (`$14` a Zol's child, `$15`): one hit
+/// of any weapon kills them (asm:Damage_DealToMonster), so they are no reason for a bomb. In 4:0x31 that leaves the
+/// Vires; in the Breakfast Room 4:0x32 the Like-Likes and the Zols.
+pub fn bomb_worthy(kind: u8) -> bool {
+    ObjectClass::of(kind) == ObjectClass::Monster
+        && !matches!(
+            kind,
+            enemy::BLUE_KEESE | enemy::RED_KEESE | enemy::BLACK_KEESE | enemy::GREEN_GEL | enemy::BLUE_GEL
+        )
+}
+
+/// The [`bomb_worthy`] monsters alive in `state`'s room: out of their spawn cloud and not dying
+/// ([`GameView::active_enemies`]).
+pub fn bomb_worthy_enemies(state: &GameView) -> usize {
+    state.active_enemies().filter(|e| bomb_worthy(e.id)).count()
 }
 
 /// [`bomb_carrier_window`] asking `rules` only when an answer can change it (a Vire without the magic sword, or no
@@ -209,7 +258,7 @@ fn carrier_window_with(state: &Arc<GameView>, own_bombs: i32, rules: &mut dyn Wi
         return false;
     }
     let vire = state.sword() != SwordKind::Magic && state.enemies.iter().any(|e| e.id == enemy::VIRE);
-    let other = state.enemies.iter().any(is_other_kill);
+    let other = state.enemies.iter().any(|e| is_other_kill(state, e));
     let (bomb_rule, kill_all) = if vire || !other { rules.carrier_rules(state) } else { (false, false) };
     bomb_carrier_window(state, own_bombs, bomb_rule, kill_all)
 }
@@ -862,13 +911,16 @@ impl BombWindows {
         let (moves, deaths) = cycle_deaths(step);
         let Some(open) = self.carrier else { return };
         if moves > 0 {
-            let hit = deaths.iter().find(|d| carrier_type(d.kind, d.slot));
+            // A hit is the death of a monster the step's start named a carrier (what Link was told then): the slot-1
+            // Gibdo too where no treasure was seen on it, though no bombs ever come of it (`never_drops`).
+            let told = |d: &&Death| carrier_type(p, d.kind, d.slot);
+            let hit = deaths.iter().find(told);
             let killed = hit.or(deaths.first()).map(|d| (d.kind, d.slot));
             let outcome = if hit.is_some() { Outcome::Hit } else { Outcome::Miss };
             let index = self.close(Metric::Carrier, open, step, outcome, killed, bag_full(p));
             if hit.is_some() {
                 self.windows[index].drop = Some(DropFate::NoBombs);
-                for d in deaths.iter().filter(|d| carrier_type(d.kind, d.slot) && d.dropped == Some(item::BOMBS)) {
+                for d in deaths.iter().filter(told).filter(|d| d.dropped == Some(item::BOMBS)) {
                     if self.carried.add(c, d.slot as i8, index) {
                         self.windows[index].drop = Some(DropFate::Fell);
                     }
@@ -1189,12 +1241,115 @@ mod tests {
         );
         assert!(shut(&|r| set(r, Var::KillStreak, 15)), "a fairy next");
         assert!(shut(&|r| set(r, Var::WorldKillCycle, 1)), "column 2");
-        // The slot-1 Gibdo carries the room item and drops nothing: no carrier.
+        // The slot-1 Gibdo drops nothing (`never_drops`), and is no carrier where the room's treasure is seen on it:
+        // this RAM's room item is there (ObjState+$13 0, item 0, not taken).
         let mut gibdo = base(2, 0, 0);
         monster(&mut gibdo, 1, enemy::GIBDO);
+        assert!(crate::watch::treasure_on_monster(&gibdo) && never_drops(enemy::GIBDO, 1));
         assert!(!carrier(&gibdo, true, false));
         monster(&mut gibdo, 2, enemy::GIBDO);
         assert!(carrier(&gibdo, true, true), "slot 2's Gibdo, the slot-1 one the choice");
+    }
+
+    /// ObjState+$13 (the room item's: negative hidden or absent), RoomItemId, 1:0x44's room flags.
+    const ROOM_ITEM_STATE: usize = 0xAC + 0x13;
+    const ROOM_ITEM_ID: usize = 0x98 + 0x13;
+    const ROOM_FLAGS: usize = crate::room_entry::ROOM_FLAGS_UW as usize + 0x44;
+
+    /// A view of `ram` as a player sees it who watched `seen` first (one frame each), then `ram`.
+    fn watched(seen: &[Ram], ram: &Ram, frame: u64) -> Arc<GameView> {
+        static MAP: std::sync::LazyLock<Arc<GameMap>> = std::sync::LazyLock::new(|| Arc::new(GameMap::builtin()));
+        let mut watch = crate::watch::Watch::default();
+        let mut counter = 0u8;
+        for r in seen.iter().chain([ram]) {
+            let mut r = *r;
+            counter += 1;
+            r[0x15] = counter;
+            watch.frame(&r);
+        }
+        let mut image = [0u8; RAM_SIZE];
+        image[..0x800].copy_from_slice(ram);
+        Arc::new(GameView::watched(&image, frame, false, MAP.clone(), watch))
+    }
+
+    /// Schema 12 (the owner, Nov 30: the slot-1 non-carrier is "hidden knowledge to the player and should be hidden
+    /// knowledge to the agent"): the slot-1 Gibdo is left out only where the room's treasure was seen on it in this
+    /// visit, and then for the whole visit; with none seen every Gibdo is a carrier alike. A Stalfos is never one.
+    #[test]
+    fn the_slot_1_gibdo_is_a_carrier_unless_seen_carrying_the_treasure() {
+        let mut seen = base(2, 0, 0);
+        monster(&mut seen, 1, enemy::GIBDO);
+        monster(&mut seen, 2, enemy::GIBDO);
+        // By slot (`state.enemies` is in order of distance from Link).
+        let slots = |v: &GameView, kill_all| -> Vec<u8> {
+            let mut slots: Vec<u8> = bomb_carriers(v, v.bombs(), true, kill_all).iter().map(|e| e.index).collect();
+            slots.sort_unstable();
+            slots
+        };
+        assert_eq!(slots(&view(&seen, 0), false), [2], "the treasure is on the slot-1 Gibdo: a first look knows it");
+        assert_eq!(slots(&view(&seen, 0), true), [2], "and it is the other side of a FIGHT's choice");
+
+        // No treasure on it when Link enters: none in the room (RoomItemId $3F), one hidden until the clear
+        // (ObjState+$13 negative), one taken on an earlier visit (the room flags' $10).
+        let unseen: [(&str, &dyn Fn(&mut Ram)); 3] = [
+            ("no item", &|r| r[ROOM_ITEM_ID] = 0x3F),
+            ("hidden", &|r| r[ROOM_ITEM_STATE] = 0xFF),
+            ("taken before", &|r| r[ROOM_FLAGS] |= 0x10),
+        ];
+        for (what, write) in unseen {
+            let mut ram = seen;
+            write(&mut ram);
+            assert!(!crate::watch::treasure_on_monster(&ram), "{what}");
+            assert_eq!(slots(&view(&ram, 0), false), [1, 2], "{what}: every Gibdo alike");
+            assert_eq!(slots(&watched(&[ram; 3], &ram, 0), false), [1, 2], "{what}: watched from the entry too");
+            assert!(slots(&view(&ram, 0), true).is_empty(), "{what}: FIGHT with Gibdos only is no choice");
+        }
+
+        // Seen on entering, then taken in the visit (the flag set, the item gone): still known, to the visit's end.
+        let mut taken = seen;
+        taken[ROOM_FLAGS] |= 0x10;
+        taken[ROOM_ITEM_STATE] = 0xFF;
+        assert_eq!(slots(&watched(&[seen, seen], &taken, 0), false), [2], "a player saw it carry the key");
+        assert_eq!(slots(&view(&taken, 0), false), [1, 2], "a first look after the pickup can't tell");
+        // A scroll ends the visit (game mode 7), and the room entered again with the treasure taken tells nothing.
+        let mut scroll = taken;
+        scroll[0x12] = 7;
+        assert_eq!(slots(&watched(&[seen, seen, taken, scroll], &taken, 0), false), [1, 2], "the next visit");
+
+        // A Stalfos is drop group 1 (no bomb column): no carrier in slot 1 or 2, treasure seen on it or not.
+        for hidden in [false, true] {
+            let mut ram = base(2, 0, 0);
+            monster(&mut ram, 1, enemy::STALFOS);
+            monster(&mut ram, 2, enemy::STALFOS);
+            ram[ROOM_ITEM_STATE] = if hidden { 0xFF } else { 0 };
+            assert_eq!(crate::watch::treasure_on_monster(&ram), !hidden);
+            assert!(slots(&view(&ram, 0), false).is_empty() && !carrier(&ram, true, false));
+            monster(&mut ram, 3, enemy::GIBDO);
+            assert_eq!(slots(&view(&ram, 0), true), [3], "the Stalfos are the other side of the choice");
+        }
+    }
+
+    /// Metric B judges by what Link was told: the death of the slot-1 Gibdo is a `hit` with no bombs where no
+    /// treasure was seen on it (the game drops none: asm:Drop_SetUpItem), a `miss` where it was.
+    #[test]
+    fn killing_the_slot_1_gibdo_is_a_hit_only_where_it_was_told_a_carrier() {
+        for (hidden, outcome, drop) in
+            [(true, Outcome::Hit, Some(DropFate::NoBombs)), (false, Outcome::Miss, None)]
+        {
+            let mut start = base(2, 0, 0);
+            monster(&mut start, 1, enemy::GIBDO);
+            monster(&mut start, 2, enemy::GIBDO);
+            if hidden {
+                start[ROOM_ITEM_STATE] = 0xFF;
+            }
+            let mut dead = start;
+            kill(&mut dead, 1, None);
+            let mut w = BombWindows::default();
+            play(&mut w, &[start, start, dead], true, false);
+            assert_eq!(w.windows.len(), 1, "{:?}", w.windows);
+            let r = w.windows[0];
+            assert_eq!((r.outcome, r.killed, r.drop), (outcome, Some((enemy::GIBDO, 1)), drop), "hidden {hidden}");
+        }
     }
 
     /// B: Bubbles are no monsters: Red Wizzrobes with Bubbles in a FIGHT room never count.
@@ -1352,5 +1507,30 @@ mod tests {
         let stats = play(&mut w, &[start, start, first, exploding, last, killed], true, false);
         assert_eq!((stats.tenth_armed, stats.tenth_paused_out, stats.tenth_full_armed), (1, 0, 0), "{:?}", w.windows);
         assert_eq!(w.windows[0].killed, Some((enemy::RED_KEESE, 11)));
+    }
+
+    /// 2.0.3.0 (the owner, Dec 4, `bomb_rules: {min_enemies}`): the monsters a bomb is for are counted alive; a
+    /// Vire's Red Keese, any Keese and the Gels are not (one hit kills them), a monster in its spawn cloud or dying
+    /// is not, and a Bubble is a hazard, never a monster.
+    #[test]
+    fn bomb_worthy_monsters_leave_out_keese_gels_and_the_dying() {
+        let mut ram = base(4, 0, 0);
+        monster(&mut ram, 1, enemy::VIRE);
+        monster(&mut ram, 2, enemy::VIRE);
+        assert_eq!(bomb_worthy_enemies(&view(&ram, 0)), 2);
+        for (slot, kind) in [(3, enemy::RED_KEESE), (4, enemy::BLUE_KEESE), (5, enemy::GREEN_GEL), (6, enemy::BUBBLE)] {
+            monster(&mut ram, slot, kind);
+        }
+        let v = view(&ram, 0);
+        assert!(v.enemies.iter().any(|e| e.id == enemy::RED_KEESE), "the Keese is a monster in the view");
+        assert_eq!(bomb_worthy_enemies(&v), 2, "Keese, Gels and Bubbles do not count");
+        monster(&mut ram, 7, enemy::LIKE_LIKE);
+        monster(&mut ram, 8, enemy::ZOL);
+        assert_eq!(bomb_worthy_enemies(&view(&ram, 0)), 4, "the Breakfast Room's Like-Likes and Zols count");
+        ram[tables::OBJ_SPAWN_STATE.0 + 1] = 0x10;
+        ram[tables::OBJ_SPAWN_STATE.0 + 7] = 0x01;
+        assert_eq!(bomb_worthy_enemies(&view(&ram, 0)), 2, "a dying Vire and a Like-Like in its cloud do not count");
+        assert!(bomb_worthy(enemy::VIRE) && !bomb_worthy(enemy::BLACK_KEESE) && !bomb_worthy(enemy::BLUE_GEL));
+        assert!(!bomb_worthy(enemy::BUBBLE) && !bomb_worthy(0));
     }
 }

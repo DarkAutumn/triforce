@@ -9,7 +9,7 @@ import pytest
 import torch
 
 import triforce
-from triforce import _native, registry
+from triforce import _native, convert, registry
 from triforce.evaluate import evaluate_specialist
 from triforce.model import NOISE_SIZE, ModelConfig, ZeldaPolicy, obs_spec_from_space, policy_spec, widen_policy
 from triforce.observation import observation_space
@@ -96,19 +96,29 @@ def test_a_pre_r56_checkpoint_loads_and_another_grid_encoder_does_not(tmp_path):
         registry.load_model(path)
 
 
-def test_a_2_0_1_checkpoint_is_refused(tmp_path):
-    """Schema 11 (2.0.2.0, docs/observation-2.0.2.0.md) changed what columns mean (the rupees read the purse, the
-    Goriyas' throw columns no hidden timer): every 2.0.1.x network (schema 10) is refused by name, never misread."""
-    assert registry.obs_schema_version() == 11 and registry.OLDEST_OBS_SCHEMA == 11
-    path = _older_checkpoint(tmp_path, schema=10)
-    with pytest.raises(registry.SchemaMismatchError, match="observation schema 10, this code reads schemas 11 to 11"):
+@pytest.mark.parametrize('schema, generation', [(10, '2.0.1.x'), (11, '2.0.2.x')])
+def test_an_earlier_generations_checkpoint_is_refused(tmp_path, schema, generation):
+    """A schema that changes what a column means reads no older one. Schema 11 (2.0.2.0, docs/observation-2.0.2.0.md:
+    the rupees read the purse, the Goriyas' throw columns no hidden timer) refused every 2.0.1.x network (schema 10);
+    schema 12 (2.0.3.0, the same document's "2.0.3.0 (schema 12)": ``ringleader`` removed, the positions, facings and
+    forecasts of objects not drawn, the frame phase outside Ganon's room, ``entity_threat``'s ``bomb_carrier``)
+    refuses every 2.0.2.x network (schema 11) too, by name, never misread, and ``convert-model`` does not widen either
+    (a fresh generation retrains)."""
+    assert registry.obs_schema_version() == 12 and registry.OLDEST_OBS_SCHEMA == 12
+    path = _older_checkpoint(tmp_path, schema=schema)
+    match = f"observation schema {schema}, this code reads schemas 12 to 12"
+    with pytest.raises(registry.SchemaMismatchError, match=match) as error:
         registry.load_model(path)
+    assert 'convert-model' not in str(error.value), f"a {generation} network is retrained, not widened"
+    checkpoint = registry.load_checkpoint(path, check_schema=False)
+    with pytest.raises(convert.ConvertError, match=f'obs_schema_version {schema} != {convert.SOURCE_OBS_SCHEMA}'):
+        convert.check_source(checkpoint)
 
 
 def test_older_schema_subset_checkpoint_reads_only_its_own_keys(tmp_path, states_dir):
     # A checkpoint of the oldest schema read whose layout lacks a key (`target`) reads only its own keys.
     network, checkpoint = registry.load_model(_older_checkpoint(tmp_path))
-    assert checkpoint['obs_schema_version'] == 11 and 'target' not in network.config.obs_spec
+    assert checkpoint['obs_schema_version'] == 12 and 'target' not in network.config.obs_spec
     # Eagerly on current observations: the target block is ignored.
     space = observation_space()
     space.seed(0)
@@ -205,7 +215,7 @@ def test_widened_inputs_start_at_zero_and_train():
     (lambda spec: spec['entity_types'].update(vocab=100), "'entity_types' is shape"),
 ])
 def test_older_schema_with_a_different_layout_is_rejected(tmp_path, monkeypatch, edit, match):
-    # Schema 11 reads no older schema; the layout check is for the next schema that only adds keys: one before today's.
+    # Schema 12 reads no older schema; the layout check is for the next schema that only adds keys: one before today's.
     older = registry.OBS_SCHEMA_VERSION - 1
     monkeypatch.setattr(registry, 'OLDEST_OBS_SCHEMA', older)
     path = _older_checkpoint(tmp_path, edit, schema=older)

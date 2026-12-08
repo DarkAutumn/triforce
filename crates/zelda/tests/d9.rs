@@ -38,7 +38,7 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use zelda::cheats::CheatLedger;
+use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
 use zelda::clips::skip_available;
 use zelda::enums::Tile;
 use zelda::enums::enemy::{
@@ -47,7 +47,7 @@ use zelda::enums::enemy::{
 };
 use zelda::executor::direction_buttons;
 use zelda::game::gleeok_heads;
-use zelda::game_map::Secret;
+use zelda::game_map::{Secret, TreasureRule};
 use zelda::objectives::{
     GANON_JUMP_SPOTS, GameCompletion, GanonPhase, Objective, ObjectiveKind, doorways_kept_out, exit_is_correct,
     banked_kills_follow_clips, game_ended, ganon, gohma, gohma_stand, start_banked_kills, zelda_tiles,
@@ -59,6 +59,8 @@ type S = Session<Counted>;
 type Snapshot = SessionSnapshot<zcore::MachineState>;
 
 const ROUTE: &str = zelda::game_map::DEFAULT_ROUTE;
+/// 2.0.3.0: `d3first`, which plays this stretch without the red ring and without 0x47's heart (the tests at the end).
+const NO_RING: &str = "d3first";
 const OBJ_TYPE: u16 = 0x34F;
 const OBJ_X: u16 = 0x70;
 const OBJ_Y: u16 = 0x84;
@@ -109,7 +111,8 @@ fn describe(s: &S) -> String {
     )
 }
 
-/// A family's `items:` and `clips:` switches (specialists/<name>.yaml), as the env applies them.
+/// A family's `items:` and `clips:` switches as the env applies them: specialists/<name>.yaml, or on a route with
+/// its own tasks (`d3first`: specialists/d3first/<name>.yaml) that file with its `extends:` merged.
 #[derive(Clone, Debug, Default)]
 struct Family {
     clips: bool,
@@ -120,10 +123,43 @@ struct Family {
     candle: bool,
 }
 
-fn family(name: &str) -> Family {
-    let path = common::repo().join("specialists").join(format!("{name}.yaml"));
-    let text = std::fs::read_to_string(&path).unwrap();
-    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(&text).unwrap();
+/// The task file at `path` with its `extends:` merged (a path or a list of them, in order, the file's keys last:
+/// `env::config::task_value`'s rule, which this crate cannot call; as `d3first_walks.rs`).
+fn task_value(path: &std::path::Path) -> serde_yaml_ng::Value {
+    use serde_yaml_ng::Value;
+    fn merge(base: &mut Value, over: Value) {
+        match (base, over) {
+            (Value::Mapping(base), Value::Mapping(over)) => {
+                for (key, value) in over {
+                    match base.get_mut(&key) {
+                        Some(slot) => merge(slot, value),
+                        None => {
+                            base.insert(key, value);
+                        }
+                    }
+                }
+            }
+            (base, over) => *base = over,
+        }
+    }
+    let mut v: Value = serde_yaml_ng::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let Some(extends) = v.as_mapping_mut().and_then(|m| m.remove("extends")) else { return v };
+    let bases: Vec<String> = match extends {
+        Value::Sequence(items) => items.iter().map(|b| b.as_str().unwrap().to_owned()).collect(),
+        single => vec![single.as_str().unwrap().to_owned()],
+    };
+    let mut merged = Value::Null;
+    for base in bases {
+        merge(&mut merged, task_value(&path.parent().unwrap().join(base)));
+    }
+    merge(&mut merged, v);
+    merged
+}
+
+fn family(route: &str, name: &str) -> Family {
+    let own = common::repo().join("specialists").join(route).join(format!("{name}.yaml"));
+    let path = if own.exists() { own } else { common::repo().join("specialists").join(format!("{name}.yaml")) };
+    let v = task_value(&path);
     let clips = match &v["clips"] {
         serde_yaml_ng::Value::Bool(b) => *b,
         serde_yaml_ng::Value::Mapping(m) => m.get("enabled").and_then(|e| e.as_bool()).unwrap_or(false),
@@ -236,6 +272,9 @@ struct Walk {
     spare: Option<MapLocation>,
     /// The pre-entry frame of Link's room (the scroll into it): what a start state of the step is.
     entry: Option<Snapshot>,
+    /// The route walked: [`ROUTE`], or [`NO_RING`] (its own map, tasks and bag tests; the drop cycle held off the
+    /// bomb columns, so no monster the walk pins in the wall is a carrier target).
+    route: &'static str,
 }
 
 #[derive(Debug)]
@@ -316,12 +355,22 @@ fn offered(s: &S, kind: ActionKind) -> Vec<Direction> {
 
 impl Walk {
     fn family_of(&mut self) -> Family {
+        let route = self.route;
         let name = self
             .gc
             .step()
-            .and_then(|i| self.s.game_map().routes[ROUTE][i].specialist.clone())
+            .and_then(|i| self.s.game_map().routes[route][i].specialist.clone())
             .unwrap_or_else(|| "wizzrobe".to_owned());
-        self.families.entry(name.clone()).or_insert_with(|| family(&name)).clone()
+        self.families.entry(name.clone()).or_insert_with(|| family(route, &name)).clone()
+    }
+
+    /// The objective of `state`. On `d3first` the route's bag tests are told the cheated bombs in the bag first, as
+    /// the env tells them (`d3first_walks.rs`): its floors count Link's own bombs (9:0x16's, 2.0.3.0).
+    fn objective(&mut self, prev: Option<&GameView>, state: &GameView) -> Objective {
+        if self.route == NO_RING {
+            self.gc.set_cheated_bombs(self.ledger.outstanding(CheatItem::Bombs));
+        }
+        self.gc.objectives(prev, state)
     }
 
     /// The env's per-step masks (`env::specialist_env::update_disabled_kinds`): the family's items and clips with
@@ -334,7 +383,12 @@ impl Walk {
         let map = self.s.game_map().clone();
         let reserve = self.gc.bomb_reserve();
         let required = map.requires_bombs(state.full_location());
-        let mode = self.gc.step_bombs(&state).map_or(f.bombs.clone(), str::to_owned);
+        let mut mode = self.gc.step_bombs(&state).map_or(f.bombs.clone(), str::to_owned);
+        // A route's bomb rules cap a `free` mode at `required` where no weapon bomb is allowed (`d3first`'s
+        // `fights_only`: 9:0x55 is crossed on the clip way; `env::config::ItemsConfig::on_step`). No rule on d2first.
+        if mode == "free" && self.gc.weapon_bombs_off(&state) {
+            mode = "required".to_owned();
+        }
         let bombs = match mode.as_str() {
             "never" => false,
             _ if state.next_kill_arms_drop() && self.gc.tenth_bomb(&state) => true,
@@ -539,7 +593,8 @@ impl Walk {
         let first = map.routes[ROUTE].iter().position(|s| s.level == 7 && s.exit == "triforce").unwrap();
         let gc = GameCompletion::new(map.clone(), ROUTE, Some(first)).unwrap();
         let (ledger, families) = (CheatLedger::default(), BTreeMap::new());
-        let mut w = Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: false, spare: None, entry: None };
+        let mut w =
+            Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: false, spare: None, entry: None, route: ROUTE };
         w.ledger.begin(&mut w.s, &w.gc);
         Some(w)
     }
@@ -554,6 +609,28 @@ impl Walk {
         assert_eq!(w.ledger.cheated.bombs + w.ledger.cheated.keys + w.ledger.cheated.rupees, 0);
         w.ticks.clear();
         w.stretch = true;
+        Some(w)
+    }
+
+    /// 2.0.3.0: `d3first` at its walked door out of Level 8 (`d3first_0_6dc_0`, the route's own walk from power on:
+    /// 14 of 14 hearts, the magic sword, 7 bombs, 2 keys, 14 rupees, the whirlwind's index with eight pieces), a
+    /// completion of `d3first` on that step, this stretch's room rule from the first tick. `bombs`: written over
+    /// the bag before the route and the cheat ledger see the state.
+    fn out_of_level_8_without_the_ring(bombs: Option<u8>) -> Option<Walk> {
+        let core = open_core()?;
+        let map = Arc::new(GameMap::builtin()).route_map(NO_RING);
+        let mut s = Session::new(Counted(core, 0), map.clone());
+        s.load(&load_named_state("d3first_0_6dc_0"), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+        if let Some(bombs) = bombs {
+            s.apply_ram(&[(Var::Bombs, bombs)]);
+        }
+        s.set_capture_pre_entry(true);
+        let first = no_ring_first(&map);
+        let gc = GameCompletion::new(map.clone(), NO_RING, Some(first)).unwrap();
+        let (ledger, families) = (CheatLedger::default(), BTreeMap::new());
+        let mut w =
+            Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: true, spare: None, entry: None, route: NO_RING };
+        w.ledger.begin(&mut w.s, &w.gc);
         Some(w)
     }
 
@@ -776,7 +853,8 @@ impl Walk {
     fn run(&mut self, done: impl Fn(&S) -> bool, limit: usize) -> Vec<Visit> {
         let map = self.s.game_map().clone();
         let mut prev: Option<Arc<GameView>> = None;
-        let mut objective = self.gc.objectives(None, self.s.state());
+        let start = self.s.state().clone();
+        let mut objective = self.objective(None, &start);
         let mut visits = vec![Visit { room: self.s.state().full_location() }];
         let (mut last_tile, mut still) = (None, 0u32);
         for _ in 0..limit {
@@ -786,6 +864,9 @@ impl Walk {
                     // The fight of the tick before, in this room: its monsters die the game's way.
                     let same = prev.as_ref().is_some_and(|p| p.full_location() == self.s.state().full_location());
                     settle_room(&mut self.s, same && objective.kind == ObjectiveKind::Fight);
+                    if self.route == NO_RING && matches!(self.s.state().mode(), 5 | 9) {
+                        self.s.apply_ram(&[(Var::WorldKillCycle, 1)]);
+                    }
                 } else {
                     clear_room(&mut self.s);
                 }
@@ -793,7 +874,7 @@ impl Walk {
             let state = self.s.state().clone();
             let before = objective.clone();
             let entered = prev.as_ref().is_some_and(|p| p.full_location() != state.full_location());
-            objective = self.gc.objectives(prev.as_deref(), &state);
+            objective = self.objective(prev.as_deref(), &state);
             if entered {
                 let p = prev.as_ref().unwrap();
                 // The triforce's warp out of the dungeon is the step's own end, not an exit.
@@ -896,8 +977,11 @@ impl Walk {
             };
             assert!(
                 still < 2000,
-                "stuck at {} on step {:?} playing {action} ({:?} {:?}) mask {}; BOMB N: {:?}, lands {:?}, targets {:?}\n{}",
+                "stuck at {} (all dead {}, block pending {}, labels {:?}, types {types:?}) on step {:?} playing {action} ({:?} {:?}) mask {}; BOMB N: {:?}, lands {:?}, targets {:?}\n{}",
                 describe(&self.s),
+                state.peek(ROOM_ALL_DEAD),
+                state.push_block_pending(),
+                objective.labels,
                 self.gc.step(),
                 objective.kind,
                 objective.targets,
@@ -1570,4 +1654,258 @@ fn the_game_ends_in_front_of_zelda() {
         w.s.act(Action::parse("MOVE N 8").unwrap()).unwrap();
     }
     assert!(game_ended(w.s.state()), "{}", describe(&w.s));
+}
+
+// 2.0.3.0: `d3first` without the red ring and without 0x47's heart (the owner, Nov 28: "In TWO retrains from now, we
+// are removing the red ring"; Dec 3: "The red ring is a simple snip of the route, as we hit Patra 1 both times",
+// "skip the walk south for the extra heart between d8 and d9, the route lines up"). The same walker on `d3first`'s own
+// map, tasks and bomb rules, from its walked door out of Level 8 (a state of the route's own walk from power on, kept
+// by the snip: every step before 0x38 is the same step) to the first frame of game mode `$13`.
+
+/// `d3first`'s step out of Level 8 (0:0x6d from its stairs).
+fn no_ring_first(map: &GameMap) -> usize {
+    map.routes[NO_RING].iter().position(|s| s.location() == ow(0x6d) && s.entry == "cave").unwrap()
+}
+
+/// The rooms the two snips took off the route.
+fn snipped() -> [MapLocation; 8] {
+    [ow(0x48), ow(0x47), MapLocation::new(0, 0x47, true), uw(0x26), uw(0x27), uw(0x17), uw(0x07), cellar(0x00)]
+}
+
+/// What both ways of the no-ring walk share: every step of the way in order and never off the route, none of the
+/// snipped rooms, 0x38 and 9:0x16 visited once (W -> N both), 14 containers and no ring to the end, the five walls of
+/// Level 9 and the rock wall over its stairs one bomb each, the route's reserves (every wall still ahead), no bomb
+/// and no key cheated, the game ended in front of Zelda. Returns the ticks of 9:0x16.
+fn assert_the_no_ring_walk<'a>(w: &'a Walk, visits: &[Visit], clips: bool) -> Vec<&'a Tick> {
+    let map = w.s.game_map().clone();
+    let route = &map.routes[NO_RING];
+    let t = &w.ticks;
+    // A step of the stretch (0x38 from W is also a step on the way out of Level 1, long before).
+    let first = no_ring_first(&map);
+    let step = |room: MapLocation, entry: &str| {
+        (first..route.len())
+            .find(|&i| route[i].location() == room && route[i].entry == entry && route[i].on_way(clips))
+            .unwrap_or_else(|| panic!("no step {room} from {entry}"))
+    };
+    let rooms: Vec<MapLocation> = visits.iter().map(|v| v.room).collect();
+    let way: Vec<usize> = (first..route.len()).filter(|&i| route[i].on_way(clips)).collect();
+    assert_eq!(rooms, way.iter().map(|&i| route[i].location()).collect::<Vec<_>>());
+    let mut steps: Vec<usize> = t.iter().filter_map(|k| k.step).collect();
+    steps.dedup();
+    assert_eq!(steps, way, "every step of the way, in order, and never off the route");
+    assert!(t.iter().all(|k| k.step.is_some() || !matches!(k.mode, 5 | 9 | 11)), "on the route in every playable tick");
+    assert!(rooms.iter().all(|r| !snipped().contains(r)), "{rooms:?}");
+    // 0x38 crossed W -> N in one visit; Patra 1's room once, in from W and out by its N key door.
+    assert_eq!(rooms[..4], [ow(0x6d), ow(0x37), ow(0x38), ow(0x28)]);
+    let patra = rooms.iter().position(|&r| r == uw(0x16)).unwrap();
+    assert_eq!((rooms[patra - 1], rooms[patra + 1]), (uw(0x15), uw(0x06)));
+    assert_eq!(rooms.iter().filter(|&&r| r == uw(0x16)).count(), 1);
+    // 14 containers (Dungeon 8's; 0x47's left) and no ring, to the end.
+    assert!(t.iter().all(|k| k.max_hearts == 14 && !k.ring), "14 containers and no ring on every tick");
+    // The bombs: the rock wall over Level 9's stairs and its five walls, one each, and no other.
+    let laid = |room: MapLocation| t.iter().filter(|k| k.room == room && k.action.kind == ActionKind::Bomb).count();
+    for room in [ow(0x05), uw(0x56), uw(0x06), uw(0x20), uw(0x31), uw(0x04)] {
+        assert_eq!(laid(room), 1, "{room}");
+    }
+    let bombed: Vec<(MapLocation, i32, i32)> =
+        t.iter().filter(|k| k.action.kind == ActionKind::Bomb).map(|k| (k.room, k.x, k.y)).collect();
+    assert_eq!(bombed.len(), 6, "{bombed:?}");
+    // The reserve: every wall still ahead (6 from 0x6d; in Level 9 the entrance block's 4 where nothing is fought,
+    // 5 in 0x56, 4 from 0x55 through Patra 1 and the old man, then one fewer after each wall).
+    let reserve = |room: MapLocation, entry: &str| at(t, room, step(room, entry)).first().map(|k| k.bomb_reserve);
+    let want = [
+        (ow(0x6d), "cave", 6),
+        (ow(0x38), "W", 6),
+        (ow(0x05), "E", 6),
+        (uw(0x76), "S", 4),
+        (uw(0x56), "S", 5),
+        (uw(0x55), "E", 4),
+        (uw(0x14), "cave", 4),
+        (uw(0x16), "W", 4),
+        (uw(0x06), "S", 4),
+        (uw(0x05), "E", 3),
+        (uw(0x20), "cave", 3),
+        (uw(0x10), "S", 2),
+        (uw(0x31), "S", 2),
+        (uw(0x30), "E", 1),
+        (uw(0x04), "cave", 1),
+        (uw(0x03), "E", 0),
+        (uw(0x52), "cave", 0),
+    ];
+    for (room, entry, bombs) in want {
+        assert_eq!(reserve(room, entry), Some(bombs), "the reserve in {room} from {entry}");
+    }
+    // The rule the list follows (the review of route65): at every step from 0x6d through Patra 1's room where monsters
+    // are fought the reserve covers every wall from that step on, and from 9:0x06 on it is exactly those walls.
+    let walls_laid: Vec<usize> = t.iter().enumerate().filter(|(_, k)| k.action.kind == ActionKind::Bomb).map(|(i, _)| i).collect();
+    let (patra_step, after) = (step(uw(0x16), "W"), step(uw(0x06), "S"));
+    for &i in &way {
+        let Some(begin) = t.iter().position(|k| k.step == Some(i)) else { continue };
+        let ahead = walls_laid.iter().filter(|&&laid| laid >= begin).count() as u8;
+        let (held, fought) = (t[begin].bomb_reserve, t.iter().any(|k| k.step == Some(i) && k.types.iter().any(|&ty| counting(ty))));
+        if i <= patra_step && fought {
+            assert!(held >= ahead, "step {i} {}: reserve {held} below the {ahead} walls ahead", route[i].location());
+        } else if i >= after {
+            assert_eq!(held, ahead, "step {i} {}: the reserve is the walls ahead", route[i].location());
+        }
+    }
+    // The keys: 0x56's taken (3), 0x14 E, 0x16 N, 0x63 W: none left, none cheated; 0x61's left.
+    let keys = |room: MapLocation, entry: &str| at(t, room, step(room, entry)).first().map(|k| k.keys);
+    assert_eq!(
+        [keys(uw(0x56), "S"), keys(uw(0x55), "E"), keys(uw(0x15), "W"), keys(uw(0x06), "S"), keys(uw(0x62), "E"), keys(uw(0x52), "cave")],
+        [Some(2), Some(3), Some(2), Some(1), Some(0), Some(0)]
+    );
+    assert_eq!((w.ledger.cheated.bombs, w.ledger.cheated.keys), (0, 0));
+    // The silver arrow from its cellar on; the end.
+    let arrow = t.iter().position(|k| k.silver).expect("the silver arrow");
+    assert_eq!(t[arrow - 1].room, cellar(0x4f));
+    assert!(game_ended(w.s.state()) && w.s.state().full_location() == uw(0x32) && w.s.state().triforce_of_power());
+    assert_eq!(t.last().unwrap().step, Some(route.len() - 1));
+    at(t, uw(0x16), step(uw(0x16), "W"))
+}
+
+/// The clip way from the walked state as it is: 7 bombs out of Level 8, 6 after the rock wall, 5 after 0x56's wall.
+/// Patra 1's floor is the walls left after his room, 4 (`bomb_rules: treasure_below_rooms`; the owner, Dec 3: "If
+/// less than the minimum number to complete the game, kill; if we have them, skip"): with 5 he is passed alive, his
+/// four bombs left, and the last wall leaves 1.
+#[test]
+fn d3first_without_the_ring_is_walked_the_clip_way_from_level_8_to_the_end_of_the_game() {
+    let Some(mut w) = Walk::out_of_level_8_without_the_ring(None) else { return };
+    let frames_in = w.s.frame();
+    let start = (w.s.state().health(), w.s.state().max_health(), w.s.state().bombs(), w.s.state().keys());
+    assert_eq!(start, (14.0, 14, 7, 2));
+    let visits = w.run(|s| game_ended(s.state()), 200_000);
+    let patra = assert_the_no_ring_walk(&w, &visits, true);
+    assert!(patra.iter().any(|k| k.types.contains(&PATRA2)), "the Patra lives");
+    assert!(patra.iter().all(|k| k.kind == ObjectiveKind::Move && k.bomb_count == 5), "passed with 5 bombs");
+    let t = &w.ticks;
+    // The fights the clip way keeps, and the rooms it leaves by a clip or crosses with their monsters alive.
+    let kinds = |room: u8| t.iter().filter(|k| k.room == uw(room)).map(|k| k.kind).collect::<BTreeSet<_>>();
+    for room in [0x56, 0x14, 0x05, 0x10, 0x30, 0x52] {
+        assert!(kinds(room).contains(&ObjectiveKind::Fight), "9:{room:#04x}: fought");
+    }
+    for room in [0x55, 0x15, 0x16, 0x63, 0x62, 0x61, 0x20, 0x51, 0x41, 0x31, 0x04, 0x03] {
+        assert!(!kinds(room).contains(&ObjectiveKind::Fight), "9:{room:#04x}: not fought");
+    }
+    assert_eq!(w.s.state().bombs(), 1, "7 bombs, six walls");
+    eprintln!(
+        "d3first no-ring clip walk: {} actions, {} frames from Level 8's door, {} room visits; end {} bombs, {} keys; {} clips",
+        t.len(),
+        w.s.frame() - frames_in,
+        visits.len(),
+        w.s.state().bombs(),
+        w.s.state().keys(),
+        t.iter().filter(|k| k.action.kind == ActionKind::Clip).count(),
+    );
+}
+
+/// The plain way (the clips switch off) with 5 bombs out of Level 8: 4 after the rock wall, 3 after 0x56's wall, one
+/// short of the four walls left, so Patra 1 is the room's objective: killed, his four bombs taken (7), then the N
+/// key door; the walls leave 3.
+#[test]
+fn d3first_without_the_ring_is_walked_the_plain_way_and_fights_patra_1_a_bomb_short() {
+    let Some(mut w) = Walk::out_of_level_8_without_the_ring(Some(5)) else { return };
+    w.clips_off();
+    let visits = w.run(|s| game_ended(s.state()), 200_000);
+    let patra = assert_the_no_ring_walk(&w, &visits, false);
+    let mut kinds: Vec<ObjectiveKind> = patra.iter().map(|k| k.kind).collect();
+    kinds.dedup();
+    assert_eq!(kinds, [ObjectiveKind::Fight, ObjectiveKind::Treasure, ObjectiveKind::Move], "the fight, the bombs, the door");
+    assert_eq!((patra[0].bomb_count, patra.last().unwrap().bomb_count), (3, 7));
+    assert!(patra.iter().all(|k| k.action.kind != ActionKind::Bomb), "no bomb at a Patra");
+    let t = &w.ticks;
+    assert!(t.iter().all(|k| k.action.kind != ActionKind::Clip), "no clip with the switch off");
+    let kinds = |room: u8| t.iter().filter(|k| k.room == uw(room)).map(|k| k.kind).collect::<BTreeSet<_>>();
+    for room in [0x56, 0x55, 0x14, 0x16, 0x05, 0x61, 0x20, 0x10, 0x30, 0x03, 0x52] {
+        assert!(kinds(room).contains(&ObjectiveKind::Fight), "9:{room:#04x}: fought");
+    }
+    assert_eq!(w.s.state().bombs(), 3, "5 bombs, the Patra's four, six walls");
+}
+
+/// The floor's edge: in with exactly the four walls' bombs (6 out of Level 8) Patra 1 is passed, and the route goes
+/// on with them; the decision is the bag's as Link enters.
+#[test]
+fn patra_1_is_passed_with_exactly_the_walls_left() {
+    let Some(mut w) = Walk::out_of_level_8_without_the_ring(Some(6)) else { return };
+    w.run(|s| s.state().full_location() == uw(0x05), 60_000);
+    let patra: Vec<&Tick> = w.ticks.iter().filter(|k| k.room == uw(0x16)).collect();
+    assert!(!patra.is_empty() && patra.iter().all(|k| k.kind == ObjectiveKind::Move && k.bomb_count == 4), "passed with 4");
+    assert!(patra.iter().any(|k| k.types.contains(&PATRA2)));
+    assert_eq!(w.s.state().bombs(), 3, "0x06's wall bombed with one of the four");
+    assert_eq!(w.ledger.cheated.bombs, 0);
+}
+
+/// `d3first` at the walked door `door` (a pre-entry state of Level 9) on its step `step`, the clips switch off when
+/// the step is the plain way's; `bombs` written over the bag, `granted` of them an outstanding route grant (not Link's
+/// own: [`CheatLedger::resume`], as a run continued from a state that held a grant). The doors are the old walk's
+/// (they wait for the next walk, `entry_states.pending_walk`: 15 containers), the rooms and monsters the route's.
+fn at_the_no_ring_door(door: &str, step: usize, bombs: u8, granted: u8) -> Option<Walk> {
+    let core = open_core()?;
+    let map = Arc::new(GameMap::builtin()).route_map(NO_RING);
+    let mut s = Session::new(Counted(core, 0), map.clone());
+    s.load(&load_named_state(door), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+    s.apply_ram(&[(Var::Bombs, bombs)]);
+    s.set_capture_pre_entry(true);
+    let gc = GameCompletion::new(map.clone(), NO_RING, Some(step)).unwrap();
+    let (ledger, families) = (CheatLedger::default(), BTreeMap::new());
+    let mut w = Walk { s, gc, ledger, families, ticks: Vec::new(), stretch: true, spare: None, entry: None, route: NO_RING };
+    if !map.routes[NO_RING][step].on_way(true) {
+        w.clips_off();
+    }
+    let route = Grants { route: ItemCounts { bombs: granted, keys: 0, rupees: 0 }, ..Grants::default() };
+    w.ledger.resume(&mut w.s, &w.gc, route);
+    Some(w)
+}
+
+/// The objective once the room's monsters are up (frames with nothing pressed), told the ledger's cheated bombs as
+/// the walk tells it; the step it plays. The first objective is the visit's (no previous state: the room's floor is
+/// judged then), the second follows it.
+fn objective_with_monsters_up(w: &mut Walk) -> (Objective, Option<usize>) {
+    let first = w.s.state().clone();
+    w.objective(None, &first);
+    assert!(frames_until(&mut w.s, 600, |s| monsters(s) > 0), "{}", describe(&w.s));
+    let state = w.s.state().clone();
+    let objective = w.objective(Some(&first), &state);
+    (objective, w.gc.step())
+}
+
+/// 2.0.3.0 (the review of route65): a treasure lying in the room that the step does not take is no reason not to
+/// fight (`objectives.rs`, the room objective). 9:0x61 on `d3first`'s plain way (step 252, `treasure: skip`): its key
+/// lies there from the start and the block to the stairs moves only once the Patra is dead, so with the Patra alive
+/// the objective is the fight (before the change: the block, pushed for ever).
+#[test]
+fn a_skipped_key_lying_in_9_61_does_not_keep_the_plain_way_from_fighting_the_patra() {
+    let Some(mut w) = at_the_no_ring_door("d3first_9_61e_0", 252, 5, 0) else { return };
+    let step = &w.s.game_map().routes[NO_RING][252].clone();
+    assert_eq!((step.location(), step.entry.as_str(), step.treasure, step.on_way(false)), (uw(0x61), "E", TreasureRule::Skip, true));
+    let (objective, at) = objective_with_monsters_up(&mut w);
+    assert_eq!(at, Some(252));
+    assert!(w.s.state().treasure().is_some(), "the key lies in the room");
+    let types: Vec<u8> = (1..=11u16).map(|slot| w.s.state().peek(OBJ_TYPE + slot)).collect();
+    assert!(types.iter().any(|&t| t == PATRA || t == PATRA2), "the Patra lives: {types:02x?}");
+    assert_eq!(objective.kind, ObjectiveKind::Fight, "{}", describe(&w.s));
+}
+
+/// Patra 1's floor is judged on Link's own bombs (the review of route65): a bag of 4 that holds a bomb of an
+/// outstanding route grant is 3 of his own, so 9:0x16 is the fight; the same bag all his own is passed.  And the
+/// decision holds for the visit: in with 3, a drop of four mid-fight (7) leaves the fight the objective.
+#[test]
+fn patra_1_is_judged_on_own_bombs_and_the_fight_holds_for_the_visit() {
+    let Some(mut w) = at_the_no_ring_door("d3first_9_16w_0", 245, 4, 1) else { return };
+    let (objective, at) = objective_with_monsters_up(&mut w);
+    assert_eq!((at, w.ledger.outstanding(CheatItem::Bombs), w.s.state().bombs()), (Some(245), 1, 4));
+    assert_eq!(objective.kind, ObjectiveKind::Fight, "3 own bombs and 1 granted: {}", describe(&w.s));
+
+    let Some(mut w) = at_the_no_ring_door("d3first_9_16w_0", 245, 4, 0) else { return };
+    let (objective, _) = objective_with_monsters_up(&mut w);
+    assert_ne!(objective.kind, ObjectiveKind::Fight, "4 own bombs: passed");
+
+    let Some(mut w) = at_the_no_ring_door("d3first_9_16w_0", 245, 3, 0) else { return };
+    let (objective, _) = objective_with_monsters_up(&mut w);
+    assert_eq!(objective.kind, ObjectiveKind::Fight, "in with 3");
+    let before = w.s.state().clone();
+    w.s.apply_ram(&[(Var::Bombs, 7)]);
+    let state = w.s.state().clone();
+    assert!(monsters(&w.s) > 0 && state.full_location() == uw(0x16));
+    assert_eq!(w.objective(Some(&before), &state).kind, ObjectiveKind::Fight, "a drop of four mid-fight: still the fight");
 }

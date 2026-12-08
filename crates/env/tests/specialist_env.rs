@@ -316,7 +316,7 @@ fn chase_step(env: &mut Env) -> Result<StepResult, EnvError> {
 
 /// `GameSession.load(name, randomize_rng=..., fresh_room=..., ram_overrides=...)` on a bare session.
 fn load(s: &mut S, name: &str, opts: LoadOptions) -> Arc<GameView> {
-    let machine = TfzStore::new().load(name).expect("state");
+    let machine = TfzStore::new().load(name).expect("state").machine;
     s.load(&machine, &opts, &mut ChaCha8Rng::seed_from_u64(0))
         .expect("load")
         .clone()
@@ -393,6 +393,7 @@ fn critique(critic: &mut GameplayCritic, change: &Change, rewards: &mut StepRewa
             prev_objective: &none,
             objective: &none,
             prev_wavefront: None,
+            wavefront: None,
             quiet_steps: 0,
         },
         rewards,
@@ -964,26 +965,31 @@ fn bombs_are_a_weapon_only_where_the_route_must_clear_the_room() {
 }
 
 /// Round 37, the owner's third rule (`d3first`'s `bomb_rules: {treasure_below: 8}`): a room the route takes the bombs
-/// of is a fight when Link comes in with 7 or fewer and a crossing with 8: 7:0x1b (round 34's floor of 2 gone),
-/// 8:0x3f (the shared step's `{if_bombs_below: 5}` gives way: 5 is a fight), 3:0x5b's last pass (whatever Link held,
-/// before).  `d2first`'s 8:0x3f keeps its 5.  A room's override (`treasure_below_rooms`, 7:0x1b `below: 2`, the
-/// crossing the owner allows if the fight kills too many runs) wins over the floor. Round 40 (the owner's ordering,
+/// of is a fight when Link comes in with 7 or fewer and a crossing with 8: 8:0x3f (the shared step's
+/// `{if_bombs_below: 5}` gives way: 5 is a fight), 3:0x5b's last pass (whatever Link held, before).  `d2first`'s
+/// 8:0x3f keeps its 5.  A room's override (`treasure_below_rooms`) wins over the floor: 7:0x1b's 6 (2.0.3.0, the
+/// owner, Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+."; until then the blanket 8: 7 was a fight), and
+/// `below: 2`, the crossing the owner allows if the fight kills too many runs. Round 40 (the owner's ordering,
 /// `wall_first_rooms`): 3:0x5b's last pass at 5 to 8 is the wall first, no fight yet (was: a fight at 7, recorded so
-/// before the ruling: 7 + 4 overflows the bag); at 4 it is a fight, as before.
+/// before the ruling: 7 + 4 overflows the bag); at 4 it is a fight, as before. 2.0.3.0 (no red ring; the owner, Dec 3:
+/// "If less than the minimum number to complete the game, kill; if we have them, skip"): 9:0x16, Patra 1, entered
+/// from W on his one visit, is a fight with 3 bombs or fewer and passed with the four walls' bombs or more.
 #[test]
 fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
     let Some(mut nes) = open_core() else { return };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let floor = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}]\n";
+    let floor = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}]\n";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(floor).count(), 1, "d3first's room floors");
-    let both = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 7, room: '0x1b', below: 2}]\n";
+    let both = "    treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 2}]\n";
     let routes = routes.replace(floor, both);
     let mut crossing = (**data()).clone();
     crossing.map = Arc::new(zelda::GameMap::from_yaml(&read("game.yaml"), &routes).unwrap());
     let crossing = Arc::new(crossing);
     let cases = [
-        (data(), "goriya", "d3first_7_1bw_0", "MOVE E 16", 7, true),
+        (data(), "goriya", "d3first_7_1bw_0", "MOVE E 16", 5, true),
+        (data(), "goriya", "d3first_7_1bw_0", "MOVE E 16", 6, false),
+        (data(), "goriya", "d3first_7_1bw_0", "MOVE E 16", 7, false),
         (data(), "goriya", "d3first_7_1bw_0", "MOVE E 16", 8, false),
         (data(), "goriya", "d3first_7_1bw_0", "MOVE E 16", 1, true),
         (data(), "darknut", "d3first_8_3fw_0", "MOVE E 16", 5, true),
@@ -994,6 +1000,11 @@ fn the_route_fights_for_a_rooms_bombs_below_its_floor() {
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 7, false),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 8, false),
         (data(), "darknut", "d3first_3_5bw_0", "MOVE E 16", 6, false),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 0, true),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 3, true),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 4, false),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 7, false),
+        (data(), "patra", "d3first_9_16w_0", "MOVE E 16", 8, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 7, false),
         (&crossing, "goriya", "d3first_7_1bw_0", "MOVE E 16", 1, true),
     ];
@@ -1054,7 +1065,8 @@ fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
 
 /// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62, 6:0x58]}`): the 10th-kill bomb's one exception.
 /// In 9:0x62, the Keese room on the way to Patra 2 (stalfos-keese-gel, `required`, no bomb wall), a kill streak of 9
-/// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 9:0x26 on the same route (the same family)
+/// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 1:0x63 on the same route (the same family;
+/// 9:0x26 until 2.0.3.0 took the red ring's stretch off the route)
 /// and `d2first`'s 9:0x62 (no rule) offer it at 9, and so does d3first's 9:0x62 without the rule. Nov 29 ("Disable
 /// bombs in the Belfry too"): 6:0x58, Belphry (the same family, no bomb wall, no budget), the same at 9, and without
 /// the rule it offers the 10th kill's bomb again.
@@ -1063,7 +1075,7 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     let Some(nes) = open_core() else { return };
     let nes = bomb_cases(nes, &[
         ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, false),
-        ("stalfos-keese-gel", "d3first_9_26e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
+        ("stalfos-keese-gel", "d3first_1_63s_0", "MOVE N 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 4, 9, false),
     ]);
@@ -2438,19 +2450,21 @@ fn pbrs_switch_changes_only_movement_shaping() {
     assert_eq!(strip, off);
 }
 
+/// 2.0.3.0, fix 7: a WAIT is shaped too, by the discount's share of the potential alone ((1 − γ^(f/8)) · d / 20, the
+/// targets still: 0x73's exits), which the discounted sum takes back; never a sword miss.
 #[test]
-fn wait_gets_no_movement_shaping() {
+fn wait_is_shaped_by_the_discount_alone() {
     let Some(nes) = open_core() else { return };
     let mut env = make_env(nes, "stalfos-keese-gel", Some("1_73s_0"), |_| {});
     env.reset(Some(0), None).unwrap();
-    act(&mut env, "MOVE N 8"); // seeds the PBRS baseline
+    act(&mut env, "MOVE N 8");
     for _ in 0..3 {
+        let tile = state(&env).link.tile();
+        let distance = env.objective().and_then(|a| a.wavefront.as_ref()?.get(tile)).expect("Link on the wavefront");
         let info = act(&mut env, "WAIT 16").info;
-        assert!(
-            !info.rewards.iter().any(|(k, _)| k.contains("pbrs")),
-            "{:?}",
-            info.rewards
-        );
+        let shaped: f64 = info.rewards.iter().filter(|(k, _)| k.contains("pbrs")).map(|(_, v)| v).sum();
+        let discount = env::critic::PBRS_GAMMA.powf(info.frames as f64 / env::critic::PBRS_FRAMES_PER_DISCOUNT);
+        assert!(approx(shaped, (1.0 - discount) * f64::from(distance) / 20.0), "{shaped} at {distance}: {:?}", info.rewards);
         assert!(!has_term(&info, "penalty-attack-miss"));
     }
 }
@@ -2489,13 +2503,14 @@ fn sword_miss_is_penalized() {
     );
 }
 
-/// Taking damage costs 0.25 per half heart and halves the step's other positive rewards (not pickups).
+/// Taking damage costs 0.25 per half heart and halves the step's other positive rewards (not pickups, and since
+/// 2.0.3.0 not PBRS: halving the potential's terms would break its telescoping sum).
 ///
 /// Python monkeypatches the env critic's `critique_triforce` to add `reward-hit` 0.5 every step.  The Rust env's
 /// critic is private, so this runs the same chase on the env's session after its reset (same config, hp and start
-/// state) through a `GameplayCritic` whose rewards are pre-seeded with a 0.5 stand-in reward (`reward-pbrs-movement`,
-/// which this PBRS-off critic never adds itself) and an exempt pickup (`reward-gained-triforce` 1.0, impossible in
-/// 0x44).
+/// state) through a `GameplayCritic` whose rewards are pre-seeded with a 0.5 stand-in reward
+/// (`reward-recorder-split`, which a chase never plays), PBRS's 0.5 (which this PBRS-off critic never adds itself) and
+/// an exempt pickup (`reward-gained-triforce` 1.0, impossible in 0x44).
 #[test]
 fn damage_penalty_and_reward_halving() {
     let Some(nes) = open_core() else { return };
@@ -2512,16 +2527,18 @@ fn damage_penalty_and_reward_halving() {
         let action = chase(&s);
         let change = s.act(action).unwrap();
         let mut rewards = StepRewards::default();
+        rewards.add(Outcome::reward("reward-recorder-split", 0.5));
         rewards.add(Outcome::reward("reward-pbrs-movement", 0.5));
         rewards.add(Outcome::reward("reward-gained-triforce", 1.0));
         critique(&mut critic, &change, &mut rewards);
         let lost = before - s.state().health();
-        let seeded = rewards.get("reward-pbrs-movement").unwrap().value;
+        let seeded = rewards.get("reward-recorder-split").unwrap().value;
         assert_eq!(
             rewards.get("reward-gained-triforce").unwrap().value,
             1.0,
             "pickups are exempt"
         );
+        assert_eq!(rewards.get("reward-pbrs-movement").unwrap().value, 0.5, "PBRS is exempt");
         let terminated = s.state().game_over();
         if lost > 0.0 && !terminated {
             let penalty = rewards
@@ -3207,7 +3224,9 @@ fn wallmaster_room(nes: ZCore, clock: bool) -> Env {
 
 /// A clock taken while a Wallmaster lives freezes the hands in their wall, out of reach: the room can't be cleared
 /// any more.  So a lying clock is no target of `item_targets` there, the spots that bring a hand out stop being
-/// targets where Link would touch it, and the way to the others goes round it.
+/// targets inside its fence (2.0.3.0, the owner, Dec 4: "Fence it"; `zelda::game::CLOCK_FENCE`), and the way to the
+/// others goes round it. 2.0.3.0 widened the tiles walked round from those Link touches it from (columns 4-5, rows
+/// 12-14) to the fence's, from which his swing reaches it too.
 #[test]
 fn a_lying_clock_is_walked_round_while_a_wallmaster_lives() {
     let Some(nes) = open_core() else { return };
@@ -3223,14 +3242,15 @@ fn a_lying_clock_is_walked_round_while_a_wallmaster_lives() {
     let wavefront = attached.wavefront.as_ref().unwrap();
     let lying = &state(&env).items;
     assert_eq!((lying.len(), lying[0].id, lying[0].tile()), (1, item::CLOCK, (4, 13)));
-    // The tiles Link touches it from (round 40, `touch_tiles`: some position of each passes asm:Item_TryTake with the
-    // clock at ($20, $A6)): columns 4-5 (column 3 lies beyond the wall X $20), rows 12-14; before, its sprite's
-    // overlap (3-4, 12-13), which let Link walk E along row 12 at X $28, where the game hands him the clock.
-    for tile in [(4, 12), (5, 12), (4, 13), (5, 13), (4, 14), (5, 14)] {
-        assert_eq!(wavefront.get(tile), None, "{tile:?}: Link would touch the clock");
+    // The fence round the clock at ($20, $A6): Link's X $0D-$33, Y $8E-$B9 (`zelda::game::CLOCK_FENCE`), his tiles
+    // columns 4-6 (column 3 lies beyond the wall X $20), rows 10-16; Link's own spot ($30, $9D) is inside it (a swing
+    // W from there takes the clock).
+    for column in 4..=6 {
+        for row in 10..=16 {
+            assert_eq!(wavefront.get((column, row)), None, "({column}, {row}): Link or his swing would take the clock");
+        }
     }
-    assert_eq!((wavefront.get((4, 11)), wavefront.get((6, 12))), (Some(0), Some(3)), "the next spot up the wall");
-    assert_eq!(wavefront.get((5, 11)), Some(1), "round the clock, a row above it");
+    assert_eq!(wavefront.get((4, 9)), Some(0), "the next spot up the wall, outside the fence");
 }
 
 /// Round 40 (the fresh generation's Dungeon 3, decisions 2026-11-23): darknut@d3first's training starts (the
@@ -3625,6 +3645,19 @@ fn second_factor_plays_its_budget() {
     }
 }
 
+/// Both Blue Lagoons, 8:0x5e and 8:0x3e from S (cap 2, floor 2; 2.0.3.0, the owner, Dec 4: "For both blue lagoons,
+/// allow a max of 2 used bombs each"): two weapon bombs with 8, then `bomb-cap`; one with 3, then at the floor
+/// (`reserve`); none at 2.
+#[test]
+fn both_blue_lagoons_play_their_budgets() {
+    let Some(mut nes) = open_core() else { return };
+    for start in ["d3first_8_5es_0", "d3first_8_3es_0"] {
+        for (bombs, laid, why) in [(8, 2, "bomb-cap"), (3, 1, "reserve"), (2, 0, "reserve")] {
+            nes = budget_case(nes, "darknut", start, "MOVE N 16", bombs, laid, why);
+        }
+    }
+}
+
 /// The Breakfast Room 4:0x32 (cap 2, floor 3: the owner lowered it from 5, Dec 2) and 7:0x2a's Aquamentus (cap 1,
 /// floor 3; the step's `bomb_reserve: 0` gives way to the floor): the Breakfast Room two weapon bombs with 8, then
 /// `bomb-cap`, two with 5 and one with 4, then at the floor (`reserve`), none at 3; Aquamentus one with 5, then
@@ -3641,6 +3674,58 @@ fn the_breakfast_room_and_7_2as_aquamentus_play_their_budgets() {
         ("boss-aquamentus", "d3first_7_2aw_0", "MOVE E 8", 3, 0, "reserve"),
     ] {
         nes = budget_case(nes, family, start, walk, bombs, laid, why);
+    }
+}
+
+/// An env of `family` from `start` on `data`'s routes, holding `bombs` with `help` damage-free kills, the curriculum
+/// off, walked twice by `walk` off the door.
+fn routed_env(nes: ZCore, data: &Arc<GameData>, family: &str, start: &str, walk: &str, bombs: i64, help: i64) -> Env {
+    let mut config = (*data.specialists[family]).clone();
+    config.curriculum.enabled = false;
+    config.ram_randomization =
+        RamRandomization { bombs: Some((bombs, bombs)), help_count: Some((help, help)), ..Default::default() };
+    let opts = EnvOptions { start_state: Some(start.into()), ..Default::default() };
+    let mut env: Env = SpecialistEnv::new(Arc::new(config), data.clone(), nes, TfzStore::new(), opts).unwrap();
+    env.reset(Some(0), None).unwrap();
+    for _ in 0..2 {
+        act(&mut env, walk);
+    }
+    env
+}
+
+/// 2.0.3.0 (the owner, Dec 4, the NSU Room 4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there
+/// are 2+ enemies in the room, not 1 (these bomb changes do NOT affect the 10th bomb streak)"; `bomb_rules:
+/// {min_enemies}`): as shipped (2 each) BOMB is a weapon among the five Vires and among the Breakfast Room's two
+/// Like-Likes and two Zols (5 bombs, above the reserve of 2 and the room's floor of 3). The same rooms with a count
+/// above what lives there (6 and 5: the case of one Vire left among its Keese) offer no weapon bomb once every
+/// monster is out (the mode capped at `required`, as the mask says), and still the 10th damage-free kill's bomb.
+#[test]
+fn bombs_need_two_targets_in_the_nsu_and_breakfast_rooms() {
+    let Some(mut nes) = open_core() else { return };
+    let rooms = [("vire", "d3first_4_31w_0", "MOVE E 16"), ("like-like", "d3first_4_32w_0", "MOVE E 8")];
+    for (family, start, walk) in rooms {
+        let mut env = routed_env(nes, data(), family, start, walk, 5, 0);
+        assert!(wait_for(&mut env, ActionKind::Bomb, 30), "{start}: {:?}", env.mask_rules());
+        assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2, "{start}");
+        nes = release(env);
+    }
+    let shipped = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+    let more = "    min_enemies: [{level: 4, room: '0x31', count: 6}, {level: 4, room: '0x32', count: 5}]\n";
+    let routes = std::fs::read_to_string(common::repo().join("triforce/routes.yaml")).unwrap();
+    assert_eq!(routes.matches(shipped).count(), 1);
+    let game = std::fs::read_to_string(common::repo().join("triforce/game.yaml")).unwrap();
+    let mut strict = (**data()).clone();
+    strict.map = Arc::new(zelda::GameMap::from_yaml(&game, &routes.replace(shipped, more)).unwrap());
+    let strict = Arc::new(strict);
+    for (family, start, walk) in rooms {
+        let mut env = routed_env(nes, &strict, family, start, walk, 5, 0);
+        assert!(!wait_for(&mut env, ActionKind::Bomb, 30), "{start}: too few to bomb: {}", env.session().mask());
+        assert!(state(&env).enemies.iter().all(|e| e.is_active()), "{start}: every monster out");
+        assert!(env.mask_rules().contains(&(ActionKind::Bomb, "required")), "{start}: {:?}", env.mask_rules());
+        nes = release(env);
+        let mut env = routed_env(nes, &strict, family, start, walk, 5, 9);
+        assert!(wait_for(&mut env, ActionKind::Bomb, 30), "{start}: the 10th kill's bomb: {:?}", env.mask_rules());
+        nes = release(env);
     }
 }
 

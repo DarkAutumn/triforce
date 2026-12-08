@@ -58,7 +58,7 @@ import torch
 from .. import lineage, manifest, nets, paths, registry, store
 from ..best_of_n import success_by_state
 from ..demos import load_demos, recipe as demo_recipe, row_weights
-from ..inputs import MissingInput, task_demos
+from ..inputs import MissingInput, check_arrival_table, check_unfitted_hearts, task_demos
 from ..events import EventLog, logged_job, write_json_atomic
 from ..jobs import Speed, announce, work
 from ..jobspeed import lookahead_text, network_name
@@ -588,12 +588,16 @@ def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list
     return {'teachers': teachers, 'rehearse': rehearse, 'allowed': allowed}
 
 
-def write_run_health(out_dir: Path) -> dict:
-    """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one) written into
-    it as ``health.json`` and printed.  Whatever fails here is printed and the run is sealed all the same (it stays
-    without ``health.json``; its teachers' consumers judge it again from its metrics)."""
+def write_run_health(out_dir: Path, parallel: int = 8, states_dir=None) -> dict:
+    """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one), with its
+    families' probes played on its final and last healthy checkpoints (``lab.health.probe_run``, 2.0.3.0: Aquamentus
+    at 7x2a with 1 heart and no bomb), written into it as ``health.json`` and printed.  Whatever fails here is
+    printed and the run is sealed all the same (it stays without ``health.json``, or a probe that failed without its
+    result; its teachers' consumers judge it again from its metrics)."""
     try:
         judged = health.judge_run(out_dir)
+        judged = health.probe_run(out_dir, judged, parallel, states_dir,
+                                  log=lambda text: print(f"[lab] {text}", flush=True))
         path = health.write_health(out_dir, judged)
         print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
     except Exception as error:  # pylint: disable=broad-except
@@ -705,6 +709,18 @@ def main(argv=None) -> Path:
               **{k: float(w) for k, _, w in (s.partition('=') for s in args.shares)}}
     families = parse_families(args.families, args.parallel, shares, args.state_route,
                               curriculum=not args.no_curriculum, states_dir=args.states_dir)
+    # The fitted table the seed resets draw hearts and bombs from (2.0.3.0): refused before the job waits when it is
+    # not the one the tasks name, and the doors that keep the old draws listed (`triforce.inputs.check_arrival_table`).
+    # Seeds on unfitted heart rows: refused, or stated when the run allows them (`inputs.check_unfitted_hearts`).
+    for family in families:
+        try:
+            fallback = check_arrival_table(family.config, args.states_dir)
+            check_unfitted_hearts(family.config, args.states_dir, log=lambda line: print(f"[lab] {line}", flush=True))
+        except MissingInput as error:
+            raise SystemExit(f"{family.key}: {error}") from None
+        if fallback:
+            print(f"[lab] {family.key}: {len(fallback)} seed doors keep the hp and bombs draws: "
+                  + '; '.join(f"{door} ({why})" for door, why in fallback.items()), flush=True)
     keys = [f.key for f in families]
     check_routes(families, args.state_route, args.all_routes)
     check_warm_start(families, args.allow_warm_start)
@@ -993,7 +1009,7 @@ def main(argv=None) -> Path:
         print(f"[lab] {identity} stays open: continue it with --resume {identity} (the same command line)",
               flush=True)
         return out_dir
-    judged = write_run_health(out_dir)
+    judged = write_run_health(out_dir, args.parallel, args.states_dir)
     if stored is not None:
         sealed = store.seal_run(stored)
         store.record_summary('train', stored.identity, run=stored.identity, team=team['name'],

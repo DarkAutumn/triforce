@@ -116,6 +116,17 @@ def test_load_evals_merges_rooms_by_visits(models):
     assert re.findall(r'\d+', zelda_map.eval_status(sources)) == ['2', '50', '1', '1', '3']
 
 
+def test_a_room_stats_file_of_another_versions_code_names_the_current_team():
+    data = {'tag': 'r38-2d-1k', 'created': '2026-11-22T18:19:25', 'version': '2.0.0.7'}
+    path = Path('r38-2d-1k-room-stats.json')
+    assert zelda_map.stats_status(data, path, team='2.0.2.0') == (
+        'Room stats r38-2d-1k (r38-2d-1k-room-stats.json, 2026-11-22T18:19:25, code 2.0.0.7; '
+        'the current team is 2.0.2.0)')
+    assert zelda_map.stats_status(data, path, team='2.0.0.7').endswith('code 2.0.0.7)')
+    assert zelda_map.stats_status({'tag': 'r99'}, Path('r99-room-stats.json')) == \
+        'Room stats r99 (r99-room-stats.json, ?)'
+
+
 def test_load_evals_run_id_needs_an_evaluation_in_the_act_mode(models):
     run2 = models / 'goriya' / 'run2'
     run2.mkdir()

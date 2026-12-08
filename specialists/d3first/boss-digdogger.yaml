@@ -27,21 +27,25 @@ reward:
 obs:
   objective: true
   target: true
-# Teach61 (Dec 2): half the resets from the chain table (was all), the other half hurt, 15-45% of max. Stage60's
-# chains from D5's triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and s1-c1 passed 13 of them
-# (gen1 34 of 38); the table draws 2-3.5 hearts in 17% of 7:0x1c's resets, this file 42% (at 9 hearts' max).
+# Teach61 (Dec 2): half the resets from the chain table (was all; since the owner's answer to question 28, Dec 4,
+# the generation's share, so no longer stated here), the other half hurt, 15-45% of max. Stage60's chains from D5's
+# triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and s1-c1 passed 13 of them (gen1 34 of
+# 38); the table draws 2-3.5 hearts in 17% of 7:0x1c's resets, this file 42% (at 9 hearts' max).
 ram_randomization:
   hp:
   - 0.15
   - 0.45
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
-  chain_hp: 0.5
+  reasons:
+    hp: 'Teach61 (Dec 2): the half of the resets not from the chain table start hurt, 15-45% of max: Stage60''s chains
+      from D5''s triforce bring Link to 7:0x1c with 2-3.5 hearts in 38 of 244 arrivals and gen2-boss-digdogger/s1-c1
+      passed 13 of them (gen1 34 of 38); the table draws 2-3.5 hearts in 17% of 7:0x1c''s resets, this draw 42%.'
 items:
   bombs: free
   recorder: true
+# 2.0.3.0 (the owner, Dec 4, 7:0x1c: "Bomb -> flute whistle -> bomb"): RECORDER is held there until Link is within a
+# bomb's reach of the big one (routes.yaml `recorder: near`), and 7x1c's tracks are rebuilt in his order before this
+# teacher trains again (the door-whistle ones dropped; the rule `digdogger-1c` and `explore --line bomb-recorder-bomb`;
+# docs/routes/d7.md 7:0x1c, "The track rebuild").
 curriculum:
   enabled: true                           # round 45: the walked 5x24, 7x1c, 7x39 tracked (Tracks45)
 one_room: true

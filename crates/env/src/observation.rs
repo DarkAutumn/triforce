@@ -15,11 +15,11 @@ use zelda::enums::{ActionKind, Direction, GAMEPLAY_START_Y, ObjectClass, enemy, 
 use zelda::executor::Interrupt;
 use zelda::game::GameView;
 use zelda::objectives::{Objective, ObjectiveKind};
-use zelda::object_rules::{HIDDEN_POSITION_TYPES, Legacy, Rules, in_line, object_rules, touch_damage};
+use zelda::object_rules::{HIDDEN_POSITION_TYPES, Legacy, Rules, hides_heading, in_line, object_rules, touch_damage};
 use zelda::room::Wavefront;
 use zelda::room_state::{
     DOOR_DIRECTIONS, DOOR_KINDS, ITEM_COMPASS, ITEM_HEART_CONTAINER, ITEM_KEY, ITEM_MAP,
-    ITEM_TRIFORCE, NUM_ITEM_IDS, PUSH_BLOCK_STATES, RoomState, SecretTrigger, decode_room_state,
+    ITEM_TRIFORCE, NUM_ITEM_IDS, PUSH_BLOCK_STATES, RoomState, decode_room_state,
 };
 use zelda::contact;
 use zelda::threat;
@@ -56,7 +56,23 @@ use zelda::{Action, Change};
 /// `wizzrobe_block`); `chase` `flip_time`, `entity_chase` `timer_turn` and entity `phase_time` (a walking blue
 /// Wizzrobe's, Gohma's closed eye) no longer read a timer a random byte drew. Existing columns change meaning: no
 /// older schema is read.
-pub const OBS_SCHEMA_VERSION: u32 = 11;
+/// 12 (2.0.3.0, the owner's rulings on the hidden-knowledge audit, Dec 3, and on the slot-1 carrier, Nov 30;
+/// docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)"), every change:
+/// - the entity column `ringleader` is gone (41 → 40: which monster holds slot 1 is nothing a player sees);
+/// - a Leever under ground and the Zora before its mound are hidden-position objects like the Red Wizzrobe, their
+///   `visible` 1 from the mound on; a hidden-position object that is not drawn, Ganon aside, has no `facing_*`, no
+///   `entity_contact` velocity and no touch forecast (`entity_contact`, `entity_threat`, `entity_chase`);
+/// - `room_state` `frame_phase_32` and `frame_phase_64` are filled only in Ganon's room, and 2 columns at its end give
+///   the Blue Wizzrobes' shot beat as the watch saw it (`shot_beat_known`, `shot_beat_time`); `entity_wizzrobe`
+///   `turn_time` counts in 2-frame steps (the frame counter's lowest bit no longer shows);
+/// - `entity_threat` `bomb_carrier` no longer leaves out the Gibdo in object slot 1 (which the game gives no drop,
+///   asm:Drop_SetUpItem) unless the room's treasure was seen on it in this visit
+///   (`zelda::watch::Watch::treasure_carrier_seen`); in a room entered with no treasure on it every Gibdo is lit alike
+///   (the owner, Nov 30: the slot-1 non-carrier is "hidden knowledge to the player and should be hidden knowledge to
+///   the agent").
+///
+/// Existing columns change meaning: no older schema is read.
+pub const OBS_SCHEMA_VERSION: u32 = 12;
 
 /// The oldest observation schema whose checkpoints still load as they are (AGENTS.md "Versioning": compatibility is
 /// decided by the schema numbers, not the repo version): their `model_config.obs_spec` a subset of `OBS_SPEC` (same
@@ -64,8 +80,10 @@ pub const OBS_SCHEMA_VERSION: u32 = 11;
 /// at a block's end, leaves it; one that changes what an existing column means raises it to the new
 /// `OBS_SCHEMA_VERSION` (older models are then widened by `triforce convert-model` or retrained). 11: schema 11
 /// changed what the rupee columns and `entity_shooter`'s `throw_time`/`will_throw` mean (2.0.2.0, a fresh generation:
-/// every 2.0.1.x network is refused).
-pub const OLDEST_OBS_SCHEMA: u32 = 11;
+/// every 2.0.1.x network is refused). 12: schema 12 removed an entity column and changed what the positions, facings
+/// and forecasts of objects not drawn, the frame phase columns and `entity_threat`'s `bomb_carrier` mean (2.0.3.0, a
+/// fresh generation: every 2.0.2.x network is refused).
+pub const OLDEST_OBS_SCHEMA: u32 = 12;
 
 /// NES object slots 1-$B, then the room item ("treasure").
 pub const NUM_ENTITY_SLOTS: usize = 12;
@@ -78,9 +96,9 @@ pub const ITEM_TYPE_BASE: i64 = 0x80;
 /// 0 = empty, 1-$7F = ObjType, $80+ = item kinds.
 pub const ENTITY_VOCAB: usize = ITEM_TYPE_BASE as usize + NUM_ITEM_IDS as usize;
 
-pub const ROOM_STATE_SIZE: usize = 89;
+pub const ROOM_STATE_SIZE: usize = 91;
 pub const LINK_SIZE: usize = 96;
-pub const ENTITY_FEATURE_SIZE: usize = 41;
+pub const ENTITY_FEATURE_SIZE: usize = 40;
 pub const HISTORY_SIZE: usize = 38;
 pub const OBJECTIVE_SIZE: usize = 10;
 pub const TARGET_SIZE: usize = 8;
@@ -214,13 +232,20 @@ mod r {
     pub const IS_TRIFORCE_ROOM: usize = 83;
     /// `MazeStep` / the sequence's length in a maze room (0, 1/4, 2/4, 3/4 through the Lost Hills), 0 elsewhere.
     pub const MAZE_STEP: usize = 84;
-    /// Schema 6 (round 26): (FrameCounter & $1F) / 32 and (& $3F) / 64, the Blue Wizzrobes' and Ganon's shot beats.
+    /// Schema 6 (round 26): (FrameCounter & $1F) / 32 and (& $3F) / 64. Schema 12: only with Ganon in the room (his
+    /// fight keeps the game's frame phase: his fireball's beat, and with `phase_time` the side he jumps to; the owner,
+    /// Dec 3); 0 in every other room, where [`SHOT_BEAT_KNOWN`] and [`SHOT_BEAT_TIME`] give what a player has.
     pub const FRAME_PHASE_32: usize = 85;
     pub const FRAME_PHASE_64: usize = 86;
     /// With a Wallmaster in the room: slot 1's ObjTimer / $60 (the next hand waits for 0), and Link standing where
     /// one comes out (asm:Wallmaster_Update@CheckLinkAtWall) with one waiting in the wall.
     pub const WALLMASTER_COOLDOWN: usize = 87;
     pub const WALLMASTER_LURE: usize = 88;
+    /// Schema 12, with a Blue Wizzrobe in the room: a Blue Wizzrobe's shot was seen leaving in this visit
+    /// (`zelda::watch::Watch::beat`), and then the frames to the next frame one can shoot on / 32, in 2-frame steps
+    /// (1 on the beat and the frame after, 2/32 on the two frames before the next).
+    pub const SHOT_BEAT_KNOWN: usize = 89;
+    pub const SHOT_BEAT_TIME: usize = 90;
 }
 
 // link offsets
@@ -338,7 +363,8 @@ mod e {
     pub const IS_TILE_OBJECT: usize = 26;
     pub const IMMUNE: usize = 27;
     /// Schema 6 (round 26): `zelda::object_rules` (the per-type rules), the touch's hearts after the ring / 4, Link
-    /// in its line of fire, NES slot 1's living monster in a ringleader room.
+    /// in its line of fire. (Schema 6-11 had `ringleader` after them, NES slot 1's living monster in a ringleader
+    /// room: removed in schema 12.)
     pub const TOUCH_HARMS: usize = 33;
     pub const WEAPON_TARGET: usize = 34;
     pub const TOUCH_DAMAGE: usize = 35;
@@ -346,7 +372,6 @@ mod e {
     pub const PHASE: usize = 37;
     pub const PHASE_TIME: usize = 38;
     pub const IN_LINE: usize = 39;
-    pub const RINGLEADER: usize = 40;
 }
 
 // history offsets
@@ -445,6 +470,8 @@ fn build_feature_names() -> FeatureNames {
         "frame_phase_64",
         "wallmaster_cooldown",
         "wallmaster_lure",
+        "shot_beat_known",
+        "shot_beat_time",
     ]));
 
     let mut link = s(&["x", "y", "grid_offset", "sub_x", "sub_y"]);
@@ -567,7 +594,6 @@ fn build_feature_names() -> FeatureNames {
         "phase",
         "phase_time",
         "in_line",
-        "ringleader",
     ]);
 
     let mut history = vec!["has_last_action".to_string()];
@@ -903,13 +929,22 @@ fn entry_side_from_position(level: u8, x: i32, y: i32) -> Option<Direction> {
 /// max(|d| - 8, 0) / 8, and the larger of the two (clipped to 0-12); touching (both under 9), in his row (|dy| under
 /// 9), in his column (|dx| under 9); the offset / 64.
 ///
-/// `entity_contact`: the velocity in pixels a frame (ObjDir, ObjQSpeedFrac / 64); whether it harms on touch now
-/// (asm:Link_CheckMonsterTouch_NoReset: live, ObjMetastate 0, ObjStunTimer 0, a shot only in ObjState $10-$1F); then
+/// `entity_contact`: the velocity in pixels a frame (ObjDir, ObjQSpeedFrac / 64; `zelda::contact::velocity`); whether
+/// it harms on touch now (asm:Link_CheckMonsterTouch: no clock, then live, ObjMetastate 0, ObjStunTimer 0, a shot
+/// only in ObjState $10-$1F); then
 /// for Link standing or walking N, S, W, E at 1.5 px a frame with the object moving straight on: how soon they touch
 /// within 32 frames ((33 - t) / 33, 0 never) and how close they come (the gap / 32), once in straight lines and once
 /// with both stopped at walls (Link where his lower half meets a tile he cannot cross; a walking monster likewise;
 /// shots and fliers never). A slot that does not harm reads 0 and 2 (no contact, far); an empty slot all 0.
-/// Every value equals `scripts/experiments/r36_hit_bench.py`'s `rel`, `ramvel`, `contact`, `wall` (harms once).
+/// Schema 12: an object that hides its heading and is not drawn (`visible` 0 of a Red Wizzrobe, a Leever, the Zora:
+/// `zelda::object_rules::hides_heading`; not Ganon) has velocity 0 and does not harm (it is not tested against Link
+/// while not drawn), so its `entity_contact` row is 0, 0, 0 and then 0 and 2; `entity_rel` is geometry from where the
+/// observation shows it.
+/// The clock (2.0.3.0, the owner, Dec 4; `InvClock` `$66C` held, `~/zelda/2.0.3.0-clocks.md` §1A): nothing harms on
+/// touch and a monster the clock stops has velocity 0 (`zelda::contact::frozen`: not a shot in flight, nor Gohma,
+/// Manhandla, Gleeok, Patra, Ganon or a blade trap, which move on), so every row reads standing and harmless: 0 and 2.
+/// Every other value equals `scripts/experiments/r36_hit_bench.py`'s `rel`, `ramvel`, `contact`, `wall` (harms once),
+/// the clock rule too.
 pub fn danger_blocks(
     ram: &[u8],
     grid: &Grid,
@@ -1000,9 +1035,18 @@ impl EntityMotion {
         let y = (f[e::Y] * 176.0).round_ties_even() + 64.0;
         let dx = x + if backed { contact::middle_x(attr) } else { 8.0 } - (lx + 8.0);
         let dy = y + 8.0 - (ly + 8.0);
-        let (vx, vy) = slot.map_or((0.0, 0.0), |s| contact::velocity(ram, s));
+        // Schema 12: an object that hides its heading (`zelda::object_rules::hides_heading`: not Ganon) and is not
+        // drawn has no velocity a player sees and, in the game, no touch: its update returns before the test
+        // (asm:Wizzrobe_Red_State0Hidden, asm:Burrower_AnimateDrawAndCheckCollisions in state 0, asm:Zora_Update
+        // under the clock). Its row reads as any slot that does not harm: no contact, far. The position it is shown at
+        // (where it was last drawn) is no place it can touch from.
+        let unseen = backed && f[e::VISIBLE] == 0.0 && hides_heading(obj_type);
+        let (vx, vy) = match slot {
+            Some(s) if !unseen => contact::velocity(ram, s),
+            _ => (0.0, 0.0),
+        };
         let harms = match slot {
-            Some(s) if backed => contact::harms_on_touch(ram, s),
+            Some(s) if backed => !unseen && contact::harms_on_touch(ram, s),
             _ => f[e::TOUCH_HARMS] > 0.0,
         };
         let speed = vx.hypot(vy);
@@ -1053,14 +1097,17 @@ impl Default for ThreatParams {
 /// - 5-9 `near_{stand,N,S,W,E}`: the smallest gap before the test passes over frames `0..=H`, / 16, at most 1 (1:
 ///   never within 16 px in the horizon, or it does not harm).
 /// - 10-13 `lane_ready`, `lane_wait`, `lane_in`, `lane_soon` (shooters only, `zelda::threat::lane`): it can fire
-///   (its shot not flying); the frames until its next shot can leave / 32, at most 1 (a Goriya's timer as `watch` lets
-///   a player know it, schema 11); Link's middle in the lane its
+///   (its shot not flying, no clock held); the frames until its next shot can leave / 32, at most 1 (a Goriya's
+///   timer as `watch` lets a player know it, schema 11); Link's middle in the lane its
 ///   shot would fly (within the shot's reach and, for a rock, before a wall); the shot's arrival `t` as `soon`, kept
 ///   only while `t` is at most the horizon and at most the frames Link needs to step out of the lane sideways (where
 ///   a wall lets him) plus `params.lane_slack`: off where he can still leave.
-/// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs).
+/// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs, as far as a player can
+///   tell: `bomb_carriers`).
 ///
-/// An empty slot is all 0; the treasure slot and Gleeok's heads have no RAM slot and no lane.
+/// An empty slot is all 0; the treasure slot and Gleeok's heads have no RAM slot and no lane. Schema 12: an object
+/// that hides its heading and is not drawn (`danger_blocks`) does not harm: `soon_*` 0, `near_*` 1. Under the clock
+/// (2.0.3.0) nothing harms and no lane is ready: `soon_*` 0, `near_*` 1, `lane_*` 0.
 pub fn threat_block(
     ram: &[u8],
     grid: &Grid,
@@ -1115,7 +1162,8 @@ pub fn threat_block(
 /// mirror, |2v - 255|, / 255); `target_belief` (the belief's weight on the favoured target).
 ///
 /// `entity_chase` (`[12, 12]`), for a monster `zelda::chase::turn_toward` covers (the wanderers and the Goriya rule; a
-/// live one that is not knocked back, stunned or frozen by the clock) against the favoured target, else all 0: `turns`
+/// live one that is not knocked back, stunned or frozen by the clock; schema 12: not a Blue Leever under ground, whose
+/// place and heading there are hidden, `zelda::object_rules::unseen`) against the favoured target, else all 0: `turns`
 /// 1; `grid_time` (frames to the frame it decides at its next grid point, / 64, at most 1); `toward` (the target is
 /// within its turn window there: 8 px on an axis for a wanderer, $51 on the longer axis for the Goriya rule);
 /// `toward_{N,S,W,E}` (the direction of that turn); `chance` (the chance it is taken there: (rate + 1) / 256 a decision
@@ -1142,6 +1190,9 @@ pub fn chase_blocks(ram: &[u8], watch: &Watch) -> ([f32; CHASE_SIZE], [[f32; ENT
     ];
     let mut per = [[0f32; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS];
     for (i, row) in per.iter_mut().enumerate().take(TREASURE_SLOT) {
+        if zelda::object_rules::unseen(ram, i + 1) {
+            continue;
+        }
         let Some(t) = chase::turn_toward(ram, i + 1, (tx, ty)) else {
             continue;
         };
@@ -1213,7 +1264,9 @@ const WIZZROBE_TURN_PERIOD: f32 = 128.0;
 /// possible); `standing`; `try_time` (while standing, frames to its teleport try / 14); `land_{NW,NE,SW,SE}` (that
 /// diagonal's landing tile is walkable); `teleporting`; `land_dx`, `land_dy` (while teleporting, its landing corner
 /// minus Link's / 128, clipped); `turn_known` (a turn toward Link has been seen); `turn_time` (then, walking frames to
-/// the next / 128, at most 1); `turn_vertical` (then, that turn's axis).
+/// the next / 128, at most 1); `turn_vertical` (then, that turn's axis). Under the clock (2.0.3.0, the owner, Dec 4: "a
+/// frozen Wizzrobe's timer held") it neither walks, stands nor teleports (`walking`, `stop_soon`, `standing`,
+/// `try_time`, `teleporting`, `land_dx/dy` 0) and `walked` holds what the watch had when the clock came.
 pub fn wizzrobe_block(image: &[u8], watch: &Watch) -> [[f32; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS] {
     let mut out = [[0f32; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS];
     let (lx, ly) = (image[OBJ_X] as f32, image[OBJ_Y] as f32);
@@ -1250,10 +1303,13 @@ pub fn wizzrobe_block(image: &[u8], watch: &Watch) -> [[f32; ENTITY_WIZZROBE_SIZ
 /// `entity_threat`'s `bomb_carrier` per observation slot: the monsters whose death may drop bombs now, by the owner's
 /// Metric B, so the metric and the flag are one definition (`zelda::bomb_windows::bomb_carriers`: while
 /// `bomb_carrier_window` is open, each monster `is_bomb_carrier` says is one; the route's carrier targets are the same
-/// list). Link's own bombs are the objective's (`Objective::own_bombs`: the bag less the cheated bombs in it, round
-/// 40, so a cheated wall bomb never closes the window; the observation's `bombs` still reads the bag), the bomb rule is
-/// the mask's BOMB, and every monster must die when the objective is FIGHT. RAM object slot `e.index` (1-11) is
-/// observation slot `e.index - 1`.
+/// list until the step's goal is met, `zelda::objectives::GameCompletion::step_goal_met`, after which the column
+/// still names them and the objective does not). Schema 12: the Gibdo in object slot 1, which the game gives no drop,
+/// is left out only where the room's treasure was seen on it in this visit (`state`'s watch); otherwise it is lit like
+/// the others, as a player could not tell it apart. Link's own bombs are the objective's (`Objective::own_bombs`: the
+/// bag less the cheated bombs in it, round 40, so a cheated wall bomb never closes the window; the observation's
+/// `bombs` still reads the bag), the bomb rule is the mask's BOMB, and every monster must die when the objective is
+/// FIGHT. RAM object slot `e.index` (1-11) is observation slot `e.index - 1`.
 fn bomb_carriers(state: &GameView, objective: &Objective, mask: &ActionMask) -> [bool; NUM_ENTITY_SLOTS] {
     let mut out = [false; NUM_ENTITY_SLOTS];
     let bomb_rule = mask.kind[ActionKind::Bomb.index()];
@@ -1290,7 +1346,9 @@ pub struct ObservationBuilder {
     prev_room: Option<(u8, bool, u8)>,
     prev_types: [i64; NUM_ENTITY_SLOTS],
     prev_xy: [[f32; 2]; NUM_ENTITY_SLOTS],
-    /// `last_seen`: where each slot's object was at its last visible observation in this room, if ever.
+    /// `last_seen`: where each slot's object was at its last visible observation in this room, if ever. Handed to the
+    /// session after every observation the env builds (`ObservationBuilder::last_seen`, `zelda::watch::LastSeen`) so a
+    /// state saved with the watch carries it, and taken back by `reset` in the same room.
     last_seen: [Option<[f32; 2]>; NUM_ENTITY_SLOTS],
     /// The slot's object was shown hidden (not at its RAM position) in the previous observation.
     was_hidden: [bool; NUM_ENTITY_SLOTS],
@@ -1336,6 +1394,12 @@ impl ObservationBuilder {
 
     /// The first observation of an episode (no previous action; velocities zero).  `wavefront` is the PBRS
     /// wavefront of `state` (the `target` block's source).
+    ///
+    /// What the observations before remembered of hidden-position objects comes back from the watch
+    /// (`zelda::watch::LastSeen`, the owner's E1: a state saved inside a room carries it in its file) when it is of
+    /// this room: each row whose object is of the same type is shown where it was last drawn, as the play that saved
+    /// the state showed it. Velocities stay zero (no frames since) and nothing else is carried: whether a row was
+    /// hidden the observation before matters only to the next velocity, which this observation's own rows decide.
     pub fn reset(
         &mut self,
         state: &GameView,
@@ -1343,11 +1407,23 @@ impl ObservationBuilder {
         wavefront: Option<&Wavefront>,
         mask: &ActionMask,
     ) -> Observation {
-        self.prev_room = None;
-        self.prev_types = [0; NUM_ENTITY_SLOTS];
+        let rs = decode_room_state(state.ram());
+        let saved = state.watch().last_seen();
+        if saved.room == Some((rs.level, rs.in_cave, rs.room)) {
+            (self.prev_room, self.prev_types, self.last_seen) = (saved.room, saved.types, saved.at);
+        } else {
+            (self.prev_room, self.prev_types) = (None, [0; NUM_ENTITY_SLOTS]);
+        }
+        self.was_hidden = [false; NUM_ENTITY_SLOTS];
         let p = state.link.position;
         self.entered_from = entry_side_from_position(state.level(), p.x, p.y);
         self.build_state(state, objective, wavefront, mask, None, 0, None, false)
+    }
+
+    /// What this builder remembers of hidden-position objects after its last observation, for the session's watch
+    /// (`zelda::Session::set_last_seen`): saved with it in a state file.
+    pub fn last_seen(&self) -> zelda::watch::LastSeen {
+        zelda::watch::LastSeen { room: self.prev_room, types: self.prev_types, at: self.last_seen }
     }
 
     /// The observation after a step to `state`: `change.state`, or the state a RAM fix-up after the action rebuilt
@@ -1371,6 +1447,20 @@ impl ObservationBuilder {
             change.interrupt,
             change.maze_loop().is_some(),
         )
+    }
+
+    /// The observation `frames` frames after the builder's last one with no action between, for a caller that runs the
+    /// frames itself (`Session::press`: probes, and tests that watch a room frame by frame): the measured velocities
+    /// and what the builder remembers of hidden objects move on as after a step.
+    pub fn after_frames(
+        &mut self,
+        state: &GameView,
+        objective: &Objective,
+        wavefront: Option<&Wavefront>,
+        mask: &ActionMask,
+        frames: u32,
+    ) -> Observation {
+        self.build_state(state, objective, wavefront, mask, None, frames, None, false)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1452,7 +1542,6 @@ impl ObservationBuilder {
         let (link_x, link_y) = (ram[OBJ_X] as f32, ram[OBJ_Y] as f32);
         let clock = rs.clock_active;
         let ring = state.var(zelda::Var::Ring).clamp(0, 2) as u8;
-        let ringleader_room = rs.secret_trigger == SecretTrigger::Ringleader;
         let mut types = [0i64; NUM_ENTITY_SLOTS];
         let mut feats = [[0f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS];
         let mut xy = [[0f32; 2]; NUM_ENTITY_SLOTS];
@@ -1537,7 +1626,11 @@ impl ObservationBuilder {
             set_rules(f, rules);
             f[e::TOUCH_DAMAGE] = touch_damage_feature(t, ring);
             f[e::IN_LINE] = b(rules.visible > 0.0 && in_line(ram, i + 1));
-            f[e::RINGLEADER] = b(i == 0 && ringleader_room && monster && !dying);
+            // Schema 12: an object that hides its heading (`zelda::object_rules::hides_heading`: a Red Wizzrobe, a
+            // Leever, the Zora; not Ganon) shows no facing while nothing of it is drawn.
+            if rules.visible == 0.0 && hides_heading(t) {
+                f[e::FACING..e::FACING + 4].fill(0.0);
+            }
         }
         // Gleeok's attached heads have no object slot of their own (slots 2-6 are type 0): one entity per living
         // neck in slot 2 + neck, at its head, with the HP byte and invincibility timer they share (slot 5's).
@@ -1582,10 +1675,10 @@ impl ObservationBuilder {
                 continue;
             }
             let f = &mut feats[i];
-            // `obs.hidden_positions` (default `last_seen` since 2.0.2.0; `ram` every position as RAM holds it): a hidden
-            // object of the types
-            // the owner's question names shows where it was last seen, or nowhere; its velocity is 0 while hidden and
-            // on its first visible observation after.
+            // `obs.hidden_positions` (default `last_seen` since 2.0.2.0; `ram` every position as RAM holds it): an
+            // object of a hidden-position type that is not drawn (a Red Wizzrobe between appearances, Ganon invisible;
+            // schema 12: a Leever under ground, the Zora before its mound) shows where it was last drawn, or nowhere
+            // before its first appearance; its velocity is 0 while hidden and on its first visible observation after.
             if self.hidden_positions != HiddenPositions::Ram
                 && f[e::VISIBLE] == 0.0
                 && HIDDEN_POSITION_TYPES.iter().any(|&t| i64::from(t) == types[i])
@@ -1875,11 +1968,26 @@ fn room_state(rs: &RoomState, state: &GameView) -> [f32; ROOM_STATE_SIZE] {
     if let Some(maze) = zelda::game_map::Maze::at(state.full_location()) {
         v[r::MAZE_STEP] = (state.peek(zelda::game_map::MAZE_STEP) as f64 / maze.sequence.len() as f64) as f32;
     }
-    // Schema 6 (round 26): the frame counter's beats, and the Wallmasters' shared wait and lure.
+    // Schema 6 (round 26): the frame counter's beats. Schema 12 (the owner, Dec 3): the counter is the game's internal
+    // value, so only Ganon's room (9:0x42) still reads it (his fight keeps what it had, bit for bit: the whole room,
+    // before he is made, through the scene and after his ashes); elsewhere the columns are 0.
     let ram = state.ram();
-    let frame = ram[FRAME_COUNTER];
-    v[r::FRAME_PHASE_32] = (f64::from(frame & 0x1F) / 32.0) as f32;
-    v[r::FRAME_PHASE_64] = (f64::from(frame & 0x3F) / 64.0) as f32;
+    if zelda::objectives::is_ganons_room(state.game_map(), state.full_location()) {
+        let frame = ram[FRAME_COUNTER];
+        v[r::FRAME_PHASE_32] = (f64::from(frame & 0x1F) / 32.0) as f32;
+        v[r::FRAME_PHASE_64] = (f64::from(frame & 0x3F) / 64.0) as f32;
+    }
+    // Schema 12: what a player has of the counter where it matters, a room with a Blue Wizzrobe (it shoots only on
+    // frames whose counter is a multiple of 32, asm:Wizzrobe_Blue_TryShooting): the frames since he saw a shot leave
+    // (the watch's count), as the frames to the next beat in 2-frame steps, so the counter's lowest bit stays hidden.
+    if let Some(since) = state.watch().beat()
+        && (1..0xC).any(|s| ram[OBJ_TYPE + s] == enemy::BLUE_WIZZROBE)
+    {
+        let beat = zelda::watch::SHOT_BEAT;
+        v[r::SHOT_BEAT_KNOWN] = 1.0;
+        v[r::SHOT_BEAT_TIME] = f32::from(beat - (since % beat & !1)) / f32::from(beat);
+    }
+    // Schema 6: the Wallmasters' shared wait and lure.
     let (mut hands, mut waiting) = (false, false);
     for s in (1..0xC).filter(|&s| ram[OBJ_TYPE + s] == enemy::WALLMASTER) {
         hands = true;
@@ -2045,6 +2153,8 @@ mod tests {
             (r::FRAME_PHASE_64, "frame_phase_64"),
             (r::WALLMASTER_COOLDOWN, "wallmaster_cooldown"),
             (r::WALLMASTER_LURE, "wallmaster_lure"),
+            (r::SHOT_BEAT_KNOWN, "shot_beat_known"),
+            (r::SHOT_BEAT_TIME, "shot_beat_time"),
         ] {
             assert_eq!(n.room_state[offset], name);
         }
@@ -2086,7 +2196,6 @@ mod tests {
             (e::PHASE, "phase"),
             (e::PHASE_TIME, "phase_time"),
             (e::IN_LINE, "in_line"),
-            (e::RINGLEADER, "ringleader"),
         ] {
             assert_eq!(n.entity[offset], name);
         }
@@ -2260,23 +2369,103 @@ mod tests {
         assert_eq!(ram[1].entity_features[2][e::Y], (177.0 - 64.0) / 176.0);
     }
 
-    /// `ringleader`: the living monster in NES slot 1 of a room whose secret trigger is 2, nothing else.
+    /// Schema 12: nothing tells which monster holds NES slot 1 of a ringleader room (secret trigger 2: once slot 1 is
+    /// empty every other monster dies, asm:Secret_Trigger2Ringleader). The room says it is one
+    /// (`trigger_ringleader`); two Red Wizzrobes there with their slots exchanged read as the same rows exchanged, in
+    /// every per-entity block.
     #[test]
-    fn ringleader_is_slot_one_in_a_trigger_2_room() {
-        let mut ram = room(120, 141);
-        put(&mut ram, 1, enemy::RED_WIZZROBE, 0xBF, (60, 100));
-        put(&mut ram, 2, enemy::RED_WIZZROBE, 0xBF, (180, 100));
-        let ringleader = |ram: &[u8; RAM_SIZE]| once(ram).entity_features.map(|f| f[e::RINGLEADER]);
-        assert_eq!(ringleader(&ram), [0.0; NUM_ENTITY_SLOTS], "trigger 0");
-        ram[ATTRS_F + 0x78 - SRAM_OFFSET] = 2;
-        let mut want = [0.0; NUM_ENTITY_SLOTS];
-        want[0] = 1.0;
-        assert_eq!(ringleader(&ram), want);
-        ram[OBJ_METASTATE + 1] = 0x10;
-        assert_eq!(ringleader(&ram), [0.0; NUM_ENTITY_SLOTS], "slot 1 dying");
-        ram[OBJ_METASTATE + 1] = 0;
-        ram[OBJ_TYPE + 1] = OBJ_DROPPED_ITEM;
-        assert_eq!(ringleader(&ram), [0.0; NUM_ENTITY_SLOTS], "no monster in slot 1");
+    fn no_column_tells_slot_one_in_a_ringleader_room() {
+        assert!(feature_names().entity.iter().all(|n| n != "ringleader"));
+        let wizzrobes = |first: (u8, (u8, u8), u8), second: (u8, (u8, u8), u8)| {
+            let mut ram = room(120, 141);
+            ram[ATTRS_F + 0x78 - SRAM_OFFSET] = 2;
+            for (slot, (state, xy, dir)) in [(1, first), (2, second)] {
+                put(&mut ram, slot, enemy::RED_WIZZROBE, state, xy);
+                ram[OBJ_DIR + slot] = dir;
+            }
+            let mut builder = ObservationBuilder::new(false, false).with_threat(true).with_chase(true);
+            observe(&mut builder, std::slice::from_ref(&ram)).remove(0)
+        };
+        let (near, far) = ((0xBF, (120, 109), 4), (0xA0, (180, 132), 8));
+        let (a, b) = (wizzrobes(near, far), wizzrobes(far, near));
+        assert_eq!(a.room_state[r::TRIGGER + 2], 1.0, "trigger_ringleader");
+        assert_eq!((a.room_state, a.link, a.chase), (b.room_state, b.link, b.chase));
+        for (i, j) in [(0, 1), (1, 0)] {
+            assert_eq!(a.entity_types[i], b.entity_types[j]);
+            assert_eq!(a.entity_features[i], b.entity_features[j]);
+            assert_eq!((a.entity_rel[i], a.entity_contact[i]), (b.entity_rel[j], b.entity_contact[j]));
+            assert_eq!((a.entity_threat[i], a.entity_chase[i]), (b.entity_threat[j], b.entity_chase[j]));
+            assert_eq!((a.entity_shooter[i], a.entity_wizzrobe[i]), (b.entity_shooter[j], b.entity_wizzrobe[j]));
+        }
+        assert_ne!(a.entity_features[0], a.entity_features[1], "the two rows differ, so the exchange shows");
+        assert_ne!(a.entity_contact[0], a.entity_contact[1]);
+    }
+
+    /// Schema 12: an object of a type that hides its heading and is not drawn (a hidden Red Wizzrobe, a Leever under
+    /// ground, the Zora before its mound) shows no facing, no RAM velocity and no touch forecast, from where it was
+    /// last drawn; drawn, it shows them. Ganon, invisible, keeps all of his (the owner, Dec 3).
+    #[test]
+    fn an_object_not_drawn_has_no_heading_and_ganon_keeps_his() {
+        const OBJ_QSPEED: usize = 0x3BC;
+        const GANON_SCENE_PHASE: usize = 0x445;
+        const OBJ_TIMER: usize = 0x28;
+        // Each 20 pixels above Link, walking down at him a pixel a frame: (slot, type, its state drawn, hidden).
+        let cast = [
+            (1, enemy::RED_WIZZROBE, 0xBF, 0x20),
+            (2, enemy::BLUE_LEEVER, 3, 0),
+            (3, enemy::ZORA, 3, 0),
+            (4, enemy::RED_LEEVER, 3, 0),
+            (5, enemy::GANON, 0, 0),
+        ];
+        let mut drawn = room(100, 150);
+        drawn[GANON_SCENE_PHASE] = 2;
+        for (slot, t, s, _) in cast {
+            put(&mut drawn, slot, t, s, (100, 130));
+            (drawn[OBJ_DIR + slot], drawn[OBJ_QSPEED + slot]) = (4, 0x40);
+        }
+        // Ganon is drawn while his timer runs after a sword hit.
+        drawn[OBJ_TIMER + 5] = 0x30;
+        // Hidden, each has moved on in RAM (a Blue Leever walks under ground, Ganon unseen).
+        let mut hidden = drawn;
+        for (slot, t, _, s) in cast {
+            put(&mut hidden, slot, t, s, (140, 100));
+        }
+        hidden[OBJ_TIMER + 5] = 0;
+        let mut builder = ObservationBuilder::new(false, false).with_threat(true);
+        let o = observe(&mut builder, &[drawn, hidden]);
+        let facing = |o: &Observation, i: usize| o.entity_features[i][e::FACING..e::FACING + 4].to_vec();
+        // `entity_contact`: vx, vy, harms; contact_* 3-7, closest_* 8-12 (straight lines). `entity_threat`: soon_*
+        // 0-4, near_* 5-9.
+        let heading = |o: &Observation, i: usize| {
+            let (c, t) = (&o.entity_contact[i], &o.entity_threat[i]);
+            (facing(o, i), [c[0], c[1], c[2]], c[3] > 0.0, t[0] > 0.0)
+        };
+        let down = vec![0.0, 1.0, 0.0, 0.0];
+        for (slot, t, _, _) in cast {
+            let i = slot - 1;
+            assert_eq!(o[0].entity_features[i][e::VISIBLE], 1.0, "${t:02X} drawn");
+            assert_eq!(heading(&o[0], i), (down.clone(), [0.0, 1.0, 1.0], true, true), "${t:02X} drawn");
+            assert_eq!(o[1].entity_features[i][e::VISIBLE], 0.0, "${t:02X} hidden");
+            // Shown where it was last drawn, whatever RAM holds.
+            assert_eq!(o[1].entity_features[i][e::X..=e::DY], o[0].entity_features[i][e::X..=e::DY], "${t:02X}");
+            assert_eq!(o[1].entity_rel[i], o[0].entity_rel[i], "${t:02X}: geometry from the shown position");
+            if t == enemy::GANON {
+                assert_eq!(heading(&o[1], i), (down.clone(), [0.0, 1.0, 1.0], true, true), "Ganon keeps his heading");
+                continue;
+            }
+            assert_eq!(facing(&o[1], i), [0.0; 4], "${t:02X} hidden");
+            let mut contact = [0f32; ENTITY_CONTACT_SIZE];
+            for k in [8, 18] {
+                contact[k..k + 5].fill(2.0);
+            }
+            assert_eq!(o[1].entity_contact[i], contact, "${t:02X}: as a slot that does not harm");
+            assert_eq!(o[1].entity_threat[i][..10], [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0], "${t:02X}");
+        }
+        // `obs.hidden_positions: ram` gives the RAM position; the heading stays hidden.
+        let mut builder = ObservationBuilder::new(false, false).with_hidden_positions(HiddenPositions::Ram);
+        let ram = observe(&mut builder, &[drawn, hidden]).remove(1);
+        assert_eq!(facing(&ram, 0), [0.0; 4]);
+        assert_eq!(ram.entity_contact[0][..3], [0.0; 3]);
     }
 
     /// `touch_damage` per type and ring, and `in_line` on the observation (a hidden shooter has no line).
@@ -2335,7 +2524,8 @@ mod tests {
         assert_eq!(link_of(&ram, 40, &none_mask)[3..], [1.0, 1.0, 1.0]);
     }
 
-    /// The `room_state` block's schema 6 columns: the frame counter's beats, the Wallmasters' wait and lure.
+    /// The `room_state` block's schema 6 columns: the frame counter's beats (schema 12: in Ganon's room 9:0x42 only),
+    /// the Wallmasters' wait and lure.
     #[test]
     fn room_state_schema6_columns() {
         let cols = |ram: &[u8; RAM_SIZE]| {
@@ -2345,7 +2535,19 @@ mod tests {
         let mut ram = room(0x20, 0x8D);
         ram[FRAME_COUNTER] = 0x47;
         ram[WALLMASTER_TIMER] = 0x30;
-        assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "no Wallmaster: no wait, no lure");
+        assert_eq!(cols(&ram), [0.0; 4], "not Ganon's room: the counter is not read; no Wallmaster: no wait, no lure");
+        put(&mut ram, 1, enemy::BLUE_WIZZROBE, 0, (60, 100));
+        assert_eq!(cols(&ram), [0.0; 4], "a Blue Wizzrobe: the counter is still not read");
+        ram[OBJ_TYPE + 1] = 0;
+        (ram[LEVEL], ram[ROOM_ID]) = (9, 0x42);
+        assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "Ganon's room before he is made: as schema 11");
+        put(&mut ram, 1, enemy::GANON, 0, (0x50, 0x5D));
+        assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "Ganon's room: as schema 11");
+        ram[OBJ_TYPE + 1] = 0;
+        assert_eq!(cols(&ram), [7.0 / 32.0, 7.0 / 64.0, 0.0, 0.0], "after his ashes: still his room");
+        ram[ROOM_ID] = 0x32;
+        assert_eq!(cols(&ram), [0.0; 4], "the room north of his: not read");
+        (ram[LEVEL], ram[ROOM_ID]) = (6, 0x78);
         put(&mut ram, 4, enemy::WALLMASTER, 0, (0, 177));
         assert_eq!(cols(&ram)[2..], [0.5, 1.0]);
         ram[WALLMASTER_TIMER] = 0xC0;
@@ -2355,6 +2557,46 @@ mod tests {
         ram[OBJ_X] = 0x20;
         ram[OBJ_STATE + 4] = 1;
         assert_eq!(cols(&ram)[3], 0.0, "every hand out of the wall");
+    }
+
+    /// Schema 12: `shot_beat_known` and `shot_beat_time` are the watch's count since a Blue Wizzrobe's shot was seen
+    /// leaving, never the frame counter: 0 until a shot is seen, then the frames to the next frame one can shoot on, in
+    /// 2-frame steps; 0 again once no Blue Wizzrobe is left.
+    #[test]
+    fn the_shot_beat_columns_are_the_watchs_count() {
+        let cols = |ram: &[u8; RAM_SIZE], watch: &Watch| {
+            let state = GameView::watched(ram, 0, false, MAP.clone(), watch.clone());
+            let v = ObservationBuilder::new(false, false).reset(&state, &none(&state), None, &ActionMask::default());
+            [r::FRAME_PHASE_32, r::FRAME_PHASE_64, r::SHOT_BEAT_KNOWN, r::SHOT_BEAT_TIME].map(|i| v.room_state[i])
+        };
+        let frame = |ram: &mut [u8; RAM_SIZE], watch: &mut Watch| {
+            ram[FRAME_COUNTER] = ram[FRAME_COUNTER].wrapping_add(1);
+            watch.frame(&ram[..]);
+        };
+        let mut ram = room(120, 141);
+        put(&mut ram, 1, enemy::BLUE_WIZZROBE, 0, (60, 100));
+        ram[FRAME_COUNTER] = 0x1D;
+        let mut watch = Watch::default();
+        for _ in 0..2 {
+            frame(&mut ram, &mut watch);
+            assert_eq!(cols(&ram, &watch), [0.0; 4], "no shot seen: nothing of the counter");
+        }
+        // Its shot ($58) leaves on the frame the counter reads $20.
+        put(&mut ram, 11, 0x58, 0x10, (76, 100));
+        frame(&mut ram, &mut watch);
+        assert_eq!((ram[FRAME_COUNTER], cols(&ram, &watch)), (0x20, [0.0, 0.0, 1.0, 1.0]));
+        for _ in 0..80 {
+            frame(&mut ram, &mut watch);
+            let to_beat = 32 - (ram[FRAME_COUNTER] & 0x1E);
+            assert_eq!(cols(&ram, &watch), [0.0, 0.0, 1.0, f32::from(to_beat) / 32.0], "${:02X}", ram[FRAME_COUNTER]);
+        }
+        // Two frames alike: the counter's lowest bit is not told.
+        let even = cols(&ram, &watch);
+        frame(&mut ram, &mut watch);
+        assert_eq!((ram[FRAME_COUNTER] & 1, cols(&ram, &watch)), (1, even));
+        // No Blue Wizzrobe left: nothing to tell.
+        ram[OBJ_TYPE + 1] = 0;
+        assert_eq!(cols(&ram, &watch), [0.0; 4]);
     }
 
     /// Schema 11: the rupee columns read the purse (`InvRupees` + to add − to subtract), so a count in progress reads

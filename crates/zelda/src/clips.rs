@@ -502,6 +502,16 @@ pub fn dock_clip_target(state: &GameView) -> Option<SkipTarget> {
     Some(SkipTarget { direction: Direction::N, kind: SkipKind::Block, t: t as u8, end: -8 })
 }
 
+/// Link's X below which the dock warp does not offer its clip (the owner, Dec 3, 2.0.3.0: "don't allow the clip when
+/// link is too close to the screen edge [...] 1.5 tiles (or closer) to the west edge"): asm:Link_BorderBounds' inner
+/// left bound, `$1F`, so the clip's grid X `$00`-`$18` (a tile and a half or closer) are out and `$20` is the westmost
+/// spot it is offered on. From the water there the dock warp's plays fail: a play that steps the index down is played
+/// facing W (`Executor::run_warp` turns Link W, one frame), and facing W below `$1F` asm:Link_FilterInput drops its B;
+/// at X `$00` the turn itself is a W input on the screen edge's bound (asm:Link_CheckScreenEdge, tested in the
+/// overworld with water ahead too) and the room scrolls W (2.0.2.0's stuck runs in 0x3e: the clip at 0x3f's X `$00`,
+/// the plays N then W). Only 0x3f's clip reaches it (0x55's westmost is `$20`).
+pub const DOCK_CLIP_WEST_BOUND: i32 = crate::attack::BORDER_BOUNDS[11] as i32;
+
 /// The dock warp's water spot of `room`: the X nearest the dock W of it whose clip is legal, and the dock's row
 /// (0x55: (`$78`, `$7D`); 0x3f: (`$58`, `$7D`), "right beside the dock").
 pub fn dock_spot(room: &Room) -> Option<(i32, i32)> {

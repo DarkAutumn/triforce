@@ -461,7 +461,7 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
                        'team': {m['name']: {'run': m.get('run'), 'act': m.get('act'),
                                             'checkpoint_sha1': (m.get('checkpoint_sha1') or '')[:12] or None}
                                 for m in provenance.get('models') or ()},
-                       'missing': provenance.get('missing')},
+                       'missing': provenance.get('missing'), **team_slots(provenance.get('team'))},
         'records': {'counters': counters, 'runs': n,
                     'asked': sum(b.get('runs', 0) for b in batches) if batches else None,
                     'unfinished_batches': sum(not b.get('finished', True) for b in batches),
@@ -627,22 +627,118 @@ def chain_flags(stats: dict, steps: Optional[list], own_until: Optional[int], ru
             flags.append(flag('family-never-played', f"{family} has {count} route step(s) in the steps this chain "
                                                      f"played ({low}-{high}) and not one visit: check the team and "
                                                      "the route's specialists"))
+    if prov.get('team_slots') is not None:
+        return flags + slot_flags(prov, span, own_until, runs)
     team = prov.get('team') or {}
-    decisions = Counter()
+    decisions, room_visits = Counter(), Counter()
     for run in runs:
         for v in run.get('rooms') or ():
             if v.get('outcome') != 'milestone':
                 decisions[v.get('policy') or v.get('specialist')] += (v.get('decisions') or {}).get('n', 0)
+                if not v.get('in_cave') and v.get('level') is not None and v.get('room') is not None:
+                    room_visits[_room_slot(v['specialist'], route, v['level'], int(str(v['room']), 16))] += 1
     expected = set()
     for s in span:
         own = f"{s['specialist']}@{route}"
-        expected.add(own if own_until is not None and s['index'] < own_until and own in team else s['specialist'])
+        # 2.0.3.0: a room slot of the team plays its room on every step (the engine's room_policy).
+        room = None if s['in_cave'] else _room_slot(s['specialist'], route, s['level'], s['room'])
+        expected.add(room if room in team else
+                     own if own_until is not None and s['index'] < own_until and own in team else s['specialist'])
     for key in sorted(expected & set(team)):
-        if decisions[key] == 0 and played.get(key.split('@')[0], {}).get('visits', 0) >= CANARY_MIN:
+        visits = room_visits[key] if '[' in key else played.get(key.split('@')[0], {}).get('visits', 0)
+        if decisions[key] == 0 and visits >= CANARY_MIN:
             flags.append(flag('network-no-decisions', f"the team lists {key} for steps this chain played and it made "
                                                       "no decision: another network played its rooms; check the "
                                                       "team and the --checkpoint overrides"))
     return flags
+
+
+def team_slots(record: Optional[dict]) -> dict:
+    """What the canaries read of a store team's record (a chain's provenance ``team``, ``store.team_record``):
+    ``team_slots`` (every slot key), ``team_overrides`` (every slot its spec sets, a group's too) and ``team_named``
+    (slot -> run of each slot its spec names itself, ``+SLOT=RUN``: no group's, no dropped room slot); nothing for a
+    models folder's chain."""
+    if not record or not record.get('slots'):
+        return {}
+    overrides = {key: run for key, run in (record.get('overrides') or {}).items() if run != '-'}
+    named = {}
+    for part in record['name'].split('+')[1:]:
+        key = part.partition('=')[0]
+        if not key.startswith('@') and key in overrides:
+            named[key] = overrides[key]
+    return {'team_slots': sorted(record['slots']), 'team_overrides': sorted(overrides), 'team_named': named}
+
+
+def slot_flags(prov: dict, span: list, own_until: Optional[int], runs: list) -> list:
+    """``network-no-decisions`` of a store team's chain (Scope88): each step of ``span`` expects the slot that plays it
+    (``registry.step_slot``: its room slot, else its part, ``family@route`` or ``family@route:late``, else the bare
+    family); a visit's ``policy`` key is the slot that played it (a ``family@route`` key without that slot: the bare
+    one; the family's key past ``own_models_until``: its ``:late`` slot, where the team has one).  Flagged: an
+    expected slot that made no decision in ``CANARY_MIN`` visits, and a slot the spec names (``team_named``) that made
+    none while its family was visited ``CANARY_MIN`` times (+patra@d3first=RUN on a chain past ``own_models_until``,
+    where ``patra@d3first:late`` plays) and no slot the spec sets (``team_overrides``) played them."""
+    # pylint: disable=too-many-locals
+    from .registry import step_slot  # pylint: disable=import-outside-toplevel
+    if not span:
+        return []
+    route = prov['route']
+    slots = set(prov['team_slots'])
+    loaded = set(prov.get('team') or {})        # the policy keys the chain loaded (its models)
+    expected = {s['index']: step_slot(s, route, own_until, slots) for s in span}
+    checkpoints = {item.split(' = ', 1)[0] for item in prov.get('overrides') or ()}
+
+    def played_slot(v: dict) -> str:
+        family = v['specialist']
+        key = v.get('policy') or family
+        part = f"{family}@{route}"
+        if key == family and expected[v['step']] not in (family, part + ':late') and \
+                expected[v['step']] not in loaded:
+            return expected[v['step']]          # a family's --checkpoint plays its part and room slots (Policies)
+        if key == part or (key == family and own_until is None):
+            return part if part in slots else family
+        if key == family and v['step'] >= own_until:
+            return part + ':late' if part + ':late' in slots else family
+        return key
+
+    def overridden(slot: str) -> bool:
+        """Played by a slot the spec sets or a --checkpoint (its own key or its family's)."""
+        return slot in set(prov.get('team_overrides') or ()) or slot.split('@', 1)[0] in checkpoints or \
+            slot in checkpoints
+    decisions, visits, family_visits, players = Counter(), Counter(), Counter(), defaultdict(set)
+    for run in runs:
+        for v in run.get('rooms') or ():
+            if v.get('outcome') == 'milestone' or v.get('step') not in expected:
+                continue
+            slot = played_slot(v)
+            decisions[slot] += (v.get('decisions') or {}).get('n', 0)
+            visits[expected[v['step']]] += 1
+            family_visits[v['specialist']] += 1
+            players[v['specialist']].add(slot)
+    flags, flagged = [], set()
+    for slot in sorted(set(expected.values()) & slots):
+        if decisions[slot] == 0 and visits[slot] >= CANARY_MIN:
+            flagged.add(slot)
+            flags.append(flag('network-no-decisions', f"the team lists {slot} for steps this chain played and it made "
+                                                      "no decision: another network played its rooms; check the "
+                                                      "team and the --checkpoint overrides"))
+    low, high = span[0]['index'], span[-1]['index']
+    for slot, run in sorted((prov.get('team_named') or {}).items()):
+        family = slot.split('@', 1)[0]
+        if slot in flagged or decisions[slot] or family_visits[family] < CANARY_MIN or \
+                all(overridden(player) for player in players[family]):
+            continue
+        playing = ', '.join(sorted(players[family]))
+        flags.append(flag('network-no-decisions', f"the team names {slot} ({run}) for this chain and it made no "
+                                                  f"decision: {playing} played {family}'s rooms (steps {low}-{high}), "
+                                                  f"so the chain measured the team without the override; name "
+                                                  f"{playing} too, or the family's group (+@GROUP=FAMILY/RUN)"))
+    return flags
+
+
+def _room_slot(family: str, route: str, level: int, room: int) -> str:
+    """A room slot's policy key (``registry.room_policy``, ``zelda::game_map::room_policy``)."""
+    from .store import room_tag  # pylint: disable=import-outside-toplevel
+    return f"{family}@{route}[{room_tag(int(level), int(room))}]"
 
 
 def describe(stats: dict) -> str:

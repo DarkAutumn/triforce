@@ -75,3 +75,19 @@ def test_a_track_says_the_layout_it_was_explored_in(tmp_path):
     with pytest.raises(Exception, match="not a layout its door's reset rule holds"):
         refused.explore('d3first_3_7cs_0', iterations=1, explore_steps=5, patience=1)
     assert track_dir(tmp_path, 'zol', 'd3first_3_7cs_0', 0, False, cycle=8).name == 'd3first_3_7cs_0~c8'
+
+
+def test_a_line_is_named_or_refused(states_dir, tmp_path):
+    """2.0.3.0 (Digdogger 7:0x1c, the owner's "Bomb -> flute whistle -> bomb"): ``line='bomb-recorder-bomb'`` asks the
+    explorer for that order (``env::explore::LineSpec``); a start with no recorder to play finds no path on the line,
+    and its failures say ``line`` when a success would have been written without it. Any other name is refused."""
+    with pytest.raises(ValueError, match='line "whistle"'):
+        native.explore_states('ow-start', str(tmp_path), states=['start'], iterations=1, line='whistle',
+                              states_dir=str(states_dir))
+    explorer = native.Explorer('ow-start', seed=3, states_dir=str(states_dir))
+    with pytest.raises(ValueError, match='line "whistle"'):
+        explorer.explore('start', iterations=1, line='whistle')
+    result = explorer.explore('start', iterations=60, explore_steps=25, patience=5, line='bomb-recorder-bomb',
+                              accept=native.AcceptSpec((0, 0x67, False)))
+    assert not result.success
+    assert dict(result.failures).get('line', 0) >= 1, result.failures

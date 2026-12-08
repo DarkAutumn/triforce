@@ -8,6 +8,8 @@ import pytest
 
 from triforce import _native as native
 
+from ..conftest import ROOT
+
 
 def test_load_from_name_path_bytes_and_snapshot(game, states_dir):
     state = game.load('start', randomize_rng=False)
@@ -149,6 +151,35 @@ def test_render_does_not_change_emulation(game):
     game.render = True
     on = [game.act('MOVE W 16').frames for _ in range(3)]
     assert on == off and bytes(game.state.ram) == ram_off
+
+
+def test_a_state_file_says_whether_it_carries_the_watch(game):
+    """``state_info``: a state saved from a live game is a ``TFZSTATE`` 7 file with the watch beside the machine (the
+    owner, Dec 3: "The observation's per-frame memory is saved in state files"), and a snapshot of it was watched; a
+    version 6 file (the corpus's states) holds the machine alone and loads as it always did; the machine is the same
+    either way."""
+    old = next((ROOT / 'corpus' / 'states').glob('start-*.tfzstate')).read_bytes()
+    info = native.state_info(old)
+    assert (info['version'], info['sections'], info['watch'], info['watch_read']) == (6, {}, None, False)
+    assert len(info['rom_sha1']) == 40 and not native.Snapshot.from_state_file(old).watched
+    game.load(old, randomize_rng=False)
+    game.act('MOVE N 16')
+    saved = game.save_state()
+    info = native.state_info(saved)
+    assert info['version'] == native.STATE_VERSION == 7
+    assert info['watch'] == native.WATCH_VERSION == 1 and info['watch_read']
+    assert list(info['sections']) == ['WTCH'] and info['sections']['WTCH'] > 2
+    assert game.snapshot().watched and native.Snapshot.from_state_file(saved).watched
+    assert native.Snapshot.from_state_file(saved).state_file() == saved == game.snapshot().state_file()
+    assert pickle.loads(pickle.dumps(game.snapshot())).watched
+    # Restored from the file, the game plays on as the one that saved it.
+    other = native.Game()
+    other.restore(native.Snapshot.from_state_file(saved))
+    assert [other.act('MOVE W 8').frames for _ in range(3)] == [game.act('MOVE W 8').frames for _ in range(3)]
+    assert bytes(other.state.ram) == bytes(game.state.ram)
+    assert other.snapshot().state_file()[35:] == game.snapshot().state_file()[35:]      # the machine and the watch
+    with pytest.raises(native.StateFormatError, match='not a TFZSTATE'):
+        native.state_info(b'junk')
 
 
 def test_state_files_and_formats(game, tmp_path):

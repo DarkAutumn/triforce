@@ -1,0 +1,121 @@
+# The staged kills the d3first generation's tasks trained with until 2.0.3.0, turned off on the owner's word (Dec 3:
+# "staged kills are off by default, kept only where a from-scratch teacher can't learn the room otherwise, with the
+# evidence written down"). Not a task and never loaded (no family is named `_staged_kills_off`; the loaders read
+# `<family>.yaml` only): a record, so that nothing was deleted silently and an entry can be put back as it was.
+#
+# What a staged kill was: `ram_randomization.room_kills` banked a drawn number of kills for the room before a training
+# reset entered it (`LevelKillCounts`, asm:RoomHistory_ModifyObjCountUW), so the game made that many fewer monsters;
+# `room_kills_share` the share of seed resets that drew it (curriculum starts never did). Rounds 24-29 added them as
+# easier starts for rooms the explorer or a young network could not clear. The route meets these rooms full: in
+# 2.0.2.0's step-1 chains every monster was alive in 96-100% of the arrivals at the fourteen doors Preflight62 listed
+# (docs/training-preflight.md P1, Dec 2), and 7:0x1b, staged the same way, cost Goriya 1.58 hearts a visit against
+# 0.80 (M21; taken out by Teach61 on Dec 2, before this file).
+#
+# To put one back: add the entry to the task's own `ram_randomization.room_kills` (with `room_kills_share`) and a
+# `room_kills_evidence` entry of the same key naming the run (`NAME/RUN`) or queue job (`#1234`) in which a teacher
+# trained from scratch WITHOUT the staging failed the room, and what it showed. The loader refuses the entry without
+# it (`env::config::RamRandomization::validate`), and `scripts/training_starts.py` prints the evidence beside the row.
+# No entry has such evidence today: no from-scratch teacher has been trained without them.
+#
+# Not covered here: the curriculum's staged-kill tracks (`<state>~k<K>`: tracks explored from a room with K kills
+# banked, `python -m triforce.explore --room-kills`). d3first had one, goriya's `d3first_7_49s_0~k4` (Tracks45: "7x49
+# by a staged-kill track"); with no evidence on record either, goriya's d3first task declares 7x49 from S untracked
+# (`curriculum.untracked`), since the review of Dec 3, and no training draws that track (the train pool's curriculum
+# keeps only the tracks of the seeds a task does not declare, `env::curriculum::Curriculum::of_seeds`, Dec 4). The
+# owner, Dec 4 (question 27): staged kills off everywhere unless a teacher fails without them, that track too.
+off_since: 2026-12-03
+share: 0.5                    # `room_kills_share` of every task below: half the seed resets drew the staging
+staged:
+  darknut:                    # specialists/d3first/darknut.yaml (its own entries; it does not extend the family's file)
+    (3, 0x5b, W):
+      kills: [1, 3]
+      doors: [3_5bw]
+      why: >-
+        Round 39 (the owner, Nov 22: "3:0x5b with a full bag walks between the wall and the bombs"), keyed by the
+        pass in round 40: 0x5b's last pass banked 1-3 of its 3 Darknuts (1: the Darknut the first pass killed; 2 or
+        3: one Darknut left, or the room's bombs already lying when Link comes in), with the full-bag starts
+        (`room_bombs`, kept).
+    (5, 0x05):
+      kills: [1, 5]
+      doors: [5_05e, 5_05c]
+      why: >-
+        Round 24 (specialists/darknut.yaml): half the resets into the Olive Garden (6 Blue Darknuts) bank 1-5 kills
+        before the entry, so the game itself makes fewer Darknuts (the explorer clears the full Olive Garden only
+        with 8 bombs).
+    (5, 0x64):
+      kills: [1, 5]
+      doors: [5_64e, 5_64c]
+      why: >-
+        Round 24 (specialists/darknut.yaml): as the Olive Garden; 0x64 (5 Blue Darknuts) at 5 is its plain way back
+        (the fight done on the way in: its kills stay in the room history).
+    (8, 0x5e):
+      kills: [1, 4]
+      doors: [8_5es]
+      why: >-
+        Round 28 (specialists/darknut.yaml): Dungeon 8's fight the same way, 5 Blue Darknuts, 1-4 banked (one at
+        least is left to kill for the key and the N shutter).
+    (8, 0x3e):
+      kills: [1, 5]
+      doors: [8_3es]
+      why: >-
+        Round 28 (specialists/darknut.yaml): 6 Blue Darknuts, 1-5 banked, for the E shutter.
+  goriya:                     # specialists/d3first/goriya.yaml (its own entries)
+    (7, 0x49):
+      kills: [1, 5]
+      doors: [7_49s]
+      why: >-
+        Round 26 (specialists/goriya.yaml, as darknut's Olive Garden): half the resets into Dungeon 7's rooms that
+        must be cleared bank 1-5 kills before the entry: 0x49 has 3 Blue Goriyas and 3 Keese (the N shutter).
+    (7, 0x1a):
+      kills: [1, 5]
+      doors: [7_1aw, 7_1ac]
+      why: >-
+        Round 26 (specialists/goriya.yaml): 0x1a has 3 Blue and 3 Red Goriyas, then the push (the plain way).
+    (7, 0x1b):
+      kills: [1, 5]
+      doors: [7_1bw]
+      off_since: 2026-12-02
+      why: >-
+        Round 26 (round26.md: the explorer could not build a full-fight track for 7_1bw, "gives the room easy
+        starts without a full track"). Taken out by Teach61 (r41-int 141a6f0a; M21): the route meets it once, all
+        six Blue Goriyas (Stage60's chains: 1.58 hearts lost a visit against gen1's 0.80), and half its starts here
+        had 1-5 of them banked as kills.
+  like-like:                  # specialists/d3first/like-like.yaml (its own entry)
+    (9, 0x14):
+      kills: [1, 4]
+      doors: [9_14c]
+      why: >-
+        Round 29 (specialists/like-like.yaml, as wizzrobe's): 9:0x14's five Like-Likes must die for its exit; 1-4
+        banked before the entry, so the game makes fewer (one at least is left).
+  wallmaster:                 # specialists/d3first/wallmaster.yaml (its own entry)
+    (7, 0x0d):
+      kills: [1, 4]
+      doors: [7_0dw]
+      why: >-
+        Round 26 (specialists/wallmaster.yaml): 1-4 of 7:0x0d's five Wallmasters' kills banked, so fewer hands are
+        left to lure and strike before the push.
+  wizzrobe:                   # inherited from specialists/wizzrobe.yaml (which older routes share: left as it is)
+    (6, 0x38):
+      kills: [1, 6]
+      doors: [6_38s]
+      why: >-
+        Round 27 (specialists/wizzrobe.yaml, as darknut's Olive Garden and goriya's Dungeon 7 fights): the room
+        must be emptied before its block moves; 1-6 of the seven kills banked (the room's list is a Bubble, three
+        Like-Likes, two Blue and two Red Wizzrobes, and the game leaves out the last of it first: 1 kill a Red, 2
+        both Reds, 3-4 the Blues, 5-6 Like-Likes).
+    (6, 0x3a):
+      kills: [1, 6]
+      doors: [6_3aw]
+      why: >-
+        Round 27 (specialists/wizzrobe.yaml): as 6:0x38.
+    (9, 0x05):
+      kills: [1, 4]
+      doors: [9_05e]
+      why: >-
+        Round 29 (specialists/wizzrobe.yaml): a room of Dungeon 9 emptied for a block that the route fights (three
+        Blue, two Red); 1-4 banked (the Reds first; one Blue at least is left).
+    (9, 0x10):
+      kills: [1, 4]
+      doors: [9_10s, 9_10c]
+      why: >-
+        Round 29 (specialists/wizzrobe.yaml): as 9:0x05 (three Bubbles, three Blue, two Red).

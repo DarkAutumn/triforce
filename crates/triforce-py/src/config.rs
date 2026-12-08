@@ -197,7 +197,27 @@ impl PySpecialistConfig {
             .collect())
     }
 
-    /// The harvested start-state directory (`harvested_states`, default `<states dir>/harvested/<name>`).
+    /// `arrivals_from`: the previous model whose whole games the task's arrivals come from (None: not named; the
+    /// key is then left out of `to_dict()`).
+    #[getter]
+    fn arrivals_from(&self) -> Option<&str> {
+        self.inner.arrivals_from.as_deref()
+    }
+
+    /// `harvested_from`: the model the harvested folder comes from, where not `arrivals_from`'s (None: not named).
+    #[getter]
+    fn harvested_from(&self) -> Option<&str> {
+        self.inner.harvested_from.as_deref()
+    }
+
+    /// `harvested_snapshot`: the store's harvested snapshot the task draws (None: the checkout's rule).
+    #[getter]
+    fn harvested_snapshot(&self) -> Option<&str> {
+        self.inner.harvested_snapshot.as_deref()
+    }
+
+    /// The harvested start-state directory (`harvested_states`, else `harvested_snapshot`'s, default
+    /// `<states dir>/harvested/<name>`).
     #[pyo3(signature = (states_dir=None))]
     fn harvested_dir(&self, py: Python<'_>, states_dir: Option<PathBuf>) -> PyResult<String> {
         let data = context::data(py, states_dir.as_deref())?;

@@ -87,6 +87,61 @@ impl KillSpec {
     }
 }
 
+/// The failure name of a path that left its [`LineSpec`] (or ended before finishing it).
+pub const LINE_FAILURE: &str = "line";
+
+/// An order of play a path must follow to count as a success (2.0.3.0; the owner, Dec 4, Digdogger 7:0x1c: "The
+/// speedrunner choice is close distance until you are close enough to drop a bomb but not close enough to hit. Bomb
+/// -> flute whistle -> bomb is the sequence that kills all three in a row instantly"). The track rebuild for 7:0x1c
+/// explores with it (`python -m triforce.explore --line bomb-recorder-bomb`, docs/routes/d7.md 7:0x1c), so no
+/// door-whistle track is written: every success played its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineSpec {
+    /// `bomb-recorder-bomb`: the RECORDER is played while a bomb of Link's waits on its fuse by the big Digdogger
+    /// (`zelda::actions::bomb_waits_by_big_digdogger`), and a BOMB is laid after it. A RECORDER without such a bomb
+    /// ends the path (the order is lost); the ending is a success only past the second bomb.
+    BombRecorderBomb,
+}
+
+impl LineSpec {
+    /// The stage a path that played its whole line ends at.
+    const DONE: u8 = 2;
+
+    /// The line a name says (`bomb-recorder-bomb`).
+    pub fn named(name: &str) -> Option<LineSpec> {
+        (name == "bomb-recorder-bomb").then_some(LineSpec::BombRecorderBomb)
+    }
+
+    /// The line's name ([`LineSpec::named`]'s), as `trajectory.json` records it.
+    pub fn name(self) -> &'static str {
+        match self {
+            LineSpec::BombRecorderBomb => "bomb-recorder-bomb",
+        }
+    }
+
+    /// The path's stage after playing `kind` at stage `stage` (0: nothing yet, 1: the recorder over a waiting bomb,
+    /// 2: a bomb after it), where `bomb_waits` says a bomb of Link's waits by the big one as `kind` is chosen; None:
+    /// the path left the line.
+    pub fn advance(self, stage: u8, kind: ActionKind, bomb_waits: bool) -> Option<u8> {
+        match (stage, kind) {
+            (0, ActionKind::Recorder) => bomb_waits.then_some(1),
+            (1, ActionKind::Bomb) => Some(Self::DONE),
+            _ => Some(stage),
+        }
+    }
+
+    /// The path's stage after `action` chosen in `state`.
+    fn step(self, stage: u8, action: Action, state: &GameView) -> Option<u8> {
+        let waits = action.kind == ActionKind::Recorder && zelda::actions::bomb_waits_by_big_digdogger(state);
+        self.advance(stage, action.kind, waits)
+    }
+
+    /// A path at `stage` played the whole line.
+    pub fn done(self, stage: u8) -> bool {
+        stage >= Self::DONE
+    }
+}
+
 /// Coarse state summary: (level, room, cave, tile x/2, tile y/2, whole hearts, living enemies, their total health,
 /// keys, boomerang, the room's push block still unpushed, (the room's item taken, the maze step)).  Enemy health
 /// keeps multi-hit enemies leaving a trail of cells toward the kill.  The push block: a pushed block changes what the
@@ -257,6 +312,8 @@ struct Cell<S> {
     progress: u32,
     closeness: f64,
     chosen: u32,
+    /// How far the cell's path is along the explorer's [`LineSpec`] (0 without one).
+    line: u8,
 }
 
 impl<S> Cell<S> {
@@ -298,6 +355,8 @@ pub struct Explorer<N: Nes, St: StateStore<N::State>> {
     stop: Option<Arc<AtomicBool>>,
     /// The kills a path may make in its room ([`KillSpec`]; None: any).
     kills: Option<KillSpec>,
+    /// The order of play a path must follow ([`LineSpec`]; None: any).
+    line: Option<LineSpec>,
     /// The layout every `explore`'s reset serves (round 45; [`Explorer::set_layout`]).
     layout: Layout,
     /// The last `explore`'s reset: its RNG phase and what its room is entered with (`trajectory.json` `layout`), and
@@ -329,6 +388,7 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
             root: None,
             stop: None,
             kills: None,
+            line: None,
             layout: Layout::Valid,
             start: (None, None, serde_json::Value::Null),
         })
@@ -361,6 +421,11 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
     /// The kills every later `explore`'s paths may make in their start room (round 44; None: any).
     pub fn set_kills(&mut self, kills: Option<KillSpec>) {
         self.kills = kills;
+    }
+
+    /// The order of play every later `explore`'s paths must follow (2.0.3.0, [`LineSpec`]; None: any).
+    pub fn set_line(&mut self, line: Option<LineSpec>) {
+        self.line = line;
     }
 
     /// The layout every later `explore`'s reset serves (round 45; default `Valid`, the training draw): `Route` for a
@@ -406,6 +471,7 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                     progress: 0,
                     closeness: closeness(state, wf.as_deref()),
                     chosen: 0,
+                    line: 0,
                 },
             );
         }
@@ -429,7 +495,7 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
             let cell = &mut archive[index];
             cell.chosen += 1;
             self.env.load(&cell.snapshot);
-            let (mut actions, mut progress) = (cell.actions.clone(), cell.progress);
+            let (mut actions, mut progress, mut line) = (cell.actions.clone(), cell.progress, cell.line);
             let mut previous = None;
             for _ in 0..explore_steps {
                 let action = random_action(self.env.session().mask(), &mut self.rng, previous);
@@ -438,6 +504,15 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                 let step = self.env.step(action)?;
                 env_steps += 1;
                 actions.push(action.to_indices());
+                // The line is judged on the state the action was chosen in (`before`: the bomb waiting as the
+                // recorder is played).
+                match self.line.map_or(Some(line), |l| l.step(line, action, &before)) {
+                    Some(stage) => line = stage,
+                    None => {
+                        *failures.entry(LINE_FAILURE.to_owned()).or_default() += 1;
+                        break;
+                    }
+                }
                 if step.terminated || step.truncated {
                     let reached = match accept {
                         Some(spec) => spec.accepts(self.env.session().state()),
@@ -445,7 +520,8 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                     };
                     // The kills are judged on the last frame in the room (`before`): the room's count resets on entry.
                     let killed_right = self.kills.is_none_or(|k| k.met(&before));
-                    let success = reached && killed_right;
+                    let on_line = self.line.is_none_or(|l| l.done(line));
+                    let success = reached && killed_right && on_line;
                     if success {
                         let candidate = (step.info.health, -(actions.len() as i64));
                         if best.as_ref().is_none_or(|b| candidate > (b.0, b.1)) {
@@ -458,8 +534,10 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                         }
                         first_success.get_or_insert(i);
                     } else {
-                        let name = if reached {
+                        let name = if reached && !killed_right {
                             KILLS_FAILURE
+                        } else if reached {
+                            LINE_FAILURE
                         } else {
                             step.info.ending().unwrap_or(if step.truncated { "truncated" } else { "terminated" })
                         };
@@ -475,7 +553,8 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                 progress += progress_events(&before, &state);
                 let key = cell_key(&state);
                 let known = archive.get(&key);
-                if known.is_none_or(|k| actions.len() < k.actions.len()) {
+                // A cell reached further along the line replaces one reached sooner short of it.
+                if known.is_none_or(|k| line > k.line || (line == k.line && actions.len() < k.actions.len())) {
                     let chosen = known.map_or(0, |k| k.chosen);
                     let wf = self.env.objective().and_then(|a| a.wavefront.clone());
                     let near = closeness(&state, wf.as_deref());
@@ -490,6 +569,7 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                             progress,
                             closeness: near,
                             chosen,
+                            line,
                         },
                     );
                 }
@@ -568,6 +648,8 @@ impl<N: Nes, St: StateStore<N::State>> Explorer<N, St> {
                         "seconds": (result.seconds * 10.0).round() / 10.0, "seed": self.seed},
             "layout": layout_json(self.layout, self.start.0, self.start.1),
             "start": self.start.2,
+            // The line the search held to (FableData82 P3: a track's file did not say a line was asked).
+            "line": self.line.map(LineSpec::name),
         });
         let mut out = Vec::new();
         let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");

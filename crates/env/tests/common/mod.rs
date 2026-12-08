@@ -38,12 +38,12 @@ pub fn or_shove(state: &zelda::GameView, action: zelda::Action) -> zelda::Action
 }
 
 /// In-memory `StateStore` (tests): `load` finds a state by name or by the label of a saved path; `save` keeps
-/// the machine state under the path.
+/// the snapshot (the machine and its watch) under the path.
 #[derive(Default)]
-pub struct MemStore(pub std::cell::RefCell<HashMap<String, MachineState>>);
+pub struct MemStore(pub std::cell::RefCell<HashMap<String, zelda::SessionSnapshot<MachineState>>>);
 
 impl env::StateStore<MachineState> for MemStore {
-    fn load(&self, name: &str) -> Result<MachineState, env::EnvError> {
+    fn load(&self, name: &str) -> Result<zelda::SessionSnapshot<MachineState>, env::EnvError> {
         let states = self.0.borrow();
         states
             .get(name)
@@ -66,7 +66,7 @@ impl env::StateStore<MachineState> for MemStore {
         std::fs::write(path, b"mem")?;
         self.0
             .borrow_mut()
-            .insert(path.display().to_string(), snapshot.machine);
+            .insert(path.display().to_string(), snapshot.clone());
         Ok(())
     }
 }
@@ -96,25 +96,26 @@ pub fn state_path(name: &str) -> PathBuf {
     states_dir().join(file)
 }
 
-/// A `TFZSTATE` file's bytes as a session snapshot (executor flags from the file, no frames or steps).
+/// A `TFZSTATE` file's bytes as a session snapshot (executor flags and the watch from the file, no frames or steps:
+/// `zelda::state_file`).
 pub fn decode_state(bytes: &[u8]) -> Result<zelda::SessionSnapshot<MachineState>, env::EnvError> {
     let rom = rom().ok_or_else(|| env::EnvError::State("ROM not found".into()))?;
-    let file = zcore::state_file::decode(&rom, bytes).map_err(|e| env::EnvError::State(e.to_string()))?;
-    Ok(zelda::SessionSnapshot {
-        machine: file.machine,
-        was_in_cave: file.flags & 1 != 0,
-        just_exited_cave: file.flags & 2 != 0,
-        total_frames: 0,
-        steps: 0,
-        watch: Default::default(),
-    })
+    zelda::state_file::decode(&rom, bytes).map_err(|e| env::EnvError::State(e.to_string()))
 }
 
-/// A session snapshot as a `TFZSTATE` file's bytes.
+/// A session snapshot as a `TFZSTATE` file's bytes (the machine, the flags and the watch).
 pub fn encode_state(snapshot: &zelda::SessionSnapshot<MachineState>) -> Result<Vec<u8>, env::EnvError> {
     let rom = rom().ok_or_else(|| env::EnvError::State("ROM not found".into()))?;
-    let flags = snapshot.was_in_cave as u8 | (snapshot.just_exited_cave as u8) << 1;
-    Ok(zcore::state_file::encode(&rom, &snapshot.machine, flags))
+    Ok(zelda::state_file::encode(&rom, snapshot))
+}
+
+/// The file a build before `TFZSTATE` version 7 wrote of `snapshot`: the machine and the flags, version 6 (the
+/// machine's bytes are today's: `zcore::state_file`).
+pub fn version_6(snapshot: &zelda::SessionSnapshot<MachineState>) -> Vec<u8> {
+    let flags = zelda::state_file::flags(snapshot);
+    let mut bytes = zcore::state_file::encode(&rom().unwrap(), &snapshot.machine, flags);
+    bytes[8..10].copy_from_slice(&6u16.to_le_bytes());
+    bytes
 }
 
 /// A decoded `TFZSTATE` file as a session snapshot.
@@ -154,8 +155,8 @@ impl TfzStore {
 }
 
 impl env::StateStore<MachineState> for TfzStore {
-    fn load(&self, name: &str) -> Result<MachineState, env::EnvError> {
-        load_named_state(name)
+    fn load(&self, name: &str) -> Result<zelda::SessionSnapshot<MachineState>, env::EnvError> {
+        read_state_file(&state_path(name))
     }
 
     fn save(

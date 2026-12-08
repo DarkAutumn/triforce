@@ -86,8 +86,14 @@ impl PyCurriculumSpec {
         }
     }
 
-    /// The shared curriculum, with progress in `state_path` or `default_state`.
-    pub fn open(&self, default_state: Option<&Path>) -> PyResult<SharedCurriculum> {
+    /// The shared curriculum, with progress in `state_path` or `default_state`; with `seeds` (the task's seed-state
+    /// labels and its `curriculum.untracked` globs: a training), only the tracks of those seeds
+    /// ([`Curriculum::of_seeds`]).
+    pub fn open(
+        &self,
+        default_state: Option<&Path>,
+        seeds: Option<(&[String], &[String])>,
+    ) -> PyResult<SharedCurriculum> {
         let state_path = self
             .state_path
             .clone()
@@ -95,7 +101,12 @@ impl PyCurriculumSpec {
             .ok_or_else(|| {
                 pyo3::exceptions::PyValueError::new_err("CurriculumSpec needs a state_path")
             })?;
-        Ok(Curriculum::new(self.spec(state_path)).map_err(env_err)?.shared())
+        let spec = self.spec(state_path);
+        let curriculum = match seeds {
+            Some((seeds, untracked)) => Curriculum::of_seeds(spec, seeds, untracked),
+            None => Curriculum::new(spec),
+        };
+        Ok(curriculum.map_err(env_err)?.shared())
     }
 }
 
@@ -120,11 +131,15 @@ impl PyEnv {
     /// `config`: a `SpecialistConfig` or name. `start_state` pins every reset; `explicit_starts` builds no
     /// start-state pool (every reset names its state); `strict_actions=False` executes masked actions instead of
     /// raising; `staged_kills` / `forced_drops` draw the training-only `ram_randomization.room_kills` /
-    /// `drop_bombs`.
+    /// `drop_bombs`; `exact_starts` loads every reset's state machine exactly (no RNG draw, entry rule, fresh room
+    /// or banked kills: `EnvOptions::exact_starts`), so a recording's decisions replayed from a state it cut play as
+    /// recorded (the 7x1b scout's rescoring of 2.0.2.0's visits). The config's `ram_randomization` still applies
+    /// (hearts, bombs, room values, the drop state; `forced_drops`' bomb drop and planted clock): a caller wanting the
+    /// file's RAM as saved clears it, as the scout's rescoring did (FableRules82 P3).
     #[new]
     #[pyo3(signature = (config, start_state=None, strict_actions=true, curriculum=None,
                         seed=0, states_dir=None, render=false, explicit_starts=false,
-                        staged_kills=false, forced_drops=false, track_visits=false))]
+                        staged_kills=false, forced_drops=false, track_visits=false, exact_starts=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -139,11 +154,12 @@ impl PyEnv {
         staged_kills: bool,
         forced_drops: bool,
         track_visits: bool,
+        exact_starts: bool,
     ) -> PyResult<Self> {
         let config = extract_config(py, config)?;
         let rom = context::rom(py)?;
         let data = context::data(py, states_dir.as_deref())?;
-        let curriculum = curriculum.map(|c| c.open(None)).transpose()?;
+        let curriculum = curriculum.map(|c| c.open(None, None)).transpose()?;
         let opts = EnvOptions {
             start_state,
             explicit_starts,
@@ -156,7 +172,7 @@ impl PyEnv {
             start_weights: None,
             staged_kills,
             forced_drops,
-            exact_starts: false,
+            exact_starts,
         };
         let store = TfzStore::new(&data, rom.clone());
         let mut env = SpecialistEnv::new(config.clone(), data, ZCore::power_on(rom), store, opts)

@@ -64,6 +64,7 @@ TEAM_ENV = store.TEAM_ENV
 CHECKPOINT_NAME = 'ckpt.pt'
 PROMOTED_NAME = 'promoted'
 LATE_NAME = 'late'          # late.<route>: the family's key on a route's steps from its own_models_until on (round 38)
+ROOM_NAME = 'room'          # room.<route>.<room>: a room slot's run, that room on every step of the route (2.0.3.0)
 ACT_NAME = 'act'
 VERSION_NAME = 'version'
 SNAPSHOTS_NAME = 'checkpoints'
@@ -462,23 +463,30 @@ def list_runs(specialist: str, root=None) -> list[str]:
 
 
 def promote(specialist: str, run_id: str, root=None, act: Optional[str] = None, route: Optional[str] = None,
-            late: bool = False) -> Path:
+            late: bool = False, room: Optional[str] = None) -> Path:
     """Marks run_id as the specialist's promoted model (``<models>/<specialist>/promoted`` holds the id; with ``route``,
     phase X, ``promoted.<route>``: that route's run, over ``promoted`` there; with ``late`` too, ``late.<route>``: the
-    run of the family's key on the route's steps from its ``own_models_until`` on, over ``promoted`` there, round 38);
-    ``act`` also sets how the run acts (``set_act_mode``)."""
+    run of the family's key on the route's steps from its ``own_models_until`` on, over ``promoted`` there, round 38;
+    with ``room`` too, ``room.<route>.<room>``: the run of that room alone on every step of the route, over the
+    family's other keys there, 2.0.3.0, ``room_policy``); ``act`` also sets how the run acts (``set_act_mode``)."""
     if route is not None and route not in native_routes():
         raise ValueError(f"unknown route {route!r} (routes.yaml has {native_routes()})")
     if late and (route is None or own_models_until(route) is None):
         raise ValueError(f"a late run plays a route's steps from its own_models_until on: route {route} has none "
                          "(without own_models_until a route's run is promoted.<route>, --route alone)")
+    if room is not None:
+        if route is None or late:
+            raise ValueError("a room slot's run names its route and no late part (--route ROUTE --room ROOM)")
+        room = store.parse_room(room)
+        check_room(specialist, route, room)
     ckpt = checkpoint_path(specialist, run_id, root)
     if not ckpt.is_file():
         raise FileNotFoundError(f"No checkpoint for {specialist}/{run_id}: {ckpt}")
     load_checkpoint(ckpt)
     if act is not None:
         set_act_mode(ckpt, act)
-    pointer = late_pointer(specialist, root, route) if late else promoted_pointer(specialist, root, route)
+    pointer = (room_pointer(specialist, root, route, room) if room is not None else
+               late_pointer(specialist, root, route) if late else promoted_pointer(specialist, root, route))
     tmp = pointer.with_name(f'.{pointer.name}.{os.getpid()}.tmp')
     tmp.write_text(run_id + '\n', encoding='utf-8')
     os.replace(tmp, pointer)
@@ -577,6 +585,18 @@ def late_promotions(specialist: str, root=None) -> dict[str, str]:
     return _route_pointers(specialist, root, LATE_NAME)
 
 
+def room_pointer(specialist: str, root, route: str, room: str) -> Path:
+    """The file naming the run of a room slot (2.0.3.0, ``room_policy``): ``room.<route>.<room>`` (``room`` in the
+    owner's notation, ``store.parse_room``), over the family's other pointers in that room on that route."""
+    return models_root(root) / specialist / f'{ROOM_NAME}.{route}.{room}'
+
+
+def room_promotions(specialist: str, root=None, route: Optional[str] = None) -> dict[str, str]:
+    """Room (``7x0d``) -> run of every ``room.<route>.<room>`` of the specialist on ``route`` (2.0.3.0); none
+    without a route."""
+    return {} if route is None else _route_pointers(specialist, root, f'{ROOM_NAME}.{route}')
+
+
 def _route_pointers(specialist: str, root, name: str) -> dict[str, str]:
     base = models_root(root) / specialist
     prefix = f'{name}.'
@@ -606,9 +626,67 @@ def route_policy(family: str, route: str) -> str:
 
 
 def split_policy(key: str) -> tuple[str, Optional[str]]:
-    """A policy key's family and, for a route part's key, its route."""
-    family, sep, route = key.partition(POLICY_ROUTE_SEP)
+    """A policy key's family and, for a route part's or a room slot's key, its route (``store.split_room``)."""
+    family, sep, route = store.split_room(key)[0].partition(POLICY_ROUTE_SEP)
     return family, (route if sep else None)
+
+
+# 2.0.3.0 (the owner, Dec 7): a room slot, one room of a family on one route played by a run of its own over the
+# family's other keys there, whichever order a team spec names them in (``zelda::game_map::room_policy``: the chain
+# picks the room's key before the step's).  Its key is the route part's with the room in the owner's notation
+# (``store.parse_room``): ``wallmaster@d3first[7x0d]``.
+def room_policy(family: str, route: str, room: str) -> str:
+    """The policy key of ``family``'s room slot for ``room`` (any notation ``store.parse_room`` reads) on ``route``:
+    ``wallmaster@d3first[7x0d]``."""
+    return f'{route_policy(family, route)}{store.ROOM_OPEN}{store.parse_room(room)}{store.ROOM_CLOSE}'
+
+
+def canonical_policy(key: str) -> str:
+    """A policy key as the engine names it: a room slot's room in the owner's notation (``wallmaster@d3first[7:0x0d]``
+    -> ``wallmaster@d3first[7x0d]``); any other key as it is."""
+    family, route = split_policy(key)
+    room = store.split_room(key)[1]
+    return key if room is None or route is None else room_policy(family, route, room)
+
+
+def room_steps(family: str, route: str, room: str) -> list[int]:
+    """The steps of ``route`` on which ``family`` plays ``room`` (a room slot's, ``store.parse_room``)."""
+    from ._native import route_steps  # pylint: disable=import-outside-toplevel
+    if route not in native_routes():
+        raise ValueError(f"unknown route {route!r} (routes.yaml has {native_routes()})")
+    tag = store.parse_room(room)
+    return [step['index'] for step in route_steps(route) if step['specialist'] == family and not step['in_cave']
+            and store.room_tag(step['level'], step['room']) == tag]
+
+
+def check_room(family: str, route: str, room: str):
+    """ValueError unless ``family`` plays ``room`` on ``route`` (2.0.3.0: a room slot of a room the family does not
+    play there would never play; missing is an error)."""
+    if not room_steps(family, route, room):
+        from ._native import route_steps  # pylint: disable=import-outside-toplevel
+        rooms = sorted({store.room_tag(s['level'], s['room']) for s in route_steps(route)
+                        if s['specialist'] == family and not s['in_cave']})
+        raise ValueError(f"{family} plays no room {store.parse_room(room)} on route {route} (its rooms there: "
+                         f"{', '.join(rooms) or 'none'}): a room slot names a room its family plays on its route")
+
+
+def room_keys(family: str, root=None, route: Optional[str] = None) -> list[str]:
+    """The room slots of ``family`` with a run on ``route`` (``room.<route>.<room>``), as policy keys."""
+    return [room_policy(family, route, room) for room in room_promotions(family, root, route)]
+
+
+def step_slot(step: dict, route: str, until: Optional[int], slots) -> str:
+    """The team slot (``store.slot_key``) that plays route step ``step`` (one of ``_native.route_steps(route)``) for a
+    team holding ``slots``, as ``policy_run`` resolves the step's key: its room slot, else its part (``family@route``
+    before ``until``, the route's ``own_models_until``, ``family@route:late`` from it on; on a route without one
+    ``family@route`` on every step), else the bare family."""
+    family = step['specialist']
+    if not step['in_cave']:
+        room = room_policy(family, route, store.room_tag(step['level'], step['room']))
+        if room in slots:
+            return room
+    part = route_policy(family, route) + (store.SLOT_LATE if until is not None and step['index'] >= until else '')
+    return part if part in slots else family
 
 
 def own_models_until(route: Optional[str]) -> Optional[int]:
@@ -620,12 +698,19 @@ def own_models_until(route: Optional[str]) -> Optional[int]:
 
 
 def policy_run(key: str, root=None, route: Optional[str] = None) -> str:
-    """The run that plays policy ``key`` on ``route``: for ``family@R`` the family's ``promoted.<R>`` (a family with
-    only a ``late.<R>``: its ``promoted``, which the late run does not replace before the cutoff); for a family on a
-    route with ``own_models_until`` (its own runs play only before that step) its ``late.<route>`` (round 38: the
-    route's later steps only) else its ``promoted``; on any other route ``promoted_run(family, root, route)``
-    (``promoted.<route>`` over ``promoted``).  FileNotFoundError without one."""
+    """The run that plays policy ``key`` on ``route``: for a room slot ``family@R[ROOM]`` its ``room.<R>.<ROOM>``
+    (2.0.3.0); for ``family@R`` the family's ``promoted.<R>`` (a family with only a ``late.<R>``: its ``promoted``,
+    which the late run does not replace before the cutoff); for a family on a route with ``own_models_until`` (its own
+    runs play only before that step) its ``late.<route>`` (round 38: the route's later steps only) else its
+    ``promoted``; on any other route ``promoted_run(family, root, route)`` (``promoted.<route>`` over ``promoted``).
+    FileNotFoundError without one."""
     family, part = split_policy(key)
+    room = store.split_room(key)[1]
+    if room is not None:
+        pointer = room_pointer(family, root, part, store.parse_room(room))
+        if pointer.is_file():
+            return pointer.read_text(encoding='utf-8').strip()
+        raise FileNotFoundError(f"No run of '{family}' for room {room} on route {part} ({pointer})")
     if part is not None:
         pointer = promoted_pointer(family, root, part)
         if pointer.is_file():
@@ -673,6 +758,9 @@ def main(argv=None):
     promote_parser.add_argument('--late', action='store_true',
                                 help="with --route on a route with own_models_until: the run of the family's key on "
                                      "the route's steps from that one on (late.<route>, over promoted there)")
+    promote_parser.add_argument('--room', default=None,
+                                help="with --route: the run of this room alone (7x0d or 7:0x0d) on every step of the "
+                                     "route (room.<route>.<room>, over the family's other runs there)")
     args = parser.parse_args(argv)
 
     if args.command == 'list':
@@ -682,6 +770,8 @@ def main(argv=None):
             current = None
         routes = route_promotions(args.specialist, args.models_dir)
         late = late_promotions(args.specialist, args.models_dir)
+        rooms = {f'{route}[{room}]': run for route in native_routes()
+                 for room, run in room_promotions(args.specialist, args.models_dir, route).items()}
         for run_id in list_runs(args.specialist, args.models_dir):
             path = checkpoint_path(args.specialist, run_id, args.models_dir)
             ckpt = _torch_load(path)
@@ -689,12 +779,14 @@ def main(argv=None):
             success = ckpt.get('metrics', {}).get('success_rate')
             only = [route for route, run in routes.items() if run == run_id]
             later = [route for route, run in late.items() if run == run_id]
+            room = [where for where, run in rooms.items() if run == run_id]
             print(f"{mark} {run_id}  iterations={ckpt.get('iterations')} steps={ckpt.get('steps')} "
                   f"success_rate={success} act={act_mode(path)}"
                   + (f" promoted on {','.join(only)}" if only else '')
-                  + (f" late on {','.join(later)}" if later else ''))
+                  + (f" late on {','.join(later)}" if later else '')
+                  + (f" room slot on {','.join(room)}" if room else ''))
     else:
-        print(promote(args.specialist, args.run_id, args.models_dir, args.act, args.route, args.late))
+        print(promote(args.specialist, args.run_id, args.models_dir, args.act, args.route, args.late, args.room))
 
 
 if __name__ == '__main__':

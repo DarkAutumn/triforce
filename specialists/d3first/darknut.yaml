@@ -6,13 +6,14 @@
 # Round 39 (the owner, Nov 22: "3:0x5b with a full bag walks between the wall and the bombs"; round38.md "The owner's
 # three causes"): the run was trained before 2.0.0.6's bomb rules, when 0x5b's last pass took the room's bombs at any
 # count. Its continuation trains 0x5b under today's order (a full bag: the wall, then the room's bombs, then out) with
-# full-bag starts: `room_bombs` gives half of 0x5b's resets 8 bombs, and `room_kills` banks 2 or 3 of its 3 Darknuts
-# in half the staged resets (one Darknut left, or the room's bombs already lying when Link comes in).
+# full-bag starts: `room_bombs` gives half of 0x5b's resets 8 bombs.
 # Round 40 (the fresh generation's Dungeon 3, decisions 2026-11-23): the room keys name the pass. 0x5b's first pass
 # (from S, a crossing with one Darknut for its drop) starts full, with the drop cycle at 0 or 1, half each
 # (`room_kill_cycle`: at 0 the first Darknut's death drops bombs 41% of the time, at 1 none: kill one or cross); its
-# last pass (from W) keeps round 39's full-bag starts and banks 1-3 kills (1: the Darknut the first pass killed).
-# 0x59 from N holds exactly 4 or 8 bombs (`room_bomb_counts`: 0x4a's four, and the first Darknut's four or not).
+# last pass (from W) keeps round 39's full-bag starts. 0x59 from N holds exactly 4 or 8 bombs (`room_bomb_counts`:
+# 0x4a's four, and the first Darknut's four or not).
+# 2.0.3.0 (the owner, Dec 3): no staged kills. Until then half the resets into 0x5b from W, the Olive Garden, 5:0x64,
+# 8:0x5e and 8:0x3e banked kills (`room_kills`); what was staged and why is in `_staged_kills_off.yaml`.
 extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
 name: darknut
 rooms:
@@ -54,31 +55,6 @@ obs:
   objective: true
   target: true
 ram_randomization:
-  hp:
-  - 0.15
-  - max
-  full_hp: 0.5
-  bombs:
-  - 0
-  - 8
-  bombs_share: 0.5
-  room_kills:
-    (3, 0x5b, W):
-    - 1
-    - 3
-    (5, 0x05):
-    - 1
-    - 5
-    (5, 0x64):
-    - 1
-    - 5
-    (8, 0x5e):
-    - 1
-    - 4
-    (8, 0x3e):
-    - 1
-    - 5
-  room_kills_share: 0.5
   room_bombs:
     (3, 0x5b, W):
     - 8
@@ -92,6 +68,14 @@ ram_randomization:
     (3, 0x5b, S):
     - 0
     - 1
+  reasons:
+    room_bombs: 'Round 39 (the owner, Nov 22: "3:0x5b with a full bag walks between the wall and the bombs"): 0x5b''s
+      last pass trains today''s order with a full bag (the wall, then the room''s bombs, then out), so half its resets
+      hold 8 bombs.'
+    room_bombs_share: 'Round 39: half of 0x5b''s last-pass resets hold the full bag, the rest the family''s draw.'
+    room_bomb_counts: 'Round 40 (the owner, Nov 23: "when we transition from 0x49 -> 0x59 we should literally train
+      with 4 or 8 bombs in 0x59 because those are the exact states we will have"): 0x4a''s four, and the first
+      Darknut''s four or not.'
 items:
   bombs: free
   bomb_catch: 2                           # round 40 (Darknut40's mask): a weapon BOMB only where it would hurt 2+ (lifted where one bomb is right)
@@ -141,7 +125,7 @@ notes: 'Darknut rooms (Nov 9): shielded in front, hit only from the side or back
   block: the stairs appear top right; bombs free down to 0), back up out E. 0x06 (no monsters): out of the tunnel W, back
   E to its stairs (push the W block N). 0x37 (3 Red Darknuts, dark) S to N at X $70 over the water by the ladder, swinging
   at a Darknut that comes from the side (its compass skipped). Dungeon 8 (round 28, route `d8`; docs/routes/d8.md §15, d8-walks.md
-  §2-3; states `8_5es`, `8_4es`, `8_3es`, `8_3fw`; half the resets into 0x5e and 0x3e bank 1-4 and 1-5 kills, `room_kills`).
+  §2-3; states `8_5es`, `8_4es`, `8_3es`, `8_3fw`; until 2.0.3.0 half the resets into 0x5e and 0x3e banked 1-4 and 1-5 kills).
   Fought: 0x5e (five Blue Darknuts on an open floor, four corner statues that shoot from the first frame: all dead for the
   key at the centre and the N shutter; its E key door is masked) and 0x3e (six, two statues on the door row: all dead for
   the E shutter, reached round the statue by row Y $9D). Crossed: 0x4e (two Bubbles, a Blue and two Red Darknuts, three

@@ -54,6 +54,17 @@ from .metrics import EpisodeTracker, RolloutMetrics
 from .lab.auxiliary import aux_loss, held_out
 from .plr import PrioritizedReplay
 from .rollout_buffer import RolloutBuffer
+from ._native import PBRS_GAMMA
+
+
+def check_discount(gamma: float):
+    """The trainer's discount is the walking potential's (2.0.3.0, fix 7: its terms telescope only under it;
+    FableReward82: no caller overrides it today, and one that did would desynchronise silently): refused otherwise.
+    Called where a training builds its collector over the real env."""
+    if gamma != PBRS_GAMMA:
+        raise ValueError(f"gamma {gamma}: the env's walking potential discounts by {PBRS_GAMMA} "
+                         f"(env::critic::PBRS_GAMMA); the two must be one number")
+
 
 DEMO_DEVICE_BYTES = 4 << 30    # demonstration rows above this many bytes stay in host memory (PPO._demo_rows)
 # A measurement (Perf56, docs/performance.md "Where a lab training's time goes"): ``TRIFORCE_PPO_SYNC=1`` starts each
