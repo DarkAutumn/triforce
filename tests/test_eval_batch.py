@@ -233,13 +233,13 @@ def test_chains_tag_is_the_eighteen_segments_then_the_report(tmp_path):
     entries = eval_batch.chains_entries('r71', options, act='sample', runs=120, segments=eval_batch.SEGMENTS,
                                         chains_dir=tmp_path, chain_args=['--first-seed', '0'], report=True,
                                         only_report=False, route='d2first')
-    assert [e.name for e in entries] == ['full', 'd2', 'post-d2', 'd1', 'post-d1', 'd3', 'post-d3', 'd4', 'post-d4',
-                                         'd5', 'post-d5', 'd7', 'post-d7', 'd6', 'post-d6', 'd8', 'post-d8', 'd9',
-                                         'report']
-    full, d2 = entries[0], entries[1]
-    assert full.output == tmp_path / 'r71-full.jsonl' and full.log == tmp_path / 'r71-full.log'
-    assert '--from' not in full.commands[0] and d2.commands[0][d2.commands[0].index('--from') + 1] == '2_7ds_0'
-    assert d2.fields['target'] == '0:0x3c' and full.fields['target'] is None and entries[17].fields['target'] is None
+    assert [e.name for e in entries] == ['game-start', 'd2', 'post-d2', 'd1', 'post-d1', 'd3', 'post-d3', 'd4',
+                                         'post-d4', 'd5', 'post-d5', 'd7', 'post-d7', 'd6', 'post-d6', 'd8', 'post-d8',
+                                         'd9', 'report']
+    game, d2 = entries[0], entries[1]
+    assert game.output == tmp_path / 'r71-game-start.jsonl' and game.log == tmp_path / 'r71-game-start.log'
+    assert '--from' not in game.commands[0] and d2.commands[0][d2.commands[0].index('--from') + 1] == '2_7ds_0'
+    assert d2.fields['target'] == '0:0x3c' and game.fields['target'] is None and entries[17].fields['target'] is None
     assert [e.fields['target'] for e in entries[7:9]] == ['0:0x45', '5:0x76']      # round 24: the leg, Dungeon 5
     # Round 26: Dungeon 5 arrives out on 0x0b with its triforce (0x0b after 5:0x14), the leg at Dungeon 7's entrance.
     assert [e.fields['target'] for e in entries[9:11]] == ['5:0x14,0:0x0b', '7:0x79']
@@ -257,12 +257,12 @@ def test_chains_tag_is_the_eighteen_segments_then_the_report(tmp_path):
     only = eval_batch.chains_entries('r71', options, act='sample', runs=1, segments='d2:2_7ds_0',
                                      chains_dir=tmp_path, chain_args=[], report=False, only_report=True)
     assert [e.name for e in only] == ['report']
-    _chain_output(tmp_path / 'r71-full.jsonl', ['success'])
-    yardstick, room_stats = eval_batch.report_commands('r71', ['full', 'd2'], tmp_path, None,
+    _chain_output(tmp_path / 'r71-game-start.jsonl', ['success'])
+    yardstick, room_stats = eval_batch.report_commands('r71', ['game-start', 'd2'], tmp_path, None,
                                                        eval_batch.route_segments('d2first'))
     chains = [yardstick[i + 1] for i, arg in enumerate(yardstick) if arg == '--chain']
-    assert chains[0] == f"full={tmp_path / 'r71-full.jsonl'}"          # d2 has no output yet: left out
-    assert chains[-1].startswith('full→d9=') and chains[-1].endswith(
+    assert chains[0] == f"game-start={tmp_path / 'r71-game-start.jsonl'}"          # d2 has no output yet: left out
+    assert chains[-1].startswith('game-start→d9=') and chains[-1].endswith(
         '@2:0x7d,0:0x3c,1:0x73,step:64,3:0x7c,0:0x74,4:0x71,0:0x45,5:0x76,5:0x14,0:0x0b,7:0x79,7:0x2b,0:0x42,6:0x79,'
         '6:0x0c,0:0x22,8:0x7e,8:0x2c,0:0x6d,9:0x76')
     assert room_stats[-4:] == ['room-stats', 'r71', '--chains-dir', str(tmp_path)]
@@ -296,12 +296,12 @@ def test_segments_are_keyed_by_route(tmp_path, monkeypatch):
     with pytest.raises(eval_batch.BatchError, match='no segment table'):
         eval_batch.chains_entries('x', options, act='model', runs=10, segments=None, chains_dir=tmp_path,
                                   chain_args=[], report=False, only_report=False, route='clips-gauntlet')
-    table = eval_batch.RouteSegments('full:start d2:2_7ds_0', {'d2': '0:0x77'}, ())
+    table = eval_batch.RouteSegments('game-start:start d2:2_7ds_0', {'d2': '0:0x77'}, ())
     monkeypatch.setitem(eval_batch.ROUTE_SEGMENTS, 'clips-gauntlet', table)
     entries = eval_batch.chains_entries('x', options, act='model', runs=10, segments=None, chains_dir=tmp_path,
                                         chain_args=[], report=False, only_report=False, route='clips-gauntlet')
     assert [(e.name, e.fields['target'], e.fields['route']) for e in entries] == [
-        ('full', None, 'clips-gauntlet'), ('d2', '0:0x77', 'clips-gauntlet')]
+        ('game-start', None, 'clips-gauntlet'), ('d2', '0:0x77', 'clips-gauntlet')]
 
 
 def test_room_stats_cuts_the_last_legs_at_the_dungeon_exits():

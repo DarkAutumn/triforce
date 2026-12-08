@@ -230,7 +230,7 @@ void Link_Unhalt(void);
 void Cave_Init_SetUpTextAndWares(void);  /* clobbers X */
 /* asm:Person_SetUpWithFires  bank 1 $86A3. Places a cave or dungeon person with a standing fire on each
  * side, and halts Link. */
-void Person_SetUpWithFires(u8 a_in /*A*/, u8 person_index /*X*/, u8 y_in /*Y*/);
+void Person_SetUpWithFires(u8 x /*A*/, u8 person_index /*X*/, u8 y /*Y*/);
 
 #define Person_TextAddrs (&MEM[0x8000])  /* asm:Person_TextAddrs  bank 1 $8000; TABLE: address of each person text string in Person_Text; index = text selector (even, 2 bytes per */
 #define Person_Text (&MEM[0x804C])  /* asm:Person_Text  bank 1 $804C; DATA: the text strings of all cave and dungeon persons (1366 bytes). Each byte: bits 0-5 = character */
@@ -490,7 +490,7 @@ void Unused_ReplaceGanonBluePaletteRow_Bank1(void);  /* clobbers X */
 void Ganon_AppendAshesPaletteRow_Bank1(void);  /* clobbers X */
 /* asm:Unused_DrawAshes_Bank1  bank 1 $A200. Never referenced: draws the pile of ashes (frame image $0B) at
  * object slot X's position. */
-void Unused_DrawAshes_Bank1(u8 x_in /*X*/);  /* clobbers X */
+void Unused_DrawAshes_Bank1(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Unused_ActivateRoomItem_Bank1  bank 1 $A208. Never referenced: makes the room item appear (state 0)
  * unless it was already taken. */
 void Unused_ActivateRoomItem_Bank1(void);
@@ -509,22 +509,22 @@ u8   Spawn_CheckTouchedArmosOrGravestone(void);  /* returns X */
 /* ---- bank1/trap-rupee-stash ---- */
 /* asm:RupeeStash_Init_Full  bank 1 $A2E2. Turns the rupee stash object (type $35) into ten rupee objects in
  * object slots $0A-$01. */
-void RupeeStash_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Init_Full(u8 stash_index /*X*/);  /* clobbers X */
 /* asm:Obj_InitSimpleObject  bank 1 $A2FE. Gives object slot X a type and attributes and marks it as already
  * initialized. */
 void Obj_InitSimpleObject(u8 obj_index /*X*/);
 /* asm:Trap_Init_Full  bank 1 $A31A. Turns the trap generator (type $49 or $4A) into six or four traps of
  * type $49 at fixed spots. */
-void Trap_Init_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Init_Full(u8 generator_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update_Full  bank 1 $A34A. Updates one blade trap: waits for Link to line up, charges to the
  * room's middle, creeps back. */
-void Trap_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void Trap_Update_Full(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:Trap_DrawAndCheckCollisions  bank 1 $A3EB. Shared tail of Trap_Update_Full: tests the collision with
  * Link and draws the trap. */
-void Trap_DrawAndCheckCollisions(u8 x_in /*X*/);  /* clobbers X */
+void Trap_DrawAndCheckCollisions(u8 trap_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update_Full  bank 1 $A3EE. Updates one rupee of the rupee stash: Link takes it by touching
  * it, otherwise it is drawn. */
-void RupeeStash_Update_Full(u8 x_in /*X*/);  /* clobbers X */
+void RupeeStash_Update_Full(u8 rupee_index /*X*/);
 
 #define RupeeStash_RupeeXs (&MEM[0xA2CE])  /* asm:RupeeStash_RupeeXs  bank 1 $A2CE; TABLE: X of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjX */
 #define RupeeStash_RupeeYs (&MEM[0xA2D8])  /* asm:RupeeStash_RupeeYs  bank 1 $A2D8; TABLE: Y of each rupee of the rupee stash; index = object slot - 1 (slots $01-$0A); value = ObjY */
@@ -2480,14 +2480,14 @@ void Gleeok_WriteBodySprites(void);  /* clobbers X */
 #define Gleeok_BodyTileOffsets (&MEM[0xA81B])  /* asm:Gleeok_BodyTileOffsets  bank 4 $A81B; TABLE: offset of a frame's six tiles from Gleeok_BodyTiles0; index = GleeokBodyAnimationFrame 0-3; */
 
 /* ---- bank4/zelda-lanmola-inits ---- */
-/* asm:Zelda_Init  bank 4 $A8CA. Places Zelda in object slot 1 and four guard fires in slots 2-5. */
+/* asm:Zelda_Init  bank 4 $A8CA. Places Zelda in object slot 1 and the fire prison's four fires in slots 2-5. */
 void Zelda_Init(void);  /* clobbers X */
 /* asm:Lanmola_Init  bank 4 $A8E4. Makes the ten Lanmola segments (two worms of five) in object slots
  * $01-$0A. */
 void Lanmola_Init(void);
 
-#define Zelda_RoomObjXs (&MEM[0xA8C0])  /* asm:Zelda_RoomObjXs  bank 4 $A8C0; TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard */
-#define Zelda_RoomObjYs (&MEM[0xA8C5])  /* asm:Zelda_RoomObjYs  bank 4 $A8C5; TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = guard */
+#define Zelda_RoomObjXs (&MEM[0xA8C0])  /* asm:Zelda_RoomObjXs  bank 4 $A8C0; TABLE: start X of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison */
+#define Zelda_RoomObjYs (&MEM[0xA8C5])  /* asm:Zelda_RoomObjYs  bank 4 $A8C5; TABLE: start Y of the objects in Zelda's room; index = object slot - 1 (0 = Zelda, 1-4 = prison */
 
 /* ---- bank4/patra-ganon-inits ---- */
 /* asm:Patra_Init  bank 4 $A92E. Sets up Patra and turns object slots $02-$09 into its eight children. */
@@ -2504,15 +2504,15 @@ void Zelda_Update_Return(void);
 /* asm:Zelda_State1WaitForEnding  bank 4 $A9B8. Zelda state 1: draws Link once, then switches the game to
  * mode $13. The code reads Zelda's timer after */
 void Zelda_State1WaitForEnding(u8 zelda_index /*X*/);  /* clobbers X */
-/* asm:GuardFire_Update  bank 4 $A9D8. Animates a guard fire and checks it against Link and his weapons; a
+/* asm:FirePrison_Update  bank 4 $A9D8. Animates a prison fire and checks it against Link and his weapons; a
  * killed fire becomes type $5D. */
-void GuardFire_Update(u8 fire_index /*X*/);  /* clobbers X */
+void FirePrison_Update(u8 fire_index /*X*/);  /* clobbers X */
 /* asm:DeadDummy_SetObjType  bank 4 $A9E5. Changes the object in slot X to type $5D (dead dummy); its dying
  * metastate carries on. */
 void DeadDummy_SetObjType(u8 obj_index /*X*/);
-/* asm:GuardFire_Update_Return  bank 4 $A9EA. Shared return of GuardFire_Update (also used by
+/* asm:FirePrison_Update_Return  bank 4 $A9EA. Shared return of FirePrison_Update (also used by
  * Lanmola_Update). */
-void GuardFire_Update_Return(void);
+void FirePrison_Update_Return(void);
 
 /* ---- bank4/lanmola ---- */
 /* asm:Lanmola_Update  bank 4 $A9EB. Updates one Lanmola segment: moves it, draws it, takes weapon hits and
@@ -2826,7 +2826,7 @@ void Submenu_Update_Return(void);
 void Submenu_CueAttrs1(void);
 /* asm:Submenu_SelectTransferBufAndIncState  bank 5 $8059. Sets TileBufSelector = A (a static transfer buffer
  * for this frame) and advances SubmenuState. */
-void Submenu_SelectTransferBufAndIncState(u8 a_in /*A*/);
+void Submenu_SelectTransferBufAndIncState(u8 selector /*A*/);
 /* asm:Submenu_CueAttrs2  bank 5 $805E. Submenu set-up state: cues the second set of submenu name table
  * attributes for NT 2. */
 void Submenu_CueAttrs2(void);
@@ -2852,7 +2852,7 @@ void Submenu_UpdateActive(void);  /* clobbers X */
 void Submenu_ScrollUp(void);  /* clobbers X */
 /* asm:Submenu_MovePositionMarkers  bank 5 $8130. Moves the status bar position markers (Link's, and the
  * Triforce's in UW) vertically by A pixels. */
-void Submenu_MovePositionMarkers(u8 a_in /*A*/);  /* clobbers X */
+void Submenu_MovePositionMarkers(u8 step /*A*/);  /* clobbers X */
 /* asm:Submenu_Return  bank 5 $8151. Shared exit of the submenu routines above. */
 void Submenu_Return(void);
 /* asm:Submenu_BuildTriforceOW  bank 5 $819A. OW state 1: rebuilds the Triforce tiles in the Triforce row
@@ -3735,7 +3735,7 @@ void Submenu_WriteBlankRowTransferRecord(u8 submenu_row /*Y*/);
 void Submenu_CueTransferRowOW(void);
 /* asm:Submenu_SelectTransferBufAndDecScrollProgress  bank 5 $B291. Cues static transfer buffer A
  * (TileBufSelector) and counts SubmenuScrollProgress down. */
-void Submenu_SelectTransferBufAndDecScrollProgress(u8 a_in /*A*/);
+void Submenu_SelectTransferBufAndDecScrollProgress(u8 selector /*A*/);
 /* asm:Submenu_CueTransferRowOW_Return  bank 5 $B295. Shared exit of Submenu_CueTransferRowOW. */
 void Submenu_CueTransferRowOW_Return(void);
 
@@ -3822,7 +3822,7 @@ u8   Inv_HasCompass(void);  /* clobbers X */
 u8   Inv_HasMap(void);  /* clobbers X */
 /* asm:Submenu_WriteScanningMapRoomMark  bank 5 $B608. Writes the map sheet tile for room SubmenuScanRoomId
  * into the row being built. */
-u8   Submenu_WriteScanningMapRoomMark(u8 y_in /*Y*/);  /* returns Y; clobbers X */
+u8   Submenu_WriteScanningMapRoomMark(u8 column /*Y*/);  /* returns Y; clobbers X */
 
 #define Submenu_MapRowMasks (&MEM[0xB577])  /* asm:Submenu_MapRowMasks  bank 5 $B577; TABLE: bit of LevelInfo_SubmenuMapMask for a map row; index = map row 0 (top) to 7; value = $80 >> row. */
 
@@ -3849,33 +3849,33 @@ void Submenu_DrawItems(void);  /* clobbers X */
 void Submenu_UpdateSelection(void);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot  bank 5 $B7C8. Sets SelectedItemSlot to the first occupied selectable
  * item slot, searching from Y in direction A. */
-void Inv_FindAndSelectOccupiedSlot(u8 search_direction /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot(u8 search_dir /*A*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Loop  bank 5 $B7CC. Loop of Inv_FindAndSelectOccupiedSlot: step Y to the
  * next slot and test it. */
-void Inv_FindAndSelectOccupiedSlot_Loop(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_Loop(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Next  bank 5 $B7E0. Loop tail of Inv_FindAndSelectOccupiedSlot: count
  * the try; falls through to select slot 0 when out. */
-void Inv_FindAndSelectOccupiedSlot_Next(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_Next(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow  bank 5 $B7E5. An occupied slot Y was found: an arrow
  * (slot 2) is rejected unless the bow is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow(u8 x_in /*X*/, u8 y_in /*Y*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow(u8 tries /*X*/, u8 slot /*Y*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_Store  bank 5 $B7EE. Stores Y as the selected item slot. */
-void Inv_FindAndSelectOccupiedSlot_Store(u8 y_in /*Y*/);
+void Inv_FindAndSelectOccupiedSlot_Store(u8 slot /*Y*/);
 /* asm:Inv_FindAndSelectOccupiedSlot_Return  bank 5 $B7F1. Shared return of Submenu_UpdateSelection and
  * Inv_FindAndSelectOccupiedSlot. */
 void Inv_FindAndSelectOccupiedSlot_Return(void);
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckBoomerangs  bank 5 $B7F2. Slot 0 of the search: counts as occupied
  * if the magic ($1E) or wooden ($1D) boomerang is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckBoomerangs(u8 x_in /*X*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckBoomerangs(u8 tries /*X*/);  /* clobbers X */
 /* asm:Inv_FindAndSelectOccupiedSlot_CheckLetter  bank 5 $B808. Potion slot (7) is empty in the search:
  * select the letter slot ($F) if the letter is held. */
-void Inv_FindAndSelectOccupiedSlot_CheckLetter(u8 x_in /*X*/);  /* clobbers X */
+void Inv_FindAndSelectOccupiedSlot_CheckLetter(u8 tries /*X*/);  /* clobbers X */
 /* asm:Item_DrawInInventoryWithX  bank 5 $B81C. Draws the item of item slot X at ([00], [01]) (copies X to Y,
  * then Item_DrawInInventory). */
-void Item_DrawInInventoryWithX(u8 item_index /*X*/);  /* clobbers X */
+void Item_DrawInInventoryWithX(u8 item_slot /*X*/);  /* clobbers X */
 /* asm:Inv_StepItemSlotInSearchDir  bank 5 $B821. Steps the item slot in Y one place around the ring 0-8 in
  * the direction held in SubmenuSearchDir. */
-u8   Inv_StepItemSlotInSearchDir(u8 y_in /*Y*/);  /* returns Y */
+u8   Inv_StepItemSlotInSearchDir(u8 slot /*Y*/);  /* returns Y */
 
 #define Submenu_ItemXs (&MEM[0xB697])  /* asm:Submenu_ItemXs  bank 5 $B697; TABLE: sprite X of each item in the submenu; index = item slot $00-$0F; value = X (pixels). */
 #define Submenu_CursorXs (&MEM[0xB71D])  /* asm:Submenu_CursorXs  bank 5 $B71D; TABLE: sprite X of the selection cursor's left half; index = selectable item slot 0-8; value = X */
@@ -4653,7 +4653,7 @@ void Whirlwind_Update(u8 obj_index /*X*/);  /* clobbers X */
 void RupeeStash_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:RupeeStash_Update  bank 7 $FE50. Rupee stash ($35) update: switches to bank 1 and jumps to
  * RupeeStash_Update_Full. */
-void RupeeStash_Update(u8 obj_index /*X*/);  /* clobbers X */
+void RupeeStash_Update(u8 obj_index /*X*/);
 /* asm:Trap_Init  bank 7 $FE58. Trap ($49, $4A) init: switches to bank 1 and jumps to Trap_Init_Full. */
 void Trap_Init(u8 obj_index /*X*/);  /* clobbers X */
 /* asm:Trap_Update  bank 7 $FE60. Trap ($49, $4A) update: switches to bank 1 and jumps to Trap_Update_Full. */

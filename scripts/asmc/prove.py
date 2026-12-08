@@ -337,7 +337,10 @@ def write_wraps(out, labels, translated, domains=()):
       bank in MEM (bank_enter, harness.h): Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR
       Doorway_CheckLink`, and Doorway_CheckLink reads its bank-5 tables. On return MEM has the bank the routine
       leaves selected (protos.py's exit bank: Link_EndMoveAndDraw_ReturnToBank1 ends `LDA #$01 / JMP
-      Mmc1_SwitchBank`, and its bank-1 caller then reads its own tables), else the caller's again.
+      Mmc1_SwitchBank`, and its bank-1 caller then reads its own tables), else the caller's again. The game
+      reaching the routine with another bank mapped (no switch before it) runs that bank's bytes: outside for a
+      swept or forced case (Damage_HandleWeaponHit's swept ObjType calling Gohma_HandleWeaponCollision), a
+      failure for a played one.
     - Its domain (its accepted.tsv rows) at its entry (callee_domain, harness.h): a swept or forced case that
       enters it outside is outside the caller's domain too (Mode5Play_Update's swept Vire ObjState $80); a played
       one fails. Checked when every register the rows name is an input the prototype hands it.
@@ -374,7 +377,8 @@ def write_wraps(out, labels, translated, domains=()):
                      f"        callee_domain(\"{name}\", {' && '.join(f'({c})' for c in conds)});\n    }}\n")
         call = f"__real_{name}({', '.join(args)})"
         if banked:
-            enter = f"    bank_enter({bank});\n" if leave is not None else f"    int saved = bank_enter({bank});\n"
+            enter = (f"    bank_enter(\"{name}\", {bank});\n" if leave is not None
+                     else f"    int saved = bank_enter(\"{name}\", {bank});\n")
             after = f"bank_leave({'saved' if leave is None else leave});"
         else:
             enter, after = "", f"bank_leave({leave});" if leave is not None else ""

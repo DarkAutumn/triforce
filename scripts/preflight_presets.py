@@ -9,10 +9,13 @@ import glob
 import os
 from pathlib import Path
 
+from triforce.eval_batch import GAME_START, chain_file
+
 STORE = Path(os.path.expanduser('~/triforce-shared'))
 RUNS = STORE / 'runs'
 ROUTE = 'd3first'
-SCOPES = 'd1 d2 d3 d4 d5 d6 d7 d8 d9 full post-d1 post-d2 post-d3 post-d4 post-d5 post-d6 post-d7 post-d8 route'.split()
+SCOPES = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', GAME_START,
+          *'post-d1 post-d2 post-d3 post-d4 post-d5 post-d6 post-d7 post-d8 route'.split()]
 
 # The checkpoints each version's stage 2 copied (Stage52's `target/s52/team.sh` TEACHERS for 2.0.1.0; round41.md
 # "The fourteen ships" for 2.0.2.0). A `-itNNNNNN` run is a numbered checkpoint made a store run: its task is its
@@ -43,7 +46,7 @@ def preset_chains(version: str) -> list:
     jobs, tag = CHAINS[version]
     found, missing = [], []
     for scope in SCOPES:
-        hits = [STORE / 'jobs' / job / 'chain' / f'{tag}-{scope}.jsonl' for job in jobs]
+        hits = [chain_file(STORE / 'jobs' / job / 'chain', tag, scope) for job in jobs]   # these name it `full`
         hits = [h for h in hits if h.is_file()]
         if len(hits) == 1:
             found.append(str(hits[0]))

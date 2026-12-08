@@ -263,8 +263,8 @@ def test_d3first_segments_and_scopes_start_and_cut_at_its_steps():
     segments = [item.split(':') for item in table.segments.split()]
     starts = [room_stats.state_step(plan, start) for _, start in segments]
     assert starts == sorted(starts) and [name for name, _ in segments] == [
-        'full', 'd3', 'post-d3', 'd4', 'post-d4', 'd1', 'post-d1', 'd2', 'post-d2', 'd5', 'post-d5', 'd7', 'post-d7',
-        'd6', 'post-d6', 'd8', 'post-d8', 'd9']
+        'game-start', 'd3', 'post-d3', 'd4', 'post-d4', 'd1', 'post-d1', 'd2', 'post-d2', 'd5', 'post-d5', 'd7',
+        'post-d7', 'd6', 'post-d6', 'd8', 'post-d8', 'd9']
     for (name, _), (_, following) in zip(segments[1:], segments[2:]):
         step = plan[room_stats.state_step(plan, following)]
         assert table.targets[name].split(',')[-1] == f"{step['level']}:0x{step['room']:02x}", name

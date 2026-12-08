@@ -166,7 +166,7 @@ def main(argv=None) -> int:
     except (RuntimeError, ValueError) as error:
         parser.error(str(error))
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    window = Window(grid, cols, rows, args.scale, sound=args.sound, heard=heard or 0, mix=mix)
+    window = Window(grid, cols, rows, args.scale, sound=args.sound, heard=heard or 0, mix=mix, batch_ms=0)
     window.show()       # offscreen: lays the cells out
     app.processEvents()
     size = window.centralWidget().size()

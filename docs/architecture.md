@@ -2846,7 +2846,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   the run in every member family's `family@route` and `family@route:late` slot, the bare `d2first` slots kept) on
   every scope of the route's room statistics (below) in which a family of the group plays a step
   (`judge.teacher_plan`), each dungeon both ways: from the previous triforce (`to-dN`: the file of the segment after
-  the previous dungeon, `full` for the first) and from its entrance (`dN`), each chain stopped at the dungeon's exit
+  the previous dungeon, `game-start` for the first) and from its entrance (`dN`), each chain stopped at the dungeon's exit
   (`--stop-at step:N`; Dungeon 9 runs to the end), written as `<chains-dir>/<NAME>-<file>.jsonl` and filed by the
   job, then the yardstick report, `room-stats NAME` and `triforce judge compare NAME`. `--plan` prints the scopes,
   the team spec and every command and runs nothing; `--dungeons d4,d5` judges only those dungeons' scopes;
@@ -2889,9 +2889,11 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
 - `triforce room-stats TAG [--noclips [TAG2]] [--chains-dir DIR] [--output FILE] [--route NAME]` (`room_stats.py`)
   writes `<chains-dir>/<TAG>-room-stats.json` (default `target/r56-chains`, beside the chain files it reads;
   `scripts/experiments/r56_chains.sh report` writes it after the yardstick): per-room statistics in every **scope**
-  (`room_stats.SCOPES`), one entry per room (`L:0xRR[:cave]`) with the same fields everywhere. `full`: the
-  `<TAG>-full` runs (game start to the D4 triforce); `death_rate` = runs that died in the room / runs started.
-  Segments, the route cut at the dungeon exits: `to-d2` (start → out of Dungeon 2, 0:0x3c; `<TAG>-full`), `to-d1`
+  (`room_stats.SCOPES`), one entry per room (`L:0xRR[:cave]`) with the same fields everywhere. `game-start`: the
+  `<TAG>-game-start` runs (game start to the end; outputs from before Dec 2026 name the scope, the segment and the
+  file `full`, and `eval_batch.scope_name` / `chain_file` read them as `game-start`); `death_rate` = runs that died in
+  the room / runs started.
+  Segments, the route cut at the dungeon exits: `to-d2` (start → out of Dungeon 2, 0:0x3c; `<TAG>-game-start`), `to-d1`
   (0:0x3c → out of Dungeon 1, 0:0x37; `post-d2`), `to-d3` (0:0x37 → out of Dungeon 3, 0:0x74; `post-d1`), `to-d4`
   (0:0x74 → the triforce; `post-d3`): each file's runs up to their first entry into the next segment's start step
   (the chain files play on to the route's end), `death_rate` per run started on the segment. `d2`..`d4`: the
@@ -2913,7 +2915,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   format-1 files still read, as clips on),
   `tag`, `version`, `route`, `team` (the chains' runs and act modes), `promoted` (the models dir's promoted runs
   when written), the scope definitions (`segments`) and each scope's `source` (file, runs, start, act modes,
-  code, data, version). `zelda-map.py` draws the scopes (Full run, Segment: the `to-*` segments and the dungeons
+  code, data, version). `zelda-map.py` draws the scopes (Game start, Segment: the `to-*` segments and the dungeons
   alone, rooms off the segment dimmed; Room only), each with its own death-rate colour scale (`DEATHS_BAD`), and
   its sidebar tabulates a room's scopes side by side; it reads the newest `*-room-stats.json` by mtime
   (`room_stats.newest()`) or `--stats FILE`, and without one shows Room only from the promoted models' evaluations.
@@ -3454,6 +3456,30 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   it chose, its probability, the hit head's danger, the act mode's draw and the next most likely actions
   (`boss-gleeok: SWORD N 62% hit 3% (temperature) | MOVE S 16 21%`). All of it comes from the replay alone
   (version 2); an older replay shows none.
+- **The picture's clock and `--perf-log`** (Dec 8). Each cell's thread paces itself at the cap
+  (`pool::FramePacer`, 60.0988 frames a second at the NES's) and publishes its latest frame; the window takes it
+  on its own tick. A 16 ms tick (62.5 a second) beat against the 60.0988: every 0.42 s a tick found nothing new
+  (a frame up twice as long) and, on a 60 Hz display, a frame next to it was never shown — the owner's "weird
+  skips and stutters" with the sound right (the sound is the cell's own, paced by its frames). Now the window
+  ticks every millisecond (`play_view.TICK_MS`) and shows the heard cell's new frame at the first tick after it
+  was published. The other cells' new frames are still shown together every 16 ms (`BATCH_MS`), one repaint for
+  all of them, so they keep the old beat: a repaint for each cell as its frame came out delayed the heard cell
+  behind the others' repaints, and taking theirs with the heard cell's frame made a cell whose frames came out
+  just after it show every other frame late. A frame is copied as 32-bit RGB (`CellView.set_frame`), which halves
+  the scaled paint and so the time a grid's repaint holds the heard cell up. `create-video.py` ticks once a film
+  frame and takes every cell's (`Window(batch_ms=0)`); `--benchmark`'s `tick_ms_p95` and `tick_ms_max` are now
+  the 1 ms ticks' (16 ms before). What is left on a 60 Hz display is 60.0988 against 60:
+  one frame in about 600 is never shown, and while the two clocks pass each other (a second or two in every ten)
+  a frame now and then is shown twice and the next one skipped; only a picture paced by the display (and the
+  sound resampled to it) takes that away, and only cells sharing one frame clock take the beat off the others.
+  `--perf-log FILE` (`play_view.PerfLog`, off by default) writes a JSON line for every frame the heard cell shows:
+  when its paint began, how long the frame before was up (`gap_ms`), the frames played since (`stepped`: 2 or more
+  is a skip), the ticks, the copy, the wait for the paint, the paint and the whole repaint (`present_ms`), the
+  cell thread's step, render and sound queued for that frame (`ReplayScreen.set_timing(cell)` / `timings(cell)`:
+  `theater::FrameTiming`, kept for one cell only) and Python's garbage collections; a `start` line (the platform,
+  the screens' refresh rates, the machine's load), `break` lines (a new replay, a pause, a cap or heard-cell
+  change: the timing starts afresh) and a `summary` at the end, also on stderr (frames shown, skipped, doubled,
+  the worst gaps, every spread).
 
 ## Playing by hand: a room or the whole game (`emu-zelda.py`, `emu.py`, `emu_view.py`, `crates/triforce-py/src/emu.rs`)
 
