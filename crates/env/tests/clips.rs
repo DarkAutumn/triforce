@@ -255,9 +255,10 @@ fn the_route_step_through_4_21_by_the_ladder_clip() {
     assert!(frames < 450, "{frames} frames");
 }
 
-/// The same route step with the boomerang selected (as Dungeon 4's states carry it): the `BOMB N` after the ladder
-/// clip opens the item sub-screen. Both reach the episode's end: the step's `menu_frames` (out of its `frames`) are
-/// in the terminal `episode_frames`, and the terminal info counts the clip; the Python info dict has both.
+/// The same route step with the boomerang selected (as Dungeon 4's states carry it) and a bomb of Link's own: the
+/// `BOMB N` after the ladder clip opens the item sub-screen (a cheated bomb comes selected on B since R4, so the bag
+/// holds one here). Both reach the episode's end: the step's `menu_frames` (out of its `frames`) are in the terminal
+/// `episode_frames`, and the terminal info counts the clip; the Python info dict has both.
 #[test]
 fn menu_frames_and_clip_counters_reach_the_terminal_info() {
     let Some(nes) = open_core() else { return };
@@ -266,6 +267,9 @@ fn menu_frames_and_clip_counters_reach_the_terminal_info() {
     let st = env.session().state();
     assert!(st.peek(0x674) != 0 || st.peek(0x675) != 0, "4_21s_0 holds a boomerang");
     zelda::Nes::poke(env.session_mut().nes_mut(), 0x656, boomerang); // test setup: the boomerang selected
+    if env.session().state().peek(0x658) == 0 {
+        zelda::Nes::poke(env.session_mut().nes_mut(), 0x658, 1); // test setup: a bomb of his own, not a cheated one
+    }
     env.session_mut().apply_ram(&[]);
     let (mut frames, mut menu) = (0u64, 0u64);
     let mut bomb_menu = 0;
