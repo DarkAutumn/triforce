@@ -56,3 +56,5 @@ Transfer_GetPlayAreaAttrsBottomHalf	A	addr_lo
 Transfer_GetPlayAreaAttrsBottomHalf	*Y	attrs_last
 Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	A	addr_lo
 Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	Y	attrs_last
+Door_LayOut_LoopDoors	X	door_index
+Door_LayOut_LoopHalves	X	door_index

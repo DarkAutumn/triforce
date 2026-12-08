@@ -48,3 +48,8 @@ mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `#define InnerAttrsHalfRow
 mode7-scroll-init.c	mutant	bank5/mode7-scroll-init.c: `for (u8 offset = InnerAttrsFirst; offset < InnerAttrsEnd; offset++) {`: < -> <=	equivalent: the extra offset $27 is column 7 of a row, which the loop skips
 Mode7Scroll_UpdateSubmode	domain	GameSubmode <= 7	mode 7 update steps are 0-7 (Mode7Scroll_UpdateSubmode_JumpTable has 8 entries; step 7 leaves the mode)
 Mode7Scroll_UpdateSubmodeAndDrawLink	domain	GameSubmode <= 7	mode 7 update steps are 0-7 (Mode7Scroll_UpdateSubmode_JumpTable has 8 entries; step 7 leaves the mode)
+Door_LayOut_LoopDoors	domain	in_x <= DoorIndex_Up	IN: X = door direction index 0-3 (Door_LayOut starts it at 3; the door tables have 4 entries)
+Door_LayOut_LoopHalves	domain	in_x <= DoorIndex_Up && Tmp[0x06] <= 1	IN: X = door direction index 0-3, [06] = the half, 1 then 0 (Door_LayOut_LoopDoors sets it)
+Door_LayOut_LoopHalves	branch	Door_LayOut_LoopHalves+22	always taken: BNE right after LDA #$08 (the asm's comment: always taken)
+Door_LayOut_LoopHalves	branch	Door_LayOut_LoopHalves@UseHoleFace+2	always taken: BNE right after LDA #$09 (the asm's comment: always taken)
+lay-out-doors.c	mutant	bank5/lay-out-doors.c: `if (face_index >= DoorFace_Shutter)`: >= -> >	differs only for a closed locked door of type 6 (PF 6, face index 3 before the decrement); no recorded room has a type 6 door (the recorded locked doors are type 5)
