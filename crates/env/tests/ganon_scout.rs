@@ -162,7 +162,7 @@ fn the_opening_is_sword_w_alone_and_lands_on_both_parities() {
 }
 
 /// After the opening's hit, Link set down on the camp under the spot the parity names (`$38` left, `$B0` right, Y
-/// `$B5`, facing up), presses A at Ganon's timer 6: he jumps to that spot and the blade hits him on his first
+/// `$BD`, facing up), presses A at Ganon's timer 6: he jumps to that spot and the blade hits him on his first
 /// hittable frame; Link loses nothing.
 #[test]
 fn the_corner_camp_rehits_on_the_first_hittable_frame() {
