@@ -1,0 +1,210 @@
+"""2.0.4.0 T1 (Wall7x0d, Dec 8): 7x0d's Wallmaster hands against Link's fire, the baseline on 2.0.3.0's official
+replays (the owner, Dec 8: "link always shoots fire south, even when he's been knocked into a position that means the
+wallmasters are coming from the east instead of the south").
+
+Each replay that visits 7:0x0d is played frame by frame on the emulator (``_native.ReplayPlayer``) through each visit
+(a chain replay's VISIT events: the frames (end - record frames, end]; an evaluation's replay, which has none: from
+its start until Link leaves the room), RAM read every frame:
+
+- a hand comes out: a live Wallmaster (ObjType ``$27``, ObjMetastate under ``$10``) slot's ObjState going 0 -> 1
+  (asm:Wallmaster_Update); its wall from its trip, ``Wallmaster_ObjStep`` (``$412``) bits 4-5
+  (asm:Wallmaster_CalcStartPosition: ``$00`` left, ``$10`` right, ``$20`` top, ``$30`` bottom), and the side it comes
+  at Link from (along a side wall N or S of him, along the top or bottom W or E), with Link's position then;
+- a fire: slot ``$10`` or ``$11`` taking ObjState ``$21`` or ``$22`` (asm:Candle_Wield) while a Wallmaster lives in
+  the room, its direction its ObjDir (1 E, 2 W, 4 S, 8 N), with Link's position, the hands out then and whether it
+  went toward the side one of them comes at him from;
+- a hand killed: a hand out (state 1) dying (ObjMetastate `$10` and up) or gone.
+
+The same rules as the env's per-step counters (``crates/zelda/src/hands.rs``, the records' ``hand_*``), read every
+frame: ``verify`` holds the two against each other on an evaluation with replays.
+
+    python scripts/experiments/r44_7x0d_hands.py scan OUT.jsonl REPLAY_DIR... [--parallel N]   (a job)
+    python scripts/experiments/r44_7x0d_hands.py tables OUT.jsonl
+    python scripts/experiments/r44_7x0d_hands.py verify EVAL.json REPLAY_DIR                    (a job)
+
+``scan`` writes a line per visit (seed, visit number, outcome, frames, hands, fires, kills: each a list of events);
+``tables`` reads them."""
+import json
+import os
+import sys
+import time
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+LEVEL, ROOM = 7, '0x0d'
+OBJ_META, DYING = 0x405, 0x10
+WALLMASTER, OBJ_TYPE, OBJ_STATE, OBJ_DIR, OBJ_X, OBJ_Y, OBJ_STEP = 0x27, 0x34F, 0xAC, 0x98, 0x70, 0x84, 0x412
+FIRE_SLOTS, FIRE = (0x10, 0x11), (0x21, 0x22)
+WALLS = ('W', 'E', 'N', 'S')                        # Wallmaster_ObjStep >> 4
+DIRS = {1: 'E', 2: 'W', 4: 'S', 8: 'N'}
+
+
+def approach(wall: str, dx: int, dy: int) -> str:
+    """The side a hand of ``wall`` comes at Link from, ``(dx, dy)`` from him: along a side wall N or S of him, along
+    the top or bottom wall W or E of him ('' when level with him)."""
+    if wall in ('W', 'E'):
+        return 'S' if dy > 0 else 'N' if dy < 0 else ''
+    return 'E' if dx > 0 else 'W' if dx < 0 else ''
+
+
+def scan_replay(path: str) -> list:
+    from triforce import _native   # pylint: disable=import-outside-toplevel
+    data = Path(path).read_bytes()
+    replay = _native.Replay(data)
+    windows = []
+    for e in replay.events():
+        r = e.get('record') or {}
+        if e['type'] == 'visit' and r.get('level') == LEVEL and r.get('room') == ROOM and not r.get('in_cave'):
+            windows.append((e['frame'] - int(r['frames']), e['frame'], r))
+    if not windows:
+        # An evaluation's replay (no VISIT events): from its start, in 7:0x0d, until Link leaves it.
+        windows = [(0, replay.frames, {'outcome': replay.ending})]
+    seed = int(Path(path).name.split('-')[0].split('#')[-1])
+    player = _native.ReplayPlayer(data)
+    out = []
+    for n, (entry, exit_, record) in enumerate(windows, 1):
+        if player.frame < entry:
+            player.step(entry - player.frame)
+        ram = player.ram()
+        prev = bytes(ram)
+        v = {'seed': seed, 'visit': n, 'outcome': record.get('outcome'), 'frames': exit_ - entry,
+             'health_in': record.get('health_in'), 'hands': [], 'fires': [], 'kills': []}
+        while player.frame < exit_ and player.step(1):
+            ram = bytes(player.ram())
+            if (ram[0x10], ram[0xEB]) != (7, 0x0D):
+                break               # a capture's carry, the stairs: the visit is over
+            f = player.frame - entry
+            link = (ram[OBJ_X], ram[OBJ_Y])
+            alive = lambda m, s: m[OBJ_TYPE + s] == WALLMASTER and m[OBJ_META + s] < DYING  # noqa: E731
+            for s in range(1, 0x0C):
+                if not alive(prev, s):
+                    continue
+                if alive(ram, s) and prev[OBJ_STATE + s] == 0 and ram[OBJ_STATE + s] == 1:
+                    wall = WALLS[(ram[OBJ_STEP + s] >> 4) & 3]
+                    v['hands'].append({'f': f, 'slot': s, 'wall': wall, 'link': link,
+                                       'at': (ram[OBJ_X + s], ram[OBJ_Y + s]),
+                                       'from': approach(wall, ram[OBJ_X + s] - ram[OBJ_X], ram[OBJ_Y + s] - ram[OBJ_Y])})
+                elif not alive(ram, s) and prev[OBJ_STATE + s] == 1:
+                    v['kills'].append({'f': f, 'slot': s, 'wall': WALLS[(prev[OBJ_STEP + s] >> 4) & 3]})
+            for s in FIRE_SLOTS:
+                if (ram[OBJ_STATE + s] in FIRE and prev[OBJ_STATE + s] not in FIRE
+                        and any(alive(prev, h) for h in range(1, 0x0C))):
+                    d = DIRS.get(ram[OBJ_DIR + s], '?')
+                    out_hands = [(WALLS[(prev[OBJ_STEP + h] >> 4) & 3], prev[OBJ_X + h] - prev[OBJ_X],
+                                  prev[OBJ_Y + h] - prev[OBJ_Y]) for h in range(1, 0x0C)
+                                 if alive(prev, h) and prev[OBJ_STATE + h] == 1]
+                    v['fires'].append({'f': f, 'dir': d, 'link': link, 'out': out_hands,
+                                       'toward': any(approach(w, dx, dy) == d for w, dx, dy in out_hands)})
+            prev = ram
+        out.append(v)
+    return out
+
+
+def scan(dest: Path, folders: list, parallel: int):
+    files = sorted(str(p) for d in folders for p in Path(d).glob('*.tfreplay'))
+    print(f"{len(files)} replays", flush=True)
+    t0 = time.time()
+    tmp = dest.with_name(dest.name + '.tmp')
+    n = 0
+    with open(tmp, 'w', encoding='utf-8') as fh, ProcessPoolExecutor(parallel) as pool:
+        for i, visits in enumerate(pool.map(scan_replay, files, chunksize=4)):
+            for v in visits:
+                fh.write(json.dumps(v) + '\n')
+                n += 1
+            if i % 100 == 0:
+                print(f"  {i} replays, {n} visits, {time.time() - t0:.0f} s", flush=True)
+    os.replace(tmp, dest)
+    print(f"{n} visits in {time.time() - t0:.0f} s", flush=True)
+
+
+def tables(path: Path):
+    rows = [json.loads(line) for line in open(path, encoding='utf-8')]
+    walls, sides, fires, kills = Counter(), Counter(), Counter(), Counter()
+    pair = Counter()            # (an out hand's approach side, the fire's direction)
+    n_out = n_toward = n_none = 0
+    visits_with = Counter()
+    for v in rows:
+        for w in {h['wall'] for h in v['hands']}:
+            visits_with[w] += 1
+        walls.update(h['wall'] for h in v['hands'])
+        sides.update(h['from'] for h in v['hands'])
+        fires.update(f['dir'] for f in v['fires'])
+        kills.update(k['wall'] for k in v['kills'])
+        for f in v['fires']:
+            if not f['out']:
+                n_none += 1
+                continue
+            n_out += 1
+            n_toward += f['toward']
+            for side in {approach(w, dx, dy) for w, dx, dy in f['out']}:
+                pair[(side, f['dir'])] += 1
+    print(f"{len(rows)} visits of 7x0d ({len({v['seed'] for v in rows})} games); outcomes "
+          f"{dict(Counter(v['outcome'] for v in rows))}")
+    print("hands out by wall:", dict(walls), "; visits with a hand from each wall:", dict(visits_with))
+    print("hands by the side they come at Link from:", dict(sides))
+    print("hands killed by wall:", dict(kills))
+    print("fires by direction:", dict(fires))
+    print(f"fires with a hand out: {n_out}, of them toward an out hand's side: {n_toward}; with none out: {n_none}")
+    print("fires with a hand out, by the hand's side (rows) and the fire's direction (columns N S W E):")
+    for side in 'NSWE':
+        print(f"  from {side}: " + "  ".join(f"{pair[(side, d)]:5d}" for d in 'NSWE'))
+
+
+def scanned_fields(v: dict) -> dict:
+    """A scanned visit as the record's ``hand_*`` fields (``crates/zelda/src/hands.rs`` HandStats)."""
+    out = {}
+    for group, key, events in (('out', 'wall', v['hands']), ('from', 'from', v['hands']),
+                               ('killed', 'wall', v['kills']), ('fires', 'dir', v['fires'])):
+        counts = Counter(e[key] for e in events)
+        out.update({f'hand_{group}_{side.lower()}': counts[side] for side in 'NSWE'})
+    out['hand_fires_hand_out'] = sum(1 for f in v['fires'] if f['out'])
+    out['hand_fires_toward'] = sum(1 for f in v['fires'] if f['toward'])
+    return out
+
+
+def verify(eval_json: Path, replays: Path, parallel: int):
+    """The env's per-step counters (an evaluation's visits) against the frame-by-frame scan of its replays: every
+    episode's first 7x0d visit, field by field."""
+    records = json.loads(eval_json.read_text())['records']
+    files = {int(p.name.split('-')[0].split('#')[-1]): str(p) for p in replays.glob('*.tfreplay')}
+    with ProcessPoolExecutor(parallel) as pool:
+        scanned = dict(zip(files, pool.map(scan_replay, files.values())))
+    totals, diffs, n = Counter(), Counter(), 0
+    for record in records:
+        visit = next((v for v in record.get('visits') or () if (v['level'], v['room']) == (7, 0x0D)), None)
+        seed = int(record['seed'])
+        if visit is None or not scanned.get(seed):
+            continue
+        n += 1
+        truth = scanned_fields(scanned[seed][0])
+        for name, value in truth.items():
+            totals[name] += value
+            if visit.get(name) != value:
+                diffs[name] += 1
+                print(f"  seed {seed}: {name} env {visit.get(name)} scan {value}", flush=True)
+    print(f"{n} episodes compared; scanned totals {dict(totals)}")
+    print(f"fields that differ (episodes): {dict(diffs) or 'none'}")
+
+
+def main():
+    if sys.argv[1] == 'scan':
+        args = sys.argv[2:]
+        parallel = 8
+        if '--parallel' in args:
+            i = args.index('--parallel')
+            parallel = int(args[i + 1])
+            del args[i:i + 2]
+        from triforce.jobs import require_job   # pylint: disable=import-outside-toplevel
+        require_job()
+        scan(Path(args[0]), args[1:], parallel)
+    elif sys.argv[1] == 'verify':
+        from triforce.jobs import require_job   # pylint: disable=import-outside-toplevel
+        require_job()
+        verify(Path(sys.argv[2]), Path(sys.argv[3]), 16)
+    else:
+        tables(Path(sys.argv[2]))
+
+
+if __name__ == '__main__':
+    main()

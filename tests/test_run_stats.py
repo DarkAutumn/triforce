@@ -295,3 +295,43 @@ def test_aimless_frames_a_visit_and_a_run():
     compared = rs.compare(base, [arm])
     assert '## Aimless frames a run' in compared
     assert '| 2 | 40 | 0 | -40 ± 20 |' in compared.split('## Aimless frames a run')[1]
+
+
+def hands(out=(0, 0, 0, 0), side=(0, 0, 0, 0), killed=(0, 0, 0, 0), fires=(0, 0, 0, 0), hand_out=0, toward=0):
+    """A visit's ``hand_*`` fields (2.0.4.0 T1, ``crates/zelda/src/hands.rs``), each four N S W E."""
+    fields = {'fires_hand_out': hand_out, 'fires_toward': toward}
+    for group, values in (('out', out), ('from', side), ('killed', killed), ('fires', fires)):
+        fields.update({f'{group}_{s}': n for s, n in zip('nswe', values)})
+    return {f'hand_{k}': v for k, v in fields.items()}
+
+
+def test_wallmaster_hands_by_room_per_run_and_compared():
+    """2.0.4.0 T1: the hands by wall and side against the fires by direction, by room; the per-visit check (a fire
+    toward every side a hand came from); the fires toward an out hand per run, paired."""
+    south = hands(out=(0, 0, 3, 0), side=(0, 3, 0, 0), killed=(0, 0, 3, 0), fires=(0, 6, 0, 0), hand_out=6, toward=6)
+    east = hands(out=(0, 0, 1, 2), side=(1, 2, 0, 0), killed=(0, 0, 1, 0), fires=(0, 4, 0, 0), hand_out=4, toward=2)
+    quiet = hands()                          # no hand, no fire: not a hands visit
+    base = chain([{**won(0), 'rooms': [visit(0, **south), visit(1, **east), visit(2, **quiet), visit(3, **quiet)]},
+                  won(1)])
+    h = base['hands']['3:0x7c']
+    assert (h['visits'], h['out'], h['from'], h['fires']) == (
+        1, {'N': 0, 'S': 0, 'W': 3, 'E': 0}, {'N': 0, 'S': 3, 'W': 0, 'E': 0}, {'N': 0, 'S': 6, 'W': 0, 'E': 0})
+    assert (h['fires_toward']['successes'], h['covered']['successes']) == (6, 1)
+    e = base['hands']['3:0x7b']
+    assert e['wall_visits'] == {'N': 0, 'S': 0, 'W': 1, 'E': 1} and e['killed']['W'] == 1
+    assert (e['fires_toward']['successes'], e['fires_toward']['n'], e['covered']['successes']) == (2, 4, 0), \
+        "hands from N and S, fires only S: the visit misses a side"
+    assert set(base['hands']) == {'3:0x7c', '3:0x7b'}, "a visit without hands or fires is left out"
+    assert base['runs']['hand_fires_toward'] == [8, None], "records without the fields: null, never zero"
+    text = rs.show(base)
+    assert "## Wallmaster hands against Link's fires" in text and '| 3:0x7b | 1 | 0 0 1 2 | 0 0 1 1 |' in text
+    arm = chain([{**won(0), 'rooms': [visit(0, **south), visit(1, **{**east, 'hand_fires_toward': 4}),
+                                       visit(2, **quiet), visit(3, **quiet)]}, won(1)])
+    compared = rs.compare(base, [arm])
+    assert "## Fires toward an out Wallmaster hand's side a run" in compared
+    assert "Wallmaster hands against Link's fires (the walls" in compared.split('## Shooting')[0]
+    episodes = [{'start_state': 's0', 'seed': 0, 'success': True, 'ending': 'exit-correct', 'frames': 100,
+                 'health': 3.0, 'visits': [{**visit(0), 'room': 0x7c, 'health_lost': 0.0, **east}]}]
+    s = rs.eval_stats({'specialist': 'zol', 'checkpoint': '/m/zol/r1/ckpt.pt', 'records': episodes}, '/x/eval.json')
+    assert s['hands']['3:0x7c']['from'] == {'N': 1, 'S': 2, 'W': 0, 'E': 0}
+    assert s['runs']['hand_fires_out'] == [4]

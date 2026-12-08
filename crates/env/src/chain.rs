@@ -32,6 +32,7 @@ use zelda::beams::BeamStats;
 use zelda::clump::ClumpStats;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
+use zelda::hands::HandStats;
 use zelda::decisions::{DecisionNote, DecisionStats};
 use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
 use zelda::game::GameView;
@@ -441,6 +442,9 @@ pub struct RoomRecord {
     pub boss_eats: u32,
     /// Grid-point skips completed and aborted during the visit (`zelda::clips`; JSON `clip_<field>`).
     pub clips: ClipStats,
+    /// Wallmaster hands by wall and side, and Link's fires against them (`zelda::hands`, 2.0.4.0; JSON
+    /// `hand_<field>`).
+    pub hands: HandStats,
     /// The decisions taken in the visit (`zelda::decisions`; JSON `decisions`, `specialist_env::decisions_json`).
     pub decisions: DecisionStats,
     /// Actions that lost health during the visit (as an evaluation's `hits`), and hits on enemies
@@ -524,6 +528,7 @@ impl RoomRecord {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
+            hands: HandStats::default(),
             decisions: DecisionStats::default(),
             hits: 0,
             hits_dealt: 0,
@@ -596,6 +601,9 @@ impl RoomRecord {
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
+        }
+        for (name, value) in self.hands.fields() {
+            o.insert(format!("hand_{name}"), json!(value));
         }
         for (name, value) in self.goals.fields() {
             o.insert(format!("goal_{name}"), json!(value));
@@ -1303,6 +1311,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.clump.update(&change);
         record.wall_bomb.update(&change, wall, record.frames);
         record.clips.update(&change);
+        record.hands.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;
         record.bubble_touches += u32::from(change.bubble_touched());

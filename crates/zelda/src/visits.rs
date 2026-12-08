@@ -18,6 +18,7 @@ use crate::beams::BeamStats;
 use crate::bombs::BombStats;
 use crate::decisions::{DecisionNote, DecisionStats};
 use crate::clips::ClipStats;
+use crate::hands::HandStats;
 use crate::change::Change;
 use crate::cheats::ItemCounts;
 use crate::enums::{Direction, MapLocation, item};
@@ -96,6 +97,8 @@ pub struct RoomVisit {
     pub boss_eats: u32,
     /// Skips completed and aborted ([`ClipStats`]).
     pub clips: ClipStats,
+    /// Wallmaster hands by wall and side, and Link's fires against them ([`HandStats`]; 2.0.4.0).
+    pub hands: HandStats,
     /// The decisions taken in the visit ([`crate::decisions`]; empty when the actor reported none).
     pub decisions: DecisionStats,
     pub exit: &'static str,
@@ -154,6 +157,8 @@ pub struct VisitStep<'a> {
     pub boss_eats: u32,
     /// The step's skip, if any (from the change).
     pub clips: ClipStats,
+    /// The step's Wallmaster hands and fires (from the change).
+    pub hands: HandStats,
     /// The decision that chose the step, when the actor reported it (set by the env; None from
     /// [`VisitStep::of`]).
     pub decision: Option<DecisionNote>,
@@ -184,6 +189,11 @@ impl VisitStep<'_> {
                 let mut clips = ClipStats::default();
                 clips.update(change);
                 clips
+            },
+            hands: {
+                let mut hands = HandStats::default();
+                hands.update(change);
+                hands
             },
             decision: None,
             maze_loop: change.maze_loop().map(|l| l.direction),
@@ -259,6 +269,7 @@ impl VisitTracker {
         visit.boss_stuns += step.boss_stuns;
         visit.boss_eats += step.boss_eats;
         visit.clips += step.clips;
+        visit.hands += step.hands;
         visit
             .decisions
             .update(step.decision, step.health_lost > 0.0, end == VisitEnd::Ended(EXIT_DEATH));
@@ -321,6 +332,7 @@ impl VisitTracker {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
+            hands: HandStats::default(),
             decisions: DecisionStats::default(),
             exit: EXIT_OTHER,
         });
@@ -387,6 +399,7 @@ mod tests {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
+            hands: HandStats::default(),
             decision: None,
             maze_loop: None,
         }
