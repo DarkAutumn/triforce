@@ -1231,6 +1231,11 @@ fn d4_a_keese_beyond_0x31s_water_is_a_long_walk() {
         let state = with_keese(x, y);
         assert_eq!(state.active_enemies().count(), 1, "({x:02X},{y:02X})");
         assert_eq!(state.monster_beyond_walk(), far, "Keese at ({x:02X},{y:02X})");
+        let (own, there) = (state.link.tile(), state.enemies[0].tile());
+        let from_link = state.room().step_wavefront(&[Target::Tile(own)]);
+        let walk = state.enemies[0].link_overlap_tiles().into_iter().filter_map(|t| from_link.get(t)).min();
+        let line = (there.0 - own.0).abs() + (there.1 - own.1).abs();
+        eprintln!("Keese at ({x:02X},{y:02X}): walk {walk:?}, line {line}");
     }
 }
 

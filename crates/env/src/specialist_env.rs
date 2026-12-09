@@ -1152,6 +1152,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_candle_facings(candle);
         let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
+        // 2.0.4.0's clock rule: every lying clock fenced while the fight needs a monster a long walk away.
+        let fence = crate::objective::walk_fence(self.session.state(), objective);
+        self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),

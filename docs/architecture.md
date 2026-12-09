@@ -1628,7 +1628,10 @@ treasure) a PBRS target the same way, hearts and fairies only while Link is belo
 lying clock is none while a Wallmaster is still to come, and the wavefront goes round its fence (2.0.3.0: every tile
 from which Link or his swing would take it, "The clock fence" above; until then the tiles on which he would touch it),
 so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
-stays two squares inside its wall, out of the sword's reach, and the room can't be cleared).
+stays two squares inside its wall, out of the sword's reach, and the room can't be cleared). 2.0.4.0: nor, while the
+objective is a fight, while a live monster is a long walk away (`GameView::monster_beyond_walk`: Link's walk to it
+in plain steps at least `LONG_WALK` more than the tiles between them, or none; the 2.0.3.0 review's 4:0x31, a Red
+Keese frozen beyond the water that the network never walked round to). That clock is no target but has no fence.
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
 `reward.drops_first` (round 25, boss-manhandla; default false): once the objective is no fight, the wanted drops

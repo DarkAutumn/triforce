@@ -457,18 +457,19 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
             mask.allow(ActionKind::Move, Some(d));
         }
     }
-    fence_clocks(&mut mask, state);
+    fence_clocks(&mut mask, state, &state.fenced_clocks());
     mask
 }
 
 /// 2.0.3.0's clock fence (the owner, Dec 4, on 7:0x0d: "Fence it"; [`crate::game::CLOCK_FENCE`]): while a Wallmaster
-/// is still to come, no MOVE whose walk takes Link into the fence of a lying clock (or deeper into one he stands in:
-/// [`crate::game::fence_blocks`], the way [`crate::game::walk_way`] says his next frame goes) and no SWORD or BEAMS
-/// whose swing would take it ([`crate::game::swing_takes`], from where he stands or, when the strike turns him first,
-/// from a step or two that way: a turn's press can move him) are offered; the executor ends a MOVE at the fence
-/// (`crate::executor`). A shove's MOVE stays: the shove carries him whatever is pressed.
-fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
-    let clocks = state.fenced_clocks();
+/// is still to come (`clocks`: [`GameView::fenced_clocks`]; 2.0.4.0, also every lying clock while the fight needs a
+/// monster a long walk away, `crate::Session::set_walk_fence`), no MOVE whose walk takes Link into the fence of a
+/// lying clock (or deeper into one he stands in: [`crate::game::fence_blocks`], the way [`crate::game::walk_way`]
+/// says his next frame goes) and no SWORD or BEAMS whose swing would take it ([`crate::game::swing_takes`], from where
+/// he stands or, when the strike turns him first, from a step or two that way: a turn's press can move him) are
+/// offered; the executor ends a MOVE at the fence (`crate::executor`). A shove's MOVE stays: the shove carries him
+/// whatever is pressed.
+pub fn fence_clocks(mask: &mut ActionMask, state: &GameView, clocks: &[(i32, i32)]) {
     if clocks.is_empty() {
         return;
     }
@@ -476,7 +477,7 @@ fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
     let link = (state.link.position.x, state.link.position.y);
     if shove_move(state).is_none() {
         for d in CARDINALS {
-            if crate::game::fence_blocks(&clocks, link, crate::game::walk_way(ram, d)) {
+            if crate::game::fence_blocks(clocks, link, crate::game::walk_way(ram, d)) {
                 mask.disallow(ActionKind::Move, d);
             }
         }
