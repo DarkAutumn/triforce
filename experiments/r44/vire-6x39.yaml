@@ -1,0 +1,20 @@
+# 2.0.4.0, plan item 81 (`~/zelda/research/6x39.md`; the owner's go, Dec 9): the vire task of the walkers group
+# (`vire@d3first`), trained as `--families vire@d3first=experiments/r44/vire-6x39.yaml`.
+#
+# vire@d3first's task with 6x39's clear starts: 2.0.3.0's teacher left 6:0x39 (five Vires, in N, out by the E shutter)
+# "E to the wall, then N", the way its one training walk out of a clear (the curriculum track's) reaches the door from
+# below; where a real game's clear left Link above the door (or on the W side above the door's row, from where he
+# crosses to the wall above it) he pressed N and S in turn for minutes whatever the target said (25 of 677 fresh
+# visits over 30 s, 5 stuck; 2.0.2.0 none). The starts are the machine at the clear of 2.0.3.0's own 6x39 visits (the
+# 71 that took over 600 frames after it and 60 others drawn), each the game's own play replayed from its arrival and
+# checked against the replay at every decision, nothing written into it (the owner: real states only), filed as T4's
+# one-point phase tracks `d3first_6_39n_0~phase-clearG<seed>` in the trajectories snapshot
+# (`scripts/experiments/r44_6x39_clear_starts.py`). A share of the resets starts from a phase track, drawn as a
+# mid-room track point (its bag and counters kept, the hearts drawn, never retired): T4's draw takes a phase kind
+# first, then a door of it alike, then one of the door's tracks, so with T4's own clear starts of vire's doors in the
+# snapshot too (4x12, 4x31 from W, 6x2d, 6x39: `scripts/phase_starts.py`) 6x39's clears take a quarter of the share.
+# Read the result in 6x39's own counts: `room/6:0x39/N/phase_episodes` and `phase_success_rate` in training, and the
+# visits over 30 s after the clear in the whole games (6x39.md "Counts").
+extends: ../../specialists/d3first/vire.yaml
+curriculum:
+  phase_starts: 0.2
