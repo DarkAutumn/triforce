@@ -20,8 +20,10 @@ its start until Link leaves the room), RAM read every frame:
 
 The same rules as the env's per-step counters (``crates/zelda/src/hands.rs``, the records' ``hand_*``), read every
 frame: ``verify`` holds the two against each other. Where they cannot agree: the env counts a fire with the hands
-that came out during its step (it does not see their order), the scan only with those out the frame before; and a
-visit's window here starts a few frames before the env's first state of it.
+that came out during its step (it does not see their order), the scan only with those out the frame before; and the
+step that leaves the room counts nothing in the env, while the scan reads its frames up to the room change (on the
+final rules, eval 100 visits: hands, sides, kills and fires all equal, fires with a hand out 9 visits off by one;
+chain 106 visits: 3 off at the visit's edge).
 
     python scripts/experiments/r44_7x0d_hands.py scan OUT.jsonl REPLAY_DIR... [--parallel N]   (a job)
     python scripts/experiments/r44_7x0d_hands.py tables OUT.jsonl
