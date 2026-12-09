@@ -379,3 +379,26 @@ def test_the_canary_expects_the_room_slot_on_its_step():
     assert [f['text'] for f in flagged if f['code'] == 'network-no-decisions'] == [
         f"the team lists {ROOM} for steps this chain played and it made no decision: another network played its "
         "rooms; check the team and the --checkpoint overrides"]
+
+
+def test_a_room_slot_of_untracked_seeds_keeps_its_phase_starts(tmp_path):
+    """2.0.4.0 (T4, FableT4): 7x0d's room slot has only untracked seeds; with `curriculum.phase_starts` and a phase
+    track of its seed the curriculum stays on (its share and the stuck rule kept); with the share and no phase track
+    the slot is refused, never trained silently without them; without the share it is off as before."""
+    task = load_specialist(collect.task_yaml(PART))
+    seed = 'd3first_7_0dw_0'
+    track = tmp_path / f'{seed}~phase-clear0'
+    track.mkdir()
+    (track / 'trajectory.json').write_text(json.dumps({'start_state': seed, 'success': True, 'phase': 'clear'}))
+    (track / '0000.state').write_bytes(b'')
+    curriculum = {**task.to_dict()['curriculum'], 'trajectories': str(tmp_path), 'phase_starts': 0.2,
+                  'stuck': {'episodes': 300, 'success': 0.05}}
+    on = collect.room_task(task.replace(curriculum=curriculum), ROOM, [PART, ROOM], REPO_STATES_DIR)
+    assert on.curriculum.enabled and on.to_dict()['curriculum']['phase_starts'] == 0.2
+    assert on.to_dict()['curriculum']['stuck'] == {'episodes': 300, 'success': 0.05}
+    for name in ('trajectory.json', '0000.state'):
+        (track / name).unlink()
+    track.rmdir()
+    with pytest.raises(SystemExit, match='holds no phase track'):
+        collect.room_task(task.replace(curriculum=curriculum), ROOM, [PART, ROOM], REPO_STATES_DIR)
+    assert not collect.room_task(task, ROOM, [PART, ROOM], REPO_STATES_DIR).curriculum.enabled

@@ -18,6 +18,15 @@ are 0 there. The episode's last observation is no longer his room (after the kil
 put back from RAM's counter and schema 11's target (none: that code's route is the red ring's, where this Link is
 off the route) it hashes as recorded. Never re-record on this code to make the test pass: a difference is a change
 to Ganon's fight.
+
+Schema 13 (2.0.4.0; the lead, Dec 8: the pin's rule was 2.0.3.0's, and reading fireballs right is the point of O2,
+docs/observation-2.0.4.0.md §2): a fireball's velocity and touch forecasts are now its own pair after its hold, his
+`$56` fireballs included, so the rows of the slots holding a fireball (`$55`/`$56`) in `entity_contact` and
+`entity_threat` are left out of the hash on both sides (`_fireballs_out`); everything else in his room stays pinned
+bit for bit. Obs13 re-recorded the fixture on the schema 11 code (``ea0045af``) with that mask (Dec 8; the same state's
+machine alone, its watch section dropped, as a version 6 file): the same actions and phases, and the 94 of 141 hashes
+whose observation holds no fireball as before. GanonScout's ruling on hiding his position while he is invisible may
+change this pin again.
 """
 
 import argparse
@@ -42,7 +51,9 @@ MOVE, SWORD = _native.ACTION_KINDS.index('MOVE'), _native.ACTION_KINDS.index('SW
 # The vector keys whose columns are named; schema 12 removed one of `entity_features` and added two to `room_state`.
 NAMED = {'entity_features': 'ENTITY_FEATURES', 'room_state': 'ROOM_STATE_FEATURES'}
 REMOVED = {'entity_features': ('ringleader',)}
-ADDED = {'room_state': ('shot_beat_known', 'shot_beat_time')}
+ADDED = {'room_state': ('shot_beat_known', 'shot_beat_time', 'wallmaster_flush')}
+# Schema 13 (O2): the fireballs' rows of these keys are not hashed (the module docstring).
+FIREBALLS, FIREBALL_KEYS = (0x55, 0x56), ('entity_contact', 'entity_threat')
 # asm:ObjType, asm:ObjState, asm:ObjTimer of Ganon's slot (1): his phase, for the record's coverage note.
 GANON, OBJ_TYPE, OBJ_STATE, OBJ_TIMER = 0x3E, 0x34F + 1, 0xAC + 1, 0x28 + 1
 # asm:CurLevel, asm:RoomId, asm:FrameCounter: Ganon's room is 9:0x42, the only room whose frame phase is read.
@@ -81,8 +92,8 @@ def _action(obs: dict, step: int, rng) -> list:
     return [kind, int(rng.choice(dirs)) if len(dirs) else 0, int(rng.choice(durs)) if len(durs) else 0]
 
 
-def _columns(obs: dict, columns: dict) -> dict:
-    """``obs`` with each named key cut to the recorded columns, by name."""
+def _columns(obs: dict, columns: dict, ram) -> dict:
+    """``obs`` with each named key cut to the recorded columns, by name, and the fireballs out (`_fireballs_out`)."""
     cut = {}
     for key, value in obs.items():
         value = np.asarray(value)
@@ -90,6 +101,17 @@ def _columns(obs: dict, columns: dict) -> dict:
             names = list(getattr(_native, NAMED[key]))
             value = value[..., [names.index(name) for name in columns[key]]]
         cut[key] = value
+    return _fireballs_out(cut, ram)
+
+
+def _fireballs_out(cut: dict, ram) -> dict:
+    """``cut`` with the rows of observation slots whose RAM object slot (`i + 1`) holds a fireball zeroed in
+    `FIREBALL_KEYS`: schema 13 reads them by their own pair (O2)."""
+    rows = [i for i in range(11) if int(ram[0x34F + i + 1]) in FIREBALLS]
+    for key in FIREBALL_KEYS:
+        if key in cut and rows:
+            cut[key] = np.array(cut[key], copy=True)
+            cut[key][rows] = 0
     return cut
 
 
@@ -109,36 +131,41 @@ def _phase(ram) -> str:
     return 'brown' if ram[OBJ_STATE] else 'shown' if ram[OBJ_TIMER] else 'blue'
 
 
+def _ram(env):
+    return np.frombuffer(env.state.ram, dtype=np.uint8)
+
+
 def record() -> dict:
     """The episode on the code that runs this: the columns hashed, the actions taken, a hash a step."""
     columns = {key: [name for name in getattr(_native, attr) if name not in REMOVED.get(key, ())]
                for key, attr in NAMED.items()}
     env, rng = _env(), np.random.default_rng(SEED)
     obs, _ = env.reset(seed=SEED)
-    actions, hashes, phases = [], [_digest(_columns(obs, columns))], {}
+    actions, hashes, phases = [], [_digest(_columns(obs, columns, _ram(env)))], {}
     for step in range(STEPS):
-        ram = np.frombuffer(env.state.ram, dtype=np.uint8)
+        ram = _ram(env)
         phases[_phase(ram)] = phases.get(_phase(ram), 0) + 1
         action = _action(obs, step, rng)
         obs, _, terminated, truncated, _ = env.step(action)
         actions.append(action)
-        hashes.append(_digest(_columns(obs, columns)))
+        hashes.append(_digest(_columns(obs, columns, _ram(env))))
         if terminated or truncated:
             break
     return {'obs_schema_version': _native.OBS_SCHEMA_VERSION, 'state': STATE, 'seed': SEED, 'columns': columns,
             'actions': actions, 'hashes': hashes, 'ganon_phases': phases}
 
 
-def test_the_layout_is_schema_12s():
-    """`ringleader` is no entity column; `frame_phase_*` stay where they were, the watched beat after them."""
-    assert _native.OBS_SCHEMA_VERSION == 12 and _native.OLDEST_OBS_SCHEMA == 12
+def test_the_layout_is_schema_13s():
+    """`ringleader` is no entity column; `frame_phase_*` stay where they were, the watched beat after them, then the
+    Wallmasters' flush pixel (schema 13)."""
+    assert _native.OBS_SCHEMA_VERSION == 13 and _native.OLDEST_OBS_SCHEMA == 13
     entity, room = list(_native.ENTITY_FEATURES), list(_native.ROOM_STATE_FEATURES)
     assert 'ringleader' not in entity and entity[-1] == 'in_line'
     assert 'trigger_ringleader' in room, 'the room is still known as a ringleader room'
-    assert room[-6:] == ['frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure',
-                         'shot_beat_known', 'shot_beat_time']
+    assert room[-7:] == ['frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure',
+                         'shot_beat_known', 'shot_beat_time', 'wallmaster_flush']
     assert tuple(_native.OBS_SPEC['entity_features']['shape']) == (12, len(entity)) == (12, 40)
-    assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (91,)
+    assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (92,)
 
 
 def test_ganons_room_reads_as_schema_11_read_it():
@@ -156,8 +183,8 @@ def test_ganons_room_reads_as_schema_11_read_it():
     obs, _ = env.reset(seed=recorded['seed'])
     outside = []
     for step, want in enumerate(recorded['hashes']):
-        cut = _columns(obs, columns)
         ram = np.frombuffer(env.state.ram, dtype=np.uint8)
+        cut = _columns(obs, columns, ram)
         if (int(ram[LEVEL]), int(ram[ROOM_ID])) != GANONS_ROOM:
             # Outside his room the counter is not read; schema 11 read it everywhere.
             outside.append(step)

@@ -72,7 +72,19 @@ use zelda::{Action, Change};
 ///   the agent").
 ///
 /// Existing columns change meaning: no older schema is read.
-pub const OBS_SCHEMA_VERSION: u32 = 12;
+/// 13 (2.0.4.0, docs/observation-2.0.4.0.md), every change:
+/// - `entity_threat` `lane_ready`, `lane_wait`, `lane_in`, `lane_soon` are filled for the blue Wizzrobe with the game's
+///   cast test (`zelda::threat::wizzrobe_lane`; O1);
+/// - a fireball's velocity is its own X/Y pair after its hold, 0 through it (`zelda::contact::fireball_velocity`; O2),
+///   in `entity_contact` `vx`, `vy` and every touch forecast;
+/// - a monster flashing from a weapon hit does not harm on touch unless its touch test ignores the timer
+///   (`zelda::contact::touches_while_flashing`; O3), in `entity_contact` `harms` and every touch forecast;
+/// - Patra's orbiters `$25/$26` move on their orbit (`zelda::threat::orbit_path`) in `entity_contact` `vx`, `vy` and
+///   every touch forecast;
+/// - one column at `room_state`'s end, `wallmaster_flush` (T2's input).
+///
+/// Existing columns change meaning: no older schema is read.
+pub const OBS_SCHEMA_VERSION: u32 = 13;
 
 /// The oldest observation schema whose checkpoints still load as they are (AGENTS.md "Versioning": compatibility is
 /// decided by the schema numbers, not the repo version): their `model_config.obs_spec` a subset of `OBS_SPEC` (same
@@ -82,8 +94,10 @@ pub const OBS_SCHEMA_VERSION: u32 = 12;
 /// changed what the rupee columns and `entity_shooter`'s `throw_time`/`will_throw` mean (2.0.2.0, a fresh generation:
 /// every 2.0.1.x network is refused). 12: schema 12 removed an entity column and changed what the positions, facings
 /// and forecasts of objects not drawn, the frame phase columns and `entity_threat`'s `bomb_carrier` mean (2.0.3.0, a
-/// fresh generation: every 2.0.2.x network is refused).
-pub const OLDEST_OBS_SCHEMA: u32 = 12;
+/// fresh generation: every 2.0.2.x network is refused). 13: schema 13 changed what the blue Wizzrobe's lane columns,
+/// the fireballs' and Patra's orbiters' velocities and the flashing monsters' `harms` and forecasts mean (2.0.4.0, a
+/// fresh generation: every 2.0.3.x network is refused).
+pub const OLDEST_OBS_SCHEMA: u32 = 13;
 
 /// NES object slots 1-$B, then the room item ("treasure").
 pub const NUM_ENTITY_SLOTS: usize = 12;
@@ -96,7 +110,7 @@ pub const ITEM_TYPE_BASE: i64 = 0x80;
 /// 0 = empty, 1-$7F = ObjType, $80+ = item kinds.
 pub const ENTITY_VOCAB: usize = ITEM_TYPE_BASE as usize + NUM_ITEM_IDS as usize;
 
-pub const ROOM_STATE_SIZE: usize = 91;
+pub const ROOM_STATE_SIZE: usize = 92;
 pub const LINK_SIZE: usize = 96;
 pub const ENTITY_FEATURE_SIZE: usize = 40;
 pub const HISTORY_SIZE: usize = 38;
@@ -246,6 +260,10 @@ mod r {
     /// (1 on the beat and the frame after, 2/32 on the two frames before the next).
     pub const SHOT_BEAT_KNOWN: usize = 89;
     pub const SHOT_BEAT_TIME: usize = 90;
+    /// Schema 13 (2.0.4.0, T2's input), with a Wallmaster in the room: Link's corner on a pixel a hand comes out at
+    /// (`zelda::object_rules::wallmaster_lets_one_out`: X `$20`/`$D0` or Y `$5D`/`$BD`, not in a corner square;
+    /// asm:Wallmaster_Update), whether or not one waits in the wall; [`WALLMASTER_LURE`] adds the waiting hand.
+    pub const WALLMASTER_FLUSH: usize = 91;
 }
 
 // link offsets
@@ -472,6 +490,7 @@ fn build_feature_names() -> FeatureNames {
         "wallmaster_lure",
         "shot_beat_known",
         "shot_beat_time",
+        "wallmaster_flush",
     ]));
 
     let mut link = s(&["x", "y", "grid_offset", "sub_x", "sub_y"]);
@@ -943,8 +962,12 @@ fn entry_side_from_position(level: u8, x: i32, y: i32) -> Option<Direction> {
 /// The clock (2.0.3.0, the owner, Dec 4; `InvClock` `$66C` held, `~/zelda/2.0.3.0-clocks.md` §1A): nothing harms on
 /// touch and a monster the clock stops has velocity 0 (`zelda::contact::frozen`: not a shot in flight, nor Gohma,
 /// Manhandla, Gleeok, Patra, Ganon or a blade trap, which move on), so every row reads standing and harmless: 0 and 2.
-/// Every other value equals `scripts/experiments/r36_hit_bench.py`'s `rel`, `ramvel`, `contact`, `wall` (harms once),
-/// the clock rule too.
+/// Schema 13 (2.0.4.0, docs/observation-2.0.4.0.md): a fireball's velocity is its own pair after its hold
+/// (`zelda::contact::fireball_velocity`); a monster flashing from a weapon hit does not harm unless it tests its own
+/// touch (`zelda::contact::touches_while_flashing`), nor a Patra child before every child is out; a Patra child moves
+/// on its orbit (`zelda::threat::orbit_path`: velocity its next frame's move, both forecasts along the path, no wall
+/// stop). Every other value equals `scripts/experiments/r36_hit_bench.py`'s `rel`, `ramvel`, `contact`, `wall`
+/// (harms once), the clock, fireball and flashing rules too; the bench does not model the orbit.
 pub fn danger_blocks(
     ram: &[u8],
     grid: &Grid,
@@ -978,10 +1001,9 @@ pub fn danger_blocks(
 
         let c = &mut con[i];
         (c[0], c[1], c[2]) = (m.vx, m.vy, b(m.harms));
-        for (k, &(mx, my)) in contact::MOTIONS.iter().enumerate() {
+        for k in 0..contact::MOTIONS.len() {
             let (straight, walled) = if m.harms {
-                let (svx, svy) = (m.vx - mx * contact::LINK_SPEED, m.vy - my * contact::LINK_SPEED);
-                let straight = contact::approach(|t| (dx + svx * t, dy + svy * t));
+                let straight = contact::approach(|t| m.straight(k, t));
                 let walled = contact::approach(|t| m.walled(&link_travel, k, t));
                 (straight, walled)
             } else {
@@ -999,9 +1021,12 @@ fn link_travel(ram: &[u8], grid: &Grid) -> [f32; 4] {
     TARGET_STEPS.map(|(ux, uy)| contact::travel(lx, ly, ux as f32, uy as f32, grid))
 }
 
+/// Frames of a Patra child's orbit [`EntityMotion`] keeps: the longer of the contact and threat horizons.
+const ORBIT_FRAMES: usize = if contact::HORIZON > threat::HORIZON { contact::HORIZON } else { threat::HORIZON };
+
 /// What the touch rule's extrapolation needs of one present entity slot (`danger_blocks`, `threat_block`): its
 /// RAM slot when it has one, the middle-to-middle offset from Link, its RAM velocity, whether it harms on touch, and
-/// how far a wall lets it walk on.
+/// how far a wall lets it walk on; for a Patra child (schema 13) its orbit instead of a straight line.
 struct EntityMotion {
     slot: Option<usize>,
     backed: bool,
@@ -1014,6 +1039,9 @@ struct EntityMotion {
     ux: f32,
     uy: f32,
     mob_travel: f32,
+    /// A Patra child's displacement from where it stands after `t` frames, `t` in `0..=ORBIT_FRAMES`
+    /// (`zelda::threat::orbit_path`; later frames hold the last).
+    orbit: Option<[(f32, f32); ORBIT_FRAMES + 1]>,
 }
 
 impl EntityMotion {
@@ -1041,8 +1069,18 @@ impl EntityMotion {
         // under the clock). Its row reads as any slot that does not harm: no contact, far. The position it is shown at
         // (where it was last drawn) is no place it can touch from.
         let unseen = backed && f[e::VISIBLE] == 0.0 && hides_heading(obj_type);
-        let (vx, vy) = match slot {
-            Some(s) if !unseen => contact::velocity(ram, s),
+        // Schema 13: a Patra child moves on its orbit (its ObjDir `$80` reads as standing to `contact::velocity`).
+        let orbit = slot.filter(|_| backed && !unseen).and_then(|s| threat::orbit_path(ram, s)).map(|path| {
+            let (ox, oy) = (ram[OBJ_X + i + 1] as f32, ram[OBJ_Y + i + 1] as f32);
+            let mut disp = [(0.0f32, 0.0f32); ORBIT_FRAMES + 1];
+            for (d, (px, py)) in disp[1..].iter_mut().zip(path) {
+                *d = (px - ox, py - oy);
+            }
+            disp
+        });
+        let (vx, vy) = match (slot, &orbit) {
+            (_, Some(disp)) => disp[1],
+            (Some(s), None) if !unseen => contact::velocity(ram, s),
             _ => (0.0, 0.0),
         };
         let harms = match slot {
@@ -1050,22 +1088,46 @@ impl EntityMotion {
             _ => f[e::TOUCH_HARMS] > 0.0,
         };
         let speed = vx.hypot(vy);
-        let walker = harms && backed && (vx != 0.0 || vy != 0.0) && slot.is_some_and(|s| contact::walks(ram, s));
+        let walker = harms
+            && backed
+            && orbit.is_none()
+            && (vx != 0.0 || vy != 0.0)
+            && slot.is_some_and(|s| contact::walks(ram, s));
         let mob_travel = if walker {
             contact::travel(x, y, vx / speed, vy / speed, grid)
         } else {
             contact::UNSTOPPED
         };
         let (ux, uy) = if speed > 0.0 { (vx / speed.max(1e-6), vy / speed.max(1e-6)) } else { (0.0, 0.0) };
-        Some(EntityMotion { slot, backed, dx, dy, vx, vy, harms, speed, ux, uy, mob_travel })
+        Some(EntityMotion { slot, backed, dx, dy, vx, vy, harms, speed, ux, uy, mob_travel, orbit })
     }
 
-    /// The middles' offset after `t` frames with both stopped at walls, Link in motion `k` of `contact::MOTIONS`.
+    /// The middles' offset after `t` frames in straight lines, Link in motion `k` of `contact::MOTIONS` (a Patra child
+    /// on its orbit).
+    fn straight(&self, k: usize, t: f32) -> (f32, f32) {
+        let (mx, my) = contact::MOTIONS[k];
+        if let Some(disp) = &self.orbit {
+            let (ox, oy) = disp[(t as usize).min(ORBIT_FRAMES)];
+            let link = contact::LINK_SPEED * t;
+            return (self.dx + ox - mx * link, self.dy + oy - my * link);
+        }
+        let (svx, svy) = (self.vx - mx * contact::LINK_SPEED, self.vy - my * contact::LINK_SPEED);
+        (self.dx + svx * t, self.dy + svy * t)
+    }
+
+    /// The middles' offset after `t` frames with both stopped at walls, Link in motion `k` of `contact::MOTIONS` (a
+    /// Patra child flies its orbit over every tile).
     fn walled(&self, link_travel: &[f32; 4], k: usize, t: f32) -> (f32, f32) {
         let (mx, my) = contact::MOTIONS[k];
         let link = if k == 0 { 0.0 } else { (contact::LINK_SPEED * t).min(link_travel[k - 1]) };
-        let mob = (self.speed * t).min(self.mob_travel);
-        ((self.dx + self.ux * mob) - mx * link, (self.dy + self.uy * mob) - my * link)
+        let (ox, oy) = match &self.orbit {
+            Some(disp) => disp[(t as usize).min(ORBIT_FRAMES)],
+            None => {
+                let mob = (self.speed * t).min(self.mob_travel);
+                (self.ux * mob, self.uy * mob)
+            }
+        };
+        ((self.dx + ox) - mx * link, (self.dy + oy) - my * link)
     }
 }
 
@@ -1096,12 +1158,14 @@ impl Default for ThreatParams {
 ///   object does not harm.
 /// - 5-9 `near_{stand,N,S,W,E}`: the smallest gap before the test passes over frames `0..=H`, / 16, at most 1 (1:
 ///   never within 16 px in the horizon, or it does not harm).
-/// - 10-13 `lane_ready`, `lane_wait`, `lane_in`, `lane_soon` (shooters only, `zelda::threat::lane`): it can fire
-///   (its shot not flying, no clock held); the frames until its next shot can leave / 32, at most 1 (a Goriya's
-///   timer as `watch` lets a player know it, schema 11); Link's middle in the lane its
-///   shot would fly (within the shot's reach and, for a rock, before a wall); the shot's arrival `t` as `soon`, kept
-///   only while `t` is at most the horizon and at most the frames Link needs to step out of the lane sideways (where
-///   a wall lets him) plus `params.lane_slack`: off where he can still leave.
+/// - 10-13 `lane_ready`, `lane_wait`, `lane_in`, `lane_soon` (shooters and, schema 13, the blue Wizzrobe:
+///   `zelda::threat::lane`): it can fire (its shot not flying, no clock held; a blue Wizzrobe not teleporting); the
+///   frames until its next shot can leave / 32, at most 1 (a Goriya's timer as `watch` lets a player know it, schema
+///   11; a blue Wizzrobe's beat as the watch counts it, 0 before a shot was seen); Link's middle in the lane its
+///   shot would fly (within the shot's reach and, for a rock, before a wall; a blue Wizzrobe's own cast test:
+///   `zelda::threat::wizzrobe_lane`); the shot's arrival `t` as `soon`, kept only while `t` is at most the horizon and
+///   at most the frames Link needs to step out of the lane (sideways where a wall lets him; out of a blue Wizzrobe's
+///   cast lane when he can by its beat) plus `params.lane_slack`: off where he can still leave.
 /// - 14 `bomb_carrier`: `carriers[i]` (the builder's: this monster's death may drop bombs, as far as a player can
 ///   tell: `bomb_carriers`).
 ///
@@ -1987,15 +2051,17 @@ fn room_state(rs: &RoomState, state: &GameView) -> [f32; ROOM_STATE_SIZE] {
         v[r::SHOT_BEAT_KNOWN] = 1.0;
         v[r::SHOT_BEAT_TIME] = f32::from(beat - (since % beat & !1)) / f32::from(beat);
     }
-    // Schema 6: the Wallmasters' shared wait and lure.
+    // Schema 6: the Wallmasters' shared wait and lure; schema 13: the flush pixel alone.
     let (mut hands, mut waiting) = (false, false);
     for s in (1..0xC).filter(|&s| ram[OBJ_TYPE + s] == enemy::WALLMASTER) {
         hands = true;
         waiting |= ram[OBJ_STATE + s] == 0;
     }
     if hands {
+        let flush = zelda::object_rules::wallmaster_lets_one_out(ram[OBJ_X], ram[OBJ_Y]);
         v[r::WALLMASTER_COOLDOWN] = (f64::from(ram[WALLMASTER_TIMER]) / WALLMASTER_SPACING).min(1.0) as f32;
-        v[r::WALLMASTER_LURE] = b(waiting && zelda::object_rules::wallmaster_lets_one_out(ram[OBJ_X], ram[OBJ_Y]));
+        v[r::WALLMASTER_LURE] = b(waiting && flush);
+        v[r::WALLMASTER_FLUSH] = b(flush);
     }
     v
 }
@@ -2155,6 +2221,7 @@ mod tests {
             (r::WALLMASTER_LURE, "wallmaster_lure"),
             (r::SHOT_BEAT_KNOWN, "shot_beat_known"),
             (r::SHOT_BEAT_TIME, "shot_beat_time"),
+            (r::WALLMASTER_FLUSH, "wallmaster_flush"),
         ] {
             assert_eq!(n.room_state[offset], name);
         }
@@ -2558,6 +2625,36 @@ mod tests {
         ram[OBJ_X] = 0x20;
         ram[OBJ_STATE + 4] = 1;
         assert_eq!(cols(&ram)[3], 0.0, "every hand out of the wall");
+    }
+
+    /// Schema 13 (T2's input): `wallmaster_flush` is Link on a pixel a hand comes out at with a Wallmaster in the room,
+    /// whether or not one waits in the wall (P93: hands came only at X `$20`/`$D0`, Y `$5D`/`$BD`; never half a square
+    /// off, never in a corner square).
+    #[test]
+    fn room_state_wallmaster_flush() {
+        let cols = |ram: &[u8; RAM_SIZE]| {
+            let v = once(ram).room_state;
+            [r::WALLMASTER_LURE, r::WALLMASTER_FLUSH].map(|i| v[i])
+        };
+        let mut ram = room(0x20, 0x8D);
+        assert_eq!(cols(&ram), [0.0, 0.0], "no Wallmaster");
+        put(&mut ram, 4, enemy::WALLMASTER, 0, (0, 177));
+        for ((x, y), flush) in [
+            ((0x20, 0x8D), 1.0),
+            ((0xD0, 0x75), 1.0),
+            ((0x60, 0x5D), 1.0),
+            ((0x60, 0xBD), 1.0),
+            ((0x28, 0x75), 0.0),
+            ((0x60, 0x65), 0.0),
+            ((0x21, 0x8D), 0.0),
+            ((0x20, 0x5D), 0.0),
+            ((0xD0, 0xBD), 0.0),
+        ] {
+            (ram[OBJ_X], ram[OBJ_Y]) = (x, y);
+            assert_eq!(cols(&ram), [flush, flush], "Link at (${x:02X}, ${y:02X}), a hand waiting");
+        }
+        (ram[OBJ_X], ram[OBJ_Y], ram[OBJ_STATE + 4]) = (0x20, 0x8D, 1);
+        assert_eq!(cols(&ram), [0.0, 1.0], "every hand out of the wall: flush, no lure");
     }
 
     /// Schema 12: `shot_beat_known` and `shot_beat_time` are the watch's count since a Blue Wizzrobe's shot was seen
