@@ -997,8 +997,11 @@ paired on fresh seeds and 9x16's hits a visit.
     `target` block's columns keep their meaning; the replay's TARGETS role stays `monster`); the heading and the frame
     phase change what columns mean (a schema bump, with whatever else that retrain changes). The owner decides
     whether the reward's shaping may keep the true position ("look-ahead in training only") when the observation's
-    target does not. Pinned until then: `tests/test_obs_schema12.py` `test_ganons_room_reads_as_schema_11_read_it`
-    (his room hashed against a schema 11 record), `crates/env/tests/hidden.rs`
+    target does not. **Items 1 and 2 are in 2.0.4.0** (the owner, Dec 9, after GanonScout's scout: MASK 81.0% won
+    against OPEN's 74.3%; `obs.ganon_masked` in `specialists/d3first/ganon.yaml`, the target from the watch's predictor,
+    the shaping on his true position, docs/observation-2.0.4.0.md §2); item 4 stays (the frame phase is what the
+    predictor's jump-spot parity reads). Pinned on 2.0.4.0's code: `tests/test_obs_schema12.py`
+    `test_ganons_room_reads_as_recorded`; the switch off: `crates/env/tests/hidden.rs`
     `ganons_room_is_observed_as_schema_11_observed_it`.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the

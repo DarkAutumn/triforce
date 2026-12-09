@@ -2,7 +2,8 @@
 //! silver arrow" and "Ganon's hidden position and heading reach the network"): Ganon's room 9x42 from the walked
 //! arrival `d3first_9_42s_0`, watched frame by frame through a `Session` (Link's hearts held):
 //!
-//! - BOOMERANG is never offered there (game.yaml `no_boomerang`), Link holding the boomerang;
+//! - BOOMERANG is never offered there: the efficacy mask's table (`zelda::efficacy`; `env/tests/efficacy.rs`
+//!   `ganon_takes_neither_bomb_nor_boomerang`), not tested here;
 //! - the watch's memory of him (`zelda::watch::GanonMemory`: his last place drawn, his rule, his fireballs, the jump
 //!   spot's parity) is where RAM has him on every frame he is invisible;
 //! - the opening walk-stab (routes.yaml `macros: {ganon_opening: true}`): SWORD W is the one action at control, the
@@ -90,22 +91,6 @@ fn fight(seed: u64, frames: usize, mut on_frame: impl FnMut(&S, usize)) {
         s.press(pad | a, 1);
         keep_hearts(&mut s, hearts);
         on_frame(&s, frame);
-    }
-}
-
-#[test]
-fn the_boomerang_is_never_offered_in_ganons_room() {
-    assert!(GameMap::builtin().no_boomerang(MapLocation::new(9, 0x42, false)));
-    let Some((mut s, hearts)) = arrive(0) else { return };
-    s.apply_ram(&[(Var::RegularBoomerang, 1)]);
-    s.act(Action::new(ActionKind::Sword, Direction::W, 0).unwrap()).unwrap();
-    let mut rng = ChaCha8Rng::seed_from_u64(7);
-    for step in 0..300 {
-        assert!(s.mask().directions(ActionKind::Boomerang).is_empty(), "step {step}");
-        let pad = PADS[rng.random_range(0..4)];
-        s.press(pad, 6);
-        keep_hearts(&mut s, hearts);
-        s.apply_ram(&[(Var::RegularBoomerang, 1)]);
     }
 }
 
