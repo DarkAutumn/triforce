@@ -1958,7 +1958,7 @@ fn target_out_on_ladder(room: &zelda::room::Room, wavefront: &Wavefront, tile: (
     (1..=2)
         .map(|s| (tile.0 + dx * s, tile.1 + dy * s))
         .take_while(|&(c, r)| room.ladder_stand(c, r))
-        .any(|t| wavefront.get(t) == Some(0) && room.ladder_banks(t).iter().any(|&(bank, _)| bank == tile))
+        .any(|t| wavefront.get(t) == Some(0) && room.ladder_banks(t).any(|(bank, _)| bank == tile))
 }
 
 /// Side of the current room that leads back to the previous room.

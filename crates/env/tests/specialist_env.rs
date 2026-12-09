@@ -11,7 +11,7 @@ mod common;
 
 use common::{MachineState, TfzStore, ZCore, assert_obs_valid, open_core};
 use env::config::{
-    BombUse, GameData, HpBound, RamRandomization, RewardConfig, SpecialistConfig,
+    BombUse, ClipsConfig, GameData, HpBound, RamRandomization, RewardConfig, SpecialistConfig,
 };
 use env::critic::{Critique, GameplayCritic};
 use env::curriculum::{Curriculum, CurriculumSpec};
@@ -1277,6 +1277,36 @@ fn the_target_takes_no_ladder_that_leads_nowhere() {
     let bank = wavefront.get((19, 6)).expect("the bank");
     for on in [(19, 7), (19, 8)] {
         assert!(wavefront.get(on).is_some_and(|d| d > bank), "{on:?}: {:?} against the bank's {bank}", wavefront.get(on));
+    }
+    release(env);
+}
+
+/// 0x5F after the wrap from 0x60 (the 2.0.4.0 schema 5 comparison, Dec 9: `ow-zora`'s `0_5fe_*` traces): Link walks
+/// back E off the heart's platform (X `$C0`-`$CF`) onto the water of rows 9-10. Its tiles (25-26, 9-10) are ladder
+/// tiles within a ladder's reach of the platform's bank (24, r), and the ladder clip E starts from them, toward
+/// nothing the objective wants. The path map left a skip's start at the search's distance, which the search no longer
+/// gives a ladder tile: the target read "no step, distance 1" there. Now a skip's start the search left unreached
+/// counts from its bank like any ladder tile, and the target's step is W, back onto the platform. (27, 10), X `$D8`,
+/// which only the clip passes, had no distance before the path map either.
+#[test]
+fn the_water_0x5f_lands_on_from_the_wrap_keeps_its_target() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "ow-zora", Some("0_5fe_0"), |c| c.clips = ClipsConfig { enabled: true, off_share: 0.0 });
+    env.reset(Some(0), None).unwrap();
+    for slot in 1..=11u16 {
+        env.session_mut().nes_mut().poke(0x34F + slot, 0);
+    }
+    for (x, y) in [(200, 0x85), (200, 0x8D), (208, 0x85), (208, 0x8D)] {
+        env.session_mut().apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0)]);
+        let obs = act(&mut env, "WAIT W 0").obs;
+        let here = state(&env).clone();
+        let (tc, tr) = here.link.tile();
+        let wavefront = env.objective().unwrap().wavefront.clone().expect("a wavefront");
+        assert!(here.room().ladder_stand(tc, tr), "({tc}, {tr}) is a ladder tile");
+        assert!(wavefront.jumps_from((tc, tr)).next().is_some(), "({tc}, {tr}) starts the ladder clip");
+        let bank = wavefront.get((24, tr)).expect("the platform");
+        assert_eq!(wavefront.get((tc, tr)), Some(bank + tc - 24), "({tc}, {tr}) counts from the platform");
+        assert_eq!(target_step(&obs), ('W', Some(bank + tc - 24)), "({tc}, {tr}): {:?}", obs.target);
     }
     release(env);
 }
