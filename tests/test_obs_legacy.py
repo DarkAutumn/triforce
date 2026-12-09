@@ -13,11 +13,16 @@ press point; every trace first differs in the mask, or the mask and the target, 
 observation schema 12 (Hidden65, 2.0.3.0: a Leever under ground and the Zora before its mound are shown where they
 were last drawn, without a facing; 108 of the 592 traces moved, in 1,291 values, each a position, velocity or facing
 column of a Leever or Zora that is not drawn or the velocity of one on its first drawn observation after; the actions
-drawn, the game and every other key and column were equal step by step), and the wavefront's one vertical rule (M28,
+drawn, the game and every other key and column were equal step by step), the wavefront's one vertical rule (M28,
 2.0.3.0, target85: 3 traces moved, in 13 `target` values of 7 observations: ow-moblin `0_4dw_2` blank to S, ow-octorok
 `0_78w_1` E to N on three steps, ow-peahat `0_1fn_2` a distance of 23 to 21 on three; the actions, the RAM and every
-other key were equal step by step). Each change's comparison is in the commit that recorded it. Before 2.0.2.0 they
-were kept as layers of per-change hashes over the first record; the fixture now holds the current hashes alone.
+other key were equal step by step), and the cheated bomb selected on B (R4, 2.0.4.0, BombMenu: 1 trace of 592 moved,
+boss-manhandla `3_4dw_2`; it first differs at step 30, the on-demand BOMB S with an empty bag and B on slot 0, which
+spends 0 item-screen frames instead of 124 and leaves every key and column equal, the RAM differing only where the
+paused frames run on (the frame counter, the random numbers `$18-$24`, timers, sound, the sprite buffer, monster
+counters the draws drive); the monsters move apart from step 31 and the seeded draws from step 43). Each change's
+comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change hashes over the
+first record; the fixture now holds the current hashes alone.
 Never re-record (`--write`) to make this test pass: re-record only after such a comparison, and say what moved.
 
 A family's trace order (a state's seed is its place in the sorted list of the first record, `order`, so states added
