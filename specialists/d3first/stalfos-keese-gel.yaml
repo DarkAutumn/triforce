@@ -59,7 +59,7 @@ reward:
   item_targets: true
   heart_value:
     exit: true
-    potential: 20
+    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
   exposed_attack_penalty: 0.1             # the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md)
 obs:
   objective: true

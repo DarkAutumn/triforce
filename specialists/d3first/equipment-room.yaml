@@ -19,4 +19,5 @@ no_damage_steps: 150
 # Pacing under a Keese costs from the first wasted frame (§7 2-3): with the exit the objective, the Keese neither make
 # the cellar threatened for `penalty-aimless` nor pay a hit, and the aimless charge is 0.006 a wasted frame (-0.23/s
 # net of the walking reward's discount refund).
-reward: {aimless_penalty: 0.006, cellar_keese: true}
+# heart_value.potential 57: 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price).
+reward: {aimless_penalty: 0.006, cellar_keese: true, heart_value: {potential: 57}}

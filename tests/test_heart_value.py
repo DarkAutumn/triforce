@@ -193,6 +193,35 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
         assert values == sorted(values) and values[2] < values[4] < values[6]
 
 
+# The mean price of one heart (the top heart lost from full, clip way) before 2.0.4.0's refit, weighted by the visits
+# each step gets in 2.0.3.0's 2000 whole games, times the families' potential 20 (the table of `cd2240db~1`).
+OLD_MEAN_HEART = 20 * 0.0763
+
+
+def test_the_d3first_tasks_price_the_average_heart_as_before_the_refit():
+    """2.0.4.0 (the owner, plan item 86): the refit from 2.0.3.0's whole games kept its shape and lowered the mean
+    price of a heart about 2.9 times, so every d3first task that prices hearts states `potential: 57` (the families'
+    20 x 0.0763 / 0.0266): the visit-weighted mean top heart of the table as it is, times the potential, is the old
+    one's within 2%; every other d3first task prices none (no potential without the exit term, nor the reverse)."""
+    from triforce.specialist import load_specialist, task_files
+    root = Path(__file__).resolve().parent.parent
+    table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
+    curves = [row['clips'] for row in table['steps'] if row['clips'] is not None]
+    mean = sum(c['visits'] * (c['values'][-1] - c['values'][-3]) for c in curves) / sum(c['visits'] for c in curves)
+    priced, potentials = [], set()
+    for path in task_files():
+        rel = path.relative_to(root / 'specialists').as_posix()
+        if not rel.startswith('d3first/') or '/_' in rel:
+            continue
+        hv = load_specialist(str(path)).to_dict()['reward']['heart_value']
+        assert hv['exit'] == (hv['potential'] > 0), (rel, hv)
+        if hv['exit']:
+            priced.append(rel)
+            potentials.add(hv['potential'])
+    assert len(priced) == 15 and potentials == {57.0}, (priced, potentials)
+    assert abs(57 * mean / OLD_MEAN_HEART - 1) < 0.02, (mean, 57 * mean)
+
+
 def test_a_table_is_realigned_onto_a_changed_route_without_a_fit():
     """`--realign` (2.0.3.0): a table fitted for an older form of the route filed under the route as it stands with no
     chain read: a step both forms have keeps its row, a step that left is dropped, a step with no counterpart borrows
