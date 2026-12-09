@@ -6,6 +6,7 @@ asm:Wallmaster_Update, the counters' ``hand_out_<wall>``)."""
 import importlib.util
 import json
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,7 @@ def test_one_start_a_wall_from_a_real_arrival(builder, tmp_path):
             if terminated or truncated:
                 break
         visit = exact.take_visits()[0]
-        came[wall] = {side: visit[f'hand_out_{side.lower()}'] for side in 'NSWE'}
+        before = Counter(h[0] for h in meta['source']['hands_out'])    # the visit starts with these out
+        came[wall] = {side: visit[f'hand_out_{side.lower()}'] - before[side] for side in 'NSWE'}
         assert sum(came[wall].values()) == came[wall][wall], (track.name, came[wall])
     assert came['N']['N'] + came['E']['E'] >= 1, f"a hand out of the E or N wall, by the game: {came}"
