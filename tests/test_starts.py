@@ -25,11 +25,6 @@ GENERATION = starts.generation_file(ROUTE)
 # owner, question 26: the bag comes from the arrivals).
 AWAITING_A_REASON: dict[str, list[str]] = {}
 
-# Stage78 (Dec 4): the tasks whose every seed door lies after the red ring's route change, where the table refitted
-# from 2.0.2.0 has no arrival (`chain_hp.d3first.json` `provenance.mapping.unfitted`); the native loader refuses a share
-# drawn with no arrival in any of a task's rooms, so they state none, with the reason, until the route's own chains.
-NO_ARRIVALS = ('ganon@d3first', 'lanmola@d3first', 'ow-boulder@d3first', 'patra@d3first')
-
 # What was staged until Dec 3, as `specialists/d3first/_staged_kills_off.yaml` keeps it: task -> room -> kills.
 WAS_STAGED = {
     'darknut': {'(3, 0x5b, W)': [1, 3], '(5, 0x05)': [1, 5], '(5, 0x64)': [1, 5], '(8, 0x5e)': [1, 4],
@@ -45,20 +40,23 @@ def effective(key: str) -> dict:
     return load_specialist(task_yaml(key)).to_dict()
 
 
-def test_the_generation_draws_half_from_2_0_2_0s_refit_by_default():
+def test_the_generation_draws_half_from_the_previous_models_refit_by_default():
     """The owner, Dec 3: "the hearts and bombs draws are refitted from 2.0.2.0's whole games by default"; Dec 4,
     question 28: "the share of resets drawn from real arrivals 0.5" (it was 1.0, the builder's reading). Half the seed
-    resets take the hearts and bombs of one of 2.0.2.0's arrivals at their door (`chain_hp`, `chain_bombs` 0.5) once
-    the table says it was fitted from 2.0.2.0 (`arrivals_from`), with no further edit, the other half the `hp`,
-    `full_hp`, `bombs` and `bombs_share` draws; before that refit a training that draws it is refused
+    resets take the hearts and bombs of one of the previous model's arrivals at their door (`chain_hp`, `chain_bombs`
+    0.5) once the table says it was fitted from that model (`arrivals_from`), with no further edit, the other half the
+    `hp`, `full_hp`, `bombs` and `bombs_share` draws; before that refit a training that draws it is refused
     (`triforce.inputs.check_arrival_table`, tests/test_inputs.py), and a load draws nothing from it
     (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs). No harvested start unless a task states its
-    share."""
+    share. 2.0.4.0: the previous model is 2.0.3.0, the table refitted from its two 1000-game sets from power on, and
+    the table says so."""
     assert starts.generation_defaults(ROUTE) == {
         'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5, 'bombs': [0, 8],
                   'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None,
                   'room_low_hearts': None},
-        'arrivals_from': '2.0.2.0', 'harvested_fraction': 0}
+        'arrivals_from': '2.0.3.0', 'harvested_fraction': 0}
+    table = json.loads((Path(__file__).resolve().parents[1] / 'triforce' / 'chain_hp.d3first.json').read_text())
+    assert table['provenance']['model'] == '2.0.3.0'
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
 
@@ -72,15 +70,10 @@ def test_no_task_draws_its_share_from_the_table_otherwise(key):
     task = effective(key)
     defaults = starts.generation_defaults(ROUTE)
     draws, reasons = task['ram_randomization'], task['ram_randomization'].get('reasons') or {}
-    if key in NO_ARRIVALS:
-        assert draws.get('chain_hp') == 0 and draws.get('chain_bombs') == 0 and {'chain_hp', 'chain_bombs'} <= set(reasons)
-        table = json.loads((Path(__file__).resolve().parents[1] / 'triforce' / 'chain_hp.d3first.json').read_text())
-        doors = {Path(p).stem[len('d3first_'):-len('_0')]
-                 for p in load_specialist(task_yaml(key)).resolve_start_states(str(REPO_STATES_DIR))}
-        assert doors and doors <= set(table['provenance']['mapping']['unfitted']), doors
-    else:
-        assert draws.get('chain_hp') == 0.5 and draws.get('chain_bombs') == 0.5
-        assert 'chain_hp' not in reasons
+    # 2.0.4.0: the refit from 2.0.3.0's whole games fits every door of the route (Dungeon 9 and the leg to it too), so
+    # no task states its own share any more (Stage78's four, whose doors 2.0.2.0's table left unfitted, draw it now).
+    assert draws.get('chain_hp') == 0.5 and draws.get('chain_bombs') == 0.5
+    assert 'chain_hp' not in reasons and 'chain_bombs' not in reasons
     assert starts.hidden_overrides(task, defaults) == []
 
 
@@ -189,7 +182,7 @@ def test_a_task_draws_as_its_generation_does_or_says_why(key):
         f"{key}: a hearts or bombs draw differs from {GENERATION.name} without ram_randomization.reasons (or one "
         f"awaited now has its reason: take it off AWAITING_A_REASON)")
     assert starts.idle_reasons(task, defaults) == [], f"{key}: a reason for a draw that is the generation's"
-    assert task['harvested_fraction'] == 0 and task['arrivals_from'] == '2.0.2.0'
+    assert task['harvested_fraction'] == 0 and task['arrivals_from'] == '2.0.3.0'
     assert starts.task_problems(key) == {'unreasoned': AWAITING_A_REASON.get(key, []), 'idle_reasons': [],
                                          'unjustified': [], 'ungoverned': False}
 
@@ -202,8 +195,7 @@ def test_the_overrides_on_record_carry_their_reasons():
         'boss-aquamentus@d3first': ['room_low_hearts'],
         'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
         'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share'],
-        'ganon@d3first': ['chain_bombs', 'chain_hp', 'full_hp', 'hp'],
-        **{key: ['chain_bombs', 'chain_hp'] for key in NO_ARRIVALS if key != 'ganon@d3first'}}
+        'ganon@d3first': ['full_hp', 'hp']}
     assert set(AWAITING_A_REASON) <= set(TASKS)
 
 

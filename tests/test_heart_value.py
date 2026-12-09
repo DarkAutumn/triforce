@@ -164,6 +164,7 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     no heart at 0x47: 275 steps) could not refit (no place in the queue before 2.0.2.0 lands): the table was realigned
     (`--realign`, no chain read): rows 0-228, to Dungeon 8's triforce, are the 292-step table's; from 229 the old
     route's rows (fitted with the ring and 15 containers ahead) were then taken out (`--unfit-from 229`, Stage78):
+    `unfitted` said so, and no heart was priced there.  D9x86 (Dec 7) refit those rows alone (`--from-step 229`) from
     `gen3-teachers`' chains.  2.0.4.0 refit the whole table from 2.0.3.0's two official 1000-game sets from power on
     (`route-po` seeds 0-999, `route-po-fresh` 1000-1999; no `--from-step`): every clip-way step to Zelda has a curve
     from at least 900 visits, no realign, refit or unfit marker is left, and Ganon's 9:0x42 and Patra 3's 9:0x52 kill
