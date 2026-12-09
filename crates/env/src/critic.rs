@@ -114,13 +114,6 @@ fn splits_under_shot(state: &GameView, e: &zelda::game::Enemy) -> bool {
 /// nothing for a bomb ([`NO_KEESE_BOMB_PAY`]).
 pub const SPLIT_CHILD_REWARD: f64 = 0.1;
 
-/// A live monster is in `state`'s room for a bomb to be thrown at: active and not dying. W1 prices only bombs laid so
-/// (O4's efficacy mask takes BOMB away where none is; `zelda::efficacy::bomb_useful`, by monster type, is the same
-/// test made exact and replaces this one where both land).
-fn bomb_target_alive(state: &GameView) -> bool {
-    state.enemies.iter().any(|e| e.is_active() && !e.is_dying())
-}
-
 /// What a look-ahead prediction's firing step was paid for it ([`crate::rewards::price_predictions`]), kept by the
 /// critic until the prediction settles ([`GameplayCritic::set_prices`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1031,15 +1024,16 @@ impl GameplayCritic {
     /// `penalty-bomb-wasted` (2.0.4.0, W1, [`WASTED_BOMB_SCALE`]): a weapon bomb whose blast ended having hurt
     /// nothing (no monster lost HP or died to it, `zelda::change::Observed::blast_bombs`: a Darknut's parry is
     /// nothing) pays the price it was given when laid, on the step its blast ends, outside the step's clamp as the
-    /// spoiled bomb is. Watched from the BOMB step on are Link's bombs laid while a monster lives in the room
-    /// ([`bomb_target_alive`]) whose look-ahead predicted no hit (a predicted hit that misses is already
-    /// `penalty-bomb-spoiled`: one price per bomb that hurt nothing), and none of the bombs the route wants for
-    /// something else: one in reach of a shut wall or rock wall (`zelda::bombs::wall_in_reach`, the route's wall
-    /// bombs and 9:0x56's under the fight among them), a `bomb_weapon` room's (Manhandla) or one laid where a Dodongo
-    /// lives (its smoke stuns him, a swallow eats it: neither costs HP; `critique_dodongo` prices those), the 10th
-    /// damage-free kill's try. The price is a fraction of the bomb's worth to the route ahead, read when it is laid:
-    /// the wall's pay while Link holds no more of his own than the route still needs (`Objective::bombs_ahead`), else
-    /// 0 (no watch). A bomb still burning when Link leaves the room or dies costs nothing.
+    /// spoiled bomb is. Watched from the BOMB step on are Link's bombs laid while a monster a bomb hurts lives in the
+    /// room (`zelda::efficacy::bomb_useful`, O4's test by monster type) whose look-ahead predicted no hit (a predicted
+    /// hit that misses is already `penalty-bomb-spoiled`: one price per bomb that hurt nothing), and none of the bombs
+    /// the route wants for something else: one in reach of a shut wall or rock wall (`zelda::bombs::wall_in_reach`,
+    /// the route's wall bombs and 9:0x56's under the fight among them), a `bomb_weapon` room's (Manhandla) or one laid
+    /// where a Dodongo lives (its smoke stuns him, a swallow eats it: neither costs HP; `critique_dodongo` prices
+    /// those), the 10th damage-free kill's try. The price is a fraction of the bomb's worth to the route ahead, read
+    /// when it is laid: the wall's pay while Link holds no more of his own than the route still needs
+    /// (`Objective::bombs_ahead`), else 0 (no watch). A bomb still burning when Link leaves the room or dies costs
+    /// nothing.
     fn critique_wasted_bomb(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
@@ -1071,7 +1065,7 @@ impl GameplayCritic {
             && !c.map.bomb_weapon(prev.full_location())
             && !prev.enemies.iter().any(dodongo)
             && !prev.next_kill_arms_drop()
-            && bomb_target_alive(prev)
+            && zelda::efficacy::bomb_useful(prev)
         {
             for (slot, at) in zelda::bombs::new_bomb_slots(prev, curr) {
                 if zelda::bombs::wall_in_reach(prev, at).is_some() || hurt(slot) {

@@ -1965,7 +1965,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   there is a Vire's; Dec 4).
 - *A wasted bomb* (2.0.4.0, W1; the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard. If
   we find link never uses the bombs we've failed"; `GameplayCritic::critique_wasted_bomb`). A weapon bomb laid while a
-  monster lives in the room, with no hit predicted, whose blast ends having hurt nothing
+  monster a bomb hurts lives in the room (`zelda::efficacy::bomb_useful`, O4's table by type), with no hit predicted,
+  whose blast ends having hurt nothing
   (`change::Observed::blast_bombs`: no monster lost HP or died to it; a Darknut's parry is nothing) pays
   `penalty-bomb-wasted` on the step its blast ends: `critic::WASTED_BOMB_SCALE` (a third, the one tunable) of a wall's
   pay (0.25) while Link holds no more of his own bombs than the route still needs (`Objective::bombs_ahead`,
@@ -1973,7 +1974,7 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   way; drops not counted), else nothing. With `penalty-bomb-used` such a bomb nets −0.50, as a spoiled one does. Not
   priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
   `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
-  monster (the efficacy mask's case), a bomb still burning when Link leaves.
+  monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
 - `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted` and `reward-manhandla-hand` sit outside the
   step's ±1 clamp.
 
