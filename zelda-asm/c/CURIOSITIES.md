@@ -9,7 +9,7 @@ apart step by step in the same way, see [RAFT-SKIP.md](RAFT-SKIP.md), the worked
   [`../src/`](../asm/), following callees across banks. Every routine named links to its assembly and, where
   this folder has its C, to the C: `` `Name` [[asm] · [c]] ``. Every quoted C block sits
   directly under the link of the routine it comes from and is copied from that routine as written; a
-  `/* ... */` line marks lines left out. Where a routine has no C yet, the quote is its assembly.
+  `/* ... */` line marks lines left out. Where an entry is about the bytes themselves, the quote is assembly.
   `tools/asm.py check` verifies that every link resolves and that every quoted C block matches the C (see
   [README.md](README.md), "What is proven", for how a C file is proven against its assembly).
 - *Against the assembly.* The claims were then checked against the assembly, line by line, and what held up
@@ -860,17 +860,17 @@ rule runs after the room-bound test: the basis of the ladder clip (4x21, ox5f) i
             CheckLadderRoom();
 ```
 
-Its `CheckLadderRoom` step, in the assembly:
+Its `CheckLadderRoom` step:
 
-`Link_EndMoveAndAnimate` [[asm](../asm/bank7/link-animate-ladder.asm#L150) · [c](bank7/link-animate-ladder.c#L163)]
-```asm
-    JSR Obj_FindEmptyMonsterSlot
-    BEQ @CheckWarps
-    LDA ObjInputDir
-    BEQ @CheckWarps
-    LDX EmptyMonsterSlot
-    CMP ObjDir
-    BNE @CheckWarps
+`Link_EndMoveAndAnimate@CheckLadderRoom` [[asm](../asm/bank7/link-animate-ladder.asm#L190) · [c](bank7/link-animate-ladder.c#L102)]
+```c
+    /* A free monster slot, and Link pushing the way he faces (ObjInputDir as Link_HandleInput left it). */
+    u8 type_seen, free_slot;
+    if (!Obj_FindEmptyMonsterSlot(&type_seen, &free_slot))
+        return;
+    u8 dir = ObjInputDir[Link_Id];
+    if (dir == Dir_None || dir != ObjDir[Link_Id])
+        return;
 ```
 `Walker_AcceptMovingDir` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L200) · [c](bank7/walker-collision-screen-edge.c#L155)]: `if (LadderSlot != 0) return;`. Labels:
 `Ladder_CheckAndDraw` [[asm](../asm/bank5/ladder.asm#L44) · [c](bank5/ladder.c#L40)].
@@ -3650,20 +3650,12 @@ first sprite isn't the bad one, it patches the second without checking.
 
 **Why, in the code:** [bank4/wallmaster.c](bank4/wallmaster.c), `PatchSprites` (`Wallmaster_State1Trip@PatchSprites` [[asm](../asm/bank4/wallmaster.asm#L334) · [c](bank4/wallmaster.c#L120)]):
 
-`Wallmaster_State1Trip` [[asm](../asm/bank4/wallmaster.asm#L231) · [c](bank4/wallmaster.c#L174)]
-```asm
-    LDX CurObjIndex             ; The call above used X.
-    LDA ObjAnimFrame, X
-    BEQ @Exit
-    ; ...
-    LDY $00
-    LDA Sprites+1, Y
-    CMP #$9C
-    BEQ :+
-    LDY $01
-:
-    LDA #$AC
-    STA Sprites+1, Y
+`Wallmaster_State1Trip@PatchSprites` [[asm](../asm/bank4/wallmaster.asm#L334) · [c](bank4/wallmaster.c#L120)]
+```c
+    if (ObjAnimFrame[CurObjIndex] == 0)
+        return;                                         /* the open hand is right as it is */
+    u8 record = Sprites[LeftRecord + Sprite_Tile] == Tile_WrongLeftHand ? LeftRecord : RightRecord;
+    Sprites[record + Sprite_Tile] = Tile_HandLeft;
 ```
 The asm comment: "the left side, $9C/$9D, is the Keese's second image ... patched to the left side that both
 hand images share". Wallmaster sprites near the side walls are also pushed behind the background
@@ -3756,29 +3748,16 @@ then runs straight until blocked. At most 2 are up at once. It refuses to surfac
 rows of the screen) and across the screen wrap. Facing left or right it surfaces on Link's exact Y; up or down
 it snaps to a grid row.
 
-**Why, in the code.** [bank4/leever.c](bank4/leever.c), `TrySurface` in `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]:
+**Why, in the code.** [bank4/leever.c](bank4/leever.c), `TrySurface` in `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]: it
+starts with `ObjDir[leever] = ObjDir[Link_Id];        /* ahead of him */` and
+`if (Random[leever + 1] >= BehindLinkRoll)` `Obj_ReverseDirAndMovingDir(leever);  /* behind him */`, then, sideways:
 
-`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]
-```asm
-    ; Face in the same direction as Link: this puts the leever ahead of him.
-    LDA ObjDir
-    STA ObjDir, X
-
-    ; Randomly (Random >= $C0, 1 in 4) face the opposite direction: this puts it behind him.
-    LDA Random+1, X
-    CMP #$C0
-    BCC :+
-    JSR Obj_ReverseDirAndMovingDir
-    ; ...
-@PlaceHorizontally:
-    ; Begin with the leever's Y set to Link's Y (not aligned).
-    LDA ObjY
-    STA ObjY, X
-
-    ; If Y coordinate < $5D (top of the third square row), then
-    ; it's too close to the top edge of the screen. So, return.
-    CMP #$5D
-    BCC @Exit
+`Leever_UpdateRed@PlaceHorizontally` [[asm](../asm/bank4/leever.asm#L318) · [c](bank4/leever.c#L135)]
+```c
+        /* asm:Leever_UpdateRed@PlaceHorizontally: Link's Y, not aligned. */
+        ObjY[leever] = ObjY[Link_Id];
+        if (ObjY[Link_Id] < TopSurfaceY)
+            return false;
 ```
 **How a player would see it.** Turn around and the next Leever appears behind your old facing. Standing in the
 top two rows facing sideways or up, they can't surface ahead of you at all.
@@ -3794,32 +3773,18 @@ top two rows facing sideways or up, they can't surface ahead of you at all.
 1 roll in 4), then runs straight back along that line and never turns. At most two are out at once, and they
 come at least 11-20 frames apart. Placed sideways, it takes Link's exact Y (not snapped to the grid).
 
-**Why, in the code:** [bank4/leever.c](bank4/leever.c), `TrySurface` (`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]):
+**Why, in the code:** [bank4/leever.c](bank4/leever.c), `TrySurface` (`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]): the same
+facing and 1-in-4 reversal as above, then:
 
-`Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](bank4/leever.c#L174)]
-```asm
-    ; Face in the same direction as Link: this puts the leever ahead of him.
-    LDA ObjDir
-    STA ObjDir, X
-
-    ; Randomly (Random >= $C0, 1 in 4) face the opposite direction: this puts it behind him.
-    LDA Random+1, X
-    CMP #$C0
-    BCC :+
-    JSR Obj_ReverseDirAndMovingDir
-    ; ...
-@PlaceHorizontally:
-    ; Begin with the leever's Y set to Link's Y (not aligned).
-    LDA ObjY
-    STA ObjY, X
-
-    ; If Y coordinate < $5D (top of the third square row), then
-    ; it's too close to the top edge of the screen. So, return.
-    CMP #$5D
-    BCC @Exit
-    ; ...
-    ; Turn around, so that the leever faces back toward where Link is.
-    JSR Obj_ReverseDirAndMovingDir
+`Leever_UpdateRed@PlaceHorizontally` [[asm](../asm/bank4/leever.asm#L318) · [c](bank4/leever.c#L135)]
+```c
+        /* asm:Leever_UpdateRed@PlaceHorizontally: Link's Y, not aligned. */
+        ObjY[leever] = ObjY[Link_Id];
+        if (ObjY[Link_Id] < TopSurfaceY)
+            return false;
+    /* ... */
+    leever = Leever_CycleRedStateAndDraw(leever);
+    Obj_ReverseDirAndMovingDir(leever);      /* it faces back toward where Link is */
 ```
 **How a player would see it.** Walk backwards (face away from where you're going) through Leever fields and
 they surface ahead of your face, i.e. behind your path.
@@ -4788,17 +4753,16 @@ any Dodongo found left of X $20 to face right.
 soon as one of them has died, whatever is left. A big Digdogger of type $38 splits into three small ones; kill
 one, step out and back in, and the room is empty (and its shutters open). Lanmola gets its own variant (C140).
 
-**Why, in the code.** `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110) · [c](bank5/room-history-uw.c#L77)] ([asm/bank5/room-history-uw.asm](../asm/bank5/room-history-uw.asm)):
-```asm
-    LDY RoomObjTemplateType
-    CPY #$32
-    BCC @CompareCounts
-    CPY #$3A                    ; Lanmola excluded
-    BEQ @CompareCounts
-    CPY #$3B
-    BEQ @CompareCounts
-    CPY #$49
-    BCC @StoreMax               ; one kill of a boss type: all dead
+**Why, in the code.** `RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110) · [c](bank5/room-history-uw.c#L77)], with `IsNonRecurring`:
+`return type >= SingleDodongo && type != RedLanmola && type != BlueLanmola && type <= Patra2;`
+
+`RoomHistory_SaveKillCountUW` [[asm](../asm/bank5/room-history-uw.asm#L110) · [c](bank5/room-history-uw.c#L77)]
+```c
+    u8 kill_bits = AllDeadBits;
+    if (RoomObjCount == 0
+        || (RoomKillCount != 0 && IsNonRecurring(RoomObjTemplateType))
+        || RoomKillCount >= RoomObjCount) {
+        LevelKillCounts[RoomId] = AllDeadKills;
 ```
 The split keeps the room's template type $38 and sets `RoomObjCount = ChildDigdoggerCount`
 ([bank4/digdogger.c](bank4/digdogger.c), `Digdogger_HandleFlute@MakeChildren` [[asm](../asm/bank4/digdogger.asm#L128) · [c](bank4/digdogger.c#L90)]).
@@ -4909,7 +4873,8 @@ whose type is 0, and entry 0 of the table is not data: it is the RTS opcode ($60
 it. $60 reads as 6/16 of a heart, so an attached head deals 3/8 of a heart (3/16 with the blue ring, 3/32 with
 the red). Neck bases and flying heads do a normal full heart.
 
-**Why, in the code.** asm ([asm/bank1/monster-collisions.asm](../asm/bank1/monster-collisions.asm)):
+**Why, in the code.** The assembly, since the point is the bytes themselves (an RTS opcode doubling as a table's
+first entry) ([asm/bank1/monster-collisions.asm](../asm/bank1/monster-collisions.asm)):
 ```asm
     STA $03
 ; Entry $00 is not data: it is the RTS opcode ($60) that ends Obj_GetMiddle.
@@ -5995,7 +5960,7 @@ carries over from the previous screen, so re-entering the same screen can give a
 randomness. The "not too close to Link" check uses 8-bit differences, so a spot at the opposite screen edge can
 count as "too close" (Link at X $00, spot at X $F0 reads as 16 pixels away).
 
-**Why, in the code.** No C yet. [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)] and `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)]
+**Why, in the code.** `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)] and `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)]
 (`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)], `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)]): "Nothing here is random: the positions depend only on Link's
 entry direction, SpawnCycle and which spots are safe."
 **Interest:** ★★ **Probably known?** Niche. **Confidence:** High.
@@ -6009,18 +5974,22 @@ keeps clear of the side you came from. Slots 1-9 take the spots in order, starti
 wall or within 34 pixels of Link (on both axes) is skipped. Since all 9 slots get a spot every time, the starting point only
 moves when a spot is skipped: in open rooms monsters start in the same places on every visit.
 
-**Why, in the code.** [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)] (no C yet); lists in
-[asm/bank5/mode-inits-obj-lists.asm](../asm/bank5/mode-inits-obj-lists.asm), `Spawn_PosListFacingRight` [[asm](../asm/bank5/mode-inits-obj-lists.asm#L124)] etc.
-```asm
-    LDY SpawnCycle
-    LDX #$01                    ; First slot to place.
-@LoopSpawnSpot:
-    LDA ($06), Y                ; Spot byte: high nibble = row, low nibble = column.
-    ...
-    JSR Spawn_IsSafeSpot
-    BCS :+                      ; Unsafe: keep this slot and try the next spot for it.
-    INX
-:   INY                         ; the list has 9 entries and wraps
+**Why, in the code.** Lists in [asm/bank5/mode-inits-obj-lists.asm](../asm/bank5/mode-inits-obj-lists.asm), `Spawn_PosListFacingRight` [[asm](../asm/bank5/mode-inits-obj-lists.asm#L124)] etc.:
+
+`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)]
+```c
+        /* Slots 1-9, from where the previous room stopped in the list. */
+        spot_index = SpawnCycle;
+        u8 slot = FirstSpawnSlot;
+        do {
+            u8 spot = MEM[(u16)(W16(SpotListPtr) + spot_index)];
+            ObjX[slot] = spot << 4;
+            ObjY[slot] = (spot & SpotRowMask) + SpotYOffset;
+            if (!Spawn_IsSafeSpot(slot, spot_index, &spot_index))
+                slot++;                 /* safe: on to the next slot; unsafe: this slot tries the next spot */
+            if (++spot_index >= SpotCount)
+                spot_index = 0;
+        } while (slot <= LastSpawnSlot);
 ```
 [`Spawn_AssignPositions@LoopSpawnSpot`](../asm/bank5/spawn-positions.asm#L103), `Spawn_IsSafeSpot` [[asm](../asm/bank5/spawn-positions.asm#L189) · [c](bank5/spawn-positions.c#L98)], `Spawn_IsFarFromLink` [[asm](../asm/bank5/spawn-positions.asm#L208) · [c](bank5/spawn-positions.c#L115)], `SpawnCycle` (`$524`).
 
@@ -6586,13 +6555,13 @@ wall, so the missing check never misfires in the shipped data.
 **What happens.** A push block needs 16 consecutive frames of pushing in a cleared room. "Room cleared" is a
 byte that counts up every frame the room is empty, so it wraps to 0 one frame in 256, which restarts the push.
 
-**Why, in the code.** No C yet; [asm/bank5/underworld-secrets.asm](../asm/bank5/underworld-secrets.asm), `Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124) · [c](bank5/underworld-secrets.c#L108)]
+**Why, in the code.** [asm/bank5/underworld-secrets.asm](../asm/bank5/underworld-secrets.asm), `Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124) · [c](bank5/underworld-secrets.c#L108)]
 (`Secret_UpdateRoomAllDead` [[asm](../asm/bank5/underworld-secrets.asm#L124) · [c](bank5/underworld-secrets.c#L108)]) increments `IsRoomAllDead` every empty frame, and [asm/bank4/push-block.asm](../asm/bank4/push-block.asm),
 `PushBlock_State0Idle` [[asm](../asm/bank4/push-block.asm#L74) · [c](bank4/push-block.c#L61)] restarts its count when it reads 0 (per [mechanics.md](../docs/mechanics.md)
 "# Push blocks and room secrets").
 
 **How a player would see it.** Rarely, a block takes up to 16 frames longer to move.
-**Interest:** ★ **Probably known?** Likely new. **Confidence:** Medium (asm reading via docs; no C yet).
+**Interest:** ★ **Probably known?** Likely new. **Confidence:** Medium (asm reading via docs).
 **Possible in real play?** in play (rarely).
 
 ---
@@ -6604,14 +6573,18 @@ byte that counts up every frame the room is empty, so it wraps to 0 one frame in
 **What happens.** Entering a cellar makes four blue Keese with intended heights `$9D`, `$5D`, `$7D`, `$9D`. The height table is
 read with the wrong index register, which is always 0 there, so all four start at `$9D`, in one horizontal line.
 
-**Why, in the code.** [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), [`Spawn_AssignPositions@AssignSpecialPositions`](../asm/bank5/spawn-positions.asm#L128).
-```asm
-    LDA Mode9Cellar_KeeseXs, X
-    STA ObjX+1, X
-    ; The Y table is indexed by Y instead of X. ... Y = RoomObjCount = 0: every Keese
-    ; gets Mode9Cellar_KeeseYs[0] = $9D.
-    LDA Mode9Cellar_KeeseYs, Y
-    STA ObjY+1, X
+**Why, in the code.** [`Spawn_AssignPositions@AssignSpecialPositions`](../asm/bank5/spawn-positions.asm#L128):
+
+`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)]
+```c
+    if (GameMode == Mode_Cellar) {
+        for (s8 i = CellarKeeseCount - 1; i >= 0; i--) {
+            ObjType[FirstSpawnSlot + i] = BlueKeese;
+            ObjX[FirstSpawnSlot + i] = Mode9Cellar_KeeseXs[i];
+            /* Indexed by the spot index instead of i: the caller zeroes the list id and the count in a
+             * cellar, so it is 0 here and every Keese gets $9D. */
+            ObjY[FirstSpawnSlot + i] = Mode9Cellar_KeeseYs[spot_index];
+        }
 ```
 `Mode9Cellar_KeeseYs` [[asm](../asm/bank5/spawn-positions.asm#L49)].
 
@@ -6627,7 +6600,7 @@ read with the wrong index register, which is always 0 there, so all four start a
 **What happens.** Every tunnel/item cellar spawns four blue Keese. The table gives them four different heights
 ($9D, $5D, $7D, $9D), but all four always start on the same row.
 
-**Why, in the code.** No C yet. [asm/bank5/spawn-positions.asm](../asm/bank5/spawn-positions.asm), [`Spawn_AssignPositions@AssignSpecialPositions`](../asm/bank5/spawn-positions.asm#L128)
+**Why, in the code.** [`Spawn_AssignPositions@AssignSpecialPositions`](../asm/bank5/spawn-positions.asm#L128)
 (`Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](bank5/spawn-positions.c#L44)]):
 *(code excerpt same as the main write-up's, omitted)*
 **How a player would see it.** Enter any cellar: four Keese in a straight line at X $20, $60, $90, $D0, Y $9D.
