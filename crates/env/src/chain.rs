@@ -1501,6 +1501,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective)
         });
         self.session.set_vetoed_doorways(doorways);
+        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
+        let fence = self.objective.as_ref().is_some_and(|o| objective::walk_fence(self.session.state(), o));
+        self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),

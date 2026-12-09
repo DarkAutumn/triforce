@@ -150,6 +150,11 @@ pub struct Session<N: Nes> {
     /// rule (`crate::objectives::doorways_kept_out`: game.yaml `keep_out` doorways the objective does not leave
     /// through); the executor ends a MOVE there too (`Executor::vetoed_doorways`).  The env sets it every step.
     vetoed_doorways: u8,
+    /// 2.0.4.0's clock rule: every lying clock is fenced as a Wallmaster's is (`crate::actions::fence_clocks`) while
+    /// the env says taking one could strand the fight (`GameView::clock_would_strand`: a monster a long walk away, or
+    /// a Keese in a room with water); the executor ends a MOVE at the fence too (`Executor::walk_fence`). The env sets
+    /// it every step.
+    walk_fence: bool,
     /// The skip a CLIP of this room left cut short ([`OpenClip`]), until a MOVE finishes it (`Change::
     /// clip_finished_by_move`), Link leaves the room or another CLIP starts.
     open_clip: Option<OpenClip>,
@@ -187,6 +192,7 @@ impl<N: Nes> Session<N> {
             arrow_facings: None,
             candle_facings: None,
             vetoed_doorways: 0,
+            walk_fence: false,
             open_clip: None,
             look_ahead: LookAhead::All,
             stash: None,
@@ -404,6 +410,17 @@ impl<N: Nes> Session<N> {
         }
         self.vetoed_doorways = doorways;
         self.executor.vetoed_doorways = doorways;
+        self.refresh_mask();
+    }
+
+    /// Fences every lying clock (2.0.4.0's clock rule, [`Session`]'s `walk_fence`); the mask is recomputed when it
+    /// changes.
+    pub fn set_walk_fence(&mut self, fence: bool) {
+        if self.walk_fence == fence {
+            return;
+        }
+        self.walk_fence = fence;
+        self.executor.walk_fence = fence;
         self.refresh_mask();
     }
 
@@ -835,6 +852,9 @@ impl<N: Nes> Session<N> {
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
         let mut mask = compute_action_mask_on_demand(state, self.on_demand);
+        if self.walk_fence {
+            crate::actions::fence_clocks(&mut mask, state, &crate::game::lying_clocks(&state.ram()[..0x800]));
+        }
         if let Some(facings) = self.recorder_facings {
             mask.disallow_kind(ActionKind::Recorder);
             if facings & state.link.direction.value() != 0 && crate::actions::recorder_playable(state) {

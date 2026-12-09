@@ -402,6 +402,7 @@ pub struct GameView {
     map: Arc<GameMap>,
     room: OnceLock<Room>,
     bomb_walls: OnceLock<Vec<BombWall>>,
+    beyond_walk: OnceLock<bool>,
 }
 
 impl std::fmt::Debug for GameView {
@@ -551,6 +552,7 @@ impl GameView {
             map,
             room: OnceLock::new(),
             bomb_walls: OnceLock::new(),
+            beyond_walk: OnceLock::new(),
         }
     }
 
@@ -670,6 +672,50 @@ impl GameView {
 
     pub fn has_active_enemies(&self) -> bool {
         self.active_enemies().next().is_some()
+    }
+
+    /// A live monster is a long walk from Link (2.0.4.0's clock rule, 4:0x31): his shortest walk over the room's floor
+    /// to a tile he touches it from ([`Enemy::link_overlap_tiles`]: a 3x3 block round its tile) is at least
+    /// [`LONG_WALK`] steps more than the tiles between his tile and the monster's, or there is none (a Keese over the
+    /// water). The walk is plain steps ([`Room::step_wavefront`]: no skips, no locked door opened, no game.yaml
+    /// `path_costs`, which would double a costed room's every walk). One search from Link serves every monster, once
+    /// a view. With the clock taken such a monster never comes to him; it waits frozen until he walks round. (A touch
+    /// tile with his feet over the water still reads as walked to when a step off it reaches the floor, so a flier at
+    /// the water's edge reads near; [`GameView::clock_would_strand`] covers Keese in a room with water anyway.)
+    pub fn monster_beyond_walk(&self) -> bool {
+        *self.beyond_walk.get_or_init(|| {
+            let own = self.link.tile();
+            let mut monsters = self.active_enemies().peekable();
+            if monsters.peek().is_none() {
+                return false;
+            }
+            let from_link = self.room().step_wavefront(&[crate::room::Target::Tile(own)]);
+            // Link's own tile cut off from the floor's walk (on a ladder over the water, in a doorway's corner): no
+            // measure from here, so no monster is called far.
+            let cut_off = [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                .iter()
+                .all(|(dx, dy)| from_link.get((own.0 + dx, own.1 + dy)).is_none());
+            if cut_off {
+                return false;
+            }
+            monsters.any(|e| {
+                let there = e.tile();
+                let line = (there.0 - own.0).abs() + (there.1 - own.1).abs();
+                let walk = e.link_overlap_tiles().into_iter().filter_map(|t| from_link.get(t)).min();
+                walk.is_none_or(|walk| walk >= line + LONG_WALK)
+            })
+        })
+    }
+
+    /// A clock taken now could strand the fight (2.0.4.0's clock rule): a live monster is a long walk from Link
+    /// already ([`GameView::monster_beyond_walk`]), or a Keese lives in a room with water, where wherever it is when
+    /// the clock freezes it may be over the water or beyond it. The 2.0.3.0 review's 4:0x31: at the clock's drop every
+    /// monster was on Link's side, and the last Red Keese flew over the water before he took it; from that moment, 30
+    /// tries of 30 took the clock under the long-walk test alone.
+    pub fn clock_would_strand(&self) -> bool {
+        use crate::enums::enemy::{BLACK_KEESE, BLUE_KEESE, RED_KEESE};
+        let keese = self.active_enemies().any(|e| matches!(e.id, BLUE_KEESE | RED_KEESE | BLACK_KEESE));
+        (keese && self.room().has_water()) || self.monster_beyond_walk()
     }
 
     /// The X and Y ranges Link keeps to here ([`LinkBounds`]): the overworld's screen or a room's walls.
@@ -1140,6 +1186,22 @@ impl GameView {
     /// B; a ladder laid up also 8 pixels higher, case E); never sideways (case D). None off the ladder: the
     /// ordinary rules (at `$10` it is put away, or Link steps onto it as from the bank).
     fn ladder_move(&self, direction: Direction) -> Option<bool> {
+        let (ladder, offset, _) = self.ladder_line()?;
+        if direction == ladder.opposite() {
+            return Some(true);
+        }
+        if direction != ladder {
+            return Some(false);
+        }
+        let (px, py) = (self.link.position.x, self.link.position.y);
+        Some(offset != 0 || self.ladder_goes_on(px, py, direction))
+    }
+
+    /// The laid ladder whose line Link is on, less than `$10` pixels from its distance-0 point (ladder X for one laid
+    /// left or right, ladder Y - 3 for one laid up or down; asm:Ladder_CheckAndDraw@CheckDistanceToLadder): its
+    /// heading, Link's offset from that point along the heading (negative: short of it, walking onto the water) and
+    /// the point. None with no ladder out or Link off it.
+    fn ladder_line(&self) -> Option<(Direction, i32, (i32, i32))> {
         let slot = self.byte(Var::LadderSlot) as usize;
         if slot == 0 || slot >= tables::OBJ_ID.1 {
             return None;
@@ -1147,26 +1209,58 @@ impl GameView {
         let ladder = Direction::from_value(self.ram[tables::OBJ_DIRECTION.0 + slot])?;
         let (lx, ly) = (self.ram[tables::OBJ_POS_X.0 + slot] as i32, self.ram[tables::OBJ_POS_Y.0 + slot] as i32);
         let (px, py) = (self.link.position.x, self.link.position.y);
-        let distance = match ladder {
-            Direction::N | Direction::S if px == lx => (py + 3 - ly).abs(),
-            Direction::W | Direction::E if py + 3 == ly => (px - lx).abs(),
+        let (offset, point) = match ladder {
+            Direction::S if px == lx => (py + 3 - ly, (lx, ly - 3)),
+            Direction::N if px == lx => (ly - 3 - py, (lx, ly - 3)),
+            Direction::E if py + 3 == ly => (px - lx, (lx, py)),
+            Direction::W if py + 3 == ly => (lx - px, (lx, py)),
             _ => return None,
         };
-        if distance >= 0x10 {
-            return None;
-        }
-        if direction == ladder.opposite() {
-            return Some(true);
-        }
-        if direction != ladder {
-            return Some(false);
-        }
+        (offset.abs() < 0x10).then_some((ladder, offset, point))
+    }
+
+    /// From a laid ladder's distance-0 point (`px`, `py`) the game lets Link on along its heading `direction` only
+    /// where the tile ahead is walkable (asm:Ladder_CheckAndDraw case B; a ladder laid up also 8 pixels higher, case
+    /// E); else he stops there over the water, and only back is open (case C; sideways never, case D).
+    fn ladder_goes_on(&self, px: i32, py: i32, direction: Direction) -> bool {
         let room = self.room();
-        Some(
-            distance != 0
-                || room.can_link_move_from(px, py, direction)
-                || (ladder == Direction::N && room.can_link_move_from(px, py - 8, direction)),
-        )
+        room.can_link_move_from(px, py, direction)
+            || (direction == Direction::N && room.can_link_move_from(px, py - 8, direction))
+    }
+
+    /// A MOVE `direction` walks Link onto a ladder that leads nowhere: one the game lays now
+    /// ([`GameView::lays_ladder`] where he stands on a grid point, or, off the grid, at the grid point a press across
+    /// his line takes him to first, [`GameView::press_point`]), or one out whose line he is on short of its distance-0
+    /// point, and from that point the way on is closed ([`GameView::ladder_goes_on`]: water wider than one square, or
+    /// a wall). Off the grid a press along his line walks him to the next grid point first, a step of its own on
+    /// floor: no dead end here (a MOVE long enough to go on past that point lays the ladder within the same action;
+    /// the target's first step, which reads this, has no length). The game makes the move ([`GameView::can_link_move`]
+    /// is true, Act58), but Link can only come back from it. Laid left, right or down the distance-0 point is 16
+    /// pixels from where it is laid, laid up 8 (mechanics.md "Ladder clip"). The 2.0.3.0 review (1x33, Dec 8): the
+    /// target's first step S from (152, $6D) onto such a ladder, a tie with the step E the walk needs, held Link going
+    /// S onto it and back N for the chain's 3000 steps in 4 of 1000 games.
+    pub fn ladder_dead_end(&self, direction: Direction) -> bool {
+        if let Some((ladder, offset, (x, y))) = self.ladder_line() {
+            return direction == ladder && offset < 0 && !self.ladder_goes_on(x, y, direction);
+        }
+        let (gx, gy) = if self.var(Var::LinkGridOffset) == 0 {
+            (self.link.position.x, self.link.position.y)
+        } else if let Some(point) = self.press_point(direction) {
+            point
+        } else {
+            return false;
+        };
+        if !self.lays_ladder(gx, gy, direction) {
+            return false;
+        }
+        let (x, y) = match direction {
+            Direction::N => (gx, gy - 8),
+            Direction::S => (gx, gy + 0x10),
+            Direction::W => (gx - 0x10, gy),
+            Direction::E => (gx + 0x10, gy),
+            _ => return false,
+        };
+        !self.ladder_goes_on(x, y, direction)
     }
 
     /// Link on a grid point (the caller's offset test) of a room where the game lays the ladder (a dungeon room, an
@@ -1760,6 +1854,13 @@ pub fn walk_way(ram: &[u8], direction: Direction) -> Direction {
     }
 }
 
+/// How many steps more than the tiles between Link and a monster make the walk to it a long one
+/// ([`GameView::monster_beyond_walk`]). In 4:0x31 without the ladder, Link on the floor column at ($A0, $A5)
+/// (`objectives` test `d4_a_keese_beyond_0x31s_water_is_a_long_walk`): the stuck games' frozen Keese are 23 steps for
+/// 6 tiles (seed 1097, round the water's top) and 43 for 17 (seed 1150, to the W door); a Keese on his column is 3 for
+/// 4, one beside him 1 for 3.
+pub const LONG_WALK: i32 = 8;
+
 /// The clock fence (2.0.3.0, the owner, Dec 4, on 7:0x0d: "Fence it"): Link's corner minus a fenced clock's, X then
 /// Y, inclusive. A clock taken while a Wallmaster is still to come freezes the hand in the wall, out of reach, and the
 /// room can't be cleared (`~/zelda/2.0.3.0-clocks.md` §4), so while one is ([`fenced_clocks`]) Link keeps out of
@@ -1819,13 +1920,18 @@ pub fn wallmaster_to_come(ram: &[u8]) -> bool {
     (1..=0x0B).any(|s| ram[0x34F + s] == crate::enums::enemy::WALLMASTER && ram[0x405 + s] < 0x10)
 }
 
-/// The lying clocks (corners) Link is fenced from ([`CLOCK_FENCE`]), from the CPU RAM: every dropped clock (ObjType
-/// `$60`, item id `$21`) in object slots `$01-$0B` while a Wallmaster is still to come ([`wallmaster_to_come`]); none
-/// otherwise.
+/// The lying clocks (corners) Link is fenced from ([`CLOCK_FENCE`]), from the CPU RAM: every dropped clock
+/// ([`lying_clocks`]) while a Wallmaster is still to come ([`wallmaster_to_come`]); none otherwise. (2.0.4.0: the
+/// session fences them all also while taking one could strand the fight, `crate::Session::set_walk_fence`.)
 pub fn fenced_clocks(ram: &[u8]) -> Vec<(i32, i32)> {
     if !wallmaster_to_come(ram) {
         return Vec::new();
     }
+    lying_clocks(ram)
+}
+
+/// Every dropped clock (ObjType `$60`, item id `$21`) in object slots `$01-$0B` (corners), from the CPU RAM.
+pub fn lying_clocks(ram: &[u8]) -> Vec<(i32, i32)> {
     (1..=0x0B)
         .filter(|&s| ram[0x34F + s] == 0x60 && ram[0xAC + s] == crate::enums::item::CLOCK as u8)
         .map(|s| (i32::from(ram[0x70 + s]), i32::from(ram[0x84 + s])))

@@ -1911,8 +1911,11 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
 /// The target walk's steepest descent down `wavefront` from `start`: its first step's direction index (None: no legal
 /// lower step), the tile it ends on and that tile's distance; None with `start` off the wavefront. Only steps Link can
 /// take: from where he stands the mask's rule (doorways, room bounds, an idle push block is no step; off the grid a
-/// press across his line as judged at the grid point it takes him to), further on the room's tile rule; the
-/// wavefront also holds tiles he can't step into.
+/// press across his line as judged at the grid point it takes him to) bar a MOVE onto a ladder that leads nowhere
+/// (`GameView::ladder_dead_end`: on it Link can't turn, so the walk the wavefront goes on with from the next tile is
+/// not his; 1x33, Dec 8) unless a target lies out on that ladder (an item or a monster over the water: the reason the
+/// mask keeps such a MOVE, the owner, Dec 8), further on the room's tile rule; the wavefront also holds tiles he
+/// can't step into.
 fn target_descent(
     state: &GameView,
     wavefront: &Wavefront,
@@ -1927,7 +1930,12 @@ fn target_descent(
             break;
         }
         let step = if tile == start {
-            descend(wavefront, tile, d, |i| state.can_link_move(TARGET_DIRECTIONS[i]), onto)
+            let first = |i: usize| {
+                let way = TARGET_DIRECTIONS[i];
+                state.can_link_move(way)
+                    && (!state.ladder_dead_end(way) || target_out_on_ladder(room, wavefront, start, i))
+            };
+            descend(wavefront, tile, d, first, onto)
         } else {
             descend(wavefront, tile, d, |i| room.can_move(tile.0, tile.1, TARGET_DIRECTIONS[i]), onto)
         };
@@ -1940,6 +1948,17 @@ fn target_descent(
         (tile, d) = (next, next_d);
     }
     Some((first, tile, d))
+}
+
+/// A target lies on a tile a ladder laid from `tile` the way of direction index `i` carries Link onto: a
+/// `zelda::room::Room::ladder_stand` tile with the wavefront's 0 whose banks (`Room::ladder_banks`, which know a
+/// ladder laid up reaches one tile) include `tile`.
+fn target_out_on_ladder(room: &zelda::room::Room, wavefront: &Wavefront, tile: (i32, i32), i: usize) -> bool {
+    let (dx, dy) = TARGET_STEPS[i];
+    (1..=2)
+        .map(|s| (tile.0 + dx * s, tile.1 + dy * s))
+        .take_while(|&(c, r)| room.ladder_stand(c, r))
+        .any(|t| wavefront.get(t) == Some(0) && room.ladder_banks(t).iter().any(|&(bank, _)| bank == tile))
 }
 
 /// Side of the current room that leads back to the previous room.

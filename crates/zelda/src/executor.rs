@@ -423,6 +423,9 @@ pub struct Executor<S> {
     /// Dungeon doorways a MOVE may not walk into ([`Direction::value`] bits; round 27, kept by `Session`: the
     /// route's `keep_out` doorways the objective does not leave through): a MOVE toward one ends at its mouth.
     pub vetoed_doorways: u8,
+    /// Every lying clock fenced (2.0.4.0's clock rule, kept by `Session`: `crate::Session::set_walk_fence`), not only
+    /// while a Wallmaster is still to come: a MOVE ends at its fence.
+    pub walk_fence: bool,
     /// The whirlwind step the engine plays here (round 36's dock warp, round 40's whirlwind macro; kept by `Session`:
     /// `crate::Session::set_warp`): RECORDER played in the water on a dock's row, or anywhere the whirlwind macro is
     /// offered, plays the whole sequence ([`Executor::run_warp`]).
@@ -457,6 +460,7 @@ impl<S> Default for Executor<S> {
             last_pre_entry: None,
             blocks: None,
             vetoed_doorways: 0,
+            walk_fence: false,
             warp: None,
             dock_clips: false,
             release: 0,
@@ -626,14 +630,17 @@ impl<S> Executor<S> {
         // route's own stone from below excepted), on the stairs the pushed stone uncovered (walking on leaves them
         // and presses into the moved stone), at the mouth of a doorway the route keeps out of, and (2.0.3.0, the owner,
         // Dec 4, 7:0x0d: "Fence it") where the next frame's walk would take Link into a lying clock's fence while a
-        // Wallmaster is still to come (`crate::game::fence_blocks`; a shove carries him whatever is pressed).
+        // Wallmaster is still to come, or (2.0.4.0) while the session fences them all (`crate::game::fence_blocks`; a
+        // shove carries him whatever is pressed).
+        let walk_fence = self.walk_fence;
         let stops = |m: &Machine<N>, first: bool, vetoed: u8| -> bool {
             let ram = m.ram();
             if vetoed & action.direction.value() != 0 && crate::game::at_doorway_mouth(ram, action.direction) {
                 return true;
             }
             if ram[ADDR_LINK_SHOVE_DIR] == 0 {
-                let clocks = crate::game::fenced_clocks(ram);
+                let clocks =
+                    if walk_fence { crate::game::lying_clocks(ram) } else { crate::game::fenced_clocks(ram) };
                 let link = (i32::from(ram[ADDR_LINK_X]), i32::from(ram[ADDR_LINK_Y]));
                 if crate::game::fence_blocks(&clocks, link, crate::game::walk_way(ram, action.direction)) {
                     return true;
