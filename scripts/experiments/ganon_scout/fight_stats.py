@@ -5,7 +5,8 @@ Per episode (a replay from a 9x42 arrival): won (Ganon's death began: the silver
 frames from control (his fight begins: asm:Ganon_ScenePhase 2) to the kill, to the first sword hit (and whether it
 came within 80 frames: the opening walk-stab), the hits Link took (fireball or touch: Link's middle within 9 px of
 Ganon's on both axes the frame before), stunlock re-hits (a sword hit within 16 frames of his reappearing, no
-fireball made since the hit before, at the corner he reappeared at last time), BOOMERANG and ARROW decisions (the
+fireball made since the hit before, at the corner he reappeared at last time), his reappearances with Link at a
+corner camp tile (bottom row Y $BD, X $30/$38/$40 or $B0/$B8, within 4 px), BOOMERANG and ARROW decisions (the
 replay's decision stream) and silver-arrow misses (arrows shot without the kill following).
 
     fight_stats.py DIR [DIR...] [--out JSON]
@@ -26,6 +27,7 @@ HEARTS, PARTIAL = 0x66F, 0x670
 GANON_SCENE_PHASE, GANON_DYING = 0x445, 0x42C
 GANON, FIREBALL, SLOT = 0x3E, 0x56, 1
 LOCK_WINDOW = 16
+CAMP_XS, CAMP_Y = (0x30, 0x38, 0x40, 0xB0, 0xB8), 0xBD
 OPENING_FRAMES = 80
 
 
@@ -50,6 +52,7 @@ def episode(path):
     sword_hits, lock, lock_chain, best_chain = [], 0, 0, 0
     fired_since_hit = False
     reappear_frame, reappear_x, last_reappear_x = None, None, None
+    reappears = camped = 0
     menus, prev = 0, None
     frame = 0
     in_room_frames = []
@@ -82,6 +85,9 @@ def episode(path):
                 menus += 1
             if timer == 1 and prev[OBJ_TIMER + SLOT] != 1:
                 reappear_frame, last_reappear_x, reappear_x = frame, reappear_x, int(ram[OBJ_X + SLOT])
+                reappears += 1
+                lx, ly = int(ram[OBJ_X]), int(ram[OBJ_Y])
+                camped += abs(ly - CAMP_Y) <= 4 and min(abs(lx - x) for x in CAMP_XS) <= 4
             if timer == 0x40 and prev[OBJ_TIMER + SLOT] != 0x40:
                 rel = frame - control
                 if first_hit is None:
@@ -113,7 +119,7 @@ def episode(path):
         'opening': first_hit is not None and first_hit <= OPENING_FRAMES,
         'hearts_lost': None if start_hearts is None else round(start_hearts - end_hearts, 3),
         'fireball_hits': hits_taken['fireball'], 'touch_hits': hits_taken['touch'], 'sword_hits': len(sword_hits),
-        'lock_rehits': lock, 'lock_chain': best_chain,
+        'lock_rehits': lock, 'lock_chain': best_chain, 'reappears': reappears, 'camped_reappears': camped,
         'boomerang': int(((acts[:, 0] == boomerang) & in_room).sum()) if len(acts) else 0,
         'arrows': arrows, 'arrow_misses': arrows - int(kill is not None and arrows > 0), 'menus': menus,
     })
@@ -145,6 +151,7 @@ def table(rows):
                                       / max(1, sum(r.get('spawn') == [0x50, 0x5D] for r in rows))),
         'fireball_hits_mean': mean('fireball_hits'), 'touch_hits_mean': mean('touch_hits'),
         'lock_rehits_mean': mean('lock_rehits'), 'lock_chain_mean': mean('lock_chain'),
+        'camped_share': (sum(r['camped_reappears'] for r in rows) / max(1, sum(r['reappears'] for r in rows))),
         'boomerang_total': sum(r['boomerang'] for r in rows), 'arrow_misses_mean': mean('arrow_misses'),
         'menus_mean': mean('menus'),
     }
