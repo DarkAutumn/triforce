@@ -226,8 +226,28 @@ def token_features(data: Data, lo: int, hi: int) -> dict[str, np.ndarray]:
     direction, speed = ram[:, 0x98 + slots], np.where(frozen, 0, ram[:, 0x3BC + slots] / 64.0)
     vx[:, :11] = np.where(direction & 1, speed, 0) - np.where(direction & 2, speed, 0)
     vy[:, :11] = np.where(direction & 4, speed, 0) - np.where(direction & 8, speed, 0)
-    state, meta, stun = ram[:, 0xAC + slots], ram[:, 0x405 + slots], ram[:, 0x3D + slots]
+    # Schema 13 (zelda::contact::fireball_velocity): a fireball ($55/$56) is still through its hold (ObjState 0, or
+    # ObjTimer $28 above 1), then flies on its pair Fireball_ObjQSpeedX/Y ($41F/$444) / 64, signed by $412/$437.
+    state = ram[:, 0xAC + slots]
+    fire = np.isin(rtyp, (0x55, 0x56))
+    flying = fire & (state != 0) & (ram[:, 0x28 + slots] <= 1)
+    fvx = np.where(ram[:, 0x412 + slots] & 1, 1.0, -1.0) * ram[:, 0x41F + slots] / 64.0
+    fvy = np.where(ram[:, 0x437 + slots] & 4, 1.0, -1.0) * ram[:, 0x444 + slots] / 64.0
+    # Aquamentus's fan (zelda::contact::aquamentus_fan): a $55 drifts its $478 step / 2 a frame while a live $3D's
+    # ObjTimer is above 1, no clock.
+    aqua = ((rtyp == 0x3D) & (ram[:, 0x405 + slots] == 0) & (ram[:, 0x28 + slots] > 1)).any(axis=1)[:, None] & ~clock
+    fan = np.where((rtyp == 0x55) & aqua, ram[:, 0x478 + slots].astype(np.int8) / 2.0, 0.0)
+    vx[:, :11] = np.where(fire, np.where(flying, fvx, 0), vx[:, :11]) + 0.0
+    vy[:, :11] = np.where(fire, np.where(flying, fvy, 0) + fan, vy[:, :11]) + 0.0
+    meta, stun = ram[:, 0x405 + slots], ram[:, 0x3D + slots]
     rule = ~clock & (rtyp != 0) & (meta == 0) & (stun == 0) & ((rtyp < 0x53) | ((state & 0xF0) == 0x10))
+    # Schema 13 (zelda::contact::harms_on_touch): a flashing monster ($4F0) is not tested against Link unless it tests
+    # its own touch (touches_while_flashing); a Patra child only while it orbits and once Patra's ObjState is set.
+    children = np.isin(ram[:, 0x34F + 2:0x34F + 10], (0x25, 0x26)).any(axis=1)[:, None]
+    exempt = ((rtyp >= 0x53) | ((ram[:, 0x4BF + slots] & 0x20) != 0) | np.isin(rtyp, (0x21, 0x22, 0x23, 0x24, 0x3E))
+              | ((rtyp == 0x1A) & (ram[:, 0x444 + slots] != 5)) | (np.isin(rtyp, (0x47, 0x48)) & children))
+    rule &= (ram[:, 0x4F0 + slots] == 0) | exempt
+    rule &= ~np.isin(rtyp, (0x25, 0x26)) | ((state != 0) & (ram[:, 0xAC + 1] != 0)[:, None])
     harmful = ef[..., col['touch_harms']] > 0
     harmful[:, :11] = np.where(backed[:, :11], rule, harmful[:, :11])
     harmful &= present

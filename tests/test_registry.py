@@ -96,17 +96,18 @@ def test_a_pre_r56_checkpoint_loads_and_another_grid_encoder_does_not(tmp_path):
         registry.load_model(path)
 
 
-@pytest.mark.parametrize('schema, generation', [(10, '2.0.1.x'), (11, '2.0.2.x')])
+@pytest.mark.parametrize('schema, generation', [(10, '2.0.1.x'), (11, '2.0.2.x'), (12, '2.0.3.x')])
 def test_an_earlier_generations_checkpoint_is_refused(tmp_path, schema, generation):
     """A schema that changes what a column means reads no older one. Schema 11 (2.0.2.0, docs/observation-2.0.2.0.md:
     the rupees read the purse, the Goriyas' throw columns no hidden timer) refused every 2.0.1.x network (schema 10);
     schema 12 (2.0.3.0, the same document's "2.0.3.0 (schema 12)": ``ringleader`` removed, the positions, facings and
     forecasts of objects not drawn, the frame phase outside Ganon's room, ``entity_threat``'s ``bomb_carrier``)
-    refuses every 2.0.2.x network (schema 11) too, by name, never misread, and ``convert-model`` does not widen either
-    (a fresh generation retrains)."""
-    assert registry.obs_schema_version() == 12 and registry.OLDEST_OBS_SCHEMA == 12
+    refuses every 2.0.2.x network (schema 11) too; schema 13 (2.0.4.0, docs/observation-2.0.4.0.md: the blue Wizzrobe's
+    lane, the fireballs' and Patra's orbiters' velocities, a flashing monster's ``harms``) every 2.0.3.x network
+    (schema 12), by name, never misread, and ``convert-model`` widens none of them (a fresh generation retrains)."""
+    assert registry.obs_schema_version() == 13 and registry.OLDEST_OBS_SCHEMA == 13
     path = _older_checkpoint(tmp_path, schema=schema)
-    match = f"observation schema {schema}, this code reads schemas 12 to 12"
+    match = f"observation schema {schema}, this code reads schemas 13 to 13"
     with pytest.raises(registry.SchemaMismatchError, match=match) as error:
         registry.load_model(path)
     assert 'convert-model' not in str(error.value), f"a {generation} network is retrained, not widened"
@@ -118,7 +119,7 @@ def test_an_earlier_generations_checkpoint_is_refused(tmp_path, schema, generati
 def test_older_schema_subset_checkpoint_reads_only_its_own_keys(tmp_path, states_dir):
     # A checkpoint of the oldest schema read whose layout lacks a key (`target`) reads only its own keys.
     network, checkpoint = registry.load_model(_older_checkpoint(tmp_path))
-    assert checkpoint['obs_schema_version'] == 12 and 'target' not in network.config.obs_spec
+    assert checkpoint['obs_schema_version'] == 13 and 'target' not in network.config.obs_spec
     # Eagerly on current observations: the target block is ignored.
     space = observation_space()
     space.seed(0)
