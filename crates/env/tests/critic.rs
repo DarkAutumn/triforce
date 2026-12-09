@@ -179,6 +179,7 @@ fn objective(next_rooms: &[MapLocation]) -> Objective {
         drops_first: false,
         bag_drops: false,
         own_bombs: 0,
+        bombs_ahead: 0,
         labels: Vec::new(),
     }
 }
@@ -892,6 +893,103 @@ fn a_spoiled_bomb_nets_minus_half_and_its_swing_nothing() {
     let end = critique(&mut first, &settle(&placed, vec![killed]));
     assert_eq!(names(&end), ["penalty-unlanded-credit"]);
     assert!(approx(end.value(), -1.25));
+}
+
+/// 2.0.4.0, W1 (the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard"): a weapon bomb laid
+/// with a monster in the room and no hit predicted, whose blast ends having hurt nothing, pays `penalty-bomb-wasted`
+/// on the step its blast ends: a third of a wall's pay while Link holds no more of his own than the route still needs
+/// (with `penalty-bomb-used` −0.50, as a spoiled bomb nets). Nothing when its blast hurt a monster, when Link holds
+/// more than the route needs, with no monster in the room (the efficacy mask's case), for a predicted hit (the spoil
+/// prices that miss), the 10th damage-free kill's try, a `bomb_weapon` room's bomb, or a bomb still burning when Link
+/// leaves the room.
+#[test]
+fn a_wasted_bomb_costs_a_third_of_a_wall_while_the_route_needs_it() {
+    use env::critic::WASTED_BOMB_SCALE;
+    let wasted = -WASTED_BOMB_SCALE * REWARD_LARGE;
+    assert!(approx(wasted, -0.25));
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(3, enemy::STALFOS, 40, 60);
+    let at = |r: &Ram, state: u8| r.with(Var::BombOrFlameAnimation, state).with(Var::Bombs, 2);
+    let need = |own: i32, ahead: i32| Objective { own_bombs: own, bombs_ahead: ahead, ..objective(&[EAST]) };
+    // The BOMB step, the fuse into the blast, the blast's end (hurting slot 3 or not); the rewards of each.
+    let play = |o: &Objective, laid: Change, room: &Ram, hurt: bool| -> Vec<StepRewards> {
+        let mut end = step(&at(room, 0x13), &at(room, 0x14), "WAIT 8");
+        if hurt {
+            end.observed.blast_bombs = zelda::ledger::weapon_bit(zelda::ledger::BOMB_1);
+        }
+        let mut c = critic();
+        [laid, step(&at(room, 0x12), &at(room, 0x13), "WAIT 8"), end]
+            .iter()
+            .map(|change| critique_with(&mut c, change, o, None, 0))
+            .collect()
+    };
+    let lay = |room: &Ram| step(room, &at(room, 0x12), "BOMB N");
+    let r = play(&need(3, 5), lay(&room), &room, false);
+    assert_eq!(names(&r[0]), ["penalty-bomb-used"]);
+    assert!(r[1].is_empty(), "{:?}", names(&r[1]));
+    assert_eq!(names(&r[2]), ["penalty-bomb-wasted"]);
+    assert!(approx(value(&r[2], "penalty-bomb-wasted"), wasted));
+    assert!(approx(r[0].value() + r[2].value(), -0.5), "as a spoiled bomb nets");
+    assert!(env::rewards::is_unclamped("penalty-bomb-wasted"));
+    // Exactly as many as the route needs: the next one it misses.
+    assert_eq!(names(&play(&need(3, 3), lay(&room), &room, false)[2]), ["penalty-bomb-wasted"]);
+    let silent = |r: &[StepRewards], why: &str| {
+        assert!(r.iter().all(|s| !s.contains("penalty-bomb-wasted")), "{why}: {:?}", r.iter().map(names).collect::<Vec<_>>());
+    };
+    silent(&play(&need(3, 5), lay(&room), &room, true), "the blast hurt a monster");
+    silent(&play(&need(4, 3), lay(&room), &room, false), "more than the route needs");
+    silent(&play(&need(3, 5), lay(&room), &room, false)[..2], "still burning");
+    let empty = Ram::new().with(Var::Bombs, 3);
+    silent(&play(&need(3, 5), lay(&empty), &empty, false), "no monster: the efficacy mask's case");
+    silent(&play(&need(3, 5), predicted(lay(&room), &[(3, 1)]), &room, false), "a predicted hit: the spoil's");
+    let tenth = room.with(Var::HelpDropCount, 9);
+    silent(&play(&need(3, 5), lay(&tenth), &tenth, false), "the 10th kill's try");
+    let mut dodongo = room.room(MapLocation::new(2, 0x0e, false));
+    dodongo.enemy(3, enemy::DODONGO, 40, 60);
+    assert!(MAP.bomb_weapon(MapLocation::new(2, 0x0e, false)));
+    silent(&play(&need(3, 5), lay(&dodongo), &dodongo, false), "a bomb_weapon room");
+    // A Dodongo outside a `bomb_weapon` room (7:0x0c's three): his stun and his swallow cost no HP.
+    let mut crossing = room.clone();
+    crossing.enemy(4, enemy::DODONGO2, 160, 100);
+    silent(&play(&need(3, 5), lay(&crossing), &crossing, false), "a Dodongo in the room");
+    // Link leaves under the fuse: the next room's blast end is not this bomb's.
+    let mut c = critic();
+    let o = need(3, 5);
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let left = critique_with(&mut c, &step(&at(&room, 0x12), &at(&room.room(EAST), 0x12), "MOVE E 8"), &o, None, 0);
+    let after = critique_with(&mut c, &step(&at(&room.room(EAST), 0x13), &at(&room.room(EAST), 0x14), "WAIT 8"), &o, None, 0);
+    silent(&[left, after], "left the room");
+    // A new episode forgets the watch.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    c.clear();
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &o, None, 0)], "cleared");
+    // Link dies under the fuse: no blast, no price (the slot empties at the game over).
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let dead = at(&room, 0).with(Var::Mode, 17);
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x12), &dead, "WAIT 8"), &o, None, 0)], "Link died");
+    // The price is the one read when the bomb was laid, whatever the route needs by the blast's end.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let end = critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &need(3, 0), None, 0);
+    assert!(approx(value(&end, "penalty-bomb-wasted"), wasted));
+    // Per slot: a second bomb in `$11` while the first blasts in `$10`. The first's blast hurts (its bit), the
+    // second's ends on a step that sets only `$10`'s bit: the second is the one wasted, once.
+    let two = |a: u8, b: u8| at(&room, a).with(Var::BombOrFlameAnimation2, b);
+    let bit = |slot: u8| zelda::ledger::weapon_bit(slot);
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let second = critique_with(&mut c, &step(&at(&room, 0x13), &two(0x13, 0x12), "BOMB N"), &o, None, 0);
+    assert_eq!(names(&second), ["penalty-bomb-used"]);
+    let mut first_end = step(&two(0x13, 0x12), &two(0x14, 0x12), "WAIT 8");
+    first_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    silent(&[critique_with(&mut c, &first_end, &o, None, 0)], "the first bomb hurt");
+    silent(&[critique_with(&mut c, &step(&two(0x14, 0x12), &two(0, 0x13), "WAIT 8"), &o, None, 0)], "burning");
+    let mut second_end = step(&two(0, 0x13), &two(0, 0x14), "WAIT 8");
+    second_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    let r = critique_with(&mut c, &second_end, &o, None, 0);
+    assert_eq!((names(&r), r.get("penalty-bomb-wasted").map(|o| o.count)), (vec!["penalty-bomb-wasted"], Some(1)));
 }
 
 /// Audit79's check 1 (route-po seed 779, visit 8, 7x1c, BOMB at 77964: two of three unlanded, nothing taken back): a

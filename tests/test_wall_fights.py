@@ -20,14 +20,15 @@ def keyed(rows):
 
 def test_the_finder_names_the_owners_four_rooms():
     """`~/zelda/2.0.3.0-takes.md` (Dec 3): on `d3first` four steps open a bomb wall and fight the room on the same
-    visit: 3x5b's last pass, 1x53, 9x56, and 9x20 on the plain way.  1x53 alone is listed in the switch (decisions
-    2026-12-05 "Stage 1's open choices")."""
+    visit: 3x5b's last pass, 1x53, 9x56, and 9x20 on the plain way.  1x53 (decisions 2026-12-05 "Stage 1's open
+    choices") and 9x56 (2.0.4.0, the owner, Dec 8) are listed in the switch."""
     fights = wall_fights.fight_steps()
     assert keyed(fights) == [(3, 0x5b, 'W', 'E', None), (1, 0x53, 'S', 'N', None), (9, 0x56, 'S', 'W', None),
                              (9, 0x20, 'cave', 'N', 'plain')]
     assert [(r['monsters'], r['kills'], r['why']) for r in fights] == [
         (3, 3, "the room's bombs"), (5, 5, "the room's key"), (4, 4, "the room's key"), (5, 5, 'treasure: clear')]
-    assert keyed(r for r in wall_fights.wall_steps() if r['listed']) == [(1, 0x53, 'S', 'N', None)]
+    assert keyed(r for r in wall_fights.wall_steps() if r['listed']) == [(1, 0x53, 'S', 'N', None),
+                                                                          (9, 0x56, 'S', 'W', None)]
     text = wall_fights.format_rooms(wall_fights.wall_steps())
     assert [line.split()[1] for line in text.splitlines()[1:]] == ['3x5b', '1x53', '9x56', '9x20']
 
