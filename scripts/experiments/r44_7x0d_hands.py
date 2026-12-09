@@ -87,11 +87,14 @@ def scan_replay(path: str) -> list:
     from triforce import _native   # pylint: disable=import-outside-toplevel
     data = Path(path).read_bytes()
     replay = _native.Replay(data)
-    windows = []
+    windows, visits = [], False
     for e in replay.events():
         r = e.get('record') or {}
+        visits |= e['type'] == 'visit'
         if e['type'] == 'visit' and r.get('level') == LEVEL and r.get('room') == ROOM and not r.get('in_cave'):
             windows.append((e['frame'] - int(r['frames']), e['frame'], r))
+    if not windows and visits:
+        return []                   # a chain's game that never entered 7:0x0d
     if not windows:
         # An evaluation's replay (no VISIT events): from its start, in 7:0x0d, until Link leaves it.
         windows = [(0, replay.frames, {'outcome': replay.ending})]
@@ -173,6 +176,8 @@ def fire_toward(f: dict) -> bool:
 
 def tables(path: Path):
     rows = [json.loads(line) for line in open(path, encoding='utf-8')]
+    # A line of an older scan for a chain's game that never entered the room (a window with no record, nothing read).
+    rows = [v for v in rows if v.get('health_in') is not None or v['hands'] or v['fires'] or v['kills']]
     walls, sides, fires, kills, toward = Counter(), Counter(), Counter(), Counter(), Counter()
     pair = Counter()            # (a near out hand's side, the fire's direction)
     n_out = n_none = 0
