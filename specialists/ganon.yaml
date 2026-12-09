@@ -22,7 +22,8 @@ notes: >-
   pixel a frame and turns toward Link every 64 frames; a fireball every 64 frames (1 heart, a quarter with the red
   ring), his touch 4 hearts (1 with it). Four magic sword hits while he is hidden (the fight objective's target is
   the square a stab reaches him from: a 16-pixel monster at his position + 8); each of the first three shows him
-  for 64 frames (nothing hits him then; the targets are the two spots he jumps to, X $30 or $B0 on Y $A0); the
+  for 64 frames (nothing hits him then; the target is the corner camp under the spot he jumps to, X $30 or $B0 on
+  Y $A0 by the frame counter's parity, since GanonScout's 2.0.4.0: zelda::objectives::ganon_camp_tiles); the
   fourth turns him brown for 508 frames, still and harmless but for his touch: one silver arrow from his row
   (Link's Y − his in 0..20) or column (Link's X − his in −3..17) kills him, a rupee a shot (the targets are those
   tiles two squares clear of him; the mask offers ARROW only then and only facing him; with no rupee Link is topped

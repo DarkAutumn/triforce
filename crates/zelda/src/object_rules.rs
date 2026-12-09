@@ -64,8 +64,8 @@ pub const HIDDEN_POSITION_TYPES: [u8; 5] =
 
 /// Whether an object of `obj_type` hides its heading with its position while it is not drawn (schema 12): its facing,
 /// its RAM velocity and every forecast built on them read as nothing. Every [`HIDDEN_POSITION_TYPES`] type but Ganon,
-/// whose fight keeps what it had (the owner, Dec 3: "it's a big problem but that fight is going to be so annoying
-/// without it"; docs/experiments/backlog.md "Ganon's hidden position and heading reach the network").
+/// whose fight kept what it had in 2.0.3.0 (the owner, Dec 3); a task hides his too with `obs.ganon_masked`
+/// (`env::observation`'s `hides`; 2.0.4.0's d3first task, GanonScout).
 pub fn hides_heading(obj_type: u8) -> bool {
     obj_type != enemy::GANON && HIDDEN_POSITION_TYPES.contains(&obj_type)
 }

@@ -947,9 +947,16 @@ impl<N: Nes> Session<N> {
             Some(Warp::Whirlwind { .. }) | None => {}
         }
         // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; not
-        // with the sword cursed (a Bubble's: the swing would be no stab). The base mask may not offer SWORD at control
-        // (the swing is not ready on the fight's first frames); the walk gives it the time.
-        if self.ganon_opening && !shoved && !state.is_sword_blocked() && crate::objectives::ganon_opening(state) {
+        // with the sword cursed (a Bubble's: the swing would be no stab), absent, or switched off by the task. The base
+        // mask may not offer SWORD at control (the swing is not ready on the fight's first frames); the walk gives it
+        // the time.
+        if self.ganon_opening
+            && !shoved
+            && !state.is_sword_blocked()
+            && state.sword() != crate::enums::SwordKind::None
+            && !self.disabled_kinds.contains(&ActionKind::Sword)
+            && crate::objectives::ganon_opening(state)
+        {
             mask = ActionMask::default();
             mask.allow(ActionKind::Sword, Some(Direction::W));
         }

@@ -2511,7 +2511,8 @@ mod tests {
 
     /// Schema 12: an object of a type that hides its heading and is not drawn (a hidden Red Wizzrobe, a Leever under
     /// ground, the Zora before its mound) shows no facing, no RAM velocity and no touch forecast, from where it was
-    /// last drawn; drawn, it shows them. Ganon, invisible, keeps all of his (the owner, Dec 3).
+    /// last drawn; drawn, it shows them. Ganon, invisible, keeps all of his with `obs.ganon_masked` off (the owner, Dec
+    /// 3; 2.0.3.0's tasks and every family but 2.0.4.0's d3first ganon).
     #[test]
     fn an_object_not_drawn_has_no_heading_and_ganon_keeps_his() {
         const OBJ_QSPEED: usize = 0x3BC;

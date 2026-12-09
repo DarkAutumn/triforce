@@ -148,7 +148,9 @@ fn ganon_takes_neither_bomb_nor_boomerang() {
             assert!(efficacy(&c, ActionKind::Boomerang), "{}", what(&c));
             assert!(!zelda::efficacy::bomb_offered(c.session().game_map(), &s, false), "{}", what(&c));
         }
-        act(&mut c, state, Action::parse("WAIT 4").unwrap());
+        // At control the route's opening macro offers SWORD W alone (GanonScout, `zelda::objectives::ganon_opening`).
+        let action = offered(&c, "WAIT 4").or_else(|| offered(&c, "SWORD W")).expect("WAIT or the opening's stab");
+        act(&mut c, state, action);
     }
     assert!(seen, "Ganon in the room");
     release(c);

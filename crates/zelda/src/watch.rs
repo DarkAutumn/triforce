@@ -1686,8 +1686,9 @@ mod tests {
     }
 
     /// Pins what a [`Watch`] with every kind of memory serializes to. A field added, removed, moved or retyped
-    /// anywhere in it changes these bytes: bump [`SECTION_VERSION`] (a file of the version before is then refused by
-    /// name instead of being misread), then pin the new length and digest (the module doc, "Adding a memory").
+    /// anywhere in it changes these bytes: bump [`SECTION_VERSION`] (a file of a version not in
+    /// [`SECTION_VERSIONS_READ`] is then refused by name instead of being misread; keep the old one there only with a
+    /// reader for it), then pin the new length and digest (the module doc, "Adding a memory").
     #[test]
     fn the_sections_layout_is_pinned() {
         let last = Last { counter: 7, pause: 0, submenu: 1, flute: 2, brightening: 0, play: true, cycle: 3, room: true };

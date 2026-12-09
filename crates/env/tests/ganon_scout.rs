@@ -11,13 +11,17 @@
 //! - the corner camp: the spot a shown Ganon jumps to is the one `ganon_next_spot` names, and a stab from the camp
 //!   under it, pressed 5 frames before he reappears, hits him on his first hittable frame with Link unhurt;
 //! - the MASK switch (`obs.ganon_masked`): its observation and the objective it is given are the OPEN arm's on every
-//!   frame Ganon is not invisible, and while he is, nothing in them moves with his RAM position or heading.
+//!   frame Ganon is not invisible, and while he is, nothing in them moves with his RAM position or heading (an
+//!   objective built from moved RAM included, the env's wavefront rebuilt);
+//! - a d3first chain (2.0.4.0's `specialists/d3first/ganon.yaml`): the switch reaches it, the opening plays, and his
+//!   row shows no heading while he is invisible.
 //!
 //! Skipped without the ROM.
 
 mod common;
 
-use common::{ZCore, load_named_state, open_core};
+use common::{TfzStore, ZCore, load_named_state, open_core};
+use env::chain::{ChainEnv, ChainStatus, Route};
 use env::config::RewardConfig;
 use env::objective::{attach_objective, observed, observed_objective, target_wavefront};
 use env::observation::{Observation, ObservationBuilder};
@@ -248,6 +252,8 @@ fn the_mask_arm_reads_as_the_open_arm_but_while_ganon_is_invisible_and_then_read
     let (mut hidden, mut shown, mut differed) = (0, 0, 0);
     fight(5, 2500, |s, frame| {
         let state = s.state().clone();
+        // The route's completion as it stood before this frame, for objectives built from his moved RAM.
+        let before = gc.clone();
         let objective = gc.objectives(prev.as_deref(), &state);
         let seen = observed_objective(&objective, &state, true).into_owned();
         let (o, m) = (observe(&open, &state, &objective), observe(&mask, &state, &seen));
@@ -277,6 +283,14 @@ fn the_mask_arm_reads_as_the_open_arm_but_while_ganon_is_invisible_and_then_read
                 let other_seen = observed_objective(&objective, &other, true).into_owned();
                 assert_eq!(other_seen, seen, "frame {frame}, move {k}: the objective follows his RAM");
                 assert_eq!(observe(&mask, &other, &other_seen), m, "frame {frame}, move {k}: the observation");
+                // The objective built from the moved RAM (its targets around his moved position) reads the same once
+                // observed, and the env's path rebuilds the wavefront of the attached one to the unmoved one's.
+                let built = before.clone().objectives(prev.as_deref(), &other);
+                assert_eq!(observed_objective(&built, &other, true).into_owned(), seen, "frame {frame}, move {k}");
+                let attached = attach_objective(built, &other, &RewardConfig::default(), true);
+                let rebuilt = observed(&attached, &other, true);
+                assert_eq!(rebuilt.objective.pbrs_targets, via_env.objective.pbrs_targets, "frame {frame}, move {k}");
+                assert_eq!(rebuilt.wavefront, via_env.wavefront, "frame {frame}, move {k}: the rebuilt wavefront");
             }
         }
         // Both builders move on with their own observations (velocities and last-seen memory).
@@ -289,4 +303,61 @@ fn the_mask_arm_reads_as_the_open_arm_but_while_ganon_is_invisible_and_then_read
     if open_core().is_some() {
         assert!(hidden > 500 && shown > 100 && differed > 100, "{hidden} invisible, {shown} not, {differed} differed");
     }
+}
+
+/// The chain plays 9x42 as the generation trains it (2.0.4.0, the owner, Dec 9): `specialists/d3first/ganon.yaml`'s
+/// `obs.ganon_masked` reaches every d3first chain slot of the family (`env::config::CHAIN_FROM_ROUTE_TASK`), the
+/// route's opening macro offers SWORD W alone at control, and on every decision while Ganon is invisible his row shows
+/// no facing and his contact row no velocity (OPEN's would show both as he walks).
+#[test]
+fn a_d3first_chain_hides_him_and_opens_with_the_stab() {
+    let data = common::game_data();
+    for trained in [false, true] {
+        assert!(data.chain_specialist("ganon", ROUTE, trained).unwrap().obs.ganon_masked, "trained {trained}");
+    }
+    assert!(!data.specialist("ganon").unwrap().obs.ganon_masked, "the family's own task leaves him shown");
+    let Some(nes) = open_core() else { return };
+    let route = Route::load(&data.map, &data.states_dir, ROUTE, None, Some(common::state_path(START).to_str().unwrap()))
+        .unwrap();
+    let mut c = ChainEnv::new(data.clone(), nes, TfzStore::new(), route);
+    let mut rng = ChaCha8Rng::seed_from_u64(0);
+    let ChainStatus::Act { mut obs, .. } = c.reset(Some(0), &mut rng).unwrap() else { panic!("ended at reset") };
+    let names = env::observation::feature_names();
+    let col = |list: &[String], n: &str| list.iter().position(|x| x == n).unwrap();
+    let facing = col(&names.entity, "facing_N");
+    let (vx, vy) = (col(&names.entity_contact, "vx"), col(&names.entity_contact, "vy"));
+    let hearts = {
+        let s = c.session().state();
+        (s.peek(Var::HeartsAndContainers.addr()), s.peek(Var::PartialHearts.addr()))
+    };
+    let (mut opened, mut hidden) = (false, 0);
+    for step in 0..120 {
+        let state = c.session().state().clone();
+        if let Some((g, phase)) = ganon(&state)
+            && phase == GanonPhase::Hidden
+        {
+            let i = usize::from(g.index) - 1;
+            assert_eq!(obs.entity_features[i][facing..facing + 4], [0.0; 4], "step {step}: no facing");
+            assert_eq!((obs.entity_contact[i][vx], obs.entity_contact[i][vy]), (0.0, 0.0), "step {step}: no velocity");
+            hidden += 1;
+        }
+        let action = if ganon_opening(&state) {
+            let mask = c.session().mask();
+            assert_eq!(mask.kind.iter().filter(|&&on| on).count(), 1, "step {step}: the opening's one kind");
+            assert_eq!(mask.directions(ActionKind::Sword), vec![Direction::W], "step {step}");
+            opened = true;
+            Action::new(ActionKind::Sword, Direction::W, 0).unwrap()
+        } else {
+            let pick = [Direction::N, Direction::S, Direction::E, Direction::W][rng.random_range(0..4)];
+            let walk = Action::new(ActionKind::Move, pick, 8).unwrap();
+            if c.session().mask().is_allowed(&walk) { walk } else { Action::parse("WAIT 4").unwrap() }
+        };
+        match c.step(common::or_shove(c.session().state(), action)).unwrap() {
+            ChainStatus::Act { obs: next, .. } => obs = next,
+            ChainStatus::Done(result) => panic!("step {step}: the run ended: {result:?}"),
+        }
+        c.session_mut().apply_ram(&[(Var::HeartsAndContainers, hearts.0), (Var::PartialHearts, hearts.1)]);
+    }
+    assert!(opened, "the opening played");
+    assert!(hidden > 20, "{hidden} decisions with him invisible");
 }
