@@ -15,6 +15,9 @@ curriculum:                              # trajectories/ganon, once explored
 one_room: true
 max_steps: 900
 warm_start: boss-gohma                     # round 29: a first training starts from boss-gohma's promoted run (the arrow's rule, a boss fought by sword and one arrow)
+# GanonScout (2.0.4.0): while a hit shows him the target is now the corner camp under the spot he jumps to
+# (zelda::objectives::ganon_camp_tiles), not both spots as the notes say; the notes stay as they were (the bare task is
+# hashed whole: tests/test_inputs.py).
 notes: >-
   Ganon and Zelda (Dungeon 9's 0x42 and 0x32, round 29, route `d9`; docs/routes/d9.md "as built",
   d9-fights-walks.md §4-5). 0x42 from its S shutter: Link is halted 272 frames by the scene, both doors shut. Ganon
@@ -22,8 +25,7 @@ notes: >-
   pixel a frame and turns toward Link every 64 frames; a fireball every 64 frames (1 heart, a quarter with the red
   ring), his touch 4 hearts (1 with it). Four magic sword hits while he is hidden (the fight objective's target is
   the square a stab reaches him from: a 16-pixel monster at his position + 8); each of the first three shows him
-  for 64 frames (nothing hits him then; the target is the corner camp under the spot he jumps to, X $30 or $B0 on
-  Y $A0 by the frame counter's parity, since GanonScout's 2.0.4.0: zelda::objectives::ganon_camp_tiles); the
+  for 64 frames (nothing hits him then; the targets are the two spots he jumps to, X $30 or $B0 on Y $A0); the
   fourth turns him brown for 508 frames, still and harmless but for his touch: one silver arrow from his row
   (Link's Y − his in 0..20) or column (Link's X − his in −3..17) kills him, a rupee a shot (the targets are those
   tiles two squares clear of him; the mask offers ARROW only then and only facing him; with no rupee Link is topped
