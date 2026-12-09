@@ -310,7 +310,9 @@ def test_an_escape_evaluation_of_both_switch_states(states_dir, tmp_path):
     decisions (the count can't reach 16 before), and draws once Link has stalled 16 decisions.  The result, every
     switch state's summary and the recordings name the mode; every record carries its switch and its decisions; the
     recordings verify."""
-    checkpoint = save_checkpoint('ow-start', 'escape', seeded_network(7, SMALL), root=tmp_path)
+    # Seed 1 (schema 13: room_state's new column changed seed 7's untrained weights, which then walked out wrong in 5
+    # steps and never stalled): an untrained model that stalls.
+    checkpoint = save_checkpoint('ow-start', 'escape', seeded_network(1, SMALL), root=tmp_path)
     config = tmp_path / 'ow-start.yaml'
     config.write_text("name: ow-start\nrooms: ['(0, 0x77)', '(0, 0x77, cave)', '(0, 0x39)']\n"
                       "start_states: ['start']\nsuccess: [exit-correct]\nmax_steps: 60\nclips: true\n")
