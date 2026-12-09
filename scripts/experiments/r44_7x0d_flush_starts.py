@@ -177,7 +177,10 @@ def check_harvested(env, files: list, checked: int = 5):
     exact = _native.Env(_native.SpecialistConfig.from_json(json.dumps(fields)), strict_actions=False,
                         explicit_starts=True, exact_starts=True)
     for arrival in files[:checked]:
-        env.reset(seed=1, options={'start_state': str(arrival)})
+        try:
+            env.reset(seed=1, options={'start_state': str(arrival)})
+        except _native.StartStateError:
+            continue                    # refused by the route check: the main loop drops it
         exact.reset(seed=1, options={'start_state': str(arrival)})
         a, e = ram(env), ram(exact)
         if any(a[k] != e[k] for k in KEPT):
