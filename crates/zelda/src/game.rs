@@ -679,7 +679,9 @@ impl GameView {
     /// [`LONG_WALK`] steps more than the tiles between his tile and the monster's, or there is none (a Keese over the
     /// water). The walk is plain steps ([`Room::step_wavefront`]: no skips, no locked door opened, no game.yaml
     /// `path_costs`, which would double a costed room's every walk). One search from Link serves every monster, once
-    /// a view. With the clock taken such a monster never comes to him; it waits frozen until he walks round.
+    /// a view. With the clock taken such a monster never comes to him; it waits frozen until he walks round. (A touch
+    /// tile with his feet over the water still reads as walked to when a step off it reaches the floor, so a flier at
+    /// the water's edge reads near; [`GameView::clock_would_strand`] covers Keese in a room with water anyway.)
     pub fn monster_beyond_walk(&self) -> bool {
         *self.beyond_walk.get_or_init(|| {
             let own = self.link.tile();
@@ -1920,7 +1922,7 @@ pub fn wallmaster_to_come(ram: &[u8]) -> bool {
 
 /// The lying clocks (corners) Link is fenced from ([`CLOCK_FENCE`]), from the CPU RAM: every dropped clock
 /// ([`lying_clocks`]) while a Wallmaster is still to come ([`wallmaster_to_come`]); none otherwise. (2.0.4.0: the
-/// session fences them all also while the fight needs a monster a long walk away, `crate::Session::set_walk_fence`.)
+/// session fences them all also while taking one could strand the fight, `crate::Session::set_walk_fence`.)
 pub fn fenced_clocks(ram: &[u8]) -> Vec<(i32, i32)> {
     if !wallmaster_to_come(ram) {
         return Vec::new();

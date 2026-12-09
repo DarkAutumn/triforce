@@ -151,8 +151,9 @@ pub struct Session<N: Nes> {
     /// through); the executor ends a MOVE there too (`Executor::vetoed_doorways`).  The env sets it every step.
     vetoed_doorways: u8,
     /// 2.0.4.0's clock rule: every lying clock is fenced as a Wallmaster's is (`crate::actions::fence_clocks`) while
-    /// the env says the fight needs a monster a long walk away (`GameView::monster_beyond_walk`); the executor ends a
-    /// MOVE at the fence too (`Executor::walk_fence`). The env sets it every step.
+    /// the env says taking one could strand the fight (`GameView::clock_would_strand`: a monster a long walk away, or
+    /// a Keese in a room with water); the executor ends a MOVE at the fence too (`Executor::walk_fence`). The env sets
+    /// it every step.
     walk_fence: bool,
     /// The skip a CLIP of this room left cut short ([`OpenClip`]), until a MOVE finishes it (`Change::
     /// clip_finished_by_move`), Link leaves the room or another CLIP starts.

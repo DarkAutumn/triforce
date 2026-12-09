@@ -462,8 +462,8 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
 }
 
 /// 2.0.3.0's clock fence (the owner, Dec 4, on 7:0x0d: "Fence it"; [`crate::game::CLOCK_FENCE`]): while a Wallmaster
-/// is still to come (`clocks`: [`GameView::fenced_clocks`]; 2.0.4.0, also every lying clock while the fight needs a
-/// monster a long walk away, `crate::Session::set_walk_fence`), no MOVE whose walk takes Link into the fence of a
+/// is still to come (`clocks`: [`GameView::fenced_clocks`]; 2.0.4.0, also every lying clock while taking one could
+/// strand the fight, `crate::Session::set_walk_fence`), no MOVE whose walk takes Link into the fence of a
 /// lying clock (or deeper into one he stands in: [`crate::game::fence_blocks`], the way [`crate::game::walk_way`]
 /// says his next frame goes) and no SWORD or BEAMS whose swing would take it ([`crate::game::swing_takes`], from where
 /// he stands or, when the strike turns him first, from a step or two that way: a turn's press can move him) are

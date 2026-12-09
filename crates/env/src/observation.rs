@@ -1886,14 +1886,15 @@ fn target_descent(
     Some((first, tile, d))
 }
 
-/// A target lies on the one or two tiles a ladder laid from `tile` the way of direction index `i` carries Link onto
-/// (`zelda::room::Room::ladder_stand` tiles, the wavefront's 0).
+/// A target lies on a tile a ladder laid from `tile` the way of direction index `i` carries Link onto: a
+/// `zelda::room::Room::ladder_stand` tile with the wavefront's 0 whose banks (`Room::ladder_banks`, which know a
+/// ladder laid up reaches one tile) include `tile`.
 fn target_out_on_ladder(room: &zelda::room::Room, wavefront: &Wavefront, tile: (i32, i32), i: usize) -> bool {
     let (dx, dy) = TARGET_STEPS[i];
     (1..=2)
         .map(|s| (tile.0 + dx * s, tile.1 + dy * s))
         .take_while(|&(c, r)| room.ladder_stand(c, r))
-        .any(|t| wavefront.get(t) == Some(0))
+        .any(|t| wavefront.get(t) == Some(0) && room.ladder_banks(t).iter().any(|&(bank, _)| bank == tile))
 }
 
 /// Side of the current room that leads back to the previous room.
