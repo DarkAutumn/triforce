@@ -12,6 +12,22 @@ reward:
   # such a kill or a double kill pays no hit, and taking a fairy pays like a heal. 2.0.3.0's 1000 fresh games threw
   # the fairy away about 2-3 times a game (docs/retrospectives/2.0.4.md).
   keep_fairy: true
+  # The heart price (2.0.4.0, the owner, plan item 86): the 15 tasks that price hearts (`heart_value: {exit: true,
+  # potential: 57}`: boss-digdogger, d2-rope, darknut, equipment-room, gibdo, goriya, lanmola, like-like, moldorm,
+  # patra, stalfos-keese-gel, trap-room, vire, wizzrobe, zol) state `potential: 57`, not the families' 20. The
+  # refit of `heart_value.d3first.json` from 2.0.3.0's 2000 whole games kept its shape but lowered the mean price of
+  # one heart (the top heart lost from full, V(max) - V(max - 1), clip way) from 0.0763 to 0.0266, weighted by the
+  # visits each of the 267 clip-way steps gets in those games (408,857 room visits; the 148 steps of the 15 families
+  # alone: 0.0816 to 0.0282, ratio 2.90). 20 x 0.0763 / 0.0266 = 57.4, so 57: the average heart costs 1.52 as it did
+  # (1.53), the refit's shape kept. By dungeon (those 15 families' steps; old / refit / rescaled): D1 0.107 / 0.0003
+  # / 0.0008, D3 0.112 / 0.092 / 0.267, D4 0.140 / 0.048 / 0.140, D5 0.046 / 0.018 / 0.053, D6 0.068 / 0.003 /
+  # 0.008, D7 0.084 / 0.004 / 0.011, D8 0.080 / 0.0001 / 0.0003, D9 0.061 / 0.031 / 0.090: where survival is now near
+  # 1 (D1, D6-D8) a heart stays nearly free, and Dungeon 3 (3 hearts) costs about 2.4 times what it did.
+  # The same tasks state `cap: 20`: no single step's potential term is more than 20, the old table's largest (20 x V
+  # <= 1: the killing hit where V is near 1; its largest hit Link lives through was 13.6, 2 hearts at 1:0x43 from N).
+  # At 57 a killing hit cost up to 57 and a 2-heart hit Link lives through up to 34 (7:0x1c from W at 2.5 hearts);
+  # the cap clips 25 of 2270 one-heart hits Link lives through and 142 of 1974 two-heart ones (the steps' half-heart
+  # grids), none of the half-heart ones, and leaves the mean heart and Dungeon 3's 2-heart hit (14.0) as they are.
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:

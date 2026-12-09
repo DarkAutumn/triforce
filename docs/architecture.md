@@ -1849,7 +1849,8 @@ part V(next step, hearts out) / V(next step, max hearts) instead of hp/max_hp (s
 pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
-`reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
+`reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term of one step to at most C in size, a hit's and
+a pickup's alike; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
 same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1; the
 terms outside the clamp are `rewards::is_unclamped`'s), and
 scaled by `shaping_scale` like the critic's terms. Training and a chain's reward recording build the same

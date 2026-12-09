@@ -5,6 +5,7 @@
 extends: [../trap-room.yaml, _generation.yaml]
 state_routes: [d3first]
 clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the owner, Nov 18 and Nov 24)
+reward: {heart_value: {potential: 57, cap: 20}}   # 2.0.4.0's heart price (_generation.yaml)
 # A stall is a failure (Rooms49, Nov 26; boss-gleeok's rule): the six traps of 4:0x02 kill a Link who dithers (random
 # legal actions from its track's points die 85-98% within 100 steps), and with the 600-step truncation bootstrapped the
 # rooms teacher gen1-rooms/s1r3 learned to shuffle E-W out of the traps' lines from its curriculum points instead

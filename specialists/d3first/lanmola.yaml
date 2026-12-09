@@ -4,3 +4,4 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../lanmola.yaml, _generation.yaml]
 state_routes: [d3first]
+reward: {heart_value: {potential: 57, cap: 20}}   # 2.0.4.0's heart price (_generation.yaml)

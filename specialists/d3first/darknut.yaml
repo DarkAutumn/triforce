@@ -50,7 +50,8 @@ reward:
   item_targets: true
   heart_value:
     exit: true
-    potential: 20
+    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
+    cap: 20                               # the old table's largest single-step price (_generation.yaml)
 obs:
   objective: true
   target: true

@@ -2274,7 +2274,7 @@ fn classification_errors_say_what_to_fix() {
 /// `goriya` (whose rooms hold 1:0x44) with `reward.heart_value` set to `exit`, `potential`, `low_health`.
 fn heart_config(exit: bool, potential: f64, low_health: f64) -> SpecialistConfig {
     let mut config = (*common::game_data().specialist("goriya").unwrap()).clone();
-    config.reward.heart_value = env::config::HeartValueConfig { exit, potential, low_health };
+    config.reward.heart_value = env::config::HeartValueConfig { exit, potential, low_health, cap: 0.0 };
     config
 }
 
@@ -2360,6 +2360,18 @@ fn heart_value_terms() {
     // Off the route or without a curve: no term.
     let r = score(&config, &hit, &HeartContext { step: None, ..heart }).rewards;
     assert!(!r.contains("penalty-heart-value"));
+    // cap 1 (the 20 × ΔV above is past 2): the hit costs 1 and the pickup back pays 1; a cap above the term
+    // changes nothing.
+    let mut capped = config.clone();
+    capped.reward.heart_value.cap = 1.0;
+    let mut capped = capped.validated("cap", None).unwrap();
+    assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), -1.0));
+    assert!(approx(value(&score(&capped, &step(&low, &one, "WAIT 8"), &heart).rewards, "reward-heart-value"), 1.0));
+    capped.reward.heart_value.cap = 100.0;
+    assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), 20.0 * dv));
+    let mut negative = capped.clone();
+    negative.reward.heart_value.cap = -1.0;
+    assert!(negative.validated("cap", None).is_err(), "a negative cap is refused");
 
     // low_health 2: the hit's penalty × (1 + 2 × (1 − 0.5 / 3)).
     let config = heart_config(false, 0.0, 2.0);
