@@ -44,11 +44,17 @@ saving, the ending and the credits (banks 0, 2 and 3) are assembly only.
   accepted of 39 since the proof compares writes to RAM's mirror (`$0800`-`$1FFF`) at the RAM they land on.
 - **Callees that changed after a caller was proven.** When one file's routine changes what it returns (for example
   a test that reported "no touch" now reporting "touching"), a caller in another file that was proven earlier must
-  be proven again. Every such caller has been proven again
-  with 0 mismatches (`rock-wall-tree-secrets`, `link-collision-harm`, `sword-bomb-arrow-collision`,
-  `weapon-damage-death`, `mode7-scroll-init`, `mode7-scroll-update`, `lay-out-doors`,
-  `object-stubs-destroy-monster`, `object-update-table`). A sweep proving every file again on the final tree is
-  next.
+  be proven again. Every such caller has been proven again with 0 mismatches.
+- **The final sweep (Dec 9).** Every one of the 150 files was proven again on the final tree: 6,557,647 calls, all
+  agreeing, 830,311 of them outside a routine's domain. It found mismatches in six files, none in the C's logic:
+  five were cases the game never produces (a sweep setting `WhirlwindTeleportingState` above 2, `ReturnToBank4` to
+  `$FF`, an arrow with no direction, a record walk past `$07FF`, and reads of RAM's mirror after a write), now
+  domain rows or handled by the harness, and one was a harness fault on real calls of `Transfer_SendCurBuf`. Each
+  file rechecks to 0 mismatches. The changed-instruction scores of files whose code changed since they were scored
+  were measured again on the sweep's cases; four (`ghini-armos`, `rock-wall-tree-secrets`, `bomb`,
+  `sword-shot-magic-shot`) scored a few instructions lower than their recorded score on those cases, which reach
+  less of their code than their scoring runs did; their recorded scores stand until they are scored again with
+  their scoring runs' cases.
 - **Accepted gaps.** [accepted.tsv](accepted.tsv) lists every branch that always goes one way, every changed
   instruction that cannot change a result, every value the game never produces and every precondition, each with
   its reason. Live code that no case reaches is never accepted; the commit that proved the file lists it as open.
