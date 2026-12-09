@@ -368,12 +368,12 @@ def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_o
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
-def test_the_darknut_teachers_task_demos_are_refused_until_recorded_on_schema_13(monkeypatch):
+def test_the_darknut_teachers_task_demos_are_accepted_only_on_todays_observation(monkeypatch):
     """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files (``r46-*``) hold every input the teacher's
     tokens read (``entity_shooter``, ``entity_wizzrobe`` among them); its schema 3 files (``r45-*``) were refused for
-    lacking them. 2.0.4.0: they were recorded on schema 12, whose ``room_state`` is 91 wide against schema 13's 92, so
-    ``check_demos`` refuses them until they are recorded again (run plan 2.0.4.0 #13); then this test takes the new
-    files' names and expects them accepted."""
+    lacking them. 2.0.4.0: the files of the store's 2.0.3.0 snapshot were recorded on schema 12, whose ``room_state``
+    is 91 wide against schema 13's 92, and ``check_demos`` refuses them; the files recorded again on schema 13 (run
+    plan 2.0.4.0 #13, the same names in the new demos snapshot) pass."""
     from triforce.inputs import MissingInput, task_demos
     from triforce.lab import collect
     from .conftest import REPO_STATES_DIR
@@ -388,5 +388,11 @@ def test_the_darknut_teachers_task_demos_are_refused_until_recorded_on_schema_13
         pytest.skip(f"the demos data is not here: {error}")
     assert files and all('r46-' in file for file in files)
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
-    with pytest.raises(recipe.Refused, match=r"r46-d3-69-in\.npz: room_state \[91\] \(today's \[92\]\)"):
+    width = network.config.to_dict()['obs_spec']['room_state']['shape']
+    recorded = {tuple(np.load(file)['obs/room_state'].shape[1:]) for file in files}
+    if recorded == {tuple(width)}:
+        recipe.check_demos(network, families, files)
+        return
+    message = r"r46-d3-69-in\.npz: room_state \[91\] \(today's \[" + str(width[0]) + r"\]\)"
+    with pytest.raises(recipe.Refused, match=message):
         recipe.check_demos(network, families, files)
