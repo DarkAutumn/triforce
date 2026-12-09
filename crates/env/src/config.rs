@@ -232,6 +232,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_yes(b: &bool) -> bool {
+    *b
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -712,6 +716,12 @@ pub struct ItemsConfig {
     /// lifts it wherever one bomb is right.
     #[serde(default)]
     pub bomb_catch: u8,
+    /// 2.0.4.0's efficacy mask (O4, [`ItemsConfig::efficacy_rules`]): BOMB and BOOMERANG only where they hurt or
+    /// stun a live monster (or, the boomerang, fetch a drop; BOMB also for the room's own needs). On by default, and
+    /// not written then; `efficacy: false` is the task switch that leaves both to the other rules (the record of a
+    /// test made before the mask, a 100% run's choice).
+    #[serde(default = "yes", deserialize_with = "de_bool", skip_serializing_if = "is_yes")]
+    pub efficacy: bool,
     /// The 10th damage-free kill's bomb is offered (every mode but `never`); false only on a route step in a
     /// `bomb_rules: {tenth_off}` room ([`ItemsConfig::on_step`]; the owner, Nov 28: 9:0x62 on `d3first`). Route data,
     /// never a family's: not read from or written to its YAML.
@@ -738,6 +748,7 @@ impl Default for ItemsConfig {
             food: false,
             candle: false,
             bomb_catch: 0,
+            efficacy: true,
             tenth: true,
             weapon_left: true,
             on_demand: zelda::cheats::OnDemand::NONE,
@@ -862,18 +873,21 @@ impl ItemsConfig {
     /// demand), BOOMERANG where it would hurt or stun no live monster and fetch no drop
     /// (`zelda::efficacy::boomerang_useful`); each only where `rules` (the other rules) leave it on and Link holds
     /// the item (or it is offered on demand): where the game refuses it, the mask names no rule. Masking the kind masks
-    /// its item-screen trip.
+    /// its item-screen trip. Nothing with the switch off ([`ItemsConfig::efficacy`]).
     pub fn efficacy_rules(
         &self,
         map: &zelda::GameMap,
         state: &zelda::GameView,
         rules: &[(ActionKind, &'static str)],
     ) -> Vec<(ActionKind, &'static str)> {
+        let mut out = Vec::new();
+        if !self.efficacy {
+            return out;
+        }
         let held = state.available_actions();
         let on = |kind: ActionKind| {
             (held[kind.index()] || self.on_demand.offers(kind)) && !rules.iter().any(|&(k, _)| k == kind)
         };
-        let mut out = Vec::new();
         if on(ActionKind::Bomb) && !zelda::efficacy::bomb_offered(map, state, self.on_demand.bomb) {
             out.push((ActionKind::Bomb, "efficacy"));
         }
@@ -3224,6 +3238,11 @@ mod tests {
         empty[Var::Bombs.addr() as usize] = 0;
         empty[Var::RegularBoomerang.addr() as usize] = 0;
         assert_eq!(efficacy(&free, &GameView::new(&empty, 0, false, map.clone())), vec![]);
+        // The task switch: `efficacy: false` names no rule (the mask as before 2.0.4.0); on by default and not written.
+        let off: ItemsConfig = serde_yaml_ng::from_str("{bombs: free, efficacy: false}").unwrap();
+        assert!(!off.efficacy && ItemsConfig::default().efficacy);
+        assert_eq!(efficacy(&off, &plain(&[enemy::POLS_VOICE])), vec![]);
+        assert!(!serde_json::to_string(&free).unwrap().contains("efficacy"));
     }
 
     /// 2.0.2.0, a room's bomb budget (`bomb_rules: {bomb_budgets}`): once its cap of weapon bombs is laid
