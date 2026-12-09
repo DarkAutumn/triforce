@@ -20,8 +20,8 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry, store
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, seed_tracks,
-                      small_harvested_entries, track_starts, untracked)
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, phase_share,
+                      phase_tracks, seed_phase_tracks, seed_tracks, small_harvested_entries, track_starts, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
 from ..ppo import Collector, check_discount
@@ -62,7 +62,9 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
     (``curriculum.untracked``: 2.0.3.0, goriya's staged-kill track of 7x49 from S, ``d3first_7_49s_0~k4``, under the
     owner's "staged kills are off").  The tracks come from the yaml's ``curriculum.trajectories``, else the family's
     folder of ``paths.data_dir('trajectories')`` (this checkout's ``trajectories/`` while it has one, else the store's
-    current snapshot)."""
+    current snapshot).  With phase tracks in the folder (2.0.4.0, T4) the route's are linked too, whatever the task's
+    share (the folder is shared); a seed's phase track alone keeps the curriculum on while the task draws them
+    (``inputs.seed_phase_tracks``: an untracked door's too)."""
     folder = Path(states_dir or _native.paths()['states_dir'])
     prefix = f'{route}_'
     names = [p.stem[len(prefix):] for p in folder.glob(f'{prefix}*.state')]
@@ -83,22 +85,25 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
     declared = untracked(config)
-    if not seed_tracks(config, source, states_dir):
-        tracks = []
-    else:
-        # Every track of the route, whatever this task's seeds (FableRules82 P2: the folder is shared by every run of
-        # the family in this checkout, and a link only this task's seeds kept was pruned by a run with other seeds,
-        # under the other's live curriculum); the native `Curriculum::of_seeds` keeps the task's own.
-        tracks = sorted(source / track for track, start in track_starts(source).items() if start.startswith(prefix))
-    if not tracks:
-        # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
+    if not seed_tracks(config, source, states_dir) and not seed_phase_tracks(config, source, states_dir):
+        # No track of the route: a curriculum of none only when the task declares every one of its states untracked
+        # and draws no phase start (2.0.4.0, T4: a seed's phase track keeps it on, an untracked seed's too).
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]
         undeclared = [s for s in seeds if not any(fnmatch.fnmatchcase(s, g) for g in declared)]
         if undeclared:
             raise SystemExit(f"{config.name}: the curriculum is on and {source} holds no track of route {route}'s "
                              f"states; explore them, or add to the task's curriculum.untracked: "
                              f"{declaration(undeclared, seeds)}")
+        if phase_share(config) > 0:
+            raise SystemExit(f"{config.name}: curriculum.phase_starts is {phase_share(config)} and {source} holds no "
+                             f"phase track of route {route}'s seed states (scripts/phase_starts.py)")
         return config.replace(curriculum={'enabled': False})
+    # Every track of the route and every phase track of it, whatever this task's seeds and its phase share
+    # (FableRules82 P2, FableT4: the folder is shared by every run of the family in this checkout, and a link only this
+    # task kept was pruned by a run with other seeds or another share, under the other's live curriculum); the native
+    # `Curriculum::of_seeds` keeps the task's own, the phase tracks only at a share above 0.
+    tracks = sorted(source / track for track, start in {**track_starts(source), **phase_tracks(source)}.items()
+                    if start.startswith(prefix))
     out = Path(tracks_dir or paths.scratch('route-tracks')).resolve() / route / config.name
     out.mkdir(parents=True, exist_ok=True)
     # The folder is exactly the route's tracks of today's source: a link of a track gone from it is removed, one that
@@ -184,8 +189,15 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     config = config.replace(rooms=[f"({r[0]}, {r[1]:#04x}{', cave' if r[2] else ''})" for r in rooms],
                             start_states=kept)
     seeds = [Path(p).stem for p in config.resolve_start_states(folder)]
+    # Every kept seed untracked: no curriculum, unless the task draws phase starts (2.0.4.0, T4: 7x0d's room slot,
+    # `wallmaster@d3first[7x0d]`), which then need a phase track of a kept seed.
     if config.curriculum.enabled and all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
-        config = config.replace(curriculum={'enabled': False})
+        if phase_share(config) <= 0:
+            return config.replace(curriculum={'enabled': False})
+        source = config.curriculum.trajectories or paths.data_dir('trajectories') / config.name
+        if not seed_phase_tracks(config, source, folder):
+            raise SystemExit(f"{key}: curriculum.phase_starts is {phase_share(config)} and {source} holds no phase "
+                             f"track of its rooms' seed states")
     return config
 
 

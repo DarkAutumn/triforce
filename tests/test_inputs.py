@@ -162,6 +162,62 @@ def test_every_seed_state_has_a_track_or_is_declared_untracked(zol, tmp_path):
     assert check_curriculum(every, tmp_path / 'nothing', REPO_STATES_DIR) == {}
 
 
+def _phase(directory: Path, start: str, k: int = 0) -> Path:
+    track = directory / f'{start}~phase-clear{k}'
+    track.mkdir(parents=True)
+    (track / 'trajectory.json').write_text(json.dumps({'start_state': start, 'success': True, 'phase': 'clear',
+                                                       'steps': 1, 'actions': []}))
+    (track / '0000.state').write_bytes(b'')
+    return track
+
+
+def test_phase_tracks_are_no_tracks_and_are_drawn_only_when_on(zol, tmp_path):
+    """2.0.4.0 (T4): a phase track (trajectory.json `phase`) never stands for a seed's backward track; with
+    `curriculum.phase_starts` on, a seed's phase track is drawn whatever `untracked` says, and a task with none is
+    refused (as the native `Curriculum::of_seeds`)."""
+    seeds = sorted(Path(p).stem for p in zol.resolve_start_states(str(REPO_STATES_DIR)))
+    folder = _tracks(tmp_path / 'tracks', seeds[:-1])
+    clear = _phase(folder, seeds[-1]).name
+    _phase(folder, 'd3first_9_27w_0')                                    # no seed of zol's
+    assert seeds[-1] not in track_starts(folder).values()
+    assert inputs.phase_tracks(folder) == {clear: seeds[-1], 'd3first_9_27w_0~phase-clear0': 'd3first_9_27w_0'}
+    glob = seeds[-1][:-1] + '[0-9]'
+    curriculum = {'enabled': True, 'untracked': [glob]}
+    off = zol.replace(curriculum=curriculum)
+    assert inputs.phase_share(off) == 0.0 and inputs.seed_phase_tracks(off, folder, REPO_STATES_DIR) == {}
+    assert clear not in check_curriculum(off, folder, REPO_STATES_DIR)
+    on = zol.replace(curriculum={**curriculum, 'phase_starts': 0.2})
+    assert inputs.seed_phase_tracks(on, folder, REPO_STATES_DIR) == {clear: seeds[-1]}
+    assert check_curriculum(on, folder, REPO_STATES_DIR)[clear] == seeds[-1]
+    # The undeclared seed is still refused: a phase track is no backward track.
+    with pytest.raises(MissingInput, match='1 of'):
+        check_curriculum(zol.replace(curriculum={'enabled': True, 'phase_starts': 0.2}), folder, REPO_STATES_DIR)
+    shutil.rmtree(folder / clear)
+    with pytest.raises(MissingInput, match='phase_starts is 0.2'):
+        check_curriculum(on, folder, REPO_STATES_DIR)
+    # A kind the native loader does not take (it would fail every load of the folder) is refused here too.
+    track = _phase(folder, seeds[0])
+    meta = json.loads((track / 'trajectory.json').read_text())
+    (track / 'trajectory.json').write_text(json.dumps({**meta, 'phase': 'Clear'}))
+    with pytest.raises(MissingInput, match="phase 'Clear' is no phase kind"):
+        inputs.phase_tracks(folder)
+
+
+def test_curriculum_spec_carries_the_t4_switches(zol, tmp_path):
+    """2.0.4.0 (T4): the task's `curriculum.stuck` and `phase_starts` reach the native spec; off by default."""
+    tracks = _tracks(tmp_path / 'tracks', ['d3first_3_7cs_0'])
+    args = Namespace(no_curriculum=False, curriculum=str(tracks), curriculum_fraction=None, curriculum_threshold=None,
+                     curriculum_unrecorded=None)
+    out = tmp_path / 'run'
+    out.mkdir()
+    spec, _ = train.curriculum_spec(args, zol, out)
+    assert (spec.stuck, spec.phase_fraction) == (None, 0.0)
+    on = zol.replace(curriculum={**zol.to_dict()['curriculum'], 'stuck': {'episodes': 300, 'success': 0.05},
+                                 'phase_starts': 0.2})
+    spec, _ = train.curriculum_spec(args, on, out)
+    assert (spec.stuck, spec.phase_fraction) == ((300, 0.05), 0.2)
+
+
 def test_track_points_inside_the_room_without_a_watch_are_reported_not_refused(zol, game, tmp_path):
     """2.0.3.0 (FableObs70; the owner's question): a curriculum point past ``0000`` saved without the watch (every
     track explored before ``TFZSTATE`` 7) starts unwatched; the preflight names them per track and refuses nothing."""

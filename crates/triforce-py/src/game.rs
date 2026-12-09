@@ -290,6 +290,33 @@ impl PyGameState {
     fn room_kills(&self) -> i32 {
         self.view.room_kills()
     }
+    /// The room's facts a phase start reads (`scripts/phase_starts.py`; `zelda::room_state`): `all_dead` (no living
+    /// monster left to kill or to spawn: the Bubbles and the guard fires never count; one dying counts as dead),
+    /// `enemies_remaining`, `enemies_dying` (monsters in their death sparkle, ObjMetastate `$10-$13`),
+    /// `has_push_block`, `push_block_done`, `has_item`, `item_taken`, `item_id` and `doors` (side -> `open`, `key`,
+    /// `bomb`, `shutter` or `none`; empty outside a dungeon room).
+    #[getter]
+    fn room<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let rs = zelda::room_state::decode_room_state(self.view.ram());
+        let d = PyDict::new(py);
+        d.set_item("all_dead", rs.all_dead())?;
+        d.set_item("enemies_remaining", rs.enemies_remaining)?;
+        d.set_item("enemies_dying", rs.enemies_dying)?;
+        d.set_item("has_push_block", rs.has_push_block)?;
+        d.set_item(
+            "push_block_done",
+            rs.push_block_state == zelda::room_state::PushBlockState::Done,
+        )?;
+        d.set_item("has_item", rs.has_item)?;
+        d.set_item("item_taken", rs.item_taken)?;
+        d.set_item("item_id", rs.item_id)?;
+        let doors = PyDict::new(py);
+        for (side, door) in &rs.doors {
+            doors.set_item(side.name(), door.kind())?;
+        }
+        d.set_item("doors", doors)?;
+        Ok(d)
+    }
     /// The B item slots Link holds (0 boomerang, 1 bombs, 2 arrow with the bow, 4 candle, 5 recorder, 6 food, 7
     /// potion, 8 wand), as the item screen counts them (`zelda::submenu::holds`); `SelectedItemSlot` ($656) takes
     /// one of these.
@@ -846,7 +873,8 @@ pub fn threat_blocks<'py>(
 /// `zelda::threat::lane` of every object slot 1-12 of `N` RAM images `[N, 10240]` (CPU RAM and PRG-RAM, as
 /// `ReplayPlayer.ram` gives them), the tile grid decoded from the same image: `[N, 12, 5]` float32 per slot `ready`,
 /// `wait` (frames), `inside`, `arrival` (frames, -1 outside the lane), `leave` (frames, inf where walls keep Link in
-/// the lane); all 0 (arrival -1) for a slot that is not a shooter. For `scripts/experiments/r40_lane_check.py`.
+/// the lane); all 0 (arrival -1) for a slot that is neither a shooter nor (schema 13) a blue Wizzrobe, whose lane is
+/// read with no watched beat (wait 0). For `scripts/experiments/r40_lane_check.py`.
 #[pyfunction]
 pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyUntypedArrayMethods;

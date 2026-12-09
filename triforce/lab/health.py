@@ -115,7 +115,8 @@ _RATES = ((re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/long_tail_episo
 _LINGER = re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/tail_frames$')
 _WASTE = re.compile(r'^family/([^/]+)/waste_frames_per_episode$')
 _CURRICULUM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+/[^/]+)/curriculum_episodes$')
-_FAMILY_EPISODES = re.compile(r'^family/([^/]+)/(?:curriculum/)?episodes$')
+# A family's episodes: its room starts, its curriculum starts and (2.0.4.0, T4) its phase starts.
+_FAMILY_EPISODES = re.compile(r'^family/([^/]+)/(?:curriculum/|phase/)?episodes$')
 
 
 class Unhealthy(Exception):

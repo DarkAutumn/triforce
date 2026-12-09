@@ -19,7 +19,11 @@
   (start state, success) counts for ``train.EarlyStop``; ``EpisodeTracker`` follows the episodes by job key.
 - ``curriculum/episodes``, ``curriculum/success_rate``, ``curriculum/start_fraction`` (mean start index /
   trajectory length; 0 = room entry) and ``curriculum/point_fraction`` (mean current stage point / length)
-  for episodes started partway along an explored trajectory (``info['curriculum']``).
+  for episodes started partway along an explored trajectory (``info['curriculum']``).  2.0.4.0 (T4): a phase start
+  (``info['curriculum']['phase']``: a phase track's, the room's clear) is counted apart as ``phase/episodes`` and
+  ``phase/success_rate`` and per start room ``.../phase_episodes`` and ``.../phase_success_rate`` (not in the
+  curriculum's counts, so ``lab.health``'s curriculum flags read the backward tracks alone); a track the stuck rule
+  retired this rollout counts in ``curriculum/stuck`` and ``room/<room>/<entry>/curriculum_stuck``.
 - ``reward/total`` and ``reward/<term>``: mean per completed episode, from ``info['reward_total']`` and
   ``info['episode_rewards']`` (the env's reward, without the trainer's bootstrap value).
 - ``health_at_exit`` (hp / max_hp) and ``hearts_at_exit`` (``info['health']``) at episode end, and
@@ -156,6 +160,9 @@ class RolloutMetrics:
         self.curriculum_successes = 0
         self.curriculum_start = 0.0
         self.curriculum_point = 0.0
+        self.phase_episodes = 0
+        self.phase_successes = 0
+        self.curriculum_stuck = 0
         self.cohorts: list[tuple[int, Counter]] = []    # released cohorts: (rollout, (start state, success) -> n)
         self.extra: dict[str, float] = {}               # per-rollout values (in_flight/*, started/*): not summed
         self.linger_episodes = 0
@@ -198,23 +205,35 @@ class RolloutMetrics:
 
     def add_episode(self, info: dict):
         """Folds one finished episode's terminal info into the counts."""
+        curriculum = info.get('curriculum')
+        if curriculum and curriculum.get('phase'):
+            # A phase start (2.0.4.0, T4): its counts alone, none of the curriculum's or the room starts'.
+            self.phase_episodes += 1
+            self.phase_successes += int(info.get('outcome') == 'success')
+            room = room_key(info)
+            if room is not None:
+                self.rooms[(*room, 'phase_episodes')] += 1
+                self.rooms[(*room, 'phase_successes')] += info.get('outcome') == 'success'
+            return
         if info.get('linger'):
-            self.record_linger(info['linger'], bool(info.get('curriculum')), info.get('linger_room'))
+            self.record_linger(info['linger'], bool(curriculum), info.get('linger_room'))
         if 'blocks' in info:
-            prefix = 'curriculum_' if info.get('curriculum') else ''
+            prefix = 'curriculum_' if curriculum else ''
             setattr(self, f'{prefix}block_episodes', getattr(self, f'{prefix}block_episodes') + 1)
             setattr(self, f'{prefix}blocks', getattr(self, f'{prefix}blocks') + info['blocks'])
-        if info.get('curriculum'):
-            curriculum = info['curriculum']
+        if curriculum:
+            room = room_key(info)
             self.curriculum_episodes += 1
             self.curriculum_successes += int(info.get('outcome') == 'success')
             self.curriculum_start += curriculum['index'] / curriculum['length']
             self.curriculum_point += curriculum['point'] / curriculum['length']
-            room = room_key(info)
+            self.curriculum_stuck += int(bool(curriculum.get('stuck')))
             if room is not None:
                 self.rooms[(*room, 'curriculum_episodes')] += 1
                 self.rooms[(*room, 'curriculum_successes')] += info.get('outcome') == 'success'
                 self.rooms[(*room, 'curriculum_points')] += curriculum['point'] / curriculum['length']
+                if curriculum.get('stuck'):
+                    self.rooms[(*room, 'curriculum_stuck')] += 1
             return
         self.episodes += 1
         self.outcomes[info.get('outcome', 'unknown')] += 1
@@ -363,7 +382,7 @@ class RolloutMetrics:
                 result[f'room/{room}/{entry}/success_rate'] = self.rooms[(room, entry, 'successes')] / count
                 result[f'room/{room}/{entry}/hits'] = self.rooms[(room, entry, 'hits')] / count
             elif field in ('seed_episodes', 'harvested_episodes', 'curriculum_episodes', 'route_episodes',
-                           'other_episodes') and count:
+                           'other_episodes', 'phase_episodes') and count:
                 kind = field.split('_')[0]
                 result[f'room/{room}/{entry}/{kind}_episodes'] = float(count)
                 successes = self.rooms[(room, entry, f'{kind}_successes')]
@@ -371,12 +390,20 @@ class RolloutMetrics:
                 if kind == 'curriculum':
                     points = self.rooms[(room, entry, 'curriculum_points')]
                     result[f'room/{room}/{entry}/curriculum_point'] = points / count
+                    if self.rooms[(room, entry, 'curriculum_stuck')]:
+                        result[f'room/{room}/{entry}/curriculum_stuck'] = float(
+                            self.rooms[(room, entry, 'curriculum_stuck')])
         if self.curriculum_episodes:
             eps = float(self.curriculum_episodes)
             result['curriculum/episodes'] = eps
             result['curriculum/success_rate'] = self.curriculum_successes / eps
             result['curriculum/start_fraction'] = self.curriculum_start / eps
             result['curriculum/point_fraction'] = self.curriculum_point / eps
+            if self.curriculum_stuck:
+                result['curriculum/stuck'] = float(self.curriculum_stuck)
+        if self.phase_episodes:
+            result['phase/episodes'] = float(self.phase_episodes)
+            result['phase/success_rate'] = self.phase_successes / float(self.phase_episodes)
         for prefix in ('', 'curriculum_'):
             count = getattr(self, f'{prefix}block_episodes')
             if count:
