@@ -403,7 +403,7 @@ def test_a_lab_training_reads_the_snapshots_its_data_options_name(harvested, tmp
     with pytest.raises(SystemExit, match='--data harvested=nowhere'):
         collect.data_options(['harvested=nowhere'])
     with pytest.raises(SystemExit, match='KIND=NAME'):
-        collect.data_options(['demos=gen4h'])
+        collect.data_options(['models=gen4h'])
     with pytest.raises(SystemExit, match="names other"):
         collect.with_data(config.replace(harvested_snapshot='other'), data)
 

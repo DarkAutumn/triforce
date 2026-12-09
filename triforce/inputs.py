@@ -514,15 +514,15 @@ def watch_note(config, trajectories: Optional[str]) -> Optional[str]:
             f"tracks: {tracks}")
 
 
-def task_demos(config) -> tuple[list[Path], Optional[float], Optional[list[str]]]:
+def task_demos(config, folder=None) -> tuple[list[Path], Optional[float], Optional[list[str]]]:
     """The task's ``demos:`` as (files, coeff, groups) (none declared: ([], None, None); ``groups``: one group name a
-    file, None when the task names none): each name under the demos data folder (``paths.data_dir('demos')``);
-    raises ``MissingInput`` naming both places the rule looks (the checkout's folder, the store's current snapshot)
-    when a file is not there."""
+    file, None when the task names none): each name under ``folder`` (a named demos snapshot: ``lab --data demos=``),
+    else the demos data folder (``paths.data_dir('demos')``); raises ``MissingInput`` naming where the rule looks (the
+    checkout's folder, the store's current snapshot) when a file is not there."""
     demos = config.to_dict().get('demos')
     if not demos:
         return [], None, None
-    folder = paths.data_dir('demos')
+    folder = Path(folder) if folder is not None else paths.data_dir('demos')
     files = [folder / name for name in demos['files']]
     missing = [name for name, path in zip(demos['files'], files) if not path.is_file()]
     if missing:

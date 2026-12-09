@@ -396,3 +396,44 @@ def test_the_darknut_teachers_task_demos_are_accepted_only_on_todays_observation
     message = r"r46-d3-69-in\.npz: room_state \[91\] \(today's \[" + str(width[0]) + r"\]\)"
     with pytest.raises(recipe.Refused, match=message):
         recipe.check_demos(network, families, files)
+
+
+def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monkeypatch):
+    """`lab.train --data demos=NAME` (2.0.4.0: 261209-gen7, darknut's files on schema 13, not the store's current):
+    the task's `demos.files` are read from that snapshot (`collect.demos_folder`, `inputs.task_demos`), so darknut's
+    group passes `check_demos` there while the current snapshot's schema 12 files are refused; the manifest's demos
+    entries name the snapshot's files."""
+    from triforce import manifest as manifest_  # pylint: disable=import-outside-toplevel
+    from triforce.inputs import task_demos  # pylint: disable=import-outside-toplevel
+    from triforce.lab import collect  # pylint: disable=import-outside-toplevel
+    from pathlib import Path  # pylint: disable=import-outside-toplevel
+    from .conftest import REPO_STATES_DIR
+    real = Path.home() / 'triforce-shared' / 'data' / 'demos'      # the machine's store, read-only
+    if not (real / '261209-gen7').is_dir() or not (real.parent / 'trajectories' / '261209-gen12').is_dir():
+        pytest.skip(f"needs the snapshots demos 261209-gen7 and trajectories 261209-gen12 ({real.parent})")
+    store = tmp_path / 'store'
+    (store / 'data' / 'demos').mkdir(parents=True)
+    (store / 'data' / 'demos' / 'gen7').symlink_to(real / '261209-gen7')
+    (store / 'data' / 'demos' / 'gen6').symlink_to(real / '261204-gen6')
+    (store / 'data' / 'demos' / 'current').write_text('gen6\n', encoding='utf-8')
+    (store / 'data' / 'trajectories').mkdir(parents=True)
+    (store / 'data' / 'trajectories' / 'gen12').symlink_to(real.parent / 'trajectories' / '261209-gen12')
+    monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
+    data = collect.data_options(['demos=gen7', 'trajectories=gen12'])
+    assert data == {'demos': 'gen7', 'trajectories': 'gen12'}
+    assert collect.demos_folder(data) == store / 'data' / 'demos' / 'gen7'
+    assert collect.demos_folder({}) is None
+    group = groups.get('darknut')
+    families = parse_families(list(group.members), 1, {}, group.route, curriculum=False,
+                              states_dir=str(REPO_STATES_DIR), data=data)
+    network = recipe.create_network(group.network['arch'], group.network['arch_config'])
+    named = [str(p) for p in task_demos(families[0].config, collect.demos_folder(data))[0]]
+    assert named and all(Path(p).parent == store / 'data' / 'demos' / 'gen7' for p in named)
+    recipe.check_demos(network, families, named)
+    current = [str(p) for p in task_demos(families[0].config)[0]]
+    assert all(Path(p).parent == store / 'data' / 'demos' / 'gen6' for p in current)
+    with pytest.raises(recipe.Refused, match=r"room_state \[91\]"):
+        recipe.check_demos(network, families, current)
+    assert all(e['file'].endswith(Path(p).name) and 'gen7' in e['file']
+               for e, p in zip(manifest_.demo_entries(named), named))

@@ -202,13 +202,16 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     return config
 
 
+DATA_OPTION_KINDS = ('harvested', 'trajectories', 'demos')
+
+
 def data_options(items) -> dict:
-    """``--data KIND=NAME`` items (``triforce train``'s): kind -> store snapshot name, each one there."""
+    """``--data KIND=NAME`` items (``triforce train``'s, and ``demos``): kind -> store snapshot name, each one there."""
     names = {}
     for item in items or ():
         kind, sep, name = item.partition('=')
-        if not sep or kind not in ('harvested', 'trajectories') or not name:
-            raise SystemExit(f"--data {item}: KIND=NAME with KIND harvested or trajectories")
+        if not sep or kind not in DATA_OPTION_KINDS or not name:
+            raise SystemExit(f"--data {item}: KIND=NAME with KIND one of {', '.join(DATA_OPTION_KINDS)}")
         try:
             paths.data(kind, name)
         except paths.MissingError as error:
@@ -222,7 +225,8 @@ def with_data(config: SpecialistConfig, data: dict) -> SpecialistConfig:
     harvested one as its ``harvested_snapshot`` (a task naming another, or a folder of its own, is refused), the
     trajectories one as its curriculum's ``<snapshot>/<family>`` unless the task names a folder of its own. The task
     then says what it read (the manifest's task and data); without ``data`` the folders are the checkout's or the
-    store's current ones, as before."""
+    store's current ones, as before. A named demos snapshot is the folder of the task's ``demos.files``
+    (``demos_folder``, given to ``inputs.task_demos``: a task names its files relative to the folder)."""
     if data.get('harvested'):
         named = config.harvested_snapshot
         if config.harvested_states or (named is not None and named != data['harvested']):
@@ -234,6 +238,12 @@ def with_data(config: SpecialistConfig, data: dict) -> SpecialistConfig:
                                             'trajectories': str(paths.data('trajectories', data['trajectories'])
                                                                 / config.name)})
     return config
+
+
+def demos_folder(data: dict) -> Optional[Path]:
+    """The folder the tasks' ``demos.files`` are read from: ``--data demos=NAME``'s snapshot, else None (the demos
+    data folder, ``paths.data_dir('demos')``)."""
+    return paths.data('demos', data['demos']) if data.get('demos') else None
 
 
 def parse_families(items, parallel: int, shares: Optional[dict] = None, state_route: Optional[str] = None,
