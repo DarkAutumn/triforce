@@ -136,11 +136,14 @@ def check_network_reads(network, families):
 
 
 def check_demos(network, families, files):
-    """Each demonstration file holds every key the network reads, and a switch's blocks recorded on where the tasks
-    turn the switch on (a block all zeros over the file's rows was recorded with the switch off)."""
+    """Each demonstration file holds every key the network reads, each block of the shape the network's observation
+    spec gives it (2.0.4.0: a schema 12 file's `room_state` is 91 wide against schema 13's 92), and a switch's blocks
+    recorded on where the tasks turn the switch on (a block all zeros over the file's rows was recorded with the
+    switch off)."""
     if not files:
         return
     reads = network_reads(network)
+    spec = network.config.to_dict()['obs_spec']
     obs = _obs(families[0])
     problems = []
     for path in files:
@@ -149,6 +152,12 @@ def check_demos(network, families, files):
             missing = sorted(reads - held)
             if missing:
                 problems.append(f"{path}: no {', '.join(missing)}")
+                continue
+            shapes = {k: tuple(data[f'obs/{k}'].shape[1:]) for k in sorted(reads)}
+            wrong = [f"{k} {list(shape)} (today's {spec[k]['shape']})" for k, shape in shapes.items()
+                     if k in spec and shape != tuple(spec[k]['shape'])]
+            if wrong:
+                problems.append(f"{path}: {', '.join(wrong)}: recorded on another observation schema")
                 continue
             for switch, keys in SWITCH_KEYS.items():
                 off = [k for k in keys if k in reads and obs.get(switch) and not np.any(data[f'obs/{k}'])]

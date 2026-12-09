@@ -201,6 +201,12 @@ def check_arrival_table(config, states_dir=None) -> dict[str, str]:
     return fallback
 
 
+def _entry_stem(ns, name) -> str:
+    stem = 'unnamed' if name is None else (f"{name[0]}_{name[1]:02x}{'cave' if name[2] else name[3][0].lower()}"
+                                           + (f'_v{name[4]}' if name[4] > 1 else ''))
+    return (f'{ns}_' if ns else '') + stem
+
+
 def small_harvested_entries(found: list[str]) -> dict[str, int]:
     """The harvested room entries of ``found`` the pool leaves out (``env::start_states::MIN_HARVESTED_ENTRY``, round
     42: every entry gets an equal share of the harvested resets, so a handful of recovery states would take as much as
@@ -208,14 +214,24 @@ def small_harvested_entries(found: list[str]) -> dict[str, int]:
     counts = Counter((_native.state_namespace(path), _native.state_name(path)) for path in found)
     if not any(n >= _native.MIN_HARVESTED_ENTRY for n in counts.values()):
         return {}
-    stems = {}
-    for (ns, name), n in sorted(counts.items(), key=str):
-        if n < _native.MIN_HARVESTED_ENTRY:
-            stem = 'unnamed' if name is None else (
-                f"{name[0]}_{name[1]:02x}{'cave' if name[2] else name[3][0].lower()}"
-                + (f'_v{name[4]}' if name[4] > 1 else ''))
-            stems[(f'{ns}_' if ns else '') + stem] = n
-    return stems
+    return {_entry_stem(ns, name): n for (ns, name), n in sorted(counts.items(), key=str)
+            if n < _native.MIN_HARVESTED_ENTRY}
+
+
+def harvested_gaps(config, found: list[str], states_dir=None) -> dict[str, int]:
+    """The seed doors of a task drawing harvested states (``harvested_fraction`` > 0) that the pool gives no
+    harvested start (2.0.4.0, the lead: "missing is an error", said where it happens): door stem -> its harvested
+    count, for a door with no harvested state of its own, or fewer than ``MIN_HARVESTED_ENTRY`` while the pool drops
+    such entries (``small_harvested_entries``). Every reset of such a door starts from its seed state; {} when every
+    door draws its arrivals, or the task draws none."""
+    if config.harvested_fraction <= 0:
+        return {}
+    counts = Counter((_native.state_namespace(path), _native.state_name(path)) for path in found)
+    dropped = any(n >= _native.MIN_HARVESTED_ENTRY for n in counts.values())
+    seeds = sorted({(_native.state_namespace(p), _native.state_name(p))
+                    for p in config.resolve_start_states(states_dir)}, key=str)
+    return {_entry_stem(ns, name): counts[(ns, name)] for ns, name in seeds
+            if counts[(ns, name)] == 0 or (dropped and counts[(ns, name)] < _native.MIN_HARVESTED_ENTRY)}
 
 
 def untracked(config) -> list[str]:

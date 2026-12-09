@@ -37,3 +37,34 @@ def test_small_harvested_entries_are_named_while_a_larger_one_exists():
     small = [f'/h/darknut/d3first_3_5bn_h{i}_15.state' for i in range(5)]
     assert inputs.small_harvested_entries(big + small) == {'d3first_3_5bn': 5}
     assert inputs.small_harvested_entries(small) == {}
+
+
+def test_a_seed_door_the_pool_gives_no_harvested_start_is_named(tmp_path, capsys):
+    """2.0.4.0 (the lead: "missing is an error"): a door with no harvested arrival, or one under
+    ``MIN_HARVESTED_ENTRY`` while a larger entry exists (the pool drops it), starts every reset from its seed state;
+    ``inputs.harvested_gaps`` names each, the lab warns of them in the run's log and the manifest records them."""
+    from triforce import manifest                       # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import parse_families     # pylint: disable=import-outside-toplevel
+    require_rom()
+    folder = tmp_path / 'zol'
+    folder.mkdir()
+    for door, count in (('3_7cs', _native.MIN_HARVESTED_ENTRY), ('3_7be', 5)):
+        walked = (REPO_STATES_DIR / f'd3first_{door}_0.state').read_bytes()
+        for seed in range(count):
+            (folder / f'd3first_{door}_h{seed}_1.state').write_bytes(walked)
+    config = load_specialist(task_yaml('zol@d3first')).replace(harvested_states=str(folder), arrivals_from=None)
+    seeds = {Path(p).stem.removesuffix('_0') for p in config.resolve_start_states(str(REPO_STATES_DIR))}
+    found = config.resolve_harvested_states(str(REPO_STATES_DIR))
+    gaps = inputs.harvested_gaps(config, found, REPO_STATES_DIR)
+    assert gaps['d3first_3_7be'] == 5 and 'd3first_3_7cs' not in gaps
+    assert set(gaps) == seeds - {'d3first_3_7cs'} and all(gaps[d] == 0 for d in set(gaps) - {'d3first_3_7be'})
+    assert inputs.harvested_gaps(config.replace(harvested_fraction=0.0), found, REPO_STATES_DIR) == {}
+    assert manifest.data(config, REPO_STATES_DIR)['harvested']['gaps'] == gaps
+    assert 'gaps' not in manifest.data(config.replace(harvested_fraction=0.0), REPO_STATES_DIR)['harvested']
+    task = tmp_path / 'zol.yaml'
+    task.write_text(f"extends: {task_yaml('zol@d3first')}\nharvested_states: {folder}\narrivals_from: null\n"
+                    "curriculum: {enabled: false}\n")
+    capsys.readouterr()
+    parse_families([f'zol@d3first={task}'], 1, curriculum=False, states_dir=REPO_STATES_DIR)
+    out = capsys.readouterr().out
+    assert f"WARNING zol@d3first: {len(gaps)} seed door(s) get no harvested start" in out and 'd3first_3_7be (5)' in out

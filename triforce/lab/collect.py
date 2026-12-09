@@ -20,8 +20,9 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry, store
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, phase_share,
-                      phase_tracks, seed_phase_tracks, seed_tracks, small_harvested_entries, track_starts, untracked)
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
+                      harvested_gaps, phase_share, phase_tracks, seed_phase_tracks, seed_tracks,
+                      small_harvested_entries, track_starts, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
 from ..ppo import Collector, check_discount
@@ -223,10 +224,16 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
             if state_route:
                 config = route_only(config, state_route, states_dir, tracks_dir)
             config = room_task(config, key, beside, states_dir)
-            small = small_harvested_entries(check_harvested(config, states_dir))
+            found = check_harvested(config, states_dir)
+            small = small_harvested_entries(found)
             if small:
                 print(f"[lab] {key}: harvested room entries under {_native.MIN_HARVESTED_ENTRY} states are not drawn: "
                       + ', '.join(f'{stem} ({n})' for stem, n in small.items()), flush=True)
+            gaps = harvested_gaps(config, found, states_dir)
+            if gaps:
+                print(f"[lab] WARNING {key}: {len(gaps)} seed door(s) get no harvested start (every reset there from "
+                      f"the seed state; the run's manifest data.harvested.gaps): "
+                      + ', '.join(f'{stem} ({n})' for stem, n in gaps.items()), flush=True)
             if curriculum and config.curriculum.enabled:
                 check_curriculum(config, config.curriculum.trajectories or paths.data_dir('trajectories') / config.name,
                                  states_dir)

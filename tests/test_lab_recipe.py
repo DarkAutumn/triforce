@@ -171,13 +171,14 @@ def test_a_name_no_team_spec_could_hold_is_refused_at_once(flag, capsys):
     assert f"{flag}: '+' separates the slots of a team spec" in capsys.readouterr().err
 
 
-def _demo_file(path, network, zero=(), drop=()):
-    """A demonstration file holding every key ``network`` reads but ``drop``, ``zero`` all zeros, the rest ones."""
+def _demo_file(path, network, zero=(), drop=(), shapes=None):
+    """A demonstration file holding every key ``network`` reads but ``drop``, ``zero`` all zeros, the rest ones;
+    ``shapes`` a key's block shape other than today's."""
     spec = native_spec()
     rows = 4
     arrays = {}
     for key in recipe.network_reads(network) - set(drop):
-        shape = (rows, *spec[key]['shape'])
+        shape = (rows, *(shapes or {}).get(key, spec[key]['shape']))
         arrays[f'obs/{key}'] = (np.zeros if key in zero else np.ones)(shape, dtype=np.int64 if spec[key]['vocab']
                                                                        else np.float32)
     arrays['mask'] = np.ones((rows, 143), dtype=bool)
@@ -198,6 +199,10 @@ def test_demonstrations_recorded_without_a_key_the_network_reads_are_refused(tmp
     off = _demo_file(tmp_path / 'off.npz', network, zero=('entity_threat',))
     with pytest.raises(recipe.Refused, match=r'off\.npz: entity_threat all zeros \(recorded with obs\.threat off\)'):
         recipe.check_demos(network, families, [off])
+    narrow = _demo_file(tmp_path / 'narrow.npz', network, shapes={'room_state': [91]})
+    with pytest.raises(recipe.Refused, match=r"narrow\.npz: room_state \[91\] \(today's \[92\]\): recorded on another "
+                                             r"observation schema"):
+        recipe.check_demos(network, families, [good, narrow])
 
 
 def _stop_at(monkeypatch, iteration: int):
@@ -363,11 +368,12 @@ def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_o
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
-def test_the_darknut_teacher_accepts_its_task_demos(monkeypatch):
-    """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files were recorded again on action schema 4 and
-    observation schema 11 (``r46-*``), so ``--group darknut`` as configured passes ``check_demos``: every input the
-    teacher's tokens read (``entity_shooter``, ``entity_wizzrobe`` among them) is in the files. Its schema 3 files
-    (``r45-*``) were refused for lacking them."""
+def test_the_darknut_teachers_task_demos_are_refused_until_recorded_on_schema_13(monkeypatch):
+    """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files (``r46-*``) hold every input the teacher's
+    tokens read (``entity_shooter``, ``entity_wizzrobe`` among them); its schema 3 files (``r45-*``) were refused for
+    lacking them. 2.0.4.0: they were recorded on schema 12, whose ``room_state`` is 91 wide against schema 13's 92, so
+    ``check_demos`` refuses them until they are recorded again (run plan 2.0.4.0 #13); then this test takes the new
+    files' names and expects them accepted."""
     from triforce.inputs import MissingInput, task_demos
     from triforce.lab import collect
     from .conftest import REPO_STATES_DIR
@@ -382,4 +388,5 @@ def test_the_darknut_teacher_accepts_its_task_demos(monkeypatch):
         pytest.skip(f"the demos data is not here: {error}")
     assert files and all('r46-' in file for file in files)
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
-    recipe.check_demos(network, families, files)
+    with pytest.raises(recipe.Refused, match=r"r46-d3-69-in\.npz: room_state \[91\] \(today's \[92\]\)"):
+        recipe.check_demos(network, families, files)
