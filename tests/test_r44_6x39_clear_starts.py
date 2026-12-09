@@ -46,14 +46,16 @@ def test_every_slow_visit_and_a_fixed_draw_of_the_others(builder):
     assert len(builder.choose(rows, 600, 10, 44)) == 6
 
 
-def test_a_clear_start_is_the_games_machine_and_a_reset_lands_there(builder, tmp_path):
+def test_a_clear_start_is_the_games_machine_and_a_reset_lands_there(builder, tmp_path, monkeypatch):
     require_rom()
     replay = STUCK
     [visit] = builder.visits(replay)
     assert (visit['seed'], visit['clear']) == (1443, 93868) and visit['post'] > 8000
+    arrivals = _native.replay_arrivals(replay.read_bytes())          # played once, for both builds below
+    monkeypatch.setattr(_native, 'replay_arrivals', lambda data: arrivals)
     out = tmp_path / 'vire'
     row = builder.build_one({**visit, 'chosen': 'slow'}, out)
-    assert row.get('written') == f'{DOOR}~phase-clearG1443', row
+    assert row.get('written') == f'{DOOR}~phase-game1443v201', row
     track = out / row['written']
     meta = json.loads((track / 'trajectory.json').read_text())
     assert (meta['start_state'], meta['phase'], meta['after'], meta['steps'], meta['success']) == \
@@ -61,17 +63,36 @@ def test_a_clear_start_is_the_games_machine_and_a_reset_lands_there(builder, tmp
     source = meta['source']
     assert (source['clear_frame'], source['link']) == (93875, [0xD0, 0x92])
 
-    # The start is the replay's own machine at that frame, every byte, with no monster left.
+    # The entry is the replay's own machine at the visit's first decision, and the start its machine at the clear,
+    # every byte, with no monster left.
+    recording = _native.Replay(replay.read_bytes())
+    first = next(f for f in recording.decisions()['frame'].tolist() if f >= visit['entry'])
     player = _native.ReplayPlayer(replay.read_bytes())
-    player.seek(source['clear_frame'])
+    player.seek(first)
+    at_entry = bytes(player.ram())
+    player.step(source['clear_frame'] - player.frame)
     game = bytes(player.ram())
     loader = _native.Game(seed=0)
+    entry = loader.load(str(track / 'entry.state'), randomize_rng=False, controllable=True)
+    assert bytes(entry.ram) == at_entry
     state = loader.load(str(track / '0000.state'), randomize_rng=False, controllable=True)
     assert bytes(state.ram) == game
     assert tuple(state.full_location) == (6, 0x39, False)
     assert state.room['all_dead'] and state.room['enemies_dying'] == 0 and state.room['doors']['E'] == 'shutter'
-    entry = loader.load(str(track / 'entry.state'), randomize_rng=False, controllable=True)
-    assert entry.ram[0x658] == game[0x658], 'the entry: the arrival, its bag'
+
+    # An arrival that is not the game's (3 bombs more in the bag) plays apart from the replay at once: dropped, and
+    # nothing written.
+    [mine] = [a for a in arrivals if a['index'] == visit['index']]
+    poked = tmp_path / 'poked.state'
+    loader.load(mine['state'], randomize_rng=False, controllable=True)
+    loader.write(0x658, (at_entry[0x658] + 3) & 0xFF)
+    loader.save_state_file(str(poked))
+    monkeypatch.setattr(_native, 'replay_arrivals',
+                        lambda data: [{**a, 'state': poked.read_bytes()} if a is mine else a for a in arrivals])
+    other = tmp_path / 'other'
+    dropped = builder.build_one({**visit, 'chosen': 'slow'}, other)
+    assert dropped.get('dropped', '').startswith('diverged before decision 0') and '0x658' in dropped['dropped']
+    assert not other.exists()
 
     # The overlay draws it: at a phase share of 1 every reset starts at the clear, Link where the game had him, the
     # objective the E door.

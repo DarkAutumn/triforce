@@ -10,10 +10,11 @@ its only walk out of a clear in training is the curriculum track's, which reache
 put Link at the clear where real games left him (above the door, on the W side above the door's row, below it ...),
 so the teacher learns the walk out from there. The owner (Dec 9): real states only, no Link written onto the wall.
 
-**Which visits.** Every 6x39 visit of the step that fights it (`d3first_6_39n_0`: the route's 6x39 entered from N) in
-the given replays, its clear the first TARGETS record of the visit whose objective is MOVE, and how long it took after
-that to leave (the visit's next ROOM or VISIT event): all the visits that took more than `--slow` frames after it
-(2.0.3.0's fresh games: 71), and `--random` of the others drawn with `--seed`.
+**Which visits.** Every visit of the given replays to 6x39 entered from N (from 6:0x29, the step that fights it:
+`d3first_6_39n_0`; a re-entry from another side is no such visit), its clear the first TARGETS record of the visit
+whose objective is MOVE, and how long it took after that to leave (the visit's next ROOM or VISIT event): all the
+visits that took more than `--slow` frames after it (2.0.3.0's fresh games: 71), and `--random` of the others drawn
+with `--seed`.
 
 **How a start is made.** The visit's arrival, as `python -m triforce.arrivals harvest` makes it
 (`_native.replay_arrivals`: the machine before the room was made, the bombs and keys the visit's record says Link
@@ -24,7 +25,8 @@ clear is T4's rule (`phase_starts.find_clear`'s, read from the env's state): the
 room was seen alive where none is left and no death sparkle runs. Its state is the env's snapshot there, with its
 watch: the game's own machine, nothing written into it.
 
-**What is written** (T4's format): `<OUT>/vire/d3first_6_39n_0~phase-clearG<seed>/0000.state` (the clear),
+**What is written** (T4's format): `<OUT>/vire/d3first_6_39n_0~phase-game<seed>v<visit>/0000.state` (the clear; the
+tag is not `~phase-clear*`, which `scripts/phase_starts.py` clears out of its `--out` before writing the walk's),
 `entry.state` (the arrival as the env's reset left it: the room's entry facts, the bag, for the env) and
 `trajectory.json` (`start_state` the door's seed state, `success: true`, `phase: "clear"`, `after` T4's kinds
 (`shutter`), `steps: 1`, `actions: []`, `health`, `source`: the replay, the visit, the frames, Link's square at the
@@ -53,6 +55,8 @@ from triforce.specialist import load_specialist
 
 FAMILY, KEY, DOOR = 'vire', 'vire@d3first', 'd3first_6_39n_0'
 LEVEL, ROOM, ENTRY = 6, 0x39, 'N'
+FROM = (6, 0x29)                  # the room before when 6x39 is entered from N, the route's way
+TAG = '~phase-game'
 LINK_X, LINK_Y = 0x70, 0x84
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -66,13 +70,17 @@ def _phase_starts():
 
 
 def visits(path: Path) -> list:
-    """The replay's 6x39 visits from N: ``{seed, file, entry, clear, exit, post}`` (``clear``: the frame of the visit's
-    first MOVE objective, None when it has none; ``post``: frames from it to the visit's end)."""
+    """The replay's visits to 6x39 entered from N: ``{seed, file, index, entry, clear, exit, post}`` (``clear``: the
+    frame of the visit's first MOVE objective, None when it has none; ``post``: frames from it to the visit's end)."""
     recording = _native.Replay(path.read_bytes())
     events, objectives = recording.events(), recording.targets()
+    rooms = [e for e in events if e['type'] == 'room']
     out = []
     for i, event in enumerate(events):
         if event['type'] != 'room' or (event['level'], event['room'], event.get('in_cave')) != (LEVEL, ROOM, False):
+            continue
+        before = [e for e in rooms if e['frame'] < event['frame']]
+        if not before or (before[-1]['level'], before[-1]['room'], before[-1].get('in_cave')) != (*FROM, False):
             continue
         end = next((e['frame'] for e in events[i + 1:] if e['type'] in ('room', 'visit')), recording.frames)
         record = next((e['record'] for e in events[i + 1:] if e['type'] == 'visit'), None)
@@ -107,7 +115,7 @@ def hearts(r: bytes) -> float:
 
 
 def build_one(visit: dict, out: Path) -> dict:
-    """One visit's clear start written under ``out`` (``out/<door>~phase-clearG<seed>``): the row of
+    """One visit's clear start written under ``out`` (``out/<door>~phase-game<seed>v<visit>``): the row of
     ``clear_starts.json`` (``written`` the track's name, else ``dropped`` why)."""
     row = {k: visit[k] for k in ('seed', 'file', 'index', 'entry', 'clear', 'exit', 'post', 'chosen')}
     data = Path(visit['file']).read_bytes()
@@ -151,9 +159,9 @@ def build_one(visit: dict, out: Path) -> dict:
     ram = bytes(env.state.ram)
     if tuple(env.state.full_location) != (LEVEL, ROOM, False) or kinds != ['shutter']:
         return {**row, 'dropped': f'not 6x39 with its shutter to leave by at the clear ({kinds})'}
-    name = f"{DOOR}~phase-clearG{visit['seed']}"
+    name = f"{DOOR}{TAG}{visit['seed']}v{visit['index']}"
     track = out / name
-    track.mkdir(parents=True, exist_ok=True)
+    track.mkdir(parents=True)                       # one visit, one folder: never written over
     (track / '0000.state').write_bytes(env.snapshot().state_file())
     (track / 'entry.state').write_bytes(entry.state_file())
     source = {'replay': Path(visit['file']).name, 'seed': visit['seed'], 'visit': visit['index'],
@@ -174,11 +182,13 @@ def build_one(visit: dict, out: Path) -> dict:
 
 
 def _build(args):
+    """``build_one`` in a worker: any failure of one visit is that visit's ``dropped`` row, so the summary is written."""
     visit, out = args
     try:
         return build_one(visit, out)
-    except (_native.ReplayError, _native.StartStateError) as error:
-        return {**{k: visit[k] for k in ('seed', 'file', 'index', 'chosen')}, 'dropped': f'{type(error).__name__}: {error}'}
+    except Exception as error:      # pylint: disable=broad-except
+        return {**{k: visit[k] for k in ('seed', 'file', 'index', 'chosen')},
+                'dropped': f'{type(error).__name__}: {error}'}
 
 
 def main():
@@ -203,7 +213,7 @@ def main():
           f"({sum(v['chosen'] == 'slow' for v in chosen)} slow); {time.time() - t0:.0f} s", flush=True)
     tracks = args.out / FAMILY
     tracks.mkdir(parents=True, exist_ok=True)
-    if any(tracks.glob(f'{DOOR}~phase-clearG*')):
+    if any(tracks.glob(f'{DOOR}{TAG}*')):
         raise SystemExit(f'{tracks} already holds clear starts: write to an empty folder')
     rows = []
     with Pool(args.jobs) as pool:
