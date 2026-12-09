@@ -64,7 +64,7 @@ pub fn is_unclamped(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 76] = [
+pub const REWARD_TERMS: [&str; 77] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
