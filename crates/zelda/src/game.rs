@@ -1203,11 +1203,12 @@ impl GameView {
     /// his line takes him to first, [`GameView::press_point`]), or one out whose line he is on short of its distance-0
     /// point, and from that point the way on is closed ([`GameView::ladder_goes_on`]: water wider than one square, or
     /// a wall). Off the grid a press along his line walks him to the next grid point first, a step of its own on
-    /// floor: no dead end. The game makes the move ([`GameView::can_link_move`] is true, Act58), but Link can only
-    /// come back from it. Laid left, right or down the distance-0 point is 16 pixels from where it is laid, laid up 8
-    /// (mechanics.md "Ladder clip"). The 2.0.3.0 review (1x33, Dec 8): the target's first step S from (152, $6D) onto
-    /// such a ladder, a tie with the step E the walk needs, held Link going S onto it and back N for the chain's 3000
-    /// steps in 4 of 1000 games.
+    /// floor: no dead end here (a MOVE long enough to go on past that point lays the ladder within the same action;
+    /// the target's first step, which reads this, has no length). The game makes the move ([`GameView::can_link_move`]
+    /// is true, Act58), but Link can only come back from it. Laid left, right or down the distance-0 point is 16
+    /// pixels from where it is laid, laid up 8 (mechanics.md "Ladder clip"). The 2.0.3.0 review (1x33, Dec 8): the
+    /// target's first step S from (152, $6D) onto such a ladder, a tie with the step E the walk needs, held Link going
+    /// S onto it and back N for the chain's 3000 steps in 4 of 1000 games.
     pub fn ladder_dead_end(&self, direction: Direction) -> bool {
         if let Some((ladder, offset, (x, y))) = self.ladder_line() {
             return direction == ladder && offset < 0 && !self.ladder_goes_on(x, y, direction);

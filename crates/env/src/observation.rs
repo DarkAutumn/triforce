@@ -1849,7 +1849,9 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
 /// take: from where he stands the mask's rule (doorways, room bounds, an idle push block is no step; off the grid a
 /// press across his line as judged at the grid point it takes him to) bar a MOVE onto a ladder that leads nowhere
 /// (`GameView::ladder_dead_end`: on it Link can't turn, so the walk the wavefront goes on with from the next tile is
-/// not his; 1x33, Dec 8), further on the room's tile rule; the wavefront also holds tiles he can't step into.
+/// not his; 1x33, Dec 8) unless a target lies out on that ladder (an item or a monster over the water: the reason the
+/// mask keeps such a MOVE, the owner, Dec 8), further on the room's tile rule; the wavefront also holds tiles he
+/// can't step into.
 fn target_descent(
     state: &GameView,
     wavefront: &Wavefront,
@@ -1866,7 +1868,8 @@ fn target_descent(
         let step = if tile == start {
             let first = |i: usize| {
                 let way = TARGET_DIRECTIONS[i];
-                state.can_link_move(way) && !state.ladder_dead_end(way)
+                state.can_link_move(way)
+                    && (!state.ladder_dead_end(way) || target_out_on_ladder(room, wavefront, start, i))
             };
             descend(wavefront, tile, d, first, onto)
         } else {
@@ -1881,6 +1884,16 @@ fn target_descent(
         (tile, d) = (next, next_d);
     }
     Some((first, tile, d))
+}
+
+/// A target lies on the one or two tiles a ladder laid from `tile` the way of direction index `i` carries Link onto
+/// (`zelda::room::Room::ladder_stand` tiles, the wavefront's 0).
+fn target_out_on_ladder(room: &zelda::room::Room, wavefront: &Wavefront, tile: (i32, i32), i: usize) -> bool {
+    let (dx, dy) = TARGET_STEPS[i];
+    (1..=2)
+        .map(|s| (tile.0 + dx * s, tile.1 + dy * s))
+        .take_while(|&(c, r)| room.ladder_stand(c, r))
+        .any(|t| wavefront.get(t) == Some(0))
 }
 
 /// Side of the current room that leads back to the previous room.
