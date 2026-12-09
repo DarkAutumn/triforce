@@ -64,8 +64,12 @@ PHASES = ('frame_phase_32', 'frame_phase_64')
 def _env():
     # The walked pre-entry state itself, every time: no curriculum track (trajectories are not in the repository) and
     # no reset draw (no hearts or bombs table, no drop state: Link as the walk saved him), so the record hangs on no
-    # table either code reads.
+    # table either code reads. 2.0.4.0's efficacy mask (`items.efficacy`, O4) takes BOOMERANG out of his room from the
+    # first decision on, a mask change the schema 11 code could not record; with the switch off this episode is
+    # schema 11's bit for bit (EffMask's step-by-step comparison against the pre-mask build, Dec 8: with it on, the
+    # first and only kind of difference is BOOMERANG's mask bits, no observation column).
     config = _native.SpecialistConfig.load('ganon').replace(curriculum={'enabled': False}, ram_randomization={})
+    config = config.replace(items={**config.to_dict()['items'], 'efficacy': False})
     return _native.Env(config, start_state=STATE, states_dir=str(STATES_DIR), seed=SEED, strict_actions=False)
 
 

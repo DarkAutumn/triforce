@@ -39,10 +39,11 @@ def test_replay_facts_read_the_rule_not_the_moment():
         @staticmethod
         def masks():
             return [{'frame': 10, 'blocked': {}}, {'frame': 20, 'blocked': {'BOMB': ['tenth']}},
-                    {'frame': 30, 'blocked': {'BOMB': ['never']}}]
+                    {'frame': 30, 'blocked': {'BOMB': ['never']}}, {'frame': 40, 'blocked': {'BOMB': ['efficacy']}}]
 
+    # 2.0.4.0's `efficacy` (no monster the bomb hurts): neither metric's bomb is to be had.
     assert bomb_metrics.replay_facts(Replay) == [(10, True, True, False), (20, True, False, False),
-                                                 (30, False, False, True)]
+                                                 (30, False, False, True), (40, False, False, True)]
 
 
 def test_an_unattributed_window_fails_after_the_outputs(tmp_path, monkeypatch, capsys):

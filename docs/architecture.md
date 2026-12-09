@@ -94,6 +94,16 @@ blocked: `$4C`/`$52E` mask SWORD and BEAMS) and the buttons can make that strike
 (`GameView::attack_directions(kind)`, `sword_directions()`; `zelda::attack::plan`, below). A B item (BOMB, BOOMERANG,
 ARROW, RECORDER, FOOD, CANDLE) that isn't the selected item also needs the item sub-screen to open
 (`zelda::submenu::can_open`: a play mode, not paused, no flute tune or candle brightening).
+Facing W or E where the game deletes a sword shot at once after its sound (its corner `$10` ahead of Link below
+`$14` or at `$EC` and up, asm:SwordShot_SetUpWithState: a dungeon's W column facing W), the swing is offered as
+SWORD that way, not BEAMS (2.0.4.0, W7: `zelda::beams::shot_dropped`; `crates/env/tests/efficacy.rs` checks it
+against the emulator). **The efficacy mask** (2.0.4.0, O4, the owner, Dec 8; `zelda::efficacy`, applied by the env
+as `ItemsConfig::efficacy_rules`, mask reason `efficacy`): BOMB and BOOMERANG, and with them the item-screen trip
+to them, are offered only while a live monster in the room can be hurt or stunned by them (a table by type from
+the game's code; a type it doesn't settle stays offered), BOOMERANG also while a dropped item lies for it to fetch
+(never the room item); BOMB also while the room's bomb wall or rock wall is shut, in a `bomb_weapon` boss room and
+when a bomb is offered on demand. The big Digdogger takes the bomb from Link's entry (laid before the recorder).
+The 10th kill's bomb holds only through the table: a bomb that hurts nothing makes no kill.
 MOVE follows `GameView::can_link_move` (asm:Walker_Move), and so does the wavefront target's descent. In a dungeon's
 outer border band (in a dungeon room only its doorways reach it), asm:Link_FilterInput keeps only the input on Link's
 facing's axis. A press across it is not offered there, off the grid too (`zelda::attack::direction_dropped`; Rooms49,
@@ -2007,7 +2017,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   there is a Vire's; Dec 4).
 - *A wasted bomb* (2.0.4.0, W1; the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard. If
   we find link never uses the bombs we've failed"; `GameplayCritic::critique_wasted_bomb`). A weapon bomb laid while a
-  monster lives in the room, with no hit predicted, whose blast ends having hurt nothing
+  monster a bomb hurts lives in the room (`zelda::efficacy::bomb_useful`, O4's table by type), with no hit predicted,
+  whose blast ends having hurt nothing
   (`change::Observed::blast_bombs`: no monster lost HP or died to it; a Darknut's parry is nothing) pays
   `penalty-bomb-wasted` on the step its blast ends: `critic::WASTED_BOMB_SCALE` (a third, the one tunable) of a wall's
   pay (0.25) while Link holds no more of his own bombs than the route still needs (`Objective::bombs_ahead`,
@@ -2015,7 +2026,7 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   way; drops not counted), else nothing. With `penalty-bomb-used` such a bomb nets −0.50, as a spoiled one does. Not
   priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
   `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
-  monster (the efficacy mask's case), a bomb still burning when Link leaves.
+  monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
 - `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted` and `reward-manhandla-hand` sit outside the
   step's ±1 clamp.
 

@@ -37,10 +37,11 @@ pub struct StepFacts {
     /// The objective is FIGHT (every monster must die).
     pub kill_all: bool,
     /// The bomb rule allows BOMB (`crate::config::BombUse::allows` of the effective mode; in a replay's masks: BOMB
-    /// not blocked by `never`, `tenth`, `required`, `reserve` or `tenth-off`).
+    /// not blocked by `never`, `tenth`, `required`, `reserve`, `tenth-off`, `bomb-cap` or, 2.0.4.0, `efficacy`).
     pub bomb_allowed: bool,
     /// The 10th kill's bomb is not offered: the effective bomb mode is `never`, or the room is one of the route's
-    /// `bomb_rules: {tenth_off}` (a replay's masks: BOMB blocked by `never` or `tenth-off`). Metric A asks this, not
+    /// `bomb_rules: {tenth_off}`, or (2.0.4.0) no live monster the bomb hurts (a replay's masks: BOMB blocked by
+    /// `never`, `tenth-off` or `efficacy`, `triforce.bomb_metrics.replay_facts`). Metric A asks this, not
     /// `bomb_allowed`: everywhere else every mode allows the 10th kill's bomb, and a decision taken on 8 kills
     /// (`required` outside a wall room says no) holds for the frames on 9 that follow within its action.
     pub tenth_off: bool,
