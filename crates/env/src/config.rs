@@ -504,9 +504,10 @@ pub struct HeartValueConfig {
     /// extra is `penalty-heart-value`); 0 = off.
     #[serde(default)]
     pub low_health: f64,
-    /// The `potential` term of one step is at most `cap` in size, a hit's and a pickup's alike (2.0.4.0: the
-    /// rescaled potential keeps the old table's largest single-step price, 20); 0 = no cap (and not written, so a
-    /// config without one serializes as before).
+    /// The `potential` term of the step Link dies on is at most `cap` in size (2.0.4.0: the rescaled potential keeps
+    /// the old table's largest killing-hit price, 20); a hit Link lives through and a pickup keep their full price,
+    /// so a hit and the heals that undo it net to zero. 0 = no cap (and not written, so a config without one
+    /// serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cap: f64,
 }
@@ -883,13 +884,14 @@ impl ItemsConfig {
     /// `tenth-off` instead on a kill streak of 9 where the 10th kill's bomb is not offered; `bomb-cap` above the
     /// reserve where a room's bomb budget is spent), ARROW by `rupee-reserve` when on, every other kind (and ARROW
     /// off) by the family's `items` switch; then BOMB and BOOMERANG by `efficacy` where nothing else masks them
-    /// ([`ItemsConfig::efficacy_rules`]).
+    /// ([`ItemsConfig::efficacy_rules`], `fenced` the clocks the mask fences).
     pub fn mask_rules(
         &self,
         map: &zelda::GameMap,
         state: &zelda::GameView,
         bomb_reserve: u8,
         rupee_reserve: u8,
+        fenced: &[(i32, i32)],
     ) -> Vec<(ActionKind, &'static str)> {
         let mut rules: Vec<(ActionKind, &'static str)> = self
             .disabled_kinds(map, state, bomb_reserve, rupee_reserve)
@@ -912,22 +914,24 @@ impl ItemsConfig {
                 (kind, why)
             })
             .collect();
-        let efficacy = self.efficacy_rules(map, state, &rules);
+        let efficacy = self.efficacy_rules(map, state, &rules, fenced);
         rules.extend(efficacy);
         rules
     }
 
     /// The efficacy mask (2.0.4.0, O4; `zelda::efficacy`): BOMB where a bomb would hurt no live monster and the room
     /// needs none otherwise (`zelda::efficacy::bomb_offered`: its shut wall, a `bomb_weapon` boss, a bomb offered on
-    /// demand), BOOMERANG where it would hurt or stun no live monster and fetch no drop
-    /// (`zelda::efficacy::boomerang_useful`); each only where `rules` (the other rules) leave it on and Link holds
-    /// the item (or it is offered on demand): where the game refuses it, the mask names no rule. Masking the kind masks
-    /// its item-screen trip. Nothing with the switch off ([`ItemsConfig::efficacy`]).
+    /// demand), BOOMERANG where it would hurt or stun no live monster and fetch no drop but a fenced clock (`fenced`,
+    /// the clocks `zelda::actions::fence_clocks` keeps it off; `zelda::efficacy::boomerang_useful`); each only where
+    /// `rules` (the other rules) leave it on and Link holds the item (or it is offered on demand): where the game
+    /// refuses it, the mask names no rule. Masking the kind masks its item-screen trip. Nothing with the switch off
+    /// ([`ItemsConfig::efficacy`]).
     pub fn efficacy_rules(
         &self,
         map: &zelda::GameMap,
         state: &zelda::GameView,
         rules: &[(ActionKind, &'static str)],
+        fenced: &[(i32, i32)],
     ) -> Vec<(ActionKind, &'static str)> {
         let mut out = Vec::new();
         if !self.efficacy {
@@ -940,7 +944,7 @@ impl ItemsConfig {
         if on(ActionKind::Bomb) && !zelda::efficacy::bomb_offered(map, state, self.on_demand.bomb) {
             out.push((ActionKind::Bomb, "efficacy"));
         }
-        if on(ActionKind::Boomerang) && !zelda::efficacy::boomerang_useful(state) {
+        if on(ActionKind::Boomerang) && !zelda::efficacy::boomerang_useful(state, fenced) {
             out.push((ActionKind::Boomerang, "efficacy"));
         }
         out
@@ -3259,7 +3263,7 @@ mod tests {
             ram[zelda::tables::OBJ_ID.0 + 1] = zelda::enums::enemy::RED_OCTOROK;
             GameView::new(&ram, 0, false, map.clone())
         };
-        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &fought(help), 0, 0);
+        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &fought(help), 0, 0, &[]);
         assert!(!rules(&required, 9).iter().any(|&(kind, _)| kind == ActionKind::Bomb));
         let off = required.on_step(None, true, false);
         assert!(rules(&off, 9).contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", rules(&off, 9));
@@ -3301,7 +3305,7 @@ mod tests {
         };
         let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
         let efficacy = |items: &ItemsConfig, v: &GameView| -> Vec<ActionKind> {
-            items.mask_rules(&map, v, 0, 0).into_iter().filter(|&(_, why)| why == "efficacy").map(|(k, _)| k).collect()
+            items.mask_rules(&map, v, 0, 0, &[]).into_iter().filter(|&(_, why)| why == "efficacy").map(|(k, _)| k).collect()
         };
         let (bomb, boomerang) = (ActionKind::Bomb, ActionKind::Boomerang);
         let plain = |slots: &[u8]| view(1, 0x35, 0, slots);
@@ -3328,7 +3332,7 @@ mod tests {
         // Another rule's reason stands: `tenth` masks BOMB first, `boomerang: false` BOOMERANG.
         let tenth = ItemsConfig { bombs: BombUse::Tenth, boomerang: false, ..Default::default() };
         assert_eq!(efficacy(&tenth, &plain(&[enemy::POLS_VOICE])), vec![]);
-        assert!(tenth.mask_rules(&map, &plain(&[enemy::POLS_VOICE]), 0, 0).contains(&(bomb, "tenth")));
+        assert!(tenth.mask_rules(&map, &plain(&[enemy::POLS_VOICE]), 0, 0, &[]).contains(&(bomb, "tenth")));
         // An item Link doesn't hold is the game's refusal: no rule named.
         let mut empty = *plain(&[enemy::POLS_VOICE]).ram();
         empty[Var::Bombs.addr() as usize] = 0;
@@ -3365,9 +3369,9 @@ mod tests {
             |items: &ItemsConfig, v: &GameView, reserve| items.disabled_kinds(&map, v, reserve, 0).contains(&ActionKind::Bomb);
         assert!(!bomb_off(&free, &aquamentus, 3), "6 bombs over the floor of 3, the cap not reached");
         assert!(bomb_off(&spent, &aquamentus, 3), "the cap reached");
-        assert!(spent.mask_rules(&map, &aquamentus, 3, 0).contains(&(ActionKind::Bomb, "bomb-cap")));
+        assert!(spent.mask_rules(&map, &aquamentus, 3, 0, &[]).contains(&(ActionKind::Bomb, "bomb-cap")));
         assert!(!bomb_off(&spent, &view(1, 0x35, 6, 9), 3), "the 10th kill's bomb is never capped");
-        assert!(free.mask_rules(&map, &view(1, 0x35, 3, 0), 3, 0).contains(&(ActionKind::Bomb, "reserve")), "the floor");
+        assert!(free.mask_rules(&map, &view(1, 0x35, 3, 0), 3, 0, &[]).contains(&(ActionKind::Bomb, "reserve")), "the floor");
         // 3:0x5b, whose E wall the last pass bombs: with the cap reached BOMB is kept to the route's wall.
         let first_factor = view(3, 0x5b, 6, 0);
         assert!(!bomb_off(&spent, &first_factor, 2), "a requires_bombs room: the wall's bomb stands");

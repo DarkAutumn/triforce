@@ -23,11 +23,13 @@ reward:
   # / 0.0008, D3 0.112 / 0.092 / 0.267, D4 0.140 / 0.048 / 0.140, D5 0.046 / 0.018 / 0.053, D6 0.068 / 0.003 /
   # 0.008, D7 0.084 / 0.004 / 0.011, D8 0.080 / 0.0001 / 0.0003, D9 0.061 / 0.031 / 0.090: where survival is now near
   # 1 (D1, D6-D8) a heart stays nearly free, and Dungeon 3 (3 hearts) costs about 2.4 times what it did.
-  # The same tasks state `cap: 20`: no single step's potential term is more than 20, the old table's largest (20 x V
-  # <= 1: the killing hit where V is near 1; its largest hit Link lives through was 13.6, 2 hearts at 1:0x43 from N).
-  # At 57 a killing hit cost up to 57 and a 2-heart hit Link lives through up to 34 (7:0x1c from W at 2.5 hearts);
-  # the cap clips 25 of 2270 one-heart hits Link lives through and 142 of 1974 two-heart ones (the steps' half-heart
-  # grids), none of the half-heart ones, and leaves the mean heart and Dungeon 3's 2-heart hit (14.0) as they are.
+  # The same tasks state `cap: 20`: the potential term of the step Link dies on is at most 20, the old table's largest
+  # (20 x V <= 1: the killing hit where V is near 1). At 57 a killing hit cost up to 57; 2227 of 2566 killing-hit cells
+  # clip, so a death's step costs a flat 20 almost everywhere and, with the terminal 20, at most 40 as before (per step:
+  # a slow death, a survived hit at full price and then the capped kill, costs more than one hit that kills). A hit Link
+  # lives through keeps its full price (up to 34: 2 hearts at 7:0x1c from W at 2.5 hearts; Dungeon 3's 2-heart hit
+  # from full runs 13.9-26.4 by step, 3:0x69 N the largest), because capping it made the term path-dependent: a
+  # clipped hit healed back by two pickups netted positive (+14 at 7:0x1c W). Uncapped, a hit and its heals net 0.
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:
