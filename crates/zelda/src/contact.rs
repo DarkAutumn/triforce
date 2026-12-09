@@ -61,7 +61,7 @@ const FLASHING_TOUCHERS: [u8; 5] = [0x21, 0x22, 0x23, 0x24, 0x3E];
 const PEAHAT: u8 = 0x1A;
 const PATRA: [u8; 2] = [0x47, 0x48];
 const PATRA_CHILDREN: [u8; 2] = [0x25, 0x26];
-/// Patra's object slot (asm:Patra_Id): its ObjState turns 1 when the last child appears (asm:Patra_UpdateChild).
+/// Patra's object slot (asm:Patra_Update): its ObjState turns 1 when the last child appears (asm:Patra_UpdateChild).
 const PATRA_SLOT: usize = 1;
 /// The objects below the shots whose update has no clock test and which use no walker move, so the clock does not
 /// stop them (zelda-asm items.md "Clock", Limits): Gohma `$33/$34` (asm:Gohma_Update), Manhandla `$3C`
