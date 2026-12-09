@@ -1,9 +1,0 @@
-# This branch's data pins: `kind: snapshot` (triforce/paths.py `pins`, the Rust twin `paths::pins`). A reader of a
-# kind takes this checkout's own folder while it exists, else the store snapshot pinned here, else the store's
-# current one (docs/data-layout.md "What resolves where"). No file, no pins.
-#
-# 2.0.4.0 (Dec 9): the harvested arrivals of 2.0.3.0's two official 1000-game sets from power on (route-po seeds
-# 0-999, route-po-fresh 1000-1999): 79,784 states at 266 doors, at most 300 a door (`python -m triforce.arrivals
-# harvest --model 2.0.3.0`). The generation names 2.0.3.0 (`arrivals_from`). Drop this file when the lead makes it
-# current (`triforce-lead data set-current`).
-harvested: 261209-gen4h
