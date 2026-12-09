@@ -314,6 +314,10 @@ pub struct Objective {
     /// `GameCompletion::own_bombs`): what every "is the bag full" test of the route's rules reads (`env::objective`,
     /// the observation's `bomb_carrier`, the critic's drops left), so a cheated wall bomb never fills the bag.
     pub own_bombs: i32,
+    /// The bombs the route still needs from the route step Link plays (2.0.4.0, `GameCompletion::bombs_ahead`: its
+    /// walls and bomb fights from there on): a bomb Link holds no more of than this is one the route will miss (the
+    /// critic's wasted bomb, `env::critic`). 0 off a route.
+    pub bombs_ahead: i32,
     /// What each target is (round 40, a replay's TARGETS): every tile or direction of `targets` and the route's
     /// `pbrs_targets` with its [`Role`], an entity's tiles each under the same role. No observation or reward reads it.
     pub labels: Vec<Aim>,
@@ -663,6 +667,9 @@ pub struct GameCompletion {
     reserves: Vec<u8>,
     /// The rupee reserve (routes.yaml `rupee_reserve`, round 26) in force at each route step.
     rupee_reserves: Vec<u8>,
+    /// The bombs the route still needs from each step on, per way (`[clips, plain]`,
+    /// `crate::wall_fights::bombs_ahead`).
+    bombs_ahead: [Vec<u8>; 2],
     /// The route's `bomb_rules:` (round 37; none for a route without them).
     bomb_rules: BombRules,
     /// The route's `macros:` (round 40; none for a route without them).
@@ -783,6 +790,7 @@ impl GameCompletion {
             last_step: step,
             reserves: per_step(reserve_ways(steps, bomb_reserve_of)),
             rupee_reserves: per_step(reserve_ways(steps, rupee_reserve_of)),
+            bombs_ahead: crate::wall_fights::bombs_ahead(&map, route),
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
             macros: map.macros.get(route).cloned().unwrap_or_default(),
             entry_bombs: 0,
@@ -931,6 +939,12 @@ impl GameCompletion {
     /// or was on last while off the route; 0 before any step.
     pub fn bomb_reserve(&self) -> u8 {
         self.step.or(self.last_step).map_or(0, |s| self.reserves[s])
+    }
+
+    /// The bombs the route still needs from the route step Link is on, or was on last while off the route, along the
+    /// way it follows (`crate::wall_fights::bombs_ahead`: its walls and bomb fights from there on); 0 before any step.
+    pub fn bombs_ahead(&self) -> u8 {
+        self.step.or(self.last_step).map_or(0, |s| self.bombs_ahead[usize::from(!self.way)][s])
     }
 
     /// Rupees Link keeps for the route's arrows (routes.yaml `rupee_reserve`, round 26) at the route step he is on, or
@@ -1096,7 +1110,7 @@ impl GameCompletion {
     }
 
     /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_fight_rooms}` (2.0.3.0; 1:0x53
-    /// alone on `d3first`), through one of the room's own bomb walls.
+    /// and, since 2.0.4.0, 9:0x56 on `d3first`), through one of the room's own bomb walls.
     fn wall_fight_step(&self, location: MapLocation) -> bool {
         self.bomb_rules.wall_fight_rooms.contains(&location) && self.leaves_by_bomb_wall(location)
     }
@@ -1675,6 +1689,7 @@ impl GameCompletion {
             drops_first: self.current_step(state.full_location()).is_some_and(|s| s.drops_first),
             bag_drops: self.bomb_rules.fills_the_bag() || self.bomb_rules.carrier_targets,
             own_bombs: self.own_bombs(state),
+            bombs_ahead: i32::from(self.bombs_ahead()),
             labels,
         }
     }
@@ -1692,6 +1707,7 @@ impl GameCompletion {
             drops_first: false,
             bag_drops: false,
             own_bombs: self.own_bombs(state),
+            bombs_ahead: i32::from(self.bombs_ahead()),
             labels: Vec::new(),
         }
     }
@@ -2259,8 +2275,8 @@ impl GameCompletion {
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
-        // 2.0.3.0 (`wall_fight_rooms`, 1:0x53 on `d3first`): the wall the step leaves through comes before the room's
-        // fight and its treasure; the objective is then the way out, the spot the wall is bombed from.
+        // 2.0.3.0 (`wall_fight_rooms`, 1:0x53 and 9:0x56 on `d3first`): the wall the step leaves through comes before
+        // the room's fight and its treasure; the objective is then the way out, the spot the wall is bombed from.
         if self.wall_before_fight(state) {
             self.rooms.insert(loc, item);
             return (kind, tiles, Vec::new());
@@ -3143,6 +3159,7 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: 0,
+            bombs_ahead: 0,
             labels: Vec::new(),
         };
         for (row, correct) in [(3, true), (4, true), (15, false), (16, false)] {

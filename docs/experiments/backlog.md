@@ -1071,7 +1071,16 @@ paired on fresh seeds and 9x16's hits a visit.
   bomb by what it is worth to the rest of the route (as `heart_value` prices hearts: the walls and bomb fights ahead,
   Link's count against the reserve), so a wasted bomb costs what the route will miss; and/or offer BOMB as a weapon
   only where its blast reaches a monster it is for (a placement check, as the wall rule is), beside 4x31/4x32's
-  `min_enemies` rule, which counts monsters but not reach and does not cover 4x12.
+  `min_enemies` rule, which counts monsters but not reach and does not cover 4x12. **Built for 2.0.4.0 (W1, branch
+  `r44-bombs`, BombEcon, Dec 8):** `penalty-bomb-wasted`, a third of a wall's pay (0.25; `critic::WASTED_BOMB_SCALE`)
+  on the step a weapon bomb's blast ends having hurt nothing, for bombs laid with a monster in the room and no hit
+  predicted (a predicted miss is the spoil's), while Link holds no more of his own than the route's walls and bomb
+  fights ahead (`wall_fights::bombs_ahead`: 24 from the start, 8 or more until Dungeon 8, so the price is flat
+  before); a bomb that hurt nothing nets −0.50 either way. Measured on 2.0.3.0's `route-po-fresh` (the first 407
+  games of a shuffled scan, `~/zelda/research/bomb-econ/`): 5.8 weapon bombs a game hurt nothing with a monster alive
+  (an upper bound on what W1 prices: the predicted misses among them are the spoil's), against 7.4 that hurt; by room
+  a game 5x05 1.91, 3x59 0.92, 4x31 0.84, 5x24 0.65, 4x32 0.52, 1x35 0.32, 8x5e 0.31, 8x3e 0.20, 4x12 0.08. The
+  efficacy mask (O4) takes the no-monster case. Afterwards: check bombs used and bomb kills a run against 2.0.3.0.
 - **A run with the boomerang removed and nothing else changed, 2.0.5 perhaps** (the owner, Dec 8: "Add to the backlog
   (2.0.5 perhaps) to try a run where the only thing we do is remove the boomerang"). Why: in 2.0.3.0's fastest clean
   win (seed 1227, 33:05) the item screen was opened 44 times to switch B between the boomerang and bombs: 25 trips to
@@ -1131,7 +1140,10 @@ paired on fresh seeds and 9x16's hits a visit.
   kills, so a wall bomb that catches no monster must not be priced as a spoiled bomb (the wall's own pay stands; check
   `WALL_BOMB_SPOILED_PENALTY` and the take-back keep it positive), and the room's Like-Likes are fought while the fuse
   runs. Check 9x56's step (`like-like`, `bombs: required`, `clear: true`, exit W) offers BOMB at the wall with bombs in
-  the bag before listing it, as the rule requires.
+  the bag before listing it, as the rule requires. **Built for 2.0.4.0 (R1, branch `r44-bombs`):** listed;
+  `crates/env/tests/wall_fights.rs` plays it shipped: with four bombs BOMB is offered at the wall from the door (Link's
+  own, nothing on demand), and a wall bomb that catches no Like-Like nets +0.50 (−0.25 used, +0.75 the wall; +0.31
+  where a predicted hit is spoiled), never a wasted bomb.
 - **Ganon 9x42: the opening walk-stab, then only the sword and the silver arrow, for the next retrain** (the owner,
   Dec 8, after watching 2.0.3.0: "the ganon fight was abysmal. It worked, but could have been a lot better. Ganon
   always starts in the same spot and can be sworded immediately by just walking up and stabbing him. Then link stood
@@ -1232,7 +1244,15 @@ here is scheduled; each names its first test.
   the frame the blast ends (72 after the bomb is laid), skipped if a door command runs then; bombs never hurt Link.
   Measure first on 2.0.3.0's replays: frames from frame 72 to Link entering the doorway, and his distance from the
   wall at 72. If he steps back, make the wall tile the target through fuse and blast. Up to ~17 s a run [estimate:
-  ~25 walls × ~40 frames]; nothing if he already waits. S to measure, M to fix.
+  ~25 walls × ~40 frames]; nothing if he already waits. S to measure, M to fix. **Measured (W5, BombEcon, Dec 8; the
+  same 407 games, `~/zelda/research/bomb-econ/w5.py`): he already waits; nothing built.** From the blast's end
+  (frame 72) to the doorway (the play mode leaving 5) the floor is 11 frames (the door command's 8 and a step);
+  at 4x21, 4x11, 5x66, 7x0c, 7x29, 7x1a, 6x28, 9x56, 9x06, 9x04 the median is 10-18 and Link stands within 8 px of
+  the wall in 58-100% of blasts. The frames above the floor, outside the wall-fight rooms (1x53, 3x5b: a fight under
+  the fuse by design) and two that are no waiting (8x4c: the route turns away for the key; 8x3e: its N wall is no
+  route wall), are 2.2 s a game, spread: 7x69 25 frames median, 3x4c 29 (Link stays on the bomb spot 16 px back,
+  which keeps him out of the corner blade traps' column, `objectives::bomb_spot`), 7x19, 9x31, 8x6e, 5x65 about 5-9
+  frames a game each. Making the wall tile the target would save at most part of that.
 - **Wallmasters by the exact flush rule** (#8, T6; C93, C95, enemies.md "# Wallmaster"). A hand comes only when
   Link's X is exactly `$20`/`$D0` or Y `$5D`/`$BD`, not in a corner square, one per 96 frames. `critique_wallmaster`
   penalises whole wall tiles. Shape on the exact pixels (a `flush` input beside `wallmaster_cooldown`); in 7x0d stand

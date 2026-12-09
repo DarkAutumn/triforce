@@ -352,6 +352,7 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: 0,
+            bombs_ahead: 0,
             labels: Vec::new(),
         };
         let plain = RewardConfig::default();
@@ -398,6 +399,7 @@ mod tests {
             drops_first: false,
             bag_drops: true,
             own_bombs,
+            bombs_ahead: 0,
             labels: Vec::new(),
         };
         let plain = RewardConfig::default();
@@ -435,6 +437,7 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: 0,
+            bombs_ahead: 0,
             labels: vec![(monster, slot(2)), (shared, slot(3)), (shared, Role::Exit(Direction::E)), (exit, Role::Exit(Direction::E))],
         };
         let plain = RewardConfig::default();

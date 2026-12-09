@@ -2294,6 +2294,7 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: state.bombs(),
+            bombs_ahead: 0,
             labels: Vec::new(),
         }
     }
