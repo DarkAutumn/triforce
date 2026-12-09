@@ -1873,10 +1873,10 @@ pub const LONG_WALK: i32 = 8;
 /// - so with Link's corner minus the clock's in X −19..+19 and Y −24..+19 some facing's swing (or Link) takes it, and
 ///   from outside that box none does ([`swing_takes`]; the wooden, white and magic swords swing alike).
 ///
-/// The boomerang, the third taker (slot `$0F`), is never offered in 7:0x0d (game.yaml `no_boomerang`), the arrow
-/// (slot `$12`) is off in the wallmaster family; a Bubble's or a hand's shove may still carry him in (the owner: "The
-/// bubble shove is fine, that's sufficiently rare that we won't bother with it"). After the last Wallmaster the clock
-/// is an ordinary drop: no fence.
+/// The boomerang (slot `$0F`) and the arrow (slot `$12`), the other takers, are kept off a fenced clock's line
+/// ([`flight_takes`], `crate::actions::fence_clocks`; 7:0x0d offers no boomerang at all, game.yaml `no_boomerang`); a
+/// Bubble's or a hand's shove may still carry him in (the owner: "The bubble shove is fine, that's sufficiently rare
+/// that we won't bother with it"). After the last Wallmaster the clock is an ordinary drop: no fence.
 pub const CLOCK_FENCE: [(i32, i32); 2] = [(-19, 19), (-24, 19)];
 
 /// The sword's corner minus Link's in states 1-4 of a swing facing N, S, W, E (asm:Sword_LinkToWeaponOffsetsX/Y).
@@ -1905,6 +1905,27 @@ pub fn swing_takes(link: (i32, i32), item: (i32, i32), facing: Direction) -> boo
             .filter(|(d, _)| *d == facing)
             .flat_map(|(_, states)| states.iter())
             .any(|&(ox, oy)| takes((link.0 + ox, link.1 + oy), item))
+}
+
+/// A boomerang or an arrow sent `way` (the boomerang's diagonals too) by Link with his corner at `link` takes the item
+/// at `item` somewhere on its flight line to the screen's edge (game.yaml: a boomerang takes a lying drop it flies
+/// over; slots `$0F` and `$12` are takers, asm:Item_TryTake). The weapon starts `$10` pixels ahead of Link the way he
+/// faces (asm:Link_PlaceWeaponAhead; a diagonal throw faces N or S, `crate::attack::facing_for`) and flies 45 degrees
+/// on a diagonal, so a diagonal's line runs from there; the line from his own corner is kept too (the boomerang's
+/// return comes back near it). The whole line, not the wooden boomerang's shorter range: it may turn back at a wall
+/// or a monster, and the line out is what it can cross.
+pub fn flight_takes(link: (i32, i32), way: Direction, item: (i32, i32)) -> bool {
+    let w = way.value() as i32;
+    let (ux, uy) = ((w & 1) - ((w >> 1) & 1), ((w >> 2) & 1) - ((w >> 3) & 1));
+    if (ux, uy) == (0, 0) {
+        return false;
+    }
+    [link, (link.0, link.1 + 16 * uy)].into_iter().any(|start| {
+        (0..256)
+            .map(|k| (start.0 + k * ux, start.1 + k * uy))
+            .take_while(|p| (0..256).contains(&p.0) && (0..256).contains(&p.1))
+            .any(|p| takes(p, item))
+    })
 }
 
 /// Link's corner at `link` is inside the fence of the clock at `clock` ([`CLOCK_FENCE`]).
@@ -2009,5 +2030,28 @@ mod clock_fence_tests {
         assert!(fence_blocks(&fence, inside, Direction::E), "deeper in");
         ram[0x405 + 1] = 0x10;
         assert!(fenced_clocks(&ram).is_empty(), "the last hand dying");
+    }
+
+    /// A boomerang's or an arrow's line takes a clock on it in each of the 8 ways and not the way back, by
+    /// asm:Item_TryTake's box (|X| < 9, |Y + 3| < 9); a diagonal's line also runs from `$10` ahead of Link facing N or
+    /// S, where the throw starts (asm:Link_PlaceWeaponAhead).
+    #[test]
+    fn the_flight_line_takes_what_it_crosses() {
+        use Direction::{E, N, NE, NW, S, SE, SW, W};
+        let link = (120, 141);
+        for way in [N, S, W, E, NE, NW, SE, SW] {
+            let w = way.value() as i32;
+            let (ux, uy) = ((w & 1) - ((w >> 1) & 1), ((w >> 2) & 1) - ((w >> 3) & 1));
+            let on = (link.0 + 48 * ux, link.1 + 48 * uy + 3);
+            assert!(flight_takes(link, way, on), "{way:?}");
+            let back = (link.0 - 48 * ux, link.1 - 48 * uy + 3);
+            assert!(!flight_takes(link, way, back), "{way:?}: the way back");
+        }
+        assert!(!flight_takes(link, Direction::None, (link.0, link.1 + 3)));
+        assert!(flight_takes(link, W, (link.0 - 60, link.1 + 3 + 8)) && !flight_takes(link, W, (link.0 - 60, link.1 + 3 + 9)));
+        assert!(flight_takes(link, N, (link.0 + 8, link.1 - 60)) && !flight_takes(link, N, (link.0 + 9, link.1 - 60)));
+        // NE thrown facing N starts at (120, 125): at frame 7 of 3 pixels it is at (141, 104) and takes this clock,
+        // which the line from Link's corner misses.
+        assert!(flight_takes(link, NE, (140, 104)));
     }
 }

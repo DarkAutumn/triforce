@@ -101,8 +101,9 @@ against the emulator). **The efficacy mask** (2.0.4.0, O4, the owner, Dec 8; `ze
 as `ItemsConfig::efficacy_rules`, mask reason `efficacy`): BOMB and BOOMERANG, and with them the item-screen trip
 to them, are offered only while a live monster in the room can be hurt or stunned by them (a table by type from
 the game's code; a type it doesn't settle stays offered), BOOMERANG also while a dropped item lies for it to fetch
-(never the room item); BOMB also while the room's bomb wall or rock wall is shut, in a `bomb_weapon` boss room and
-when a bomb is offered on demand. The big Digdogger takes the bomb from Link's entry (laid before the recorder).
+(never the room item, nor a fenced clock: the fence keeps the boomerang off it); BOMB also while the room's bomb wall
+or rock wall is shut, in a `bomb_weapon` boss room and when a bomb is offered on demand. The big Digdogger takes the
+bomb from Link's entry (laid before the recorder).
 The 10th kill's bomb holds only through the table: a bomb that hurts nothing makes no kill.
 MOVE follows `GameView::can_link_move` (asm:Walker_Move), and so does the wavefront target's descent. In a dungeon's
 outer border band (in a dungeon room only its doorways reach it), asm:Link_FilterInput keeps only the input on Link's
@@ -208,8 +209,9 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   the clock's within X −19..+19, Y −24..+19 (asm:Item_TryTake's box, |X| < 9 and |Y + 3| < 9, from Link's corner or
   the sword's, which asm:Sword_LinkToWeaponOffsetsX/Y puts at X −11..+11, Y −14..+13 from his over a swing's
   states). No MOVE whose next frame's walk enters it (or goes deeper into one he stands in; `game::fence_blocks`,
-  `game::walk_way`) and no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
-  included) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
+  `game::walk_way`), no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
+  included) and no BOOMERANG or ARROW whose flight line crosses it (`game::flight_takes`; the boomerang's return is
+  not judged) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
   (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
   `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
   Wallmaster the clock is an ordinary drop.

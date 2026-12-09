@@ -516,6 +516,61 @@ fn a_fight_with_a_monster_beyond_the_water_fences_the_clock() {
     assert_ne!(ram(&env)[INV_CLOCK as usize], 0, "taken");
 }
 
+/// The clock rule against the boomerang (a boomerang takes a lying clock it flies over, game.yaml), in 6:0x39 (the
+/// vire family's Dungeon 6 room, the boomerang in the bag): the room's monsters gone, a clock lying on Link's row to
+/// his W. With a Red Keese in the room (water: taking the clock could strand the fight) BOOMERANG W is masked and the
+/// other ways stay offered (the Keese is the boomerang's: no efficacy rule). With a Blue Darknut alone where no walk
+/// reaches it (boomerang-proof, beyond the walk) the fenced clock does not keep BOOMERANG offered: the efficacy rule
+/// masks it.
+#[test]
+fn a_fenced_clock_is_kept_from_the_boomerang() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "vire", "d3first_6_39n_0", false, |_| {});
+    env.reset(Some(1), None).unwrap();
+    for _ in 0..2 {
+        step(&mut env, "MOVE S 16");
+    }
+    let monster = |id: u8, x: u8, y: u8| [(0x34F + 1, id), (0x70 + 1, x), (0x84 + 1, y), (0x405 + 1, 0), (0xAC + 1, 0)];
+    let r = ram(&env).to_vec();
+    let cleared: Vec<(u16, u8)> =
+        (1..=0x0Bu16).filter(|&s| r[0x34F + s as usize] != 0).map(|s| (0x34F + s, 0)).collect();
+    let link = (0x78, 0x8D);
+    let clock = [(0x34F + 9, 0x60), (0xAC + 9, item::CLOCK as u8), (0x70 + 9, 0x40), (0x84 + 9, link.1)];
+    let mut writes = cleared.clone();
+    writes.extend(clock);
+    writes.extend([(0x405 + 9, 0), (0x3A8 + 9, 0xC0), (INV_CLOCK, 0)]);
+    poke(&mut env, &writes);
+    env.session_mut().apply_ram(&[(Var::RegularBoomerang, 1)]);
+    place_link(&mut env, link, Direction::S);
+    let snapshot = env.session().snapshot();
+    let boomerang = |env: &Env| env.session().mask().directions(ActionKind::Boomerang);
+    let efficacy = |env: &Env| env.mask_rules().contains(&(ActionKind::Boomerang, "efficacy"));
+
+    let keese = monster(zelda::enums::enemy::RED_KEESE, 0x50, 0xB0);
+    poke(&mut env, &keese);
+    step(&mut env, "WAIT S 0");
+    poke(&mut env, &keese);
+    step(&mut env, "WAIT S 0");
+    let s = env.session().state();
+    assert!(s.clock_would_strand() && !zelda::game::lying_clocks(ram(&env)).is_empty(), "the clock rule holds");
+    assert_eq!(s.link.position.y, i32::from(link.1), "Link on the clock's row");
+    assert!(!boomerang(&env).contains(&Direction::W), "no BOOMERANG over the clock: {:?}", boomerang(&env));
+    assert!(!efficacy(&env), "the Keese is the boomerang's");
+    assert!(boomerang(&env).contains(&Direction::E), "the other ways stay: {:?}", boomerang(&env));
+
+    env.restore(&snapshot, "d3first_6_39n_0").unwrap();
+    let darknut = monster(zelda::enums::enemy::BLUE_DARKNUT, 0x10, 0xD5);
+    poke(&mut env, &darknut);
+    step(&mut env, "WAIT S 0");
+    poke(&mut env, &darknut);
+    step(&mut env, "WAIT S 0");
+    let s = env.session().state();
+    let at: Vec<_> = s.active_enemies().map(|e| (e.id, e.position.x, e.position.y)).collect();
+    assert!(s.clock_would_strand(), "the Darknut is beyond the walk: {at:?}, Link {:?}", s.link.position);
+    assert!(efficacy(&env), "the fenced clock keeps nothing offered: {:?}", env.mask_rules());
+    assert!(boomerang(&env).is_empty(), "{:?}", boomerang(&env));
+}
+
 // --- 4. 7:0x0d without the boomerang ---
 
 /// BOOMERANG is never offered in 7:0x0d (game.yaml `no_boomerang`), where 1:0x45, the family's other room, offers it

@@ -2360,13 +2360,18 @@ fn heart_value_terms() {
     // Off the route or without a curve: no term.
     let r = score(&config, &hit, &HeartContext { step: None, ..heart }).rewards;
     assert!(!r.contains("penalty-heart-value"));
-    // cap 1 (the 20 × ΔV above is past 2): the hit costs 1 and the pickup back pays 1; a cap above the term
-    // changes nothing.
+    // cap 1 (the 20 × ΔV above is past 2): a hit Link lives through and the pickup back keep their full price; the
+    // killing hit (0.5 hearts to none) costs 1; a cap above the term changes nothing.
     let mut capped = config.clone();
     capped.reward.heart_value.cap = 1.0;
     let mut capped = capped.validated("cap", None).unwrap();
-    assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), -1.0));
-    assert!(approx(value(&score(&capped, &step(&low, &one, "WAIT 8"), &heart).rewards, "reward-heart-value"), 1.0));
+    assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), 20.0 * dv));
+    let back = score(&capped, &step(&low, &one, "WAIT 8"), &heart).rewards;
+    assert!(approx(value(&back, "reward-heart-value"), -20.0 * dv));
+    let dead = low.with(Var::HeartsAndContainers, 0x20).with(Var::PartialHearts, 0).with(Var::Mode, zelda::game::MODE_DYING);
+    let kill = step(&low, &dead, "WAIT 8");
+    assert!(20.0 * (curve(60).at(0.0) - curve(60).at(0.5)) < -1.0, "the killing hit is past the cap");
+    assert!(approx(value(&score(&capped, &kill, &heart).rewards, "penalty-heart-value"), -1.0));
     capped.reward.heart_value.cap = 100.0;
     assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), 20.0 * dv));
     let mut negative = capped.clone();
@@ -2387,6 +2392,38 @@ fn heart_value_terms() {
     // No next step (off the route): the linear fraction.
     let r = score(&config, &exit, &HeartContext { next: None, ..heart }).rewards;
     assert!(approx(value(&r, "reward-terminal-success"), env::rewards::success_reward_value(1.0, 3.0, 0.5)));
+}
+
+/// d3first's `cap: 20` at `potential: 57` on its largest survived hit (7:0x1c from W, route step 171): a 2-heart hit
+/// from 2.5 hearts and the two 1-heart pickups back net no more than zero (capping the hit made them net +14); a
+/// killing hit is capped, and with the terminal failure costs at most 40.
+#[test]
+fn heart_value_cap_prices_only_the_killing_hit() {
+    let data = common::game_data();
+    let mut config = heart_config(false, 57.0, 0.0);
+    config.reward.heart_value.cap = 20.0;
+    let config = config.validated("cap", None).unwrap();
+    let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
+    let row = &values.steps[171];
+    assert_eq!((row.room.as_str(), row.entry.as_str()), ("7:0x1c", "W"));
+    let heart = HeartContext { values: Some(values), step: Some(171), next: None, clips: true };
+    let hearts = |h: u8| Ram::new().with(Var::HeartsAndContainers, 0x80 | h).with(Var::PartialHearts, 0x7F);
+    let (h25, h05, h15) = (hearts(2), hearts(0), hearts(1));
+    let heart_terms = |change: &Change| {
+        let r = score(&config, change, &heart).rewards;
+        r.terms().filter(|(name, _)| name.ends_with("-heart-value")).map(|(_, v)| v).sum::<f64>()
+    };
+    let hit = heart_terms(&step(&h25, &h05, "WAIT 8"));
+    assert!(hit < -20.0, "the survived hit keeps its full price: {hit}");
+    let round = hit + heart_terms(&step(&h05, &h15, "WAIT 8")) + heart_terms(&step(&h15, &h25, "WAIT 8"));
+    assert!(approx(round, 0.0), "a hit and the heals back net {round}");
+
+    let dead = h05.with(Var::PartialHearts, 0).with(Var::Mode, zelda::game::MODE_DYING);
+    let scored = score(&config, &step(&h25, &dead, "WAIT 8"), &heart);
+    let killing = value(&scored.rewards, "penalty-heart-value");
+    assert!(approx(killing, -20.0), "the killing hit is capped: {killing}");
+    let terminal = value(&scored.rewards, "penalty-terminal-failure");
+    assert!(killing + terminal >= -40.0 - 1e-9, "a death costs {killing} + {terminal}");
 }
 
 /// The shipped table matches the route it names; an edited route is refused by the families that read it, and the
@@ -2529,6 +2566,45 @@ fn wallmaster_shaping_by_the_exact_flush() {
     let mut before = center.clone();
     before.0[tables::OBJ_STATUS.0 + 5] = 1;
     assert!(onto_from(&before, &out).is_empty(), "the only hand was out already");
+}
+
+/// The flush lure (the Fight's targets while every hand waits in the wall are flush tiles): each end of a step is
+/// exempt by its own objective, so neither lure -> off nor off -> lure pays or costs (stepping off once paid and
+/// stepping back cost nothing, the start judged by the end tile's exemption).
+#[test]
+fn wallmaster_lure_round_trip_nets_nothing() {
+    let mut base = Ram::new();
+    base.enemy(5, enemy::WALLMASTER, 200, 100);
+    let (lure, off) = (base.link(0x20, 0x8D), base.link(0x60, 0x8D));
+    let fight = Objective {
+        kind: ObjectiveKind::Fight,
+        targets: [Target::Tile(lure.view().link.tile())].into_iter().collect(),
+        ..objective(&[EAST])
+    };
+    let wallmaster = |change: &Change, prev_objective: &Objective, objective: &Objective| {
+        let c = Critique {
+            change,
+            map: &MAP,
+            prev_objective,
+            objective,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let mut rewards = StepRewards::default();
+        critic().critique(&c, &mut rewards);
+        rewards.iter().filter(|o| o.name.contains("wallmaster")).map(|o| o.value).sum::<f64>()
+    };
+    let (off_lure, onto_lure) = (step(&lure, &off, "MOVE E 16"), step(&off, &lure, "MOVE W 16"));
+    let out = wallmaster(&off_lure, &fight, &fight);
+    let back = wallmaster(&onto_lure, &fight, &fight);
+    assert_eq!((out, back), (0.0, 0.0), "lure -> off, off -> lure");
+    // Each end by its own objective: the start's exemption is the start objective's, the end's the end's.
+    let plain = objective(&[EAST]);
+    assert_eq!(wallmaster(&off_lure, &fight, &plain), 0.0, "off the tile the start objective named");
+    assert!(wallmaster(&off_lure, &plain, &fight) > 0.0, "off a tile the start objective did not name pays");
+    assert_eq!(wallmaster(&onto_lure, &plain, &fight), 0.0, "onto the tile the end objective names");
+    assert!(wallmaster(&onto_lure, &fight, &plain) < 0.0, "onto a tile the end objective does not name costs");
 }
 
 /// 2.0.4.0 (W6): with `keep_fairy`, at a damage-free streak of 15 a kill that throws the fairy away (a type that never

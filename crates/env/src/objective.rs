@@ -41,6 +41,12 @@ pub fn walk_fence(state: &GameView, objective: &Objective) -> bool {
         && state.clock_would_strand()
 }
 
+/// The clocks the mask fences (`zelda::actions::fence_clocks`): every lying clock under the clock rule (`walk_fence`,
+/// [`walk_fence`]), else a Wallmaster's (`GameView::fenced_clocks`). The efficacy mask fetches none of them.
+pub fn fenced_clocks(state: &GameView, walk_fence: bool) -> Vec<(i32, i32)> {
+    if walk_fence { zelda::game::lying_clocks(&state.ram()[..0x800]) } else { state.fenced_clocks() }
+}
+
 /// The tiles of the fence round a clock Link must not take (2.0.3.0, the owner, Dec 4: "Fence it";
 /// `zelda::game::clock_fence_tiles`: every place Link or his swing could take it from, which the mask keeps him out
 /// of): the path search goes round them and no target lies on them (a hand dies on the wall line, so its clock lies

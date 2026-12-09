@@ -96,9 +96,11 @@ pub fn bomb_useful(state: &GameView) -> bool {
 }
 
 /// A live monster in the room the boomerang can hurt or stun ([`boomerang_affects`]), or a dropped item lying for it
-/// to fetch (not the room item: index -1).
-pub fn boomerang_useful(state: &GameView) -> bool {
-    state.active_enemies().any(|e| boomerang_affects(e.id)) || state.items.iter().any(|i| i.index >= 0)
+/// to fetch (not the room item: index -1) but a fenced clock (`fenced`: the clocks the mask keeps the boomerang off,
+/// `crate::actions::fence_clocks`).
+pub fn boomerang_useful(state: &GameView, fenced: &[(i32, i32)]) -> bool {
+    state.active_enemies().any(|e| boomerang_affects(e.id))
+        || state.items.iter().any(|i| i.index >= 0 && !fenced.contains(&(i.position.x, i.position.y)))
 }
 
 /// The room's bomb opens something still shut: a `requires_bombs` room whose bomb opens a wall or a rock wall

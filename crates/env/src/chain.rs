@@ -1465,7 +1465,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let wall_next = self.objective.as_ref().is_some_and(|o| self.wall_is_next(o, &state));
         let config = &self.current.as_ref().expect("acting specialist").config;
         let (items, reserve) = config.items.for_room(&map, self.objectives.as_ref(), &self.cheats, &state, wall_next);
-        let mut rules = items.mask_rules(&map, &state, reserve, rupees);
+        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
+        let fence = self.objective.as_ref().is_some_and(|o| objective::walk_fence(&state, o));
+        let fenced = objective::fenced_clocks(&state, fence);
+        let mut rules = items.mask_rules(&map, &state, reserve, rupees, &fenced);
         let mut kinds: Vec<ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man); 2.0.2.0 the arrows
         // (`arrows: false`, 8:0x4c).
@@ -1506,8 +1509,6 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective)
         });
         self.session.set_vetoed_doorways(doorways);
-        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
-        let fence = self.objective.as_ref().is_some_and(|o| objective::walk_fence(self.session.state(), o));
         self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,

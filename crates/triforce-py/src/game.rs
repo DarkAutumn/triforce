@@ -1196,9 +1196,10 @@ pub fn exposed_probe<'py>(
 /// 2.0.4.0's game-side masks of `N` decisions of `route` (RAM rows as [`exposed_probe`]'s, each decision's `kinds`
 /// and `directions` names), judged with the route's map (`GameMap::route_map`: its rooms' `requires_bombs`): `[N]`
 /// bool, the action would still be offered by them: BOMB by the efficacy mask's `zelda::efficacy::bomb_offered` (no
-/// bomb on demand), BOOMERANG by `zelda::efficacy::boomerang_useful`, BEAMS where the game makes the shot
-/// (`zelda::beams::shot_dropped`, W7); every other kind true. For `scripts/experiments/r44_efficacy.py` (the
-/// measurement on 2.0.3.0's replays).
+/// bomb on demand), BOOMERANG by `zelda::efficacy::boomerang_useful` (a Wallmaster's fenced clocks left out; with no
+/// objective here the clock rule's `walk_fence` is not judged, so its clocks still count), BEAMS where the game makes
+/// the shot (`zelda::beams::shot_dropped`, W7); every other kind true. For `scripts/experiments/r44_efficacy.py`
+/// (the measurement on 2.0.3.0's replays).
 #[pyfunction]
 #[pyo3(signature = (ram, kinds, directions, route="d3first"))]
 pub fn efficacy_probe<'py>(
@@ -1233,7 +1234,7 @@ pub fn efficacy_probe<'py>(
         let view = zelda::game::GameView::new(image, 0, false, map.clone());
         out.push(match kind {
             ActionKind::Bomb => efficacy::bomb_offered(&map, &view, false),
-            ActionKind::Boomerang => efficacy::boomerang_useful(&view),
+            ActionKind::Boomerang => efficacy::boomerang_useful(&view, &view.fenced_clocks()),
             ActionKind::Beams => !zelda::beams::shot_dropped(&view, direction),
             _ => true,
         });

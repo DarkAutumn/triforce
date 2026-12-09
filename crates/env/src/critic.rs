@@ -656,7 +656,8 @@ impl GameplayCritic {
     /// (the shared timer `$29`). The hand comes out on the very frame the three hold (asm:Wallmaster_Update), so a
     /// step's end never shows them all: a step that ends on such a spot with a hand waiting, or in which
     /// one came out, is charged (standing or fighting, or moving onto it); a MOVE off such a spot pays back; Link's
-    /// tile the objective's is exempt. Half a square off the wall or in a corner is safe and charged nothing.
+    /// tile the objective's is exempt, at each end by that end's objective (so stepping off a flush lure tile pays no
+    /// more than stepping back on costs). Half a square off the wall or in a corner is safe and charged nothing.
     fn critique_wallmaster(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
@@ -665,9 +666,9 @@ impl GameplayCritic {
         {
             return;
         }
-        let tile = curr.link.tile();
-        let objective_tile = c.objective.targets.contains(&Target::Tile(tile))
-            || c.objective.pbrs_targets.contains(&Target::Tile(tile));
+        let objective_tile = |objective: &Objective, tile: (i32, i32)| {
+            objective.targets.contains(&Target::Tile(tile)) || objective.pbrs_targets.contains(&Target::Tile(tile))
+        };
         let hand = |s: &GameView, i: u16| s.peek(tables::OBJ_ID.0 as u16 + i) == enemy::WALLMASTER;
         let state_of = |s: &GameView, i: u16| s.peek(tables::OBJ_STATUS.0 as u16 + i);
         let flush = |s: &GameView| {
@@ -675,8 +676,8 @@ impl GameplayCritic {
         };
         let waiting = |s: &GameView| (1..0xCu16).any(|i| hand(s, i) && state_of(s, i) == 0);
         let emerged = (1..0xCu16).any(|i| hand(curr, i) && state_of(prev, i) == 0 && state_of(curr, i) != 0);
-        let curr_on = flush(curr) && (waiting(curr) || emerged) && !objective_tile;
-        let prev_on = flush(prev) && waiting(prev) && !objective_tile;
+        let curr_on = flush(curr) && (waiting(curr) || emerged) && !objective_tile(c.objective, curr.link.tile());
+        let prev_on = flush(prev) && waiting(prev) && !objective_tile(c.prev_objective, prev.link.tile());
         let moving = change.action.kind == ActionKind::Move;
         if curr_on {
             if !moving {
