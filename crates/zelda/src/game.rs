@@ -672,6 +672,22 @@ impl GameView {
         self.active_enemies().next().is_some()
     }
 
+    /// A live monster is a long walk from Link (2.0.4.0's clock rule, 4:0x31): Link's walk over the room's floor to
+    /// a tile he touches it from ([`Enemy::link_overlap_tiles`]; the path search without skips or locked doors) is at
+    /// least [`LONG_WALK`] tiles longer than the straight line between their tiles, or there is none (a Keese over
+    /// the water). With the clock taken such a monster never comes to him; it waits frozen until he walks round.
+    pub fn monster_beyond_walk(&self) -> bool {
+        let room = self.room();
+        let own = self.link.tile();
+        self.active_enemies().any(|e| {
+            let tiles: Vec<crate::room::Target> =
+                e.link_overlap_tiles().into_iter().map(crate::room::Target::Tile).collect();
+            let there = e.tile();
+            let line = (there.0 - own.0).abs() + (there.1 - own.1).abs();
+            room.wavefront(&tiles, &[], &[], false).get(own).is_none_or(|walk| walk >= line + LONG_WALK)
+        })
+    }
+
     /// The X and Y ranges Link keeps to here ([`LinkBounds`]): the overworld's screen or a room's walls.
     pub fn link_bounds(&self) -> LinkBounds {
         if self.level() == 0 && !self.in_cave() { OW_LINK_BOUNDS } else { UW_LINK_BOUNDS }
@@ -1806,6 +1822,11 @@ pub fn walk_way(ram: &[u8], direction: Direction) -> Direction {
         _ => direction,
     }
 }
+
+/// How many tiles longer than the straight line a walk to a monster makes it a long one
+/// ([`GameView::monster_beyond_walk`]): 4:0x31's stuck games walked 10 and 13 more (round the water's top and to the W
+/// door); a column of blocks or a pillar costs 2-4.
+pub const LONG_WALK: i32 = 8;
 
 /// The clock fence (2.0.3.0, the owner, Dec 4, on 7:0x0d: "Fence it"): Link's corner minus a fenced clock's, X then
 /// Y, inclusive. A clock taken while a Wallmaster is still to come freezes the hand in the wall, out of reach, and the

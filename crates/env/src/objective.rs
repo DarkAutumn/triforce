@@ -16,12 +16,16 @@ pub struct Attached {
     pub wavefront: Option<Arc<Wavefront>>,
 }
 
-/// A clock Link must not take (round 26, 7:0x0d): one lying in a room while a Wallmaster is still to come
-/// (`zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying).  Under the clock a Wallmaster that
-/// comes out stays where it starts, two squares inside the wall, out of the sword's and the boomerang's reach, and the
-/// room can't be cleared any more.
-fn clock_is_a_trap(state: &GameView, id: i16) -> bool {
-    id == item::CLOCK && zelda::game::wallmaster_to_come(&state.ram()[..0x800])
+/// A clock Link must not take: one lying in a room while a Wallmaster is still to come (round 26, 7:0x0d;
+/// `zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying), or, while the objective is a fight,
+/// while a live monster is a long walk away (2.0.4.0, 4:0x31; `GameView::monster_beyond_walk`). Under the clock a
+/// Wallmaster that comes out stays where it starts, two squares inside the wall, out of the sword's and the
+/// boomerang's reach, and the room can't be cleared any more; a monster frozen beyond the water never comes to Link,
+/// and the network does not walk round to it (the 2.0.3.0 review: both of 4:0x31's stuck games, a Red Keese frozen
+/// across the water and one by the W door; the 21 of 864 first visits that took the clock held all 4 over a minute).
+fn clock_is_a_trap(state: &GameView, id: i16, fight: bool) -> bool {
+    id == item::CLOCK
+        && (zelda::game::wallmaster_to_come(&state.ram()[..0x800]) || (fight && state.monster_beyond_walk()))
 }
 
 /// The tiles of the fence round such a clock (2.0.3.0, the owner, Dec 4: "Fence it"; [`clock_is_a_trap`],
@@ -37,11 +41,19 @@ fn trap_tiles(state: &GameView) -> Vec<Tile> {
 /// health (and with `drops_first`, the family's or the route step's: [`drops_first`], bombs only below the bomb
 /// maximum); `heal_targets` hearts and fairies alone, below max health. Under a route's bomb floor (`bag`,
 /// `Objective::bag_drops`, round 37) bombs are one below the bomb maximum and only there, in every family. The
-/// room's own treasure is never one (it is the objective's business), nor a clock while a Wallmaster lives
-/// ([`clock_is_a_trap`]). The bag is Link's own bombs (`own_bombs`, `Objective::own_bombs`: a cheated wall bomb
-/// never fills it).
-fn is_item_target(reward: &RewardConfig, drops_first: bool, bag: bool, state: &GameView, own_bombs: i32, id: i16) -> bool {
-    if id < 0 || clock_is_a_trap(state, id) {
+/// room's own treasure is never one (it is the objective's business), nor a clock that is a trap ([`clock_is_a_trap`];
+/// `fight`: the objective is a fight). The bag is Link's own bombs (`own_bombs`, `Objective::own_bombs`: a cheated
+/// wall bomb never fills it).
+fn is_item_target(
+    reward: &RewardConfig,
+    drops_first: bool,
+    bag: bool,
+    state: &GameView,
+    own_bombs: i32,
+    fight: bool,
+    id: i16,
+) -> bool {
+    if id < 0 || clock_is_a_trap(state, id, fight) {
         return false;
     }
     if bag && id == item::BOMBS {
@@ -83,18 +95,20 @@ fn drops_first(reward: &RewardConfig, objective: &Objective) -> bool {
     reward.drops_first || objective.drops_first
 }
 
-/// The tiles of the dropped items `reward` (and, `bag`, the route's bomb floor) makes PBRS targets.
+/// The tiles of the dropped items `reward` (and, `bag`, the route's bomb floor) makes PBRS targets (`fight`: the
+/// objective is a fight, [`is_item_target`]).
 fn item_targets<'a>(
     reward: &'a RewardConfig,
     drops_first: bool,
     bag: bool,
     state: &'a GameView,
     own_bombs: i32,
+    fight: bool,
 ) -> impl Iterator<Item = Target> + 'a {
     state
         .items
         .iter()
-        .filter(move |it| is_item_target(reward, drops_first, bag, state, own_bombs, it.id))
+        .filter(move |it| is_item_target(reward, drops_first, bag, state, own_bombs, fight, it.id))
         .flat_map(|it| it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile))
 }
 
@@ -186,7 +200,11 @@ pub fn attach_objective(
     let first = drops_first(reward, &objective);
     match drops_first_targets(reward, state, &objective) {
         Some(drops) => objective.pbrs_targets = drops.into_iter().collect(),
-        None => objective.pbrs_targets.extend(item_targets(reward, first, objective.bag_drops, state, objective.own_bombs)),
+        None => {
+            let fight = objective.kind == ObjectiveKind::Fight;
+            let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs, fight);
+            objective.pbrs_targets.extend(items)
+        }
     }
     let wavefront = (wavefront && !state.game_over()).then(|| {
         let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
@@ -217,7 +235,8 @@ fn wavefront_targets(objective: &Objective, state: &GameView, reward: &RewardCon
         Some(drops) => drops,
         None => {
             let first = drops_first(reward, objective);
-            let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs);
+            let fight = objective.kind == ObjectiveKind::Fight;
+            let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs, fight);
             let cursed = cursed_monsters(objective, state);
             objective.pbrs_targets.iter().filter(|t| !cursed.contains(t)).copied().chain(items).collect()
         }
@@ -265,9 +284,10 @@ pub fn wall_is_next(objective: &Objective, state: &GameView, reward: &RewardConf
 /// a heart that disappears shouldn't count").
 pub fn pulled(reward: &RewardConfig, objective: &Objective, state: &GameView) -> bool {
     let first = drops_first(reward, objective);
+    let fight = objective.kind == ObjectiveKind::Fight;
     state.items.iter().any(|it| {
         wanted_drop(state, objective.own_bombs, it.id)
-            || is_item_target(reward, first, objective.bag_drops, state, objective.own_bombs, it.id)
+            || is_item_target(reward, first, objective.bag_drops, state, objective.own_bombs, fight, it.id)
     })
 }
 
@@ -312,7 +332,7 @@ mod tests {
             (ram[OBJ_TYPE + slot], ram[OBJ_STATE + slot], ram[OBJ_X + slot], ram[OBJ_Y + slot]) = (0x60, kind as u8, x, y);
         }
         let targets = |ram: &[u8; RAM_SIZE], reward: &RewardConfig| -> Vec<Target> {
-            item_targets(reward, reward.drops_first, false, &GameView::new(ram, 0, false, map.clone()), 0).collect()
+            item_targets(reward, reward.drops_first, false, &GameView::new(ram, 0, false, map.clone()), 0, false).collect()
         };
         let all = RewardConfig { item_targets: true, ..Default::default() };
         let near = RewardConfig { nearby_items: true, ..Default::default() };
