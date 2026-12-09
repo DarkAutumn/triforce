@@ -1,4 +1,4 @@
-/* bank4/lanmola.c: src/bank4/lanmola.asm as pseudo-C.
+/* bank4/lanmola.c: asm/bank4/lanmola.asm as pseudo-C.
  *
  * The Lanmola (types $3A red, $3B blue): two worms of 5 segments, slots 1-5 and 6-$0A, the heads in 5
  * and $0A, the tails in 1 and 6. Each segment moves 1 or 2 pixels a frame in its direction; the head

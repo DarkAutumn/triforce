@@ -153,9 +153,9 @@ def test_a_run_of_less_than_a_suite_is_named_apart(tmp_path):
         option = SimpleNamespace(**{'keyword': '', 'markexpr': '', 'lf': False, **options})
         return testlog.suite_of(SimpleNamespace(rootpath=tmp_path, args=list(args), option=option,
                                                 invocation_params=SimpleNamespace(dir=tmp_path)))
-    assert suite('tests') == 'python' and suite('zelda-asm/tests') == 'asm'
-    assert suite('tests', 'zelda-asm/tests') == 'python+asm'
+    assert suite('tests') == 'python' and suite('zelda-asm/tools') == 'asm'
+    assert suite('tests', 'zelda-asm/tools') == 'python+asm'
     assert suite('tests/test_jobs.py') == 'python-part' and suite('tests/native') == 'python-part'
     assert suite('tests/test_jobs.py::test_one') == 'python-part'
     assert suite('tests', keyword='queue') == 'python-part' and suite('tests', lf=True) == 'python-part'
-    assert suite('zelda-asm/tests/test_asm.py') == 'asm-part'
+    assert suite('zelda-asm/tools/test_asm.py') == 'asm-part'

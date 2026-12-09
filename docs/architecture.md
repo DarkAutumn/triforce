@@ -514,7 +514,7 @@ the new things are an exit kind, step keys, targets and masks.
 
 ### Randomness at a start (`crates/zelda/src/rng.rs`, `room_entry.rs`; round 22)
 
-The game's only random source is the 13-byte shift register `$18-$24` (`zelda-asm/mechanics.md` "# Random
+The game's only random source is the 13-byte shift register `$18-$24` (`zelda-asm/docs/mechanics.md` "# Random
 numbers"): one step per NMI frame, seeded at reset (`$40`, then 12 zeros), so its value is the number of frames
 since reset. From the seed it runs an 88-step lead-in and then a cycle of 32,767 states, the only values a game in
 play holds. `zelda::rng::natural(n)` is the register `n` steps after reset (a `u128` stepped `n` times, ~45 µs for
@@ -531,7 +531,7 @@ frames, the spawn clouds and the first monster decisions all run on values the g
 |---|---|---|
 | `$18-$24` RNG register | `Session::load` with `randomize_rng` (start states: training resets, evaluation, a chain's start state); a chain checkpoint with `redraw_rng` (`Session::write_rng`); search futures (`SpecialistEnv::perturb_rng`, phase from the future's key) | `natural(phase)`, the phase drawn uniformly from `PHASES` by the caller's seeded generator; `Session::rng_phase()` reports a start's phase (a recording keeps it, META `rng_phase`) |
 | `$524` SpawnCycle | a pre-entry load with `randomize_rng` | 0-8, every value asm:Spawn_AssignPositions stores |
-| `$525` CurEdgeSpawnCell | a pre-entry load with `randomize_rng`, any level (the cell persists through dungeons to the next edge-spawn room) | one of `room_entry::EDGE_SPAWN_CELLS` (41): `$40` (reset's) and the ring cells the search stops on in some edge-spawn room (top left tile below `$84`), derived from zelda-asm/data in a test; never the corners `$E0`/`$4F`, from which the search leaves the ring and places the monster off the screen or never ends |
+| `$525` CurEdgeSpawnCell | a pre-entry load with `randomize_rng`, any level (the cell persists through dungeons to the next edge-spawn room) | one of `room_entry::EDGE_SPAWN_CELLS` (41): `$40` (reset's) and the ring cells the search stops on in some edge-spawn room (top left tile below `$84`), derived from zelda-asm/docs in a test; never the corners `$E0`/`$4F`, from which the search leaves the ring and places the monster off the screen or never ends |
 | room flags, `$560+room` | a pre-entry load with `fresh_room`: the pending room's saved kills | overworld bits 0-2 and dungeon bits 6-7 cleared, `LevelKillCounts` 0: a room never cleared; the room history (`$621-$626`) is left as it is (with the kills clear it decides nothing) |
 
 Before round 22 the register got 13 independent bytes 1-255 (almost never a state of the cycle), the edge cell
@@ -620,7 +620,7 @@ one is made by any hold-then-press sequence but where a walk out of a border ban
 ### Grid-point skip (`crates/zelda/src/clips.rs`, round 21)
 
 One frame of perpendicular input 5 pixels short of a grid point T, in the right sub-pixel cadence, lets Link cross
-T with no frame starting on it (`zelda-asm/mechanics.md`, "Screen wrap (overworld)" and "Grid-point skip"). MOVE
+T with no frame starting on it (`zelda-asm/docs/mechanics.md`, "Screen wrap (overworld)" and "Grid-point skip"). MOVE
 can't do it, so the executor plays it as a macro (`Executor::run_skip`, `clips::Controller`): every frame it reads
 `$70`/`$84`, `$394`, `$3A8` and `$98` and follows mechanics.md's decision table (walk on toward the trick state;
 on G with the wrong fraction, on T or lost between G and T, walk away until on G' with offset 0; in the trick state
@@ -647,7 +647,7 @@ Link's state 0, no knockback, and
   on the new room's first controllable frame, like any room change. The only one is room 0x75 into 0x74 (Dungeon 3's
   entrance, from E), on rows Y `$65`-`$AD`: 0x74's column 29, which the arrival at X `$F0` reads going W, is open
   there; on Y `$55`, `$5D`, `$B5`, `$BD` it is solid and Link would go back and forth between the two rooms (a
-  softlock), so those rows are not in the span (`zelda-asm/mechanics.md` "After the wrap, edge by edge"). The session
+  softlock), so those rows are not in the span (`zelda-asm/docs/mechanics.md` "After the wrap, edge by edge"). The session
   has no tile map of a room it isn't in (the zelda crate reads tiles only from RAM; no overworld layout decoder
   exists in the crates), so the safe rows are game.yaml data, every one played by `crates/zelda/tests/wrap_exit.rs`
   (each start of the zone on each safe row into 0x74 and walking on, the softlock rows by buttons, a hit on every
@@ -704,7 +704,7 @@ Link's state 0, no knockback, and
   to room `$40`: 318 frames from the room's first frame against 424 for the plain way round the diagonal's bottom
   (14 MOVEs), monsters cleared. No skip is offered in a doorway (every door entry of levels 1-9 walked in frame by
   frame).
-- **ladder clip** (dungeon, any heading; Link holds the ladder, `zelda-asm/mechanics.md` "Ladder clip"): not in a
+- **ladder clip** (dungeon, any heading; Link holds the ladder, `zelda-asm/docs/mechanics.md` "Ladder clip"): not in a
   doorway, the offset zero or along the heading; either no ladder out and a monster slot free (the first ladder is
   an object), or a ladder laid along the heading with Link on its line; Link within 16 pixels of T (the laid
   ladder's distance-0 point, where water two or three squares wide stops the plain ladder), standing on land at the
@@ -1210,7 +1210,7 @@ Dodongo).
 `SupplyTracker` follows the same room visit for the chain's `RoomRecord`: `kills` (increments of `$627`
 WorldKillCount; a step whose hit to Link cleared it counts what remains), `streak_in` / `streak_max` (`$627` on
 entering and its highest value in the visit; the game drops a fairy for a drop-capable death that ends while it
-reads 16, `zelda-asm/enemies.md` "Drop tables"), `fairies_dropped` / `fairies_taken`, and `drops`: one entry per
+reads 16, `zelda-asm/docs/enemies.md` "Drop tables"), `fairies_dropped` / `fairies_taken`, and `drops`: one entry per
 heart or fairy that fell during the visit (`kind`, `step` into the visit, `deficit` = max − health then,
 `to_drop` / `to_objective` = Link's walking distance in tiles to it and to the route objective's targets then, None
 when unreachable, `fate` taken | expired | left | death, `after` = actions until then, `hits` = actions in that
@@ -1228,13 +1228,16 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
   every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
   in just before the chosen action plays, if the mask allows that action (`Change::on_demand`; `previous` already
-  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written, and a unit written for
-  an action that fails is taken out again). The ledger counts that unit a room's grant (`CheatLedger::after_action`),
-  so the action's own fall makes it one cheated use; nothing is written up front, so nothing is taken back unused
-  but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and took it back on leaving:
-  seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time: none while a room's grant
-  of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the env's terminal info
-  `returned`, training metrics `returned/<item>`, eval records, the backtest).
+  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written). A bomb comes selected
+  on B as well (`SelectedItemSlot` $656 = 1, part of the same cheat: the empty bag took bombs off B,
+  asm:StatusBar_CheckMissingItem, and every cheated bomb cost a 124-frame trip to the item screen before; the owner,
+  Dec 8); the arrows' rupee selects nothing (an empty purse never takes arrows off B). What is written for an action
+  that fails is taken out again, the selection with the unit. The ledger counts that unit a room's grant
+  (`CheatLedger::after_action`), so the action's own fall makes it one cheated use; nothing is written up front, so
+  nothing is taken back unused but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and
+  took it back on leaving: seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time:
+  none while a room's grant of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the
+  env's terminal info `returned`, training metrics `returned/<item>`, eval records, the backtest).
   - BOMB with an empty bag (`cheats::bomb_required`): in a room whose bomb opens something (`cheats::bomb_opens`:
     `requires_bombs` with a dungeon bomb wall or an overworld rock wall: 0x2c, 0x67, 0:0x05, 1:0x53, 3:0x5b, 3:0x4c,
     4:0x21, 4:0x11, 5:0x66, 5:0x65, 6:0x28, 7:0x69, 7:0x19, 7:0x1a, 7:0x0c, 7:0x29, 8:0x6e, 8:0x4c, 9:0x56 and Dungeon
@@ -1684,6 +1687,13 @@ the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-
 of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
 rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
 want of that take-back, wall-fights.md §9, arm B).
+The sword through Patra's orbiters (2.0.4.0, W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid
+damage when bypassing him"; off by default, absent from the task JSON while off, 0.5 in `patra@d3first`):
+`reward.orbiter_hit` (≥ 0) is `reward-orbiter-hit`, the value per Patra child (`$25`/`$26`) a SWORD or BEAMS step hits
+while the step's objective is no FIGHT (a crossing: 9x16 passed with 4 bombs or more, 9x61's passes), for the first
+`env::critic::ORBITER_HITS_PAID` (4) such hits a room in the episode, beside the hit's own `reward-hit`, inside the
+step's clamp (`GameplayCritic::critique_orbiter_hit`; `crates/env/tests/orbiters.rs` on two recorded crossings, one
+swing killing a child). A hit child flashes about 32 frames and touches nothing meanwhile.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -2505,7 +2515,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   fitted from it: none (the old format) draws nothing, another model's or one that does not say refuses the task
   (`GameData::arrivals`, `GameData::check_chain_hp`).
 - The hp a reset draws is written in the game's own bytes (`start_states::hearts_encoding`, `_native.hearts_encoding`;
-  zelda-asm/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
+  zelda-asm/docs/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
   besides the partial heart, `$FF` for a whole number of hearts and `$7F` for a half, full health every container
   with `$FF` (`tests/test_hearts.py` plays it). Until Nov 24 a whole number H below full was written (H, `$00`):
   the HUD and `GameView::health` read H hearts, but a hit of exactly H left Link alive at none
@@ -2775,7 +2785,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   simulations'). The frame rule: the
   first cave walk (the sword cave) moves Link only on frames with `FrameCounter AND 3 = 0`
   (asm:Mode10Stairs_Update_Full), so four consecutive delays reach the cave on the same frame with the same random
-  numbers and a step of 4 always reaches it on another (zelda-asm/mechanics.md "Random numbers", decisions
+  numbers and a step of 4 always reaches it on another (zelda-asm/docs/mechanics.md "Random numbers", decisions
   2026-11-27); no memory is written and the load randomization is skipped; the idle is skipped through
   `triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000, when the files are there);
   `checkpoint` (`{'state': TFZSTATE

@@ -1,4 +1,4 @@
-/* bank1/link-collision-harm.c: src/bank1/link-collision-harm.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/link-collision-harm.c: asm/bank1/link-collision-harm.asm as pseudo-C (code bank 1, run from RAM).
  *
  * A monster or monster shot touching Link: the overlap test, the shield's parry, the damage lookup, the
  * rings' halving, the hearts' subtraction and the switch to the death mode. Damage is a 16-bit amount of

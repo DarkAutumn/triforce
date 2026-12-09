@@ -1,4 +1,4 @@
-/* bank1/monster-collisions.c: src/bank1/monster-collisions.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/monster-collisions.c: asm/bank1/monster-collisions.asm as pseudo-C (code bank 1, run from RAM).
  *
  * A monster's collision pass for one frame: Link's six weapon slots in a fixed order, then the monster's
  * touch on Link; the capture of Link by a Wallmaster or Like-Like; the object's middle point. The weapon

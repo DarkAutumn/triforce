@@ -1,4 +1,4 @@
-/* bank7/walker-collision-screen-edge.c: src/bank7/walker-collision-screen-edge.asm as pseudo-C.
+/* bank7/walker-collision-screen-edge.c: asm/bank7/walker-collision-screen-edge.asm as pseudo-C.
  *
  * The tile test of a grid walker, on a frame that starts on a grid point: Link stops at an unwalkable tile
  * (and gets the screen edge test, which starts a room change when he stands exactly on the edge); a

@@ -1,4 +1,4 @@
-/* bank1/tile-block-power-triforce.c: src/bank1/tile-block-power-triforce.asm as pseudo-C (code bank 1).
+/* bank1/tile-block-power-triforce.c: asm/bank1/tile-block-power-triforce.asm as pseudo-C (code bank 1).
  *
  * Link stopped by a sliding push block, rock or gravestone; the Triforce of Power fanfare (level 9, after
  * Ganon); bank 1's copies of Ganon's palette, ashes and room item helpers (three of them never called).

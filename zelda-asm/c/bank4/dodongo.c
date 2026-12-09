@@ -1,4 +1,4 @@
-/* bank4/dodongo.c: src/bank4/dodongo.asm as pseudo-C.
+/* bank4/dodongo.c: asm/bank4/dodongo.asm as pseudo-C.
  *
  * The Dodongo (types $31, $32): it walks as a wanderer, swallows a ticking bomb that lies in its mouth and
  * bloats, is stunned by a blast near it, and dies two ways: the second bomb it swallows, or one touch of

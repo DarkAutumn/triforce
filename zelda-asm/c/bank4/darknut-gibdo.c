@@ -1,4 +1,4 @@
-/* bank4/darknut-gibdo.c: src/bank4/darknut-gibdo.asm as pseudo-C.
+/* bank4/darknut-gibdo.c: asm/bank4/darknut-gibdo.asm as pseudo-C.
  *
  * The Darknut (RedDarknut, BlueDarknut) and the Gibdo: both walk the grid as wanderers and hurt Link by touch
  * only. The Darknut's shield is not here: the collision code parries a weapon whose direction is the exact

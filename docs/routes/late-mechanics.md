@@ -13,7 +13,7 @@ Sources: `zelda-asm/` (mechanics.md, items.md, enemies.md, data/, src/) and the 
 end_conditions,config,observation}.rs`, `triforce/entry_states.py`, `triforce/explore.py`, `docs/architecture.md`).
 
 Tags: **(trace)** observed in the running game per the cited document; **(code)** read from the disassembly or the
-engine source; **(data)** ROM tables (`zelda-asm/data/`); **(draft)** claimed by `first-quest.md` /
+engine source; **(data)** ROM tables (`zelda-asm/docs/`); **(draft)** claimed by `first-quest.md` /
 `draft_routes.yaml`; **(inferred)** reasoning, not observed. `asm:Name` cites a label.
 
 ---
@@ -116,7 +116,7 @@ engine source; **(data)** ROM tables (`zelda-asm/data/`); **(draft)** claimed by
   posted to `InvRupeesToSubtract`, the ware is taken (`Item_Take`), the overworld room's flag `$10` is set, and `$40`
   frames later the person and the other wares vanish: **one ware per visit** (asm:Cave_State4DelayThenHide) (code).
   Shops (types `$73`-`$7A`) reappear on every visit (asm:Cave_Init) (code).
-- Wares (data, `data/levelblock-ow.md` "Caves"): 0x44 = cave `$1D`: magic shield 130 (X `$58`) | **bombs 20 (X `$78`)**
+- Wares (data, `zelda-asm/docs/levelblock-ow.md` "Caves"): 0x44 = cave `$1D`: magic shield 130 (X `$58`) | **bombs 20 (X `$78`)**
   | **wooden arrow 80 (X `$98`)**. 0x34 = cave `$20`: key 80 (X `$58`) | blue ring 250 (X `$78`) | **food 60 (X
   `$98`)**. Both wanted wares are the right one (draft agrees).
 - Arrows are class 2: wooden stores 1; later the silver arrow stores 2 and wooden never downgrades it

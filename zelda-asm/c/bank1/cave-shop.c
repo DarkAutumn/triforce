@@ -1,4 +1,4 @@
-/* bank1/cave-shop.c: src/bank1/cave-shop.asm as pseudo-C (code bank 1).
+/* bank1/cave-shop.c: asm/bank1/cave-shop.asm as pseudo-C (code bank 1).
  *
  * Cave person state 2 and 4: a talk-only person finishes (the door repair man charges 20 rupees); in the
  * other caves Link takes, buys or chooses a ware by standing on it; once one is taken the person and the

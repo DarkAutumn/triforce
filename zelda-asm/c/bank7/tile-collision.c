@@ -1,4 +1,4 @@
-/* bank7/tile-collision.c: src/bank7/tile-collision.asm as pseudo-C.
+/* bank7/tile-collision.c: asm/bank7/tile-collision.asm as pseudo-C.
  *
  * The play-area tile under or ahead of an object. Every object's reference point (hotspot) is
  * (ObjX, ObjY + $0B); the play area starts at Y $40, column = X / 8, row = (Y - $40) / 8. Callers compare

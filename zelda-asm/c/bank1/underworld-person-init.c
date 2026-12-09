@@ -1,4 +1,4 @@
-/* bank1/underworld-person-init.c: src/bank1/underworld-person-init.asm as pseudo-C (code bank 1).
+/* bank1/underworld-person-init.c: asm/bank1/underworld-person-init.asm as pseudo-C (code bank 1).
  *
  * The init of a dungeon person, the life-or-money man and the hungry Goriya, all in slot 1: placed at
  * (PersonX, PersonY) between two fires (slots 2 and 3), Link halted while the text is typed. The text

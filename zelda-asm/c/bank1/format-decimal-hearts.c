@@ -1,4 +1,4 @@
-/* bank1/format-decimal-hearts.c: src/bank1/format-decimal-hearts.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/format-decimal-hearts.c: asm/bank1/format-decimal-hearts.asm as pseudo-C (code bank 1, run from RAM).
  *
  * A byte as three decimal digit tiles (blanks for leading zeros), and the heart bytes as the two rows of
  * eight heart tiles of the status bar and the file menu.

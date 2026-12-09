@@ -139,7 +139,7 @@ fn room_item_taken(s: &mut Session<ZCore>) -> bool {
 fn a_room_item_is_taken_from_its_target_tiles_and_no_wider() {
     let Some(_) = open_core() else { return };
     let mut s = start("1_33n_0");
-    // (kind, id, position): the level's item positions (zelda-asm data/levelinfo.md), a Triforce piece 8 left of
+    // (kind, id, position): the level's item positions (zelda-asm docs/levelinfo.md), a Triforce piece 8 left of
     // its position, one low in the room (Y $C0: its lower rows are below Link's $BD), the Triforce of Power where
     // Ganon's ashes left it in the d9 walk ($77, $C5).
     for (what, id, at, fallback) in [

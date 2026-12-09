@@ -1,4 +1,4 @@
-/* bank4/zelda-lanmola-inits.c: src/bank4/zelda-lanmola-inits.asm as pseudo-C.
+/* bank4/zelda-lanmola-inits.c: asm/bank4/zelda-lanmola-inits.asm as pseudo-C.
  *
  * Two init routines: Zelda (slot 1) with the fire prison (slots 2-5), and the Lanmola, which fills
  * slots 1-$0A with two worms of five segments.

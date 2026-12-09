@@ -569,7 +569,7 @@ pub fn verify_start_room(
     )))
 }
 
-/// RAM values for Link's hp as the game holds it (`asm:Link_BeHarmed`, zelda-asm/mechanics.md "Heart bytes"): the
+/// RAM values for Link's hp as the game holds it (`asm:Link_BeHarmed`, zelda-asm/docs/mechanics.md "Heart bytes"): the
 /// low nibble of `HeartValues` counts the full hearts besides the partial one in `HeartPartial` ($80-$FF drawn
 /// full, $01-$7F half), and a hit kills when its whole hearts exceed that nibble.  `half_hearts` n (1 to
 /// 2 x `max_health`): (n - 1) / 2 full hearts and the partial heart full ($FF, n even) or half ($7F, n odd), the

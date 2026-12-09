@@ -1,4 +1,4 @@
-/* bank1/cave-init-person-text.c: src/bank1/cave-init-person-text.asm as pseudo-C (code bank 1).
+/* bank1/cave-init-person-text.c: asm/bank1/cave-init-person-text.asm as pseudo-C (code bank 1).
  *
  * The init of a cave person (object type $6A + cave index, in slot 1, between two standing fires): its
  * text, its three wares and prices from the level data, the cave flags, and the money game's amounts,

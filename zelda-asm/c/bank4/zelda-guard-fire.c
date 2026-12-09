@@ -1,4 +1,4 @@
-/* bank4/zelda-guard-fire.c: src/bank4/zelda-guard-fire.asm as pseudo-C.
+/* bank4/zelda-guard-fire.c: asm/bank4/zelda-guard-fire.asm as pseudo-C.
  *
  * Zelda (type $37): waits for Link to stand in front of her, then starts the ending (Mode_WinGame). The
  * fire prison around her: four fires (type $3F), which can be killed. And the helper that turns a dying

@@ -1,6 +1,6 @@
 //! Where the room graphics live in the PRG image (the 128 KiB after the iNES header, `zcore::Rom::prg`), first
 //! quest. Every offset is a PRG offset; the label in `zelda-asm/` is named beside it. The blob offsets are
-//! `zelda-asm/data/README.md`'s; the `.BYTE` tables were located by `romdata.Source.rom_find` on their source bytes.
+//! `zelda-asm/docs/rom-data.md`'s; the `.BYTE` tables were located by `romdata.Source.rom_find` on their source bytes.
 
 /// `Chr_CommonBackgroundPatterns`: background pattern table $1000-$16FF (tiles $00-$6F), every level.
 pub const CHR_COMMON_BG: usize = 0x0877F;
@@ -31,7 +31,7 @@ pub const LEVEL_INFO_OW: usize = 0x19300;
 /// Size of one level info block.
 pub const LEVEL_INFO_LEN: usize = 0xFC;
 
-/// Field offsets inside a level info block (`zelda-asm/src/Variables.inc`, base `LevelInfo_PalettesTransferBuf`
+/// Field offsets inside a level info block (`zelda-asm/asm/Variables.inc`, base `LevelInfo_PalettesTransferBuf`
 /// $6B7E).
 pub mod info {
     /// `LevelInfo_PalettesTransferBuf`: PPU record `3F 00 20` + 32 palette bytes; background rows 0-3 at +3.

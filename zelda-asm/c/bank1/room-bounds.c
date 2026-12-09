@@ -1,4 +1,4 @@
-/* bank1/room-bounds.c: src/bank1/room-bounds.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/room-bounds.c: asm/bank1/room-bounds.asm as pseudo-C (code bank 1, run from RAM).
  *
  * Silencing the sound; drawing Link behind the background inside the left and right dungeon doorways; the
  * room bound test. The bound test never moves a coordinate: it only cancels a move (all of MovingDir, so a

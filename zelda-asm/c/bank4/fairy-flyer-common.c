@@ -1,4 +1,4 @@
-/* bank4/fairy-flyer-common.c: src/bank4/fairy-flyer-common.asm as pseudo-C.
+/* bank4/fairy-flyer-common.c: asm/bank4/fairy-flyer-common.asm as pseudo-C.
  *
  * The fairy item (item id $23), and the flight code every 8-way flyer shares: the speed-up, slow-down,
  * chase, wander and delay states, the pixel mover, the bounce off the room bounds, and the 8-way turns

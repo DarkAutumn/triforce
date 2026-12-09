@@ -219,7 +219,7 @@ pub struct Enemy {
 
 impl Enemy {
     /// Tiles (8 px) the monster covers from its position: Aquamentus 3x3, the big Digdogger 4x4 (32x32 px, tested at
-    /// four 16x16 corners, zelda-asm/enemies.md "# Digdogger"), the rest 2x2.
+    /// four 16x16 corners, zelda-asm/docs/enemies.md "# Digdogger"), the rest 2x2.
     pub fn dims(&self) -> (i32, i32) {
         match self.id {
             enemy::AQUAMENTUS => (3, 3),
@@ -1650,7 +1650,7 @@ impl GameView {
 
     /// The game would start `kind`'s weapon now, or on the first frame it reads A and B again (Link_HandleInput and
     /// the *_Wield routines): Link is in his normal state ($AC = 0) or in the `$31` tail of an item-use or catch pose
-    /// (six frames after a caught boomerang, zelda-asm/items.md; the game reads A and B only at 0, and
+    /// (six frames after a caught boomerang, zelda-asm/docs/items.md; the game reads A and B only at 0, and
     /// `Executor::run_attack` waits the pose out with nothing pressed, so its press lands on the first legal frame;
     /// FableNoops, Nov 28: masked there, the decisions after a catch offered no attack for up to six frames). The
     /// sword is not blocked and its slot ($B9) is free for SWORD/BEAMS, the boomerang ($BB) and

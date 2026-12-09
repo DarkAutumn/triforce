@@ -1,4 +1,4 @@
-/* bank1/item-sprite-draw.c: src/bank1/item-sprite-draw.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/item-sprite-draw.c: asm/bank1/item-sprite-draw.asm as pseudo-C (code bank 1, run from RAM).
  *
  * Item and weapon sprites: an item frame's left tile also decides its shape (one sprite, a mirrored pair, a
  * flippable pair), and the single-sprite writers used by multi-part monsters. The sprite descriptor in the
