@@ -297,10 +297,10 @@ def test_aimless_frames_a_visit_and_a_run():
     assert '| 2 | 40 | 0 | -40 ± 20 |' in compared.split('## Aimless frames a run')[1]
 
 
-def hands(out=(0, 0, 0, 0), side=(0, 0, 0, 0), killed=(0, 0, 0, 0), fires=(0, 0, 0, 0), hand_out=0,
+def hands(out=(0, 0, 0, 0), side=(0, 0, 0, 0), killed=(0, 0, 0, 0), fires=(0, 0, 0, 0), hand_out=0, hand_near=0,
           toward=(0, 0, 0, 0)):
     """A visit's ``hand_*`` fields (2.0.4.0 T1, ``crates/zelda/src/hands.rs``), each four N S W E."""
-    fields = {'fires_hand_out': hand_out}
+    fields = {'fires_hand_out': hand_out, 'fires_hand_near': hand_near}
     for group, values in (('out', out), ('from', side), ('killed', killed), ('fires', fires), ('toward', toward)):
         fields.update({f'{group}_{s}': n for s, n in zip('nswe', values)})
     return {f'hand_{k}': v for k, v in fields.items()}
@@ -308,12 +308,14 @@ def hands(out=(0, 0, 0, 0), side=(0, 0, 0, 0), killed=(0, 0, 0, 0), fires=(0, 0,
 
 def test_wallmaster_hands_by_room_per_run_and_compared():
     """2.0.4.0 T1: the hands by wall and side against the fires by direction, by room; the per-visit check (a fire
-    toward a near hand on every side a hand came from); the share of fires toward a near hand per run, paired."""
+    toward a near hand on every side a hand came from); the share of fires with a hand near that went toward its side,
+    per run, paired."""
     south = hands(out=(0, 0, 3, 0), side=(0, 3, 0, 0), killed=(0, 0, 3, 0), fires=(0, 6, 0, 0), hand_out=6,
-                  toward=(0, 6, 0, 0))
-    # Hands from N and S; fires N (none with a hand near on its side) and S: the visit misses the N side.
-    east = hands(out=(0, 0, 1, 2), side=(1, 2, 0, 0), killed=(0, 0, 1, 0), fires=(1, 3, 0, 0), hand_out=4,
-                 toward=(0, 2, 0, 0))
+                  hand_near=6, toward=(0, 6, 0, 0))
+    # Hands from N and S; fires N (none with a hand near on its side) and S, one with only a far hand out: the visit
+    # misses the N side, and the far one is no fire the share counts.
+    east = hands(out=(0, 0, 1, 2), side=(1, 2, 0, 0), killed=(0, 0, 1, 0), fires=(1, 4, 0, 0), hand_out=5,
+                 hand_near=4, toward=(0, 2, 0, 0))
     late = hands(killed=(0, 0, 0, 1))        # a hand out before the visit, killed: a hands visit, no check
     quiet = hands()                          # no hand, no fire: not a hands visit
     base = chain([{**won(0), 'rooms': [visit(0, **south), visit(1, **east), visit(2, **late), visit(3, **quiet)]},
@@ -328,22 +330,22 @@ def test_wallmaster_hands_by_room_per_run_and_compared():
     k = base['hands']['3:0x6b']
     assert (k['visits'], k['killed']['E'], k['covered']) == (1, 1, None)
     assert set(base['hands']) == {'3:0x7c', '3:0x7b', '3:0x6b'}, "a visit without hands or fires is left out"
-    assert base['runs']['hand_fires_out'] == [10, None], "records without the fields: null, never zero"
+    assert base['runs']['hand_fires_near'] == [10, None], "records without the fields: null, never zero"
     assert base['runs']['hand_toward_share'] == [0.8, None]
     no_fire = chain([{**won(0), 'rooms': [visit(0, **late), visit(1, **quiet), visit(2, **quiet), visit(3, **quiet)]}])
     assert no_fire['runs']['hand_toward_share'] == [None], "no fire with a hand out: no share"
     text = rs.show(base)
     assert "## Wallmaster hands against Link's fires" in text
-    assert '| 3:0x7b | 1 | 0 0 1 2 | 0 0 1 1 | 1 2 0 0 | 0 0 1 0 | 1 3 0 0 | 4 | 0 2 0 0 | 2/4 (50%) | 0/1 (0%) |' \
+    assert '| 3:0x7b | 1 | 0 0 1 2 | 0 0 1 1 | 1 2 0 0 | 0 0 1 0 | 1 4 0 0 | 5 | 4 | 0 2 0 0 | 2/4 (50%) | 0/1 (0%) |' \
         in text
     arm = chain([{**won(0), 'rooms': [visit(0, **south), visit(1, **{**east, 'hand_toward_n': 1}),
                                        visit(2, **late), visit(3, **quiet)]}, won(1)])
     compared = rs.compare(base, [arm])
-    assert "## Share of the fires made with a Wallmaster hand out" in compared
+    assert "## Share of the fires made with a Wallmaster hand near" in compared
     assert '| 1 | 0.80 | 0.90 |' in compared.split('## Share of the fires')[1]
     assert "Wallmaster hands against Link's fires (the walls" in compared.split('## Shooting')[0]
     episodes = [{'start_state': 's0', 'seed': 0, 'success': True, 'ending': 'exit-correct', 'frames': 100,
                  'health': 3.0, 'visits': [{**visit(0), 'room': 0x7c, 'health_lost': 0.0, **east}]}]
     s = rs.eval_stats({'specialist': 'zol', 'checkpoint': '/m/zol/r1/ckpt.pt', 'records': episodes}, '/x/eval.json')
     assert s['hands']['3:0x7c']['from'] == {'N': 1, 'S': 2, 'W': 0, 'E': 0}
-    assert s['runs']['hand_fires_out'] == [4] and s['runs']['hand_toward_share'] == [0.5]
+    assert s['runs']['hand_fires_near'] == [4] and s['runs']['hand_toward_share'] == [0.5]

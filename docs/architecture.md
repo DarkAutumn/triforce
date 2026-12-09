@@ -3110,15 +3110,18 @@ file; the tools write it themselves, nobody runs anything for it.
   Link facing up as it came out, else from S; a top or bottom wall's from W or E alike); `killed_{n,s,w,e}`, hands
   out that died (ObjMetastate `$10` and up, or gone) by wall, on a step ending in play (not Link's death);
   `fires_{n,s,w,e}`, new fires (slot `$10`/`$11` taking ObjState `$21` or `$22`, asm:Candle_Wield) by their ObjDir;
-  `fires_hand_out`, those made on a step a hand was out in, and `toward_{n,s,w,e}`, by direction those toward the
-  side a near hand stood on: a hand out as the step began, within `hands::REACH` (`$40` pixels on both axes), by the
-  longer axis of its offset (`hands::side_of`), or one that came out during the step, by its trip (the order of a
-  fire and a hand coming out inside one step is not seen). `run_stats` `hands` by room: the sums, the visits with a
-  hand from each wall, the share of fires toward a near hand's side, and the per-visit check (of the visits a hand
-  came out in, those with a fire toward a near hand on every side one came at Link from); `runs.hand_toward_share` is
-  paired by `compare`. `scripts/experiments/r44_7x0d_hands.py` reads the same rules from replays frame by frame
-  (`scan`) and holds the env's counters to them (`verify`, an evaluation's json or a chain's jsonl with their
-  replays); a step that enters the room counts nothing, so a hand out on the entry step is the scan's alone.
+  `fires_hand_out`, those made on a step a hand was out in, `fires_hand_near`, those of them with one near Link, and
+  `toward_{n,s,w,e}`, by direction those toward the side a near hand stood on: a hand out as the step began, within
+  `hands::REACH` (`$40` pixels on both axes), by the longer axis of its offset (`hands::side_of`; a hand still inside
+  its wall taken at the wall's line, so its side is along the wall whatever Link's steps toward it), or one that came
+  out during the step, by its trip (the order of a fire and a hand coming out inside one step is not seen). A step
+  that enters a room counts nothing; a visit (and a chain room record) starts with the hands already out of the wall
+  there (`HandStats::entering`: the one a side door's entry brings out, or those a mid-room start's walk brought
+  out). `run_stats` `hands` by room: the sums, the visits with a hand from each wall, the share of the fires with a
+  hand near that went toward its side, and the per-visit check (of the visits a hand came out in, those with a fire
+  toward a near hand on every side one came at Link from); `runs.hand_toward_share` is paired by `compare`.
+  `scripts/experiments/r44_7x0d_hands.py` reads the same rules from replays frame by frame (`scan`) and holds the
+  env's counters to them (`verify`, an evaluation's json or a chain's jsonl with their replays).
 
 ## State files (`crates/zcore/src/state_file.rs`, `crates/zelda/src/state_file.rs`)
 

@@ -87,9 +87,18 @@ pub fn side_of(dx: i32, dy: i32) -> Direction {
     }
 }
 
-/// Slot `s`'s offset from Link (pixels).
-fn offset(ram: &[u8], s: usize) -> (i32, i32) {
-    (i32::from(ram[OBJ_X + s]) - i32::from(ram[OBJ_X]), i32::from(ram[OBJ_Y + s]) - i32::from(ram[OBJ_Y]))
+/// Slot `s`'s offset from Link (pixels), a hand still inside its wall taken at the wall's line (X `$20`/`$D0`, Y
+/// `$5D`/`$BD`, where it comes out onto Link's line): its side along the wall, not into the wall, whatever Link's
+/// steps toward it.
+fn hand_offset(ram: &[u8], s: usize) -> (i32, i32) {
+    let (mut x, mut y) = (ram[OBJ_X + s], ram[OBJ_Y + s]);
+    match hand_wall(ram[WALLMASTER_STEP + s]) {
+        Direction::W => x = x.max(0x20),
+        Direction::E => x = x.min(0xD0),
+        Direction::N => y = y.max(0x5D),
+        _ => y = y.min(0xBD),
+    }
+    (i32::from(x) - i32::from(ram[OBJ_X]), i32::from(y) - i32::from(ram[OBJ_Y]))
 }
 
 fn is_fire(state: u8) -> bool {
@@ -151,13 +160,31 @@ pub struct HandStats {
     pub killed: Sides,
     /// Fires made while a Wallmaster was in the room, by direction.
     pub fires: Sides,
-    /// Of those fires, the ones made on a step a hand was out in, and by direction the ones toward the side such a
-    /// hand near Link stood on ([`HandStats::update`]).
+    /// Of those fires, the ones made on a step a hand was out in, the ones of them with such a hand near Link, and by
+    /// direction the ones toward the side a near hand stood on ([`HandStats::update`]).
     pub fires_hand_out: u32,
+    pub fires_hand_near: u32,
     pub toward: Sides,
 }
 
 impl HandStats {
+    /// The hands already out of the wall in `state` (none on a door's entry but the one its step brought out: a
+    /// room's Wallmasters are made in state 0, asm:Wallmaster_Update): a visit's first count, as the step entering a
+    /// room counts nothing ([`Self::update`]). A start inside the room (a flush start) counts the hands its walk
+    /// brought out.
+    pub fn entering(state: &crate::game::GameView) -> HandStats {
+        let ram = state.ram();
+        let mut stats = HandStats::default();
+        if ram[GAME_MODE] != PLAY {
+            return stats;
+        }
+        for s in MONSTERS.filter(|&s| alive(ram, s) && ram[OBJ_STATE + s] == 1) {
+            stats.out.add(hand_wall(ram[WALLMASTER_STEP + s]));
+            stats.from.add(trip_side(ram[WALLMASTER_STEP + s]));
+        }
+        stats
+    }
+
     /// Counts one step.
     pub fn update(&mut self, change: &Change) {
         let (prev, curr) = (change.previous.ram(), change.state.ram());
@@ -177,7 +204,7 @@ impl HandStats {
             let was_out = prev[OBJ_STATE + s] == 1;
             if was_out {
                 any_out = true;
-                let (dx, dy) = offset(prev, s);
+                let (dx, dy) = hand_offset(prev, s);
                 if dx.abs() <= REACH && dy.abs() <= REACH {
                     near |= side_bit(side_of(dx, dy));
                 }
@@ -204,6 +231,7 @@ impl HandStats {
             self.fires.add(dir);
             if any_out {
                 self.fires_hand_out += 1;
+                self.fires_hand_near += u32::from(near != 0);
                 if near & side_bit(dir) != 0 {
                     self.toward.add(dir);
                 }
@@ -212,8 +240,8 @@ impl HandStats {
     }
 
     /// `{out_n, out_s, out_w, out_e, from_n, from_s, from_w, from_e, killed_n, killed_s, killed_w, killed_e,
-    /// fires_n, fires_s, fires_w, fires_e, fires_hand_out, toward_n, toward_s, toward_w, toward_e}`.
-    pub fn fields(&self) -> [(&'static str, u32); 21] {
+    /// fires_n, fires_s, fires_w, fires_e, fires_hand_out, fires_hand_near, toward_n, toward_s, toward_w, toward_e}`.
+    pub fn fields(&self) -> [(&'static str, u32); 22] {
         let (o, a, k, f, t) = (self.out, self.from, self.killed, self.fires, self.toward);
         [
             ("out_n", o.n),
@@ -233,6 +261,7 @@ impl HandStats {
             ("fires_w", f.w),
             ("fires_e", f.e),
             ("fires_hand_out", self.fires_hand_out),
+            ("fires_hand_near", self.fires_hand_near),
             ("toward_n", t.n),
             ("toward_s", t.s),
             ("toward_w", t.w),
@@ -248,6 +277,7 @@ impl AddAssign for HandStats {
         self.killed += o.killed;
         self.fires += o.fires;
         self.fires_hand_out += o.fires_hand_out;
+        self.fires_hand_near += o.fires_hand_near;
         self.toward += o.toward;
     }
 }
@@ -410,13 +440,64 @@ mod tests {
         fire(&mut fired, 0x10, Direction::S);
         let mut s = HandStats::default();
         s.update(&step(&far, &fired, "CANDLE S"));
-        assert_eq!((s.fires_hand_out, s.toward), (1, Sides::default()));
+        assert_eq!((s.fires_hand_out, s.fires_hand_near, s.toward), (1, 0, Sides::default()));
         let mut level = room(0x30, 0x8D);
         out(&mut level, 4, 0x02, 2, 0x20, 0x8D);
         let mut west = level;
         fire(&mut west, 0x10, Direction::W);
         s.update(&step(&level, &west, "CANDLE W"));
-        assert_eq!(s.toward, Sides { w: 1, ..Sides::default() });
+        assert_eq!((s.fires_hand_near, s.toward), (1, Sides { w: 1, ..Sides::default() }));
+    }
+
+    /// A hand still inside its wall is taken at the wall's line: Link stepped down the W wall toward a hand coming
+    /// out of it below him (`$12` along, `$20` across) has it S of him, not W; a fire S goes toward it, a fire W into
+    /// the wall does not.
+    #[test]
+    fn a_hand_inside_its_wall_is_along_the_wall() {
+        let mut walked = room(0x20, 0xA0);
+        out(&mut walked, 5, 0x00, 0, 0x00, 0xB2);
+        let (mut south, mut west) = (walked, walked);
+        fire(&mut south, 0x10, Direction::S);
+        fire(&mut west, 0x10, Direction::W);
+        let mut s = HandStats::default();
+        s.update(&step(&walked, &south, "CANDLE S"));
+        s.update(&step(&walked, &west, "CANDLE W"));
+        assert_eq!(s.toward, Sides { s: 1, ..Sides::default() });
+    }
+
+    /// `REACH` on both axes: a hand `$40` pixels off counts as near, `$41` does not.
+    #[test]
+    fn reach_is_inclusive() {
+        for (x, near) in [(0x30 + 0x40, 1), (0x30 + 0x41, 0)] {
+            let mut r = room(0x30, 0x5D);
+            out(&mut r, 4, 0x20, 3, x, 0x5D);
+            let mut fired = r;
+            fire(&mut fired, 0x10, Direction::E);
+            let mut s = HandStats::default();
+            s.update(&step(&r, &fired, "CANDLE E"));
+            assert_eq!((s.fires_hand_near, s.toward.e), (near, near), "x {x:#04x}");
+        }
+    }
+
+    /// A fire on the step a hand comes out goes toward that hand's side (by its trip): the order inside the step is
+    /// not seen. Hands already out where a visit begins count as come out ([`HandStats::entering`]); none outside
+    /// play.
+    #[test]
+    fn a_hand_out_during_the_step_and_hands_out_on_entry() {
+        let still = room(0x20, 0x88);
+        let mut both = still;
+        out(&mut both, 7, 0x08, 0, 0x03, 0x64);
+        fire(&mut both, 0x11, Direction::N);
+        let mut s = HandStats::default();
+        s.update(&step(&still, &both, "CANDLE N"));
+        assert_eq!((s.out.w, s.from.n, s.fires_hand_out, s.fires_hand_near, s.toward.n), (1, 1, 1, 1, 1));
+        let mut entered = room(0x20, 0x8D);
+        out(&mut entered, 8, 0x00, 0, 0x02, 0xB1);
+        let view = GameView::new(&entered, 0, false, MAP.clone());
+        let e = HandStats::entering(&view);
+        assert_eq!((e.out, e.from), (Sides { w: 1, ..Sides::default() }, Sides { s: 1, ..Sides::default() }));
+        entered[GAME_MODE] = 0x0B;
+        assert_eq!(HandStats::entering(&GameView::new(&entered, 0, false, MAP.clone())), HandStats::default());
     }
 
     /// A trip that ends without Link and starts again inside one step (ObjState 1 at both ends, its squares crossed
@@ -469,7 +550,7 @@ mod tests {
         a += b;
         assert_eq!((a.out.e, a.killed.n, a.fires_hand_out, a.toward.n), (3, 1, 3, 1));
         let names: Vec<_> = a.fields().iter().map(|&(n, _)| n).collect();
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 22);
         assert_eq!(a.fields()[3], ("out_e", 3));
     }
 }

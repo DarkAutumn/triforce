@@ -32,7 +32,7 @@ def test_hands_come_from_the_wall_link_stands_at_and_the_side_he_faces():
     (visit,) = env.take_visits()
     assert (visit['level'], visit['room'], visit['exit']) == (7, 0x0D, 'timeout')
     hands = {k[len('hand_'):]: v for k, v in visit.items() if k.startswith('hand_')}
-    assert len(hands) == 21
+    assert len(hands) == 22
     assert {k: v for k, v in hands.items() if v} == {
         'out_w': 2, 'from_s': 1, 'from_n': 1, 'killed_w': 1, 'fires_s': 1, 'fires_n': 1,
-        'fires_hand_out': 2, 'toward_s': 1, 'toward_n': 1}
+        'fires_hand_out': 2, 'fires_hand_near': 2, 'toward_s': 1, 'toward_n': 1}

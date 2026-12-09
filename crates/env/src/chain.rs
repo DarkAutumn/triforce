@@ -528,7 +528,7 @@ impl RoomRecord {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
-            hands: HandStats::default(),
+            hands: HandStats::entering(state),
             decisions: DecisionStats::default(),
             hits: 0,
             hits_dealt: 0,

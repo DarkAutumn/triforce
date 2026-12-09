@@ -7,16 +7,21 @@ Each replay that visits 7:0x0d is played frame by frame on the emulator (``_nati
 its start until Link leaves the room), RAM read every frame:
 
 - a hand comes out: a live Wallmaster (ObjType ``$27``, ObjMetastate under ``$10``) slot's ObjState going 0 -> 1
-  (asm:Wallmaster_Update); its wall from its trip, ``Wallmaster_ObjStep`` (``$412``) bits 4-5
-  (asm:Wallmaster_CalcStartPosition: ``$00`` left, ``$10`` right, ``$20`` top, ``$30`` bottom), and the side it comes
-  at Link from (along a side wall N or S of him, along the top or bottom W or E), with Link's position then;
+  (asm:Wallmaster_Update), or its trip begun again (``Wallmaster_ObjTilesCrossed`` back to 0); its wall from its trip,
+  ``Wallmaster_ObjStep`` (``$412``) bits 4-5 (asm:Wallmaster_CalcStartPosition: ``$00`` left, ``$10`` right,
+  ``$20`` top, ``$30`` bottom), and the side it comes at Link from by the trip's ``Steps_OtherWay`` (bit 3: N along a
+  side wall, W along the top or bottom; else S or E). The hands already out where the visit begins count as come
+  out (the env's visit starts with them, ``HandStats::entering``);
 - a fire: slot ``$10`` or ``$11`` taking ObjState ``$21`` or ``$22`` (asm:Candle_Wield) while a Wallmaster lives in
-  the room, its direction its ObjDir (1 E, 2 W, 4 S, 8 N), with Link's position, the hands out then and whether it
-  went toward the side one of them comes at him from;
-- a hand killed: a hand out (state 1) dying (ObjMetastate `$10` and up) or gone.
+  the room, its direction its ObjDir (1 E, 2 W, 4 S, 8 N), with Link's position and the hands out the frame before
+  (their offsets from Link, a hand inside its wall taken at the wall's line); toward a near hand when its direction
+  is the side (the longer axis) of one within ``REACH`` on both axes;
+- a hand killed: a hand out (state 1) dying (ObjMetastate `$10` and up) or gone, in play (not Link's death).
 
 The same rules as the env's per-step counters (``crates/zelda/src/hands.rs``, the records' ``hand_*``), read every
-frame: ``verify`` holds the two against each other on an evaluation with replays.
+frame: ``verify`` holds the two against each other. Where they cannot agree: the env counts a fire with the hands
+that came out during its step (it does not see their order), the scan only with those out the frame before; and a
+visit's window here starts a few frames before the env's first state of it.
 
     python scripts/experiments/r44_7x0d_hands.py scan OUT.jsonl REPLAY_DIR... [--parallel N]   (a job)
     python scripts/experiments/r44_7x0d_hands.py tables OUT.jsonl
@@ -62,8 +67,18 @@ def side_of(dx: int, dy: int) -> str:
 
 
 def near_sides(out_hands: list) -> set:
-    """The sides of the out hands (``(wall, dx, dy)``) within ``REACH`` of Link on both axes."""
-    return {side_of(dx, dy) for _, dx, dy in out_hands if abs(dx) <= REACH and abs(dy) <= REACH}
+    """The sides of the out hands (``(wall, dx, dy)``, a hand inside its wall at the wall's line) within ``REACH`` of
+    Link on both axes."""
+    return {side_of(dx, dy) for _, dx, dy in out_hands if abs(dx) <= REACH and abs(dy) <= REACH} - {''}
+
+
+def hand_offset(ram: bytes, s: int) -> tuple:
+    """Slot ``s``'s offset from Link, a hand still inside its wall taken at the wall's line
+    (``zelda::hands::hand_offset``)."""
+    x, y, wall = ram[OBJ_X + s], ram[OBJ_Y + s], WALLS[(ram[OBJ_STEP + s] >> 4) & 3]
+    x = max(x, 0x20) if wall == 'W' else min(x, 0xD0) if wall == 'E' else x
+    y = max(y, 0x5D) if wall == 'N' else min(y, 0xBD) if wall == 'S' else y
+    return x - ram[OBJ_X], y - ram[OBJ_Y]
 
 
 def scan_replay(path: str) -> list:
@@ -88,6 +103,12 @@ def scan_replay(path: str) -> list:
         prev = bytes(ram)
         v = {'seed': seed, 'visit': n, 'outcome': record.get('outcome'), 'frames': exit_ - entry,
              'health_in': record.get('health_in'), 'hands': [], 'fires': [], 'kills': []}
+        for s in range(1, 0x0C):
+            if prev[OBJ_TYPE + s] == WALLMASTER and prev[OBJ_META + s] < DYING and prev[OBJ_STATE + s] == 1:
+                v['hands'].append({'f': 0, 'slot': s, 'wall': WALLS[(prev[OBJ_STEP + s] >> 4) & 3],
+                                   'link': (prev[OBJ_X], prev[OBJ_Y]), 'at': (prev[OBJ_X + s], prev[OBJ_Y + s]),
+                                   'step': prev[OBJ_STEP + s], 'from': trip_side(prev[OBJ_STEP + s]),
+                                   'start': True})
         while player.frame < exit_ and player.step(1):
             ram = bytes(player.ram())
             if (ram[0x10], ram[0xEB]) != (7, 0x0D):
@@ -111,8 +132,7 @@ def scan_replay(path: str) -> list:
                 if (ram[OBJ_STATE + s] in FIRE and prev[OBJ_STATE + s] not in FIRE
                         and any(alive(prev, h) for h in range(1, 0x0C))):
                     d = DIRS.get(ram[OBJ_DIR + s], '?')
-                    out_hands = [(WALLS[(prev[OBJ_STEP + h] >> 4) & 3], prev[OBJ_X + h] - prev[OBJ_X],
-                                  prev[OBJ_Y + h] - prev[OBJ_Y]) for h in range(1, 0x0C)
+                    out_hands = [(WALLS[(prev[OBJ_STEP + h] >> 4) & 3], *hand_offset(prev, h)) for h in range(1, 0x0C)
                                  if alive(prev, h) and prev[OBJ_STATE + h] == 1]
                     v['fires'].append({'f': f, 'dir': d, 'link': link, 'out': out_hands,
                                        'toward': d in near_sides(out_hands)})
@@ -200,6 +220,7 @@ def scanned_fields(v: dict) -> dict:
         counts = Counter(events)
         out.update({f'hand_{group}_{side.lower()}': counts[side] for side in 'NSWE'})
     out['hand_fires_hand_out'] = sum(1 for f in v['fires'] if f['out'])
+    out['hand_fires_hand_near'] = sum(1 for f in v['fires'] if near_sides(f['out']))
     return out
 
 

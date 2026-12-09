@@ -59,6 +59,9 @@ def test_one_start_a_wall_from_a_real_arrival(builder, tmp_path):
     arrivals.mkdir(parents=True)
     arrival = arrivals / 'd3first_7_0dw_h1_171.state'
     shutil.copy(Path(REPO_STATES_DIR) / f'{DOOR}.state', arrival)
+    seeded = _native.Env(builder.builder_config(arrivals), strict_actions=False, explicit_starts=True)
+    with pytest.raises(SystemExit, match='not taken as a harvested start'):
+        builder.check_harvested(seeded, [arrival])       # an env without a pool draws the task's values
     summary = builder.build(tmp_path / 'out', arrivals, 1, 7)
     assert summary['kept'] == {'E': 1, 'N': 1, 'W': 1}
     tracks = sorted((tmp_path / 'out' / 'wallmaster').iterdir())

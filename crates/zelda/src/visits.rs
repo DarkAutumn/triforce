@@ -113,6 +113,8 @@ pub struct VisitView {
     pub keys: i32,
     /// (slot, id, lifetime timer) of every dropped item of a counted kind.
     pub items: Vec<(i8, i16, u8)>,
+    /// The Wallmaster hands out of the wall ([`HandStats::entering`]): a visit opened here starts with them.
+    pub hands: HandStats,
 }
 
 impl VisitView {
@@ -128,6 +130,7 @@ impl VisitView {
                 .filter(|i| kind_index(i.id).is_some())
                 .map(|i| (i.index, i.id, i.timer))
                 .collect(),
+            hands: HandStats::entering(state),
         }
     }
 }
@@ -332,7 +335,7 @@ impl VisitTracker {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
-            hands: HandStats::default(),
+            hands: state.hands,
             decisions: DecisionStats::default(),
             exit: EXIT_OTHER,
         });
@@ -379,6 +382,7 @@ mod tests {
             max_health: 3,
             keys,
             items: items.to_vec(),
+            hands: HandStats::default(),
         }
     }
 

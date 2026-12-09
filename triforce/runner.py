@@ -386,8 +386,8 @@ class RoomRecord:
     wall_bomb_open_frame: Optional[int] = None
     # 2.0.4.0 T1 (None/absent in older records; crates/zelda/src/hands.rs HandStats): Wallmaster hands that came out,
     # by the wall (out_*) and by the side they came at Link from (from_*), hands killed by wall, fires made while a
-    # Wallmaster was in the room by direction, those made while a hand was out, and by direction those toward the side
-    # a near out hand stood on (toward_*).
+    # Wallmaster was in the room by direction, those made while a hand was out, those of them with a hand near Link,
+    # and by direction those toward the side a near out hand stood on (toward_*).
     hand_out_n: Optional[int] = None
     hand_out_s: Optional[int] = None
     hand_out_w: Optional[int] = None
@@ -405,6 +405,7 @@ class RoomRecord:
     hand_fires_w: Optional[int] = None
     hand_fires_e: Optional[int] = None
     hand_fires_hand_out: Optional[int] = None
+    hand_fires_hand_near: Optional[int] = None
     hand_toward_n: Optional[int] = None
     hand_toward_s: Optional[int] = None
     hand_toward_w: Optional[int] = None

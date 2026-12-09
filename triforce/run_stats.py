@@ -37,10 +37,10 @@ error; numbers the records lack are null, never zero):
 - ``hands`` (2.0.4.0 T1, ``crates/zelda/src/hands.rs``; the owner, Dec 8, on 7x0d's fire always going south): by
   room, over the visits a Wallmaster hand came out or died or Link made a fire with one there, the hands by the wall
   they came out of and by the side they came at Link from, the visits with a hand from each wall, the hands killed by
-  wall, the fires by direction, the fires made with a hand out and by direction those toward the side a near out
-  hand stood on (and their share), and the per-visit check: of the visits a hand came out in, those where Link fired
-  toward every side one came at him from; ``runs`` adds per run the fires with a hand out and the share of them
-  toward a near hand's side (``compare`` pairs the share).
+  wall, the fires by direction, the fires made with a hand out and with one near Link, by direction those toward the
+  side a near hand stood on and their share of the fires with one near, and the per-visit check: of the visits a hand
+  came out in (those out where it begins count), those where Link fired toward every side one came at him from;
+  ``runs`` adds per run the fires with a hand near and the share of them toward its side (``compare`` pairs it).
 - ``flags`` (``{level: red|note, code, text}``: ``chain_flags``), ``manifest`` (the meta's, else null),
   ``provenance`` (route, start, stop, clips, the team), ``records`` (the counters the records carry, runs asked and
   played, the seeds).
@@ -286,6 +286,7 @@ def hand_visit(v: dict) -> Optional[dict]:
         return None
     h = {group: {side: v.get(f'hand_{group}_{side}') or 0 for side in SIDES} for group in HAND_GROUPS}
     h['fires_hand_out'] = v.get('hand_fires_hand_out') or 0
+    h['fires_hand_near'] = v.get('hand_fires_hand_near') or 0
     if not any(h[group][side] for group in ('out', 'killed', 'fires') for side in SIDES):
         return None
     return h
@@ -295,16 +296,16 @@ class Hands:
     """One room's Wallmaster hands against Link's fires (2.0.4.0 T1; the owner, Dec 8, on 7x0d: "link always shoots
     fire south, even when he's been knocked into a position that means the wallmasters are coming from the east"):
     the walls the hands came out of and the sides they came at Link from, the hands killed by wall, the fires by
-    direction, the fires made with a hand out and by direction those toward the side a near out hand stood on, and
-    the per-visit check: of the visits a hand came out in, those where Link fired toward every side one came at him
-    from (a fire toward a near out hand on that side; a visit whose hands were all out before it began is not
-    counted)."""
+    direction, the fires made with a hand out, those with a hand near Link and by direction those toward the side a
+    near hand stood on (their share of the fires with a hand near), and the per-visit check: of the visits a hand came
+    out in (the hands out where a visit begins count), those where Link fired toward every side one came at him from
+    (a fire toward a near hand on that side)."""
 
     def __init__(self):
         self.visits = 0
         self.sums = {group: Counter() for group in HAND_GROUPS}
         self.wall_visits = Counter()      # visits with a hand out of each wall
-        self.fires_hand_out = 0
+        self.fires_hand_out = self.fires_hand_near = 0
         self.hand_visits = self.covered = 0
 
     def add(self, h: dict):
@@ -313,6 +314,7 @@ class Hands:
             counter.update(h[group])
         self.wall_visits.update(side for side, n in h['out'].items() if n)
         self.fires_hand_out += h['fires_hand_out']
+        self.fires_hand_near += h['fires_hand_near']
         sides = [side for side, n in h['from'].items() if n]
         if sides:
             self.hand_visits += 1
@@ -323,19 +325,19 @@ class Hands:
         return {'visits': self.visits,
                 **{group: {side.upper(): counter[side] for side in SIDES} for group, counter in self.sums.items()},
                 'wall_visits': {side.upper(): self.wall_visits[side] for side in SIDES},
-                'fires_hand_out': self.fires_hand_out,
-                'fires_toward': rate_block(toward, self.fires_hand_out) if self.fires_hand_out else None,
+                'fires_hand_out': self.fires_hand_out, 'fires_hand_near': self.fires_hand_near,
+                'fires_toward': rate_block(toward, self.fires_hand_near) if self.fires_hand_near else None,
                 'covered': rate_block(self.covered, self.hand_visits) if self.hand_visits else None}
 
 
 def hand_run_values(visits: list) -> dict:
-    """One run's fires made with a Wallmaster hand out, and the share of them toward a near out hand's side (None
+    """One run's fires made with a Wallmaster hand near Link, and the share of them toward a near hand's side (None
     for records without the fields, and the share None for a run without such a fire)."""
     if not visits or any(v.get('hand_out_n') is None for v in visits):
-        return {'hand_fires_out': None, 'hand_toward_share': None}
-    fires = sum(v.get('hand_fires_hand_out') or 0 for v in visits)
+        return {'hand_fires_near': None, 'hand_toward_share': None}
+    fires = sum(v.get('hand_fires_hand_near') or 0 for v in visits)
     toward = sum(v.get(f'hand_toward_{side}') or 0 for v in visits for side in SIDES)
-    return {'hand_fires_out': fires, 'hand_toward_share': toward / fires if fires else None}
+    return {'hand_fires_near': fires, 'hand_toward_share': toward / fires if fires else None}
 
 
 def goal_run_values(played: list) -> dict:
@@ -1411,7 +1413,7 @@ def goal_table(goals: dict, other: Optional[dict] = None) -> list:
 HANDS_TITLE = ("## Wallmaster hands against Link's fires (the walls they came out of, the sides they came at him "
                "from, N S W E)")
 HAND_HEADER = ['visits', 'hands by wall', 'visits with a hand by wall', 'hands by side', 'killed by wall',
-               'fires by direction', 'fires with a hand out', 'toward a near hand, by direction',
+               'fires by direction', 'fires with a hand out', 'with a hand near', 'toward a near hand, by direction',
                'toward a near hand', 'visits: every side fired at']
 
 
@@ -1422,8 +1424,8 @@ def hand_cells(h: Optional[dict]) -> list:
     four = lambda d: ' '.join(str(d[side]) for side in 'NSWE')  # noqa: E731
     share = lambda b: f"{b['successes']}/{b['n']} ({100 * b['rate']:.0f}%)" if b else '-'  # noqa: E731
     return [h['visits'], four(h['out']), four(h['wall_visits']), four(h['from']), four(h['killed']),
-            four(h['fires']), h['fires_hand_out'], four(h['toward']), share(h.get('fires_toward')),
-            share(h.get('covered'))]
+            four(h['fires']), h['fires_hand_out'], h.get('fires_hand_near', '-'), four(h['toward']),
+            share(h.get('fires_toward')), share(h.get('covered'))]
 
 
 def hand_table(hands: dict, other: Optional[dict] = None) -> list:
@@ -1586,7 +1588,7 @@ def compare(base: dict, arms: list, min_pairs: int = 20) -> str:
     lines += metric('Expected screen wraps not taken a run', 'goal_wraps_missed')
     lines += metric('Hits in rooms with a planned path a run', 'goal_planned_hits')
     lines += metric("Carriers' bombs taken a run", 'goal_carrier_bombs')
-    lines += metric("Share of the fires made with a Wallmaster hand out that went toward a near hand's side, a run "
+    lines += metric("Share of the fires made with a Wallmaster hand near that went toward a near hand's side, a run "
                     "(2.0.4.0 counters)", 'hand_toward_share')
     for arm, name in zip(arms, names[1:]):
         if base.get('goals') or arm.get('goals'):

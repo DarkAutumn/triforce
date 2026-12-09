@@ -163,12 +163,35 @@ def hearts(r: bytes) -> float:
     return (r[0x66F] & 0x0F) + (1.0 if r[0x670] >= 0x80 else 0.5 if r[0x670] else 0.0)
 
 
+# What a seed start's draws would write and a harvested start keeps: hearts, bombs, the kill streak, the help drop
+# counters, the drop cycle.
+KEPT = (0x66F, 0x670, 0x658, 0x627, 0x50, 0x51, 0x52A)
+
+
+def check_harvested(env, files: list, checked: int = 5):
+    """Refuses to build unless the env takes the arrivals as harvested starts: their kept bytes after its reset equal
+    the file's own (loaded exactly, with no draw). A path that does not name the pool's harvested folder (a symlink,
+    a relative path) would make them seed starts with the task's draws written in."""
+    fields = json.loads(json.dumps(env.config.to_dict()))
+    fields.update(ram_randomization={}, harvested_states=None, harvested_fraction=0.0)
+    exact = _native.Env(_native.SpecialistConfig.from_json(json.dumps(fields)), strict_actions=False,
+                        explicit_starts=True, exact_starts=True)
+    for arrival in files[:checked]:
+        env.reset(seed=1, options={'start_state': str(arrival)})
+        exact.reset(seed=1, options={'start_state': str(arrival)})
+        a, e = ram(env), ram(exact)
+        if any(a[k] != e[k] for k in KEPT):
+            raise SystemExit(f"{arrival} was not taken as a harvested start (its hearts, bag or counters were drawn); "
+                             f"pass the harvested folder as the pool names it")
+
+
 def build(out: Path, arrivals: Path, per_wall: int, seed: int) -> dict:
     files = sorted(arrivals.glob(ARRIVALS))
     if not files:
         raise SystemExit(f"no 7x0d arrival ({ARRIVALS}) in {arrivals}")
     config = builder_config(arrivals)
     env = _native.Env(config, strict_actions=False)
+    check_harvested(env, files)
     rng = random.Random(seed)
     kept, tried, endings = Counter(), Counter(), Counter()
     facing = Counter()
@@ -188,7 +211,15 @@ def build(out: Path, arrivals: Path, per_wall: int, seed: int) -> dict:
             spot = rng.choice(SIDE_YS if wall in 'EW' else TOP_XS)
             way = rng.choice(WAYS[wall])
             tried[wall] += 1
-            env.reset(seed=rng.randrange(1 << 31), options={'start_state': str(arrival)})
+            try:
+                env.reset(seed=rng.randrange(1 << 31), options={'start_state': str(arrival)})
+            except _native.StartStateError as error:      # not a state of the route as it stands
+                print(f"  {arrival.name} refused: {error}", flush=True)
+                files.remove(arrival)
+                endings['refused'] += 1
+                if not files:
+                    raise SystemExit("every arrival was refused") from error
+                continue
             entry = env.snapshot()
             ending, actions = walk(env, route(wall, spot, way), rng)
             r = ram(env)
