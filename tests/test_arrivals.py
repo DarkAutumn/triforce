@@ -406,3 +406,30 @@ def test_a_lab_training_reads_the_snapshots_its_data_options_name(harvested, tmp
         collect.data_options(['demos=gen4h'])
     with pytest.raises(SystemExit, match="names other"):
         collect.with_data(config.replace(harvested_snapshot='other'), data)
+
+
+def test_stage_twos_record_tools_read_the_snapshots_their_data_options_name(harvested, tmp_path, monkeypatch):
+    """Stage 2's recorders take `--data KIND=NAME` as lab.train does (2.0.4.0): `lab.record` gives every task the named
+    snapshots (`lab.collect.with_data`), and `r36_merge_record.py` its 'resets' tasks the same and its 'entries' the
+    named harvest's states, recorded in each source's meta.json (`data_snapshots`)."""
+    import sys  # pylint: disable=import-outside-toplevel
+    from triforce import paths  # pylint: disable=import-outside-toplevel
+    from triforce.lab import collect, record  # pylint: disable=import-outside-toplevel
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'experiments'))
+    import r36_merge_record  # pylint: disable=import-outside-toplevel,import-error
+    folder, _ = harvested
+    store = tmp_path / 'store'
+    (store / 'data' / 'harvested' / 'old').mkdir(parents=True)
+    (store / 'data' / 'harvested' / 'current').write_text('old\n', encoding='utf-8')
+    (store / 'data' / 'harvested' / 'gen4h').symlink_to(folder)
+    monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    args = record.parse_args(['--families', f'{FAMILY}@{ROUTE}', '--out', str(tmp_path / 'rec'),
+                              '--data', 'harvested=gen4h'])
+    data = collect.data_options(args.data)
+    assert data == {'harvested': 'gen4h'}
+    assert r36_merge_record.entry_harvest(data, REPO_STATES_DIR) == store / 'data' / 'harvested' / 'gen4h'
+    assert r36_merge_record.entry_harvest({}, REPO_STATES_DIR) == paths.data_dir('harvested',
+                                                                                 REPO_STATES_DIR / 'harvested')
+    named = r36_merge_record.entry_harvest(data, REPO_STATES_DIR)
+    entries = r36_merge_record.entry_states([f'{FAMILY}@{ROUTE}'], named, True)
+    assert entries.get(f'{FAMILY}@{ROUTE}'), "the named harvest's states are the entries"

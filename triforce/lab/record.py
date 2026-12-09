@@ -29,7 +29,7 @@ from .. import registry
 from ..events import progress_job
 from ..jobs import announce, work
 from ..nets.serve import flag
-from .collect import MultiCollector, Teachers, parse_families, teacher_paths
+from .collect import MultiCollector, Teachers, data_options, parse_families, teacher_paths
 from .health import Unhealthy, check_allowed, check_teachers
 
 OVERLAP_ENV = 'TRIFORCE_RECORD_OVERLAP'     # '0': each shard labelled and written before the next rollout starts
@@ -46,6 +46,9 @@ def parse_args(argv=None):
     parser.add_argument('--device', default='cuda')
     parser.add_argument('--models-dir', default=None)
     parser.add_argument('--states-dir', default=None)
+    parser.add_argument('--data', action='append', default=[], metavar='KIND=NAME',
+                        help="read this store snapshot of a data kind (harvested, trajectories) for every task, as "
+                             "lab.train --data (lab.collect.with_data)")
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--state-route', default=None, metavar='ROUTE',
                         help="every family on this route's states alone (lab.collect.route_only), as lab training's")
@@ -89,7 +92,7 @@ def main(argv=None) -> Path:
         raise SystemExit("--actor student needs --student CKPT")
     out = Path(args.out)
     families = parse_families(args.families, args.parallel, state_route=args.state_route, curriculum=False,
-                              states_dir=args.states_dir)
+                              states_dir=args.states_dir, data=data_options(args.data))
     keys = [f.key for f in families]
     root = registry.models_root(args.models_dir)
     overrides = dict(t.split('=', 1) for t in args.teacher)
