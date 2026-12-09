@@ -546,6 +546,67 @@ def test_a_c_write_to_the_ram_mirror_lands_on_ram(tmp_path):
     assert lines[1].endswith("after the return: RAM $0005 is $42 in C, $00 in the game"), lines[1]
 
 
+def one_routine_harness(tmp_path, body):
+    """A built harness whose one target, RoomFlags_MarkVisited (fixed bank), has the C `body`."""
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n' + body + "}\n")
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    return prove, labels, out
+
+
+def test_a_c_read_through_the_ram_mirror_sees_its_own_stores(tmp_path):
+    """Dec 8 (the sweep's transfer-buf-dispatch.c): Transfer_WriteRecord wrote records on past $07FF and read at
+    $0800 the pointer [00] it had just moved; the C read the mirror as the case began ($00), the game $CC. The
+    mirrors follow the C's stores at every harness call. Hand-made: a C RoomFlags_MarkVisited stores $42 at $0005,
+    writes the PPU address, then writes $0805 (the mirror) to $2007; the game writes $42."""
+    require_rom()
+    prove, _, out = one_routine_harness(tmp_path, "    MEM[0x0005] = 0x42;\n    hw_write(0x2006, 0x00);\n"
+                                                  "    hw_write(0x2007, MEM[0x0805]);\n")
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([3]) + struct.pack("<H", 0x2006) + bytes([0x00]) + bytes([3]) + struct.pack("<H", 0x2007) + b"\x42"
+    rec += bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([(0x0005, 0x42)])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+
+
+def test_an_entry_that_changes_bank_1_code_in_ram_is_outside_unless_played(tmp_path):
+    """Dec 8 (the sweep's boomerang-arrow-food.c): Arrow_Draw with ObjDir 0 read a frame table $FF past its start,
+    onto Anim_WriteMirroredSpritePair's STA $03 operand in RAM; the sweep changed that byte and the game ran STA $01.
+    An entry whose bank-1 code in RAM differs from the ROM runs other code: outside if swept or forced, a failure if
+    played. Hand-made: an empty C RoomFlags_MarkVisited, entries that change the first code byte or keep it."""
+    require_rom()
+    prove, labels, out = one_routine_harness(tmp_path, "")
+    ranges, rom = prove.ram_code(labels)
+    addr = ranges[0][0]
+    assert addr == 0x6C90
+    value = prove.prg_image()[addr + rom]
+    regs = bytes([0, 0, 0, 0x04])
+
+    def case(tier, byte):
+        rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
+        rec += diff_record([(addr, byte)]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, value ^ 0xFF)
+                     + case(2, value ^ 0xFF) + case(0, value ^ 0xFF) + case(1, value))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
+    assert lines[0].endswith(f"$6C90, bank 1's code in RAM, is ${value ^ 0xFF:02X}, not the ROM's ${value:02X}")
+
+
 def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):
     """Dec 8 (AsmC1, underworld-person-update.c): Link_EndMoveAndDraw_ReturnToBank1 (fixed bank) ends `LDA #$01 /
     JMP Mmc1_SwitchBank`, which the C leaves out; its bank-1 caller then read Person_TextAddrs with the bank its

@@ -34,6 +34,10 @@ const char *target_name(int target);
 /* Runs a target with the entry registers (in = A X Y P). Without an X output, X must come back unchanged
  * unless the prototype says "clobbers X" (x_clobbered). */
 void run_target(int target, const u8 in[4], Outcome *o);
+/* [first, last] of the runs of bank 1's code in RAM, and the PRG offset minus an address there (targets.c). */
+extern const u16 ram_code[][2];
+extern const int ram_code_count;
+extern const int ram_code_rom;
 /* Whether a case's entry (MEM and the registers in = A X Y P) is inside the routine's declared domain (its
  * preconditions; accepted.tsv rows of kind `domain`). A swept or forced case outside it is skipped; a played
  * one fails (the domain is wrong). */

@@ -318,6 +318,9 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     tg.append("static const char *const names[] = {" + ", ".join(f'"{n}"' for n in targets) + "};")
     tg.append("const char *target_name(int t) { return names[t]; }")
     tg.append("void run_target(int t, const u8 in[4], Outcome *o) { run[t](in, o); }\n")
+    ranges, rom = ram_code(labels)
+    tg.append(f"const u16 ram_code[][2] = {{{', '.join(f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in ranges)}}};")
+    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};\n")
     (out / "targets.c").write_text("\n".join(tg))
     dom = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
            "#define in_y in[2]", "int in_domain(int t, const u8 in[4])", "{", "    (void)in;", "    switch (t) {"]
@@ -329,6 +332,30 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     (out / "domains.c").write_text("\n".join(dom))
     (out / "prg.bin").write_bytes(prg_image())
     write_wraps(out, labels, translated, domains)
+
+
+def ram_code(labels):
+    """([(first, last)] of the bytes of bank 1's code in RAM, $6C90-$7EFF, that protos.py's analysis decodes as
+    instructions; the PRG offset minus the address of a byte there). The game runs those bytes, the C never
+    reads them: a sweep that changes one changes the game's code (Arrow_Draw read a frame table $FF past its
+    start, onto Anim_WriteMirroredSpritePair's STA $03 operand)."""
+    prog, _ = analysis()
+    code = set()
+    for r in prog.routines.values():
+        if r.space == "R":
+            for k, n in r.nodes.items():
+                if len(k) == 2 and k[0] == "R" and n.kind != "opaque":
+                    code.update(range(k[1], k[1] + oplen(prog.rom.byte("R", k[1]))))
+    ranges = []
+    for a in sorted(code):
+        if ranges and ranges[-1][1] + 1 == a:
+            ranges[-1][1] = a
+        else:
+            ranges.append([a, a])
+    rom = {r[3] - r[2] for r in labels.rows if r[1] == 1 and r[2] < 0x8000}
+    if len(rom) != 1:
+        sys.exit(f"bank 1's RAM code is not one copy of its ROM: offsets {sorted(rom)}")
+    return ranges, rom.pop()
 
 
 def write_wraps(out, labels, translated, domains=()):

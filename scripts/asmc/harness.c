@@ -73,18 +73,31 @@ static void map_mem(int bank)
     memcpy(MEM + 0x8000, prg + mem_bank * 0x4000, 0x4000);
 }
 
-static u8 mirrors[0x1800];    /* $0800-$1FFF as map_bank last laid them out */
+static u8 mirrors[0x1800];    /* $0800-$1FFF as last laid out (the case start sets it) */
+
+/* RAM's mirrors at $0800-$1FFF as the console has them after the C's own stores: a store there lands on
+ * $0000-$07FF (save-ram-clear-ram.c's mutant ClearLastPage $07 -> $08 cleared $0800-$08FE, which is $0000-$00FE),
+ * and a store to $0000-$07FF shows in them (Transfer_WriteRecord wrote records on past $07FF and read there the
+ * pointer it had just moved). Run in every harness function the C calls: a read through a mirror is stale only
+ * in the statement that stored the byte. */
+static void sync_mirrors(void)
+{
+    for (int m = 0x0800; m < 0x2000; m++)
+        if (MEM[m] != mirrors[m - 0x0800])
+            MEM[m & 0x07FF] = MEM[m];
+    for (int m = 0x0800; m < 0x2000; m += 0x0800)
+        memcpy(MEM + m, MEM, 0x0800);
+    memcpy(mirrors, MEM + 0x0800, sizeof mirrors);
+}
 
 /* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
- * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (code that walks past $07FF, as a
- * transfer through a bad pointer does, reads the mirror; what the C writes there is folded back by compare). */
+ * at $8000-$BFFF, and RAM's mirrors (code that walks past $07FF, as a transfer through a bad pointer does, reads
+ * the mirror). */
 static void map_bank(int bank)
 {
     map_mem(bank);
     memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
-    for (int m = 0x0800; m < 0x2000; m += 0x0800)
-        memcpy(MEM + m, MEM, 0x0800);
-    memcpy(mirrors, MEM + 0x0800, sizeof mirrors);
+    sync_mirrors();
 }
 
 /* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
@@ -96,6 +109,7 @@ static void map_bank(int bank)
  * failure for a played one. */
 int bank_enter(const char *name, int bank)
 {
+    sync_mirrors();
     int there = mem_bank == (bank & 7);
     for (int i = cur; ev[i].kind == EV_ABSORB; i++)
         there |= (ev[i].bank & 7) == (bank & 7);
@@ -111,6 +125,7 @@ int bank_enter(const char *name, int bank)
 
 void bank_leave(int bank)
 {
+    sync_mirrors();
     if (bank != mem_bank)
         map_mem(bank);
 }
@@ -119,6 +134,7 @@ void bank_leave(int bank)
  * outside is outside its own domain too; a played one fails (the callee's domain, or the C, is wrong). */
 void callee_domain(const char *name, int ok)
 {
+    sync_mirrors();
     if (ok)
         return;
     case_outside = case_tier != 0;
@@ -133,13 +149,32 @@ static void apply(u8 *mem, const Event *e)
     }
 }
 
+/* Bank 1's code in RAM (ram_code, prove.py): the game runs those bytes and the C never reads them, so an entry
+ * that changes one (a sweep of a byte a routine reads as a table entry $FF past its start: Arrow_Draw's frame
+ * table onto Anim_WriteMirroredSpritePair's STA $03 operand) runs other code than the asm. Outside the domain for
+ * a swept or forced case, a failure for a played one. */
+static void check_ram_code(const Event *entry)
+{
+    static u8 is_code[0x2000];
+    static int built;
+    if (!built) {
+        for (int r = 0; r < ram_code_count; r++)
+            memset(is_code + ram_code[r][0] - 0x6000, 1, ram_code[r][1] - ram_code[r][0] + 1);
+        built = 1;
+    }
+    for (u32 i = 0; i < entry->ndiff; i++) {
+        const u8 *d = entry->diff + 3 * i;
+        u16 addr = d[0] | d[1] << 8;
+        if (addr >= 0x6000 && addr < 0x8000 && is_code[addr - 0x6000] && d[2] != prg[addr + ram_code_rom]) {
+            case_outside = case_tier != 0;
+            fail("$%04X, bank 1's code in RAM, is $%02X, not the ROM's $%02X", addr, d[2], prg[addr + ram_code_rom]);
+        }
+    }
+}
+
 static void compare(const char *when)
 {
-    /* A C write to $0800-$1FFF lands on $0000-$07FF, as on the console (save-ram-clear-ram.c's mutant
-     * ClearLastPage $07 -> $08 clears $0800-$08FE, which is $0000-$00FE). */
-    for (int m = 0x0800; m < 0x2000; m++)
-        if (MEM[m] != mirrors[m - 0x0800])
-            MEM[m & 0x07FF] = MEM[m];
+    sync_mirrors();
     for (int a = 0; a < 0x8000; a++) {
         if (a >= 0x0800 && a < 0x6000) { a = 0x5FFF; continue; }
         if (a >= 0x0100 + stack_lo && a < 0x0200) continue;
@@ -274,6 +309,7 @@ void ext_call(const char *name, u16 pc, int bank, const int in[R_COUNT], int x_o
 
 void hw_write(u16 reg, u8 value)
 {
+    sync_mirrors();
     skip_quiet();
     Event *e = &ev[cur];
     if (e->kind != EV_HWW || e->addr != reg || e->val != value)
@@ -284,6 +320,7 @@ void hw_write(u16 reg, u8 value)
 
 u8 hw_read(u16 reg)
 {
+    sync_mirrors();
     skip_quiet();
     Event *e = &ev[cur];
     if (e->kind != EV_HWR || e->addr != reg)
@@ -383,6 +420,7 @@ int main(int argc, char **argv)
         Regs in;
         rdregs(&p, &in, 1);
         memset(MEM, 0, sizeof MEM);
+        memset(mirrors, 0, sizeof mirrors);
         memcpy(MEM, bases[base], 0x800);
         memcpy(MEM + 0x6000, bases[base] + 0x800, 0x2000);
         Event entry;
@@ -440,6 +478,7 @@ int main(int argc, char **argv)
             memset(&o, 0, sizeof o);
             if (!in_domain(target, regs_in))
                 fail("a played call outside the declared domain");
+            check_ram_code(&entry);
             run_target(target, regs_in, &o);
             skip_quiet();
             Event *e = &ev[cur];
