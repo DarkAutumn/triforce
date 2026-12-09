@@ -910,9 +910,10 @@ impl<N: Nes> Session<N> {
             Some(Warp::Dock { level, unaided: true }) => unaided_dock_mask(&mut mask, state, level, self.clips_effective()),
             Some(Warp::Whirlwind { .. }) | None => {}
         }
-        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; only
-        // where the mask would offer SWORD W itself (a cursed or unready sword is no opening).
-        if self.ganon_opening && !shoved && crate::objectives::ganon_opening(state) && mask.is_allowed(&OPENING) {
+        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; not
+        // with the sword cursed (a Bubble's: the swing would be no stab). The base mask may not offer SWORD at control
+        // (the swing is not ready on the fight's first frames); the walk gives it the time.
+        if self.ganon_opening && !shoved && !state.is_sword_blocked() && crate::objectives::ganon_opening(state) {
             mask = ActionMask::default();
             mask.allow(ActionKind::Sword, Some(Direction::W));
         }
