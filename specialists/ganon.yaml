@@ -15,6 +15,9 @@ curriculum:                              # trajectories/ganon, once explored
 one_room: true
 max_steps: 900
 warm_start: boss-gohma                     # round 29: a first training starts from boss-gohma's promoted run (the arrow's rule, a boss fought by sword and one arrow)
+# GanonScout (2.0.4.0): while a hit shows him the target is now the corner camp under the spot he jumps to
+# (zelda::objectives::ganon_camp_tiles), not both spots as the notes say; the notes stay as they were (the bare task is
+# hashed whole: tests/test_inputs.py).
 notes: >-
   Ganon and Zelda (Dungeon 9's 0x42 and 0x32, round 29, route `d9`; docs/routes/d9.md "as built",
   d9-fights-walks.md §4-5). 0x42 from its S shutter: Link is halted 272 frames by the scene, both doors shut. Ganon

@@ -1,0 +1,11 @@
+# GanonScout (Dec 8; backlog "Ganon 9x42: the opening walk-stab, then only the sword and the silver arrow" and
+# "Ganon's hidden position and heading reach the network"): the shared task of the two scouting teachers of 9x42,
+# MASK and OPEN, which extend it with their one switch line (`obs.ganon_masked`). A scouting experiment; MASK went
+# into 2.0.4.0 (the owner, Dec 9), so the generation's file this extends now holds `ganon_masked: true` and OPEN's line
+# turns it off. ganon@d3first's own task as 2.0.3.0's teacher trained it; every fix of the scout is in the code and the
+# route data, the same in both arms: BOOMERANG never offered in 9x42 (trained under game.yaml `no_boomerang`, since
+# replaced by the efficacy mask's table, zelda::efficacy), the opening walk-stab played by the engine (routes.yaml
+# `macros: {ganon_opening: true}`), and the corner camp under the spot he jumps to as the target while a hit shows
+# him (zelda::objectives::ganon_tiles). The reward's shaping reads his true position in both arms (look-ahead in
+# training only).
+extends: ../../d3first/ganon.yaml

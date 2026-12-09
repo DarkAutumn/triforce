@@ -108,7 +108,22 @@ still through ObjTimer 16-2, then (1.625, −0.25), its real track 26 px right a
 fight" pin was 2.0.3.0's rule, and reading fireballs right is this item's point). `tests/test_obs_schema12.py`'s
 schema 11 pin of 9:0x42 now leaves the fireball slots' `entity_contact` and `entity_threat` rows out of the hash on
 both sides (the fixture re-recorded on the schema 11 code with that mask); every other column of his room is still
-pinned bit for bit. GanonScout's ruling on hiding his position while he is invisible may change the pin again.
+pinned bit for bit until GanonScout's ruling: MASK went in (the owner, Dec 9), so the pin is now 2.0.4.0's own
+(`tests/fixtures/ganon_schema13.json`, recorded on this code with the generation's task: `ganon_masked` on, the
+opening macro, the efficacy mask), every observation hashed whole.
+
+**Ganon hidden while invisible** (`obs.ganon_masked`, `specialists/d3first/ganon.yaml`; GanonScout, the owner's ruling
+Dec 9). While Ganon is invisible his row reads as any object that hides its heading (`hides` in
+`crates/env/src/observation.rs`): no facing, velocity, touch or threat forecast from RAM, shown where he was last
+drawn. His target is the spot the watch's predictor names (`zelda::watch::GanonMemory`: his last place drawn, his
+turn rule, his fireballs and the jump spot's parity; `env::objective::observed`), which matched RAM to the pixel over
+46 of 2.0.3.0's real fights and 300 of the MASK teacher's; the executor's enemy-near interrupt leaves invisible Ganon
+out (`zelda::Session::set_ganon_masked`, `zelda::object_rules::ganon_unseen`: an interrupt would tell where he is).
+No column is added or removed; the switch is off everywhere but the generation's ganon task, and every d3first chain
+reads it from that task for whatever network plays Ganon (`env::config::CHAIN_FROM_ROUTE_TASK`); a schema 13 network
+trained with it off needs its own config (`--specialist-config`). 2.0.3.0's networks are schema 12 and load on this
+code no more. The reward's shaping still reads his true position (training only). `ganon_masked` with
+`hidden_positions: ram` is refused.
 
 ## 3. A flashing monster cannot touch Link (`entity_contact` `harms`)
 

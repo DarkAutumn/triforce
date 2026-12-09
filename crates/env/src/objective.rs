@@ -2,10 +2,11 @@
 //! PBRS (or the `target` observation) on, the wavefront to its targets.
 
 use crate::config::{RewardConfig, SpecialistConfig};
+use std::borrow::Cow;
 use std::sync::Arc;
 use zelda::enums::{Direction, Tile, item};
 use zelda::game::GameView;
-use zelda::objectives::{GameCompletion, Objective, ObjectiveKind, Role};
+use zelda::objectives::{GameCompletion, GanonPhase, Objective, ObjectiveKind, Role};
 use zelda::room::{Target, Wavefront};
 
 /// A state's objective and PBRS wavefront.
@@ -233,6 +234,37 @@ pub fn attach_objective(
     Attached {
         objective,
         wavefront,
+    }
+}
+
+/// The objective the observation is given for `objective` (GanonScout, Dec 8, the MASK arm's `obs.ganon_masked`):
+/// while Ganon is hidden, his targets where the watch's memory has him (`zelda::objectives::mask_hidden_ganon`); else
+/// `objective` itself. The reward and every other reader keep `objective`, his true position (look-ahead in training
+/// only, the same in both arms).
+pub fn observed_objective<'a>(objective: &'a Objective, state: &GameView, masked: bool) -> Cow<'a, Objective> {
+    if !masked || !matches!(zelda::objectives::ganon(state), Some((_, GanonPhase::Hidden))) {
+        return Cow::Borrowed(objective);
+    }
+    let mut objective = objective.clone();
+    zelda::objectives::mask_hidden_ganon(&mut objective, state);
+    Cow::Owned(objective)
+}
+
+/// [`observed_objective`] of an env's attached objective, its wavefront (if it has one) led to the moved targets: the
+/// attached one itself when the targets did not move (the watch has him where RAM does: nearly always).
+pub fn observed<'a>(attached: &'a Attached, state: &GameView, masked: bool) -> Cow<'a, Attached> {
+    match observed_objective(&attached.objective, state, masked) {
+        Cow::Borrowed(_) => Cow::Borrowed(attached),
+        Cow::Owned(objective) => {
+            let wavefront = attached.wavefront.as_ref().map(|wavefront| {
+                if objective.pbrs_targets == attached.objective.pbrs_targets {
+                    return wavefront.clone();
+                }
+                let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
+                Arc::new(wavefront_to(state, &objective, &targets))
+            });
+            Cow::Owned(Attached { objective, wavefront })
+        }
     }
 }
 

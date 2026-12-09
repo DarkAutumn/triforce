@@ -537,6 +537,15 @@ pub struct ObsConfig {
     /// today's networks were trained.
     #[serde(default, deserialize_with = "de_bool")]
     pub chase: bool,
+    /// Ganon while invisible shows nothing of his RAM position or heading (GanonScout, Dec 8, the MASK arm;
+    /// docs/experiments/backlog.md "Ganon's hidden position and heading reach the network", items 1 and 2, and the
+    /// executor's `enemy-near`): the fight's targets are where the watch's memory of him has him
+    /// (`zelda::objectives::mask_hidden_ganon`), his row shows no facing, RAM velocity or touch forecast (as every
+    /// other hidden-position type's, `zelda::object_rules::hides_heading`), and a MOVE or WAIT does not end
+    /// `enemy-near` for him. The reward's shaping keeps his true position (look-ahead in training only). Default off:
+    /// as 2.0.3.0, and not written then (every task without the switch reads as before it existed).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "std::ops::Not::not")]
+    pub ganon_masked: bool,
 }
 
 impl Default for ObsConfig {
@@ -547,6 +556,7 @@ impl Default for ObsConfig {
             hidden_positions: HiddenPositions::LastSeen,
             threat: false,
             chase: false,
+            ganon_masked: false,
         }
     }
 }
@@ -1716,6 +1726,12 @@ impl SpecialistConfig {
                 "a specialist needs at least one success kind".into(),
             ));
         }
+        if self.obs.ganon_masked && self.obs.hidden_positions == HiddenPositions::Ram {
+            return Err(fail(
+                "obs",
+                "ganon_masked hides Ganon's RAM position, but hidden_positions: ram shows it in his row".into(),
+            ));
+        }
         self.success = self
             .success
             .iter()
@@ -2137,8 +2153,11 @@ pub fn room_key(location: MapLocation) -> String {
 
 /// The keys of a route's task (`specialists/<route>/<family>.yaml`) a chain of that route takes over the family's
 /// own task in **every** slot ([`GameData::chain_specialist`]; round 40, the fresh generation): only the observation
-/// switches. Today's networks read neither generation block, so they see what they always saw; every rule of play
-/// stays the family's own task's, as today's teams are chained.
+/// switches. Older networks read neither generation block, so those switches leave them as they were; every rule of
+/// play stays the family's own task's, as today's teams are chained. One switch changes columns every network reads:
+/// `ganon_masked` (2.0.4.0, `specialists/d3first/ganon.yaml`), so on a d3first chain any network in Ganon's slot sees
+/// invisible Ganon masked; one trained with it off (no schema 12 network loads on schema 13's code: none today) needs
+/// its own config (`--specialist-config`) to be chained as it trained.
 pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
 
 /// The keys a chain takes from the route's task in a slot whose network was **trained on it** (round 40: a network

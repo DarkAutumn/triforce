@@ -126,8 +126,9 @@ fn digdogger_takes_a_bomb_from_the_arrival() {
     }
 }
 
-/// Ganon's room offers neither BOMB nor BOOMERANG, Link holding both: the table masks both (`efficacy`), whether or not
-/// the room also carries game.yaml's `no_boomerang` (GanonScout's branch adds it; the two agree).
+/// Ganon's room offers neither BOMB nor BOOMERANG, Link holding both: the table masks both (`efficacy`), the one rule
+/// that keeps the boomerang out of 9x42 (the owner, Dec 8: "The only things link should use in that room is the sword
+/// and the silver arrow"; GanonScout's own `no_boomerang` tag went for it, Dec 9).
 #[test]
 fn ganon_takes_neither_bomb_nor_boomerang() {
     let Some(nes) = open_core() else { return };
@@ -147,7 +148,9 @@ fn ganon_takes_neither_bomb_nor_boomerang() {
             assert!(efficacy(&c, ActionKind::Boomerang), "{}", what(&c));
             assert!(!zelda::efficacy::bomb_offered(c.session().game_map(), &s, false), "{}", what(&c));
         }
-        act(&mut c, state, Action::parse("WAIT 4").unwrap());
+        // At control the route's opening macro offers SWORD W alone (GanonScout, `zelda::objectives::ganon_opening`).
+        let action = offered(&c, "WAIT 4").or_else(|| offered(&c, "SWORD W")).expect("WAIT or the opening's stab");
+        act(&mut c, state, action);
     }
     assert!(seen, "Ganon in the room");
     release(c);

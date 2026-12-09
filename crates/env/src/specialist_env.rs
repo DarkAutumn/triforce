@@ -26,7 +26,7 @@ use crate::end_conditions::{
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
-use crate::objective::{Attached, attach, needs_wavefront, pulled, wall_is_next};
+use crate::objective::{Attached, attach, needs_wavefront, observed, pulled, wall_is_next};
 use crate::observation::{Observation, ObservationBuilder};
 use crate::rewards::{Outcome, SUCCESS, Scored, score_step};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -547,7 +547,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
                 .with_threat(config.obs.threat)
-                .with_chase(config.obs.chase),
+                .with_chase(config.obs.chase)
+                .with_ganon_masked(config.obs.ganon_masked),
             specialist: Arc::from(config.name.as_str()),
             config,
             data,
@@ -1149,6 +1150,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_recorder_facings(facings);
         let warp = self.objectives.as_ref().and_then(|gc| gc.warp(self.session.state()));
         self.session.set_warp(warp);
+        // GanonScout (Dec 8): the opening walk-stab of the route's `macros:`, and `obs.ganon_masked` for the executor's
+        // `enemy-near`.
+        self.session.set_ganon_opening(self.objectives.as_ref().is_some_and(|gc| gc.ganon_opening()));
+        self.session.set_ganon_masked(self.config.obs.ganon_masked);
         // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
         let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
         self.session.set_arrow_facings(arrows);
@@ -1248,12 +1253,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.reward_total = 0.0;
         self.episode_rewards.clear();
         self.done = false;
-        let obs = self.builder.reset(
-            state,
-            &attached.objective,
-            attached.wavefront.as_deref(),
-            self.session.mask(),
-        );
+        let seen = observed(&attached, state, self.config.obs.ganon_masked);
+        let obs = self.builder.reset(state, &seen.objective, seen.wavefront.as_deref(), self.session.mask());
         // The observation's memory goes with the watch into whatever state is saved from here (E1).
         self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(attached);
@@ -1608,13 +1609,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             t.episode_rewards = self.episode_rewards.clone();
         }
 
-        let obs = self.builder.build(
-            &change,
-            &state,
-            &curr.objective,
-            curr.wavefront.as_deref(),
-            self.session.mask(),
-        );
+        let seen = observed(&curr, &state, self.config.obs.ganon_masked);
+        let obs =
+            self.builder.build(&change, &state, &seen.objective, seen.wavefront.as_deref(), self.session.mask());
         self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(curr);
         let mut info = self.info(&state);

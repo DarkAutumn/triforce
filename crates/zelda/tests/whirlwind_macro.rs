@@ -31,7 +31,7 @@ const LANDED: &str = "macros:\n  d3first:\n    whirlwinds: [{level: 0, room: '0x
                       unaided_docks: false\n";
 const OFF: &str = "macros:\n  d3first:\n    whirlwinds: []\n    unaided_docks: false\n";
 const ON: &str = "macros:\n  d3first:\n    whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x22'}]\n    \
-                  unaided_docks: true\n";
+                  unaided_docks: true\n    ganon_opening: true\n";
 
 /// The map with `d3first`'s macros entry replaced by `entry`. Round 40 (r40-route, the fresh generation's line of
 /// work): routes.yaml carries the fresh generation's entry (`ON`: the docks unaided too), not 2.0.0.14's `LANDED`.
@@ -168,6 +168,7 @@ fn the_macros_are_a_route_switch_whirlwinds_on_as_landed() {
     let landed = GameMap::builtin();
     assert_eq!(landed.macros[ROUTE].whirlwinds, [ow(0x0b), ow(0x22)].into_iter().collect());
     assert!(landed.macros[ROUTE].unaided_docks, "r40-route: the fresh generation's docks are unaided");
+    assert!(landed.macros[ROUTE].ganon_opening, "GanonScout: the opening walk-stab is the engine's");
     assert!(!landed.macros.contains_key("d2first"));
     assert_eq!(map_with(OFF).macros[ROUTE], Macros::default());
     let on = map_on();

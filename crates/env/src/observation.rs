@@ -956,9 +956,9 @@ fn entry_side_from_position(level: u8, x: i32, y: i32) -> Option<Direction> {
 /// with both stopped at walls (Link where his lower half meets a tile he cannot cross; a walking monster likewise;
 /// shots and fliers never). A slot that does not harm reads 0 and 2 (no contact, far); an empty slot all 0.
 /// Schema 12: an object that hides its heading and is not drawn (`visible` 0 of a Red Wizzrobe, a Leever, the Zora:
-/// `zelda::object_rules::hides_heading`; not Ganon) has velocity 0 and does not harm (it is not tested against Link
-/// while not drawn), so its `entity_contact` row is 0, 0, 0 and then 0 and 2; `entity_rel` is geometry from where the
-/// observation shows it.
+/// `zelda::object_rules::hides_heading`; Ganon too under `obs.ganon_masked`, `ganon_masked`) has velocity 0 and does
+/// not harm (it is not tested against Link while not drawn; Ganon's touch is, but from no place a player sees), so its
+/// `entity_contact` row is 0, 0, 0 and then 0 and 2; `entity_rel` is geometry from where the observation shows it.
 /// The clock (2.0.3.0, the owner, Dec 4; `InvClock` `$66C` held, `~/zelda/2.0.3.0-clocks.md` §1A): nothing harms on
 /// touch and a monster the clock stops has velocity 0 (`zelda::contact::frozen`: not a shot in flight, nor Gohma,
 /// Manhandla, Gleeok, Patra, Ganon or a blade trap, which move on), so every row reads standing and harmless: 0 and 2.
@@ -972,6 +972,7 @@ pub fn danger_blocks(
     ram: &[u8],
     grid: &Grid,
     feats: &[[f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS],
+    ganon_masked: bool,
 ) -> (
     [[f32; ENTITY_REL_SIZE]; NUM_ENTITY_SLOTS],
     [[f32; ENTITY_CONTACT_SIZE]; NUM_ENTITY_SLOTS],
@@ -980,7 +981,7 @@ pub fn danger_blocks(
     let mut con = [[0f32; ENTITY_CONTACT_SIZE]; NUM_ENTITY_SLOTS];
     let link_travel = link_travel(ram, grid);
     for i in 0..NUM_ENTITY_SLOTS {
-        let Some(m) = EntityMotion::new(ram, grid, &feats[i], i) else {
+        let Some(m) = EntityMotion::new(ram, grid, &feats[i], i, ganon_masked) else {
             continue;
         };
         let (dx, dy) = (m.dx, m.dy);
@@ -1044,13 +1045,20 @@ struct EntityMotion {
     orbit: Option<[(f32, f32); ORBIT_FRAMES + 1]>,
 }
 
+/// An object of `obj_type` hides its heading while it is not drawn: `zelda::object_rules::hides_heading`, and Ganon
+/// under `obs.ganon_masked` (GanonScout, Dec 8: the MASK arm).
+fn hides(obj_type: u8, ganon_masked: bool) -> bool {
+    hides_heading(obj_type) || (ganon_masked && obj_type == enemy::GANON)
+}
+
 impl EntityMotion {
-    /// Observation slot `i` (RAM slot `i + 1`), None when empty.
+    /// Observation slot `i` (RAM slot `i + 1`), None when empty; `ganon_masked`: `obs.ganon_masked` ([`hides`]).
     fn new(
         ram: &[u8],
         grid: &Grid,
         f: &[f32; ENTITY_FEATURE_SIZE],
         i: usize,
+        ganon_masked: bool,
     ) -> Option<EntityMotion> {
         if f[e::PRESENCE] <= 0.0 {
             return None;
@@ -1063,12 +1071,13 @@ impl EntityMotion {
         let y = (f[e::Y] * 176.0).round_ties_even() + 64.0;
         let dx = x + if backed { contact::middle_x(attr) } else { 8.0 } - (lx + 8.0);
         let dy = y + 8.0 - (ly + 8.0);
-        // Schema 12: an object that hides its heading (`zelda::object_rules::hides_heading`: not Ganon) and is not
-        // drawn has no velocity a player sees and, in the game, no touch: its update returns before the test
-        // (asm:Wizzrobe_Red_State0Hidden, asm:Burrower_AnimateDrawAndCheckCollisions in state 0, asm:Zora_Update
-        // under the clock). Its row reads as any slot that does not harm: no contact, far. The position it is shown at
-        // (where it was last drawn) is no place it can touch from.
-        let unseen = backed && f[e::VISIBLE] == 0.0 && hides_heading(obj_type);
+        // Schema 12: an object that hides its heading (`zelda::object_rules::hides_heading`; Ganon only under
+        // `obs.ganon_masked`) and is not drawn has no velocity a player sees and, in the game, no touch: its update
+        // returns before the test (asm:Wizzrobe_Red_State0Hidden, asm:Burrower_AnimateDrawAndCheckCollisions in state
+        // 0, asm:Zora_Update under the clock; invisible Ganon's touch is tested, from a place no player sees). Its row
+        // reads as any slot that does not harm: no contact, far. The position it is shown at (where it was last drawn)
+        // is no place it can touch from.
+        let unseen = backed && f[e::VISIBLE] == 0.0 && hides(obj_type, ganon_masked);
         // Schema 13: a Patra child moves on its orbit (its ObjDir `$80` reads as standing to `contact::velocity`).
         let orbit = slot.filter(|_| backed && !unseen).and_then(|s| threat::orbit_path(ram, s)).map(|path| {
             let (ox, oy) = (ram[OBJ_X + i + 1] as f32, ram[OBJ_Y + i + 1] as f32);
@@ -1179,13 +1188,14 @@ pub fn threat_block(
     carriers: &[bool; NUM_ENTITY_SLOTS],
     watch: &Watch,
     params: ThreatParams,
+    ganon_masked: bool,
 ) -> [[f32; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS] {
     let mut out = [[0f32; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS];
     let link_travel = link_travel(ram, grid);
     let h = params.horizon;
     let from = if params.invincibility { ram[threat::OBJ_INVINCIBILITY_TIMER] as usize } else { 0 };
     for i in 0..NUM_ENTITY_SLOTS {
-        let Some(m) = EntityMotion::new(ram, grid, &feats[i], i) else {
+        let Some(m) = EntityMotion::new(ram, grid, &feats[i], i, ganon_masked) else {
             continue;
         };
         let c = &mut out[i];
@@ -1407,6 +1417,9 @@ pub struct ObservationBuilder {
     pub threat: bool,
     /// Fill the `chase` and `entity_chase` blocks (`obs.chase`; zeros otherwise).
     pub chase: bool,
+    /// Ganon while invisible shows no facing, RAM velocity or touch forecast (`obs.ganon_masked`; the env hands the
+    /// builder the objective as a player can know it, `crate::objective::observed`).
+    pub ganon_masked: bool,
     prev_room: Option<(u8, bool, u8)>,
     prev_types: [i64; NUM_ENTITY_SLOTS],
     prev_xy: [[f32; 2]; NUM_ENTITY_SLOTS],
@@ -1429,6 +1442,7 @@ impl ObservationBuilder {
             hidden_positions: HiddenPositions::LastSeen,
             threat: false,
             chase: false,
+            ganon_masked: false,
             prev_room: None,
             prev_types: [0; NUM_ENTITY_SLOTS],
             prev_xy: [[0.0; 2]; NUM_ENTITY_SLOTS],
@@ -1453,6 +1467,12 @@ impl ObservationBuilder {
     /// The builder with `obs.chase` = `on`.
     pub fn with_chase(mut self, on: bool) -> ObservationBuilder {
         self.chase = on;
+        self
+    }
+
+    /// The builder with `obs.ganon_masked` = `on`.
+    pub fn with_ganon_masked(mut self, on: bool) -> ObservationBuilder {
+        self.ganon_masked = on;
         self
     }
 
@@ -1552,10 +1572,11 @@ impl ObservationBuilder {
         let (entity_types, entity_features) = self.entities(state, &rs, frames, same_room);
         self.prev_room = Some(key);
         let grid = build_grid(state, &rs);
-        let (entity_rel, entity_contact) = danger_blocks(state.ram(), &grid, &entity_features);
+        let (entity_rel, entity_contact) = danger_blocks(state.ram(), &grid, &entity_features, self.ganon_masked);
         let entity_threat = if self.threat {
             let carriers = bomb_carriers(state, objective, mask);
-            threat_block(state.ram(), &grid, &entity_features, &carriers, state.watch(), ThreatParams::default())
+            let params = ThreatParams::default();
+            threat_block(state.ram(), &grid, &entity_features, &carriers, state.watch(), params, self.ganon_masked)
         } else {
             [[0.0; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS]
         };
@@ -1691,8 +1712,8 @@ impl ObservationBuilder {
             f[e::TOUCH_DAMAGE] = touch_damage_feature(t, ring);
             f[e::IN_LINE] = b(rules.visible > 0.0 && in_line(ram, i + 1));
             // Schema 12: an object that hides its heading (`zelda::object_rules::hides_heading`: a Red Wizzrobe, a
-            // Leever, the Zora; not Ganon) shows no facing while nothing of it is drawn.
-            if rules.visible == 0.0 && hides_heading(t) {
+            // Leever, the Zora; Ganon only under `obs.ganon_masked`) shows no facing while nothing of it is drawn.
+            if rules.visible == 0.0 && hides(t, self.ganon_masked) {
                 f[e::FACING..e::FACING + 4].fill(0.0);
             }
         }
@@ -2490,7 +2511,8 @@ mod tests {
 
     /// Schema 12: an object of a type that hides its heading and is not drawn (a hidden Red Wizzrobe, a Leever under
     /// ground, the Zora before its mound) shows no facing, no RAM velocity and no touch forecast, from where it was
-    /// last drawn; drawn, it shows them. Ganon, invisible, keeps all of his (the owner, Dec 3).
+    /// last drawn; drawn, it shows them. Ganon, invisible, keeps all of his with `obs.ganon_masked` off (the owner, Dec
+    /// 3; 2.0.3.0's tasks and every family but 2.0.4.0's d3first ganon).
     #[test]
     fn an_object_not_drawn_has_no_heading_and_ganon_keeps_his() {
         const OBJ_QSPEED: usize = 0x3BC;

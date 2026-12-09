@@ -64,8 +64,8 @@ pub const HIDDEN_POSITION_TYPES: [u8; 5] =
 
 /// Whether an object of `obj_type` hides its heading with its position while it is not drawn (schema 12): its facing,
 /// its RAM velocity and every forecast built on them read as nothing. Every [`HIDDEN_POSITION_TYPES`] type but Ganon,
-/// whose fight keeps what it had (the owner, Dec 3: "it's a big problem but that fight is going to be so annoying
-/// without it"; docs/experiments/backlog.md "Ganon's hidden position and heading reach the network").
+/// whose fight kept what it had in 2.0.3.0 (the owner, Dec 3); a task hides his too with `obs.ganon_masked`
+/// (`env::observation`'s `hides`; 2.0.4.0's d3first task, GanonScout).
 pub fn hides_heading(obj_type: u8) -> bool {
     obj_type != enemy::GANON && HIDDEN_POSITION_TYPES.contains(&obj_type)
 }
@@ -104,6 +104,17 @@ pub fn unseen(ram: &[u8], slot: usize) -> bool {
         enemy::BLUE_LEEVER | enemy::RED_LEEVER | enemy::ZORA => !burrower_drawn(ram, slot, clock),
         _ => false,
     }
+}
+
+/// The object in NES slot `slot` is Ganon and the game does not draw him on the frame that left `ram`: his fight, blue
+/// (ObjState 0), his timer 0 (no sword hit showing him) and not dying (asm:Ganon_ScenePhase2_Fight,
+/// asm:Ganon_MoveAndShoot). The executor's `enemy-near` leaves him out so under `obs.ganon_masked` (GanonScout, Dec 8).
+pub fn ganon_unseen(ram: &[u8], slot: usize) -> bool {
+    ram[OBJ_TYPE + slot] == enemy::GANON
+        && ram[GANON_SCENE_PHASE] >= 2
+        && ram[OBJ_STATE + slot] == 0
+        && ram[OBJ_TIMER + slot] == 0
+        && ram[GANON_DYING_COUNT + slot] == 0
 }
 
 /// The schema 5 rules of an object (env::observation, frozen): `hurts_on_touch`, and `killable` ∧ `active` ∧

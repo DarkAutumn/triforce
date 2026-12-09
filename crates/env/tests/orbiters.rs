@@ -421,7 +421,7 @@ fn the_observation_moves_each_child_on_its_orbit() {
                 f[col("x")] = f32::from(now[OBJ_X + s]) / 255.0;
                 f[col("y")] = (f32::from(now[OBJ_Y + s]) - 64.0) / 176.0;
             }
-            let (_, con) = danger_blocks(&now[..], &open, &feats);
+            let (_, con) = danger_blocks(&now[..], &open, &feats, false);
             for s in orbiting {
                 let angle = |r: &Ram| (r[OBJ_ANGLE_WHOLE + s], r[OBJ_ANGLE_FRAC + s]);
                 if after[OBJ_TYPE + s] != now[OBJ_TYPE + s] || after[ROOM] != now[ROOM] || angle(after) == angle(now) {
@@ -464,7 +464,7 @@ fn the_touch_forecast_follows_the_orbit() {
                 f[col("x")] = f32::from(now[OBJ_X + s]) / 255.0;
                 f[col("y")] = (f32::from(now[OBJ_Y + s]) - 64.0) / 176.0;
             }
-            let (_, con) = danger_blocks(&now[..], &open, &feats);
+            let (_, con) = danger_blocks(&now[..], &open, &feats, false);
             let (lx, ly) = (f32::from(now[OBJ_X]) + 8.0, f32::from(now[OBJ_Y]) + 8.0);
             for s in orbiting {
                 // The game moved the child every frame ahead in this room, Patra keeping its facing and out of its cloud.

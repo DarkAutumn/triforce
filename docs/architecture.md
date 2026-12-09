@@ -327,6 +327,10 @@ route step wants it) and in the objective (targets, outcomes).
   to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger; no
   CLIP N below `DOCK_CLIP_WEST_BOUND`), no give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`,
   `crates/zelda/tests/dock_warp.rs`.
+  `ganon_opening: true` (GanonScout, 2.0.4.0, d3first): at control in 9:0x42 (`objectives::ganon_opening`: his fight
+  fresh, on the route's spawn `$50,$5D`, unhit, Link on the opening's column below its row, an uncursed sword the task
+  leaves on) the mask is SWORD W alone and `Executor::walk_ganon_opening` walks the line, then stabs: the hit lands
+  about 71 frames after control on either frame parity. Tests: `crates/env/tests/ganon_scout.rs`.
 - **Masks.** RECORDER (`Session::set_recorder_facings`, set every step from `GameCompletion::recorder_facings`):
   on the whirlwind step only facing the way the next play must step the game's counter (`TeleportingLevelIndex`
   `$523`: +1 facing right or up, -1 left or down, then on past the levels whose piece Link lacks; only the first play
@@ -501,7 +505,9 @@ the new things are an exit kind, step keys, targets and masks.
 - **Fights** (`objectives`): `patra_children`: while a child lives the children are the targets, then the body.
   `ganon` reads his slot and `GanonPhase` (Hidden, Shown, Brown, Dying; from `ObjState`, `ObjTimer`, the scene
   phase `$445` and the dying count `$42C`); `ganon_tiles`: hidden, the tiles a stab reaches a 16-pixel monster at
-  his position + 8 from; shown, both jump spots (asm:Ganon_StartXs); brown, `ganon_stand`: the tiles of his row
+  his position + 8 from (under `obs.ganon_masked` the watch's predicted position, `mask_hidden_ganon`); shown, the
+  corner camp under the spot he jumps to (`ganon_next_spot`: the frame counter's parity on his timer's last frame,
+  `ganon_camp_tiles`; GanonScout, 2.0.4.0); brown, `ganon_stand`: the tiles of his row
   and column two squares clear of him; dying, his ashes. The Triforce of Power is the room's treasure (the
   frozen-frames rule takes the fanfare).
 - **Masks** (`Session::compute_mask`, set every step by the env, training and chains):
@@ -936,7 +942,10 @@ observation after. Every other type is the same in every mode. The owner's rule 
 every mode, while its `visible` is 0 its `facing_*` are 0, its `entity_contact` row is that of a slot that does not
 harm (velocity 0, `harms` 0, no contact, far), its `entity_threat` `soon_*` are 0 and `near_*` 1, and it has no
 `entity_chase` row; Ganon keeps his facing, RAM velocity and forecasts while invisible
-(docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)").
+(docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)") unless the task sets `obs: {ganon_masked: true}`
+(`ObservationBuilder::with_ganon_masked`; 2.0.4.0's `specialists/d3first/ganon.yaml`, docs/observation-2.0.4.0.md §2):
+then he reads as those types do, his target is the watch's predicted position (`env::objective::observed`) and the
+executor's `enemy-near` leaves him out. `ganon_masked` with `hidden_positions: ram` is refused.
 
 **Schema 7 (round 36, `docs/experiments/round36.md` "Observation v7 and the hit network").** Two NEW keys, after
 `action_mask`; no schema 6 key or column changes (`tests/test_obs_legacy.py` still hashes every schema 5 column, the
@@ -3259,8 +3268,9 @@ saved in state files (a format bump; every state is re-walked for the new route 
   (`emu-zelda.py`'s state key), a pickled `Snapshot`. Harvested arrivals are pre-entry states: they carry the
   watch of the room before, which only a restore reads.
 - **Telling.** `_native.state_info(bytes)` (`version`, `sections`, `watch`: the watch's version or None,
-  `watch_read`), `Snapshot.watched`, `tf state info FILE...` ("TFZSTATE 7, flags 0, sections WTCH 612, watch 1"),
-  `python -m triforce.entry_states audit` (`v7+watch` or `v6` on each line), `scripts/training_inputs.py --tree .`
+  `watch_read`), `Snapshot.watched`, `tf state info FILE...` ("TFZSTATE 7, flags 0, sections WTCH 612, watch 2";
+  version 1 is still read), `python -m triforce.entry_states audit` (`v7+watch` or `v6` on each line),
+  `scripts/training_inputs.py --tree .`
   (each task's start states and track points by format).
 - **A new memory in the watch** (a field of `Watch` or of a struct in it): its type derives `serde`'s traits; bump
   `SECTION_VERSION` and the pin of `zelda::watch`'s test `the_sections_layout_is_pinned`, which fails on any change
