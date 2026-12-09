@@ -15,7 +15,7 @@ use zelda::enums::{
     ActionKind, AnimationKind, AnimationState, Direction, MapLocation, SwordKind, Tile, enemy,
 };
 use zelda::game::GameView;
-use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, exit_is_correct};
+use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, ObjectiveKind, exit_is_correct};
 use zelda::room::{Target, Wavefront};
 use zelda::room_state::{SecretTrigger, decode_room_state, room_flags};
 use zelda::change::CreditEntry;
@@ -59,6 +59,10 @@ pub const WALL_BOMB_SPOILED_PENALTY: f64 = REWARD_LARGE * 0.25;
 /// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d, option 2): a BOMB step, per hand its blast kills in the
 /// look-ahead, outside the step's clamp (four hands pay 3.00, one 0.75; the clamp paid one like four).
 pub const MANHANDLA_HAND_REWARD: f64 = REWARD_LARGE;
+/// The `reward-orbiter-hit` payments a room in an episode ([`GameplayCritic::critique_orbiter_hit`]): a crossing clears
+/// its way with two to four hits (2.0.3.0's swinging crossings of 9x16 hit one to three children); a whole ring
+/// (eight children, 2-3 hits each) is a fight, which the term should not buy.
+pub const ORBITER_HITS_PAID: u32 = 4;
 /// Manhandla's base: object slot 5 (asm:Manhandla_Init). It takes hits but can't die (asm:Manhandla_CheckCollisions)
 /// and pays nothing (2.0.3.0).
 const MANHANDLA_BASE_SLOT: u8 = 5;
@@ -295,6 +299,13 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
+    /// `reward.orbiter_hit` (2.0.4.0, W2; 0 off): [`GameplayCritic::critique_orbiter_hit`].
+    pub orbiter_hit: f64,
+    /// `reward-orbiter-hit` payments per room ([`ORBITER_HITS_PAID`]).
+    orbiter_hits: HashMap<MapLocation, u32>,
+    /// The `reward-orbiter-hit` payments a look-ahead prediction holds, by prediction id, with their room: given back
+    /// to the room's count for each child it never lands on (its pay is taken back by the settlement).
+    orbiter_predicted: HashMap<u64, (MapLocation, u32)>,
     correct_locations: HashSet<MapLocation>,
     /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
     correct_loops: HashSet<(MapLocation, u8)>,
@@ -341,6 +352,9 @@ impl GameplayCritic {
             timed_shots: HashMap::new(),
             blocks: HashMap::new(),
             prices: HashMap::new(),
+            orbiter_hit: 0.0,
+            orbiter_hits: HashMap::new(),
+            orbiter_predicted: HashMap::new(),
             last_potential: None,
         }
     }
@@ -367,6 +381,7 @@ impl GameplayCritic {
         critic.beam_timed_reward = config.reward.beam_timed_reward;
         critic.beam_unfired_penalty = config.reward.beam_unfired_penalty;
         critic.bomb_catch_min = config.reward.bomb_catch_min;
+        critic.orbiter_hit = config.reward.orbiter_hit;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
         Ok(critic)
@@ -383,6 +398,8 @@ impl GameplayCritic {
         self.timed_shots.clear();
         self.blocks.clear();
         self.prices.clear();
+        self.orbiter_hits.clear();
+        self.orbiter_predicted.clear();
         self.last_potential = None;
     }
 
@@ -425,6 +442,7 @@ impl GameplayCritic {
         }
         self.critique_attack(c, rewards);
         self.critique_beams(c, rewards);
+        self.critique_orbiter_hit(c, rewards);
         self.critique_dodongo(c, rewards);
         self.critique_recorder(c, rewards);
         self.critique_item_usage(c, rewards);
@@ -840,6 +858,57 @@ impl GameplayCritic {
         {
             let decay = Self::decay(&mut self.timed_shots, location);
             rewards.add(Outcome::reward("reward-beam-timed", self.beam_timed_reward * decay));
+        }
+    }
+
+    /// 2.0.4.0 (W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid damage when bypassing him [...]
+    /// Did the same on patra 2"): `reward-orbiter-hit`, `reward.orbiter_hit` per Patra child (`$25`/`$26`) a SWORD
+    /// or BEAMS step hits while the step's objective is no fight: a crossing (9x16 passed with 4 bombs or more, 9x61's
+    /// passes; a fight's children are its targets and pay as such). A hit child flashes for about 32 frames, during
+    /// which it touches nothing (zelda-asm enemies.md "# Patra", Weapons); a dead one never comes round again.
+    /// Beside the hit's own `reward-hit`, for the first [`ORBITER_HITS_PAID`] such hits a room in the episode: what
+    /// clears the way, not a fight for its own sake; a predicted hit (a sword shot's) that never lands gives its count
+    /// back when it settles, as its pay is taken back (`penalty-unlanded-credit`). Measured on 2.0.3.0's fresh games
+    /// (Review203, `~/zelda/slices/2.0.3.0-a3-mwg-s1/patra-bypass/README.md`): 9x16's bypass hurt in 428 of 445
+    /// visits (463 of 487 hits an orbiter's) and 350 of those never swung; 9x61's second pass hurt in 536 of 583, 505
+    /// never swung.
+    fn critique_orbiter_hit(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        if self.orbiter_hit <= 0.0 {
+            return;
+        }
+        let change = c.change;
+        let child = |slot: u8| Self::kind_of(change, slot).is_some_and(zelda::threat::is_orbiter);
+        let hit = change.enemies_hit.iter().filter(|&&(slot, _)| child(slot)).count() as u32;
+        if hit != 0
+            && matches!(change.action.kind, ActionKind::Sword | ActionKind::Beams)
+            && c.prev_objective.kind != ObjectiveKind::Fight
+        {
+            let room = change.previous.full_location();
+            let paid = self.orbiter_hits.entry(room).or_insert(0);
+            let count = hit.min(ORBITER_HITS_PAID.saturating_sub(*paid));
+            *paid += count;
+            if count != 0 {
+                rewards.add(Outcome { name: "reward-orbiter-hit", value: self.orbiter_hit * f64::from(count), count });
+                // What the step's own frames landed is counted first, then each prediction's children in turn.
+                let credited = |p: &zelda::ledger::Prediction| p.credited.iter().filter(|&&(s, _)| child(s)).count();
+                let predicted = change.credit.predictions.iter().map(credited).sum::<usize>() as u32;
+                let mut left = count.saturating_sub(hit.saturating_sub(predicted));
+                for p in &change.credit.predictions {
+                    let n = (credited(p) as u32).min(left);
+                    if n != 0 {
+                        self.orbiter_predicted.insert(p.id, (room, n));
+                        left -= n;
+                    }
+                }
+            }
+        }
+        for s in &change.credit.settled {
+            if let Some((room, n)) = self.orbiter_predicted.remove(&s.id) {
+                let back = (s.unlanded.iter().filter(|&&slot| child(slot)).count() as u32).min(n);
+                if let Some(paid) = self.orbiter_hits.get_mut(&room) {
+                    *paid = paid.saturating_sub(back);
+                }
+            }
         }
     }
 
