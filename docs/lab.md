@@ -690,6 +690,61 @@ saved-state segment of the route's table both ways (`<segment>` and `<segment>-a
 job's `chain/` folder of the store) prints the two side by side: the runs that finished, the difference with its
 standard error, and the hearts and bombs each start held.
 
+### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
+
+2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's
+other rooms, and a room's part after its fight trains last and least. The owner's plan of Dec 7 (docs/decisions.md)
+asked for both as task switches, each measured against its absence before it is a default. In the task's
+`curriculum:` block (`env::config::CurriculumConfig`; `env::curriculum` holds the rules):
+
+- **`stuck: {episodes: N, success: S}`**: the starts of a backward track's current stage since its point last moved
+  are judged in blocks of `N`; a block won at a share under `S` retires the track as stuck (`stuck: true` in the
+  run's `curriculum.json`), any other block starts the next. A retired track is never drawn again in the run (an
+  episode still in flight counts nothing), so its door trains from its seed states alone and the track's share of the
+  curriculum goes to the family's other tracks. The episode that retired it carries `stuck` in its terminal info
+  (`curriculum/stuck`, `room/<room>/<entry>/curriculum_stuck` in `metrics.jsonl`). A continuation without the rule
+  draws the track again. **Measured** (`scripts/experiments/r44_t4_stuck_measure.py`, the rule replayed on every gen2
+  and gen3 teacher's `metrics.jsonl`: 86 runs, 683 room curricula): `{episodes: 300, success: 0.05}` flags six, all
+  known stuck tracks: 7x0d in gen3-wallprobe A, C and D and 1x45 in E (300-iteration arms; never moved;
+  gen3-others/s1's 7x0d stopped after 264 such starts), 1x45 in gen3-wallmaster/s1 (flagged at it168; its point moved
+  by itself only at it702, and 7x0d turned right after) and pols-voice's 8x4c cave in gen3-others/s1b (flagged at
+  it128, moved at it448). 200 starts flag eight (gen3-others/s1's 7x0d and 8x4c too), 800 only the 1x45 and 8x4c ones.
+- **`phase_starts: SHARE`**: that share of the resets starts from one of the task's *phase tracks*: a one-point
+  track (`<door>~phase-<kind><k>/0000.state`, its `trajectory.json` with `phase`, the kind: `clear` or `flush`,
+  `env::curriculum::PHASE_KINDS`) whose state is a moment inside the room, drawn a kind alike, then a door of it
+  alike, then one of that door's tracks (7x0d's ~300 `flush` starts do not drown its one `clear`). It starts as a
+  track point inside the room does (its bag, kill counters and drop cycle kept, the hearts drawn, its door's route
+  step, the room's entry facts its `entry.state`'s, the path's first point, where it has one) and is never retired;
+  the next `fraction` of the draw is the backward tracks' (the task refuses `phase_starts` + `fraction` above 1, and
+  `phase_starts` without `enabled`). Phase tracks are loaded only while the share is above 0 (a task without it reads
+  the folder as before) and for every seed state of the task, those it declares `untracked` too (7x0d's way: no
+  backward track, starts at the clear); a share with none of them is an error. Logged apart from the curriculum
+  (`phase/episodes`, `phase/success_rate`, `room/<room>/<entry>/phase_episodes` and `phase_success_rate`; none of
+  the curriculum's linger or block counts), so the health check's curriculum flags read the backward tracks alone.
+  The lab links every phase track of the route into the family's shared link folder, whatever a task's share.
+  `scripts/phase_starts.py` writes the `clear` kind: the state at a room's clear (monsters seen, then all dead and no
+  death sparkle running), for the `clear: true` route steps with a block, stairs, a treasure the route takes or the
+  exit's shutter after it, from the walked door's explorer path (its track in the family's folder, an `untracked`
+  door's too, or `--explore N` as the walk explores, the step's kills asked); `r40_tracks.py audit` gives such a track
+  the verdict `phase` (in its seed's room) and `compose` adds it. On the store's snapshot `261205-gen11`, every
+  d3first family's task: 133 phase tracks for 38 of the 269 seed doors (17 families; after the clear a treasure 43,
+  the exit's shutter 37, block and stairs 31, treasure and shutter 19, block 3); 7x0d's clear is point 186 of its
+  explorer track (the five Wallmasters gone, the Bubbles alive; block and stairs, 25 decisions to the end).
+
+**A stage-1 arm turns one on** in its task's overlay (a yaml that `extends:` the family's d3first task, mappings
+merged key by key; given as `--families KEY=YAML`), e.g. `specialists/experiments/<arm>/wallmaster.yaml`:
+
+```yaml
+extends: ../../d3first/wallmaster.yaml
+curriculum:
+  stuck: {episodes: 300, success: 0.05}
+  phase_starts: 0.2
+```
+
+and the trajectories snapshot the run reads must hold the phase tracks (`phase_starts.py --out DIR`, then
+`r40_tracks.py audit` and `compose --add DIR` into a new snapshot); `--same-recipe-as` the arm without it then
+differs by the `curriculum` key alone.
+
 ## Memory: training a recurrent network
 
 A `LabNet` with memory returns a state from `initial_state(batch)` (`[batch, ...]`) and takes and returns it in

@@ -425,7 +425,8 @@ fn failed_window_restarts_the_stage_and_stale_episodes_do_not_count() {
             point: 15,
             attempts: 0,
             successes: 0,
-            stages_passed: 0
+            stages_passed: 0,
+            ..Default::default()
         }
     );
     curriculum.record(&tag(19), true).unwrap();

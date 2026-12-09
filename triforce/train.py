@@ -595,7 +595,8 @@ def curriculum_spec(args, config, out_dir: Path, continued: Optional[Path] = Non
     for a ``--load`` continuation (``continued``: its run dir) on the same trajectories, which resumes the loaded run's
     progress (copied; tracks whose length changed or that are new start fresh, ``Curriculum::new``).  A loaded run
     whose ``run.json`` does not record its trajectories needs ``--curriculum-unrecorded resume|fresh``
-    (``MissingInput`` without it; round 40: such runs counted as the same)."""
+    (``MissingInput`` without it; round 40: such runs counted as the same).  The task's two T4 switches (2.0.4.0,
+    off unless set: ``curriculum.stuck`` and ``curriculum.phase_starts``, ``env::curriculum``) are passed as they are."""
     trajectories = curriculum_dir(args, config, trajectories_root)
     if trajectories is None:
         return None, None
@@ -621,7 +622,11 @@ def curriculum_spec(args, config, out_dir: Path, continued: Optional[Path] = Non
         state_path.unlink(missing_ok=True)
     fraction = settings.fraction if args.curriculum_fraction is None else args.curriculum_fraction
     threshold = settings.threshold if args.curriculum_threshold is None else args.curriculum_threshold
-    return CurriculumSpec(trajectories, str(state_path), fraction=fraction, threshold=threshold), trajectories
+    block = config.to_dict()['curriculum']
+    stuck = block.get('stuck')
+    return CurriculumSpec(trajectories, str(state_path), fraction=fraction, threshold=threshold,
+                          stuck=(stuck['episodes'], stuck['success']) if stuck else None,
+                          phase_fraction=block.get('phase_starts') or 0.0), trajectories
 
 
 # The options of the store: left out of run.json's ``args`` when unset, so a run of the layout before the store
