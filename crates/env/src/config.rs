@@ -2155,9 +2155,9 @@ pub fn room_key(location: MapLocation) -> String {
 /// own task in **every** slot ([`GameData::chain_specialist`]; round 40, the fresh generation): only the observation
 /// switches. Older networks read neither generation block, so those switches leave them as they were; every rule of
 /// play stays the family's own task's, as today's teams are chained. One switch changes columns every network reads:
-/// `ganon_masked` (2.0.4.0, `specialists/d3first/ganon.yaml`), so on a d3first chain any network in Ganon's slot,
-/// 2.0.3.0's unmasked one too, sees invisible Ganon masked; give such a network its own config
-/// (`--specialist-config`) to chain it as it trained.
+/// `ganon_masked` (2.0.4.0, `specialists/d3first/ganon.yaml`), so on a d3first chain any network in Ganon's slot sees
+/// invisible Ganon masked; one trained with it off (no schema 12 network loads on schema 13's code: none today) needs
+/// its own config (`--specialist-config`) to be chained as it trained.
 pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
 
 /// The keys a chain takes from the route's task in a slot whose network was **trained on it** (round 40: a network

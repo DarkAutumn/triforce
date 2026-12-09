@@ -120,9 +120,10 @@ turn rule, his fireballs and the jump spot's parity; `env::objective::observed`)
 46 of 2.0.3.0's real fights and 300 of the MASK teacher's; the executor's enemy-near interrupt leaves invisible Ganon
 out (`zelda::Session::set_ganon_masked`, `zelda::object_rules::ganon_unseen`: an interrupt would tell where he is).
 No column is added or removed; the switch is off everywhere but the generation's ganon task, and every d3first chain
-reads it from that task for whatever network plays Ganon (`env::config::CHAIN_FROM_ROUTE_TASK`): 2.0.3.0's unmasked
-`gen3-ganon/s1-c1` included, unless it is given its own config (`--specialist-config`). The reward's shaping still
-reads his true position (training only). `ganon_masked` with `hidden_positions: ram` is refused.
+reads it from that task for whatever network plays Ganon (`env::config::CHAIN_FROM_ROUTE_TASK`); a schema 13 network
+trained with it off needs its own config (`--specialist-config`). 2.0.3.0's networks are schema 12 and load on this
+code no more. The reward's shaping still reads his true position (training only). `ganon_masked` with
+`hidden_positions: ram` is refused.
 
 ## 3. A flashing monster cannot touch Link (`entity_contact` `harms`)
 
