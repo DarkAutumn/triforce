@@ -26,9 +26,6 @@
 #define SecondPointDX         0x0E
 #define SecondPointDY         0x06
 
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-#define Dir_Vertical          (Dir_Down | Dir_Up)
-
 /* ------------------------------------------------------------------------------------------------
  * PolsVoice_Update  bank 4 $9BA2                                                 asm:PolsVoice_Update
  * Updates a Pols Voice: walks or jumps on even frames, turns at walls, draws it and checks collisions.

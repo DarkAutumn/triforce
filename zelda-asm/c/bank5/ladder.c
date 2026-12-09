@@ -22,8 +22,6 @@
 #define Ladder_SpriteAttrs   0      /* palette attribute 0 */
 #define SignBit              0x80   /* the N flag of the subtraction: the offset is negative */
 
-#define Dir_Vertical    (Dir_Down | Dir_Up)
-
 /* ------------------------------------------------------------------------------------------------
  * Ladder_CheckAndDraw  bank 5 $8F7B                                           asm:Ladder_CheckAndDraw
  * Maintains the laid-down ladder: puts it away, or draws it and decides Link's moving direction on it.

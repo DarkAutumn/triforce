@@ -54,9 +54,6 @@
 
 #define Tune0_MagicShot       0x04    /* Tune0Request */
 
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-#define Dir_Vertical          (Dir_Down | Dir_Up)
-
 /* Scratch bytes. */
 #define ShotType        Tmp[0x00]   /* Shooter_ShootLimited: the type to make */
 #define LinePart        Tmp[0x00]   /* Wizzrobe_Blue_TryShooting: the monster's row or column */

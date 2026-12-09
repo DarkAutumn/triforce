@@ -47,7 +47,7 @@ The rooms, from the room attributes (exit position X = attribute A high nibble, 
 
 1. In `$46`, burn the tree with the candle: Link walks to (`$70`, `$AD`), one frame of Right turns him (X
    `$72`), B lights the fire, and the tree becomes stairs when the fire is about to go out
-   (`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) · [c](bank4/rock-wall-tree-secrets.c#L153)]).
+   (`Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) · [c](bank4/rock-wall-tree-secrets.c#L151)]).
    Walk onto the stairs: the cave.
 2. Leave the cave by its bottom edge as soon as the text lets Link move. He comes back at `$46`'s exit
    position (`$80`, `$AD`) with `UndergroundExitType` = 1.
@@ -378,7 +378,7 @@ Between grid points the held direction is reduced to one bit and compared with `
   he left, reverses him and **rewrites** the offset for the new heading: negative n becomes 8 + n, positive n
   becomes n - 8.
 
-`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](bank5/link-handle-input.c#L210)]
+`Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](bank5/link-handle-input.c#L208)]
 ```c
 void Link_ModifyDirOnGridLine(void)
 {
@@ -521,7 +521,7 @@ a tap at +1: it reverses him into -8, the offset is reset and the flag cleared. 
 `$F0` at offset 0 and into `$47` by an ordinary room change (trace: from (`$E8`, `$8D`) with fraction `$00`,
 Right 1, Up+A: X `$E8`, offset 0, `ObjState` 0, `UndergroundExitType` 0).
 
-`Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) · [c](bank5/border-input-mask.c#L70)]
+`Link_MaskInputInBorder` [[asm](../asm/bank5/border-input-mask.asm#L119) · [c](bank5/border-input-mask.c#L68)]
 clears the new buttons in the band. Its outer overworld bounds are `$D6` (down), `$45` (up), `$E9` (right)
 and `$07` (left).
 

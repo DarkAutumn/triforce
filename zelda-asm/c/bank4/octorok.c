@@ -16,7 +16,6 @@
 #define Image_Horizontal      0       /* the left-facing image, flipped when facing right */
 #define Image_Up              1
 #define Image_Down            2
-#define Dir_Vertical          (Dir_Down | Dir_Up)
 
 #define FlipHorizontally      Tmp[0x0F]   /* cleared by Anim_FetchObjPosForSpriteDescriptor */
 

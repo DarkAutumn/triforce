@@ -16,7 +16,7 @@ Columns:
 - `cnt`: monster count selected by C bits 7-6 from [`LevelInfo_FoeCounts`](../asm/Variables.inc#L716) ($01 $04 $05 $06); `list`: monster list id (C bits 5-0, D bit 7).
   The `monsters` text applies the rules of `objlists.md`. `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
 - `lay`: room layout id (D bits 6-0), see `room-layouts.md`. `RoomLayout_LayOutRoomOW` [[asm](../asm/bank5/layout-room-ow.asm#L106) · [c](../c/bank5/layout-room-ow.c#L67)]
-- `qs`: quest in which the room's tile-object secret works (F bits 7-6): `-` both, `Q1`, `Q2`. `Secret_IsForOtherQuest` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L331) · [c](../c/bank4/rock-wall-tree-secrets.c#L220)]
+- `qs`: quest in which the room's tile-object secret works (F bits 7-6): `-` both, `Q1`, `Q2`. `Secret_IsForOtherQuest` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L331) · [c](../c/bank4/rock-wall-tree-secrets.c#L218)]
 - `stairs`: position index (F bits 5-4) and the X,Y it selects in [`LevelInfo_ShortcutOrItemPosArray`](../asm/Variables.inc#L718), where secret stairs appear. `Room_GetShortcutOrItemXYForRoomId` [[asm](../asm/bank1/bomb-candle-wield.asm#L280) · [c](../c/bank1/bomb-candle-wield.c#L204)]
 - `ed`: `E` = monsters enter from the screen edges (F bit 3). `Spawn_AssignPositions` [[asm](../asm/bank5/spawn-positions.asm#L64) · [c](../c/bank5/spawn-positions.c#L44)]
 - `tileobj`: the tile object the room's layout creates (type, X, Y), or the dock. `RoomLayout_CheckTileObj` [[asm](../asm/bank5/layout-room-ow.asm#L267) · [c](../c/bank5/layout-room-ow.c#L144)], `Room_SetUpTileObjOW` [[asm](../asm/bank5/enter-room.asm#L429) · [c](../c/bank5/enter-room.c#L295)]
