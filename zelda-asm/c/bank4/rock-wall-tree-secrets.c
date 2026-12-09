@@ -1,4 +1,4 @@
-/* bank4/rock-wall-tree-secrets.c: src/bank4/rock-wall-tree-secrets.asm as pseudo-C.
+/* bank4/rock-wall-tree-secrets.c: asm/bank4/rock-wall-tree-secrets.asm as pseudo-C.
  *
  * Overworld tile objects that hide a secret: the rock and the gravestone Link pushes, the rock wall a bomb
  * opens, the tree a fire burns; revealing the secret and flagging the room; whose quest a room's secret
@@ -18,8 +18,6 @@
 /* The two slots that hold Link's bombs or fires. */
 #define WeaponSlotA           0x10
 #define WeaponSlotB           0x11
-
-#define Dir_Vertical          (Dir_Down | Dir_Up)
 
 /* Scratch bytes. */
 #define SecretTile      Tmp[0x00]   /* Rock_Update: the tile to reveal */
@@ -207,7 +205,7 @@ bool Collision_CheckTileObjWeapon(u8 tile_obj_index /*X*/, u8 weapon_index /*Y*/
     WeaponMiddleY = ObjY[weapon_index] + MiddleOffset;
     Obj_GetMiddle(tile_obj_index);                  /* the tile object's midpoint in [02], [03] */
     u8 unused_y;
-    return Collision_TestPoints(TouchDistance, &unused_y);
+    return !Collision_TestPoints(TouchDistance, &unused_y);   /* it returns "touching" */
 }
 
 /* ------------------------------------------------------------------------------------------------

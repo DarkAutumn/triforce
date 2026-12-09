@@ -1,4 +1,4 @@
-/* bank4/vire.c: src/bank4/vire.asm as pseudo-C.
+/* bank4/vire.c: asm/bank4/vire.asm as pseudo-C.
  *
  * The Vire (type $12): wanders toward Link, hopping while it walks sideways; a hit that does not kill it
  * sends it flying (state 1, the Zol's slide) until something blocks it, and then it splits into two red
@@ -13,8 +13,6 @@
 #define KeesePerVire          2
 #define VireAnimTime          0x0A
 #define FacingUpImageShift    2       /* Dir_Up >> 2: frame images 2-3 when facing up */
-
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
 
 #define NewObjectType   Tmp[0x00]   /* Shooter_Shoot: the type to make */
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """asm.py - keeps the annotated disassembly honest.
 
-The source under src/ is never assembled here.  Instead every statement (instruction or data
+The source under asm/ is never assembled here.  Instead every statement (instruction or data
 directive) is reduced to a canonical form in which each identifier is replaced by what it stands
 for: a RAM symbol by its value, a label by (bank, index of the statement it points at).  The
-canonical form of the original import is frozen under index/upstream/.  Splitting files, renaming
+canonical form of the original import is frozen under tools/index/upstream/.  Splitting files, renaming
 labels and editing comments must leave the canonical form identical; `check` proves it.  The
 pseudo-C under c/ is kept with the source: `gen` writes c/ram.h, `rename` rewrites c/ and
-index/addresses.tsv, `check` verifies their citations against index/addresses.tsv.
+tools/index/addresses.tsv, `check` verifies their citations against tools/index/addresses.tsv.
 
 Subcommands: check, gen, rename, where, split, stale-names, canon-hash, freeze-baseline.
 Run `asm.py <subcommand> -h` for options.  Standard library only.
@@ -24,6 +24,11 @@ import sys
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The layout under ROOT: the source, the documents (written and generated), the machine indexes.
+SRC_DIR = "asm"
+DOCS_DIR = "docs"
+INDEX_DIR = "tools/index"
+GENERATED_DOCS = ("ram.md", "files.md")       # written by `gen` into DOCS_DIR
 
 MNEMONICS = set("""ADC AND ASL BCC BCS BEQ BIT BMI BNE BPL BRK BVC BVS CLC CLD CLI CLV CMP CPX CPY DEC DEX
 DEY EOR INC INX INY JMP JSR LDA LDX LDY LSR NOP ORA PHA PHP PLA PLP ROL ROR RTI RTS SBC SEC SED SEI STA
@@ -56,7 +61,16 @@ RE_ASMREF = re.compile(r"(?<![A-Za-z0-9_\-/.])asm:(%s(?:@%s)?)" % (IDENT, IDENT)
 RE_RULE = re.compile(r"^;\s*[=\-]{8,}\s*$")
 RE_HRULE = re.compile(r"^;\s*={8,}\s*$")
 DOC_FILES = ("enemies.md", "items.md", "mechanics.md")
+RE_LEVEL_DOC = re.compile(r"^(levels|level-\d)\.md$")
 RE_ANYLINK = re.compile(r"\]\(([^)#\s]+)(#[^)\s]*)?\)")
+# A label with C, in a document: `Name` [[asm](path#L) · [c](path#L)], the two views of it (no `|`, so it fits
+# in a table cell); a label without C: [`Name`](path#L), or `Name` [[asm](path#L)] heading a quote. `gen` keeps
+# the asm link on the label and the c link on where the C file beside the asm holds it (c_view); `check` also
+# compares a ```c block right below with the function (a line holding `/* ...` stands for omitted lines).
+RE_VIEWLINK = re.compile(r"`(%s(?:@%s)?)` \[\[asm\]\(([^)#\s]*)#L(\d+)\)(?: · \[c\]\(([^)#\s]*)#L(\d+)\))?\]"
+                         % (IDENT, IDENT))
+# A function definition in c/: a line from column 0, not a declaration (that ends with `;`).
+RE_CDEF = re.compile(r"^[A-Za-z_][\w \*]*?\b(%s)\(" % IDENT)
 # `Name  bank B $ADDR` / `Name  bank 1 (RAM) $ADDR` citations in c/: the label's bank and address.
 RE_CCITE = re.compile(r"\b([A-Z]\w*)\s+bank (\d)(?: \(RAM\))? \$([0-9A-F]{4})\b")
 ADDRESSES_HEADER = "name\tbank\taddress\toffset\tparent"
@@ -64,10 +78,13 @@ ADDRESSES_HEADER = "name\tbank\taddress\toffset\tparent"
 
 def doc_kind(root, path):
     """'label' for the three reference documents (every bullet needs a label link), 'any' for the level
-    documents under levels/ (every bullet needs some link), else None."""
-    if os.path.dirname(path) == root and os.path.basename(path) in DOC_FILES:
+    documents (levels.md, level-N.md: every bullet needs some link), else None."""
+    if os.path.dirname(path) != os.path.join(root, DOCS_DIR):
+        return None
+    name = os.path.basename(path)
+    if name in DOC_FILES:
         return "label"
-    if os.path.dirname(path) == os.path.join(root, "levels"):
+    if RE_LEVEL_DOC.match(name):
         return "any"
     return None
 HEADER_FIELDS = ("FILE", "UPSTREAM", "SUBJECTS", "TOPIC", "SEE ALSO", "KEY FACTS", "CONTENTS")
@@ -119,7 +136,7 @@ class Sym:
 class Module:
     def __init__(self, mid, path):
         self.id = mid
-        self.path = path            # relative to src/
+        self.path = path            # relative to asm/
         self.lines = []             # expanded Line records
         self.stmts = []
         self.labels = []            # global and cheap, in definition order
@@ -134,11 +151,11 @@ class Module:
 
 
 class Program:
-    """All eight bank modules parsed from <root>/src (or another src directory)."""
+    """All eight bank modules parsed from <root>/asm (or another source directory)."""
 
     def __init__(self, root=None, src=None, overlay=None):
         self.root = root or ROOT
-        self.src = src or os.path.join(self.root, "src")
+        self.src = src or os.path.join(self.root, SRC_DIR)
         self.overlay = overlay or {}
         self.errors = []            # (file relative to root, line, message)
         self.mods = []
@@ -168,7 +185,7 @@ class Program:
             return f.read()
 
     def rel(self, srcrel):
-        """Path of a src-relative file relative to the root (for messages and indexes)."""
+        """Path of a source-relative file relative to the root (for messages and indexes)."""
         return os.path.relpath(self._abs(srcrel), self.root)
 
     def err(self, file, no, msg):
@@ -511,7 +528,7 @@ class Program:
         return ""
 
     def chunk_files(self, mod):
-        """Chunk files (src-relative) included by a bank file, in order."""
+        """Chunk files (source-relative) included by a bank file, in order."""
         return [inc for f, no, inc in mod.includes if f == mod.path and re.match(r"^bank\d/", inc)]
 
     def segments_of(self, mod, file):
@@ -528,7 +545,7 @@ class Program:
 # ---- baseline -------------------------------------------------------------------------------------
 
 def upstream_dir(root):
-    return os.path.join(root, "index", "upstream")
+    return os.path.join(root, INDEX_DIR, "upstream")
 
 
 def load_baseline(root):
@@ -599,14 +616,14 @@ def cmd_freeze(args):
 # ---- renames.tsv ------------------------------------------------------------------------------------
 
 class Renames:
-    """index/renames.tsv: upstream name -> current name.
+    """tools/index/renames.tsv: upstream name -> current name.
 
     kind `global`: scope `bankN`.  kind `cheap`: scope `bankN:<upstream global scope>`, names with
     their `@`.  kind `symbol`: scope empty.
     """
 
     def __init__(self, root):
-        self.path = os.path.join(root, "index", "renames.tsv")
+        self.path = os.path.join(root, INDEX_DIR, "renames.tsv")
         self.rows = {}              # (kind, scope, old) -> new
         if os.path.exists(self.path):
             with open(self.path, encoding="utf-8") as f:
@@ -663,12 +680,17 @@ def md_files(root):
     out = []
     for base, dirs, files in os.walk(root):
         relbase = os.path.relpath(base, root)
-        dirs[:] = sorted(d for d in dirs if not (relbase == "." and d in ("work", "bin", "obj", "ext"))
-                         and not (relbase == "index" and d == "upstream"))
+        dirs[:] = sorted(d for d in dirs if not (relbase == "." and d == "work")
+                         and not (relbase == INDEX_DIR and d == "upstream"))
         for f in sorted(files):
             if f.endswith(".md"):
                 out.append(os.path.join(base, f))
     return out
+
+
+def is_generated_doc(root, path):
+    """The documents `gen` writes whole (docs/ram.md, docs/files.md): no links or tables of contents to fix."""
+    return os.path.dirname(path) == os.path.join(root, DOCS_DIR) and os.path.basename(path) in GENERATED_DOCS
 
 
 def c_files(root):
@@ -858,7 +880,7 @@ RAM_H_FILES = ("Variables.inc", "CommonVars.inc", "ObjVars.inc", "CaveVars.inc",
 RE_RAM_H_DEF = re.compile(r"^([A-Za-z_]\w*)\s*:=\s*\$([0-9A-Fa-f]+)\s*(?:;\s*(.*))?$")
 RE_RAM_H_SECTION = re.compile(r"^;\s*-{2,}\s*(.*?)\s*-{2,}\s*$")
 RAM_H_HEAD = """\
-/* ram.h: the game's RAM by name. Same names and addresses as the .inc files in src (index/ram.md lists them by
+/* ram.h: the game's RAM by name. Same names and addresses as the .inc files in asm (docs/ram.md lists them by
  * address). Generated by `tools/asm.py gen` from the .inc files: edit those, not this file.
  *
  * MEM[] is the console's memory as the code sees it: $0000-$07FF CPU RAM, $6000-$7FFF cartridge RAM,
@@ -934,7 +956,7 @@ def generate(root):
     base, ren = load_baseline(root), Renames(root)
     lab_up, sym_up = upstream_names(prog, base, ren)
 
-    # index/symbols.tsv
+    # tools/index/symbols.tsv
     rows = ["name\tkind\tbank\tfile\tline\tupstream_name\tsummary"]
     for mod in prog.mods:
         for lab in mod.labels:
@@ -950,11 +972,11 @@ def generate(root):
         rows.append("%s\tvar\t\t%s\t%d\t%s\t%s" % (
             s.name, prog.rel(s.file), s.no, sym_up.get(s.name, ""),
             ("$%04X " % s.value) + s.comment.replace("\t", " ")))
-    out[os.path.join(root, "index", "symbols.tsv")] = "\n".join(rows) + "\n"
+    out[os.path.join(root, INDEX_DIR, "symbols.tsv")] = "\n".join(rows) + "\n"
 
-    # index/ram.md
+    # docs/ram.md
     rows = ["# RAM symbols by address", "",
-            "Generated by `tools/asm.py gen` from the `:=` definitions in `src/*.inc`. Several names on one",
+            "Generated by `tools/asm.py gen` from the `:=` definitions in `asm/*.inc`. Several names on one",
             "address are aliases: the same byte used for different things by different object types or game",
             "modes. `Upstream` is the name in the original disassembly when it differs.", "",
             "| Address | Name | Upstream | Defined | Meaning |", "|---|---|---|---|---|"]
@@ -963,19 +985,19 @@ def generate(root):
         rows.append("| `$%04X` | `%s` | %s | %s:%d | %s |" % (
             s.value, s.name, "`%s`" % up if up and up != s.name else "",
             os.path.basename(s.file), s.no, s.comment.replace("|", "\\|")))
-    out[os.path.join(root, "index", "ram.md")] = "\n".join(rows) + "\n"
+    out[os.path.join(root, DOCS_DIR, "ram.md")] = "\n".join(rows) + "\n"
 
     # c/ram.h
     out[os.path.join(root, "c", "ram.h")] = render_ram_h(prog)
 
-    # index/files.md
+    # docs/files.md
     if prog.split_done:
         rows = ["# Source files", "",
                 "Generated by `tools/asm.py gen`. One table per bank, files in ROM order. Each file's own header",
                 "lists its labels with line numbers.", ""]
         for mod in prog.mods:
             chunks = prog.chunk_files(mod)
-            rows += ["## Bank %d (`src/%s`)" % (mod.id, mod.path), "",
+            rows += ["## Bank %d (`%s/%s`)" % (mod.id, SRC_DIR, mod.path), "",
                      "| File | Lines | Labels | Subjects | Topic |", "|---|---|---|---|---|"]
             for chunk in chunks:
                 text = prog.read(chunk)
@@ -983,13 +1005,13 @@ def generate(root):
                 f = header_fields(header) if header else {}
                 nlab = sum(1 for l in mod.labels if l.file == chunk and l.kind == "global")
                 subs = " ".join(x for x in f.get("SUBJECTS", [""]) if x).replace("(none)", "").strip()
-                rows.append("| [%s](../src/%s) | %d | %d | %s | %s |" % (
-                    chunk, chunk, text.count("\n") + (0 if text.endswith("\n") else 1), nlab, subs,
+                rows.append("| [%s](../%s/%s) | %d | %d | %s | %s |" % (
+                    chunk, SRC_DIR, chunk, text.count("\n") + (0 if text.endswith("\n") else 1), nlab, subs,
                     " ".join(x for x in f.get("TOPIC", [""]) if x).replace("|", "\\|")))
             rows.append("")
-        out[os.path.join(root, "index", "files.md")] = "\n".join(rows)
+        out[os.path.join(root, DOCS_DIR, "files.md")] = "\n".join(rows)
 
-    # src/*.inc: align the meaning comment of every definition at column 37
+    # asm/*.inc: align the meaning comment of every definition at column 37
     for f in sorted(os.listdir(prog.src)):
         if f.endswith(".inc"):
             text = prog.read(f)
@@ -998,11 +1020,12 @@ def generate(root):
                 out[prog._abs(f)] = new
 
     # markdown: reference links and tables of contents
+    cloc = c_locations(root)
     for path in md_files(root):
-        if os.path.dirname(path) == os.path.join(root, "index"):
+        if is_generated_doc(root, path):
             continue
         text = read_text(path)
-        new = fix_links(prog, root, path, text)
+        new = fix_links(prog, root, cloc, path, text)
         if doc_kind(root, path):
             new = fix_toc(new)
         if new != text:
@@ -1010,15 +1033,98 @@ def generate(root):
     return out, prog
 
 
-def fix_links(prog, root, path, text):
-    def repl(m):
+def c_locations(root):
+    """Where the pseudo-C holds labels, as {(name, path of the .c file): line}: a routine at its definition, a
+    cheap label `Parent@Name` at the first comment citing `asm:Parent@Name` (the C marks that spot)."""
+    out = {}
+    for path in c_files(root):
+        if not path.endswith(".c"):
+            continue
+        for no, line in enumerate(read_text(path).split("\n"), 1):
+            m = RE_CDEF.match(line)
+            if m and not line.rstrip().endswith(";"):
+                out.setdefault((m.group(1), path), no)
+            for m in RE_ASMREF.finditer(line):
+                if "@" in m.group(1):
+                    out.setdefault((m.group(1), path), no)
+    return out
+
+
+def c_view(root, cloc, asm_path, name):
+    """The C of label `name` defined in asm_path: (path of the .c file beside it, line), or None."""
+    rel = os.path.relpath(asm_path, os.path.join(root, SRC_DIR))
+    cpath = os.path.join(root, "c", os.path.splitext(rel)[0] + ".c")
+    no = cloc.get((name, cpath))
+    return None if no is None else (cpath, no)
+
+
+def doc_link(name, asm_target, c_target=None):
+    """A document's link to a label: `asm_target` and `c_target` are `path#Lnn` relative to the document."""
+    if c_target is None:
+        return "[`%s`](%s)" % (name, asm_target)
+    return "`%s` [[asm](%s) · [c](%s)]" % (name, asm_target, c_target)
+
+
+def fix_links(prog, root, cloc, path, text):
+    here = os.path.dirname(path)
+
+    def targets(name):
+        kind, file, no, obj = prog.resolve_name(name)
+        asm = prog._abs(file)
+        c = c_view(root, cloc, asm, name)
+        return ("%s#L%d" % (os.path.relpath(asm, here), no),
+                None if c is None else "%s#L%d" % (os.path.relpath(c[0], here), c[1]))
+
+    def repl_view(m):
         try:
-            kind, file, no, obj = prog.resolve_name(m.group(1))
+            asm, c = targets(m.group(1))
         except AsmError:
             return m.group(0)
-        relp = os.path.relpath(prog._abs(file), os.path.dirname(path))
-        return "[`%s`](%s#L%d)" % (m.group(1), relp, no)
+        if c is None and m.group(4) is not None:
+            c = "%s#L%s" % (m.group(4), m.group(5))     # no C there any more: kept for `check` to report
+        return "`%s` [[asm](%s)]" % (m.group(1), asm) if c is None else doc_link(m.group(1), asm, c)
+    text = RE_VIEWLINK.sub(repl_view, text)
+
+    def repl(m):
+        try:
+            return doc_link(m.group(1), *targets(m.group(1)))
+        except AsmError:
+            return m.group(0)
     return RE_MDLINK.sub(repl, text)
+
+
+def c_function(cpath, no):
+    """The lines of the C function whose definition is line `no` of cpath, through its closing brace."""
+    lines = read_text(cpath).split("\n")
+    end = no - 1
+    while end < len(lines) - 1 and lines[end] != "}":
+        end += 1
+    return lines[no - 1:end + 1]
+
+
+def quote_mismatch(quote, body):
+    """The first line of a quoted block that is not in body: the runs of lines between `/* ...` lines must each
+    appear in body as written, contiguous and in order. None when the quote matches."""
+    runs, cur = [], []
+    for line in quote:
+        if "/* ..." in line:
+            runs.append(cur)
+            cur = []
+        else:
+            cur.append(line)
+    runs.append(cur)
+    pos = 0
+    for run in runs:
+        if not run:
+            continue
+        for j in range(pos, len(body) - len(run) + 1):
+            if body[j:j + len(run)] == run:
+                pos = j + len(run)
+                break
+        else:
+            missing = [line for line in run if line not in body]
+            return missing[0] if missing else run[0]
+    return None
 
 
 def md_headings(lines):
@@ -1068,7 +1174,7 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
     base, ren = load_baseline(root), Renames(root)
 
     if base is None:
-        E("index/upstream", 0, "no frozen baseline (run freeze-baseline once on the verbatim import)")
+        E(INDEX_DIR + "/upstream", 0, "no frozen baseline (run freeze-baseline once on the verbatim import)")
     else:
         for mod in prog.mods:                                    # check 2
             brow = base["stmts"][mod.id]
@@ -1095,7 +1201,7 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
                          ("bank%d" % b["mod"] if kind == "global" else "bank%d:%s" % (b["mod"], b["scope"])) == scope
                          for b in base["labels"])
             if not ok:
-                E("index/renames.tsv", 0, "row %s %s %s: no such upstream name" % (kind, scope, old))
+                E(INDEX_DIR + "/renames.tsv", 0, "row %s %s %s: no such upstream name" % (kind, scope, old))
         for b in base["labels"]:
             mod = prog.mods[b["mod"]]
             here = prog.labels_at(mod).get(b["pos"], [])
@@ -1114,7 +1220,7 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
             want = ren.sym(name)
             s = prog.all_symbols.get(want)
             if s is None:
-                E("src/" + file, no, "upstream symbol %s should exist as `%s`" % (name, want))
+                E(SRC_DIR + "/" + file, no, "upstream symbol %s should exist as `%s`" % (name, want))
             elif s.value != value:
                 E(prog.rel(s.file), s.no, "symbol %s is $%X; upstream %s is $%X" % (want, s.value, name, value))
 
@@ -1206,22 +1312,59 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
                         E(prog.rel(lab.file), lab.no, "global label %s has no summary line above it" % lab.name)
 
     if not quick:                                                # checks 7 and 8
+        cloc = c_locations(root)
         for path in md_files(root):
             relp = os.path.relpath(path, root)
             text = read_text(path)
-            for no, line in enumerate(text.split("\n"), 1):
+            lines = text.split("\n")
+            for no, line in enumerate(lines, 1):
                 for m in RE_MDLINK.finditer(line):
                     try:
-                        prog.resolve_name(m.group(1))
+                        kind, file, _, _ = prog.resolve_name(m.group(1))
                     except AsmError as e:
                         E(relp, no, "reference does not resolve: %s" % e)
-            for no, line in enumerate(text.split("\n"), 1):
+                        continue
+                    c = c_view(root, cloc, prog._abs(file), m.group(1))
+                    if c is not None:
+                        E(relp, no, "link to %s lacks its c view (%s:%d)" % (
+                            m.group(1), os.path.relpath(c[0], root), c[1]))
+            for no, line in enumerate(lines, 1):
                 for m in RE_ANYLINK.finditer(line):
                     target = m.group(1)
                     if "://" in target or target.startswith("mailto:"):
                         continue
                     if not os.path.exists(os.path.normpath(os.path.join(os.path.dirname(path), target))):
                         E(relp, no, "link target does not exist: %s" % target)
+            for no, line in enumerate(lines, 1):
+                for m in RE_VIEWLINK.finditer(line):
+                    name = m.group(1)
+                    try:
+                        kind, file, _, _ = prog.resolve_name(name)
+                    except AsmError as e:
+                        E(relp, no, "reference does not resolve: %s" % e)
+                        continue
+                    c = c_view(root, cloc, prog._abs(file), name)
+                    if m.group(4) is None:
+                        if c is not None:
+                            E(relp, no, "link to %s lacks its c view (%s:%d)" % (
+                                name, os.path.relpath(c[0], root), c[1]))
+                        continue
+                    if c is None:
+                        E(relp, no, "c link of %s: the C beside its asm does not hold it" % name)
+                        continue
+                    target = os.path.normpath(os.path.join(os.path.dirname(path), m.group(4)))
+                    if (target, int(m.group(5))) != c:
+                        E(relp, no, "c link of %s points to %s:%s; the C holds it at %s:%d" % (
+                            name, os.path.relpath(target, root), m.group(5), os.path.relpath(c[0], root), c[1]))
+                        continue
+                    if no < len(lines) and lines[no] == "```c":
+                        end = no + 1
+                        while end < len(lines) and lines[end] != "```":
+                            end += 1
+                        bad = quote_mismatch(lines[no + 1:end], c_function(*c))
+                        if bad is not None:
+                            E(relp, no + 2, "quoted C of %s differs from %s: %r" % (
+                                name, os.path.relpath(c[0], root), bad))
             kind = doc_kind(root, path)
             if kind:
                 lines = text.split("\n")
@@ -1239,7 +1382,8 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
                         while j < len(lines) and lines[j].startswith("  ") and lines[j].strip():
                             bullet += "\n" + lines[j]
                             j += 1
-                        if not (RE_MDLINK.search(bullet) if kind == "label" else RE_ANYLINK.search(bullet)):
+                        if not (RE_MDLINK.search(bullet) or RE_VIEWLINK.search(bullet) if kind == "label"
+                                else RE_ANYLINK.search(bullet)):
                             E(relp, i + 1, "bullet has no source reference link" if kind == "label"
                               else "bullet has no link to a label, a document section or a data listing")
                         i = j - 1
@@ -1259,9 +1403,9 @@ def check(root, final=False, quick=False, naming=False, headers=False, selfc=Fal
 
 
 def load_addresses(root):
-    """index/addresses.tsv as ({(name, parent): (bank, address, line)}, problems); name is `@X` for a cheap
-    label, whose parent is its global label; parent is empty for a global label."""
-    rel, rows, errs = "index/addresses.tsv", {}, []
+    """tools/index/addresses.tsv as ({(name, parent): (bank, address, line)}, problems); name is `@X` for a
+    cheap label, whose parent is its global label; parent is empty for a global label."""
+    rel, rows, errs = INDEX_DIR + "/addresses.tsv", {}, []
     path = os.path.join(root, rel)
     if not os.path.exists(path):
         return rows, [(rel, 0, "missing (one row per label: bank, address, ROM offset)")]
@@ -1285,10 +1429,10 @@ def load_addresses(root):
 
 
 def check_c(prog, root):
-    """index/addresses.tsv has one row per label; the citations in c/ resolve and cite true addresses."""
+    """tools/index/addresses.tsv has one row per label; the citations in c/ resolve and cite true addresses."""
     rows, errs = load_addresses(root)
     E = lambda f, n, m: errs.append((f, n, m))
-    rel = "index/addresses.tsv"
+    rel = INDEX_DIR + "/addresses.tsv"
     labels = set()
     for mod in prog.mods:
         for lab in mod.labels:
@@ -1654,7 +1798,7 @@ def cmd_rename(args):
         for f in sorted(files):
             extra.append(os.path.join(base_dir, f))
     for path in extra:
-        if os.path.dirname(path) == os.path.join(root, "index"):
+        if is_generated_doc(root, path):
             continue
         try:
             old_text = read_text(path)
@@ -1675,8 +1819,8 @@ def cmd_rename(args):
         if new_text != old_text:
             backup[path], changed[path] = old_text, new_text
 
-    # index/addresses.tsv: the name and parent columns
-    apath = os.path.join(root, "index", "addresses.tsv")
+    # tools/index/addresses.tsv: the name and parent columns
+    apath = os.path.join(root, INDEX_DIR, "addresses.tsv")
     if os.path.exists(apath):
         cheap_new = {(obj.mod.id, obj.scope.name, obj.name): new for kind, obj, new in ents
                      if kind == "cheap" and obj.scope}

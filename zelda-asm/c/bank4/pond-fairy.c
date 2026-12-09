@@ -1,4 +1,4 @@
-/* bank4/pond-fairy.c: src/bank4/pond-fairy.asm as pseudo-C.
+/* bank4/pond-fairy.c: asm/bank4/pond-fairy.asm as pseudo-C.
  *
  * The pond fairy (type $2F, always slot 1): when Link stands at the pond's edge it halts him and refills
  * his hearts while eight hearts orbit the pond, then $50 more frames, then lets him go; once per room

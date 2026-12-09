@@ -485,8 +485,9 @@ def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
     leaves the switch out, so Doorway_CheckLink, translated too, read its bank-5 tables with Walker_Move's entry
     bank in MEM (no doorway found, about 3,000 mismatches). A translated routine of a switchable bank runs with its
     bank in MEM, the caller's back after it. Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init
-    (bank 4), which copies ROM $8000 to [00]; the case starts with bank 5 mapped and the game's [00] is bank 4's
-    byte ($BD; bank 5's is $20). Then the caller reads $8000 again into [01]: bank 5's, its own mapping back."""
+    (bank 4), which copies ROM $8000 to [00]; the case starts with bank 5 mapped, the game switches to bank 4 and
+    back (two absorbed switches, the C has neither), and the game's [00] is bank 4's byte ($BD; bank 5's is $20).
+    Then the caller reads $8000 again into [01]: bank 5's, its own mapping back."""
     require_rom()
     prove = load("prove")
     labels, prg = prove.Labels(), prove.prg_image()
@@ -505,12 +506,105 @@ def test_a_switchable_bank_routine_reads_its_own_banks_rom(tmp_path):
     prove.build(out, os.environ.get("CC", "cc"), cdir)
     regs = bytes([0, 0, 0, 0x04])
     rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([5]) + regs + bytes([0xF0]) + diff_record([])
-    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([7]) + struct.pack("<HH", 0, 0) + bytes([5, 4]) + diff_record([]) + bytes([5, 5]) + diff_record([])
     rec += bytes([6]) + regs + bytes([0xF0, 5]) + diff_record([(0x00, 0xBD), (0x01, 0x20)])
     path = out / "cases.bin"
     path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
     lines = prove.run_harness(out, path).stdout.split("\n")
     assert " ok " in lines[0], lines[0]
+
+
+def test_a_c_write_to_the_ram_mirror_lands_on_ram(tmp_path):
+    """Dec 8 (AsmModes, save-ram-clear-ram.c): the mutant ClearLastPage $07 -> $08 made the C clear $0800-$08FE,
+    which the console mirrors onto $0000-$00FE; the harness neither folded nor compared it, so the mutant lived.
+    A C write to $0800-$1FFF lands on $0000-$07FF. Hand-made: a C RoomFlags_MarkVisited writes $42 to $0805;
+    the game writing $42 to $0005 agrees, the game writing nothing does not."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n'
+                                  "    MEM[0x0805] = 0x42;\n}\n")
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+
+    def case(writes):
+        rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
+        rec += diff_record([]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record(writes)
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case([(0x0005, 0x42)]) + case([]))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+    assert lines[1].endswith("after the return: RAM $0005 is $42 in C, $00 in the game"), lines[1]
+
+
+def one_routine_harness(tmp_path, body):
+    """A built harness whose one target, RoomFlags_MarkVisited (fixed bank), has the C `body`."""
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n' + body + "}\n")
+    prove.CDIR = cdir
+    translated, _, externals = prove.read_c()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"])
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    return prove, labels, out
+
+
+def test_a_c_read_through_the_ram_mirror_sees_its_own_stores(tmp_path):
+    """Dec 8 (the sweep's transfer-buf-dispatch.c): Transfer_WriteRecord wrote records on past $07FF and read at
+    $0800 the pointer [00] it had just moved; the C read the mirror as the case began ($00), the game $CC. The
+    mirrors follow the C's stores at every harness call. Hand-made: a C RoomFlags_MarkVisited stores $42 at $0005,
+    writes the PPU address, then writes $0805 (the mirror) to $2007; the game writes $42."""
+    require_rom()
+    prove, _, out = one_routine_harness(tmp_path, "    MEM[0x0005] = 0x42;\n    hw_write(0x2006, 0x00);\n"
+                                                  "    hw_write(0x2007, MEM[0x0805]);\n")
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0)
+    rec += bytes([3]) + struct.pack("<H", 0x2006) + bytes([0x00]) + bytes([3]) + struct.pack("<H", 0x2007) + b"\x42"
+    rec += bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([(0x0005, 0x42)])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+
+
+def test_an_entry_that_changes_bank_1_code_in_ram_is_outside_unless_played(tmp_path):
+    """Dec 8 (the sweep's boomerang-arrow-food.c): Arrow_Draw with ObjDir 0 read a frame table $FF past its start,
+    onto Anim_WriteMirroredSpritePair's STA $03 operand in RAM; the sweep changed that byte and the game ran STA $01.
+    An entry whose bank-1 code in RAM differs from the ROM runs other code: outside if swept or forced, a failure if
+    played. Hand-made: an empty C RoomFlags_MarkVisited, entries that change the first code byte or keep it."""
+    require_rom()
+    prove, labels, out = one_routine_harness(tmp_path, "")
+    ranges, rom = prove.ram_code(labels)
+    addr = ranges[0][0]
+    assert addr == 0x6C90
+    value = prove.prg_image()[addr + rom]
+    regs = bytes([0, 0, 0, 0x04])
+
+    def case(tier, byte):
+        rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
+        rec += diff_record([(addr, byte)]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, value ^ 0xFF)
+                     + case(2, value ^ 0xFF) + case(0, value ^ 0xFF) + case(1, value))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
+    assert lines[0].endswith(f"$6C90, bank 1's code in RAM, is ${value ^ 0xFF:02X}, not the ROM's ${value:02X}")
 
 
 def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):
@@ -543,3 +637,105 @@ def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):
     path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
     lines = prove.run_harness(out, path).stdout.split("\n")
     assert " ok " in lines[0], lines[0]
+
+
+def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tmp_path):
+    """Dec 8 (AsmC7b): Mode5Play_Update's edge sweeps put translated callees outside their own domains (Vire
+    ObjState $80, Moblin ObjShootTimer $FF): 9 of 72,747 swept calls failed. A case that enters a translated
+    callee outside its domain (its accepted.tsv rows) is outside if swept or forced, a failure if played.
+    Likewise a switchable-bank callee the game reaches with another bank mapped (no `JSR Mmc1_SwitchBank`, an
+    absorbed switch, before it): weapon-damage-death.c's swept ObjType made Damage_HandleWeaponHit (bank-1 RAM
+    code) call Gohma_HandleWeaponCollision ($A440, bank 4) with another bank mapped; C ran the C Gohma code.
+    For a mutant (--agreed: only the cases the clean C agreed on) such an exit is the C's doing and fails:
+    save-ram-clear-ram.c's ClearLastPage $07 -> $08 entered Util_ClearRam0300UpTo outside its domain and lived.
+    Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls Moldorm_Init (bank 4, empty), whose domain is
+    MEM[0x0700] == 0."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*", "accepted.tsv"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n    Moldorm_Init();\n}\n')
+    (cdir / "bank4.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n}\n')
+    (cdir / "accepted.tsv").write_text("routine\tkind\titem\treason\nMoldorm_Init\tdomain\tMEM[0x0700] == 0\ttest\n")
+    prove.CDIR, prove.ACCEPTED = cdir, cdir / "accepted.tsv"
+    translated, _, externals = prove.read_c()
+    _, domains = prove.load_accepted()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"], domains)
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+
+    def case(tier, value, switch=True):
+        rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
+        rec += diff_record([(0x0700, value)]) + bytes([7]) + struct.pack("<HH", 0, 0)
+        rec += bytes([5, 4]) + diff_record([]) if switch else b""      # the absorbed switch to bank 4
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, 1) + case(2, 1) + case(0, 1)
+                     + case(1, 0) + case(1, 0, switch=False) + case(0, 0, switch=False))
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert [line.split()[6] for line in lines[:6]] == ["skip", "skip", "FAIL", "ok", "skip", "FAIL"], lines[:6]
+    assert lines[0].endswith("outside the domain: enters Moldorm_Init outside its domain"), lines[0]
+    assert lines[4].endswith("outside the domain: enters Moldorm_Init (bank 4) with bank 7 mapped"), lines[4]
+    (out / "agreed.bin").write_bytes(bytes([1, 0, 0, 1, 1]))
+    lines = prove.run_harness(out, path, agreed=out / "agreed.bin").stdout.split("\n")
+    assert [line.split()[1] + " " + line.split()[6] for line in lines[:3]] == ["0 FAIL", "3 ok", "4 FAIL"], lines
+
+
+def test_a_callee_domain_reads_the_callees_bank(tmp_path):
+    """Dec 9 (the sweep's run-game-nmi.c): 35 played calls of Nmi_Isr failed `enters Transfer_SendCurBuf outside
+    its domain`: its rows read Transfer_BufAddrs in bank 6, which Nmi_Isr selects just before the call, and the
+    check ran before the wrapper mapped bank 6. Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls
+    Moldorm_Init (bank 4, empty) after an absorbed switch to bank 4; Moldorm_Init's domain is its bank's first ROM
+    byte ($BD at $8000)."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*", "accepted.tsv"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n    Moldorm_Init();\n}\n')
+    (cdir / "bank4.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n}\n')
+    (cdir / "accepted.tsv").write_text("routine\tkind\titem\treason\nMoldorm_Init\tdomain\tMEM[0x8000] == 0xBD\ttest\n")
+    prove.CDIR, prove.ACCEPTED = cdir, cdir / "accepted.tsv"
+    translated, _, externals = prove.read_c()
+    _, domains = prove.load_accepted()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"], domains)
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0) + bytes([5, 4]) + diff_record([])
+    rec += bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+
+
+def test_a_flipped_return_sense_lists_the_callers_in_other_files():
+    """Dec 8 (AsmC7b): slice 1 turned Collision_TestPoints from "returns Z" to "returns !Z"; a caller in another
+    file, proven before, still compiled and returned the old sense. protodiff.py lists such callers: a change the
+    compiler cannot see (a flipped flag, a pointer made in-out) is silent, a changed C type is not, and a caller
+    in the defining file is not listed."""
+    pd = load("protodiff")
+    old = pd.signatures("bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns Z */\n"
+                        "void Fireball_Shoot(u8 kind /*A*/, u8 *slot /*X*/);\n"
+                        "void Sprite_HideAll(void);")
+    new = pd.signatures("bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/);  /* returns !Z */\n"
+                        "void Fireball_Shoot(u8 kind /*A*/, u8 *slot /*X in-out*/);\n"
+                        "u8   Sprite_HideAll(void);  /* returns Y */")
+    diff = {n: (old[n], new[n]) for n in old if old[n] != new[n]}
+    assert [n for n in diff if pd.silent(*diff[n])] == ["Collision_TestPoints", "Fireball_Shoot"]
+    assert pd.describe(new["Collision_TestPoints"]) == "bool(A, *Y) returns !Z"
+    files = {"bank1/overlap.c": "bool Collision_TestPoints(u8 threshold /*A*/, u8 *weapon_index /*Y*/)\n{\n"
+                                "    return 0;\n}\n\nbool Collision_Other(void)\n{\n"
+                                "    u8 y;\n    return Collision_TestPoints(4, &y);\n}\n",
+             "bank4/secrets.c": "bool Collision_CheckTileObjWeapon(void)  /* returns Z */\n{\n    u8 y;\n"
+                                "    /* Collision_TestPoints(...) in a comment is no call */\n"
+                                "    return Collision_TestPoints(8, &y);\n}\n"}
+    assert pd.stale_callers(diff, files)["Collision_TestPoints"] == [("Collision_CheckTileObjWeapon",
+                                                                       "bank4/secrets.c")]

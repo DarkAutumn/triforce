@@ -20,18 +20,21 @@ Edit only:
 - your routines' rows of zelda-asm/c/names.tsv (kept sorted by routine), and your rows of zelda-asm/c/accepted.tsv;
 - new constants in zelda-asm/c/objects.h, directions.h, modes.h, input.h, ppu.h (README "Names"), and
   preconditions in zelda-asm/c/preconditions.h, in the commit of the file that needs them.
-Never: zelda-asm/c/zelda.h or ram.h by hand (generated), zelda-asm/src/, scripts/asmc/, crates/. Never commit
+Never: zelda-asm/c/zelda.h or ram.h by hand (generated), zelda-asm/asm/, scripts/asmc/, crates/. Never commit
 zelda.h: regenerate it in your worktree to compile and prove; the lead regenerates it at the merge.
 
 # Each file, in order
-1. Read zelda-asm/src/bank<N>/<topic>.asm whole: header, KEY FACTS, every routine and its comments.
+1. Read zelda-asm/asm/bank<N>/<topic>.asm whole: header, KEY FACTS, every routine and its comments.
 2. Write zelda-asm/c/bank<N>/<topic>.c: every global code label of the file, in source order, each with the
    header comment (label, bank, address, asm: citation, summary). Names and constants per README.
 3. Prototypes: `python3 scripts/asmc/protos.py` regenerates zelda.h; give your routines' parameters and results
    their names in names.tsv (slot A X Y C Z N V for inputs, *A *X *Y *C *Z *N for outputs, &A &X &Y ... for
    in-out parameters, ret for the return value) and regenerate. A prototype the analysis gets wrong (opaque
    routine, X kept by value, a register it thinks some path leaves unwritten: `always_written`, `REG: why`):
-   names.tsv, with the reason in its third column.
+   names.tsv, with the reason in its third column. Changing a prototype that other files' C already calls (a
+   flipped flag, another register, a pointer made in-out) leaves those callers wrong while the C still compiles:
+   name them in your report; at each merge the lead runs `scripts/asmc/protodiff.py BASE MERGED` and proves
+   again every caller it lists.
 4. Prove: `triforce job run --agent <name> --task asmc --subtask <file> --desc '...' --timeout 40m --
    .venv/bin/python scripts/asmc/prove.py --only <topic>.c --mutate` (build tf first if needed:
    `triforce job build`, or `cargo build --release -p triforce-tools` in a job).
@@ -42,7 +45,8 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      updated takes `in_x == CurObjIndex` in its domain; its forced calls then set CurObjIndex to their X.
      A swept or forced call in which the game calls a banked routine's address with another bank mapped, or a
      call returns into the routine's banked code with another bank mapped (a swept byte opens a path its entry
-     bank never takes, a swept ReturnToBank4), is counted outside by itself; no domain row needed.
+     bank never takes, a swept ReturnToBank4), or one whose entry changes bank 1's code in RAM (a table read
+     past its end onto code), is counted outside by itself; no domain row needed.
    - A gap (an instruction no agreeing call ran, a branch taken one way only, a routine without calls) or a
      surviving mutant: make a call reach it (more --forced, --sweep, --cases), or accept it in accepted.tsv
      with a reason (dead code; a value the game never produces; an equivalent mutant), citing the label. Copy

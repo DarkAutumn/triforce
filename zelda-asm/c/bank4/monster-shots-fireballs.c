@@ -1,4 +1,4 @@
-/* bank4/monster-shots-fireballs.c: src/bank4/monster-shots-fireballs.asm as pseudo-C.
+/* bank4/monster-shots-fireballs.c: asm/bank4/monster-shots-fireballs.asm as pseudo-C.
  *
  * Monster projectiles: making a fireball (Fireball, BossFireball), the update of the straight shots
  * (FlyingRock, $54, MonsterSwordShot, the magic shots, $5A), their bounce off Link's shield, their

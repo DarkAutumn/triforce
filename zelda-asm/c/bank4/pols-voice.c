@@ -1,4 +1,4 @@
-/* bank4/pols-voice.c: src/bank4/pols-voice.asm as pseudo-C.
+/* bank4/pols-voice.c: asm/bank4/pols-voice.asm as pseudo-C.
  *
  * The Pols Voice: walks and jumps on even frames only, with its own two-point tile test, never on the
  * grid and never knocked back. Only the sword class hurts it in the normal weapon tests, but any arrow
@@ -25,9 +25,6 @@
 /* The second test point: $0E right of and 6 below the first. */
 #define SecondPointDX         0x0E
 #define SecondPointDY         0x06
-
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-#define Dir_Vertical          (Dir_Down | Dir_Up)
 
 /* ------------------------------------------------------------------------------------------------
  * PolsVoice_Update  bank 4 $9BA2                                                 asm:PolsVoice_Update

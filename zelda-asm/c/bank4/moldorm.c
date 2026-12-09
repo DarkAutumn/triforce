@@ -1,4 +1,4 @@
-/* bank4/moldorm.c: src/bank4/moldorm.asm as pseudo-C.
+/* bank4/moldorm.c: asm/bank4/moldorm.asm as pseudo-C.
  *
  * The Moldorm: two worms of five segments (slots 1-5, head MoldormHeadA_Id; slots 6-$0A, head
  * MoldormHeadB_Id). Only the heads steer, with the flyer chase and wander routines; each time a head's

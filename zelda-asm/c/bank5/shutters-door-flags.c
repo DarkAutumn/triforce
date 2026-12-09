@@ -1,4 +1,4 @@
-/* bank5/shutters-door-flags.c: src/bank5/shutters-door-flags.asm as pseudo-C.
+/* bank5/shutters-door-flags.c: asm/bank5/shutters-door-flags.asm as pseudo-C.
  *
  * The saved "door opened" flags of a dungeon room (bits 0-3 of its flag byte: right, left, down, up), the
  * per-frame check that opens the room's shutters once triggered, and the entry that starts a door opening.

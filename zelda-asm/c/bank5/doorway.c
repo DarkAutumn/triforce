@@ -1,4 +1,4 @@
-/* bank5/doorway.c: src/bank5/doorway.asm as pseudo-C.
+/* bank5/doorway.c: asm/bank5/doorway.asm as pseudo-C.
  *
  * Dungeon doorways: finding the doorway Link stands at or in, touching its door, locking his input to the
  * doorway's axis, and leaving the room at once through false and bombed walls.
@@ -19,9 +19,6 @@
 #define TouchedDoorType Tmp[0x0D]   /* the type of the door touched */
 #define DoorwayResult   Tmp[0x0E]   /* the doorway's reverse direction index; Door_Touch sets $FF when it blocks */
 #define MovingDir       Tmp[0x0F]   /* the direction of this frame's move */
-
-/* A direction on the left-right axis. */
-#define Dir_Horizontal      (Dir_Right | Dir_Left)
 
 /* Sprites $10 and $11 (4 bytes each); a sprite at Y $F8 is below the screen. */
 #define Sprite10_Y          (16 * 4)

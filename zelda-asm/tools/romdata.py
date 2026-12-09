@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""romdata.py - decodes the game's data tables into the markdown listings under data/.
+"""romdata.py - decodes the game's data tables into the markdown listings under docs/.
 
-The source includes 48 binary blobs with `.INCBIN "dat/X.dat"`; `src/bins.xml` gives each blob's
+The source includes 48 binary blobs with `.INCBIN "dat/X.dat"`; `asm/bins.xml` gives each blob's
 offset and length in the PRG image.  This tool reads the gameplay blobs from a ROM image (PRG0),
 reads the tables that live in the source as `.BYTE` rows through tools/asm.py, decodes them the
 way the game's code does, and writes:
 
-    data/README.md                    formats, with a link to the routine that reads each field
-    data/levelblock-ow.md             overworld rooms and caves (first quest, second-quest patches)
-    data/levelblock-uw-1to6-q1.md     underworld rooms, levels 1-6, first quest
-    data/levelblock-uw-7to9-q1.md     underworld rooms, levels 7-9, first quest
-    data/levelblock-uw-1to6-q2.md     the same for the second quest
-    data/levelblock-uw-7to9-q2.md
-    data/levelinfo.md                 the 252-byte level info block of each level
-    data/objlists.md                  monster lists
-    data/room-layouts.md              room layouts, column tables, squares
-    data/person-text.md               the text strings of cave and dungeon persons
-    levels/level-1.md .. level-9.md   the generated blocks of the level documents (first quest):
+    docs/rom-data.md                  formats, with a link to the routine that reads each field
+    docs/levelblock-ow.md             overworld rooms and caves (first quest, second-quest patches)
+    docs/levelblock-uw-1to6-q1.md     underworld rooms, levels 1-6, first quest
+    docs/levelblock-uw-7to9-q1.md     underworld rooms, levels 7-9, first quest
+    docs/levelblock-uw-1to6-q2.md     the same for the second quest
+    docs/levelblock-uw-7to9-q2.md
+    docs/levelinfo.md                 the 252-byte level info block of each level
+    docs/objlists.md                  monster lists
+    docs/room-layouts.md              room layouts, column tables, squares
+    docs/person-text.md               the text strings of cave and dungeon persons
+    docs/level-1.md .. level-9.md     the generated blocks of the level documents (first quest):
                                       facts, map, rooms, floor plans; the rest of each file is kept
 
 Usage: romdata.py --rom PATH [--out DIR] [--levels DIR]
@@ -41,7 +41,7 @@ PRG0_SHA1 = "a12d74c73a0481599a5d832361d168f4737bbcf6"
 PRG_SIZE = 0x20000
 BANK_SIZE = 0x4000
 
-# Object type names (the table in the README; types that share a name differ by id).
+# Object type names (the table in rom-data.md; types that share a name differ by id).
 OBJ_NAMES = {
     0x01: "Lynel", 0x02: "Lynel", 0x03: "Moblin", 0x04: "Moblin", 0x05: "Goriya", 0x06: "Goriya",
     0x07: "Octorok slow", 0x08: "Octorok fast", 0x09: "blue Octorok slow", 0x0A: "blue Octorok fast",
@@ -54,7 +54,7 @@ OBJ_NAMES = {
     0x2D: "Bubble", 0x2E: "Whirlwind", 0x2F: "Pond fairy", 0x30: "Gibdo", 0x31: "Dodongo", 0x32: "Dodongo",
     0x33: "Gohma", 0x34: "Gohma", 0x35: "Rupee stash", 0x36: "Grumble", 0x37: "Zelda", 0x38: "Digdogger",
     0x39: "Digdogger", 0x3A: "Lanmola", 0x3B: "Lanmola", 0x3C: "Manhandla", 0x3D: "Aquamentus",
-    0x3E: "Ganon", 0x3F: "Guard fire", 0x40: "Standing fire", 0x41: "Moldorm", 0x42: "Gleeok",
+    0x3E: "Ganon", 0x3F: "Prison fire", 0x40: "Standing fire", 0x41: "Moldorm", 0x42: "Gleeok",
     0x43: "Gleeok", 0x44: "Gleeok", 0x45: "Gleeok", 0x46: "Gleeok head", 0x47: "Patra", 0x48: "Patra",
     0x49: "Trap", 0x4A: "Trap", 0x4B: "dungeon person", 0x4C: "dungeon person", 0x4D: "dungeon person",
     0x4E: "dungeon person", 0x4F: "dungeon person", 0x50: "dungeon person", 0x51: "life-or-money person",
@@ -165,9 +165,10 @@ class Source:
             raise DataError("the source does not parse: %s:%s: %s" % (f, n, m))
         self.u2c = asm.upstream_to_current(root)
         self.bins = {}
-        for b in ET.parse(os.path.join(root, "src", "bins.xml")).getroot():
+        for b in ET.parse(os.path.join(root, asm.SRC_DIR, "bins.xml")).getroot():
             self.bins[b.get("FileName")] = (int(b.get("Offset")), int(b.get("Length")))
         self._gpos = {}
+        self.cloc = asm.c_locations(root)
 
     # -- names and links
     def cur(self, up):
@@ -183,8 +184,10 @@ class Source:
             raise DataError(str(e))
 
     def link(self, name, file, line):
-        rel = os.path.relpath(os.path.join(self.prog.src, file), self.outdir).replace(os.sep, "/")
-        return "[`%s`](%s#L%d)" % (name, rel, line)
+        rel = lambda p: os.path.relpath(p, self.outdir).replace(os.sep, "/")
+        path = os.path.join(self.prog.src, file)
+        c = asm.c_view(self.root, self.cloc, path, name)
+        return asm.doc_link(name, "%s#L%d" % (rel(path), line), None if c is None else "%s#L%d" % (rel(c[0]), c[1]))
 
     def ref(self, up):
         """Markdown reference link to the label or symbol with this upstream name."""
@@ -229,7 +232,7 @@ class Source:
 
     def blob_file(self, name):
         if name not in self.bins:
-            raise DataError("%s is not listed in src/bins.xml" % name)
+            raise DataError("%s is not listed in %s/bins.xml" % (name, asm.SRC_DIR))
         off, length = self.bins[name]
         return self.prg[off:off + length]
 
@@ -689,8 +692,8 @@ def write_readme(g):
     A = L.append
     A("# Game data listings")
     A("")
-    A("How to read this: the files in this directory are decoded listings of the game's data tables. They are")
-    A("written by `tools/romdata.py --rom <image>` from a PRG0 ROM image and from the tables in `src/`; do not")
+    A("How to read this: the listings named below are decoded listings of the game's data tables. They are")
+    A("written by `tools/romdata.py --rom <image>` from a PRG0 ROM image and from the tables in `asm/`; do not")
     A("edit them by hand. This file describes every format and links each field to the routine that reads it.")
     A("In the listings every row starts with its id as `$xx`, so `grep '^\\$32 '` finds a room. Hex is written")
     A("`$xx`; bit 7 is the high bit; a room id is `$00`-`$7F` (row in the high nibble, column in the low nibble")
@@ -708,7 +711,7 @@ def write_readme(g):
     A("")
     A("# Blobs")
     A("")
-    A("The source includes 48 binary blobs with `.INCBIN`; `src/bins.xml` gives the offset of each in the PRG")
+    A("The source includes 48 binary blobs with `.INCBIN`; `asm/bins.xml` gives the offset of each in the PRG")
     A("image (the ROM file without its 16-byte header) and its length. Bank = offset / `$4000`.")
     A("")
     A("| Blob | PRG offset | Length | Bank | Included at |")
@@ -1035,10 +1038,10 @@ def write_readme(g):
          R("UnderworldPersonTextSelectorsA"), R("UnderworldPersonTextSelectorsB"),
          R("UnderworldPersonTextSelectorsC"), R("InitUnderworldPerson_Full")))
     A("")
-    A("# Level documents (`levels/level-1.md` .. `level-9.md`)")
+    A("# Level documents (`level-1.md` .. `level-9.md`)")
     A("")
-    A("The nine level documents under `levels/` are written by hand except for four blocks that")
-    A("`tools/romdata.py --rom <image>` fills on every run from the first-quest data of this directory: the")
+    A("The nine level documents in this directory (`levels.md` is their index) are written by hand except for four")
+    A("blocks that `tools/romdata.py --rom <image>` fills on every run from the first-quest data listings: the")
     A("lines between `<!-- generated:facts -->`, `<!-- generated:map -->`, `<!-- generated:rooms -->`,")
     A("`<!-- generated:floors -->` and the matching `<!-- /generated:... -->` line. Everything outside the")
     A("markers is kept byte for byte; a missing document is created from a skeleton; a document that lacks a")
@@ -1112,7 +1115,7 @@ def write_ow(g):
     A("")
     A("How to read this: one row per overworld room `$00`-`$7F` of %s (`%s`), first quest. Each row gives the"
       % (s.ref_label(g.block_labels[0][0]), s.incbin_of(g.block_labels[0][0])))
-    A("six raw attribute bytes A-F, then the fields the game reads from them. The formats are in `README.md`.")
+    A("six raw attribute bytes A-F, then the fields the game reads from them. The formats are in `rom-data.md`.")
     A("The second-quest overworld is the same block with a few bytes patched; those rooms are listed again at")
     A("the end. Find a room with `grep '^\\$77 '`.")
     A("")
@@ -1150,7 +1153,7 @@ def write_ow(g):
     A("One row per cave index (B bits 7-2 of a room): the person's object type, the text it says, its cave")
     A("flags and its three wares with prices, from overworld array E and %s. Flags are explained in"
       % R("OverworldPersonTextSelectors"))
-    A("`README.md`. `rooms` are the first-quest rooms that lead to the cave. %s" % R("InitCaveContinue"))
+    A("`rom-data.md`. `rooms` are the first-quest rooms that lead to the cave. %s" % R("InitCaveContinue"))
     A("")
     b0 = g.ow[0][128:256]
     b1 = g.ow[1][128:256]
@@ -1201,7 +1204,7 @@ def write_uw(g, quest, name, levels):
       % (s.ref_label(lab), s.incbin_of(lab), ", ".join(str(l) for l in levels)))
     A("the %s quest. Each row gives the six raw attribute bytes A-F, then the fields the game reads from"
       % ("first", "second")[quest])
-    A("them. The formats are in `README.md`. Find a room with `grep '^\\$32 '`.")
+    A("them. The formats are in `rom-data.md`. Find a room with `grep '^\\$32 '`.")
     A("")
     A("Columns:")
     A("")
@@ -1296,7 +1299,7 @@ def write_levelinfo(g):
     A("How to read this: one section per level (`0` = overworld) and quest, decoded from the level info blocks")
     A("(%s) with the second-quest tables applied for Q2 (%s). Every line starts with the RAM symbol of the field;"
       % (R("LevelInfoAddrs"), R("UpdateMode2Load_Full")))
-    A("the field formats are in `README.md`. A position is written X,Y. The overworld block is the same in")
+    A("the field formats are in `rom-data.md`. A position is written X,Y. The overworld block is the same in")
     A("both quests. Palettes and transfer records are given as raw bytes.")
     A("")
     A("# Summary")
@@ -1462,7 +1465,7 @@ def write_layouts(g):
     A("")
     A("How to read this: every room layout as stored (its column descriptors) and decoded into a grid of")
     A("square indexes (hex, without `$`; column `c0` is the left edge, row `r0` the top). The square tables")
-    A("at the end give the tiles of each square index. The formats are in `README.md`. Find a layout with")
+    A("at the end give the tiles of each square index. The formats are in `rom-data.md`. Find a layout with")
     A("`grep '^OW \\$22 '` or `grep '^UW \\$0A '`; its grid follows the line.")
     A("")
     A("- Overworld layouts: 16 columns x 11 rows. %s" % RS("LayoutRoomOW", "LayoutRoomOrCaveOW"))
@@ -1637,7 +1640,7 @@ def write_text(g):
     A("what the textbox shows, lines separated by ` / `, with the blanks at both ends of each line removed;")
     A("`indent` is the number of leading blank cells of each line (`f` = fast blanks, code `$25`, that take no")
     A("time; `s` = ordinary blanks, code `$24`); `line` is the textbox line each part goes to. `said by` comes")
-    A("from the selector tables. The encoding is in `README.md`. %s" % R("UpdatePersonState_Textbox"))
+    A("from the selector tables. The encoding is in `rom-data.md`. %s" % R("UpdatePersonState_Textbox"))
     A("")
     A("- Cave persons: %s, indexed by person type - `$6A`. %s" % (R("OverworldPersonTextSelectors"), R("InitCaveContinue")))
     A("- Hint caves, after Link pays: %s for person type `$75`, %s for the others, indexed by the ware touched. %s"
@@ -1718,7 +1721,7 @@ Generated from the level data by `tools/romdata.py`; do not edit between the mar
 """
 
 ITEM_NONE, ITEM_KEY, ITEM_TRIFORCE = 0x03, 0x19, 0x1B
-CELLAR_KEESE = 0x1B                 # a cellar always holds four of these (README, "Cellar rooms")
+CELLAR_KEESE = 0x1B                 # a cellar always holds four of these (rom-data.md, "Cellar rooms")
 DOOR_LETTERS = [None, ".", "F", "F", "X", "K", "K", "S"]        # by door type; None = open
 SIDES = (("N", -16), ("S", 16), ("W", -1), ("E", 1))
 # Underworld floor squares by their primary tile: (character of the floor plans, word of the `floor` column).
@@ -2184,7 +2187,7 @@ def load_prg(path):
 def build(root, prg, outdir, levels_dir=None):
     """{file name: text} of every listing; with levels_dir also {path: text} of the level documents."""
     g = Game(Source(root, prg, outdir))
-    out = {"README.md": write_readme(g), "levelblock-ow.md": write_ow(g), "levelinfo.md": write_levelinfo(g),
+    out = {"rom-data.md": write_readme(g), "levelblock-ow.md": write_ow(g), "levelinfo.md": write_levelinfo(g),
            "objlists.md": write_objlists(g), "room-layouts.md": write_layouts(g), "person-text.md": write_text(g)}
     for q in (0, 1):
         for name in dict.fromkeys(l.name for l in g.block_labels[q][1:]):
@@ -2198,13 +2201,13 @@ def build(root, prg, outdir, levels_dir=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rom", required=True, help="ROM image (16-byte header followed by the PRG0 image)")
-    ap.add_argument("--out", help="output directory (default: data/ beside tools/)")
-    ap.add_argument("--levels", help="directory of the level documents (default: levels/ beside tools/)")
+    ap.add_argument("--out", help="output directory (default: docs/ beside tools/)")
+    ap.add_argument("--levels", help="directory of the level documents (default: docs/ beside tools/)")
     ap.add_argument("--root", default=asm.ROOT, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     root = os.path.abspath(args.root)
-    outdir = os.path.abspath(args.out) if args.out else os.path.join(root, "data")
-    levels_dir = os.path.abspath(args.levels) if args.levels else os.path.join(root, "levels")
+    outdir = os.path.abspath(args.out) if args.out else os.path.join(root, asm.DOCS_DIR)
+    levels_dir = os.path.abspath(args.levels) if args.levels else os.path.join(root, asm.DOCS_DIR)
     try:
         prg = load_prg(args.rom)
     except OSError as e:

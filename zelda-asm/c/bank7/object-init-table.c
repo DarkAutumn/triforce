@@ -1,4 +1,4 @@
-/* bank7/object-init-table.c: src/bank7/object-init-table.asm as pseudo-C.
+/* bank7/object-init-table.c: asm/bank7/object-init-table.asm as pseudo-C.
  *
  * The first update of an object: in the OW rooms that have it, a monster walks in from the screen edge
  * (one at a time, never near Link, without a spawn cloud); then its start timer, attributes and HP, and
@@ -132,7 +132,7 @@ void Obj_Init(void)
     case Manhandla:          Manhandla_Init(obj_index);                 break;
     case Aquamentus:         Aquamentus_Init(obj_index);                break;
     case Ganon:              Ganon_Init(obj_index);                     break;
-    case GuardFire:
+    case FirePrison:
     case StandingFire:       Obj_DoNothing();                           break;
     case Moldorm:            Moldorm_Init();                            break;
     case Gleeok1:

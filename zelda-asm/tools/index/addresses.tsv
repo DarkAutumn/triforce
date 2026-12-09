@@ -1,0 +1,3000 @@
+name	bank	address	offset	parent
+Song_PhraseHeaderOffsets	0	$8D60	3424	
+Song_DemoPhraseHeaders	0	$8D84	3460	
+Song_ItemTakenPhraseHeader	0	$8DC7	3527	
+Song_EndLevelPhraseHeader	0	$8DCE	3534	
+Song_OverworldPhraseHeaders	0	$8DD5	3541	
+Song_UnderworldPhraseHeaders	0	$8DFD	3581	
+Song_LastLevelPhraseHeader	0	$8E0D	3597	
+Song_GanonPhraseHeader	0	$8E15	3605	
+Song_EndingPhraseHeaders	0	$8E1D	3613	
+Song_ZeldaPhraseHeader	0	$8E55	3669	
+Song_ItemTakenScript	0	$8E5D	3677	
+Song_OverworldScript	0	$8E70	3696	
+Song_UnderworldScript	0	$90DD	4317	
+Song_EndLevelScript	0	$91A4	4516	
+Song_LastLevelScript	0	$91FD	4605	
+Song_GanonScript	0	$92CC	4812	
+Song_EndingScript	0	$92F7	4855	
+Song_DemoScript	0	$948B	5259	
+Song_ZeldaScript	0	$97C4	6084	
+Audio_Drive	0	$9825	6181	
+@Play	0	$9835	6197	Audio_Drive
+@Paused	0	$9846	6214	Audio_Drive
+Audio_Tune0Scripts	0	$985B	6235	
+Audio_DriveTune0_SilenceSong	0	$98C9	6345	
+Audio_DriveTune0	0	$98CC	6348	
+@CheckCurrentTune	0	$98DC	6364	Audio_DriveTune0
+@ChangeTune	0	$98E2	6370	Audio_DriveTune0
+@KeepPlaying	0	$98F1	6385	Audio_DriveTune0
+@PrepNote	0	$9911	6417	Audio_DriveTune0
+@PlayNote	0	$991D	6429	Audio_DriveTune0
+Sample_Silence	0	$9926	6438	
+Sfx_StartArrow	0	$993A	6458	
+Sfx_ContinueArrow	0	$994B	6475	
+Sfx_StartStairs	0	$9952	6482	
+Sfx_ContinueStairs	0	$995D	6493	
+Sfx_PlayNote	0	$996E	6510	
+Sfx_SetVolumeAndLength	0	$997B	6523	
+Sfx_SilenceIfEnded	0	$9985	6533	
+Sfx_StartSword	0	$9992	6546	
+Sfx_ContinueSword	0	$9999	6553	
+Sfx_Drive	0	$99A0	6560	
+@PlayBombSfx	0	$99D9	6617	Sfx_Drive
+@ContinueBombSfx	0	$99E0	6624	Sfx_Drive
+@PlayFlameSfx	0	$99E7	6631	Sfx_Drive
+@ContinueFlameSfx	0	$99EE	6638	Sfx_Drive
+@PlaySeaSfx	0	$99FD	6653	Sfx_Drive
+@ContinueSeaSfx	0	$9A09	6665	Sfx_Drive
+@SetSeaSfxParams	0	$9A28	6696	Sfx_Drive
+Sfx_BombNotes	0	$9A3D	6717	
+Audio_Tune1Scripts	0	$9A55	6741	
+Audio_DriveTune1	0	$9AD5	6869	
+@SilenceThenPlay	0	$9AE2	6882	Audio_DriveTune1
+@ChangeTune	0	$9AE7	6887	Audio_DriveTune1
+@KeepPlaying	0	$9AFA	6906	Audio_DriveTune1
+@PrepNote	0	$9B25	6949	Audio_DriveTune1
+@PlayNote	0	$9B32	6962	Audio_DriveTune1
+@CheckVibrate	0	$9B47	6983	Audio_DriveTune1
+@Exit	0	$9B64	7012	Audio_DriveTune1
+Audio_Tune1EnvelopeDuties	0	$9B65	7013	
+Sample_Drive	0	$9B85	7045	
+@CheckBgSample	0	$9BA9	7081	Sample_Drive
+@Exit	0	$9BAE	7086	Sample_Drive
+@ChangeSampleLow	0	$9BAF	7087	Sample_Drive
+@ChangeSampleMid	0	$9BB3	7091	Sample_Drive
+Sample_DmcAddrs	0	$9BEE	7150	
+Sample_DmcLengths	0	$9BF5	7157	
+Sample_DmcRates	0	$9BFC	7164	
+Audio_SetSq0DutyAndSweep	0	$9C03	7171	
+Unused_EmitSquareNoteWithDutyAndSweep0	0	$9C0A	7178	
+Audio_EmitSquareNote0	0	$9C0D	7181	
+Audio_EmitNote_Return	0	$9C20	7200	
+Audio_SetSq1DutyAndSweep	0	$9C21	7201	
+Unused_EmitSquareNoteWithDutyAndSweep1	0	$9C28	7208	
+Audio_EmitSquareNote1	0	$9C2B	7211	
+Audio_EmitTriangleNote	0	$9C3F	7231	
+Audio_VibratePitch	0	$9C54	7252	
+@GoDown	0	$9C62	7266	Audio_VibratePitch
+@Exit	0	$9C67	7271	Audio_VibratePitch
+Song_Drive_KeepPlaying	0	$9C68	7272	
+Song_Drive	0	$9C6B	7275	
+@ChangeSong	0	$9C76	7286	Song_Drive
+@PlayFirstDemoPhrase	0	$9C93	7315	Song_Drive
+@PlayFirstUnderworldPhrase	0	$9C97	7319	Song_Drive
+@PlayFirstOverworldPhrase	0	$9C9B	7323	Song_Drive
+Song_SetPrevPhraseIndex	0	$9C9D	7325	
+Song_PlayNextPhrase	0	$9C9F	7327	
+@PlayNextUnderworldPhrase	0	$9CBA	7354	Song_PlayNextPhrase
+@PlayNextOverworldPhrase	0	$9CC6	7366	Song_PlayNextPhrase
+@PlayNextDemoPhrase	0	$9CD2	7378	Song_PlayNextPhrase
+@PlaySinglePhraseSong	0	$9CDE	7390	Song_PlayNextPhrase
+Song_PrepPhrase	0	$9CE5	7397	
+Song_PlayFrame	0	$9D2C	7468	
+@SongEnded	0	$9D3F	7487	Song_PlayFrame
+Song_Silence	0	$9D46	7494	
+Song_PlayAgain	0	$9D54	7508	
+Song_PrepSq1Note	0	$9D57	7511	
+Song_PlaySq1Note	0	$9D65	7525	
+@SkipSq1	0	$9D7D	7549	Song_PlaySq1Note
+Song_ApplySq1Effects	0	$9D83	7555	
+@HandleSq0	0	$9DAE	7598	Song_ApplySq1Effects
+@PlaySq0	0	$9DD0	7632	Song_ApplySq1Effects
+@SkipSq0	0	$9DE8	7656	Song_ApplySq1Effects
+@ApplySq0Effects	0	$9DEE	7662	Song_ApplySq1Effects
+@HandleTrg	0	$9E19	7705	Song_ApplySq1Effects
+@PrepNoteOrPassage	0	$9E26	7718	Song_ApplySq1Effects
+@EndOfPassage	0	$9E47	7751	Song_ApplySq1Effects
+@PrepNoteTrg	0	$9E55	7765	Song_ApplySq1Effects
+@PlayNoteTrg	0	$9E6A	7786	Song_ApplySq1Effects
+@ApplyTrgEffects	0	$9E78	7800	Song_ApplySq1Effects
+@SetTrgLinear	0	$9E92	7826	Song_ApplySq1Effects
+@HandleNoise	0	$9E95	7829	Song_ApplySq1Effects
+@Exit	0	$9ED3	7891	Song_ApplySq1Effects
+Song_NoiseVolumes	0	$9ED4	7892	
+Song_NoisePeriods	0	$9ED8	7896	
+Song_NoiseLengths	0	$9EDC	7900	
+Song_GetNoiseNoteLength	0	$9EE0	7904	
+Song_GetNoteLength	0	$9EE6	7910	
+Unused_GetSongNoteLengthWithAbsIndex	0	$9EF1	7921	
+Sfx_StairsNotes	0	$9EF9	7929	
+Audio_NotePeriods	0	$9F00	7936	
+Song_PrepareEnvelope	0	$9F72	8050	
+Song_ShapeVolume	0	$9F7C	8060	
+@ReturnValue	0	$9F8F	8079	Song_ShapeVolume
+Song_EnvelopeVolumes	0	$9F92	8082	
+Sfx_SwordNotes	0	$9FB2	8114	
+Sfx_ArrowNotes	0	$9FBC	8124	
+Sfx_FlameVolumes	0	$9FC1	8129	
+Song_NoteLengths0	0	$9FD1	8145	
+Song_NoteLengths1	0	$9FD9	8153	
+Song_NoteLengths2	0	$9FE1	8161	
+Song_NoteLengths3	0	$9FE9	8169	
+Song_NoteLengths4	0	$9FF1	8177	
+Mode_BeginUpdate	1	$6C90	25856	
+Mode_BeginUpdate_Return	1	$6C96	25862	
+StatusBar_TextTransferBufTemplate	1	$6C97	25863	
+Inv_ChangeRupees	1	$6CC0	25904	
+@ResetSlot	1	$6CD6	25926	Inv_ChangeRupees
+@CheckSubtract	1	$6CF0	25952	Inv_ChangeRupees
+StatusBar_FormatText	1	$6D00	25968	
+@FormatKeyCount	1	$6D3E	26030	StatusBar_FormatText
+@FormatBombCount	1	$6D46	26038	StatusBar_FormatText
+Text_FormatDecimalCountByteInTextBuf	1	$6D50	26048	
+Text_CopyTripletToTextBuf	1	$6D55	26053	
+Text_FormatDecimalCountByte	1	$6D64	26068	
+Text_FormatCharDoublet	1	$6D75	26085	
+Sample_Play	1	$6D7C	26092	
+Sfx_Play	1	$6D80	26096	
+ModeBCave_Init_Sub7_EnterCave	1	$6D89	26105	
+Save_FileBChecksums	1	$6D9C	26124	
+Room_ResetTileObjInfo	1	$6DB7	26151	
+Dir_ReverseIndexToDir	1	$6DC3	26163	
+Save_FileAAddressSets	1	$6DC7	26167	
+Save_FileAAddressSet1	1	$6DD5	26181	
+Save_FileAAddressSet2	1	$6DE3	26195	
+Save_FetchFileAAddressSet	1	$6DF1	26209	
+Boomerang_PlaySfx	1	$6E10	26240	
+Sprite_HideObjectSprites	1	$6E1D	26253	
+Sprite_CycleCurIndex	1	$6E36	26278	
+Sprite_CycleIndexInA	1	$6E39	26281	
+Sprite_ResetCurIndex	1	$6E40	26288	
+Person_BlockLinkMovingUp	1	$6E46	26294	
+Text_FormatDecimalByte	1	$6E55	26309	
+@WriteHighChars	1	$6E69	26329	Text_FormatDecimalByte
+Math_DivideBy10	1	$6E6E	26334	
+@Loop	1	$6E70	26336	Math_DivideBy10
+Text_FormatHeartRows	1	$6E79	26345	
+@LoopHeartSlot	1	$6EA1	26385	Text_FormatHeartRows
+@ChooseTile	1	$6EAE	26398	Text_FormatHeartRows
+@EmitSpace	1	$6EB6	26406	Text_FormatHeartRows
+@CheckOccupiedSlot	1	$6EBA	26410	Text_FormatHeartRows
+@EmitFullHeart	1	$6EC0	26416	Text_FormatHeartRows
+@CheckPartial	1	$6EC4	26420	Text_FormatHeartRows
+@EmitEmptyHeart	1	$6ED5	26437	Text_FormatHeartRows
+@EmitChar	1	$6ED7	26439	Text_FormatHeartRows
+Audio_SilenceAll	1	$6EE9	26457	
+Sprite_HalfOffsetsX	1	$6EF9	26473	
+Link_PutSpritesBehindSideDoorways	1	$6EFB	26475	
+@LoopSprite	1	$6F05	26485	Link_PutSpritesBehindSideDoorways
+@AddPriority	1	$6F13	26499	Link_PutSpritesBehindSideDoorways
+@NextSprite	1	$6F1B	26507	Link_PutSpritesBehindSideDoorways
+Room_BoundDirHorizontally	1	$6F29	26521	
+@Left	1	$6F45	26549	Room_BoundDirHorizontally
+@Right	1	$6F62	26578	Room_BoundDirHorizontally
+Room_BoundDir_Cancel	1	$6F6B	26587	
+Room_BoundDirVertically	1	$6F73	26595	
+@Up	1	$6F8F	26623	Room_BoundDirVertically
+@Down	1	$6FAC	26652	Room_BoundDirVertically
+Room_BoundDir_Return	1	$6FB5	26661	
+Room_BoundDirA	1	$6FB6	26662	
+Room_BoundDir	1	$6FB8	26664	
+Obj_AddQSpeedToPosFrac	1	$6FC1	26673	
+@ClearCarry	1	$6FD9	26697	Obj_AddQSpeedToPosFrac
+Obj_SubQSpeedFromPosFrac	1	$6FE8	26712	
+@SetCarry	1	$7000	26736	Obj_SubQSpeedFromPosFrac
+Dir_Opposites	1	$700F	26751	
+Dir_GetOpposite	1	$7013	26755	
+@Loop	1	$7015	26757	Dir_GetOpposite
+Math_Abs	1	$701F	26767	
+Math_Negate	1	$7021	26769	
+Obj_MoveShot	1	$7027	26775	
+@ReturnBlocked	1	$7045	26805	Obj_MoveShot
+Dir_GetDirsAndDistancesToTarget	1	$704A	26810	
+Dir_CalcAimSpeedIndex	1	$706F	26847	
+@Sorted	1	$7087	26871	Dir_CalcAimSpeedIndex
+@Turn	1	$7090	26880	Dir_CalcAimSpeedIndex
+@Return	1	$70A8	26904	Dir_CalcAimSpeedIndex
+Boomerang_SetReturnSpeed	1	$70AB	26907	
+@Exit	1	$70C2	26930	Boomerang_SetReturnSpeed
+Dir_GetAxisDirAndDistanceToTarget	1	$70C3	26931	
+@Subtract	1	$70D1	26945	Dir_GetAxisDirAndDistanceToTarget
+Dir_ToTarget_Return	1	$70DC	26956	
+Bomb_Wield	1	$70DD	26957	
+@FoundSlot	1	$70F9	26985	Bomb_Wield
+@Activate	1	$7106	26998	Bomb_Wield
+Link_UseItem_SetWeaponState	1	$7114	27012	
+Link_UseItem_SetAnimCounter1	1	$7116	27014	
+Link_UseItem_SetState10	1	$711B	27019	
+Link_PlaceWeaponAhead	1	$711F	27023	
+Link_PlaceWeaponAhead_Return	1	$713B	27051	
+Dir_ChooseHorizontalOffset	1	$713C	27052	
+@GetValue	1	$714A	27066	Dir_ChooseHorizontalOffset
+Dir_ChooseHorizontalOffset_Return	1	$714E	27070	
+Candle_Wield	1	$714F	27071	
+@NotInUse	1	$715A	27082	Candle_Wield
+Room_GetShortcutOrItemXY	1	$718A	27130	
+Room_GetShortcutOrItemXYForRoomId	1	$718C	27132	
+Obj_ResetSlotFields	1	$71A5	27157	
+Bomb_UpdateFlashEffect	1	$71BB	27179	
+@Clear	1	$71D2	27202	Bomb_UpdateFlashEffect
+@SetMask	1	$71DB	27211	Bomb_UpdateFlashEffect
+@Exit	1	$71DD	27213	Bomb_UpdateFlashEffect
+StatusBar_UpdateLinkPositionMarker	1	$71DE	27214	
+StatusBar_UpdatePositionMarker	1	$71ED	27229	
+@PopSetAttr	1	$723B	27307	StatusBar_UpdatePositionMarker
+@SetAttr	1	$723C	27308	StatusBar_UpdatePositionMarker
+StatusBar_UpdatePositionMarker_Return	1	$723F	27311	
+Mode_UpdateCurtainEffect_ReturnToBank2	1	$7240	27312	
+Mode_UpdateCurtainEffect	1	$7248	27320	
+@LoopColumn	1	$7250	27328	Mode_UpdateCurtainEffect
+@Exit	1	$7273	27363	Mode_UpdateCurtainEffect
+Math_Add1ToInt16At0	1	$7274	27364	
+Math_AddToInt16At0	1	$7276	27366	
+Math_Add1ToInt16At2	1	$7280	27376	
+Math_AddToInt16At2	1	$7282	27378	
+Math_Add1ToInt16At4	1	$728C	27388	
+Math_AddToInt16At4	1	$728E	27390	
+Math_Sub1FromInt16At4	1	$7298	27400	
+Item_IdToSlot	1	$72A4	27412	
+Item_IdToDescriptor	1	$72C8	27448	
+Item_SlotToPaletteOffsetsOrValues	1	$72EC	27484	
+RoomFlags_SetItemTaken	1	$730C	27516	
+RoomFlags_GetItemTaken	1	$7314	27524	
+Link_TunicColorsByRing	1	$7325	27541	
+Item_TryTakeRoomItem	1	$7328	27544	
+Item_TryTake	1	$733F	27567	
+Item_Take	1	$7370	27616	
+@SkipLift	1	$7391	27649	Item_Take
+Item_Take_SetValue	1	$73B5	27685	
+Item_Take_Return	1	$73B8	27688	
+Item_Take5Rupees	1	$73B9	27689	
+Item_Take_CheckClass1	1	$73C2	27698	
+@SetItemValueFF	1	$73E9	27737	Item_Take_CheckClass1
+@TakeHeartContainer	1	$7404	27764	Item_Take_CheckClass1
+@TakeRupee	1	$7410	27776	Item_Take_CheckClass1
+@CheckClass2	1	$7413	27779	Item_Take_CheckClass1
+Item_TakeClass0PerLevel	1	$7419	27785	
+@Exit	1	$744A	27834	Item_TakeClass0PerLevel
+Item_TakeHearts	1	$744B	27835	
+Item_TakeHeartsNoSound	1	$744E	27838	
+@CompareHearts	1	$7452	27842	Item_TakeHeartsNoSound
+@AddWholeHeart	1	$745E	27854	Item_TakeHeartsNoSound
+@FillHeartPartial	1	$7466	27862	Item_TakeHeartsNoSound
+Inv_CompareHeartsToContainers	1	$746C	27868	
+Item_Take_GoPowerTriforce	1	$747C	27884	
+Item_TakeClass2Grade	1	$7484	27892	
+Item_TakeOneRupee	1	$74A3	27923	
+Item_TakeOneRupee_Return	1	$74AB	27931	
+Sfx_PlayKeyTakenTune	1	$74AC	27932	
+Palette_AnimateFade	1	$74B7	27943	
+@CopyPalette	1	$74E2	27986	Palette_AnimateFade
+@Exit	1	$7506	28022	Palette_AnimateFade
+@ReturnDone	1	$7507	28023	Palette_AnimateFade
+Sprite_BlankPriorityTemplates	1	$750A	28026	
+Sprite_WriteBlankPrioritySprites	1	$7512	28034	
+@Loop	1	$7516	28038	Sprite_WriteBlankPrioritySprites
+Maze_LostWoodsDirs	1	$7527	28055	
+Maze_LostHillsDirs	1	$752B	28059	
+Maze_CheckStep	1	$752F	28063	
+@AdvanceMaze	1	$7543	28083	Maze_CheckStep
+@SetNextRoom	1	$7546	28086	Maze_CheckStep
+@Exit	1	$7548	28088	Maze_CheckStep
+@ResetMazeStep	1	$7549	28089	Maze_CheckStep
+@Mismatch	1	$754F	28095	Maze_CheckStep
+@Reset	1	$7553	28099	Maze_CheckStep
+@CheckMountainMaze	1	$7558	28104	Maze_CheckStep
+@Match	1	$7566	28118	Maze_CheckStep
+@PlaySecretTune	1	$756A	28122	Maze_CheckStep
+Ppu_MapScreenPosToAddr	1	$7570	28128	
+Filler_6DFA	1	$758A	28154	
+Anim_ObjFrameOffsets	1	$7594	28164	
+Anim_ObjFrameTiles	1	$7613	28291	
+Anim_ObjFrameAttrs	1	$76DF	28495	
+Sprite_RollingOffsets	1	$77AB	28699	
+Anim_AnimateAndDrawObjectWalking	1	$77D4	28740	
+Anim_DrawObjectMirrored	1	$77DB	28747	
+Anim_DrawObjectNotMirrored	1	$77DF	28751	
+Anim_DrawObjectWithType	1	$77E6	28758	
+Anim_DrawObjectWithAnim	1	$77E7	28759	
+Anim_DrawObjectWithAnimAndSpecificSprites	1	$7804	28788	
+@UseTableAttr	1	$7838	28840	Anim_DrawObjectWithAnimAndSpecificSprites
+@DrawHalfWidth	1	$7849	28857	Anim_DrawObjectWithAnimAndSpecificSprites
+Anim_WriteHorizontallyFlippableSpritePair	1	$784E	28862	
+Anim_WriteSpritePair	1	$7868	28888	
+@LoopSide	1	$786F	28895	Anim_WriteSpritePair
+Anim_WriteSpritePairNotFlashing	1	$7885	28917	
+@LoopSprite	1	$788A	28922	Anim_WriteSpritePairNotFlashing
+Anim_ItemFrameOffsets	1	$78B7	28967	
+Anim_ItemFrameTiles	1	$78DC	29004	
+Anim_WriteStaticItemSpritesWithAttributes	1	$790C	29052	
+Anim_WriteItemSprites	1	$7915	29061	
+Anim_WriteSpecificItemSprites	1	$792C	29084	
+@Narrow	1	$7955	29125	Anim_WriteSpecificItemSprites
+@Wide	1	$796A	29146	Anim_WriteSpecificItemSprites
+@Slim	1	$7975	29157	Anim_WriteSpecificItemSprites
+Anim_WriteMirroredSpritePair	1	$7979	29161	
+Anim_SetSpriteDescriptorRedPaletteRow	1	$7986	29174	
+Anim_SetSpriteDescriptorAttributes	1	$7988	29176	
+Anim_WriteLevelPaletteSprite	1	$798D	29181	
+Anim_WriteSprite	1	$7991	29185	
+Anim_WriteSpecificSprite	1	$79A5	29205	
+Anim_EndWriteSprite	1	$79AF	29215	
+Person_DrawAndCheckCollisions_Common	1	$79BA	29226	
+Person_Draw	1	$79CA	29242	
+Collision_CheckMonsterVsWeaponsAndLink	1	$79D0	29248	
+@CheckLink	1	$79FD	29293	Collision_CheckMonsterVsWeaponsAndLink
+@Exit	1	$7A1C	29324	Collision_CheckMonsterVsWeaponsAndLink
+@CheckCaptors	1	$7A1D	29325	Collision_CheckMonsterVsWeaponsAndLink
+@Exit2	1	$7A2C	29340	Collision_CheckMonsterVsWeaponsAndLink
+Obj_GetMiddle	1	$7A2D	29341	
+Damage_ObjTypeDamageToLink	1	$7A4A	29370	
+Link_CheckMonsterTouch	1	$7AA7	29463	
+Link_CheckMonsterTouch_NoReset	1	$7AC5	29493	
+@FacingOpposite	1	$7B20	29584	Link_CheckMonsterTouch_NoReset
+@Parry	1	$7B30	29600	Link_CheckMonsterTouch_NoReset
+Link_CheckMonsterTouch_Return	1	$7B39	29609	
+Link_HarmByObjType	1	$7B3A	29610	
+Link_BeHarmed	1	$7B4F	29631	
+@ResetHelp	1	$7B67	29655	Link_BeHarmed
+@BorrowHeart	1	$7B90	29696	Link_BeHarmed
+@HandleDied	1	$7BA9	29721	Link_BeHarmed
+Link_BeHarmed_Return	1	$7BC1	29745	
+Boomerang_CheckMonsterCollision	1	$7BC2	29746	
+Collision_CheckWeaponPointVsMonster	1	$7BE2	29778	
+Damage_HandleWeaponHit	1	$7C16	29830	
+@CheckZolVire	1	$7C2B	29851	Damage_HandleWeaponHit
+@CheckDarknut	1	$7C3F	29871	Damage_HandleWeaponHit
+Damage_DealToMonster	1	$7C54	29892	
+Collision_CheckWeaponPointVsMonster_Return	1	$7C68	29912	
+Damage_PlayParryTuneUnlessBombOrFire	1	$7C69	29913	
+Damage_KillMonster	1	$7C76	29926	
+@SetDyingMetastate	1	$7C8F	29951	Damage_KillMonster
+Shove_ResetAndClearInvincibility	1	$7C96	29958	
+SwordShot_CheckMonsterCollision	1	$7C9D	29965	
+@CheckCollision	1	$7CCA	30010	SwordShot_CheckMonsterCollision
+@Exit	1	$7CDB	30027	SwordShot_CheckMonsterCollision
+Bomb_CheckBombOrFireVsMonster	1	$7CDC	30028	
+@SetHotspot	1	$7D01	30065	Bomb_CheckBombOrFireVsMonster
+Bomb_CheckBombOrFireVsMonster_Return	1	$7D25	30101	
+Sword_DamagePoints	1	$7D26	30102	
+Sword_CheckMonsterCollision	1	$7D29	30105	
+Collision_CheckStabVsMonster	1	$7D3C	30124	
+@Horizontal	1	$7D4D	30141	Collision_CheckStabVsMonster
+@SetVerticalThreshold	1	$7D53	30147	Collision_CheckStabVsMonster
+Arrow_CheckArrowOrRodVsMonster	1	$7D5F	30159	
+Collision_CheckShotVsMonster	1	$7D86	30198	
+Damage_ParryOrShove	1	$7DAA	30234	
+@Shove	1	$7DC2	30258	Damage_ParryOrShove
+Damage_PlayParryTune	1	$7DC5	30261	
+Collision_CheckShotVsMonster_Return	1	$7DCA	30266	
+Collision_CheckThinWeaponVsMonster	1	$7DCB	30267	
+Collision_CheckThinWeaponVsMonster_Thresholds	1	$7DD1	30273	
+@CheckHorizontal	1	$7DEA	30298	Collision_CheckThinWeaponVsMonster_Thresholds
+@Test	1	$7DF8	30312	Collision_CheckThinWeaponVsMonster_Thresholds
+Collision_TestPoints	1	$7DFB	30315	
+Collision_TestPointsWithThresholds	1	$7DFF	30319	
+@ReturnValue	1	$7E23	30355	Collision_TestPointsWithThresholds
+Shove_Begin	1	$7E26	30358	
+@CalcDir	1	$7E33	30371	Shove_Begin
+@UseDistance	1	$7E51	30401	Shove_Begin
+@CheckHorizontal	1	$7E57	30407	Shove_Begin
+@CheckVertical	1	$7E64	30420	Shove_Begin
+@CheckDefender	1	$7E6C	30428	Shove_Begin
+@Exit	1	$7E9D	30477	Shove_Begin
+@MonsterDefender	1	$7E9E	30478	Shove_Begin
+@CheckInvincible	1	$7EB0	30496	Shove_Begin
+@Gohma	1	$7EC0	30512	Shove_Begin
+@CheckEyeOpen	1	$7ECA	30522	Shove_Begin
+@SetShoveDir	1	$7ED1	30529	Shove_Begin
+@ExitMonster	1	$7EE0	30544	Shove_Begin
+Filler_Bank1CodeTail	1	$7EE1	30545	
+Person_TextAddrs	1	$8000	16384	
+Person_Text	1	$804C	16460	
+Cave_PersonTextSelectors	1	$85A2	17826	
+Cave_MoneyGameLossAmounts	1	$85B6	17846	
+Cave_MoneyGamePermutations	1	$85B8	17848	
+Cave_MoneyGamePermutationEndIndexes	1	$85CA	17866	
+Cave_Init	1	$85D0	17872	
+@CheckTaken	1	$85EA	17898	Cave_Init
+Link_Unhalt	1	$85F4	17908	
+Cave_Init_SetUpTextAndWares	1	$85F9	17913	
+@CopyCaveBytes	1	$8619	17945	Cave_Init_SetUpTextAndWares
+@ChoosePermutation	1	$8653	18003	Cave_Init_SetUpTextAndWares
+@FoundPermutation	1	$865D	18013	Cave_Init_SetUpTextAndWares
+@CopyPermutation	1	$8662	18018	Cave_Init_SetUpTextAndWares
+@ArrangeAmounts	1	$868B	18059	Cave_Init_SetUpTextAndWares
+@ResetTextbox	1	$8697	18071	Cave_Init_SetUpTextAndWares
+Person_SetUpWithFires	1	$86A3	18083	
+Cave_PriceListTemplateTransferBuf	1	$86CA	18122	
+Cave_UpdatePerson	1	$86DB	18139	
+@Unhalt	1	$8705	18181	Cave_UpdatePerson
+@UseLetter	1	$870F	18191	Cave_UpdatePerson
+@DrawItems	1	$871C	18204	Cave_UpdatePerson
+@RunState	1	$871F	18207	Cave_UpdatePerson
+Cave_UpdatePerson_JumpTable	1	$8724	18212	
+Cave_DrawPerson	1	$8736	18230	
+Cave_WareXs	1	$8746	18246	
+Cave_DrawWares	1	$8749	18249	
+@LoopWare	1	$8755	18261	Cave_DrawWares
+@NextWare	1	$876F	18287	Cave_DrawWares
+@ShowPriceRupee	1	$8774	18292	Cave_DrawWares
+@Exit	1	$878A	18314	Cave_DrawWares
+Cave_State0TransferPrices	1	$878B	18315	
+Cave_WritePriceList	1	$8792	18322	
+Cave_WritePriceListWithChar	1	$8797	18327	
+@LoopPrice	1	$87A2	18338	Cave_WritePriceListWithChar
+@Format	1	$87B2	18354	Cave_WritePriceListWithChar
+@Align	1	$87BF	18367	Cave_WritePriceListWithChar
+Person_CueTransferBufAndAdvanceState	1	$87F2	18418	
+Person_AdvanceState	1	$87F4	18420	
+Cave_SwapSpaceAndSign	1	$87F7	18423	
+Cave_CopyPriceListTemplate	1	$8801	18433	
+Person_TextboxCharTransferRecTemplate	1	$880D	18445	
+Person_TextboxLineAddrsLo	1	$8812	18450	
+Person_UpdateState_Textbox	1	$8815	18453	
+@WriteChar	1	$882B	18475	Person_UpdateState_Textbox
+@ChangeLine	1	$886A	18538	Person_UpdateState_Textbox
+@Exit	1	$8879	18553	Person_UpdateState_Textbox
+Cave_State2TalkOrShopOrDoorCharge	1	$887A	18554	
+@Exit	1	$8897	18583	Cave_State2TalkOrShopOrDoorCharge
+@CheckPickUp	1	$8898	18584	Cave_State2TalkOrShopOrDoorCharge
+@LoopWare	1	$889F	18591	Cave_State2TalkOrShopOrDoorCharge
+@NextWare	1	$88BB	18619	Cave_State2TalkOrShopOrDoorCharge
+@PickedUp	1	$88BF	18623	Cave_State2TalkOrShopOrDoorCharge
+@GoToState5	1	$88DB	18651	Cave_State2TalkOrShopOrDoorCharge
+@PickedUpWare	1	$88E0	18656	Cave_State2TalkOrShopOrDoorCharge
+@TryToTake	1	$88F5	18677	Cave_State2TalkOrShopOrDoorCharge
+@Take	1	$890F	18703	Cave_State2TalkOrShopOrDoorCharge
+Cave_ClearShowPricesFlag	1	$892A	18730	
+Cave_State2TalkOrShopOrDoorCharge_Return	1	$8932	18738	
+Cave_State4DelayThenHide	1	$8933	18739	
+Cave_State4DelayThenHide_Return	1	$893A	18746	
+Cave_HintTextSelectorsType75	1	$893B	18747	
+Cave_HintTextSelectorsOther	1	$893E	18750	
+Cave_State5HintOrMoneyGame	1	$8941	18753	
+@CheckGiftOrMoneyGame	1	$8971	18801	Cave_State5HintOrMoneyGame
+@HandleMoneyGame	1	$8992	18834	Cave_State5HintOrMoneyGame
+Inv_PostRupeeCredit	1	$89D6	18902	
+Inv_PostRupeeDebit	1	$89DE	18910	
+Cave_PrependSignToPrice	1	$89E6	18918	
+Cave_State8DoNothing	1	$89F6	18934	
+Person_UpdateState_BlankPriceRow	1	$89F7	18935	
+Person_InitUnderworld_Full	1	$89FC	18940	
+Person_InitUnderworld_JumpTable	1	$8A07	18951	
+Person_TextSelectorsLevels1257	1	$8A1B	18971	
+Person_InitUnderworldLevels1257	1	$8A23	18979	
+Person_InitLifeOrMoney_Full	1	$8A40	19008	
+Person_DestroyIfTaken	1	$8A52	19026	
+Person_GoPlayCharacterSfx	1	$8A5E	19038	
+Person_TextSelectorsLevels3468	1	$8A61	19041	
+Person_InitUnderworldLevels3468	1	$8A69	19049	
+Person_TextSelectorsLevel9	1	$8A80	19072	
+Person_InitUnderworldLevel9	1	$8A84	19076	
+@Exit	1	$8AB3	19123	Person_InitUnderworldLevel9
+Grumble_Init_Full	1	$8AB4	19124	
+Person_PlayCharacterSfx	1	$8AD3	19155	
+Person_UpdateUnderworld_Full	1	$8AD9	19161	
+@TalkOnly	1	$8AEA	19178	Person_UpdateUnderworld_Full
+Person_UpdateUnderworldTalker_JumpTable	1	$8AF2	19186	
+Person_TalkerState0ResetText	1	$8AF8	19192	
+Person_TalkerState2DoNothing	1	$8AFF	19199	
+Person_CheckCollisions	1	$8B00	19200	
+Person_UpdateUnderworldComplex	1	$8B11	19217	
+@HandleState	1	$8B36	19254	Person_UpdateUnderworldComplex
+Person_UpdateUnderworldComplex_JumpTable	1	$8B3B	19259	
+Person_ComplexState0Begin	1	$8B45	19269	
+Person_ComplexState2SellBombCapacity	1	$8B57	19287	
+@Exit	1	$8B70	19312	Person_ComplexState2SellBombCapacity
+@CheckCanPay	1	$8B71	19313	Person_ComplexState2SellBombCapacity
+Person_State4DelayAndQuit	1	$8B95	19349	
+Person_DrawAndCheckCollisions	1	$8B9D	19357	
+Person_UpdateLifeOrMoney_Full	1	$8BA6	19366	
+@Draw	1	$8BB2	19378	Person_UpdateLifeOrMoney_Full
+Person_UpdateLifeOrMoney_JumpTable	1	$8BBD	19389	
+Person_LifeOrMoneyItemXs	1	$8BC7	19399	
+Person_LifeOrMoneyItemIds	1	$8BC9	19401	
+Person_DrawLifeOrMoneyItems	1	$8BCB	19403	
+@LoopItem	1	$8BCD	19405	Person_DrawLifeOrMoneyItems
+Person_LifeOrMoneyState0ShowCosts	1	$8BE6	19430	
+Person_LifeOrMoneyState2Choose	1	$8BEF	19439	
+@LoopItem	1	$8BF1	19441	Person_LifeOrMoneyState2Choose
+@NextItem	1	$8C04	19460	Person_LifeOrMoneyState2Choose
+@Exit	1	$8C07	19463	Person_LifeOrMoneyState2Choose
+@Pay	1	$8C08	19464	Person_LifeOrMoneyState2Choose
+@PayWithMoney	1	$8C15	19477	Person_LifeOrMoneyState2Choose
+@PayWithHeartContainer	1	$8C1F	19487	Person_LifeOrMoneyState2Choose
+@Reduce	1	$8C33	19507	Person_LifeOrMoneyState2Choose
+@Paid	1	$8C4D	19533	Person_LifeOrMoneyState2Choose
+Grumble_Update_Full	1	$8C5A	19546	
+@DrawAndCheckCollisions	1	$8C66	19558	Grumble_Update_Full
+Grumble_Update_JumpTable	1	$8C74	19572	
+Grumble_State1WaitForFood	1	$8C7C	19580	
+Person_FlagTakenAndBlankText	1	$8C8D	19597	
+Grumble_State3TakeFood	1	$8C99	19609	
+Person_InitUnderworld_Return	1	$8CAD	19629	
+Bank_CopyCommonCodeToRam	1	$8D00	19712	
+@Loop	1	$8D12	19730	Bank_CopyCommonCodeToRam
+Chr_DemoPatternBlockAddrs	1	$8D3B	19771	
+Chr_DemoPatternBlockSizes	1	$8D3F	19775	
+Chr_DemoPatternPpuAddrs	1	$8D43	19779	
+Chr_TransferDemoPatterns	1	$8D47	19783	
+@LoopBlock	1	$8D4D	19789	Chr_TransferDemoPatterns
+Chr_TransferPatternBlock_Bank1	1	$8D84	19844	
+@Loop	1	$8D89	19849	Chr_TransferPatternBlock_Bank1
+Chr_DemoSpritePatterns	1	$8DB4	19892	
+Chr_DemoBackgroundPatterns	1	$96B4	22196	
+Whirlwind_SetLinkYAndSetUp	1	$A000	24576	
+Whirlwind_SetUp	1	$A002	24578	
+Whirlwind_PrevRoomIds	1	$A010	24592	
+Whirlwind_Update_Full	1	$A018	24600	
+@CheckCollision	1	$A049	24649	Whirlwind_Update_Full
+@CheckRightEdge	1	$A075	24693	Whirlwind_Update_Full
+@Draw	1	$A08A	24714	Whirlwind_Update_Full
+Whirlwind_Destroy	1	$A08D	24717	
+Whirlwind_Summon	1	$A0A8	24744	
+@TestLevelPiece	1	$A0BC	24764	Whirlwind_Summon
+@DecreasingDir	1	$A0D7	24791	Whirlwind_Summon
+@MakeWhirlwind	1	$A0E0	24800	Whirlwind_Summon
+Whirlwind_StepLevelIndex	1	$A0F5	24821	
+Whirlwind_StepLevelIndex_Return	1	$A104	24836	
+Whirlwind_Draw	1	$A105	24837	
+Whirlwind_DropOffYs	1	$A119	24857	
+Whirlwind_InitDropOffAndBeginUpdate	1	$A121	24865	
+@BeginUpdate	1	$A13B	24891	Whirlwind_InitDropOffAndBeginUpdate
+Link_CheckSlidingTileObjBlocking	1	$A13E	24894	
+@LoopTileObj	1	$A140	24896	Link_CheckSlidingTileObjBlocking
+@Found	1	$A153	24915	Link_CheckSlidingTileObjBlocking
+@NextTileObj	1	$A178	24952	Link_CheckSlidingTileObjBlocking
+Item_UpdatePowerTriforceFanfare	1	$A17C	24956	
+@FillHearts	1	$A196	24982	Item_UpdatePowerTriforceFanfare
+@EndFanfare	1	$A19D	24989	Item_UpdatePowerTriforceFanfare
+@Exit	1	$A1B0	25008	Item_UpdatePowerTriforceFanfare
+Item_BeginPowerTriforceFanfare	1	$A1B1	25009	
+Ganon_PaletteRow7TransferRecord_Bank1	1	$A1BD	25021	
+Ganon_ColorTriples_Bank1	1	$A1C5	25029	
+Unused_ReplaceGanonBrownPaletteRow_Bank1	1	$A1CE	25038	
+Unused_ReplaceGanonBluePaletteRow_Bank1	1	$A1D2	25042	
+Ganon_AppendAshesPaletteRow_Bank1	1	$A1D6	25046	
+@CopyPaletteRecord	1	$A1DF	25055	Ganon_AppendAshesPaletteRow_Bank1
+@ReplaceColors	1	$A1F2	25074	Ganon_AppendAshesPaletteRow_Bank1
+Unused_DrawAshes_Bank1	1	$A200	25088	
+Unused_ActivateRoomItem_Bank1	1	$A208	25096	
+Spawn_TouchedSquareOffsetsX	1	$A21B	25115	
+Spawn_TouchedSquareOffsetsY	1	$A21F	25119	
+Spawn_CheckTouchedArmosOrGravestone	1	$A223	25123	
+@NextTile	1	$A236	25142	Spawn_CheckTouchedArmosOrGravestone
+@ReturnNoMatch	1	$A23B	25147	Spawn_CheckTouchedArmosOrGravestone
+@TestTile	1	$A23E	25150	Spawn_CheckTouchedArmosOrGravestone
+@CheckHorizontal	1	$A265	25189	Spawn_CheckTouchedArmosOrGravestone
+@FindSlot	1	$A271	25201	Spawn_CheckTouchedArmosOrGravestone
+@FindObjAtLocation	1	$A296	25238	Spawn_CheckTouchedArmosOrGravestone
+@NextObjAtLocation	1	$A2B4	25268	Spawn_CheckTouchedArmosOrGravestone
+@ChooseObjType	1	$A2B7	25271	Spawn_CheckTouchedArmosOrGravestone
+@ReturnLinkSlot	1	$A2CB	25291	Spawn_CheckTouchedArmosOrGravestone
+RupeeStash_RupeeXs	1	$A2CE	25294	
+RupeeStash_RupeeYs	1	$A2D8	25304	
+RupeeStash_Init_Full	1	$A2E2	25314	
+@LoopRupee	1	$A2ED	25325	RupeeStash_Init_Full
+Obj_InitSimpleObject	1	$A2FE	25342	
+Trap_StartXs	1	$A30E	25358	
+Trap_StartYs	1	$A314	25364	
+Trap_Init_Full	1	$A31A	25370	
+@LoopTrap	1	$A32C	25388	Trap_Init_Full
+Trap_AllowedDirs	1	$A344	25412	
+Trap_Update_Full	1	$A34A	25418	
+@TryCharge	1	$A368	25448	Trap_Update_Full
+@DrawAndCheckCollisions	1	$A37A	25466	Trap_Update_Full
+@CheckColumn	1	$A37D	25469	Trap_Update_Full
+@UpdateMovingStates	1	$A399	25497	Trap_Update_Full
+@CheckState	1	$A3BF	25535	Trap_Update_Full
+@Draw	1	$A3DE	25566	Trap_Update_Full
+@FinishState2	1	$A3E1	25569	Trap_Update_Full
+Trap_DrawAndCheckCollisions	1	$A3EB	25579	
+RupeeStash_Update_Full	1	$A3EE	25582	
+@DrawRupee	1	$A416	25622	RupeeStash_Update_Full
+@ExitRestoreX	1	$A420	25632	RupeeStash_Update_Full
+Bank_CommonCodeBlock	1	$A500	25856	
+Mmc1_SwitchBank_Bank1	1	$BFAC	32684	
+Chr_CommonPatternBlockAddrs	2	$8000	32768	
+Chr_CommonPatternBlockSizes	2	$8006	32774	
+Chr_CommonPatternPpuAddrs	2	$800C	32780	
+Chr_TransferCommonPatterns	2	$8012	32786	
+@LoopBlock	2	$8018	32792	Chr_TransferCommonPatterns
+Chr_TransferPatternBlock_Bank2	2	$804F	32847	
+@Loop	2	$8054	32852	Chr_TransferPatternBlock_Bank2
+Chr_CommonSpritePatterns	2	$807F	32895	
+Chr_CommonBackgroundPatterns	2	$877F	34687	
+Chr_CommonMiscPatterns	2	$8E7F	36479	
+Mode0Demo_Init	2	$9000	36864	
+Mode0Demo_Init_Phase0_JumpTable	2	$900E	36878	
+Mode0Demo_Init_Phase1	2	$9014	36884	
+Mode0Demo_Init_Phase1_JumpTable	2	$901A	36890	
+Mode0Demo_Update	2	$9020	36896	
+@HandleSubmodes	2	$9030	36912	Mode0Demo_Update
+Mode0Demo_Update_JumpTable	2	$9035	36917	
+Mode0Demo_Update_Sub0	2	$903B	36923	
+Mode0Demo_Return	2	$905C	36956	
+Mode0Demo_Update_Sub2	2	$905D	36957	
+@LoopFormatSlot	2	$9069	36969	Mode0Demo_Update_Sub2
+@NextFormatSlot	2	$9083	36995	Mode0Demo_Update_Sub2
+@LoopHeart	2	$9094	37012	Mode0Demo_Update_Sub2
+@StoreValue	2	$90A7	37031	Mode0Demo_Update_Sub2
+@CopyNames	2	$90BC	37052	Mode0Demo_Update_Sub2
+@LoopNameByte	2	$90BE	37054	Mode0Demo_Update_Sub2
+Mode0Demo_Animate	2	$90CF	37071	
+Mode0Demo_Animate_Phase0_JumpTable	2	$90DA	37082	
+Mode0Demo_Animate_Phase1	2	$90DE	37086	
+Mode0Demo_Animate_Phase1_JumpTable	2	$90E4	37092	
+Title_InitialSprites	2	$90EE	37102	
+Demo_LineAttrs	2	$915E	37214	
+Demo_LeftItemIds	2	$9240	37440	
+Demo_RightItemIds	2	$9256	37462	
+Demo_LeftItemColumnX	2	$9268	37480	
+Demo_RightItemColumnX	2	$9269	37481	
+Demo_StoryFinalSpriteTiles	2	$926A	37482	
+Demo_StoryFinalSpriteAttrs	2	$9282	37506	
+Demo_TextFields	2	$929A	37530	
+Demo_LineTextAddrs	2	$94AD	38061	
+Mode0Demo_Init_ClearArtifacts	2	$94E7	38119	
+Mode0Demo_IncSubphase	2	$94EA	38122	
+Title_PaletteTransferRecord	2	$94EE	38126	
+Mode0Demo_Init_TransferTitlePalette	2	$9512	38162	
+@CopyTitlePalette	2	$951A	38170	Mode0Demo_Init_TransferTitlePalette
+@ClearVars	2	$952D	38189	Mode0Demo_Init_TransferTitlePalette
+@DisableObjects	2	$953B	38203	Mode0Demo_Init_TransferTitlePalette
+Mode0Demo_Init_PlayTitleSong	2	$9545	38213	
+Demo_StoryPaletteTransferRecord	2	$954F	38223	
+Mode0Demo_Init_TransferStoryPalette	2	$9573	38259	
+@CopyStoryPalette	2	$957B	38267	Mode0Demo_Init_TransferStoryPalette
+@ClearVars	2	$9588	38280	Mode0Demo_Init_TransferStoryPalette
+Mode0Demo_Init_TransferStoryTiles	2	$959A	38298	
+Mode0Demo_Init_End	2	$95A2	38306	
+Mode0Demo_Animate_Phase0_Sub0	2	$95AC	38316	
+@SkipTimer	2	$95BD	38333	Mode0Demo_Animate_Phase0_Sub0
+Mode0Demo_Animate_Phase1_Sub0	2	$95C1	38337	
+@CheckVScroll	2	$95D8	38360	Mode0Demo_Animate_Phase1_Sub0
+@Exit	2	$95EB	38379	Mode0Demo_Animate_Phase1_Sub0
+Mode0Demo_Animate_Phase1_Sub1	2	$95EC	38380	
+Mode0Demo_Animate_Phase1_Sub2	2	$960C	38412	
+@DecObjYs	2	$961D	38429	Mode0Demo_Animate_Phase1_Sub2
+@Exit	2	$963E	38462	Mode0Demo_Animate_Phase1_Sub2
+@Scroll	2	$963F	38463	Mode0Demo_Animate_Phase1_Sub2
+@CheckLine	2	$964D	38477	Mode0Demo_Animate_Phase1_Sub2
+@ClearLine	2	$965F	38495	Mode0Demo_Animate_Phase1_Sub2
+@CheckNTEnd	2	$9686	38534	Mode0Demo_Animate_Phase1_Sub2
+@CheckNT0	2	$9699	38553	Mode0Demo_Animate_Phase1_Sub2
+@ResetVramLo	2	$96A2	38562	Mode0Demo_Animate_Phase1_Sub2
+@CheckText	2	$96A7	38567	Mode0Demo_Animate_Phase1_Sub2
+@CopyLine	2	$96C5	38597	Mode0Demo_Animate_Phase1_Sub2
+@EndLine	2	$96D3	38611	Mode0Demo_Animate_Phase1_Sub2
+@ProcessAttrs	2	$96D6	38614	Mode0Demo_Animate_Phase1_Sub2
+Demo_QueueLineAttrs	2	$96DD	38621	
+@SetNT0	2	$971F	38687	Demo_QueueLineAttrs
+@SetVramLo	2	$9724	38692	Demo_QueueLineAttrs
+@Exit	2	$9729	38697	Demo_QueueLineAttrs
+Demo_FreeScrolledOffObjects	2	$972A	38698	
+@Loop	2	$972C	38700	Demo_FreeScrolledOffObjects
+@Next	2	$9736	38710	Demo_FreeScrolledOffObjects
+Demo_SpawnLineItems	2	$973A	38714	
+@MakeObject	2	$9745	38725	Demo_SpawnLineItems
+@FindDisabled	2	$9747	38727	Demo_SpawnLineItems
+@SetUpObject	2	$974F	38735	Demo_SpawnLineItems
+@IncRow	2	$9792	38802	Demo_SpawnLineItems
+@CenterLink	2	$9796	38806	Demo_SpawnLineItems
+Demo_AnimateObjects	2	$979D	38813	
+@LoopObject	2	$979F	38815	Demo_AnimateObjects
+@AnimateNormal	2	$97B2	38834	Demo_AnimateObjects
+@AnimateFinal	2	$97BC	38844	Demo_AnimateObjects
+@PopAndNextObject	2	$97BF	38847	Demo_AnimateObjects
+@NextObject	2	$97C1	38849	Demo_AnimateObjects
+Unused_DemoDecSpriteYs	2	$97C5	38853	
+Demo_DrawFairy	2	$97D8	38872	
+Demo_DrawStoryFinalItem	2	$97EA	38890	
+@LoopSprite	2	$9807	38919	Demo_DrawStoryFinalItem
+@SkipSprite	2	$9823	38947	Demo_DrawStoryFinalItem
+Mode0Demo_Animate_Phase1_Sub3	2	$9830	38960	
+Mode0Demo_Animate_Phase1_Sub4	2	$983C	38972	
+Mode0Demo_Animate_Phase1_DrawObjects	2	$9854	38996	
+Title_TriforcePaletteTransferRecord	2	$985B	39003	
+Title_TriforceGlowColors	2	$9863	39011	
+Title_AnimateSpritesAndGlow	2	$986B	39019	
+@CopySprites	2	$986D	39021	Title_AnimateSpritesAndGlow
+@CopyTriforcePalette	2	$9880	39040	Title_AnimateSpritesAndGlow
+@DecGlowTimer	2	$98AB	39083	Title_AnimateSpritesAndGlow
+Title_WaterfallWaveTiles	2	$98AF	39087	
+Title_WaterfallCrestTiles	2	$98B3	39091	
+Title_WaterfallSpriteXs	2	$98B7	39095	
+Title_WaterfallWaveSpriteOffsets	2	$98BB	39099	
+Title_UpdateWaterfall	2	$98C3	39107	
+@UpdateSprites	2	$98E9	39145	Title_UpdateWaterfall
+Title_DrawWaterfallWave	2	$98F5	39157	
+@SetOffset	2	$9917	39191	Title_DrawWaterfallWave
+@LoopSprite	2	$9920	39200	Title_DrawWaterfallWave
+Title_DrawWaterfallCrest	2	$9943	39235	
+@LoopSprite	2	$9947	39239	Title_DrawWaterfallCrest
+Title_FadePalettes	2	$9969	39273	
+Title_FadeDelays	2	$9B69	39785	
+Mode0Demo_Animate_Phase0_Sub1	2	$9B79	39801	
+@CopyPalette	2	$9BAE	39854	Mode0Demo_Animate_Phase0_Sub1
+@UpdateAnimation	2	$9BD0	39888	Mode0Demo_Animate_Phase0_Sub1
+Save_FileBAddressSets	2	$9D00	40192	
+Save_FileBAddressSet1	2	$9D0E	40206	
+Save_FileBAddressSet2	2	$9D1C	40220	
+Save_FetchFileBAddressSet	2	$9D2A	40234	
+@AddE	2	$9D2E	40238	Save_FetchFileBAddressSet
+@CopyAddresses	2	$9D37	40247	Save_FetchFileBAddressSet
+ModeFEliminate_TitleTransferBuf	2	$9D41	40257	
+ModeERegister_TitlePatch	2	$9D5E	40286	
+ModeERegister_EndOptionPatch	2	$9D70	40304	
+ModeFEliminate_SlotTemplateTransferBuf	2	$9D7B	40315	
+ModeERegister_SlotCursorYs	2	$9DAF	40367	
+ModeERegister_CharMap	2	$9DB3	40371	
+ModeERegister_NameCharTransferHeaders	2	$9DDF	40415	
+ModeFEliminate_BlankNameTransferBufs	2	$9DE8	40424	
+ModeERegister_CursorSprites	2	$9DF7	40439	
+ModeERegister_CharBoardYStepsAndBounds	2	$9E02	40450	
+ModeFEliminate_BlankNameBufEndOffsets	2	$9E08	40456	
+ModeERegister_SlotNameOffsets	2	$9E0B	40459	
+ModeERegister_NameCharHeaderEndOffsets	2	$9E0E	40462	
+ModeERegister_Init_Full	2	$9E11	40465	
+@FormatSlotsB	2	$9E22	40482	ModeERegister_Init_Full
+@CopyTiles	2	$9E36	40502	ModeERegister_Init_Full
+@OverwriteTitle	2	$9E47	40519	ModeERegister_Init_Full
+@SetBufLen	2	$9E52	40530	ModeERegister_Init_Full
+@SetTransferBufLenAndIncSubmode	2	$9E54	40532	ModeERegister_Init_Full
+@CheckSub1	2	$9E5A	40538	ModeERegister_Init_Full
+@CopySlotTemplates	2	$9E60	40544	ModeERegister_Init_Full
+@OverwriteName	2	$9E6D	40557	ModeERegister_Init_Full
+@OverwriteEndOption	2	$9E89	40585	ModeERegister_Init_Full
+@SkipOverwriteEndOption	2	$9E95	40597	ModeERegister_Init_Full
+@CheckSub2	2	$9E99	40601	ModeERegister_Init_Full
+@SelectMenuBuf	2	$9E9F	40607	ModeERegister_Init_Full
+@CheckSub3	2	$9EA4	40612	ModeERegister_Init_Full
+@Sub4	2	$9EB9	40633	ModeERegister_Init_Full
+@FindInactiveSlot	2	$9EC5	40645	ModeERegister_Init_Full
+@FoundInactiveSlot	2	$9ED0	40656	ModeERegister_Init_Full
+ModeERegister_ZeldaNameChars	2	$9EEB	40683	
+ModeERegister_Update	2	$9EF0	40688	
+@GoIdle	2	$9EFC	40700	ModeERegister_Update
+@ChoseEnd	2	$9EFF	40703	ModeERegister_Update
+@LoopSaveSlot	2	$9F0D	40717	ModeERegister_Update
+@CopyName	2	$9F2A	40746	ModeERegister_Update
+@CompareToZelda	2	$9F57	40791	ModeERegister_Update
+@FlagBReady	2	$9F6E	40814	ModeERegister_Update
+@NextChar	2	$9F79	40825	ModeERegister_Update
+@Idle	2	$9FB0	40880	ModeERegister_Update
+ModeFEliminate_Update	2	$9FC5	40901	
+ModeERegister_ResetNameInput	2	$9FDE	40926	
+ModeFEliminate_DeleteSlot	2	$9FE8	40936	
+@CopyBlankBuf	2	$9FF4	40948	ModeFEliminate_DeleteSlot
+@ClearName	2	$A009	40969	ModeFEliminate_DeleteSlot
+ModeERegister_HandleDirections	2	$A011	40977	
+ModeERegister_ResetButtonRepeat	2	$A017	40983	
+ModeERegister_MoveCharBoardCursor	2	$A021	40993	
+@CheckSameButton	2	$A02D	41005	ModeERegister_MoveCharBoardCursor
+@CheckRepeat	2	$A03B	41019	ModeERegister_MoveCharBoardCursor
+@ChooseRepeatDelay	2	$A044	41028	ModeERegister_MoveCharBoardCursor
+@Left	2	$A07C	41084	ModeERegister_MoveCharBoardCursor
+@Down	2	$A0A4	41124	ModeERegister_MoveCharBoardCursor
+@Finish	2	$A0C4	41156	ModeERegister_MoveCharBoardCursor
+@Up	2	$A0C7	41159	ModeERegister_MoveCharBoardCursor
+@FinishInput	2	$A0E7	41191	ModeERegister_MoveCharBoardCursor
+@Exit	2	$A0EF	41199	ModeERegister_MoveCharBoardCursor
+ModeERegister_StepCharBoardCursorY	2	$A0F0	41200	
+@ReturnValue	2	$A107	41223	ModeERegister_StepCharBoardCursorY
+ModeERegister_StepCharBoardCursorY_Return	2	$A10A	41226	
+ModeERegister_HandleAOrB	2	$A10B	41227	
+@CopyHeaderTemplate	2	$A121	41249	ModeERegister_HandleAOrB
+@CheckAB	2	$A12E	41262	ModeERegister_HandleAOrB
+@CopyHeader	2	$A13F	41279	ModeERegister_HandleAOrB
+@MoveCursor	2	$A15A	41306	ModeERegister_HandleAOrB
+@Exit	2	$A18B	41355	ModeERegister_HandleAOrB
+ModeERegister_SetUpCursorSprites	2	$A18E	41358	
+@CopySprites	2	$A190	41360	ModeERegister_SetUpCursorSprites
+@Exit	2	$A1C2	41410	ModeERegister_SetUpCursorSprites
+ModeERegister_WriteNameCursorSprite	2	$A1C3	41411	
+@WriteCursorY	2	$A1CF	41423	ModeERegister_WriteNameCursorSprite
+ModeERegister_SetNameCursorSpriteX	2	$A1D7	41431	
+ModeERegister_WriteCharBoardCursorSprite	2	$A1DD	41437	
+@WriteCursorCoords	2	$A1E9	41449	ModeERegister_WriteCharBoardCursorSprite
+ModeERegister_FlashCursorY	2	$A1F7	41463	
+ModeERegister_CycleSlotOnSelect	2	$A204	41476	
+@ChangeSelection	2	$A20A	41482	ModeERegister_CycleSlotOnSelect
+@Exit	2	$A253	41555	ModeERegister_CycleSlotOnSelect
+Mode1Menu_SlotLineTransferBuf	2	$A254	41556	
+Mode1Menu_DeathCountsTransferBuf	2	$A274	41588	
+Mode1Menu_LinkTunicColors	2	$A287	41607	
+Mode1Menu_Init_Full	2	$A28A	41610	
+Mode1Menu_Init_Full_JumpTable	2	$A292	41618	
+Save_CommitOrRepairFiles	2	$A2A0	41632	
+@LoopSlot	2	$A2A7	41639	Save_CommitOrRepairFiles
+@CheckFileA	2	$A2CD	41677	Save_CommitOrRepairFiles
+@FormatA	2	$A2F6	41718	Save_CommitOrRepairFiles
+@NextSlot	2	$A2FC	41724	Save_CommitOrRepairFiles
+Save_CalcFileAChecksum	2	$A307	41735	
+@SumName	2	$A30F	41743	Save_CalcFileAChecksum
+@SumItems	2	$A319	41753	Save_CalcFileAChecksum
+@SumWorldFlags	2	$A32B	41771	Save_CalcFileAChecksum
+Save_AddToFileAChecksum	2	$A351	41809	
+Save_FormatFileA	2	$A35D	41821	
+@ClearName	2	$A361	41825	Save_FormatFileA
+@ClearItems	2	$A36A	41834	Save_FormatFileA
+@ClearWorldFlags	2	$A379	41849	Save_FormatFileA
+Save_StoreFileBChecksumUncommitted	2	$A3C8	41928	
+Save_CalcFileBChecksum	2	$A3E1	41953	
+@SumName	2	$A3E9	41961	Save_CalcFileBChecksum
+@SumItems	2	$A3F3	41971	Save_CalcFileBChecksum
+@SumWorldFlags	2	$A405	41989	Save_CalcFileBChecksum
+Save_AddToFileBChecksum	2	$A42B	42027	
+Save_FormatFileB	2	$A437	42039	
+@ClearName	2	$A43B	42043	Save_FormatFileB
+@ClearItems	2	$A444	42052	Save_FormatFileB
+@ClearWorldFlags	2	$A453	42067	Save_FormatFileB
+Mode1Menu_Init_Sub1Palettes	2	$A47F	42111	
+@LoopSlot	2	$A48A	42122	Mode1Menu_Init_Sub1Palettes
+Mode1Menu_Init_Sub2Tiles	2	$A4BD	42173	
+Mode1Menu_Init_Sub3SlotLine	2	$A4C4	42180	
+@CopySlotLineTemplate	2	$A4C6	42182	Mode1Menu_Init_Sub3SlotLine
+@OffsetSlotLineAddr	2	$A4D1	42193	Mode1Menu_Init_Sub3SlotLine
+@CopyName	2	$A4F9	42233	Mode1Menu_Init_Sub3SlotLine
+Mode1Menu_Init_Sub6DeathCounts	2	$A51E	42270	
+@CopyTemplate	2	$A520	42272	Mode1Menu_Init_Sub6DeathCounts
+@LoopSlot	2	$A531	42289	Mode1Menu_Init_Sub6DeathCounts
+@Emit0	2	$A560	42336	Mode1Menu_Init_Sub6DeathCounts
+@EmitChar	2	$A562	42338	Mode1Menu_Init_Sub6DeathCounts
+@FindActiveSlot	2	$A57A	42362	Mode1Menu_Init_Sub6DeathCounts
+Mode1Menu_CursorSpriteTriplet	2	$A589	42377	
+Mode1Menu_CursorSpriteYs	2	$A58C	42380	
+Mode1Menu_Update	2	$A591	42385	
+Mode1Menu_Update_JumpTable	2	$A596	42390	
+Mode1Menu_Update_Sub0Choose	2	$A59A	42394	
+@ChangeSelection	2	$A5A6	42406	Mode1Menu_Update_Sub0Choose
+@WriteCursorSprite	2	$A5C0	42432	Mode1Menu_Update_Sub0Choose
+@Exit	2	$A5DC	42460	Mode1Menu_Update_Sub0Choose
+Mode1Menu_Update_Sub1Load	2	$A5DF	42463	
+@ChoseSlot	2	$A5FE	42494	Mode1Menu_Update_Sub1Load
+@CopyItems	2	$A606	42502	Mode1Menu_Update_Sub1Load
+@CopyWorldFlags	2	$A619	42521	Mode1Menu_Update_Sub1Load
+Mode1Menu_WriteLinkSprites	2	$A638	42552	
+@LoopSlot	2	$A64A	42570	Mode1Menu_WriteLinkSprites
+@NextSlot	2	$A68F	42639	Mode1Menu_WriteLinkSprites
+Save_SlotHeartsAddrsLo	2	$A6A1	42657	
+Save_SlotHeartsAddrsHi	2	$A6A4	42660	
+Save_SlotNameAddrsLo	2	$A6A7	42663	
+Save_SlotNameAddrsHi	2	$A6AA	42666	
+ModeDSave_Update	2	$A6AD	42669	
+ModeDSave_Update_JumpTable	2	$A6B2	42674	
+ModeDSave_Update_Sub0BuildFileB	2	$A6B8	42680	
+@CopyItems	2	$A6C6	42694	ModeDSave_Update_Sub0BuildFileB
+@CopyName	2	$A6EC	42732	ModeDSave_Update_Sub0BuildFileB
+@CopyWorldFlags	2	$A70F	42767	ModeDSave_Update_Sub0BuildFileB
+ModeDSave_Update_Sub1Commit	2	$A734	42804	
+@IncSubmode	2	$A757	42839	ModeDSave_Update_Sub1Commit
+@DiscardFileB	2	$A75A	42842	ModeDSave_Update_Sub1Commit
+Save_CopyFileBToFileA	2	$A764	42852	
+@CopyItems	2	$A782	42882	Save_CopyFileBToFileA
+@CopyName	2	$A7B4	42932	Save_CopyFileBToFileA
+@CopyWorldFlags	2	$A7BD	42941	Save_CopyFileBToFileA
+ModeDSave_Update_Sub2Leave	2	$A803	43011	
+Save_FetchSlotNameAddress	2	$A80C	43020	
+Save_StoreSlotHearts	2	$A819	43033	
+@CopyHearts	2	$A827	43047	Save_StoreSlotHearts
+Mode13WinGame_Init_Full	2	$A900	43264	
+Mode13WinGame_Init_JumpTable	2	$A905	43269	
+Mode13WinGame_Init_Sub0Curtain	2	$A90F	43279	
+Mode13WinGame_UpdateCurtain	2	$A921	43297	
+@Exit	2	$A939	43321	Mode13WinGame_UpdateCurtain
+Mode13WinGame_PlayAreaAttrsTransferBuf	2	$A93A	43322	
+Mode13WinGame_Init_Sub1ResetTextbox	2	$A93F	43327	
+Mode13WinGame_Init_Sub1_Return	2	$A958	43352	
+Ending_ThanksText	2	$A959	43353	
+Mode13WinGame_Init_Sub2ThanksText	2	$A97F	43391	
+Ending_ThanksCharTransferRecTemplate	2	$A98D	43405	
+Ending_ThanksLineAddrsLo	2	$A992	43410	
+Ending_UpdateThanksTextbox	2	$A995	43413	
+Ending_UpdateThanksTextbox_Return	2	$A9F4	43508	
+Mode13WinGame_Init_Sub3Silence	2	$A9F5	43509	
+Mode13WinGame_Init_Sub4BeginUpdate	2	$A9FF	43519	
+Mode13WinGame_Update	2	$AA10	43536	
+Mode13WinGame_Update_JumpTable	2	$AA15	43541	
+Ending_FlashColors	2	$AA1F	43551	
+Mode13WinGame_Update_Sub0Flash	2	$AA23	43555	
+@ChangePalette	2	$AA33	43571	Mode13WinGame_Update_Sub0Flash
+@Exit	2	$AA4F	43599	Mode13WinGame_Update_Sub0Flash
+@AdvanceSubmode	2	$AA50	43600	Mode13WinGame_Update_Sub0Flash
+Ending_DrawLinkZeldaTriforces	2	$AA62	43618	
+Mode13WinGame_Update_Sub1PeaceText	2	$AAA9	43689	
+@Exit	2	$AAC6	43718	Mode13WinGame_Update_Sub1PeaceText
+@AdvanceSubmode	2	$AAC7	43719	Mode13WinGame_Update_Sub1PeaceText
+Ending_PeaceCharTransferRecTemplate	2	$AACE	43726	
+Ending_PeaceCharAddrsLo	2	$AAD3	43731	
+Ending_PeaceText	2	$AB07	43783	
+Ending_UpdatePeaceTextbox	2	$AB3C	43836	
+@Exit	2	$AB7B	43899	Ending_UpdatePeaceTextbox
+@AdvanceSubmode	2	$AB7C	43900	Ending_UpdatePeaceTextbox
+Ending_UpdatePeaceTextbox_Return	2	$AB7E	43902	
+Mode13WinGame_Update_Sub4WaitStart	2	$AB7F	43903	
+Ending_DrawAshPile	2	$ABB8	43960	
+Credits_LastScreens	2	$ABC0	43968	
+Credits_LastVScrolls	2	$ABC2	43970	
+Mode13WinGame_Update_Sub3Credits	2	$ABC4	43972	
+@Exit	2	$AC15	44053	Mode13WinGame_Update_Sub3Credits
+Credits_PageVramAddrsHi	2	$AC16	44054	
+Credits_PageTextMasks	2	$AC22	44066	
+Credits_TextAddrsLo	2	$AC2E	44078	
+Credits_TextAddrsHi	2	$AC45	44101	
+Credits_TextLines	2	$AC5C	44124	
+Credits_RowAttrs	2	$ADFA	44538	
+Credits_DrawRow	2	$AE13	44563	
+@WriteHorizontalWalls	2	$AE2C	44588	Credits_DrawRow
+@WriteSideWalls	2	$AE36	44598	Credits_DrawRow
+@TerminateRecords	2	$AE3E	44606	Credits_DrawRow
+@IncLine	2	$AEDF	44767	Credits_DrawRow
+@IncVramLine	2	$AEE2	44770	Credits_DrawRow
+@WriteAttributes	2	$AF08	44808	Credits_DrawRow
+@IncRow	2	$AF43	44867	Credits_DrawRow
+Quest_WorldFlagBlockAddrs	2	$AF54	44884	
+Profile_SwitchToSecondQuest	2	$AF5A	44890	
+@ClearBlock	2	$AF5C	44892	Profile_SwitchToSecondQuest
+Mmc1_SwitchBank_Bank2	2	$BFAC	49068	
+Chr_LevelMonsterPatternAddrs	3	$8000	49152	
+Chr_LevelBossPatternAddrs	3	$8014	49172	
+Chr_CommonPatternAddrsUW	3	$8028	49192	
+Chr_LevelPatternAddrsOW	3	$802C	49196	
+Chr_LevelPatternPpuAddrs	3	$8030	49200	
+Chr_LevelPatternPpuAddrsExtra	3	$8034	49204	
+Chr_LevelPatternSizesOW	3	$8038	49208	
+Chr_LevelPatternSizesUW	3	$803C	49212	
+Chr_TransferLevelPatterns	3	$8044	49220	
+@LoopBlockOW	3	$8051	49233	Chr_TransferLevelPatterns
+Chr_ResetPatternBlockIndex	3	$805E	49246	
+Chr_TransferLevelPatternsUW	3	$8064	49252	
+Chr_FetchCommonPatternAddrUW	3	$8080	49280	
+Chr_FetchPatternAddrAndSizeOW	3	$8091	49297	
+Chr_FetchLevelMonsterPatternAddr	3	$80AC	49324	
+Chr_FetchLevelBossPatternAddr	3	$80BC	49340	
+Chr_FetchSizeAndTransferPatternUW	3	$80CC	49356	
+Chr_TransferPatternBlock_Bank3	3	$80DC	49372	
+@LoopCopy	3	$80F0	49392	Chr_TransferPatternBlock_Bank3
+Chr_PatternsUWBackground	3	$811B	49435	
+Chr_PatternsOWBackground	3	$893B	51515	
+Chr_PatternsOWSprites	3	$915B	53595	
+Chr_PatternsUWMonsters358	3	$987B	55419	
+Chr_PatternsUWMonsters469	3	$9A9B	55963	
+Chr_PatternsUWSpritesCommon	3	$9CBB	56507	
+Chr_PatternsUWMonsters127	3	$9DBB	56763	
+Chr_PatternsUWBoss1257	3	$9FDB	57307	
+Chr_PatternsUWBoss3468	3	$A3DB	58331	
+Chr_PatternsUWBoss9	3	$A7DB	59355	
+Sample_PlayBossHitCryIfHit	4	$8000	65536	
+Sample_PlayBossDeathCryIfDying	4	$800D	65549	
+MonsterShot_Init	4	$8015	65557	
+MonsterShot_InitType54	4	$8019	65561	
+Unused_Walker_InitWithTimer80	4	$8021	65569	
+Walker_Init	4	$8025	65573	
+@Exit	4	$804E	65614	Walker_Init
+StandingFire_Update	4	$804F	65615	
+Wanderer_Update	4	$806E	65646	
+Unused_Wanderer_SetTurnRateByType	4	$8082	65666	
+Wanderer_MoveAndTurn	4	$8094	65684	
+Wanderer_Return	4	$80A3	65699	
+@TurnVertically	4	$80D0	65744	Wanderer_Return
+@CheckVerticalDistance	4	$80DC	65756	Wanderer_Return
+@TurnHorizontally	4	$80EC	65772	Wanderer_Return
+@SetDirTowardTarget	4	$80F5	65781	Wanderer_Return
+@TurnIfTime	4	$8104	65796	Wanderer_Return
+@SetInputDir	4	$8116	65814	Wanderer_Return
+Goriya_Update	4	$8119	65817	
+@Exit	4	$812B	65835	Goriya_Update
+@AfterMove	4	$812C	65836	Goriya_Update
+Walker_SetInputDirAndTryThrowBoomerang	4	$8190	65936	
+@LoadBoomerangType	4	$81AC	65964	Walker_SetInputDirAndTryThrowBoomerang
+@CheckTimerToShoot	4	$81AE	65966	Walker_SetInputDirAndTryThrowBoomerang
+@Exit	4	$81F2	66034	Walker_SetInputDirAndTryThrowBoomerang
+PushBlock_PushDirs	4	$81F3	66035	
+PushBlock_Update	4	$81F7	66039	
+PushBlock_Update_JumpTable	4	$81FE	66046	
+PushBlock_State0Idle	4	$8204	66052	
+@CheckAlignedY	4	$821C	66076	PushBlock_State0Idle
+@TestDifference	4	$822C	66092	PushBlock_State0Idle
+PushBlock_Draw	4	$8253	66131	
+PushBlock_ResetPushTimer	4	$825D	66141	
+PushBlock_State0Idle_Return	4	$8262	66146	
+PushBlock_State1Moving	4	$8263	66147	
+PushBlock_State2Done	4	$8289	66185	
+Sprite_HideOverLink	4	$828A	66186	
+Sprite_DrawObjNotMirroredOverLink	4	$8293	66195	
+Sprite_DrawObjMirroredOverLink	4	$8297	66199	
+Fireball_Shoot	4	$82AF	66223	
+@Exit	4	$82D0	66256	Fireball_Shoot
+MonsterShot_BounceStepsX	4	$82D1	66257	
+MonsterShot_BounceStepsY	4	$82D3	66259	
+MonsterShot_Update	4	$82D7	66263	
+@CheckBoundary	4	$82F6	66294	MonsterShot_Update
+@CheckLinkCollision	4	$82FE	66302	MonsterShot_Update
+MonsterShot_Draw	4	$8305	66309	
+@DrawOthers	4	$831A	66330	MonsterShot_Draw
+@Draw	4	$8333	66355	MonsterShot_Draw
+MonsterShot_Destroy	4	$833B	66363	
+MonsterShot_DestroyCounted	4	$8346	66374	
+MonsterShot_Bounce	4	$834C	66380	
+MonsterShot_CheckLinkCollision	4	$8371	66417	
+@Exit	4	$8387	66439	MonsterShot_CheckLinkCollision
+Fireball_QSpeedsX	4	$8388	66440	
+Fireball_QSpeedsY	4	$8390	66448	
+Fireball_Update	4	$8399	66457	
+@Flying	4	$83CC	66508	Fireball_Update
+@Destroy	4	$83D7	66519	Fireball_Update
+@Move	4	$83DA	66522	Fireball_Update
+@CheckCollisionAndDraw	4	$83FC	66556	Fireball_Update
+Fireball_MoveOneAxis	4	$8407	66567	
+Bubble_Init	4	$8415	66581	
+Keese_InitBlue	4	$841D	66589	
+Keese_InitRedOrBlack	4	$8435	66613	
+Bubble_Update	4	$843E	66622	
+@Flash	4	$8450	66640	Bubble_Update
+@Animate	4	$8454	66644	Bubble_Update
+@Exit	4	$846E	66670	Bubble_Update
+@BlockOrUnblock	4	$846F	66671	Bubble_Update
+Obj_AnimateAndDrawCommon	4	$8476	66678	
+Keese_Update	4	$8481	66689	
+Keese_ControlFlight	4	$84A1	66721	
+Keese_ControlFlight_JumpTable	4	$84A7	66727	
+Flyer_KeeseDecideState	4	$84B3	66739	
+Flyer_SetStateAndTurns	4	$84C1	66753	
+Zol_Update	4	$84CB	66763	
+Zol_UpdateState	4	$84E1	66785	
+Zol_UpdateState_JumpTable	4	$84E6	66790	
+Zol_State0Wander	4	$84EC	66796	
+Zol_State1Slide	4	$84F1	66801	
+Zol_State2Split	4	$84F9	66809	
+Zol_CreateChildGel	4	$8519	66841	
+Zol_CheckCollisions	4	$852C	66860	
+@Exit	4	$8560	66912	Zol_CheckCollisions
+Gel_Init	4	$8561	66913	
+Gel_Update	4	$8568	66920	
+Gel_Move	4	$858F	66959	
+@SnapToGrid	4	$859F	66975	Gel_Move
+@Exit	4	$85B9	67001	Gel_Move
+@State0	4	$85BA	67002	Gel_Move
+@State2	4	$85C6	67014	Gel_Move
+Zol_WalkAndPause	4	$85C8	67016	
+@SetDelay	4	$85F0	67056	Zol_WalkAndPause
+@Exit	4	$85F5	67061	Zol_WalkAndPause
+Zol_PauseTimes	4	$85F6	67062	
+Gel_MoveSplitting	4	$85FE	67070	
+@CheckRoomBoundary	4	$8614	67092	Gel_MoveSplitting
+@Exit	4	$8628	67112	Gel_MoveSplitting
+Gel_CheckCollisions	4	$8629	67113	
+Statue_RoomLayoutIds	4	$8634	67124	
+Statue_FireballCountsMinus1	4	$8636	67126	
+Statue_FireballStartTimes	4	$8639	67129	
+Statue_PatternBasePositionIndexes	4	$863D	67133	
+Statue_FireballXs	4	$8640	67136	
+Statue_FireballYs	4	$8648	67144	
+Statue_Update	4	$8650	67152	
+@Shoot	4	$8665	67173	Statue_Update
+@NextStatue	4	$867B	67195	Statue_Update
+@LoopAxis	4	$86BA	67258	Statue_Update
+@SkipStatue	4	$86D9	67289	Statue_Update
+@Exit	4	$86DC	67292	Statue_Update
+Zora_TrySpawn	4	$86E0	67296	
+@TryCandidate	4	$86F9	67321	Zora_TrySpawn
+@NextCandidate	4	$872E	67374	Zora_TrySpawn
+@Exit	4	$8732	67378	Zora_TrySpawn
+Tektite_StartDirs	4	$8733	67379	
+Boulder_InitSpawner	4	$8737	67383	
+Boulder_Init	4	$873C	67388	
+Tektite_Init	4	$873F	67391	
+Leever_Init	4	$874E	67406	
+Octorok_InitSlowOrGhini	4	$8755	67413	
+Octorok_InitFast	4	$8759	67417	
+Peahat_Init	4	$8775	67445	
+Flyer_FinishInit	4	$877C	67452	
+PondFairy_Init	4	$878A	67466	
+PondFairy_Init_Return	4	$8797	67479	
+Zora_Update	4	$8798	67480	
+@DestroyIfDived	4	$87B5	67509	Zora_Update
+Moblin_Update	4	$87BF	67519	
+Lynel_Update	4	$87CC	67532	
+Shooter_RunShootTimer	4	$87D3	67539	
+@TryShootingNow	4	$87F3	67571	Shooter_RunShootTimer
+@SetShootTimer	4	$880C	67596	Shooter_RunShootTimer
+@ZeroSpeed	4	$8829	67625	Shooter_RunShootTimer
+@SetSpeed	4	$882D	67629	Shooter_RunShootTimer
+@Exit	4	$8831	67633	Shooter_RunShootTimer
+Shooter_ShootAndSetTimer	4	$8832	67634	
+Shooter_ShootAndSetTimer_Return	4	$883E	67646	
+MonsterArrow_Update	4	$883F	67647	
+@CheckShooter	4	$885C	67676	MonsterArrow_Update
+@UpdateBase	4	$8869	67689	MonsterArrow_Update
+@CheckBounce	4	$887F	67711	MonsterArrow_Update
+Boulder_UpdateSpawner	4	$8886	67718	
+@RightHalf	4	$88AD	67757	Boulder_UpdateSpawner
+@SetX	4	$88AF	67759	Boulder_UpdateSpawner
+@RandomizeTimer	4	$88C2	67778	Boulder_UpdateSpawner
+@Exit	4	$88C9	67785	Boulder_UpdateSpawner
+Jumper_TargetYOffsets	4	$88CA	67786	
+Jumper_YAccelerations	4	$88D5	67797	
+Jumper_StartSpeedsWholeY	4	$88F2	67826	
+Jumper_YAccelerationBaseOffsets	4	$88F5	67829	
+Jumper_Update	4	$88F8	67832	
+@DrawAndCheckCollisions	4	$88FF	67839	Jumper_Update
+@CheckStunned	4	$8902	67842	Jumper_Update
+@SetStateJump	4	$8928	67880	Jumper_Update
+@SetUpJump	4	$892A	67882	Jumper_Update
+@FinishSetUpJump	4	$893C	67900	Jumper_Update
+@Animate	4	$8956	67926	Jumper_Update
+@State1	4	$8959	67929	Jumper_Update
+@MoveX	4	$8980	67968	Jumper_Update
+@Landed	4	$89A2	68002	Jumper_Update
+@SetTimerAndAnimate	4	$89C9	68041	Jumper_Update
+Jumper_AnimateAndCheckCollisions	4	$89CB	68043	
+@DrawTektite	4	$89E9	68073	Jumper_AnimateAndCheckCollisions
+@DrawBoulder	4	$89EC	68076	Jumper_AnimateAndCheckCollisions
+Jumper_GetKind	4	$8A03	68099	
+Jumper_GetKind_Return	4	$8A10	68112	
+Jumper_PointBoulderDownward	4	$8A11	68113	
+@Exit	4	$8A20	68128	Jumper_PointBoulderDownward
+Jumper_MoveY	4	$8A21	68129	
+Jumper_ResetSpeedFracY	4	$8A4D	68173	
+Jumper_MoveY_Return	4	$8A52	68178	
+Burrower_StateQSpeeds	4	$8A53	68179	
+Burrower_StateTimes	4	$8A59	68185	
+Burrower_StateAnimTimes	4	$8A5F	68191	
+Leever_UpdateBlue	4	$8A65	68197	
+Burrower_Update	4	$8A6D	68205	
+@CycleState	4	$8A88	68232	Burrower_Update
+@Animate	4	$8AA1	68257	Burrower_Update
+Burrower_AnimateDrawAndCheckCollisions	4	$8AA6	68262	
+@CalcFrameImage	4	$8AC2	68290	Burrower_AnimateDrawAndCheckCollisions
+@Draw	4	$8ACA	68298	Burrower_AnimateDrawAndCheckCollisions
+@CheckState3	4	$8ADE	68318	Burrower_AnimateDrawAndCheckCollisions
+@CheckCollisions	4	$8AE4	68324	Burrower_AnimateDrawAndCheckCollisions
+@Exit	4	$8AF6	68342	Burrower_AnimateDrawAndCheckCollisions
+Leever_RedStateQSpeeds	4	$8AF7	68343	
+Leever_RedStateTimes	4	$8AFD	68349	
+Leever_RedStateAnimTimes	4	$8B03	68355	
+Leever_UpdateRed	4	$8B09	68361	
+@Exit	4	$8B4D	68429	Leever_UpdateRed
+@PlaceHorizontally	4	$8B4E	68430	Leever_UpdateRed
+@Subtract	4	$8B7B	68475	Leever_UpdateRed
+@CheckSafeToSpawn	4	$8B84	68484	Leever_UpdateRed
+@CheckOtherStates	4	$8B9D	68509	Leever_UpdateRed
+@CheckStunned	4	$8BAD	68525	Leever_UpdateRed
+@AnimateIfTime	4	$8BD6	68566	Leever_UpdateRed
+Leever_CycleRedStateAndDraw	4	$8BDA	68570	
+Leever_AnimateRedAndCheckCollisions	4	$8BF6	68598	
+Octorok_Update	4	$8BFF	68607	
+@Shoot	4	$8C1E	68638	Octorok_Update
+@CheckHorizontal	4	$8C37	68663	Octorok_Update
+@SaveOffset	4	$8C3F	68671	Octorok_Update
+@CalcFinalOffset	4	$8C51	68689	Octorok_Update
+@DrawMirrored	4	$8C64	68708	Octorok_Update
+Obj_DrawMirroredAndCheckCollisions	4	$8C65	68709	
+Ghini_Update	4	$8C6B	68715	
+@LoopObject	4	$8C7D	68733	Ghini_Update
+@Exit	4	$8C8C	68748	Ghini_Update
+Ghini_DrawAndCheckLinkCollision	4	$8C8D	68749	
+@CheckHorizontalFlip	4	$8CA2	68770	Ghini_DrawAndCheckLinkCollision
+@SetHorizontalFlip	4	$8CA8	68776	Ghini_DrawAndCheckLinkCollision
+@DrawAndCheckCollisions	4	$8CAA	68778	Ghini_DrawAndCheckLinkCollision
+Obj_DrawNotMirroredAndCheckLinkCollision	4	$8CAC	68780	
+Armos_SecretRoomIds	4	$8CB2	68786	
+Armos_SecretXs	4	$8CB9	68793	
+Armos_InitOrFlyingGhiniFadeIn	4	$8CC0	68800	
+@LoopArmosRoom	4	$8CD4	68820	Armos_InitOrFlyingGhiniFadeIn
+@NextLoopArmosRoom	4	$8D02	68866	Armos_InitOrFlyingGhiniFadeIn
+@UseFloorTile	4	$8D05	68869	Armos_InitOrFlyingGhiniFadeIn
+@UseChosenTile	4	$8D09	68873	Armos_InitOrFlyingGhiniFadeIn
+@FinishInit	4	$8D2B	68907	Armos_InitOrFlyingGhiniFadeIn
+Ghini_FinishFlyingFadeIn	4	$8D42	68930	
+Armos_Update	4	$8D50	68944	
+Armos_DrawAndCheckCollisions	4	$8D69	68969	
+@CheckLinkCollision	4	$8D8D	69005	Armos_DrawAndCheckCollisions
+PondFairy_Update	4	$8D90	69008	
+@Exit	4	$8DAF	69039	PondFairy_Update
+PondFairy_UpdateStates1To3	4	$8DB0	69040	
+@CheckState2	4	$8DBE	69054	PondFairy_UpdateStates1To3
+@DrawLinkAndHearts	4	$8DCC	69068	PondFairy_UpdateStates1To3
+@Exit	4	$8DE2	69090	PondFairy_UpdateStates1To3
+PondFairy_HeartStartAngles	4	$8DE3	69091	
+PondFairy_MoveHearts	4	$8DEA	69098	
+@LoopHeart	4	$8DEC	69100	PondFairy_MoveHearts
+@SetUpHeart	4	$8E05	69125	PondFairy_MoveHearts
+@MoveHeart	4	$8E1B	69147	PondFairy_MoveHearts
+@NextLoopHeart	4	$8E3C	69180	PondFairy_MoveHearts
+Rock_PushDirs	4	$8E42	69186	
+Rock_Update	4	$8E44	69188	
+@CheckQuest	4	$8E54	69204	Rock_Update
+@CheckDistance	4	$8E71	69233	Rock_Update
+@Exit	4	$8E91	69265	Rock_Update
+@State1	4	$8E92	69266	Rock_Update
+@ReplaceTiles	4	$8ECB	69323	Rock_Update
+Secret_RevealTileObj	4	$8EE0	69344	
+RockWall_Update	4	$8EEB	69355	
+@FoundBomb	4	$8F01	69377	RockWall_Update
+@Exit	4	$8F0D	69389	RockWall_Update
+Tree_Update	4	$8F0E	69390	
+@FoundFire	4	$8F24	69412	Tree_Update
+Secret_RevealAndFlagStairsObj	4	$8F32	69426	
+Secret_RevealAndFlagTileObj	4	$8F34	69428	
+Secret_RevealAndFlag_Return	4	$8F3E	69438	
+Collision_CheckTileObjWeapon	4	$8F3F	69439	
+Secret_QuestNumbers	4	$8F57	69463	
+Secret_IsForOtherQuest	4	$8F5A	69466	
+@ReturnFalse	4	$8F72	69490	Secret_IsForOtherQuest
+Dock_RaftLinkDirs	4	$8F74	69492	
+Dock_Update	4	$8F76	69494	
+@SetState	4	$8F9C	69532	Dock_Update
+@Exit	4	$8FAF	69551	Dock_Update
+@HandleOtherStates	4	$8FB0	69552	Dock_Update
+@State1	4	$8FC9	69577	Dock_Update
+@ResetLinkAndRaftStateAndDraw	4	$8FD8	69592	Dock_Update
+@Draw	4	$8FDE	69598	Dock_Update
+Ghini_UpdateFlying	4	$8FEF	69615	
+Ghini_ControlFlight	4	$9005	69637	
+Ghini_ControlFlight_JumpTable	4	$900B	69643	
+Ghini_DecideFlightState	4	$9017	69655	
+Peahat_Update	4	$9028	69672	
+@GoDrawAndCheckCollisions	4	$902F	69679	Peahat_Update
+@DrawAndCheckCollisions	4	$903F	69695	Peahat_Update
+Peahat_ControlFlight	4	$9057	69719	
+Peahat_ControlFlight_JumpTable	4	$905D	69725	
+Peahat_DecideFlightState	4	$9069	69737	
+Flyer_SetFlyingStateAnd6Turns	4	$9077	69751	
+Sfx_PlaySecretFoundTune	4	$9081	69761	
+Wallmaster_StepsLeft	4	$90A0	69792	
+Wallmaster_StepsRight	4	$90B0	69808	
+Wallmaster_StepsTop	4	$90C0	69824	
+Wallmaster_StepsBottom	4	$90D0	69840	
+Wallmaster_StartXs	4	$90E0	69856	
+Wallmaster_StartYs	4	$90E2	69858	
+Wallmaster_Update	4	$90E4	69860	
+@Exit	4	$90F5	69877	Wallmaster_Update
+@CheckLinkAtWall	4	$90F6	69878	Wallmaster_Update
+@CheckLeftAndRight	4	$910A	69898	Wallmaster_Update
+@CheckTopAndBottom	4	$9131	69937	Wallmaster_Update
+@SetUpToEmerge	4	$9155	69973	Wallmaster_Update
+Wallmaster_State1Trip	4	$917D	70013	
+@GoCheckCaptureAndDraw	4	$9184	70020	Wallmaster_State1Trip
+@CheckStunned	4	$9187	70023	Wallmaster_State1Trip
+@SetState	4	$91D0	70096	Wallmaster_State1Trip
+@CheckCaptureAndDraw	4	$91D3	70099	Wallmaster_State1Trip
+@PatchSprites	4	$91FF	70143	Wallmaster_State1Trip
+@Exit	4	$921C	70172	Wallmaster_State1Trip
+@DrawWithCapturedLink	4	$921D	70173	Wallmaster_State1Trip
+Wallmaster_PrepareToDraw	4	$9242	70210	
+Wallmaster_CalcStartPosition	4	$9262	70242	
+@AddMinor	4	$9286	70278	Wallmaster_CalcStartPosition
+Wallmaster_PutSpritesBehindBgIfNeeded	4	$929E	70302	
+Wallmaster_PutSpriteBehindBgIfNeeded	4	$92A5	70309	
+@LoopExtent	4	$92A7	70311	Wallmaster_PutSpriteBehindBgIfNeeded
+@AddPriorityBit	4	$92B6	70326	Wallmaster_PutSpriteBehindBgIfNeeded
+Rope_Init	4	$92C2	70338	
+Rope_Update	4	$92D6	70358	
+@CheckSpeed	4	$9304	70404	Rope_Update
+@FlipDir	4	$9330	70448	Rope_Update
+@Rush	4	$9332	70450	Rope_Update
+@Animate	4	$9337	70455	Rope_Update
+@Draw	4	$9356	70486	Rope_Update
+@CheckVertical	4	$935F	70495	Rope_Update
+Stalfos_Update	4	$9377	70519	
+@PrepareToShoot	4	$939A	70554	Stalfos_Update
+@SetShootTimer	4	$93B1	70577	Stalfos_Update
+@CheckResult	4	$93D2	70610	Stalfos_Update
+@ZeroSpeed	4	$93D9	70617	Stalfos_Update
+@SetSpeed	4	$93DD	70621	Stalfos_Update
+@Exit	4	$93E1	70625	Stalfos_Update
+Moldorm_Init	4	$93E2	70626	
+@LoopSegment	4	$93E4	70628	Moldorm_Init
+Aquamentus_Init	4	$9447	70727	
+Digdogger_InitWith3Children	4	$945A	70746	
+Digdogger_InitWith1Child	4	$9479	70777	
+Dodongo_Init	4	$9487	70791	
+Moldorm_Update	4	$9498	70808	
+@Exit	4	$9501	70913	Moldorm_Update
+Moldorm_ControlFlight	4	$9502	70914	
+Moldorm_ControlFlight_JumpTable	4	$9508	70920	
+Moldorm_Chase	4	$9510	70928	
+Moldorm_ChangeFlyingState	4	$951F	70943	
+Moldorm_Wander	4	$952B	70955	
+Moldorm_PropagateDirs	4	$953A	70970	
+@SkipBounce	4	$954C	70988	Moldorm_PropagateDirs
+@Loop	4	$9558	71000	Moldorm_PropagateDirs
+Moldorm_PropagateDirs_Return	4	$956B	71019	
+Moldorm_DecideFlightState	4	$956C	71020	
+Digdogger_CornerOffsetsX	4	$957F	71039	
+Digdogger_CornerOffsetsY	4	$9583	71043	
+Digdogger_HandleFlute	4	$9587	71047	
+@Shrinking	4	$9599	71065	Digdogger_HandleFlute
+@MakeChildren	4	$95AE	71086	Digdogger_HandleFlute
+@LoopMakeChild	4	$95BB	71099	Digdogger_HandleFlute
+Digdogger_TurnTowardTargetAndMove	4	$95EA	71146	
+Digdogger_Update	4	$95F0	71152	
+Digdogger_ChangeSpeedAndTurn	4	$95FC	71164	
+Digdogger_MoveAndCheckCollisions	4	$9610	71184	
+Digdogger_CheckCollisionsAndDraw	4	$9613	71187	
+Digdogger_CheckBigCollisionsAndDraw	4	$9621	71201	
+@LoopCornerCollision	4	$962C	71212	Digdogger_CheckBigCollisionsAndDraw
+Digdogger_DrawAsLittle	4	$9658	71256	
+Digdogger_ChangeSpeed	4	$968E	71310	
+Digdogger_ChangeSpeed_JumpTable	4	$9694	71316	
+Digdogger_SpeedUp	4	$9698	71320	
+Digdogger_SlowDown	4	$96B8	71352	
+Digdogger_SetTargetSpeed	4	$96DA	71386	
+Digdogger_ChangeSpeed_Return	4	$96EA	71402	
+Digdogger_Move	4	$96EB	71403	
+@Left	4	$970F	71439	Digdogger_Move
+@Down	4	$971D	71453	Digdogger_Move
+@Up	4	$972B	71467	Digdogger_Move
+@End	4	$9739	71481	Digdogger_Move
+Digdogger_SpriteOffsetsX	4	$973C	71484	
+Digdogger_SpriteOffsetsY	4	$9740	71488	
+Digdogger_SpriteAttrs	4	$9744	71492	
+Digdogger_Draw	4	$9748	71496	
+@LoopPart	4	$9754	71508	Digdogger_Draw
+@DrawLittle	4	$977D	71549	Digdogger_Draw
+Aquamentus_Update	4	$9786	71558	
+Obj_PlayBossDeathCryAndResetShove	4	$979A	71578	
+Aquamentus_StepsX	4	$97A0	71584	
+Aquamentus_Move	4	$97A2	71586	
+@Move	4	$97B9	71609	Aquamentus_Move
+@CheckRightLimit	4	$97CF	71631	Aquamentus_Move
+@SetRemainingDistance	4	$97DB	71643	Aquamentus_Move
+@ApplySpeed	4	$97E0	71648	Aquamentus_Move
+@Exit	4	$97EE	71662	Aquamentus_Move
+Aquamentus_Shoot	4	$97EF	71663	
+@SpreadOutFireballs	4	$9812	71698	Aquamentus_Shoot
+@LoopObject	4	$9814	71700	Aquamentus_Shoot
+@NextLoopObject	4	$9828	71720	Aquamentus_Shoot
+Fireball_ShootType55	4	$982F	71727	
+Aquamentus_Tiles	4	$9834	71732	
+Aquamentus_SpriteOffsetsY	4	$9840	71744	
+Aquamentus_SpriteOffsetsX	4	$9846	71750	
+Aquamentus_Draw	4	$984C	71756	
+@LoopSprite	4	$985C	71772	Aquamentus_Draw
+@WriteSprite	4	$9889	71817	Aquamentus_Draw
+Sprite_WriteBossSprite	4	$9893	71827	
+Dodongo_Update	4	$98A9	71849	
+Dodongo_BloatedWaitTimes	4	$98BA	71866	
+Dodongo_UpdateState	4	$98BD	71869	
+Dodongo_UpdateState_JumpTable	4	$98C2	71874	
+Dodongo_State0Move	4	$98C8	71880	
+@Move	4	$98D9	71897	Dodongo_State0Move
+Dodongo_State2Stunned	4	$98F2	71922	
+Dodongo_State1Bloated	4	$9900	71936	
+Dodongo_State1Bloated_JumpTable	4	$9906	71942	
+Dodongo_State1Bloated_Wait	4	$9910	71952	
+@AdvanceSubstate	4	$9938	71992	Dodongo_State1Bloated_Wait
+Dodongo_State1Bloated_DecTimer	4	$994E	72014	
+Dodongo_State1Bloated_Die	4	$9952	72018	
+Dodongo_State1Bloated_End	4	$9958	72024	
+Dodongo_CheckCollisions	4	$995F	72031	
+@Die	4	$9980	72064	Dodongo_CheckCollisions
+Dodongo_CheckCollisions_Return	4	$9989	72073	
+Dodongo_CheckCollisionsStandardSize	4	$998A	72074	
+Dodongo_MouthNegativeLimitsX	4	$99A5	72101	
+Dodongo_MouthPositiveLimitsX	4	$99AA	72106	
+Dodongo_MouthNegativeLimitsY	4	$99AF	72111	
+Dodongo_MouthPositiveLimitsY	4	$99B4	72116	
+Dodongo_CheckBombHit	4	$99B9	72121	
+@Exit	4	$99FA	72186	Dodongo_CheckBombHit
+Dodongo_TryEatBomb	4	$99FB	72187	
+@LoopLimit	4	$9A0C	72204	Dodongo_TryEatBomb
+@Exit	4	$9A2D	72237	Dodongo_TryEatBomb
+Dodongo_BombPositiveLimits	4	$9A2E	72238	
+Dodongo_BombNegativeLimits	4	$9A30	72240	
+Dodongo_IsBombInRange	4	$9A32	72242	
+@LoopAxis	4	$9A42	72258	Dodongo_IsBombInRange
+@NextAxis	4	$9A56	72278	Dodongo_IsBombInRange
+Dodongo_FrameImages	4	$9A5C	72284	
+Dodongo_FrameHFlips	4	$9A66	72294	
+Dodongo_BloatedFrameImages	4	$9A70	72304	
+Dodongo_BloatedFrameHFlips	4	$9A7A	72314	
+Dodongo_Draw	4	$9A84	72324	
+@DrawFlickering	4	$9AAB	72363	Dodongo_Draw
+@DrawWalkingFast	4	$9AB6	72374	Dodongo_Draw
+@DrawWalking	4	$9AB8	72376	Dodongo_Draw
+@PrepareToDraw	4	$9AC3	72387	Dodongo_Draw
+@DrawNotMirrored	4	$9ADE	72414	Dodongo_Draw
+@DrawSecondHalf	4	$9AE1	72417	Dodongo_Draw
+Anim_SetSpriteDescriptorLevelPaletteRow	4	$9AFB	72443	
+Dodongo_Draw_Return	4	$9B00	72448	
+Darknut_Init	4	$9B20	72480	
+Gibdo_Update	4	$9B36	72502	
+Darknut_Update	4	$9B4B	72523	
+@Draw	4	$9B76	72566	Darknut_Update
+PolsVoice_WalkSpeedsX	4	$9B7A	72570	
+PolsVoice_WalkSpeedsY	4	$9B84	72580	
+PolsVoice_JumpStartSpeeds	4	$9B8E	72590	
+PolsVoice_JumpTargetYOffsets	4	$9B96	72598	
+PolsVoice_LandingDirs	4	$9B9E	72606	
+PolsVoice_Update	4	$9BA2	72610	
+@Walk	4	$9BBF	72639	PolsVoice_Update
+@CheckWalkability	4	$9BCF	72655	PolsVoice_Update
+@FlipHorizontally	4	$9BF0	72688	PolsVoice_Update
+@DrawAndCheckCollisions	4	$9BFA	72698	PolsVoice_Update
+@StartJump	4	$9BFD	72701	PolsVoice_Update
+PolsVoice_DrawAndCheckCollisions	4	$9C26	72742	
+PolsVoice_State1Jumping	4	$9C3A	72762	
+@Exit	4	$9C8E	72846	PolsVoice_State1Jumping
+PolsVoice_IsSquareWalkable	4	$9C8F	72847	
+@Exit	4	$9CAD	72877	PolsVoice_IsSquareWalkable
+PolsVoice_GetCollidingTile	4	$9CAE	72878	
+PolsVoice_MoveX	4	$9CBD	72893	
+LikeLike_Update	4	$9CC9	72905	
+@Draw	4	$9CE7	72935	LikeLike_Update
+@Exit	4	$9D16	72982	LikeLike_Update
+@HandleCaptured	4	$9D17	72983	LikeLike_Update
+@IncCaptureTime	4	$9D2A	73002	LikeLike_Update
+@DrawAfterCapture	4	$9D3E	73022	LikeLike_Update
+Vire_Update	4	$9D57	73047	
+@SplitUp	4	$9D66	73062	Vire_Update
+@LoopMakeKeese	4	$9D6E	73070	Vire_Update
+@NextLoopMakeKeese	4	$9D7C	73084	Vire_Update
+Vire_UpdateState	4	$9D82	73090	
+Vire_UpdateState_JumpTable	4	$9D87	73095	
+Vire_HopYOffsets	4	$9D8B	73099	
+Vire_State0Wander	4	$9D9B	73115	
+@Exit	4	$9DBC	73148	Vire_State0Wander
+Vire_CheckCollisions	4	$9DBD	73149	
+@Exit	4	$9DD0	73168	Vire_CheckCollisions
+Vire_Draw	4	$9DD1	73169	
+Wizzrobe_Blue_Update	4	$9DE3	73187	
+Wizzrobe_DrawAndCheckCollisionsIntermittently	4	$9DEE	73198	
+Wizzrobe_JumpToDrawAndCheckCollisions	4	$9DF4	73204	
+Wizzrobe_Blue_WalkOrTeleport	4	$9DF7	73207	
+@WalkAgain	4	$9E06	73222	Wizzrobe_Blue_WalkOrTeleport
+@Walk	4	$9E0C	73228	Wizzrobe_Blue_WalkOrTeleport
+Wizzrobe_Blue_WalkOrTeleport_Return	4	$9E17	73239	
+Wizzrobe_Blue_WalkEveryOtherFrame	4	$9E18	73240	
+Wizzrobe_Blue_TurnSometimesAndMoveAndCheckTile	4	$9E1D	73245	
+Wizzrobe_Blue_MoveAndCheckTile	4	$9E20	73248	
+@HitBlockOrWater	4	$9E35	73269	Wizzrobe_Blue_MoveAndCheckTile
+@HitWall	4	$9E3D	73277	Wizzrobe_Blue_MoveAndCheckTile
+@CheckHorizontal	4	$9E4A	73290	Wizzrobe_Blue_MoveAndCheckTile
+@StepBack	4	$9E54	73300	Wizzrobe_Blue_MoveAndCheckTile
+@Exit	4	$9E57	73303	Wizzrobe_Blue_MoveAndCheckTile
+Wizzrobe_Blue_AdvanceCounterAndTurnTowardLinkIfNeeded	4	$9E58	73304	
+Wizzrobe_Blue_TurnTowardLinkIfNeeded	4	$9E5B	73307	
+Wizzrobe_Blue_TurnTowardLink	4	$9E62	73314	
+@TurnVertically	4	$9E75	73333	Wizzrobe_Blue_TurnTowardLink
+@SetDir	4	$9E7E	73342	Wizzrobe_Blue_TurnTowardLink
+Wizzrobe_Blue_DirStepsX	4	$9E87	73351	
+Wizzrobe_Blue_DirStepsY	4	$9E92	73362	
+Wizzrobe_Blue_Move	4	$9E9D	73373	
+Wizzrobe_Blue_Move_Return	4	$9EAF	73391	
+Wizzrobe_Blue_TeleportTargetOffsetsX	4	$9EB0	73392	
+Wizzrobe_Blue_TeleportTargetOffsetsY	4	$9EB4	73396	
+Wizzrobe_Blue_TeleportDirs	4	$9EB8	73400	
+Wizzrobe_Blue_ChooseTeleportTarget	4	$9EBC	73404	
+Wizzrobe_Blue_BeginTeleporting	4	$9EEB	73451	
+Wizzrobe_Blue_AlignWithNearestSquareAndRandomizeTimer	4	$9EFC	73468	
+Wizzrobe_Blue_AlignWithNearestSquare	4	$9F02	73474	
+Wizzrobe_SetYAlignedToSquare	4	$9F10	73488	
+Wizzrobe_TileTestOffsetsX	4	$9F18	73496	
+Wizzrobe_TileTestOffsetsY	4	$9F22	73506	
+Wizzrobe_GetCollidableTile	4	$9F2C	73516	
+Wizzrobe_GetCollidableTileForDir	4	$9F2E	73518	
+Wizzrobe_GetBaseCollidableTile	4	$9F4B	73547	
+Wizzrobe_Blue_TryShooting	4	$9F58	73560	
+Wizzrobe_Blue_TryShooting_Return	4	$9F7E	73598	
+Wizzrobe_Blue_TryShooting_CheckColumn	4	$9F7F	73599	
+Wizzrobe_ShootMagicShot58	4	$9F98	73624	
+Wizzrobe_ShootMagicShot	4	$9F9A	73626	
+Wizzrobe_Red_Update	4	$9FA9	73641	
+Wizzrobe_Red_Update_JumpTable	4	$9FC1	73665	
+Wizzrobe_Red_AppearOffsetsX	4	$9FC9	73673	
+Wizzrobe_Red_AppearOffsetsY	4	$9FD9	73689	
+Wizzrobe_Red_AppearDirs	4	$9FE9	73705	
+Wizzrobe_Red_State1FadeOut	4	$9FED	73709	
+Wizzrobe_Red_State3Appear	4	$9FFD	73725	
+@Retry	4	$A032	73778	Wizzrobe_Red_State3Appear
+Wizzrobe_Red_State0Hidden	4	$A034	73780	
+Wizzrobe_Red_State2Solid	4	$A035	73781	
+Wizzrobe_DrawAndCheckCollisions	4	$A040	73792	
+@CheckLink	4	$A061	73825	Wizzrobe_DrawAndCheckCollisions
+@FacingUp	4	$A080	73856	Wizzrobe_DrawAndCheckCollisions
+Gleeok_SegmentStartYs	4	$A087	73863	
+Gleeok_Init	4	$A08D	73869	
+@NextSegment	4	$A094	73876	Gleeok_Init
+Manhandla_BaseFrameImagesAndAttrs	4	$A100	73984	
+Manhandla_SegmentOffsetsX	4	$A105	73989	
+Manhandla_SegmentOffsetsY	4	$A107	73991	
+Manhandla_Init	4	$A10C	73996	
+@NextSegment	4	$A11D	74013	Manhandla_Init
+Gohma_Init	4	$A161	74081	
+Gleeok_InitFlyingHead	4	$A179	74105	
+Manhandla_Update	4	$A187	74119	
+@LoopSegment	4	$A192	74130	Manhandla_Update
+@BounceIfNeeded	4	$A1AB	74155	Manhandla_Update
+@TurnIfNeeded	4	$A1B3	74163	Manhandla_Update
+@CopyDirToHands	4	$A1C4	74180	Manhandla_Update
+@MoveSegment	4	$A1CC	74188	Manhandla_Update
+@Draw	4	$A21C	74268	Manhandla_Update
+@TurnTowardTarget	4	$A21F	74271	Manhandla_Update
+Manhandla_CheckCollisions	4	$A225	74277	
+@CountHands	4	$A252	74322	Manhandla_CheckCollisions
+@LoopHand	4	$A258	74328	Manhandla_CheckCollisions
+@FlagHandDied	4	$A279	74361	Manhandla_CheckCollisions
+@Exit	4	$A27C	74364	Manhandla_CheckCollisions
+@MakeDeadDummy	4	$A27D	74365	Manhandla_CheckCollisions
+Manhandla_SetAllSegmentsDirection	4	$A285	74373	
+Manhandla_Move	4	$A28E	74382	
+@Left	4	$A2B2	74418	Manhandla_Move
+@Down	4	$A2C0	74432	Manhandla_Move
+@Up	4	$A2CE	74446	Manhandla_Move
+@IncFrameAccum	4	$A2DC	74460	Manhandla_Move
+Manhandla_Draw	4	$A2EF	74479	
+Gohma_Update	4	$A316	74518	
+@ChangeDir	4	$A329	74537	Gohma_Update
+@Move	4	$A331	74545	Gohma_Update
+@AnimateEye	4	$A380	74624	Gohma_Update
+@DecNextOpenEyeCounter	4	$A391	74641	Gohma_Update
+@SetEyeStateAndShoot	4	$A3AD	74669	Gohma_Update
+@ShootAnimateCollide	4	$A3B0	74672	Gohma_Update
+@AnimateAndCheckCollisions	4	$A3BF	74687	Gohma_Update
+@AnimateClosedEye	4	$A3C8	74696	Gohma_Update
+Gohma_LegOffsetsX	4	$A3E1	74721	
+Gohma_AnimateAndDraw	4	$A3E3	74723	
+Gohma_DrawLegsOneSide	4	$A3FA	74746	
+Gohma_SetSpriteAttributes	4	$A419	74777	
+Gohma_CheckCollisions	4	$A422	74786	
+@LoopPart	4	$A42E	74798	Gohma_CheckCollisions
+Gohma_HandleWeaponCollision	4	$A440	74816	
+@CheckHitEye	4	$A44E	74830	Gohma_HandleWeaponCollision
+@CheckEyeOpen	4	$A458	74840	Gohma_HandleWeaponCollision
+@PlayParryTune	4	$A471	74865	Gohma_HandleWeaponCollision
+Gleeok_UpdateFlyingHead	4	$A477	74871	
+Gleeok_ControlFlyingHeadFlight	4	$A4AC	74924	
+Gleeok_FlyingHeadFlight_JumpTable	4	$A4B2	74930	
+Flyer_GleeokHeadDecideState	4	$A4BA	74938	
+Gleeok_NeckXAddrsLo	4	$A4C6	74950	
+Gleeok_NeckXAddrsHi	4	$A4CA	74954	
+Gleeok_NeckYAddrsLo	4	$A4CE	74958	
+Gleeok_NeckYAddrsHi	4	$A4D2	74962	
+Gleeok_NeckHeadInfoAddrsLo	4	$A4D6	74966	
+Gleeok_NeckHeadInfoAddrsHi	4	$A4DA	74970	
+Gleeok_Update	4	$A4DE	74974	
+@LoopNeck	4	$A4EA	74986	Gleeok_Update
+@LoadNeckBytes	4	$A4FB	75003	Gleeok_Update
+@DrawAndCheckCollisions	4	$A52F	75055	Gleeok_Update
+@SaveNeckBytes	4	$A535	75061	Gleeok_Update
+@NextLoopNeck	4	$A547	75079	Gleeok_Update
+Gleeok_FetchNeckAddrs	4	$A54D	75085	
+Gleeok_MoveNeck_DivideBy4Unsigned	4	$A571	75121	
+Gleeok_MoveNeck	4	$A576	75126	
+Gleeok_MoveNeck_StoreRefDistance	4	$A585	75141	
+@KeepSegsNearNeighbors	4	$A5A0	75168	Gleeok_MoveNeck_StoreRefDistance
+@CheckDistanceV	4	$A5BC	75196	Gleeok_MoveNeck_StoreRefDistance
+@NextKeepSegsNearNeighbors	4	$A5D8	75224	Gleeok_MoveNeck_StoreRefDistance
+@KeepSegsNearRefPoint	4	$A5E9	75241	Gleeok_MoveNeck_StoreRefDistance
+@NextKeepSegsNearRefPoint	4	$A5FD	75261	Gleeok_MoveNeck_StoreRefDistance
+@KeepSegsBetweenNeighbors	4	$A604	75268	Gleeok_MoveNeck_StoreRefDistance
+@NextKeepSegsBetweenNeighbors	4	$A61D	75293	Gleeok_MoveNeck_StoreRefDistance
+Gleeok_CalcSegmentLimits	4	$A621	75297	
+Gleeok_StretchNeck	4	$A643	75331	
+Gleeok_StretchNeck_JumpTable	4	$A675	75381	
+Gleeok_ExpandSegment	4	$A687	75399	
+Gleeok_StepSegmentYMinus2	4	$A696	75414	
+Gleeok_StoreSegmentY	4	$A69A	75418	
+Gleeok_IgnoreSegment	4	$A69C	75420	
+Gleeok_ContractSegmentY	4	$A69D	75421	
+Gleeok_ExpandSegmentX	4	$A6AA	75434	
+Gleeok_ContractSegmentX	4	$A6B5	75445	
+Gleeok_StepSegmentXMinus2	4	$A6BE	75454	
+Gleeok_StoreSegmentX	4	$A6C2	75458	
+Gleeok_ContractSegmentXOrY	4	$A6C5	75461	
+Gleeok_WriteHeadOrBaseSpriteAndCheckCollisions	4	$A6CB	75467	
+Gleeok_DrawNeckAndCheckCollisions	4	$A6E5	75493	
+Gleeok_DrawSegmentAndCheckCollisions	4	$A6E7	75495	
+Gleeok_CheckSegmentCollisions	4	$A6FA	75514	
+@HideNeckSprites	4	$A748	75592	Gleeok_CheckSegmentCollisions
+@ResetMetastate	4	$A781	75649	Gleeok_CheckSegmentCollisions
+@NextLoopSegment	4	$A784	75652	Gleeok_CheckSegmentCollisions
+@BossDied	4	$A78C	75660	Gleeok_CheckSegmentCollisions
+@ClearSlots	4	$A799	75673	Gleeok_CheckSegmentCollisions
+Gleeok_MoveHead	4	$A7A4	75684	
+@CheckVertical	4	$A7E3	75747	Gleeok_MoveHead
+Gleeok_MoveHead_Return	4	$A7FA	75770	
+Gleeok_DecHeadDelay	4	$A7FB	75771	
+Gleeok_ChangeCoordinateBySpeedFlag	4	$A7FF	75775	
+@Subtract	4	$A805	75781	Gleeok_ChangeCoordinateBySpeedFlag
+Gleeok_BodyTiles0	4	$A809	75785	
+Gleeok_BodyTiles1	4	$A80F	75791	
+Gleeok_BodyTiles2	4	$A815	75797	
+Gleeok_BodyTileOffsets	4	$A81B	75803	
+Gleeok_DecAnimTimerAndDrawBody	4	$A81F	75807	
+Gleeok_DrawBody	4	$A825	75813	
+Gleeok_WriteBodySprites	4	$A844	75844	
+@LoopDrawRow	4	$A84E	75854	Gleeok_WriteBodySprites
+@LoopDrawColumn	4	$A852	75858	Gleeok_WriteBodySprites
+Zelda_RoomObjXs	4	$A8C0	75968	
+Zelda_RoomObjYs	4	$A8C5	75973	
+Zelda_Init	4	$A8CA	75978	
+Lanmola_Init	4	$A8E4	76004	
+Patra_Init	4	$A92E	76078	
+Ganon_Init	4	$A96F	76143	
+Zelda_Update	4	$A987	76167	
+Zelda_Update_Return	4	$A9B7	76215	
+Zelda_State1WaitForEnding	4	$A9B8	76216	
+FirePrison_Update	4	$A9D8	76248	
+DeadDummy_SetObjType	4	$A9E5	76261	
+FirePrison_Update_Return	4	$A9EA	76266	
+Lanmola_Update	4	$A9EB	76267	
+@DrawAndCheckCollisions	4	$AA02	76290	Lanmola_Update
+@Draw	4	$AA1D	76317	Lanmola_Update
+@FindTail	4	$AA41	76353	Lanmola_Update
+Lanmola_UpdateHead_Return	4	$AA6F	76399	
+Lanmola_UpdateHead	4	$AA70	76400	
+@PropagateDirs	4	$AA8B	76427	Lanmola_UpdateHead
+@LoopFindPerpendicular	4	$AAC6	76486	Lanmola_UpdateHead
+@SetDirAndCheckTiles	4	$AAD8	76504	Lanmola_UpdateHead
+@FindNonOpposite	4	$AAE3	76515	Lanmola_UpdateHead
+@LoopFindNonOpposite	4	$AAE5	76517	Lanmola_UpdateHead
+@CheckTileCollision	4	$AAF1	76529	Lanmola_UpdateHead
+@Exit	4	$AAF9	76537	Lanmola_UpdateHead
+@TurnTowardLink	4	$AAFA	76538	Lanmola_UpdateHead
+@SetVertical	4	$AB1F	76575	Lanmola_UpdateHead
+@TestDir	4	$AB21	76577	Lanmola_UpdateHead
+Lanmola_Move	4	$AB24	76580	
+@Left	4	$AB36	76598	Lanmola_Move
+@Down	4	$AB45	76613	Lanmola_Move
+@Up	4	$AB54	76628	Lanmola_Move
+@Exit	4	$AB63	76643	Lanmola_Move
+Patra_ManeuverTimes	4	$AB64	76644	
+Patra_Update	4	$AB66	76646	
+@LoopChildren	4	$AB7B	76667	Patra_Update
+@CheckLinkCollision	4	$AB95	76693	Patra_Update
+@TryChangeManeuver	4	$AB98	76696	Patra_Update
+@Exit	4	$ABAD	76717	Patra_Update
+Patra_ControlFlight	4	$ABAE	76718	
+Patra_ControlFlight_JumpTable	4	$ABB4	76724	
+Patra_DecideFlightState	4	$ABBC	76732	
+Patra_ChildStartAngles	4	$ABCF	76751	
+Patra_Child1RotationCosineBits	4	$ABD6	76758	
+Patra_Child2RotationBits	4	$ABD7	76759	
+Patra_Child1RotationSineBits	4	$ABD8	76760	
+Patra_UpdateChild	4	$ABDA	76762	
+@Ready	4	$ABF3	76787	Patra_UpdateChild
+@Exit	4	$AC1C	76828	Patra_UpdateChild
+Patra_UpdateChild_State1Orbit	4	$AC1D	76829	
+@UsePatraChild2Bits	4	$AC55	76885	Patra_UpdateChild_State1Orbit
+@Rotate	4	$AC59	76889	Patra_UpdateChild_State1Orbit
+@Exit	4	$AC70	76912	Patra_UpdateChild_State1Orbit
+Patra_DrawChild	4	$AC71	76913	
+Ganon_Update	4	$AC7D	76925	
+Ganon_Update_JumpTable	4	$AC83	76931	
+Ganon_ScenePhase0_LiftInDark	4	$AC89	76937	
+@CheckFadeCycle	4	$ACAA	76970	Ganon_ScenePhase0_LiftInDark
+@CheckTimeToShout	4	$ACBC	76988	Ganon_ScenePhase0_LiftInDark
+Ganon_ScenePhase1_LiftInLight	4	$ACC6	76998	
+Ganon_DrawBodyFrame0	4	$ACDC	77020	
+Ganon_ScenePhase2_Fight	4	$ACE4	77028	
+Ganon_RandomizeLocation	4	$ACFB	77051	
+Ganon_MoveAndShoot	4	$AD0A	77066	
+@Move	4	$AD19	77081	Ganon_MoveAndShoot
+@Exit	4	$AD2C	77100	Ganon_MoveAndShoot
+Ganon_StartXs	4	$AD2D	77101	
+Ganon_UpdateBrownState	4	$AD2F	77103	
+@Draw	4	$AD3E	77118	Ganon_UpdateBrownState
+Ganon_DrawBodyAndReturn	4	$AD49	77129	
+Ganon_UpdateDying	4	$AD4D	77133	
+@HandleAshes	4	$AD7A	77178	Ganon_UpdateDying
+@Exit	4	$AD94	77204	Ganon_UpdateDying
+Ganon_BurstDirs	4	$AD95	77205	
+Ganon_BurstSpriteAttrs	4	$AD9D	77213	
+Ganon_BurstTiles	4	$ADA7	77223	
+Ganon_SetUpBurstRays	4	$ADB1	77233	
+@LoopRay	4	$ADB3	77235	Ganon_SetUpBurstRays
+Ganon_DrawCloud	4	$ADCC	77260	
+Ganon_DrawBurst	4	$ADEB	77291	
+@DrawClouds	4	$ADF9	77305	Ganon_DrawBurst
+@LoopRay	4	$AE3D	77373	Ganon_DrawBurst
+@Move	4	$AE4E	77390	Ganon_DrawBurst
+Ganon_GetCurCloudLeft	4	$AE6D	77421	
+Ganon_GetCurCloudRight	4	$AE76	77430	
+Ganon_GetCurCloudTop	4	$AE7F	77439	
+Ganon_GetCurCloudBottom	4	$AE88	77448	
+Ganon_FrameImages	4	$AE91	77457	
+Ganon_SpriteOffsetsX	4	$AEA9	77481	
+Ganon_SpriteOffsetsY	4	$AEAD	77485	
+Ganon_SpriteHFlips	4	$AEB1	77489	
+Ganon_DrawBody	4	$AEB5	77493	
+@LoopQuarter	4	$AEB7	77495	Ganon_DrawBody
+Ganon_CheckCollisions	4	$AEE4	77540	
+@SkipLinkCollision	4	$AF04	77572	Ganon_CheckCollisions
+@CheckHarmed	4	$AF20	77600	Ganon_CheckCollisions
+@UndoDeath	4	$AF2C	77612	Ganon_CheckCollisions
+@Exit	4	$AF32	77618	Ganon_CheckCollisions
+@CheckArrowCollision	4	$AF33	77619	Ganon_CheckCollisions
+Ganon_PaletteTransferRecord	4	$AF5C	77660	
+Ganon_PaletteColorSets	4	$AF64	77668	
+Ganon_AppendPaletteRowTransferRecord_Brown	4	$AF6D	77677	
+Ganon_AppendPaletteRowTransferRecord_Blue	4	$AF71	77681	
+Ganon_AppendPaletteRowTransferRecord_Triforce	4	$AF75	77685	
+@CopyBytes	4	$AF7E	77694	Ganon_AppendPaletteRowTransferRecord_Triforce
+@OverwriteColors	4	$AF91	77713	Ganon_AppendPaletteRowTransferRecord_Triforce
+Ganon_DrawAshes	4	$AF9F	77727	
+Ganon_ActivateRoomItem	4	$AFA7	77735	
+@Exit	4	$AFB9	77753	Ganon_ActivateRoomItem
+Obj_ExtractStartHp	4	$B000	77824	
+@OddType	4	$B00A	77834	Obj_ExtractStartHp
+Sample_PlayBossDeathCry	4	$B010	77840	
+Drop_NoDropTypes	4	$B01B	77851	
+Drop_Group0Types	4	$B022	77858	
+Drop_Group1Types	4	$B028	77864	
+Drop_Group2Types	4	$B031	77873	
+Drop_GroupRowOffsets	4	$B03A	77882	
+Drop_GroupRates	4	$B03E	77886	
+Drop_ItemTable	4	$B042	77890	
+Drop_SetUpItem	4	$B06A	77930	
+@FindNoDropType	4	$B073	77939	Drop_SetUpItem
+@FindDrop0Type	4	$B07D	77949	Drop_SetUpItem
+@FindDrop1Type	4	$B089	77961	Drop_SetUpItem
+@FindDrop2Type	4	$B095	77973	Drop_SetUpItem
+@Found	4	$B09F	77983	Drop_SetUpItem
+@LookUpItem	4	$B0AB	77995	Drop_SetUpItem
+@SetHelpItem	4	$B0D1	78033	Drop_SetUpItem
+@RandomlyCancel	4	$B0DB	78043	Drop_SetUpItem
+@Commit	4	$B0E4	78052	Drop_SetUpItem
+@FreeSlot	4	$B0F5	78069	Drop_SetUpItem
+Drop_ItemTakerObjSlots	4	$B0F8	78072	
+Drop_UpdateItem	4	$B0FC	78076	
+@AnimateFairy	4	$B115	78101	Drop_UpdateItem
+@LoopItemTaker	4	$B124	78116	Drop_UpdateItem
+@TryToTake	4	$B141	78145	Drop_UpdateItem
+@SkipTaking	4	$B14B	78155	Drop_UpdateItem
+@Exit	4	$B15E	78174	Drop_UpdateItem
+Obj_DestroyMonster_Bank4	4	$B15F	78175	
+Shooter_ShootIfWanted	4	$B179	78201	
+Shooter_ShootLimited	4	$B180	78208	
+Shooter_Shoot	4	$B195	78229	
+Shooter_ReturnDidNotShoot	4	$B1BC	78268	
+Candle_UpdateRoomLight	4	$B1BE	78270	
+Candle_UpdateRoomLight_JumpTable	4	$B1C4	78276	
+Candle_State0Begin	4	$B1CA	78282	
+Candle_IncState	4	$B1D9	78297	
+Candle_State2Done	4	$B1DC	78300	
+Candle_StopBrightening	4	$B1DD	78301	
+Candle_State1Brightening	4	$B1E4	78308	
+Room_IsDark_Bank4	4	$B1EA	78314	
+Fairy_Init	4	$B1F4	78324	
+Flyer_ResetState	4	$B20B	78347	
+Fairy_Update	4	$B21D	78365	
+Fairy_Draw	4	$B223	78371	
+Fairy_ControlFlight	4	$B235	78389	
+Fairy_ControlFlight_JumpTable	4	$B23B	78395	
+Fairy_DecideFlightState	4	$B243	78403	
+Fairy_DoNothingInFlightState2	4	$B24D	78413	
+Dir_EightWayDirs	4	$B24E	78414	
+Flyer_State5Delay	4	$B256	78422	
+Flyer_State4SlowDown	4	$B260	78432	
+Flyer_State0SpeedUp	4	$B266	78438	
+Flyer_SetFlyingState	4	$B27A	78458	
+Flyer_CompareMaxSpeed	4	$B27E	78462	
+Flyer_Move	4	$B288	78472	
+@Left	4	$B2A5	78501	Flyer_Move
+@Down	4	$B2B0	78512	Flyer_Move
+@Up	4	$B2BB	78523	Flyer_Move
+@CountPixelAndBound	4	$B2C6	78534	Flyer_Move
+@Exit	4	$B2CC	78540	Flyer_Move
+Flyer_BoundByRoom	4	$B2CD	78541	
+Dir_ReverseObjDir8	4	$B2E2	78562	
+Flyer_BoundByRoom_Return	4	$B2F8	78584	
+Moldorm_DeferBounce	4	$B2F9	78585	
+Moldorm_DeferBounce_Return	4	$B307	78599	
+Flyer_State2Chase	4	$B308	78600	
+Flyer_GoToState1Decide	4	$B311	78609	
+Flyer_State2Chase_DelayAndTurn	4	$B316	78614	
+Dir_TurnObjTowardTarget8	4	$B31A	78618	
+@CalcVertical	4	$B32A	78634	Dir_TurnObjTowardTarget8
+@SkipVertical	4	$B33C	78652	Dir_TurnObjTowardTarget8
+@CheckNearTarget	4	$B344	78660	Dir_TurnObjTowardTarget8
+Dir_TurnObjTowardTarget8_ScanCandidates	4	$B359	78681	
+Dir_TurnObjTowardTarget8_NextCandidate	4	$B364	78692	
+Dir_SetObjDir8FromIndex	4	$B36A	78698	
+Dir_TurnObjTowardTarget8_Return	4	$B36F	78703	
+Dir_TurnObjTowardTarget8_TestCandidate	4	$B370	78704	
+Flyer_State3Wander	4	$B378	78712	
+Dir_TurnObjRandomly8	4	$B388	78728	
+@SetDir	4	$B398	78744	Dir_TurnObjRandomly8
+Dir_GetObjDir8Index	4	$B39F	78751	
+Dir_GetObjDir8Index_Return	4	$B3AC	78764	
+Math_OrbitSines	4	$B3AD	78765	
+Obj_MoveAlongOrbit	4	$B3BD	78781	
+@AddToX	4	$B3ED	78829	Obj_MoveAlongOrbit
+@SetXRotateY	4	$B3FA	78842	Obj_MoveAlongOrbit
+@AddToY	4	$B42C	78892	Obj_MoveAlongOrbit
+Math_ShiftMultiply	4	$B43A	78906	
+@Loop	4	$B442	78914	Math_ShiftMultiply
+@Next	4	$B455	78933	Math_ShiftMultiply
+Obj_DecreaseOrbitAngle	4	$B459	78937	
+Submenu_UpdateAndDrawMeters	5	$8000	81920	
+Submenu_Update	5	$8006	81926	
+Submenu_UpdateUW_JumpTable	5	$800F	81935	
+Submenu_UpdateOW_JumpTable	5	$8024	81956	
+Submenu_BeginScrollDown	5	$8038	81976	
+Submenu_Update_Return	5	$8056	82006	
+Submenu_CueAttrs1	5	$8057	82007	
+Submenu_SelectTransferBufAndIncState	5	$8059	82009	
+Submenu_CueAttrs2	5	$805E	82014	
+Submenu_CueBlankBottomRow	5	$8062	82018	
+Submenu_CueFirstRowUW	5	$8066	82022	
+Submenu_CueTriforceText	5	$806C	82028	
+Submenu_ScrollDownOW	5	$8070	82032	
+Submenu_ScrollDownUW	5	$8076	82038	
+@ShortRotation	5	$80B3	82099	Submenu_ScrollDownUW
+@SumMarkerX	5	$80B6	82102	Submenu_ScrollDownUW
+@Exit	5	$80D3	82131	Submenu_ScrollDownUW
+Submenu_UpdateActive	5	$80D4	82132	
+@CheckStart	5	$80F3	82163	Submenu_UpdateActive
+Submenu_ScrollUp	5	$810F	82191	
+Submenu_MovePositionMarkers	5	$8130	82224	
+Submenu_Return	5	$8151	82257	
+Submenu_TriforceTileOffsets	5	$8152	82258	
+Submenu_TriforceHeldTiles	5	$816A	82282	
+Submenu_TriforceEmptyTiles	5	$8182	82306	
+Submenu_BuildTriforceOW	5	$819A	82330	
+@LoopPiece	5	$81AD	82349	Submenu_BuildTriforceOW
+@LoopTile	5	$81B1	82353	Submenu_BuildTriforceOW
+@ReplaceWithF5	5	$81CC	82380	Submenu_BuildTriforceOW
+@NextLoopTile	5	$81D1	82385	Submenu_BuildTriforceOW
+Mode7Scroll_ScrollWorld	5	$81DD	82397	
+@Exit	5	$821E	82462	Mode7Scroll_ScrollWorld
+@LimitLow	5	$821F	82463	Mode7Scroll_ScrollWorld
+Mode7Scroll_ResetVScrollLo	5	$8221	82465	
+Mode7Scroll_ScrollWorld_IncSubmode	5	$8225	82469	
+Mode7Scroll_ScrollWorldDownOrH	5	$8228	82472	
+Mode7Scroll_ScrollWorldH	5	$8255	82517	
+Mode7Scroll_SwitchToNT1	5	$8283	82563	
+Mode7Scroll_ScrollWorld_Return	5	$8287	82567	
+Mode7Scroll_ScrollWorldRight	5	$8288	82568	
+Mode7Scroll_InitSubmodes	5	$82A8	82600	
+Mode7Scroll_InitSubmodes_JumpTable	5	$82AD	82605	
+Mode7Scroll_Init_Sub1	5	$82BB	82619	
+@RestoreRoomId	5	$82F1	82673	Mode7Scroll_Init_Sub1
+@Exit	5	$82F4	82676	Mode7Scroll_Init_Sub1
+@GoingUp	5	$82F5	82677	Mode7Scroll_Init_Sub1
+Door_LayOutWithPrevOpened	5	$82FB	82683	
+Mode7Scroll_Init_Sub0	5	$830E	82702	
+Mode7Scroll_Init_Sub2	5	$831F	82719	
+Mode7Scroll_Init_IncSubmode	5	$833A	82746	
+Mode7Scroll_Init_Sub3And4_TransferAttrsToNT2	5	$833D	82749	
+@Vertical	5	$8348	82760	Mode7Scroll_Init_Sub3And4_TransferAttrsToNT2
+@TransferHalfPlayAreaAttrs	5	$834A	82762	Mode7Scroll_Init_Sub3And4_TransferAttrsToNT2
+@Horizontal	5	$8358	82776	Mode7Scroll_Init_Sub3And4_TransferAttrsToNT2
+Mode7Scroll_Init_Sub5	5	$835C	82780	
+@Vertical	5	$836B	82795	Mode7Scroll_Init_Sub5
+@CheckDark	5	$837C	82812	Mode7Scroll_Init_Sub5
+@DarkenRoom	5	$838A	82826	Mode7Scroll_Init_Sub5
+@CheckIfLit	5	$8397	82839	Mode7Scroll_Init_Sub5
+Mode7Scroll_Init_Sub6	5	$839E	82846	
+Mode7Scroll_Init_Finish	5	$83A3	82851	
+Mode7Scroll_Init_Return	5	$83AD	82861	
+Scroll_Sprite0Record	5	$83AE	82862	
+Scroll_WriteAndEnableSprite0	5	$83B2	82866	
+Door_SetEnteringDoorwayOpened	5	$83C2	82882	
+Room_PaletteSelectorAttrs	5	$83D3	82899	
+Room_FillPlayAreaAttrs	5	$83D7	82903	
+@LoopRow	5	$83F1	82929	Room_FillPlayAreaAttrs
+@NextLoopRow	5	$8404	82948	Room_FillPlayAreaAttrs
+@CombineInnerOuter	5	$840A	82954	Room_FillPlayAreaAttrs
+Mode7Scroll_UpdateSubmodeAndDrawLink	5	$841E	82974	
+Mode7Scroll_UpdateSubmode	5	$8424	82980	
+Mode7Scroll_UpdateSubmode_JumpTable	5	$8429	82985	
+Mode7Scroll_Update_Sub0	5	$8439	83001	
+Mode7Scroll_Inc2Submodes	5	$8452	83026	
+Mode7Scroll_Update_Sub0_Horizontal	5	$8457	83031	
+@SetColumn	5	$846C	83052	Mode7Scroll_Update_Sub0_Horizontal
+Mode7Scroll_Update_Sub0_Up	5	$8471	83057	
+Mode7Scroll_Update_Sub1	5	$847E	83070	
+Transfer_ChoosePlayAreaAttrsHalfBySubmode	5	$8484	83076	
+Transfer_GetPlayAreaAttrsBottomHalf	5	$848C	83084	
+Mode7Scroll_Update_Sub2	5	$8492	83090	
+Mode7Scroll_Update_Sub3	5	$84A4	83108	
+Mode7Scroll_Update_Sub6	5	$84BA	83130	
+Mode7Scroll_Update_Sub7	5	$84CC	83148	
+Mode7Scroll_Update_Sub4	5	$84DF	83167	
+Mode7Scroll_Update_Sub4And5_TransferAttrs	5	$84E8	83176	
+Transfer_CuePlayAreaAttrsHalfNT0AndAdvanceSubmode	5	$8501	83201	
+Transfer_CopyColumnOrRowToTileBuf	5	$8506	83206	
+@CheckColumn	5	$8515	83221	Transfer_CopyColumnOrRowToTileBuf
+@Exit	5	$8520	83232	Transfer_CopyColumnOrRowToTileBuf
+Scroll_WaitSprite0AndSplit	5	$8521	83233	
+@DelayOuter	5	$852D	83245	Scroll_WaitSprite0AndSplit
+@HorizontalSplit	5	$856D	83309	Scroll_WaitSprite0AndSplit
+@Exit	5	$858B	83339	Scroll_WaitSprite0AndSplit
+@ModeAtLeast8	5	$858C	83340	Scroll_WaitSprite0AndSplit
+Mode8Continue_Init	5	$8600	83456	
+ModeDSave_Init	5	$861A	83482	
+Mode10Stairs_Init	5	$8628	83496	
+Spawn_PosListAddrsLo	5	$8646	83526	
+Spawn_PosListAddrsHi	5	$864A	83530	
+Spawn_PosListFacingRight	5	$864E	83534	
+Spawn_PosListFacingLeft	5	$8657	83543	
+Spawn_PosListFacingDown	5	$8660	83552	
+Spawn_PosListFacingUp	5	$8669	83561	
+Mode4Enter_WalkInGridOffsets	5	$8672	83570	
+Spawn_ObjLists	5	$8676	83574	
+Spawn_ObjListAddrs	5	$873F	83775	
+Mode4Enter_Init	5	$877B	83835	
+@Exit	5	$878D	83853	Mode4Enter_Init
+@CheckSub2	5	$878E	83854	Mode4Enter_Init
+Palette_SetFadeCycleAndAdvanceSubmode	5	$87B3	83891	
+Mode4Enter_Init_Sub3	5	$87B9	83897	
+Mode4Enter_Init_GoToSub0	5	$87BE	83902	
+Room_EnterCommon	5	$87C6	83910	
+@FaceDown	5	$8815	83989	Room_EnterCommon
+@Method2	5	$8820	84000	Room_EnterCommon
+@ChooseWalkDistance	5	$8845	84037	Room_EnterCommon
+@PlaceObjects	5	$8859	84057	Room_EnterCommon
+@ResetObjLoop	5	$8864	84068	Room_EnterCommon
+@StoreObjCount	5	$88C7	84167	Room_EnterCommon
+@PlaceList	5	$88E5	84197	Room_EnterCommon
+@StoreObjTemplate	5	$8903	84227	Room_EnterCommon
+@SkipObjects	5	$8909	84233	Room_EnterCommon
+Link_DrawBetweenRooms	5	$8929	84265	
+Room_SetUpTileObjOW	5	$8941	84289	
+@PlaceTileObj	5	$8950	84304	Room_SetUpTileObjOW
+@SetType	5	$895D	84317	Room_SetUpTileObjOW
+Mode9Cellar_KeeseXs	5	$8966	84326	
+Mode9Cellar_KeeseYs	5	$896A	84330	
+Spawn_AssignPositions	5	$896E	84334	
+@LoopSpawnSpot	5	$89A0	84384	Spawn_AssignPositions
+@AssignSpecialPositions	5	$89C4	84420	Spawn_AssignPositions
+@CheckCaves	5	$89DF	84447	Spawn_AssignPositions
+@InCave	5	$89E7	84455	Spawn_AssignPositions
+@Exit	5	$8A03	84483	Spawn_AssignPositions
+Spawn_IsSafeSpot	5	$8A04	84484	
+Spawn_IsFarFromLink	5	$8A13	84499	
+Spawn_ReturnUnsafe	5	$8A2D	84525	
+Mode11Death_Init	5	$8A2F	84527	
+Mode11Death_Init_Sub1	5	$8A60	84576	
+Audio_SilenceSongTune1AndSample	5	$8A8E	84622	
+Mode11Death_Init_Return	5	$8A96	84630	
+RoomFlags_SetDoorOpened	5	$8A97	84631	
+RoomFlags_ClearDoorOpened	5	$8AA0	84640	
+Shutter_OpenTriggered	5	$8AAD	84653	
+@LoopOpenedDoorBit	5	$8AB6	84662	Shutter_OpenTriggered
+@NextLoopOpenedDoorBit	5	$8ABC	84668	Shutter_OpenTriggered
+@ClearTrigger	5	$8AC2	84674	Shutter_OpenTriggered
+@TriggerIfShutter	5	$8AC8	84680	Shutter_OpenTriggered
+Door_TriggerOpen	5	$8ADA	84698	
+Mode8Continue_CursorSpriteValues	5	$8AE3	84707	
+Mode8Continue_CursorYs	5	$8AE6	84710	
+Mode8Continue_ChoiceModes	5	$8AE9	84713	
+Mode8Continue_FlashTransferRecord	5	$8AEC	84716	
+Mode8Continue_FlashAttrAddrsLo	5	$8AF1	84721	
+Mode8Continue_Update_Full	5	$8AF4	84724	
+@DrawCursor	5	$8B16	84758	Mode8Continue_Update_Full
+@ActivateOption	5	$8B2A	84778	Mode8Continue_Update_Full
+@AnimateSelection	5	$8B35	84789	Mode8Continue_Update_Full
+@HandleActivated	5	$8B5D	84829	Mode8Continue_Update_Full
+Mode10Stairs_Update_Full	5	$8B8B	84875	
+Link_AnimateAndDrawBehindBackground	5	$8BA8	84904	
+Link_PutSpritesBehindBackground	5	$8BAB	84907	
+Secret_CheckUnderworld	5	$8BBC	84924	
+Secret_Trigger0None	5	$8BE6	84966	
+Secret_RunTrigger	5	$8BE7	84967	
+Secret_RunTrigger_JumpTable	5	$8BEA	84970	
+Secret_UpdateRoomAllDead	5	$8BFA	84986	
+@Loop	5	$8BFD	84989	Secret_UpdateRoomAllDead
+@Next	5	$8C0E	85006	Secret_UpdateRoomAllDead
+@Exit	5	$8C19	85017	Secret_UpdateRoomAllDead
+Secret_Trigger1AllDead	5	$8C1A	85018	
+Shutter_SetTrigger	5	$8C1F	85023	
+Secret_ReturnNotMet	5	$8C26	85030	
+Secret_Trigger2Ringleader	5	$8C28	85032	
+@KillMonsters	5	$8C31	85041	Secret_Trigger2Ringleader
+@Loop	5	$8C34	85044	Secret_Trigger2Ringleader
+@Next	5	$8C47	85063	Secret_Trigger2Ringleader
+Secret_Trigger4BlockShutters	5	$8C4C	85068	
+Secret_Trigger5BlockStairs	5	$8C53	85075	
+Secret_Trigger3PowerTriforce	5	$8C6F	85103	
+Secret_Trigger6LifeOrMoney	5	$8C76	85110	
+Mode11Death_Update_Full	5	$8C7D	85117	
+Mode11Death_Update_Full_JumpTable	5	$8C82	85122	
+Mode11Death_Update_Sub1	5	$8C9C	85148	
+Mode11Death_Update_Sub0	5	$8CA1	85153	
+Transfer_CuePlayAreaAttrsHalfNT2AndAdvanceSubmode	5	$8CA4	85156	
+Transfer_CuePlayAreaAttrsHalfAndAdvanceSubmode	5	$8CA6	85158	
+Mode11Death_Update_Sub2	5	$8CAC	85164	
+Mode11Death_Update_Sub3	5	$8CBE	85182	
+Mode11Death_SelectTransferBufAndAdvanceSubmode	5	$8CC0	85184	
+Mode11Death_Update_Sub4	5	$8CC3	85187	
+Mode11Death_Update_Sub5	5	$8CC8	85192	
+Mode11Death_Update_Sub6	5	$8CD1	85201	
+Mode11Death_AdvanceSubmode	5	$8CD7	85207	
+Mode11Death_Update_Sub7Spin	5	$8CDA	85210	
+@SetLinkDirAndDraw	5	$8CF0	85232	Mode11Death_Update_Sub7Spin
+@DrawLink	5	$8CF2	85234	Mode11Death_Update_Sub7Spin
+@CheckOtherDirs	5	$8CF5	85237	Mode11Death_Update_Sub7Spin
+Mode11Death_Update_Sub8Fade	5	$8CFB	85243	
+Mode11Death_Update_Sub9GreyLink	5	$8D01	85249	
+Mode11Death_Update_SubASpark	5	$8D0D	85261	
+Mode11Death_SetTimerAndAdvanceSubmode	5	$8D51	85329	
+Mode11Death_Update_Return	5	$8D55	85333	
+Mode11Death_Update_SubBGameOver	5	$8D56	85334	
+Mode11Death_Update_SubCEnd	5	$8D63	85347	
+@Exit	5	$8D7F	85375	Mode11Death_Update_SubCEnd
+Link_BorderBounds	5	$8D80	85376	
+Link_FilterInput	5	$8D8C	85388	
+Link_MaskInputInBorder	5	$8DC5	85445	
+@MaskButtons	5	$8DD4	85460	Link_MaskInputInBorder
+@Exit	5	$8DF3	85491	Link_MaskInputInBorder
+@PositiveDir	5	$8DF4	85492	Link_MaskInputInBorder
+@ExcludeNone	5	$8DFB	85499	Link_MaskInputInBorder
+Link_MaskInputInBorder_Return	5	$8DFF	85503	
+Sword_Wield	5	$8E00	85504	
+Boomerang_RangeLimits	5	$8E1A	85530	
+Link_WieldItem	5	$8E1C	85532	
+Link_WieldItem_JumpTable	5	$8E26	85542	
+Boomerang_Wield	5	$8E38	85560	
+Boomerang_Wield_Return	5	$8E71	85617	
+Arrow_Wield	5	$8E72	85618	
+Link_WieldWeapon	5	$8E8F	85647	
+Link_WieldNothing	5	$8EA6	85670	
+Food_Wield	5	$8EA7	85671	
+Potion_Wield	5	$8EB6	85686	
+Potion_Wield_Return	5	$8EC6	85702	
+Rod_Wield	5	$8EC7	85703	
+Warp_CheckSubroomExit	5	$8ED7	85719	
+@GetRightSideRoom	5	$8F02	85762	Warp_CheckSubroomExit
+@InCave	5	$8F1C	85788	Warp_CheckSubroomExit
+@FoundStairs	5	$8F42	85826	Warp_CheckSubroomExit
+ModeALeaveCellar_GoFromCellar	5	$8F58	85848	
+ModeALeaveCellar_GoFromCave	5	$8F5D	85853	
+Mode_EndPrepareMode	5	$8F61	85857	
+Mode_EndPrepareMode_Return	5	$8F72	85874	
+Warp_CheckCaveEdgeExit	5	$8F73	85875	
+Ladder_CheckAndDraw	5	$8F7B	85883	
+@Horizontal	5	$8F9A	85914	Ladder_CheckAndDraw
+@CheckDistanceToLadder	5	$8FA8	85928	Ladder_CheckAndDraw
+@StashLadder	5	$8FC1	85953	Ladder_CheckAndDraw
+@Exit	5	$8FC8	85960	Ladder_CheckAndDraw
+@SetState2	5	$8FC9	85961	Ladder_CheckAndDraw
+@HandleInput	5	$8FCD	85965	Ladder_CheckAndDraw
+@StopMoving	5	$900F	86031	Ladder_CheckAndDraw
+@DrawLadder	5	$9011	86033	Ladder_CheckAndDraw
+Ladder_SetMovingDirAndSelectLink	5	$901F	86047	
+EdgeSpawn_FindNextCell	5	$9024	86052	
+@LoopEdgeCell	5	$9029	86057	EdgeSpawn_FindNextCell
+@HandleLeftOrRight	5	$9037	86071	EdgeSpawn_FindNextCell
+@CheckTopOrBottom	5	$903D	86077	EdgeSpawn_FindNextCell
+@PointToColumn	5	$9050	86096	EdgeSpawn_FindNextCell
+@GetRowOffset	5	$9062	86114	EdgeSpawn_FindNextCell
+@SetSpawnCell	5	$907A	86138	EdgeSpawn_FindNextCell
+ModeBCave_Init	5	$9080	86144	
+ModeBCave_Init_JumpTable	5	$9085	86149	
+ModeCShortcut_Init	5	$9097	86167	
+ModeCShortcut_Init_JumpTable	5	$909C	86172	
+RoomHistory_ModifyObjCountOW	5	$90AE	86190	
+@Exit	5	$90C9	86217	RoomHistory_ModifyObjCountOW
+@CheckKillCount	5	$90CA	86218	RoomHistory_ModifyObjCountOW
+@ResetObjList	5	$90DE	86238	RoomHistory_ModifyObjCountOW
+RoomHistory_SaveKillCountOW	5	$90E5	86245	
+@LimitCount	5	$9103	86275	RoomHistory_SaveKillCountOW
+Mode9Cellar_Init	5	$910A	86282	
+Mode9Cellar_Init_JumpTable	5	$910F	86287	
+Unused_DrawObjectNotMirroredOverLink_Bank5	5	$9123	86307	
+Unused_DrawObjectOverLinkTail_Bank5	5	$9129	86313	
+Link_ModifyDirInDoorway	5	$913F	86335	
+@Exit	5	$915E	86366	Link_ModifyDirInDoorway
+Unused_HideSpritesOverLink_Bank5	5	$915F	86367	
+Doorway_RequiredCoords	5	$9168	86376	
+Doorway_BoundsMinOver	5	$916C	86380	
+Doorway_BoundsMaxOver	5	$9170	86384	
+Doorway_BoundsMinUnder	5	$9174	86388	
+Doorway_BoundsMaxUnder	5	$9178	86392	
+Doorway_CheckLink	5	$917C	86396	
+@SearchWideSpans	5	$9180	86400	Doorway_CheckLink
+@LoopWideSpans	5	$9187	86407	Doorway_CheckLink
+@NotInDoorway	5	$919D	86429	Doorway_CheckLink
+@InDoorway	5	$91A2	86434	Doorway_CheckLink
+@SearchNarrowSpans	5	$91BC	86460	Doorway_CheckLink
+@LoopNarrowSpans	5	$91BE	86462	Doorway_CheckLink
+@TestDoorwayDoor	5	$91D6	86486	Doorway_CheckLink
+@Exit	5	$920B	86539	Doorway_CheckLink
+Doorway_GetLinkCoordsForDir	5	$920F	86543	
+Door_Touch	5	$9220	86560	
+Door_Touch_JumpTable	5	$9225	86565	
+Door_TouchWall	5	$9235	86581	
+Door_TouchOpen	5	$9239	86585	
+Door_TouchFalseWall	5	$923A	86586	
+@SetTimer	5	$9243	86595	Door_TouchFalseWall
+@BlockMovement	5	$9247	86599	Door_TouchFalseWall
+Door_TouchBombable	5	$924A	86602	
+Door_TouchShutter	5	$9251	86609	
+Door_TouchKey	5	$926B	86635	
+@TriggerDoor	5	$9282	86658	Door_TouchKey
+Door_Touch_BlockAtWall	5	$928B	86667	
+Door_Touch_BlockWhileTimer	5	$928E	86670	
+Door_Touch_Return	5	$9292	86674	
+RoomHistory_ModifyObjCountUW	5	$9293	86675	
+@CalcObjCount	5	$92C6	86726	RoomHistory_ModifyObjCountUW
+@ResetObjCount	5	$92D0	86736	RoomHistory_ModifyObjCountUW
+RoomHistory_SaveKillCountUW	5	$92D7	86743	
+@CompareCounts	5	$92FB	86779	RoomHistory_SaveKillCountUW
+@StoreMax	5	$9316	86806	RoomHistory_SaveKillCountUW
+@CombineWithFlags	5	$931F	86815	RoomHistory_SaveKillCountUW
+Sample_BossRoarRequests	5	$9324	86820	
+Sample_SetBossRoarUW	5	$9328	86824	
+Door_WriteFaceTileHorizontally	5	$9400	87040	
+RoomLayout_RoomsOW	5	$9418	87064	
+RoomLayout_CaveOW	5	$9BA8	89000	
+RoomLayout_ShortcutCaveOW	5	$9BB8	89016	
+RoomLayout_RoomOW7B	5	$9BC8	89032	
+RoomLayout_ColumnHeapOW0	5	$9BD8	89048	
+RoomLayout_ColumnHeapOW1	5	$9C0D	89101	
+RoomLayout_ColumnHeapOW2	5	$9C3E	89150	
+RoomLayout_ColumnHeapOW3	5	$9C80	89216	
+RoomLayout_ColumnHeapOW4	5	$9CC4	89284	
+RoomLayout_ColumnHeapOW5	5	$9CF6	89334	
+RoomLayout_ColumnHeapOW6	5	$9D32	89394	
+RoomLayout_ColumnHeapOW7	5	$9D6D	89453	
+RoomLayout_ColumnHeapOW8	5	$9DA8	89512	
+RoomLayout_ColumnHeapOW9	5	$9DE6	89574	
+RoomLayout_ColumnHeapOWA	5	$9E27	89639	
+RoomLayout_ColumnHeapOWB	5	$9E6C	89708	
+RoomLayout_ColumnHeapOWC	5	$9EA9	89769	
+RoomLayout_ColumnHeapOWD	5	$9EDF	89823	
+RoomLayout_ColumnHeapOWE	5	$9F21	89889	
+RoomLayout_ColumnHeapOWF	5	$9F55	89941	
+RoomLayout_RoomsOWAddr	5	$9F9C	90012	
+RoomLayout_ColumnHeapOWAddr	5	$9F9E	90014	
+RoomLayout_UWWallTiles	5	$9FA0	90016	
+Door_FaceTilesE	5	$9FEE	90094	
+Door_FaceTilesW	5	$A02A	90154	
+Door_FaceTilesS	5	$A066	90214	
+Door_FaceTilesN	5	$A0A2	90274	
+RoomLayout_RoomsUW	5	$A0DE	90334	
+RoomLayout_ColumnHeapUW0	5	$A2D6	90838	
+RoomLayout_ColumnHeapUW1	5	$A2E6	90854	
+RoomLayout_ColumnHeapUW2	5	$A304	90884	
+RoomLayout_ColumnHeapUW3	5	$A315	90901	
+RoomLayout_ColumnHeapUW4	5	$A326	90918	
+RoomLayout_ColumnHeapUW5	5	$A33D	90941	
+RoomLayout_ColumnHeapUW6	5	$A354	90964	
+RoomLayout_ColumnHeapUW7	5	$A365	90981	
+RoomLayout_ColumnHeapUW8	5	$A377	90999	
+RoomLayout_ColumnHeapUW9	5	$A391	91025	
+RoomLayout_CellarUW0	5	$A3B4	91060	
+RoomLayout_CellarUW1	5	$A3C4	91076	
+RoomLayout_ColumnHeapUWCellar	5	$A3D4	91092	
+Door_FindTypeByDirBit	5	$A3F6	91126	
+@LoopDoorBit	5	$A3FE	91134	Door_FindTypeByDirBit
+@Found	5	$A42F	91183	Door_FindTypeByDirBit
+RoomLayout_FillWalls_EndTopWallColumn	5	$A434	91188	
+RoomLayout_FillWalls_DecBottomPtr	5	$A43C	91196	
+RoomLayout_FillWalls	5	$A442	91202	
+RoomLayout_FillWalls_LoopTile	5	$A460	91232	
+RoomLayout_FillWalls_MovePtrs	5	$A484	91268	
+RoomLayout_FillWalls_NextTile	5	$A48E	91278	
+@LoopRotate	5	$A4A5	91301	RoomLayout_FillWalls_NextTile
+@SetRotatedTile	5	$A4BC	91324	RoomLayout_FillWalls_NextTile
+@NextLoopRotate	5	$A4BE	91326	RoomLayout_FillWalls_NextTile
+@UseTopEdgeLine	5	$A4CF	91343	RoomLayout_FillWalls_NextTile
+Door_DirBits	5	$A4D3	91347	
+Door_FaceTilesAddrsLo	5	$A4D7	91351	
+Door_FaceTilesAddrsHi	5	$A4DB	91355	
+Door_PlayAreaAddrsLo	5	$A4DF	91359	
+Door_PlayAreaAddrsHi	5	$A4E3	91363	
+Door_NextTileOffsets	5	$A4E7	91367	
+Door_SecondHalfOffsets	5	$A4EA	91370	
+Door_HalfColumnCounts	5	$A4EE	91374	
+Door_HalfRowCountsMinusOne	5	$A4F2	91378	
+Door_LayOut	5	$A4F6	91382	
+Door_LayOut_LoopDoors	5	$A4F8	91384	
+Door_LayOut_LoopHalves	5	$A4FC	91388	
+@UseHoleFace	5	$A514	91412	Door_LayOut_LoopHalves
+@ClearFromOpenedMask	5	$A518	91416	Door_LayOut_LoopHalves
+@HaveClosedFace	5	$A528	91432	Door_LayOut_LoopHalves
+@UseOpenFace	5	$A545	91461	Door_LayOut_LoopHalves
+@HaveFace	5	$A547	91463	Door_LayOut_LoopHalves
+@LoopColumn	5	$A57D	91517	Door_LayOut_LoopHalves
+@LoopRowTile	5	$A584	91524	Door_LayOut_LoopHalves
+@NextLoopDoorHalf	5	$A5A5	91557	Door_LayOut_LoopHalves
+Door_FetchFaceTilesAndPlayAreaAddrs	5	$A5B4	91572	
+Door_Return	5	$A5D4	91604	
+Door_PassageTileIndexes	5	$A5D5	91605	
+Door_PassageTileIndexBases	5	$A5E3	91619	
+Door_PassageVramAddrsHi	5	$A5E7	91623	
+Door_PassageVramAddrsLo	5	$A5EB	91627	
+Door_NextRoomIdOffsets	5	$A5EF	91631	
+Door_Update	5	$A5F3	91635	
+@WriteTiles	5	$A631	91697	Door_Update
+@LoopTransferRec	5	$A634	91700	Door_Update
+Door_Update_SetOpenedMaskAndFinish	5	$A680	91776	
+Door_Update_ResetCmdAndLayOut	5	$A682	91778	
+@AddToOpenedMask	5	$A6AA	91818	Door_Update_ResetCmdAndLayOut
+Door_PrepareTransferRecords	5	$A6B1	91825	
+@MakeForwardIndex	5	$A6E2	91874	Door_PrepareTransferRecords
+RoomLayout_UWColumnHeapAddrs	5	$A704	91908	
+RoomLayout_UWSquareTiles	5	$A718	91928	
+RoomLayout_LayOutUWFloor	5	$A720	91936	
+@LoopColumnUW	5	$A74A	91978	RoomLayout_LayOutUWFloor
+@FindSquare	5	$A765	92005	RoomLayout_LayOutUWFloor
+@FoundColumn	5	$A770	92016	RoomLayout_LayOutUWFloor
+@LoopSquareRow	5	$A77A	92026	RoomLayout_LayOutUWFloor
+@NextLoopSquareRow	5	$A7A8	92072	RoomLayout_LayOutUWFloor
+RoomLayout_WriteSquareUW	5	$A7C1	92097	
+@WriteLastTile	5	$A7DC	92124	RoomLayout_WriteSquareUW
+@WriteType2	5	$A7E0	92128	RoomLayout_WriteSquareUW
+PushBlock_FindAndCreate	5	$A7F1	92145	
+@FindBlockTile	5	$A808	92168	PushBlock_FindAndCreate
+@LoopColumn	5	$A80C	92172	PushBlock_FindAndCreate
+@Found	5	$A824	92196	PushBlock_FindAndCreate
+@SetType	5	$A82D	92205	PushBlock_FindAndCreate
+Mode12EndLevel_Init	5	$A833	92211	
+Mode12EndLevel_Update_Full	5	$A858	92248	
+Mode12EndLevel_Update_Full_JumpTable	5	$A863	92259	
+Mode12EndLevel_Update_Sub0Wait	5	$A86D	92269	
+Mode12EndLevel_Update_Sub1Flash	5	$A877	92279	
+Mode12EndLevel_Return	5	$A887	92295	
+Mode12EndLevel_StartFillingHearts	5	$A888	92296	
+Mode12EndLevel_IncSubmode	5	$A88C	92300	
+Mode12EndLevel_Update_Sub2FillHearts	5	$A88F	92303	
+Mode12EndLevel_Update_Sub3CloseCurtain	5	$A897	92311	
+Mode12EndLevel_Update_Sub4LeaveLevel	5	$A8AB	92331	
+RoomLayout_LayOutRoom	5	$A8C4	92356	
+Transfer_CopyColumnToTileBuf	5	$A8DE	92382	
+Transfer_CopyRowToTileBuf	5	$A924	92452	
+@Add20H	5	$A93E	92478	Transfer_CopyRowToTileBuf
+RoomLayout_TileObjTypes	5	$A970	92528	
+RoomLayout_TileObjSquareTilesOW	5	$A976	92534	
+RoomLayout_OWSquareTiles	5	$A97C	92540	
+RoomLayout_OWSecondarySquareTiles	5	$A9B4	92596	
+RoomLayout_LayOutRoomOW	5	$A9F4	92660	
+RoomLayout_LayOutRoomOrCaveOW	5	$AA1B	92699	
+@LoopColumnOW	5	$AA2E	92718	RoomLayout_LayOutRoomOrCaveOW
+@LoopSquareOW	5	$AA59	92761	RoomLayout_LayOutRoomOrCaveOW
+@MakeStairs	5	$AA7B	92795	RoomLayout_LayOutRoomOrCaveOW
+@MakeCave	5	$AA83	92803	RoomLayout_LayOutRoomOrCaveOW
+@RestoreSquare	5	$AA87	92807	RoomLayout_LayOutRoomOrCaveOW
+@SkipSecret	5	$AA88	92808	RoomLayout_LayOutRoomOrCaveOW
+@NextSquare	5	$AAA4	92836	RoomLayout_LayOutRoomOrCaveOW
+RoomLayout_CheckTileObj	5	$AABF	92863	
+RoomLayout_CheckTileObj_Return	5	$AAF0	92912	
+RoomLayout_WriteSquareOW	5	$AAF1	92913	
+@WriteLastTile	5	$AB0A	92938	RoomLayout_WriteSquareOW
+@WriteType3	5	$AB0E	92942	RoomLayout_WriteSquareOW
+RoomLayout_PatchColumnDirectoryForCellar	5	$AB30	92976	
+RoomLayout_SubroomLayoutAddrs	5	$AB45	92997	
+ModeBCave_Init_LayOutCave	5	$AB4D	93005	
+ModeCShortcut_Init_LayOutShortcut	5	$AB5E	93022	
+Mode9Cellar_Init_LayOutCellar	5	$AB62	93026	
+Secret_RestoreStairsOW	5	$AB73	93043	
+@Write	5	$ABB8	93112	Secret_RestoreStairsOW
+@Exit	5	$ABBB	93115	Secret_RestoreStairsOW
+@WriteStairs	5	$ABBC	93116	Secret_RestoreStairsOW
+Tile_ChangePlayAreaSquare	5	$ABC4	93124	
+@Write	5	$ABFF	93183	Tile_ChangePlayAreaSquare
+Tile_FetchPlayAreaTilesAddr	5	$AC07	93191	
+Mode_CopyNextRowAndAdvanceSubmodeWhenDone	5	$AC10	93200	
+Transfer_CopyNextPlayAreaRow	5	$AC16	93206	
+ModeALeaveCellar_Init_Sub4_LayOutRoom	5	$AC20	93216	
+Mode3Unfurl_Init_Sub2_FillAttrsCuePalettes	5	$B000	94208	
+Mode3Unfurl_Init_Sub3_TransferTopHalfAttrs	5	$B009	94217	
+Mode3Unfurl_Init_Sub4_TransferBottomHalfAttrs	5	$B010	94224	
+Mode3Unfurl_Init_Sub5_CueStatusBar	5	$B016	94230	
+Mode3Unfurl_Init_SelectTransferBuf	5	$B018	94232	
+Mode3Unfurl_Init_AdvanceSubmode	5	$B01A	94234	
+Mode3Unfurl_Init_Sub6_CueStatusBarMap	5	$B01D	94237	
+Mode3Unfurl_Init_Sub7_CueLevelNumber	5	$B02A	94250	
+Mode3Unfurl_Init_Sub8_LayOutRoomPlaceLink	5	$B036	94262	
+Room_ObjBoundsOW	5	$B054	94292	
+Room_ObjBoundsUW	5	$B059	94297	
+Room_SetUpObjBounds	5	$B05E	94302	
+Mode6Leave_LinkGridOffsets	5	$B077	94327	
+Mode6Leave_Init	5	$B07A	94330	
+@SetWalkDistance0	5	$B0AB	94379	Mode6Leave_Init
+Obj_ResetWeaponSlotsAndLadder	5	$B0B6	94390	
+Door_GetPassedType	5	$B0C3	94403	
+Transfer_CopyPlayAreaAttrsHalf	5	$B0E1	94433	
+ModeALeaveCellar_Init	5	$B0FC	94460	
+ModeALeaveCellar_Init_JumpTable	5	$B101	94465	
+Mode_InitSubroom_Sub0	5	$B117	94487	
+Mode_InitSubroom_DrawSpritesAndAdvanceSubmode	5	$B127	94503	
+Mode9Cellar_Init_Sub5_TransferAttrs	5	$B12C	94508	
+Mode_InitSubroom_SelectTransferBuf	5	$B12E	94510	
+Mode_InitSubroom_AdvanceSubmode	5	$B130	94512	
+Mode9Cellar_Init_Sub1_FadeOutLevel	5	$B133	94515	
+Mode_InitSubroom_AnimateFade	5	$B13C	94524	
+Mode9Cellar_Init_Sub6_FadeInCellar	5	$B143	94531	
+ModeALeaveCellar_Init_Sub2_FadeOutCellar	5	$B147	94535	
+ModeALeaveCellar_Init_Sub8_FadeInLevel	5	$B14B	94539	
+ModeBCave_Init_Sub1_CueCavePalettes	5	$B14F	94543	
+ModeALeaveCellar_Init_Sub1_CueLevelPalettes	5	$B153	94547	
+ModeALeaveCellar_Init_SubA_GoToMode4	5	$B15A	94554	
+ModeALeaveCellar_Init_Sub6_FillAttrsTransferTopHalf	5	$B166	94566	
+ModeBCave_Init_Sub5_FillAttrsTransferTopHalf	5	$B16B	94571	
+Mode_InitSubroom_TransferBottomHalfAttrs	5	$B173	94579	
+@DisableSprite0Check	5	$B17B	94587	Mode_InitSubroom_TransferBottomHalfAttrs
+ModeBCave_Init_Sub8_WalkIn	5	$B180	94592	
+@StartUpdate	5	$B194	94612	ModeBCave_Init_Sub8_WalkIn
+Mode9Cellar_LinkStartXs	5	$B197	94615	
+Mode9Cellar_Init_Sub8_EnterCellar	5	$B199	94617	
+Mode9Cellar_Init_Sub9_WalkIn	5	$B1CD	94669	
+@Exit	5	$B1E5	94693	Mode9Cellar_Init_Sub9_WalkIn
+World_FillHearts	5	$B1E6	94694	
+@CompleteHeart	5	$B1FD	94717	World_FillHearts
+@Exit	5	$B213	94739	World_FillHearts
+@IncHearts	5	$B214	94740	World_FillHearts
+Submenu_RowTransferSelectorsUW	5	$B218	94744	
+Submenu_RowTransferSelectorsOW	5	$B225	94757	
+Submenu_CueTransferRowUW	5	$B23A	94778	
+@SelectTransferBuf	5	$B249	94793	Submenu_CueTransferRowUW
+@CheckBottomEdge	5	$B24C	94796	Submenu_CueTransferRowUW
+@WriteMapRow	5	$B255	94805	Submenu_CueTransferRowUW
+Submenu_DecScrollProgress	5	$B258	94808	
+Submenu_CueTransferRowUW_Return	5	$B25A	94810	
+Submenu_WriteBlankRowTransferRecord	5	$B25B	94811	
+@Add20H	5	$B262	94818	Submenu_WriteBlankRowTransferRecord
+Submenu_CueTransferRowOW	5	$B282	94850	
+Submenu_SelectTransferBufAndDecScrollProgress	5	$B291	94865	
+Submenu_CueTransferRowOW_Return	5	$B295	94869	
+Dir_AxisMasks	5	$B296	94870	
+Link_HandleInput	5	$B29A	94874	
+@CheckMovement	5	$B2BA	94906	Link_HandleInput
+Link_ModifyDirAtGridPoint	5	$B2CF	94927	
+@LoopDir	5	$B2D7	94935	Link_ModifyDirAtGridPoint
+@NextLoopDir	5	$B2F5	94965	Link_ModifyDirAtGridPoint
+Link_HandleInput_Return	5	$B2FC	94972	
+Link_ModifyDirAtGridPoint_HaveInput	5	$B2FD	94973	
+@SetLinkDirToObjDir	5	$B32F	95023	Link_ModifyDirAtGridPoint_HaveInput
+@CheckGoStraightFlag	5	$B333	95027	Link_ModifyDirAtGridPoint_HaveInput
+@TurnPerpendicular	5	$B34D	95053	Link_ModifyDirAtGridPoint_HaveInput
+@SetLinkDirAndSpeed	5	$B35F	95071	Link_ModifyDirAtGridPoint_HaveInput
+Link_InitSpeed	5	$B366	95078	
+@SetSpeed	5	$B387	95111	Link_InitSpeed
+Link_ModifyDirOnGridLine	5	$B38D	95117	
+Link_SetDirAndInputDir	5	$B3A9	95145	
+Link_SetInputDir	5	$B3AB	95147	
+@ReverseDir	5	$B3D8	95192	Link_SetInputDir
+@Exit	5	$B3F3	95219	Link_SetInputDir
+Warp_CheckUnderLink	5	$B3F4	95220	
+@EnsureSquareX	5	$B40D	95245	Warp_CheckUnderLink
+@EnsureSquareY	5	$B413	95251	Warp_CheckUnderLink
+Warp_StartStairsMode	5	$B44C	95308	
+RoomHistory_SaveKillCount	5	$B464	95332	
+Warp_CheckUnderLink_Return	5	$B46E	95342	
+Warp_HandleOW	5	$B46F	95343	
+@GoUnderground	5	$B486	95366	Warp_HandleOW
+@LoadLevel	5	$B49F	95391	Warp_HandleOW
+Save_InitSaveRam	5	$B4AC	95404	
+@ClearByte	5	$B4CF	95439	Save_InitSaveRam
+@ReturnFalse	5	$B4E6	95462	Save_InitSaveRam
+Reset_ClearRam	5	$B4E8	95464	
+Room_NextRoomIdOffsets	5	$B513	95507	
+Room_CalcNoNextRoom	5	$B517	95511	
+Room_CalcNextRoomForDoor	5	$B522	95522	
+Mode_LeaveLevelToOW	5	$B547	95559	
+Ppu_ClearGrayscaleInMask	5	$B559	95577	
+Room_CalcNextRoomByDir	5	$B560	95584	
+Submenu_MapRowMasks	5	$B577	95607	
+Submenu_WriteSheetMapRowTransferRecord	5	$B57F	95615	
+@Add20H	5	$B596	95638	Submenu_WriteSheetMapRowTransferRecord
+@Rotate	5	$B5B8	95672	Submenu_WriteSheetMapRowTransferRecord
+@DoneRotate	5	$B5D1	95697	Submenu_WriteSheetMapRowTransferRecord
+@MaskRooms	5	$B5DA	95706	Submenu_WriteSheetMapRowTransferRecord
+Inv_HasCompass	5	$B5EB	95723	
+Inv_HasMap	5	$B5EF	95727	
+@Exit	5	$B607	95751	Inv_HasMap
+Submenu_WriteScanningMapRoomMark	5	$B608	95752	
+@WriteMapTile	5	$B632	95794	Submenu_WriteScanningMapRoomMark
+Door_ShiftOpenDoorwayMask	5	$B641	95809	
+@ShiftIntoMask	5	$B65A	95834	Door_ShiftOpenDoorwayMask
+@ByDoorType	5	$B665	95845	Door_ShiftOpenDoorwayMask
+Door_AddRoomFlagsToOpenedDoors	5	$B66C	95852	
+@LoopDoorBit	5	$B671	95857	Door_AddRoomFlagsToOpenedDoors
+Unused_SplitRoomId	5	$B680	95872	
+Room_IsDark_Bank5	5	$B68D	95885	
+Submenu_ItemXs	5	$B697	95895	
+Submenu_DrawItems	5	$B6A7	95911	
+@FoundBoomerang	5	$B6B5	95925	Submenu_DrawItems
+@DrawOtherItems	5	$B6C2	95938	Submenu_DrawItems
+@LoopDrawItem	5	$B6C4	95940	Submenu_DrawItems
+@Draw	5	$B710	96016	Submenu_DrawItems
+@NextLoopDrawItem	5	$B717	96023	Submenu_DrawItems
+Submenu_CursorXs	5	$B71D	96029	
+Submenu_UpdateSelection	5	$B726	96038	
+@DrawSelectedItem	5	$B739	96057	Submenu_UpdateSelection
+@AfterSelectedItem	5	$B756	96086	Submenu_UpdateSelection
+@DrawCursor	5	$B767	96103	Submenu_UpdateSelection
+@CancelTune	5	$B7C4	96196	Submenu_UpdateSelection
+Inv_FindAndSelectOccupiedSlot	5	$B7C8	96200	
+Inv_FindAndSelectOccupiedSlot_Loop	5	$B7CC	96204	
+Inv_FindAndSelectOccupiedSlot_Next	5	$B7E0	96224	
+Inv_FindAndSelectOccupiedSlot_CheckArrowNeedsBow	5	$B7E5	96229	
+Inv_FindAndSelectOccupiedSlot_Store	5	$B7EE	96238	
+Inv_FindAndSelectOccupiedSlot_Return	5	$B7F1	96241	
+Inv_FindAndSelectOccupiedSlot_CheckBoomerangs	5	$B7F2	96242	
+Inv_FindAndSelectOccupiedSlot_CheckLetter	5	$B808	96264	
+Item_DrawInInventoryWithX	5	$B81C	96284	
+Inv_StepItemSlotInSearchDir	5	$B821	96289	
+@Exit	5	$B839	96313	Inv_StepItemSlotInSearchDir
+Room_SetUpItemAndPushBlock	5	$B83A	96314	
+@Deactivate	5	$B863	96355	Room_SetUpItemAndPushBlock
+@StoreLocation	5	$B872	96370	Room_SetUpItemAndPushBlock
+@MakeHeartContainerOW	5	$B889	96393	Room_SetUpItemAndPushBlock
+Mmc1_SetControl_Bank5	5	$BF98	98200	
+Mmc1_SwitchBank_Bank5	5	$BFAC	98220	
+Transfer_MenuPalettesBuf	6	$67F0	105688	
+Transfer_LevelPaletteRow7Buf	6	$6814	105724	
+Transfer_LevelNumberBuf	6	$681C	105732	
+RoomLayout_ColumnDirectoryOW	6	$6827	105743	
+Transfer_TriforceRow0Buf	6	$6847	105775	
+Transfer_TriforceRow1Buf	6	$684F	105783	
+Transfer_TriforceRow2Buf	6	$6859	105793	
+Transfer_TriforceRow3Buf	6	$6865	105805	
+Transfer_TriforceTextBuf	6	$6873	105819	
+Level_BlockAddrsQ1	6	$8000	98304	
+Level_InfoAddrs	6	$8014	98324	
+Bank_CommonDataBlockAddr	6	$8028	98344	
+Level_BlockAddrsQ2	6	$802A	98346	
+Mode2Load_Init_Submodes	6	$803E	98366	
+Mode2Load_Init_Submodes_JumpTable	6	$8043	98371	
+Mode2Load_Init_Sub0	6	$8047	98375	
+@SecondQuest	6	$805E	98398	Mode2Load_Init_Sub0
+@Copy	6	$8067	98407	Mode2Load_Init_Sub0
+Mode2Load_Init_Sub1	6	$8070	98416	
+Bank_CopyCommonDataToRam	6	$808C	98444	
+Level_SetBlockCopyDest	6	$80A4	98468	
+Level_SetInfoCopyDest	6	$80B5	98485	
+Bank_SetCommonDataCopyDest	6	$80C6	98502	
+Level_CopyBlockAndIncSubmode	6	$80D7	98519	
+@Loop	6	$80D9	98521	Level_CopyBlockAndIncSubmode
+@Next	6	$80EC	98540	Level_CopyBlockAndIncSubmode
+Mode2Load_Update_Full	6	$8109	98569	
+@ReplaceInfoBytes	6	$8124	98596	Mode2Load_Update_Full
+@Exit	6	$812C	98604	Mode2Load_Update_Full
+@PatchQ2Rooms	6	$812D	98605	Mode2Load_Update_Full
+@ReplaceRoomBytes	6	$812F	98607	Mode2Load_Update_Full
+Quest_Q2OverworldPatchOffsets	6	$815F	98655	
+Quest_Q2OverworldPatchValues	6	$8167	98663	
+Quest_Q2LevelInfoPatch1	6	$816F	98671	
+Quest_Q2LevelInfoPatch2	6	$81A8	98728	
+Quest_Q2LevelInfoPatch3	6	$81DF	98783	
+Quest_Q2LevelInfoPatch4	6	$821C	98844	
+Quest_Q2LevelInfoPatch5	6	$8255	98901	
+Quest_Q2LevelInfoPatch6	6	$8298	98968	
+Quest_Q2LevelInfoPatch7	6	$82D8	99032	
+Quest_Q2LevelInfoPatch8	6	$8317	99095	
+Quest_Q2LevelInfoPatch9	6	$835A	99162	
+Quest_Q2LevelInfoPatchAddrs	6	$83A4	99236	
+Quest_Q2LevelInfoPatchSizes	6	$83B6	99254	
+Level_BlockOW	6	$8400	99328	
+Level_BlockUW1to6Q1	6	$8700	100096	
+Level_BlockUW7to9Q1	6	$8A00	100864	
+Level_BlockUW1to6Q2	6	$8D00	101632	
+Level_BlockUW7to9Q2	6	$9000	102400	
+Level_InfoOW	6	$9300	103168	
+Level_InfoUW1	6	$93FC	103420	
+Level_InfoUW2	6	$94F8	103672	
+Level_InfoUW3	6	$95F4	103924	
+Level_InfoUW4	6	$96F0	104176	
+Level_InfoUW5	6	$97EC	104428	
+Level_InfoUW6	6	$98E8	104680	
+Level_InfoUW7	6	$99E4	104932	
+Level_InfoUW8	6	$9AE0	105184	
+Level_InfoUW9	6	$9BDC	105436	
+Bank_CommonDataBlock	6	$9CD8	105688	
+Transfer_BufAddrs	6	$A000	106496	
+Transfer_SendCurBuf	6	$A080	106624	
+Transfer_WriteRecord	6	$A0A2	106658	
+@Loop	6	$A0CE	106702	Transfer_WriteRecord
+@AdvanceSource	6	$A0EA	106730	Transfer_WriteRecord
+Transfer_WriteBuf	6	$A0F6	106742	
+Transfer_Mode1TilesBuf	6	$A100	106752	
+Transfer_ModeEandFCharBoardBuf	6	$A183	106883	
+Transfer_GanonPaletteRow7Buf	6	$A202	107010	
+Transfer_EndingPaletteBuf	6	$A20A	107018	
+Transfer_BlankTextLines12Buf	6	$A21D	107037	
+Transfer_BlankTextLine3AndPricesBuf	6	$A226	107046	
+Transfer_SubmenuTriforceApexBuf	6	$A22F	107055	
+Transfer_SubmenuTriforceBottomBuf	6	$A235	107061	
+Transfer_GhostPaletteRow7Buf	6	$A245	107077	
+Transfer_GreenBgPaletteRow7Buf	6	$A24D	107085	
+Transfer_BrownBgPaletteRow7Buf	6	$A255	107093	
+Transfer_CaveBgPaletteRowsBuf	6	$A25D	107101	
+Transfer_CellarAttrsBuf	6	$A269	107113	
+Transfer_WhitePaletteBottomHalfBuf	6	$A272	107122	
+Transfer_DefaultOWPaletteRow7Buf	6	$A27E	107134	
+Transfer_GleeokPaletteRow7Buf	6	$A286	107142	
+Transfer_AquamentusPaletteRow7Buf	6	$A28E	107150	
+Transfer_OrangeBossPaletteRow7Buf	6	$A296	107158	
+Transfer_BombCapacityPriceTextBuf	6	$A29E	107166	
+Transfer_LifeOrMoneyCostTextBuf	6	$A2A6	107174	
+Transfer_Mode8TextBuf	6	$A2B4	107188	
+Transfer_StatusBarStaticsBuf	6	$A2D3	107219	
+Transfer_InventoryTextBuf	6	$A316	107286	
+Transfer_SubmenuBoxesTopsBuf	6	$A323	107299	
+Transfer_SubmenuBoxesSidesBuf	6	$A337	107319	
+Transfer_SelectedItemBoxBottomBuf	6	$A348	107336	
+Transfer_UseBButtonTextBuf	6	$A350	107344	
+Transfer_InventoryBoxBottomBuf	6	$A360	107360	
+Transfer_SubmenuMapTextsAndSheetTopBuf	6	$A378	107384	
+Transfer_SubmenuMapSheetBottomEdgeBuf	6	$A39C	107420	
+Transfer_SubmenuAttrs1Buf	6	$A3B0	107440	
+Transfer_SubmenuAttrs2Buf	6	$A3B9	107449	
+Transfer_BlankBottomRowNT2Buf	6	$A3BE	107454	
+Transfer_BlankRow7NT2Buf	6	$A3C3	107459	
+Transfer_Mode11DeadLinkPaletteBuf	6	$A3C8	107464	
+Transfer_GameOverBuf	6	$A3D0	107472	
+Transfer_Mode11BackgroundPaletteBottomHalfBuf	6	$A3E8	107496	
+Transfer_Mode11PlayAreaAttrsTopHalfBuf	6	$A3F4	107508	
+Transfer_Mode11PlayAreaAttrsBottomHalfBuf	6	$A3F9	107513	
+Transfer_StoryTileAttrBuf	6	$A3FE	107518	
+Transfer_GameTitleBuf	6	$A869	108649	
+Sample_PcmData	7	$C000	114688	
+Tile_PlayAreaColumnAddrs	7	$E400	123904	
+Reset_RunGame	7	$E440	123968	
+Reset_LoopForever	7	$E45B	123995	
+Reset_ClearAudioAndVideo	7	$E45E	123998	
+Ppu_TurnOffVideoAndClearNameTables	7	$E46D	124013	
+Ppu_ClearNameTableAtHiAddr	7	$E47D	124029	
+Nmi_Isr	7	$E484	124036	
+@EnableAllVideo	7	$E4A3	124067	Nmi_Isr
+@SetPpuMask	7	$E4A5	124069	Nmi_Isr
+@WaitVBlankEnd	7	$E4D4	124116	Nmi_Isr
+@CheckScroll	7	$E4EA	124138	Nmi_Isr
+@SetScroll	7	$E506	124166	Nmi_Isr
+@UpdateTimers	7	$E518	124184	Nmi_Isr
+@DecTimers	7	$E52F	124207	Nmi_Isr
+@LoopTimer	7	$E530	124208	Nmi_Isr
+@CheckInput	7	$E53B	124219	Nmi_Isr
+@ScrambleRandom	7	$E542	124226	Nmi_Isr
+@LoopRandom	7	$E556	124246	Nmi_Isr
+@Update	7	$E570	124272	Nmi_Isr
+@EnableNMI	7	$E573	124275	Nmi_Isr
+Ppu_ResetRegisters	7	$E580	124288	
+Ppu_ClearNameTable	7	$E594	124308	
+@LoopTile	7	$E5BC	124348	Ppu_ClearNameTable
+@LoopAttr	7	$E5D9	124377	Ppu_ClearNameTable
+@RestoreX	7	$E5DF	124383	Ppu_ClearNameTable
+Util_TableJump	7	$E5E2	124386	
+Sprite_HideAll	7	$E5F7	124407	
+@Loop	7	$E5FB	124411	Sprite_HideAll
+Util_ClearRam0300UpTo	7	$E608	124424	
+@Loop	7	$E60E	124430	Util_ClearRam0300UpTo
+Ppu_TurnOffAllVideo	7	$E625	124453	
+Input_ReadControllers	7	$E62D	124461	
+Input_ReadOneController	7	$E640	124480	
+@Read	7	$E64E	124494	Input_ReadOneController
+StatusBar_UpdateTriforceMarker	7	$E679	124537	
+Room_CalcNext	7	$E68F	124559	
+Room_CalcNext_Dispatch	7	$E6A1	124577	
+Room_CalcNext_JumpTable	7	$E6A6	124582	
+Room_CalcNext_OW	7	$E6B8	124600	
+Util_BitMasks	7	$E6BE	124606	
+RoomFlags_MarkVisited	7	$E6C6	124614	
+RoomFlags_MarkVisited_Return	7	$E6CD	124621	
+RoomFlags_Get	7	$E6CE	124622	
+Item_DrawRoomItemOnMonster	7	$E6DD	124637	
+Item_DrawObject_PopAndReturn	7	$E6E8	124648	
+Item_MoveAndDrawRoomItem	7	$E6EA	124650	
+Item_DrawRoomItemAtSlot	7	$E70C	124684	
+Item_DrawObject	7	$E70E	124686	
+@SetItemValue	7	$E727	124711	Item_DrawObject
+@SetItemValueFF	7	$E731	124721	Item_DrawObject
+Item_DrawInInventory	7	$E735	124725	
+Item_DrawBySlot	7	$E73A	124730	
+@Flash	7	$E74D	124749	Item_DrawBySlot
+@VariesByColor	7	$E756	124758	Item_DrawBySlot
+@WriteSprites	7	$E76A	124778	Item_DrawBySlot
+@AddItemAndTableValue	7	$E773	124787	Item_DrawBySlot
+StatusBar_SelectAndDrawPotion	7	$E783	124803	
+StatusBar_DrawItemsAndEnsureSelection	7	$E78A	124810	
+StatusBar_DrawItemB	7	$E7A0	124832	
+StatusBar_DrawBoomerang	7	$E7B5	124853	
+@LoopBoomerang	7	$E7B7	124855	StatusBar_DrawBoomerang
+StatusBar_FindItemOrDrawSword	7	$E7C6	124870	
+StatusBar_EnsureSelectedItem	7	$E7CB	124875	
+StatusBar_DrawSword	7	$E7D7	124887	
+StatusBar_CheckMissingItem	7	$E7EE	124910	
+Link_CheckLiftItem	7	$E7FE	124926	
+Link_SetUpAndDrawLiftingItem	7	$E80C	124940	
+Link_DrawLiftingItem	7	$E817	124951	
+Link_DrawLiftingItem_Return	7	$E847	124999	
+Link_EndLiftingItem	7	$E848	125000	
+Link_EndLiftingItem_Return	7	$E859	125017	
+Room_GetUniqueRoomId	7	$E85A	125018	
+Tile_ChangeTileObjTiles	7	$E862	125026	
+@SetCountBytes	7	$E8AC	125100	Tile_ChangeTileObjTiles
+Tile_FillTileMap	7	$E8D8	125144	
+@Loop	7	$E8E2	125154	Tile_FillTileMap
+Mode_InitGameOrMode	7	$E8F8	125176	
+Mode_Init	7	$E919	125209	
+Mode_Init_JumpTable	7	$E923	125219	
+Mode0Demo_InitPatternsOrDemo	7	$E94B	125259	
+Mode1Menu_Init	7	$E96F	125295	
+Mode2Load_Init	7	$E977	125303	
+@ClearCounts	7	$E983	125315	Mode2Load_Init
+@InitSubmodes	7	$E999	125337	Mode2Load_Init
+Mode7Scroll_Init	7	$E9A1	125345	
+@SetVertical	7	$E9BD	125373	Mode7Scroll_Init
+@SetMirroring	7	$E9BF	125375	Mode7Scroll_Init
+@Exit	7	$E9C2	125378	Mode7Scroll_Init
+ModeERegister_Init	7	$E9C3	125379	
+Mode13WinGame_Init	7	$E9CB	125387	
+Mode3Unfurl_Init	7	$E9D8	125400	
+Mode3Unfurl_Init_JumpTable	7	$E9E5	125413	
+Mode3Unfurl_Init_Sub0	7	$E9F7	125431	
+RoomHistory_Clear	7	$EA00	125440	
+@Loop	7	$EA07	125447	RoomHistory_Clear
+Palette_SaveSlotRowOffsets	7	$EA0E	125454	
+Mode3Unfurl_Init_Sub1	7	$EA11	125457	
+@UseStartRoomId	7	$EA1C	125468	Mode3Unfurl_Init_Sub1
+@SetRoomId	7	$EA1F	125471	Mode3Unfurl_Init_Sub1
+Palette_PatchLinkColorAndCueLevelPalettes	7	$EA2B	125483	
+Sprite_DrawBetweenRooms	7	$EA3D	125501	
+Link_ResetStateAndClock	7	$EA51	125521	
+Palette_BossTransferBufSelectors	7	$EA59	125529	
+Palette_BossObjTypes	7	$EA62	125538	
+Mode5Play_Init	7	$EA6B	125547	
+@FindSpecialBoss	7	$EA7A	125562	Mode5Play_Init
+@NextSpecialBoss	7	$EA84	125572	Mode5Play_Init
+@InOW	7	$EA89	125577	Mode5Play_Init
+@ChooseTileObjPalette	7	$EA98	125592	Mode5Play_Init
+@UseChosenOrGreenPalette	7	$EAAB	125611	Mode5Play_Init
+@UseRedArmosPalette	7	$EAB8	125624	Mode5Play_Init
+@UseLevelPalette	7	$EABC	125628	Mode5Play_Init
+@PatchColors	7	$EABE	125630	Mode5Play_Init
+@SelectTransferBufAndFinishInitPlay	7	$EAC9	125641	Mode5Play_Init
+Room_RunEntryTasks_SetBounds	7	$EACB	125643	
+Room_RunEntryTasks_MarkVisited	7	$EAD3	125651	
+Room_RunEntryTasks	7	$EADD	125661	
+@LoopHistory	7	$EAEB	125675	Room_RunEntryTasks
+@RunTasksMode5	7	$EB0D	125709	Room_RunEntryTasks
+@BeginUpdate	7	$EB1F	125727	Room_RunEntryTasks
+@CheckWhirlwind	7	$EB22	125730	Room_RunEntryTasks
+Mode_Update	7	$EB30	125744	
+Mode_Update_JumpTable	7	$EB3A	125754	
+Mode7Scroll_Update	7	$EB62	125794	
+@Exit	7	$EB75	125813	Mode7Scroll_Update
+Mode8Continue_Update	7	$EB76	125814	
+Mode10Stairs_Update	7	$EB7E	125822	
+Mode11Death_Update	7	$EB86	125830	
+Mode12EndLevel_Update	7	$EB8E	125838	
+Mode2Load_Update	7	$EB96	125846	
+Mode_GoToNext	7	$EBA1	125857	
+Mode_End	7	$EBA3	125859	
+Mode3Unfurl_Update	7	$EBAA	125866	
+Mode4Enter_UpdateEnterOrLeave	7	$EBC0	125888	
+Song_LevelRequests	7	$EBE0	125920	
+Mode_GoToNext_PlayLevelSong	7	$EBEA	125930	
+Mode_GoToNext_ResetGridOffset	7	$EBF2	125938	
+Mode_GoToNext_Return	7	$EBF8	125944	
+Mode4Enter_StepOutside	7	$EBF9	125945	
+@Exit	7	$EC1A	125978	Mode4Enter_StepOutside
+Mode5Play_Update	7	$EC1B	125979	
+@CheckMenuAndPause	7	$EC2C	125996	Mode5Play_Update
+@CheckPaused	7	$EC49	126025	Mode5Play_Update
+@CheckMenu	7	$EC58	126040	Mode5Play_Update
+@NotInMenu	7	$EC71	126065	Mode5Play_Update
+Mode5Play_UpdateWorld	7	$EC7A	126074	
+@NotInvincible	7	$EC88	126088	Mode5Play_UpdateWorld
+@CheckChaseTarget	7	$EC92	126098	Mode5Play_UpdateWorld
+@UpdateWeapons	7	$EC9E	126110	Mode5Play_UpdateWorld
+@LoopObject	7	$ECDE	126174	Mode5Play_UpdateWorld
+@NextObject	7	$ED0E	126222	Mode5Play_UpdateWorld
+@CheckUW	7	$ED27	126247	Mode5Play_UpdateWorld
+@CheckOW	7	$ED4F	126287	Mode5Play_UpdateWorld
+@CheckZora	7	$ED62	126306	Mode5Play_UpdateWorld
+@TransferStatusBarMap	7	$ED6A	126314	Mode5Play_UpdateWorld
+@FinishUpdatePlay	7	$ED7D	126333	Mode5Play_UpdateWorld
+World_UpdateHeartsAndRupees	7	$ED89	126345	
+Link_Update	7	$EDA0	126368	
+Link_EndMoveAndAnimateInRoom	7	$EDC5	126405	
+@Exit	7	$EDD5	126421	Link_EndMoveAndAnimateInRoom
+Obj_SnapToGrid	7	$EDD7	126423	
+Obj_SnapToGrid_Return	7	$EDEA	126442	
+Tile_WalkableTilesOW	7	$EDEB	126443	
+Tile_GetUnderObj	7	$EDF4	126452	
+Tile_GetAheadOfObj	7	$EDFA	126458	
+Tile_GetAtObjOffset	7	$EE10	126480	
+@AdjustY	7	$EE27	126503	Tile_GetAtObjOffset
+@AsIsX	7	$EE2C	126508	Tile_GetAtObjOffset
+@AdjustX	7	$EE31	126513	Tile_GetAtObjOffset
+@CheckLeftBoundary	7	$EE3F	126527	Tile_GetAtObjOffset
+@AddHotspotOffset	7	$EE43	126531	Tile_GetAtObjOffset
+@FetchTile	7	$EE48	126536	Tile_GetAtObjOffset
+@CheckWalkable	7	$EE7A	126586	Tile_GetAtObjOffset
+@MatchWalkableTile	7	$EE86	126598	Tile_GetAtObjOffset
+@SetTile	7	$EE90	126608	Tile_GetAtObjOffset
+@ReturnTile	7	$EEB4	126644	Tile_GetAtObjOffset
+@Exit	7	$EEB7	126647	Tile_GetAtObjOffset
+Shove_Update	7	$EEB8	126648	
+@CheckPerpendicularShove	7	$EECA	126666	Shove_Update
+@Exit	7	$EEDA	126682	Shove_Update
+@FacingHorizontally	7	$EEDB	126683	Shove_Update
+@MoveIfNotDone	7	$EEE0	126688	Shove_Update
+Shove_Reset	7	$EEE4	126692	
+Shove_SetDirAndDistance	7	$EEE6	126694	
+Shove_MovePixels	7	$EEEB	126699	
+@LoopShovePixel	7	$EEEF	126703	Shove_MovePixels
+@CheckBoundary	7	$EF05	126725	Shove_MovePixels
+@CheckBlocked	7	$EF1D	126749	Shove_MovePixels
+@ChooseSpeed	7	$EF24	126756	Shove_MovePixels
+@SetGridOffset	7	$EF47	126791	Shove_MovePixels
+@ApplySpeed	7	$EF4A	126794	Shove_MovePixels
+@AddToY	7	$EF5A	126810	Shove_MovePixels
+@NextShovePixel	7	$EF61	126817	Shove_MovePixels
+Flute_SecretRoomIdsOW	7	$EF66	126822	
+Flute_Wield	7	$EF71	126833	
+@FindSecretRoom	7	$EF8E	126862	Flute_Wield
+@Found	7	$EF98	126872	Flute_Wield
+@Normal	7	$EFA1	126881	Flute_Wield
+@RevealSecret	7	$EFA4	126884	Flute_Wield
+@FindEmptySlot	7	$EFAB	126891	Flute_Wield
+@Exit	7	$EFB8	126904	Flute_Wield
+@FluteSecretNotFound	7	$EFB9	126905	Flute_Wield
+@SummonWhirlwind	7	$EFBA	126906	Flute_Wield
+@FlagFluteUsed	7	$EFC7	126919	Flute_Wield
+Flute_Wield_Return	7	$EFCF	126927	
+Walker_Move	7	$EFD0	126928	
+@ChooseObjDirOrInputDir	7	$EFD7	126935	Walker_Move
+@CheckStunned	7	$EFE9	126953	Walker_Move
+@TakeSingleInputDir	7	$EFF4	126964	Walker_Move
+@ZeroMovingDir	7	$F001	126977	Walker_Move
+@SetMovingDir	7	$F003	126979	Walker_Move
+@LinkOnlyChecks	7	$F01D	127005	Walker_Move
+@CheckPersonBlocking	7	$F038	127032	Walker_Move
+@CheckSubroomOrDoorways	7	$F03B	127035	Walker_Move
+@InSubroom	7	$F04D	127053	Walker_Move
+@SkipSubroom	7	$F05B	127067	Walker_Move
+@CheckBoundary	7	$F063	127075	Walker_Move
+@CheckDoorways	7	$F066	127078	Walker_Move
+@CheckTiles	7	$F07E	127102	Walker_Move
+Obj_MoveByQSpeed	7	$F08D	127117	
+@ApplyQSpeedToPosition	7	$F0AC	127148	Obj_MoveByQSpeed
+@Exit	7	$F0C0	127168	Obj_MoveByQSpeed
+@Down	7	$F0C1	127169	Obj_MoveByQSpeed
+@Right	7	$F0CB	127179	Obj_MoveByQSpeed
+@Left	7	$F0D5	127189	Obj_MoveByQSpeed
+Link_ScreenEdgeBounds	7	$F0DF	127199	
+Walker_CheckTileCollision	7	$F0E3	127203	
+@CheckGridOffset	7	$F0F2	127218	Walker_CheckTileCollision
+Unused_WalkerReverseWhenBlocked	7	$F110	127248	
+Walker_TestTileAhead	7	$F116	127254	
+Walker_RejectDirAndTryNext	7	$F122	127266	
+Walker_TryNextAltDir	7	$F129	127273	
+Link_StopAtUnwalkableTile	7	$F133	127283	
+@StopMoving	7	$F13F	127295	Link_StopAtUnwalkableTile
+Walker_CheckTileCollision_Return	7	$F148	127304	
+Obj_ResetMovingDir	7	$F149	127305	
+Walker_AcceptMovingDir	7	$F14E	127310	
+Link_CheckScreenEdge	7	$F161	127329	
+Mode5Play_GoToNextMode	7	$F182	127362	
+Link_CheckScreenEdge_ReturnX0	7	$F195	127381	
+Walker_CheckRoomBound	7	$F198	127384	
+Walker_GetNextAltDir	7	$F1A0	127392	
+Walker_GetNextAltDir_JumpTable	7	$F1A7	127399	
+Walker_AltDir_GetRandomObjPerpendicularDir	7	$F1AF	127407	
+Walker_AltDir_GetMovingOppositeDir	7	$F1C3	127427	
+@IncreasingDir	7	$F1CD	127437	Walker_AltDir_GetMovingOppositeDir
+Obj_ReverseDirAndMovingDir	7	$F1D0	127440	
+Walker_AltDir_EndLoop	7	$F1DA	127450	
+Walker_FaceUnblockedDir	7	$F1DF	127455	
+@LoopSearchStep	7	$F1E6	127462	Walker_FaceUnblockedDir
+Walker_FaceUnblockedDir_Return	7	$F1FC	127484	
+Ladder_LinkOffsetsX	7	$F1FD	127485	
+Ladder_LinkOffsetsY	7	$F201	127489	
+Link_ShieldHalfTiles	7	$F205	127493	
+Link_MagicShieldHalfTiles	7	$F209	127497	
+Ladder_RoomIdsOW	7	$F20D	127501	
+Link_EndMoveAndAnimate_ReturnToBank4	7	$F213	127507	
+Link_EndMoveAndDraw_ReturnToBank1	7	$F21B	127515	
+Link_EndMoveAndAnimate_ReturnToBank1	7	$F223	127523	
+Link_EndMoveAndDraw_ReturnToBank4	7	$F229	127529	
+Link_EndMoveAndDraw	7	$F231	127537	
+Link_EndMoveAndAnimateBetweenRooms	7	$F238	127544	
+Link_EndMoveAndAnimate	7	$F23C	127548	
+@CheckWarpsAndAnimate	7	$F255	127573	Link_EndMoveAndAnimate
+@TruncGridOffset	7	$F258	127576	Link_EndMoveAndAnimate
+@CheckLadderRoom	7	$F265	127589	Link_EndMoveAndAnimate
+@LoopLadderRoom	7	$F273	127603	Link_EndMoveAndAnimate
+@CheckLadder	7	$F27D	127613	Link_EndMoveAndAnimate
+@CheckWaterOW	7	$F2A5	127653	Link_EndMoveAndAnimate
+@SetUpLadder	7	$F2AD	127661	Link_EndMoveAndAnimate
+@CheckWarps	7	$F2E3	127715	Link_EndMoveAndAnimate
+@Animate	7	$F2FD	127741	Link_EndMoveAndAnimate
+@ShiftDown2Pixels	7	$F30A	127754	Link_EndMoveAndAnimate
+@ChangeLookForState	7	$F30E	127758	Link_EndMoveAndAnimate
+@WieldingObject	7	$F31A	127770	Link_EndMoveAndAnimate
+@Draw	7	$F31F	127775	Link_EndMoveAndAnimate
+@HandleMagicShield	7	$F340	127808	Link_EndMoveAndAnimate
+@LoopShieldTile	7	$F34F	127823	Link_EndMoveAndAnimate
+@ApplyShieldSprite	7	$F35A	127834	Link_EndMoveAndAnimate
+@FixHFlip	7	$F35D	127837	Link_EndMoveAndAnimate
+Link_EndMoveAndAnimate_Return	7	$F36A	127850	
+SwordShot_SpreadCornerAttrs	7	$F36B	127851	
+SwordShot_UpdateOrMagicShot	7	$F36F	127855	
+SwordShot_DrawOrMagicShot	7	$F391	127889	
+@Flash	7	$F3A2	127906	SwordShot_DrawOrMagicShot
+@LinkShot	7	$F3CA	127946	SwordShot_DrawOrMagicShot
+@WriteMagicSprites	7	$F3CF	127951	SwordShot_DrawOrMagicShot
+@WriteSprites	7	$F3D1	127953	SwordShot_DrawOrMagicShot
+SwordShot_HandleBlocked	7	$F3D4	127956	
+SwordShot_DeactivateSlot0E	7	$F411	128017	
+SwordShot_Deactivate	7	$F413	128019	
+SwordShot_StartSpread	7	$F416	128022	
+SwordShot_UpdateSpread	7	$F41D	128029	
+@DrawShotCorner	7	$F429	128041	SwordShot_UpdateSpread
+@ReverseSub	7	$F450	128080	SwordShot_UpdateSpread
+@CheckDistance	7	$F455	128085	SwordShot_UpdateSpread
+@Draw	7	$F46C	128108	SwordShot_UpdateSpread
+@NextCorner	7	$F475	128117	SwordShot_UpdateSpread
+SwordShot_Return	7	$F49F	128159	
+Boomerang_UpdateOrFood	7	$F4A0	128160	
+@CheckMonsterType	7	$F4B9	128185	Boomerang_UpdateOrFood
+@AttractMonsters	7	$F4D0	128208	Boomerang_UpdateOrFood
+@Draw	7	$F4D8	128216	Boomerang_UpdateOrFood
+@Deactivate	7	$F4E2	128226	Boomerang_UpdateOrFood
+Boomerang_FrameCycle	7	$F4E5	128229	
+Boomerang_SpriteAttrCycle	7	$F4EE	128238	
+Boomerang_ReturnQSpeedsY	7	$F4F7	128247	
+Boomerang_ReturnQSpeedsX	7	$F500	128256	
+Anim_WeaponFramesByRDir	7	$F509	128265	
+Anim_WeaponBaseAttrsByRDir	7	$F50D	128269	
+Arrow_SpriteOffsetsXByRDir	7	$F511	128273	
+Arrow_SpriteOffsetsYByRDir	7	$F515	128277	
+Boomerang_UpdateOrArrow	7	$F519	128281	
+@State10	7	$F52C	128300	Boomerang_UpdateOrArrow
+@CheckLinkArrow	7	$F559	128345	Boomerang_UpdateOrArrow
+@CompareLimit	7	$F567	128359	Boomerang_UpdateOrArrow
+@HandleBlocked	7	$F575	128373	Boomerang_UpdateOrArrow
+@AnimateBoomerang	7	$F578	128376	Boomerang_UpdateOrArrow
+Arrow_Draw	7	$F57B	128379	
+Arrow_SetAttrAndDraw	7	$F592	128402	
+@LinkArrow	7	$F5A6	128422	Arrow_SetAttrAndDraw
+@SetAttr	7	$F5AD	128429	Arrow_SetAttrAndDraw
+Boomerang_UpdateOrArrow_State2Spark	7	$F5B6	128438	
+@CheckLinkArrow	7	$F5D2	128466	Boomerang_UpdateOrArrow_State2Spark
+@Deactivate	7	$F5D6	128470	Boomerang_UpdateOrArrow_State2Spark
+Boomerang_HandleBlockedOrArrow	7	$F5E1	128481	
+Boomerang_DrawOrArrowAndCollide	7	$F5ED	128493	
+@CheckLinkWeapon	7	$F5F8	128504	Boomerang_DrawOrArrowAndCollide
+@PrepareArrow	7	$F5FF	128511	Boomerang_DrawOrArrowAndCollide
+Boomerang_UpdateSlowAndReturn	7	$F611	128529	
+@MoveBoomerang	7	$F62D	128557	Boomerang_UpdateSlowAndReturn
+@SetState40	7	$F635	128565	Boomerang_UpdateSlowAndReturn
+@AnimateBoomerang	7	$F63E	128574	Boomerang_UpdateSlowAndReturn
+@ReturnToThrower	7	$F641	128577	Boomerang_UpdateSlowAndReturn
+@MonsterCatches	7	$F672	128626	Boomerang_UpdateSlowAndReturn
+@SetThrowerTimer	7	$F682	128642	Boomerang_UpdateSlowAndReturn
+@MoveTowardThrower	7	$F691	128657	Boomerang_UpdateSlowAndReturn
+Boomerang_AnimateAndCheckCollision	7	$F6B8	128696	
+Boomerang_DrawAndCheckCollision	7	$F6D3	128723	
+Boomerang_DrawSpinFrame	7	$F6E8	128744	
+Arrow_OffsetAndDraw	7	$F714	128788	
+Arrow_DrawArrowOrBoomerang	7	$F720	128800	
+@Draw	7	$F73B	128827	Arrow_DrawArrowOrBoomerang
+Rod_UpdateRodOrArrow	7	$F73E	128830	
+Sword_LinkToWeaponOffsetsX	7	$F749	128841	
+Sword_LinkToWeaponOffsetsY	7	$F759	128857	
+Sword_UpdateSwordOrRod	7	$F769	128873	
+@Exit	7	$F793	128915	Sword_UpdateSwordOrRod
+@DrawSwordOrRod	7	$F794	128916	Sword_UpdateSwordOrRod
+@Add4	7	$F7A3	128931	Sword_UpdateSwordOrRod
+@CalcAttrs	7	$F7D7	128983	Sword_UpdateSwordOrRod
+@CalcSwordAttrs	7	$F7EB	129003	Sword_UpdateSwordOrRod
+@SetAttrs	7	$F7F2	129010	Sword_UpdateSwordOrRod
+@MakeMagicShot	7	$F823	129059	Sword_UpdateSwordOrRod
+SwordShot_SetUpWithState	7	$F82A	129066	
+@ChooseSpeed	7	$F841	129089	SwordShot_SetUpWithState
+Sword_UpdateSwordOrRod_Return	7	$F854	129108	
+Obj_ResetState	7	$F855	129109	
+SwordShot_Make	7	$F85A	129114	
+@SetUp	7	$F87D	129149	SwordShot_Make
+Fire_Update	7	$F886	129158	
+@StandingFire	7	$F8B1	129201	Fire_Update
+@DrawAndCheckCollisions	7	$F8C5	129221	Fire_Update
+Obj_GetWideMiddle	7	$F90D	129293	
+Fire_Update_Return	7	$F91D	129309	
+Bomb_StateTimes	7	$F91E	129310	
+Bomb_WallHotspotsX	7	$F922	129314	
+Bomb_WallHotspotsY	7	$F926	129318	
+Bomb_UpdateBombOrFire	7	$F92A	129322	
+Bomb_Update	7	$F937	129335	
+@CheckState5	7	$F955	129365	Bomb_Update
+Bomb_Update_Return	7	$F95F	129375	
+Bomb_TryOpenWall	7	$F960	129376	
+@LoopHotspot	7	$F970	129392	Bomb_TryOpenWall
+Bomb_Draw	7	$F9AE	129454	
+Bomb_DrawBombOrCloudAt	7	$F9BF	129471	
+Bomb_DrawBombOrCloudNoFlash	7	$F9C2	129474	
+Anim_DrawCloud	7	$F9C9	129481	
+Bomb_CloudOffsetsY1	7	$F9D9	129497	
+Bomb_CloudOffsetsX1	7	$F9DC	129500	
+Bomb_CloudOffsetsY2	7	$F9DF	129503	
+Bomb_CloudOffsetsX2	7	$F9E2	129506	
+Bomb_DrawOuterClouds	7	$F9E5	129509	
+@LoopCloud	7	$F9E7	129511	Bomb_DrawOuterClouds
+@Draw	7	$F9F3	129523	Bomb_DrawOuterClouds
+Obj_AnimateMetastate	7	$FA0C	129548	
+@CheckTimer	7	$FA1B	129563	Obj_AnimateMetastate
+@IncMetastate	7	$FA1F	129567	Obj_AnimateMetastate
+@Exit	7	$FA26	129574	Obj_AnimateMetastate
+@AnimateSpark	7	$FA27	129575	Obj_AnimateMetastate
+Link_AnimateWalking	7	$FA3C	129596	
+Anim_AnimateObjWalking	7	$FA4F	129615	
+Anim_SetUpWalkingSprites	7	$FA62	129634	
+Anim_SetObjHFlipForSpriteDescriptor	7	$FA72	129650	
+Anim_SetUpHorizontalWalkingSprites	7	$FA78	129656	
+Anim_AdvanceAnimCounterAndSetObjPosForSpriteDescriptor	7	$FA89	129673	
+Anim_FetchObjPosForSpriteDescriptor	7	$FA93	129683	
+Anim_RollOverCounter	7	$FAA0	129696	
+Link_AdvanceItemUseState	7	$FAAE	129710	
+@CheckState20	7	$FABE	129726	Link_AdvanceItemUseState
+@IncState	7	$FAC8	129736	Link_AdvanceItemUseState
+@CombineStateWith30	7	$FACD	129741	Link_AdvanceItemUseState
+@SetAnimFrame1	7	$FAD3	129747	Link_AdvanceItemUseState
+@CheckState30	7	$FAD9	129753	Link_AdvanceItemUseState
+Obj_TypeAttributes	7	$FAEF	129775	
+Obj_TypeHpPairs	7	$FB4E	129870	
+Obj_Update	7	$FB74	129908	
+@Init	7	$FB95	129941	Obj_Update
+@Update	7	$FB9D	129949	Obj_Update
+@NormalObject	7	$FBB1	129969	Obj_Update
+Obj_Update_JumpTable	7	$FBB4	129972	
+Obj_UpdateMetastate	7	$FC88	130184	
+Obj_DoNothing	7	$FC94	130196	
+Obj_EndMetastate	7	$FC95	130197	
+@DropItem	7	$FCC7	130247	Obj_EndMetastate
+@Reset	7	$FCD7	130263	Obj_EndMetastate
+Obj_Init	7	$FCDA	130266	
+@UninitMonsterFromEdge	7	$FCFF	130303	Obj_Init
+@InitMonsterFromEdge	7	$FD07	130311	Obj_Init
+@NormalSpawn	7	$FD3C	130364	Obj_Init
+@FetchAttrs	7	$FD56	130390	Obj_Init
+@CheckTileObj	7	$FD78	130424	Obj_Init
+Obj_Init_JumpTable	7	$FD82	130434	
+Whirlwind_Update	7	$FE40	130624	
+RupeeStash_Init	7	$FE48	130632	
+RupeeStash_Update	7	$FE50	130640	
+Trap_Init	7	$FE58	130648	
+Trap_Update	7	$FE60	130656	
+Person_InitUnderworld	7	$FE68	130664	
+Person_InitLifeOrMoney	7	$FE70	130672	
+Grumble_Init	7	$FE78	130680	
+Person_UpdateUnderworld	7	$FE80	130688	
+Person_UpdateLifeOrMoney	7	$FE88	130696	
+Grumble_Update	7	$FE90	130704	
+Obj_DecInvincibilityTimer	7	$FE98	130712	
+@Exit	7	$FEA5	130725	Obj_DecInvincibilityTimer
+DeadDummy_StartDeathSparkle	7	$FEA6	130726	
+Obj_DestroyMonster	7	$FEB1	130737	
+Obj_SetTypeAndClear	7	$FEB3	130739	
+Obj_FindEmptyMonsterSlot	7	$FEBB	130747	
+@Loop	7	$FEBD	130749	Obj_FindEmptyMonsterSlot
+@End	7	$FEC7	130759	Obj_FindEmptyMonsterSlot
+Obj_InitTileObjOrItem	7	$FECA	130762	
+FluteSecret_Init	7	$FED1	130769	
+Obj_ResetMetastateAndTimer	7	$FED6	130774	
+Obj_ResetMetastate	7	$FEDA	130778	
+FluteSecret_WaterPaletteTransferBuf	7	$FEE0	130784	
+FluteSecret_PondCycleColors	7	$FEE8	130792	
+FluteSecret_Update	7	$FEF4	130804	
+FluteSecret_CuePondPaletteRow	7	$FF0A	130826	
+@CopyBytes	7	$FF0E	130830	FluteSecret_CuePondPaletteRow
+FluteSecret_Return	7	$FF28	130856	
+FluteSecret_RevealPondStairs	7	$FF29	130857	
+FluteSecret_ReversePondCycle	7	$FF34	130868	
+Reset_Handler	7	$FF50	130896	
+Mmc1_SetControl	7	$FF98	130968	
+Mmc1_SwitchBank	7	$FFAC	130988	
+Isr_Vectors	7	$FFFA	131066	

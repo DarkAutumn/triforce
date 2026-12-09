@@ -1,4 +1,4 @@
-/* bank4/push-block.c: src/bank4/push-block.asm as pseudo-C.
+/* bank4/push-block.c: asm/bank4/push-block.asm as pseudo-C.
  *
  * The dungeon push block (type $68, slot $0B): waits for Link to push it $10 frames in a row once the room
  * is clear, slides one square, and becomes a block again, which the room's secret trigger reads. Then the

@@ -1,4 +1,4 @@
-/* bank4/octorok.c: src/bank4/octorok.asm as pseudo-C.
+/* bank4/octorok.c: asm/bank4/octorok.asm as pseudo-C.
  *
  * The Octorok (RedOctorok, RedFastOctorok, BlueOctorok, BlueFastOctorok): walk and turn toward the chase
  * target, spit flying rocks, pick the sprite frame for the facing; and the shared tail "draw mirrored,
@@ -16,7 +16,6 @@
 #define Image_Horizontal      0       /* the left-facing image, flipped when facing right */
 #define Image_Up              1
 #define Image_Down            2
-#define Dir_Vertical          (Dir_Down | Dir_Up)
 
 #define FlipHorizontally      Tmp[0x0F]   /* cleared by Anim_FetchObjPosForSpriteDescriptor */
 

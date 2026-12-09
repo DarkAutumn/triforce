@@ -1,4 +1,4 @@
-/* bank4/zol-gel.c: src/bank4/zol-gel.asm as pseudo-C.
+/* bank4/zol-gel.c: asm/bank4/zol-gel.asm as pseudo-C.
  *
  * The Zol (type $13): walks a square at a time with pauses; a hit that leaves it alive splits it into two
  * child Gels, at once or after sliding away. The Gel (ChildGel, Gel): a child first dashes away from the
@@ -30,9 +30,6 @@
 #define GridRowY              0x0D
 #define SquareHalf            0x08
 #define SquareMask            0xF0
-
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-#define Dir_Vertical          (Dir_Down | Dir_Up)
 
 /* Drawing. */
 #define ZolAnimBit            0x08    /* frame image 1 on the frames this bit of FrameCounter is clear */

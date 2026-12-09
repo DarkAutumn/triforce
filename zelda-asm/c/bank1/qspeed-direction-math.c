@@ -1,4 +1,4 @@
-/* bank1/qspeed-direction-math.c: src/bank1/qspeed-direction-math.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/qspeed-direction-math.c: asm/bank1/qspeed-direction-math.asm as pseudo-C (code bank 1, run from RAM).
  *
  * The q-speed steps of a moving object (a fraction that carries into whole pixels, held at the limits of the
  * grid offset), the direction index and opposite, and the absolute value and negation of a byte.

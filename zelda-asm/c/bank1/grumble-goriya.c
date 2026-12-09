@@ -1,4 +1,4 @@
-/* bank1/grumble-goriya.c: src/bank1/grumble-goriya.asm as pseudo-C (code bank 1).
+/* bank1/grumble-goriya.c: asm/bank1/grumble-goriya.asm as pseudo-C (code bank 1).
  *
  * The hungry Goriya of a dungeon (GrumbleGoriya, always in slot 1): it types its text, waits for the food
  * anywhere in the room, halts Link, flickers for $40 frames, then takes the food (InvFood = 0 for good) and

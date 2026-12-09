@@ -1,4 +1,4 @@
-/* bank1/copy-code-demo-patterns.c: src/bank1/copy-code-demo-patterns.asm as pseudo-C (code bank 1).
+/* bank1/copy-code-demo-patterns.c: asm/bank1/copy-code-demo-patterns.asm as pseudo-C (code bank 1).
  *
  * The copy of the common code block from bank 1 to cartridge RAM, where it runs, and the transfer of the
  * title demo's two pattern blocks to the PPU.

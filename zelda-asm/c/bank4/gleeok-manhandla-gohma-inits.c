@@ -1,4 +1,4 @@
-/* bank4/gleeok-manhandla-gohma-inits.c: src/bank4/gleeok-manhandla-gohma-inits.asm as pseudo-C.
+/* bank4/gleeok-manhandla-gohma-inits.c: asm/bank4/gleeok-manhandla-gohma-inits.asm as pseudo-C.
  *
  * The init routines of Gleeok (types $42-$45: its necks, HP and head timing), Manhandla (type $3C: four
  * hands and the base in slots 1-5), Gohma (types $33, $34) and the flying Gleeok head (type $46).

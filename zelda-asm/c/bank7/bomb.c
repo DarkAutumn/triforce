@@ -1,4 +1,4 @@
-/* bank7/bomb.c: src/bank7/bomb.asm as pseudo-C.
+/* bank7/bomb.c: asm/bank7/bomb.asm as pseudo-C.
  *
  * Link's bombs in slots $10 and $11 (shared with the candle's fires): $11 placed, $12 the fuse ($30 frames),
  * $13 the blast ($18 frames, the only state that hurts; monsters and rock walls test it themselves), $14 the
@@ -28,8 +28,6 @@
 #define Sfx_BombBlast      0x10
 #define WallReach          0x18     /* the bomb within this many pixels of a hotspot on both axes */
 #define SignBit            0x80     /* the N flag Math_Abs tests: the sign of the difference */
-#define DoorType_Bombable  4
-#define DoorCmd_Open       6
 #define Walls              4        /* entries of Bomb_WallHotspotsX and Y: 0 up, 1 down, 2 left, 3 right */
 #define ItemSlot_Bomb      1        /* the bomb's images: 0 the bomb, 1-3 the clouds */
 #define CloudPalette       1

@@ -1,4 +1,4 @@
-/* bank4/goriya.c: src/bank4/goriya.asm as pseudo-C.
+/* bank4/goriya.c: asm/bank4/goriya.asm as pseudo-C.
  *
  * The Goriya (BlueGoriya, RedGoriya), whose update is also the movement step of the Lynel and the Armos:
  * walk the grid, and on each grid point face the chase target along the longer axis when it is near. Then

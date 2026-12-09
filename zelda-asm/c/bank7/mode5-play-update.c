@@ -1,4 +1,4 @@
-/* bank7/mode5-play-update.c: src/bank7/mode5-play-update.asm as pseudo-C.
+/* bank7/mode5-play-update.c: asm/bank7/mode5-play-update.asm as pseudo-C.
  *
  * The per-frame update of play (mode 5, and the cellar and cave modes 9, $A, $B, $C): the flute freeze,
  * pause, the submenu, then Link, the monsters' chase target, the weapon slots $0D-$12, the object slots $0B

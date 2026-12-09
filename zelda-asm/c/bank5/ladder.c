@@ -1,4 +1,4 @@
-/* bank5/ladder.c: src/bank5/ladder.asm as pseudo-C.
+/* bank5/ladder.c: asm/bank5/ladder.asm as pseudo-C.
  *
  * The laid-down ladder: each frame it is put away, or it is drawn and decides Link's moving direction on
  * it. LadderSlot = its object slot (0: no ladder out). Its ObjState: 1 laid down, Link not on it yet; 2 Link
@@ -21,8 +21,6 @@
 #define Ladder_ItemSlot      0x0C   /* drawn with item slot $0C's sprites */
 #define Ladder_SpriteAttrs   0      /* palette attribute 0 */
 #define SignBit              0x80   /* the N flag of the subtraction: the offset is negative */
-
-#define Dir_Vertical    (Dir_Down | Dir_Up)
 
 /* ------------------------------------------------------------------------------------------------
  * Ladder_CheckAndDraw  bank 5 $8F7B                                           asm:Ladder_CheckAndDraw

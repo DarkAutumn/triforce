@@ -1,4 +1,4 @@
-/* bank1/object-overlap-test.c: src/bank1/object-overlap-test.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/object-overlap-test.c: asm/bank1/object-overlap-test.asm as pseudo-C (code bank 1, run from RAM).
  *
  * The hit point of a thin weapon (sword, rod, arrow, sword shot, magic shot) and the box test between two
  * points that every collision check uses: closer than a threshold on both axes, bounds exclusive. Each

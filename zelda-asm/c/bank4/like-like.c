@@ -1,4 +1,4 @@
-/* bank4/like-like.c: src/bank4/like-like.asm as pseudo-C.
+/* bank4/like-like.c: asm/bank4/like-like.asm as pseudo-C.
  *
  * The Like-Like (type $17): wanders toward Link; the frame its touch harms him, the collision code starts
  * its capture timer, and it then holds him (his direction input is discarded) and eats the magic shield.

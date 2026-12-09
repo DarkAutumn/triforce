@@ -1,4 +1,4 @@
-/* bank1/object-animation-draw.c: src/bank1/object-animation-draw.asm as pseudo-C (code bank 1, run from RAM).
+/* bank1/object-animation-draw.c: asm/bank1/object-animation-draw.asm as pseudo-C (code bank 1, run from RAM).
  *
  * How Link and room objects become sprites: an object is drawn as one or two 8x16 sprites from a sprite
  * descriptor in the scratch bytes (position, tiles, attributes), looked up in the per-type animation

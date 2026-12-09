@@ -1,4 +1,4 @@
-/* bank5/mode7-scroll-init.c: src/bank5/mode7-scroll-init.asm as pseudo-C.
+/* bank5/mode7-scroll-init.c: asm/bank5/mode7-scroll-init.asm as pseudo-C.
  *
  * The init steps of mode 7 (scrolling to the next room): find the next room, lay it out and send its tiles
  * and attributes to name table 2, fade to black when entering a dark room from a lit one, then arm the

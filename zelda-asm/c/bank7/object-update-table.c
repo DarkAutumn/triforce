@@ -1,4 +1,4 @@
-/* bank7/object-update-table.c: src/bank7/object-update-table.asm as pseudo-C.
+/* bank7/object-update-table.c: asm/bank7/object-update-table.asm as pseudo-C.
  *
  * One object slot's frame: its init (the frame it appears), its spawn cloud or death sparkle (the type's
  * own update does not run then), or its update by type; and the end of the cloud or the death, where a
@@ -112,7 +112,7 @@ void Obj_Update(u8 object_type /*A*/, u8 obj_index /*X*/)
     case Manhandla:          Manhandla_Update(obj_index);          break;
     case Aquamentus:         Aquamentus_Update(obj_index);         break;
     case Ganon:              Ganon_Update(obj_index);              break;
-    case GuardFire:          GuardFire_Update(obj_index);          break;
+    case FirePrison:         FirePrison_Update(obj_index);         break;
     case StandingFire:       StandingFire_Update(obj_index);       break;
     case Moldorm:            Moldorm_Update(obj_index);            break;
     case Gleeok1:

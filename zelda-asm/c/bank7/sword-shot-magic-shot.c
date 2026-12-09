@@ -1,4 +1,4 @@
-/* bank7/sword-shot-magic-shot.c: src/bank7/sword-shot-magic-shot.asm as pseudo-C.
+/* bank7/sword-shot-magic-shot.c: asm/bank7/sword-shot-magic-shot.asm as pseudo-C.
  *
  * Link's shot in slot $0E: the sword shot ($10 flying, $11 spreading) and the rod's magic shot ($80). A
  * flying shot stops only at the room bounds (tiles do not stop it) or on a monster (the collision code

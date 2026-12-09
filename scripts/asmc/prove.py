@@ -5,7 +5,7 @@
 
 1. Reads the C: every function definition in zelda-asm/c/**/*.c named after a global label is a translated
    routine (a target of the proof); `inlined here: asm:Name` marks a label the C writes inline (a shared RTS).
-   Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/index/addresses.tsv.
+   Every other prototype of zelda-asm/c/zelda.h is an external routine. Addresses: zelda-asm/tools/index/addresses.tsv.
 2. Records (`tf asmc-record`, crates/tools/src/asmc.rs) three tiers of calls per target (--only: of those
    targets): played (from the --extra-states folders, then the start states in triforce/states, shuffled, with
    random input; up to --cases, at most --per-state from one state, and on while an instruction not accepted as
@@ -52,7 +52,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CDIR = ROOT / "zelda-asm/c"
-ADDRESSES = ROOT / "zelda-asm/index/addresses.tsv"
+ADDRESSES = ROOT / "zelda-asm/tools/index/addresses.tsv"
 ACCEPTED = CDIR / "accepted.tsv"
 
 TYPE = r"(void|u8|bool)"
@@ -318,6 +318,9 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     tg.append("static const char *const names[] = {" + ", ".join(f'"{n}"' for n in targets) + "};")
     tg.append("const char *target_name(int t) { return names[t]; }")
     tg.append("void run_target(int t, const u8 in[4], Outcome *o) { run[t](in, o); }\n")
+    ranges, rom = ram_code(labels)
+    tg.append(f"const u16 ram_code[][2] = {{{', '.join(f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in ranges)}}};")
+    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};\n")
     (out / "targets.c").write_text("\n".join(tg))
     dom = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
            "#define in_y in[2]", "int in_domain(int t, const u8 in[4])", "{", "    (void)in;", "    switch (t) {"]
@@ -328,36 +331,88 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     dom += ["    default: return 1;", "    }", "}", ""]
     (out / "domains.c").write_text("\n".join(dom))
     (out / "prg.bin").write_bytes(prg_image())
-    write_wraps(out, labels, translated)
+    write_wraps(out, labels, translated, domains)
 
 
-def write_wraps(out, labels, translated):
-    """OUT/wraps.c and OUT/wraps.txt: the banks around a call of a translated routine, as the asm's switches (which
-    the C leaves out) have them. A routine of a switchable bank runs with its bank in MEM (bank_enter, harness.h):
-    Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR Doorway_CheckLink`, and Doorway_CheckLink
-    reads its bank-5 tables. On return MEM has the bank the routine leaves selected (protos.py's exit bank:
-    Link_EndMoveAndDraw_ReturnToBank1 ends `LDA #$01 / JMP Mmc1_SwitchBank`, and its bank-1 caller then reads its
-    own tables), else the caller's again. The linker's --wrap sends every call from another file through the
-    wrapper; a call inside one file is not wrapped (one bank, and the exit bank is the file's own)."""
+def ram_code(labels):
+    """([(first, last)] of the bytes of bank 1's code in RAM, $6C90-$7EFF, that protos.py's analysis decodes as
+    instructions; the PRG offset minus the address of a byte there). The game runs those bytes, the C never
+    reads them: a sweep that changes one changes the game's code (Arrow_Draw read a frame table $FF past its
+    start, onto Anim_WriteMirroredSpritePair's STA $03 operand)."""
+    prog, _ = analysis()
+    code = set()
+    for r in prog.routines.values():
+        if r.space == "R":
+            for k, n in r.nodes.items():
+                if len(k) == 2 and k[0] == "R" and n.kind != "opaque":
+                    code.update(range(k[1], k[1] + oplen(prog.rom.byte("R", k[1]))))
+    ranges = []
+    for a in sorted(code):
+        if ranges and ranges[-1][1] + 1 == a:
+            ranges[-1][1] = a
+        else:
+            ranges.append([a, a])
+    rom = {r[3] - r[2] for r in labels.rows if r[1] == 1 and r[2] < 0x8000}
+    if len(rom) != 1:
+        sys.exit(f"bank 1's RAM code is not one copy of its ROM: offsets {sorted(rom)}")
+    return ranges, rom.pop()
+
+
+def write_wraps(out, labels, translated, domains=()):
+    """OUT/wraps.c and OUT/wraps.txt: around a call of a translated routine, what its caller's C cannot show.
+    - Banks, as the asm's switches (which the C leaves out) have them. A routine of a switchable bank runs with its
+      bank in MEM (bank_enter, harness.h): Walker_Move (fixed bank) does `LDA #$05 / JSR Mmc1_SwitchBank / JSR
+      Doorway_CheckLink`, and Doorway_CheckLink reads its bank-5 tables. On return MEM has the bank the routine
+      leaves selected (protos.py's exit bank: Link_EndMoveAndDraw_ReturnToBank1 ends `LDA #$01 / JMP
+      Mmc1_SwitchBank`, and its bank-1 caller then reads its own tables), else the caller's again. The game
+      reaching the routine with another bank mapped (no switch before it) runs that bank's bytes: outside for a
+      swept or forced case (Damage_HandleWeaponHit's swept ObjType calling Gohma_HandleWeaponCollision), a
+      failure for a played one.
+    - Its domain (its accepted.tsv rows) at its entry, its bank in MEM as the game has it there (callee_domain,
+      harness.h): a swept or forced case that enters it outside is outside the caller's domain too
+      (Mode5Play_Update's swept Vire ObjState $80); a played one fails. Checked when every register the rows name
+      is an input the prototype hands it. Transfer_SendCurBuf's rows read Transfer_BufAddrs in bank 6, which its
+      caller Nmi_Isr (fixed bank) selects just before the call.
+    The linker's --wrap sends every call from another file through the wrapper; a call inside one file is not
+    wrapped (one bank, the exit bank the file's own, and no domain check)."""
     protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
     prog, _ = analysis()
-    wraps, names = ['#include "harness.h"\n'], []
+    wraps = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
+             "#define in_y in[2]\n"]
+    names = []
     for name in sorted(translated):
+        if name not in protos:
+            continue
         _, bank, addr, _, _ = labels.get(name)
         banked = 0x8000 <= addr < 0xC000
         exit_bank = prog.routines[prog.labels.globals[name][:2]].exit_bank
         leave = exit_bank if isinstance(exit_bank, int) and not (banked and exit_bank == bank) else None
-        if not (banked or leave is not None) or name not in protos:
-            continue
         rtype, ps = protos[name][1], protos[name][3]
         args = [re.search(r"(\w+)\s*(/\*.*\*/)?\s*$", p)[1] for p in ps.split(",") if p.strip() not in ("", "void")]
+        # The entry registers the domain rows read, from the parameters that hand them in.
+        regs = {}
+        for arg, (reg, ptr, inout) in zip(args, params(ps)):
+            if reg in "AXY" and (not ptr or inout):
+                regs[reg] = f"*{arg}" if ptr else arg
+        conds = [expr for routine, expr in domains if routine == name]
+        if any(re.search(rf"\bin_{r.lower()}\b", c) for c in conds for r in "AXY" if r not in regs):
+            conds = []
+        if not (banked or leave is not None or conds):
+            continue
+        check = ""
+        if conds:
+            ins = ", ".join(regs.get(r, "0") for r in "AXY")
+            check = (f"    {{\n        const u8 in[4] = {{{ins}, 0}};\n        (void)in;\n"
+                     f"        callee_domain(\"{name}\", {' && '.join(f'({c})' for c in conds)});\n    }}\n")
         call = f"__real_{name}({', '.join(args)})"
-        enter = "" if not banked else f"    bank_enter({bank});\n" if leave is not None else \
-            f"    int saved = bank_enter({bank});\n"
-        after = f"bank_leave({'saved' if leave is None else leave});"
-        body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else
-                f"    {call};\n    {after}")
-        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{enter}{body}\n}}\n")
+        if banked:
+            enter = (f"    bank_enter(\"{name}\", {bank});\n" if leave is not None
+                     else f"    int saved = bank_enter(\"{name}\", {bank});\n")
+            after = f"bank_leave({'saved' if leave is None else leave});"
+        else:
+            enter, after = "", f"bank_leave({leave});" if leave is not None else ""
+        body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else f"    {call};\n    {after}")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{enter}{check}{body}\n}}\n")
         names.append(name)
     (out / "wraps.c").write_text("\n".join(wraps))
     (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
@@ -463,12 +518,14 @@ def load_accepted():
     return accepted, domains
 
 
-def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None):
-    """The harness on `cases` (`only_cases`: only those case numbers). Past `timeout` seconds (a mutant that
-    loops forever) the run counts as failed: returncode 1."""
+def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None, agreed=None):
+    """The harness on `cases` (`only_cases`: only those case numbers; `agreed`: a file of one byte per case, only
+    the cases it marks, a C-made exit from the domain failing). Past `timeout` seconds (a mutant that loops
+    forever) the run counts as failed: returncode 1."""
     cmd = [str(out / "harness"), str(cases), str(out / "prg.bin")] + (["--first-fail"] if first_fail else []) \
         + (["--cover", str(cover)] if cover else []) \
-        + (["--cases", ",".join(map(str, only_cases))] if only_cases else [])
+        + (["--cases", ",".join(map(str, only_cases))] if only_cases else []) \
+        + (["--agreed", str(agreed)] if agreed else [])
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -523,10 +580,13 @@ MUTANT_TIMES = 4       # a mutant's run past this many times the clean run's (at
 
 
 def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
-    """{file: (killed, total, [surviving ids])}. A mutant is killed by its first failing case: the cases that
-    killed the latest mutants are tried first (`--cases`), and only a mutant they all pass runs every case (to
-    its first failure); one that runs past MUTANT_TIMES the clean run (`clean_seconds`) loops forever, killed.
-    `jobs` mutants at a time, each in its own copy of the C and of the objects."""
+    """{file: (killed, total, [surviving ids])}. A mutant runs the cases the clean run agreed on (OUT/agreed.bin),
+    and a case it takes outside the domain fails: the entry did not change, the C did (Util_ClearRam0300UpTo
+    entered outside its domain because save-ram-clear-ram.c's mutant ClearLastPage $07 -> $08 passed it 8). It
+    is killed by its first failing case: the cases that killed the latest mutants are tried first (`--cases`),
+    and only a mutant they all pass runs every case (to its first failure); one that runs past MUTANT_TIMES the
+    clean run (`clean_seconds`) loops forever, killed. `jobs` mutants at a time, each in its own copy of the C
+    and of the objects."""
     limit = max(10.0, MUTANT_TIMES * clean_seconds)
     with tempfile.TemporaryDirectory() as tmp:
         slots = queue.Queue()
@@ -552,10 +612,10 @@ def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
                     return True               # does not compile: not a behaviour mutant, counts as killed
                 with lock:
                     first = killers[-KILLERS_TRIED:]
-                if first and run_harness(mout, cases, True, only_cases=first,
-                                         timeout=limit).returncode != 0:
+                if first and run_harness(mout, cases, True, only_cases=first, timeout=limit,
+                                         agreed=out / "agreed.bin").returncode != 0:
                     return True
-                run = run_harness(mout, cases, first_fail=True, timeout=limit)
+                run = run_harness(mout, cases, first_fail=True, timeout=limit, agreed=out / "agreed.bin")
                 if run.returncode == 0:
                     return False
                 m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", run.stdout, re.M)
@@ -679,6 +739,7 @@ def main(argv=None):
     fails = collections.defaultdict(list)
     named = lambda s: re.sub(r"\$([0-9A-F]{4})/(\d)", lambda m: labels.name_at(int(m[1], 16), int(m[2])), s)
     tiers = ("played", "swept", "forced")
+    agreed = []
     for line in run.stdout.split("\n"):
         parts = line.split(" ", 8)
         if len(parts) < 8:
@@ -687,6 +748,9 @@ def main(argv=None):
         s = stats[name]
         if status == "skip":
             s["outside"] += 1
+            callee = re.match(r"outside the domain: enters (\w+) outside its domain", (parts[8:] or [""])[0])
+            if callee:
+                s.setdefault("callee_domain", collections.Counter())[callee[1]] += 1
             continue
         s[tiers[int(tier)]] += 1
         s["poked"] += is_poked(state)
@@ -694,10 +758,16 @@ def main(argv=None):
         s["paths"].add(path)
         if status == "ok":
             s["agree"] += 1
+            agreed.append(int(n))
         else:
             s["mismatch"] += 1
             fails[(name, named(parts[8]))].append(
                 f"case {n} ({tiers[int(tier)]}, state {state}{', poked' if is_poked(state) else ''})")
+    # The agreeing cases, one byte per case, for the mutants (mutation_scores).
+    flags = bytearray(max(agreed, default=-1) + 1)
+    for n in agreed:
+        flags[n] = 1
+    (args.out / "agreed.bin").write_bytes(flags)
     # Coverage of the agreeing cases only (the harness writes it): target, kind (0 run, 1 not taken, 2 taken),
     # bank, address.
     covered, branches = set(), set()
@@ -742,6 +812,10 @@ def main(argv=None):
         rows += [f"  {n:40} long {u['long']}, budget {u['budget']}, random {u['random']}, cut short "
                  f"{u['cut_short']}, callee-read bytes {u.get('callee_reads', 0)}, no own reads "
                  f"{u.get('no_own_reads', 0)}" for n, u in lost.items()]
+    entered = {n: s["callee_domain"] for n, s in stats.items() if s.get("callee_domain")}
+    if entered:
+        rows.append("\nOutside a translated callee's domain at its entry (swept or forced; counted outside):")
+        rows += [f"  {n:40} " + ", ".join(f"{c} {k}" for c, k in sorted(cs.items())) for n, cs in entered.items()]
     if gaps:
         rows.append("\nGaps (instructions no case ran, branches taken one way only, routines without cases):")
         rows += [f"  {g[0]}  {g[1]}  {g[2]}{'' if g in open_gaps else '  (accepted)'}" for g in gaps]

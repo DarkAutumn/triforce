@@ -1,4 +1,4 @@
-/* bank4/wizzrobe.c: src/bank4/wizzrobe.asm as pseudo-C.
+/* bank4/wizzrobe.c: asm/bank4/wizzrobe.asm as pseudo-C.
  *
  * The Blue Wizzrobe (type $23): walks, teleports through blocks and to random diagonal spots, shoots
  * magic shot $58. The Red Wizzrobe (type $24): appears near Link, shoots magic shot $59, vanishes, on a
@@ -53,9 +53,6 @@
 #define FacingUpImages        2       /* images 2 and 3, drawn mirrored */
 
 #define Tune0_MagicShot       0x04    /* Tune0Request */
-
-#define Dir_Horizontal        (Dir_Right | Dir_Left)
-#define Dir_Vertical          (Dir_Down | Dir_Up)
 
 /* Scratch bytes. */
 #define ShotType        Tmp[0x00]   /* Shooter_ShootLimited: the type to make */

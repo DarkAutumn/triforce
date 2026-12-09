@@ -1,4 +1,4 @@
-/* bank7/object-animation.c: src/bank7/object-animation.asm as pseudo-C.
+/* bank7/object-animation.c: asm/bank7/object-animation.asm as pseudo-C.
  *
  * The spawn cloud and the death sparkle (metastates), the walking animation (ObjAnimFrame flips every 6
  * frames; sideways frames 0 and 1, down 2, up 3, the vertical ones flipped on alternate frames), the

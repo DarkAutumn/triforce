@@ -1,4 +1,4 @@
-/* bank4/gohma.c: src/bank4/gohma.asm as pseudo-C.
+/* bank4/gohma.c: asm/bank4/gohma.asm as pseudo-C.
  *
  * Gohma (types $33, $34): it goes $20 pixels out (right, left or down) and $20 back, 1 pixel every 2
  * frames; its eye opens for $80 frames every 384 to 510 frames; it shoots a fireball every $41 frames. Only

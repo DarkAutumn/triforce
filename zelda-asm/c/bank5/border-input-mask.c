@@ -1,4 +1,4 @@
-/* bank5/border-input-mask.c: src/bank5/border-input-mask.asm as pseudo-C.
+/* bank5/border-input-mask.c: asm/bank5/border-input-mask.asm as pseudo-C.
  *
  * Bands near the screen edges where Link's newly pressed buttons are discarded and, in a dungeon, his
  * sideways input is removed. Only the coordinate on his facing axis is looked at. Link_BorderBounds holds
@@ -23,8 +23,6 @@
 #define KeepNone        Buttons_None /* the outer band's mask */
 #define NotReached      0xFF        /* ButtonsMask when the bound was not reached */
 
-#define Dir_Horizontal  (Dir_Right | Dir_Left)
-#define Dir_Vertical    (Dir_Down | Dir_Up)
 #define Dir_Backward    (Dir_Left | Dir_Up)
 
 /* ------------------------------------------------------------------------------------------------

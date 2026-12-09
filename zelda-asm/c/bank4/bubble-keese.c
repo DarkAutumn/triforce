@@ -1,4 +1,4 @@
-/* bank4/bubble-keese.c: src/bank4/bubble-keese.asm as pseudo-C.
+/* bank4/bubble-keese.c: asm/bank4/bubble-keese.asm as pseudo-C.
  *
  * The Bubble (types $2B flashing, $2C, $2D): a wanderer no weapon touches, which blocks or unblocks Link's
  * sword when it touches him. The Keese (types $1B blue, $1C red, $1D black): init, update and the flight
@@ -97,7 +97,7 @@ void Bubble_Update(u8 bubble_index /*X*/)  /* clobbers X */
  * Obj_AnimateAndDrawCommon  bank 4 $8476                                  asm:Obj_AnimateAndDrawCommon
  * Advances the object's two-frame animation and draws frame image 0, flipped on its second frame.
  *
- * The caller has set the sprite attributes. Shared by Bubble, Stalfos, Patra and the guard fire.
+ * The caller has set the sprite attributes. Shared by Bubble, Stalfos, Patra and the prison fire.
  */
 u8 Obj_AnimateAndDrawCommon(u8 frames_per_image /*A*/, u8 obj_index /*X*/)  /* returns X */
 {

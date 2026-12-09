@@ -1,5 +1,5 @@
 # Subjects: the first word of every global label (<Subject>_<Rest>).
-# `grep '^Dodongo_' index/symbols.tsv` lists everything about Dodongo. One subject per line, then its meaning.
+# `grep '^Dodongo_' tools/index/symbols.tsv` lists everything about Dodongo. One subject per line, then its meaning.
 # Add a subject only when none fits. Text after '#' is ignored by tools/asm.py.
 
 # --- monsters and bosses
@@ -38,7 +38,7 @@ Ganon           final boss ($3E)
 Moldorm         worm ($41)
 Gleeok          multi-headed dragon boss ($42-$45, flying head $46)
 Trap            blade trap ($49, $4A)
-GuardFire       fire circling Zelda's room ($3F)
+FirePrison      the fires around Zelda in her room ($3F)
 StandingFire    stationary fire beside cave and dungeon persons ($40)
 Statue          dungeon statues that shoot fireballs
 DeadDummy       stand-in object type $5D that plays a death sparkle (worm tails, Dodongo) without a drop

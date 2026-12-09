@@ -1,21 +1,25 @@
 # Pseudo-C of the disassembly
 
-Routines of `src/` written again as C, to show what the code does in a more natural form. The C is not part
+Routines of `asm/` written again as C, to show what the code does in a more natural form. The C is not part
 of the game and nothing is built from it; the assembly stays the source of truth. Each function was
 nonetheless compiled and run against the original routine on thousands of game states (see "What is
 proven"), so it says what the code does, quirks included.
 
-Start with [PILOT.md](PILOT.md): what to read first, what is covered, the proof's numbers. The plan for the
-rest of the tree, with the acceptance of a file: [PLAN.md](PLAN.md).
+Start with [STATUS.md](STATUS.md): what is translated and proven so far, and what is not. Then [PILOT.md](PILOT.md):
+what to read first, what is covered, the proof's numbers. The plan for the rest of the tree, with the acceptance of a
+file: [PLAN.md](PLAN.md).
 
 ## Layout
 
 ```
 c/README.md  PILOT.md  PLAN.md   this file; the pilot's report; the plan for the whole tree
+c/STATUS.md                    what is translated and proven, bank by bank, and the caveats
+c/CURIOSITIES.md               quirks, bugs and oddities of the game, checked against the code and in real play
+c/RAFT-SKIP.md                 a trick explained from the code: the raft skip into Dungeon 4, with the C it runs
 c/zelda.h                      every routine (its prototype) and every table of the tree, with label, bank and
                                address; generated, do not edit; includes the headers below
 c/names.tsv                    the names of routines' parameters and results (zelda.h reads them), hand-kept
-c/ram.h                        every RAM symbol of src/*.inc and the hardware registers; generated
+c/ram.h                        every RAM symbol of asm/*.inc and the hardware registers; generated
 c/objects.h                    object slots (Link_Id), object types (BlueGoriya, Armos ...), shared object states
 c/directions.h                 direction bits (Dir_Right ...) and direction indexes
 c/modes.h                      game modes (Mode_Play, Mode_Cave ...) and Level_Overworld
@@ -23,7 +27,7 @@ c/input.h                      button bits and the controller port
 c/ppu.h                        values written to the PPU
 c/preconditions.h              conditions the game keeps that some routines rely on, as C
 c/accepted.tsv                 the proof's accepted gaps, surviving mutants and preconditions, each with its reason
-c/bankN/<topic>.c              one file per src/bankN/<topic>.asm, same name, routines in the same order
+c/bankN/<topic>.c              one file per asm/bankN/<topic>.asm, same name, routines in the same order
 ```
 
 A file marked REVIEW ONLY or MINI-PILOT in its first line holds some routines of a topic file, as examples
@@ -40,8 +44,8 @@ void Goriya_Update(u8 goriya_index /*X*/)
 ```
 
 - The first line names the asm label, its bank and address and cites it as `asm:Name`
-  ([`Goriya_Update`](../src/bank4/goriya.asm#L45)); the second is the summary of the routine's header in
-  `src/`. Comments inside follow the asm's comments.
+  (`Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]); the second is the summary of the routine's header in
+  `asm/`. Comments inside follow the asm's comments.
 - Parameters are named for what they mean; the comment after each names the register or flag that carries it
   (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back; an
   in-out one (`u8 *shot_index /*Y in-out*/`) holds the register's value at the call and keeps it on the paths
@@ -56,7 +60,7 @@ void Goriya_Update(u8 goriya_index /*X*/)
 
 ## Names
 
-- **From `src/`, unchanged:** routines (`Goriya_Update`), RAM (`ObjState`, `ChaseTargetY`), tables
+- **From `asm/`, unchanged:** routines (`Goriya_Update`), RAM (`ObjState`, `ChaseTargetY`), tables
   (`Dir_ReverseIndexToDir`). Search either name in the asm.
 - **Constants, CamelCase:** a value with a meaning is never written bare. A family shares a prefix and an
   underscore (`Dir_Up`, `Mode_Cave`, `Button_A`, `LinkState_UsingItem`, `Link_Id`); an object type is its
@@ -74,7 +78,7 @@ Each with a small before (asm) and after (C).
 
 **Memory.** `MEM` is the machine as the code sees it: RAM ($0000-$07FF, mirrored up to $1FFF), cartridge
 RAM ($6000-$7FFF), and the ROM ($8000-$FFFF) with the bank selected at the time. `ram.h` names every byte of
-`src/*.inc`; a one-byte variable is its byte, an array is its first byte, indexed by the object slot. The
+`asm/*.inc`; a one-byte variable is its byte, an array is its first byte, indexed by the object slot. The
 object fields stay parallel arrays (`ObjX[slot]`, `ObjDir[slot]`) and not a struct: that is the game's
 layout, the arrays have different lengths (20, 19 or 13 slots), the per-type aliases of `ObjVars.inc` rename
 one array for one object type, and the code reads neighbours. A table of the ROM is an array over `MEM` too
@@ -89,7 +93,7 @@ LDA Dir_Opposites, Y      ->   Dir_Opposites[index]
 a zero-page array wraps to $00. `ObjX[i]` does not wrap. No translated routine relies on the wrap; one that
 did would write `MEM[(u8)(0x70 + i)]` with a comment.
 
-**Zero page scratch.** `[00]`-`[0F]` have no names in `src/`; they are `Tmp[0x00]`..`Tmp[0x0F]`, and a file
+**Zero page scratch.** `[00]`-`[0F]` have no names in `asm/`; they are `Tmp[0x00]`..`Tmp[0x0F]`, and a file
 aliases the ones it uses. Where the C computes in locals, the values the asm leaves in scratch (a callee or
 caller may read them) are stored together under one comment, "left behind as the asm leaves them".
 
@@ -100,7 +104,7 @@ STA $0F                   ->   MovingDir = dir & Dir_Mask;
 **Pointers and 16-bit values.** A pair of bytes used as one value is read and written with `W16(lo)` and
 `SetW16(lo, value)` (low byte first); `($00),Y` reads `MEM` at the pointer plus the offset; an ADC/SBC pair
 on a low and a high byte is one 16-bit operation (`bank6/transfer-buf-dispatch.c`,
-[`Math_AddToInt16At0`](../src/bank1/map-marker-curtain.asm#L189)):
+`Math_AddToInt16At0` [[asm](../asm/bank1/map-marker-curtain.asm#L189) · [c](bank1/map-marker-curtain.c#L21)]):
 
 ```
 LDA ($00), Y              ->   MEM[(u16)(W16(TransferPtr) + offset)]
@@ -110,7 +114,7 @@ SEC / TYA / ADC $00 / STA $00 / LDA #$00 / ADC $01 / STA $01    ->   SetW16(Tran
 
 **Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A through `TableJump`,
 cases named after the table's labels and the constants of the index
-([`Mode_Update`](../src/bank7/update-mode-dispatch.asm#L62), `bank7/update-mode-dispatch.c`).
+(`Mode_Update` [[asm](../asm/bank7/update-mode-dispatch.asm#L62) · [c](bank7/update-mode-dispatch.c#L33)], `bank7/update-mode-dispatch.c`).
 Util_TableJump pops its caller's return address to find the table, so the entry's RTS returns from the
 caller too: every case is the last thing the function does. `TableJump(index, Table)` (zelda.h) makes its
 scratch writes where the asm makes them, [00:01] = the popped address and [02:03] = the target, so a caller
@@ -122,7 +126,7 @@ LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (Ta
 
 **Flags.** A routine that answers in the carry returns `bool`; one that answers in Z or N says so
 (`returns !Z`). A register result beside it is an out-parameter
-([`Shooter_ShootIfWanted`](../src/bank4/shoot-helpers-candle.asm#L56)). A flag a routine reads from its
+(`Shooter_ShootIfWanted` [[asm](../asm/bank4/shoot-helpers-candle.asm#L56) · [c](bank4/shoot-helpers-candle.c#L30)]). A flag a routine reads from its
 caller is a parameter (`Math_Abs(value /*A*/, negative /*N*/)`: its BPL tests the caller's N). A carry kept on
 the stack (PHP / PLP) and fed into a later ADC is a named `bool` (`bank1/qspeed-direction-math.c`). A carry
 added into a coordinate is named first.
@@ -154,7 +158,7 @@ skips one instruction) would become a parameter or a separate entry function. Th
 
 **Hardware.** PPU, APU and controller registers are not RAM: `hw_write(Reg, value)` and `hw_read(Reg)`,
 one call per bus access, in program order, with a comment on timing where it matters
-([`Input_ReadControllers`](../src/bank7/ppu-tablejump-input.asm#L200), `bank7/ppu-tablejump-input.c`).
+(`Input_ReadControllers` [[asm](../asm/bank7/ppu-tablejump-input.asm#L200) · [c](bank7/ppu-tablejump-input.c#L137)], `bank7/ppu-tablejump-input.c`).
 
 ```
 LDA #$01 / STA Ctrl1      ->   hw_write(Ctrl1, Strobe_On);    /* both controllers latch their buttons */

@@ -1,4 +1,4 @@
-/* bank7/walker-move.c: src/bank7/walker-move.asm as pseudo-C.
+/* bank7/walker-move.c: asm/bank7/walker-move.asm as pseudo-C.
  *
  * The per-frame move of a grid walker (Link and walking monsters): choose the moving direction, apply every
  * blocker (knockback, item use, tile objects, persons, room bounds, doorways, tiles, ladder), then move by

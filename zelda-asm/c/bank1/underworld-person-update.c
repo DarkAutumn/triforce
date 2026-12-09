@@ -1,4 +1,4 @@
-/* bank1/underworld-person-update.c: src/bank1/underworld-person-update.asm as pseudo-C (code bank 1).
+/* bank1/underworld-person-update.c: asm/bank1/underworld-person-update.asm as pseudo-C (code bank 1).
  *
  * The update of a dungeon person (always in slot 1). In levels 3, 4, 6, 8 and 9 persons only talk; in
  * levels 1, 2, 5 and 7 they run a 5-state machine, in which type $4F sells 4 more bomb capacity for 100

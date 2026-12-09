@@ -1,4 +1,4 @@
-/* bank4/moblin-lynel-shooting.c: src/bank4/moblin-lynel-shooting.asm as pseudo-C.
+/* bank4/moblin-lynel-shooting.c: asm/bank4/moblin-lynel-shooting.asm as pseudo-C.
  *
  * The Moblin and the Lynel; the shoot timer every walking shooter (Moblin, Lynel, Octorok) runs: it stops
  * for ShootSequenceTime frames and the shot leaves halfway through; and the monster arrow's update.

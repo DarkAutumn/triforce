@@ -1,4 +1,4 @@
-/* bank7/boomerang-arrow-food.c: src/bank7/boomerang-arrow-food.asm as pseudo-C.
+/* bank7/boomerang-arrow-food.c: asm/bank7/boomerang-arrow-food.asm as pseudo-C.
  *
  * Slot $0F: Link's boomerang, or the food he put down (state bit 7). The flight of an arrow or boomerang,
  * Link's or a monster's: out ($1x, stopped only by the room bounds, not by tiles), the spark ($2x, 3
