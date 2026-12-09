@@ -48,6 +48,7 @@ reward:
   heart_value:
     exit: true
     potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
+    cap: 20                               # the old table's largest single-step price (_generation.yaml)
   # Round 40, "The Goriya teacher" (the owner, Nov 26: "Yes to all four"; round40.md): a parried boomerang pays what
   # its hit would cost (1 heart: penalty-lost-health 0.5, penalty-lost-beams 0.25 at full hearts): 0.5 x 1.5 = 0.75, on
   # the room's own count of blocks (on the combat count, a block after 7x1b's first dozen hits paid 1/16 or less) ...

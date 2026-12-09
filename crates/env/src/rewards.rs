@@ -538,7 +538,8 @@ pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, r
 
 /// `reward.heart_value`'s in-room terms, one `reward-heart-value` / `penalty-heart-value` of their sum:
 /// `potential` × (V(step, hearts after) − V(step, hearts before)) for any change of hearts but a refill by the
-/// triforce or a heart container, and `low_health` × (1 − hearts after / max) × the step's `penalty-lost-health`.
+/// triforce or a heart container, at most `cap` in size where one is set, and `low_health` × (1 − hearts after / max)
+/// × the step's `penalty-lost-health`.
 fn add_heart_value(config: &SpecialistConfig, c: &Critique, heart: &HeartContext, rewards: &mut StepRewards) {
     let hv = &config.reward.heart_value;
     let change = c.change;
@@ -550,7 +551,8 @@ fn add_heart_value(config: &SpecialistConfig, c: &Critique, heart: &HeartContext
         && prev.max_health() == curr.max_health()
         && let Some(delta) = heart.change(prev.health(), curr.health())
     {
-        value += hv.potential * delta;
+        let term = hv.potential * delta;
+        value += if hv.cap > 0.0 { term.clamp(-hv.cap, hv.cap) } else { term };
     }
     if hv.low_health > 0.0
         && let Some(hit) = rewards.get("penalty-lost-health")

@@ -504,6 +504,11 @@ pub struct HeartValueConfig {
     /// extra is `penalty-heart-value`); 0 = off.
     #[serde(default)]
     pub low_health: f64,
+    /// The `potential` term of one step is at most `cap` in size, a hit's and a pickup's alike (2.0.4.0: the
+    /// rescaled potential keeps the old table's largest single-step price, 20); 0 = no cap (and not written, so a
+    /// config without one serializes as before).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cap: f64,
 }
 
 impl HeartValueConfig {
@@ -1795,8 +1800,8 @@ impl SpecialistConfig {
             return Err(fail("reward.exit_health_weight", "must be in [0, 1]".into()));
         }
         let hv = &self.reward.heart_value;
-        if !(hv.potential >= 0.0 && hv.low_health >= 0.0) {
-            return Err(fail("reward.heart_value", "potential and low_health must be >= 0".into()));
+        if !(hv.potential >= 0.0 && hv.low_health >= 0.0 && hv.cap >= 0.0) {
+            return Err(fail("reward.heart_value", "potential, low_health and cap must be >= 0".into()));
         }
         self.ram_randomization
             .validate()
