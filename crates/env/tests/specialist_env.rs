@@ -11,7 +11,7 @@ mod common;
 
 use common::{MachineState, TfzStore, ZCore, assert_obs_valid, open_core};
 use env::config::{
-    BombUse, GameData, HpBound, RamRandomization, RewardConfig, SpecialistConfig,
+    BombUse, ClipsConfig, GameData, HpBound, RamRandomization, RewardConfig, SpecialistConfig,
 };
 use env::critic::{Critique, GameplayCritic};
 use env::curriculum::{Curriculum, CurriculumSpec};
@@ -379,6 +379,7 @@ fn no_objective(state: &GameView) -> Objective {
         drops_first: false,
         bag_drops: false,
         own_bombs: state.bombs(),
+        bombs_ahead: 0,
         labels: Vec::new(),
     }
 }
@@ -1238,6 +1239,78 @@ fn toward_target(env: &mut Env, obs: &Observation) -> Observation {
     }
 }
 
+/// The 2.0.3.0 review (1x33, Dec 8; `zelda::GameView::ladder_dead_end`): 1:0x33 on the way N, the room emptied and
+/// its key lying down the floor column at X $A0, Link at rest on the grid point (152, $6D) facing E. Half the square
+/// below him is water, so MOVE S lays the ladder (Act58: the mask offers it), but the water below goes on for four
+/// squares: on the ladder he can only come back. The target's first step is E onto the column; S onto the ladder
+/// tied with it before (N, S, W, E order) and won, and in 4 of 1000 whole games Link went S onto it and back N for
+/// the chain's 3000 steps.
+#[test]
+fn the_target_takes_no_ladder_that_leads_nowhere() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "stalfos-keese-gel", Some("d3first_1_33s_0"), |_| {});
+    env.reset(Some(0), None).unwrap();
+    let s = env.session_mut();
+    for slot in 1..=11u16 {
+        s.nes_mut().poke(0x34F + slot, 0);
+    }
+    s.apply_ram(&[
+        (Var::TreasureFlag, 0),
+        (Var::TreasureX, 0xA0),
+        (Var::TreasureY, 0xA5),
+        (Var::LinkX, 152),
+        (Var::LinkY, 0x6D),
+        (Var::LinkGridOffset, 0),
+        (Var::LinkDirection, Direction::E.value()),
+        (Var::DoorwayDir, 0),
+    ]);
+    let here = state(&env).clone();
+    assert!(here.ladder() && here.can_link_move(Direction::S) && here.ladder_dead_end(Direction::S));
+    assert!(here.can_link_move(Direction::E) && !here.ladder_dead_end(Direction::E));
+    let obs = act(&mut env, "WAIT E 0").obs;
+    assert_eq!(state(&env).link.position.x, 152, "the WAIT moved nothing");
+    assert_eq!(objective(&env).kind, ObjectiveKind::Treasure);
+    assert_eq!(target_step(&obs).0, 'E', "{:?}", obs.target);
+    // The path map: the ladder's tiles below the bank (feet over column 19's water) are no closer than the bank, so
+    // the walking reward pays nothing for stepping onto the ladder.
+    let wavefront = env.objective().unwrap().wavefront.clone().expect("a wavefront");
+    let bank = wavefront.get((19, 6)).expect("the bank");
+    for on in [(19, 7), (19, 8)] {
+        assert!(wavefront.get(on).is_some_and(|d| d > bank), "{on:?}: {:?} against the bank's {bank}", wavefront.get(on));
+    }
+    release(env);
+}
+
+/// 0x5F after the wrap from 0x60 (the 2.0.4.0 schema 5 comparison, Dec 9: `ow-zora`'s `0_5fe_*` traces): Link walks
+/// back E off the heart's platform (X `$C0`-`$CF`) onto the water of rows 9-10. Its tiles (25-26, 9-10) are ladder
+/// tiles within a ladder's reach of the platform's bank (24, r), and the ladder clip E starts from them, toward
+/// nothing the objective wants. The path map left a skip's start at the search's distance, which the search no longer
+/// gives a ladder tile: the target read "no step, distance 1" there. Now a skip's start the search left unreached
+/// counts from its bank like any ladder tile, and the target's step is W, back onto the platform. (27, 10), X `$D8`,
+/// which only the clip passes, had no distance before the path map either.
+#[test]
+fn the_water_0x5f_lands_on_from_the_wrap_keeps_its_target() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "ow-zora", Some("0_5fe_0"), |c| c.clips = ClipsConfig { enabled: true, off_share: 0.0 });
+    env.reset(Some(0), None).unwrap();
+    for slot in 1..=11u16 {
+        env.session_mut().nes_mut().poke(0x34F + slot, 0);
+    }
+    for (x, y) in [(200, 0x85), (200, 0x8D), (208, 0x85), (208, 0x8D)] {
+        env.session_mut().apply_ram(&[(Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0)]);
+        let obs = act(&mut env, "WAIT W 0").obs;
+        let here = state(&env).clone();
+        let (tc, tr) = here.link.tile();
+        let wavefront = env.objective().unwrap().wavefront.clone().expect("a wavefront");
+        assert!(here.room().ladder_stand(tc, tr), "({tc}, {tr}) is a ladder tile");
+        assert!(wavefront.jumps_from((tc, tr)).next().is_some(), "({tc}, {tr}) starts the ladder clip");
+        let bank = wavefront.get((24, tr)).expect("the platform");
+        assert_eq!(wavefront.get((tc, tr)), Some(bank + tc - 24), "({tc}, {tr}) counts from the platform");
+        assert_eq!(target_step(&obs), ('W', Some(bank + tc - 24)), "({tc}, {tr}): {:?}", obs.target);
+    }
+    release(env);
+}
+
 /// Backlog Track R (the owner, Nov 22, watching 3:0x5b's last pass on `d3first` with a full bag: "If full on bombs
 /// the target should be the bomb wall, he drops a bomb, the target should be on the bombs, when the bombs picked
 /// up, the target is moving to the next room. [...] I suspect he has two targets here?"). Each decision has one
@@ -1893,6 +1966,63 @@ fn a_track_point_keeps_its_own_cycle_bag_and_counters() {
         assert_eq!(state(&env).bombs(), 6, "seed {seed}: the track point's bag");
     }
     release(env);
+}
+
+/// 2.0.4.0 (T4): a phase start (a one-point phase track, `curriculum.phase_starts`) is a moment inside the room as a
+/// track point past its first is: it keeps its own cycle, bag and counters (`track_point_values`), takes its seed
+/// state's route step, and its terminal info names its kind; the curriculum's progress file never holds it. Every
+/// reset draws it at a share of 1; at 0 (off) the env never draws it and the folder has no backward track: an error.
+#[test]
+fn a_phase_start_is_a_moment_inside_the_room_and_takes_its_doors_step() {
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let seed = "d3first_3_5bs_0";
+    let track = dir.path().join(format!("{seed}~phase-clear0"));
+    std::fs::create_dir_all(&track).unwrap();
+    let mut s = session(nes);
+    load(&mut s, seed, LoadOptions::default());
+    s.act(Action::parse("MOVE N 4").unwrap()).unwrap();
+    s.apply_ram(&[(Var::WorldKillCycle, 1), (Var::HelpDropCount, 3), (Var::KillStreak, 3), (Var::Bombs, 6)]);
+    TfzStore::new().save(&track.join("0000.state"), &s.snapshot()).unwrap();
+    std::fs::write(
+        track.join("trajectory.json"),
+        format!(r#"{{"start_state": "{seed}", "success": true, "phase": "clear", "steps": 1}}"#),
+    )
+    .unwrap();
+    let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/darknut.yaml"), Some(&data().map))
+        .expect("darknut@d3first");
+    let mut off = CurriculumSpec::new(dir.path().to_path_buf(), dir.path().join("progress.json"), 1.0, 0.8);
+    assert!(Curriculum::new(off.clone()).is_err(), "off: the phase track is no track");
+    (off.fraction, off.phase_fraction) = (0.0, 1.0);
+    let opts = EnvOptions { curriculum: Some(Curriculum::new(off).unwrap().shared()), ..Default::default() };
+    let mut env = SpecialistEnv::new(Arc::new(task), data().clone(), s.into_nes(), TfzStore::new(), opts).unwrap();
+    let (mut ends, mut routes) = (0, Vec::new());
+    for seed_no in 0..8 {
+        let (_, info) = env.reset(Some(seed_no), None).unwrap();
+        assert!(info.start_state.as_deref().is_some_and(|n| n.ends_with("~phase-clear0/0000.state")));
+        let st = state(&env);
+        assert_eq!(
+            (st.world_kill_cycle(), st.help_drop_count(), st.kill_streak(), st.bombs()),
+            (1, 3, 3, 6),
+            "seed {seed_no}: the phase start's own values"
+        );
+        let route = (env.route().0.to_owned(), env.route().1);
+        assert!(route.1.is_some(), "the seed's route step");
+        routes.push(route);
+        let infos = walk(&mut env, 80);
+        if let Some(c) = infos.last().and_then(|i| i.terminal.as_ref()?.curriculum.clone()) {
+            assert_eq!((c.phase.as_deref(), c.index, c.stuck), (Some("clear"), 0, false));
+            ends += 1;
+        }
+    }
+    assert!(ends > 0, "some phase episode ended inside 80 steps");
+    let progress = std::fs::read_to_string(dir.path().join("progress.json")).unwrap();
+    assert_eq!(progress.trim(), "{}");
+    let mut seeded = make_env(release(env), "darknut", Some(seed), |_| {});
+    seeded.reset(Some(0), None).unwrap();
+    let door = (seeded.route().0.to_owned(), seeded.route().1);
+    assert!(routes.iter().all(|r| *r == door), "{routes:?} against the door's {door:?}");
+    release(seeded);
 }
 
 // --- tests/test_nearby_items.py ---
@@ -2690,9 +2820,10 @@ fn full_hp_share_splits_resets_between_beams_and_no_beams() {
 
 /// game.yaml `requires_bombs` + `bomb_weapon` (Dodongo's room), 2.0.2.0: nothing is written up front; with no bombs
 /// BOMB is offered on demand while Dodongo lives (the mask names it `on-demand`), and placing it writes the one bomb
-/// in and counts it used and cheated; a natural last bomb counts only used; either way the bag stays empty after it
-/// (no floor re-arms) and BOMB is offered on demand again. Outside such rooms the count is untouched and BOMB is never
-/// offered at zero.
+/// in, selected on B (the empty bag took bombs off B; the owner, Dec 8: no trip to the item screen for a cheated
+/// bomb), and counts it used and cheated; a natural last bomb counts only used; either way the bag stays empty after
+/// it (no floor re-arms) and BOMB is offered on demand again. Outside such rooms the count is untouched and BOMB is
+/// never offered at zero.
 #[test]
 fn the_weapon_room_offers_its_bomb_on_demand_and_counts_it_when_placed() {
     let Some(mut nes) = open_core() else { return };
@@ -2719,7 +2850,13 @@ fn the_weapon_room_offers_its_bomb_on_demand_and_counts_it_when_placed() {
             .find(|t| env.session().mask().is_allowed(&Action::parse(t).unwrap()))
             .expect("a bomb direction");
         assert_eq!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), start == 0, "start {start}");
+        if start == 0 {
+            assert_ne!(state(&env).var(Var::SelectedItem), 1, "the game took bombs off B at an empty bag");
+        }
         let r = act(&mut env, place);
+        if start == 0 {
+            assert_eq!(r.info.menu_frames, 0, "the cheated bomb comes selected: no item screen");
+        }
         assert_eq!((env.cheats.used.bombs, env.cheats.cheated.bombs), (1, cheated), "start {start}");
         assert_eq!(r.info.cheated.bombs, cheated);
         assert_eq!(state(&env).bombs(), 0, "nothing re-armed");
@@ -3356,7 +3493,9 @@ fn aquamentus_takes_one_bomb_above_a_floor_of_3() {
 
 /// 2.0.2.0 (the owner, Nov 28: "At 0 rupees in the ghoma fight, unmask arrow firing, at 0 rupees and an arrow action,
 /// add the cheated rupee at that point"): in 6:0x1c with no rupee nothing is written; ARROW N is offered on demand
-/// while Gohma lives (the mask says `on-demand`) and the shot is one cheated rupee, the purse back at 0.
+/// while Gohma lives (the mask says `on-demand`) and the shot is one cheated rupee, the purse back at 0. Only the
+/// on-demand bomb comes selected on B (an empty purse never takes arrows off B): with B forced onto another item
+/// Link holds, the cheated ARROW still goes through the item screen.
 #[test]
 fn gohmas_arrow_comes_on_demand_at_zero_rupees() {
     let Some(nes) = open_core() else { return };
@@ -3396,7 +3535,18 @@ fn gohmas_arrow_comes_on_demand_at_zero_rupees() {
     assert_eq!(state(&env).rupees(), 0, "nothing written up front");
     assert!(env.mask_rules().contains(&(ActionKind::Arrow, "on-demand")), "{:?}", env.mask_rules());
     assert_eq!(offered(&env, ActionKind::Arrow), [Direction::N], "Gohma's facing");
+    let other = {
+        let s = state(&env);
+        [1u8, 4, 5, 6, 8, 0]
+            .into_iter()
+            .find(|&slot| zelda::submenu::holds(|addr| s.peek(addr), slot))
+            .expect("a B item besides the arrow")
+    };
+    env.session_mut().apply_ram(&[(Var::SelectedItem, other)]);
+    assert_eq!(offered(&env, ActionKind::Arrow), [Direction::N], "B on {other}: ARROW still offered");
     let mut r = env.step(Action::parse("ARROW N").unwrap()).unwrap();
+    assert!(r.info.menu_frames > 0, "B on {other}: the cheated rupee selects nothing, the item screen does");
+    assert_eq!(state(&env).var(Var::SelectedItem), 2, "the item screen put the arrow on B");
     for _ in 0..3 {
         if r.terminated || r.truncated {
             break;
@@ -3746,4 +3896,74 @@ fn no_arrow_among_8_4cs_pols_voices() {
     }
     assert!(env.mask_rules().contains(&(ActionKind::Arrow, "arrows-off")), "{:?}", env.mask_rules());
     assert_eq!((state(&env).rupees(), env.cheats.granted(CheatItem::Rupees)), (50, 0));
+}
+
+/// 2.0.4.0 (W3, the cellar stall: `~/zelda/research/cellar-stall.md` §7): in 9:0x75's tunnel cellar (the exit the
+/// objective from the entry) Link waiting under the Blue Keese is charged `penalty-aimless` only with
+/// `reward.cellar_keese`: without it the Keese make every decision uncalm and the wait is free.
+#[test]
+fn cellar_keese_leave_waiting_under_them_charged() {
+    let Some(nes) = open_core() else { return };
+    let keese = |s: &GameView| s.enemies.iter().filter(|e| e.id == enemy::BLUE_KEESE && !e.is_dying()).count();
+    let mut charged = Vec::new();
+    let mut nes = Some(nes);
+    for on in [false, true] {
+        let mut env = make_env(nes.take().unwrap(), "equipment-room", Some("9_75cave_0"), |c| {
+            c.reward.aimless_penalty = 0.006;
+            c.reward.cellar_keese = on;
+        });
+        env.reset(Some(0), None).unwrap();
+        assert!(zelda::aimless::cellar_exit(state(&env), objective(&env)), "a tunnel: the exit from the entry");
+        let mut paid = 0.0;
+        for _ in 0..40 {
+            let r = act(&mut env, "WAIT 8");
+            assert!(keese(state(&env)) > 0, "the Keese fly throughout");
+            paid += term(&r.info, "penalty-aimless").unwrap_or(0.0);
+            if r.terminated || r.truncated {
+                break;
+            }
+        }
+        charged.push(paid);
+        nes = Some(release(env));
+    }
+    assert_eq!(charged[0], 0.0, "Keese in the room: never calm");
+    assert!(charged[1] < -0.5, "waiting under the Keese charged: {charged:?}");
+}
+
+/// 2.0.4.0 (T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`), on the emulator: in 1:0x45 (eight Wallmasters) Link
+/// standing flush with the W wall at (`$20`, `$75`) brings hands out, and the critic charges those steps; half a square
+/// in at (`$28`, `$75`) no hand comes and nothing is charged.
+#[test]
+fn wallmaster_shaping_charges_the_flush_spot_on_the_emulator() {
+    let Some(nes) = open_core() else { return };
+    let mut s = session(nes);
+    let mut stand = |x: u8| {
+        load(&mut s, "d3first_1_45w_0", LoadOptions::default());
+        for _ in 0..8 {
+            s.act(Action::parse("WAIT 8").unwrap()).unwrap();
+        }
+        s.apply_ram(&[(Var::LinkX, x), (Var::LinkY, 0x75)]);
+        let (mut charged, mut emerged) = (0, 0);
+        for _ in 0..40 {
+            let change = s.act(Action::parse("WAIT 8").unwrap()).unwrap();
+            if change.state.mode() != 5 || change.state.full_location() != change.previous.full_location() {
+                break;
+            }
+            let state_of = |v: &GameView, i: u16| v.peek(zelda::tables::OBJ_STATUS.0 as u16 + i);
+            emerged += (1..0xCu16)
+                .filter(|&i| {
+                    change.state.peek(zelda::tables::OBJ_ID.0 as u16 + i) == enemy::WALLMASTER
+                        && state_of(&change.previous, i) == 0
+                        && state_of(&change.state, i) != 0
+                })
+                .count();
+            let mut rewards = StepRewards::default();
+            critique(&mut GameplayCritic::new(false, 1.0, 0.0), &change, &mut rewards);
+            charged += usize::from(rewards.iter().any(|o| o.name == "penalty-fighting-wallmaster"));
+        }
+        (charged, emerged)
+    };
+    let (charged, emerged) = stand(0x20);
+    assert!(emerged > 0 && charged > 0, "flush: {emerged} hands out, {charged} steps charged");
+    assert_eq!(stand(0x28), (0, 0), "half a square in");
 }

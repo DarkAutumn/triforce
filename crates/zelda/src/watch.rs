@@ -731,6 +731,12 @@ impl Watch {
         self.slots[slot - 1].wish = wish;
     }
 
+    /// Sets the shot beat's count (tests).
+    #[cfg(test)]
+    pub(crate) fn set_beat(&mut self, beat: Option<u8>) {
+        self.beat = beat;
+    }
+
     /// One real frame: `ram` is CPU RAM as the frame left it, or CPU RAM and PRG-RAM (`crate::tables::RAM_SIZE`: the
     /// room's tiles too, which tell a blocked monster's turn from a decision's). A lag frame (the frame counter
     /// unmoved: the NMI did not run) changes nothing.

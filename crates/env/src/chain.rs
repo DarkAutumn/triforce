@@ -33,6 +33,7 @@ use zelda::beams::BeamStats;
 use zelda::clump::ClumpStats;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
+use zelda::hands::HandStats;
 use zelda::decisions::{DecisionNote, DecisionStats};
 use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
 use zelda::game::GameView;
@@ -442,6 +443,9 @@ pub struct RoomRecord {
     pub boss_eats: u32,
     /// Grid-point skips completed and aborted during the visit (`zelda::clips`; JSON `clip_<field>`).
     pub clips: ClipStats,
+    /// Wallmaster hands by wall and side, and Link's fires against them (`zelda::hands`, 2.0.4.0; JSON
+    /// `hand_<field>`).
+    pub hands: HandStats,
     /// The decisions taken in the visit (`zelda::decisions`; JSON `decisions`, `specialist_env::decisions_json`).
     pub decisions: DecisionStats,
     /// Actions that lost health during the visit (as an evaluation's `hits`), and hits on enemies
@@ -525,6 +529,7 @@ impl RoomRecord {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
+            hands: HandStats::entering(state),
             decisions: DecisionStats::default(),
             hits: 0,
             hits_dealt: 0,
@@ -597,6 +602,9 @@ impl RoomRecord {
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
+        }
+        for (name, value) in self.hands.fields() {
+            o.insert(format!("hand_{name}"), json!(value));
         }
         for (name, value) in self.goals.fields() {
             o.insert(format!("goal_{name}"), json!(value));
@@ -1146,6 +1154,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             None => self.cheats.begin(&mut self.session, &gc),
         };
         gc.set_clips(self.clips_in(state.full_location()));
+        gc.set_keep_fairy(self.keep_fairy_in(state.full_location()));
         self.clips_allowed = self.route.clips;
         self.pending_clips = None;
         self.clips_flipped = false;
@@ -1232,11 +1241,14 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let prev_objective = self.objective.take().expect("run started");
         let route_step = self.objectives.as_ref().and_then(GameCompletion::step);
         let entered = state.full_location() != change.previous.full_location();
-        // A new room: the path search follows its family's `clips:` switch from the objective on.
-        let clips = entered.then(|| self.clips_in(state.full_location()));
+        // A new room: the path search follows its family's `clips:` switch from the objective on, the fight's targets
+        // its `reward.keep_fairy`.
+        let here = state.full_location();
+        let switches = entered.then(|| (self.clips_in(here), self.keep_fairy_in(here)));
         let gc = self.objectives.as_mut().expect("run started");
-        if let Some(clips) = clips {
+        if let Some((clips, keep_fairy)) = switches {
             gc.set_clips(clips);
+            gc.set_keep_fairy(keep_fairy);
         }
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let mut flip = self.pending_clips.take().filter(|&on| on != self.clips_allowed);
@@ -1304,6 +1316,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.clump.update(&change);
         record.wall_bomb.update(&change, wall, record.frames);
         record.clips.update(&change);
+        record.hands.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;
         record.bubble_touches += u32::from(change.bubble_touched());
@@ -1493,6 +1506,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective)
         });
         self.session.set_vetoed_doorways(doorways);
+        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
+        let fence = self.objective.as_ref().is_some_and(|o| objective::walk_fence(self.session.state(), o));
+        self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),
@@ -1521,15 +1537,24 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.builder.rupee_reserve = rupees;
     }
 
-    /// The `clips:` switch of the family `location` is tagged with in the route's game.yaml rooms (false for an
-    /// untagged room or a family that doesn't load: the acting specialist's errors are reported where it is chosen).
-    fn clips_in(&self, location: MapLocation) -> bool {
+    /// The config of the family `location` is tagged with in the route's game.yaml rooms (None for an untagged room or
+    /// a family that doesn't load: the acting specialist's errors are reported where it is chosen).
+    fn room_config(&self, location: MapLocation) -> Option<Arc<SpecialistConfig>> {
         self.session
             .game_map()
             .get(location)
             .and_then(|room| room.specialist.clone())
             .and_then(|name| self.config_for(&name).ok())
-            .is_some_and(|config| config.clips.enabled)
+    }
+
+    /// The `clips:` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn clips_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.clips.enabled)
+    }
+
+    /// The `reward.keep_fairy` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn keep_fairy_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.reward.keep_fairy)
     }
 
     /// The aimless score's view of `state` (`zelda::aimless`): the acting family's shaping says which dropped items

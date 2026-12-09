@@ -205,16 +205,16 @@ def test_a_training_may_draw_only_a_harvest_of_the_model_it_names(walked, harves
     folder, _ = harvested
     # The family's task as the generation has it (the overworld's own `harvested_from` draw taken off: the case below)
     task = load_specialist(task_yaml(f'{FAMILY}@{ROUTE}')).replace(harvested_fraction=0.0, harvested_from=None)
-    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.2.0' and check_harvested(task) == []
+    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.3.0' and check_harvested(task) == []
     drawn = task.replace(harvested_states=str(folder / FAMILY), harvested_fraction=0.25)
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
-        check_harvested(drawn)                  # the generation names 2.0.2.0
+        check_harvested(drawn)                  # the generation names 2.0.3.0
     assert len(check_harvested(drawn.replace(arrivals_from='test-model'))) >= 2
     assert len(check_harvested(drawn.replace(arrivals_from=None))) >= 2
     # A task may draw another model's harvest than its table's (`harvested_from`, the overworld's continuation on the
     # stage-1 team's arrivals): the harvest's check names that model, the table keeps `arrivals_from`'s.
     other = drawn.replace(harvested_from='test-model')
-    assert other.arrivals_from == '2.0.2.0' and len(check_harvested(other)) >= 2
+    assert other.arrivals_from == '2.0.3.0' and len(check_harvested(other)) >= 2
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
         check_harvested(drawn.replace(harvested_from='2.0.3.1'))
     # The chain's own harvest says nothing of itself: drawn as before by a task that names no model (a PPO arm's

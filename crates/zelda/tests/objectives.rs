@@ -154,6 +154,7 @@ fn exit_spans_bound_targets_and_correct_exits() {
         drops_first: false,
         bag_drops: false,
         own_bombs: 0,
+        bombs_ahead: 0,
         labels: Vec::new(),
     };
     assert!(
@@ -1207,6 +1208,36 @@ fn d4_the_ladder_shortens_0x31() {
     let without = s.apply_ram(&[(Var::StepLadder, 0)]).clone();
     let (short, long) = (distance(&with), distance(&without));
     assert!(short < long, "with the ladder {short}, without {long}");
+}
+
+/// 2.0.4.0's clock rule (`GameView::monster_beyond_walk`), on 4:0x31 without the ladder (its first visit) and the
+/// two stuck games' frozen Red Keese: Link on the floor column at ($A0, $A5), the Keese 32 pixels W across the water
+/// at ($80, $B2) (seed 1097) or by the W door at ($2A, $96) (seed 1150): both a long walk away. The same Keese on his
+/// own column, or on the floor beside him, is not.
+#[test]
+fn d4_a_keese_beyond_0x31s_water_is_a_long_walk() {
+    let Some(images) = images(&["4_31w_0"]) else { return };
+    let map = Arc::new(GameMap::builtin());
+    let with_keese = |x: u8, y: u8| {
+        let mut ram = images[0].clone();
+        clear_objects(&mut ram);
+        set(&mut ram, Var::StepLadder, 0);
+        set(&mut ram, Var::LinkX, 0xA0);
+        set(&mut ram, Var::LinkY, 0xA5);
+        ram[tables::OBJ_ID.0 + 1] = zelda::enums::enemy::RED_KEESE;
+        (ram[tables::OBJ_POS_X.0 + 1], ram[tables::OBJ_POS_Y.0 + 1], ram[tables::OBJ_SPAWN_STATE.0 + 1]) = (x, y, 0);
+        view(&map, &ram, 0)
+    };
+    for (x, y, far) in [(0x80, 0xB2, true), (0x2A, 0x96, true), (0xA0, 0x85, false), (0xB0, 0xAD, false)] {
+        let state = with_keese(x, y);
+        assert_eq!(state.active_enemies().count(), 1, "({x:02X},{y:02X})");
+        assert_eq!(state.monster_beyond_walk(), far, "Keese at ({x:02X},{y:02X})");
+        let (own, there) = (state.link.tile(), state.enemies[0].tile());
+        let from_link = state.room().step_wavefront(&[Target::Tile(own)]);
+        let walk = state.enemies[0].link_overlap_tiles().into_iter().filter_map(|t| from_link.get(t)).min();
+        let line = (there.0 - own.0).abs() + (there.1 - own.1).abs();
+        eprintln!("Keese at ({x:02X},{y:02X}): walk {walk:?}, line {line}");
+    }
 }
 
 /// Gleeok (4:0x13, two necks): his attached heads aren't objects (slots 2-6 are type 0), so the view synthesizes one

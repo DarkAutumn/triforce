@@ -741,6 +741,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // A curriculum start (`NNNN.state`) takes its track's seed state's route entry, so it gets the seed's step.
         let mut entry_name = None;
         let mut first_point = None;
+        // A start inside the room's play: a track's point past its first, or a phase start (2.0.4.0, T4: one point,
+        // e.g. the room's clear; its entry facts its `entry.state`'s, the path's first point, else its own).
+        let mut inside = false;
         if name.is_none()
             && let Some(c) = &self.curriculum
         {
@@ -748,7 +751,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             if let Some((path, tag)) = c.next(&mut self.rng) {
                 name = Some(path.to_string_lossy().into_owned());
                 entry_name = c.start_state(&tag.0).map(str::to_owned);
-                if tag.1 > 0 {
+                inside = tag.1 > 0 || c.is_phase(&tag.0);
+                if inside {
                     first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
                 }
                 self.curriculum_tag = Some(tag);
@@ -881,14 +885,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 None
             };
             let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
-            // A curriculum start past its track's first point is a moment inside the room's play (round 43, Tracks45):
-            // it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass point after the kill stays at
-            // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's
+            // A start inside the room's play (a curriculum track's point past its first, a phase start) is a moment of
+            // it (round 43, Tracks45): it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass
+            // point after the kill stays at cycle 1), and takes only the hearts draw
+            // (`start_states::track_point_values`). A seed start, or a track's
             // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
             // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
             // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door; and a
             // listed room's low-heart start over all of the hearts and bombs (2.0.3.0, `room_low_hearts`).
-            if self.curriculum_tag.as_ref().is_some_and(|tag| tag.1 > 0) {
+            if inside {
                 crate::start_states::track_point_values(&mut values);
             } else {
                 let (at, entry) = (state.full_location(), state_entry(seed_name));
@@ -1157,6 +1162,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_candle_facings(candle);
         let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
+        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
+        let fence = crate::objective::walk_fence(self.session.state(), objective);
+        self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),
@@ -1190,6 +1198,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut gc = GameCompletion::new(self.session.game_map().clone(), &self.route, self.route_step)
             .map_err(|e| EnvError::Config(crate::ConfigError(e)))?;
         gc.set_clips(self.config.clips.enabled);
+        gc.set_keep_fairy(self.config.reward.keep_fairy);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
@@ -1224,7 +1233,13 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             .reset(&LingerState::of(state, &attached.objective), || {
                 linger_wavefront(state, &attached.objective, attached.wavefront.clone())
             });
-        let at = AimlessState::of(state, &attached.objective, pulled(&self.config.reward, &attached.objective, state));
+        let reward = &self.config.reward;
+        let at = AimlessState::of_cellar(
+            state,
+            &attached.objective,
+            pulled(reward, &attached.objective, state),
+            reward.cellar_keese,
+        );
         self.aimless.reset(&at, || linger_wavefront(state, &attached.objective, None));
         self.aimless_at = Some(at);
         self.episode_aimless = AimlessSummary::default();
@@ -1391,7 +1406,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // The aimless score (round 38) follows real steps only: a simulated one is undone by `load`.
         let mut aimless = AimlessDecision::default();
         if !sim {
-            let at = AimlessState::of(&state, &curr.objective, pulled(&self.config.reward, &curr.objective, &state));
+            let reward = &self.config.reward;
+            let pull = pulled(reward, &curr.objective, &state);
+            let at = AimlessState::of_cellar(&state, &curr.objective, pull, reward.cellar_keese);
             if let Some(prev_at) = self.aimless_at.replace(at) {
                 let at = self.aimless_at.as_ref().expect("just set");
                 aimless = self.aimless.update(&prev_at, at, &AimlessStep::of(&change), false, || {

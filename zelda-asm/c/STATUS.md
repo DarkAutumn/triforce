@@ -40,14 +40,15 @@ saving, the ending and the credits (banks 0, 2 and 3) are assembly only.
   only; so are `RoomLayout_LayOutRoom` and `RoomLayout_LayOutUWFloor`, the SAVE choice of the continue menu
   (`ModeDSave_Init`: no recorded game picks it), a death in a cellar, and the power-on routines (`Save_InitSaveRam`,
   `Reset_ClearRam`). In `bank5/ow-shortcut-map-square.c` 3 of 43 changed instructions are accepted as unable to
-  change a result, over the 5% the other files keep to. In `bank5/save-ram-clear-ram.c` one changed instruction is
-  still open: clearing one page further writes zeros over RAM's mirror of the zero page, which the proof does not
-  compare.
+  change a result, over the 5% the other files keep to. `bank5/save-ram-clear-ram.c` scores 38 killed and 1
+  accepted of 39 since the proof compares writes to RAM's mirror (`$0800`-`$1FFF`) at the RAM they land on.
 - **Callees that changed after a caller was proven.** When one file's routine changes what it returns (for example
   a test that reported "no touch" now reporting "touching"), a caller in another file that was proven earlier must
-  be proven again. These are being proven again now: `bank5/mode7-scroll-init.c`, `bank5/mode7-scroll-update.c`,
-  `bank5/lay-out-doors.c`, `bank7/object-stubs-destroy-monster.c`, `bank7/object-update-table.c`
-  (`bank1/weapon-damage-death.c` is proven again).
+  be proven again. Every such caller has been proven again
+  with 0 mismatches (`rock-wall-tree-secrets`, `link-collision-harm`, `sword-bomb-arrow-collision`,
+  `weapon-damage-death`, `mode7-scroll-init`, `mode7-scroll-update`, `lay-out-doors`,
+  `object-stubs-destroy-monster`, `object-update-table`). A sweep proving every file again on the final tree is
+  next.
 - **Accepted gaps.** [accepted.tsv](accepted.tsv) lists every branch that always goes one way, every changed
   instruction that cannot change a result, every value the game never produces and every precondition, each with
   its reason. Live code that no case reaches is never accepted; the commit that proved the file lists it as open.

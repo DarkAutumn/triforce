@@ -179,6 +179,7 @@ fn objective(next_rooms: &[MapLocation]) -> Objective {
         drops_first: false,
         bag_drops: false,
         own_bombs: 0,
+        bombs_ahead: 0,
         labels: Vec::new(),
     }
 }
@@ -892,6 +893,103 @@ fn a_spoiled_bomb_nets_minus_half_and_its_swing_nothing() {
     let end = critique(&mut first, &settle(&placed, vec![killed]));
     assert_eq!(names(&end), ["penalty-unlanded-credit"]);
     assert!(approx(end.value(), -1.25));
+}
+
+/// 2.0.4.0, W1 (the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard"): a weapon bomb laid
+/// with a monster in the room and no hit predicted, whose blast ends having hurt nothing, pays `penalty-bomb-wasted`
+/// on the step its blast ends: a third of a wall's pay while Link holds no more of his own than the route still needs
+/// (with `penalty-bomb-used` −0.50, as a spoiled bomb nets). Nothing when its blast hurt a monster, when Link holds
+/// more than the route needs, with no monster in the room (the efficacy mask's case), for a predicted hit (the spoil
+/// prices that miss), the 10th damage-free kill's try, a `bomb_weapon` room's bomb, or a bomb still burning when Link
+/// leaves the room.
+#[test]
+fn a_wasted_bomb_costs_a_third_of_a_wall_while_the_route_needs_it() {
+    use env::critic::WASTED_BOMB_SCALE;
+    let wasted = -WASTED_BOMB_SCALE * REWARD_LARGE;
+    assert!(approx(wasted, -0.25));
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(3, enemy::STALFOS, 40, 60);
+    let at = |r: &Ram, state: u8| r.with(Var::BombOrFlameAnimation, state).with(Var::Bombs, 2);
+    let need = |own: i32, ahead: i32| Objective { own_bombs: own, bombs_ahead: ahead, ..objective(&[EAST]) };
+    // The BOMB step, the fuse into the blast, the blast's end (hurting slot 3 or not); the rewards of each.
+    let play = |o: &Objective, laid: Change, room: &Ram, hurt: bool| -> Vec<StepRewards> {
+        let mut end = step(&at(room, 0x13), &at(room, 0x14), "WAIT 8");
+        if hurt {
+            end.observed.blast_bombs = zelda::ledger::weapon_bit(zelda::ledger::BOMB_1);
+        }
+        let mut c = critic();
+        [laid, step(&at(room, 0x12), &at(room, 0x13), "WAIT 8"), end]
+            .iter()
+            .map(|change| critique_with(&mut c, change, o, None, 0))
+            .collect()
+    };
+    let lay = |room: &Ram| step(room, &at(room, 0x12), "BOMB N");
+    let r = play(&need(3, 5), lay(&room), &room, false);
+    assert_eq!(names(&r[0]), ["penalty-bomb-used"]);
+    assert!(r[1].is_empty(), "{:?}", names(&r[1]));
+    assert_eq!(names(&r[2]), ["penalty-bomb-wasted"]);
+    assert!(approx(value(&r[2], "penalty-bomb-wasted"), wasted));
+    assert!(approx(r[0].value() + r[2].value(), -0.5), "as a spoiled bomb nets");
+    assert!(env::rewards::is_unclamped("penalty-bomb-wasted"));
+    // Exactly as many as the route needs: the next one it misses.
+    assert_eq!(names(&play(&need(3, 3), lay(&room), &room, false)[2]), ["penalty-bomb-wasted"]);
+    let silent = |r: &[StepRewards], why: &str| {
+        assert!(r.iter().all(|s| !s.contains("penalty-bomb-wasted")), "{why}: {:?}", r.iter().map(names).collect::<Vec<_>>());
+    };
+    silent(&play(&need(3, 5), lay(&room), &room, true), "the blast hurt a monster");
+    silent(&play(&need(4, 3), lay(&room), &room, false), "more than the route needs");
+    silent(&play(&need(3, 5), lay(&room), &room, false)[..2], "still burning");
+    let empty = Ram::new().with(Var::Bombs, 3);
+    silent(&play(&need(3, 5), lay(&empty), &empty, false), "no monster: the efficacy mask's case");
+    silent(&play(&need(3, 5), predicted(lay(&room), &[(3, 1)]), &room, false), "a predicted hit: the spoil's");
+    let tenth = room.with(Var::HelpDropCount, 9);
+    silent(&play(&need(3, 5), lay(&tenth), &tenth, false), "the 10th kill's try");
+    let mut dodongo = room.room(MapLocation::new(2, 0x0e, false));
+    dodongo.enemy(3, enemy::DODONGO, 40, 60);
+    assert!(MAP.bomb_weapon(MapLocation::new(2, 0x0e, false)));
+    silent(&play(&need(3, 5), lay(&dodongo), &dodongo, false), "a bomb_weapon room");
+    // A Dodongo outside a `bomb_weapon` room (7:0x0c's three): his stun and his swallow cost no HP.
+    let mut crossing = room.clone();
+    crossing.enemy(4, enemy::DODONGO2, 160, 100);
+    silent(&play(&need(3, 5), lay(&crossing), &crossing, false), "a Dodongo in the room");
+    // Link leaves under the fuse: the next room's blast end is not this bomb's.
+    let mut c = critic();
+    let o = need(3, 5);
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let left = critique_with(&mut c, &step(&at(&room, 0x12), &at(&room.room(EAST), 0x12), "MOVE E 8"), &o, None, 0);
+    let after = critique_with(&mut c, &step(&at(&room.room(EAST), 0x13), &at(&room.room(EAST), 0x14), "WAIT 8"), &o, None, 0);
+    silent(&[left, after], "left the room");
+    // A new episode forgets the watch.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    c.clear();
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &o, None, 0)], "cleared");
+    // Link dies under the fuse: no blast, no price (the slot empties at the game over).
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let dead = at(&room, 0).with(Var::Mode, 17);
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x12), &dead, "WAIT 8"), &o, None, 0)], "Link died");
+    // The price is the one read when the bomb was laid, whatever the route needs by the blast's end.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let end = critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &need(3, 0), None, 0);
+    assert!(approx(value(&end, "penalty-bomb-wasted"), wasted));
+    // Per slot: a second bomb in `$11` while the first blasts in `$10`. The first's blast hurts (its bit), the
+    // second's ends on a step that sets only `$10`'s bit: the second is the one wasted, once.
+    let two = |a: u8, b: u8| at(&room, a).with(Var::BombOrFlameAnimation2, b);
+    let bit = |slot: u8| zelda::ledger::weapon_bit(slot);
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let second = critique_with(&mut c, &step(&at(&room, 0x13), &two(0x13, 0x12), "BOMB N"), &o, None, 0);
+    assert_eq!(names(&second), ["penalty-bomb-used"]);
+    let mut first_end = step(&two(0x13, 0x12), &two(0x14, 0x12), "WAIT 8");
+    first_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    silent(&[critique_with(&mut c, &first_end, &o, None, 0)], "the first bomb hurt");
+    silent(&[critique_with(&mut c, &step(&two(0x14, 0x12), &two(0, 0x13), "WAIT 8"), &o, None, 0)], "burning");
+    let mut second_end = step(&two(0, 0x13), &two(0, 0x14), "WAIT 8");
+    second_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    let r = critique_with(&mut c, &second_end, &o, None, 0);
+    assert_eq!((names(&r), r.get("penalty-bomb-wasted").map(|o| o.count)), (vec!["penalty-bomb-wasted"], Some(1)));
 }
 
 /// Audit79's check 1 (route-po seed 779, visit 8, 7x1c, BOMB at 77964: two of three unlanded, nothing taken back): a
@@ -2367,4 +2465,215 @@ fn a_truncation_named_a_failure_ends_as_one() {
         assert!(approx(penalty, -TERMINAL_FAILURE_PENALTY_VALUE), "{penalty}");
     }
     assert!(wait_scored(&config, None, 1).ending.is_none(), "before the budget nothing ends");
+}
+
+/// 2.0.4.0 (W7): `penalty-lost-beams` follows `GameView::holds_beams` (the NES's own test, asm:SwordShot_Make: every
+/// container full but the last, the last at least half full). `health()` already rounds a last heart at least half
+/// full up to a full one, so the two agree but where the hearts byte reads every container filled (`$23`: the low
+/// nibble past the last, a value the health view clamps to full): that holds no beams to lose.
+#[test]
+fn lost_beams_follow_holds_beams() {
+    let full = Ram::new();
+    let half = full.with(Var::PartialHearts, 0x80);
+    let below = full.with(Var::PartialHearts, 0x7F);
+    assert!(half.view().holds_beams() && !below.view().holds_beams());
+    let r = critique(&mut critic(), &step(&half, &below, "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health", "penalty-lost-beams"], "from half full: lost");
+    let r = critique(&mut critic(), &step(&below, &below.with(Var::PartialHearts, 0), "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health"], "nothing left to lose");
+    let clamped = full.with(Var::HeartsAndContainers, 0x23).with(Var::PartialHearts, 0);
+    assert!(clamped.view().is_health_full() && !clamped.view().holds_beams());
+    let hurt = clamped.with(Var::HeartsAndContainers, 0x21).with(Var::PartialHearts, 0x80);
+    let r = critique(&mut critic(), &step(&clamped, &hurt, "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health"], "full by the health view, but no beams held");
+}
+
+/// 2.0.4.0 (T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`): the Wallmaster shaping charges only the exact
+/// pixels a hand comes out at (X $20/$D0 or Y $5D/$BD, outside the corner squares) while a hand waits in the wall or
+/// one came out in the step, whatever the shared timer reads (the game resets it on the frame a hand leaves); half a
+/// square off, a corner, or every hand already out before and after cost none.
+#[test]
+fn wallmaster_shaping_by_the_exact_flush() {
+    let mut base = Ram::new();
+    base.enemy(5, enemy::WALLMASTER, 200, 100);
+    let center = base.link(0x60, 0x8D);
+    let obj = objective(&[EAST]);
+    let onto_from =
+        |from: &Ram, to: &Ram| names(&critique_with(&mut critic(), &step(from, to, "MOVE W 16"), &obj, None, 0));
+    let onto = |to: &Ram| onto_from(&center, to);
+    for (x, y) in [(0x20, 0x8D), (0xD0, 0x6D), (0x60, 0x5D), (0x30, 0xBD), (0xC0, 0x5D)] {
+        assert_eq!(onto(&base.link(x, y)), ["penalty-moved-onto-wallmaster"], "flush ({x:#x}, {y:#x})");
+    }
+    for (x, y) in [(0x28, 0x8D), (0xC8, 0x8D), (0x60, 0x65), (0x60, 0xB5), (0x20, 0x5D), (0x20, 0x65), (0x28, 0x5D)] {
+        assert!(onto(&base.link(x, y)).is_empty(), "off the line or in a corner ({x:#x}, {y:#x})");
+    }
+    let mut timer = base.link(0x20, 0x8D);
+    timer.0[0x29] = 0x30;
+    assert_eq!(onto(&timer), ["penalty-moved-onto-wallmaster"], "a hand waits: the timer only delays it");
+    let mut out = base.link(0x20, 0x8D);
+    out.0[tables::OBJ_STATUS.0 + 5] = 1;
+    out.0[0x29] = 0x60;
+    assert_eq!(onto(&out), ["penalty-moved-onto-wallmaster"], "the hand came out in the step");
+    let mut before = center.clone();
+    before.0[tables::OBJ_STATUS.0 + 5] = 1;
+    assert!(onto_from(&before, &out).is_empty(), "the only hand was out already");
+}
+
+/// 2.0.4.0 (W6): with `keep_fairy`, at a damage-free streak of 15 a kill that throws the fairy away (a type that never
+/// drops, or two kills in the step) pays no hit (and is no miss); a kill that can drop it pays as before; taking a
+/// fairy pays `reward-gained-fairy` once, as a heal (REWARD_SMALL at full health).
+#[test]
+fn keep_fairy_withholds_the_kills_that_throw_it_away() {
+    let mut room = Ram::new();
+    room.enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::STALFOS, 140, 100).enemy(6, enemy::STALFOS, 60, 100);
+    let at15 = room.with(Var::KillStreak, 15);
+    let keep = || {
+        let mut c = critic();
+        c.keep_fairy = true;
+        c
+    };
+    let paid = |c: &mut GameplayCritic, from: &Ram, kills: &[(u8, i32)]| {
+        names(&critique(c, &hits(step(from, from, "SWORD N"), kills))).contains(&"reward-hit")
+    };
+    assert!(!paid(&mut keep(), &at15, &[(3, 1)]), "a Keese as the 16th");
+    assert!(names(&critique(&mut keep(), &hits(step(&at15, &at15, "SWORD N"), &[(3, 1)]))).is_empty(), "no miss");
+    assert!(!paid(&mut keep(), &at15, &[(4, 1), (6, 1)]), "a double kill");
+    assert!(paid(&mut keep(), &at15, &[(4, 1)]), "a Stalfos can drop the fairy");
+    assert!(paid(&mut keep(), &at15, &[(3, 0)]), "a hit that doesn't kill");
+    assert!(paid(&mut keep(), &room.with(Var::KillStreak, 14), &[(3, 1)]), "not the 16th");
+    assert!(paid(&mut critic(), &at15, &[(3, 1)]), "switch off");
+    let mut pickup = step(&room, &room, "MOVE N 8");
+    pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
+    assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), REWARD_SMALL));
+    assert!(!names(&critique(&mut critic(), &pickup)).contains(&"reward-gained-fairy"), "switch off");
+    let hurt = room.with(Var::HeartsAndContainers, 0x20);
+    let mut pickup = step(&hurt, &hurt, "MOVE N 8");
+    pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
+    let heal = REWARD_SMALL + REWARD_MEDIUM * (2.0 / 3.0);
+    assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), heal));
+    pickup.items_gained = pickup.observed.items_gained.clone();
+    pickup.observed.items_gained.clear();
+    let r = critique(&mut keep(), &pickup);
+    assert!(!names(&r).contains(&"reward-gained-fairy"), "a predicted pickup pays nothing");
+}
+
+/// 2.0.4.0 (W3, the cellar stall): with `cellar_keese`, a Keese hit in a cellar whose objective is the way out pays
+/// nothing; while the item is the objective (TREASURE), outside a cellar, or with the switch off it pays as before.
+#[test]
+fn cellar_keese_pay_nothing_once_the_exit_is_the_objective() {
+    let mut cellar = Ram::new();
+    cellar.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::STALFOS, 140, 100);
+    let mut c = critic();
+    c.cellar_keese = true;
+    let exit = objective(&[EAST]);
+    let treasure = Objective { kind: ObjectiveKind::Treasure, ..objective(&[EAST]) };
+    let pay = |from: &Ram, obj: &Objective, slot: u8, critic: &mut GameplayCritic| {
+        let r = critique_with(critic, &hits(step(from, from, "SWORD N"), &[(slot, 1)]), obj, None, 0);
+        names(&r).contains(&"reward-hit")
+    };
+    assert!(!pay(&cellar, &exit, 3, &mut c), "a Keese with the exit the objective");
+    assert!(pay(&cellar, &treasure, 3, &mut c), "the item still to take");
+    assert!(pay(&cellar, &exit, 4, &mut c), "not a Keese");
+    assert!(pay(&cellar.with(Var::Mode, 5), &exit, 3, &mut c), "not a cellar");
+    assert!(pay(&cellar, &exit, 3, &mut critic()), "switch off");
+    // The aimless score's calm test: the Keese make the cellar threatened only without the switch.
+    let state = cellar.view();
+    let mut empty = Ram::new();
+    empty.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100);
+    let keese_only = empty.view();
+    let goal = Objective { pbrs_targets: [Target::Tile((4, 10))].into_iter().collect(), ..objective(&[EAST]) };
+    assert!(!zelda::aimless::AimlessState::of(&keese_only, &goal, false).quiet);
+    assert!(zelda::aimless::AimlessState::of_cellar(&keese_only, &goal, false, true).quiet);
+    assert!(!zelda::aimless::AimlessState::of_cellar(&state, &goal, false, true).quiet, "a Stalfos still threatens");
+    let item = Objective { kind: ObjectiveKind::Treasure, ..goal.clone() };
+    assert!(!zelda::aimless::AimlessState::of_cellar(&keese_only, &item, false, true).quiet, "item still to take");
+}
+
+/// 2.0.4.0 (W6, the review): `keep_fairy` reaches the bomb's and the beam's terms and the kill window. A bomb whose
+/// look-ahead kills two at streak 15 pays no `reward-bomb-hit` (its cost stands); one kill of a Stalfos pays. While the
+/// 16th kill (a Stalfos) is in its sparkle at streak 16, any kill is withheld; with a never-dropping 16th dying, or
+/// none dying, kills pay. A Keese room alone at 15 pays its kill (nothing better to make the 16th). A Keese lined up
+/// at 15 beside a Stalfos is neither charged `penalty-beam-unfired` nor paid `reward-beam-timed`; in a cellar whose
+/// exit is the objective likewise with `cellar_keese`.
+#[test]
+fn keep_fairy_reaches_bombs_beams_and_the_sparkle() {
+    let keep = || {
+        let mut c = critic();
+        c.keep_fairy = true;
+        c
+    };
+    // Bombs.
+    let mut room = Ram::new().with(Var::Bombs, 3).with(Var::KillStreak, 15);
+    room.enemy(3, enemy::STALFOS, 120, 121).enemy(4, enemy::STALFOS, 130, 121);
+    let placed = room.with(Var::BombOrFlameAnimation2, 19);
+    let r = critique(&mut keep(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert_eq!(names(&r), ["penalty-bomb-used"], "a double kill at 15");
+    let r = critique(&mut keep(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]));
+    assert!(r.contains("reward-bomb-hit"), "one Stalfos can drop the fairy");
+    let r = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert!(r.contains("reward-bomb-hit"), "switch off");
+    // The sparkle: slot 4's metastate $10 (dying) at streak 16.
+    let paid = |from: &Ram| {
+        let r = critique(&mut keep(), &hits(step(from, from, "SWORD N"), &[(3, 1)]));
+        names(&r).contains(&"reward-hit")
+    };
+    let mut sparkle = Ram::new().with(Var::KillStreak, 16);
+    sparkle.enemy(3, enemy::STALFOS, 100, 100).enemy(4, enemy::STALFOS, 140, 100);
+    sparkle.0[0x405 + 4] = 0x10;
+    assert!(sparkle.view().enemy_by_index(4).is_some_and(|e| e.is_dying()));
+    assert!(!paid(&sparkle), "a 17th kill before the 16th's drop is decided");
+    let mut keese_dying = sparkle.clone();
+    keese_dying.0[tables::OBJ_ID.0 + 4] = enemy::BLUE_KEESE;
+    assert!(paid(&keese_dying), "the 16th never drops: no fairy to keep");
+    let mut settled = sparkle.clone();
+    settled.0[0x405 + 4] = 0;
+    assert!(paid(&settled), "no drop pending");
+    // A Keese room alone at 15.
+    let mut keese = Ram::new().with(Var::KillStreak, 15);
+    keese.enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::BLUE_KEESE, 140, 100);
+    assert!(paid(&keese), "nothing better to make the 16th");
+    // Beams lined up on a spared Keese.
+    let mut north = Ram::new().with(Var::KillStreak, 15);
+    north.enemy(3, enemy::BLUE_KEESE, 120, 96).enemy(4, enemy::STALFOS, 40, 180);
+    assert_eq!(zelda::beams::lined_up(&north.view()), [zelda::Direction::N]);
+    let walk = step(&north, &north.link(124, 141), "MOVE E 4");
+    assert!(!critique(&mut keep(), &walk).contains("penalty-beam-unfired"), "spared at 15");
+    assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
+    let shot = step(&north, &north.with(Var::BeamAnimation, 16), "BEAMS N");
+    assert!(!critique(&mut keep(), &shot).contains("reward-beam-timed"));
+    let cellar = north.with(Var::KillStreak, 0).with(Var::Mode, 9);
+    let mut c = critic();
+    c.cellar_keese = true;
+    let walk = step(&cellar, &cellar.link(124, 141), "MOVE E 4");
+    assert!(!critique(&mut c, &walk).contains("penalty-beam-unfired"), "a cellar Keese once the exit is the goal");
+    assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
+}
+
+/// 2.0.4.0 (W3, the review): `cellar_keese` reads the objective the step began with: the step that takes the item
+/// (TREASURE before, the exit after) still pays its Keese hit; the next one (the exit before) does not.
+#[test]
+fn cellar_keese_read_the_objective_the_step_began_with() {
+    let mut cellar = Ram::new();
+    cellar.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100);
+    let exit = objective(&[EAST]);
+    let treasure = Objective { kind: ObjectiveKind::Treasure, ..objective(&[EAST]) };
+    let change = hits(step(&cellar, &cellar, "SWORD N"), &[(3, 1)]);
+    let pay = |prev_objective: &Objective| {
+        let mut critic = critic();
+        critic.cellar_keese = true;
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective,
+            objective: &exit,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let mut rewards = StepRewards::default();
+        critic.critique(&c, &mut rewards);
+        names(&rewards).contains(&"reward-hit")
+    };
+    assert!(pay(&treasure), "the item taken in this step");
+    assert!(!pay(&exit), "the exit already the objective");
 }

@@ -183,7 +183,8 @@ def test_a_teacher_overrides_a_key_and_a_file_without_the_block_behaves_as_befor
 def test_the_generations_hitnet_builds_at_768_and_runs_a_forward_pass():
     network = recipe.create_network(GENERATION['arch'], GENERATION['arch_config'])
     # Schema 11: the wizzrobe group 2,048, `target_belief` 128. Schema 12: `ringleader` gone, `room_state` 2 wider.
-    assert network.parameter_count() == 4_972_420
+    # Schema 13: `room_state` 1 wider (`wallmaster_flush`), 1,792.
+    assert network.parameter_count() == 4_974_212
     obs = {key: (torch.randint(0, spec['vocab'], (2, *spec['shape'])) if spec['vocab']
                  else torch.rand(2, *spec['shape'])) for key, spec in native_spec().items() if key != 'action_mask'}
     heads, _ = network.heads(obs)

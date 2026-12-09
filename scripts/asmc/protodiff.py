@@ -13,7 +13,7 @@ catches the rest, and those callers were edited by hand. For each changed routin
 HEAD that calls it from another file than the one defining it is listed (all callers when it is external), and
 the files to prove again (`prove.py --only FILE`), the silent changes' callers first. At a merge: BASE the merge
 base, HEAD the merged result. --per-file: each C file of HEAD is checked against the zelda.h of the last commit
-that changed it (where it was proven). Exit status 1 when a caller is listed.
+that changed its code, comments aside (where it was proven). Exit status 1 when a caller is listed.
 """
 
 import argparse
@@ -118,19 +118,31 @@ def stale_callers(diff, files):
     return {n: [(c, f) for c, f in callers.get(n, []) if f != defs.get(n)] for n in diff}
 
 
+def last_code_change(head, path):
+    """The last commit that changed the file's code (its text without comments: zelda-asm's restructure rewrote
+    every file's `asm:` header, a proof's commit is the one before)."""
+    code = lambda rev: prove.blank_comments(tree_file(rev, path))
+    revs = git("log", "--format=%H", head or "HEAD", "--", path).split()
+    for rev in revs:
+        if code(rev) != code(f"{rev}^"):
+            return rev
+    return revs[-1]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("base", nargs="?", help="the tree the callers were proven against (a revision)")
     ap.add_argument("head", nargs="?", help="the tree to check (a revision; default the work tree)")
     ap.add_argument("--per-file", action="store_true",
-                    help="no BASE: each C file of HEAD against the zelda.h of the last commit that changed it")
+                    help="no BASE: each C file of HEAD against the zelda.h of the last commit that changed its "
+                         "code (comments aside)")
     args = ap.parse_args(argv)
     head = args.base if args.per_file else args.head
     if (args.per_file and args.head) or not (args.per_file or args.base):
         ap.error("give BASE [HEAD] or --per-file [HEAD]")
     files = c_files(head)
     if args.per_file:
-        bases = {f: git("log", "-1", "--format=%H", head or "HEAD", "--", f).strip() for f in files}
+        bases = {f: last_code_change(head, f) for f in files}
     else:
         bases = dict.fromkeys(files, args.base)
     entries = collections.defaultdict(list)     # (routine, old, new): [(caller, file)]

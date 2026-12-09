@@ -307,6 +307,13 @@ fn dies_as(kind: u8) -> u8 {
     if kind == ARMOS { DEAD_DUMMY } else { kind }
 }
 
+/// A monster of `kind` never drops anything, whatever its slot (asm:Drop_NoDropTypes, an Armos as the dead dummy): a
+/// Keese, a Gel, a Like-Like, an Armos. As the 16th kill of a streak it throws the fairy away (2.0.4.0, W6: the env's
+/// `reward.keep_fairy`).
+pub fn no_drop_type(kind: u8) -> bool {
+    group_of(dies_as(kind)) == DropGroup::NoDrop
+}
+
 /// The type in `slot` and whether it is in its death sparkle.
 fn object(ram: &[u8; 0x800], slot: usize) -> (u8, bool) {
     let kind = ram[ram::OBJ_TYPE + slot];

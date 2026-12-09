@@ -358,7 +358,9 @@ impl fmt::Display for ActionMask {
 /// While Link's shove (knockback) runs, one MOVE alone besides the attacks: the shove's way, ended by the shove
 /// ([`shove_duration`], `Executor::run_shove`), and no WAIT. Otherwise WAIT toward Link's facing always, and toward
 /// another direction where [`wait_turns`]. While a Wallmaster is still to come, the clock fence ([`fence_clocks`]).
-/// A family's `items:` switches mask them further (`env::config::ItemsConfig`), and a route narrows ARROW and MOVE
+/// BEAMS facing W or E where the game would delete the shot at once is SWORD that way (2.0.4.0, W7:
+/// [`crate::beams::shot_dropped`]). A family's `items:` switches mask them further (`env::config::ItemsConfig`, with
+/// the efficacy mask, `crate::efficacy`), and a route narrows ARROW and MOVE
 /// (`crate::Session::set_arrow_facings`, `crate::Session::set_vetoed_doorways`).
 pub fn compute_action_mask(state: &GameView) -> ActionMask {
     compute_action_mask_on_demand(state, crate::cheats::OnDemand::NONE)
@@ -428,7 +430,9 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
             ActionKind::Sword | ActionKind::Beams | ActionKind::Boomerang | ActionKind::Arrow
         );
         if kind == ActionKind::Bomb {
-            if !(has_enemies || has_bomb_walls) {
+            // The big Digdogger takes a bomb from Link's entry, spawning too (2.0.4.0, `crate::efficacy`).
+            let digdogger = state.enemies.iter().any(|e| e.is_big_digdogger() && !e.is_dying());
+            if !(has_enemies || has_bomb_walls || digdogger) {
                 continue;
             }
         } else if !has_enemies && !(has_items && pickup) {
@@ -436,6 +440,14 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
         }
         for d in state.attack_directions(kind) {
             mask.allow(kind, Some(d));
+        }
+    }
+    // W7 (2.0.4.0): facing W or E where the game deletes the shot at once (`crate::beams::shot_dropped`: a dungeon's W
+    // column facing W), the swing is a plain stab with the beam's sound: SWORD that way, not BEAMS.
+    for d in [Direction::W, Direction::E] {
+        if mask.directions(ActionKind::Beams).contains(&d) && crate::beams::shot_dropped(state, d) {
+            mask.disallow(ActionKind::Beams, d);
+            mask.allow(ActionKind::Sword, Some(d));
         }
     }
     for kind in [ActionKind::Food, ActionKind::Candle] {
@@ -457,18 +469,19 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
             mask.allow(ActionKind::Move, Some(d));
         }
     }
-    fence_clocks(&mut mask, state);
+    fence_clocks(&mut mask, state, &state.fenced_clocks());
     mask
 }
 
 /// 2.0.3.0's clock fence (the owner, Dec 4, on 7:0x0d: "Fence it"; [`crate::game::CLOCK_FENCE`]): while a Wallmaster
-/// is still to come, no MOVE whose walk takes Link into the fence of a lying clock (or deeper into one he stands in:
-/// [`crate::game::fence_blocks`], the way [`crate::game::walk_way`] says his next frame goes) and no SWORD or BEAMS
-/// whose swing would take it ([`crate::game::swing_takes`], from where he stands or, when the strike turns him first,
-/// from a step or two that way: a turn's press can move him) are offered; the executor ends a MOVE at the fence
-/// (`crate::executor`). A shove's MOVE stays: the shove carries him whatever is pressed.
-fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
-    let clocks = state.fenced_clocks();
+/// is still to come (`clocks`: [`GameView::fenced_clocks`]; 2.0.4.0, also every lying clock while taking one could
+/// strand the fight, `crate::Session::set_walk_fence`), no MOVE whose walk takes Link into the fence of a
+/// lying clock (or deeper into one he stands in: [`crate::game::fence_blocks`], the way [`crate::game::walk_way`]
+/// says his next frame goes) and no SWORD or BEAMS whose swing would take it ([`crate::game::swing_takes`], from where
+/// he stands or, when the strike turns him first, from a step or two that way: a turn's press can move him) are
+/// offered; the executor ends a MOVE at the fence (`crate::executor`). A shove's MOVE stays: the shove carries him
+/// whatever is pressed.
+pub fn fence_clocks(mask: &mut ActionMask, state: &GameView, clocks: &[(i32, i32)]) {
     if clocks.is_empty() {
         return;
     }
@@ -476,7 +489,7 @@ fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
     let link = (state.link.position.x, state.link.position.y);
     if shove_move(state).is_none() {
         for d in CARDINALS {
-            if crate::game::fence_blocks(&clocks, link, crate::game::walk_way(ram, d)) {
+            if crate::game::fence_blocks(clocks, link, crate::game::walk_way(ram, d)) {
                 mask.disallow(ActionKind::Move, d);
             }
         }
@@ -515,7 +528,9 @@ fn fence_clocks(mask: &mut ActionMask, state: &GameView) {
 }
 
 /// The inventory holds `kind` (`available`, [`GameView::available_actions`]), the game would start it now and, for a B
-/// item not selected, the sub-screen opens (`menu_opens`, [`crate::submenu::can_open`]).
+/// item not selected, the sub-screen opens (`menu_opens`, [`crate::submenu::can_open`]). An on-demand BOMB is held to
+/// that too, deliberately conservative: `Session::act` writes bombs onto B with the bomb, so it never opens the
+/// sub-screen, but where the sub-screen can't open (a flute tune, a brightening room, the pause) it isn't offered.
 fn usable(state: &GameView, available: &[bool; NUM_KINDS], kind: ActionKind, menu_opens: bool) -> bool {
     available[kind.index()]
         && state.weapon_ready(kind)

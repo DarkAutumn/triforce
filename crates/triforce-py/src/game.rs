@@ -290,6 +290,33 @@ impl PyGameState {
     fn room_kills(&self) -> i32 {
         self.view.room_kills()
     }
+    /// The room's facts a phase start reads (`scripts/phase_starts.py`; `zelda::room_state`): `all_dead` (no living
+    /// monster left to kill or to spawn: the Bubbles and the guard fires never count; one dying counts as dead),
+    /// `enemies_remaining`, `enemies_dying` (monsters in their death sparkle, ObjMetastate `$10-$13`),
+    /// `has_push_block`, `push_block_done`, `has_item`, `item_taken`, `item_id` and `doors` (side -> `open`, `key`,
+    /// `bomb`, `shutter` or `none`; empty outside a dungeon room).
+    #[getter]
+    fn room<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let rs = zelda::room_state::decode_room_state(self.view.ram());
+        let d = PyDict::new(py);
+        d.set_item("all_dead", rs.all_dead())?;
+        d.set_item("enemies_remaining", rs.enemies_remaining)?;
+        d.set_item("enemies_dying", rs.enemies_dying)?;
+        d.set_item("has_push_block", rs.has_push_block)?;
+        d.set_item(
+            "push_block_done",
+            rs.push_block_state == zelda::room_state::PushBlockState::Done,
+        )?;
+        d.set_item("has_item", rs.has_item)?;
+        d.set_item("item_taken", rs.item_taken)?;
+        d.set_item("item_id", rs.item_id)?;
+        let doors = PyDict::new(py);
+        for (side, door) in &rs.doors {
+            doors.set_item(side.name(), door.kind())?;
+        }
+        d.set_item("doors", doors)?;
+        Ok(d)
+    }
     /// The B item slots Link holds (0 boomerang, 1 bombs, 2 arrow with the bow, 4 candle, 5 recorder, 6 food, 7
     /// potion, 8 wand), as the item screen counts them (`zelda::submenu::holds`); `SelectedItemSlot` ($656) takes
     /// one of these.
@@ -731,6 +758,7 @@ pub fn observe<'py>(py: Python<'py>, state: &PyGameState, rupee_reserve: u8) -> 
         bag_drops: false,
         // No cheat ledger here: the bag is Link's own.
         own_bombs: state.view.bombs(),
+        bombs_ahead: 0,
         labels: Vec::new(),
     };
     let obs = builder.reset(&state.view, &objective, None, &zelda::actions::ActionMask::default());
@@ -845,7 +873,8 @@ pub fn threat_blocks<'py>(
 /// `zelda::threat::lane` of every object slot 1-12 of `N` RAM images `[N, 10240]` (CPU RAM and PRG-RAM, as
 /// `ReplayPlayer.ram` gives them), the tile grid decoded from the same image: `[N, 12, 5]` float32 per slot `ready`,
 /// `wait` (frames), `inside`, `arrival` (frames, -1 outside the lane), `leave` (frames, inf where walls keep Link in
-/// the lane); all 0 (arrival -1) for a slot that is not a shooter. For `scripts/experiments/r40_lane_check.py`.
+/// the lane); all 0 (arrival -1) for a slot that is neither a shooter nor (schema 13) a blue Wizzrobe, whose lane is
+/// read with no watched beat (wait 0). For `scripts/experiments/r40_lane_check.py`.
 #[pyfunction]
 pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     use numpy::PyUntypedArrayMethods;
@@ -1162,6 +1191,54 @@ pub fn exposed_probe<'py>(
         ]);
     }
     Ok(PyArray::from_vec(py, out).reshape([n, 4])?.into_any())
+}
+
+/// 2.0.4.0's game-side masks of `N` decisions of `route` (RAM rows as [`exposed_probe`]'s, each decision's `kinds`
+/// and `directions` names), judged with the route's map (`GameMap::route_map`: its rooms' `requires_bombs`): `[N]`
+/// bool, the action would still be offered by them: BOMB by the efficacy mask's `zelda::efficacy::bomb_offered` (no
+/// bomb on demand), BOOMERANG by `zelda::efficacy::boomerang_useful`, BEAMS where the game makes the shot
+/// (`zelda::beams::shot_dropped`, W7); every other kind true. For `scripts/experiments/r44_efficacy.py` (the
+/// measurement on 2.0.3.0's replays).
+#[pyfunction]
+#[pyo3(signature = (ram, kinds, directions, route="d3first"))]
+pub fn efficacy_probe<'py>(
+    py: Python<'py>,
+    ram: &Bound<'py, PyAny>,
+    kinds: Vec<String>,
+    directions: Vec<String>,
+    route: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    use std::sync::{Arc, LazyLock};
+    use zelda::tables::RAM_SIZE;
+    use zelda::{ActionKind, Direction, efficacy};
+    static MAP: LazyLock<Arc<zelda::GameMap>> = LazyLock::new(|| Arc::new(zelda::GameMap::builtin()));
+    let map = MAP.route_map(route);
+    let (ram, n, width) = ram_rows(py, ram)?;
+    if width < RAM_SIZE || kinds.len() != n || directions.len() != n {
+        return Err(PyValueError::new_err(format!(
+            "want ram [N, >= {RAM_SIZE}] and N kinds and directions; got width {width}, N {n}, {} kinds, {} \
+             directions",
+            kinds.len(),
+            directions.len()
+        )));
+    }
+    let ram = ram.as_slice()?;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let kind = ActionKind::from_name(&kinds[i])
+            .ok_or_else(|| PyValueError::new_err(format!("unknown action kind {:?}", kinds[i])))?;
+        let direction = Direction::from_name(&directions[i])
+            .ok_or_else(|| PyValueError::new_err(format!("unknown direction {:?}", directions[i])))?;
+        let image: &[u8; RAM_SIZE] = ram[i * width..i * width + RAM_SIZE].try_into().unwrap();
+        let view = zelda::game::GameView::new(image, 0, false, map.clone());
+        out.push(match kind {
+            ActionKind::Bomb => efficacy::bomb_offered(&map, &view, false),
+            ActionKind::Boomerang => efficacy::boomerang_useful(&view),
+            ActionKind::Beams => !zelda::beams::shot_dropped(&view, direction),
+            _ => true,
+        });
+    }
+    Ok(PyArray::from_vec(py, out).into_any())
 }
 
 /// The name a power-on start registers for `name`: upper-cased.  ValueError if it can't be registered (1 to 8

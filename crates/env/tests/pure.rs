@@ -251,6 +251,7 @@ fn critique(critic: &mut GameplayCritic, change: &Change, map: &GameMap) -> Step
         drops_first: false,
         bag_drops: false,
         own_bombs: 0,
+        bombs_ahead: 0,
         labels: Vec::new(),
     };
     let c = Critique {
@@ -424,7 +425,8 @@ fn failed_window_restarts_the_stage_and_stale_episodes_do_not_count() {
             point: 15,
             attempts: 0,
             successes: 0,
-            stages_passed: 0
+            stages_passed: 0,
+            ..Default::default()
         }
     );
     curriculum.record(&tag(19), true).unwrap();
@@ -584,6 +586,7 @@ fn measured_ending_credits_threshold_action_before_check() {
         drops_first: false,
         bag_drops: false,
         own_bombs: 0,
+        bombs_ahead: 0,
         labels: Vec::new(),
     };
     // Python's pbrs_wavefront {t: t}: a tile's distance is its column.

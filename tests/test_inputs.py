@@ -27,6 +27,8 @@ from .conftest import REPO_STATES_DIR, require_rom
 from .networks import scripted
 
 ROOT = Path(__file__).resolve().parents[1]
+# The previous model the d3first generation's arrivals come from (`arrivals_from` of its `_generation.yaml`).
+GENERATION_MODEL = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'zol.yaml')).arrivals_from
 
 
 @pytest.fixture
@@ -61,15 +63,15 @@ def test_harvested_states_a_task_draws_must_be_there(zol, tmp_path):
         check_harvested(zol.replace(harvested_states=str(other)), REPO_STATES_DIR)
     own = _harvested(tmp_path / 'own', ['d3first_3_7cs_h1_0'])
     # A folder without a manifest (a chain's own --harvest) is drawn only by a task that names no model (a PPO arm's
-    # overlay: `arrivals_from: null`); the generation's tasks name 2.0.2.0 and draw only its harvest (2.0.3.0).
-    with pytest.raises(MissingInput, match="no harvest.json.*names '2.0.2.0'"):
+    # overlay: `arrivals_from: null`); the generation's tasks name GENERATION_MODEL and draw only its harvest.
+    with pytest.raises(MissingInput, match=f"no harvest.json.*names {re.escape(repr(GENERATION_MODEL))}"):
         check_harvested(zol.replace(harvested_states=str(own)), REPO_STATES_DIR)
     unnamed = zol.replace(harvested_states=str(own), arrivals_from=None)
     assert len(check_harvested(unnamed, REPO_STATES_DIR)) == 1
     assert check_harvested(zol.replace(harvested_fraction=0.0, harvested_states=str(tmp_path / 'none'))) == []
 
 
-def _table(path: Path, counts: dict, model='2.0.2.0', steps=None, unfitted=None) -> Path:
+def _table(path: Path, counts: dict, model=GENERATION_MODEL, steps=None, unfitted=None) -> Path:
     """A fitted table of format 2 (``python -m triforce.chain_hp --model``) with ``counts`` arrivals at its doors."""
     provenance = {'model': model, 'route': 'd3first',
                   'identity': {'route_steps_sha256': steps or arrivals.route_identity('d3first')},
@@ -94,11 +96,11 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
     path = tmp_path / 'chain_hp.d3first.json'
     monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
-    # A table of the old format (Teach61's, hearts by room): no table of 2.0.2.0's arrivals.
+    # A table of the old format (Teach61's, hearts by room): no table of GENERATION_MODEL's arrivals.
     path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
     with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.5 of its seed resets.*"
                                            r"old format.*"
-                                           r"python -m triforce\.chain_hp --model 2\.0\.2\.0.*"
+                                           rf"python -m triforce\.chain_hp --model {re.escape(GENERATION_MODEL)}.*"
                                            r"chain_hp: 0, chain_bombs: 0"):
         check_arrival_table(task, REPO_STATES_DIR)
     with pytest.raises(MissingInput, match='old format'):
@@ -162,6 +164,62 @@ def test_every_seed_state_has_a_track_or_is_declared_untracked(zol, tmp_path):
     assert check_curriculum(every, tmp_path / 'nothing', REPO_STATES_DIR) == {}
 
 
+def _phase(directory: Path, start: str, k: int = 0) -> Path:
+    track = directory / f'{start}~phase-clear{k}'
+    track.mkdir(parents=True)
+    (track / 'trajectory.json').write_text(json.dumps({'start_state': start, 'success': True, 'phase': 'clear',
+                                                       'steps': 1, 'actions': []}))
+    (track / '0000.state').write_bytes(b'')
+    return track
+
+
+def test_phase_tracks_are_no_tracks_and_are_drawn_only_when_on(zol, tmp_path):
+    """2.0.4.0 (T4): a phase track (trajectory.json `phase`) never stands for a seed's backward track; with
+    `curriculum.phase_starts` on, a seed's phase track is drawn whatever `untracked` says, and a task with none is
+    refused (as the native `Curriculum::of_seeds`)."""
+    seeds = sorted(Path(p).stem for p in zol.resolve_start_states(str(REPO_STATES_DIR)))
+    folder = _tracks(tmp_path / 'tracks', seeds[:-1])
+    clear = _phase(folder, seeds[-1]).name
+    _phase(folder, 'd3first_9_27w_0')                                    # no seed of zol's
+    assert seeds[-1] not in track_starts(folder).values()
+    assert inputs.phase_tracks(folder) == {clear: seeds[-1], 'd3first_9_27w_0~phase-clear0': 'd3first_9_27w_0'}
+    glob = seeds[-1][:-1] + '[0-9]'
+    curriculum = {'enabled': True, 'untracked': [glob]}
+    off = zol.replace(curriculum=curriculum)
+    assert inputs.phase_share(off) == 0.0 and inputs.seed_phase_tracks(off, folder, REPO_STATES_DIR) == {}
+    assert clear not in check_curriculum(off, folder, REPO_STATES_DIR)
+    on = zol.replace(curriculum={**curriculum, 'phase_starts': 0.2})
+    assert inputs.seed_phase_tracks(on, folder, REPO_STATES_DIR) == {clear: seeds[-1]}
+    assert check_curriculum(on, folder, REPO_STATES_DIR)[clear] == seeds[-1]
+    # The undeclared seed is still refused: a phase track is no backward track.
+    with pytest.raises(MissingInput, match='1 of'):
+        check_curriculum(zol.replace(curriculum={'enabled': True, 'phase_starts': 0.2}), folder, REPO_STATES_DIR)
+    shutil.rmtree(folder / clear)
+    with pytest.raises(MissingInput, match='phase_starts is 0.2'):
+        check_curriculum(on, folder, REPO_STATES_DIR)
+    # A kind the native loader does not take (it would fail every load of the folder) is refused here too.
+    track = _phase(folder, seeds[0])
+    meta = json.loads((track / 'trajectory.json').read_text())
+    (track / 'trajectory.json').write_text(json.dumps({**meta, 'phase': 'Clear'}))
+    with pytest.raises(MissingInput, match="phase 'Clear' is no phase kind"):
+        inputs.phase_tracks(folder)
+
+
+def test_curriculum_spec_carries_the_t4_switches(zol, tmp_path):
+    """2.0.4.0 (T4): the task's `curriculum.stuck` and `phase_starts` reach the native spec; off by default."""
+    tracks = _tracks(tmp_path / 'tracks', ['d3first_3_7cs_0'])
+    args = Namespace(no_curriculum=False, curriculum=str(tracks), curriculum_fraction=None, curriculum_threshold=None,
+                     curriculum_unrecorded=None)
+    out = tmp_path / 'run'
+    out.mkdir()
+    spec, _ = train.curriculum_spec(args, zol, out)
+    assert (spec.stuck, spec.phase_fraction) == (None, 0.0)
+    on = zol.replace(curriculum={**zol.to_dict()['curriculum'], 'stuck': {'episodes': 300, 'success': 0.05},
+                                 'phase_starts': 0.2})
+    spec, _ = train.curriculum_spec(args, on, out)
+    assert (spec.stuck, spec.phase_fraction) == ((300, 0.05), 0.2)
+
+
 def test_track_points_inside_the_room_without_a_watch_are_reported_not_refused(zol, game, tmp_path):
     """2.0.3.0 (FableObs70; the owner's question): a curriculum point past ``0000`` saved without the watch (every
     track explored before ``TFZSTATE`` 7) starts unwatched; the preflight names them per track and refuses nothing."""
@@ -195,12 +253,12 @@ def _draws_a_named_models_table(config) -> bool:
 
 def test_the_shipped_tasks_declare_every_input_they_draw():
     """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40); until
-    the refit from 2.0.2.0's whole games is committed (`triforce/chain_hp.d3first.json` of format 2, fitted from
-    2.0.2.0), every task drawing that table is refused instead: all of the d3first generation's tasks (its
-    `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names 2.0.2.0) and the experiments extending them."""
+    the refit from GENERATION_MODEL's whole games is committed (`triforce/chain_hp.d3first.json` of format 2, fitted
+    from it), every task drawing that table is refused instead: all of the d3first generation's tasks (its
+    `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names the model) and the experiments extending them."""
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
-    refit = 'doors' in table and (table.get('provenance') or {}).get('model') == '2.0.2.0'
+    refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
     refused = []
     for path in task_files():
         config = load_specialist(str(path))
@@ -352,7 +410,16 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
         assert config.name == family
         assert config.obs.threat and config.obs.chase and 'shooter' not in config.to_dict()['obs'], family
-        assert config.reward.aimless_penalty == 0.002 and config.reward.chase_penalty == 0, family
+        # 2.0.4.0: the cellars charge 0.006 (cellar-stall.md §7) and their Keese pay nothing once the exit is the
+        # objective; every generation task keeps the 16th-kill fairy (W6).
+        aimless = 0.006 if family == 'equipment-room' else 0.002
+        assert config.reward.aimless_penalty == aimless and config.reward.chase_penalty == 0, family
+        assert config.to_dict()['reward'].get('keep_fairy') is True, family
+        assert bool(config.to_dict()['reward'].get('cellar_keese')) == (family == 'equipment-room'), family
+        if family == 'equipment-room':      # a stall is a failure (cellar-stall.md §7)
+            task = config.to_dict()
+            assert task['no_damage_steps'] == 150, task.get('no_damage_steps')
+            assert task['endings'] == {'no-damage': 'hard-failure', 'max-steps': 'hard-failure'}, task['endings']
         assert config.to_dict()['reward'].get('exposed_attack_penalty', 0) == (0.1 if family in exposed else 0), family
         assert config.warm_start is None, family
         assert list(config.state_routes) == ['d3first'], family
@@ -725,7 +792,8 @@ def test_a_training_draws_only_the_tracks_of_its_seeds(tmp_path, monkeypatch):
     refuse (before, `check_pending_tracks` refused the folder, the native curriculum drawing every track of it). A
     folder of no seed's track is refused as one of no track."""
     require_rom()
-    # `arrivals_from: null`: the generation's draw from 2.0.2.0's table is refused until its refit (check_arrival_table)
+    # `arrivals_from: null`: the generation's draw from a named model's table is refused until its refit
+    # (check_arrival_table)
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml')).replace(arrivals_from=None)
     seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
     folder = _tracks(tmp_path / 'tracks', [*seeds, '9_27w_0', 'd3first_9_27w_0', 'd3first_0_38w_v2_0'])

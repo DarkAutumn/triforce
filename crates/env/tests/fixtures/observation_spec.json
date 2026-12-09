@@ -90,7 +90,8 @@
   "wallmaster_cooldown",
   "wallmaster_lure",
   "shot_beat_known",
-  "shot_beat_time"
+  "shot_beat_time",
+  "wallmaster_flush"
  ],
  "LINK_FEATURES": [
   "x",
@@ -484,7 +485,7 @@
   },
   "room_state": {
    "shape": [
-    91
+    92
    ],
    "dtype": "float32",
    "low": 0.0,

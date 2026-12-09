@@ -18,7 +18,9 @@
  * One line per case: `case N TARGET TIER STATE FRAME ok PATH` or `... FAIL PATH message`, PATH a hash of the
  * external calls and hardware accesses made, or `... skip 0 outside the domain[: why]` for a swept or forced
  * case whose inputs no game reaches (the domain, or a call made with another bank mapped than its routine's).
- * With --first-fail, stops at the first failing case.
+ * With --first-fail, stops at the first failing case. With --agreed FILE (one byte per case, 1 for a case the
+ * clean C agreed on; prove.py's mutants), runs only those cases, and one the C takes outside the domain (a callee
+ * entered outside its domain or bank, a return into another bank) fails: its entry is the clean run's.
  */
 #include <setjmp.h>
 #include <stdarg.h>
@@ -71,15 +73,18 @@ static void map_mem(int bank)
     memcpy(MEM + 0x8000, prg + mem_bank * 0x4000, 0x4000);
 }
 
+static u8 mirrors[0x1800];    /* $0800-$1FFF as map_bank last laid them out */
+
 /* After the game's own changes (case start, an untranslated call, an absorbed stretch): the ROM bank it left
- * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (the C reads but never writes
- * them; code that walks past $07FF, as a transfer through a bad pointer does, reads the mirror). */
+ * at $8000-$BFFF, and RAM's mirrors at $0800-$1FFF as the console shows them (code that walks past $07FF, as a
+ * transfer through a bad pointer does, reads the mirror; what the C writes there is folded back by compare). */
 static void map_bank(int bank)
 {
     map_mem(bank);
     memcpy(emu + 0x8000, prg + (bank & 7) * 0x4000, 0x4000);
     for (int m = 0x0800; m < 0x2000; m += 0x0800)
         memcpy(MEM + m, MEM, 0x0800);
+    memcpy(mirrors, MEM + 0x0800, sizeof mirrors);
 }
 
 /* A translated routine of a switchable bank runs with its bank in MEM (the asm switches to it before the call,
@@ -130,6 +135,11 @@ static void apply(u8 *mem, const Event *e)
 
 static void compare(const char *when)
 {
+    /* A C write to $0800-$1FFF lands on $0000-$07FF, as on the console (save-ram-clear-ram.c's mutant
+     * ClearLastPage $07 -> $08 clears $0800-$08FE, which is $0000-$00FE). */
+    for (int m = 0x0800; m < 0x2000; m++)
+        if (MEM[m] != mirrors[m - 0x0800])
+            MEM[m & 0x07FF] = MEM[m];
     for (int a = 0; a < 0x8000; a++) {
         if (a >= 0x0800 && a < 0x6000) { a = 0x5FFF; continue; }
         if (a >= 0x0100 + stack_lo && a < 0x0200) continue;
@@ -324,7 +334,8 @@ static void cover_set(int target, int kind, int bank, u16 pc)
 int main(int argc, char **argv)
 {
     if (argc < 3) {
-        fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE] [--cases N,N,...]\n");
+        fprintf(stderr, "usage: harness CASES PRG [--first-fail] [--cover FILE] [--cases N,N,...] "
+                        "[--agreed FILE]\n");
         return 2;
     }
     int first_fail = 0;
@@ -332,9 +343,12 @@ int main(int argc, char **argv)
     /* --cases: run only these cases (the others are read and passed over), in file order. */
     static char only[1 << 20];
     int only_set = 0;
+    const u8 *agreed = NULL;
+    long nagreed = 0;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "--first-fail")) first_fail = 1;
         else if (!strcmp(argv[i], "--cover") && i + 1 < argc) cover_file = argv[++i];
+        else if (!strcmp(argv[i], "--agreed") && i + 1 < argc) agreed = read_file(argv[++i], &nagreed);
         else if (!strcmp(argv[i], "--cases") && i + 1 < argc) {
             only_set = 1;
             for (char *s = argv[++i], *e; *s; s = *e == ',' ? e + 1 : e) {
@@ -409,7 +423,7 @@ int main(int argc, char **argv)
         const char *volatile name = target_name(target);
         volatile int failed = 0;
         const u8 regs_in[4] = {in.a, in.x, in.y, in.p};
-        if (only_set && (n >= (int)sizeof only || !only[n])) {
+        if ((only_set && (n >= (int)sizeof only || !only[n])) || (agreed && (n >= nagreed || !agreed[n]))) {
             n++;
             continue;
         }
@@ -446,7 +460,7 @@ int main(int argc, char **argv)
                 u16 nbr = rd16(&c);
                 for (int i = 0; i < nbr; i++, c += 4) cover_set(target, 1 + c[3], c[0], (u16)(c[1] | c[2] << 8));
             }
-        } else if (case_outside) {
+        } else if (case_outside && !agreed) {
             printf("case %d %s %d %d %u skip 0 outside the domain: %s\n", n, name, tier, state, frame, fail_msg);
         } else {
             failed = 1;

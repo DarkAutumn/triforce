@@ -20,7 +20,7 @@
 //! **farther** from the goal than they began.
 
 use crate::change::MazeLoop;
-use crate::enums::{Direction, MapLocation, Tile, object};
+use crate::enums::{Direction, MapLocation, Tile, enemy, object};
 use crate::game::GameView;
 use crate::objectives::{Objective, ObjectiveKind};
 use crate::room::{Target, Wavefront};
@@ -42,12 +42,24 @@ pub const STRETCH_ALLOWANCE: u64 = 16;
 /// hazard (traps, boulders, Bubbles, Gleeok's flying heads) but the cave's standing fires (they hurt only on touch,
 /// never move, and the walk to the sword goes round them) and the boulders' invisible generator.
 pub fn threatened(state: &GameView) -> bool {
-    state.enemies.iter().any(|e| !e.is_dying())
+    threatened_besides(state, |_| false)
+}
+
+/// [`threatened`] with the monsters `ignored` says of their type left out.
+fn threatened_besides(state: &GameView, ignored: impl Fn(u8) -> bool) -> bool {
+    state.enemies.iter().any(|e| !e.is_dying() && !ignored(e.id))
         || !state.projectiles.is_empty()
         || state
             .hazards
             .iter()
             .any(|h| h.id != object::STANDING_FIRE && h.id != object::BOULDER_SET)
+}
+
+/// Link is in an underworld item cellar whose objective is the way out (2.0.4.0, W3, the cellar stall,
+/// `~/zelda/research/cellar-stall.md` §7): the room's item taken (the objective no longer TREASURE), or a tunnel
+/// cellar from its entry. The env's `reward.cellar_keese` reads it: there no Keese is worth waiting for.
+pub fn cellar_exit(state: &GameView, objective: &Objective) -> bool {
+    state.in_cellar() && objective.kind == ObjectiveKind::Move
 }
 
 /// Whether `objective` is a place that does not go away: an exit side, a cave or stairs, a room treasure (a heart
@@ -78,11 +90,24 @@ impl AimlessState {
     /// `pulled`: a dropped item in the room pulls Link (the env decides: its family's shaping targets and the drops
     /// he wants).
     pub fn of(state: &GameView, objective: &Objective, pulled: bool) -> AimlessState {
+        AimlessState::of_cellar(state, objective, pulled, false)
+    }
+
+    /// [`AimlessState::of`] under the env's `reward.cellar_keese` (2.0.4.0, W3): with `cellar_keese`, in a cellar
+    /// whose objective is the way out ([`cellar_exit`]), a flying Keese no longer makes the decision uncalm, so
+    /// pacing under it is charged as aimless. The chains' records keep [`AimlessState::of`].
+    pub fn of_cellar(state: &GameView, objective: &Objective, pulled: bool, cellar_keese: bool) -> AimlessState {
         let full_location = state.full_location();
+        let threat = if cellar_keese && cellar_exit(state, objective) {
+            // What is left that can hurt Link once a Keese is no reason to stay.
+            threatened_besides(state, |id| matches!(id, enemy::BLUE_KEESE | enemy::RED_KEESE | enemy::BLACK_KEESE))
+        } else {
+            threatened(state)
+        };
         AimlessState {
             full_location,
             tile: state.link.tile(),
-            quiet: !pulled && !state.game_over() && fixed_goal(objective) && !threatened(state),
+            quiet: !pulled && !state.game_over() && fixed_goal(objective) && !threat,
             next_rooms: objective.next_rooms.clone(),
             phase: (
                 full_location,

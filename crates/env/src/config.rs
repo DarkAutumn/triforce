@@ -9,6 +9,7 @@
 //! agree (checked at load).
 
 use crate::critic::REWARD_PROFILES;
+use crate::curriculum::StuckRule;
 use crate::end_conditions::{
     DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
     validate_success_kind,
@@ -232,6 +233,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_yes(b: &bool) -> bool {
+    *b
+}
+
 fn one() -> f64 {
     1.0
 }
@@ -380,6 +385,13 @@ pub struct RewardConfig {
     /// the default (absent from the JSON).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wall_bomb_kill: f64,
+    /// 2.0.4.0 (W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid damage when bypassing him"):
+    /// `reward-orbiter-hit` per Patra child (`$25`/`$26`) a SWORD or BEAMS step hits while the step's objective is
+    /// no fight (a crossing: 9x16 passed with 4 bombs or more, 9x61's passes), for the first
+    /// [`crate::critic::ORBITER_HITS_PAID`] such hits a room, beside the hit's own `reward-hit`; scaled by
+    /// `shaping_scale`. 0 = off, the default (absent from the JSON).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub orbiter_hit: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
     /// `--shaping-anneal` lowers it between rollouts.
     #[serde(default = "one")]
@@ -394,6 +406,21 @@ pub struct RewardConfig {
     /// Hearts priced by what they are worth to the run (`env::heart_value`, round 25); all off by default.
     #[serde(default)]
     pub heart_value: HeartValueConfig,
+    /// 2.0.4.0 (W6, "Keep the 16th-kill fairy"; C53, C57, C58): while the next kill is the 16th of the damage-free
+    /// streak (`$627` at 15, the observation's `fairy_next`), a monster that never drops (a Keese, a Gel, a
+    /// Like-Like, an Armos) is no target of a FIGHT while another could make the 16th (`zelda::objectives`); a kill
+    /// that throws the fairy away (such a monster then, two kills in one step, or any kill while the 16th's drop is
+    /// pending) pays no hit term (`env::critic`: `reward-hit`, the beam hit terms, `reward-bomb-hit`), and a shot
+    /// lined up on such a monster is neither paid nor charged; taking a fairy pays `reward-gained-fairy` once, as a
+    /// heart heal pays. Off by default (absent from the JSON).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub keep_fairy: bool,
+    /// 2.0.4.0 (W3, the cellar stall: `~/zelda/research/cellar-stall.md` §7): in an underworld cellar whose objective
+    /// is the exit (the item taken, or a tunnel), the Keese neither make the room threatened for `penalty-aimless`
+    /// (`zelda::aimless::AimlessState::of_cellar`) nor pay for a hit (`reward-hit`, the beam terms). Off by default
+    /// (absent from the JSON).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub cellar_keese: bool,
 }
 
 impl Default for RewardConfig {
@@ -420,10 +447,13 @@ impl Default for RewardConfig {
             bomb_catch_min: 0,
             clump_spot: ClumpSpotConfig::default(),
             wall_bomb_kill: 0.0,
+            orbiter_hit: 0.0,
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
             heart_value: HeartValueConfig::default(),
+            keep_fairy: false,
+            cellar_keese: false,
         }
     }
 }
@@ -550,6 +580,12 @@ pub enum HiddenPositions {
 /// seed state must have one, or `triforce train` refuses (`triforce.inputs.check_curriculum`): a missing track is
 /// an error, a declared one is the recipe.  A training's curriculum draws only the tracks of the task's seed states
 /// that `untracked` does not declare (2.0.3.0, [`crate::curriculum::Curriculum::of_seeds`]).
+///
+/// Two switches, off unless a task sets them (2.0.4.0, T4; `env::curriculum`'s module notes): `stuck: {episodes,
+/// success}` retires a track whose point has not moved over `episodes` starts of its stage at a success share under
+/// `success` (its door then trains from its seed states); `phase_starts: SHARE` draws that share of the resets from
+/// the folder's phase tracks of the task's seed states (`scripts/phase_starts.py`: the state at a room's clear),
+/// `untracked` ones too. Neither is written out while off, so a task without them reads as it did.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurriculumConfig {
@@ -563,10 +599,18 @@ pub struct CurriculumConfig {
     pub threshold: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untracked: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuck: Option<StuckRule>,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub phase_starts: f64,
 }
 
 fn default_threshold() -> f64 {
     0.6
+}
+
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
 }
 
 impl Default for CurriculumConfig {
@@ -577,6 +621,8 @@ impl Default for CurriculumConfig {
             fraction: 0.5,
             threshold: 0.6,
             untracked: Vec::new(),
+            stuck: None,
+            phase_starts: 0.0,
         }
     }
 }
@@ -651,10 +697,11 @@ impl BombUse {
 /// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered). 2.0.2.0:
 /// `bomb-cap` (a room's bomb budget spent, `bomb_rules: {bomb_budgets}`), `arrows-off` (a step's `arrows: false`),
 /// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, the unit written in when it
-/// is chosen (`zelda::cheats`).
-pub const MASK_REASONS: [&str; 15] = [
+/// is chosen (`zelda::cheats`). 2.0.4.0: `efficacy` (BOMB or BOOMERANG where it would hurt nothing,
+/// [`ItemsConfig::efficacy_rules`]).
+pub const MASK_REASONS: [&str; 16] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
-    "doorways", "bomb-catch", "tenth-off", "bomb-cap", "arrows-off", "on-demand",
+    "doorways", "bomb-catch", "tenth-off", "bomb-cap", "arrows-off", "on-demand", "efficacy",
 ];
 
 /// The route's direction rules in force, added to `rules` ([`ItemsConfig::mask_rules`]): BOMB kept to the bomb
@@ -713,6 +760,12 @@ pub struct ItemsConfig {
     /// lifts it wherever one bomb is right.
     #[serde(default)]
     pub bomb_catch: u8,
+    /// 2.0.4.0's efficacy mask (O4, [`ItemsConfig::efficacy_rules`]): BOMB and BOOMERANG only where they hurt or
+    /// stun a live monster (or, the boomerang, fetch a drop; BOMB also for the room's own needs). On by default, and
+    /// not written then; `efficacy: false` is the task switch that leaves both to the other rules (the record of a
+    /// test made before the mask, a 100% run's choice).
+    #[serde(default = "yes", deserialize_with = "de_bool", skip_serializing_if = "is_yes")]
+    pub efficacy: bool,
     /// The 10th damage-free kill's bomb is offered (every mode but `never`); false only on a route step in a
     /// `bomb_rules: {tenth_off}` room ([`ItemsConfig::on_step`]; the owner, Nov 28: 9:0x62 on `d3first`). Route data,
     /// never a family's: not read from or written to its YAML.
@@ -739,6 +792,7 @@ impl Default for ItemsConfig {
             food: false,
             candle: false,
             bomb_catch: 0,
+            efficacy: true,
             tenth: true,
             weapon_left: true,
             on_demand: zelda::cheats::OnDemand::NONE,
@@ -823,7 +877,8 @@ impl ItemsConfig {
     /// (`never`, `tenth`, `required`: not a room that requires bombs, `reserve`: no more than the route's reserve;
     /// `tenth-off` instead on a kill streak of 9 where the 10th kill's bomb is not offered; `bomb-cap` above the
     /// reserve where a room's bomb budget is spent), ARROW by `rupee-reserve` when on, every other kind (and ARROW
-    /// off) by the family's `items` switch.
+    /// off) by the family's `items` switch; then BOMB and BOOMERANG by `efficacy` where nothing else masks them
+    /// ([`ItemsConfig::efficacy_rules`]).
     pub fn mask_rules(
         &self,
         map: &zelda::GameMap,
@@ -831,7 +886,8 @@ impl ItemsConfig {
         bomb_reserve: u8,
         rupee_reserve: u8,
     ) -> Vec<(ActionKind, &'static str)> {
-        self.disabled_kinds(map, state, bomb_reserve, rupee_reserve)
+        let mut rules: Vec<(ActionKind, &'static str)> = self
+            .disabled_kinds(map, state, bomb_reserve, rupee_reserve)
             .into_iter()
             .map(|kind| {
                 let why = match kind {
@@ -850,7 +906,39 @@ impl ItemsConfig {
                 };
                 (kind, why)
             })
-            .collect()
+            .collect();
+        let efficacy = self.efficacy_rules(map, state, &rules);
+        rules.extend(efficacy);
+        rules
+    }
+
+    /// The efficacy mask (2.0.4.0, O4; `zelda::efficacy`): BOMB where a bomb would hurt no live monster and the room
+    /// needs none otherwise (`zelda::efficacy::bomb_offered`: its shut wall, a `bomb_weapon` boss, a bomb offered on
+    /// demand), BOOMERANG where it would hurt or stun no live monster and fetch no drop
+    /// (`zelda::efficacy::boomerang_useful`); each only where `rules` (the other rules) leave it on and Link holds
+    /// the item (or it is offered on demand): where the game refuses it, the mask names no rule. Masking the kind masks
+    /// its item-screen trip. Nothing with the switch off ([`ItemsConfig::efficacy`]).
+    pub fn efficacy_rules(
+        &self,
+        map: &zelda::GameMap,
+        state: &zelda::GameView,
+        rules: &[(ActionKind, &'static str)],
+    ) -> Vec<(ActionKind, &'static str)> {
+        let mut out = Vec::new();
+        if !self.efficacy {
+            return out;
+        }
+        let held = state.available_actions();
+        let on = |kind: ActionKind| {
+            (held[kind.index()] || self.on_demand.offers(kind)) && !rules.iter().any(|&(k, _)| k == kind)
+        };
+        if on(ActionKind::Bomb) && !zelda::efficacy::bomb_offered(map, state, self.on_demand.bomb) {
+            out.push((ActionKind::Bomb, "efficacy"));
+        }
+        if on(ActionKind::Boomerang) && !zelda::efficacy::boomerang_useful(state) {
+            out.push((ActionKind::Boomerang, "efficacy"));
+        }
+        out
     }
 
     /// A room's bomb budget is spent where it alone keeps a weapon bomb from Link (2.0.2.0, `bomb_rules:
@@ -1699,6 +1787,7 @@ impl SpecialistConfig {
             ("reward.clump_spot.pull", self.reward.clump_spot.pull),
             ("reward.clump_spot.kill", self.reward.clump_spot.kill),
             ("reward.wall_bomb_kill", self.reward.wall_bomb_kill),
+            ("reward.orbiter_hit", self.reward.orbiter_hit),
             ("reward.sword_blocked_penalty", self.reward.sword_blocked_penalty),
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
@@ -1742,12 +1831,22 @@ impl SpecialistConfig {
         for (key, value) in [
             ("curriculum.fraction", self.curriculum.fraction),
             ("curriculum.threshold", self.curriculum.threshold),
+            ("curriculum.phase_starts", self.curriculum.phase_starts),
             ("harvested_fraction", self.harvested_fraction),
         ] {
             if !(0.0..=1.0).contains(&value) {
                 return Err(fail(key, format!("must be in [0, 1], got {value}")));
             }
         }
+        if let Some(rule) = &self.curriculum.stuck {
+            rule.validate().map_err(|e| fail("curriculum.stuck", e.0))?;
+        }
+        let curriculum = &self.curriculum;
+        if curriculum.phase_starts > 0.0 && !curriculum.enabled {
+            return Err(fail("curriculum.phase_starts", "draws phase tracks of the curriculum: it needs enabled".into()));
+        }
+        crate::curriculum::check_shares(curriculum.fraction, curriculum.phase_starts)
+            .map_err(|e| fail("curriculum", e))?;
         if self.harvested_states.is_some() && self.harvested_snapshot.is_some() {
             return Err(fail("harvested_snapshot", "names a store snapshot; not with harvested_states (a path)".into()));
         }
@@ -2957,6 +3056,14 @@ mod tests {
             "reward: {exit_health_weight: -0.1}",
             "curriculum: {fraction: 1.5}",
             "curriculum: {threshold: -0.1}",
+            "curriculum: {phase_starts: 1.5}",
+            "curriculum: {phase_starts: -0.1}",
+            "curriculum: {phase_starts: 0.2}",
+            "curriculum: {enabled: true, fraction: 0.9, phase_starts: 0.2}",
+            "curriculum: {stuck: {episodes: 0, success: 0.05}}",
+            "curriculum: {stuck: {episodes: 300, success: 1.5}}",
+            "curriculum: {stuck: {episodes: 300}}",
+            "curriculum: {stuck: {episodes: 300, success: 0.05, window: 3}}",
             "harvested_fraction: 2",
             "route: nowhere",
             // review F085
@@ -3041,6 +3148,19 @@ mod tests {
     }
 
     #[test]
+    fn the_orbiter_hit_is_off_unless_named() {
+        // 2.0.4.0 (W2): absent from the JSON while off (the pinned task hashes); named, it loads; never negative.
+        let off = minimal("").unwrap();
+        assert!(off.reward.orbiter_hit == 0.0 && off.to_json()["reward"].get("orbiter_hit").is_none());
+        let on = minimal("reward: {orbiter_hit: 0.5}").unwrap();
+        assert_eq!(on.reward.orbiter_hit, 0.5);
+        assert_eq!(on.to_json()["reward"]["orbiter_hit"], serde_json::json!(0.5));
+        for bad in ["reward: {orbiter_hit: -0.5}", "reward: {orbiter_hit: .nan}"] {
+            assert!(minimal(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
     fn defaults_bools_and_max_parse() {
         let c = minimal(
             "reward: {pbrs: false}\nobs: {objective: true}\nram_randomization: {hp: [0.5, max], bombs: [0, 4]}\n\
@@ -3060,6 +3180,26 @@ mod tests {
         let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
         assert_eq!(again, c);
         assert_eq!(c.namespaces(), [None, Some("d3first")]);
+    }
+
+    #[test]
+    fn the_curriculum_switches_parse_and_stay_out_of_the_json_while_off() {
+        // 2.0.4.0 (T4): `stuck` and `phase_starts`, off unless set; a task without them reads (and writes) as before.
+        let c = minimal("").unwrap();
+        let json = c.to_json();
+        assert!(json["curriculum"].get("stuck").is_none() && json["curriculum"].get("phase_starts").is_none());
+        let c = minimal("curriculum: {enabled: true, stuck: {episodes: 300, success: 0.05}, phase_starts: 0.2}\n")
+            .unwrap();
+        assert_eq!(
+            c.curriculum.stuck,
+            Some(StuckRule {
+                episodes: 300,
+                success: 0.05
+            })
+        );
+        assert_eq!(c.curriculum.phase_starts, 0.2);
+        let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
+        assert_eq!(again, c);
     }
 
     /// Bombs by mode: `never` never; the 10th kill (`$50` = 9) in every other mode; `required` in requires_bombs
@@ -3099,7 +3239,13 @@ mod tests {
         assert!(!tenth_off(BombUse::Free, field, 3, 3) && tenth_off(BombUse::Free, field, 4, 3), "the reserve stands");
         assert!(tenth_off(BombUse::Required, wall, 4, 0), "the wall stands");
         let required = ItemsConfig { bombs: BombUse::Required, ..Default::default() };
-        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &view(field, 4, help), 0, 0);
+        // A Red Octorok in slot 1: a monster the bomb hurts, so the efficacy mask (2.0.4.0) leaves BOMB to the mode.
+        let fought = |help| {
+            let mut ram = *view(field, 4, help).ram();
+            ram[zelda::tables::OBJ_ID.0 + 1] = zelda::enums::enemy::RED_OCTOROK;
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let rules = |items: &ItemsConfig, help| items.mask_rules(&map, &fought(help), 0, 0);
         assert!(!rules(&required, 9).iter().any(|&(kind, _)| kind == ActionKind::Bomb));
         let off = required.on_step(None, true, false);
         assert!(rules(&off, 9).contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", rules(&off, 9));
@@ -3115,6 +3261,70 @@ mod tests {
         assert_eq!(default, ItemsConfig::default());
         let on: ItemsConfig = serde_yaml_ng::from_str("{arrows: true, recorder: true, food: true, candle: true}").unwrap();
         assert_eq!(on.fixed_disabled_kinds(), vec![]);
+    }
+
+    /// 2.0.4.0's efficacy mask (O4, `zelda::efficacy`): a `free` family with bombs to spare is offered BOMB only while
+    /// a live monster the bomb hurts is in the room, BOOMERANG only while one it hurts or stuns is or a drop lies; a
+    /// kill streak of 9 brings no BOMB back against bomb-proof monsters (a bomb that hurts nothing makes no kill); a
+    /// `bomb_weapon` room and a bomb offered on demand keep BOMB; a kind another rule masks keeps that rule's reason.
+    #[test]
+    fn the_efficacy_mask_by_monster_and_room() {
+        use zelda::enums::{enemy, object};
+        use zelda::{GameView, Var, tables::RAM_SIZE};
+        let map = std::sync::Arc::new(zelda::GameMap::builtin());
+        let view = |level: u8, room: u8, help: u8, slots: &[u8]| {
+            let mut ram = [0u8; RAM_SIZE];
+            ram[Var::Mode.addr() as usize] = 5;
+            ram[Var::Level.addr() as usize] = level;
+            ram[Var::Location.addr() as usize] = room;
+            ram[Var::Bombs.addr() as usize] = 8;
+            ram[Var::HelpDropCount.addr() as usize] = help;
+            ram[Var::RegularBoomerang.addr() as usize] = 1;
+            for (i, &id) in slots.iter().enumerate() {
+                ram[zelda::tables::OBJ_ID.0 + 1 + i] = id;
+            }
+            GameView::new(&ram, 0, false, map.clone())
+        };
+        let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
+        let efficacy = |items: &ItemsConfig, v: &GameView| -> Vec<ActionKind> {
+            items.mask_rules(&map, v, 0, 0).into_iter().filter(|&(_, why)| why == "efficacy").map(|(k, _)| k).collect()
+        };
+        let (bomb, boomerang) = (ActionKind::Bomb, ActionKind::Boomerang);
+        let plain = |slots: &[u8]| view(1, 0x35, 0, slots);
+        assert!(!map.requires_bombs(plain(&[]).full_location()) && !map.bomb_weapon(plain(&[]).full_location()));
+        assert_eq!(efficacy(&free, &plain(&[])), vec![bomb, boomerang], "an empty room");
+        assert_eq!(efficacy(&free, &plain(&[enemy::POLS_VOICE])), vec![bomb, boomerang]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::BLUE_DARKNUT])), vec![boomerang]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::RED_WIZZROBE, enemy::POLS_VOICE])), vec![boomerang]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::POLS_VOICE, enemy::STALFOS])), vec![]);
+        assert_eq!(efficacy(&free, &plain(&[enemy::POLS_VOICE, object::DROPPED_ITEM])), vec![bomb], "a drop to fetch");
+        assert_eq!(efficacy(&free, &plain(&[enemy::DIGDOGGER2])), vec![boomerang], "the big Digdogger takes the bomb");
+        // Spawning (metastate 1): no monster yet, but the big Digdogger counts from Link's entry.
+        let mut spawning = *plain(&[enemy::DIGDOGGER2, enemy::STALFOS]).ram();
+        spawning[zelda::tables::OBJ_SPAWN_STATE.0 + 1] = 1;
+        spawning[zelda::tables::OBJ_SPAWN_STATE.0 + 2] = 1;
+        assert_eq!(efficacy(&free, &GameView::new(&spawning, 0, false, map.clone())), vec![boomerang]);
+        // Ganon: neither, on a streak of 9 too.
+        assert_eq!(efficacy(&free, &view(9, 0x42, 9, &[enemy::GANON])), vec![bomb, boomerang]);
+        assert_eq!(efficacy(&free, &view(1, 0x35, 9, &[enemy::POLS_VOICE, enemy::BLUE_KEESE])), vec![]);
+        // Dodongo's room keeps BOMB (`bomb_weapon`); a bomb offered on demand is kept.
+        assert_eq!(efficacy(&free, &view(2, 0x0e, 0, &[])), vec![boomerang]);
+        let demand = free.clone().in_room(true, zelda::cheats::OnDemand { bomb: true, ..zelda::cheats::OnDemand::NONE });
+        assert_eq!(efficacy(&demand, &plain(&[enemy::POLS_VOICE])), vec![boomerang]);
+        // Another rule's reason stands: `tenth` masks BOMB first, `boomerang: false` BOOMERANG.
+        let tenth = ItemsConfig { bombs: BombUse::Tenth, boomerang: false, ..Default::default() };
+        assert_eq!(efficacy(&tenth, &plain(&[enemy::POLS_VOICE])), vec![]);
+        assert!(tenth.mask_rules(&map, &plain(&[enemy::POLS_VOICE]), 0, 0).contains(&(bomb, "tenth")));
+        // An item Link doesn't hold is the game's refusal: no rule named.
+        let mut empty = *plain(&[enemy::POLS_VOICE]).ram();
+        empty[Var::Bombs.addr() as usize] = 0;
+        empty[Var::RegularBoomerang.addr() as usize] = 0;
+        assert_eq!(efficacy(&free, &GameView::new(&empty, 0, false, map.clone())), vec![]);
+        // The task switch: `efficacy: false` names no rule (the mask as before 2.0.4.0); on by default and not written.
+        let off: ItemsConfig = serde_yaml_ng::from_str("{bombs: free, efficacy: false}").unwrap();
+        assert!(!off.efficacy && ItemsConfig::default().efficacy);
+        assert_eq!(efficacy(&off, &plain(&[enemy::POLS_VOICE])), vec![]);
+        assert!(!serde_json::to_string(&free).unwrap().contains("efficacy"));
     }
 
     /// 2.0.2.0, a room's bomb budget (`bomb_rules: {bomb_budgets}`): once its cap of weapon bombs is laid

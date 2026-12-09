@@ -13,11 +13,29 @@ press point; every trace first differs in the mask, or the mask and the target, 
 observation schema 12 (Hidden65, 2.0.3.0: a Leever under ground and the Zora before its mound are shown where they
 were last drawn, without a facing; 108 of the 592 traces moved, in 1,291 values, each a position, velocity or facing
 column of a Leever or Zora that is not drawn or the velocity of one on its first drawn observation after; the actions
-drawn, the game and every other key and column were equal step by step), and the wavefront's one vertical rule (M28,
+drawn, the game and every other key and column were equal step by step), the wavefront's one vertical rule (M28,
 2.0.3.0, target85: 3 traces moved, in 13 `target` values of 7 observations: ow-moblin `0_4dw_2` blank to S, ow-octorok
 `0_78w_1` E to N on three steps, ow-peahat `0_1fn_2` a distance of 23 to 21 on three; the actions, the RAM and every
-other key were equal step by step). Each change's comparison is in the commit that recorded it. Before 2.0.2.0 they
-were kept as layers of per-change hashes over the first record; the fixture now holds the current hashes alone.
+other key were equal step by step), the cheated bomb selected on B (R4, 2.0.4.0, BombMenu: 1 trace of 592 moved,
+boss-manhandla `3_4dw_2`; it first differs at step 30, the on-demand BOMB S with an empty bag and B on slot 0, which
+spends 0 item-screen frames instead of 124 and leaves every key and column equal, the RAM differing only where the
+paused frames run on (the frame counter, the random numbers `$18-$24`, timers, sound, the sprite buffer, monster
+counters the draws drive); the monsters move apart from step 31 and the seeded draws from step 43), 2.0.4.0's
+masks (EffMask, Dec 8: O4's efficacy mask and W7's BEAMS where the game makes no shot; 117 of the 592 traces moved,
+each first in the mask alone, against the pre-mask build step by step: 41 BOOMERANG taken away where nothing it hurts
+or stuns lives (Darknuts, Manhandla, Aquamentus, Gleeok, Pols Voice, Dodongo, the big Digdogger; R4's `3_4dw_2`
+among them, from its step 1), 3 BOMB taken away (no monster spawned yet, a wall no route bombs), 1 BOMB added (5:0x24,
+the big Digdogger in his spawn cloud), 72 BEAMS W or E made SWORD where the shot is deleted (the overworld's edges, a
+dungeon's W column); with BOMB's bits the `link` column `bomb_usable` alone moved with them), and 2.0.4.0's ladder
+path map (LadderStuck, Dec 9: the target takes no first step onto a ladder that leads nowhere, and a tile Link stands
+on only on such a ladder is never closer than the bank it is laid from; 6 of the 592 traces moved, in 103 `target`
+values of 47 observations, against r44-int without it step by step: ow-zora `0_5fe_0`, `0_5fe_1` (after 0x5F's wrap
+landing the first step S or N onto wide water became W, the ladder clip or back onto the heart's platform),
+`0_5fs_0` (N onto a half-water tile, now 19 from its bank, became W), vire `4_31e_2` (4:0x31, N onto the water strip
+became W, or no step where only that one was lower), zol `5_57w_1` and gibdo `5_26e_0` (Link on a dead-end ladder
+tile: no step or no distance became the step back off it); the actions, the RAM and every other key were equal).
+Each change's comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change
+hashes over the first record; the fixture now holds the current hashes alone.
 Never re-record (`--write`) to make this test pass: re-record only after such a comparison, and say what moved.
 
 A family's trace order (a state's seed is its place in the sorted list of the first record, `order`, so states added

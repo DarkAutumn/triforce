@@ -17,20 +17,44 @@ pub struct Attached {
     pub wavefront: Option<Arc<Wavefront>>,
 }
 
-/// A clock Link must not take (round 26, 7:0x0d): one lying in a room while a Wallmaster is still to come
-/// (`zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying).  Under the clock a Wallmaster that
-/// comes out stays where it starts, two squares inside the wall, out of the sword's and the boomerang's reach, and the
-/// room can't be cleared any more.
-fn clock_is_a_trap(state: &GameView, id: i16) -> bool {
-    id == item::CLOCK && zelda::game::wallmaster_to_come(&state.ram()[..0x800])
+/// A clock Link must not take: one lying in a room while a Wallmaster is still to come (round 26, 7:0x0d;
+/// `zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying), or, while the objective is a fight,
+/// while taking it could strand the fight (2.0.4.0, 4:0x31; `GameView::clock_would_strand`: a live monster a long
+/// walk away, or a Keese in a room with water). Under the clock a Wallmaster that comes out stays where it starts,
+/// two squares inside the wall, out of the sword's and the boomerang's reach, and the room can't be cleared any more;
+/// a monster frozen beyond the water never comes to Link, and the network does not walk round to it (the 2.0.3.0
+/// review: both of 4:0x31's stuck games, a Red Keese frozen across the water and one by the W door; the 21 of 864
+/// first visits that took the clock held all 4 over a minute).
+fn clock_is_a_trap(state: &GameView, id: i16, fight: bool) -> bool {
+    id == item::CLOCK
+        && (zelda::game::wallmaster_to_come(&state.ram()[..0x800]) || (fight && state.clock_would_strand()))
 }
 
-/// The tiles of the fence round such a clock (2.0.3.0, the owner, Dec 4: "Fence it"; [`clock_is_a_trap`],
+/// 2.0.4.0's clock rule: the objective is a fight, a clock lies in the room and taking it could strand the fight
+/// (`GameView::clock_would_strand`). Then no clock is a target ([`clock_is_a_trap`]) and every lying clock is fenced
+/// as a Wallmaster's is (the mask and the executor: `zelda::Session::set_walk_fence`; the path search: [`trap_tiles`]):
+/// with the clock no target alone, Link took it 30 times of 30 from 4:0x31's two stuck games' states, walking over it
+/// in the fight.
+pub fn walk_fence(state: &GameView, objective: &Objective) -> bool {
+    objective.kind == ObjectiveKind::Fight
+        && !zelda::game::lying_clocks(&state.ram()[..0x800]).is_empty()
+        && state.clock_would_strand()
+}
+
+/// The tiles of the fence round a clock Link must not take (2.0.3.0, the owner, Dec 4: "Fence it";
 /// `zelda::game::clock_fence_tiles`: every place Link or his swing could take it from, which the mask keeps him out
 /// of): the path search goes round them and no target lies on them (a hand dies on the wall line, so its clock lies
-/// on a spot that would bring the next out). Until 2.0.3.0 the tiles he would touch it from alone.
-fn trap_tiles(state: &GameView) -> Vec<Tile> {
-    state.clock_fence_tiles()
+/// on a spot that would bring the next out). Until 2.0.3.0 the tiles he would touch it from alone. A clock lying
+/// while a Wallmaster is still to come, and (2.0.4.0) every lying clock under [`walk_fence`].
+fn trap_tiles(state: &GameView, objective: &Objective) -> Vec<Tile> {
+    if !walk_fence(state, objective) {
+        return state.clock_fence_tiles();
+    }
+    let bounds = state.link_bounds();
+    zelda::game::lying_clocks(&state.ram()[..0x800])
+        .into_iter()
+        .flat_map(|c| zelda::game::clock_fence_tiles(c, bounds))
+        .collect()
 }
 
 /// Whether the dropped item `id` is a PBRS target under `reward` with Link at `state`'s health:
@@ -38,11 +62,19 @@ fn trap_tiles(state: &GameView) -> Vec<Tile> {
 /// health (and with `drops_first`, the family's or the route step's: [`drops_first`], bombs only below the bomb
 /// maximum); `heal_targets` hearts and fairies alone, below max health. Under a route's bomb floor (`bag`,
 /// `Objective::bag_drops`, round 37) bombs are one below the bomb maximum and only there, in every family. The
-/// room's own treasure is never one (it is the objective's business), nor a clock while a Wallmaster lives
-/// ([`clock_is_a_trap`]). The bag is Link's own bombs (`own_bombs`, `Objective::own_bombs`: a cheated wall bomb
-/// never fills it).
-fn is_item_target(reward: &RewardConfig, drops_first: bool, bag: bool, state: &GameView, own_bombs: i32, id: i16) -> bool {
-    if id < 0 || clock_is_a_trap(state, id) {
+/// room's own treasure is never one (it is the objective's business), nor a clock that is a trap ([`clock_is_a_trap`];
+/// `fight`: the objective is a fight). The bag is Link's own bombs (`own_bombs`, `Objective::own_bombs`: a cheated
+/// wall bomb never fills it).
+fn is_item_target(
+    reward: &RewardConfig,
+    drops_first: bool,
+    bag: bool,
+    state: &GameView,
+    own_bombs: i32,
+    fight: bool,
+    id: i16,
+) -> bool {
+    if id < 0 || clock_is_a_trap(state, id, fight) {
         return false;
     }
     if bag && id == item::BOMBS {
@@ -84,18 +116,20 @@ fn drops_first(reward: &RewardConfig, objective: &Objective) -> bool {
     reward.drops_first || objective.drops_first
 }
 
-/// The tiles of the dropped items `reward` (and, `bag`, the route's bomb floor) makes PBRS targets.
+/// The tiles of the dropped items `reward` (and, `bag`, the route's bomb floor) makes PBRS targets (`fight`: the
+/// objective is a fight, [`is_item_target`]).
 fn item_targets<'a>(
     reward: &'a RewardConfig,
     drops_first: bool,
     bag: bool,
     state: &'a GameView,
     own_bombs: i32,
+    fight: bool,
 ) -> impl Iterator<Item = Target> + 'a {
     state
         .items
         .iter()
-        .filter(move |it| is_item_target(reward, drops_first, bag, state, own_bombs, it.id))
+        .filter(move |it| is_item_target(reward, drops_first, bag, state, own_bombs, fight, it.id))
         .flat_map(|it| it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile))
 }
 
@@ -133,7 +167,7 @@ fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> 
     } else {
         Vec::new()
     };
-    state.room().wavefront(targets, &trap_tiles(state), &locked, objective.clips)
+    state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.clips)
 }
 
 /// Whether a specialist needs the wavefront: for PBRS or for its `target` observation.
@@ -187,7 +221,11 @@ pub fn attach_objective(
     let first = drops_first(reward, &objective);
     match drops_first_targets(reward, state, &objective) {
         Some(drops) => objective.pbrs_targets = drops.into_iter().collect(),
-        None => objective.pbrs_targets.extend(item_targets(reward, first, objective.bag_drops, state, objective.own_bombs)),
+        None => {
+            let fight = objective.kind == ObjectiveKind::Fight;
+            let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs, fight);
+            objective.pbrs_targets.extend(items)
+        }
     }
     let wavefront = (wavefront && !state.game_over()).then(|| {
         let targets: Vec<Target> = objective.pbrs_targets.iter().copied().collect();
@@ -249,7 +287,8 @@ fn wavefront_targets(objective: &Objective, state: &GameView, reward: &RewardCon
         Some(drops) => drops,
         None => {
             let first = drops_first(reward, objective);
-            let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs);
+            let fight = objective.kind == ObjectiveKind::Fight;
+            let items = item_targets(reward, first, objective.bag_drops, state, objective.own_bombs, fight);
             let cursed = cursed_monsters(objective, state);
             objective.pbrs_targets.iter().filter(|t| !cursed.contains(t)).copied().chain(items).collect()
         }
@@ -297,9 +336,10 @@ pub fn wall_is_next(objective: &Objective, state: &GameView, reward: &RewardConf
 /// a heart that disappears shouldn't count").
 pub fn pulled(reward: &RewardConfig, objective: &Objective, state: &GameView) -> bool {
     let first = drops_first(reward, objective);
+    let fight = objective.kind == ObjectiveKind::Fight;
     state.items.iter().any(|it| {
         wanted_drop(state, objective.own_bombs, it.id)
-            || is_item_target(reward, first, objective.bag_drops, state, objective.own_bombs, it.id)
+            || is_item_target(reward, first, objective.bag_drops, state, objective.own_bombs, fight, it.id)
     })
 }
 
@@ -344,7 +384,7 @@ mod tests {
             (ram[OBJ_TYPE + slot], ram[OBJ_STATE + slot], ram[OBJ_X + slot], ram[OBJ_Y + slot]) = (0x60, kind as u8, x, y);
         }
         let targets = |ram: &[u8; RAM_SIZE], reward: &RewardConfig| -> Vec<Target> {
-            item_targets(reward, reward.drops_first, false, &GameView::new(ram, 0, false, map.clone()), 0).collect()
+            item_targets(reward, reward.drops_first, false, &GameView::new(ram, 0, false, map.clone()), 0, false).collect()
         };
         let all = RewardConfig { item_targets: true, ..Default::default() };
         let near = RewardConfig { nearby_items: true, ..Default::default() };
@@ -358,6 +398,57 @@ mod tests {
         assert_eq!(rupee.len(), 2);
         assert!(rupee.iter().all(|t| clock_and_rupee.contains(t) && !clock.contains(t)));
         assert!(targets(&ram, &near).is_empty());
+    }
+
+    /// 2.0.4.0's clock rule: in a fight, a lying clock is no target while a live monster is a long walk away (here a
+    /// Vire behind a wall of water from the top of the room to the bottom: no walk at all), and it is fenced (the
+    /// session's fence, `walk_fence`, and the path search goes round its fence tiles); with the Vire on Link's side it
+    /// is a target again and unfenced, but not with a Keese there (it flies: the room has water); outside a fight it
+    /// stays one and is never fenced.
+    #[test]
+    fn a_clock_is_no_target_in_a_fight_with_a_monster_beyond_the_water() {
+        let map = Arc::new(GameMap::builtin());
+        let mut ram = [0u8; RAM_SIZE];
+        (ram[LEVEL], ram[ROOM_ID], ram[GAME_MODE]) = (4, 0x31, 5);
+        (ram[OBJ_X], ram[OBJ_Y]) = (0xA0, 0xA5);
+        let (tiles, _) = zelda::tables::TILE_LAYOUT;
+        for column in [18, 19] {
+            ram[tiles + column * 22..tiles + column * 22 + 22].fill(zelda::room::WATER_TILE);
+        }
+        (ram[OBJ_TYPE + 3], ram[OBJ_STATE + 3], ram[OBJ_X + 3], ram[OBJ_Y + 3]) = (0x60, item::CLOCK as u8, 0xA0, 0x8D);
+        let reward = RewardConfig { item_targets: true, ..Default::default() };
+        let clock = |ram: &[u8; RAM_SIZE], fight: bool| -> bool {
+            item_targets(&reward, false, false, &GameView::new(ram, 0, false, map.clone()), 0, fight).next().is_some()
+        };
+        let fight = |kind: ObjectiveKind| Objective {
+            kind,
+            targets: BTreeSet::new(),
+            next_rooms: BTreeSet::new(),
+            pbrs_targets: [Target::Tile((2, 12))].into_iter().collect(),
+            retreats: BTreeSet::new(),
+            clips: false,
+            treasure_refused: false,
+            drops_first: false,
+            bag_drops: false,
+            own_bombs: 0,
+            bombs_ahead: 0,
+            labels: Vec::new(),
+        };
+        let fenced = |ram: &[u8; RAM_SIZE], kind: ObjectiveKind| -> bool {
+            let state = GameView::new(ram, 0, false, map.clone());
+            let objective = fight(kind);
+            let fence = walk_fence(&state, &objective);
+            assert_eq!(!trap_tiles(&state, &objective).is_empty(), fence, "the path search follows the fence");
+            fence
+        };
+        (ram[OBJ_TYPE + 1], ram[OBJ_X + 1], ram[OBJ_Y + 1]) = (enemy::VIRE, 0x80, 0xB2);
+        assert!(GameView::new(&ram, 0, false, map.clone()).monster_beyond_walk());
+        assert!(!clock(&ram, true) && fenced(&ram, ObjectiveKind::Fight), "a fight, the Vire beyond the water");
+        assert!(clock(&ram, false) && !fenced(&ram, ObjectiveKind::Move), "no fight");
+        (ram[OBJ_X + 1], ram[OBJ_Y + 1]) = (0xB0, 0xA5);
+        assert!(clock(&ram, true) && !fenced(&ram, ObjectiveKind::Fight), "the Vire on Link's side");
+        ram[OBJ_TYPE + 1] = enemy::RED_KEESE;
+        assert!(!clock(&ram, true) && fenced(&ram, ObjectiveKind::Fight), "a Keese on Link's side, water in the room");
     }
 
     /// Round 38, the aimless score: a dropped heart pulls a hurt Link whatever his family's shaping (it vanishes;
@@ -384,6 +475,7 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: 0,
+            bombs_ahead: 0,
             labels: Vec::new(),
         };
         let plain = RewardConfig::default();
@@ -430,6 +522,7 @@ mod tests {
             drops_first: false,
             bag_drops: true,
             own_bombs,
+            bombs_ahead: 0,
             labels: Vec::new(),
         };
         let plain = RewardConfig::default();
@@ -467,6 +560,7 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: 0,
+            bombs_ahead: 0,
             labels: vec![(monster, slot(2)), (shared, slot(3)), (shared, Role::Exit(Direction::E)), (exit, Role::Exit(Direction::E))],
         };
         let plain = RewardConfig::default();
