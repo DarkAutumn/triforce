@@ -55,7 +55,8 @@ saving, the ending and the credits (banks 0, 2 and 3) are assembly only.
   `object-update-table` reach 100% (killed or accepted); open are 1 changed instruction in `ghini-armos` (the stairs
   reveal), 1 in `init-mode-dispatch` (the title demo's init), 2 in `boomerang-return-draw` (a monster catching its
   boomerang at one exact random value), 4 in `link-animate-ladder` (the overworld water tiles `$8C`, `$98`, `$99` at
-  the ladder) and 17 in `rock-wall-tree-secrets` (pushing a rock or gravestone, which no recorded play does). Each
+  the ladder) and 12 in `rock-wall-tree-secrets` (from real gravestone pushes at ox21 it went from 40 to 45 of 57;
+  open are a push from the other side, the bracelet's rock and the exact reach boundary). Each
   is live code no case reaches, so none is accepted.
 - **Accepted gaps.** [accepted.tsv](accepted.tsv) lists every branch that always goes one way, every changed
   instruction that cannot change a result, every value the game never produces and every precondition, each with
