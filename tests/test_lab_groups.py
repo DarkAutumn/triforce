@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from triforce import _native, registry
-from triforce.lab import groups, recipe, train
+from triforce.lab import collect, groups, recipe, train
 from triforce.lab.collect import parse_families, task_yaml
 from triforce.specialist import load_specialist
 
@@ -47,12 +47,15 @@ def test_every_members_task_file_exists_and_loads():
             assert config.name == registry.split_policy(key)[0], (key, task)
 
 
-def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path):
+def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path, monkeypatch):
     """``--group`` implies ``--state-route d3first`` (``lab.collect.route_only``): every member's task loads there
     (its inputs checked) and keeps its curriculum settings, the ``untracked`` declaration among them.  The lead hit
     the fault this pins (Nov 24): ``route_only`` rebuilt the curriculum block from ``enabled`` and the link folder
     alone, so a task declaring states untracked (zol@d3first's Dungeon 5/6/9 states then) was refused.  Round 45
     tracked every walked door, so the declaration kept is ow-boulder@d3first's (its bare task's 0x17-0x19 from E)."""
+    # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this checkout's
+    # snapshot: tests/test_starts.py pins its share and draw, tests/test_inputs.py its checks.
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     for group in groups.load().values():
         for key in group.members:
             bare, = parse_families([key], 1, states_dir=REPO_STATES_DIR)

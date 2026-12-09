@@ -363,13 +363,16 @@ def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_o
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
-def test_the_darknut_teacher_accepts_its_task_demos():
+def test_the_darknut_teacher_accepts_its_task_demos(monkeypatch):
     """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files were recorded again on action schema 4 and
     observation schema 11 (``r46-*``), so ``--group darknut`` as configured passes ``check_demos``: every input the
     teacher's tokens read (``entity_shooter``, ``entity_wizzrobe`` among them) is in the files. Its schema 3 files
     (``r45-*``) were refused for lacking them."""
     from triforce.inputs import MissingInput, task_demos
+    from triforce.lab import collect
     from .conftest import REPO_STATES_DIR
+    # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this checkout's.
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     group = groups.get('darknut')
     families = parse_families(list(group.members), 1, {}, group.route, curriculum=False,
                               states_dir=str(REPO_STATES_DIR))

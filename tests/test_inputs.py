@@ -90,7 +90,8 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
     change) or the task declares it (`fallback_doors`); the doors are listed. With no table, nothing more is refused
     than the table's absence."""
     require_rom()
-    task = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'zol.yaml'))
+    # The table alone (the generation's harvest, a launch input since 2.0.4.0, is check_harvested's to refuse).
+    task = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'zol.yaml')).replace(harvested_fraction=0.0)
     spec = task.to_dict()['ram_randomization']
     doors = sorted({arrivals.door_name(*_native.state_name(Path(p).stem))
                     for p in task.resolve_start_states(str(REPO_STATES_DIR))})
@@ -262,6 +263,10 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     refused = []
     for path in task_files():
         config = load_specialist(str(path))
+        if config.arrivals_from == GENERATION_MODEL:
+            # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this
+            # checkout's snapshot: its share and draw are tests/test_starts.py's, its checks check_harvested's tests'.
+            config = config.replace(harvested_fraction=0.0)
         trajectories = (str(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
                         if config.curriculum.enabled else None)
         if trajectories is not None and not Path(trajectories).is_dir():

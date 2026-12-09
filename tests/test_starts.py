@@ -1,7 +1,8 @@
 """The start rules of the ``d3first`` generation's tasks (2.0.3.0; the owner, Dec 3: "Training starts match real
 play"): no task stages kills (one that did would need its evidence, and the loader refuses it without), every task
-draws its hearts and bombs as the generation does or says why, no task draws harvested states until the previous
-model's harvest exists, and the families' own files, which older routes share, are as they were."""
+draws its hearts and bombs as the generation does or says why, half the resets start from the previous model's
+harvested arrivals (2.0.4.0; wallmaster, with its 7x0d room slot, none), and the families' own files, which older
+routes share, are as they were."""
 
 import json
 from pathlib import Path
@@ -47,14 +48,14 @@ def test_the_generation_draws_half_from_the_previous_models_refit_by_default():
     0.5) once the table says it was fitted from that model (`arrivals_from`), with no further edit, the other half the
     `hp`, `full_hp`, `bombs` and `bombs_share` draws; before that refit a training that draws it is refused
     (`triforce.inputs.check_arrival_table`, tests/test_inputs.py), and a load draws nothing from it
-    (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs). No harvested start unless a task states its
-    share. 2.0.4.0: the previous model is 2.0.3.0, the table refitted from its two 1000-game sets from power on, and
-    the table says so."""
+    (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs). 2.0.4.0: the previous model is 2.0.3.0, the
+    table refitted from its two 1000-game sets from power on, and the table says so; and half the resets start from
+    one of its harvested arrivals (`harvested_fraction` 0.5, the lead, Dec 9)."""
     assert starts.generation_defaults(ROUTE) == {
         'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5, 'bombs': [0, 8],
                   'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None,
                   'room_low_hearts': None},
-        'arrivals_from': '2.0.3.0', 'harvested_fraction': 0}
+        'arrivals_from': '2.0.3.0', 'harvested_fraction': 0.5}
     table = json.loads((Path(__file__).resolve().parents[1] / 'triforce' / 'chain_hp.d3first.json').read_text())
     assert table['provenance']['model'] == '2.0.3.0'
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
@@ -182,9 +183,52 @@ def test_a_task_draws_as_its_generation_does_or_says_why(key):
         f"{key}: a hearts or bombs draw differs from {GENERATION.name} without ram_randomization.reasons (or one "
         f"awaited now has its reason: take it off AWAITING_A_REASON)")
     assert starts.idle_reasons(task, defaults) == [], f"{key}: a reason for a draw that is the generation's"
-    assert task['harvested_fraction'] == 0 and task['arrivals_from'] == '2.0.3.0'
+    assert task['harvested_fraction'] == harvested_share(key) and task['arrivals_from'] == '2.0.3.0'
     assert starts.task_problems(key) == {'unreasoned': AWAITING_A_REASON.get(key, []), 'idle_reasons': [],
                                          'unjustified': [], 'ungoverned': False}
+
+
+def harvested_share(key: str) -> float:
+    """The generation's 0.5, but wallmaster's 0: a harvest is not split by room, and its 7x0d is a room slot of its own
+    (`lab.collect.room_task` refuses the slot's key and the family's with a share)."""
+    return 0.0 if key.split('@')[0] == 'wallmaster' else 0.5
+
+
+def _arrivals(folder: Path, door: str, count: int) -> Path:
+    """``count`` harvested arrivals at ``door``: copies of its walked state under harvested names."""
+    folder.mkdir(parents=True)
+    walked = (REPO_STATES_DIR / f'{ROUTE}_{door}_0.state').read_bytes()
+    for seed in range(count):
+        (folder / f'{ROUTE}_{door}_h{seed}_1.state').write_bytes(walked)
+    return folder
+
+
+def _drawn(config, folder: Path, resets: int) -> int:
+    """Of ``resets`` resets of ``config`` drawing its harvested states from ``folder``, those that started there."""
+    config = config.replace(harvested_states=str(folder))
+    env = _native.Env(config, states_dir=str(REPO_STATES_DIR), seed=0)
+    return sum(Path(env.reset()[1]['start_state']).parent == folder for _ in range(resets))
+
+
+def test_half_the_resets_start_from_a_harvested_arrival_and_the_room_slot_none(tmp_path):
+    """2.0.4.0 (the lead, Dec 9): a d3first task's resets draw about half from the harvested snapshot, the other half
+    its seed states; wallmaster's task and its 7x0d room slot's (experiments/r44/wallmaster-7x0d.yaml) draw none, and
+    stage 2's split of the family by its room slot takes them (a share would be refused)."""
+    from triforce.lab import collect  # pylint: disable=import-outside-toplevel
+    zol = load_specialist(task_yaml(f'zol@{ROUTE}'))
+    assert zol.harvested_fraction == 0.5
+    folder = _arrivals(tmp_path / 'zol', '3_7cs', 4)
+    drawn = _drawn(zol, folder, 400)
+    assert 160 <= drawn <= 240, f"{drawn} of 400 resets from the harvest"
+    slot_task = Path(__file__).resolve().parents[1] / 'experiments' / 'r44' / 'wallmaster-7x0d.yaml'
+    part, room = f'wallmaster@{ROUTE}', f'wallmaster@{ROUTE}[7x0d]'
+    family = load_specialist(task_yaml(part))
+    for n, wallmaster in enumerate((family, load_specialist(str(slot_task)))):
+        assert wallmaster.harvested_fraction == 0
+        folder = _arrivals(tmp_path / f'wallmaster{n}', '7_0dw', 4)
+        assert _drawn(wallmaster, folder, 100) == 0
+    assert collect.room_task(family, room, [part, room], REPO_STATES_DIR).rooms == [(7, 0x0d, False)]
+    assert collect.room_task(family, part, [part, room], REPO_STATES_DIR).rooms == [(1, 0x45, False)]
 
 
 def test_the_overrides_on_record_carry_their_reasons():

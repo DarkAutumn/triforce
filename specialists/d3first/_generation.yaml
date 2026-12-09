@@ -28,7 +28,13 @@ clips: {enabled: true, off_share: 0}
 # folder drawn must be a harvest of the model `arrivals_from` names, or of `harvested_from`'s where a task names one
 # (another model's arrivals than its table's) (`triforce.inputs.check_harvested` refuses another, one that does not
 # say, and one made on another route or walk: M2, M3).
-harvested_fraction: 0
+# 2.0.4.0 (the lead, Dec 9, on the owner's standing "train on what real games bring" and 2.0.3.0's lesson 1): half the
+# resets start from a harvested arrival of `arrivals_from`'s whole games, the other half from the door's walked state
+# with the draws below. Every training names the harvest, `--data harvested=261209-gen4h` (2.0.3.0's two official
+# 1000-game sets: every seed door of every group 288-300 arrivals); the store's current snapshot is older and has no
+# harvest.json, so a launch without it is refused. A task states another share only for a reason (wallmaster: its
+# 7x0d room slot).
+harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
 # fitted hearts and bombs table (`triforce/chain_hp.d3first.json`) the draws below take. A task draws from the table
 # only once it says it was fitted from this model (`python -m triforce.chain_hp --model MODEL`, a queue job once the

@@ -11,6 +11,12 @@ rooms:
 start_states:
 - 1_45*_[0-9]
 - 7_0d*_[0-9]
+# 2.0.4.0: no harvested starts, the generation's 0.5 taken off. 7x0d is its own room slot (`wallmaster@d3first[7x0d]`,
+# trained on experiments/r44/wallmaster-7x0d.yaml, which extends this file) and keeps its flush starts, built from
+# real 7x0d arrivals (scripts/experiments/r44_7x0d_flush_starts.py). A harvest is not split by room, so with a room
+# slot claimed both the slot's key and this family's are trained and recorded on seed states only
+# (`lab.collect.room_task` refuses either one with a share). That holds 1x45 to its seed state too.
+harvested_fraction: 0
 success:
 - exit-correct
 reward_profile: default
