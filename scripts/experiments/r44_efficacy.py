@@ -87,10 +87,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('dirs', nargs='+')
     parser.add_argument('--out', required=True)
+    parser.add_argument('--offset', type=int, default=0, help='skip the first N replays (a share of the set per job)')
     parser.add_argument('--limit', type=int, default=0)
     parser.add_argument('--workers', type=int, default=6)
     args = parser.parse_args()
-    files = [p for d in args.dirs for p in sorted(glob.glob(os.path.join(d, '*.tfreplay')))]
+    files = [p for d in args.dirs for p in sorted(glob.glob(os.path.join(d, '*.tfreplay')))][args.offset:]
     if args.limit:
         files = files[:args.limit]
     total, rooms, games = Counter(), Counter(), 0
