@@ -192,3 +192,174 @@ pub fn lane(ram: &[u8], slot: usize, grid: &Grid, watch: &crate::watch::Watch) -
     }
     Some(Lane { ready, wait, inside, arrival, leave })
 }
+
+// --- Patra's orbiters (2.0.4.0, W2) ---
+
+/// Patra's slot (asm:Patra_Update).
+const PATRA_SLOT: usize = 1;
+/// asm:ObjTimer ($28 + slot): slot 2's is Patra's maneuver timer (asm:Patra_Update@TryChangeManeuver).
+const OBJ_TIMER: usize = 0x28;
+const MANEUVER_TIMER_SLOT: usize = 2;
+/// The child whose angle 0 lets the maneuver flip (asm:Patra_Update@TryChangeManeuver).
+const ANGLE_WATCH_SLOT: usize = 3;
+/// asm:ObjAngleFrac ($380 + slot), asm:ObjAngleWhole ($394 + slot, the byte a walker keeps its grid offset in): an
+/// orbiter's angle, 32 steps a circle.
+const OBJ_ANGLE_FRAC: usize = 0x380;
+const OBJ_ANGLE_WHOLE: usize = 0x394;
+/// asm:ObjOrbitFracX / asm:ObjOrbitFracY ($412 / $41F + slot): an orbiter's position fractions; in a flyer's slot
+/// (Patra's) the same bytes are asm:Flyer_ObjPosFrac and asm:Flyer_ObjSpeed.
+const OBJ_ORBIT_FRAC_X: usize = 0x412;
+const OBJ_ORBIT_FRAC_Y: usize = 0x41F;
+/// asm:Flyer_ObjOffsetX / asm:Flyer_ObjOffsetY ($46B / $478 + slot): the pixels Patra moved on the last frame it
+/// updated, which every child adds on its next (asm:Patra_UpdateChild_State1Orbit).
+const FLYER_OFFSET_X: usize = 0x46B;
+const FLYER_OFFSET_Y: usize = 0x478;
+/// asm:Patra_ObjManeuverIndex ($45E + slot): the children's orbit pattern, 0 or 1.
+const PATRA_MANEUVER: usize = 0x45E;
+/// asm:Flyer_Move counts only these bits of the speed.
+const FLYER_SPEED_BITS: u8 = 0xE0;
+/// asm:Flyer_ObjFlyingState ($444 + slot): 0 while a flyer speeds up, a unit a frame (asm:Flyer_State0SpeedUp).
+const FLYER_FLYING_STATE: usize = 0x444;
+/// Patra's top speed (counted bits): its speed-up ends there (zelda-asm enemies.md "# Patra", Behaviour).
+const PATRA_TOP_SPEED: u8 = 0x40;
+/// asm:Patra_ManeuverTimes' entry that every flip but the one on Patra's death reloads the timer with.
+const MANEUVER_RELOAD: u8 = 0xFF;
+/// asm:Math_OrbitSines: half a sine wave in 16 steps.
+const ORBIT_SINES: [u8; 16] =
+    [0x00, 0x18, 0x30, 0x47, 0x5A, 0x6A, 0x76, 0x7D, 0x80, 0x7D, 0x76, 0x6A, 0x5A, 0x47, 0x30, 0x18];
+const PATRA_CHILD1: u8 = crate::enums::enemy::PATRA_CHILD1;
+const PATRA_CHILD2: u8 = crate::enums::enemy::PATRA_CHILD2;
+
+/// Whether the object type is a Patra child (`$25`, `$26`).
+pub fn is_orbiter(obj_type: u8) -> bool {
+    matches!(obj_type, PATRA_CHILD1 | PATRA_CHILD2)
+}
+
+/// A Patra child's 5.8 angle after one frame's step: `$70`/256 of a step for type `$25`, `$60` for `$26`, 32 steps a
+/// circle (asm:Obj_DecreaseOrbitAngle).
+fn orbit_step(kind: u8, angle: u16) -> u16 {
+    angle.wrapping_sub(if kind == PATRA_CHILD1 { 0x70 } else { 0x60 }) & 0x1FFF
+}
+
+/// One orbiting Patra child on the frames ahead ([`orbit_path`]): its own state, the angle of the child that gates
+/// the pattern flip, and Patra's flight, each as the game's frame updates them.
+#[derive(Clone, Debug)]
+pub struct Orbit {
+    kind: u8,
+    q_speed: u16,
+    /// ObjX/ObjY with their orbit fractions, 8.8.
+    x: u16,
+    y: u16,
+    /// ObjAngleWhole/ObjAngleFrac, 5.8.
+    angle: u16,
+    /// Slot 3's kind and angle while it orbits (None: its angle byte stays as RAM holds it).
+    watch: Option<(u8, u16)>,
+    watch_whole: u8,
+    maneuver: u8,
+    timer: u8,
+    /// Patra updates (not in its spawn cloud, read as lasting: it ends on the room's ~15th frame): it flies and may
+    /// flip the pattern.
+    patra_live: bool,
+    patra_dir: u8,
+    /// Flyer_ObjSpeed, and whether it still speeds up.
+    patra_speed: u8,
+    speeding: bool,
+    patra_frac: u8,
+    /// The displacement the child adds on its next frame.
+    offset: (i8, i8),
+}
+
+impl Orbit {
+    /// The high bits of the table value the (Y, X) steps use (asm:Patra_Child1RotationCosineBits,
+    /// asm:Patra_Child2RotationBits, asm:Patra_Child1RotationSineBits, which overlap): type `$25` (6, 6) in pattern 0,
+    /// (5, 6) in 1, the ring half as tall; type `$26` (5, 5), then (6, 6), twice as wide.
+    fn bits(&self) -> (u32, u32) {
+        match (self.kind, self.maneuver & 1) {
+            (PATRA_CHILD1, 0) => (6, 6),
+            (PATRA_CHILD1, _) => (5, 6),
+            (_, 0) => (5, 5),
+            _ => (6, 6),
+        }
+    }
+}
+
+impl Iterator for Orbit {
+    type Item = (f32, f32);
+
+    /// The child's corner (ObjX, ObjY) one frame on (asm:Patra_UpdateChild_State1Orbit, then Patra's own update:
+    /// its flight and the pattern flip).
+    fn next(&mut self) -> Option<(f32, f32)> {
+        self.timer = self.timer.saturating_sub(1);
+        self.x = self.x.wrapping_add((self.offset.0 as i16 as u16) << 8);
+        self.y = self.y.wrapping_add((self.offset.1 as i16 as u16) << 8);
+        self.angle = orbit_step(self.kind, self.angle);
+        let a = (self.angle >> 8) as u8;
+        let (cosine_bits, sine_bits) = self.bits();
+        // asm:Obj_MoveAlongOrbit: X by +sin, Y by -cos (the sine a quarter circle ahead), each the q-speed times the
+        // table value's top bits (asm:Math_ShiftMultiply).
+        let product = |index: u8, bits: u32| self.q_speed * u16::from(ORBIT_SINES[usize::from(index & 0x0F)] >> (8 - bits));
+        let dx = product(a, sine_bits);
+        self.x = if a & 0x10 != 0 { self.x.wrapping_sub(dx) } else { self.x.wrapping_add(dx) };
+        let dy = product(a.wrapping_add(8), cosine_bits);
+        self.y = if a.wrapping_sub(8) & 0x10 != 0 { self.y.wrapping_sub(dy) } else { self.y.wrapping_add(dy) };
+        if let Some((kind, angle)) = self.watch {
+            let angle = orbit_step(kind, angle);
+            self.watch = Some((kind, angle));
+            self.watch_whole = (angle >> 8) as u8;
+        }
+        if self.patra_live {
+            // asm:Patra_ControlFlight, then asm:Flyer_Move: a pixel along its facing on each carry of the speed's
+            // counted bits into its fraction, the facing kept (it turns every $10 frames: unknown here).
+            if self.speeding {
+                self.patra_speed = self.patra_speed.wrapping_add(1);
+                self.speeding = self.patra_speed & FLYER_SPEED_BITS < PATRA_TOP_SPEED;
+            }
+            let (frac, carry) = self.patra_frac.overflowing_add(self.patra_speed & FLYER_SPEED_BITS);
+            self.patra_frac = frac;
+            let d = self.patra_dir;
+            let axis = |plus: u8, minus: u8| i8::from(carry && d & plus != 0) - i8::from(carry && d & minus != 0);
+            self.offset = (axis(1, 2), axis(4, 8));
+            if self.timer == 0 && self.watch_whole == 0 {
+                self.maneuver ^= 1;
+                self.timer = MANEUVER_RELOAD;
+            }
+        }
+        Some(((self.x >> 8) as f32, (self.y >> 8) as f32))
+    }
+}
+
+/// The frames ahead of the Patra child (`$25`, `$26`) in RAM `slot` (`None`: no child there, or one still waiting to
+/// appear): an endless [`Orbit`] of its corners (ObjX, ObjY), the first one frame from now. A child's ObjDir is `$80`
+/// (asm:Patra_UpdateChild: unused), so [`contact::velocity`] reads it as standing, though it moves 2-4 pixels a frame.
+/// Exact while Patra keeps its facing and is out of its spawn cloud; only Patra's turns are unknown (2.0.3.0's Patra
+/// slices, `~/zelda/slices/2.0.3.0-a3-mwg-s1/patra-bypass/`, 21 files, every orbiting child-frame over 16 frames: to
+/// the pixel given Patra's real moves; as here, 1.1 pixels off on average and at most 6 on the 16th frame, against 46
+/// and 64 for the child read as standing). Whether it can touch Link is not asked: Patra's state 0 (the last child
+/// not out yet) and the child's invincibility timer stop that.
+pub fn orbit_path(ram: &[u8], slot: usize) -> Option<Orbit> {
+    let kind = ram[OBJ_TYPE + slot];
+    if !is_orbiter(kind) || ram[OBJ_STATE + slot] == 0 {
+        return None;
+    }
+    let angle = |s: usize| u16::from(ram[OBJ_ANGLE_WHOLE + s] & 0x1F) << 8 | u16::from(ram[OBJ_ANGLE_FRAC + s]);
+    let (w, p) = (ANGLE_WATCH_SLOT, PATRA_SLOT);
+    let watching = is_orbiter(ram[OBJ_TYPE + w]) && ram[OBJ_STATE + w] != 0;
+    Some(Orbit {
+        kind,
+        q_speed: u16::from(ram[OBJ_QSPEED + slot]),
+        x: u16::from(ram[OBJ_X + slot]) << 8 | u16::from(ram[OBJ_ORBIT_FRAC_X + slot]),
+        y: u16::from(ram[OBJ_Y + slot]) << 8 | u16::from(ram[OBJ_ORBIT_FRAC_Y + slot]),
+        angle: angle(slot),
+        watch: watching.then(|| (ram[OBJ_TYPE + w], angle(w))),
+        watch_whole: ram[OBJ_ANGLE_WHOLE + w],
+        maneuver: ram[PATRA_MANEUVER + p],
+        timer: ram[OBJ_TIMER + MANEUVER_TIMER_SLOT],
+        patra_live: ram[OBJ_METASTATE + p] == 0
+            && matches!(ram[OBJ_TYPE + p], crate::enums::enemy::PATRA | crate::enums::enemy::PATRA2),
+        patra_dir: ram[OBJ_DIR + p],
+        patra_speed: ram[OBJ_ORBIT_FRAC_Y + p],
+        speeding: ram[FLYER_FLYING_STATE + p] == 0,
+        patra_frac: ram[OBJ_ORBIT_FRAC_X + p],
+        offset: (ram[FLYER_OFFSET_X + p] as i8, ram[FLYER_OFFSET_Y + p] as i8),
+    })
+}

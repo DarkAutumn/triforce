@@ -379,6 +379,7 @@ fn no_objective(state: &GameView) -> Objective {
         drops_first: false,
         bag_drops: false,
         own_bombs: state.bombs(),
+        bombs_ahead: 0,
         labels: Vec::new(),
     }
 }

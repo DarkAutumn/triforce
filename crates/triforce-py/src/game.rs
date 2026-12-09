@@ -731,6 +731,7 @@ pub fn observe<'py>(py: Python<'py>, state: &PyGameState, rupee_reserve: u8) -> 
         bag_drops: false,
         // No cheat ledger here: the bag is Link's own.
         own_bombs: state.view.bombs(),
+        bombs_ahead: 0,
         labels: Vec::new(),
     };
     let obs = builder.reset(&state.view, &objective, None, &zelda::actions::ActionMask::default());

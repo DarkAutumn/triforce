@@ -458,6 +458,7 @@ mod tests {
             drops_first: false,
             bag_drops: true,
             own_bombs: 0,
+            bombs_ahead: 0,
             labels,
         }
     }

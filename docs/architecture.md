@@ -1539,8 +1539,9 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   wall, out with 7; in with 0, the fight (no bomb in the bag), the bombs, the wall by one of them, out with 3. Before
   (2.0.0.6's floor judged on entering) a full bag crossed the room, left its four and came out with 7. `d2first`
   names no such room.
-- **The wall before the fight** (2.0.3.0; routes.yaml `bomb_rules: {wall_fight_rooms}` lists 1:0x53 alone on
-  `d3first`, decisions 2026-12-05 "Stage 1's open choices";
+- **The wall before the fight** (2.0.3.0; routes.yaml `bomb_rules: {wall_fight_rooms}` lists 1:0x53 on `d3first`,
+  decisions 2026-12-05 "Stage 1's open choices", and 9:0x56 since 2.0.4.0, the owner, Dec 8: "Just like 1x53 we need
+  to focus on getting the bomb down first then fighting", its bomb for time, not kills;
   docs/experiments/wall-fights.md; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully
   kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off"): on a step that leaves a
   listed room through its own bomb wall, while the wall is intact and no bomb has been laid at it this visit, the
@@ -1697,6 +1698,13 @@ the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-
 of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
 rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
 want of that take-back, wall-fights.md §9, arm B).
+The sword through Patra's orbiters (2.0.4.0, W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid
+damage when bypassing him"; off by default, absent from the task JSON while off, 0.5 in `patra@d3first`):
+`reward.orbiter_hit` (≥ 0) is `reward-orbiter-hit`, the value per Patra child (`$25`/`$26`) a SWORD or BEAMS step hits
+while the step's objective is no FIGHT (a crossing: 9x16 passed with 4 bombs or more, 9x61's passes), for the first
+`env::critic::ORBITER_HITS_PAID` (4) such hits a room in the episode, beside the hit's own `reward-hit`, inside the
+step's clamp (`GameplayCritic::critique_orbiter_hit`; `crates/env/tests/orbiters.rs` on two recorded crossings, one
+swing killing a child). A hit child flashes about 32 frames and touches nothing meanwhile.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -1955,7 +1963,19 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   sword's way pays 0.45; one bomb's outright kill nets 0.50 (`$40` kills either outright: −0.25 + 0.25 + 0.50); a bomb
   that kills only children nets 0.10 each − 0.25. This replaced the NSU Room's "no bomb pay for Keese" (every Keese
   there is a Vire's; Dec 4).
-- `penalty-unlanded-credit`, `penalty-bomb-spoiled` and `reward-manhandla-hand` sit outside the step's ±1 clamp.
+- *A wasted bomb* (2.0.4.0, W1; the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard. If
+  we find link never uses the bombs we've failed"; `GameplayCritic::critique_wasted_bomb`). A weapon bomb laid while a
+  monster lives in the room, with no hit predicted, whose blast ends having hurt nothing
+  (`change::Observed::blast_bombs`: no monster lost HP or died to it; a Darknut's parry is nothing) pays
+  `penalty-bomb-wasted` on the step its blast ends: `critic::WASTED_BOMB_SCALE` (a third, the one tunable) of a wall's
+  pay (0.25) while Link holds no more of his own bombs than the route still needs (`Objective::bombs_ahead`,
+  `wall_fights::bombs_ahead`: the walls not yet open and the `bomb_weapon` rooms from his step to the route's end, per
+  way; drops not counted), else nothing. With `penalty-bomb-used` such a bomb nets −0.50, as a spoiled one does. Not
+  priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
+  `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
+  monster (the efficacy mask's case), a bomb still burning when Link leaves.
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted` and `reward-manhandla-hand` sit outside the
+  step's ±1 clamp.
 
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
 hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill

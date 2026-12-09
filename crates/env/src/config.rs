@@ -380,6 +380,13 @@ pub struct RewardConfig {
     /// the default (absent from the JSON).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wall_bomb_kill: f64,
+    /// 2.0.4.0 (W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid damage when bypassing him"):
+    /// `reward-orbiter-hit` per Patra child (`$25`/`$26`) a SWORD or BEAMS step hits while the step's objective is
+    /// no fight (a crossing: 9x16 passed with 4 bombs or more, 9x61's passes), for the first
+    /// [`crate::critic::ORBITER_HITS_PAID`] such hits a room, beside the hit's own `reward-hit`; scaled by
+    /// `shaping_scale`. 0 = off, the default (absent from the JSON).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub orbiter_hit: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
     /// `--shaping-anneal` lowers it between rollouts.
     #[serde(default = "one")]
@@ -420,6 +427,7 @@ impl Default for RewardConfig {
             bomb_catch_min: 0,
             clump_spot: ClumpSpotConfig::default(),
             wall_bomb_kill: 0.0,
+            orbiter_hit: 0.0,
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
@@ -1721,6 +1729,7 @@ impl SpecialistConfig {
             ("reward.clump_spot.pull", self.reward.clump_spot.pull),
             ("reward.clump_spot.kill", self.reward.clump_spot.kill),
             ("reward.wall_bomb_kill", self.reward.wall_bomb_kill),
+            ("reward.orbiter_hit", self.reward.orbiter_hit),
             ("reward.sword_blocked_penalty", self.reward.sword_blocked_penalty),
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
@@ -3060,6 +3069,19 @@ mod tests {
         assert!(bad("name: t\nrooms: []\nsuccess: [exit-correct]\n"));
         let e = minimal("max_steps: 0").unwrap_err();
         assert!(e.0.contains("t.yaml") && e.0.contains("max_steps"), "{e}");
+    }
+
+    #[test]
+    fn the_orbiter_hit_is_off_unless_named() {
+        // 2.0.4.0 (W2): absent from the JSON while off (the pinned task hashes); named, it loads; never negative.
+        let off = minimal("").unwrap();
+        assert!(off.reward.orbiter_hit == 0.0 && off.to_json()["reward"].get("orbiter_hit").is_none());
+        let on = minimal("reward: {orbiter_hit: 0.5}").unwrap();
+        assert_eq!(on.reward.orbiter_hit, 0.5);
+        assert_eq!(on.to_json()["reward"]["orbiter_hit"], serde_json::json!(0.5));
+        for bad in ["reward: {orbiter_hit: -0.5}", "reward: {orbiter_hit: .nan}"] {
+            assert!(minimal(bad).is_err(), "{bad} should be rejected");
+        }
     }
 
     #[test]

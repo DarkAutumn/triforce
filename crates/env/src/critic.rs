@@ -7,7 +7,8 @@
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
-    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_UNLANDED_CREDIT, REWARD_LARGE, REWARD_MANHANDLA_HAND,
+    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_UNLANDED_CREDIT, REWARD_LARGE,
+    REWARD_MANHANDLA_HAND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use std::collections::{HashMap, HashSet};
@@ -15,7 +16,7 @@ use zelda::enums::{
     ActionKind, AnimationKind, AnimationState, Direction, MapLocation, SwordKind, Tile, enemy,
 };
 use zelda::game::GameView;
-use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, exit_is_correct};
+use zelda::objectives::{FLAG_ITEM_TAKEN, Objective, ObjectiveKind, exit_is_correct};
 use zelda::room::{Target, Wavefront};
 use zelda::room_state::{SecretTrigger, decode_room_state, room_flags};
 use zelda::change::CreditEntry;
@@ -55,10 +56,25 @@ pub const BOMB_SPOILED_PENALTY: f64 = REWARD_SMALL;
 /// Perhaps slightly lower to penalize the push-away, but not negative or 0"): a quarter of `reward-opened-bomb-wall`,
 /// so the wall pays 0.75 of itself when the bomb's enemy credit was spoiled (the bomb nets +0.31 against +0.50).
 pub const WALL_BOMB_SPOILED_PENALTY: f64 = REWARD_LARGE * 0.25;
+/// 2.0.4.0, W1 (the owner, Dec 8, on 2.0.3.0's seed 1227: "D4 wasted a lot of bombs [...] Put a real cost of the
+/// wasted bomb on the backlog"; and "don't go completely overboard. If we find link never uses the bombs we've
+/// failed"): `penalty-bomb-wasted`, this fraction of what a bomb is worth to the route ahead, for a weapon bomb whose
+/// blast hurt nothing ([`GameplayCritic::critique_wasted_bomb`]). A bomb is worth the wall it would open
+/// (`reward-opened-bomb-wall`) while Link holds no more of his own than the route still needs
+/// (`Objective::bombs_ahead`: its walls and bomb fights from his step on), else nothing. The one tunable: a third, so
+/// a wasted bomb the route needs nets −0.50 with `penalty-bomb-used`, as a spoiled one does. On `d3first` the route
+/// needs 24 bombs from the start and 8 or more until Dungeon 8 (`zelda::wall_fights::bombs_ahead`; drops not
+/// counted), at least the bag's 8, so the price is flat until the last walls of Dungeons 8 and 9: a bomb missing at a
+/// wall is one cheated there (the owner's goal: a win without a cheated bomb).
+pub const WASTED_BOMB_SCALE: f64 = 1.0 / 3.0;
 /// `reward-manhandla-hand` (2.0.3.0, the owner, Dec 4, "Manhandla: the bomb pays per hand killed";
 /// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d, option 2): a BOMB step, per hand its blast kills in the
 /// look-ahead, outside the step's clamp (four hands pay 3.00, one 0.75; the clamp paid one like four).
 pub const MANHANDLA_HAND_REWARD: f64 = REWARD_LARGE;
+/// The `reward-orbiter-hit` payments a room in an episode ([`GameplayCritic::critique_orbiter_hit`]): a crossing clears
+/// its way with two to four hits (2.0.3.0's swinging crossings of 9x16 hit one to three children); a whole ring
+/// (eight children, 2-3 hits each) is a fight, which the term should not buy.
+pub const ORBITER_HITS_PAID: u32 = 4;
 /// Manhandla's base: object slot 5 (asm:Manhandla_Init). It takes hits but can't die (asm:Manhandla_CheckCollisions)
 /// and pays nothing (2.0.3.0).
 const MANHANDLA_BASE_SLOT: u8 = 5;
@@ -97,6 +113,13 @@ fn splits_under_shot(state: &GameView, e: &zelda::game::Enemy) -> bool {
 /// shares and no hit: 0.10 each against its 0.25 (elsewhere until then 0.75), except the NSU Room's Keese, which pay
 /// nothing for a bomb ([`NO_KEESE_BOMB_PAY`]).
 pub const SPLIT_CHILD_REWARD: f64 = 0.1;
+
+/// A live monster is in `state`'s room for a bomb to be thrown at: active and not dying. W1 prices only bombs laid so
+/// (O4's efficacy mask takes BOMB away where none is; `zelda::efficacy::bomb_useful`, by monster type, is the same
+/// test made exact and replaces this one where both land).
+fn bomb_target_alive(state: &GameView) -> bool {
+    state.enemies.iter().any(|e| e.is_active() && !e.is_dying())
+}
 
 /// What a look-ahead prediction's firing step was paid for it ([`crate::rewards::price_predictions`]), kept by the
 /// critic until the prediction settles ([`GameplayCritic::set_prices`]).
@@ -295,6 +318,13 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
+    /// `reward.orbiter_hit` (2.0.4.0, W2; 0 off): [`GameplayCritic::critique_orbiter_hit`].
+    pub orbiter_hit: f64,
+    /// `reward-orbiter-hit` payments per room ([`ORBITER_HITS_PAID`]).
+    orbiter_hits: HashMap<MapLocation, u32>,
+    /// The `reward-orbiter-hit` payments a look-ahead prediction holds, by prediction id, with their room: given back
+    /// to the room's count for each child it never lands on (its pay is taken back by the settlement).
+    orbiter_predicted: HashMap<u64, (MapLocation, u32)>,
     correct_locations: HashSet<MapLocation>,
     /// The maze steps (room, `MazeStep` after the loop) correct maze loops reached, rewarded like new rooms.
     correct_loops: HashSet<(MapLocation, u8)>,
@@ -313,6 +343,9 @@ pub struct GameplayCritic {
     /// whose potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) is unshaped, and
     /// the next defined one settles the whole gap from here ([`GameplayCritic::critique_movement`]).
     last_potential: Option<(f64, u32)>,
+    /// The weapon bombs of Link's in the room whose blast may still hurt, by object slot (`$10`, `$11`): the price of
+    /// each if it hurts nothing (2.0.4.0, [`GameplayCritic::critique_wasted_bomb`]).
+    bomb_watch: [Option<f64>; 2],
 }
 
 impl GameplayCritic {
@@ -341,7 +374,11 @@ impl GameplayCritic {
             timed_shots: HashMap::new(),
             blocks: HashMap::new(),
             prices: HashMap::new(),
+            orbiter_hit: 0.0,
+            orbiter_hits: HashMap::new(),
+            orbiter_predicted: HashMap::new(),
             last_potential: None,
+            bomb_watch: [None; 2],
         }
     }
 
@@ -367,6 +404,7 @@ impl GameplayCritic {
         critic.beam_timed_reward = config.reward.beam_timed_reward;
         critic.beam_unfired_penalty = config.reward.beam_unfired_penalty;
         critic.bomb_catch_min = config.reward.bomb_catch_min;
+        critic.orbiter_hit = config.reward.orbiter_hit;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
         Ok(critic)
@@ -383,7 +421,10 @@ impl GameplayCritic {
         self.timed_shots.clear();
         self.blocks.clear();
         self.prices.clear();
+        self.orbiter_hits.clear();
+        self.orbiter_predicted.clear();
         self.last_potential = None;
+        self.bomb_watch = [None; 2];
     }
 
     /// Keeps what a step was paid for each look-ahead prediction it recorded
@@ -425,10 +466,12 @@ impl GameplayCritic {
         }
         self.critique_attack(c, rewards);
         self.critique_beams(c, rewards);
+        self.critique_orbiter_hit(c, rewards);
         self.critique_dodongo(c, rewards);
         self.critique_recorder(c, rewards);
         self.critique_item_usage(c, rewards);
         self.critique_settlement(c, rewards);
+        self.critique_wasted_bomb(c, rewards);
         self.critique_equipment_pickup(c, rewards);
         self.critique_puzzles(c, rewards);
         self.critique_location_change(c, rewards);
@@ -843,6 +886,57 @@ impl GameplayCritic {
         }
     }
 
+    /// 2.0.4.0 (W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid damage when bypassing him [...]
+    /// Did the same on patra 2"): `reward-orbiter-hit`, `reward.orbiter_hit` per Patra child (`$25`/`$26`) a SWORD
+    /// or BEAMS step hits while the step's objective is no fight: a crossing (9x16 passed with 4 bombs or more, 9x61's
+    /// passes; a fight's children are its targets and pay as such). A hit child flashes for about 32 frames, during
+    /// which it touches nothing (zelda-asm enemies.md "# Patra", Weapons); a dead one never comes round again.
+    /// Beside the hit's own `reward-hit`, for the first [`ORBITER_HITS_PAID`] such hits a room in the episode: what
+    /// clears the way, not a fight for its own sake; a predicted hit (a sword shot's) that never lands gives its count
+    /// back when it settles, as its pay is taken back (`penalty-unlanded-credit`). Measured on 2.0.3.0's fresh games
+    /// (Review203, `~/zelda/slices/2.0.3.0-a3-mwg-s1/patra-bypass/README.md`): 9x16's bypass hurt in 428 of 445
+    /// visits (463 of 487 hits an orbiter's) and 350 of those never swung; 9x61's second pass hurt in 536 of 583, 505
+    /// never swung.
+    fn critique_orbiter_hit(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        if self.orbiter_hit <= 0.0 {
+            return;
+        }
+        let change = c.change;
+        let child = |slot: u8| Self::kind_of(change, slot).is_some_and(zelda::threat::is_orbiter);
+        let hit = change.enemies_hit.iter().filter(|&&(slot, _)| child(slot)).count() as u32;
+        if hit != 0
+            && matches!(change.action.kind, ActionKind::Sword | ActionKind::Beams)
+            && c.prev_objective.kind != ObjectiveKind::Fight
+        {
+            let room = change.previous.full_location();
+            let paid = self.orbiter_hits.entry(room).or_insert(0);
+            let count = hit.min(ORBITER_HITS_PAID.saturating_sub(*paid));
+            *paid += count;
+            if count != 0 {
+                rewards.add(Outcome { name: "reward-orbiter-hit", value: self.orbiter_hit * f64::from(count), count });
+                // What the step's own frames landed is counted first, then each prediction's children in turn.
+                let credited = |p: &zelda::ledger::Prediction| p.credited.iter().filter(|&&(s, _)| child(s)).count();
+                let predicted = change.credit.predictions.iter().map(credited).sum::<usize>() as u32;
+                let mut left = count.saturating_sub(hit.saturating_sub(predicted));
+                for p in &change.credit.predictions {
+                    let n = (credited(p) as u32).min(left);
+                    if n != 0 {
+                        self.orbiter_predicted.insert(p.id, (room, n));
+                        left -= n;
+                    }
+                }
+            }
+        }
+        for s in &change.credit.settled {
+            if let Some((room, n)) = self.orbiter_predicted.remove(&s.id) {
+                let back = (s.unlanded.iter().filter(|&&slot| child(slot)).count() as u32).min(n);
+                if let Some(paid) = self.orbiter_hits.get_mut(&room) {
+                    *paid = paid.saturating_sub(back);
+                }
+            }
+        }
+    }
+
     /// Bombs: placing one costs (`penalty-bomb-used`: a bomb that hits nothing is a loss), each hit the bomb's own
     /// look-ahead credits to the placing step pays (`reward-bomb-hit`; 2.0.3.0: only its own prediction's,
     /// `Change::credit`, not another bomb's landing in the same step; never a split's child, which pays its share,
@@ -931,6 +1025,68 @@ impl GameplayCritic {
         }
         if spoiled != 0 {
             rewards.add(Outcome { name: PENALTY_BOMB_SPOILED, value: -spoil, count: spoiled });
+        }
+    }
+
+    /// `penalty-bomb-wasted` (2.0.4.0, W1, [`WASTED_BOMB_SCALE`]): a weapon bomb whose blast ended having hurt
+    /// nothing (no monster lost HP or died to it, `zelda::change::Observed::blast_bombs`: a Darknut's parry is
+    /// nothing) pays the price it was given when laid, on the step its blast ends, outside the step's clamp as the
+    /// spoiled bomb is. Watched from the BOMB step on are Link's bombs laid while a monster lives in the room
+    /// ([`bomb_target_alive`]) whose look-ahead predicted no hit (a predicted hit that misses is already
+    /// `penalty-bomb-spoiled`: one price per bomb that hurt nothing), and none of the bombs the route wants for
+    /// something else: one in reach of a shut wall or rock wall (`zelda::bombs::wall_in_reach`, the route's wall
+    /// bombs and 9:0x56's under the fight among them), a `bomb_weapon` room's (Manhandla) or one laid where a Dodongo
+    /// lives (its smoke stuns him, a swallow eats it: neither costs HP; `critique_dodongo` prices those), the 10th
+    /// damage-free kill's try. The price is a fraction of the bomb's worth to the route ahead, read when it is laid:
+    /// the wall's pay while Link holds no more of his own than the route still needs (`Objective::bombs_ahead`), else
+    /// 0 (no watch). A bomb still burning when Link leaves the room or dies costs nothing.
+    fn critique_wasted_bomb(&mut self, c: &Critique, rewards: &mut StepRewards) {
+        let change = c.change;
+        let (prev, curr) = (&change.previous, &change.state);
+        if change.entered_room() || prev.full_location() != curr.full_location() || curr.game_over() {
+            self.bomb_watch = [None; 2];
+            return;
+        }
+        const FIRST: u8 = zelda::ledger::BOMB_1;
+        let hurt = |slot: u8| change.observed.blast_bombs & zelda::ledger::weapon_bit(slot) != 0;
+        let (mut wasted, mut price) = (0u32, 0.0);
+        for (slot, watch) in (FIRST..).zip(self.bomb_watch.iter_mut()) {
+            let Some(cost) = *watch else { continue };
+            if hurt(slot) {
+                *watch = None;
+            } else if !zelda::bombs::bomb_unspent(curr, slot)
+                || zelda::bombs::new_bomb_slots(prev, curr).any(|(s, _)| s == slot)
+            {
+                wasted += 1;
+                price += cost;
+                *watch = None;
+            }
+        }
+        let o = c.prev_objective;
+        let worth = if o.own_bombs <= o.bombs_ahead { WASTED_BOMB_SCALE * REWARD_LARGE } else { 0.0 };
+        let dodongo = |e: &zelda::game::Enemy| matches!(e.id, enemy::DODONGO | enemy::DODONGO2);
+        if worth > 0.0
+            && change.placed_bomb()
+            && change.credit.bombs().all(|p| p.credited.is_empty())
+            && !c.map.bomb_weapon(prev.full_location())
+            && !prev.enemies.iter().any(dodongo)
+            && !prev.next_kill_arms_drop()
+            && bomb_target_alive(prev)
+        {
+            for (slot, at) in zelda::bombs::new_bomb_slots(prev, curr) {
+                if zelda::bombs::wall_in_reach(prev, at).is_some() || hurt(slot) {
+                    continue;
+                }
+                if zelda::bombs::bomb_unspent(curr, slot) {
+                    self.bomb_watch[usize::from(slot - FIRST)] = Some(worth);
+                } else {
+                    wasted += 1;
+                    price += worth;
+                }
+            }
+        }
+        if wasted != 0 {
+            rewards.add(Outcome { name: PENALTY_BOMB_WASTED, value: -price, count: wasted });
         }
     }
 
