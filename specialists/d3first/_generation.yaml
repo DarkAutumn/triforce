@@ -24,23 +24,24 @@ clips: {enabled: true, off_share: 0}
 # door's values by the reset rule anyway. The pool code stays for the product trainer.
 # 2.0.3.0 (the owner, Dec 3: "teachers may also start from arrivals harvested from the previous model's whole games
 # (real states from real play), the share a task setting"): the share is a task's own setting, 0 unless it states one
-# (`python -m triforce.arrivals harvest --model 2.0.2.0` makes the harvest, a queue job once 2.0.2.0 has landed); the
+# (`python -m triforce.arrivals harvest --model MODEL`, a queue job once MODEL has landed, makes the harvest); the
 # folder drawn must be a harvest of the model `arrivals_from` names, or of `harvested_from`'s where a task names one
 # (another model's arrivals than its table's) (`triforce.inputs.check_harvested` refuses another, one that does not
 # say, and one made on another route or walk: M2, M3).
 harvested_fraction: 0
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
 # fitted hearts and bombs table (`triforce/chain_hp.d3first.json`) the draws below take. A task draws from the table
-# only once it says it was fitted from this model (`python -m triforce.chain_hp --model 2.0.2.0`, a queue job once
-# 2.0.2.0 has landed, writes it so; run after route65 is merged: each arrival is placed by its own record on today's
-# route, and the doors after the route change are left unfitted with that reason); before that refit (today's table:
-# the old format, Teach61's refit of Dec 2 from the step-1 chains) a load draws nothing from it, and a training of a
+# only once it says it was fitted from this model (`python -m triforce.chain_hp --model MODEL`, a queue job once the
+# model has landed, writes it so: each arrival is placed by its own record on today's route, and the doors after a
+# route change are left unfitted with that reason); before that refit (a table of the old format, or another model's)
+# a load draws nothing from it, and a training of a
 # task that draws it is refused at launch (`triforce.inputs.check_arrival_table`, the review of Dec 3: the silent
 # fallback to the `hp` and `bombs` draws below was the Nov 23 failure); an arm that must train sooner says
 # `chain_hp: 0` and `chain_bombs: 0`, with their reasons, in its overlay. A table fitted from another model, or a
 # table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its own chain's
 # harvest (no manifest) sets `arrivals_from: null` in its overlay.
-arrivals_from: 2.0.2.0
+# 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
+arrivals_from: 2.0.3.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider
@@ -59,7 +60,7 @@ fresh_rooms: false
 # training draw is refitted from 2.0.2.0's whole games, and a task differs only for a stated reason (for example extra
 # low-heart starts for a boss)"). `chain_hp: 0.5` and `chain_bombs: 0.5` (the owner, Dec 4, question 28; decisions
 # 2026-12-04: "the share of resets drawn from real arrivals 0.5"; it was 1.0, the builder's reading): half the seed
-# resets hold the hearts and the bombs of one of 2.0.2.0's whole-game arrivals at the start's own door (one share
+# resets hold the hearts and the bombs of one of `arrivals_from`'s whole-game arrivals at the start's own door (one share
 # draw, both from the same arrival), once the table says it was fitted from `arrivals_from`'s model; the other half,
 # and every reset at a door with fewer than 5 arrivals there (declared by the table or the task: `fallback_doors`),
 # take the four draws below.

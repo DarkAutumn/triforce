@@ -17,15 +17,5 @@ reward:
   orbiter_hit: 0.5
 # The family's file draws half its resets' hearts from the chain table; since the owner's answer to question 28 (Dec
 # 4: "the share of resets drawn from real arrivals 0.5") the generation draws that half from the refitted table
-# (_generation.yaml) and the family's own draw went (its old reason, rounds 29-30's table, with it). Every door of this
-# task lies after the red ring's route change, where the refitted table has no arrival: it draws none (below).
-ram_randomization:
-  chain_hp: 0
-  chain_bombs: 0
-  reasons:
-    chain_hp: 'Stage78: every seed door (9x16 from W, 9x61, 9x52) lies after the route change, which chain_hp.d3first.json
-      leaves unfitted (2.0.2.0''s chains part from today''s route at step 232: they went S from 0x38 to 0x48 for 0x47''s
-      heart container, and came through 0x28 with 15 containers), and the native loader refuses a share
-      drawn from a table with no arrival in any of the task''s rooms: every reset takes the fallback draws until the
-      route''s own chains refit the table.'
-    chain_bombs: 'Stage78: as chain_hp (no arrival at any of its doors).'
+# (_generation.yaml) and the family's own draw went (its old reason, rounds 29-30's table, with it). 2.0.4.0: the
+# table is 2.0.3.0's whole games, every door of this task fitted, so it draws as the generation does.
