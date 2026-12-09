@@ -360,3 +360,49 @@ def test_a_door_is_named_as_its_start_state_is_and_the_route_has_one_identity():
     assert arrivals.state_format(b'TFZSTATE\x06\x00rest') == 6
     assert arrivals.state_format(b'not a state') is None
     assert arrivals.stale({}, arrivals.identity(ROUTE)) == list(arrivals.IDENTITY_WORDS.values())
+
+
+def test_a_lab_training_reads_the_snapshots_its_data_options_name(harvested, tmp_path, monkeypatch):
+    """`lab.train --data KIND=NAME` (2.0.4.0, the review of r44-int, P1: the generation's harvest could not be named
+    and the tracks fell to the store's current snapshot): every task reads the named harvest as its
+    `harvested_snapshot` and its curriculum from the named trajectories snapshot; both show in what the run records
+    (the arguments, the task, the manifest's data); a snapshot the store lacks, or a task naming another, is refused."""
+    from triforce import manifest, paths  # pylint: disable=import-outside-toplevel
+    from triforce.lab import collect, train as lab_train  # pylint: disable=import-outside-toplevel
+    folder, _ = harvested
+    tracks = paths.data_dir('trajectories')
+    store = tmp_path / 'store'
+    for kind in ('harvested', 'trajectories'):
+        (store / 'data' / kind / 'old').mkdir(parents=True)
+        (store / 'data' / kind / 'current').write_text('old\n', encoding='utf-8')
+    (store / 'data' / 'harvested' / 'gen4h').symlink_to(folder)
+    (store / 'data' / 'trajectories' / 'gen12').symlink_to(tracks)
+    monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    overlay = tmp_path / 'leever.yaml'
+    overlay.write_text(f"extends: {task_yaml(f'{FAMILY}@{ROUTE}')}\nharvested_from: test-model\n"
+                       "harvested_fraction: 0.5\n", encoding='utf-8')
+    args = lab_train.parse_args(['--name', 'x', '--families', f'{FAMILY}@{ROUTE}={overlay}',
+                                 '--data', 'harvested=gen4h', '--data', 'trajectories=gen12'])
+    data = collect.data_options(args.data)
+    assert data == {'harvested': 'gen4h', 'trajectories': 'gen12'}
+    family, = collect.parse_families(args.families, 1, state_route=ROUTE, states_dir=REPO_STATES_DIR,
+                                     tracks_dir=tmp_path / 'links', data=data)
+    config = family.config
+    assert config.harvested_snapshot == 'gen4h'
+    assert Path(config.harvested_dir()) == store / 'data' / 'harvested' / 'gen4h' / FAMILY
+    links = sorted((tmp_path / 'links').rglob('*'))
+    assert links and all(Path(p).resolve().is_relative_to(tracks.resolve()) for p in links if p.is_symlink())
+    recorded = manifest.data(config, REPO_STATES_DIR)
+    assert recorded['harvested']['dir'] == manifest.label(store / 'data' / 'harvested' / 'gen4h' / FAMILY)
+    assert recorded['harvested']['count'] >= 2 and recorded['harvested']['fraction'] == 0.5
+    assert vars(args)['data'] == ['harvested=gen4h', 'trajectories=gen12']        # manifest.build's arguments
+    # Without --data the store's current snapshot is read (here an empty one): the task's harvest is missing, refused.
+    with pytest.raises(SystemExit, match=r'harvested/old/ow-leever holds none'):
+        collect.parse_families([f'{FAMILY}@{ROUTE}={overlay}'], 1, curriculum=False, states_dir=REPO_STATES_DIR,
+                               data=collect.data_options([]))
+    with pytest.raises(SystemExit, match='--data harvested=nowhere'):
+        collect.data_options(['harvested=nowhere'])
+    with pytest.raises(SystemExit, match='KIND=NAME'):
+        collect.data_options(['demos=gen4h'])
+    with pytest.raises(SystemExit, match="names other"):
+        collect.with_data(config.replace(harvested_snapshot='other'), data)

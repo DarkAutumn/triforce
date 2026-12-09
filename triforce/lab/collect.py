@@ -202,14 +202,49 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     return config
 
 
+def data_options(items) -> dict:
+    """``--data KIND=NAME`` items (``triforce train``'s): kind -> store snapshot name, each one there."""
+    names = {}
+    for item in items or ():
+        kind, sep, name = item.partition('=')
+        if not sep or kind not in ('harvested', 'trajectories') or not name:
+            raise SystemExit(f"--data {item}: KIND=NAME with KIND harvested or trajectories")
+        try:
+            paths.data(kind, name)
+        except paths.MissingError as error:
+            raise SystemExit(f"--data {item}: {error}") from None
+        names[kind] = name
+    return names
+
+
+def with_data(config: SpecialistConfig, data: dict) -> SpecialistConfig:
+    """``config`` reading the snapshots ``data`` names (``data_options``; 2.0.4.0, as ``triforce train --data``): the
+    harvested one as its ``harvested_snapshot`` (a task naming another, or a folder of its own, is refused), the
+    trajectories one as its curriculum's ``<snapshot>/<family>`` unless the task names a folder of its own. The task
+    then says what it read (the manifest's task and data); without ``data`` the folders are the checkout's or the
+    store's current ones, as before."""
+    if data.get('harvested'):
+        named = config.harvested_snapshot
+        if config.harvested_states or (named is not None and named != data['harvested']):
+            raise SystemExit(f"--data harvested={data['harvested']}: {config.name} names "
+                             f"{'harvested_states ' + config.harvested_states if config.harvested_states else named}")
+        config = config.replace(harvested_snapshot=data['harvested'])
+    if data.get('trajectories') and config.curriculum.enabled and not config.curriculum.trajectories:
+        config = config.replace(curriculum={**config.to_dict()['curriculum'],
+                                            'trajectories': str(paths.data('trajectories', data['trajectories'])
+                                                                / config.name)})
+    return config
+
+
 def parse_families(items, parallel: int, shares: Optional[dict] = None, state_route: Optional[str] = None,
-                   curriculum: bool = True, states_dir=None, tracks_dir=None, others=()) -> list[Family]:
+                   curriculum: bool = True, states_dir=None, tracks_dir=None, others=(), data=None) -> list[Family]:
     """``key[=yaml]`` items (a key's task: the given yaml, else ``task_yaml``) with ``parallel`` envs split by
-    ``shares`` (key -> weight; default equal), every family at least one; with ``state_route``, each task on that
-    route's states alone (``route_only``, its links under ``tracks_dir``); a room slot's key and its family's on their
-    rooms (``room_task``: the items' keys and ``others``, keys trained or recorded beside them).  Every input a task
-    declares is checked (``triforce.inputs``: its start-state globs and harvested states under ``states_dir``, with
-    ``curriculum`` its tracks); a missing one stops the run."""
+    ``shares`` (key -> weight; default equal), every family at least one; with ``data`` (``data_options``) reading
+    those snapshots (``with_data``); with ``state_route``, each task on that route's states alone (``route_only``, its
+    links under ``tracks_dir``); a room slot's key and its family's on their rooms (``room_task``: the items' keys and
+    ``others``, keys trained or recorded beside them).  Every input a task declares is checked (``triforce.inputs``:
+    its start-state globs and harvested states under ``states_dir``, with ``curriculum`` its tracks); a missing one
+    stops the run."""
     families = []
     try:
         named = [registry.canonical_policy(item.partition('=')[0]) for item in items]
@@ -218,7 +253,7 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
         raise SystemExit(str(error)) from None
     for key, item in zip(named, items):
         path = item.partition('=')[2]
-        config = load_specialist(path or task_yaml(key))
+        config = with_data(load_specialist(path or task_yaml(key)), data or {})
         try:
             check_start_states(config, states_dir)
             if state_route:

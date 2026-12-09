@@ -1,0 +1,7 @@
+# 2.0.4.0 T4 (docs/lab.md "Two curriculum switches"; docs/retrospectives/2.0.4.md "Stage 1"): lanmola@d3first with the
+# stuck-curriculum rule, a backward track whose stage is won under 5% over a block of 300 starts retired (the rule
+# replayed on gen2 and gen3 teachers' metrics flagged only stuck tracks: 7x0d, 1x45, 8x4c). The others group trains
+# with it on every member (`--task lanmola@d3first=experiments/r44/stuck/lanmola.yaml`, one for each member).
+extends: ../../../specialists/d3first/lanmola.yaml
+curriculum:
+  stuck: {episodes: 300, success: 0.05}

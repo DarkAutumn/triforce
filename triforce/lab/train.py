@@ -71,7 +71,7 @@ from ..train import (CONFIRM_EPISODES, EXIT_INTERRUPTED, EarlyStop, curriculum_s
                      interrupts_held, resolve_warm_start, run_status)
 from . import groups, health
 from .auxiliary import AuxLoss, aux_loss, held_out
-from .collect import MultiCollector, NeedSampler, Teachers, parse_families, teacher_paths
+from .collect import MultiCollector, NeedSampler, Teachers, data_options, parse_families, teacher_paths
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
                      read_reference, widen_loaded)
@@ -153,6 +153,11 @@ def parse_args(argv=None):
                         help="the store's team teachers and --load names resolve in (NAME, current, "
                              "NAME+SLOT=RUN...); the run is allocated in the store and sealed at the end")
     parser.add_argument('--states-dir', default=None)
+    parser.add_argument('--data', action='append', default=[], metavar='KIND=NAME',
+                        help="read this store snapshot of a data kind (harvested, trajectories) for every task, as "
+                             "`triforce train --data` (lab.collect.with_data: the task's harvested_snapshot, its "
+                             "curriculum's <snapshot>/<family>); default: this checkout's own folder while it has one, "
+                             "else the kind's current snapshot")
     parser.add_argument('--save-every', type=int, default=10)
     parser.add_argument('--checkpoint-every', type=int, default=0,
                         help="also keep a numbered checkpoint every N iterations (select-checkpoint reads them)")
@@ -722,7 +727,8 @@ def main(argv=None) -> Path:
     shares = {**(group.shares if group is not None else {}),
               **{k: float(w) for k, _, w in (s.partition('=') for s in args.shares)}}
     families = parse_families(args.families, args.parallel, shares, args.state_route,
-                              curriculum=not args.no_curriculum, states_dir=args.states_dir)
+                              curriculum=not args.no_curriculum, states_dir=args.states_dir,
+                              data=data_options(args.data))
     # The fitted table the seed resets draw hearts and bombs from (2.0.3.0): refused before the job waits when it is
     # not the one the tasks name, and the doors that keep the old draws listed (`triforce.inputs.check_arrival_table`).
     # Seeds on unfitted heart rows: refused, or stated when the run allows them (`inputs.check_unfitted_hearts`).

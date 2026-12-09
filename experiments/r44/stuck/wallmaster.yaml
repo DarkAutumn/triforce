@@ -1,0 +1,8 @@
+# 2.0.4.0 T4 (docs/lab.md "Two curriculum switches"; docs/retrospectives/2.0.4.md "Stage 1"): wallmaster@d3first with the
+# stuck-curriculum rule, a backward track whose stage is won under 5% over a block of 300 starts retired (the rule
+# replayed on gen2 and gen3 teachers' metrics flagged only stuck tracks: 7x0d, 1x45, 8x4c). The others group trains
+# with it on every member (`--task wallmaster@d3first=experiments/r44/stuck/wallmaster.yaml`, one for each member);
+# alone, it is the 7x0d slot arm W-S (stuck, no phase starts).
+extends: ../../../specialists/d3first/wallmaster.yaml
+curriculum:
+  stuck: {episodes: 300, success: 0.05}
