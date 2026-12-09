@@ -42,10 +42,18 @@ DIRS = {1: 'E', 2: 'W', 4: 'S', 8: 'N'}
 REACH = 0x40                                        # zelda::hands::REACH
 
 
+def trip_side(step: int) -> str:
+    """The side a hand on trip ``step`` comes at Link from (``zelda::hands::trip_side``): ``Steps_OtherWay`` (bit 3)
+    set, N along a side wall and W along the top or bottom; else S or E."""
+    other_way = bool(step & 0x08)
+    if WALLS[(step >> 4) & 3] in ('W', 'E'):
+        return 'N' if other_way else 'S'
+    return 'W' if other_way else 'E'
+
+
 def side_of(dx: int, dy: int) -> str:
     """The side something ``(dx, dy)`` pixels from Link is on, by the longer axis ('' on a diagonal or on him):
-    ``zelda::hands::side_of``. A hand coming out is ``$24``/``$32`` along its wall and ``$20`` across: the side it
-    comes at him from."""
+    ``zelda::hands::side_of``."""
     if abs(dx) > abs(dy):
         return 'E' if dx > 0 else 'W'
     if abs(dy) > abs(dx):
@@ -95,8 +103,8 @@ def scan_replay(path: str) -> list:
                 if alive(ram, s) and ram[OBJ_STATE + s] == 1 and (prev[OBJ_STATE + s] == 0
                                                                    or ram[TILES + s] < prev[TILES + s]):
                     v['hands'].append({'f': f, 'slot': s, 'wall': WALLS[(ram[OBJ_STEP + s] >> 4) & 3], 'link': link,
-                                       'at': (ram[OBJ_X + s], ram[OBJ_Y + s]),
-                                       'from': side_of(ram[OBJ_X + s] - ram[OBJ_X], ram[OBJ_Y + s] - ram[OBJ_Y])})
+                                       'at': (ram[OBJ_X + s], ram[OBJ_Y + s]), 'step': ram[OBJ_STEP + s],
+                                       'from': trip_side(ram[OBJ_STEP + s])})
                 elif not alive(ram, s) and prev[OBJ_STATE + s] == 1 and ram[GAME_MODE] == PLAY:
                     v['kills'].append({'f': f, 'slot': s, 'wall': WALLS[(prev[OBJ_STEP + s] >> 4) & 3]})
             for s in FIRE_SLOTS:
@@ -131,8 +139,9 @@ def scan(dest: Path, folders: list, parallel: int):
 
 
 def hand_side(h: dict) -> str:
-    """A scanned hand's side, from where it and Link stood as it came out (the rule of this file, whatever scan
-    wrote the line)."""
+    """A scanned hand's side: its trip's (a line without the step, from an older scan: where it and Link stood)."""
+    if 'step' in h:
+        return trip_side(h['step'])
     return side_of(h['at'][0] - h['link'][0], h['at'][1] - h['link'][1])
 
 

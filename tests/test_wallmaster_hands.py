@@ -17,9 +17,9 @@ def test_hands_come_from_the_wall_link_stands_at_and_the_side_he_faces():
     """Link at the door's spot ($20, $8D) stands flush with the W wall (asm:Wallmaster_Update): the first hand comes
     out of it at once, and with Link facing E (not up) on the down side (asm:Wallmaster_CalcStartPosition), so it
     comes up the wall at him from the S. The fire laid S lies on its way and kills it (2.0.3.0's line): a fire toward
-    a near hand on its side. Stepped up the wall facing N, the next hand of the W wall comes down at him from the N,
-    out on the step the fire N is made: no hand was out when that step began, so it is no fire made with a hand out.
-    The episode ends at its step limit (the visit's exit `timeout`)."""
+    a near hand on its side. Stepped up the wall facing N (the decreasing way: `Steps_OtherWay`), the next hand of the
+    W wall comes down at him from the N, out on the step the fire N is made: a fire toward it too (a hand that comes
+    out inside the step counts with the step). The episode ends at its step limit (the visit's exit `timeout`)."""
     require_state(DOOR)
     fields = load_specialist(task_yaml('wallmaster@d3first')).to_dict()
     fields['max_steps'] = len(PLAY)
@@ -35,4 +35,4 @@ def test_hands_come_from_the_wall_link_stands_at_and_the_side_he_faces():
     assert len(hands) == 21
     assert {k: v for k, v in hands.items() if v} == {
         'out_w': 2, 'from_s': 1, 'from_n': 1, 'killed_w': 1, 'fires_s': 1, 'fires_n': 1,
-        'fires_hand_out': 1, 'toward_s': 1}
+        'fires_hand_out': 2, 'toward_s': 1, 'toward_n': 1}

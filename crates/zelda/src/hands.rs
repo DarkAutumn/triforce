@@ -61,9 +61,22 @@ pub fn hand_wall(step: u8) -> Direction {
     }
 }
 
+/// The side a hand on trip `step` comes at Link from (asm:Wallmaster_CalcStartPosition): it starts on the side of
+/// Link he faces when he faces the wall's decreasing way (up along a side wall, left along the top or bottom), and the
+/// trip then runs the other way (`Steps_OtherWay` `$08`, bit 3 of the step all trip long); else on the increasing
+/// side. So a side wall's hand comes from N (`$08` set) or S, a top or bottom wall's from W or E.
+pub fn trip_side(step: u8) -> Direction {
+    let other_way = step & 0x08 != 0;
+    match (hand_wall(step), other_way) {
+        (Direction::W | Direction::E, true) => Direction::N,
+        (Direction::W | Direction::E, false) => Direction::S,
+        (_, true) => Direction::W,
+        (_, false) => Direction::E,
+    }
+}
+
 /// The side something `(dx, dy)` pixels from Link is on, by the longer axis (`Direction::None` on a diagonal or on
-/// him). A hand coming out is `$24`/`$32` along its wall from Link and `$20` across: the side it comes at him from
-/// along the wall.
+/// him).
 pub fn side_of(dx: i32, dy: i32) -> Direction {
     match (dx.abs().cmp(&dy.abs()), dx.signum(), dy.signum()) {
         (std::cmp::Ordering::Greater, 1, _) => Direction::E,
@@ -131,15 +144,15 @@ impl AddAssign for Sides {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandStats {
     /// Hands that came out (a trip begun), by the wall they came out of, and by the side they came at Link from
-    /// ([`side_of`], from where he stood then).
+    /// ([`trip_side`]).
     pub out: Sides,
     pub from: Sides,
     /// Hands killed, by the wall they came out of.
     pub killed: Sides,
     /// Fires made while a Wallmaster was in the room, by direction.
     pub fires: Sides,
-    /// Of those fires, the ones made while a hand was out, and by direction the ones toward the side an out hand
-    /// within [`REACH`] of Link stood on ([`side_of`], where Link and the hands stood when the step began).
+    /// Of those fires, the ones made on a step a hand was out in, and by direction the ones toward the side such a
+    /// hand near Link stood on ([`HandStats::update`]).
     pub fires_hand_out: u32,
     pub toward: Sides,
 }
@@ -152,6 +165,10 @@ impl HandStats {
         {
             return;
         }
+        // The hands a fire of this step may go toward: those out as it began (by where they stood then, within
+        // REACH), and those that came out during it (by their trip: a hand comes out within REACH of Link). The
+        // order of a fire and a hand coming out inside one step is not seen; a hand comes out of the wall Link stands
+        // flush with, the fire goes out ahead of him.
         let (mut any_out, mut near) = (false, 0u8);
         for s in MONSTERS {
             if !alive(prev, s) {
@@ -172,9 +189,11 @@ impl HandStats {
                 && curr[OBJ_STATE + s] == 1
                 && (!was_out || curr[TILES_CROSSED + s] < prev[TILES_CROSSED + s]);
             if came_out {
-                self.out.add(hand_wall(curr[WALLMASTER_STEP + s]));
-                let (dx, dy) = offset(curr, s);
-                self.from.add(side_of(dx, dy));
+                let step = curr[WALLMASTER_STEP + s];
+                self.out.add(hand_wall(step));
+                self.from.add(trip_side(step));
+                any_out = true;
+                near |= side_bit(trip_side(step));
             }
         }
         for s in FIRE_SLOTS {
@@ -305,17 +324,34 @@ mod tests {
         }
     }
 
-    /// A hand coming out is `$24`/`$32` along its wall from Link and `$20` across: the longer axis is along the wall,
-    /// the side it comes at him from. Out of a wall, the longer axis says where it stands.
+    /// Out of a wall, the longer axis of a hand's offset says where it stands.
     #[test]
-    fn a_hand_comes_along_its_wall() {
+    fn the_side_a_hand_stands_on() {
         assert_eq!(side_of(-0x20, 0x24), Direction::S);
-        assert_eq!(side_of(0x20, -0x32), Direction::N);
         assert_eq!(side_of(0x32, -0x20), Direction::E);
-        assert_eq!(side_of(-0x24, 0x20), Direction::W);
         assert_eq!(side_of(-0x10, 0), Direction::W);
+        assert_eq!(side_of(0, -0x08), Direction::N);
         assert_eq!(side_of(0, 0), Direction::None);
         assert_eq!(side_of(0x10, 0x10), Direction::None);
+    }
+
+    /// asm:Wallmaster_CalcStartPosition: Link facing up along a side wall (left along the top or bottom) gets the hand
+    /// on that side, its trip `Steps_OtherWay` (`+$08`); otherwise on the down (right) side. Whatever the squares
+    /// crossed (up to 7).
+    #[test]
+    fn a_trip_names_the_side_the_hand_comes_from() {
+        for (base, side) in [
+            (0x00, Direction::S),
+            (0x08, Direction::N),
+            (0x10, Direction::S),
+            (0x18, Direction::N),
+            (0x20, Direction::E),
+            (0x28, Direction::W),
+            (0x30, Direction::E),
+            (0x38, Direction::W),
+        ] {
+            assert_eq!((trip_side(base), trip_side(base + 7)), (side, side), "step {base:#04x}");
+        }
     }
 
     /// 2.0.3.0's line in 7x0d: Link at the W wall below the door, a hand of the W wall coming up it from the S, the
