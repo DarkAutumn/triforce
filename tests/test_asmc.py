@@ -685,6 +685,37 @@ def test_a_callee_entered_outside_its_domain_or_bank_is_outside_unless_played(tm
     assert [line.split()[1] + " " + line.split()[6] for line in lines[:3]] == ["0 FAIL", "3 ok", "4 FAIL"], lines
 
 
+def test_a_callee_domain_reads_the_callees_bank(tmp_path):
+    """Dec 9 (the sweep's run-game-nmi.c): 35 played calls of Nmi_Isr failed `enters Transfer_SendCurBuf outside
+    its domain`: its rows read Transfer_BufAddrs in bank 6, which Nmi_Isr selects just before the call, and the
+    check ran before the wrapper mapped bank 6. Hand-made: a C RoomFlags_MarkVisited (fixed bank) calls
+    Moldorm_Init (bank 4, empty) after an absorbed switch to bank 4; Moldorm_Init's domain is its bank's first ROM
+    byte ($BD at $8000)."""
+    require_rom()
+    prove = load("prove")
+    labels = prove.Labels()
+    cdir = tmp_path / "c"
+    shutil.copytree(prove.CDIR, cdir, ignore=shutil.ignore_patterns("*.c", "bank*", "accepted.tsv"))
+    (cdir / "fixed.c").write_text('#include "zelda.h"\n\nvoid RoomFlags_MarkVisited(void)\n{\n    Moldorm_Init();\n}\n')
+    (cdir / "bank4.c").write_text('#include "zelda.h"\n\nvoid Moldorm_Init(void)\n{\n}\n')
+    (cdir / "accepted.tsv").write_text("routine\tkind\titem\treason\nMoldorm_Init\tdomain\tMEM[0x8000] == 0xBD\ttest\n")
+    prove.CDIR, prove.ACCEPTED = cdir, cdir / "accepted.tsv"
+    translated, _, externals = prove.read_c()
+    _, domains = prove.load_accepted()
+    out = tmp_path / "out"
+    out.mkdir()
+    prove.write_generated(out, labels, translated, externals, ["RoomFlags_MarkVisited"], domains)
+    prove.build(out, os.environ.get("CC", "cc"), cdir)
+    regs = bytes([0, 0, 0, 0x04])
+    rec = bytes([0xCA, 0]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0]) + diff_record([])
+    rec += bytes([7]) + struct.pack("<HH", 0, 0) + bytes([5, 4]) + diff_record([])
+    rec += bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+    path = out / "cases.bin"
+    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + rec)
+    lines = prove.run_harness(out, path).stdout.split("\n")
+    assert " ok " in lines[0], lines[0]
+
+
 def test_a_flipped_return_sense_lists_the_callers_in_other_files():
     """Dec 8 (AsmC7b): slice 1 turned Collision_TestPoints from "returns Z" to "returns !Z"; a caller in another
     file, proven before, still compiled and returned the old sense. protodiff.py lists such callers: a change the

@@ -368,9 +368,11 @@ def write_wraps(out, labels, translated, domains=()):
       reaching the routine with another bank mapped (no switch before it) runs that bank's bytes: outside for a
       swept or forced case (Damage_HandleWeaponHit's swept ObjType calling Gohma_HandleWeaponCollision), a
       failure for a played one.
-    - Its domain (its accepted.tsv rows) at its entry (callee_domain, harness.h): a swept or forced case that
-      enters it outside is outside the caller's domain too (Mode5Play_Update's swept Vire ObjState $80); a played
-      one fails. Checked when every register the rows name is an input the prototype hands it.
+    - Its domain (its accepted.tsv rows) at its entry, its bank in MEM as the game has it there (callee_domain,
+      harness.h): a swept or forced case that enters it outside is outside the caller's domain too
+      (Mode5Play_Update's swept Vire ObjState $80); a played one fails. Checked when every register the rows name
+      is an input the prototype hands it. Transfer_SendCurBuf's rows read Transfer_BufAddrs in bank 6, which its
+      caller Nmi_Isr (fixed bank) selects just before the call.
     The linker's --wrap sends every call from another file through the wrapper; a call inside one file is not
     wrapped (one bank, the exit bank the file's own, and no domain check)."""
     protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
@@ -410,7 +412,7 @@ def write_wraps(out, labels, translated, domains=()):
         else:
             enter, after = "", f"bank_leave({leave});" if leave is not None else ""
         body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else f"    {call};\n    {after}")
-        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{check}{enter}{body}\n}}\n")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{enter}{check}{body}\n}}\n")
         names.append(name)
     (out / "wraps.c").write_text("\n".join(wraps))
     (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
