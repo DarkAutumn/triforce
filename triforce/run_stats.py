@@ -34,6 +34,13 @@ error; numbers the records lack are null, never zero):
   entering, wraps taken, visits without a hit, carriers aimed at on entering and at all, killed, their bombs dropped
   and taken; ``runs`` adds per run the kills where the route crossed, expected wraps not taken, hits in rooms with a
   planned path and carriers' bombs taken (``compare`` pairs them).
+- ``hands`` (2.0.4.0 T1, ``crates/zelda/src/hands.rs``; the owner, Dec 8, on 7x0d's fire always going south): by
+  room, over the visits a Wallmaster hand came out or died or Link made a fire with one there, the hands by the wall
+  they came out of and by the side they came at Link from, the visits with a hand from each wall, the hands killed by
+  wall, the fires by direction, the fires made with a hand out and with one near Link, by direction those toward the
+  side a near hand stood on and their share of the fires with one near, and the per-visit check: of the visits a hand
+  came out in (those out where it begins count), those where Link fired toward every side one came at him from;
+  ``runs`` adds per run the fires with a hand near and the share of them toward its side (``compare`` pairs it).
 - ``flags`` (``{level: red|note, code, text}``: ``chain_flags``), ``manifest`` (the meta's, else null),
   ``provenance`` (route, start, stop, clips, the team), ``records`` (the counters the records carry, runs asked and
   played, the seeds).
@@ -267,6 +274,72 @@ class Goals:
                             'bombs': self.carrier_bombs, 'taken': self.carrier_taken}}
 
 
+SIDES = ('n', 's', 'w', 'e')
+HAND_GROUPS = ('out', 'from', 'killed', 'fires', 'toward')
+
+
+def hand_visit(v: dict) -> Optional[dict]:
+    """A visit's Wallmaster hands and fires (2.0.4.0 T1, ``crates/zelda/src/hands.rs``: the record's ``hand_*``), None
+    for a record without them or a visit where no hand came out or died and no fire was made with a Wallmaster
+    there."""
+    if v.get('hand_out_n') is None:
+        return None
+    h = {group: {side: v.get(f'hand_{group}_{side}') or 0 for side in SIDES} for group in HAND_GROUPS}
+    h['fires_hand_out'] = v.get('hand_fires_hand_out') or 0
+    h['fires_hand_near'] = v.get('hand_fires_hand_near') or 0
+    if not any(h[group][side] for group in ('out', 'killed', 'fires') for side in SIDES):
+        return None
+    return h
+
+
+class Hands:
+    """One room's Wallmaster hands against Link's fires (2.0.4.0 T1; the owner, Dec 8, on 7x0d: "link always shoots
+    fire south, even when he's been knocked into a position that means the wallmasters are coming from the east"):
+    the walls the hands came out of and the sides they came at Link from, the hands killed by wall, the fires by
+    direction, the fires made with a hand out, those with a hand near Link and by direction those toward the side a
+    near hand stood on (their share of the fires with a hand near), and the per-visit check: of the visits a hand came
+    out in (the hands out where a visit begins count), those where Link fired toward every side one came at him from
+    (a fire toward a near hand on that side)."""
+
+    def __init__(self):
+        self.visits = 0
+        self.sums = {group: Counter() for group in HAND_GROUPS}
+        self.wall_visits = Counter()      # visits with a hand out of each wall
+        self.fires_hand_out = self.fires_hand_near = 0
+        self.hand_visits = self.covered = 0
+
+    def add(self, h: dict):
+        self.visits += 1
+        for group, counter in self.sums.items():
+            counter.update(h[group])
+        self.wall_visits.update(side for side, n in h['out'].items() if n)
+        self.fires_hand_out += h['fires_hand_out']
+        self.fires_hand_near += h['fires_hand_near']
+        sides = [side for side, n in h['from'].items() if n]
+        if sides:
+            self.hand_visits += 1
+            self.covered += all(h['toward'][side] for side in sides)
+
+    def out(self) -> dict:
+        toward = sum(self.sums['toward'].values())
+        return {'visits': self.visits,
+                **{group: {side.upper(): counter[side] for side in SIDES} for group, counter in self.sums.items()},
+                'wall_visits': {side.upper(): self.wall_visits[side] for side in SIDES},
+                'fires_hand_out': self.fires_hand_out, 'fires_hand_near': self.fires_hand_near,
+                'fires_toward': rate_block(toward, self.fires_hand_near) if self.fires_hand_near else None,
+                'covered': rate_block(self.covered, self.hand_visits) if self.hand_visits else None}
+
+
+def hand_run_values(visits: list) -> dict:
+    """One run's fires made with a Wallmaster hand near Link, and the share of them toward a near hand's side (None
+    for records without the fields, and the share None for a run without such a fire)."""
+    if not visits or any(v.get('hand_out_n') is None for v in visits):
+        return {'hand_fires_near': None, 'hand_toward_share': None}
+    fires = sum(v.get('hand_fires_hand_near') or 0 for v in visits)
+    toward = sum(v.get(f'hand_toward_{side}') or 0 for v in visits for side in SIDES)
+    return {'hand_fires_near': fires, 'hand_toward_share': toward / fires if fires else None}
+
+
 def goal_run_values(played: list) -> dict:
     """One run's goal measures (None for records without the fields): kills where the route crossed (carriers
     aside), expected wraps not taken, hits in rooms with a planned path, carriers' bombs taken."""
@@ -376,6 +449,7 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
     networks: dict = defaultdict(Counter)
     beam_first_room = Counter()
     by_goal: dict = defaultdict(Goals)
+    by_hands: dict = defaultdict(Hands)
     seeds = []
     for index, run in enumerate(runs):
         seed = run.get('seed')
@@ -408,6 +482,8 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
             groups_all.add(key, outcome, figures, family, room)
             by_room[room].add(key, outcome, figures, family, room)
             by_family[family].add(key, outcome, figures, family, room)
+            if (h := hand_visit(v)) is not None:
+                by_hands[room].add(h)
             step = v.get('step')
             if step is not None:
                 by_step[step].add(key, outcome, figures, family, room)
@@ -437,6 +513,8 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
         per_run['beam_lost_at'].append(None if exact is None else exact[0])
         per_run['beam_held'].append(None if exact is None else exact[1])
         for name, value in goal_run_values(played).items():
+            per_run[name].append(value)
+        for name, value in hand_run_values(played).items():
             per_run[name].append(value)
     n = len(runs)
     wins = endings['w']
@@ -491,6 +569,7 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
         },
         'goals': {str(step): {**by_goal[step].out(), 'room': names[step][0], 'family': names[step][1]}
                   for step in sorted(by_goal)},
+        'hands': {room: by_hands[room].out() for room in sorted(by_hands)},
         'time': {**{str(step): {**(distribution(list(enter[step].values())) or {}), 'room': names[step][0],
                                 'family': names[step][1]} for step in sorted(enter)},
                  'end': distribution(per_run['end'])},
@@ -898,7 +977,7 @@ def eval_stats(result: dict, source: Optional[str] = None, meta: Optional[dict] 
     # pylint: disable=too-many-locals
     records = sorted(result.get('records') or (), key=lambda r: (r.get('start_state', ''), r.get('seed', 0)))
     family = result.get('specialist')
-    groups_all, by_room = Group(), defaultdict(Group)
+    groups_all, by_room, by_hands = Group(), defaultdict(Group), defaultdict(Hands)
     by_state: dict = defaultdict(lambda: [0, 0])
     endings, death_rooms, stuck_reasons, error_reasons = Counter(), Counter(), Counter(), Counter()
     per_run = defaultdict(list)
@@ -924,6 +1003,8 @@ def eval_stats(result: dict, source: Optional[str] = None, meta: Optional[dict] 
             figures = visit_figures(v, 'evaluate')
             groups_all.add(key, outcome, figures, family, room)
             by_room[room].add(key, outcome, figures, family, room)
+            if (h := hand_visit(v)) is not None:
+                by_hands[room].add(h)
         rooms_held, frames_held, _, _ = beams_held(visits)
         exact = beams_lost_at(visits)
         per_run['frames'].append(record.get('frames'))
@@ -939,6 +1020,8 @@ def eval_stats(result: dict, source: Optional[str] = None, meta: Optional[dict] 
         per_run['beam_frames'].append(frames_held)
         per_run['beam_lost_at'].append(None if exact is None else exact[0])
         per_run['beam_held'].append(None if exact is None else exact[1])
+        for name, value in hand_run_values(visits).items():
+            per_run[name].append(value)
     n = len(records)
     has_visits = any(r.get('visits') for r in records)
     counters = ('round40' if any(round40(v) for r in records for v in r.get('visits') or ())
@@ -963,6 +1046,7 @@ def eval_stats(result: dict, source: Optional[str] = None, meta: Optional[dict] 
         'beams': {'rooms_with_beams': mean_of(per_run['beam_rooms']),
                   'frames_with_beams': mean_of(per_run['beam_frames']),
                   'held_frames': mean_of(per_run['beam_held'])},
+        'hands': {room: by_hands[room].out() for room in sorted(by_hands)},
         'runs': {'seeds': keys, 'result': ''.join(eval_letter(r) for r in records), **dict(per_run)},
     }
     flags = common_flags(stats, 'episodes', stuck=False)
@@ -1274,6 +1358,9 @@ def show(stats: dict, rooms: int = 20, family: Optional[str] = None) -> str:
     if stats.get('goals') and not family:
         lines += ['', "## Route goals (what each step expected, from the route's data, and what happened)", '']
         lines += goal_table(stats['goals'])
+    if stats.get('hands'):
+        lines += ['', HANDS_TITLE, '']
+        lines += hand_table(stats['hands'])
     lines += ['', '## Families', '']
     lines += table(GROUP_HEADER, [group_row(name, g) for name, g in stats['by_family'].items()
                                   if family in (None, name)])
@@ -1321,6 +1408,35 @@ def goal_table(goals: dict, other: Optional[dict] = None) -> list:
             cells = [f"{a} \\| {b}" for a, b in zip(cells, goal_cells(o))]
         rows.append([label, head.get('family', ''), expects, *cells])
     return table(['step', 'family', 'expects', *GOAL_HEADER], rows)
+
+
+HANDS_TITLE = ("## Wallmaster hands against Link's fires (the walls they came out of, the sides they came at him "
+               "from, N S W E)")
+HAND_HEADER = ['visits', 'hands by wall', 'visits with a hand by wall', 'hands by side', 'killed by wall',
+               'fires by direction', 'fires with a hand out', 'with a hand near', 'toward a near hand, by direction',
+               'toward a near hand', 'visits: every side fired at']
+
+
+def hand_cells(h: Optional[dict]) -> list:
+    """A room's hand figures as table cells (``-`` for a file without the room)."""
+    if not h:
+        return ['-'] * len(HAND_HEADER)
+    four = lambda d: ' '.join(str(d[side]) for side in 'NSWE')  # noqa: E731
+    share = lambda b: f"{b['successes']}/{b['n']} ({100 * b['rate']:.0f}%)" if b else '-'  # noqa: E731
+    return [h['visits'], four(h['out']), four(h['wall_visits']), four(h['from']), four(h['killed']),
+            four(h['fires']), h['fires_hand_out'], h.get('fires_hand_near', '-'), four(h['toward']),
+            share(h.get('fires_toward')), share(h.get('covered'))]
+
+
+def hand_table(hands: dict, other: Optional[dict] = None) -> list:
+    """The Wallmaster hands by room (one file, or two side by side: each cell ``base | arm``)."""
+    rows = []
+    for room in sorted(set(hands) | set(other or {})):
+        cells = hand_cells(hands.get(room))
+        if other is not None:
+            cells = [f"{a} \\| {b}" for a, b in zip(cells, hand_cells(other.get(room)))]
+        rows.append([room, *cells])
+    return table(['room', *HAND_HEADER], rows)
 
 
 def show_train(stats: dict) -> list:
@@ -1472,10 +1588,15 @@ def compare(base: dict, arms: list, min_pairs: int = 20) -> str:
     lines += metric('Expected screen wraps not taken a run', 'goal_wraps_missed')
     lines += metric('Hits in rooms with a planned path a run', 'goal_planned_hits')
     lines += metric("Carriers' bombs taken a run", 'goal_carrier_bombs')
+    lines += metric("Share of the fires made with a Wallmaster hand near that went toward a near hand's side, a run "
+                    "(2.0.4.0 counters)", 'hand_toward_share')
     for arm, name in zip(arms, names[1:]):
         if base.get('goals') or arm.get('goals'):
             lines += ['', f"## Route goals by step ({names[0]} | {name}; not paired)", '']
             lines += goal_table(base.get('goals') or {}, arm.get('goals') or {})
+        if base.get('hands') or arm.get('hands'):
+            lines += ['', f"{HANDS_TITLE[:-1]}; {names[0]} | {name}; not paired)", '']
+            lines += hand_table(base.get('hands') or {}, arm.get('hands') or {})
     lines += ['', '## Shooting, all visits', '']
     rows = []
     for s, name in zip([base, *arms], names):

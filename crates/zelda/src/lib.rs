@@ -26,6 +26,7 @@ pub mod game;
 pub mod game_map;
 pub mod goals;
 pub mod graphics;
+pub mod hands;
 pub mod hearts;
 pub mod ledger;
 pub mod linger;
