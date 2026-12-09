@@ -1629,9 +1629,12 @@ lying clock is none while a Wallmaster is still to come, and the wavefront goes 
 from which Link or his swing would take it, "The clock fence" above; until then the tiles on which he would touch it),
 so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
 stays two squares inside its wall, out of the sword's reach, and the room can't be cleared). 2.0.4.0: nor, while the
-objective is a fight, while a live monster is a long walk away (`GameView::monster_beyond_walk`: Link's walk to it
-in plain steps at least `LONG_WALK` more than the tiles between them, or none; the 2.0.3.0 review's 4:0x31, a Red
-Keese frozen beyond the water that the network never walked round to). That clock is no target but has no fence.
+objective is a fight, while taking it could strand the fight (`GameView::clock_would_strand`: a live monster a long
+walk away, `GameView::monster_beyond_walk`, Link's walk to it in plain steps at least `LONG_WALK` more than the tiles
+between them or none; or a Keese in a room with water, which may freeze over it; the 2.0.3.0 review's 4:0x31, a Red
+Keese frozen beyond the water that the network never walked round to). Then every lying clock is fenced as a
+Wallmaster's is too (`objective::walk_fence`, `Session::set_walk_fence`: the mask, the executor and the path search;
+the observation's grid does not draw that fence).
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
 `reward.drops_first` (round 25, boss-manhandla; default false): once the objective is no fight, the wanted drops

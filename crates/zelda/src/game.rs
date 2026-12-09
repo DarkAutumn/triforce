@@ -705,6 +705,17 @@ impl GameView {
         })
     }
 
+    /// A clock taken now could strand the fight (2.0.4.0's clock rule): a live monster is a long walk from Link
+    /// already ([`GameView::monster_beyond_walk`]), or a Keese lives in a room with water, where wherever it is when
+    /// the clock freezes it may be over the water or beyond it. The 2.0.3.0 review's 4:0x31: at the clock's drop every
+    /// monster was on Link's side, and the last Red Keese flew over the water before he took it; from that moment, 30
+    /// tries of 30 took the clock under the long-walk test alone.
+    pub fn clock_would_strand(&self) -> bool {
+        use crate::enums::enemy::{BLACK_KEESE, BLUE_KEESE, RED_KEESE};
+        let keese = self.active_enemies().any(|e| matches!(e.id, BLUE_KEESE | RED_KEESE | BLACK_KEESE));
+        (keese && self.room().has_water()) || self.monster_beyond_walk()
+    }
+
     /// The X and Y ranges Link keeps to here ([`LinkBounds`]): the overworld's screen or a room's walls.
     pub fn link_bounds(&self) -> LinkBounds {
         if self.level() == 0 && !self.in_cave() { OW_LINK_BOUNDS } else { UW_LINK_BOUNDS }

@@ -387,6 +387,11 @@ impl Room {
         if self.overworld { OW_WATER_TILES.contains(&tile) && !ow_override(tile) } else { tile == WATER_TILE }
     }
 
+    /// The room holds water anywhere ([`Room::is_water`]).
+    pub fn has_water(&self) -> bool {
+        self.tiles.iter().any(|&t| self.is_water(t))
+    }
+
     /// The room's grid-point skips as path-search jumps (`crate::clips::skip_jumps`), built once per room model.
     pub fn skip_jumps(&self) -> &[Jump] {
         self.jumps.get_or_init(|| crate::clips::skip_jumps(self))

@@ -469,7 +469,7 @@ fn the_mask_and_the_walk_keep_link_out_of_the_fence() {
 /// 2.0.4.0's clock rule in 4:0x31 (the vire family, its first visit, no ladder): the room's monsters gone but one Red
 /// Keese across the water at ($80, $B2), where 2.0.3.0's seed 1097 stuck, and a clock lying on Link's column at
 /// ($A0, $8D). The fight needs the Keese and the walk to it is long, so the clock is fenced: MOVEs N end at the fence,
-/// then none is offered, and the clock stays lying. The Keese brought to Link's side: no fence, and MOVE N takes it.
+/// then none is offered, and the clock stays lying. A Vire on Link's side instead: no fence, and MOVE N takes it.
 #[test]
 fn a_fight_with_a_monster_beyond_the_water_fences_the_clock() {
     let Some(nes) = open_core() else { return };
@@ -504,11 +504,12 @@ fn a_fight_with_a_monster_beyond_the_water_fences_the_clock() {
     }
     assert!(!env.session().mask().directions(ActionKind::Move).contains(&Direction::N), "no MOVE N into the fence");
     assert_eq!(ram(&env)[INV_CLOCK as usize], 0, "the clock still lies there");
-    // The Keese on Link's side: an ordinary drop again.
+    // A Vire on Link's side instead: an ordinary drop again (a Keese there would still fence it: it flies over the
+    // water; `GameView::clock_would_strand`).
     env.restore(&snapshot, "d3first_4_31w_0").unwrap();
-    poke(&mut env, &keese(0xB0, 0xAD));
+    poke(&mut env, &[(0x34F + 1, zelda::enums::enemy::VIRE), (0x70 + 1, 0xB0), (0x84 + 1, 0xAD)]);
     step(&mut env, "WAIT N 0");
-    assert!(!env.session().state().monster_beyond_walk());
+    assert!(!env.session().state().clock_would_strand());
     for _ in 0..5 {
         step(&mut env, "MOVE N 16");
     }

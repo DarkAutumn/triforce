@@ -18,25 +18,26 @@ pub struct Attached {
 
 /// A clock Link must not take: one lying in a room while a Wallmaster is still to come (round 26, 7:0x0d;
 /// `zelda::game::wallmaster_to_come`: out or waiting in the wall, not dying), or, while the objective is a fight,
-/// while a live monster is a long walk away (2.0.4.0, 4:0x31; [`walk_fence`]). Under the clock a Wallmaster that
-/// comes out stays where it starts, two squares inside the wall, out of the sword's and the boomerang's reach, and the
-/// room can't be cleared any more; a monster frozen beyond the water never comes to Link, and the network does not
-/// walk round to it (the 2.0.3.0 review: both of 4:0x31's stuck games, a Red Keese frozen across the water and one by
-/// the W door; the 21 of 864 first visits that took the clock held all 4 over a minute).
+/// while taking it could strand the fight (2.0.4.0, 4:0x31; `GameView::clock_would_strand`: a live monster a long
+/// walk away, or a Keese in a room with water). Under the clock a Wallmaster that comes out stays where it starts,
+/// two squares inside the wall, out of the sword's and the boomerang's reach, and the room can't be cleared any more;
+/// a monster frozen beyond the water never comes to Link, and the network does not walk round to it (the 2.0.3.0
+/// review: both of 4:0x31's stuck games, a Red Keese frozen across the water and one by the W door; the 21 of 864
+/// first visits that took the clock held all 4 over a minute).
 fn clock_is_a_trap(state: &GameView, id: i16, fight: bool) -> bool {
     id == item::CLOCK
-        && (zelda::game::wallmaster_to_come(&state.ram()[..0x800]) || (fight && state.monster_beyond_walk()))
+        && (zelda::game::wallmaster_to_come(&state.ram()[..0x800]) || (fight && state.clock_would_strand()))
 }
 
-/// 2.0.4.0's clock rule: the objective is a fight, a clock lies in the room and a live monster is a long walk away
-/// (`GameView::monster_beyond_walk`). Then no clock is a target ([`clock_is_a_trap`]) and every lying clock is fenced
+/// 2.0.4.0's clock rule: the objective is a fight, a clock lies in the room and taking it could strand the fight
+/// (`GameView::clock_would_strand`). Then no clock is a target ([`clock_is_a_trap`]) and every lying clock is fenced
 /// as a Wallmaster's is (the mask and the executor: `zelda::Session::set_walk_fence`; the path search: [`trap_tiles`]):
 /// with the clock no target alone, Link took it 30 times of 30 from 4:0x31's two stuck games' states, walking over it
 /// in the fight.
 pub fn walk_fence(state: &GameView, objective: &Objective) -> bool {
     objective.kind == ObjectiveKind::Fight
         && !zelda::game::lying_clocks(&state.ram()[..0x800]).is_empty()
-        && state.monster_beyond_walk()
+        && state.clock_would_strand()
 }
 
 /// The tiles of the fence round a clock Link must not take (2.0.3.0, the owner, Dec 4: "Fence it";
@@ -367,10 +368,11 @@ mod tests {
         assert!(targets(&ram, &near).is_empty());
     }
 
-    /// 2.0.4.0's clock rule: in a fight, a lying clock is no target while a live monster is a long walk away (here
-    /// behind a wall of water from the top of the room to the bottom: no walk at all), and it is fenced (the session's
-    /// fence, `walk_fence`, and the path search goes round its fence tiles); once the monster is on Link's side it is
-    /// a target again and unfenced; outside a fight it stays one and is never fenced.
+    /// 2.0.4.0's clock rule: in a fight, a lying clock is no target while a live monster is a long walk away (here a
+    /// Vire behind a wall of water from the top of the room to the bottom: no walk at all), and it is fenced (the
+    /// session's fence, `walk_fence`, and the path search goes round its fence tiles); with the Vire on Link's side it
+    /// is a target again and unfenced, but not with a Keese there (it flies: the room has water); outside a fight it
+    /// stays one and is never fenced.
     #[test]
     fn a_clock_is_no_target_in_a_fight_with_a_monster_beyond_the_water() {
         let map = Arc::new(GameMap::builtin());
@@ -406,12 +408,14 @@ mod tests {
             assert_eq!(!trap_tiles(&state, &objective).is_empty(), fence, "the path search follows the fence");
             fence
         };
-        (ram[OBJ_TYPE + 1], ram[OBJ_X + 1], ram[OBJ_Y + 1]) = (enemy::RED_KEESE, 0x80, 0xB2);
+        (ram[OBJ_TYPE + 1], ram[OBJ_X + 1], ram[OBJ_Y + 1]) = (enemy::VIRE, 0x80, 0xB2);
         assert!(GameView::new(&ram, 0, false, map.clone()).monster_beyond_walk());
-        assert!(!clock(&ram, true) && fenced(&ram, ObjectiveKind::Fight), "a fight, the Keese beyond the water");
+        assert!(!clock(&ram, true) && fenced(&ram, ObjectiveKind::Fight), "a fight, the Vire beyond the water");
         assert!(clock(&ram, false) && !fenced(&ram, ObjectiveKind::Move), "no fight");
         (ram[OBJ_X + 1], ram[OBJ_Y + 1]) = (0xB0, 0xA5);
-        assert!(clock(&ram, true) && !fenced(&ram, ObjectiveKind::Fight), "the Keese on Link's side");
+        assert!(clock(&ram, true) && !fenced(&ram, ObjectiveKind::Fight), "the Vire on Link's side");
+        ram[OBJ_TYPE + 1] = enemy::RED_KEESE;
+        assert!(!clock(&ram, true) && fenced(&ram, ObjectiveKind::Fight), "a Keese on Link's side, water in the room");
     }
 
     /// Round 38, the aimless score: a dropped heart pulls a hurt Link whatever his family's shaping (it vanishes;
