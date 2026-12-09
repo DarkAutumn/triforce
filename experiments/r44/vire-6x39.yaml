@@ -1,0 +1,26 @@
+# 2.0.4.0, plan item 81 (`~/zelda/research/6x39.md`; the owner's go, Dec 9): the vire task of the walkers group
+# (`vire@d3first`), trained as `--families vire@d3first=experiments/r44/vire-6x39.yaml`.
+#
+# vire@d3first's task with 6x39's clear starts: 2.0.3.0's teacher left 6:0x39 (five Vires, in N, out by the E shutter)
+# "E to the wall, then N", the way its one training walk out of a clear (the curriculum track's) reaches the door from
+# below; where a real game's clear left Link above the door (or on the W side above the door's row, from where he
+# crosses to the wall above it) he pressed N and S in turn for minutes whatever the target said (25 of 677 fresh
+# visits over 30 s, 5 stuck; 2.0.2.0 none). The starts are the machine at the clear of 2.0.3.0's own 6x39 visits (the
+# 71 that took over 600 frames after it and 60 others drawn), each the game's own play replayed from its arrival and
+# checked against the replay at every decision, nothing written into it (the owner: real states only), filed as T4's
+# one-point phase tracks `d3first_6_39n_0~phase-game<seed>v<visit>` (`scripts/experiments/r44_6x39_clear_starts.py`)
+# and composed into the trajectories snapshot the run reads (`r40_tracks.py audit`, `compose --add`). A share of the
+# resets starts from a phase track, drawn as a mid-room track point (its bag and counters kept, the hearts drawn,
+# never retired), before the backward tracks' `fraction` (0.5) takes its share of the rest. The dose hangs on what the
+# snapshot holds for vire, since T4 draws a phase kind, then a door of it alike, then one of the door's tracks (6x39
+# is about a tenth of vire's resets today, gen3-walkers/s1's metrics):
+# - with T4's own walk clears of vire's doors composed too (4x12, 4x31 from W, 6x2d, 6x39: `scripts/phase_starts.py`),
+#   0.2 gives 6x39's clears 5% of vire's resets (half its own seed share), and each of the other three rooms 5% of
+#   post-clear starts;
+# - with these game clears alone in vire's folder, 0.2 would put a fifth of vire's resets at 6x39's clear: lower the
+#   share to 0.05 for the same 5%.
+# Read the result in 6x39's own counts: `room/6:0x39/N/phase_episodes` against the room's episodes in training, and
+# the visits over 30 s after the clear in the whole games (6x39.md "Counts").
+extends: ../../specialists/d3first/vire.yaml
+curriculum:
+  phase_starts: 0.2

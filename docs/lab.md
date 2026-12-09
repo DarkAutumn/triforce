@@ -730,6 +730,10 @@ asked for both as task switches, each measured against its absence before it is 
   d3first family's task: 133 phase tracks for 38 of the 269 seed doors (17 families; after the clear a treasure 43,
   the exit's shutter 37, block and stairs 31, treasure and shutter 19, block 3); 7x0d's clear is point 186 of its
   explorer track (the five Wallmasters gone, the Bubbles alive; block and stairs, 25 decisions to the end).
+  Clears from real games are the same kind: `scripts/experiments/r44_6x39_clear_starts.py` (2.0.4.0, the 6x39 fix,
+  `~/zelda/research/6x39.md`) takes the machine at the clear of 2.0.3.0's own 6x39 visits (each replayed in the env
+  from its arrival, its RAM checked against the replay's at every decision), `d3first_6_39n_0~phase-game<seed>v<visit>`
+  (not `~phase-clear*`, which `phase_starts.py` clears from its `--out`), drawn by `experiments/r44/vire-6x39.yaml`.
 
 **A stage-1 arm turns one on** in its task's overlay (a yaml that `extends:` the family's d3first task, mappings
 merged key by key; given as `--families KEY=YAML`), e.g. `specialists/experiments/<arm>/wallmaster.yaml`:
