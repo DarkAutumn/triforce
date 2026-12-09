@@ -36,7 +36,8 @@ harvested_fraction: 0
 # `chain_hp: 0` and `chain_bombs: 0`, with their reasons, in its overlay. A table fitted from another model, or a
 # table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its own chain's
 # harvest (no manifest) sets `arrivals_from: null` in its overlay.
-arrivals_from: 2.0.2.0
+# 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
+arrivals_from: 2.0.3.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider
