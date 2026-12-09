@@ -50,11 +50,13 @@ saving, the ending and the credits (banks 0, 2 and 3) are assembly only.
   five were cases the game never produces (a sweep setting `WhirlwindTeleportingState` above 2, `ReturnToBank4` to
   `$FF`, an arrow with no direction, a record walk past `$07FF`, and reads of RAM's mirror after a write), now
   domain rows or handled by the harness, and one was a harness fault on real calls of `Transfer_SendCurBuf`. Each
-  file rechecks to 0 mismatches. The changed-instruction scores of files whose code changed since they were scored
-  were measured again on the sweep's cases; four (`ghini-armos`, `rock-wall-tree-secrets`, `bomb`,
-  `sword-shot-magic-shot`) scored a few instructions lower than their recorded score on those cases, which reach
-  less of their code than their scoring runs did; their recorded scores stand until they are scored again with
-  their scoring runs' cases.
+  file rechecks to 0 mismatches. The nine files whose code changed since they were scored were scored again with
+  their scoring runs' cases and more: `bomb`, `sword-shot-magic-shot`, `boomerang-arrow-food` and
+  `object-update-table` reach 100% (killed or accepted); open are 1 changed instruction in `ghini-armos` (the stairs
+  reveal), 1 in `init-mode-dispatch` (the title demo's init), 2 in `boomerang-return-draw` (a monster catching its
+  boomerang at one exact random value), 4 in `link-animate-ladder` (the overworld water tiles `$8C`, `$98`, `$99` at
+  the ladder) and 17 in `rock-wall-tree-secrets` (pushing a rock or gravestone, which no recorded play does). Each
+  is live code no case reaches, so none is accepted.
 - **Accepted gaps.** [accepted.tsv](accepted.tsv) lists every branch that always goes one way, every changed
   instruction that cannot change a result, every value the game never produces and every precondition, each with
   its reason. Live code that no case reaches is never accepted; the commit that proved the file lists it as open.
