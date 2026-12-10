@@ -30,6 +30,10 @@ reward:
   # lives through keeps its full price (up to 34: 2 hearts at 7:0x1c from W at 2.5 hearts; Dungeon 3's 2-heart hit
   # from full runs 13.9-26.4 by step, 3:0x69 N the largest), because capping it made the term path-dependent: a
   # clipped hit healed back by two pickups netted positive (+14 at 7:0x1c W). Uncapped, a hit and its heals net 0.
+  # Giving up costs the same (TrapRoom, Dec 9, the lead's fix 1): a failure ending other than a death (a wrong exit,
+  # `stuck`, a stall a task names a failure) pays `penalty-heart-value-quit`, the capped killing blow from the hearts
+  # Link ends with, so at most 40 too. Without it gen4-rooms/s1 learned that a wrong exit or a stall (20) beat dying
+  # (40) and never won 4:0x02 W or 3:0x4c S (docs/retrospectives/2.0.4.md).
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:

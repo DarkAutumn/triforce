@@ -1851,9 +1851,15 @@ part V(next step, hearts out) / V(next step, max hearts) instead of hp/max_hp (s
 pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
-`reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term of one step to at most C in size, a hit's and
-a pickup's alike; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
-same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1; the
+`reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term to at most C in size on the step Link dies
+(the killing hit alone: a hit Link lives through and a pickup keep their full price, so a hit and its heals net 0);
+in a task with `potential` set, a failure ending other than a death (a wrong exit, `stuck`, a stall the task's
+`endings` name a failure; not a bootstrapped truncation) pays `penalty-heart-value-quit` on its step: the killing
+blow's term from the hearts Link ends with, capped the same (2.0.4.0, TrapRoom: without it a death cost the capped
+blow + the terminal 20 while giving up cost the terminal 20 alone, and the rooms teacher learned to stand in 4:0x02's
+doorway and walk back out of 3:0x4c); `low_health: F` adds F × (1 − hearts after / max) × the step's
+`penalty-lost-health` to the same term. The heart-value terms are added after the step's ±1 clamp (so they can
+price a heart at more than 1; the
 terms outside the clamp are `rewards::is_unclamped`'s), and
 scaled by `shaping_scale` like the critic's terms. Training and a chain's reward recording build the same
 `HeartContext` (the route step before and after the action, the clips switch) for `score_step`.

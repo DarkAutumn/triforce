@@ -2285,6 +2285,10 @@ fn heart_context(values: &env::heart_value::HeartValues, next: Option<usize>) ->
 }
 
 fn score(config: &SpecialistConfig, change: &Change, heart: &HeartContext) -> env::rewards::Scored {
+    score_scaled(config, change, heart, 1.0)
+}
+
+fn score_scaled(config: &SpecialistConfig, change: &Change, heart: &HeartContext, scale: f64) -> env::rewards::Scored {
     let objective = objective(&[EAST]);
     let mut critic = GameplayCritic::for_config(config).unwrap();
     let mut ends = EndConditions::new(
@@ -2304,7 +2308,7 @@ fn score(config: &SpecialistConfig, change: &Change, heart: &HeartContext) -> en
         wavefront: None,
         quiet_steps: 0,
     };
-    score_step(config, &mut critic, &mut ends, &c, 1.0, 1, &change.state, heart).unwrap()
+    score_step(config, &mut critic, &mut ends, &c, scale, 1, &change.state, heart).unwrap()
 }
 
 /// Off (the default) is today's reward exactly: the table and the route steps change nothing.
@@ -2424,6 +2428,104 @@ fn heart_value_cap_prices_only_the_killing_hit() {
     assert!(approx(killing, -20.0), "the killing hit is capped: {killing}");
     let terminal = value(&scored.rewards, "penalty-terminal-failure");
     assert!(killing + terminal >= -40.0 - 1e-9, "a death costs {killing} + {terminal}");
+}
+
+/// 2.0.4.0 (TrapRoom, the lead's fix 1): in a task that prices hearts, a failure ending other than a death (a wrong
+/// exit, a stall named a failure) costs `penalty-heart-value-quit`, the killing blow's term from Link's hearts at the
+/// end (capped like it), once, on the ending step; a death pays the blow itself and no quit term; a bootstrapped
+/// truncation pays nothing; a task that doesn't price hearts is unchanged.
+#[test]
+fn heart_value_quit_prices_a_failure_like_the_killing_blow() {
+    use env::rewards::{PENALTY_HEART_VALUE_QUIT, PENALTY_TERMINAL_FAILURE, is_unclamped};
+    let data = common::game_data();
+    let mut config = heart_config(false, 57.0, 0.0);
+    config.reward.heart_value.cap = 20.0;
+    let config = config.validated("cap", None).unwrap();
+    let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
+    let heart = HeartContext { values: Some(values), step: Some(171), next: None, clips: true };
+    let curve = values.curve(Some(171), true).unwrap();
+    let blow = |h: f64| (57.0 * (curve.at(0.0) - curve.at(h))).max(-20.0);
+    let hearts = |h: u8, partial: u8| Ram::new().with(Var::HeartsAndContainers, 0x80 | h).with(Var::PartialHearts, partial);
+    let west = MapLocation::new(1, 0x43, false);
+    assert!(is_unclamped(PENALTY_HEART_VALUE_QUIT));
+
+    // A wrong exit at 2.5 and at 0.5 hearts: the blow's price from there, on top of the terminal 20.
+    for (ram, h) in [(hearts(2, 0x7F), 2.5), (hearts(0, 0x7F), 0.5)] {
+        let scored = score(&config, &step(&ram, &ram.room(west), "MOVE W 8"), &heart);
+        assert_eq!(scored.ending.as_deref(), Some(EXIT_WRONG));
+        let quit = value(&scored.rewards, PENALTY_HEART_VALUE_QUIT);
+        assert!(quit < 0.0 && approx(quit, blow(h)), "{h} hearts: {quit} vs {}", blow(h));
+        assert!(approx(value(&scored.rewards, PENALTY_TERMINAL_FAILURE), -20.0));
+        // Outside the terminal clamp ([-20, 1]): the step's value reaches below −20 by the quit term.
+        let total = scored.rewards.value();
+        assert!(total >= -20.0 + quit - 1e-9 && total <= 1.0 + quit + 1e-9, "{total} with {quit}");
+    }
+    let exit = |ram: &Ram| step(ram, &ram.room(west), "MOVE W 8");
+    // Scaled by the shaping scale with its cap, as the blow's term is; at scale 0, nothing.
+    for (ram, h) in [(hearts(2, 0x7F), 2.5), (hearts(0, 0x7F), 0.5)] {
+        let half = score_scaled(&config, &exit(&ram), &heart, 0.5);
+        assert!(approx(value(&half.rewards, PENALTY_HEART_VALUE_QUIT), 0.5 * blow(h)), "{h} hearts at scale 0.5");
+        assert!(!score_scaled(&config, &exit(&ram), &heart, 0.0).rewards.contains(PENALTY_HEART_VALUE_QUIT));
+    }
+    // Uncapped (`cap: 0`, the families' own `potential: 20` tasks): the whole blow.
+    let mut uncapped = config.clone();
+    uncapped.reward.heart_value.cap = 0.0;
+    let full_blow = 57.0 * (curve.at(0.0) - curve.at(2.5));
+    assert!(full_blow < -20.0, "{full_blow}");
+    let r = score(&uncapped, &exit(&hearts(2, 0x7F)), &heart).rewards;
+    assert!(approx(value(&r, PENALTY_HEART_VALUE_QUIT), full_blow));
+    // Off the table (no curve for the step): nothing.
+    let r = score(&config, &exit(&hearts(2, 0x7F)), &HeartContext { step: None, ..heart }).rewards;
+    assert!(r.contains(PENALTY_TERMINAL_FAILURE) && !r.contains(PENALTY_HEART_VALUE_QUIT));
+    // A failure ending reached with no hearts left (not the dying mode): no blow to price.
+    let empty = hearts(0, 0);
+    let r = score(&config, &exit(&empty), &heart);
+    assert_eq!(r.ending.as_deref(), Some(EXIT_WRONG));
+    assert!(!r.rewards.contains(PENALTY_HEART_VALUE_QUIT));
+    // A death pays the capped blow as `penalty-heart-value`, and no quit term.
+    let low = hearts(0, 0x7F);
+    let dead = low.with(Var::PartialHearts, 0).with(Var::Mode, zelda::game::MODE_DYING);
+    let scored = score(&config, &step(&low, &dead, "WAIT 8"), &heart);
+    assert_eq!(scored.ending.as_deref(), Some(DEATH));
+    assert!(approx(value(&scored.rewards, "penalty-heart-value"), blow(0.5)));
+    assert!(!scored.rewards.contains(PENALTY_HEART_VALUE_QUIT));
+
+    // A stall: `max-steps` truncates by default (bootstrapped: nothing charged); named a hard failure it ends as one
+    // and is charged.
+    let stall = |config: &SpecialistConfig| {
+        let full = hearts(2, 0xFF);
+        let change = step(&full, &full, "WAIT 8");
+        let objective = objective(&[EAST]);
+        let mut critic = GameplayCritic::for_config(config).unwrap();
+        let mut ends = EndConditions::new(&config.rooms, &config.success, config.one_room, None, None, 2000);
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective: &objective,
+            objective: &objective,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        score_step(config, &mut critic, &mut ends, &c, 1.0, 5, &change.state, &heart).unwrap()
+    };
+    let mut short = config.clone();
+    short.max_steps = 5;
+    let s = stall(&short);
+    assert!(s.truncated && s.ending.as_deref() == Some(MAX_STEPS));
+    assert!(!s.rewards.contains(PENALTY_HEART_VALUE_QUIT), "a truncation is not charged");
+    short.endings = IndexMap::from([(MAX_STEPS.to_owned(), HARD_FAILURE.to_owned())]);
+    let s = stall(&short);
+    assert!(s.terminated && s.outcome == Some(HARD_FAILURE));
+    assert!(approx(value(&s.rewards, PENALTY_HEART_VALUE_QUIT), blow(3.0)));
+
+    // A task that doesn't price hearts: the same wrong exit pays what it did.
+    let off = heart_config(false, 0.0, 0.0);
+    let ram = hearts(2, 0x7F);
+    let exit = step(&ram, &ram.room(west), "MOVE W 8");
+    let (with, without) = (score(&off, &exit, &heart), score(&off, &exit, &HeartContext::default()));
+    assert!(!with.rewards.contains(PENALTY_HEART_VALUE_QUIT));
+    assert_eq!(with.rewards.value().to_bits(), without.rewards.value().to_bits());
 }
 
 /// The shipped table matches the route it names; an edited route is refused by the families that read it, and the

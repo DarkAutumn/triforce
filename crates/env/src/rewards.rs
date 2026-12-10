@@ -3,7 +3,7 @@
 use crate::config::{ClumpSpotConfig, SpecialistConfig};
 use crate::critic::{Critique, GameplayCritic, Price};
 use crate::end_conditions::{
-    DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView, classify_ending,
+    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView, classify_ending,
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
@@ -34,6 +34,9 @@ pub const PENALTY_TERMINAL_FAILURE: &str = "penalty-terminal-failure";
 /// The hearts priced by `reward.heart_value` (`env::heart_value`): outside the step's ±`REWARD_MAXIMUM` clamp.
 pub const REWARD_HEART_VALUE: &str = "reward-heart-value";
 pub const PENALTY_HEART_VALUE: &str = "penalty-heart-value";
+/// 2.0.4.0 (TrapRoom, Dec 9): a failure ending other than death, in a task that prices hearts, costs the hearts the
+/// killing blow would ([`add_quit_heart_value`]): giving up costs what dying trying does.
+pub const PENALTY_HEART_VALUE_QUIT: &str = "penalty-heart-value-quit";
 /// 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends"; `crate::critic::GameplayCritic`): what a
 /// weapon's firing step was paid for a predicted hit that never landed, taken back when the weapon ends; a bomb whose
 /// own predicted hit didn't land pays `penalty-bomb-spoiled` on top; a Manhandla bomb pays by the hands it kills.
@@ -54,6 +57,7 @@ pub fn is_unclamped(name: &str) -> bool {
         name,
         REWARD_HEART_VALUE
             | PENALTY_HEART_VALUE
+            | PENALTY_HEART_VALUE_QUIT
             | PENALTY_UNLANDED_CREDIT
             | PENALTY_BOMB_SPOILED
             | PENALTY_BOMB_WASTED
@@ -64,7 +68,7 @@ pub fn is_unclamped(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 78] = [
+pub const REWARD_TERMS: [&str; 79] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -143,6 +147,7 @@ pub const REWARD_TERMS: [&str; 78] = [
     "reward-clump-kill",
     "penalty-clump-spot",
     "reward-wall-bomb-kill",
+    PENALTY_HEART_VALUE_QUIT,
 ];
 
 /// A named reward (value >= 0, name `reward*`) or penalty (value <= 0, name `penalty*`).
@@ -350,10 +355,11 @@ pub struct Scored {
 
 /// Scores one step of `config`'s specialist: the critic's terms and the heart-value terms (scaled by `scale`, the
 /// shaping scale), the frame penalty, the end conditions (a `no-room-progress`, `no-damage` or `max-steps` ending
-/// truncates) and the terminal reward.  `c.quiet_steps` is the linger tail after the step; `steps` the actions of
-/// the episode including this one; `state` the state the step ended in; `heart` where on the route the step was
-/// played, for `reward.heart_value`.  Training (`SpecialistEnv`) and a chain's reward recording (`RewardTrack`)
-/// both score with this.
+/// truncates) and the terminal reward, with a terminated failure other than a death's heart price
+/// (`penalty-heart-value-quit`, [`add_quit_heart_value`]).  `c.quiet_steps` is the linger tail after the step;
+/// `steps` the actions of the episode including this one; `state` the state the step ended in; `heart` where on the
+/// route the step was played, for `reward.heart_value`.  Training (`SpecialistEnv`) and a chain's reward recording
+/// (`RewardTrack`) both score with this.
 #[allow(clippy::too_many_arguments)]
 pub fn score_step(
     config: &SpecialistConfig,
@@ -415,6 +421,9 @@ pub fn score_step(
             max_health,
             config.reward.exit_health_weight,
         );
+        if terminated && matches!(class, HARD_FAILURE | SOFT_FAILURE) {
+            add_quit_heart_value(config, ending, state.health(), heart, scale, &mut rewards);
+        }
         outcome = Some(class);
     }
     Ok(Scored {
@@ -424,6 +433,36 @@ pub fn score_step(
         terminated,
         truncated,
     })
+}
+
+/// 2.0.4.0 (TrapRoom, Dec 9; the lead's fix 1): a task that prices hearts (`reward.heart_value.potential`) charges a
+/// failure ending other than a death the heart term the killing blow from Link's hearts at the end would: `potential`
+/// × (V(step, 0) − V(step, hearts)), at most `cap` in size, scaled by the shaping scale as the blow's term is, once,
+/// on the ending step, as `penalty-heart-value-quit`. Without it the refit table made a death (the capped blow + the
+/// terminal 20, about 40) twice a wrong exit or a stall (the terminal 20 alone), and the rooms teacher learned to
+/// stand in 4:0x02's doorway until `stuck` and to walk back out of 3:0x4c (docs/retrospectives/2.0.4.md). A
+/// truncation (bootstrapped, not terminated) is no ending and pays nothing; a death (or any ending Link reaches with
+/// no hearts) already paid the blow.
+fn add_quit_heart_value(
+    config: &SpecialistConfig,
+    ending: &str,
+    hearts: f64,
+    heart: &HeartContext,
+    scale: f64,
+    rewards: &mut StepRewards,
+) {
+    let hv = &config.reward.heart_value;
+    if hv.potential <= 0.0 || ending == DEATH || hearts <= 0.0 {
+        return;
+    }
+    let Some(delta) = heart.change(hearts, 0.0) else {
+        return;
+    };
+    let term = hv.potential * delta * scale;
+    let term = if hv.cap > 0.0 { term.max(-hv.cap * scale) } else { term };
+    if term < 0.0 {
+        rewards.add(Outcome::penalty(PENALTY_HEART_VALUE_QUIT, term));
+    }
 }
 
 /// 2.0.3.0 (the owner, Dec 4, "Look-ahead settled when the weapon ends": "every predicted hit that does not land is

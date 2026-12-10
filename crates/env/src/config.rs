@@ -497,17 +497,19 @@ pub struct HeartValueConfig {
     #[serde(default, deserialize_with = "de_bool")]
     pub exit: bool,
     /// Every change of hearts in a room pays `potential` × (V(step, after) − V(step, before))
-    /// (`reward-heart-value` / `penalty-heart-value`), beside today's hit penalty and pickup reward; 0 = off.
+    /// (`reward-heart-value` / `penalty-heart-value`), beside today's hit penalty and pickup reward; and (2.0.4.0) a
+    /// failure ending other than a death pays the killing blow's term from the hearts Link ends with
+    /// (`penalty-heart-value-quit`, `crate::rewards::score_step`); 0 = off.
     #[serde(default)]
     pub potential: f64,
     /// A hit's `penalty-lost-health` is multiplied by 1 + `low_health` × (1 − hearts after / max hearts) (the
     /// extra is `penalty-heart-value`); 0 = off.
     #[serde(default)]
     pub low_health: f64,
-    /// The `potential` term of the step Link dies on is at most `cap` in size (2.0.4.0: the rescaled potential keeps
-    /// the old table's largest killing-hit price, 20); a hit Link lives through and a pickup keep their full price,
-    /// so a hit and the heals that undo it net to zero. 0 = no cap (and not written, so a config without one
-    /// serializes as before).
+    /// The `potential` term of the step Link dies on, and the quit term of a failure ending, is at most `cap` in size
+    /// (2.0.4.0: the rescaled potential keeps the old table's largest killing-hit price, 20); a hit Link lives through
+    /// and a pickup keep their full price, so a hit and the heals that undo it net to zero. 0 = no cap (and not
+    /// written, so a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cap: f64,
 }
