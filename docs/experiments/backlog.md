@@ -1211,6 +1211,16 @@ paired on fresh seeds and 9x16's hits a visit.
   review we do regardless of whether they make the 30% mark or not. they already play sufficiently weird we should
   work on them anyway"): ox55 N → recorder and ox3f N → recorder, with the dock-wait entry below (whirlwinds missed
   from a hit while waiting on the dock row).
+  **A beams price: measured, small, not pursued** (the owner, Dec 10: "I think a beams price would be small, and
+  definitely not what I want to tackle right now"). BeamsPrice's study, `~/zelda/research/beams-price/README.md`
+  (history from the chains of record, 2.0.1.0-2.0.3.0; each visit by its state on entry, a regain kept in its arm):
+  in 2.0.3.0 about 40 dungeon rooms cost 30-160 frames entered without beams (at most a heart short, against beams),
+  50 come out faster; a run without beams everywhere against beams everywhere +9 s net, +29 s counting only the slower
+  rooms; what 2.0.3.0 pays as played (62% of dungeon rooms entered without beams) 2.5-17 s; the overworld is 1.5 s
+  faster without; the triforce refills 44 frames a missing heart. The bigger cost is survival (D9 entered without
+  beams 69% against 76%), which the heart table prices. The experiment (2.0.3.0, 1000 runs an arm, beams against 4
+  hearts short): Blue Lagoon 1 +54 ± 6 frames, Blue Lagoon 2 +72 ± 7, the Olive Garden +176 ± 16 and deaths 0.2% against
+  5.3%. The per-room costs move between generations (correlation 0.84-0.93 within gen3, 0.2-0.4 against older).
   **To settle when it is built** (the lead): (1) the table fitted over the whole route from the latest model's chains
   first (Stage 1's 2.0.4 table is unfitted from step 229, so ox17 would price nothing); (2) the cap on the killing
   blow and the quit charge cover the overworld's own ways out (a wrong exit, a retreat such as ox0a's, stuck), the
