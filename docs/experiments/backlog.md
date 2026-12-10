@@ -1177,6 +1177,29 @@ paired on fresh seeds and 9x16's hits a visit.
   zelda-asm/docs/enemies.md "Boulder" (a spawn at Y `$40` in the half holding the chase target, 0-`$1F` frames
   between spawns, 0-`$FF` once 3 are alive; each bounce turns at most 45 degrees toward the target, always down),
   "Zora" (195 frames a cycle, 65 surfaced, one fireball a surfacing).
+- **Every overworld step that hits Link in 30% of visits or more, with ox17, the boomerang's removal and the split
+  swing** (the owner, Dec 10: "we are adding to the backlog everything 30% 'Visits hit' or above in the model being
+  training (not the table above, but the most recent model trained when we do the work). In addition to ox17 we are
+  going to work on all of those rooms that match at the same time we do boomerang/sword changes"; and "It's incredibly
+  important to maintain beams, especially after we get the magic sword"). **The list is made when the work starts**:
+  from the most recent trained model's 1000-run segment chains, per route step (room with its entry and exit, a
+  later visit its own row), the share of visits with at least one hit, every step at 30% or more. Any hit can cost
+  the beams; the ones on the way into a dungeon cost them most. **For scale only, 2.0.3.0** (the lead, Dec 10; the
+  `2.0.3.0-*.jsonl` segment chains): 102 overworld steps, 9.8 hits a run summed over them, 48 steps never hit; at 30%
+  or more: step 147 ox55 N → recorder (the dock warp, 52.3%, 1,636 visits a 1000 runs from the missed warps), 234
+  ox17 S → N (47.7%), 217 ox5d N → S (44.4%, one room before Level 8), 29 ox55 S → N (42.3%), 215 ox4c N → E (41.6%),
+  59 ox38 S → W (38.2%), 111 ox1e W → E (33.4%), 91 ox3d cave → S (32.8%), 183 ox5f E → N (30.0%, 6 deaths); just
+  under: 184 ox4f S → N 29.8%, 93 ox4c E → N 26.5%, 231 ox38 W → N 26.0%. Zora rooms are 9 of the top 25 (not yet
+  attributed by monster).
+  **Why the overworld prices no hearts** (the lead, Dec 10; no decision behind it): round 25 turned `reward.heart_value`
+  on for eleven dungeon families and left the overworld families out because they were not retrained that round
+  (decisions 2026-11-16 "Round 25's team"); 2.0.4's 15 priced tasks are the dungeon families again, and its table is
+  unfitted from step 229 on for Stage 1. An overworld hit pays the flat terms only: 0.25 a half heart and
+  `penalty-lost-beams` 0.25 once. And the heart value is survival (the chance to reach the next triforce alive), which
+  barely moves on a hit at 14 of 15 hearts: it does not price the beams. Ideas, not decided: the heart price on the
+  overworld families (the next dungeon's survival); a **beams price** fitted the same way (frames, or hits, to the next
+  triforce entering a step with beams against without), so a hit in ox5d or ox17 costs what it costs Level 8 or 9;
+  hits attributed by monster for each listed step (as ox17's) before choosing price, observation or line.
 - **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
   river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
   ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
