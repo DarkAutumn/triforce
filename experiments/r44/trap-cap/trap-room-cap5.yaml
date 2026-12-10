@@ -1,0 +1,4 @@
+# 2.0.4.0 arm B (TrapRoom, the lead, Dec 9): `cap: 5` for every heart-priced d3first task, here trap-room@d3first:
+# every death and every quit (fix 1) back near 2.0.3.0's −20 to −25, survived hits at the refit's full price.
+extends: ../../../specialists/d3first/trap-room.yaml
+reward: {heart_value: {cap: 5}}
