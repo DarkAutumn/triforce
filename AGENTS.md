@@ -712,6 +712,20 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   sentence before it or ask. A room with a name is called by its name (game.yaml `name:`: the Breakfast Room 4x32,
   the Olive Garden 5x05); more rooms will get names. Reports and messages TO the owner use his notation and the
   names; code, data, logs and file names keep `level:0xNN` (`3:0x59`) unchanged.
+- **Landing on main is a few commits by theme, never a branch merged in** (the owner, Dec 10: "merging into main
+  means commiting a sensible set of checkins with grouped changes, rather than just merging that branch into main").
+  Branches keep their fine-grained history; main gets the themes. The steps, done by the lead:
+  0. Resolve every conflict and failure on the branch first (the integration branch is green).
+  1. Leave that branch untouched as the reference; build the landing on a fresh branch from main.
+  2. Group the changes by theme and make one commit per theme (`git checkout <branch> -- <paths>` for the theme's
+     paths), each with a subject that says what it is. A generation's Rust and Python are one commit (splitting them
+     means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins);
+     the landing (VERSION, golden race, 250 test, records); docs (decisions, retrospectives, lessons); the backlog
+     and the owner's filed takes; and one commit per independent tool or format change (a replay version, the video
+     tooling, small tool fixes). The zelda-asm C lands as one unit.
+  3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
+     and push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
+  Small standalone fixes may still go to main as a single commit each, as before.
 - **Commit after each finished item.** If an experiment makes no forward progress, ask whether to commit the code or
   only update the experiment ledger.
 - **The lead reviews before anything merges or runs at length** (the owner, Nov 23, until he says otherwise: "Treat
