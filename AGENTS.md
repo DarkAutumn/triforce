@@ -725,9 +725,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
      tooling, small tool fixes). The zelda-asm C lands as one unit.
   3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
      and push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
-  **No small commits to main** (the owner, Dec 10: "You are still making little tiny commits and pushes to main, stop
-  that"): docs, backlog, AGENTS.md and plan edits are committed on the integration branch and reach main with its
-  next themed landing; main gets nothing else unless the owner asks for it.
+  **Work stays on work branches; main gets only themed landings** (the owner, Dec 10: "I want work to be isolated to
+  work branches/worktrees and smartly put back on main. You can push main after integrating themed commits, not
+  these tiny commits though"): docs, backlog, AGENTS.md and plan edits are committed on the integration branch (or
+  the work's own branch) and reach main with the next themed landing. An edit to main the lead truly has to make (for
+  a subagent to read, say) is never pushed and is taken out again when the themes are integrated; even that is to be
+  avoided.
   **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead
   does all merging and integrating: agents commit on their own branch and report; nobody else merges into r44-int,
   main or any shared branch. Main's history was rewritten on Dec 10 (old main: tag `archive/main-before-rewrite`),
