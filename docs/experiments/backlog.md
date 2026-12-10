@@ -1200,6 +1200,26 @@ paired on fresh seeds and 9x16's hits a visit.
   overworld families (the next dungeon's survival); a **beams price** fitted the same way (frames, or hits, to the next
   triforce entering a step with beams against without), so a hit in ox5d or ox17 costs what it costs Level 8 or 9;
   hits attributed by monster for each listed step (as ox17's) before choosing price, observation or line.
+  **Decided (the owner, Dec 10):** "pricing the hearts as the table describes is the right approach, even the 0 for
+  the path to d8 [...] Then we'll put some focus and attention on the rooms where we regularly lose hearts and simply
+  try to teach it better play. That should be enough for the overworld for that run and we'll see what the outcome
+  is before refining further." So: `reward.heart_value` on the overworld families as on the dungeon tasks (the
+  survival table, no beams price yet), and the listed steps taught better play. What the table gives today (2.0.4's
+  fit from 2.0.3.0's chains, 57 × ΔV for the first half heart): about 1.5 before Level 9 (ox17, ox38 W → N), 2.1 at
+  ox55 S → N (Level 4 ahead at 4 hearts), 0.6 at ox55's dock warp, about 0 before Level 8 (ox4c, ox5d) and at ox38
+  S → W. **The two dock warps are always in the review** (the owner: "let's ensure that the two dock warps are in the
+  review we do regardless of whether they make the 30% mark or not. they already play sufficiently weird we should
+  work on them anyway"): ox55 N → recorder and ox3f N → recorder, with the dock-wait entry below (whirlwinds missed
+  from a hit while waiting on the dock row).
+  **To settle when it is built** (the lead): (1) the table fitted over the whole route from the latest model's chains
+  first (Stage 1's 2.0.4 table is unfitted from step 229, so ox17 would price nothing); (2) the cap on the killing
+  blow and the quit charge cover the overworld's own ways out (a wrong exit, a retreat such as ox0a's, stuck), the
+  trap rooms' giving-up lesson; (3) over-caution: read each listed room's frames beside its hits, and whole-run time
+  (a slower ox17 is right only if Level 9 gets faster by more); (4) healing is priced by the same ΔV: watch for
+  detours to drops before Level 9; (5) ox55's warp: abandoned and missed warps counted beside the hits (the price
+  must not teach rafting off); (6) the price in both stages, the teachers' tasks and Stage 2's correction of the one
+  network; (7) each listed step's hits attributed by monster before choosing how to teach it (line, demonstrations,
+  starts, an input such as the Zora's cycle).
 - **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
   river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
   ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
