@@ -5,5 +5,5 @@
 extends: [../d2-rope.yaml, _generation.yaml]
 state_routes: [d3first]
 # exposed_attack_penalty: the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md); potential 57,
-# cap 20: 2.0.4.0's heart price (_generation.yaml).
-reward: {exposed_attack_penalty: 0.1, heart_value: {potential: 57, cap: 20}}
+# cap 1: 2.0.4.0's heart price (_generation.yaml).
+reward: {exposed_attack_penalty: 0.1, heart_value: {potential: 57, cap: 1}}

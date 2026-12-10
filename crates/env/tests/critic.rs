@@ -2398,9 +2398,10 @@ fn heart_value_terms() {
     assert!(approx(value(&r, "reward-terminal-success"), env::rewards::success_reward_value(1.0, 3.0, 0.5)));
 }
 
-/// d3first's `cap: 20` at `potential: 57` on its largest survived hit (7:0x1c from W, route step 171): a 2-heart hit
-/// from 2.5 hearts and the two 1-heart pickups back net no more than zero (capping the hit made them net +14); a
-/// killing hit is capped, and with the terminal failure costs at most 40.
+/// A `cap: 20` (d3first's first cap; the tasks state 1 since TrapRoom's arms) at `potential: 57` on its largest
+/// survived hit (7:0x1c from W, route step 171): a 2-heart hit from 2.5 hearts and the two 1-heart pickups back net
+/// no more than zero (capping the hit made them net +14); a killing hit is capped, and with the terminal failure
+/// costs at most 40.
 #[test]
 fn heart_value_cap_prices_only_the_killing_hit() {
     let data = common::game_data();

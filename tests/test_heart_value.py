@@ -203,7 +203,8 @@ def test_the_d3first_tasks_price_the_average_heart_as_before_the_refit():
     price of a heart about 2.9 times, so every d3first task that prices hearts states `potential: 57` (the families'
     20 x 0.0763 / 0.0266): the visit-weighted mean top heart of the table as it is, times the potential, is the old
     one's within 2%; every other d3first task prices none (no potential without the exit term, nor the reverse). The
-    15 cap a step's term at 20, the old table's largest single-step price (20 x V <= 1)."""
+    15 cap the killing blow (and a quit's charge) at 1, so a death or giving up costs about what 2.0.3.0's table
+    charged (TrapRoom, Dec 10: at cap 20 the rooms teacher stalled in 4:0x02 and walked out of 3:0x4c)."""
     from triforce.specialist import load_specialist, task_files
     root = Path(__file__).resolve().parent.parent
     table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
@@ -219,7 +220,7 @@ def test_the_d3first_tasks_price_the_average_heart_as_before_the_refit():
         if hv['exit']:
             priced.append(rel)
             potentials.add((hv['potential'], hv['cap']))
-    assert len(priced) == 15 and potentials == {(57.0, 20.0)}, (priced, potentials)
+    assert len(priced) == 15 and potentials == {(57.0, 1.0)}, (priced, potentials)
     assert abs(57 * mean / OLD_MEAN_HEART - 1) < 0.02, (mean, 57 * mean)
 
 

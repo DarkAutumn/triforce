@@ -23,17 +23,27 @@ reward:
   # / 0.0008, D3 0.112 / 0.092 / 0.267, D4 0.140 / 0.048 / 0.140, D5 0.046 / 0.018 / 0.053, D6 0.068 / 0.003 /
   # 0.008, D7 0.084 / 0.004 / 0.011, D8 0.080 / 0.0001 / 0.0003, D9 0.061 / 0.031 / 0.090: where survival is now near
   # 1 (D1, D6-D8) a heart stays nearly free, and Dungeon 3 (3 hearts) costs about 2.4 times what it did.
-  # The same tasks state `cap: 20`: the potential term of the step Link dies on is at most 20, the old table's largest
-  # (20 x V <= 1: the killing hit where V is near 1). At 57 a killing hit cost up to 57; 2227 of 2566 killing-hit cells
-  # clip, so a death's step costs a flat 20 almost everywhere and, with the terminal 20, at most 40 as before (per step:
-  # a slow death, a survived hit at full price and then the capped kill, costs more than one hit that kills). A hit Link
-  # lives through keeps its full price (up to 34: 2 hearts at 7:0x1c from W at 2.5 hearts; Dungeon 3's 2-heart hit
-  # from full runs 13.9-26.4 by step, 3:0x69 N the largest), because capping it made the term path-dependent: a
-  # clipped hit healed back by two pickups netted positive (+14 at 7:0x1c W). Uncapped, a hit and its heals net 0.
-  # Giving up costs the same (TrapRoom, Dec 9, the lead's fix 1): a failure ending other than a death (a wrong exit,
-  # `stuck`, a stall a task names a failure) pays `penalty-heart-value-quit`, the capped killing blow from the hearts
-  # Link ends with, so at most 40 too. Without it gen4-rooms/s1 learned that a wrong exit or a stall (20) beat dying
-  # (40) and never won 4:0x02 W or 3:0x4c S (docs/retrospectives/2.0.4.md).
+  # The same tasks state `cap: 1` (TrapRoom, Dec 10; the lead): the potential term of the step Link dies on is at most
+  # 1, and so is `penalty-heart-value-quit`, which a failure ending other than a death pays (a wrong exit, `stuck`, a
+  # stall a task names a failure: the capped killing blow from the hearts Link ends with). A death, or giving up,
+  # costs the terminal 20 and at most 1 more, about what 2.0.3.0's table charged (its killing blow was 20 x V(lowest),
+  # 1.4 at 4:0x02 W, 8.5 at 3:0x4c S, 0-5 on most steps). A hit Link lives through keeps the refit's full price (up to
+  # 34: 2 hearts at 7:0x1c from W at 2.5 hearts; Dungeon 3's 2-heart hit from full runs 13.9-26.4 by step, 3:0x69 N
+  # the largest): capping it made the term path-dependent (a clipped hit healed back by two pickups netted +14 at
+  # 7:0x1c W); uncapped, a hit and its heals net 0. So a slow death (survived hits at full price, then the capped
+  # blow) still costs more than one hit that kills, or than quitting at the same hearts.
+  # Why 1, not 20: at 57 the killing blow is 57 x V(lowest), past 20 in 2227 of 2566 cells, so `cap: 20` made a death
+  # cost about 40 against a wrong exit's or a stall's 20, and gen4-rooms/s1 learned to stall: 0 of 100 at 4:0x02 W
+  # (standing in its doorway until `stuck`) and 3:0x4c S (walking back out), where 2.0.3.0's won 100 and 96. Charging
+  # quits the same capped blow (fix 1) left stalls cheaper still (a `stuck` 50 steps on, -40 discounted, -24; a death
+  # -37). The rooms arms, 300 iterations each from seed 4101 (docs/retrospectives/2.0.4.md):
+  #   arm                       4:0x02 W success, it 61-90 / 151-180 / 271-300     3:0x4c S, the same
+  #   gen3-rooms/s1 (2.0.3.0)   0.77 / 0.93 / 0.96                                 0.61 / 0.84 / 0.89
+  #   cap 20 (gen4-rooms/s1)    0.00 / 0.00 / 0.00                                 0.13 / 0.00 / 0.00
+  #   cap 20 + quit charge      0.00 / 0.00 / 0.00                                 0.30 / 0.86 / 0.68
+  #   cap 1 + quit charge       0.70 / 0.98 / 0.97                                 0.71 / 0.86 / 0.93
+  # Random play from the walk states at cap 1: a death -23.9 (4:0x02) and -22.9 (3:0x4c), a wrong exit -20.8, a
+  # `stuck` -11.8 (2.0.3.0's code: -22.5, -22.8, -19.9, -11.2).
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:

@@ -28,7 +28,7 @@ reward:
   heart_value:
     exit: true
     potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
-    cap: 20                               # the old table's largest single-step price (_generation.yaml)
+    cap: 1                                # a death's and a quit's price near 2.0.3.0's (_generation.yaml)
   exposed_attack_penalty: 0.1             # the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md)
 obs:
   objective: true

@@ -507,9 +507,9 @@ pub struct HeartValueConfig {
     #[serde(default)]
     pub low_health: f64,
     /// The `potential` term of the step Link dies on, and the quit term of a failure ending, is at most `cap` in size
-    /// (2.0.4.0: the rescaled potential keeps the old table's largest killing-hit price, 20); a hit Link lives through
-    /// and a pickup keep their full price, so a hit and the heals that undo it net to zero. 0 = no cap (and not
-    /// written, so a config without one serializes as before).
+    /// (2.0.4.0: the d3first tasks' 1, a death or giving up near 2.0.3.0's price); a hit Link lives through and a
+    /// pickup keep their full price, so a hit and the heals that undo it net to zero. 0 = no cap (and not written, so
+    /// a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cap: f64,
 }
