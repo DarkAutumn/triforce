@@ -1140,6 +1140,46 @@ paired on fresh seeds and 9x16's hits a visit.
   hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
   plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
   plain swing.
+- **ox17, the boulder stairs on the leg to Dungeon 9: Link is hit there half the time, with the boomerang's removal and
+  the split swing** (the owner, Dec 10: "since it's 0.5 hits per enter, that means 50% of the time it's the entire
+  cause of link not having beams entering d9. Whatever we are doing with ox17 is not working right now"; to be done
+  "when we drop boomerang and add the two directional swing for the sword. Since this is an overworld room that's
+  completely disconnected from combat, it's a good candidate to fix at the same time"; the fixes are not decided).
+  **Measured (the lead, Dec 10; `~/zelda/research/ox17/`, 300 runs of 2.0.3.0 from `0_17s_0`, seeds 0-299):** 143
+  hits, 0.48 a run (the 1000-run chain to D9: 0.53, the most hits a visit on the leg; 0.27 hearts, no deaths), 134
+  runs hit at least once. **Boulders 106 (74%)** at the foot of the stair column and on its lower part (X 64, Y
+  96-128, frames 100-150 of the visit); **the river's Zora 37 (26%: 19 touches, 18 fireballs)**, all while Link crosses
+  the vertical river on the ladder near (100, 145), the Zora surfacing below him. The models' line: N along X 120 to
+  about Y 150, W over the river at its top, to the stairs, up at once (median 241 frames). Picture:
+  `~/zelda/research/ox17/ox17-hits.png`. **Training more does not fix it:** the 2.0.4 overworld teacher
+  (`gen4-overworld/s2`, ox17 at 10% of its decisions: the one room of an equal-share member) reads 0.28-0.40 hits a
+  visit over its last five checkpoints against 2.0.3.0's 0.46 on the same read starts; round 29's ladder rule took
+  0.38 hearts a crossing.
+  **The owner's way** (Dec 10, three takes filed: `replays/owner/ox17/`, no hit in any, 280 / 300 / 362 frames, "not
+  record time"): "Generally you try to get near the base of the stairs, then dodge, then head up the stairs as SOON as
+  you can safely pass them. The second round of boulders don't hit." "The answer is generally 'Wait for a window' but
+  we never have to wait for a second round of boulders." His takes cross the river low and early (X 103 at Y 189 by
+  frame 40, X 64-72 at Y 165-175 by frame 80), wait and dodge left of the stairs (X 32-45, Y 129-158), then climb at X
+  64. **The entry:** "In the room south, I go north flush with the river (not on the river, but my left pixel is
+  touching it), this save was half a tile or a tile to the east. This gives faster time to get near the stairs to
+  dodge and wait": the walk's `0_17s_0` enters at X 120; ox27's line north is part of the fix.
+  **What a hit costs** (the owner, Dec 10: "If the model gets hit, it's always going to be faster going through the
+  room. But you pay for that hit in slower times later since you don't have beams and have to close distance for all
+  damage"): ox17's own frames reward the hit, so a fix must not be judged on the room's time; the cost lands in
+  Dungeon 9 (beams lost until a heart refills them). Judge it on whole runs: beams held into 9x76, Level 9's frames,
+  the run's time.
+  **Candidate fixes (not decided):** price hearts on the leg to Dungeon 9 (ox17, ox05 at 0.32 hearts a visit; the
+  overworld prices none today, a hit costs only the default damage penalty against the time a wait costs); show the
+  boulder spawner and the Zora's cycle in the observation (from RAM: the spawner's timer, the half the next boulder
+  drops into, the boulders alive; the Zora's state underwater); the owner's line as a scripted rule first, to know
+  the hit rate a window gives; ox27's line flush with the river; per-member shares in `groups.yaml` (ow-boulder's one
+  room has 10% of the overworld teacher, a Zora room 0.5%: the 20-env floor keeps it at 5% or more). Mechanics:
+  zelda-asm/docs/enemies.md "Boulder" (a spawn at Y `$40` in the half holding the chase target, 0-`$1F` frames
+  between spawns, 0-`$FF` once 3 are alive; each bounce turns at most 45 degrees toward the target, always down),
+  "Zora" (195 frames a cycle, 65 surfaced, one fireball a surfacing).
+- **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
+  river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
+  ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
 - **7x0d Wallmasters: fire toward every side they can come from, for the next retrain** (the owner, Dec 8, watching
   2.0.3.0's slow 7x0d visits: "link always shoots fire south, even when he's been knocked into a position that means
   the wallmasters are coming from the east instead of the south. The general idea is nice, but this room needs to also
