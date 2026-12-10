@@ -4,17 +4,17 @@ The monsters of the rest of the game (Dungeon 7, the magic sword, Dungeons 6, 8,
 what the game does with each, what the observation shows of it today, which actions and masks it needs and what the
 reward and objective misjudge. It was mined from the disassembly, the level documents and the project's code before
 any of it is built; `docs/routes/rest-of-game.md` is the synthesis over it and its five sibling documents. Sources:
-`zelda-asm/enemies.md` (every section of a monster on the draft route after Dungeon 5), `zelda-asm/mechanics.md`
-("Monster spawning...", "Combat...", "Hearts, rings and death"), `zelda-asm/items.md` (weapon slots, sword and beam,
-bombs, arrows, boomerang, candle, recorder, food, ring, shield), `zelda-asm/levels/level-6.md` to `level-9.md`
-("Monsters and boss", "Route", "Hazards"), `zelda-asm/data/levelblock-ow.md`, `docs/routes/first-quest.md` (the
+`zelda-asm/docs/enemies.md` (every section of a monster on the draft route after Dungeon 5), `zelda-asm/docs/mechanics.md`
+("Monster spawning...", "Combat...", "Hearts, rings and death"), `zelda-asm/docs/items.md` (weapon slots, sword and beam,
+bombs, arrows, boomerang, candle, recorder, food, ring, shield), `zelda-asm/docs/level-6.md` to `level-9.md`
+("Monsters and boss", "Route", "Hazards"), `zelda-asm/docs/levelblock-ow.md`, `docs/routes/first-quest.md` (the
 draft), `docs/routes/d5.md`, `docs/architecture.md`, `docs/rust-actor.md`, the project's code
 (`crates/env/src/observation.rs`, `critic.rs`, `config.rs`, `end_conditions.rs`; `crates/zelda/src/actions.rs`,
 `game.rs`, `enums.rs`, `change.rs`, `objectives.rs`, `room_state.rs`, `attack.rs`; `triforce/model.py`,
 `triforce/convert.py`) and `specialists/*.yaml`.
 
 Marks: **(trace)** observed in the running game per the level document named; **(code)** read from the disassembly
-(through the bullet's `asm:` label); **(data)** ROM tables (`zelda-asm/data/`); **(draft)** `docs/routes/first-quest.md`;
+(through the bullet's `asm:` label); **(data)** ROM tables (`zelda-asm/docs/`); **(draft)** `docs/routes/first-quest.md`;
 **(inferred)** reasoning, not checked; **(repo)** read from this project's code. Times are frames (60 per second). HP and
 weapon damage in game units: `$10` = one wooden sword hit; damage to Link in hearts, before rings unless said.
 
@@ -89,7 +89,7 @@ keys, rupees (/255), the inventory, bomb/drop features, `clip_usable_*`, `record
 | G3 | **No frame-counter phase.** | repo | Blue Wizzrobe shoots only on `FrameCounter AND $1F = 0` (asm:Wizzrobe_Blue_TryShooting); Ganon's fireball every `AND $3F = 0` (asm:Ganon_MoveAndShoot); Pols Voice moves on even frames; Gohma's eye counter on odd frames |
 | G4 | **Sword-off is invisible.** `GameView::is_sword_blocked` (`$4C`, `$52E`) removes SWORD/BEAMS from the mask (`crates/zelda/src/game.rs:1048-1067`), but the mask is no network input (architecture.md "Item kinds"), and `link` has no `sword_blocked` bit or timer. | repo | every Bubble room (D7 0x0d, 0x18, 0x49; D6 0x38, 0x3a, 0x1d, 0x2d; D8 0x7c, 0x3f, 0x4e, 0x7f; D9 0x65, 0x10, 0x07, 0x17, 0x31, 0x03 ...) |
 | G5 | **`hurts_on_touch` is wrong for several late types** (`:806-819`): it is `harmful && active && !dying && !clock && !stunned_dodongo && !(stun or flashing)`; `active` is `metastate == 0` for almost all. | repo vs code | Wizzrobes flashing still hurt (asm:Wizzrobe_DrawAndCheckCollisions@CheckLink); a hidden Red Wizzrobe and an odd-frame teleporting Blue one do not (asm:Wizzrobe_DrawAndCheckCollisionsIntermittently, asm:Wizzrobe_Red_State0Hidden); a returning monster boomerang does not (asm:Link_CheckMonsterTouch_NoReset); unemerged Lanmola segments (direction 0) do not (asm:Lanmola_Update); Patra children before the last appears do not (asm:Patra_UpdateChild); dying Ganon (dying count, metastate 0) does not (asm:Ganon_UpdateDying) |
-| G6 | **`killable` is static and wrong for some.** `monster && !gleeok_base && !big_digdogger && !GUARD_FIRE` (`:829-830`). | repo vs code | Patra's body is untargetable while any child lives (asm:Patra_Update@LoopChildren); Manhandla's base never dies; flying Ghini (`$22`) never; Ganon only in phases; guard fires *are* killable (HP `$10`, asm:GuardFire_Update) |
+| G6 | **`killable` is static and wrong for some.** `monster && !gleeok_base && !big_digdogger && !GUARD_FIRE` (`:829-830`). | repo vs code | Patra's body is untargetable while any child lives (asm:Patra_Update@LoopChildren); Manhandla's base never dies; flying Ghini (`$22`) never; Ganon only in phases; guard fires *are* killable (HP `$10`, asm:FirePrison_Update) |
 | G7 | **No damage-to-Link feature.** The type embedding must learn each type's cost, and the **red ring quarters all of it mid-Dungeon 9**: one model must remap every type at once through the `ring_red` bit. | repo, asm:Damage_ObjTypeDamageToLink | Dungeon 9 families (they play both sides of the ring) |
 | G8 | **Size is a point.** Positions are ObjX/ObjY; `Enemy::dims` knows Aquamentus 3x3 and the big Digdogger 4x4 tiles, the rest 2x2 (`crates/zelda/src/game.rs:150-160`). | repo | Ganon 32x32, middle at +`$10` (asm:Ganon_DrawBody); Gohma's 5 parts across 48 px (asm:Gohma_CheckCollisions); Dodongo 32 wide sideways |
 | G9 | **Rupees as arrows are a hair-thin signal.** `rupees` = count/255; with 2-14 rupees and 1 rupee per arrow that is 0.008-0.05. No `arrow_usable` bit. | repo `:1179` | Gohma, Ganon, any family that may fire ARROW |
@@ -152,7 +152,7 @@ masks), **Reward/objective** (what is misjudged), **Where** (rooms on the draft 
   frames, hurt sound, help counters zeroed (asm:Link_HarmByObjType, asm:Link_BeHarmed@ResetHelp), and
   `SwordBlockedLongTimer` = `$10` → **A button dead 151-160 frames**, reloaded by each new touch (asm:Bubble_Update,
   asm:Nmi_Isr@UpdateTimers). B items still work. `$2C`/`$2D` (cure/curse) are Q2 only: **no permanent sword loss
-  on this route** (data: `data/levelblock-uw-*.md`). Never counts for all-dead (asm:Secret_UpdateRoomAllDead).
+  on this route** (data: `zelda-asm/docs/levelblock-uw-*.md`). Never counts for all-dead (asm:Secret_UpdateRoomAllDead).
 - **Eyes.** Type `$2B` (hazard class, not killable; `hurts_on_touch` 1 though it costs no heart). **Missing: Link's
   own sword-off timer (G4).** A model cannot tell why SWORD vanished from its options nor for how long.
 - **Hands.** The mask already removes SWORD/BEAMS while blocked (repo). What's left: bombs (scarce), boomerang

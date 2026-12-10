@@ -85,7 +85,7 @@ edge needs a screen wrap over the river (or the plain way S, 0x65, 0x64, 0x54), 
 (the Patra of 0x16). `game.yaml` matched the game in every room entered: door kinds (also checked for all 236
 dungeon rooms by `tests/test_draft_routes.py`), monsters, room items, dark flags. Added from the walks: four wrap
 exits, the push blocks of the rooms whose stairs are closed in by a ring of blocks, level 9's one-way shutters.
-The level documents (`zelda-asm/levels/level-5.md` to `level-9.md`) carry the room-by-room traces.
+The level documents (`zelda-asm/docs/level-5.md` to `level-9.md`) carry the room-by-room traces.
 
 ## Forced fights
 

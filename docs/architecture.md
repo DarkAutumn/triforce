@@ -21,7 +21,7 @@ flowchart LR
 
 | Crate / module | Owns |
 |---|---|
-| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)`, `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
+| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)` (controller 2 idle) and `run_frame_pads(buttons, buttons2, render)` (both pads set every frame), `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
 | `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
 | `crates/env` | `config.rs` (`SpecialistConfig`, `GameData`, cross-file validation), `rewards.rs` + `critic.rs`, `end_conditions.rs`, `observation.rs` (`ObservationBuilder`, schema v2), `objective.rs`, `start_states.rs`, `curriculum.rs`, `specialist_env.rs` (`SpecialistEnv`), `chain.rs` (`ChainEnv`, `Route`, `RoomRecord`, `RunResult`), `explore.rs` (`Explorer`, `AcceptSpec`). |
 | `crates/pool` | Generic threaded `Pool<E: PoolEnv>` (`pool.rs`), buffer layout (`layout.rs`), frame pacing/render control (`control.rs`); `zelda/` holds the Train/Eval/ChainRun envs and pool events. |
@@ -31,7 +31,7 @@ flowchart LR
 | `crates/theater` | Replays for watching: `queues.rs` (`Queues`: `success`/`stuck`/`died`/`random` first-in-first-out and `best`, the top runs seen), `feed.rs` (`Feed`: the background thread that files every finished run of a `Producer` and pauses it while nothing is wanted), `screen.rs` (`Screen`: one thread per cell playing a replay at a frame rate, one cell heard), `speaker.rs` (`Ring`, `Speaker`: the sound device, `cpal`), `overlay.rs` (the controller drawn into a frame). Knows replays and the emulator only. |
 | `crates/policy` | `Policy`: the network's Rust copy that acts inside the pool (forward pass, masked heads, keyed Gumbel noise `noise.rs`). |
 | `crates/tools` | The `tf` CLI (below). |
-| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
+| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `runplan.py` / `runplan_cli.py` (the run plan, `triforce plan`; Dec 8), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
 
 ## Processes and threads
 
@@ -514,7 +514,7 @@ the new things are an exit kind, step keys, targets and masks.
 
 ### Randomness at a start (`crates/zelda/src/rng.rs`, `room_entry.rs`; round 22)
 
-The game's only random source is the 13-byte shift register `$18-$24` (`zelda-asm/mechanics.md` "# Random
+The game's only random source is the 13-byte shift register `$18-$24` (`zelda-asm/docs/mechanics.md` "# Random
 numbers"): one step per NMI frame, seeded at reset (`$40`, then 12 zeros), so its value is the number of frames
 since reset. From the seed it runs an 88-step lead-in and then a cycle of 32,767 states, the only values a game in
 play holds. `zelda::rng::natural(n)` is the register `n` steps after reset (a `u128` stepped `n` times, ~45 µs for
@@ -531,7 +531,7 @@ frames, the spawn clouds and the first monster decisions all run on values the g
 |---|---|---|
 | `$18-$24` RNG register | `Session::load` with `randomize_rng` (start states: training resets, evaluation, a chain's start state); a chain checkpoint with `redraw_rng` (`Session::write_rng`); search futures (`SpecialistEnv::perturb_rng`, phase from the future's key) | `natural(phase)`, the phase drawn uniformly from `PHASES` by the caller's seeded generator; `Session::rng_phase()` reports a start's phase (a recording keeps it, META `rng_phase`) |
 | `$524` SpawnCycle | a pre-entry load with `randomize_rng` | 0-8, every value asm:Spawn_AssignPositions stores |
-| `$525` CurEdgeSpawnCell | a pre-entry load with `randomize_rng`, any level (the cell persists through dungeons to the next edge-spawn room) | one of `room_entry::EDGE_SPAWN_CELLS` (41): `$40` (reset's) and the ring cells the search stops on in some edge-spawn room (top left tile below `$84`), derived from zelda-asm/data in a test; never the corners `$E0`/`$4F`, from which the search leaves the ring and places the monster off the screen or never ends |
+| `$525` CurEdgeSpawnCell | a pre-entry load with `randomize_rng`, any level (the cell persists through dungeons to the next edge-spawn room) | one of `room_entry::EDGE_SPAWN_CELLS` (41): `$40` (reset's) and the ring cells the search stops on in some edge-spawn room (top left tile below `$84`), derived from zelda-asm/docs in a test; never the corners `$E0`/`$4F`, from which the search leaves the ring and places the monster off the screen or never ends |
 | room flags, `$560+room` | a pre-entry load with `fresh_room`: the pending room's saved kills | overworld bits 0-2 and dungeon bits 6-7 cleared, `LevelKillCounts` 0: a room never cleared; the room history (`$621-$626`) is left as it is (with the kills clear it decides nothing) |
 
 Before round 22 the register got 13 independent bytes 1-255 (almost never a state of the cycle), the edge cell
@@ -620,7 +620,7 @@ one is made by any hold-then-press sequence but where a walk out of a border ban
 ### Grid-point skip (`crates/zelda/src/clips.rs`, round 21)
 
 One frame of perpendicular input 5 pixels short of a grid point T, in the right sub-pixel cadence, lets Link cross
-T with no frame starting on it (`zelda-asm/mechanics.md`, "Screen wrap (overworld)" and "Grid-point skip"). MOVE
+T with no frame starting on it (`zelda-asm/docs/mechanics.md`, "Screen wrap (overworld)" and "Grid-point skip"). MOVE
 can't do it, so the executor plays it as a macro (`Executor::run_skip`, `clips::Controller`): every frame it reads
 `$70`/`$84`, `$394`, `$3A8` and `$98` and follows mechanics.md's decision table (walk on toward the trick state;
 on G with the wrong fraction, on T or lost between G and T, walk away until on G' with offset 0; in the trick state
@@ -647,7 +647,7 @@ Link's state 0, no knockback, and
   on the new room's first controllable frame, like any room change. The only one is room 0x75 into 0x74 (Dungeon 3's
   entrance, from E), on rows Y `$65`-`$AD`: 0x74's column 29, which the arrival at X `$F0` reads going W, is open
   there; on Y `$55`, `$5D`, `$B5`, `$BD` it is solid and Link would go back and forth between the two rooms (a
-  softlock), so those rows are not in the span (`zelda-asm/mechanics.md` "After the wrap, edge by edge"). The session
+  softlock), so those rows are not in the span (`zelda-asm/docs/mechanics.md` "After the wrap, edge by edge"). The session
   has no tile map of a room it isn't in (the zelda crate reads tiles only from RAM; no overworld layout decoder
   exists in the crates), so the safe rows are game.yaml data, every one played by `crates/zelda/tests/wrap_exit.rs`
   (each start of the zone on each safe row into 0x74 and walking on, the softlock rows by buttons, a hit on every
@@ -704,7 +704,7 @@ Link's state 0, no knockback, and
   to room `$40`: 318 frames from the room's first frame against 424 for the plain way round the diagonal's bottom
   (14 MOVEs), monsters cleared. No skip is offered in a doorway (every door entry of levels 1-9 walked in frame by
   frame).
-- **ladder clip** (dungeon, any heading; Link holds the ladder, `zelda-asm/mechanics.md` "Ladder clip"): not in a
+- **ladder clip** (dungeon, any heading; Link holds the ladder, `zelda-asm/docs/mechanics.md` "Ladder clip"): not in a
   doorway, the offset zero or along the heading; either no ladder out and a monster slot free (the first ladder is
   an object), or a ladder laid along the heading with Link on its line; Link within 16 pixels of T (the laid
   ladder's distance-0 point, where water two or three squares wide stops the plain ladder), standing on land at the
@@ -1210,7 +1210,7 @@ Dodongo).
 `SupplyTracker` follows the same room visit for the chain's `RoomRecord`: `kills` (increments of `$627`
 WorldKillCount; a step whose hit to Link cleared it counts what remains), `streak_in` / `streak_max` (`$627` on
 entering and its highest value in the visit; the game drops a fairy for a drop-capable death that ends while it
-reads 16, `zelda-asm/enemies.md` "Drop tables"), `fairies_dropped` / `fairies_taken`, and `drops`: one entry per
+reads 16, `zelda-asm/docs/enemies.md` "Drop tables"), `fairies_dropped` / `fairies_taken`, and `drops`: one entry per
 heart or fairy that fell during the visit (`kind`, `step` into the visit, `deficit` = max − health then,
 `to_drop` / `to_objective` = Link's walking distance in tiles to it and to the route objective's targets then, None
 when unreachable, `fate` taken | expired | left | death, `after` = actions until then, `hits` = actions in that
@@ -2372,6 +2372,23 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   and exit 2. Every script that plays, trains, collects or crunches calls `jobs.require_job()` first. Library code
   calls neither, so the play, replay and build tools that share the evaluation code (play-zelda, zelda-headless
   without `--golden`, create-video, zelda-map, `tf replay`) are not queued.
+- The run plan (`runplan.py` the record and its rules, `runplan_cli.py` the `triforce plan` command; the owner,
+  Dec 8; `docs/run-plan.md`): each retrain's phases, work items, owners, dependencies, gates and the queue jobs
+  linked to them, in `queue_dir()/plan.db` (SQLite beside `queue.db`, a file of its own so a plan write never holds
+  the queue's lock; WAL, `synchronous=FULL`, an append-only `events` table by trigger). Every write is one
+  `jobqueue.transaction` (`what='plan.db'`) that re-reads what it checks, writes, rebuilds the graph and refuses a
+  cycle (printed), then appends its events; a refusal (`PlanError`, exit 2) writes nothing, the caller's own repeat is
+  `AlreadySo` (exit 3). Only the stored decisions are kept (`todo`, `doing`, `done`, `cancelled`, a hold): `derive`
+  computes every shown state (planned, ready, in progress, blocked, done, cancelled), the marks (results in, out of
+  order, rests on, anyway), the phase states, blockers, the long pole, its head and the last leg, ready, who and the
+  ETAs (`jobqueue.time_left`) from the record and the queue's rows on every read; a job that completes shows its item
+  done at once and `plan settle` stores it (the owner's rule; `--manual` opts out). `snapshot`/`document` are the
+  JSON-safe dict the GUI tab and the web view draw ("The snapshot" in the design); `export_block` renders the record
+  alone (no queue, no clock) into the version's document. One code writes: `plan new` records its checkout as the
+  writer and every later write from another is refused. `connect` never migrates (`triforce plan migrate` does);
+  reads never create `plan.db`. `triforce job run|golden --item` links through main's CLI (`job.PlanLink`):
+  `check-link` before the job queues, `link` after it joins, `settle` before the wrapper exits. Standard library only
+  (the GUI imports it).
 - **Missing is an error, never "none"** (round 40, the owner: two results of Nov 23 were void because a run drew
   nothing from an input that was not there; `docs/data-layout.md` "Silent defaults found"). Every input a run
   declares is checked before the job waits its turn, and a refusal names where it looked (exit 2):
@@ -2505,7 +2522,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   fitted from it: none (the old format) draws nothing, another model's or one that does not say refuses the task
   (`GameData::arrivals`, `GameData::check_chain_hp`).
 - The hp a reset draws is written in the game's own bytes (`start_states::hearts_encoding`, `_native.hearts_encoding`;
-  zelda-asm/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
+  zelda-asm/docs/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
   besides the partial heart, `$FF` for a whole number of hearts and `$7F` for a half, full health every container
   with `$FF` (`tests/test_hearts.py` plays it). Until Nov 24 a whole number H below full was written (H, `$00`):
   the HUD and `GameView::health` read H hearts, but a hit of exactly H left Link alive at none
@@ -2775,7 +2792,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   simulations'). The frame rule: the
   first cave walk (the sword cave) moves Link only on frames with `FrameCounter AND 3 = 0`
   (asm:Mode10Stairs_Update_Full), so four consecutive delays reach the cave on the same frame with the same random
-  numbers and a step of 4 always reaches it on another (zelda-asm/mechanics.md "Random numbers", decisions
+  numbers and a step of 4 always reaches it on another (zelda-asm/docs/mechanics.md "Random numbers", decisions
   2026-11-27); no memory is written and the load randomization is skipped; the idle is skipped through
   `triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000, when the files are there);
   `checkpoint` (`{'state': TFZSTATE
@@ -2846,7 +2863,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   the run in every member family's `family@route` and `family@route:late` slot, the bare `d2first` slots kept) on
   every scope of the route's room statistics (below) in which a family of the group plays a step
   (`judge.teacher_plan`), each dungeon both ways: from the previous triforce (`to-dN`: the file of the segment after
-  the previous dungeon, `full` for the first) and from its entrance (`dN`), each chain stopped at the dungeon's exit
+  the previous dungeon, `game-start` for the first) and from its entrance (`dN`), each chain stopped at the dungeon's exit
   (`--stop-at step:N`; Dungeon 9 runs to the end), written as `<chains-dir>/<NAME>-<file>.jsonl` and filed by the
   job, then the yardstick report, `room-stats NAME` and `triforce judge compare NAME`. `--plan` prints the scopes,
   the team spec and every command and runs nothing; `--dungeons d4,d5` judges only those dungeons' scopes;
@@ -2889,9 +2906,11 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
 - `triforce room-stats TAG [--noclips [TAG2]] [--chains-dir DIR] [--output FILE] [--route NAME]` (`room_stats.py`)
   writes `<chains-dir>/<TAG>-room-stats.json` (default `target/r56-chains`, beside the chain files it reads;
   `scripts/experiments/r56_chains.sh report` writes it after the yardstick): per-room statistics in every **scope**
-  (`room_stats.SCOPES`), one entry per room (`L:0xRR[:cave]`) with the same fields everywhere. `full`: the
-  `<TAG>-full` runs (game start to the D4 triforce); `death_rate` = runs that died in the room / runs started.
-  Segments, the route cut at the dungeon exits: `to-d2` (start → out of Dungeon 2, 0:0x3c; `<TAG>-full`), `to-d1`
+  (`room_stats.SCOPES`), one entry per room (`L:0xRR[:cave]`) with the same fields everywhere. `game-start`: the
+  `<TAG>-game-start` runs (game start to the end; outputs from before Dec 2026 name the scope, the segment and the
+  file `full`, and `eval_batch.scope_name` / `chain_file` read them as `game-start`); `death_rate` = runs that died in
+  the room / runs started.
+  Segments, the route cut at the dungeon exits: `to-d2` (start → out of Dungeon 2, 0:0x3c; `<TAG>-game-start`), `to-d1`
   (0:0x3c → out of Dungeon 1, 0:0x37; `post-d2`), `to-d3` (0:0x37 → out of Dungeon 3, 0:0x74; `post-d1`), `to-d4`
   (0:0x74 → the triforce; `post-d3`): each file's runs up to their first entry into the next segment's start step
   (the chain files play on to the route's end), `death_rate` per run started on the segment. `d2`..`d4`: the
@@ -2913,7 +2932,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   format-1 files still read, as clips on),
   `tag`, `version`, `route`, `team` (the chains' runs and act modes), `promoted` (the models dir's promoted runs
   when written), the scope definitions (`segments`) and each scope's `source` (file, runs, start, act modes,
-  code, data, version). `zelda-map.py` draws the scopes (Full run, Segment: the `to-*` segments and the dungeons
+  code, data, version). `zelda-map.py` draws the scopes (Game start, Segment: the `to-*` segments and the dungeons
   alone, rooms off the segment dimmed; Room only), each with its own death-rate colour scale (`DEATHS_BAD`), and
   its sidebar tabulates a room's scopes side by side; it reads the newest `*-room-stats.json` by mtime
   (`room_stats.newest()`) or `--stats FILE`, and without one shows Room only from the promoted models' evaluations.
@@ -3160,7 +3179,7 @@ saved in state files (a format bump; every state is re-walked for the new route 
 
 ## Replays (`crates/replay`, `crates/pool/src/zelda`, `replay.py`)
 
-A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 6; versions 0-5 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`; 6, 2.0.3.0: the STATES blobs are `TFZSTATE` version 7, "State files" above) is one run or episode, exact enough to play back bit for
+A replay (`.tfreplay`, `TFREPLAY`, `REPLAY_VERSION` 7; versions 0-6 still read; 5, action schema 4: META `actions` names WAIT's own lengths, `wait_durations`; 6, 2.0.3.0: the STATES blobs are `TFZSTATE` version 7, "State files" above; 7, Dec 8: controller 2, the INPUTS2 section) is one run or episode, exact enough to play back bit for
 bit on the emulator alone: no env, reward or model code is needed, so a replay outlives changes to all three.
 Since version 2 (the owner, Nov 23) it also says on its own what the agent was steered to, what it could do and
 what it chose, named by its own META, so it can be shared and filmed without route data, networks or this code.
@@ -3171,6 +3190,7 @@ The file layout is in `crates/replay/src/lib.rs`. It holds:
 | META | JSON: what played (`triforce` version, `code`, `data`, `commit`, `kind` chain/eval/train, `route`, `stop_at`, `models`: each network described without a path: name, family, run, iterations, steps, act mode, obs/action schema, checkpoint SHA-1, architecture and parameters, and the names of its `outputs` (distribution, value, hit), each described once in META `outputs` (stream, shape, labels, meaning, units)), `seed`, `source`, `ending` (`kind`, `result`, `outcome`, `reason`), `rng_phase` (the natural RNG state a start state or redrawn checkpoint wrote, steps from reset; a stitch keeps each segment's), the tables the streams index (`buttons`, `cheat_items`, `reward_terms`, `actions` with which kinds are directional and timed, `tables`: objective kinds, target roles with their fields, mask reasons, draws, routes, stretches), a chain run's `run` (its chain record without rooms) and `chain` (route, start state by name, max steps, missing families, the route's step count and triforce steps). No filesystem path (`tests/test_replay.py`) |
 | SOURCE | where the machine starts: console power on (name, idle delay), a state file by name (and its hash), or the embedded START state |
 | INPUTS | the controller byte of every frame, run-length encoded |
+| INPUTS2 (version 7, only when used) | controller 2's byte of every frame, encoded as INPUTS, written only when some frame pressed one of its buttons: the Up+A trick (Up+A held on controller 2 while the item screen is active leaves play for GameMode 8, CONTINUE / SAVE / RETRY, without dying; asm:Submenu_UpdateActive; `emu-zelda.py`'s `2` key or R3). A replay that never pressed one has no such section, so it is version 6's bytes but the version number (the same size); a file without it, every earlier version too, plays with nothing on controller 2. Every writer (the recorder, `stitch`, `truncate`, `rewrite`, `tf replay clip`) keeps controller 2's frames where they land and writes the section only when its frames hold a press; a rewrite never strips it (playback needs it). `tf replay info` prints `pad 2:` with the runs held; `tf movie import` refuses such a replay (a TFMOVIE has one controller). Every frame sets both pads (`ZCore::run_frame_pads`; `run_frame` and `step_instruction` hold nothing on controller 2), so a state never carries a held button into the next frame; a state file the state key writes (`LiveGame.state_file`) has controller 2 released (`MachineState::release_pad2`), since a build before version 7 never writes that register. `scripts/record_up_a_demo.py` records the corpus's `v7-up-a-continue` |
 | EDITS | every memory write that was not the game's: `(frame, address, previous byte, new byte)` (load randomization, hp draws, cheat grants, anything poked) |
 | CHEATS | cheated items spent: `(frame, item, count)` |
 | STATES | `TFZSTATE` blobs: START (embedded source), END (always), KEYFRAME (optional, every N frames), CHECKPOINT (a stitch boundary), LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); each with its route step and the cheat grants still held, a room's and (version 1, round 32) a route step's, so a chain can continue from it. Version 6: a state a live session recorded carries the session's watch beside the machine (a chain continued from it observes as the run that recorded it went on to); the player compares and restores machines only, and a state the emulator alone writes (a cut, a rewrite's END) carries none |
@@ -3439,9 +3459,12 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   sound effects and the low-hearts beep ("Sound" below; `play_grid.Mix`, `Window.toggle_part`,
   `ReplayScreen.set_mix`): at once, without a break in what stays on (the heard cell keeps both tracks running,
   `Player::set_split(_, warm=true)`); the title says what is off ("sound on (no music, no beep)").
-- **The controller** (`--controller`, off by default): `theater::overlay::draw_controller` draws the pad into
+- **The controller** (`--controller`, off by default): `theater::overlay::draw_controllers` draws the pad into
   each frame at the console's resolution, top right over the HUD's `-LIFE-` (x 182–243, y 14–37; the hearts
-  start at y 40): a translucent grey plate, idle buttons dark, the buttons held on that frame opaque white.
+  start at y 40): a translucent grey plate, idle buttons dark, the buttons held on that frame opaque white.  On a
+  frame that holds a button of controller 2 (a replay's INPUTS2: the Up+A trick) its pad is drawn under it
+  (y 40–63, over the hearts), lit the same way; `ReplayPlayer.screen(controller=True)` (`create-video.py`) draws
+  both alike.
 - **The thoughts** (`--thoughts`, off by default): each replayed cell sends a `thoughts` message whenever its
   `triforce.thoughts.Thoughts.at(frame)` lines change (`Show.thoughts_at`), and `play_view.CellView` draws them on
   a dark band over the bottom of the picture, each cut to the width: the objective with its targets and the rooms
@@ -3450,6 +3473,30 @@ A power-on run is shown from the frame the models took over. When a replay ends 
   it chose, its probability, the hit head's danger, the act mode's draw and the next most likely actions
   (`boss-gleeok: SWORD N 62% hit 3% (temperature) | MOVE S 16 21%`). All of it comes from the replay alone
   (version 2); an older replay shows none.
+- **The picture's clock and `--perf-log`** (Dec 8). Each cell's thread paces itself at the cap
+  (`pool::FramePacer`, 60.0988 frames a second at the NES's) and publishes its latest frame; the window takes it
+  on its own tick. A 16 ms tick (62.5 a second) beat against the 60.0988: every 0.42 s a tick found nothing new
+  (a frame up twice as long) and, on a 60 Hz display, a frame next to it was never shown — the owner's "weird
+  skips and stutters" with the sound right (the sound is the cell's own, paced by its frames). Now the window
+  ticks every millisecond (`play_view.TICK_MS`) and shows the heard cell's new frame at the first tick after it
+  was published. The other cells' new frames are still shown together every 16 ms (`BATCH_MS`), one repaint for
+  all of them, so they keep the old beat: a repaint for each cell as its frame came out delayed the heard cell
+  behind the others' repaints, and taking theirs with the heard cell's frame made a cell whose frames came out
+  just after it show every other frame late. A frame is copied as 32-bit RGB (`CellView.set_frame`), which halves
+  the scaled paint and so the time a grid's repaint holds the heard cell up. `create-video.py` ticks once a film
+  frame and takes every cell's (`Window(batch_ms=0)`); `--benchmark`'s `tick_ms_p95` and `tick_ms_max` are now
+  the 1 ms ticks' (16 ms before). What is left on a 60 Hz display is 60.0988 against 60:
+  one frame in about 600 is never shown, and while the two clocks pass each other (a second or two in every ten)
+  a frame now and then is shown twice and the next one skipped; only a picture paced by the display (and the
+  sound resampled to it) takes that away, and only cells sharing one frame clock take the beat off the others.
+  `--perf-log FILE` (`play_view.PerfLog`, off by default) writes a JSON line for every frame the heard cell shows:
+  when its paint began, how long the frame before was up (`gap_ms`), the frames played since (`stepped`: 2 or more
+  is a skip), the ticks, the copy, the wait for the paint, the paint and the whole repaint (`present_ms`), the
+  cell thread's step, render and sound queued for that frame (`ReplayScreen.set_timing(cell)` / `timings(cell)`:
+  `theater::FrameTiming`, kept for one cell only) and Python's garbage collections; a `start` line (the platform,
+  the screens' refresh rates, the machine's load), `break` lines (a new replay, a pause, a cap or heard-cell
+  change: the timing starts afresh) and a `summary` at the end, also on stderr (frames shown, skipped, doubled,
+  the worst gaps, every spread).
 
 ## Playing by hand: a room or the whole game (`emu-zelda.py`, `emu.py`, `emu_view.py`, `crates/triforce-py/src/emu.rs`)
 
@@ -3509,8 +3556,9 @@ has every flag and key).
   env records through. `load(state, seed, overrides)` loads the start as a chain start loads it (the natural RNG
   phase drawn from the seed, "Randomness at a start"; the overrides written before control is gained) and begins
   a new recording: the start state embedded by name, the RNG bytes and the overrides as frame-0 EDITS, META
-  `rng_phase`, the frames to control as the first INPUTS, a CONTROL event where the player takes over. `step(b)`
-  runs one frame with controller byte `b`, rendered. `replay(meta, ending)` finishes a copy (the END state is
+  `rng_phase`, the frames to control as the first INPUTS, a CONTROL event where the player takes over. `step(b,
+  b2=0)` runs one frame with controller byte `b` and controller 2's `b2` (`emu.UP_A`: the Up+A trick; INPUTS2 once
+  a button of it is pressed), rendered. `replay(meta, ending)` finishes a copy (the END state is
   the machine as it stands), so saving goes on recording. META `kind` is `human`; META `human` holds the room,
   state, entry, visit, chain, overrides and the DONE rule and its reason; the ending is `death`, `other` (left
   the room) or `unknown` (saved while paused). `tf replay verify` passes and `play-zelda.py FILE` plays it.
@@ -3532,8 +3580,10 @@ has every flag and key).
   seed, R1 / `T` the same) in PAUSED and DONE for a room and in DONE only for the whole game (a power on again,
   the take saved first if it holds unsaved frames, as on closing the window); a reset is READY again with a new
   recording. The controller is read through SDL's game-controller mapping (`emu_view.Pad`, pygame;
-  `PAD_INPUTS`): the d-pad, cross = B, circle = A, Options = Start, L3 = Select, L1 = the state key, Create = the
-  hard pause, never the sticks; the keyboard (`KEY_INPUTS`: Shift = Select, F5 = the state key) always works too.
+  `PAD_INPUTS`): the d-pad, cross = B, circle = A, Options = Start, L3 = Select, R3 = Up+A on controller 2
+  (`PAD2_INPUTS`, `UP_A_2`: in the item screen, the CONTINUE / SAVE / RETRY screen), L1 = the state key, Create = the
+  hard pause, never the sticks; the keyboard (`KEY_INPUTS`: Shift = Select, `2` = controller 2's Up+A, F5 = the
+  state key) always works too.
   Alt-F4 or closing the window quits. The picture is the NES's 256x240 times `--scale` (3), sharp, with a status
   strip (the session's line: room, entry, seed or name, hearts, bombs, keys, rupees, the frame; the last file
   saved, or the hand-over; the last state saved) and the overlays of the state (`compose()`).

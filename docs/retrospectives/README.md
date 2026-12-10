@@ -8,3 +8,5 @@ version before), where games ended, what we learned and the lead's mistakes. Eve
 - [2.0.0](2.0.0.md): 2.0.0.0-2.0.0.16 (Nov 20-27), `d3first` the main route, played by specialists carried over from 1.x.
 - [2.0.1](2.0.1.md): 2.0.1.0-2.0.1.2 (Nov 23-28), the first fresh generation, one network, PPO made to work.
 - [2.0.2](2.0.2.md): 2.0.2.0 (Nov 28-Dec 3), the second fresh generation, a third of whole games finished.
+- [2.0.3](2.0.3.md): 2.0.3.0 (Dec 3-8), the third fresh generation, no red ring, 44% of whole games won, the first clean golden path.
+- [2.0.4](2.0.4.md): 2.0.4.0 (planning from Dec 8), the fourth fresh generation: what goes in and what must be built first.

@@ -64,7 +64,7 @@ What changes the plan:
   arrows (a rupee each). Hence arrows off by default and the rupee reserve of §2.
 - **0x42's pond refills on every visit**, so no rule may key on its flag.
 
-The walks corrected `docs/routes/d7.md`, `zelda-asm/levels/level-7.md` and (at the merge) game.yaml's note on 7:0x0d's
+The walks corrected `docs/routes/d7.md`, `zelda-asm/docs/level-7.md` and (at the merge) game.yaml's note on 7:0x0d's
 block.
 
 ## 2. The route vocabulary, as built
@@ -701,7 +701,7 @@ the corners); a hand that is out stays the target. The critic's own exemption th
 
 ### A second trap: the clock
 
-Found measuring the rule below. A Wallmaster drops from group 1 (59% of kills; `zelda-asm/enemies.md` "Drop
+Found measuring the rule below. A Wallmaster drops from group 1 (59% of kills; `zelda-asm/docs/enemies.md` "Drop
 tables"), the clock at kill-cycle column 6. A clock taken while a hand lives ends the room:
 
 - Under the clock (asm:InvClock) a hand that comes out stays where it starts, at X `$00`, two squares inside the

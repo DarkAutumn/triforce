@@ -38,7 +38,7 @@ owner's list; the first half's ledger for keys, bombs and rupees, which the walk
 ## 1. The recorder's four warps
 
 **The rule** (asm:Whirlwind_Summon, asm:Whirlwind_StepLevelIndex, asm:Whirlwind_PrevRoomIds,
-asm:Whirlwind_DropOffYs; `zelda-asm/items.md` "Recorder"). Every play on the overworld in mode 5 (but in 0x42, the
+asm:Whirlwind_DropOffYs; `zelda-asm/docs/items.md` "Recorder"). Every play on the overworld in mode 5 (but in 0x42, the
 pond) steps `TeleportingLevelIndex` (`$523`): +1 facing right or up, −1 facing left or down, then on the same way past
 every level whose piece Link lacks (bit level − 1 of `InvTriforce`). The destination is the index's level AND 7 + 1;
 the landing room is the one E of the table's (0x37, 0x3c, 0x74, 0x45, 0x0b, 0x22, 0x42, 0x6d for levels 1-8), Link
@@ -243,7 +243,7 @@ the touch, `$3F`). Link arrives by the wrap exit at (`$F0`,`$8D`) inside the E w
 | Hold on beside it (no back-off) | 0.65, 1.5 | 225 | 11 hearts' worth in 20 runs |
 | Back off 16 frames, kill it with the sword or beam when it comes along the row | 0.42, 2.0 | 285 | 2 |
 
-The Armos touches for a heart while it fades in (`zelda-asm/enemies.md` "Armos") and then walks at 0.5 or 1.5 px a
+The Armos touches for a heart while it fades in (`zelda-asm/docs/enemies.md` "Armos") and then walks at 0.5 or 1.5 px a
 frame toward Link within `$51` px; stepping back a square is enough. The engine's vocabulary for it exists:
 `Secret::Armos` (game.yaml `how: armos`, the room's secret Armos as the target, the stairs when it has faded in), as
 0x34's (d2first's food shop). (`Secret::Push` is the gravestone's.) The stairs are not saved: they appear each time
@@ -302,7 +302,7 @@ pieces 1-5 (the same) and **fewer rupees: about 130-150 into 0x44 against d2firs
 the meat where d2first keeps 28-40. `r32b_late`-style confirmations of the shops with this route's purse: §6's table.
 
 **Dungeon 7 with the wood sword** (d2first steps 228-247 unchanged; 11 containers in on both routes, d2first with
-the white sword). Hits to kill (asm:Obj_TypeHpPairs, asm:Sword_DamagePoints; `zelda-asm/enemies.md`):
+the white sword). Hits to kill (asm:Obj_TypeHpPairs, asm:Sword_DamagePoints; `zelda-asm/docs/enemies.md`):
 
 | Monster | HP | Wood | White | Bomb | Where on the route |
 |---|---|---|---|---|---|

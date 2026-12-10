@@ -72,7 +72,7 @@ The findings that matter:
 
 ## 1. Natural RNG states
 
-**The cycle** (`zelda-asm/mechanics.md` "Random numbers"): the 13-byte register `$18-$24` is stepped once per frame
+**The cycle** (`zelda-asm/docs/mechanics.md` "Random numbers"): the 13-byte register `$18-$24` is stepped once per frame
 by the game's rule from the reset seed (`$40`, then 12 zero bytes; `asm:Reset_ClearRam`). After an 88-step lead-in
 it cycles with period 32,767; step 88 is `9C 8B B2 A5 C0 8B 0A 1C 08 30 20 40 00`, and step 87 is not on the cycle.
 Round 21 and before wrote 13 independent bytes 1-255 at a start, which the game never holds.
@@ -99,7 +99,7 @@ on frames 10, 119, 120, 32886 and 32887 (32855 is 88 again; about 22 boot frames
   `asm:EdgeSpawn_FindNextCell` never stops; from one of them the search leaves the ring (`$F0`, `$00`, ..., `$3F`),
   and the next edge monster appears off the screen or the search never ends. It is now drawn from the 41 values the
   game holds (`$40`, its value after reset, and every ring cell open in at least one of the 20 edge-spawn rooms; a
-  test derives the list from `zelda-asm/data`), in every level, since it carries through dungeons.
+  test derives the list from `zelda-asm/docs`), in every level, since it carries through dungeons.
 - **A fresh room** wrote `$FF` into the room history, which no room id is. Once the saved kills are cleared the
   history decides nothing, so the write is gone; `make_room_fresh` (Rust and Python) writes only the saved-kill bits.
 
@@ -211,7 +211,7 @@ that wrap), and Left at X `$00` fires the W screen edge test even with an unwalk
 (`asm:Link_StopAtUnwalkableTile`): the room changes to 0x74 and Link arrives at X `$F0` inside its tree columns.
 Walking, 0x74 can't be reached from 0x75's E part (a river cuts the room; its W edge is solid on every row). Round
 21's CLIP refused it, because the landing columns must be walkable. Built as a fourth skip kind,
-`SkipKind::WrapExit` (`4f21368`; decisions 2026-11-13 "The wrap exit"; `zelda-asm/mechanics.md` "After the wrap, edge
+`SkipKind::WrapExit` (`4f21368`; decisions 2026-11-13 "The wrap exit"; `zelda-asm/docs/mechanics.md` "After the wrap, edge
 by edge").
 
 **The rule per row of 0x75** (played in the game):

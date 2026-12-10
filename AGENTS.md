@@ -625,10 +625,12 @@ there).
   checkpoint as `<specialist>/<run>/ckpt.pt`. A fresh clone has no `models/` or `trajectories/` (gitignored):
   curricula come back with `python -m triforce.explore`, models only from training.
 - **The annotated disassembly (merged Nov 12): `zelda-asm/`.** The Zelda 1 disassembly (PRG0) split into 182
-  topic files, every label renamed and summarised, with `enemies.md`, `items.md`, `mechanics.md`, decoded room and
-  level data (`data/`) and one document per dungeon (`levels/level-1.md` .. `level-9.md`, Q1; levels 5-9 from the
-  ROM only). `zelda-asm/tools/asm.py check` proves no edit changed the code and resolves every `asm:Name` citation
-  in the repo; tests in `zelda-asm/tests`. See "Game mechanics that matter for training" for how to use it.
+  topic files (`asm/`), every label renamed and summarised, with documents in `docs/`: `enemies.md`, `items.md`,
+  `mechanics.md`, the decoded room and level data (`rom-data.md` and its listings) and one document per dungeon
+  (`level-1.md` .. `level-9.md`, Q1, indexed by `levels.md`; levels 5-9 from the ROM only).
+  `zelda-asm/tools/asm.py check` proves no edit changed the code and resolves every `asm:Name` citation in the repo;
+  its tests and machine indexes are in `zelda-asm/tools`. See "Game mechanics that matter for training" for how to
+  use it.
   Pseudo-C (owner approved Dec 7; phase 0 tooling done, fan-out per `zelda-asm/c/PLAN.md`): `zelda-asm/c/`
   renders routines as C, each proven against the original by `scripts/asmc/prove.py` (played, swept and forced
   calls recorded by `tf asmc-record` with `ZCore::step_instruction` / `ZCore::redirect`; mutation score with
@@ -710,6 +712,29 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   sentence before it or ask. A room with a name is called by its name (game.yaml `name:`: the Breakfast Room 4x32,
   the Olive Garden 5x05); more rooms will get names. Reports and messages TO the owner use his notation and the
   names; code, data, logs and file names keep `level:0xNN` (`3:0x59`) unchanged.
+- **Landing on main is a few commits by theme, never a branch merged in** (the owner, Dec 10: "merging into main
+  means commiting a sensible set of checkins with grouped changes, rather than just merging that branch into main").
+  Branches keep their fine-grained history; main gets the themes. The steps, done by the lead:
+  0. Resolve every conflict and failure on the branch first (the integration branch is green).
+  1. Leave that branch untouched as the reference; build the landing on a fresh branch from main.
+  2. Group the changes by theme and make one commit per theme (`git checkout <branch> -- <paths>` for the theme's
+     paths), each with a subject that says what it is. A generation's Rust and Python are one commit (splitting them
+     means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins);
+     the landing (VERSION, golden race, 250 test, records); docs (decisions, retrospectives, lessons); the backlog
+     and the owner's filed takes; and one commit per independent tool or format change (a replay version, the video
+     tooling, small tool fixes). The zelda-asm C lands as one unit.
+  3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
+     and push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
+  **Work stays on work branches; main gets only themed landings** (the owner, Dec 10: "I want work to be isolated to
+  work branches/worktrees and smartly put back on main. You can push main after integrating themed commits, not
+  these tiny commits though"): docs, backlog, AGENTS.md and plan edits are committed on the integration branch (or
+  the work's own branch) and reach main with the next themed landing. An edit to main the lead truly has to make (for
+  a subagent to read, say) is never pushed and is taken out again when the themes are integrated; even that is to be
+  avoided.
+  **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead
+  does all merging and integrating: agents commit on their own branch and report; nobody else merges into r44-int,
+  main or any shared branch. Main's history was rewritten on Dec 10 (old main: tag `archive/main-before-rewrite`),
+  so a branch cut before then is never merged with main in either direction; its work reaches main by paths.
 - **Commit after each finished item.** If an experiment makes no forward progress, ask whether to commit the code or
   only update the experiment ledger.
 - **The lead reviews before anything merges or runs at length** (the owner, Nov 23, until he says otherwise: "Treat
@@ -833,6 +858,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   training for it, and the lead confirms it for every task before the first training of a retrain (2.0.1.0's
   first teachers inherited round 22's bare `clips: true`, half the episodes with CLIP masked, in five task files).
   The lab trainer refuses a task with `off_share` above 0 unless `--allow-clips-off` (`lab.recipe.check_clips_off`).
+- **A feature switched off for the route stays working: a 100% run is coming** (the owner, Dec 8: "a 100% run is in
+  the cards in the future, so when we disable boomerangs here, the underlying rust code has to still work and be
+  maintained because we DO get a boomerang in a 100% run. This may be a theme."). Turning an item, action or rule off
+  for `d3first` is a mask, a route setting or a task switch, never a deletion: the code behind it (the boomerang's
+  action and executor, its look-ahead, its observation, its tests) stays built, tested and maintained, and a change
+  elsewhere that breaks it is a bug even while no route uses it.
 - **No potions, no CONTINUE** (the owner, Nov 19: "We aren't doing potions or continues, that's the call"): a run is one
   life from where it starts to the ending, and it never buys or takes a potion (0x47's take-any gives the heart
   container; the medicine shops are not on the route). A death ends the run; the game's CONTINUE is not modelled,
@@ -1122,7 +1153,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   readable by older readers; version 2 added TARGETS, MASKS and the always-on DECISIONS, version 3 (Nov 25) the RESET
   event, the console's RESET button `zcore::ZCore::reset` pressed by `emu-zelda.py --reset`, version 4 (Nov 28) the
   LOAD event and LOADED state, a savestate loaded mid-replay, stored once, version 6 (2.0.3.0) the embedded states are
-  `TFZSTATE` version 7); a reader refuses a newer replay by name and
+  `TFZSTATE` version 7, version 7 (Dec 8) controller 2's buttons, the INPUTS2 section, written only when one was
+  pressed (the Up+A trick), so a replay without it is version 6's size); a reader refuses a newer replay by name and
   keeps reading every earlier version it can. `corpus/replays/` must keep verifying (`tf replay verify`, a cargo
   test): a deliberate break moves those files to `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new
   ones. Replacing a corpus file pins new facts: `crates/tools/tests/cli.rs` `the_replay_corpus_still_verifies`
@@ -1196,11 +1228,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 ## Game mechanics that matter for training
 
 - **The annotated Zelda 1 disassembly is in the repo: `zelda-asm/`.** Start at `zelda-asm/README.md`. Look up a
-  monster (`zelda-asm/enemies.md`), an item (`items.md`), a mechanic (`mechanics.md`: movement, collision, screen
-  edges and the screen wrap, doors, secrets, spawning, combat, saved state), a dungeon (`levels/level-N.md`: what to
-  bring, the items and what they change, e.g. the level 4 ladder needed at once in room 0x30, monsters, boss, route),
-  a RAM byte (`index/ram.md`) or a room's data (`data/`) there before investigating from scratch. Levels 5-9 were
-  written from the ROM only: check them in the game and update them when that level is worked on. Cite it as
+  monster (`zelda-asm/docs/enemies.md`), an item (`docs/items.md`), a mechanic (`docs/mechanics.md`: movement,
+  collision, screen edges and the screen wrap, doors, secrets, spawning, combat, saved state), a dungeon
+  (`docs/level-N.md`: what to bring, the items and what they change, e.g. the level 4 ladder needed at once in room
+  0x30, monsters, boss, route), a RAM byte (`docs/ram.md`) or a room's data (`docs/rom-data.md` and its listings)
+  there before investigating from scratch. Levels 5-9 were written from the ROM only: check them in the game and
+  update them when that level is worked on. Cite it as
   `asm:Name` (a label or RAM symbol;
   `python zelda-asm/tools/asm.py where Name` finds it, and translates an old upstream name or `file:line`;
   `asm.py check` verifies every `asm:` citation in the repo). Edit it only by its README's rules (never the code;
@@ -1223,7 +1256,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   frame in every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay`
   frames on the file-select screen before entering the name: **any delay**, and no memory is written (no RNG poke,
   no spawn-cycle or edge-cell draw). **Without `--delay` a run's delay is its seed in frame rules of 4 frames** (the
-  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/mechanics.md "The frame rule"): seed k
+  owner, Nov 27: no random start windows; decisions 2026-11-27 and zelda-asm/docs/mechanics.md "The frame rule"): seed k
   waits 4k frames (`zelda::power_on::run_delay`), so the golden race's first run waits 0, then 4, 8, ...; the 250
   test waits 0..996 and a 1000-run chain 0..3996 (evals and tests keep the early frame rules, "because that's how
   people play the game": the owner, Nov 28). **No cap below the register's period** (the owner, Nov 28; decisions
@@ -1253,7 +1286,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   said on stderr when it is imported and as the note `video-stale` at job starts.
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python`
   (`pytest -q -n 8 --dist worksteal tests`: eight processes, pytest-xdist; about a minute on a quiet machine, 7
-  minutes in one process: `-- -n 0`), `asm` (`pytest -q zelda-asm/tests`), `check` (`asm.py check`), `rust`
+  minutes in one process: `-- -n 0`), `asm` (`pytest -q zelda-asm/tools`), `check` (`asm.py check`), `rust`
   (`cargo test --profile release-tests --workspace --features zelda/zcore`: release without link-time
   optimisation, Cargo.toml; its test programs run 6 at a time, the longest first,
   by `triforce.cargo_tests`: every program runs whatever another did, a failing one's output is shown whole and
@@ -1416,6 +1449,38 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   at 10 below it). For the fastest start of the player: `.venv/bin/python play-zelda.py 3x3` in the foreground or
   with `&!` after `setopt nobgnice`; `uv run play-zelda.py` also works but rebuilds the module (40 s or more) the
   first time after `pyproject.toml` changed, which is every landing.
+- **The run plan: every retrain's work, phase by phase, and you keep it current** (the owner, Dec 8: "I should be
+  able to tab over to that page and see 'here's what we are doing before the ppo phase can begin'";
+  `docs/run-plan.md`). Each version's plan (phases in order, work items, owners, dependencies, the queue jobs doing
+  the work) is in `plan.db` beside `queue.db`; the training GUI's **Run plan** tab and the web view draw it, and
+  `triforce plan export` writes it into the version's retrospective document. Write with **main's** CLI from
+  anywhere, `~/git/triforce/.venv/bin/triforce plan ...` (a worktree's refuses to write), always with `--agent
+  NAME` (your name, as for `triforce job`). Type an item as its number or key, never `#57` (the shell drops it).
+  Read `triforce plan mine --agent NAME` when you start and `triforce plan show` for where the retrain stands.
+  **Your duties:** `start ITEM` before you work on it; link every queue job of it (`triforce job run --item ITEM
+  ...`, or `triforce plan link ITEM --job ID`); `note ITEM "..."` for what the lead should know (a finding, a
+  changed plan, a number); `depend ITEM --on OTHER` when your work needs another item (another agent's fix too);
+  `block ITEM --reason` the moment you wait on something outside the plan (the owner's ruling) and `unblock` when it
+  clears; a job of yours that failed shows your item blocked until you answer it: `ack ITEM --job N --note "what
+  you did"`, or link its relaunch with `--answers N`; an item whose linked jobs all complete (exit 0) checks
+  itself off; `done ITEM --note "what came of it"` for work without a job, and for an item marked `--manual`
+  (`add ... --manual` or `link ... --manual`: its result must be read first) once you have read it; `add PHASE
+  "title" --after ITEM` for work you discover; `stop ITEM --reason` for work you put aside. Exit 2 is a refusal
+  that says what to run instead; exit 3 means your own identical change was already made (someone else's is exit
+  2, naming them). Never use `--anyway` without the reason in it; act on another agent's item only on the lead's
+  word, with `--for OWNER`.
+  The lead owns the phases (add, move, gate, remove), cancels items, exports and backs up at every phase finished
+  and at landing, and runs `triforce plan migrate` after a merge that changes its schema. The lead pastes this into
+  every agent brief:
+
+  > **Run plan.** Your items in plan VERSION: 57 "title" (and any others the lead names). Use main's CLI, typing
+  > items as numbers or keys (never `#57`): `~/git/triforce/.venv/bin/triforce plan start 57 --agent YOURNAME`. Link
+  > each queue job: `triforce job run --item 57 ...` (or `triforce plan link 57 --job ID --agent YOURNAME`). As you
+  > go: `note`, `depend` on what you need, `block --reason` when waiting on something outside the plan, `ack` (or
+  > relaunch with `--answers N`) a failed job. An item checks itself off when its linked jobs complete; check off by
+  > hand what has no job, and `--manual` items after you have read the result: `triforce plan done 57 --note "what
+  > came of it" --agent YOURNAME`. New work you find: `triforce plan add PHASE "title" --after 57 --agent
+  > YOURNAME`, and tell the lead.
 - **Compare models fairly:** re-evaluate the old model under the *current* yaml (hp distribution, one_room) before
   comparing, and rank by success **and** `mean_health_change` (per-room numbers are in `eval.json` `by_room`). A model
   that wins 3% more but takes twice the damage loses in a chain. When a schema change refuses the old model:
@@ -1471,7 +1536,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   plainer terminal).
 - **Chain segments** (20–40 runs each; several at once go in one batch: `triforce eval-batch NAME --chain 'd3:
   --from 3_7cs_0 --runs 40' --chain ...`, or every segment of a route with `--chains TAG [--route R]`). **`d3first`
-  (the main route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):** full
+  (the main route, no `--route` needed; `eval_batch.D3FIRST_SEGMENTS`, its states `d3first_*` named bare):**
+  `game-start` (the whole game from the start state; outputs from before Dec 2026 call it `full`, read as `game-start`
+  by `eval_batch.scope_name` / `chain_file`, the only reader of the old name):
   `triforce eval-chain --runs 20 --parallel 10`; Dungeon 3 `--from 3_7cs_0` (to `step:24`); after Dungeon 3 `--from
   0_74c_0` (`step:31`); Dungeon 4 `--from 4_71s_0` (`step:53`); after Dungeon 4 `--from 0_45c_0` (`step:61`); Dungeon
   1 `--from 1_73s_0` (`step:79`); after Dungeon 1 `--from 0_37c_v2_0` (`step:95`: 0x2c's heart, 0x3d's rupees, to
@@ -1482,7 +1549,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   magic sword); Dungeon 6 `--from 6_79s_0` (`step:213`); after Dungeon 6 `--from 0_22c_0` (`step:219`); Dungeon 8
   `--from 8_7es_0` (`step:229`); after Dungeon 8 `--from 0_6dc_0` (`step:244`); Dungeon 9 `--from 9_76s_0` (to the
   ending). (2.0.0.7's numbers: 0x2d's cave left the route, every step after 90 two lower than 2.0.0.6's.)
-  **`d2first` (`--route d2first`):** full `triforce eval-chain --route d2first --runs 20
+  **`d2first` (`--route d2first`):** `game-start` `triforce eval-chain --route d2first --runs 20
   --parallel 10`; Dungeon 2 `--from 2_7ds_0`; after Dungeon 2 `--from 0_3cc_0`;
   Dungeon 1 `--from 1_73s_0` (round 31: to its triforce's exit, `step:64`; the door trick leaves by 0:0x37 first);
   after Dungeon 1 `--from 0_37c_v2_0` (round 31: 0:0x37's second entry from its mouth); Dungeon 3 `--from
