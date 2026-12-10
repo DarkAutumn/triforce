@@ -561,6 +561,20 @@ paired on fresh seeds and 9x16's hits a visit.
 
 ## Recorded for later (the owner, Nov 23)
 
+- **Rewrite main's history into themed commits, after 2.0.4.0 lands** (the owner, Dec 10: "When we quiesce this work
+  down to main after this checkin, I'm going to have you rewrite main's history to do this. This will be one big
+  effort with a single force push at the end. You'll do the work in a sidebranch for me to review. This only goes back
+  as far as when we stopped working in triforce2 and moved back into triforce."). The rule it applies is AGENTS.md
+  "Landing on main is a few commits by theme". **Where it starts:** `0c2fca1a` (2026-11-12 08:40 -0500, "Backlog:
+  fewer writes to memory ...; AGENTS.md: the public repo and its branches"), the last of the three commits that moved
+  the project into the public `triforce` repository (`f7e9fbbd` no local paths, `33178c5c` the README's landing page,
+  `0c2fca1a`); it and everything before it stay as they are. **Its size:** 2,560 commits after it (801 on main's
+  first-parent line) to `9d5d364c` (Dec 10); more by the time it runs. **How:** on a side branch from `0c2fca1a`,
+  version by version (each landed version's themes: code, data, landing, docs, backlog and takes, tools and formats;
+  the zelda-asm C as one unit), every tag re-pointed to its version's landing commit, and at the end `git diff
+  <rewrite> main` empty; the owner reviews the branch, then one force push of main and the tags. Every pre-rewrite
+  ref is kept: `archive/main-before-rewrite` (pushed) and the existing `archive/*` tags.
+
 - **(Decided the same evening: decisions "The fresh generation's Dungeon 3". 0x7b and 0x6b crossed, one Darknut in
   0x5b's first pass, the Moldorm's key back; in the retrain, not before.)** **Speedrunners bypass 3:0x6b on entry**: they kill nothing before the first Darknut encounter (3:0x5b), so they do
   not take 0x6b's key (it appears when its five Zols are dead). Where they make that key up is not known to us yet
