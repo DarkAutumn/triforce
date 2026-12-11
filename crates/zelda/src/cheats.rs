@@ -26,10 +26,12 @@
 //! fewer than the need (at the start in the room, on entering it and after every action) the count is topped up to
 //! it, and the top-up is *granted* (outstanding):
 //! - keys: 1 in a dungeon room whose route step leaves through a door that is still locked (the game's door tiles,
-//!   not being opened), unless Link has the magic key or a key of the room's own can still come
-//!   ([`room_key_pending`]). No action spends a key (Link walks into the door), so the grant stays a grant on need,
-//!   but it waits (the owner, Nov 28: "If a key is dropped in the room from an enemy or a treasure, wait. If no key
-//!   drops in this room and the door is locked and we are at 0 keys, we should grant the key");
+//!   not being opened), unless Link has the magic key (every locked door opens with it and none spends a key,
+//!   asm:Door_TouchKey, `crate::locks`: no key is granted while it is held, not by a room and not by a route step) or
+//!   a key of the room's own can still come ([`room_key_pending`]). No action spends a key (Link walks into the
+//!   door), so the grant stays a grant on need, but it waits (the owner, Nov 28: "If a key is dropped in the room
+//!   from an enemy or a treasure, wait. If no key drops in this room and the door is locked and we are at 0 keys, we
+//!   should grant the key");
 //! - rupees: a shop cave's game.yaml `requires_rupees` (round 26: 0x44's arrows 80, 0x34's food 60) until a ware is
 //!   bought there, not while a rupee change is pending ($67D/$67E: the game adds and takes rupees one per frame;
 //!   [`shop_need`]): a purchase, no arrow.
@@ -270,7 +272,8 @@ pub fn room_key_pending(map: &GameMap, state: &GameView) -> bool {
 }
 
 /// 1 when the route step leaves Link's dungeon room through a door that is still locked and no key of the room's
-/// own can still come ([`room_key_pending`]); else 0.
+/// own can still come ([`room_key_pending`]); else 0, and always 0 while Link holds the magic key (the door opens on
+/// touch and the game never reads or lowers `InvKeys` for it, asm:Door_TouchKey).
 fn key_need(map: &GameMap, completion: &GameCompletion, prev: Option<MapLocation>, state: &GameView) -> i32 {
     if state.level() == 0 || state.magic_key() {
         return 0;
@@ -553,9 +556,13 @@ impl CheatLedger {
             return None;
         }
         self.route_step = Some(step);
-        let grant = completion.step_grant()?;
+        let mut grant = completion.step_grant()?;
         if self.natural {
             return None;
+        }
+        // No key while the magic key is held: the game never spends one (asm:Door_TouchKey).
+        if session.state().magic_key() {
+            grant.keys = 0;
         }
         let step = self.route_grant(grant);
         CheatItem::ALL.iter().any(|&item| step.set[item].is_some()).then(|| Self::write(session, step))

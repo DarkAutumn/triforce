@@ -1389,7 +1389,10 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   objective follows it, so one-room training (the start state's step) and chains (the step of every room entered)
   agree; off the route there is no key need. The loader refuses a step that skips a key room's key (`treasure: skip`
   or `refuse`) while leaving by a locked door: that wait would never end. A grant taken back unused is counted
-  (`CheatLedger::returned`); the d3first walks assert none (`d3first_walks.rs`);
+  (`CheatLedger::returned`); the d3first walks assert none (`d3first_walks.rs`). **The magic key** (`$664`; Dec 11,
+  for the 100% run) opens every locked door on touch and the game never reads or lowers `InvKeys` for a door again
+  (asm:Door_TouchKey): while it is held no key is needed, granted (by a room or a route step's `grant:`) or counted
+  (`crates/zelda/tests/magic_key.rs`: Dungeons 3, 7 and 9's route doors at 0 and 2 keys);
 - **On need: the shops' rupees:** the game.yaml `requires_rupees: N` amount of a shop's cave the route buys from
   (round 26: 0x44's cave 80 for the wood arrow, 0x34's cave 60 for the food), until a ware is bought there (the
   overworld room's item flag `$10`, set by any purchase) and not while a rupee change is pending (`$67D`/`$67E`: the
@@ -1463,6 +1466,20 @@ Digdogger (round 24): RECORDER is offered only where a big Digdogger ($38/$39) h
 starts his split (FluteUsedState $51B rising from 0 with a big one in the room) pays `reward-recorder-split` (0.75)
 once per room and episode; a recorder use is never `penalty-attack-miss`. The small Digdogger ($18) is in
 `enemy::BOSS_KINDS`: its hits pay `reward-boss-hit`, and its death is the boss kill for linger's `boss_kill_steps`.
+
+### Locked doors and the magic key (`crates/zelda/src/locks.rs`)
+
+asm:Door_TouchKey as one rule (`locks::touch_key_door`: open, a door command running, the magic key, no key, a key
+spent, in the game's order) and the predicates the rest asks it: `opens_locked_doors` (the MOVE mask's doorway,
+`GameView::can_pass_doorway`), `locked_doors_open`/`unlockable_doors` (the locked doors the wavefronts take for ways
+through: `env::objective`'s PBRS and `target` wavefront, `linger::room_wavefront`, the re-planner's `walkable`),
+`search_keys` (the key count the key-aware map search plans with: 99 with the magic key) and `key_door_touch` (the
+handler's outcome on the next frame; the look-ahead's `attack::door_touch` runs the same rule). Without the magic key
+each is exactly the key-count rule it replaced (`keys > 0`, `keys`), and no `d3first` state holds it, so today's
+route plans and plays as before. Shutters, bomb walls and false walls never take a key. Emulator-checked in
+`crates/zelda/tests/magic_key.rs`: a locked door of each of the nine dungeons, a frame at a time against
+`key_door_touch`, opens with the magic key on the frames a key opens it in and spends none (at 0 and 3 keys), and is
+saved open in both rooms; with neither it is a wall; the magic key opens no shutter or bomb wall.
 
 ### Lingering (`crates/zelda/src/linger.rs`)
 

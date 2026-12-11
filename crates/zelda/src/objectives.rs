@@ -2153,7 +2153,7 @@ impl GameCompletion {
     }
 
     fn closest_room(&self, state: &GameView, targets: &[MapLocation]) -> Option<MapLocation> {
-        let key: ClosestKey = (state.full_location(), state.keys(), targets.to_vec());
+        let key: ClosestKey = (state.full_location(), crate::locks::search_keys(state), targets.to_vec());
         if let Some((_, best)) = self.closest.borrow().iter().find(|(k, _)| *k == key) {
             return *best;
         }
@@ -2440,7 +2440,7 @@ impl GameCompletion {
                 RouteKey::Target(
                     loc,
                     target,
-                    state.keys(),
+                    crate::locks::search_keys(state),
                     self.collected_key_rooms.clone(),
                     self.opened_doors.clone(),
                     StepProgress::of(state),
@@ -2541,10 +2541,10 @@ impl GameCompletion {
         }
     }
 
-    /// Link can walk from where he stands to `targets` without a skip (locked doors count as open while he holds a
-    /// key in a dungeon, as for the PBRS wavefront).
+    /// Link can walk from where he stands to `targets` without a skip (locked doors count as open while he can open
+    /// them in a dungeon, a key or the magic key, as for the PBRS wavefront).
     fn walkable(state: &GameView, targets: &[Target]) -> bool {
-        let locked: Vec<Direction> = if state.keys() > 0 && state.level() > 0 { PUSH_DIRECTIONS.to_vec() } else { Vec::new() };
+        let locked: Vec<Direction> = if crate::locks::locked_doors_open(state) { PUSH_DIRECTIONS.to_vec() } else { Vec::new() };
         !targets.is_empty() && state.room().wavefront(targets, &[], &locked, false).get(state.link.tile()).is_some()
     }
 
@@ -2586,7 +2586,7 @@ impl GameCompletion {
                     let route = self.map.find_route(
                         exit.destination,
                         goal,
-                        state.keys(),
+                        crate::locks::search_keys(state),
                         &self.collected_key_rooms,
                         &self.opened_doors,
                     )?;

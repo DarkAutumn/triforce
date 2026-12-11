@@ -4,7 +4,7 @@
 use crate::config::{RewardConfig, SpecialistConfig};
 use std::borrow::Cow;
 use std::sync::Arc;
-use zelda::enums::{Direction, Tile, item};
+use zelda::enums::{Tile, item};
 use zelda::game::GameView;
 use zelda::objectives::{GameCompletion, GanonPhase, Objective, ObjectiveKind, Role};
 use zelda::room::{Target, Wavefront};
@@ -161,18 +161,11 @@ fn drops_first_targets(reward: &RewardConfig, state: &GameView, objective: &Obje
     Some(tiles)
 }
 
-/// The wavefront to `objective`'s `targets` (locked doors count as open while Link holds a key in a dungeon; the
-/// grid-point skips are jumps when the objective's specialist has clips on; a clock that must not be taken is
-/// walked round, [`trap_tiles`]).
+/// The wavefront to `objective`'s `targets` (locked doors count as open while Link can open them in a dungeon, a key
+/// or the magic key: `zelda::locks::unlockable_doors`; the grid-point skips are jumps when the objective's specialist
+/// has clips on; a clock that must not be taken is walked round, [`trap_tiles`]).
 fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Wavefront {
-    let locked: Vec<Direction> = if state.keys() > 0 && state.level() > 0 {
-        [Direction::N, Direction::S, Direction::E, Direction::W]
-            .into_iter()
-            .filter(|&d| state.is_door_locked(d))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let locked = zelda::locks::unlockable_doors(state);
     state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.clips)
 }
 
@@ -364,6 +357,7 @@ pub fn exit_bits(state: &GameView, objective: &Objective) -> u8 {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    use zelda::Direction;
     use zelda::aimless::AimlessState;
     use zelda::GameMap;
     use zelda::tables::RAM_SIZE;

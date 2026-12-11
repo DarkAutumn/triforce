@@ -1327,7 +1327,7 @@ impl GameView {
         if self.room().is_door_tile_walkable(direction) || self.is_bomb_door_open(direction) {
             return true;
         }
-        self.is_door_locked(direction) && (self.keys() > 0 || self.magic_key())
+        self.is_door_locked(direction) && crate::locks::opens_locked_doors(self)
     }
 
     // --- Link: health ---

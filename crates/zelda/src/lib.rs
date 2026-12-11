@@ -33,6 +33,7 @@ pub mod hands;
 pub mod hearts;
 pub mod ledger;
 pub mod linger;
+pub mod locks;
 pub mod nes;
 pub mod objectives;
 pub mod object_rules;

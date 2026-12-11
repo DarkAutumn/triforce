@@ -601,13 +601,17 @@ fn door_touch(view: &GameView, dir: u8) -> Touch {
         DoorType::FalseWall | DoorType::FalseWall2 => Touch::Blocks,
         DoorType::Bomb if opened => Touch::LeavesRoom,
         DoorType::Bomb => Touch::Blocks,
-        DoorType::Key | DoorType::Key2 if opened => Touch::Passes,
-        // A door command running lets Link through a closed locked door once his timer is out (to the next room).
-        DoorType::Key | DoorType::Key2 if command => {
-            if timer != 0 { Touch::Blocks } else { Touch::LeavesRoom }
+        // asm:Door_TouchKey (`crate::locks`): a door command running lets Link through a closed locked door once his
+        // timer is out (to the next room); the magic key or a key opens it.
+        DoorType::Key | DoorType::Key2 => {
+            use crate::locks::KeyDoorTouch;
+            match crate::locks::touch_key_door(opened, command, timer, view.magic_key(), view.keys()) {
+                KeyDoorTouch::Open => Touch::Passes,
+                KeyDoorTouch::PassesShut => Touch::LeavesRoom,
+                KeyDoorTouch::MagicKey | KeyDoorTouch::SpendsKey => Touch::Unlocks,
+                KeyDoorTouch::Waits | KeyDoorTouch::Blocks => Touch::Blocks,
+            }
         }
-        DoorType::Key | DoorType::Key2 if view.keys() > 0 || view.magic_key() => Touch::Unlocks,
-        DoorType::Key | DoorType::Key2 => Touch::Blocks,
         DoorType::Shutter if command || !opened => Touch::Blocks,
         DoorType::Shutter if view.peek(ADDR_SHUTTER_TOUCHED) & dir != 0 => unless_timer,
         DoorType::Shutter => Touch::Passes,
