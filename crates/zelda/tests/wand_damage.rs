@@ -199,9 +199,22 @@ fn the_shot_and_the_fire_on_each_monster() {
         let view = s.state().clone();
         let e = view.enemy_by_index(slot).unwrap().clone();
         let hp = view.peek(HP + u16::from(slot));
+        // A Vire a surviving hit turns flies off in state 1 (untested) until a wall stops it, then splits
+        // (asm:Vire_CheckCollisions, asm:Vire_Update@SplitUp): once the shot has ended it is let go, the clock off (its
+        // flight is a walker's move, which the clock stops).
+        let vire = case.id == enemy::VIRE;
         let frames = watch(&mut s, |s| {
             s.use_wand(Direction::N).unwrap();
-            hold(s, slot, (0x78, 0x65), 140);
+            if vire {
+                while s.state().peek(wand::ADDR_SHOT) == wand::SHOT_STATE {
+                    hold(s, slot, (0x78, 0x65), 1);
+                }
+                s.nes_mut().poke(CLOCK, 0);
+                s.apply_ram(&[]);
+                s.press(0, 120);
+            } else {
+                hold(s, slot, (0x78, 0x65), 140);
+            }
         });
         let press = press_frame(&frames);
         let hits: Vec<FrameHit> = log(&frames).hits.into_iter().filter(|h| h.slot == slot).collect();
@@ -227,6 +240,7 @@ fn the_shot_and_the_fire_on_each_monster() {
         // ObjInvincibilityTimer runs); none to see once the shot killed or split it.
         let fire: Vec<&FrameHit> = hits.iter().filter(|h| part_of(h) == Some(Part::Fire)).collect();
         let gone = hits.iter().any(|h| h.killed || h.split);
+        assert!(!vire || hits.iter().any(|h| h.split), "{name}: the shot split the Vire: {hits:?}");
         if met && wand::hurts_now(&view, &e, Part::Fire, Direction::N) && !gone {
             // The flash counts down every second frame, before the monster's own pass in the frame: a frame whose
             // previous one left it at 1 and that counted it tests the monster too. While a dark room fades in (the
@@ -291,7 +305,8 @@ fn the_swing_on_each_monster() {
 
 /// Swings until each monster dies, the monster held in place and each swing pressed once its flash from the last is
 /// over: the count is [`wand::hits_to_kill`] of its HP. A Vire the swing hurts for less than it has splits into two Red
-/// Keese at once instead (asm:Vire_CheckCollisions): its slot leaves it after one swing.
+/// Keese instead, once its flight in state 1 is stopped (asm:Vire_CheckCollisions, asm:Vire_Update@SplitUp): it is let
+/// go after its one swing, the clock off.
 #[test]
 fn the_swings_a_kill_takes() {
     let Some(mut s) = session() else { return };
@@ -302,6 +317,18 @@ fn the_swings_a_kill_takes() {
         set_up(&mut s, slot, (at.0, at.1, Direction::N.value()), (0x78, 0x95, Direction::N.value()));
         let hp = s.state().peek(HP + u16::from(slot));
         let name = format!("{} {:#04x} HP {hp:#04x}", case.state, case.id);
+        if case.id == enemy::VIRE && hp > Part::Swing.damage() {
+            let frames = watch(&mut s, |s| {
+                s.use_wand(Direction::N).unwrap();
+                s.nes_mut().poke(CLOCK, 0);
+                s.apply_ram(&[]);
+                s.press(0, 120);
+            });
+            let hits: Vec<FrameHit> = log(&frames).hits.into_iter().filter(|h| h.slot == slot).collect();
+            assert!(hits.first().is_some_and(|h| part_of(h) == Some(Part::Swing) && h.damage == 2), "{name}: {hits:?}");
+            assert!(hits.iter().any(|h| h.split), "{name}: the Vire split: {hits:?}");
+            continue;
+        }
         let mut swings = 0;
         while s.state().enemy_by_index(slot).is_some_and(|e| e.id == case.id && !e.is_dying()) && swings < 12 {
             pin(&mut s, slot, at);
@@ -309,8 +336,7 @@ fn the_swings_a_kill_takes() {
             hold(&mut s, slot, at, 24);
             swings += 1;
         }
-        let want = if case.id == enemy::VIRE && hp > Part::Swing.damage() { 1 } else { wand::hits_to_kill(hp, Part::Swing) };
-        assert_eq!(swings, want, "{name}");
+        assert_eq!(swings, wand::hits_to_kill(hp, Part::Swing), "{name}");
     }
 }
 
