@@ -994,6 +994,21 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   At the end of a retrain `triforce solved compare` reads the new team's chain replays beside the last team's and
   the table goes into the round's document. Nothing in the file reaches a reward, a task, a demonstration or the
   route unless he says so.
+- **Nothing waits on the owner being at the keyboard; things wait on the lead** (the owner, Dec 10: "I don't want
+  things to pause and wait on me [...] dont' PAUSE. Instead keep rolling where you would pause but realize we might
+  need to cancel and change course with a big problem, or finish and fine tune if there's any kind of problem but
+  almost done with the model"; then: "Things can wait on YOU. You should pause and review. That turnaround is
+  instant [...] Waiting on me to be at the keyboard is the problem. You shouldn't remove yourself from the chain, you
+  should review and course correct, that's the point of the lead"). Where a step would wait for the owner's review
+  (his watching of the student), the next step starts on what the numbers and the lead's review give, and his
+  review runs beside it: a big problem pauses or cancels early work, a small one late in the run becomes a `.1`
+  after the landing. The lead's own reviews stay in the chain (teacher picks, the team before its chains, the arms):
+  agents stop and report, the lead answers at once and course-corrects. In the run plan, PPO waits on stage 2, not
+  on the owner's review. **The lead may shell out to a fable review for any of these** (the owner, Dec 10: "don't
+  forget to shell out to a fable review if you want it. It's a more capable model that can be used for more than just
+  code review, reviewing data and suggesting directions, fixes, improvements should be used too"): the `fable-reviewer`
+  agent reads results, picks, reads and plans as well as diffs, and suggests directions; the lead weighs what it says
+  and decides.
 - **Check-ins are a document** (the owner, Nov 23): the lead keeps `target/owner-review/CHECKIN.md` as the check-in
   itself, written as it goes (decisions owed, results, golden and single runs with their paths, newest first). When
   the owner asks for a check-in the lead opens it in the editor without asking (`code-insiders
