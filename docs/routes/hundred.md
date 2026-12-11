@@ -1,5 +1,38 @@
 # hundred: a 100% draft of the first quest
 
+## The owner's definition (Dec 11)
+
+**100% means these items only; nothing else is required** (the owner, Dec 11, through the lead):
+
+- all heart containers;
+- all Triforce pieces;
+- the Magical Sword and the Magical Boomerang;
+- both bomb upgrades;
+- the Bow and the Silver Arrows;
+- the Red Candle;
+- the Recorder;
+- the Letter;
+- the Magical Rod and the Book of Magic;
+- the Raft and the Ladder;
+- the Red Ring;
+- the Magical Key;
+- the Power Bracelet.
+
+- **No magic shield** ("No magic shield required!"); the blue ring and the blue candle are not required either.
+- **Potions are optional and not routed.** They may be bought, never taken in place of a heart container (the owner:
+  "If you have the letter, we can go a screen west of d9 (or something [...]) and buy a potion if we have extra
+  rupees, but it's not normal to route that, and with the red ring on the d9 route it's not needed"). The letter is
+  still got.
+- **Rupees:** "We never farm rupees. We expect a certain amount to drop per route, but if they are needed to buy things
+  they are always routed via rooms that provide them, like caves."
+
+**The draft below is superseded pending the owner's route (Dec 11).** The owner is researching the 100% route
+himself. The draft (and the `hundred` entry of `triforce/draft_routes.yaml`, left as it is) was written to the
+earlier, stricter definition: it buys the blue candle, the magic shield, the blue ring and a potion, takes the white
+sword, and depends on about 250 rupees of drops. Its walks ("Walked") still hold as facts about the game.
+
+# The superseded draft
+
 Dec 11, 2026. A **draft**: `triforce/draft_routes.yaml` `hundred`, read only by `zelda-map.py`. Nothing is trained on
 it, `routes.yaml` is unchanged, no model plays any of it. It is the groundwork for a future 100% run (AGENTS.md: "A
 feature switched off for the route stays working: a 100% run is coming"), beside the five agents building the items'
