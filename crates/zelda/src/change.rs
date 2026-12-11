@@ -327,7 +327,11 @@ impl Change {
             // in the room left never will. The room's unload empties every monster's slot, which the log reads as a
             // death by no weapon: only weapon hits land (FableReward82 P3: else a pending bomb's target read as
             // "killed first" paid the swing held on it, and in a cave entrance `penalty-attack-cave`).
-            let landed = FrameLog { hits: log.hits.iter().filter(|h| h.weapons != 0).copied().collect(), ended: log.ended };
+            let landed = FrameLog {
+                hits: log.hits.iter().filter(|h| h.weapons != 0).copied().collect(),
+                ended: log.ended,
+                book: log.book.clone(),
+            };
             // The bombs whose blast hurt a monster before the exit (2.0.5.1's bomb record, `crate::bomb_check`; the
             // critic's wasted bomb ignores a step that changes room).
             for h in landed.hits.iter().filter(|h| h.blast && !h.split && (h.damage > 0 || h.killed)) {
@@ -399,11 +403,15 @@ impl Change {
             if look_ahead == LookAhead::All && !change.credit.swung.is_empty() && !curr.game_over() {
                 change.relook(m, ledger, unswung);
             }
+            // A new magic shot (`crate::wand`) is a new Magic weapon even while the book's last fire keeps the Magic
+            // slot active (`GameView::animation_state` counts a standing fire in `$10` as the Magic's): never without
+            // the wand.
+            let shot = |v: &GameView| v.peek(crate::wand::ADDR_SHOT) == crate::wand::SHOT_STATE;
+            let new_shot = shot(&curr) && (!shot(&prev) || log.ended & weapon_bit(crate::ledger::SHOT) != 0);
             for weapon in LOOK_AHEAD_WEAPONS {
-                if look_ahead.covers(weapon)
-                    && curr.animation_state(weapon) == AnimationState::Active
-                    && prev.animation_state(weapon) != AnimationState::Active
-                {
+                let fired = curr.animation_state(weapon) == AnimationState::Active
+                    && prev.animation_state(weapon) != AnimationState::Active;
+                if look_ahead.covers(weapon) && (fired || (weapon == AnimationKind::Magic && new_shot)) {
                     change.predict(m, &curr, weapon, ledger);
                 }
             }
@@ -603,6 +611,7 @@ impl Change {
         }
         let mut prediction = Prediction {
             weapon: Some(weapon),
+            rod: weapon == AnimationKind::Magic && start.peek(crate::wand::ADDR_SHOT) == crate::wand::SHOT_STATE,
             ..Default::default()
         };
         if matches!(weapon, AnimationKind::Bomb1 | AnimationKind::Bomb2) {

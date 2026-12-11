@@ -835,6 +835,23 @@ impl<N: Nes> Session<N> {
         Ok(self.finish_option(prev, action, result, on_demand))
     }
 
+    /// Swings the wand in `d` (`crate::wand`: a 100% run's item no action kind names yet; the executor's
+    /// [`crate::executor::Executor::execute_wand`]) and returns what changed, the look-ahead crediting its shot and the
+    /// book's fire as it credits every weapon. Played as [`Self::act`] plays an attack the mask may not offer: as the
+    /// game would (no swing where the buttons can't make one; `crate::wand::directions` is the offer). The change's
+    /// `action` is SWORD `d`, the swing's stand-in until an action kind names the wand.
+    pub fn use_wand(&mut self, d: Direction) -> Result<Change, ZeldaError> {
+        let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
+        let (total, steps) = (self.total_frames, self.steps);
+        self.executor.dock_clips = self.clips_effective();
+        self.executor.ganon_lead_in = self.opening_armed(&prev);
+        // The rod is a swing to a pending bomb's target (`crate::ledger::SWING_BITS`), as the sword is.
+        self.unswung = self.unswung_catches(true);
+        let result = self.executor.execute_wand(&mut self.machine, d, &prev, &mut capture(total, steps))?;
+        let action = Action { kind: ActionKind::Sword, direction: d, duration: 0, form: crate::actions::Form::Plain };
+        Ok(self.finish_option(prev, action, result, None))
+    }
+
     /// The part of [`Session::act`] after its frames played: the step and frame counts, the new state (and the
     /// cave-mouth flag), the mask, the open clip and the [`Change`] (`Change::new`: the hit log, the credit ledger,
     /// the look-ahead). [`Session::close_played`] closes a step played by hand with it.

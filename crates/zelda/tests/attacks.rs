@@ -1055,3 +1055,132 @@ fn the_masks_are_the_games_wherever_a_clip_is_cut() {
     eprintln!("{frames} frames of clips checked, {inside} of them off the grid");
     assert!(problems.is_empty(), "{}", problems.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
 }
+
+/// A wand swing in `d` in the frames seen: the rod (slot `$12`, `$3x`) facing `d` on every frame of its state `$32`.
+fn wand_seen(d: Direction, frames: &[[u8; 0x800]]) -> bool {
+    let hitting: Vec<u8> = frames.iter().filter(|r| r[0xBE] == 0x32).map(|r| r[0xAA]).collect();
+    !hitting.is_empty() && hitting.iter().all(|&dir| dir == d.value())
+}
+
+/// The fewest frames of holding `d` after which B (with `d`, or alone) swings the wand in `d` from `spot`, Link still in
+/// the room, if any up to 32.
+fn buttons_can_wand(s: &mut S, spot: &Snap, d: Direction) -> Option<u32> {
+    s.restore(spot);
+    let room = room_of(s);
+    let base = s.snapshot();
+    for k in [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32] {
+        for with_dir in [true, false] {
+            s.restore(&base);
+            let mut frames = vec![ram(s)];
+            for _ in 0..k {
+                s.press(direction_buttons(d), 1);
+                frames.push(ram(s));
+            }
+            if !in_play(s, room) {
+                continue;
+            }
+            let press = buttons::B | if with_dir { direction_buttons(d) } else { 0 };
+            for b in [press, press, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] {
+                s.press(b, 1);
+                frames.push(ram(s));
+            }
+            if in_play(s, room) && wand_seen(d, &frames) {
+                return Some(k);
+            }
+        }
+    }
+    None
+}
+
+/// The wand (`zelda::wand`, a 100% run's item no action kind names yet) in the scan's rooms: from a sample of
+/// positions, a swing [`zelda::attack::plan_wand`] offers is made by the controller alone (`Session::use_wand`: the rod
+/// faces the direction, no memory is written, Link stays in the room), and one it refuses is not; a refused swing
+/// plain buttons can make is reported (the sword's scan reports its own the same way).
+#[test]
+fn the_wand_swings_exactly_where_the_plan_says() {
+    let Some((mut s, pokes)) = session() else { return };
+    let mut rng = ChaCha8Rng::seed_from_u64(31);
+    let (mut problems, mut workable, mut checked) = (Vec::new(), Vec::new(), 0);
+    for name in ["1_73s_0", "1_44w_0", "3_59e_0", "4_21s_0", "0_77c_0", "0_5bw_0"] {
+        load(&mut s, name);
+        s.nes_mut().poke(zelda::wand::INV_ROD, 1);
+        s.nes_mut().poke(0x656, zelda::wand::SLOT);
+        s.apply_ram(&[]);
+        let spots = positions(&mut s, &mut rng, 300);
+        let step = (spots.len() / 12).max(1);
+        for spot in spots.iter().step_by(step) {
+            for d in [Direction::N, Direction::S, Direction::W, Direction::E] {
+                checked += 1;
+                s.restore(spot);
+                let room = room_of(&s);
+                let at = format!("{name} wand {} at {}", d.name(), describe(&s));
+                let offered = zelda::wand::directions(s.state()).contains(&d);
+                let seen = Arc::new(Mutex::new(vec![ram(&s)]));
+                let sink = seen.clone();
+                s.set_frame_sink(Some(Box::new(move |n: &Poked| sink.lock().push(*n.ram()))));
+                pokes.store(0, Ordering::Relaxed);
+                s.use_wand(d).unwrap();
+                let written = pokes.load(Ordering::Relaxed);
+                s.set_frame_sink(None);
+                let (struck, stayed) = (wand_seen(d, &seen.lock()), in_play(&s, room));
+                if written != 0 {
+                    problems.push(format!("{at}: {written} memory writes"));
+                }
+                if offered && !(struck && stayed) {
+                    problems.push(format!("{at}: offered, struck {struck}, stayed {stayed}"));
+                } else if !offered && struck {
+                    problems.push(format!("{at}: refused but the executor swung"));
+                } else if !offered && let Some(k) = buttons_can_wand(&mut s, spot, d) {
+                    s.restore(spot);
+                    let why = zelda::attack::explain_wand(s.state(), d).unwrap_err();
+                    workable.push(format!("[{why:?} k={k}] {at}"));
+                }
+            }
+        }
+    }
+    for w in workable.iter().take(20) {
+        eprintln!("  {w}");
+    }
+    eprintln!("checked {checked} swings, {} refused the buttons make, {} problems", workable.len(), problems.len());
+    assert!(problems.is_empty(), "{}", problems.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    // The sword's scan's own rule: only a band's refusal may be one the buttons still make (by a frame's turn the band
+    // drops nothing the model saw).
+    assert!(workable.iter().all(|w| w.starts_with("[Band")), "{}", workable.join("\n"));
+}
+
+/// The item sub-screen chooses the wand (slot 8) from each other B item, in a dungeon and in the overworld: the
+/// frames are `menu_frames` (the scroll in, a frame a step, the scroll out), no memory is written, the swing follows.
+#[test]
+fn the_sub_screen_selects_the_wand() {
+    let Some((mut s, pokes)) = session() else { return };
+    for (name, walk, open) in [("4_31e_0", buttons::LEFT, 64), ("0_77c_0", buttons::DOWN, 65)] {
+        load(&mut s, name);
+        s.nes_mut().poke(0x65B, 1); // a blue candle in slot 4 (test setup)
+        s.nes_mut().poke(zelda::wand::INV_ROD, 1);
+        s.apply_ram(&[]);
+        s.press(walk, 24);
+        s.press(0, 1);
+        let spot = s.snapshot();
+        for from in [0u8, 1, 2, 4] {
+            s.restore(&spot);
+            s.nes_mut().poke(0x656, from);
+            s.apply_ram(&[]);
+            let inventory = ram(&s);
+            let (_, steps) = zelda::submenu::way(|a| inventory[a as usize], from, zelda::wand::SLOT).unwrap();
+            let d = zelda::wand::directions(s.state())[0];
+            let start = s.frame();
+            let seen = Arc::new(Mutex::new(vec![ram(&s)]));
+            let sink = seen.clone();
+            s.set_frame_sink(Some(Box::new(move |n: &Poked| sink.lock().push(*n.ram()))));
+            pokes.store(0, Ordering::Relaxed);
+            let change = s.use_wand(d).unwrap();
+            s.set_frame_sink(None);
+            let r = ram(&s);
+            assert_eq!(change.menu_frames, open + steps + 59, "{name} from {from}");
+            assert_eq!((change.frames + change.menu_frames) as u64, s.frame() - start);
+            assert_eq!(pokes.load(Ordering::Relaxed), 0, "{name} from {from}: no writes");
+            assert!(wand_seen(d, &seen.lock()), "{name} from {from}: the swing follows");
+            assert_eq!((r[0x656], r[0xE1], r[0x12]), (zelda::wand::SLOT, 0, 5), "{name} from {from}");
+        }
+    }
+}
