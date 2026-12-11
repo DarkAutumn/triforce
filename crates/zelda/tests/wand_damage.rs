@@ -23,7 +23,7 @@ use zelda::ledger::{ARROW, BOMB_1, BOMB_2, FrameHit, FrameLog, HitFrame, SHOT, w
 use zelda::room_state::decode_room_state;
 use zelda::tiles::build_grid;
 use zelda::wand::{self, Part};
-use zelda::{Direction, GameMap, LoadOptions, LookAhead, Nes, Session};
+use zelda::{Direction, GameMap, LoadOptions, LookAhead, Session};
 
 type S = Session<ZCore>;
 
@@ -32,8 +32,12 @@ const Y: u16 = 0x84;
 const DIR: u16 = 0x98;
 const HP: u16 = 0x485;
 const CLOCK: u16 = 0x66C;
-const INVINCIBLE: u16 = 0x4F0;
-const LINK_INVINCIBLE: u16 = 0x4F0;
+/// asm:ObjInvincibilityTimer (slot 0 is Link's).
+const INVINCIBILITY: u16 = 0x4F0;
+const LINK_INVINCIBLE: u16 = INVINCIBILITY;
+/// asm:ObjShoveDir, asm:ObjShoveDistance.
+const SHOVE_DIR: u16 = 0xC0;
+const SHOVE_DISTANCE: u16 = 0xD3;
 const FIRE_BITS: u8 = weapon_bit(BOMB_1) | weapon_bit(BOMB_2);
 
 fn session() -> Option<S> {
@@ -59,22 +63,43 @@ fn enter(s: &mut S, name: &str, id: u8, book: bool) -> u8 {
     panic!("{name}: no monster {id:#04x} came out");
 }
 
-/// The clock on, the monster in `slot` at (`mx`, `my`) facing `mdir`, Link at (`lx`, `ly`) facing `facing` with full
-/// hearts and no flash: test setup.
+/// The clock on, the monster in `slot` at (`mx`, `my`) facing `mdir` and not shoved, the room's other monsters out of
+/// the way in the bottom right corner, Link at (`lx`, `ly`) facing `facing` on a grid point with no flash: test setup.
 fn set_up(s: &mut S, slot: u8, (mx, my, mdir): (u8, u8, u8), (lx, ly, facing): (u8, u8, u8)) {
+    let others: Vec<u8> = s.state().enemies.iter().map(|e| e.index).filter(|&i| i != slot).collect();
     let nes = s.nes_mut();
-    let slot = u16::from(slot);
     nes.poke(CLOCK, 1);
-    nes.poke(X + slot, mx);
-    nes.poke(Y + slot, my);
-    nes.poke(DIR + slot, mdir);
-    nes.poke(INVINCIBLE + slot, 0);
+    for other in others {
+        nes.poke(X + u16::from(other), 0xD0);
+        nes.poke(Y + u16::from(other), 0xBD);
+    }
+    nes.poke(DIR + u16::from(slot), mdir);
     nes.poke(X, lx);
     nes.poke(Y, ly);
     nes.poke(DIR, facing);
     nes.poke(0x394, 0);
     nes.poke(LINK_INVINCIBLE, 0);
+    pin(s, slot, (mx, my));
+}
+
+/// The monster in `slot` put back at (`x`, `y`) with no knockback (asm:ObjShoveDir, asm:ObjShoveDistance): held in
+/// place, as zelda-asm's traces held a Stalfos, so a hit's shove doesn't carry it out of reach.
+fn pin(s: &mut S, slot: u8, (x, y): (u8, u8)) {
+    let nes = s.nes_mut();
+    let slot = u16::from(slot);
+    nes.poke(X + slot, x);
+    nes.poke(Y + slot, y);
+    nes.poke(SHOVE_DIR + slot, 0);
+    nes.poke(SHOVE_DISTANCE + slot, 0);
     s.apply_ram(&[]);
+}
+
+/// `frames` frames of no buttons with the monster in `slot` held at (`x`, `y`) ([`pin`]) before each.
+fn hold(s: &mut S, slot: u8, at: (u8, u8), frames: u32) {
+    for _ in 0..frames {
+        pin(s, slot, at);
+        s.press(0, 1);
+    }
 }
 
 /// Every frame's RAM while `play` runs.
@@ -115,21 +140,60 @@ fn press_frame(frames: &[[u8; 0x800]]) -> usize {
     frames.iter().position(|r| r[usize::from(wand::ADDR_ROD)] == wand::ROD_FIRST).expect("a swing")
 }
 
-/// A monster under test: the named state whose room has it, its type, and the facings to test it from.
+/// A monster under test: the named state whose room has it and its type.
 struct Case {
     state: &'static str,
     id: u8,
 }
 
-/// The rooms, one per monster type the route's states reach (`survey_monsters` in `tests/wand.rs`).
-const CASES: &[Case] = &[];
+/// The rooms, one per monster type the route's states reach (`survey_monsters` in `tests/wand.rs`): the walkers and
+/// fliers the clock holds still, Aquamentus, and the big Digdogger (no weapon touches it). Manhandla, Gleeok, Patra,
+/// Ganon and the Moldorm and Lanmola chains move their parts from the body each frame or show themselves on their own
+/// time and can't be held in place: their rules are [`wand::hurts`]'s table (zelda-asm `enemies.md`).
+const CASES: &[Case] = &[
+    Case { state: "1_33s_0", id: enemy::STALFOS },
+    Case { state: "1_23s_0", id: enemy::RED_GORIYA },
+    Case { state: "7_18s_0", id: enemy::BLUE_GORIYA },
+    Case { state: "3_59s_0", id: enemy::RED_DARKNUT },
+    Case { state: "5_05e_0", id: enemy::BLUE_DARKNUT },
+    Case { state: "4_20s_0", id: enemy::VIRE },
+    Case { state: "3_4cs_0", id: enemy::ZOL },
+    Case { state: "1_43s_0", id: enemy::BLUE_GEL },
+    Case { state: "5_25e_0", id: enemy::POLS_VOICE },
+    Case { state: "4_32w_0", id: enemy::LIKE_LIKE },
+    Case { state: "3_5ae_0", id: enemy::BLUE_KEESE },
+    Case { state: "6_29w_0", id: enemy::BLUE_WIZZROBE },
+    Case { state: "6_28s_0", id: enemy::RED_WIZZROBE },
+    Case { state: "2_2es_0", id: enemy::ROPE },
+    Case { state: "5_27s_0", id: enemy::GIBDO },
+    Case { state: "6_1cs_0", id: enemy::RED_GOHMA },
+    Case { state: "1_35s_0", id: enemy::AQUAMENTUS },
+    Case { state: "5_24e_0", id: enemy::DIGDOGGER2 },
+    Case { state: "0_44c_0", id: enemy::RED_SLOW_OCTOROK },
+    Case { state: "0_3ds_0", id: enemy::BLUE_MOBLIN },
+    Case { state: "0_05e_0", id: enemy::BLUE_LYNEL },
+    Case { state: "0_0ce_0", id: enemy::RED_TEKTITE },
+    Case { state: "0_34s_0", id: enemy::BLUE_LEEVER },
+    Case { state: "0_21s_0", id: enemy::GHINI },
+];
+
+/// [`CASES`], never empty: a test over none proves nothing.
+fn cases() -> &'static [Case] {
+    assert!(!CASES.is_empty(), "no monster cases");
+    CASES
+}
+
+/// The case of type `id`.
+fn case(id: u8) -> &'static Case {
+    cases().iter().find(|c| c.id == id).unwrap_or_else(|| panic!("no case for {id:#04x}"))
+}
 
 /// The magic shot from 48 pixels below each monster, Link facing up: the first drop on it is the shot's, by the type's
 /// rule, and the shot ends on it hurt or not; the book's fire then burns it (or not) each time its flash ends.
 #[test]
 fn the_shot_and_the_fire_on_each_monster() {
     let Some(mut s) = session() else { return };
-    for case in CASES {
+    for case in cases() {
         let slot = enter(&mut s, case.state, case.id, true);
         set_up(&mut s, slot, (0x78, 0x65, Direction::S.value()), (0x78, 0x95, Direction::N.value()));
         let view = s.state().clone();
@@ -137,16 +201,18 @@ fn the_shot_and_the_fire_on_each_monster() {
         let hp = view.peek(HP + u16::from(slot));
         let frames = watch(&mut s, |s| {
             s.use_wand(Direction::N).unwrap();
-            s.press(0, 140);
+            hold(s, slot, (0x78, 0x65), 140);
         });
         let press = press_frame(&frames);
         let hits: Vec<FrameHit> = log(&frames).hits.into_iter().filter(|h| h.slot == slot).collect();
         let shot_hurts = wand::hurts_now(&view, &e, Part::Shot, Direction::N);
         let name = format!("{} {:#04x}", case.state, case.id);
-        // The shot ends on it: its slot empties before the bound, at its place.
+        // The shot ends on it (its slot empties before the bound, at its place), hurt or not, unless its code never
+        // tests the shot: then it flies on to the bound.
         let end = (press..frames.len()).find(|&i| frames[i][0xBA] == 0 && frames[i - 1][0xBA] == 0x80).unwrap();
         let shot = (frames[end][0x7E], frames[end][0x92]);
-        assert!(shot.1 > 0x65 && shot.1 < 0x85, "{name}: the shot ended at the monster, not the bound: {shot:?}");
+        let met = shot.1 > 0x60 && shot.1 < 0x85;
+        assert_eq!(met, wand::meets_shot(&view, &e), "{name}: the shot ended at {shot:02X?}");
         let first = hits.first();
         if shot_hurts {
             let h = first.unwrap_or_else(|| panic!("{name}: the shot hit nothing"));
@@ -156,10 +222,25 @@ fn the_shot_and_the_fire_on_each_monster() {
         } else {
             assert!(hits.iter().all(|h| part_of(h) != Some(Part::Shot)), "{name}: the shot hurt it: {hits:?}");
         }
-        // The fire's drops: one each, by the type's rule.
+        // The fire's drops, by the type's rule: while it burns, it burns the monster (`$10`) on exactly the frames whose
+        // previous frame left the monster's flash out (asm:Collision_CheckMonsterVsWeaponsAndLink tests nothing while
+        // ObjInvincibilityTimer runs); none to see once the shot killed or split it.
         let fire: Vec<&FrameHit> = hits.iter().filter(|h| part_of(h) == Some(Part::Fire)).collect();
-        if wand::hurts_now(&view, &e, Part::Fire, Direction::N) && !hits.iter().any(|h| h.killed && h.frame < end as u64 + 2) {
-            assert!(!fire.is_empty(), "{name}: the fire never burned it");
+        let gone = hits.iter().any(|h| h.killed || h.split);
+        if met && wand::hurts_now(&view, &e, Part::Fire, Direction::N) && !gone {
+            // The flash counts down every second frame, before the monster's own pass in the frame: a frame whose
+            // previous one left it at 1 and that counted it tests the monster too. While a dark room fades in (the
+            // fire's light, `IsRoomBrightening` $51E) play is frozen and nothing is tested.
+            let flash = usize::from(INVINCIBILITY) + usize::from(slot);
+            let tested = |f: usize| {
+                let played = frames[f - 1][0x51E] == 0 && frames[f][0x51E] == 0;
+                played && (frames[f - 1][flash] == 0 || (frames[f - 1][flash] == 1 && frames[f][flash] != 1))
+            };
+            let burning = (end + 1..frames.len()).take_while(|&f| frames[f][0xBC] == wand::FIRE_STATE);
+            let expected: Vec<u64> = burning.filter(|&f| tested(f)).map(|f| f as u64).collect();
+            let seen: Vec<u64> = fire.iter().map(|h| h.frame).collect();
+            assert!(!seen.is_empty(), "{name}: the fire never burned it");
+            assert_eq!(seen, expected, "{name}: the fire's burns on the frames its flash was out");
             assert!(fire.iter().all(|h| h.damage == 1 || h.killed), "{name}: a fire drop is $10: {fire:?}");
         } else if !wand::hurts_now(&view, &e, Part::Fire, Direction::N) {
             assert!(fire.is_empty(), "{name}: the fire hurt it: {fire:?}");
@@ -172,7 +253,7 @@ fn the_shot_and_the_fire_on_each_monster() {
 #[test]
 fn the_swing_on_each_monster() {
     let Some(mut s) = session() else { return };
-    for case in CASES {
+    for case in cases() {
         let facings: &[Direction] = if matches!(case.id, enemy::RED_DARKNUT | enemy::BLUE_DARKNUT) {
             &[Direction::S, Direction::N]
         } else {
@@ -208,55 +289,61 @@ fn the_swing_on_each_monster() {
     }
 }
 
-/// Swings until each monster dies: the count is [`wand::hits_to_kill`] of its HP.
+/// Swings until each monster dies, the monster held in place and each swing pressed once its flash from the last is
+/// over: the count is [`wand::hits_to_kill`] of its HP. A Vire the swing hurts for less than it has splits into two Red
+/// Keese at once instead (asm:Vire_CheckCollisions): its slot leaves it after one swing.
 #[test]
 fn the_swings_a_kill_takes() {
     let Some(mut s) = session() else { return };
-    for case in CASES.iter().filter(|c| wand::hurts(c.id, Part::Swing)) {
+    let at = (0x78, 0x8B);
+    for case in cases().iter().filter(|c| wand::hurts(c.id, Part::Swing)) {
         let slot = enter(&mut s, case.state, case.id, false);
-        set_up(&mut s, slot, (0x78, 0x8B, Direction::N.value()), (0x78, 0x95, Direction::N.value()));
+        // Facing up as the swing does: a Darknut takes it from behind.
+        set_up(&mut s, slot, (at.0, at.1, Direction::N.value()), (0x78, 0x95, Direction::N.value()));
         let hp = s.state().peek(HP + u16::from(slot));
         let name = format!("{} {:#04x} HP {hp:#04x}", case.state, case.id);
         let mut swings = 0;
         while s.state().enemy_by_index(slot).is_some_and(|e| e.id == case.id && !e.is_dying()) && swings < 12 {
-            // Held in place, its flash out: every swing lands.
-            set_up(&mut s, slot, (0x78, 0x8B, Direction::N.value()), (0x78, 0x95, Direction::N.value()));
+            pin(&mut s, slot, at);
             s.use_wand(Direction::N).unwrap();
+            hold(&mut s, slot, at, 24);
             swings += 1;
         }
-        assert_eq!(swings, wand::hits_to_kill(hp, Part::Swing), "{name}");
+        let want = if case.id == enemy::VIRE && hp > Part::Swing.damage() { 1 } else { wand::hits_to_kill(hp, Part::Swing) };
+        assert_eq!(swings, want, "{name}");
     }
 }
 
-/// The book's fire where a shot ended at the top bound of an empty room: a monster whose middle is `$0D` from the
-/// fire's on both axes burns, `$0E` does not; Link `$0D` from it loses half a heart and is knocked back, `$0E` not.
+/// The book's fire where a shot ended at the top bound: a monster whose middle is `$0D` from the fire's on both axes
+/// burns, `$0E` does not; Link `$0D` from it loses hearts, `$0E` not.
 #[test]
 fn the_fires_reach() {
     let Some(mut s) = session() else { return };
-    let Some(case) = CASES.iter().find(|c| wand::hurts(c.id, Part::Fire) && c.id == enemy::STALFOS) else { return };
+    let case = case(enemy::STALFOS);
     for (off, burns) in [(0x0D_u8, true), (0x0E, false)] {
         let slot = enter(&mut s, case.state, case.id, true);
         // The monster far off while the shot flies up from the room's middle to the top bound.
-        set_up(&mut s, slot, (0x20, 0xA0, 0), (0x78, 0x8D, Direction::N.value()));
+        set_up(&mut s, slot, (0x20, 0xA5, 0), (0x78, 0x8D, Direction::N.value()));
         s.use_wand(Direction::N).unwrap();
         while s.state().peek(wand::ADDR_SHOT) == wand::SHOT_STATE {
-            s.press(0, 1);
+            hold(&mut s, slot, (0x20, 0xA5), 1);
         }
         let r = *s.nes().ram();
         assert_eq!(r[0xBC], wand::FIRE_STATE, "the book's fire");
         let (fx, fy) = (r[0x80], r[0x94]);
+        // Link beside it with no flash, the clock off (under it asm:Mode5Play_UpdateWorld keeps his flash running,
+        // and asm:Fire_Update tests only that) and off his grid point (asm:Obj_SnapToGrid moves him onto one at
+        // offset 0).
+        let hearts = (r[0x66F], r[0x670]);
         let nes = s.nes_mut();
-        nes.poke(X + u16::from(slot), fx + off);
-        nes.poke(Y + u16::from(slot), fy + off);
-        // Link beside it, his flash out, the clock off for his part (the fire tests only his flash).
-        let hearts = (nes.ram()[0x66F], nes.ram()[0x670]);
+        nes.poke(CLOCK, 0);
         nes.poke(X, fx.wrapping_sub(off));
         nes.poke(Y, fy);
+        nes.poke(0x394, 1);
         nes.poke(LINK_INVINCIBLE, 0);
         s.apply_ram(&[]);
-        let frames = watch(&mut s, |s| {
-            s.press(0, 8);
-        });
+        let monster = (fx + off, fy + off);
+        let frames = watch(&mut s, |s| hold(s, slot, monster, 8));
         let hits: Vec<FrameHit> = log(&frames).hits.into_iter().filter(|h| h.slot == slot).collect();
         assert_eq!(!hits.is_empty(), burns, "offset {off:#x}: the monster burns: {hits:?}");
         assert!(hits.iter().all(|h| part_of(h) == Some(Part::Fire)), "{hits:?}");
@@ -264,26 +351,27 @@ fn the_fires_reach() {
         let lost = (hearts.0, hearts.1) != (r[0x66F], r[0x670]);
         assert_eq!(lost, burns, "offset {off:#x}: Link burns");
         assert_eq!(wand::fire_burns(fx, fy, fx.wrapping_sub(off), fy), burns);
-        assert_eq!(wand::fire_touches(fx, fy, wand::middle(fx + off, fy + off, 0)), burns);
+        assert_eq!(wand::fire_touches(fx, fy, wand::middle(monster.0, monster.1, 0)), burns);
     }
 }
 
-/// The hit forecast: [`wand::shot_meets`] from a monster held still names the slot the shot really ends on and the
-/// frame from the press, from each side and at several distances, and the place the book's fire stands.
+/// The hit forecast: [`wand::shot_meets`] with a monster held still (the room's others out of the shot's way) names
+/// the slot the shot really ends on and the frame from the press, from each side and at several distances, and the
+/// place the book's fire stands; with the monster in the rod's reach the shot flies through it (its flash).
 #[test]
 fn the_forecast_names_the_shots_monster_and_frame() {
     let Some(mut s) = session() else { return };
-    let Some(case) = CASES.iter().find(|c| c.id == enemy::STALFOS) else { return };
-    // (monster corner, Link corner, facing): below, above, left and right of it, near and far.
+    let case = case(enemy::STALFOS);
+    // (monster corner, Link corner, facing): below, above, left and right of it, near and far, on and off its line.
     let spots: [((u8, u8), (u8, u8), Direction); 8] = [
         ((0x78, 0x65), (0x78, 0x95), Direction::N),
         ((0x78, 0x65), (0x78, 0xAD), Direction::N),
         ((0x78, 0xA5), (0x78, 0x6D), Direction::S),
-        ((0x7C, 0xA5), (0x78, 0x5D), Direction::S),
+        ((0x80, 0xA5), (0x78, 0x5D), Direction::S),
         ((0x40, 0x8D), (0x80, 0x8D), Direction::W),
-        ((0x30, 0x90), (0xA0, 0x8D), Direction::W),
+        ((0x30, 0x95), (0xA0, 0x8D), Direction::W),
         ((0xB0, 0x8D), (0x60, 0x8D), Direction::E),
-        ((0xC0, 0x84), (0x40, 0x8D), Direction::E),
+        ((0xC0, 0x85), (0x40, 0x8D), Direction::E),
     ];
     for (m, l, d) in spots {
         let slot = enter(&mut s, case.state, case.id, true);
@@ -303,15 +391,27 @@ fn the_forecast_names_the_shots_monster_and_frame() {
         assert_eq!(f.at, (frames[end][0x7E], frames[end][0x92]), "{name}: where it ends");
         assert_eq!(f.at, (frames[end][0x80], frames[end][0x94]), "{name}: the fire stands there");
     }
+    // In the rod's reach: the swing hits it, and the shot made on frame 12 flies through it to the bound.
+    let slot = enter(&mut s, case.state, case.id, true);
+    set_up(&mut s, slot, (0x78, 0x8B, 0), (0x78, 0x95, Direction::N.value()));
+    let view = s.state().clone();
+    let grid = build_grid(&view, &decode_room_state(view.ram()));
+    assert_eq!(wand::shot_meets(&view, &grid, Direction::N), None, "the swing's flash lets the shot through");
+    let frames = watch(&mut s, |s| {
+        s.use_wand(Direction::N).unwrap();
+        s.press(0, 60);
+    });
+    let end = frames.windows(2).position(|w| w[0][0xBA] == 0x80 && w[1][0xBA] == 0).expect("the shot ends") + 1;
+    assert!(frames[end][0x92] < 0x60, "the shot ended at the top bound, not on the monster: Y {:#x}", frames[end][0x92]);
 }
 
 /// The look-ahead credits the swing's step with what the shot and the book's fire will do, and the ledger lands it
-/// all on the steps that follow (the rod prediction settled with nothing unlanded when the fire is out).
+/// all on the steps that follow: the rod prediction settles with nothing unlanded, its landed hits its credit.
 #[test]
 fn the_look_ahead_credits_the_shot_and_the_fire() {
     let Some(mut s) = session() else { return };
     s.look_ahead = LookAhead::All;
-    for case in CASES.iter().filter(|c| wand::hurts(c.id, Part::Shot) && wand::hurts(c.id, Part::Fire)) {
+    for case in cases().iter().filter(|c| wand::hurts(c.id, Part::Shot) && wand::hurts(c.id, Part::Fire)) {
         let slot = enter(&mut s, case.state, case.id, true);
         set_up(&mut s, slot, (0x78, 0x65, 0), (0x78, 0x95, Direction::N.value()));
         let name = format!("{} {:#04x}", case.state, case.id);
@@ -322,8 +422,9 @@ fn the_look_ahead_credits_the_shot_and_the_fire() {
         assert!(credited.iter().any(|&(sl, _)| sl == slot), "{name}: it credits the monster: {credited:?}");
         let mut settled = None;
         let mut landed = 0;
+        // WAIT S: Link steps away from the fire, nothing else moves (the clock).
         for _ in 0..20 {
-            let c = s.act(zelda::Action::new(zelda::ActionKind::Wait, Direction::None, 16).unwrap()).unwrap();
+            let c = s.act(zelda::Action::new(zelda::ActionKind::Wait, Direction::S, 16).unwrap()).unwrap();
             landed += c.observed.enemies_hit.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum::<i32>();
             if let Some(st) = c.credit.settled.iter().find(|st| st.id == id) {
                 settled = Some(st.clone());
@@ -331,10 +432,56 @@ fn the_look_ahead_credits_the_shot_and_the_fire() {
             }
         }
         let st = settled.unwrap_or_else(|| panic!("{name}: never settled"));
-        assert!(st.unlanded.is_empty(), "{name}: everything credited landed: {st:?}");
-        assert!(!st.cut_short, "{name}");
+        assert!(st.unlanded.is_empty() && !st.cut_short, "{name}: everything credited landed: {st:?}");
         let want: i32 = credited.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum();
         assert_eq!(landed, want, "{name}: the hits that landed are the credit");
-        assert!(s.state().peek(0xBC) != wand::FIRE_STATE, "{name}: settled once the fire is out");
     }
+}
+
+/// Shots back to back with the book: two shots end at the top bound and light fires in `$10` and `$11`; a third made
+/// while both burn hits a Gibdo and lights none (asm:SwordShot_HandleBlocked, Candle_Wield finds no free slot). Each
+/// new shot starts its own look-ahead though the last fire keeps the Magic slot active, the third's credits the shot
+/// alone, and it settles with everything landed.
+#[test]
+fn shots_back_to_back_with_both_fire_slots_busy() {
+    let Some(mut s) = session() else { return };
+    s.look_ahead = LookAhead::All;
+    let case = case(enemy::GIBDO);
+    let slot = enter(&mut s, case.state, case.id, true);
+    let away = (0x20, 0xA5);
+    set_up(&mut s, slot, (away.0, away.1, 0), (0x78, 0x8D, Direction::N.value()));
+    for n in 0..2 {
+        // The first fire lights the dark room: play (and B) is frozen while it fades in, and the wand isn't ready.
+        while s.state().peek(0x51E) != 0 {
+            assert!(!wand::ready(s.state()), "the wand is not offered while the room brightens");
+            hold(&mut s, slot, away, 1);
+        }
+        assert!(wand::ready(s.state()));
+        s.use_wand(Direction::N).unwrap();
+        while s.state().peek(wand::ADDR_SHOT) == wand::SHOT_STATE {
+            hold(&mut s, slot, away, 1);
+        }
+        assert_eq!(s.state().peek(0xBC + n), wand::FIRE_STATE, "shot {n}: its fire");
+    }
+    while s.state().peek(0x51E) != 0 {
+        hold(&mut s, slot, away, 1);
+    }
+    // The Gibdo 48 pixels above Link, Link back below it.
+    let at = (0x78, 0x65);
+    set_up(&mut s, slot, (at.0, at.1, 0), (0x78, 0x95, Direction::N.value()));
+    let hp = s.state().peek(HP + u16::from(slot));
+    let change = s.use_wand(Direction::N).unwrap();
+    let rod: Vec<_> = change.credit.predictions.iter().filter(|p| p.rod).cloned().collect();
+    assert_eq!(rod.len(), 1, "the third shot's look-ahead");
+    assert_eq!(rod[0].credited, vec![(slot, if hp <= 0x20 { i32::from(hp >> 4) } else { 2 })], "the shot alone");
+    let mut settled = None;
+    for _ in 0..12 {
+        let c = s.act(zelda::Action::new(zelda::ActionKind::Wait, Direction::S, 16).unwrap()).unwrap();
+        if let Some(st) = c.credit.settled.iter().find(|st| st.id == rod[0].id) {
+            settled = Some(st.clone());
+            break;
+        }
+    }
+    let st = settled.expect("settled");
+    assert!(st.unlanded.is_empty() && !st.cut_short, "{st:?}");
 }

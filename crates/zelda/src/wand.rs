@@ -36,16 +36,17 @@ use crate::contact;
 use crate::enums::{Direction, enemy};
 use crate::game::{Enemy, GameView};
 use crate::tiles::Grid;
+use crate::vars::Var;
 
 /// `SelectedItemSlot` with the wand on B (asm:Link_WieldItem_JumpTable).
 pub const SLOT: u8 = 8;
 /// asm:InvRod, asm:InvBook.
-pub const INV_ROD: u16 = 0x65F;
-pub const INV_BOOK: u16 = 0x661;
+pub const INV_ROD: u16 = Var::MagicRod.addr();
+pub const INV_BOOK: u16 = Var::Book.addr();
 /// Slot `$12`'s state (asm:ObjState + `$12`): the rod `$31`-`$35` (an arrow below `$30`).
-pub const ADDR_ROD: u16 = 0xBE;
+pub const ADDR_ROD: u16 = Var::ArrowMagicAnimation.addr();
 /// Slot `$0E`'s state: the magic shot `$80` (a sword shot `$10`, `$11`).
-pub const ADDR_SHOT: u16 = 0xBA;
+pub const ADDR_SHOT: u16 = Var::BeamAnimation.addr();
 /// The magic shot's state.
 pub const SHOT_STATE: u8 = 0x80;
 /// The first state of the rod's swing; `$3x` in slot `$12` is the rod.
@@ -79,9 +80,13 @@ const INVINCIBILITY_MASK: u16 = 0x4B2;
 const INVINCIBILITY_TIMER: u16 = 0x4F0;
 /// asm:ObjPosFrac of slot `$0E`: the shot keeps the fraction the slot last held (SwordShot_SetUpWithState sets none).
 const SHOT_FRAC: u16 = 0x3A8 + 0x0E;
-/// asm:ObjAttr bit `$40`: half width for the middle (asm:Obj_GetMiddle).
+/// asm:ObjAttr: bit `$40` half width for the middle (asm:Obj_GetMiddle), bit `$20` no weapon tested
+/// (asm:Collision_CheckMonsterVsWeaponsAndLink).
 const OBJ_ATTR: u16 = 0x4BF;
 const HALF_WIDTH: u8 = 0x40;
+const UNTOUCHABLE: u8 = 0x20;
+/// asm:IsRoomBrightening: 1 while a fire's light fades a dark room in, play frozen (asm:Mode5Play_Update).
+const ROOM_BRIGHTENING: u16 = 0x51E;
 
 const RIGHT: u8 = 1;
 const LEFT: u8 = 2;
@@ -132,9 +137,17 @@ pub fn holds_book(view: &GameView) -> bool {
 
 /// The game would start a swing now or on the first frame it reads B again, as `GameView::weapon_ready` says of the
 /// other B items: Link in his normal state or the `$31` tail of an item use, slot `$12` free (asm:Rod_Wield), the
-/// wand held.
+/// wand held, and on B or the item sub-screen able to open to put it there (the mask's rule for every B item,
+/// `crate::submenu::needs_selection`, `crate::submenu::can_open`). Not while a dark room brightens: a fire's light
+/// (the book's first one in a dark room too) freezes play for its fade, input and all (asm:Mode5Play_Update,
+/// asm:Candle_State1Brightening, `IsRoomBrightening` `$51E`).
 pub fn ready(view: &GameView) -> bool {
-    holds_rod(view) && matches!(view.link.status, 0 | 0x31) && view.peek(ADDR_ROD) == 0
+    let reachable = view.peek(crate::submenu::ADDR_SELECTED_ITEM as u16) == SLOT || crate::submenu::can_open(view);
+    holds_rod(view)
+        && matches!(view.link.status, 0 | 0x31)
+        && view.peek(ADDR_ROD) == 0
+        && view.peek(ROOM_BRIGHTENING) == 0
+        && reachable
 }
 
 /// The directions a swing can be made in by buttons from here ([`attack::plan_wand`]), when [`ready`]: the mask's
@@ -171,11 +184,19 @@ pub fn mask_of(id: u8) -> u8 {
 }
 
 /// The monster's own collision code never tests `part`'s slot: the Wizzrobes skip `$12` (asm:Wizzrobe_DrawAndCheckCollisions),
-/// Ganon tests only the sword and a flying arrow (asm:Ganon_CheckCollisions), the flying Ghini only its touch, and
-/// no weapon touches the big Digdogger (attribute `$20`).
+/// Ganon tests only the sword and a flying arrow (asm:Ganon_CheckCollisions), the flying Ghini only its touch, the
+/// Bubbles only their touch (asm:Bubble_Update), and no weapon touches the big Digdogger (attribute `$20`).
+/// State-dependent passes (a Leever under the sand, a flying Peahat, a hidden Wizzrobe) are [`Enemy::is_active`]'s or
+/// not modelled.
 fn untested(id: u8, part: Part) -> bool {
     match id {
-        enemy::GANON | enemy::FLYING_GHINI | enemy::DIGDOGGER2 | enemy::DIGDOGGER3 => true,
+        enemy::GANON
+        | enemy::FLYING_GHINI
+        | enemy::DIGDOGGER2
+        | enemy::DIGDOGGER3
+        | enemy::BUBBLE
+        | enemy::BLUE_BUBBLE
+        | enemy::RED_BUBBLE => true,
         enemy::BLUE_WIZZROBE | enemy::RED_WIZZROBE => part == Part::Swing,
         _ => false,
     }
@@ -203,7 +224,8 @@ pub fn hits_to_kill(hp: u8, part: Part) -> u32 {
 /// Voice and the Wizzrobes), and not a Darknut facing a swing or a shot made in `facing` (`facing` | the Darknut's
 /// direction is exactly up + down or left + right).
 pub fn hurts_now(view: &GameView, e: &Enemy, part: Part, facing: Direction) -> bool {
-    if !hurts(e.id, part) || view.peek(INVINCIBILITY_MASK + u16::from(e.index)) & part.damage_type() != 0 {
+    let untouchable = view.peek(OBJ_ATTR + u16::from(e.index)) & UNTOUCHABLE != 0;
+    if untouchable || !hurts(e.id, part) || view.peek(INVINCIBILITY_MASK + u16::from(e.index)) & part.damage_type() != 0 {
         return false;
     }
     let parried = matches!(e.id, enemy::RED_DARKNUT | enemy::BLUE_DARKNUT) && {
@@ -406,25 +428,29 @@ pub struct ShotMeet {
     pub at: (u8, u8),
 }
 
-/// A monster's weapon tests are made now: active and not dying, a type whose code tests slot `$0E` ([`stops_shot`]).
-fn tested(e: &Enemy) -> bool {
-    e.is_active() && !e.is_dying() && stops_shot(e.id)
+/// The magic shot is tested on `e` now, and so ends on it, hurt or not: active and not dying, not untouchable
+/// (attribute `$20`, asm:Collision_CheckMonsterVsWeaponsAndLink), a type whose code tests slot `$0E` ([`stops_shot`]).
+pub fn meets_shot(state: &GameView, e: &Enemy) -> bool {
+    e.is_active() && !e.is_dying() && state.peek(OBJ_ATTR + u16::from(e.index)) & UNTOUCHABLE == 0 && stops_shot(e.id)
 }
 
-/// The first monster a magic shot of a swing pressed in `d` from `state` would meet, each monster carried straight on
-/// at its present velocity and stopped where a wall stops a walker (as `crate::beams::shot_meets` carries them), and
-/// skipped while its flash (asm:ObjInvincibilityTimer, counted down every second frame) keeps the game from testing it;
-/// the shot's course is the game's, frame by frame ([`shot_course`]), its point turning with Link's facing, which is
-/// `d` through the swing. None when the shot meets nobody before the bound, is dropped, or the swing can't be made in
-/// `d` ([`attack::press_wand`]). Any monster ends it, hurt or not ([`ShotMeet::hurts`]).
-pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<ShotMeet> {
-    let (turn, link) = attack::press_wand(state, d)?;
-    let facing = d.value();
-    let course = shot_course(link.x, link.y, facing, state.peek(SHOT_FRAC), state.level() == 0);
-    let ram = state.ram();
-    let mut best: Option<ShotMeet> = None;
-    for e in state.enemies.iter().filter(|e| tested(e)) {
-        let slot = usize::from(e.index);
+/// A monster carried straight on at its present velocity (ObjDir, ObjQSpeedFrac: `contact::velocity`), a walker
+/// stopped where a wall stops it (`contact::travel`), as `crate::beams::shot_meets` carries them; untested while its
+/// flash runs (asm:ObjInvincibilityTimer, counted down every second frame).
+struct Track {
+    x: f32,
+    y: f32,
+    ux: f32,
+    uy: f32,
+    speed: f32,
+    reach: f32,
+    attr: u8,
+    flash: u32,
+}
+
+impl Track {
+    fn of(state: &GameView, grid: &Grid, e: &Enemy) -> Track {
+        let (ram, slot) = (state.ram(), usize::from(e.index));
         let (vx, vy) = contact::velocity(ram, slot);
         let speed = vx.hypot(vy);
         let (ux, uy) = if speed > 0.0 { (vx / speed, vy / speed) } else { (0.0, 0.0) };
@@ -439,17 +465,45 @@ pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<ShotMee
         };
         let attr = state.peek(OBJ_ATTR + u16::from(e.index));
         let flash = 2 * u32::from(state.peek(INVINCIBILITY_TIMER + u16::from(e.index)));
+        Track { x, y, ux, uy, speed, reach, attr, flash }
+    }
+
+    /// Its middle for the weapon tests `frame` frames from now, None while its flash keeps it untested.
+    fn middle_at(&self, frame: u32) -> Option<(u8, u8)> {
+        if frame < self.flash {
+            return None;
+        }
+        let moved = (self.speed * frame as f32).min(self.reach);
+        let (mx, my) = ((self.x + self.ux * moved).round() as i32, (self.y + self.uy * moved).round() as i32);
+        Some(middle(mx as u8, my as u8, self.attr))
+    }
+}
+
+/// The first monster a magic shot of a swing pressed in `d` from `state` would meet, each monster carried straight on
+/// ([`Track`]) and untested while its flash runs, its own from before the press or the one the swing's hit gives it
+/// ([`swing_meets`]: [`MONSTER_FLASH_FRAMES`] from the hit, asm:Shove_Begin), so a shot made with a monster in the
+/// rod's reach flies through it. The shot's course is the game's, frame by frame ([`shot_course`]), its point turning
+/// with Link's facing, which is `d` through the swing; on a tie the higher slot ends it (the monsters are tested from
+/// slot `$0B` down, asm:Mode5Play_UpdateWorld). None when the shot meets nobody before the bound, is dropped, or the
+/// swing can't be made in `d` ([`attack::press_wand`]). Any monster ends it, hurt or not ([`ShotMeet::hurts`]).
+pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<ShotMeet> {
+    let (turn, link) = attack::press_wand(state, d)?;
+    let facing = d.value();
+    let course = shot_course(link.x, link.y, facing, state.peek(SHOT_FRAC), state.level() == 0);
+    let swung = swing_meets(state, grid, d);
+    let mut best: Option<ShotMeet> = None;
+    for e in state.enemies.iter().filter(|e| meets_shot(state, e)) {
+        let track = Track::of(state, grid, e);
+        let flash = swung.iter().find(|&&(slot, _, hurts)| slot == e.index && hurts).map(|&(_, f, _)| f);
         for (k, s) in course.iter().enumerate() {
             let frame = turn + SHOT_FRAME + k as u32;
-            if best.is_some_and(|b| b.frame <= frame) {
+            if best.is_some_and(|b| b.frame < frame || (b.frame == frame && b.slot > e.index)) {
                 break;
             }
-            if frame < flash {
+            if flash.is_some_and(|f| frame < f + MONSTER_FLASH_FRAMES) {
                 continue;
             }
-            let moved = (speed * frame as f32).min(reach);
-            let (mx, my) = ((x + ux * moved).round() as i32, (y + uy * moved).round() as i32);
-            if shot_touches(s.x, s.y, facing, middle(mx as u8, my as u8, attr)) {
+            if track.middle_at(frame).is_some_and(|m| shot_touches(s.x, s.y, facing, m)) {
                 best = Some(ShotMeet { slot: e.index, frame, hurts: hurts_now(state, e, Part::Shot, d), at: (s.x, s.y) });
                 break;
             }
@@ -459,34 +513,21 @@ pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<ShotMee
 }
 
 /// The monsters a swing pressed in `d` from `state` would touch, each on the first swing frame the rod meets it
-/// (carried straight on as in [`shot_meets`]; a hit leaves it flashing, untested, past the swing): (slot, frames from
-/// the press, hurts). Link faces `d` through the swing.
+/// (carried straight on, [`Track`]; a hit that hurts leaves it flashing, untested, past the swing): (slot, frames
+/// from the press, hurts). Link faces `d` through the swing.
 pub fn swing_meets(state: &GameView, grid: &Grid, d: Direction) -> Vec<(u8, u32, bool)> {
     let Some((turn, link)) = attack::press_wand(state, d) else {
         return Vec::new();
     };
     let facing = d.value();
-    let ram = state.ram();
     let mut met = Vec::new();
-    for e in state.enemies.iter().filter(|e| e.is_active() && !e.is_dying() && !untested(e.id, Part::Swing)) {
-        let slot = usize::from(e.index);
-        let (vx, vy) = contact::velocity(ram, slot);
-        let speed = vx.hypot(vy);
-        let (ux, uy) = if speed > 0.0 { (vx / speed, vy / speed) } else { (0.0, 0.0) };
-        let (x, y) = (e.position.x as f32, e.position.y as f32);
-        let reach = if speed > 0.0 && contact::walks(ram, slot) { contact::travel(x, y, ux, uy, grid) } else { 0.0 };
-        let attr = state.peek(OBJ_ATTR + u16::from(e.index));
-        let flash = 2 * u32::from(state.peek(INVINCIBILITY_TIMER + u16::from(e.index)));
+    let touchable = |e: &&Enemy| state.peek(OBJ_ATTR + u16::from(e.index)) & UNTOUCHABLE == 0;
+    for e in state.enemies.iter().filter(|e| e.is_active() && !e.is_dying() && !untested(e.id, Part::Swing)).filter(touchable) {
+        let track = Track::of(state, grid, e);
         for f in 0..SWING_FRAMES {
-            let frame = turn + f;
-            if frame < flash {
-                continue;
-            }
-            let moved = (speed * frame as f32).min(reach.max(0.0));
-            let (mx, my) = ((x + ux * moved).round() as i32, (y + uy * moved).round() as i32);
             let (wx, wy) = rod_at(link.x, link.y, facing, f).expect("a swing frame");
-            if rod_touches(wx, wy, facing, middle(mx as u8, my as u8, attr)) {
-                met.push((e.index, frame, hurts_now(state, e, Part::Swing, d)));
+            if track.middle_at(turn + f).is_some_and(|m| rod_touches(wx, wy, facing, m)) {
+                met.push((e.index, turn + f, hurts_now(state, e, Part::Swing, d)));
                 break;
             }
         }
@@ -575,10 +616,10 @@ mod tests {
 
     #[test]
     fn the_point_turns_with_links_facing() {
-        // A monster straight right of the shot: hit with Link facing right (point Y + 6), missed with him facing down
-        // when it sits low enough that the point's Y + 8 is off by $0C or more.
-        let m = middle(0x98, 0x8D, 0);
-        assert!(shot_touches(0x90, 0x8D, RIGHT, m));
+        // The point is (X + 8, Y + 6) with Link facing right, (X + 6, Y + 8) facing down: a monster whose middle is $0B
+        // right of the first is $0D right of the second.
+        let m = middle(0x9B, 0x8B, 0);
+        assert!(shot_touches(0x90, 0x8D, RIGHT, m) && !shot_touches(0x90, 0x8D, DOWN, m));
         assert!(rod_touches(0x83, 0x90, RIGHT, middle(0x88, 0x8D, 0)));
         assert!(fire_touches(0x90, 0x8D, middle(0x9D, 0x8D, 0)) && !fire_touches(0x90, 0x8D, middle(0x9E, 0x8D, 0)));
         assert!(fire_burns(0x90, 0x8D, 0x9D, 0x8D) && !fire_burns(0x90, 0x8D, 0x9E, 0x8D));

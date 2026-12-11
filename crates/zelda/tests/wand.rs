@@ -12,7 +12,7 @@ use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
 use zcore::ZCore;
 use zelda::wand;
-use zelda::{Direction, GameMap, LoadOptions, LookAhead, Nes, Session};
+use zelda::{Direction, GameMap, LoadOptions, LookAhead, Session};
 
 type S = Session<ZCore>;
 
@@ -44,13 +44,9 @@ fn load(s: &mut S, name: &str, book: bool) {
     s.apply_ram(&[]);
 }
 
-fn ram(s: &S) -> [u8; 0x800] {
-    *s.nes().ram()
-}
-
-/// Every frame's RAM from now on, until the sink is taken off.
+/// Every frame's RAM from now on (the first, the RAM before), until the sink is taken off.
 fn record(s: &mut S) -> Arc<Mutex<Vec<[u8; 0x800]>>> {
-    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::new(Mutex::new(vec![*s.nes().ram()]));
     let sink = seen.clone();
     s.set_frame_sink(Some(Box::new(move |n: &ZCore| sink.lock().push(*n.ram()))));
     seen

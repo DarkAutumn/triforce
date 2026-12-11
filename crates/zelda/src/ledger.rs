@@ -189,14 +189,26 @@ impl HitFrame {
                 log.ended |= 1 << i;
             }
         }
-        // A magic shot that ended on this frame stopped where `after` holds it (asm:SwordShot_HandleBlocked zeroes its
-        // state and keeps its place): its hit is tested there, and the book's fire it lit stands there.
+        // A magic shot that ended on this frame (`crate::wand`): its end and the book's fire, if it lit one. One that
+        // ended on a monster stopped where `after` holds it (asm:SwordShot_HandleBlocked zeroes its state and keeps its
+        // place): its hit is tested there. One stopped at the bound on the frame a swing makes the next (slot `$0E` is
+        // updated before `$12`, asm:Mode5Play_UpdateWorld) reads `$80` on both frames, the new one `$10` ahead of Link:
+        // an end too, at the place it stood.
         let mut landed = *after;
         let shot = usize::from(SHOT - SWORD);
-        if self.weapons[shot].state == crate::wand::SHOT_STATE && after.weapons[shot].state == 0 {
-            landed.weapons[shot].state = crate::wand::SHOT_STATE;
-            if let Some(fire) = BookFire::lit(self, after) {
-                log.book.push((frame, fire));
+        let (b, a) = (self.weapons[shot], after.weapons[shot]);
+        if b.state == crate::wand::SHOT_STATE {
+            let place = if a.state == 0 {
+                landed.weapons[shot].state = crate::wand::SHOT_STATE;
+                Some((a.x, a.y))
+            } else if a.state == crate::wand::SHOT_STATE && (distance(a.x, b.x) > 3 || distance(a.y, b.y) > 3) {
+                log.ended |= weapon_bit(SHOT);
+                Some((b.x, b.y))
+            } else {
+                None
+            };
+            if let Some(place) = place {
+                log.magic_ends.push(MagicEnd { frame, fire: BookFire::lit(self, after, place, frame) });
             }
         }
         let after = &landed;
@@ -252,35 +264,54 @@ impl HitFrame {
     }
 }
 
-/// The fire the book lit where a magic shot ended (asm:SwordShot_HandleBlocked): its slot's [`weapon_bit`] and its
-/// corner.
+/// A magic shot's end (`crate::wand`): the frame and the fire the book lit where it stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MagicEnd {
+    pub frame: u64,
+    pub fire: Option<BookFire>,
+}
+
+impl MagicEnd {
+    /// A drop by `weapons` on `frame` is this shot's or its fire's: the shot's slot up to its end, the fire's from its
+    /// lighting.
+    pub fn owns(end: Option<&MagicEnd>, weapons: u8, frame: u64) -> bool {
+        let shot = end.is_none_or(|e| frame <= e.frame) && weapons & weapon_bit(SHOT) != 0;
+        let fire = end.and_then(|e| e.fire).is_some_and(|f| frame >= f.frame && weapons & f.bit != 0);
+        shot || fire
+    }
+}
+
+/// The fire the book lit where a magic shot ended (asm:SwordShot_HandleBlocked): its slot's [`weapon_bit`], its
+/// corner and the frame it was lit on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BookFire {
     pub bit: u8,
     pub x: u8,
     pub y: u8,
+    pub frame: u64,
 }
 
 impl BookFire {
-    /// The fire lit on the frame from `before` to `after` on which the magic shot ended: a fire slot standing
-    /// (`$22`) at the shot's place that wasn't there standing before (asm:SwordShot_HandleBlocked: Candle_Wield's
-    /// slot, `$10` first; a moving candle fire in `$11` moved there when both are busy). None without the book, or
-    /// with both slots busy otherwise.
-    fn lit(before: &HitFrame, after: &HitFrame) -> Option<BookFire> {
-        let shot = after.weapons[usize::from(SHOT - SWORD)];
+    /// The fire lit on `frame` (from `before` to `after`) where a magic shot ended at `place`: a fire slot standing
+    /// (`$22`) there that wasn't standing there before (asm:SwordShot_HandleBlocked: Candle_Wield's slot, `$10` first;
+    /// a moving candle fire in `$11` moved there when both are busy). None without the book, or with both slots busy
+    /// otherwise.
+    fn lit(before: &HitFrame, after: &HitFrame, place: (u8, u8), frame: u64) -> Option<BookFire> {
         [BOMB_1, BOMB_2].into_iter().find_map(|slot| {
             let i = usize::from(slot - SWORD);
             let (b, a) = (before.weapons[i], after.weapons[i]);
-            let here = a.state == crate::wand::FIRE_STATE && (a.x, a.y) == (shot.x, shot.y);
+            let here = a.state == crate::wand::FIRE_STATE && (a.x, a.y) == place;
             let stood = b.state == crate::wand::FIRE_STATE && (b.x, b.y) == (a.x, a.y);
-            (here && !stood).then_some(BookFire { bit: weapon_bit(slot), x: a.x, y: a.y })
+            (here && !stood).then_some(BookFire { bit: weapon_bit(slot), x: a.x, y: a.y, frame })
         })
     }
 
-    /// It still burns in `state`: its slot stands at its place.
-    fn burns(&self, state: &GameView) -> bool {
+    /// It still burns in `state` (whose `frame` is the frame counter its lighting was logged by): its slot stands at
+    /// its place, within the book fire's [`crate::wand::FIRE_FRAMES`] (another fire lit there later is not it).
+    pub fn burns(&self, state: &GameView) -> bool {
         let slot = u16::from(self.bit.trailing_zeros() as u8 + SWORD);
-        state.peek(OBJ_STATE as u16 + slot) == crate::wand::FIRE_STATE
+        state.frame < self.frame + u64::from(crate::wand::FIRE_FRAMES)
+            && state.peek(OBJ_STATE as u16 + slot) == crate::wand::FIRE_STATE
             && (state.peek(tables::OBJ_POS_X.0 as u16 + slot), state.peek(tables::OBJ_POS_Y.0 as u16 + slot))
                 == (self.x, self.y)
     }
@@ -307,22 +338,22 @@ pub struct FrameHit {
     pub split: bool,
 }
 
-/// The drops of the frames of one step, in frame order, the weapon slots that emptied in them, and the fires the book
-/// lit in them.
+/// The drops of the frames of one step, in frame order, the weapon slots that emptied in them, and the magic shots that
+/// ended in them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameLog {
     pub hits: Vec<FrameHit>,
     pub ended: u8,
-    /// (frame, fire): the book's fires lit where a magic shot ended ([`BookFire::lit`]), in frame order. Empty but with
-    /// the wand (`crate::wand`).
-    pub book: Vec<(u64, BookFire)>,
+    /// The magic shots that ended, each with the fire the book lit where it stopped ([`MagicEnd`]), in frame order.
+    /// Empty but with the wand (`crate::wand`).
+    pub magic_ends: Vec<MagicEnd>,
 }
 
 impl FrameLog {
     pub fn clear(&mut self) {
         self.hits.clear();
         self.ended = 0;
-        self.book.clear();
+        self.magic_ends.clear();
     }
 
     /// The Vires and Zols that split in these frames ([`FrameHit::split`]): (slot, the HP it had left).
@@ -366,10 +397,11 @@ pub struct Prediction {
     pub charged: Vec<u8>,
     /// The wand's (`crate::wand`): a look-ahead of a real magic shot (slot `$0E` held `$80` when it began; the
     /// `AnimationKind::Magic` look-ahead also starts on a candle's standing fire in `$10`, which is no shot). Its own
-    /// drops are the shot's and, once lit, the book's fire's ([`Self::fire`]): it is settled when both are out.
+    /// drops are the shot's until it ends and the book's fire's once lit ([`MagicEnd::owns`]); it is settled when
+    /// the shot has ended and the fire is out.
     pub rod: bool,
-    /// A rod prediction's: the fire the book lit where its shot ended ([`FrameLog::book`]).
-    pub fire: Option<BookFire>,
+    /// A rod prediction's: its shot's end ([`FrameLog::magic_ends`]), once logged.
+    pub end: Option<MagicEnd>,
 }
 
 impl Prediction {
@@ -381,10 +413,10 @@ impl Prediction {
         self.weapon.is_some_and(is_bomb)
     }
 
-    /// A drop by these weapon slots is this prediction's own.
-    fn owns(&self, weapons: u8) -> bool {
+    /// A drop by these weapon slots on `frame` is this prediction's own.
+    fn owns(&self, weapons: u8, frame: u64) -> bool {
         if self.rod {
-            return (weapon_bit(SHOT) | self.fire.map_or(0, |f| f.bit)) & weapons != 0;
+            return MagicEnd::owns(self.end.as_ref(), weapons, frame);
         }
         self.weapon.is_some_and(|w| weapon_bits(w) & weapons != 0)
     }
@@ -601,15 +633,15 @@ impl FutureCreditLedger {
         let observed = enemies_hit.clone();
         let mut logged: Vec<(u8, i32)> = Vec::new();
         let mut touched = Vec::new();
-        let mut book = log.book.iter().peekable();
+        let mut ends = log.magic_ends.iter().peekable();
         for h in log.hits.iter().filter(|h| h.damage > 0 || h.killed) {
-            // A fire the book lit by this frame is its shot's: its drops from then on land the shot's prediction.
-            while let Some((_, fire)) = book.next_if(|(frame, _)| *frame <= h.frame) {
-                self.light(*fire);
+            // A magic shot that ended by this frame ended its prediction's shot and lit its fire.
+            while let Some(end) = ends.next_if(|e| e.frame <= h.frame) {
+                self.end_shot(*end);
             }
             if h.split {
                 for p in &mut self.predictions {
-                    if p.is_bomb() && !p.owns(h.weapons) && h.weapons & SWING_BITS != 0 && p.pending(h.slot) > 0 {
+                    if p.is_bomb() && !p.owns(h.weapons, h.frame) && h.weapons & SWING_BITS != 0 && p.pending(h.slot) > 0 {
                         p.touch(h.slot, h.weapons);
                         touched.push((p.id, h.slot, h.weapons));
                     }
@@ -621,7 +653,7 @@ impl FutureCreditLedger {
             add_hit(&mut logged, h.slot, h.damage);
             // A swing's hit on a bomb's pending target, whatever pays it: the monster flashes and the blast passes it.
             if h.weapons & SWING_BITS != 0 && !h.killed {
-                for p in self.predictions.iter_mut().filter(|p| p.is_bomb() && !p.owns(h.weapons)) {
+                for p in self.predictions.iter_mut().filter(|p| p.is_bomb() && !p.owns(h.weapons, h.frame)) {
                     if p.pending(h.slot) > 0 {
                         p.touch(h.slot, h.weapons);
                         touched.push((p.id, h.slot, h.weapons));
@@ -629,7 +661,7 @@ impl FutureCreditLedger {
                 }
             }
             let mut left = h.damage;
-            for p in self.predictions.iter_mut().filter(|p| p.owns(h.weapons)) {
+            for p in self.predictions.iter_mut().filter(|p| p.owns(h.weapons, h.frame)) {
                 let pending = p.pending(h.slot);
                 if pending == 0 {
                     continue;
@@ -649,7 +681,8 @@ impl FutureCreditLedger {
             if left <= 0 && !h.killed {
                 continue;
             }
-            let Some(p) = self.predictions.iter_mut().find(|p| p.is_bomb() && !p.owns(h.weapons) && p.pending(h.slot) > 0)
+            let Some(p) =
+                self.predictions.iter_mut().find(|p| p.is_bomb() && !p.owns(h.weapons, h.frame) && p.pending(h.slot) > 0)
             else {
                 continue;
             };
@@ -663,8 +696,8 @@ impl FutureCreditLedger {
             }
         }
         self.touched = touched;
-        for (_, fire) in book {
-            self.light(*fire);
+        for end in ends {
+            self.end_shot(*end);
         }
         for (slot, dmg) in observed {
             let mut left = dmg - logged.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d);
@@ -696,25 +729,24 @@ impl FutureCreditLedger {
         }
     }
 
-    /// The book lit `fire` where a magic shot ended: the pending prediction of that shot (a rod prediction with no fire
-    /// yet: one magic shot flies at a time, and a rod prediction whose shot ended without a fire is settled with it)
-    /// owns its drops from now on.
-    fn light(&mut self, fire: BookFire) {
-        if let Some(p) = self.predictions.iter_mut().rev().find(|p| p.rod && p.fire.is_none()) {
-            p.fire = Some(fire);
+    /// A magic shot ended (`end`): it is the shot of the rod prediction whose shot hasn't ended (one magic shot flies at
+    /// a time; a swing whose look-ahead credited nothing has none), whose drops are now its fire's.
+    fn end_shot(&mut self, end: MagicEnd) {
+        if let Some(p) = self.predictions.iter_mut().find(|p| p.rod && p.end.is_none()) {
+            p.end = Some(end);
         }
     }
 
     /// Settles every prediction whose weapon ended (`ended(weapon)`), that expired, or that has nothing left to land
-    /// or hold, in `state`'s room. A rod prediction's weapon is its shot ([`AnimationKind::Magic`]) until the book
-    /// lights its fire on the frame the shot ends, then that fire until it stops burning ([`Prediction::rod`]).
+    /// or hold, in `state`'s room. A rod prediction's weapon is its shot and the book's fire it lit
+    /// ([`Prediction::rod`]): ended once the shot's end is logged and that fire no longer burns.
     pub fn settle(&mut self, ended: impl Fn(AnimationKind) -> bool, state: &GameView) -> Vec<Settlement> {
         let played = self.played;
         let done = |p: &Prediction| {
-            let weapon_ended = match (p.rod, p.fire) {
-                (true, Some(fire)) => !fire.burns(state),
-                (true, None) => ended(AnimationKind::Magic),
-                (false, _) => p.weapon.is_some_and(&ended),
+            let weapon_ended = if p.rod {
+                p.end.is_some_and(|e| e.fire.is_none_or(|f| !f.burns(state)))
+            } else {
+                p.weapon.is_some_and(&ended)
             };
             weapon_ended
                 || played.saturating_sub(p.frame) >= PREDICTION_EXPIRY_FRAMES
@@ -1203,32 +1235,44 @@ mod tests {
         ram
     }
 
-    /// asm:SwordShot_HandleBlocked: the frame a magic shot ends with a fire standing at its place, that fire is the
-    /// book's ($10 first, else $11); a fire standing there before, or a sword shot's end, is none.
+    /// asm:SwordShot_HandleBlocked: a magic shot's end is logged, with the fire standing at its place if the book lit
+    /// one ($10 first, else $11); a fire standing there before, or a sword shot's end, is none. A shot stopped at the
+    /// bound on the frame the next swing makes a new one (both frames `$80`, the place jumps) ends there too.
     #[test]
-    fn the_book_lights_its_fire_where_the_magic_shot_ends() {
+    fn a_magic_shots_end_and_the_book_fire_are_logged() {
         const NONE: (u8, u8, u8) = (0, 0, 0);
+        let fire = |bit, x, y| Some(BookFire { bit: weapon_bit(bit), x, y, frame: 9 });
         let flying = wand_ram((0x80, 90, 98), [NONE, NONE]);
         let lit = wand_ram((0, 92, 98), [(0x22, 92, 98), NONE]);
         let mut log = FrameLog::default();
         HitFrame::read(&flying).log(&HitFrame::read(&lit), 9, &mut log);
-        assert_eq!(log.book, vec![(9, BookFire { bit: weapon_bit(BOMB_1), x: 92, y: 98 })]);
+        assert_eq!(log.magic_ends, vec![MagicEnd { frame: 9, fire: fire(BOMB_1, 92, 98) }]);
         assert_eq!(log.ended, weapon_bit(SHOT));
         // A bomb in $10: the fire takes $11.
         let bombed = wand_ram((0x80, 90, 98), [(0x12, 40, 40), NONE]);
         let lit = wand_ram((0, 92, 98), [(0x12, 40, 40), (0x22, 92, 98)]);
         let mut log = FrameLog::default();
         HitFrame::read(&bombed).log(&HitFrame::read(&lit), 9, &mut log);
-        assert_eq!(log.book, vec![(9, BookFire { bit: weapon_bit(BOMB_2), x: 92, y: 98 })]);
-        // No book: the shot ends and nothing stands there.
+        assert_eq!(log.magic_ends, vec![MagicEnd { frame: 9, fire: fire(BOMB_2, 92, 98) }]);
+        // No book: the end, no fire.
         let mut log = FrameLog::default();
         HitFrame::read(&flying).log(&HitFrame::read(&wand_ram((0, 92, 98), [NONE, NONE])), 9, &mut log);
-        assert!(log.book.is_empty());
-        // A sword shot that ends where a candle fire stands is no book's fire.
+        assert_eq!(log.magic_ends, vec![MagicEnd { frame: 9, fire: None }]);
+        // A sword shot that ends where a candle fire stands: no magic end.
         let beam = wand_ram((0x10, 90, 98), [(0x22, 92, 98), NONE]);
         let mut log = FrameLog::default();
         HitFrame::read(&beam).log(&HitFrame::read(&wand_ram((0x11, 92, 98), [(0x22, 92, 98), NONE])), 9, &mut log);
-        assert!(log.book.is_empty());
+        assert!(log.magic_ends.is_empty());
+        // Still flying (2-3 pixels on): nothing.
+        let mut log = FrameLog::default();
+        HitFrame::read(&flying).log(&HitFrame::read(&wand_ram((0x80, 93, 98), [NONE, NONE])), 9, &mut log);
+        assert!(log.magic_ends.is_empty() && log.ended == 0);
+        // Stopped at the bound (it stood at 90) as the next swing made a new one at 140: an end at 90, the slot ended.
+        let mut log = FrameLog::default();
+        let restarted = wand_ram((0x80, 140, 98), [(0x22, 90, 98), NONE]);
+        HitFrame::read(&flying).log(&HitFrame::read(&restarted), 9, &mut log);
+        assert_eq!(log.magic_ends, vec![MagicEnd { frame: 9, fire: fire(BOMB_1, 90, 98) }]);
+        assert_eq!(log.ended, weapon_bit(SHOT));
     }
 
     /// The shot's hit on the frame it ends is tested where it stopped: the slot is zeroed, its place kept.
@@ -1249,35 +1293,29 @@ mod tests {
         Prediction { weapon: Some(AnimationKind::Magic), rod: true, ..prediction(hits, &[], &[]) }
     }
 
-    /// A rod prediction owns its shot's drops, then those of the fire the book lit where it ended, in whichever slot:
-    /// a candle fire's or a bomb's drop in `$10` is not its own (the look-ahead of `AnimationKind::Magic` without a
-    /// shot still owns `$10`, as before).
+    fn hit(frame: u64, damage: i32, weapon: u8) -> FrameHit {
+        FrameHit { frame, slot: 3, damage, killed: false, stunned: false, weapons: weapon_bit(weapon), blast: false, split: false }
+    }
+
+    /// A rod prediction owns its shot's drops up to the shot's end, then those of the fire the book lit, in whichever
+    /// slot: a candle fire's drop in `$10` is not its own, nor a sword shot's after its end (the look-ahead of
+    /// `AnimationKind::Magic` without a shot still owns `$0E` and `$10`, as before).
     #[test]
     fn a_rod_prediction_owns_its_shot_and_then_its_fire() {
         let mut ledger = FutureCreditLedger::default();
-        ledger.add_prediction(rod(&[(3, 3)]));
+        ledger.add_prediction(rod(&[(3, 4)]));
         // A candle fire's drop in $10 before the book's fire is lit: not the rod's.
         assert_eq!(logged(&mut ledger, &[(3, 1, false, BOMB_1)]), vec![(3, 1)]);
-        // The shot's own hit lands 2 of the 3.
-        assert_eq!(logged(&mut ledger, &[(3, 2, false, SHOT)]), vec![]);
-        // The book lights its fire in $11; its drop there lands the rest.
-        let fire = BookFire { bit: weapon_bit(BOMB_2), x: 92, y: 98 };
-        let mut log = FrameLog { book: vec![(0, fire)], ..FrameLog::default() };
-        log.hits.push(FrameHit {
-            frame: 30,
-            slot: 3,
-            damage: 1,
-            killed: false,
-            stunned: false,
-            weapons: weapon_bit(BOMB_2),
-            blast: false,
-            split: false,
-        });
-        let mut observed = vec![(3, 1)];
+        // The shot's hit on its end frame (5) is its own; the book's fire in $11 lit then lands the next; a sword
+        // shot's drop after the end is not the rod's.
+        let fire = BookFire { bit: weapon_bit(BOMB_2), x: 92, y: 98, frame: 5 };
+        let mut log = FrameLog { magic_ends: vec![MagicEnd { frame: 5, fire: Some(fire) }], ..FrameLog::default() };
+        log.hits.extend([hit(5, 2, SHOT), hit(30, 1, BOMB_2), hit(40, 1, SHOT)]);
+        let mut observed = vec![(3, 4)];
         ledger.discount(8, &log, &mut observed, &mut Vec::new(), &mut Vec::new());
-        assert_eq!(observed, vec![]);
-        assert_eq!(ledger.predictions()[0].fire, Some(fire));
-        assert!(ledger.predictions()[0].enemy_hits.is_empty());
+        assert_eq!(observed, vec![(3, 1)]);
+        assert_eq!(ledger.predictions()[0].end, Some(MagicEnd { frame: 5, fire: Some(fire) }));
+        assert_eq!(ledger.predictions()[0].enemy_hits, vec![(3, 1)]);
         // A Magic prediction of no shot (a candle's standing fire in $10) owns $10's drops, not $11's.
         let mut ledger = FutureCreditLedger::default();
         ledger.add_prediction(Prediction { weapon: Some(AnimationKind::Magic), ..prediction(&[(3, 2)], &[], &[]) });
@@ -1285,30 +1323,33 @@ mod tests {
         assert_eq!(logged(&mut ledger, &[(3, 1, false, BOMB_1)]), vec![]);
     }
 
-    /// A rod prediction is settled when its shot ends without a fire, else when the book's fire stops burning: not when
-    /// the shot's slot empties under it.
+    /// A rod prediction is settled once its shot's end is logged and the book's fire, if lit, is out (the slot no
+    /// longer stands there, or its frames are over): not on the Magic slot's state.
     #[test]
     fn a_rod_prediction_is_settled_when_its_fire_is_out() {
         let map = std::sync::Arc::new(crate::game_map::GameMap::builtin());
-        let view = |fire: (u8, u8, u8)| {
+        let view = |fire: (u8, u8, u8), frame: u64| {
             let mut ram = [0u8; tables::RAM_SIZE];
             ram[..0x800].copy_from_slice(&wand_ram((0, 92, 98), [(0, 0, 0), fire]));
-            GameView::new(&ram, 0, false, map.clone())
+            GameView::new(&ram, frame, false, map.clone())
         };
-        let fire = BookFire { bit: weapon_bit(BOMB_2), x: 92, y: 98 };
+        let fire = BookFire { bit: weapon_bit(BOMB_2), x: 92, y: 98, frame: 4 };
         let mut ledger = FutureCreditLedger::default();
         ledger.add_prediction(rod(&[(3, 1)]));
-        let log = FrameLog { book: vec![(4, fire)], ..FrameLog::default() };
+        // The shot flies: Magic's end is no settlement.
+        assert!(ledger.settle(|_| true, &view((0, 0, 0), 2)).is_empty());
+        let log = FrameLog { magic_ends: vec![MagicEnd { frame: 4, fire: Some(fire) }], ..FrameLog::default() };
         ledger.discount(8, &log, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
-        // The shot ended (Magic ended) but the fire burns: pending.
-        assert!(ledger.settle(|_| true, &view((0x22, 92, 98))).is_empty());
-        // Burnt out, or a candle fire moving in its slot: settled, the fire's hit unlanded.
-        let settled = ledger.settle(|_| false, &view((0x21, 92, 98)));
+        // Ended, the fire burns: pending.
+        assert!(ledger.settle(|_| true, &view((0x22, 92, 98), 50)).is_empty());
+        // A fire standing there past the book fire's frames is another one: settled, the fire's hit unlanded.
+        let settled = ledger.settle(|_| false, &view((0x22, 92, 98), 4 + 0x4F));
         assert_eq!((settled.len(), settled[0].unlanded.clone()), (1, vec![3]));
-        // No fire: settled with the shot.
+        // Ended without a fire: settled at once.
         let mut ledger = FutureCreditLedger::default();
         ledger.add_prediction(rod(&[(3, 1)]));
-        assert!(ledger.settle(|_| false, &view((0, 0, 0))).is_empty());
-        assert_eq!(ledger.settle(|w| w == AnimationKind::Magic, &view((0, 0, 0))).len(), 1);
+        let log = FrameLog { magic_ends: vec![MagicEnd { frame: 4, fire: None }], ..FrameLog::default() };
+        ledger.discount(8, &log, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+        assert_eq!(ledger.settle(|_| false, &view((0, 0, 0), 5)).len(), 1);
     }
 }

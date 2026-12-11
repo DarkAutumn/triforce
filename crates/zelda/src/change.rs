@@ -330,7 +330,7 @@ impl Change {
             let landed = FrameLog {
                 hits: log.hits.iter().filter(|h| h.weapons != 0).copied().collect(),
                 ended: log.ended,
-                book: log.book.clone(),
+                magic_ends: log.magic_ends.clone(),
             };
             // The bombs whose blast hurt a monster before the exit (2.0.5.1's bomb record, `crate::bomb_check`; the
             // critic's wasted bomb ignores a step that changes room).
@@ -579,9 +579,13 @@ impl Change {
         if start.enemies.iter().all(|e| e.is_dying()) && (!fetches || start.items.is_empty()) {
             return;
         }
+        // A real magic shot (`crate::wand`): the fire slots are left as they are, so the book's fire takes the slot the
+        // game gives it, or none with both busy (asm:SwordShot_HandleBlocked); its own drops are the shot's and that
+        // fire's (`MagicEnd::owns`), and it is followed until its fire is out.
+        let rod = weapon == AnimationKind::Magic && start.peek(crate::wand::ADDR_SHOT) == crate::wand::SHOT_STATE;
         let saved = m.nes.snapshot();
         let rendered = m.nes.rendered();
-        for var in disabled_slots(weapon) {
+        for var in disabled_slots(weapon).into_iter().filter(|&v| !(rod && fire_slot(v))) {
             m.nes.poke(var.addr(), 0);
         }
         let map = start.game_map().clone();
@@ -590,10 +594,12 @@ impl Change {
         let mut log = FrameLog::default();
         let mut before = HitFrame::read(m.nes.ram());
         for _ in 0..LOOK_AHEAD_MAX_FRAMES {
-            if curr.game_over()
-                || start.location() != curr.location()
-                || curr.animation_state(weapon) == AnimationState::Inactive
-            {
+            let ended = if rod {
+                log.magic_ends.first().is_some_and(|e| e.fire.is_none_or(|f| !f.burns(&curr)))
+            } else {
+                curr.animation_state(weapon) == AnimationState::Inactive
+            };
+            if curr.game_over() || start.location() != curr.location() || ended {
                 break;
             }
             m.nes.poke(Var::HeartsAndContainers.addr(), 0xFF);
@@ -609,17 +615,19 @@ impl Change {
                 map.clone(),
             ));
         }
-        let mut prediction = Prediction {
-            weapon: Some(weapon),
-            rod: weapon == AnimationKind::Magic && start.peek(crate::wand::ADDR_SHOT) == crate::wand::SHOT_STATE,
-            ..Default::default()
-        };
+        let mut prediction = Prediction { weapon: Some(weapon), rod, ..Default::default() };
         if matches!(weapon, AnimationKind::Bomb1 | AnimationKind::Bomb2) {
             let slot = u16::from(weapon_slot(weapon));
             let at = crate::enums::Position::new(i32::from(start.peek(0x70 + slot)), i32::from(start.peek(0x84 + slot)));
             prediction.wall = crate::bombs::wall_in_reach(start, at);
         }
-        let own = weapon_bits(weapon);
+        let own = |h: &crate::ledger::FrameHit| {
+            if rod {
+                crate::ledger::MagicEnd::owns(log.magic_ends.first(), h.weapons, h.frame)
+            } else {
+                h.weapons & weapon_bits(weapon) != 0
+            }
+        };
         let (mut hits, mut stuns, mut kills, mut items) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let kind = |slot: u8| start.enemy_by_index(slot).map(|e| (e.id, e.health));
         // The monsters `observe_damage` follows (not a hazard such as Gleeok's neck base, nor a shot). A slot that split
@@ -627,7 +635,7 @@ impl Change {
         // hits there after the split are no hits on the monster `start` had (FableFix81 P3).
         let split_at: Vec<(u8, u64)> = log.hits.iter().filter(|h| h.split).map(|h| (h.slot, h.frame)).collect();
         let reborn = |h: &crate::ledger::FrameHit| split_at.iter().any(|&(slot, at)| slot == h.slot && h.frame > at);
-        for h in log.hits.iter().filter(|h| h.weapons & own != 0 && kind(h.slot).is_some() && !reborn(h)) {
+        for h in log.hits.iter().filter(|h| own(h) && kind(h.slot).is_some() && !reborn(h)) {
             let zeroed = kind(h.slot).is_some_and(|(id, hp)| hp == 0 && ledger.is_zeroed(h.slot, id));
             if !(h.killed && zeroed) {
                 add_hit(&mut hits, h.slot, h.damage);
@@ -810,6 +818,11 @@ fn blast_victims<N: Nes>(m: &mut Machine<N>, weapon: AnimationKind) -> Vec<u8> {
         .filter(|h| h.weapons & own != 0 && (h.damage > 0 || h.killed) && !reborn(h))
         .map(|h| h.slot)
         .collect()
+}
+
+/// A bomb or fire slot (`$10`, `$11`): where the book lights its fire.
+fn fire_slot(var: Var) -> bool {
+    matches!(var, Var::BombOrFlameAnimation | Var::BombOrFlameAnimation2)
 }
 
 /// The look-ahead zeroes every weapon slot but the one it follows.
