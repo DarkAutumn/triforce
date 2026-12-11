@@ -1233,6 +1233,18 @@ paired on fresh seeds and 9x16's hits a visit.
 - **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
   river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
   ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
+- **A teacher can learn to walk back out of a hard room from its first iterations** (the lead, Dec 11; Stage1Run3's
+  study of `gen4-wizzrobe/s2`, `~/git/triforce-gen48/target/s1run/wizzrobe-s2-quit/`). s2 never won 9x10 S: 0.00-0.02
+  success in training from it1 to the end, and on 300 real arrivals 0-6 won and 282-296 wrong exits at every
+  checkpoint from it684 to the final, every one back out the door it came in (to 9x20) in a median 7 steps, at any
+  hearts (7/8 at 3 or fewer, 138/144 above 10). s1, on the same recipe, learned the room (0.84 success at the end,
+  1 wrong exit in 300). Why a seed can lock in [inference]: early in training a fight in 9x10 ends in death after
+  several priced hits, while walking out costs the terminal and the capped quit charge only, so leaving is the cheaper
+  return until the skill exists (the known gap, "a slow death still costs more than quitting at the same hearts").
+  Ideas: a room's wrong exit back through its entry door charged at least what the average failed fight costs there;
+  `lab.health` flagging a member room that stays near 0 success with wrong exits dominant after a few hundred
+  iterations (s2 was readable as lost by it684, 1,150 iterations before its end), so the seed is stopped or the room
+  given more of the curriculum. 2.0.4.0 shipped s1's line (c1), so nothing was lost but the seed's compute.
 - **7x0d Wallmasters: fire toward every side they can come from, for the next retrain** (the owner, Dec 8, watching
   2.0.3.0's slow 7x0d visits: "link always shoots fire south, even when he's been knocked into a position that means
   the wallmasters are coming from the east instead of the south. The general idea is nice, but this room needs to also
