@@ -577,9 +577,12 @@ pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, r
 
 /// `reward.heart_value`'s in-room terms, one `reward-heart-value` / `penalty-heart-value` of their sum:
 /// `potential` × (V(step, hearts after) − V(step, hearts before)) for any change of hearts but a refill by the
-/// triforce or a heart container, at most `cap` in size on the step Link dies where one is set, and `low_health` ×
+/// triforce or a heart container, at most `cap` in size on the step Link dies where one is set, at least
+/// `min_per_heart` × the hearts lost on a hit Link lives through where one is set, and `low_health` ×
 /// (1 − hearts after / max) × the step's `penalty-lost-health`.  The cap is on the killing hit alone: no heal can
-/// follow it, while a capped hit Link lives through would let the heals back pay more than the hit cost.
+/// follow it, while a capped hit Link lives through would let the heals back pay more than the hit cost.  The floor
+/// only ever adds to a hit's price and never to a heal's pay (the heals back pay the potential alone), so a hit and
+/// the heals that undo it net the floor's shortfall, at most 0: no loop pays.
 fn add_heart_value(config: &SpecialistConfig, c: &Critique, heart: &HeartContext, rewards: &mut StepRewards) {
     let hv = &config.reward.heart_value;
     let change = c.change;
@@ -592,7 +595,14 @@ fn add_heart_value(config: &SpecialistConfig, c: &Critique, heart: &HeartContext
         && let Some(delta) = heart.change(prev.health(), curr.health())
     {
         let term = hv.potential * delta;
-        value += if hv.cap > 0.0 && curr.health() <= 0.0 { term.max(-hv.cap) } else { term };
+        value += if hv.cap > 0.0 && curr.health() <= 0.0 {
+            term.max(-hv.cap)
+        } else if hv.min_per_heart > 0.0 && change.health_lost > 0.0 && curr.health() > 0.0 {
+            // The same max hearts before and after: `health_lost` is the step's whole fall, prev − curr.
+            term.min(-hv.min_per_heart * change.health_lost)
+        } else {
+            term
+        };
     }
     if hv.low_health > 0.0
         && let Some(hit) = rewards.get("penalty-lost-health")

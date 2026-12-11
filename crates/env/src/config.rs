@@ -512,6 +512,15 @@ pub struct HeartValueConfig {
     /// a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cap: f64,
+    /// A hit Link lives through costs at least `min_per_heart` per heart lost in the `potential` term (TrapPrice,
+    /// Dec 11: the refit table made a hit at high hearts nearly free, 57 × ΔV from 0 to 0.1 a heart at the top of
+    /// 9:0x30 and 9:0x04, and the 2.0.4 Wizzrobe teacher took 4-7 times 2.0.3.0's blade-trap hits there): where the
+    /// potential charges a hit's hearts less, the step pays the shortfall on top, never paid back, so a hit and the
+    /// heals back net at most 0 (`crate::rewards::add_heart_value`). The killing blow (`cap`) and
+    /// `penalty-heart-value-quit` are untouched. Needs `potential`; 0 = off (and not written, so a config without one
+    /// serializes as before).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_per_heart: f64,
 }
 
 impl HeartValueConfig {
@@ -1822,8 +1831,11 @@ impl SpecialistConfig {
             return Err(fail("reward.exit_health_weight", "must be in [0, 1]".into()));
         }
         let hv = &self.reward.heart_value;
-        if !(hv.potential >= 0.0 && hv.low_health >= 0.0 && hv.cap >= 0.0) {
-            return Err(fail("reward.heart_value", "potential, low_health and cap must be >= 0".into()));
+        if !(hv.potential >= 0.0 && hv.low_health >= 0.0 && hv.cap >= 0.0 && hv.min_per_heart >= 0.0) {
+            return Err(fail("reward.heart_value", "potential, low_health, cap and min_per_heart must be >= 0".into()));
+        }
+        if hv.min_per_heart > 0.0 && hv.potential <= 0.0 {
+            return Err(fail("reward.heart_value", "min_per_heart floors the potential term: set potential".into()));
         }
         self.ram_randomization
             .validate()
