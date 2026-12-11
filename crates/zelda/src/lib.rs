@@ -43,6 +43,7 @@ pub mod room_entry;
 pub mod room_state;
 pub mod screen;
 pub mod session;
+pub mod shield;
 pub mod shooter;
 pub mod split;
 #[cfg(feature = "zcore")]
