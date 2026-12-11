@@ -9,20 +9,15 @@ mod common;
 use common::{load_named_state, open_core};
 use zcore::ZCore;
 use zelda::Nes;
+use zelda::potion::ram::{HEART_PARTIAL, HEART_VALUES, INV_LETTER, INV_POTION, IS_SWORD_BLOCKED, PAUSE_STATE, SELECTED_ITEM};
 use zelda::potion::{self, Refill};
 use zelda::shops::{self, Cave, CaveState, Deal, Inventory, Refusal, bomb_offer, drive, item, mode, money_game, ram, slot, state};
 
 const UP: u8 = 0x10;
 /// Under 0x77's cave mouth in the start state: Up from here goes in (`triforce/probe.py` CAVE_MOUTH).
 const MOUTH: (u8, u8) = (0x40, 0x5D);
-const PAUSE_STATE: u16 = 0xE0;
-const SELECTED_ITEM: u16 = 0x656;
-const INV_POTION: u16 = 0x65E;
-const INV_LETTER: u16 = 0x666;
+/// `InvItems + 0`: the sword.
 const INV_SWORD: u16 = 0x657;
-const HEART_VALUES: u16 = 0x66F;
-const HEART_PARTIAL: u16 = 0x670;
-const IS_SWORD_BLOCKED: u16 = 0x52E;
 /// `LevelBlockAttrsA`: a dungeon room's N door type in bits 7-5.
 const ATTRS_A: u16 = 0x687E;
 const OBJ_HP: u16 = 0x485;
@@ -90,10 +85,12 @@ fn with(mut setup: Vec<(u16, u8)>, more: &[(u16, u8)]) -> Vec<(u16, u8)> {
     setup
 }
 
-/// Steps `frames` frames with nothing held, checking the rupee count against `RupeeCount::step` on every frame the
-/// count runs: a frame with a PPU transfer queued (TileBufSelector, or a record in DynTileBuf) keeps it unchanged.
-fn step_counting(nes: &mut ZCore, frames: u32) {
+/// Steps `frames` frames with nothing held, checking the rupee count against `RupeeCount::step` on every frame: the
+/// game's counts must be the model's step, or unchanged on a frame the game skips the count (a PPU transfer queued
+/// when asm:Inv_ChangeRupees runs, which is not readable before the frame). Returns the frames skipped so.
+fn step_counting(nes: &mut ZCore, frames: u32) -> u32 {
     let mut count = inventory(nes).rupee_count();
+    let mut skipped = 0;
     for frame in 0..frames {
         nes.run_frame(0, false);
         let was = count;
@@ -102,8 +99,10 @@ fn step_counting(nes: &mut ZCore, frames: u32) {
         if now != count {
             assert_eq!(now, was, "frame {frame}: rupees {now:?}, predicted {count:?} or a skipped frame's {was:?}");
             count = was;
+            skipped += 1;
         }
     }
+    skipped
 }
 
 /// Every cave's person, flags, wares and prices in the game are the catalog's, and the catalog's ware and price
@@ -212,6 +211,28 @@ fn stand_refused(nes: &mut ZCore, ware: usize, frames: u32) {
     assert_eq!(inventory(nes), before, "nothing paid or given");
 }
 
+/// A revisit: every purchase sets the overworld room's item-taken flag (`take_and_check` asserts it), and the next
+/// visit reads only that flag. With it set a shop sells again, and a once-only person (the swords, take-any, the
+/// door repair, the letter, the secret rupees: asm:Cave_Init) is gone with Link released on the frame it is set up.
+#[test]
+fn a_revisit_reads_the_rooms_flag() {
+    let taken = |c: &Cave| (ram::WORLD_FLAGS_OW + u16::from(c.room), ram::ITEM_TAKEN);
+    let shop = cave(0x1D);
+    if take_and_check(shop, 2, &with(purse(80), &[taken(shop)])).is_none() {
+        return;
+    }
+    let medicine = cave(0x1A);
+    take_and_check(medicine, 0, &with(purse(40), &[taken(medicine), (INV_LETTER, 2)])).unwrap();
+    for index in [0x10, 0x11, 0x12, 0x13, 0x17, 0x18, 0x21, 0x22, 0x23] {
+        let c = cave(index);
+        let mut nes = enter_cave_after(c.room, &with(purse(50), &[taken(c), (HEART_VALUES, 0xF0)]), 0).unwrap();
+        drive::until_free(&mut nes, 900).unwrap_or_else(|| panic!("cave ${index:02X}: Link released"));
+        assert_eq!(peek(&nes, ram::OBJ_TYPE + 1), 0, "cave ${index:02X}: the person is gone");
+        drive::idle(&mut nes, 60);
+        assert_eq!(inventory(&nes).rupees(), 50, "cave ${index:02X}: nothing charged or given");
+    }
+}
+
 /// One rupee short, or a debit still counting off: standing on the ware does nothing.
 #[test]
 fn a_purchase_is_refused_short_or_while_a_debit_counts() {
@@ -302,20 +323,53 @@ fn hints_gifts_and_the_door_repair() {
         assert_eq!(after.rupees(), shops::credit(rupees, gift.prices[1]));
     }
 
-    let Some(mut nes) = enter_cave_after(cave(0x17).room, &purse(10), 0) else { return };
-    drive::until_free(&mut nes, 900).unwrap();
+    // The second hint cave: one rupee short refused; then paid once, Link left standing on the ware through the
+    // answer.
+    let other = cave(0x1C);
+    let Some(mut nes) = in_cave(other, &purse(29)) else { return };
+    assert_eq!(shops::deal(&cave_state(&nes), 1, &inventory(&nes)), Err(Refusal::Poor { price: 30, rupees: 29 }));
+    stand_refused(&mut nes, 1, 60);
+    let mut nes = in_cave(other, &purse(100)).unwrap();
+    let before = inventory(&nes);
+    let deal = shops::deal(&cave_state(&nes), 1, &before).unwrap();
+    assert_eq!(deal, Deal::Hint { price: 30 });
+    drive::walk_onto_ware(&mut nes, 1, 300).unwrap();
+    step_counting(&mut nes, 200);
+    assert!(shops::on_ware(peek(&nes, ram::OBJ_X), peek(&nes, ram::OBJ_Y), 1), "still on the ware");
     drive::until_settled(&mut nes, 200).unwrap();
-    assert_eq!(inventory(&nes).rupees(), shops::debit(10, shops::DOOR_REPAIR_CHARGE));
+    assert_eq!(inventory(&nes), before.after(deal, 0), "charged once");
+
+    // The door repair: 20 posted on the frame his text ends (state 8), the room's flag set; floored at 0 with 10.
+    let door = cave(0x17);
+    for rupees in [50, 10] {
+        let Some(mut nes) = enter_cave_after(door.room, &purse(rupees), 0) else { return };
+        for _ in 0..900 {
+            if peek(&nes, ram::OBJ_TYPE + 1) == door.person() && peek(&nes, ram::OBJ_STATE + 1) == state::STAY {
+                break;
+            }
+            nes.run_frame(0, false);
+        }
+        assert_eq!(peek(&nes, ram::OBJ_STATE + 1), state::STAY, "the text ended");
+        let held = i16::from(peek(&nes, ram::INV_RUPEES)) - i16::from(peek(&nes, ram::INV_RUPEES_TO_SUBTRACT));
+        assert_eq!(held, i16::from(rupees) - i16::from(shops::DOOR_REPAIR_CHARGE), "20 posted on that frame");
+        assert_ne!(peek(&nes, ram::WORLD_FLAGS_OW + u16::from(door.room)) & ram::ITEM_TAKEN, 0, "gone next visit");
+        drive::until_settled(&mut nes, 200).unwrap();
+        assert_eq!(inventory(&nes).rupees(), shops::debit(rupees, shops::DOOR_REPAIR_CHARGE));
+    }
 }
 
 /// The money game: the amounts drawn on the person's set-up frame are `money_game::amounts` of that frame's
-/// `Random+1` and `Random+2`, for 24 entry delays (each a different register); a pick reveals them and settles as
-/// `money_game::settle` (the loss floored at 0 at 10 rupees); below 10 rupees a pick waits and posts nothing.
+/// `Random+1` and `Random+2`, over entry delays until all six orders and both of each `Random+2` bit were drawn
+/// (each delay a different register); a pick reveals them and settles as `money_game::settle` (the loss floored at 0
+/// at 10 rupees); below 10 rupees a pick waits and posts nothing.
 #[test]
 fn the_money_game_draws_and_pays_as_predicted() {
+    use std::collections::BTreeSet;
     let game = cave(0x16);
-    let mut orders = std::collections::BTreeSet::new();
-    for delay in 0..24u32 {
+    let (mut orders, mut bits) = (BTreeSet::new(), BTreeSet::new());
+    let mut delay = 0u32;
+    while orders.len() < 6 || bits.len() < 4 || delay < 24 {
+        assert!(delay < 400, "all orders drawn within 400 delays: {orders:?}, bits {bits:?}");
         let rupees = if delay % 4 == 3 { 10 } else { 100 };
         let Some(mut nes) = enter_cave_after(game.room, &purse(rupees), delay) else { return };
         let mut drawn = None;
@@ -331,6 +385,8 @@ fn the_money_game_draws_and_pays_as_predicted() {
         let ram_amounts = [0, 1, 2].map(|i| peek(&nes, ram::MONEY_GAME_AMOUNTS + i));
         assert_eq!(ram_amounts, amounts, "delay {delay}: Random+1 ${r1:02X}, Random+2 ${r2:02X}");
         orders.insert(money_game::order(r1));
+        bits.insert((0, r2 & 1));
+        bits.insert((1, r2 & 2));
         drive::until_free(&mut nes, 900).unwrap();
         let pick = (delay % 3) as usize;
         assert_eq!(shops::deal(&cave_state(&nes), pick, &inventory(&nes)), Ok(Deal::MoneyGame));
@@ -342,8 +398,8 @@ fn the_money_game_draws_and_pays_as_predicted() {
         step_counting(&mut nes, 40);
         drive::until_settled(&mut nes, 300).unwrap();
         assert_eq!(inventory(&nes).rupees(), money_game::settle(rupees, amounts[pick]), "delay {delay}, pick {pick}");
+        delay += 1;
     }
-    assert!(orders.len() >= 3, "several orders drawn: {orders:?}");
 
     let Some(mut nes) = enter_cave_after(game.room, &purse(9), 0) else { return };
     drive::until_free(&mut nes, 900).unwrap();
@@ -363,7 +419,7 @@ fn the_purse_is_capped_at_255_and_floored_at_0() {
         let setup = [(ram::INV_RUPEES, rupees), (ram::INV_RUPEES_TO_ADD, to_add), (ram::INV_RUPEES_TO_SUBTRACT, to_subtract)];
         let Some(mut nes) = start(&setup) else { return };
         let predicted = inventory(&nes).rupee_count().settle();
-        step_counting(&mut nes, 600);
+        assert_eq!(step_counting(&mut nes, 600), 0, "in play the count runs every frame");
         assert_eq!(inventory(&nes).rupee_count(), predicted, "{rupees} +{to_add} -{to_subtract}");
     }
 }
@@ -522,9 +578,10 @@ fn enter_room_from_south(level_state: &str, target: u8, setup: &[(u16, u8)]) -> 
     Some(nes)
 }
 
-/// The bomb capacity offer in both first-quest rooms: at (`$78`, Y within 5 of `$98`) with 100 rupees or more the
-/// capacity grows by 4, the bombs refill to it, 100 is debited and the room's flag set; with 99 nothing happens; a
-/// pending debit is not tested (100 held, 50 pending: sold, the purse floored at 0).
+/// The bomb capacity offer in both first-quest rooms: walked up `X = $78`, Link reaches Y `$9D` (5 from `$98`) and on
+/// that frame, with 100 rupees or more, the capacity grows by 4, the bombs refill to it and the room's flag is set,
+/// 100 debited; with 99 nothing happens; a pending debit is not tested (200 held, 150 still pending: sold, the purse
+/// floored at 0, so the capacity cost 50). The purse is written one row below the offer's reach.
 #[test]
 fn the_bomb_capacity_offer() {
     for (state_name, level, room, flags) in [
@@ -532,25 +589,35 @@ fn the_bomb_capacity_offer() {
         ("d3first_7_79s_0", 7, 0x48, ram::WORLD_FLAGS_7_9),
     ] {
         assert!(bomb_offer::ROOMS_Q1.contains(&(level, room)));
-        for (rupees, pending, max) in [(150, 0, 8), (100, 50, 12), (99, 0, 8)] {
-            let setup = [
-                (ram::INV_RUPEES, rupees),
-                (ram::INV_RUPEES_TO_ADD, 0),
-                (ram::INV_RUPEES_TO_SUBTRACT, pending),
-                (ram::INV_MAX_BOMBS, max),
-                (ram::INV_ITEMS + u16::from(slot::BOMBS), 3),
-            ];
+        for (rupees, pending, max) in [(150, 0, 8), (200, 150, 12), (99, 0, 8)] {
+            let setup = [(ram::INV_MAX_BOMBS, max), (ram::INV_ITEMS + u16::from(slot::BOMBS), 3)];
             let Some(mut nes) = enter_room_from_south(state_name, room, &setup) else { return };
             assert_eq!(peek(&nes, ram::OBJ_TYPE + 1), shops::person::BOMB_SELLER, "{state_name}: the seller");
             assert_eq!(peek(&nes, ram::OBJ_STATE + 1), bomb_offer::SELLING);
-            let before = inventory(&nes);
+            drive::walk_to(&mut nes, bomb_offer::X, 0xA5, 1, 300).expect("below the offer");
+            for (addr, value) in [(ram::INV_RUPEES, rupees), (ram::INV_RUPEES_TO_ADD, 0), (ram::INV_RUPEES_TO_SUBTRACT, pending)] {
+                nes.poke(addr, value);
+            }
+            let taken = |nes: &ZCore| peek(nes, flags + u16::from(room)) & ram::ITEM_TAKEN != 0;
+            let mut before = inventory(&nes);
+            for _ in 0..40 {
+                if bomb_offer::on_spot(peek(&nes, ram::OBJ_X), peek(&nes, ram::OBJ_Y)) {
+                    break;
+                }
+                assert!(!taken(&nes), "nothing sold out of reach");
+                before = inventory(&nes);
+                nes.run_frame(UP, false);
+            }
+            assert_eq!(peek(&nes, ram::OBJ_Y), 0x9D, "the first frame in reach: 5 pixels from $98");
             let sells = bomb_offer::sells(&before);
-            drive::walk_to(&mut nes, bomb_offer::X, bomb_offer::Y, bomb_offer::REACH_Y, 300).expect("to the offer");
-            assert!(bomb_offer::on_spot(peek(&nes, ram::OBJ_X), peek(&nes, ram::OBJ_Y)));
+            assert_eq!(sells, rupees >= bomb_offer::PRICE);
+            if pending != 0 {
+                assert_ne!(before.rupees_to_subtract(), 0, "a debit still counting at the offer");
+            }
+            assert_eq!(taken(&nes), sells, "{state_name} with {rupees}: sold on the frame he got there");
             drive::idle(&mut nes, 30);
-            let taken = peek(&nes, flags + u16::from(room)) & ram::ITEM_TAKEN != 0;
-            assert_eq!(taken, sells, "{state_name} with {rupees}: sold");
-            drive::until_settled(&mut nes, 400).unwrap();
+            assert_eq!(taken(&nes), sells);
+            drive::until_settled(&mut nes, 600).unwrap();
             let expected = if sells { bomb_offer::after(before) } else { before.settled() };
             assert_eq!(inventory(&nes), expected, "{state_name} with {rupees} (-{pending}), capacity {max}");
         }

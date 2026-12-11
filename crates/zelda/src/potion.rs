@@ -140,6 +140,9 @@ pub mod drive {
     /// B. Returns the frames played to the press (the refill has started), or None if no dose was drunk.
     pub fn drink<N: Nes>(nes: &mut N) -> Option<u32> {
         let doses = nes.peek(ram::INV_POTION);
+        if doses == 0 {
+            return None;
+        }
         let mut frames = 0;
         if nes.peek(ram::SELECTED_ITEM) != POTION_SLOT {
             frames += crate::submenu::select(nes, POTION_SLOT);
@@ -152,9 +155,9 @@ pub mod drive {
     }
 
     /// Shows the letter in a medicine shop: puts it on B on the item screen, then B. Returns the frames played, or
-    /// None if the letter was not shown.
+    /// None if the letter was not shown now (not held, already shown, or hidden under a potion).
     pub fn show_letter<N: Nes>(nes: &mut N) -> Option<u32> {
-        if !letter_selectable(nes.ram()) {
+        if nes.peek(ram::INV_LETTER) != 1 || !letter_selectable(nes.ram()) {
             return None;
         }
         let mut frames = 0;

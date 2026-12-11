@@ -477,19 +477,20 @@ impl Inventory {
     /// the slot to 1 (the map, the compass and the Triforce piece a bit per level, nothing in the overworld), class
     /// 1 adds (rupees to `InvRupeesToAdd`; hearts and the fairy fill whole hearts up to the containers; a heart
     /// container adds one container and one full heart, none past 16; bombs capped at `InvMaxBombs`, the potion
-    /// at 2, others at `$FF`), class 2 keeps the higher grade. The Triforce of Power (a fanfare and a mode change,
-    /// asm:Item_Take_GoPowerTriforce) is not modelled: it panics.
+    /// at 2, others at `$FF`), class 2 keeps the higher grade. The Triforce of Power in a level (a fanfare and a
+    /// mode change, asm:Item_Take_GoPowerTriforce) is not modelled: it panics.
     pub fn take(&mut self, id: u8, level: u8) {
         let slot = item_slot(id);
         let descriptor = ITEM_DESCRIPTOR[usize::from(id)];
         let value = descriptor & 0x0F;
         match descriptor & 0xF0 {
             0x00 => match slot {
-                slot::TRIFORCE_OF_POWER => panic!("the Triforce of Power's fanfare is not modelled"),
-                slot::MAP | slot::COMPASS | slot::TRIFORCE => {
+                slot::MAP | slot::COMPASS | slot::TRIFORCE | slot::TRIFORCE_OF_POWER => {
+                    // asm:Item_TakeClass0PerLevel: nothing in the overworld.
                     if level == 0 {
                         return;
                     }
+                    assert!(slot != slot::TRIFORCE_OF_POWER, "the Triforce of Power's fanfare is not modelled");
                     let index = level - 1;
                     let slot = if index >= 8 { slot + 2 } else { slot };
                     self.set(slot, self.get(slot) | 1 << (index & 7));
@@ -642,10 +643,10 @@ pub mod bomb_offer {
     pub const ROOMS_Q1: [(u8, u8); 2] = [(5, 0x17), (7, 0x48)];
     pub const PRICE: u8 = 100;
     pub const BOMBS: u8 = 4;
-    /// Link must stand at exactly this X with his Y less than [`REACH_Y`] from [`Y`].
+    /// Link must stand at exactly this X with his Y less than [`REACH_Y`] from [`Y`] (|dy| <= 5, as the wares).
     pub const X: u8 = 0x78;
     pub const Y: u8 = 0x98;
-    pub const REACH_Y: u8 = 5;
+    pub const REACH_Y: u8 = 6;
     /// The person's state that sells (asm:Person_UpdateUnderworldComplex: 2).
     pub const SELLING: u8 = 2;
 
@@ -716,7 +717,7 @@ pub mod money_game {
 /// touch resets it too), with no cap; a drop-capable death whose sparkle ends while it reads exactly 16 drops a fairy
 /// (3 hearts, [`Inventory::take`] of [`item::FAIRY`]). The kills still to make from a count of `kills`: 1 at 15, 0 at
 /// 16 (the 16th was made: its death drops the fairy unless another kill lands before it ends), None past 16 (two
-/// kills counted together can skip 16; no fairy until Link is hurt).
+/// kills counted together can skip 16; the byte reads 16 again only 256 kills later, or after Link is hurt).
 pub fn kills_to_fairy(kills: u8) -> Option<u8> {
     16u8.checked_sub(kills)
 }
@@ -753,8 +754,9 @@ pub mod drive {
     }
 
     /// Walks Link to stand at X `x` with his Y less than `reach` from `y`: up or down his column first, then along
-    /// the row, every turn at a grid point. Stops (nothing held) on the first frame he stands there, or after
-    /// `limit` frames. Returns the frames walked, or None if he didn't get there.
+    /// the row (holding the axis button: the game itself defers a turn to the next grid point). Stops (nothing held)
+    /// on the first frame he stands there, or after `limit` frames. Returns the frames walked, or None if he didn't
+    /// get there: `x` must be on Link's 8-pixel grid, and with `reach` 1, `y` on a grid row (8k + 5).
     pub fn walk_to<N: Nes>(nes: &mut N, x: u8, y: u8, reach: u8, limit: u32) -> Option<u32> {
         let there = |nes: &N| nes.peek(ram::OBJ_X) == x && nes.peek(ram::OBJ_Y).abs_diff(y) < reach;
         for n in 0..limit {
@@ -999,7 +1001,8 @@ mod tests {
         let after = bomb_offer::after(inv);
         assert_eq!((after.max_bombs(), after.bombs(), after.rupees()), (12, 12, 20));
         assert!(!bomb_offer::sells(&inventory(&[(slot::RUPEES, 99)])));
-        assert!(bomb_offer::on_spot(0x78, 0x9C) && !bomb_offer::on_spot(0x78, 0x9D) && !bomb_offer::on_spot(0x70, 0x98));
+        assert!(bomb_offer::on_spot(0x78, 0x9D) && bomb_offer::on_spot(0x78, 0x93));
+        assert!(!bomb_offer::on_spot(0x78, 0x9E) && !bomb_offer::on_spot(0x78, 0x92) && !bomb_offer::on_spot(0x70, 0x98));
     }
 
     #[test]
