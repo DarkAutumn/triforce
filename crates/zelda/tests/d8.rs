@@ -264,7 +264,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next, f.candle && self.gc.candle_cheat(&state));
         self.s.set_on_demand(on_demand);
         let arrows = f.arrows
             && self.gc.step_arrows(&state)
@@ -1089,6 +1089,6 @@ fn no_arrows_and_no_rupees_among_the_pols_voices() {
         look(&mut w, true);
         assert!(arrows(&w).is_empty(), "{rupees} rupees: {}", w.s.mask());
         assert_eq!(needs(w.s.game_map(), &w.gc, Some(here), w.s.state())[CheatItem::Rupees], 0, "{rupees} rupees");
-        assert!(!w.ledger.on_demand(w.s.game_map(), w.s.state(), false).arrow);
+        assert!(!w.ledger.on_demand(w.s.game_map(), w.s.state(), false, false).arrow);
     }
 }

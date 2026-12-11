@@ -1338,9 +1338,10 @@ Bombs ($658), keys ($66E) and rupees ($66D) stay natural (never refilled; `items
 action) except where the room Link is in needs some. **2.0.2.0: memory is edited only when it matters** (the owner,
 Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "What goes into 2.0.2.0"):
 
-- **On demand: bombs, and the arrows' rupees** (`CheatLedger::on_demand`, `cheats::OnDemand`). Where Link must use
-  the item to progress and holds none, the env tells the session (`Session::set_on_demand`, every step with the
-  other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
+- **On demand: bombs, the arrows' rupees, the blue candle's flame** (`CheatLedger::on_demand`, `cheats::OnDemand`).
+  Where Link must use the item to progress and holds none, the env tells the session (`Session::set_on_demand`,
+  every step with the other masks); the mask lifts the game's own refusal for lack of the item
+  (`actions::compute_action_mask_on_demand`;
   every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
   in just before the chosen action plays, if the mask allows that action (`Change::on_demand`; `previous` already
   holds it; a lenient caller's masked BOMB is played as the game would, with nothing written). A bomb comes selected
@@ -1372,6 +1373,29 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
     facings (N under Gohma, Ganon's brown phase) stand. 8:0x4c's Pols Voices get no arrow at all (its step's
     `arrows: false`, `GameCompletion::step_arrows`, mask reason `arrows-off`; its `requires_rupees: 9` and
     `rupee_reserve: 8` gone: the owner, "Arrows aren't needed in that room").
+  - CANDLE with the blue candle's flame used (the cheated blue candle; the owner, Dec 11, for the 100% route: "If we
+    only have the blue candle and accidently waste its flame [...] let the blue candle go again, but it's now a
+    cheated +1 of blue candles"). **Off on every route**: a route turns it on with routes.yaml's top-level `cheats:
+    {ROUTE: {blue_candle: true}}` (`game_map::Cheats`, `GameCompletion::candle_cheat`); `d3first` doesn't need it
+    (the owner, Dec 11). The blue candle makes one fire a room visit: every fire sets `HasUsedCandle` ($513,
+    `Var::CandleUsed`), asm:Candle_Wield refuses the blue candle while it is set (the red one never), and every room
+    entry zeroes it (asm:Room_EnterCommon). A fire burns a tree only standing, on its last frame (timer 1), its middle
+    within $10 pixels of the tree's on both axes: about 94 frames after the press (asm:Tree_Update, asm:Fire_Update).
+    The rule: Link holds the blue candle (`InvCandle` 1), its flame of the visit is used (`GameView::blue_flame_used`),
+    and a fire made here would burn the tree the objective heads for (`GameCompletion::candle_facings` not 0: the
+    route's `Secret::Burn` tree not yet burned, the objective its stairs, no fire of Link's burning, Link in one of its
+    windows), for a family that plays the candle. CANDLE is then offered toward the tree only (the route's CANDLE
+    facings, the same aim test as the CANDLE mask's), never as a weapon and never in a dungeon. The "unit" is the
+    flame: `cheats::CheatItem::Candles`, whose count is the flame still to make (`CheatItem::count`: 1 with a candle
+    held and the flag clear), written in as the flag cleared (`CheatItem::byte`) and spent by the fire, one cheated
+    candle. A flame given back whose press the game dropped is taken back at once (`CheatLedger::after_action`,
+    counted `returned`): the flag is the room's, so no flame is ever outstanding between actions and the state
+    contexts and checkpoints carry none. A route step's `grant:` never names candles. Tests:
+    `a_cheated_flame_is_one_cheated_candle`, `the_blue_candle_comes_on_demand_only_for_the_routes_burn`,
+    `the_cheats_switch_is_off_unless_a_route_names_it`, `crates/env/tests/candle_cheat.rs` (0x6d's tree on `d3first`
+    with the switch on for the test: a wasted flame then the cheated one, the stairs, one cheated candle; none off the
+    window, while the wasted fire burns, once burned, at 0x4d's shop tree, with the red candle or the switch off; a
+    dropped press; a room entry's natural flame; the switch inert while the flame is unused).
   - Backtest: `scripts/on_demand_backtest.py` walks saved replays and checks every decision with BOMB legal at 0
     bombs (ARROW at 0 rupees) against the rule, from the replays alone (to be run at the end of 2.0.2.0's training).
   Tests: the ledger's and the env's unit tests (`an_on_demand_bomb_is_one_cheated_use_and_never_returned`,
@@ -1434,14 +1458,15 @@ the granted units are used first, so a pickup over a cheated bomb still counts t
 (0x2c: Link leaves with exactly the 4 bombs he picked up, 1 cheated). Leaving the room takes back what the room still
 grants, never natural units nor a route's (above); elsewhere counts go up and down
 naturally. Visits count `keys_gained` on natural keys (`CheatLedger::natural`), so a cheated key is no gain.
-Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees): terminal `info['bombs'] = {used}` and
-`info['cheated'] = {bombs, keys, rupees}` → training `bombs/used` and `cheated/bombs`, `cheated/keys`,
-`cheated/rupees` per episode (progress events too); eval records `bombs`, `cheated` and per-visit `bombs_used`,
-`cheated_bombs`/`cheated_keys`/`cheated_rupees` → `mean_bombs_used`, `mean_cheated_<item>` (overall, per room and
-start state) and `visited_rooms` `bombs_used_per_visit`, `cheated_<item>_per_visit` (zelda-map's sidebar shows the
-non-zero ones); chain `RoomRecord.bombs_used`, `cheated_bombs/keys/rupees` and `runner.chain_summary`'s `cheated_<item>`
-totals and `runs_with_cheated_<item>`; room events carry the run's `cheated` dict, shown in the watch player's
-footer (`cheated: 2 bombs, 1 key`, when any): such a game wasn't beaten naturally.
+Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees, candles: the blue candle's flames, Dec 11): terminal
+`info['bombs'] = {used}` and `info['cheated'] = {bombs, keys, rupees, candles}` → training `bombs/used` and
+`cheated/<item>` per episode (progress events too); eval records `bombs`, `cheated` and per-visit `bombs_used`,
+`cheated_<item>` → `mean_bombs_used`, `mean_cheated_<item>` (overall, per room and start state) and `visited_rooms`
+`bombs_used_per_visit`, `cheated_<item>_per_visit` (zelda-map's sidebar shows the non-zero ones); chain
+`RoomRecord.bombs_used`, `cheated_bombs/keys/rupees/candles` and `runner.chain_summary`'s `cheated_<item>` totals and
+`runs_with_cheated_<item>`; `triforce stats` (`run_stats`) per visit; a replay's CHEATS records (item 3 `candles`) and
+VISIT records; room events carry the run's `cheated` dict, shown in the watch player's footer (`cheated: 2 bombs, 1
+key, 1 candle`, when any): such a game wasn't beaten naturally.
 
 Bomb use (`zelda::bombs::BombStats`, `_native.BOMB_STATS`, the owner Nov 11): `placed`, `hits` (credited to the placing
 step: every session looks ahead for bombs), `misses` (placed, no hit), `damage` (dealt by those hits, in wood-sword

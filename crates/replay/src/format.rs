@@ -72,8 +72,8 @@ pub(crate) const SOURCE_POWER_ON: u8 = 0;
 pub(crate) const SOURCE_FILE: u8 = 1;
 pub(crate) const SOURCE_EMBEDDED: u8 = 2;
 
-/// CHEATS `item` values, indexed by the byte.
-pub const CHEAT_ITEMS: [&str; 3] = ["bombs", "keys", "rupees"];
+/// CHEATS `item` values, indexed by the byte (`candles`: the cheated blue candle's flames, Dec 11).
+pub const CHEAT_ITEMS: [&str; 4] = ["bombs", "keys", "rupees", "candles"];
 /// The controller byte's bits (META `buttons`).
 pub const BUTTONS: [(&str, u8); 8] = [
     ("A", 1),

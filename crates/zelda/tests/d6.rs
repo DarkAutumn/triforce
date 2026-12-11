@@ -264,7 +264,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next, f.candle && self.gc.candle_cheat(&state));
         self.s.set_on_demand(on_demand);
         let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let off: Vec<ActionKind> = [

@@ -1002,6 +1002,13 @@ impl GameView {
         [0xBC, 0xBD].into_iter().any(|slot| self.peek(slot) & 0xF0 == 0x20)
     }
 
+    /// Link holds the blue candle (`InvCandle` 1) and its one fire of this room visit is made (`HasUsedCandle` $513,
+    /// set by every candle fire and zeroed on every room entry: asm:Candle_Wield, asm:Room_EnterCommon): the game
+    /// refuses the candle until the next room entry. Never with the red candle, which the flag does not limit.
+    pub fn blue_flame_used(&self) -> bool {
+        self.byte(Var::Candle) == 1 && self.byte(Var::CandleUsed) != 0
+    }
+
     /// Link stands at the mouth of his dungeon room's doorway in `direction`, on the grid point from which one more
     /// frame of that direction walks him into it ([`at_doorway_mouth`]).
     pub fn at_doorway_mouth(&self, direction: Direction) -> bool {
@@ -1688,9 +1695,15 @@ impl GameView {
     /// arrow ($BE) slots are free or hold a state with bit 7 (in $0F food, which a throw replaces; never in $12;
     /// asm:Boomerang_Wield, asm:Arrow_Wield), and Bomb_Wield finds a bomb slot ($BC/$BD). The food needs
     /// slot $0F empty (asm:Food_Wield: no boomerang out, no food down); the candle an empty $10 or $11 and, blue, no
-    /// fire yet in this room (asm:Candle_Wield, `HasUsedCandle` $513); the recorder no tune playing (`FluteTimer`
-    /// $3C; asm:Flute_Wield leaves Link's state at 0).
+    /// fire yet in this room (asm:Candle_Wield, [`GameView::blue_flame_used`]); the recorder no tune playing
+    /// (`FluteTimer` $3C; asm:Flute_Wield leaves Link's state at 0).
     pub fn weapon_ready(&self, kind: crate::enums::ActionKind) -> bool {
+        self.weapon_ready_with(kind, false)
+    }
+
+    /// [`GameView::weapon_ready`], the blue candle's used flame given back when `fresh_flame`: the cheated blue
+    /// candle (`crate::cheats::OnDemand::candle`) clears `HasUsedCandle` just before its CANDLE plays.
+    pub fn weapon_ready_with(&self, kind: crate::enums::ActionKind, fresh_flame: bool) -> bool {
         use crate::enums::ActionKind as K;
         if !matches!(self.link.status, 0 | 0x31) {
             return false;
@@ -1713,10 +1726,7 @@ impl GameView {
                 other == 0 || other >= 0x13
             }
             K::Food => self.peek(0xBB) == 0,
-            K::Candle => {
-                (self.peek(0xBC) == 0 || self.peek(0xBD) == 0)
-                    && (self.byte(Var::Candle) != 1 || self.peek(0x513) == 0)
-            }
+            K::Candle => (self.peek(0xBC) == 0 || self.peek(0xBD) == 0) && (fresh_flame || !self.blue_flame_used()),
             K::Recorder => self.peek(0x3C) == 0,
             K::Move | K::Wait | K::Clip => true,
         }

@@ -752,8 +752,9 @@ impl BombUse {
 /// `items.bomb_catch` monsters; Darknut40's switched-off proposal); `tenth-off` (the owner, Nov 28: BOMB on a kill
 /// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered). 2.0.2.0:
 /// `bomb-cap` (a room's bomb budget spent, `bomb_rules: {bomb_budgets}`), `arrows-off` (a step's `arrows: false`),
-/// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, the unit written in when it
-/// is chosen (`zelda::cheats`). 2.0.4.0: `efficacy` (BOMB or BOOMERANG where it would hurt nothing,
+/// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, CANDLE with the blue candle's
+/// flame of the room used (the cheated blue candle, a route's `cheats: {blue_candle: true}`), the unit written in
+/// when it is chosen (`zelda::cheats`). 2.0.4.0: `efficacy` (BOMB or BOOMERANG where it would hurt nothing,
 /// [`ItemsConfig::efficacy_rules`]).
 pub const MASK_REASONS: [&str; 16] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
@@ -781,6 +782,7 @@ pub fn route_mask_rules(
         (doorways != 0, ActionKind::Move, "doorways"),
         (on_demand.bomb, ActionKind::Bomb, "on-demand"),
         (on_demand.arrow, ActionKind::Arrow, "on-demand"),
+        (on_demand.candle, ActionKind::Candle, "on-demand"),
     ] {
         if on {
             rules.push((kind, why));
@@ -838,7 +840,8 @@ pub struct ItemsConfig {
     #[serde(skip, default = "yes")]
     pub weapon_left: bool,
     /// What is offered on demand in Link's room (`zelda::cheats::OnDemand`, [`ItemsConfig::in_room`]): ARROW past
-    /// the rupee reserve, BOMB kept to the wall in a room whose bomb opens something. Route data, never a family's.
+    /// the rupee reserve, BOMB kept to the wall in a room whose bomb opens something, CANDLE again at the route's
+    /// tree once the blue candle's flame is used. Route data, never a family's.
     #[serde(skip)]
     pub on_demand: zelda::cheats::OnDemand,
 }
@@ -884,8 +887,9 @@ impl ItemsConfig {
     /// kill's bomb); a room's bomb budget (2.0.2.0, `zelda::objectives::GameCompletion::bomb_budget`: its floor the
     /// reserve, the weapon bombs left, and the mode `free` unless the family's is `never`; a step's own `bombs:`
     /// wins over the budget's `free`); what the cheat ledger offers on demand (`wall_next`: the objective's target is
-    /// the wall the route leaves through, `crate::objective::wall_is_next`). Off the route (no `completion`): the
-    /// family's, reserve 0.
+    /// the wall the route leaves through, `crate::objective::wall_is_next`; the cheated blue candle where the route's
+    /// switch and its tree want it, `zelda::objectives::GameCompletion::candle_cheat`, for a family that plays the
+    /// candle). Off the route (no `completion`): the family's, reserve 0.
     pub fn for_room(
         &self,
         map: &zelda::GameMap,
@@ -900,7 +904,8 @@ impl ItemsConfig {
         let mode = gc.step_bombs(state).or_else(|| budget.filter(|_| self.bombs != BombUse::Never).map(|_| "free"));
         let items = self.on_step(mode, !gc.weapon_bombs_off(state), gc.tenth_bomb(state));
         let left = budget.is_none_or(|(b, spent)| spent < b.cap);
-        (items.in_room(left, cheats.on_demand(map, state, wall_next)), reserve)
+        let burn = self.candle && gc.candle_cheat(state);
+        (items.in_room(left, cheats.on_demand(map, state, wall_next, burn)), reserve)
     }
 
     /// The next kill is the 10th damage-free one (`$50` = 9: a bomb kill arms a forced drop) and its bomb is offered
@@ -3545,9 +3550,9 @@ mod tests {
         let gohma = view(6, 0x1c, 0, 1);
         let arrow_off = |items: &ItemsConfig| items.disabled_kinds(&map, &gohma, 0, 1).contains(&ActionKind::Arrow);
         assert!(arrow_off(&arrows), "the reserve of 1 masks ARROW");
-        assert!(!arrow_off(&arrows.clone().in_room(true, OnDemand { bomb: false, arrow: true })), "on demand");
+        assert!(!arrow_off(&arrows.clone().in_room(true, OnDemand { arrow: true, ..OnDemand::NONE })), "on demand");
         let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
-        let demand = free.clone().in_room(true, OnDemand { bomb: true, arrow: false });
+        let demand = free.clone().in_room(true, OnDemand { bomb: true, ..OnDemand::NONE });
         assert_eq!(demand.bomb_targets(&map, &view(3, 0x5b, 0, 0), None, 0, 0), Some(Vec::new()), "the wall only");
         let rules = |o: OnDemand| {
             let mut rules = Vec::new();
@@ -3555,8 +3560,8 @@ mod tests {
             rules
         };
         assert_eq!(
-            rules(OnDemand { bomb: true, arrow: true }),
-            [(ActionKind::Bomb, "on-demand"), (ActionKind::Arrow, "on-demand")]
+            rules(OnDemand { bomb: true, arrow: true, candle: true }),
+            [(ActionKind::Bomb, "on-demand"), (ActionKind::Arrow, "on-demand"), (ActionKind::Candle, "on-demand")]
         );
         assert!(rules(OnDemand::NONE).is_empty());
     }

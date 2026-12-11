@@ -112,7 +112,7 @@ def test_chain_task_policies_and_room_events(states_dir):
         plays = pool.poll_plays()
     assert events[0] == {'env': 0, 'type': 'room', 'specialist': 'ow-start', 'level': 0, 'room': 0x77,
                          'in_cave': False, 'rooms': 1, 'health': 3.0, 'max_health': 3, 'stalled': False,
-                         'cheated': {'bombs': 0, 'keys': 0, 'rupees': 0}}
+                         'cheated': {'bombs': 0, 'keys': 0, 'rupees': 0, 'candles': 0}}
     assert len(plays) == 1 and plays[0]['job'] == 3 and plays[0]['policy'].tolist() == [0] * 4
     with pytest.raises(native.ConfigError, match='Unknown route'):
         native.ChainTask([], 'no-such-route', seeds=[0])

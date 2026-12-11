@@ -282,7 +282,9 @@ fn finish_recording<N: Nes, St: StateStore<N::State>>(
     Ok(())
 }
 
-/// A recorded state's context from an env's `context()`: the route step and the granted items, by kind.
+/// A recorded state's context from an env's `context()`: the route step and the granted items, by kind. A blue
+/// candle's flame is never outstanding there (`zelda::cheats::CheatLedger::after_action` takes an unused one back at
+/// once), so the context holds the three counted items.
 fn context((step, grants): (Option<usize>, Grants)) -> Context {
     let bytes = |c: ItemCounts<u8>| [c.bombs, c.keys, c.rupees];
     Context {

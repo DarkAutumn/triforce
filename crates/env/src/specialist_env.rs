@@ -681,7 +681,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut snapshot = self.session.last_pre_entry()?.clone();
         for item in CheatItem::ALL {
             if let Some(n) = self.left_with[item] {
-                N::poke_state(&mut snapshot.machine, item.var().addr(), n);
+                N::poke_state(&mut snapshot.machine, item.var().addr(), item.byte(i32::from(n)));
             }
         }
         Some(snapshot)

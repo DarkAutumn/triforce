@@ -773,8 +773,9 @@ impl<N: Nes> Session<N> {
 
     /// Executes one option and returns what changed (a plain WAIT as the WAIT toward Link's facing,
     /// [`Action::resolved`], which the change reports). An action offered on demand ([`Session::set_on_demand`]) and
-    /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
-    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. An
+    /// allowed by the mask gets its unit written in first (one bomb, one rupee, the blue candle's flame:
+    /// `HasUsedCandle` cleared, [`crate::cheats::CheatItem::byte`]), which the change's `previous` holds and
+    /// `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. An
     /// on-demand bomb comes selected on B as well, part of the same cheat: the empty bag is what took bombs off B
     /// (asm:StatusBar_CheckMissingItem reselects every frame the selected slot is empty), so without it every cheated
     /// bomb cost a trip to the item screen (124 frames; the owner, Dec 8: "when cheating a bomb, the agent menus to
@@ -790,9 +791,9 @@ impl<N: Nes> Session<N> {
         let mut deselected = None;
         if let Some(item) = on_demand {
             let state = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?;
-            before = state.var(item.var());
+            before = item.count(state);
             let selected = state.var(Var::SelectedItem);
-            self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
+            self.machine.set_var(item.var(), item.byte(before + 1));
             if let Some(slot) = crate::submenu::slot(action.kind).filter(|_| item == crate::cheats::CheatItem::Bombs)
                 && i32::from(slot) != selected
             {
@@ -821,9 +822,9 @@ impl<N: Nes> Session<N> {
             Ok(result) => result,
             Err(e) => {
                 if let Some(item) = on_demand
-                    && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
+                    && self.machine.nes.peek(item.var().addr()) == item.byte(before + 1)
                 {
-                    self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    self.machine.set_var(item.var(), item.byte(before));
                     if let Some(selected) = deselected {
                         self.machine.set_var(Var::SelectedItem, selected);
                     }
@@ -1345,7 +1346,7 @@ mod tests {
         object(&mut ram, 3, crate::enums::enemy::STALFOS, 160, 140);
         (ram[Var::Bombs.addr() as usize], ram[Var::SelectedItem.addr() as usize]) = (0, selected);
         let mut s = Session::new(scripted(ram, |_, ram| ram[0xAC] = STUN_FLAG).nes, Arc::new(GameMap::builtin()));
-        s.set_on_demand(OnDemand { bomb: true, arrow: false });
+        s.set_on_demand(OnDemand { bomb: true, ..OnDemand::NONE });
         s.apply_ram(&[]);
         s
     }

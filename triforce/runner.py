@@ -292,12 +292,14 @@ class RoomRecord:
     blocks: int = 0
     no_damage_max: Optional[int] = None     # longest stretch of actions without damage dealt or taken (None: older)
     # Bombs placed during the visit, and cheated items used (a room that needs an item Link lacks grants it: a bomb
-    # in requires-bombs rooms, a key at a locked route door, rupees in requires-rupees shops;
-    # crates/zelda/src/cheats.rs).  0 in older records.
+    # in requires-bombs rooms, a key at a locked route door, rupees in requires-rupees shops, the blue candle's flame
+    # given back at a route's tree on a route with `cheats: {blue_candle: true}`; crates/zelda/src/cheats.rs).  0 in
+    # older records.
     bombs_used: int = 0
     cheated_bombs: int = 0
     cheated_keys: int = 0
     cheated_rupees: int = 0
+    cheated_candles: int = 0
     # Dodongo stuns (a bomb's smoke) and bombs he swallowed during the visit (crates/env/src/critic.rs
     # BossTransitions).  0 in older records.
     boss_stuns: int = 0
@@ -1223,8 +1225,8 @@ def chain_summary(results: List[RunResult]) -> dict:
 
     ``arrival_keys`` counts successful runs by the keys Link carried into the milestone room (a ``stop_at`` room,
     or the room of the route's last triforce), so milestone arrivals and full key carriage stay separate
-    counters.  ``cheated_<item>`` totals the cheated items used (bombs, keys, rupees) and ``runs_with_cheated_<item>``
-    counts the runs that used any."""
+    counters.  ``cheated_<item>`` totals the cheated items used (bombs, keys, rupees, candles: the blue candle's
+    flames) and ``runs_with_cheated_<item>`` counts the runs that used any."""
     runs = len(results)
     successes = sum(r.result == 'success' for r in results)
     failures: Dict[str, int] = {}

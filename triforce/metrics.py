@@ -35,11 +35,11 @@
   ``hearts/left`` (still on the floor at the episode's end) and ``hearts/wasted``: dropped hearts per completed
   episode.
 - ``bombs/used``: bombs Link placed per completed episode (``info['bombs']``), and ``cheated/bombs``,
-  ``cheated/keys``, ``cheated/rupees``: cheated items used per completed episode (``info['cheated']``; a bomb asked
-  for on demand at a wall or in a ``bomb_weapon`` room, a rupee for Gohma's or Ganon's arrow, a key at a locked route
-  door, rupees in ``requires_rupees`` shops; crates/zelda/src/cheats.rs), and ``returned/bombs``, ``returned/keys``,
-  ``returned/rupees``: the same granted and taken back unused per completed episode (``info['returned']``,
-  ``CheatLedger::returned``).  ``bombs/<stat>`` for each of ``BOMB_STATS`` per
+  ``cheated/keys``, ``cheated/rupees``, ``cheated/candles``: cheated items used per completed episode
+  (``info['cheated']``; a bomb asked for on demand at a wall or in a ``bomb_weapon`` room, a rupee for Gohma's or
+  Ganon's arrow, a key at a locked route door, rupees in ``requires_rupees`` shops, the blue candle's flame given back
+  at a route's tree; crates/zelda/src/cheats.rs), and ``returned/<item>``: the same granted and taken back unused per
+  completed episode (``info['returned']``, ``CheatLedger::returned``).  ``bombs/<stat>`` for each of ``BOMB_STATS`` per
   completed episode (crates/zelda/src/bombs.rs): bombs placed, enemy hits credited to them, bombs that hit
   nothing, the damage they dealt (wood-sword hits: HP lost, a kill's remaining HP), 10th damage-free kills (any
   weapon), bombs placed while the next kill was the 10th, forced bomb drops armed, bomb pickups.

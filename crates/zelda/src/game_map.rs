@@ -708,6 +708,9 @@ pub struct GameMap {
     /// Each route's engine macros (round 40, [`Macros`]: routes.yaml's top-level `macros:`). A route it doesn't name
     /// plays none.
     pub macros: HashMap<String, Macros>,
+    /// Each route's cheats beyond the items every route cheats (the cheated blue candle, Dec 11; [`Cheats`]:
+    /// routes.yaml's top-level `cheats:`). A route it doesn't name cheats none of them.
+    pub cheats: HashMap<String, Cheats>,
     /// The maps of the routes that play some rooms otherwise (game.yaml entries with `routes:`, phase X): this map's
     /// rooms with theirs over them ([`GameMap::route_map`]). Empty in a route's own map.
     route_maps: BTreeMap<String, Arc<GameMap>>,
@@ -945,14 +948,16 @@ impl StepClear {
     }
 }
 
-/// A step's `grant:` ([`RouteStep::grant`]): a mapping of item names (`crate::cheats::CheatItem::name`) to counts.
+/// A step's `grant:` ([`RouteStep::grant`]): a mapping of item names (`crate::cheats::CheatItem::name`) to counts:
+/// bombs, keys, rupees; never the blue candle's flame, which only comes on demand ([`Cheats::blue_candle`]).
 fn step_grant(v: Option<&Value>, what: &str) -> Result<crate::cheats::ItemCounts<u8>, MapError> {
     use crate::cheats::{CheatItem, ItemCounts};
+    const GRANTED: [CheatItem; 3] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees];
     let mut grant = ItemCounts::default();
     let Some(v) = v else { return Ok(grant) };
     let what = format!("{what}: grant");
-    check_keys(v, &CheatItem::ALL.map(CheatItem::name), &what)?;
-    for item in CheatItem::ALL {
+    check_keys(v, &GRANTED.map(CheatItem::name), &what)?;
+    for item in GRANTED {
         if let Some(n) = get(v, item.name()) {
             grant[item] = as_u8(n, &format!("{what}: {}", item.name()))?;
         }
@@ -1383,6 +1388,26 @@ impl Macros {
     }
 }
 
+/// A route's cheats beyond the items every route cheats (`crate::cheats`): routes.yaml's top-level `cheats:` maps a
+/// route's name to them. A route it doesn't name, or a key it leaves out, cheats none of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cheats {
+    /// `blue_candle: true` (the owner, Dec 11, for the 100% route: "let the blue candle go again, but it's now a
+    /// cheated +1 of blue candles"): the blue candle's flame of a room, used, is given back on demand where the route
+    /// still wants its tree burned (`crate::cheats` "On demand", `crate::objectives::GameCompletion::candle_cheat`),
+    /// counted as one cheated candle. Off on every route today (the owner: `d3first` doesn't need it).
+    pub blue_candle: bool,
+}
+
+impl Cheats {
+    /// The `cheats:` entry `v` of the route `route`.
+    fn parse(route: &str, v: &Value) -> Result<Cheats, MapError> {
+        let what = format!("routes.yaml: cheats: {route}");
+        check_keys(v, &["blue_candle"], &what)?;
+        Ok(Cheats { blue_candle: flag(v, "blue_candle", &what)? })
+    }
+}
+
 /// The step a route's `own_models_until: {waypoint: NAME}` marks: the route's one step with that waypoint, on no
 /// stretch (both ways of a stretch must fall on one side of it).
 fn own_models_step(what: &str, marker: &Value, steps: &[RouteStep]) -> Result<usize, MapError> {
@@ -1454,13 +1479,15 @@ pub fn visit_at(steps: &[RouteStep], stretches: &[Stretch], index: usize, step: 
 }
 
 /// Per route: its start-state namespace ([`GameMap::namespaces`]), its own runs' cutoff
-/// ([`GameMap::own_models_until`]), its bomb rules ([`GameMap::bomb_rules`]) and its macros ([`GameMap::macros`]).
+/// ([`GameMap::own_models_until`]), its bomb rules ([`GameMap::bomb_rules`]), its macros ([`GameMap::macros`]) and its
+/// cheats ([`GameMap::cheats`]).
 #[derive(Clone, Default)]
 struct RouteTables {
     namespaces: HashMap<String, String>,
     own_models: HashMap<String, usize>,
     bomb_rules: HashMap<String, BombRules>,
     macros: HashMap<String, Macros>,
+    cheats: HashMap<String, Cheats>,
 }
 
 fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), MapError> {
@@ -1487,7 +1514,7 @@ fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), Map
         let Some(name) = name.as_str() else {
             return err(format!("routes.yaml: a top-level key that isn't a name: {name:?}"));
         };
-        if matches!(name, "alternates" | "families" | "blocks" | "bomb_rules" | "macros") {
+        if matches!(name, "alternates" | "families" | "blocks" | "bomb_rules" | "macros" | "cheats") {
             continue;
         }
         let (steps, ns, own) = parse_route(name, value, &routes, &tables, &blocks)?;
@@ -1521,6 +1548,17 @@ fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), Map
             };
             let name = name.as_str().expect("a route's name");
             tables.macros.insert(name.to_owned(), Macros::parse(name, v, steps)?);
+        }
+    }
+    if let Some(cheats) = get(&data, "cheats") {
+        let Some(cheats) = cheats.as_mapping() else {
+            return err("routes.yaml: cheats is not a mapping of route names to their cheats");
+        };
+        for (name, v) in cheats {
+            let Some(name) = name.as_str().filter(|n| routes.contains_key(*n)) else {
+                return err(format!("routes.yaml: cheats: {name:?} is no route"));
+            };
+            tables.cheats.insert(name.to_owned(), Cheats::parse(name, v)?);
         }
     }
     let included: std::collections::HashSet<&str> = map
@@ -2113,6 +2151,7 @@ impl GameMap {
             own_models_until: tables.own_models,
             bomb_rules: tables.bomb_rules,
             macros: tables.macros,
+            cheats: tables.cheats,
             route_maps: BTreeMap::new(),
         };
         map.route_ranks = map
@@ -4221,6 +4260,26 @@ mod tests {
         assert!(e.contains("grant: bombs"), "{e}");
         let e = swap("exit: N, bomb_reserve: 8, grant: {bombs: 0}}");
         assert!(e.contains("grants nothing"), "{e}");
+        let e = swap("exit: N, bomb_reserve: 8, grant: {candles: 1}}");
+        assert!(e.contains("grant: unknown key"), "the blue candle's flame comes on demand only: {e}");
+    }
+
+    /// The cheated blue candle's switch (routes.yaml `cheats:`, the owner, Dec 11): off on every route today; a
+    /// route named turns it on; an unknown route or key, or a value that isn't true or false, is refused.
+    #[test]
+    fn the_cheats_switch_is_off_unless_a_route_names_it() {
+        let map = GameMap::builtin();
+        assert!(map.cheats.values().all(|c| *c == Cheats::default()), "{:?}", map.cheats);
+        let with = |text: &str| GameMap::from_yaml(GAME_YAML, &format!("{ROUTES_YAML}\ncheats:\n{text}\n"));
+        let on = with("  d3first: {blue_candle: true}").unwrap();
+        assert_eq!(on.cheats.get("d3first"), Some(&Cheats { blue_candle: true }));
+        assert_eq!(on.cheats.get("d2first"), None);
+        let e = with("  d4first: {blue_candle: true}").unwrap_err().0;
+        assert!(e.contains("cheats:") && e.contains("is no route"), "{e}");
+        let e = with("  d3first: {red_candle: true}").unwrap_err().0;
+        assert!(e.contains("cheats: d3first") && e.contains("unknown key"), "{e}");
+        let e = with("  d3first: {blue_candle: 1}").unwrap_err().0;
+        assert!(e.contains("blue_candle must be true or false"), "{e}");
     }
 
     /// The loader refuses whirlwind steps that don't pair up, a whirlwind into a room it never lands in, and a

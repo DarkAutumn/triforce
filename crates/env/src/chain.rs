@@ -1004,7 +1004,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let mut snapshot = pre_entry.clone();
         for item in CheatItem::ALL {
             if let Some(n) = self.left_with[item] {
-                N::poke_state(&mut snapshot.machine, item.var().addr(), n);
+                N::poke_state(&mut snapshot.machine, item.var().addr(), item.byte(i32::from(n)));
             }
         }
         std::fs::create_dir_all(&dir)

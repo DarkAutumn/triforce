@@ -250,7 +250,8 @@ impl Walk {
         let targets = map.requires_bombs(here).then(|| route_bomb_targets(&map, self.s.state(), objective));
         self.s.set_bomb_targets(targets.as_deref());
         let state = self.s.state().clone();
-        let on_demand = self.ledger.on_demand(&map, &state, wall_next(&map, &state, objective));
+        let on_demand =
+            self.ledger.on_demand(&map, &state, wall_next(&map, &state, objective), self.gc.candle_cheat(&state));
         self.s.set_on_demand(on_demand);
     }
 

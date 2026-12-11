@@ -13,8 +13,8 @@
 use crate::enums::{Direction, MapLocation, Position, SwordKind, Tile, enemy};
 use crate::game::{BombWall, GameView};
 use crate::game_map::{
-    BombRules, END_EXIT, GameMap, MAZE_EXIT, MAZE_STEP, MODE_END, Macros, RECORDER, RouteStep, Secret, TreasureRule,
-    Way, dock_level, is_dock_room, whirlwind_level,
+    BombRules, Cheats, END_EXIT, GameMap, MAZE_EXIT, MAZE_STEP, MODE_END, Macros, RECORDER, RouteStep, Secret,
+    TreasureRule, Way, dock_level, is_dock_room, whirlwind_level,
 };
 use crate::room::Target;
 use crate::room_entry::ROOM_FLAGS_OW;
@@ -679,6 +679,8 @@ pub struct GameCompletion {
     bomb_rules: BombRules,
     /// The route's `macros:` (round 40; none for a route without them).
     macros: Macros,
+    /// The route's `cheats:` (the cheated blue candle, Dec 11; none for a route without them).
+    cheats: Cheats,
     /// Link's own bombs on entering his room (or at the episode's start): the route's floor for a room's bombs is
     /// judged by them ([`GameCompletion::step_treasure`]).
     entry_bombs: i32,
@@ -798,6 +800,7 @@ impl GameCompletion {
             bombs_ahead: crate::wall_fights::bombs_ahead(&map, route),
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
             macros: map.macros.get(route).cloned().unwrap_or_default(),
+            cheats: map.cheats.get(route).copied().unwrap_or_default(),
             entry_bombs: 0,
             entry_item_taken: false,
             start_entry: None,
@@ -1386,6 +1389,15 @@ impl GameCompletion {
         }
         let burns = self.last_kind == ObjectiveKind::Cave && !state.in_cave() && !state.link_fire_burning();
         Some(if burns { state.burn_facings() } else { 0 })
+    }
+
+    /// The cheated blue candle is wanted in `state` (the owner, Dec 11; routes.yaml `cheats: {blue_candle: true}`,
+    /// `crate::cheats` "On demand"): the route's switch is on and a fire made here would burn the tree the objective
+    /// heads for ([`GameCompletion::candle_facings`] some facing: the tree not yet burned, no fire of Link's
+    /// burning, Link in one of its windows). That the blue candle's flame is used is the ledger's test
+    /// (`crate::cheats::CheatLedger::on_demand`); the facings keep the cheated CANDLE to the tree.
+    pub fn candle_cheat(&self, state: &GameView) -> bool {
+        self.cheats.blue_candle && self.candle_facings(state).is_some_and(|facings| facings != 0)
     }
 
     /// The routes.yaml `grant:` of the route step Link is playing (round 32, `crate::cheats::CheatLedger::follow_route`);
