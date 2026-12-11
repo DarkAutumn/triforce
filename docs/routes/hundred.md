@@ -175,6 +175,54 @@ provide them, on or beside his way before 0x25 (none of them in his list, so the
 An option some runs use (outside our one-life rule, so only noted): the money-making game at the start (0x1f's cave,
 and others of cave `$16`), resetting the console when it does not pay.
 
+## Keys
+
+The ledger of `scripts/experiments/r40_route.py` (its `key_events` logic) run over this draft's clip way on d3first's
+map (`game_rooms('d3first')`): a key is taken the first time the route steps through a room whose game.yaml treasure
+is a key, unless d3first's step for that room leaves it (`treasure: skip`); the steps this route adds (2:0x4e E,
+0x3e, 5:0x16, 6:0x29 N) take theirs. A key door costs one the first time it is passed from either side; 1:0x73 N
+opens free by the door trick (round 31, as d3first); after the magic key (step 242) no door costs one. The plain way
+of Level 4's island (0x31 W, 0x30 N) spends the one key the clip way's 0x31 N does, so both ways leave Level 4 with
+one. Arithmetic over the route data, not walked.
+
+| Step | Room | Event | Keys after |
+|---:|---|---|---:|
+| 7 | 3:0x7b | its key | 1 |
+| 10 | 3:0x4b | its key; the W key door | 1 |
+| 12 | 3:0x49 | its key | 2 |
+| 17 | 3:0x59 | the E key door | 1 |
+| 33, 35 | 4:0x51, 0x40 | their keys | 3 |
+| 36 | 4:0x30 | the E key door | 2 |
+| 41 | 4:0x31 | the N key door (plain way: 0x30 N) | **1** (d3first: 2 after 0x01's key, which his 0x11 E leaves) |
+| 89 | 2:0x7e | its key | 2 |
+| 92 | 2:0x4e | its key (his 4e E) | 3 |
+| 95 | 2:0x3e | the Moldorm's key | 4 |
+| 128, 129 | 5:0x06, 0x16 | the S key door, 0x16's key | 4 |
+| 132 | 5:0x06 | the W key door | 3 |
+| 140 | 5:0x66 | its key (the way back) | 4 |
+| 145 | 5:0x27 | its key; the W key door | 4 |
+| 147 | 5:0x25 | the W key door | **3** (Level 5's lowest) |
+| 163 | 1:0x73 | the N key door: the door trick | 3 |
+| 165 | 1:0x53 | its key | 4 |
+| 167, 168 | 1:0x33, 0x23 | their keys; their N and W key doors | 4 |
+| 174 | 1:0x43 | the E key door | 3 |
+| 176 | 1:0x45 | its key; the N key door | **3** (Level 1's lowest) |
+| 196 | 6:0x79 | the W key door | **2** (Level 6's lowest; 0x7a's key, and its fight, not needed) |
+| 199 | 6:0x58 | its key | 3 |
+| 203, 204 | 6:0x29, 0x19 | 0x29's key; their N key doors | 2 |
+| 214, 215 | 6:0x2d, 0x2c | 0x2d's key; 0x2c N (0x1c S) | 2 |
+| 236 | 8:0x5e | its key | 3 |
+| 237, 239 | 8:0x4e, 0x2e | the N key doors | **1** |
+| 242 | 8:0x0f | the magic key | 1 |
+| 264-277 | 7:0x58, 0x38, 0x18, 0x1b | key doors: the magic key | 1 |
+| 300-316 | 9:0x14, 0x16, 0x63 | key doors: the magic key | 1 |
+
+**No dungeon runs short before the magic key.** The lowest counts: 1 leaving Level 4 and at Level 8's 0x2e, 3 in
+Levels 5 and 1, 2 in Level 6. Leaving 0x01's key puts Link one key below d3first from Level 4 to Level 8 (d3first
+also takes 2:0x4e's and the Moldorm's, round 40); the margins hold. The rod's two extra key doors in Level 6 (0x29 N,
+0x19 N) are paid by the keys carried in and 0x58's and 0x29's, and 0x7a's key (with its fight) stays unneeded. Level 8
+is left with one key spare; 9:0x56's key is not needed (the magic key).
+
 ## The tricks
 
 - **0x27 → 0x26 → 0x25.** Walked (the grid): entered from 0x28 (E), 0x27's W edge cannot be walked to: the room is
@@ -252,5 +300,4 @@ above: about 5-7 minutes more, **a golden run near 38 minutes, a median near 41*
    0x4e's Armos close it (above). Which does he take?
 2. 0x6b's wrap S → N and the walk along the top into 0x6d: the engine has no vertical wrap; the trick needs building
    and walking. Does the "barrier" mean 0x6d's tree, or something in 0x6c?
-3. Level 4 leaves 0x01's key and Level 2 takes 0x3e's (the Moldorm): the key counts of Levels 1, 5 and 6 are
-   unchecked against d3first's.
+3. Keys: no dungeon runs short (above); Link leaves Level 8 with one key spare.
