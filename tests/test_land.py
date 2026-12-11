@@ -276,7 +276,7 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
     best = json.loads((best_dir / best_name.replace('.tfreplay', '.json')).read_text())
     assert (best['version'], best['meta_version'], best['seed'], best['start']) == ('9.9.9.9', '2.0.0.15', 106,
                                                                                     'power-on')
-    assert best['cheated'] == {'bombs': 1, 'keys': 0, 'rupees': 0, 'total': 1} and best['board_time']
+    assert best['cheated'] == {'bombs': 1, 'keys': 0, 'rupees': 0, 'candles': 0, 'total': 1} and best['board_time']
     assert best['in_1000'] == '1000/route-po/00000106-win.tfreplay'
     gold = json.loads((best_dir / golden_name.replace('.tfreplay', '.json')).read_text())
     assert (gold['kind'], gold['meta_version']) == ('golden', '2.0.0.11')

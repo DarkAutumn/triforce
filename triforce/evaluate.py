@@ -173,7 +173,8 @@ def _cheat_stats(records: list[dict]) -> dict:
                        for stat in _native.BOMB_STATS})
     cheated = [record['cheated'] for record in records if 'cheated' in record]
     if cheated:
-        result.update({f'mean_cheated_{item}': sum(c[item] for c in cheated) / len(cheated)
+        # A record from before the cheated blue candle (Dec 11) has no `candles`: none were cheated then.
+        result.update({f'mean_cheated_{item}': sum(c.get(item, 0) for c in cheated) / len(cheated)
                        for item in _native.CHEAT_ITEMS})
     return result
 
