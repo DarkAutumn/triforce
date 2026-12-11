@@ -9,15 +9,21 @@ A draft is ``{extends: <routes.yaml route>, steps: [...]}``: that route's steps,
 has ``level``, ``room`` (quoted hex), ``in_cave``, ``entry`` and ``exit`` as in routes.yaml, and:
 
 - ``exit: recorder`` / ``entry: recorder``: the whirlwind carries Link to a dungeon's entrance room
-  (asm:Whirlwind_PrevRoomIds; zelda-asm/docs/items.md "On the overworld, the whirlwind");
+  (asm:Whirlwind_PrevRoomIds; zelda-asm/docs/items.md "On the overworld, the whirlwind"); played in the water by a
+  raft dock (0x3f, 0x55: d3first's dock warps) it sets him down $10 above the level's Whirlwind_PrevRoomIds entry,
+  the room NW of the entrance (``DOCK_LANDINGS``, zelda::game_map::dock_landing);
+- ``exit: shortcut`` / ``entry: shortcut``: the stairs a pushed rock uncovers in 0x1d, 0x23, 0x49 or 0x79 (the power
+  bracelet) lead into the shortcut cave, whose three stairs lead to the other three (``SHORTCUT_ROOMS``;
+  asm:Warp_CheckSubroomExit, zelda-asm/docs/items.md "Power Bracelet");
 - ``exit: maze``: out of a maze room by its sequence (game.yaml ``maze:``: 0x61's N W S W into 0x60, 0x1b's N N N
   N into 0x0b), into the room beside it;
 - ``exit: end``: the route ends in this room;
 - ``wrap: true``: the room is crossed by a screen wrap (``CLIP E`` / ``CLIP W``).  It is required on a step that
   leaves through one of game.yaml's wrap exits (a W exit with ``wrap: true``: 0x51 into 0x50, 0x60 into 0x5f), which
   nothing but the wrap gets out of;
-- ``takes: [heart-container]``: what Link takes in the room's overworld cave (``TAKES``; a draft has no cave steps,
-  and game.yaml's ``treasure`` covers only what lies in the room itself), so the map can count hearts and items;
+- ``takes: [heart-container]``: what Link takes or buys in the room's overworld cave, or from a dungeon room's
+  person (``TAKES``; a draft has no cave steps where game.yaml has no cave room, and game.yaml's ``treasure`` covers
+  only what lies in the room itself), so the map can count hearts and items;
 - ``note``: what Link does here, shown on the map; ``leg``: a name for the part of the route this step starts.
 
 A list element may also be a ``stretch:`` block as in routes.yaml (round 22): ``{stretch: NAME, parts: {level, room,
@@ -36,15 +42,21 @@ import yaml
 from triforce._native import game_rooms, route_steps
 
 DRAFTS_PATH = Path(__file__).with_name('draft_routes.yaml')
-ENTRIES = ('start', 'N', 'S', 'E', 'W', 'cave', 'recorder')
-EXITS = ('N', 'S', 'E', 'W', 'cave', 'triforce', 'recorder', 'maze', 'end')
+ENTRIES = ('start', 'N', 'S', 'E', 'W', 'cave', 'recorder', 'shortcut')
+EXITS = ('N', 'S', 'E', 'W', 'cave', 'triforce', 'recorder', 'shortcut', 'maze', 'end')
 STEP_KEYS = {'level', 'room', 'in_cave', 'entry', 'exit', 'wrap', 'note', 'leg', 'takes'}
 STRETCH_KEYS = {'stretch', 'parts', 'rejoins', 'clips', 'plain', 'note'}
 WAYS = (('clips', True), ('plain', False))           # a stretch's ways and the clips switch that plays each
-TAKES = ('heart-container', 'magic-sword', 'wood-arrow', 'food')      # what an overworld cave on a draft gives
+# What a draft step takes in an overworld cave or from a dungeon person (the 100% draft `hundred` buys and takes
+# the wares the route drafts before it did not).
+TAKES = ('heart-container', 'magic-sword', 'white-sword', 'wood-arrow', 'food', 'letter', 'potion', 'blue-candle',
+         'magic-shield', 'blue-ring', 'bomb-upgrade')
 OPPOSITE = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 SIDE_OF = {-16: 'N', 16: 'S', -1: 'W', 1: 'E'}       # the room id a side leads to - the room's
 WHIRLWIND_ROOMS = (0x37, 0x3C, 0x74, 0x45, 0x0B, 0x22, 0x42, 0x6D)     # where it sets Link down, levels 1-8
+DOCK_ROOMS = (0x3F, 0x55)                            # rooms with a raft dock: a play in their water is a dock warp
+DOCK_LANDINGS = tuple(room - 0x11 for room in WHIRLWIND_ROOMS if room > 0x11)    # where a dock warp sets him down
+SHORTCUT_ROOMS = (0x1D, 0x23, 0x49, 0x79)            # the shortcut cave's rooms (LevelInfo_CellarRoomIdArray)
 
 
 class DraftError(ValueError):
@@ -194,9 +206,18 @@ def way_problems(plan: list[dict], rooms: dict) -> list[str]:
         elif exit_ == 'recorder':
             if step['level'] != 0 or step['in_cave']:
                 found.append(f'{at}: the recorder calls the whirlwind only on the overworld')
-            if key(after) not in [(0, room, False) for room in WHIRLWIND_ROOMS]:
-                found.append(f'{at}: the whirlwind sets Link down at a dungeon entrance, not in {describe(after)}')
+            landings = WHIRLWIND_ROOMS + (DOCK_LANDINGS if step['room'] in DOCK_ROOMS else ())
+            if key(after) not in [(0, room, False) for room in landings]:
+                found.append(f'{at}: the whirlwind sets Link down at a dungeon entrance'
+                             f"{' or a dock landing' if step['room'] in DOCK_ROOMS else ''}, not in {describe(after)}")
             entry = 'recorder'
+        elif exit_ == 'shortcut':
+            if step['level'] != 0 or step['in_cave'] or step['room'] not in SHORTCUT_ROOMS:
+                found.append(f'{at}: only the stairs of 0x1d, 0x23, 0x49 and 0x79 lead into the shortcut cave')
+            if key(after) not in [(0, room, False) for room in SHORTCUT_ROOMS if room != step['room']]:
+                found.append(f'{at}: the shortcut cave leads to another of 0x1d, 0x23, 0x49, 0x79, '
+                             f'not {describe(after)}')
+            entry = 'shortcut'
         elif exit_ in exits:
             if exits[exit_]['wrap'] and not step['wrap']:
                 found.append(f'{at}: {exit_} is a wrap exit (game.yaml): the step needs `wrap: true`')
@@ -205,7 +226,8 @@ def way_problems(plan: list[dict], rooms: dict) -> list[str]:
             if exit_ == 'maze':          # the sequence's last move leaves by the side the destination lies on
                 entry = OPPOSITE.get(SIDE_OF.get(target[1] - step['room'], ''), '?')
             else:
-                entry = 'S' if exit_ == 'cave' else 'cave' if step['in_cave'] else OPPOSITE[exit_]
+                entry = ('S' if exit_ == 'cave' else 'cave' if step['in_cave'] or target[0] != step['level']
+                         else OPPOSITE[exit_])
         else:
             found.append(f'{at}: {exit_} is not an exit of the room (game.yaml has {list(exits)})')
             continue

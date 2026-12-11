@@ -99,7 +99,8 @@ way's arrows and rooms are dashed (and offset beside a plain arrow between the s
 numbers end in ``c`` (clip way) or ``p`` (plain way).  A draft adds: a screen wrap (``wrap: true``), dashed like a
 clip way, and where its exit leads into a room that is not beside it on the map (out of column 0 to the far edge) a
 stub out of the one room and a stub into the other, each naming the other room; the recorder's whirlwind (``exit:
-recorder``), a dotted curve named 'recorder'; a tunnel, a dash-dot curve from stairs to stairs.
+recorder``), a dotted curve named 'recorder'; a tunnel, and the shortcut cave's stairs (``exit: shortcut``), a
+dash-dot curve from stairs to stairs.
 
 ``--screenshot FILE`` saves the window as a PNG instead of showing it (with ``QT_QPA_PLATFORM=offscreen`` no display
 is needed); ``--clips``, ``--scope``, ``--level``, ``--overlay`` and ``--select`` set what it shows.
@@ -172,8 +173,8 @@ OPPOSITE = {'N': 'S', 'S': 'N', 'E': 'W', 'W': 'E'}
 STEP_SIDE = {-GRID_COLS: 'N', GRID_COLS: 'S', 1: 'E', -1: 'W'}       # the room id a side leads to - the room's
 SIDE_UNITS = {'N': (0, -1), 'S': (0, 1), 'E': (1, 0), 'W': (-1, 0)}  # the way a side faces, on the screen
 # What a route step's room gives Link beside hearts and swords (route_plan): a treasure of game.yaml he keeps.
-ROUTE_ITEMS = ('boomerang', 'bombs', 'bow', 'raft', 'ladder', 'recorder', 'wand', 'red-candle', 'magic-key', 'book',
-               'silver-arrow', 'red-ring')
+ROUTE_ITEMS = ('boomerang', 'magic-boomerang', 'bombs', 'bow', 'wood-arrow', 'raft', 'ladder', 'recorder', 'food',
+               'wand', 'red-candle', 'magic-key', 'book', 'silver-arrow', 'red-ring', 'power-bracelet')
 BOSSES = ('Aquamentus', 'Dodongo', 'Manhandla', 'Gleeok', 'Digdogger', 'Gohma', 'Ganon')    # in an enemy's name
 # Door marks: an exit's kind by its game_rooms() flag (none: an open door), and the kind's name in the sidebar.
 DOOR_FLAGS = (('locked', 'key'), ('bomb_wall', 'bomb'), ('shutter', 'shutter'), ('raft', 'raft'), ('wrap', 'wrap'))
@@ -621,9 +622,10 @@ def route_segments(plan: list[dict], level: int, clips: str = BOTH) -> list[tupl
     (``way_plan``; ``both``: the moves of either switch state).  Kinds: 'walk', a step leaving N/S/E/W into the room
     beside it; 'wrap', the same from a draft's ``wrap`` step (a screen wrap); 'edge', a walk into a room that is
     not beside it on the map (a wrap exit out of column 0: room id - 1 is on the far edge); 'tunnel', down the
-    stairs of one room and up those of another (a dungeon's tunnel cellar); 'recorder', the whirlwind (a draft's
-    ``exit: recorder``).  ``way`` is the stretch's way only one switch state takes ('clips' or 'plain'), None for a
-    move both make (the route's common path, and into or out of a stretch where both ways use the same door)."""
+    stairs of one room and up those of another (a dungeon's tunnel cellar, or the overworld's shortcut cave: a draft's
+    ``exit: shortcut``); 'recorder', the whirlwind (a draft's ``exit: recorder``).  ``way`` is the stretch's way only
+    one switch state takes ('clips' or 'plain'), None for a move both make (the route's common path, and into or out
+    of a stretch where both ways use the same door)."""
     moves = {}
     for switch in SWITCHES:
         steps = way_plan(plan, switch)
@@ -639,6 +641,8 @@ def route_segments(plan: list[dict], level: int, clips: str = BOTH) -> list[tupl
                 continue
             elif a['exit'] == 'recorder':
                 found.append((a['room'], b['room'], 'recorder'))
+            elif a['exit'] == 'shortcut':   # a draft's stairs into the shortcut cave and up in another of its rooms
+                found.append((a['room'], b['room'], 'tunnel'))
             elif a['exit'] == 'maze':       # a draft's way out of a maze by its sequence, into the room beside it
                 found.append((a['room'], b['room'], 'walk'))
             elif a['exit'] in WALK_EXITS:
