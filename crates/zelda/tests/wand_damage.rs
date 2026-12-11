@@ -511,3 +511,61 @@ fn shots_back_to_back_with_both_fire_slots_busy() {
     let st = settled.expect("settled");
     assert!(st.unlanded.is_empty() && !st.cut_short, "{st:?}");
 }
+
+/// The item sub-screen opened while the book's fire burns: the game is paused and the fire's timer with it (asm:Nmi_Isr
+/// counts `ObjTimer` only outside the sub-screen and the pause), so the fire stands as long after it as it would have,
+/// and the rod prediction waits for it: every burn the look-ahead credited lands. A Gibdo against the top wall, so the
+/// shot's knockback doesn't carry it out of the fire.
+#[test]
+fn the_item_screen_pauses_the_fire_and_the_ledger_waits() {
+    let Some(mut s) = session() else { return };
+    s.look_ahead = LookAhead::All;
+    let case = case(enemy::GIBDO);
+    let slot = enter(&mut s, case.state, case.id, true);
+    set_up(&mut s, slot, (0x78, 0x5D, 0), (0x78, 0x8D, Direction::N.value()));
+    let change = s.use_wand(Direction::N).unwrap();
+    let rod: Vec<_> = change.credit.predictions.iter().filter(|p| p.rod).cloned().collect();
+    assert_eq!(rod.len(), 1);
+    let credited: i32 = rod[0].credited.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum();
+    assert!(credited > 2, "the look-ahead credits the fire's burns beside the shot: {:?}", rod[0].credited);
+    let wait = zelda::Action::new(zelda::ActionKind::Wait, Direction::S, 16).unwrap();
+    let mut landed = 0;
+    // Until the fire is lit and its light has faded the dark room in (the sub-screen doesn't open meanwhile), then the
+    // sub-screen open and closed by START (no step: nothing moves in it).
+    while s.state().peek(0xBC) != wand::FIRE_STATE {
+        let c = s.act(wait).unwrap();
+        landed += c.observed.enemies_hit.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum::<i32>();
+    }
+    while s.state().peek(0x51E) != 0 {
+        let c = s.act(wait).unwrap();
+        landed += c.observed.enemies_hit.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum::<i32>();
+    }
+    s.press(zelda::executor::buttons::START, 1);
+    s.press(0, 100);
+    assert_ne!(s.state().peek(0xE1), 0, "the sub-screen is open");
+    let timer = s.state().peek(0x28 + 0x10);
+    s.press(0, 60);
+    assert_eq!(s.state().peek(0x28 + 0x10), timer, "the fire's timer stands still on the sub-screen");
+    // Closed frame by frame to its last paused frame: a frame of play outside a step would burn the Gibdo where no step
+    // sees it.
+    s.press(zelda::executor::buttons::START, 1);
+    for _ in 0..80 {
+        if s.state().peek(0xE1) == 0 {
+            break;
+        }
+        s.press(0, 1);
+    }
+    assert_eq!(s.state().peek(0xE1), 0, "the sub-screen is closed");
+    let mut settled = None;
+    for _ in 0..20 {
+        let c = s.act(wait).unwrap();
+        landed += c.observed.enemies_hit.iter().filter(|(sl, _)| *sl == slot).map(|(_, d)| d).sum::<i32>();
+        if let Some(st) = c.credit.settled.iter().find(|st| st.id == rod[0].id) {
+            settled = Some(st.clone());
+            break;
+        }
+    }
+    let st = settled.expect("settled");
+    assert!(st.unlanded.is_empty() && !st.cut_short, "{st:?}");
+    assert_eq!(landed, credited, "the hits that landed are the credit");
+}

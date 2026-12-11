@@ -306,12 +306,12 @@ impl BookFire {
         })
     }
 
-    /// It still burns in `state` (whose `frame` is the frame counter its lighting was logged by): its slot stands at
-    /// its place, within the book fire's [`crate::wand::FIRE_FRAMES`] (another fire lit there later is not it).
+    /// It still burns in `state`: its slot stands at its place. A book fire lit later in the same slot ends it in the
+    /// ledger ([`FutureCreditLedger::end_shot`]); the frame count is no bound (the fire's timer stops on the item
+    /// sub-screen, asm:Nmi_Isr, while the session's frames go on).
     pub fn burns(&self, state: &GameView) -> bool {
         let slot = u16::from(self.bit.trailing_zeros() as u8 + SWORD);
-        state.frame < self.frame + u64::from(crate::wand::FIRE_FRAMES)
-            && state.peek(OBJ_STATE as u16 + slot) == crate::wand::FIRE_STATE
+        state.peek(OBJ_STATE as u16 + slot) == crate::wand::FIRE_STATE
             && (state.peek(tables::OBJ_POS_X.0 as u16 + slot), state.peek(tables::OBJ_POS_Y.0 as u16 + slot))
                 == (self.x, self.y)
     }
@@ -732,6 +732,16 @@ impl FutureCreditLedger {
     /// A magic shot ended (`end`): it is the shot of the rod prediction whose shot hasn't ended (one magic shot flies at
     /// a time; a swing whose look-ahead credited nothing has none), whose drops are now its fire's.
     fn end_shot(&mut self, end: MagicEnd) {
+        // A fire lit in a slot ends the book fire an earlier shot left there: its drops from now on are the new one's.
+        if let Some(bit) = end.fire.map(|f| f.bit) {
+            for p in self.predictions.iter_mut().filter(|p| p.rod) {
+                if let Some(e) = p.end.as_mut()
+                    && e.fire.is_some_and(|f| f.bit == bit)
+                {
+                    e.fire = None;
+                }
+            }
+        }
         if let Some(p) = self.predictions.iter_mut().find(|p| p.rod && p.end.is_none()) {
             p.end = Some(end);
         }
@@ -743,8 +753,13 @@ impl FutureCreditLedger {
     pub fn settle(&mut self, ended: impl Fn(AnimationKind) -> bool, state: &GameView) -> Vec<Settlement> {
         let played = self.played;
         let done = |p: &Prediction| {
+            // A rod prediction whose shot is gone with no end logged (frames outside an option are no step's) ended
+            // without a fire.
             let weapon_ended = if p.rod {
-                p.end.is_some_and(|e| e.fire.is_none_or(|f| !f.burns(state)))
+                match p.end {
+                    Some(e) => e.fire.is_none_or(|f| !f.burns(state)),
+                    None => state.peek(crate::wand::ADDR_SHOT) != crate::wand::SHOT_STATE,
+                }
             } else {
                 p.weapon.is_some_and(&ended)
             };
@@ -1323,33 +1338,48 @@ mod tests {
         assert_eq!(logged(&mut ledger, &[(3, 1, false, BOMB_1)]), vec![]);
     }
 
-    /// A rod prediction is settled once its shot's end is logged and the book's fire, if lit, is out (the slot no
-    /// longer stands there, or its frames are over): not on the Magic slot's state.
+    /// A rod prediction is settled once its shot's end is logged and the book's fire, if lit, is out (its slot no
+    /// longer stands there, or a later shot's fire was lit in that slot), not on the Magic slot's state; with its shot
+    /// gone and no end logged, as ended without a fire.
     #[test]
     fn a_rod_prediction_is_settled_when_its_fire_is_out() {
         let map = std::sync::Arc::new(crate::game_map::GameMap::builtin());
-        let view = |fire: (u8, u8, u8), frame: u64| {
+        let view = |shot: u8, fire: (u8, u8, u8)| {
             let mut ram = [0u8; tables::RAM_SIZE];
-            ram[..0x800].copy_from_slice(&wand_ram((0, 92, 98), [(0, 0, 0), fire]));
-            GameView::new(&ram, frame, false, map.clone())
+            ram[..0x800].copy_from_slice(&wand_ram((shot, 92, 98), [(0, 0, 0), fire]));
+            GameView::new(&ram, 0, false, map.clone())
         };
         let fire = BookFire { bit: weapon_bit(BOMB_2), x: 92, y: 98, frame: 4 };
         let mut ledger = FutureCreditLedger::default();
         ledger.add_prediction(rod(&[(3, 1)]));
         // The shot flies: Magic's end is no settlement.
-        assert!(ledger.settle(|_| true, &view((0, 0, 0), 2)).is_empty());
+        assert!(ledger.settle(|_| true, &view(0x80, (0, 0, 0))).is_empty());
         let log = FrameLog { magic_ends: vec![MagicEnd { frame: 4, fire: Some(fire) }], ..FrameLog::default() };
         ledger.discount(8, &log, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
-        // Ended, the fire burns: pending.
-        assert!(ledger.settle(|_| true, &view((0x22, 92, 98), 50)).is_empty());
-        // A fire standing there past the book fire's frames is another one: settled, the fire's hit unlanded.
-        let settled = ledger.settle(|_| false, &view((0x22, 92, 98), 4 + 0x4F));
+        // Ended, the fire burns: pending, however long (its timer stops on the item sub-screen).
+        assert!(ledger.settle(|_| true, &view(0, (0x22, 92, 98))).is_empty());
+        // Burnt out: settled, the fire's hit unlanded.
+        let settled = ledger.settle(|_| false, &view(0, (0, 92, 98)));
         assert_eq!((settled.len(), settled[0].unlanded.clone()), (1, vec![3]));
-        // Ended without a fire: settled at once.
+        // A later shot's fire lit in the same slot (at the same place) ends the first's.
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(rod(&[(3, 1)]));
+        ledger.discount(8, &log, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+        ledger.add_prediction(rod(&[(3, 1)]));
+        let relit = BookFire { frame: 200, ..fire };
+        let log = FrameLog { magic_ends: vec![MagicEnd { frame: 200, fire: Some(relit) }], ..FrameLog::default() };
+        ledger.discount(8, &log, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+        let settled = ledger.settle(|_| false, &view(0, (0x22, 92, 98)));
+        assert_eq!(settled.len(), 1, "the first, its fire out; the second's burns");
+        assert_eq!(ledger.predictions()[0].end.and_then(|e| e.fire), Some(relit));
+        // Ended without a fire: settled at once; gone with no end logged: the same.
         let mut ledger = FutureCreditLedger::default();
         ledger.add_prediction(rod(&[(3, 1)]));
         let log = FrameLog { magic_ends: vec![MagicEnd { frame: 4, fire: None }], ..FrameLog::default() };
         ledger.discount(8, &log, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
-        assert_eq!(ledger.settle(|_| false, &view((0, 0, 0), 5)).len(), 1);
+        assert_eq!(ledger.settle(|_| false, &view(0, (0, 0, 0))).len(), 1);
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(rod(&[(3, 1)]));
+        assert_eq!(ledger.settle(|_| false, &view(0, (0, 0, 0))).len(), 1);
     }
 }

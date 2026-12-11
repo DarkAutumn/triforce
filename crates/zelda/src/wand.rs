@@ -87,6 +87,8 @@ const HALF_WIDTH: u8 = 0x40;
 const UNTOUCHABLE: u8 = 0x20;
 /// asm:IsRoomBrightening: 1 while a fire's light fades a dark room in, play frozen (asm:Mode5Play_Update).
 const ROOM_BRIGHTENING: u16 = 0x51E;
+/// asm:ObjHP.
+const OBJ_HP: u16 = 0x485;
 
 const RIGHT: u8 = 1;
 const LEFT: u8 = 2;
@@ -495,6 +497,10 @@ pub fn shot_meets(state: &GameView, grid: &Grid, d: Direction) -> Option<ShotMee
     for e in state.enemies.iter().filter(|e| meets_shot(state, e)) {
         let track = Track::of(state, grid, e);
         let flash = swung.iter().find(|&&(slot, _, hurts)| slot == e.index && hurts).map(|&(_, f, _)| f);
+        // One the swing kills is dying from then on, never tested again.
+        if flash.is_some() && hits_to_kill(state.peek(OBJ_HP + u16::from(e.index)), Part::Swing) == 1 {
+            continue;
+        }
         for (k, s) in course.iter().enumerate() {
             let frame = turn + SHOT_FRAME + k as u32;
             if best.is_some_and(|b| b.frame < frame || (b.frame == frame && b.slot > e.index)) {
