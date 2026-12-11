@@ -2569,7 +2569,7 @@ fn heart_value_floor_absent_is_todays_reward() {
     let data = common::game_data();
     let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/wizzrobe.yaml"), Some(&data.map))
         .expect("wizzrobe@d3first");
-    let today = env::config::HeartValueConfig { potential: 57.0, cap: 1.0, ..Default::default() };
+    let today = env::config::HeartValueConfig { exit: true, potential: 57.0, cap: 1.0, ..Default::default() };
     assert_eq!(task.reward.heart_value, today);
     let written = serde_json::to_value(&task.reward.heart_value).unwrap();
     assert!(written.get("min_per_heart").is_none(), "absent is not written: {written}");
@@ -2615,8 +2615,8 @@ fn heart_value_floor_absent_is_todays_reward() {
 }
 
 /// `min_per_heart: X`: a hit Link lives through costs at least X a heart lost where the table charges less (the top
-/// of 9:0x30, where 57 × ΔV is 0.04 for the 14th heart), and the table's own price where it is more (a heart lost at 2
-/// hearts, 16.8); scaled by the shaping scale like the term it floors; a negative floor, or one without a potential
+/// of 9:0x30, where 57 × ΔV is 0.04 for the 14th heart), and the table's own price where it is more (the 2nd heart,
+/// 6.0); scaled by the shaping scale like the term it floors; a negative floor, or one without a potential
 /// to floor, is refused.
 #[test]
 fn heart_value_floor_prices_a_survived_hit() {
@@ -2631,7 +2631,7 @@ fn heart_value_floor_prices_a_survived_hit() {
     assert!(approx(value(&score(&config, &hit(14.0, 13.0), &heart).rewards, "penalty-heart-value"), -0.75));
     assert!(approx(value(&score(&config, &hit(14.0, 13.5), &heart).rewards, "penalty-heart-value"), -0.375));
     assert!(approx(value(&score(&config, &hit(12.0, 10.0), &heart).rewards, "penalty-heart-value"), -1.5));
-    assert!(potential(2.0, 1.0) < -10.0, "{}", potential(2.0, 1.0));
+    assert!(potential(2.0, 1.0) < -5.0, "{}", potential(2.0, 1.0));
     let r = score(&config, &hit(2.0, 1.0), &heart).rewards;
     assert_eq!(value(&r, "penalty-heart-value").to_bits(), potential(2.0, 1.0).to_bits(), "the table's price is kept");
     // Every survived hit: the larger of the two prices.
@@ -2652,6 +2652,11 @@ fn heart_value_floor_prices_a_survived_hit() {
     let r = score(&config, &hit(14.0, 13.0), &HeartContext { step: None, ..heart }).rewards;
     assert!(!r.contains("penalty-heart-value"));
 
+    // The steps the potential doesn't price (a container lost with its heart: 14 of 14 to 13 of 13) get no floor.
+    let lost = step(&hearts_of_14(14.0), &Ram::new().with(Var::HeartsAndContainers, 0xCC).with(Var::PartialHearts, 0xFF), "WAIT 8");
+    assert!(lost.health_lost > 0.0);
+    assert_eq!(heart_terms(&score(&config, &lost, &heart).rewards), 0.0, "no floor without the potential's term");
+
     let mut negative = config.clone();
     negative.reward.heart_value.min_per_heart = -0.75;
     assert!(negative.validated("floor", None).is_err(), "a negative floor is refused");
@@ -2661,13 +2666,14 @@ fn heart_value_floor_prices_a_survived_hit() {
 }
 
 /// The floor leaves the killing blow (`cap`, or the whole term without one) and `penalty-heart-value-quit` exactly as
-/// they are, and a heal's pay too.
+/// they are, and a heal's pay too; uncapped, with a floor of 10 a heart, past the whole blow (−56 from 14 hearts
+/// against −140), so a floor that reached the killing blow would show.
 #[test]
 fn heart_value_floor_leaves_the_killing_blow_the_quit_and_heals_alone() {
     use env::rewards::PENALTY_HEART_VALUE_QUIT;
     let data = common::game_data();
     let (on, off) = (floored(0.75), floored(0.0));
-    let mut uncapped = (on.clone(), off.clone());
+    let mut uncapped = (floored(10.0), off.clone());
     uncapped.0.reward.heart_value.cap = 0.0;
     uncapped.1.reward.heart_value.cap = 0.0;
     let values = data.heart_values_for(&on, "d3first").unwrap();
@@ -2685,18 +2691,24 @@ fn heart_value_floor_leaves_the_killing_blow_the_quit_and_heals_alone() {
             let quit = step(&ram, &ram.room(west), "MOVE W 8");
             let (a, b) = (score(with, &quit, &heart), score(without, &quit, &heart));
             assert_eq!(a.ending.as_deref(), Some(EXIT_WRONG));
-            assert!(h < 1.0 || a.rewards.contains(PENALTY_HEART_VALUE_QUIT), "the quit at {h} is charged");
+            assert!(a.rewards.contains(PENALTY_HEART_VALUE_QUIT), "the quit at {h} is charged");
             assert_eq!(bits(&a.rewards), bits(&b.rewards), "the quit at {h}");
         }
         for up in grid().filter(|&u| u > h) {
             let heal = step(&ram, &hearts_of_14(up), "WAIT 8");
             assert_eq!(bits(&score(&on, &heal, &heart).rewards), bits(&score(&off, &heal, &heart).rewards), "{h} -> {up}");
+            assert_eq!(
+                bits(&score(&uncapped.0, &heal, &heart).rewards),
+                bits(&score(&uncapped.1, &heal, &heart).rewards),
+                "{h} -> {up} uncapped"
+            );
         }
     }
 }
 
 /// No loop pays: a hit and the heals that undo it, half a heart at a time or at once, in either order, net at most 0
-/// with the floor (its shortfall, never paid back) and 0 without it.
+/// with the floor (its shortfall, never paid back) and 0 without it; several hits then one heal net the hits'
+/// shortfalls.
 #[test]
 fn heart_value_floor_pays_no_heal_loop() {
     let data = common::game_data();
@@ -2721,6 +2733,14 @@ fn heart_value_floor_pays_no_heal_loop() {
                 assert!(approx(without, 0.0), "{name} {high} <-> {low} nets {without} without the floor");
                 assert!(with <= 1e-9 && approx(with, shortfall), "{name} {high} <-> {low} nets {with}, not {shortfall}");
             }
+            // Down half a heart a hit, then one heal back: each hit's own shortfall.
+            let descent: Vec<f64> = std::iter::successors(Some(high), |h| Some(h - 0.5)).take_while(|&h| h >= low).chain([high]).collect();
+            let shortfalls: f64 = descent[..descent.len() - 1]
+                .windows(2)
+                .map(|w| (-0.75 * (w[0] - w[1]) - 57.0 * (curve.at(w[1]) - curve.at(w[0]))).min(0.0))
+                .sum();
+            let (with, without) = (terms(&on, &descent), terms(&off, &descent));
+            assert!(approx(without, 0.0) && with <= 1e-9 && approx(with, shortfalls), "hits, heal {high} -> {low}: {with}");
         }
     }
 }
