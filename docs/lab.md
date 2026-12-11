@@ -487,14 +487,32 @@ files the result with the run (the store's `outputs`, kind `watch-probe`; a run 
 `--probes-dir DIR` a trial that leaves the store alone) and prints the
 checkpoint's line.  **PROBE-COLLAPSE**: a state whose upper Wilson bound (z 2.0) is under the best lower bound of the
 run's earlier probes.  Every `HEALTH:` line says when its checkpoint's probe is due, with the command, and the last
-earlier probe's verdict (its first flag).
+earlier probe's verdict (its first flag).  The waiting agent runs it through the queue, one job a checkpoint (exit 0
+whatever it finds: a flag is the line's and the job's `health`, which `triforce job wait` says):
+
+```
+triforce job run --express --agent A --task T --subtask probe-it456 --desc "lab.watch probe of RUN it456" \
+    --timeout 15m -- .venv/bin/python -m triforce.lab.watch --probe RUN@it456
+```
+
+What it costs (measured Dec 11, load 35-70): Gohma's 100 episodes 9-87 s a checkpoint; the overworld's 3060
+(ten tasks, 102 states) 95-355 s.  At a checkpoint every 1/16 of a run that is 2-23 minutes of the express queue for
+a boss teacher and 25-95 for the overworld: every checkpoint by default; every second one halves it where the
+queue is short.
 
 Calibrated on the seed-2000 reads of 40 checkpoint sets (`../triforce-gen48/target/s1run/reads`, 100 a state, cut to
 the probe's counts): it flags overworld s2's `start` from it1596 and Gohma at it720 (and it585, 89, a dip read back
 at 100 by it630), the rooms teacher's trap rooms (cap 20) and wallmaster's 1x45 W collapses, and nothing in
 rooms/s2, gleeok, digdogger, dodongo, manhandla, ganon or wizzrobe s1 and s2.  Overworld s1, listed healthy, read
 97, 80, 54, 37, 83 on `start` over the same checkpoints: the probe flags its it1596 and it1710 (and it1482 at 100 a
-state), a dip its final recovered from.
+state), a dip its final recovered from.  z 1.8 adds patra's 9x16 W and 9x52 cave at it2394 of others/s1 (66 and 45
+of 100), noise or not; z 2.0 is kept.
+
+Played (Dec 11, `--probes-dir`, nothing filed): overworld s2 at it1254-1596, healthy to it1482 (30 of 30 on `start`),
+**flagged at it1596** (`start` 11 of 30, upper 0.55, against 0.88), no other of its 102 states; overworld s1 flagged at
+it1596 and it1710 (`start` 16 and 12 of 30); Gohma at every checkpoint, **flagged at it585 and it720** (89 and 88 of
+100, against 100), healthy at it630, it675 and the final it733 (93 of 100: upper 0.966 against the best lower bound
+0.962, a hair inside); rooms/s2 (it1001-1456, 42 a state) and gleeok (it3256-4440, 100 a state) nothing.
 
 ### The recipe on record
 
