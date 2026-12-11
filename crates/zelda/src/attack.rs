@@ -601,11 +601,11 @@ fn door_touch(view: &GameView, dir: u8) -> Touch {
         DoorType::FalseWall | DoorType::FalseWall2 => Touch::Blocks,
         DoorType::Bomb if opened => Touch::LeavesRoom,
         DoorType::Bomb => Touch::Blocks,
-        // asm:Door_TouchKey (`crate::locks`): a door command running lets Link through a closed locked door once his
-        // timer is out (to the next room); the magic key or a key opens it.
+        // asm:Door_TouchKey, read by `crate::locks` (the reader the emulator tests check): a door command running lets
+        // Link through a closed locked door once his timer is out (to the next room); the magic key or a key opens it.
         DoorType::Key | DoorType::Key2 => {
             use crate::locks::KeyDoorTouch;
-            match crate::locks::touch_key_door(opened, command, timer, view.magic_key(), view.keys()) {
+            match crate::locks::locked_door_touch(view, d) {
                 KeyDoorTouch::Open => Touch::Passes,
                 KeyDoorTouch::PassesShut => Touch::LeavesRoom,
                 KeyDoorTouch::MagicKey | KeyDoorTouch::SpendsKey => Touch::Unlocks,

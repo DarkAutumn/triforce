@@ -18,9 +18,10 @@
 //! What the rest of the crate asks here: [`opens_locked_doors`] (a push into a locked door opens it: the MOVE mask,
 //! `GameView::can_pass_doorway`), [`locked_doors_open`] and [`unlockable_doors`] (the room's locked doors are ways
 //! through for the wavefronts: the objective's, PBRS's, linger's), [`search_keys`] (the key count the key-aware map
-//! search plans with), [`key_door_touch`] (the handler's outcome, frame by frame: the look-ahead's
-//! `attack::door_touch`). Without the magic key each is exactly the key-count rule it replaced (`keys > 0`, `keys`),
-//! so today's routes, which never hold it, play as before. The cheat ledger grants no key while it is held
+//! search plans with), [`key_door_touch`] (the handler's outcome, frame by frame; the look-ahead's
+//! `attack::door_touch` reads it by [`locked_door_touch`]). Without the magic key each is exactly the key-count rule
+//! it replaced (`keys > 0`, `keys`), so today's routes, which never hold it, play as before. The cheat ledger grants
+//! no key while it is held
 //! (`crate::cheats::needs`, `CheatLedger::follow_route`).
 
 use crate::enums::Direction;
@@ -55,13 +56,6 @@ pub enum KeyDoorTouch {
     SpendsKey,
 }
 
-impl KeyDoorTouch {
-    /// The touch starts the door's opening (by the magic key or a key).
-    pub const fn unlocks(self) -> bool {
-        matches!(self, KeyDoorTouch::MagicKey | KeyDoorTouch::SpendsKey)
-    }
-}
-
 /// asm:Door_TouchKey on what it reads: the door's bit in `CurOpenedDoors` (`opened`), a door command running
 /// (`command`), Link's `ObjTimer` as the handler reads it (`timer`), `InvMagicKey` and `InvKeys`.
 pub const fn touch_key_door(opened: bool, command: bool, timer: u8, magic_key: bool, keys: i32) -> KeyDoorTouch {
@@ -78,22 +72,25 @@ pub const fn touch_key_door(opened: bool, command: bool, timer: u8, magic_key: b
     }
 }
 
-/// What pushing into the door on `direction`'s side does on the next frame from `view` ([`touch_key_door`]); None
-/// when that side is no locked door (types 5 and 6) or Link is in no dungeon room. The handler reads Link's timer
-/// after the frame's NMI has counted it down once.
+/// What pushing into the door on `direction`'s side does on the next frame from `view` ([`locked_door_touch`]); None
+/// when that side is no locked door (types 5 and 6) or Link is in no dungeon room.
 pub fn key_door_touch(view: &GameView, direction: Direction) -> Option<KeyDoorTouch> {
     let door = decode_room_state(view.ram()).door(direction)?;
-    if !matches!(door.door_type, DoorType::Key | DoorType::Key2) {
-        return None;
-    }
+    matches!(door.door_type, DoorType::Key | DoorType::Key2).then(|| locked_door_touch(view, direction))
+}
+
+/// [`touch_key_door`] on `view`'s RAM for the door on `direction`'s side, which the caller knows is a locked door
+/// (the look-ahead's `attack::door_touch` has decoded it already). The handler reads Link's timer after the frame's
+/// NMI has counted it down once.
+pub fn locked_door_touch(view: &GameView, direction: Direction) -> KeyDoorTouch {
     let ram = view.ram();
-    Some(touch_key_door(
+    touch_key_door(
         ram[CUR_OPENED_DOORS] & direction.value() != 0,
         ram[TRIGGERED_DOOR_CMD] != 0,
         ram[LINK_TIMER].saturating_sub(1),
         view.magic_key(),
         view.keys(),
-    ))
+    )
 }
 
 /// A push into a closed locked door opens it: Link holds the magic key or a key (asm:Door_TouchKey's (3) and (5)).
@@ -120,7 +117,9 @@ pub fn unlockable_doors(view: &GameView) -> Vec<Direction> {
 }
 
 /// The key count the key-aware map search (`GameMap::find_next_rooms`) plans with: Link's keys, or with the magic key
-/// [`MAGIC_KEY_KEYS`] (every locked door opens and none spends a key).
+/// [`MAGIC_KEY_KEYS`] (every locked door opens and none spends a key). A locked door still costs the search
+/// `LOCKED_COST` (4 room moves) with the magic key, though it adds only the opening's 8 frames to the walk: a route
+/// for the 100% run decides whether that bias stays (inert today).
 pub fn search_keys(view: &GameView) -> i32 {
     if view.magic_key() { MAGIC_KEY_KEYS } else { view.keys() }
 }
@@ -153,8 +152,6 @@ mod tests {
                 }
             }
         }
-        assert!(MagicKey.unlocks() && SpendsKey.unlocks());
-        assert!(![Open, Waits, PassesShut, Blocks].iter().any(|t| t.unlocks()));
     }
 
     fn view(level: u8, keys: u8, magic: bool) -> GameView {

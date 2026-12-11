@@ -194,7 +194,7 @@ fn the_magic_key_opens_every_locked_door_on_a_keys_frames_and_spends_none() {
             Some((push(&mut s, d), s))
         };
         let Some((key, _)) = run(2, false) else { return };
-        let (magic, s) = run(0, true).unwrap();
+        let (magic, mut s) = run(0, true).unwrap();
         let (rich, _) = run(3, true).unwrap();
         let (none, _) = run(0, false).unwrap();
         assert_eq!(key.touches.first(), Some(&KeyDoorTouch::SpendsKey), "{name}: {:?}", key.touches);
@@ -205,7 +205,14 @@ fn the_magic_key_opens_every_locked_door_on_a_keys_frames_and_spends_none() {
         assert_eq!((rich.frames, rich.keys), (key.frames, 3), "{name}: 3 keys kept");
         assert!(none.touches.iter().all(|&t| t == KeyDoorTouch::Blocks) && none.frames.is_none(), "{name}");
         assert_eq!(none.touches.len(), 90, "{name}: at the mouth throughout");
-        // Through with the magic key: the door's flag in this room and the opposite side's in the next.
+        // Through with the magic key (the push ends as the leave starts, mode 6; the room id changes at the end of
+        // the scroll's init, mode 7): the door's flag in this room and the opposite side's in the next.
+        for _ in 0..300 {
+            if s.state().full_location() != here {
+                break;
+            }
+            s.press(0, 1);
+        }
         let next = neighbour(here, d);
         assert_eq!(s.state().full_location(), next, "{name}: {}", describe(&s));
         let ram = s.state().ram();
@@ -390,7 +397,7 @@ fn a_running_door_command_passes_link_shut_and_the_magic_key_then_opens_the_door
         s.press(direction_buttons(d), 1);
         assert_eq!(s.state().var(Var::DoorwayDir), i32::from(d.value()), "{why}: in the doorway: {}", describe(&s));
         assert!(s.state().is_door_locked(d) && s.state().keys() == i32::from(keys), "{why}: shut, unpaid");
-        for _ in 0..90 {
+        for _ in 0..300 {
             if s.state().full_location() != here {
                 break;
             }

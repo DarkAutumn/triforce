@@ -556,16 +556,22 @@ impl CheatLedger {
             return None;
         }
         self.route_step = Some(step);
-        let mut grant = completion.step_grant()?;
+        let grant = completion.step_grant()?;
         if self.natural {
             return None;
         }
-        // No key while the magic key is held: the game never spends one (asm:Door_TouchKey).
-        if session.state().magic_key() {
-            grant.keys = 0;
-        }
+        let grant = Self::held_grant(grant, session.state().magic_key());
         let step = self.route_grant(grant);
         CheatItem::ALL.iter().any(|&item| step.set[item].is_some()).then(|| Self::write(session, step))
+    }
+
+    /// A route step's `grant` as given while Link holds the magic key (`magic_key`) or not: no key with it, which the
+    /// game never spends (asm:Door_TouchKey).
+    fn held_grant(mut grant: ItemCounts<u8>, magic_key: bool) -> ItemCounts<u8> {
+        if magic_key {
+            grant.keys = 0;
+        }
+        grant
     }
 
     fn counts(state: &GameView) -> ItemCounts<i32> {
@@ -806,6 +812,23 @@ mod tests {
         l.reset(ENTRANCE, NONE, of(8, 0, 0));
         assert_eq!(l.route_grant(ItemCounts { bombs: 8, keys: 0, rupees: 0 }), CheatStep::default());
         assert_eq!(l.route_granted(CheatItem::Bombs), 0);
+    }
+
+    /// A route step's grant while the magic key is held writes no key (`CheatLedger::follow_route`): the bombs and
+    /// rupees of the same grant are given as without it, and no key is route-granted or ever counted.
+    #[test]
+    fn a_route_grant_gives_no_key_while_the_magic_key_is_held() {
+        const ROOM: MapLocation = MapLocation::new(9, 0x76, false);
+        let grant = ItemCounts { bombs: 4, keys: 2, rupees: 0 };
+        let mut l = CheatLedger::default();
+        l.reset(ROOM, NONE, of(1, 0, 0));
+        let s = l.route_grant(CheatLedger::held_grant(grant, true));
+        assert_eq!(s.set, set(Some(4), None, None));
+        assert_eq!((l.route_granted(CheatItem::Keys), l.route_granted(CheatItem::Bombs)), (0, 3));
+        assert_eq!(l.settle(ROOM, NONE, of(4, 0, 0)).cheated, cheats(0, 0, 0));
+        let mut l = CheatLedger::default();
+        l.reset(ROOM, NONE, of(1, 0, 0));
+        assert_eq!(l.route_grant(CheatLedger::held_grant(grant, false)).set, set(Some(4), Some(2), None), "without it");
     }
 
     /// A run continued from a state keeps each kind as it was ([`CheatLedger::grants`] round trip): leaving takes
