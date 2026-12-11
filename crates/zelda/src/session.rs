@@ -486,6 +486,18 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// The power bracelet's rocks (`crate::rocks`; off by default, no route turns it on yet): MOVE N or S is offered
+    /// wherever it pushes the room's rock or follows its slide (`crate::rocks::allow_pushes`), and the executor holds
+    /// such a MOVE behind the sliding rock until it comes to rest (`Executor::rock_pushes`). The mask is recomputed
+    /// when it changes.
+    pub fn set_rock_pushes(&mut self, on: bool) {
+        if self.executor.rock_pushes == on {
+            return;
+        }
+        self.executor.rock_pushes = on;
+        self.refresh_mask();
+    }
+
     /// Plays `map` from now on (phase X: the map of the route an episode plays, `GameMap::route_map`); the state and
     /// the mask are rebuilt when it is another.
     pub fn set_map(&mut self, map: Arc<GameMap>) {
@@ -1078,6 +1090,9 @@ impl<N: Nes> Session<N> {
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
         let mut mask = compute_action_mask_on_demand(state, self.on_demand);
+        if self.executor.rock_pushes {
+            crate::rocks::allow_pushes(&mut mask, state);
+        }
         if self.walk_fence {
             crate::actions::fence_clocks(&mut mask, state, &crate::game::lying_clocks(&state.ram()[..0x800]));
         }

@@ -77,6 +77,8 @@ const ADDR_GRID_OFFSET: usize = 0x394;
 pub(crate) const ADDR_LINK_STATUS: usize = 0xAC;
 /// Link's knockback direction (ObjShoveDir slot 0); the game takes no direction input while it is set.
 pub(crate) const ADDR_LINK_SHOVE_DIR: usize = 0xC0;
+/// The type of the room's tile object (`ObjType` of slot `$0B`; the power bracelet's rock, `crate::rocks`).
+const ROCK_SLOT_TYPE: usize = 0x34F + crate::rocks::TILE_OBJECT_SLOT;
 pub(crate) const ADDR_SWORD_ANIMATION: usize = 0xB9;
 const ADDR_TREASURE_FLAG: usize = 0xBF;
 const ADDR_TRIGGERED_DOOR_CMD: usize = 0x54;
@@ -483,6 +485,10 @@ pub struct Executor<S> {
     /// [`crate::objectives::ganon_opening_lead_in`] holds (GanonOpening, Dec 17: the scene's one free frame and the
     /// frame after control, 2 and 1 pixels up the line before its walk starts).
     pub ganon_lead_in: bool,
+    /// The power bracelet's rocks (kept by `Session`: `crate::Session::set_rock_pushes`; off by default, no route sets
+    /// it yet): a MOVE that pushes the room's rock or follows its slide (`crate::rocks::move_pushes`) holds its press
+    /// behind the sliding rock and ends on the frame the slide does.
+    pub rock_pushes: bool,
     /// The latched buttons (A, B, Select, Start) the game read as held when this action began
     /// ([`latched_held`]): the action's first frame that presses one of them is preceded by one frame of no buttons.
     release: u8,
@@ -516,6 +522,7 @@ impl<S> Default for Executor<S> {
             ganon_unseen: false,
             ganon_opening: false,
             ganon_lead_in: false,
+            rock_pushes: false,
             release: 0,
         }
     }
@@ -677,7 +684,9 @@ impl<S> Executor<S> {
         // (the wall's single frame) lands on a frame Link's walk does not step only by its phase: with the closing
         // frame gone the d7 probe's phase moved and the Armos never woke.
         let armos = is_move && state.is_secret_armos_direction(action.direction);
-        let pushing = is_move && (state.is_push_block_direction(action.direction) || pushing_stone || armos);
+        // The power bracelet's rock (only with `rock_pushes`): held as the gravestone's push, ended with the slide below.
+        let rock = is_move && self.rock_pushes && crate::rocks::move_pushes(state, action.direction);
+        let pushing = is_move && (state.is_push_block_direction(action.direction) || pushing_stone || armos || rock);
         let mut first = true;
         // Round 36: on a dock-warp step a MOVE along the land below the dock's row ends on the clip's column (the
         // water spot nearest the dock, `crate::clips::dock_spot`), where the session offers the clip: only while it
@@ -831,6 +840,10 @@ impl<S> Executor<S> {
                 }
             } else if turning.is_none() {
                 walked += 1;
+            }
+            // The rock has come to rest and its stairs show (the slot is emptied on the slide's last frame).
+            if rock && m.read(ROCK_SLOT_TYPE) != crate::rocks::ROCK {
+                return None;
             }
             before = after;
         }
@@ -1329,7 +1342,10 @@ impl<S> Executor<S> {
                 continue;
             }
             let status = m.read(ADDR_LINK_STATUS);
-            let other = held_out(m.ram(), start_location) || (halted && halts_next_frame(m));
+            // The shortcut cave (mode `$C`, the rocks' stairs): its init lays it out and walks Link in, as a cave's
+            // (asm:ModeCShortcut_Init_JumpTable), before play resumes (`IsUpdatingMode`). No route enters it yet.
+            let shortcut_entry = mode == crate::rocks::MODE_SHORTCUT && m.read(ADDR_IS_UPDATING_MODE) == 0;
+            let other = held_out(m.ram(), start_location) || shortcut_entry || (halted && halts_next_frame(m));
             if other || status & 0xF0 == CATCH_POSE {
                 if self.capture_pre_entry && is_pre_entry(|a| m.read(a as usize)) {
                     self.last_pre_entry = Some(capture(m, self));

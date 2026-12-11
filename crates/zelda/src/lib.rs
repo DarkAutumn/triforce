@@ -38,6 +38,7 @@ pub mod objectives;
 pub mod object_rules;
 pub mod power_on;
 pub mod rng;
+pub mod rocks;
 pub mod room;
 pub mod room_entry;
 pub mod room_state;
