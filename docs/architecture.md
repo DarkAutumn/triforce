@@ -1481,6 +1481,30 @@ route plans and plays as before. Shutters, bomb walls and false walls never take
 `key_door_touch`, opens with the magic key on the frames a key opens it in and spends none (at 0 and 3 keys), and is
 saved open in both rooms; with neither it is a wall; the magic key opens no shutter or bomb wall.
 
+### The economy for a 100% run (`crates/zelda/src/shops.rs`, `potion.rs`; Dec 11)
+
+Not on the route and not wired into any action, mask, observation or reward: today's two purchases (0x44's arrows,
+0x34's food) stay a MOVE onto the ware with the rupees topped up by `cheats::shop_need`, and no route takes a potion.
+What a 100% run needs is here as rules and a controller-only driver, proven in the game by
+`crates/zelda/tests/shops.rs` (from the start state each cave is entered through 0x77's cave mouth with the room id
+set to a room of that cave, as `triforce/probe.py` does; a dungeon room by the probe's door method):
+
+- `shops::CAVES`: every overworld cave `$10`-`$23` (selector byte, ware bytes, prices, a first-quest room), checked
+  against the overworld block and the cave's RAM; `cave_flags` builds `CaveFlags` as asm:Cave_Init_SetUpTextAndWares.
+- A purchase: `shops::deal` (asm:Cave_State2TalkOrShopOrDoorCharge: X exact, Y within 5 of `$98`, no debit pending,
+  `InvRupees` >= price, the sword caves' container tests, hints, the money game, the gifts) and `Inventory::take`
+  (asm:Item_Take's classes and caps); `Inventory::after` is the settled inventory. `RupeeCount` is
+  asm:Inv_ChangeRupees frame by frame (one rupee each even frame, the cap of 255 dropping a credit, the floor of 0
+  dropping a debit); `credit`/`debit` the settled purse.
+- `shops::bomb_offer`: the `$4F` seller of level 5 `$17` and level 7 `$48` (+4 capacity, refill, 100 rupees tested
+  on `InvRupees` alone). `shops::money_game`: the order and amounts drawn from `Random+1`/`+2`, the payout.
+  `shops::kills_to_fairy`: the kill counter's fairy at exactly 16 kills since Link was hurt.
+- `potion.rs`: `Refill` (asm:World_FillHearts, 43 frames an empty heart), `can_drink`, the letter's place on the item
+  screen (`letter_selectable`: hidden under a potion) and `selection_after_last_dose`.
+- Drivers (buttons only, any `Nes`): `shops::drive::{until_free, walk_to, walk_onto_ware, buy, until_settled}`,
+  `potion::drive::{drink, show_letter}`, and `submenu::select` (the item screen, the same procedure as the
+  executor's `select_item`, for the items no action uses yet).
+
 ### Lingering (`crates/zelda/src/linger.rs`)
 
 `LingerTracker.reset(state)` / `update(change, hearts_taken=0)` measures progress without changing gameplay.

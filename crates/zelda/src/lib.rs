@@ -38,6 +38,7 @@ pub mod nes;
 pub mod objectives;
 pub mod object_rules;
 pub mod power_on;
+pub mod potion;
 pub mod rng;
 pub mod rocks;
 pub mod room;
@@ -47,6 +48,7 @@ pub mod screen;
 pub mod session;
 pub mod shield;
 pub mod shooter;
+pub mod shops;
 pub mod split;
 #[cfg(feature = "zcore")]
 pub mod state_file;
