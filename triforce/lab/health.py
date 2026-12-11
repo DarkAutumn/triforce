@@ -33,7 +33,9 @@ decides, as many episodes for every room.
 30% (``BURN_IN``) and hold enough episodes: success's highest lower Wilson bound (``Z`` 2.5), a long-episode share's
 lowest upper bound, a mean's median.  Against the run's best over all its iterations, a run still learning reads as
 collapsed until it peaks (gen1's digdogger, gleeok, rooms: 16-58% of their late iterations); against the best so far
-only a fall from where the run had been is flagged.
+only a fall from where the run had been is flagged.  A run still training (no ``train_summary.json``) counts its
+30% of the iterations it was started for (``planned_iterations``, HealthWatch): its checkpoints are judged as its
+end will judge them (``lab.watch`` judges each one as the run saves it).
 
 **Flags** (calibrated on every iteration of the 14 gen1 runs, docs/lab.md "A teacher's health"):
 
@@ -69,8 +71,10 @@ import argparse
 import functools
 import json
 import math
+import numbers
 import re
 import sys
+from array import array
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -104,7 +108,9 @@ STARVED_SHARE = 0.15               # ... flagged below this share of the run's f
 CURRICULUM = ('curriculum_success', 'curriculum_point')
 STARVED = 'starved'
 
-_ROOM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/[^/]+/(episodes|success_rate)$')
+_ROOM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/([^/]+)/(episodes|success_rate)$')
+# HealthWatch (Dec 11): a start room's endings by entry, shares of its room-entry episodes (``triforce.metrics``).
+_ENDING = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/([^/]+)/ending/([^/]+)$')
 # (pattern, metric, the count key's suffix, the base key's suffix): a rate's count over its own episodes.
 _RATES = ((re.compile(r'^(?:family/([^/]+)/)?linger/room/([^/]+)/long_tail_episodes$'), 'long_tail',
            'long_tail_episodes', 'episodes'),
@@ -149,74 +155,170 @@ class Track:
 
 
 @dataclass
+class Entry:
+    """One (family, start room and entry)'s room-entry episodes by iteration (``lab.watch``'s subjects): the episodes,
+    their successes, and per ending (``.../ending/<name>``, logged since HealthWatch) its episodes."""
+    family: str
+    room: str
+    episodes: np.ndarray
+    successes: np.ndarray
+    endings: dict = field(default_factory=dict)
+
+
+@dataclass
 class Series:
     iterations: np.ndarray
     subjects: list
     tracks: list = field(default_factory=list)
     families: dict = field(default_factory=dict)     # a lab run's family -> its episodes (room and curriculum starts)
+    entries: list = field(default_factory=list)      # ``Entry`` by (family, room/entry)
+
+
+class Columns:
+    """A training's ``metrics.jsonl`` as columns: the iterations as logged and every key ``read_series`` reads, NaN
+    where a row lacks it (or holds no number).  ``read`` adds the complete lines a file holds past what it read
+    before (``offset``), ``add`` one iteration's metrics as the training logs them (``lab.watch``): a training's
+    metrics are read once, however often it is judged."""
+
+    def __init__(self):
+        self.iterations = array('q')
+        self.columns: dict = {}
+        self.skipped: set = set()
+        self.offset = 0
+
+    def __len__(self) -> int:
+        return len(self.iterations)
+
+    def add(self, iteration: int, record: dict):
+        count = len(self.iterations)
+        for key in record:
+            if key not in self.columns and key not in self.skipped:
+                if _wanted(key):
+                    self.columns[key] = array('d', [math.nan]) * count
+                else:
+                    self.skipped.add(key)
+        for key, column in self.columns.items():
+            value = record.get(key)
+            # As ``MetricsLogger.log`` writes them: a number (numpy's too), nothing for None or a non-finite one.
+            column.append(float(value) if isinstance(value, numbers.Real) and math.isfinite(value) else math.nan)
+        self.iterations.append(int(iteration))
+
+    def read(self, path) -> int:
+        """Adds the complete lines of ``path`` past ``offset`` (a line still being written waits for the next call);
+        returns the rows added."""
+        added = 0
+        with open(path, 'rb') as file:
+            file.seek(self.offset)
+            for line in file:
+                if not line.endswith(b'\n'):
+                    break
+                self.offset += len(line)
+                if line.strip():
+                    record = json.loads(line)
+                    self.add(record['iteration'], record)
+                    added += 1
+        return added
+
+    def values(self, key: str, order: np.ndarray) -> Optional[np.ndarray]:
+        """``key``'s column in ``order`` (NaN where absent); None without the key."""
+        found = self.columns.get(key)
+        return None if found is None else np.array(found, dtype=np.float64)[order]
 
 
 def read_series(path) -> Series:
     """The subjects of a training's ``metrics.jsonl`` (the module docstring).  A lab run's ``family/<key>/`` numbers
     are read, else (a single-family run) the top-level ones."""
-    rows = []
-    with open(path, encoding='utf-8') as file:
-        for line in file:
-            if line.strip():
-                record = json.loads(line)
-                rows.append((int(record['iteration']), {k: v for k, v in record.items()
-                                                        if isinstance(v, (int, float)) and _wanted(k)}))
-    rows.sort(key=lambda row: row[0])
-    count = len(rows)
-    episodes = defaultdict(lambda: np.zeros(count))
-    sums = defaultdict(lambda: np.zeros(count))
-    weights = defaultdict(lambda: np.zeros(count))
-    tails = defaultdict(lambda: np.zeros(count)), defaultdict(lambda: np.zeros(count))
-    waste = defaultdict(lambda: np.zeros(count)), defaultdict(lambda: np.zeros(count))
-    curricula = defaultdict(lambda: np.zeros((4, count)))   # (episodes, successes, points, pointed)
-    families = defaultdict(lambda: np.zeros(count))
-    for index, (_, values) in enumerate(rows):
-        room_episodes: dict = defaultdict(float)
-        for key, value in values.items():
-            match = _ROOM.match(key)
-            if match and match[3] == 'episodes' and value > 0:
+    columns = Columns()
+    columns.read(path)
+    return series_of(columns)
+
+
+def series_of(columns: Columns) -> Series:
+    """``read_series`` of the rows ``columns`` holds, in iteration order."""
+    # pylint: disable=too-many-locals, too-many-branches, too-many-statements
+    logged = np.array(columns.iterations, dtype=np.int64)
+    order = np.argsort(logged, kind='stable')
+    count = len(order)
+
+    def column(key: str) -> Optional[np.ndarray]:
+        return columns.values(key, order)
+
+    def known(values: Optional[np.ndarray]):
+        return 0.0 if values is None else np.where(np.isnan(values), 0.0, values)
+
+    def plus(store: dict, key, values: np.ndarray):
+        store[key] = store[key] + values if key in store else values
+
+    episodes: dict = {}
+    sums: dict = {}
+    weights: dict = {}
+    tails: tuple = ({}, {})
+    waste: tuple = ({}, {})
+    curricula: dict = {}                    # (family, room/entry) -> [episodes, successes, points, pointed]
+    families: dict = {}
+    entries: dict = {}                      # (family, room, entry) -> [episodes, successes, {ending: episodes}]
+    for key in columns.columns:
+        match = _ROOM.match(key)
+        if match and match[4] == 'episodes':
+            values = column(key)
+            played = values > 0
+            if played.any():
+                held = np.where(played, values, 0.0)
+                won = np.where(played, values * known(column(key[:-len('episodes')] + 'success_rate')), 0.0)
                 subject = (match[1] or '', match[2])
-                rate = values.get(key[:-len('episodes')] + 'success_rate', 0.0)
-                room_episodes[subject] += value
-                sums[(*subject, 'success')][index] += value * rate
-                weights[(*subject, 'success')][index] += value
-        for subject, held in room_episodes.items():
-            episodes[subject][index] = held
-        for key, value in values.items():
-            for pattern, metric, suffix, base in _RATES:
-                match = pattern.match(key)
-                if match:
-                    total = values.get(key[:-len(suffix)] + base, 0.0)
-                    if total > 0:
-                        sums[(match[1] or '', match[2], metric)][index] += value
-                        weights[(match[1] or '', match[2], metric)][index] += total
-            match = _LINGER.match(key)
-            if match and room_episodes.get((match[1] or '', match[2])):
-                held = room_episodes[(match[1] or '', match[2])]
-                tails[0][(match[1] or '', match[2])][index] += value * held
-                tails[1][(match[1] or '', match[2])][index] += held
-            match = _WASTE.match(key)
-            if match and values.get(f'family/{match[1]}/episodes', 0.0) > 0:
-                held = values[f'family/{match[1]}/episodes']
-                waste[0][match[1]][index] += value * held
-                waste[1][match[1]][index] += held
-            match = _CURRICULUM.match(key)
-            if match and value > 0:
-                track = curricula[(match[1] or '', match[2])]
-                track[0][index] += value
-                track[1][index] += value * values.get(key[:-len('episodes')] + 'success_rate', 0.0)
-                point = values.get(key[:-len('episodes')] + 'point')
-                if point is not None:
-                    track[2][index] += value * point
-                    track[3][index] += value
-            match = _FAMILY_EPISODES.match(key)
+                plus(episodes, subject, held)
+                plus(sums, (*subject, 'success'), won)
+                plus(weights, (*subject, 'success'), held)
+                found = entries.setdefault((match[1] or '', match[2], match[3]), [0.0, 0.0, {}])
+                found[0] = found[0] + held
+                found[1] = found[1] + won
+    for key in columns.columns:
+        match = _ENDING.match(key)
+        if match and (match[1] or '', match[2], match[3]) in entries:
+            found = entries[(match[1] or '', match[2], match[3])]
+            plus(found[2], match[4], known(column(key)) * found[0])
+        for pattern, metric, suffix, base in _RATES:
+            match = pattern.match(key)
             if match:
-                families[match[1]][index] += value
+                total = known(column(key[:-len(suffix)] + base))
+                values = column(key)
+                counted = ~np.isnan(values) & (total > 0)
+                if counted.any():
+                    plus(sums, (match[1] or '', match[2], metric), np.where(counted, values, 0.0))
+                    plus(weights, (match[1] or '', match[2], metric), np.where(counted, total, 0.0))
+        match = _LINGER.match(key)
+        if match and (match[1] or '', match[2]) in episodes:
+            held = episodes[(match[1] or '', match[2])]
+            values = column(key)
+            counted = ~np.isnan(values) & (held > 0)
+            if counted.any():
+                plus(tails[0], (match[1] or '', match[2]), np.where(counted, values * held, 0.0))
+                plus(tails[1], (match[1] or '', match[2]), np.where(counted, held, 0.0))
+        match = _WASTE.match(key)
+        if match:
+            held = known(column(f'family/{match[1]}/episodes'))
+            values = column(key)
+            counted = ~np.isnan(values) & (held > 0)
+            if counted.any():
+                plus(waste[0], match[1], np.where(counted, values * held, 0.0))
+                plus(waste[1], match[1], np.where(counted, held, 0.0))
+        match = _CURRICULUM.match(key)
+        if match:
+            values = column(key)
+            started = values > 0
+            if started.any():
+                held = np.where(started, values, 0.0)
+                prefix = key[:-len('episodes')]
+                point = column(prefix + 'point')
+                pointed = started & ~np.isnan(point) if point is not None else np.zeros(count, dtype=bool)
+                track = curricula.setdefault((match[1] or '', match[2]), np.zeros((4, count)))
+                track[0] += held
+                track[1] += held * known(column(prefix + 'success_rate'))
+                track[2] += np.where(pointed, held * known(point), 0.0)
+                track[3] += np.where(pointed, held, 0.0)
+        match = _FAMILY_EPISODES.match(key)
+        if match:
+            plus(families, match[1], known(column(key)))
     # The means judge only a run without the rates (gen1's): the linger tail by room, the rows' aimless waste by family.
     if not any(key[2] == 'long_tail' for key in sums):
         for subject in tails[0]:
@@ -229,6 +331,7 @@ def read_series(path) -> Series:
     if any(family for family, _ in episodes):     # a lab run: its families' numbers, not the run's sums of them
         for subject in [s for s in episodes if not s[0]]:
             del episodes[subject]
+        entries = {key: found for key, found in entries.items() if key[0]}
     subjects = []
     for family, room in sorted(episodes):
         subject = Subject(family, room, episodes[(family, room)])
@@ -240,7 +343,9 @@ def read_series(path) -> Series:
     if any(family for family, _ in curricula):
         curricula = {key: found for key, found in curricula.items() if key[0]}
     tracks = [Track(family, room, *curricula[(family, room)]) for family, room in sorted(curricula)]
-    return Series(np.array([iteration for iteration, _ in rows], dtype=np.int64), subjects, tracks, dict(families))
+    return Series(logged[order], subjects, tracks, families,
+                  [Entry(family, f'{room}/{entry}', *entries[(family, room, entry)])
+                   for family, room, entry in sorted(entries)])
 
 
 def _wanted(key: str) -> bool:
@@ -298,13 +403,14 @@ def windows(subject: Subject, window: int = WINDOW, episodes: int = EPISODES) ->
     return Windows(start, held, sums, weights)
 
 
-def levels(found: Windows, end: int, burn_in: float = BURN_IN, quantile: float = QUANTILE) -> dict:
+def levels(found: Windows, end: int, burn_in: float = BURN_IN, quantile: float = QUANTILE,
+           first: Optional[int] = None) -> dict:
     """Per metric the subject's level at the iteration ``end`` (an index): over the windows that end there or before,
-    begin after the first ``burn_in`` of the run's iterations and hold ``MIN_EPISODES`` of the metric's episodes, a
-    falling rate's best (highest) lower Wilson bound, a rising rate's best (lowest) upper bound, a mean's median
-    (``quantile``).  The best so far, not the run's: a run still learning is not flagged, a collapse from where it
-    had been is."""
-    first = math.ceil(burn_in * len(found.start))
+    begin after the first ``burn_in`` of the run's iterations (``first``: that index, when the run's length is not its
+    rows', ``judge``'s ``planned``) and hold ``MIN_EPISODES`` of the metric's episodes, a falling rate's best
+    (highest) lower Wilson bound, a rising rate's best (lowest) upper bound, a mean's median (``quantile``).  The best
+    so far, not the run's: a run still learning is not flagged, a collapse from where it had been is."""
+    first = math.ceil(burn_in * len(found.start)) if first is None else first
     result = {}
     for metric in found.sums:
         sums, weights = found.sums[metric][:end + 1], found.weights[metric][:end + 1]
@@ -406,14 +512,16 @@ def judge_families(families: dict, index: int, first: int, iterations: np.ndarra
             for family, value in means.items()]
 
 
-def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, episodes: int = EPISODES) -> dict:
+def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, episodes: int = EPISODES,
+          planned: Optional[int] = None) -> dict:
     """Every checkpoint's verdict (``checkpoints``: iterations; one past the series' last is judged at its last):
     ``checkpoints`` (by iteration: ``healthy``, ``flags``, ``closest``: per metric the judged subject nearest its
     limit, ``judged``: the subjects with enough episodes, ``unjudged``: the others, ``families``), ``last_healthy``
-    and the settings."""
+    and the settings.  ``planned``: the iterations of a run still training (``planned_iterations``), whose first
+    ``BURN_IN`` sets no level: its checkpoints are judged as its end will judge them."""
     iterations = series.iterations
     prepared = [(subject, windows(subject, window, episodes)) for subject in series.subjects]
-    first = math.ceil(BURN_IN * len(iterations))
+    first = burn_in_index(len(iterations), planned)
     result = {}
     for checkpoint in sorted(set(int(c) for c in checkpoints)):
         index = int(np.searchsorted(iterations, checkpoint, side='right')) - 1
@@ -425,7 +533,7 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
         for subject, found in prepared:
             if not subject.episodes[:index + 1].any():
                 continue        # not played yet
-            judged_here = judge_subject(subject, found, levels(found, index), index, iterations)
+            judged_here = judge_subject(subject, found, levels(found, index, first=first), index, iterations)
             if not judged_here:
                 unjudged.append({'family': subject.family, 'room': subject.room,
                                  'episodes': round(float(found.episodes[index]), 1),
@@ -466,6 +574,12 @@ def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
             'starved_share': STARVED_SHARE}
 
 
+def burn_in_index(rows: int, planned: Optional[int] = None) -> int:
+    """The first index past the burn-in: ``BURN_IN`` of the run's rows, or of its ``planned`` iterations while it
+    trains."""
+    return math.ceil(BURN_IN * max(rows, planned or 0))
+
+
 # ------------------------------------------------------------------------------------------------------ runs
 
 def run_checkpoints(run_dir: Path, series: Optional[Series] = None) -> tuple[list[int], Optional[int]]:
@@ -476,17 +590,38 @@ def run_checkpoints(run_dir: Path, series: Optional[Series] = None) -> tuple[lis
     return numbered, final
 
 
-def judge_run(run_dir, window: int = WINDOW, episodes: int = EPISODES, extra: Iterable[int] = ()) -> dict:
-    """``health.json``'s content for a run: ``judge`` of its numbered checkpoints, its final one (``final``) and
-    ``extra`` iterations, with ``verdict`` (the final checkpoint's: ``healthy``, ``flagged`` or ``unjudged``)."""
+def planned_iterations(run_dir) -> Optional[int]:
+    """The iterations a run still training was started for (``run.json``'s ``args`` or its manifest's arguments);
+    None for a run that ended (its ``train_summary.json`` written) or says nothing: its rows are its length."""
     run_dir = Path(run_dir)
-    series = read_series(run_dir / 'metrics.jsonl')
+    if (run_dir / 'train_summary.json').is_file() or not (run_dir / 'run.json').is_file():
+        return None
+    try:
+        record = json.loads((run_dir / 'run.json').read_text(encoding='utf-8')) or {}
+    except ValueError:
+        return None
+    for found in ((record.get('args') or {}).get('iterations'),
+                  ((record.get('manifest') or {}).get('arguments') or {}).get('iterations')):
+        if isinstance(found, int) and found > 0:
+            return found
+    return None
+
+
+def judge_run(run_dir, window: int = WINDOW, episodes: int = EPISODES, extra: Iterable[int] = (),
+              series: Optional[Series] = None) -> dict:
+    """``health.json``'s content for a run: ``judge`` of its numbered checkpoints, its final one (``final``) and
+    ``extra`` iterations, with ``verdict`` (the final checkpoint's: ``healthy``, ``flagged`` or ``unjudged``); a run
+    still training against its planned length (``planned_iterations``).  ``series``: its metrics already read
+    (``lab.watch``)."""
+    run_dir = Path(run_dir)
+    series = read_series(run_dir / 'metrics.jsonl') if series is None else series
     numbered, final = run_checkpoints(run_dir, series)
     if final is None:
         raise ValueError(f"{run_dir / 'metrics.jsonl'}: no iteration logged")
-    result = judge(series, [*numbered, final, *extra], window, episodes)
+    planned = planned_iterations(run_dir)
+    result = judge(series, [*numbered, final, *extra], window, episodes, planned)
     state = result['checkpoints'][final]['healthy']
-    return {'schema': SCHEMA, 'run': str(run_dir), 'final': final, 'numbered': numbered,
+    return {'schema': SCHEMA, 'run': str(run_dir), 'final': final, 'numbered': numbered, 'planned': planned,
             'families': sorted({s.family for s in series.subjects}),
             'verdict': 'unjudged' if state is None else 'healthy' if state else 'flagged', **result}
 
@@ -567,8 +702,10 @@ def run_health(run_dir, iteration: Optional[int], families: Optional[Iterable[st
     run_dir = Path(run_dir)
     record = {'run': str(run_dir), 'iteration': iteration, 'families': [], 'flags': [], 'unjudged': []}
     written = health = read_health(run_dir)
+    # A run still training writes health.json at each checkpoint (lab.watch): its rolling final is judged anew.
     if health is not None and health.get('settings') == settings(window, episodes) \
-            and (iteration is None or iteration in health['checkpoints']):
+            and (iteration in health['checkpoints'] if iteration is not None
+                 else health.get('planned') is None or (run_dir / 'train_summary.json').is_file()):
         source = HEALTH_NAME
     elif (run_dir / 'metrics.jsonl').is_file():
         try:

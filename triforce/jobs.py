@@ -177,6 +177,15 @@ def progress(done: float, total: Optional[float] = None, unit: str = 'runs', lab
              (f'$."{key}"', json.dumps(report), job))
 
 
+def report_health(record: dict):
+    """A training's health at its last checkpoint for the queue (``lab.watch``, HealthWatch): the job's ``health``
+    (its ``HEALTH:`` line, state and iteration), which ``triforce job wait`` says the moment it changes and ``list``
+    shows, as it does SLOW.  Nothing outside a job; a queue that can't be written is ignored (the job goes on)."""
+    job = job_id()
+    if job is not None:
+        _execute("UPDATE jobs SET health = ? WHERE id = ?", (json.dumps(record), job))
+
+
 class Speed:
     """A training's steps a second for the queue (``jobspeed``; round40.md "Steps a second on record"): after each
     iteration ``update`` writes the job's ``speed`` (its steps so far, the last iteration's steps a second, the run's

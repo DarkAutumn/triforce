@@ -300,7 +300,8 @@ the terminal info's `aimless`, the episode's room visits' `zelda::aimless` summe
 bench's `aimless_frames` use).
 
 **The judge.** `python -m triforce.lab.health RUN [--window 30] [--episodes 100] [--at IT ...] [--json] [--write]`
-(RUN a run dir, a store run `FAMILY/RUN` or a `ckpt.pt`; exit 1 when the final checkpoint is flagged). Per family and
+(RUN a run dir, a store run `FAMILY/RUN` or a `ckpt.pt`; exit 1 when the final checkpoint is flagged; a run still
+training is judged against its planned length, "A training's health as it trains" below). Per family and
 start room, the window ending at each saved checkpoint (the numbered ones and the final) against the room's level,
 **the best so far**:
 
@@ -423,6 +424,77 @@ The shipped checkpoints:
 | `gen1-wizzrobe/s1c1368` | it1831 | healthy | 9x10 success 0.93 (upper 0.97) ≥ 0.79 | it1831 |
 
 The long-episode rates have no gen1 data (logged since this change); they follow success's rule.
+
+### A training's health as it trains (HealthWatch, Dec 11)
+
+The owner, Dec 11: "Yes to a health check flag every so many iterations. Early is good [...] Should it be a regular
+check in case of collapse?"  One check at every numbered checkpoint covers both, a room the run never learned and a
+late collapse (`triforce.lab.watch`; its docstring has the rules and the numbers).
+
+**In the training.** `lab.train` keeps the metrics it logs as columns (`health.Columns`: a resumed run's
+`metrics.jsonl` read once) and at each numbered checkpoint judges the run (about 1 s for the overworld's 3,838
+columns; the columns take 56 MB at its 1831 iterations): it prints a `HEALTH:` line in its log, reports it as the
+job's `health` (`triforce job wait` says it at its first look and the moment it changes; `triforce job list` shows it,
+as it does SLOW) and writes `health.json` (`lab.health`'s verdicts, judged against the planned length, and `watch`).
+Nothing in it stops the training: a failure is a `HEALTH: ... not judged (...); the training goes on` line.
+
+```
+HEALTH: gen4-wizzrobe/s2 it456: FLAGGED: NEVER-LEARNED wizzrobe@d3first 9:0x10/S: success 0.002 (upper 0.007) of 1762 starts (1762 room, 0 curriculum) it357-456, best window 0.05 | probe due: python -m triforce.lab.watch --probe gen4-wizzrobe/s2@it456
+```
+
+**Any run, live or finished, from any checkout** (it reads the metrics only): `python -m triforce.lab.watch RUN`
+(each checkpoint's line; exit 1 when one is flagged), `--follow [--interval 60]` (each new checkpoint's line as the
+run saves it, until it ends), `--json`.
+
+**The flags from the metrics**, by (family, start room, entry), the room's entries apart:
+
+- **NEVER-LEARNED**: from it300, the room's starts over the last 100 iterations, room and curriculum starts together
+  (a room its tracks still bring in is learning), at least 100, with an upper Wilson bound (z 2.5) under 0.05, when no
+  window of its room starts so far reached 0.10 (one that had is a collapse).  The line names the ending its room
+  starts keep meeting where the run logs it: training logs `room/<room>/<entry>/ending/<name>` since this change.
+- **COLLAPSE**: `lab.health`'s success rule (above) by entry.
+- `lab.health`'s other flags at the checkpoint (long tails, aimless, after the kill, curriculum tracks, starved
+  families).
+
+A run still training is judged against the iterations it was started for (`health.planned_iterations`, `run.json`'s
+`args`): its first 30% sets no level, as the finished run's `health.json` will judge it.  Judged on its rows so far
+instead, healthy runs' early checkpoints read as collapsed (rooms/s2 at it184, overworld/s2 at it228); every consumer
+of a teacher judges a live run the same way now (a checkpoint in its first 30% is unjudged).
+
+When each case fires (every checkpoint of the recorded runs):
+
+| run | checkpoints | flagged | what |
+|---|---|---|---|
+| `gen4-wizzrobe/s2` | every 114 | it456 and every one after | NEVER-LEARNED 9x10 S (0.002 of 1762 starts it357-456; readable by eye at it684); also COLLAPSE 6x38 S, 6x3a W, 9x05 E at it1026 (a joint dip, recovered) |
+| `gen1-boss-aquamentus/s1r` | every 45 | it720, it733 | COLLAPSE 1x35 S (0.07 against 0.74); aimless; it675 healthy |
+| `gen1-ganon/s1r` | every 45 | it733 | COLLAPSE 9x42 S (0.43 against 0.80), its tail; it720 healthy |
+| `gen4-rooms/s1` (the cap-20 trap rooms) | every 91 | it364 on | NEVER-LEARNED 4x02 W (0 of 191 room and curriculum starts) and 3x5a W (learned at about it500); COLLAPSE 3x4c S from it1092 |
+| `gen4-others/s1` | every 114 | 18 of 23 | wallmaster 7x0d W never learned (it trains in its own slot), wallmaster starved, pols-voice 8x4c cave at it1140 |
+| `gen4-wallmaster/s` | every 100 | it300-500, it1200, it1500 | 1x45 W and 7x0d W not yet learned; 1x45 W's collapse (its read: 8 of 100 at it1500) |
+| `gen4-darknut/s1` | every 114 | it684 | COLLAPSE 8x3f W (0.20 of 20, against 0.64), recovered at it798 |
+| `gen4-boss-gohma/s1`, `gen4-overworld/s2` | | none | their collapses are the act mode's (below) |
+| healthy: `gen4-overworld/s1`, `gen4-rooms/s2`, `gen4-boss-gleeok/s1`, `gen4-wizzrobe/s1`, boss-manhandla, digdogger, dodongo, aquamentus a1 and a2, ganon | | none | |
+
+**The probe.** A collapse of the act mode does not show in training's sampled success: overworld s2's power-on
+`start` read 92, 100, 39, 33, 30 over its last five checkpoints and trained at 1.00; Gohma read 88 at it720 and
+trained at 0.97-1.00 (nothing else moved before it: its hits rose from 0.002 to 0.15-0.5 a visit only in its last 27
+iterations, and no per-room entropy is logged).  `python -m triforce.lab.watch --probe RUN@itN [RUN@itN ...]` (a
+queue job, `triforce job run --express`; the lead, Dec 11, over the Nov 26 rule for this probe only) plays the
+checkpoint in the project's act mode on every seed start state of the run's tasks (the yaml each trained on, as its
+manifest records it; the reads' `specialists/d3first/FAMILY.yaml` for the groups), seed 2000 every time, 1000
+episodes a run spread over its states (30 to 100 a state: Gohma 100, Wizzrobe 67, the overworld's 102 states 30),
+files the result with the run (the store's `outputs`, kind `watch-probe`; a run outside the store `<run>/probes/`;
+`--probes-dir DIR` a trial that leaves the store alone) and prints the
+checkpoint's line.  **PROBE-COLLAPSE**: a state whose upper Wilson bound (z 2.0) is under the best lower bound of the
+run's earlier probes.  Every `HEALTH:` line says when its checkpoint's probe is due, with the command, and the last
+earlier probe's verdict (its first flag).
+
+Calibrated on the seed-2000 reads of 40 checkpoint sets (`../triforce-gen48/target/s1run/reads`, 100 a state, cut to
+the probe's counts): it flags overworld s2's `start` from it1596 and Gohma at it720 (and it585, 89, a dip read back
+at 100 by it630), the rooms teacher's trap rooms (cap 20) and wallmaster's 1x45 W collapses, and nothing in
+rooms/s2, gleeok, digdogger, dodongo, manhandla, ganon or wizzrobe s1 and s2.  Overworld s1, listed healthy, read
+97, 80, 54, 37, 83 on `start` over the same checkpoints: the probe flags its it1596 and it1710 (and it1482 at 100 a
+state), a dip its final recovered from.
 
 ### The recipe on record
 

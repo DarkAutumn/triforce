@@ -61,7 +61,9 @@
   and ``.../harvested_success_rate`` split them by the start (``info['harvested']``: one of the pool's harvested
   states), each where the rollout has such episodes; round 45: ``.../route_episodes``, ``.../route_success_rate``,
   ``.../other_episodes`` and ``.../other_success_rate`` split the room starts by the layout the reset rule served
-  (``info['route_layout']``: the route's planned spawn cycle or another reachable one), and
+  (``info['route_layout']``: the route's planned spawn cycle or another reachable one); HealthWatch (Dec 11):
+  ``.../ending/<end-condition>``, the room starts' endings (fractions of its ``.../episodes``: ``lab.watch`` names a
+  room never learned by the ending it keeps meeting), and
   ``.../curriculum_episodes`` and ``.../curriculum_success_rate`` count the curriculum starts in the room (not in
   ``.../episodes``, which are room starts only), and 2.0.2.x's ``.../curriculum_point`` is their mean current point /
   track length (``lab.health`` flags a room whose point never moves).
@@ -183,7 +185,8 @@ class RolloutMetrics:
         self.block_episodes = self.blocks = 0
         self.curriculum_block_episodes = self.curriculum_blocks = 0
         self.hits = 0
-        self.rooms = Counter()                          # (room key, entry, 'episodes' | 'successes' | 'hits') -> n
+        # (room key, entry, 'episodes' | 'successes' | 'hits' | 'ending:<end-condition>' | ...) -> n
+        self.rooms = Counter()
 
     def add_steps(self, actions, frames, interrupts):
         """Counts one batch of env steps: ``actions`` ``[n, 3]`` (kind, direction, duration indices), ``frames``
@@ -282,6 +285,7 @@ class RolloutMetrics:
             self.rooms[(*room, 'episodes')] += 1
             self.rooms[(*room, 'successes')] += info.get('outcome') == 'success'
             self.rooms[(*room, 'hits')] += int(info.get('hits', 0))
+            self.rooms[(*room, f"ending:{info.get('ending', 'unknown')}")] += 1
             if 'harvested' in info:
                 kind = 'harvested' if info['harvested'] else 'seed'
                 self.rooms[(*room, f'{kind}_episodes')] += 1
@@ -381,6 +385,9 @@ class RolloutMetrics:
                 result[f'room/{room}/{entry}/episodes'] = float(count)
                 result[f'room/{room}/{entry}/success_rate'] = self.rooms[(room, entry, 'successes')] / count
                 result[f'room/{room}/{entry}/hits'] = self.rooms[(room, entry, 'hits')] / count
+            elif field.startswith('ending:'):
+                result[f"room/{room}/{entry}/ending/{field[len('ending:'):]}"] = count / self.rooms[
+                    (room, entry, 'episodes')]
             elif field in ('seed_episodes', 'harvested_episodes', 'curriculum_episodes', 'route_episodes',
                            'other_episodes', 'phase_episodes') and count:
                 kind = field.split('_')[0]

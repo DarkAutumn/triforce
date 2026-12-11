@@ -736,7 +736,7 @@ def unit_job(unit: str) -> Optional[int]:
 def wait_report(con, job_id: int, now: float) -> list[str]:
     """What ``triforce job wait`` says of a running job every ``WAIT_REPORT_SECONDS``: its progress and, for a
     training, its steps a second against its normal (``jobspeed.speed_line``) and the SLOW line when it is
-    (``jobspeed.slow_line``)."""
+    (``jobspeed.slow_line``).  Its ``HEALTH:`` line is said apart, when it changes (``health_news``)."""
     found = q.read_jobs(con, 'id = ?', (job_id,))
     if not found or found[0]['status'] != 'running':
         return []
@@ -751,15 +751,46 @@ def wait_report(con, job_id: int, now: float) -> list[str]:
     return lines
 
 
+def health_line(job: dict) -> Optional[str]:
+    """A training's (or a probe's) ``HEALTH:`` line at its last checkpoint (``jobs.report_health``, ``lab.watch``),
+    None before its first."""
+    report = job.get('health')
+    return report.get('line') if isinstance(report, dict) else None
+
+
+def health_news(units: list, seen: dict) -> list[str]:
+    """``triforce job wait``'s look at every poll: the ``HEALTH:`` line of each of ``units``' jobs whose health
+    changed since ``seen`` (unit -> the last record said), so the waiting agent hears a flag at once."""
+    news = []
+    try:
+        con = q.connect()
+        try:
+            for unit in units:
+                job_id = unit_job(unit)
+                found = [] if job_id is None else q.read_jobs(con, 'id = ?', (job_id,))
+                report = found[0].get('health') if found else None
+                if isinstance(report, dict) and report != seen.get(unit):
+                    seen[unit] = report
+                    news.append(f"#{job_id} {report.get('line')}")
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        pass
+    return news
+
+
 def cmd_wait(args) -> int:
     """``triforce job wait UNIT...``: blocks until the detached jobs ended, shows the end of each one's output and
     exits with the worst of their exit codes (1 for a job that ended without its closing line: killed).  Every
     ``WAIT_REPORT_SECONDS`` it says each running job's progress, a training's steps a second against its normal and
-    SLOW when it is; a training's last line is its verdict (``jobspeed.final_line``: IN or OUT OF BOUNDS).
-    Stopping this command stops nothing: the jobs go on, and it can be run again."""
+    SLOW when it is; a training's last line is its verdict (``jobspeed.final_line``: IN or OUT OF BOUNDS).  A
+    training's ``HEALTH:`` line (``lab.watch``, at each checkpoint it saves) is said at the first look and whenever it
+    changes (``health_news``, every ``WAIT_POLL_SECONDS``).  Stopping this command stops nothing: the jobs go on, and
+    it can be run again."""
     deadline = None if args.timeout is None else time.monotonic() + args.timeout
     pending, worst = list(args.units), 0
     reported = None
+    seen: dict = {}
     while pending:
         if reported is None or time.monotonic() - reported >= WAIT_REPORT_SECONDS:
             reported = time.monotonic()
@@ -774,6 +805,8 @@ def cmd_wait(args) -> int:
                     con.close()
             except (OSError, sqlite3.Error):
                 pass
+        for news in health_news(pending, seen):
+            say(news)
         for unit in list(pending):
             if unit_active(unit):
                 continue
@@ -1231,7 +1264,7 @@ def cmd_list(args) -> int:
             lines = q.describe(job, now, places.get(job['id']), state.config)
             if job['status'] == 'queued':
                 lines.insert(3, state.waits(job))
-            lines[3:3] = speeds.get(job['id'], [])
+            lines[3:3] = [*speeds.get(job['id'], []), *([health_line(job)] if health_line(job) else [])]
             print(f"  #{job['id']} {lines[0]}")
             for line in lines[1:]:
                 if line:
