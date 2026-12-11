@@ -439,9 +439,66 @@ def bombmen():
     report(w, '7:0x48 at (78,98)')
 
 
+FOOD, WHISTLE = 0x65D, 0x65C
+
+
+def owner_recorder():
+    """The owner's route (Dec 11): the plays out of Level 5 with Levels 2-5's pieces ("whistle to d4"); out of 0x4d
+    after Level 8 with every piece but Level 7's and the index on Level 4 ("whistle to d3"); from 0x52 after Level 7
+    with all eight and the index on Level 3 ("warp whistle to d1")."""
+    for name, ram, target, what in (
+            ('d3first_0_0bc_0.state', {INDEX: 0, TRIFORCE: 0x1E}, 0x45, '0x0b out of Level 5 -> 0x45'),
+            ('d3first_0_4dw_v2_0.state', {INDEX: 3, TRIFORCE: 0xBF, WHISTLE: 1}, 0x74, '0x4d after Level 8 -> 0x74'),
+            ('d3first_0_52n_0.state', {INDEX: 2, TRIFORCE: 0xFF, WHISTLE: 1}, 0x37, '0x52 after Level 7 -> 0x37')):
+        w = staged(name, ram)
+        w.select_b(SLOT['recorder'])
+        print('hits:', search(w, what, target, most=3))
+
+
+def owner_meat():
+    """0x4d's shop under the bottom right tree (D0,A0): the blue candle's fire, the stairs, the food (100)."""
+    w = staged('d3first_0_4dw_v2_0.state', {CANDLE: 1, RUPEES: 101, FOOD: 0})
+    report(w, 'start')
+    print('  0x4d tree burned:', burn_tree(w, 0xD0, 0xA0))
+    if into_cave(w, 0xD0, 0xA0):
+        print('  wares (slots, types):', w.objects())
+        take_ware(w, 0x78)
+        report(w, f'0x4d shop, middle ware: food {w.r(FOOD)}')
+
+
+def owner_wraps():
+    """What the engine offers for the owner's wraps: 0x26 entered from E (no W exit in game.yaml: "screen wrap 0x27 ->
+    0x26 -> 0x25"), 0x6b's bottom edge ("screen wrap S to N"), and 0x6d entered from W (the barrier before the
+    burn spot of d3first's tree)."""
+    w = staged('d3first_0_27e_0.state', {})
+    if leave(w, 'W', 0x26):
+        w.game.set_clips(True)
+        print('  0x26: CLIP offered', {d: w.game.skip_available(d) for d in 'NSWE'}, 'at', w.where())
+        try:
+            print('  act CLIP E:', w.game.act('CLIP E'))
+        except Exception as error:                      # pylint: disable=broad-except
+            print('  act CLIP E refused:', error)
+        w.until(lambda w: w.room != 0x26, 'LEFT', 120)
+        report(w, 'after CLIP E and Left')
+    w = staged('d3first_0_6dn_0.state', {CANDLE: 1})
+    if leave(w, 'W', 0x6C) and leave(w, 'W', 0x6B):
+        w.game.set_clips(True)
+        for x in range(0x10, 0xF0, 0x10):
+            if travel(w, lambda c, r, x=x: (c, r) == (x // 8, 20), f'({x:#04x},$DD)'):
+                print(f'  0x6b at ({w.x:#04x},{w.y:#04x}): CLIP offered',
+                      {d: w.game.skip_available(d) for d in 'NSWE'})
+                break
+        if leave(w, 'E', 0x6C) and leave(w, 'E', 0x6D):
+            spot = lambda c, r: r == 4 and 0x17 <= c <= 0x19      # noqa: E731  (B8-CF, 5D): d3first's burn spot
+            found = bfs(w, spot) or bfs(w, spot, feet=True)
+            print('  0x6d from W: a walk to the burn spot (B8-CF, 5D):', 'found' if found else 'none (the barrier)')
+            print('\n'.join(f'    {row}' for row in grid(w)))
+
+
 def main():
     require_job()
-    walks = {'recorder': recorder, 'candle': candle, 'sword': sword, 'bracelet': bracelet, 'bombmen': bombmen}
+    walks = {'recorder': recorder, 'candle': candle, 'sword': sword, 'bracelet': bracelet, 'bombmen': bombmen,
+             'owner_recorder': owner_recorder, 'owner_meat': owner_meat, 'owner_wraps': owner_wraps}
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('walk', nargs='*', default=list(walks), choices=list(walks))
     args = parser.parse_args()

@@ -71,6 +71,20 @@ def test_a_walk_a_wrap_exit_and_the_whirlwind_are_followed(tmp_path):
         """) == []
 
 
+def test_a_wrap_leaves_by_a_side_with_no_exit_into_the_room_beside_it(tmp_path):
+    """The owner's 100% route wraps out of 0x26's solid W edge into 0x25 (game.yaml lists no W exit there): a wrap
+    step may; a walk may not."""
+    assert problems_of(tmp_path, """\
+        - {level: 0, room: '0x26', entry: E, exit: W, wrap: true}
+        - {level: 0, room: '0x25', entry: E, exit: end}
+        """) == []
+    found = problems_of(tmp_path, """\
+        - {level: 0, room: '0x26', entry: E, exit: W}
+        - {level: 0, room: '0x25', entry: E, exit: end}
+        """)
+    assert len(found) == 1 and 'W is not an exit of the room' in found[0], found
+
+
 def test_the_shortcut_cave_joins_its_four_rooms(tmp_path):
     """The stairs under 0x23's rock lead through the shortcut cave to 0x79 (or 0x1d, 0x49), nowhere else; the cave
     has no stairs out of 0x24."""

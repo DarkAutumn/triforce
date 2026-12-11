@@ -555,18 +555,18 @@ def test_a_drafts_moves_tunnels_and_cellars(monkeypatch):
 
 
 def test_the_hundred_draft_counts_every_item_and_draws_the_shortcut():
-    """The 100% draft (docs/routes/hundred.md): the bracelet (0:0x24's treasure) and the magic boomerang (2:0x4f's)
-    count from the step after their rooms, all 16 heart containers by Level 9, the white sword before Level 5; the
-    shortcut cave is a tunnel curve from 0x23 to 0x79."""
+    """The owner's 100% route (docs/routes/hundred.md): the bracelet (0:0x24's treasure) and the magic boomerang
+    (2:0x4f's) count from the step after their rooms; 12 heart containers at the magic sword's cave, all 16 by Level
+    9; the shortcut cave is a tunnel curve from 0x23 to 0x79."""
     plan = zelda_map.route_plan('hundred')
     bracelet = [i for i, s in enumerate(plan) if (s['level'], s['room']) == (0, 0x24)][0]
     assert 'power-bracelet' not in plan[bracelet]['items'] and 'power-bracelet' in plan[bracelet + 1]['items']
     boomerang = [i for i, s in enumerate(plan) if (s['level'], s['room']) == (2, 0x4f)][0]
     assert 'magic-boomerang' in plan[boomerang + 1]['items']
-    d5 = next(s for s in plan if (s['level'], s['room']) == (5, 0x76))
-    assert (d5['hearts'], d5['sword']) == (9, 'white')
+    sword = next(s for s in plan if (s['level'], s['room'], s['in_cave']) == (0, 0x21, True))
+    assert (sword['hearts'], sword['sword']) == (12, 'wood')
     d9 = next(s for s in plan if (s['level'], s['room']) == (9, 0x76))
-    assert d9['hearts'] == 16 and {'blue-ring', 'potion', 'magic-key', 'book', 'wand'} <= set(d9['items'])
+    assert d9['hearts'] == 16 and {'magic-key', 'book', 'wand', 'red-candle', 'letter'} <= set(d9['items'])
     assert (plan[-1]['exit'], len(plan[-1]['triforce'])) == ('end', 8) and 'red-ring' in plan[-1]['items']
     assert (0x23, 0x79, None, 'tunnel') in zelda_map.route_segments(plan, 0)
 

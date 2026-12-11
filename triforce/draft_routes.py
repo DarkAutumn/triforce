@@ -20,7 +20,8 @@ has ``level``, ``room`` (quoted hex), ``in_cave``, ``entry`` and ``exit`` as in 
 - ``exit: end``: the route ends in this room;
 - ``wrap: true``: the room is crossed by a screen wrap (``CLIP E`` / ``CLIP W``).  It is required on a step that
   leaves through one of game.yaml's wrap exits (a W exit with ``wrap: true``: 0x51 into 0x50, 0x60 into 0x5f), which
-  nothing but the wrap gets out of;
+  nothing but the wrap gets out of.  An overworld wrap step may also leave W or E by a side game.yaml has no exit on
+  (a wrap exit game.yaml does not list yet, e.g. 0x26 W in the owner's 100% route): it leads into the room beside it;
 - ``takes: [heart-container]``: what Link takes or buys in the room's overworld cave, or from a dungeon room's
   person (``TAKES``; a draft has no cave steps where game.yaml has no cave room, and game.yaml's ``treasure`` covers
   only what lies in the room itself), so the map can count hearts and items;
@@ -228,6 +229,13 @@ def way_problems(plan: list[dict], rooms: dict) -> list[str]:
             else:
                 entry = ('S' if exit_ == 'cave' else 'cave' if step['in_cave'] or target[0] != step['level']
                          else OPPOSITE[exit_])
+        elif step['wrap'] and step['level'] == 0 and not step['in_cave'] and exit_ in ('W', 'E'):
+            col = step['room'] % 16 + (1 if exit_ == 'E' else -1)
+            if not 0 <= col < 16:           # round the world: only game.yaml's own wrap exits (0x60 into 0x5f)
+                found.append(f'{at}: {exit_} is not an exit of the room (game.yaml has {list(exits)}); an unlisted '
+                             f'wrap round the world is not supported')
+                continue
+            target, entry = (0, step['room'] - step['room'] % 16 + col, False), OPPOSITE[exit_]
         else:
             found.append(f'{at}: {exit_} is not an exit of the room (game.yaml has {list(exits)})')
             continue
