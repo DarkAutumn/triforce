@@ -270,7 +270,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &state, wall_next, self.gc.candle_cheat(&state));
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next, f.candle && self.gc.candle_cheat(&state));
         self.s.set_on_demand(on_demand);
         let targets = (on_demand.bomb && zelda::cheats::bomb_opens(&map, state.full_location()))
             .then(|| zelda::objectives::route_bomb_targets(&map, &state, objective));

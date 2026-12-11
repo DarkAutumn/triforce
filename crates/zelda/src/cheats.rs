@@ -129,6 +129,12 @@ impl CheatItem {
         }
     }
 
+    /// The game itself gives the item back on every room entry: the candle's flame (asm:Room_EnterCommon zeroes
+    /// `HasUsedCandle`), so a room's grant of it is never written back out when Link leaves.
+    pub const fn room_bound(self) -> bool {
+        matches!(self, CheatItem::Candles)
+    }
+
     /// `bombs`, `keys`, `rupees`, `candles` (metric and JSON names: `cheated/<name>`, `cheated_<name>`).
     pub const fn name(self) -> &'static str {
         match self {
@@ -461,10 +467,15 @@ impl CheatLedger {
             let mut target = now;
             if left {
                 if held.granted > 0 {
-                    step.left_with[item] = Some((now - held.granted).max(0) as u8);
                     self.returned[item] += held.granted as u32;
+                    // The candle's flame is the room's: the room entry cleared the flag, so what Link holds now is
+                    // the new room's own flame and nothing is written (a demanded flame whose action ended in
+                    // another room: its fire, if made, went with the room).
+                    if !item.room_bound() {
+                        step.left_with[item] = Some((now - held.granted).max(0) as u8);
+                        target -= held.granted;
+                    }
                 }
-                target -= held.granted;
                 held.granted = 0;
             }
             // A route grant outstanding sets the bag aside: the room's need is met by the room's own grant alone.
@@ -582,9 +593,10 @@ impl CheatLedger {
     /// did). A unit the action asked for on demand (`Change::on_demand`) was written in by the session just before it
     /// played: it is a room's grant, so its use is a cheated one. A blue candle's flame given back that the action
     /// never used (the press dropped: Link hit or shoved first) is taken back at once, counted `returned`: the flag
-    /// is the room's (every room entry clears it), so the grant could not be told from the next room's own flame,
-    /// and a state saved meanwhile would carry a flame nobody counted; the next decision offers it again where the
-    /// rule still holds. `completion` hasn't followed the action yet.
+    /// is the room's (every room entry clears it), so a grant left outstanding could not be told from the next room's
+    /// own flame, and a state saved meanwhile would carry a flame nobody counted; the next decision offers it again
+    /// where the rule still holds. One whose action ended in another room is returned by [`CheatLedger::settle`],
+    /// nothing written ([`CheatItem::room_bound`]). `completion` hasn't followed the action yet.
     pub fn after_action<N: Nes>(
         &mut self,
         session: &mut Session<N>,
@@ -707,6 +719,13 @@ mod tests {
         assert_eq!(l.settle(NORTH, NONE, flame(1)), CheatStep::default(), "a room entry's flame is natural");
         assert_eq!(l.settle(TREE, NONE, flame(0)).cheated.candles, 0, "and so is its fire");
         assert_eq!((l.used.candles, l.cheated), (3, ItemCounts { candles: 1, ..ItemCounts::default() }));
+        // A demanded flame whose action ended in another room (a shove off the screen): the room entry gave the
+        // flag back, so nothing is written there; the grant is returned, never the new room's own flame.
+        l.demanded(CheatItem::Candles);
+        let s = l.settle(NORTH, NONE, flame(1));
+        assert_eq!((s.used.candles, s.cheated.candles, s.set.candles, s.left_with.candles), (0, 0, None, None));
+        assert_eq!((l.outstanding(CheatItem::Candles), l.returned.candles), (0, 1));
+        assert_eq!(l.settle(NORTH, NONE, flame(0)).cheated.candles, 0, "the new room's own fire");
     }
 
     #[test]

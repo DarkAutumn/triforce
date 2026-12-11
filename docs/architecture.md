@@ -1389,8 +1389,9 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
     flame: `cheats::CheatItem::Candles`, whose count is the flame still to make (`CheatItem::count`: 1 with a candle
     held and the flag clear), written in as the flag cleared (`CheatItem::byte`) and spent by the fire, one cheated
     candle. A flame given back whose press the game dropped is taken back at once (`CheatLedger::after_action`,
-    counted `returned`): the flag is the room's, so no flame is ever outstanding between actions and the state
-    contexts and checkpoints carry none. A route step's `grant:` never names candles. Tests:
+    counted `returned`), and one whose action ended in another room is returned with nothing written (the room entry
+    cleared the flag: `CheatItem::room_bound`): the flag is the room's, so no flame is ever outstanding between
+    actions and the state contexts and checkpoints carry none. A route step's `grant:` never names candles. Tests:
     `a_cheated_flame_is_one_cheated_candle`, `the_blue_candle_comes_on_demand_only_for_the_routes_burn`,
     `the_cheats_switch_is_off_unless_a_route_names_it`, `crates/env/tests/candle_cheat.rs` (0x6d's tree on `d3first`
     with the switch on for the test: a wasted flame then the cheated one, the stairs, one cheated candle; none off the

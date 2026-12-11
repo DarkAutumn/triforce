@@ -8,9 +8,10 @@
 //! after the press (asm:Tree_Update). 0x4d's shop tree and the rupee trees are no route's burns yet (game.yaml gives
 //! their rooms no `cave` exit, `zelda::game_map::Secret::Burn`): 0x4d is the room where nothing is offered.
 //!
-//! - A wasted flame in the tree's window, then CANDLE on demand there: nothing written until it is chosen, one
-//!   cheated candle, the stairs; none offered while the wasted fire still burns, away from the window, once the tree
-//!   is burned, in a room whose tree the route doesn't burn, with the red candle, or with the switch off.
+//! - A wasted flame in the tree's window, then CANDLE on demand there: nothing written until it is chosen (a search's
+//!   save, simulate, load leaves nothing), one cheated candle, the stairs, in the specialist env and in a chain; none
+//!   offered while the wasted fire still burns, away from the window, once the tree is burned, in a room whose tree
+//!   the route doesn't burn, for a family without the candle, with the red candle, or with the switch off.
 //! - A press the game drops (both fire slots full) gives the flame back at once, counted `returned`.
 //! - A room entry's fresh flame is the game's own: burned with it, nothing is cheated.
 //! - With the flame unused the switch changes nothing: the same actions play the same frames either way.
@@ -183,6 +184,12 @@ fn a_wasted_flame_comes_back_on_demand_as_one_cheated_candle_and_burns_the_tree(
     assert_eq!(candles(env.session()), [Direction::W], "toward the tree only: {}", env.session().mask());
     assert_eq!(env.session().state().var(Var::CandleUsed), 1, "nothing written until chosen");
     assert!(env.session().state().blue_flame_used());
+    // The search's round trip leaves the game and the ledger as they were: saved, the cheated CANDLE simulated, loaded.
+    let snapshot = env.save();
+    env.simulate(Action::parse("CANDLE W").unwrap()).unwrap();
+    env.load(&snapshot);
+    assert_eq!((env.session().state().var(Var::CandleUsed), env.cheats.cheated.candles), (1, 0), "after a simulation");
+    assert!(!env.session().state().link_fire_burning() && on_demand(env.mask_rules()), "after a simulation");
 
     step(&mut env, "CANDLE W");
     assert!(env.session().state().link_fire_burning() && env.session().state().blue_flame_used());
@@ -272,6 +279,29 @@ fn no_cheated_flame_with_the_red_candle_or_with_the_switch_off() {
         assert!(!on_demand(rules) && candles(off.session()).is_empty(), "switch off: {rules:?}");
     }
     assert_eq!(off.cheats.cheated.candles, 0);
+}
+
+/// The cheat follows the family's own `items.candle` switch: a family that doesn't play the candle gets no CANDLE on
+/// demand either, the route's switch on, the flame wasted, Link in the window.
+#[test]
+fn no_cheated_flame_for_a_family_without_the_candle() {
+    let Some(nes) = open_core() else { return };
+    let data = data(Some("d3first"));
+    let mut config = (*data.specialists["ow-moblin"]).clone();
+    config.ram_randomization = RamRandomization::default();
+    config.curriculum.enabled = false;
+    config.items.candle = false;
+    let opts = EnvOptions { start_state: Some(START.into()), lenient_actions: true, ..Default::default() };
+    let mut env = SpecialistEnv::new(Arc::new(config), data, nes, TfzStore::new(), opts).unwrap();
+    env.reset(Some(0), None).unwrap();
+    env.session_mut().apply_ram(&[(Var::Candle, BLUE)]);
+    stand(&mut env, WINDOW, Direction::E);
+    step(&mut env, "CANDLE E");
+    assert!(env.session().state().blue_flame_used());
+    wait_out_the_fire(&mut env);
+    stand(&mut env, WINDOW, Direction::S);
+    assert!(!on_demand(env.mask_rules()) && candles(env.session()).is_empty(), "{:?}", env.mask_rules());
+    assert_eq!(env.cheats.cheated.candles, 0);
 }
 
 /// A cheated flame whose press the game drops (SETUP: both fire slots hold a standing fire away from the tree,
@@ -415,4 +445,35 @@ fn the_switch_changes_nothing_while_the_flame_is_unused() {
     }
     assert_eq!(on.session().state().room().stairs_tiles(), [TREE]);
     assert_eq!((on.cheats.cheated, off.cheats.cheated), (Default::default(), Default::default()));
+}
+
+/// A chain counts it as the specialist env does: the flame wasted, CANDLE W on demand in the window, chosen by the
+/// chain's acting family, one cheated candle in the run's tally, nothing outstanding in its context, the stairs.
+#[test]
+fn a_chain_counts_the_cheated_candle() {
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = chain(nes, dir.path(), &data(Some("d3first")));
+    chain_step(&mut c, "WAIT 4");
+    place(c.session_mut(), WINDOW, Direction::E);
+    c.session_mut().act(Action::parse("CANDLE E").unwrap()).unwrap();
+    for _ in 0..40 {
+        chain_step(&mut c, "WAIT 4");
+        if !c.session().state().link_fire_burning() {
+            break;
+        }
+    }
+    place(c.session_mut(), WINDOW, Direction::S);
+    chain_step(&mut c, "WAIT 4");
+    assert!(on_demand(c.mask_rules()) && candles(c.session()) == [Direction::W], "{:?}", c.mask_rules());
+    chain_step(&mut c, "CANDLE W");
+    assert_eq!((c.cheated()[CheatItem::Candles], c.context().1.room.candles), (1, 0));
+    for _ in 0..40 {
+        if c.session().state().room().stairs_tiles() == [TREE] {
+            break;
+        }
+        chain_step(&mut c, "WAIT 4");
+    }
+    assert_eq!(c.session().state().room().stairs_tiles(), [TREE]);
+    assert_eq!(c.cheated()[CheatItem::Candles], 1);
 }

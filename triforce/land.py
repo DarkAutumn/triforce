@@ -84,8 +84,8 @@ FRESH = 'route-po-fresh'    # the official fresh set: the N seeds after WHOLE's
 PRODUCTS = 'stats'          # the landing's products (``land_products``): the store's part and the work folder
 TASK = 'Land'
 UNITS = 'units.json'        # a landing's queued jobs: piece -> detached unit
-RULE = ("the whole games that won: fewest cheated items (bombs, keys and rupees), then fewest frames, then the "
-        "lowest seed")
+RULE = ("the whole games that won: fewest cheated items (bombs, keys, rupees and candles), then fewest frames, then "
+        "the lowest seed")
 DETACHED = re.compile(r'detached as (\S+);')
 
 
