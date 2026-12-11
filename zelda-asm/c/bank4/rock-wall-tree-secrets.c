@@ -34,8 +34,8 @@
  *
  * tile_obj_index = object slot. State 0 waits: the rock needs the power bracelet, a gravestone nothing.
  * Link pushes only vertically: same X, his Y + 3 nearer than PushReach, and the vertical bits of his
- * input exactly up (from below) or down (from above). State 1 slides one square (32 frames at the q-speed
- * $20 every slot gets on room entry), then sets room flag $20 of the room where the push began and puts
+ * input exactly up (from below) or down (from above). State 1 slides one square (31 frames up, 32 down at the
+ * q-speed $20 every slot gets on room entry), then sets room flag $20 of the room where the push began and puts
  * stairs at the room's shortcut position, not where the object stood. Type $66 (no layout makes it)
  * leaves Armos tile $C0.
  */

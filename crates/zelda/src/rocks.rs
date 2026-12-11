@@ -14,8 +14,11 @@
 //! - The push: Link's X equals the rock's, `|Link Y + 3 - rock Y| < $11`, and the vertical bits of his input are
 //!   exactly the way toward it: up from below, down from above. Never sideways, no push timer. Standing on the grid
 //!   point below (rock Y + `$0D`) or above (rock Y - `$13`) already meets it.
-//! - Rock_Update reads the input direction Link's update left on an earlier frame: a press started from rest starts
-//!   the slide on its third frame ([`START_FROM_REST`]), a press already held on its first.
+//! - The slide starts on the first frame that ends with Link within that reach while his input direction
+//!   (`ObjInputDir`, set from the controller one frame after the press) was already that way at the frame's start: a
+//!   press from rest on a push spot starts it on its third frame ([`START_FROM_REST`]); a walk up or down the rock's
+//!   column, with the bracelet, starts it the frame Link comes within reach, wherever the walk began (measured: from
+//!   1-3 squares farther, on frames 6, 12, 18 below and 7, 13, 19 above).
 //! - The slide: `$10` pixels at the slot's q-speed (`$20` from the room entry: half a pixel a frame), by
 //!   asm:Obj_MoveByQSpeed's arithmetic on the slot's position fraction (zeroed by the room entry): 31 frames up, 32
 //!   down from a zero fraction ([`slide_frames`]). On its last frame the rock's square becomes rock tile `$C8` where it
@@ -26,7 +29,9 @@
 //!   out again at its own square too and can be pushed again.
 //! - The stairs lead to the shortcut cave (mode `$C`, cave index `$14`): stairs 1-3 at X `$50`, `$80`, `$B0`, Y `$9D`;
 //!   stairs n leads to the room n places after this one in the overworld's shortcut list (`$6BB2`, four rooms, wrapping;
-//!   asm:Warp_CheckSubroomExit), which is marked with flag `$20` so its stairs show.
+//!   asm:Warp_CheckSubroomExit), which is marked with flag `$20` so its stairs show; Link comes out at that room's exit
+//!   spot facing down. The game takes any stairs Link stands on at grid offset 0, so a walk along their row takes the
+//!   first it crosses: stairs 3 is reached from below, not past stairs 2.
 //!
 //! Nothing here is wired into today's action space, observation, mask or objective: these are the predicates, the
 //! forecast and the targets a later integration uses. The executor follows a push only when the session asks it to
@@ -35,6 +40,7 @@
 use crate::actions::ActionMask;
 use crate::enums::{ActionKind, Direction, Position, Tile};
 use crate::game::GameView;
+use crate::room::Target;
 use crate::vars::Var;
 
 /// The rock's object type (asm:RoomLayout_TileObjTypes).
@@ -54,8 +60,8 @@ pub const Q2_ROCK_ROOMS: [u8; 3] = [0x09, 0x11, 0x1B];
 /// The shortcut cave's three stairs: their X (stairs 1, 2, 3) and Y (asm:Warp_CheckSubroomExit).
 pub const SHORTCUT_STAIRS_X: [i32; 3] = [0x50, 0x80, 0xB0];
 pub const SHORTCUT_STAIRS_Y: i32 = 0x9D;
-/// Frames of a press from rest to the frame the slide starts: Rock_Update sees the input direction Link's update set
-/// on an earlier frame (measured: the slide's state is 1 after the third frame of a fresh press).
+/// Frames of a press from rest on a push spot to the frame the slide starts: the press reaches `ObjInputDir` on its
+/// second frame and Rock_Update sees it on the third (measured: the slide's state is 1 after the third frame).
 pub const START_FROM_REST: u32 = 3;
 /// The pixels a rock slides (asm:Obj_MoveByQSpeed's grid limit for slots other than Link's).
 pub const SLIDE_PIXELS: i32 = 0x10;
@@ -168,19 +174,25 @@ pub fn movable(state: &GameView) -> Option<Rock> {
     rock(state).filter(|r| r.sliding.is_none() && has_bracelet(state) && secret_applies(state))
 }
 
-/// The way a vertical press from where Link stands pushes the room's rock (asm:Rock_Update's geometry: his X its X,
+/// The way a vertical press from (`x`, `y`) pushes the room's rock (asm:Rock_Update's geometry: X its X,
 /// `|Y + 3 - its Y| < $11`): N from below, S from above; None where no press pushes it, or no rock would move.
-pub fn push_way(state: &GameView) -> Option<Direction> {
+fn push_way_from(state: &GameView, x: i32, y: i32) -> Option<Direction> {
     let rock = movable(state)?;
-    let (x, y) = (state.link.position.x, state.link.position.y);
     let delta = y + 3 - rock.y;
     (x == rock.x && delta.abs() < REACH).then_some(if delta >= 0 { Direction::N } else { Direction::S })
 }
 
-/// A MOVE `direction` from here starts the rock's slide: the press is the way toward it ([`push_way`]) and Link is
-/// free to press (not held by a Like-Like, not shoved).
+/// The way a vertical press from where Link stands pushes the room's rock ([`push_way_from`]).
+pub fn push_way(state: &GameView) -> Option<Direction> {
+    push_way_from(state, state.link.position.x, state.link.position.y)
+}
+
+/// A MOVE `direction` from here starts the rock's slide: the press is the way toward it from where it is judged (off
+/// the grid, the grid point the press across his line carries Link to first, `GameView::press_point`, as for the
+/// gravestone) and Link is free to press (not held by a Like-Like, not shoved).
 pub fn is_push_direction(state: &GameView, direction: Direction) -> bool {
-    free_to_press(state) && push_way(state) == Some(direction)
+    let (x, y) = state.press_point(direction).unwrap_or((state.link.position.x, state.link.position.y));
+    free_to_press(state) && push_way_from(state, x, y) == Some(direction)
 }
 
 /// The rock slides `direction` and Link stands behind it on its column within its reach: a MOVE that way goes on
@@ -240,12 +252,15 @@ pub fn slide_frames_left(state: &GameView) -> Option<u32> {
     Some(slide_frames(way, rock.offset, rock.frac, rock.qspeed))
 }
 
-/// The forecast of a press of `direction` held from this state: the frame of the press on which the slide starts and
-/// the one after which the stairs show; None where the press pushes nothing ([`is_push_direction`]). The slide starts
-/// on the press's first frame if Link's input direction already is that way (a press held on), else on its third
-/// ([`START_FROM_REST`]); the frame it starts on only arms it, the pixels move from the next ([`slide_frames`]).
+/// The forecast of a press of `direction` held from this state, Link within the rock's reach where he stands
+/// ([`push_way`]; off the grid the press's carry to the grid point is not counted: None): the frame of the press on
+/// which the slide starts and the one after which the stairs show; None where the press pushes nothing. The
+/// slide starts on the press's first frame if Link's input direction (`ObjInputDir`) already is that way (a press held
+/// on), else on its third ([`START_FROM_REST`]: the frame before pressed nothing); the frame it starts on only arms it,
+/// the pixels move from the next ([`slide_frames`]). (The one state between, after a press's first frame, shows nothing
+/// of the press in RAM yet.)
 pub fn push_forecast(state: &GameView, direction: Direction) -> Option<(u32, u32)> {
-    if !is_push_direction(state, direction) {
+    if !free_to_press(state) || push_way(state) != Some(direction) {
         return None;
     }
     let rock = rock(state)?;
@@ -321,15 +336,31 @@ pub fn stairs_flag(state: &GameView, room: u8) -> bool {
     flags & FLAG_STAIRS != 0 && flags & FLAG_SECRET_FOUND == 0
 }
 
-/// What the room's rock secret asks of a walk: its stairs once they show; before that, with a rock that would move,
-/// the spots to push it from (both, where Link can stand). Empty in any other room or without the bracelet.
+/// What the room's rock secret asks of a walk, in a shortcut room ([`shortcut_rooms`]; elsewhere, a pushed
+/// gravestone's stairs included, nothing): its stairs once they show and Link can walk to them; otherwise, with a rock
+/// that would move, the spots to push it from (both, where Link can stand). The rock is laid out again on its square
+/// on every entry, and in 0x23 and 0x79 it closes the ring of rocks around the stairs: there they show again but are
+/// reached only by a push. Stairs no walk reaches and no rock to push are still the target.
 pub fn targets(state: &GameView) -> Vec<RockTarget> {
-    if stairs_shown(state) && rock(state).is_none_or(|r| r.sliding.is_none()) {
-        if let Some(tile) = stairs_tile(state) {
-            return vec![RockTarget::Stairs(tile)];
-        }
+    if !playing_overworld(state) || !shortcut_rooms(state).contains(&state.location()) {
+        return Vec::new();
     }
-    push_spots(state).into_iter().map(RockTarget::Push).collect()
+    let spots: Vec<RockTarget> = push_spots(state).into_iter().map(RockTarget::Push).collect();
+    let Some(tile) = stairs_tile(state).filter(|_| stairs_shown(state)) else {
+        return spots;
+    };
+    let reached = state.room().wavefront(&[Target::Tile(tile)], &[], &[], false).get(state.press_tile()).is_some();
+    if reached || spots.is_empty() { vec![RockTarget::Stairs(tile)] } else { spots }
+}
+
+/// In a RAM image (CPU RAM), the room's rock slides `direction` with Link on its column: a walk up or down that column
+/// has started it (the executor holds such a MOVE behind it, `crate::Session::set_rock_pushes`).
+pub fn slides_toward(ram: &[u8], direction: Direction) -> bool {
+    let slot = TILE_OBJECT_SLOT;
+    ram[0x34F + slot] == ROCK
+        && ram[0xAC + slot] != 0
+        && ram[0x98 + slot] & 0x0C == direction.value()
+        && ram[0x70] == ram[0x70 + slot]
 }
 
 /// Link plays in the shortcut cave (mode `$C`, its init over: `IsUpdatingMode` set).
@@ -440,7 +471,7 @@ mod tests {
         // fourth sub-step of every second frame.
         assert_eq!(slide_frames(Direction::N, 0, 0, 0x20), 31);
         assert_eq!(slide_frames(Direction::S, 0, 0, 0x20), 32);
-        assert_eq!(slide_frames(Direction::N, -15, 0x80, 0x20), 1);
+        assert_eq!(slide_frames(Direction::N, -15, 0x80, 0x20), 2, "a borrow on every other frame: the next but one");
         assert_eq!(slide_frames(Direction::S, 15, 0x80, 0x20), 1);
         assert_eq!(slide_frames(Direction::S, 15, 0x00, 0x20), 2);
         assert_eq!(slide_frames(Direction::N, 0, 0, 0x40), 16, "a pixel a frame");

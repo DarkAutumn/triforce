@@ -731,7 +731,7 @@ impl<S> Executor<S> {
         // frame gone the d7 probe's phase moved and the Armos never woke.
         let armos = is_move && state.is_secret_armos_direction(action.direction);
         // The power bracelet's rock (only with `rock_pushes`): held as the gravestone's push, ended with the slide below.
-        let rock = is_move && self.rock_pushes && crate::rocks::move_pushes(state, action.direction);
+        let mut rock = is_move && self.rock_pushes && crate::rocks::move_pushes(state, action.direction);
         let pushing = is_move && (state.is_push_block_direction(action.direction) || pushing_stone || armos || rock);
         let mut first = true;
         // Round 36: on a dock-warp step a MOVE along the land below the dock's row ends on the clip's column (the
@@ -865,6 +865,11 @@ impl<S> Executor<S> {
             if SCROLLING_MODES.contains(&after.mode) {
                 return Some(Interrupt::Transition);
             }
+            // A walk up or down the rock's column starts its slide as soon as Link comes within its reach (with the
+            // bracelet the game needs no spot): from that frame the MOVE is held behind it too.
+            if is_move && self.rock_pushes && !rock && crate::rocks::slides_toward(m.ram(), action.direction) {
+                rock = true;
+            }
             if pose {
                 posed += 1;
             } else if is_move {
@@ -876,7 +881,7 @@ impl<S> Executor<S> {
                 }
                 if after.link != before.link {
                     stalled = 0;
-                } else if !pushing && after.ladder == before.ladder && !shove {
+                } else if !pushing && !rock && after.ladder == before.ladder && !shove {
                     // Link moves at least every other frame; two still frames means he hit something (a frame that
                     // puts the ladder away or lays it is still too, asm:Ladder_CheckAndDraw@StashLadder).
                     stalled += 1;

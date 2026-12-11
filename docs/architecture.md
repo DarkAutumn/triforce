@@ -852,20 +852,24 @@ The rules (asm:Rock_Update; zelda-asm/docs/items.md "Power Bracelet"): a room's 
 type `$62`, tile `$C8`); it waits for a push only with `InvBracelet` and in the quest its secret belongs to (room
 attribute F bits 7-6). Quest 1's rocks are in overworld rooms 0x1d, 0x23, 0x49 and 0x79 (the four shortcut rooms);
 those of 0x09, 0x11 and 0x1b are quest 2's and never move in quest 1. Link pushes on the rock's column within `$10`
-pixels (his Y + 3), up from below or down from above, never sideways; a fresh press starts the slide on its third
-frame, a held one on its first. The rock slides `$10` pixels at half a pixel a frame (31 frames up, 32 down from the
-room entry's fraction; `rocks::slide_frames` follows asm:Obj_MoveByQSpeed), Link held back while within `$10` of it,
+pixels (his Y + 3), up from below or down from above, never sideways; a press from rest on a push spot starts the
+slide on its third frame, a held one on its first, and a walk up or down the column starts it the frame Link comes
+within reach (with the bracelet a walk through that column pushes the rock unasked). The rock slides `$10` pixels at
+half a pixel a frame (31 frames up, 32 down from the room entry's fraction; `rocks::slide_frames` follows
+asm:Obj_MoveByQSpeed), Link held back while within `$10` of it,
 and on its last frame the stairs appear at the room's shortcut spot (0x1d (`$50`, `$70`), 0x23 (`$40`, `$90`), 0x49
 (`$50`, `$70`), 0x79 (`$90`, `$90`): never where the rock stood; in 0x23 and 0x79 inside a ring of rocks the push
 opens), room flag `$20` is set and the slot empties. The flag puts the stairs back on every later entry; the rock is
-laid out again on its own square. The stairs lead to the shortcut cave (mode `$C`): its stairs 1-3 (X `$50`, `$80`,
-`$B0`, Y `$9D`) lead 1-3 places on in the shortcut list, where Link comes out at the room's exit spot facing down.
+laid out again on its own square, where in 0x23 and 0x79 it closes the ring again. The stairs lead to the shortcut
+cave (mode `$C`): its stairs 1-3 (X `$50`, `$80`, `$B0`, Y `$9D`) lead 1-3 places on in the shortcut list, where Link
+comes out at the room's exit spot facing down.
 
 The module gives the predicates (`movable`, `push_way`, `is_push_direction`, `follows_slide`, `push_spots`), the
 forecast (`push_forecast`, `slide_frames_left`, `link_blocked_by_slide`), what appears (`stairs_spot`, `stairs_shown`,
-`stairs_flag`), the objective's targets (`targets`: the push spots, then the stairs), and the shortcut cave
-(`in_shortcut_cave`, `shortcut_destination`). `Session::set_rock_pushes(true)` (off by default; nothing sets it)
-offers MOVE N/S into the rock where it pushes and has the executor hold such a MOVE behind the slide until it ends;
+`stairs_flag`), the objective's targets (`targets`, in the shortcut rooms only: the stairs where Link can walk to them,
+else the push spots), and the shortcut cave (`in_shortcut_cave`, `shortcut_destination`).
+`Session::set_rock_pushes(true)` (off by default; nothing sets it) offers MOVE N/S into the rock where it pushes and
+has the executor hold such a MOVE behind the slide until it ends, a walk-in MOVE from the frame it starts the slide;
 the executor also waits out the shortcut cave's init like a cave's (mode `$C` with `IsUpdatingMode` clear, a mode no
 route reaches). Wiring the bracelet into the action space, the observation and the objective is the later 100% run's
 integration step.

@@ -18,8 +18,8 @@
 ;     bits of Link's input direction are exactly up (Link below) or down (Link above). Rocks and
 ;     gravestones never move sideways (Rock_Update, Rock_PushDirs).
 ;   - The pushed object moves $10 pixels with Obj_MoveByQSpeed at its slot's q-speed ($20 = 0.5 px/frame from
-;     the room-entry reset, so 32 frames), then stairs (tile $70) appear at the room's shortcut
-;     position, not where the object stood (Rock_Update, Room_EnterCommon).
+;     the room-entry reset, with fraction 0: 31 frames up, 32 down), then stairs (tile $70) appear at the
+;     room's shortcut position, not where the object stood (Rock_Update, Room_EnterCommon).
 ;   - A finished push sets room flag $20 (RoomFlags_MarkVisited), not $80 (Rock_Update).
 ;   - A rock wall ($63) opens (black tile $24) when a bomb in slot $10 or $11 is in state $13 and the
 ;     two midpoints are less than $10 pixels apart on both axes (RockWall_Update).
@@ -56,7 +56,7 @@ Rock_PushDirs:
 ; IN:   X = object slot.
 ; NOTE: State 0 waits; state 1 slides $10 pixels up or down, then puts stairs at the room's shortcut
 ;       position, sets room flag $20 and removes the object. The rock needs the power bracelet.
-; NOTE: The slide takes 32 frames at the q-speed $20 that room entry gives every slot.
+; NOTE: The slide takes 31 frames up, 32 down at room entry's q-speed $20 and fraction 0 (Obj_MoveByQSpeed).
 ; NOTE: Also the update of object type $66, which needs the bracelet too and leaves Armos tile $C0.
 ; ----------------------------------------------------------------------------
 Rock_Update:

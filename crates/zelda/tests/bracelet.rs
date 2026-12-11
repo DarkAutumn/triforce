@@ -25,7 +25,9 @@ type S = Session<Counted>;
 const MODE_PLAY: u8 = 5;
 const OBJ_TYPE: u16 = 0x34F;
 const ARMOS: u8 = 0x1E;
-const BRACELET_ITEM: i16 = 0x14;
+const BRACELET_ITEM: u8 = 0x14;
+/// The room item: object slot `$13` (its ObjX, ObjY, ObjState) and `RoomItemId` (`$AB`).
+const ROOM_ITEM: (u16, u16, u16, u16) = (0x70 + 0x13, 0x84 + 0x13, 0xAC + 0x13, 0xAB);
 const LEVEL_BLOCK_ATTRS_A: u16 = 0x687E;
 const LEVEL_BLOCK_ATTRS_F: u16 = 0x6AFE;
 
@@ -80,13 +82,26 @@ fn press_through_scroll(s: &mut S, buttons: u8) {
     panic!("no room change: {}", describe(s));
 }
 
+/// The X Link crosses the S edge by: the S passage on the rock's side of the room (0x1d's W part is walled off from its
+/// E part, which the passage at X `$70` leads into; 0x23's rock lies W of its middle wall).
+fn entry_x(room: u8) -> u8 {
+    match room {
+        0x1D => 0x20,
+        0x23 => 0x60,
+        _ => 0x70,
+    }
+}
+
 /// Link playing in overworld room `room` (quest 1, from `start.state`), scrolled in from its S neighbour (from its W
-/// one in the bottom row), the monsters removed, the bracelet held or not.
+/// one in the bottom row) on the rock's side ([`entry_x`]), the monsters removed, the bracelet held or not.
 fn enter(room: u8, bracelet: bool) -> Option<S> {
     let mut s = session()?;
     s.load(&load_named_state("start"), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
-    let (source, x, y, way) =
-        if room + 0x10 < 0x80 { (room + 0x10, 0x70, 0x3D, Direction::N) } else { (room - 1, 0xF0, 0x8D, Direction::E) };
+    let (source, x, y, way) = if room + 0x10 < 0x80 {
+        (room + 0x10, entry_x(room), 0x3D, Direction::N)
+    } else {
+        (room - 1, 0xF0, 0x8D, Direction::E)
+    };
     s.apply_ram(&[(Var::Location, source), (Var::LinkX, x), (Var::LinkY, y), (Var::LinkGridOffset, 0)]);
     press_through_scroll(&mut s, direction_buttons(way));
     assert_eq!((s.state().level(), s.state().location()), (0, room), "{}", describe(&s));
@@ -99,7 +114,7 @@ fn enter(room: u8, bracelet: bool) -> Option<S> {
 fn leave_and_return(s: &mut S) {
     let room = s.state().location();
     let (out, back, spot_out, spot_back) = if room + 0x10 < 0x80 {
-        (Direction::S, Direction::N, (0x70, 0xDD), (0x70, 0x3D))
+        (Direction::S, Direction::N, (entry_x(room), 0xDD), (entry_x(room), 0x3D))
     } else {
         (Direction::W, Direction::E, (0x00, 0x8D), (0xF0, 0x8D))
     };
@@ -140,6 +155,11 @@ fn push_by_frames(s: &mut S, way: Direction) -> u32 {
         let before = s.state().clone();
         let left = rocks::slide_frames_left(&before);
         let blocked = rocks::link_blocked_by_slide(&before);
+        // From the press's second frame on, the press shows in `ObjInputDir`: the forecast from here is a held press's.
+        if frame >= 3 && rocks::rock(&before).is_some_and(|r| r.sliding.is_none()) {
+            let (s1, d1) = rocks::push_forecast(&before, way).expect("still a push");
+            assert_eq!((frame - 1 + s1, frame - 1 + d1), (start, done), "frame {frame}: the held press's forecast");
+        }
         let after = s.press(direction_buttons(way), 1).clone();
         let rock = rocks::rock(&after);
         if started.is_none() && rock.is_some_and(|r| r.sliding.is_some()) {
@@ -244,7 +264,8 @@ fn the_second_quests_rocks_never_move_in_the_first() {
 }
 
 /// Room flag `$20` keeps the stairs: on every later entry they are laid out again at the shortcut spot, the rock is back
-/// on its own square, and it slides again as the first time.
+/// on its own square, and it slides again as the first time. In 0x23 and 0x79 the rock back home closes the ring of
+/// rocks around the stairs, so the walk's targets are the push spots again; in 0x1d and 0x49 the stairs.
 #[test]
 fn the_stairs_stay_and_the_rock_comes_back_on_reentry() {
     for (room, (rx, ry), stairs) in ROCKS {
@@ -257,21 +278,79 @@ fn the_stairs_stay_and_the_rock_comes_back_on_reentry() {
         assert_eq!((rock.x, rock.y, rock.sliding), (rx, ry, None), "{room:#04x}");
         assert_eq!(tile_at(&st, rx, ry), rocks::ROCK_TILE, "{room:#04x}");
         assert!(rocks::stairs_shown(&st) && rocks::stairs_flag(&st, room), "{room:#04x}");
-        assert_eq!(rocks::targets(&st), [RockTarget::Stairs(rocks::stairs_tile(&st).unwrap())], "{room:#04x}");
+        let tile = rocks::stairs_tile(&st).unwrap();
+        let reached = st.room().wavefront(&[Target::Tile(tile)], &[], &[], false).get(st.press_tile()).is_some();
+        let ringed = matches!(room, 0x23 | 0x79);
+        assert_eq!(reached, !ringed, "{room:#04x}: the stairs walled in by the ring");
+        let expected: Vec<RockTarget> = if ringed {
+            rocks::push_spots(&st).into_iter().map(RockTarget::Push).collect()
+        } else {
+            vec![RockTarget::Stairs(tile)]
+        };
+        assert!(!expected.is_empty());
+        assert_eq!(rocks::targets(&st), expected, "{room:#04x}");
         place(&mut s, rx, spot_y(ry, Direction::S), Direction::S);
         push_by_frames(&mut s, Direction::S);
         check_pushed(&s, room, (rx, ry), stairs, Direction::S);
     }
 }
 
-fn moving(d: Direction, duration: u32) -> Action {
+fn moving(d: Direction, duration: u8) -> Action {
     Action::new(ActionKind::Move, d, duration).unwrap()
 }
 
-/// With the session's switch off (the default, today's play) the mask and the executor are what they were: no MOVE
-/// into the rock from above, and a MOVE N from below stops two still frames after the rock starts (the rock slides on
-/// by itself); switching it on and off again changes nothing. With it on, MOVE S is offered from above, and MOVEs held
-/// behind the rock end on the frame its slide does: as many frames as the forecast, Link behind it.
+/// With the bracelet a walk up or down the rock's column pushes it the frame Link comes within reach, from anywhere on
+/// the column (from two squares beyond the push spot: the slide starts on the press's 12th frame from below and 13th
+/// from above, and ends after its 43rd and 45th). With the session's switch on, MOVEs from there play exactly those
+/// frames: the walk-in MOVE is held behind the slide once it starts, the next follow it, the last ends with it.
+#[test]
+fn a_walk_up_the_rocks_column_pushes_it() {
+    let (room, (rx, ry), stairs) = ROCKS[1];
+    for (way, from_y, start, done) in
+        [(Direction::N, ry + 0x0D + 0x10, 12, 43), (Direction::S, ry - 0x13 - 0x10, 13, 45)]
+    {
+        let Some(mut s) = enter(room, true) else { return };
+        place(&mut s, rx, from_y, way);
+        assert!(rocks::push_forecast(s.state(), way).is_none(), "{way:?}: out of reach");
+        let mut started = None;
+        let mut finished = None;
+        for frame in 1..=80u32 {
+            let after = s.press(direction_buttons(way), 1).clone();
+            match rocks::rock(&after) {
+                Some(r) if r.sliding.is_some() && started.is_none() => started = Some(frame),
+                None => {
+                    finished = Some(frame);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((started, finished), (Some(start), Some(done)), "{way:?}");
+        check_pushed(&s, room, (rx, ry), stairs, way);
+
+        let mut s = enter(room, true).unwrap();
+        s.set_rock_pushes(true);
+        place(&mut s, rx, from_y, way);
+        let (mut frames, mut moves) = (0, 0);
+        while rocks::rock(s.state()).is_some() {
+            assert!(s.mask().is_allowed(&moving(way, 16)), "{way:?} after {frames} frames: {}", describe(&s));
+            let change = s.act(moving(way, 16)).unwrap();
+            assert_ne!(change.interrupt, Some(Interrupt::Wall), "{way:?}: no stall behind the rock");
+            frames += change.frames;
+            moves += 1;
+            assert!(moves <= 4, "{way:?}: {}", describe(&s));
+        }
+        assert_eq!(frames, done, "{way:?}: the MOVEs played the press's frames");
+        check_pushed(&s, room, (rx, ry), stairs, way);
+    }
+}
+
+/// The session's switch toggled on and off again leaves nothing behind: the mask and a MOVE N from below are those of a
+/// session that never touched it (with it off, today's play: no MOVE into the rock from above, and a MOVE N from below
+/// stops two still frames after the rock starts, which slides on by itself). That off is yesterday's executor is the
+/// regression gate's (the corpus replays and the teachers' evaluations against the `hundred` build). With it on, MOVE S
+/// is offered from above, and MOVEs held behind the rock end on the frame its slide does: as many frames as the
+/// forecast, Link behind it.
 #[test]
 fn the_executor_pushes_only_when_asked() {
     let (room, (rx, ry), stairs) = ROCKS[1];
@@ -323,10 +402,10 @@ fn the_executor_pushes_only_when_asked() {
 
 /// The walk's next MOVE toward `targets` by the room's path search (8 pixels, or to the next grid point), None when
 /// Link is on one of them, or no way.
-fn step_toward(s: &S, targets: &[Target]) -> Option<Action> {
+fn step_toward(s: &S, targets: &[Target], avoid: &[zelda::Tile]) -> Option<Action> {
     let st = s.state();
     let room = st.room();
-    let wavefront = room.wavefront(targets, &[], &[], false);
+    let wavefront = room.wavefront(targets, avoid, &[], false);
     let here = st.press_tile();
     let distance = wavefront.get(here)?;
     if distance == 0 {
@@ -366,14 +445,14 @@ fn step_toward(s: &S, targets: &[Target]) -> Option<Action> {
     best.map(|(_, a)| a)
 }
 
-/// Walks to `target` (MOVEs by [`step_toward`]) until Link stands on it or the room or mode changes.
-fn walk_to(s: &mut S, target: zelda::Tile) {
+/// Walks to `target` (MOVEs by [`step_toward`]) until Link stands on it, the room or mode changes, or `stop` holds.
+fn walk_to_until(s: &mut S, target: zelda::Tile, avoid: &[zelda::Tile], stop: impl Fn(&GameView) -> bool) {
     let (room, mode) = (s.state().location(), s.state().mode());
     for _ in 0..200 {
-        if s.state().location() != room || s.state().mode() != mode {
+        if s.state().location() != room || s.state().mode() != mode || stop(s.state()) {
             return;
         }
-        match step_toward(s, &[Target::Tile(target)]) {
+        match step_toward(s, &[Target::Tile(target)], avoid) {
             Some(action) => {
                 s.act(action).unwrap();
             }
@@ -386,6 +465,26 @@ fn walk_to(s: &mut S, target: zelda::Tile) {
     panic!("never reached {target:?}: {}", describe(s));
 }
 
+fn walk_to(s: &mut S, target: zelda::Tile) {
+    walk_to_until(s, target, &[], |_| false);
+}
+
+/// Walks onto the stairs at `target` ([`walk_to`]); stopped short of their grid point along the last line (the path
+/// search counts Link there already), walks on along it: Link's walk ends each step on a grid point
+/// (asm:Obj_MoveByQSpeed), and the game takes the stairs on the frame he stands on theirs (asm:Warp_CheckUnderLink).
+fn walk_onto(s: &mut S, target: zelda::Tile, avoid: &[zelda::Tile]) {
+    let (room, mode) = (s.state().location(), s.state().mode());
+    walk_to_until(s, target, avoid, |_| false);
+    for _ in 0..4 {
+        let st = s.state();
+        if st.location() != room || st.mode() != mode || st.var(Var::LinkGridOffset) == 0 {
+            return;
+        }
+        let facing = st.link.direction;
+        s.act(moving(facing, 4)).unwrap();
+    }
+}
+
 /// Link's spot coming out of a cave or the shortcut stairs into overworld room `room` (asm:Room_EnterCommon:
 /// X = attribute A's high nibble, Y = attribute F bits 2-0 times `$10` plus `$4D`).
 fn exit_spot(st: &GameView, room: u8) -> (i32, i32) {
@@ -394,33 +493,63 @@ fn exit_spot(st: &GameView, room: u8) -> (i32, i32) {
     (i32::from(a & 0xF0), i32::from(f & 7) * 0x10 + 0x4D)
 }
 
+/// From overworld play in a rock room, follows the room's rock targets ([`rocks::targets`]) with the session's switch
+/// on until Link is in the shortcut cave: the walk to a push spot it reaches and the push (MOVEs held behind the
+/// slide), then the walk onto the stairs. The room's monsters are removed first.
+fn follow_targets_into_cave(s: &mut S) {
+    let room = s.state().location();
+    s.set_rock_pushes(true);
+    clear_monsters(s);
+    for _ in 0..4 {
+        if rocks::in_shortcut_cave(s.state()) {
+            return;
+        }
+        let st = s.state().clone();
+        let targets = rocks::targets(&st);
+        let reached = |t: &RockTarget| {
+            let tile = match t {
+                RockTarget::Push(spot) => spot.tile(),
+                RockTarget::Stairs(tile) => *tile,
+            };
+            st.room().wavefront(&[Target::Tile(tile)], &[], &[], false).get(st.press_tile()).is_some()
+        };
+        match targets.iter().find(|t| reached(t)) {
+            Some(RockTarget::Push(spot)) => {
+                // A walk up or down the rock's column on the way pushes it (`rocks` module doc): then the push goes
+                // on from there, the way it slides.
+                walk_to_until(s, spot.tile(), &[], |st| rocks::rock(st).is_none_or(|r| r.sliding.is_some()));
+                if rocks::rock(s.state()).is_some_and(|r| r.sliding.is_none()) {
+                    // The walk may stop short of the grid point (off the grid along its last line): the push is
+                    // judged from where the press across carries Link (`GameView::press_point`).
+                    let st = s.state();
+                    let at = st.press_point(spot.direction).unwrap_or((st.link.position.x, st.link.position.y));
+                    assert_eq!(at, (spot.x, spot.y), "{room:#04x}: on the push spot: {}", describe(s));
+                    assert!(rocks::is_push_direction(st, spot.direction), "{room:#04x}: {}", describe(s));
+                }
+                while let Some(rock) = rocks::rock(s.state()) {
+                    let way = rock.sliding.unwrap_or(spot.direction);
+                    assert!(s.mask().is_allowed(&moving(way, 16)), "{room:#04x}: {}", describe(s));
+                    s.act(moving(way, 16)).unwrap();
+                }
+                assert!(rocks::stairs_shown(s.state()), "{room:#04x}: {}", describe(s));
+            }
+            Some(RockTarget::Stairs(tile)) => walk_onto(s, *tile, &[]),
+            None => panic!("{room:#04x}: no target reached ({targets:?}): {}", describe(s)),
+        }
+    }
+    panic!("{room:#04x}: not in the shortcut cave: {}", describe(s));
+}
+
 /// From each rock room's entry the walk reaches a push spot (by the room's path search, MOVEs played by the executor
 /// with the session's switch on), pushes the rock, walks onto the stairs it reveals and takes them into the shortcut
 /// cave; there stairs 1, 2 and 3 each lead to the room that many places on in the shortcut list, where Link comes out
-/// at that room's exit spot facing down, its flag `$20` set and its stairs shown beside its rock.
+/// at that room's exit spot facing down, its flag `$20` set and its stairs shown beside its rock; from there the rock's
+/// targets lead back into the cave (in 0x23 and 0x79 by a push first: the rock closes the ring around the stairs).
 #[test]
 fn the_rocks_stairs_lead_through_the_shortcut_cave() {
     for (room, _, _) in ROCKS {
         let Some(mut s) = enter(room, true) else { return };
-        s.set_rock_pushes(true);
-        let st = s.state().clone();
-        let spots = rocks::push_spots(&st);
-        let reached = spots.iter().find(|spot| {
-            let wavefront = st.room().wavefront(&[Target::Tile(spot.tile())], &[], &[], false);
-            wavefront.get(st.press_tile()).is_some()
-        });
-        let spot = *reached.unwrap_or_else(|| panic!("{room:#04x}: no push spot reachable from the entry: {spots:?}"));
-        walk_to(&mut s, spot.tile());
-        assert_eq!((s.state().link.position.x, s.state().link.position.y), (spot.x, spot.y), "{room:#04x}");
-        while rocks::rock(s.state()).is_some() {
-            assert!(s.mask().is_allowed(&moving(spot.direction, 16)), "{room:#04x}: {}", describe(&s));
-            s.act(moving(spot.direction, 16)).unwrap();
-        }
-        let stairs = match rocks::targets(s.state()).as_slice() {
-            [RockTarget::Stairs(tile)] => *tile,
-            other => panic!("{room:#04x}: no stairs target ({other:?}): {}", describe(&s)),
-        };
-        walk_to(&mut s, stairs);
+        follow_targets_into_cave(&mut s);
         let st = s.state().clone();
         assert!(rocks::in_shortcut_cave(&st), "{room:#04x}: in the shortcut cave: {}", describe(&s));
         assert_eq!(st.location(), room, "{room:#04x}: the cave keeps the room id");
@@ -429,13 +558,20 @@ fn the_rocks_stairs_lead_through_the_shortcut_cave() {
             s.restore(&cave);
             let to = rocks::shortcut_destination(s.state(), room, n).expect("a shortcut room");
             let x = rocks::SHORTCUT_STAIRS_X[n - 1];
-            walk_to(&mut s, zelda::Position::new(x, rocks::SHORTCUT_STAIRS_Y).tile());
+            // Along the stairs' row the walk would take any stairs it crosses: it keeps off the other two.
+            let stairs = |x: i32| zelda::Position::new(x, rocks::SHORTCUT_STAIRS_Y).tile();
+            let others: Vec<zelda::Tile> =
+                rocks::SHORTCUT_STAIRS_X.iter().filter(|&&other| other != x).map(|&other| stairs(other)).collect();
+            walk_onto(&mut s, stairs(x), &others);
             let st = s.state().clone();
             assert_eq!((st.level(), st.location(), st.mode()), (0, to, MODE_PLAY), "{room:#04x} stairs {n}: {}", describe(&s));
             assert_eq!((st.link.position.x, st.link.position.y), exit_spot(&st, to), "{room:#04x} stairs {n}");
             assert_eq!(st.link.direction, Direction::S, "{room:#04x} stairs {n}");
             assert!(rocks::stairs_flag(&st, to) && rocks::stairs_shown(&st), "{room:#04x} stairs {n}: {}", describe(&s));
             assert!(rocks::rock(&st).is_some_and(|r| r.sliding.is_none()), "{room:#04x} stairs {n}: its rock");
+            // And on again: the rock's targets (in a ringed room the push first) lead back into the shortcut cave.
+            follow_targets_into_cave(&mut s);
+            assert!(rocks::in_shortcut_cave(s.state()), "{room:#04x} stairs {n}: back in: {}", describe(&s));
         }
     }
 }
@@ -454,12 +590,14 @@ fn the_bracelet_lies_under_0x24s_armos() {
         (1..=11u16).any(|slot| s.state().peek(OBJ_TYPE + slot) == ARMOS)
     });
     assert!(woke, "the Armos woke: {}", describe(&s));
-    // Its fade-in (`$3F` frames from the touch); Link steps back W out of its way meanwhile.
+    // Its fade-in (`$3F` frames from the touch): then the room item (slot `$13`) is the bracelet, active (state 0).
     let mut item = None;
     for _ in 0..0x60 {
         s.press(0, 1);
-        if let Some(i) = s.state().items.iter().find(|i| i.id == BRACELET_ITEM) {
-            item = Some((i.position.x, i.position.y));
+        let st = s.state();
+        let (x, y, state, id) = ROOM_ITEM;
+        if st.peek(id) == BRACELET_ITEM && st.peek(state) == 0 {
+            item = Some((i32::from(st.peek(x)), i32::from(st.peek(y))));
             break;
         }
     }
