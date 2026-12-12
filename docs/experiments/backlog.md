@@ -1230,6 +1230,25 @@ paired on fresh seeds and 9x16's hits a visit.
   must not teach rafting off); (6) the price in both stages, the teachers' tasks and Stage 2's correction of the one
   network; (7) each listed step's hits attributed by monster before choosing how to teach it (line, demonstrations,
   starts, an input such as the Zora's cycle).
+- **Bombs spoiled by the sword in Darknut rooms: show the bomb, not the future, for the next retrain** (the owner,
+  Dec 12; not in 2.0.4: "we aren't going to try to further improve bombs specifically in .4"). **Measured**
+  (SpoiledBombs, `~/zelda/research/spoiled-bombs/report.md`, 200 games a version, Bombs68's method): 2.0.3.0's
+  take-back and `penalty-bomb-spoiled` fixed the Digdoggers (5x24 spoiled 9% → 0-2%, a swing in the fuse 61% →
+  7-21%; 7x1c 6% → 0-1%), not the Darknut rooms: 5x05 17% → 15% → 11%, the Blue Lagoons 20-21% → 22-24%, 3x59 10% →
+  16%, a sword swing during 75-97% of fuses. **Why it can't learn it today:** the reward nets about +0.5 for bomb
+  then spoiling swing against +1.0 for bomb then waiting, charged when the bomb settles, not on the swing, and the
+  swing itself pays as a hit; and the observation shows only `bomb_active` and `bomb_exploding` (Link's block), not
+  where the bomb is, its fuse, or which monster is in reach. **The owner's design** ("Giving it exact knowledge of the
+  future is too much. You could give it a proximity to the bomb and its position [...] Perhaps proximity to a bomb
+  might be enough, and that value gets closer to 1 the closer it is to stepping within the blast radius? And the value
+  is 0 for a darknut who's shield is facing the way that blocks it"): per entity a **bomb proximity**, 0 to 1, rising
+  as the monster nears the live bomb's blast box (1 inside it), **0 for a Darknut whose facing would parry it** (the
+  game's rule: facing opposite to Link's facing when he laid it, `weapon-damage-death.c`; read now, not predicted);
+  and the bomb's position relative to Link. Never whether it will hit. The lead's suggestions, to weigh with it: the
+  fuse's frames left (a constant fuse a player counts; no future in it), and charging a spoil on the step that causes
+  it (a sword hit on a monster inside a live bomb's reach pays the bomb's lost credit on that swing, not at
+  settlement). The test rooms: 5x05, 8x5e, 8x3e, 3x59; the teacher exit check (TeacherCheck) measures spoiled bombs
+  and swings in the fuse.
 - **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
   river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
   ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
