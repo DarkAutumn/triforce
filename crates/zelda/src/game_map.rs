@@ -4405,8 +4405,9 @@ mod tests {
     /// than the minimum number to complete the game, kill; if we have them, skip"), 7:0x1b's own 6 (2.0.3.0, the owner,
     /// Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+."; was the blanket 8), no `wall_only`
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
-    /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
-    /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on Dec 2; the two
+    /// (the owner, Nov 28), 6:0x58, Belphry (Nov 29) and 6:0x38 (2.0.4.0); 2.0.2.0's `bomb_budgets` (Second Factor
+    /// 2/2, the owner's Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on
+    /// Dec 2; the two
     /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4); 2.0.3.0's `min_enemies` (the NSU Room
     /// 4:0x31 and the Breakfast Room 4:0x32, 2 each: the owner, Dec 4). `d2first` has none; the loader refuses an
     /// unknown key, an overworld room, a room none of the route's steps plays, a room's floor without `below`, a
@@ -4426,7 +4427,7 @@ mod tests {
             [loc(7, 0x1b), loc(3, 0x5b), loc(9, 0x16), loc(8, 0x3f)].map(|room| d3first.treasure_below_at(room)),
             [Some(6), Some(7), Some(4), Some(8)]
         );
-        assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58)].into_iter().collect());
+        assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58), loc(6, 0x38)].into_iter().collect());
         let budget = |cap, floor| BombBudget { cap, floor };
         assert_eq!(
             d3first.bomb_budgets,
