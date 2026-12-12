@@ -592,7 +592,9 @@ judged" otherwise).  **Why 2.5 and not 2**: a teacher has hundreds of tests (a m
 level each).  Calibrated on the gen48 seed-2000 fixed-hearts reads (`../triforce-gen48/target/s1run/reads`, 2.0.4.0's
 and 2.0.3.0's teachers, ten pairs, 242 room entries): split each read in two halves (episodes 0-49 against 50-99, the
 same network, so every flag is a false alarm) and 2.0 flags 12 of 484 room entries, 2.5 flags 4, 3.0 none; 2.0 and
-2.5 both find every room of the expected list below, 3.0 loses 8x3e.
+2.5 both find every room of the list below, 3.0 loses 8x3e.  The same split of the check's own records (every metric,
+the bombs' included, 100 a state halved) flags 4 of 532 room entries: about one false `LOOK` in 130 entries, so a
+teacher of 40 entries shows one about every third check.
 
 **Reading a card.**  The head says the verdict (`PASS`, or `LOOK` when any room is), both teachers with their code,
 the act mode, seed, episodes and hearts, and how many rooms and room entries are `LOOK`.  "Rooms" lists each room's
@@ -604,6 +606,42 @@ done until each `LOOK` is explained and accepted, or fixed, on the record** (the
 docs/run-plan.md): a flag is a question ("is this worse play, or a change we wanted?"), not a verdict; a teacher
 trained with a new rule (a price, a mask) is expected to differ where the rule acts, and the line says where to look.
 
+**Proved on 2.0.4.0's teachers** (Dec 12, express jobs, each on its own code: 2.0.4.0's on r44-int, 2.0.3.0's on
+main; `target/teacher-check/` of the `teacher-check` worktree):
+
+| what was known | teacher (base) | the check |
+|---|---|---|
+| 3x7b: zol walks W 32 / E 32 past the N door | walkers s1 (gen3 s1) | **LOOK**: full p90 1,052 against 317 frames, reversals 9.84 against 0.00 a visit; half reversals 2.37 against 0.09 |
+| 9x30, 9x04 trap hits | wizzrobe s1 (gen3 c1, its stored record) | **LOOK** at both hearts: 9x30 hits 2.08 against 0.68, 9x04 1.61 against 0.37 a visit |
+| | wizzrobe c1 (gen3 c1) | **LOOK**: 9x30 1.39 against 0.68, 9x04 0.99 against 0.37 |
+| the trap arm fixed 9x04 | wiztraps t1 (gen3 c1's record) | 9x04's hits pass (0.58 against 0.37, 0.56 against 0.61); 9x04 LOOK on rupee drops left (0.10 against 0.75 taken); 9x30 still LOOK (hits 0.93 against 0.53 at half) |
+| 9x16's stalled fight | patra c1 (gen3 c1) | **LOOK**: half p90 13,169 against 1,412, wins 0.78 against 1.00, reversals 28 against 6; also 9x52 hits, 9x61 cave frames |
+| Dungeon 8: more hits at the same wins | darknut s1 (gen3 s2) | **LOOK**: 8x5e hits 2.79 against 1.67, 8x3f 0.70 against 0.12, 8x4e 0.58 against 0.26, 8x3e half 2.46 against 1.88 |
+| 7x1b and Dungeon 7: more hits | goriya s1-it002508 (gen3 scout s1) | **LOOK**: 7x1b hits 2.13 against 0.84, half p50 +37%; 7x18, 7x19, 7x1a, 7x29, 7x49 hits |
+| 6x78's bomb drops left | wizzrobe c1 (gen3 c1) | **LOOK**: bombs taken 0.12 against 0.82 (full), 0.20 against 0.90 (half); rupees and hearts too |
+| the Olive Garden's parried bombs | darknut s1 (gen3 s2) | parried passes (1.32 against 1.29 a visit): the base teacher parries as often (ReviewSlow: 22.7% against 25.5%); the Garden is **LOOK** on its time instead (p50 +22% / +33%, half p90 5,742 against 2,788): the slower sword fight ReviewSlow found |
+| 3x59's spoiled bombs, a swing in 94% of fuses | darknut s1 (gen3 s2) | passes: spoiled 0.26 against 0.23, swings 0.93 against 0.94; the base teacher already swings through its fuses (SpoiledBombs' 10% to 16% is 2.0.2.0's student against 2.0.4.0's) |
+| the Blue Lagoons' spoiled bombs (20-24%) | darknut s1 (gen3 s2) | not flagged on bombs: 8x5e spoiled 0.35 against 0.25 (z 1.8), 0.41 against 0.31 (z 2.0), swings 0.96 against 0.87 (z 3.2, under the 0.10 floor); both rooms LOOK on hits |
+| should pass | boss-dodongo s1, boss-gleeok s1 | **PASS** (Dodongo's 93% swings in the fuse against 18% are not judged: it spoils none) |
+| | rooms s2 (gen3 s1) | 1 room of 6 LOOK (3x4c half: reversals 4.87 against 2.08) |
+
+The checks also flag what nobody had listed, each a real difference by the null above (about one in 130 entries is
+noise): WAIT shares of 0.11-0.45 against 0.00-0.08 (5x66, 3x4a, 2x2e, 7x0c, 6x2d, 4x32, 1x44, 7x1b, 7x49, 5x05 cave,
+9x61 E), reversals (4x40, 4x32, 5x66, 3x5c, 5x64, 6x28, 9x04, 9x20), the Goriyas' hits in Dungeons 1, 2 and 7, vire's
+bombs that hurt nothing (4x12, 4x31) and 10th-kill tries (4x31, 6x39), drops left (6x68, 2x6e, 1x23, 8x4e), swings in
+the fuse where bombs get spoiled (4x21, 9x56).  Of the rooms each teacher plays, LOOK: walkers 19 of 60, wizzrobe c1 7
+of 13, darknut 8 of 12, goriya 9 of 16, patra 3 of
+3, rooms 1 of 6, the bosses 0.
+
+**What it costs** (the express queue's minutes, both sides played, 100 a state, full and half hearts; Dec 12 at a
+load of 25-50): dodongo 2, gleeok 1, patra 3, wizzrobe c1 5-7, rooms 8, darknut 8 (the bomb rooms' replays read twice),
+goriya 10, walkers 14 in three jobs of 3-8 (`--families`); a `--base-records` check of two rooms 1.  The bomb pass is
+about 2 s a bombing replay on 12 processes.  Records are about 1 MB a teacher.
+
+**Not covered**: a teacher's states harvested from whole games (only the task's seed start states are played, at
+fixed hearts); rooms after the start room (a one-room task's episode has one visit); the act mode's other draws
+(one seed); the spoiled bombs' look-ahead is the engine's `predict` re-run in Python (Bombs68's), not the critic's
+own.  A CUDA out-of-memory in an evaluation fails the job (`eval-batch` exits 1): queue it again.
 
 ### The recipe on record
 
