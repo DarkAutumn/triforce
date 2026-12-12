@@ -558,8 +558,14 @@ in a row moving opposite ways, W-E, N-S or diagonal, any length; WAIT's share of
 endings (wins, and each other ending's share: death, exit-wrong, no-damage, max-steps, stuck...); bombs (laid, 10th-kill
 tries, cheated, a visit; from the replay's RAM, frame by frame, the bombs whose blast hurt no monster and opened no
 wall, and those a Darknut parried: `ObjDir[bomb] | ObjDir[darknut]` vertical or horizontal,
-asm:Damage_HandleWeaponCollision, DarknutBombs' rule); and the drops of the room (bombs, hearts, rupees, fairies)
-taken against dropped.
+asm:Damage_HandleWeaponCollision, DarknutBombs' rule; **spoiled bombs** and **swings in the fuse**, SpoiledBombs'
+judgement, `~/zelda/research/spoiled-bombs/report.md`: each BOMB decision's look-ahead is re-run as change.rs
+`predict` does it and each hit it predicted is judged on the real frames; a bomb is spoiled when a predicted hit was
+lost to the sword, the monster flashing on every blast frame it was in the box, killed first by the sword or a shot, or
+shoved out of reach by a sword or shot hit; a swing in the fuse is a SWORD or BEAMS decision between the bomb's
+placement and its blast; both a share of the bombs judged); and the drops of the room (bombs, hearts, rupees,
+fairies) taken against dropped.  The bombs are read from the RAM wherever a start state's visits laid any (the
+engine's `bomb_placed` can miss one), about 2 s a bombing replay.
 
 **The flags.**  A metric is flagged when the new teacher is worse by at least 2.5 standard errors of the difference
 **and** by a floor that matters:
@@ -576,6 +582,8 @@ taken against dropped.
 | wins | lower | -0.03 | |
 | bombs hurting nothing, parried, a visit | higher | +0.15 | |
 | 10th-kill tries, cheated bombs, a visit | higher | +0.10 | |
+| spoiled bombs (share of the bombs judged) | higher | +0.05, at least 20 bombs a side | SpoiledBombs' 3x59 moved 10% to 16% across three students |
+| bombs with a swing in the fuse (share) | higher | +0.10, at least 20 bombs a side | |
 | a drop kind taken (of dropped) | lower | -0.15, at least 10 drops a side | |
 
 The standard errors: Welch for means, pooled for an ending's share, the ratio estimator for WAIT's share and the drops

@@ -78,6 +78,10 @@ ENDING = (+1, 0.03, None)               # an ending kind's share of the visits
 WINS = (-1, 0.03, None)
 BOMBS_BAD = (+1, 0.15, None)            # bombs that hurt nothing, bombs parried, a visit
 BOMBS_RULES = (+1, 0.10, None)          # 10th-kill tries, cheated bombs, a visit
+SPOILED = (+1, 0.05, None)              # spoiled bombs' share of the bombs judged (SpoiledBombs: 3x59 10% -> 16%) ...
+SWING = (+1, 0.10, None)                # ... and of those with a sword swing in the fuse ...
+SPOILED_ROOM = 0.05                     # ... where either side spoils at least this share of its bombs ...
+MIN_BOMBS = 20                          # ... judged with at least this many bombs a side
 TAKEN = (-1, 0.15, None)                # a drop kind's share taken (of those dropped) ...
 MIN_DROPS = 10                          # ... judged with at least this many drops a side
 DROP_KINDS = ('bombs', 'hearts', 'rupees', 'fairies')
@@ -292,7 +296,8 @@ def visit_row(record: dict, family: str, hearts: str) -> Optional[dict]:
             'lost': round(float(visit['health_lost']), 3), 'decisions': decisions, 'waits': waits,
             'reversals': reversals, 'bombs': int(visit.get('bomb_placed', 0)),
             'tenth': int(visit.get('bomb_tenth_tries', 0)), 'cheated': int(visit.get('cheated_bombs', 0)),
-            'dropped': dropped, 'taken': taken, 'nothing': None, 'parried': None, 'replay': None}
+            'dropped': dropped, 'taken': taken, 'nothing': None, 'parried': None, 'judged': None, 'spoiled': None,
+            'swing': None, 'replay': None}
 
 
 def rows_of(path: Path, family: str, hearts: str) -> tuple[list, dict]:
@@ -375,10 +380,175 @@ def scan_bombs(path: str, level: int, room: int) -> dict:
             'parried': sum(b['parried'] for b in bombs)}
 
 
+# Spoiled bombs (SpoiledBombs, Dec 12: ~/zelda/research/spoiled-bombs/report.md; Bombs68's `judge_bombs` and
+# `classify`, bombs68_analyze.py and tables.py, read again here for one evaluation visit): each BOMB decision's
+# look-ahead is re-run as change.rs `predict` does it (from the machine at the step's end: no input, hearts $FF, the
+# other weapon slots cleared, until the bomb's slot is free) and each hit the blast was predicted to make is judged on
+# the real frames.  A bomb is **spoiled** when a predicted hit was lost to the sword: the monster flashing on every
+# blast frame it was in the box, killed first by another weapon, or out of reach after a sword or shot hit shoved it.
+NOT_MONSTERS = {0x19, 0x29, 0x2E, 0x2F, 0x35, 0x36, 0x37}
+SWORD_DAMAGE = {0: 0, 1: 1, 2: 2, 3: 4}
+SWINGS = ('SWORD', 'BEAMS')
+LOOK_AHEAD_FRAMES = 400
+
+
+def _row(ram) -> dict:
+    ram = bytes(ram[:0x700])
+    return {'type': ram[0x34F:0x35B], 'hp': [h >> 4 for h in ram[0x485:0x491]], 'meta': ram[0x405:0x411],
+            'inv': ram[0x4F0:0x4FC], 'attr': ram[0x4BF:0x4CB], 'x': ram[0x70:0x83], 'y': ram[0x84:0x97],
+            'st': ram[0xAC:0xBF], 'sword': ram[0x657], 'level': ram[0x10], 'room': ram[0xEB]}
+
+
+def _monster(kind: int) -> bool:
+    return 1 <= kind <= 0x48 and kind not in NOT_MONSTERS
+
+
+def _dying(r: dict, s: int) -> bool:
+    return 0x10 <= r['meta'][s] <= 0x13
+
+
+def _drops(a: dict, b: dict) -> list:
+    """(slot, damage, killed) between consecutive frames, as change.rs observe_damage reads them."""
+    out = []
+    for s in range(1, 12):
+        if not _monster(a['type'][s]) or _dying(a, s):
+            continue
+        if b['type'][s] != a['type'][s]:
+            out.append((s, max(a['hp'][s], 1), True))
+        elif a['hp'][s] > b['hp'][s]:
+            out.append((s, a['hp'][s] - b['hp'][s], _dying(b, s)))
+        elif _dying(b, s):
+            out.append((s, max(a['hp'][s], 1), True))
+    return out
+
+
+def _overlaps(r: dict, bomb: int, s: int) -> bool:
+    """asm:Bomb_CheckBombOrFireVsMonster: bomb state $13 and both middles under $18 apart on each axis."""
+    if r['st'][bomb] != 0x13:
+        return False
+    mx, my = r['x'][s] + (4 if r['attr'][s] & 0x40 else 8), r['y'][s] + 8
+    return abs(r['x'][bomb] + 8 - mx) < BLAST_REACH and abs(r['y'][bomb] + 8 - my) < BLAST_REACH
+
+
+def _by(a: dict, b: dict, s: int, damage: int, killed: bool) -> str:
+    """Which of Link's weapons made slot s's drop on the frame a -> b (Bombs68's `attribute`)."""
+    who = []
+    if any(_overlaps(a, bomb, s) or _overlaps(b, bomb, s) for bomb in BOMB_SLOTS):
+        who.append('bomb')
+    if a['st'][0x0D] == 2 or b['st'][0x0D] == 2:
+        who.append('sword')
+    if (a['st'][0x0E] and not a['st'][0x0E] & 1) or (b['st'][0x0E] and not b['st'][0x0E] & 1):
+        who.append('shot')
+    if not who:
+        return 'other'
+    if 'bomb' in who and len(who) > 1 and not killed:
+        sword = SWORD_DAMAGE.get(a['sword'], 1)
+        if damage == sword and 'sword' in who:
+            return 'sword'
+        if damage >= 4:
+            return 'bomb'
+    return '+'.join(who)
+
+
+def _predict(native, game, state: bytes, slot: int) -> list:
+    """change.rs `predict` for the bomb in ``slot``: the slots its blast was seen to hurt (Bombs68's `look_ahead`)."""
+    game.restore(native.Snapshot.from_state_file(state))
+    for address in (0xBA, 0xBB, 0xBC, 0xBD, 0xBE):
+        if address != (0xBC if slot == 0x10 else 0xBD):
+            game.write(address, 0)
+    prev = start = _row(game.ram())
+    if not any(_monster(start['type'][s]) and not _dying(start, s) for s in range(1, 12)):
+        return []
+    hit = set()
+    for _ in range(LOOK_AHEAD_FRAMES):
+        if prev['st'][slot] not in (0x12, 0x13, 0x14) or (prev['level'], prev['room']) != (start['level'],
+                                                                                            start['room']):
+            break
+        game.write(0x66F, 0xFF)
+        game.press(0, 1)
+        cur = _row(game.ram())
+        hit |= {s for s, _, _ in _drops(prev, cur) if _overlaps(prev, slot, s) or _overlaps(cur, slot, s)}
+        prev = cur
+    return sorted(hit)
+
+
+def bomb_fates(path: str) -> dict:
+    """An evaluation replay's bombs (its start room, the episode's one visit) by SpoiledBombs' judgement: {'judged'
+    (BOMB decisions that laid a bomb), 'spoiled', 'flash' (spoiled by the flash alone, the report's headline column),
+    'swing' (a SWORD or BEAMS decision between the bomb's placement and its blast)}."""
+    from .. import _native  # pylint: disable=import-outside-toplevel
+    data = Path(path).read_bytes()
+    replay = _native.Replay(data)
+    decisions = replay.decisions() if callable(replay.decisions) else replay.decisions
+    frames = [int(f) for f in decisions['frame']]
+    labels = [c['chosen'][0] for c in replay.choices(1)]
+    events = replay.events() if callable(replay.events) else replay.events
+    left = next((e['frame'] for e in events if e['type'] == 'room'), None)
+    last = min(left, replay.frames) if left is not None else replay.frames
+    steps = [(f, frames[i + 1] if i + 1 < len(frames) else last, label)
+             for i, (f, label) in enumerate(zip(frames, labels)) if f < last]
+    out = {'judged': 0, 'spoiled': 0, 'flash': 0, 'swing': 0}
+    need = sorted({end for _, end, label in steps if label.startswith('BOMB') and end < last})
+    if not steps or not need:
+        return out
+    states = {frame: found[0] for frame, found in _native.replay_cut_states(data, need).items()}
+    f0 = steps[0][0]
+    player = _native.ReplayPlayer(data)
+    player.seek(f0)
+    trace = [_row(player.ram())]
+    for _ in range(f0, last):
+        player.step(1, False)
+        trace.append(_row(player.ram()))
+    row = lambda f: trace[min(f, last) - f0]     # noqa: E731
+    game = _native.Game(look_ahead=False)
+    for index, (frame, end, label) in enumerate(steps):
+        if not label.startswith('BOMB') or end not in states:
+            continue
+        a, b = row(frame), row(end)
+        placed = [s for s in BOMB_SLOTS if a['st'][s] not in (0x11, 0x12) and b['st'][s] in (0x11, 0x12)]
+        if not placed:
+            continue
+        slot, blast, blast_end, freed = placed[0], None, None, None
+        for f in range(end, last + 1):
+            state = row(f)['st'][slot]
+            if blast is None and state == 0x13:
+                blast = f
+            if blast is not None and blast_end is None and state == 0x14:
+                blast_end = f
+            if (blast is not None and state not in (0x13, 0x14)) or (blast is None and state not in (0x11, 0x12)):
+                freed = f
+                break
+        stop = freed or last
+        real = [(f, s, killed, _by(row(f - 1), row(f), s, damage, killed))
+                for f in range(frame + 1, stop + 1) for s, damage, killed in _drops(row(f - 1), row(f))]
+        spoiled = flash = False
+        for s in _predict(_native, game, states[end], slot):
+            if any(h[1] == s and 'bomb' in h[3] and h[0] > end for h in real):
+                continue                                            # landed
+            window = blast_end or stop
+            kind = row(end)['type'][s]
+            dead = [h for h in real if h[1] == s and h[2] and h[0] > end]
+            overlap = ([f for f in range(blast, window + 1) if _overlaps(row(f), slot, s) and row(f)['type'][s] == kind]
+                       if blast else [])
+            if dead and dead[0][0] <= window and (blast is None or dead[0][0] < blast or not overlap):
+                spoiled |= 'bomb' not in dead[0][3]                 # killed first by the sword or a shot
+            elif overlap and all(row(f)['inv'][s] for f in overlap):
+                spoiled = flash = True                              # the sword's flash
+            elif not overlap:
+                spoiled |= any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3]) and h[0] <= window
+                               for h in real)                       # shoved out of reach
+        fuse_end = blast or freed or last
+        out['judged'] += 1
+        out['spoiled'] += spoiled
+        out['flash'] += flash
+        out['swing'] += any(label2.split()[0] in SWINGS and end <= f < fuse_end for f, _, label2 in steps[index + 1:])
+    return out
+
+
 def _scan_task(args):
     path, level, room = args
     try:
-        return scan_bombs(path, level, room)
+        return {**scan_bombs(path, level, room), **{f'fate_{k}': v for k, v in bomb_fates(path).items()}}
     except Exception as error:      # pylint: disable=broad-except  # a broken replay is reported, not fatal
         return {'error': repr(error)}
 
@@ -404,7 +574,7 @@ def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
         if row['state'] in bombing:
             todo.append((row, str(path)))
         else:
-            row['nothing'] = row['parried'] = 0
+            row['nothing'] = row['parried'] = row['judged'] = row['spoiled'] = row['swing'] = 0
     if not todo:
         return 0
     import multiprocessing  # pylint: disable=import-outside-toplevel
@@ -415,6 +585,7 @@ def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
                 failed += 1
                 continue
             row['bombs'], row['nothing'], row['parried'] = found['bombs'], found['nothing'], found['parried']
+            row['judged'], row['spoiled'], row['swing'] = found['fate_judged'], found['fate_spoiled'], found['fate_swing']
     return failed
 
 
@@ -497,6 +668,8 @@ def metric_values(rows: list) -> dict:
     out['scanned'] = len(scanned)
     out['nothing'] = np.array([r['nothing'] for r in scanned], dtype=float)
     out['parried'] = np.array([r['parried'] for r in scanned], dtype=float)
+    for name in ('judged', 'spoiled', 'swing'):
+        out[name] = np.array([r.get(name) or 0 for r in scanned], dtype=float)
     for kind in DROP_KINDS:
         out[f'dropped:{kind}'] = np.array([r['dropped'][kind] for r in rows], dtype=float)
         out[f'taken:{kind}'] = np.array([r['taken'][kind] for r in rows], dtype=float)
@@ -551,6 +724,17 @@ def compare(new_rows: list, base_rows: list, seed: int = 0) -> list:
         for name, label in (('nothing', 'bombs hurting nothing a visit'), ('parried', 'bombs parried a visit')):
             (x, sx), (y, sy) = _mean_se(a[name]), _mean_se(b[name])
             add(name, label, x, y, math.hypot(sx, sy), BOMBS_BAD, (a['scanned'], b['scanned']))
+        judged = (int(a['judged'].sum()), int(b['judged'].sum()))
+        if min(judged):
+            (x, sx), (y, sy) = _ratio_se(a['spoiled'], a['judged']), _ratio_se(b['spoiled'], b['judged'])
+            add('spoiled', 'spoiled bombs (share)', x, y, math.hypot(sx, sy),
+                SPOILED if min(judged) >= MIN_BOMBS else None, judged)
+            # A swing in the fuse matters where the sword spoils bombs: judged where either side spoils SPOILED_ROOM
+            # of its bombs (2x0e's Dodongo, which the sword can't flash, swings through 93% of fuses and spoils none).
+            spoils = max(x, y) >= SPOILED_ROOM
+            (x, sx), (y, sy) = _ratio_se(a['swing'], a['judged']), _ratio_se(b['swing'], b['judged'])
+            add('swing', 'bombs with a swing in the fuse (share)', x, y, math.hypot(sx, sy),
+                SWING if min(judged) >= MIN_BOMBS and spoils else None, judged)
     kinds = sorted({e for e in a['endings'] + b['endings']})
     shares = [('wins', 'wins', a['wins'], b['wins'], WINS)]
     for kind in kinds:
@@ -650,13 +834,13 @@ def judge(new: dict, base: dict, out: Optional[Path] = None, new_root: Optional[
                 if out is None or new_root is None or not row['replay']:
                     continue
                 source = new_root / row['replay']
-                if not source.is_file():
-                    continue
                 target = (out / 'look' / f"{room_label(level, room)}{entry.lower()}-{family}-{hearts}" /
                           f"{name.replace(':', '-')}-{rank}-{source.name}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
-                files.append(str(target.relative_to(out)))
+                if source.is_file():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, target)
+                if target.is_file():            # copied now, or by the play's judge (--judge after the prune)
+                    files.append(str(target.relative_to(out)))
         if found['flags']:
             found['look'] = look_line(label, found['metrics'], list(dict.fromkeys(files)), level, room)
         entries.append(found)
@@ -668,7 +852,8 @@ def judge(new: dict, base: dict, out: Optional[Path] = None, new_root: Optional[
     settings = {'z': Z, 'min_visits': MIN_VISITS, 'bootstrap': BOOTSTRAP, 'min_drops': MIN_DROPS,
                 'rules': {'p50': FRAMES_P50, 'p90': FRAMES_P90, 'hits': HITS, 'lost': LOST,
                           'reversals': REVERSALS, 'wait': WAIT_SHARE, 'endings': ENDING, 'wins': WINS,
-                          'nothing/parried': BOMBS_BAD, 'tenth/cheated': BOMBS_RULES, 'taken': TAKEN}}
+                          'nothing/parried': BOMBS_BAD, 'tenth/cheated': BOMBS_RULES, 'spoiled': SPOILED,
+                          'swing': SWING, 'taken': TAKEN}}
     return {'schema': SCHEMA, 'verdict': verdict, 'new': _who(new), 'base': _who(base), 'settings': settings,
             'rooms': dict(sorted(rooms.items())), 'entries': entries}
 
