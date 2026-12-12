@@ -139,3 +139,17 @@ def test_judge_again_from_a_folder(tmp_path, capsys):
     assert json.loads((tmp_path / 'check.json').read_text())['verdict'] == 'PASS'
     assert (tmp_path / 'card.md').read_text().startswith('# Teacher exit check')
     assert 'PASS' in capsys.readouterr().out
+
+
+def test_spoiled_bombs_and_fuse_swings_are_flagged():
+    def bombing(rows, spoiled_every, swing_every):
+        for i, row in enumerate(rows):
+            row.update(bombs=2, nothing=0, parried=0, judged=2, spoiled=int(i % spoiled_every == 0),
+                       swing=2 if i % swing_every == 0 else 1)
+        return rows
+    base = bombing(_rows(_record(2000 + i, 500) for i in range(200)), 10, 4)      # 5% spoiled, 62% swings
+    worse = bombing(_rows(_record(2000 + i, 500) for i in range(200)), 3, 1)      # 17% spoiled, 100% swings
+    entry, = tc.judge(_side(worse), _side(base))['entries']
+    assert {'spoiled', 'swing'} <= set(entry['flags'])
+    same, = tc.judge(_side(base), _side(base))['entries']
+    assert same['flags'] == []
