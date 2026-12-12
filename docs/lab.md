@@ -514,6 +514,89 @@ it1596 and it1710 (`start` 16 and 12 of 30); Gohma at every checkpoint, **flagge
 100, against 100), healthy at it630, it675 and the final it733 (93 of 100: upper 0.966 against the best lower bound
 0.962, a hair inside); rooms/s2 (it1001-1456, 42 a state) and gleeok (it3256-4440, 100 a state) nothing.
 
+### A teacher's exit check (TeacherCheck, Dec 12)
+
+The owner, Dec 12: "There should be exit criteria which says 'hey this teacher is acting weird, go look at it before
+calling the teacher done'."  `lab.health`, `lab.watch` and the fixed-hearts reads catch a teacher that fails,
+collapses or wins less.  Every problem found in 2.0.4.0's teachers won as often and played worse: zol's walk past
+3x7b's door, the Dungeon 9 Wizzrobe rooms' trap hits, Patra's stalled 9x16 fight, more hits in Dungeon 8 and 7x1b,
+6x78's bomb drops left on the floor.  `python -m triforce.lab.teacher_check` (`triforce/lab/teacher_check.py`; its
+docstring has the rules) plays the new teacher and the previous generation's on the same start states, seed and
+fixed hearts, in the team's act mode (`temperature:0.5+relax:16`), and flags each room entry where the new one plays
+outside the old one's range.  It is diagnostic only: nothing it finds changes play (AGENTS.md "The full model is
+offered valid plays").
+
+**Running it** (a queue job; `--plan` prints the start states and episodes without playing; one job a group, or one
+a set of families or rooms where the group is big, keeps each inside the express queue's 10 minutes):
+
+```
+triforce job run --express --agent A --task T --subtask exit-walkers --desc "Teacher exit check: walkers" \
+    --timeout 20m -- .venv/bin/python -m triforce.lab.teacher_check gen5-walkers/s1 \
+    --base-records gen4-walkers/s1 [--families zol,gibdo] [--rooms 3x7b,9x30]
+```
+
+- **NEW** is a store run (`FAMILY/RUN`, a sealed `RUN-itNNNNNN`, `RUN@itN`), a run dir or a `ckpt.pt`; its families
+  are its run's (`run.json`), each played on the seed start states of its task (`specialists/d3first/FAMILY.yaml`)
+  at each `--hearts` level (default `full,half`: `hp` fixed at 1.0 and 0.5 of max, no fitted-table draw, the
+  fixed-hearts reads' overlay), 100 episodes a state (`--episodes`) from seed 2000 (`--seed`), clips on, with
+  `--replays`.
+- **The base, two ways.**  `--base OLD --base-code ROOT` plays OLD on its own generation's checkout (a network of an
+  older observation schema doesn't load on newer code): each side's overlay extends its own checkout's task yaml with
+  the same `start_states` list in the same order, so every state draws the same seeds on both; a state the base's task
+  lacks is left out with a note.  `--base-records FILE|RUN` reads a stored record instead and plays NEW alone on its
+  states, seed, episodes and hearts.  Every check files NEW's record with its run in the store (kind
+  `teacher-check`; the base's too when it was played; `--no-file` for a trial): the next generation names that run
+  in `--base-records`, which merges the run's filed records (split jobs compose).
+- Output (`--out`, default `target/teacher-check/<new>[-<rooms>][-<families>]`): `card.md`, `check.json`,
+  `new.record.json`, `base.record.json`, `look/` (the flagged entries' worst visits), each side's overlays, batch
+  command and logs.  Replays not kept for a flag are deleted at the end (`--keep-replays` keeps them).
+  `--judge DIR` judges a folder's records again (no play).
+
+**What it measures**, per room entry (room and entry side, the start room's first visit of each episode) and hearts
+level: frames a visit (p50, p90, p99); hits and hearts lost a visit; dithering (MOVE reversals a visit: two decisions
+in a row moving opposite ways, W-E, N-S or diagonal, any length; WAIT's share of the decisions; decisions a visit);
+endings (wins, and each other ending's share: death, exit-wrong, no-damage, max-steps, stuck...); bombs (laid, 10th-kill
+tries, cheated, a visit; from the replay's RAM, frame by frame, the bombs whose blast hurt no monster and opened no
+wall, and those a Darknut parried: `ObjDir[bomb] | ObjDir[darknut]` vertical or horizontal,
+asm:Damage_HandleWeaponCollision, DarknutBombs' rule); and the drops of the room (bombs, hearts, rupees, fairies)
+taken against dropped.
+
+**The flags.**  A metric is flagged when the new teacher is worse by at least 2.5 standard errors of the difference
+**and** by a floor that matters:
+
+| metric | worse when | floor | why the floor |
+|---|---|---|---|
+| frames p50 | higher | +20% and +60 frames | the owner's 20%; a second, so a 100-frame room's 20 frames don't count |
+| frames p90 | higher | +50% and +120 frames | the long tail moves more by chance |
+| hits a visit | higher | +0.15 | one more hit in about seven visits |
+| hearts lost a visit | higher | +0.25 | |
+| reversals a visit | higher | twice the base's and +1.0 | "well above": a fight reverses by itself |
+| WAIT share | higher | +0.10 | |
+| an ending's share (each but the wins) | higher | +0.03 | |
+| wins | lower | -0.03 | |
+| bombs hurting nothing, parried, a visit | higher | +0.15 | |
+| 10th-kill tries, cheated bombs, a visit | higher | +0.10 | |
+| a drop kind taken (of dropped) | lower | -0.15, at least 10 drops a side | |
+
+The standard errors: Welch for means, pooled for an ending's share, the ratio estimator for WAIT's share and the drops
+taken, a bootstrap (400 resamples) for the frame quantiles.  A room entry needs 20 visits a side to be judged ("not
+judged" otherwise).  **Why 2.5 and not 2**: a teacher has hundreds of tests (a metric, a room entry and a hearts
+level each).  Calibrated on the gen48 seed-2000 fixed-hearts reads (`../triforce-gen48/target/s1run/reads`, 2.0.4.0's
+and 2.0.3.0's teachers, ten pairs, 242 room entries): split each read in two halves (episodes 0-49 against 50-99, the
+same network, so every flag is a false alarm) and 2.0 flags 12 of 484 room entries, 2.5 flags 4, 3.0 none; 2.0 and
+2.5 both find every room of the expected list below, 3.0 loses 8x3e.
+
+**Reading a card.**  The head says the verdict (`PASS`, or `LOOK` when any room is), both teachers with their code,
+the act mode, seed, episodes and hearts, and how many rooms and room entries are `LOOK`.  "Rooms" lists each room's
+verdict; "What to look at" one line a flagged entry: each flag with new against base, the kept replays
+(`look/<room><entry>-<family>-<hearts>/<metric>-<rank>-<seed>-<ending>.tfreplay`, the 3 worst visits for each flag)
+and the command to read them (`tf replay targets FILE --room L:0xRR --decisions --masks`; `play-zelda.py FILE` to
+watch).  Then each flagged entry's table (every metric, new, base, z, the flags), and the rules.  **A teacher is not
+done until each `LOOK` is explained and accepted, or fixed, on the record** (the run plan's `exit-<group>` item,
+docs/run-plan.md): a flag is a question ("is this worse play, or a change we wanted?"), not a verdict; a teacher
+trained with a new rule (a price, a mask) is expected to differ where the rule acts, and the line says where to look.
+
+
 ### The recipe on record
 
 A lab run writes `triforce train`'s kind of manifest (`triforce.manifest`, kind `lab-train`) into `run.json`'s
