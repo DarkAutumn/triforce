@@ -827,7 +827,9 @@ d3first:
 # `tenth-off`); the room's other bomb rules stand.  On d3first 9:0x62, the Keese room on the way to Patra 2 (one
 # visit, E -> W): seed 817 spent 2 bombs there and lost the armed drop at the next room's first hit; and 6:0x58,
 # Belphry (stalfos-keese-gel, Keese and statues, no bomb wall, no budget: no BOMB at all there now; the owner, Nov 29:
-# "Disable bombs in the Belfry too").
+# "Disable bombs in the Belfry too"); and 6:0x38 (2.0.4.0, ReviewSlow on the owner's notes: wizzrobe, `required`, no
+# wall, no budget, so no BOMB at all there now; all 51 bombs 2.0.4.0's candidate laid there in 1000 games were
+# 10th-kill tries, 9 visits left with an empty bag and 8 of those then cheated 6:0x28's wall bomb).
 # `min_enemies: [{level, room, count: N}, ...]` (2.0.3.0; the owner, Dec 4, on the NSU Room 4:0x31 and the Breakfast
 # Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these bomb changes do NOT affect
 # the 10th bomb streak). Perhaps a min-enemies setting."): in these rooms BOMB is a weapon only while N or more
@@ -851,7 +853,7 @@ bomb_rules:
     - {level: 8, room: '0x3e', cap: 2, floor: 2}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]
-    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]
+    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}, {level: 6, room: '0x38'}]
     min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]
     # 7:0x1b both ways (round 37, d7 from 7_79s_0, 1000 runs, seeds 0-999; runs bring 0.21 bombs, so nearly every
     # visit is a fight either way): the blanket floor (as landed) 12.6% to the triforce, 701 of 733 entering 0x1b

@@ -1064,13 +1064,14 @@ fn no_weapon_bomb_where_the_route_fights_for_a_rooms_bombs() {
     ]);
 }
 
-/// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62, 6:0x58]}`): the 10th-kill bomb's one exception.
+/// The owner, Nov 28 (`d3first`'s `bomb_rules: {tenth_off: [9:0x62, 6:0x58, 6:0x38]}`): the 10th-kill bomb's one
+/// exception.
 /// In 9:0x62, the Keese room on the way to Patra 2 (stalfos-keese-gel, `required`, no bomb wall), a kill streak of 9
 /// offers no BOMB and the mask names why (`tenth-off`, a replay's MASKS); 1:0x63 on the same route (the same family;
 /// 9:0x26 until 2.0.3.0 took the red ring's stretch off the route)
 /// and `d2first`'s 9:0x62 (no rule) offer it at 9, and so does d3first's 9:0x62 without the rule. Nov 29 ("Disable
 /// bombs in the Belfry too"): 6:0x58, Belphry (the same family, no bomb wall, no budget), the same at 9, and without
-/// the rule it offers the 10th kill's bomb again.
+/// the rule it offers the 10th kill's bomb again. 2.0.4.0: 6:0x38 (wizzrobe, `required`, no wall, no budget), the same.
 #[test]
 fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     let Some(nes) = open_core() else { return };
@@ -1079,6 +1080,7 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
         ("stalfos-keese-gel", "d3first_1_63s_0", "MOVE N 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 4, 9, false),
+        ("wizzrobe", "d3first_6_38s_0", "MOVE N 16", BombUse::Required, 3, 9, false),
     ]);
     let mut env = make_env(nes, "stalfos-keese-gel", Some("d3first_9_62e_0"), |c| {
         c.ram_randomization = RamRandomization { bombs: Some((4, 4)), help_count: Some((9, 9)), ..Default::default() };
@@ -1090,7 +1092,7 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     assert!(env.mask_rules().contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", env.mask_rules());
     let nes = release(env);
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let rule = "    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}]\n";
+    let rule = "    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}, {level: 6, room: '0x38'}]\n";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(rule).count(), 1, "d3first's rule");
     let mut without = (**data()).clone();
@@ -1098,6 +1100,7 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     bomb_cases_on(nes, &Arc::new(without), &[
         ("stalfos-keese-gel", "d3first_9_62e_0", "MOVE W 16", BombUse::Required, 4, 9, true),
         ("stalfos-keese-gel", "d3first_6_58s_0", "MOVE N 16", BombUse::Required, 4, 9, true),
+        ("wizzrobe", "d3first_6_38s_0", "MOVE N 16", BombUse::Required, 3, 9, true),
     ]);
 }
 

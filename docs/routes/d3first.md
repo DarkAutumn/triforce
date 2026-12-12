@@ -348,7 +348,8 @@ under its name switches them on there):
   cheated bomb still opens only its wall, the 10th kill too (round 26). The bomb kill is paid
   `reward-armed-bomb-drop` (0.75) and the drop's pickup `reward-gained-bombs` (0.5), in every family; not using
   the bomb costs nothing.
-- `tenth_off: [9:0x62, 6:0x58]` (the owner, Nov 28; 6:0x58, Belphry, Nov 29: "Disable bombs in the Belfry too"):
+- `tenth_off: [9:0x62, 6:0x58, 6:0x38]` (the owner, Nov 28; 6:0x58, Belphry, Nov 29: "Disable bombs in the Belfry
+  too"; 6:0x38, 2.0.4.0):
   the 10th kill's one exception. In these rooms a streak of 9 offers no
   BOMB (`zelda::objectives::GameCompletion::tenth_bomb`, `env::config::ItemsConfig::tenth`; a replay's mask names
   it `tenth-off`, which the bomb metrics read as `never`'s: no 10th-kill window); the room's other rules stand (a
@@ -356,8 +357,10 @@ under its name switches them on there):
   (one visit, E → W, stalfos-keese-gel: `required`, no wall, so no BOMB there at all): its Keese make the 10th kill
   cheap, but the drop it arms is kept only by perfect play to a Wizzrobe rooms later; seed 817 spent 2 bombs there
   and lost the drop at the next room's first hit. 6:0x58 (Keese and statues, stalfos-keese-gel: `required`, no wall,
-  no budget) likewise offers no BOMB at all now. A room list under the route's name, not a step field: the steps are
-  in blocks `d2first` shares.
+  no budget) likewise offers no BOMB at all now. 6:0x38 (2.0.4.0; wizzrobe: `required`, no wall, no budget) too: the
+  2.0.4.0 candidate's 51 bombs there in 1000 games were all 10th-kill tries, 9 visits left with an empty bag, and 8 of
+  those cheated 6:0x28's wall bomb. A room list under the route's name, not a step field: the steps are in blocks
+  `d2first` shares.
 
 The dungeon steps of `d3first` by what the rules make of them (step numbers of 2.0.0.7; the engine's objective as
 the scout read it every 30 frames of the golden replay, round37.md; cellars left out). **Clear**: BOMB by the
