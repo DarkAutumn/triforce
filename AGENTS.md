@@ -994,6 +994,13 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   At the end of a retrain `triforce solved compare` reads the new team's chain replays beside the last team's and
   the table goes into the round's document. Nothing in the file reaches a reward, a task, a demonstration or the
   route unless he says so.
+- **The full model is offered valid plays and must choose correctly; no engine-side corrections of its habits**
+  (the owner, Dec 12: "I'm not a big fan of engine-side corrections no. It would be fine for teachers to have
+  something like that but the full model should be offered valid plays and choose correctly"). A habit the student
+  shows (3x7b's walk past the door window, bombs laid facing a Darknut) is fixed by training (a teacher retrained, a
+  PPO arm), never by cutting an action short, playing it for the network or masking a valid play away for it.
+  Teachers may have such aids. Route policy stays route data (which rooms take a 10th-kill bomb, bomb rules), and
+  the engine's macros for things a player does by rote (the dock warps, the whirlwinds) stay.
 - **Nothing waits on the owner being at the keyboard; things wait on the lead** (the owner, Dec 10: "I don't want
   things to pause and wait on me [...] dont' PAUSE. Instead keep rolling where you would pause but realize we might
   need to cancel and change course with a big problem, or finish and fine tune if there's any kind of problem but
