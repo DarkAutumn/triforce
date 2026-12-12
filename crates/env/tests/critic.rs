@@ -2274,7 +2274,7 @@ fn classification_errors_say_what_to_fix() {
 /// `goriya` (whose rooms hold 1:0x44) with `reward.heart_value` set to `exit`, `potential`, `low_health`.
 fn heart_config(exit: bool, potential: f64, low_health: f64) -> SpecialistConfig {
     let mut config = (*common::game_data().specialist("goriya").unwrap()).clone();
-    config.reward.heart_value = env::config::HeartValueConfig { exit, potential, low_health, cap: 0.0 };
+    config.reward.heart_value = env::config::HeartValueConfig { exit, potential, low_health, ..Default::default() };
     config
 }
 
@@ -2527,6 +2527,222 @@ fn heart_value_quit_prices_a_failure_like_the_killing_blow() {
     let (with, without) = (score(&off, &exit, &heart), score(&off, &exit, &HeartContext::default()));
     assert!(!with.rewards.contains(PENALTY_HEART_VALUE_QUIT));
     assert_eq!(with.rewards.value().to_bits(), without.rewards.value().to_bits());
+}
+
+// --- reward.heart_value.min_per_heart (TrapPrice, Dec 11) ---
+
+/// d3first's step 267, 9:0x30 from E (wizzrobe; its blade traps), 14 hearts at most; and its curve.
+fn trap_room(values: &env::heart_value::HeartValues) -> (HeartContext<'_>, &env::heart_value::WayCurve) {
+    let row = &values.steps[267];
+    assert_eq!((row.room.as_str(), row.entry.as_str()), ("9:0x30", "E"));
+    (HeartContext { values: Some(values), step: Some(267), next: None, clips: true }, values.curve(Some(267), true).unwrap())
+}
+
+/// Link with `h` hearts (a multiple of 0.5) of 14.
+fn hearts_of_14(h: f64) -> Ram {
+    let (filled, partial) = if h <= 0.0 { (0, 0) } else { (h.ceil() as u8 - 1, if h.fract() == 0.0 { 0xFF } else { 0x7F }) };
+    Ram::new().with(Var::HeartsAndContainers, 0xD0 | filled).with(Var::PartialHearts, partial)
+}
+
+/// 2.0.4.0's priced task (`potential: 57, cap: 1`) with `min_per_heart`.
+fn floored(min_per_heart: f64) -> SpecialistConfig {
+    let mut config = heart_config(false, 57.0, 0.0);
+    config.reward.heart_value.cap = 1.0;
+    config.reward.heart_value.min_per_heart = min_per_heart;
+    config.validated("floor", None).unwrap()
+}
+
+/// The sum of the step's heart-value terms (0 without one).
+fn heart_terms(rewards: &StepRewards) -> f64 {
+    rewards.terms().filter(|(name, _)| name.ends_with("-heart-value")).map(|(_, v)| v).sum()
+}
+
+/// Every half heart of 14 but none: the hearts a hit can leave Link alive at.
+fn grid() -> impl Iterator<Item = f64> + Clone {
+    (1..=28).map(|i| f64::from(i) * 0.5)
+}
+
+/// Absent (every shipped task) is today's reward bit for bit: the tasks don't state it and don't write it, and every
+/// hit, heal, killing blow and quit at 9:0x30 pays exactly the potential's term, capped on the killing blow.
+#[test]
+fn heart_value_floor_absent_is_todays_reward() {
+    let data = common::game_data();
+    let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/wizzrobe.yaml"), Some(&data.map))
+        .expect("wizzrobe@d3first");
+    let today = env::config::HeartValueConfig { exit: true, potential: 57.0, cap: 1.0, ..Default::default() };
+    assert_eq!(task.reward.heart_value, today);
+    let written = serde_json::to_value(&task.reward.heart_value).unwrap();
+    assert!(written.get("min_per_heart").is_none(), "absent is not written: {written}");
+    // The floor's own value is part of the config's identity (a manifest's effective task records it).
+    let with = env::config::HeartValueConfig { min_per_heart: 0.75, ..today.clone() };
+    assert_eq!(serde_json::to_value(&with).unwrap()["min_per_heart"], 0.75);
+    // The arm's task (TrapPrice's twin of gen4-wizzrobe/c1) is wizzrobe@d3first with the floor alone added.
+    let arm = SpecialistConfig::from_file(
+        &common::repo().join("specialists/experiments/trap-price/wizzrobe-floor.yaml"),
+        Some(&data.map),
+    )
+    .expect("the arm's task");
+    assert_eq!(arm.reward.heart_value, with);
+    let (base, mut arm) = (serde_json::to_value(&task).unwrap(), serde_json::to_value(&arm).unwrap());
+    arm["reward"]["heart_value"].as_object_mut().unwrap().remove("min_per_heart");
+    assert_eq!(arm, base, "the arm differs from wizzrobe@d3first in its floor alone");
+
+    let config = floored(0.0);
+    let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
+    let (heart, curve) = trap_room(values);
+    for before in grid() {
+        for after in std::iter::once(0.0).chain(grid()).filter(|&a| a != before) {
+            let next = if after == 0.0 {
+                hearts_of_14(0.0).with(Var::Mode, zelda::game::MODE_DYING)
+            } else {
+                hearts_of_14(after)
+            };
+            let r = score(&config, &step(&hearts_of_14(before), &next, "WAIT 8"), &heart).rewards;
+            let term = 57.0 * (curve.at(after) - curve.at(before));
+            let term = if after == 0.0 { term.max(-1.0) } else { term };
+            // Exact (`==`: an absent term sums to −0.0 where the potential's is +0.0).
+            assert_eq!(heart_terms(&r), term, "{before} -> {after}");
+        }
+    }
+    let west = MapLocation::new(1, 0x43, false);
+    for h in grid() {
+        let ram = hearts_of_14(h);
+        let r = score(&config, &step(&ram, &ram.room(west), "MOVE W 8"), &heart).rewards;
+        let quit = (57.0 * (curve.at(0.0) - curve.at(h))).max(-1.0).min(0.0);
+        let paid = r.get(env::rewards::PENALTY_HEART_VALUE_QUIT).map_or(0.0, |o| o.value);
+        assert_eq!(paid, quit, "{h}");
+    }
+}
+
+/// `min_per_heart: X`: a hit Link lives through costs at least X a heart lost where the table charges less (the top
+/// of 9:0x30, where 57 × ΔV is 0.04 for the 14th heart), and the table's own price where it is more (the 2nd heart,
+/// 6.0); scaled by the shaping scale like the term it floors; a negative floor, or one without a potential
+/// to floor, is refused.
+#[test]
+fn heart_value_floor_prices_a_survived_hit() {
+    let data = common::game_data();
+    let config = floored(0.75);
+    let values = data.heart_values_for(&config, "d3first").unwrap();
+    let (heart, curve) = trap_room(values);
+    let hit = |b: f64, a: f64| step(&hearts_of_14(b), &hearts_of_14(a), "WAIT 8");
+    let potential = |b: f64, a: f64| 57.0 * (curve.at(a) - curve.at(b));
+
+    assert!(potential(14.0, 13.0) > -0.1, "the refit charges the 14th heart almost nothing: {}", potential(14.0, 13.0));
+    assert!(approx(value(&score(&config, &hit(14.0, 13.0), &heart).rewards, "penalty-heart-value"), -0.75));
+    assert!(approx(value(&score(&config, &hit(14.0, 13.5), &heart).rewards, "penalty-heart-value"), -0.375));
+    assert!(approx(value(&score(&config, &hit(12.0, 10.0), &heart).rewards, "penalty-heart-value"), -1.5));
+    assert!(potential(2.0, 1.0) < -5.0, "{}", potential(2.0, 1.0));
+    let r = score(&config, &hit(2.0, 1.0), &heart).rewards;
+    assert_eq!(value(&r, "penalty-heart-value").to_bits(), potential(2.0, 1.0).to_bits(), "the table's price is kept");
+    // Every survived hit: the larger of the two prices.
+    for before in grid() {
+        for after in grid().filter(|&a| a < before) {
+            let got = heart_terms(&score(&config, &hit(before, after), &heart).rewards);
+            assert!(approx(got, potential(before, after).min(-0.75 * (before - after))), "{before} -> {after}: {got}");
+        }
+    }
+    // Scaled with the step's terms.
+    let half = score_scaled(&config, &hit(14.0, 13.0), &heart, 0.5).rewards;
+    assert!(approx(value(&half, "penalty-heart-value"), -0.375));
+    // Outside the step's clamp: the step's value falls by the floor's shortfall exactly.
+    let r = score(&config, &hit(14.0, 13.0), &heart).rewards;
+    let today = score(&floored(0.0), &hit(14.0, 13.0), &heart).rewards;
+    assert!(approx(r.value() - today.value(), -0.75 - potential(14.0, 13.0)), "{} vs {}", r.value(), today.value());
+    // Off the table (no curve for the step): no term, floor or not.
+    let r = score(&config, &hit(14.0, 13.0), &HeartContext { step: None, ..heart }).rewards;
+    assert!(!r.contains("penalty-heart-value"));
+
+    // The steps the potential doesn't price (a container lost with its heart: 14 of 14 to 13 of 13) get no floor.
+    let lost = step(&hearts_of_14(14.0), &Ram::new().with(Var::HeartsAndContainers, 0xCC).with(Var::PartialHearts, 0xFF), "WAIT 8");
+    assert!(lost.health_lost > 0.0);
+    assert_eq!(heart_terms(&score(&config, &lost, &heart).rewards), 0.0, "no floor without the potential's term");
+
+    let mut negative = config.clone();
+    negative.reward.heart_value.min_per_heart = -0.75;
+    assert!(negative.validated("floor", None).is_err(), "a negative floor is refused");
+    let mut alone = heart_config(false, 0.0, 0.0);
+    alone.reward.heart_value.min_per_heart = 0.75;
+    assert!(alone.validated("floor", None).is_err(), "a floor without a potential is refused");
+}
+
+/// The floor leaves the killing blow (`cap`, or the whole term without one) and `penalty-heart-value-quit` exactly as
+/// they are, and a heal's pay too; uncapped, with a floor of 10 a heart, past the whole blow (−56 from 14 hearts
+/// against −140), so a floor that reached the killing blow would show.
+#[test]
+fn heart_value_floor_leaves_the_killing_blow_the_quit_and_heals_alone() {
+    use env::rewards::PENALTY_HEART_VALUE_QUIT;
+    let data = common::game_data();
+    let (on, off) = (floored(0.75), floored(0.0));
+    let mut uncapped = (floored(10.0), off.clone());
+    uncapped.0.reward.heart_value.cap = 0.0;
+    uncapped.1.reward.heart_value.cap = 0.0;
+    let values = data.heart_values_for(&on, "d3first").unwrap();
+    let (heart, _) = trap_room(values);
+    let bits = |r: &StepRewards| r.terms().map(|(name, v)| (name, v.to_bits())).collect::<Vec<_>>();
+    let west = MapLocation::new(1, 0x43, false);
+    for h in grid() {
+        let ram = hearts_of_14(h);
+        let dead = hearts_of_14(0.0).with(Var::Mode, zelda::game::MODE_DYING);
+        for (with, without) in [(&on, &off), (&uncapped.0, &uncapped.1)] {
+            let kill = step(&ram, &dead, "WAIT 8");
+            let (a, b) = (score(with, &kill, &heart), score(without, &kill, &heart));
+            assert_eq!(a.ending.as_deref(), Some(DEATH));
+            assert_eq!(bits(&a.rewards), bits(&b.rewards), "the killing blow from {h}");
+            let quit = step(&ram, &ram.room(west), "MOVE W 8");
+            let (a, b) = (score(with, &quit, &heart), score(without, &quit, &heart));
+            assert_eq!(a.ending.as_deref(), Some(EXIT_WRONG));
+            assert!(a.rewards.contains(PENALTY_HEART_VALUE_QUIT), "the quit at {h} is charged");
+            assert_eq!(bits(&a.rewards), bits(&b.rewards), "the quit at {h}");
+        }
+        for up in grid().filter(|&u| u > h) {
+            let heal = step(&ram, &hearts_of_14(up), "WAIT 8");
+            assert_eq!(bits(&score(&on, &heal, &heart).rewards), bits(&score(&off, &heal, &heart).rewards), "{h} -> {up}");
+            assert_eq!(
+                bits(&score(&uncapped.0, &heal, &heart).rewards),
+                bits(&score(&uncapped.1, &heal, &heart).rewards),
+                "{h} -> {up} uncapped"
+            );
+        }
+    }
+}
+
+/// No loop pays: a hit and the heals that undo it, half a heart at a time or at once, in either order, net at most 0
+/// with the floor (its shortfall, never paid back) and 0 without it; several hits then one heal net the hits'
+/// shortfalls.
+#[test]
+fn heart_value_floor_pays_no_heal_loop() {
+    let data = common::game_data();
+    let (on, off) = (floored(0.75), floored(0.0));
+    let values = data.heart_values_for(&on, "d3first").unwrap();
+    let (heart, curve) = trap_room(values);
+    let terms = |config: &SpecialistConfig, path: &[f64]| -> f64 {
+        path.windows(2)
+            .map(|w| heart_terms(&score(config, &step(&hearts_of_14(w[0]), &hearts_of_14(w[1]), "WAIT 8"), &heart).rewards))
+            .sum()
+    };
+    for high in grid() {
+        for low in grid().filter(|&l| l < high) {
+            let shortfall = (-0.75 * (high - low) - 57.0 * (curve.at(low) - curve.at(high))).min(0.0);
+            let mut halves: Vec<f64> = std::iter::successors(Some(low), |h| Some(h + 0.5)).take_while(|&h| h <= high).collect();
+            // Hit, then heal back half a heart at a time.
+            let hit_first: Vec<f64> = std::iter::once(high).chain(halves.iter().copied()).collect();
+            // Heal up half a heart at a time, then one hit back down.
+            halves.push(low);
+            for (name, path) in [("hit, heals", &hit_first[..]), ("heals, hit", &halves[..]), ("hit, heal", &[high, low, high][..])] {
+                let (with, without) = (terms(&on, path), terms(&off, path));
+                assert!(approx(without, 0.0), "{name} {high} <-> {low} nets {without} without the floor");
+                assert!(with <= 1e-9 && approx(with, shortfall), "{name} {high} <-> {low} nets {with}, not {shortfall}");
+            }
+            // Down half a heart a hit, then one heal back: each hit's own shortfall.
+            let descent: Vec<f64> = std::iter::successors(Some(high), |h| Some(h - 0.5)).take_while(|&h| h >= low).chain([high]).collect();
+            let shortfalls: f64 = descent[..descent.len() - 1]
+                .windows(2)
+                .map(|w| (-0.75 * (w[0] - w[1]) - 57.0 * (curve.at(w[1]) - curve.at(w[0]))).min(0.0))
+                .sum();
+            let (with, without) = (terms(&on, &descent), terms(&off, &descent));
+            assert!(approx(without, 0.0) && with <= 1e-9 && approx(with, shortfalls), "hits, heal {high} -> {low}: {with}");
+        }
+    }
 }
 
 /// The shipped table matches the route it names; an edited route is refused by the families that read it, and the

@@ -1853,6 +1853,10 @@ change of hearts in a room (a hit or a pickup; not the triforce's refill or a he
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
 `reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term to at most C in size on the step Link dies
 (the killing hit alone: a hit Link lives through and a pickup keep their full price, so a hit and its heals net 0);
+`min_per_heart: X` (TrapPrice, Dec 11; 0 = off, and needs `potential`) makes a hit Link lives through cost at least X
+a heart lost in that term (the refit table charges 0-0.1 for a heart lost near the top of 9:0x30 and 9:0x04); the
+heals back pay the potential alone, so a hit and its heals net the floor's shortfall, at most 0, and the killing blow
+and the quit term below are untouched;
 in a task with `potential` set, a failure ending other than a death (a wrong exit, `stuck`, a stall the task's
 `endings` name a failure; not a bootstrapped truncation) pays `penalty-heart-value-quit` on its step: the killing
 blow's term from the hearts Link ends with, capped the same (2.0.4.0, TrapRoom: without it a death cost the capped
