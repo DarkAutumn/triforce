@@ -1091,6 +1091,16 @@ fn the_tenth_kill_bomb_is_off_in_the_routes_tenth_off_rooms() {
     assert_eq!(state(&env).help_drop_count(), 9);
     assert!(env.mask_rules().contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", env.mask_rules());
     let nes = release(env);
+    let mut env = make_env(nes, "wizzrobe", Some("d3first_6_38s_0"), |c| {
+        c.ram_randomization = RamRandomization { bombs: Some((3, 3)), help_count: Some((9, 9)), ..Default::default() };
+        c.items.bombs = BombUse::Required;
+    });
+    env.reset(Some(0), None).unwrap();
+    act(&mut env, "MOVE N 16");
+    assert_eq!(state(&env).help_drop_count(), 9);
+    assert!(env.mask_rules().contains(&(ActionKind::Bomb, "tenth-off")), "{:?}", env.mask_rules());
+    assert!(!env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{:?}", env.mask_rules());
+    let nes = release(env);
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
     let rule = "    tenth_off: [{level: 9, room: '0x62'}, {level: 6, room: '0x58'}, {level: 6, room: '0x38'}]\n";
     let routes = read("routes.yaml");
