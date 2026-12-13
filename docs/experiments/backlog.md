@@ -1230,6 +1230,14 @@ paired on fresh seeds and 9x16's hits a visit.
   must not teach rafting off); (6) the price in both stages, the teachers' tasks and Stage 2's correction of the one
   network; (7) each listed step's hits attributed by monster before choosing how to teach it (line, demonstrations,
   starts, an input such as the Zora's cycle).
+  **Built for 2.0.5.0 (HeartScale, Dec 13; branch `heart-scale`, `~/zelda/research/heart-scale/README.md`):**
+  - One rule, `specialists/d3first/_heart_price.yaml`, `{exit: true, potential: 20, cap: 1, min_per_heart: 0.6}`, on
+    the 15 priced dungeon tasks and the 10 overworld families. The floor is cell by cell. The table is refit on the
+    whole route from 2.0.4.0's 18 segment chains and its two official sets.
+  - A half heart in all (flat 0.25 + heart term + exit share): ox17 and ox38 W → N 0.61 → 0.88; ox55 S → N
+    1.50 → 1.44; the dock warps 0.81 → 0.78 (ox55) and 0.67 → 0.63 (ox3f); ox5d and ox4c 0.63 → 0.58; ox38 S → W
+    1.25 → 0.56 (the hp/max exit gives way to the table's flat curve, as the lead accepted).
+  - Lower than the figures above, which were at 57: 57 is the steepness the fix removes in Dungeon 9.
 - **Bubbles: the danger output learns them, and a touch is priced, in the bombs run** (the owner, Dec 13: "Does the
   danger predictor include bubbles and curses? Or is it only for heart hits?"; then "We are adding a 'touched the
   bubble' cost too, but you will determine where we set the price [...] Add bubble touches as a penalty when you add

@@ -5,7 +5,7 @@
 # a curriculum only because its worktree had no tracks; round 45 (the lead, Nov 26): a teacher from scratch trains
 # with the walked doors' tracks (Tracks45). The lab reads this file for the key f"{family}@d3first"
 # (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: boss-digdogger
 rooms:
 - (5, 0x24)
@@ -21,10 +21,6 @@ reward_profile: default
 reward:
   pbrs: true
   item_targets: true
-  heart_value:
-    exit: true
-    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
-    cap: 1                                # a death's and a quit's price near 2.0.3.0's (_generation.yaml)
 obs:
   objective: true
   target: true

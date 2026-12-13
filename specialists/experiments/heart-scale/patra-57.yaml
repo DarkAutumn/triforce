@@ -1,0 +1,9 @@
+# The Dungeon 9 twin (2.0.5.0; the lead, Dec 13): patra@d3first as 2.0.4.0's stage 1 trained it in the others group
+# (`experiments/r44/stuck/patra.yaml`, its stuck-curriculum rule), with 2.0.4.0's potential 57. Everything else is the
+# same: the rule's cap 1, floor 0.6 a heart, exit term and the refit table (`../../d3first/_heart_price.yaml`). Stage 1
+# trains it as a second others run, beside the rule's own, with `patra@d3first=` this file in place of the stuck
+# overlay (one key a run). The reads pick one per group by Dungeon 9's hearts lost, deaths and stalls; 9x16's stall
+# is watched in this arm (at 57, c1-768 won 94 of 109 fights there, p50 3131 frames; arm P won all 109 at 20). If
+# 2.0.5.0's others group drops the stuck rule, extend `../../d3first/patra.yaml` instead.
+extends: ../../../experiments/r44/stuck/patra.yaml
+reward: {heart_value: {potential: 57}}

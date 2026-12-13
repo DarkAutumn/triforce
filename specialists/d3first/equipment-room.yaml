@@ -2,7 +2,7 @@
 # (specialists/equipment-room.yaml, which today's team and d2first read unchanged) on d3first's states alone, with the
 # generation's switches (_generation.yaml). The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
-extends: [../equipment-room.yaml, _generation.yaml]
+extends: [../equipment-room.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 # 2.0.3.0 (no red ring): the ring cellar 9x00 left d3first (no start state; d2first keeps it).
 start_states: ['1_7f*_[0-9]', '3_0f*_[0-9]', '4_60*_[0-9]', '5_04*_[0-9]', '5_07*_[0-9]', '7_4a*_[0-9]', '7_7b*_[0-9]',
@@ -19,5 +19,4 @@ no_damage_steps: 150
 # Pacing under a Keese costs from the first wasted frame (§7 2-3): with the exit the objective, the Keese neither make
 # the cellar threatened for `penalty-aimless` nor pay a hit, and the aimless charge is 0.006 a wasted frame (-0.23/s
 # net of the walking reward's discount refund).
-# heart_value potential 57, cap 1: 2.0.4.0's heart price (_generation.yaml).
-reward: {aimless_penalty: 0.006, cellar_keese: true, heart_value: {potential: 57, cap: 1}}
+reward: {aimless_penalty: 0.006, cellar_keese: true}

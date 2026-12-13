@@ -2,7 +2,7 @@
 # N->W on the way from Level 7 (post-d7), and (round 45, the lead, Nov 26: the walked route's every Lynel door is a
 # seed) Death Mountain's 0x05 E, 0x06 E, 0x07 S, 0x22 and 0x32 W; no harvested handoffs (the family's are 0x0a's, a
 # d2first room).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: ow-lynel
 rooms: ['(0, 0x0a)', '(0, 0x0a, cave)', '(0, 0x50)', '(0, 0x60)', '(0, 0x32)', '(0, 0x22)', '(0, 0x07)', '(0, 0x06)', '(0, 0x05)']
 start_states: ['0_50*_[0-9]', '0_60*_[0-9]', '0_05*_[0-9]', '0_06*_[0-9]', '0_07*_[0-9]', '0_22*_[0-9]', '0_32*_[0-9]']
