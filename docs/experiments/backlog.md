@@ -1238,6 +1238,20 @@ paired on fresh seeds and 9x16's hits a visit.
     1.50 → 1.44; the dock warps 0.81 → 0.78 (ox55) and 0.67 → 0.63 (ox3f); ox5d and ox4c 0.63 → 0.58; ox38 S → W
     1.25 → 0.56 (the hp/max exit gives way to the table's flat curve, as the lead accepted).
   - Lower than the figures above, which were at 57: 57 is the steepness the fix removes in Dungeon 9.
+  **The list, made (Overworld205, Dec 13; 2.0.4.0's `to-*` segment chains; `~/zelda/research/ow-hits/README.md`):**
+  94 overworld steps, 8.0 hits a run summed over them (2.0.3.0 10.8 by the same count), 38 never hit; at 30% or
+  more: 29 ox55 S → N 40.9% (the Zora's fireballs 97% in 331 whole games), 234 ox17 S → N 37.2% (Boulders 90%, the
+  Zora 10%), 59 ox38 S → W 35.6% (Octorok rocks 49%, the Zora 44%), 217 ox5d N → S 34.2% (Moblins' arrows; 14% in
+  whole games, 8.5% from its seed state); the docks 189 ox3f N → recorder 26.0% (177 of 1176 visits miss and raft
+  back up or exit wrong) and 147 ox55 N → recorder 19.3% but 0.70 hits a visit and 9 deaths (after a miss Link is
+  stranded past the screen wrap, the models' way to the water spot, for 4,600-8,800 frames under the Zora). Every
+  dock visit plays RECORDER at the first chance. Taught by look-ahead teachers' tracks and unhit demonstration rows
+  (`scripts/experiments/r59_ow_hits.py`, `r59_ow_data.sh`: the owner's ox17 line, 3-4% hit as a teacher; the docks'
+  play timed at the models' spots, 10-11%; the Zora rooms' and ox5d's lines dodged, 0-11%) and ow-zora at twice a
+  member's share. Not taught: ox27 flush with the river (beside its Zora the teacher waits ~150 frames for ~15 saved
+  in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
+  network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
+  already (schema 11).
 - **Bubbles: the danger output learns them, and a touch is priced, in the bombs run** (the owner, Dec 13: "Does the
   danger predictor include bubbles and curses? Or is it only for heart hits?"; then "We are adding a 'touched the
   bubble' cost too, but you will determine where we set the price [...] Add bubble touches as a penalty when you add
