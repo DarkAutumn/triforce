@@ -292,10 +292,13 @@ fn the_split_along_the_laid_ladder_away_from_its_ends() {
     const INV_LADDER: u16 = 0x663;
     const MODE: usize = 0x12;
     const ROOM_ID: usize = 0xEB;
-    // (state, Link's grid point beside the water, the way across): split_places.rs's crossings.
+    // (state, Link's grid point beside the water, the way across): split_places.rs's crossings, and the first two
+    // walked back from the far side (a ladder laid S and E).
     let crossings = [
         ("4_30s_0", (0x78, 0x8D), Direction::N),
+        ("4_30s_0", (0x78, 0x6D), Direction::S),
         ("4_01s_0", (0x50, 0x8D), Direction::W),
+        ("4_01s_0", (0x30, 0x8D), Direction::E),
         ("1_33s_0", (0x50, 0x8D), Direction::W),
         ("0_17s_0", (0x70, 0x9D), Direction::W),
     ];
@@ -306,6 +309,7 @@ fn the_split_along_the_laid_ladder_away_from_its_ends() {
         _ => 0x80,
     };
     let mut s = session();
+    let mut across = 0;
     for (state, from, way) in crossings {
         lab(&mut s, state, false, from, way);
         s.nes_mut().poke(INV_LADDER, 1);
@@ -342,6 +346,7 @@ fn the_split_along_the_laid_ladder_away_from_its_ends() {
             assert!((2..=13).contains(&dist), "{state} {at:02X?} dist {dist}: offered only away from the ends");
             let snap = s.snapshot();
             for d in s.mask().directions(ActionKind::Sword) {
+                across += usize::from(matches!(d, Direction::N | Direction::S) != vertical);
                 let p = play(&mut s, Action::split(ActionKind::Sword, d).unwrap(), &[]);
                 let after = *s.nes().ram();
                 let moved = at.0.abs_diff(after[X as usize]).max(at.1.abs_diff(after[Y as usize]));
@@ -357,4 +362,5 @@ fn the_split_along_the_laid_ladder_away_from_its_ends() {
         assert!(was_out, "{state}: the ladder laid");
         assert!(offered > 0, "{state}: offered somewhere on the ladder");
     }
+    assert!(across > 0, "an across direction offered and played somewhere");
 }

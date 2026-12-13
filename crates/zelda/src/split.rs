@@ -118,9 +118,10 @@ impl Refusal {
 /// Y at or above `$5D` (N) or at or below `$BD` (S) with X within the slack of `$78`; X at or left of `$20` (W) or at
 /// or right of `$CF` (E) with Y within the slack of `$8D` (asm:Doorway_CheckLink, the bounds asm:Walker_Move
 /// keeps: X `$20`-`$D0`, Y `$5D`-`$BD`). Measured: `split_places.rs` `the_split_at_dungeon_doors` and
-/// `the_split_at_locked_shut_and_bombed_doors`; on the line 1 pixel in from the bound or more, nothing (5.3).
+/// `the_split_at_locked_shut_and_bombed_doors`; on the line 1 pixel in from the bound or more, nothing (5.3). A cellar
+/// has no doors (the audit, run 6: 660 cellar pairs refused here that worked).
 pub fn near_door(state: &GameView) -> bool {
-    if state.level() == 0 {
+    if state.level() == 0 || state.in_cellar() {
         return false;
     }
     if state.var(Var::DoorwayDir) != 0 {
@@ -131,10 +132,12 @@ pub fn near_door(state: &GameView) -> bool {
         || ((y - 0x8D).abs() <= DOOR_LINE_SLACK && (x <= 0x20 || x >= 0xCF))
 }
 
-/// Link's distance from the laid ladder's point (along its heading) where the split is offered: along the ladder the
-/// turn steps him 1-2 pixels and the ladder stays; at 14-16 (the floor beside the water) the step puts it away or
-/// lays it again, and at 0-1 it may not step (`split_places.rs` `the_split_on_the_laid_ladder`, the owner's Dec 13
-/// call: the step is harmless).
+/// Link's distance from the laid ladder's point ([`GameView::ladder_line`]'s offset, either sign) where the split is
+/// offered: along the ladder the turn steps him 1-2 pixels and the ladder stays; at 14-16 (the floor beside the water,
+/// for a ladder laid S, W or E) the step puts it away or lays it again, and at 0-1 it may not step
+/// (`split_places.rs` `the_split_on_the_laid_ladder`, the owner's Dec 13 call: the step is harmless). A ladder laid N
+/// is laid 8 pixels on, so its near end's floor is at -8..-2: offered, and measured to keep the ladder
+/// (`split_directions.rs` `the_split_along_the_laid_ladder_away_from_its_ends`).
 pub const LADDER_SPLIT: std::ops::RangeInclusive<i32> = 2..=13;
 
 /// On the laid ladder, why the split isn't offered for `directions`: Link off the ladder's line or near its ends, or a

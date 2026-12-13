@@ -420,14 +420,21 @@ class _Task:  # pylint: disable=too-few-public-methods
         return {'items': self._items}
 
 
-def test_a_family_with_the_split_swing_on_refuses_an_older_action_schema():
-    """Lead, Dec 13: a schema 4 network never learned the split, so a family with ``items: {split_swing: true}``
-    refuses it at load, naming the switch; schema 5, or the switch off, plays."""
-    old, new = {'action_schema_version': _native.OLDEST_ACTION_SCHEMA}, {'action_schema_version': ACTION_SCHEMA}
+def test_a_family_with_the_split_swing_on_refuses_a_network_that_never_trained_with_it(tmp_path):
+    """Lead, Dec 13: a network that never learned the split (action schema 4, or saved by a run that never offered
+    it) is refused by a family with ``items: {split_swing: true}`` at load, naming the switch; the stamp decides, so a
+    schema 4 network saved again by this code (stamped schema 5) is refused all the same."""
+    old = {'action_schema_version': _native.OLDEST_ACTION_SCHEMA}
     assert registry.split_problem(old, _Task(False)) is None
-    assert registry.split_problem(new, _Task(True)) is None
     registry.check_split(old, 'x.pt', [_Task(False)])
     with pytest.raises(registry.SchemaMismatchError, match=r"x.pt: can't play this model: action schema 4 has no "
                                                            r"split swing, and darknut turns it on \(items: "
                                                            r"\{split_swing: true\}\)"):
         registry.check_split(old, 'x.pt', [_Task(False), _Task(True)])
+    network = _trained()[0]
+    resaved = registry.load_checkpoint(registry.save_checkpoint('d1-test', 'off', network, root=tmp_path))
+    assert resaved['action_schema_version'] == _native.ACTION_SCHEMA_VERSION and resaved['split_swing'] is False
+    assert "never trained with the split swing offered" in registry.split_problem(resaved, _Task(True))
+    assert registry.split_trained([_Task(False), _Task(True)]) and not registry.split_trained([_Task(False)])
+    trained = registry.save_checkpoint('d1-test', 'on', network, root=tmp_path, split_swing=True)
+    assert registry.split_problem(registry.load_checkpoint(trained), _Task(True)) is None

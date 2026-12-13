@@ -584,6 +584,18 @@ impl Played {
         self.frames.iter().any(|f| f.shove != 0)
     }
 
+    /// The frame the swing's press was read on (its first swing frame): what the executor's turn toward the start
+    /// side moved Link before it is behind it. The start frame where no swing came out.
+    fn press(&self) -> &FrameRec {
+        self.frames.iter().find(|f| f.swing.is_some()).unwrap_or(&self.frames[0])
+    }
+
+    /// How far Link ended from where he stood at the press ([`Played::press`]), in pixels on the larger axis.
+    fn step(&self) -> i32 {
+        let (a, b) = (self.press(), self.end());
+        (i32::from(b.x) - i32::from(a.x)).abs().max((i32::from(b.y) - i32::from(a.y)).abs())
+    }
+
     /// Link was knocked back, held by a Like-Like or lost health in it: a fight touched him.
     fn hit(&self) -> bool {
         self.shoved()
@@ -613,9 +625,12 @@ fn dodged(split: &Played, plain: &Played) -> bool {
 /// Everything the split d did wrong ([`Judged::faults`]) or did that the plain swing toward `d.opposite()` from the same
 /// state did not: the mode or room changed, Link's end position differs, the ladder taken away, the doorway
 /// direction changed, more health lost, keys or bombs spent; the executor's recorded turn not the frames' (`exec-turn`).
-/// `void` alone where neither swing came out (the press toward `d.opposite()` is dropped whatever the form: the pair
-/// says nothing of the split).
-pub fn faults(split: &Played, plain: &Played, j: &Judged) -> Vec<&'static str> {
+/// Where only the plain swing was hit ([`dodged`]) the split's end is held to its place at the press instead (the
+/// executor's turn before it moves both swings alike, [`Played::press`]). `ladder_step`:
+/// Link stands on the laid ladder within [`split::LADDER_SPLIT`] of its point, where a step of 1-2 pixels that keeps
+/// the ladder is accepted (the lead's call: harmless). `void` alone where neither swing came out (the press toward
+/// `d.opposite()` is dropped whatever the form: the pair says nothing of the split).
+pub fn faults(split: &Played, plain: &Played, j: &Judged, ladder_step: bool) -> Vec<&'static str> {
     if split.error.is_some() {
         return vec!["error"];
     }
@@ -623,12 +638,12 @@ pub fn faults(split: &Played, plain: &Played, j: &Judged) -> Vec<&'static str> {
         return vec!["void"];
     }
     let mut faults = j.faults();
-    let late = if j.held {
-        Some("held-late")
-    } else if j.shoved {
-        Some("shoved-late")
-    } else {
-        None
+    // A turn one frame late with a Like-Like's hold seen: the press read while held was ignored, the held press landed
+    // next frame. Any other late turn with a knockback seen is the knockback's.
+    let late = match (j.turn, j.expected) {
+        (Some(t), Some(e)) if j.held && t == e + 1 => Some("held-late"),
+        _ if j.shoved => Some("shoved-late"),
+        _ => None,
     };
     if let Some(late) = late
         && let Some(f) = faults.iter_mut().find(|f| **f == "turn-frame")
@@ -642,9 +657,18 @@ pub fn faults(split: &Played, plain: &Played, j: &Judged) -> Vec<&'static str> {
     if split.moved() && !plain.moved() {
         faults.push("mode-room");
     }
-    if (s.x, s.y) != (p.x, p.y) && !dodged(split, plain) {
-        let split_hit = split.hit() || s.health() < p.health();
-        faults.push(if split_hit { "position-split-hit" } else { "position" });
+    let press = split.press();
+    let accepted_step = ladder_step && s.ladder != 0 && split.step() <= 2;
+    if dodged(split, plain) {
+        if (s.x, s.y) != (press.x, press.y) && !accepted_step {
+            faults.push("position");
+        }
+    } else if (s.x, s.y) != (p.x, p.y) {
+        if split.hit() || s.health() < p.health() {
+            faults.push("position-split-hit");
+        } else if !accepted_step {
+            faults.push("position");
+        }
     }
     if split.frames[0].ladder != 0 && s.ladder == 0 && p.ladder != 0 {
         faults.push("ladder");
@@ -780,14 +804,17 @@ fn door_key(f: &FrameRec, d: Direction) -> Option<String> {
 }
 
 /// A cave's, a cellar's or a ladder's pair for the spot table: `cellar side-view N/S 3:0x0f`, `cave top-down W/E
-/// 0:0x77:cave` (what, how the room is seen, d's axis, the room), `ladder top-down across 4:0x31 facing W` (d along
-/// Link's facing's axis or across it, the room, his facing); None anywhere else.
-fn spot_key(f: &FrameRec, d: Direction) -> Option<String> {
+/// 0:0x77:cave` (what, how the room is seen, d's axis, the room), `ladder dist +5 across 4:0x31 laid S` (Link's
+/// offset from the laid ladder's point along its heading, `GameView::ladder_line`, or `off-line`; d along the ladder
+/// or across it; the room; the way it was laid); None anywhere else.
+fn spot_key(state: &GameView, f: &FrameRec, d: Direction) -> Option<String> {
     let axis = |d: Direction| if matches!(d, Direction::N | Direction::S) { "N/S" } else { "W/E" };
-    let facing = Direction::from_ram_value(f.link_dir);
     if f.ladder != 0 {
-        let along = if axis(d) == axis(facing) { "along" } else { "across" };
-        Some(format!("ladder top-down {along} {} facing {}", f.room_text(), facing.name()))
+        let Some((heading, offset, _)) = state.ladder_line() else {
+            return Some(format!("ladder dist off-line {}", f.room_text()));
+        };
+        let along = if axis(d) == axis(heading) { "along" } else { "across" };
+        Some(format!("ladder dist {offset:+} {along} {} laid {}", f.room_text(), heading.name()))
     } else {
         let (what, view) = match f.mode {
             MODE_CELLAR => ("cellar", "side-view"),
@@ -1203,7 +1230,9 @@ fn audit_decision(lab: &mut Lab, audit: &mut Audit, name: &str, frame: u32) -> b
         lab.session.resume(&checkpoint);
         let split = lab.play(Action::split(kind, d).expect("a split"), start);
         let j = judge(&split.frames, d);
-        let faults = faults(&split, &plain, &j);
+        let ladder_step = start.ladder != 0
+            && state.ladder_line().is_some_and(|(_, offset, _)| split::LADDER_SPLIT.contains(&offset.abs()));
+        let faults = faults(&split, &plain, &j, ladder_step);
         let worked = faults.is_empty();
         let key = if faults == ["void"] {
             "void".to_owned()
@@ -1226,10 +1255,21 @@ fn audit_decision(lab: &mut Lab, audit: &mut Audit, name: &str, frame: u32) -> b
                 *cell.faults.entry(f.to_owned()).or_default() += 1;
             }
         }
-        if let Some(spot) = spot_key(&start, d).filter(|_| faults != ["void"]) {
+        if let Some(spot) = spot_key(&state, &start, d).filter(|_| faults != ["void"]) {
+            // How far the split moved Link, and whether it took the ladder away, beside the faults.
+            let (end, step) = (split.end(), split.step());
+            let notes = [
+                offered.then_some("(offered)"),
+                (step > 2).then_some("(split moved >2px)"),
+                (offered && step > 2).then_some("(offered, moved >2px)"),
+                (offered && start.ladder != 0 && end.ladder == 0).then_some("(offered, ladder lost)"),
+                (offered && faults.is_empty()).then_some("(offered, worked)"),
+                (ladder_step && end.ladder != 0 && (1..=2).contains(&step) && !faults.contains(&"position"))
+                    .then_some("(ladder step 1-2px accepted)"),
+            ];
             let cell = audit.spots.entry(spot).or_default();
             cell.n += 1;
-            for f in faults.iter().copied().chain(offered.then_some("(offered)")) {
+            for f in faults.iter().copied().chain(notes.into_iter().flatten()) {
                 *cell.faults.entry(f.to_owned()).or_default() += 1;
             }
         }

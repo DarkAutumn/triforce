@@ -1201,7 +1201,7 @@ impl GameView {
     /// left or right, ladder Y - 3 for one laid up or down; asm:Ladder_CheckAndDraw@CheckDistanceToLadder): its
     /// heading, Link's offset from that point along the heading (negative: short of it, walking onto the water) and
     /// the point. None with no ladder out or Link off it.
-    pub(crate) fn ladder_line(&self) -> Option<(Direction, i32, (i32, i32))> {
+    pub fn ladder_line(&self) -> Option<(Direction, i32, (i32, i32))> {
         let slot = self.byte(Var::LadderSlot) as usize;
         if slot == 0 || slot >= tables::OBJ_ID.1 {
             return None;

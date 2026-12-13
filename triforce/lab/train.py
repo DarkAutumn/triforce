@@ -955,7 +955,8 @@ def main(argv=None) -> Path:
                                      steps=state['steps'], metrics=state['metrics'], root=root,
                                      extra={'families': keys, 'lab': {
                                          'mode': args.mode, 'source': source,
-                                         'sampler': None if sampler is None else sampler.state()}})
+                                         'sampler': None if sampler is None else sampler.state()}},
+                                     split_swing=registry.split_trained(f.config for f in families))
 
         def on_iteration(result: IterationResult):
             iteration = start_iteration + result.iteration

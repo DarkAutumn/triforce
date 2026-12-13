@@ -245,14 +245,17 @@ def checkpoint_path(specialist: str, run_id: str, root=None) -> Path:
 
 
 def save_checkpoint(specialist: str, run_id: str, network, optimizer=None, *, iterations: int = 0, steps: int = 0,
-                    metrics: Optional[dict] = None, root=None, extra: Optional[dict] = None) -> Path:
-    """Writes ``ckpt.pt`` atomically and returns its path.  ``network`` is a ``model.ZeldaPolicy``."""
+                    metrics: Optional[dict] = None, root=None, extra: Optional[dict] = None,
+                    split_swing: bool = False) -> Path:
+    """Writes ``ckpt.pt`` atomically and returns its path.  ``network`` is a ``model.ZeldaPolicy``.  ``split_swing``:
+    the run that trained it offered the split swing (``split_trained``; ``split_problem`` reads it)."""
     # pylint: disable=too-many-arguments
     path = checkpoint_path(specialist, run_id, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     checkpoint = {
         'obs_schema_version': obs_schema_version(),
         'action_schema_version': ACTION_SCHEMA_VERSION,
+        'split_swing': bool(split_swing),
         'specialist': specialist,
         'run_id': run_id,
         'model_config': network.config.to_dict(),
@@ -433,21 +436,30 @@ def load_checkpoint(path, check_schema: bool = True) -> dict:
     return checkpoint
 
 
-# The action schema that brought the split swing (SWORD/BEAMS d SPLIT, docs/split-swing-design.md).
-SPLIT_ACTION_SCHEMA = 5
+def split_on(config) -> bool:
+    """``config`` (a ``SpecialistConfig``) offers the split swing: ``items: {split_swing: true}``."""
+    return bool((config.to_dict().get('items') or {}).get('split_swing'))
+
+
+def split_trained(configs) -> bool:
+    """The ``split_swing`` stamp of a checkpoint a run training on ``configs`` saves: any of them offers the split."""
+    return any(split_on(config) for config in configs)
 
 
 def split_problem(checkpoint: dict, config) -> Optional[str]:
     """Why ``checkpoint`` (a loaded dict) can't play ``config`` (a ``SpecialistConfig``), None when it can: a family
-    with ``items: {split_swing: true}`` offers the split, which a network of an older action schema never learned (its
-    SPLIT odds would be an untrained head's, docs/split-swing-design.md 2.7)."""
+    with ``items: {split_swing: true}`` offers the split, which a network never trained with it offered has never
+    learned (its SPLIT odds are an untrained head's, docs/split-swing-design.md 2.7). The checkpoint's ``split_swing``
+    stamp says (``save_checkpoint``), not its action schema: a schema 4 network saved again by this code is stamped
+    schema 5 but has learned no more."""
+    if not split_on(config) or checkpoint.get('split_swing'):
+        return None
     action = checkpoint.get('action_schema_version')
-    if not isinstance(action, int) or action >= SPLIT_ACTION_SCHEMA:
-        return None
-    if not (config.to_dict().get('items') or {}).get('split_swing'):
-        return None
-    return (f"action schema {action} has no split swing, and {config.name} turns it on "
-            f"(items: {{split_swing: true}}): train a schema {SPLIT_ACTION_SCHEMA} network for it, or turn the switch off")
+    # Action schema 5 brought the split (SWORD/BEAMS d SPLIT).
+    never = (f"action schema {action} has no split swing" if not isinstance(action, int) or action < 5 else
+             "it was never trained with the split swing offered")
+    return (f"{never}, and {config.name} turns it on (items: {{split_swing: true}}): train a network with the "
+            "switch on, from scratch, or turn the switch off")
 
 
 def check_split(checkpoint: dict, path, configs) -> None:

@@ -1077,7 +1077,8 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
 
     def save():
         registry.save_checkpoint(specialist, run_id, network, ppo.optimizer, iterations=state['iteration'],
-                                 steps=state['steps'], metrics=state['metrics'], root=root)
+                                 steps=state['steps'], metrics=state['metrics'], root=root,
+                                 split_swing=registry.split_on(config))
         state['saved'] = state['iteration']
         events.emit('checkpoint', iteration=state['iteration'], steps=state['steps'], path=str(ckpt))
 
