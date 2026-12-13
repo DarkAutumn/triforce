@@ -145,7 +145,8 @@ hash, source, job, and what the lookup prints):
 
 ```
 ~/triforce-shared/replays/<version>/
-  best/   the golden run and the best whole run: <name>.tfreplay (the name it has in git's replays/,
+  best/   the best whole run, and the golden run of a version landed before Dec 13 (or adopted with --golden):
+          <name>.tfreplay (the name it has in git's replays/,
           <version>_<route>_<kind>_<networks>_<frames>f) and <name>.json beside it (seed or the golden's segment
           seeds, board time, cheated items, the version its META says, source); folders worth watching beside them
           (2.0.1.0's zero-cheat-sub37/)
@@ -166,16 +167,19 @@ hash, source, job, and what the lookup prints):
   of the next triforce; `post-d8` and `d9` to the end) and the whole game from power on (`route-po`), 1000 runs each,
   `--act model --clips on`.
 - `triforce land replays VERSION --team TEAM --agent A [--runs250 DIR] [--also DIR...]`, from the checkout whose code
-  lands, queues what is missing (the golden race with `triforce job golden --version`, the 19 chains) into
+  lands, queues what is missing (the 19 chains; no golden race since the owner dropped it from the process on Dec 13)
+  into
   `target/land/VERSION/`, keeping each job's unit in its `units.json`: run again (its shell died, a piece failed), it
   waits on the jobs still running and queues only a piece with neither its output nor a live job. Then it queues
   `triforce land file` (the copy and hashes as a job): `1000/`, `best/`, `250/` filed (each file's SHA-1 checked
-  against its source; a filing stopped after `1000/` is finished from it), and whenever `best/` is filed its golden
-  and best run are written into the checkout's `replays/` and `git add`ed (commit them) and archived to
+  against its source; a filing stopped after `1000/` is finished from it), and whenever `best/` is filed its best
+  run (and golden, if adopted) is written into the checkout's `replays/` and `git add`ed (commit them) and archived to
   `/backup/triforce/replays/<version>/` (`archive_replays.py --version`; a failed archive fails the filing).
-  `--golden PATH --measurement DIR...` adopts pieces played already. Run again on a filed version it files nothing
+  `--measurement DIR...` adopts a measurement played already, `--golden PATH` an optional golden race. Run again on a
+  filed version it files nothing
   and verifies (`triforce land verify VERSION` re-hashes every part and names anything else in the version's
-  folder). `triforce replays [VERSION]` prints the paths of the golden, the best run (board time, cheated items), the
+  folder). `triforce replays [VERSION]` prints the paths of the best run (board time, cheated items), the golden (if
+  any), the
   1000-run folder and the 250 folder; with no version, every landed version. The parts are in `triforce-lead
   backup`; `triforce-lead delete replays VERSION/PART` removes a part filed wrong.
 
