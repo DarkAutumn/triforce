@@ -14,7 +14,7 @@ one SQLite index (``store.db``, WAL), no server.
     runs/<family>/<run>/     network runs: open while their training writes, then sealed (read-only)
     teams/<name>.json        immutable teams; teams/current names the team of record
     jobs/<job>-<label>/      what a job filed (evaluations, chain records, statistics, replay packs, harvests)
-    replays/<version>/<part>/ a landed version's replays (triforce.land): best/ (its golden and best whole run),
+    replays/<version>/<part>/ a landed version's replays (triforce.land): best/ (its best whole run; a golden if any),
                              1000/ (the official 1000-run measurement), 250/ (the 250-run test); read-only
     legacy/<import>/         what the import found no home for (listed in its report)
 
