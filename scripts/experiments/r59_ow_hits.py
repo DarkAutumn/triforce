@@ -26,23 +26,27 @@ ROOM is one of:
                   until the climb is clear: along Y 141 to the stairs' column X 64 and up it, played to the room's N
                   edge without a hit in the look-ahead; then it goes.
     ox17-visible / ox17-input   the same, the climb chosen without the look-ahead: from what the network sees (three
-                  Boulders alive, none above Link near the column), or with the spawner's timer too (RAM $28+slot of
-                  type $1F): what an input would add.
+                  Boulders alive, none above Link near the column, no shot in the air, the Zora's `entity_shooter`
+                  row not about to shoot), or with the spawner's timer too (RAM $28+slot of type $1F): what an input
+                  would add.  ox17-nododge: the look-ahead's climb, but the approach played as it is and the pocket
+                  wait WAIT alone (what the dodging is worth).
     ox17-models   the models' line for comparison (the 2.0.3.0 study's, round 29's ladder-17 tracks): N along X 120
                   to Y 141, W over the river at its top to X 64, up at once; no look-ahead.
-    dock-55       0:0x55 N->recorder (ow-zora, step 147): the dock warp the short way (off the dock S, W to X 120,
-                  CLIP N into the water: no wrap round the screen to X 32 as the models go), RECORDER played only
-                  when the whole warp (the plays, the wait, the pickup) goes through unhurt in the look-ahead; until
-                  then WAIT on the water spot (or a step along the row that stays unhurt).
-    dock-3f       0:0x3f N->recorder (ow-zora, step 189): the same.
-    dock-55-now / dock-3f-now   the same way without the look-ahead (RECORDER as soon as offered).
+    dock-55       0:0x55 N->recorder (ow-zora, step 147): the dock warp the models' way (off the dock S, E below it to
+                  the screen's E edge, the wrap, the water spot at X 32), RECORDER played only when the whole warp
+                  (the plays, the wait, the pickup) goes through unhurt in the look-ahead; until then WAIT on the
+                  water spot (or a step along the row that stays unhurt).  dock-55-short: the way beside the dock
+                  (W to X 120, CLIP N), the same timing.
+    dock-3f       0:0x3f N->recorder (ow-zora, step 189): the way beside the dock (X 88), the same timing.
+    dock-55-now / dock-3f-now   the way beside the dock without the look-ahead (RECORDER as soon as offered).
     safe-55       0:0x55 S->N (ow-zora, step 29), safe-38 0:0x38 S->W (ow-zora, step 59), safe-5d 0:0x5d N->S
                   (ow-moblin, step 217): the models' line (`LANES`) with the look-ahead's dodge.
     ox27-flush    0:0x27 E->N (ow-zora today, ow-peahat once 0x27 moves; step 233): out N flush with the river
                   (X 112, the owner's line into 0x17) with the look-ahead's dodge.
 
-`--arrivals DIR` starts each run from a harvested arrival at the step's door (`DIR/<family>/<door>_h*.state`, by the
-run's seed) instead of the seed state: real play's hearts and monsters (no tracks or harvest from those).
+`--arrivals DIR` starts each run from a harvested arrival at the step's door (`DIR/*/<door>_h*.state`, by the run's
+seed) instead of the seed state: real play's hearts, bag, entry position and room memory (no tracks or harvest from
+those).
 `--first-seed` moves the runs' seeds (1000.. by default).  Each prints r29's lines and one more: {room, runs,
 hit_runs (runs with a hit), hit_share, hits (decisions that lost health) and hearts lost a run, frames a run (median,
 mean), endings}; `--stats` writes each run's."""
@@ -122,7 +126,8 @@ def rule_env(family, state, hearts):
 # ---- policies with state that a look-ahead can copy ------------------------------------------------------------------
 
 class Lane:
-    """Axis-parallel legs to `points` in turn (r29_demos.lane's walk), then `last` while offered; copyable."""
+    """Axis-parallel legs to `points` in turn (r29_demos.lane's walk), then `last` while offered; copyable. A point's
+    None coordinate is Link's at the lane's first call (0x27's way: along the row he enters on)."""
 
     def __init__(self, points, last, tolerance=3):
         self.points, self.last, self.tolerance = list(points), last, tolerance
@@ -141,6 +146,7 @@ class Lane:
         x, y = ram[OBJ_X], ram[OBJ_Y]
         if self.start is None:
             self.start = (x, y)
+            self.points = [(x if px is None else px, y if py is None else py) for px, py in self.points]
         while self.i < len(self.points):
             p, a = self.points[self.i], self.start
             along_x = p[1] == a[1]
@@ -436,7 +442,7 @@ WRAP_SPOT = 32                                      # where they play, past the 
 # The models' lines (2.0.4.0 from each step's seed state, ~/zelda/research/ow-hits/README.md "The lines"), and 0x27's
 # the owner's way (flush with the river: out N at X 112, the river's E edge, not the door's middle at X 120).
 LANES = {'safe-55': [(208, 133), (128, 133)], 'safe-38': [(128, 141)], 'safe-5d': [(48, 157), (192, 157)],
-         'ox27-flush': [(112, 117)]}
+         'ox27-flush': [(112, None)]}
 LAST = {'safe-55': 'MOVE N 8', 'safe-38': 'MOVE W 8', 'safe-5d': 'MOVE S 8', 'ox27-flush': 'MOVE N 8'}
 
 

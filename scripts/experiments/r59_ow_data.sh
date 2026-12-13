@@ -19,7 +19,9 @@ source "$(dirname "$0")/../job.sh"
 require_job "$0" "$@"
 cd "$(dirname "$0")/../.."
 : "${HARVEST:?HARVEST=<a harvest folder with <family>/<door>_h*.state>}" "${OUT:?OUT=<output folder>}"
-RULES=${RULES:-"ox17-owner dock-55 dock-3f safe-55 safe-38 safe-5d ox27-flush"}
+# ox27-flush is left out: flush with the river 0x27's Zora holds the teacher ~150 frames longer than the models' line
+# (~/zelda/research/ow-hits/README.md "The choice for each step"); RULES="... ox27-flush" records it all the same.
+RULES=${RULES:-"ox17-owner dock-55 dock-3f safe-55 safe-38 safe-5d"}
 mkdir -p "$OUT/trajectories" "$OUT/demos"
 # rule -> "family state" (the route step's specialist and seed state, r59_ow_hits.STEPS).
 declare -A DOOR
