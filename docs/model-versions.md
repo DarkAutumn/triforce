@@ -7,10 +7,11 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The best model: 2.0.3.0** (`gen3-one/a3-mwg-s1`; the store's current team, what `play-zelda.py` plays): 441 of
-1000 whole games from power on on fresh seeds 1000-1999 against 2.0.2.0's 315 (+12.6 ± 2.1, paired), 467 on seeds
-0-999 (317), and faster: the median win 33:56.1 against 36:29.1, 439 wins inside 37:00 against 248. The best is not
-always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
+**The best model: 2.0.4.0** (`gen4-one/u-s1`; the store's current team, what `play-zelda.py` plays): 623 of 1000
+whole games from power on on fresh seeds 1000-1999 against 2.0.3.0's 441 (+18.2 ± 2.2, paired), 591 on seeds 0-999
+(467), 617 wins inside 37:00 against 439; a little slower where both win (the median win 34:11.7 against 33:56.1).
+The best is not always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster
+wins.
 
 ## What a version is here
 
@@ -31,7 +32,7 @@ always the newest (decisions 2026-11-28): more games finished beyond noise wins;
 - **The current numbers** (decisions 2026-11-26 and 2026-11-27): the first fresh generation's one network,
   `gen1-one/c1-768`, is **2.0.1.0**, stamped at its 1000-run chains; an improvement on it is 2.0.1.1, 2.0.1.2, ...;
   the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the third's, `gen3-one/a3-mwg-s1`,
-  is **2.0.3.0** (Dec 8); the next is 2.0.4.0.
+  is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the next is 2.0.5.0.
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
 what the model was, a list of what it changed against the versions before it, by theme, and **Results**. A "segment"
@@ -805,6 +806,70 @@ a2-s2b's Dungeon 9 was the stronger (72.8% won from 9x76). 9x16's one crossing h
 team loads, `--route d2first` does not play. Replays are version 6 (states in format 7); every older replay still
 verifies and plays. 2.0.2.0 is played from its own code: a worktree at `v2.0.2.0` (or `../triforce-gen31`) with
 `--team 2.0.2.0`.
+
+### 2.0.4.0 (Dec 8-13: r44-int's code, `VERSION` at `9d21f903` on `land-204`; landed Dec 13, tag `v2.0.4.0`; `docs/retrospectives/2.0.4.md`)
+
+The fourth fresh generation, one network: `gen4-one/u-s1`, a 768-wide `hitnet` in every `d3first` slot, every
+weight trained from scratch on this version's code: fourteen group teachers (room slots for 7x0d, 9x04, 9x30 and
+9x16), one student copied from them and corrected once, then PPO arms that freed keys by road. The pick is the union
+of the two arms that won, G (goriya, the Wizzrobes, Ganon) and P (Patra with 9x16), continued from G's seed 1.
+**The best model** from its landing.
+
+- **The route and rules** (retrospectives/2.0.4.md "What goes in"): 9x56's wall bombed first (R1); a cheated bomb
+  selects itself, no item-screen trip (R4); Ganon's ruled recipe (the opening walk-stab, his position hidden while
+  invisible); the efficacy mask, BOMB and BOOMERANG only where something can be hurt or stunned (O4), and BEAMS
+  masked at a side wall from a dungeon's outer column (W7); the ladder target and path map (1x33, 1x23) and 4x31's
+  clock rule; 6x39's fix.
+- **What the network sees** (observation schema 13): the blue Wizzrobe's cast lane (encoding A), fireball speeds,
+  a flashing monster that can't touch, the Wallmasters' exact flush, Patra's orbiters on the frames ahead. Replays
+  are version 7 (controller 2 end to end). Every 2.0.3.x network is refused.
+- **How it trains**: a cost for a wasted bomb (W1), the 16th-kill fairy kept (W6), the lost-beams penalty by
+  `holds_beams` (W7), the cellar stall a failure, the Wallmasters' flush shaping (T2), Patra's sword through the
+  orbiters (W2), 7x0d's hands from every side (T1); half the resets of every `d3first` task from real arrivals; the
+  heart table and `heart_value` refitted (potential 57, a step's price capped at 20, the trap rooms' at 1) and giving
+  up priced like dying (`penalty-heart-value-quit`); the stuck-curriculum rule and phase starts (T4) measured in
+  five arms (the 7x0d slot is the phase-starts arm's).
+- **Training data**: trajectories `261209-gen12` (the wizzrobe teacher's `261211-gen12t`), demonstrations
+  `261209-gen7`, harvested arrivals `261209-gen4h` (the teachers) and `261209-gen4h2` (the student).
+- **Stage 1** (Dec 9-11): fourteen teachers from scratch (`gen4-teachers`); their whole game from power on 43.7% of
+  300.
+- **Stage 2** (Dec 11-12): `gen4-one/im768` (34.3% of 300), one correction `gen4-one/c1-768` (42.3%; officially 425
+  of 1000 fresh, 2.0.3.0 441, −1.6 ± 2.2).
+- **The PPO stage** (Dec 12-13; from c1-768, two seeds an arm, starts harvested from c1-768's whole games on seeds
+  0-999): G (goriya with `key_waste` 1.5, the Wizzrobes with `left_drop_penalty` 3.0, Ganon) won on both seeds (7x1b
+  deaths 47 → 6 of 300); GF (G with a heart-price floor) level or worse; P (Patra and the 9x16 slot, 9x16 W priced
+  at potential 20) won on both (9x16's fights 109 of 109); P+ added nothing; M (Manhandla, the Wizzrobes, Ganon) did
+  not win Dungeon 3. **U, G and P together from g-s1, seed 1: 623 of 1000 fresh** (c1-768 425, +19.8 ± 2.1; p-s2
+  578, +4.5 ± 2.2).
+
+**Results.** The official measurement is the whole game from console power on, 1000 runs a set, every run recorded
+(`~/triforce-shared/replays/2.0.4.0/1000/`: `route-po-fresh` seeds 1000-1999, `route-po` seeds 0-999; played by the
+frozen `gen51`, r44-int `b2e4d2de`). **Fresh seeds 1000-1999, the numbers quoted: 623 of 1000 (62.3%; 2.0.3.0 441,
++18.2 ± 2.2 paired)**; 9x76 reached by 709 (655, +5.4 ± 2.0), Dungeon 9 won by 87.9% of them (67.3%); 617 wins
+inside 37:00 (439); the median win 34:11.7 (33:56.1; +15.7 ± 3.6 s in the 274 games both won); 27 wins with nothing
+cheated (29), the best 33:34.2 (33:05.5). Seeds 0-999: 591 (467, +12.4 ± 2.2), 36 wins with nothing cheated (29).
+
+**Golden race: 31:45.162, 5 cheated bombs** (14 runs over nine segments; 2.0.3.0 32:03.199 with nothing cheated;
+`2.0.4.0_d3first_golden_single-network_115193f.tfreplay`). **The best whole run** (`triforce land`'s rule) is seed
+314 from power on, 33:09.324 on the board, nothing cheated; `2.0.4.0_d3first_single-run_single-network_121475f.tfreplay`.
+Both are in `~/triforce-shared/replays/2.0.4.0/best/` and git's `replays/`. **250 test** (`docs/runs250/2.0.4.0.json`,
+`~/triforce-shared/replays/2.0.4.0/250/`): **152 of 250 (60.8%; 2.0.3.0 123, +11.6 ± 4.4)**, all of it Dungeon 9
+(Dungeons 3-8 level within 1.6 points; Ganon lost 0 of 152, 10 of 133), median 123,152 frames to the end
+(122,156); stuck 2 (8). **Dungeon by dungeon** (segment chains of 1000 runs, seeds 0-999, paired with 2.0.3.0's;
+the main checkout's `target/r56-chains/2.0.4.0-*`, retrospectives/2.0.4.md "Dungeon by dungeon"): Dungeon 9 from
+its entrance 90.3% (81.7%, +8.6 ± 1.5), Dungeon 7 97.0% (93.1%, +3.9 ± 1.0), Dungeon 5 95.3% (90.9%, +4.4 ± 1.1);
+Dungeon 3 84.6% (86.4%, −1.8 ± 1.6), Dungeon 6 98.4% (99.2%, −0.8 ± 0.5); the others level; the game from power on
+60.7% (46.2%).
+
+**Known weaknesses.** Before 9x76 the fresh games end at Manhandla 3x4d 50 (2.0.3.0 65), Gleeok 4x13 40 (37),
+Digdogger 5x24 27 (25), and Dungeon 3's Darknut rooms 3x69 24 (14) and 3x59 22 (11); in Dungeon 9 (86 lost of 709)
+at 9x10 16, 9x52 14, 9x30 13, Ganon 10. Slower than 2.0.3.0 by about 15 seconds a won game. Manhandla stayed held in
+PPO (arm M did not win Dungeon 3).
+
+**What this code no longer plays.** Every network before 2.0.4.0 is refused (observation schemas below 13): no older
+team loads, `--route d2first` does not play. Replays are version 7 (states in format 7); every older replay still
+verifies and plays. 2.0.3.0 is played from its own code: a worktree at `v2.0.3.0` (or `../triforce-gen46`) with
+`--team 2.0.3.0`.
 
 ## The current workflow: the fresh generation (2.0.1.0)
 

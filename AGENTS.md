@@ -6,7 +6,29 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Dec 8)
+## Where things stand (Dec 13)
+
+- **Now: 2.0.4.0 landed (Dec 13): the fourth fresh generation's one network, `gen4-one/u-s1`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.4.0"; `docs/retrospectives/2.0.4.md`). Observation
+  schema 13, replay version 7. The whole game from power on: **623 of 1000 on fresh seeds 1000-1999 (2.0.3.0: 441,
+  +18.2 ± 2.2 paired), 591 on seeds 0-999 (467, +12.4 ± 2.2)**; 9x76 reached by 709 (655), Dungeon 9 won by 87.9%
+  of them (67.3%); 617 wins inside 37:00 (439), the median win 34:11.7 (33:56.1: about 15 s slower where both win),
+  27 with nothing cheated (29). The golden race 31:45.162 with 5 cheated bombs (32:03.199 clean); the 250 test 152
+  of 250 (123). Where games end: Manhandla 3x4d, Gleeok 4x13, the Darknuts' 3x69 and 3x59, Digdogger 5x24; in
+  Dungeon 9, 9x10 and 9x52.
+- **Branches.** `main` is the r44 line since the landing (action schema 4, observation schema 13, state format 7,
+  replay version 7).
+- **Frozen worktrees.** 2.0.4.0's PPO arms trained and it was measured from `../triforce-gen51` (r44-int
+  `b2e4d2de`), its student from `../triforce-gen49` (`b3403cef`); 2.0.3.0's is `../triforce-gen46`, the place to
+  play 2.0.3.0 (`--team 2.0.3.0`), or a worktree at `v2.0.3.0`.
+- **What main no longer plays:** every network before 2.0.4.0 (observation schemas below 13); every older replay
+  still verifies and plays.
+- **The store team** `2.0.4.0` is 2.0.2.0's team with `gen4-one/u-s1` in all 68 `d3first` slots (`--base 2.0.2.0`
+  and the fourteen `@GROUP=` slots, as 2.0.3.0's; the 38 default slots keep the old `d2first` networks). The
+  teachers are `gen4-teachers`. Its replays: `triforce replays 2.0.4.0`; its segment chains of 1000 runs a scope
+  (the dungeon-by-dungeon table, zelda-map's room statistics): the main checkout's `target/r56-chains/2.0.4.0-*`.
+
+## Where things stood (Dec 8)
 
 - **Now: 2.0.3.0 landed (Dec 8): the third fresh generation's one network, `gen3-one/a3-mwg-s1`, the best model and
   the store's current team** (`docs/model-versions.md` "2.0.3.0"; `docs/retrospectives/2.0.3.md`). The route has no
@@ -1097,7 +1119,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.3.0`, the third fresh generation's one
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.4.0`, the fourth fresh generation's one
   network; every version since 2.0.1.0 is in
   `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,
