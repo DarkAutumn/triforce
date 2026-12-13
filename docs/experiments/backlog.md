@@ -1252,6 +1252,13 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
+- **The missing key at 6x79, for 2.0.6** (the owner, Dec 13: "We should fix the missing key, but one option to fix it
+  is grab the 6x7a key, take a right at the entrance, if it's missing. Let's put fixing this missing key on the 2.0.6
+  todo, it won't be tackled this retrain"). Every cheated key of 2.0.3.0's and 2.0.4.0's official whole games is at
+  Dungeon 6's entrance 6:0x79 (step 197): Link arrives with no key for its locked door in 50 and 44 of 2,000 games.
+  Why (spent by accident or a key missed, and where) is KeyCause's replay review (`~/zelda/research/key-cause/`),
+  with whether 6:0x7a holds a key and what the detour costs. The owner's option: when the key is missing, a right at
+  the entrance into 6x7a for its key, then back to 6x79's door. A fix by training or route, no engine correction.
 - **Bubbles: the danger output learns them, and a touch is priced, in the bombs run** (the owner, Dec 13: "Does the
   danger predictor include bubbles and curses? Or is it only for heart hits?"; then "We are adding a 'touched the
   bubble' cost too, but you will determine where we set the price [...] Add bubble touches as a penalty when you add
