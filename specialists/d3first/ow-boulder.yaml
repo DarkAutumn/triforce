@@ -5,3 +5,10 @@
 extends: [../ow-boulder.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 start_states: ['0_17*_[0-9]']                  # no d3first state enters 0:0x18 or 0:0x19
+# 2.0.5.0 (Overworld205, the overworld's hit rooms; ~/zelda/research/ow-hits/README.md): 0x17 from S taught the
+# owner's line by the look-ahead teacher's unhit won runs (`scripts/experiments/r59_ow_data.sh`, rule ox17-owner: from
+# the seed state with the task's draws and from 2.0.4.0's harvested arrivals, 150 runs each), cloned at 0.05 as the
+# darknut task's are; its tracks replace the door's explorer and round 29 `ladder-17` tracks.
+demos:
+  files: [r59-ox17-owner-seed.npz, r59-ox17-owner-arrivals.npz]
+  coeff: 0.05

@@ -51,6 +51,14 @@ clips:
   off_share: 0
 curriculum:
   enabled: true                           # round 45: every walked door tracked (Tracks45)
+# 2.0.5.0 (Overworld205, the overworld's hit rooms; ~/zelda/research/ow-hits/README.md): 0x5d from N taught the
+# models' line with the look-ahead's dodge of the Moblins' arrows by the teacher's unhit won runs
+# (`scripts/experiments/r59_ow_data.sh`, rule safe-5d: from the seed state with the task's draws and from 2.0.4.0's
+# harvested arrivals, 150 runs each), cloned at 0.05 as the darknut task's are; its tracks replace the door's old
+# route-layout track.
+demos:
+  files: [r59-safe-5d-seed.npz, r59-safe-5d-arrivals.npz]
+  coeff: 0.05
 one_room: true
 max_steps: 600
 warm_start: null
