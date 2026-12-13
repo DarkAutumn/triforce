@@ -1,0 +1,5 @@
+# 2.0.5.0 (Config205; docs/data-layout.md "Pins"): the curriculum tracks this branch's tasks read. 261213-gen12p is
+# 261211-gen12t (2.0.4.0's, gen11's 9x04 wizzrobe track kept) with the 0x27 and 0x28 tracks moved byte for byte from
+# ow-zora/ to ow-peahat/, as routes.yaml's families now say (the owner, Dec 10: "move those two over to peahat").
+# Dropped when the store's current trajectories snapshot is this one or a later one with the same layout.
+trajectories: 261213-gen12p

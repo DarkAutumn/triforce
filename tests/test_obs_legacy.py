@@ -141,7 +141,11 @@ def test_schema5_columns_are_unchanged(name):
     record = _record()['families'].get(name)
     if record is None:
         pytest.skip(f"{name}: no schema 5 record (a family added after the record)")
-    assert family_hashes(name, record['order']) == record['hashes']
+    hashes = record['hashes']
+    if name == 'ow-zora':
+        # 2.0.5.0 (the owner, Dec 10): 0x27 and 0x28 moved to ow-peahat; the record's other ow-zora traces stand.
+        hashes = {k: v for k, v in hashes.items() if not k.startswith(('0_27', '0_28'))}
+    assert family_hashes(name, record['order']) == hashes
 
 
 def main(argv=None) -> int:

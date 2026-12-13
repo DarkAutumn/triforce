@@ -3,11 +3,11 @@
  "provenance": {
   "model": "2.0.3.0",
   "route": "d3first",
-  "fitted": "2026-12-08",
+  "fitted": "2026-12-13",
   "code": {
-   "commit": "5f2ad256bfa5b56385ed8f7c907f3c4d26b1aad6",
-   "describe": "v2.0.3.0-143-g5f2ad256",
-   "version": "2.0.3.0"
+   "commit": "51accda5646779b759b042d574bb667ca3cb2dc6",
+   "describe": "v2.0.4.0-dirty",
+   "version": "2.0.4.0"
   },
   "chains": [
    {
@@ -37,7 +37,7 @@
   ],
   "identity": {
    "route": "d3first",
-   "route_steps_sha256": "523cb5f4b601bb9f931ec5a4557a376b7b00fdf490992826e94d0351dce93abe",
+   "route_steps_sha256": "6533cd4fac4835cde589c9277805667afc5968a4bea4b5e45b03a8f4dfbc83f5",
    "entry_states_sha256": "ecf03f25399625e77500043333597d18588a00db3d3eb277c16abed8bd81b0b2",
    "tfzstate": 7
   },

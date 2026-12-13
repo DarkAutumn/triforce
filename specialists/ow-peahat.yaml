@@ -1,6 +1,6 @@
 name: ow-peahat
-rooms: ['(0, 0x45)', '(0, 0x1d)', '(0, 0x1f)']
-start_states: ['0_45*_[0-9]', '0_1d*_[0-9]', '0_1f*_[0-9]']
+rooms: ['(0, 0x45)', '(0, 0x1d)', '(0, 0x1f)', '(0, 0x27)', '(0, 0x28)']
+start_states: ['0_45*_[0-9]', '0_1d*_[0-9]', '0_1f*_[0-9]', '0_27*_[0-9]', '0_28*_[0-9]']
 success: [exit-correct, enter-room:4:0x71]
 reward_profile: default
 reward: {pbrs: true}
@@ -20,4 +20,7 @@ notes: >-
   Dungeon 5 (docs/routes/d5-leg.md): 0x45 from its cave (the D4 triforce's warp) S off the pier (the raft down to
   0x55); 0x1d (six Peahats) from S (either lake way) into its E part and E, from E N at X $D0 (clips) or S along its
   lanes X $70-$80 (plain); 0x1f (six Peahats) from W N through the wall gap at X $80 only, and from N (out of 0x0f)
-  back through the gap and W.
+  back through the gap and W. 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"; they were ow-zora's): 0x27
+  and 0x28 (six Peahats each, a river Zora; 0x17's river runs on through 0x27), on the way to Dungeon 1 (d2first: 0x27
+  N→E, 0x28 W→S) and to Dungeon 9 (0x28 S→W, 0x27 E→N; d3first's to-level-9 block), and d3first's 0x28 S→E out of
+  Level 7's leg.

@@ -4074,9 +4074,10 @@ mod tests {
             .collect();
         assert_eq!(tunnel, [(333, "W", 1), (341, "E", 2)]);
         let families: BTreeSet<&str> = steps[base..].iter().map(|s| s.specialist.as_deref().unwrap()).collect();
+        // 2.0.5.0: 0x28 and 0x27 on the leg are ow-peahat's (the owner, Dec 10: "move those two over to peahat").
         let expected = [
             "equipment-room", "ganon", "lanmola", "like-like", "ow-boulder", "ow-leever", "ow-lynel", "ow-moblin",
-            "ow-octorok", "ow-zora", "patra", "stalfos-keese-gel", "wizzrobe", "zol",
+            "ow-octorok", "ow-peahat", "ow-zora", "patra", "stalfos-keese-gel", "wizzrobe", "zol",
         ];
         assert_eq!(families, expected.into_iter().collect());
         let own_bombs: Vec<(usize, &str)> =

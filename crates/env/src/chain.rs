@@ -1459,6 +1459,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     /// its `clips:` switch with the run-time one, and the wraps the objective vetoes; every step (the 10th kill, the
     /// bomb count and the cheat ledger's grant change within a room).
     fn update_disabled_kinds(&mut self) {
+        // 2.0.5.0: with BOOMERANG off for the acting family, the boomerang is never left on B.
+        let boomerang = self.current.as_ref().expect("acting specialist").config.items.boomerang;
+        self.session.set_boomerang_off(!boomerang);
         let state = self.session.state().clone();
         let map = self.session.game_map().clone();
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);

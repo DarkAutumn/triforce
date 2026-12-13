@@ -37,6 +37,15 @@ reward:
   #   cap 1 + quit charge       0.70 / 0.98 / 0.97                                 0.71 / 0.86 / 0.93
   # Random play from the walk states at cap 1: a death -23.9 (4:0x02) and -22.9 (3:0x4c), a wrong exit -20.8, a
   # `stuck` -11.8 (2.0.3.0's code: -22.5, -22.8, -19.9, -11.2).
+# The boomerang off (2.0.5.0, the no-boomerang run; the owner, Dec 8: "try a run where the only thing we do is remove
+# the boomerang"; backlog "A run with the boomerang removed"): BOOMERANG masked in every task of the generation, and
+# B never left on the boomerang while Link holds another B item (`zelda::Session::set_boomerang_off`): the game puts it
+# there by itself at Dungeon 1's pickup with no other B item and when bombs run out, and each time the next B item
+# would pay a 123-125 frame trip to the item screen; B holds instead what the game would hold without a boomerang, so
+# no trip such a game pays is saved. Dungeon 1's pickup stays (skipping it is a rejected idea); only its use goes.
+# 2.0.3.0's fastest clean win opened the item screen 44 times, 25 of them to the boomerang. No task turns it back on.
+items:
+  boomerang: false
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:
