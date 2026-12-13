@@ -120,6 +120,15 @@ pub fn search(peek: impl Fn(u16) -> u8, from: u8, dir: u8) -> u8 {
     0
 }
 
+/// The B item the game would hold if Link had no boomerang, where it left the boomerang on B (2.0.5.0,
+/// `crate::Session::set_boomerang_off`): what its repair of an empty selection (asm:StatusBar_EnsureSelectedItem, every
+/// frame: a backward search from slot 0) chooses with both boomerangs left out, the letter for an empty potion slot
+/// included; 0 where Link holds no other B item.
+pub fn without_boomerang(peek: impl Fn(u16) -> u8) -> u8 {
+    let hidden = |addr: u16| if addr == WOODEN_BOOMERANG || addr == MAGIC_BOOMERANG { 0 } else { peek(addr) };
+    search(hidden, 0, SEARCH_LEFT)
+}
+
 /// Steps from `from` to `to` going `dir`, if the search gets there within a ring's length.
 pub fn steps(peek: impl Fn(u16) -> u8 + Copy, from: u8, to: u8, dir: u8) -> Option<u32> {
     let mut slot = from;
@@ -168,5 +177,29 @@ mod tests {
         let no_bow = inventory(&[(WOODEN_BOOMERANG, 1), (INV_ITEMS + 1, 4), (INV_ITEMS + 2, 1)]);
         assert_eq!(search(no_bow, 1, SEARCH_RIGHT), 0);
         assert_eq!(steps(no_bow, 0, 2, SEARCH_RIGHT), None);
+    }
+
+    #[test]
+    fn without_the_boomerang_b_is_what_the_game_would_choose() {
+        let (bombs, candle) = ((INV_ITEMS + 1, 4), (INV_ITEMS + 4, 1));
+        let (recorder, rod) = ((INV_ITEMS + 5, 1), (INV_ITEMS + 8, 1));
+        for boomerang in [WOODEN_BOOMERANG, MAGIC_BOOMERANG] {
+            let with = |items: &[(u16, u8)]| {
+                let mut all = vec![(boomerang, 1)];
+                all.extend_from_slice(items);
+                without_boomerang(inventory(&all))
+            };
+            assert_eq!(with(&[]), 0, "the boomerang alone: nothing else to hold");
+            assert_eq!(with(&[bombs]), 1);
+            // The backward search from slot 0 finds the highest slot first, as the game's repair does.
+            assert_eq!(with(&[bombs, candle]), 4);
+            assert_eq!(with(&[bombs, candle, recorder, rod]), 8);
+            // Arrows without the bow are skipped; with it they are slot 2.
+            assert_eq!(with(&[bombs, (INV_ITEMS + 2, 1)]), 1);
+            assert_eq!(with(&[bombs, (INV_ITEMS + 2, 1), (BOW, 1)]), 2);
+            // The letter stands in for an empty potion slot ($0F); a potion is slot 7.
+            assert_eq!(with(&[bombs, (LETTER, 1)]), LETTER_SLOT);
+            assert_eq!(with(&[bombs, (LETTER, 1), (POTION, 1)]), 7);
+        }
     }
 }

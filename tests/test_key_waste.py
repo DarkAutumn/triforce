@@ -1,6 +1,7 @@
-"""2.0.4.0 (KeyWaste): `reward.key_waste` (`penalty-key-wasted`, a key spent on a door the route doesn't take) is off
-in every d3first task: absent from the task JSON, so their task hashes stay and today's networks train on today's
-reward. An arm turns it on in its own overlay. The term is tested on recorded play in `crates/env/tests/key_waste.rs`."""
+"""2.0.4.0 (KeyWaste): `reward.key_waste` (`penalty-key-wasted`, a key spent on a door the route doesn't take) was off
+in every d3first task and on in the PPO stage's goriya overlay (arm G, then the union U, the pick). 2.0.5.0 carries it
+into the fresh generation: goriya's d3first task prices a wasted key at 1.5, and no other task does. The term is
+tested on recorded play in `crates/env/tests/key_waste.rs`."""
 from pathlib import Path
 
 from triforce import _native
@@ -8,9 +9,13 @@ from triforce import _native
 TASKS = Path(__file__).resolve().parents[1] / 'specialists' / 'd3first'
 
 
-def test_no_task_prices_a_wasted_key():
+def test_only_the_goriya_task_prices_a_wasted_key():
     assert 'penalty-key-wasted' in _native.REWARD_TERMS
     for path in sorted(TASKS.glob('*.yaml')):
         if path.name.startswith('_'):
             continue
-        assert 'key_waste' not in _native.SpecialistConfig.load(str(path)).to_dict()['reward'], path.name
+        reward = _native.SpecialistConfig.load(str(path)).to_dict()['reward']
+        if path.stem == 'goriya':
+            assert reward['key_waste'] == 1.5
+        else:
+            assert 'key_waste' not in reward, path.name

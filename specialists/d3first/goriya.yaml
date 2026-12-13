@@ -57,6 +57,11 @@ reward:
   # ... and an attack that drops the shield with a shot near and no monster near or aimed at costs
   # (zelda::exposed; measured on the overworld recordings before it was switched on, round40.md).
   exposed_attack_penalty: 0.1
+  # 2.0.4.0's PPO stage (KeyWaste; arm G, then the union U, the pick gen4-one/u-s1): a key spent on a locked door
+  # that is not the route's way out costs 1.5 (`penalty-key-wasted`): g-s1 unlocked 7:0x1b's N door and so stranded
+  # 6:0x79's key (7x1b deaths 47 -> 6 of 300 with G). It was a PPO overlay only; from 2.0.5.0 the teacher learns it
+  # from the start.
+  key_waste: 1.5
 obs:
   objective: true
   target: true
