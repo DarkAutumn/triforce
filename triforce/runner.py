@@ -334,6 +334,9 @@ class RoomRecord:
     # and the frames of the steps begun with the sword blocked.
     bubble_touches: Optional[int] = None
     sword_blocked_frames: Optional[int] = None
+    # 2.0.5.0 (None/absent in older records): the times the boomerang was taken off B in the visit
+    # (`zelda::Session::set_boomerang_off`, BOOMERANG off for the family). The run's condition, not a cheat.
+    b_slot_writes: Optional[int] = None
     # Round 38 (None/absent in older records; ``_native.AIMLESS_FIELDS``, docs/architecture.md "Aimless walking"):
     # the visit's calm stretches: frames beyond the walk their ground needed, calm frames, the walk's frames,
     # stretches, calm decisions, those that ended farther from the goal, MOVEs opposite the stretch's previous one.

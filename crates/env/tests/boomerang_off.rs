@@ -13,8 +13,12 @@
 mod common;
 
 use common::{TfzStore, ZCore, open_core};
+use env::StateStore;
+use env::chain::{ChainEnv, ChainStatus, Route};
 use env::config::{GameData, RamRandomization, SpecialistConfig};
 use env::specialist_env::{EnvOptions, SpecialistEnv};
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use zelda::{Action, ActionKind, MapLocation, Var};
@@ -159,4 +163,41 @@ fn the_boomerang_is_never_left_on_b() {
     wait_after(&mut off, &[(BOMBS, 3)]);
     assert_eq!(selected(&off), 1, "bombs again: B off the boomerang");
     assert!(!zelda::submenu::needs_selection(off.session().state(), ActionKind::Bomb));
+}
+
+/// A chain on `d3first` from Dungeon 5's Digdogger room with the boomerang on B, every family playing its trained
+/// task (BOOMERANG off): each write that takes it off B is counted in the room's record (`b_slot_writes`, in the
+/// record's JSON too), and none is counted among the cheated items; a chain of the bare tasks (BOOMERANG on) writes
+/// and counts nothing.
+#[test]
+fn a_chain_records_each_b_slot_write() {
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut source = common::read_state_file(&common::state_path("d3first_5_24e_0")).unwrap();
+    source.machine.poke(0x656, 0); // test setup: the boomerang on B, as the game leaves it
+    let path = dir.path().join("d3first_5_24e_0.state");
+    TfzStore::new().save(&path, &source).unwrap();
+    let chain = |nes: ZCore, trained: bool| {
+        let route = Route::load(&DATA.map, &DATA.states_dir, "d3first", None, Some(path.to_str().unwrap())).unwrap();
+        let mut c = ChainEnv::new(DATA.clone(), nes, TfzStore::new(), route);
+        for family in DATA.specialists.keys() {
+            c.configs.insert(family.clone(), DATA.chain_specialist(family, "d3first", trained).unwrap());
+        }
+        let ChainStatus::Act { .. } = c.reset(Some(0), &mut ChaCha8Rng::seed_from_u64(0)).unwrap() else {
+            panic!("the run ended at reset")
+        };
+        c
+    };
+    let record = |c: &ChainEnv<ZCore, TfzStore>| c.result().unwrap().rooms.last().unwrap().clone();
+    let on = chain(nes, false);
+    assert_eq!((record(&on).b_slot_writes, on.session().state().var(Var::SelectedItem)), (0, 0), "BOOMERANG on");
+    let mut off = chain(on.into_parts().0.into_nes(), true);
+    assert_eq!(record(&off).b_slot_writes, 1, "the reset's write, counted in the room entered");
+    assert_ne!(off.session().state().var(Var::SelectedItem), 0);
+    off.session_mut().apply_ram(&[(Var::SelectedItem, 0)]);
+    let ChainStatus::Act { .. } = off.step(Action::parse("WAIT 4").unwrap()).unwrap() else { panic!("ended") };
+    let visit = record(&off);
+    assert_eq!(visit.b_slot_writes, 2, "a second write");
+    assert_eq!(visit.to_json()["b_slot_writes"], serde_json::json!(2));
+    assert_eq!(visit.cheated, Default::default(), "no write is a cheat");
 }

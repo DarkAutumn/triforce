@@ -420,12 +420,15 @@ impl<N: Nes> Session<N> {
     /// BOOMERANG is off for the acting family (`items: {boomerang: false}`, 2.0.5.0): B holds what the game would
     /// hold if Link had no boomerang ([`Session::deselect_boomerang`]). The env sets it on every step, before it reads
     /// the mask, so it covers what the last action, a reset's writes or a cheat left; the state and mask are rebuilt
-    /// when that changes the selection.
-    pub fn set_boomerang_off(&mut self, on: bool) {
+    /// when that changes the selection. Returns whether it wrote `SelectedItemSlot` (a chain counts the writes:
+    /// `b_slot_writes`, the run's condition, not a cheat).
+    pub fn set_boomerang_off(&mut self, on: bool) -> bool {
         self.boomerang_off = on;
-        if self.state.is_some() && self.deselect_boomerang() {
+        let wrote = self.state.is_some() && self.deselect_boomerang();
+        if wrote {
             self.rebuild();
         }
+        wrote
     }
 
     /// With BOOMERANG off ([`Session::set_boomerang_off`]), takes the boomerang off B where the game left it there:
