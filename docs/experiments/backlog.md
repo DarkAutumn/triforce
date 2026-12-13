@@ -1252,9 +1252,13 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
-- **The missing key at 6x79, for 2.0.6** (the owner, Dec 13: "We should fix the missing key, but one option to fix it
-  is grab the 6x7a key, take a right at the entrance, if it's missing. Let's put fixing this missing key on the 2.0.6
-  todo, it won't be tackled this retrain"). Every cheated key of 2.0.3.0's and 2.0.4.0's official whole games is at
+- **The missing key at 6x79: the price in 2.0.5.0, the rest for 2.0.6** (the owner, Dec 13: "We should fix the
+  missing key, but one option to fix it is grab the 6x7a key, take a right at the entrance, if it's missing. Let's put
+  fixing this missing key on the 2.0.6 todo, it won't be tackled this retrain"; then, on the price: "Key waste should
+  be more, it effectively is a game over for a speedrunner. Not so extreme that it throws off the training run, but
+  have we passed the point where we could add this to 2.0.5?": not passed, so `reward.key_waste: 5.0` goes into every
+  d3first task for 2.0.5.0, before stage 1; the 6x7a recovery and anything more wait for 2.0.6). Every cheated key of
+  2.0.3.0's and 2.0.4.0's official whole games is at
   Dungeon 6's entrance 6:0x79 (step 197): Link arrives with no key for its locked door in 50 and 44 of 2,000 games.
   **Found** (KeyCause, Dec 13, from the replays' RAM: `$66E`, the door command, the room flags;
   `~/zelda/research/key-cause/README.md`): d3first takes 15 keys and opens 15 locked doors before 6x79 and arrives
