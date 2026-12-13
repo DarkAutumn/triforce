@@ -5,7 +5,8 @@
 //! - the boomerang is never left on B there while Link holds another B item (`zelda::Session::set_boomerang_off`): B
 //!   holds what the game would hold without a boomerang (`zelda::submenu::without_boomerang`); a task with it on keeps
 //!   B as the game left it;
-//! - goriya's `key_waste` 1.5 and the Wizzrobes' `left_drop_penalty` 3.0 (arm U's overlays) are the tasks' own;
+//! - the generation's `key_waste` 5.0 (2.0.5.0, every task) and the Wizzrobes' `left_drop_penalty` 3.0 (arm U's
+//!   overlay) are the tasks' own;
 //!   0x27 and 0x28 are ow-peahat's (the owner, Dec 10).
 //!
 //! The session tests are skipped without the ROM.
@@ -64,11 +65,10 @@ fn every_d3first_task_masks_the_boomerang() {
 
 #[test]
 fn arm_u_fixes_are_the_teachers_own() {
-    assert_eq!(task("goriya").reward.key_waste, 1.5, "goriya: KeyWaste's 7x1b N door");
     assert_eq!(task("wizzrobe").reward.left_drop_penalty, 3.0, "wizzrobe: 6x78's bombs left");
-    for (family, path) in d3first_tasks().iter().filter(|(f, _)| f != "goriya") {
+    for (family, path) in d3first_tasks().iter() {
         let config = SpecialistConfig::from_file(path, Some(&DATA.map)).unwrap();
-        assert_eq!(config.reward.key_waste, 0.0, "{family}: the key price is goriya's alone");
+        assert_eq!(config.reward.key_waste, 5.0, "{family}: the generation's key price");
     }
     // The other Wizzrobe-free tasks keep what they had (boss-manhandla's own 3.0, round 25).
     assert_eq!(task("boss-manhandla").reward.left_drop_penalty, 3.0);
