@@ -1800,8 +1800,8 @@ gets this price, not a new `keep_out`. The price proposed for the union arm's go
 pair nets −1.0, the undoing of a key pickup (`reward-gained-keys`, 1.0) and twice a wasted bomb the route needs (−0.5:
 a key is rarer, the room item the only one, asm:Drop_ItemTable drops none) for a key the route's exact ledger misses
 later as a cheated one, a twentieth of a death's terminal (20). `crates/env/tests/key_waste.rs` plays it on 2.0.4.0's
-arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance; `tests/test_key_waste.py` keeps it out
-of every `d3first` task.
+arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance. From 2.0.5.0 the d3first generation prices
+it at 5.0 in every task (`_generation.yaml`; goriya's 1.5 gone), pinned by `tests/test_key_waste.py`.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,

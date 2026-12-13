@@ -12,6 +12,13 @@ reward:
   # such a kill or a double kill pays no hit, and taking a fairy pays like a heal. 2.0.3.0's 1000 fresh games threw
   # the fairy away about 2-3 times a game (docs/retrospectives/2.0.4.md).
   keep_fairy: true
+  # 2.0.5.0 (KeyPrice; the owner, Dec 13: "Key waste should be more, it effectively is a game over for a speedrunner.
+  # Not so extreme that it throws off the training run"): a key spent on a locked door that is not the route's way
+  # out costs 5 (`penalty-key-wasted`) in every task, since any dungeon room can waste one. KeyCause found 2.0.4.0's
+  # losses at 5x66's E door (gibdo, 36 of 44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1; 2.0.3.0 lost 16
+  # there). Scale: about a quarter of a death (terminal 20 plus at most 1), about 8 half hearts in a safe dungeon at
+  # the new heart price; below every ordinary hit, within the range a heavy hit already reaches.
+  key_waste: 5.0
   # The heart price is `_heart_price.yaml` (2.0.5.0): potential 20, a floor of 0.6 a heart, cap 1, the exit term, on
   # the 15 dungeon tasks that price hearts and the 10 overworld families. Not here: the other d3first tasks price
   # none. 2.0.4.0 stated `potential: 57` on the 15 (plan item 86: 2.0.3.0's refit lowered the mean heart 2.9 times,

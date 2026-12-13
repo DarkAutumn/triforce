@@ -76,10 +76,14 @@ fn snapshot_at(frame: u32, poke: &[(Var, u8)]) -> SessionSnapshot<MachineState> 
     SessionSnapshot { machine, was_in_cave: false, just_exited_cave: false, total_frames: 0, steps: 0, watch }
 }
 
-/// `family`'s `d3first` task with `reward.key_waste` set to `key_waste` (None: as shipped, which names no price).
+/// `family`'s task with `reward.key_waste` set to `key_waste` (None: the base task's, which names no price); its
+/// shipped `d3first` task prices a wasted key at the generation's 5.0.
 fn task(family: &str, key_waste: Option<f64>) -> SpecialistConfig {
+    let shipped = common::repo().join(format!("specialists/d3first/{family}.yaml"));
+    let shipped = SpecialistConfig::from_file(&shipped, Some(&DATA.map)).unwrap();
+    assert_eq!(shipped.reward.key_waste, 5.0, "{family}: a shipped task prices a wasted key at the generation's 5");
     let mut config = (*DATA.specialists[family]).clone();
-    assert_eq!(config.reward.key_waste, 0.0, "{family}: a shipped task names the term");
+    assert_eq!(config.reward.key_waste, 0.0, "{family}: the base task names no price");
     config.ram_randomization = RamRandomization::default();
     if let Some(price) = key_waste {
         config.reward.key_waste = price;
@@ -202,13 +206,13 @@ fn the_routes_east_key_door_is_not_charged() {
     assert!(p.charged().iter().all(|&n| n == 0.0), "{:?}", p.charged());
 }
 
-/// The term absent (every shipped task) is today's reward: the same pushes with it off and on pay the same terms on
-/// every step, but the key's, and the step's value differs by exactly the price (the term is outside the clamp).
+/// With the term off (price 0) the reward is the one without it: the same pushes with it off and on pay the same
+/// terms on every step, but the key's, and the step's value differs by exactly the price (outside the clamp).
 #[test]
 fn without_the_term_the_reward_is_unchanged() {
     let Some((north, east)) = spends() else { return };
     for (frame, toward) in [(north, Direction::N), (east, Direction::E)] {
-        let (off, on) = (push(None, frame, &[], toward), push(Some(KEY_WASTE), frame, &[], toward));
+        let (off, on) = (push(Some(0.0), frame, &[], toward), push(Some(KEY_WASTE), frame, &[], toward));
         assert_eq!((off.steps.len(), off.keys), (on.steps.len(), on.keys), "{toward:?}");
         for (a, b) in off.steps.iter().zip(&on.steps) {
             assert!(term(a, PENALTY_KEY_WASTED).is_none(), "{toward:?}: off names the term");

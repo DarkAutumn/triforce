@@ -4649,3 +4649,15 @@ holds the research, the design and the proof.
   measured (`split_places.rs`); a counterfactual audit of 147,976 (decision, direction) pairs from six complete 2.0.4.0
   games (`tf split-audit`, docs/split-swing-design.md 5.4); the play-identity check: 32 complete games of team 2.0.4.0
   with the switch off, every input, mask, target, reward, state and chosen action identical to the reference build's.
+
+## 2026-12-13 — A wasted key costs 5 in every task
+
+- **What:** `reward.key_waste` (`penalty-key-wasted`) is 5.0 in `specialists/d3first/_generation.yaml`, so every
+  d3first task (and every experiment overlay extending one) prices a key spent on a locked door that is not the
+  route's way out at 5; goriya's own 1.5 (2.0.4.0's arm G) is gone. Goes into 2.0.5.0 before stage 1's teachers.
+- **Why:** the owner (Dec 13): "Key waste should be more, it effectively is a game over for a speedrunner. Not so
+  extreme that it throws off the training run". Any dungeon room can waste a key, so one rule covers every task. 5 is
+  about a quarter of a death (terminal 20 plus at most 1) and about 8 half hearts in a safe dungeon at the new heart
+  price: below every ordinary hit, within the range a heavy hit already reaches, so it doesn't swamp the value function.
+- **Evidence:** KeyCause (`~/zelda/research/key-cause/README.md`): 2.0.4.0 lost keys at 5x66's E door (gibdo, 36 of
+  44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1); 2.0.3.0 lost 16 at 3x4b.
