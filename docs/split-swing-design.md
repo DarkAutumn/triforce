@@ -278,8 +278,11 @@ beam's way after the step reads slot `$0E`'s direction, not the action's: 2.4).
   - not at a dungeon door: `DoorwayDir` set, or Link at the room's bound on a door's side within 7 pixels of its line
     (N: Y `$5D` or less, S: `$BD` or more, X within 7 of `$78`; W: X `$20` or less, E: `$CF` or more, Y within 7 of
     `$8D`), where the turn toward the door steps him into it, spends a key, or leaves by a bombed hole (5.3);
-  - not on the laid ladder (along it every turn steps Link 1-2 pixels and at its ends takes the ladder away: 5.3);
-  - not in a cellar or the shortcut cave (mode 9, mode `$C`); an ordinary cave is offered (5.3).
+  - on the laid ladder only at 2-13 pixels from its point (`split::LADDER_SPLIT`; the owner's Dec 13 call: the turn's
+    1-2 pixel step along it is harmless, the ends lose the ladder), and with an across direction offered only within
+    a pixel of the ladder's grid line (farther off that turn reverses; the rule is all or none, so the offer covers
+    about a third of the band: 5.3); never where the press or the turn lays the step-ladder beside water;
+  - not in the shortcut cave (mode `$C`, not measured); an ordinary cave and the cellars are offered (5.3, 5.4).
 - **No monster rule:** a split that can't hit both sides pays less than the plain swing (2.5), so the reward teaches
   when; and the third head is per kind, so a rule by direction (monsters on both sides of *this* axis) can't be written
   in the factored mask anyway.
@@ -379,10 +382,12 @@ the sword's). A split pays
   (`triforce/model.py`: `duration_head(relu(kind_condition(x) + kind_embedding[k]))`), shared by MOVE's and WAIT's
   lengths, so SPLIT's logit for SWORD can't be given its own prior without moving MOVE's and WAIT's (the first
   draft's "PLAIN's weights with the bias lowered" was wrong). A schema 4 network loads unchanged
-  (`OLDEST_ACTION_SCHEMA` 4: identical shapes, SPLIT masked while the switch is off); with the switch on it starts
-  from whatever odds its head gives SWORD's features and learns the split by training, the head's shared weights
-  moving with MOVE's and WAIT's as they already do with each other. A per-kind third-head bias would be a network
-  change (section 4). The hit head's SPLIT entries (`u = 1`) likewise start untrained. WAND, later, the same.
+  (`OLDEST_ACTION_SCHEMA` 4: identical shapes, SPLIT masked while the switch is off). **A family with the switch on
+  refuses at load any network never trained with the split offered** (the lead, Dec 13: the next run is a fresh
+  generation): `registry.check_split`, from the checkpoint's `split_swing` stamp (`save_checkpoint`: the saving run
+  offered the split), not its schema number, since this code stamps schema 5 on every save. Evaluation, a training
+  run's warm start, the lab's `--load`, `--resume`, teachers and record student, and every team slot check it. The
+  hit head's SPLIT entries (`u = 1`) start untrained with the rest of a fresh network. WAND, later, the same.
 
 ### 2.8 Replays (META)
 
@@ -479,20 +484,18 @@ frame, and on a lag frame both held again (the game reads them only on a frame L
    sides of some axis (fewer wasted tries early, but by kind, not by direction)?
 4. **The schema numbers:** the split is action schema 5 here; `hundred-wire` names WAND's bump 5 too. If the 100% run
    lands next, one bump and one conversion could carry both (WAND masked off for the no-boomerang run). Which order?
-5. **The starting odds** for SPLIT: the shared third head gives no per-kind prior (2.7). Train from the shared head as
-   it is, or add a per-kind bias to the third head (a network change, a fresh generation or a conversion)?
+5. **The starting odds** for SPLIT: decided Dec 13, no per-kind prior; the next run is a fresh generation (2.7).
 6. **The "walking swing"** (1.2): the other button 14 frames after the first swings a second weapon while Link walks,
    for 2 more frames standing, not 13. A WAND form for it later, or leave it?
 7. **Perpendicular splits** (up then left), only on a grid point: wanted ever?
 8. **The book's fire on Link** is priced already (a hit's penalty, and the beams lost); the dark-room freeze (31
    frames) is counted in the run's frames. Anything more for the double press?
 9. **WAND's V** (2.5): what a wand hit pays is the wiring's to decide; the split's share applies to it either way.
-10. **The split along the laid ladder** (5.3): it works, but every turn steps Link 1-2 pixels along the ladder and near
-    its ends takes the ladder away or lays it again; refused now. Accept the step mid-ladder (a narrower rule), or keep
-    it refused?
-11. **Cellars** (5.4): 12,161 of 12,164 audited pairs would work; refused now. Offer them?
-12. **A schema 4 network with the switch on** starts the split from untrained odds (2.7); nothing refuses that
-    combination. Refuse it at load, or let the run's training start from it?
+10. **The split along the laid ladder**: decided Dec 13, offered away from its ends (2.3, 5.3).
+11. **Cellars**: decided Dec 13, offered (5.4).
+12. **A network that never trained with the split, with the switch on**: decided Dec 13, refused at load (2.7). This
+    includes a warm start from such a network and a teacher that is one, so the run's first generation trains from
+    scratch or from split-trained parents.
 
 ## 5. Built and proven (Dec 13)
 
@@ -505,7 +508,8 @@ emulator tests below, a counterfactual audit on complete 2.0.4.0 games, and a pl
 - **The action** (`crates/zelda/src/actions.rs`): `Form` (`Plain`, `Split`) on the third head of SWORD and BEAMS,
   `Action::split(kind, d)`, `ActionMask::allow_split`/`allows_split`; text `SWORD E SPLIT`. Action schema 5, with
   `OLDEST_ACTION_SCHEMA` 4: a schema 4 network loads and acts unchanged (identical shapes; its SPLIT entries are
-  masked while the switch is off). Python mirrors it (`triforce/actions.py`, `registry.schema_problem`).
+  masked while the switch is off). Python mirrors it (`triforce/actions.py`, `registry.schema_problem`); a family with
+  the switch on refuses a network never trained with it (`registry.check_split`, 2.7).
 - **The rule and the mask** (`crates/zelda/src/split.rs`): `swing_frame` (the swing's frame from slot `$0D`'s state
   and counter: the game's clock, so a lag frame shifts nothing), `turn_now` (2.2: after the first side's hit, from 5;
   else 11), `refusal`/`allow_splits` (2.3, with 5.3's evidence), `SplitPlay`.
@@ -541,8 +545,8 @@ each compared with the plain swing from the same spot. No hearts were lost and n
 
 | Place | What the split does | Verdict, and the mask |
 |---|---|---|
-| **The laid ladder, along it** (4:0x30's water row crossed N and S; 4:0x01's and 1:0x33's pools crossed W and E; the overworld river in 0:0x17) | It swings, turns on the pressed frame, and the blade sweeps both sides: yes, he can double swing along the ladder. But the ladder hands back the movement the swing freezes: every tapped turn steps Link 1-2 pixels toward d (held, up to 12), in 160-204 of 164-212 tries per crossing; within a pixel of either end the step puts the ladder away or lays it again | **misbehaves: refused** (`LadderSlot` set). Whether a 1-2 pixel step mid-ladder is acceptable is the owner's call (section 4) |
-| The ladder, across it | On a grid point (or 1 pixel off) it works; farther off a grid point the press across the line is a reversal, as for the plain swing | refused with the ladder; the press check would refuse the off-grid part anyway |
+| **The laid ladder, along it** (4:0x30's water row crossed N and S; 4:0x01's and 1:0x33's pools crossed W and E; the overworld river in 0:0x17) | It swings, turns on the pressed frame, and the blade sweeps both sides: yes, he can double swing along the ladder. But the ladder hands back the movement the swing freezes: every tapped turn steps Link 1-2 pixels toward d (held, up to 12), in 160-204 of 164-212 tries per crossing; within a pixel of either end the step puts the ladder away or lays it again | **offered at 2-13 pixels from the ladder's point** (the owner, Dec 13: the step is harmless); refused near the ends. `split_directions.rs` `the_split_along_the_laid_ladder_away_from_its_ends` walks six crossings (laid N, S, W, E, dungeon and overworld): wherever the mask offers it, the executor's split in every offered direction turns, keeps the ladder out and moves Link at most 2 pixels |
+| The ladder, across it | On a grid point (or 1 pixel off) it works; farther off a grid point the turn across the line is a reversal and steps Link back along the ladder | offered within a pixel of the grid line; farther off refused, and with it the along-split at that spot (all or none per kind) |
 | **An open door**, on its line at the room's bound or past it (N Y up to `$5D`, S from `$BD`, W X up to `$20`, E from `$CF`) | The turn toward the door steps Link into the doorway (tapped 1-2 pixels; held, through it) and sets `DoorwayDir`; away from it, it works | **misbehaves: refused** at the bound |
 | An open door, 1-24 pixels into the room on its line, and lines 8 pixels beside it | works in all four directions | **offered** (the design's first 8-pixel strip refused these: now offered) |
 | A locked door at its bound | the turn toward it spends a key and opens the door (the plain swing doesn't) | refused (the same bound rule) |
@@ -550,8 +554,8 @@ each compared with the plain swing from the same spot. No hearts were lost and n
 | A shut shutter, any distance | works | at the bound refused by the door rule (harmless spots), elsewhere offered |
 | Deep in a doorway (the outer border band) | A is dropped: no swing, plain or split | nothing to offer |
 | **A cave** (0:0x2f: under the person, under a fire, to Y `$D5`) | works in all four directions; past Y `$D6` A is dropped | **offered** |
-| A cellar (1:0x7f: the stairs from Y `$54`, the column, the floor) | works top-down; but in the side-view item cellars the audit found the turn not landing (3:0x0f) | **refused** (all cellars) until a cellar-only measure says otherwise |
-| The shortcut cave (mode `$C`, its stairs a warp on a grid point) | not measured | refused |
+| A cellar (1:0x7f: the stairs from Y `$54`, the column, the floor) | works top-down; in the side-view item cellars the audit's no-turn spots (3:0x0f) are the lock case (no turn, no step: harmless) | **offered** (Dec 13; the audit's 12,164 cellar pairs: 5.4) |
+| The shortcut cave (mode `$C`, its stairs a warp on a grid point) | not measured: no audited game swung a sword in any cave | refused |
 | **Overworld edges** (the start screen's W, E and N exits, 0:0x67's S exit) | inside the outer band works and leaves on the same frame as the plain swing; in the band A is dropped | **offered**: no rule needed |
 | The screen wrap | the turn is a reversal, not the sideways press the wrap needs: it never wraps | **offered** |
 | Held by a Like-Like, or knocked back | the game reads no direction: no turn | refused |
@@ -569,22 +573,25 @@ each ending direction it records the mask's offer and plays the split and the pl
 the same state, whatever the mask says. A split **works** when it starts facing `opposite(d)`, turns on the rule's
 frame (2.2, with Link's lock: no turn and no step when the lock ends first is right), and its blade faces d from the
 turn to frame 11, with nothing the plain swing didn't do: no mode or room change, the same end position, the ladder
-and `DoorwayDir` as they were, no hearts, keys or bombs lost beyond the plain swing's. A fault that is the fight's
-(knocked back, hurt, held by a Like-Like) with the plain swing knocked back, hurt or held too is **hit (both)**.
-147,976 pairs; run 5, the final mask (`~/zelda/research/split-audit/run5/summary.md`):
+and `DoorwayDir` as they were, no hearts, keys or bombs lost beyond the plain swing's (positions from the press, so
+the executor's own grid walk before it, the same for both, counts for neither). On the laid ladder a 1-2 pixel step
+that keeps the ladder is accepted (the owner's call, 2.3). A fault that is the fight's (knocked back, hurt, held by a
+Like-Like) with the plain swing knocked back, hurt or held too is **hit (both)**; where only the plain swing was hit
+the split dodged, no fault (216 pairs). 147,976 pairs; run 7, the final mask on branch `swing`
+(`~/zelda/research/split-audit/run7/summary.md`):
 
 | Place | Pairs | Offered and worked | Offered and misbehaved (FP) | of them not the fight's | Refused, would work (FN) | Refused, would misbehave | Hit (both) | Neither swung |
 |---|---:|---:|---:|---:|---|---:|---:|---:|
-| Open floor | 114,152 | 107,294 | 368 | 46 | 2,813 (ladder-laying 2,507; direction 306) | 114 | 3,183 | 380 |
-| Door strip | 13,928 | 7,079 | 17 | 3 | 4,870 (door 4,402; ladder-laying 451; direction 17) | 1,037 | 319 | 606 |
-| The ladder | 4,460 | 0 | 0 | 0 | 2,261 | 2,065 | 80 | 54 |
-| Cave or cellar | 12,176 | 0 | 0 | 0 | 12,161 | 3 | 12 | 0 |
+| Open floor | 114,152 | 107,477 | 182 | 43 | 2,821 (ladder-laying 2,515; direction 306) | 106 | 3,186 | 380 |
+| Door strip | 13,928 | 7,088 | 8 | 3 | 4,875 (door 4,407; ladder-laying 451; direction 17) | 1,032 | 319 | 606 |
+| The laid ladder | 4,460 | 1,187 | 9 | 0 | 2,648 | 482 | 80 | 54 |
+| Cave or cellar | 12,176 | 12,162 | 0 | 0 | 2 (direction) | 0 | 12 | 0 |
 | Overworld edge | 1,308 | 979 | 1 | 0 | 150 | 0 | 0 | 178 |
 | Screen wrap | 892 | 604 | 1 | 0 | 133 | 0 | 3 | 151 |
 | Held or shoved | 1,060 | 0 | 0 | 0 | 167 | 1 | 97 | 795 |
-| **All** | **147,976** | **115,956** | **387** | **49** | 22,555 | 3,220 | 3,694 | 2,164 |
+| **All** | **147,976** | **129,497** | **201** | **46** | 10,796 | 1,621 | 3,697 | 2,164 |
 
-**What the audit drove** (run 1, the first mask, against run 5):
+**What the audit drove** (run 1, the first mask, to run 7):
 
 | Run | Fix | FP | FP not the fight's |
 |---|---|---:|---:|
@@ -592,20 +599,28 @@ and `DoorwayDir` as they were, no hearts, keys or bombs lost beyond the plain sw
 | 3 | the door rule from the evidence: at the bound, within 7 of the line (frees ~4,000 pairs 1-24 px into the room); caves offered, cellars and the shortcut cave refused; the judge splits the fight's faults out | 1,030 | 675 |
 | 4 | the turn only while Link's use state locks him (415 pairs had him out of the lock on frame 11, the turn walking him 1-2 pixels); refused where the press or the turn lays the step-ladder (97 pairs stepped him onto it) | 436 | 96 |
 | 5 | the ladder test at the grid points beside an off-grid Link (4:0x31, X 135); a Like-Like's hold judged as the fight's | 387 | 49 |
+| 6 | Dec 13: the ladder offered at 2-13 from its point, the cellars offered; the judge: a dodge is no fault, a hold's late turn (`held-late`) the fight's | 346 | 191 |
+| 7 | no door rule in a cellar (660 cellar pairs on the floor line Y `$BD` read as a S door); the judge measures from the press (run 6's 145 "position" faults were the executor's grid walk before it, the same in both swings) | 201 | 46 |
 
-**The 49 left are none of the mask's:** a death mid-swing or both swings carried off the same way (0:0x3c and 0:0x3f,
-the plain swing too: 29 with start-facing), fewer bombs after the split than after the plain swing with no fight (12;
-[INFERENCE] a drop the plain swing's blade picked up), the carry-aways' turn records (5), and 3 turns on frame 12
-where the rule says 11 with no lag, knockback or hold recorded (cause not found; the beam still leaves the new way:
-6:0x38, 6:0x3a, 9:0x14). **The 338 fight-only FP** are the split's own risk: Link hit while the plain swing wasn't,
-its shield turned the other way; the hit's penalty and the hit head price it.
+**The 46 left are none of the mask's:** a death mid-swing or both swings carried off the same way (0:0x3c and 0:0x3f,
+the plain swing too: 29 with start-facing, 5 more as the carry-aways' turn records), and fewer bombs after the split
+than after the plain swing with no fight (12; [INFERENCE] a drop the plain swing's blade picked up). The 3 frame-12
+turns of run 5 were traced: a Like-Like grabbed Link on frame 10 (`$512` set), the game ignored the press on 11 and
+took the held turn on 12; the plain swing was grabbed alike (the fight's, `held-late`). **The 155 fight-only FP** are
+the split's own risk: Link hit while the plain swing wasn't, its shield turned the other way; the hit's penalty and
+the hit head price it.
+
+**The laid ladder:** offered at 1,187 pairs, all within a pixel of the grid line (distance 7-9 either side of the
+point: the across rule refuses the rest, 2.3), and all worked; its 9 FP are fights. 5 offered pairs lost the ladder,
+as the plain swing did; 10 moved Link more than 2 pixels, all knocked back. Refused and would misbehave: 482 (Link
+stepped at distance 0-1 and 14-15, the ladder lost 46, a doorway or room change 8). **Cellars:** 12,173 of 12,188
+offered, 12,162 worked, the rest fights.
 
 **The FN, explained:** the door rule refuses the kind at the bound whatever d (toward the door 898 of 1,549 pairs
 faulted, away 91 of 1,284, across 4 of 2,785: the factored mask can't offer the split only away from the door); the
-ladder (along it every turn steps Link, 2,065 faults) and beside water (the ladder-laying test is conservative:
-3,020 FN for 112 faults); cellars (12,161 of 12,164 would work: their no-turn spots, e.g. 3:0x0f (136, 141), are now
-the lock case, but kept refused, the owner's call: cellars hold few decisions); "direction" (517): the plain swing
-itself isn't offered that way; can't turn (167) and press (27) as the design says.
+ladder's across rule (2,648: the along-split works there, but an across direction is offered and would reverse) and
+the ladder-laying test beside water (conservative: about 3,000 FN for about 100 faults); "direction" (about 520): the
+plain swing itself isn't offered that way; can't turn (167) and press (27) as the design says.
 
 ### 5.5 The play-identity check (`scripts/experiments/split_identity_compare.py`)
 
@@ -620,6 +635,10 @@ this branch with the switch off. 32 complete runs, 3,120,783 frames:
   fields: the machine's run-to-run noise, not the branch's).
 
 So today's networks play as before with the switch off: the same 17 of 32 games won, every frame the same.
+
+Again on main's line (branch `swing`, from main `51accda5`, Dec 13), the reference main itself: 8 runs from seed 0,
+547,053 frames, the same verdict, identical (the reference against its own second run: floats only); 3 of 8 won on
+each build (`~/zelda/research/split-identity-swing/`).
 
 ### 5.6 The post-training audit (for the no-boomerang run)
 

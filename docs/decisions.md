@@ -4608,12 +4608,16 @@ The owner (Dec 8, Dec 13): melee one way, then turn so the blade sweeps the othe
 holds the research, the design and the proof.
 
 - **What:** SWORD and BEAMS take a form on the third head, `SPLIT` (action schema 5; schema 4 networks load and act
-  unchanged). A split's direction d is the side it ends on: pressed facing `opposite(d)`, turned to d on the frame
-  after the first side's hit (from 5), else on 11, only while Link's use state locks him (`zelda::split`). Offered for
-  a kind where its plain swing is and the turn can't move Link: not at a dungeon door's bound, on or beside the
-  ladder's water, in a cellar or the shortcut cave, held or knocked back. Priced `SPLIT_SWING_SHARE` (0.85) of the
-  plain swing's V per side hit, the second side outside the clamp; switch `items: {split_swing}`, off by default.
-  Replays version 8 (META `actions.forms`).
+  unchanged with the switch off). A split's direction d is the side it ends on: pressed facing `opposite(d)`, turned to
+  d on the frame after the first side's hit (from 5), else on 11, only while Link's use state locks him
+  (`zelda::split`). Offered for a kind where its plain swing is and the turn can't move Link: not at a dungeon door's
+  bound, near the laid ladder's ends or beside water where the step-ladder would be laid, in the shortcut cave, held
+  or knocked back. On the ladder 2-13 pixels from its point and in cellars it is offered (the lead, Dec 13: the
+  ladder's 1-2 pixel step is harmless; 12,161 of 12,164 cellar pairs worked, the other 3 the plain swing hit). Priced
+  `SPLIT_SWING_SHARE` (0.85) of the plain swing's V per side hit, the second side outside the clamp; switch
+  `items: {split_swing}`, off by default. Replays version 8 (META `actions.forms`). A family with the switch on
+  refuses any network never trained with the split offered (`registry.check_split`, from the checkpoint's
+  `split_swing` stamp): the next run is a fresh generation, nothing converted.
 - **Why:** two-sided fights (the Magic Breakfast's Wizzrobes) want both sides hit in one swing; a proportional price
   makes the split worth choosing only where both sides can be hit.
 - **Evidence:** the turn in every direction and case, emulator tests (`split_directions.rs`); every place class
