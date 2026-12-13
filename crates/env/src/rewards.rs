@@ -52,9 +52,9 @@ pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
 /// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
 /// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
 /// telescope); the look-ahead's take-back and the spoiled and wasted bombs' penalties (a take-back cut short by the
-/// clamp on a step with other penalties would not be exact); a wasted key's (its price is the key's whatever else the
-/// step pays: the door it opens pays `reward-opened-locked-door` inside the clamp); Manhandla's hands (four hands must
-/// pay more than one: the clamp paid one like four, `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
+/// clamp on a step with other penalties would not be exact); a wasted key's (its price whole whatever else the step
+/// pays); Manhandla's hands (four hands must pay more than one: the clamp paid one like four,
+/// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
 pub fn is_unclamped(name: &str) -> bool {
     matches!(
         name,

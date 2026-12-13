@@ -26,7 +26,7 @@ use zelda::{Action, Change, Direction, MapLocation, SessionSnapshot, Var};
 type Env = SpecialistEnv<ZCore, TfzStore>;
 
 const CLIP: &str = "corpus/replays/goriya-7x1b-two-keys-1089.tfreplay";
-/// The union arm's goriya overlay's price (`reward: {key_waste: 1.5}`).
+/// The price proposed for the union arm's goriya overlay (`reward: {key_waste: 1.5}`; docs/architecture.md).
 const KEY_WASTE: f64 = 1.5;
 /// asm:InvKeys.
 const KEYS: usize = 0x66E;
@@ -136,7 +136,7 @@ impl Push {
 }
 
 /// The 7x1b env from the clip's machine on `frame` (with `poke`), pushed `toward` the door until it is no longer shut
-/// (at most six MOVEs).
+/// (at most six MOVEs), then waiting until it has opened (its tiles drawn open, at most four WAITs).
 fn push(key_waste: Option<f64>, frame: u32, poke: &[(Var, u8)], toward: Direction) -> Push {
     let mut env = env("goriya", START_7X1B, key_waste).expect("the ROM");
     env.restore(&snapshot_at(frame, poke), START_7X1B).unwrap();
@@ -149,11 +149,25 @@ fn push(key_waste: Option<f64>, frame: u32, poke: &[(Var, u8)], toward: Directio
         assert!(steps.len() < 6, "the {toward:?} door stayed shut after six MOVEs from frame {frame}");
         steps.extend(act(&mut env, &text));
     }
+    for _ in 0..4 {
+        if !env.session().state().is_door_locked(toward) {
+            break;
+        }
+        steps.extend(act(&mut env, "WAIT 8"));
+    }
+    assert!(!env.session().state().is_door_locked(toward), "the {toward:?} door never opened");
     assert_eq!(env.session().state().full_location(), ROOM_7X1B, "the push stayed in the room");
     Push { steps, started, keys: (before, keys(&env)) }
 }
 
-/// 7x1b's N door, not the route's (the step leaves E): the key it takes is charged once, on the step it goes.
+/// The steps of `p` that name `name`.
+fn steps_naming(p: &Push, name: &str) -> Vec<usize> {
+    (0..p.steps.len()).filter(|&i| term(&p.steps[i], name).is_some()).collect()
+}
+
+/// 7x1b's N door, not the route's (the step leaves E): the key it takes is charged once, on the step it goes; the
+/// door pays `reward-opened-locked-door` on the later step it finishes opening (8 frames on), so the pair nets
+/// 0.5 − 1.5 = −1.0.
 #[test]
 fn a_key_spent_on_7x1b_north_door_is_charged() {
     let Some((north, _)) = spends() else { return };
@@ -163,6 +177,19 @@ fn a_key_spent_on_7x1b_north_door_is_charged() {
     assert_eq!(p.keys, (2, 1));
     let charged = p.charged();
     assert_eq!(charged.iter().filter(|&&n| n != 0.0).collect::<Vec<_>>(), [&1.0], "{charged:?}");
+    let (spent, opened) = (steps_naming(&p, PENALTY_KEY_WASTED), steps_naming(&p, "reward-opened-locked-door"));
+    assert!(opened.len() == 1 && opened[0] > spent[0], "spent on {spent:?}, opened on {opened:?}");
+    assert_eq!(term(&p.steps[opened[0]], "reward-opened-locked-door"), Some(0.5));
+}
+
+/// A granted key (the cheat ledger's, Link down to his last key with the route's E door still shut) spent on the N
+/// door is charged like his own, once: the ledger grants the next one outside the step, which no step reads as a spend.
+#[test]
+fn a_key_the_ledger_grants_again_is_charged_once() {
+    let Some((north, _)) = spends() else { return };
+    let p = push(Some(KEY_WASTE), north, &[(Var::Keys, 1)], Direction::N);
+    assert_eq!(p.keys, (1, 1), "the ledger granted a key for the E door");
+    assert_eq!(p.charged().iter().filter(|&&n| n != 0.0).collect::<Vec<_>>(), [&1.0], "{:?}", p.charged());
 }
 
 /// 7x1b's E door, the route's way out: its key is not charged.
@@ -265,17 +292,29 @@ fn first_pass_north(objective: impl Fn(&Objective) -> Objective) -> Option<Vec<O
 }
 
 /// The route passes 1:0x73 twice, and the pass Link plays decides: on the first (out S: the step's way out is S,
-/// to 0:0x37) a key spent on the N door is charged, being the door the trick opens for free on the second; the same
-/// key judged by the second pass's objective (out N) is the route's.
+/// to 0:0x37) a key spent on the N door is charged, being the door the trick opens for free on the second. The same
+/// key is the route's when the step leaves N (the second pass's `route_exit`, with no `next_rooms`, as in a FIGHT) or
+/// the objective's `next_rooms` holds 0x63 (an off-route re-plan's exit, with no step), and charged when neither
+/// names a way out (a missed route's objective).
 #[test]
-fn a_room_the_route_passes_twice_is_judged_by_the_pass_played() {
+fn the_routes_way_out_is_the_pass_played() {
     let first = |o: &Objective| {
         assert_eq!((o.route_exit, o.next_rooms.clone()), (Some(Direction::S), BTreeSet::from([MapLocation::new(0, 0x37, false)])));
         o.clone()
     };
     let Some(charged) = first_pass_north(first) else { return };
     assert_eq!(charged.iter().flatten().copied().collect::<Vec<_>>(), [-KEY_WASTE], "{charged:?}");
-    let second = |o: &Objective| Objective { route_exit: Some(Direction::N), next_rooms: BTreeSet::new(), ..o.clone() };
-    let charged = first_pass_north(second).unwrap();
-    assert!(charged.iter().all(Option::is_none), "{charged:?}");
+    let way = |route_exit: Option<Direction>, next: &[MapLocation]| {
+        let next_rooms: BTreeSet<MapLocation> = next.iter().copied().collect();
+        move |o: &Objective| Objective { route_exit, next_rooms: next_rooms.clone(), ..o.clone() }
+    };
+    let above = MapLocation::new(1, 0x63, false);
+    for (why, judged, wasted) in [
+        ("the second pass's step", way(Some(Direction::N), &[]), false),
+        ("a re-plan's exit", way(None, &[above]), false),
+        ("no way out", way(None, &[]), true),
+    ] {
+        let charged: Vec<f64> = first_pass_north(judged).unwrap().into_iter().flatten().collect();
+        assert_eq!(charged, if wasted { vec![-KEY_WASTE] } else { vec![] }, "{why}");
+    }
 }

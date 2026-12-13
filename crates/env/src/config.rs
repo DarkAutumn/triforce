@@ -396,7 +396,8 @@ pub struct RewardConfig {
     /// this much per key the step spends on a locked door that is not the route's way out of the room (neither the
     /// objective's exit nor the route step's, `zelda::objectives::Objective::route_exit`), on the step the key goes
     /// (`crate::critic::GameplayCritic::critique_wasted_key`); outside the step's clamp, scaled by `shaping_scale`.
-    /// 0 = off, the default (absent from the JSON).
+    /// A price, not a game.yaml `keep_out` veto: the door stays offered (AGENTS.md, "The full model is offered valid
+    /// plays and must choose correctly"). 0 = off, the default (absent from the JSON).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub key_waste: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's

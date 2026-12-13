@@ -1781,11 +1781,16 @@ objective the step began with decides, so in a room the route passes twice a doo
 charged (1:0x73's N door on the pass out S, `keep_out` there, is the one the door trick opens for free). Never
 charged: an open door (the trick's, drawn open and saved on the way back in), the keyless pass (a door command
 running lets Link through it shut), the magic key (it opens a locked door and spends none), a step that changes room.
-The price for a task that names it is 1.5: the door it opens pays `reward-opened-locked-door` (0.5) inside the clamp,
-so the step nets −1.0, the undoing of a key pickup (`reward-gained-keys`, 1.0) and twice a wasted bomb the route needs
-(−0.5: a key is rarer, the room item the only one, asm:Drop_ItemTable drops none) for a key the route's exact ledger
-misses later as a cheated one, a twentieth of a death's terminal (20). `crates/env/tests/key_waste.rs` plays it on
-2.0.4.0's arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance.
+Why a price and not the mask: `keep_out` (game.yaml; the MOVE veto of a doorway the route must not open, 6:0x29 N)
+changes the mask and where MOVE ends for every network in the room, and the owner's rule (AGENTS.md, "The full model
+is offered valid plays and must choose correctly", Dec 12) leaves a valid play offered: a door the route doesn't take
+gets this price, not a new `keep_out`. The price proposed for the union arm's goriya overlay is 1.5: the door pays
+`reward-opened-locked-door` (0.5) on the step it finishes opening (8 frames after the spend, a later step), so the
+pair nets −1.0, the undoing of a key pickup (`reward-gained-keys`, 1.0) and twice a wasted bomb the route needs (−0.5:
+a key is rarer, the room item the only one, asm:Drop_ItemTable drops none) for a key the route's exact ledger misses
+later as a cheated one, a twentieth of a death's terminal (20). `crates/env/tests/key_waste.rs` plays it on 2.0.4.0's
+arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance; `tests/test_key_waste.py` keeps it out
+of every `d3first` task.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
