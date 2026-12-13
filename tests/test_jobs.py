@@ -802,7 +802,8 @@ def test_a_golden_race_is_archived_as_the_version_raced(tmp_path, monkeypatch):
     monkeypatch.setattr(job, 'ask_work', lambda *_: {})
     monkeypatch.setattr(job, '_fields', lambda *args, **kwargs: {})
     afters, calls = [], []
-    monkeypatch.setattr(job, 'run_job', lambda fields, steps, timeout, on_timeout, after: afters.append(after) or 0)
+    monkeypatch.setattr(job, 'run_job',
+                        lambda fields, steps, timeout, on_timeout, after, **_: afters.append(after) or 0)
     monkeypatch.setattr(job.subprocess, 'run', lambda argv, **kwargs: calls.append(argv))
     golden = ['golden', '--agent', 'A', '--task', 'T', '--timeout', '10m', '--out', str(out)]
     for extra, named in (([], ['--version', '9.9.9.9']), (['--version', '9.9.9.8'], ['--version', '9.9.9.8'])):

@@ -1,0 +1,868 @@
+{
+"gleeok-s1": {
+"3256": {
+"episodes_per_state": 100,
+"families": {
+"boss-gleeok@d3first": {
+"d3first_4_13w_0": {
+"n": 100,
+"successes": 84
+},
+"d3first_8_3cs_0": {
+"n": 100,
+"successes": 51
+}
+}
+}
+},
+"3552": {
+"episodes_per_state": 100,
+"families": {
+"boss-gleeok@d3first": {
+"d3first_4_13w_0": {
+"n": 100,
+"successes": 88
+},
+"d3first_8_3cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"3848": {
+"episodes_per_state": 100,
+"families": {
+"boss-gleeok@d3first": {
+"d3first_4_13w_0": {
+"n": 100,
+"successes": 93
+},
+"d3first_8_3cs_0": {
+"n": 100,
+"successes": 99
+}
+}
+}
+},
+"4144": {
+"episodes_per_state": 100,
+"families": {
+"boss-gleeok@d3first": {
+"d3first_4_13w_0": {
+"n": 100,
+"successes": 93
+},
+"d3first_8_3cs_0": {
+"n": 100,
+"successes": 97
+}
+}
+}
+},
+"4440": {
+"episodes_per_state": 100,
+"families": {
+"boss-gleeok@d3first": {
+"d3first_4_13w_0": {
+"n": 100,
+"successes": 89
+},
+"d3first_8_3cs_0": {
+"n": 100,
+"successes": 97
+}
+}
+}
+}
+},
+"gohma-s1": {
+"135": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"180": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"225": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"270": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"315": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 99
+}
+}
+}
+},
+"360": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"405": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"45": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 98
+}
+}
+}
+},
+"450": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"495": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"540": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"585": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 89
+}
+}
+}
+},
+"630": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"675": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+},
+"720": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 88
+}
+}
+}
+},
+"90": {
+"episodes_per_state": 100,
+"families": {
+"boss-gohma@d3first": {
+"d3first_6_1cs_0": {
+"n": 100,
+"successes": 100
+}
+}
+}
+}
+},
+"overworld-s1": {
+"1368": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 28
+}
+}
+}
+},
+"1482": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 25
+}
+}
+}
+},
+"1596": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 15
+}
+}
+}
+},
+"1710": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 14
+}
+}
+}
+},
+"1824": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 20
+}
+}
+}
+}
+},
+"overworld-s2": {
+"1368": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 25
+}
+}
+}
+},
+"1482": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 30
+}
+}
+}
+},
+"1596": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 12
+}
+}
+}
+},
+"1710": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 10
+}
+}
+}
+},
+"1824": {
+"episodes_per_state": 30,
+"families": {
+"ow-start@d3first": {
+"d3first_0_0fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_0fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fc_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fcave_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_2fs_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77c_0": {
+"n": 30,
+"successes": 30
+},
+"d3first_0_77cave_0": {
+"n": 30,
+"successes": 30
+},
+"start": {
+"n": 30,
+"successes": 10
+}
+}
+}
+}
+},
+"rooms-s2": {
+"1092": {
+"episodes_per_state": 42,
+"families": {
+"trap-room@d3first": {
+"d3first_1_22c_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_1_22e_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_4cs_0": {
+"n": 42,
+"successes": 41
+},
+"d3first_3_5aw_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_02w_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_11s_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_6_48s_0": {
+"n": 42,
+"successes": 42
+}
+}
+}
+},
+"1183": {
+"episodes_per_state": 42,
+"families": {
+"trap-room@d3first": {
+"d3first_1_22c_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_1_22e_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_4cs_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_5aw_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_02w_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_11s_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_6_48s_0": {
+"n": 42,
+"successes": 42
+}
+}
+}
+},
+"1274": {
+"episodes_per_state": 42,
+"families": {
+"trap-room@d3first": {
+"d3first_1_22c_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_1_22e_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_4cs_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_5aw_0": {
+"n": 42,
+"successes": 41
+},
+"d3first_4_02w_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_11s_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_6_48s_0": {
+"n": 42,
+"successes": 42
+}
+}
+}
+},
+"1365": {
+"episodes_per_state": 42,
+"families": {
+"trap-room@d3first": {
+"d3first_1_22c_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_1_22e_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_4cs_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_5aw_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_02w_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_11s_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_6_48s_0": {
+"n": 42,
+"successes": 42
+}
+}
+}
+},
+"1456": {
+"episodes_per_state": 42,
+"families": {
+"trap-room@d3first": {
+"d3first_1_22c_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_1_22e_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_4cs_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_3_5aw_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_02w_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_4_11s_0": {
+"n": 42,
+"successes": 42
+},
+"d3first_6_48s_0": {
+"n": 42,
+"successes": 42
+}
+}
+}
+}
+}
+}

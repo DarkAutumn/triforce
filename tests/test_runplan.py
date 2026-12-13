@@ -149,12 +149,15 @@ def test_new_makes_the_templates_eleven_phases_gates_closing_items_and_a_teacher
     assert [p['key'] for p in state.phases] == ['decide', 'build', 'data', 'stage1', 'reads', 'stage2', 'review',
                                                   'ppo', 'pick', 'land', 'retro']
     keys = {i['key']: i for i in state.items.values()}
-    assert {'teacher-ganon', 'teacher-walkers', 'read-ganon', 'read-walkers', 'arms-entered'} <= set(keys)
+    assert {'teacher-ganon', 'teacher-walkers', 'read-ganon', 'read-walkers', 'exit-ganon', 'exit-walkers',
+            'arms-entered'} <= set(keys)
     assert sorted(k for k, i in keys.items() if i['closing']) == ['merged', 'tag', 'teachers-team']
     stage1 = state.phase_key('stage1')['id']
     assert sorted(state.gates[stage1]) == sorted([('phase', state.phase_key('data')['id']),
                                                   ('item', keys['merged']['id'])])
     assert state.deps[keys['read-ganon']['id']] == [keys['teacher-ganon']['id']]
+    assert state.deps[keys['exit-ganon']['id']] == [keys['read-ganon']['id']]
+    assert keys['exit-ganon']['phase'] == keys['teachers-team']['phase'] == state.phase_key('reads')['id']
     assert keys['merged']['owner'] == 'Lead' and keys['arms-entered']['owner'] == 'Lead'
     assert not state.gates.get(state.phase_key('build')['id'])
     view_ = rp.derive(state, {}, time.time())

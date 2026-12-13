@@ -149,8 +149,11 @@ _COLUMNS = {
     # A training's steps a second (``jobspeed``, round40.md "Steps a second on record"): ``speed`` the tool's last
     # report (``jobs.speed``: steps, the last iteration's, the run's mean and the rollout's rates, its shape), and
     # ``speed_mark`` the wrapper's judgement of it against its normal (``jobspeed.judge``).
-    'speed': 'TEXT', 'speed_mark': 'TEXT'}
-_JSON = ('command', 'work', 'steps', 'progress', 'flags', 'speed', 'speed_mark')
+    'speed': 'TEXT', 'speed_mark': 'TEXT',
+    # A training's health at its last checkpoint (``lab.watch``, HealthWatch): ``jobs.report_health``'s record, its
+    # ``HEALTH:`` line (``triforce job wait`` says it when it changes, ``list`` shows it).
+    'health': 'TEXT'}
+_JSON = ('command', 'work', 'steps', 'progress', 'flags', 'speed', 'speed_mark', 'health')
 _HISTORY_COLUMNS = {'moved': 'INTEGER'}     # added to ``history`` after it was first made: 1 for a moved job
 # ``settings``: what every wrapper shares besides the jobs: 'load' (the load average's last reading, ``load_reading``)
 # and 'queues' (the text of the queues' configuration last in force, ``load_config``), each with its time.

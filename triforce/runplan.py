@@ -2031,8 +2031,12 @@ TEMPLATE = (
     {'key': 'reads', 'title': 'Quick reads', 'gate': (), 'items': (
         _i('read-<group>', 'Read: <group>', after=('teacher-<group>',),
            description='P11: health, 100 episodes a start beside the last teacher.'),
+        _i('exit-<group>', 'Exit check: <group>', after=('read-<group>',),
+           description="python -m triforce.lab.teacher_check against the last generation's teacher (docs/lab.md "
+                       "\"A teacher's exit check\"): done when the card is PASS, or each LOOK is explained and "
+                       "accepted or fixed on the record."),
         _i('teachers-team', 'Store team genN-teachers', closing=True,
-           description="After every read; a fallback teacher's included."),
+           description="After every read and exit check; a fallback teacher's included."),
         _i('team-chains', "The team's chains, 300 runs a scope", after=('teachers-team',)))},
     {'key': 'stage2', 'title': 'Stage 2: the student', 'gate': ('phase:reads',), 'items': (
         _i('record', 'The recording'),
