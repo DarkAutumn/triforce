@@ -521,13 +521,14 @@ pub struct HeartValueConfig {
     /// a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cap: f64,
-    /// A hit Link lives through costs at least `min_per_heart` per heart lost in the `potential` term (TrapPrice,
-    /// Dec 11: the refit table made a hit at high hearts nearly free, 57 × ΔV from 0 to 0.1 a heart at the top of
-    /// 9:0x30 and 9:0x04, and the 2.0.4 Wizzrobe teacher took 4-7 times 2.0.3.0's blade-trap hits there): where the
-    /// potential charges a hit's hearts less, the step pays the shortfall on top, never paid back, so a hit and the
-    /// heals back net at most 0 (`crate::rewards::add_heart_value`). The killing blow (`cap`) and
-    /// `penalty-heart-value-quit` are untouched. Needs `potential`; 0 = off (and not written, so a config without one
-    /// serializes as before).
+    /// A hit Link lives through costs at least `min_per_heart` a heart in the `potential` term, in each half-heart
+    /// cell of its fall (`crate::heart_value::WayCurve::floored_fall`; TrapPrice, Dec 11: the refit table made a hit
+    /// at high hearts nearly free, 57 × ΔV from 0 to 0.1 a heart at the top of 9:0x30 and 9:0x04, and the 2.0.4
+    /// Wizzrobe teacher took 4-7 times 2.0.3.0's blade-trap hits there; 2.0.5.0's priced tasks state 0.6,
+    /// `specialists/d3first/_heart_price.yaml`): where the potential charges a cell's hearts less, the step pays the
+    /// shortfall on top, never paid back, so a hit and the heals back net at most 0
+    /// (`crate::rewards::add_heart_value`). The killing blow (`cap`) and `penalty-heart-value-quit` are untouched.
+    /// Needs `potential`; 0 = off (and not written, so a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub min_per_heart: f64,
 }

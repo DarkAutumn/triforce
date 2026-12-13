@@ -825,7 +825,7 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
     require_rom()
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
-    zora = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ow-zora.yaml'))
+    ganon = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ganon.yaml'))
     for value in ('0', ''):
         monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, value)
         assert inputs.check_pending_refit(patra, REPO_STATES_DIR) == {}
@@ -842,8 +842,9 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
                                                r"TRIFORCE_ALLOW_PENDING_REFIT"):
             inputs.check_pending_refit(patra, REPO_STATES_DIR)
     assert inputs.check_pending_refit(darknut, REPO_STATES_DIR) == {}
-    assert zora.to_dict()['reward']['heart_value']['potential'] == 0
-    assert inputs.check_pending_refit(zora, REPO_STATES_DIR) == {}
+    # A task that prices no hearts, its seeds in Level 9 (since 2.0.5.0 the overworld families price hearts).
+    assert ganon.to_dict()['reward']['heart_value']['potential'] == 0
+    assert inputs.check_pending_refit(ganon, REPO_STATES_DIR) == {}
     seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
     tracks = _tracks(tmp_path / 'tracks', [*seeds, 'd3first_9_16w_0'])
     # A late track in the folder that is no seed of the task is not drawn (Dec 4): nothing to price from it.

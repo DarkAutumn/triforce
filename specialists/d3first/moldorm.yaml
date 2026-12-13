@@ -3,16 +3,15 @@
 # alive (routes.yaml `treasure: skip`; the room has no shutter); d2first still fights it for its key. The family's run
 # (r75-f-b) learned the fight; fine-tuned from it on the crossing with tracks explored on d3first's states. The lab
 # reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: moldorm
 rooms: ['(2, 0x3e)']
 start_states: ['2_3e*_[0-9]']
 state_routes: [d3first]
 success: [exit-correct]
 reward_profile: default
-# exposed_attack_penalty: the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md). potential 57,
-# cap 1: 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price, a death near the old one's).
-reward: {pbrs: true, item_targets: true, heart_value: {exit: true, potential: 57, cap: 1}, exposed_attack_penalty: 0.1}
+# exposed_attack_penalty: the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md).
+reward: {pbrs: true, item_targets: true, exposed_attack_penalty: 0.1}
 obs: {objective: true, target: true}
 items: {bombs: free}
 curriculum:

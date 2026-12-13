@@ -14,7 +14,7 @@
 # 0x4a's four, and the first Darknut's four or not).
 # 2.0.3.0 (the owner, Dec 3): no staged kills. Until then half the resets into 0x5b from W, the Olive Garden, 5:0x64,
 # 8:0x5e and 8:0x3e banked kills (`room_kills`); what was staged and why is in `_staged_kills_off.yaml`.
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: darknut
 rooms:
 - (3, 0x5b)
@@ -48,10 +48,6 @@ reward_profile: default
 reward:
   pbrs: true
   item_targets: true
-  heart_value:
-    exit: true
-    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
-    cap: 1                                # a death's and a quit's price near 2.0.3.0's (_generation.yaml)
 obs:
   objective: true
   target: true

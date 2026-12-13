@@ -1877,9 +1877,12 @@ step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-
 `reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term to at most C in size on the step Link dies
 (the killing hit alone: a hit Link lives through and a pickup keep their full price, so a hit and its heals net 0);
 `min_per_heart: X` (TrapPrice, Dec 11; 0 = off, and needs `potential`) makes a hit Link lives through cost at least X
-a heart lost in that term (the refit table charges 0-0.1 for a heart lost near the top of 9:0x30 and 9:0x04); the
-heals back pay the potential alone, so a hit and its heals net the floor's shortfall, at most 0, and the killing blow
-and the quit term below are untouched;
+a heart lost in that term, cell by cell of the curve (2.0.5.0: each half-heart cell of the fall pays the larger of
+its potential term and X × 0.5, `WayCurve::floored_fall`, so a 2-heart hit costs what four half-heart hits over the
+same hearts do); the heals back pay the potential alone, so a hit and its heals net the floor's shortfall, at most
+0, and the killing blow and the quit term below are untouched. 2.0.5.0's 25 priced d3first tasks (the 15 dungeon
+tasks and the 10 overworld families) state one block, `specialists/d3first/_heart_price.yaml`: `{exit: true,
+potential: 20, cap: 1, min_per_heart: 0.6}`;
 in a task with `potential` set, a failure ending other than a death (a wrong exit, `stuck`, a stall the task's
 `endings` name a failure; not a bootstrapped truncation) pays `penalty-heart-value-quit` on its step: the killing
 blow's term from the hearts Link ends with, capped the same (2.0.4.0, TrapRoom: without it a death cost the capped
