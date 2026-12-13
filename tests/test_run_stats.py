@@ -297,6 +297,28 @@ def test_aimless_frames_a_visit_and_a_run():
     assert '| 2 | 40 | 0 | -40 ± 20 |' in compared.split('## Aimless frames a run')[1]
 
 
+def test_b_slot_writes_a_run_beside_the_cheated_items_and_never_among_them():
+    """2.0.5.0: a run's B-slot writes (``RoomRecord.b_slot_writes``: the boomerang taken off B where BOOMERANG is off)
+    are summed a run, shown beside the cheated items, and counted in none of them; records without the field (older
+    chains) leave it null, never zero."""
+    def run(seed, writes, cheated_bombs=0):
+        r = won(seed)
+        r['rooms'][0].update(b_slot_writes=writes, cheated_bombs=cheated_bombs)
+        for v in r['rooms'][1:]:
+            v['b_slot_writes'] = 0
+        return r
+    stats = chain([run(0, 2), run(1, 0, cheated_bombs=1)])
+    assert stats['runs']['b_slot_writes'] == [2, 0] and stats['runs']['cheated_bombs'] == [0, 1]
+    items = stats['items']
+    assert (items['b_slot_writes']['mean'], items['b_slot_writes']['runs_with']) == (1.0, 1)
+    assert (items['cheated_bombs']['mean'], items['cheated_bombs']['runs_with']) == (0.5, 1)
+    assert stats['by_step']['0']['b_slot_writes']['sum'] == 2
+    line = next(x for x in rs.show(stats).splitlines() if x.startswith('a run: cheated'))
+    assert 'bombs 0.50' in line and 'B-slot writes' in line and '1.00' in line.split('B-slot writes')[1]
+    older = chain([won(0), won(1)])
+    assert older['runs']['b_slot_writes'] == [None, None] and older['items']['b_slot_writes'] is None
+
+
 def hands(out=(0, 0, 0, 0), side=(0, 0, 0, 0), killed=(0, 0, 0, 0), fires=(0, 0, 0, 0), hand_out=0, hand_near=0,
           toward=(0, 0, 0, 0)):
     """A visit's ``hand_*`` fields (2.0.4.0 T1, ``crates/zelda/src/hands.rs``), each four N S W E."""
