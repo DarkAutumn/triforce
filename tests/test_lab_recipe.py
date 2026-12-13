@@ -199,6 +199,14 @@ def test_demonstrations_recorded_without_a_key_the_network_reads_are_refused(tmp
     off = _demo_file(tmp_path / 'off.npz', network, zero=('entity_threat',))
     with pytest.raises(recipe.Refused, match=r'off\.npz: entity_threat all zeros \(recorded with obs\.threat off\)'):
         recipe.check_demos(network, families, [off])
+    # A room with no grid-point walker (0x17's Boulders and Zora) leaves `entity_chase` empty while `chase` is filled:
+    # the switch was on. Both chase blocks empty is a file recorded with it off.
+    no_walker = _demo_file(tmp_path / 'no_walker.npz', network, zero=('entity_chase',))
+    recipe.check_demos(network, families, [good, no_walker])
+    chase_off = _demo_file(tmp_path / 'chase_off.npz', network, zero=('chase', 'entity_chase'))
+    with pytest.raises(recipe.Refused, match=r'chase_off\.npz: chase, entity_chase all zeros \(recorded with '
+                                             r'obs\.chase off\)'):
+        recipe.check_demos(network, families, [chase_off])
     narrow = _demo_file(tmp_path / 'narrow.npz', network, shapes={'room_state': [91]})
     with pytest.raises(recipe.Refused, match=r"narrow\.npz: room_state \[91\] \(today's \[92\]\): recorded on another "
                                              r"observation schema"):
