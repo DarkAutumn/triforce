@@ -505,3 +505,69 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   plays its rooms before reading the result.
 - **Check:** eval-chain refuses an override that plays no step in the chain's scope while its sibling slot does (the
   lead's, Dec 7, to be built).
+
+### M30. The heart price was rescaled by its mean, not checked room by room (Dec 9-12)
+
+- **What happened:** the heart table refitted from 2.0.3.0's games (`heart_value.d3first.json`) priced a hit about 25
+  times lower than before, because 2.0.3.0 survives far more from every step. The lead rescaled it so the mean heart
+  was worth what it had been (#86, Dec 9: `potential: 57`, mean 1.52, `cap: 20` a step) and every priced task trained
+  on it. Nobody looked at what a hit, a death or a way out then cost in each room. At both ends it taught the wrong
+  thing:
+  - where death is near, dying cost twice what giving up did: the rooms teacher stopped trying 4x02 W and 3x4c S (0
+    of 100 each; the killing blow at 4x02 cost 20 against 2.0.3.0's 1.4);
+  - in Dungeon 9's middle a fight cost more than it paid: Patra 1 at 9x16 (all hearts lost cost 41.8 against 6.1)
+    stalled, its critic valuing a fight's start at −2.7 against gen3's +3.4; the others teacher won 21 of 109
+    fights, its patra continuation 69 (gen3 107), and PPO traded wins for hearts;
+  - where survival looks safe a hit cost almost nothing (0.06-0.7 a heart in 9x30 above 9.5 hearts against gen3's
+    flat ~1.2), and the teachers took more hits at the same wins in Dungeon 8 and 7x1b (the exit check's proof,
+    docs/lab.md) [inference: the price is the common factor; HeartScale's study tests it].
+- **Noticed:** TrapRoom's read of the rooms teacher (Dec 9, the trap rooms); FablePPO and Patra16Cause on the
+  student's 9x16 (Dec 12); TrapCause's 9x30 read and TeacherCheck (Dec 11-12).
+- **Cost:** the trap-room arms and a relaunch of the held priced groups from gen49 (a quit charge and `cap: 1` on
+  the 15 tasks); the patra teacher shipped stalling and arm P had to price 9x16 again at `potential: 20`; 9x16 still
+  +5.47 s a visit in the landed model; the more-hits rooms carried into 2.0.4.0 (the main regression cause, 2.0.4.md
+  "What was learned" 1).
+- **Fix:** 2.0.5.0 fixes the scale for every task (HeartScale) and keeps arm P's 9x16 price; a changed price is read
+  room by room against the last one before anything trains on it.
+- **Check:** [P12](training-preflight.md#p12-a-changed-price-what-a-hit-a-death-and-each-way-out-cost-room-by-room).
+
+### M31. A re-explored track taught a route into a trap, and its checks only asked whether it replayed (Dec 9-11)
+
+- **What happened:** for gen12 the 50 tracks holding masked throws were explored again. The checks were the exact
+  replay, the proof and the track probe: valid, finishing, no first stage refused. The new 9x04 track
+  (`wizzrobe/d3first_9_04c_0`) climbed to the top row at X `$C0`, beside the third trap, and walked west with it
+  charging from behind; gen11's had walked west along row `$6D` first, outside the trap's band. The backward
+  curriculum trains the late, top-row states first. Both gen4 wizzrobe seeds took that route on 95-100% of 300 real
+  arrivals (gen3 0%) and 1.11 and 0.99 trap hits a visit (gen3 0.07), while the hit head rated the move chosen 0.70
+  dangerous.
+- **Noticed:** the wizzrobe teacher's quick reads (Stage1Run2: more trap hits at 9x30 and 9x04 than gen3's), then
+  TrapCause's read of the route against the tracks (Dec 11); the exit check flags it too (9x04 1.61 hits a visit
+  against 0.37).
+- **Cost:** the wizzrobe teachers (s1, s2, c1) trained the route; a trap arm (`gen4-wiztraps/t1`, #6168) and a 9x04
+  room slot to replace it in the team; a new snapshot `261211-gen12t` (gen12 with gen11's 9x04 track).
+- **Fix:** a re-explored track is compared with the track it replaces, by Link's path through the room and the hits
+  on it, before it goes into a snapshot; a path that moved is a question for whoever rebuilt it.
+- **Check:** [P6](training-preflight.md#p6-every-door-is-trained-and-every-track-can-be-finished) (a rebuilt track's
+  path).
+
+### M32. Teachers shipped on wins and hearts while playing worse, and the student copied them (Dec 10-12)
+
+- **What happened:** 2.0.4.0's teachers passed P11's reads: wins, deaths and hearts lost by start, beside 2.0.3.0's
+  teachers. Several played worse at the same wins, and the student, copied from them, played the same:
+  - zol (`gen4-walkers/s1`) walked W 32 and E 32 past 3x7b's N door (47-48% of visits with four or more reversals
+    against 0%), and its training log's 3x7b linger read 8.8 frames against 191 evaluated;
+  - the darknut teacher's sword fight in the Olive Garden ran longer after the bombs (p50 1,133 frames against 832);
+  - the wizzrobe teacher laid every 6x38 bomb as a 10th-kill try (13.9% of offers against 2.0.3.0's 5.5%) and left
+    6x78's bomb drops on the floor;
+  - more hits at the same wins in Dungeon 8 (darknut) and 7x1b (goriya), and patra's stalled 9x16 fight (M30).
+- **Noticed:** the owner and the lead watching the student's package (Dec 12), ReviewSlow's trace of the slow rooms to
+  the teachers; then TeacherCheck's exit check, which flagged every one of them on the teachers alone (`LOOK` in
+  walkers 19 of 60 rooms, darknut 8 of 12, goriya 9 of 16, wizzrobe c1 7 of 13, patra 3 of 3).
+- **Cost:** in u-s1's 1000 fresh games, against 2.0.3.0: the Olive Garden +8.46 s a visit (116.9 minutes), 3x7b +4.11
+  (68.5), 4x32 +4.06 (59.3); PPO freed and fixed only goriya, the Wizzrobes, Ganon and Patra (arms G and P), so the
+  held teachers' habits landed.
+- **Fix:** `python -m triforce.lab.teacher_check NEW --base-records OLD` before a teacher ships (docs/lab.md "A
+  teacher's exit check"); each `LOOK` explained and accepted, or fixed, on the record (the run plan's `exit-<group>`
+  item).
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
+  (the exit check's card).
