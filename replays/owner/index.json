@@ -1,4 +1,41 @@
 {
+ "13c91b4a6071462516fd126cac9d7313e58432e6": {
+  "came_with": {
+   "hearts": "14/14",
+   "items": {
+    "arrows": 1,
+    "bombs": 7,
+    "boomerang": 1,
+    "bow": 1,
+    "candle": 2,
+    "keys": 2,
+    "ladder": 1,
+    "raft": 1,
+    "recorder": 1,
+    "rupees": 14,
+    "sword": 3
+   }
+  },
+  "chase": 1,
+  "cheats": {
+   "infinite": [],
+   "invincible": false
+  },
+  "date": "2026-12-10 13:52",
+  "ending": "other / left-room / left for ox07",
+  "entry": "S",
+  "frames": 338,
+  "kind": "room",
+  "layout": 2,
+  "name": "ox17_S_seed196513_261210-135200.tfreplay",
+  "overrides": {},
+  "path": "replays/owner/ox17/ox17_S_seed196513_261210-135200.tfreplay",
+  "room": "0:0x17",
+  "seed": 196513,
+  "state": "d3first_0_17s_0",
+  "triforce": "2.0.3.0",
+  "version": 7
+ },
  "1999e81eb3704216101ce45e8a5ecd066d804a69": {
   "came_with": {
    "hearts": "8/8",
@@ -33,6 +70,43 @@
   "state": "d3first_5_47s_0",
   "triforce": "2.0.0.16",
   "version": 3
+ },
+ "212bb0e5a51de5af2eee40a299c89f2521962626": {
+  "came_with": {
+   "hearts": "14/14",
+   "items": {
+    "arrows": 1,
+    "bombs": 7,
+    "boomerang": 1,
+    "bow": 1,
+    "candle": 2,
+    "keys": 2,
+    "ladder": 1,
+    "raft": 1,
+    "recorder": 1,
+    "rupees": 14,
+    "sword": 3
+   }
+  },
+  "chase": 1,
+  "cheats": {
+   "infinite": [],
+   "invincible": false
+  },
+  "date": "2026-12-10 13:51",
+  "ending": "other / left-room / left for ox07",
+  "entry": "S",
+  "frames": 420,
+  "kind": "room",
+  "layout": 2,
+  "name": "ox17_S_seed764442_261210-135150.tfreplay",
+  "overrides": {},
+  "path": "replays/owner/ox17/ox17_S_seed764442_261210-135150.tfreplay",
+  "room": "0:0x17",
+  "seed": 764442,
+  "state": "d3first_0_17s_0",
+  "triforce": "2.0.3.0",
+  "version": 7
  },
  "28f97e6159f9eb52866dd779eb3e3cc6ac2bb6eb": {
   "came_with": {
@@ -369,6 +443,43 @@
   "state": "d3first_5_37s_0",
   "triforce": "2.0.0.16",
   "version": 3
+ },
+ "9c0bbd04d0e31d9507acb299f666631b5b331d24": {
+  "came_with": {
+   "hearts": "14/14",
+   "items": {
+    "arrows": 1,
+    "bombs": 7,
+    "boomerang": 1,
+    "bow": 1,
+    "candle": 2,
+    "keys": 2,
+    "ladder": 1,
+    "raft": 1,
+    "recorder": 1,
+    "rupees": 14,
+    "sword": 3
+   }
+  },
+  "chase": 1,
+  "cheats": {
+   "infinite": [],
+   "invincible": false
+  },
+  "date": "2026-12-10 13:52",
+  "ending": "other / left-room / left for ox07",
+  "entry": "S",
+  "frames": 358,
+  "kind": "room",
+  "layout": 2,
+  "name": "ox17_S_seed945675_261210-135209.tfreplay",
+  "overrides": {},
+  "path": "replays/owner/ox17/ox17_S_seed945675_261210-135209.tfreplay",
+  "room": "0:0x17",
+  "seed": 945675,
+  "state": "d3first_0_17s_0",
+  "triforce": "2.0.3.0",
+  "version": 7
  },
  "b0085753cbbaaf0afad216dbab75c857e1abbd67": {
   "came_with": {

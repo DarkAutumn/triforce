@@ -1016,8 +1016,11 @@ paired on fresh seeds and 9x16's hits a visit.
     `target` block's columns keep their meaning; the replay's TARGETS role stays `monster`); the heading and the frame
     phase change what columns mean (a schema bump, with whatever else that retrain changes). The owner decides
     whether the reward's shaping may keep the true position ("look-ahead in training only") when the observation's
-    target does not. Pinned until then: `tests/test_obs_schema12.py` `test_ganons_room_reads_as_schema_11_read_it`
-    (his room hashed against a schema 11 record), `crates/env/tests/hidden.rs`
+    target does not. **Items 1 and 2 are in 2.0.4.0** (the owner, Dec 9, after GanonScout's scout: MASK 81.0% won
+    against OPEN's 74.3%; `obs.ganon_masked` in `specialists/d3first/ganon.yaml`, the target from the watch's predictor,
+    the shaping on his true position, docs/observation-2.0.4.0.md §2); item 4 stays (the frame phase is what the
+    predictor's jump-spot parity reads). Pinned on 2.0.4.0's code: `tests/test_obs_schema12.py`
+    `test_ganons_room_reads_as_recorded`; the switch off: `crates/env/tests/hidden.rs`
     `ganons_room_is_observed_as_schema_11_observed_it`.
 
 - **The blue Wizzrobe's movement as an input, for a later retrain** (the owner, Nov 27: "Leave it out [of the
@@ -1090,7 +1093,16 @@ paired on fresh seeds and 9x16's hits a visit.
   bomb by what it is worth to the rest of the route (as `heart_value` prices hearts: the walls and bomb fights ahead,
   Link's count against the reserve), so a wasted bomb costs what the route will miss; and/or offer BOMB as a weapon
   only where its blast reaches a monster it is for (a placement check, as the wall rule is), beside 4x31/4x32's
-  `min_enemies` rule, which counts monsters but not reach and does not cover 4x12.
+  `min_enemies` rule, which counts monsters but not reach and does not cover 4x12. **Built for 2.0.4.0 (W1, branch
+  `r44-bombs`, BombEcon, Dec 8):** `penalty-bomb-wasted`, a third of a wall's pay (0.25; `critic::WASTED_BOMB_SCALE`)
+  on the step a weapon bomb's blast ends having hurt nothing, for bombs laid with a monster in the room and no hit
+  predicted (a predicted miss is the spoil's), while Link holds no more of his own than the route's walls and bomb
+  fights ahead (`wall_fights::bombs_ahead`: 24 from the start, 8 or more until Dungeon 8, so the price is flat
+  before); a bomb that hurt nothing nets −0.50 either way. Measured on 2.0.3.0's `route-po-fresh` (the first 407
+  games of a shuffled scan, `~/zelda/research/bomb-econ/`): 5.8 weapon bombs a game hurt nothing with a monster alive
+  (an upper bound on what W1 prices: the predicted misses among them are the spoil's), against 7.4 that hurt; by room
+  a game 5x05 1.91, 3x59 0.92, 4x31 0.84, 5x24 0.65, 4x32 0.52, 1x35 0.32, 8x5e 0.31, 8x3e 0.20, 4x12 0.08. The
+  efficacy mask (O4) takes the no-monster case. Afterwards: check bombs used and bomb kills a run against 2.0.3.0.
 - **A run with the boomerang removed and nothing else changed, 2.0.5 perhaps** (the owner, Dec 8: "Add to the backlog
   (2.0.5 perhaps) to try a run where the only thing we do is remove the boomerang"). Why: in 2.0.3.0's fastest clean
   win (seed 1227, 33:05) the item screen was opened 44 times to switch B between the boomerang and bombs: 25 trips to
@@ -1128,6 +1140,150 @@ paired on fresh seeds and 9x16's hits a visit.
   hits only one side pays a little less than H (about 0.8-0.9 H); a split swing that hits nothing pays no more than a
   plain miss. The split is then worth choosing only when both sides can be hit, and never a free substitute for the
   plain swing.
+- **ox17, the boulder stairs on the leg to Dungeon 9: Link is hit there half the time, with the boomerang's removal and
+  the split swing** (the owner, Dec 10: "since it's 0.5 hits per enter, that means 50% of the time it's the entire
+  cause of link not having beams entering d9. Whatever we are doing with ox17 is not working right now"; to be done
+  "when we drop boomerang and add the two directional swing for the sword. Since this is an overworld room that's
+  completely disconnected from combat, it's a good candidate to fix at the same time"; the fixes are not decided).
+  **Measured (the lead, Dec 10; `~/zelda/research/ox17/`, 300 runs of 2.0.3.0 from `0_17s_0`, seeds 0-299):** 143
+  hits, 0.48 a run (the 1000-run chain to D9: 0.53, the most hits a visit on the leg; 0.27 hearts, no deaths), 134
+  runs hit at least once. **Boulders 106 (74%)** at the foot of the stair column and on its lower part (X 64, Y
+  96-128, frames 100-150 of the visit); **the river's Zora 37 (26%: 19 touches, 18 fireballs)**, all while Link crosses
+  the vertical river on the ladder near (100, 145), the Zora surfacing below him. The models' line: N along X 120 to
+  about Y 150, W over the river at its top, to the stairs, up at once (median 241 frames). Picture:
+  `~/zelda/research/ox17/ox17-hits.png`. **Training more does not fix it:** the 2.0.4 overworld teacher
+  (`gen4-overworld/s2`, ox17 at 10% of its decisions: the one room of an equal-share member) reads 0.28-0.40 hits a
+  visit over its last five checkpoints against 2.0.3.0's 0.46 on the same read starts; round 29's ladder rule took
+  0.38 hearts a crossing.
+  **The owner's way** (Dec 10, three takes filed: `replays/owner/ox17/`, no hit in any, 280 / 300 / 362 frames, "not
+  record time"): "Generally you try to get near the base of the stairs, then dodge, then head up the stairs as SOON as
+  you can safely pass them. The second round of boulders don't hit." "The answer is generally 'Wait for a window' but
+  we never have to wait for a second round of boulders." His takes cross the river low and early (X 103 at Y 189 by
+  frame 40, X 64-72 at Y 165-175 by frame 80), wait and dodge left of the stairs (X 32-45, Y 129-158), then climb at X
+  64. **The entry:** "In the room south, I go north flush with the river (not on the river, but my left pixel is
+  touching it), this save was half a tile or a tile to the east. This gives faster time to get near the stairs to
+  dodge and wait": the walk's `0_17s_0` enters at X 120; ox27's line north is part of the fix.
+  **What a hit costs** (the owner, Dec 10: "If the model gets hit, it's always going to be faster going through the
+  room. But you pay for that hit in slower times later since you don't have beams and have to close distance for all
+  damage"): ox17's own frames reward the hit, so a fix must not be judged on the room's time; the cost lands in
+  Dungeon 9 (beams lost until a heart refills them). Judge it on whole runs: beams held into 9x76, Level 9's frames,
+  the run's time.
+  **Candidate fixes (not decided):** price hearts on the leg to Dungeon 9 (ox17, ox05 at 0.32 hearts a visit; the
+  overworld prices none today, a hit costs only the default damage penalty against the time a wait costs); show the
+  boulder spawner and the Zora's cycle in the observation (from RAM: the spawner's timer, the half the next boulder
+  drops into, the boulders alive; the Zora's state underwater); the owner's line as a scripted rule first, to know
+  the hit rate a window gives; ox27's line flush with the river; per-member shares in `groups.yaml` (ow-boulder's one
+  room has 10% of the overworld teacher, a Zora room 0.5%: the 20-env floor keeps it at 5% or more). Mechanics:
+  zelda-asm/docs/enemies.md "Boulder" (a spawn at Y `$40` in the half holding the chase target, 0-`$1F` frames
+  between spawns, 0-`$FF` once 3 are alive; each bounce turns at most 45 degrees toward the target, always down),
+  "Zora" (195 frames a cycle, 65 surfaced, one fireball a surfacing).
+- **Every overworld step that hits Link in 30% of visits or more, with ox17, the boomerang's removal and the split
+  swing** (the owner, Dec 10: "we are adding to the backlog everything 30% 'Visits hit' or above in the model being
+  training (not the table above, but the most recent model trained when we do the work). In addition to ox17 we are
+  going to work on all of those rooms that match at the same time we do boomerang/sword changes"; and "It's incredibly
+  important to maintain beams, especially after we get the magic sword"). **The list is made when the work starts**:
+  from the most recent trained model's 1000-run segment chains, per route step (room with its entry and exit, a
+  later visit its own row), the share of visits with at least one hit, every step at 30% or more. Any hit can cost
+  the beams; the ones on the way into a dungeon cost them most. **For scale only, 2.0.3.0** (the lead, Dec 10; the
+  `2.0.3.0-*.jsonl` segment chains): 102 overworld steps, 9.8 hits a run summed over them, 48 steps never hit; at 30%
+  or more: step 147 ox55 N → recorder (the dock warp, 52.3%, 1,636 visits a 1000 runs from the missed warps), 234
+  ox17 S → N (47.7%), 217 ox5d N → S (44.4%, one room before Level 8), 29 ox55 S → N (42.3%), 215 ox4c N → E (41.6%),
+  59 ox38 S → W (38.2%), 111 ox1e W → E (33.4%), 91 ox3d cave → S (32.8%), 183 ox5f E → N (30.0%, 6 deaths); just
+  under: 184 ox4f S → N 29.8%, 93 ox4c E → N 26.5%, 231 ox38 W → N 26.0%. Zora rooms are 9 of the top 25 (not yet
+  attributed by monster).
+  **Why the overworld prices no hearts** (the lead, Dec 10; no decision behind it): round 25 turned `reward.heart_value`
+  on for eleven dungeon families and left the overworld families out because they were not retrained that round
+  (decisions 2026-11-16 "Round 25's team"); 2.0.4's 15 priced tasks are the dungeon families again, and its table is
+  unfitted from step 229 on for Stage 1. An overworld hit pays the flat terms only: 0.25 a half heart and
+  `penalty-lost-beams` 0.25 once. And the heart value is survival (the chance to reach the next triforce alive), which
+  barely moves on a hit at 14 of 15 hearts: it does not price the beams. Ideas, not decided: the heart price on the
+  overworld families (the next dungeon's survival); a **beams price** fitted the same way (frames, or hits, to the next
+  triforce entering a step with beams against without), so a hit in ox5d or ox17 costs what it costs Level 8 or 9;
+  hits attributed by monster for each listed step (as ox17's) before choosing price, observation or line.
+  **Decided (the owner, Dec 10):** "pricing the hearts as the table describes is the right approach, even the 0 for
+  the path to d8 [...] Then we'll put some focus and attention on the rooms where we regularly lose hearts and simply
+  try to teach it better play. That should be enough for the overworld for that run and we'll see what the outcome
+  is before refining further." So: `reward.heart_value` on the overworld families as on the dungeon tasks (the
+  survival table, no beams price yet), and the listed steps taught better play. What the table gives today (2.0.4's
+  fit from 2.0.3.0's chains, 57 × ΔV for the first half heart): about 1.5 before Level 9 (ox17, ox38 W → N), 2.1 at
+  ox55 S → N (Level 4 ahead at 4 hearts), 0.6 at ox55's dock warp, about 0 before Level 8 (ox4c, ox5d) and at ox38
+  S → W. **The two dock warps are always in the review** (the owner: "let's ensure that the two dock warps are in the
+  review we do regardless of whether they make the 30% mark or not. they already play sufficiently weird we should
+  work on them anyway"): ox55 N → recorder and ox3f N → recorder, with the dock-wait entry below (whirlwinds missed
+  from a hit while waiting on the dock row).
+  **A beams price: measured, small, not pursued** (the owner, Dec 10: "I think a beams price would be small, and
+  definitely not what I want to tackle right now"). BeamsPrice's study, `~/zelda/research/beams-price/README.md`
+  (history from the chains of record, 2.0.1.0-2.0.3.0; each visit by its state on entry, a regain kept in its arm):
+  in 2.0.3.0 about 40 dungeon rooms cost 30-160 frames entered without beams (at most a heart short, against beams),
+  50 come out faster; a run without beams everywhere against beams everywhere +9 s net, +29 s counting only the slower
+  rooms; what 2.0.3.0 pays as played (62% of dungeon rooms entered without beams) 2.5-17 s; the overworld is 1.5 s
+  faster without; the triforce refills 44 frames a missing heart. The bigger cost is survival (D9 entered without
+  beams 69% against 76%), which the heart table prices. The experiment (2.0.3.0, 1000 runs an arm, beams against 4
+  hearts short): Blue Lagoon 1 +54 ± 6 frames, Blue Lagoon 2 +72 ± 7, the Olive Garden +176 ± 16 and deaths 0.2% against
+  5.3%. The per-room costs move between generations (correlation 0.84-0.93 within gen3, 0.2-0.4 against older).
+  **To settle when it is built** (the lead): (1) the table fitted over the whole route from the latest model's chains
+  first (Stage 1's 2.0.4 table is unfitted from step 229, so ox17 would price nothing); (2) the cap on the killing
+  blow and the quit charge cover the overworld's own ways out (a wrong exit, a retreat such as ox0a's, stuck), the
+  trap rooms' giving-up lesson; (3) over-caution: read each listed room's frames beside its hits, and whole-run time
+  (a slower ox17 is right only if Level 9 gets faster by more); (4) healing is priced by the same ΔV: watch for
+  detours to drops before Level 9; (5) ox55's warp: abandoned and missed warps counted beside the hits (the price
+  must not teach rafting off); (6) the price in both stages, the teachers' tasks and Stage 2's correction of the one
+  network; (7) each listed step's hits attributed by monster before choosing how to teach it (line, demonstrations,
+  starts, an input such as the Zora's cycle).
+- **Bubbles: the danger output learns them, and a touch is priced, in the bombs run** (the owner, Dec 13: "Does the
+  danger predictor include bubbles and curses? Or is it only for heart hits?"; then "We are adding a 'touched the
+  bubble' cost too, but you will determine where we set the price [...] Add bubble touches as a penalty when you add
+  bubbles to the danger sense"; and, on when: "I'm leaning towards bomb proximity so we get a clean read of
+  no-boomerang"; the lead agreed, decided Dec 13). Both go into the bomb-proximity run, not the no-boomerang run.
+  (1) The danger output: 2.0.4.0 trains `aux: [hit=hit:0.5]` (`triforce/groups.yaml`), health lost only, so a
+  Bubble's touch reads safe. (2) The price: `reward.sword_blocked_penalty` defaults to `REWARD_TINY` 0.05
+  (`crates/env/src/config.rs`), so a touch costs 0.05 today (every gen4 run has it; not 0 as first written).
+  **Measured** (BubbleCost, Dec 13, `~/zelda/research/bubble-cost/report.md`; u-s1's 1000 fresh games frame by frame):
+  every route Bubble is the flashing `$2B` (the lasting curse `$52E` never set), a block of 154 frames (p95 160); 15
+  route steps are touched (4x32 in 4.4 touches a visit, 9x10 in 5.1, 7x0d 3.5, 7x49 2.1); while blocked Link is hit at
+  about his usual rate (0.89× with room and monsters held equal: he WAITs 26% against 5%), so a touch's cost is the
+  ~100 frames it adds to the fight (133-156 in 4x32, 7x49, 6x38, 6x3a, 8x3f, 9x10; ~0 in 7x18, 7x0d), about 0.13-0.16
+  half hearts a touch [inference], ~0.06 of an average hit; at each room's own half-heart price about 0.23 a touch on
+  average (0 to 0.7 by room), 4-5× today's 0.05. **The lead's design** (decided Dec 13, the owner left the price to
+  the lead): the touch's price is **0.15 × the room's half-heart price** (the heart table's term at the hearts Link
+  holds, as the hit pays), floor 0.05, so it follows the room and the next run's rescaled price, not a flat number
+  that over-charges 7x0d and under-charges 9x10; and the danger output gets its **own binary `blocked` output**
+  beside `hit` (a new aux target, `aux: [hit=hit:0.5, blocked=blocked:C]`) rather than `hit_or_blocked`, which would
+  count a touch as a whole hit (about 15× over). Both in the bomb-proximity run.
+- **Bombs spoiled by the sword in Darknut rooms: show the bomb, not the future, for the next retrain** (the owner,
+  Dec 12; not in 2.0.4: "we aren't going to try to further improve bombs specifically in .4"). **Measured**
+  (SpoiledBombs, `~/zelda/research/spoiled-bombs/report.md`, 200 games a version, Bombs68's method): 2.0.3.0's
+  take-back and `penalty-bomb-spoiled` fixed the Digdoggers (5x24 spoiled 9% → 0-2%, a swing in the fuse 61% →
+  7-21%; 7x1c 6% → 0-1%), not the Darknut rooms: 5x05 17% → 15% → 11%, the Blue Lagoons 20-21% → 22-24%, 3x59 10% →
+  16%, a sword swing during 75-97% of fuses. **Why it can't learn it today:** the reward nets about +0.5 for bomb
+  then spoiling swing against +1.0 for bomb then waiting, charged when the bomb settles, not on the swing, and the
+  swing itself pays as a hit; and the observation shows only `bomb_active` and `bomb_exploding` (Link's block), not
+  where the bomb is, its fuse, or which monster is in reach. **The owner's design** ("Giving it exact knowledge of the
+  future is too much. You could give it a proximity to the bomb and its position [...] Perhaps proximity to a bomb
+  might be enough, and that value gets closer to 1 the closer it is to stepping within the blast radius? And the value
+  is 0 for a darknut who's shield is facing the way that blocks it"): per entity a **bomb proximity**, 0 to 1, rising
+  as the monster nears the live bomb's blast box (1 inside it), **0 for a Darknut whose facing would parry it** (the
+  game's rule: facing opposite to Link's facing when he laid it, `weapon-damage-death.c`; read now, not predicted);
+  and the bomb's position relative to Link. Never whether it will hit. The lead's suggestions, to weigh with it: the
+  fuse's frames left (a constant fuse a player counts; no future in it), and charging a spoil on the step that causes
+  it (a sword hit on a monster inside a live bomb's reach pays the bomb's lost credit on that swing, not at
+  settlement). The test rooms: 5x05, 8x5e, 8x3e, 3x59; the teacher exit check (TeacherCheck) measures spoiled bombs
+  and swings in the fuse.
+- **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
+  river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
+  ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
+- **A teacher can learn to walk back out of a hard room from its first iterations** (the lead, Dec 11; Stage1Run3's
+  study of `gen4-wizzrobe/s2`, `~/git/triforce-gen48/target/s1run/wizzrobe-s2-quit/`). s2 never won 9x10 S: 0.00-0.02
+  success in training from it1 to the end, and on 300 real arrivals 0-6 won and 282-296 wrong exits at every
+  checkpoint from it684 to the final, every one back out the door it came in (to 9x20) in a median 7 steps, at any
+  hearts (7/8 at 3 or fewer, 138/144 above 10). s1, on the same recipe, learned the room (0.84 success at the end,
+  1 wrong exit in 300). Why a seed can lock in [inference]: early in training a fight in 9x10 ends in death after
+  several priced hits, while walking out costs the terminal and the capped quit charge only, so leaving is the cheaper
+  return until the skill exists (the known gap, "a slow death still costs more than quitting at the same hearts").
+  Ideas: a room's wrong exit back through its entry door charged at least what the average failed fight costs there;
+  `lab.health` flagging a member room that stays near 0 success with wrong exits dominant after a few hundred
+  iterations (s2 was readable as lost by it684, 1,150 iterations before its end), so the seed is stopped or the room
+  given more of the curriculum. 2.0.4.0 shipped s1's line (c1), so nothing was lost but the seed's compute.
 - **7x0d Wallmasters: fire toward every side they can come from, for the next retrain** (the owner, Dec 8, watching
   2.0.3.0's slow 7x0d visits: "link always shoots fire south, even when he's been knocked into a position that means
   the wallmasters are coming from the east instead of the south. The general idea is nice, but this room needs to also
@@ -1150,7 +1306,10 @@ paired on fresh seeds and 9x16's hits a visit.
   kills, so a wall bomb that catches no monster must not be priced as a spoiled bomb (the wall's own pay stands; check
   `WALL_BOMB_SPOILED_PENALTY` and the take-back keep it positive), and the room's Like-Likes are fought while the fuse
   runs. Check 9x56's step (`like-like`, `bombs: required`, `clear: true`, exit W) offers BOMB at the wall with bombs in
-  the bag before listing it, as the rule requires.
+  the bag before listing it, as the rule requires. **Built for 2.0.4.0 (R1, branch `r44-bombs`):** listed;
+  `crates/env/tests/wall_fights.rs` plays it shipped: with four bombs BOMB is offered at the wall from the door (Link's
+  own, nothing on demand), and a wall bomb that catches no Like-Like nets +0.50 (−0.25 used, +0.75 the wall; +0.31
+  where a predicted hit is spoiled), never a wasted bomb.
 - **Ganon 9x42: the opening walk-stab, then only the sword and the silver arrow, for the next retrain** (the owner,
   Dec 8, after watching 2.0.3.0: "the ganon fight was abysmal. It worked, but could have been a lot better. Ganon
   always starts in the same spot and can be sworded immediately by just walking up and stabbing him. Then link stood
@@ -1251,7 +1410,15 @@ here is scheduled; each names its first test.
   the frame the blast ends (72 after the bomb is laid), skipped if a door command runs then; bombs never hurt Link.
   Measure first on 2.0.3.0's replays: frames from frame 72 to Link entering the doorway, and his distance from the
   wall at 72. If he steps back, make the wall tile the target through fuse and blast. Up to ~17 s a run [estimate:
-  ~25 walls × ~40 frames]; nothing if he already waits. S to measure, M to fix.
+  ~25 walls × ~40 frames]; nothing if he already waits. S to measure, M to fix. **Measured (W5, BombEcon, Dec 8; the
+  same 407 games, `~/zelda/research/bomb-econ/w5.py`): he already waits; nothing built.** From the blast's end
+  (frame 72) to the doorway (the play mode leaving 5) the floor is 11 frames (the door command's 8 and a step);
+  at 4x21, 4x11, 5x66, 7x0c, 7x29, 7x1a, 6x28, 9x56, 9x06, 9x04 the median is 10-18 and Link stands within 8 px of
+  the wall in 58-100% of blasts. The frames above the floor, outside the wall-fight rooms (1x53, 3x5b: a fight under
+  the fuse by design) and two that are no waiting (8x4c: the route turns away for the key; 8x3e: its N wall is no
+  route wall), are 2.2 s a game, spread: 7x69 25 frames median, 3x4c 29 (Link stays on the bomb spot 16 px back,
+  which keeps him out of the corner blade traps' column, `objectives::bomb_spot`), 7x19, 9x31, 8x6e, 5x65 about 5-9
+  frames a game each. Making the wall tile the target would save at most part of that.
 - **Wallmasters by the exact flush rule** (#8, T6; C93, C95, enemies.md "# Wallmaster"). A hand comes only when
   Link's X is exactly `$20`/`$D0` or Y `$5D`/`$BD`, not in a corner square, one per 96 frames. `critique_wallmaster`
   penalises whole wall tiles. Shape on the exact pixels (a `flush` input beside `wallmaster_cooldown`); in 7x0d stand
