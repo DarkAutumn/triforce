@@ -905,7 +905,7 @@ def health_news(units: list, seen: dict) -> list[str]:
         con = q.connect()
         try:
             for unit in units:
-                job_id = unit_job(unit)
+                job_id = q.unit_job(unit)
                 found = [] if job_id is None else q.read_jobs(con, 'id = ?', (job_id,))
                 report = found[0].get('health') if found else None
                 if isinstance(report, dict) and report != seen.get(unit):

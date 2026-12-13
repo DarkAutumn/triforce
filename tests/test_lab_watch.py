@@ -218,7 +218,7 @@ def test_the_job_wait_says_a_new_health_line_at_once(queue, monkeypatch):
     job_id = queue.execute("INSERT INTO jobs (agent, task, name, kind, status) VALUES ('a', 't', 'n', 'train', "
                            "'running')").lastrowid
     monkeypatch.setenv(jobs.JOB_ID_ENV, str(job_id))
-    monkeypatch.setattr(job, 'unit_job', lambda unit: job_id)
+    monkeypatch.setattr(q, 'unit_job', lambda unit: job_id)
     seen: dict = {}
     assert job.health_news(['unit'], seen) == []
     jobs.report_health({'iteration': 114, 'state': 'healthy', 'line': 'HEALTH: r it114: healthy'})
