@@ -1256,9 +1256,17 @@ paired on fresh seeds and 9x16's hits a visit.
   is grab the 6x7a key, take a right at the entrance, if it's missing. Let's put fixing this missing key on the 2.0.6
   todo, it won't be tackled this retrain"). Every cheated key of 2.0.3.0's and 2.0.4.0's official whole games is at
   Dungeon 6's entrance 6:0x79 (step 197): Link arrives with no key for its locked door in 50 and 44 of 2,000 games.
-  Why (spent by accident or a key missed, and where) is KeyCause's replay review (`~/zelda/research/key-cause/`),
-  with whether 6:0x7a holds a key and what the detour costs. The owner's option: when the key is missing, a right at
-  the entrance into 6x7a for its key, then back to 6x79's door. A fix by training or route, no engine correction.
+  **Found** (KeyCause, Dec 13, from the replays' RAM: `$66E`, the door command, the room flags;
+  `~/zelda/research/key-cause/README.md`): d3first takes 15 keys and opens 15 locked doors before 6x79 and arrives
+  with exactly 1, so one key lost anywhere shows only at 6x79's W door (200 uncheated games match the flow exactly).
+  Each of the 94 cheated games departs once: **2.0.4.0 (44): spent by accident, 5x66's E door during the Gibdo fight
+  36** (Link on the door spot holding Right with 1-3 Gibdos alive; he never walks through), 7x1b's N door 7, 3x4b's E
+  door 1; **2.0.3.0 (50): missed at 1x53 28** (left by the bombed N wall with 1-4 of 5 Stalfos dead, so the key never
+  appeared; gone in 2.0.4.0), 3x4b E 16, 7x1b N 5, 5x66 E 1. Clips in `key-cause/clips/`. **The fix by training:**
+  `reward.key_waste` (`penalty-key-wasted`) on gibdo (5x66) and zol (3x4b), as goriya's 1.5 for 7x1b (whose 7 cases
+  may need a higher price once the teacher learns it from the start). **6x7a's key** (the owner's option): the room
+  item, hidden until its 5 Red Wizzrobes die, reached by an open doorway from 6x79 E; no team ever enters 6x7a (no
+  family); a scripted detour costs +1,562 frames at the median (+1,091 to +2,185), 0-3 hits, 2 deaths in 50.
 - **Bubbles: the danger output learns them, and a touch is priced, in the bombs run** (the owner, Dec 13: "Does the
   danger predictor include bubbles and curses? Or is it only for heart hits?"; then "We are adding a 'touched the
   bubble' cost too, but you will determine where we set the price [...] Add bubble touches as a penalty when you add
