@@ -622,7 +622,8 @@ the scene and the fight, after his ashes) (`frame_phase_64` is his fireball's be
 his `phase_time` its parity gives the side he jumps to after a hit, asm:Ganon_RandomizeLocation, asm:Ganon_StartXs).
 What a later retrain would give instead is in backlog.md, "Ganon's hidden position and heading reach the network".
 
-**His room is pinned against schema 11.** `tests/fixtures/ganon_schema11.json` was recorded on the schema 11 code
+**His room is pinned against schema 11** (until 2.0.4.0: GanonScout's MASK replaced this pin with one recorded on
+2.0.4.0's code, `tests/fixtures/ganon_schema13.json`, docs/observation-2.0.4.0.md §2). `tests/fixtures/ganon_schema11.json` was recorded on the schema 11 code
 (`r42-int` at `ea0045af`): an episode of the `ganon` task from the walked `d3first_9_42s_0`, 147 decisions down the
 target's wavefront with a swing every third (Ganon blue for 76 of them, the scene and the fight invisible, shown after
 a hit for 17, brown for 54, an arrow shot at him), each observation hashed over every schema 11 column but

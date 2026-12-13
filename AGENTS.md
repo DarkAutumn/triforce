@@ -6,7 +6,29 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Dec 8)
+## Where things stand (Dec 13)
+
+- **Now: 2.0.4.0 landed (Dec 13): the fourth fresh generation's one network, `gen4-one/u-s1`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.4.0"; `docs/retrospectives/2.0.4.md`). Observation
+  schema 13, replay version 7. The whole game from power on: **623 of 1000 on fresh seeds 1000-1999 (2.0.3.0: 441,
+  +18.2 ± 2.2 paired), 591 on seeds 0-999 (467, +12.4 ± 2.2)**; 9x76 reached by 709 (655), Dungeon 9 won by 87.9%
+  of them (67.3%); 617 wins inside 37:00 (439), the median win 34:11.7 (33:56.1: about 15 s slower where both win),
+  27 with nothing cheated (29). The golden race 31:45.162 with 5 cheated bombs (32:03.199 clean); the 250 test 152
+  of 250 (123). Where games end: Manhandla 3x4d, Gleeok 4x13, the Darknuts' 3x69 and 3x59, Digdogger 5x24; in
+  Dungeon 9, 9x10 and 9x52.
+- **Branches.** `main` is the r44 line since the landing (action schema 4, observation schema 13, state format 7,
+  replay version 7).
+- **Frozen worktrees.** 2.0.4.0's PPO arms trained and it was measured from `../triforce-gen51` (r44-int
+  `b2e4d2de`), its student from `../triforce-gen49` (`b3403cef`); 2.0.3.0's is `../triforce-gen46`, the place to
+  play 2.0.3.0 (`--team 2.0.3.0`), or a worktree at `v2.0.3.0`.
+- **What main no longer plays:** every network before 2.0.4.0 (observation schemas below 13); every older replay
+  still verifies and plays.
+- **The store team** `2.0.4.0` is 2.0.2.0's team with `gen4-one/u-s1` in all 68 `d3first` slots (`--base 2.0.2.0`
+  and the fourteen `@GROUP=` slots, as 2.0.3.0's; the 38 default slots keep the old `d2first` networks). The
+  teachers are `gen4-teachers`. Its replays: `triforce replays 2.0.4.0`; its segment chains of 1000 runs a scope
+  (the dungeon-by-dungeon table, zelda-map's room statistics): the main checkout's `target/r56-chains/2.0.4.0-*`.
+
+## Where things stood (Dec 8)
 
 - **Now: 2.0.3.0 landed (Dec 8): the third fresh generation's one network, `gen3-one/a3-mwg-s1`, the best model and
   the store's current team** (`docs/model-versions.md` "2.0.3.0"; `docs/retrospectives/2.0.3.md`). The route has no
@@ -935,9 +957,11 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family. **The one exception**
   (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot'
   in rooms where no human would choose to do it"): `bomb_rules: {tenth_off: [rooms]}`, where a streak of 9 offers
-  no BOMB (the mask's reason `tenth-off`; the room's other rules stand); on `d3first` only 9:0x62, the Keese room on
-  the way to Patra 2 (its drop is kept only by perfect play to a Wizzrobe rooms later: seed 817 spent 2 bombs there
-  and lost it at the next room's first hit). Add a room only on the owner's word.
+  no BOMB (the mask's reason `tenth-off`; the room's other rules stand); on `d3first` 9:0x62, the Keese room on the
+  way to Patra 2 (its drop is kept only by perfect play to a Wizzrobe rooms later: seed 817 spent 2 bombs there and
+  lost it at the next room's first hit), 6:0x58, Belphry (the owner, Nov 29), and 6:0x38 (2.0.4.0, from the owner's
+  review of the slow rooms: every bomb laid there was a 10th-kill try, and the empty bag then cheated 6:0x28's wall).
+  Add a room only on the owner's word.
 - **A new golden run after every big network change** (the owner, Nov 22: "When you make a big change to the
   networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
   checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super
@@ -994,6 +1018,28 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   At the end of a retrain `triforce solved compare` reads the new team's chain replays beside the last team's and
   the table goes into the round's document. Nothing in the file reaches a reward, a task, a demonstration or the
   route unless he says so.
+- **The full model is offered valid plays and must choose correctly; no engine-side corrections of its habits**
+  (the owner, Dec 12: "I'm not a big fan of engine-side corrections no. It would be fine for teachers to have
+  something like that but the full model should be offered valid plays and choose correctly"). A habit the student
+  shows (3x7b's walk past the door window, bombs laid facing a Darknut) is fixed by training (a teacher retrained, a
+  PPO arm), never by cutting an action short, playing it for the network or masking a valid play away for it.
+  Teachers may have such aids. Route policy stays route data (which rooms take a 10th-kill bomb, bomb rules), and
+  the engine's macros for things a player does by rote (the dock warps, the whirlwinds) stay.
+- **Nothing waits on the owner being at the keyboard; things wait on the lead** (the owner, Dec 10: "I don't want
+  things to pause and wait on me [...] dont' PAUSE. Instead keep rolling where you would pause but realize we might
+  need to cancel and change course with a big problem, or finish and fine tune if there's any kind of problem but
+  almost done with the model"; then: "Things can wait on YOU. You should pause and review. That turnaround is
+  instant [...] Waiting on me to be at the keyboard is the problem. You shouldn't remove yourself from the chain, you
+  should review and course correct, that's the point of the lead"). Where a step would wait for the owner's review
+  (his watching of the student), the next step starts on what the numbers and the lead's review give, and his
+  review runs beside it: a big problem pauses or cancels early work, a small one late in the run becomes a `.1`
+  after the landing. The lead's own reviews stay in the chain (teacher picks, the team before its chains, the arms):
+  agents stop and report, the lead answers at once and course-corrects. In the run plan, PPO waits on stage 2, not
+  on the owner's review. **The lead may shell out to a fable review for any of these** (the owner, Dec 10: "don't
+  forget to shell out to a fable review if you want it. It's a more capable model that can be used for more than just
+  code review, reviewing data and suggesting directions, fixes, improvements should be used too"): the `fable-reviewer`
+  agent reads results, picks, reads and plans as well as diffs, and suggests directions; the lead weighs what it says
+  and decides.
 - **Check-ins are a document** (the owner, Nov 23): the lead keeps `target/owner-review/CHECKIN.md` as the check-in
   itself, written as it goes (decisions owed, results, golden and single runs with their paths, newest first). When
   the owner asks for a check-in the lead opens it in the editor without asking (`code-insiders
@@ -1073,7 +1119,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
 
 ## Versioning (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.3.0`, the third fresh generation's one
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (now `2.0.4.0`, the fourth fresh generation's one
   network; every version since 2.0.1.0 is in
   `docs/model-versions.md`; 2.0.0.16: a training reset writes Link's hearts as the game holds them
   (`env::start_states::hearts_encoding`: a whole number of hearts below full was written with an empty partial heart,

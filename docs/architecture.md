@@ -94,6 +94,17 @@ blocked: `$4C`/`$52E` mask SWORD and BEAMS) and the buttons can make that strike
 (`GameView::attack_directions(kind)`, `sword_directions()`; `zelda::attack::plan`, below). A B item (BOMB, BOOMERANG,
 ARROW, RECORDER, FOOD, CANDLE) that isn't the selected item also needs the item sub-screen to open
 (`zelda::submenu::can_open`: a play mode, not paused, no flute tune or candle brightening).
+Facing W or E where the game deletes a sword shot at once after its sound (its corner `$10` ahead of Link below
+`$14` or at `$EC` and up, asm:SwordShot_SetUpWithState: a dungeon's W column facing W), the swing is offered as
+SWORD that way, not BEAMS (2.0.4.0, W7: `zelda::beams::shot_dropped`; `crates/env/tests/efficacy.rs` checks it
+against the emulator). **The efficacy mask** (2.0.4.0, O4, the owner, Dec 8; `zelda::efficacy`, applied by the env
+as `ItemsConfig::efficacy_rules`, mask reason `efficacy`): BOMB and BOOMERANG, and with them the item-screen trip
+to them, are offered only while a live monster in the room can be hurt or stunned by them (a table by type from
+the game's code; a type it doesn't settle stays offered), BOOMERANG also while a dropped item lies for it to fetch
+(never the room item, nor a fenced clock: the fence keeps the boomerang off it); BOMB also while the room's bomb wall
+or rock wall is shut, in a `bomb_weapon` boss room and when a bomb is offered on demand. The big Digdogger takes the
+bomb from Link's entry (laid before the recorder).
+The 10th kill's bomb holds only through the table: a bomb that hurts nothing makes no kill.
 MOVE follows `GameView::can_link_move` (asm:Walker_Move), and so does the wavefront target's descent. In a dungeon's
 outer border band (in a dungeon room only its doorways reach it), asm:Link_FilterInput keeps only the input on Link's
 facing's axis. A press across it is not offered there, off the grid too (`zelda::attack::direction_dropped`; Rooms49,
@@ -198,8 +209,9 @@ memory is written (decisions 2026-11-14 "Three item kinds and the model conversi
   the clock's within X −19..+19, Y −24..+19 (asm:Item_TryTake's box, |X| < 9 and |Y + 3| < 9, from Link's corner or
   the sword's, which asm:Sword_LinkToWeaponOffsetsX/Y puts at X −11..+11, Y −14..+13 from his over a swing's
   states). No MOVE whose next frame's walk enters it (or goes deeper into one he stands in; `game::fence_blocks`,
-  `game::walk_way`) and no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
-  included) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
+  `game::walk_way`), no SWORD or BEAMS whose swing would take it (`game::swing_takes`, a turn's step or two
+  included) and no BOOMERANG or ARROW whose flight line crosses it (`game::flight_takes`; the boomerang's return is
+  not judged) is offered; the executor ends a MOVE at its edge; the observation's grid reads its tiles as walls
   (`tiles::build_grid`, `game::clock_fence_tiles`) and the objective's path search goes round them (round 26's
   `clock_is_a_trap`, now the fence's tiles). A shove still carries him in ("The bubble shove is fine"). After the last
   Wallmaster the clock is an ordinary drop.
@@ -317,6 +329,10 @@ route step wants it) and in the objective (targets, outcomes).
   to the family's own mask where Link's position lets them work (MOVE N/W/E taken off the dock below its trigger; no
   CLIP N below `DOCK_CLIP_WEST_BOUND`), no give-way. Tests: `crates/zelda/tests/whirlwind_macro.rs`,
   `crates/zelda/tests/dock_warp.rs`.
+  `ganon_opening: true` (GanonScout, 2.0.4.0, d3first): at control in 9:0x42 (`objectives::ganon_opening`: his fight
+  fresh, on the route's spawn `$50,$5D`, unhit, Link on the opening's column below its row, an uncursed sword the task
+  leaves on) the mask is SWORD W alone and `Executor::walk_ganon_opening` walks the line, then stabs: the hit lands
+  about 71 frames after control on either frame parity. Tests: `crates/env/tests/ganon_scout.rs`.
 - **Masks.** RECORDER (`Session::set_recorder_facings`, set every step from `GameCompletion::recorder_facings`):
   on the whirlwind step only facing the way the next play must step the game's counter (`TeleportingLevelIndex`
   `$523`: +1 facing right or up, -1 left or down, then on past the levels whose piece Link lacks; only the first play
@@ -491,7 +507,9 @@ the new things are an exit kind, step keys, targets and masks.
 - **Fights** (`objectives`): `patra_children`: while a child lives the children are the targets, then the body.
   `ganon` reads his slot and `GanonPhase` (Hidden, Shown, Brown, Dying; from `ObjState`, `ObjTimer`, the scene
   phase `$445` and the dying count `$42C`); `ganon_tiles`: hidden, the tiles a stab reaches a 16-pixel monster at
-  his position + 8 from; shown, both jump spots (asm:Ganon_StartXs); brown, `ganon_stand`: the tiles of his row
+  his position + 8 from (under `obs.ganon_masked` the watch's predicted position, `mask_hidden_ganon`); shown, the
+  corner camp under the spot he jumps to (`ganon_next_spot`: the frame counter's parity on his timer's last frame,
+  `ganon_camp_tiles`; GanonScout, 2.0.4.0); brown, `ganon_stand`: the tiles of his row
   and column two squares clear of him; dying, his ashes. The Triforce of Power is the room's treasure (the
   frozen-frames rule takes the fanfare).
 - **Masks** (`Session::compute_mask`, set every step by the env, training and chains):
@@ -885,6 +903,7 @@ tests or draws the object on every other frame only. `hurts_on_touch` (14), `kil
 | room_state 85, 86 | `frame_phase_32`, `frame_phase_64` | (FrameCounter `$15` & `$1F`) / 32, (& `$3F`) / 64. Schema 12: only in Ganon's room 9:0x42, by Link's location (his fight keeps the game's frame phase, the owner, Dec 3); 0 in every other room, where `shot_beat_known` and `shot_beat_time` (89, 90, below) give the Blue Wizzrobes' beat as a player has it |
 | room_state 87 | `wallmaster_cooldown` | with a `$27` in the room: min(ObjTimer of slot 1 `$29` / `$60`, 1) (one hand per `$60` frames, the timer shared whatever slot 1 holds); else 0 |
 | room_state 88 | `wallmaster_lure` | a `$27` waits in the wall (state 0) and Link stands where asm:Wallmaster_Update lets one out: X `$20` or `$D0` with Y in `$6D-$B4`, or Y `$5D` or `$BD` with X in `$29-$C7` (the shared timer and Link not halted are the game's other conditions) |
+| room_state 91 | `wallmaster_flush` | schema 13: with a `$27` in the room, Link stands where one comes out (as `wallmaster_lure`), whether or not one waits in the wall |
 
 The per-type rows of `touch_harms` / `weapon_target` / `visible` / `phase` / `phase_time` (first match;
 `legacy_touch` = `hurts_on_touch`, `legacy_target` = `killable` ∧ `active` ∧ ¬dying ∧ ¬spawning; `s` = ObjState;
@@ -925,7 +944,10 @@ observation after. Every other type is the same in every mode. The owner's rule 
 every mode, while its `visible` is 0 its `facing_*` are 0, its `entity_contact` row is that of a slot that does not
 harm (velocity 0, `harms` 0, no contact, far), its `entity_threat` `soon_*` are 0 and `near_*` 1, and it has no
 `entity_chase` row; Ganon keeps his facing, RAM velocity and forecasts while invisible
-(docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)").
+(docs/observation-2.0.2.0.md "2.0.3.0 (schema 12)") unless the task sets `obs: {ganon_masked: true}`
+(`ObservationBuilder::with_ganon_masked`; 2.0.4.0's `specialists/d3first/ganon.yaml`, docs/observation-2.0.4.0.md §2):
+then he reads as those types do, his target is the watch's predicted position (`env::objective::observed`) and the
+executor's `enemy-near` leaves him out. `ganon_masked` with `hidden_positions: ram` is refused.
 
 **Schema 7 (round 36, `docs/experiments/round36.md` "Observation v7 and the hit network").** Two NEW keys, after
 `action_mask`; no schema 6 key or column changes (`tests/test_obs_legacy.py` still hashes every schema 5 column, the
@@ -948,9 +970,9 @@ of goriya, Gleeok and darknut, bit for bit.
 | `entity_rel` 2-4 | `gap_x`, `gap_y`, `gap` | max(\|d\| − 8, 0) / 8 per axis (pixels before the 9-pixel touch test passes on it) and the larger, clipped to 0-12 |
 | `entity_rel` 5-7 | `touching`, `in_row`, `in_column` | both \|d\| under 9; \|dy\| under 9; \|dx\| under 9 |
 | `entity_rel` 8, 9 | `dx_coarse`, `dy_coarse` | the offset / 64 |
-| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap) |
-| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; the treasure slot and Gleeok's heads their `touch_harms` |
-| `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity: how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
+| `entity_contact` 0, 1 | `vx`, `vy` | pixels a frame from ObjDir `$98` (1 right, 2 left, 4 down, 8 up) and ObjQSpeedFrac `$3BC` / 64 (0 for the treasure slot); 0 under the clock (`InvClock` `$66C`, 2.0.3.0) for a monster the clock stops (`zelda::contact::frozen`: not a shot in flight, Gohma, Manhandla, Gleeok, Patra, Ganon or a blade trap). Schema 13: a fireball `$55/$56` by its own pair after its hold, Aquamentus's fan added (`zelda::contact::fireball_velocity`); a Patra child its next move on its orbit (`zelda::threat::orbit_path`) |
+| `entity_contact` 2 | `harms` | asm:Link_CheckMonsterTouch's condition: no clock held (2.0.3.0), ObjType `$34F` ≠ 0, ObjMetastate `$405` 0, ObjStunTimer `$3D` 0, a shot (`$53` up) only in ObjState `$10-$1F`; schema 13: ObjInvincibilityTimer `$4F0` 0 unless it tests its own touch (`zelda::contact::touches_while_flashing`), a Patra child only with its and Patra's ObjState set; the treasure slot and Gleeok's heads their `touch_harms` |
+| `entity_contact` 3-7 | `contact_{stand,N,S,W,E}` | Link standing or walking that way at 1.5 px a frame, the object moving straight on at its velocity (a Patra child, schema 13: along its orbit): how soon both middles come within 9 px on both axes in frames 0-32, (33 − t) / 33, 0 never; 0 when it does not harm |
 | `entity_contact` 8-12 | `closest_{stand,N,S,W,E}` | the smallest gap (max(\|dx\|, \|dy\|) − 9) over those frames, clipped to 0-64, / 32; 2 when it does not harm |
 | `entity_contact` 13-22 | `wall_contact_*`, `wall_closest_*` | the same with both stopped at walls: Link where his lower half (rows 8-15 of his 16 × 16 box) meets a tile class he cannot cross (all but walkable, the door corridors, stairs) or the play area's edge, searched up to 48 px; a walking monster likewise along its velocity; shots and fliers (Keese, Gleeok, Peahat) never |
 
@@ -981,8 +1003,8 @@ else.
 | `entity_threat` 13 | `lane_soon` | the owner's threat lane: in the lane, the shot's arrival `t` = wait + 1 + (distance − 8) / speed as `(H + 1 − ⌈t⌉) / (H + 1)`, kept only while `t` ≤ `H` and `t` ≤ the frames Link needs to step 9 px out of the lane sideways (the nearer side a wall leaves open; never where both are walled) + `zelda::threat::LANE_SLACK`; 0 otherwise: where he can still leave, a shot is no threat this decision |
 | `entity_threat` 14 | `bomb_carrier` | this monster's death may drop bombs now, as far as a player can tell: while `zelda::bomb_windows::bomb_carrier_window` (the owner's Metric B) is open, each monster `is_bomb_carrier` names; Link's own bombs the bag, the bomb rule the mask's BOMB, kill-all a FIGHT objective (`observation::bomb_carriers`). Schema 12: the Gibdo in object slot 1, which never drops, is left out only where the room's treasure was seen on it in this visit (`Watch::treasure_carrier_seen`) |
 
-Aimed shots (Zora, Aquamentus, Gleeok, Gohma fireballs) and the Wizzrobes' magic have no lane: their shots are seen
-by `soon_*` once they exist. The treasure slot and Gleeok's heads have no RAM slot and so no lane.
+Aimed shots (Zora, Aquamentus, Gleeok, Gohma fireballs) and the red Wizzrobe's magic have no lane: their shots are seen
+by `soon_*` once they exist. Schema 13: the blue Wizzrobe `$23` has its own lane (`zelda::threat::wizzrobe_lane`, below). The treasure slot and Gleeok's heads have no RAM slot and so no lane.
 
 **Schema 9 (round 40, `docs/experiments/round40.md` "The chase target"; the owner's Darknut lesson,
 `docs/owner/darknuts.md`).** Two NEW keys, `chase` and `entity_chase`, after `entity_threat`; no schema 8 key or
@@ -1131,6 +1153,26 @@ leaves the slot-1 Gibdo out only then. One definition for the column, the route'
 window, `hit` and `miss`) and, through the TARGETS a replay records, the video's gold ring. What a death drops is read
 from RAM as before. A Stalfos is drop group 1 (no bomb column): never a carrier.
 
+**Schema 13 (2.0.4.0, docs/observation-2.0.4.0.md).** `OBS_SCHEMA_VERSION` and `OLDEST_OBS_SCHEMA` 13: columns change
+meaning, every 2.0.3.x network is refused. Each change is the game's rule on what a player sees:
+
+- the blue Wizzrobe `$23` has a lane (`entity_threat` 10-13, `zelda::threat::wizzrobe_lane`): ready when live, not
+  teleporting (`$394` 0), no clock; `lane_wait` its beat from the watch (`shot_beat_time` × 32, 0 before a shot was
+  seen); `lane_in` asm:Wizzrobe_Blue_TryShooting's test (Y high nibbles equal and facing Link, or, only when the row
+  fails, Link's X exactly its X AND `$F0` and facing him); `lane_soon` the spell's arrival (3 px a frame from the
+  Wizzrobe's corner, its middle X + 4) while Link cannot leave the cast lane before the beat or the spell's band after;
+- a fireball's `vx`, `vy` (`zelda::contact::fireball_velocity`): 0 through its 17-frame hold (ObjState 0 or ObjTimer
+  above 1), then asm:Fireball_ObjQSpeedX/Y (`$41F`/`$444`) / 64 signed by `$412`/`$437`, plus Aquamentus's fan (a `$55`
+  drifts its `$478` step / 2 a frame while a live Aquamentus waits for its next volley);
+- `harms` (`zelda::contact::harms_on_touch`): not a monster flashing from a weapon hit (ObjInvincibilityTimer `$4F0`
+  nonzero) unless it tests its own touch (`touches_while_flashing`: shots, ObjAttr `$20`, the Ghini `$21/$22`, the
+  Wizzrobes, Ganon, a Peahat in flight, Patra with a child left), and a Patra child only once it and Patra (slot 1)
+  have ObjState set;
+- a Patra child `$25/$26` moves on `zelda::threat::orbit_path`: `vx`, `vy` its next frame's move, both touch forecasts
+  (`entity_contact` 3-22, `entity_threat` 0-9) along the path, no wall stop;
+- `room_state` 91 (`[92]`), `wallmaster_flush`: with a `$27` in the room, Link's corner on a pixel a hand comes out at
+  (`object_rules::wallmaster_lets_one_out`), whether or not one waits in the wall.
+
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
 
@@ -1146,6 +1188,10 @@ but where every monster is a Wallmaster in its wall they are the spots that brin
 `object_rules::wallmaster_lure_tiles`: Link's tiles against the four walls outside the corners), because a hidden
 hand's RAM position is a spawn spot the game never uses, in the middle of the room, and none comes out while Link
 stands there.
+With the acting family's `reward.keep_fairy` (2.0.4.0, W6; `GameCompletion::set_keep_fairy`, a chain sets it per
+room) and the damage-free streak at 15 (`$627`, the next kill is the 16th: the fairy's), the targets leave out the
+monsters that never drop (`drops::no_drop_type`: a Keese, a Gel, a Like-Like, an Armos) while one that can drop the
+fairy is left; a room of them alone still aims at them.
 
 `game.yaml` and `routes.yaml` are validated strictly: unknown keys, YAML 1.1 booleans such as `yes`, unquoted hex
 ids and route steps whose exit isn't an exit of the room are load errors. Dungeon exits follow one convention,
@@ -1228,13 +1274,16 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
   every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
   in just before the chosen action plays, if the mask allows that action (`Change::on_demand`; `previous` already
-  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written, and a unit written for
-  an action that fails is taken out again). The ledger counts that unit a room's grant (`CheatLedger::after_action`),
-  so the action's own fall makes it one cheated use; nothing is written up front, so nothing is taken back unused
-  but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and took it back on leaving:
-  seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time: none while a room's grant
-  of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the env's terminal info
-  `returned`, training metrics `returned/<item>`, eval records, the backtest).
+  holds it; a lenient caller's masked BOMB is played as the game would, with nothing written). A bomb comes selected
+  on B as well (`SelectedItemSlot` $656 = 1, part of the same cheat: the empty bag took bombs off B,
+  asm:StatusBar_CheckMissingItem, and every cheated bomb cost a 124-frame trip to the item screen before; the owner,
+  Dec 8); the arrows' rupee selects nothing (an empty purse never takes arrows off B). What is written for an action
+  that fails is taken out again, the selection with the unit. The ledger counts that unit a room's grant
+  (`CheatLedger::after_action`), so the action's own fall makes it one cheated use; nothing is written up front, so
+  nothing is taken back unused but a unit whose press the game dropped (2.0.1.x primed a wall's bomb on entering and
+  took it back on leaving: seed 817's 9x17 and 9x20 held one for about a second, never used). One unit at a time:
+  none while a room's grant of the item is outstanding. What is taken back is reported (`CheatLedger::returned`: the
+  env's terminal info `returned`, training metrics `returned/<item>`, eval records, the backtest).
   - BOMB with an empty bag (`cheats::bomb_required`): in a room whose bomb opens something (`cheats::bomb_opens`:
     `requires_bombs` with a dungeon bomb wall or an overworld rock wall: 0x2c, 0x67, 0:0x05, 1:0x53, 3:0x5b, 3:0x4c,
     4:0x21, 4:0x11, 5:0x66, 5:0x65, 6:0x28, 7:0x69, 7:0x19, 7:0x1a, 7:0x0c, 7:0x29, 8:0x6e, 8:0x4c, 9:0x56 and Dungeon
@@ -1526,8 +1575,9 @@ drawn on that monster where the room has one to show, asm:Item_MoveAndDrawRoomIt
   wall, out with 7; in with 0, the fight (no bomb in the bag), the bombs, the wall by one of them, out with 3. Before
   (2.0.0.6's floor judged on entering) a full bag crossed the room, left its four and came out with 7. `d2first`
   names no such room.
-- **The wall before the fight** (2.0.3.0; routes.yaml `bomb_rules: {wall_fight_rooms}` lists 1:0x53 alone on
-  `d3first`, decisions 2026-12-05 "Stage 1's open choices";
+- **The wall before the fight** (2.0.3.0; routes.yaml `bomb_rules: {wall_fight_rooms}` lists 1:0x53 on `d3first`,
+  decisions 2026-12-05 "Stage 1's open choices", and 9:0x56 since 2.0.4.0, the owner, Dec 8: "Just like 1x53 we need
+  to focus on getting the bomb down first then fighting", its bomb for time, not kills;
   docs/experiments/wall-fights.md; the owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully
   kill stalphos with the bomb too) and fight stalphos while waiting for the bomb to go off"): on a step that leaves a
   listed room through its own bomb wall, while the wall is intact and no bomb has been laid at it this visit, the
@@ -1625,9 +1675,36 @@ treasure) a PBRS target the same way, hearts and fairies only while Link is belo
 lying clock is none while a Wallmaster is still to come, and the wavefront goes round its fence (2.0.3.0: every tile
 from which Link or his swing would take it, "The clock fence" above; until then the tiles on which he would touch it),
 so no lure spot inside it is a target (`objective::clock_is_a_trap`, round 26: under the clock a hand that comes out
-stays two squares inside its wall, out of the sword's reach, and the room can't be cleared).
+stays two squares inside its wall, out of the sword's reach, and the room can't be cleared). 2.0.4.0: nor, while the
+objective is a fight, while taking it could strand the fight (`GameView::clock_would_strand`: a live monster a long
+walk away, `GameView::monster_beyond_walk`, Link's walk to it in plain steps at least `LONG_WALK` more than the tiles
+between them or none; or a Keese in a room with water, which may freeze over it; the 2.0.3.0 review's 4:0x31, a Red
+Keese frozen beyond the water that the network never walked round to). Then every lying clock is fenced as a
+Wallmaster's is too (`objective::walk_fence`, `Session::set_walk_fence`: the mask, the executor and the path search;
+the observation's grid does not draw that fence).
 `reward.fixed_pickup_reward` (default false) pays `reward-gained-health` a flat `REWARD_MAXIMUM` for any health
 gained instead of 0.25–0.75 scaled by how hurt Link was. Both are the round 10 §8 heart experiments' controls.
+`reward.keep_fairy` (2.0.4.0, W6; on in every d3first task through `_generation.yaml`; default false): a kill that
+throws the 16th-kill fairy away pays no hit term (`reward-hit`, `reward-beam-hit`, `reward-beam-distance`,
+`reward-beam-kill`, `reward-bomb-hit`: withheld, no penalty, no miss): at a damage-free streak of 15 one of two or more
+kills in the step, or a type that never drops while one that can drop the fairy is left; at 16 any kill while the
+16th's drop is pending (a drop-capable monster in its sparkle: the 17th kill comes before the drop is decided). A
+shot lined up on a monster it spares neither pays `reward-beam-timed` nor charges `penalty-beam-unfired`.
+`reward-wall-bomb-kill` and `reward-clump-kill` are left as they are (their own switches' plans). Taking a fairy
+(seen, not predicted) pays `reward-gained-fairy` once, what a heart heal pays at the step's start (`REWARD_SMALL` at
+full health); its healing goes on paying `reward-gained-health`. The fight's targets follow it (above).
+`reward.cellar_keese` (2.0.4.0, W3, the cellar stall, `~/zelda/research/cellar-stall.md`; on in
+`equipment-room@d3first` with `aimless_penalty` 0.006, `no_damage_steps` 150 and both cuts hard failures; default
+false): in an underworld cellar whose objective was the way out as the step began (`aimless::cellar_exit`: the item
+taken, or a tunnel) a Keese pays no hit term and no shot lined up on one is paid or charged, and no Keese makes the
+decision uncalm for `penalty-aimless` (`AimlessState::of_cellar`; training envs only, the chains' aimless records keep
+`AimlessState::of`).
+The Wallmaster shaping (`critique_wallmaster`; 2.0.4.0, T2, C93): `penalty-fighting-wallmaster` /
+`penalty-moved-onto-wallmaster` (`REWARD_TINY`) for a step that ends where a hand would come out
+(`object_rules::wallmaster_lets_one_out`: exactly flush, not in a corner square) with a hand waiting in its wall or
+one come out in the step (a hand leaves the wall on the very frame the rule holds, so no step's end shows the shared
+`$29` timer at 0 there), `reward-moved-off-wallmaster` for a MOVE off such a spot; Link's tile the objective's is
+exempt. `penalty-lost-beams` (2.0.4.0, W7) is paid when a hit takes away `GameView::holds_beams`.
 `reward.drops_first` (round 25, boss-manhandla; default false): once the objective is no fight, the wanted drops
 (bombs below Link's bomb maximum, a heart or fairy below max health; `objective::wanted_drop`) replace the
 objective's PBRS and `target` destinations until they are taken or gone, so Link takes them before the treasure and
@@ -1684,6 +1761,36 @@ the shaping scale, beside what any bomb pays (`penalty-bomb-used`, `reward-bomb-
 of what the laying step is paid for the bomb's prediction, so a predicted kill that doesn't land is taken back with the
 rest (`penalty-unlanded-credit`, "The look-ahead's settlement" below; until 2.0.3.0 the term was refused at load for
 want of that take-back, wall-fights.md §9, arm B).
+The sword through Patra's orbiters (2.0.4.0, W2; the owner, Dec 8: "link didn't sword through the 'bees' to avoid
+damage when bypassing him"; off by default, absent from the task JSON while off, 0.5 in `patra@d3first`):
+`reward.orbiter_hit` (≥ 0) is `reward-orbiter-hit`, the value per Patra child (`$25`/`$26`) a SWORD or BEAMS step hits
+while the step's objective is no FIGHT (a crossing: 9x16 passed with 4 bombs or more, 9x61's passes), for the first
+`env::critic::ORBITER_HITS_PAID` (4) such hits a room in the episode, beside the hit's own `reward-hit`, inside the
+step's clamp (`GameplayCritic::critique_orbiter_hit`; `crates/env/tests/orbiters.rs` on two recorded crossings, one
+swing killing a child). A hit child flashes about 32 frames and touches nothing meanwhile.
+A wasted key (2.0.4.0, KeyWaste; PPORun1's find in PPO arm G: Link unlocks 7x1b's N door as well as the route's E
+door in 39 of 724 visits, reaches 6x79 with no key and the key is cheated there; off by default, absent from the task
+JSON while off): `reward.key_waste` (≥ 0) is `penalty-key-wasted`, the value per key a step spends on a locked door
+that is not the route's way out of the room, times the shaping scale, outside the step's clamp
+(`GameplayCritic::critique_wasted_key`). A key is spent on a door when Link's keys fall in a step inside one dungeon
+room and that door goes from shut (`zelda::cheats::door_still_locked`: its tiles locked and no opening command for it)
+to opening or open (asm:Door_TouchKey lowers `InvKeys` on the frame it starts the opening). The route's way out is the
+door to one of the objective's `next_rooms` (an off-route re-plan's exit too) or the route step's exit
+(`Objective::route_exit`, `GameCompletion::route_edge_exit`: a FIGHT's and a TREASURE's `next_rooms` are empty). The
+objective the step began with decides, so in a room the route passes twice a door only a later pass leaves by is
+charged (1:0x73's N door on the pass out S, `keep_out` there, is the one the door trick opens for free). Never
+charged: an open door (the trick's, drawn open and saved on the way back in), the keyless pass (a door command
+running lets Link through it shut), the magic key (it opens a locked door and spends none), a step that changes room.
+Why a price and not the mask: `keep_out` (game.yaml; the MOVE veto of a doorway the route must not open, 6:0x29 N)
+changes the mask and where MOVE ends for every network in the room, and the owner's rule (AGENTS.md, "The full model
+is offered valid plays and must choose correctly", Dec 12) leaves a valid play offered: a door the route doesn't take
+gets this price, not a new `keep_out`. The price proposed for the union arm's goriya overlay is 1.5: the door pays
+`reward-opened-locked-door` (0.5) on the step it finishes opening (8 frames after the spend, a later step), so the
+pair nets −1.0, the undoing of a key pickup (`reward-gained-keys`, 1.0) and twice a wasted bomb the route needs (−0.5:
+a key is rarer, the room item the only one, asm:Drop_ItemTable drops none) for a key the route's exact ledger misses
+later as a cheated one, a twentieth of a death's terminal (20). `crates/env/tests/key_waste.rs` plays it on 2.0.4.0's
+arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance; `tests/test_key_waste.py` keeps it out
+of every `d3first` task.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -1767,8 +1874,19 @@ part V(next step, hearts out) / V(next step, max hearts) instead of hp/max_hp (s
 pays S × (V(step, after) − V(step, before)) for every
 change of hearts in a room (a hit or a pickup; not the triforce's refill or a heart container) at the room's route
 step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-lost-health` /
-`reward-gained-health`; `low_health: F` adds F × (1 − hearts after / max) × the step's `penalty-lost-health` to the
-same term. The heart-value term is added after the step's ±1 clamp (so it can price a heart at more than 1; the
+`reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term to at most C in size on the step Link dies
+(the killing hit alone: a hit Link lives through and a pickup keep their full price, so a hit and its heals net 0);
+`min_per_heart: X` (TrapPrice, Dec 11; 0 = off, and needs `potential`) makes a hit Link lives through cost at least X
+a heart lost in that term (the refit table charges 0-0.1 for a heart lost near the top of 9:0x30 and 9:0x04); the
+heals back pay the potential alone, so a hit and its heals net the floor's shortfall, at most 0, and the killing blow
+and the quit term below are untouched;
+in a task with `potential` set, a failure ending other than a death (a wrong exit, `stuck`, a stall the task's
+`endings` name a failure; not a bootstrapped truncation) pays `penalty-heart-value-quit` on its step: the killing
+blow's term from the hearts Link ends with, capped the same (2.0.4.0, TrapRoom: without it a death cost the capped
+blow + the terminal 20 while giving up cost the terminal 20 alone, and the rooms teacher learned to stand in 4:0x02's
+doorway and walk back out of 3:0x4c); `low_health: F` adds F × (1 − hearts after / max) × the step's
+`penalty-lost-health` to the same term. The heart-value terms are added after the step's ±1 clamp (so they can
+price a heart at more than 1; the
 terms outside the clamp are `rewards::is_unclamped`'s), and
 scaled by `shaping_scale` like the critic's terms. Training and a chain's reward recording build the same
 `HeartContext` (the route step before and after the action, the clips switch) for `score_step`.
@@ -1942,7 +2060,20 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   sword's way pays 0.45; one bomb's outright kill nets 0.50 (`$40` kills either outright: −0.25 + 0.25 + 0.50); a bomb
   that kills only children nets 0.10 each − 0.25. This replaced the NSU Room's "no bomb pay for Keese" (every Keese
   there is a Vire's; Dec 4).
-- `penalty-unlanded-credit`, `penalty-bomb-spoiled` and `reward-manhandla-hand` sit outside the step's ±1 clamp.
+- *A wasted bomb* (2.0.4.0, W1; the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard. If
+  we find link never uses the bombs we've failed"; `GameplayCritic::critique_wasted_bomb`). A weapon bomb laid while a
+  monster a bomb hurts lives in the room (`zelda::efficacy::bomb_useful`, O4's table by type), with no hit predicted,
+  whose blast ends having hurt nothing
+  (`change::Observed::blast_bombs`: no monster lost HP or died to it; a Darknut's parry is nothing) pays
+  `penalty-bomb-wasted` on the step its blast ends: `critic::WASTED_BOMB_SCALE` (a third, the one tunable) of a wall's
+  pay (0.25) while Link holds no more of his own bombs than the route still needs (`Objective::bombs_ahead`,
+  `wall_fights::bombs_ahead`: the walls not yet open and the `bomb_weapon` rooms from his step to the route's end, per
+  way; drops not counted), else nothing. With `penalty-bomb-used` such a bomb nets −0.50, as a spoiled one does. Not
+  priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
+  `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
+  monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted` and `reward-manhandla-hand` sit outside the
+  step's ±1 clamp.
 
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
 hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
@@ -1980,7 +2111,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   Whether a model loads is decided by these alone, never by the run's `version` (AGENTS.md "Versioning", the
   owner's rule of Nov 23; `registry.schema_problem`): loading raises `SchemaMismatchError` (the path, what differs,
   the version that trained it) on a different action schema, a network architecture (`model_config['arch']`) that
-  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (12) to `OBS_SCHEMA_VERSION` (12;
+  `triforce.nets` doesn't build, an observation schema outside `OLDEST_OBS_SCHEMA` (13) to `OBS_SCHEMA_VERSION` (13;
   both `crates/env/src/observation.rs`), or an older one whose `model_config.obs_spec` isn't a subset of the current
   `OBS_SPEC` (same shape and vocabulary per key); a change to what an existing column means raises
   `OLDEST_OBS_SCHEMA`. The run dir's `version` (the code that saved it) is provenance only. The
@@ -3113,6 +3244,29 @@ file; the tools write it themselves, nobody runs anything for it.
   visit's steps begun holding the beams (`GameView::holds_beams`: a sword and the hearts asm:SwordShot_Make needs);
   `lost_frame`, the visit's frame at the end of the first step that began holding them and ended without (null:
   not lost in the visit). The step entering the next room counts nothing (as for the other beam counters).
+- **Wallmaster hands against Link's fires** (`zelda::hands::HandStats`, 2.0.4.0 T1; the owner, Dec 8, on 2.0.3.0's
+  7x0d: "link always shoots fire south, even when he's been knocked into a position that means the wallmasters are
+  coming from the east"; additive, nothing a network sees or a reward pays): a chain record's and an evaluation
+  visit's `hand_<field>`, per step from the step's two RAM images, only inside one room and while a Wallmaster lives
+  there: `out_{n,s,w,e}`, hands come out (ObjState 0 -> 1, asm:Wallmaster_Update; or a trip begun again inside the
+  step, `Wallmaster_ObjTilesCrossed` `$41F` back to 0) by the wall their trip names (`Wallmaster_ObjStep` `$412`
+  bits 4-5: left, right, top, bottom; asm:Wallmaster_CalcStartPosition); `from_{n,s,w,e}`, by the side they come at
+  Link from (`hands::trip_side`: a side wall's hand from N when its trip runs the other way, `Steps_OtherWay` bit 3,
+  Link facing up as it came out, else from S; a top or bottom wall's from W or E alike); `killed_{n,s,w,e}`, hands
+  out that died (ObjMetastate `$10` and up, or gone) by wall, on a step ending in play (not Link's death);
+  `fires_{n,s,w,e}`, new fires (slot `$10`/`$11` taking ObjState `$21` or `$22`, asm:Candle_Wield) by their ObjDir;
+  `fires_hand_out`, those made on a step a hand was out in, `fires_hand_near`, those of them with one near Link, and
+  `toward_{n,s,w,e}`, by direction those toward the side a near hand stood on: a hand out as the step began, within
+  `hands::REACH` (`$40` pixels on both axes), by the longer axis of its offset (`hands::side_of`; a hand still inside
+  its wall taken at the wall's line, so its side is along the wall whatever Link's steps toward it), or one that came
+  out during the step, by its trip (the order of a fire and a hand coming out inside one step is not seen). A step
+  that enters a room counts nothing; a visit (and a chain room record) starts with the hands already out of the wall
+  there (`HandStats::entering`: the one a side door's entry brings out, or those a mid-room start's walk brought
+  out). `run_stats` `hands` by room: the sums, the visits with a hand from each wall, the share of the fires with a
+  hand near that went toward its side, and the per-visit check (of the visits a hand came out in, those with a fire
+  toward a near hand on every side one came at Link from); `runs.hand_toward_share` is paired by `compare`.
+  `scripts/experiments/r44_7x0d_hands.py` reads the same rules from replays frame by frame (`scan`) and holds the
+  env's counters to them (`verify`, an evaluation's json or a chain's jsonl with their replays).
 
 ## State files (`crates/zcore/src/state_file.rs`, `crates/zelda/src/state_file.rs`)
 
@@ -3167,8 +3321,9 @@ saved in state files (a format bump; every state is re-walked for the new route 
   (`emu-zelda.py`'s state key), a pickled `Snapshot`. Harvested arrivals are pre-entry states: they carry the
   watch of the room before, which only a restore reads.
 - **Telling.** `_native.state_info(bytes)` (`version`, `sections`, `watch`: the watch's version or None,
-  `watch_read`), `Snapshot.watched`, `tf state info FILE...` ("TFZSTATE 7, flags 0, sections WTCH 612, watch 1"),
-  `python -m triforce.entry_states audit` (`v7+watch` or `v6` on each line), `scripts/training_inputs.py --tree .`
+  `watch_read`), `Snapshot.watched`, `tf state info FILE...` ("TFZSTATE 7, flags 0, sections WTCH 612, watch 2";
+  version 1 is still read), `python -m triforce.entry_states audit` (`v7+watch` or `v6` on each line),
+  `scripts/training_inputs.py --tree .`
   (each task's start states and track points by format).
 - **A new memory in the watch** (a field of `Watch` or of a struct in it): its type derives `serde`'s traits; bump
   `SECTION_VERSION` and the pin of `zelda::watch`'s test `the_sections_layout_is_pinned`, which fails on any change

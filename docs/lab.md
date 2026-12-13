@@ -300,7 +300,8 @@ the terminal info's `aimless`, the episode's room visits' `zelda::aimless` summe
 bench's `aimless_frames` use).
 
 **The judge.** `python -m triforce.lab.health RUN [--window 30] [--episodes 100] [--at IT ...] [--json] [--write]`
-(RUN a run dir, a store run `FAMILY/RUN` or a `ckpt.pt`; exit 1 when the final checkpoint is flagged). Per family and
+(RUN a run dir, a store run `FAMILY/RUN` or a `ckpt.pt`; exit 1 when the final checkpoint is flagged; a run still
+training is judged against its planned length, "A training's health as it trains" below). Per family and
 start room, the window ending at each saved checkpoint (the numbered ones and the final) against the room's level,
 **the best so far**:
 
@@ -423,6 +424,224 @@ The shipped checkpoints:
 | `gen1-wizzrobe/s1c1368` | it1831 | healthy | 9x10 success 0.93 (upper 0.97) ≥ 0.79 | it1831 |
 
 The long-episode rates have no gen1 data (logged since this change); they follow success's rule.
+
+### A training's health as it trains (HealthWatch, Dec 11)
+
+The owner, Dec 11: "Yes to a health check flag every so many iterations. Early is good [...] Should it be a regular
+check in case of collapse?"  One check at every numbered checkpoint covers both, a room the run never learned and a
+late collapse (`triforce.lab.watch`; its docstring has the rules and the numbers).
+
+**In the training.** `lab.train` keeps the metrics it logs as columns (`health.Columns`: a resumed run's
+`metrics.jsonl` read once) and at each numbered checkpoint judges the run (about 1 s for the overworld's 3,838
+columns; the columns take 56 MB at its 1831 iterations): it prints a `HEALTH:` line in its log, reports it as the
+job's `health` (`triforce job wait` says it at its first look and the moment it changes; `triforce job list` shows it,
+as it does SLOW) and writes `health.json` (`lab.health`'s verdicts, judged against the planned length, and `watch`).
+Nothing in it stops the training: a failure is a `HEALTH: ... not judged (...); the training goes on` line.
+
+```
+HEALTH: gen4-wizzrobe/s2 it456: FLAGGED: NEVER-LEARNED wizzrobe@d3first 9:0x10/S: success 0.002 (upper 0.007) of 1762 starts (1762 room, 0 curriculum) it357-456, best window 0.05 | probe due: python -m triforce.lab.watch --probe gen4-wizzrobe/s2@it456
+```
+
+**Any run, live or finished, from any checkout** (it reads the metrics only): `python -m triforce.lab.watch RUN`
+(each checkpoint's line; exit 1 when one is flagged), `--follow [--interval 60]` (each new checkpoint's line as the
+run saves it, until it ends), `--json`.
+
+**The flags from the metrics**, by (family, start room, entry), the room's entries apart:
+
+- **NEVER-LEARNED**: from it300, the room's starts over the last 100 iterations, room and curriculum starts together
+  (a room its tracks still bring in is learning), at least 100, with an upper Wilson bound (z 2.5) under 0.05, when no
+  window of its room starts so far reached 0.10 (one that had is a collapse).  The line names the ending its room
+  starts keep meeting where the run logs it: training logs `room/<room>/<entry>/ending/<name>` since this change.
+- **COLLAPSE**: `lab.health`'s success rule (above) by entry.
+- `lab.health`'s other flags at the checkpoint (long tails, aimless, after the kill, curriculum tracks, starved
+  families).
+
+A run still training is judged against the iterations it was started for (`health.planned_iterations`, `run.json`'s
+`args`): its first 30% sets no level, as the finished run's `health.json` will judge it.  Judged on its rows so far
+instead, healthy runs' early checkpoints read as collapsed (rooms/s2 at it184, overworld/s2 at it228); every consumer
+of a teacher judges a live run the same way now (a checkpoint in its first 30% is unjudged).
+
+When each case fires (every checkpoint of the recorded runs):
+
+| run | checkpoints | flagged | what |
+|---|---|---|---|
+| `gen4-wizzrobe/s2` | every 114 | it456 and every one after | NEVER-LEARNED 9x10 S (0.002 of 1762 starts it357-456; readable by eye at it684); also COLLAPSE 6x38 S, 6x3a W, 9x05 E at it1026 (a joint dip, recovered) |
+| `gen1-boss-aquamentus/s1r` | every 45 | it720, it733 | COLLAPSE 1x35 S (0.07 against 0.74); aimless; it675 healthy |
+| `gen1-ganon/s1r` | every 45 | it733 | COLLAPSE 9x42 S (0.43 against 0.80), its tail; it720 healthy |
+| `gen4-rooms/s1` (the cap-20 trap rooms) | every 91 | it364 on | NEVER-LEARNED 4x02 W (0 of 191 room and curriculum starts) and 3x5a W (learned at about it500); COLLAPSE 3x4c S from it1092 |
+| `gen4-others/s1` | every 114 | 18 of 23 | wallmaster 7x0d W never learned (it trains in its own slot), wallmaster starved, pols-voice 8x4c cave at it1140 |
+| `gen4-wallmaster/s` | every 100 | it300-500, it1200, it1500 | 1x45 W and 7x0d W not yet learned; 1x45 W's collapse (its read: 8 of 100 at it1500) |
+| `gen4-darknut/s1` | every 114 | it684 | COLLAPSE 8x3f W (0.20 of 20, against 0.64), recovered at it798 |
+| `gen4-boss-gohma/s1`, `gen4-overworld/s2` | | none | their collapses are the act mode's (below) |
+| healthy: `gen4-overworld/s1`, `gen4-rooms/s2`, `gen4-boss-gleeok/s1`, `gen4-wizzrobe/s1`, boss-manhandla, digdogger, dodongo, aquamentus a1 and a2, ganon | | none | |
+
+**The probe.** A collapse of the act mode does not show in training's sampled success: overworld s2's power-on
+`start` read 92, 100, 39, 33, 30 over its last five checkpoints and trained at 1.00; Gohma read 88 at it720 and
+trained at 0.97-1.00 (nothing else moved before it: its hits rose from 0.002 to 0.15-0.5 a visit only in its last 27
+iterations, and no per-room entropy is logged).  `python -m triforce.lab.watch --probe RUN@itN [RUN@itN ...]` (a
+queue job, `triforce job run --express`; the lead, Dec 11, over the Nov 26 rule for this probe only) plays the
+checkpoint in the project's act mode on every seed start state of the run's tasks (the yaml each trained on, as its
+manifest records it; the reads' `specialists/d3first/FAMILY.yaml` for the groups), seed 2000 every time, 1000
+episodes a run spread over its states (30 to 100 a state: Gohma 100, Wizzrobe 67, the overworld's 102 states 30),
+files the result with the run (the store's `outputs`, kind `watch-probe`; a run outside the store `<run>/probes/`;
+`--probes-dir DIR` a trial that leaves the store alone) and prints the
+checkpoint's line.  **PROBE-COLLAPSE**: a state whose upper Wilson bound (z 2.0) is under the best lower bound of the
+run's earlier probes.  Every `HEALTH:` line says when its checkpoint's probe is due, with the command, and the last
+earlier probe's verdict (its first flag).  The waiting agent runs it through the queue, one job a checkpoint (exit 0
+whatever it finds: a flag is the line's and the job's `health`, which `triforce job wait` says):
+
+```
+triforce job run --express --agent A --task T --subtask probe-it456 --desc "lab.watch probe of RUN it456" \
+    --timeout 15m -- .venv/bin/python -m triforce.lab.watch --probe RUN@it456
+```
+
+What it costs (measured Dec 11, load 35-70): Gohma's 100 episodes 9-87 s a checkpoint; the overworld's 3060
+(ten tasks, 102 states) 95-355 s.  At a checkpoint every 1/16 of a run that is 2-23 minutes of the express queue for
+a boss teacher and 25-95 for the overworld: every checkpoint by default; every second one halves it where the
+queue is short.
+
+Calibrated on the seed-2000 reads of 40 checkpoint sets (`../triforce-gen48/target/s1run/reads`, 100 a state, cut to
+the probe's counts): it flags overworld s2's `start` from it1596 and Gohma at it720 (and it585, 89, a dip read back
+at 100 by it630), the rooms teacher's trap rooms (cap 20) and wallmaster's 1x45 W collapses, and nothing in
+rooms/s2, gleeok, digdogger, dodongo, manhandla, ganon or wizzrobe s1 and s2.  Overworld s1, listed healthy, read
+97, 80, 54, 37, 83 on `start` over the same checkpoints: the probe flags its it1596 and it1710 (and it1482 at 100 a
+state), a dip its final recovered from.  z 1.8 adds patra's 9x16 W and 9x52 cave at it2394 of others/s1 (66 and 45
+of 100), noise or not; z 2.0 is kept.
+
+Played (Dec 11, `--probes-dir`, nothing filed): overworld s2 at it1254-1596, healthy to it1482 (30 of 30 on `start`),
+**flagged at it1596** (`start` 11 of 30, upper 0.55, against 0.88), no other of its 102 states; overworld s1 flagged at
+it1596 and it1710 (`start` 16 and 12 of 30); Gohma at every checkpoint, **flagged at it585 and it720** (89 and 88 of
+100, against 100), healthy at it630, it675 and the final it733 (93 of 100: upper 0.966 against the best lower bound
+0.962, a hair inside); rooms/s2 (it1001-1456, 42 a state) and gleeok (it3256-4440, 100 a state) nothing.
+
+### A teacher's exit check (TeacherCheck, Dec 12)
+
+The owner, Dec 12: "There should be exit criteria which says 'hey this teacher is acting weird, go look at it before
+calling the teacher done'."  `lab.health`, `lab.watch` and the fixed-hearts reads catch a teacher that fails,
+collapses or wins less.  Every problem found in 2.0.4.0's teachers won as often and played worse: zol's walk past
+3x7b's door, the Dungeon 9 Wizzrobe rooms' trap hits, Patra's stalled 9x16 fight, more hits in Dungeon 8 and 7x1b,
+6x78's bomb drops left on the floor.  `python -m triforce.lab.teacher_check` (`triforce/lab/teacher_check.py`; its
+docstring has the rules) plays the new teacher and the previous generation's on the same start states, seed and
+fixed hearts, in the team's act mode (`temperature:0.5+relax:16`), and flags each room entry where the new one plays
+outside the old one's range.  It is diagnostic only: nothing it finds changes play (AGENTS.md "The full model is
+offered valid plays").
+
+**Running it** (a queue job; `--plan` prints the start states and episodes without playing; one job a group, or one
+a set of families or rooms where the group is big, keeps each inside the express queue's 10 minutes):
+
+```
+triforce job run --express --agent A --task T --subtask exit-walkers --desc "Teacher exit check: walkers" \
+    --timeout 20m -- .venv/bin/python -m triforce.lab.teacher_check gen5-walkers/s1 \
+    --base-records gen4-walkers/s1 [--families zol,gibdo] [--rooms 3x7b,9x30]
+```
+
+- **NEW** is a store run (`FAMILY/RUN`, a sealed `RUN-itNNNNNN`, `RUN@itN`), a run dir or a `ckpt.pt`; its families
+  are its run's (`run.json`), each played on the seed start states of its task (`specialists/d3first/FAMILY.yaml`)
+  at each `--hearts` level (default `full,half`: `hp` fixed at 1.0 and 0.5 of max, no fitted-table draw, the
+  fixed-hearts reads' overlay), 100 episodes a state (`--episodes`) from seed 2000 (`--seed`), clips on, with
+  `--replays`.
+- **The base, two ways.**  `--base OLD --base-code ROOT` plays OLD on its own generation's checkout (a network of an
+  older observation schema doesn't load on newer code): each side's overlay extends its own checkout's task yaml with
+  the same `start_states` list in the same order, so every state draws the same seeds on both; a state the base's task
+  lacks is left out with a note.  `--base-records FILE|RUN` reads a stored record instead and plays NEW alone on its
+  states, seed, episodes and hearts.  Every check files NEW's record with its run in the store (kind
+  `teacher-check`; the base's too when it was played; `--no-file` for a trial): the next generation names that run
+  in `--base-records`, which merges the run's filed records (split jobs compose).
+- Output (`--out`, default `target/teacher-check/<new>[-<rooms>][-<families>]`): `card.md`, `check.json`,
+  `new.record.json`, `base.record.json`, `look/` (the flagged entries' worst visits), each side's overlays, batch
+  command and logs.  Replays not kept for a flag are deleted at the end (`--keep-replays` keeps them).
+  `--judge DIR` judges a folder's records again (no play).
+
+**What it measures**, per room entry (room and entry side, the start room's first visit of each episode) and hearts
+level: frames a visit (p50, p90, p99); hits and hearts lost a visit; dithering (MOVE reversals a visit: two decisions
+in a row moving opposite ways, W-E, N-S or diagonal, any length; WAIT's share of the decisions; decisions a visit);
+endings (wins, and each other ending's share: death, exit-wrong, no-damage, max-steps, stuck...); bombs (laid, 10th-kill
+tries, cheated, a visit; from the replay's RAM, frame by frame, the bombs whose blast hurt no monster and opened no
+wall, and those a Darknut parried: `ObjDir[bomb] | ObjDir[darknut]` vertical or horizontal,
+asm:Damage_HandleWeaponHit@CheckDarknut, DarknutBombs' rule; **spoiled bombs** and **swings in the fuse**, SpoiledBombs'
+judgement, `~/zelda/research/spoiled-bombs/report.md`: each BOMB decision's look-ahead is re-run as change.rs
+`predict` does it and each hit it predicted is judged on the real frames; a bomb is spoiled when a predicted hit was
+lost to the sword, the monster flashing on every blast frame it was in the box, killed first by the sword or a shot, or
+shoved out of reach by a sword or shot hit; a swing in the fuse is a SWORD or BEAMS decision between the bomb's
+placement and its blast; both a share of the bombs judged); and the drops of the room (bombs, hearts, rupees,
+fairies) taken against dropped.  The bombs are read from the RAM wherever a start state's visits laid any (the
+engine's `bomb_placed` can miss one), about 2 s a bombing replay.
+
+**The flags.**  A metric is flagged when the new teacher is worse by at least 2.5 standard errors of the difference
+**and** by a floor that matters:
+
+| metric | worse when | floor | why the floor |
+|---|---|---|---|
+| frames p50 | higher | +20% and +60 frames | the owner's 20%; a second, so a 100-frame room's 20 frames don't count |
+| frames p90 | higher | +50% and +120 frames | the long tail moves more by chance |
+| hits a visit | higher | +0.15 | one more hit in about seven visits |
+| hearts lost a visit | higher | +0.25 | |
+| reversals a visit | higher | twice the base's and +1.0 | "well above": a fight reverses by itself |
+| WAIT share | higher | +0.10 | |
+| an ending's share (each but the wins) | higher | +0.03 | |
+| wins | lower | -0.03 | |
+| bombs hurting nothing, parried, a visit | higher | +0.15 | |
+| 10th-kill tries, cheated bombs, a visit | higher | +0.10 | |
+| spoiled bombs (share of the bombs judged) | higher | +0.05, at least 20 bombs a side | SpoiledBombs' 3x59 moved 10% to 16% across three students |
+| bombs with a swing in the fuse (share) | higher | +0.10, at least 20 bombs a side | |
+| a drop kind taken (of dropped) | lower | -0.15, at least 10 drops a side | |
+
+The standard errors: Welch for means, pooled for an ending's share, the ratio estimator for WAIT's share and the drops
+taken, a bootstrap (400 resamples) for the frame quantiles.  A room entry needs 20 visits a side to be judged ("not
+judged" otherwise).  **Why 2.5 and not 2**: a teacher has hundreds of tests (a metric, a room entry and a hearts
+level each).  Calibrated on the gen48 seed-2000 fixed-hearts reads (`../triforce-gen48/target/s1run/reads`, 2.0.4.0's
+and 2.0.3.0's teachers, ten pairs, 242 room entries): split each read in two halves (episodes 0-49 against 50-99, the
+same network, so every flag is a false alarm) and 2.0 flags 12 of 484 room entries, 2.5 flags 4, 3.0 none; 2.0 and
+2.5 both find every room of the list below, 3.0 loses 8x3e.  The same split of the check's own records (every metric,
+the bombs' included, 100 a state halved) flags 4 of 532 room entries: about one false `LOOK` in 130 entries, so a
+teacher of 40 entries shows one about every third check.
+
+**Reading a card.**  The head says the verdict (`PASS`, or `LOOK` when any room is), both teachers with their code,
+the act mode, seed, episodes and hearts, and how many rooms and room entries are `LOOK`.  "Rooms" lists each room's
+verdict; "What to look at" one line a flagged entry: each flag with new against base, the kept replays
+(`look/<room><entry>-<family>-<hearts>/<metric>-<rank>-<seed>-<ending>.tfreplay`, the 3 worst visits for each flag)
+and the command to read them (`tf replay targets FILE --room L:0xRR --decisions --masks`; `play-zelda.py FILE` to
+watch).  Then each flagged entry's table (every metric, new, base, z, the flags), and the rules.  **A teacher is not
+done until each `LOOK` is explained and accepted, or fixed, on the record** (the run plan's `exit-<group>` item,
+docs/run-plan.md): a flag is a question ("is this worse play, or a change we wanted?"), not a verdict; a teacher
+trained with a new rule (a price, a mask) is expected to differ where the rule acts, and the line says where to look.
+
+**Proved on 2.0.4.0's teachers** (Dec 12, express jobs, each on its own code: 2.0.4.0's on r44-int, 2.0.3.0's on
+main; `target/teacher-check/` of the `teacher-check` worktree):
+
+| what was known | teacher (base) | the check |
+|---|---|---|
+| 3x7b: zol walks W 32 / E 32 past the N door | walkers s1 (gen3 s1) | **LOOK**: full p90 1,052 against 317 frames, reversals 9.84 against 0.00 a visit; half reversals 2.37 against 0.09 |
+| 9x30, 9x04 trap hits | wizzrobe s1 (gen3 c1, its stored record) | **LOOK** at both hearts: 9x30 hits 2.08 against 0.68, 9x04 1.61 against 0.37 a visit |
+| | wizzrobe c1 (gen3 c1) | **LOOK**: 9x30 1.39 against 0.68, 9x04 0.99 against 0.37 |
+| the trap arm fixed 9x04 | wiztraps t1 (gen3 c1's record) | 9x04's hits pass (0.58 against 0.37, 0.56 against 0.61); 9x04 LOOK on rupee drops left (0.10 against 0.75 taken); 9x30 still LOOK (hits 0.93 against 0.53 at half) |
+| 9x16's stalled fight | patra c1 (gen3 c1) | **LOOK**: half p90 13,169 against 1,412, wins 0.78 against 1.00, reversals 28 against 6; also 9x52 hits, 9x61 cave frames |
+| Dungeon 8: more hits at the same wins | darknut s1 (gen3 s2) | **LOOK**: 8x5e hits 2.79 against 1.67, 8x3f 0.70 against 0.12, 8x4e 0.58 against 0.26, 8x3e half 2.46 against 1.88 |
+| 7x1b and Dungeon 7: more hits | goriya s1-it002508 (gen3 scout s1) | **LOOK**: 7x1b hits 2.13 against 0.84, half p50 +37%; 7x18, 7x19, 7x1a, 7x29, 7x49 hits |
+| 6x78's bomb drops left | wizzrobe c1 (gen3 c1) | **LOOK**: bombs taken 0.12 against 0.82 (full), 0.20 against 0.90 (half); rupees and hearts too |
+| the Olive Garden's parried bombs | darknut s1 (gen3 s2) | parried passes (1.32 against 1.29 a visit): the base teacher parries as often (ReviewSlow: 22.7% against 25.5%); the Garden is **LOOK** on its time instead (p50 +22% / +33%, half p90 5,742 against 2,788): the slower sword fight ReviewSlow found |
+| 3x59's spoiled bombs, a swing in 94% of fuses | darknut s1 (gen3 s2) | passes: spoiled 0.26 against 0.23, swings 0.93 against 0.94; the base teacher already swings through its fuses (SpoiledBombs' 10% to 16% is 2.0.2.0's student against 2.0.4.0's) |
+| the Blue Lagoons' spoiled bombs (20-24%) | darknut s1 (gen3 s2) | not flagged on bombs: 8x5e spoiled 0.35 against 0.25 (z 1.8), 0.41 against 0.31 (z 2.0), swings 0.96 against 0.87 (z 3.2, under the 0.10 floor); both rooms LOOK on hits |
+| should pass | boss-dodongo s1, boss-gleeok s1 | **PASS** (Dodongo's 93% swings in the fuse against 18% are not judged: it spoils none) |
+| | rooms s2 (gen3 s1) | 1 room of 6 LOOK (3x4c half: reversals 4.87 against 2.08) |
+
+The checks also flag what nobody had listed, each a real difference by the null above (about one in 130 entries is
+noise): WAIT shares of 0.11-0.45 against 0.00-0.08 (5x66, 3x4a, 2x2e, 7x0c, 6x2d, 4x32, 1x44, 7x1b, 7x49, 5x05 cave,
+9x61 E), reversals (4x40, 4x32, 5x66, 3x5c, 5x64, 6x28, 9x04, 9x20), the Goriyas' hits in Dungeons 1, 2 and 7, vire's
+bombs that hurt nothing (4x12, 4x31) and 10th-kill tries (4x31, 6x39), drops left (6x68, 2x6e, 1x23, 8x4e), swings in
+the fuse where bombs get spoiled (4x21, 9x56).  Of the rooms each teacher plays, LOOK: walkers 19 of 60, wizzrobe c1 7
+of 13, darknut 8 of 12, goriya 9 of 16, patra 3 of
+3, rooms 1 of 6, the bosses 0.
+
+**What it costs** (the express queue's minutes, both sides played, 100 a state, full and half hearts; Dec 12 at a
+load of 25-50): dodongo 2, gleeok 1, patra 3, wizzrobe c1 5-7, rooms 8, darknut 8 (the bomb rooms' replays read twice),
+goriya 10, walkers 14 in three jobs of 3-8 (`--families`); a `--base-records` check of two rooms 1.  The bomb pass is
+about 2 s a bombing replay on 12 processes.  Records are about 1 MB a teacher.
+
+**Not covered**: a teacher's states harvested from whole games (only the task's seed start states are played, at
+fixed hearts); rooms after the start room (a one-room task's episode has one visit); the act mode's other draws
+(one seed); the spoiled bombs' look-ahead is the engine's `predict` re-run in Python (Bombs68's), not the critic's
+own.  A CUDA out-of-memory in an evaluation fails the job (`eval-batch` exits 1): queue it again.
 
 ### The recipe on record
 
@@ -689,6 +908,65 @@ saved-state segment of the route's table both ways (`<segment>` and `<segment>-a
 `python -m triforce.arrivals compare --dir FOLDER` (the batch's output folder: `runs/NAME`, with a store team the
 job's `chain/` folder of the store) prints the two side by side: the runs that finished, the difference with its
 standard error, and the hearts and bombs each start held.
+
+### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
+
+2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's
+other rooms, and a room's part after its fight trains last and least. The owner's plan of Dec 7 (docs/decisions.md)
+asked for both as task switches, each measured against its absence before it is a default. In the task's
+`curriculum:` block (`env::config::CurriculumConfig`; `env::curriculum` holds the rules):
+
+- **`stuck: {episodes: N, success: S}`**: the starts of a backward track's current stage since its point last moved
+  are judged in blocks of `N`; a block won at a share under `S` retires the track as stuck (`stuck: true` in the
+  run's `curriculum.json`), any other block starts the next. A retired track is never drawn again in the run (an
+  episode still in flight counts nothing), so its door trains from its seed states alone and the track's share of the
+  curriculum goes to the family's other tracks. The episode that retired it carries `stuck` in its terminal info
+  (`curriculum/stuck`, `room/<room>/<entry>/curriculum_stuck` in `metrics.jsonl`). A continuation without the rule
+  draws the track again. **Measured** (`scripts/experiments/r44_t4_stuck_measure.py`, the rule replayed on every gen2
+  and gen3 teacher's `metrics.jsonl`: 86 runs, 683 room curricula): `{episodes: 300, success: 0.05}` flags six, all
+  known stuck tracks: 7x0d in gen3-wallprobe A, C and D and 1x45 in E (300-iteration arms; never moved;
+  gen3-others/s1's 7x0d stopped after 264 such starts), 1x45 in gen3-wallmaster/s1 (flagged at it168; its point moved
+  by itself only at it702, and 7x0d turned right after) and pols-voice's 8x4c cave in gen3-others/s1b (flagged at
+  it128, moved at it448). 200 starts flag eight (gen3-others/s1's 7x0d and 8x4c too), 800 only the 1x45 and 8x4c ones.
+- **`phase_starts: SHARE`**: that share of the resets starts from one of the task's *phase tracks*: a one-point
+  track (`<door>~phase-<kind><k>/0000.state`, its `trajectory.json` with `phase`, the kind: `clear` or `flush`,
+  `env::curriculum::PHASE_KINDS`) whose state is a moment inside the room, drawn a kind alike, then a door of it
+  alike, then one of that door's tracks (7x0d's ~300 `flush` starts do not drown its one `clear`). It starts as a
+  track point inside the room does (its bag, kill counters and drop cycle kept, the hearts drawn, its door's route
+  step, the room's entry facts its `entry.state`'s, the path's first point, where it has one) and is never retired;
+  the next `fraction` of the draw is the backward tracks' (the task refuses `phase_starts` + `fraction` above 1, and
+  `phase_starts` without `enabled`). Phase tracks are loaded only while the share is above 0 (a task without it reads
+  the folder as before) and for every seed state of the task, those it declares `untracked` too (7x0d's way: no
+  backward track, starts at the clear); a share with none of them is an error. Logged apart from the curriculum
+  (`phase/episodes`, `phase/success_rate`, `room/<room>/<entry>/phase_episodes` and `phase_success_rate`; none of
+  the curriculum's linger or block counts), so the health check's curriculum flags read the backward tracks alone.
+  The lab links every phase track of the route into the family's shared link folder, whatever a task's share.
+  `scripts/phase_starts.py` writes the `clear` kind: the state at a room's clear (monsters seen, then all dead and no
+  death sparkle running), for the `clear: true` route steps with a block, stairs, a treasure the route takes or the
+  exit's shutter after it, from the walked door's explorer path (its track in the family's folder, an `untracked`
+  door's too, or `--explore N` as the walk explores, the step's kills asked); `r40_tracks.py audit` gives such a track
+  the verdict `phase` (in its seed's room) and `compose` adds it. On the store's snapshot `261205-gen11`, every
+  d3first family's task: 133 phase tracks for 38 of the 269 seed doors (17 families; after the clear a treasure 43,
+  the exit's shutter 37, block and stairs 31, treasure and shutter 19, block 3); 7x0d's clear is point 186 of its
+  explorer track (the five Wallmasters gone, the Bubbles alive; block and stairs, 25 decisions to the end).
+  Clears from real games are the same kind: `scripts/experiments/r44_6x39_clear_starts.py` (2.0.4.0, the 6x39 fix,
+  `~/zelda/research/6x39.md`) takes the machine at the clear of 2.0.3.0's own 6x39 visits (each replayed in the env
+  from its arrival, its RAM checked against the replay's at every decision), `d3first_6_39n_0~phase-game<seed>v<visit>`
+  (not `~phase-clear*`, which `phase_starts.py` clears from its `--out`), drawn by `experiments/r44/vire-6x39.yaml`.
+
+**A stage-1 arm turns one on** in its task's overlay (a yaml that `extends:` the family's d3first task, mappings
+merged key by key; given as `--families KEY=YAML`), e.g. `specialists/experiments/<arm>/wallmaster.yaml`:
+
+```yaml
+extends: ../../d3first/wallmaster.yaml
+curriculum:
+  stuck: {episodes: 300, success: 0.05}
+  phase_starts: 0.2
+```
+
+and the trajectories snapshot the run reads must hold the phase tracks (`phase_starts.py --out DIR`, then
+`r40_tracks.py audit` and `compose --add DIR` into a new snapshot); `--same-recipe-as` the arm without it then
+differs by the `curriculum` key alone.
 
 ## Memory: training a recurrent network
 
