@@ -4600,3 +4600,28 @@ the lead's plan: "YEs, that scope is fine, but keep a close eye on unintended co
 - **Unintended consequences** (the owner's warning): every piece gets an arm against its absence on the rooms it
   touches and the families beside them, judged on the full P11 read (every start, hearts, time), before it is a
   default.
+
+## 2026-12-13 — 2.0.5.0: the no-boomerang run, its scope (the owner, Dec 8-13; the lead)
+
+The next fresh generation after 2.0.4.0. The owner: "Don't pause for me on the next retrain, I think we've talked it
+through enough" (Dec 13). In it:
+
+- **The boomerang off**: BOOMERANG masked on every `d3first` task and never on B; Dungeon 1's pickup stays (the owner,
+  Dec 8: "a run where the only thing we do is remove the boomerang"; the item-screen trips, 1:30 of 2.0.3.0's
+  fastest clean win).
+- **The split swing** (the owner, Dec 8 and Dec 13; `docs/split-swing-design.md`): SWORD and BEAMS with a SPLIT form,
+  the turn on the frame after the first hit on the starting side or on the last frame that still hits the other side
+  (11); 0.85 a side as the lead's starting price, tuned on the teachers' reads; offered wherever it works, as the
+  emulator audit measured (ladders along the ladder away from its ends, cellars); `tf split-audit taken` on the
+  first teachers' replays.
+- **The heart price's scale for every task** (2.0.4's regressions: too cheap where survival looks safe, too steep in
+  Dungeon 9's middle), and `reward.heart_value` on the overworld families (the owner, Dec 10).
+- **The overworld's hit rooms**: every overworld step hit in 30% of visits or more by 2.0.4.0, ox17 and both dock warps,
+  taught better play (the owner, Dec 10).
+- **2.0.4's fixes carried** into the fresh tasks: 9x16's price, the 9x04 track, 6x78's `left_drop_penalty`, 6x38 in
+  `tenth_off`, ox27/28 with ow-peahat, goriya's `key_waste`.
+- **The process**: the health watch in every lab training, the teacher exit check after each teacher's read.
+
+Not in it (the next run, "bombs"): bomb proximity and the spoil, Bubbles in the danger output and a touch's price
+(0.15 × the room's half-heart price), Manhandla's one bomb, Dodongo, the drop cycle; the beams price (not pursued);
+the 100% wiring.
