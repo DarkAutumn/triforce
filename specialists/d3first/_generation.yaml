@@ -73,6 +73,8 @@ clips: {enabled: true, off_share: 0}
 # phase starts 0.2 beside the tracks' 0.5: 15%), rising toward 50% as its tracks complete. Every lab training names
 # the harvest, `--data harvested=261209-gen4h` (2.0.3.0's two official 1000-game sets: every seed door of every group
 # 288-300 arrivals); the store's current snapshot is older and has no harvest.json, so a launch without it is refused.
+# 2.0.5.0 (Data205, Dec 13): the harvest is 2.0.4.0's, `--data harvested=261213-gen5h` (its two official 1000-game
+# sets, harvested on r45-int's code so 0x27 and 0x28 file under ow-peahat; the 2.0.4 cleaning by `harvest_audit`).
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
@@ -87,7 +89,8 @@ harvested_fraction: 0.5
 # table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its own chain's
 # harvest (no manifest) sets `arrivals_from: null` in its overlay.
 # 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
-arrivals_from: 2.0.3.0
+# 2.0.5.0: 2.0.4.0's (the same two sets of 2.0.4.0's games; the table refit on r45-int's route, Data205).
+arrivals_from: 2.0.4.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider

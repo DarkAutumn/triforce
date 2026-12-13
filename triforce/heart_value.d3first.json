@@ -2018,7 +2018,7 @@
    "exit": "E",
    "visit": 1,
    "way": null,
-   "specialist": "ow-zora",
+   "specialist": "ow-peahat",
    "clips": {
     "max_hearts": 6,
     "visits": 8192,
@@ -7461,7 +7461,7 @@
    "exit": "W",
    "visit": 2,
    "way": null,
-   "specialist": "ow-zora",
+   "specialist": "ow-peahat",
    "clips": {
     "max_hearts": 14,
     "visits": 16164,
@@ -7506,7 +7506,7 @@
    "exit": "N",
    "visit": 1,
    "way": null,
-   "specialist": "ow-zora",
+   "specialist": "ow-peahat",
    "clips": {
     "max_hearts": 14,
     "visits": 16164,
