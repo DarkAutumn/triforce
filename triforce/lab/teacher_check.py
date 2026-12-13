@@ -26,8 +26,9 @@ only NEW, on the record's states, seed, episodes and hearts.  Every check files 
 **A record** holds one row a visit (the start room's first visit of each episode): frames, hits, hearts lost, the
 decisions decoded (MOVE reversals: two decisions in a row moving opposite ways, W-E, N-S or diagonal, any length;
 WAITs), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and left, and from the replay
-(the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``: asm:Damage_HandleWeaponCollision,
-``zelda-asm/c/bank1/weapon-damage-death.c``) the bombs that hurt nothing and those a Darknut parried.
+(the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
+asm:Damage_HandleWeaponHit@CheckDarknut, ``zelda-asm/c/bank1/weapon-damage-death.c``) the bombs that hurt nothing and
+those a Darknut parried.
 
 **The judge** (``RULES``; each metric of a room entry and hearts level, NEW against OLD, at least ``MIN_VISITS`` a
 side): a metric is flagged when it is worse by at least ``Z`` standard errors of the difference (two-sample: Welch for
@@ -334,8 +335,8 @@ def _live(ram: bytes) -> dict:
 def scan_bombs(path: str, level: int, room: int) -> dict:
     """Each bomb Link lays in ``level``/``room`` in an evaluation replay, by its blast: {'bombs', 'nothing' (hurt no
     monster and opened no wall), 'parried' (a Darknut parried it: ``ObjDir[bomb] | ObjDir[darknut]`` vertical or
-    horizontal, asm:Damage_HandleWeaponCollision; it flashes, its HP stays)}.  A blast's hit: a monster in reach,
-    not flashing the frame before, that dies, loses HP or starts flashing."""
+    horizontal, asm:Damage_HandleWeaponHit@CheckDarknut; it flashes, its HP stays)}.  A blast's hit: a monster in
+    reach, not flashing the frame before, that dies, loses HP or starts flashing."""
     from .. import _native  # pylint: disable=import-outside-toplevel
     player = _native.ReplayPlayer(Path(path).read_bytes())
     prev = None

@@ -558,7 +558,7 @@ in a row moving opposite ways, W-E, N-S or diagonal, any length; WAIT's share of
 endings (wins, and each other ending's share: death, exit-wrong, no-damage, max-steps, stuck...); bombs (laid, 10th-kill
 tries, cheated, a visit; from the replay's RAM, frame by frame, the bombs whose blast hurt no monster and opened no
 wall, and those a Darknut parried: `ObjDir[bomb] | ObjDir[darknut]` vertical or horizontal,
-asm:Damage_HandleWeaponCollision, DarknutBombs' rule; **spoiled bombs** and **swings in the fuse**, SpoiledBombs'
+asm:Damage_HandleWeaponHit@CheckDarknut, DarknutBombs' rule; **spoiled bombs** and **swings in the fuse**, SpoiledBombs'
 judgement, `~/zelda/research/spoiled-bombs/report.md`: each BOMB decision's look-ahead is re-run as change.rs
 `predict` does it and each hit it predicted is judged on the real frames; a bomb is spoiled when a predicted hit was
 lost to the sword, the monster flashing on every blast frame it was in the box, killed first by the sword or a shot, or
