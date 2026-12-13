@@ -25,7 +25,7 @@ use zelda::contact;
 use zelda::threat;
 use zelda::tiles::{Grid, NUM_TILE_CLASSES, build_grid};
 use zelda::watch::Watch;
-use zelda::{Action, Change};
+use zelda::{Action, Change, Form};
 
 /// 4: the CLIP kind in `history` (8 kinds) and `link` `clip_usable_{N,S,W,E}` (round 21). 5: RECORDER, FOOD and
 /// CANDLE in `history` (11 kinds, after CLIP) and `link` `recorder_usable`, `food_usable`, `candle_usable` (at its end;
@@ -1817,6 +1817,11 @@ impl ObservationBuilder {
             {
                 v[h::DURATION + i] = 1.0;
             }
+            // A swing's form (action schema 5) on the same third-head columns: SPLIT sets its index, PLAIN nothing,
+            // so every action of schema 4 encodes as it did.
+            if a.form != Form::Plain {
+                v[h::DURATION + a.form.index()] = 1.0;
+            }
             v[h::FRAMES] = (frames as f64 / HISTORY_FRAMES_SCALE).min(1.0) as f32;
         }
         if let Some(i) = interrupt {
@@ -2328,6 +2333,25 @@ mod tests {
         );
         assert_eq!(ENTITY_VOCAB, 164);
         assert_eq!(ROOM_VOCAB, 2560);
+    }
+
+    /// Action schema 5: a SPLIT swing sets its form's third-head column (`duration_1`) beside its kind; a PLAIN swing,
+    /// as every schema 4 action, sets none, so the two differ in that column alone.
+    #[test]
+    fn a_split_swing_sets_its_form_in_history() {
+        let builder = ObservationBuilder::new(false, false);
+        let history = |text: &str| builder.history(Some(&Action::parse(text).unwrap()), 13, None, false);
+        let third = |text: &str| {
+            let v = history(text);
+            (0..DURATIONS.len()).filter(|&i| v[h::DURATION + i] == 1.0).collect::<Vec<_>>()
+        };
+        assert_eq!(third("SWORD E SPLIT"), [1]);
+        assert_eq!(third("BEAMS W SPLIT"), [1]);
+        assert!(third("SWORD E").is_empty() && third("BEAMS W").is_empty());
+        let (split, plain) = (history("SWORD E SPLIT"), history("SWORD E"));
+        assert_eq!(split[h::KIND + ActionKind::Sword.index()], 1.0);
+        let differ: Vec<usize> = (0..HISTORY_SIZE).filter(|&i| split[i] != plain[i]).collect();
+        assert_eq!(differ, [h::DURATION + 1]);
     }
 
     #[test]

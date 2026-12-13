@@ -4625,3 +4625,27 @@ through enough" (Dec 13). In it:
 Not in it (the next run, "bombs"): bomb proximity and the spoil, Bubbles in the danger output and a touch's price
 (0.15 × the room's half-heart price), Manhandla's one bomb, Dodongo, the drop cycle; the beams price (not pursued);
 the 100% wiring.
+
+## 2026-12-13 — The split swing: action schema 5, replay version 8, off by default (the owner)
+
+The owner (Dec 8, Dec 13): melee one way, then turn so the blade sweeps the other side and the beam leaves the new way;
+"be sure that the turn always happens [...] and that it was offered in the right places." docs/split-swing-design.md
+holds the research, the design and the proof.
+
+- **What:** SWORD and BEAMS take a form on the third head, `SPLIT` (action schema 5; schema 4 networks load and act
+  unchanged with the switch off). A split's direction d is the side it ends on: pressed facing `opposite(d)`, turned to
+  d on the frame after the first side's hit (from 5), else on 11, only while Link's use state locks him
+  (`zelda::split`). Offered for a kind where its plain swing is and the turn can't move Link: not at a dungeon door's
+  bound, near the laid ladder's ends or beside water where the step-ladder would be laid, in the shortcut cave, held
+  or knocked back. On the ladder 2-13 pixels from its point and in cellars it is offered (the lead, Dec 13: the
+  ladder's 1-2 pixel step is harmless; 12,161 of 12,164 cellar pairs worked, the other 3 the plain swing hit). Priced
+  `SPLIT_SWING_SHARE` (0.85) of the plain swing's V per side hit, the second side outside the clamp; switch
+  `items: {split_swing}`, off by default. Replays version 8 (META `actions.forms`). A family with the switch on
+  refuses any network never trained with the split offered (`registry.check_split`, from the checkpoint's
+  `split_swing` stamp): the next run is a fresh generation, nothing converted.
+- **Why:** two-sided fights (the Magic Breakfast's Wizzrobes) want both sides hit in one swing; a proportional price
+  makes the split worth choosing only where both sides can be hit.
+- **Evidence:** the turn in every direction and case, emulator tests (`split_directions.rs`); every place class
+  measured (`split_places.rs`); a counterfactual audit of 147,976 (decision, direction) pairs from six complete 2.0.4.0
+  games (`tf split-audit`, docs/split-swing-design.md 5.4); the play-identity check: 32 complete games of team 2.0.4.0
+  with the switch off, every input, mask, target, reward, state and chosen action identical to the reference build's.

@@ -781,6 +781,11 @@ pub struct ItemsConfig {
     pub food: bool,
     #[serde(default, deserialize_with = "de_bool")]
     pub candle: bool,
+    /// SWORD's and BEAMS' split swing (action schema 5, docs/split-swing-design.md; `zelda::split`): offered where it
+    /// works when on ([`zelda::Session::set_split_swings`]). Off by default, and not written then: a family without
+    /// it masks as before the schema.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub split_swing: bool,
     /// Round 40 (Darknut40's switched-off proposal; the owner: "you always want to hit 2+ darknuts with one bomb"):
     /// a weapon BOMB of a `free` family is offered only facing where a bomb laid now would hurt this many monsters
     /// or more (`zelda::darknut_rules::bomb_catch`); 0 (the default): no such limit. [`ItemsConfig::bomb_catch_in`]
@@ -818,6 +823,7 @@ impl Default for ItemsConfig {
             recorder: false,
             food: false,
             candle: false,
+            split_swing: false,
             bomb_catch: 0,
             efficacy: true,
             tenth: true,
@@ -3317,6 +3323,21 @@ mod tests {
         assert_eq!(default, ItemsConfig::default());
         let on: ItemsConfig = serde_yaml_ng::from_str("{arrows: true, recorder: true, food: true, candle: true}").unwrap();
         assert_eq!(on.fixed_disabled_kinds(), vec![]);
+    }
+
+    /// The split swing's switch (action schema 5): off by default and then not written, so a family's YAML and JSON
+    /// round trip as before it; `split_swing: true` turns it on.
+    #[test]
+    fn the_split_swing_switch_parses_and_defaults_off() {
+        let default: ItemsConfig = serde_yaml_ng::from_str("{}").unwrap();
+        assert!(!default.split_swing && !ItemsConfig::default().split_swing);
+        let json = serde_json::to_value(&default).unwrap();
+        assert!(json.get("split_swing").is_none(), "{json}");
+        let on: ItemsConfig = serde_yaml_ng::from_str("{split_swing: true}").unwrap();
+        assert!(on.split_swing);
+        assert_eq!(on, ItemsConfig { split_swing: true, ..ItemsConfig::default() });
+        let back: ItemsConfig = serde_json::from_value(serde_json::to_value(&on).unwrap()).unwrap();
+        assert_eq!(back, on);
     }
 
     /// 2.0.4.0's efficacy mask (O4, `zelda::efficacy`): a `free` family with bombs to spare is offered BOMB only while

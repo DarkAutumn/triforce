@@ -454,6 +454,9 @@ mod _native {
             "ACTION_SCHEMA_VERSION",
             zelda::actions::ACTION_SCHEMA_VERSION,
         )?;
+        m.add("OLDEST_ACTION_SCHEMA", zelda::actions::OLDEST_ACTION_SCHEMA)?;
+        // SWORD's and BEAMS' third head is a form (schema 5): its names, "" the plain swing (zelda::actions::FORM_NAMES).
+        m.add("FORM_NAMES", pyo3::types::PyTuple::new(py, zelda::actions::FORM_NAMES)?)?;
         m.add("MASK_SIZE", zelda::MASK_SIZE)?;
         m.add("DEFAULT_ROUTE", zelda::game_map::DEFAULT_ROUTE)?;
         m.add("FRAME_SHAPE", (240usize, 256usize, 3usize))?;
@@ -570,11 +573,13 @@ mod _native {
             "WAIT_DURATIONS",
             pyo3::types::PyTuple::new(py, zelda::actions::WAIT_DURATIONS)?,
         )?;
-        // The kinds each head applies to (zelda::actions::{is_timed, is_directional, is_diagonal}).
+        // The kinds each head applies to (zelda::actions::{is_timed, is_directional, is_diagonal}); FORM_KINDS' third
+        // head is a form, FORM_NAMES (zelda::actions::has_forms).
         for (name, applies) in [
             ("TIMED_KINDS", zelda::actions::is_timed as fn(zelda::ActionKind) -> bool),
             ("DIRECTIONAL_KINDS", zelda::actions::is_directional),
             ("DIAGONAL_KINDS", zelda::actions::is_diagonal),
+            ("FORM_KINDS", zelda::actions::has_forms),
         ] {
             let kinds: Vec<&str> = zelda::ActionKind::ALL
                 .iter()

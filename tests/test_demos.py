@@ -65,12 +65,20 @@ def test_recorder_keeps_only_kept_episodes_and_round_trips(tmp_path):
     move = KINDS.index('MOVE')
     assert masks.shape == (8, MASK_SIZE)
     assert actions.tolist() == [[move, 0, 0], [move, 0, 0], [move, 0, 0], [move, 0, demos.ANY_DURATION]] * 2
-    # A file of another action schema (or of one before files named theirs) is refused: its triples mean other actions.
+    # A file of an action schema this code doesn't read (or of one before files named theirs) is refused: its triples
+    # mean other actions.  A schema 4 file of plain swings reads as it is; one whose swing's third index is past 0
+    # (schema 5's split) is refused.
     with np.load(tmp_path / 'd.npz') as data:
         arrays = {k: data[k] for k in data.files}
+    oldest = _native.OLDEST_ACTION_SCHEMA
     np.savez(tmp_path / 'old.npz', **{k: v for k, v in arrays.items() if k != 'action_schema'})
-    np.savez(tmp_path / 'other.npz', **{**arrays, 'action_schema': np.asarray(_native.ACTION_SCHEMA_VERSION - 1)})
-    for name in ('old.npz', 'other.npz'):
+    np.savez(tmp_path / 'other.npz', **{**arrays, 'action_schema': np.asarray(oldest - 1)})
+    np.savez(tmp_path / 'plain.npz', **{**arrays, 'action_schema': np.asarray(oldest)})
+    sword = arrays['actions'].copy()
+    sword[0] = [KINDS.index('SWORD'), 0, 1]
+    np.savez(tmp_path / 'split.npz', **{**arrays, 'actions': sword, 'action_schema': np.asarray(oldest)})
+    assert demos.load_demos([tmp_path / 'plain.npz'])[2].tolist() == actions[:4].tolist()
+    for name in ('old.npz', 'other.npz', 'split.npz'):
         with pytest.raises(ValueError, match='record them again'):
             demos.load_demos([tmp_path / name])
 

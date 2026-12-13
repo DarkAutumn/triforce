@@ -22,6 +22,9 @@ pub struct Names {
     wait_durations: Vec<u64>,
     directional: Vec<bool>,
     timed: Vec<bool>,
+    /// The names each kind's third head indexes where it picks a form (META `actions.forms`, replay version 8:
+    /// SWORD's and BEAMS' `""` and `SPLIT`); empty in an older replay, whose swings are all plain.
+    forms: Vec<Vec<String>>,
 }
 
 /// One legal joint action of a decision ([`Names::choices`]).
@@ -94,6 +97,10 @@ impl Names {
             wait_durations: numbers(actions.and_then(|a| a.get("wait_durations"))),
             directional: bools(actions.and_then(|a| a.get("directional"))),
             timed: bools(actions.and_then(|a| a.get("timed"))),
+            forms: actions
+                .and_then(|a| a.get("forms"))
+                .and_then(Value::as_array)
+                .map_or_else(Vec::new, |kinds| kinds.iter().map(|k| strings(Some(k))).collect()),
         }
     }
 
@@ -107,7 +114,13 @@ impl Names {
         self.timed.get(k).copied().unwrap_or(true)
     }
 
-    /// An action for people, with only the heads its kind has: `MOVE N 16`, `SWORD E`, `WAIT W 8`, `RECORDER`.
+    /// Kind `k`'s form names (META `actions.forms`; none in a replay that doesn't say, or for a kind without forms).
+    pub fn forms(&self, k: usize) -> &[String] {
+        self.forms.get(k).map_or(&[], Vec::as_slice)
+    }
+
+    /// An action for people, with only the heads its kind has: `MOVE N 16`, `SWORD E`, `SWORD E SPLIT`, `WAIT W 8`,
+    /// `RECORDER`.
     pub fn action_text(&self, kind: usize, direction: usize, duration: usize) -> String {
         let mut text = self.kind(kind);
         if self.directional(kind) {
@@ -115,6 +128,11 @@ impl Names {
         }
         if self.timed(kind) {
             text += &format!(" {}", self.duration(kind, duration).unwrap_or(duration as u64));
+        } else if !self.forms(kind).is_empty() {
+            let form = name(self.forms(kind), duration);
+            if !form.is_empty() {
+                text += &format!(" {form}");
+            }
         }
         text
     }
@@ -234,7 +252,8 @@ impl Names {
     }
 
     /// A MASKS record as a JSON object of names: `frame`, `kinds` ({kind: {directions, durations}}: a kind without
-    /// a direction or a duration head lists none), `blocked` ({kind: [reasons]}), `text` ([`Names::mask_text`]).
+    /// a direction or a duration head lists none; a kind with forms adds `forms`, the offered ones beside the plain
+    /// swing, `["SPLIT"]` or `[]`), `blocked` ({kind: [reasons]}), `text` ([`Names::mask_text`]).
     pub fn mask_json(&self, m: &Mask) -> Value {
         let mut kinds = Map::new();
         for k in (0..16).filter(|&k| m.allows(k)) {
@@ -246,7 +265,11 @@ impl Names {
                 .filter(|u| self.timed(k) && m.durations[k] & (1 << u) != 0)
                 .map(|u| self.duration(k, u).unwrap_or(u as u64))
                 .collect();
-            kinds.insert(self.kind(k), json!({"directions": directions, "durations": durations}));
+            let mut entry = json!({"directions": directions, "durations": durations});
+            if !self.timed(k) && !self.forms(k).is_empty() {
+                entry["forms"] = json!(self.offered_forms(k, m));
+            }
+            kinds.insert(self.kind(k), entry);
         }
         let mut blocked = Map::new();
         for &(kind, reason) in &m.blocked {
@@ -256,7 +279,20 @@ impl Names {
         json!({"frame": m.frame, "kinds": kinds, "blocked": blocked, "text": self.mask_text(m)})
     }
 
-    /// A MASKS record for people: `MOVE[N,S,W,E] WAIT SWORD[N] BOMB blocked: tenth`.
+    /// The forms of kind `k` other than the plain swing (`""`) that `m` offers: `["SPLIT"]` or none (none too for a
+    /// timed kind or one without forms).
+    fn offered_forms(&self, k: usize, m: &Mask) -> Vec<String> {
+        let forms = if self.timed(k) { &[] } else { self.forms(k) };
+        forms
+            .iter()
+            .enumerate()
+            .filter(|&(u, form)| !form.is_empty() && m.durations[k] & (1 << u) != 0)
+            .map(|(_, form)| form.clone())
+            .collect()
+    }
+
+    /// A MASKS record for people: `MOVE[N,S,W,E] WAIT SWORD[N]+SPLIT BOMB blocked: tenth` (`+SPLIT`: the kind's
+    /// split swing is offered too).
     pub fn mask_text(&self, m: &Mask) -> String {
         let mut parts: Vec<String> = Vec::new();
         for k in (0..16).filter(|&k| m.allows(k)) {
@@ -264,7 +300,11 @@ impl Names {
                 .filter(|d| self.directional(k) && m.directions[k] & (1 << d) != 0)
                 .map(|d| self.direction(d))
                 .collect();
-            parts.push(if dirs.is_empty() { self.kind(k) } else { format!("{}[{}]", self.kind(k), dirs.join(",")) });
+            let mut text = if dirs.is_empty() { self.kind(k) } else { format!("{}[{}]", self.kind(k), dirs.join(",")) };
+            for form in self.offered_forms(k, m) {
+                text += &format!("+{form}");
+            }
+            parts.push(text);
         }
         for &(kind, reason) in &m.blocked {
             let state = if m.allows(usize::from(kind)) { "kept" } else { "blocked" };

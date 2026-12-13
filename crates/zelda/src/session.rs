@@ -115,6 +115,9 @@ pub struct Session<N: Nes> {
     /// The run-time clips switch (round 22, default on): CLIP is offered only when the family has clips and this is
     /// on ([`Session::clips_effective`]). The env and the chain runner set it; nothing in the game state holds it.
     clips_allowed: bool,
+    /// The family offers SWORD's and BEAMS' split swing (`crate::split`; a specialist's `items: {split_swing}`, off by
+    /// default: with it off every mask is what it was before action schema 5).
+    split_swings: bool,
     /// Wraps (W/E) the objective says not to offer: their landing leaves the room only through an exit the
     /// objective doesn't count (`crate::objectives::wraps_into_wrong_exits`; the env sets it every step).
     vetoed_wraps: Vec<Direction>,
@@ -187,6 +190,7 @@ impl<N: Nes> Session<N> {
             disabled_kinds: Vec::new(),
             clips: false,
             clips_allowed: true,
+            split_swings: false,
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
             bomb_catch: 0,
@@ -308,6 +312,21 @@ impl<N: Nes> Session<N> {
     /// The family's switch ([`Session::set_clips`]).
     pub fn clips(&self) -> bool {
         self.clips
+    }
+
+    /// Offer the split swing where it works ([`crate::split::allow_splits`]); the env sets it from the family's
+    /// `items: {split_swing}`. The mask is recomputed when it changes.
+    pub fn set_split_swings(&mut self, on: bool) {
+        if self.split_swings == on {
+            return;
+        }
+        self.split_swings = on;
+        self.refresh_mask();
+    }
+
+    /// The family's split switch ([`Session::set_split_swings`]).
+    pub fn split_swings(&self) -> bool {
+        self.split_swings
     }
 
     /// The run-time clips switch (round 22): off masks CLIP whatever the family says, from the mask this call
@@ -934,6 +953,14 @@ impl<N: Nes> Session<N> {
                 }
             }
         }
+        // The split swing, last of the per-direction rules (it is offered for a kind, every direction it has).
+        if self.split_swings {
+            let mut clocks = state.fenced_clocks();
+            if self.walk_fence {
+                clocks.extend(crate::game::lying_clocks(&state.ram()[..0x800]));
+            }
+            crate::split::allow_splits(&mut mask, state, &clocks);
+        }
         // The dock masks wait out a shove: its MOVE is the shove's (`Executor::run_shove` plays any timed action
         // so), and their MOVE S or step-off sword would not be what runs (FableNoops, Nov 28).
         match self.warp {
@@ -966,7 +993,8 @@ impl<N: Nes> Session<N> {
 
 /// The action the opening walk-stab is offered as (GanonScout, Dec 8; `crate::objectives::ganon_opening`): SWORD W, the
 /// stab at the line's end, which the executor plays after walking the line (`crate::executor::Executor::ganon_opening`).
-const OPENING: Action = Action { kind: ActionKind::Sword, direction: Direction::W, duration: 0 };
+const OPENING: Action =
+    Action { kind: ActionKind::Sword, direction: Direction::W, duration: 0, form: crate::actions::Form::Plain };
 
 /// The mask of a dock warp (round 36, docs/routes/d3first.md "The wrong warps"), played by the engine once Link
 /// reaches it, while its whirlwind is still to be called (`crate::whirlwind::Plan::Play`); None elsewhere (the mask

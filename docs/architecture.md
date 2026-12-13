@@ -224,6 +224,17 @@ look-ahead or other critic term was added. The observation spells their mask bit
 `recorder_usable`, `food_usable`, `candle_usable`), as `bomb_usable` and `clip_usable_*` do: whether the room heard
 the recorder or a blue candle's fire was used, and the family's switch, are visible nowhere else.
 
+**The split swing** (action schema 5, docs/split-swing-design.md): `items: {split_swing: true}` (`ItemsConfig`,
+default false and not written then) has `SpecialistEnv` and chains turn on `Session::set_split_swings` for the acting
+family, so the mask offers `SWORD d SPLIT` and `BEAMS d SPLIT` where `zelda::split::allow_splits` finds the turn
+safe; off, every mask is bit for bit today's. The critic pays a split `critic::SPLIT_SWING_SHARE` (0.85) of the
+plain swing's V per side hit (V: `reward-beam-hit`'s 0.5 when that branch pays, else `reward-hit`'s 0.25; decayed
+once for the step): `reward-split-swing-hit` inside the clamp, `reward-split-swing-second` for the second side
+outside it; no side hit is the plain miss. A predicted beam hit counts for the side the beam left toward
+(`Change::split_sides_hit`), so its take-back removes that side. `reward-beam-timed`, `BeamStats::shots_lined` and
+`penalty-exposed-attack` read the beam's way (`beams::shot_direction`: the action's direction, the opposite when
+the turn never landed by frame 12). `history` sets `duration_1` beside `kind_SWORD`/`kind_BEAMS` for a split.
+
 BOMB follows the acting family's `items: {bombs: MODE}` (`env::config::BombUse`, the owner Nov 11; in `SpecialistEnv` and
 chains, recomputed every step): `never`; `tenth`, only for the 10th damage-free kill (`$50` HelpDropCount = 9: a
 bomb kill then arms a forced drop of 4 bombs, `asm:Damage_KillMonster`); `required`, in game.yaml `requires_bombs`
@@ -2075,8 +2086,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
   `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
   monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
-- `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted` and `reward-manhandla-hand` sit outside the
-  step's ±1 clamp.
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted`, `reward-manhandla-hand` and
+  `reward-split-swing-second` sit outside the step's ±1 clamp.
 
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
 hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill

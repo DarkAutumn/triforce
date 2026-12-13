@@ -325,7 +325,11 @@ fn a_recording_reads_back_every_stream() {
     let actions = old.get_mut("actions").and_then(|a| a.as_object_mut()).expect("META actions");
     actions.remove("wait_durations");
     actions["directional"][1] = serde_json::Value::Bool(false);
+    actions.remove("forms");
     assert_eq!(replay::Names::of(&old).action_text(1, 0, 1), "WAIT 8");
+    // The split swing (version 8): SWORD's third head names its form; a replay without `forms` swings plainly.
+    assert_eq!(names.action_text(2, 3, 1), "SWORD E SPLIT");
+    assert_eq!(replay::Names::of(&old).action_text(2, 3, 1), "SWORD E");
     let choices = names.choices(d);
     assert_eq!(choices.iter().map(|c| c.joint as u16).collect::<std::collections::BTreeSet<_>>(), legal.iter().copied().collect());
     assert!(choices.windows(2).all(|w| w[0].p >= w[1].p) && choices.iter().all(|c| c.danger.is_some()));
@@ -344,6 +348,12 @@ fn a_recording_reads_back_every_stream() {
     let kinds = &names.mask_json(&masks[0])["kinds"];
     assert_eq!(kinds["WAIT"]["durations"], json!([0, 4, 8, 16]));
     assert_eq!(kinds["MOVE"]["durations"], json!([4, 8, 16, 32]));
+    // A kind's split offered: its third-head row's SPLIT bit (zelda::ActionMask::allow_split).
+    let split = Mask { kinds: 1 << 2, directions: [0, 0, 0b1001, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                       durations: [0, 0, 0b11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ..Mask::default() };
+    assert_eq!(names.mask_text(&split), "SWORD[N,E]+SPLIT");
+    assert_eq!(names.mask_json(&split)["kinds"]["SWORD"]["forms"], json!(["SPLIT"]));
+    assert_eq!(names.mask_text(&Mask { durations: [0; 16], ..split.clone() }), "SWORD[N,E]");
 
     let states: Vec<_> = replay.states().collect();
     assert_eq!(

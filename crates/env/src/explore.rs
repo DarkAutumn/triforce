@@ -258,7 +258,12 @@ pub fn random_action<R: Rng + ?Sized>(
     } else {
         0
     };
-    Action::new(kind, direction, duration).expect("legal action")
+    let action = Action::new(kind, direction, duration).expect("legal action");
+    // The split where the mask offers it, half the time (no draw where it isn't: today's sequence unchanged).
+    if mask.allows_split(kind) && rng.random::<bool>() {
+        return action.with_form(zelda::Form::Split).expect("a kind with forms");
+    }
+    action
 }
 
 /// The specialist's config without RAM randomization: explore states as they are; the run-time clips switch on (no

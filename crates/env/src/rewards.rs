@@ -48,13 +48,19 @@ pub const REWARD_MANHANDLA_HAND: &str = "reward-manhandla-hand";
 pub const PENALTY_BOMB_WASTED: &str = "penalty-bomb-wasted";
 /// 2.0.4.0 (KeyWaste, `reward.key_waste`): a key spent on a locked door that is not the route's way out of the room.
 pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
+/// The split swing's pay (action schema 5, docs/split-swing-design.md 2.5; `crate::critic::SPLIT_SWING_SHARE`): its
+/// first side hit inside the step's clamp, the second side's beside it outside the clamp (a both-sides split must pay
+/// more than one side, where a plain step with a far kill already reaches the clamp).
+pub const REWARD_SPLIT_SWING_HIT: &str = "reward-split-swing-hit";
+pub const REWARD_SPLIT_SWING_SECOND: &str = "reward-split-swing-second";
 
 /// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
 /// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
 /// telescope); the look-ahead's take-back and the spoiled and wasted bombs' penalties (a take-back cut short by the
 /// clamp on a step with other penalties would not be exact); a wasted key's (its price whole whatever else the step
 /// pays); Manhandla's hands (four hands must pay more than one: the clamp paid one like four,
-/// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
+/// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d); a split swing's second side (taken back whole with the predicted
+/// shot hit that made it: [`price_predictions`]).
 pub fn is_unclamped(name: &str) -> bool {
     matches!(
         name,
@@ -66,13 +72,14 @@ pub fn is_unclamped(name: &str) -> bool {
             | PENALTY_BOMB_WASTED
             | PENALTY_KEY_WASTED
             | REWARD_MANHANDLA_HAND
+            | REWARD_SPLIT_SWING_SECOND
             | "reward-pbrs-movement"
             | "penalty-pbrs-movement"
     )
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 80] = [
+pub const REWARD_TERMS: [&str; 82] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -106,6 +113,8 @@ pub const REWARD_TERMS: [&str; 80] = [
     "reward-beam-kill",
     "reward-beam-timed",
     "reward-hit",
+    REWARD_SPLIT_SWING_HIT,
+    REWARD_SPLIT_SWING_SECOND,
     "reward-split-child",
     "reward-orbiter-hit",
     "reward-boomerang-stun",

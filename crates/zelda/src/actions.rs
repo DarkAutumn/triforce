@@ -1,4 +1,5 @@
-//! The v2 action schema and masking (`triforce/actions.py`): kind x direction x duration timed options.
+//! The v2 action schema and masking (`triforce/actions.py`): kind x direction x third head (a timed kind's duration,
+//! a swing's [`Form`]).
 
 use crate::enums::{ActionKind, Direction};
 use crate::game::GameView;
@@ -7,8 +8,13 @@ use std::fmt;
 /// 2: the CLIP kind (round 21, the grid-point skip macro). 3: RECORDER, FOOD and CANDLE (round 24; kinds 8-10, the
 /// existing indices kept, so a schema 2 checkpoint is widened by `triforce convert-model`, not retrained). 4: WAIT
 /// takes a direction (pressed one frame: Link turns to face it) and its lengths are 0, 4, 8 and 16 (2.0.2.0; a
-/// schema 3 network's WAIT heads mean something else, so it is refused, not converted).
-pub const ACTION_SCHEMA_VERSION: u32 = 4;
+/// schema 3 network's WAIT heads mean something else, so it is refused, not converted). 5: SWORD and BEAMS take a
+/// [`Form`] on the third head, `SPLIT` the split swing (docs/split-swing-design.md; no shape changes, and with the
+/// split masked, as it is unless a family's `items: {split_swing}` is on, a schema 4 network acts as before).
+pub const ACTION_SCHEMA_VERSION: u32 = 5;
+/// The oldest action schema a network may have and still act under this one, unconverted: schema 4's heads mean what
+/// they did, and its SWORD and BEAMS third-head rows (`SPLIT`) are masked while the split is off.
+pub const OLDEST_ACTION_SCHEMA: u32 = 4;
 
 pub const DIRECTIONS: [Direction; 8] = [
     Direction::N,
@@ -60,6 +66,39 @@ pub const fn is_diagonal(kind: ActionKind) -> bool {
     matches!(kind, ActionKind::Boomerang)
 }
 
+/// A swing's form (action schema 5): the third head's choice for the kinds that have forms ([`has_forms`]). `Split`
+/// is the split swing: pressed facing the opposite of the action's direction, turned to it mid-swing, so the blade
+/// sweeps both sides and the beam leaves the action's way (`crate::split`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Form {
+    #[default]
+    Plain,
+    Split,
+}
+
+/// The forms' third-head order and names ("" for the plain swing).
+pub const FORMS: [Form; 2] = [Form::Plain, Form::Split];
+pub const FORM_NAMES: [&str; 2] = ["", "SPLIT"];
+
+impl Form {
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn from_index(index: usize) -> Option<Form> {
+        FORMS.get(index).copied()
+    }
+
+    pub const fn name(self) -> &'static str {
+        FORM_NAMES[self as usize]
+    }
+}
+
+/// SWORD and BEAMS take a [`Form`] on the third head (schema 5).
+pub const fn has_forms(kind: ActionKind) -> bool {
+    matches!(kind, ActionKind::Sword | ActionKind::Beams)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionError(pub String);
 
@@ -77,6 +116,8 @@ pub struct Action {
     pub kind: ActionKind,
     pub direction: Direction,
     pub duration: u8,
+    /// The swing's form ([`has_forms`] kinds; `Plain` for every other).
+    pub form: Form,
 }
 
 impl Action {
@@ -111,7 +152,21 @@ impl Action {
             kind,
             direction,
             duration,
+            form: Form::Plain,
         })
+    }
+
+    /// This action in `form`: an error for a form other than `Plain` on a kind without forms.
+    pub fn with_form(self, form: Form) -> Result<Action, ActionError> {
+        if form != Form::Plain && !has_forms(self.kind) {
+            return Err(ActionError(format!("{} has no form {}", self.kind.name(), form.name())));
+        }
+        Ok(Action { form, ..self })
+    }
+
+    /// The split swing of `kind` (SWORD or BEAMS) ending facing `direction`.
+    pub fn split(kind: ActionKind, direction: Direction) -> Result<Action, ActionError> {
+        Action::new(kind, direction, 0)?.with_form(Form::Split)
     }
 
     /// A plain WAIT (no direction) as the WAIT toward Link's facing in `state` (what it plays); any other action as
@@ -124,7 +179,8 @@ impl Action {
         }
     }
 
-    /// From head outputs, ignoring heads that don't apply.  Errors for out-of-range indices and for
+    /// From head outputs, ignoring heads that don't apply (the third for a kind neither timed nor with forms; for
+    /// SWORD and BEAMS it is the [`Form`]: 1 is the split, 2 and up an error). Errors for out-of-range indices and for
     /// diagonal directions on kinds that can't use them.
     pub fn from_indices(
         kind: usize,
@@ -147,7 +203,12 @@ impl Action {
         } else {
             0
         };
-        Action::new(kind, d, u)
+        let action = Action::new(kind, d, u)?;
+        if has_forms(kind) {
+            let form = Form::from_index(duration).ok_or_else(|| ActionError(format!("no form {duration}")))?;
+            return action.with_form(form);
+        }
+        Ok(action)
     }
 
     /// (kind, direction, duration) head indices; non-applicable heads are 0. A plain WAIT has no direction index (it is
@@ -166,14 +227,16 @@ impl Action {
             },
             if is_timed(self.kind) {
                 duration_index(self.kind, self.duration).unwrap_or(0)
+            } else if has_forms(self.kind) {
+                self.form.index()
             } else {
                 0
             },
         ]
     }
 
-    /// Parses 'MOVE N 16', 'sword e', 'wait 8', 'wait w 0', 'boomerang nw' (timed kinds default to 16; a WAIT
-    /// without a direction is a plain WAIT, Link's facing).
+    /// Parses 'MOVE N 16', 'sword e', 'sword e split', 'wait 8', 'wait w 0', 'boomerang nw' (timed kinds default to 16;
+    /// a WAIT without a direction is a plain WAIT, Link's facing).
     pub fn parse(text: &str) -> Result<Action, ActionError> {
         let upper = text.to_uppercase();
         let mut parts = upper.split_whitespace().peekable();
@@ -200,13 +263,18 @@ impl Action {
                 None => 16,
             };
         }
+        let mut form = Form::Plain;
+        if has_forms(kind) && parts.peek() == Some(&Form::Split.name()) {
+            parts.next();
+            form = Form::Split;
+        }
         let rest: Vec<&str> = parts.collect();
         if !rest.is_empty() {
             return Err(ActionError(format!(
                 "Unexpected tokens in action '{text}': {rest:?}"
             )));
         }
-        Action::new(kind, direction, duration)
+        Action::new(kind, direction, duration)?.with_form(form)
     }
 }
 
@@ -219,11 +287,15 @@ impl fmt::Display for Action {
         if is_timed(self.kind) {
             write!(f, " {}", self.duration)?;
         }
+        if self.form != Form::Plain {
+            write!(f, " {}", self.form.name())?;
+        }
         Ok(())
     }
 }
 
-/// Legal actions: kind[K], direction[K][D], duration[K][U].
+/// Legal actions: kind[K], direction[K][D], third head[K][U] (a timed kind's durations; a swing's forms, the row all
+/// false where its split isn't offered: the head doesn't apply, the plain swing).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActionMask {
     pub kind: [bool; NUM_KINDS],
@@ -270,6 +342,19 @@ impl ActionMask {
         }
     }
 
+    /// Offers `kind`'s split swing ([`has_forms`]) beside its plain swing, in every direction the kind has.
+    pub fn allow_split(&mut self, kind: ActionKind) {
+        debug_assert!(has_forms(kind) && self.kind[kind.index()], "{} is offered and has forms", kind.name());
+        let k = kind.index();
+        self.duration[k][Form::Plain.index()] = true;
+        self.duration[k][Form::Split.index()] = true;
+    }
+
+    /// Whether `kind`'s split swing is offered ([`ActionMask::allow_split`]).
+    pub fn allows_split(&self, kind: ActionKind) -> bool {
+        has_forms(kind) && self.duration[kind.index()][Form::Split.index()]
+    }
+
     /// Whether the mask allows `action`; a plain WAIT (no direction, Link's facing) wherever WAIT is.
     pub fn is_allowed(&self, action: &Action) -> bool {
         let k = action.kind.index();
@@ -286,6 +371,9 @@ impl ActionMask {
         if is_timed(action.kind)
             && !duration_index(action.kind, action.duration).is_some_and(|i| self.duration[k][i])
         {
+            return false;
+        }
+        if has_forms(action.kind) && action.form != Form::Plain && !self.duration[k][action.form.index()] {
             return false;
         }
         true
@@ -556,7 +644,7 @@ pub fn shove_move(state: &GameView) -> Option<Action> {
         return None;
     }
     let (direction, pixels) = state.link_shove()?;
-    Some(Action { kind: ActionKind::Move, direction, duration: shove_duration(pixels) })
+    Some(Action { kind: ActionKind::Move, direction, duration: shove_duration(pixels), form: Form::Plain })
 }
 
 /// WAIT `d` is offered (schema 4): toward Link's facing always (a plain WAIT: nothing pressed); toward another way
@@ -724,10 +812,11 @@ mod tests {
             Action::from_indices(1, 2, 2).unwrap(),
             Action::parse("WAIT W 8").unwrap()
         );
-        assert_eq!(
-            Action::from_indices(2, 3, 3).unwrap(),
-            Action::parse("SWORD E").unwrap()
-        );
+        // SWORD's third head is its form (schema 5): 0 plain, 1 split, more an error.
+        assert_eq!(Action::from_indices(2, 3, 0).unwrap(), Action::parse("SWORD E").unwrap());
+        assert_eq!(Action::from_indices(2, 3, 1).unwrap(), Action::parse("SWORD E SPLIT").unwrap());
+        assert!(Action::from_indices(2, 3, 3).is_err());
+        assert_eq!(Action::from_indices(4, 3, 3).unwrap(), Action::parse("BOMB E").unwrap());
         assert_eq!(Action::from_indices(8, 3, 2).unwrap(), Action::parse("RECORDER").unwrap());
     }
 

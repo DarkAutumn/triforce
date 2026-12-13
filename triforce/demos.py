@@ -32,13 +32,15 @@ _DIRECTIONS = list(_native.DIRECTIONS)
 _DURATIONS = [int(d) for d in _native.DURATIONS]
 _WAIT_DURATIONS = [int(d) for d in _native.WAIT_DURATIONS]
 _KINDS = list(_native.ACTION_KINDS)
+_FORM_NAMES = list(_native.FORM_NAMES)
+_FORM_KINDS = [_KINDS.index(k) for k in _native.FORM_KINDS]
 
 
 def action_indices(text: str, facing: Optional[str] = None) -> tuple[int, int, int]:
-    """``'MOVE W 4'`` / ``'SWORD N'`` / ``'WAIT E 8'`` as (kind, direction, duration) indices; a part the kind
-    doesn't take is 0 (what the policy's masked heads score). A plain ``'WAIT 8'`` is the WAIT toward Link's
-    ``facing`` (``'N'``, ...; :func:`facing_of`): schema 4 trains WAIT's direction, which the text alone doesn't
-    know (ValueError without one)."""
+    """``'MOVE W 4'`` / ``'SWORD N'`` / ``'SWORD N SPLIT'`` / ``'WAIT E 8'`` as (kind, direction, duration) indices; a
+    part the kind doesn't take is 0 (what the policy's masked heads score; SWORD's and BEAMS' third index is the form,
+    0 the plain swing). A plain ``'WAIT 8'`` is the WAIT toward Link's ``facing`` (``'N'``, ...; :func:`facing_of`):
+    schema 4 trains WAIT's direction, which the text alone doesn't know (ValueError without one)."""
     kind, *rest = text.split()
     if kind == 'WAIT' and not any(part in _DIRECTIONS for part in rest):
         if facing is None:
@@ -49,6 +51,8 @@ def action_indices(text: str, facing: Optional[str] = None) -> tuple[int, int, i
     for part in rest:
         if part in _DIRECTIONS:
             direction = _DIRECTIONS.index(part)
+        elif part in _FORM_NAMES:
+            duration = _FORM_NAMES.index(part)
         else:
             duration = lengths.index(int(part))
     return _KINDS.index(kind), direction, duration
@@ -64,15 +68,17 @@ def facing_of(obs: dict) -> str:
 
 def legal(mask, indices: tuple[int, int, int]) -> bool:
     """Whether the action mask (``[kinds | kinds × directions | kinds × durations]``) allows the action: its kind,
-    and its direction and duration where the kind's row offers any."""
+    and its direction and duration where the kind's row offers any; a split swing (a form kind's third index past
+    0) only where its row offers it (an all-False row is the plain swing alone)."""
     mask = np.asarray(mask).astype(bool)
     kind, direction, duration = indices
     kinds, directions, durations = len(_KINDS), len(_DIRECTIONS), len(_DURATIONS)
     dir_row = mask[kinds + kind * directions:kinds + (kind + 1) * directions]
     dur_start = kinds + kinds * directions
     dur_row = mask[dur_start + kind * durations:dur_start + (kind + 1) * durations]
+    split = kind in _FORM_KINDS and duration > 0
     return bool(mask[kind]) and (not dir_row.any() or bool(dir_row[direction])) and \
-        (not dur_row.any() or bool(dur_row[duration]))
+        (not (dur_row.any() or split) or bool(dur_row[duration]))
 
 
 UNGROUPED = '(ungrouped)'  # the group of the files no task groups, when another task's files are grouped
@@ -174,16 +180,22 @@ def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int
 
 def load_demos(paths) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
     """Reads one or more demonstration files as ``PPO.demo_batch``: (obs, masks, actions) tensors.  A file recorded
-    on another action schema (or before files named theirs: schema 3 and older) is refused (ValueError): its index
-    triples mean other actions (schema 4 gave WAIT a direction and the lengths 0-16)."""
+    on an action schema this code doesn't read (or before files named theirs: schema 3 and older) is refused
+    (ValueError): its index triples mean other actions (schema 4 gave WAIT a direction and the lengths 0-16).  A
+    schema 4 file reads as it is when its SWORD and BEAMS rows are plain swings (third index 0 or
+    :data:`ANY_DURATION`): schema 5 only gave that head the split (index 1), which schema 4 never offered."""
     parts = []
     for path in paths:
         with np.load(path) as data:
             parts.append({k: data[k] for k in data.files})
         schema = int(parts[-1]['action_schema']) if 'action_schema' in parts[-1] else None
-        if schema != _native.ACTION_SCHEMA_VERSION:
-            raise ValueError(f"{path}: demonstrations of action schema {schema or '3 or older'}, this code's is "
-                             f"{_native.ACTION_SCHEMA_VERSION}: record them again")
+        if schema is None or not _native.OLDEST_ACTION_SCHEMA <= schema <= _native.ACTION_SCHEMA_VERSION:
+            raise ValueError(f"{path}: demonstrations of action schema {schema or '3 or older'}, this code reads "
+                             f"{_native.OLDEST_ACTION_SCHEMA} to {_native.ACTION_SCHEMA_VERSION}: record them again")
+        rows = parts[-1]['actions']
+        if schema < _native.ACTION_SCHEMA_VERSION and (np.isin(rows[:, 0], _FORM_KINDS) & (rows[:, 2] > 0)).any():
+            raise ValueError(f"{path}: action schema {schema} demonstrations with a swing's third index past 0, "
+                             "which schema 5 reads as a split: record them again")
     keys = sorted(k for k in parts[0] if k.startswith('obs/'))
     for part, path in zip(parts, paths):
         if sorted(k for k in part if k.startswith('obs/')) != keys:

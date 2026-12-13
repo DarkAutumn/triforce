@@ -1546,6 +1546,13 @@ impl PyGame {
         self.inner.lock().session.set_clips(enabled);
     }
 
+    /// Offer SWORD's and BEAMS' split swing where it works (`zelda::split`; a specialist's `items: {split_swing}`,
+    /// off by default). A `SWORD <dir> SPLIT` action plays the split whatever this says (the mask only offers it when
+    /// on).
+    fn set_split_swings(&self, on: bool) {
+        self.inner.lock().session.set_split_swings(on);
+    }
+
     /// The run-time clips switch (round 22; default on): off masks CLIP whatever `set_clips` says, on the mask this
     /// call recomputes.
     fn set_clips_allowed(&self, allowed: bool) {

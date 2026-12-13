@@ -22,7 +22,9 @@
 //! 7 (Dec 8): controller 2's buttons, the INPUTS2 section, written only when a pad-2 button was pressed (the Up+A
 //! trick: Up+A held on controller 2 in the item sub-screen goes to the continue/save/retry screen,
 //! asm:Submenu_UpdateActive), so a replay that pressed none is version 6's bytes but the version number; a replay
-//! without the section (every earlier version too) has nothing pressed on controller 2.
+//! without the section (every earlier version too) has nothing pressed on controller 2; 8 (action schema 5): META
+//! `actions.forms` names SWORD's and BEAMS' third head (`""`, `SPLIT`: the split swing), a replay without it plain
+//! swings only.
 //!
 //! # Loading a savestate
 //!

@@ -13,6 +13,7 @@ mod replay;
 mod rom;
 mod script;
 mod sound;
+mod split_audit;
 mod zcore;
 
 use anyhow::{Context, Result, ensure};
@@ -117,6 +118,12 @@ enum Cmd {
         spec: PathBuf,
         #[arg(short, long)]
         out: PathBuf,
+    },
+    /// Audit the split swing's mask and executor on recorded games (docs/split-swing-design.md 2.2-2.3): the
+    /// counterfactual at every decision, the merged report, or the splits a replay took. Replays play as a job.
+    SplitAudit {
+        #[command(subcommand)]
+        cmd: split_audit::AuditCmd,
     },
 }
 
@@ -289,6 +296,7 @@ fn heavy(cmd: &Cmd) -> bool {
         Cmd::Replay { cmd: ReplayCmd::Sound { .. } } => true,
         Cmd::Bench { movies, agent, recordings, .. } => !movies.is_empty() || *agent || recordings.is_some(),
         Cmd::AsmcRecord { .. } => true,
+        Cmd::SplitAudit { cmd } => cmd.heavy(),
         _ => false,
     }
 }
@@ -334,6 +342,7 @@ fn run(cli: Cli) -> Result<i32> {
         Cmd::Replay { cmd } => replay_cmd(cmd, &rom),
         Cmd::State { cmd: StateCmd::Info { files } } => state_info(&files),
         Cmd::AsmcRecord { spec, out } => asmc::record(&rom.bytes, &spec, &out),
+        Cmd::SplitAudit { cmd } => split_audit::run(cmd, &rom.bytes),
         Cmd::Bench { frames, mut movies, agent, recordings, windows, window_frames, cache, render } => {
             if agent {
                 movies.extend(corpus::Manifest::load()?.movie.into_iter()

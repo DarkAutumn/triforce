@@ -77,7 +77,7 @@ def test_the_whole_game_from_power_on_hands_over_on_the_first_screen(tmp_path):
     data = path.read_bytes()
     replay = _native.Replay(data)
     assert replay.source == {'kind': 'power-on', 'name': 'LINK', 'delay': 0}
-    assert replay.version == _native.REPLAY_VERSION == 7
+    assert replay.version == _native.REPLAY_VERSION == 8
     assert not replay.uses_pad2 and not replay.inputs2().any()          # nothing on controller 2: no INPUTS2
     assert events(data) == [(game.hand_over.frame, 'control')]
     assert _native.replay_verify(data)['frames'] == game.frames
@@ -108,7 +108,7 @@ def test_up_a_on_controller_2_in_the_item_screen_goes_to_the_continue_screen():
 
     data = game.replay()
     replay = _native.Replay(data)
-    assert replay.version == 7 and replay.uses_pad2
+    assert replay.version == 8 and replay.uses_pad2
     inputs2 = replay.inputs2()
     assert len(inputs2) == replay.frames == game.frames
     assert [k for k, b in enumerate(inputs2) if b] == list(range(start + 1, pressed))
