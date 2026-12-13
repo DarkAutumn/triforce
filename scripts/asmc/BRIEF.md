@@ -45,7 +45,8 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      updated takes `in_x == CurObjIndex` in its domain; its forced calls then set CurObjIndex to their X.
      A swept or forced call in which the game calls a banked routine's address with another bank mapped, or a
      call returns into the routine's banked code with another bank mapped (a swept byte opens a path its entry
-     bank never takes, a swept ReturnToBank4), is counted outside by itself; no domain row needed.
+     bank never takes, a swept ReturnToBank4), or one whose entry changes bank 1's code in RAM (a table read
+     past its end onto code), is counted outside by itself; no domain row needed.
    - A gap (an instruction no agreeing call ran, a branch taken one way only, a routine without calls) or a
      surviving mutant: make a call reach it (more --forced, --sweep, --cases), or accept it in accepted.tsv
      with a reason (dead code; a value the game never produces; an equivalent mutant), citing the label. Copy

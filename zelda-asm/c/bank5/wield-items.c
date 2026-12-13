@@ -42,8 +42,6 @@
 /* Potion. */
 #define PauseState_FillingHearts 2  /* paused by the game while the hearts refill */
 
-#define Dir_Vertical        (Dir_Down | Dir_Up)
-
 /* ------------------------------------------------------------------------------------------------
  * Sword_Wield  bank 5 $8E00                                                           asm:Sword_Wield
  * Starts a sword swing in object slot $0D when A is pressed.

@@ -28,7 +28,9 @@ here. Every original name and line can still be found (see "Finding things").
 
 The three documents in `docs/` start with a generated table of contents (`- L<line> <heading>`), so a section can
 be read by line range. Every bullet in them ends with a link to the label that proves it, for example
-[`Link_CheckScreenEdge`](asm/bank7/walker-collision-screen-edge.asm#L243); the links carry current line numbers.
+`Link_CheckScreenEdge` [[asm](asm/bank7/walker-collision-screen-edge.asm#L243) · [c](c/bank7/walker-collision-screen-edge.c#L185)]:
+the label, then its two views, the assembly and the C (a label with no C has only the first:
+[`Dodongo_BloatedWaitTimes`](asm/bank4/dodongo.asm#L96)); the links carry current line numbers.
 
 ## Layout
 
@@ -121,12 +123,15 @@ tools/romdata.py --rom <PRG0 rom>     # regenerate the data listings in docs/ an
 4. **Stay self-contained.** Nothing in this tree refers to another project, tool or emulator; a fact is stated
    with the label that proves it.
 5. **Documents.** Each bullet in `docs/enemies.md`, `items.md` and `mechanics.md` carries at least one link written
-   like the example under "Start here" (label name in backticks inside the brackets, then the file path and
-   `#L` line); write any line number, `gen` corrects path and line from the label name. A document that quotes
-   a routine heads the quote as [c/RAFT-SKIP.md](c/RAFT-SKIP.md) does: the label name in backticks, then in
-   double brackets an `asm` link to the label and a `c` link to the C definition, and the C in a ```` ```c ````
-   block right below. `gen` keeps both lines current (the C is the file beside the asm), and `check` compares
-   the block with the C function; a line holding `/* ...` stands for omitted lines.
+   like the examples under "Start here". Write a label link like the second one (label name in backticks
+   inside the brackets, then the asm file path and `#L` line, any line number); `gen` corrects path and line
+   from the label name and, when the C file beside the asm holds the label, writes it as
+   `` `Name` [[asm] · [c]] ``: the `asm` link to the label, the `c` link to the C function's definition
+   (for a cheap label `Parent@Name`, to the comment `asm:Parent@Name` that marks it in the C). `check` fails on a
+   label with C whose link lacks the `c` view and on a `c` link that does not point there. A document that
+   quotes a routine heads the quote the same way, as [c/RAFT-SKIP.md](c/RAFT-SKIP.md) does, with the C in a
+   ```` ```c ```` block right below; `check` compares the block with the C function, a line holding `/* ...`
+   standing for omitted lines. A quote of a routine with no C yet is headed `` `Name` [[asm]] ``.
 
 ## Building (not set up here)
 

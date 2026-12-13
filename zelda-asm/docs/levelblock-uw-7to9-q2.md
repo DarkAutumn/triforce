@@ -10,21 +10,21 @@ Columns:
   (the room is drawn on no level's map). Levels are internal level numbers ([`CurLevel`](../asm/Variables.inc#L12)). [`LevelInfo_SubmenuMapMask`](../asm/Variables.inc#L729), [`LevelInfo_CellarRoomIdArray`](../asm/Variables.inc#L726)
 - `N`, `S`, `W`, `E`: door type per side (A bits 7-5, A bits 4-2, B bits 7-5, B bits 4-2): `open`,
   `wall`, `false`/`false2` (walk-through wall), `bomb` (bombable wall), `key`/`key2` (key door),
-  `shutter`. [`Door_FindTypeByDirBit`](../asm/bank5/fill-walls.asm#L55), [`Door_Touch_JumpTable`](../asm/bank5/touch-door.asm#L62)
-- `po`, `pi`: outer and inner palette selectors (A bits 1-0, B bits 1-0). [`Room_FillPlayAreaAttrs`](../asm/bank5/mode7-scroll-init.asm#L393)
+  `shutter`. `Door_FindTypeByDirBit` [[asm](../asm/bank5/fill-walls.asm#L55) · [c](../c/bank5/fill-walls.c#L62)], [`Door_Touch_JumpTable`](../asm/bank5/touch-door.asm#L62)
+- `po`, `pi`: outer and inner palette selectors (A bits 1-0, B bits 1-0). `Room_FillPlayAreaAttrs` [[asm](../asm/bank5/mode7-scroll-init.asm#L393) · [c](../c/bank5/mode7-scroll-init.c#L289)]
 - `cnt`: monster count selected by C bits 7-6 from [`LevelInfo_FoeCounts`](../asm/Variables.inc#L716); `list`: monster list id (C bits 5-0, D bit 7).
-  The `monsters` text applies the rules of `objlists.md`. [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
-- `blk`: `B` = the room has a push block (D bit 6). [`Room_SetUpItemAndPushBlock`](../asm/bank5/create-room-objects.asm#L51)
-- `lay`: room layout id (D bits 5-0), see `room-layouts.md`; `$3E`/`$3F` = cellar. [`RoomLayout_LayOutUWFloor`](../asm/bank5/uw-floor-push-block.asm#L73)
-- `dk`: `D` = dark room (E bit 7). [`Room_IsDark_Bank5`](../asm/bank5/door-flags-dark-room.asm#L124)
-- `snd`: boss sound request heard in the room (E bits 6-5 through [`Sample_BossRoarRequests`](../asm/bank5/boss-sound-door-face.asm#L30)). [`Sample_SetBossRoarUW`](../asm/bank5/boss-sound-door-face.asm#L42)
-- `item`: room item (E bits 4-0; `$03` = none, shown as `-`). [`Room_SetUpItemAndPushBlock`](../asm/bank5/create-room-objects.asm#L51)
+  The `monsters` text applies the rules of `objlists.md`. `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
+- `blk`: `B` = the room has a push block (D bit 6). `Room_SetUpItemAndPushBlock` [[asm](../asm/bank5/create-room-objects.asm#L51) · [c](../c/bank5/create-room-objects.c#L51)]
+- `lay`: room layout id (D bits 5-0), see `room-layouts.md`; `$3E`/`$3F` = cellar. `RoomLayout_LayOutUWFloor` [[asm](../asm/bank5/uw-floor-push-block.asm#L73) · [c](../c/bank5/uw-floor-push-block.c#L63)]
+- `dk`: `D` = dark room (E bit 7). `Room_IsDark_Bank5` [[asm](../asm/bank5/door-flags-dark-room.asm#L124) · [c](../c/bank5/door-flags-dark-room.c#L72)]
+- `snd`: boss sound request heard in the room (E bits 6-5 through [`Sample_BossRoarRequests`](../asm/bank5/boss-sound-door-face.asm#L30)). `Sample_SetBossRoarUW` [[asm](../asm/bank5/boss-sound-door-face.asm#L42) · [c](../c/bank5/boss-sound-door-face.c#L31)]
+- `item`: room item (E bits 4-0; `$03` = none, shown as `-`). `Room_SetUpItemAndPushBlock` [[asm](../asm/bank5/create-room-objects.asm#L51) · [c](../c/bank5/create-room-objects.c#L51)]
 - `pos`: position index (F bits 5-4) and the item's X,Y from the owning level's [`LevelInfo_ShortcutOrItemPosArray`](../asm/Variables.inc#L718) (`?` when the room
-  has no `lvl`). [`Room_GetShortcutOrItemXYForRoomId`](../asm/bank1/bomb-candle-wield.asm#L280)
+  has no `lvl`). `Room_GetShortcutOrItemXYForRoomId` [[asm](../asm/bank1/bomb-candle-wield.asm#L280) · [c](../c/bank1/bomb-candle-wield.c#L204)]
 - `secret`: secret trigger (F bits 2-0). [`Secret_RunTrigger_JumpTable`](../asm/bank5/underworld-secrets.asm#L105)
 - `monsters; cellar`: the monsters made on entry (before the kill count is subtracted). For a cellar:
   the rooms its left and right exits lead to (bytes A and B) and where Link appears there (byte C);
-  its door columns are `-` and its monster list is not used. [`Warp_CheckSubroomExit`](../asm/bank5/cave-cellar-exits.asm#L43), [`Room_EnterCommon`](../asm/bank5/enter-room.asm#L143)
+  its door columns are `-` and its monster list is not used. `Warp_CheckSubroomExit` [[asm](../asm/bank5/cave-cellar-exits.asm#L43) · [c](../c/bank5/cave-cellar-exits.c#L40)], `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)]
 
 Levels of this block:
 

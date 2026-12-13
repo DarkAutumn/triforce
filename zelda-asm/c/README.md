@@ -44,7 +44,7 @@ void Goriya_Update(u8 goriya_index /*X*/)
 ```
 
 - The first line names the asm label, its bank and address and cites it as `asm:Name`
-  ([`Goriya_Update`](../asm/bank4/goriya.asm#L45)); the second is the summary of the routine's header in
+  (`Goriya_Update` [[asm](../asm/bank4/goriya.asm#L45) · [c](bank4/goriya.c#L38)]); the second is the summary of the routine's header in
   `asm/`. Comments inside follow the asm's comments.
 - Parameters are named for what they mean; the comment after each names the register or flag that carries it
   (`/*X*/`, `/*C*/`). A pointer parameter (`u8 *shot_index /*Y*/`) is a register the routine hands back; an
@@ -104,7 +104,7 @@ STA $0F                   ->   MovingDir = dir & Dir_Mask;
 **Pointers and 16-bit values.** A pair of bytes used as one value is read and written with `W16(lo)` and
 `SetW16(lo, value)` (low byte first); `($00),Y` reads `MEM` at the pointer plus the offset; an ADC/SBC pair
 on a low and a high byte is one 16-bit operation (`bank6/transfer-buf-dispatch.c`,
-[`Math_AddToInt16At0`](../asm/bank1/map-marker-curtain.asm#L189)):
+`Math_AddToInt16At0` [[asm](../asm/bank1/map-marker-curtain.asm#L189) · [c](bank1/map-marker-curtain.c#L21)]):
 
 ```
 LDA ($00), Y              ->   MEM[(u16)(W16(TransferPtr) + offset)]
@@ -114,7 +114,7 @@ SEC / TYA / ADC $00 / STA $00 / LDA #$00 / ADC $01 / STA $01    ->   SetW16(Tran
 
 **Table jumps.** `JSR Util_TableJump` followed by `.ADDR` entries is a `switch` on A through `TableJump`,
 cases named after the table's labels and the constants of the index
-([`Mode_Update`](../asm/bank7/update-mode-dispatch.asm#L62), `bank7/update-mode-dispatch.c`).
+(`Mode_Update` [[asm](../asm/bank7/update-mode-dispatch.asm#L62) · [c](bank7/update-mode-dispatch.c#L33)], `bank7/update-mode-dispatch.c`).
 Util_TableJump pops its caller's return address to find the table, so the entry's RTS returns from the
 caller too: every case is the last thing the function does. `TableJump(index, Table)` (zelda.h) makes its
 scratch writes where the asm makes them, [00:01] = the popped address and [02:03] = the target, so a caller
@@ -126,7 +126,7 @@ LDA GameMode / JSR Util_TableJump / .ADDR Mode0Demo_Update ...   ->   switch (Ta
 
 **Flags.** A routine that answers in the carry returns `bool`; one that answers in Z or N says so
 (`returns !Z`). A register result beside it is an out-parameter
-([`Shooter_ShootIfWanted`](../asm/bank4/shoot-helpers-candle.asm#L56)). A flag a routine reads from its
+(`Shooter_ShootIfWanted` [[asm](../asm/bank4/shoot-helpers-candle.asm#L56) · [c](bank4/shoot-helpers-candle.c#L30)]). A flag a routine reads from its
 caller is a parameter (`Math_Abs(value /*A*/, negative /*N*/)`: its BPL tests the caller's N). A carry kept on
 the stack (PHP / PLP) and fed into a later ADC is a named `bool` (`bank1/qspeed-direction-math.c`). A carry
 added into a coordinate is named first.
@@ -158,7 +158,7 @@ skips one instruction) would become a parameter or a separate entry function. Th
 
 **Hardware.** PPU, APU and controller registers are not RAM: `hw_write(Reg, value)` and `hw_read(Reg)`,
 one call per bus access, in program order, with a comment on timing where it matters
-([`Input_ReadControllers`](../asm/bank7/ppu-tablejump-input.asm#L200), `bank7/ppu-tablejump-input.c`).
+(`Input_ReadControllers` [[asm](../asm/bank7/ppu-tablejump-input.asm#L200) · [c](bank7/ppu-tablejump-input.c#L137)], `bank7/ppu-tablejump-input.c`).
 
 ```
 LDA #$01 / STA Ctrl1      ->   hw_write(Ctrl1, Strobe_On);    /* both controllers latch their buttons */

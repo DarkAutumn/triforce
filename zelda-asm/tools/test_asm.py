@@ -153,3 +153,47 @@ def test_rename_rewrites_c_and_addresses(tree):
     assert ("\n%s\t" % old) not in rows and rows.count("\t%s\n" % new) == cheap_rows
     code, out = run(tree, "check")
     assert code == 0, out
+
+
+def test_c_locations_map_labels_to_their_c():
+    tool = load_tool(ROOT)
+    cloc = tool.c_locations(str(ROOT))
+
+    def view(name, asm):
+        return tool.c_view(str(ROOT), cloc, str(ROOT / "asm" / asm), name)
+
+    def line(path, no):
+        return Path(path).read_text().split("\n")[no - 1]
+
+    path, no = view("Zora_TrySpawn", "bank4/zora-ow-inits.asm")         # a routine: its definition
+    assert Path(path) == ROOT / "c" / "bank4" / "zora-ow-inits.c"
+    assert line(path, no).startswith("void Zora_TrySpawn(")
+    path, no = view("Dock_Update@Draw", "bank4/dock-raft.asm")           # a cheap label the C marks
+    assert Path(path) == ROOT / "c" / "bank4" / "dock-raft.c"
+    assert "asm:Dock_Update@Draw" in line(path, no)
+    assert view("Zora_Update@DestroyIfDived", "bank4/zora-ow-inits.asm") is None    # not marked in the C
+    assert view("Dodongo_BloatedWaitTimes", "bank4/dodongo.asm") is None          # a table
+    assert view("Zora_TrySpawn", "bank4/dodongo.asm") is None                       # only the C beside its asm
+
+
+def test_document_links_carry_the_c_view(tree):
+    doc = tree / "docs" / "enemies.md"
+    text = doc.read_text()
+    m = re.search(r"`Zora_TrySpawn` \[\[asm\]\((\S+?#L\d+)\) · \[c\]\((\S+?)#L(\d+)\)\]", text)
+    assert m, "no two-view link to Zora_TrySpawn"
+    no = text[:m.start()].count("\n") + 1
+    wrong = text[m.start():m.start(3)] + str(int(m.group(3)) + 1) + text[m.end(3):m.end()]
+    doc.write_text(text.replace(m.group(0), wrong, 1))
+    code, out = run(tree, "check")
+    assert code == 1
+    assert "docs/enemies.md:%d: c link of Zora_TrySpawn points to c/bank4/zora-ow-inits.c:%d" % (
+        no, int(m.group(3)) + 1) in out, out
+    doc.write_text(text.replace(m.group(0), "[`Zora_TrySpawn`](%s)" % m.group(1), 1))    # asm only
+    code, out = run(tree, "check")
+    assert code == 1
+    assert "docs/enemies.md:%d: link to Zora_TrySpawn lacks its c view" % no in out, out
+    code, out = run(tree, "gen")
+    assert code == 0, out
+    assert doc.read_text() == text
+    code, out = run(tree, "gen")
+    assert "gen: 0 file(s) written" in out, out

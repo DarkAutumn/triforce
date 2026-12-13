@@ -23,8 +23,6 @@
 #define KeepNone        Buttons_None /* the outer band's mask */
 #define NotReached      0xFF        /* ButtonsMask when the bound was not reached */
 
-#define Dir_Horizontal  (Dir_Right | Dir_Left)
-#define Dir_Vertical    (Dir_Down | Dir_Up)
 #define Dir_Backward    (Dir_Left | Dir_Up)
 
 /* ------------------------------------------------------------------------------------------------

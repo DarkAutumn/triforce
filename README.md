@@ -287,6 +287,29 @@ is attached, so the commands under "Commands" work as typed at a shell. The queu
 job list` read it. Exempt: `play-zelda.py`, `emu-zelda.py`, `zelda-map.py`, `training-gui.py` and what finishes in seconds. The
 rest (names, descriptions, ending a job, an old tree's commands): AGENTS.md "The job queue".
 
+Each retrain's run plan (`docs/run-plan.md`): its phases in order, the work items in each, who owns them, what each
+waits for and the queue jobs doing them, in `~/.local/state/triforce/plan.db` beside the queue. Written only with
+main's CLI (`~/git/triforce/.venv/bin/triforce plan ...`), always with `--agent NAME`; items typed as `57` or a key:
+
+```
+triforce plan new VERSION --agent A                      # the template's eleven phases (--template none: empty)
+triforce plan show [--all] | ready | who | mine --agent A  # where the retrain stands; what can start; who does what
+triforce plan blockers ITEM | --phase P                  # what blocks it, as a tree, and what can move now
+triforce plan path ITEM | --phase P                      # the long pole, its time, its head and the last leg
+triforce plan item ITEM | history [--since 24h]          # one item in full; the history
+triforce plan add PHASE "title" --agent A [--after ITEM...] [--estimate 3h] [--manual]
+triforce plan start|stop|done|cancel|reopen-item|block|unblock|depend|note|link|ack ITEM ... --agent A
+triforce plan phase add|edit|move|gate|remove KEY ... --agent A
+triforce plan export [--check]                           # into the version's retrospective document (in git)
+triforce plan backup                                     # a full copy to /backup/triforce/plan/
+triforce job run|golden ... --item ITEM                  # the job linked to the item when it joins the queue
+```
+
+An item linked to jobs checks itself off when they complete (exit 0), unless `--manual`; a failed job shows it
+blocked until answered (`ack`, or a relaunch with `--answers N`). Exit 2 is a refusal saying what to run instead,
+exit 3 the caller's own identical change already made, exit 4 a `plan.db` this code can't use. The training GUI's
+Run plan tab draws it. The rest: AGENTS.md "The run plan".
+
 `zelda-map.py` lays each level's rooms (Overworld, Dungeon 1–9) out as one zoomable map, pictured by the video's
 renders (`video/DESIGN.md`, `trivideo`: the rooms drawn from the ROM, dark rooms lit, every room's monsters where the
 game places them; `triforce job build` builds the module, else the tiles are dark),

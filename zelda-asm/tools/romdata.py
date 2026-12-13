@@ -168,6 +168,7 @@ class Source:
         for b in ET.parse(os.path.join(root, asm.SRC_DIR, "bins.xml")).getroot():
             self.bins[b.get("FileName")] = (int(b.get("Offset")), int(b.get("Length")))
         self._gpos = {}
+        self.cloc = asm.c_locations(root)
 
     # -- names and links
     def cur(self, up):
@@ -183,8 +184,10 @@ class Source:
             raise DataError(str(e))
 
     def link(self, name, file, line):
-        rel = os.path.relpath(os.path.join(self.prog.src, file), self.outdir).replace(os.sep, "/")
-        return "[`%s`](%s#L%d)" % (name, rel, line)
+        rel = lambda p: os.path.relpath(p, self.outdir).replace(os.sep, "/")
+        path = os.path.join(self.prog.src, file)
+        c = asm.c_view(self.root, self.cloc, path, name)
+        return asm.doc_link(name, "%s#L%d" % (rel(path), line), None if c is None else "%s#L%d" % (rel(c[0]), c[1]))
 
     def ref(self, up):
         """Markdown reference link to the label or symbol with this upstream name."""

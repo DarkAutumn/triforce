@@ -19,8 +19,6 @@
 #define WeaponSlotA           0x10
 #define WeaponSlotB           0x11
 
-#define Dir_Vertical          (Dir_Down | Dir_Up)
-
 /* Scratch bytes. */
 #define SecretTile      Tmp[0x00]   /* Rock_Update: the tile to reveal */
 #define WeaponSlot      Tmp[0x00]   /* RockWall_Update, Tree_Update: the bomb's or fire's slot */

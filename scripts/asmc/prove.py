@@ -318,6 +318,9 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     tg.append("static const char *const names[] = {" + ", ".join(f'"{n}"' for n in targets) + "};")
     tg.append("const char *target_name(int t) { return names[t]; }")
     tg.append("void run_target(int t, const u8 in[4], Outcome *o) { run[t](in, o); }\n")
+    ranges, rom = ram_code(labels)
+    tg.append(f"const u16 ram_code[][2] = {{{', '.join(f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in ranges)}}};")
+    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};\n")
     (out / "targets.c").write_text("\n".join(tg))
     dom = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
            "#define in_y in[2]", "int in_domain(int t, const u8 in[4])", "{", "    (void)in;", "    switch (t) {"]
@@ -331,6 +334,30 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     write_wraps(out, labels, translated, domains)
 
 
+def ram_code(labels):
+    """([(first, last)] of the bytes of bank 1's code in RAM, $6C90-$7EFF, that protos.py's analysis decodes as
+    instructions; the PRG offset minus the address of a byte there). The game runs those bytes, the C never
+    reads them: a sweep that changes one changes the game's code (Arrow_Draw read a frame table $FF past its
+    start, onto Anim_WriteMirroredSpritePair's STA $03 operand)."""
+    prog, _ = analysis()
+    code = set()
+    for r in prog.routines.values():
+        if r.space == "R":
+            for k, n in r.nodes.items():
+                if len(k) == 2 and k[0] == "R" and n.kind != "opaque":
+                    code.update(range(k[1], k[1] + oplen(prog.rom.byte("R", k[1]))))
+    ranges = []
+    for a in sorted(code):
+        if ranges and ranges[-1][1] + 1 == a:
+            ranges[-1][1] = a
+        else:
+            ranges.append([a, a])
+    rom = {r[3] - r[2] for r in labels.rows if r[1] == 1 and r[2] < 0x8000}
+    if len(rom) != 1:
+        sys.exit(f"bank 1's RAM code is not one copy of its ROM: offsets {sorted(rom)}")
+    return ranges, rom.pop()
+
+
 def write_wraps(out, labels, translated, domains=()):
     """OUT/wraps.c and OUT/wraps.txt: around a call of a translated routine, what its caller's C cannot show.
     - Banks, as the asm's switches (which the C leaves out) have them. A routine of a switchable bank runs with its
@@ -341,9 +368,11 @@ def write_wraps(out, labels, translated, domains=()):
       reaching the routine with another bank mapped (no switch before it) runs that bank's bytes: outside for a
       swept or forced case (Damage_HandleWeaponHit's swept ObjType calling Gohma_HandleWeaponCollision), a
       failure for a played one.
-    - Its domain (its accepted.tsv rows) at its entry (callee_domain, harness.h): a swept or forced case that
-      enters it outside is outside the caller's domain too (Mode5Play_Update's swept Vire ObjState $80); a played
-      one fails. Checked when every register the rows name is an input the prototype hands it.
+    - Its domain (its accepted.tsv rows) at its entry, its bank in MEM as the game has it there (callee_domain,
+      harness.h): a swept or forced case that enters it outside is outside the caller's domain too
+      (Mode5Play_Update's swept Vire ObjState $80); a played one fails. Checked when every register the rows name
+      is an input the prototype hands it. Transfer_SendCurBuf's rows read Transfer_BufAddrs in bank 6, which its
+      caller Nmi_Isr (fixed bank) selects just before the call.
     The linker's --wrap sends every call from another file through the wrapper; a call inside one file is not
     wrapped (one bank, the exit bank the file's own, and no domain check)."""
     protos = {p[2]: p for p in (PROTO.match(line) for line in (CDIR / "zelda.h").read_text().split("\n")) if p}
@@ -383,7 +412,7 @@ def write_wraps(out, labels, translated, domains=()):
         else:
             enter, after = "", f"bank_leave({leave});" if leave is not None else ""
         body = (f"    {rtype} r = {call};\n    {after}\n    return r;" if rtype != "void" else f"    {call};\n    {after}")
-        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{check}{enter}{body}\n}}\n")
+        wraps.append(f"{rtype} __real_{name}({ps});\n{rtype} __wrap_{name}({ps})\n{{\n{enter}{check}{body}\n}}\n")
         names.append(name)
     (out / "wraps.c").write_text("\n".join(wraps))
     (out / "wraps.txt").write_text("".join(f"{n}\n" for n in names))
