@@ -155,6 +155,7 @@ fn exit_spans_bound_targets_and_correct_exits() {
         bag_drops: false,
         own_bombs: 0,
         bombs_ahead: 0,
+        route_exit: None,
         labels: Vec::new(),
     };
     assert!(

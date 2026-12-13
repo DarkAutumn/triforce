@@ -318,6 +318,11 @@ pub struct Objective {
     /// walls and bomb fights from there on): a bomb Link holds no more of than this is one the route will miss (the
     /// critic's wasted bomb, `env::critic`). 0 off a route.
     pub bombs_ahead: i32,
+    /// The room edge (N/S/E/W) the route step Link plays here leaves through ([`GameCompletion::route_edge_exit`]),
+    /// whatever the objective aims at now (a FIGHT's or a TREASURE's `next_rooms` are empty): a key spent on that
+    /// door is the route's (the env critic's `penalty-key-wasted` never charges it). None off the route and on a step
+    /// leaving through a cave, stairs or a triforce. No observation reads it.
+    pub route_exit: Option<Direction>,
     /// What each target is (round 40, a replay's TARGETS): every tile or direction of `targets` and the route's
     /// `pbrs_targets` with its [`Role`], an entity's tiles each under the same role. No observation or reward reads it.
     pub labels: Vec<Aim>,
@@ -1696,6 +1701,7 @@ impl GameCompletion {
             bag_drops: self.bomb_rules.fills_the_bag() || self.bomb_rules.carrier_targets,
             own_bombs: self.own_bombs(state),
             bombs_ahead: i32::from(self.bombs_ahead()),
+            route_exit: self.route_edge_exit(None, state),
             labels,
         }
     }
@@ -1714,6 +1720,7 @@ impl GameCompletion {
             bag_drops: false,
             own_bombs: self.own_bombs(state),
             bombs_ahead: i32::from(self.bombs_ahead()),
+            route_exit: None,
             labels: Vec::new(),
         }
     }
@@ -3273,6 +3280,7 @@ mod tests {
             bag_drops: false,
             own_bombs: 0,
             bombs_ahead: 0,
+            route_exit: None,
             labels: Vec::new(),
         };
         for (row, correct) in [(3, true), (4, true), (15, false), (16, false)] {

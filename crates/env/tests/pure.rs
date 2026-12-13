@@ -252,6 +252,7 @@ fn critique(critic: &mut GameplayCritic, change: &Change, map: &GameMap) -> Step
         bag_drops: false,
         own_bombs: 0,
         bombs_ahead: 0,
+        route_exit: None,
         labels: Vec::new(),
     };
     let c = Critique {
@@ -587,6 +588,7 @@ fn measured_ending_credits_threshold_action_before_check() {
         bag_drops: false,
         own_bombs: 0,
         bombs_ahead: 0,
+        route_exit: None,
         labels: Vec::new(),
     };
     // Python's pbrs_wavefront {t: t}: a tile's distance is its column.

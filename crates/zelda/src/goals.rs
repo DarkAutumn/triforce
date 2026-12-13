@@ -459,6 +459,7 @@ mod tests {
             bag_drops: true,
             own_bombs: 0,
             bombs_ahead: 0,
+            route_exit: None,
             labels,
         }
     }

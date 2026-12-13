@@ -81,6 +81,7 @@ fn no_objective(state: &GameView) -> Objective {
         bag_drops: false,
         own_bombs: state.bombs(),
         bombs_ahead: 0,
+        route_exit: None,
         labels: Vec::new(),
     }
 }

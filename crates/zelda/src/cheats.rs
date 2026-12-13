@@ -286,8 +286,10 @@ const TRIGGERED_DOOR_CMD: usize = 0x54;
 const TRIGGERED_DOOR_DIR: usize = 0x55;
 
 /// The door in `direction` is locked and not being opened: the game spends the key when the opening animation
-/// starts, a few frames before the door tiles change (a key granted then would be a second one).
-fn door_still_locked(state: &GameView, direction: Direction) -> bool {
+/// starts, a few frames before the door tiles change (a key granted then would be a second one). A step from a state
+/// where it holds to one where it doesn't, with a key fewer, spent that key on this door (the env critic's
+/// `penalty-key-wasted`).
+pub fn door_still_locked(state: &GameView, direction: Direction) -> bool {
     let ram = state.ram();
     let opening =
         (6..=8).contains(&ram[TRIGGERED_DOOR_CMD]) && ram[TRIGGERED_DOOR_DIR] & direction.value() != 0;
