@@ -1236,12 +1236,20 @@ paired on fresh seeds and 9x16's hits a visit.
   bubbles to the danger sense"; and, on when: "I'm leaning towards bomb proximity so we get a clean read of
   no-boomerang"; the lead agreed, decided Dec 13). Both go into the bomb-proximity run, not the no-boomerang run.
   (1) The danger output: 2.0.4.0 trains `aux: [hit=hit:0.5]` (`triforce/groups.yaml`), health lost only, so a
-  Bubble's touch reads safe; round 38's `hit_or_blocked` target (`triforce/lab/auxiliary.py`: health lost or a
-  Bubble's touch blocking the sword 151-160 frames, the tried candidates labelled too) is the switch,
-  `aux: [hit=hit_or_blocked:0.5]`. First check whether a lasting curse (a red Bubble's block until a blue one) is
-  labelled by it, in the code and the game. (2) The price: `reward.sword_blocked_penalty` (a flat price a touch, round
-  38) exists and no task sets it, so a touch costs training nothing today; the lead sets its size from BubbleCost's
-  measurement of a touch's real cost against a half-heart hit in the same rooms (`~/zelda/research/bubble-cost/`).
+  Bubble's touch reads safe. (2) The price: `reward.sword_blocked_penalty` defaults to `REWARD_TINY` 0.05
+  (`crates/env/src/config.rs`), so a touch costs 0.05 today (every gen4 run has it; not 0 as first written).
+  **Measured** (BubbleCost, Dec 13, `~/zelda/research/bubble-cost/report.md`; u-s1's 1000 fresh games frame by frame):
+  every route Bubble is the flashing `$2B` (the lasting curse `$52E` never set), a block of 154 frames (p95 160); 15
+  route steps are touched (4x32 in 4.4 touches a visit, 9x10 in 5.1, 7x0d 3.5, 7x49 2.1); while blocked Link is hit at
+  about his usual rate (0.89× with room and monsters held equal: he WAITs 26% against 5%), so a touch's cost is the
+  ~100 frames it adds to the fight (133-156 in 4x32, 7x49, 6x38, 6x3a, 8x3f, 9x10; ~0 in 7x18, 7x0d), about 0.13-0.16
+  half hearts a touch [inference], ~0.06 of an average hit; at each room's own half-heart price about 0.23 a touch on
+  average (0 to 0.7 by room), 4-5× today's 0.05. **The lead's design** (decided Dec 13, the owner left the price to
+  the lead): the touch's price is **0.15 × the room's half-heart price** (the heart table's term at the hearts Link
+  holds, as the hit pays), floor 0.05, so it follows the room and the next run's rescaled price, not a flat number
+  that over-charges 7x0d and under-charges 9x10; and the danger output gets its **own binary `blocked` output**
+  beside `hit` (a new aux target, `aux: [hit=hit:0.5, blocked=blocked:C]`) rather than `hit_or_blocked`, which would
+  count a touch as a whole hit (about 15× over). Both in the bomb-proximity run.
 - **Bombs spoiled by the sword in Darknut rooms: show the bomb, not the future, for the next retrain** (the owner,
   Dec 12; not in 2.0.4: "we aren't going to try to further improve bombs specifically in .4"). **Measured**
   (SpoiledBombs, `~/zelda/research/spoiled-bombs/report.md`, 200 games a version, Bombs68's method): 2.0.3.0's
