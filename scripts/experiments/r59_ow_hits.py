@@ -72,10 +72,11 @@ class Played:
     """The env a rule plays, which resets its look-ahead env with it: a restored snapshot keeps the episode's route
     context (the step, its warp) only in an env reset at the same start (a fresh env offers no RECORDER at a dock).
     With `--arrivals DIR` each reset starts from one of the harvested arrivals at the seed state's door instead
-    (`DIR/<family>/<state>_h<seed>_<n>.state`, picked by the run's seed): real play's monsters and hearts."""
+    (`DIR/*/<door>_h<seed>_<n>.state`, under whatever family harvested it, picked by the run's seed): real play's
+    hearts, bag, entry position and room memory; the reset draws the room's spawn values as it does for a seed state."""
 
-    def __init__(self, env, look, family):
-        self._env, self._look, self._family = env, look, family
+    def __init__(self, env, look):
+        self._env, self._look, self._stats = env, look, None
 
     def __getattr__(self, name):
         return getattr(self._env, name)
@@ -84,14 +85,15 @@ class Played:
         options = dict(options or {})
         if ARRIVALS and 'start_state' in options:
             door = options['start_state'].rsplit('_', 1)[0]              # d3first_0_17s_0 -> d3first_0_17s
-            found = sorted(Path(ARRIVALS, self._family).glob(f'{door}_h*.state'))
+            found = sorted(Path(ARRIVALS).glob(f'*/{door}_h*.state'))
             if not found:
-                raise SystemExit(f'no harvested arrival {door}_h* in {ARRIVALS}/{self._family}')
+                raise SystemExit(f'no harvested arrival {door}_h* in {ARRIVALS}/<family>')
             options['start_state'] = str(found[(seed or 0) % len(found)])
         self._look.reset(*args, seed=seed, options=options, **kwargs)
         out = self._env.reset(*args, seed=seed, options=options, **kwargs)
         self._stats = {'seed': seed, 'hits': 0, 'lost': 0.0, 'frames': 0, 'hearts': hearts_of(bytes(self._env.state.ram))}
         STATS.append(self._stats)
+        CURRENT['obs'] = out[0]
         return out
 
     def step(self, action):
@@ -106,6 +108,7 @@ class Played:
         stats['frames'] += info.get('frames', 0) + info.get('menu_frames', 0)
         if out[2] or out[3]:
             stats['ending'] = info.get('ending')
+        CURRENT['obs'] = out[0]
         return out
 
 
@@ -113,7 +116,7 @@ def rule_env(family, state, hearts):
     """`r32p_rules.rule_env`, kept: the rule's look-ahead reads the env it plays (and a second one like it)."""
     env, look = BASE_RULE_ENV(family, state, hearts), BASE_RULE_ENV(family, state, hearts)
     CURRENT['env'], CURRENT['look'] = env, look
-    return Played(env, look, family)
+    return Played(env, look)
 
 
 # ---- policies with state that a look-ahead can copy ------------------------------------------------------------------
@@ -211,17 +214,24 @@ def dodge(ok_root, allowed, depth=3, steps=None, then=None):
     env, look = CURRENT['env'], CURRENT['look']
     root = env.snapshot()
 
+    def played(step):
+        """One step in the look-ahead env: (obs, ram, None to go on, else True/False: unhurt to an end or hurt)."""
+        hearts = hearts_of(bytes(look.state.ram))
+        obs, _r, terminated, truncated, info = look.step(step)
+        ram = bytes(look.state.ram)
+        if hearts_of(ram) < hearts:
+            return obs, ram, False
+        if terminated or truncated:
+            return obs, ram, info.get('outcome') == 'success'
+        return obs, ram, None
+
     def search(prefix):
         obs, _info = look.restore(root, 'look')
         ram = bytes(look.state.ram)
-        hearts = hearts_of(ram)
         for step in prefix:
-            obs, _r, terminated, truncated, info = look.step(step)
-            ram = bytes(look.state.ram)
-            if hearts_of(ram) < hearts:
-                return False
-            if terminated or truncated:
-                return info.get('outcome') == 'success'
+            obs, ram, verdict = played(step)
+            if verdict is not None:
+                return verdict
         if len(prefix) == depth:
             if then is None:
                 return True
@@ -229,12 +239,9 @@ def dodge(ok_root, allowed, depth=3, steps=None, then=None):
             for _ in range(LOOK_DECISIONS):
                 ok = _ok_of(obs)
                 step = policy(ram, ok)
-                obs, _r, terminated, truncated, info = look.step(step if ok(step) else 'WAIT 4')
-                ram = bytes(look.state.ram)
-                if hearts_of(ram) < hearts:
-                    return False
-                if terminated or truncated:
-                    return info.get('outcome') == 'success'
+                obs, ram, verdict = played(step if ok(step) else 'WAIT 4')
+                if verdict is not None:
+                    return verdict
             return True
         ok = _ok_of(obs) if prefix else ok_root
         for step in steps or SIDESTEPS:
@@ -247,22 +254,24 @@ def dodge(ok_root, allowed, depth=3, steps=None, then=None):
 
 def unhurt(policy, decisions, until_done=False):
     """Plays `policy` (a copy) in the look-ahead env from the played env's snapshot for `decisions` decisions: True
-    when no health is lost in them (with `until_done`: and the episode ends in them as the family's success)."""
+    when no decision in them loses health (a heal does not cover a later hit: each step against the one before, as
+    `Played.step` books hits) and no episode ends in them but as the family's success (with `until_done`: and the
+    episode does end in them so)."""
     env, look = CURRENT['env'], CURRENT['look']
     obs, _info = look.restore(env.snapshot(), 'look')
     ram = bytes(look.state.ram)
-    hearts = hearts_of(ram)
     for _ in range(decisions):
         ok = _ok_of(obs)
         step = policy(ram, ok)
         if not ok(step):
             step = 'WAIT 4'
+        hearts = hearts_of(ram)
         obs, _r, terminated, truncated, info = look.step(step)
         ram = bytes(look.state.ram)
         if hearts_of(ram) < hearts:
             return False
         if terminated or truncated:
-            return info.get('outcome') == 'success' if until_done else not info.get('ending', '').startswith('death')
+            return info.get('outcome') == 'success'
     return not until_done
 
 
@@ -284,8 +293,10 @@ OX17_APPROACH = [(120, 181), (72, 181), (72, 149), (40, 149)]
 OX17_POCKET = (32, 48, 129, 157)          # X, X, Y, Y: where the owner waits and dodges
 
 
-def ox17_owner_rule(climb_test=None):
-    """`climb_test(ram)`: when to climb from the pocket; None: the look-ahead's (the climb plays to the exit unhurt)."""
+def ox17_owner_rule(climb_test=None, dodging=True):
+    """`climb_test(ram)`: when to climb from the pocket; None: the look-ahead's (the climb plays to the exit unhurt).
+    Without `dodging` the approach plays the owner's line as it is and the pocket wait is WAIT alone: what the
+    look-ahead's climb is worth by itself."""
     state = {'climbing': False}
     approach = Lane(OX17_APPROACH, 'WAIT 4')
 
@@ -298,40 +309,48 @@ def ox17_owner_rule(climb_test=None):
         if not approach.done:
             step = approach(ram, ok)
             if not approach.done:
-                return safe_step(step, approach, ok)
+                return safe_step(step, approach, ok) if dodging else step
         climb = climb_from(ram)
         if climb_test(ram) if climb_test else unhurt(climb.copy(), CLIMB_DECISIONS, until_done=True):
             state['climbing'], state['climb'] = True, climb
             return climb(ram, ok)
+        if not dodging:
+            return 'WAIT 4'
         inside = lambda s, x, y: _stays(s, x, y, OX17_POCKET)       # noqa: E731
         return dodge(ok, inside, then=Waits()) or dodge(ok, inside, depth=4) or 'WAIT 4'
     return rule
 
 
-BOULDER = 0x20
+BOULDER, SPAWNER, ZORA, OBJ_TIMER, CLIMB_FRAMES = 0x20, 0x1F, 0x11, 0x28, 120
+SHOTS = range(0x53, 0x5E)                 # monster shots: rocks, fireballs, arrows (r29_demos.NAMES, zelda::shooter)
 
 
-def boulders_clear(ram) -> bool:
-    """What the network sees (the Boulders alive, no spawner timer): three Boulders alive (so the spawner makes no
-    new one until one leaves the bottom of the screen) and none above Link within 40 pixels of the stairs' column."""
+def visible_clear(ram) -> bool:
+    """A climb chosen from what the network sees: three Boulders alive (the spawner makes no new one until one leaves
+    the bottom of the screen), none above Link within 40 pixels of the stairs' column, no shot in the air, and the
+    Zora not about to shoot (its `entity_shooter` row: not loaded, or its `throw_time` under 0.1, about 100 frames
+    or more to its surfacing)."""
     from r29_demos import OBJ_TYPE                                # pylint: disable=import-outside-toplevel
-    alive = [(ram[OBJ_X + s], ram[OBJ_Y + s]) for s in range(1, 12) if ram[OBJ_TYPE + s] == BOULDER]
-    return len(alive) == 3 and all(y > ram[OBJ_Y] or abs(x - 64) > 40 for x, y in alive)
-
-
-OBJ_TIMER, SPAWNER, CLIMB_FRAMES = 0x28, 0x1F, 120
+    types = {s: ram[OBJ_TYPE + s] for s in range(1, 12)}
+    alive = [(ram[OBJ_X + s], ram[OBJ_Y + s]) for s, t in types.items() if t == BOULDER]
+    if len(alive) < 3 or not all(y > ram[OBJ_Y] or abs(x - 64) > 40 for x, y in alive):
+        return False
+    if any(t in SHOTS for t in types.values()):
+        return False
+    rows = CURRENT['obs']['entity_shooter']
+    return all(not rows[s - 1][0] or rows[s - 1][1] < 0.1 for s, t in types.items() if t == ZORA)
 
 
 def spawner_clear(ram) -> bool:
-    """What an input from RAM would add (the spawner's timer, ObjTimer of type $1F's slot): `boulders_clear`'s test,
-    and no new Boulder for the climb's ~120 frames: with three alive none comes before one leaves the screen (Y
-    $F0, ~1.1 px a frame down) and the timer runs out."""
+    """`visible_clear` with what an input from RAM would add, the spawner's timer (ObjTimer of type $1F's slot): no
+    new Boulder for the climb's ~120 frames (with three alive none comes before one leaves the screen, Y $F0, ~1.1
+    px a frame down, and the timer runs out)."""
     from r29_demos import OBJ_TYPE                                # pylint: disable=import-outside-toplevel
     slots = [s for s in range(1, 12) if ram[OBJ_TYPE + s] == SPAWNER]
-    alive = [(ram[OBJ_X + s], ram[OBJ_Y + s]) for s in range(1, 12) if ram[OBJ_TYPE + s] == BOULDER]
-    if not slots or len(alive) < 3 or not all(y > ram[OBJ_Y] or abs(x - 64) > 40 for x, y in alive):
+    alive = [ram[OBJ_Y + s] for s in range(1, 12) if ram[OBJ_TYPE + s] == BOULDER]
+    if not slots or not visible_clear(ram):
         return False
-    leaves = min((0xF0 - y) / 1.1 for _x, y in alive)
+    leaves = min((0xF0 - y) / 1.1 for y in alive)
     return max(ram[OBJ_TIMER + slots[0]], leaves) >= CLIMB_FRAMES
 
 
@@ -346,29 +365,42 @@ def ox17_models_rule():
     return Lane([(120, 141), (64, 141)], 'MOVE N 8')
 
 
-def dock_rule(look_ahead=True):
-    """r36_dock_demos.dock_rule's way to the water spot; RECORDER there only when the warp goes through unhurt."""
+def dock_rule(look_ahead=True, wrap=False):
+    """The way to the water spot (r36_dock_demos.dock_rule's short way: off the dock S, W along the row, CLIP N; or,
+    `wrap`, the models' way at 0x55: S off the dock, E below it to the E edge, the wrap, the water spot at X 32);
+    RECORDER there only when the whole warp goes through unhurt in the look-ahead, else WAIT or a step along the row."""
     from r36_dock_demos import SUMMONED, TELEPORTING              # pylint: disable=import-outside-toplevel
     base = Waits()
+    state = {'lane': Lane(WRAP_55, 'MOVE E 8')}
 
-    def way(ram, ok):
-        if ok('CLIP N'):
-            return 'CLIP N'
+    def way(ram, ok, lane):
+        x = ram[OBJ_X]
         if ram[SUMMONED] or ram[TELEPORTING]:
             return 'WAIT 4'
-        if ok('MOVE S 4') and not ok('MOVE W 4'):
+        if ok('MOVE S 4') and not ok('MOVE W 4'):                   # on the dock below its trigger
             return 'MOVE S 4'
-        for step in ('MOVE W 4', 'MOVE S 4'):
-            if ok(step):
-                return step
-        return 'WAIT 4'
+        if not wrap:
+            return 'CLIP N' if ok('CLIP N') else next((s for s in ('MOVE W 4', 'MOVE S 4') if ok(s)), 'WAIT 4')
+        if x < 64:                                                  # past the wrap, the W side: to X 32, CLIP N
+            if ok('CLIP N'):
+                return 'CLIP N'
+            # A MOVE along the row stops on the clip's column (the executor; the models' plays are at X 32 exactly).
+            return 'MOVE E 4' if x < WRAP_SPOT else 'MOVE W 4' if x > WRAP_SPOT else 'WAIT 4'
+        if x >= 232 and ok('CLIP E'):
+            return 'CLIP E'
+        return lane(ram, ok)
 
     class Way:
+        """The way on, waiting on the water spot (the look-ahead's continuation for a step of the way)."""
+
+        def __init__(self, lane):
+            self.lane = lane
+
         def copy(self):
-            return self
+            return Way(self.lane.copy())
 
         def __call__(self, ram, ok):
-            return 'RECORDER' if ok('RECORDER') else way(ram, ok)
+            return 'WAIT 4' if ok('RECORDER') else way(ram, ok, self.lane)
 
     def rule(ram, ok):
         if ok('RECORDER'):
@@ -376,9 +408,29 @@ def dock_rule(look_ahead=True):
                 return 'RECORDER'
             # Off the row (N, S) the spot is lost: the wait and a step along it only.
             return dodge(ok, lambda s, x, y: s.split()[1] not in 'NS', depth=2) or 'WAIT 4'
-        step = way(ram, ok)
-        return safe_step(step, Way(), ok, steps=STRIKES) if look_ahead else step
+        step = way(ram, ok, state['lane'])
+        if wrap and ram[OBJ_X] < 64 and not ok('CLIP N'):
+            step = aligning_step(ok) or step
+        return safe_step(step, Way(state['lane']), ok, steps=STRIKES) if look_ahead else step
     return rule
+
+
+def aligning_step(ok):
+    """Past 0x55's wrap: the MOVE along the row after which the clip N is offered (Link on a grid column, the
+    models' X 32), tried in the look-ahead env; None when no single one does (the way's MOVE E 4 goes on)."""
+    env, look = CURRENT['env'], CURRENT['look']
+    root = env.snapshot()
+    for step in ('MOVE E 4', 'MOVE E 8', 'MOVE E 16', 'MOVE W 4', 'MOVE W 8'):
+        if ok(step):
+            look.restore(root, 'look')
+            obs, *_ = look.step(step)
+            if _ok_of(obs)('CLIP N'):
+                return step
+    return None
+
+
+WRAP_55 = [(128, 157), (208, 157), (208, 133)]      # 0x55's land below the dock to the E edge (the models' way)
+WRAP_SPOT = 32                                      # where they play, past the wrap (175 of 269 first plays)
 
 
 # The models' lines (2.0.4.0 from each step's seed state, ~/zelda/research/ow-hits/README.md "The lines"), and 0x27's
@@ -400,14 +452,15 @@ def safe_lane_rule(name):
 
 # room -> d3first's route step; its family is the step's specialist (main): 0x27 is ow-zora's on 2.0.4.0's route and
 # ow-peahat's once 2.0.5.0's moves it.
-STEPS = {'ox17-owner': 234, 'ox17-visible': 234, 'ox17-models': 234, 'ox17-input': 234,
-         'dock-55': 147, 'dock-3f': 189, 'dock-55-now': 147, 'dock-3f-now': 189,
+STEPS = {'ox17-owner': 234, 'ox17-visible': 234, 'ox17-models': 234, 'ox17-input': 234, 'ox17-nododge': 234,
+         'dock-55': 147, 'dock-55-short': 147, 'dock-3f': 189, 'dock-55-now': 147, 'dock-3f-now': 189,
          'safe-55': 29, 'safe-38': 59, 'safe-5d': 217, 'ox27-flush': 233}
 DOORS = {234: (0x17, 'S', 'N'), 147: (0x55, 'N', 'recorder'), 189: (0x3f, 'N', 'recorder'), 29: (0x55, 'S', 'N'),
          59: (0x38, 'S', 'W'), 217: (0x5d, 'N', 'S'), 233: (0x27, 'E', 'N')}
-RULES = {'ox17-owner': ox17_owner_rule, 'ox17-visible': lambda: ox17_owner_rule(boulders_clear),
+RULES = {'ox17-owner': ox17_owner_rule, 'ox17-visible': lambda: ox17_owner_rule(visible_clear),
          'ox17-input': lambda: ox17_owner_rule(spawner_clear), 'ox17-models': ox17_models_rule,
-         'dock-55': dock_rule, 'dock-3f': dock_rule,
+         'ox17-nododge': lambda: ox17_owner_rule(dodging=False),
+         'dock-55': lambda: dock_rule(wrap=True), 'dock-55-short': dock_rule, 'dock-3f': dock_rule,
          'dock-55-now': lambda: dock_rule(False), 'dock-3f-now': lambda: dock_rule(False),
          'safe-55': safe_lane_rule('safe-55'), 'safe-38': safe_lane_rule('safe-38'),
          'safe-5d': safe_lane_rule('safe-5d'), 'ox27-flush': safe_lane_rule('ox27-flush')}
@@ -462,14 +515,27 @@ def main():
 
 
 def _keep_unhit_only():
-    """r29_demos.play keeps the rows of every won run: here only of the won runs no hit touched (the teacher's rows
-    show the unhurt line; as r40_darknut_fighter.py keeps only unhit visits)."""
+    """r29_demos.play keeps the rows and writes the tracks of every won run that lost no hearts net: here only of the
+    won runs no hit touched (a heal does not cover a hit; the teacher's rows show the unhurt line, as
+    r40_darknut_fighter.py keeps only unhit visits), and a file with no such run writes nothing instead of failing."""
     from triforce.demos import DemoRecorder                       # pylint: disable=import-outside-toplevel
-    keep = DemoRecorder.keep
+    keep, save, write_track = DemoRecorder.keep, DemoRecorder.save, r29_demos.write_track
 
     def unhit_keep(self):
         return self.drop() if STATS and STATS[-1]['hits'] else keep(self)
-    DemoRecorder.keep = unhit_keep
+
+    def some_save(self, path):
+        if not self.rows:
+            print(f'{path}: no unhit won run, no file', file=sys.stderr)
+            return 0
+        return save(self, path)
+
+    def unhit_track(directory, state, seed, *args, **kwargs):
+        if STATS and STATS[-1]['hits']:
+            print(f'{state} seed {seed}: hit, no track', file=sys.stderr)
+            return None
+        return write_track(directory, state, seed, *args, **kwargs)
+    DemoRecorder.keep, DemoRecorder.save, r29_demos.write_track = unhit_keep, some_save, unhit_track
 
 
 if __name__ == '__main__':
