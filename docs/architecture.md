@@ -1768,6 +1768,24 @@ while the step's objective is no FIGHT (a crossing: 9x16 passed with 4 bombs or 
 `env::critic::ORBITER_HITS_PAID` (4) such hits a room in the episode, beside the hit's own `reward-hit`, inside the
 step's clamp (`GameplayCritic::critique_orbiter_hit`; `crates/env/tests/orbiters.rs` on two recorded crossings, one
 swing killing a child). A hit child flashes about 32 frames and touches nothing meanwhile.
+A wasted key (2.0.4.0, KeyWaste; PPORun1's find in PPO arm G: Link unlocks 7x1b's N door as well as the route's E
+door in 39 of 724 visits, reaches 6x79 with no key and the key is cheated there; off by default, absent from the task
+JSON while off): `reward.key_waste` (≥ 0) is `penalty-key-wasted`, the value per key a step spends on a locked door
+that is not the route's way out of the room, times the shaping scale, outside the step's clamp
+(`GameplayCritic::critique_wasted_key`). A key is spent on a door when Link's keys fall in a step inside one dungeon
+room and that door goes from shut (`zelda::cheats::door_still_locked`: its tiles locked and no opening command for it)
+to opening or open (asm:Door_TouchKey lowers `InvKeys` on the frame it starts the opening). The route's way out is the
+door to one of the objective's `next_rooms` (an off-route re-plan's exit too) or the route step's exit
+(`Objective::route_exit`, `GameCompletion::route_edge_exit`: a FIGHT's and a TREASURE's `next_rooms` are empty). The
+objective the step began with decides, so in a room the route passes twice a door only a later pass leaves by is
+charged (1:0x73's N door on the pass out S, `keep_out` there, is the one the door trick opens for free). Never
+charged: an open door (the trick's, drawn open and saved on the way back in), the keyless pass (a door command
+running lets Link through it shut), the magic key (it opens a locked door and spends none), a step that changes room.
+The price for a task that names it is 1.5: the door it opens pays `reward-opened-locked-door` (0.5) inside the clamp,
+so the step nets −1.0, the undoing of a key pickup (`reward-gained-keys`, 1.0) and twice a wasted bomb the route needs
+(−0.5: a key is rarer, the room item the only one, asm:Drop_ItemTable drops none) for a key the route's exact ledger
+misses later as a cheated one, a twentieth of a death's terminal (20). `crates/env/tests/key_waste.rs` plays it on
+2.0.4.0's arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,

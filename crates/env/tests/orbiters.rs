@@ -227,6 +227,7 @@ fn objective(kind: ObjectiveKind) -> Objective {
         bag_drops: false,
         own_bombs: 0,
         bombs_ahead: 0,
+        route_exit: None,
         labels: Vec::new(),
     }
 }

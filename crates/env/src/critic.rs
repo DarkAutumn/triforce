@@ -7,8 +7,8 @@
 use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
-    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_UNLANDED_CREDIT, REWARD_LARGE,
-    REWARD_MANHANDLA_HAND,
+    NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_KEY_WASTED, PENALTY_UNLANDED_CREDIT,
+    REWARD_LARGE, REWARD_MANHANDLA_HAND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use std::collections::{HashMap, HashSet};
@@ -318,6 +318,8 @@ pub struct GameplayCritic {
     pub cellar_keese: bool,
     /// `reward.orbiter_hit` (2.0.4.0, W2; 0 off): [`GameplayCritic::critique_orbiter_hit`].
     pub orbiter_hit: f64,
+    /// `reward.key_waste` (2.0.4.0, KeyWaste; 0 off): [`GameplayCritic::critique_wasted_key`].
+    pub key_waste: f64,
     /// `reward-orbiter-hit` payments per room ([`ORBITER_HITS_PAID`]).
     orbiter_hits: HashMap<MapLocation, u32>,
     /// The `reward-orbiter-hit` payments a look-ahead prediction holds, by prediction id, with their room: given back
@@ -375,6 +377,7 @@ impl GameplayCritic {
             blocks: HashMap::new(),
             prices: HashMap::new(),
             orbiter_hit: 0.0,
+            key_waste: 0.0,
             orbiter_hits: HashMap::new(),
             orbiter_predicted: HashMap::new(),
             last_potential: None,
@@ -405,6 +408,7 @@ impl GameplayCritic {
         critic.beam_unfired_penalty = config.reward.beam_unfired_penalty;
         critic.bomb_catch_min = config.reward.bomb_catch_min;
         critic.orbiter_hit = config.reward.orbiter_hit;
+        critic.key_waste = config.reward.key_waste;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
         critic.keep_fairy = config.reward.keep_fairy;
@@ -474,6 +478,7 @@ impl GameplayCritic {
         self.critique_item_usage(c, rewards);
         self.critique_settlement(c, rewards);
         self.critique_wasted_bomb(c, rewards);
+        self.critique_wasted_key(c, rewards);
         self.critique_equipment_pickup(c, rewards);
         self.critique_puzzles(c, rewards);
         self.critique_location_change(c, rewards);
@@ -1193,6 +1198,47 @@ impl GameplayCritic {
         }
         if wasted != 0 {
             rewards.add(Outcome { name: PENALTY_BOMB_WASTED, value: -price, count: wasted });
+        }
+    }
+
+    /// `penalty-key-wasted` (2.0.4.0, KeyWaste; `reward.key_waste`, 0 off): `key_waste` per key the step spends on a
+    /// locked door that is not the route's way out of the room, outside the step's clamp. The game spends a key on
+    /// the frame Link's push opens a locked door (asm:Door_TouchKey: `InvKeys` down by one and the door's opening
+    /// command started together), so a key is spent on a door when Link's keys fell in a step inside one dungeon room
+    /// and that door went from shut ([`zelda::cheats::door_still_locked`]) to opening or open. The route's way out is
+    /// the door to one of the step's objective's `next_rooms` (an off-route objective's re-planned exit too) or the
+    /// route step's own exit (`Objective::route_exit`: a FIGHT's or a TREASURE's `next_rooms` are empty, and the
+    /// route's door opened mid-fight is still its door). Judged by the objective the step began with: in a room the
+    /// route passes twice the pass Link plays decides, so a door only a later pass leaves by is charged (its key is
+    /// spent out of the route's order; 1:0x73's N door on the pass out S, `keep_out` there, is the one the door trick
+    /// opens for free). Never charged: a door already open (Link passes it without a key; the door trick's door, drawn
+    /// open and saved on the way back in, `docs/routes/phase9-walks.md` §1.1), the keyless pass (a door command
+    /// already running lets Link through it shut, nothing spent), the magic key (it opens every locked door and spends
+    /// none), a key leaving the count any other way (no door opened with it), and a step that changes room.
+    fn critique_wasted_key(&self, c: &Critique, rewards: &mut StepRewards) {
+        if self.key_waste == 0.0 {
+            return;
+        }
+        let (prev, curr) = (&c.change.previous, &c.change.state);
+        let room = prev.full_location();
+        let spent = prev.keys() - curr.keys();
+        if spent <= 0 || room.level == 0 || room.in_cave || curr.full_location() != room {
+            return;
+        }
+        use zelda::cheats::door_still_locked;
+        let o = c.prev_objective;
+        let exit = c.map.get(room);
+        let routes = |d: Direction| {
+            o.route_exit == Some(d)
+                || exit.and_then(|r| r.exits.get(d.name())).is_some_and(|e| o.next_rooms.contains(&e.destination))
+        };
+        let wasted = Direction::CARDINALS
+            .into_iter()
+            .filter(|&d| door_still_locked(prev, d) && !door_still_locked(curr, d) && !routes(d))
+            .count()
+            .min(spent as usize) as u32;
+        if wasted != 0 {
+            rewards.add(Outcome { name: PENALTY_KEY_WASTED, value: -self.key_waste * f64::from(wasted), count: wasted });
         }
     }
 

@@ -46,12 +46,15 @@ pub const REWARD_MANHANDLA_HAND: &str = "reward-manhandla-hand";
 /// 2.0.4.0, W1 (`crate::critic::WASTED_BOMB_SCALE`): a weapon bomb whose blast hurt nothing, priced by what a bomb is
 /// worth to the route ahead.
 pub const PENALTY_BOMB_WASTED: &str = "penalty-bomb-wasted";
+/// 2.0.4.0 (KeyWaste, `reward.key_waste`): a key spent on a locked door that is not the route's way out of the room.
+pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
 
 /// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
 /// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
 /// telescope); the look-ahead's take-back and the spoiled and wasted bombs' penalties (a take-back cut short by the
-/// clamp on a step with other penalties would not be exact); Manhandla's hands (four hands must pay more than one: the
-/// clamp paid one like four, `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
+/// clamp on a step with other penalties would not be exact); a wasted key's (its price is the key's whatever else the
+/// step pays: the door it opens pays `reward-opened-locked-door` inside the clamp); Manhandla's hands (four hands must
+/// pay more than one: the clamp paid one like four, `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
 pub fn is_unclamped(name: &str) -> bool {
     matches!(
         name,
@@ -61,6 +64,7 @@ pub fn is_unclamped(name: &str) -> bool {
             | PENALTY_UNLANDED_CREDIT
             | PENALTY_BOMB_SPOILED
             | PENALTY_BOMB_WASTED
+            | PENALTY_KEY_WASTED
             | REWARD_MANHANDLA_HAND
             | "reward-pbrs-movement"
             | "penalty-pbrs-movement"
@@ -68,7 +72,7 @@ pub fn is_unclamped(name: &str) -> bool {
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 79] = [
+pub const REWARD_TERMS: [&str; 80] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -124,6 +128,7 @@ pub const REWARD_TERMS: [&str; 79] = [
     PENALTY_UNLANDED_CREDIT,
     PENALTY_BOMB_SPOILED,
     PENALTY_BOMB_WASTED,
+    PENALTY_KEY_WASTED,
     "penalty-refused-treasure",
     "penalty-boss-ate-bomb",
     "penalty-wrong-location",

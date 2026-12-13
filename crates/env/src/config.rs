@@ -392,6 +392,13 @@ pub struct RewardConfig {
     /// `shaping_scale`. 0 = off, the default (absent from the JSON).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub orbiter_hit: f64,
+    /// 2.0.4.0 (KeyWaste, PPORun1's 7x1b N door: a key spent there is a key cheated at 6x79): `penalty-key-wasted`,
+    /// this much per key the step spends on a locked door that is not the route's way out of the room (neither the
+    /// objective's exit nor the route step's, `zelda::objectives::Objective::route_exit`), on the step the key goes
+    /// (`crate::critic::GameplayCritic::critique_wasted_key`); outside the step's clamp, scaled by `shaping_scale`.
+    /// 0 = off, the default (absent from the JSON).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub key_waste: f64,
     /// Multiplies every non-terminal reward and penalty (outcome fine-tuning, in [0, 1]); training's
     /// `--shaping-anneal` lowers it between rollouts.
     #[serde(default = "one")]
@@ -448,6 +455,7 @@ impl Default for RewardConfig {
             clump_spot: ClumpSpotConfig::default(),
             wall_bomb_kill: 0.0,
             orbiter_hit: 0.0,
+            key_waste: 0.0,
             shaping_scale: 1.0,
             frame_penalty: 0.0,
             exit_health_weight: 0.5,
@@ -1814,6 +1822,7 @@ impl SpecialistConfig {
             ("reward.clump_spot.kill", self.reward.clump_spot.kill),
             ("reward.wall_bomb_kill", self.reward.wall_bomb_kill),
             ("reward.orbiter_hit", self.reward.orbiter_hit),
+            ("reward.key_waste", self.reward.key_waste),
             ("reward.sword_blocked_penalty", self.reward.sword_blocked_penalty),
             ("reward.beam_kill_reward", self.reward.beam_kill_reward),
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
@@ -3188,6 +3197,19 @@ mod tests {
         assert_eq!(on.reward.orbiter_hit, 0.5);
         assert_eq!(on.to_json()["reward"]["orbiter_hit"], serde_json::json!(0.5));
         for bad in ["reward: {orbiter_hit: -0.5}", "reward: {orbiter_hit: .nan}"] {
+            assert!(minimal(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn the_key_waste_is_off_unless_named() {
+        // 2.0.4.0 (KeyWaste): absent from the JSON while off (the pinned task hashes); named, it loads; never negative.
+        let off = minimal("").unwrap();
+        assert!(off.reward.key_waste == 0.0 && off.to_json()["reward"].get("key_waste").is_none());
+        let on = minimal("reward: {key_waste: 1.5}").unwrap();
+        assert_eq!(on.reward.key_waste, 1.5);
+        assert_eq!(on.to_json()["reward"]["key_waste"], serde_json::json!(1.5));
+        for bad in ["reward: {key_waste: -1.5}", "reward: {key_waste: .nan}", "reward: {key_waste: .inf}"] {
             assert!(minimal(bad).is_err(), "{bad} should be rejected");
         }
     }
