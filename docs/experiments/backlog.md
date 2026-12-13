@@ -1230,6 +1230,15 @@ paired on fresh seeds and 9x16's hits a visit.
   must not teach rafting off); (6) the price in both stages, the teachers' tasks and Stage 2's correction of the one
   network; (7) each listed step's hits attributed by monster before choosing how to teach it (line, demonstrations,
   starts, an input such as the Zora's cycle).
+- **The danger output learns Bubbles too, in the no-boomerang run** (the owner, Dec 13: "Does the danger predictor
+  include bubbles and curses? Or is it only for heart hits?" ... "Yes this goes into the no boomerang run"). 2.0.4.0
+  trains `aux: [hit=hit:0.5]` (`triforce/groups.yaml`): health lost only, so a Bubble's touch reads safe. Round 38's
+  `hit_or_blocked` target (`triforce/lab/auxiliary.py`: health lost or a Bubble's touch blocking the sword 151-160
+  frames, the tried candidates labelled too) is the switch: `aux: [hit=hit_or_blocked:0.5]` in the run's
+  `groups.yaml`. First check whether a lasting curse (a red Bubble's block until a blue one) is labelled by it, in the
+  code and the game. Also unset today: `reward.sword_blocked_penalty` (a flat price a touch, round 38), which no task
+  sets, so a touch costs training nothing. BubbleCost measures what a touch really costs against a half-heart hit, to
+  size it (`~/zelda/research/bubble-cost/`).
 - **Bombs spoiled by the sword in Darknut rooms: show the bomb, not the future, for the next retrain** (the owner,
   Dec 12; not in 2.0.4: "we aren't going to try to further improve bombs specifically in .4"). **Measured**
   (SpoiledBombs, `~/zelda/research/spoiled-bombs/report.md`, 200 games a version, Bombs68's method): 2.0.3.0's
