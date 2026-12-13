@@ -192,6 +192,31 @@ def test_a_reader_refuses_a_harvest_of_another_model_route_or_identity(harvested
     assert arrivals.harvest_problems(stale) == []
 
 
+def test_an_arrival_is_filed_under_the_family_todays_route_plays_its_door_with(tmp_path, monkeypatch):
+    """2.0.5.0 moved 0x27 and 0x28 from ow-zora to ow-peahat: a replay of an older model names ow-zora in its records
+    there (and is checked against them), but its arrival at 0x28 from S goes to ow-peahat's folder, as today's route
+    plays that door, and the manifest's door says so too."""
+    step = next(s for s in _native.route_steps(ROUTE) if (s['level'], s['room'], s['entry']) == (0, 0x28, 'S'))
+    door = arrivals.door_of_step(step)
+    assert step['specialist'] == 'ow-peahat' and door == '0_28s'
+    entry = {'index': 5, 'entry': 'S', 'family': 'ow-zora', 'state': b'state'}
+    monkeypatch.setattr(_native, 'replay_arrivals', lambda data: [entry])
+    monkeypatch.setattr(arrivals.Checker, 'problem', lambda self, name, data, hearts=None: None)
+    monkeypatch.setattr(arrivals, 'state_format', lambda data: _native.STATE_VERSION)
+    source = tmp_path / 'old.tfreplay'
+    source.write_bytes(b'')
+    wanted = [{'index': 5, 'door': door, 'entry': 'S', 'family': 'ow-zora', 'hearts': 3.0, 'bombs': 0}]
+    row, = arrivals.harvest_replay((str(source), 7, wanted, str(tmp_path / 'set'), ROUTE))
+    assert (row['problem'], row['family']) == (None, 'ow-peahat')
+    assert (tmp_path / 'set' / 'ow-peahat' / f'{ROUTE}_{door}_h7_5.state').read_bytes() == b'state'
+    assert not (tmp_path / 'set' / 'ow-zora').exists()
+    assert arrivals.door_rows([row], {door: 1})[door]['family'] == 'ow-peahat'
+    # The replay's own records still decide whether its rooms are the ones it says: another family there is NAME.
+    other = [{**wanted[0], 'family': 'ow-peahat'}]
+    row, = arrivals.harvest_replay((str(source), 7, other, str(tmp_path / 'x'), ROUTE))
+    assert row['problem'] == 'NAME'
+
+
 def test_a_door_keeps_at_most_its_share_whatever_the_order():
     candidates = [(seed, index) for seed in range(40) for index in (3, 9)]
     kept = arrivals.chosen(candidates, 10)

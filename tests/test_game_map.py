@@ -38,6 +38,9 @@ def test_d2first_is_its_golden_list():
             assert step['arrows'] is True, step['index']
         if room in ((6, 0x1c), (9, 0x76)) and want['rupee_reserve'] == 1:
             want = {**want, 'rupee_reserve': 0}
+        # 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): the overworld's 0x27 and 0x28 are ow-peahat's.
+        if room in ((0, 0x27), (0, 0x28)) and want['specialist'] == 'ow-zora':
+            want = {**want, 'specialist': 'ow-peahat'}
         assert {k: step[k] for k in want} == want, step['index']
         assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear', 'arrows'}, step['index']
         assert 'carriers' not in step['goals'] and not step['carrier_fight'], step['index']
@@ -367,9 +370,10 @@ def test_dungeon_9_follows_the_d8_triforce_to_the_end_of_the_game():
         room = (step['level'], step['room'], step['in_cave'])
         assert room in [tuple(r) for r in families[step['specialist']]], step
         assert native.specialist_for(room) == step['specialist']
+    # 2.0.5.0: the leg's 0x28 and 0x27 are ow-peahat's (the owner, Dec 10).
     assert {s['specialist'] for s in own} == {
-        'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-leever', 'ow-boulder', 'ow-lynel', 'stalfos-keese-gel', 'wizzrobe',
-        'lanmola', 'equipment-room', 'like-like', 'patra', 'zol', 'ganon'}
+        'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-peahat', 'ow-leever', 'ow-boulder', 'ow-lynel', 'stalfos-keese-gel',
+        'wizzrobe', 'lanmola', 'equipment-room', 'like-like', 'patra', 'zol', 'ganon'}
 
 
 def test_every_route_room_is_in_its_family():
