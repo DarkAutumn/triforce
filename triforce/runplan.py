@@ -2058,7 +2058,6 @@ TEMPLATE = (
     {'key': 'land', 'title': 'Landing', 'gate': ('phase:pick',), 'items': (
         _i('bump', 'VERSION bump and model-versions.md'),
         _i('store-team', 'The store team'),
-        _i('golden', 'The golden race', after=('store-team',)),
         _i('runs250', 'The 250 test', after=('store-team',)),
         _i('replays', 'Replays landed (triforce land)'),
         _i('segments', 'Segment chains of 1000 runs'),

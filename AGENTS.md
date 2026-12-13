@@ -742,7 +742,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   2. Group the changes by theme and make one commit per theme (`git checkout <branch> -- <paths>` for the theme's
      paths), each with a subject that says what it is. A generation's Rust and Python are one commit (splitting them
      means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins);
-     the landing (VERSION, golden race, 250 test, records); docs (decisions, retrospectives, lessons); the backlog
+     the landing (VERSION, 250 test, best whole run, records); docs (decisions, retrospectives, lessons); the backlog
      and the owner's filed takes; and one commit per independent tool or format change (a replay version, the video
      tooling, small tool fixes). The zelda-asm C lands as one unit.
   3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
@@ -790,8 +790,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
   states as committed; a short chain run from the main checkout as the proof
   that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store** (`triforce land
-  replays VERSION --team TEAM --agent A --runs250 OUT`: the golden race, the official 1000-run measurement, the best
-  whole run, the 250 test into `~/triforce-shared/replays/VERSION/`; commit the golden and best run it adds to
+  replays VERSION --team TEAM --agent A --runs250 OUT`: the official 1000-run measurement, the best whole run, the
+  250 test into `~/triforce-shared/replays/VERSION/`; commit the best run it adds to
   `replays/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`; `git push` of `main` and the
   tag; the report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a
   later one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
@@ -962,21 +962,17 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   lost it at the next room's first hit), 6:0x58, Belphry (the owner, Nov 29), and 6:0x38 (2.0.4.0, from the owner's
   review of the slow rooms: every bomb laid there was a 10th-kill try, and the empty bag then cheated 6:0x28's wall).
   Add a room only on the owner's word.
-- **A new golden run after every big network change** (the owner, Nov 22: "When you make a big change to the
-  networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
-  checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super
-  important for steering"). After a promotion, a landing that changes play, or a finished training run worth
-  watching: `triforce job golden --agent A --task T --timeout 20m [--version VERSION] [-- --team TEAM]` (its replays
-  archived under `--version`, default the checkout's VERSION), the best into `corpus/replays/` when it replaces a
-  corpus file (update the pins in `crates/tools/tests/cli.rs`), and every new path listed in the next check-in
-  (newest first). A landed version's golden race is `triforce land replays`' (the store's
-  `replays/VERSION/best/`).
+- **No golden race in the process** (the owner, Dec 13: "From here on we are dropping a golden race. Those were used
+  when our winrate was so low that we had to stitch together a fake win to see what it could look like. We now win so
+  often it's no longer relevant."): the code stays (`triforce job golden`, `zelda-headless.py --golden`), run only
+  when asked; a landing keeps the best whole run from power on.
 - **Every replay is kept** (the owner, Nov 22: "I want these golden run replays of particular model versions saved
   somewhere. Possibly checked in. I want to go back to previous runs and say 'see this was a problem' [...] You are
   welcome to use /backups [...] Keep 2tb free there"). **A landed version's replays live in the shared store**
   (the owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these replays be in the same folder structure we use for
-  the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the golden run and the best whole run from power
-  on, each with a JSON: seed, board time, cheated items, source), `1000/` (the official 1000-run measurement: every
+  the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the best whole run from power on, and the golden
+  run of a version landed before Dec 13 or adopted with `--golden`; each with a JSON: seed, board time, cheated
+  items, source), `1000/` (the official 1000-run measurement: every
   segment's chain and the whole game from power on, replays and records) and `250/` (the 250-run test's record and
   kept replays), filed once and read-only by `triforce land replays VERSION` (it names the version: never read it
   from a replay's META, which says the version of the code that played; `docs/data-layout.md`); `triforce replays
@@ -986,7 +982,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   `.tfreplay` files (committed; never compressed under `~/git`: the owner, Nov 23, "hard to watch") and keeps every
   replay in `/backup/triforce/replays/<version>/<kind>/` (one `.tfreplay.bz2` each; segments one 7z per directory;
   `--kind runs-250 --label best` for a backup-only kind; `index.jsonl`: each replay's SHA-1, META summary, path and
-  where it was found). Run it on every golden race's output (`triforce job golden` and `triforce land` do).
+  where it was found). `triforce land` and `triforce job golden` run it on what they keep.
   **`/backup/triforce` is an organised archive, by
   version** (the owner, Nov 23; layout: `/backup/triforce/README.md`, contents: `INDEX.md`): run dirs once under
   `models/runs/` (`scripts/backup_models.py store`), the team each version played in `models/teams/<version>.json`
@@ -997,7 +993,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   at least 2 TB free. **What must be kept** (the owner, Nov 22): "a golden replay saved per model version (and if
   there's a reason to collect more than one, like 51-networks vs single-network do that too). If you also happen to
   get a run from the start to the end (no golden run, no segmenting) save the best one of those too per version of
-  the model [...] Best is defined as 'fewest cheated items, completed in the fewest frames' in that order." Other
+  the model [...] Best is defined as 'fewest cheated items, completed in the fewest frames' in that order." (The
+  golden replay per version was dropped on Dec 13, above; the best whole run is still kept.) Other
   replays (deaths included) may be kept to peek at later, within reason. Near the 2 TB floor: **ask the owner what
   to trim; never trim without asking.**
 - **The owner's takes are filed only when he names them** (the owner, Nov 25: "Place these somewhere durable (along
