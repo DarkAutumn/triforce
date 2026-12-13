@@ -177,6 +177,15 @@ pub fn fired(change: &Change) -> bool {
         && change.state.animation_state(AnimationKind::Beams) != AnimationState::Inactive
 }
 
+/// The way the step's sword shot left: the action's direction, but a split swing's (action schema 5,
+/// [`crate::split::SplitPlay::shot_second`]) the way it started facing when its turn never landed by the shot's frame.
+pub fn shot_direction(change: &Change) -> Direction {
+    match &change.split {
+        Some(sides) if !sides.play.shot_second() => change.action.direction.opposite(),
+        _ => change.action.direction,
+    }
+}
+
 /// The step's sword shot damaged a monster. The shot flew during the step (in flight before it, or made by it:
 /// [`fired`]) and stopped in it: slot $0E left state $10. A shot that overlaps a monster stops there, damaged or
 /// not (asm:SwordShot_CheckMonsterCollision calls asm:SwordShot_HandleBlocked: $10 becomes $11, the spread), and
@@ -275,7 +284,7 @@ impl BeamStats {
             self.lined += 1;
             if !fired && matches!(change.action.kind, ActionKind::Move | ActionKind::Wait) {
                 self.lined_unfired += 1;
-            } else if fired && lined.contains(&change.action.direction) {
+            } else if fired && lined.contains(&shot_direction(change)) {
                 self.shots_lined += 1;
             }
         }

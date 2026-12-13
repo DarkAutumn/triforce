@@ -337,10 +337,12 @@ class Teachers:
     """Each family's teacher (the network that plays its rooms today: ``registry.policy_checkpoint(key, root,
     route)``, on ``route`` a family's ``late.<route>`` over its ``promoted``, a room slot's key its room's run, or the
     given checkpoints; ``teacher_paths``), on ``device``, labelling rows in batches: joint log-probs ``[n, 352]`` and
-    values.  ``weights``: key -> the weight of its rows' teacher term (default 1; 0: no teacher term for that key)."""
+    values.  ``weights``: key -> the weight of its rows' teacher term (default 1; 0: no teacher term for that key).
+    ``configs``: key -> the task its teacher plays and labels (``registry.check_split``: a family with the split swing
+    on refuses a teacher that never learned it)."""
 
     def __init__(self, keys, device, root=None, checkpoints: Optional[dict] = None,
-                 weights: Optional[dict] = None, route: Optional[str] = None):
+                 weights: Optional[dict] = None, route: Optional[str] = None, configs: Optional[dict] = None):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.device = torch.device(device)
         self.weights = {key: float((weights or {}).get(key, 1.0)) for key in keys}
@@ -349,13 +351,16 @@ class Teachers:
         # Each teacher as run.json names it (round 40, `lineage.identity`: family, run, iterations, SHA-1).
         self.identities: dict[str, dict] = {}
         loaded: dict[str, tuple] = {}
+        saves: dict[str, dict] = {}
         chosen = teacher_paths(keys, root, checkpoints, route)
         for key in keys:
             path = chosen[key]
             real = str(Path(path).resolve())
             if real not in loaded:
-                network, checkpoint = registry.load_model(path)
-                loaded[real] = network.to(self.device).eval(), lineage.identity(checkpoint, path)
+                network, saves[real] = registry.load_model(path)
+                loaded[real] = network.to(self.device).eval(), lineage.identity(saves[real], path)
+            if configs and key in configs:
+                registry.check_split(saves[real], path, [configs[key]])
             self.networks[key], self.identities[key] = loaded[real]
             self.paths[key] = str(path)
         self._native: dict[str, object] = {}

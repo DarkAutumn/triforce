@@ -55,7 +55,7 @@ from typing import Optional
 import torch
 
 from . import __version__, paths, store
-from ._native import ACTION_SCHEMA_VERSION, OBS_SCHEMA_VERSION, OBS_SPEC, OLDEST_OBS_SCHEMA
+from ._native import ACTION_SCHEMA_VERSION, OBS_SCHEMA_VERSION, OBS_SPEC, OLDEST_ACTION_SCHEMA, OLDEST_OBS_SCHEMA
 from ._native import act_mode as act_mode_spelling
 from ._native import routes as native_routes
 
@@ -402,8 +402,10 @@ def schema_problem(checkpoint: dict) -> Optional[str]:
     the network architecture it records (AGENTS.md "Versioning"), never by its run's ``version``."""
     from . import nets  # pylint: disable=import-outside-toplevel,cyclic-import
     action = checkpoint.get('action_schema_version')
-    if action != ACTION_SCHEMA_VERSION:
-        return f"action schema {action}, this code's is {ACTION_SCHEMA_VERSION}"
+    # Action schema 5 (the split swing) gave SWORD's and BEAMS' unused third head the form: a schema 4 network has
+    # the same heads and shapes and plays unchanged while the split is masked (its family's switch off).
+    if not isinstance(action, int) or not OLDEST_ACTION_SCHEMA <= action <= ACTION_SCHEMA_VERSION:
+        return f"action schema {action}, this code reads schemas {OLDEST_ACTION_SCHEMA} to {ACTION_SCHEMA_VERSION}"
     obs = checkpoint.get('obs_schema_version')
     if not isinstance(obs, int) or not OLDEST_OBS_SCHEMA <= obs <= OBS_SCHEMA_VERSION:
         hint = f"; {CONVERT_HINT}" if obs == CONVERTIBLE_OBS_SCHEMA else ""
@@ -429,6 +431,32 @@ def load_checkpoint(path, check_schema: bool = True) -> dict:
                                       f"{model_version(path) or 'unknown'}; models load by their schemas, not "
                                       "by version)")
     return checkpoint
+
+
+# The action schema that brought the split swing (SWORD/BEAMS d SPLIT, docs/split-swing-design.md).
+SPLIT_ACTION_SCHEMA = 5
+
+
+def split_problem(checkpoint: dict, config) -> Optional[str]:
+    """Why ``checkpoint`` (a loaded dict) can't play ``config`` (a ``SpecialistConfig``), None when it can: a family
+    with ``items: {split_swing: true}`` offers the split, which a network of an older action schema never learned (its
+    SPLIT odds would be an untrained head's, docs/split-swing-design.md 2.7)."""
+    action = checkpoint.get('action_schema_version')
+    if not isinstance(action, int) or action >= SPLIT_ACTION_SCHEMA:
+        return None
+    if not (config.to_dict().get('items') or {}).get('split_swing'):
+        return None
+    return (f"action schema {action} has no split swing, and {config.name} turns it on "
+            f"(items: {{split_swing: true}}): train a schema {SPLIT_ACTION_SCHEMA} network for it, or turn the switch off")
+
+
+def check_split(checkpoint: dict, path, configs) -> None:
+    """Raises SchemaMismatchError when ``split_problem`` refuses ``checkpoint`` (loaded from ``path``) for any of
+    ``configs``."""
+    for config in configs:
+        problem = split_problem(checkpoint, config)
+        if problem is not None:
+            raise SchemaMismatchError(f"{path}: can't play this model: {problem}")
 
 
 def load_model(path, check_schema: bool = True, obs_spec: Optional[dict] = None):

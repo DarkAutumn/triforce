@@ -24,9 +24,9 @@ from . import __version__, _native, replay, store
 from .paths import SPECIALISTS_DIR, STATES_DIR
 from .provenance import (checkpoint_description, checkpoint_label, code_version, data_hash, has_hit_head,
                          location_text, models_header, network_description, replay_models)
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, checkpoint_sha1,
-                       load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint, room_keys,
-                       room_policy, route_part_key, route_policy, split_policy)
+from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, check_split,
+                       checkpoint_sha1, load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint,
+                       room_keys, room_policy, route_part_key, route_policy, split_policy)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -646,6 +646,7 @@ class Policies:
         loaded: Dict[str, object] = {}
         described: Dict[str, dict] = {}
         reads: Dict[str, Dict[str, str]] = {}
+        saves: Dict[str, dict] = {}
         for name in sorted(known):
             keys = [name]
             if parts:
@@ -677,6 +678,7 @@ class Policies:
             for key in keys:
                 network = given.get(key)
                 act = DEFAULT_ACT
+                saved = None
                 if network is None:
                     if key in overrides:
                         path = overrides[key]
@@ -693,8 +695,10 @@ class Policies:
                             loaded[real] = network.to_native()
                             described[real] = checkpoint_description(network, saved, path)
                             reads[real] = switched_reads(network)
+                            saves[real] = saved
                     native = loaded[real]
                     read = reads[real]
+                    saved = saves[real]
                     self.described[key] = described[real]
                     self.checkpoints[key] = str(path)
                     act = act_mode(path)
@@ -703,6 +707,8 @@ class Policies:
                     read = switched_reads(network)
                     self.described[key] = network_description(network)
                 config = configs.get(name) or chain_config(name, route, trained=bool(read))
+                if saved is not None:
+                    check_split(saved, path, [config])
                 check_inputs(key, read, config, route, given=name in configs)
                 self.names.append(key)
                 self.configs.append(config)

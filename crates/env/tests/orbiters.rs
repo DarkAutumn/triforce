@@ -210,6 +210,7 @@ fn step(ram: &[Ram], from: usize, to: usize, action: &str) -> Change {
         enemies_stunned: Vec::new(),
         items_gained: Vec::new(),
         credit: Default::default(),
+        split: None,
     }
 }
 

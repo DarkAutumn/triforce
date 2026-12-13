@@ -8,7 +8,7 @@ use crate::config::{ConfigError, SpecialistConfig};
 use crate::end_conditions::{DROPS_LEFT, RETREAT};
 use crate::rewards::{
     NEUTRAL, Outcome, PENALTY_BOMB_SPOILED, PENALTY_BOMB_WASTED, PENALTY_KEY_WASTED, PENALTY_UNLANDED_CREDIT,
-    REWARD_LARGE, REWARD_MANHANDLA_HAND,
+    REWARD_LARGE, REWARD_MANHANDLA_HAND, REWARD_SPLIT_SWING_HIT, REWARD_SPLIT_SWING_SECOND,
     REWARD_MAXIMUM, REWARD_MEDIUM, REWARD_MINIMUM, REWARD_SMALL, REWARD_TINY, StepRewards,
 };
 use std::collections::{HashMap, HashSet};
@@ -111,6 +111,19 @@ fn splits_under_shot(state: &GameView, e: &zelda::game::Enemy) -> bool {
 /// shares and no hit: 0.10 each against its 0.25 (elsewhere until then 0.75), except the NSU Room's Keese, which pay
 /// nothing for a bomb ([`NO_KEESE_BOMB_PAY`]).
 pub const SPLIT_CHILD_REWARD: f64 = 0.1;
+
+/// A split swing's price per side hit (action schema 5, docs/split-swing-design.md 2.5; the lead's starting price,
+/// tuned on the run's teacher reads): with V what the step's hit would pay a plain swing (`reward-beam-hit`'s
+/// `REWARD_MEDIUM` when its shot flies and a counted hit is not a split's, else `reward-hit`'s `REWARD_SMALL`, decayed
+/// once for the step), a split that hits one side pays this share of V (`reward-split-swing-hit`, inside the step's
+/// clamp, a little less than the plain swing the other way), both sides twice that (the second
+/// `reward-split-swing-second`, outside the clamp: [`crate::rewards::is_unclamped`]), none the plain miss. A side
+/// counts with a hit the critic counts: a Vire's or a Zol's splitting hit (a plain swing pays `reward-hit` for it),
+/// not a split child's (it keeps its own [`SPLIT_CHILD_REWARD`] whatever swing hit it, so a split pays it no more than
+/// a plain swing); a boss hit pays `reward-boss-hit` as on any step. The sides are by time
+/// ([`zelda::change::SplitSides`]); a predicted shot hit counts for the side the shot left toward, so its take-back
+/// takes that side ([`crate::rewards::price_predictions`]).
+pub const SPLIT_SWING_SHARE: f64 = 0.85;
 
 /// What a look-ahead prediction's firing step was paid for it ([`crate::rewards::price_predictions`]), kept by the
 /// critic until the prediction settles ([`GameplayCritic::set_prices`]).
@@ -847,8 +860,14 @@ impl GameplayCritic {
         };
         let (mut split_hit, mut children) = (false, 0);
         let mut paid: Vec<(u8, i32)> = Vec::new();
-        let counted = |&&(slot, _): &&(u8, i32)| !Self::unpaid(change, slot) && !self.withheld(c, slot);
-        for hit in change.enemies_hit.iter().filter(counted) {
+        let counts = |slot: u8| !Self::unpaid(change, slot) && !self.withheld(c, slot);
+        // A split swing's sides with a counted hit (a splitting hit counts, as a plain swing pays `reward-hit` for it; a
+        // child doesn't, it keeps its own share whatever swing hit it: [`SPLIT_SWING_SHARE`]). In a cave a split is
+        // charged as a plain swing (`penalty-attack-cave`).
+        let split = change
+            .split_sides_hit(|slot| counts(slot) && !Self::is_child(change, slot))
+            .filter(|_| !curr.in_cave());
+        for hit in change.enemies_hit.iter().filter(|&&(slot, _)| counts(slot)) {
             if Self::is_child(change, hit.0) {
                 children += 1;
             } else if splits(hit) {
@@ -871,27 +890,35 @@ impl GameplayCritic {
             .map(|(_, n)| n)
             .sum();
         let hits = paid.len();
+        let beam_hit = hits != 0
+            && prev.are_beams_available()
+            && curr.animation_state(AnimationKind::Beams) != AnimationState::Inactive;
+        let beam_far = beam_hit
+            && paid.iter().any(|&(i, _)| curr.enemy_by_index(i).is_some_and(|e| e.distance > BEAM_DISTANCE_THRESHOLD));
         if boss_hits != 0 {
             rewards.add_scaled(
                 Outcome::reward("reward-boss-hit", REWARD_LARGE),
                 boss_hits as f64,
             );
-        } else if hits != 0
-            && prev.are_beams_available()
-            && curr.animation_state(AnimationKind::Beams) != AnimationState::Inactive
+        } else if let Some(sides) = split
+            && sides.contains(&true)
         {
             let decay = self.combat_decay(curr.full_location());
-            rewards.add(Outcome::reward("reward-beam-hit", REWARD_MEDIUM * decay));
-            for (index, _) in &paid {
-                if curr
-                    .enemy_by_index(*index)
-                    .is_some_and(|e| e.distance > BEAM_DISTANCE_THRESHOLD)
-                {
-                    rewards.add(Outcome::reward("reward-beam-distance", REWARD_TINY * decay));
-                    break;
-                }
+            let share = SPLIT_SWING_SHARE * if beam_hit { REWARD_MEDIUM } else { REWARD_SMALL } * decay;
+            rewards.add(Outcome::reward(REWARD_SPLIT_SWING_HIT, share));
+            if sides == [true, true] {
+                rewards.add(Outcome::reward(REWARD_SPLIT_SWING_SECOND, share));
             }
-        } else if (hits != 0 || split_hit) && !self.short_catch(c) {
+            if beam_far {
+                rewards.add(Outcome::reward("reward-beam-distance", REWARD_TINY * decay));
+            }
+        } else if split.is_none() && beam_hit {
+            let decay = self.combat_decay(curr.full_location());
+            rewards.add(Outcome::reward("reward-beam-hit", REWARD_MEDIUM * decay));
+            if beam_far {
+                rewards.add(Outcome::reward("reward-beam-distance", REWARD_TINY * decay));
+            }
+        } else if split.is_none() && (hits != 0 || split_hit) && !self.short_catch(c) {
             if !curr.in_cave() {
                 let decay = self.combat_decay(curr.full_location());
                 rewards.add(Outcome::reward("reward-hit", REWARD_SMALL * decay));
@@ -941,7 +968,8 @@ impl GameplayCritic {
     /// `reward-beam-kill` when the hits the look-ahead credits to it kill a monster (not a boss, nor a split's child:
     /// [`SPLIT_CHILD_REWARD`]) that stood out of
     /// melee range ([`beams::MELEE_REACH`]), decayed with the room's combat rewards; `reward-beam-timed` when the
-    /// decision's projection ([`beams::lined_up`]) had the shot meet a monster in the direction fired, whether it
+    /// decision's projection ([`beams::lined_up`]) had the shot meet a monster in the direction fired
+    /// ([`beams::shot_direction`]: a split's turn that never landed sent it back), whether it
     /// does or not (decayed on its own count per room), unless the monster it meets is a split's child or a Vire or a
     /// Zol the shot would split rather than kill (FableFix81 P2: the timed shot let a far shot's split out-pay the
     /// bomb, against the owner's Dec 5 "bombing vire shouldn't pay less"; [`SPLIT_CHILD_REWARD`]). On a MOVE or WAIT
@@ -966,7 +994,7 @@ impl GameplayCritic {
                     })
             });
             if far_kill {
-                // `reward-beam-hit` counted this step's event already.
+                // `reward-beam-hit` (a split's `reward-split-swing-hit`) counted this step's event already.
                 let events = self.room_combat_counts.get(&location).copied().unwrap_or(1);
                 let decay = Self::decay_after(events - 1);
                 rewards.add(Outcome::reward("reward-beam-kill", self.beam_kill_reward * decay));
@@ -986,7 +1014,7 @@ impl GameplayCritic {
                 rewards.add(Outcome::penalty("penalty-beam-unfired", -self.beam_unfired_penalty));
             }
         } else if self.beam_timed_reward > 0.0
-            && let Some(&(_, slot)) = lined.iter().find(|(d, _)| *d == change.action.direction)
+            && let Some(&(_, slot)) = lined.iter().find(|(d, _)| *d == beams::shot_direction(change))
             && !prev.enemy_by_index(slot).is_some_and(|e| splits_under_shot(prev, e))
         {
             let decay = Self::decay(&mut self.timed_shots, location);

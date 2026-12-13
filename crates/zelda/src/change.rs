@@ -159,6 +159,53 @@ pub struct Change {
     pub items_gained: Vec<i16>,
     /// The look-ahead's predictions recorded and settled this step.
     pub credit: Credit,
+    /// A split swing's play and the sides its step's own hits were on (`crate::split`); None for every other action.
+    pub split: Option<SplitSides>,
+}
+
+/// The sides of a split swing's hits (action schema 5, docs/split-swing-design.md 2.4): by time, not by place. A
+/// melee hit before the turn counts for the side the swing started on (`first`), one on or after it for the side it
+/// ended on (`second`); every hit of the shot (the beam, slot `$0E`) counts for the side it left toward
+/// ([`crate::split::SplitPlay::shot_second`]): seen in the step's frames here, predicted by the look-ahead in
+/// [`Change::credit`] (so [`Change::without`] takes a predicted side away with its prediction).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SplitSides {
+    pub play: crate::split::SplitPlay,
+    /// Monster slots the step's frames saw hurt or killed on each side.
+    pub first: Vec<u8>,
+    pub second: Vec<u8>,
+}
+
+impl SplitSides {
+    fn from_log(play: crate::split::SplitPlay, log: &FrameLog) -> SplitSides {
+        let shot = weapon_bit(crate::ledger::SHOT);
+        let mut sides = SplitSides { play, ..SplitSides::default() };
+        for h in log.hits.iter().filter(|h| h.weapons != 0 && (h.damage > 0 || h.killed)) {
+            let second = if h.weapons & shot != 0 { play.shot_second() } else { play.second_side(h.frame) };
+            let side = if second { &mut sides.second } else { &mut sides.first };
+            if !side.contains(&h.slot) {
+                side.push(h.slot);
+            }
+        }
+        sides
+    }
+}
+
+impl Change {
+    /// A split's sides hit, by the hits `paid` accepts (the critic's paid hits) that are still credited to this step
+    /// (`enemies_hit`: a hit an earlier step's prediction owns, an earlier beam's or bomb's landing now, or a swing
+    /// held for a pending blast, is not this split's): `[first, second]`. A predicted shot's hits (this step's `Beams`
+    /// or `Magic` predictions) count for the side the shot left toward. None for an action that is no split.
+    pub fn split_sides_hit(&self, paid: impl Fn(u8) -> bool) -> Option<[bool; 2]> {
+        let sides = self.split.as_ref()?;
+        let ours = |s: u8| paid(s) && self.enemies_hit.iter().any(|&(slot, damage)| slot == s && damage > 0);
+        let mut hit = [sides.first.iter().any(|&s| ours(s)), sides.second.iter().any(|&s| ours(s))];
+        let shot = |p: &&Prediction| matches!(p.weapon, Some(AnimationKind::Beams | AnimationKind::Magic));
+        if self.credit.predictions.iter().filter(shot).any(|p| p.credited.iter().any(|&(s, _)| ours(s))) {
+            hit[usize::from(sides.play.shot_second())] = true;
+        }
+        Some(hit)
+    }
 }
 
 /// The look-ahead's bookkeeping of one step (2.0.3.0, the owner, Dec 4: "Look-ahead settled when the weapon ends";
@@ -228,8 +275,12 @@ impl Change {
             enemies_stunned: Vec::new(),
             items_gained: Vec::new(),
             credit: Credit::default(),
+            split: None,
         };
         let log = std::mem::take(&mut m.hits);
+        if let Some(play) = option.split {
+            change.split = Some(SplitSides::from_log(play, &log));
+        }
         if change.entered_room() {
             // The frames before the exit still land what their weapons hit (Audit79, Dec 5: a blast that killed inside
             // the step leaving the room was taken back); the step observes nothing across the rooms, so what the log
@@ -771,6 +822,7 @@ mod tests {
             projectile_blocks: Vec::new(),
             clip: None,
             menu_frames,
+            split: None,
         };
         Change::new(
             m,

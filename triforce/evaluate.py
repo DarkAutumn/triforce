@@ -309,6 +309,7 @@ def evaluate_specialist(specialist: str | SpecialistConfig, checkpoint, episodes
     jobs = episode_jobs(config, episodes_per_state, seed, clips, states_dir)
 
     network, saved = registry.load_model(checkpoint)
+    registry.check_split(saved, checkpoint, [config])
     policy = network.to_native()
     act = registry.act_mode(checkpoint) if act is None else registry.parse_act(act)
     checkpoint_sha1 = registry.checkpoint_sha1(checkpoint)

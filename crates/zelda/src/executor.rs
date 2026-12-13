@@ -1,6 +1,6 @@
 //! Timed options frame by frame with interrupts, and uncontrollable-frame skipping.
 
-use crate::actions::Action;
+use crate::actions::{Action, Form};
 use crate::attack;
 use crate::blocks::{ProjectileBlock, ShieldWatch};
 use crate::clips::{
@@ -12,6 +12,7 @@ use crate::game::GameView;
 use crate::nes::Nes;
 use crate::room_entry::is_pre_entry;
 use crate::tables::{RAM_SIZE, SRAM_OFFSET, TILE_LAYOUT};
+use crate::split::SplitPlay;
 use crate::submenu;
 use crate::vars::Var;
 use crate::watch::Watch;
@@ -219,6 +220,8 @@ pub struct OptionResult {
     /// movement, no hit: asm:Mode5Play_Update; only the NMI's frame timers run). They don't count against the
     /// action (discounting, frame penalties and the observation's history use `frames - menu_frames`).
     pub menu_frames: u32,
+    /// A split swing's play (`crate::split`): when its press was read and when its turn landed.
+    pub split: Option<crate::split::SplitPlay>,
 }
 
 impl OptionResult {
@@ -531,6 +534,7 @@ impl<S> Executor<S> {
             let in_shove = timed && m.read(ADDR_LINK_SHOVE_DIR) != 0;
             let mut clip = None;
             let mut menu_frames = 0;
+            let mut split = None;
             let opening = std::mem::take(&mut self.ganon_opening)
                 && action.kind == ActionKind::Sword
                 && action.direction == Direction::W;
@@ -551,8 +555,9 @@ impl<S> Executor<S> {
                 match walked {
                     Some(interrupt) => Some(interrupt),
                     None => {
-                        let (interrupt, frames) = self.run_attack(m, action, state);
+                        let (interrupt, frames, played) = self.run_attack(m, action, state);
                         menu_frames = frames;
+                        split = played;
                         interrupt
                     }
                 }
@@ -588,6 +593,7 @@ impl<S> Executor<S> {
                 projectile_blocks: self.blocks.take().unwrap_or_default(),
                 clip,
                 menu_frames,
+                split,
             })
         })();
         self.blocks = None;
@@ -952,10 +958,17 @@ impl<S> Executor<S> {
     /// first when the B item isn't the selected one ([`Self::select_item`]), then the turn frames the game needs and
     /// the press, then the weapon's own frames. RECORDER's press freezes the game for the tune ($98 frames), which
     /// the option waits out: those frozen frames are menu frames too. An attack the buttons can't make from here (the
-    /// mask doesn't offer it) presses nothing. Returns the interrupt that cut the turn short (a hit, a room change,
-    /// game over) and the paused or frozen frames.
-    fn run_attack<N: Nes>(&mut self, m: &mut Machine<N>, action: &Action, state: &GameView) -> (Option<Interrupt>, u32) {
-        let (kind, mut d) = (action.kind, action.direction);
+    /// mask doesn't offer it) presses nothing. A split swing (`crate::split`) presses facing the opposite of its
+    /// direction and turns to it by [`crate::split::turn_now`]'s rule. Returns the interrupt that cut the turn short
+    /// (a hit, a room change, game over), the paused or frozen frames, and a split's play.
+    fn run_attack<N: Nes>(
+        &mut self,
+        m: &mut Machine<N>,
+        action: &Action,
+        state: &GameView,
+    ) -> (Option<Interrupt>, u32, Option<SplitPlay>) {
+        let split = action.form == Form::Split;
+        let (kind, mut d) = (action.kind, if split { action.direction.opposite() } else { action.direction });
         // Round 40: the whirlwind macro's RECORDER first turns Link to the facing that starts the sequence.
         let whirlwind = match self.warp {
             Some(Warp::Whirlwind { level }) if kind == ActionKind::Recorder => {
@@ -967,7 +980,7 @@ impl<S> Executor<S> {
             d = facing;
         }
         let Some(turn_frames) = attack::plan(state, kind, d) else {
-            return (None, 0);
+            return (None, 0, None);
         };
         let mut menu_frames = 0;
         if let Some(slot) = submenu::slot(kind)
@@ -975,7 +988,7 @@ impl<S> Executor<S> {
         {
             menu_frames = self.select_item(m, slot);
             if m.read(submenu::ADDR_SELECTED_ITEM) != slot {
-                return (None, menu_frames);
+                return (None, menu_frames, None);
             }
         }
         // The turn, closed loop on the real game (a lag frame repeats a decision); a few frames past the plan's
@@ -1005,15 +1018,15 @@ impl<S> Executor<S> {
             let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             match detect_interrupt(&before, &after, start_near) {
                 Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) => {
-                    return (Some(i), menu_frames);
+                    return (Some(i), menu_frames, None);
                 }
-                _ if SCROLLING_MODES.contains(&after.mode) => return (Some(Interrupt::Transition), menu_frames),
+                _ if SCROLLING_MODES.contains(&after.mode) => return (Some(Interrupt::Transition), menu_frames, None),
                 _ => {}
             }
             before = after;
         };
         let Some(press) = press else {
-            return (None, menu_frames);
+            return (None, menu_frames, None);
         };
         // In a busy room the game skips input on lag frames: a one-frame press can go unread. Hold the buttons one
         // more frame when nothing started (holding is no new press once the game has read it).
@@ -1024,27 +1037,44 @@ impl<S> Executor<S> {
             menu_frames += self.play_recorder(m, press);
             if let Some((level, _)) = whirlwind {
                 let (interrupt, frozen) = self.run_warp(m, level, true);
-                return (interrupt, menu_frames + frozen);
+                return (interrupt, menu_frames + frozen, None);
             }
             if let Some(Warp::Dock { level, .. }) = self.warp
                 && crate::clips::on_dock_spot(state)
             {
                 let (interrupt, frozen) = self.run_warp(m, level, false);
-                return (interrupt, menu_frames + frozen);
+                return (interrupt, menu_frames + frozen, None);
             }
-            return (None, menu_frames);
+            return (None, menu_frames, None);
         }
         self.step(m, press, 1);
         if m.read(ADDR_LINK_STATUS) == 0 && m.read(ADDR_SWORD_ANIMATION) == 0 {
             self.step(m, press, 1);
         }
+        // The split's turn: the game's swing clock (`split::swing_frame`) decides the frame, the step's hit log the
+        // first side's hit; the turn's direction is held until Link faces it (a lag frame may eat one press).
+        let mut play = split.then(SplitPlay::default);
+        let sword = crate::ledger::weapon_bit(crate::ledger::SWORD);
         for _ in 0..MAX_ANIMATION_WAIT {
-            self.step(m, 0, 1);
+            let mut input = 0;
+            if play.as_ref().is_some_and(|p| p.turn.is_none()) {
+                let first_side_hit = m.hits.hits.iter().any(|h| h.weapons & sword != 0);
+                if crate::split::turn_now(m.ram(), first_side_hit) {
+                    input = direction_buttons(action.direction);
+                }
+            }
+            self.step(m, input, 1);
+            if let Some(p) = play.as_mut()
+                && p.turn.is_none()
+                && m.read(ADDR_LINK_DIRECTION) == action.direction.value()
+            {
+                p.turn = crate::split::swing_frame(m.ram()).map(|f| (f, m.frame));
+            }
             if m.read(ADDR_LINK_STATUS) == 0 && m.read(ADDR_SWORD_ANIMATION) == 0 {
                 break;
             }
         }
-        (None, menu_frames)
+        (None, menu_frames, play)
     }
 
     /// One play of the recorder: the press (held a second frame when the first started nothing) and the freeze waited

@@ -107,8 +107,13 @@ def main(argv=None) -> Path:
     with progress_job('lab-record', 'eval', total, unit='decisions', root=args.logs_dir,
                       work=work(train_steps=total)) as progress:
         out.mkdir(parents=True, exist_ok=True)
-        teachers = Teachers(keys, args.device, root, checkpoints=overrides, route=args.state_route)
-        student = registry.load_model(args.student)[0] if args.student else teachers.networks[keys[0]]
+        configs = {f.key: f.config for f in families}
+        teachers = Teachers(keys, args.device, root, checkpoints=overrides, route=args.state_route, configs=configs)
+        if args.student:
+            student, saved = registry.load_model(args.student)
+            registry.check_split(saved, args.student, list(configs.values()))
+        else:
+            student = teachers.networks[keys[0]]
         from .train import parse_try_others  # pylint: disable=import-outside-toplevel
         collector = MultiCollector(families, out / 'run', args.steps_per_env, 0.99, 0.95, seed=args.seed,
                                    states_dir=args.states_dir, teachers=teachers, actor=args.actor,

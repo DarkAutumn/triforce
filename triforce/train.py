@@ -504,6 +504,7 @@ def initial_model(args, config: SpecialistConfig, root):
     # obs.target wants the full layout: an older checkpoint without `target` is widened (zero-initialised inputs).
     wanted = obs_spec_from_space(observation_space()) if config.obs.target else None
     network, checkpoint = registry.load_model(source, obs_spec=wanted)
+    registry.check_split(checkpoint, source, [config])
     parent = lineage.identity(checkpoint, source)
     added = sorted(set(network.config.obs_spec) - set(checkpoint['model_config']['obs_spec']))
     if added:

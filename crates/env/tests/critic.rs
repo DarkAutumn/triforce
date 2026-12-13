@@ -7,7 +7,7 @@ mod common;
 use env::SpecialistConfig;
 use env::critic::{
     BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, PBRS_GAMMA, ROOM_STEP_GRACE,
-    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_CHILD_REWARD,
+    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_CHILD_REWARD, SPLIT_SWING_SHARE,
 };
 use env::end_conditions::{
     BOSS_DEAD_AND_HEART, DEATH, EXIT_CORRECT, EXIT_WRONG, EndConditions, MAX_STEPS, NO_PROGRESS,
@@ -28,6 +28,8 @@ use zelda::room::{Target, Wavefront};
 use zelda::tables::{self, RAM_SIZE};
 use zelda::enums::AnimationKind;
 use zelda::ledger::{Prediction, Settlement};
+use zelda::change::SplitSides;
+use zelda::split::SplitPlay;
 use zelda::{Action, ActionMask, Change, GameMap, GameView, MapLocation, Observed, Var};
 
 static MAP: LazyLock<Arc<GameMap>> = LazyLock::new(|| Arc::new(GameMap::builtin()));
@@ -116,6 +118,7 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         enemies_stunned: Vec::new(),
         items_gained: Vec::new(),
         credit: Default::default(),
+        split: None,
     }
 }
 
@@ -1097,6 +1100,100 @@ fn an_unlanded_shot_or_stun_is_taken_back_exactly_outside_the_clamp() {
     assert!(approx(value(&critique(&mut c, &stun), "reward-boomerang-stun"), REWARD_SMALL), "the real stun pays");
 }
 
+/// `change` as a split swing (action schema 5) whose turn landed on swing frame 5 (`turned`) or never did, with its
+/// step's own hits (one point each, observed and credited) on the side each was on.
+fn split_swing(change: Change, turned: bool, first: &[u8], second: &[u8]) -> Change {
+    let landed: Vec<(u8, i32)> = first.iter().chain(second).map(|&slot| (slot, 1)).collect();
+    let mut c = hits(change, &landed);
+    c.split = Some(SplitSides {
+        play: SplitPlay { turn: turned.then_some((5, 100)) },
+        first: first.to_vec(),
+        second: second.to_vec(),
+    });
+    c
+}
+
+/// docs/split-swing-design.md 2.5: a split pays `SPLIT_SWING_SHARE` of the plain swing's V per side hit, the first
+/// inside the clamp, the second outside it; no side hit is the plain miss. V is the critic's branch: `reward-hit`'s
+/// 0.25 with no shot flying, `reward-beam-hit`'s 0.5 with one. A Vire's splitting hit makes a side. The combat decay is
+/// taken once for the step.
+#[test]
+fn a_split_swing_pays_its_share_of_the_hit_per_side() {
+    // Stalfos 3 south of Link (the side a split N starts on), 4 north, both in melee range (no shot lined up).
+    let mut base = Ram::new();
+    base.enemy(3, enemy::STALFOS, 120, 161).enemy(4, enemy::STALFOS, 120, 121);
+    let swing = |first: &[u8], second: &[u8]| split_swing(step(&base, &base, "SWORD N SPLIT"), true, first, second);
+    let share = SPLIT_SWING_SHARE * REWARD_SMALL;
+    let one_side: [(&[u8], &[u8]); 2] = [(&[3], &[]), (&[], &[4])];
+    for (first, second) in one_side {
+        let one = critique(&mut critic(), &swing(first, second));
+        assert_eq!(names(&one), ["reward-split-swing-hit"], "{first:?} {second:?}");
+        assert!(approx(value(&one, "reward-split-swing-hit"), 0.2125) && approx(share, 0.2125));
+    }
+    let both = critique(&mut critic(), &swing(&[3], &[4]));
+    assert_eq!(names(&both), ["reward-split-swing-hit", "reward-split-swing-second"]);
+    assert!(approx(value(&both, "reward-split-swing-second"), share) && approx(both.value(), 0.425));
+    let unclamped = env::rewards::is_unclamped;
+    assert!(unclamped("reward-split-swing-second") && !unclamped("reward-split-swing-hit"));
+    assert_eq!(names(&critique(&mut critic(), &swing(&[], &[]))), ["penalty-attack-miss"]);
+    // The plain swing's hit: V.
+    let plain = critique(&mut critic(), &hits(step(&base, &base, "SWORD N"), &[(4, 1)]));
+    assert_eq!(names(&plain), ["reward-hit"]);
+    // A shot flying after a BEAMS split: V is 0.5.
+    let flying = base.with(Var::BeamAnimation, 16);
+    let beam = critique(&mut critic(), &split_swing(step(&base, &flying, "BEAMS N SPLIT"), true, &[3], &[4]));
+    assert_eq!(names(&beam), ["reward-split-swing-hit", "reward-split-swing-second"]);
+    assert!(approx(value(&beam, "reward-split-swing-hit"), 0.425) && approx(beam.value(), 0.85));
+    // A Vire the blade splits (two hearts, one point) counts for its side.
+    let mut vire = base.clone();
+    vire.enemy(2, enemy::VIRE, 120, 161);
+    vire.0[tables::OBJ_HEALTH.0 + 2] = 0x20;
+    let r = critique(&mut critic(), &split_swing(step(&vire, &vire, "SWORD N SPLIT"), true, &[2], &[4]));
+    assert_eq!(names(&r), ["reward-split-swing-hit", "reward-split-swing-second"]);
+    // Past the room's threshold both shares are halved: one combat event for the step.
+    let mut c = critic();
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        critique(&mut c, &hits(step(&base, &base, "SWORD N"), &[(3, 1)]));
+    }
+    let decayed = critique(&mut c, &swing(&[3], &[4]));
+    assert!(approx(value(&decayed, "reward-split-swing-hit"), share * 0.5));
+    assert!(approx(value(&decayed, "reward-split-swing-second"), share * 0.5));
+    // A hit an earlier step owns (an earlier beam's or bomb's landing during the split, discounted out of
+    // `enemies_hit`) is seen but makes no side: the split pays what a plain swing would, nothing.
+    let mut owned = swing(&[3], &[]);
+    owned.enemies_hit.clear();
+    assert!(critique(&mut critic(), &owned).is_empty(), "an owned hit pays the split nothing");
+}
+
+/// docs/split-swing-design.md 2.5, the take-back: a BEAMS split whose blade hits the side it started on (Stalfos 4,
+/// south) and whose shot's look-ahead predicts a hit on the side it ends on (Stalfos 3, north, two hearts: no kill)
+/// pays 1.7 V (V = `reward-beam-hit`'s 0.5), the second side outside the clamp; the prediction is priced 0.85 V, the
+/// second side, and taken back whole when its hit never lands. A shot whose turn never landed left the first way
+/// (south): its hit counts for the first side, already paid, and it is no timed shot at the Stalfos north.
+#[test]
+fn a_split_swings_predicted_second_side_is_taken_back_whole() {
+    let mut room = Ram::new();
+    room.enemy(3, enemy::STALFOS, 120, 96).enemy(4, enemy::STALFOS, 120, 161);
+    room.0[tables::OBJ_HEALTH.0 + 3] = 0x20;
+    let fired = room.with(Var::BeamAnimation, 16);
+    let shot = predicted(split_swing(step(&room, &fired, "BEAMS N SPLIT"), true, &[4], &[]), &[(3, 1)]);
+    let id = shot.credit.predictions[0].id;
+    let mut c = critic();
+    let (paid, prices) = fire(&mut c, &shot);
+    let share = SPLIT_SWING_SHARE * REWARD_MEDIUM;
+    assert_eq!(names(&paid), ["reward-split-swing-hit", "reward-split-swing-second", "reward-beam-timed"]);
+    assert!(approx(value(&paid, "reward-split-swing-hit"), share));
+    assert!(approx(value(&paid, "reward-split-swing-second"), share));
+    assert!(approx(share, 0.425) && approx(prices[0].1.whole, share), "{prices:?}");
+    let r = critique(&mut c, &settle(&fired, vec![settled(id, AnimationKind::Beams, &[(3, 1)], &[3])]));
+    assert!(approx(value(&r, "penalty-unlanded-credit"), -share));
+
+    let back = predicted(split_swing(step(&room, &fired, "BEAMS N SPLIT"), false, &[4], &[]), &[(3, 1)]);
+    let (paid, prices) = fire(&mut critic(), &back);
+    assert_eq!(names(&paid), ["reward-split-swing-hit"]);
+    assert!(approx(value(&paid, "reward-split-swing-hit"), share) && approx(prices[0].1.whole, 0.0), "{prices:?}");
+}
+
 /// 2.0.3.0, the wall's bomb (the owner: "make sure it's not a negative reward there [...] Bomb -> push enemies away ->
 /// miss = net negative. Bomb -> push enemies away -> hits wall = same reward for hitting the wall [...] Perhaps
 /// slightly lower"): a bomb laid at the wall with a Stalfos in its look-ahead (and `reward.wall_bomb_kill` for it) is
@@ -1202,6 +1299,10 @@ fn a_split_family_is_one_price_however_it_dies() {
         assert!(approx(sword[3].value(), SPLIT_CHILD_REWARD));
         let swords: f64 = sword.iter().map(StepRewards::value).sum();
         assert!(approx(swords, REWARD_SMALL + 2.0 * SPLIT_CHILD_REWARD) && approx(swords, 0.45), "{swords}");
+        // A split swing that hits only a child pays the child's share, no more than a plain swing: a child makes no
+        // side (docs/split-swing-design.md 2.5).
+        let child_split = split_swing(step(&split, &one, "SWORD N SPLIT"), true, &[], &[3]);
+        assert_eq!(names(&critique(&mut critic(), &child_split)), ["reward-split-child"]);
 
         let placed = whole.with(Var::BombOrFlameAnimation, 18);
         let bomb = critique(&mut critic(), &predicted(step(&whole, &placed, "BOMB N"), &[(4, hp as i32 >> 4)]));

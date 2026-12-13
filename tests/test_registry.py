@@ -386,9 +386,12 @@ def test_a_model_loads_by_its_schemas_and_its_version_is_provenance(tmp_path):
     registry.load_model(path.parent)
     checkpoint = registry.load_checkpoint(path)
     action, obs, oldest = _native.ACTION_SCHEMA_VERSION, _native.OBS_SCHEMA_VERSION, registry.OLDEST_OBS_SCHEMA
+    reads = f"this code reads schemas {_native.OLDEST_ACTION_SCHEMA} to {action}"
     for change, message in (
-            ({'action_schema_version': action - 1}, f"action schema {action - 1}, this code's is {action}"),
-            ({'action_schema_version': None}, f"action schema None, this code's is {action}"),
+            ({'action_schema_version': _native.OLDEST_ACTION_SCHEMA - 1},
+             f"action schema {_native.OLDEST_ACTION_SCHEMA - 1}, {reads}"),
+            ({'action_schema_version': action + 1}, f"action schema {action + 1}, {reads}"),
+            ({'action_schema_version': None}, f"action schema None, {reads}"),
             ({'obs_schema_version': obs + 1}, f"observation schema {obs + 1}, this code reads schemas {oldest} to "),
             ({'obs_schema_version': oldest - 1}, f"observation schema {oldest - 1}, this code reads schemas"),
             ({'model_config': {**checkpoint['model_config'], 'arch': 'nope'}}, "network architecture 'nope', this "
@@ -401,3 +404,30 @@ def test_a_model_loads_by_its_schemas_and_its_version_is_provenance(tmp_path):
             registry.load_model(bad.parent)
         assert str(error.value).startswith(f"{bad}: ")
         assert f"(trained by triforce {triforce.__version__}; models load by their schemas" in str(error.value)
+    # Action schema 4 (before the split swing) has schema 5's heads and shapes: it loads, playing plain swings.
+    assert registry.schema_problem({**checkpoint, 'action_schema_version': _native.OLDEST_ACTION_SCHEMA}) is None
+    assert checkpoint['action_schema_version'] == action                # a saved checkpoint records this code's
+
+
+class _Task:  # pylint: disable=too-few-public-methods
+    """A SpecialistConfig's two fields ``registry.split_problem`` reads."""
+
+    def __init__(self, split_swing: bool):
+        self.name = 'darknut'
+        self._items = {'split_swing': True} if split_swing else {}
+
+    def to_dict(self):
+        return {'items': self._items}
+
+
+def test_a_family_with_the_split_swing_on_refuses_an_older_action_schema():
+    """Lead, Dec 13: a schema 4 network never learned the split, so a family with ``items: {split_swing: true}``
+    refuses it at load, naming the switch; schema 5, or the switch off, plays."""
+    old, new = {'action_schema_version': _native.OLDEST_ACTION_SCHEMA}, {'action_schema_version': ACTION_SCHEMA}
+    assert registry.split_problem(old, _Task(False)) is None
+    assert registry.split_problem(new, _Task(True)) is None
+    registry.check_split(old, 'x.pt', [_Task(False)])
+    with pytest.raises(registry.SchemaMismatchError, match=r"x.pt: can't play this model: action schema 4 has no "
+                                                           r"split swing, and darknut turns it on \(items: "
+                                                           r"\{split_swing: true\}\)"):
+        registry.check_split(old, 'x.pt', [_Task(False), _Task(True)])

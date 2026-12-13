@@ -1524,6 +1524,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         }
         self.mask_rules = rules;
         self.session.set_clips(config.clips.enabled);
+        self.session.set_split_swings(config.items.split_swing);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
         let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
         self.session.set_clips_allowed(allowed);

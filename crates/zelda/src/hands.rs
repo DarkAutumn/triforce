@@ -340,6 +340,7 @@ mod tests {
             enemies_stunned: Vec::new(),
             items_gained: Vec::new(),
             credit: Default::default(),
+            split: None,
         }
     }
 
