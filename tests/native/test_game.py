@@ -167,7 +167,7 @@ def test_a_state_file_says_whether_it_carries_the_watch(game):
     saved = game.save_state()
     info = native.state_info(saved)
     assert info['version'] == native.STATE_VERSION == 7
-    assert info['watch'] == native.WATCH_VERSION == 1 and info['watch_read']
+    assert info['watch'] == native.WATCH_VERSION == 2 and info['watch_read']    # 2: GanonScout's Ganon memory
     assert list(info['sections']) == ['WTCH'] and info['sections']['WTCH'] > 2
     assert game.snapshot().watched and native.Snapshot.from_state_file(saved).watched
     assert native.Snapshot.from_state_file(saved).state_file() == saved == game.snapshot().state_file()

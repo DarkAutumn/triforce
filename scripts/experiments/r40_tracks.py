@@ -44,6 +44,11 @@ tracks the audit found stale or without a state, then every track of each ``--ad
 (copies), but those ``--exclude`` names (``family/track`` globs) and those whose name the folder already has. Tracks of
 bare (``d2first``) states are kept as the store has them whatever their verdict (round 40 changed no ``d2first``
 state). It prints what it dropped and added and writes the list beside the audit (``compose.json``).
+
+**Phase tracks** (2.0.4.0, T4: ``trajectory.json`` with a ``phase``, ``scripts/phase_starts.py``): their ``0000.state``
+is a moment inside the room (its clear), never the reset, so ``audit`` only checks that it lies in its seed state's
+room (verdict ``phase``, else ``stale``), and ``compose`` keeps and adds them as it does belonging tracks; a seed's
+verdict in ``table`` ignores them (they are no backward track).
 """
 import argparse
 import fnmatch
@@ -60,6 +65,7 @@ INVENTORY = range(0x657, 0x680)
 COUNTERS = {'cycle $52A': 0x52A, 'help $50': 0x50, 'streak $627': 0x627}
 NAMED = {0x658: 'bombs', 0x66E: 'keys', 0x66F: 'containers', 0x671: 'triforce', 0x66D: 'rupees'}
 ROUTES = ('d3first', 'd2first')
+KEPT = ('belongs', 'phase')        # the verdicts compose keeps and adds
 
 
 def tasks(route: str) -> list:
@@ -150,7 +156,7 @@ def audit(roots: list, out: Path):
     from triforce import jobs  # pylint: disable=import-outside-toplevel
     from triforce._native import Game  # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist  # pylint: disable=import-outside-toplevel
-    from triforce.inputs import untracked  # pylint: disable=import-outside-toplevel
+    from triforce.inputs import PHASE_KINDS, untracked  # pylint: disable=import-outside-toplevel
     jobs.require_job()
     game = Game(seed=0, states_dir=str(STATES_DIR))
     seeds_read: dict = {}
@@ -174,8 +180,18 @@ def audit(roots: list, out: Path):
             if isinstance(reference, str):
                 row.update(verdict='stale', diffs=[reference])
             else:
-                diffs = differences(read_state(game, first), reference)
-                row.update(verdict='stale' if diffs else 'belongs', diffs=diffs, task=reference['task'])
+                here = read_state(game, first)
+                if meta.get('phase') is not None:
+                    # A phase track (2.0.4.0, T4, scripts/phase_starts.py): its point is a moment inside the room, not
+                    # the reset; it belongs while it is in its seed's room and names a kind the loader takes.
+                    diffs = [] if here['location'] == reference['location'] else \
+                        [f"room {here['location']}->{reference['location']}"]
+                    if meta['phase'] not in PHASE_KINDS:
+                        diffs.append(f"phase {meta['phase']!r} is no phase kind {PHASE_KINDS}")
+                    row.update(verdict='stale' if diffs else 'phase', diffs=diffs, task=reference['task'])
+                else:
+                    diffs = differences(here, reference)
+                    row.update(verdict='stale' if diffs else 'belongs', diffs=diffs, task=reference['task'])
         result['tracks'][f'{root}/{family}/{track}'] = row
         jobs.progress(done, len(every), 'tracks')
     for route in ROUTES:
@@ -202,8 +218,9 @@ def audit(roots: list, out: Path):
 
 
 def seed_verdict(row: dict, root: str) -> str:
-    """A seed state's verdict in ``root``: belongs (a belonging track), stale (only stale ones), none."""
-    mine = [t for t in row['tracks'] if t['root'] == root]
+    """A seed state's verdict in ``root``: belongs (a belonging track), stale (only stale ones), none. A phase track
+    is no track of the seed's (it is no backward curriculum)."""
+    mine = [t for t in row['tracks'] if t['root'] == root and t['verdict'] != 'phase']
     if any(t['verdict'] == 'belongs' for t in mine):
         return 'belongs'
     return 'stale' if mine else 'none'
@@ -358,7 +375,7 @@ def compose(audit_file: Path, store: Path, adds: list, excludes: list, out: Path
         if Path(row['root']) != store.resolve():
             continue
         name = f"{row['family']}/{row['track']}"
-        if row['start_state'].startswith('d3first_') and row['verdict'] != 'belongs':
+        if row['start_state'].startswith('d3first_') and row['verdict'] not in KEPT:
             report['dropped'].append({'track': name, 'verdict': row['verdict'], 'diffs': row['diffs']})
             continue
         source, target = store / name, out / name
@@ -371,7 +388,7 @@ def compose(audit_file: Path, store: Path, adds: list, excludes: list, out: Path
             if Path(row['root']) != add.resolve():
                 continue
             name = f"{row['family']}/{row['track']}"
-            if row['verdict'] != 'belongs' or any(fnmatch.fnmatchcase(name, g) for g in excludes):
+            if row['verdict'] not in KEPT or any(fnmatch.fnmatchcase(name, g) for g in excludes):
                 report['skipped'].append({'track': f"{add}/{name}", 'verdict': row['verdict'], 'diffs': row['diffs']})
                 continue
             target = out / name

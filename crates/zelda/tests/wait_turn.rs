@@ -327,3 +327,62 @@ fn a_push_block_is_pushed_from_off_the_grid() {
     act(&mut s, "WAIT S 16");
     assert!(s.nes().peek(0x4CF) >= 1, "BlockPushComplete");
 }
+
+/// `GameView::ladder_dead_end` against the game (the 2.0.3.0 review, 1x33, Dec 8): in rooms with water, holding the
+/// ladder, at every grid point 8 pixels apart where Link's feet (his lower tile row, the one his walk is tested from)
+/// stand on floor and a MOVE lays the ladder, the press held 48 frames stops him on the ladder over the water (16
+/// pixels on, 8 laid up) exactly where the rule says it leads nowhere, and takes him on past it everywhere else. Six
+/// frames into the press, on the ladder short of its distance-0 point, the rule says the same. 1:0x33's half-water
+/// squares (S from (152, $6D), N from (168, $A5)) are among the dead ends; 4:0x30's row of water and 4:0x31's door
+/// line among the crossings.
+#[test]
+fn a_ladder_that_leads_nowhere_is_the_games() {
+    let (mut dead, mut crossed) = (0, 0);
+    let mut seen = Vec::new();
+    for state in ["d3first_1_33s_0", "1_23s_0", "4_30s_0", "4_31w_0", "5_47s_0", "6_39n_0"] {
+        let Some(mut s) = scan_session(state, true) else { return };
+        let room = s.state().full_location();
+        let load = s.snapshot();
+        for y in (0x5Du8..=0xBD).step_by(8) {
+            for x in (0x20u8..=0xD0).step_by(8) {
+                for d in CARDINALS {
+                    s.restore(&load);
+                    s.apply_ram(&[
+                        (Var::LinkX, x),
+                        (Var::LinkY, y),
+                        (Var::LinkGridOffset, 0),
+                        (Var::LinkDirection, d.value()),
+                        (Var::DoorwayDir, 0),
+                    ]);
+                    let st = s.state().clone();
+                    let (c, feet) = (i32::from(x) / 8, (i32::from(y) - 0x3D) / 8 + 1);
+                    let floor = st.room().is_tile_walkable(c, feet) && st.room().is_tile_walkable(c + 1, feet);
+                    if !floor || !st.can_link_move(d) || !st.lays_ladder(i32::from(x), i32::from(y), d) {
+                        continue;
+                    }
+                    let predicted = st.ladder_dead_end(d);
+                    let label = format!("{state} ({x:02X},{y:02X}) {}", d.name());
+                    let stop: i8 = if d == Direction::N { 8 } else { 16 };
+                    let from = at(&s);
+                    for frame in 0..48 {
+                        s.press(direction_buttons(d), 1);
+                        let short = along(d, from, at(&s)) < stop;
+                        if frame == 5 && s.state().var(Var::LadderSlot) != 0 && short {
+                            assert_eq!(s.state().ladder_dead_end(d), predicted, "{label}: six frames in, on the ladder");
+                        }
+                    }
+                    let stopped = s.state().full_location() == room && along(d, from, at(&s)) == stop;
+                    assert_eq!(predicted, stopped, "{label}: the rule against the game (moved {})", along(d, from, at(&s)));
+                    if stopped { dead += 1 } else { crossed += 1 }
+                    seen.push((state, x, y, d, stopped));
+                }
+            }
+        }
+    }
+    eprintln!("{dead} ladders that lead nowhere, {crossed} crossings");
+    let has = |state: &str, x: u8, y: u8, d: Direction| seen.iter().any(|&(s, sx, sy, sd, stop)| {
+        s == state && (sx, sy, sd) == (x, y, d) && stop
+    });
+    assert!(has("d3first_1_33s_0", 152, 0x6D, Direction::S) && has("d3first_1_33s_0", 168, 0xA5, Direction::N));
+    assert!(dead > 10 && crossed > 10, "{dead} {crossed}");
+}

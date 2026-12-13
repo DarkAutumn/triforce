@@ -34,8 +34,12 @@ from . import _native
 TENTH = ('armed', 'missed', 'other')
 CARRIER = ('hit', 'miss', 'left')
 UNCOUNTED = ('lost', 'paused-out', 'closed', 'suspended', 'open-at-end')
-# A BOMB block by the bomb rule (not the game's); 2.0.2.0's `bomb-cap`: a room's bomb budget spent.
-RULE_REASONS = ('never', 'tenth', 'required', 'reserve', 'tenth-off', 'bomb-cap')
+# A BOMB block by the bomb rule (not the game's); 2.0.2.0's `bomb-cap`: a room's bomb budget spent; 2.0.4.0's
+# `efficacy`: no live monster the bomb hurts (and no wall to open), so neither metric's bomb is to be had.
+RULE_REASONS = ('never', 'tenth', 'required', 'reserve', 'tenth-off', 'bomb-cap', 'efficacy')
+# The 10th kill's bomb is not offered: the mode `never`, a `tenth_off` room on a streak of 9, or (2.0.4.0) no monster
+# the bomb could kill (a bomb that hurts nothing makes no kill).
+TENTH_OFF_REASONS = ('never', 'tenth-off', 'efficacy')
 
 
 def replay_facts(replay) -> list:
@@ -43,12 +47,12 @@ def replay_facts(replay) -> list:
     when it changed; ``masks()``, the action mask and the rules that blocked kinds, when it changed):
     ``[(frame, kill_all, bomb_rule, tenth_off)]`` at every frame either changed. ``bomb_rule``: no bomb-rule reason
     blocks BOMB (off only for the game's own limits, a bomb in the air, an empty bag, still counts as allowed);
-    ``tenth_off``: the 10th kill's bomb is not offered (the mode is ``never``, or a route's ``tenth_off`` room on a
-    streak of 9: the mask's ``tenth-off``). A replay without the stream has no facts: Metric A then opens on RAM
-    alone, Metric B reads BOMB off and no FIGHT."""
+    ``tenth_off``: the 10th kill's bomb is not offered (the mode is ``never``, a route's ``tenth_off`` room on a
+    streak of 9: the mask's ``tenth-off``, or no monster the bomb hurts: ``efficacy``). A replay without the stream
+    has no facts: Metric A then opens on RAM alone, Metric B reads BOMB off and no FIGHT."""
     def bomb(m):
         reasons = m['blocked'].get('BOMB', ())
-        return (not any(r in RULE_REASONS for r in reasons), 'never' in reasons or 'tenth-off' in reasons)
+        return (not any(r in RULE_REASONS for r in reasons), any(r in TENTH_OFF_REASONS for r in reasons))
     targets = replay.targets() if hasattr(replay, 'targets') else []
     masks = replay.masks() if hasattr(replay, 'masks') else []
     changes = sorted([(t['frame'], 0, t['objective'] == 'FIGHT') for t in targets]

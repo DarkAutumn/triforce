@@ -24,7 +24,10 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   retired door's (its state is no seed any more) and a declared seed's are left out, so a track from a door that
   waits for its route's next walk is a seed's, refused with it (``check_pending_walk``). Reported, not refused
   (2.0.3.0, an owner question): track points inside the room whose file carries no watch (``watch_note``:
-  ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched.
+  ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched. A *phase track* (2.0.4.0, T4: a
+  ``trajectory.json`` with a ``phase``, ``scripts/phase_starts.py``) is no track here (``track_starts`` leaves it
+  out); with ``curriculum.phase_starts`` above 0 **some seed state must have one** (``seed_phase_tracks``, untracked
+  seeds too, as the native curriculum keeps them).
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
   folder**
   (``task_demos``: ``paths.data_dir('demos')``, the checkout's ``target/demos`` while it has one, else the store's
@@ -198,6 +201,12 @@ def check_arrival_table(config, states_dir=None) -> dict[str, str]:
     return fallback
 
 
+def _entry_stem(ns, name) -> str:
+    stem = 'unnamed' if name is None else (f"{name[0]}_{name[1]:02x}{'cave' if name[2] else name[3][0].lower()}"
+                                           + (f'_v{name[4]}' if name[4] > 1 else ''))
+    return (f'{ns}_' if ns else '') + stem
+
+
 def small_harvested_entries(found: list[str]) -> dict[str, int]:
     """The harvested room entries of ``found`` the pool leaves out (``env::start_states::MIN_HARVESTED_ENTRY``, round
     42: every entry gets an equal share of the harvested resets, so a handful of recovery states would take as much as
@@ -205,14 +214,24 @@ def small_harvested_entries(found: list[str]) -> dict[str, int]:
     counts = Counter((_native.state_namespace(path), _native.state_name(path)) for path in found)
     if not any(n >= _native.MIN_HARVESTED_ENTRY for n in counts.values()):
         return {}
-    stems = {}
-    for (ns, name), n in sorted(counts.items(), key=str):
-        if n < _native.MIN_HARVESTED_ENTRY:
-            stem = 'unnamed' if name is None else (
-                f"{name[0]}_{name[1]:02x}{'cave' if name[2] else name[3][0].lower()}"
-                + (f'_v{name[4]}' if name[4] > 1 else ''))
-            stems[(f'{ns}_' if ns else '') + stem] = n
-    return stems
+    return {_entry_stem(ns, name): n for (ns, name), n in sorted(counts.items(), key=str)
+            if n < _native.MIN_HARVESTED_ENTRY}
+
+
+def harvested_gaps(config, found: list[str], states_dir=None) -> dict[str, int]:
+    """The seed doors of a task drawing harvested states (``harvested_fraction`` > 0) that the pool gives no
+    harvested start (2.0.4.0, the lead: "missing is an error", said where it happens): door stem -> its harvested
+    count, for a door with no harvested state of its own, or fewer than ``MIN_HARVESTED_ENTRY`` while the pool drops
+    such entries (``small_harvested_entries``). Every reset of such a door starts from its seed state; {} when every
+    door draws its arrivals, or the task draws none."""
+    if config.harvested_fraction <= 0:
+        return {}
+    counts = Counter((_native.state_namespace(path), _native.state_name(path)) for path in found)
+    dropped = any(n >= _native.MIN_HARVESTED_ENTRY for n in counts.values())
+    seeds = sorted({(_native.state_namespace(p), _native.state_name(p))
+                    for p in config.resolve_start_states(states_dir)}, key=str)
+    return {_entry_stem(ns, name): counts[(ns, name)] for ns, name in seeds
+            if counts[(ns, name)] == 0 or (dropped and counts[(ns, name)] < _native.MIN_HARVESTED_ENTRY)}
 
 
 def untracked(config) -> list[str]:
@@ -220,18 +239,57 @@ def untracked(config) -> list[str]:
     return list(config.to_dict()['curriculum'].get('untracked') or [])
 
 
+def _successful_tracks(trajectories):
+    """(track name, its trajectory.json) of every track as the native curriculum loads them (``load_tracks``): only a
+    track whose ``success`` is true and that holds at least one point (``[0-9]*.state``)."""
+    for meta in sorted(Path(trajectories).glob('*/trajectory.json')):
+        data = json.loads(meta.read_text(encoding='utf-8'))
+        if data.get('success') is True and any(meta.parent.glob('[0-9]*.state')):
+            yield meta.parent.name, data
+
+
+def _start(name: str, data: dict) -> str:
+    start = data.get('start_state')
+    return _stem(str(start)) if start else name
+
+
 def track_starts(trajectories) -> dict[str, str]:
     """Track name -> the seed state it was explored from (``<trajectories>/<track>/trajectory.json``
     ``start_state``), as the native curriculum loads them (``load_tracks``): only a track whose ``success`` is true
-    and that holds at least one point (``[0-9]*.state``)."""
-    starts = {}
-    for meta in sorted(Path(trajectories).glob('*/trajectory.json')):
-        data = json.loads(meta.read_text(encoding='utf-8'))
-        if data.get('success') is not True or not any(meta.parent.glob('[0-9]*.state')):
+    and that holds at least one point (``[0-9]*.state``); no phase track (``phase_tracks``)."""
+    return {name: _start(name, data) for name, data in _successful_tracks(trajectories) if data.get('phase') is None}
+
+
+# The phase kinds a phase track may name (`env::curriculum::PHASE_KINDS`: any other fails every load of the folder).
+PHASE_KINDS = ('clear', 'flush')
+
+
+def phase_tracks(trajectories) -> dict[str, str]:
+    """Phase track name -> its seed state (2.0.4.0, T4: a ``trajectory.json`` with a ``phase``; its ``0000.state`` a
+    moment inside the room, drawn at ``curriculum.phase_starts``); a kind not in ``PHASE_KINDS`` is refused
+    (``MissingInput``), as the native loader refuses it."""
+    found = {}
+    for name, data in _successful_tracks(trajectories):
+        if data.get('phase') is None:
             continue
-        start = data.get('start_state')
-        starts[meta.parent.name] = _stem(str(start)) if start else meta.parent.name
-    return starts
+        if data['phase'] not in PHASE_KINDS:
+            raise MissingInput(f"{trajectories}/{name}: phase {data['phase']!r} is no phase kind {PHASE_KINDS}")
+        found[name] = _start(name, data)
+    return found
+
+
+def phase_share(config) -> float:
+    """``curriculum.phase_starts``: the share of resets drawn from phase tracks (0: off)."""
+    return float(config.to_dict()['curriculum'].get('phase_starts') or 0.0)
+
+
+def seed_phase_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
+    """The phase tracks a training of ``config`` draws (name -> seed state): none while ``curriculum.phase_starts`` is
+    0, else those of its seed states, whatever ``curriculum.untracked`` says (``Curriculum::of_seeds``)."""
+    if phase_share(config) <= 0:
+        return {}
+    seeds = {_stem(p) for p in config.resolve_start_states(states_dir)}
+    return {track: start for track, start in phase_tracks(trajectories).items() if start in seeds}
 
 
 def declaration(missing, seeds) -> list[str]:
@@ -256,9 +314,11 @@ def seed_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
 
 
 def check_curriculum(config, trajectories, states_dir=None) -> dict:
-    """The curriculum's tracks a training draws (``seed_tracks``: name -> seed state); raises ``MissingInput`` when
-    a seed state of the task has no track and ``curriculum.untracked`` does not declare it. A task that declares
-    every seed untracked draws none (empty), as the lab trains it with the curriculum off (``lab.collect``)."""
+    """The curriculum's tracks a training draws (``seed_tracks``: name -> seed state, and ``seed_phase_tracks``);
+    raises ``MissingInput`` when a seed state of the task has no track and ``curriculum.untracked`` does not declare
+    it, or when ``curriculum.phase_starts`` is on and no seed state has a phase track. A task that declares every seed
+    untracked and draws no phase start draws none (empty), as the lab trains it with the curriculum off
+    (``lab.collect``)."""
     starts = seed_tracks(config, trajectories, states_dir)
     seeds = sorted(_stem(p) for p in config.resolve_start_states(states_dir))
     declared = untracked(config)
@@ -271,7 +331,12 @@ def check_curriculum(config, trajectories, states_dir=None) -> dict:
         raise MissingInput(f"{config.name}: {len(missing)} of {len(seeds)} seed states have no curriculum track in "
                            f"{trajectories} and the task does not declare them: {missing}. Explore them, or add to "
                            f"the task's curriculum.untracked: {declaration(missing, seeds)}")
-    return starts
+    phases = seed_phase_tracks(config, trajectories, states_dir)
+    if phase_share(config) > 0 and not phases:
+        raise MissingInput(f"{config.name}: curriculum.phase_starts is {phase_share(config)} and {trajectories} holds "
+                           f"no phase track (trajectory.json `phase`, scripts/phase_starts.py) of its seed states"
+                           f"{_where('trajectories', trajectories)}")
+    return {**starts, **phases}
 
 
 # The override of `check_pending_walk` (any value but empty or 0): the suites play the pending doors' rooms as they
@@ -420,11 +485,14 @@ def unwatched_track_points(trajectories) -> dict[str, list[str]]:
     one keeps the saved watch, ``zelda::Session::load_watched``) whose file carries no watch, by track (track ->
     point names; tracks with none left out). Every track explored before ``TFZSTATE`` 7 is such: its starts begin
     unwatched (a first look), not as the play that saved them had watched. A file whose watch is of a version this
-    build does not read is refused at load and is not counted here."""
+    build does not read is refused at load and is not counted here. A phase track's ``0000`` is inside the room too
+    (2.0.4.0, T4)."""
     out = {}
-    for track in sorted(track_starts(trajectories)):
+    phases = phase_tracks(trajectories)
+    for track in sorted({**track_starts(trajectories), **phases}):
         points = sorted(Path(trajectories, track).glob('[0-9][0-9][0-9][0-9].state'))
-        bare = [p.stem for p in points if p.stem != '0000' and _native.state_info(p.read_bytes())['watch'] is None]
+        inside = [p for p in points if p.stem != '0000' or track in phases]
+        bare = [p.stem for p in inside if _native.state_info(p.read_bytes())['watch'] is None]
         if bare:
             out[track] = bare
     return out
@@ -446,15 +514,15 @@ def watch_note(config, trajectories: Optional[str]) -> Optional[str]:
             f"tracks: {tracks}")
 
 
-def task_demos(config) -> tuple[list[Path], Optional[float], Optional[list[str]]]:
+def task_demos(config, folder=None) -> tuple[list[Path], Optional[float], Optional[list[str]]]:
     """The task's ``demos:`` as (files, coeff, groups) (none declared: ([], None, None); ``groups``: one group name a
-    file, None when the task names none): each name under the demos data folder (``paths.data_dir('demos')``);
-    raises ``MissingInput`` naming both places the rule looks (the checkout's folder, the store's current snapshot)
-    when a file is not there."""
+    file, None when the task names none): each name under ``folder`` (a named demos snapshot: ``lab --data demos=``),
+    else the demos data folder (``paths.data_dir('demos')``); raises ``MissingInput`` naming where the rule looks (the
+    checkout's folder, the store's current snapshot) when a file is not there."""
     demos = config.to_dict().get('demos')
     if not demos:
         return [], None, None
-    folder = paths.data_dir('demos')
+    folder = Path(folder) if folder is not None else paths.data_dir('demos')
     files = [folder / name for name in demos['files']]
     missing = [name for name, path in zip(demos['files'], files) if not path.is_file()]
     if missing:

@@ -31,10 +31,10 @@ ram_randomization:
   reasons:
     room_low_hearts: 'Stage78 (Dec 5): the owner''s rule (Dec 4) "low-heart starts only if it hides";
       gen3-boss-aquamentus/s1 hid at Boss71''s probe (7x2a at 1 heart, no bomb: 95 of 100 stalled to max-steps, 0
-      won; ~/zelda/2.0.3.0-one-heart.md). The generation''s draws put Link there in about 4% of the seed resets into
-      7x2a: the `hp` draw''s floor is 1.5 of its 9 hearts, and 56 of the fitted table''s 695 arrivals at 7_2aw (2.0.2.0''s
-      whole games) hold 1 heart or less and no bomb, drawn by half the resets. A fifth of the seed resets into 7x2a now
-      hold 0.5-1 heart and no bomb; 1x35 is unchanged.'
+      won; ~/zelda/2.0.3.0-one-heart.md). The generation''s draws put Link there in about 1% of the seed resets into
+      7x2a: the `hp` draw''s floor is 1.5 of its 9 hearts, and 19 of the fitted table''s 1397 arrivals at 7_2aw (2.0.3.0''s
+      whole games, 2.0.4.0''s refit; 56 of 695 in 2.0.2.0''s) hold 1 heart or less and no bomb, drawn by half the
+      resets. A fifth of the seed resets into 7x2a now hold 0.5-1 heart and no bomb; 1x35 is unchanged.'
 items:
   bombs: tenth
 curriculum:

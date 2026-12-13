@@ -75,6 +75,11 @@ pub fn live_bombs(state: &GameView) -> impl Iterator<Item = Position> + '_ {
 /// empty, a later stage, or elsewhere). The game takes a second bomb into slot $11 while the first blasts
 /// (asm:Bomb_Wield), so a bomb live in both views is never the new one.
 pub fn new_bombs<'a>(prev: &'a GameView, state: &'a GameView) -> impl Iterator<Item = Position> + 'a {
+    new_bomb_slots(prev, state).map(|(_, at)| at)
+}
+
+/// [`new_bombs`] with each bomb's object slot (`$10` or `$11`).
+pub fn new_bomb_slots<'a>(prev: &'a GameView, state: &'a GameView) -> impl Iterator<Item = (u8, Position)> + 'a {
     let at = |view: &GameView, slot: u16| (view.peek(0x70 + slot), view.peek(0x84 + slot));
     [0x10u16, 0x11]
         .into_iter()
@@ -83,7 +88,15 @@ pub fn new_bombs<'a>(prev: &'a GameView, state: &'a GameView) -> impl Iterator<I
             (0x11..=0x14).contains(&now)
                 && (!(0x11..=0x14).contains(&was) || now < was || at(state, slot) != at(prev, slot))
         })
-        .map(move |slot| Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot))))
+        .map(move |slot| {
+            (slot as u8, Position::new(i32::from(state.peek(0x70 + slot)), i32::from(state.peek(0x84 + slot))))
+        })
+}
+
+/// Object slot `slot` (`$10` or `$11`) holds a bomb that can still hurt: placed (`$11`), its fuse (`$12`) or its blast
+/// (`$13`). Its clouds (`$14`), a fire and an empty slot can't (asm:Bomb_CheckBombOrFireVsMonster: the blast only).
+pub fn bomb_unspent(state: &GameView, slot: u8) -> bool {
+    (0x11..=0x13).contains(&state.peek(0xAC + u16::from(slot)))
 }
 
 /// Frames since the bomb lying at `at` went down, from its state and its timer (asm:Bomb_StateTimes: the fuse `$30`

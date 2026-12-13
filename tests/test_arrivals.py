@@ -205,16 +205,16 @@ def test_a_training_may_draw_only_a_harvest_of_the_model_it_names(walked, harves
     folder, _ = harvested
     # The family's task as the generation has it (the overworld's own `harvested_from` draw taken off: the case below)
     task = load_specialist(task_yaml(f'{FAMILY}@{ROUTE}')).replace(harvested_fraction=0.0, harvested_from=None)
-    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.2.0' and check_harvested(task) == []
+    assert task.harvested_fraction == 0 and task.arrivals_from == '2.0.3.0' and check_harvested(task) == []
     drawn = task.replace(harvested_states=str(folder / FAMILY), harvested_fraction=0.25)
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
-        check_harvested(drawn)                  # the generation names 2.0.2.0
+        check_harvested(drawn)                  # the generation names 2.0.3.0
     assert len(check_harvested(drawn.replace(arrivals_from='test-model'))) >= 2
     assert len(check_harvested(drawn.replace(arrivals_from=None))) >= 2
     # A task may draw another model's harvest than its table's (`harvested_from`, the overworld's continuation on the
     # stage-1 team's arrivals): the harvest's check names that model, the table keeps `arrivals_from`'s.
     other = drawn.replace(harvested_from='test-model')
-    assert other.arrivals_from == '2.0.2.0' and len(check_harvested(other)) >= 2
+    assert other.arrivals_from == '2.0.3.0' and len(check_harvested(other)) >= 2
     with pytest.raises(MissingInput, match="harvested from 'test-model'"):
         check_harvested(drawn.replace(harvested_from='2.0.3.1'))
     # The chain's own harvest says nothing of itself: drawn as before by a task that names no model (a PPO arm's
@@ -360,3 +360,76 @@ def test_a_door_is_named_as_its_start_state_is_and_the_route_has_one_identity():
     assert arrivals.state_format(b'TFZSTATE\x06\x00rest') == 6
     assert arrivals.state_format(b'not a state') is None
     assert arrivals.stale({}, arrivals.identity(ROUTE)) == list(arrivals.IDENTITY_WORDS.values())
+
+
+def test_a_lab_training_reads_the_snapshots_its_data_options_name(harvested, tmp_path, monkeypatch):
+    """`lab.train --data KIND=NAME` (2.0.4.0, the review of r44-int, P1: the generation's harvest could not be named
+    and the tracks fell to the store's current snapshot): every task reads the named harvest as its
+    `harvested_snapshot` and its curriculum from the named trajectories snapshot; both show in what the run records
+    (the arguments, the task, the manifest's data); a snapshot the store lacks, or a task naming another, is refused."""
+    from triforce import manifest, paths  # pylint: disable=import-outside-toplevel
+    from triforce.lab import collect, train as lab_train  # pylint: disable=import-outside-toplevel
+    folder, _ = harvested
+    tracks = paths.data_dir('trajectories')
+    store = tmp_path / 'store'
+    for kind in ('harvested', 'trajectories'):
+        (store / 'data' / kind / 'old').mkdir(parents=True)
+        (store / 'data' / kind / 'current').write_text('old\n', encoding='utf-8')
+    (store / 'data' / 'harvested' / 'gen4h').symlink_to(folder)
+    (store / 'data' / 'trajectories' / 'gen12').symlink_to(tracks)
+    monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    overlay = tmp_path / 'leever.yaml'
+    overlay.write_text(f"extends: {task_yaml(f'{FAMILY}@{ROUTE}')}\nharvested_from: test-model\n"
+                       "harvested_fraction: 0.5\n", encoding='utf-8')
+    args = lab_train.parse_args(['--name', 'x', '--families', f'{FAMILY}@{ROUTE}={overlay}',
+                                 '--data', 'harvested=gen4h', '--data', 'trajectories=gen12'])
+    data = collect.data_options(args.data)
+    assert data == {'harvested': 'gen4h', 'trajectories': 'gen12'}
+    family, = collect.parse_families(args.families, 1, state_route=ROUTE, states_dir=REPO_STATES_DIR,
+                                     tracks_dir=tmp_path / 'links', data=data)
+    config = family.config
+    assert config.harvested_snapshot == 'gen4h'
+    assert Path(config.harvested_dir()) == store / 'data' / 'harvested' / 'gen4h' / FAMILY
+    links = sorted((tmp_path / 'links').rglob('*'))
+    assert links and all(Path(p).resolve().is_relative_to(tracks.resolve()) for p in links if p.is_symlink())
+    recorded = manifest.data(config, REPO_STATES_DIR)
+    assert recorded['harvested']['dir'] == manifest.label(store / 'data' / 'harvested' / 'gen4h' / FAMILY)
+    assert recorded['harvested']['count'] >= 2 and recorded['harvested']['fraction'] == 0.5
+    assert vars(args)['data'] == ['harvested=gen4h', 'trajectories=gen12']        # manifest.build's arguments
+    # Without --data the store's current snapshot is read (here an empty one): the task's harvest is missing, refused.
+    with pytest.raises(SystemExit, match=r'harvested/old/ow-leever holds none'):
+        collect.parse_families([f'{FAMILY}@{ROUTE}={overlay}'], 1, curriculum=False, states_dir=REPO_STATES_DIR,
+                               data=collect.data_options([]))
+    with pytest.raises(SystemExit, match='--data harvested=nowhere'):
+        collect.data_options(['harvested=nowhere'])
+    with pytest.raises(SystemExit, match='KIND=NAME'):
+        collect.data_options(['models=gen4h'])
+    with pytest.raises(SystemExit, match="names other"):
+        collect.with_data(config.replace(harvested_snapshot='other'), data)
+
+
+def test_stage_twos_record_tools_read_the_snapshots_their_data_options_name(harvested, tmp_path, monkeypatch):
+    """Stage 2's recorders take `--data KIND=NAME` as lab.train does (2.0.4.0): `lab.record` gives every task the named
+    snapshots (`lab.collect.with_data`), and `r36_merge_record.py` its 'resets' tasks the same and its 'entries' the
+    named harvest's states, recorded in each source's meta.json (`data_snapshots`)."""
+    import sys  # pylint: disable=import-outside-toplevel
+    from triforce import paths  # pylint: disable=import-outside-toplevel
+    from triforce.lab import collect, record  # pylint: disable=import-outside-toplevel
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'experiments'))
+    import r36_merge_record  # pylint: disable=import-outside-toplevel,import-error
+    folder, _ = harvested
+    store = tmp_path / 'store'
+    (store / 'data' / 'harvested' / 'old').mkdir(parents=True)
+    (store / 'data' / 'harvested' / 'current').write_text('old\n', encoding='utf-8')
+    (store / 'data' / 'harvested' / 'gen4h').symlink_to(folder)
+    monkeypatch.setenv('TRIFORCE_SHARED', str(store))
+    args = record.parse_args(['--families', f'{FAMILY}@{ROUTE}', '--out', str(tmp_path / 'rec'),
+                              '--data', 'harvested=gen4h'])
+    data = collect.data_options(args.data)
+    assert data == {'harvested': 'gen4h'}
+    assert r36_merge_record.entry_harvest(data, REPO_STATES_DIR) == store / 'data' / 'harvested' / 'gen4h'
+    assert r36_merge_record.entry_harvest({}, REPO_STATES_DIR) == paths.data_dir('harvested',
+                                                                                 REPO_STATES_DIR / 'harvested')
+    named = r36_merge_record.entry_harvest(data, REPO_STATES_DIR)
+    entries = r36_merge_record.entry_states([f'{FAMILY}@{ROUTE}'], named, True)
+    assert entries.get(f'{FAMILY}@{ROUTE}'), "the named harvest's states are the entries"

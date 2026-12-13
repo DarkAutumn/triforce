@@ -44,7 +44,10 @@ count runs): a converted model reads the purse there. Schema 12 (2.0.3.0, docs/o
 ``room_state``'s end (``shot_beat_known``, ``shot_beat_time``) and changed what a Leever's, the Zora's and a hidden
 Red Wizzrobe's position and facing columns show while they are not drawn: a converted schema 5 model reads them as
 schema 12 gives them. It also changed what ``entity_threat``'s ``bomb_carrier`` means, a key no ``ZeldaPolicy`` reads
-(``model.TOKEN_KEYS``): a converted schema 5 model is not touched by that. A schema 6-11 checkpoint is never
+(``model.TOKEN_KEYS``): a converted schema 5 model is not touched by that. Schema 13 (2.0.4.0,
+docs/observation-2.0.4.0.md) added ``room_state``'s ``wallmaster_flush`` at its end and changed what the blue
+Wizzrobe's ``entity_threat`` lane columns, a fireball's and a Patra child's ``entity_contact`` velocity and a flashing
+monster's ``harms`` and touch forecasts mean, keys no ``ZeldaPolicy`` reads. A schema 6-12 checkpoint is never
 converted: it is refused by name (``check_source``; the loader's ``registry.schema_problem``), and a fresh generation
 retrains.
 """
@@ -78,7 +81,7 @@ ADDED = {
     'link': ('sword_blocked', 'sword_blocked_time', 'arrow_usable', 'rupee_reserve', 'rupees_spare', 'rupees_few',
              'shove_land_dx', 'shove_land_dy', 'shove_frames'),
     'room_state': ('frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure', 'shot_beat_known',
-                   'shot_beat_time'),
+                   'shot_beat_time', 'wallmaster_flush'),
 }
 FIRST_LAYERS = ('mlp_extractor.policy_net.0.weight', 'mlp_extractor.value_net.0.weight')
 ENTITY_LAYER = 'entity_encoder.input_proj.weight'

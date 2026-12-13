@@ -314,6 +314,15 @@ pub struct Objective {
     /// `GameCompletion::own_bombs`): what every "is the bag full" test of the route's rules reads (`env::objective`,
     /// the observation's `bomb_carrier`, the critic's drops left), so a cheated wall bomb never fills the bag.
     pub own_bombs: i32,
+    /// The bombs the route still needs from the route step Link plays (2.0.4.0, `GameCompletion::bombs_ahead`: its
+    /// walls and bomb fights from there on): a bomb Link holds no more of than this is one the route will miss (the
+    /// critic's wasted bomb, `env::critic`). 0 off a route.
+    pub bombs_ahead: i32,
+    /// The room edge (N/S/E/W) the route step Link plays here leaves through ([`GameCompletion::route_edge_exit`]),
+    /// whatever the objective aims at now (a FIGHT's or a TREASURE's `next_rooms` are empty): a key spent on that
+    /// door is the route's (the env critic's `penalty-key-wasted` never charges it). None off the route and on a step
+    /// leaving through a cave, stairs or a triforce. No observation reads it.
+    pub route_exit: Option<Direction>,
     /// What each target is (round 40, a replay's TARGETS): every tile or direction of `targets` and the route's
     /// `pbrs_targets` with its [`Role`], an entity's tiles each under the same role. No observation or reward reads it.
     pub labels: Vec<Aim>,
@@ -663,6 +672,9 @@ pub struct GameCompletion {
     reserves: Vec<u8>,
     /// The rupee reserve (routes.yaml `rupee_reserve`, round 26) in force at each route step.
     rupee_reserves: Vec<u8>,
+    /// The bombs the route still needs from each step on, per way (`[clips, plain]`,
+    /// `crate::wall_fights::bombs_ahead`).
+    bombs_ahead: [Vec<u8>; 2],
     /// The route's `bomb_rules:` (round 37; none for a route without them).
     bomb_rules: BombRules,
     /// The route's `macros:` (round 40; none for a route without them).
@@ -728,6 +740,8 @@ pub struct GameCompletion {
     clips: bool,
     /// The run-time clips switch (round 22; default on).
     clips_allowed: bool,
+    /// The acting specialist's `reward.keep_fairy` ([`GameCompletion::set_keep_fairy`]; default off).
+    keep_fairy: bool,
     /// The way the route follows through its stretches (true: the clip way). It is the switch's, but for one case:
     /// turned on while Link is on a plain-way step, the plain way holds until the stretch's rejoin (round 22).
     way: bool,
@@ -781,6 +795,7 @@ impl GameCompletion {
             last_step: step,
             reserves: per_step(reserve_ways(steps, bomb_reserve_of)),
             rupee_reserves: per_step(reserve_ways(steps, rupee_reserve_of)),
+            bombs_ahead: crate::wall_fights::bombs_ahead(&map, route),
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
             macros: map.macros.get(route).cloned().unwrap_or_default(),
             entry_bombs: 0,
@@ -810,6 +825,7 @@ impl GameCompletion {
             missed: None,
             rafts_open: false,
             clips: false,
+            keep_fairy: false,
             clips_allowed: true,
             way: start.and_then(|s| s.way).is_none_or(Way::clips),
             entry: start.map(|s| s.entry.clone()),
@@ -822,6 +838,12 @@ impl GameCompletion {
     /// Whether the acting specialist has clips on (its `clips:` switch; a chain sets it per room).
     pub fn set_clips(&mut self, clips: bool) {
         self.clips = clips;
+    }
+
+    /// The acting specialist's `reward.keep_fairy` (2.0.4.0, W6; a chain sets it per room): while the damage-free
+    /// streak stands at 15, a FIGHT aims only at the monsters whose death can drop the fairy, while one is left.
+    pub fn set_keep_fairy(&mut self, keep: bool) {
+        self.keep_fairy = keep;
     }
 
     /// The run-time clips switch (round 22). From the next [`GameCompletion::objectives`] on, the path search and the
@@ -924,6 +946,12 @@ impl GameCompletion {
         self.step.or(self.last_step).map_or(0, |s| self.reserves[s])
     }
 
+    /// The bombs the route still needs from the route step Link is on, or was on last while off the route, along the
+    /// way it follows (`crate::wall_fights::bombs_ahead`: its walls and bomb fights from there on); 0 before any step.
+    pub fn bombs_ahead(&self) -> u8 {
+        self.step.or(self.last_step).map_or(0, |s| self.bombs_ahead[usize::from(!self.way)][s])
+    }
+
     /// Rupees Link keeps for the route's arrows (routes.yaml `rupee_reserve`, round 26) at the route step he is on, or
     /// was on last while off the route; 0 before any step.
     pub fn rupee_reserve(&self) -> u8 {
@@ -986,6 +1014,12 @@ impl GameCompletion {
             return Some((level, true));
         }
         whirlwind_level(next).map(|level| (level, false))
+    }
+
+    /// The route plays the opening walk-stab in Ganon's room (GanonScout, Dec 8; routes.yaml `macros: {ganon_opening:
+    /// true}`; `crate::Session::set_ganon_opening`, which plays it where [`ganon_opening`] says).
+    pub fn ganon_opening(&self) -> bool {
+        self.macros.ganon_opening
     }
 
     /// The whirlwind step the engine plays in Link's room, if its step is one the engine plays, after
@@ -1087,7 +1121,7 @@ impl GameCompletion {
     }
 
     /// The current step leaves `location`, a room of the route's `bomb_rules: {wall_fight_rooms}` (2.0.3.0; 1:0x53
-    /// alone on `d3first`), through one of the room's own bomb walls.
+    /// and, since 2.0.4.0, 9:0x56 on `d3first`), through one of the room's own bomb walls.
     fn wall_fight_step(&self, location: MapLocation) -> bool {
         self.bomb_rules.wall_fight_rooms.contains(&location) && self.leaves_by_bomb_wall(location)
     }
@@ -1666,6 +1700,8 @@ impl GameCompletion {
             drops_first: self.current_step(state.full_location()).is_some_and(|s| s.drops_first),
             bag_drops: self.bomb_rules.fills_the_bag() || self.bomb_rules.carrier_targets,
             own_bombs: self.own_bombs(state),
+            bombs_ahead: i32::from(self.bombs_ahead()),
+            route_exit: self.route_edge_exit(None, state),
             labels,
         }
     }
@@ -1683,6 +1719,8 @@ impl GameCompletion {
             drops_first: false,
             bag_drops: false,
             own_bombs: self.own_bombs(state),
+            bombs_ahead: i32::from(self.bombs_ahead()),
+            route_exit: None,
             labels: Vec::new(),
         }
     }
@@ -2250,8 +2288,8 @@ impl GameCompletion {
         let clear = rule == Some(TreasureRule::Clear);
         let mut kind = ObjectiveKind::None;
         let mut tiles = Vec::new();
-        // 2.0.3.0 (`wall_fight_rooms`, 1:0x53 on `d3first`): the wall the step leaves through comes before the room's
-        // fight and its treasure; the objective is then the way out, the spot the wall is bombed from.
+        // 2.0.3.0 (`wall_fight_rooms`, 1:0x53 and 9:0x56 on `d3first`): the wall the step leaves through comes before
+        // the room's fight and its treasure; the objective is then the way out, the spot the wall is bombed from.
         if self.wall_before_fight(state) {
             self.rooms.insert(loc, item);
             return (kind, tiles, Vec::new());
@@ -2289,9 +2327,17 @@ impl GameCompletion {
             } else if state.has_active_enemies() {
                 // A Patra's body takes no hit while a child lives (round 29): the children first.
                 let children = patra_children(state);
+                let fighting = |e: &&crate::game::Enemy| !(children && is_patra(e.id));
+                // 2.0.4.0 (W6, `set_keep_fairy`): while the next kill is the streak's 16th, a monster that never
+                // drops would throw the fairy away; it is no target while another one can make the 16th.
+                let drops = |e: &&crate::game::Enemy| !crate::drops::no_drop_type(e.id);
+                let spare = self.keep_fairy
+                    && state.kill_streak() == 15
+                    && state.active_enemies().filter(fighting).any(|e| drops(&e));
                 state
                     .active_enemies()
-                    .filter(|e| !(children && is_patra(e.id)))
+                    .filter(fighting)
+                    .filter(|e| !spare || drops(e))
                     .flat_map(|e| aims(e.link_overlap_tiles(), monster(e)))
                     .collect()
             } else if state.enemies.iter().all(|e| e.id == enemy::WALLMASTER) {
@@ -2737,9 +2783,20 @@ const GANON_DYING_COUNT: u16 = 0x42C;
 const GANON_SCENE_PHASE: u16 = 0x445;
 /// `ObjTimer` (`$28` + slot): frames Ganon stays shown after a sword hit.
 const OBJ_TIMER: u16 = 0x28;
+/// asm:FrameCounter.
+const FRAME_COUNTER: u16 = 0x15;
 /// Where Ganon stands after the 64 frames a sword hit shows him (asm:Ganon_StartXs: X `$B0` when the hit landed on
 /// an even frame, `$30` on an odd one, Y `$A0`; walked, docs/routes/d9-fights-walks.md §4.3: 60 of 60).
 pub const GANON_JUMP_SPOTS: [(i32, i32); 2] = [(0x30, 0xA0), (0xB0, 0xA0)];
+/// The corner camp under each of [`GANON_JUMP_SPOTS`] (GanonScout, Dec 8; backlog "Ganon 9x42: the opening
+/// walk-stab, then only the sword and the silver arrow", zelda-asm/docs/enemies.md "Ganon", C112): Link facing up
+/// against the bottom wall inside the lower part of his sprite and out of his touch (Link's middle 13 pixels or more
+/// below his), X `$30`, `$38`, `$40` under the left spot and `$B0`, `$B8` under the right (`$C0` is behind the
+/// bottom-right statue), on the bottom tile row (Y `$B8`-`$BD`: Link's lowest row; the row above holds Y `$B0`,
+/// inside his touch at the right corner, so it is no camp). A swing pressed about 5 frames before he reappears there
+/// hits him on the first frame he can be hit again, Link unhurt.
+const GANON_CAMP_XS: [&[i32]; 2] = [&[0x30, 0x38, 0x40], &[0xB0, 0xB8]];
+const GANON_CAMP_YS: [i32; 1] = [0xBD];
 /// Zelda's object type (asm:Zelda_Update).
 const ZELDA: u8 = 0x37;
 
@@ -2782,23 +2839,119 @@ pub fn ganon(state: &GameView) -> Option<(&crate::game::Enemy, GanonPhase)> {
 ///   16-pixel monster at his position + 8 from. The sword's box and his touch treat him so
 ///   (asm:Ganon_CheckCollisions tests his middle, + 16); his own `ObjX` as a target would pull Link into the touch
 ///   box, 4 hearts.
-/// - Shown: the same for both spots he jumps to ([`GANON_JUMP_SPOTS`]); which one is the parity of the hit's frame,
-///   which the state after it does not hold.
+/// - Shown: the corner camp under the spot he jumps to (GanonScout, Dec 8: [`GANON_CAMP_XS`], [`ganon_next_spot`];
+///   until then both spots' body tiles). Which spot is the parity of the frame counter on his timer's last frame,
+///   which a player has: the frame counter (the observation's `frame_phase_*` in his room) and his timer (shown 64
+///   frames from the hit, the entity row's `phase_time`).
 /// - Brown: where one silver arrow kills him from ([`ganon_stand`]).
 /// - Dying: the tiles Link takes the Triforce of Power from (round 40, [`crate::game::take_tiles`]) where it will
 ///   show: at his position once his ashes are drawn, 8 right and 8 down of it before (asm:Ganon_UpdateDying moves
 ///   him onto the ashes at count $50 and shows the room item there at $A0).
 pub fn ganon_tiles(state: &GameView, g: &crate::game::Enemy, phase: GanonPhase) -> Vec<Tile> {
-    let body = |x: i32, y: i32| crate::game::overlap_tiles(Position::new(x + 8, y + 8), (2, 2));
     match phase {
-        GanonPhase::Shown => GANON_JUMP_SPOTS.iter().flat_map(|&(x, y)| body(x, y)).collect(),
+        GanonPhase::Shown => ganon_camp_tiles(ganon_next_spot(state, g)),
         GanonPhase::Brown => ganon_stand(state, g),
-        GanonPhase::Scene | GanonPhase::Hidden => body(g.position.x, g.position.y),
+        GanonPhase::Scene | GanonPhase::Hidden => ganon_body_tiles(g.position.x, g.position.y),
         GanonPhase::Dying => {
             let shift = if state.peek(GANON_DYING_COUNT + u16::from(g.index)) < 0x50 { 8 } else { 0 };
             let ashes = Position::new(g.position.x + shift, g.position.y + shift);
             crate::game::take_tiles(ashes, crate::game::Take::Box, state.link_bounds())
         }
+    }
+}
+
+/// The tiles a stab reaches Ganon at (`x`, `y`) from ([`ganon_tiles`], Hidden).
+fn ganon_body_tiles(x: i32, y: i32) -> Vec<Tile> {
+    crate::game::overlap_tiles(Position::new(x + 8, y + 8), (2, 2))
+}
+
+/// The opening walk-stab's line (GanonScout, Dec 8; backlog "Ganon 9x42: the opening walk-stab", C115): from Link's
+/// place at control by the S door, up the X `$78` column to row `$6D`, left to X `$70`, one stab: it lands 71 frames
+/// after control, just after Ganon's first step off his spawn (`$50`, `$5D`) toward Link. That spawn is the route's
+/// (827 of 827 arrivals: the spawn cycle the level's path brings, zelda-asm/docs/enemies.md "Ganon"); a training reset
+/// draws the others too (the reset rule's `others` for 9x42), where the network plays from control.
+pub const GANON_OPENING_SPAWN: (u8, u8) = (0x50, 0x5D);
+pub const GANON_OPENING_COLUMN: u8 = 0x78;
+pub const GANON_OPENING_ROW: u8 = 0x6D;
+pub const GANON_OPENING_STAB_X: u8 = 0x70;
+/// The opening plays on a decision this many of his hidden frames into the fight at most (the first decision comes
+/// on control, a frame or two in).
+const GANON_OPENING_WINDOW: u32 = 16;
+/// asm:ObjHP: Ganon's sword-phase hit counter, `$F0` until the first hit.
+const OBJ_HP: u16 = 0x485;
+const GANON_FULL_HP: u8 = 0xF0;
+
+/// The opening walk-stab plays on this decision ([`GANON_OPENING_COLUMN`]): Ganon's fight has just begun (the watch
+/// counts his hidden frames, [`crate::watch::GanonMemory`]: under [`GANON_OPENING_WINDOW`]) on the route's spawn
+/// ([`GANON_OPENING_SPAWN`]: where the scene drew him, and he stands still for his first 63 frames), no hit has landed
+/// (his HP still `$F0`, blue, hidden) and Link stands below the row on the line's column, where control leaves him.
+/// What it reads a player has: where the scene showed him, the fight's frames, that he has not been hit, Link's place.
+pub fn ganon_opening(state: &GameView) -> bool {
+    let Some((g, GanonPhase::Hidden)) = ganon(state) else {
+        return false;
+    };
+    let fresh = state
+        .watch()
+        .ganon()
+        .is_some_and(|m| m.fighting && m.walked < GANON_OPENING_WINDOW && (m.x, m.y) == GANON_OPENING_SPAWN);
+    let (x, y) = (state.link.position.x, state.link.position.y);
+    fresh
+        && state.peek(OBJ_HP + u16::from(g.index)) == GANON_FULL_HP
+        && x == i32::from(GANON_OPENING_COLUMN)
+        && y > i32::from(GANON_OPENING_ROW)
+}
+
+/// Which of [`GANON_JUMP_SPOTS`] the Ganon shown after a sword hit jumps to: the frame counter's parity on his timer's
+/// last frame (asm:Ganon_RandomizeLocation), `timer - 1` frames from now (both count once a frame; a pause stops his
+/// timer alone, and nothing pauses in his room while he is shown: the item screen opens only for the brown phase's
+/// arrow).
+pub fn ganon_next_spot(state: &GameView, g: &crate::game::Enemy) -> usize {
+    let timer = state.peek(OBJ_TIMER + u16::from(g.index));
+    usize::from(state.peek(FRAME_COUNTER).wrapping_add(timer.saturating_sub(1)) & 1)
+}
+
+/// Link's tiles of the corner camp under jump spot `spot` ([`GANON_CAMP_XS`], [`GANON_CAMP_YS`]).
+pub fn ganon_camp_tiles(spot: usize) -> Vec<Tile> {
+    GANON_CAMP_XS[spot]
+        .iter()
+        .flat_map(|&x| GANON_CAMP_YS.iter().map(move |&y| Position::new(x, y).tile()))
+        .collect()
+}
+
+/// The fight objective as a player can know it while Ganon is hidden (GanonScout, Dec 8: the MASK arm's
+/// `obs.ganon_masked`, `env::objective::observed`): his targets, [`ganon_tiles`]'s for his RAM position, moved to where
+/// the watch's memory of him has him ([`crate::watch::GanonMemory`]: his last place drawn, walked on by his rule and
+/// corrected by his fireballs). Nothing changes while he is drawn or not in the room. Without a memory of him (none
+/// once the watch has seen his slot) the targets are both spots a hit's show ends at.
+pub fn mask_hidden_ganon(objective: &mut Objective, state: &GameView) {
+    let Some((g, GanonPhase::Hidden)) = ganon(state) else {
+        return;
+    };
+    let role = Role::Monster { slot: g.index, kind: crate::enums::enemy::GANON };
+    let old: BTreeSet<Target> = objective.labels.iter().filter(|(_, r)| *r == role).map(|(t, _)| *t).collect();
+    if old.is_empty() {
+        return;
+    }
+    let in_targets = old.iter().any(|t| objective.targets.contains(t));
+    let shaping = old.iter().any(|t| objective.pbrs_targets.contains(t));
+    objective.labels.retain(|(_, r)| *r != role);
+    let kept: BTreeSet<Target> = objective.labels.iter().map(|(t, _)| *t).collect();
+    for t in old.iter().filter(|t| !kept.contains(t)) {
+        objective.targets.remove(t);
+        objective.pbrs_targets.remove(t);
+    }
+    let tiles = match state.watch().ganon() {
+        Some(m) => ganon_body_tiles(i32::from(m.x), i32::from(m.y)),
+        None => GANON_JUMP_SPOTS.iter().flat_map(|&(x, y)| ganon_body_tiles(x, y)).collect(),
+    };
+    for (t, r) in aims(tiles, role) {
+        if in_targets {
+            objective.targets.insert(t);
+        }
+        if shaping {
+            objective.pbrs_targets.insert(t);
+        }
+        objective.labels.push((t, r));
     }
 }
 
@@ -3126,6 +3279,8 @@ mod tests {
             drops_first: false,
             bag_drops: false,
             own_bombs: 0,
+            bombs_ahead: 0,
+            route_exit: None,
             labels: Vec::new(),
         };
         for (row, correct) in [(3, true), (4, true), (15, false), (16, false)] {

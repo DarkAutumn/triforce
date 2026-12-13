@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from triforce import _native, registry
-from triforce.lab import groups, recipe, train
+from triforce.lab import collect, groups, recipe, train
 from triforce.lab.collect import parse_families, task_yaml
 from triforce.specialist import load_specialist
 
@@ -47,12 +47,15 @@ def test_every_members_task_file_exists_and_loads():
             assert config.name == registry.split_policy(key)[0], (key, task)
 
 
-def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path):
+def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path, monkeypatch):
     """``--group`` implies ``--state-route d3first`` (``lab.collect.route_only``): every member's task loads there
     (its inputs checked) and keeps its curriculum settings, the ``untracked`` declaration among them.  The lead hit
     the fault this pins (Nov 24): ``route_only`` rebuilt the curriculum block from ``enabled`` and the link folder
     alone, so a task declaring states untracked (zol@d3first's Dungeon 5/6/9 states then) was refused.  Round 45
     tracked every walked door, so the declaration kept is ow-boulder@d3first's (its bare task's 0x17-0x19 from E)."""
+    # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this checkout's
+    # snapshot: tests/test_starts.py pins its share and draw, tests/test_inputs.py its checks.
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     for group in groups.load().values():
         for key in group.members:
             bare, = parse_families([key], 1, states_dir=REPO_STATES_DIR)
@@ -107,6 +110,18 @@ def test_group_expands_to_its_members_on_its_route():
         train.expand_group(train.parse_args(['--name', 'x']))
     args = train.parse_args(['--name', 'x', '--families', 'zol'])
     assert train.expand_group(args) is None and args.families == ['zol']
+
+
+def test_a_group_member_takes_an_arms_task_file():
+    # GanonScout (Dec 8): an experiment arm trains a group with one member's file swapped for its own.
+    arm = 'specialists/experiments/ganon-scout/mask.yaml'
+    args = train.parse_args(['--name', 'x', '--group', 'ganon', '--task', f'ganon@d3first={arm}'])
+    train.expand_group(args)
+    assert args.families == [f'ganon@d3first={arm}'] and args.state_route == 'd3first'
+    with pytest.raises(SystemExit, match='a member of --group ganon'):
+        train.expand_group(train.parse_args(['--name', 'x', '--group', 'ganon', '--task', f'zol@d3first={arm}']))
+    with pytest.raises(SystemExit, match='without --group'):
+        train.expand_group(train.parse_args(['--name', 'x', '--families', 'zol', '--task', f'zol={arm}']))
 
 
 GENERATION = {'arch': 'hitnet', 'arch_config': {'tokens': ['type', 'features', 'rel', 'threat', 'chase', 'shooter',
@@ -171,7 +186,8 @@ def test_a_teacher_overrides_a_key_and_a_file_without_the_block_behaves_as_befor
 def test_the_generations_hitnet_builds_at_768_and_runs_a_forward_pass():
     network = recipe.create_network(GENERATION['arch'], GENERATION['arch_config'])
     # Schema 11: the wizzrobe group 2,048, `target_belief` 128. Schema 12: `ringleader` gone, `room_state` 2 wider.
-    assert network.parameter_count() == 4_972_420
+    # Schema 13: `room_state` 1 wider (`wallmaster_flush`), 1,792.
+    assert network.parameter_count() == 4_974_212
     obs = {key: (torch.randint(0, spec['vocab'], (2, *spec['shape'])) if spec['vocab']
                  else torch.rand(2, *spec['shape'])) for key, spec in native_spec().items() if key != 'action_mask'}
     heads, _ = network.heads(obs)

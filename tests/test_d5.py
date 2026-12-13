@@ -492,7 +492,8 @@ def test_bombs_are_a_weapon_only_in_the_olive_garden_and_on_digdogger(probe, roo
     """With 4 bombs, away from any wall: BOMB is offered only in 0x05 (reserve 0, darknut `free`) and 0x24 (reserve 0,
     boss-digdogger `free`); bomb_reserve 8 masks it for the `free` darknut in 0x64 and 0x37, the `required` gibdo
     rooms only offer it at their wall, the rest are `tenth`.  The 10th damage-free kill's bomb is offered in every
-    one of them (it arms a forced drop of four)."""
+    one of them (it arms a forced drop of four) but 0x25 from E (2.0.4.0's efficacy mask, the lead's ruling of Dec 8:
+    its Pols Voices take nothing from a bomb, `SwordOnlyMask` every frame, so no bomb kill can arm the drop)."""
     game = probe.game
     walls = WALLS if (room_id, entry) not in ((0x66, 'S'), (0x65, 'E')) else WALLS[:1] if room_id == 0x65 else []
     snapshot = enter(probe, room_id, entry, bombs=4, recorder=room_id == 0x24, walls=walls)
@@ -501,7 +502,7 @@ def test_bombs_are_a_weapon_only_in_the_olive_garden_and_on_digdogger(probe, roo
     place(game, *middle, 'N')
     assert Room(family, step, game.snapshot()).allowed('BOMB') == allowed
     game.write(HELP_COUNT, 9)
-    assert Room(family, step, game.snapshot()).allowed('BOMB'), 'the 10th kill'
+    assert Room(family, step, game.snapshot()).allowed('BOMB') == ((room_id, entry) != (0x25, 'E')), 'the 10th kill'
 
 
 def test_the_bomb_reserve_along_dungeon_5():

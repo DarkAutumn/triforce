@@ -39,7 +39,8 @@ ROUTE = 'd3first'
 
 def tracks_of(key: str) -> tuple:
     """(the task's yaml, its curriculum stages, the route's tracks of its curriculum folder) for a policy key; no
-    tracks when its curriculum is off."""
+    tracks when its curriculum is off. Phase tracks (2.0.4.0, T4: one point inside the room, no stages) are not
+    probed: their point is a recorded path's, which finished the room from it (``scripts/phase_starts.py``)."""
     from triforce import paths                                # pylint: disable=import-outside-toplevel
     from triforce.lab.collect import task_yaml                # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist           # pylint: disable=import-outside-toplevel
@@ -51,8 +52,9 @@ def tracks_of(key: str) -> tuple:
     source = Path(curriculum.get('trajectories') or paths.data_dir('trajectories') / config['name'])
     found = []
     for meta in sorted(source.glob('*/trajectory.json')):
-        start = Path(json.loads(meta.read_text()).get('start_state', '')).stem
-        if start.startswith(f'{ROUTE}_'):
+        data = json.loads(meta.read_text())
+        start = Path(data.get('start_state', '')).stem
+        if start.startswith(f'{ROUTE}_') and data.get('phase') is None:
             found.append(str(meta.parent))
     return yaml, int(curriculum.get('stages') or 10), found
 

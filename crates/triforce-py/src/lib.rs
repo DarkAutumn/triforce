@@ -418,9 +418,9 @@ mod _native {
     use crate::emu::PyLiveGame;
     #[pymodule_export]
     use crate::game::{
-        PyChange, PyGame, PyGameState, PySnapshot, PyWatch, chase_blocks, chase_probe, danger_blocks, exposed_probe,
-        hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe, state_info,
-        threat_blocks,
+        PyChange, PyGame, PyGameState, PySnapshot, PyWatch, chase_blocks, chase_probe, danger_blocks, efficacy_probe,
+        exposed_probe, hearts_encoding, observe, power_on_delay, power_on_idle_states, power_on_name, lane_probe,
+        state_info, threat_blocks,
     };
     #[pymodule_export]
     use crate::policy::{PyPolicy, act_mode, act_probabilities, keyed_noise};

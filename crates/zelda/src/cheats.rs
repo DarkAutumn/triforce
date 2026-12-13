@@ -6,7 +6,8 @@
 //! **On demand: bombs, and the arrows' rupees** ([`CheatLedger::on_demand`]). Where Link must use the item to
 //! progress and holds none, its action is offered all the same (`Session::set_on_demand` lifts the game's own
 //! refusal from the mask) and choosing it writes the one unit in just before the action plays (`Session::act`,
-//! `Change::on_demand`): a room's grant used by the action itself, so one cheated use. Nothing is written up front,
+//! `Change::on_demand`; a bomb comes selected on B too, so it needs no trip to the item screen: the owner, Dec 8): a
+//! room's grant used by the action itself, so one cheated use. Nothing is written up front,
 //! so nothing is ever taken back unused (2.0.1.x primed a wall's bomb on entering, and seed 817's 9x17 and 9x20 held
 //! one for about a second, never used). One unit at a time: none while a room's grant of the item is outstanding.
 //! - BOMB with an empty bag ([`bomb_required`]): in a room whose bomb opens something ([`bomb_opens`]: an overworld
@@ -285,8 +286,10 @@ const TRIGGERED_DOOR_CMD: usize = 0x54;
 const TRIGGERED_DOOR_DIR: usize = 0x55;
 
 /// The door in `direction` is locked and not being opened: the game spends the key when the opening animation
-/// starts, a few frames before the door tiles change (a key granted then would be a second one).
-fn door_still_locked(state: &GameView, direction: Direction) -> bool {
+/// starts, a few frames before the door tiles change (a key granted then would be a second one). A step from a state
+/// where it holds to one where it doesn't, with a key fewer, spent that key on this door (the env critic's
+/// `penalty-key-wasted`).
+pub fn door_still_locked(state: &GameView, direction: Direction) -> bool {
     let ram = state.ram();
     let opening =
         (6..=8).contains(&ram[TRIGGERED_DOOR_CMD]) && ram[TRIGGERED_DOOR_DIR] & direction.value() != 0;

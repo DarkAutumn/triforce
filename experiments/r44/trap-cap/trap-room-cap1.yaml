@@ -1,0 +1,5 @@
+# 2.0.4.0 arm A (TrapRoom, the lead, Dec 9): trap-room@d3first with the killing blow's heart term (and, since fix 1,
+# a quit's) capped at 1, not 20: a death in 4:0x02 costs about what 2.0.3.0's table charged (random play −23.9
+# against main's −22.5). Fix 1 alone left the teacher standing in 4:0x02's doorway (trap-quit/a1).
+extends: ../../../specialists/d3first/trap-room.yaml
+reward: {heart_value: {cap: 1}}

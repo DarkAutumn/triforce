@@ -1,0 +1,7 @@
+# 2.0.4.0 T4, the 7x0d room slot's arm W-PS (docs/retrospectives/2.0.4.md "Stage 1"): wallmaster-7x0d.yaml (the flush
+# and clear phase starts, 0.3) with the stuck-curriculum rule (300 starts, under 5%): in gen3-wallmaster/s1 1x45's
+# track sat stuck from it168 to it702 and 7x0d turned only after it moved. W-P is wallmaster-7x0d.yaml itself, W-S
+# stuck/wallmaster.yaml; trained as `--families wallmaster@d3first=experiments/r44/wallmaster-7x0d-stuck.yaml`.
+extends: wallmaster-7x0d.yaml
+curriculum:
+  stuck: {episodes: 300, success: 0.05}

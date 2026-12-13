@@ -7,13 +7,17 @@
 //! - **Off** (none listed: the route data with `bomb_rules: {wall_fight_rooms}` taken out): the room is a FIGHT
 //!   from the door, the wall is no target, BOMB is not offered at the wall's spot and nothing comes on demand; the
 //!   visit's wall-bomb record stays empty.
-//! - **On** (the same routes.yaml with the four rooms listed; as shipped `d3first` lists 1:0x53 alone, decisions
-//!   2026-12-05 "Stage 1's open choices"): the wall comes first. The objective is the spot the
+//! - **On** (the same routes.yaml with the four rooms listed; as shipped `d3first` lists 1:0x53, decisions
+//!   2026-12-05 "Stage 1's open choices", and 9:0x56, 2.0.4.0): the wall comes first. The objective is the spot the
 //!   wall is bombed from, BOMB is offered there (on demand with an empty bag: one cheated bomb), and the bomb laid,
 //!   the room is the FIGHT it was while the fuse runs; the wall opens 80 frames after its bomb (asm:Bomb_StateTimes,
 //!   asm:Bomb_TryOpenWall, asm:Door_Update) and the record says when it went down, among how many monsters, and
 //!   when the wall opened. 3:0x5b with an empty bag keeps today's order (its own four bombs open the wall, nothing
 //!   cheated); with a full bag it is the crossing it was. The clips way of 9:0x20 is the same crossing listed or not.
+//! - **Shipped, 9:0x56** (2.0.4.0, the owner, Dec 8: "Just like 1x53 we need to focus on getting the bomb down first
+//!   then fighting. It's ok if the bomb doesn't hit enemies"): with bombs in the bag BOMB is offered at the wall from
+//!   the door, Link's own bomb (nothing cheated); scored with the training rewards, a wall bomb that catches no
+//!   Like-Like nets positive with the wall's pay and is no wasted bomb (`penalty-bomb-wasted`).
 //!
 //! SETUP (RAM writes): the bag set on the start state; Link put on the wall's bomb spot; his hearts refilled between
 //! steps; the monsters removed to end the fight. Skipped without the ROM.
@@ -38,7 +42,7 @@ type C = ChainEnv<ZCore, TfzStore>;
 const BOMBS: u16 = 0x658;
 const OBJ_TYPE: u16 = 0x34F;
 const FLAG_ITEM_TAKEN: u8 = 0x10;
-const SHIPPED: &str = "    wall_fight_rooms: [{level: 1, room: '0x53'}]\n";
+const SHIPPED: &str = "    wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]\n";
 const LISTED: &str =
     "{level: 1, room: '0x53'}, {level: 9, room: '0x56'}, {level: 3, room: '0x5b'}, {level: 9, room: '0x20'}";
 
@@ -66,13 +70,13 @@ const FIGHTS: [Case; 5] = [
     case("d3first_9_20c_0", None, false, Direction::N, 9, 0x10),
 ];
 
-/// The game data: none listed in `d3first`'s `wall_fight_rooms`, or the four. As shipped 1:0x53 alone is.
+/// The game data: none listed in `d3first`'s `wall_fight_rooms`, or the four. As shipped 1:0x53 and 9:0x56 are.
 fn data(listed: bool) -> Arc<GameData> {
     let data = common::game_data();
     assert_eq!(
         data.map.bomb_rules["d3first"].wall_fight_rooms,
-        [MapLocation::new(1, 0x53, false)].into_iter().collect(),
-        "shipped: 1:0x53 alone"
+        [MapLocation::new(1, 0x53, false), MapLocation::new(9, 0x56, false)].into_iter().collect(),
+        "shipped: 1:0x53 and 9:0x56"
     );
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
     let routes = read("routes.yaml");
@@ -85,8 +89,9 @@ fn data(listed: bool) -> Arc<GameData> {
     Arc::new(with)
 }
 
-/// A chain on `d3first` from the case's state.
-fn chain(nes: ZCore, dir: &Path, data: &Arc<GameData>, case: Case) -> C {
+/// A chain on `d3first` from the case's state; with `rewards` every step scored with the training rewards
+/// ([`ChainEnv::take_scored`]).
+fn chain(nes: ZCore, dir: &Path, data: &Arc<GameData>, case: Case, rewards: bool) -> C {
     let mut source = common::read_state_file(&common::state_path(case.state)).unwrap();
     if let Some(bombs) = case.bombs {
         source.machine.poke(BOMBS, bombs);
@@ -96,6 +101,7 @@ fn chain(nes: ZCore, dir: &Path, data: &Arc<GameData>, case: Case) -> C {
     let mut route = Route::load(&data.map, &data.states_dir, "d3first", None, Some(path.to_str().unwrap())).unwrap();
     route.clips = case.clips;
     let mut c = ChainEnv::new(data.clone(), nes, TfzStore::new(), route);
+    c.set_rewards(rewards);
     let ChainStatus::Act { .. } = c.reset(Some(0), &mut ChaCha8Rng::seed_from_u64(0)).unwrap() else {
         panic!("{}: the run ended at reset", case.state)
     };
@@ -188,7 +194,7 @@ fn off_the_fight_comes_first_and_the_wall_has_no_bomb_in_it() {
     let data = data(false);
     for case in FIGHTS {
         let what = format!("{} bombs {:?}, off", case.state, case.bombs);
-        let mut c = chain(nes, dir.path(), &data, case);
+        let mut c = chain(nes, dir.path(), &data, case, false);
         wait(&mut c, &what);
         assert_eq!((kind(&c), walls(&c), next_rooms(&c)), (ObjectiveKind::Fight, vec![], vec![]), "{what}: at the door");
         assert!(!on_demand(&c), "{what}: nothing on demand in the fight: {:?}", c.mask_rules());
@@ -216,7 +222,7 @@ fn on_the_wall_comes_first_then_the_fight_under_the_fuse() {
     let data = data(true);
     for case in FIGHTS {
         let what = format!("{} bombs {:?}, on", case.state, case.bombs);
-        let mut c = chain(nes, dir.path(), &data, case);
+        let mut c = chain(nes, dir.path(), &data, case, false);
         wait(&mut c, &what);
         assert_eq!((kind(&c), walls(&c), next_rooms(&c)), (ObjectiveKind::Move, vec![case.wall], vec![case.behind]), "{what}: at the door");
         let bag = c.session().state().bombs();
@@ -275,7 +281,7 @@ fn on_the_empty_bag_and_the_crossings_play_as_today() {
         let data = data(listed);
         let what = format!("listed {listed}");
         let empty = case("d3first_3_5bw_0", Some(0), true, Direction::E, 3, 0x5c);
-        let mut c = chain(nes, dir.path(), &data, empty);
+        let mut c = chain(nes, dir.path(), &data, empty, false);
         wait(&mut c, &what);
         assert_eq!((kind(&c), walls(&c), on_demand(&c)), (ObjectiveKind::Fight, vec![], false), "{what}: 3:0x5b, empty bag");
         assert!(!at_the_wall(&mut c, Direction::E, &what) && !on_demand(&c), "{what}: no BOMB in the fight");
@@ -286,7 +292,7 @@ fn on_the_empty_bag_and_the_crossings_play_as_today() {
             case("d3first_9_20c_0", None, true, Direction::N, 9, 0x10),
         ] {
             let what = format!("{what}: {} bombs {:?}", crossing.state, crossing.bombs);
-            let mut c = chain(nes, dir.path(), &data, crossing);
+            let mut c = chain(nes, dir.path(), &data, crossing, false);
             wait(&mut c, &what);
             assert_eq!((kind(&c), walls(&c), next_rooms(&c)), (ObjectiveKind::Move, vec![crossing.wall], vec![crossing.behind]), "{what}");
             assert!(at_the_wall(&mut c, crossing.wall, &what), "{what}: BOMB at the wall: {}", c.session().mask());
@@ -297,4 +303,65 @@ fn on_the_empty_bag_and_the_crossings_play_as_today() {
             nes = release(c);
         }
     }
+}
+
+/// Shipped (2.0.4.0, the owner, Dec 8: "Just like 1x53 we need to focus on getting the bomb down first then fighting.
+/// It's ok if the bomb doesn't hit enemies"): 9:0x56 from S with four bombs is the wall from the door, BOMB offered
+/// at the wall with Link's own bombs (nothing on demand, nothing cheated). Scored with the training rewards: the
+/// Like-Likes live when the bomb goes down and are taken out under the fuse, so the blast catches nothing; from the
+/// BOMB step to the wall's opening the bomb's terms (its cost, any hit credited and taken back, the spoil, the wall's
+/// pay) net positive, and no step pays `penalty-bomb-wasted` (a bomb in a shut wall's reach is the wall's).
+#[test]
+fn shipped_9x56_bombs_the_wall_first_and_a_bomb_that_catches_nothing_nets_positive() {
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let data = common::game_data();
+    let room = case("d3first_9_56s_0", Some(4), true, Direction::W, 9, 0x55);
+    let what = "9:0x56 shipped, four bombs";
+    let mut c = chain(nes, dir.path(), &data, room, true);
+    wait(&mut c, what);
+    assert_eq!((kind(&c), walls(&c), next_rooms(&c)), (ObjectiveKind::Move, vec![room.wall], vec![room.behind]), "{what}: at the door");
+    assert!(!on_demand(&c), "{what}: bombs in the bag, nothing on demand: {:?}", c.mask_rules());
+    // The room's monsters out of their spawn clouds before the bomb goes down (a target the bomb could be for).
+    let alive = |c: &C| c.session().state().enemies.iter().filter(|e| e.is_active() && !e.is_dying()).count();
+    let mut tries = 0;
+    while !(at_the_wall(&mut c, room.wall, what) && alive(&c) > 0) {
+        tries += 1;
+        assert!(tries < 40, "{what}: BOMB at the wall with the Like-Likes out: {} ({} out)", c.session().mask(), alive(&c));
+    }
+    c.take_scored();
+    let ChainStatus::Act { .. } = c.step(Action::new(ActionKind::Bomb, room.wall, 0).unwrap()).unwrap() else {
+        panic!("{what}: ended")
+    };
+    assert_eq!((c.session().state().bombs(), c.cheated()[CheatItem::Bombs]), (3, 0), "{what}: Link's own bomb");
+    let terms = [
+        "penalty-bomb-used",
+        "reward-bomb-hit",
+        "penalty-unlanded-credit",
+        "penalty-bomb-spoiled",
+        "penalty-bomb-wasted",
+        "reward-opened-bomb-wall",
+    ];
+    let mut paid: Vec<(&'static str, f64)> = Vec::new();
+    let mut collect = |c: &mut C| {
+        let scored = c.take_scored().expect("scored with rewards on");
+        paid.extend(scored.rewards.iter().filter(|o| terms.contains(&o.name)).map(|o| (o.name, o.value)));
+    };
+    collect(&mut c);
+    clear_the_room(&mut c, what);
+    collect(&mut c);
+    for _ in 0..40 {
+        if !wall_shut(&c, room.wall) {
+            break;
+        }
+        wait(&mut c, what);
+        collect(&mut c);
+    }
+    assert!(!wall_shut(&c, room.wall), "{what}: the wall opened");
+    assert_eq!((record(&c).laid, record(&c).opened), (1, 1), "{what}: {:?}", record(&c));
+    let names: Vec<&str> = paid.iter().map(|p| p.0).collect();
+    assert!(names.contains(&"penalty-bomb-used") && names.contains(&"reward-opened-bomb-wall"), "{what}: {paid:?}");
+    assert!(!names.contains(&"penalty-bomb-wasted"), "{what}: the wall's bomb is no wasted bomb: {paid:?}");
+    let net: f64 = paid.iter().map(|p| p.1).sum();
+    assert!(net > 0.0, "{what}: the wall's bomb nets {net}: {paid:?}");
 }

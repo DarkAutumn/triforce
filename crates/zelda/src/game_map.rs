@@ -1187,7 +1187,8 @@ pub struct BombRules {
     /// does not. Each room's game.yaml treasure is bombs and the route has a step leaving it through a bomb wall.
     /// `crate::objectives::GameCompletion::wall_first`.
     pub wall_first_rooms: BTreeSet<MapLocation>,
-    /// `wall_fight_rooms: [{level, room}, ...]` (2.0.3.0; `d3first` lists 1:0x53 alone, decisions 2026-12-05; the
+    /// `wall_fight_rooms: [{level, room}, ...]` (2.0.3.0; `d3first` lists 1:0x53, decisions 2026-12-05, and 9:0x56
+    /// since 2.0.4.0, the owner, Dec 8; the
     /// owner, Nov 30: "push hard north, drop the bomb to open the wall (hopefully kill stalphos with the bomb too)
     /// and fight stalphos while
     /// waiting for the bomb to go off"; docs/experiments/wall-fights.md): on a step that leaves one of these rooms
@@ -1348,13 +1349,17 @@ pub struct Macros {
     /// dock, WAIT forced while a shot flies) and their plays are offered beside the family's own actions
     /// (`crate::whirlwind::Warp::Dock`'s `unaided`).
     pub unaided_docks: bool,
+    /// `ganon_opening: true` (GanonScout, Dec 8; backlog "Ganon 9x42: the opening walk-stab"): on the first decision
+    /// of Ganon's fight, Link on the S door's column (`crate::objectives::ganon_opening`), the mask is SWORD W alone and
+    /// the executor walks the opening line before the swing (`crate::executor::Executor::ganon_opening`).
+    pub ganon_opening: bool,
 }
 
 impl Macros {
     /// The `macros:` entry `v` of the route `route`, whose `whirlwinds` must be its steps' whirlwind rooms.
     fn parse(route: &str, v: &Value, steps: &[RouteStep]) -> Result<Macros, MapError> {
         let what = format!("routes.yaml: macros: {route}");
-        check_keys(v, &["whirlwinds", "unaided_docks"], &what)?;
+        check_keys(v, &["whirlwinds", "unaided_docks", "ganon_opening"], &what)?;
         let mut whirlwinds = BTreeSet::new();
         if let Some(list) = get(v, "whirlwinds") {
             let Some(list) = list.as_sequence() else {
@@ -1370,7 +1375,11 @@ impl Macros {
                 whirlwinds.insert(loc);
             }
         }
-        Ok(Macros { whirlwinds, unaided_docks: flag(v, "unaided_docks", &what)? })
+        Ok(Macros {
+            whirlwinds,
+            unaided_docks: flag(v, "unaided_docks", &what)?,
+            ganon_opening: flag(v, "ganon_opening", &what)?,
+        })
     }
 }
 
@@ -4396,8 +4405,9 @@ mod tests {
     /// than the minimum number to complete the game, kill; if we have them, skip"), 7:0x1b's own 6 (2.0.3.0, the owner,
     /// Dec 4: "Lower 7x1b's floor to 5. Don't fight with 6+."; was the blanket 8), no `wall_only`
     /// room since 2.0.2.0; round 40: `treasure_wall_only` on `d3first` (the owner, Nov 26); its `tenth_off` 9:0x62
-    /// (the owner, Nov 28) and 6:0x58, Belphry (Nov 29); 2.0.2.0's `bomb_budgets` (Second Factor 2/2, the owner's
-    /// Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on Dec 2; the two
+    /// (the owner, Nov 28), 6:0x58, Belphry (Nov 29) and 6:0x38 (2.0.4.0); 2.0.2.0's `bomb_budgets` (Second Factor
+    /// 2/2, the owner's Nov 29 correction of Nov 28's First Factor; the Breakfast Room 2/3, its floor lowered from 5 on
+    /// Dec 2; the two
     /// Aquamentus rooms 1/3; 2.0.3.0: both Blue Lagoons 2/2, the owner, Dec 4); 2.0.3.0's `min_enemies` (the NSU Room
     /// 4:0x31 and the Breakfast Room 4:0x32, 2 each: the owner, Dec 4). `d2first` has none; the loader refuses an
     /// unknown key, an overworld room, a room none of the route's steps plays, a room's floor without `below`, a
@@ -4417,7 +4427,7 @@ mod tests {
             [loc(7, 0x1b), loc(3, 0x5b), loc(9, 0x16), loc(8, 0x3f)].map(|room| d3first.treasure_below_at(room)),
             [Some(6), Some(7), Some(4), Some(8)]
         );
-        assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58)].into_iter().collect());
+        assert_eq!(d3first.tenth_off, [loc(9, 0x62), loc(6, 0x58), loc(6, 0x38)].into_iter().collect());
         let budget = |cap, floor| BombBudget { cap, floor };
         assert_eq!(
             d3first.bomb_budgets,
@@ -4592,15 +4602,16 @@ mod tests {
     }
 
     /// 2.0.3.0 (the owner, Nov 30; docs/experiments/wall-fights.md): `wall_fight_rooms` is route data. `d3first` lists
-    /// 1:0x53 and no other room (decisions 2026-12-05 "Stage 1's open choices": "definitely on now"); without the
-    /// line none is. A listed room is a dungeon room the route leaves through one of its own bomb walls (the four the
-    /// finder names, `crate::wall_fights`, load); a room no step leaves through a bomb wall, or off the route, is
-    /// refused.
+    /// 1:0x53 (decisions 2026-12-05 "Stage 1's open choices": "definitely on now") and 9:0x56 (2.0.4.0, the owner,
+    /// Dec 8: "Just like 1x53 we need to focus on getting the bomb down first then fighting") and no other room;
+    /// without the line none is. A listed room is a dungeon room the route leaves through one of its own bomb walls
+    /// (the four the finder names, `crate::wall_fights`, load); a room no step leaves through a bomb wall, or off the
+    /// route, is refused.
     #[test]
-    fn the_wall_fight_rooms_are_route_data_and_1x53_alone_is_listed() {
+    fn the_wall_fight_rooms_are_route_data_and_1x53_and_9x56_are_listed() {
         let map = GameMap::builtin();
-        assert_eq!(map.bomb_rules["d3first"].wall_fight_rooms, [loc(1, 0x53)].into_iter().collect());
-        let shipped = "    wall_fight_rooms: [{level: 1, room: '0x53'}]\n";
+        assert_eq!(map.bomb_rules["d3first"].wall_fight_rooms, [loc(1, 0x53), loc(9, 0x56)].into_iter().collect());
+        let shipped = "    wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]\n";
         assert_eq!(ROUTES_YAML.lines().filter(|l| l.trim_start().starts_with("wall_fight_rooms:")).count(), 1);
         assert_eq!(ROUTES_YAML.matches(shipped).count(), 1);
         let load = |routes: &str| GameMap::from_yaml(GAME_YAML, routes).map_err(|e| e.0);

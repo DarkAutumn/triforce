@@ -60,7 +60,7 @@ from ..best_of_n import success_by_state
 from ..demos import load_demos, recipe as demo_recipe, row_weights
 from ..inputs import MissingInput, check_arrival_table, check_unfitted_hearts, task_demos
 from ..events import EventLog, logged_job, write_json_atomic
-from ..jobs import Speed, announce, work
+from ..jobs import Speed, announce, report_health, work
 from ..jobspeed import lookahead_text, network_name
 from ..jobs import progress as job_progress
 from ..nets.base import LabNet
@@ -69,9 +69,10 @@ from ..metrics import MetricsLogger, format_summary
 from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward, shared_heads, sync_rollouts
 from ..train import (CONFIRM_EPISODES, EXIT_INTERRUPTED, EarlyStop, curriculum_spec, interrupt_on_sigterm,
                      interrupts_held, resolve_warm_start, run_status)
-from . import groups, health
+from . import groups, health, watch
 from .auxiliary import AuxLoss, aux_loss, held_out
-from .collect import MultiCollector, NeedSampler, Teachers, parse_families, teacher_paths
+from .collect import (MultiCollector, NeedSampler, Teachers, data_options, demos_folder, parse_families,
+                      teacher_paths)
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
                      read_reference, widen_loaded)
@@ -93,6 +94,8 @@ def parse_args(argv=None):
                         help="the run's tasks (or --group)")
     parser.add_argument('--group', default=None, metavar='NAME',
                         help="a teacher of triforce/groups.yaml: its members are --families, its route --state-route")
+    parser.add_argument('--task', nargs='*', default=[], metavar='KEY=YAML',
+                        help="with --group: a member's task file instead of its own (an experiment arm extending it)")
     parser.add_argument('--all-routes', action='store_true',
                         help="let a task without state_routes draw every route's states (refused otherwise without "
                              "--state-route)")
@@ -151,6 +154,11 @@ def parse_args(argv=None):
                         help="the store's team teachers and --load names resolve in (NAME, current, "
                              "NAME+SLOT=RUN...); the run is allocated in the store and sealed at the end")
     parser.add_argument('--states-dir', default=None)
+    parser.add_argument('--data', action='append', default=[], metavar='KIND=NAME',
+                        help="read this store snapshot of a data kind (harvested, trajectories, demos) for every task, "
+                             "as `triforce train --data` (lab.collect.with_data: the task's harvested_snapshot, its "
+                             "curriculum's <snapshot>/<family>; the task's demos files from the demos snapshot); "
+                             "default: this checkout's own folder while it has one, else the kind's current snapshot")
     parser.add_argument('--save-every', type=int, default=10)
     parser.add_argument('--checkpoint-every', type=int, default=0,
                         help="also keep a numbered checkpoint every N iterations (select-checkpoint reads them)")
@@ -444,10 +452,13 @@ RESUME_SEED_STRIDE = 1_000_003
 
 def expand_group(args) -> Optional[groups.Group]:
     """``--group NAME``: its members become ``--families`` and its route ``--state-route`` (refused beside
-    ``--families`` or another ``--state-route``); without it ``--families`` names the tasks."""
+    ``--families`` or another ``--state-route``); ``--task KEY=YAML`` gives a member another task file (an experiment
+    arm: a file that extends the member's own, GanonScout, Dec 8). Without it ``--families`` names the tasks."""
     if args.group is None:
         if not args.families:
             raise SystemExit("name the run's tasks: --families KEY[=YAML]... or --group NAME (triforce/groups.yaml)")
+        if args.task:
+            raise SystemExit("--task KEY=YAML is a group member's file: without --group name it in --families")
         return None
     if args.families:
         raise SystemExit(f"--group {args.group} and --families: one or the other (a group's members are its tasks)")
@@ -455,7 +466,16 @@ def expand_group(args) -> Optional[groups.Group]:
     if args.state_route not in (None, group.route):
         raise SystemExit(f"--group {group.name} plays route {group.route}'s states, not --state-route "
                          f"{args.state_route}")
-    args.families, args.state_route = list(group.members), group.route
+    members = list(group.members)
+    tasks = {}
+    for item in args.task:
+        key, _, path = item.partition('=')
+        key = registry.canonical_policy(key)
+        if key not in members or not path:
+            raise SystemExit(f"--task {item}: KEY=YAML for a member of --group {group.name} ({', '.join(members)})")
+        tasks[key] = path
+    args.families = [f'{m}={tasks[m]}' if m in tasks else m for m in members]
+    args.state_route = group.route
     return group
 
 
@@ -588,16 +608,24 @@ def judge_teachers(args, teacher_files: Optional[dict], rehearsed: Optional[list
     return {'teachers': teachers, 'rehearse': rehearse, 'allowed': allowed}
 
 
-def write_run_health(out_dir: Path, parallel: int = 8, states_dir=None) -> dict:
+def write_run_health(out_dir: Path, parallel: int = 8, states_dir=None,
+                     watcher: Optional[watch.Watcher] = None) -> dict:
     """The finished run's health (``lab.health.judge_run``: its numbered checkpoints and its final one), with its
     families' probes played on its final and last healthy checkpoints (``lab.health.probe_run``, 2.0.3.0: Aquamentus
-    at 7x2a with 1 heart and no bomb), written into it as ``health.json`` and printed.  Whatever fails here is
-    printed and the run is sealed all the same (it stays without ``health.json``, or a probe that failed without its
-    result; its teachers' consumers judge it again from its metrics)."""
+    at 7x2a with 1 heart and no bomb) and the watch's verdicts (``lab.watch``, from the metrics ``watcher`` held, its
+    final ``HEALTH:`` line printed), written into it as ``health.json`` and printed.  Whatever fails here is printed
+    and the run is sealed all the same (it stays without ``health.json``, or a probe that failed without its result;
+    its teachers' consumers judge it again from its metrics)."""
     try:
-        judged = health.judge_run(out_dir)
+        series = watcher.series() if watcher is not None else None
+        judged = health.judge_run(out_dir, series=series)
         judged = health.probe_run(out_dir, judged, parallel, states_dir,
                                   log=lambda text: print(f"[lab] {text}", flush=True))
+        if series is not None:
+            watched = watch.watch_run(out_dir, series, judged)
+            judged['watch'] = watch.keyed(watched)
+            print(watch.line(watched, judged['final']), flush=True)
+            report_health(watch.record(watched, judged['final']))
         path = health.write_health(out_dir, judged)
         print('[lab] health: ' + health.report(judged).replace('\n', '\n[lab] health: '), flush=True)
     except Exception as error:  # pylint: disable=broad-except
@@ -707,8 +735,9 @@ def main(argv=None) -> Path:
     resume = find_resume(args, team, models) if args.resume else None
     shares = {**(group.shares if group is not None else {}),
               **{k: float(w) for k, _, w in (s.partition('=') for s in args.shares)}}
+    data = data_options(args.data)
     families = parse_families(args.families, args.parallel, shares, args.state_route,
-                              curriculum=not args.no_curriculum, states_dir=args.states_dir)
+                              curriculum=not args.no_curriculum, states_dir=args.states_dir, data=data)
     # The fitted table the seed resets draw hearts and bombs from (2.0.3.0): refused before the job waits when it is
     # not the one the tasks name, and the doors that keep the old draws listed (`triforce.inputs.check_arrival_table`).
     # Seeds on unfitted heart rows: refused, or stated when the run allows them (`inputs.check_unfitted_hearts`).
@@ -727,7 +756,7 @@ def main(argv=None) -> Path:
     check_clips_off(families, args.allow_clips_off)
     check_obs_agree(families)
     try:
-        declared = [] if args.no_task_demos else [task_demos(family.config) for family in families]
+        declared = [] if args.no_task_demos else [task_demos(family.config, demos_folder(data)) for family in families]
     except MissingInput as error:
         raise SystemExit(str(error)) from None
     missing = [path for path in args.demos or () if not Path(path).is_file()]
@@ -913,6 +942,7 @@ def main(argv=None) -> Path:
         print(f"[lab] serving: {serving_text(network, recipe['training']['serve'])}", flush=True)
         print(f"[lab] update: {switches_text(recipe['training']['switches'])}", flush=True)
         logger = MetricsLogger(str(out_dir))
+        watcher = watch.Watcher(out_dir)    # each numbered checkpoint's HEALTH: line (HealthWatch)
         state = {'iteration': start_iteration, 'steps': start_steps, 'metrics': {}, 'stopped_early': False,
                  'rollout_steps': 0.0, 'rollout_seconds': 0.0}
 
@@ -937,6 +967,7 @@ def main(argv=None) -> Path:
             state['rollout_seconds'] += metrics.get('charts/rollout_seconds', 0.0)
             with interrupts_held():             # TensorBoard's queue: a SIGTERM waits for the scalars
                 logger.log(iteration, result.total_steps, metrics)
+            watcher.add(iteration, metrics)
             log.progress(iteration, args.iterations, result.total_steps, total, metrics, ppo.teacher_coeff)
             per_family = ' '.join(f"{k}={metrics.get(f'family/{k}/success_rate', float('nan')):.2f}" for k in keys)
             print(f"[lab] iter={iteration} steps={result.total_steps} {per_family} "
@@ -948,6 +979,7 @@ def main(argv=None) -> Path:
                 save()
                 registry.snapshot_checkpoint(registry.checkpoint_path(args.name, run_id, root), iteration,
                                              args.checkpoint_keep)
+                watcher.checkpoint(iteration)
             if stop:
                 state['stopped_early'] = True
                 return False
@@ -1009,7 +1041,7 @@ def main(argv=None) -> Path:
         print(f"[lab] {identity} stays open: continue it with --resume {identity} (the same command line)",
               flush=True)
         return out_dir
-    judged = write_run_health(out_dir, args.parallel, args.states_dir)
+    judged = write_run_health(out_dir, args.parallel, args.states_dir, watcher)
     if stored is not None:
         sealed = store.seal_run(stored)
         store.record_summary('train', stored.identity, run=stored.identity, team=team['name'],

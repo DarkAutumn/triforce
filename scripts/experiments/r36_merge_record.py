@@ -76,8 +76,8 @@ from triforce.inputs import MissingInput
 from triforce.jobs import require_job, work
 from triforce.lab import groups
 from triforce.lab.bench import HARVESTED, ROOMS_MANIFEST, ROUTE, load_manifest, team_keys
-from triforce.lab.collect import (Family, MultiCollector, Teachers, check_room_slots, parse_families, room_task,
-                                  task_yaml)
+from triforce.lab.collect import (Family, MultiCollector, Teachers, check_room_slots, data_options, parse_families,
+                                  room_task, task_yaml)
 from triforce.lab.health import Unhealthy, check_allowed, check_teachers
 from triforce.lab.recipe import SWITCH_KEYS, network_reads
 from triforce.lab.record import rollout_shards, shard_arrays
@@ -102,6 +102,14 @@ def step_index() -> dict:
         index.setdefault((step['level'], step['room'], bool(step['in_cave']), entry, step['visit']), []).append(
             step['index'])
     return index
+
+
+def entry_harvest(data: dict, states_dir: Path) -> Path:
+    """The harvest the 'entries' source records from: ``--data harvested=NAME``'s store snapshot (``data_options``),
+    else the pool's (``paths.data_dir``: the checkout's folder while it has one, else the store's current snapshot)."""
+    if HARVESTED in data:
+        return paths.data(HARVESTED, data[HARVESTED])
+    return paths.data_dir(HARVESTED, states_dir / HARVESTED)
 
 
 def entry_states(keys: list[str], harvested: Path, route_only_entries: bool = False,
@@ -272,6 +280,9 @@ def main(argv=None):
     parser.add_argument('--state-route', default=None, metavar='ROUTE',
                         help="resets on this route's states alone (lab.collect.route_only), entries only its harvest "
                              "(default: the --group's route)")
+    parser.add_argument('--data', action='append', default=[], metavar='KIND=NAME',
+                        help="read this store snapshot of a data kind (harvested, trajectories): the 'resets' tasks "
+                             "as lab.train --data (lab.collect.with_data), the 'entries' from the named harvest")
     parser.add_argument('--harvest', default=None, metavar='DIR',
                         help="an every-room harvest (DIR/<family>/*.state): the 'rooms' source's states")
     parser.add_argument('--allow-unhealthy-teacher', nargs='+', action='extend', default=[], metavar='KEY',
@@ -296,7 +307,8 @@ def main(argv=None):
     if 'rooms' in args.sources and not args.harvest:
         parser.error("the 'rooms' source needs --harvest DIR")
     tried = parse_try_others(args.try_others)
-    harvested = paths.data_dir(HARVESTED, states_dir / HARVESTED)
+    data = data_options(args.data)
+    harvested = entry_harvest(data, states_dir)
     entries = entry_states(keys, harvested, args.state_route is not None, bool(named)) \
         if 'entries' in args.sources else {}
     rooms = entry_states(keys, Path(args.harvest), True, bool(named)) if args.harvest else {}
@@ -326,7 +338,7 @@ def main(argv=None):
         task = load_specialist(yaml)
         if 'resets' in args.sources:
             base = parse_families([f'{key}={yaml}'], args.parallel, state_route=args.state_route,
-                                  curriculum=False, others=keys)[0].config
+                                  curriculum=False, others=keys, data=data)[0].config
             plan.append((key, 'resets', base, yaml, None, args.seed + 1000 * i))
         for source, found, folder, offset in (('entries', entries, harvested, 500),
                                               ('rooms', rooms, Path(args.harvest or '.'), 700)):
@@ -383,7 +395,7 @@ def main(argv=None):
                 if foreign:
                     raise SystemExit(f"{key} {source}: {len(foreign)} start states outside {args.state_route}'s "
                                      f"namespace (no meta.json written): {foreign[:5]}")
-                meta.update(source=source, states=len(config.start_states),
+                meta.update(source=source, states=len(config.start_states), data_snapshots=data,
                             teacher=named.get(key, str(teacher_files[key])),
                             teacher_network=manifest.network(teacher_files[key]),
                             teacher_health=teacher_health[key],

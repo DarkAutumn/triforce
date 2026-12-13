@@ -8,6 +8,42 @@ obs:
   # entity_shooter and entity_wizzrobe (schema 11, docs/observation-2.0.2.0.md) are always filled: no switch.
 reward:
   aimless_penalty: 0.002    # the lead's default (round40.md "What came after the report"); the owner may change it
+  # 2.0.4.0 (W6, the 16th-kill fairy): at a damage-free streak of 15 a FIGHT aims past the monsters that never drop,
+  # such a kill or a double kill pays no hit, and taking a fairy pays like a heal. 2.0.3.0's 1000 fresh games threw
+  # the fairy away about 2-3 times a game (docs/retrospectives/2.0.4.md).
+  keep_fairy: true
+  # The heart price (2.0.4.0, the owner, plan item 86): the 15 tasks that price hearts (`heart_value: {exit: true,
+  # potential: 57}`: boss-digdogger, d2-rope, darknut, equipment-room, gibdo, goriya, lanmola, like-like, moldorm,
+  # patra, stalfos-keese-gel, trap-room, vire, wizzrobe, zol) state `potential: 57`, not the families' 20. The
+  # refit of `heart_value.d3first.json` from 2.0.3.0's 2000 whole games kept its shape but lowered the mean price of
+  # one heart (the top heart lost from full, V(max) - V(max - 1), clip way) from 0.0763 to 0.0266, weighted by the
+  # visits each of the 267 clip-way steps gets in those games (408,857 room visits; the 148 steps of the 15 families
+  # alone: 0.0816 to 0.0282, ratio 2.90). 20 x 0.0763 / 0.0266 = 57.4, so 57: the average heart costs 1.52 as it did
+  # (1.53), the refit's shape kept. By dungeon (those 15 families' steps; old / refit / rescaled): D1 0.107 / 0.0003
+  # / 0.0008, D3 0.112 / 0.092 / 0.267, D4 0.140 / 0.048 / 0.140, D5 0.046 / 0.018 / 0.053, D6 0.068 / 0.003 /
+  # 0.008, D7 0.084 / 0.004 / 0.011, D8 0.080 / 0.0001 / 0.0003, D9 0.061 / 0.031 / 0.090: where survival is now near
+  # 1 (D1, D6-D8) a heart stays nearly free, and Dungeon 3 (3 hearts) costs about 2.4 times what it did.
+  # The same tasks state `cap: 1` (TrapRoom, Dec 10; the lead): the potential term of the step Link dies on is at most
+  # 1, and so is `penalty-heart-value-quit`, which a failure ending other than a death pays (a wrong exit, `stuck`, a
+  # stall a task names a failure: the capped killing blow from the hearts Link ends with). A death, or giving up,
+  # costs the terminal 20 and at most 1 more, about what 2.0.3.0's table charged (its killing blow was 20 x V(lowest),
+  # 1.4 at 4:0x02 W, 8.5 at 3:0x4c S, 0-5 on most steps). A hit Link lives through keeps the refit's full price (up to
+  # 34: 2 hearts at 7:0x1c from W at 2.5 hearts; Dungeon 3's 2-heart hit from full runs 13.9-26.4 by step, 3:0x69 N
+  # the largest): capping it made the term path-dependent (a clipped hit healed back by two pickups netted +14 at
+  # 7:0x1c W); uncapped, a hit and its heals net 0. So a slow death (survived hits at full price, then the capped
+  # blow) still costs more than one hit that kills, or than quitting at the same hearts.
+  # Why 1, not 20: at 57 the killing blow is 57 x V(lowest), past 20 in 2227 of 2566 cells, so `cap: 20` made a death
+  # cost about 40 against a wrong exit's or a stall's 20, and gen4-rooms/s1 learned to stall: 0 of 100 at 4:0x02 W
+  # (standing in its doorway until `stuck`) and 3:0x4c S (walking back out), where 2.0.3.0's won 100 and 96. Charging
+  # quits the same capped blow (fix 1) left stalls cheaper still (a `stuck` 50 steps on, -40 discounted, -24; a death
+  # -37). The rooms arms, 300 iterations each from seed 4101 (docs/retrospectives/2.0.4.md):
+  #   arm                       4:0x02 W success, it 61-90 / 151-180 / 271-300     3:0x4c S, the same
+  #   gen3-rooms/s1 (2.0.3.0)   0.77 / 0.93 / 0.96                                 0.61 / 0.84 / 0.89
+  #   cap 20 (gen4-rooms/s1)    0.00 / 0.00 / 0.00                                 0.13 / 0.00 / 0.00
+  #   cap 20 + quit charge      0.00 / 0.00 / 0.00                                 0.30 / 0.86 / 0.68
+  #   cap 1 + quit charge       0.70 / 0.98 / 0.97                                 0.71 / 0.86 / 0.93
+  # Random play from the walk states at cap 1: a death -23.9 (4:0x02) and -22.9 (3:0x4c), a wrong exit -20.8, a
+  # `stuck` -11.8 (2.0.3.0's code: -22.5, -22.8, -19.9, -11.2).
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all
 # [...] unless I specify otherwise"; the overworld's screen wrap everywhere, ow-ghini too, "to keep it simpler"; Patra:
@@ -20,23 +56,32 @@ clips: {enabled: true, off_share: 0}
 # door's values by the reset rule anyway. The pool code stays for the product trainer.
 # 2.0.3.0 (the owner, Dec 3: "teachers may also start from arrivals harvested from the previous model's whole games
 # (real states from real play), the share a task setting"): the share is a task's own setting, 0 unless it states one
-# (`python -m triforce.arrivals harvest --model 2.0.2.0` makes the harvest, a queue job once 2.0.2.0 has landed); the
+# (`python -m triforce.arrivals harvest --model MODEL`, a queue job once MODEL has landed, makes the harvest); the
 # folder drawn must be a harvest of the model `arrivals_from` names, or of `harvested_from`'s where a task names one
 # (another model's arrivals than its table's) (`triforce.inputs.check_harvested` refuses another, one that does not
 # say, and one made on another route or walk: M2, M3).
-harvested_fraction: 0
+# 2.0.4.0 (the lead, Dec 9, on the owner's standing "train on what real games bring" and 2.0.3.0's lesson 1): half of
+# the resets the curriculum leaves start from a harvested arrival of `arrivals_from`'s whole games, the rest from the
+# door's walked state with the draws below. The curriculum draws first (its `fraction`, 0.5, and a task's
+# `phase_starts`), so a task with tracks starts about 25% of its resets from a harvested arrival (vire-6x39.yaml's
+# phase starts 0.2 beside the tracks' 0.5: 15%), rising toward 50% as its tracks complete. Every lab training names
+# the harvest, `--data harvested=261209-gen4h` (2.0.3.0's two official 1000-game sets: every seed door of every group
+# 288-300 arrivals); the store's current snapshot is older and has no harvest.json, so a launch without it is refused.
+# A task states another share only for a reason (wallmaster: its 7x0d room slot).
+harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
 # fitted hearts and bombs table (`triforce/chain_hp.d3first.json`) the draws below take. A task draws from the table
-# only once it says it was fitted from this model (`python -m triforce.chain_hp --model 2.0.2.0`, a queue job once
-# 2.0.2.0 has landed, writes it so; run after route65 is merged: each arrival is placed by its own record on today's
-# route, and the doors after the route change are left unfitted with that reason); before that refit (today's table:
-# the old format, Teach61's refit of Dec 2 from the step-1 chains) a load draws nothing from it, and a training of a
+# only once it says it was fitted from this model (`python -m triforce.chain_hp --model MODEL`, a queue job once the
+# model has landed, writes it so: each arrival is placed by its own record on today's route, and the doors after a
+# route change are left unfitted with that reason); before that refit (a table of the old format, or another model's)
+# a load draws nothing from it, and a training of a
 # task that draws it is refused at launch (`triforce.inputs.check_arrival_table`, the review of Dec 3: the silent
 # fallback to the `hp` and `bombs` draws below was the Nov 23 failure); an arm that must train sooner says
 # `chain_hp: 0` and `chain_bombs: 0`, with their reasons, in its overlay. A table fitted from another model, or a
 # table keyed by door that does not say, refuses every task that draws from it. A PPO arm drawing its own chain's
 # harvest (no manifest) sets `arrivals_from: null` in its overlay.
-arrivals_from: 2.0.2.0
+# 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
+arrivals_from: 2.0.3.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider
@@ -55,7 +100,7 @@ fresh_rooms: false
 # training draw is refitted from 2.0.2.0's whole games, and a task differs only for a stated reason (for example extra
 # low-heart starts for a boss)"). `chain_hp: 0.5` and `chain_bombs: 0.5` (the owner, Dec 4, question 28; decisions
 # 2026-12-04: "the share of resets drawn from real arrivals 0.5"; it was 1.0, the builder's reading): half the seed
-# resets hold the hearts and the bombs of one of 2.0.2.0's whole-game arrivals at the start's own door (one share
+# resets hold the hearts and the bombs of one of `arrivals_from`'s whole-game arrivals at the start's own door (one share
 # draw, both from the same arrival), once the table says it was fitted from `arrivals_from`'s model; the other half,
 # and every reset at a door with fewer than 5 arrivals there (declared by the table or the task: `fallback_doors`),
 # take the four draws below.

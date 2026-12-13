@@ -169,7 +169,7 @@ def data(config, states_dir=None, trajectories=None, start_state=None, demos=(),
     demonstration files (``start_state``: a pinned start, the only state drawn; ``demo_groups``: one group a
     demonstration file, each entry's ``group``, when the rows are drawn by group: ``demos.recipe``)."""
     from . import _native  # pylint: disable=import-outside-toplevel
-    from .inputs import untracked  # pylint: disable=import-outside-toplevel
+    from .inputs import harvested_gaps, untracked  # pylint: disable=import-outside-toplevel
     base = Path(states_dir or _native.paths()['states_dir'])
     out: dict = {'states_dir': label(base)}
     if start_state is not None:
@@ -179,8 +179,12 @@ def data(config, states_dir=None, trajectories=None, start_state=None, demos=(),
         patterns = {pattern: tree(config.replace(start_states=[pattern]).resolve_start_states(states_dir))
                     for pattern in config.start_states}
         out['start_states'] = {'patterns': patterns, **tree(config.resolve_start_states(states_dir))}
+        harvested = config.resolve_harvested_states(states_dir)
         out['harvested'] = {'dir': label(config.harvested_dir(states_dir)), 'fraction': config.harvested_fraction,
-                            **tree(config.resolve_harvested_states(states_dir))}
+                            **tree(harvested)}
+        if config.harvested_fraction > 0:
+            # The seed doors the pool gives no harvested start (`inputs.harvested_gaps`): door stem -> its count.
+            out['harvested']['gaps'] = harvested_gaps(config, harvested, states_dir)
         if trajectories is not None:
             folder = Path(trajectories)
             # A folder of links to tracks (``lab.collect.route_only``) is hashed through them, by the links' names.

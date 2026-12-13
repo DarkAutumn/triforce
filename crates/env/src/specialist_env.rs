@@ -26,7 +26,7 @@ use crate::end_conditions::{
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
-use crate::objective::{Attached, attach, needs_wavefront, pulled, wall_is_next};
+use crate::objective::{Attached, attach, needs_wavefront, observed, pulled, wall_is_next};
 use crate::observation::{Observation, ObservationBuilder};
 use crate::rewards::{Outcome, SUCCESS, Scored, score_step};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -547,7 +547,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             builder: ObservationBuilder::new(config.obs.objective, config.obs.target)
                 .with_hidden_positions(config.obs.hidden_positions)
                 .with_threat(config.obs.threat)
-                .with_chase(config.obs.chase),
+                .with_chase(config.obs.chase)
+                .with_ganon_masked(config.obs.ganon_masked),
             specialist: Arc::from(config.name.as_str()),
             config,
             data,
@@ -740,6 +741,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // A curriculum start (`NNNN.state`) takes its track's seed state's route entry, so it gets the seed's step.
         let mut entry_name = None;
         let mut first_point = None;
+        // A start inside the room's play: a track's point past its first, or a phase start (2.0.4.0, T4: one point,
+        // e.g. the room's clear; its entry facts its `entry.state`'s, the path's first point, else its own).
+        let mut inside = false;
         if name.is_none()
             && let Some(c) = &self.curriculum
         {
@@ -747,7 +751,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             if let Some((path, tag)) = c.next(&mut self.rng) {
                 name = Some(path.to_string_lossy().into_owned());
                 entry_name = c.start_state(&tag.0).map(str::to_owned);
-                if tag.1 > 0 {
+                inside = tag.1 > 0 || c.is_phase(&tag.0);
+                if inside {
                     first_point = c.first_point(&tag.0).map(|p| p.to_string_lossy().into_owned());
                 }
                 self.curriculum_tag = Some(tag);
@@ -880,14 +885,15 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 None
             };
             let mut values = ram_randomization_values(spec, state.max_health(), &mut self.rng, arrivals);
-            // A curriculum start past its track's first point is a moment inside the room's play (round 43, Tracks45):
-            // it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass point after the kill stays at
-            // cycle 1), and takes only the hearts draw (`start_states::track_point_values`). A seed start, or a track's
+            // A start inside the room's play (a curriculum track's point past its first, a phase start) is a moment of
+            // it (round 43, Tracks45): it keeps its bag, its kill counters and its drop cycle (a 3:0x5b first-pass
+            // point after the kill stays at cycle 1), and takes only the hearts draw
+            // (`start_states::track_point_values`). A seed start, or a track's
             // first point (the room's entry), draws the room's own values (round 40: by the side the start enters
             // from, its route entry: a track's is its seed state's), then the forced-drop counters and the drop cycle
             // where the room states no cycle (round 43, `drop_state: real`), as real play brings them to a door; and a
             // listed room's low-heart start over all of the hearts and bombs (2.0.3.0, `room_low_hearts`).
-            if self.curriculum_tag.as_ref().is_some_and(|tag| tag.1 > 0) {
+            if inside {
                 crate::start_states::track_point_values(&mut values);
             } else {
                 let (at, entry) = (state.full_location(), state_entry(seed_name));
@@ -1120,7 +1126,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let wall_next = wall_is_next(objective, &state, &self.config.reward);
         let (items, reserve) =
             self.config.items.for_room(&map, self.objectives.as_ref(), &self.cheats, &state, wall_next);
-        let mut rules = items.mask_rules(&map, &state, reserve, rupees);
+        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
+        let fence = crate::objective::walk_fence(&state, objective);
+        let fenced = crate::objective::fenced_clocks(&state, fence);
+        let mut rules = items.mask_rules(&map, &state, reserve, rupees, &fenced);
         let mut kinds: Vec<zelda::ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man); 2.0.2.0 the arrows
         // (`arrows: false`, 8:0x4c).
@@ -1144,6 +1153,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_recorder_facings(facings);
         let warp = self.objectives.as_ref().and_then(|gc| gc.warp(self.session.state()));
         self.session.set_warp(warp);
+        // GanonScout (Dec 8): the opening walk-stab of the route's `macros:`, and `obs.ganon_masked` for the executor's
+        // `enemy-near`.
+        self.session.set_ganon_opening(self.objectives.as_ref().is_some_and(|gc| gc.ganon_opening()));
+        self.session.set_ganon_masked(self.config.obs.ganon_masked);
         // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
         let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
         self.session.set_arrow_facings(arrows);
@@ -1152,6 +1165,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.session.set_candle_facings(candle);
         let doorways = zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective);
         self.session.set_vetoed_doorways(doorways);
+        self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),
@@ -1185,6 +1199,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let mut gc = GameCompletion::new(self.session.game_map().clone(), &self.route, self.route_step)
             .map_err(|e| EnvError::Config(crate::ConfigError(e)))?;
         gc.set_clips(self.config.clips.enabled);
+        gc.set_keep_fairy(self.config.reward.keep_fairy);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.
@@ -1219,7 +1234,13 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             .reset(&LingerState::of(state, &attached.objective), || {
                 linger_wavefront(state, &attached.objective, attached.wavefront.clone())
             });
-        let at = AimlessState::of(state, &attached.objective, pulled(&self.config.reward, &attached.objective, state));
+        let reward = &self.config.reward;
+        let at = AimlessState::of_cellar(
+            state,
+            &attached.objective,
+            pulled(reward, &attached.objective, state),
+            reward.cellar_keese,
+        );
         self.aimless.reset(&at, || linger_wavefront(state, &attached.objective, None));
         self.aimless_at = Some(at);
         self.episode_aimless = AimlessSummary::default();
@@ -1233,12 +1254,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.reward_total = 0.0;
         self.episode_rewards.clear();
         self.done = false;
-        let obs = self.builder.reset(
-            state,
-            &attached.objective,
-            attached.wavefront.as_deref(),
-            self.session.mask(),
-        );
+        let seen = observed(&attached, state, self.config.obs.ganon_masked);
+        let obs = self.builder.reset(state, &seen.objective, seen.wavefront.as_deref(), self.session.mask());
         // The observation's memory goes with the watch into whatever state is saved from here (E1).
         self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(attached);
@@ -1390,7 +1407,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         // The aimless score (round 38) follows real steps only: a simulated one is undone by `load`.
         let mut aimless = AimlessDecision::default();
         if !sim {
-            let at = AimlessState::of(&state, &curr.objective, pulled(&self.config.reward, &curr.objective, &state));
+            let reward = &self.config.reward;
+            let pull = pulled(reward, &curr.objective, &state);
+            let at = AimlessState::of_cellar(&state, &curr.objective, pull, reward.cellar_keese);
             if let Some(prev_at) = self.aimless_at.replace(at) {
                 let at = self.aimless_at.as_ref().expect("just set");
                 aimless = self.aimless.update(&prev_at, at, &AimlessStep::of(&change), false, || {
@@ -1591,13 +1610,9 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             t.episode_rewards = self.episode_rewards.clone();
         }
 
-        let obs = self.builder.build(
-            &change,
-            &state,
-            &curr.objective,
-            curr.wavefront.as_deref(),
-            self.session.mask(),
-        );
+        let seen = observed(&curr, &state, self.config.obs.ganon_masked);
+        let obs =
+            self.builder.build(&change, &state, &seen.objective, seen.wavefront.as_deref(), self.session.mask());
         self.session.set_last_seen(self.builder.last_seen());
         self.attached = Some(curr);
         let mut info = self.info(&state);

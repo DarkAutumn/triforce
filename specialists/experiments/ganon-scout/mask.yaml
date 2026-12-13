@@ -1,0 +1,3 @@
+# GanonScout's MASK arm: the shared task with Ganon's RAM position and heading hidden while he is invisible.
+extends: _ganon.yaml
+obs: {ganon_masked: true}

@@ -66,6 +66,9 @@ pub struct Observed {
     /// Slots a bomb's blast hurt or killed this step ([`crate::ledger::FrameHit::blast`]), predicted or not: the
     /// critic's bomb-only rules read these where the step is no BOMB (FableReward82 P3).
     pub blasted: Vec<u8>,
+    /// The bombs whose blast hurt or killed a monster this step, by object slot ([`crate::ledger::weapon_bit`] of
+    /// `$10`, `$11`): the critic's wasted bomb (2.0.4.0) is one whose blast ended with its bit never set.
+    pub blast_bombs: u8,
 }
 
 impl Observed {
@@ -259,6 +262,7 @@ impl Change {
                 if !seen.blasted.contains(&h.slot) {
                     seen.blasted.push(h.slot);
                 }
+                seen.blast_bombs |= h.weapons & (weapon_bit(crate::ledger::BOMB_1) | weapon_bit(crate::ledger::BOMB_2));
             }
             observe_items(&prev, &curr, &mut seen.items_gained);
             change.enemies_hit = seen.enemies_hit.clone();

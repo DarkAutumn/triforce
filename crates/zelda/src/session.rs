@@ -138,6 +138,10 @@ pub struct Session<N: Nes> {
     /// warp`; None: none): round 36's dock warp ([`dock_warp_mask`], [`unaided_dock_mask`]) or round 40's whirlwind
     /// macro ([`crate::whirlwind::macro_facing`]). The env sets it every step.
     warp: Option<Warp>,
+    /// The route plays the opening walk-stab in Ganon's room (GanonScout, Dec 8; routes.yaml `macros: {ganon_opening:
+    /// true}`, the env sets it): where `crate::objectives::ganon_opening` holds, the mask is SWORD W alone and the
+    /// executor walks the line before the swing (`crate::executor::Executor::ganon_opening`).
+    ganon_opening: bool,
     /// ARROW only facing these ways ([`Direction::value`] bits), round 27: the route's rule
     /// (`crate::objectives::GameCompletion::arrow_facings`: N in Gohma's room, whose eye an arrow reaches only from
     /// below); None: every way the game allows.  The env sets it every step.
@@ -150,6 +154,11 @@ pub struct Session<N: Nes> {
     /// rule (`crate::objectives::doorways_kept_out`: game.yaml `keep_out` doorways the objective does not leave
     /// through); the executor ends a MOVE there too (`Executor::vetoed_doorways`).  The env sets it every step.
     vetoed_doorways: u8,
+    /// 2.0.4.0's clock rule: every lying clock is fenced as a Wallmaster's is (`crate::actions::fence_clocks`) while
+    /// the env says taking one could strand the fight (`GameView::clock_would_strand`: a monster a long walk away, or
+    /// a Keese in a room with water); the executor ends a MOVE at the fence too (`Executor::walk_fence`). The env sets
+    /// it every step.
+    walk_fence: bool,
     /// The skip a CLIP of this room left cut short ([`OpenClip`]), until a MOVE finishes it (`Change::
     /// clip_finished_by_move`), Link leaves the room or another CLIP starts.
     open_clip: Option<OpenClip>,
@@ -184,9 +193,11 @@ impl<N: Nes> Session<N> {
             on_demand: crate::cheats::OnDemand::NONE,
             recorder_facings: None,
             warp: None,
+            ganon_opening: false,
             arrow_facings: None,
             candle_facings: None,
             vetoed_doorways: 0,
+            walk_fence: false,
             open_clip: None,
             look_ahead: LookAhead::All,
             stash: None,
@@ -368,6 +379,21 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// The route plays the opening walk-stab in Ganon's room (the `ganon_opening` field's); the mask is recomputed
+    /// when it changes.
+    pub fn set_ganon_opening(&mut self, on: bool) {
+        if self.ganon_opening != on {
+            self.ganon_opening = on;
+            self.refresh_mask();
+        }
+    }
+
+    /// Invisible Ganon is no enemy near for the executor's `enemy-near` (`obs.ganon_masked`, GanonScout, Dec 8;
+    /// `crate::executor::Executor::ganon_unseen`).
+    pub fn set_ganon_masked(&mut self, on: bool) {
+        self.executor.ganon_unseen = on;
+    }
+
     /// The facings RECORDER is kept to (None: the game state's rule, the `recorder_facings` field's); the mask is
     /// recomputed when they change.
     pub fn set_recorder_facings(&mut self, facings: Option<u8>) {
@@ -404,6 +430,17 @@ impl<N: Nes> Session<N> {
         }
         self.vetoed_doorways = doorways;
         self.executor.vetoed_doorways = doorways;
+        self.refresh_mask();
+    }
+
+    /// Fences every lying clock (2.0.4.0's clock rule, [`Session`]'s `walk_fence`); the mask is recomputed when it
+    /// changes.
+    pub fn set_walk_fence(&mut self, fence: bool) {
+        if self.walk_fence == fence {
+            return;
+        }
+        self.walk_fence = fence;
+        self.executor.walk_fence = fence;
         self.refresh_mask();
     }
 
@@ -681,8 +718,12 @@ impl<N: Nes> Session<N> {
     /// Executes one option and returns what changed (a plain WAIT as the WAIT toward Link's facing,
     /// [`Action::resolved`], which the change reports). An action offered on demand ([`Session::set_on_demand`]) and
     /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
-    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. When
-    /// the option fails, the unit written for it is taken out again (no unit in RAM the ledger never hears of).
+    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. An
+    /// on-demand bomb comes selected on B as well, part of the same cheat: the empty bag is what took bombs off B
+    /// (asm:StatusBar_CheckMissingItem reselects every frame the selected slot is empty), so without it every cheated
+    /// bomb cost a trip to the item screen (124 frames; the owner, Dec 8: "when cheating a bomb, the agent menus to
+    /// select it. That was not intended."). When the option fails, what was written for it is taken out again (no
+    /// unit in RAM the ledger never hears of).
     pub fn act(&mut self, action: Action) -> Result<Change, ZeldaError> {
         let on_demand = if self.on_demand.offers(action.kind) && self.mask.is_allowed(&action) {
             crate::cheats::CheatItem::of_kind(action.kind)
@@ -690,15 +731,31 @@ impl<N: Nes> Session<N> {
             None
         };
         let mut before = 0;
+        let mut deselected = None;
         if let Some(item) = on_demand {
-            before = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?.var(item.var());
+            let state = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?;
+            before = state.var(item.var());
+            let selected = state.var(Var::SelectedItem);
             self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
+            if let Some(slot) = crate::submenu::slot(action.kind).filter(|_| item == crate::cheats::CheatItem::Bombs)
+                && i32::from(slot) != selected
+            {
+                deselected = u8::try_from(selected).ok();
+                self.machine.set_var(Var::SelectedItem, slot);
+            }
             self.rebuild();
         }
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
         let action = action.resolved(&prev);
         let (total, steps) = (self.total_frames, self.steps);
         self.executor.dock_clips = self.clips_effective();
+        // The opening's line is walked for the SWORD W of a mask that forced it (`compute_mask`'s test, the same state).
+        let shoved = prev.var(crate::Var::LinkShoveDir) != 0;
+        self.executor.ganon_opening = self.ganon_opening
+            && action == OPENING
+            && !shoved
+            && self.mask.is_allowed(&action)
+            && crate::objectives::ganon_opening(&prev);
         let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
             Ok(result) => result,
             Err(e) => {
@@ -706,6 +763,9 @@ impl<N: Nes> Session<N> {
                     && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
                 {
                     self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    if let Some(selected) = deselected {
+                        self.machine.set_var(Var::SelectedItem, selected);
+                    }
                     self.rebuild();
                 }
                 return Err(e);
@@ -819,6 +879,9 @@ impl<N: Nes> Session<N> {
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
         let mut mask = compute_action_mask_on_demand(state, self.on_demand);
+        if self.walk_fence {
+            crate::actions::fence_clocks(&mut mask, state, &crate::game::lying_clocks(&state.ram()[..0x800]));
+        }
         if let Some(facings) = self.recorder_facings {
             mask.disallow_kind(ActionKind::Recorder);
             if facings & state.link.direction.value() != 0 && crate::actions::recorder_playable(state) {
@@ -883,9 +946,27 @@ impl<N: Nes> Session<N> {
             Some(Warp::Dock { level, unaided: true }) => unaided_dock_mask(&mut mask, state, level, self.clips_effective()),
             Some(Warp::Whirlwind { .. }) | None => {}
         }
+        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; not
+        // with the sword cursed (a Bubble's: the swing would be no stab), absent, or switched off by the task. The base
+        // mask may not offer SWORD at control (the swing is not ready on the fight's first frames); the walk gives it
+        // the time.
+        if self.ganon_opening
+            && !shoved
+            && !state.is_sword_blocked()
+            && state.sword() != crate::enums::SwordKind::None
+            && !self.disabled_kinds.contains(&ActionKind::Sword)
+            && crate::objectives::ganon_opening(state)
+        {
+            mask = ActionMask::default();
+            mask.allow(ActionKind::Sword, Some(Direction::W));
+        }
         mask
     }
 }
+
+/// The action the opening walk-stab is offered as (GanonScout, Dec 8; `crate::objectives::ganon_opening`): SWORD W, the
+/// stab at the line's end, which the executor plays after walking the line (`crate::executor::Executor::ganon_opening`).
+const OPENING: Action = Action { kind: ActionKind::Sword, direction: Direction::W, duration: 0 };
 
 /// The mask of a dock warp (round 36, docs/routes/d3first.md "The wrong warps"), played by the engine once Link
 /// reaches it, while its whirlwind is still to be called (`crate::whirlwind::Plan::Play`); None elsewhere (the mask
@@ -1002,5 +1083,42 @@ fn capture<N: Nes>(
         total_frames,
         steps,
         watch: m.watch.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cheats::OnDemand;
+    use crate::executor::STUN_FLAG;
+    use crate::executor::tests::{Script, object, playable, scripted};
+
+    /// A playable dungeon frame with a Stalfos to bomb, the bag empty and B on `selected`; from the first frame the
+    /// action plays Link is stunned for good, so the option fails (`ZeldaError::LinkNeverControllable`).
+    fn failing_bomb(selected: u8) -> Session<Script> {
+        let mut ram = playable();
+        object(&mut ram, 3, crate::enums::enemy::STALFOS, 160, 140);
+        (ram[Var::Bombs.addr() as usize], ram[Var::SelectedItem.addr() as usize]) = (0, selected);
+        let mut s = Session::new(scripted(ram, |_, ram| ram[0xAC] = STUN_FLAG).nes, Arc::new(GameMap::builtin()));
+        s.set_on_demand(OnDemand { bomb: true, arrow: false });
+        s.apply_ram(&[]);
+        s
+    }
+
+    /// An on-demand BOMB whose option fails takes back everything written for it: the bomb ($658) and, when the
+    /// write moved B onto bombs, the selection ($656) too; with B already on bombs nothing is written there, so
+    /// nothing is put back.
+    #[test]
+    fn a_failed_on_demand_bomb_takes_back_the_bomb_and_the_selection() {
+        for selected in [0u8, 5, 1] {
+            let mut s = failing_bomb(selected);
+            let bomb = Action::parse("BOMB E").unwrap();
+            assert!(s.mask().is_allowed(&bomb), "B on {selected}: BOMB E offered on demand");
+            assert!(s.act(bomb).is_err(), "B on {selected}: the stun never ends");
+            let ram = &s.nes().ram;
+            assert_eq!(ram[Var::Bombs.addr() as usize], 0, "B on {selected}: the bomb taken back");
+            assert_eq!(ram[Var::SelectedItem.addr() as usize], selected, "B on {selected}: the selection as it was");
+            assert_eq!(s.state().var(Var::SelectedItem), i32::from(selected), "B on {selected}: the state rebuilt");
+        }
     }
 }

@@ -282,3 +282,56 @@ fn bombs_at_7_0x1a_and_0x29_open_their_east_walls() {
 fn bombs_at_7_0x0c_open_its_east_wall() {
     room("7_0cs_0", BombTarget::Wall(Direction::E), (0xC0, 0x8D));
 }
+
+/// 2.0.4.0 (W1, the critic's wasted bomb): `Observed::blast_bombs` names the bomb whose blast hurt a monster, by its
+/// object slot, in the game. 1:0x44 from W, its Red Goriyas out: one left, Link at (120, 141) lays a bomb N (slot
+/// `$10`); held on the bomb through the blast, the Goriya dies and the bit of `$10` is set on that step and no other;
+/// held 64 px to the west, nothing is hurt and no step sets a bit.
+#[test]
+fn the_blast_names_the_bomb_that_hurt() {
+    if open_core().is_none() {
+        return;
+    }
+    const GORIYA: u16 = 1;
+    for hit in [true, false] {
+        let mut s = start("1_44w_0", BombTarget::Wall(Direction::S));
+        for _ in 0..30 {
+            if s.state().peek(0x405 + GORIYA) == 0 && s.state().peek(0x34F + GORIYA) != 0 {
+                break;
+            }
+            act(&mut s, "WAIT 8");
+        }
+        for slot in 2..=11u16 {
+            zelda::Nes::poke(s.nes_mut(), 0x34F + slot, 0);
+        }
+        s.apply_ram(&[(Var::LinkX, 120), (Var::LinkY, 141), (Var::LinkDirection, 8), (Var::Bombs, 4)]);
+        let goriya = s.state().peek(0x34F + GORIYA);
+        assert_ne!(goriya, 0, "hit {hit}: the Goriya is out");
+        let laid = s.act(Action::parse("BOMB N").unwrap()).unwrap();
+        assert!(laid.placed_bomb(), "hit {hit}");
+        let (bx, by) = (s.state().peek(0x70 + 0x10), s.state().peek(0x84 + 0x10));
+        let mut bits = Vec::new();
+        for _ in 0..30 {
+            if !zelda::bombs::bomb_unspent(s.state(), 0x10) {
+                break;
+            }
+            let (x, y) = if hit { (bx, by) } else { (bx.wrapping_sub(64), by) };
+            if s.state().peek(0x34F + GORIYA) == goriya && s.state().peek(0x405 + GORIYA) == 0 {
+                zelda::Nes::poke(s.nes_mut(), 0x70 + GORIYA, x);
+                zelda::Nes::poke(s.nes_mut(), 0x84 + GORIYA, y);
+                s.apply_ram(&[]);
+            }
+            bits.push(s.act(Action::parse("WAIT 4").unwrap()).unwrap().observed.blast_bombs);
+        }
+        assert!(!zelda::bombs::bomb_unspent(s.state(), 0x10), "hit {hit}: the blast ended");
+        let set: Vec<u8> = bits.iter().copied().filter(|&b| b != 0).collect();
+        if hit {
+            assert_eq!(set, [zelda::ledger::weapon_bit(zelda::ledger::BOMB_1)], "{bits:?}");
+            let alive = s.state().peek(0x34F + GORIYA) == goriya && s.state().peek(0x405 + GORIYA) == 0;
+            assert!(!alive, "the Goriya is dying or dead");
+        } else {
+            assert!(set.is_empty(), "{bits:?}");
+            assert_eq!(s.state().peek(0x34F + GORIYA), goriya, "the Goriya lives");
+        }
+    }
+}

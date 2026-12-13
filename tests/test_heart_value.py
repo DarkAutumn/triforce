@@ -165,53 +165,63 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     (`--realign`, no chain read): rows 0-228, to Dungeon 8's triforce, are the 292-step table's; from 229 the old
     route's rows (fitted with the ring and 15 containers ahead) were then taken out (`--unfit-from 229`, Stage78):
     `unfitted` said so, and no heart was priced there.  D9x86 (Dec 7) refit those rows alone (`--from-step 229`) from
-    `gen3-teachers`' chains (the whole route, Dungeon 9 from its entrance and from Dungeon 8's triforce, 300 runs each):
-    every clip-way step to Zelda has a curve from over 150 visits, and Ganon's 9:0x42 and Patra 3's 9:0x52 kill by
-    hearts."""
+    `gen3-teachers`' chains.  2.0.4.0 refit the whole table from 2.0.3.0's two official 1000-game sets from power on
+    (`route-po` seeds 0-999, `route-po-fresh` 1000-1999; no `--from-step`): every clip-way step to Zelda has a curve
+    from at least 900 visits, no realign, refit or unfit marker is left, and Ganon's 9:0x42 and Patra 3's 9:0x52 kill
+    by hearts."""
     root = Path(__file__).resolve().parent.parent
     table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
     from triforce import _native
     steps = _native.route_steps('d3first')
     assert table['route'] == 'd3first'
     assert [r['room'] for r in table['steps']] == [heart_value.room_key(s) for s in steps]
+    assert table['sources'] == ['route-po.jsonl', 'route-po-fresh.jsonl']
+    assert not {'realigned', 'refits', 'pending_refit', 'unfitted'} & table.keys()
+    clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips')]
+    assert all(table['steps'][k]['clips'] is not None and table['steps'][k]['clips']['visits'] >= 900
+               for k in clip_way)
     last = 1 + max(k for k, s in enumerate(steps) if s['exit'] == 'triforce')
-    clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k < last]
-    unvisited = set(range(88, 121)) | {147, 148, 151, 152, 153} | set(range(180, 191))
-    # The refit took the realigned rows it fits off the borrowed list (231 and 245 were borrowed, now fitted).
-    assert table['realigned'] == {'from': 'ea0045af', 'steps': [292, 275], 'borrowed': {}}
-    assert 'pending_refit' not in table and 'unfitted' not in table and last == 229
-    assert [r['from_step'] for r in table['refits']] == [229]
-    assert [(s['file'], s['code'], s['start_from'], s['seeds']) for s in table['refits'][0]['sources']] == [
-        ('s1-route.jsonl', 'v2.0.2.0-142-ge837cb83', None, [[1000, 300]]),
-        ('s1-d9.jsonl', 'v2.0.2.0-142-ge837cb83', 'd3first_9_76s_0', [[1000, 300]]),
-        ('s1-post-d8.jsonl', 'v2.0.2.0-142-ge837cb83', 'd3first_0_6dc_0', [[1000, 300]])]
-    # Rows 0-228 are the realigned table's as it was before Stage78 took the rows from 229 out (882cc52f~1).
-    try:
-        before = json.loads(subprocess.run(['git', 'show', '882cc52f~1:triforce/heart_value.d3first.json'], check=True,
-                                           capture_output=True, text=True, cwd=root).stdout)['steps']
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        before = None
-    if before is not None:
-        assert table['steps'][:last] == before[:last]
-    assert all(table['steps'][k]['clips'] is not None for k in clip_way)
-    assert {k for k in clip_way if table['steps'][k]['clips']['visits'] < 20} == unvisited
-    late = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips') and k >= last]
-    assert all(table['steps'][k]['clips']['visits'] > 150 and table['steps'][k]['clips']['max_hearts'] == 14
-               for k in late)
+    assert all(table['steps'][k]['clips']['max_hearts'] == 14 for k in clip_way if k >= last)
     for k, room in ((272, '9:0x52'), (273, '9:0x42')):
         values = table['steps'][k]['clips']['values']
         assert table['steps'][k]['room'] == room and values == sorted(values) and values[2] < values[4] < values[8]
-    for k in unvisited:
-        clips = table['steps'][k]['clips']
-        assert clips['visits'] == 0 and clips['values'][0] == 0.0 and clips['values'] == sorted(clips['values'])
-    assert [table['steps'][k]['room'] for k in (88, 104, 120, 147, 148, 189, 190)] == \
-        ['0:0x2d', '2:0x0d', '0:0x0c', '0:0x55', '0:0x34', '0:0x3f', '0:0x31']
     assert all(row['plain'] is None for row in table['steps'])
     assert all(table['steps'][k]['clips'] is None for k, s in enumerate(steps) if s['way'] == 'plain')
     for k, room in ((9, '3:0x5b'), (37, '4:0x31'), (143, '5:0x24'), (171, '7:0x1c')):
         assert table['steps'][k]['room'] == room
         values = table['steps'][k]['clips']['values']
         assert values == sorted(values) and values[2] < values[4] < values[6]
+
+
+# The mean price of one heart (the top heart lost from full, clip way) before 2.0.4.0's refit, weighted by the visits
+# each step gets in 2.0.3.0's 2000 whole games, times the families' potential 20 (the table of `cd2240db~1`).
+OLD_MEAN_HEART = 20 * 0.0763
+
+
+def test_the_d3first_tasks_price_the_average_heart_as_before_the_refit():
+    """2.0.4.0 (the owner, plan item 86): the refit from 2.0.3.0's whole games kept its shape and lowered the mean
+    price of a heart about 2.9 times, so every d3first task that prices hearts states `potential: 57` (the families'
+    20 x 0.0763 / 0.0266): the visit-weighted mean top heart of the table as it is, times the potential, is the old
+    one's within 2%; every other d3first task prices none (no potential without the exit term, nor the reverse). The
+    15 cap the killing blow (and a quit's charge) at 1, so a death or giving up costs about what 2.0.3.0's table
+    charged (TrapRoom, Dec 10: at cap 20 the rooms teacher stalled in 4:0x02 and walked out of 3:0x4c)."""
+    from triforce.specialist import load_specialist, task_files
+    root = Path(__file__).resolve().parent.parent
+    table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
+    curves = [row['clips'] for row in table['steps'] if row['clips'] is not None]
+    mean = sum(c['visits'] * (c['values'][-1] - c['values'][-3]) for c in curves) / sum(c['visits'] for c in curves)
+    priced, potentials = [], set()
+    for path in task_files():
+        rel = path.relative_to(root / 'specialists').as_posix()
+        if not rel.startswith('d3first/') or '/_' in rel:
+            continue
+        hv = load_specialist(str(path)).to_dict()['reward']['heart_value']
+        assert hv['exit'] == (hv['potential'] > 0), (rel, hv)
+        if hv['exit']:
+            priced.append(rel)
+            potentials.add((hv['potential'], hv['cap']))
+    assert len(priced) == 15 and potentials == {(57.0, 1.0)}, (priced, potentials)
+    assert abs(57 * mean / OLD_MEAN_HEART - 1) < 0.02, (mean, 57 * mean)
 
 
 def test_a_table_is_realigned_onto_a_changed_route_without_a_fit():

@@ -20,7 +20,8 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry, store
-from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration, seed_tracks,
+from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
+                      harvested_gaps, phase_share, phase_tracks, seed_phase_tracks, seed_tracks,
                       small_harvested_entries, track_starts, untracked)
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
@@ -62,7 +63,9 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
     (``curriculum.untracked``: 2.0.3.0, goriya's staged-kill track of 7x49 from S, ``d3first_7_49s_0~k4``, under the
     owner's "staged kills are off").  The tracks come from the yaml's ``curriculum.trajectories``, else the family's
     folder of ``paths.data_dir('trajectories')`` (this checkout's ``trajectories/`` while it has one, else the store's
-    current snapshot)."""
+    current snapshot).  With phase tracks in the folder (2.0.4.0, T4) the route's are linked too, whatever the task's
+    share (the folder is shared); a seed's phase track alone keeps the curriculum on while the task draws them
+    (``inputs.seed_phase_tracks``: an untracked door's too)."""
     folder = Path(states_dir or _native.paths()['states_dir'])
     prefix = f'{route}_'
     names = [p.stem[len(prefix):] for p in folder.glob(f'{prefix}*.state')]
@@ -83,22 +86,25 @@ def route_only(config: SpecialistConfig, route: str, states_dir=None, tracks_dir
         return config
     source = Path(config.curriculum.trajectories or paths.data_dir('trajectories') / config.name)
     declared = untracked(config)
-    if not seed_tracks(config, source, states_dir):
-        tracks = []
-    else:
-        # Every track of the route, whatever this task's seeds (FableRules82 P2: the folder is shared by every run of
-        # the family in this checkout, and a link only this task's seeds kept was pruned by a run with other seeds,
-        # under the other's live curriculum); the native `Curriculum::of_seeds` keeps the task's own.
-        tracks = sorted(source / track for track, start in track_starts(source).items() if start.startswith(prefix))
-    if not tracks:
-        # No track of the route: a curriculum of none only when the task declares every one of its states untracked.
+    if not seed_tracks(config, source, states_dir) and not seed_phase_tracks(config, source, states_dir):
+        # No track of the route: a curriculum of none only when the task declares every one of its states untracked
+        # and draws no phase start (2.0.4.0, T4: a seed's phase track keeps it on, an untracked seed's too).
         seeds = [Path(p).stem for p in config.resolve_start_states(states_dir)]
         undeclared = [s for s in seeds if not any(fnmatch.fnmatchcase(s, g) for g in declared)]
         if undeclared:
             raise SystemExit(f"{config.name}: the curriculum is on and {source} holds no track of route {route}'s "
                              f"states; explore them, or add to the task's curriculum.untracked: "
                              f"{declaration(undeclared, seeds)}")
+        if phase_share(config) > 0:
+            raise SystemExit(f"{config.name}: curriculum.phase_starts is {phase_share(config)} and {source} holds no "
+                             f"phase track of route {route}'s seed states (scripts/phase_starts.py)")
         return config.replace(curriculum={'enabled': False})
+    # Every track of the route and every phase track of it, whatever this task's seeds and its phase share
+    # (FableRules82 P2, FableT4: the folder is shared by every run of the family in this checkout, and a link only this
+    # task kept was pruned by a run with other seeds or another share, under the other's live curriculum); the native
+    # `Curriculum::of_seeds` keeps the task's own, the phase tracks only at a share above 0.
+    tracks = sorted(source / track for track, start in {**track_starts(source), **phase_tracks(source)}.items()
+                    if start.startswith(prefix))
     out = Path(tracks_dir or paths.scratch('route-tracks')).resolve() / route / config.name
     out.mkdir(parents=True, exist_ok=True)
     # The folder is exactly the route's tracks of today's source: a link of a track gone from it is removed, one that
@@ -184,19 +190,71 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     config = config.replace(rooms=[f"({r[0]}, {r[1]:#04x}{', cave' if r[2] else ''})" for r in rooms],
                             start_states=kept)
     seeds = [Path(p).stem for p in config.resolve_start_states(folder)]
+    # Every kept seed untracked: no curriculum, unless the task draws phase starts (2.0.4.0, T4: 7x0d's room slot,
+    # `wallmaster@d3first[7x0d]`), which then need a phase track of a kept seed.
     if config.curriculum.enabled and all(any(fnmatch.fnmatchcase(s, g) for g in untracked(config)) for s in seeds):
-        config = config.replace(curriculum={'enabled': False})
+        if phase_share(config) <= 0:
+            return config.replace(curriculum={'enabled': False})
+        source = config.curriculum.trajectories or paths.data_dir('trajectories') / config.name
+        if not seed_phase_tracks(config, source, folder):
+            raise SystemExit(f"{key}: curriculum.phase_starts is {phase_share(config)} and {source} holds no phase "
+                             f"track of its rooms' seed states")
     return config
 
 
+DATA_OPTION_KINDS = ('harvested', 'trajectories', 'demos')
+
+
+def data_options(items) -> dict:
+    """``--data KIND=NAME`` items (``triforce train``'s, and ``demos``): kind -> store snapshot name, each one there."""
+    names = {}
+    for item in items or ():
+        kind, sep, name = item.partition('=')
+        if not sep or kind not in DATA_OPTION_KINDS or not name:
+            raise SystemExit(f"--data {item}: KIND=NAME with KIND one of {', '.join(DATA_OPTION_KINDS)}")
+        try:
+            paths.data(kind, name)
+        except paths.MissingError as error:
+            raise SystemExit(f"--data {item}: {error}") from None
+        names[kind] = name
+    return names
+
+
+def with_data(config: SpecialistConfig, data: dict) -> SpecialistConfig:
+    """``config`` reading the snapshots ``data`` names (``data_options``; 2.0.4.0, as ``triforce train --data``): the
+    harvested one as its ``harvested_snapshot`` (a task naming another, or a folder of its own, is refused), the
+    trajectories one as its curriculum's ``<snapshot>/<family>`` unless the task names a folder of its own. The task
+    then says what it read (the manifest's task and data); without ``data`` the folders are the checkout's or the
+    store's current ones, as before. A named demos snapshot is the folder of the task's ``demos.files``
+    (``demos_folder``, given to ``inputs.task_demos``: a task names its files relative to the folder)."""
+    if data.get('harvested'):
+        named = config.harvested_snapshot
+        if config.harvested_states or (named is not None and named != data['harvested']):
+            raise SystemExit(f"--data harvested={data['harvested']}: {config.name} names "
+                             f"{'harvested_states ' + config.harvested_states if config.harvested_states else named}")
+        config = config.replace(harvested_snapshot=data['harvested'])
+    if data.get('trajectories') and config.curriculum.enabled and not config.curriculum.trajectories:
+        config = config.replace(curriculum={**config.to_dict()['curriculum'],
+                                            'trajectories': str(paths.data('trajectories', data['trajectories'])
+                                                                / config.name)})
+    return config
+
+
+def demos_folder(data: dict) -> Optional[Path]:
+    """The folder the tasks' ``demos.files`` are read from: ``--data demos=NAME``'s snapshot, else None (the demos
+    data folder, ``paths.data_dir('demos')``)."""
+    return paths.data('demos', data['demos']) if data.get('demos') else None
+
+
 def parse_families(items, parallel: int, shares: Optional[dict] = None, state_route: Optional[str] = None,
-                   curriculum: bool = True, states_dir=None, tracks_dir=None, others=()) -> list[Family]:
+                   curriculum: bool = True, states_dir=None, tracks_dir=None, others=(), data=None) -> list[Family]:
     """``key[=yaml]`` items (a key's task: the given yaml, else ``task_yaml``) with ``parallel`` envs split by
-    ``shares`` (key -> weight; default equal), every family at least one; with ``state_route``, each task on that
-    route's states alone (``route_only``, its links under ``tracks_dir``); a room slot's key and its family's on their
-    rooms (``room_task``: the items' keys and ``others``, keys trained or recorded beside them).  Every input a task
-    declares is checked (``triforce.inputs``: its start-state globs and harvested states under ``states_dir``, with
-    ``curriculum`` its tracks); a missing one stops the run."""
+    ``shares`` (key -> weight; default equal), every family at least one; with ``data`` (``data_options``) reading
+    those snapshots (``with_data``); with ``state_route``, each task on that route's states alone (``route_only``, its
+    links under ``tracks_dir``); a room slot's key and its family's on their rooms (``room_task``: the items' keys and
+    ``others``, keys trained or recorded beside them).  Every input a task declares is checked (``triforce.inputs``:
+    its start-state globs and harvested states under ``states_dir``, with ``curriculum`` its tracks); a missing one
+    stops the run."""
     families = []
     try:
         named = [registry.canonical_policy(item.partition('=')[0]) for item in items]
@@ -205,16 +263,22 @@ def parse_families(items, parallel: int, shares: Optional[dict] = None, state_ro
         raise SystemExit(str(error)) from None
     for key, item in zip(named, items):
         path = item.partition('=')[2]
-        config = load_specialist(path or task_yaml(key))
+        config = with_data(load_specialist(path or task_yaml(key)), data or {})
         try:
             check_start_states(config, states_dir)
             if state_route:
                 config = route_only(config, state_route, states_dir, tracks_dir)
             config = room_task(config, key, beside, states_dir)
-            small = small_harvested_entries(check_harvested(config, states_dir))
+            found = check_harvested(config, states_dir)
+            small = small_harvested_entries(found)
             if small:
                 print(f"[lab] {key}: harvested room entries under {_native.MIN_HARVESTED_ENTRY} states are not drawn: "
                       + ', '.join(f'{stem} ({n})' for stem, n in small.items()), flush=True)
+            gaps = harvested_gaps(config, found, states_dir)
+            if gaps:
+                print(f"[lab] WARNING {key}: {len(gaps)} seed door(s) get no harvested start (every reset there from "
+                      f"the seed state; the run's manifest data.harvested.gaps): "
+                      + ', '.join(f'{stem} ({n})' for stem, n in gaps.items()), flush=True)
             if curriculum and config.curriculum.enabled:
                 check_curriculum(config, config.curriculum.trajectories or paths.data_dir('trajectories') / config.name,
                                  states_dir)

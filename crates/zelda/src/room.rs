@@ -4,7 +4,7 @@
 
 use crate::enums::{Direction, MapLocation, Tile};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet, VecDeque};
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::OnceLock;
 
 pub const COLS: i32 = 32;
@@ -387,6 +387,11 @@ impl Room {
         if self.overworld { OW_WATER_TILES.contains(&tile) && !ow_override(tile) } else { tile == WATER_TILE }
     }
 
+    /// The room holds water anywhere ([`Room::is_water`]).
+    pub fn has_water(&self) -> bool {
+        self.tiles.iter().any(|&t| self.is_water(t))
+    }
+
     /// The room's grid-point skips as path-search jumps (`crate::clips::skip_jumps`), built once per room model.
     pub fn skip_jumps(&self) -> &[Jump] {
         self.jumps.get_or_init(|| crate::clips::skip_jumps(self))
@@ -420,6 +425,32 @@ impl Room {
     /// Walkable, or a ladder crossing along `axis` (`LADDER_V` or `LADDER_H`).
     fn passable(&self, tc: i32, tr: i32, axis: u8) -> bool {
         self.is_tile_walkable(tc, tr) || (in_bounds(tc, tr) && self.ladder_axes[index(tc, tr)] & axis != 0)
+    }
+
+    /// Link's top-left tile at (tc, tr) puts his feet (row tr + 1, columns tc and tc + 1, the row his walk is tested
+    /// from) over water no ladder crossing marks, the rest of them floor: in a room where Link holding the ladder lays
+    /// it, he stands there on a ladder that leads nowhere where a bank is in its reach (`ladder_only_tiles`,
+    /// `Wavefront::place_ladder_stands`).
+    pub fn ladder_stand(&self, tc: i32, tr: i32) -> bool {
+        if !self.ladder || !lays_ladder_in(self.location) || !in_bounds(tc, tr) || !in_bounds(tc + 1, tr + 1) {
+            return false;
+        }
+        let feet = [(tc, tr + 1), (tc + 1, tr + 1)];
+        let open_water = |&(c, r): &Tile| {
+            !self.is_tile_walkable(c, r) && self.is_water(self.tile(c, r)) && self.ladder_axes[index(c, r)] == 0
+        };
+        feet.iter().any(open_water) && feet.iter().all(|t| open_water(t) || self.is_tile_walkable(t.0, t.1))
+    }
+
+    /// Both of Link's feet tiles (row tr + 1, columns tc and tc + 1) are floor.
+    pub fn feet_on_floor(&self, tc: i32, tr: i32) -> bool {
+        self.is_tile_walkable(tc, tr + 1) && self.is_tile_walkable(tc + 1, tr + 1)
+    }
+
+    /// The banks a ladder that leads nowhere is laid from onto `tile` ([`Room::ladder_stand`]), with the tiles from
+    /// each to it (`ladder_banks`).
+    pub fn ladder_banks(&self, tile: Tile) -> impl Iterator<Item = (Tile, i32)> + '_ {
+        ladder_banks(self, tile)
     }
 
     /// Marks the water the ladder crosses (asm:Link_EndMoveAndAnimate@CheckLadder lays it on the one water square
@@ -731,6 +762,17 @@ impl Room {
         room.wavefront_inner(targets, impassible, jumps)
     }
 
+    /// The wavefront toward `targets` in plain steps: no skips, no locked door opened, and no game.yaml
+    /// `path_costs` (they price a walk for the route's way; this one counts it: `GameView::monster_beyond_walk`).
+    pub fn step_wavefront(&self, targets: &[Target]) -> Wavefront {
+        if self.path_cost.is_empty() {
+            return self.wavefront_inner(targets, &[], &[]);
+        }
+        let mut plain = self.clone();
+        plain.path_cost.clear();
+        plain.wavefront_inner(targets, &[], &[])
+    }
+
     fn wavefront_inner(&self, targets: &[Target], impassible: &[Tile], jumps: &[Jump]) -> Wavefront {
         let impassible: HashSet<Tile> = impassible.iter().copied().collect();
         let mut starts: HashSet<Tile> = HashSet::new();
@@ -776,6 +818,41 @@ const NEIGHBORS: [((i32, i32), Direction); 4] = [
     ((0, 1), Direction::N),
 ];
 
+/// The banks a ladder that leads nowhere is laid from onto `tile` ([`Room::ladder_stand`]): along each of the four
+/// lines from it, the first tile where Link's feet are on floor, past at most one more such tile (a ladder laid left,
+/// right or down carries Link 16 pixels; laid up, from a bank below, 8: one tile, mechanics.md "Ladder clip"), with
+/// the tiles to it.
+fn ladder_banks(room: &Room, (tc, tr): Tile) -> impl Iterator<Item = (Tile, i32)> + '_ {
+    NEIGHBORS.into_iter().filter_map(move |((dx, dy), _)| {
+        let reach = if dy == 1 { 1 } else { 2 };
+        for steps in 1..=reach {
+            let bank = (tc + dx * steps, tr + dy * steps);
+            if !in_bounds(bank.0, bank.1) {
+                return None;
+            }
+            if room.ladder_stand(bank.0, bank.1) {
+                continue;
+            }
+            return room.feet_on_floor(bank.0, bank.1).then_some((bank, steps));
+        }
+        None
+    })
+}
+
+/// The tiles Link stands on only on a ladder that leads nowhere: [`Room::ladder_stand`] tiles with a bank a ladder
+/// reaches them from ([`ladder_banks`]). A tile over the water out of every bank's reach is none: no ladder puts Link
+/// there, so where he stands on it he came another way, and the search walks it as before (0x5F's (30, 9-10), X `$F0`,
+/// where the wrap from 0x60 lands him: the way back E is walked from there; the 2.0.4.0 schema 5 comparison, Dec 9).
+fn ladder_only_tiles(room: &Room) -> [bool; CELLS] {
+    let mut only = [false; CELLS];
+    for tr in 0..ROWS {
+        for tc in 0..COLS {
+            only[index(tc, tr)] = room.ladder_stand(tc, tr) && ladder_banks(room, (tc, tr)).next().is_some();
+        }
+    }
+    only
+}
+
 /// Tile distances to a set of targets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wavefront {
@@ -798,7 +875,28 @@ impl Wavefront {
                 offscreen.push(tile);
             }
         }
-        // The walking neighbours that reach `(tx, ty)` (from off screen, every in-bounds neighbour).
+        // A target on a tile Link stands on only on a ladder that leads nowhere ([`Room::ladder_stand`]: an item or
+        // a monster over the water) is reached from the banks the ladder is laid from ([`ladder_banks`]), a step a
+        // tile; the ladder's tiles between such a bank and the target count their steps to it.
+        let mut seeds: Vec<(Tile, i32)> = starts.iter().map(|&t| (t, 0)).collect();
+        let mut toward: HashMap<Tile, i32> = HashMap::new();
+        for &t in &starts {
+            if !in_bounds(t.0, t.1) || !room.ladder_stand(t.0, t.1) {
+                continue;
+            }
+            for (bank, steps) in ladder_banks(room, t).filter(|(bank, _)| !impassible.contains(bank)) {
+                seeds.push((bank, steps));
+                let unit = ((bank.0 - t.0) / steps, (bank.1 - t.1) / steps);
+                for k in 1..steps {
+                    let between = (t.0 + unit.0 * k, t.1 + unit.1 * k);
+                    toward.entry(between).and_modify(|d| *d = (*d).min(k)).or_insert(k);
+                }
+            }
+        }
+        // The walking neighbours that reach `(tx, ty)` (from off screen, every in-bounds neighbour). Link standing on
+        // a ladder that leads nowhere steps nowhere the search counts: on it he can't turn, and on along it is water
+        // (`Wavefront::place_ladder_stands` gives those tiles their distances).
+        let ladder_only = ladder_only_tiles(room);
         let neighbours = |grid: &[i32], (tx, ty): Tile| -> [Option<Tile>; 4] {
             let source_offscreen = !in_bounds(tx, ty);
             NEIGHBORS.map(|((dx, dy), direction)| {
@@ -806,11 +904,12 @@ impl Wavefront {
                 let open = in_bounds(nx, ny)
                     && grid[index(nx, ny)] < 0
                     && !impassible.contains(&(nx, ny))
+                    && !ladder_only[index(nx, ny)]
                     && (source_offscreen || room.can_move(nx, ny, direction));
                 open.then_some((nx, ny))
             })
         };
-        if jumps.is_empty() && room.path_cost.is_empty() {
+        if jumps.is_empty() && room.path_cost.is_empty() && seeds.len() == starts.len() {
             // Unit steps: breadth first.
             let mut todo: VecDeque<(Tile, i32)> = starts.into_iter().map(|t| (t, 0)).collect();
             while let Some((tile, dist)) = todo.pop_front() {
@@ -819,13 +918,15 @@ impl Wavefront {
                     todo.push_back(((nx, ny), dist + 1));
                 }
             }
-            return Wavefront { grid, offscreen, jumps: Vec::new() };
+            let mut w = Wavefront { grid, offscreen, jumps: Vec::new() };
+            w.place_ladder_stands(room, &ladder_only, &toward);
+            return w;
         }
         // Jumps cost more than a step, and a `path_costs` tile more than a plain one: Dijkstra, a jump relaxing its
         // start from its end (the search runs from the targets back toward Link, so the step relaxed from `tile` is
         // Link's step onto it and pays its path cost). `best` holds tentative distances; `grid` the settled ones.
         let mut best = vec![i32::MAX; CELLS];
-        let mut todo: BinaryHeap<Reverse<(i32, Tile)>> = starts.into_iter().map(|t| Reverse((0, t))).collect();
+        let mut todo: BinaryHeap<Reverse<(i32, Tile)>> = seeds.into_iter().map(|(t, d)| Reverse((d, t))).collect();
         let mut by_end: Vec<&Jump> = jumps.iter().filter(|j| in_bounds(j.from.0, j.from.1)).collect();
         by_end.sort_unstable_by_key(|j| j.to);
         while let Some(Reverse((dist, tile))) = todo.pop() {
@@ -850,7 +951,79 @@ impl Wavefront {
                 todo.push(Reverse((dist + cost, (nx, ny))));
             }
         }
-        Wavefront { grid, offscreen, jumps: jumps.to_vec() }
+        let mut w = Wavefront { grid, offscreen, jumps: jumps.to_vec() };
+        w.place_ladder_stands(room, &ladder_only, &toward);
+        w
+    }
+
+    /// The distance of a tile Link stands on only on a ladder that leads nowhere ([`Room::ladder_stand`]; the
+    /// 2.0.3.0 review, 1x33, Dec 8): never closer than a bank the ladder is laid from. The search used to reach such
+    /// a tile through a step sideways off it (1:0x33's (19, 8): E onto the floor column), a step the game never
+    /// lets him take on the ladder, so the walking reward paid the step onto the ladder from the bank (2 tiles
+    /// closer) and took it back on the way off, and the floor round it took the shortcut too. Now the search steps
+    /// off none of them (`ladder_only`: [`ladder_only_tiles`]), and afterwards:
+    /// - a tile of a target's ladder, between it and one of its banks (`toward`, from [`Wavefront::compute`]'s seeds:
+    ///   an item or a monster over the water), gets the steps to it, so the walk goes on out to it;
+    /// - every other gets the most of its banks' distances plus the steps from each ([`ladder_banks`]), as which bank
+    ///   he came from is not the tile's to know, and then at least one more than the tile before it on each line out
+    ///   from a bank (repeated until nothing changes: lines cross), so the farther end of a ladder is never closer
+    ///   than its near end.
+    ///
+    /// A target's own tile keeps its 0, and a tile a skip starts from keeps the distance the search gave it through
+    /// the skip (4:0x21's island: onto the ladder, then the ladder clip); one the search left unreached (its skips
+    /// lead nowhere the targets are: 0x5F's ladder clip E from the heart's platform) is placed from its banks.
+    fn place_ladder_stands(&mut self, room: &Room, ladder_only: &[bool; CELLS], toward: &HashMap<Tile, i32>) {
+        let stand = |t: Tile| in_bounds(t.0, t.1) && ladder_only[index(t.0, t.1)];
+        let mut placed = Vec::new();
+        let mut is_placed = [false; CELLS];
+        for tr in 0..ROWS {
+            for tc in 0..COLS {
+                if !stand((tc, tr)) {
+                    continue;
+                }
+                let d = self.grid[index(tc, tr)];
+                if d == 0 || (d > 0 && self.jumps.iter().any(|j| j.from == (tc, tr))) {
+                    continue;
+                }
+                if let Some(&s) = toward.get(&(tc, tr)) {
+                    placed.push(((tc, tr), s));
+                    continue;
+                }
+                let banks = ladder_banks(room, (tc, tr));
+                if let Some(d) = banks.filter_map(|(b, steps)| self.get(b).map(|d| d + steps)).max() {
+                    placed.push(((tc, tr), d));
+                }
+            }
+        }
+        for &((tc, tr), d) in &placed {
+            self.grid[index(tc, tr)] = d;
+            is_placed[index(tc, tr)] = true;
+        }
+        // Out from each bank along a ladder's line: the second tile no closer than the first plus a step.
+        for _ in 0..placed.len().max(1) {
+            let mut raised = false;
+            for &(first, _) in &placed {
+                if toward.contains_key(&first) {
+                    continue;
+                }
+                for ((dx, dy), _) in NEIGHBORS {
+                    let (bank, second) = ((first.0 - dx, first.1 - dy), (first.0 + dx, first.1 + dy));
+                    let from_bank = in_bounds(bank.0, bank.1) && !stand(bank) && room.feet_on_floor(bank.0, bank.1);
+                    let on_line = in_bounds(second.0, second.1) && is_placed[index(second.0, second.1)];
+                    if !from_bank || !on_line || toward.contains_key(&second) {
+                        continue;
+                    }
+                    let (a, b) = (index(first.0, first.1), index(second.0, second.1));
+                    if self.grid[a] >= 0 && self.grid[b] <= self.grid[a] {
+                        self.grid[b] = self.grid[a] + 1;
+                        raised = true;
+                    }
+                }
+            }
+            if !raised {
+                break;
+            }
+        }
     }
 
     /// The jumps that start on `tile` (skips the search knows; none without clips).
@@ -949,6 +1122,80 @@ mod tests {
         assert!(!Room::new(MapLocation::new(4, 0x60, true), &tiles, true).can_move(8, 8, Direction::E));
     }
 
+    /// 1:0x33's half-water column (the 2.0.3.0 review, Dec 8): water on column 19 from row 8 down, floor beside it on
+    /// column 20, the target down column 20. Link on a ladder laid S from the bank (19, 6) has his feet over the
+    /// water at (19, 7) and (19, 8); before, the search stepped E off them, a step the game never lets him take, and
+    /// (19, 8) came out 2 closer than the bank (the walking reward paid the step onto the ladder). Now neither is
+    /// closer than the bank, the floor keeps its distances, nothing changes without the ladder, and a target on the
+    /// ladder's tile (an item over the water) is reached from its banks, down the ladder.
+    #[test]
+    fn a_ladder_that_leads_nowhere_is_no_closer_than_its_bank() {
+        let water: Vec<Tile> = (8..ROWS).map(|r| (19, r)).collect();
+        let with = room(water.clone(), true);
+        let down = with.wavefront(&[Target::Tile((20, 15))], &[], &[], false);
+        let at = |t: Tile| down.get(t).unwrap();
+        assert!(with.ladder_stand(19, 7) && with.ladder_stand(19, 8) && !with.ladder_stand(19, 6));
+        let label = format!("bank {}, on the ladder {} and {}", at((19, 6)), at((19, 7)), at((19, 8)));
+        assert!(at((19, 7)) > at((19, 6)) && at((19, 8)) > at((19, 7)), "{label}");
+        assert_eq!((at((20, 6)), at((20, 7)), at((19, 6))), (9, 8, 10), "the floor keeps its distances");
+        let without = room(water, false).wavefront(&[Target::Tile((20, 15))], &[], &[], false);
+        assert_eq!(without.get((19, 8)), Some(8), "no ladder held: as before");
+        let on_it = with.wavefront(&[Target::Tile((19, 8))], &[], &[], false);
+        assert_eq!((on_it.get((19, 8)), on_it.get((20, 8)), on_it.get((19, 6))), (Some(0), Some(1), Some(2)));
+        assert_eq!(on_it.get((19, 7)), Some(1), "the ladder's near tile leads on out to the item");
+        assert!(on_it.get((20, 2)).is_some(), "the room reaches it");
+    }
+
+    /// The far end of a dead-end ladder is never closer than its near end: water on column 19 from row 8 down, a
+    /// wall beside its first square at (18, 9) and the target far E. The near tile (19, 7) has a far bank W of it,
+    /// (17, 7), which its far tile (19, 8) lacks (the wall keeps (18, 8) off the water and off the floor), so by its
+    /// own banks alone the far tile would come out closer.
+    #[test]
+    fn the_far_end_of_a_dead_end_ladder_is_no_closer_than_its_near_end() {
+        let mut tiles = [FLOOR; CELLS];
+        (8..ROWS).for_each(|r| tiles[index(19, r)] = WATER_TILE);
+        tiles[index(18, 9)] = 0xF6;
+        let with = Room::new(MapLocation::new(4, 0x30, false), &tiles, true);
+        let east = with.wavefront(&[Target::Tile((30, 12))], &[], &[], false);
+        let at = |t: Tile| east.get(t).unwrap();
+        assert!(with.ladder_stand(19, 7) && with.ladder_stand(19, 8) && !with.ladder_stand(18, 8));
+        assert!(at((17, 7)) + 2 > at((20, 8)) + 1, "the near tile's W bank is the farthest");
+        assert!(at((19, 8)) > at((19, 7)) && at((19, 7)) > at((19, 6)), "{} {} {}", at((19, 6)), at((19, 7)), at((19, 8)));
+    }
+
+    /// An item over wide water (columns 20-23 on rows 4-17) is reached only by the ladder that reaches it: from the
+    /// E bank (24, 10), two tiles out to (22, 10). The ladder laid E from the W bank (18, 10) stops at (20, 10), short
+    /// of it, so those tiles count from their own bank and are no closer than it (the fable review, Dec 8).
+    #[test]
+    fn an_item_over_wide_water_counts_only_its_own_ladder() {
+        let mut tiles = [FLOOR; CELLS];
+        for c in 20..=23 {
+            (4..=17).for_each(|r| tiles[index(c, r)] = WATER_TILE);
+        }
+        let with = Room::new(MapLocation::new(4, 0x30, false), &tiles, true);
+        let item = with.wavefront(&[Target::Tile((22, 10))], &[], &[], false);
+        let at = |t: Tile| item.get(t);
+        assert_eq!((at((23, 10)), at((24, 10))), (Some(1), Some(2)), "out along the E bank's ladder");
+        let bank = at((18, 10)).expect("the W bank, the long way round");
+        assert!(at((19, 10)).is_some_and(|d| d > bank) && at((20, 10)).is_some_and(|d| d > bank), "W side: {bank}");
+        assert!(at((21, 10)).is_none_or(|d| d > 1), "no ladder reaches (21, 10) from a bank");
+    }
+
+    /// Water from column 26 to the E edge (rows 4-17), the way out E off its row 10 (the off-screen tile (32, 10)).
+    /// (30, 10), the last tile Link's feet span, is over the water with no bank in a ladder's reach (0x5F's arrival X
+    /// `$F0` after the wrap from 0x60): no ladder leads there, so it is no ladder tile for the search, which walks it
+    /// from the edge as before the path map. The water between it and the bank's reach is reached from nowhere (the
+    /// 2.0.4.0 schema 5 comparison, Dec 9).
+    #[test]
+    fn a_tile_over_the_water_out_of_every_banks_reach_is_walked() {
+        let water = (26..COLS).flat_map(|c| (4..=17).map(move |r| (c, r)));
+        let with = room(water, true);
+        assert!(with.ladder_stand(30, 10) && with.ladder_banks((30, 10)).next().is_none());
+        let out = with.wavefront(&[Target::Tile((32, 10))], &[], &[], false);
+        assert_eq!((out.get((31, 10)), out.get((30, 10))), (Some(1), Some(2)), "walked from the edge");
+        assert!((27..=29).all(|c| out.get((c, 10)).is_none()), "reached from nowhere");
+    }
+
     /// `path_costs`: a step onto a costed tile counts 1 + cost.  Straight N from (15, 16) to (15, 2) is 14 steps; a
     /// band of cost 1 on columns 15-16, rows 6-15 makes the way one column W (2 steps longer) cheaper, and every tile
     /// keeps a distance (Link standing in the band included).
@@ -966,6 +1213,8 @@ mod tests {
         assert_eq!((costed.path_cost(15, 6), costed.path_cost(15, 5), costed.path_cost(14, 10)), (1, 0, 0));
         let twice = room([], false).with_path_costs(&[band[0], band[0]]);
         assert_eq!(twice.path_cost(16, 15), 2, "overlapping rectangles add up");
+        // `step_wavefront` counts plain steps (`GameView::monster_beyond_walk`): the band is no detour there.
+        assert_eq!(costed.step_wavefront(&north).get((15, 16)), Some(14), "plain steps, straight up the band");
     }
 
     /// Round 26: 0x42's drained pond. The pond's water ($90/$95) blocks Link until the game raises its walkable limit

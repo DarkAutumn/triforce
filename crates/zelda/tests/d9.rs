@@ -50,7 +50,7 @@ use zelda::game::gleeok_heads;
 use zelda::game_map::{Secret, TreasureRule};
 use zelda::objectives::{
     GANON_JUMP_SPOTS, GameCompletion, GanonPhase, Objective, ObjectiveKind, doorways_kept_out, exit_is_correct,
-    banked_kills_follow_clips, game_ended, ganon, gohma, gohma_stand, start_banked_kills, zelda_tiles,
+    banked_kills_follow_clips, game_ended, ganon, ganon_camp_tiles, gohma, gohma_stand, start_banked_kills, zelda_tiles,
 };
 use zelda::room::{Target, Wavefront};
 use zelda::{Action, ActionKind, Direction, GameMap, GameView, LoadOptions, MapLocation, Session, SessionSnapshot, Var};
@@ -1256,12 +1256,15 @@ fn the_d9_route_is_walked_the_plain_way_from_the_d8_triforce_to_the_end_of_the_g
     assert!(blue.iter().filter(|k| k.mode == 5).all(|k| k.kind == ObjectiveKind::Fight));
     let shown = boss.windows(2).filter(|p| p[0].ganon != Some(GanonPhase::Shown) && p[1].ganon == Some(GanonPhase::Shown)).count();
     assert_eq!(shown, 3, "three hits show him");
-    let jump: BTreeSet<Target> = GANON_JUMP_SPOTS
-        .iter()
-        .flat_map(|&(x, y)| zelda::game::overlap_tiles(zelda::Position::new(x + 8, y + 8), (2, 2)))
-        .map(Target::Tile)
+    // GanonScout (Dec 8): shown, the target is the corner camp under the one spot he jumps to (the frame counter's
+    // parity on his timer's last frame), never both spots.
+    let camps: Vec<BTreeSet<Target>> = (0..GANON_JUMP_SPOTS.len())
+        .map(|spot| ganon_camp_tiles(spot).into_iter().map(Target::Tile).collect())
         .collect();
-    assert!(boss.iter().filter(|k| k.ganon == Some(GanonPhase::Shown)).all(|k| k.targets == jump), "shown: where he jumps to");
+    assert!(
+        boss.iter().filter(|k| k.ganon == Some(GanonPhase::Shown)).all(|k| camps.contains(&k.targets)),
+        "shown: the camp under where he jumps to"
+    );
     let brown: Vec<_> = boss.iter().filter(|k| k.ganon == Some(GanonPhase::Brown)).collect();
     assert!(!brown.is_empty() && brown.iter().all(|k| k.kind == ObjectiveKind::Fight && !k.targets.is_empty()));
     let shots: Vec<_> = boss.iter().filter(|k| k.action.kind == ActionKind::Arrow).collect();

@@ -179,6 +179,8 @@ fn objective(next_rooms: &[MapLocation]) -> Objective {
         drops_first: false,
         bag_drops: false,
         own_bombs: 0,
+        bombs_ahead: 0,
+        route_exit: None,
         labels: Vec::new(),
     }
 }
@@ -892,6 +894,103 @@ fn a_spoiled_bomb_nets_minus_half_and_its_swing_nothing() {
     let end = critique(&mut first, &settle(&placed, vec![killed]));
     assert_eq!(names(&end), ["penalty-unlanded-credit"]);
     assert!(approx(end.value(), -1.25));
+}
+
+/// 2.0.4.0, W1 (the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard"): a weapon bomb laid
+/// with a monster in the room and no hit predicted, whose blast ends having hurt nothing, pays `penalty-bomb-wasted`
+/// on the step its blast ends: a third of a wall's pay while Link holds no more of his own than the route still needs
+/// (with `penalty-bomb-used` −0.50, as a spoiled bomb nets). Nothing when its blast hurt a monster, when Link holds
+/// more than the route needs, with no monster in the room (the efficacy mask's case), for a predicted hit (the spoil
+/// prices that miss), the 10th damage-free kill's try, a `bomb_weapon` room's bomb, or a bomb still burning when Link
+/// leaves the room.
+#[test]
+fn a_wasted_bomb_costs_a_third_of_a_wall_while_the_route_needs_it() {
+    use env::critic::WASTED_BOMB_SCALE;
+    let wasted = -WASTED_BOMB_SCALE * REWARD_LARGE;
+    assert!(approx(wasted, -0.25));
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(3, enemy::STALFOS, 40, 60);
+    let at = |r: &Ram, state: u8| r.with(Var::BombOrFlameAnimation, state).with(Var::Bombs, 2);
+    let need = |own: i32, ahead: i32| Objective { own_bombs: own, bombs_ahead: ahead, ..objective(&[EAST]) };
+    // The BOMB step, the fuse into the blast, the blast's end (hurting slot 3 or not); the rewards of each.
+    let play = |o: &Objective, laid: Change, room: &Ram, hurt: bool| -> Vec<StepRewards> {
+        let mut end = step(&at(room, 0x13), &at(room, 0x14), "WAIT 8");
+        if hurt {
+            end.observed.blast_bombs = zelda::ledger::weapon_bit(zelda::ledger::BOMB_1);
+        }
+        let mut c = critic();
+        [laid, step(&at(room, 0x12), &at(room, 0x13), "WAIT 8"), end]
+            .iter()
+            .map(|change| critique_with(&mut c, change, o, None, 0))
+            .collect()
+    };
+    let lay = |room: &Ram| step(room, &at(room, 0x12), "BOMB N");
+    let r = play(&need(3, 5), lay(&room), &room, false);
+    assert_eq!(names(&r[0]), ["penalty-bomb-used"]);
+    assert!(r[1].is_empty(), "{:?}", names(&r[1]));
+    assert_eq!(names(&r[2]), ["penalty-bomb-wasted"]);
+    assert!(approx(value(&r[2], "penalty-bomb-wasted"), wasted));
+    assert!(approx(r[0].value() + r[2].value(), -0.5), "as a spoiled bomb nets");
+    assert!(env::rewards::is_unclamped("penalty-bomb-wasted"));
+    // Exactly as many as the route needs: the next one it misses.
+    assert_eq!(names(&play(&need(3, 3), lay(&room), &room, false)[2]), ["penalty-bomb-wasted"]);
+    let silent = |r: &[StepRewards], why: &str| {
+        assert!(r.iter().all(|s| !s.contains("penalty-bomb-wasted")), "{why}: {:?}", r.iter().map(names).collect::<Vec<_>>());
+    };
+    silent(&play(&need(3, 5), lay(&room), &room, true), "the blast hurt a monster");
+    silent(&play(&need(4, 3), lay(&room), &room, false), "more than the route needs");
+    silent(&play(&need(3, 5), lay(&room), &room, false)[..2], "still burning");
+    let empty = Ram::new().with(Var::Bombs, 3);
+    silent(&play(&need(3, 5), lay(&empty), &empty, false), "no monster: the efficacy mask's case");
+    silent(&play(&need(3, 5), predicted(lay(&room), &[(3, 1)]), &room, false), "a predicted hit: the spoil's");
+    let tenth = room.with(Var::HelpDropCount, 9);
+    silent(&play(&need(3, 5), lay(&tenth), &tenth, false), "the 10th kill's try");
+    let mut dodongo = room.room(MapLocation::new(2, 0x0e, false));
+    dodongo.enemy(3, enemy::DODONGO, 40, 60);
+    assert!(MAP.bomb_weapon(MapLocation::new(2, 0x0e, false)));
+    silent(&play(&need(3, 5), lay(&dodongo), &dodongo, false), "a bomb_weapon room");
+    // A Dodongo outside a `bomb_weapon` room (7:0x0c's three): his stun and his swallow cost no HP.
+    let mut crossing = room.clone();
+    crossing.enemy(4, enemy::DODONGO2, 160, 100);
+    silent(&play(&need(3, 5), lay(&crossing), &crossing, false), "a Dodongo in the room");
+    // Link leaves under the fuse: the next room's blast end is not this bomb's.
+    let mut c = critic();
+    let o = need(3, 5);
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let left = critique_with(&mut c, &step(&at(&room, 0x12), &at(&room.room(EAST), 0x12), "MOVE E 8"), &o, None, 0);
+    let after = critique_with(&mut c, &step(&at(&room.room(EAST), 0x13), &at(&room.room(EAST), 0x14), "WAIT 8"), &o, None, 0);
+    silent(&[left, after], "left the room");
+    // A new episode forgets the watch.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    c.clear();
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &o, None, 0)], "cleared");
+    // Link dies under the fuse: no blast, no price (the slot empties at the game over).
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let dead = at(&room, 0).with(Var::Mode, 17);
+    silent(&[critique_with(&mut c, &step(&at(&room, 0x12), &dead, "WAIT 8"), &o, None, 0)], "Link died");
+    // The price is the one read when the bomb was laid, whatever the route needs by the blast's end.
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let end = critique_with(&mut c, &step(&at(&room, 0x13), &at(&room, 0x14), "WAIT 8"), &need(3, 0), None, 0);
+    assert!(approx(value(&end, "penalty-bomb-wasted"), wasted));
+    // Per slot: a second bomb in `$11` while the first blasts in `$10`. The first's blast hurts (its bit), the
+    // second's ends on a step that sets only `$10`'s bit: the second is the one wasted, once.
+    let two = |a: u8, b: u8| at(&room, a).with(Var::BombOrFlameAnimation2, b);
+    let bit = |slot: u8| zelda::ledger::weapon_bit(slot);
+    let mut c = critic();
+    critique_with(&mut c, &lay(&room), &o, None, 0);
+    let second = critique_with(&mut c, &step(&at(&room, 0x13), &two(0x13, 0x12), "BOMB N"), &o, None, 0);
+    assert_eq!(names(&second), ["penalty-bomb-used"]);
+    let mut first_end = step(&two(0x13, 0x12), &two(0x14, 0x12), "WAIT 8");
+    first_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    silent(&[critique_with(&mut c, &first_end, &o, None, 0)], "the first bomb hurt");
+    silent(&[critique_with(&mut c, &step(&two(0x14, 0x12), &two(0, 0x13), "WAIT 8"), &o, None, 0)], "burning");
+    let mut second_end = step(&two(0, 0x13), &two(0, 0x14), "WAIT 8");
+    second_end.observed.blast_bombs = bit(zelda::ledger::BOMB_1);
+    let r = critique_with(&mut c, &second_end, &o, None, 0);
+    assert_eq!((names(&r), r.get("penalty-bomb-wasted").map(|o| o.count)), (vec!["penalty-bomb-wasted"], Some(1)));
 }
 
 /// Audit79's check 1 (route-po seed 779, visit 8, 7x1c, BOMB at 77964: two of three unlanded, nothing taken back): a
@@ -2176,7 +2275,7 @@ fn classification_errors_say_what_to_fix() {
 /// `goriya` (whose rooms hold 1:0x44) with `reward.heart_value` set to `exit`, `potential`, `low_health`.
 fn heart_config(exit: bool, potential: f64, low_health: f64) -> SpecialistConfig {
     let mut config = (*common::game_data().specialist("goriya").unwrap()).clone();
-    config.reward.heart_value = env::config::HeartValueConfig { exit, potential, low_health };
+    config.reward.heart_value = env::config::HeartValueConfig { exit, potential, low_health, ..Default::default() };
     config
 }
 
@@ -2187,6 +2286,10 @@ fn heart_context(values: &env::heart_value::HeartValues, next: Option<usize>) ->
 }
 
 fn score(config: &SpecialistConfig, change: &Change, heart: &HeartContext) -> env::rewards::Scored {
+    score_scaled(config, change, heart, 1.0)
+}
+
+fn score_scaled(config: &SpecialistConfig, change: &Change, heart: &HeartContext, scale: f64) -> env::rewards::Scored {
     let objective = objective(&[EAST]);
     let mut critic = GameplayCritic::for_config(config).unwrap();
     let mut ends = EndConditions::new(
@@ -2206,7 +2309,7 @@ fn score(config: &SpecialistConfig, change: &Change, heart: &HeartContext) -> en
         wavefront: None,
         quiet_steps: 0,
     };
-    score_step(config, &mut critic, &mut ends, &c, 1.0, 1, &change.state, heart).unwrap()
+    score_step(config, &mut critic, &mut ends, &c, scale, 1, &change.state, heart).unwrap()
 }
 
 /// Off (the default) is today's reward exactly: the table and the route steps change nothing.
@@ -2262,6 +2365,23 @@ fn heart_value_terms() {
     // Off the route or without a curve: no term.
     let r = score(&config, &hit, &HeartContext { step: None, ..heart }).rewards;
     assert!(!r.contains("penalty-heart-value"));
+    // cap 1 (the 20 × ΔV above is past 2): a hit Link lives through and the pickup back keep their full price; the
+    // killing hit (0.5 hearts to none) costs 1; a cap above the term changes nothing.
+    let mut capped = config.clone();
+    capped.reward.heart_value.cap = 1.0;
+    let mut capped = capped.validated("cap", None).unwrap();
+    assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), 20.0 * dv));
+    let back = score(&capped, &step(&low, &one, "WAIT 8"), &heart).rewards;
+    assert!(approx(value(&back, "reward-heart-value"), -20.0 * dv));
+    let dead = low.with(Var::HeartsAndContainers, 0x20).with(Var::PartialHearts, 0).with(Var::Mode, zelda::game::MODE_DYING);
+    let kill = step(&low, &dead, "WAIT 8");
+    assert!(20.0 * (curve(60).at(0.0) - curve(60).at(0.5)) < -1.0, "the killing hit is past the cap");
+    assert!(approx(value(&score(&capped, &kill, &heart).rewards, "penalty-heart-value"), -1.0));
+    capped.reward.heart_value.cap = 100.0;
+    assert!(approx(value(&score(&capped, &hit, &heart).rewards, "penalty-heart-value"), 20.0 * dv));
+    let mut negative = capped.clone();
+    negative.reward.heart_value.cap = -1.0;
+    assert!(negative.validated("cap", None).is_err(), "a negative cap is refused");
 
     // low_health 2: the hit's penalty × (1 + 2 × (1 − 0.5 / 3)).
     let config = heart_config(false, 0.0, 2.0);
@@ -2277,6 +2397,353 @@ fn heart_value_terms() {
     // No next step (off the route): the linear fraction.
     let r = score(&config, &exit, &HeartContext { next: None, ..heart }).rewards;
     assert!(approx(value(&r, "reward-terminal-success"), env::rewards::success_reward_value(1.0, 3.0, 0.5)));
+}
+
+/// A `cap: 20` (d3first's first cap; the tasks state 1 since TrapRoom's arms) at `potential: 57` on its largest
+/// survived hit (7:0x1c from W, route step 171): a 2-heart hit from 2.5 hearts and the two 1-heart pickups back net
+/// no more than zero (capping the hit made them net +14); a killing hit is capped, and with the terminal failure
+/// costs at most 40.
+#[test]
+fn heart_value_cap_prices_only_the_killing_hit() {
+    let data = common::game_data();
+    let mut config = heart_config(false, 57.0, 0.0);
+    config.reward.heart_value.cap = 20.0;
+    let config = config.validated("cap", None).unwrap();
+    let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
+    let row = &values.steps[171];
+    assert_eq!((row.room.as_str(), row.entry.as_str()), ("7:0x1c", "W"));
+    let heart = HeartContext { values: Some(values), step: Some(171), next: None, clips: true };
+    let hearts = |h: u8| Ram::new().with(Var::HeartsAndContainers, 0x80 | h).with(Var::PartialHearts, 0x7F);
+    let (h25, h05, h15) = (hearts(2), hearts(0), hearts(1));
+    let heart_terms = |change: &Change| {
+        let r = score(&config, change, &heart).rewards;
+        r.terms().filter(|(name, _)| name.ends_with("-heart-value")).map(|(_, v)| v).sum::<f64>()
+    };
+    let hit = heart_terms(&step(&h25, &h05, "WAIT 8"));
+    assert!(hit < -20.0, "the survived hit keeps its full price: {hit}");
+    let round = hit + heart_terms(&step(&h05, &h15, "WAIT 8")) + heart_terms(&step(&h15, &h25, "WAIT 8"));
+    assert!(approx(round, 0.0), "a hit and the heals back net {round}");
+
+    let dead = h05.with(Var::PartialHearts, 0).with(Var::Mode, zelda::game::MODE_DYING);
+    let scored = score(&config, &step(&h25, &dead, "WAIT 8"), &heart);
+    let killing = value(&scored.rewards, "penalty-heart-value");
+    assert!(approx(killing, -20.0), "the killing hit is capped: {killing}");
+    let terminal = value(&scored.rewards, "penalty-terminal-failure");
+    assert!(killing + terminal >= -40.0 - 1e-9, "a death costs {killing} + {terminal}");
+}
+
+/// 2.0.4.0 (TrapRoom, the lead's fix 1): in a task that prices hearts, a failure ending other than a death (a wrong
+/// exit, a stall named a failure) costs `penalty-heart-value-quit`, the killing blow's term from Link's hearts at the
+/// end (capped like it), once, on the ending step; a death pays the blow itself and no quit term; a bootstrapped
+/// truncation pays nothing; a task that doesn't price hearts is unchanged.
+#[test]
+fn heart_value_quit_prices_a_failure_like_the_killing_blow() {
+    use env::rewards::{PENALTY_HEART_VALUE_QUIT, PENALTY_TERMINAL_FAILURE, is_unclamped};
+    let data = common::game_data();
+    let mut config = heart_config(false, 57.0, 0.0);
+    config.reward.heart_value.cap = 20.0;
+    let config = config.validated("cap", None).unwrap();
+    let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
+    let heart = HeartContext { values: Some(values), step: Some(171), next: None, clips: true };
+    let curve = values.curve(Some(171), true).unwrap();
+    let blow = |h: f64| (57.0 * (curve.at(0.0) - curve.at(h))).max(-20.0);
+    let hearts = |h: u8, partial: u8| Ram::new().with(Var::HeartsAndContainers, 0x80 | h).with(Var::PartialHearts, partial);
+    let west = MapLocation::new(1, 0x43, false);
+    assert!(is_unclamped(PENALTY_HEART_VALUE_QUIT));
+
+    // A wrong exit at 2.5 and at 0.5 hearts: the blow's price from there, on top of the terminal 20.
+    for (ram, h) in [(hearts(2, 0x7F), 2.5), (hearts(0, 0x7F), 0.5)] {
+        let scored = score(&config, &step(&ram, &ram.room(west), "MOVE W 8"), &heart);
+        assert_eq!(scored.ending.as_deref(), Some(EXIT_WRONG));
+        let quit = value(&scored.rewards, PENALTY_HEART_VALUE_QUIT);
+        assert!(quit < 0.0 && approx(quit, blow(h)), "{h} hearts: {quit} vs {}", blow(h));
+        assert!(approx(value(&scored.rewards, PENALTY_TERMINAL_FAILURE), -20.0));
+        // Outside the terminal clamp ([-20, 1]): the step's value reaches below −20 by the quit term.
+        let total = scored.rewards.value();
+        assert!(total >= -20.0 + quit - 1e-9 && total <= 1.0 + quit + 1e-9, "{total} with {quit}");
+    }
+    let exit = |ram: &Ram| step(ram, &ram.room(west), "MOVE W 8");
+    // Scaled by the shaping scale with its cap, as the blow's term is; at scale 0, nothing.
+    for (ram, h) in [(hearts(2, 0x7F), 2.5), (hearts(0, 0x7F), 0.5)] {
+        let half = score_scaled(&config, &exit(&ram), &heart, 0.5);
+        assert!(approx(value(&half.rewards, PENALTY_HEART_VALUE_QUIT), 0.5 * blow(h)), "{h} hearts at scale 0.5");
+        assert!(!score_scaled(&config, &exit(&ram), &heart, 0.0).rewards.contains(PENALTY_HEART_VALUE_QUIT));
+    }
+    // Uncapped (`cap: 0`, the families' own `potential: 20` tasks): the whole blow.
+    let mut uncapped = config.clone();
+    uncapped.reward.heart_value.cap = 0.0;
+    let full_blow = 57.0 * (curve.at(0.0) - curve.at(2.5));
+    assert!(full_blow < -20.0, "{full_blow}");
+    let r = score(&uncapped, &exit(&hearts(2, 0x7F)), &heart).rewards;
+    assert!(approx(value(&r, PENALTY_HEART_VALUE_QUIT), full_blow));
+    // Off the table (no curve for the step): nothing.
+    let r = score(&config, &exit(&hearts(2, 0x7F)), &HeartContext { step: None, ..heart }).rewards;
+    assert!(r.contains(PENALTY_TERMINAL_FAILURE) && !r.contains(PENALTY_HEART_VALUE_QUIT));
+    // A failure ending reached with no hearts left (not the dying mode): no blow to price.
+    let empty = hearts(0, 0);
+    let r = score(&config, &exit(&empty), &heart);
+    assert_eq!(r.ending.as_deref(), Some(EXIT_WRONG));
+    assert!(!r.rewards.contains(PENALTY_HEART_VALUE_QUIT));
+    // A death pays the capped blow as `penalty-heart-value`, and no quit term.
+    let low = hearts(0, 0x7F);
+    let dead = low.with(Var::PartialHearts, 0).with(Var::Mode, zelda::game::MODE_DYING);
+    let scored = score(&config, &step(&low, &dead, "WAIT 8"), &heart);
+    assert_eq!(scored.ending.as_deref(), Some(DEATH));
+    assert!(approx(value(&scored.rewards, "penalty-heart-value"), blow(0.5)));
+    assert!(!scored.rewards.contains(PENALTY_HEART_VALUE_QUIT));
+
+    // A stall: `max-steps` truncates by default (bootstrapped: nothing charged); named a hard failure it ends as one
+    // and is charged.
+    let stall = |config: &SpecialistConfig| {
+        let full = hearts(2, 0xFF);
+        let change = step(&full, &full, "WAIT 8");
+        let objective = objective(&[EAST]);
+        let mut critic = GameplayCritic::for_config(config).unwrap();
+        let mut ends = EndConditions::new(&config.rooms, &config.success, config.one_room, None, None, 2000);
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective: &objective,
+            objective: &objective,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        score_step(config, &mut critic, &mut ends, &c, 1.0, 5, &change.state, &heart).unwrap()
+    };
+    let mut short = config.clone();
+    short.max_steps = 5;
+    let s = stall(&short);
+    assert!(s.truncated && s.ending.as_deref() == Some(MAX_STEPS));
+    assert!(!s.rewards.contains(PENALTY_HEART_VALUE_QUIT), "a truncation is not charged");
+    short.endings = IndexMap::from([(MAX_STEPS.to_owned(), HARD_FAILURE.to_owned())]);
+    let s = stall(&short);
+    assert!(s.terminated && s.outcome == Some(HARD_FAILURE));
+    assert!(approx(value(&s.rewards, PENALTY_HEART_VALUE_QUIT), blow(3.0)));
+
+    // A task that doesn't price hearts: the same wrong exit pays what it did.
+    let off = heart_config(false, 0.0, 0.0);
+    let ram = hearts(2, 0x7F);
+    let exit = step(&ram, &ram.room(west), "MOVE W 8");
+    let (with, without) = (score(&off, &exit, &heart), score(&off, &exit, &HeartContext::default()));
+    assert!(!with.rewards.contains(PENALTY_HEART_VALUE_QUIT));
+    assert_eq!(with.rewards.value().to_bits(), without.rewards.value().to_bits());
+}
+
+// --- reward.heart_value.min_per_heart (TrapPrice, Dec 11) ---
+
+/// d3first's step 267, 9:0x30 from E (wizzrobe; its blade traps), 14 hearts at most; and its curve.
+fn trap_room(values: &env::heart_value::HeartValues) -> (HeartContext<'_>, &env::heart_value::WayCurve) {
+    let row = &values.steps[267];
+    assert_eq!((row.room.as_str(), row.entry.as_str()), ("9:0x30", "E"));
+    (HeartContext { values: Some(values), step: Some(267), next: None, clips: true }, values.curve(Some(267), true).unwrap())
+}
+
+/// Link with `h` hearts (a multiple of 0.5) of 14.
+fn hearts_of_14(h: f64) -> Ram {
+    let (filled, partial) = if h <= 0.0 { (0, 0) } else { (h.ceil() as u8 - 1, if h.fract() == 0.0 { 0xFF } else { 0x7F }) };
+    Ram::new().with(Var::HeartsAndContainers, 0xD0 | filled).with(Var::PartialHearts, partial)
+}
+
+/// 2.0.4.0's priced task (`potential: 57, cap: 1`) with `min_per_heart`.
+fn floored(min_per_heart: f64) -> SpecialistConfig {
+    let mut config = heart_config(false, 57.0, 0.0);
+    config.reward.heart_value.cap = 1.0;
+    config.reward.heart_value.min_per_heart = min_per_heart;
+    config.validated("floor", None).unwrap()
+}
+
+/// The sum of the step's heart-value terms (0 without one).
+fn heart_terms(rewards: &StepRewards) -> f64 {
+    rewards.terms().filter(|(name, _)| name.ends_with("-heart-value")).map(|(_, v)| v).sum()
+}
+
+/// Every half heart of 14 but none: the hearts a hit can leave Link alive at.
+fn grid() -> impl Iterator<Item = f64> + Clone {
+    (1..=28).map(|i| f64::from(i) * 0.5)
+}
+
+/// Absent (every shipped task) is today's reward bit for bit: the tasks don't state it and don't write it, and every
+/// hit, heal, killing blow and quit at 9:0x30 pays exactly the potential's term, capped on the killing blow.
+#[test]
+fn heart_value_floor_absent_is_todays_reward() {
+    let data = common::game_data();
+    let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/wizzrobe.yaml"), Some(&data.map))
+        .expect("wizzrobe@d3first");
+    let today = env::config::HeartValueConfig { exit: true, potential: 57.0, cap: 1.0, ..Default::default() };
+    assert_eq!(task.reward.heart_value, today);
+    let written = serde_json::to_value(&task.reward.heart_value).unwrap();
+    assert!(written.get("min_per_heart").is_none(), "absent is not written: {written}");
+    // The floor's own value is part of the config's identity (a manifest's effective task records it).
+    let with = env::config::HeartValueConfig { min_per_heart: 0.75, ..today.clone() };
+    assert_eq!(serde_json::to_value(&with).unwrap()["min_per_heart"], 0.75);
+    // The arm's task (TrapPrice's twin of gen4-wizzrobe/c1) is wizzrobe@d3first with the floor alone added.
+    let arm = SpecialistConfig::from_file(
+        &common::repo().join("specialists/experiments/trap-price/wizzrobe-floor.yaml"),
+        Some(&data.map),
+    )
+    .expect("the arm's task");
+    assert_eq!(arm.reward.heart_value, with);
+    let (base, mut arm) = (serde_json::to_value(&task).unwrap(), serde_json::to_value(&arm).unwrap());
+    arm["reward"]["heart_value"].as_object_mut().unwrap().remove("min_per_heart");
+    assert_eq!(arm, base, "the arm differs from wizzrobe@d3first in its floor alone");
+
+    let config = floored(0.0);
+    let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
+    let (heart, curve) = trap_room(values);
+    for before in grid() {
+        for after in std::iter::once(0.0).chain(grid()).filter(|&a| a != before) {
+            let next = if after == 0.0 {
+                hearts_of_14(0.0).with(Var::Mode, zelda::game::MODE_DYING)
+            } else {
+                hearts_of_14(after)
+            };
+            let r = score(&config, &step(&hearts_of_14(before), &next, "WAIT 8"), &heart).rewards;
+            let term = 57.0 * (curve.at(after) - curve.at(before));
+            let term = if after == 0.0 { term.max(-1.0) } else { term };
+            // Exact (`==`: an absent term sums to −0.0 where the potential's is +0.0).
+            assert_eq!(heart_terms(&r), term, "{before} -> {after}");
+        }
+    }
+    let west = MapLocation::new(1, 0x43, false);
+    for h in grid() {
+        let ram = hearts_of_14(h);
+        let r = score(&config, &step(&ram, &ram.room(west), "MOVE W 8"), &heart).rewards;
+        let quit = (57.0 * (curve.at(0.0) - curve.at(h))).max(-1.0).min(0.0);
+        let paid = r.get(env::rewards::PENALTY_HEART_VALUE_QUIT).map_or(0.0, |o| o.value);
+        assert_eq!(paid, quit, "{h}");
+    }
+}
+
+/// `min_per_heart: X`: a hit Link lives through costs at least X a heart lost where the table charges less (the top
+/// of 9:0x30, where 57 × ΔV is 0.04 for the 14th heart), and the table's own price where it is more (the 2nd heart,
+/// 6.0); scaled by the shaping scale like the term it floors; a negative floor, or one without a potential
+/// to floor, is refused.
+#[test]
+fn heart_value_floor_prices_a_survived_hit() {
+    let data = common::game_data();
+    let config = floored(0.75);
+    let values = data.heart_values_for(&config, "d3first").unwrap();
+    let (heart, curve) = trap_room(values);
+    let hit = |b: f64, a: f64| step(&hearts_of_14(b), &hearts_of_14(a), "WAIT 8");
+    let potential = |b: f64, a: f64| 57.0 * (curve.at(a) - curve.at(b));
+
+    assert!(potential(14.0, 13.0) > -0.1, "the refit charges the 14th heart almost nothing: {}", potential(14.0, 13.0));
+    assert!(approx(value(&score(&config, &hit(14.0, 13.0), &heart).rewards, "penalty-heart-value"), -0.75));
+    assert!(approx(value(&score(&config, &hit(14.0, 13.5), &heart).rewards, "penalty-heart-value"), -0.375));
+    assert!(approx(value(&score(&config, &hit(12.0, 10.0), &heart).rewards, "penalty-heart-value"), -1.5));
+    assert!(potential(2.0, 1.0) < -5.0, "{}", potential(2.0, 1.0));
+    let r = score(&config, &hit(2.0, 1.0), &heart).rewards;
+    assert_eq!(value(&r, "penalty-heart-value").to_bits(), potential(2.0, 1.0).to_bits(), "the table's price is kept");
+    // Every survived hit: the larger of the two prices.
+    for before in grid() {
+        for after in grid().filter(|&a| a < before) {
+            let got = heart_terms(&score(&config, &hit(before, after), &heart).rewards);
+            assert!(approx(got, potential(before, after).min(-0.75 * (before - after))), "{before} -> {after}: {got}");
+        }
+    }
+    // Scaled with the step's terms.
+    let half = score_scaled(&config, &hit(14.0, 13.0), &heart, 0.5).rewards;
+    assert!(approx(value(&half, "penalty-heart-value"), -0.375));
+    // Outside the step's clamp: the step's value falls by the floor's shortfall exactly.
+    let r = score(&config, &hit(14.0, 13.0), &heart).rewards;
+    let today = score(&floored(0.0), &hit(14.0, 13.0), &heart).rewards;
+    assert!(approx(r.value() - today.value(), -0.75 - potential(14.0, 13.0)), "{} vs {}", r.value(), today.value());
+    // Off the table (no curve for the step): no term, floor or not.
+    let r = score(&config, &hit(14.0, 13.0), &HeartContext { step: None, ..heart }).rewards;
+    assert!(!r.contains("penalty-heart-value"));
+
+    // The steps the potential doesn't price (a container lost with its heart: 14 of 14 to 13 of 13) get no floor.
+    let lost = step(&hearts_of_14(14.0), &Ram::new().with(Var::HeartsAndContainers, 0xCC).with(Var::PartialHearts, 0xFF), "WAIT 8");
+    assert!(lost.health_lost > 0.0);
+    assert_eq!(heart_terms(&score(&config, &lost, &heart).rewards), 0.0, "no floor without the potential's term");
+
+    let mut negative = config.clone();
+    negative.reward.heart_value.min_per_heart = -0.75;
+    assert!(negative.validated("floor", None).is_err(), "a negative floor is refused");
+    let mut alone = heart_config(false, 0.0, 0.0);
+    alone.reward.heart_value.min_per_heart = 0.75;
+    assert!(alone.validated("floor", None).is_err(), "a floor without a potential is refused");
+}
+
+/// The floor leaves the killing blow (`cap`, or the whole term without one) and `penalty-heart-value-quit` exactly as
+/// they are, and a heal's pay too; uncapped, with a floor of 10 a heart, past the whole blow (−56 from 14 hearts
+/// against −140), so a floor that reached the killing blow would show.
+#[test]
+fn heart_value_floor_leaves_the_killing_blow_the_quit_and_heals_alone() {
+    use env::rewards::PENALTY_HEART_VALUE_QUIT;
+    let data = common::game_data();
+    let (on, off) = (floored(0.75), floored(0.0));
+    let mut uncapped = (floored(10.0), off.clone());
+    uncapped.0.reward.heart_value.cap = 0.0;
+    uncapped.1.reward.heart_value.cap = 0.0;
+    let values = data.heart_values_for(&on, "d3first").unwrap();
+    let (heart, _) = trap_room(values);
+    let bits = |r: &StepRewards| r.terms().map(|(name, v)| (name, v.to_bits())).collect::<Vec<_>>();
+    let west = MapLocation::new(1, 0x43, false);
+    for h in grid() {
+        let ram = hearts_of_14(h);
+        let dead = hearts_of_14(0.0).with(Var::Mode, zelda::game::MODE_DYING);
+        for (with, without) in [(&on, &off), (&uncapped.0, &uncapped.1)] {
+            let kill = step(&ram, &dead, "WAIT 8");
+            let (a, b) = (score(with, &kill, &heart), score(without, &kill, &heart));
+            assert_eq!(a.ending.as_deref(), Some(DEATH));
+            assert_eq!(bits(&a.rewards), bits(&b.rewards), "the killing blow from {h}");
+            let quit = step(&ram, &ram.room(west), "MOVE W 8");
+            let (a, b) = (score(with, &quit, &heart), score(without, &quit, &heart));
+            assert_eq!(a.ending.as_deref(), Some(EXIT_WRONG));
+            assert!(a.rewards.contains(PENALTY_HEART_VALUE_QUIT), "the quit at {h} is charged");
+            assert_eq!(bits(&a.rewards), bits(&b.rewards), "the quit at {h}");
+        }
+        for up in grid().filter(|&u| u > h) {
+            let heal = step(&ram, &hearts_of_14(up), "WAIT 8");
+            assert_eq!(bits(&score(&on, &heal, &heart).rewards), bits(&score(&off, &heal, &heart).rewards), "{h} -> {up}");
+            assert_eq!(
+                bits(&score(&uncapped.0, &heal, &heart).rewards),
+                bits(&score(&uncapped.1, &heal, &heart).rewards),
+                "{h} -> {up} uncapped"
+            );
+        }
+    }
+}
+
+/// No loop pays: a hit and the heals that undo it, half a heart at a time or at once, in either order, net at most 0
+/// with the floor (its shortfall, never paid back) and 0 without it; several hits then one heal net the hits'
+/// shortfalls.
+#[test]
+fn heart_value_floor_pays_no_heal_loop() {
+    let data = common::game_data();
+    let (on, off) = (floored(0.75), floored(0.0));
+    let values = data.heart_values_for(&on, "d3first").unwrap();
+    let (heart, curve) = trap_room(values);
+    let terms = |config: &SpecialistConfig, path: &[f64]| -> f64 {
+        path.windows(2)
+            .map(|w| heart_terms(&score(config, &step(&hearts_of_14(w[0]), &hearts_of_14(w[1]), "WAIT 8"), &heart).rewards))
+            .sum()
+    };
+    for high in grid() {
+        for low in grid().filter(|&l| l < high) {
+            let shortfall = (-0.75 * (high - low) - 57.0 * (curve.at(low) - curve.at(high))).min(0.0);
+            let mut halves: Vec<f64> = std::iter::successors(Some(low), |h| Some(h + 0.5)).take_while(|&h| h <= high).collect();
+            // Hit, then heal back half a heart at a time.
+            let hit_first: Vec<f64> = std::iter::once(high).chain(halves.iter().copied()).collect();
+            // Heal up half a heart at a time, then one hit back down.
+            halves.push(low);
+            for (name, path) in [("hit, heals", &hit_first[..]), ("heals, hit", &halves[..]), ("hit, heal", &[high, low, high][..])] {
+                let (with, without) = (terms(&on, path), terms(&off, path));
+                assert!(approx(without, 0.0), "{name} {high} <-> {low} nets {without} without the floor");
+                assert!(with <= 1e-9 && approx(with, shortfall), "{name} {high} <-> {low} nets {with}, not {shortfall}");
+            }
+            // Down half a heart a hit, then one heal back: each hit's own shortfall.
+            let descent: Vec<f64> = std::iter::successors(Some(high), |h| Some(h - 0.5)).take_while(|&h| h >= low).chain([high]).collect();
+            let shortfalls: f64 = descent[..descent.len() - 1]
+                .windows(2)
+                .map(|w| (-0.75 * (w[0] - w[1]) - 57.0 * (curve.at(w[1]) - curve.at(w[0]))).min(0.0))
+                .sum();
+            let (with, without) = (terms(&on, &descent), terms(&off, &descent));
+            assert!(approx(without, 0.0) && with <= 1e-9 && approx(with, shortfalls), "hits, heal {high} -> {low}: {with}");
+        }
+    }
 }
 
 /// The shipped table matches the route it names; an edited route is refused by the families that read it, and the
@@ -2367,4 +2834,254 @@ fn a_truncation_named_a_failure_ends_as_one() {
         assert!(approx(penalty, -TERMINAL_FAILURE_PENALTY_VALUE), "{penalty}");
     }
     assert!(wait_scored(&config, None, 1).ending.is_none(), "before the budget nothing ends");
+}
+
+/// 2.0.4.0 (W7): `penalty-lost-beams` follows `GameView::holds_beams` (the NES's own test, asm:SwordShot_Make: every
+/// container full but the last, the last at least half full). `health()` already rounds a last heart at least half
+/// full up to a full one, so the two agree but where the hearts byte reads every container filled (`$23`: the low
+/// nibble past the last, a value the health view clamps to full): that holds no beams to lose.
+#[test]
+fn lost_beams_follow_holds_beams() {
+    let full = Ram::new();
+    let half = full.with(Var::PartialHearts, 0x80);
+    let below = full.with(Var::PartialHearts, 0x7F);
+    assert!(half.view().holds_beams() && !below.view().holds_beams());
+    let r = critique(&mut critic(), &step(&half, &below, "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health", "penalty-lost-beams"], "from half full: lost");
+    let r = critique(&mut critic(), &step(&below, &below.with(Var::PartialHearts, 0), "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health"], "nothing left to lose");
+    let clamped = full.with(Var::HeartsAndContainers, 0x23).with(Var::PartialHearts, 0);
+    assert!(clamped.view().is_health_full() && !clamped.view().holds_beams());
+    let hurt = clamped.with(Var::HeartsAndContainers, 0x21).with(Var::PartialHearts, 0x80);
+    let r = critique(&mut critic(), &step(&clamped, &hurt, "WAIT 8"));
+    assert_eq!(names(&r), ["penalty-lost-health"], "full by the health view, but no beams held");
+}
+
+/// 2.0.4.0 (T2; C93, `~/zelda/verify/tests/P93-wallmasters.py`): the Wallmaster shaping charges only the exact
+/// pixels a hand comes out at (X $20/$D0 or Y $5D/$BD, outside the corner squares) while a hand waits in the wall or
+/// one came out in the step, whatever the shared timer reads (the game resets it on the frame a hand leaves); half a
+/// square off, a corner, or every hand already out before and after cost none.
+#[test]
+fn wallmaster_shaping_by_the_exact_flush() {
+    let mut base = Ram::new();
+    base.enemy(5, enemy::WALLMASTER, 200, 100);
+    let center = base.link(0x60, 0x8D);
+    let obj = objective(&[EAST]);
+    let onto_from =
+        |from: &Ram, to: &Ram| names(&critique_with(&mut critic(), &step(from, to, "MOVE W 16"), &obj, None, 0));
+    let onto = |to: &Ram| onto_from(&center, to);
+    for (x, y) in [(0x20, 0x8D), (0xD0, 0x6D), (0x60, 0x5D), (0x30, 0xBD), (0xC0, 0x5D)] {
+        assert_eq!(onto(&base.link(x, y)), ["penalty-moved-onto-wallmaster"], "flush ({x:#x}, {y:#x})");
+    }
+    for (x, y) in [(0x28, 0x8D), (0xC8, 0x8D), (0x60, 0x65), (0x60, 0xB5), (0x20, 0x5D), (0x20, 0x65), (0x28, 0x5D)] {
+        assert!(onto(&base.link(x, y)).is_empty(), "off the line or in a corner ({x:#x}, {y:#x})");
+    }
+    let mut timer = base.link(0x20, 0x8D);
+    timer.0[0x29] = 0x30;
+    assert_eq!(onto(&timer), ["penalty-moved-onto-wallmaster"], "a hand waits: the timer only delays it");
+    let mut out = base.link(0x20, 0x8D);
+    out.0[tables::OBJ_STATUS.0 + 5] = 1;
+    out.0[0x29] = 0x60;
+    assert_eq!(onto(&out), ["penalty-moved-onto-wallmaster"], "the hand came out in the step");
+    let mut before = center.clone();
+    before.0[tables::OBJ_STATUS.0 + 5] = 1;
+    assert!(onto_from(&before, &out).is_empty(), "the only hand was out already");
+}
+
+/// The flush lure (the Fight's targets while every hand waits in the wall are flush tiles): each end of a step is
+/// exempt by its own objective, so neither lure -> off nor off -> lure pays or costs (stepping off once paid and
+/// stepping back cost nothing, the start judged by the end tile's exemption).
+#[test]
+fn wallmaster_lure_round_trip_nets_nothing() {
+    let mut base = Ram::new();
+    base.enemy(5, enemy::WALLMASTER, 200, 100);
+    let (lure, off) = (base.link(0x20, 0x8D), base.link(0x60, 0x8D));
+    let fight = Objective {
+        kind: ObjectiveKind::Fight,
+        targets: [Target::Tile(lure.view().link.tile())].into_iter().collect(),
+        ..objective(&[EAST])
+    };
+    let wallmaster = |change: &Change, prev_objective: &Objective, objective: &Objective| {
+        let c = Critique {
+            change,
+            map: &MAP,
+            prev_objective,
+            objective,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let mut rewards = StepRewards::default();
+        critic().critique(&c, &mut rewards);
+        rewards.iter().filter(|o| o.name.contains("wallmaster")).map(|o| o.value).sum::<f64>()
+    };
+    let (off_lure, onto_lure) = (step(&lure, &off, "MOVE E 16"), step(&off, &lure, "MOVE W 16"));
+    let out = wallmaster(&off_lure, &fight, &fight);
+    let back = wallmaster(&onto_lure, &fight, &fight);
+    assert_eq!((out, back), (0.0, 0.0), "lure -> off, off -> lure");
+    // Each end by its own objective: the start's exemption is the start objective's, the end's the end's.
+    let plain = objective(&[EAST]);
+    assert_eq!(wallmaster(&off_lure, &fight, &plain), 0.0, "off the tile the start objective named");
+    assert!(wallmaster(&off_lure, &plain, &fight) > 0.0, "off a tile the start objective did not name pays");
+    assert_eq!(wallmaster(&onto_lure, &plain, &fight), 0.0, "onto the tile the end objective names");
+    assert!(wallmaster(&onto_lure, &fight, &plain) < 0.0, "onto a tile the end objective does not name costs");
+}
+
+/// 2.0.4.0 (W6): with `keep_fairy`, at a damage-free streak of 15 a kill that throws the fairy away (a type that never
+/// drops, or two kills in the step) pays no hit (and is no miss); a kill that can drop it pays as before; taking a
+/// fairy pays `reward-gained-fairy` once, as a heal (REWARD_SMALL at full health).
+#[test]
+fn keep_fairy_withholds_the_kills_that_throw_it_away() {
+    let mut room = Ram::new();
+    room.enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::STALFOS, 140, 100).enemy(6, enemy::STALFOS, 60, 100);
+    let at15 = room.with(Var::KillStreak, 15);
+    let keep = || {
+        let mut c = critic();
+        c.keep_fairy = true;
+        c
+    };
+    let paid = |c: &mut GameplayCritic, from: &Ram, kills: &[(u8, i32)]| {
+        names(&critique(c, &hits(step(from, from, "SWORD N"), kills))).contains(&"reward-hit")
+    };
+    assert!(!paid(&mut keep(), &at15, &[(3, 1)]), "a Keese as the 16th");
+    assert!(names(&critique(&mut keep(), &hits(step(&at15, &at15, "SWORD N"), &[(3, 1)]))).is_empty(), "no miss");
+    assert!(!paid(&mut keep(), &at15, &[(4, 1), (6, 1)]), "a double kill");
+    assert!(paid(&mut keep(), &at15, &[(4, 1)]), "a Stalfos can drop the fairy");
+    assert!(paid(&mut keep(), &at15, &[(3, 0)]), "a hit that doesn't kill");
+    assert!(paid(&mut keep(), &room.with(Var::KillStreak, 14), &[(3, 1)]), "not the 16th");
+    assert!(paid(&mut critic(), &at15, &[(3, 1)]), "switch off");
+    let mut pickup = step(&room, &room, "MOVE N 8");
+    pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
+    assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), REWARD_SMALL));
+    assert!(!names(&critique(&mut critic(), &pickup)).contains(&"reward-gained-fairy"), "switch off");
+    let hurt = room.with(Var::HeartsAndContainers, 0x20);
+    let mut pickup = step(&hurt, &hurt, "MOVE N 8");
+    pickup.observed.items_gained = vec![zelda::enums::item::FAIRY];
+    let heal = REWARD_SMALL + REWARD_MEDIUM * (2.0 / 3.0);
+    assert!(approx(value(&critique(&mut keep(), &pickup), "reward-gained-fairy"), heal));
+    pickup.items_gained = pickup.observed.items_gained.clone();
+    pickup.observed.items_gained.clear();
+    let r = critique(&mut keep(), &pickup);
+    assert!(!names(&r).contains(&"reward-gained-fairy"), "a predicted pickup pays nothing");
+}
+
+/// 2.0.4.0 (W3, the cellar stall): with `cellar_keese`, a Keese hit in a cellar whose objective is the way out pays
+/// nothing; while the item is the objective (TREASURE), outside a cellar, or with the switch off it pays as before.
+#[test]
+fn cellar_keese_pay_nothing_once_the_exit_is_the_objective() {
+    let mut cellar = Ram::new();
+    cellar.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::STALFOS, 140, 100);
+    let mut c = critic();
+    c.cellar_keese = true;
+    let exit = objective(&[EAST]);
+    let treasure = Objective { kind: ObjectiveKind::Treasure, ..objective(&[EAST]) };
+    let pay = |from: &Ram, obj: &Objective, slot: u8, critic: &mut GameplayCritic| {
+        let r = critique_with(critic, &hits(step(from, from, "SWORD N"), &[(slot, 1)]), obj, None, 0);
+        names(&r).contains(&"reward-hit")
+    };
+    assert!(!pay(&cellar, &exit, 3, &mut c), "a Keese with the exit the objective");
+    assert!(pay(&cellar, &treasure, 3, &mut c), "the item still to take");
+    assert!(pay(&cellar, &exit, 4, &mut c), "not a Keese");
+    assert!(pay(&cellar.with(Var::Mode, 5), &exit, 3, &mut c), "not a cellar");
+    assert!(pay(&cellar, &exit, 3, &mut critic()), "switch off");
+    // The aimless score's calm test: the Keese make the cellar threatened only without the switch.
+    let state = cellar.view();
+    let mut empty = Ram::new();
+    empty.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100);
+    let keese_only = empty.view();
+    let goal = Objective { pbrs_targets: [Target::Tile((4, 10))].into_iter().collect(), ..objective(&[EAST]) };
+    assert!(!zelda::aimless::AimlessState::of(&keese_only, &goal, false).quiet);
+    assert!(zelda::aimless::AimlessState::of_cellar(&keese_only, &goal, false, true).quiet);
+    assert!(!zelda::aimless::AimlessState::of_cellar(&state, &goal, false, true).quiet, "a Stalfos still threatens");
+    let item = Objective { kind: ObjectiveKind::Treasure, ..goal.clone() };
+    assert!(!zelda::aimless::AimlessState::of_cellar(&keese_only, &item, false, true).quiet, "item still to take");
+}
+
+/// 2.0.4.0 (W6, the review): `keep_fairy` reaches the bomb's and the beam's terms and the kill window. A bomb whose
+/// look-ahead kills two at streak 15 pays no `reward-bomb-hit` (its cost stands); one kill of a Stalfos pays. While the
+/// 16th kill (a Stalfos) is in its sparkle at streak 16, any kill is withheld; with a never-dropping 16th dying, or
+/// none dying, kills pay. A Keese room alone at 15 pays its kill (nothing better to make the 16th). A Keese lined up
+/// at 15 beside a Stalfos is neither charged `penalty-beam-unfired` nor paid `reward-beam-timed`; in a cellar whose
+/// exit is the objective likewise with `cellar_keese`.
+#[test]
+fn keep_fairy_reaches_bombs_beams_and_the_sparkle() {
+    let keep = || {
+        let mut c = critic();
+        c.keep_fairy = true;
+        c
+    };
+    // Bombs.
+    let mut room = Ram::new().with(Var::Bombs, 3).with(Var::KillStreak, 15);
+    room.enemy(3, enemy::STALFOS, 120, 121).enemy(4, enemy::STALFOS, 130, 121);
+    let placed = room.with(Var::BombOrFlameAnimation2, 19);
+    let r = critique(&mut keep(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert_eq!(names(&r), ["penalty-bomb-used"], "a double kill at 15");
+    let r = critique(&mut keep(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1)]));
+    assert!(r.contains("reward-bomb-hit"), "one Stalfos can drop the fairy");
+    let r = critique(&mut critic(), &predicted(step(&room, &placed, "BOMB N"), &[(3, 1), (4, 1)]));
+    assert!(r.contains("reward-bomb-hit"), "switch off");
+    // The sparkle: slot 4's metastate $10 (dying) at streak 16.
+    let paid = |from: &Ram| {
+        let r = critique(&mut keep(), &hits(step(from, from, "SWORD N"), &[(3, 1)]));
+        names(&r).contains(&"reward-hit")
+    };
+    let mut sparkle = Ram::new().with(Var::KillStreak, 16);
+    sparkle.enemy(3, enemy::STALFOS, 100, 100).enemy(4, enemy::STALFOS, 140, 100);
+    sparkle.0[0x405 + 4] = 0x10;
+    assert!(sparkle.view().enemy_by_index(4).is_some_and(|e| e.is_dying()));
+    assert!(!paid(&sparkle), "a 17th kill before the 16th's drop is decided");
+    let mut keese_dying = sparkle.clone();
+    keese_dying.0[tables::OBJ_ID.0 + 4] = enemy::BLUE_KEESE;
+    assert!(paid(&keese_dying), "the 16th never drops: no fairy to keep");
+    let mut settled = sparkle.clone();
+    settled.0[0x405 + 4] = 0;
+    assert!(paid(&settled), "no drop pending");
+    // A Keese room alone at 15.
+    let mut keese = Ram::new().with(Var::KillStreak, 15);
+    keese.enemy(3, enemy::BLUE_KEESE, 100, 100).enemy(4, enemy::BLUE_KEESE, 140, 100);
+    assert!(paid(&keese), "nothing better to make the 16th");
+    // Beams lined up on a spared Keese.
+    let mut north = Ram::new().with(Var::KillStreak, 15);
+    north.enemy(3, enemy::BLUE_KEESE, 120, 96).enemy(4, enemy::STALFOS, 40, 180);
+    assert_eq!(zelda::beams::lined_up(&north.view()), [zelda::Direction::N]);
+    let walk = step(&north, &north.link(124, 141), "MOVE E 4");
+    assert!(!critique(&mut keep(), &walk).contains("penalty-beam-unfired"), "spared at 15");
+    assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
+    let shot = step(&north, &north.with(Var::BeamAnimation, 16), "BEAMS N");
+    assert!(!critique(&mut keep(), &shot).contains("reward-beam-timed"));
+    let cellar = north.with(Var::KillStreak, 0).with(Var::Mode, 9);
+    let mut c = critic();
+    c.cellar_keese = true;
+    let walk = step(&cellar, &cellar.link(124, 141), "MOVE E 4");
+    assert!(!critique(&mut c, &walk).contains("penalty-beam-unfired"), "a cellar Keese once the exit is the goal");
+    assert!(critique(&mut critic(), &walk).contains("penalty-beam-unfired"), "switch off");
+}
+
+/// 2.0.4.0 (W3, the review): `cellar_keese` reads the objective the step began with: the step that takes the item
+/// (TREASURE before, the exit after) still pays its Keese hit; the next one (the exit before) does not.
+#[test]
+fn cellar_keese_read_the_objective_the_step_began_with() {
+    let mut cellar = Ram::new();
+    cellar.set(Var::Mode, 9).enemy(3, enemy::BLUE_KEESE, 100, 100);
+    let exit = objective(&[EAST]);
+    let treasure = Objective { kind: ObjectiveKind::Treasure, ..objective(&[EAST]) };
+    let change = hits(step(&cellar, &cellar, "SWORD N"), &[(3, 1)]);
+    let pay = |prev_objective: &Objective| {
+        let mut critic = critic();
+        critic.cellar_keese = true;
+        let c = Critique {
+            change: &change,
+            map: &MAP,
+            prev_objective,
+            objective: &exit,
+            prev_wavefront: None,
+            wavefront: None,
+            quiet_steps: 0,
+        };
+        let mut rewards = StepRewards::default();
+        critic.critique(&c, &mut rewards);
+        names(&rewards).contains(&"reward-hit")
+    };
+    assert!(pay(&treasure), "the item taken in this step");
+    assert!(!pay(&exit), "the exit already the objective");
 }

@@ -1,0 +1,10 @@
+# TrapPrice (Dec 11; the owner's go-ahead on the blade traps): wizzrobe@d3first's task with a floor on a survived hit's
+# heart price, the arm twin of gen4-wizzrobe/c1. The refit table (`heart_value.d3first.json`, potential 57) charges
+# 0.04-0.11 for a heart lost from the top three hearts of 9:0x30 E and 0-0.07 at 9:0x04 C, against 2.0.3.0's
+# 0.41-1.52 and 0.18-0.60 at potential 20; gen4-wizzrobe/s1 took 0.95 blade-trap hits a visit in 9:0x30 (2.0.3.0:
+# 0.18) and 0.98 in 9:0x04 (0.13), most at high hearts. `min_per_heart: 0.75` makes a survived hit cost at least 0.75
+# a heart in the potential term (`env::rewards::add_heart_value`): one heart lost from above 9 hearts then costs on
+# average 0.84 in 9:0x30 (2.0.3.0: 0.92) and 0.75 in 9:0x04 (0.64). The killing blow's `cap: 1` and
+# `penalty-heart-value-quit` are unchanged; the heals back pay the potential alone, so no hit-and-heal loop pays.
+extends: ../../d3first/wizzrobe.yaml
+reward: {heart_value: {min_per_heart: 0.75}}

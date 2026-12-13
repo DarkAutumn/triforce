@@ -25,6 +25,7 @@ use crate::specialist_env::{decisions_json, linger_json};
 use crate::start_states::{StateName, StateStore, harvest_filename, state_entry, state_visit};
 use rand_chacha::ChaCha8Rng;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +33,7 @@ use zelda::beams::BeamStats;
 use zelda::clump::ClumpStats;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
+use zelda::hands::HandStats;
 use zelda::decisions::{DecisionNote, DecisionStats};
 use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
 use zelda::game::GameView;
@@ -441,6 +443,9 @@ pub struct RoomRecord {
     pub boss_eats: u32,
     /// Grid-point skips completed and aborted during the visit (`zelda::clips`; JSON `clip_<field>`).
     pub clips: ClipStats,
+    /// Wallmaster hands by wall and side, and Link's fires against them (`zelda::hands`, 2.0.4.0; JSON
+    /// `hand_<field>`).
+    pub hands: HandStats,
     /// The decisions taken in the visit (`zelda::decisions`; JSON `decisions`, `specialist_env::decisions_json`).
     pub decisions: DecisionStats,
     /// Actions that lost health during the visit (as an evaluation's `hits`), and hits on enemies
@@ -524,6 +529,7 @@ impl RoomRecord {
             boss_stuns: 0,
             boss_eats: 0,
             clips: ClipStats::default(),
+            hands: HandStats::entering(state),
             decisions: DecisionStats::default(),
             hits: 0,
             hits_dealt: 0,
@@ -596,6 +602,9 @@ impl RoomRecord {
         }
         for (name, value) in self.clips.fields() {
             o.insert(format!("clip_{name}"), json!(value));
+        }
+        for (name, value) in self.hands.fields() {
+            o.insert(format!("hand_{name}"), json!(value));
         }
         for (name, value) in self.goals.fields() {
             o.insert(format!("goal_{name}"), json!(value));
@@ -1145,6 +1154,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             None => self.cheats.begin(&mut self.session, &gc),
         };
         gc.set_clips(self.clips_in(state.full_location()));
+        gc.set_keep_fairy(self.keep_fairy_in(state.full_location()));
         self.clips_allowed = self.route.clips;
         self.pending_clips = None;
         self.clips_flipped = false;
@@ -1231,11 +1241,14 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let prev_objective = self.objective.take().expect("run started");
         let route_step = self.objectives.as_ref().and_then(GameCompletion::step);
         let entered = state.full_location() != change.previous.full_location();
-        // A new room: the path search follows its family's `clips:` switch from the objective on.
-        let clips = entered.then(|| self.clips_in(state.full_location()));
+        // A new room: the path search follows its family's `clips:` switch from the objective on, the fight's targets
+        // its `reward.keep_fairy`.
+        let here = state.full_location();
+        let switches = entered.then(|| (self.clips_in(here), self.keep_fairy_in(here)));
         let gc = self.objectives.as_mut().expect("run started");
-        if let Some(clips) = clips {
+        if let Some((clips, keep_fairy)) = switches {
             gc.set_clips(clips);
+            gc.set_keep_fairy(keep_fairy);
         }
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let mut flip = self.pending_clips.take().filter(|&on| on != self.clips_allowed);
@@ -1303,6 +1316,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         record.clump.update(&change);
         record.wall_bomb.update(&change, wall, record.frames);
         record.clips.update(&change);
+        record.hands.update(&change);
         record.hits += u32::from(change.health_lost > 0.0);
         record.hits_dealt += change.observed.hits() as u32;
         record.bubble_touches += u32::from(change.bubble_touched());
@@ -1451,7 +1465,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let wall_next = self.objective.as_ref().is_some_and(|o| self.wall_is_next(o, &state));
         let config = &self.current.as_ref().expect("acting specialist").config;
         let (items, reserve) = config.items.for_room(&map, self.objectives.as_ref(), &self.cheats, &state, wall_next);
-        let mut rules = items.mask_rules(&map, &state, reserve, rupees);
+        // 2.0.4.0's clock rule: every lying clock fenced while taking one could strand the fight.
+        let fence = self.objective.as_ref().is_some_and(|o| objective::walk_fence(&state, o));
+        let fenced = objective::fenced_clocks(&state, fence);
+        let mut rules = items.mask_rules(&map, &state, reserve, rupees, &fenced);
         let mut kinds: Vec<ActionKind> = rules.iter().map(|&(kind, _)| kind).collect();
         // Round 29: a route step may put the sword away (`sword: false`, 9:0x06's old man); 2.0.2.0 the arrows
         // (`arrows: false`, 8:0x4c).
@@ -1478,6 +1495,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         // unaided docks of the route's `macros:` (`zelda::Session::set_warp`).
         let warp = self.objectives.as_ref().and_then(|gc| gc.warp(self.session.state()));
         self.session.set_warp(warp);
+        // GanonScout (Dec 8): the opening walk-stab of the route's `macros:`, and the acting specialist's
+        // `obs.ganon_masked` for the executor's `enemy-near`.
+        self.session.set_ganon_opening(self.objectives.as_ref().is_some_and(|gc| gc.ganon_opening()));
+        self.session.set_ganon_masked(self.current.as_ref().is_some_and(|c| c.config.obs.ganon_masked));
         // Round 27: ARROW's facings by the route (N under a Gohma) and the doorways MOVE keeps out of.
         let arrows = self.objectives.as_ref().and_then(|gc| gc.arrow_facings(self.session.state()));
         self.session.set_arrow_facings(arrows);
@@ -1488,6 +1509,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             zelda::objectives::doorways_kept_out(self.session.game_map(), self.session.state(), objective)
         });
         self.session.set_vetoed_doorways(doorways);
+        self.session.set_walk_fence(fence);
         crate::config::route_mask_rules(
             &mut rules,
             targets.is_some(),
@@ -1516,15 +1538,24 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.builder.rupee_reserve = rupees;
     }
 
-    /// The `clips:` switch of the family `location` is tagged with in the route's game.yaml rooms (false for an
-    /// untagged room or a family that doesn't load: the acting specialist's errors are reported where it is chosen).
-    fn clips_in(&self, location: MapLocation) -> bool {
+    /// The config of the family `location` is tagged with in the route's game.yaml rooms (None for an untagged room or
+    /// a family that doesn't load: the acting specialist's errors are reported where it is chosen).
+    fn room_config(&self, location: MapLocation) -> Option<Arc<SpecialistConfig>> {
         self.session
             .game_map()
             .get(location)
             .and_then(|room| room.specialist.clone())
             .and_then(|name| self.config_for(&name).ok())
-            .is_some_and(|config| config.clips.enabled)
+    }
+
+    /// The `clips:` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn clips_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.clips.enabled)
+    }
+
+    /// The `reward.keep_fairy` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn keep_fairy_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.reward.keep_fairy)
     }
 
     /// The aimless score's view of `state` (`zelda::aimless`): the acting family's shaping says which dropped items
@@ -1746,7 +1777,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                 self.builder = ObservationBuilder::new(config.obs.objective, config.obs.target)
                     .with_hidden_positions(config.obs.hidden_positions)
                     .with_threat(config.obs.threat)
-                    .with_chase(config.obs.chase);
+                    .with_chase(config.obs.chase)
+                    .with_ganon_masked(config.obs.ganon_masked);
                 self.track = match self.rewards {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,
@@ -1761,13 +1793,9 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             self.aimless.reset(&at, || linger_wavefront(&state, &objective, None));
             self.aimless_at = Some(at);
             if fresh {
-                let wavefront = self.target_wavefront(&objective);
-                obs = self.builder.reset(
-                    &state,
-                    &objective,
-                    wavefront.as_ref(),
-                    self.session.mask(),
-                );
+                let seen = self.seen_objective(&objective);
+                let wavefront = self.target_wavefront(&seen);
+                obs = self.builder.reset(&state, &seen, wavefront.as_ref(), self.session.mask());
             } else {
                 obs = self.build_obs(&objective);
             }
@@ -1867,22 +1895,25 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     }
 
     fn build_obs(&mut self, objective: &Objective) -> Observation {
-        let wavefront = self.target_wavefront(objective);
+        let seen = self.seen_objective(objective);
+        let wavefront = self.target_wavefront(&seen);
         match &self.change {
-            Some(change) => self.builder.build(
-                change,
-                self.session.state(),
-                objective,
-                wavefront.as_ref(),
-                self.session.mask(),
-            ),
+            Some(change) => {
+                self.builder.build(change, self.session.state(), &seen, wavefront.as_ref(), self.session.mask())
+            }
             // Same specialist, no step yet: only reachable at reset, where the switch branch runs instead.
             None => {
                 let state = self.session.state().clone();
-                self.builder
-                    .reset(&state, objective, wavefront.as_ref(), self.session.mask())
+                self.builder.reset(&state, &seen, wavefront.as_ref(), self.session.mask())
             }
         }
+    }
+
+    /// The objective the acting specialist's observation is given (`objective::observed_objective`: Ganon's targets
+    /// where the watch has him while he is hidden, under its `obs.ganon_masked`).
+    fn seen_objective<'a>(&self, objective: &'a Objective) -> Cow<'a, Objective> {
+        let masked = self.current.as_ref().is_some_and(|c| c.config.obs.ganon_masked);
+        objective::observed_objective(objective, self.session.state(), masked)
     }
 
     /// The wavefront the acting specialist's `target` observation reads (as its env attaches it, dropped items
