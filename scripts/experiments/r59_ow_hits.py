@@ -70,6 +70,14 @@ CURRENT = {}                # the env being played and the look-ahead's env (rul
 STATS = []                  # one dict a run: hit, lost, frames
 BASE_RULE_ENV = r32p_rules.rule_env
 ARRIVALS = None             # --arrivals DIR: a harvest's folder (main)
+LINK_INVINCIBLE = 0x4F0    # ObjInvincibilityTimer, Link's slot: 24 on a hit, running down for about 48 frames
+
+
+def hurt(before: bytes, after: bytes) -> bool:
+    """A hit in one decision: health fell, or Link's invincibility timer rose (Data205, 2.0.5.0: a hit and a heart
+    picked up in the same decision leave health level, and 4 of 129 kept safe-38 runs from the seed state were that;
+    the game sets the timer on a hit, and it outlasts a decision)."""
+    return hearts_of(after) < hearts_of(before) or after[LINK_INVINCIBLE] > before[LINK_INVINCIBLE]
 
 
 class Played:
@@ -102,12 +110,14 @@ class Played:
 
     def step(self, action):
         """The env's step, booking the run's hits (decisions that lost health), hearts lost, frames and ending."""
+        before = bytes(self._env.state.ram)
         out = self._env.step(action)
         stats, info = self._stats, out[4]
-        now = hearts_of(bytes(self._env.state.ram))
-        if now < stats['hearts']:
+        ram = bytes(self._env.state.ram)
+        now = hearts_of(ram)
+        if hurt(before, ram):
             stats['hits'] += 1
-            stats['lost'] += stats['hearts'] - now
+            stats['lost'] += max(stats['hearts'] - now, 0.0)
         stats['hearts'] = now
         stats['frames'] += info.get('frames', 0) + info.get('menu_frames', 0)
         if out[2] or out[3]:
@@ -222,10 +232,10 @@ def dodge(ok_root, allowed, depth=3, steps=None, then=None):
 
     def played(step):
         """One step in the look-ahead env: (obs, ram, None to go on, else True/False: unhurt to an end or hurt)."""
-        hearts = hearts_of(bytes(look.state.ram))
+        before = bytes(look.state.ram)
         obs, _r, terminated, truncated, info = look.step(step)
         ram = bytes(look.state.ram)
-        if hearts_of(ram) < hearts:
+        if hurt(before, ram):
             return obs, ram, False
         if terminated or truncated:
             return obs, ram, info.get('outcome') == 'success'
@@ -271,10 +281,10 @@ def unhurt(policy, decisions, until_done=False):
         step = policy(ram, ok)
         if not ok(step):
             step = 'WAIT 4'
-        hearts = hearts_of(ram)
+        before = ram
         obs, _r, terminated, truncated, info = look.step(step)
         ram = bytes(look.state.ram)
-        if hearts_of(ram) < hearts:
+        if hurt(before, ram):
             return False
         if terminated or truncated:
             return info.get('outcome') == 'success'

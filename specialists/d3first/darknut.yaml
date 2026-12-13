@@ -101,6 +101,8 @@ curriculum:
 # `261125-gen4` (`triforce-lead data install demos`).
 # 2.0.2.0 (Stage59, Nov 29): the eight files recorded again on action schema 4 (schema 3's are refused) and
 # observation schema 11 from the re-walked states, the same builders, cases, visits, seeds and groups (`r46-*`).
+# 2.0.5.0 (Data205, Dec 13): recorded again on action schema 5 (no BOOMERANG offered, SPLIT where it works), the same
+# commands, cases, visits and seeds (demos snapshot 261213-gen8): 149, 150, 146, 144, 149, 148, 480 and 319 kept.
 demos:
   files: [r46-d3-69-in.npz, r46-d3-69-out.npz, r46-darknut-5b-low.npz, r46-darknut-5b-full.npz, r46-darknut-59-b4.npz,
     r46-darknut-59-b8.npz, r46-darknut-garden-b0.npz, r46-darknut-garden-b8.npz]
