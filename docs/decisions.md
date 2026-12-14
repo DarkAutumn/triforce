@@ -4710,7 +4710,7 @@ holds the research, the design and the proof.
   fix tool (`python -m triforce.boomerang_fix`: the boomerang out, B by the owner's preference; `check` proves a
   snapshot holds none) exists but is not used for this data.
 - **The tracks and demonstrations** (NoPickup, Dec 14), pinned as `261214-gen14` (`triforce/data_pins.yaml`), with
-  demos snapshot `261214-gen9`.
+  demos snapshot `261214-gen10`.
   - **Kept:** gen13's 1245 tracks from before 1x44.
   - **Explored again from the new walk:** every d3first seed, variant and layout track from 1x44 on (177). The 40
     doors whose first track lost much more than gen13's (mostly where gen13 had thrown the boomerang) were searched
@@ -4727,5 +4727,11 @@ holds the research, the design and the proof.
     throws the boomerang; gen13 threw it in 142.
   - **The Olive Garden pair** (b0, b8) was recorded again. The fighter now counts a hit hidden by a heart picked up in
     the same decision (`r40_darknut_fighter.Tally`, as r59's `hurt` does), since the first b8 kept one such visit.
+  - **The hit rule with the clock** (the owner, Dec 14: "go fix that hit counter. Otherwise we won't learn how to use
+    the clock"): with the clock taken the game raises Link's invincibility timer every frame (SecondFactor), so in
+    both tools a rise of the timer counts as a hit only with no clock running, and a fall of health always does. All
+    eight darknut files and every r59 file and track were made again under it (`261214-gen10`). 3x59's two files keep
+    their clock lines now; the r59 tracks came out byte-identical, so `261214-gen14` stands. `scripts/demo_hits.py`
+    checks every file and counts the clock's rows apart.
   - **The reset rule's table** was brought onto the walk (M25 again; `r43_seeds.py walk`). The three overworld doors
     it moved had their tracks explored again on it.

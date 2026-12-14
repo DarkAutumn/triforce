@@ -9,6 +9,8 @@ start_states: ['0_17*_[0-9]']                  # no d3first state enters 0:0x18 
 # owner's line by the look-ahead teacher's unhit won runs (`scripts/experiments/r59_ow_data.sh`, rule ox17-owner: from
 # the seed state with the task's draws and from 2.0.4.0's harvested arrivals, 150 runs each), cloned at 0.05 as the
 # darknut task's are; its tracks replace the door's explorer and round 29 `ladder-17` tracks.
+# NoPickup (Dec 14): recorded again on the new walk and harvest (`261214-gen6h`), a hit being a fall of health or a
+# rise of Link's invincibility timer with no clock running; demos snapshot 261214-gen10.
 demos:
   files: [r59-ox17-owner-seed.npz, r59-ox17-owner-arrivals.npz]
   coeff: 0.05

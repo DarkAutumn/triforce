@@ -59,6 +59,8 @@ curriculum:
 # runs (`scripts/experiments/r59_ow_data.sh`: from the seed state with the task's draws and from 2.0.4.0's harvested
 # arrivals, 150 runs each), cloned at 0.05 as the darknut task's are, one group a step; their tracks replace the doors'
 # old route-layout tracks.
+# NoPickup (Dec 14): all four recorded again on the new walk and harvest (`261214-gen6h`), a hit being a fall of health
+# or a rise of Link's invincibility timer with no clock running; demos snapshot 261214-gen10.
 demos:
   files: [r59-dock-55-seed.npz, r59-dock-55-arrivals.npz, r59-dock-3f-seed.npz, r59-dock-3f-arrivals.npz,
     r59-safe-55-seed.npz, r59-safe-55-arrivals.npz, r59-safe-38-seed.npz, r59-safe-38-arrivals.npz]

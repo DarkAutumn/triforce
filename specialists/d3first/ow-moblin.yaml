@@ -56,6 +56,8 @@ curriculum:
 # (`scripts/experiments/r59_ow_data.sh`, rule safe-5d: from the seed state with the task's draws and from 2.0.4.0's
 # harvested arrivals, 150 runs each), cloned at 0.05 as the darknut task's are; its tracks replace the door's old
 # route-layout track.
+# NoPickup (Dec 14): recorded again on the new walk and harvest (`261214-gen6h`), a hit being a fall of health or a
+# rise of Link's invincibility timer with no clock running; demos snapshot 261214-gen10.
 demos:
   files: [r59-safe-5d-seed.npz, r59-safe-5d-arrivals.npz]
   coeff: 0.05
