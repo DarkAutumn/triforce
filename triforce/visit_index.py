@@ -76,7 +76,8 @@ CRITERIA = {
              "room's wavefront (locked doors open with a key, the step's clips) from his tile at 1.5 px a frame, "
              "8 px a tile, plus a 32-frame margin, against the drop's life left (2 frames a timer tick), on any "
              "frame it lies there while he holds fewer than the maximum; a drop left or expired while he still "
-             "does fails; and a step taking its room's bombs (routes.yaml bomb_rules treasure_below, a room's "
+             "does fails, unless he leaves the room with a full bag (the record's bombs out); and a step taking its "
+             "room's bombs (routes.yaml bomb_rules treasure_below, a room's "
              "treasure_below_rooms, a step's if_bombs_below) with fewer bombs in than that leaves them only with a "
              "full bag",
     'heals': "below full health, every heart he could reach (as bombs) and every fairy is taken, unless he leaves "
@@ -353,6 +354,7 @@ class VisitJudge:
         self.clock: Optional[int] = None            # frame the clock was taken
         self.drops: dict = {}
         self.missed_heals: list = []
+        self.missed_bombs: list = []
         self.pending_hits: list = []                # (frame, detail)
         self.excused: deque = deque(maxlen=32)      # frames a Bubble's curse or the whirlwind raised the timer
         self.pending_keys: list = []                # (frame, RAM before)
@@ -492,11 +494,12 @@ class VisitJudge:
                 d.owed = (at, steps, d.timer, held)
 
     def _unmet(self, d: Drop, end: str, bag_short: bool, hurt: bool) -> None:
+        """A drop gone untaken: noted when it was owed and still wanted then; judged at the exit (`finish`)."""
         if d.owed is None:
             return
         if d.item == ITEM_BOMBS:
             if bag_short:
-                self.fail('bombs', 'bomb-drop', d.describe(end), d.frame)
+                self.missed_bombs.append(d.describe(end))
         elif hurt:
             self.missed_heals.append(d.describe(end))
 
@@ -515,9 +518,14 @@ class VisitJudge:
         for d in list(self.drops.values()):
             self._unmet(d, f'left in the room at frame {frame} ({d.timer * 2} frames of life left)',
                         b[BOMBS] < b[BOMB_MAX], g.health < g.max_health)
+        rec, s = self.record, self.route.steps[self.step]
+        # A drop left behind fails only when nothing made up for it: Link leaves with a bag below its maximum (the
+        # owner, Dec 14), or below full health.
+        if self.missed_bombs and rec['bombs_out'] < b[BOMB_MAX]:
+            self.fail('bombs', 'bomb-drop', f"{self.missed_bombs[0]}; he left with {rec['bombs_out']}/"
+                                            f"{b[BOMB_MAX]}", None)
             if self.done:
                 return self.failure
-        rec, s = self.record, self.route.steps[self.step]
         if self.missed_heals and rec['health_out'] < rec['max_health'] - 1e-9:
             self.fail('heals', 'heal-drop', f"{self.missed_heals[0]}; he left at {rec['health_out']}/"
                                             f"{rec['max_health']}", None)

@@ -11,13 +11,14 @@ from triforce import _native, visit_index as V
 FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'visit_index'
 
 
-def played(name: str):
-    """The fixture's visit judged frame by frame as `judge_game` does, every criterion applied (no fail-early)."""
+def played(name: str, **record):
+    """The fixture's visit judged frame by frame as `judge_game` does, every criterion applied (no fail-early);
+    `record`: fields of its record changed."""
     case = json.loads((FIXTURES / f'{name}.json').read_text())
     route = V.Route('d3first', case['route'])
     player = _native.ReplayPlayer((FIXTURES / f'{name}.tfreplay').read_bytes())
     ram = player.ram()
-    judge = V.VisitJudge(route, 0, case['record'], 0, ram, fail_early=False)
+    judge = V.VisitJudge(route, 0, {**case['record'], **record}, 0, ram, fail_early=False)
     b, at = ram.tobytes(), 0
     while at < case['frames'] and player.step(1):
         pb, ram, at = b, player.ram(), at + 1
@@ -25,6 +26,12 @@ def played(name: str):
         judge.frame(at, pb, b, ram)
     judge.finish(at)
     return judge, {f['reason'] for f in judge.failures}
+
+
+def test_a_bomb_drop_left_with_a_full_bag_out_passes():
+    """The same drop left in 2x3e, had Link left the room with a full bag: nothing lost (the owner, Dec 14)."""
+    _, reasons = played('bomb-drop-left', bombs_out=8)
+    assert 'bomb-drop' not in reasons
 
 
 def test_a_hit_hidden_from_health_fails_damage():
