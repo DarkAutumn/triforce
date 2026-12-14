@@ -123,6 +123,25 @@ def test_a_bomb_is_laid_only_for_two_or_more(fighter):
     assert all(hurt >= 2 for hurt in record['bomb_hurt']), record
 
 
+def test_a_hit_hidden_by_a_heart_picked_up_in_the_same_decision_is_counted(fighter):
+    """NoPickup's garden-b8 demonstrations (the new walk's 5_05e, 8 bombs) kept a visit whose row 11893 shows Link's
+    invincibility timer at 19 of 32 and his health one heart up from 6: a Darknut's hit and a heart picked up within one
+    decision, which leaves health level. `Tally.step` counts it as a hit when the timer rises, as
+    `r59_ow_hits.hurt` does (Data205), so `teach` searches on and the visit is never kept as unhit."""
+    from types import SimpleNamespace
+    before, after = bytearray(0x800), bytearray(0x800)
+    after[fighter.OBJ_INVINC] = 19
+    state = SimpleNamespace(ram=before, health=6.0)
+    tally = fighter.Tally(SimpleNamespace(state=state))
+    state.ram, state.health = after, 7.0
+    tally.step(bytes(before), 'MOVE N', SimpleNamespace(state=state), {'frames': 8}, None)
+    assert (tally.hits, tally.lost) == (1, 0.0)
+    state.ram, state.health = bytearray(after), 7.0
+    state.ram[fighter.OBJ_INVINC] = 18
+    tally.step(bytes(after), 'MOVE N', SimpleNamespace(state=state), {'frames': 1}, None)
+    assert tally.hits == 1                                      # the timer running down is the same hit
+
+
 def test_the_chase_cost_is_paid_on_the_turn_rules_line(fighter):
     """`reward.chase_penalty` (Darknut40's switched-off proposal): a walker that keeps stepping behind the nearest
     Darknut on its line pays `penalty-chase`, its value times the step's frames, on exactly the steps that end with
