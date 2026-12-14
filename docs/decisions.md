@@ -4735,3 +4735,34 @@ holds the research, the design and the proof.
     checks every file and counts the clock's rows apart.
   - **The reset rule's table** was brought onto the walk (M25 again; `r43_seeds.py walk`). The three overworld doors
     it moved had their tracks explored again on it.
+
+## 2026-12-14 — Demonstrations mined from real play, beside the scripted ones (the owner)
+
+- **What:** demonstrations come from the best real room visits of earlier versions' whole games where a room has
+  enough, and from the scripted builders where it doesn't; both are built this run and compared before choosing per
+  room. The first source: 2.0.4.0's team's 2,000 games on the new route (the boomerang never picked up). A durable
+  visit index (`triforce.visit_index`, VisitIndex) records only the visits that pass the criteria, with each room's
+  time distribution over all its visits; criteria changed means the index is rebuilt. 2.0.6 mines 2.0.4's and 2.0.5's
+  games the same way.
+- **The criteria** (the owner, Dec 14): no damage taken (a Bubble's touch is not damage: "we determine bubble hits
+  simply by how fast or slow the room is"; a hit hidden by a heal still counts); no door unlocked that the route
+  doesn't open; the route's key taken and the room cleared where the route clears it; every reachable bomb drop taken
+  below 8 bombs (reach by the room's walkable distance against the drop's life); every reachable heart and every fairy
+  taken below full health (a heart may be skipped when a fairy fills him); the route's exit, the route's way, nothing
+  cheated, no boomerang. The clock is allowed but at most about 5% of a group's sample, with one at least where any
+  exist (only 7x0d's is the route's own).
+- **The sampling** (the owner): a room needs N visits; its 10th and 20th percentile cuts are taken over ALL visits'
+  times through the room, hits included. N sampled from the qualifying visits under the top-10% cut if there are
+  enough, else under the top-20% cut, else all of them and the gap filled by scripted or manual demonstrations.
+  Within it: groups by hearts and bombs on entry, caps per game and per seed, ties by fewer waits and reversals.
+- **Scripted against mined:** before choosing, every room with scripted demonstrations is compared; the owner: "I
+  think what I want is to keep scripted ones which are faster than the slowest mined ones. But I want to see the
+  breakdown before deciding."
+- **The fresh-generation rule stands, with this carve-out** (the owner: "The rule still stands, but I'm carving this
+  out due to how curated we are being"; and Dec 14: "we could presumably have generated that play without the
+  network [...] The best runs of a room will look the same if a model or expert player plays them. Something that
+  stalls, skips bombs, misses keys would never look like an expert player, so if we can filter those out we reduce
+  model weirdness and we don't carry forward quirks"): demonstrations mined from an earlier generation's play under
+  these criteria are not imitation of its networks; teachers still train from scratch.
+- **The scripted builders stay** (the owner: "we still need these for when we do 100%, and have brand new rooms, we
+  may just skip doing demonstrations if we beat it out").
