@@ -26,7 +26,7 @@ from .provenance import (checkpoint_description, checkpoint_label, code_version,
                          location_text, models_header, network_description, replay_models)
 from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, check_split,
                        checkpoint_sha1, load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint,
-                       room_keys, room_policy, route_part_key, route_policy, split_policy)
+                       room_keys, room_policy, rooms_cover, route_part_key, route_policy, split_policy)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -681,7 +681,13 @@ class Policies:
                                           f"slot of its own, so the override would never play there: override "
                                           f"{'that key' if len(hidden) == 1 else 'those keys'} too, or the family")
                     rooms.update(team)
-                keys += sorted(rooms)
+                if rooms and rooms_cover(name, route, rooms):
+                    # Every room the family plays on the route is a room slot's (2.0.5.0: Wallmaster's 7x0d and
+                    # 1x45, each a teacher of its own): its own keys never play, so whatever network a base team
+                    # left in them (an old schema's) is neither loaded nor checked.
+                    keys = sorted(rooms)
+                else:
+                    keys += sorted(rooms)
             for key in keys:
                 network = given.get(key)
                 act = DEFAULT_ACT

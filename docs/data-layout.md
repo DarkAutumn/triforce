@@ -164,11 +164,13 @@ hash, source, job, and what the lookup prints):
   record's `frames`: the board's time within a frame), then the lowest seed; from power on when the measurement has a
   whole game from power on (none of those won: no best run), else its whole route from the start state (2.0.1.1's).
 - **The measurement**: each segment of the route's table from its start state to the next checkpoint (the step out
-  of the next triforce; `post-d8` and `d9` to the end) and the whole game from power on (`route-po`), 1000 runs each,
-  `--act model --clips on`.
-- `triforce land replays VERSION --team TEAM --agent A [--runs250 DIR] [--also DIR...]`, from the checkout whose code
-  lands, queues what is missing (the 19 chains; no golden race since the owner dropped it from the process on Dec 13)
-  into
+  of the next triforce; `post-d8` and `d9` to the end), 1000 runs each, and the two official sets, the whole game
+  from power on: `route-po` on seeds 0 to N-1 and `route-po-fresh` on the next N (2.0.4.0's: 0-999 and 1000-1999),
+  all `--act model --clips on`. N is `--runs`: 1000 for a candidate, **2500 for the final accepted model** (the
+  owner, Dec 14: more replays to mine from). The part keeps its name `1000/` whatever N.
+- `triforce land replays VERSION --team TEAM --agent A [--runs N] [--runs250 DIR] [--also DIR...]`, from the
+  checkout whose code lands, queues what is missing (the 20 chains; no golden race since the owner dropped it from
+  the process on Dec 13) into
   `target/land/VERSION/`, keeping each job's unit in its `units.json`: run again (its shell died, a piece failed), it
   waits on the jobs still running and queues only a piece with neither its output nor a live job. Then it queues
   `triforce land file` (the copy and hashes as a job): `1000/`, `best/`, `250/` filed (each file's SHA-1 checked

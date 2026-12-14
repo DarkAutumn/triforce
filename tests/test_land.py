@@ -168,17 +168,31 @@ def test_a_measurement_must_hold_every_runs_replay_and_records(tmp_path):
         land.also_files([tmp_path / 'x' / 'same', tmp_path / 'y' / 'same'])
 
 
-def test_the_measurement_is_every_segment_to_its_next_checkpoint_and_the_whole_game_from_power_on():
+def test_the_measurement_is_every_segment_to_its_next_checkpoint_and_the_two_official_sets_from_power_on():
     chains = dict(land.measurement_chains())
     names = [item.split(':')[0] for item in route_segments(land.ROUTE).segments.split()]
-    assert list(chains) == [*names, land.WHOLE]
+    assert list(chains) == [*names, land.WHOLE, land.FRESH]
     cuts = golden.checkpoints(land.ROUTE)
     stops = {name: int(chain[chain.index('--stop-at') + 1].split(':')[1]) for name, chain in chains.items()
              if '--stop-at' in chain}
     assert stops['game-start'] == cuts[0] and set(stops.values()) == set(cuts)
-    assert len(chains) - len(stops) == 3                                 # the last two legs and the whole game
-    assert chains[land.WHOLE][-1] == '--power-on'
+    assert len(chains) - len(stops) == 4                                 # the last two legs and the two sets
+    assert chains[land.WHOLE][-1] == '--power-on' and '--first-seed' not in chains[land.WHOLE]
+    assert chains[land.FRESH][-3:] == ['--power-on', '--first-seed', '1000']       # 2.0.4.0's: 1000-1999
     assert all(chain[:2] == ['--runs', '1000'] for chain in chains.values())
+
+
+def test_the_final_models_official_sets_are_one_flag_and_the_segments_keep_their_size(driver, capsys):
+    """The owner (Dec 14): the final accepted model's two whole-game sets are 2,500 games each; candidates keep 1,000."""
+    chains = dict(land.measurement_chains(sets=2500))
+    assert chains[land.WHOLE][:2] == chains[land.FRESH][:2] == ['--runs', '2500']
+    assert chains[land.FRESH][-2:] == ['--first-seed', '2500']                      # 2500-4999, after 0-2499
+    assert all(chain[:2] == ['--runs', '1000'] for name, chain in chains.items()
+               if name not in (land.WHOLE, land.FRESH))
+    assert _land('--runs', '2500', '--plan') == 0 and driver.commands == []
+    printed = capsys.readouterr().out
+    for piece in ('9.9.9.7-2.5k-route-po', '9.9.9.7-2.5k-route-po-fresh', '9.9.9.7-1k-d9'):
+        assert f' {piece} ' in printed
 
 
 # ------------------------------------------------------------------------------------------------ git's replays/
@@ -347,7 +361,7 @@ def _land(*extra) -> int:
 def test_the_plan_queues_nothing_and_another_checkout_is_refused(driver, tmp_path, monkeypatch, capsys):
     assert _land('--plan') == 0 and driver.commands == []
     printed = capsys.readouterr().out
-    assert printed.count('\n# ') + printed.startswith('# ') == 19 and '# golden' not in printed
+    assert printed.count('\n# ') + printed.startswith('# ') == 20 and '# golden' not in printed
     assert '# route-po' in printed
     monkeypatch.chdir(tmp_path)
     assert _land('--plan') == 2
@@ -357,23 +371,23 @@ def test_the_plan_queues_nothing_and_another_checkout_is_refused(driver, tmp_pat
 def test_running_it_again_waits_on_the_live_jobs_and_queues_nothing_twice(driver, capsys):
     driver.code = 1                                              # the wait fails (its shell, or a piece)
     assert _land() == 2
-    assert len(driver.commands) == 19 and 'failed' in capsys.readouterr().err
+    assert len(driver.commands) == 20 and 'failed' in capsys.readouterr().err
     units = land.read_units(driver.work)
     assert sorted(units) == sorted(name for name, _ in land.measurement_chains())
     assert _land() == 2                                          # every job still running: none queued again
-    assert len(driver.commands) == 19 and sorted(driver.waited[-1]) == sorted(units.values())
+    assert len(driver.commands) == 20 and sorted(driver.waited[-1]) == sorted(units.values())
     driver.alive.discard(units['d9'])                            # d9 ended without its records
     (driver.work / '1000' / 'd9').mkdir(parents=True)
     (driver.work / '1000' / 'd9' / '00000000-win.tfreplay').write_bytes(b'stale')
     assert _land() == 2
-    assert driver.pieces(19) == ['9.9.9.7-1k-d9'] and not (driver.work / '1000' / 'd9').exists()
+    assert driver.pieces(20) == ['9.9.9.7-1k-d9'] and not (driver.work / '1000' / 'd9').exists()
 
 
 def test_no_golden_race_is_queued_the_chains_are_then_filed_and_the_work_removed(driver):
     driver.outputs = True
     assert _land() == 0
     pieces = driver.pieces()
-    assert not any('golden' in piece for piece in pieces) and len(pieces) == 20 and pieces[-1] == '9.9.9.7-file'
+    assert not any('golden' in piece for piece in pieces) and len(pieces) == 21 and pieces[-1] == '9.9.9.7-file'
     assert not any({'golden', '--golden'} & set(command) for command in driver.commands)
     filing = driver.commands[-1]
     assert filing[filing.index('--repo') + 1] == str(paths.checkout() / 'replays')

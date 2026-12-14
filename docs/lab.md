@@ -1198,6 +1198,20 @@ its numbers are the defaults and the scale below. A teacher is named per family 
    NAME/RUN`. With `--sources rooms --harvest DIR`, DIR an every-room harvest of the student's own chains, it is
    round 38's correction: the rooms the student brings itself to, at the hearts it brings.
 
+**2.0.5.0's additions** (Stage2Prep205; the runbook `~/zelda/research/s2prep-205/README.md`):
+
+- `--teacher-team TEAM` (step 1) names every key no `--teacher`/`--teacher-group` names by the run of TEAM's slot of
+  that key: `--teacher-team gen5-teachers` records exactly what the teachers' team plays, Wallmaster's two room keys
+  (`wallmaster@d3first[7x0d]`, `[1x45]`) by their own slots, never a bare `wallmaster@d3first`.
+- **The split swing** (action schema 5): the recordings keep it (the mask's SPLIT form and the teacher's joint
+  log-probs on it, every task offering it from `_generation.yaml`); a teacher or `--student` never trained with it
+  offered is refused at the plan (`registry.split_problem`). The cache records each source's `split_swing`, and the
+  student is stamped `split_swing` when a source it trains on offered it (or its `--init` network was), so the
+  families with the switch on play it (`registry.check_split`).
+- A family whose every room on the route is a room slot (Wallmaster) has its own keys neither loaded nor checked
+  by the runner (`registry.rooms_cover`): the student's team `2.0.2.0+@GROUP=RUN...` leaves 2.0.2.0's old
+  `wallmaster@d3first` in place, which no step plays.
+
 Then PPO with a fading teacher (`lab.train --load NAME/RUN --teacher-coeff C --teacher-hold N --teacher-fade N
 --teacher KEY=CKPT ... --aux hit=hit:C --try-others K:P`, above).
 

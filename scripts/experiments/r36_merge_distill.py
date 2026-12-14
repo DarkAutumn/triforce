@@ -12,7 +12,8 @@ student trained offline, on the GPU, to the teachers' distributions, its hit hea
 shard, env and whether it is held out.  Several data dirs (``--data A B``: the teacher-acting data and correction
 rounds) concatenate. A field is kept when every shard has it (data recorded without ``--try-others`` has no tried
 candidates, data before round 40 no hit labels at all: the cache then has none). ``cache.json`` lists every source
-with the observation switches it was recorded with (``obs`` of its ``meta.json``; none before round 40: off).
+with the observation switches it was recorded with (``obs`` of its ``meta.json``; none before round 40: off) and
+whether its task offered the split swing (``split_swing``: ``recorded_split``).
 
 ``train``: KL(teacher ‖ student) over the 352 joint actions plus ``--value-coeff`` · ½(V − V_teacher)² plus the
 auxiliary losses ``--aux OUTPUT=TARGET:COEFF`` (``lab.auxiliary.aux_loss``, the lab trainer's own: ``hit=hit:C`` is
@@ -31,8 +32,10 @@ key on the held-out rows (``distill.json`` in the run): KL, top-1 agreement of t
 it has a choice (kind; direction and duration given the teacher's kind), the value's squared error and, per
 auxiliary output, its loss and (``hit`` targets) precision = recall on the actions taken and on every judged
 candidate (``auxiliary.matched_precision``).  The checkpoint is a normal run (``registry.save_checkpoint``), playable
-by the bench and loadable by ``lab.train --load``. In a checkout that plays the store (a store team in use, or no
-models folder: ``$TRIFORCE_MODELS_DIR``, ``<repo>/models``) it is a store run ``NAME/RUN``, as ``lab.train --team``
+by the bench and loadable by ``lab.train --load``, stamped ``split_swing`` when a source it trained on offered the
+split swing or its ``--init`` network was (2.0.5.0, action schema 5: a family with the switch on refuses a network
+never trained with it offered, ``registry.check_split``). In a checkout that plays the store (a store team in use, or
+no models folder: ``$TRIFORCE_MODELS_DIR``, ``<repo>/models``) it is a store run ``NAME/RUN``, as ``lab.train --team``
 makes one (``store.allocate_run``, origin ``distill``, its parent the ``--init`` run with the hash of the file loaded,
 its data the cache, its ``cache.json`` hash, the rows and sources trained and the recordings it came from with their
 teachers; an existing run id is refused, and so is a run whose rows make no batch), written every epoch and sealed
@@ -80,6 +83,12 @@ FIRST = {'epochs': 20, 'lr': 1e-3}
 LATER = {'epochs': 5, 'lr': 3e-4}
 
 
+def recorded_split(info: dict) -> bool:
+    """Whether a recording (its ``meta.json``) was made on a task offering the split swing (``registry.split_on``'s
+    switch, ``items: {split_swing: true}``, in the effective task ``manifest.task`` recorded)."""
+    return bool((((info.get('task') or {}).get('effective') or {}).get('items') or {}).get('split_swing'))
+
+
 def build_cache(data_dirs: list[str], cache: Path):
     # pylint: disable=too-many-locals
     shards, sources = [], []
@@ -87,7 +96,8 @@ def build_cache(data_dirs: list[str], cache: Path):
         for meta in sorted(Path(data).glob('*/*/meta.json')):
             info = json.loads(meta.read_text())
             sources.append({'data': Path(data).name, 'key': info['key'], 'source': meta.parent.name,
-                            'obs': info.get('obs') or {}, 'teacher': info.get('teacher'),
+                            'obs': info.get('obs') or {}, 'split_swing': recorded_split(info),
+                            'teacher': info.get('teacher'),
                             'student': info.get('student'), 'try_others': info.get('try_others'),
                             'teacher_health': info.get('teacher_health')})
             for path in sorted(meta.parent.glob('shard-*.npz')):
@@ -288,8 +298,16 @@ def initial_network(args):
         path = resolve_warm_start(args.init, None)
         network, checkpoint = registry.load_model(path)
         return network, {'source': args.init, 'file': str(path), 'sha1': registry.checkpoint_sha1(path),
-                         'run': checkpoint.get('run_id'), 'family': checkpoint.get('specialist')}
+                         'run': checkpoint.get('run_id'), 'family': checkpoint.get('specialist'),
+                         'split_swing': bool(checkpoint.get('split_swing'))}
     return create_network(args.arch, json.loads(args.arch_config)), None
+
+
+def trained_split(recorded: list, sources, init) -> bool:
+    """The student's ``split_swing`` stamp (``registry.save_checkpoint``): a recording it trains on (of ``sources``,
+    every one with None) offered the split swing, or its ``--init`` network was trained with it offered."""
+    return bool(init and init.get('split_swing')) or any(
+        r.get('split_swing') for r in recorded if not sources or r['source'] in sources)
 
 
 def plays_store() -> bool:
@@ -352,6 +370,7 @@ def train(args):
     val_rows = np.flatnonzero(held & (data.data == data.meta['data'].index(args.val_data))
                               if args.val_data else held)
     network, init = initial_network(args)
+    split = trained_split(data.meta.get('recorded', []), args.sources, init)
     refused = refused_sources(network, data, args.sources)
     if refused:
         raise SystemExit("the student reads blocks these sources recorded with their switch off (it would learn from "
@@ -381,8 +400,8 @@ def train(args):
     root = paths.runs_dir() if stored is not None else registry.models_root(None)
     print(f"[distill] {args.name}/{args.run_id}: {nets.arch_of(network.config.to_dict())}, {params:,} parameters, "
           f"{len(train_rows):,} train rows, {len(val_rows):,} held out, {total_steps} steps ({args.epochs} epochs, "
-          f"lr {args.lr}, value {args.value_coeff}, aux {args.aux or 'none'}, from {args.init or 'scratch'})",
-          flush=True)
+          f"lr {args.lr}, value {args.value_coeff}, aux {args.aux or 'none'}, from {args.init or 'scratch'}, "
+          f"split swing {'offered' if split else 'never offered'})", flush=True)
     history: list = []
     folder = registry.run_dir(args.name, args.run_id, root)
 
@@ -398,7 +417,7 @@ def train(args):
     try:
         for epoch in range(1, args.epochs + 1):
             run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses, optimizer, schedule,
-                      history, epoch, root, began, {'parameters': params, 'init': init})
+                      history, epoch, root, began, {'parameters': params, 'init': init, 'split_swing': split})
     except BaseException as error:
         stopped = {'epochs': len(history), 'of': args.epochs, 'error': f"{type(error).__name__}: {error}"}
         if not history:
@@ -463,7 +482,7 @@ def run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses
           f"({row['seconds']:.0f}s)", flush=True)
     with interrupts_held():
         registry.save_checkpoint(args.name, args.run_id, network, iterations=epoch, steps=step, root=root,
-                                 extra={'distill': {**vars(args), **extra}})
+                                 extra={'distill': {**vars(args), **extra}}, split_swing=extra['split_swing'])
         history.append(row)
 
 
