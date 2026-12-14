@@ -4766,3 +4766,13 @@ holds the research, the design and the proof.
   these criteria are not imitation of its networks; teachers still train from scratch.
 - **The scripted builders stay** (the owner: "we still need these for when we do 100%, and have brand new rooms, we
   may just skip doing demonstrations if we beat it out").
+- **Chosen for 2.0.5.0** (the owner, Dec 14, on VisitIndex's report `~/zelda/research/visit-index/README.md`):
+  mined demonstrations for every room, 150 a room by the sampling rule, except ox5d (0:0x5d from N), which keeps the
+  scripted r59 rule's (its line beats 141-142 of the 150 mined visits); the other scripted files are dropped for this
+  run. No gap is filled (8x5e 51, 7x1a 59, 8x3e 93, 8x3c 93, 7x2a 109 qualifying visits: each room takes what it has).
+  The index stays criteria v2 (a cheated bomb fails the visit); **from the next mining (2.0.6, on 2.0.4's and 2.0.5's
+  games) a cheated bomb is allowed** (the owner: "No on cheated bombs for this run, it took forever to build that
+  index. Yes for the next time").
+- **More games to mine from** (the owner, Dec 14): the final accepted model's two whole-game sets from power on are
+  2,500 games each instead of 1,000 ("ONLY for the final accepted model. This should help us get more replays to
+  mine from"); candidates before the pick keep 1,000.
