@@ -4661,3 +4661,24 @@ holds the research, the design and the proof.
   price: below every ordinary hit, within the range a heavy hit already reaches, so it doesn't swamp the value function.
 - **Evidence:** KeyCause (`~/zelda/research/key-cause/README.md`): 2.0.4.0 lost keys at 5x66's E door (gibdo, 36 of
   44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1); 2.0.3.0 lost 16 at 3x4b.
+
+## 2026-12-13 — No boomerang means it is never picked up; fixing saved states, and when to restart instead (the owner)
+
+- **What:** d3first crosses Dungeon 1's 1:0x44 without fighting its three Red Goriyas and never takes the boomerang
+  (the owner: "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the boomerang").
+  The walked seeds from 1x44's entry on are walked again on the new route. Every other saved state after it (the
+  tracks' states, the harvested arrivals) is fixed by one recorded transform: the wooden boomerang removed and, if B
+  held it, B set by the owner's preference, bombs if Link holds any, else the recorder, else the game's own pick
+  ("on entry bombs -> recorder -> whatever|nothing"). Demonstrations after 1x44 are recorded again. The boomerang-off
+  B rule (`zelda::Session::set_boomerang_off`, a memory write every step) goes: nothing is ever held for it to move.
+- **The rule for such fixes** (the owner, the same day, a standing rule): "If you think there's a significant chance
+  this will affect the RESULTING model (not the intermediate steps) then roll back to square one, keep everything
+  before that room, rewalk and restart [...] If you think you can edit this down but the final model really wouldn't
+  be any different other than random chance, then it's fine." Editing a saved state to correct what the route holds
+  "doesn't count as memory editing to cheat, that's only fixing the savestates"; take the spirit of a preference, not
+  its letter; talk before acting when a fix raises more problems.
+- **Why editing suffices here** (the lead): the final model plays whole games in which the boomerang is never taken,
+  and the fixed states hold exactly that; the route never comes back to 1x44, and every training start redraws the
+  RNG, hearts, bombs and kill streak. Checked for anything that would make the final model differ beyond chance
+  (rupees from the Goriyas' drops among them) before the fixed data is used. The stage-1 trainings on the old data
+  are diagnostics only; stage 1 starts fresh on the new data.
