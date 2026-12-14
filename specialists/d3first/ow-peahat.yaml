@@ -5,3 +5,11 @@
 extends: [../ow-peahat.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the owner, Nov 18 and Nov 24)
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_45s.npz, mined-0_45c.npz, mined-0_28s.npz, mined-0_1ds.npz, mined-0_1fw.npz, mined-0_1fn.npz,
+    mined-0_1de.npz, mined-0_45r.npz, mined-0_28s_v2.npz, mined-0_27e.npz]
+  groups: [0_45s, 0_45c, 0_28s, 0_1ds, 0_1fw, 0_1fn, 0_1de, 0_45r, 0_28s_v2, 0_27e]
+  coeff: 0.05

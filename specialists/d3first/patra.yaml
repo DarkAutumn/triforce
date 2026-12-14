@@ -18,3 +18,10 @@ reward: {orbiter_hit: 0.5}
 # 4: "the share of resets drawn from real arrivals 0.5") the generation draws that half from the refitted table
 # (_generation.yaml) and the family's own draw went (its old reason, rounds 29-30's table, with it). 2.0.4.0: the
 # table is 2.0.3.0's whole games, every door of this task fitted, so it draws as the generation does.
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-9_16w.npz, mined-9_61e.npz, mined-9_61c.npz, mined-9_52c.npz]
+  groups: [9_16w, 9_61e, 9_61c, 9_52c]
+  coeff: 0.05

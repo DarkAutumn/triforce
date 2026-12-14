@@ -55,3 +55,10 @@ notes: 'Gleeok (Dungeon 4, Nov 11-12): the two-headed one (object $43), a body a
   from 13, 17 of 30 from 6).'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-4_13w.npz, mined-8_3cs.npz]
+  groups: [4_13w, 8_3cs]
+  coeff: 0.05

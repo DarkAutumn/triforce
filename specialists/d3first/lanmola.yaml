@@ -4,3 +4,10 @@
 # f"{family}@d3first" (lab.collect.task_yaml).
 extends: [../lanmola.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-9_55e.npz]
+  groups: [9_55e]
+  coeff: 0.05

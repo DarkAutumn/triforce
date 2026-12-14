@@ -72,3 +72,11 @@ ram_randomization:
     4_20s: 'Entered only on the route''s plain way (clips off): with clips on in every episode the training leaves
       the state out, and 2.0.2.0''s whole games took the clip way, so the table holds fewer than 5 arrivals here.'
     4_30e: 'As 4_20s: the plain way only, left out of training with clips on; fewer than 5 arrivals.'
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-4_71s.npz, mined-4_61s.npz, mined-4_50e.npz, mined-4_30s.npz, mined-4_31w.npz, mined-4_31e.npz,
+    mined-4_12n.npz, mined-4_03s.npz, mined-6_39n.npz, mined-6_2dn.npz]
+  groups: [4_71s, 4_61s, 4_50e, 4_30s, 4_31w, 4_31e, 4_12n, 4_03s, 6_39n, 6_2dn]
+  coeff: 0.05

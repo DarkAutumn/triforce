@@ -6,6 +6,8 @@ meets our criteria only so that we could scan through these files").
     python -m triforce.visit_index merge SET.jsonl
     python -m triforce.visit_index report SET.jsonl ... --out README.md [--scripted DIR]
     python -m triforce.visit_index sample SET.jsonl ... --n 150 --out FILE.jsonl
+    python -m triforce.visit_index demos SAMPLE.jsonl --out DIR [--part I/K] [--jobs N] [--skip DOOR ...]
+    python -m triforce.visit_index demos-merge SAMPLE.jsonl --out DIR [--table FILE.md]
 
 **A set** is a chain's records (``eval-chain`` output: one run a line, its room visits under ``rooms``), its
 ``<SET>.meta.json`` and the replays it recorded (the manifest's ``arguments.replays``, else ``replays/<stem>``
@@ -38,6 +40,18 @@ another version (``load_index``). Not judged here: drops wiped by a maze loop in
 and Link's own bombs against cheat-granted ones (d3first grants none).
 
 ``sample`` takes N visits a route step by the owner's rule (``sample_step``), ``report`` writes the coverage report.
+
+**Demonstrations from the sample** (``demos``, one express job per part of its games; 2.0.5.0, the owner, Dec 14):
+each game's replay is played once, and each of its sampled visits is played again through **today's** env and task
+(``demo_env``: the visit's family task on the route, its observation, mask and executor, the split swing as it has
+it; the entry state loaded exactly, nothing drawn) with the old network's recorded actions (DECISIONS, named by the
+replay's own action table, ``action_text``) fed in. Each decision writes a row: today's observation, today's mask,
+the old action in today's indices. **The whole visit is dropped** (``DROP_REASONS``) when today's mask forbids an
+action it took, or the play leaves the recording: a decision at another frame than the replay's, a machine (RAM and
+PRG-RAM) that is not the replay's at a decision or where the episode ends, an episode that ends before the visit's
+last decision, after it or in no success. ``demos-merge`` writes one file a route step (``mined-<door>.npz``, the
+lab's ``demos`` format) and ``mined-demos.json``, the tally per step (sampled, converted, dropped by reason with
+examples, rows) and per family its files and groups (one group a step: the task's ``demos: {files, groups}``).
 """
 
 import argparse
@@ -769,9 +783,9 @@ def index_row(files: SetFiles, route: Route, run: dict, k: int, v: dict, rooms: 
 
 # ------------------------------------------------------------------------------------------------ build and merge
 
-def part_games(runs: list, part: int, parts: int) -> list:
-    """Part `part` (0-based) of `parts` contiguous slices of the runs in seed order."""
-    runs = sorted(runs, key=lambda r: r['seed'])
+def part_games(runs: list, part: int, parts: int, key=lambda r: r['seed']) -> list:
+    """Part `part` (0-based) of `parts` contiguous slices of the runs in seed order (or `key`'s)."""
+    runs = sorted(runs, key=key)
     size = math.ceil(len(runs) / parts)
     return runs[part * size:(part + 1) * size]
 
@@ -1049,6 +1063,356 @@ def sample(mined: Mined, n: int, clock_share: float = 0.05, per_game: int = 1) -
     return out
 
 
+# ------------------------------------------------------------------------------------------------ mined demonstrations
+
+DEMOS_PREFIX = 'mined-'
+DEMOS_PARTS_SUFFIX = '.parts'
+DEMOS_TALLY = 'mined-demos.json'
+DROP_REASONS = {
+    'no-state': "the index holds no entry state for the visit",
+    'record': "the replay's decisions in the visit are not the record's count",
+    'frames': "today's env decided at another frame than the replay (its executor played the action longer or "
+              "shorter), or ran past the visit's end",
+    'diverged': "the machine at a decision is not the replay's at that frame",
+    'masked': "today's mask forbids the action the old network took there",
+    'ending': "today's env ended the episode before the visit's last decision, played on past it, or ended it in "
+              "something other than a success",
+    'error': "today's env refused the visit (the message says why)",
+}
+
+
+def action_text(table: dict, triple) -> str:
+    """A recorded decision's head indices as the action its replay's META ``actions`` table names (``'MOVE N 16'``,
+    ``'WAIT E 8'``, ``'SWORD N'``, ``'SWORD N SPLIT'``, ``'RECORDER'``): what today's indices are read from."""
+    kind, direction, third = (int(x) for x in triple)
+    name = table['kinds'][kind]
+    text = name + (f" {table['directions'][direction]}" if table['directional'][kind] else '')
+    if table['timed'][kind]:
+        lengths = table['wait_durations'] if name == 'WAIT' else table['durations']
+        return f'{text} {lengths[third]}'
+    forms = (table.get('forms') or [[]] * len(table['kinds']))[kind]
+    return f'{text} {forms[third]}' if forms and third and forms[third] else text
+
+
+def demos_file(door: str) -> str:
+    """The demonstration file of a route step, by its door (``mined-4_32w.npz``)."""
+    return f'{DEMOS_PREFIX}{door}.npz'
+
+
+_DEMO_ENVS: dict = {}
+
+
+def demo_env(family: str, route: str):
+    """The family's task on ``route`` as training plays it (``specialists/<route>/<family>.yaml``: its observation,
+    mask and executor, the split swing as the task has it), but every reset loads its state exactly
+    (``exact_starts``: no RNG, spawn, entry-rule or fresh-room draw) and draws no RAM (``ram_randomization`` off):
+    the machine the replay recorded, as it recorded it. One a process, reused."""
+    key = (family, route)
+    if key not in _DEMO_ENVS:
+        _DEMO_ENVS[key] = _native.Env(demo_task(family, route).replace(ram_randomization={}), explicit_starts=True,
+                                      exact_starts=True)
+    return _DEMO_ENVS[key]
+
+
+def demo_task(family: str, route: str):
+    """The family's task on ``route`` (``lab.collect.task_yaml``)."""
+    from .lab.collect import task_yaml               # pylint: disable=import-outside-toplevel
+    from .specialist import load_specialist          # pylint: disable=import-outside-toplevel
+    return load_specialist(task_yaml(f'{family}@{route}'))
+
+
+def task_switches(family: str, route: str) -> dict:
+    """The task's ``obs:`` switches (its booleans): what a step's file records it was played with."""
+    return {k: v for k, v in demo_task(family, route).to_dict()['obs'].items() if isinstance(v, bool)}
+
+
+class Dropped(Exception):
+    """A visit converted no row (``reason``: a key of ``DROP_REASONS``)."""
+
+    def __init__(self, reason: str, detail: str):
+        super().__init__(f'{reason}: {detail}')
+        self.reason, self.detail = reason, detail
+
+
+class GamePlayer:
+    """One game's replay played forward once (a visit's machine is read at its decision frames, visits in frame
+    order; going back costs a seek from the replay's nearest state)."""
+
+    def __init__(self, data: bytes):
+        self.player = _native.ReplayPlayer(data)
+
+    def ram_at(self, frame: int) -> bytes:
+        """RAM then PRG-RAM before input frame ``frame`` (as ``GameState.ram``)."""
+        now = self.player.frame
+        if frame < now:
+            self.player.seek(frame)
+        elif frame > now and self.player.step(frame - now) != frame - now:
+            raise Dropped('frames', f'the replay ends before frame {frame}')
+        return self.player.ram().tobytes()
+
+
+def _differs(a: bytes, b: bytes, top: int = 6) -> str:
+    at = [i for i in range(min(len(a), len(b))) if a[i] != b[i]][:top]
+    return ', '.join(f'${i if i < 0x800 else i - 0x800 + 0x6000:04X} {a[i]}/{b[i]}' for i in at)
+
+
+def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: Path) -> dict:
+    """One sampled visit played again through today's env and task from its entry state, the old network's recorded
+    actions fed in: its rows (today's observation and mask, the old action in today's indices) as ``demo_arrays``
+    gives them. Raises ``Dropped`` when the visit gives none: today's mask forbids an action it took, or the play
+    leaves the replay's (a decision at another frame, a machine that differs from the replay's at a decision or where
+    the env's episode ends, an episode that ends early, late or in no success)."""
+    from .demos import action_indices, demo_arrays, legal   # pylint: disable=import-outside-toplevel
+    from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
+    from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
+    frames = replay['frames']
+    lo, hi = (int(x) for x in np.searchsorted(frames, [row['frame_in'], row['frame_out']]))
+    if hi - lo != row['decisions'] or hi == lo:
+        raise Dropped('record', f"{hi - lo} decisions in frames {row['frame_in']}-{row['frame_out']}, the record "
+                                f"{row['decisions']}")
+    state = row.get('state')
+    if not state:
+        raise Dropped('no-state', 'no entry state in the index')
+    path = Path(state['path'])
+    path = path if path.is_absolute() else replay['set_dir'] / path
+    # The env reads the route, step and door from the state's name: a harvest's (`<route>_<door>_h<seed>_<index>`).
+    step = _native.route_steps(route)[row['step']]
+    name = f"{_native.route_namespace(route)}_{door_of_step(step)}_h{row['seed']}_{row['index']}.state"
+    link = links / name
+    if not link.exists():
+        link.symlink_to(path)
+    env = demo_env(row['specialist'], route)
+    env.set_clips_allowed(bool(replay['visits'][row['index']].get('clips_allowed', True)))
+    try:
+        obs, _ = env.reset(seed=0, options={'start_state': str(link)})
+    except Exception as error:                                     # noqa: BLE001  the env's refusal is the finding
+        raise Dropped('error', f'{type(error).__name__}: {error}') from error
+    start = int(frames[lo])
+    observations, actions = [], []
+    info, ended = {}, False
+    for j in range(lo, hi):
+        k = j - lo
+        at = start + int(env.snapshot().total_frames)
+        if at != frames[j]:
+            raise Dropped('frames', f'decision {k}: the env decides at frame {at}, the replay at {frames[j]}')
+        ram = bytes(env.state.ram)
+        recorded = game.ram_at(at)
+        if ram != recorded:
+            raise Dropped('diverged', f'decision {k} (frame {at}): {_differs(recorded, ram)} (replay/env)')
+        text = action_text(replay['table'], replay['actions'][j])
+        indices = action_indices(text)
+        if not legal(obs[MASK_KEY], indices):
+            raise Dropped('masked', f'decision {k} (frame {at}): {text}')
+        observations.append(obs)
+        actions.append(indices)
+        obs, _, terminated, truncated, info = env.step(text)
+        ended = terminated or truncated
+        if ended and j + 1 < hi:
+            raise Dropped('ending', f"decision {k} of {hi - lo} ended the episode ({info.get('ending')})")
+    if not ended or info.get('outcome') != 'success':
+        raise Dropped('ending', f"after the visit's last decision: {info.get('ending') if ended else 'not ended'}")
+    at = start + int(env.snapshot().total_frames)
+    if at > row['frame_out']:
+        raise Dropped('frames', f"the env's episode ends at frame {at}, past the visit's end {row['frame_out']}")
+    recorded = game.ram_at(at)
+    if bytes(env.state.ram) != recorded:
+        raise Dropped('diverged', f'the end (frame {at}): {_differs(recorded, bytes(env.state.ram))} (replay/env)')
+    return demo_arrays(observations, actions)
+
+
+def convert_game(task: tuple) -> list:
+    """A game's sampled visits (``task``: route, the set's folder, the visits), in frame order, with one pass of its
+    replay: per visit ``(sample row, arrays or None, (reason, detail) or None)``."""
+    import tempfile                                          # pylint: disable=import-outside-toplevel
+    route, set_dir, rows = task
+    rows = sorted(rows, key=lambda r: r['frame_in'])
+    data = (Path(set_dir) / rows[0]['replay']).read_bytes()
+    parsed = _native.Replay(data)
+    decisions = parsed.decisions()
+    replay = {'set_dir': Path(set_dir), 'frames': np.asarray(decisions['frame']), 'actions': decisions['action'],
+              'table': parsed.meta['actions'],
+              'visits': [e['record'] for e in parsed.events() if e['type'] == 'visit']}
+    game = GamePlayer(data)
+    out = []
+    with tempfile.TemporaryDirectory(prefix='mined-demos-') as links:
+        for row in rows:
+            try:
+                out.append((row, convert_visit(row, route, replay, game, Path(links)), None))
+            except Dropped as drop:
+                out.append((row, None, (drop.reason, drop.detail)))
+    return out
+
+
+def read_sample(path) -> tuple[dict, list]:
+    """(header, rows) of a ``sample`` file."""
+    with open(path) as file:
+        lines = [json.loads(line) for line in file if line.strip()]
+    if not lines or lines[0].get('kind') != 'visit-sample':
+        raise IndexError_(f'{path}: not a visit sample (python -m triforce.visit_index sample)')
+    return lines[0], lines[1:]
+
+
+def sample_games(header: dict, rows: list, skip: Iterable[str] = (), route: str = 'd3first') -> list:
+    """The sample's games as ``convert_game`` tasks, in a fixed order (set, seed), less the visits of the doors in
+    ``skip``."""
+    from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
+    steps = _native.route_steps(route)
+    dirs = {SetFiles(s).stem: str(SetFiles(s).dir) for s in header['sets']}
+    games = defaultdict(list)
+    for row in rows:
+        if door_of_step(steps[row['step']]) not in skip:
+            games[(row['set'], int(row['seed']))].append(row)
+    return [(route, dirs[s], games[(s, seed)]) for s, seed in sorted(games)]
+
+
+def demos_part_dir(out: Path, part: int, parts: int) -> Path:
+    return Path(f'{out}{DEMOS_PARTS_SUFFIX}') / f'part-{part:03d}-of-{parts:03d}'
+
+
+def convert_part(sample_path, out: Path, part: int, parts: int, jobs: int = 1, skip: Iterable[str] = (),
+                 route: str = 'd3first', progress=print) -> Path:
+    """Converts part ``part`` of ``parts`` of the sample's games (contiguous slices in (set, seed) order), ``jobs``
+    games at once, into ``<out>.parts/part-I-of-K/``: ``step-SSS.npz`` (every converted visit's rows of the step,
+    in game order) and ``visits.jsonl.gz`` (every visit: converted with its rows, or dropped with the reason)."""
+    from multiprocessing import get_context                 # pylint: disable=import-outside-toplevel
+    from .demos import write_demos                           # pylint: disable=import-outside-toplevel
+    header, rows = read_sample(sample_path)
+    games = part_games(sample_games(header, rows, skip, route), part, parts,
+                       key=lambda g: (g[2][0]['set'], int(g[2][0]['seed'])))
+    started = time.time()
+    results = {}
+    with get_context('spawn').Pool(max(1, jobs)) as pool:
+        for n, (i, visits) in enumerate(pool.imap_unordered(_convert_task, list(enumerate(games))), 1):
+            results[i] = visits
+            kept = sum(arrays is not None for _, arrays, _ in visits)
+            progress(f"{visits[0][0]['set']} seed {visits[0][0]['seed']}: {kept} of {len(visits)} visits converted "
+                     f"({n}/{len(games)}, {time.time() - started:.0f}s)")
+    lines, by_step = [], defaultdict(list)
+    for i in sorted(results):
+        for row, arrays, drop in results[i]:
+            line = {key: row[key] for key in ('set', 'seed', 'step', 'index', 'room', 'entry', 'specialist')}
+            if arrays is None:
+                line.update(reason=drop[0], detail=drop[1])
+            else:
+                line['rows'] = int(arrays['actions'].shape[0])
+                by_step[row['step']].append(arrays)
+            lines.append(line)
+    folder = demos_part_dir(out, part, parts)
+    folder.mkdir(parents=True, exist_ok=True)
+    for step, parts_of in by_step.items():
+        write_demos(folder / f'step-{step:03d}.npz', {k: np.concatenate([a[k] for a in parts_of])
+                                                       for k in parts_of[0]})
+    write_lines(folder / 'visits.jsonl.gz', [
+        {'type': 'part', 'part': part, 'parts': parts, 'sample': str(Path(sample_path).resolve()),
+         'code': code_info(), 'route': route, 'skip': sorted(skip), 'games': len(games),
+         'seconds': round(time.time() - started)}, *lines])
+    return folder
+
+
+def _convert_task(task) -> tuple:
+    index, game = task
+    return index, convert_game(game)
+
+
+def merge_demos(sample_path, out: Path, route: str = 'd3first') -> dict:
+    """Joins the parts (refused when one is missing or converted another sample, skip list or route) into ``out``:
+    one file a route step (``demos_file``: the step's door; its converted visits' rows in (set, seed) order) and
+    ``mined-demos.json``, the tally: per step its room, door, family, file, visits sampled, converted and dropped by
+    reason (with up to three examples), rows; per family its steps' files, the demos block of its task."""
+    from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
+    from .demos import write_demos                           # pylint: disable=import-outside-toplevel
+    root = Path(f'{out}{DEMOS_PARTS_SUFFIX}')
+    found = sorted(root.glob('part-*-of-*/visits.jsonl.gz'))
+    if not found:
+        raise IndexError_(f'{root}: no parts')
+    heads, lines = [], []
+    for path in found:
+        it = read_lines(path)
+        heads.append(next(it))
+        lines.extend(it)
+    parts = heads[0]['parts']
+    sample = str(Path(sample_path).resolve())
+    got = sorted(h['part'] for h in heads)
+    if got != list(range(parts)) or any((h['parts'], h['sample'], h['skip'], h['route'])
+                                        != (parts, sample, heads[0]['skip'], route) for h in heads):
+        raise IndexError_(f'{root}: parts {got} of {parts}, or parts of another sample, skip list or route')
+    _, rows = read_sample(sample_path)
+    sampled = Counter(r['step'] for r in rows)
+    steps = _native.route_steps(route)
+    tally = {}
+    for step in sorted(sampled):
+        s = steps[step]
+        door = door_of_step(s)
+        tally[step] = {'step': step, 'room': room_label(s['level'], s['room'], s['in_cave']), 'door': door,
+                       'entry': s['entry'], 'exit': s['exit'], 'family': s['specialist'],
+                       'skipped': door in heads[0]['skip'], 'sampled': sampled[step], 'converted': 0,
+                       'dropped': Counter(), 'examples': defaultdict(list), 'rows': 0, 'file': None}
+    for line in lines:
+        t = tally[line['step']]
+        if 'reason' in line:
+            t['dropped'][line['reason']] += 1
+            if len(t['examples'][line['reason']]) < EXAMPLES:
+                t['examples'][line['reason']].append(f"{line['set']} seed {line['seed']}: {line['detail']}")
+        else:
+            t['converted'] += 1
+            t['rows'] += line['rows']
+    out.mkdir(parents=True, exist_ok=True)
+    for step, t in tally.items():
+        pieces = [p.parent / f'step-{step:03d}.npz' for p in found]
+        pieces = [p for p in pieces if p.is_file()]
+        if not pieces:
+            continue
+        loaded = []
+        for piece in pieces:
+            with np.load(piece) as data:
+                loaded.append({k: data[k] for k in data.files if k != 'action_schema'})
+        arrays = {k: np.concatenate([a[k] for a in loaded]) for k in loaded[0]}
+        if arrays['actions'].shape[0] != t['rows']:
+            raise IndexError_(f"step {step}: {arrays['actions'].shape[0]} rows in the parts' files, "
+                              f"{t['rows']} in their visits")
+        t['file'] = demos_file(t['door'])
+        write_demos(out / t['file'], arrays, task_switches(t['family'], route))
+    families = defaultdict(lambda: {'files': [], 'groups': []})
+    for t in tally.values():
+        if t['file']:
+            families[t['family']]['files'].append(t['file'])
+            families[t['family']]['groups'].append(t['door'])
+    result = {'kind': 'mined-demos', 'sample': sample, 'route': route, 'skip': heads[0]['skip'],
+              'code': heads[0]['code'], 'parts': parts,
+              'seconds': sum(h['seconds'] for h in heads), 'reasons': DROP_REASONS,
+              'steps': [{**t, 'dropped': dict(t['dropped']), 'examples': dict(t['examples'])}
+                        for t in tally.values()],
+              'families': dict(sorted(families.items()))}
+    write_json_atomic(out / DEMOS_TALLY, result)
+    return result
+
+
+def demos_table(tally: dict) -> str:
+    """The tally as markdown: per family, then per route step."""
+    reasons = [r for r in DROP_REASONS if any(t['dropped'].get(r) for t in tally['steps'])]
+    head = ['visits', 'converted', *[f'dropped: {r}' for r in reasons], 'rows']
+
+    def cells(ts):
+        n = [sum(t['sampled'] for t in ts), sum(t['converted'] for t in ts),
+             *[sum(t['dropped'].get(r, 0) for t in ts) for r in reasons], sum(t['rows'] for t in ts)]
+        return [_n(x) for x in n]
+
+    by_family = defaultdict(list)
+    for t in tally['steps']:
+        by_family[t['family']].append(t)
+    lines = ['| family | steps | ' + ' | '.join(head) + ' |', '|---|---:|' + '---:|' * len(head)]
+    for family, ts in sorted(by_family.items()):
+        lines.append(f'| {family} | {len(ts)} | ' + ' | '.join(cells(ts)) + ' |')
+    lines.append('| **all** | ' + f"{len(tally['steps'])} | " + ' | '.join(cells(tally['steps'])) + ' |')
+    lines += ['', '| step | room | from→to | family | file | ' + ' | '.join(head) + ' |',
+              '|---:|---|---|---|---|' + '---:|' * len(head)]
+    for t in tally['steps']:
+        name = f"`{t['file']}`" if t['file'] else ('kept scripted' if t['skipped'] else 'none')
+        lines.append(f"| {t['step']} | {t['room']} | {t['entry']}→{t['exit']} | {t['family']} | {name} | "
+                     + ' | '.join(cells([t])) + ' |')
+    return '\n'.join(lines) + '\n'
+
+
 # ------------------------------------------------------------------------------------------------ scripted demonstrations
 
 # The r59 overworld rooms of a demonstration snapshot (scripts/experiments/r59_ow_hits.py): its stats file's room
@@ -1271,6 +1635,18 @@ def main(argv=None) -> int:
         if name == 'report':
             p.add_argument('--scripted', default=None, metavar='DIR',
                            help='a demonstration snapshot (data/demos/<name>) to compare with')
+    d = sub.add_parser('demos', help="convert one part of a sample's visits into demonstration rows")
+    d.add_argument('sample', help='the sample (SAMPLE.jsonl, `sample`)')
+    d.add_argument('--out', required=True, metavar='DIR',
+                   help='the build folder: this part goes under DIR.parts/, demos-merge writes DIR')
+    d.add_argument('--part', default='0/1', help="I/K: the I-th (0-based) of K slices of the sample's games")
+    d.add_argument('--jobs', type=int, default=1, help='games converted at once (processes)')
+    d.add_argument('--skip', action='append', default=[], metavar='DOOR',
+                   help="a route step's door (0_5dn) whose visits are not converted (its scripted files stay)")
+    dm = sub.add_parser('demos-merge', help="join the parts into one file a route step and the tally")
+    dm.add_argument('sample')
+    dm.add_argument('--out', required=True, metavar='DIR')
+    dm.add_argument('--table', default=None, metavar='FILE.md', help='the tally as markdown tables')
     args = parser.parse_args(argv)
     try:
         if args.command == 'build':
@@ -1283,6 +1659,17 @@ def main(argv=None) -> int:
             files = SetFiles(args.set, args.replays)
             for path in merge(files, Route(files.route, args.route_steps)):
                 print(path)
+        elif args.command in ('demos', 'demos-merge'):
+            route = SetFiles(read_sample(args.sample)[0]['sets'][0]).route
+            if args.command == 'demos':
+                part, parts = (int(x) for x in args.part.split('/'))
+                print(convert_part(args.sample, Path(args.out), part, parts, args.jobs, args.skip, route,
+                                   progress=lambda t: print(t, flush=True)))
+            else:
+                tally = merge_demos(args.sample, Path(args.out), route)
+                if args.table:
+                    Path(args.table).write_text(demos_table(tally))
+                print(Path(args.out) / DEMOS_TALLY)
         else:
             mined = Mined(args.sets, args.criteria_version)
             route = Route(mined.sets[0][0].route, args.route_steps)

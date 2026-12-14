@@ -3,7 +3,13 @@ whole games (`target/nopickup/sets/route-po` of `../triforce-gen55`, Dec 14) as 
 first frame of control (its embedded state) and ends at its VISIT event, with the route step it plays (and the next,
 re-indexed 0 and 1) and the fields of its record the criteria read.
 
+`mined`: the cases the demonstration converter (`visit_index.convert_visit`) plays, each a visit of the N=150 sample
+(`route-po+fresh.sample-150.jsonl`): `mined-<name>.tfreplay` cut from the visit's entry state to its VISIT event
+(every stream kept), `mined-<name>.state` its entry state from the index, and `mined-<name>.json` its sample row
+with the frames, the state and its index among the cut's visits made the cut's.
+
     python tests/fixtures/visit_index/make_fixtures.py [SET.jsonl [CASE ...]]
+    python tests/fixtures/visit_index/make_fixtures.py mined [CASE ...]
 """
 
 import json
@@ -15,6 +21,7 @@ from triforce.visit_index import route_bomb_rules
 
 HERE = Path(__file__).resolve().parent
 SET = Path.home() / 'git/triforce-gen55/target/nopickup/sets/route-po.jsonl'
+SAMPLE = SET.parent / 'route-po+fresh.sample-150.jsonl'
 RECORD_KEYS = ('index', 'step', 'level', 'room', 'in_cave', 'specialist', 'outcome', 'frames', 'health_in',
                'health_out', 'max_health', 'bombs_in', 'bombs_out', 'keys_in', 'keys_out', 'route_bombs_in', 'hits',
                'clips_allowed', 'clip_done', 'goal_alive_out', 'kills', 'cheated_bombs', 'cheated_keys',
@@ -31,6 +38,12 @@ CASES = {
     'bubble': (0, 38, "4x32: two Bubble touches: no hit"),
     'zora-left': (0, 57, "0x47 (clear: true): the river's Zora alive at the exit"),
     'key-on-exit': (0, 17, "3x59 from S: a key spent on the locked E door, the step's exit"),
+}
+
+# name: (set, seed, route step, what the visit holds)
+MINED = {
+    'bubble': ('route-po', 350, 38, "4x32 W->cave: a Bubble's touch, 78 decisions, converted whole"),
+    'start': ('route-po', 4, 0, "0x77 from the game's start: the chain decides a frame later than today's env"),
 }
 
 
@@ -65,5 +78,30 @@ def main(path=SET, *names) -> None:
         print(name, hi - lo, 'frames')
 
 
+def mined(*names) -> None:
+    rows = [json.loads(line) for line in SAMPLE.read_text().splitlines()[1:]]
+    for name, (stem, seed, step, about) in MINED.items():
+        if names and name not in names:
+            continue
+        row = next(r for r in rows if (r['set'], r['seed'], r['step']) == (stem, seed, step))
+        data = (SAMPLE.parent / row['replay']).read_bytes()
+        lo, hi = row['state']['frame'], row['frame_out'] + 1
+        start, _ = _native.replay_cut_states(data, [lo])[lo]
+        clip = _native.replay_rewrite(data, windows=[{'from': lo, 'to': hi, 'start': start}])
+        (HERE / f'mined-{name}.tfreplay').write_bytes(bytes(clip))
+        state = Path(row['state']['path'])
+        state = state if state.is_absolute() else SAMPLE.parent / state
+        (HERE / f'mined-{name}.state').write_bytes(state.read_bytes())
+        visits = [e['frame'] for e in _native.Replay(bytes(clip)).events() if e['type'] == 'visit']
+        row = {**row, 'about': about, 'replay': f'mined-{name}.tfreplay', 'frame_in': row['frame_in'] - lo,
+               'frame_out': row['frame_out'] - lo, 'index': visits.index(row['frame_out'] - lo),
+               'state': {'frame': 0, 'path': f'mined-{name}.state', 'harvest': False}}
+        (HERE / f'mined-{name}.json').write_text(json.dumps(row, indent=1))
+        print(name, hi - lo, 'frames')
+
+
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    if sys.argv[1:2] == ['mined']:
+        mined(*sys.argv[2:])
+    else:
+        main(*sys.argv[1:])

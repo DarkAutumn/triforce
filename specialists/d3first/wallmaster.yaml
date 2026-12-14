@@ -54,3 +54,10 @@ notes: 'Wallmaster rooms (was the second half of d1-wallmaster). Dungeon 1: 8 Wa
   in the NE corner down to the tunnel.'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-1_45w.npz, mined-7_0dw.npz]
+  groups: [1_45w, 7_0dw]
+  coeff: 0.05

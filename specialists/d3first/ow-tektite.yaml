@@ -53,3 +53,11 @@ curriculum:
                                           # objective's targets carry
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_76e.npz, mined-0_74e.npz, mined-0_74c.npz, mined-0_2cw.npz, mined-0_2ccave.npz, mined-0_2cc.npz,
+    mined-0_1ew.npz, mined-0_1ee.npz, mined-0_0ds.npz, mined-0_0ce.npz]
+  groups: [0_76e, 0_74e, 0_74c, 0_2cw, 0_2ccave, 0_2cc, 0_1ew, 0_1ee, 0_0ds, 0_0ce]
+  coeff: 0.05

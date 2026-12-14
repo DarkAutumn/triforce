@@ -183,3 +183,101 @@ def test_a_stale_index_is_refused(tmp_path):
     V.write_lines(path, [{'kind': 'visit-index', 'criteria_version': V.CRITERIA_VERSION - 1}])
     with pytest.raises(V.IndexError_):
         V.load_index(path)
+
+
+# ------------------------------------------------------------------------------------------------ mined demonstrations
+
+def _mined(name: str) -> dict:
+    return json.loads((FIXTURES / f'mined-{name}.json').read_text())
+
+
+def _demo_hits():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('demo_hits', FIXTURES.parents[2] / 'scripts' / 'demo_hits.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_sampled_visit_becomes_todays_rows_with_the_old_actions(tmp_path):
+    """4x32 W->cave (route-po seed 350): played from its entry state through like-like@d3first, decision for decision
+    at the replay's frames and on its machine: 78 rows of today's observation and mask, each the recorded action in
+    today's indices and legal under the mask. Its Bubble's touch is a hit to demo_hits' rule and none to the index's
+    (`--bubbles`)."""
+    from triforce.demos import action_indices, legal, write_demos
+    row = _mined('bubble')
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [row]))
+    assert drop is None and arrays['actions'].shape == (78, 3) and arrays['mask'].shape[0] == 78
+    replay = _native.Replay((FIXTURES / row['replay']).read_bytes())
+    decisions = replay.decisions()
+    recorded = [action_indices(V.action_text(replay.meta['actions'], a)) for f, a in
+                zip(decisions['frame'], decisions['action']) if row['frame_in'] <= f < row['frame_out']]
+    assert [tuple(a) for a in arrays['actions']] == recorded
+    assert all(legal(m, tuple(a)) for m, a in zip(arrays['mask'], arrays['actions']))
+    assert arrays['obs/entity_threat'].any() and arrays['obs/chase'].any()
+    write_demos(path := tmp_path / 'rows.npz', arrays)
+    hits = _demo_hits()
+    assert hits.main([str(path)]) == 1 and hits.main(['--bubbles', str(path)]) == 0
+
+
+def test_a_visit_that_leaves_the_replay_is_dropped():
+    """0x77 from the game's start: the chain made its first decision a frame later than today's env does from the same
+    state, so the machine differs at decision 0."""
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('start')]))
+    assert arrays is None and drop[0] == 'diverged' and drop[1].startswith('decision 0 (frame 4)')
+
+
+def test_an_action_todays_mask_forbids_drops_the_visit(monkeypatch):
+    """The whole visit goes at the first recorded action today's mask leaves out (here: every swing, forbidden)."""
+    from triforce import demos
+    sword = list(_native.ACTION_KINDS).index('SWORD')
+    original = demos.legal
+    monkeypatch.setattr(demos, 'legal', lambda mask, indices: indices[0] != sword and original(mask, indices))
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('bubble')]))
+    assert arrays is None and drop[0] == 'masked' and 'SWORD' in drop[1]
+
+
+def test_action_text_reads_the_replays_table():
+    table = _native.Replay((FIXTURES / 'mined-bubble.tfreplay').read_bytes()).meta['actions']
+    kinds = table['kinds']
+    assert V.action_text(table, [kinds.index('MOVE'), 3, 2]) == 'MOVE E 16'
+    assert V.action_text(table, [kinds.index('WAIT'), 0, 1]) == 'WAIT N 4'
+    assert V.action_text(table, [kinds.index('SWORD'), 1, 0]) == 'SWORD S'
+    assert V.action_text(table, [kinds.index('SWORD'), 1, 1]) == 'SWORD S SPLIT'
+    assert V.action_text(table, [kinds.index('RECORDER'), 0, 0]) == 'RECORDER'
+
+
+def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
+    """`demos` then `demos-merge` on a two-visit sample: the converted step's file under its door, the dropped one
+    tallied with its reason and no file; a skipped door converts nothing and is tallied as kept scripted."""
+    import shutil
+    import numpy as np
+    from triforce.demos import load_demos, recorded_switches
+    (tmp_path / 'fx.jsonl').write_text('')
+    (tmp_path / 'replays' / 'fx').mkdir(parents=True)
+    for name in ('bubble', 'start'):
+        for suffix in ('tfreplay', 'state'):
+            shutil.copy(FIXTURES / f'mined-{name}.{suffix}', tmp_path)
+    rows = [{**_mined(name), 'set': 'fx', 'seed': seed} for name, seed in (('bubble', 1), ('start', 2))]
+    sample = tmp_path / 'sample.jsonl'
+    sample.write_text('\n'.join(json.dumps(x) for x in [{'kind': 'visit-sample', 'sets': [str(tmp_path / 'fx.jsonl')]},
+                                                       *rows]) + '\n')
+    out = tmp_path / 'build'
+    assert V.main(['demos', str(sample), '--out', str(out)]) == 0
+    assert V.main(['demos-merge', str(sample), '--out', str(out), '--table', str(tmp_path / 't.md')]) == 0
+    tally = json.loads((out / V.DEMOS_TALLY).read_text())
+    steps = {t['step']: t for t in tally['steps']}
+    assert steps[38]['file'] == 'mined-4_32w.npz' and steps[38]['converted'] == 1 and steps[38]['rows'] == 78
+    assert steps[0]['file'] is None and steps[0]['dropped'] == {'diverged': 1}
+    assert tally['families'] == {'like-like': {'files': ['mined-4_32w.npz'], 'groups': ['4_32w']}}
+    assert load_demos([out / 'mined-4_32w.npz'])[2].shape == (78, 3)
+    with np.load(out / 'mined-4_32w.npz') as data:
+        assert recorded_switches(data) == V.task_switches('like-like', 'd3first')
+        assert recorded_switches(data)['threat'] and recorded_switches(data)['chase']
+    assert sorted(p.name for p in out.iterdir()) == ['mined-4_32w.npz', V.DEMOS_TALLY]
+    assert '| like-like | 1 | 1 | 1 | 0 | 78 |' in (tmp_path / 't.md').read_text()
+    skipped = tmp_path / 'skipped'
+    assert V.main(['demos', str(sample), '--out', str(skipped), '--skip', '0_77start']) == 0
+    assert V.main(['demos-merge', str(sample), '--out', str(skipped)]) == 0
+    steps = {t['step']: t for t in json.loads((skipped / V.DEMOS_TALLY).read_text())['steps']}
+    assert steps[0]['skipped'] and steps[0]['dropped'] == {} and steps[38]['converted'] == 1

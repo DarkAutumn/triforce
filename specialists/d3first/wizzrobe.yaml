@@ -30,3 +30,12 @@ no_damage_steps: 200
 # 4: "the share of resets drawn from real arrivals 0.5") the generation draws that half from the refitted table
 # (_generation.yaml), so this task no longer states its own (its old reason, rounds 29-30's table, went with it). Its
 # staged kills (6:0x38, 6:0x3a, 9:0x05, 9:0x10) are off with the generation's (`_staged_kills_off.yaml`).
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-6_78e.npz, mined-6_38s.npz, mined-6_28s.npz, mined-6_29w.npz, mined-6_3aw.npz, mined-6_2ce.npz,
+    mined-9_15w.npz, mined-9_05e.npz, mined-9_20c.npz, mined-9_10s.npz, mined-9_10c.npz, mined-9_20n.npz,
+    mined-9_31s.npz, mined-9_30e.npz, mined-9_04c.npz]
+  groups: [6_78e, 6_38s, 6_28s, 6_29w, 6_3aw, 6_2ce, 9_15w, 9_05e, 9_20c, 9_10s, 9_10c, 9_20n, 9_31s, 9_30e, 9_04c]
+  coeff: 0.05

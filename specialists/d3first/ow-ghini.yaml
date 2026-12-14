@@ -5,3 +5,10 @@
 extends: [../ow-ghini.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 start_states: ['0_31*_[0-9]', '0_21*_[0-9]']   # no d3first state enters 0:0x40 or 0:0x41
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_31r.npz, mined-0_21s.npz, mined-0_21cave.npz, mined-0_21c.npz, mined-0_31n.npz]
+  groups: [0_31r, 0_21s, 0_21cave, 0_21c, 0_31n]
+  coeff: 0.05
