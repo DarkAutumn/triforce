@@ -4674,11 +4674,25 @@ holds the research, the design and the proof.
   saved states: "I think this has been bad all the way down, fruit of a poisoned tree. Keep the code, restart
   everything that from 1x45 and beyond. Let's just get it right."). Nothing after 1x44 is edited. Everything from
   1x45 on is rebuilt from real play of the new route: the walk from 1x44's entry on; 2.0.4.0's team's whole games
-  from power on (the two official sets, seeds 0-999 and 1000-1999) and its 18 segment chains on the new route,
-  BOOMERANG masked and the split swing off; the harvest from those games (2.0.4's cleaning); the tables (`chain_hp`
-  from that harvest, `heart_value` refitted by HeartScale's command); every d3first track for a door from 1x45 on
-  explored again from the new walk (the overworld's r59 teachers' and the 7x0d flush starts made again too); every
-  demonstration whose states come after 1x44 recorded again. What lies before 1x45 is kept.
+  from power on (the two official sets, seeds 0-999 and 1000-1999), BOOMERANG masked and the split swing off; the
+  harvest from those games (`harvested/261214-gen6h`: 79,734 arrivals at 266 doors, 2.0.4's cleaning dropped 4
+  candle states); `chain_hp` from those games; every d3first track for a door from
+  1x45 on explored again from the new walk (the overworld's r59 teachers' and the 7x0d flush starts made again
+  too); every demonstration whose states come after 1x44 recorded again. What lies before 1x45 is kept.
+- **The tables** (the lead, Dec 14). `chain_hp.d3first.json` is refitted from the two new sets (352,316 arrivals at
+  266 doors, none unfitted), as 2.0.4's was from its own sets. The sets won 304 and 302 of 1000, where 2.0.4.0's
+  own official sets won 591 and 623. Most of the losses come before or far from Dungeon 1 (Digdogger 5x24 160 of
+  the 696 losses, Manhandla, Gleeok), because masking the boomerang changes the team's play everywhere. Their hearts
+  and bombs are still the new route's economy, and the reset rule's draws and full-hearts share keep good hearts in
+  view. `heart_value.d3first.json` stays HeartScale's table (fitted from 2.0.4.0's own chains). It loads on the new
+  route unchanged, since only 1x44's `clear` changed and its steps are the same, so no re-key was needed. It is not
+  refitted: it prices every hit by survival, and a fit on a 30%-win player would price hearts by a team that loses
+  at Digdogger. A comparison fit from the two new sets (not installed) differs by more than 30% at 85 of 267 steps.
+  It is higher in 76, where the weaker player dies more: the overworld legs after D5 at 2-3x, D5, D7 and D9. It is
+  lower in 9: D4's six are before 1x44 (a difference of data, as the fit had no D4 chains), and D9 has three. Its
+  Dungeon 9 steps hold 811 visits at 9x76, falling to 606 at 9x32. The 18 segment chains were stopped: with the
+  table kept, their main use was gone, the six before 1x45 measure an unchanged route, and they would have held the
+  queue for most of a day.
 - **The rule for such fixes** (the owner, the same day, a standing rule): "If you think there's a significant chance
   this will affect the RESULTING model (not the intermediate steps) then roll back to square one, keep everything
   before that room, rewalk and restart [...] If you think you can edit this down but the final model really wouldn't
