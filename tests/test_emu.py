@@ -329,25 +329,27 @@ B_BOX = (slice(24, 48), slice(120, 144))          # the status bar's B box (y, x
 
 def test_the_b_item_is_selected_at_the_load_and_drawn():
     """``--item``: `SelectedItemSlot` ($656) written at frame 0, held through the frames to control, the HUD's B box
-    drawing it after the first frame; only items Link holds (the Olive Garden's start: the boomerang and bombs)."""
+    drawing it after the first frame; only items Link holds (8:0x3e's start: bombs, the bow, the candle and the
+    recorder; no route takes the regular boomerang, decisions 2026-12-13)."""
     def box(spec):
         session = session_of(spec, 1)
         session.step(0)
         edits = [tuple(int(v) for v in e) for e in _native.Replay(session.replay()).edits() if e[1] == 0x656]
         return session.state.read(0x656), edits, session.screen()[B_BOX].tobytes(), session
-    plain = box(Spec(5, 0x05))
-    boomerang = box(Spec(5, 0x05, item='boomerang'))
-    bombs = box(Spec(5, 0x05, bombs=3, item='bombs'))
-    assert list(plain[3].state.b_slots) == [0, 1] and plain[0] == 0 and plain[1] == []
-    assert boomerang[:3] == (0, [(0, 0x656, 0, 0)], plain[2])
-    assert bombs[0] == 1 and bombs[1] == [(0, 0x656, 0, 1)] and bombs[2] != plain[2]
+    plain = box(Spec(8, 0x3e))
+    candle = box(Spec(8, 0x3e, item='candle'))
+    bombs = box(Spec(8, 0x3e, bombs=3, item='bombs'))
+    assert list(plain[3].state.b_slots) == [1, 2, 4, 5] and plain[0] == 1 and plain[1] == []
+    assert candle[0] == 4 and candle[1] == [(0, 0x656, 1, 4)] and candle[2] != plain[2]
+    assert bombs[:3] == (1, [(0, 0x656, 1, 1)], plain[2])
     assert _native.replay_verify(bombs[3].replay())['frames'] == bombs[3].frames
     assert bombs[3].file_name(datetime(2026, 11, 24, 10, 15, 2)) == \
-        '5x05_E_bombs3_itembombs_seed1_261124-101502.tfreplay'
-    with pytest.raises(ValueError, match='candle: Link does not hold it at this start; he holds boomerang, bombs'):
-        session_of(Spec(5, 0x05, item='candle'), 1)
-    with pytest.raises(ValueError, match=r'bombs: .*StatusBar_CheckMissingItem.*he holds boomerang$'):
-        session_of(Spec(5, 0x05, bombs=0, item='bombs'), 1)
+        '8x3e_S_bombs3_itembombs_seed1_261124-101502.tfreplay'
+    with pytest.raises(ValueError, match='boomerang: Link does not hold it at this start; he holds bombs, bow, candle, '
+                                         'recorder'):
+        session_of(Spec(8, 0x3e, item='boomerang'), 1)
+    with pytest.raises(ValueError, match=r'bombs: .*StatusBar_CheckMissingItem.*he holds bow, candle, recorder$'):
+        session_of(Spec(8, 0x3e, bombs=0, item='bombs'), 1)
 
 
 # ---------------------------------------------------------------------------------------------- --enemies

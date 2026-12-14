@@ -20,7 +20,7 @@ from triforce.specialist import load_specialist
 from .conftest import REPO_STATES_DIR, require_rom, require_state
 
 ARRIVAL = Path(__file__).parent / 'fixtures' / 'd3first_0_4ce_h1000_89.state'
-WALK = 'd3first_0_4ce_0'                                                        # the walk's door: row $85
+WALK = 'd3first_0_4ce_0'                                                        # the walk's door: row $8D
 
 
 def _first(state: str):
@@ -44,6 +44,9 @@ def test_link_entering_0x4c_above_the_edges_override_pair_is_on_the_wavefront():
 
 
 def test_the_walks_row_keeps_its_target():
+    """The walk's own entry (NoPickup's walk, Dec 13: row $8D; Walk58's was $85 with the target W) is on the
+    wavefront: a direction and a distance under the ceiling."""
     require_state(WALK)
-    _, target = _first(WALK)
-    assert target[:4].tolist() == [0.0, 0.0, 1.0, 0.0]               # W, as before the change
+    env, target = _first(WALK)
+    assert bytes(env.state.ram)[0x84] == 0x8D
+    assert target[:4].tolist() == [1.0, 0.0, 0.0, 0.0] and round(float(target[4]) * 32) == 27   # N

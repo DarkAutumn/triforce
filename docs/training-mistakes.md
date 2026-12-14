@@ -418,6 +418,13 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   `tests/test_entry_rule.py::test_every_walked_door_is_planned_at_the_value_the_walk_brought`.
 - **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route): after any walk, the
   tables made from the walk (the reset rule, the hearts and bombs table) are rebuilt on it, and `start_audit` is clean.
+- **Again (Dec 14):** NoPickup's walk from 1x44 on (Dec 13) left the table as it was. The suite's `PLANNED` test
+  caught three overworld doors: `0_34c`, `0_44n` and `0_44c`, the last with a value outside its set. The rebuilt
+  explorer tracks of those doors (`--layout route`) had been made in the old plan's layouts. The table was brought onto
+  the walk with `r43_seeds.py walk`, the walk step `rule` ends with, applied to the current table. The scans were not
+  redone: Seeds43's archive scans are nowhere on the machine, and a full `reach` and `rule` would give the walked doors
+  exactly the walk's values while taking every other value from scans that do not depend on the walk. The three doors'
+  tracks were built again.
 
 ### M26. A teacher's last checkpoint passed the training-window judge while one start had collapsed (Dec 5)
 
