@@ -1336,19 +1336,26 @@ def write_view(team: dict, into: Path, evaluations: bool = True, readonly: bool 
     ``<family>/<pointer>`` files (``promoted``, ``promoted.<route>``, ``late.<route>``, ``room.<route>.<room>``,
     ``pointer_name``) naming each slot's run, and
     ``<family>/<run>/`` per run: links to every file of the sealed run, an ``act`` file (``<mode> <sha1>``, the
-    slot's), and (``evaluations``) links to the evaluations filed for the run (the latest of each name).  The folder
-    is made read-only (``readonly``): a tool that would write into a run through it fails.  What ``--team`` plays,
-    and ``triforce store view`` (old-version trees)."""
+    slot's), and (``evaluations``) links to the evaluations filed for the run (the latest of each name).  Two runs of
+    one name in one family's slots (``gen5-wallmaster-7x0d/r1`` and ``gen5-wallmaster-1x45/r1`` in Wallmaster's two
+    room slots) each get a folder: the later one (by slot key) is ``<run family>.<run>`` (its ``/`` as ``.``).  The
+    folder is made read-only (``readonly``): a tool that would write into a run through it fails.  What ``--team``
+    plays, and ``triforce store view`` (old-version trees)."""
     into = Path(into)
     if into.exists() and any(into.iterdir()):
         raise StoreError(f"{into} exists and is not empty")
     into.mkdir(parents=True, exist_ok=True)
     filed = _filed_evaluations() if evaluations else {}
     acts: dict = {}
+    held: dict = {}             # (family, folder name) -> the run identity it holds
     for key, slot in sorted(team['slots'].items()):
         family, _, _ = split_slot(key)
         run = parse_run(slot['run'])
-        folder = into / family / run.name
+        name = run.name
+        if held.setdefault((family, name), run.identity) != run.identity:
+            name = run.identity.replace('/', '.')
+            held.setdefault((family, name), run.identity)
+        folder = into / family / name
         mode = f"{slot['act']} {slot['sha1']}\n"
         if acts.setdefault(str(folder), mode) != mode:
             raise StoreError(f"team {team['name']}: run {run.identity} plays in two slots of {family} with two act "
@@ -1358,11 +1365,11 @@ def write_view(team: dict, into: Path, evaluations: bool = True, readonly: bool 
             for entry in sorted(run.path.iterdir()):
                 if entry.name != 'act':
                     (folder / entry.name).symlink_to(entry)
-            for name, target in filed.get(run.identity, {}).items():
-                if not (folder / name).exists():
-                    (folder / name).symlink_to(target)
+            for evaluation, target in filed.get(run.identity, {}).items():
+                if not (folder / evaluation).exists():
+                    (folder / evaluation).symlink_to(target)
             (folder / 'act').write_text(mode, encoding='utf-8')
-        (into / family / pointer_name(key)).write_text(run.name + '\n', encoding='utf-8')
+        (into / family / pointer_name(key)).write_text(name + '\n', encoding='utf-8')
     (into / 'TEAM.json').write_text(json.dumps(team_record(team), indent=2) + '\n', encoding='utf-8')
     if readonly:
         make_readonly(into)

@@ -123,6 +123,21 @@ def test_teams_overrides_and_views(shared):
         (view / 'zol' / 'r3' / 'eval.json').write_text('{}')
 
 
+def test_two_runs_of_one_name_in_one_familys_slots_each_get_a_folder_in_the_view(shared):
+    """2.0.5.0's teachers: Wallmaster's two room slots hold ``gen5-wallmaster-7x0d/r1`` and ``gen5-wallmaster-1x45/r1``;
+    one ``wallmaster/r1`` folder can't hold both (two act files), so the later slot's run gets ``<family>.<run>``."""
+    family, seven, one = _sealed('wallmaster', 'r1'), _sealed('gen5-wm-7x0d', 'r1'), _sealed('gen5-wm-1x45', 'r1')
+    store.create_team('t1', {'wallmaster': store.slot_of(family)}, 'test')
+    team = store.effective_team('t1+wallmaster@d3first[7x0d]=gen5-wm-7x0d/r1+wallmaster@d3first[1x45]=gen5-wm-1x45/r1')
+    view = store.write_view(team, shared.parent / 'view')
+    pointers = {name: (view / 'wallmaster' / name).read_text().strip()
+                for name in ('promoted', 'room.d3first.7x0d', 'room.d3first.1x45')}
+    assert pointers == {'promoted': 'r1', 'room.d3first.1x45': 'gen5-wm-1x45.r1', 'room.d3first.7x0d': 'gen5-wm-7x0d.r1'}
+    for name, run in (('r1', family), ('gen5-wm-1x45.r1', one), ('gen5-wm-7x0d.r1', seven)):
+        assert (view / 'wallmaster' / name / 'ckpt.pt').resolve() == run.path / 'ckpt.pt'
+        assert (view / 'wallmaster' / name / 'act').read_text().split()[1] == store.get_run(run)['sha1']
+
+
 def test_a_group_puts_one_run_in_every_slot_of_its_families_on_its_route(shared, capsys):
     """``+@GROUP=FAMILY/RUN`` (round 40): every member family's route slot and late slot (added where the base has
     none), the bare slots (``d2first``) and a family in no group left as the base has them; the slots a group filled
