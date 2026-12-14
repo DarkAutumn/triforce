@@ -851,8 +851,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   Nov 25: "We should only need 1 save state per 'door/entry' to a room to do all of our work", "The layout that
   spawns should be real, not fake", "We should never train on an un-real state"): chain 0 only, every state from
   `python -m triforce.entry_states walk --route d3first` (power on by controller inputs, the machine carried from door
-  to door with no redraw, no fresh room, no refill; each room's kills by routes.yaml `clear:`; after Dungeon 1 each
-  leg and dungeon walked as its own segment from the dungeon exit's checked state, `walk --segment`), its record
+  to door with no redraw, no fresh room, no refill; each room's kills by routes.yaml `clear:`; since 2.0.5.0 one walk
+  carried from power on to Ganon's room, resumed where the route changed (`walk --start-step N --source <carry>`), a
+  fight the explorer can't end played by a rule or a won game as the record's own segment; docs/routes/d3first.md
+  "The states as built"), its record
   `triforce/states/d3first_walk.json` (each walk's commit and start, every door's walk, bytes and file sha256). A
   state no walk made, or a walked file edited afterwards, is UNWALKED to the audit; `build` and `path` refuse the
   route.

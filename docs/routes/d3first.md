@@ -514,6 +514,18 @@ Gohma 6:0x1c (213). The explorer needed 8 attempts at 5:0x65 from E (chains 0, 2
 
 ## The states as built
 
+**2.0.5.0, Dec 13-14 (NoPickup; the owner: 1:0x44 crossed, the boomerang never taken, "restart everything that
+from 1x45 and beyond")**: every door from 1:0x45 (step 76) to Zelda's room 9_32s (274), 195 doors, walked again in
+one walk from the frozen `../triforce-gen55` (no-pickup `60357934`): Walk58's walk resumed at 1x44 from its carried
+`1_44w` (`--start-step 75`; the carried machine is the installed file with the hearts the record names, `[64, 249]`:
+one heart), every leg and dungeon carried on with no segment start (the old walk's seven segments, each from a door
+state set to the route, are gone); 9x61's block clip by a script made again from the new `9_61e` (`r44_clip61.py`,
+take 3, unhit); Ganon (273 -> 274) not ended by the explorer at 6000 or 20000 iterations and refused to round 29's
+rule by the opening mask, so 9_32s is the first won game of 2.0.4.0's team (split off) from the walk's own `9_42s`
+(20 of 20 won, seed 0), written as the walk writes a door, its own segment in the record (`ganon-nopickup-s273`, the
+lead, Dec 14). 1x44 crossed with no kill and no heart lost. Installed `--partial`; `entry_states audit` clean (269
+states, 0 problems); `pending_walk` empty.
+
 **2.0.3.0, Dec 5** (1x53's wall before its fight, `wall_fight_rooms`): the 14 doors after 1x53, `1_43s` (step 66)
 to Dungeon 1's exit `0_37c_v2` (79), walked again with 1x53 listed, resuming Walk58's walk from its carried
 `1_53s` (`entry_states walk --start-step 65 --last-step 79`), installed `--partial`. Link leaves 1x53 with the same

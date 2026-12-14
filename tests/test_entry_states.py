@@ -66,18 +66,16 @@ RETIRED = """0_38s_v2 0_47c 0_47cave 0_47e 0_48n 0_48w_v2 9_00cave 9_07c 9_07s 9
 def test_no_door_waits_for_the_next_walk():
     """`pending_walk`: a door whose walk record numbers another step than the route gives its name now, or whose step's
     exit is not the one it was walked to, or that comes at or after a crossing the route changed (rebuild), or whose
-    name is no step any more (retired): none on `d3first` since Stage78's walk (0x38 from W walked to N, 9:0x16 from W
-    at 245, the ring stretch's doors gone) but every door from 1:0x45 on, reached through 1:0x44's old fight (the
-    owner, Dec 13: crossed now; the walk from 1:0x44 empties it again), none on a route of bare names."""
-    record = entry_states.read_walk_record('d3first', str(REPO_STATES_DIR))
-    first = entry_states.RouteIndex('d3first').by_name['d3first_1_45w']
-    assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == {
-        name: 'rebuild' for name, door in entry_states.walk_record_v2(record)['doors'].items()
-        if door['route_step'] >= first}
+    name is no step any more (retired): none on `d3first` since NoPickup's walk (the owner, Dec 13: 1:0x44 crossed,
+    every door from 1:0x45 on walked again, 1:0x45's crossing recorded `clear: false`; Stage78's 0x38 from W walked to
+    N, 9:0x16 from W at 245), none on a route of bare names."""
+    assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == {}
     assert entry_states.pending_walk(DEFAULT_ROUTE, str(REPO_STATES_DIR)) == {}
+    record = entry_states.walk_record_v2(entry_states.read_walk_record('d3first', str(REPO_STATES_DIR)))
     index = entry_states.RouteIndex('d3first')
     states = str(REPO_STATES_DIR)
-    door = entry_states.walk_record_v2(record)['doors']['d3first_0_38w_v2_0.state']
+    assert record['doors']['d3first_1_45w_0.state']['clear'] is False
+    door = record['doors']['d3first_0_38w_v2_0.state']
     assert door['exit'] == index.steps[index.by_name['d3first_0_38w_v2']].exit == 'N'
     assert index.step_of(os.path.join(states, 'd3first_9_16w_0.state')) == index.by_name['d3first_9_16w'] == 245
     assert not any(os.path.exists(os.path.join(states, f'd3first_{name}_0.state')) for name in RETIRED)
