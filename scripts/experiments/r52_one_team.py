@@ -5,8 +5,9 @@
     python scripts/experiments/r52_one_team.py gen1-one/im256 --base 2.0.0.15
 
 One ``+@GROUP=RUN`` a teacher of ``triforce/groups.yaml`` (``store.group_slots``: every member family's
-``family@route`` and ``family@route:late``), so every family of the route plays RUN on every step; the bare slots
-(``d2first``) stay the base's. The groups cover every family the route's steps name (tests/test_lab_groups.py)."""
+``family@route`` and ``family@route:late``, a room member's room slot), so every family of the route plays RUN on every
+step; the bare slots (``d2first``) stay the base's. The groups cover every step the route names
+(tests/test_lab_groups.py)."""
 
 import argparse
 import sys
