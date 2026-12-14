@@ -1471,7 +1471,7 @@ fn d3first_crosses_dungeon_2s_goriya_room() {
 fn the_link_block_reads_the_routes_rupee_reserve() {
     let Some(mut nes) = open_core() else { return };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, clear: true}";
+    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, treasure: refuse, carriers: false, clear: false}";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(step).count(), 1, "the route's step of 1:0x44 from W");
     let routes = routes.replace(step, &step.replace("exit: E,", "exit: E, rupee_reserve: 2,"));
@@ -1519,7 +1519,7 @@ fn the_link_block_reads_the_routes_rupee_reserve() {
 fn arrows_follow_the_purse_while_the_rupees_count() {
     let Some(mut nes) = open_core() else { return };
     let read = |name: &str| std::fs::read_to_string(common::repo().join("triforce").join(name)).unwrap();
-    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, clear: true}";
+    let step = "- {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, treasure: refuse, carriers: false, clear: false}";
     let routes = read("routes.yaml");
     assert_eq!(routes.matches(step).count(), 1, "the route's step of 1:0x44 from W");
     let routes = routes.replace(step, &step.replace("exit: E,", "exit: E, rupee_reserve: 8,"));

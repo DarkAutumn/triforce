@@ -17,20 +17,19 @@ error; numbers the records lack are null, never zero):
   ``game_ended``; ``furthest_step``.
 - ``all``, ``by_step``, ``by_room``, ``by_family``: visits, runs, exits, wrong exits, deaths, stuck, other endings;
   per visit: hits, hearts lost, health in and out, frames (with median and 90th percentile), linger (longest quiet
-  stretch, terminal tail), bombs used, keys used, cheated bombs, keys and rupees, B-slot writes, shots, shots lined
-  up, lined-up decisions and those not fired, kills far, near and other, shots that hit, beams lost, frames holding
-  the beams and the visit frame they were first lost (``crates/zelda/src/beams.rs``).
+  stretch, terminal tail), bombs used, keys used, cheated bombs, keys and rupees, shots, shots lined up, lined-up
+  decisions and those not fired, kills far, near and other, shots that hit, beams lost, frames holding the beams and
+  the visit frame they were first lost (``crates/zelda/src/beams.rs``).
 - ``beams``: rooms cleared holding the beams and the frames to the entry of the room that took them (from each
   visit's health, any record), the frame they were first lost (round 40's counters), runs that never lost them,
   where they were lost first.
-- ``items`` (2.0.5.0): a run's cheated bombs, keys and rupees, and beside them its B-slot writes (``b_slot_writes``:
-  the boomerang taken off B where BOOMERANG is off, `zelda::Session::set_boomerang_off`; the run's condition, never
-  counted as a cheat), each a mean over the runs whose records carry it, with the runs that had any.
+- ``items`` (2.0.5.0): a run's cheated bombs, keys and rupees, each a mean over the runs whose records carry it, with
+  the runs that had any.
 - ``time``: frames from the start to entering each route step (n, mean, median, 90th percentile) and to the end.
 - ``runs``: the per-run values, aligned with ``seeds`` (``result`` one letter a run: w win, d death, s stuck, e
   error), for pairing two files by seed (``compare``): frames, hearts at the end, hearts lost, hits, shots, shots
-  that hit, kills far and near, the beams measures, cheated items and B-slot writes, ``enter`` (frames to entering
-  each step, null where not entered) and ``end``.
+  that hit, kills far and near, the beams measures, cheated items, ``enter`` (frames to entering each step, null
+  where not entered) and ``end``.
 - ``goals`` (round 40, ``crates/zelda/src/goals.rs``): by route step, what the step expected of a visit from the
   route's data (a screen wrap, no hit where a path is planned, the carriers) beside what happened: visits, those the
   route crossed (no FIGHT objective) and the kills the drop cycle counted in them (carriers aside), WorldKillCycle on
@@ -134,11 +133,11 @@ def distribution(values: list) -> Optional[dict]:
 
 # A visit's per-visit figures (``visit_figures``), in the order the reader shows them.
 VISIT_MEANS = ('hits', 'hearts_lost', 'health_in', 'health_out', 'linger_max_frames', 'linger_tail_frames',
-               'bombs_used', 'keys_used', 'cheated_bombs', 'cheated_keys', 'cheated_rupees', 'b_slot_writes', 'shots',
-               'shots_lined', 'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other', 'kill_distance',
-               'shots_hit', 'beams_lost', 'held_frames', 'beams_lost_visit', 'aimless_frames')
-# A run's cheated items and, beside them, its B-slot writes (2.0.5.0: the run's condition, not a cheat): ``items``.
-ITEM_RUN_FIELDS = ('cheated_bombs', 'cheated_keys', 'cheated_rupees', 'b_slot_writes')
+               'bombs_used', 'keys_used', 'cheated_bombs', 'cheated_keys', 'cheated_rupees', 'shots', 'shots_lined',
+               'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other', 'kill_distance', 'shots_hit',
+               'beams_lost', 'held_frames', 'beams_lost_visit', 'aimless_frames')
+# A run's cheated items: ``items``.
+ITEM_RUN_FIELDS = ('cheated_bombs', 'cheated_keys', 'cheated_rupees')
 BEAM_FIELDS = ('shots', 'shots_lined', 'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other',
                'kill_distance', 'beams_lost')
 
@@ -161,7 +160,7 @@ def visit_figures(visit: dict, kind: str = 'chain') -> dict:
         'linger_max_frames': linger.get('max_frames'), 'linger_tail_frames': linger.get('tail_frames'),
         'bombs_used': visit.get('bombs_used'), 'keys_used': keys,
         'cheated_bombs': visit.get('cheated_bombs'), 'cheated_keys': visit.get('cheated_keys'),
-        'cheated_rupees': visit.get('cheated_rupees'), 'b_slot_writes': visit.get('b_slot_writes'),
+        'cheated_rupees': visit.get('cheated_rupees'),
         **{field: visit.get(f'beam_{field}') for field in BEAM_FIELDS},
         'shots_hit': visit.get('beam_shots_hit') if new else None,
         'held_frames': visit.get('beam_held_frames') if new else None,
@@ -1358,9 +1357,7 @@ def show(stats: dict, rooms: int = 20, family: Optional[str] = None) -> str:
         runs_with = lambda name: (items.get(name) or {}).get('runs_with', 0)  # noqa: E731
         lines.append('a run: cheated ' + ', '.join(
             f"{name[len('cheated_'):]} {mean_text(items.get(name))} ({runs_with(name)} runs)"
-            for name in ITEM_RUN_FIELDS[:3])
-            + f"; B-slot writes (the boomerang off B, the run's condition, no cheat) "
-              f"{mean_text(items.get('b_slot_writes'))} ({runs_with('b_slot_writes')} runs)")
+            for name in ITEM_RUN_FIELDS))
     if stats.get('by_step') and not family:
         lines += ['', '## Route steps', '']
         rows = []

@@ -456,10 +456,6 @@ pub struct RoomRecord {
     /// the frames of the steps begun with the sword blocked (as an evaluation's visit).
     pub bubble_touches: u32,
     pub sword_blocked_frames: u64,
-    /// 2.0.5.0: the times the boomerang was taken off B during the visit (`zelda::Session::set_boomerang_off`: B
-    /// set to what the game would hold without a boomerang). The run's condition (the backlog's arm: "the boomerang
-    /// never put on B"), not a cheat: counted apart from `cheated`.
-    pub b_slot_writes: u32,
     /// The visit's calm stretches (`zelda::aimless`, round 38: JSON `aimless_frames`, `calm_frames`,
     /// `calm_needed_frames`, `calm_stretches`, `calm_decisions`, `calm_away`, `calm_reversals`).
     pub aimless: AimlessSummary,
@@ -539,7 +535,6 @@ impl RoomRecord {
             hits_dealt: 0,
             bubble_touches: 0,
             sword_blocked_frames: 0,
-            b_slot_writes: 0,
             aimless: AimlessSummary::default(),
             step: None,
             clips_allowed,
@@ -583,7 +578,6 @@ impl RoomRecord {
         let o = m.as_object_mut().expect("object");
         o.insert("bubble_touches".into(), json!(self.bubble_touches));
         o.insert("sword_blocked_frames".into(), json!(self.sword_blocked_frames));
-        o.insert("b_slot_writes".into(), json!(self.b_slot_writes));
         for (name, value) in self.aimless.fields() {
             o.insert(name.into(), json!(value));
         }
@@ -1465,14 +1459,6 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     /// its `clips:` switch with the run-time one, and the wraps the objective vetoes; every step (the 10th kill, the
     /// bomb count and the cheat ledger's grant change within a room).
     fn update_disabled_kinds(&mut self) {
-        // 2.0.5.0: with BOOMERANG off for the acting family, the boomerang is never left on B; each write is counted
-        // in the room's record.
-        let boomerang = self.current.as_ref().expect("acting specialist").config.items.boomerang;
-        if self.session.set_boomerang_off(!boomerang)
-            && let Some(record) = self.result.as_mut().and_then(|r| r.rooms.last_mut())
-        {
-            record.b_slot_writes += 1;
-        }
         let state = self.session.state().clone();
         let map = self.session.game_map().clone();
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);

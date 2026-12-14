@@ -87,8 +87,10 @@ audit, not this one (round 43, ``crates/env/src/start_states.rs``).
 
 A walked route that changed after its walk (2.0.3.0: ``d3first`` without the red ring's stretch and 0x47's heart,
 decided while no walk could run) has doors that wait for the next walk (``pending_walk``): a door whose walk record
-names another step than the route now gives its name was walked on the route before the change, from a machine the
-new route never brings there (its containers, bombs, kills): PENDING-WALK, its only flag, until the walk rebuilds
+names another step than the route now gives its name, or that comes at or after a door the walk reached by a crossing
+the route has changed (its recorded ``clear``; 2.0.5.0: 1:0x44 crossed without its kills), was walked on the route
+before the change, from a machine the new route never brings there (its containers, bombs, kills, items):
+PENDING-WALK, its only flag, until the walk rebuilds
 it; a door whose name is no step of the route any more is RETIRED, removed by the walk's ``install``.  Both keep the
 audit from being clean, and a task that would start from one is refused (``triforce.inputs.check_pending_walk``).
 
@@ -1460,23 +1462,37 @@ def pending_walk(route: str, states_dir: str = STATES_DIR, index: Optional['Rout
     where the walk record's ``route_step`` is not the step the route now gives the door's name (steps were added or
     removed before it since the walk: the machine that walk carried there is not the one the route brings), or where
     the exit the walk recorded for the door's step (``exit``; a record without one: ``WALKED_EXITS``) is not the step's
-    exit now (its tracks were explored to the old one), ``'retired'`` where the name is no step of the route any
-    more.  Empty for a route without a walk record, and once a walk of the route as it stands is installed.
-    ``index``: the route's ``RouteIndex``."""
+    exit now (its tracks were explored to the old one), or where the door comes at or after a door whose recorded
+    crossing (``clear`` of its ``from_step``) is not the route's now (2.0.5.0, 1:0x44 crossed without its kills: every
+    machine carried on from the old crossing holds its kills and the boomerang), ``'retired'`` where the name is no
+    step of the route any more.  Empty for a route without a walk record, and once a walk of the route as it stands
+    is installed.  ``index``: the route's ``RouteIndex``."""
     namespace = route_namespace(route) if route in native_routes() else None
     record = read_walk_record(namespace, states_dir) if namespace else None
     if record is None:
         return {}
     index = RouteIndex(route) if index is None else index
     legacy = WALKED_EXITS.get(route, {})
+    doors = walk_record_v2(record)['doors']
+
+    def crossing_changed(door: dict) -> bool:
+        step, clear = door.get('from_step'), door.get('clear')
+        if step is None or not 0 <= step < len(index.steps):
+            return False
+        now = index.steps[step].clear
+        return clear != now or type(clear) is not type(now)
+
+    changed = [door['route_step'] for door in doors.values() if crossing_changed(door)]
+    first_changed = min(changed, default=None)
     pending = {}
-    for name, door in walk_record_v2(record)['doors'].items():
+    for name, door in doors.items():
         label = state_label(name).rsplit('_', 1)[0]
         step = index.by_name.get(label)
         walked_exit = door.get('exit', legacy.get(label))
         if step is None:
             pending[name] = 'retired'
-        elif step != door['route_step'] or (walked_exit is not None and walked_exit != index.steps[step].exit):
+        elif step != door['route_step'] or (walked_exit is not None and walked_exit != index.steps[step].exit) \
+                or (first_changed is not None and door['route_step'] >= first_changed):
             pending[name] = 'rebuild'
     return pending
 

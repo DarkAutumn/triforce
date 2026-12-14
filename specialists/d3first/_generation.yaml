@@ -46,11 +46,9 @@ reward:
   # `stuck` -11.8 (2.0.3.0's code: -22.5, -22.8, -19.9, -11.2).
 # The boomerang off (2.0.5.0, the no-boomerang run; the owner, Dec 8: "try a run where the only thing we do is remove
 # the boomerang"; backlog "A run with the boomerang removed"): BOOMERANG masked in every task of the generation, and
-# B never left on the boomerang while Link holds another B item (`zelda::Session::set_boomerang_off`): the game puts it
-# there by itself at Dungeon 1's pickup with no other B item and when bombs run out, and each time the next B item
-# would pay a 123-125 frame trip to the item screen; B holds instead what the game would hold without a boomerang, so
-# no trip such a game pays is saved. Dungeon 1's pickup stays (skipping it is a rejected idea); only its use goes.
-# 2.0.3.0's fastest clean win opened the item screen 44 times, 25 of them to the boomerang. No task turns it back on.
+# Dungeon 1's boomerang never taken (the owner, Dec 13: "No boomerang means DONT pick it up. That room needs to bypass
+# the goriyas and don't get the boomerang"): every route crosses 1:0x44 W to E without the kills that make it appear
+# (routes.yaml's `dungeon-1` block). No task turns BOOMERANG back on.
 items:
   boomerang: false
   # The split swing on in every task (2.0.5.0; the owner, Dec 8 and Dec 13; docs/split-swing-design.md): SWORD and BEAMS

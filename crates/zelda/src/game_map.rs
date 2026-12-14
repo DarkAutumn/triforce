@@ -2898,7 +2898,8 @@ mod tests {
             (retreats[0].location(), retreats[0].exit.as_str(), retreats[0].retreat.as_deref()),
             (loc(0, 0x0a), "cave", Some("S"))
         );
-        // 0x5b's last pass (W) takes its bombs whatever Link holds (round 23; decisions 2026-11-14); Dungeon 5's
+        // Dungeon 1 refuses 0x44's boomerang (the owner, Dec 13: never taken); 0x5b's last pass (W) takes its bombs
+        // whatever Link holds (round 23; decisions 2026-11-14); Dungeon 5's
         // crossed rooms skip their items, 0x66 on entry too, and 0x65 refuses its bombs westbound (round 24); Dungeon
         // 7 leaves 0x69's bombs, 0x38's rupees and 0x0c's item and takes 0x1b's bombs at 4 bombs or fewer (the owner, Nov 17);
         // Dungeon 6 leaves 0x68's compass and 0x28's rupees (round 27; round 31: 0x29's key is taken, phase IX);
@@ -2914,6 +2915,7 @@ mod tests {
             rules,
             [
                 (loc(2, 0x5e), "S", TreasureRule::Clear),
+                (loc(1, 0x44), "W", TreasureRule::Refuse),
                 (loc(3, 0x5b), "S", TreasureRule::Skip),
                 (loc(3, 0x69), "N", TreasureRule::Skip),
                 (loc(3, 0x69), "cave", TreasureRule::Skip),
@@ -4542,7 +4544,8 @@ mod tests {
             .filter(|s| !s.carriers)
             .map(|s| (s.location(), s.entry.as_str()))
             .collect();
-        assert_eq!(off, [(loc(3, 0x69), "N"), (loc(3, 0x69), "cave"), (loc(6, 0x2c), "E")]);
+        let expected = [(loc(3, 0x69), "N"), (loc(3, 0x69), "cave"), (loc(1, 0x44), "W"), (loc(6, 0x2c), "E")];
+        assert_eq!(off, expected);
         let wizzrobes = map.routes["d3first"].iter().position(|s| s.location() == loc(6, 0x2c)).unwrap();
         assert!(!crate::goals::step_goals(&map, "d3first", wizzrobes).carriers);
     }

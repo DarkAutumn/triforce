@@ -118,7 +118,7 @@
 # d2first: wood sword, east along row 5 to Dungeon 2 (3 hearts), Dodongo, his heart container and the D2 triforce
 # (warps Link to 0x3c); round to 0x2c, bomb its rock wall for the take-any cave's heart container (5 hearts), the
 # white sword at 0x0a, then west and south to Dungeon 1 (out and back in at its entrance for the open N door, 0x53's
-# bomb wall, the bow cellar and the boomerang; phase IX) through
+# bomb wall, the bow cellar, 0x44 crossed without the boomerang; phase IX) through
 # Aquamentus (6 hearts) to the D1 triforce (warps Link to 0x37); then east and south to 0x67's secret cave (bomb, 30
 # rupees) and on to Dungeon 3 (0x74) by the wrap exit or along row 6, the raft cellar, Manhandla (7 hearts) and the D3
 # triforce (warps Link to 0x74); then back to 0x65, by raft from 0x55 to the island 0x45 and Dungeon 4
@@ -182,8 +182,8 @@ d2first:
 # (asm:Door_SetEnteringDoorwayOpened) and the entry's layout draws 0x73's N key door open and saves its flag
 # (asm:Door_LayOut), so no key is spent, then or later; N through 0x63 and 0x53 (its five Stalfos for the key), one
 # bomb at 0x53's N wall (requires_bombs) into 0x43 from S.  0x72, 0x74, 0x52 and 0x42 are left out; the keys come out
-# even (3 in, 3 out).  The boomerang (0x44) stays.  0x73's N key door is `keep_out` (round 31: MOVE into it only on
-# the step that leaves N, so leaving S never spends a key on it).
+# even (3 in, 3 out).  0x44 is crossed and its boomerang never taken (the `dungeon-1` block).  0x73's N key door is
+# `keep_out` (round 31: MOVE into it only on the step that leaves N, so leaving S never spends a key on it).
 - include: dungeon-1
 # To Dungeon 3 (round 22, the owner, Nov 13; docs/routes/overworld.md): 0x38 S into the Leever room 0x48 is forced (0x37
 # leads only E, 0x38 only N/S/W); S through 0x58 and 0x68 to 0x67, bomb its rock wall (first quest only) and take
@@ -934,7 +934,14 @@ blocks:
   - {level: 1, room: '0x23', specialist: goriya, entry: W, exit: S, clear: true}
   - {level: 1, room: '0x33', specialist: stalfos-keese-gel, entry: N, exit: S, clear: false}
   - {level: 1, room: '0x43', specialist: stalfos-keese-gel, entry: N, exit: E, clear: false}
-  - {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, clear: true}
+  # 0x44 is crossed W to E on every route, and the wooden boomerang is never taken on any (the owner, Dec 13: "No
+  # boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the boomerang"; "that regular
+  # boomerang room is always skip in 100% and any% [...] never fight [...] the regular boomerang is never touched"):
+  # its E door is open (zelda-asm docs/level-1.md), and the boomerang appears only when its three Red Goriyas are
+  # dead (asm:Secret_CheckUnderworld, trigger 7), so no kill: its Goriyas are no bomb carrier targets either
+  # (`carriers: false`, as 3:0x69's line; inert on d2first); should a fight make it appear, taking it costs
+  # (`treasure: refuse`).
+  - {level: 1, room: '0x44', specialist: goriya, entry: W, exit: E, treasure: refuse, carriers: false, clear: false}
   - {level: 1, room: '0x45', specialist: wallmaster, entry: W, exit: N, clear: false}
   - {level: 1, room: '0x35', specialist: boss-aquamentus, entry: S, exit: E, clear: true}
   - {level: 1, room: '0x36', specialist: stalfos-keese-gel, entry: W, exit: triforce, clear: true}

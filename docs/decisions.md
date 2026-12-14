@@ -4606,9 +4606,9 @@ the lead's plan: "YEs, that scope is fine, but keep a close eye on unintended co
 The next fresh generation after 2.0.4.0. The owner: "Don't pause for me on the next retrain, I think we've talked it
 through enough" (Dec 13). In it:
 
-- **The boomerang off**: BOOMERANG masked on every `d3first` task and never on B; Dungeon 1's pickup stays (the owner,
-  Dec 8: "a run where the only thing we do is remove the boomerang"; the item-screen trips, 1:30 of 2.0.3.0's
-  fastest clean win).
+- **The boomerang off**: BOOMERANG masked on every `d3first` task; Dungeon 1's boomerang never taken (the owner, Dec
+  8: "a run where the only thing we do is remove the boomerang"; the item-screen trips, 1:30 of 2.0.3.0's fastest
+  clean win; the pickup's removal is the entry "Dungeon 1's boomerang is never taken" below).
 - **The split swing** (the owner, Dec 8 and Dec 13; `docs/split-swing-design.md`): SWORD and BEAMS with a SPLIT form,
   the turn on the frame after the first hit on the starting side or on the last frame that still hits the other side
   (11); 0.85 a side as the lead's starting price, tuned on the teachers' reads; offered wherever it works, as the
@@ -4661,3 +4661,23 @@ holds the research, the design and the proof.
   price: below every ordinary hit, within the range a heavy hit already reaches, so it doesn't swamp the value function.
 - **Evidence:** KeyCause (`~/zelda/research/key-cause/README.md`): 2.0.4.0 lost keys at 5x66's E door (gibdo, 36 of
   44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1); 2.0.3.0 lost 16 at 3x4b.
+
+## 2026-12-13 — Dungeon 1's boomerang is never taken, on any route (the owner)
+
+- **What:** 1:0x44 is crossed W to E with no kill (`treasure: refuse, carriers: false, clear: false`) in routes.yaml's
+  shared `dungeon-1` block, so on `d2first` and `d3first` alike; the wooden boomerang appears only when the room's
+  three Red Goriyas are dead (asm:Secret_CheckUnderworld, trigger 7) and its E door is open, so no state made on the
+  route as it stands holds one. The B rule that kept a held boomerang off B (`zelda::Session::set_boomerang_off`, the
+  chain record's `b_slot_writes`) is removed: with no boomerang held it never fires, and it was a memory write.
+  `items: {boomerang: false}` stays.
+- **The data made before** (the owner, Dec 13: "you can edit the boomerang out of the memory state [...] remove the
+  boomerang and set the bombs as selected [...] that's only fixing the savestates"; the lead: tracks and harvested
+  arrivals fixed, seeds walked again): `d3first`'s walked doors from 1:0x45 on wait for the walk from 1:0x44
+  (`entry_states.pending_walk`: a door reached through a crossing the route has changed, and every door after it);
+  tracks and harvested arrivals are fixed by `python -m triforce.boomerang_fix tree` (the boomerang out, B on the bombs,
+  else the recorder, else the game's repair). A harvested arrival or a chain's handoff holding the wooden boomerang is
+  no state of a route that never takes it (`zelda::objectives::start_on_route`), so an unfixed harvest is refused.
+- **Why:** the owner (Dec 13): "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't
+  get the boomerang"; "that regular boomerang room is always skip in 100% and any% [...] never fight [...] for both
+  100 and any%, the regular boomerang is never touched." Supersedes "skipping the D1 boomerang pickup" as a rejected
+  idea. The magic boomerang stays on the 100% route.

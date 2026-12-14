@@ -162,9 +162,6 @@ pub struct Session<N: Nes> {
     /// a Keese in a room with water); the executor ends a MOVE at the fence too (`Executor::walk_fence`). The env sets
     /// it every step.
     walk_fence: bool,
-    /// 2.0.5.0 (the no-boomerang run; a family's `items: {boomerang: false}`, the env sets it every step): the
-    /// boomerang is never left on B while Link holds another B item ([`Session::deselect_boomerang`]).
-    boomerang_off: bool,
     /// The skip a CLIP of this room left cut short ([`OpenClip`]), until a MOVE finishes it (`Change::
     /// clip_finished_by_move`), Link leaves the room or another CLIP starts.
     open_clip: Option<OpenClip>,
@@ -205,7 +202,6 @@ impl<N: Nes> Session<N> {
             candle_facings: None,
             vetoed_doorways: 0,
             walk_fence: false,
-            boomerang_off: false,
             open_clip: None,
             look_ahead: LookAhead::All,
             stash: None,
@@ -415,47 +411,6 @@ impl<N: Nes> Session<N> {
     /// `crate::executor::Executor::ganon_unseen`).
     pub fn set_ganon_masked(&mut self, on: bool) {
         self.executor.ganon_unseen = on;
-    }
-
-    /// BOOMERANG is off for the acting family (`items: {boomerang: false}`, 2.0.5.0): B holds what the game would
-    /// hold if Link had no boomerang ([`Session::deselect_boomerang`]). The env sets it on every step, before it reads
-    /// the mask, so it covers what the last action, a reset's writes or a cheat left; the state and mask are rebuilt
-    /// when that changes the selection. Returns whether it wrote `SelectedItemSlot` (a chain counts the writes:
-    /// `b_slot_writes`, the run's condition, not a cheat).
-    pub fn set_boomerang_off(&mut self, on: bool) -> bool {
-        self.boomerang_off = on;
-        let wrote = self.state.is_some() && self.deselect_boomerang();
-        if wrote {
-            self.rebuild();
-        }
-        wrote
-    }
-
-    /// With BOOMERANG off ([`Session::set_boomerang_off`]), takes the boomerang off B where the game left it there:
-    /// `SelectedItemSlot` 0 while a boomerang is held becomes the slot the game's own repair of an empty selection
-    /// would choose if Link held no boomerang ([`crate::submenu::without_boomerang`]); it stays where he holds no
-    /// other B item. The game puts the boomerang on B by itself: picked up while slot 0 is selected (Dungeon 1's,
-    /// with no other B item held), and when the selected item runs out (the empty bag's backward search from bombs
-    /// lands on slot 0). A network that may never throw it (the backlog's arm: "BOOMERANG masked everywhere (and the
-    /// boomerang never put on B)") would otherwise pay a trip to the item screen (123-125 frames) for its next B item.
-    /// The write gives B exactly what a game without the boomerang would hold, so it saves no trip such a game
-    /// would pay (a BOMB after the empty bag put the recorder on B still goes to the item screen). A memory edit a
-    /// recording keeps (as an on-demand bomb's selection, [`Session::act`]). Returns whether it wrote.
-    fn deselect_boomerang(&mut self) -> bool {
-        if !self.boomerang_off {
-            return false;
-        }
-        let nes = &self.machine.nes;
-        let peek = |addr: u16| nes.peek(addr);
-        if peek(crate::submenu::ADDR_SELECTED_ITEM as u16) != 0 || !crate::submenu::holds(peek, 0) {
-            return false;
-        }
-        let slot = crate::submenu::without_boomerang(peek);
-        if slot == 0 {
-            return false;
-        }
-        self.machine.set_var(Var::SelectedItem, slot);
-        true
     }
 
     /// The facings RECORDER is kept to (None: the game state's rule, the `recorder_facings` field's); the mask is

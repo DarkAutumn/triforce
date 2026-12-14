@@ -2,9 +2,7 @@
 //! backlog "A run with the boomerang removed"), and 2.0.4.0's PPO fixes carried into the fresh generation's tasks:
 //! - every `d3first` task, as trained and as chained, masks BOOMERANG (`_generation.yaml`'s `items: {boomerang:
 //!   false}`; no task turns it back on);
-//! - the boomerang is never left on B there while Link holds another B item (`zelda::Session::set_boomerang_off`): B
-//!   holds what the game would hold without a boomerang (`zelda::submenu::without_boomerang`); a task with it on keeps
-//!   B as the game left it;
+//! - with it off, BOOMERANG is masked and B stays where the game left it (the env writes no selection);
 //! - the generation's `key_waste` 5.0 (2.0.5.0, every task) and the Wizzrobes' `left_drop_penalty` 3.0 (arm U's
 //!   overlay) are the tasks' own;
 //!   0x27 and 0x28 are ow-peahat's (the owner, Dec 10).
@@ -14,12 +12,8 @@
 mod common;
 
 use common::{TfzStore, ZCore, open_core};
-use env::StateStore;
-use env::chain::{ChainEnv, ChainStatus, Route};
 use env::config::{GameData, RamRandomization, SpecialistConfig};
 use env::specialist_env::{EnvOptions, SpecialistEnv};
-use rand::SeedableRng;
-use rand_chacha::ChaCha8Rng;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use zelda::{Action, ActionKind, MapLocation, Var};
@@ -93,111 +87,32 @@ fn the_peahat_rooms_are_ow_peahats() {
     }
 }
 
-/// An env on a `d3first` task from `start`, randomization off; `boomerang` the task's switch.
-fn env(nes: ZCore, family: &str, start: &str, boomerang: bool) -> Env {
+/// An env on a `d3first` task from `start`, randomization off, BOOMERANG off.
+fn env(nes: ZCore, family: &str, start: &str) -> Env {
     let mut config = task(family);
     config.ram_randomization = RamRandomization::default();
-    config.items.boomerang = boomerang;
+    config.items.boomerang = false;
     let opts = EnvOptions { start_state: Some(start.to_owned()), ..Default::default() };
     let mut env = SpecialistEnv::new(Arc::new(config), DATA.clone(), nes, TfzStore::new(), opts).unwrap();
     env.reset(Some(0), None).unwrap();
     env
 }
 
-fn selected(env: &Env) -> i32 {
-    env.session().state().var(Var::SelectedItem)
-}
-
-fn holds(env: &Env, slot: u8) -> bool {
-    let state = env.session().state();
-    zelda::submenu::holds(|addr| state.peek(addr), slot)
-}
-
-/// What the game would put on B in `env`'s state if Link held no boomerang.
-fn without_boomerang(env: &Env) -> i32 {
-    let state = env.session().state();
-    i32::from(zelda::submenu::without_boomerang(|addr| state.peek(addr)))
-}
-
-/// Writes `pokes` (test setup: RAM by CPU address) and plays a WAIT, after which the env has set the selection rule.
-fn wait_after(env: &mut Env, pokes: &[(u16, u8)]) {
-    for &(addr, value) in pokes {
-        zelda::Nes::poke(env.session_mut().nes_mut(), addr, value);
-    }
-    env.step(Action::parse("WAIT 4").unwrap()).unwrap();
-}
-
-/// Dungeon 5's Digdogger room from E: Link holds the boomerang, bombs and other B items. With the task's BOOMERANG
-/// off, wherever the game leaves the boomerang on B, B holds what the game would hold without a boomerang (the
-/// highest B item its backward search finds; the bombs where they are the only other one, so BOMB needs no item
-/// screen), and the boomerang stays only while Link holds nothing else; with BOOMERANG on, B stays as the game left
-/// it. The selection is not observed (`ported_observation.rs`), so nothing else changes.
+/// Dungeon 5's Digdogger room from E with the wooden boomerang held and on B (test setup: asm:InvBoomerang 1,
+/// asm:SelectedItemSlot 0, bombs held): with the task's BOOMERANG off it is masked by the `items` rule, and after a
+/// WAIT B is where the game left it (the env writes no selection).
 #[test]
-fn the_boomerang_is_never_left_on_b() {
+fn boomerang_off_masks_it_and_leaves_b_alone() {
     let Some(nes) = open_core() else { return };
-    const START: &str = "d3first_5_24e_0";
     const SELECTED: u16 = 0x656;
     const BOMBS: u16 = 0x658;
-    // asm:InvItems slots 2-8 (arrow to rod) and the letter ($657 + $0F).
-    const OTHERS: [u16; 8] = [0x659, 0x65A, 0x65B, 0x65C, 0x65D, 0x65E, 0x65F, 0x666];
-    let mut on = env(nes, "boss-digdogger", START, true);
-    assert!(holds(&on, 0) && holds(&on, 1), "{START}: the boomerang and bombs held");
-    wait_after(&mut on, &[(SELECTED, 0)]);
-    assert_eq!(selected(&on), 0, "BOOMERANG on: B as the game left it");
-    let mut off = env(on.into_parts().0.into_nes(), "boss-digdogger", START, false);
-    wait_after(&mut off, &[(SELECTED, 0)]);
-    let expected = without_boomerang(&off);
-    assert_ne!(expected, 0, "bombs held");
-    assert_eq!(selected(&off), expected, "BOOMERANG off: the game's choice without the boomerang");
+    const WOODEN_BOOMERANG: u16 = 0x674;
+    let mut off = env(nes, "boss-digdogger", "d3first_5_24e_0");
+    for (addr, value) in [(WOODEN_BOOMERANG, 1), (BOMBS, 4), (SELECTED, 0)] {
+        zelda::Nes::poke(off.session_mut().nes_mut(), addr, value);
+    }
+    off.step(Action::parse("WAIT 4").unwrap()).unwrap();
+    assert_eq!(off.session().state().var(Var::SelectedItem), 0, "B as the game left it");
     assert!(off.session().mask().directions(ActionKind::Boomerang).is_empty(), "BOOMERANG masked");
     assert!(off.mask_rules().contains(&(ActionKind::Boomerang, "items")), "{:?}", off.mask_rules());
-    // The bombs the only other B item: they take the boomerang's place, and BOMB needs no item screen.
-    let stripped: Vec<(u16, u8)> = OTHERS.iter().map(|&a| (a, 0)).chain([(SELECTED, 0)]).collect();
-    wait_after(&mut off, &stripped);
-    assert_eq!(selected(&off), 1, "the bombs in the boomerang's place");
-    assert!(!zelda::submenu::needs_selection(off.session().state(), ActionKind::Bomb), "BOMB needs no item screen");
-    // The empty bag: the game's own repair puts the boomerang on B (nothing else held), where it stays...
-    wait_after(&mut off, &[(BOMBS, 0)]);
-    assert_eq!(selected(&off), 0, "nothing else held: B as the game left it");
-    // ... until Link holds another B item again (bombs picked up): then the bombs, with no trip.
-    wait_after(&mut off, &[(BOMBS, 3)]);
-    assert_eq!(selected(&off), 1, "bombs again: B off the boomerang");
-    assert!(!zelda::submenu::needs_selection(off.session().state(), ActionKind::Bomb));
-}
-
-/// A chain on `d3first` from Dungeon 5's Digdogger room with the boomerang on B, every family playing its trained
-/// task (BOOMERANG off): each write that takes it off B is counted in the room's record (`b_slot_writes`, in the
-/// record's JSON too), and none is counted among the cheated items; a chain of the bare tasks (BOOMERANG on) writes
-/// and counts nothing.
-#[test]
-fn a_chain_records_each_b_slot_write() {
-    let Some(nes) = open_core() else { return };
-    let dir = tempfile::tempdir().unwrap();
-    let mut source = common::read_state_file(&common::state_path("d3first_5_24e_0")).unwrap();
-    source.machine.poke(0x656, 0); // test setup: the boomerang on B, as the game leaves it
-    let path = dir.path().join("d3first_5_24e_0.state");
-    TfzStore::new().save(&path, &source).unwrap();
-    let chain = |nes: ZCore, trained: bool| {
-        let route = Route::load(&DATA.map, &DATA.states_dir, "d3first", None, Some(path.to_str().unwrap())).unwrap();
-        let mut c = ChainEnv::new(DATA.clone(), nes, TfzStore::new(), route);
-        for family in DATA.specialists.keys() {
-            c.configs.insert(family.clone(), DATA.chain_specialist(family, "d3first", trained).unwrap());
-        }
-        let ChainStatus::Act { .. } = c.reset(Some(0), &mut ChaCha8Rng::seed_from_u64(0)).unwrap() else {
-            panic!("the run ended at reset")
-        };
-        c
-    };
-    let record = |c: &ChainEnv<ZCore, TfzStore>| c.result().unwrap().rooms.last().unwrap().clone();
-    let on = chain(nes, false);
-    assert_eq!((record(&on).b_slot_writes, on.session().state().var(Var::SelectedItem)), (0, 0), "BOOMERANG on");
-    let mut off = chain(on.into_parts().0.into_nes(), true);
-    assert_eq!(record(&off).b_slot_writes, 1, "the reset's write, counted in the room entered");
-    assert_ne!(off.session().state().var(Var::SelectedItem), 0);
-    off.session_mut().apply_ram(&[(Var::SelectedItem, 0)]);
-    let ChainStatus::Act { .. } = off.step(Action::parse("WAIT 4").unwrap()).unwrap() else { panic!("ended") };
-    let visit = record(&off);
-    assert_eq!(visit.b_slot_writes, 2, "a second write");
-    assert_eq!(visit.to_json()["b_slot_writes"], serde_json::json!(2));
-    assert_eq!(visit.cheated, Default::default(), "no write is a cheat");
 }

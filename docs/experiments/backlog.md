@@ -1109,10 +1109,10 @@ paired on fresh seeds and 9x16's hits a visit.
   the boomerang (51.4 s) and 19 back to bombs (38.9 s), 1:30 of the run; every trip costs 123-125 frames (2.05 s)
   however quickly the item is picked, so the cost is the count (5x65 flips three times in 318 frames; the two
   Digdoggers four trips each; Dungeon 9 a pair in most rooms). The arm: the same generation recipe with BOOMERANG
-  masked everywhere (and the boomerang never put on B), one change only, judged on whole games from power on against
-  the same recipe with it: the rate first, then the time (menu frames saved against stuns lost), hearts, and the rooms
-  that lean on the stun (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang pickup stays (skipping
-  it is a rejected idea); only its use goes.
+  masked everywhere, one change only, judged on whole games from power on against the same recipe with it: the rate
+  first, then the time (menu frames saved against stuns lost), hearts, and the rooms that lean on the stun
+  (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang is never taken (the owner, Dec 13: "No
+  boomerang means DONT pick it up"; 1:0x44 crossed, `docs/decisions.md` 2026-12-13).
 - **The split swing: melee one way, beam the other, for the next retrain** (the owner, Dec 8: "One thing you can do at
   full health with beams is melee attack one way then sword beam the other in the same attack. You hit the attack
   button, then you press the opposite dpad of where you are facing [...] Actually it works without beams too. This is

@@ -835,8 +835,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   and 0x2d's secret cave, ow-leever 0:0x29, 0x2a, 0x2b (screen scrolls), ow-tektite 0x0c's cave (the blue candle),
   ow-moblin 0:0x62 and its cave, 0x3d's cave; the families keep their rooms on both routes, and fifteen have a
   route run for `d3first`'s wood-sword half (Where things stand).
-- Rejected ideas stay rejected (marked in `backlog.md`), e.g. skipping the optional D1 boomerang *pickup*. (The owner
-  also had the boomerang usable vs masked after D1 tested: round 10 §2, no effect; the boomerang stays.)
+- Rejected ideas stay rejected (marked in `backlog.md`). Dungeon 1's wooden boomerang, once kept as a rejected skip,
+  is never taken on any route (the owner, Dec 13: "the regular boomerang is never touched"; 1:0x44 crossed W to E,
+  `docs/decisions.md` 2026-12-13).
 - **Start states** (`triforce/states/`, `TFZSTATE` files) must be clean pre-entry states: delete bad ones
   rather than keep them (originals are on the `v2-stable-retro` branch). No 16-heart states: max hearts follow
   the route (3 through Dungeon 2, 4 after Dodongo, 5 after the 0x2c heart cave, 6 after Aquamentus, 7 after

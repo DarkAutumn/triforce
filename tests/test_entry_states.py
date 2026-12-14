@@ -65,14 +65,20 @@ RETIRED = """0_38s_v2 0_47c 0_47cave 0_47e 0_48n 0_48w_v2 9_00cave 9_07c 9_07s 9
 
 def test_no_door_waits_for_the_next_walk():
     """`pending_walk`: a door whose walk record numbers another step than the route gives its name now, or whose step's
-    exit is not the one it was walked to (rebuild), or whose name is no step any more (retired): none on `d3first`
-    since Stage78's walk (0x38 from W walked to N, 9:0x16 from W at 245, the ring stretch's doors gone), none on a
-    route of bare names."""
-    assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == {}
+    exit is not the one it was walked to, or that comes at or after a crossing the route changed (rebuild), or whose
+    name is no step any more (retired): none on `d3first` since Stage78's walk (0x38 from W walked to N, 9:0x16 from W
+    at 245, the ring stretch's doors gone) but every door from 1:0x45 on, reached through 1:0x44's old fight (the
+    owner, Dec 13: crossed now; the walk from 1:0x44 empties it again), none on a route of bare names."""
+    record = entry_states.read_walk_record('d3first', str(REPO_STATES_DIR))
+    first = entry_states.RouteIndex('d3first').by_name['d3first_1_45w']
+    assert entry_states.pending_walk('d3first', str(REPO_STATES_DIR)) == {
+        name: 'rebuild' for name, door in entry_states.walk_record_v2(record)['doors'].items()
+        if door['route_step'] >= first}
     assert entry_states.pending_walk(DEFAULT_ROUTE, str(REPO_STATES_DIR)) == {}
     index = entry_states.RouteIndex('d3first')
     states = str(REPO_STATES_DIR)
-    assert index.pending(os.path.join(states, 'd3first_0_38w_v2_0.state')) is None
+    door = entry_states.walk_record_v2(record)['doors']['d3first_0_38w_v2_0.state']
+    assert door['exit'] == index.steps[index.by_name['d3first_0_38w_v2']].exit == 'N'
     assert index.step_of(os.path.join(states, 'd3first_9_16w_0.state')) == index.by_name['d3first_9_16w'] == 245
     assert not any(os.path.exists(os.path.join(states, f'd3first_{name}_0.state')) for name in RETIRED)
     row = {'name_ok': True, 'named_room_matches': True, 'pre_entry': True, 'full_count': 0, 'full': True,
@@ -772,3 +778,28 @@ def test_a_door_whose_step_changed_its_exit_waits_for_the_walk(tmp_path):
     assert pending({}) == 'rebuild'
     assert pending({'exit': 'S'}) == 'rebuild'
     assert pending({'exit': 'N'}) is None
+
+
+def test_doors_after_a_crossing_the_route_changed_wait_for_the_walk(tmp_path):
+    """2.0.5.0 (the owner, Dec 13: 1:0x44 crossed without its kills): a door whose walk record says it was reached by a
+    crossing (``clear`` of its ``from_step``) other than the route's now waits for the walk, and so does every door at
+    or after it (their machines were carried on from it); a door before it, and every door once the record's crossing
+    is the route's, does not."""
+    states = tmp_path / 'states'
+    states.mkdir()
+    index = entry_states.RouteIndex('d3first')
+    d1 = index.by_name['d3first_1_44w']
+    assert index.steps[d1].clear is False
+    names = {'before': 'd3first_1_43n', 'door': 'd3first_1_45w', 'after': 'd3first_1_35s'}
+
+    def pending(crossing):
+        doors = {f'{name}_0.state': {'sha256': 'x', 'walk': 'a', 'route_step': index.by_name[name], 'exit':
+                                     index.steps[index.by_name[name]].exit, 'from_step': index.by_name[name] - 1,
+                                     'clear': index.steps[index.by_name[name] - 1].clear} for name in names.values()}
+        doors['d3first_1_45w_0.state']['clear'] = crossing
+        record = {'route': 'd3first', 'current': 'a', 'walks': {'a': {'commit': 'c'}}, 'doors': doors}
+        (states / 'd3first_walk.json').write_text(json.dumps(record))
+        return entry_states.pending_walk('d3first', str(states))
+    assert pending(True) == {'d3first_1_45w_0.state': 'rebuild', 'd3first_1_35s_0.state': 'rebuild'}
+    assert pending(False) == {}
+    assert pending(0) == {'d3first_1_45w_0.state': 'rebuild', 'd3first_1_35s_0.state': 'rebuild'}

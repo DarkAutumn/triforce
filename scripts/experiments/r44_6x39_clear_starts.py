@@ -103,12 +103,9 @@ def choose(rows: list, slow: int, extra: int, seed: int) -> list:
 
 def exact_env():
     """The vire task's env as a reset of an exact machine: no draws (``ram_randomization`` empty, ``exact_starts``),
-    no curriculum, lenient actions (the recorded decisions are stepped as they were taken), and BOOMERANG as the
-    replays played it (2.0.3.0's, on: the 2.0.5.0 task's `boomerang: false` takes the boomerang off B, a memory edit
-    the recording never made, so the machine would part from the game's)."""
+    no curriculum, lenient actions (the recorded decisions are stepped as they were taken)."""
     fields = load_specialist(task_yaml(KEY)).to_dict()
     fields.update(ram_randomization={}, curriculum={'enabled': False})
-    fields['items'] = {**fields.get('items', {}), 'boomerang': True}
     config = _native.SpecialistConfig.from_json(json.dumps(fields))
     return _native.Env(config, strict_actions=False, explicit_starts=True, exact_starts=True)
 

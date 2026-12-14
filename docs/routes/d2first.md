@@ -44,7 +44,7 @@ Hearts are heart containers on entering the room; sword W = wood, Wh = white, Ma
 | 46–48 | 1:73, 0:37, 1:73 | S→S (out of the level), cave→cave (one grid step off the mouth, back in: the N key door is drawn open and saved), S→N (round 31) | stalfos-keese-gel, ow-octorok | 5 / Wh, 3 keys |
 | 49–51 | 1:63 53 43 | S→N, S→N (0x53's key; BOMB its N wall, `requires_bombs`), S→**N** (round 31) | stalfos-keese-gel | 5 / Wh, 3 → 4 keys |
 | 52–59 | 1:33 23 22 7f(cellar) 22 23 33 43 | the bow detour (below): S→N (key), S→W (key), E→stairs, S→N (bow), stairs→E, W→S, N→S, N→E | stalfos-keese-gel, goriya, **trap-room**, **equipment-room** | 5 / Wh, bow |
-| 60–62 | 1:44 45 35 | W→E (boomerang), W→N, S→E | goriya, wallmaster, boss-aquamentus | 5 / Wh, bow |
+| 60–62 | 1:44 45 35 | W→E (crossed, the boomerang never taken: the owner, Dec 13), W→N, S→E | goriya, wallmaster, boss-aquamentus | 5 / Wh, bow |
 | 63 | 1:36 | W → triforce (warps to 0:37) | stalfos-keese-gel | 6 / Wh |
 | 64–70 | 0:37 38 48 58 68 67, 67 cave | to 0x67's secret (round 22, `docs/routes/overworld.md`): cave→E, W→S, N→S, N→S, N→W, E→cave (bomb the rock wall), S→S (`waypoint: rupees`) | ow-octorok, ow-zora, **ow-leever** | 6 / Wh, triforce 2+1, +30 rupees |
 | 71–75 | 0:67 77 76 75 74 | stretch `d3-approach`, clip way: cave→S, N→W, E→W, E→W (`CLIP E`, the wrap exit), E→cave | ow-octorok, ow-start, ow-tektite, ow-leever | 6 / Wh |
@@ -83,8 +83,8 @@ Choices and findings:
   straight back in: the scroll out opens 0x73's N key door and the entry's layout saves it (asm:Door_LayOut), so no
   key is spent; N through 0x63 and 0x53 (its key), one bomb at 0x53's N wall into 0x43 from S. The key rooms 0x72
   and 0x74 and the way round by 0x52 and 0x42 are left out; the keys come out even (`docs/routes/phase9-walks.md`
-  §1). Until round 31 the route took both key rooms (0x73 W, 0x72, 0x73 E, 0x74, 0x73 N). The boomerang pickup at
-  0x44 stays.
+  §1). Until round 31 the route took both key rooms (0x73 W, 0x72, 0x73 E, 0x74, 0x73 N). 0x44 is crossed W to E and
+  its boomerang never taken (the owner, Dec 13: "the regular boomerang is never touched"; decisions 2026-12-13).
 - **0x1b is the mountain maze** (`asm:Maze_CheckStep`): W is its only normal exit; E and S bring Link back into
   0x1b and N reaches 0x0b only on the fourth N in a row (four Ns from inside 0x1b; walked in the emulator, Nov 9).
   game.yaml lists N/E/S as exits back into 0x1b plus a `maze:` block (`docs/routes/overworld.md`).

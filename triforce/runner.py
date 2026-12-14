@@ -249,6 +249,11 @@ def _start_step(steps: List[dict], label: str) -> int:
                  if (s['level'], s['room'], s['in_cave'], s['entry'], s['visit']) == named), 0)
 
 
+# Fields older room records carry that no record writes now; ``RunResult.from_dict`` drops them. ``b_slot_writes``
+# (2.0.5.0's B rule, the boomerang taken off B; removed when d3first stopped taking Dungeon 1's boomerang).
+RETIRED_ROOM_FIELDS = frozenset({'b_slot_writes'})
+
+
 @dataclass
 class RoomRecord:
     """One visit to one room."""
@@ -334,9 +339,6 @@ class RoomRecord:
     # and the frames of the steps begun with the sword blocked.
     bubble_touches: Optional[int] = None
     sword_blocked_frames: Optional[int] = None
-    # 2.0.5.0 (None/absent in older records): the times the boomerang was taken off B in the visit
-    # (`zelda::Session::set_boomerang_off`, BOOMERANG off for the family). The run's condition, not a cheat.
-    b_slot_writes: Optional[int] = None
     # Round 38 (None/absent in older records; ``_native.AIMLESS_FIELDS``, docs/architecture.md "Aimless walking"):
     # the visit's calm stretches: frames beyond the walk their ground needed, calm frames, the walk's frames,
     # stretches, calm decisions, those that ended farther from the goal, MOVEs opposite the stretch's previous one.
@@ -500,8 +502,10 @@ class RunResult:
 
     @staticmethod
     def from_dict(data: dict) -> 'RunResult':
-        """Inverse of ``to_dict`` (also reads the native pool's ``run`` events)."""
-        rooms = [RoomRecord(**room) for room in data.get('rooms', ())]
+        """Inverse of ``to_dict`` (also reads the native pool's ``run`` events); a room's retired fields
+        (``RETIRED_ROOM_FIELDS``) are dropped."""
+        rooms = [RoomRecord(**{k: v for k, v in room.items() if k not in RETIRED_ROOM_FIELDS})
+                 for room in data.get('rooms', ())]
         return RunResult(**{**data, 'rooms': rooms})
 
 

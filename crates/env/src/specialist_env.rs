@@ -1120,8 +1120,6 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     /// the wraps `objective` vetoes.  Recomputed every step: the 10th kill, the bomb count and the cheat ledger's
     /// grant change within a room.
     fn update_disabled_kinds(&mut self, objective: &zelda::objectives::Objective) {
-        // 2.0.5.0: with BOOMERANG off for the task, the boomerang is never left on B.
-        self.session.set_boomerang_off(!self.config.items.boomerang);
         let state = self.session.state().clone();
         let map = self.session.game_map().clone();
         let rupees = self.objectives.as_ref().map_or(0, GameCompletion::rupee_reserve);
