@@ -71,13 +71,17 @@ STATS = []                  # one dict a run: hit, lost, frames
 BASE_RULE_ENV = r32p_rules.rule_env
 ARRIVALS = None             # --arrivals DIR: a harvest's folder (main)
 LINK_INVINCIBLE = 0x4F0    # ObjInvincibilityTimer, Link's slot: 24 on a hit, running down for about 48 frames
+INV_CLOCK = 0x66C          # asm:InvClock: while it is set the game adds $10 to Link's timer every frame
 
 
 def hurt(before: bytes, after: bytes) -> bool:
-    """A hit in one decision: health fell, or Link's invincibility timer rose (Data205, 2.0.5.0: a hit and a heart
-    picked up in the same decision leave health level, and 4 of 129 kept safe-38 runs from the seed state were that;
-    the game sets the timer on a hit, and it outlasts a decision)."""
-    return hearts_of(after) < hearts_of(before) or after[LINK_INVINCIBLE] > before[LINK_INVINCIBLE]
+    """A hit in one decision: health fell, or Link's invincibility timer rose with no clock running (Data205, 2.0.5.0:
+    a hit and a heart picked up in the same decision leave health level, and 4 of 129 kept safe-38 runs from the seed
+    state were that; the game sets the timer on a hit, and it outlasts a decision). With the clock taken the game
+    raises the timer every frame (asm:Mode5Play_UpdateWorld; SecondFactor, Dec 14), and Link cannot be hit, so only a
+    fall of health counts then."""
+    clock = before[INV_CLOCK] or after[INV_CLOCK]
+    return hearts_of(after) < hearts_of(before) or (not clock and after[LINK_INVINCIBLE] > before[LINK_INVINCIBLE])
 
 
 class Played:

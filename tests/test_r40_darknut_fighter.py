@@ -142,6 +142,23 @@ def test_a_hit_hidden_by_a_heart_picked_up_in_the_same_decision_is_counted(fight
     assert tally.hits == 1                                      # the timer running down is the same hit
 
 
+def test_the_clocks_timer_is_no_hit_and_a_fall_of_health_always_is(fighter):
+    """SecondFactor (Dec 14): with the clock taken (`InvClock`) the game adds $10 to Link's invincibility timer every
+    frame (asm:Mode5Play_UpdateWorld), so the timer's rise is a hit only with no clock; health falling always is."""
+    from types import SimpleNamespace
+    before, after = bytearray(0x800), bytearray(0x800)
+    before[fighter.INV_CLOCK] = after[fighter.INV_CLOCK] = 1
+    before[fighter.OBJ_INVINC], after[fighter.OBJ_INVINC] = 0x10, 0x90
+    state = SimpleNamespace(ram=before, health=6.0)
+    tally = fighter.Tally(SimpleNamespace(state=state))
+    state.ram = after
+    tally.step(bytes(before), 'MOVE N', SimpleNamespace(state=state), {'frames': 8}, None)
+    assert tally.hits == 0
+    state.health = 5.5
+    tally.step(bytes(before), 'MOVE N', SimpleNamespace(state=state), {'frames': 8}, None)
+    assert (tally.hits, tally.lost) == (1, 0.5)
+
+
 def test_the_chase_cost_is_paid_on_the_turn_rules_line(fighter):
     """`reward.chase_penalty` (Darknut40's switched-off proposal): a walker that keeps stepping behind the nearest
     Darknut on its line pays `penalty-chase`, its value times the step's frames, on exactly the steps that end with

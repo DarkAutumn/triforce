@@ -128,14 +128,18 @@ fn digdogger_takes_a_bomb_from_the_arrival() {
 
 /// Ganon's room offers neither BOMB nor BOOMERANG, Link holding both: the table masks both (`efficacy`), the one rule
 /// that keeps the boomerang out of 9x42 (the owner, Dec 8: "The only things link should use in that room is the sword
-/// and the silver arrow"; GanonScout's own `no_boomerang` tag went for it, Dec 9).
+/// and the silver arrow"; GanonScout's own `no_boomerang` tag went for it, Dec 9). No route takes the regular
+/// boomerang (decisions 2026-12-13), so the test gives it, as it gives the bombs: the table's rule is for any holder.
 #[test]
 fn ganon_takes_neither_bomb_nor_boomerang() {
     let Some(nes) = open_core() else { return };
     let state = "d3first_9_42s_0";
     let mut c = chain(nes, state);
     let what = |c: &Chain| format!("{state}: {} rules {:?}", c.session().mask(), c.mask_rules());
-    c.session_mut().apply_ram(&[(Var::Bombs, 4)]);
+    c.session_mut().apply_ram(&[(Var::Bombs, 4), (Var::RegularBoomerang, 1)]);
+    // The mask's rules are made at each step: one step so they see what was given.
+    let action = offered(&c, "WAIT 4").or_else(|| offered(&c, "SWORD W")).expect("WAIT or the opening's stab");
+    act(&mut c, state, action);
     let mut seen = false;
     for _ in 0..40 {
         let s = c.session().state().clone();
