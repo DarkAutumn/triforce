@@ -1202,15 +1202,16 @@ def groups() -> dict[str, tuple[str, tuple]]:
 
 
 def group_slots(name: str) -> list[str]:
-    """Every slot a teacher's run plays: ``family@route`` and ``family@route:late`` of each member family, so it plays
-    every step of its families on its route (before the route's ``own_models_until`` and after it: a late slot the
-    base lacks is added, since the bare slot it would otherwise fall back to also plays ``d2first``), and the bare
-    slot (``d2first``, today's team) stays the base's."""
-    known = groups()
+    """Every slot a teacher's run plays (``lab.groups.Group.slots``): ``family@route`` and ``family@route:late`` of each
+    member family, so it plays every step of its families on its route (before the route's ``own_models_until`` and
+    after it: a late slot the base lacks is added, since the bare slot it would otherwise fall back to also plays
+    ``d2first``), and the bare slot (``d2first``, today's team) stays the base's; a room member's room slot
+    ``family@route[ROOM]`` alone (2.0.5.0: Wallmaster's two rooms, each a teacher of its own)."""
+    from .lab import groups as lab_groups  # pylint: disable=import-outside-toplevel
+    known = lab_groups.load()
     if name not in known:
         raise StoreError(f"no group {name!r} (groups: {', '.join(sorted(known))})")
-    route, families = known[name]
-    return [slot_key(family, route, late) for family in families for late in (False, True)]
+    return known[name].slots()
 
 
 def check_spec_name(name: str, what: str = 'run'):
@@ -1228,8 +1229,9 @@ def apply_override(slots: dict, key: str, value: str) -> list[str]:
     """Sets ``slots[key]`` to sealed run ``value`` (``RUN`` alone: of the slot's family; a room slot's key as the
     store writes it, ``canonical_slot``, its room one the family plays on its route; ``-`` for a room slot: drops
     it), or for ``@GROUP`` every slot of ``group_slots(GROUP)`` to ``FAMILY/RUN``; returns the slot keys set.  A group
-    or family slot never sets a room slot, which plays its room over them (``registry.room_policy``): the order
-    overrides are applied in matters between groups and family slots alone."""
+    or family slot never sets a room slot, which plays its room over them (``registry.room_policy``), but for a room
+    member's group, whose one slot is its room's: the order overrides are applied in matters between groups and family
+    slots alone."""
     if key.startswith(GROUP_SLOT):
         if '/' not in value:
             raise StoreError(f"{key}={value}: a group's run is FAMILY/RUN (a group has no family of its own)")

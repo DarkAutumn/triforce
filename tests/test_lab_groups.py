@@ -1,11 +1,12 @@
 """The generation's teachers as data (``triforce/groups.yaml``, ``triforce.lab.groups``) and ``lab.train --group``."""
 
 import json
+from pathlib import Path
 
 import pytest
 import torch
 
-from triforce import _native, registry
+from triforce import _native, registry, store
 from triforce.lab import collect, groups, recipe, train
 from triforce.lab.collect import parse_families, task_yaml
 from triforce.specialist import load_specialist
@@ -13,7 +14,8 @@ from triforce.specialist import load_specialist
 from .conftest import REPO_STATES_DIR
 from .networks import native_spec
 
-# The lead's pins for 2.0.1.0 (four groups; Darknuts, Goriyas, Wizzrobes and the seven bosses each their own teacher).
+# The lead's pins for 2.0.1.0 (four groups; Darknuts, Goriyas, Wizzrobes and the seven bosses each their own teacher);
+# 2.0.5.0 (the owner, Dec 13): Wallmaster's two rooms each a teacher of its own, out of `others`.
 TEACHERS = {
     'overworld': ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-peahat', 'ow-lynel',
                   'ow-ghini', 'ow-boulder'],
@@ -21,30 +23,67 @@ TEACHERS = {
     'darknut': ['darknut'],
     'goriya': ['goriya'],
     'wizzrobe': ['wizzrobe'],
-    'others': ['pols-voice', 'wallmaster', 'lanmola', 'patra'],
+    'others': ['pols-voice', 'lanmola', 'patra'],
+    'wallmaster-7x0d': ['wallmaster'],
+    'wallmaster-1x45': ['wallmaster'],
     'rooms': ['equipment-room', 'trap-room'],
     **{boss: [boss] for boss in ('boss-manhandla', 'boss-gleeok', 'boss-aquamentus', 'boss-dodongo', 'boss-digdogger',
                                  'boss-gohma', 'ganon')},
 }
 
 
-def test_the_file_names_every_teacher_and_every_family_of_the_route_once():
+def _member_entry(group, key):
+    """A member as ``--group`` hands it to ``--families``: ``KEY=YAML`` where the group file names its task."""
+    return f'{key}={group.tasks[key]}' if key in group.tasks else key
+
+
+def test_the_file_names_every_teacher_and_every_step_of_the_route_once():
     loaded = groups.load()
     assert {name: group.families for name, group in loaded.items()} == TEACHERS
-    assert all(group.route == 'd3first' and all(key.endswith('@d3first') for key in group.members)
+    assert loaded['wallmaster-7x0d'].members == ('wallmaster@d3first[7x0d]',)
+    assert loaded['wallmaster-1x45'].members == ('wallmaster@d3first[1x45]',)
+    assert all(group.route == 'd3first' and all(registry.split_policy(key)[1] == 'd3first' for key in group.members)
                for group in loaded.values())
-    families = [family for group in loaded.values() for family in group.families]
-    assert len(families) == len(set(families))                          # no family in two teachers
-    route = {step['specialist'] for step in _native.route_steps('d3first') if step['specialist']}
-    assert set(families) == route                                       # every family of the route in one
+    # Every step of the route is played by exactly one teacher: its family's, or the one holding its room.
+    for step in _native.route_steps('d3first'):
+        if not step['specialist']:
+            continue
+        room = store.room_tag(step['level'], step['room'])
+        owners = [name for name, group in loaded.items() for key in group.members
+                  if registry.split_policy(key)[0] == step['specialist']
+                  and groups.member_room(key) in (None, None if step['in_cave'] else room)]
+        assert len(owners) == 1, (step['index'], step['specialist'], room, owners)
 
 
 def test_every_members_task_file_exists_and_loads():
     for group in groups.load().values():
         for key in group.members:
-            task = task_yaml(key)
+            task = group.tasks.get(key) or task_yaml(key)
             config = load_specialist(task)
             assert config.name == registry.split_policy(key)[0], (key, task)
+
+
+def test_a_room_members_group_trains_its_room_alone_and_fills_its_room_slot(monkeypatch):
+    """2.0.5.0 (the owner, Dec 13): Wallmaster's two rooms each a teacher of its own. ``--group wallmaster-7x0d``
+    trains the room slot's key on 2.0.4.0's 7x0d recipe (its flush starts), on 7x0d's start states alone
+    (``collect.room_task``); ``+@wallmaster-7x0d=RUN`` sets the room slot, nothing else."""
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
+    arm = 'experiments/r44/wallmaster-7x0d.yaml'
+    args = train.parse_args(['--name', 'x', '--group', 'wallmaster-7x0d'])
+    group = train.expand_group(args)
+    assert args.families == [f'wallmaster@d3first[7x0d]={arm}'] and args.state_route == 'd3first'
+    assert group.record()['tasks'] == {'wallmaster@d3first[7x0d]': arm}
+    seven, = parse_families(args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR, curriculum=False)
+    assert seven.key == 'wallmaster@d3first[7x0d]' and seven.config.to_dict()['curriculum']['phase_starts'] == 0.3
+    assert all('7_0d' in Path(p).stem for p in seven.config.resolve_start_states(REPO_STATES_DIR))
+    args = train.parse_args(['--name', 'x', '--group', 'wallmaster-1x45'])
+    train.expand_group(args)
+    assert args.families == ['wallmaster@d3first[1x45]']
+    one, = parse_families(args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR, curriculum=False)
+    assert all('1_45' in Path(p).stem for p in one.config.resolve_start_states(REPO_STATES_DIR))
+    assert store.group_slots('wallmaster-7x0d') == ['wallmaster@d3first[7x0d]']
+    assert store.group_slots('wallmaster-1x45') == ['wallmaster@d3first[1x45]']
+    assert not any(slot.startswith('wallmaster') for slot in store.group_slots('others'))
 
 
 def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path, monkeypatch):
@@ -58,8 +97,9 @@ def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path
     monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     for group in groups.load().values():
         for key in group.members:
-            bare, = parse_families([key], 1, states_dir=REPO_STATES_DIR)
-            routed, = parse_families([key], 1, state_route=group.route, states_dir=REPO_STATES_DIR,
+            entry = _member_entry(group, key)
+            bare, = parse_families([entry], 1, states_dir=REPO_STATES_DIR)
+            routed, = parse_families([entry], 1, state_route=group.route, states_dir=REPO_STATES_DIR,
                                      tracks_dir=tmp_path)
             assert list(routed.config.state_routes) == [group.route], key
             mine, theirs = routed.config.to_dict()['curriculum'], bare.config.to_dict()['curriculum']
@@ -79,6 +119,18 @@ def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path
     ("route: d3first\nteachers:\n  a+b: {members: [zol@d3first]}\n", "without '\\+'"),
     ("route: d3first\nteachers:\n  a: {members: [zol@d3first], shares: {vire@d3first: 2}}\n", 'name no member'),
     ("route: d3first\nteachers:\n  a: {members: []}\n", 'no members'),
+    # 2.0.5.0: a room member (a room slot's key) is owned once, apart from its family, on a room the family plays.
+    ("route: d3first\nteachers:\n  a: {members: [wallmaster@d3first]}\n"
+     "  b: {members: ['wallmaster@d3first[7x0d]']}\n", r'wallmaster@d3first\[7x0d\] is in two teachers'),
+    ("route: d3first\nteachers:\n  a: {members: ['wallmaster@d3first[7x0d]']}\n"
+     "  b: {members: ['wallmaster@d3first[7:0x0d]']}\n", 'is in two teachers'),
+    ("route: d3first\nteachers:\n  a: {members: ['wallmaster@d3first[3x59]']}\n", 'plays no room 3x59'),
+    ("route: d3first\nteachers:\n  a: {members: ['wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]']}\n",
+     'two members of one family'),
+    ("route: d3first\nteachers:\n  a: {members: [zol@d3first], tasks: {vire@d3first: specialists/d3first/vire.yaml}}"
+     "\n", r"tasks \['vire@d3first'\] name no member"),
+    ("route: d3first\nteachers:\n  a: {members: [zol@d3first], tasks: {zol@d3first: experiments/nope.yaml}}\n",
+     'or no file'),
 ])
 def test_a_malformed_file_is_refused_naming_what_to_change(tmp_path, text, message):
     path = tmp_path / 'groups.yaml'

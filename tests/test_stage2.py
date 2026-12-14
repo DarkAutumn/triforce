@@ -292,10 +292,14 @@ def test_a_named_team_sends_the_run_to_the_store_beside_a_models_folder(distill,
 
 
 def test_one_network_in_every_slot_of_the_generation():
-    """`r52_one_team.py`: `current+@GROUP=RUN` for every group, which sets both slots of every family of the route."""
+    """`r52_one_team.py`: `current+@GROUP=RUN` for every group, which sets both slots of every family of the route, or
+    for a family whose rooms are teachers of their own (2.0.5.0: Wallmaster's 7x0d and 1x45) each room's slot."""
     spec = _script('r52_one_team').one_team('gen1-one/im256')
     base, overrides = store.parse_team_spec(spec)
     assert base == 'current' and {value for _, value in overrides} == {'gen1-one/im256'}
     slots = {slot for key, _ in overrides for slot in store.group_slots(key[1:])}
-    families = {family for group in groups.load().values() for family in group.families}
-    assert slots == {store.slot_key(f, 'd3first', late) for f in families for late in (False, True)}
+    members = [key for group in groups.load().values() for key in group.members]
+    rooms = {m for m in members if groups.member_room(m)}
+    assert rooms == {'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]'}
+    assert slots == rooms | {store.slot_key(registry.split_policy(m)[0], 'd3first', late)
+                             for m in members if m not in rooms for late in (False, True)}

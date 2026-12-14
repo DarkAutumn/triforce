@@ -10,6 +10,7 @@ import pytest
 from triforce import _native, cli, paths, registry, store
 from triforce import runner as runner_module
 from triforce.lab import collect
+from triforce.lab import groups as lab_groups
 from triforce.runner import Policies, Route, RunnerError, check_team
 from triforce.specialist import load_specialist
 
@@ -22,13 +23,19 @@ PART = 'wallmaster@d3first'
 
 @pytest.fixture
 def shared(tmp_path, monkeypatch):
-    """An empty store root (as ``tests/test_store.py``'s), its team variable restored after the test."""
+    """An empty store root (as ``tests/test_store.py``'s), its team variable restored after the test, and a groups file
+    whose ``others`` holds Wallmaster as it did through 2.0.4.0 (a group of a family with a room slot: the order the
+    precedence below is about; 2.0.5.0's file has each Wallmaster room a teacher of its own)."""
     root = tmp_path / 'shared'
     monkeypatch.setenv(paths.SHARED_ENV, str(root))
     monkeypatch.setenv(store.TEAM_ENV, 'recorded-so-it-is-restored')
     monkeypatch.delenv(store.TEAM_ENV)
     monkeypatch.setattr(store, '_TEAMS', {})
     monkeypatch.setattr(store, '_VIEWS', {})
+    groups_file = tmp_path / 'groups.yaml'
+    groups_file.write_text("route: d3first\nteachers:\n  others:\n    members: [pols-voice@d3first, wallmaster@d3first, "
+                           "lanmola@d3first, patra@d3first]\n")
+    monkeypatch.setattr(lab_groups, 'GROUPS_FILE', groups_file)
     store.init()
     yield root
     store.make_writable(root)

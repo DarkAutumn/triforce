@@ -234,15 +234,22 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
 env shares by member: four groups (`overworld`, `walkers`, `others`, `rooms`), three families alone (`darknut`,
-`goriya`, `wizzrobe`) and the seven bosses, one teacher each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`,
-`boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the
-group's members as the file names them now: when a family leaves a group, a run trained with it there serves it
-only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`; without
-the second, their slots keep the base team's run). Every tool that resolves such a spec says on stderr which slots
-each `@GROUP` filled (`triforce: team SPEC: @others=... fills N slots (this checkout's groups.yaml): ...`).
-`lab.groups.load()` reads and checks it (a member on another route, a family in two teachers, a share of no member,
-a name with `+` are refused); `tests/test_lab_groups.py` holds every family `_native.route_steps('d3first')` names to
-exactly one teacher and loads every member's task with and without `--state-route d3first`.
+`goriya`, `wizzrobe`), Wallmaster's two rooms (`wallmaster-7x0d`, `wallmaster-1x45`) and the seven bosses, one teacher
+each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`, `boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A
+member may be a room slot's key, `family@d3first[ROOM]` (2.0.5.0, the owner, Dec 13: "just split out those two rooms
+into their own trainers. We fight this battle every time"): the teacher trains that room alone (`lab.collect.room_task`:
+the task's rooms and start states cut to it) and its run plays the team's room slot. A teacher's `tasks:` gives a
+member a task file other than its own (`wallmaster-7x0d` keeps 2.0.4.0's 7x0d recipe,
+`experiments/r44/wallmaster-7x0d.yaml`: the flush starts, hands out of the E, N and W walls); `--task KEY=YAML` on the
+command line overrides it. A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the group's members as the file
+names them now (a room member's: its room slot alone): when a family leaves a group, a run trained with it there
+serves it only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`;
+without the second, their slots keep the base team's run). Every tool that resolves such a spec says on stderr which
+slots each `@GROUP` filled (`triforce: team SPEC: @others=... fills N slots (this checkout's groups.yaml): ...`).
+`lab.groups.load()` reads and checks it (a member on another route, a family in two teachers or a room in two, two
+members of one family in a teacher, a room the family does not play, a share or task of no member, a name with `+` are
+refused); `tests/test_lab_groups.py` holds every step `_native.route_steps('d3first')` names to exactly one teacher
+(its family's, or the one holding its room) and loads every member's task with and without `--state-route d3first`.
 
 The file also pins the network the generation trains, once for every teacher (the owner, Nov 24: 768 wide
 everywhere; the lead's pins):
