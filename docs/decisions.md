@@ -4690,6 +4690,7 @@ holds the research, the design and the proof.
   boomerang appears only when all three are dead (asm:Secret_CheckUnderworld, trigger 7). The chain record's
   `b_slot_writes` goes with the B rule (old records still read). `d3first`'s walked doors from 1:0x45 on wait for the
   walk (`entry_states.pending_walk`: a door at or after one reached through a crossing the route has changed); the
-  transform is `python -m triforce.boomerang_fix tree`; a harvested arrival or a chain's handoff holding the wooden
-  boomerang is no state of a route that never takes it (`zelda::objectives::start_on_route`), so an unfixed harvest
-  is refused.
+  transform is `python -m triforce.boomerang_fix tree` (a state with a boomerang in flight is never fixed: a harvest
+  drops it, `--drop-in-flight`; a track holding one is explored again), and `python -m triforce.boomerang_fix check`
+  over a whole snapshot is the proof a fixed one holds no wooden boomerang (the lead: no route-level gate, so that
+  `d2first`'s untrained data and the fixtures of old replays still load).

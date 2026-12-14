@@ -3240,9 +3240,7 @@ pub fn start_route<R: Rng + ?Sized>(
 /// entry visit 1), on entering any step of the room (a run back on the route's way). A chain handoff harvested on
 /// another order of the route fails (2.0.0.0's Dungeon 5 before Dungeon 2: no Dungeon 2 piece): no step there is
 /// played with what he holds, so a step leaving by stairs or a cave has no target and no correct exit
-/// (`route_next_with_progress`), and one leaving by an edge trains the room with what the route never brings. A
-/// wooden boomerang held where no step of the route takes it (the owner, Dec 13: "the regular boomerang is never
-/// touched"; 1:0x44 crossed on every route) is no state of it either: an arrival harvested on the route before.
+/// (`route_next_with_progress`), and one leaving by an edge trains the room with what the route never brings.
 pub fn start_on_route(
     map: &GameMap,
     location: MapLocation,
@@ -3254,22 +3252,11 @@ pub fn start_on_route(
     let (Some(steps), Some(visits)) = (map.routes.get(route), map.visits.get(route)) else {
         return false;
     };
-    if state.var(crate::vars::Var::RegularBoomerang) != 0 && !takes_wooden_boomerang(map, steps) {
-        return false;
-    }
     let progress = route_progress(map, steps);
     let here: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].location() == location).collect();
     let named: Vec<usize> = here.iter().copied().filter(|&i| steps[i].entry == entry && visits[i] == visit).collect();
     let steps_held = if named.is_empty() { &here } else { &named };
     steps_held.iter().any(|&i| progress[i].matches(state))
-}
-
-/// Some step of `steps` takes a wooden boomerang lying in its room (game.yaml `treasure: boomerang`, the step's
-/// `treasure:` taking it): Dungeon 1's 0x44 on no route since Dec 13.
-fn takes_wooden_boomerang(map: &GameMap, steps: &[RouteStep]) -> bool {
-    steps.iter().any(|s| {
-        s.treasure.wants(0) && map.get(s.location()).is_some_and(|r| r.treasure.as_deref() == Some("boomerang"))
-    })
 }
 
 #[cfg(test)]
@@ -3307,8 +3294,7 @@ mod tests {
 
     /// Round 42: a d3first start in 5:0x64 from E holding the route's progress there is on the route; the same
     /// without Dungeon 2's piece (the first order's handoffs, Dungeon 5 before Dungeon 2) is not; an entry the route
-    /// never makes (from W) is judged by the room's steps, and passes with the progress of one of them. A wooden
-    /// boomerang held is on no route that never takes it (Dec 13); one whose 1:0x44 takes it again would be.
+    /// never makes (from W) is judged by the room's steps, and passes with the progress of one of them.
     #[test]
     fn start_on_route_needs_the_routes_progress() {
         use crate::vars::Var;
@@ -3319,7 +3305,7 @@ mod tests {
         let i = steps.iter().position(|s| s.location() == at && s.entry == "E").unwrap();
         let p = progress[i];
         assert_eq!(p.triforces, 0b1111);
-        let view = |triforces: u8, boomerang: u8| {
+        let view = |triforces: u8| {
             let mut ram = crate::executor::tests::playable();
             for (var, value) in [
                 (Var::Triforce, triforces),
@@ -3328,7 +3314,6 @@ mod tests {
                 (Var::Raft, u8::from(p.raft)),
                 (Var::StepLadder, u8::from(p.ladder)),
                 (Var::Whistle, u8::from(p.recorder)),
-                (Var::RegularBoomerang, boomerang),
             ] {
                 ram[var.addr() as usize] = value;
             }
@@ -3336,18 +3321,11 @@ mod tests {
             image[..0x800].copy_from_slice(&ram);
             GameView::new(&image, 0, false, map.clone())
         };
-        assert!(start_on_route(&map, at, "E", 1, "d3first", &view(0b1111, 0)));
-        assert!(!start_on_route(&map, at, "E", 1, "d3first", &view(0b1101, 0)));
-        assert!(start_on_route(&map, at, "W", 1, "d3first", &view(0b1111, 0)));
-        assert!(!start_on_route(&map, at, "W", 1, "d3first", &view(0b1101, 0)));
-        assert!(!start_on_route(&map, at, "E", 1, "no-such-route", &view(0b1111, 0)));
-        // The owner, Dec 13: Dungeon 1's wooden boomerang is never taken, so no state holding it is on the route.
-        assert!(!start_on_route(&map, at, "E", 1, "d3first", &view(0b1111, 1)));
-        assert!(!takes_wooden_boomerang(&map, steps) && !takes_wooden_boomerang(&map, &map.routes["d2first"]));
-        let mut taking = (**steps).to_vec();
-        let d1 = taking.iter().position(|s| s.location() == MapLocation::new(1, 0x44, false)).unwrap();
-        taking[d1].treasure = TreasureRule::Take;
-        assert!(takes_wooden_boomerang(&map, &taking));
+        assert!(start_on_route(&map, at, "E", 1, "d3first", &view(0b1111)));
+        assert!(!start_on_route(&map, at, "E", 1, "d3first", &view(0b1101)));
+        assert!(start_on_route(&map, at, "W", 1, "d3first", &view(0b1111)));
+        assert!(!start_on_route(&map, at, "W", 1, "d3first", &view(0b1101)));
+        assert!(!start_on_route(&map, at, "E", 1, "no-such-route", &view(0b1111)));
     }
 
     /// d2first: no sword before the 0x77 cave, the wood sword through the white-sword cave, the D2 triforce from the

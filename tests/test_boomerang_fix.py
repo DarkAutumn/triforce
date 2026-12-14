@@ -93,6 +93,12 @@ def test_a_tree_is_copied_with_its_route_states_fixed_and_nothing_else_changed(t
     pooled = bf.fix_tree(src, tmp_path / 'pooled', processes=2)
     assert {k: pooled[k] for k in ('total', 'by_family', 'files', 'in_0x44')} == \
         {k: manifest[k] for k in ('total', 'by_family', 'files', 'in_0x44')}
+    # `check` reads every state of a snapshot: the source holds the boomerang in two route states (not in another
+    # route's), the fixed copy in none.
+    assert bf.check_tree(src, processes=1) == {'states': 3, 'holding': [
+        'boss-digdogger/d3first_5_24e_0/0000.state', 'goriya/d3first_1_44w_0/0007.state']}
+    assert bf.check_tree(tmp_path / 'out', processes=2) == {'states': 3, 'holding': []}
+    assert (bf.main(['check', str(src)]), bf.main(['check', str(tmp_path / 'out')])) == (1, 0)
 
 
 def test_a_state_that_cannot_be_fixed_fails_the_tree_and_writes_no_manifest(tmp_path):

@@ -24,6 +24,7 @@ of its fight) are fixed like any other but listed in the manifest (``in_0x44``):
 objective and are to be explored again, not used.
 
     python -m triforce.boomerang_fix tree SRC OUT [--prefix d3first_] [--jobs 8] [--drop-in-flight]
+    python -m triforce.boomerang_fix check DIR [--prefix d3first_] [--jobs 8]
 
 copies the folder SRC (a trajectories or harvested snapshot) to the new folder OUT, every ``*.state`` file under a
 path component starting with ``--prefix`` fixed where it holds the wooden boomerang and copied byte for byte otherwise
@@ -212,6 +213,30 @@ def fix_tree(src: Path, out: Path, prefix: str = 'd3first_', processes: int = 8,
     return manifest
 
 
+def _holds(path: str) -> tuple:
+    from ._native import Snapshot  # pylint: disable=import-outside-toplevel
+    game = _game()
+    game.restore(Snapshot.from_state_file(Path(path).read_bytes()))
+    return path, bool(game.read(INV_BOOMERANG))
+
+
+def check_tree(root: Path, prefix: str = 'd3first_', processes: int = 8) -> dict:
+    """Every state file under a ``prefix`` path component of ``root`` read: (``states``, ``holding``: the files, by
+    path under ``root``, whose machine holds the wooden boomerang). A fixed snapshot holds none."""
+    root = Path(root).resolve()
+    paths = sorted(str(p) for p in root.rglob('*.state')
+                   if any(part.startswith(prefix) for part in p.relative_to(root).parts))
+    if processes > 1 and len(paths) > 1:
+        with get_context('spawn').Pool(processes) as pool:
+            rows = []
+            for done, row in enumerate(pool.imap_unordered(_holds, paths, chunksize=64), 1):
+                rows.append(row)
+                jobs.progress(done, len(paths), 'states')
+    else:
+        rows = [_holds(p) for p in paths]
+    return {'states': len(rows), 'holding': sorted(Path(p).relative_to(root).as_posix() for p, held in rows if held)}
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='python -m triforce.boomerang_fix', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
@@ -222,8 +247,17 @@ def main(argv=None) -> int:
     tree.add_argument('--jobs', type=int, default=8)
     tree.add_argument('--drop-in-flight', action='store_true',
                       help="leave out (and list) a state with a boomerang in flight instead of failing")
+    check = sub.add_parser('check', help="read every state of a snapshot folder: exit 1 if any holds the boomerang")
+    check.add_argument('dir', type=Path)
+    check.add_argument('--prefix', default='d3first_')
+    check.add_argument('--jobs', type=int, default=8)
     args = parser.parse_args(argv)
     jobs.require_job()
+    if args.command == 'check':
+        found = check_tree(args.dir, args.prefix, args.jobs)
+        print(json.dumps({'states': found['states'], 'holding': len(found['holding']),
+                          'first': found['holding'][:10]}, indent=1))
+        return 1 if found['holding'] else 0
     try:
         manifest = fix_tree(args.src, args.out, args.prefix, args.jobs, args.drop_in_flight)
     except ValueError as error:
