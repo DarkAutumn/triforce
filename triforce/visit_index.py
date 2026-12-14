@@ -854,6 +854,8 @@ def step_summary(route: Route, visits: list) -> dict:
         reasons, examples, criteria = Counter(), defaultdict(list), Counter()
         for v in vs:
             for crit, reason, detail, frame in v['fails']:
+                # A hit only the invincibility timer shows (a heal in the same decision, or under half a heart)
+                reason = 'hit-hidden' if reason == 'hit' and detail.startswith('invincibility timer') else reason
                 reasons[reason] += 1
                 criteria[crit] += 1
                 if len(examples[reason]) < EXAMPLES:
@@ -1157,9 +1159,10 @@ def report(mined: Mined, route: Route, scripted: Optional[dict] = None, chosen_n
     for s in up_front:
         m = mined.summary[s]
         lines.append(f"- **{s} {m['room']}** ({m['specialist']}): " + _reasons(m, 6))
-        for reason, ex in list(m['examples'].items())[:4]:
-            for e in ex[:1]:
-                lines.append(f"  - {reason}: `{e[0]}` seed {e[1]}, frame {e[2]}: {e[3]}")
+        for reason, _ in Counter(m['reasons']).most_common(4):
+            for e in m['examples'].get(reason, [])[:1]:
+                at = f", frame {e[2]}" if e[2] is not None else ''
+                lines.append(f"  - {reason}: `{e[0]}` seed {e[1]}{at}: {e[3]}")
     lines += ['', '## Every route step', '',
               'Tier: where N comes from (`top10`, `top20`, or `all` qualifying with the gap). Clock: the share of '
               'qualifying visits that took a clock. Groups: qualifying visits by hearts and bombs on entry (the six '

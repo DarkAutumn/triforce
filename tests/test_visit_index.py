@@ -52,10 +52,15 @@ def test_the_whirlwind_and_a_bubble_are_no_hit():
 
 
 def test_a_key_spent_on_a_door_off_the_route_fails():
-    """3x59 from N leaves S; a key spent on its locked E door is the critic's wasted key."""
+    """3x59 from N leaves S; a key spent on its locked E door is the critic's wasted key. The same door spent from
+    S, where the step leaves E, is the route's."""
     judge, reasons = played('wasted-key')
     assert reasons == {'wrong-door'}
     assert 'opened the E door' in judge.failure['detail']
+    case = json.loads((FIXTURES / 'key-on-exit.json').read_text())
+    assert case['record']['keys_in'] - case['record']['keys_out'] == 1
+    _, reasons = played('key-on-exit')
+    assert 'wrong-door' not in reasons
 
 
 def test_a_bomb_drop_left_in_reach_fails():

@@ -3,7 +3,7 @@ whole games (`target/nopickup/sets/route-po` of `../triforce-gen55`, Dec 14) as 
 first frame of control (its embedded state) and ends at its VISIT event, with the route step it plays (and the next,
 re-indexed 0 and 1) and the fields of its record the criteria read.
 
-    python tests/fixtures/visit_index/make_fixtures.py [SET.jsonl]
+    python tests/fixtures/visit_index/make_fixtures.py [SET.jsonl [CASE ...]]
 """
 
 import json
@@ -30,10 +30,11 @@ CASES = {
     'whirlwind': (0, 145, "0x0b: the whirlwind's pickup raises the timer: no hit"),
     'bubble': (0, 38, "4x32: two Bubble touches: no hit"),
     'zora-left': (0, 57, "0x47 (clear: true): the river's Zora alive at the exit"),
+    'key-on-exit': (0, 17, "3x59 from S: a key spent on the locked E door, the step's exit"),
 }
 
 
-def main(path=SET) -> None:
+def main(path=SET, *names) -> None:
     runs = {}
     with open(path) as f:
         for line in f:
@@ -42,6 +43,8 @@ def main(path=SET) -> None:
     steps = _native.route_steps('d3first')
     replays = Path(path).parent / 'replays' / Path(path).stem
     for name, (seed, step, about) in CASES.items():
+        if names and name not in names:
+            continue
         run = runs[seed]
         data = next(replays.glob(f'{seed:08d}-*.tfreplay')).read_bytes()
         replay = _native.Replay(data)
