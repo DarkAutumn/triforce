@@ -23,13 +23,15 @@ kills on, and what the Goriyas' fight cost or dropped (hearts, rupees, bombs). S
 of its fight) are fixed like any other but listed in the manifest (``in_0x44``): their tracks were explored to the old
 objective and are to be explored again, not used.
 
-    python -m triforce.boomerang_fix tree SRC OUT [--prefix d3first_] [--jobs 8]
+    python -m triforce.boomerang_fix tree SRC OUT [--prefix d3first_] [--jobs 8] [--drop-in-flight]
 
 copies the folder SRC (a trajectories or harvested snapshot) to the new folder OUT, every ``*.state`` file under a
 path component starting with ``--prefix`` fixed where it holds the wooden boomerang and copied byte for byte otherwise
 (the other files too). A fixed file holds what its source holds but those RAM bytes: putting the old values back
 gives the source's decoded content (machine, flags and watch: ``Snapshot.state_file``), else the command fails. Its
-compressed bytes are today's encoder's (many store files were written by an older one, same content).
+compressed bytes are today's encoder's (many store files were written by an older one, same content). A state with a
+boomerang in flight fails the command, or with ``--drop-in-flight`` (a harvest: each arrival stands alone) is left out
+of OUT and listed; a track holding one was played with the boomerang and is explored again instead, never cut.
 ``OUT/boomerang_fix.json`` says what was done, with the counts by family.
 """
 
@@ -56,6 +58,10 @@ BOOMERANG_SLOT_STATE = 0xBB  # asm:ObjState + $0F: the boomerang's (or food's, b
 NOTE = 'fixed: boomerang removed, B by preference (bombs, else recorder, else the game\'s repair)'
 
 
+class InFlight(ValueError):
+    """The machine has a boomerang in flight: no edit makes it a machine of a game without one."""
+
+
 def fix(read: Callable[[int], int], write: Callable[[int, int], None]) -> Optional[str]:
     """Takes the wooden boomerang out of the machine ``read``/``write`` reach (RAM by CPU address). Returns None
     where Link holds no wooden boomerang (nothing written), else what became of B: ``bombs``, ``recorder``, ``game``
@@ -64,7 +70,7 @@ def fix(read: Callable[[int], int], write: Callable[[int, int], None]) -> Option
     if not read(INV_BOOMERANG):
         return None
     if read(BOOMERANG_SLOT_STATE) and not read(BOOMERANG_SLOT_STATE) & 0x80:
-        raise ValueError("a boomerang is in flight")
+        raise InFlight("a boomerang is in flight")
     write(INV_BOOMERANG, 0)
     if read(SELECTED_ITEM) != 0 or read(INV_MAGIC_BOOMERANG):
         return 'kept'
@@ -116,9 +122,11 @@ def fix_state_bytes(data: bytes) -> tuple[Optional[str], bytes]:
 
 
 def _fix_file(item: tuple) -> tuple:
-    src, dst = item
+    src, dst, drop_in_flight = item
     try:
         what, out = fix_state_bytes(Path(src).read_bytes())
+    except InFlight as error:
+        return (src, 'dropped', None) if drop_in_flight else (src, None, str(error))
     except ValueError as error:
         return src, None, str(error)
     if what is None:
@@ -138,10 +146,10 @@ def _in_0x44(rel: Path, prefix: str) -> Optional[str]:
     return next((p for p in rel.parts if p.startswith(f'{prefix}1_44w')), None)
 
 
-def fix_tree(src: Path, out: Path, prefix: str = 'd3first_', processes: int = 8) -> dict:
-    """Copies ``src`` to the new folder ``out``, every state file under a ``prefix`` path component fixed; writes and
-    returns the manifest (``out/boomerang_fix.json``). Raises ValueError (``out`` left for inspection) where a file
-    cannot be fixed faithfully."""
+def fix_tree(src: Path, out: Path, prefix: str = 'd3first_', processes: int = 8, drop_in_flight: bool = False) -> dict:
+    """Copies ``src`` to the new folder ``out``, every state file under a ``prefix`` path component fixed (one with a
+    boomerang in flight left out with ``drop_in_flight``); writes and returns the manifest (``out/boomerang_fix.json``).
+    Raises ValueError (``out`` left for inspection) where a file cannot be fixed faithfully."""
     src, out = Path(src).resolve(), Path(out)
     if out.exists():
         raise ValueError(f"{out} exists")
@@ -159,7 +167,7 @@ def fix_tree(src: Path, out: Path, prefix: str = 'd3first_', processes: int = 8)
                 raise ValueError(f"{here / name} is a symbolic link")
             ours = name.endswith('.state') and any(p.startswith(prefix) for p in (*rel.parts, name))
             if ours:
-                work.append((str(here / name), str(out / rel / name)))
+                work.append((str(here / name), str(out / rel / name), drop_in_flight))
             else:
                 shutil.copy2(here / name, out / rel / name)
                 copied += 1
@@ -178,13 +186,17 @@ def fix_tree(src: Path, out: Path, prefix: str = 'd3first_', processes: int = 8)
         raise ValueError(f"{len(failed)} state files not fixed, e.g. {failed[:3]}")
     by_family: dict = {}
     total = Counter()
-    files, in_0x44 = {}, set()
+    files, in_0x44, dropped = {}, set(), []
     for path, what, _ in results:
         rel = Path(path).relative_to(src)
         counts = by_family.setdefault(_family(rel), Counter())
         counts['states'] += 1
         total['states'] += 1
-        if what is not None:
+        if what == 'dropped':
+            counts['dropped_in_flight'] += 1
+            total['dropped_in_flight'] += 1
+            dropped.append(rel.as_posix())
+        elif what is not None:
             counts['fixed'] += 1
             counts[f'b_{what}'] += 1
             total['fixed'] += 1
@@ -194,7 +206,8 @@ def fix_tree(src: Path, out: Path, prefix: str = 'd3first_', processes: int = 8)
                 in_0x44.add(Path(*rel.parts[:rel.parts.index(room) + 1]).as_posix())
     manifest = {'note': NOTE, 'source': str(src), 'prefix': prefix, 'other_files': copied, 'total': dict(total),
                 'by_family': {f: dict(c) for f, c in sorted(by_family.items())}, 'in_0x44': sorted(in_0x44),
-                'files': dict(sorted(files.items())), 'command': ' '.join(sys.argv)}
+                'dropped_in_flight': sorted(dropped), 'files': dict(sorted(files.items())),
+                'command': ' '.join(sys.argv)}
     write_json_atomic(out / 'boomerang_fix.json', manifest, indent=1)
     return manifest
 
@@ -207,10 +220,12 @@ def main(argv=None) -> int:
     tree.add_argument('out', type=Path)
     tree.add_argument('--prefix', default='d3first_')
     tree.add_argument('--jobs', type=int, default=8)
+    tree.add_argument('--drop-in-flight', action='store_true',
+                      help="leave out (and list) a state with a boomerang in flight instead of failing")
     args = parser.parse_args(argv)
     jobs.require_job()
     try:
-        manifest = fix_tree(args.src, args.out, args.prefix, args.jobs)
+        manifest = fix_tree(args.src, args.out, args.prefix, args.jobs, args.drop_in_flight)
     except ValueError as error:
         print(f"boomerang_fix: {error}", file=sys.stderr)
         return 1

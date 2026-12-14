@@ -103,3 +103,22 @@ def test_a_state_that_cannot_be_fixed_fails_the_tree_and_writes_no_manifest(tmp_
         bf.fix_tree(tmp_path / 'src', tmp_path / 'out', processes=1)
     assert not (tmp_path / 'out' / 'boomerang_fix.json').exists()
     assert bf.main(['tree', str(tmp_path / 'src'), str(tmp_path / 'out2')]) == 1
+
+
+def test_an_arrival_with_a_boomerang_in_flight_fails_the_tree_unless_dropped(tmp_path):
+    """A harvest's arrival with the boomerang out (2.0.4.0's games threw it; 9x76 from S holds 38) is no state of a
+    game without one: the tree fails, or with ``drop_in_flight`` leaves it out of OUT and lists it."""
+    from triforce._native import Game, Snapshot  # pylint: disable=import-outside-toplevel
+    game = Game(seed=0)
+    game.restore(Snapshot.from_state_file(require_state('d3first_5_24e_0').read_bytes()))
+    for addr, value in ((bf.INV_BOOMERANG, 1), (bf.BOOMERANG_SLOT_STATE, 0x12)):
+        game.write(addr, value)    # test setup: the boomerang out
+    door = tmp_path / 'src' / 'boss-digdogger'
+    door.mkdir(parents=True)
+    (door / 'd3first_5_24e_h1000_3.state').write_bytes(bytes(game.save_state()))
+    with pytest.raises(ValueError, match='in flight'):
+        bf.fix_tree(tmp_path / 'src', tmp_path / 'out', processes=1)
+    manifest = bf.fix_tree(tmp_path / 'src', tmp_path / 'kept', processes=1, drop_in_flight=True)
+    assert manifest['dropped_in_flight'] == ['boss-digdogger/d3first_5_24e_h1000_3.state']
+    assert manifest['total'] == {'states': 1, 'dropped_in_flight': 1}
+    assert not (tmp_path / 'kept' / 'boss-digdogger' / 'd3first_5_24e_h1000_3.state').exists()
