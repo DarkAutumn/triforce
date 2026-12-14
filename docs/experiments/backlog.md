@@ -1252,6 +1252,31 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
+- **REMIND THE OWNER at the 100% run: the full weapon set back** (the owner, Dec 13: "Remind me on the 100% run to add
+  back boomerang usage, arrow usage, add magic rod usage [...] and candle usage uncapped. I don't want that in this or
+  near future runs, but probably on the 100% runs I do"). Not for 2.0.5.0 or the runs near it. When the 100% run's
+  plan is made, raise each with him:
+  - **The boomerang:** the magic boomerang (the regular one is never taken on any route, decisions 2026-12-13), its
+    use as a weapon and to fetch drops; `items: {boomerang: true}` and the efficacy rule (`zelda::efficacy`).
+  - **Arrows:** off in 8:0x4c since 2.0.2.0 (the owner, Nov 28: "Arrows aren't needed in that room"; the step's
+    `arrows: false`); the Pols Voices' one-arrow kill, priced by a rupee reserve that keeps Gohma's and Ganon's shots
+    Link's own (the owner, Dec 13: "above the 140 before hitting the arrow/food buy, then after that above the 2 we
+    need to finish the game"), and the arrow economy that needs.
+  - **The magic rod (the wand):** built on branch `hundred` (`crates/zelda/src/wand.rs`), its wiring designed on
+    `hundred-wire`; with the split swing's WAND forms (`docs/split-swing-design.md`: PLAIN, SPLIT, +SWORD, +SWORD
+    SPLIT) and the book's fire.
+  - **The candle uncapped:** the red candle's use without today's caps (the CANDLE masks and fences by room).
+- **Wallmaster's two rooms trained on their own, every generation** (the owner, Dec 13: "There's only 2 wallmaster
+  rooms in d3 first any% right? Put on the backlog for next time, just split out those two rooms into their own
+  trainers. We fight this battle every time and I feel like we could just skip the middle man"; a thought, not a
+  directive). The two: 1:0x45 W → N (route step 76, a crossing) and 7:0x0d W → cave (step 173, the fight, the push
+  and the stairs). In the `others` group (`triforce/groups.yaml`: pols-voice, wallmaster, lanmola, patra) 7x0d is
+  never learned in any generation (2.0.4 and 2.0.5's diagnostics: 0 of 120 starts; the family starved at 1.8 episodes
+  an iteration) and needed a room slot (`gen4-wallmaster/p`, `experiments/r44/wallmaster-7x0d.yaml`'s phase starts),
+  while 1x45 is learned but dips (2.0.5 it684: 95 → 75 of 100, back by it798). The lead agrees: wallmaster leaves
+  `others` (which then trains on Patra, its hard part), 7x0d gets its own trainer from the start with its phase
+  starts, 1x45 its own small one (short, a crossing); both are plain room slots in the team. Applied in the first
+  stage 1 that starts after it is built (2.0.5.0's restart after the boomerang change, unless the owner says later).
 - **The missing key at 6x79: the price in 2.0.5.0, the rest for 2.0.6** (the owner, Dec 13: "We should fix the
   missing key, but one option to fix it is grab the 6x7a key, take a right at the entrance, if it's missing. Let's put
   fixing this missing key on the 2.0.6 todo, it won't be tackled this retrain"; then, on the price: "Key waste should

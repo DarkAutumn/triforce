@@ -4608,7 +4608,7 @@ through enough" (Dec 13). In it:
 
 - **The boomerang off**: BOOMERANG masked on every `d3first` task; Dungeon 1's boomerang never taken (the owner, Dec
   8: "a run where the only thing we do is remove the boomerang"; the item-screen trips, 1:30 of 2.0.3.0's fastest
-  clean win; the pickup's removal is the entry "Dungeon 1's boomerang is never taken" below).
+  clean win; the pickup's removal is the entry "No boomerang means it is never picked up" below).
 - **The split swing** (the owner, Dec 8 and Dec 13; `docs/split-swing-design.md`): SWORD and BEAMS with a SPLIT form,
   the turn on the frame after the first hit on the starting side or on the last frame that still hits the other side
   (11); 0.85 a side as the lead's starting price, tuned on the teachers' reads; offered wherever it works, as the
@@ -4662,22 +4662,34 @@ holds the research, the design and the proof.
 - **Evidence:** KeyCause (`~/zelda/research/key-cause/README.md`): 2.0.4.0 lost keys at 5x66's E door (gibdo, 36 of
   44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1); 2.0.3.0 lost 16 at 3x4b.
 
-## 2026-12-13 — Dungeon 1's boomerang is never taken, on any route (the owner)
+## 2026-12-13 — No boomerang means it is never picked up; fixing saved states, and when to restart instead (the owner)
 
-- **What:** 1:0x44 is crossed W to E with no kill (`treasure: refuse, carriers: false, clear: false`) in routes.yaml's
-  shared `dungeon-1` block, so on `d2first` and `d3first` alike; the wooden boomerang appears only when the room's
-  three Red Goriyas are dead (asm:Secret_CheckUnderworld, trigger 7) and its E door is open, so no state made on the
-  route as it stands holds one. The B rule that kept a held boomerang off B (`zelda::Session::set_boomerang_off`, the
-  chain record's `b_slot_writes`) is removed: with no boomerang held it never fires, and it was a memory write.
-  `items: {boomerang: false}` stays.
-- **The data made before** (the owner, Dec 13: "you can edit the boomerang out of the memory state [...] remove the
-  boomerang and set the bombs as selected [...] that's only fixing the savestates"; the lead: tracks and harvested
-  arrivals fixed, seeds walked again): `d3first`'s walked doors from 1:0x45 on wait for the walk from 1:0x44
-  (`entry_states.pending_walk`: a door reached through a crossing the route has changed, and every door after it);
-  tracks and harvested arrivals are fixed by `python -m triforce.boomerang_fix tree` (the boomerang out, B on the bombs,
-  else the recorder, else the game's repair). A harvested arrival or a chain's handoff holding the wooden boomerang is
-  no state of a route that never takes it (`zelda::objectives::start_on_route`), so an unfixed harvest is refused.
-- **Why:** the owner (Dec 13): "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't
-  get the boomerang"; "that regular boomerang room is always skip in 100% and any% [...] never fight [...] for both
-  100 and any%, the regular boomerang is never touched." Supersedes "skipping the D1 boomerang pickup" as a rejected
-  idea. The magic boomerang stays on the 100% route.
+- **What:** every route (d3first and d2first, through the shared `dungeon-1` block, and the 100% route, whose draft
+  already leaves it) crosses Dungeon 1's 1:0x44 without fighting its three Red Goriyas and never takes the regular
+  boomerang (the owner: "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the
+  boomerang"; "for both 100 and any%, the regular boomerang is never touched"; the magic boomerang comes later, 100%).
+  The walked seeds from 1x44's entry on are walked again on the new route. Every other saved state after it (the
+  tracks' states, the harvested arrivals) is fixed by one recorded transform: the wooden boomerang removed and, if B
+  held it, B set by the owner's preference, bombs if Link holds any, else the recorder, else the game's own pick
+  ("on entry bombs -> recorder -> whatever|nothing"). Demonstrations after 1x44 are recorded again. The boomerang-off
+  B rule (`zelda::Session::set_boomerang_off`, a memory write every step) goes: nothing is ever held for it to move.
+- **The rule for such fixes** (the owner, the same day, a standing rule): "If you think there's a significant chance
+  this will affect the RESULTING model (not the intermediate steps) then roll back to square one, keep everything
+  before that room, rewalk and restart [...] If you think you can edit this down but the final model really wouldn't
+  be any different other than random chance, then it's fine." Editing a saved state to correct what the route holds
+  "doesn't count as memory editing to cheat, that's only fixing the savestates"; take the spirit of a preference, not
+  its letter; talk before acting when a fix raises more problems.
+- **Why editing suffices here** (the lead): the final model plays whole games in which the boomerang is never taken,
+  and the fixed states hold exactly that; the route never comes back to 1x44, and every training start redraws the
+  RNG, hearts, bombs and kill streak. Checked for anything that would make the final model differ beyond chance
+  (rupees from the Goriyas' drops among them) before the fixed data is used. The stage-1 trainings on the old data
+  are diagnostics only; stage 1 starts fresh on the new data.
+- **As built** (NoPickup): the step is `treasure: refuse, carriers: false, clear: false` (the default treasure rule
+  would fight for a boomerang that appears on the kills; `refuse` costs its pickup should a fight make it appear; no
+  Goriya is a bomb-carrier target). Its E door is open (asm: no shutter; zelda-asm docs/level-1.md), and the
+  boomerang appears only when all three are dead (asm:Secret_CheckUnderworld, trigger 7). The chain record's
+  `b_slot_writes` goes with the B rule (old records still read). `d3first`'s walked doors from 1:0x45 on wait for the
+  walk (`entry_states.pending_walk`: a door at or after one reached through a crossing the route has changed); the
+  transform is `python -m triforce.boomerang_fix tree`; a harvested arrival or a chain's handoff holding the wooden
+  boomerang is no state of a route that never takes it (`zelda::objectives::start_on_route`), so an unfixed harvest
+  is refused.

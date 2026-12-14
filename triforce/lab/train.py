@@ -453,9 +453,11 @@ RESUME_SEED_STRIDE = 1_000_003
 
 
 def expand_group(args) -> Optional[groups.Group]:
-    """``--group NAME``: its members become ``--families`` and its route ``--state-route`` (refused beside
-    ``--families`` or another ``--state-route``); ``--task KEY=YAML`` gives a member another task file (an experiment
-    arm: a file that extends the member's own, GanonScout, Dec 8). Without it ``--families`` names the tasks."""
+    """``--group NAME``: its members become ``--families`` (a member's task the group file's ``tasks:`` names, else its
+    own) and its route ``--state-route`` (refused beside ``--families`` or another ``--state-route``); ``--task
+    KEY=YAML`` gives a member another task file (an experiment arm: a file that extends the member's own, GanonScout,
+    Dec 8). A room member (``wallmaster@d3first[7x0d]``) trains as a room slot's key (``collect.room_task``: its room
+    alone). Without it ``--families`` names the tasks."""
     if args.group is None:
         if not args.families:
             raise SystemExit("name the run's tasks: --families KEY[=YAML]... or --group NAME (triforce/groups.yaml)")
@@ -469,7 +471,7 @@ def expand_group(args) -> Optional[groups.Group]:
         raise SystemExit(f"--group {group.name} plays route {group.route}'s states, not --state-route "
                          f"{args.state_route}")
     members = list(group.members)
-    tasks = {}
+    tasks = dict(group.tasks)
     for item in args.task:
         key, _, path = item.partition('=')
         key = registry.canonical_policy(key)
