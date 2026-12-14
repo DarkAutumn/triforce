@@ -80,6 +80,9 @@ clips: {enabled: true, off_share: 0}
 # 288-300 arrivals); the store's current snapshot is older and has no harvest.json, so a launch without it is refused.
 # 2.0.5.0 (Data205, Dec 13): the harvest is 2.0.4.0's, `--data harvested=261213-gen5h` (its two official 1000-game
 # sets, harvested on r45-int's code so 0x27 and 0x28 file under ow-peahat; the 2.0.4 cleaning by `harvest_audit`).
+# NoPickup (Dec 14): the harvest is the new route's, `--data harvested=261214-gen6h` (2.0.4.0's team's two official
+# 1000-game sets on the route that crosses 1x44 without the boomerang, BOOMERANG masked and the split off; 2.0.4's
+# cleaning dropped 4 candle states). gen5h's arrivals after 1x44 held the boomerang.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the

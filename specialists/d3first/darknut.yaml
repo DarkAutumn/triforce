@@ -103,6 +103,9 @@ curriculum:
 # observation schema 11 from the re-walked states, the same builders, cases, visits, seeds and groups (`r46-*`).
 # 2.0.5.0 (Data205, Dec 13): recorded again on action schema 5 (no BOOMERANG offered, SPLIT where it works), the same
 # commands, cases, visits and seeds (demos snapshot 261213-gen8): 149, 150, 146, 144, 149, 148, 480 and 319 kept.
+# NoPickup (Dec 14): the Olive Garden pair recorded again on the new walk's 5_05e (the boomerang never taken), with
+# the fighter counting a hit hidden by a heart picked up in the same decision (demos snapshot 261214-gen9): 147 and
+# 147 kept; the six files before 1x44 are gen8's.
 demos:
   files: [r46-d3-69-in.npz, r46-d3-69-out.npz, r46-darknut-5b-low.npz, r46-darknut-5b-full.npz, r46-darknut-59-b4.npz,
     r46-darknut-59-b8.npz, r46-darknut-garden-b0.npz, r46-darknut-garden-b8.npz]

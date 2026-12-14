@@ -4,5 +4,8 @@
 # 2.0.5.0's data (Data205, Dec 13): 261213-gen13 is 261213-gen12p with the overworld hit rooms' tracks: the nine old
 # route-layout tracks of 0x17 S, both docks (0x55 N v2, 0x3f N), 0x55 S, 0x38 S and 0x5d N out, the 24 look-ahead
 # teachers' tracks of scripts/experiments/r59_ow_data.sh in (~/zelda/research/ow-hits/README.md).
+# NoPickup (Dec 14): 261214-gen14 keeps gen13's tracks before 1x44 and rebuilds every d3first track from 1x44 on
+# from the new walk (1x44 crossed, the boomerang never taken): explorer, rules, fighter, r59, the phase starts;
+# docs/decisions.md 2026-12-13 "No boomerang means it is never picked up".
 # Dropped when the store's current trajectories snapshot is this one or a later one with the same layout.
-trajectories: 261213-gen13
+trajectories: 261214-gen14

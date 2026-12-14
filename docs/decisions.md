@@ -4709,3 +4709,23 @@ holds the research, the design and the proof.
   walk (`entry_states.pending_walk`: a door at or after one reached through a crossing the route has changed). The
   fix tool (`python -m triforce.boomerang_fix`: the boomerang out, B by the owner's preference; `check` proves a
   snapshot holds none) exists but is not used for this data.
+- **The tracks and demonstrations** (NoPickup, Dec 14), pinned as `261214-gen14` (`triforce/data_pins.yaml`), with
+  demos snapshot `261214-gen9`.
+  - **Kept:** gen13's 1245 tracks from before 1x44.
+  - **Explored again from the new walk:** every d3first seed, variant and layout track from 1x44 on (177). The 40
+    doors whose first track lost much more than gen13's (mostly where gen13 had thrown the boomerang) were searched
+    again at patience 3000. The explorer's own rule (most health, then fewest steps) kept the longer search's track at
+    32 of them; at 5x05e the longer search found no win. The seed tracks now lose 2.17 hearts on average against
+    gen13's 1.71.
+  - **Built again by the original builders:** the rule tracks, the Olive Garden fighter tracks and r59's tracks and
+    demonstrations (ox17-owner, both docks, safe-5d; safe-38 and safe-55 are before 1x44 and kept). They were made on
+    a tree with the new `chain_hp`, since anything drawn from the old route's table is the same poisoned tree (the lead).
+  - **Phase starts:** the clear starts were made again from the composed tracks. The 7x0d flush starts come from the
+    new harvest. The 6x39 game starts come from both new sets (122, against gen13's 131 from 2.0.3.0's stronger
+    team).
+  - **Checks:** the exact replay passes 386 of 386 curriculum tracks; the proof refuses none. None of the new tracks
+    throws the boomerang; gen13 threw it in 142.
+  - **The Olive Garden pair** (b0, b8) was recorded again. The fighter now counts a hit hidden by a heart picked up in
+    the same decision (`r40_darknut_fighter.Tally`, as r59's `hurt` does), since the first b8 kept one such visit.
+  - **The reset rule's table** was brought onto the walk (M25 again; `r43_seeds.py walk`). The three overworld doors
+    it moved had their tracks explored again on it.
