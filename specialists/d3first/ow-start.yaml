@@ -27,3 +27,11 @@ notes: >-
   the cave (the sword, then S out), 0x77 out of the cave W toward Level 3; 0x2f from S into the take-any cave, the
   heart container, out and S; 0x0f from S into its secret cave, the 100 rupees, out and S. 0x1c and 0x1b are
   d2first's only.
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_77cave.npz, mined-0_77c.npz, mined-0_0fs.npz, mined-0_0fcave.npz, mined-0_0fc.npz, mined-0_2fs.npz,
+    mined-0_2fcave.npz, mined-0_2fc.npz]
+  groups: [0_77cave, 0_77c, 0_0fs, 0_0fcave, 0_0fc, 0_2fs, 0_2fcave, 0_2fc]
+  coeff: 0.05

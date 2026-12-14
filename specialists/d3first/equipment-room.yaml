@@ -20,3 +20,14 @@ no_damage_steps: 150
 # the cellar threatened for `penalty-aimless` nor pay a hit, and the aimless charge is 0.006 a wasted frame (-0.23/s
 # net of the walking reward's discount refund).
 reward: {aimless_penalty: 0.006, cellar_keese: true}
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-3_0fcave.npz, mined-4_60cave.npz, mined-1_7fcave.npz, mined-5_07cave.npz, mined-5_04cave.npz,
+    mined-5_07cave_v2.npz, mined-7_4acave.npz, mined-7_7bcave.npz, mined-6_08cave.npz, mined-8_2fcave.npz,
+    mined-9_60cave.npz, mined-9_70cave.npz, mined-9_75cave.npz, mined-9_4fcave.npz, mined-9_75cave_v2.npz,
+    mined-9_67cave.npz, mined-9_77cave.npz]
+  groups: [3_0fcave, 4_60cave, 1_7fcave, 5_07cave, 5_04cave, 5_07cave_v2, 7_4acave, 7_7bcave, 6_08cave, 8_2fcave,
+    9_60cave, 9_70cave, 9_75cave, 9_4fcave, 9_75cave_v2, 9_67cave, 9_77cave]
+  coeff: 0.05

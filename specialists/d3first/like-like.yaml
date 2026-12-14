@@ -60,3 +60,11 @@ notes: 'Like Like rooms (Dungeon 4, Nov 11-12): a Like Like swallows Link and ea
   route step''s `bombs: required`: BOMB at the wall; its key left).'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-4_32w.npz, mined-4_32c.npz, mined-6_1dc.npz, mined-9_56s.npz, mined-9_14c.npz, mined-9_51s.npz,
+    mined-9_41s.npz, mined-9_03e.npz]
+  groups: [4_32w, 4_32c, 6_1dc, 9_56s, 9_14c, 9_51s, 9_41s, 9_03e]
+  coeff: 0.05

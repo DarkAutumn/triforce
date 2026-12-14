@@ -1107,13 +1107,23 @@ def demo_env(family: str, route: str):
     mask and executor, the split swing as the task has it), but every reset loads its state exactly
     (``exact_starts``: no RNG, spawn, entry-rule or fresh-room draw) and draws no RAM (``ram_randomization`` off):
     the machine the replay recorded, as it recorded it. One a process, reused."""
-    from .lab.collect import task_yaml               # pylint: disable=import-outside-toplevel
-    from .specialist import load_specialist          # pylint: disable=import-outside-toplevel
     key = (family, route)
     if key not in _DEMO_ENVS:
-        config = load_specialist(task_yaml(f'{family}@{route}')).replace(ram_randomization={})
-        _DEMO_ENVS[key] = _native.Env(config, explicit_starts=True, exact_starts=True)
+        _DEMO_ENVS[key] = _native.Env(demo_task(family, route).replace(ram_randomization={}), explicit_starts=True,
+                                      exact_starts=True)
     return _DEMO_ENVS[key]
+
+
+def demo_task(family: str, route: str):
+    """The family's task on ``route`` (``lab.collect.task_yaml``)."""
+    from .lab.collect import task_yaml               # pylint: disable=import-outside-toplevel
+    from .specialist import load_specialist          # pylint: disable=import-outside-toplevel
+    return load_specialist(task_yaml(f'{family}@{route}'))
+
+
+def task_switches(family: str, route: str) -> dict:
+    """The task's ``obs:`` switches (its booleans): what a step's file records it was played with."""
+    return {k: v for k, v in demo_task(family, route).to_dict()['obs'].items() if isinstance(v, bool)}
 
 
 class Dropped(Exception):
@@ -1361,7 +1371,7 @@ def merge_demos(sample_path, out: Path, route: str = 'd3first') -> dict:
             raise IndexError_(f"step {step}: {arrays['actions'].shape[0]} rows in the parts' files, "
                               f"{t['rows']} in their visits")
         t['file'] = demos_file(t['door'])
-        write_demos(out / t['file'], arrays)
+        write_demos(out / t['file'], arrays, task_switches(t['family'], route))
     families = defaultdict(lambda: {'files': [], 'groups': []})
     for t in tally.values():
         if t['file']:

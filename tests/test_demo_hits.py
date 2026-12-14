@@ -40,18 +40,24 @@ def test_a_hit_is_found_and_the_clocks_timer_is_not():
 
 
 def test_a_bubbles_touch_is_no_hit_under_the_visit_indexs_rule(tmp_path):
-    """`--bubbles`: a timer rise whose row shows the sword block rising (a Bubble's touch) is counted apart, no hit;
-    the same rise with the block already on (or none) stays a hit."""
+    """`--bubbles`: a timer rise whose row shows the sword block switched on, or SwordBlockedLongTimer ($4C, one down
+    every 10 frames) above what the decision's frames let it fall to (a touch while the sword was already blocked sets
+    it back to $10), is counted apart, no hit; a rise with the block running down as it should stays a hit."""
     demo_hits = _module()
     z = _rows([0.0, 0.59, 0.5, 0.0, 0.59, 0.5], [0] * 6)
-    z['obs/link'][1:, list(_native.LINK_FEATURES).index('sword_blocked')] = 1
-    z['obs/link'][1:, list(_native.LINK_FEATURES).index('sword_blocked_time')] = [1.0, 0.9, 0.8, 0.7, 0.6]
+    link, history = z['obs/link'], z['obs/history']
+    history[:, list(_native.HISTORY_FEATURES).index('frames')] = 8 / 64          # 8 frames: $4C falls by 0 or 1
+    link[1:, list(_native.LINK_FEATURES).index('sword_blocked')] = 1
+    link[1:, list(_native.LINK_FEATURES).index('sword_blocked_time')] = [16, 15, 14, 14, 13]
+    link[:, list(_native.LINK_FEATURES).index('sword_blocked_time')] /= 16
     assert demo_hits.hit_rows(z)[0].tolist() == [1, 4]
     assert demo_hits.bubble_rows(z).tolist() == [1]
     path = tmp_path / 'rows.npz'
     np.savez(path, **z)
     assert demo_hits.main([str(path)]) == 1
-    assert demo_hits.main(['--bubbles', str(path)]) == 1          # row 4: the block was already on
-    z['obs/link'][4, list(_native.LINK_FEATURES).index('sword_blocked_time')] = 1.0
+    assert demo_hits.main(['--bubbles', str(path)]) == 1          # row 4: the block running down, a hit
+    # Row 4's decision ran 40 frames: $4C at 13, not 10 or less, was set back to $10 by a touch.
+    history[4, list(_native.HISTORY_FEATURES).index('frames')] = 40 / 64
     np.savez(path, **z)
+    assert demo_hits.bubble_rows(z).tolist() == [1, 4]
     assert demo_hits.main(['--bubbles', str(path)]) == 0

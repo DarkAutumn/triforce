@@ -106,10 +106,16 @@ curriculum:
 # NoPickup (Dec 14): all eight recorded again on the new walk with the same commands, the fighter's hit being a fall of
 # health or a rise of Link's invincibility timer with no clock running (a hit hidden by a heart picked up in the same
 # decision counts; the clock's timer does not), demos snapshot 261214-gen10: 149, 150, 146, 144, 147, 147, 480 and 319.
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"; the owner: the scripted
+# files are dropped for this run): the eight files above are out, every Darknut step mined instead. Taught by
+# 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task with their
+# recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
 demos:
-  files: [r46-d3-69-in.npz, r46-d3-69-out.npz, r46-darknut-5b-low.npz, r46-darknut-5b-full.npz, r46-darknut-59-b4.npz,
-    r46-darknut-59-b8.npz, r46-darknut-garden-b0.npz, r46-darknut-garden-b8.npz]
-  groups: [69-in, 69-out, 5b-first, 5b-first, 59-b4, 59-b8, garden-b0, garden-b8]
+  files: [mined-3_5bs.npz, mined-3_59n.npz, mined-3_69n.npz, mined-3_69c.npz, mined-3_59s.npz, mined-3_5bw.npz,
+    mined-3_5cw.npz, mined-5_64e.npz, mined-5_06c.npz, mined-5_05e.npz, mined-5_05c.npz, mined-5_06w.npz,
+    mined-5_64c.npz, mined-5_37s.npz, mined-8_5es.npz, mined-8_4es.npz, mined-8_3es.npz, mined-8_3fw.npz]
+  groups: [3_5bs, 3_59n, 3_69n, 3_69c, 3_59s, 3_5bw, 3_5cw, 5_64e, 5_06c, 5_05e, 5_05c, 5_06w, 5_64c, 5_37s, 8_5es,
+    8_4es, 8_3es, 8_3fw]
   coeff: 0.05
 one_room: true
 max_steps: 2000

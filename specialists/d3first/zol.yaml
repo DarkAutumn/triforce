@@ -59,3 +59,11 @@ notes: 'Zol rooms (Nov 9; Zols split into Gels when hit, hop like them): Dungeon
   zero-shot 20 of 20).'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-3_7cs.npz, mined-3_7be.npz, mined-3_6bs.npz, mined-3_4bs.npz, mined-3_49e.npz, mined-3_3ds.npz,
+    mined-4_40s.npz, mined-5_57w.npz, mined-6_68s.npz, mined-9_63c.npz]
+  groups: [3_7cs, 3_7be, 3_6bs, 3_4bs, 3_49e, 3_3ds, 4_40s, 5_57w, 6_68s, 9_63c]
+  coeff: 0.05

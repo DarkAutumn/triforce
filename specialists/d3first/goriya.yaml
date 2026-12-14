@@ -95,3 +95,13 @@ notes: 'Red Goriya rooms, whatever the dungeon (was split between d1-wallmaster 
   key door); the triforce room 0x2b (`triforce-collected`).'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-1_23s.npz, mined-1_23w.npz, mined-1_44w.npz, mined-2_5es.npz, mined-2_1es.npz, mined-7_79s.npz,
+    mined-7_69s.npz, mined-7_59s.npz, mined-7_49s.npz, mined-7_38e.npz, mined-7_28s.npz, mined-7_18s.npz,
+    mined-7_19w.npz, mined-7_1aw.npz, mined-7_1ac.npz, mined-7_1bw.npz, mined-7_29c.npz, mined-7_2bw.npz]
+  groups: [1_23s, 1_23w, 1_44w, 2_5es, 2_1es, 7_79s, 7_69s, 7_59s, 7_49s, 7_38e, 7_28s, 7_18s, 7_19w, 7_1aw, 7_1ac,
+    7_1bw, 7_29c, 7_2bw]
+  coeff: 0.05

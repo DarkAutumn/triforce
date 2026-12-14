@@ -251,7 +251,8 @@ def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
     """`demos` then `demos-merge` on a two-visit sample: the converted step's file under its door, the dropped one
     tallied with its reason and no file; a skipped door converts nothing and is tallied as kept scripted."""
     import shutil
-    from triforce.demos import load_demos
+    import numpy as np
+    from triforce.demos import load_demos, recorded_switches
     (tmp_path / 'fx.jsonl').write_text('')
     (tmp_path / 'replays' / 'fx').mkdir(parents=True)
     for name in ('bubble', 'start'):
@@ -270,6 +271,9 @@ def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
     assert steps[0]['file'] is None and steps[0]['dropped'] == {'diverged': 1}
     assert tally['families'] == {'like-like': {'files': ['mined-4_32w.npz'], 'groups': ['4_32w']}}
     assert load_demos([out / 'mined-4_32w.npz'])[2].shape == (78, 3)
+    with np.load(out / 'mined-4_32w.npz') as data:
+        assert recorded_switches(data) == V.task_switches('like-like', 'd3first')
+        assert recorded_switches(data)['threat'] and recorded_switches(data)['chase']
     assert sorted(p.name for p in out.iterdir()) == ['mined-4_32w.npz', V.DEMOS_TALLY]
     assert '| like-like | 1 | 1 | 1 | 0 | 78 |' in (tmp_path / 't.md').read_text()
     skipped = tmp_path / 'skipped'

@@ -16,6 +16,7 @@ the rows each minibatch draws, its files' rows pooled inside it (:func:`row_weig
 it every row of every file is equally likely, as before.
 """
 
+import json
 from pathlib import Path
 from typing import Optional
 
@@ -181,13 +182,25 @@ def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int
     write_demos(path, demo_arrays(observations, actions))
 
 
-def write_demos(path, arrays: dict):
+SWITCHES_KEY = 'obs_switches'  # a file's recorded `obs:` switches (JSON), where its writer knew them
+
+
+def write_demos(path, arrays: dict, switches: Optional[dict] = None):
     """Writes rows as :func:`demo_arrays` gives them (several sets concatenated key by key: the mined
-    demonstrations, ``visit_index demos``) to ``path`` (``.npz``), with this code's action schema."""
+    demonstrations, ``visit_index demos``) to ``path`` (``.npz``), with this code's action schema and, given, the task's
+    ``obs:`` switches the rows were recorded with (:data:`SWITCHES_KEY`: ``lab.recipe.check_demos`` reads them, where
+    an all-zero block cannot tell an empty room from a switch left off)."""
     arrays = {**arrays, 'action_schema': np.asarray(_native.ACTION_SCHEMA_VERSION, dtype=np.int64)}
+    if switches is not None:
+        arrays[SWITCHES_KEY] = np.asarray(json.dumps(switches, sort_keys=True))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'wb') as file:
         np.savez_compressed(file, **arrays)
+
+
+def recorded_switches(data) -> Optional[dict]:
+    """The ``obs:`` switches a loaded file says it was recorded with (:func:`write_demos`), None when it doesn't."""
+    return json.loads(str(data[SWITCHES_KEY])) if SWITCHES_KEY in data.files else None
 
 
 def load_demos(paths) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:

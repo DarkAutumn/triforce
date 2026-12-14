@@ -51,3 +51,11 @@ notes: '0x37 (first visit) and 0x3c exit through the dungeon stairs: enter-room 
   docs/routes/d5-leg.md): 0x57 and 0x58 from W leave E; their states fix the switch off.'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_64w.npz, mined-0_37e.npz, mined-0_37c.npz, mined-0_37c_v2.npz, mined-0_4ce.npz, mined-0_3cs.npz,
+    mined-0_3cc.npz, mined-0_4cn.npz, mined-0_3cr.npz, mined-0_4cn_v2.npz, mined-0_37r.npz]
+  groups: [0_64w, 0_37e, 0_37c, 0_37c_v2, 0_4ce, 0_3cs, 0_3cc, 0_4cn, 0_3cr, 0_4cn_v2, 0_37r]
+  coeff: 0.05

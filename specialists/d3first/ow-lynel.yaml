@@ -45,3 +45,11 @@ notes: >-
   two Leevers; `bombs: required` on the step: BOMB only in reach of the wall, one bomb facing N from X $48-$58 on Y
   $AD, open 49 frames later; the script loses 2.9 hearts; zero-shot 0 of 40: no bomb was offered before round 29,
   the family being `tenth` and the wall's target missing for a level's entrance).
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_50e.npz, mined-0_60n.npz, mined-0_32w.npz, mined-0_22s.npz, mined-0_22c.npz, mined-0_07s.npz,
+    mined-0_06e.npz, mined-0_05e.npz]
+  groups: [0_50e, 0_60n, 0_32w, 0_22s, 0_22c, 0_07s, 0_06e, 0_05e]
+  coeff: 0.05

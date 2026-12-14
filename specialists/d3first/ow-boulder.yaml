@@ -11,6 +11,11 @@ start_states: ['0_17*_[0-9]']                  # no d3first state enters 0:0x18 
 # darknut task's are; its tracks replace the door's explorer and round 29 `ladder-17` tracks.
 # NoPickup (Dec 14): recorded again on the new walk and harvest (`261214-gen6h`), a hit being a fall of health or a
 # rise of Link's invincibility timer with no clock running; demos snapshot 261214-gen10.
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"; the owner: the scripted
+# files are dropped for this run): the two ox17 files above are out, 0x17 mined instead. Taught by 2.0.4.0's team's real
+# visits (`triforce.visit_index`'s N=150 sample), played again through this task with their recorded actions
+# (`python -m triforce.visit_index demos`): one file and one group a route step.
 demos:
-  files: [r59-ox17-owner-seed.npz, r59-ox17-owner-arrivals.npz]
+  files: [mined-0_17s.npz]
+  groups: [0_17s]
   coeff: 0.05

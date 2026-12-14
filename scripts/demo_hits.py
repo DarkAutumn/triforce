@@ -9,11 +9,12 @@ taken (`room_state.clock_active`, asm:InvClock) the game adds $10 to the timer e
 apart. A row inside 3:0x59's long stretches at 32 or more is no hit either (it never falls from a rise to 0.75 or less).
 
 `--bubbles`: the visit index's damage rule (`triforce.visit_index`, the owner, Dec 14: "a Bubble's touch is not
-damage"). A Bubble's touch raises the timer as a hit does, and blocks the sword (`link.sword_blocked`, set by it, and
-`link.sword_blocked_time`, SwordBlockedLongTimer / 16, which it sets to 160 frames): a row whose timer rise or damage
-interrupt comes with the block rising from the row before is the touch, counted apart (`bubble`), no hit. A hit taken
-in the same decision as a touch is excused with it (the index tells them apart by frame, within 2 frames); a red
-Bubble's touch while the sword is already blocked raises nothing here and counts as a hit (none excused wrongly).
+damage"). A Bubble's touch raises the timer as a hit does, and blocks the sword: `link.sword_blocked` goes on and
+SwordBlockedLongTimer ($4C, `link.sword_blocked_time` × 16) is set to $10, then falls one every 10 frames. A row whose
+timer rise or damage interrupt comes with the block switched on, or with $4C higher than the decision's frames
+(`history.frames` × 64, a lower bound once that is capped) let it fall to from the row before (a touch while the sword
+was already blocked: it sets $4C back to $10), is the touch, counted apart (`bubble`), no hit. A hit taken in the same
+decision as a touch is excused with it (the index tells them apart by frame, within 2 frames).
 
     python scripts/demo_hits.py [--bubbles] FILE.npz...          (exit 1 when a row is inside a hit)
 """
@@ -27,6 +28,8 @@ from triforce import _native
 INV = list(_native.LINK_FEATURES).index('invincibility')
 BLOCKED = list(_native.LINK_FEATURES).index('sword_blocked')
 BLOCKED_TIME = list(_native.LINK_FEATURES).index('sword_blocked_time')
+FRAMES = list(_native.HISTORY_FEATURES).index('frames')
+BLOCK_TICK, BLOCK_SCALE, FRAMES_SCALE = 10, 16, 64   # $4C falls one every 10 frames; obs / 16; history frames / 64
 DMG = list(_native.HISTORY_FEATURES).index('interrupt_damage')
 CLOCK = list(_native.ROOM_STATE_FEATURES).index('clock_active')
 
@@ -52,11 +55,16 @@ def hit_rows(z) -> tuple[np.ndarray, np.ndarray, int]:
 
 
 def bubble_rows(z) -> np.ndarray:
-    """Rows whose sword block rose from the row before: a Bubble's touch in the decision before the row."""
+    """Rows whose decision before held a Bubble's touch: the block switched on, or $4C left higher than the
+    decision's frames let it fall to (it was set back to $10)."""
     link, hist = z['obs/link'], z['obs/history']
     first = hist[:, 0] == 0
-    rose = [link[:, i] > _before(link[:, i], first) for i in (BLOCKED, BLOCKED_TIME)]
-    return np.flatnonzero(rose[0] | rose[1])
+    on = link[:, BLOCKED] > _before(link[:, BLOCKED], first)
+    timer = np.rint(link[:, BLOCKED_TIME] * BLOCK_SCALE)
+    before = np.rint(_before(link[:, BLOCKED_TIME], first) * BLOCK_SCALE)
+    ticks = np.floor(np.rint(hist[:, FRAMES] * FRAMES_SCALE) / BLOCK_TICK)
+    raised = ~first & (timer > np.maximum(before - ticks, 0))
+    return np.flatnonzero(on | raised)
 
 
 def main(argv=None) -> int:

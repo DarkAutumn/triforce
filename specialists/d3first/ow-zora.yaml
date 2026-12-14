@@ -61,10 +61,17 @@ curriculum:
 # old route-layout tracks.
 # NoPickup (Dec 14): all four recorded again on the new walk and harvest (`261214-gen6h`), a hit being a fall of health
 # or a rise of Link's invincibility timer with no clock running; demos snapshot 261214-gen10.
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"; the owner: the scripted
+# files are dropped for this run): the eight dock, 0x55 S and 0x38 S files above are out, every step mined instead.
+# Taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task with
+# their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
 demos:
-  files: [r59-dock-55-seed.npz, r59-dock-55-arrivals.npz, r59-dock-3f-seed.npz, r59-dock-3f-arrivals.npz,
-    r59-safe-55-seed.npz, r59-safe-55-arrivals.npz, r59-safe-38-seed.npz, r59-safe-38-arrivals.npz]
-  groups: [dock-55, dock-55, dock-3f, dock-3f, 55s, 55s, 38s, 38s]
+  files: [mined-0_65w.npz, mined-0_55s.npz, mined-0_55n.npz, mined-0_56w.npz, mined-0_46s.npz, mined-0_47w.npz,
+    mined-0_38s.npz, mined-0_38w.npz, mined-0_2dw.npz, mined-0_2ds.npz, mined-0_55n_v2.npz, mined-0_44n.npz,
+    mined-0_44cave.npz, mined-0_44c.npz, mined-0_54n.npz, mined-0_5fe.npz, mined-0_4fs.npz, mined-0_3fs.npz,
+    mined-0_3fn.npz, mined-0_38w_v2.npz]
+  groups: [0_65w, 0_55s, 0_55n, 0_56w, 0_46s, 0_47w, 0_38s, 0_38w, 0_2dw, 0_2ds, 0_55n_v2, 0_44n, 0_44cave, 0_44c,
+    0_54n, 0_5fe, 0_4fs, 0_3fs, 0_3fn, 0_38w_v2]
   coeff: 0.05
 one_room: true
 max_steps: 2000
