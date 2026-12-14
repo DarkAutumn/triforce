@@ -4662,35 +4662,36 @@ holds the research, the design and the proof.
 - **Evidence:** KeyCause (`~/zelda/research/key-cause/README.md`): 2.0.4.0 lost keys at 5x66's E door (gibdo, 36 of
   44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1); 2.0.3.0 lost 16 at 3x4b.
 
-## 2026-12-13 — No boomerang means it is never picked up; fixing saved states, and when to restart instead (the owner)
+## 2026-12-13 — No boomerang means it is never picked up; everything from 1x45 on rebuilt from real play (the owner)
 
 - **What:** every route (d3first and d2first, through the shared `dungeon-1` block, and the 100% route, whose draft
   already leaves it) crosses Dungeon 1's 1:0x44 without fighting its three Red Goriyas and never takes the regular
   boomerang (the owner: "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the
   boomerang"; "for both 100 and any%, the regular boomerang is never touched"; the magic boomerang comes later, 100%).
-  The walked seeds from 1x44's entry on are walked again on the new route. Every other saved state after it (the
-  tracks' states, the harvested arrivals) is fixed by one recorded transform: the wooden boomerang removed and, if B
-  held it, B set by the owner's preference, bombs if Link holds any, else the recorder, else the game's own pick
-  ("on entry bombs -> recorder -> whatever|nothing"). Demonstrations after 1x44 are recorded again. The boomerang-off
-  B rule (`zelda::Session::set_boomerang_off`, a memory write every step) goes: nothing is ever held for it to move.
+  The boomerang-off B rule (`zelda::Session::set_boomerang_off`, a memory write every step) goes: nothing is ever
+  held for it to move.
+- **The data: rebuilt, not fixed** (the owner, the same day, after the first plan to edit the boomerang out of the
+  saved states: "I think this has been bad all the way down, fruit of a poisoned tree. Keep the code, restart
+  everything that from 1x45 and beyond. Let's just get it right."). Nothing after 1x44 is edited. Everything from
+  1x45 on is rebuilt from real play of the new route: the walk from 1x44's entry on; 2.0.4.0's team's whole games
+  from power on (the two official sets, seeds 0-999 and 1000-1999) and its 18 segment chains on the new route,
+  BOOMERANG masked and the split swing off; the harvest from those games (2.0.4's cleaning); the tables (`chain_hp`
+  from that harvest, `heart_value` refitted by HeartScale's command); every d3first track for a door from 1x45 on
+  explored again from the new walk (the overworld's r59 teachers' and the 7x0d flush starts made again too); every
+  demonstration whose states come after 1x44 recorded again. What lies before 1x45 is kept.
 - **The rule for such fixes** (the owner, the same day, a standing rule): "If you think there's a significant chance
   this will affect the RESULTING model (not the intermediate steps) then roll back to square one, keep everything
   before that room, rewalk and restart [...] If you think you can edit this down but the final model really wouldn't
   be any different other than random chance, then it's fine." Editing a saved state to correct what the route holds
   "doesn't count as memory editing to cheat, that's only fixing the savestates"; take the spirit of a preference, not
-  its letter; talk before acting when a fix raises more problems.
-- **Why editing suffices here** (the lead): the final model plays whole games in which the boomerang is never taken,
-  and the fixed states hold exactly that; the route never comes back to 1x44, and every training start redraws the
-  RNG, hearts, bombs and kill streak. Checked for anything that would make the final model differ beyond chance
-  (rupees from the Goriyas' drops among them) before the fixed data is used. The stage-1 trainings on the old data
-  are diagnostics only; stage 1 starts fresh on the new data.
+  its letter; talk before acting when a fix raises more problems. Here the restart was chosen: the old states held
+  more than the boomerang (the Goriyas' kills and drops, about 1.5 bombs a game more at Dungeon 1's later doors, and
+  148 tracks that threw the boomerang).
 - **As built** (NoPickup): the step is `treasure: refuse, carriers: false, clear: false` (the default treasure rule
   would fight for a boomerang that appears on the kills; `refuse` costs its pickup should a fight make it appear; no
   Goriya is a bomb-carrier target). Its E door is open (asm: no shutter; zelda-asm docs/level-1.md), and the
   boomerang appears only when all three are dead (asm:Secret_CheckUnderworld, trigger 7). The chain record's
   `b_slot_writes` goes with the B rule (old records still read). `d3first`'s walked doors from 1:0x45 on wait for the
-  walk (`entry_states.pending_walk`: a door at or after one reached through a crossing the route has changed); the
-  transform is `python -m triforce.boomerang_fix tree` (a state with a boomerang in flight is never fixed: a harvest
-  drops it, `--drop-in-flight`; a track holding one is explored again), and `python -m triforce.boomerang_fix check`
-  over a whole snapshot is the proof a fixed one holds no wooden boomerang (the lead: no route-level gate, so that
-  `d2first`'s untrained data and the fixtures of old replays still load).
+  walk (`entry_states.pending_walk`: a door at or after one reached through a crossing the route has changed). The
+  fix tool (`python -m triforce.boomerang_fix`: the boomerang out, B by the owner's preference; `check` proves a
+  snapshot holds none) exists but is not used for this data.
