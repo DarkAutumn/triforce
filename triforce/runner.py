@@ -777,13 +777,16 @@ def check_team(route: Route, policies: Policies):
                           + '; '.join(f"{key} ({why})" for key, why in sorted(needed.items())))
 
 
-def check_configs(route: Route, configs: Dict[str, SpecialistConfig]):
+def check_configs(route: Route, configs: Dict[str, SpecialistConfig], allow_unplayed: bool = False):
     """Round 40: raises ``RunnerError`` for a specialist config override (``--specialist-config``) of a family whose
-    rooms no step of a run of ``route`` plays (it was accepted and unused); loads no model."""
+    rooms no step of a run of ``route`` plays (it was accepted and unused); loads no model. ``allow_unplayed``
+    (``--allow-unplayed``, as for an override): such configs are meant, a whole team's given for a segment (every
+    family's network is loaded and checked against its config wherever the segment starts: NoPickup, 2.0.4.0's team
+    with the split swing off on every family)."""
     unused = sorted(set(configs) - {step['specialist'] for step in route.steps_in_play()})
-    if unused:
+    if unused and not allow_unplayed:
         raise RunnerError(f"--specialist-config for {unused}: no step from step {route.start_step} to this run's end "
-                          f"plays those families")
+                          f"plays those families ({UNPLAYED_FLAG} if meant: a whole team's configs)")
 
 
 # Scope88 (Dec 7: a chain from 9_76s_0 measured +patra@d3first=gen3-patra/c1 and played the base team's

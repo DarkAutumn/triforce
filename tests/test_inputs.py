@@ -635,12 +635,15 @@ def test_a_chain_refuses_a_policy_its_runs_reach_without_a_network():
         check_team(route, SimpleNamespace(names=[], missing={'zol': 'none'}))
 
 
-def test_a_specialist_config_the_runs_never_play_is_refused():
+def test_a_specialist_config_the_runs_never_play_is_refused_unless_meant():
+    """An unplayed config is refused; with ``--allow-unplayed`` a whole team's configs are meant (NoPickup: 2.0.4.0's
+    team with the split swing off on every family, the segment chains past Dungeon 1)."""
     require_rom()
     route = Route.load('d3first', start_from='3_7cs_0', stop_step=24, states_dir=REPO_STATES_DIR)
     check_configs(route, {'zol': load_specialist('zol')})
-    with pytest.raises(RunnerError, match=r"--specialist-config for \['ganon'\]"):
+    with pytest.raises(RunnerError, match=r"--specialist-config for \['ganon'\].*--allow-unplayed if meant"):
         check_configs(route, {'ganon': load_specialist('ganon')})
+    check_configs(route, {'zol': load_specialist('zol'), 'ganon': load_specialist('ganon')}, allow_unplayed=True)
 
 
 def test_an_override_that_drops_a_hit_head_must_be_declared(tmp_path):

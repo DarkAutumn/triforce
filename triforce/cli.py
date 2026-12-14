@@ -48,7 +48,7 @@ def prepare_chain(route_name: str, parallel: int = 1, models_dir=None, overrides
     from .registry import team_in_use
     from .runner import check_configs, check_scope, check_team
     route = load_chain_route(route_name, stop_at, start_from, power_on, clips, clips_off_from)
-    check_configs(route, specialist_configs or {})
+    check_configs(route, specialist_configs or {}, allow_unplayed)
     check_scope(route, overrides, team_in_use(models_dir), models_dir, allow_unplayed)
     runner = chain_runner(route_name, parallel, models_dir, overrides, act, specialist_configs, threads, harvest,
                           harvest_every_room)
@@ -288,7 +288,7 @@ def _cmd_eval_chain(args):
     route = load_chain_route(args.route, args.stop_at, args.start_from, power_on_options(args),
                              clips=args.clips == 'on', clips_off_from=args.clips_off_from, arrivals=args.arrivals)
     check_overrides(overrides, configs, route=args.route)
-    check_configs(route, configs)
+    check_configs(route, configs, args.allow_unplayed)
     if not args.batch_checked:      # a batch's chain: the batch checked its overrides against all its chains
         check_scope(route, overrides, team, args.models_dir, args.allow_unplayed)
     unknown = sorted(set(args.headless) - set(overrides))
@@ -655,10 +655,11 @@ def add_eval_chain_arguments(chain):
                        help="declare that --checkpoint KEY=PATH has no hit head and replaces a network that has one "
                             "(without it such a chain is refused; round 40)")
     chain.add_argument('--allow-unplayed', action='store_true',
-                       help="an override (--team +SLOT=RUN or +@GROUP=RUN, --checkpoint) whose family plays no step "
-                            "of this chain is meant (a whole team given for a segment); without it such a chain is "
-                            "refused.  An override whose family plays here by another slot (+patra@d3first=RUN past "
-                            "d3first's own_models_until, where patra@d3first:late plays) is refused all the same")
+                       help="an override (--team +SLOT=RUN or +@GROUP=RUN, --checkpoint) or a --specialist-config "
+                            "whose family plays no step of this chain is meant (a whole team given for a segment); "
+                            "without it such a chain is refused.  An override whose family plays here by another "
+                            "slot (+patra@d3first=RUN past d3first's own_models_until, where patra@d3first:late "
+                            "plays) is refused all the same")
     chain.add_argument('--batch-checked', action='store_true', help=argparse.SUPPRESS)  # eval_batch.chain_entry's
     chain.add_argument('--specialist-config', action='append', default=[], metavar='YAML',
                        help="override specialist config, selected by config.name (repeatable YAML paths)")
