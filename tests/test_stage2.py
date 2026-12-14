@@ -63,6 +63,20 @@ def test_a_missing_or_doubled_teacher_is_an_error(recorder):
     assert recorder.named_teachers(['zol@d3first'], [], []) == {}      # none named: the team's (round 38)
 
 
+def test_a_teachers_team_names_every_key_no_flag_names(recorder, monkeypatch):
+    """2.0.5.0: ``--teacher-team genN-teachers`` records what the teachers' team plays, a room slot's key by its own
+    slot (Wallmaster's two rooms), a ``--teacher`` still over it; a key the team has no slot for is an error."""
+    slots = {'zol@d3first': {'run': 'gen5-walkers/r1'}, 'wallmaster@d3first[7x0d]': {'run': 'gen5-wallmaster-7x0d/r1'},
+             'wallmaster@d3first[1x45]': {'run': 'gen5-wallmaster-1x45/r1'}}
+    monkeypatch.setattr(store, 'effective_team', lambda spec: {'slots': slots})
+    keys = ['zol@d3first', 'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]']
+    assert recorder.named_teachers(keys, [], [], 'gen5-teachers') == {k: slots[k]['run'] for k in keys}
+    named = recorder.named_teachers(keys, ['wallmaster@d3first[1x45]=gen5-wallmaster-1x45/r1-it000100'], [], 'T')
+    assert named['wallmaster@d3first[1x45]'] == 'gen5-wallmaster-1x45/r1-it000100'
+    with pytest.raises(SystemExit, match=r"no slot for \['darknut@d3first'\]"):
+        recorder.named_teachers(['zol@d3first', 'darknut@d3first'], [], [], 'gen5-teachers')
+
+
 def test_a_network_reading_a_block_whose_switch_is_off_is_named(recorder):
     task = load_specialist('zol')
     off = task.replace(obs={**task.to_dict()['obs'], 'threat': False, 'chase': False})
@@ -80,7 +94,8 @@ def test_the_generation_network_has_its_pinned_size():
     assert create_network('hitnet', GENERATION).parameter_count() == 1_613_828
 
 
-def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: int, tried: int = 3):
+def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: int, tried: int = 3,
+               split: bool = False):
     """A recording in ``r36_merge_record.py``'s layout: rows from ``observation_space`` (no entity in any slot), every
     action legal, the teacher's joint log-probs random, hit labels with ``tried`` candidates."""
     rng = np.random.default_rng(seed)
@@ -111,7 +126,8 @@ def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: 
                       tried_blocked=np.zeros((rows, tried), np.int64))
         np.savez_compressed(folder / f'shard-{shard:04d}.npz', **arrays)
     (folder / 'meta.json').write_text(json.dumps({'key': key, 'rows': rows * shards,
-                                                  'obs': {'threat': obs_on, 'chase': obs_on}}))
+                                                  'obs': {'threat': obs_on, 'chase': obs_on},
+                                                  'task': {'effective': {'items': {'split_swing': split}}}}))
 
 
 def _args(cache: Path, **over) -> argparse.Namespace:
@@ -150,6 +166,32 @@ def test_imitation_trains_the_hit_head_in_the_same_pass(distill, tmp_path, monke
     second = json.loads((tmp_path / 'models' / 'stage' / 's2' / 'distill.json').read_text())
     assert (second['args']['epochs'], second['args']['lr']) == (distill.LATER['epochs'], distill.LATER['lr'])
     assert second['init']['sha1'] == registry.checkpoint_sha1(run)
+
+
+def test_a_student_of_recordings_offering_the_split_swing_is_stamped_and_plays_a_split_task(distill, tmp_path,
+                                                                                            monkeypatch):
+    """2.0.5.0 (action schema 5): a family with ``items: {split_swing: true}`` refuses a network never trained with
+    the split offered (``registry.check_split``), so the student of such recordings is stamped; one of none is not,
+    and a later pass from a stamped network stays stamped."""
+    monkeypatch.setenv('TRIFORCE_MODELS_DIR', str(tmp_path / 'models'))
+    monkeypatch.delenv('TRIFORCE_TEAM', raising=False)
+    _recording(tmp_path / 'plain', 'zol@d3first', 1, 2, True, 1)
+    _recording(tmp_path / 'split', 'zol@d3first', 1, 2, True, 1, split=True)
+    for name in ('plain', 'split'):
+        distill.build_cache([str(tmp_path / name)], tmp_path / f'cache-{name}')
+    assert [r['split_swing'] for r in json.loads((tmp_path / 'cache-split' / 'cache.json').read_text())['recorded']] \
+        == [True]
+    distill.train(_args(tmp_path / 'cache-plain', run_id='plain', epochs=1))
+    distill.train(_args(tmp_path / 'cache-split', run_id='split', epochs=1))
+    stamps = {run: registry.load_checkpoint(tmp_path / 'models' / 'stage' / run / registry.CHECKPOINT_NAME)
+              for run in ('plain', 'split')}
+    task = load_specialist('specialists/d3first/zol.yaml')
+    assert registry.split_on(task)
+    assert registry.split_problem(stamps['plain'], task) and registry.split_problem(stamps['split'], task) is None
+    distill.train(_args(tmp_path / 'cache-plain', run_id='later', init=str(tmp_path / 'models' / 'stage' / 'split'),
+                        epochs=1))
+    later = registry.load_checkpoint(tmp_path / 'models' / 'stage' / 'later' / registry.CHECKPOINT_NAME)
+    assert later['split_swing'] and later['action_schema_version'] == 5
 
 
 def test_imitation_refuses_a_student_reading_blocks_recorded_off(distill, tmp_path, monkeypatch):
