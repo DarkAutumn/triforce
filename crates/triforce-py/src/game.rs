@@ -325,6 +325,16 @@ impl PyGameState {
         (0..=8u8).filter(|&s| zelda::submenu::holds(|a| self.view.peek(a), s)).map(u16::from).collect()
     }
 
+    /// The slot the game's repair of an empty B selection moves `SelectedItemSlot` ($656) to on the next frame of
+    /// play (asm:StatusBar_EnsureSelectedItem: `zelda::submenu::search` backward from the selected slot): the first
+    /// held B item going down from it, 0 when Link holds none.
+    #[getter]
+    fn b_slot_repair(&self) -> u16 {
+        let peek = |a| self.view.peek(a);
+        let selected = peek(zelda::submenu::ADDR_SELECTED_ITEM as u16);
+        u16::from(zelda::submenu::search(peek, selected, zelda::submenu::SEARCH_LEFT))
+    }
+
     /// {x, y, tile, direction, status}.
     #[getter]
     fn link<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {

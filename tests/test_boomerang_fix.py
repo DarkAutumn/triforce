@@ -16,36 +16,55 @@ def machine():
     return mem, (lambda a: mem.get(a, 0)), mem.__setitem__
 
 
-@pytest.mark.parametrize('held, want, selected', [
-    ({bf.INV_BOMBS: 4, bf.INV_FLUTE: 1}, 'bombs', bf.BOMB_SLOT),
-    ({bf.INV_FLUTE: 1}, 'recorder', bf.RECORDER_SLOT),
-    ({}, 'game', 0),                                    # nothing to set: the game's repair chooses
+@pytest.mark.parametrize('held, pick, want, selected', [
+    ({bf.INV_BOMBS: 4, bf.INV_FLUTE: 1}, 4, 'bombs', bf.BOMB_SLOT),
+    ({bf.INV_FLUTE: 1}, 4, 'recorder', bf.RECORDER_SLOT),
+    ({}, 4, 'game', 4),          # the game's own pick (here the candle), written now
+    ({}, 0, 'none', 0),          # no B item held: 0, as the game leaves it
 ])
-def test_b_on_the_boomerang_goes_by_the_owners_preference(held, want, selected):
+def test_b_on_the_boomerang_goes_by_the_owners_preference(held, pick, want, selected):
     mem, read, write = machine()
     mem.update({bf.INV_BOOMERANG: 1, bf.SELECTED_ITEM: 0, **held})
-    assert bf.fix(read, write) == want
+    assert bf.fix(read, write, lambda: pick) == want
     assert mem[bf.INV_BOOMERANG] == 0 and mem[bf.SELECTED_ITEM] == selected
 
 
 def test_b_on_another_item_or_a_magic_boomerang_is_kept_and_no_boomerang_is_no_write():
     mem, read, write = machine()
     mem.update({bf.INV_BOOMERANG: 1, bf.SELECTED_ITEM: 2, bf.INV_BOMBS: 4})
-    assert bf.fix(read, write) == 'kept' and mem[bf.SELECTED_ITEM] == 2 and mem[bf.INV_BOOMERANG] == 0
+    assert bf.fix(read, write, lambda: 1) == 'kept' and mem[bf.SELECTED_ITEM] == 2 and mem[bf.INV_BOOMERANG] == 0
     mem.update({bf.INV_BOOMERANG: 1, bf.SELECTED_ITEM: 0, bf.INV_MAGIC_BOOMERANG: 1})
-    assert bf.fix(read, write) == 'kept' and mem[bf.SELECTED_ITEM] == 0
+    assert bf.fix(read, write, lambda: 1) == 'kept' and mem[bf.SELECTED_ITEM] == 0
     mem = {bf.SELECTED_ITEM: 0, bf.INV_BOMBS: 4}
-    assert bf.fix(mem.get, lambda a, v: pytest.fail(f"wrote ${a:03X}")) is None
+    assert bf.fix(mem.get, lambda a, v: pytest.fail(f"wrote ${a:03X}"), lambda: 1) is None
 
 
 def test_a_boomerang_in_flight_is_refused_and_food_is_not_one():
     mem, read, write = machine()
     mem.update({bf.INV_BOOMERANG: 1, bf.SELECTED_ITEM: 0, bf.BOOMERANG_SLOT_STATE: 0x13})
     with pytest.raises(ValueError, match='in flight'):
-        bf.fix(read, write)
+        bf.fix(read, write, lambda: 0)
     assert mem[bf.INV_BOOMERANG] == 1
     mem[bf.BOOMERANG_SLOT_STATE] = 0x80      # food lying down
-    assert bf.fix(read, write) == 'game'
+    assert bf.fix(read, write, lambda: 0) == 'none'
+
+
+def test_the_games_own_pick_is_what_its_repair_makes_on_the_next_frame():
+    """With neither bombs nor the recorder, B goes where the game's repair of an empty selection puts it
+    (asm:StatusBar_EnsureSelectedItem, ``GameState.b_slot_repair``): the fixed machine, played on into the room (the
+    repair runs every frame of play), keeps it."""
+    from triforce._native import Game, Snapshot  # pylint: disable=import-outside-toplevel
+    game = Game(seed=0)
+    game.restore(Snapshot.from_state_file(require_state('d3first_5_24e_0').read_bytes()))
+    for addr, value in ((bf.INV_BOOMERANG, 1), (bf.SELECTED_ITEM, 0), (bf.INV_BOMBS, 0), (bf.INV_FLUTE, 0),
+                        (0x65B, 1), (0x65D, 0), (0x65E, 0), (0x65F, 0), (0x666, 0)):
+        game.write(addr, value)    # test setup: the boomerang on B; of the other B items the blue candle at most
+    what, fixed = bf.fix_state_bytes(bytes(game.save_state()))
+    assert what == 'game'
+    game.restore(Snapshot.from_state_file(fixed))
+    assert (game.read(bf.INV_BOOMERANG), game.read(bf.SELECTED_ITEM)) == (0, 4)
+    game.press(0, 120)
+    assert game.read(bf.SELECTED_ITEM) == 4, "the game's own repair keeps it"
 
 
 def test_a_tree_is_copied_with_its_route_states_fixed_and_nothing_else_changed(tmp_path):

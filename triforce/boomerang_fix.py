@@ -8,13 +8,15 @@ the boomerang and set the bombs as selected. That doesn't count as memory editin
 savestates"; B "on entry bombs -> recorder -> whatever|nothing". The walked seeds are walked again instead (a walked
 file is never edited: `entry_states audit`).
 
-``fix(read, write)``: asm:InvBoomerang ($674) to 0. Where B was on the boomerang (asm:SelectedItemSlot $656 = 0, the
-boomerangs' pseudo-slot) and no boomerang is left (asm:InvMagicBoomerang $675 0; no d3first state holds it), B goes to
-the bombs (slot 1) if Link holds any (asm:InvBombs $658), else to the recorder (slot 5, asm:InvFlute $65C) if he has
-it, else it is left to the game: its repair of an empty selection (asm:StatusBar_EnsureSelectedItem, every frame of
-play) searches back from slot 0 for a held item (`zelda::submenu::search`). Never the bombs with none held: that
-repair would move B off them on the next frame. A boomerang in flight (slot $0F's state, asm:ObjState + $0F = $BB,
-nonzero with bit 7 clear: bit 7 is food) is refused: no edit makes that machine one of a game without it.
+``fix(read, write, repair)``: asm:InvBoomerang ($674) to 0. Where B was on the boomerang (asm:SelectedItemSlot $656 =
+0, the boomerangs' pseudo-slot) and no boomerang is left (asm:InvMagicBoomerang $675 0; no d3first state holds it), B
+goes to the bombs (slot 1) if Link holds any (asm:InvBombs $658), else to the recorder (slot 5, asm:InvFlute $65C) if
+he has it, else to the game's own pick: what its repair of an empty selection (asm:StatusBar_EnsureSelectedItem, every
+frame of play: `zelda::submenu::search` back from slot 0, ``GameState.b_slot_repair``) moves it to on the next frame,
+written now so that no state shows B empty on its first decision (the lead, Dec 13); 0 stays where Link holds no B
+item. Never the bombs with none held: that repair would move B off them on the next frame. A boomerang in flight
+(slot $0F's state, asm:ObjState + $0F = $BB, nonzero with bit 7 clear: bit 7 is food) is refused: no edit makes that
+machine one of a game without it.
 
 What the fix leaves as the old route's play made it (the owner's allowance covers the boomerang alone; the lead
 judged the rest unable to change the trained model beyond chance, NoPickup's report): 1:0x44's item-taken flag and
@@ -56,18 +58,19 @@ INV_BOOMERANG = 0x674       # asm:InvBoomerang: the wooden boomerang
 INV_MAGIC_BOOMERANG = 0x675  # asm:InvMagicBoomerang
 BOMB_SLOT, RECORDER_SLOT = 1, 5
 BOOMERANG_SLOT_STATE = 0xBB  # asm:ObjState + $0F: the boomerang's (or food's, bit 7) object slot
-NOTE = 'fixed: boomerang removed, B by preference (bombs, else recorder, else the game\'s repair)'
+NOTE = 'fixed: boomerang removed, B by preference (bombs, else recorder, else the game\'s own pick)'
 
 
 class InFlight(ValueError):
     """The machine has a boomerang in flight: no edit makes it a machine of a game without one."""
 
 
-def fix(read: Callable[[int], int], write: Callable[[int, int], None]) -> Optional[str]:
-    """Takes the wooden boomerang out of the machine ``read``/``write`` reach (RAM by CPU address). Returns None
-    where Link holds no wooden boomerang (nothing written), else what became of B: ``bombs``, ``recorder``, ``game``
-    (B on the boomerang, nothing to set: the game's repair chooses), ``kept`` (B on another item, or on a magic
-    boomerang Link still holds)."""
+def fix(read: Callable[[int], int], write: Callable[[int, int], None], repair: Callable[[], int]) -> Optional[str]:
+    """Takes the wooden boomerang out of the machine ``read``/``write`` reach (RAM by CPU address); ``repair`` reads
+    the slot the game's repair of an empty selection would choose in that machine as it stands. Returns None where Link
+    holds no wooden boomerang (nothing written), else what became of B: ``bombs``, ``recorder``, ``game`` (B on the
+    boomerang, set to the game's own pick), ``none`` (B on the boomerang and Link holds no B item: 0, as the game
+    leaves it), ``kept`` (B on another item, or on a magic boomerang Link still holds)."""
     if not read(INV_BOOMERANG):
         return None
     if read(BOOMERANG_SLOT_STATE) and not read(BOOMERANG_SLOT_STATE) & 0x80:
@@ -81,6 +84,10 @@ def fix(read: Callable[[int], int], write: Callable[[int, int], None]) -> Option
     if read(INV_FLUTE):
         write(SELECTED_ITEM, RECORDER_SLOT)
         return 'recorder'
+    slot = repair()
+    if slot == 0:
+        return 'none'
+    write(SELECTED_ITEM, slot)
     return 'game'
 
 
@@ -108,7 +115,7 @@ def fix_state_bytes(data: bytes) -> tuple[Optional[str], bytes]:
         old.setdefault(addr, game.read(addr))
         game.write(addr, value)
 
-    what = fix(game.read, write)
+    what = fix(game.read, write, lambda: game.state.b_slot_repair)
     if what is None:
         return None, data
     out = bytes(game.save_state())
