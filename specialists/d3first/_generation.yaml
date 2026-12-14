@@ -83,7 +83,9 @@ clips: {enabled: true, off_share: 0}
 # NoPickup (Dec 14): the harvest is the new route's, `--data harvested=261214-gen6h` (2.0.4.0's team's two official
 # 1000-game sets on the route that crosses 1x44 without the boomerang, BOOMERANG masked and the split off; 2.0.4's
 # cleaning dropped 4 candle states). gen5h's arrivals after 1x44 held the boomerang. The generation's demonstrations
-# are demos snapshot 261214-gen10, its tracks trajectories 261214-gen14 (`triforce/data_pins.yaml`).
+# are demos snapshot 261214-gen11 (mined from those games' best visits, 150 a room, ox5d's scripted pair kept;
+# docs/decisions.md 2026-12-14), its tracks trajectories 261214-gen14 (`triforce/data_pins.yaml`):
+# `--data harvested=261214-gen6h --data demos=261214-gen11`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
