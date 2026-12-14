@@ -1252,6 +1252,13 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
+- **QUESTION FOR THE OWNER: the reset's bombs draw against the no-boomerang economy** (NoPickup's preflight on gen61,
+  Dec 14; `~/git/triforce-gen61/target/nopickup/card/starts-newroute.md`). Half of every reset keeps the arrival's
+  own bombs and half draws 0-8 (the owner's rule, round 19). Without 1x44's Goriya drops real play now arrives with
+  far fewer bombs than the draw gives at 42 doors: Dungeon 5 0.3 against 2.4 (darknut 5x05/5x06/5x64, the cellars,
+  gibdo 5x65), Dungeon 7's Goriya rooms 1.4 against 3.4 (7x1a/7x2b/7x4a 0.7-0.8 against 2.9), the overworld after D7
+  and D6 and six D6 doors 0.8 against 2.9. Not changed for 2.0.5.0 (the lead: half the resets are real, extra bombs
+  mostly teach their use under the bomb rules). For the next run: should the draw follow the arrivals more closely?
 - **The env enters 0x2f's take-any cave from S unlike the chain** (MinedDemos, Dec 14; `~/zelda/research/mined-demos/
   README.md`): converting mined visits of step 187 (ow-start), 15 of 17 replays diverge at the first decision, and not
   by a frame: 100-150 bytes differ (RNG, object slots `$0261-$02B6`) at every offset from −4 to +4 frames, starting
