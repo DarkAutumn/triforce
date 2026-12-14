@@ -105,14 +105,24 @@ def test_health_reads_both_spellings_of_a_whole_heart():
     assert V.health(ram) == 3.5
 
 
-def test_bomb_treasure_floor():
-    rules = {'treasure_below': 8, 'treasure_below_rooms': [{'level': 3, 'room': '0x5b', 'below': 7}]}
-    take = {'exit': 'W', 'treasure': None, 'level': 3, 'room': 0x5b}
-    assert V.bomb_treasure_below(take, rules) == 7
-    assert V.bomb_treasure_below({**take, 'room': 0x4a}, rules) == 8
-    assert V.bomb_treasure_below({**take, 'treasure': {'if_bombs_below': 5}}, rules) == 5
-    assert V.bomb_treasure_below({**take, 'treasure': 'skip'}, rules) is None
-    assert V.bomb_treasure_below({**take, 'exit': 'triforce'}, rules) is None
+def test_the_rooms_bombs_by_the_routes_rule():
+    """`zelda::objectives` `step_treasure`: the route's floor (a room's, else `treasure_below`) wins over a step's
+    `if_bombs_below` (which `_native.route_steps` writes as text); bombs lying in the room are wanted whatever he came
+    in with."""
+    steps = _native.route_steps('d3first')
+    rules = V.route_bomb_rules('d3first')
+    x3f = next(s for s in steps if (s['level'], s['room']) == (8, 0x3f) and s['treasure'])
+    assert V.treasure_rule(x3f) == ('if_bombs_below', 5)
+    assert V.room_bombs_wanted(x3f, rules, 6, lying=False)          # below the blanket floor of 8, not the step's 5
+    x5b = {'exit': 'E', 'treasure': None, 'level': 3, 'room': 0x5b}
+    assert V.bomb_floor(x5b, rules) == 7
+    assert V.room_bombs_wanted(x5b, rules, 6, lying=False)
+    assert V.room_bombs_wanted(x5b, rules, 7, lying=False) is None
+    assert V.room_bombs_wanted(x5b, rules, 7, lying=True) == 'lying in the room'
+    assert V.room_bombs_wanted({**x5b, 'treasure': 'skip'}, rules, 0, lying=True) is None
+    assert V.room_bombs_wanted({**x5b, 'exit': 'triforce'}, rules, 0, lying=True) is None
+    assert V.room_bombs_wanted(x5b, {}, 7, lying=False) == 'the step takes them'
+    assert V.room_bombs_wanted({**x5b, 'treasure': 'if_bombs_below: 5'}, {}, 5, lying=True) is None
 
 
 def _row(seed, frames, hearts=3.0, bombs=4, clock=False, waits=0, reversals=0, index=1):
@@ -138,8 +148,23 @@ def test_sample_caps_games_keeps_groups_and_the_clock():
     assert len(chosen) == 40 and len({r['seed'] for r in chosen}) == 40
     groups = {g: sum(V.group_of(r) == g for r in chosen) for g in {(3.0, 4), (2.0, 4)}}
     assert groups == {(3.0, 4): 30, (2.0, 4): 10}
-    assert sum(r['clock'] for r in chosen if r['hearts'] == 3.0) == 2      # round(5% of 30) = 2
-    assert sum(r['clock'] for r in chosen if r['hearts'] == 2.0) == 1      # at least one where any exist
+    assert sum(r['clock'] for r in chosen if r['hearts'] == 3.0) == 2      # 5% of 30, rounded half up
+    assert sum(r['clock'] for r in chosen if r['hearts'] == 2.0) == 1      # 5% of 10, rounded half up
+
+
+def test_sample_keeps_the_clock_rare_in_small_groups():
+    """Twenty groups of one pick each: no group's 5% reaches one, so the room's N holds exactly one clock visit."""
+    rows = [_row(s, 100, hearts=0.5 + (s % 20) / 2, clock=s < 40) for s in range(80)]
+    chosen = V.sample_step(rows, cut10=200, cut20=200, n=20)['chosen']
+    assert len(chosen) == 20 and sum(r['clock'] for r in chosen) == 1
+
+
+def test_the_game_cap_applies_within_the_tier():
+    """A game with a slow visit of the step it prefers (no waits) and a fast one counts in the 10% tier by its fast
+    one: the cap picks among the tier's visits, not before it."""
+    rows = [_row(s, 100 + s) for s in range(1, 11)] + [_row(0, 90, waits=3, index=2), _row(0, 300, index=3)]
+    picked = V.sample_step(rows, cut10=105, cut20=110, n=5)
+    assert picked['tier'] == 'top10' and picked['top10'] == 6
 
 
 def test_sample_prefers_fewer_waits_and_reversals():

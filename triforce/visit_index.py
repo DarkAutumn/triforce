@@ -29,10 +29,13 @@ fails it (``record_failures``) is never played for. ``merge`` joins the parts in
 - ``<SET stem>.visit-states/``: the entry state of every qualifying visit (``s<seed>_<step>_v<visit>.state``:
   the machine on the last frame before the room's entry, the bombs and keys its record says Link came in with,
   exactly as ``python -m triforce.arrivals harvest`` saves an arrival); a harvest's identical arrival
-  (``--harvest DIR``) is named instead of written again.
+  (``--harvest DIR``) is named instead of written again (by its absolute path; a written state's is relative to
+  the set's folder). The capture is the machine before its frame's memory edits, the harvest's after them; the
+  bombs and keys are written again, so only another edit on that very frame could part them (none seen).
 
 **Changing a criterion** means bumping ``CRITERIA_VERSION`` and building again: a reader refuses an index of
-another version (``load_index``).
+another version (``load_index``). Not judged here: drops wiped by a maze loop inside one visit (d3first has none),
+and Link's own bombs against cheat-granted ones (d3first grants none).
 
 ``sample`` takes N visits a route step by the owner's rule (``sample_step``), ``report`` writes the coverage report.
 """
@@ -58,7 +61,8 @@ from .provenance import code_commit, code_version
 
 # ------------------------------------------------------------------------------------------------ the criteria
 
-CRITERIA_VERSION = 1
+CRITERIA_VERSION = 2       # 1: the first build (Dec 14); 2: the room's bombs by the route's floor and lying, full
+                           # health against the containers he leaves with
 CRITERIA = {
     'damage': "no damage: health as the game shows it never falls, and Link's invincibility timer ($4F0) never "
               "rises while the clock ($66C) is off on both frames (a hit hidden by a heal in the same decision, or "
@@ -77,11 +81,13 @@ CRITERIA = {
              "8 px a tile, plus a 32-frame margin, against the drop's life left (2 frames a timer tick), on any "
              "frame it lies there while he holds fewer than the maximum; a drop left or expired while he still "
              "does fails, unless he leaves the room with a full bag (the record's bombs out); and a step taking its "
-             "room's bombs (routes.yaml bomb_rules treasure_below, a room's "
-             "treasure_below_rooms, a step's if_bombs_below) with fewer bombs in than that leaves them only with a "
-             "full bag",
+             "room's bombs (no treasure: or if_bombs_below) leaves them only with a full bag when the route wants "
+             "them (zelda::objectives step_treasure): he came in below the route's floor (bomb_rules "
+             "treasure_below_rooms, else treasure_below), or they lie in the room; without a floor, the step's "
+             "own rule",
     'heals': "below full health, every heart he could reach (as bombs) and every fairy is taken, unless he leaves "
-             "the room at full health (the record's health out)",
+             "the room at full health (the record's health out against the heart containers of the last frame in "
+             "the room)",
     'exit': "left by the step's own exit (outcome exit-correct), no clip on a step of a stretch's plain way, no "
             "cheated bomb, key or rupee, no BOOMERANG decision",
     'clock': "a clock taken where the route fences it fails (a Wallmaster still to come; or in a step that clears "
@@ -203,9 +209,11 @@ class Route:
         else:
             self.steps, stretches = _native.route_steps(name), _native.route_stretches(name)
             self.namespace, self.bomb_rules = _native.route_namespace(name), route_bomb_rules(name)
+        # What the criteria read of the route: a table that differs in any of it is another route here.
         self.identity = hashlib.sha256(json.dumps(
-            [[s['index'], s['level'], s['room'], s['in_cave'], s['entry'], s['exit'], s['visit'], s['way'],
-              s['specialist']] for s in self.steps]).encode()).hexdigest()
+            [[[s['index'], s['level'], s['room'], s['in_cave'], s['entry'], s['exit'], s['visit'], s['way'],
+               s['specialist'], s.get('clear'), s.get('treasure')] for s in self.steps], stretches, self.bomb_rules],
+            sort_keys=True, default=str).encode()).hexdigest()
         n = len(self.steps)
         nxt = {i: {i + 1} if i + 1 < n else set() for i in range(n)}
         for s in stretches:
@@ -220,17 +228,19 @@ class Route:
         self.next_rooms = {i: {(self.steps[j]['level'], self.steps[j]['room']) for j in nxt[i]} for i in range(n)}
 
     def check(self, run: dict) -> None:
-        """Refuses a run whose visits don't match this route's steps (the set was played on another route)."""
+        """Refuses a run whose visits don't match this route's steps, room and family (the set was played on
+        another route)."""
         for v in run['rooms']:
             if v.get('step') is None:
                 continue
             s = self.steps[v['step']] if v['step'] < len(self.steps) else None
             got = (v['level'], int(v['room'], 16), v['in_cave'])
-            if s is None or (s['level'], s['room'], s['in_cave']) != got:
+            if s is None or (s['level'], s['room'], s['in_cave']) != got or s['specialist'] != v.get('specialist'):
+                here = f"{room_label(s['level'], s['room'], s['in_cave'])} ({s['specialist']})" if s else 'past the end'
                 raise IndexError_(
-                    f"seed {run['seed']} visit {v['index']}: step {v['step']} is {room_label(*got)} in the record "
-                    f"but {room_label(s['level'], s['room'], s['in_cave']) if s else 'past the end'} on route "
-                    f"{self.name} here: run from the set's own code or give --route-steps from it")
+                    f"seed {run['seed']} visit {v['index']}: step {v['step']} is {room_label(*got)} "
+                    f"({v.get('specialist')}) in the record but {here} on route {self.name} here: run from the set's "
+                    "own code or give --route-steps from it")
 
     def routes_door(self, step: int, direction: str) -> bool:
         """A door the route leaves by at `step` (the exit, or a door into one of its next rooms)."""
@@ -273,32 +283,54 @@ def route_bomb_rules(name: str) -> dict:
     return (yaml.safe_load(text).get('bomb_rules') or {}).get(name) or {}
 
 
+def treasure_rule(step: dict) -> tuple:
+    """The step's `treasure:` as (kind, N): ('take', None) when absent, ('if_bombs_below', N), or (the word, None).
+    `_native.route_steps` writes the conditional one as the text 'if_bombs_below: N'; a table may hold a dict."""
+    t = step.get('treasure')
+    if t is None:
+        return 'take', None
+    if isinstance(t, dict) and 'if_bombs_below' in t:
+        return 'if_bombs_below', int(t['if_bombs_below'])
+    if isinstance(t, str) and t.startswith('if_bombs_below'):
+        return 'if_bombs_below', int(t.split(':', 1)[1])
+    return str(t), None
+
+
 def treasure_wanted(step: dict, bombs_in: int) -> bool:
     """The step takes the room's treasure (the triforce rooms' is their exit, judged by it)."""
     if step['exit'] in ('triforce', 'end'):
         return False
-    t = step.get('treasure')
-    if t is None:
-        return True
-    if isinstance(t, dict) and 'if_bombs_below' in t:
-        return bombs_in < int(t['if_bombs_below'])
-    return False
+    kind, n = treasure_rule(step)
+    return kind == 'take' or (kind == 'if_bombs_below' and bombs_in < n)
 
 
-def bomb_treasure_below(step: dict, rules: dict) -> Optional[int]:
-    """The bag below which a step taking its room's bombs fights for them (the owner's third bomb rule: routes.yaml
-    `bomb_rules` `treasure_below`, a room's `treasure_below_rooms`, a step's own `if_bombs_below` first); None when
-    the step takes no treasure."""
-    t = step.get('treasure')
-    if step['exit'] in ('triforce', 'end') or (t is not None and not isinstance(t, dict)):
-        return None
-    if isinstance(t, dict) and 'if_bombs_below' in t:
-        return int(t['if_bombs_below'])
+def bomb_floor(step: dict, rules: dict) -> Optional[int]:
+    """The route's floor for the step's room's bombs (routes.yaml `bomb_rules`: a room's `treasure_below_rooms`,
+    else `treasure_below`), None without one."""
     for room in rules.get('treasure_below_rooms') or []:
         if room['level'] == step['level'] and int(str(room['room']), 16) == step['room']:
             return int(room['below'])
     below = rules.get('treasure_below')
     return int(below) if below is not None else None
+
+
+def room_bombs_wanted(step: dict, rules: dict, bombs_in: int, lying: bool) -> Optional[str]:
+    """Why a step whose room's treasure is bombs wants them (`zelda::objectives` `step_treasure`), None when it
+    doesn't: a step that takes the room's bombs (no `treasure:` or `if_bombs_below`) fights for them when Link came
+    in with fewer than the route's floor, and takes them lying in the room whatever he came in with; without a floor
+    the step's own rule stands. (3:0x5b's wall-first floor, judged by the route on Link's bombs after the wall's,
+    is judged here on the bombs he came in with.)"""
+    kind, n = treasure_rule(step)
+    if step['exit'] in ('triforce', 'end') or kind not in ('take', 'if_bombs_below'):
+        return None
+    floor = bomb_floor(step, rules)
+    if floor is not None:
+        if bombs_in < floor:
+            return f'{bombs_in} in, below the floor {floor}'
+        return 'lying in the room' if lying else None
+    if kind == 'take' or bombs_in < n:
+        return 'the step takes them'
+    return None
 
 
 def clear_wanted(step: dict) -> bool:
@@ -526,18 +558,20 @@ class VisitJudge:
                                             f"{b[BOMB_MAX]}", None)
             if self.done:
                 return self.failure
-        if self.missed_heals and rec['health_out'] < rec['max_health'] - 1e-9:
+        # Full health as he leaves: the containers of the last frame in the room (a heart container taken there
+        # raises them over the record's max on entry).
+        if self.missed_heals and rec['health_out'] < g.max_health - 1e-9:
             self.fail('heals', 'heal-drop', f"{self.missed_heals[0]}; he left at {rec['health_out']}/"
-                                            f"{rec['max_health']}", None)
+                                            f"{g.max_health}", None)
             if self.done:
                 return self.failure
         room = g.room
-        below = bomb_treasure_below(s, self.route.bomb_rules)
-        if (below is not None and rec['bombs_in'] < below and room['has_item'] and room['item_id'] == ITEM_BOMBS
-                and not room['item_taken'] and b[BOMBS] < b[BOMB_MAX]):
-            self.fail('bombs', 'bomb-treasure', f"the room's bombs (its treasure) left with the bag at {b[BOMBS]}/"
-                                               f"{b[BOMB_MAX]}, {rec['bombs_in']} in (the route takes them below "
-                                               f"{below})", frame)
+        if room['has_item'] and room['item_id'] == ITEM_BOMBS and not room['item_taken'] \
+                and rec['bombs_out'] < b[BOMB_MAX]:
+            why = room_bombs_wanted(s, self.route.bomb_rules, rec['bombs_in'], g.treasure is not None)
+            if why:
+                self.fail('bombs', 'bomb-treasure', f"the room's bombs (its treasure) left with {rec['bombs_out']}/"
+                                                   f"{b[BOMB_MAX]} ({why})", frame)
         if treasure_wanted(s, rec['bombs_in']) and room['has_item'] and room['item_id'] == ITEM_KEY \
                 and not room['item_taken'] and not self.done:
             self.fail('treasure', 'key-left', "the room's key not taken", frame)
@@ -590,7 +624,11 @@ def judge_game(files: SetFiles, route: Route, run: dict, harvests: list, states_
             pre.append(None)
             continue
         lo, hi = np.searchsorted(dframes, rooms[i]['frame']), np.searchsorted(dframes, ends[i])
-        b = int((kinds[lo:hi] == boom).sum()) if boom is not None else 0
+        if boom is not None:
+            b = int((kinds[lo:hi] == boom).sum())
+        else:   # no decision stream or action table: the record's decision bytes (kind * 32 + ...; BOOMERANG 5)
+            codes = bytes.fromhex((v.get('decisions') or {}).get('actions') or '')
+            b = sum(1 for c in codes if c != 255 and c // 32 == 5)
         pre.append(record_failures(v, route.steps[v['step']], b))
     # Fail early: a visit its record already fails is never played for; judging everything plays every route visit.
     candidate = [p is not None and (not p or not fail_early) for p in pre]
@@ -850,8 +888,9 @@ def merge(files: SetFiles, route: Route) -> tuple[Path, Path]:
             (rows if kind == 'row' else visits).append(line)
     want = sorted(int(r['seed']) for r in files.runs())
     if sorted(seeds) != want:
-        raise IndexError_(f"the parts cover {len(seeds)} games of {len(want)} (missing "
-                          f"{sorted(set(want) - set(seeds))[:10]}...)")
+        twice = sorted(s for s, k in Counter(seeds).items() if k > 1)[:10]
+        raise IndexError_(f"the parts cover {len(seeds)} game(s) for the set's {len(want)}: missing "
+                          f"{sorted(set(want) - set(seeds))[:10]}, twice {twice} (parts of two --part splits?)")
     commits = {h['code']['commit'] for h in headers}
     if len(commits) != 1:
         raise IndexError_(f"the parts were built by different code: {sorted(commits)}")
@@ -876,13 +915,15 @@ def merge(files: SetFiles, route: Route) -> tuple[Path, Path]:
     return index, files.path(SUMMARY_SUFFIX)
 
 
-def load_index(path) -> tuple[dict, list]:
-    """(header, qualifying rows) of an index; refuses one built under other criteria."""
+def load_index(path, version: Optional[int] = None) -> tuple[dict, list]:
+    """(header, qualifying rows) of an index; refuses one built under other criteria than `version` (default this
+    code's)."""
+    want = CRITERIA_VERSION if version is None else version
     lines = read_lines(Path(path))
     header = next(lines)
-    if header.get('kind') != 'visit-index' or header.get('criteria_version') != CRITERIA_VERSION:
+    if header.get('kind') != 'visit-index' or header.get('criteria_version') != want:
         raise IndexError_(f"{path}: criteria version {header.get('criteria_version')}, this code judges version "
-                          f"{CRITERIA_VERSION}: build the index again")
+                          f"{CRITERIA_VERSION}: build the index again (or name its version to read it as it is)")
     return header, list(lines)
 
 
@@ -891,12 +932,15 @@ def load_index(path) -> tuple[dict, list]:
 class Mined:
     """One or more sets' indexes and summaries, pooled per route step."""
 
-    def __init__(self, records: list):
+    def __init__(self, records: list, version: Optional[int] = None):
         self.sets, self.rows, self.frames, self.summary = [], defaultdict(list), defaultdict(list), {}
         for rec in records:
             files = SetFiles(rec)
-            header, rows = load_index(files.path(INDEX_SUFFIX))
+            header, rows = load_index(files.path(INDEX_SUFFIX), version)
             summary = json.loads(files.path(SUMMARY_SUFFIX).read_text())['steps']
+            if self.sets and header['route_identity'] != self.sets[0][1]['route_identity']:
+                raise IndexError_(f"{files.stem}: built on another route than {self.sets[0][0].stem}: pooled steps "
+                                  "would be different rooms")
             self.sets.append((files, header))
             for row in rows:
                 row['set'] = files.stem
@@ -933,23 +977,26 @@ def preference(row: dict) -> tuple:
     return (row['waits'] + row['reversals'], row['frames'], h)
 
 
+def cap_games(rows: list, per_game: int) -> list:
+    """`rows` in `preference` order, at most `per_game` visits a game (a seed)."""
+    out, seen = [], Counter()
+    for row in sorted(rows, key=preference):
+        key = (row['set'], row['seed'])
+        if seen[key] < per_game:
+            seen[key] += 1
+            out.append(row)
+    return out
+
+
 def sample_step(rows: list, cut10: Optional[float], cut20: Optional[float], n: int, clock_share: float = 0.05,
                 per_game: int = 1) -> dict:
     """The owner's rule for one room (route step): N from the qualifying visits at or under the 10th percentile of
     all its visits' frames if there are enough, else from those under the 20th, else every qualifying visit (the
-    gap filled other ways). Within the tier: at most `per_game` visits a game (a seed), the hearts x bombs groups
-    kept in proportion (largest remainder), the clock at most `clock_share` of a group but at least one wherever a
-    group's pool has one, and `preference` deciding who is taken."""
-    capped = []
-    seen = Counter()
-    for row in sorted(rows, key=preference):
-        key = (row['set'], row['seed'])
-        if seen[key] >= per_game:
-            continue
-        seen[key] += 1
-        capped.append(row)
-    top10 = [r for r in capped if cut10 is not None and r['frames'] <= cut10]
-    top20 = [r for r in capped if cut20 is not None and r['frames'] <= cut20]
+    gap filled other ways). Each tier holds at most `per_game` visits a game (a seed), the game's best by
+    `preference` among its visits in the tier; within it the hearts x bombs groups keep their share (`allocate`)."""
+    top10 = cap_games([r for r in rows if cut10 is not None and r['frames'] <= cut10], per_game)
+    top20 = cap_games([r for r in rows if cut20 is not None and r['frames'] <= cut20], per_game)
+    capped = cap_games(rows, per_game)
     if len(top10) >= n:
         tier, pool = 'top10', top10
     elif len(top20) >= n:
@@ -958,10 +1005,13 @@ def sample_step(rows: list, cut10: Optional[float], cut20: Optional[float], n: i
         tier, pool = 'all', capped
     chosen = pool if len(pool) <= n else allocate(pool, n, clock_share)
     return {'tier': tier, 'pool': len(pool), 'top10': len(top10), 'top20': len(top20), 'qualifying': len(capped),
-            'chosen': chosen, 'gap': max(0, n - len(chosen))}
+            'chosen': chosen, 'gap': max(0, n - len(chosen)), 'clock': sum(bool(r['clock']) for r in chosen)}
 
 
 def allocate(pool: list, n: int, clock_share: float) -> list:
+    """N of `pool` (in `preference` order): each hearts x bombs group its share by largest remainder, the clock at
+    most `clock_share` of a group's picks (rounded half up), and one clock visit in the room's N wherever the pool
+    holds any (in the largest group that has one, in place of its last pick)."""
     groups = defaultdict(list)
     for row in pool:
         groups[group_of(row)].append(row)
@@ -970,20 +1020,22 @@ def allocate(pool: list, n: int, clock_share: float) -> list:
     alloc = {g: int(q) for g, q in quota.items()}
     for g in sorted(quota, key=lambda g: (-(quota[g] - alloc[g]), g))[:n - sum(alloc.values())]:
         alloc[g] += 1
-    chosen = []
+    picked = {}
     for g, rs in groups.items():
         take = alloc[g]
-        if not take:
-            continue
         clocks = [r for r in rs if r['clock']]
-        plain = [r for r in rs if not r['clock']]
-        cap = min(len(clocks), max(1 if clocks else 0, int(round(clock_share * take))))
-        picked = clocks[:cap] + plain[:take - cap]
-        if len(picked) < take:          # too few without the clock: fill from the rest in order
-            rest = [r for r in rs if r not in picked]
-            picked += rest[:take - len(picked)]
-        chosen.extend(picked)
-    return chosen
+        cap = min(len(clocks), math.floor(clock_share * take + 0.5))
+        picks = clocks[:cap] + [r for r in rs if not r['clock']][:take - cap]
+        if len(picks) < take:           # too few without the clock: fill from the rest in order
+            picks += [r for r in rs if r not in picks][:take - len(picks)]
+        picked[g] = sorted(picks, key=preference)
+    if not any(r['clock'] for ps in picked.values() for r in ps):
+        holders = [g for g, rs in groups.items() if alloc[g] and any(r['clock'] for r in rs)]
+        if holders:
+            g = max(holders, key=lambda g: (alloc[g], g))
+            clock = next(r for r in groups[g] if r['clock'])
+            picked[g] = picked[g][:-1] + [clock]
+    return [r for ps in picked.values() for r in ps]
 
 
 def sample(mined: Mined, n: int, clock_share: float = 0.05, per_game: int = 1) -> dict:
@@ -1004,9 +1056,9 @@ R59_DOORS = {'ox17-owner': '0_17s', 'dock-55': '0_55n_v2', 'dock-3f': '0_3fn', '
 
 
 def scripted_visits(snapshot: Path, route: Route) -> dict:
-    """{(step, variant): [frames of each kept scripted visit]} of a demonstration snapshot: the darknut builders'
-    per-visit records (`<name>.jsonl`, kept: exit-correct with no hit) and the r59 rules' run stats
-    (`r59-stats/<room>.<seed|arrivals>.json`, kept: exit-correct with no hit)."""
+    """{(step, variant): [(frames, bag on entry or None) of each kept scripted visit]} of a demonstration snapshot:
+    the darknut builders' per-visit records (`<name>.jsonl`, kept: exit-correct with no hit) and the r59 rules' run
+    stats (`r59-stats/<room>.<seed|arrivals>.json`, kept: exit-correct with no hit; no bag)."""
     from .arrivals import door_of_step   # pylint: disable=import-outside-toplevel
     doors = {door_of_step(s): s['index'] for s in route.steps}
     out = defaultdict(list)
@@ -1018,7 +1070,7 @@ def scripted_visits(snapshot: Path, route: Route) -> dict:
             door = v['start'].split('_', 1)[1].rsplit('_', 1)[0]
             step = doors.get(door)
             if step is not None and v.get('ending') == 'exit-correct' and not v.get('hits'):
-                out[(step, path.stem)].append(int(v['frames']))
+                out[(step, path.stem)].append((int(v['frames']), v.get('bag')))
     for path in sorted((snapshot / 'r59-stats').glob('*.json')):
         room, source = path.stem.rsplit('.', 1)
         if room not in R59_DOORS or source == 'tracks':
@@ -1026,7 +1078,7 @@ def scripted_visits(snapshot: Path, route: Route) -> dict:
         step = doors.get(R59_DOORS[room])
         for v in json.loads(path.read_text()):
             if step is not None and v.get('ending') == 'exit-correct' and not v.get('hits'):
-                out[(step, f'{room} {source}')].append(int(v['frames']))
+                out[(step, f'{room} {source}')].append((int(v['frames']), None))
     return dict(out)
 
 
@@ -1088,11 +1140,12 @@ def report(mined: Mined, route: Route, scripted: Optional[dict] = None, chosen_n
 
     gap_steps = [s for s in steps if samples[chosen_n][s]['gap']]
     hard = [s for s in steps if (route.steps[s]['level'], route.steps[s]['room']) in HARD_ROOMS]
-    up_front = hard + [s for s in gap_steps if s not in hard]
+    up_front = hard + sorted((s for s in gap_steps if s not in hard), key=lambda s: (-samples[chosen_n][s]['gap'], s))
     lines += ['## The hard rooms first', '',
               f"Reverse C 9x10, the Breakfast Room 4x32, then every room with a gap at N = {chosen_n} "
-              f"({len(gap_steps)} of {len(steps)} route steps). \"top 10%\" and \"top 20%\": qualifying visits at "
-              "or under that percentile of all the step's through visits' frames (hits included).", '',
+              f"({len(gap_steps)} of {len(steps)} route steps), the largest gap first. \"top 10%\" and \"top 20%\": "
+              "qualifying visits at or under that percentile of all the step's through visits' frames (hits "
+              "included).", '',
               '| step | room | from→to | family | visits | through | qualifying | top 10% | top 20% | N=50 | N=100 '
               '| N=150 | commonest failures |', '|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|---|']
     for s in up_front:
@@ -1129,16 +1182,18 @@ def report(mined: Mined, route: Route, scripted: Optional[dict] = None, chosen_n
     lines += [f'| {r} | {k:,} |' for r, k in reasons.most_common()]
     if scripted:
         lines += scripted_section(mined, route, scripted, samples[chosen_n], chosen_n)
-    lines += ['', f"## The criteria (version {CRITERIA_VERSION}), as the index judges them", '']
-    lines += [f"- **{name}**: {text}." for name, text in CRITERIA.items()]
+    lines += ['', f"## The criteria (version {head['criteria_version']}), as the index judges them", '']
+    lines += [f"- **{name}**: {text}." for name, text in head['criteria'].items()]
     lines += ['', '**The sampling rule** (`sample_step`): the cuts are the 10th and 20th percentiles of every '
               'through visit of the route step (left by the step\'s own exit, hits and all; deaths, retreats and '
-              'wrong exits are counted as visits but not in the cuts), over all the sets given. At most one visit '
-              'a game (a seed) a step. N comes from the qualifying visits at or under the 10% cut if there are N, '
-              'else at or under the 20% cut, else every qualifying visit and the gap. Within the tier the hearts x '
-              'bombs groups on entry keep their share (largest remainder); in each group the clock is '
-              'round(5%) of its visits, at least one where the group has any; the order inside a group is fewer '
-              'waits + reversals, then fewer frames, then a fixed hash of the game.']
+              'wrong exits are counted as visits but not in the cuts), over all the sets given. N comes from the '
+              'qualifying visits at or under the 10% cut if there are N, else at or under the 20% cut, else every '
+              'qualifying visit and the gap; each tier holds at most one visit a game (a seed), its best by the '
+              'order below among its visits in the tier. Within the tier the hearts x bombs groups on entry keep '
+              'their share (largest remainder); in each group the clock is at most 5% of its picks (rounded half '
+              'up), and the room\'s N holds at least one clock visit wherever the tier has any; the order inside a '
+              'group is fewer waits + reversals, then fewer frames, then a fixed hash of the game. A tier no larger '
+              'than N is taken whole, clocks and all.']
     lines += ['', '## Appendix: qualifying visits by hearts and bombs on entry', '']
     for s in steps:
         rows = mined.rows.get(s, [])
@@ -1150,23 +1205,32 @@ def report(mined: Mined, route: Route, scripted: Optional[dict] = None, chosen_n
 def scripted_section(mined: Mined, route: Route, scripted: dict, picked: dict, n: int) -> list:
     lines = ['', f'## Scripted against mined (N = {n})', '',
              "Each scripted file's kept visits (exit-correct, no hit) against the mined sample of the same route "
-             "step: how many scripted visits are faster than the slowest mined visit in the sample. The scripted "
+             "step: how many scripted visits are faster than the slowest mined visit in the sample, and, where the "
+             "scripted file holds one bag, against the sample's visits that came in with that bag. The scripted "
              "frames are the builders' own counts from the start state; the mined ones the records' (first frame "
              "of control to the exit).", '',
-             '| step | room | scripted file | kept | scripted p10 / median / max | mined sample | mined tier | mined '
-             'min / median / max | scripted faster than the slowest mined |',
-             '|---|---|---|---:|---|---:|---|---|---:|']
-    for (step, name), frames in sorted(scripted.items()):
+             '| step | room | scripted file | bag | kept | scripted p10 / median / max | mined sample (tier) | mined '
+             'min / median / max | scripted faster than the slowest mined | mined of that bag: n, slowest | '
+             'scripted faster than it |',
+             '|---|---|---|---:|---:|---|---|---|---:|---|---:|']
+    for (step, name), visits in sorted(scripted.items()):
         t = picked.get(step)
-        chosen = sorted(r['frames'] for r in (t['chosen'] if t else []))
-        f = sorted(frames)
+        rows = t['chosen'] if t else []
+        chosen = sorted(r['frames'] for r in rows)
+        f = sorted(x for x, _ in visits)
+        bags = Counter(bag for _, bag in visits)
+        bag = bags.most_common(1)[0][0] if len(bags) == 1 else None
         sp = f"{np.percentile(f, 10):.0f} / {np.median(f):.0f} / {f[-1]}" if f else '-'
         mp = f"{chosen[0]} / {np.median(chosen):.0f} / {chosen[-1]}" if chosen else '-'
         faster = sum(x < chosen[-1] for x in f) if chosen else None
+        same = sorted(r['frames'] for r in rows if bag is not None and r['bombs'] == bag)
+        same_text = f"{len(same)}, {same[-1]}" if same else ('0' if bag is not None else '-')
+        same_faster = sum(x < same[-1] for x in f) if same else None
         room = mined.summary[step]['room'] if step in mined.summary else room_label(
             route.steps[step]['level'], route.steps[step]['room'], route.steps[step]['in_cave'])
-        lines.append(f"| {step} | {room} | {name} | {len(f)} | {sp} | {len(chosen)} | {t['tier'] if t else '-'} | "
-                     f"{mp} | {_n(faster)} |")
+        lines.append(f"| {step} | {room} | {name} | {'' if bag is None else bag} | {len(f)} | {sp} | "
+                     f"{len(chosen)} ({t['tier'] if t else '-'}) | {mp} | {_n(faster)} | {same_text} | "
+                     f"{_n(same_faster)} |")
     return lines
 
 
@@ -1199,6 +1263,8 @@ def main(argv=None) -> int:
         p.add_argument('--n', type=int, default=150, help='visits a route step (default 150)')
         p.add_argument('--clock-share', type=float, default=0.05)
         p.add_argument('--per-game', type=int, default=1)
+        p.add_argument('--criteria-version', type=int, default=None,
+                       help="read indexes built under these criteria (default: this code's)")
         if name == 'report':
             p.add_argument('--scripted', default=None, metavar='DIR',
                            help='a demonstration snapshot (data/demos/<name>) to compare with')
@@ -1215,7 +1281,7 @@ def main(argv=None) -> int:
             for path in merge(files, Route(files.route, args.route_steps)):
                 print(path)
         else:
-            mined = Mined(args.sets)
+            mined = Mined(args.sets, args.criteria_version)
             route = Route(mined.sets[0][0].route, args.route_steps)
             if args.command == 'report':
                 scripted = scripted_visits(Path(args.scripted), route) if args.scripted else None
@@ -1223,7 +1289,7 @@ def main(argv=None) -> int:
             else:
                 picked = sample(mined, args.n, args.clock_share, args.per_game)
                 header = {'kind': 'visit-sample', 'n': args.n, 'clock_share': args.clock_share,
-                          'per_game': args.per_game, 'criteria_version': CRITERIA_VERSION,
+                          'per_game': args.per_game, 'criteria_version': mined.sets[0][1]['criteria_version'],
                           'code': code_info(), 'sets': [str(f.records) for f, _ in mined.sets],
                           'steps': {str(s): {k: v for k, v in t.items() if k != 'chosen'} for s, t in picked.items()}}
                 rows = [{**r, 'sample_tier': t['tier']} for _, t in sorted(picked.items()) for r in t['chosen']]
