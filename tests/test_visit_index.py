@@ -1,0 +1,185 @@
+"""`triforce.visit_index`: each criterion on a recorded visit (cut from 2.0.4.0's no-pickup whole games,
+`tests/fixtures/visit_index/make_fixtures.py`), the sampling rule, and the index's round trip."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from triforce import _native, visit_index as V
+
+FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'visit_index'
+
+
+def played(name: str, **record):
+    """The fixture's visit judged frame by frame as `judge_game` does, every criterion applied (no fail-early);
+    `record`: fields of its record changed."""
+    case = json.loads((FIXTURES / f'{name}.json').read_text())
+    route = V.Route('d3first', case['route'])
+    player = _native.ReplayPlayer((FIXTURES / f'{name}.tfreplay').read_bytes())
+    ram = player.ram()
+    judge = V.VisitJudge(route, 0, {**case['record'], **record}, 0, ram, fail_early=False)
+    b, at = ram.tobytes(), 0
+    while at < case['frames'] and player.step(1):
+        pb, ram, at = b, player.ram(), at + 1
+        b = ram.tobytes()
+        judge.frame(at, pb, b, ram)
+    judge.finish(at)
+    return judge, {f['reason'] for f in judge.failures}
+
+
+def test_a_bomb_drop_left_with_a_full_bag_out_passes():
+    """The same drop left in 2x3e, had Link left the room with a full bag: nothing lost (the owner, Dec 14)."""
+    _, reasons = played('bomb-drop-left', bombs_out=8)
+    assert 'bomb-drop' not in reasons
+
+
+def test_a_hit_hidden_from_health_fails_damage():
+    """Gleeok's hit in 4x13 costs less than the half heart the game shows (the partial heart $FF -> $9F): health as
+    the game counts it never falls and the record has no hit, but the invincibility timer rises with the clock off."""
+    judge, reasons = played('hidden-hit')
+    assert reasons == {'hit'}
+    assert 'invincibility timer rose 0 -> 24' in judge.failure['detail']
+
+
+def test_the_whirlwind_and_a_bubble_are_no_hit():
+    """The whirlwind's pickup (0x0b) and a Bubble's touch (4x32) raise the timer too; neither is damage."""
+    for name in ('whirlwind', 'bubble'):
+        _, reasons = played(name)
+        assert 'hit' not in reasons, name
+    case = json.loads((FIXTURES / 'bubble.json').read_text())
+    assert case['record']['bubble_touches'] == 2
+
+
+def test_a_key_spent_on_a_door_off_the_route_fails():
+    """3x59 from N leaves S; a key spent on its locked E door is the critic's wasted key. The same door spent from
+    S, where the step leaves E, is the route's."""
+    judge, reasons = played('wasted-key')
+    assert reasons == {'wrong-door'}
+    assert 'opened the E door' in judge.failure['detail']
+    case = json.loads((FIXTURES / 'key-on-exit.json').read_text())
+    assert case['record']['keys_in'] - case['record']['keys_out'] == 1
+    _, reasons = played('key-on-exit')
+    assert 'wrong-door' not in reasons
+
+
+def test_a_bomb_drop_left_in_reach_fails():
+    """2x3e: a bomb drop 4 tiles from Link with 510 frames of life, the bag at 1 of 8, left in the room."""
+    judge, reasons = played('bomb-drop-left')
+    assert reasons == {'bomb-drop'}
+    assert 'left in the room' in judge.failure['detail'] and 'bag 1/8' in judge.failure['detail']
+
+
+def test_a_fairy_skipped_while_a_heart_brings_him_full_passes():
+    """2x2e: the fairy is left, but a heart brings Link to full health before he leaves: no failure. The same
+    room's fairy left while he leaves hurt fails."""
+    _, reasons = played('fairy-skipped-full')
+    record = json.loads((FIXTURES / 'fairy-skipped-full.json').read_text())['record']
+    assert reasons == set() and record['health_out'] == record['max_health']
+    judge_hurt, reasons = played('fairy-skipped-hurt')
+    assert reasons == {'heal-drop'} and 'fairy drop' in judge_hurt.failure['detail']
+
+
+def test_the_rooms_bombs_left_below_the_routes_floor_fail():
+    """3x5b's last pass takes the room's bombs below 7 (`treasure_below_rooms`): left with 3 in, the bag at 6."""
+    _, reasons = played('bomb-treasure-left')
+    assert 'bomb-treasure' in reasons
+
+
+def test_the_rivers_zora_does_not_fail_cleared():
+    """0x47 says clear: true; its Zora (only the magic sword kills one reliably) is alive at the exit."""
+    _, reasons = played('zora-left')
+    assert 'not-cleared' not in reasons
+
+
+def test_record_failures():
+    step = {'way': 'plain', 'stretch': 'd4-island', 'exit': 'N', 'treasure': None}
+    visit = {'outcome': 'death', 'cheated_bombs': 1, 'cheated_keys': 0, 'cheated_rupees': 0, 'clip_done': 1,
+             'hits': 2, 'health_in': 3.0, 'health_out': 0.0}
+    reasons = [f['reason'] for f in V.record_failures(visit, step, boomerangs=1)]
+    assert reasons == ['exit', 'cheat', 'clip', 'boomerang', 'hit']
+
+
+def test_health_reads_both_spellings_of_a_whole_heart():
+    ram = bytearray(0x2800)
+    ram[V.HEARTS], ram[V.PARTIAL] = 0x34, 0x00           # 4 containers... filled 4 of them, partial empty
+    whole = V.health(ram)
+    ram[V.HEARTS], ram[V.PARTIAL] = 0x33, 0xA0           # 3 filled and a partial at $A0: the same 4 hearts
+    assert V.health(ram) == whole == 4.0
+    ram[V.PARTIAL] = 0x40                                # half of the fourth
+    assert V.health(ram) == 3.5
+
+
+def test_the_rooms_bombs_by_the_routes_rule():
+    """`zelda::objectives` `step_treasure`: the route's floor (a room's, else `treasure_below`) wins over a step's
+    `if_bombs_below` (which `_native.route_steps` writes as text); bombs lying in the room are wanted whatever he came
+    in with."""
+    steps = _native.route_steps('d3first')
+    rules = V.route_bomb_rules('d3first')
+    x3f = next(s for s in steps if (s['level'], s['room']) == (8, 0x3f) and s['treasure'])
+    assert V.treasure_rule(x3f) == ('if_bombs_below', 5)
+    assert V.room_bombs_wanted(x3f, rules, 6, lying=False)          # below the blanket floor of 8, not the step's 5
+    x5b = {'exit': 'E', 'treasure': None, 'level': 3, 'room': 0x5b}
+    assert V.bomb_floor(x5b, rules) == 7
+    assert V.room_bombs_wanted(x5b, rules, 6, lying=False)
+    assert V.room_bombs_wanted(x5b, rules, 7, lying=False) is None
+    assert V.room_bombs_wanted(x5b, rules, 7, lying=True) == 'lying in the room'
+    assert V.room_bombs_wanted({**x5b, 'treasure': 'skip'}, rules, 0, lying=True) is None
+    assert V.room_bombs_wanted({**x5b, 'exit': 'triforce'}, rules, 0, lying=True) is None
+    assert V.room_bombs_wanted(x5b, {}, 7, lying=False) == 'the step takes them'
+    assert V.room_bombs_wanted({**x5b, 'treasure': 'if_bombs_below: 5'}, {}, 5, lying=True) is None
+
+
+def _row(seed, frames, hearts=3.0, bombs=4, clock=False, waits=0, reversals=0, index=1):
+    return {'set': 's', 'seed': seed, 'index': index, 'frames': frames, 'hearts': hearts, 'bombs': bombs,
+            'clock': clock, 'waits': waits, 'reversals': reversals}
+
+
+def test_sample_takes_the_fastest_tier_that_holds_n():
+    rows = [_row(s, 100 + s) for s in range(40)]
+    picked = V.sample_step(rows, cut10=115, cut20=125, n=10)
+    assert picked['tier'] == 'top10' and len(picked['chosen']) == 10 and picked['gap'] == 0
+    picked = V.sample_step(rows, cut10=105, cut20=125, n=10)
+    assert picked['tier'] == 'top20' and all(r['frames'] <= 125 for r in picked['chosen'])
+    picked = V.sample_step(rows, cut10=105, cut20=108, n=50)
+    assert picked['tier'] == 'all' and len(picked['chosen']) == 40 and picked['gap'] == 10
+
+
+def test_sample_caps_games_keeps_groups_and_the_clock():
+    rows = [_row(s, 100, hearts=3.0 if s < 60 else 2.0, clock=s % 4 == 0) for s in range(80)]
+    rows += [_row(0, 90, index=7)]                       # a second visit of game 0: capped
+    picked = V.sample_step(rows, cut10=200, cut20=200, n=40)
+    chosen = picked['chosen']
+    assert len(chosen) == 40 and len({r['seed'] for r in chosen}) == 40
+    groups = {g: sum(V.group_of(r) == g for r in chosen) for g in {(3.0, 4), (2.0, 4)}}
+    assert groups == {(3.0, 4): 30, (2.0, 4): 10}
+    assert sum(r['clock'] for r in chosen if r['hearts'] == 3.0) == 2      # 5% of 30, rounded half up
+    assert sum(r['clock'] for r in chosen if r['hearts'] == 2.0) == 1      # 5% of 10, rounded half up
+
+
+def test_sample_keeps_the_clock_rare_in_small_groups():
+    """Twenty groups of one pick each: no group's 5% reaches one, so the room's N holds exactly one clock visit."""
+    rows = [_row(s, 100, hearts=0.5 + (s % 20) / 2, clock=s < 40) for s in range(80)]
+    chosen = V.sample_step(rows, cut10=200, cut20=200, n=20)['chosen']
+    assert len(chosen) == 20 and sum(r['clock'] for r in chosen) == 1
+
+
+def test_the_game_cap_applies_within_the_tier():
+    """A game with a slow visit of the step it prefers (no waits) and a fast one counts in the 10% tier by its fast
+    one: the cap picks among the tier's visits, not before it."""
+    rows = [_row(s, 100 + s) for s in range(1, 11)] + [_row(0, 90, waits=3, index=2), _row(0, 300, index=3)]
+    picked = V.sample_step(rows, cut10=105, cut20=110, n=5)
+    assert picked['tier'] == 'top10' and picked['top10'] == 6
+
+
+def test_sample_prefers_fewer_waits_and_reversals():
+    rows = [_row(s, 100, waits=s % 3, reversals=s % 2) for s in range(30)]
+    chosen = V.sample_step(rows, cut10=200, cut20=200, n=5)['chosen']
+    assert all(r['waits'] + r['reversals'] == 0 for r in chosen)
+
+
+def test_a_stale_index_is_refused(tmp_path):
+    path = tmp_path / 'x.visits.jsonl.gz'
+    V.write_lines(path, [{'kind': 'visit-index', 'criteria_version': V.CRITERIA_VERSION - 1}])
+    with pytest.raises(V.IndexError_):
+        V.load_index(path)
