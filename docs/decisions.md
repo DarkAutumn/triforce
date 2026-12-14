@@ -4664,8 +4664,10 @@ holds the research, the design and the proof.
 
 ## 2026-12-13 — No boomerang means it is never picked up; fixing saved states, and when to restart instead (the owner)
 
-- **What:** d3first crosses Dungeon 1's 1:0x44 without fighting its three Red Goriyas and never takes the boomerang
-  (the owner: "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the boomerang").
+- **What:** every route (d3first and d2first, through the shared `dungeon-1` block, and the 100% route, whose draft
+  already leaves it) crosses Dungeon 1's 1:0x44 without fighting its three Red Goriyas and never takes the regular
+  boomerang (the owner: "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the
+  boomerang"; "for both 100 and any%, the regular boomerang is never touched"; the magic boomerang comes later, 100%).
   The walked seeds from 1x44's entry on are walked again on the new route. Every other saved state after it (the
   tracks' states, the harvested arrivals) is fixed by one recorded transform: the wooden boomerang removed and, if B
   held it, B set by the owner's preference, bombs if Link holds any, else the recorder, else the game's own pick
