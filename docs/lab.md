@@ -916,6 +916,27 @@ saved-state segment of the route's table both ways (`<segment>` and `<segment>-a
 job's `chain/` folder of the store) prints the two side by side: the runs that finished, the difference with its
 standard error, and the hearts and bombs each start held.
 
+**Mined demonstrations: the visit index (2.0.5.0, VisitIndex, Dec 14).** A set's whole games hold real visits good
+enough to show a network: `python -m triforce.visit_index` (its module doc) plays every replay of a chain set once
+on the emulator alone and judges each route visit frame by frame against the owner's criteria (no damage, judged by
+Link's invincibility timer rising with the clock off as well as by health, a Bubble's touch and the whirlwind's
+pickup excused; no key spent on a door off the route; the step's key taken and the room cleared where it says
+`clear: true`, a Zora left in the water and Ganon once killed excused; every bomb drop in reach taken below the bomb
+maximum and the room's bombs taken below the route's `treasure_below`; every heart in reach and every fairy taken
+unless Link leaves at full health; the step's own exit with nothing cheated, no clip off the route's way and no
+BOOMERANG; a clock taken where the route fences it), dropping a visit at its first failure. `build SET --part I/K
+--jobs N` judges a slice of the games (an express job each), `merge SET` writes `<SET>.visits.jsonl.gz` beside the
+records (a header with the criteria version and the code commit, then only the qualifying visits: game, step,
+frames in the replay, the bag on entry, the clock, waits and reversals, the entry state) with
+`<SET>.visits.summary.json` (every visit's frames per step, the failures by reason) and `<SET>.visit-states/` (each
+qualifying visit's arrival, or the identical one of a harvest named instead). `sample SETS --n 150` takes N visits a
+room by the owner's rule (the qualifying visits under the 10th percentile of all the room's visits' frames, else the
+20th, else all of them and the gap; the hearts x bombs groups in proportion, the clock about 5% of a group, one
+visit a game, fewer waits and reversals first); `report SETS --scripted data/demos/NAME` writes the coverage report.
+A change to a criterion bumps `CRITERIA_VERSION`, and every reader refuses an index of another version: build again.
+A set of another version is judged on its own route: `--route-steps FILE` (the table its code's
+`_native.route_steps` writes; `scripts/visit_index_checks.py` shows the one-liner).
+
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
 
 2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's

@@ -430,6 +430,42 @@ impl PyGameState {
         Ok(self.view.is_door_barred(direction(direction_name)?))
     }
 
+    /// The door is locked and not being opened (`zelda::cheats::door_still_locked`): a frame where it holds followed
+    /// by one where it doesn't, with a key fewer, spent that key on this door (the critic's `penalty-key-wasted`).
+    fn door_still_locked(&self, direction_name: &str) -> PyResult<bool> {
+        Ok(zelda::cheats::door_still_locked(&self.view, direction(direction_name)?))
+    }
+
+    /// Every dropped item with Link's walking distance to it: `[(slot, id, timer, steps)]`, `timer` its lifetime
+    /// left in half-frames, `steps` the tiles (8 pixels each) from Link's tile to the tiles he takes it from on the
+    /// room's wavefront (`zelda::linger::room_wavefront`: locked doors open while he holds a key in a dungeon, the
+    /// room's grid-point skips with `clips`; monsters are no obstacle), None when no walk reaches it.
+    #[pyo3(signature = (clips=false))]
+    fn item_reach(&self, clips: bool) -> Vec<(i8, i16, u8, Option<i32>)> {
+        let view = &self.view;
+        let (link, bounds) = (view.link.tile(), view.link_bounds());
+        view.items
+            .iter()
+            .map(|it| {
+                let targets: Vec<zelda::room::Target> =
+                    it.take_tiles(bounds).into_iter().map(zelda::room::Target::Tile).collect();
+                (it.index, it.id, it.timer, zelda::linger::room_wavefront(view, &targets, clips).get(link))
+            })
+            .collect()
+    }
+
+    /// A Wallmaster is still to come out of the walls (`zelda::game::wallmaster_to_come`): a lying clock is fenced.
+    #[getter]
+    fn wallmaster_to_come(&self) -> bool {
+        zelda::game::wallmaster_to_come(&self.view.ram()[..0x800])
+    }
+
+    /// Taking a clock now could strand the fight (`GameView::clock_would_strand`, 2.0.4.0's clock rule).
+    #[getter]
+    fn clock_would_strand(&self) -> bool {
+        self.view.clock_would_strand()
+    }
+
     fn describe(&self) -> String {
         describe::describe_state(&self.view, None)
     }
@@ -916,6 +952,54 @@ pub fn lane_probe<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<Bou
         }
     }
     Ok(PyArray::from_vec(py, out).reshape([n, 12, 5])?.into_any())
+}
+
+/// One RAM image (`ReplayPlayer.ram()`: CPU RAM then PRG-RAM, 10,240 bytes) as a slice.
+fn ram_image<'py>(py: Python<'py>, ram: &Bound<'py, PyAny>) -> PyResult<numpy::PyReadonlyArrayDyn<'py, u8>> {
+    use numpy::PyUntypedArrayMethods;
+    let ram = crate::policy::contiguous::<u8>(py, ram, "uint8", "ram")?;
+    if ram.shape() != [zelda::tables::RAM_SIZE] {
+        return Err(PyValueError::new_err(format!(
+            "want ram [{}] (ReplayPlayer.ram()); got {:?}",
+            zelda::tables::RAM_SIZE,
+            ram.shape()
+        )));
+    }
+    Ok(ram)
+}
+
+/// One RAM image (`ReplayPlayer.ram()`) decoded as a `GameState` with no watch (a player's first look): what a tool
+/// walking a replay frame by frame reads of a frame (`triforce.visit_index`).
+#[pyfunction]
+pub fn decode_ram(py: Python<'_>, ram: &Bound<'_, PyAny>) -> PyResult<PyGameState> {
+    use std::sync::LazyLock;
+    static MAP: LazyLock<Arc<zelda::GameMap>> = LazyLock::new(|| Arc::new(zelda::GameMap::builtin()));
+    let ram = ram_image(py, ram)?;
+    let image: &[u8; zelda::tables::RAM_SIZE] = ram.as_slice()?.try_into().expect("checked size");
+    Ok(PyGameState::new(Arc::new(GameView::new(image, 0, false, MAP.clone()))))
+}
+
+/// Whether the game has not yet made the next room's monsters at this RAM image (`zelda::room_entry::is_pre_entry`):
+/// the last such frame before a room's entry is the arrival a harvest saves (`replay_arrivals`).
+#[pyfunction]
+pub fn pre_entry(py: Python<'_>, ram: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let ram = ram_image(py, ram)?;
+    let ram = ram.as_slice()?;
+    Ok(zelda::room_entry::is_pre_entry(|a| ram[usize::from(a)]))
+}
+
+/// A TFZSTATE file with RAM bytes written (`pokes`: `[(address, value)]`, $0000-$07FF or $6000-$7FFF), its flags
+/// and sections kept: how `replay_arrivals` writes the bombs and keys a visit's record says Link came in with.
+#[pyfunction]
+pub fn state_poke<'py>(py: Python<'py>, state: &[u8], pokes: Vec<(u16, u8)>) -> PyResult<Bound<'py, PyBytes>> {
+    let rom = context::rom(py)?;
+    let mut file = state_file::decode(&rom, state).map_err(|e| StateFormatError::new_err(e.0))?;
+    for (addr, value) in pokes {
+        check_addr(addr)?;
+        file.machine.poke(addr, value);
+    }
+    let sections: Vec<(state_file::Tag, &[u8])> = file.sections.iter().map(|s| (s.tag, s.bytes.as_slice())).collect();
+    Ok(PyBytes::new(py, &state_file::encode_with(&rom, &file.machine, file.flags, &sections)))
 }
 
 /// The RAM rows `[N, W]` (W >= 2048: the 2 KB work RAM first, as datasets and `ReplayPlayer.ram` give them) as one
