@@ -710,6 +710,17 @@ def check_room(family: str, route: str, room: str):
                          f"{', '.join(rooms) or 'none'}): a room slot names a room its family plays on its route")
 
 
+def rooms_cover(family: str, route: str, rooms) -> bool:
+    """Whether the room slots ``rooms`` (policy keys ``family@route[ROOM]``) play every step of ``family`` on
+    ``route``: no step of it is in a cave or another room, so the family's own slots never play there (2.0.5.0:
+    Wallmaster's two rooms, each a teacher of its own, leave ``wallmaster@d3first`` nothing to play)."""
+    from ._native import route_steps  # pylint: disable=import-outside-toplevel
+    tags = {store.parse_room(store.split_room(key)[1]) for key in rooms}
+    steps = [step for step in route_steps(route) if step['specialist'] == family]
+    return bool(steps) and all(not step['in_cave'] and store.room_tag(step['level'], step['room']) in tags
+                               for step in steps)
+
+
 def room_keys(family: str, root=None, route: Optional[str] = None) -> list[str]:
     """The room slots of ``family`` with a run on ``route`` (``room.<route>.<room>``), as policy keys."""
     return [room_policy(family, route, room) for room in room_promotions(family, root, route)]
