@@ -1,8 +1,8 @@
 """A landed version's replays in the shared store (the owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these
 replays be in the same folder structure we use for the rest? [...] put the best runs there and the golden").
 
-    triforce land replays VERSION --team TEAM --agent A [--golden PATH] [--measurement DIR ...] [--runs250 DIR]
-                                  [--also DIR ...] [--keep-work] [--plan]
+    triforce land replays VERSION --team TEAM --agent A [--runs N] [--golden PATH] [--measurement DIR ...]
+                                  [--runs250 DIR] [--also DIR ...] [--keep-work] [--plan]
     triforce land file VERSION [--golden PATH] [--measurement DIR ...] [--runs250 DIR] [--also DIR ...]
                                [--repo DIR]
     triforce land verify VERSION
@@ -15,8 +15,9 @@ replays be in the same folder structure we use for the rest? [...] put the best 
             ``<name>.json`` beside it (kind, seed or the golden's segment seeds, board time, cheated items, source);
             an ``--also`` folder as ``best/<folder>/``
             (other runs worth watching: 2.0.1.0's zero-cheat wins under 37 minutes)
-    1000/   the official 1000-run measurement: ``<segment>/`` every run's replay, ``chains/<segment>.jsonl`` with its
-            ``.meta.json`` (and ``.stats.json``), ``notes/`` the measurement folders' own files (comparisons)
+    1000/   the official measurement (the part keeps its name whatever its size): ``<segment>/`` every run's replay,
+            ``chains/<segment>.jsonl`` with its ``.meta.json`` (and ``.stats.json``), ``notes/`` the measurement
+            folders' own files (comparisons)
     250/    the 250-run test (``scripts/full_runs.py runs250``): ``runs250.json`` (its record, as in
             ``docs/runs250/``), ``kept/`` (its best, worst and stuck runs by its own ranking), ``runs.jsonl`` with
             its meta, ``timing.json``, ``route.json``
@@ -34,11 +35,14 @@ state.  A measurement with a whole game from power on that no run won has no bes
 
 **The measurement** (``measurement_chains``): every segment of the route's table (``eval_batch.route_segments``)
 from its start to the next checkpoint (``golden.checkpoints``: the step out of the next triforce; the last two to
-the end), and the whole game from power on (``route-po``): 1000 runs each (seeds 0-999), ``--act model --clips on``.
+the end), 1000 runs each (seeds 0-999), and the official sets, the whole game from power on: ``route-po`` on seeds
+0 to N-1 and ``route-po-fresh`` on the N seeds after them (2.0.4.0's: 0-999 and 1000-1999), ``--act model --clips
+on``.  N is ``--runs``: 1000, the candidates' size; the final accepted model's sets are 2,500 games each (the owner,
+Dec 14: "ONLY for the final accepted model. This should help us get more replays to mine from"): ``--runs 2500``.
 
 ``replays`` (run from a shell in the checkout whose code lands: it queues and waits) adopts ``--golden`` (optional:
 the owner, Dec 13, dropped the golden race from the process; versions landed before keep theirs) and
-``--measurement`` when given; otherwise it queues the 19 chains
+``--measurement`` when given; otherwise it queues the 20 chains
 (``triforce job run -- triforce eval-batch``), detached, into ``<checkout>/target/land/<VERSION>/``.  Each queued
 job's unit is kept in that folder's ``units.json`` as it starts, so running it again (after its shell died, or after
 a piece failed) waits on the jobs still running and queues only a piece with neither its output nor a live job.  It
@@ -69,8 +73,9 @@ from typing import Optional
 from . import paths
 
 ROUTE = 'd3first'
-RUNS = 1000
-WHOLE = 'route-po'          # the measurement's whole game from power on
+RUNS = 1000                 # a segment's runs, and the official sets' unless --runs (the final model's: 2500)
+WHOLE = 'route-po'          # the measurement's whole game from power on, seeds 0 to N-1
+FRESH = 'route-po-fresh'    # the official fresh set: the N seeds after WHOLE's
 TASK = 'Land'
 UNITS = 'units.json'        # a landing's queued jobs: piece -> detached unit
 RULE = ("the whole games that won: fewest cheated items (bombs, keys and rupees), then fewest frames, then the "
@@ -88,23 +93,30 @@ class LandError(RuntimeError):
 
 # ------------------------------------------------------------------------------------------------ the measurement
 
-def measurement_chains(route: str = ROUTE, runs: int = RUNS) -> list[tuple[str, list[str]]]:
-    """(segment, ``eval-chain`` arguments) of the official measurement (module doc), in route order, the whole game
-    from power on last."""
+def measurement_chains(route: str = ROUTE, runs: int = RUNS, sets: Optional[int] = None) -> list[tuple[str, list[str]]]:
+    """(segment, ``eval-chain`` arguments) of the official measurement (module doc): each segment of ``runs`` runs,
+    in route order, then the two whole-game sets from power on of ``sets`` games each (default ``runs``)."""
     # pylint: disable=import-outside-toplevel
     from ._native import route_steps
     from .eval_batch import route_segments
     from .golden import checkpoints
     from .room_stats import state_step
     plan, cuts = list(route_steps(route)), checkpoints(route)
-    common = ['--runs', str(runs), '--act', 'model', '--route', route, '--clips', 'on']
+    play = ['--act', 'model', '--route', route, '--clips', 'on']
     chains = []
     for item in route_segments(route).segments.split():
         name, _, start = item.partition(':')
         stop = next((cut for cut in cuts if cut > state_step(plan, start)), None)
-        chains.append((name, [*common, *(['--from', start] if start != 'start' else []),
+        chains.append((name, ['--runs', str(runs), *play, *(['--from', start] if start != 'start' else []),
                               *(['--stop-at', f'step:{stop}'] if stop is not None else [])]))
-    return [*chains, (WHOLE, [*common, '--power-on'])]
+    sets = runs if sets is None else sets
+    whole = ['--runs', str(sets), *play, '--power-on']
+    return [*chains, (WHOLE, whole), (FRESH, [*whole, '--first-seed', str(sets)])]
+
+
+def _thousands(runs: int) -> str:
+    """A chain's runs in a job's name: 1000 -> ``1k``, 2500 -> ``2.5k``."""
+    return f"{runs / 1000:g}k"
 
 
 def cheats(record: dict) -> dict:
@@ -546,13 +558,15 @@ def queue_commands(args, version: str, work: Path) -> list[tuple[str, list[str]]
     from .job import fit_description  # pylint: disable=import-outside-toplevel
     job = [*_triforce(), 'job']
     pieces = []
-    for name, chain in measurement_chains():
+    for name, chain in measurement_chains(sets=args.runs):
         output = work / 'chains' / f'{name}.jsonl'
         if output.exists():
             continue
+        runs = int(chain[chain.index('--runs') + 1])
         spec = f"{name}: {shlex.join([*chain, '--replays', str(work / name), '--output', str(output)])}"
-        pieces.append((name, [*job, 'run', '--agent', args.agent, '--task', TASK, '--subtask', f'{version}-1k-{name}',
-                              '--desc', fit_description(f"{version}'s official 1000-run measurement: {name}."),
+        pieces.append((name, [*job, 'run', '--agent', args.agent, '--task', TASK, '--subtask',
+                              f'{version}-{_thousands(runs)}-{name}',
+                              '--desc', fit_description(f"{version}'s official measurement: {name}, {runs} runs."),
                               '--detach', '--', *_triforce(), 'eval-batch', f'land-{version}-{name}', '--team',
                               args.team, '--chain', spec]))
     return pieces
@@ -580,7 +594,7 @@ def cmd_land(args) -> int:
     golden, measurement = args.golden, list(args.measurement or [])
     wanted = set()
     if '1000' not in filed and not measurement:
-        wanted |= {name for name, _ in measurement_chains()}
+        wanted |= {name for name, _ in measurement_chains(sets=args.runs)}
     if wanted:
         if args.team is None:
             raise LandError("--team: the team whose measurement is queued (or adopt it with --measurement)")
@@ -655,7 +669,7 @@ def main(argv=None) -> int:
     """``triforce land ...``."""
     parser = argparse.ArgumentParser(prog='triforce land', description=__doc__.split('\n\n', maxsplit=1)[0])
     sub = parser.add_subparsers(dest='command', required=True)
-    land = sub.add_parser('replays', help="land a version's replays: queue (or adopt) its 1000-run measurement, "
+    land = sub.add_parser('replays', help="land a version's replays: queue (or adopt) its official measurement, "
                                           "then file them in the store")
     land.add_argument('version')
     land.add_argument('--team', default=None, help="the store's team the version plays (to queue its races)")
@@ -663,6 +677,9 @@ def main(argv=None) -> int:
     land.add_argument('--file-timeout', default='90m', help="the filing job's --timeout (default 90m)")
     land.add_argument('--keep-work', action='store_true', help="keep the work folder of queued pieces once filed")
     land.add_argument('--plan', action='store_true', help="print the queue commands; queue nothing")
+    land.add_argument('--runs', type=int, default=RUNS,
+                      help=f"games in each official whole-game set from power on (default {RUNS}, a candidate's; the "
+                           f"final accepted model's: 2500)")
     file_ = sub.add_parser('file', help="file a version's adopted pieces (a job of the queue)")
     file_.add_argument('version')
     file_.add_argument('--repo', type=Path, default=None,
