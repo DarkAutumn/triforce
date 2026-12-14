@@ -1252,6 +1252,12 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
+- **The env enters 0x2f's take-any cave from S unlike the chain** (MinedDemos, Dec 14; `~/zelda/research/mined-demos/
+  README.md`): converting mined visits of step 187 (ow-start), 15 of 17 replays diverge at the first decision, and not
+  by a frame: 100-150 bytes differ (RNG, object slots `$0261-$02B6`) at every offset from −4 to +4 frames, starting
+  the single-room env from the index's entry state. So training's starts in that cave may not look like real play
+  there. Step 0 (0x77 from the game's start) differs only by one frame (the chain decides a frame later). To do: find
+  which side enters the cave differently (the env's cave-entry or the chain's) and whether other caves share it.
 - **REMIND THE OWNER at the 100% run: the full weapon set back** (the owner, Dec 13: "Remind me on the 100% run to add
   back boomerang usage, arrow usage, add magic rod usage [...] and candle usage uncapped. I don't want that in this or
   near future runs, but probably on the 100% runs I do"). Not for 2.0.5.0 or the runs near it. When the 100% run's
