@@ -161,9 +161,9 @@ class DemoRecorder:
         return len(self.rows)
 
 
-def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int]]):
-    """Writes demonstration rows to ``path`` (``.npz``), with the action schema their indices are in
-    (``action_schema``: :func:`load_demos` refuses another)."""
+def demo_arrays(observations: list[dict], actions: list[tuple[int, int, int]]) -> dict:
+    """Demonstration rows as a file holds them: ``obs/<key>`` for every observation key but the mask, ``mask`` and
+    ``actions``."""
     if not observations:
         raise ValueError("no demonstration rows to save")
     keys = sorted(observations[0])
@@ -172,7 +172,19 @@ def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int
     arrays = {f'obs/{k}': np.stack([np.asarray(o[k]) for o in observations]) for k in keys if k != MASK_KEY}
     arrays['mask'] = np.stack([np.asarray(o[MASK_KEY]) for o in observations]).astype(bool)
     arrays['actions'] = np.asarray(actions, dtype=np.int64).reshape(-1, 3)
-    arrays['action_schema'] = np.asarray(_native.ACTION_SCHEMA_VERSION, dtype=np.int64)
+    return arrays
+
+
+def save_demos(path, observations: list[dict], actions: list[tuple[int, int, int]]):
+    """Writes demonstration rows to ``path`` (``.npz``), with the action schema their indices are in
+    (``action_schema``: :func:`load_demos` refuses another)."""
+    write_demos(path, demo_arrays(observations, actions))
+
+
+def write_demos(path, arrays: dict):
+    """Writes rows as :func:`demo_arrays` gives them (several sets concatenated key by key: the mined
+    demonstrations, ``visit_index demos``) to ``path`` (``.npz``), with this code's action schema."""
+    arrays = {**arrays, 'action_schema': np.asarray(_native.ACTION_SCHEMA_VERSION, dtype=np.int64)}
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'wb') as file:
         np.savez_compressed(file, **arrays)

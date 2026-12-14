@@ -937,6 +937,15 @@ A change to a criterion bumps `CRITERIA_VERSION`, and every reader refuses an in
 A set of another version is judged on its own route: `--route-steps FILE` (the table its code's
 `_native.route_steps` writes; `scripts/visit_index_checks.py` shows the one-liner).
 
+**The sample as demonstrations** (2.0.5.0, MinedDemos, Dec 14): `demos SAMPLE --out DIR --part I/K --jobs N`
+plays each sampled visit again through today's family task from its entry state (loaded exactly, nothing drawn),
+the old network's recorded actions fed in, and writes today's observation and mask with the old action; a visit is
+dropped whole where today's mask forbids one of its actions or the play leaves the replay (a decision at another
+frame, another machine at a decision or at the episode's end, an episode that ends early, late or in no success).
+`demos-merge SAMPLE --out DIR` writes one `mined-<door>.npz` a route step and `mined-demos.json` (per step: sampled,
+converted, dropped by reason, rows; per family the task's `demos: {files, groups}`, one group a step). Check the files
+with `scripts/demo_hits.py --bubbles` (a Bubble's touch is no hit, the index's rule).
+
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
 
 2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's

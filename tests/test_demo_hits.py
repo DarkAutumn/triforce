@@ -37,3 +37,21 @@ def test_a_hit_is_found_and_the_clocks_timer_is_not():
     assert inv.tolist() == [2] and dmg.tolist() == [] and clocked == 0
     inv, _, clocked = demo_hits.hit_rows(_rows(timer, [0, 1, 1, 1, 1, 0]))
     assert inv.tolist() == [] and clocked == 5
+
+
+def test_a_bubbles_touch_is_no_hit_under_the_visit_indexs_rule(tmp_path):
+    """`--bubbles`: a timer rise whose row shows the sword block rising (a Bubble's touch) is counted apart, no hit;
+    the same rise with the block already on (or none) stays a hit."""
+    demo_hits = _module()
+    z = _rows([0.0, 0.59, 0.5, 0.0, 0.59, 0.5], [0] * 6)
+    z['obs/link'][1:, list(_native.LINK_FEATURES).index('sword_blocked')] = 1
+    z['obs/link'][1:, list(_native.LINK_FEATURES).index('sword_blocked_time')] = [1.0, 0.9, 0.8, 0.7, 0.6]
+    assert demo_hits.hit_rows(z)[0].tolist() == [1, 4]
+    assert demo_hits.bubble_rows(z).tolist() == [1]
+    path = tmp_path / 'rows.npz'
+    np.savez(path, **z)
+    assert demo_hits.main([str(path)]) == 1
+    assert demo_hits.main(['--bubbles', str(path)]) == 1          # row 4: the block was already on
+    z['obs/link'][4, list(_native.LINK_FEATURES).index('sword_blocked_time')] = 1.0
+    np.savez(path, **z)
+    assert demo_hits.main(['--bubbles', str(path)]) == 0
