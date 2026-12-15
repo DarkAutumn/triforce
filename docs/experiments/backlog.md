@@ -1271,22 +1271,28 @@ paired on fresh seeds and 9x16's hits a visit.
   beams, which no price carries (the beams price, measured small, not pursued). Look at these with the heart price.
   **The same in Dungeon 5 and 9's walkers rooms** (gen5-walkers/r1's exit check, Dec 15): Gibdo contact in 5x65 W
   (0.32-0.67 hits a visit at every checkpoint against 2.0.4.0's 0.03-0.09), 5x26 E, 5x47 S, 5x65 E half: summed 1.8-2.2
-  against 0.43. **Not the price, most likely** (the lead, Dec 15): 2.0.4.0's Gibdo teacher was priced lower at full
-  hearts (potential 57, no floor, about 0.5 a half heart at 8/8) than today (0.83) and took far fewer hits; the owner:
-  "losing the boomerang makes gibdo fights MUCH less safe [...] chasing them causes quick turns that are hard to react
-  to". So more hits were to be expected without the boomerang's stun. For 2.0.5.0 the Gibdo slot is picked from the
-  walkers final, it2394, the twin without demos and `gen5-gibdo/c1` (potential 57) by wins, then time, then hits;
+  against 0.43. **The boomerang's loss, and possibly the price** (corrected by FramePrice's measurement, Dec 15): the
+  lead first wrote that 2.0.4.0's Gibdo teacher was priced lower at full hearts; measured on its own table it charged
+  0.87-2.02 for a half heart at 8/8, against today's 0.82-0.86, and took far fewer hits. So a dearer full-hearts price
+  may have helped it; `gen5-gibdo/c1` (57 with today's floor) charges exactly today's price there, the floor binding.
+  The owner: "losing the boomerang makes gibdo fights MUCH less safe [...] chasing them causes quick turns that are
+  hard to react to". So more hits were to be expected without the boomerang's stun. For 2.0.5.0 the Gibdo slot is
+  picked from the walkers final, it2394, the twin without demos and `gen5-gibdo/c1` (potential 57) by wins, then time,
+  then hits;
   the damage follow-up waits until the full model lands (the owner). Like-like's 9x41 S (0.12-0.20 against
   0.00-0.01; summed at par) accepted as a cost.
 - **A heart price in frames: measured, shelved** (FramePrice, Dec 15; the owner: "Let's shelve the pricing change";
-  `~/zelda/research/frame-price/README.md`, branch `frame-price`, mode off). A hit's real time cost is small: 2-4 s
-  all in (the slower visit 25 frames at the median, 75-378 in the contact and Dungeon 9 rooms; the refill 0-21
-  frames a half heart; the beams 0-330). Priced alone in frames, full-heart hits come out cheaper than today and
-  middle hearts steeper; additive (today's price plus a hit's time) about 15-25% dearer at full hearts; a separate
-  win-chance term on top double-counts death risk. The deeper point: the rest of the reward is not in time (at the
-  middle-hearts calibration a kill is worth about 20 s), so a time price belongs with a room time reward, the whole
-  reward in seconds. And the survival table (2.0.4.0's games) puts Dungeon 5's full hearts at 94% survival against
-  70% for the new route's games. For a later run, after 2.0.5.0 lands.
+  `~/zelda/research/frame-price/README.md`, branch `frame-price` at `4e628f71`, mode off, unreviewed). A hit's real
+  time cost is small: 1-6 s all in (the visit's extra frames 15/25/78 at p10/median/p90 over the route, 75-155 in the
+  Gibdo rooms, 150-380 in Dungeon 9's middle, the walk back included: 5x65 W +139 at full hearts against a 9-frame
+  shove; the refill 21.4 frames a missing half heart; the beams 0-330). Priced alone in frames, full-heart hits come
+  out cheaper than today and middle hearts steeper; additive (today's price plus a hit's time) about 15-25% dearer at
+  full hearts; a separate win-chance term on top double-counts death risk. The deeper point: the rest of the reward
+  implies wildly different seconds per reward (a death against a success 0.0008 a frame, a Gibdo kill 0.0017, a room's
+  success against a wrong exit 0.047), so a time price belongs with a room time reward, the whole reward in seconds.
+  And the survival table (2.0.4.0's games) understates the new route: whole games 30.3% won against the table's 65.7%,
+  Level 5 0.70 against 0.94, Level 7 0.76 against 0.96, Level 9 0.75 against 0.87; refit, the top half heart in the
+  Gibdo rooms is worth 7-23× more. For a later run, after 2.0.5.0 lands.
 - **QUESTION FOR THE OWNER: the reset's bombs draw against the no-boomerang economy** (NoPickup's preflight on gen61,
   Dec 14; `~/git/triforce-gen61/target/nopickup/card/starts-newroute.md`). Half of every reset keeps the arrival's
   own bombs and half draws 0-8 (the owner's rule, round 19). Without 1x44's Goriya drops real play now arrives with
