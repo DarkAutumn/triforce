@@ -1269,6 +1269,12 @@ paired on fresh seeds and 9x16's hits a visit.
   team's chains show no deaths there, and its whole games don't show these hits costing the beams into a dungeon. The
   heart price there is the floor (the survival table is flat before Level 2 and Level 8); a hit on the leg costs
   beams, which no price carries (the beams price, measured small, not pursued). Look at these with the heart price.
+  **The same in Dungeon 5 and 9's walkers rooms** (gen5-walkers/r1's exit check, Dec 15): Gibdo contact in 5x65 W
+  (0.32-0.67 hits a visit at every checkpoint against 2.0.4.0's 0.03-0.09), 5x26 E, 5x47 S, 5x65 E half: summed 1.8-2.2
+  against 0.43, mostly at full hearts where the price is the floor; fixed for 2.0.5.0 by a gibdo continuation at
+  potential 57 (`gen5-gibdo/c1`). Like-like's 9x41 S (0.12-0.20 against 0.00-0.01; summed at par) accepted as a cost.
+  Read together, these say the rule's floor is too cheap at full hearts for contact fighters: the next run's heart
+  price item.
 - **QUESTION FOR THE OWNER: the reset's bombs draw against the no-boomerang economy** (NoPickup's preflight on gen61,
   Dec 14; `~/git/triforce-gen61/target/nopickup/card/starts-newroute.md`). Half of every reset keeps the arrival's
   own bombs and half draws 0-8 (the owner's rule, round 19). Without 1x44's Goriya drops real play now arrives with
