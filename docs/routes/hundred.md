@@ -164,76 +164,84 @@ provide them, on or beside his way before 0x25 (none of them in his list, so the
 
 - **0x56's tree, 10** (walked with the blue candle): the route crosses 0x56 (W → N) on the way to Level 1; a burn
   and a cave, no extra room.
-- **0x28's tree, 30** (unchecked): crossed (S → W) after Level 1, before 0x27's wrap; no extra room.
-- **0x4e's Armos, 10** (unchecked): beside 0x4d, which the route crosses twice before Level 5; +2 rooms.
+- **0x28's tree, 30** (walked Dec 15, from (D0,BD) facing N): crossed (S → W) after Level 1, before 0x27's wrap; no
+  extra room.
+- **0x4e's Armos, 10** (walked Dec 15, touched from below at (A0,8D)): beside 0x4d, which the route crosses twice
+  before Level 5; +2 rooms.
 - 5:0x57's 5 (its 5 Zols killed, on the way) or Level 6's 0x28 (its Wizzrobes killed) for the Gohma's arrow; 0x67's
-  30 (bomb wall, walked) or 0x13's 30 (bomb wall beside 0x24, walked) for more room.
+  30 (bomb wall, walked) or 0x13's 30 (bomb wall beside 0x24, walked; 0x24 N, 0x14, 0x13 and back: +4 rooms, a bomb)
+  for more room.
 
 0x56 + 0x28 + 0x4e give exactly the 50; the arrow for Level 6's Gohma then needs one rupee from 5:0x57, Level 6's
-0x28 or a drop. Food at 0x34 (60) would save 40 but is off his route.
+0x28, 0x13 or a drop. Food at 0x34 (60) would save 40 but is off his route. 0x26, crossed by his wrap, also sells
+food (cave `$1F` behind a bomb wall at (30,50), reachable from the wrap's arrival rows: the grid of Dec 15) at the
+same 100, but before Level 6, where the purse is shortest.
 
 An option some runs use (outside our one-life rule, so only noted): the money-making game at the start (0x1f's cave,
 and others of cave `$16`), resetting the console when it does not pay.
 
 ## Keys
 
-The ledger of `scripts/experiments/r40_route.py` (its `key_events` logic) run over this draft's clip way on d3first's
-map (`game_rooms('d3first')`): a key is taken the first time the route steps through a room whose game.yaml treasure
-is a key, unless d3first's step for that room leaves it (`treasure: skip`); the steps this route adds (2:0x4e E,
-0x3e, 5:0x16, 6:0x29 N) take theirs. A key door costs one the first time it is passed from either side; 1:0x73 N
-opens free by the door trick (round 31, as d3first); after the magic key (step 242) no door costs one. The plain way
-of Level 4's island (0x31 W, 0x30 N) spends the one key the clip way's 0x31 N does, so both ways leave Level 4 with
-one. Arithmetic over the route data, not walked.
+**3:0x4b's key is left on this route** (the owner, Dec 15: "For the extra key, the extra key is 3x4b. [...] We go the
+north route to grab bombs in 3x4a. This leaves an extra key. [...] in the 100% route we should skip the 4b key.
+[...] The any% route is still using that key, the 100% route isn't."). The draft's own 3:0x4b step says `treasure:
+skip` (a draft step may now carry routes.yaml's `treasure: skip|refuse`, `triforce/draft_routes.py`); d3first's
+steps, its shared Dungeon 3 block and its ledger are unchanged (d3first's 3:0x4b step was never in a block: each route
+writes its own way into Dungeon 3). 3:0x4b's W key door stays on the way (0x4b W → 0x4a for its four bombs): **0x7b's
+key pays it**, so Link enters 0x4a with none and leaves Dungeon 3 one key lower than before all the way to the magic
+key. 9:0x56 is crossed, not fought: its step says `treasure: skip` too (after the magic key, no count changes).
+
+`scripts/experiments/r40_route.py draft-ledger hundred` (Dec 15; the `key_events` logic of d3first's ledger): the
+draft's clip way on d3first's map (`game_rooms('d3first')`); a step's own `treasure:` decides, a step without one
+follows d3first's step with the same room, entry and exit (3:0x6b's key left), a step d3first does not have takes its
+key (2:0x4e, 5:0x16, 6:0x29 N...). A key door costs one the first time it is passed from either side; 1:0x73 N opens
+free by the door trick; from the magic key (step 242) no door costs one. Arithmetic over the route data, not walked.
+`tests/test_game_map.py::test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft` pins it: d3first's 3:0x4b
+takes its key (step 10, "its key, W key door"), hundred's leaves it (step 10, "W key door", −1), the lowest counts
+below. d3first's `r40_route.py ledger` and `steps` print byte for byte what they printed before (7,183 and 18,158
+bytes, against the `hundred` branch's script).
 
 | Step | Room | Event | Keys after |
 |---:|---|---|---:|
 | 7 | 3:0x7b | its key | 1 |
-| 10 | 3:0x4b | its key; the W key door | 1 |
-| 12 | 3:0x49 | its key | 2 |
-| 17 | 3:0x59 | the E key door | 1 |
-| 33, 35 | 4:0x51, 0x40 | their keys | 3 |
-| 36 | 4:0x30 | the E key door | 2 |
-| 41 | 4:0x31 | the N key door (plain way: 0x30 N) | **1** (d3first: 2 after 0x01's key, which his 0x11 E leaves) |
-| 89 | 2:0x7e | its key | 2 |
-| 92 | 2:0x4e | its key (his 4e E) | 3 |
-| 95 | 2:0x3e | the Moldorm's key | 4 |
-| 128, 129 | 5:0x06, 0x16 | the S key door, 0x16's key | 4 |
-| 132 | 5:0x06 | the W key door | 3 |
-| 140 | 5:0x66 | its key (the way back) | 4 |
-| 145 | 5:0x27 | its key; the W key door | 4 |
-| 147 | 5:0x25 | the W key door | **3** (Level 5's lowest) |
-| 163 | 1:0x73 | the N key door: the door trick | 3 |
-| 165 | 1:0x53 | its key | 4 |
-| 167, 168 | 1:0x33, 0x23 | their keys; their N and W key doors | 4 |
-| 174 | 1:0x43 | the E key door | 3 |
-| 176 | 1:0x45 | its key; the N key door | **3** (Level 1's lowest) |
-| 196 | 6:0x79 | the W key door | **2** (Level 6's lowest; 0x7a's key, and its fight, not needed) |
-| 199 | 6:0x58 | its key | 3 |
-| 203, 204 | 6:0x29, 0x19 | 0x29's key; their N key doors | 2 |
-| 214, 215 | 6:0x2d, 0x2c | 0x2d's key; 0x2c N (0x1c S) | 2 |
-| 236 | 8:0x5e | its key | 3 |
-| 237, 239 | 8:0x4e, 0x2e | the N key doors | **1** |
-| 242 | 8:0x0f | the magic key | 1 |
-| 264-277 | 7:0x58, 0x38, 0x18, 0x1b | key doors: the magic key | 1 |
-| 300-316 | 9:0x14, 0x16, 0x63 | key doors: the magic key | 1 |
+| 10 | 3:0x4b | the W key door (its key left) | **0** |
+| 12 | 3:0x49 | its key | 1 |
+| 17 | 3:0x59 | the E key door | **0** |
+| 33, 35 | 4:0x51, 0x40 | their keys | 2 |
+| 36 | 4:0x30 | the E key door | 1 |
+| 41 | 4:0x31 | the N key door (plain way: 0x30 N) | **0** (0x01's key left by his 0x11 E) |
+| 89, 92, 95 | 2:0x7e, 0x4e, 0x3e | their keys (0x4e by his 4e E, the Moldorm's) | 3 |
+| 128, 129 | 5:0x06, 0x16 | the S key door, 0x16's key | 3 |
+| 132 | 5:0x06 | the W key door | **2** |
+| 140 | 5:0x66 | its key (the way back) | 3 |
+| 145, 147 | 5:0x27, 0x25 | 0x27's key and W key door, 0x25's W key door | 2 |
+| 163 | 1:0x73 | the N key door: the door trick | 2 |
+| 165-168 | 1:0x53, 0x33, 0x23 | their keys; 0x33 N and 0x23 W key doors | 3 |
+| 174, 176 | 1:0x43, 0x45 | 0x43 E key door; 0x45's key and N key door | **2** |
+| 196 | 6:0x79 | the W key door | **1** (0x7a's key, and its fight, still not needed) |
+| 199, 203 | 6:0x58, 0x29 | their keys; 0x29's N key door | 2 |
+| 204 | 6:0x19 | the N key door | 1 |
+| 214, 215 | 6:0x2d, 0x2c | 0x2d's key; 0x2c N | 1 |
+| 236 | 8:0x5e | its key | 2 |
+| 237, 239 | 8:0x4e, 0x2e | the N key doors | **0** |
+| 242 | 8:0x0f | the magic key | 0 |
+| 264-277 | 7:0x58, 0x38, 0x18, 0x1b | key doors: the magic key | 0 |
+| 297 | 9:0x56 | its key left (`treasure: skip`) | 0 |
+| 300-316 | 9:0x14, 0x16, 0x63 | key doors: the magic key | 0 |
 
-**No dungeon runs short before the magic key.** The lowest counts: 1 leaving Level 4 and at Level 8's 0x2e, 3 in
-Levels 5 and 1, 2 in Level 6. Leaving 0x01's key puts Link one key below d3first from Level 4 to Level 8 (d3first
-also takes 2:0x4e's and the Moldorm's, round 40); the margins hold. The rod's two extra key doors in Level 6 (0x29 N,
-0x19 N) are paid by the keys carried in and 0x58's and 0x29's, and 0x7a's key (with its fight) stays unneeded. Level 8
-is left with one key spare; 9:0x56's key is not needed (the magic key).
+**No dungeon runs short before the magic key, with no key to spare.** The lowest count in each level: 0 in Levels 3,
+4, 2 (on entry) and 8, 2 in Levels 5 and 1, 1 in Level 6. **Level 8's spare key is gone**: 0x2e's N door takes the
+last one, and the magic key is two rooms later (0x1e, 0x1f's cellar). Every key the route takes is needed; a key
+wasted on a wrong door anywhere from 3:0x4b to 8:0x2e (the price of 5, decisions 2026-12-13) leaves Link a door short
+before the magic key. The plain way of Level 4's island spends the same key as the clip way.
 
 ## The tricks
 
-- **0x27 → 0x26 → 0x25.** Walked (the grid): entered from 0x28 (E), 0x27's W edge cannot be walked to: the room is
-  cut by a wall at columns 12-13; hence his wrap. 0x26 has no W exit in game.yaml: the step is a wrap out of a solid
-  edge (the draft checker now allows an overworld wrap step out of a side with no exit, into the room beside it).
-  The wraps themselves are unchecked: the walk stopped in 0x27.
-- **0x6b's wrap S → N, the top of the screen to 0x6c, 0x6d through the barrier.** Unchecked: the engine's
-  `zelda::clips` has screen wraps W and E only (no vertical overworld wrap), and the walk could not reach 0x6b from
-  0x6d's N entry. Walked (the grid): 0x6d's W part (where Link comes in from 0x6c) is cut from its E part (d3first's
-  burn spot, X `$B8`-`$CF`, Y `$5D`) by the tree at (A0,60) itself on the open row 4; from the W a fire from (80,5D)
-  facing E would reach the tree (unchecked).
+- **0x27 → 0x26 → 0x25.** Walked Dec 15 by buttons (the E wrap's frame table): see "Walked".
+- **0x6b's wrap S → N, the top of the screen to 0x6c, 0x6d.** VWrap's (branch `vwrap`, Dec 15: the mechanics, the
+  engine and the tests). The owner (Dec 15, through the lead): after the S → N wrap Link is out of bounds above the
+  playfield, in the status bar; **the "barrier" is the HUD's edge, not 0x6d's tree**: getting back onto 0x6d's
+  playfield takes, he believes, a block clip at the HUD's edge, not a walk S (not certain).
 - **0x23's middle stairs to 0x79.** Walked (Dec 11, earlier draft): 0x23 is two parts that do not join; from 0x33's
   left opening into the W part, the rock at (30,90) pushed up from (30,9D) with the bracelet, the stairs at (40,90),
   the shortcut cave's stairs at X `$50`, `$80`, `$B0` lead to 0x49, **0x79**, 0x1d.
@@ -246,9 +254,11 @@ is left with one key spare; 9:0x56's key is not needed (the magic key).
 
 ## Walked
 
-`scripts/experiments/hundred_walks.py`, queue jobs #6232, #6263, #6275, #6281 (Dec 11, the earlier draft) and #6310
-(this route). From d3first's route states or the dungeon probe, with what the route holds there written by RAM;
-monsters emptied every frame while Link walks (the tile objects kept): **no fight, crossing or heart is measured.**
+`scripts/experiments/hundred_walks.py`, queue jobs #6232, #6263, #6275, #6281 (Dec 11, the earlier draft), #6310
+(this route), and the scout's #7583-#7586 and #7596 (Dec 15, `scout_shops`, `scout_wraps`, `scout_coast`,
+`scout_d2`; `~/zelda/research/hundred-scout/README.md`). From d3first's route states or the dungeon probe, with what
+the route holds there written by RAM; monsters emptied every frame while Link walks (the tile objects kept): **no
+fight, crossing or heart is measured.**
 
 | What | Walked |
 |---|---|
@@ -257,14 +267,29 @@ monsters emptied every frame while Link walks (the tile objects kept): **no figh
 | 0x56's tree from (A0,BD) facing N: 10 | yes (#6281) |
 | 5:0x16's E wall, 0x17's old man: 100, 12 bombs | yes (#6263) |
 | 7:0x48's old man: 100, 16 bombs | yes (#6263, entered by the probe) |
-| 0x24's Armos from the W side: the bracelet | yes (#6281); from the E side (his way) no |
+| 0x24's Armos from the W side: the bracelet | yes (#6281) |
 | 0x23's two parts, the rock, the shortcut cave to 0x79 | yes (#6281) |
 | 0x7b's rock wall from (90,5D): the heart (13 → 14) | yes (#6281) |
 | 0x6b's tree from (80,BD) facing N: 100 | yes (#6281) |
 | 0x4d's bottom right tree from (D0,BD) facing N, the shop's food (100) | yes (#6310) |
 | The recorder out of 0x0b, at 0x4d, at 0x52 | yes (#6310) |
-| 0x27's W edge unreachable from E | yes (#6310, the grid) |
-| 0x0c's blue candle, 0x25's arrows, 0x0e's letter, 0x2d's and 0x3d's caves, 0x28's tree, 0x62's tree, the wraps of 0x27, 0x26, 0x6b, the top of 0x6c, 0x6d's barrier, the coast and lake leg (d2first's, walked Nov 14), Level 4's 0x11 E, Level 2's 4f/3f/3e, every dungeon item room (the level documents' traces, fights skipped), the red ring (first-quest.md) | no |
+| 0x0c's shop: the blue candle (60 → 0, `InvCandle` 1); then CLIP E from (E0,65), the wrap exit into 0x0b at (F0,65) | yes (#7583) |
+| 0x0e from 0x1e N: the letter cave, the middle ware (`InvLetter` 1), back S | yes (#7583) |
+| 0x2d's rock wall from (50,5D) facing N (4 → 3 bombs): 30; N into 0x1d | yes (#7583) |
+| 0x28's tree from (D0,BD) facing N: 30 | yes (#7583) |
+| 0x62's tree from the E, (A0,5D) facing W (its N side is not walkable from 0x63): 100; N into 0x52 | yes (#7583) |
+| 0x4e's Armos from below, (A0,8D) facing N: 10 | yes (#7583) |
+| 0x27's E wrap by buttons (rest at X `$E0`, Right to `$EB`, Up one frame, Right to `$00`, Left): wraps on every row it can reach, Y `$55`-`$8D`; the W part's X `$00`, Left into 0x26 at X `$F0`. **Rows `$75`-`$8D` (tile rows 7-10) land on 0x26's open middle; `$55`-`$65` land in a closed pocket of 0x26 (only N free), `$6D` on a cell with N and S only** | yes (#7584, #7596) |
+| 0x26's E wrap onto its solid W edge, Left into 0x25 at X `$F0`: rows `$75`-`$8D` (tile rows 7-10), the only rows from which X `$E0` is reached | yes (#7596) |
+| 0x25's shop: the wood arrows, the right ware (80 → 0, `InvArrow` 1); W into 0x24 | yes (#7596) |
+| 0x24's Armos from the E side, (F0,7D) facing W: the bracelet (`InvBracelet` 1); W into 0x23's E part | yes (#7596) |
+| The coast leg on this route's state (5 containers, the raft, the ladder, 1 key, no boomerang): the raft to 0x55, CLIP E inside 0x55 to X `$00` on row `$85`, W through 0x54, 0x53, 0x52, 0x51's wrap exit (CLIP E from (E0,75)) into 0x50, S, 0x60's wrap exit (CLIP E from (E0,85)) into 0x5f at (F0,85), CLIP W (the ladder clip, 38 frames): the heart container (5 → 6) | yes (#7585, #7596) |
+| 0x5f N, 0x4f, 0x3f, the raft to 0x2f's take-any heart and back | d3first's own steps (its trained play); the scout's walker did not find the dock's spot |
+| The lake leg: 0x3f W, 0x3e's wrap exit (CLIP E from (E0,85)) into 0x3d at (F0,85), its Armos from below, (90,8D) facing N, the cave; S 0x4d, W 0x4c, N 0x3c | yes (#7596; the 30 was not paid, d3first's state had already taken 0x3d's secret, which d3first's own play takes) |
+| Level 2 by his line (the probe into 4e from S): 4e's key on the way, E into 4f, the magic boomerang at (78,8D) (`InvMagicBoomerang` 1, `IsRoomAllDead` set once the Goriyas were emptied), the N wall from (78,6D) (2 → 1 bombs), 3f from S, its bombs at the centre (1 → 5), W into 3e, the Moldorm's key at the centre (3 → 4), N into 2e | yes (#7586) |
+| Level 4's 0x11 E wall, 0x12 (the Vires, then the block for the E shutter), Gleeok's 0x13, 0x03 | the level document's route (level-4.md "Route" steps 15-18, trace; no fight) |
+| The rod (6:0x09's block, cellar 0x75), the book (8:0x7c, cellar 0x6f), the magic key (8:0x1f, cellar 0x0f), the red ring (9:0x07, cellar 0x00) | the level documents' whole-level walks (level-6.md, level-8.md, level-9.md, trace, Nov 13; fights skipped) |
+| 0x6b's wrap S → N, the status bar to 0x6c and 0x6d, the HUD's edge | VWrap's (branch `vwrap`) |
 
 ## Which section's support each step needs
 
@@ -279,7 +304,8 @@ monsters emptied every frame while Link walks (the tile objects kept): **no figh
 | 242 on, Levels 7 and 9 | the magic key; every key door after it | HundredKey |
 | — | no magic shield on this route | HundredShield: nothing |
 | 93 | the magic boomerang | none of the five: the boomerang's own action |
-| 182-183, 225-227 | 0x27's and 0x26's wraps (0x26's W wrap exit is not in game.yaml), 0x6b's vertical wrap and the top-of-screen walk, 0x6d's barrier | none of the five: `zelda::clips` (no vertical overworld wrap) and game.yaml |
+| 182-183 | 0x27's and 0x26's wraps (walked): game.yaml's 0x26 W `wrap: true, span: [7, 10]` and 0x27 W `wrap_in: [7, 10]` | none of the five: game.yaml (the engine's `zelda::clips` has both kinds) |
+| 225-227 | 0x6b's vertical wrap, the status bar, the HUD's edge into 0x6d | VWrap |
 | 150, 254, 286 | the recorder chain of this order (0x0b SS, 0x4d S, 0x52 WW) | none of the five: the whirlwind macros |
 
 ## Fights and time (estimates)
@@ -294,10 +320,35 @@ not take it (it is not on the list).
 317 steps on the clip way (+42), its wraps replacing d3first's two dock warps and one whirlwind, and the added fights
 above: about 5-7 minutes more, **a golden run near 38 minutes, a median near 41**. Unmeasured.
 
+## The route as data (Dec 15)
+
+**`hundred` cannot be a `routes.yaml` route yet.** The Rust loader (`crates/zelda/src/game_map.rs`, `parse_step`,
+`assemble`) refuses it at these points, each a build item in `~/zelda/research/hundred-scout/README.md`:
+
+- **0x23 → 0x79 by the shortcut cave**: `shortcut` is no step entry or exit (`STEP_ENTRIES`, `STEP_EXITS`), and
+  game.yaml's 0x23 and 0x79 have no `cave` exit into the shortcut cave.
+- **0x26 W**: game.yaml's 0x26 has no W exit ("exit W is not an exit of the room"); 0x27's W exit exists but the
+  objective would walk to it (it is cut off); both need the wrap keys above.
+- **0x6b → 0x6c → 0x6d by the status bar**: the steps' exits exist, but no game.yaml key or engine skip says how
+  (VWrap's).
+- **Cave rooms**: game.yaml has no `in_cave` room for 0x0c, 0x0e, 0x25, 0x2d, 0x48, 0x4d, 0x62, 0x6b, 0x7b (nor
+  0x28, 0x56, 0x4e), so the buys, the letter, the rupees and 0x7b's heart have no cave step to put a `waypoint` on.
+- **Waypoints**: none for the letter, the bomb upgrades, the bracelet, the magic boomerang, the rod (`wand`), the
+  book or the magic key (`WAYPOINTS`); the objective leaves a room without them unnoticed.
+- The draft's `takes:`, `wrap:` and `leg:` are not routes.yaml keys (a purchase is `waypoint:` on the cave step, a
+  wrap comes from game.yaml).
+
+Everything else has a routes.yaml form today: the coast and lake stretches are d2first's (`coast-heart`, `lake-3d`),
+the recorder steps and the whirlwinds (`macros: hundred: {whirlwinds: [0x0b, 0x4d, 0x52]}`), the blue candle's cheat
+(`cheats: {hundred: {blue_candle: true}}`), 0x0c's wrap exit, the magic key (engine-wired, `locks`), `treasure:` on
+3:0x4b and 9:0x56.
+
 ## Open for the owner
 
-1. The rupees: 50 short at 0x25 (and 1 for Level 6's Gohma) with no drop; 0x56's and 0x28's trees on the way and
-   0x4e's Armos close it (above). Which does he take?
-2. 0x6b's wrap S → N and the walk along the top into 0x6d: the engine has no vertical wrap; the trick needs building
-   and walking. Does the "barrier" mean 0x6d's tree, or something in 0x6c?
-3. Keys: no dungeon runs short (above); Link leaves Level 8 with one key spare.
+1. The rupees: 50 short at 0x25 (and 1 for Level 6's Gohma) with no drop. Walked now: 0x56's tree 10, 0x28's tree
+   30 (both on the way), 0x4e's Armos 10 (+2 rooms): exactly the 50. The Gohma's rupee: 5:0x57's 5, Level 6's 0x28,
+   0x13's 30 (+4 rooms, a bomb) or a drop. Which does he take? (His reminder's arrows on the Pols Voices of 8:0x4c and
+   8:0x1f cost a rupee a shot from the same purse: with 5:0x57's 5, at most 5 such arrows before Ganon's; with 0x13's
+   30, at most 30.)
+2. The barrier: answered (the HUD's edge; VWrap's).
+3. Keys: answered (3:0x4b's key left). No dungeon runs short; no key spare before the magic key (above).

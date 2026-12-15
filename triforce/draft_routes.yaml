@@ -74,7 +74,7 @@ hundred:
     - {level: 4, room: '0x20', entry: S, exit: E}
     - {level: 4, room: '0x21', entry: W, exit: N}
   - {level: 4, room: '0x11', entry: S, exit: E, note: 'the owner: E to 0x12, not N to 0x01 (its key is left); bomb the E wall'}
-  - {level: 4, room: '0x12', entry: W, exit: E, note: '5 Vires: the E shutter'}
+  - {level: 4, room: '0x12', entry: W, exit: E, note: '5 Vires killed, then the block at (60,90) pushed from (50,8D) Right: the E shutter (level-4.md step 16, trace)'}
   - {level: 4, room: '0x13', entry: W, exit: N, note: 'FIGHT: Gleeok, two heads; the heart container (5)'}
   - {level: 4, room: '0x03', entry: S, exit: triforce}
   - {leg: 'Dungeon 4 to Dungeon 2: the world wrap''s heart, the dock heart, 0x3d''s rupees (d2first''s leg)', level: 0, room: '0x45', entry: cave, exit: S, note: 'the raft S'}
@@ -115,7 +115,7 @@ hundred:
     rejoins: {level: 0, room: '0x4d', entry: N}
     clips:
     - {level: 0, room: '0x3e', entry: E, exit: W, wrap: true, note: 'the wrap exit into 0x3d'}
-    - {level: 0, room: '0x3d', entry: E, exit: S, note: '"rupees in 3d": wake the Armos at tile (18,8), into its cave: 30'}
+    - {level: 0, room: '0x3d', entry: E, exit: S, note: '"rupees in 3d": wake the Armos at tile (18,8) from below, (90,8D) facing N, into its cave: 30 (walked Dec 15 from the wrap exit''s arrival)'}
     plain:
     - {level: 0, room: '0x3e', entry: E, exit: N}
     - {level: 0, room: '0x2e', entry: S, exit: W}
@@ -129,9 +129,9 @@ hundred:
   - {level: 2, room: '0x6e', entry: S, exit: N}
   - {level: 2, room: '0x5e', entry: S, exit: N}
   - {level: 2, room: '0x4e', entry: S, exit: E}
-  - {level: 2, room: '0x4f', entry: W, exit: N, note: 'FIGHT: 3 Blue Goriyas: the magic boomerang at (80,90); bomb the N wall'}
-  - {level: 2, room: '0x3f', entry: S, exit: W, note: '4 Traps, 4 Keese; the 4 bombs at the centre'}
-  - {level: 2, room: '0x3e', entry: E, exit: N, note: 'FIGHT: the Moldorm, for its key (the owner: "kill moldorm")'}
+  - {level: 2, room: '0x4f', entry: W, exit: N, note: 'FIGHT: 3 Blue Goriyas: the magic boomerang, taken at (78,8D); bomb the N wall from (78,6D) (walked Dec 15, monsters emptied)'}
+  - {level: 2, room: '0x3f', entry: S, exit: W, note: '4 Traps, 4 Keese; the 4 bombs at the centre (walked Dec 15: +4)'}
+  - {level: 2, room: '0x3e', entry: E, exit: N, note: 'FIGHT: the Moldorm, for its key (the owner: "kill moldorm"; walked Dec 15, emptied: the key at the centre)'}
   - {level: 2, room: '0x2e', entry: S, exit: N}
   - {level: 2, room: '0x1e', entry: S, exit: N}
   - {level: 2, room: '0x0e', entry: S, exit: W}
@@ -144,10 +144,10 @@ hundred:
   - {level: 0, room: '0x2c', entry: E, exit: cave, note: '"ox2c heart": bomb the rock wall at (90,A0) from (90,A5) facing N (d3first)'}
   - {level: 0, room: '0x2c', in_cave: true, entry: S, exit: S, note: 'the heart container, the right ware (9)'}
   - {level: 0, room: '0x2c', entry: cave, exit: E}
-  - {level: 0, room: '0x2d', entry: W, exit: N, note: '"0x2d rupees": bomb the rock wall at (50,50): 30'}
+  - {level: 0, room: '0x2d', entry: W, exit: N, note: '"0x2d rupees": bomb the rock wall at (50,50) from (50,5D) facing N: 30 (walked Dec 15)'}
   - {level: 0, room: '0x1d', entry: S, exit: E}
   - {level: 0, room: '0x1e', entry: W, exit: N}
-  - {level: 0, room: '0x0e', entry: S, exit: S, takes: [letter], note: '"letter": the open cave at tile (10,8), the middle ware'}
+  - {level: 0, room: '0x0e', entry: S, exit: S, takes: [letter], note: '"letter": the open cave at tile (10,8), the middle ware (walked Dec 15)'}
   - {level: 0, room: '0x1e', entry: N, exit: E}
   - {level: 0, room: '0x1f', entry: W, exit: N, note: 'the wall gap at X $80'}
   - {level: 0, room: '0x0f', entry: S, exit: cave}
@@ -157,7 +157,7 @@ hundred:
   - {level: 0, room: '0x1e', entry: E, exit: W}
   - {level: 0, room: '0x1d', entry: E, exit: N}
   - {level: 0, room: '0x0d', entry: S, exit: W}
-  - {level: 0, room: '0x0c', entry: E, exit: W, wrap: true, takes: [blue-candle], note: '"blue candle": the shop (0x0c''s cave $1E, open; tile (16,2)), the right ware: 60; then the wrap exit W'}
+  - {level: 0, room: '0x0c', entry: E, exit: W, wrap: true, takes: [blue-candle], note: '"blue candle": the shop (0x0c''s cave $1E, open; tile (16,2)), the right ware: 60; then the wrap exit W, CLIP E from (E0,65) (walked Dec 15)'}
   - {level: 0, room: '0x0b', entry: E, exit: cave, note: 'Level 5'}
   - {leg: 'Dungeon 5: the recorder, the first bomb upgrade (0x17)', level: 5, room: '0x76', entry: S, exit: N}
   - {level: 5, room: '0x66', entry: S, exit: W}
@@ -217,11 +217,11 @@ hundred:
   - {level: 1, room: '0x36', entry: W, exit: triforce}
   - {leg: 'Level 1 to Level 6: the arrows, the bracelet, the magic sword', level: 0, room: '0x37', entry: cave, exit: E}
   - {level: 0, room: '0x38', entry: W, exit: N}
-  - {level: 0, room: '0x28', entry: S, exit: W, note: 'proposed to close the rupee budget (not in the owner''s list): burn the tree at (D0,A0): 30 (unchecked)'}
-  - {level: 0, room: '0x27', entry: E, exit: W, wrap: true, note: '"screen wrap ox27 -> ox26": the screen wrap W'}
-  - {level: 0, room: '0x26', entry: E, exit: W, wrap: true, note: '"-> ox25": a screen wrap out of 0x26''s solid W edge (no W exit in game.yaml) (unchecked)'}
-  - {level: 0, room: '0x25', entry: E, exit: W, takes: [wood-arrow], note: '"buy arrows": the open shop (cave $1D at tile (20,2)), the right ware: 80'}
-  - {level: 0, room: '0x24', entry: E, exit: W, note: '"grab bracelet": touch the Armos at (E0,80) (walked from the W side; from the E side unchecked): the power bracelet where it stood'}
+  - {level: 0, room: '0x28', entry: S, exit: W, note: 'proposed to close the rupee budget (not in the owner''s list): burn the tree at (D0,A0) from (D0,BD) facing N: 30 (walked Dec 15)'}
+  - {level: 0, room: '0x27', entry: E, exit: W, wrap: true, note: '"screen wrap ox27 -> ox26": the E wrap on rows Y $75-$8D lands on the W part at X $00, Left into 0x26 (walked Dec 15; rows $55-$6D also wrap but land 0x26 in a closed pocket at X $F0)'}
+  - {level: 0, room: '0x26', entry: E, exit: W, wrap: true, note: '"-> ox25": the E wrap onto 0x26''s solid W edge on rows Y $75-$8D, Left into 0x25 (walked Dec 15; game.yaml needs the W wrap exit, span [7, 10])'}
+  - {level: 0, room: '0x25', entry: E, exit: W, takes: [wood-arrow], note: '"buy arrows": the open shop (cave $1D at tile (20,2)), the right ware: 80 (walked Dec 15)'}
+  - {level: 0, room: '0x24', entry: E, exit: W, note: '"grab bracelet": touch the Armos at (E0,80) from the E, (F0,7D) facing W, the power bracelet where it stood (walked Dec 15)'}
   - {level: 0, room: '0x23', entry: E, exit: S, note: '0x23''s E part (it does not join the W part; walked): S by its opening at X $D0'}
   - {level: 0, room: '0x33', entry: N, exit: W}
   - {level: 0, room: '0x32', entry: E, exit: W}
@@ -294,7 +294,7 @@ hundred:
   - {level: 0, room: '0x74', entry: recorder, exit: W}
   - {level: 0, room: '0x73', entry: E, exit: N}
   - {level: 0, room: '0x63', entry: S, exit: W}
-  - {level: 0, room: '0x62', entry: E, exit: N, note: '"ox62 rupees": burn the tree at (80,60): 100'}
+  - {level: 0, room: '0x62', entry: E, exit: N, note: '"ox62 rupees": burn the tree at (80,60) from the E, (A0,5D) facing W: 100 (walked Dec 15)'}
   - {level: 0, room: '0x52', entry: S, exit: N}
   - {level: 0, room: '0x42', entry: S, exit: cave, note: 'the recorder drains the pond (d3first): Level 7'}
   - {leg: 'Dungeon 7: the red candle, the second bomb upgrade (0x48); the magic key opens every door', level: 7, room: '0x79', entry: S, exit: N}

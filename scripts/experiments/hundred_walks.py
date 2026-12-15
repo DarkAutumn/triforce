@@ -495,10 +495,289 @@ def owner_wraps():
             print('\n'.join(f'    {row}' for row in grid(w)))
 
 
+# ---- the scout (HundredScout, Dec 15): the draft's "no" rows, one express job each ---------------------------------
+ARROW, MAGIC_BOOMERANG, FRACTION = 0x659, 0x675, 0x3A8
+
+
+def armos(w, x: int, y: int) -> bool:
+    """Wakes the Armos at (x, y) by walking into it from each side in turn (monsters live while it wakes, then
+    emptied) and walks into the stairs it leaves; True once in the cave."""
+    snap = w.game.snapshot()
+    for (sx, sy), push in (((x, y + 0x0D), 'UP'), ((x - 0x10, y - 3), 'RIGHT'), ((x + 0x10, y - 3), 'LEFT'),
+                           ((x, y - 0x13), 'DOWN')):
+        w.game.restore(snap)
+        if not go(w, sx, sy):
+            continue
+        w.staging = False
+        w.press(push, 12)
+        w.press('NONE', 70)
+        w.staging = True
+        w.press('NONE', 60)
+        print(f'    armos from ({sx:#04x},{sy:#04x}) {push}: flags {w.ow_flags(w.room):#04x}')
+        if into_cave(w, x, y):
+            return True
+    w.game.restore(snap)
+    return False
+
+
+def hand_wrap_e(w, rows, then_left: bool = True):
+    """The E screen wrap by buttons (mechanics.md "Screen wrap (overworld)", the right edge's frame table): from rest
+    at X $E0 (reached by walking; the fraction written $00, the table's start), Right to X $EB, Up one frame, Right
+    to X $00, then Left one frame (the edge test on the bound: the room to the W).  Tries each row Y in `rows`
+    reachable from where Link stands; returns the row that left the room, Link then playing in the new room."""
+    snap, start = w.game.snapshot(), w.room
+    for y in rows:
+        w.game.restore(snap)
+        if not go(w, 0xE0, y):
+            print(f'    row {y:#04x}: X $E0 not reachable')
+            continue
+        w.game.write(FRACTION, 0)
+        w.press('NONE', 2)
+        w.until(lambda w: w.x == 0xEB, 'RIGHT', 12)
+        w.press('UP', 1)
+        w.until(lambda w: w.x == 0x00 or w.room != start or w.mode != 5, 'RIGHT', 30)
+        landed = (w.room, w.x, w.y, w.mode)
+        if then_left and w.room == start and w.mode == 5:
+            w.press('LEFT', 1)
+            w.until(lambda w: w.mode != 5, 'LEFT', 8)
+            w.until(lambda w: w.mode == 5, 'NONE', 300)
+            w.press('NONE', 2)
+        print(f'    row {y:#04x}: wrapped to room {landed[0]:#04x} at ({landed[1]:#04x},{landed[2]:#04x}) mode '
+              f'{landed[3]:#x}; then {w.where()}')
+        if w.room != start and w.mode == 5:
+            return y
+    w.game.restore(snap)
+    return None
+
+
+def engine_clip(w, side: str, rows, x: int):
+    """The engine's own clip macro (`zelda::clips`, CLIP <side>) from (x, y) for the first row y in `rows` where the
+    game offers it; returns the row or None."""
+    w.game.set_clips(True)
+    snap = w.game.snapshot()
+    for y in rows:
+        w.game.restore(snap)
+        if not go(w, x, y):
+            continue
+        if w.game.is_allowed(f'CLIP {side}'):
+            change = w.game.act(f'CLIP {side}')
+            w.press('NONE', 2)
+            print(f'    CLIP {side} from ({x:#04x},{y:#04x}): {change.frames} frames, now {w.where()}')
+            return y
+    w.game.restore(snap)
+    print(f'    CLIP {side} offered on none of the rows from X {x:#04x}')
+    return None
+
+
+def raft(w, button: str, target: int) -> bool:
+    """Onto the room's dock (object $61) and the raft to `target`: tries standing on and beside the dock."""
+    docks = [(x, y) for _, t, x, y, *_ in w.objects() if t == 0x61]
+    print(f'    docks {docks}')
+    snap = w.game.snapshot()
+    for dx, dy in docks:
+        for sx, sy in ((dx, dy - 3), (dx, dy + 5), (dx, dy - 0x0B), (dx, dy + 0x0D)):
+            w.game.restore(snap)
+            if not go(w, sx, sy):
+                continue
+            w.until(lambda w: w.room == target and w.mode == 5 and w.r(0xAC) == 0 and 0x60 < w.y < 0xC0, button,
+                    900)
+            if w.room == target:
+                print(f'    raft from ({sx:#04x},{sy:#04x}): {w.where()}')
+                return True
+    w.game.restore(snap)
+    return False
+
+
+def scout_shops():
+    """The draft's overworld caves on d3first's route states, the hundred route's holdings written: 0x0c's blue
+    candle and its wrap exit W, 0x0e's letter, 0x2d's rock wall (30), 0x28's tree (30), 0x62's tree (100), 0x4e's
+    Armos (10, a rupee-budget option)."""
+    print('## 0x0c from E: the shop (the blue candle, 60), then CLIP E (the wrap exit into 0x0b)')
+    w = staged('d3first_0_0ce_0.state', {RUPEES: 60, CANDLE: 0})
+    report(w, 'start')
+    cave_visit(w, (0x80, 0x50), 0x98, '0x0c shop, right ware (blue candle)')
+    engine_clip(w, 'E', range(0x65, 0xAE, 8), 0xE0)
+    report(w, 'after the wrap exit')
+
+    print('## 0x1e -> N 0x0e: the letter (cave $18 at (50,80))')
+    w = staged('d3first_0_1ee_0.state', {LETTER: 0})
+    report(w, 'start')
+    if leave(w, 'N', 0x0E):
+        cave_visit(w, (0x50, 0x80), 0x78, f'0x0e letter cave, middle')
+        report(w, f'letter {w.r(LETTER)}')
+        leave(w, 'S', 0x1E)
+
+    print('## 0x2d from W: the rock wall at (50,50), 30')
+    w = staged('d3first_0_2dw_0.state', {BOMBS: 4, RUPEES: 30})
+    report(w, 'start')
+    print('  0x2d wall opened:', bomb_wall(w, 0x50, 0x50))
+    cave_visit(w, (0x50, 0x50), 0x78, '0x2d cave (30)')
+    leave(w, 'N', 0x1D)
+
+    print('## 0x28 from S: the tree at (D0,A0), 30; then W into 0x27')
+    w = staged('d3first_0_28s_0.state', {CANDLE: 1, RUPEES: 0})
+    report(w, 'start')
+    print('  0x28 tree burned:', burn_tree(w, 0xD0, 0xA0))
+    cave_visit(w, (0xD0, 0xA0), 0x78, '0x28 cave (30)')
+    leave(w, 'W', 0x27)
+
+    print('## 0x63 -> W 0x62: the tree at (80,60), 100')
+    w = staged('d3first_0_63s_0.state', {CANDLE: 1, RUPEES: 2})
+    report(w, 'start')
+    if leave(w, 'W', 0x62):
+        print('  0x62 tree burned:', burn_tree(w, 0x80, 0x60))
+        cave_visit(w, (0x80, 0x60), 0x78, '0x62 cave (100)')
+        leave(w, 'N', 0x52)
+
+    print('## 0x4d -> E 0x4e: the Armos at (A0,80), 10 (budget option)')
+    w = staged('d3first_0_4dn_0.state', {RUPEES: 0})
+    report(w, 'start')
+    if leave(w, 'E', 0x4E):
+        if armos(w, 0xA0, 0x80):
+            take_ware(w, 0x78)
+            report(w, '0x4e cave (10)')
+            out_of_cave(w)
+        leave(w, 'W', 0x4D)
+
+
+def survey(w, rows):
+    """hand_wrap_e on each row alone from the same frame: where Link lands and whether he can take a step there
+    (a free 2x2 cell under him by the tile grid); the frame is restored after."""
+    snap = w.game.snapshot()
+    for y in rows:
+        w.game.restore(snap)
+        if hand_wrap_e(w, [y]) is not None:
+            c, r = cell(w)
+            moves = [d for d, (dc, dr) in STEP.items() if free(grid(w), c + dc, r + dr, True)]
+            print(f'      -> lands {w.where()}, free steps {moves}')
+    w.game.restore(snap)
+
+
+def scout_wraps():
+    """0x28 -> 0x27 -> 0x26 -> 0x25 ("screen wrap ox27 -> ox26 -> ox25, buy arrows") by the E wrap's buttons, the
+    arrows (80), then 0x24's Armos from the E side (his way): the bracelet."""
+    w = staged('d3first_0_28s_0.state', {RUPEES: 80, CANDLE: 1, ARROW: 0, BRACELET: 0})
+    report(w, 'start')
+    if not leave(w, 'W', 0x27):
+        return
+    print('\n'.join(f'    {row}' for row in grid(w)))
+    print("  0x27: the E wrap, then Left at X $00, every row (where Link stands in 0x26, and whether he can move)")
+    survey(w, range(0x45, 0xD6, 8))
+    if hand_wrap_e(w, range(0x7D, 0x96, 8)) is None or w.room != 0x26:
+        report(w, '0x27 wrap failed')
+        return
+    print('\n'.join(f'    {row}' for row in grid(w)))
+    print('  0x26: the E wrap onto its solid W edge, then Left, every row')
+    survey(w, range(0x45, 0xD6, 8))
+    if hand_wrap_e(w, range(0x7D, 0x96, 8)) is None or w.room != 0x25:
+        report(w, '0x26 wrap failed')
+        return
+    report(w, 'in 0x25')
+    cave_visit(w, (0xA0, 0x50), 0x98, '0x25 shop, right ware (wood arrows)')
+    print(f'  arrows {w.r(ARROW)}')
+    if not leave(w, 'W', 0x24):
+        return
+    report(w, 'in 0x24 from E')
+    if not go(w, 0xF0, 0x7D):
+        return
+    w.staging = False
+    w.press('LEFT', 12)
+    w.press('NONE', 70)
+    w.staging = True
+    w.press('NONE', 1)
+    place(w, 0xE0, 0x7D)
+    w.press('NONE', 160)
+    report(w, '0x24, the Armos at (E0,80) touched from the E and its spot walked on')
+    leave(w, 'W', 0x23)
+
+
+def scout_coast():
+    """Out of Level 4 (0x45) with the route's holdings there (5 containers, the raft, the ladder, 1 key, the wood
+    sword, no rupees): the raft, 0x55's wrap, 0x51's and 0x60's wrap exits, 0x5f's ladder clip to the heart, the raft
+    N from 0x3f to 0x2f's take-any heart and back, 0x3e's wrap exit, 0x3d's Armos (30), 0x4d, 0x4c, 0x3c."""
+    w = staged('d3first_0_45c_0.state', {HEARTS: 0x44, HEART_PARTIAL: 0xFF, KEYS: 1, RUPEES: 0, BOMBS: 3,
+                                         MAX_BOMBS: 8, SWORD: 1, 0x674: 0, MAGIC_BOOMERANG: 0, CANDLE: 0})
+    report(w, 'start')
+    w.until(lambda w: w.room == 0x55 and w.mode == 5 and w.r(0xAC + 0x0B) == 0 and w.r(0xAC) == 0
+            and w.y > 0x60, 'DOWN', 900)
+    report(w, 'off the raft')
+    if engine_clip(w, 'E', (0x85, 0x8D), 0xE0) is None or not leave(w, 'W', 0x54):
+        return
+    if not (leave(w, 'W', 0x53) and leave(w, 'W', 0x52) and leave(w, 'W', 0x51)):
+        return
+    if engine_clip(w, 'E', range(0x75, 0x9E, 8), 0xE0) is None or w.room != 0x50:
+        return
+    if not leave(w, 'S', 0x60):
+        return
+    if engine_clip(w, 'E', (0x85, 0x8D), 0xE0) is None or w.room != 0x5F:
+        return
+    print(f'    0x5f: CLIP offered {[d for d in "NSWE" if w.game.is_allowed(f"CLIP {d}")]}')
+    for d in 'WNS':
+        if w.game.is_allowed(f'CLIP {d}'):
+            change = w.game.act(f'CLIP {d}')
+            print(f'    CLIP {d}: {change.frames} frames')
+            break
+    w.press('NONE', 160)
+    report(w, '0x5f after the ladder clip (0x5f N onward is d3first\'s own: from its 0x3f state)')
+    w = staged('d3first_0_3fs_0.state', {HEARTS: 0x55, HEART_PARTIAL: 0xFF, KEYS: 1, RUPEES: 0, BOMBS: 3,
+                                         MAX_BOMBS: 8, SWORD: 1, 0x674: 0, MAGIC_BOOMERANG: 0, CANDLE: 0})
+    report(w, '0x3f from S')
+    if raft(w, 'UP', 0x2F):
+        cave_visit(w, (0x60, 0x80), 0x98, '0x2f take-any, right ware (heart container)')
+        raft(w, 'DOWN', 0x3F)
+    if w.room != 0x3F or not leave(w, 'W', 0x3E):
+        return
+    if engine_clip(w, 'E', range(0x85, 0xBE, 8), 0xE0) is None or w.room != 0x3D:
+        return
+    if armos(w, 0x90, 0x80):
+        take_ware(w, 0x78)
+        report(w, '0x3d cave (30)')
+        out_of_cave(w)
+    if leave(w, 'S', 0x4D) and leave(w, 'W', 0x4C) and leave(w, 'N', 0x3C):
+        report(w, 'at Level 2')
+
+
+def scout_d2():
+    """Level 2 by his line: 0x4e E, 0x4f (the magic boomerang; the N wall bombed), 0x3f (the bombs), 0x3e (the
+    Moldorm's key), 0x2e; monsters emptied, so a reward that needs kills shows whether emptying counts."""
+    inv = dict(D5_INVENTORY, sword=1, regular_boomerang=0, bow=0, triforce=0x0C, hearts_and_containers=0x66, keys=2,
+               bombs=2)
+    w, side, _ = stage_dungeon(2, 0x4E, 'S', inventory=inv)
+    w = Kept(game=w.game)
+    report(w, f'2:0x4e from {side}')
+    w.path(('y', 0x8D), limit=300)
+    w.until(lambda w: w.room == 0x4F and w.mode == 5, 'RIGHT', 400)
+    w.press('NONE', 60)
+    report(w, '2:0x4f, Goriyas emptied')
+    w.path(('x', 0x30), ('x', 0x78), limit=300)
+    w.press('NONE', 200)
+    report(w, f'2:0x4f at (78,8D): magic boomerang {w.r(MAGIC_BOOMERANG)}, all dead {w.r(0x34D)}')
+    w.path(('y', 0x6D), limit=300)
+    use_b(w, 'bombs', 'N', 100)
+    w.until(lambda w: w.room == 0x3F and w.mode == 5, 'UP', 400)
+    w.press('NONE', 30)
+    report(w, '2:0x3f from S (the wall)')
+    w.path(('y', 0x8D), ('x', 0x78), limit=300)
+    w.press('NONE', 60)
+    report(w, '2:0x3f at the centre')
+    w.path(('x', 0x20), limit=300)
+    w.until(lambda w: w.room == 0x3E and w.mode == 5, 'LEFT', 400)
+    w.press('NONE', 120)
+    report(w, f'2:0x3e from E, Moldorm emptied: objects {w.objects()}')
+    for x, y in ((0x78, 0x8D), (0x80, 0x8D), (0x78, 0x95)):
+        w.path(('y', y), ('x', x), limit=300)
+    w.press('NONE', 60)
+    report(w, '2:0x3e after the centre')
+    w.path(('x', 0x78), ('y', 0x5D), limit=300)
+    w.until(lambda w: w.room == 0x2E and w.mode == 5, 'UP', 400)
+    report(w, '2:0x2e')
+
+
 def main():
     require_job()
     walks = {'recorder': recorder, 'candle': candle, 'sword': sword, 'bracelet': bracelet, 'bombmen': bombmen,
-             'owner_recorder': owner_recorder, 'owner_meat': owner_meat, 'owner_wraps': owner_wraps}
+             'owner_recorder': owner_recorder, 'owner_meat': owner_meat, 'owner_wraps': owner_wraps,
+             'scout_shops': scout_shops, 'scout_wraps': scout_wraps, 'scout_coast': scout_coast, 'scout_d2': scout_d2}
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('walk', nargs='*', default=list(walks), choices=list(walks))
     args = parser.parse_args()
