@@ -2,13 +2,19 @@
 decoded into WAITs and MOVE reversals; an evaluation's record becomes the start room's row; a NEW teacher slower,
 dithering, hit more, dying more or leaving its drops is flagged against the base, and one drawn from the same
 distribution passes; a room entry with too few visits is not judged; the plan keeps the rooms asked for and the
-states both codes have; the overlay fixes the hearts and the state order."""
+states both codes have; the overlay fixes the hearts and the state order; on recorded visits
+(``tests/fixtures/teacher_check/make_fixtures.py``), a stall waiting on a burning tree, a bomb wall or the draining
+pond is not counted, and every other stall is."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 
+from triforce import _native
 from triforce.lab import teacher_check as tc
+
+FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'teacher_check'
 
 
 def _joint(kind: int, direction: int, duration: int = 3) -> str:
@@ -153,3 +159,91 @@ def test_spoiled_bombs_and_fuse_swings_are_flagged():
     assert {'spoiled', 'swing'} <= set(entry['flags'])
     same, = tc.judge(_side(base), _side(base))['entries']
     assert same['flags'] == []
+
+
+def _visit(name: str) -> tuple[list, list]:
+    """A fixture's decisions: (input frames, joint codes)."""
+    found = _native.Replay((FIXTURES / f'{name}.tfreplay').read_bytes()).decisions()
+    return ([int(f) for f in found['frame']],
+            [min(255, k * 32 + d * 4 + u) for k, d, u in found['action'].tolist()])
+
+
+def _scanned(name: str, level: int, room: int) -> tuple[dict, dict]:
+    """A fixture's row as the record counts it, and after its stalls waiting on a secret are taken out."""
+    _, codes = _visit(name)
+    decisions, waits, reversals = tc.decode(bytes(codes).hex())
+    raw = {'decisions': decisions, 'waits': waits, 'reversals': reversals, 'exempt': None}
+    row = dict(raw)
+    assert tc.exempt_stalls(row, tc.secret_waits(str(FIXTURES / f'{name}.tfreplay'), level, room))
+    return raw, row
+
+
+def test_waiting_on_a_burning_tree_is_not_counted():
+    """ox6d N (gen5-overworld/r1): Link steps N and S while his fire burns Level 8's tree (the owner, Dec 15)."""
+    raw, row = _scanned('ox6dN-burn', 0, 0x6d)
+    assert (raw['waits'], raw['reversals']) == (0, 16)
+    assert (row['waits'], row['reversals']) == (0, 0)
+    assert [s['kind'] for s in row['exempt']['secrets']] == ['burn']
+
+
+def test_waiting_on_a_bomb_wall_is_not_counted_overworld_and_dungeon():
+    """ox05 E's rock wall (its 5 WAITs on entering, long before the bomb, still count) and 5x65 E's W wall."""
+    raw, row = _scanned('ox05E-rock-wall', 0, 0x05)
+    assert (raw['waits'], raw['reversals']) == (5, 6)
+    assert (row['waits'], row['reversals']) == (5, 0)
+    assert [s['kind'] for s in row['exempt']['secrets']] == ['bomb-wall']
+    raw, row = _scanned('5x65E-bomb-wall', 5, 0x65)
+    assert (raw['waits'], raw['reversals']) == (7, 4)
+    assert (row['waits'], row['reversals']) == (0, 0)
+    secret, = row['exempt']['secrets']
+    assert secret['kind'] == 'bomb-wall' and secret['frame'] - secret['from'] == 80   # laid, blast over, 8 to open
+
+
+def test_waiting_on_the_pond_is_not_counted_but_the_stairs_overshoot_is():
+    """ox42 S: 6 reversals while the recorder drains the pond; 2 more at the stairs 20 and 28 frames after they
+    appear (the longest wait outside the drain in the owner's ox42 clips) still count."""
+    raw, row = _scanned('ox42S-pond', 0, 0x42)
+    assert (raw['waits'], raw['reversals']) == (0, 8)
+    assert (row['waits'], row['reversals']) == (0, 2)
+    assert [s['kind'] for s in row['exempt']['secrets']] == ['pond']
+
+
+def test_a_stall_with_no_bomb_fire_or_drain_is_counted():
+    """The owner's negative: 0x38 W's 19 WAITs, in a room where Link bombs, burns and plays nothing."""
+    raw, row = _scanned('0x38W-waits', 0, 0x38)
+    assert raw['waits'] == 19
+    assert row == {**raw, 'exempt': {'decisions': 33, 'waits': 0, 'reversals': 0, 'secrets': []}}
+
+
+def test_the_burn_is_exempt_and_the_overshoot_after_it_counts():
+    """The owner's ox6d N clip (23 reversals, 459 frames): Link waits while the tree burns (not counted), then misses
+    Level 8's entrance walking too high, overshoots it and stalls a bit before entering (counted, though short)."""
+    raw, row = _scanned('ox6dN-burn-overshoot', 0, 0x6d)
+    assert raw['reversals'] == 23
+    assert row['reversals'] == 8
+    burn, = row['exempt']['secrets']
+    frames, codes = _visit('ox6dN-burn-overshoot')
+    after = burn['frame'] + tc.SECRET_AFTER
+    counted = [f for f, mark in zip(frames, tc.stalls(codes)) if mark == 'reversal' and f > after]
+    assert len(counted) == 8 and min(counted) - burn['frame'] > 4 * tc.SECRET_AFTER    # 36 frames after the burn
+
+
+def test_judge_again_scans_kept_replays_once(tmp_path):
+    """``--judge`` on a folder whose records predate the exemption: the kept replays are scanned, the records
+    rewritten, and a second judge takes nothing out twice."""
+    _, codes = _visit('ox6dN-burn')
+    rows = []
+    for i in range(30):
+        record = _record(2000 + i, 380, actions=bytes(codes).hex(), room=(0, 0x6d), entry='n')
+        row = tc.visit_row(record, 'ow', 'full')
+        row.pop('exempt')                       # a record from before Dec 15
+        row['replay'] = 'replays/ox6dN-burn.tfreplay'
+        rows.append(row)
+    for side in ('new', 'base'):
+        (tmp_path / side / 'replays').mkdir(parents=True)
+        (tmp_path / side / rows[0]['replay']).write_bytes((FIXTURES / 'ox6dN-burn.tfreplay').read_bytes())
+        (tmp_path / f'{side}.record.json').write_text(json.dumps(_side(rows)), encoding='utf-8')
+    for _ in range(2):
+        assert tc.main(['--judge', str(tmp_path)]) == 0
+        new = json.loads((tmp_path / 'new.record.json').read_text())
+        assert {(r['reversals'], r['exempt']['reversals']) for r in new['rows']} == {(0, 16)}

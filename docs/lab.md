@@ -574,6 +574,24 @@ placement and its blast; both a share of the bombs judged); and the drops of the
 fairies) taken against dropped.  The bombs are read from the RAM wherever a start state's visits laid any (the
 engine's `bomb_placed` can miss one), about 2 s a bombing replay.
 
+**Stalls waiting on a secret are not counted** (the owner, Dec 15, on gen5-overworld/r1's ox05 E, ox42 S and ox6d N
+clips: "link is waiting on the bomb to go off ... for the water to drain from the pond ... for the tree to burn";
+`secret_waits`).  From every visit with a WAIT or a reversal the replay's RAM finds the secrets Link set going and
+when each opened, in mode 5: a tree burned or a rock wall bombed in the overworld (the room's `WorldFlags` bit $80 set,
+asm:Secret_RevealAndFlagTileObj, with a tree $64 or rock wall $63 in slot $0B the frame before), from the frame its
+fire or bomb took slot $10 or $11; the recorder's pond (the same bit set as `SecretColorCycle` reaches $C, the drained
+pond's stairs, asm:FluteSecret_RevealPondStairs), from `SecretColorCycle` 0 -> 1 (asm:FluteSecret_Init); a dungeon
+bomb wall (`TriggeredDoorCmd` set on the frame a bomb's blast ends, asm:Bomb_TryOpenWall, open when
+`TriggeredDoorDir`'s bit enters `CurOpenedDoors` 8 frames later), from the bomb laid.  A WAIT or reversal decided
+from a secret's start to 8 frames after it opened (`SECRET_AFTER`) is taken out of the row's counts (the row's
+`exempt` keeps what was taken and the secrets); every other stall of the visit counts.  8 frames, from the 2000 kept
+ox05/ox42/ox6d visits of both teachers: of the stall decisions in a visit after its secret opened, 179 of 200 start
+within 8 frames of a burn and 83 of 119 of a rock wall (the step running and the next: Link's reaction), then 1-3 a
+frame, thinning; after the pond's stairs none start before 19 frames.  ox6d N's stall overshooting Level 8's stairs
+(the owner's clip, seed 2106) reverses first 36 frames after the burn and ox42 S's at its stairs 20 frames after
+them: both count.  The play scans its replays before pruning them; `--judge DIR` scans a folder's kept replays for
+records from before Dec 15 (a stored `--base-records` without replays keeps every stall).
+
 **The flags.**  A metric is flagged when the new teacher is worse by at least 2.5 standard errors of the difference
 **and** by a floor that matters:
 

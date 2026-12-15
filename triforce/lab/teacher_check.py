@@ -25,8 +25,9 @@ only NEW, on the record's states, seed, episodes and hearts.  Every check files 
 
 **A record** holds one row a visit (the start room's first visit of each episode): frames, hits, hearts lost, the
 decisions decoded (MOVE reversals: two decisions in a row moving opposite ways, W-E, N-S or diagonal, any length;
-WAITs), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and left, and from the replay
-(the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
+WAITs; those waiting on a secret Link set going, a tree burning, a bomb wall or the recorder's pond, not counted:
+``secret_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and left, and from
+the replay (the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
 asm:Damage_HandleWeaponHit@CheckDarknut, ``zelda-asm/c/bank1/weapon-damage-death.c``) the bombs that hurt nothing and
 those a Darknut parried.
 
@@ -249,22 +250,24 @@ def batch_command(root: Path, side_dir: Path, name: str, checkpoint: str, tasks:
 
 # ------------------------------------------------------------------------------------------------ the record
 
-def decode(actions_hex: str) -> tuple[int, int, int]:
-    """(decisions, WAITs, MOVE reversals) of a visit's ``decisions.actions`` (one joint action a byte)."""
-    codes = bytes.fromhex(actions_hex or '')
-    waits = reversals = 0
-    last_move = None
+def stalls(codes: Iterable[int]) -> list:
+    """Each decision of a visit (joint action codes, 255 past the byte) as 'wait', 'reversal' (a MOVE opposite to the
+    previous decision's MOVE) or None."""
+    out, last_move = [], None
     for code in codes:
         kind, direction = code // 32, (code // 4) % 8
         if code == 255:
             kind = direction = -1
-        waits += kind == WAIT
-        if kind == MOVE:
-            reversals += last_move is not None and OPPOSITE.get(last_move) == direction
-            last_move = direction
-        else:
-            last_move = None
-    return len(codes), waits, reversals
+        reversal = kind == MOVE and last_move is not None and OPPOSITE.get(last_move) == direction
+        out.append('wait' if kind == WAIT else 'reversal' if reversal else None)
+        last_move = direction if kind == MOVE else None
+    return out
+
+
+def decode(actions_hex: str) -> tuple[int, int, int]:
+    """(decisions, WAITs, MOVE reversals) of a visit's ``decisions.actions`` (one joint action a byte)."""
+    found = stalls(bytes.fromhex(actions_hex or ''))
+    return len(found), found.count('wait'), found.count('reversal')
 
 
 def _drop_counts(record: dict, visit: dict) -> tuple[dict, dict]:
@@ -298,7 +301,7 @@ def visit_row(record: dict, family: str, hearts: str) -> Optional[dict]:
             'reversals': reversals, 'bombs': int(visit.get('bomb_placed', 0)),
             'tenth': int(visit.get('bomb_tenth_tries', 0)), 'cheated': int(visit.get('cheated_bombs', 0)),
             'dropped': dropped, 'taken': taken, 'nothing': None, 'parried': None, 'judged': None, 'spoiled': None,
-            'swing': None, 'replay': None}
+            'swing': None, 'exempt': None, 'replay': None}
 
 
 def rows_of(path: Path, family: str, hearts: str) -> tuple[list, dict]:
@@ -379,6 +382,99 @@ def scan_bombs(path: str, level: int, room: int) -> dict:
         prev = ram
     return {'bombs': len(bombs), 'nothing': sum(not b['hurt'] for b in bombs),
             'parried': sum(b['parried'] for b in bombs)}
+
+
+# Waiting on a secret (the owner, Dec 15: "If we are stalling but during that stall (or a few frames after) a tree
+# disappears, a wall is broken open with a bomb (both in the overworld or dungeon), or specifically the ox42 pond
+# drains, then don't count that stall").  The RAM (zelda-asm mechanics.md "Bomb walls" and "Push blocks and room
+# secrets", flute-secret-pond.c):
+WORLD_FLAGS, SECRET_FOUND = 0x67F, 0x80     # asm:WorldFlags (the overworld's byte a room), its "secret found" bit
+TILE_OBJ = 0x0B                             # the overworld tile object's slot ...
+ROCK_WALL, TREE = 0x63, 0x64                # ... a rock wall (asm:RockWall_Update) or tree (asm:Tree_Update)
+BLAST, FIRE_STANDING = 0x13, 0x22           # asm:BombState_Blast, asm:FireState_Standing (slots BOMB_SLOTS)
+COLOR_CYCLE, POND_DONE = 0x51A, 0x0C        # asm:SecretColorCycle: 1 the recorder played, $C the pond's stairs
+DOOR_DIR, OPENED_DOORS = 0x55, 0xEE         # asm:TriggeredDoorDir, asm:CurOpenedDoors
+CAVE_MODES = (0x09, 0x0B)                   # a cellar, a cave: another visit (``in_cave``)
+SECRET_AFTER = 8                            # frames after the opening a stall still waits on it (docs/lab.md)
+
+
+def secret_waits(path: str, level: int, room: int) -> dict:
+    """The stalls of an evaluation replay's first visit of ``level``/``room`` that wait on a secret Link set going:
+    {'decisions' (the visit's, to check against the record's), 'waits' and 'reversals' (exempt), 'secrets' (each
+    {'kind', 'from', 'frame'}, frames from the visit's first)}.  A secret runs **from** the frame its bomb or fire
+    entered its slot (ObjState nonzero) or the recorder started the pond (SecretColorCycle 0 -> 1, asm:FluteSecret_Init)
+    **to** the frame it opened, in mode 5:
+
+    - ``burn``, ``bomb-wall`` (overworld): the room's WorldFlags bit $80 set (asm:Secret_RevealAndFlagTileObj: the
+      secret tile changes, the tile object goes) with a tree or rock wall in slot $0B the frame before and the fire
+      standing or bomb blasting in slot $10 or $11;
+    - ``pond``: the same bit set as SecretColorCycle reaches $C (asm:FluteSecret_RevealPondStairs: the drained pond's
+      stairs);
+    - ``bomb-wall`` (dungeon): TriggeredDoorCmd set on the frame a bomb's blast ends (state $13 -> $14,
+      asm:Bomb_TryOpenWall), the wall opening when TriggeredDoorDir's bit enters CurOpenedDoors (8 frames later).
+
+    A WAIT or reversal decision made from a secret's start to ``SECRET_AFTER`` frames after it opened is exempt."""
+    from .. import _native  # pylint: disable=import-outside-toplevel
+    data = Path(path).read_bytes()
+    found = _native.Replay(data).decisions()
+    decisions = [(int(frame), min(255, kind * 32 + direction * 4 + duration))
+                 for frame, (kind, direction, duration) in zip(found['frame'], found['action'].tolist())]
+    player = _native.ReplayPlayer(data)
+    first = last = prev = flute = opening = None
+    since = dict.fromkeys(BOMB_SLOTS)
+    secrets = []
+    while player.step(1, False):
+        frame = player.frame - 1
+        ram = player.ram()[:0x800].tobytes()
+        if ram[LEVEL] != level or ram[ROOM] != room or ram[MODE] in CAVE_MODES:
+            if first is not None:
+                break
+            continue
+        first = frame if first is None else first
+        last = frame
+        for slot in BOMB_SLOTS:
+            since[slot] = None if not ram[OSTATE + slot] else frame if since[slot] is None else since[slot]
+        if ram[COLOR_CYCLE] == 1 and (prev is None or not prev[COLOR_CYCLE]):
+            flute = frame
+        if prev is not None and ram[MODE] == 5:
+            secret = None
+            if level == 0 and ram[WORLD_FLAGS + room] & SECRET_FOUND and not prev[WORLD_FLAGS + room] & SECRET_FOUND:
+                tile_obj = prev[OTYPE + TILE_OBJ]
+                if prev[COLOR_CYCLE] < POND_DONE <= ram[COLOR_CYCLE] and flute is not None:
+                    secret = ('pond', flute)
+                elif tile_obj in (ROCK_WALL, TREE):
+                    state = BLAST if tile_obj == ROCK_WALL else FIRE_STANDING
+                    slot = next((s for s in BOMB_SLOTS if state in (prev[OSTATE + s], ram[OSTATE + s])), None)
+                    if slot is not None and since[slot] is not None:
+                        secret = ('bomb-wall' if tile_obj == ROCK_WALL else 'burn', since[slot])
+            elif level != 0:
+                if ram[DOORCMD] and not prev[DOORCMD]:
+                    slot = next((s for s in BOMB_SLOTS if prev[OSTATE + s] == BLAST and ram[OSTATE + s] != BLAST),
+                                None)
+                    if slot is not None:
+                        opening = (since[slot], ram[DOOR_DIR])
+                if opening and ram[OPENED_DOORS] & opening[1] and not prev[OPENED_DOORS] & opening[1]:
+                    secret, opening = ('bomb-wall', opening[0]), None
+            if secret is not None:
+                secrets.append({'kind': secret[0], 'from': secret[1], 'frame': frame})
+        prev = ram
+    # a decision at input frame F was made on the machine after frame F - 1, the frames counted here
+    visit = [(frame, code) for frame, code in decisions if first is not None and first <= frame - 1 <= last]
+    exempt = [mark for (frame, _), mark in zip(visit, stalls(code for _, code in visit))
+              if mark and any(s['from'] <= frame <= s['frame'] + SECRET_AFTER for s in secrets)]
+    return {'decisions': len(visit), 'waits': exempt.count('wait'), 'reversals': exempt.count('reversal'),
+            'secrets': [{key: s[key] - first if key != 'kind' else s[key] for key in s} for s in secrets]}
+
+
+def exempt_stalls(row: dict, found: dict) -> bool:
+    """Takes a row's stalls that waited on a secret (``secret_waits``) out of its counts; False (the row as it was)
+    when the replay's visit is not the record's (another count of decisions)."""
+    if found['decisions'] != row['decisions']:
+        return False
+    row['waits'] -= found['waits']
+    row['reversals'] -= found['reversals']
+    row['exempt'] = found
+    return True
 
 
 # Spoiled bombs (SpoiledBombs, Dec 12: ~/zelda/research/spoiled-bombs/report.md; Bombs68's `judge_bombs` and
@@ -547,9 +643,14 @@ def bomb_fates(path: str) -> dict:
 
 
 def _scan_task(args):
-    path, level, room = args
+    path, level, room, bombs, waits = args
     try:
-        return {**scan_bombs(path, level, room), **{f'fate_{k}': v for k, v in bomb_fates(path).items()}}
+        found = {}
+        if bombs:
+            found.update(scan_bombs(path, level, room), **{f'fate_{k}': v for k, v in bomb_fates(path).items()})
+        if waits:
+            found['exempt'] = secret_waits(path, level, room)
+        return found
     except Exception as error:      # pylint: disable=broad-except  # a broken replay is reported, not fatal
         return {'error': repr(error)}
 
@@ -560,11 +661,33 @@ def replay_of(replays: Path, seed: int) -> Optional[Path]:
     return found[0] if found else None
 
 
+def _scan(todo: list, procs: int) -> int:
+    """Runs ``_scan_task`` on each (row, path, bombs, waits) and puts what it finds in the row; returns the failures."""
+    if not todo:
+        return 0
+    import multiprocessing  # pylint: disable=import-outside-toplevel
+    failed = 0
+    with multiprocessing.Pool(max(1, min(procs, len(todo)))) as pool:
+        tasks = [(path, row['level'], row['room'], bombs, waits) for row, path, bombs, waits in todo]
+        for (row, *_), found in zip(todo, pool.imap(_scan_task, tasks)):
+            if 'error' in found:
+                failed += 1
+                continue
+            if 'bombs' in found:
+                row['bombs'], row['nothing'], row['parried'] = found['bombs'], found['nothing'], found['parried']
+                row['judged'], row['spoiled'] = found['fate_judged'], found['fate_spoiled']
+                row['swing'] = found['fate_swing']
+            if 'exempt' in found and not exempt_stalls(row, found['exempt']):
+                failed += 1
+    return failed
+
+
 def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
-    """Each row's replay (relative to the side's folder) and, for every visit of a start state where any visit laid a
-    bomb, its bombs from the RAM (a pool of ``procs``): ``bombs`` becomes the bombs the RAM saw laid (the engine's
-    ``bomb_placed`` can miss one: 1 for 2 in gen3-darknut/s2's 5x05 seed 2005), ``nothing`` and ``parried`` theirs.
-    Returns the scans that failed (their rows keep ``nothing`` and ``parried`` None: not judged)."""
+    """Each row's replay (relative to the side's folder) and, from the RAM (a pool of ``procs``): for every visit of
+    a start state where any visit laid a bomb, its bombs: ``bombs`` becomes the bombs the RAM saw laid (the engine's
+    ``bomb_placed`` can miss one: 1 for 2 in gen3-darknut/s2's 5x05 seed 2005), ``nothing`` and ``parried`` theirs;
+    for every visit with a WAIT or reversal, the stalls that waited on a secret (``secret_waits``, ``exempt``).
+    Returns the scans that failed (their rows keep ``nothing`` and ``parried`` None: not judged, and every stall)."""
     bombing = {row['state'] for row in rows if row['bombs']}
     todo = []
     for row in rows:
@@ -572,22 +695,21 @@ def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
         if path is None:
             continue
         row['replay'] = str(path.relative_to(replays.parent.parent))
-        if row['state'] in bombing:
-            todo.append((row, str(path)))
-        else:
+        bombs, waits = row['state'] in bombing, bool(row['waits'] or row['reversals'])
+        if not bombs:
             row['nothing'] = row['parried'] = row['judged'] = row['spoiled'] = row['swing'] = 0
-    if not todo:
-        return 0
-    import multiprocessing  # pylint: disable=import-outside-toplevel
-    failed = 0
-    with multiprocessing.Pool(max(1, min(procs, len(todo)))) as pool:
-        for (row, _), found in zip(todo, pool.imap(_scan_task, [(p, r['level'], r['room']) for r, p in todo])):
-            if 'error' in found:
-                failed += 1
-                continue
-            row['bombs'], row['nothing'], row['parried'] = found['bombs'], found['nothing'], found['parried']
-            row['judged'], row['spoiled'], row['swing'] = found['fate_judged'], found['fate_spoiled'], found['fate_swing']
-    return failed
+        if bombs or waits:
+            todo.append((row, str(path), bombs, waits))
+    return _scan(todo, procs)
+
+
+def rescan_stalls(rows: list, side_dir: Path, procs: int = 12) -> tuple[int, int]:
+    """``--judge``: the stalls waiting on a secret of the rows not yet scanned for them (a record from before the
+    exemption, Dec 15) whose replays are kept under ``side_dir``.  Returns (rows scanned, failed)."""
+    todo = [(row, str(side_dir / row['replay']), False, True) for row in rows
+            if row.get('exempt') is None and (row['waits'] or row['reversals']) and row.get('replay')
+            and (side_dir / row['replay']).is_file()]
+    return len(todo), _scan(todo, procs)
 
 
 def make_record(teacher: dict, facts: dict, hearts: dict, states: dict, rows: list, notes: list) -> dict:
@@ -933,7 +1055,8 @@ def play_side(root: Path, side_dir: Path, name: str, teacher: dict, tasks: dict,
             found, facts = rows_of(side_dir / 'evals' / f'{entry}.json', key.split('@')[0], label)
             failed = attach_replays(found, side_dir / 'replays' / entry)
             if failed:
-                log(f"[teacher-check] {name} {entry}: {failed} bomb scans failed (their bombs not judged)")
+                log(f"[teacher-check] {name} {entry}: {failed} replay scans failed (their bombs not judged, their "
+                    f"stalls all counted)")
             rows += found
     return rows, facts
 
@@ -983,13 +1106,20 @@ def main(argv=None) -> int:
     parser.add_argument('--keep-replays', action='store_true', help="keep every replay (default: the looks' only)")
     parser.add_argument('--no-file', action='store_true', help="file no record in the store")
     parser.add_argument('--plan', action='store_true', help="print what would be played and exit")
-    parser.add_argument('--judge', type=Path, metavar='DIR', help="judge DIR's records again (no play)")
+    parser.add_argument('--judge', type=Path, metavar='DIR',
+                        help="judge DIR's records again (no play; kept replays scanned for stalls waiting on a secret)")
     args = parser.parse_args(argv)
     log = lambda text: print(text, file=sys.stderr, flush=True)  # noqa: E731
 
     if args.judge is not None:
         out = args.judge
         new, base = (json.loads((out / f'{side}.record.json').read_text(encoding='utf-8')) for side in ('new', 'base'))
+        from ..events import write_json_atomic  # pylint: disable=import-outside-toplevel
+        for side, record in (('new', new), ('base', base)):
+            scanned, failed = rescan_stalls(record['rows'], out / side)
+            if scanned:
+                write_json_atomic(out / f'{side}.record.json', record)
+                log(f"[teacher-check] {side}: {scanned} visits scanned for stalls waiting on a secret, {failed} failed")
         check = judge(new, base, out, out / 'new')
         write_check(out, check)
         print(card(check))
