@@ -392,10 +392,10 @@ def scan_bombs(path: str, level: int, room: int) -> dict:
 WORLD_FLAGS, SECRET_FOUND = 0x67F, 0x80     # asm:WorldFlags (the overworld's byte a room), its "secret found" bit
 TILE_OBJ = 0x0B                             # the overworld tile object's slot ...
 ROCK_WALL, TREE = 0x63, 0x64                # ... a rock wall (asm:RockWall_Update) or tree (asm:Tree_Update)
-BLAST, FIRE_STANDING = 0x13, 0x22           # asm:BombState_Blast, asm:FireState_Standing (slots BOMB_SLOTS)
+BLAST, FIRE_STANDING = 0x13, 0x22           # zelda-asm c/objects.h BombState_Blast, FireState_Standing (slots BOMB_SLOTS)
 COLOR_CYCLE, POND_DONE = 0x51A, 0x0C        # asm:SecretColorCycle: 1 the recorder played, $C the pond's stairs
 DOOR_DIR, OPENED_DOORS = 0x55, 0xEE         # asm:TriggeredDoorDir, asm:CurOpenedDoors
-DYING, DROPPED_ITEM = range(0x10, 0x14), 0x60   # asm:Metastate_Dying ($10-$13, the death sparkle), asm:DroppedItem
+DYING, DROPPED_ITEM = range(0x10, 0x14), 0x60   # c/objects.h Metastate_Dying ($10-$13, the death sparkle), DroppedItem
 CAVE_MODES = (0x09, 0x0B)                   # a cellar, a cave: another visit (``in_cave``)
 EVENT_AFTER = 8                             # frames after an event a stall still waits on it (docs/lab.md)
 
