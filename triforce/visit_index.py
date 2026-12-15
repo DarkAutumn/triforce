@@ -7,6 +7,7 @@ meets our criteria only so that we could scan through these files").
     python -m triforce.visit_index report SET.jsonl ... --out README.md [--scripted DIR]
     python -m triforce.visit_index sample SET.jsonl ... --n 150 --out FILE.jsonl
     python -m triforce.visit_index demos SAMPLE.jsonl --out DIR [--part I/K] [--jobs N] [--skip DOOR ...]
+                                         [--only DOOR ...]
     python -m triforce.visit_index demos-merge SAMPLE.jsonl --out DIR [--table FILE.md]
 
 **A set** is a chain's records (``eval-chain`` output: one run a line, its room visits under ``rooms``), its
@@ -1150,10 +1151,22 @@ class GamePlayer:
             raise Dropped('frames', f'the replay ends before frame {frame}')
         return self.player.ram().tobytes()
 
+    def state_at(self, frame: int) -> bytes:
+        """The machine before input frame ``frame`` as a TFZSTATE file's bytes."""
+        self.ram_at(frame)
+        return bytes(self.player.save_state())
+
 
 def _differs(a: bytes, b: bytes, top: int = 6) -> str:
     at = [i for i in range(min(len(a), len(b))) if a[i] != b[i]][:top]
     return ', '.join(f'${i if i < 0x800 else i - 0x800 + 0x6000:04X} {a[i]}/{b[i]}' for i in at)
+
+
+# The power-on start (a step whose entry is `start`, 0x77): the index's entry state is a frame of the game's start
+# screen, from which today's env decides one frame before the chain did (its machine is the replay's at the chain's
+# decision frame - 1). The replay's own machine this many frames before the chain's first decision brings the env's
+# first decision onto the chain's frame and machine (every one of the sample's 150 visits).
+START_LEAD = 2
 
 
 def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: Path) -> dict:
@@ -1161,7 +1174,8 @@ def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: 
     actions fed in: its rows (today's observation and mask, the old action in today's indices) as ``demo_arrays``
     gives them. Raises ``Dropped`` when the visit gives none: today's mask forbids an action it took, or the play
     leaves the replay's (a decision at another frame, a machine that differs from the replay's at a decision or where
-    the env's episode ends, an episode that ends early, late or in no success)."""
+    the env's episode ends, an episode that ends early, late or in no success). A power-on start's visit starts from
+    the replay's machine ``START_LEAD`` frames before its first decision instead of the index's entry state."""
     from .demos import action_indices, demo_arrays, legal   # pylint: disable=import-outside-toplevel
     from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
     from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
@@ -1170,17 +1184,19 @@ def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: 
     if hi - lo != row['decisions'] or hi == lo:
         raise Dropped('record', f"{hi - lo} decisions in frames {row['frame_in']}-{row['frame_out']}, the record "
                                 f"{row['decisions']}")
-    state = row.get('state')
-    if not state:
-        raise Dropped('no-state', 'no entry state in the index')
-    path = Path(state['path'])
-    path = path if path.is_absolute() else replay['set_dir'] / path
     # The env reads the route, step and door from the state's name: a harvest's (`<route>_<door>_h<seed>_<index>`).
     step = _native.route_steps(route)[row['step']]
     name = f"{_native.route_namespace(route)}_{door_of_step(step)}_h{row['seed']}_{row['index']}.state"
     link = links / name
-    if not link.exists():
-        link.symlink_to(path)
+    if step['entry'] == 'start':
+        link.write_bytes(game.state_at(int(frames[lo]) - START_LEAD))
+    else:
+        state = row.get('state')
+        if not state:
+            raise Dropped('no-state', 'no entry state in the index')
+        path = Path(state['path'])
+        if not link.exists():
+            link.symlink_to(path if path.is_absolute() else replay['set_dir'] / path)
     env = demo_env(row['specialist'], route)
     env.set_clips_allowed(bool(replay['visits'][row['index']].get('clips_allowed', True)))
     try:
@@ -1252,15 +1268,17 @@ def read_sample(path) -> tuple[dict, list]:
     return lines[0], lines[1:]
 
 
-def sample_games(header: dict, rows: list, skip: Iterable[str] = (), route: str = 'd3first') -> list:
+def sample_games(header: dict, rows: list, skip: Iterable[str] = (), route: str = 'd3first',
+                 only: Iterable[str] = ()) -> list:
     """The sample's games as ``convert_game`` tasks, in a fixed order (set, seed), less the visits of the doors in
-    ``skip``."""
+    ``skip`` and, given ``only``, of every door not in it."""
     from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
     steps = _native.route_steps(route)
     dirs = {SetFiles(s).stem: str(SetFiles(s).dir) for s in header['sets']}
     games = defaultdict(list)
     for row in rows:
-        if door_of_step(steps[row['step']]) not in skip:
+        door = door_of_step(steps[row['step']])
+        if door not in skip and (not only or door in only):
             games[(row['set'], int(row['seed']))].append(row)
     return [(route, dirs[s], games[(s, seed)]) for s, seed in sorted(games)]
 
@@ -1270,14 +1288,15 @@ def demos_part_dir(out: Path, part: int, parts: int) -> Path:
 
 
 def convert_part(sample_path, out: Path, part: int, parts: int, jobs: int = 1, skip: Iterable[str] = (),
-                 route: str = 'd3first', progress=print) -> Path:
+                 route: str = 'd3first', progress=print, only: Iterable[str] = ()) -> Path:
     """Converts part ``part`` of ``parts`` of the sample's games (contiguous slices in (set, seed) order), ``jobs``
     games at once, into ``<out>.parts/part-I-of-K/``: ``step-SSS.npz`` (every converted visit's rows of the step,
-    in game order) and ``visits.jsonl.gz`` (every visit: converted with its rows, or dropped with the reason)."""
+    in game order) and ``visits.jsonl.gz`` (every visit: converted with its rows, or dropped with the reason).
+    ``only``: the doors converted (default every door but ``skip``)."""
     from multiprocessing import get_context                 # pylint: disable=import-outside-toplevel
     from .demos import write_demos                           # pylint: disable=import-outside-toplevel
     header, rows = read_sample(sample_path)
-    games = part_games(sample_games(header, rows, skip, route), part, parts,
+    games = part_games(sample_games(header, rows, skip, route, only), part, parts,
                        key=lambda g: (g[2][0]['set'], int(g[2][0]['seed'])))
     started = time.time()
     results = {}
@@ -1304,7 +1323,7 @@ def convert_part(sample_path, out: Path, part: int, parts: int, jobs: int = 1, s
                                                        for k in parts_of[0]})
     write_lines(folder / 'visits.jsonl.gz', [
         {'type': 'part', 'part': part, 'parts': parts, 'sample': str(Path(sample_path).resolve()),
-         'code': code_info(), 'route': route, 'skip': sorted(skip), 'games': len(games),
+         'code': code_info(), 'route': route, 'skip': sorted(skip), 'only': sorted(only), 'games': len(games),
          'seconds': round(time.time() - started)}, *lines])
     return folder
 
@@ -1333,12 +1352,13 @@ def merge_demos(sample_path, out: Path, route: str = 'd3first') -> dict:
     parts = heads[0]['parts']
     sample = str(Path(sample_path).resolve())
     got = sorted(h['part'] for h in heads)
-    if got != list(range(parts)) or any((h['parts'], h['sample'], h['skip'], h['route'])
-                                        != (parts, sample, heads[0]['skip'], route) for h in heads):
-        raise IndexError_(f'{root}: parts {got} of {parts}, or parts of another sample, skip list or route')
+    only = heads[0].get('only') or []
+    if got != list(range(parts)) or any((h['parts'], h['sample'], h['skip'], h['route'], h.get('only') or [])
+                                        != (parts, sample, heads[0]['skip'], route, only) for h in heads):
+        raise IndexError_(f'{root}: parts {got} of {parts}, or parts of another sample, skip list, door list or route')
     _, rows = read_sample(sample_path)
-    sampled = Counter(r['step'] for r in rows)
     steps = _native.route_steps(route)
+    sampled = Counter(r['step'] for r in rows if not only or door_of_step(steps[r['step']]) in only)
     tally = {}
     for step in sorted(sampled):
         s = steps[step]
@@ -1377,7 +1397,7 @@ def merge_demos(sample_path, out: Path, route: str = 'd3first') -> dict:
         if t['file']:
             families[t['family']]['files'].append(t['file'])
             families[t['family']]['groups'].append(t['door'])
-    result = {'kind': 'mined-demos', 'sample': sample, 'route': route, 'skip': heads[0]['skip'],
+    result = {'kind': 'mined-demos', 'sample': sample, 'route': route, 'skip': heads[0]['skip'], 'only': only,
               'code': heads[0]['code'], 'parts': parts,
               'seconds': sum(h['seconds'] for h in heads), 'reasons': DROP_REASONS,
               'steps': [{**t, 'dropped': dict(t['dropped']), 'examples': dict(t['examples'])}
@@ -1643,6 +1663,8 @@ def main(argv=None) -> int:
     d.add_argument('--jobs', type=int, default=1, help='games converted at once (processes)')
     d.add_argument('--skip', action='append', default=[], metavar='DOOR',
                    help="a route step's door (0_5dn) whose visits are not converted (its scripted files stay)")
+    d.add_argument('--only', action='append', default=[], metavar='DOOR',
+                   help="convert this door's visits alone (repeatable; the merge tallies those doors alone)")
     dm = sub.add_parser('demos-merge', help="join the parts into one file a route step and the tally")
     dm.add_argument('sample')
     dm.add_argument('--out', required=True, metavar='DIR')
@@ -1664,7 +1686,7 @@ def main(argv=None) -> int:
             if args.command == 'demos':
                 part, parts = (int(x) for x in args.part.split('/'))
                 print(convert_part(args.sample, Path(args.out), part, parts, args.jobs, args.skip, route,
-                                   progress=lambda t: print(t, flush=True)))
+                                   progress=lambda t: print(t, flush=True), only=args.only))
             else:
                 tally = merge_demos(args.sample, Path(args.out), route)
                 if args.table:

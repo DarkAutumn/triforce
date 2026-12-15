@@ -40,5 +40,5 @@
  "policy": "ow-start@d3first",
  "set": "route-po",
  "sample_tier": "top10",
- "about": "0x77 from the game's start: the chain decides a frame later than today's env"
+ "about": "0x77 from the game's start: converted from the replay's machine 2 frames before the chain's first decision (the index's state decides a frame early)"
 }

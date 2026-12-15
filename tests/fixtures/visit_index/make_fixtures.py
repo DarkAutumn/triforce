@@ -43,7 +43,10 @@ CASES = {
 # name: (set, seed, route step, what the visit holds)
 MINED = {
     'bubble': ('route-po', 350, 38, "4x32 W->cave: a Bubble's touch, 78 decisions, converted whole"),
-    'start': ('route-po', 4, 0, "0x77 from the game's start: the chain decides a frame later than today's env"),
+    'start': ('route-po', 4, 0, "0x77 from the game's start: converted from the replay's machine 2 frames before "
+                                "the chain's first decision (the index's state decides a frame early)"),
+    'take-any': ('route-po-fresh', 1988, 187, "0x2f's take-any cave from S: today's env enters it with another "
+                                              "machine than the chain did (RNG, object slots)"),
 }
 
 

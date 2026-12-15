@@ -221,10 +221,18 @@ def test_a_sampled_visit_becomes_todays_rows_with_the_old_actions(tmp_path):
 
 
 def test_a_visit_that_leaves_the_replay_is_dropped():
-    """0x77 from the game's start: the chain made its first decision a frame later than today's env does from the same
-    state, so the machine differs at decision 0."""
+    """0x2f's take-any cave from S (route-po-fresh seed 1988): today's env enters it with another machine than the
+    chain did (RNG, object slots $0261-$02FF), so the machine differs at decision 0."""
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('take-any')]))
+    assert arrays is None and drop[0] == 'diverged' and drop[1].startswith('decision 0 (frame 25)')
+
+
+def test_the_power_on_start_converts_from_the_replays_machine():
+    """0x77 from the game's start: from the index's entry state today's env decides a frame before the chain did;
+    from the replay's machine `START_LEAD` frames before the chain's first decision it decides on the chain's frame
+    and machine, and the visit converts whole (15 decisions)."""
     [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('start')]))
-    assert arrays is None and drop[0] == 'diverged' and drop[1].startswith('decision 0 (frame 4)')
+    assert drop is None and arrays['actions'].shape == (15, 3)
 
 
 def test_an_action_todays_mask_forbids_drops_the_visit(monkeypatch):
@@ -248,17 +256,19 @@ def test_action_text_reads_the_replays_table():
 
 
 def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
-    """`demos` then `demos-merge` on a two-visit sample: the converted step's file under its door, the dropped one
-    tallied with its reason and no file; a skipped door converts nothing and is tallied as kept scripted."""
+    """`demos` then `demos-merge` on a three-visit sample: the converted steps' files under their doors, the dropped
+    one tallied with its reason and no file; a skipped door converts nothing and is tallied as kept scripted; `--only`
+    converts and tallies its doors alone."""
     import shutil
     import numpy as np
     from triforce.demos import load_demos, recorded_switches
     (tmp_path / 'fx.jsonl').write_text('')
     (tmp_path / 'replays' / 'fx').mkdir(parents=True)
-    for name in ('bubble', 'start'):
+    cases = (('bubble', 1), ('take-any', 2), ('start', 3))
+    for name, _ in cases:
         for suffix in ('tfreplay', 'state'):
             shutil.copy(FIXTURES / f'mined-{name}.{suffix}', tmp_path)
-    rows = [{**_mined(name), 'set': 'fx', 'seed': seed} for name, seed in (('bubble', 1), ('start', 2))]
+    rows = [{**_mined(name), 'set': 'fx', 'seed': seed} for name, seed in cases]
     sample = tmp_path / 'sample.jsonl'
     sample.write_text('\n'.join(json.dumps(x) for x in [{'kind': 'visit-sample', 'sets': [str(tmp_path / 'fx.jsonl')]},
                                                        *rows]) + '\n')
@@ -268,16 +278,24 @@ def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
     tally = json.loads((out / V.DEMOS_TALLY).read_text())
     steps = {t['step']: t for t in tally['steps']}
     assert steps[38]['file'] == 'mined-4_32w.npz' and steps[38]['converted'] == 1 and steps[38]['rows'] == 78
-    assert steps[0]['file'] is None and steps[0]['dropped'] == {'diverged': 1}
-    assert tally['families'] == {'like-like': {'files': ['mined-4_32w.npz'], 'groups': ['4_32w']}}
+    assert steps[0]['file'] == 'mined-0_77start.npz' and steps[0]['rows'] == 15
+    assert steps[187]['file'] is None and steps[187]['dropped'] == {'diverged': 1}
+    assert tally['families'] == {'like-like': {'files': ['mined-4_32w.npz'], 'groups': ['4_32w']},
+                                 'ow-start': {'files': ['mined-0_77start.npz'], 'groups': ['0_77start']}}
     assert load_demos([out / 'mined-4_32w.npz'])[2].shape == (78, 3)
     with np.load(out / 'mined-4_32w.npz') as data:
         assert recorded_switches(data) == V.task_switches('like-like', 'd3first')
         assert recorded_switches(data)['threat'] and recorded_switches(data)['chase']
-    assert sorted(p.name for p in out.iterdir()) == ['mined-4_32w.npz', V.DEMOS_TALLY]
+    assert sorted(p.name for p in out.iterdir()) == ['mined-0_77start.npz', 'mined-4_32w.npz', V.DEMOS_TALLY]
     assert '| like-like | 1 | 1 | 1 | 0 | 78 |' in (tmp_path / 't.md').read_text()
     skipped = tmp_path / 'skipped'
-    assert V.main(['demos', str(sample), '--out', str(skipped), '--skip', '0_77start']) == 0
+    assert V.main(['demos', str(sample), '--out', str(skipped), '--skip', '0_2fcave']) == 0
     assert V.main(['demos-merge', str(sample), '--out', str(skipped)]) == 0
     steps = {t['step']: t for t in json.loads((skipped / V.DEMOS_TALLY).read_text())['steps']}
-    assert steps[0]['skipped'] and steps[0]['dropped'] == {} and steps[38]['converted'] == 1
+    assert steps[187]['skipped'] and steps[187]['dropped'] == {} and steps[38]['converted'] == 1
+    alone = tmp_path / 'alone'
+    assert V.main(['demos', str(sample), '--out', str(alone), '--only', '0_77start']) == 0
+    assert V.main(['demos-merge', str(sample), '--out', str(alone)]) == 0
+    steps = json.loads((alone / V.DEMOS_TALLY).read_text())['steps']
+    assert [(t['step'], t['converted'], t['rows']) for t in steps] == [(0, 1, 15)]
+    assert sorted(p.name for p in alone.iterdir()) == ['mined-0_77start.npz', V.DEMOS_TALLY]
