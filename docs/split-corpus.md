@@ -291,6 +291,16 @@ student). The student `2.0.4.0+@walkers=gen5-walkers/r1+@overworld=gen5-overworl
 
 - **10 of 10 fixed, none slower than its baseline, no hit** (each verified by the visit criteria frame by frame); 379
   frames saved in all, 0-215 a visit; three at exactly their baseline (the recorded tail after the corrected swing).
+  **Again after the implementation review's fixes** (rule version 2, verify replaying the rows; job #7761, both
+  passes in one express job, `smoke-204b`): the same 2,404 swings, 25 wrong in 22 visits, the same 10 fixed with the
+  same 379 frames saved, each replay observing every row exactly as its search did; 62 s a visit, the scan 270
+  CPU-s. `finish --base 261214-gen11 --force --allow-pending` on it (job #7762, 5 s) copied the installed, read-only
+  snapshot and rebuilt the 18 steps' files (forced: a partial scan's files hold only the scanned visits; deleted).
+- **One room whole, end to end** (job #7763, `room-5x26`: `scan --rooms 5x26`, every one of its 150 sampled visits,
+  then `rewalk` and `finish --force` on 261214-gen11; 91 s in all): 179 swings, 9 wrong in 8 visits, **8 of 8 fixed**
+  (57 s a visit; every one at exactly its baseline, 386 frames: the room's visits all take 386); **parity on real
+  data: the scan's rows of all 150 visits equal the base's `mined-5_26e.npz` array for array**, and the rebuilt file
+  has the base's keys and its 3,415 rows (the 8 fixed visits' rows the same count as the ones they replace).
 - **A visit: 62 s on average** (14-106 s) at 8 processes on the loaded machine; the first visit of a process pays the
   network's and the env's loading.
 - **A branch segment**: 158 frames and 0.31 s on average (2,028 branches, 321,398 frames, 622 s).
