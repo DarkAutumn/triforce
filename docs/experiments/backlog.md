@@ -1280,7 +1280,10 @@ paired on fresh seeds and 9x16's hits a visit.
   picked from the walkers final, it2394, the twin without demos and `gen5-gibdo/c1` (potential 57) by wins, then time,
   then hits;
   the damage follow-up waits until the full model lands (the owner). Like-like's 9x41 S (0.12-0.20 against
-  0.00-0.01; summed at par) accepted as a cost.
+  0.00-0.01; summed at par) accepted as a cost. **Drops left at half hearts:** the shipped walkers checkpoint
+  (gen5-walkers/r1-it002280) takes 0.44 of 1x53 S's heart and rupee drops at half hearts against 0.81-0.98 (both
+  bases): missing a heart when not full is one of the owner's demonstration criteria, the kind of thing a
+  time-and-hearts price would see.
 - **A heart price in frames: measured, shelved** (FramePrice, Dec 15; the owner: "Let's shelve the pricing change";
   `~/zelda/research/frame-price/README.md`, branch `frame-price` at `4e628f71`, mode off, unreviewed). A hit's real
   time cost is small: 1-6 s all in (the visit's extra frames 15/25/78 at p10/median/p90 over the route, 75-155 in the
