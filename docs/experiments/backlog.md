@@ -1354,8 +1354,10 @@ paired on fresh seeds and 9x16's hits a visit.
   and the bomb's position relative to Link. Never whether it will hit. The lead's suggestions, to weigh with it: the
   fuse's frames left (a constant fuse a player counts; no future in it), and charging a spoil on the step that causes
   it (a sword hit on a monster inside a live bomb's reach pays the bomb's lost credit on that swing, not at
-  settlement). The test rooms: 5x05, 8x5e, 8x3e, 3x59; the teacher exit check (TeacherCheck) measures spoiled bombs
-  and swings in the fuse.
+  settlement). The test rooms: 5x05, 8x5e, 8x3e, 3x59, and ox2c W (2.0.5.0's overworld teacher `gen5-overworld/r1`,
+  its exit check, Dec 15: a swing in the fuse in 0.72 of its bombs against 2.0.3.0's 0.55 at full hearts, 0.14
+  against 0.02-0.03 at half, spoiled bombs not flagged, 0.15-0.16 against 0.10-0.14); the teacher exit check
+  (TeacherCheck) measures spoiled bombs and swings in the fuse.
 - **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
   river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
   ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
