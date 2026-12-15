@@ -1260,7 +1260,10 @@ paired on fresh seeds and 9x16's hits a visit.
     split is paid as designed (one side 0.85 × V, exactly), and costs no extra frames.
   - **The price** (the owner): one side 0.6 × a plain hit of the same kind; both sides 2 × (from 1.7 ×).
   - **The corrected corpus** (the owner's "rewrite replay"; his directive, the lead's details): after 2.0.5.0's student
-    is trained, the finished student playing. Source: the mined visits (`triforce.visit_index`). Rooms: only those
+    is trained, the finished student playing. **Source: only 2.0.5.0's own 5,000 games** (the final model's two
+    2,500-game official sets from power on; the owner, Dec 15: "pull the training corpus for the demonstrations from
+    all 5000 of the 2.0.5.0, not anything previous"), indexed and sampled by `triforce.visit_index`; no earlier
+    version's visits. Rooms: only those
     where two-sided chances actually occur, found with no false negatives (the counterfactual audit over every sword
     room's visits, beams included). At each visit, stop at the first wrong swing: a plain swing (SWORD or BEAMS) where
     a split of the same kind would hit two, or a split that hits only one. Decide by trying both from the saved state
