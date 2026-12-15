@@ -25,9 +25,9 @@ only NEW, on the record's states, seed, episodes and hearts.  Every check files 
 
 **A record** holds one row a visit (the start room's first visit of each episode): frames, hits, hearts lost, the
 decisions decoded (MOVE reversals: two decisions in a row moving opposite ways, W-E, N-S or diagonal, any length;
-WAITs; those waiting on a secret Link set going, a tree burning, a bomb wall or the recorder's pond, not counted:
-``secret_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and left, and from
-the replay (the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
+WAITs; those waiting on an event Link set going, a tree burning, a bomb wall, the recorder's pond or a kill's drop,
+not counted: ``event_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and
+left, and from the replay (the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
 asm:Damage_HandleWeaponHit@CheckDarknut, ``zelda-asm/c/bank1/weapon-damage-death.c``) the bombs that hurt nothing and
 those a Darknut parried.
 
@@ -384,26 +384,28 @@ def scan_bombs(path: str, level: int, room: int) -> dict:
             'parried': sum(b['parried'] for b in bombs)}
 
 
-# Waiting on a secret (the owner, Dec 15: "If we are stalling but during that stall (or a few frames after) a tree
-# disappears, a wall is broken open with a bomb (both in the overworld or dungeon), or specifically the ox42 pond
-# drains, then don't count that stall").  The RAM (zelda-asm mechanics.md "Bomb walls" and "Push blocks and room
-# secrets", flute-secret-pond.c):
+# Waiting on an event Link set going (the owner, Dec 15: "If we are stalling but during that stall (or a few frames
+# after) a tree disappears, a wall is broken open with a bomb (both in the overworld or dungeon), or specifically the
+# ox42 pond drains, then don't count that stall"; and of a kill's drop: "That's not a stall, especially if the drop is
+# bombs it's well worth it [...] waiting on a drop is fine").  The RAM (zelda-asm mechanics.md "Bomb walls" and "Push
+# blocks and room secrets", flute-secret-pond.c, object-update-table.c, drop-items.c):
 WORLD_FLAGS, SECRET_FOUND = 0x67F, 0x80     # asm:WorldFlags (the overworld's byte a room), its "secret found" bit
 TILE_OBJ = 0x0B                             # the overworld tile object's slot ...
 ROCK_WALL, TREE = 0x63, 0x64                # ... a rock wall (asm:RockWall_Update) or tree (asm:Tree_Update)
 BLAST, FIRE_STANDING = 0x13, 0x22           # asm:BombState_Blast, asm:FireState_Standing (slots BOMB_SLOTS)
 COLOR_CYCLE, POND_DONE = 0x51A, 0x0C        # asm:SecretColorCycle: 1 the recorder played, $C the pond's stairs
 DOOR_DIR, OPENED_DOORS = 0x55, 0xEE         # asm:TriggeredDoorDir, asm:CurOpenedDoors
+DYING, DROPPED_ITEM = range(0x10, 0x14), 0x60   # asm:Metastate_Dying ($10-$13, the death sparkle), asm:DroppedItem
 CAVE_MODES = (0x09, 0x0B)                   # a cellar, a cave: another visit (``in_cave``)
-SECRET_AFTER = 8                            # frames after the opening a stall still waits on it (docs/lab.md)
+EVENT_AFTER = 8                             # frames after an event a stall still waits on it (docs/lab.md)
 
 
-def secret_waits(path: str, level: int, room: int) -> dict:
-    """The stalls of an evaluation replay's first visit of ``level``/``room`` that wait on a secret Link set going:
-    {'decisions' (the visit's, to check against the record's), 'waits' and 'reversals' (exempt), 'secrets' (each
-    {'kind', 'from', 'frame'}, frames from the visit's first)}.  A secret runs **from** the frame its bomb or fire
-    entered its slot (ObjState nonzero) or the recorder started the pond (SecretColorCycle 0 -> 1, asm:FluteSecret_Init)
-    **to** the frame it opened, in mode 5:
+def event_waits(path: str, level: int, room: int) -> dict:
+    """The stalls of an evaluation replay's first visit of ``level``/``room`` that wait on an event Link set going:
+    {'decisions' (the visit's, to check against the record's), 'waits' and 'reversals' (exempt), 'events' (each
+    {'kind', 'from', 'frame'}, frames from the visit's first)}.  An event runs **from** the frame its bomb or fire
+    entered its slot (ObjState nonzero), the recorder started the pond (SecretColorCycle 0 -> 1, asm:FluteSecret_Init)
+    or the monster was killed (its ObjMetastate entered the death sparkle, $10) **to** the frame it came, in mode 5:
 
     - ``burn``, ``bomb-wall`` (overworld): the room's WorldFlags bit $80 set (asm:Secret_RevealAndFlagTileObj: the
       secret tile changes, the tile object goes) with a tree or rock wall in slot $0B the frame before and the fire
@@ -411,9 +413,11 @@ def secret_waits(path: str, level: int, room: int) -> dict:
     - ``pond``: the same bit set as SecretColorCycle reaches $C (asm:FluteSecret_RevealPondStairs: the drained pond's
       stairs);
     - ``bomb-wall`` (dungeon): TriggeredDoorCmd set on the frame a bomb's blast ends (state $13 -> $14,
-      asm:Bomb_TryOpenWall), the wall opening when TriggeredDoorDir's bit enters CurOpenedDoors (8 frames later).
+      asm:Bomb_TryOpenWall), the wall opening when TriggeredDoorDir's bit enters CurOpenedDoors (8 frames later);
+    - ``drop``: a slot dying the frame before holds a DroppedItem ($60) (asm:Obj_EndMetastate turns every death into
+      one; asm:Drop_SetUpItem destroys it the same frame, ObjType 0, when the kill drops nothing: no event).
 
-    A WAIT or reversal decision made from a secret's start to ``SECRET_AFTER`` frames after it opened is exempt."""
+    A WAIT or reversal decision made from an event's start to ``EVENT_AFTER`` frames after it came is exempt."""
     from .. import _native  # pylint: disable=import-outside-toplevel
     data = Path(path).read_bytes()
     found = _native.Replay(data).decisions()
@@ -422,7 +426,8 @@ def secret_waits(path: str, level: int, room: int) -> dict:
     player = _native.ReplayPlayer(data)
     first = last = prev = flute = opening = None
     since = dict.fromkeys(BOMB_SLOTS)
-    secrets = []
+    killed = dict.fromkeys(MONSTER_SLOTS)
+    events = []
     while player.step(1, False):
         frame = player.frame - 1
         ram = player.ram()[:0x800].tobytes()
@@ -437,16 +442,16 @@ def secret_waits(path: str, level: int, room: int) -> dict:
         if ram[COLOR_CYCLE] == 1 and (prev is None or not prev[COLOR_CYCLE]):
             flute = frame
         if prev is not None and ram[MODE] == 5:
-            secret = None
+            event = None
             if level == 0 and ram[WORLD_FLAGS + room] & SECRET_FOUND and not prev[WORLD_FLAGS + room] & SECRET_FOUND:
                 tile_obj = prev[OTYPE + TILE_OBJ]
                 if prev[COLOR_CYCLE] < POND_DONE <= ram[COLOR_CYCLE] and flute is not None:
-                    secret = ('pond', flute)
+                    event = ('pond', flute)
                 elif tile_obj in (ROCK_WALL, TREE):
                     state = BLAST if tile_obj == ROCK_WALL else FIRE_STANDING
                     slot = next((s for s in BOMB_SLOTS if state in (prev[OSTATE + s], ram[OSTATE + s])), None)
                     if slot is not None and since[slot] is not None:
-                        secret = ('bomb-wall' if tile_obj == ROCK_WALL else 'burn', since[slot])
+                        event = ('bomb-wall' if tile_obj == ROCK_WALL else 'burn', since[slot])
             elif level != 0:
                 if ram[DOORCMD] and not prev[DOORCMD]:
                     slot = next((s for s in BOMB_SLOTS if prev[OSTATE + s] == BLAST and ram[OSTATE + s] != BLAST),
@@ -454,25 +459,32 @@ def secret_waits(path: str, level: int, room: int) -> dict:
                     if slot is not None:
                         opening = (since[slot], ram[DOOR_DIR])
                 if opening and ram[OPENED_DOORS] & opening[1] and not prev[OPENED_DOORS] & opening[1]:
-                    secret, opening = ('bomb-wall', opening[0]), None
-            if secret is not None:
-                secrets.append({'kind': secret[0], 'from': secret[1], 'frame': frame})
+                    event, opening = ('bomb-wall', opening[0]), None
+            if event is not None:
+                events.append({'kind': event[0], 'from': event[1], 'frame': frame})
+            for slot in MONSTER_SLOTS:
+                if (prev[OMETA + slot] in DYING and killed[slot] is not None and ram[OTYPE + slot] == DROPPED_ITEM
+                        and ram[OMETA + slot] not in DYING):
+                    events.append({'kind': 'drop', 'from': killed[slot], 'frame': frame})
+        for slot in MONSTER_SLOTS:
+            killed[slot] = (killed[slot] if killed[slot] is not None else frame) if ram[OMETA + slot] in DYING else None
         prev = ram
     # a decision at input frame F was made on the machine after frame F - 1, the frames counted here
     visit = [(frame, code) for frame, code in decisions if first is not None and first <= frame - 1 <= last]
     exempt = [mark for (frame, _), mark in zip(visit, stalls(code for _, code in visit))
-              if mark and any(s['from'] <= frame <= s['frame'] + SECRET_AFTER for s in secrets)]
+              if mark and any(e['from'] <= frame <= e['frame'] + EVENT_AFTER for e in events)]
     return {'decisions': len(visit), 'waits': exempt.count('wait'), 'reversals': exempt.count('reversal'),
-            'secrets': [{key: s[key] - first if key != 'kind' else s[key] for key in s} for s in secrets]}
+            'events': [{key: e[key] - first if key != 'kind' else e[key] for key in e} for e in events]}
 
 
 def exempt_stalls(row: dict, found: dict) -> bool:
-    """Takes a row's stalls that waited on a secret (``secret_waits``) out of its counts; False (the row as it was)
-    when the replay's visit is not the record's (another count of decisions)."""
+    """Takes a row's stalls that waited on an event (``event_waits``) out of its counts, in place of an earlier scan's;
+    False (the row as it was) when the replay's visit is not the record's (another count of decisions)."""
     if found['decisions'] != row['decisions']:
         return False
-    row['waits'] -= found['waits']
-    row['reversals'] -= found['reversals']
+    earlier = row.get('exempt') or {}
+    row['waits'] += earlier.get('waits', 0) - found['waits']
+    row['reversals'] += earlier.get('reversals', 0) - found['reversals']
     row['exempt'] = found
     return True
 
@@ -649,7 +661,7 @@ def _scan_task(args):
         if bombs:
             found.update(scan_bombs(path, level, room), **{f'fate_{k}': v for k, v in bomb_fates(path).items()})
         if waits:
-            found['exempt'] = secret_waits(path, level, room)
+            found['exempt'] = event_waits(path, level, room)
         return found
     except Exception as error:      # pylint: disable=broad-except  # a broken replay is reported, not fatal
         return {'error': repr(error)}
@@ -686,7 +698,7 @@ def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
     """Each row's replay (relative to the side's folder) and, from the RAM (a pool of ``procs``): for every visit of
     a start state where any visit laid a bomb, its bombs: ``bombs`` becomes the bombs the RAM saw laid (the engine's
     ``bomb_placed`` can miss one: 1 for 2 in gen3-darknut/s2's 5x05 seed 2005), ``nothing`` and ``parried`` theirs;
-    for every visit with a WAIT or reversal, the stalls that waited on a secret (``secret_waits``, ``exempt``).
+    for every visit with a WAIT or reversal, the stalls that waited on an event (``event_waits``, ``exempt``).
     Returns the scans that failed (their rows keep ``nothing`` and ``parried`` None: not judged, and every stall)."""
     bombing = {row['state'] for row in rows if row['bombs']}
     todo = []
@@ -704,10 +716,14 @@ def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
 
 
 def rescan_stalls(rows: list, side_dir: Path, procs: int = 12) -> tuple[int, int]:
-    """``--judge``: the stalls waiting on a secret of the rows not yet scanned for them (a record from before the
-    exemption, Dec 15) whose replays are kept under ``side_dir``.  Returns (rows scanned, failed)."""
+    """``--judge``: the stalls waiting on an event of the rows not yet scanned for every kind (a record from before
+    the exemption, Dec 15, or before the drops) whose replays are kept under ``side_dir``.  Returns (rows scanned,
+    failed)."""
+    def stalled(row: dict) -> bool:             # the record's stalls before any exemption
+        earlier = row.get('exempt') or {}
+        return row['waits'] + row['reversals'] + earlier.get('waits', 0) + earlier.get('reversals', 0) > 0
     todo = [(row, str(side_dir / row['replay']), False, True) for row in rows
-            if row.get('exempt') is None and (row['waits'] or row['reversals']) and row.get('replay')
+            if 'events' not in (row.get('exempt') or {}) and stalled(row) and row.get('replay')
             and (side_dir / row['replay']).is_file()]
     return len(todo), _scan(todo, procs)
 
@@ -1107,7 +1123,7 @@ def main(argv=None) -> int:
     parser.add_argument('--no-file', action='store_true', help="file no record in the store")
     parser.add_argument('--plan', action='store_true', help="print what would be played and exit")
     parser.add_argument('--judge', type=Path, metavar='DIR',
-                        help="judge DIR's records again (no play; kept replays scanned for stalls waiting on a secret)")
+                        help="judge DIR's records again (no play; kept replays scanned for stalls waiting on an event)")
     args = parser.parse_args(argv)
     log = lambda text: print(text, file=sys.stderr, flush=True)  # noqa: E731
 
@@ -1119,7 +1135,7 @@ def main(argv=None) -> int:
             scanned, failed = rescan_stalls(record['rows'], out / side)
             if scanned:
                 write_json_atomic(out / f'{side}.record.json', record)
-                log(f"[teacher-check] {side}: {scanned} visits scanned for stalls waiting on a secret, {failed} failed")
+                log(f"[teacher-check] {side}: {scanned} visits scanned for stalls waiting on an event, {failed} failed")
         check = judge(new, base, out, out / 'new')
         write_check(out, check)
         print(card(check))

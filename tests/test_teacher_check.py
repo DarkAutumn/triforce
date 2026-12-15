@@ -3,8 +3,8 @@ decoded into WAITs and MOVE reversals; an evaluation's record becomes the start 
 dithering, hit more, dying more or leaving its drops is flagged against the base, and one drawn from the same
 distribution passes; a room entry with too few visits is not judged; the plan keeps the rooms asked for and the
 states both codes have; the overlay fixes the hearts and the state order; on recorded visits
-(``tests/fixtures/teacher_check/make_fixtures.py``), a stall waiting on a burning tree, a bomb wall or the draining
-pond is not counted, and every other stall is."""
+(``tests/fixtures/teacher_check/make_fixtures.py``), a stall waiting on a burning tree, a bomb wall, the draining
+pond or a kill's drop is not counted, and every other stall is."""
 
 import json
 from pathlib import Path
@@ -169,12 +169,12 @@ def _visit(name: str) -> tuple[list, list]:
 
 
 def _scanned(name: str, level: int, room: int) -> tuple[dict, dict]:
-    """A fixture's row as the record counts it, and after its stalls waiting on a secret are taken out."""
+    """A fixture's row as the record counts it, and after its stalls waiting on an event are taken out."""
     _, codes = _visit(name)
     decisions, waits, reversals = tc.decode(bytes(codes).hex())
     raw = {'decisions': decisions, 'waits': waits, 'reversals': reversals, 'exempt': None}
     row = dict(raw)
-    assert tc.exempt_stalls(row, tc.secret_waits(str(FIXTURES / f'{name}.tfreplay'), level, room))
+    assert tc.exempt_stalls(row, tc.event_waits(str(FIXTURES / f'{name}.tfreplay'), level, room))
     return raw, row
 
 
@@ -183,20 +183,20 @@ def test_waiting_on_a_burning_tree_is_not_counted():
     raw, row = _scanned('ox6dN-burn', 0, 0x6d)
     assert (raw['waits'], raw['reversals']) == (0, 16)
     assert (row['waits'], row['reversals']) == (0, 0)
-    assert [s['kind'] for s in row['exempt']['secrets']] == ['burn']
+    assert [e['kind'] for e in row['exempt']['events']] == ['burn']
 
 
 def test_waiting_on_a_bomb_wall_is_not_counted_overworld_and_dungeon():
-    """ox05 E's rock wall (its 5 WAITs on entering, long before the bomb, still count) and 5x65 E's W wall."""
+    """ox05 E's rock wall (its 5 WAITs on entering wait on a kill's drop) and 5x65 E's W wall."""
     raw, row = _scanned('ox05E-rock-wall', 0, 0x05)
     assert (raw['waits'], raw['reversals']) == (5, 6)
-    assert (row['waits'], row['reversals']) == (5, 0)
-    assert [s['kind'] for s in row['exempt']['secrets']] == ['bomb-wall']
+    assert (row['waits'], row['reversals']) == (0, 0)
+    assert [e['kind'] for e in row['exempt']['events']] == ['drop', 'bomb-wall']
     raw, row = _scanned('5x65E-bomb-wall', 5, 0x65)
     assert (raw['waits'], raw['reversals']) == (7, 4)
     assert (row['waits'], row['reversals']) == (0, 0)
-    secret, = row['exempt']['secrets']
-    assert secret['kind'] == 'bomb-wall' and secret['frame'] - secret['from'] == 80   # laid, blast over, 8 to open
+    event, = row['exempt']['events']
+    assert event['kind'] == 'bomb-wall' and event['frame'] - event['from'] == 80   # laid, blast over, 8 to open
 
 
 def test_waiting_on_the_pond_is_not_counted_but_the_stairs_overshoot_is():
@@ -205,14 +205,32 @@ def test_waiting_on_the_pond_is_not_counted_but_the_stairs_overshoot_is():
     raw, row = _scanned('ox42S-pond', 0, 0x42)
     assert (raw['waits'], raw['reversals']) == (0, 8)
     assert (row['waits'], row['reversals']) == (0, 2)
-    assert [s['kind'] for s in row['exempt']['secrets']] == ['pond']
+    assert [e['kind'] for e in row['exempt']['events']] == ['pond']
 
 
-def test_a_stall_with_no_bomb_fire_or_drain_is_counted():
+def test_a_stall_with_no_bomb_fire_drain_or_drop_is_counted():
     """The owner's negative: 0x38 W's 19 WAITs, in a room where Link bombs, burns and plays nothing."""
     raw, row = _scanned('0x38W-waits', 0, 0x38)
     assert raw['waits'] == 19
-    assert row == {**raw, 'exempt': {'decisions': 33, 'waits': 0, 'reversals': 0, 'secrets': []}}
+    assert row == {**raw, 'exempt': {'decisions': 33, 'waits': 0, 'reversals': 0, 'events': []}}
+
+
+def test_waiting_on_a_kills_drop_is_not_counted():
+    """ox05 E half, seed 2017: 15 WAITs (frames 90-104) while a sword kill's death sparkle turns into its drop (the
+    owner, Dec 15: "waiting on a drop is fine")."""
+    raw, row = _scanned('ox05E-kill-drop', 0, 0x05)
+    assert raw['waits'] == 15
+    assert row['waits'] == 0
+    drop = row['exempt']['events'][0]
+    assert drop['kind'] == 'drop' and drop['frame'] - drop['from'] == 19          # the sparkle, kill to drop
+
+
+def test_waiting_after_a_kill_that_drops_nothing_is_counted():
+    """ox05 E half, seed 2072: the same kill drops nothing, and its 9 WAITs (frames 90-98) count."""
+    raw, row = _scanned('ox05E-kill-no-drop', 0, 0x05)
+    assert raw['waits'] == 9
+    assert row['waits'] == 9
+    assert [e['kind'] for e in row['exempt']['events']] == ['bomb-wall']
 
 
 def test_the_burn_is_exempt_and_the_overshoot_after_it_counts():
@@ -221,11 +239,11 @@ def test_the_burn_is_exempt_and_the_overshoot_after_it_counts():
     raw, row = _scanned('ox6dN-burn-overshoot', 0, 0x6d)
     assert raw['reversals'] == 23
     assert row['reversals'] == 8
-    burn, = row['exempt']['secrets']
+    burn, = row['exempt']['events']
     frames, codes = _visit('ox6dN-burn-overshoot')
-    after = burn['frame'] + tc.SECRET_AFTER
+    after = burn['frame'] + tc.EVENT_AFTER
     counted = [f for f, mark in zip(frames, tc.stalls(codes)) if mark == 'reversal' and f > after]
-    assert len(counted) == 8 and min(counted) - burn['frame'] > 4 * tc.SECRET_AFTER    # 36 frames after the burn
+    assert len(counted) == 8 and min(counted) - burn['frame'] > 4 * tc.EVENT_AFTER    # 36 frames after the burn
 
 
 def test_judge_again_scans_kept_replays_once(tmp_path):
@@ -247,3 +265,19 @@ def test_judge_again_scans_kept_replays_once(tmp_path):
         assert tc.main(['--judge', str(tmp_path)]) == 0
         new = json.loads((tmp_path / 'new.record.json').read_text())
         assert {(r['reversals'], r['exempt']['reversals']) for r in new['rows']} == {(0, 16)}
+
+
+def test_judge_again_rescans_a_record_from_before_the_drops(tmp_path):
+    """A row exempted before the kill's drop was an event (its ``exempt`` names 'secrets') is scanned again: its
+    record counts are restored first, so nothing is taken out twice."""
+    (tmp_path / 'replays').mkdir()
+    (tmp_path / 'replays' / 'drop.tfreplay').write_bytes((FIXTURES / 'ox05E-kill-drop.tfreplay').read_bytes())
+    _, codes = _visit('ox05E-kill-drop')
+    decisions, waits, reversals = tc.decode(bytes(codes).hex())
+    assert (waits, reversals) == (15, 4)
+    row = {'level': 0, 'room': 0x05, 'decisions': decisions, 'waits': 15, 'reversals': 0,
+           'replay': 'replays/drop.tfreplay', 'exempt': {'decisions': decisions, 'waits': 0, 'reversals': 4,
+                                                         'secrets': [{'kind': 'bomb-wall'}]}}
+    assert tc.rescan_stalls([row], tmp_path, procs=1) == (1, 0)
+    assert (row['waits'], row['reversals'], row['exempt']['waits'], row['exempt']['reversals']) == (0, 0, 15, 4)
+    assert tc.rescan_stalls([row], tmp_path, procs=1) == (0, 0)
