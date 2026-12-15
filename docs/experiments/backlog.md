@@ -1252,6 +1252,23 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
+- **For 2.0.5.1 (the owner's next attempt, Dec 15): the split swing taught by a corrected corpus, and repriced.**
+  - **Why:** gen5-walkers/r1 takes 181 splits in 6,700 visits, 155 of them in 5x65 W, mostly a swing behind at
+    nothing and back onto the Gibdo in front (first side hit in 12 of 127); in 5x47 and 5x26 it never splits though
+    two-sided chances occur in about half the visits (Stage1Run205's audits, `~/zelda/research/split-audit/`); no
+    BEAMS split at all (BeamSplit is finding out whether the mask or the reward is at fault: if so, fixed for .1). The
+    split is paid as designed (one side 0.85 × V, exactly), and costs no extra frames.
+  - **The price** (the owner): one side 0.6 × a plain hit of the same kind; both sides 2 × (from 1.7 ×).
+  - **The corrected corpus** (the owner's "rewrite replay"; his directive, the lead's details): after 2.0.5.0's student
+    is trained, the finished student playing. Source: the mined visits (`triforce.visit_index`). Rooms: only those
+    where two-sided chances actually occur, found with no false negatives (the counterfactual audit over every sword
+    room's visits, beams included). At each visit, stop at the first wrong swing: a plain swing (SWORD or BEAMS) where
+    a split of the same kind would hit two, or a split that hits only one. Decide by trying both from the saved state
+    (exact, the teacher's aid), take the right one, and let the student play on from there; at every later swing,
+    the same test. 8-16 threads a visit until a few come out with no damage and every swing right. Those visits
+    replace the mined ones in the rooms that needed a fix; rooms that didn't keep theirs. Once is enough (the owner:
+    later generations inherit it from their own play).
+
 - **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
   rollout-bound training's steps/s follow the CPU it gets: gen5-others/r1 ran 764 steps/s with nothing beside it, 28%
   above its normal of 598, and 260-390 beside another training, an exit check (`teacher_check --parallel 16` a side)
