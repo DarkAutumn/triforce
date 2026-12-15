@@ -1,10 +1,10 @@
 """`triforce.split_corpus` (docs/split-corpus.md): the swing judge on recorded visits of 2.0.4.0's games
-(`tests/fixtures/split_corpus/`, `make_fixtures.py`), the rewalk's search on a scripted env, and both passes' ledgers,
-resume and progress."""
+(`tests/fixtures/split_corpus/`, `make_fixtures.py`), the rewalk's search on a scripted env, both passes' ledgers,
+resume and progress, and the finish's files, parity and gates."""
 
 import json
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -352,3 +352,67 @@ def test_the_rewalk_goes_on_from_its_ledger_and_counts_visits(tmp_path, monkeypa
 def test_rooms_are_read_in_the_index_s_labels():
     assert S.parse_rooms(['5x65,ox2c', '0x77c', '5:0x26']) == {'5x65', '0x2c', '0x77c', '5x26'}
     assert S.parse_rooms(None) is None
+
+
+# ------------------------------------------------------------------------------------------------ finish
+
+def rows(n: int, value: int) -> dict:
+    return {'actions': np.full((n, 3), value, np.int64), 'mask': np.ones((n, 143), bool),
+            'obs/x': np.full((n, 2), value, np.float32)}
+
+
+def finish_case(tmp_path):
+    """A work folder: 2 games, each a visit of steps 124 (5x65 E) and 123 (5x66 S); po/0's 5x65 visit had a wrong
+    swing and was fixed; the base's files as the converter would have written them from the same visits."""
+    from triforce.demos import write_demos
+    folder = tmp_path / 'c1'
+    (folder / S.SCAN_ROWS).mkdir(parents=True)
+    sample = tmp_path / 'sample.jsonl'
+    sample.write_text('\n'.join(json.dumps(x) for x in [{'kind': 'visit-sample', 'sets': []},
+                      *({'set': 'po', 'seed': s, 'index': i, 'step': 124 - i} for s in (0, 1) for i in (0, 1))]))
+    S.write_plan(folder, {'kind': S.KIND, 'name': 'c1', 'route': 'd3first', 'sample': str(sample),
+                          'sample_sha1': S.sha1_file(sample), 'swing_check': S.swing_check_version()})
+    scanned = {(s, i): rows(3 + i + s, 10 * s + i) for s in (0, 1) for i in (0, 1)}
+    for s in (0, 1):
+        name = S.rows_name(f'po/{s}/0')
+        S.write_npz(folder / S.SCAN_ROWS / name, {f'{i}/{k}': v for i in (0, 1) for k, v in scanned[(s, i)].items()})
+        S.Ledger(folder / S.SCAN_LEDGER).append({
+            'key': f'po/{s}', 'set': 'po', 'seed': s, 'replay': f'{s}.tfreplay', 'replay_sha1': 'x', 'rows_file': name,
+            'visits': [{'step': 124 - i, 'index': i, 'room': ['5x65', '5x66'][i], 'door': ['5_65e', '5_66s'][i],
+                        'family': 'gibdo', 'frame_in': 100 * i, 'status': 'ok', 'baseline': 500, 'swings': 1,
+                        'chances': 1, 'wrong': [{'k': 1}] if (s, i) == (0, 0) else []} for i in (0, 1)]})
+    fixed = rows(4, 99)
+    S.write_npz(folder / S.REWALK_ROWS / S.rows_name('po/0/0'), fixed)
+    S.Ledger(folder / S.REWALK_LEDGER).append({'key': 'po/0/0', 'status': 'fixed', 'frames': 450, 'baseline': 500,
+                                               'room': '5x65', 'seconds': 1.0})
+    base = tmp_path / 'base'
+    for i, door in ((0, '5_65e'), (1, '5_66s')):
+        write_demos(base / f'mined-{door}.npz', S.concat([scanned[(0, i)], scanned[(1, i)]]))
+    (base / 'mined-0_77c.npz').write_bytes(b'another step')
+    args = SimpleNamespace(name='c1', work=str(tmp_path), base=str(base), install=False, allow_pending=False,
+                           min_fixed=0.5, force=False)
+    return folder, base, scanned, fixed, args
+
+
+def test_finish_replaces_the_fixed_steps_file_and_keeps_the_others(tmp_path, monkeypatch):
+    monkeypatch.setattr(S.jobs, 'require_job', lambda: None)
+    folder, base, scanned, fixed, args = finish_case(tmp_path)
+    assert S.finish(args) == 0
+    out = folder / S.CORPUS
+    with np.load(out / 'mined-5_65e.npz') as data:   # po/0's fixed rows, then po/1's right ones
+        assert np.array_equal(data['actions'], np.concatenate([fixed['actions'], scanned[(1, 0)]['actions']]))
+    assert (out / 'mined-5_66s.npz').read_bytes() == (base / 'mined-5_66s.npz').read_bytes()
+    assert (out / 'mined-0_77c.npz').read_bytes() == b'another step'
+    manifest = json.loads((out / S.MANIFEST).read_text())
+    assert (manifest['fixed'], manifest['hits'], manifest['base']['parity']) == (1, 0, {'checked': 1, 'differ': []})
+    assert manifest['replaced']['124'] == {'file': 'mined-5_65e.npz', 'rows': 8, 'visits': 2, 'fixed': 1}
+
+
+def test_finish_refuses_a_base_its_scan_does_not_match(tmp_path, monkeypatch):
+    from triforce.demos import write_demos
+    monkeypatch.setattr(S.jobs, 'require_job', lambda: None)
+    _, base, scanned, _, args = finish_case(tmp_path)
+    write_demos(base / 'mined-5_66s.npz', scanned[(0, 1)])        # one visit short: the converter dropped one
+    with pytest.raises(S.CorpusError, match='differ from the base'):
+        S.finish(args)
+    assert S.finish(SimpleNamespace(**{**vars(args), 'force': True})) == 0

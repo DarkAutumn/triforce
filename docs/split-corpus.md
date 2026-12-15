@@ -237,13 +237,86 @@ as the sample allowed it to be.
   new name, compared with this one by their manifests. A task picks the files up as it picks the mined ones: the
   file names are the mined ones.
 
-## Measurements
+## Measurements: the smoke (Dec 15, 2.0.4.0's games)
 
-(filled from the measurement jobs; see below)
+Both passes through the queue, express, `--jobs 8`, while two trainings held the machine (load 25-38). The source:
+2.0.4.0's no-pickup N=150 sample (`~/git/triforce-gen55/target/nopickup/sets/route-po+fresh.sample-150.jsonl`,
+39,705 visits over its 2,000 new-route games), its first 50 games. 2.0.4.0 never split (the switch was off), so every
+wrong swing it holds is a plain one; 2.0.5.0's games will hold its splits too.
+
+**Pass 1** (`scan ... --limit 50`, job #7751, work folder `~/triforce-shared/jobs/7751-SplitCorpus-smoke-split-scan/
+split-corpus/smoke-204/`):
+
+| | |
+|---|---|
+| replays, visits | 50, 1,044 (every one played: 0 dropped, 0 errors) |
+| wall | 40 s; 276 CPU-s summed: **0.26 s a visit**, 5.5 s a game |
+| visits holding a swing (the cheap prefilter's keep: a visit with no swing judges nothing) | 360 (34%) |
+| swings a visit, in those | 6.7 |
+| swings judged | 2,404: 675 by the exact shortcut (28%: fewer than two monsters), 1,704 right, **25 wrong** |
+| swings played to judge them | 8,703 (3.6 a swing, 4.6 a swing past the shortcut) |
+| a two-way check | ~10 ms a judgement in isolation (11 in 0.11 s, the profile below); at most 32 ms a played swing under load (the whole scan's time over its tries) |
+| visits with a wrong swing | **22 (2.1% of visits, 6.1% of the visits holding a swing)**, in 18 route steps; every one a plain swing where a split hits two (21 a SWORD split, 4 a BEAMS split) |
+| unjudged, refused | 0, 0 |
+| rows kept | 12 MB (about 460 MB for a 40,000-visit sample) |
+
+**Pass 2** (`rewalk --families <walkers' and overworld's>`, job #7755): only the visits whose family a gen5 teacher
+plays could be rewalked (2.0.4.0's own networks are refused by the split check, as they must be: they never trained
+with the split): 10 of the 22 (the 12 others, Darknuts, Goriyas, Wizzrobes and an equipment room, wait for 2.0.5.0's
+student). The student `2.0.4.0+@walkers=gen5-walkers/r1+@overworld=gen5-overworld/r1`, each slot at its act mode
+(`temperature:0.5+relax:16`).
+
+| room | baseline | fixed at | saved | seconds | frames emulated | passes | branches | the recorded tail finished |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 0x54 | 248 | 248 | 0 | 57 | 4,478 | 2 | 24 | yes |
+| 9x51 | 387 | 376 | 11 | 63 | 27,056 | 3 | 168 | no |
+| 6x58 | 530 | 519 | 11 | 64 | 13,932 | 3 | 120 | yes |
+| 5x26 | 386 | 386 | 0 | 70 | 21,970 | 2 | 108 | yes |
+| 1x43 | 294 | 292 | 2 | 70 | 40,108 | 3 | 252 | yes |
+| 1x53 | 522 | 464 | 58 | 14 | 21,693 | 4 | 96 | yes |
+| 9x56 | 794 | 579 | 215 | 72 | 22,336 | 3 | 108 | yes |
+| 2x3e | 603 | 529 | 74 | 83 | 50,726 | 4 | 456 | no |
+| 5x26 | 386 | 386 | 0 | 23 | 44,641 | 2 | 192 | yes |
+| 3x4a | 530 | 522 | 8 | 106 | 74,458 | 14 | 504 | no |
+
+- **10 of 10 fixed, none slower than its baseline, no hit** (each verified by the visit criteria frame by frame); 379
+  frames saved in all, 0-215 a visit; three at exactly their baseline (the recorded tail after the corrected swing).
+- **A visit: 62 s on average** (14-106 s) at 8 processes on the loaded machine; the first visit of a process pays the
+  network's and the env's loading.
+- **A branch segment**: 158 frames and 0.31 s on average (2,028 branches, 321,398 frames, 622 s).
+- **Where the time goes** (one 5x26 visit profiled alone, 16.7 s): the env's steps 6.8 s (1,487 steps, 4.6 ms
+  each: the executor, the look-ahead, the observation), the student's forward 7.6 s (5.2 ms a decision on one CPU
+  core: hitnet has no Rust copy), the swing judgements 0.1 s, and a routes.yaml read per verification 0.8 s (now
+  read once a process).
+
+**The beams judge against BeamSplit's** (`~/zelda/research/beam-split/branches.jsonl`: every BEAMS d SPLIT played at
+1,733 decisions of the gen5 walkers' Gibdo reads, the critic's pay recorded; each decision reached as BeamSplit
+reached it, RAM equal at all 1,733): of 6,894 BEAMS splits, the judge and the critic agree on 6,892 (205 two-sided,
+6,687 not). The two others are one decision's neighbours (`00002563-win`, decisions 11 and 12, BEAMS S SPLIT) where the
+critic paid both sides for one monster (slot 2: a first-side hit by a weapon other than the blade or the beam, then
+the beam): the rule wants two monsters, so it calls them one-sided. A question for the critic, not this tool.
 
 ## The cost on 5,000 games
 
-(filled from the measurements)
+2.0.5.0's sample at N=150 is about 40,000 visits whatever the games (2.0.4.0's: 39,705 from 2,000), so the cost
+follows the visits, not the games.
+
+- **Pass 1**: 40,000 x 0.26 s = 2.9 CPU-hours: **about 25 minutes at 8 processes**. The progress bar counts the
+  ~5,000 replays.
+- **Pass 2**, visits to rewalk: at 2.0.4.0's rate (2.1%) about 840; at the lead's sizing (Stage1Run205's chances: about
+  30% of the visits holding a swing, 34% of all) about 4,100. 2.0.5.0 splits, so its one-sided splits add to the
+  plain swings 2.0.4.0 got wrong: plan for the high end.
+  - at the smoke's 62 s a visit and 8 processes: **840: 1.8 h; 4,100: 8.8 h**;
+  - the worst case, every visit its 120 s cap: 4,100: 17 h;
+  - a retry sweep of the drops at `--budget-frames 450000 --wall 300`: 20% of 4,100 dropped would be 8.5 h more.
+- **Finish**: minutes (copies and npz writes).
+- **The target: inside a day**, two at the very worst. Nothing here costs weeks.
+
+**The knobs that trade speed for quality** (pass 2): `--budget-frames` (150,000) and `--wall` (120 s) the budget a
+visit; `--patience` (2) how long it keeps looking past a finisher; `--branches` (12) and `--keep` (4) the beam's
+width; `--restarts` (4); `--segment-frames` (480); `--act` how branches draw (default the slot's own); `--jobs`
+processes (8 while two trainings run; 16 on a quiet machine about halves the wall); and `--retry` sweeps for the drops
+only. Pass 1 has no quality knob: it is exact.
 
 ## The commands (2.0.5.0's sets, the day it lands)
 

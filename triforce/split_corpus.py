@@ -416,6 +416,16 @@ def _route_steps(route: str) -> list:
     return _ROUTE_STEPS[route]
 
 
+_ROUTES: dict = {}
+
+
+def _route(route: str):
+    """``visit_index.Route`` (its routes.yaml read once a process: 0.8 s a read, once per finisher verified)."""
+    if route not in _ROUTES:
+        _ROUTES[route] = V.Route(route)
+    return _ROUTES[route]
+
+
 class TorchStudent:
     """A student network acting on one observation at a time on the CPU (a ``nets`` network, ``hitnet``, has no Rust
     copy: the pools serve it from torch): ``joint_log_probs(obs)`` as ``_native.Policy``'s, (``[1, 352]`` joint
@@ -686,7 +696,7 @@ def verify(row: dict, route: str, replay: dict, game, links: Path, actions: list
     end = ram[-1].tobytes()
     record = {**replay['visits'][row['index']], 'bombs_out': end[V.BOMBS], 'health_out': V.health(end),
               'goal_alive_out': 1}
-    judge = V.VisitJudge(V.Route(route), row['step'], record, 0, ram[0], fail_early=True)
+    judge = V.VisitJudge(_route(route), row['step'], record, 0, ram[0], fail_early=True)
     b = ram[0].tobytes()
     for at in range(1, len(ram)):
         pb, b = b, ram[at].tobytes()
@@ -940,12 +950,13 @@ def concat(parts: list) -> dict:
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 
 
-def parity(folder: Path, base: Path, by_step: dict, wrong_steps: set) -> dict:
-    """The scan's rows of every route step without a wrong swing against the base's file of it (the converter's): the
-    steps checked and those that differ (another commit's masks, a visit the converter dropped and the scan kept)."""
+def parity(folder: Path, base: Path, by_step: dict, skip: set) -> dict:
+    """The scan's rows of every route step not in ``skip`` (a wrong swing's, or one not scanned whole) against the
+    base's file of it (the converter's): the steps checked and those that differ (another commit's masks, a visit the
+    converter dropped and the scan kept)."""
     checked, differ = 0, []
     for step, visits in sorted(by_step.items()):
-        if step in wrong_steps or not visits:
+        if step in skip or not visits:
             continue
         path = base / V.demos_file(visits[0][1]['door'])
         if not path.is_file():
@@ -985,11 +996,15 @@ def finish(args) -> int:
     pending = sorted(k for k in wrong if rewalked.get(k, {}).get('status') in (None, 'error'))
     fixed_keys = {k for k in wrong if rewalked.get(k, {}).get('status') == 'fixed'}
     share = len(fixed_keys) / len(wrong) if wrong else 1.0
-    checks = parity(folder, base, by_step, wrong_steps)
+    _, sampled = V.read_sample(plan['sample'])
+    unscanned = [r for r in sampled if visit_key(r) not in scanned]
+    checks = parity(folder, base, by_step, wrong_steps | {r['step'] for r in unscanned})
     print(summary_text(folder))
     print(f"fixed {len(fixed_keys)} of {len(wrong)} visits with a wrong swing ({share:.0%}); parity with {base}: "
           f"{checks['checked']} steps checked, {len(checks['differ'])} differ", flush=True)
     problems = [*([f"{len(errors)} scanned visits errored (e.g. {errors[0]}): scan again"] if errors else []),
+                *([f"the scan holds {len(sampled) - len(unscanned)} of the sample's {len(sampled)} visits (a dry "
+                   "run's): scan to the end"] if unscanned else []),
                 *([f"the scan's rows differ from the base in {'; '.join(checks['differ'][:5])}"]
                   if checks['differ'] else []),
                 *([f"only {share:.0%} of the visits with a wrong swing were fixed, under --min-fixed "
