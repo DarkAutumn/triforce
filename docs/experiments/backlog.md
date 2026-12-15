@@ -1255,9 +1255,14 @@ paired on fresh seeds and 9x16's hits a visit.
 - **For 2.0.5.1 (the owner's next attempt, Dec 15): the split swing taught by a corrected corpus, and repriced.**
   - **Why:** gen5-walkers/r1 takes 181 splits in 6,700 visits, 155 of them in 5x65 W, mostly a swing behind at
     nothing and back onto the Gibdo in front (first side hit in 12 of 127); in 5x47 and 5x26 it never splits though
-    two-sided chances occur in about half the visits (Stage1Run205's audits, `~/zelda/research/split-audit/`); no
-    BEAMS split at all (BeamSplit is finding out whether the mask or the reward is at fault: if so, fixed for .1). The
-    split is paid as designed (one side 0.85 × V, exactly), and costs no extra frames.
+    two-sided chances occur in about half the visits (Stage1Run205's audits, `~/zelda/research/split-audit/`); the
+    shipped it2280 splits in 7 of the 1,279 visits with a two-sided chance (4x32 126 of 200, 1x33 93, 6x58 78, 9x56 75,
+    2x3e 74, ...). No BEAMS split at all, and **no bug** (BeamSplit, `~/zelda/research/beam-split/README.md`): the mask
+    offers it wherever BEAMS (1,733 of 2,279), the beam always leaves the new way (5,578 of 5,578), and it pays as
+    designed (two sides 0.85, one 0.425 against a plain beam's 0.5); but a two-sided chance with beams ready came up at
+    only 156 of 32,457 Gibdo-room decisions (the last beam usually still flying), so the network pushed the beams split
+    to about 0 (0.004% at those 156) without learning the rare case. The split is paid as designed and costs no extra
+    frames; the 5x65 W habit is 88 of 155 splits sweeping behind at nothing and hitting forward, at 85% of a plain hit.
   - **The price** (the owner): one side 0.6 × a plain hit of the same kind; both sides 2 × (from 1.7 ×).
   - **The corrected corpus** (the owner's "rewrite replay"; his directive, the lead's details): after 2.0.5.0's student
     is trained, the finished student playing. **Source: only 2.0.5.0's own 5,000 games** (the final model's two
