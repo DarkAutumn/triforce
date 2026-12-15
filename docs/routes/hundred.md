@@ -133,49 +133,60 @@ right one, hiding cave `$1F` (person `$79`: magic shield 90, food 100, heart 10)
 It lies two rooms N of Level 8's door (0x6d N, 0x5d N) and the recorder is played there to Level 3. The other food
 shops: 0x34 (cave `$20`, 60, an Armos; reached by d3first's dock warp, not on his route), 0x46 and 0x12 (100).
 
-## The rupee budget (no drops)
+## The rupee budget
+
+**The owner's decision (Dec 15):** "Add 0x28's tree. We take that one. For now we don't add the 10 rupee other
+ones. 10 rupees aren't worth the time. For the 100% route, we rely on some rupee drops." So 0x28's tree (30, walked)
+is on the route at its crossing after Level 1; 0x56's tree (10) and 0x4e's Armos (10) are not; **the rest comes from
+the rupees Link picks up in play.**
 
 Purchases his route forces, from the ROM's cave wares (levelblock-ow.md "Caves"): the blue candle at 0x0c (cave
 `$1E`: 60), the first bomb upgrade (100), the wood arrows at 0x25 (cave `$1D`: 80), the food at 0x4d (`$1F`: 100), the
 second bomb upgrade (100): **440**, and one rupee an arrow (Level 6's Gohma 1, Level 8's Gohma 3, Ganon 1). His rupee
-rooms: 0x3d (cave `$21`, Armos: 30), 0x2d (`$21`, bomb: 30), 0x0f (`$22`, open: 100), 0x48 (`$21`, tree: 30), 0x6b
-(`$22`, tree: 100), 0x62 (`$22`, tree: 100): **390**, and Level 8's Manhandla in 0x7d leaves 5 (a forced fight).
+rooms and 0x28: 0x3d (cave `$21`, Armos: 30), 0x2d (`$21`, bomb: 30), 0x0f (`$22`, open: 100), 0x48 (`$21`, tree: 30),
+0x28 (`$21`, tree: 30), 0x6b (`$22`, tree: 100), 0x62 (`$22`, tree: 100): **420**, and Level 8's Manhandla in 0x7d
+leaves 5 (a forced fight).
 
-| Event | Rupees | Purse |
-|---|---:|---:|
-| 0x3d Armos | +30 | 30 |
-| 0x2d rock wall | +30 | 60 |
-| 0x0f | +100 | 160 |
-| **0x0c blue candle** | −60 | 100 |
-| **5:0x17 bomb upgrade** | −100 | 0 |
-| 0x48 tree | +30 | 30 |
-| **0x25 arrows** | −80 | **short 50** |
-| Level 6's Gohma, 1 arrow | −1 | short 1 more |
-| 0x6b tree | +100 | |
-| Level 8: 0x7d's 5, the Gohma's 3 arrows | +2 | |
-| **0x4d food** | −100 | |
-| 0x62 tree | +100 | |
-| **7:0x48 bomb upgrade** | −100 | |
-| Ganon, 1 arrow | −1 | |
+| Event | Rupees | Purse, no pickups | Pickups needed by then |
+|---|---:|---:|---:|
+| 0x3d Armos | +30 | 30 | |
+| 0x2d rock wall | +30 | 60 | |
+| 0x0f | +100 | 160 | |
+| **0x0c blue candle** | −60 | 100 | 0 |
+| **5:0x17 bomb upgrade** | −100 | 0 | 0 |
+| 0x48 tree | +30 | 30 | |
+| 0x28 tree | +30 | 60 | |
+| **0x25 arrows** | −80 | **short 20** | **20** |
+| Level 6's Gohma, 1 arrow | −1 | **short 21** | **21** |
+| 0x6b tree | +100 | 79 (with 21: 100) | |
+| Level 8: 0x7d's 5, the Gohma's 3 arrows | +2 | 81 (102) | |
+| **0x4d food** | −100 | short 19 (2) | 21 |
+| 0x62 tree | +100 | 81 (102) | |
+| **7:0x48 bomb upgrade** | −100 | short 19 (2) | 21 |
+| Ganon, 1 arrow | −1 | short 20 (1) | 21 |
 
-**Short by 50 at 0x25's arrows, and by one more rupee for Level 6's Gohma.** Everything after closes: with 51 more
-before 0x25 the purse runs 1 → 100 → 102 → 2 → 102 → 2 → 1. (The purse never nears its cap of 255.) Rooms that
-provide them, on or beside his way before 0x25 (none of them in his list, so the draft only notes the first two):
+**21 rupees picked up by Level 6's Gohma, 20 of them by 0x25, close the whole route** (the owner's "about 22");
+nothing after needs more (the purse then runs 0 → 100 → 102 → 2 → 102 → 2 → 1, never near its cap of 255). The
+purchases before 0x25 never run short. Each arrow shot on a Pols Voice (his reminder: 8:0x4c, 8:0x1f) needs one
+more.
 
-- **0x56's tree, 10** (walked with the blue candle): the route crosses 0x56 (W → N) on the way to Level 1; a burn
-  and a cave, no extra room.
-- **0x28's tree, 30** (walked Dec 15, from (D0,BD) facing N): crossed (S → W) after Level 1, before 0x27's wrap; no
-  extra room.
-- **0x4e's Armos, 10** (walked Dec 15, touched from below at (A0,8D)): beside 0x4d, which the route crosses twice
-  before Level 5; +2 rooms.
-- 5:0x57's 5 (its 5 Zols killed, on the way) or Level 6's 0x28 (its Wizzrobes killed) for the Gohma's arrow; 0x67's
-  30 (bomb wall, walked) or 0x13's 30 (bomb wall beside 0x24, walked; 0x24 N, 0x14, 0x13 and back: +4 rooms, a bomb)
-  for more room.
+**How often real play has them (a rough read, Dec 15, `hundred_walks.py drop_rupees`, job #7617):** 2.0.4.0's games
+on the new route (harvest `261214-gen6h`, 300 arrivals a door), d3first's purse before its first purchase less the cave
+rupees its flags show taken (0x3d's 30, 0x0f's 100): what it picked up in play (drops, and any rupees lying in
+rooms) over Levels 3, 4, 1, 2 and 5 and their legs, the dungeons his route has done by 0x25.
 
-0x56 + 0x28 + 0x4e give exactly the 50; the arrow for Level 6's Gohma then needs one rupee from 5:0x57, Level 6's
-0x28, 0x13 or a drop. Food at 0x34 (60) would save 40 but is off his route. 0x26, crossed by his wrap, also sells
-food (cave `$1F` behind a bomb wall at (30,50), reachable from the wrap's arrival rows: the grid of Dec 15) at the
-same 100, but before Level 6, where the purse is shortest.
+| Where (d3first) | Arrivals | Min | Quartiles | Median | Max | 20 or more | 21 or more | 30 or more |
+|---|---:|---:|---|---:|---:|---:|---:|---:|
+| 0x0b, out of Level 5 | 300 | 17 | 32, 44 | 38 | 61 | 98% | 98% | 84% |
+| 0x34, set down by the dock warp | 300 | 12 | 32, 44 | 38 | 61 | 97% | 97% | 81% |
+
+So **about 2-3% of runs would reach 0x25 short** (by a few rupees: the lowest had 12-17) and have the rest cheated
+there (`requires_rupees` tops a short purse up, counted). Rough: d3first's overworld legs differ from his, his route
+adds Level 2's 0x4f and 0x3e and Level 4's 0x12 fights, and only runs that got that far are counted.
+
+Not taken (walked, for a later change): 0x56's tree 10, 0x4e's Armos 10, 0x13's rock wall 30 (+4 rooms, a bomb),
+0x67's 30, 5:0x57's 5. Food at 0x34 (60) would save 40 but is off his route; 0x26, crossed by his wrap, sells food
+(cave `$1F` behind a bomb wall at (30,50)) at the same 100, before Level 6, where the purse is shortest.
 
 An option some runs use (outside our one-life rule, so only noted): the money-making game at the start (0x1f's cave,
 and others of cave `$16`), resetting the console when it does not pay.
@@ -345,10 +356,7 @@ the recorder steps and the whirlwinds (`macros: hundred: {whirlwinds: [0x0b, 0x4
 
 ## Open for the owner
 
-1. The rupees: 50 short at 0x25 (and 1 for Level 6's Gohma) with no drop. Walked now: 0x56's tree 10, 0x28's tree
-   30 (both on the way), 0x4e's Armos 10 (+2 rooms): exactly the 50. The Gohma's rupee: 5:0x57's 5, Level 6's 0x28,
-   0x13's 30 (+4 rooms, a bomb) or a drop. Which does he take? (His reminder's arrows on the Pols Voices of 8:0x4c and
-   8:0x1f cost a rupee a shot from the same purse: with 5:0x57's 5, at most 5 such arrows before Ganon's; with 0x13's
-   30, at most 30.)
+1. The rupees: answered (the owner, Dec 15): 0x28's tree on the route, the 10-rupee rooms off, the rest from drops:
+   21 picked up by Level 6's Gohma (20 by 0x25); 97-98% of 2.0.4.0's runs had that many ("The rupee budget").
 2. The barrier: answered (the HUD's edge; VWrap's).
 3. Keys: answered (3:0x4b's key left). No dungeon runs short; no key spare before the magic key (above).

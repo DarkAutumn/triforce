@@ -189,7 +189,7 @@ hundred:
   - {leg: 'Level 5 to Level 1: the whistle to Level 4, 0x47''s heart, 0x48''s rupees', level: 0, room: '0x0b', entry: cave, exit: recorder, note: '"Whistle to d4": two plays facing down as Link comes out (d3first''s; walked with this route''s pieces, below)'}
   - {level: 0, room: '0x45', entry: recorder, exit: S, note: 'the raft S'}
   - {level: 0, room: '0x55', entry: N, exit: E, note: 'off the dock, E (d3first)'}
-  - {level: 0, room: '0x56', entry: W, exit: N, note: 'proposed to close the rupee budget (not in the owner''s list): burn the tree at (A0,A0) from (A0,BD) facing N (walked): 10 (walked)'}
+  - {level: 0, room: '0x56', entry: W, exit: N, note: 'crossed; its tree (10) is not burned (the owner, Dec 15: "10 rupees aren''t worth the time")'}
   - {level: 0, room: '0x46', entry: S, exit: E}
   - {level: 0, room: '0x47', entry: W, exit: cave, note: '"grab heart container on way to d1": burn the tree at (B0,B0) from above, (B0,8D) facing S (walked): take-any cave'}
   - {level: 0, room: '0x47', in_cave: true, entry: S, exit: S, note: 'the heart container, the right ware (11) (walked)'}
@@ -217,7 +217,7 @@ hundred:
   - {level: 1, room: '0x36', entry: W, exit: triforce}
   - {leg: 'Level 1 to Level 6: the arrows, the bracelet, the magic sword', level: 0, room: '0x37', entry: cave, exit: E}
   - {level: 0, room: '0x38', entry: W, exit: N}
-  - {level: 0, room: '0x28', entry: S, exit: W, note: 'proposed to close the rupee budget (not in the owner''s list): burn the tree at (D0,A0) from (D0,BD) facing N: 30 (walked Dec 15)'}
+  - {level: 0, room: '0x28', entry: S, exit: W, note: 'the tree at (D0,A0), burned from (D0,BD) facing N: 30 (the owner, Dec 15: "Add 0x28''s tree. We take that one."; walked Dec 15)'}
   - {level: 0, room: '0x27', entry: E, exit: W, wrap: true, note: '"screen wrap ox27 -> ox26": the E wrap on rows Y $75-$8D lands on the W part at X $00, Left into 0x26 (walked Dec 15; rows $55-$6D also wrap but land 0x26 in a closed pocket at X $F0)'}
   - {level: 0, room: '0x26', entry: E, exit: W, wrap: true, note: '"-> ox25": the E wrap onto 0x26''s solid W edge on rows Y $75-$8D, Left into 0x25 (walked Dec 15; game.yaml needs the W wrap exit, span [7, 10])'}
   - {level: 0, room: '0x25', entry: E, exit: W, takes: [wood-arrow], note: '"buy arrows": the open shop (cave $1D at tile (20,2)), the right ware: 80 (walked Dec 15)'}

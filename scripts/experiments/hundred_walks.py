@@ -773,11 +773,38 @@ def scout_d2():
     report(w, '2:0x2e')
 
 
+def drop_rupees():
+    """How many rupees d3first's real play picks up from drops before its first purchase (the owner, Dec 15: the 100%
+    route counts on about 20 by 0x25's arrows): 2.0.4.0's games on the new route (harvest `261214-gen6h`, up to 300
+    arrivals a door), at 0x0b out of Level 5 and at 0x34 set down by the dock warp, both after Levels 3, 4, 1, 2, 5
+    and before any buy.  The purse less the cave rupees the state's flags say were taken (0x3d 30, 0x0f 100)."""
+    from triforce.paths import shared_root  # pylint: disable=import-outside-toplevel
+    folder = shared_root() / 'data' / 'harvested' / '261214-gen6h'
+    w = Kept(seed=0)
+    for door in ('0bc', '34r'):
+        drops = []
+        for path in sorted(folder.glob(f'*/d3first_0_{door}_h*.state')):
+            w.game.load(str(path))
+            purse = w.r(RUPEES) + w.r(0x67D) - w.r(0x67E)
+            caves = 30 * bool(w.ow_flags(0x3D) & 0x10) + 100 * bool(w.ow_flags(0x0F) & 0x10)
+            drops.append(purse - caves)
+        drops.sort()
+        n = len(drops)
+        if not n:
+            print(f'  0x{door}: no states')
+            continue
+        cut = {k: sum(d >= k for d in drops) / n for k in (10, 15, 20, 21, 25, 30, 40)}
+        print(f'  0x{door}: {n} arrivals; drop rupees min {drops[0]} median {drops[n // 2]} max {drops[-1]}; '
+              f'quartiles {drops[n // 4]}, {drops[3 * n // 4]}; share with at least '
+              + ', '.join(f'{k}: {share:.0%}' for k, share in cut.items()))
+
+
 def main():
     require_job()
     walks = {'recorder': recorder, 'candle': candle, 'sword': sword, 'bracelet': bracelet, 'bombmen': bombmen,
              'owner_recorder': owner_recorder, 'owner_meat': owner_meat, 'owner_wraps': owner_wraps,
-             'scout_shops': scout_shops, 'scout_wraps': scout_wraps, 'scout_coast': scout_coast, 'scout_d2': scout_d2}
+             'scout_shops': scout_shops, 'scout_wraps': scout_wraps, 'scout_coast': scout_coast, 'scout_d2': scout_d2,
+             'drop_rupees': drop_rupees}
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('walk', nargs='*', default=list(walks), choices=list(walks))
     args = parser.parse_args()
