@@ -1538,7 +1538,7 @@ impl GameCompletion {
         wraps(i)
             && state.full_location() == step.location()
             && Direction::from_exit(&step.exit).is_some_and(|d| {
-                state.room().wavefront(&[Target::Dir(d)], &[], &[], false).get(state.link.tile()).is_some()
+                state.room().wavefront(&[Target::Dir(d)], &[], &[], false).get(state.path_tile()).is_some()
             })
     }
 
@@ -2124,7 +2124,7 @@ impl GameCompletion {
             if self.clips_effective() {
                 let stairs: Vec<Target> = state.room().stairs_tiles().into_iter().map(Target::Tile).collect();
                 let wavefront = state.room().wavefront(&stairs, &[], &[], true);
-                if !stairs.is_empty() && wavefront.get(state.link.tile()).is_some() {
+                if !stairs.is_empty() && wavefront.get(state.path_tile()).is_some() {
                     return None;
                 }
             }
@@ -2542,6 +2542,10 @@ impl GameCompletion {
             return vec![(Target::Tile(dock), Role::Dock { tile: dock, direction: d })];
         }
         let room = state.room();
+        // Left over the status bar (game.yaml exit `hud`): the band's edge, not the play area's.
+        if self.map.get(loc).and_then(|r| r.exits.get(d.name())).is_some_and(|exit| exit.hud) {
+            return aims(crate::room::band_exit_starts(d), Role::Exit(d)).collect();
+        }
         match room.exits.get(d) {
             Some(tiles) => aims(tiles_in_span(tiles, exit_span(&self.map, loc, d), d), Role::Exit(d)).collect(),
             // An intact game.yaml bomb wall (Dungeon 3's 0x4c E into Manhandla's room): where to bomb it from.
@@ -2557,7 +2561,7 @@ impl GameCompletion {
     /// them in a dungeon, a key or the magic key, as for the PBRS wavefront).
     fn walkable(state: &GameView, targets: &[Target]) -> bool {
         let locked: Vec<Direction> = if crate::locks::locked_doors_open(state) { PUSH_DIRECTIONS.to_vec() } else { Vec::new() };
-        !targets.is_empty() && state.room().wavefront(targets, &[], &locked, false).get(state.link.tile()).is_some()
+        !targets.is_empty() && state.room().wavefront(targets, &[], &locked, false).get(state.path_tile()).is_some()
     }
 
     /// The plain-way step of `stretch` in Link's room whose exit he can walk to, if any (re-planning: he entered the
@@ -2665,7 +2669,7 @@ pub fn stranded(state: &GameView) -> bool {
     let room = state.room();
     let mut targets: Vec<Target> = room.exits.directions().map(Target::Dir).collect();
     targets.extend(room.cave_tile.map(Target::Tile));
-    let tile = state.link.tile();
+    let tile = state.path_tile();
     room.wavefront(&targets, &[], &[], false).get(tile).is_none()
         && room.wavefront(&targets, &[], &[], true).get(tile).is_some()
 }
@@ -2728,13 +2732,14 @@ pub fn exit_is_correct(
     exit_is_correct_at(
         map,
         prev.full_location(),
-        prev.link.tile(),
+        prev.path_tile(),
         objective,
         location,
     )
 }
 
-/// `exit_is_correct` from Link's room and tile.
+/// `exit_is_correct` from Link's room and tile (`GameView::path_tile`: an exit left over the status bar, game.yaml exit
+/// `hud`, is correct only from the band).
 pub fn exit_is_correct_at(
     map: &GameMap,
     from: MapLocation,
@@ -2748,6 +2753,9 @@ pub fn exit_is_correct_at(
     let d = from.direction_to(location);
     if !d.is_cardinal() {
         return true;
+    }
+    if map.get(from).and_then(|r| r.exits.get(d.name())).is_some_and(|exit| exit.hud) {
+        return crate::room::is_band_tile(link_tile);
     }
     exit_span(map, from, d).is_none_or(|(lo, hi)| (lo..=hi).contains(&along_edge(link_tile, d)))
 }

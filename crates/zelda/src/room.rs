@@ -47,6 +47,82 @@ const GAP_BELOW_Y: i32 = 0x56;
 pub const LADDER_V: u8 = 1;
 pub const LADDER_H: u8 = 2;
 
+/// The out-of-bounds band of an overworld room (game.yaml `hud: true`, [`Room::with_hud`]; zelda-asm/docs/mechanics.md
+/// "Screen wrap (overworld)", "The vertical wrap and the status bar"): the grid points Link reaches past the top or
+/// bottom screen bound by the vertical screen wrap, nowhere else. His Y is 8 bits, so the screen is a cylinder of 32
+/// grid rows from `$3D`: rows 0-20 the play area (Y `$3D`-`$DD`), rows 21-31 the band (Y `$E5`, `$ED`, `$F5`, `$FD`
+/// below the screen, then `$05` ... `$35` over the status bar). A band position's tile is (X / 8, `BAND_ROW` + its
+/// cylinder row) ([`Room::link_tile`]): rows no play-area tile and no exit start uses, so neither a step off the play
+/// area nor an exit is ever taken for a step into the band.
+pub const BAND_ROW: i32 = 100;
+/// The band's first and last cylinder rows.
+const BAND_FIRST: i32 = 21;
+const BAND_LAST: i32 = 31;
+const BAND_ROWS: i32 = BAND_LAST - BAND_FIRST + 1;
+const BAND_CELLS: usize = (COLS * BAND_ROWS) as usize;
+/// Link's column on the overworld's E screen bound (X `$F0`).
+const EDGE_COL_E: i32 = 30;
+
+/// The cylinder row of Link's Y (any 8-bit Y; [`BAND_ROW`]): the play-area tile row for Y `$38`-`$DF`
+/// (`Position::tile`), counted on past the bottom and round over the top.
+pub fn cylinder_row(y: i32) -> i32 {
+    ((y - crate::enums::GAMEPLAY_START_Y) & 0xFF) / 8
+}
+
+/// Link at Y is in the out-of-bounds band (cylinder rows 21-31: Y `$E0`-`$FF`, `$00`-`$37`).
+pub fn in_band(y: i32) -> bool {
+    cylinder_row(y) >= BAND_FIRST
+}
+
+/// The band tile row of cylinder row `k`, and back.
+const fn band_tile_row(k: i32) -> i32 {
+    BAND_ROW + k
+}
+
+fn band_k(tr: i32) -> Option<i32> {
+    (BAND_ROW + BAND_FIRST..=BAND_ROW + BAND_LAST).contains(&tr).then_some(tr - BAND_ROW)
+}
+
+/// Link's Y on band row `k`'s grid line.
+const fn band_y(k: i32) -> i32 {
+    (k * 8 + 0x3D) & 0xFF
+}
+
+fn band_index(tc: i32, k: i32) -> usize {
+    (tc * BAND_ROWS + k - BAND_FIRST) as usize
+}
+
+/// Tiles walked from `a` to `b` (Manhattan), the band's tiles ([`BAND_ROW`]) at their cylinder rows: round the band,
+/// its last row is next to the play area's first and its first next to the play area's last.
+pub fn tile_steps(a: Tile, b: Tile) -> i32 {
+    let row = |t: Tile| band_k(t.1).unwrap_or(t.1);
+    let dr = (row(a) - row(b)).abs();
+    let dr = if band_k(a.1).is_some() || band_k(b.1).is_some() { dr.min(32 - dr) } else { dr };
+    (a.0 - b.0).abs() + dr
+}
+
+/// The band's exit starts off its W or E screen edge (columns -1 and 32 on the band rows, [`BAND_ROW`]; none for N or
+/// S, where no edge test matches in the band): the targets of an exit the route leaves over the status bar
+/// (game.yaml exit `hud`), reached from X `$00` and `$F0` (`Wavefront::step`).
+pub fn band_exit_starts(direction: Direction) -> Vec<Tile> {
+    let col = match direction {
+        Direction::E => COLS,
+        Direction::W => -1,
+        _ => return Vec::new(),
+    };
+    (BAND_FIRST..=BAND_LAST).map(|k| (col, band_tile_row(k))).collect()
+}
+
+/// Whether `tile` is a band tile or a band exit start ([`BAND_ROW`]).
+pub fn is_band_tile(tile: Tile) -> bool {
+    band_k(tile.1).is_some()
+}
+
+/// Reads past the 704-byte tile map land in the copy of bank 6's common data at `$67F0` (asm:PlayAreaTiles; mechanics.md
+/// "Outside the play area"): palette transfer records; every byte a test of Link can reach there (`$67F0`-`$680F`, from
+/// X `$F0`-`$F8`) is below `$40`, so walkable.
+const PAST_MAP_TILE: u8 = 0;
+
 /// Link holding the ladder can lay it in `location`: every dungeon room but a cellar, the overworld's ladder rooms
 /// (asm:Link_EndMoveAndAnimate@CheckLadderRoom).
 pub fn lays_ladder_in(location: MapLocation) -> bool {
@@ -192,6 +268,8 @@ pub struct Room {
     /// Per tile, the extra cost of a path-search step onto it (game.yaml `path_costs`, [`Room::with_path_costs`]);
     /// empty: none.
     path_cost: Vec<u8>,
+    /// The route plays the room's out-of-bounds band (game.yaml `hud: true`, [`Room::with_hud`]).
+    hud: bool,
     pub exits: Exits,
     pub cave_tile: Option<Tile>,
 }
@@ -231,6 +309,7 @@ impl Room {
             wrap_in: None,
             dock: None,
             path_cost: Vec::new(),
+            hud: false,
         };
         room.loaded = tiles
             .iter()
@@ -392,6 +471,75 @@ impl Room {
         self.tiles.iter().any(|&t| self.is_water(t))
     }
 
+    /// The room with its out-of-bounds band (`GameView::room`, game.yaml `hud: true`; an overworld room only): the
+    /// path search walks the band ([`BAND_ROW`]) by the game's own lookup ([`Room::game_walkable`]), and the vertical
+    /// screen wrap and the skips inside the band are the room's skips (`crate::clips`).
+    pub fn with_hud(mut self, hud: bool) -> Room {
+        self.hud = hud && self.overworld && !self.location.in_cave;
+        self.jumps = OnceLock::new();
+        self
+    }
+
+    /// The route plays the room's out-of-bounds band ([`Room::with_hud`]).
+    pub fn hud(&self) -> bool {
+        self.hud
+    }
+
+    /// Link's tile at pixel (x, y) for the path search: in a [`Room::hud`] room a band position's band tile
+    /// ([`BAND_ROW`]), else `Position::tile`.
+    pub fn link_tile(&self, x: i32, y: i32) -> Tile {
+        if self.hud && in_band(y) {
+            return (x.div_euclid(8), band_tile_row(cylinder_row(y)));
+        }
+        crate::enums::Position::new(x, y).tile()
+    }
+
+    /// The pixel position of a band tile ([`BAND_ROW`]), None for any other tile.
+    pub fn band_position(tile: Tile) -> Option<(i32, i32)> {
+        band_k(tile.1).map(|k| (tile.0 * 8, band_y(k)))
+    }
+
+    /// The game's own tile test for Link (object slot 0) at pixel (px, py) heading `direction`, in the overworld, at
+    /// any 8-bit position (asm:Tile_GetAheadOfObj, asm:Tile_GetAtObjOffset; mechanics.md "Outside the play area"): the
+    /// hotspot (X, Y + `$0B`) moved 8 up or left, 8 down (none with the hotspot at `$DD` or more), `$10` right (none at
+    /// X `$F0` or more) or none left at X below `$10`, all in 8 bits; the byte at column * 22 + (Y - `$40`) / 8 of the
+    /// tile map, whose 22-row columns run on into the next one and past the map's end (`PAST_MAP_TILE`); up and down
+    /// also the byte 22 on (the column to the right) and the higher of the two; walkable below the room's limit or in
+    /// the walkable list; room `$1F`'s gap. The band's moves ([`Room::with_hud`]); in the play area the room model's
+    /// own rule stands.
+    pub fn game_walkable(&self, px: i32, py: i32, direction: Direction) -> bool {
+        let (px, py) = (px & 0xFF, py & 0xFF);
+        let vertical = matches!(direction, Direction::N | Direction::S);
+        if vertical && self.in_gap(px, py) {
+            return true;
+        }
+        let hot = (py + 0x0B) & 0xFF;
+        let (x, y) = match direction {
+            Direction::N => (px, (hot - 8) & 0xFF),
+            Direction::S if hot >= 0xDD => (px, hot),
+            Direction::S => (px, (hot + 8) & 0xFF),
+            Direction::W if px < 0x10 => (px, hot),
+            Direction::W => (px - 8, hot),
+            Direction::E if px >= 0xF0 => (px, hot),
+            Direction::E => (px + 0x10, hot),
+            _ => return false,
+        };
+        let at = (x >> 3) * ROWS + (((y - 0x40) & 0xFF) >> 3);
+        let fetch = |i: i32| self.tiles.get(i as usize).copied().unwrap_or(PAST_MAP_TILE);
+        let tile = if vertical { fetch(at).max(fetch(at + ROWS)) } else { fetch(at) };
+        tile < self.threshold || ow_override(tile)
+    }
+
+    /// Link on band row `k` at column `tc` moves `direction` ([`Room::game_walkable`]); E from X `$F0` and W from X
+    /// `$00` are the screen edges, which change the room whatever the tile (asm:Link_CheckScreenEdge).
+    fn band_can_move(&self, tc: i32, k: i32, direction: Direction) -> bool {
+        match direction {
+            Direction::E if tc == EDGE_COL_E => true,
+            Direction::W if tc == 0 => true,
+            _ => self.game_walkable(tc * 8, band_y(k), direction),
+        }
+    }
+
     /// The room's grid-point skips as path-search jumps (`crate::clips::skip_jumps`), built once per room model.
     pub fn skip_jumps(&self) -> &[Jump] {
         self.jumps.get_or_init(|| crate::clips::skip_jumps(self))
@@ -494,6 +642,11 @@ impl Room {
 
     /// Whether Link at pixel (px, py) can move in `direction` (exact NES hotspots).
     pub fn can_link_move_from(&self, px: i32, py: i32, direction: Direction) -> bool {
+        // Past the top or bottom bound (the band, [`BAND_ROW`]) of a room whose band the route plays the room model has
+        // no tiles: the game's own lookup. Elsewhere unchanged (a ladder's probes 8 pixels over the top row read open).
+        if self.hud && in_band(py) {
+            return self.game_walkable(px, py, direction);
+        }
         let feet_row = (py - 53).div_euclid(8);
         match direction {
             Direction::W => self.passable((px - 8).div_euclid(8), feet_row, LADDER_H),
@@ -577,6 +730,9 @@ impl Room {
 
     /// Tile-space movement check used by the wavefront (Link's top-left tile at (tc, tr)).
     pub fn can_move(&self, tc: i32, tr: i32, direction: Direction) -> bool {
+        if let Some(k) = band_k(tr).filter(|_| self.hud) {
+            return self.band_can_move(tc, k, direction);
+        }
         match direction {
             Direction::E => tr + 1 < ROWS && self.passable(tc + 2, tr + 1, LADDER_H),
             Direction::W => tr + 1 < ROWS && self.passable(tc - 1, tr + 1, LADDER_H),
@@ -790,6 +946,10 @@ impl Room {
                     if let Some(tiles) = self.exits.get(direction) {
                         group(direction, tiles);
                     }
+                    // From the band the W and E screen edges change the room as from the play area.
+                    if self.hud {
+                        starts.extend(band_exit_starts(direction));
+                    }
                 }
                 Target::Tile(tile) => match self.exits.direction_of(tile) {
                     Some(direction) => group(direction, &[tile]),
@@ -857,6 +1017,8 @@ fn ladder_only_tiles(room: &Room) -> [bool; CELLS] {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wavefront {
     grid: Vec<i32>,
+    /// A [`Room::hud`] room's band ([`BAND_ROW`], by `band_index`); empty elsewhere.
+    band: Vec<i32>,
     offscreen: Vec<Tile>,
     /// The skips the search used (`Room::wavefront` with clips), for walking down it (`Wavefront::jumps_from`).
     jumps: Vec<Jump>,
@@ -864,10 +1026,13 @@ pub struct Wavefront {
 
 impl Wavefront {
     fn compute(room: &Room, starts: HashSet<Tile>, impassible: &HashSet<Tile>, jumps: &[Jump]) -> Wavefront {
-        let mut grid = vec![-1i32; CELLS];
-        let mut offscreen = Vec::new();
         let mut starts: Vec<Tile> = starts.into_iter().collect();
         starts.sort_unstable();
+        if room.hud {
+            return Self::compute_hud(room, &starts, impassible, jumps);
+        }
+        let mut grid = vec![-1i32; CELLS];
+        let mut offscreen = Vec::new();
         for &tile in &starts {
             if in_bounds(tile.0, tile.1) {
                 grid[index(tile.0, tile.1)] = 0;
@@ -918,7 +1083,7 @@ impl Wavefront {
                     todo.push_back(((nx, ny), dist + 1));
                 }
             }
-            let mut w = Wavefront { grid, offscreen, jumps: Vec::new() };
+            let mut w = Wavefront { grid, band: Vec::new(), offscreen, jumps: Vec::new() };
             w.place_ladder_stands(room, &ladder_only, &toward);
             return w;
         }
@@ -951,9 +1116,104 @@ impl Wavefront {
                 todo.push(Reverse((dist + cost, (nx, ny))));
             }
         }
-        let mut w = Wavefront { grid, offscreen, jumps: jumps.to_vec() };
+        let mut w = Wavefront { grid, band: Vec::new(), offscreen, jumps: jumps.to_vec() };
         w.place_ladder_stands(room, &ladder_only, &toward);
         w
+    }
+
+    /// [`Wavefront::compute`] for a [`Room::hud`] room: the play area as there (its steps, path costs and jumps; no
+    /// ladder room is a hud room), and the band ([`BAND_ROW`]) by the game's own moves (`Room::band_can_move`): the
+    /// play area's top row is reached from the band's last row (Y `$35` down to `$3D`) and its bottom row from the
+    /// band's first (`$E5` up to `$DD`); from the play area the band is reached only by a jump (the vertical wrap:
+    /// walking, its screen edges change the room). Off the band's W and E edges its exit starts (columns -1 and 32),
+    /// reached from X `$00` and `$F0`; X `$F8` walks E onto X `$00` of the same row.
+    fn compute_hud(room: &Room, starts: &[Tile], impassible: &HashSet<Tile>, jumps: &[Jump]) -> Wavefront {
+        let node = |(tc, tr): Tile| -> Option<usize> {
+            if in_bounds(tc, tr) {
+                return Some(index(tc, tr));
+            }
+            let k = band_k(tr)?;
+            (0..COLS).contains(&tc).then(|| CELLS + band_index(tc, k))
+        };
+        let ladder_only = ladder_only_tiles(room);
+        // The tiles one walk onto `(tx, ty)` starts from.
+        let walkers = |(tx, ty): Tile| -> Vec<Tile> {
+            let mut from = Vec::new();
+            if let Some(k) = band_k(ty) {
+                let at = |c: i32, k: i32| (c, band_tile_row(k));
+                if tx == COLS {
+                    from.push(at(EDGE_COL_E, k));
+                } else if tx == -1 {
+                    from.push(at(0, k));
+                } else {
+                    if k > BAND_FIRST && room.band_can_move(tx, k - 1, Direction::S) {
+                        from.push(at(tx, k - 1));
+                    }
+                    if k < BAND_LAST && room.band_can_move(tx, k + 1, Direction::N) {
+                        from.push(at(tx, k + 1));
+                    }
+                    let w = if tx == 0 { COLS - 1 } else { tx - 1 };
+                    if w != EDGE_COL_E && room.band_can_move(w, k, Direction::E) {
+                        from.push(at(w, k));
+                    }
+                    if tx + 1 < COLS && room.band_can_move(tx + 1, k, Direction::W) {
+                        from.push(at(tx + 1, k));
+                    }
+                }
+                return from;
+            }
+            let offscreen = !in_bounds(tx, ty);
+            for ((dx, dy), direction) in NEIGHBORS {
+                let (nx, ny) = (tx + dx, ty + dy);
+                if in_bounds(nx, ny)
+                    && !ladder_only[index(nx, ny)]
+                    && (offscreen || room.can_move(nx, ny, direction))
+                {
+                    from.push((nx, ny));
+                }
+            }
+            if ty == 0 && room.band_can_move(tx, BAND_LAST, Direction::S) {
+                from.push((tx, band_tile_row(BAND_LAST)));
+            }
+            if ty == ROWS - 2 && room.band_can_move(tx, BAND_FIRST, Direction::N) {
+                from.push((tx, band_tile_row(BAND_FIRST)));
+            }
+            from
+        };
+        let mut dist = vec![-1i32; CELLS + BAND_CELLS];
+        let mut best = vec![i32::MAX; CELLS + BAND_CELLS];
+        let mut offscreen = Vec::new();
+        for &tile in starts {
+            match node(tile) {
+                Some(i) => dist[i] = 0,
+                None => offscreen.push(tile),
+            }
+        }
+        let mut todo: BinaryHeap<Reverse<(i32, Tile)>> = starts.iter().map(|&t| Reverse((0, t))).collect();
+        let mut by_end: Vec<&Jump> = jumps.iter().filter(|j| node(j.from).is_some()).collect();
+        by_end.sort_unstable_by_key(|j| j.to);
+        while let Some(Reverse((d, tile))) = todo.pop() {
+            if let Some(i) = node(tile) {
+                if d > 0 && dist[i] >= 0 {
+                    continue;
+                }
+                dist[i] = d;
+            }
+            let onto = room.path_cost(tile.0, tile.1);
+            let walked = walkers(tile).into_iter().map(|t| (t, 1 + onto));
+            let first = by_end.partition_point(|j| j.to < tile);
+            let jumped = by_end[first..].iter().take_while(|j| j.to == tile).map(|j| (j.from, j.cost + onto));
+            for (from, cost) in walked.chain(jumped) {
+                let Some(i) = node(from) else { continue };
+                if dist[i] >= 0 || impassible.contains(&from) || d + cost >= best[i] {
+                    continue;
+                }
+                best[i] = d + cost;
+                todo.push(Reverse((d + cost, from)));
+            }
+        }
+        let band = dist.split_off(CELLS);
+        Wavefront { grid: dist, band, offscreen, jumps: jumps.to_vec() }
     }
 
     /// The distance of a tile Link stands on only on a ladder that leads nowhere ([`Room::ladder_stand`]; the
@@ -1035,6 +1295,7 @@ impl Wavefront {
     pub fn from_distances(distances: impl IntoIterator<Item = (Tile, i32)>) -> Wavefront {
         let mut w = Wavefront {
             grid: vec![-1; CELLS],
+            band: Vec::new(),
             offscreen: Vec::new(),
             jumps: Vec::new(),
         };
@@ -1050,12 +1311,38 @@ impl Wavefront {
 
     /// Distance of `tile`, None when unreachable (`Wavefront.get`).
     pub fn get(&self, tile: Tile) -> Option<i32> {
+        if let Some(k) = band_k(tile.1).filter(|_| !self.band.is_empty() && (0..COLS).contains(&tile.0)) {
+            let v = self.band[band_index(tile.0, k)];
+            return (v >= 0).then_some(v);
+        }
         if in_bounds(tile.0, tile.1) {
             let v = self.grid[index(tile.0, tile.1)];
             (v >= 0).then_some(v)
         } else {
             self.offscreen.contains(&tile).then_some(0)
         }
+    }
+
+    /// The tile a walk from `tile` heading `direction` arrives on, as the search counts it: the neighbour, but from a
+    /// band tile ([`BAND_ROW`], a [`Room::hud`] room's wavefront) the band's own geometry: up from its first row onto
+    /// the play area's bottom row (Y `$E5` to `$DD`), down from its last onto the top row (`$35` to `$3D`), E from X
+    /// `$F0` and W from `$00` off the edge (the exit starts), E from `$F8` onto `$00`.
+    pub fn step(&self, (tc, tr): Tile, direction: Direction) -> Tile {
+        if let Some(k) = band_k(tr).filter(|_| !self.band.is_empty()) {
+            return match direction {
+                Direction::N if k == BAND_FIRST => (tc, ROWS - 2),
+                Direction::N => (tc, tr - 1),
+                Direction::S if k == BAND_LAST => (tc, 0),
+                Direction::S => (tc, tr + 1),
+                Direction::E if tc == EDGE_COL_E => (COLS, tr),
+                Direction::E if tc == COLS - 1 => (0, tr),
+                Direction::E => (tc + 1, tr),
+                Direction::W => (tc - 1, tr),
+                _ => (tc, tr),
+            };
+        }
+        let (dx, dy) = offset(direction);
+        (tc + dx, tr + dy)
     }
 
     /// Distance of `tile`, 1000 when unreachable (`Wavefront[tile]`).
@@ -1326,5 +1613,77 @@ mod tests {
         let south = uw.wavefront(&[Target::Tile((15, 20))], &[], &[], false);
         assert_eq!(south.get((15, 16)), Some(4));
         assert_eq!(south.get((14, 16)), Some(5));
+    }
+
+    const OPEN_OW: u8 = 0x26;
+    const TREE: u8 = 0xC4;
+
+    /// An overworld room (0x6b's location) of open ground with trees on `trees`.
+    fn ow_room(trees: impl IntoIterator<Item = Tile>, hud: bool) -> Room {
+        let mut tiles = [OPEN_OW; CELLS];
+        for (c, r) in trees {
+            tiles[index(c, r)] = TREE;
+        }
+        Room::new(MapLocation::new(0, 0x6b, false), &tiles, false).with_hud(hud)
+    }
+
+    /// The game's lookup over the status bar (asm:Tile_GetAtObjOffset): at Y `$2D` a step E from X `$20` reads row 9
+    /// of the column after X + `$10`'s (column 7), a step N reads row 8 of columns 5 and 6; from X `$F8` a vertical
+    /// read falls past the tile map onto the palette bytes (walkable), from `$F0` its first column is the map's last.
+    #[test]
+    fn the_games_lookup_reads_the_next_column_over_the_status_bar() {
+        assert!(ow_room([], true).game_walkable(0x20, 0x2D, Direction::E));
+        assert!(!ow_room([(7, 9)], true).game_walkable(0x20, 0x2D, Direction::E));
+        assert!(ow_room([(6, 9)], true).game_walkable(0x20, 0x2D, Direction::E));
+        assert!(!ow_room([(6, 8)], true).game_walkable(0x20, 0x2D, Direction::N));
+        assert!(!ow_room([(5, 8)], true).game_walkable(0x20, 0x2D, Direction::N));
+        assert!(ow_room([(4, 8)], true).game_walkable(0x20, 0x2D, Direction::N));
+        // Down from Y $2D and $35 reads the map's top rows in his own columns: the edge of the band.
+        assert!(!ow_room([(4, 0)], true).game_walkable(0x20, 0x2D, Direction::S));
+        assert!(!ow_room([(5, 1)], true).game_walkable(0x20, 0x35, Direction::S));
+        let all: Vec<Tile> = (0..COLS).flat_map(|c| (0..ROWS).map(move |r| (c, r))).collect();
+        let solid = ow_room(all, true);
+        assert!(solid.game_walkable(0xF8, 0x2D, Direction::N) && solid.game_walkable(0xF8, 0x2D, Direction::E));
+        assert!(!solid.game_walkable(0xF0, 0x2D, Direction::N));
+        // The room model's own Link test defers to it past the bounds of a `hud` room only.
+        assert!(!ow_room([(7, 9)], true).can_link_move_from(0x20, 0x2D, Direction::E));
+        assert!(ow_room([(7, 9)], false).can_link_move_from(0x20, 0x2D, Direction::E));
+    }
+
+    /// The band in the path search: only in a `hud` room; there no walk leads into it from the play area (its edges
+    /// change the room), so every play-area distance is the plain room's; from it the play area is reached down its
+    /// last row and up its first, and the W and E edges are exits ([`band_exit_starts`]). `Wavefront::step` follows
+    /// that geometry; `tile_steps` counts round the band.
+    #[test]
+    fn the_band_is_searched_only_in_a_hud_room_and_leaves_the_play_area_alone() {
+        let trees = [(10, 4), (11, 4), (10, 5), (11, 5)];
+        let (plain, hud) = (ow_room(trees, false), ow_room(trees, true));
+        let east = [Target::Dir(Direction::E)];
+        let (p, h) = (plain.wavefront(&east, &[], &[], false), hud.wavefront(&east, &[], &[], false));
+        for c in 0..COLS {
+            for r in 0..ROWS {
+                assert_eq!(p.get((c, r)), h.get((c, r)), "({c}, {r})");
+            }
+        }
+        let link = hud.link_tile(0xB8, 0x2D);
+        assert_eq!(link, (23, BAND_ROW + 30));
+        assert_eq!(plain.link_tile(0xB8, 0x2D), crate::enums::Position::new(0xB8, 0x2D).tile());
+        assert_eq!(p.get(link), None);
+        // E along the band: 7 steps to X $F0, one off the edge.
+        assert_eq!(h.get(link), Some(8));
+        assert_eq!(h.get((30, BAND_ROW + 30)), Some(1));
+        assert_eq!(h.step((30, BAND_ROW + 30), Direction::E), (COLS, BAND_ROW + 30));
+        assert_eq!(h.step((31, BAND_ROW + 30), Direction::E), (0, BAND_ROW + 30));
+        assert_eq!(h.step((0, BAND_ROW + 30), Direction::W), (-1, BAND_ROW + 30));
+        assert_eq!(h.step((5, BAND_ROW + 31), Direction::S), (5, 0));
+        assert_eq!(h.step((5, BAND_ROW + 21), Direction::N), (5, 20));
+        assert_eq!(h.step((5, 0), Direction::N), (5, -1));
+        assert_eq!(p.step((5, 0), Direction::N), (5, -1));
+        // To a play-area tile: the band reaches it down onto the top row.
+        let tile = hud.wavefront(&[Target::Tile((23, 3))], &[], &[], false);
+        assert_eq!(tile.get((23, BAND_ROW + 31)), Some(4));
+        assert_eq!(tile_steps((23, BAND_ROW + 31), (23, 0)), 1);
+        assert_eq!(tile_steps((23, BAND_ROW + 21), (23, 20)), 1);
+        assert_eq!(tile_steps((2, 3), (5, 7)), 7);
     }
 }

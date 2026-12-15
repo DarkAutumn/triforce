@@ -413,8 +413,72 @@ def bracelet():
         return
     print('  0x6b tree burned:', burn_tree(w, 0x80, 0xA0))
     cave_visit(w, (0x80, 0xA0), 0x78, '0x6b cave (100)')
-    if leave(w, 'E', 0x6C) and leave(w, 'E', 0x6D):
-        report(w, 'at Level 8')
+    if not over_the_top(w):
+        return
+    # The tree from the W: E along its row to X $80, one frame of Right (facing E), the candle; the stairs show where
+    # it stood about 100 frames later; Right walks onto them.
+    w.staging = True
+    w.until(lambda w: w.x == 0x80 and w.r(GRID_OFFSET) == 0, 'RIGHT', 120)
+    w.select_b(SLOT['candle'])
+    w.press('RIGHT', 1)
+    w.press('B', 1)
+    w.press('NONE', 110)
+    print(f'  0x6d tree burned from {w.where()} facing E: flags {w.ow_flags(0x6D):#04x}, tile (20,4) {w.tile(20, 4):#04x}')
+    w.until(lambda w: w.mode != 5, 'RIGHT', 120)
+    w.until(lambda w: w.mode == 5, 'NONE', 900)
+    w.staging = False
+    report(w, 'at Level 8')
+
+
+GRID_OFFSET = 0x394                                         # ObjGridOffset (Link's)
+
+
+def over_the_top(w) -> bool:
+    """0x6b -> 0x6c -> 0x6d over the status bar, by buttons (docs/routes/hundred.md "The tricks", zelda-asm
+    docs/mechanics.md "The vertical wrap and the status bar"): 0x6b's S wrap from (B8,D5) (two frames Down, one Right,
+    then Down: Link stops at (B8,2D)); E along Y $2D into 0x6c; its band's W wrap from X $10 (stops at X $F8); N to Y
+    $0D, W to X $F0, E into 0x6d at (00,0D); E to X $28, S to Y $2D (the barrier); the block clip S from Y $1D (stops at
+    Y $35); E to X $30 and S into the play area, down to the tree's row (Y $5D).  True when Link plays there."""
+    def until(cond, buttons, limit, what) -> bool:
+        if w.until(cond, buttons, limit) < 0:
+            print(f'  never got to {what}: {w.where()}')
+            return False
+        return True
+
+    def on(x=None, y=None):
+        return lambda w: (x is None or w.x == x) and (y is None or w.y == y) and w.r(GRID_OFFSET) == 0 and w.mode == 5
+
+    if not go(w, 0xB8, 0xC5):
+        return False
+    w.staging = True
+    ok = (until(on(y=0xD5), 'DOWN', 30, '(B8,D5)')
+          and w.press('DOWN', 2) is not None and w.press('RIGHT', 1) is not None
+          and until(on(y=0x2D), 'DOWN', 120, 'the status bar of 0x6b'))
+    if ok:
+        print(f'  0x6b S wrap: {w.where()}')
+        ok = (until(lambda w: w.room == 0x6C and w.mode == 5, 'RIGHT', 400, '0x6c')
+              and until(on(x=0x10), 'RIGHT', 30, '0x6c X $10')
+              and until(on(x=0x08), 'LEFT', 12, '0x6c X $08')
+              and w.press('LEFT', 2) is not None and w.press('UP', 1) is not None
+              and until(on(x=0xF8), 'LEFT', 30, "0x6c's band wrap to X $F8"))
+    if ok:
+        print(f'  0x6c W wrap: {w.where()}')
+        ok = (until(on(y=0x0D), 'UP', 60, '0x6c Y $0D') and until(on(x=0xF0), 'LEFT', 30, '0x6c X $F0')
+              and until(lambda w: w.room == 0x6D and w.mode == 5 and w.r(GRID_OFFSET) == 0, 'RIGHT', 400, '0x6d')
+              and until(on(x=0x28), 'RIGHT', 60, '0x6d X $28') and until(on(y=0x2D), 'DOWN', 60, '0x6d Y $2D'))
+    if ok:
+        w.press('DOWN', 60)
+        print(f'  0x6d, 60 frames of Down at the barrier: {w.where()}')
+        ok = (until(on(y=0x1D), 'UP', 30, '0x6d Y $1D') and until(on(y=0x25), 'DOWN', 12, '0x6d Y $25')
+              and w.press('DOWN', 2) is not None and w.press('RIGHT', 1) is not None
+              and until(on(y=0x35), 'DOWN', 30, "0x6d's block clip to Y $35"))
+    if ok:
+        print(f'  0x6d S clip: {w.where()}')
+        ok = until(on(x=0x30), 'RIGHT', 30, '0x6d X $30') and until(on(y=0x5D), 'DOWN', 60, "0x6d's tree row")
+    w.staging = False
+    if ok:
+        print(f'  0x6d play area: {w.where()}')
+    return ok
 
 
 def bombmen():

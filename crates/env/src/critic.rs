@@ -1507,7 +1507,7 @@ impl GameplayCritic {
 /// The potential of `state` on its own PBRS wavefront `wavefront`: −(Link's distance to the targets) /
 /// [`PBRS_SCALE`]; None without a wavefront or where Link's tile is off it (no target, or none reachable).
 pub fn potential(state: &GameView, wavefront: Option<&Wavefront>) -> Option<f64> {
-    let distance = wavefront?.get(state.link.tile())?;
+    let distance = wavefront?.get(state.path_tile())?;
     Some(-f64::from(distance) / PBRS_SCALE)
 }
 

@@ -155,7 +155,7 @@ fn drops_first_targets(reward: &RewardConfig, state: &GameView, objective: &Obje
         .filter(|it| wanted_drop(state, objective.own_bombs, it.id) && (first || it.id == item::BOMBS))
         .flat_map(|it| it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile))
         .collect();
-    if tiles.is_empty() || (!first && wavefront_to(state, objective, &tiles).get(state.link.tile()).is_none()) {
+    if tiles.is_empty() || (!first && wavefront_to(state, objective, &tiles).get(state.path_tile()).is_none()) {
         return None;
     }
     Some(tiles)

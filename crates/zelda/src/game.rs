@@ -651,6 +651,7 @@ impl GameView {
                 .with_wrap_in(wrap_in)
                 .with_dock(room.and_then(|r| r.exits.values().find_map(|e| e.dock)))
                 .with_path_costs(room.map_or(&[], |r| r.path_costs.as_slice()))
+                .with_hud(room.is_some_and(|r| r.hud))
         })
     }
 
@@ -1064,15 +1065,21 @@ impl GameView {
     }
 
     /// The tile a walk toward a target plans from: off the grid, the tile of the grid point a press across Link's line
-    /// takes him to first ([`GameView::press_point`]; both ways across carry him to the same point), else his own.
-    /// The observation's target and the scripted walkers plan from it: from Link's own tile, the lowest step is often
-    /// the press across that the mask refuses there (2.0.2.0).
+    /// takes him to first ([`GameView::press_point`]; both ways across carry him to the same point), else his own
+    /// ([`GameView::path_tile`]). The observation's target and the scripted walkers plan from it: from Link's own
+    /// tile, the lowest step is often the press across that the mask refuses there (2.0.2.0).
     pub fn press_tile(&self) -> Tile {
         let across = match Direction::from_value(self.byte(Var::LinkDirection)) {
             Some(Direction::W | Direction::E) => Direction::N,
             _ => Direction::E,
         };
-        self.press_point(across).map_or(self.link.tile(), |(x, y)| Position::new(x, y).tile())
+        self.press_point(across).map_or(self.path_tile(), |(x, y)| self.room().link_tile(x, y))
+    }
+
+    /// Link's tile on the room's wavefronts: his own tile, but in the out-of-bounds band of a room the route plays it
+    /// in, its band tile (`crate::room::Room::link_tile`, game.yaml `hud`).
+    pub fn path_tile(&self) -> Tile {
+        self.room().link_tile(self.link.position.x, self.link.position.y)
     }
 
     /// The way a press across his line moves Link off the grid, facing `f` (asm:Link_ModifyDirOnGridLine cases 4-6):
@@ -1138,6 +1145,18 @@ impl GameView {
             && direction != dw.opposite()
         {
             return false;
+        }
+        // Past the top or bottom screen bound (the out-of-bounds band, `crate::room::BAND_ROW`) the game's own lookup
+        // decides (`crate::room::Room::game_walkable`): no N or S edge test matches there, and on the W and E bounds the
+        // edge test changes the room whatever the tile (asm:Link_CheckScreenEdge). In every overworld room, not only one
+        // whose band a route plays (game.yaml `hud`): from such a room's band Link walks on into its neighbours' (0x6b's
+        // W edge into 0x6a), where the mask must still be the game's; no other Link is ever there in play.
+        if self.level() == 0 && crate::room::in_band(py) {
+            return match direction {
+                Direction::E if px == OW_EDGE_E => true,
+                Direction::W if px == OW_EDGE_W => true,
+                _ => self.room().game_walkable(px, py, direction),
+            };
         }
         // Overworld: on or one step before the N/W screen edge a move scrolls to the next room
         // (asm:Link_CheckScreenEdge).

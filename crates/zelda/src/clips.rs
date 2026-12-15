@@ -18,6 +18,13 @@
 //! holds the ladder): T is the laid ladder's distance-0 point, where water two or three squares wide stops the plain
 //! ladder; the skip carries Link over all of it (the relay lays a second ladder where needed) onto the land beyond.
 //!
+//! In a room whose out-of-bounds band a route plays (game.yaml `hud`, `crate::room::Room::with_hud`; the owner's 100%
+//! route, Dec 15; mechanics.md "The vertical wrap and the status bar") the same skips run past the top and bottom
+//! screen bounds: the **vertical wrap** (N, S), T the bound, the macro holding the heading round the band until the
+//! game's own lookup stops Link over the status bar (0x6b's X `$B8`: Y `$2D`) or brings him round to the opposite
+//! bound; inside the band its **wrap** (W, E: 0x6c's from X `$10` stops at X `$F8`) and its **block clip** (N, S: 0x6d's
+//! edge of the band, T = Y `$2D`, back onto the play area by a sideways step and S).
+//!
 //! [`skip_target`] (state only) is the single availability rule of the mask, the executor and the observation;
 //! [`skip_jumps`] is the same rule from Link's rest positions, the jumps the path search adds
 //! (`crate::room::Room::wavefront`). A specialist's `clips: true` turns both on: the CLIP kind ([`allow_clips`]) and
@@ -28,7 +35,7 @@ use crate::change::Change;
 use crate::enums::{ActionKind, Direction, GAMEPLAY_START_Y, Position};
 use crate::executor::Interrupt;
 use crate::game::{GameView, at_dungeon_bound};
-use crate::room::{Jump, OW_WATER_TILES, Room, WATER_TILE};
+use crate::room::{Jump, OW_WATER_TILES, Room, WATER_TILE, in_band};
 use crate::tables::{OBJ_DIRECTION, OBJ_ID, OBJ_POS_X, OBJ_POS_Y, OBJ_STATUS};
 use crate::vars::Var;
 use std::ops::AddAssign;
@@ -57,6 +64,9 @@ const UW_BAND_W: i32 = 0x17;
 const UW_BAND_E: i32 = 0xD9;
 const UW_BAND_N: i32 = 0x55;
 const UW_BAND_S: i32 = 0xC6;
+/// The first cylinder row over the status bar (Y `$05`, `crate::room::cylinder_row`): the band rows above it are below
+/// the screen (Y `$E5`-`$FD`).
+const STATUS_BAR_ROW: i32 = 25;
 /// Play mode.
 const MODE_PLAY: u8 = 5;
 
@@ -83,11 +93,11 @@ pub const MAX_STILL_FRAMES: u32 = 4;
 /// What the skip does in the direction it is offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SkipKind {
-    /// Overworld screen wrap (W, E).
+    /// Overworld screen wrap (W, E; also N, S and inside the band in a `hud` room, `hud_target`).
     Wrap,
     /// Overworld wrap exit (E): the E wrap onto a solid landing, then Left out of the W edge (game.yaml `wrap`).
     WrapExit,
-    /// Dungeon block clip (N, S).
+    /// Dungeon block clip (N, S); in a `hud` room's band also its block clip at the band's edge (`band_block_at`).
     Block,
     /// Dungeon ladder clip (any heading).
     Ladder,
@@ -314,14 +324,19 @@ impl Controller {
 
 /// Where the skip in `direction` is available in `state`, and where it goes (mechanics.md; round 21 contract
 /// "Availability"). Overworld W/E: the wrap, E also the wrap exit, else (round 24) the ladder clip in a room where the
-/// game lays the ladder (0x5f's heart container from the wrap arrival on its water); dungeon: the ladder clip, else
-/// (N/S) the block clip when it is useful. None elsewhere, and none while a Like-Like holds Link: the game discards
-/// every direction then (asm:Link_Update; Noops52, Nov 27: in 9:0x51 CLIP N was pressed 33 times in a hold, to death).
+/// game lays the ladder (0x5f's heart container from the wrap arrival on its water); in a room whose band the route
+/// plays (game.yaml `hud`, `Room::hud`): N/S the vertical wrap and, inside the band, the block clip, and W/E inside
+/// the band its own wrap (`hud_target`); dungeon: the ladder clip, else (N/S) the block clip when it is useful. None
+/// elsewhere, and none while a Like-Like holds Link: the game discards every direction then (asm:Link_Update;
+/// Noops52, Nov 27: in 9:0x51 CLIP N was pressed 33 times in a hold, to death).
 pub fn skip_target(state: &GameView, direction: Direction) -> Option<SkipTarget> {
     if state.mode() != MODE_PLAY || state.link.status != 0 || state.var(Var::LinkShoveDir) != 0 || state.link_held() {
         return None;
     }
     let ladder_out = state.var(Var::LadderSlot) != 0;
+    if state.level() == 0 && state.room().hud() {
+        return if ladder_out { None } else { hud_target(state, direction) };
+    }
     match (state.level(), direction) {
         (0, Direction::W | Direction::E) => {
             let wrap = if ladder_out { None } else { wrap_target(state, direction) };
@@ -333,6 +348,161 @@ pub fn skip_target(state: &GameView, direction: Direction) -> Option<SkipTarget>
         }),
         _ => ladder_target(state, direction),
     }
+}
+
+/// The skips of a room whose out-of-bounds band the route plays (`Room::hud`; mechanics.md "The vertical wrap and the
+/// status bar"), for Link at rest or off the grid along the heading: in the play area W/E the ordinary wrap, N/S the
+/// vertical wrap ([`vwrap_at`]); in the band W/E its wrap ([`band_wrap_at`]), N/S its block clip ([`band_block_at`]).
+fn hud_target(state: &GameView, direction: Direction) -> Option<SkipTarget> {
+    let offset = state.var(Var::LinkGridOffset);
+    let facing = state.var(Var::LinkDirection) as u8;
+    let vertical = matches!(direction, Direction::N | Direction::S);
+    // The offset (if any) along the heading's axis.
+    if offset != 0 && !matches!(facing, 1 | 2 if !vertical) && !matches!(facing, 4 | 8 if vertical) {
+        return None;
+    }
+    let room = state.room();
+    let (x, y) = (state.link.position.x, state.link.position.y);
+    if !in_band(y) {
+        if !vertical {
+            return wrap_target(state, direction);
+        }
+        let (t, end) = vwrap_at(room, x, y, direction)?;
+        return Some(SkipTarget { direction, kind: SkipKind::Wrap, t: t as u8, end });
+    }
+    if vertical {
+        let t = band_block_at(room, x, y, direction)?;
+        return Some(SkipTarget { direction, kind: SkipKind::Block, t: t as u8, end: -8 });
+    }
+    let end = band_wrap_at(room, x, y, direction)?;
+    let t = if direction == Direction::W { OW_BOUND_W } else { OW_BOUND_E };
+    Some(SkipTarget { direction, kind: SkipKind::Wrap, t, end })
+}
+
+/// `y` one 8-pixel grid step `n` times along `direction`'s sign, in 8 bits (Link's Y wraps round the band).
+fn y_step(y: i32, direction: Direction, n: i32) -> i32 {
+    (y + 8 * n * sign(direction)) & 0xFF
+}
+
+/// The run-up of a skip across T = `t` heading `direction` from Link at (x, y), on the heading's line in the zone
+/// (T at most 32 pixels ahead): every grid point from the first ahead of Link to G (T - 8) lets him walk on, and G and
+/// T let him walk back (the macro's back-off to G', 16 before T, mechanics.md "Decision table"); `open` is the room's
+/// rule at a grid point (the room model in the play area, the game's lookup in the band).
+fn run_up_open(x: i32, y: i32, t: i32, direction: Direction, open: impl Fn(i32, i32, Direction) -> bool) -> bool {
+    let vertical = matches!(direction, Direction::N | Direction::S);
+    let along = if vertical { y } else { x };
+    let p = ((t - along) * sign(direction)) & 0xFF;
+    if p > 32 {
+        return false;
+    }
+    let at = |q: i32| {
+        let c = (t - q * sign(direction)) & 0xFF;
+        if vertical { (x, c) } else { (c, y) }
+    };
+    let back = direction.opposite();
+    let (g, tt) = (at(8), at(0));
+    (8..=p.max(16)).step_by(8).all(|q| {
+        let (cx, cy) = at(q);
+        open(cx, cy, direction)
+    }) && open(g.0, g.1, back)
+        && open(tt.0, tt.1, back)
+}
+
+/// The vertical screen wrap heading `direction` (N or S) for Link at (x, y) in the play area of a `Room::hud` room:
+/// (T, the macro's end in the heading's sense), or None (position only; mechanics.md "The vertical wrap and the
+/// status bar"). T is the screen bound (Y `$3D` up, `$DD` down); the run-up is the room model's ([`run_up_open`]), on
+/// a column X `$00`-`$F0` (at `$F8` the game reads column 31 and the bytes past the map, which the room model does not:
+/// MOVE's own rule, `crate::game::GameView::can_link_move`). Past T Link goes on by the game's own lookup
+/// (`Room::game_walkable`), grid point by grid point round the band, until one stops him or he is back in the play
+/// area at the opposite bound (a complete wrap: there that bound's room change is one MOVE away, as after a horizontal
+/// wrap). Offered where he ends over the status bar (Y `$05`-`$35`: 0x6b's X `$B8`, Y `$2D`) more than one grid point
+/// past T, or round at the opposite bound. Not where he stops on the first grid point past T (8 pixels past the bound,
+/// with only the way back), nor below the screen (Y `$E5`-`$FD`: down, under the bound he came by; up, short of the
+/// bottom after the whole status bar, again with only the way back).
+fn vwrap_at(room: &Room, x: i32, y: i32, direction: Direction) -> Option<(i32, i8)> {
+    if !room.hud() || x & 7 != 0 || x > OW_RIGHT || !(OW_TOP..=OW_BOTTOM).contains(&y) {
+        return None;
+    }
+    let t = if direction == Direction::N { OW_TOP } else { OW_BOTTOM };
+    let model = |px: i32, py: i32, d: Direction| {
+        room.can_link_move_from(px, py, d) && !Room::hotspot_tiles(px, py, d).iter().any(|&(c, r)| slow(room, c, r))
+    };
+    if !run_up_open(x, y, t, direction, model) {
+        return None;
+    }
+    let opposite = if direction == Direction::N { OW_BOTTOM } else { OW_TOP };
+    let mut end = t;
+    loop {
+        end = y_step(end, direction, 1);
+        if !in_band(end) {
+            // Round the band into the play area: on at the opposite bound.
+            debug_assert_eq!(end, opposite);
+            break;
+        }
+        if !room.game_walkable(x, end, direction) {
+            // Stopped in the band: over the status bar, past its first grid point.
+            if crate::room::cylinder_row(end) < STATUS_BAR_ROW || end == y_step(t, direction, 1) {
+                return None;
+            }
+            break;
+        }
+    }
+    let p = ((t - end) * sign(direction)) & 0xFF;
+    Some((t, p as u8 as i8))
+}
+
+/// The band's wrap heading `direction` (W or E) for Link at (x, y) on a band row of a `Room::hud` room: the macro's
+/// end in the heading's sense, or None. As the play area's ([`wrap_at`]) T is the screen bound and the zone 32 pixels,
+/// but the run-up and the landing are the game's lookup: past the bound Link stops on the first grid point whose test
+/// stops him (0x6c's X `$F8`: -8), else on the opposite bound (-16), one MOVE from its room change.
+fn band_wrap_at(room: &Room, x: i32, y: i32, direction: Direction) -> Option<i8> {
+    if !room.hud() || y & 7 != 5 || !in_band(y) {
+        return None;
+    }
+    let t = if direction == Direction::W { OW_LEFT } else { OW_RIGHT };
+    let open = |px: i32, py: i32, d: Direction| room.game_walkable(px, py, d);
+    if !run_up_open(x, y, t, direction, open) {
+        return None;
+    }
+    let past = (t + 8 * sign(direction)) & 0xFF;
+    Some(if room.game_walkable(past, y, direction) { -16 } else { -8 })
+}
+
+/// T of the band's block clip heading `direction` (N or S) for Link at (x, y) on a column of a `Room::hud` room's
+/// band, or None: as the dungeon's ([`block_at`]) the first grid point within 16 pixels ahead whose test stops him,
+/// by the game's lookup; the run-up open ([`run_up_open`]); T and the point past it (T -+ 8, where the macro ends)
+/// both in the band; and useful: from past T a sideways move or one on is open that T does not give (0x6d's barrier:
+/// from (28, 1D) down, T = `$2D`, the clip ends at `$35`, from where E goes on to (30, 35) and S onto the play area).
+fn band_block_at(room: &Room, x: i32, y: i32, direction: Direction) -> Option<i32> {
+    if !room.hud() || x & 7 != 0 || !in_band(y) {
+        return None;
+    }
+    let open = |py: i32, d: Direction| room.game_walkable(x, py, d);
+    let first = (y + (5 - y).rem_euclid(8) * i32::from(direction == Direction::S)
+        - (y - 5).rem_euclid(8) * i32::from(direction == Direction::N))
+        & 0xFF;
+    let t = (0..3)
+        .map(|i| y_step(first, direction, i))
+        .take_while(|&g| ((g - y) * sign(direction)) & 0xFF <= 16 && in_band(g))
+        .find(|&g| !open(g, direction))?;
+    let clipped = y_step(t, direction, 1);
+    // The whole walk in the band: on the play area's bound the run-up would change the room.
+    let band_walk = in_band(clipped) && in_band(y_step(t, direction, -2));
+    if !band_walk || !run_up_open(x, y, t, direction, |px, py, d| room.game_walkable(px, py, d)) {
+        return None;
+    }
+    let sideways = |g: i32, d: Direction| match d {
+        Direction::W => x > OW_LEFT && room.game_walkable(x, g, d),
+        _ => x < OW_RIGHT && room.game_walkable(x, g, d),
+    };
+    let useful = [Direction::W, Direction::E].into_iter().any(|d| sideways(clipped, d) && !sideways(t, d))
+        || open(clipped, direction);
+    useful.then_some(t)
+}
+
+/// The overworld slow tile (asm:Link_InitSpeed) at (column, row), off the map none.
+fn slow(room: &Room, c: i32, r: i32) -> bool {
+    (0..crate::room::COLS).contains(&c) && (0..crate::room::ROWS).contains(&r) && SLOW_TILES.contains(&room.tile(c, r))
 }
 
 pub fn skip_available(state: &GameView, direction: Direction) -> bool {
@@ -739,6 +909,9 @@ pub fn skip_jumps(room: &Room) -> Vec<Jump> {
     if location.level == 0 {
         let mut jumps = wrap_exit_jumps(room);
         jumps.extend(wrap_in_jumps(room));
+        if room.hud() {
+            jumps.extend(hud_jumps(room));
+        }
         if room.ladder() {
             jumps.extend(ladder_jumps(room, [Direction::W, Direction::E], (OW_LEFT, OW_RIGHT), (OW_TOP, OW_BOTTOM)));
         }
@@ -790,6 +963,47 @@ fn ladder_jumps<const N: usize>(
                 let to = at(t - i32::from(end) * s);
                 for p in [16, 8, 0] {
                     jumps.push(Jump { from: at(t - p * s), to, direction, cost: skip_cost(p, end, stashes) });
+                }
+            }
+        }
+    }
+    jumps
+}
+
+/// The skips of a `Room::hud` room as jumps ([`skip_jumps`]): from each rest position (grid point) of a skip's zone to
+/// Link's tile where the macro ends (`Room::link_tile`): the vertical wrap from G', G and T ([`vwrap_at`]), and from
+/// every band grid point that offers one the band's block clip ([`band_block_at`]) and, from G', G and T, its wrap
+/// ([`band_wrap_at`]). The horizontal wrap of the play area stays no jump, as in every room ([`skip_jumps`]).
+fn hud_jumps(room: &Room) -> Vec<Jump> {
+    let band_ys: Vec<i32> = (0xE5..=0xFD).step_by(8).chain((0x05..=0x35).step_by(8)).collect();
+    let mut jumps = Vec::new();
+    let mut jump = |from: (i32, i32), to: (i32, i32), direction: Direction, p: i32, end: i8| {
+        let (from, to) = (room.link_tile(from.0, from.1), room.link_tile(to.0, to.1));
+        jumps.push(Jump { from, to, direction, cost: skip_cost(p, end, 0) });
+    };
+    for x in (OW_LEFT..=OW_RIGHT + 8).step_by(8) {
+        for direction in [Direction::N, Direction::S] {
+            let bound = if direction == Direction::N { OW_TOP } else { OW_BOTTOM };
+            for p in [16, 8, 0] {
+                let y = bound - p * sign(direction);
+                if let Some((t, end)) = vwrap_at(room, x, y, direction) {
+                    jump((x, y), (x, (t - i32::from(end) * sign(direction)) & 0xFF), direction, p, end);
+                }
+            }
+            for &y in &band_ys {
+                if let Some(t) = band_block_at(room, x, y, direction) {
+                    jump((x, y), (x, y_step(t, direction, 1)), direction, ((t - y) * sign(direction)) & 0xFF, -8);
+                }
+            }
+        }
+    }
+    for &y in &band_ys {
+        for direction in [Direction::W, Direction::E] {
+            let t = if direction == Direction::W { OW_LEFT } else { OW_RIGHT };
+            for p in [16, 8, 0] {
+                let x = t - p * sign(direction);
+                if let Some(end) = band_wrap_at(room, x, y, direction) {
+                    jump((x, y), ((t - i32::from(end) * sign(direction)) & 0xFF, y), direction, p, end);
                 }
             }
         }
@@ -1331,5 +1545,42 @@ mod tests {
         assert!(with.get(view.link.tile()).is_some_and(|d| d > 0), "the zone leads out W");
         assert!(with.get((20, 3)).is_some(), "so does the rest of the E part");
         assert_eq!(room.wavefront(&w, &[], &[], false).get(view.link.tile()), None, "no clips: no way out W");
+    }
+
+    /// An overworld room of open ground (0x6b's location) with trees on `trees`, its band played (`Room::with_hud`).
+    fn hud_room(trees: &[(i32, i32)]) -> Room {
+        let mut tiles = [0x26u8; (crate::room::COLS * crate::room::ROWS) as usize];
+        for &(c, r) in trees {
+            tiles[(c * crate::room::ROWS + r) as usize] = 0xC4;
+        }
+        Room::new(crate::enums::MapLocation::new(0, 0x6b, false), &tiles, false).with_hud(true)
+    }
+
+    /// The vertical wrap's offer (mechanics.md "The vertical wrap and the status bar"), X `$80` (columns 16-17, whose
+    /// band tests read columns 17-18 and then 16-17): round to the opposite bound on an open column (-96), both ways,
+    /// from every rest point of the zone (32 pixels) and no farther; stopped over the status bar (S: row 0 of his own
+    /// column, Y `$2D`; N: row 4 of the next, Y `$0D`: row 3 would also stop the run-up's back-off from G, which reads
+    /// it in the play area); refused stopped below the screen (S: row 0 of the next column,
+    /// Y `$E5`) or on the first grid point past the bound (N: row 9 of the next column, Y `$35`), at X `$F8` and
+    /// without `hud`. The jump goes to the band tile where the macro ends.
+    #[test]
+    fn the_vertical_wrap_is_offered_where_it_ends_over_the_status_bar_or_round() {
+        let open = hud_room(&[]);
+        for y in [0xBD, 0xC5, 0xCD, 0xD5, 0xDD] {
+            assert_eq!(vwrap_at(&open, 0x80, y, Direction::S), Some((0xDD, -96)), "Y {y:#04x}");
+        }
+        assert_eq!(vwrap_at(&open, 0x80, 0xB5, Direction::S), None, "out of the zone");
+        assert_eq!(vwrap_at(&open, 0x80, 0x3D, Direction::N), Some((0x3D, -96)));
+        assert_eq!(vwrap_at(&open, 0xF8, 0xDD, Direction::S), None, "X $F8");
+        assert_eq!(vwrap_at(&open.clone().with_hud(false), 0x80, 0xDD, Direction::S), None, "no hud");
+        assert_eq!(vwrap_at(&hud_room(&[(16, 0)]), 0x80, 0xDD, Direction::S), Some((0xDD, -80)));
+        assert_eq!(vwrap_at(&hud_room(&[(17, 0)]), 0x80, 0xDD, Direction::S), None, "below the screen");
+        let n = hud_room(&[(17, 4)]);
+        assert_eq!(vwrap_at(&n, 0x80, 0x3D, Direction::N), Some((0x3D, -48)));
+        assert_eq!(vwrap_at(&hud_room(&[(17, 3)]), 0x80, 0x3D, Direction::N), None, "no back-off from G");
+        assert_eq!(vwrap_at(&hud_room(&[(17, 9)]), 0x80, 0x3D, Direction::N), None, "one grid point past the bound");
+        let jump = skip_jumps(&n).iter().find(|j| j.from == (16, 0) && j.direction == Direction::N).copied();
+        assert_eq!(jump.map(|j| j.to), Some(n.link_tile(0x80, 0x0D)), "{:?}", skip_jumps(&n));
+        assert_eq!(n.link_tile(0x80, 0x0D), (16, crate::room::BAND_ROW + 26));
     }
 }

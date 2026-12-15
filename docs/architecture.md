@@ -713,6 +713,22 @@ Link's state 0, no knockback, and
   `GameView::lays_ladder`). Room 0x1f's wall gap (X `$80`, Y < `$56`, asm:Tile_GetAtObjOffset@SetTile) is in the room
   model and the mask. The run-time switch off waits while `objectives::stranded` (no exit walkable, one with the
   skips: 0x5f's water), so the clip way holds there.
+- **vertical wrap and the band** (overworld, N, S; the owner's 100% route, Dec 15; zelda-asm/docs/mechanics.md "The
+  vertical wrap and the status bar"): only in a room whose game.yaml entry for the route says `hud: true`
+  (`Room::with_hud`; the `hundred` entries of 0x6b, 0x6c, 0x6d). Link's Y is 8 bits, so past the top and bottom
+  bounds lies a band of 11 grid rows (Y `$E5`-`$FD` below the screen, `$05`-`$35` over the status bar), encoded as
+  tile rows `room::BAND_ROW` + 21..31 (`Room::link_tile`, `GameView::path_tile`); there the game's own lookup
+  (`Room::game_walkable`, asm:Tile_GetAtObjOffset ported for any position, reads past the tile map included) decides
+  the mask and the path search (`Wavefront::compute_hud`; `Wavefront::step` the band's geometry for the target walk).
+  The skips (`clips::hud_target`): the vertical wrap from the play area, T the bound, the macro holding the heading
+  round the band until the lookup stops Link over the status bar more than one grid point past T or brings him round
+  to the opposite bound (`clips::vwrap_at`; 0x6b's X `$B8` ends at Y `$2D`); inside the band its wrap (W, E: 0x6c's
+  from X `$10` ends at X `$F8`) and its block clip (N, S: 0x6d's T = Y `$2D` at X `$28`, the way back onto the play
+  area); all jumps of the path search. A game.yaml W/E exit with `hud: true` is left over the status bar: the
+  objective's targets are the band's edge (`room::band_exit_starts`) and `exit_is_correct` wants Link in the band
+  (0x6b's play-area E edge leads into 0x6c's W pocket). The mask's band rule (`GameView::can_link_move`) holds in
+  every overworld room, for a Link walked on from a `hud` room's band into its neighbour's; nothing else changes
+  outside `hud` rooms (`crates/zelda/tests/vwrap.rs`, `crates/env/tests/vwrap.rs`).
 - **block clip** (dungeon, N or S; no ladder out): not in a doorway, X on the column line and inside the X border
   band, T the first grid point ahead (at most 16 pixels) whose N/S test is blocked by a square that also blocks 8
   pixels further (a 16-pixel square of blocks, statues or wall, never water `$F4`: with the ladder one square of

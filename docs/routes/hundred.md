@@ -249,10 +249,34 @@ before the magic key. The plain way of Level 4's island spends the same key as t
 ## The tricks
 
 - **0x27 → 0x26 → 0x25.** Walked Dec 15 by buttons (the E wrap's frame table): see "Walked".
-- **0x6b's wrap S → N, the top of the screen to 0x6c, 0x6d.** VWrap's (branch `vwrap`, Dec 15: the mechanics, the
-  engine and the tests). The owner (Dec 15, through the lead): after the S → N wrap Link is out of bounds above the
-  playfield, in the status bar; **the "barrier" is the HUD's edge, not 0x6d's tree**: getting back onto 0x6d's
-  playfield takes, he believes, a block clip at the HUD's edge, not a walk S (not certain).
+- **0x6b's wrap S → N, the top of the screen to 0x6c, 0x6d through the barrier.** Walked by buttons and by the engine
+  (Dec 15, branch `vwrap`; zelda-asm/docs/mechanics.md "The vertical wrap and the status bar"; `vwrap_probe.py`,
+  `crates/zelda/tests/vwrap.rs`). **The barrier is the edge of the status bar in 0x6d, as the owner remembered: Link
+  cannot walk S out of it; a block clip S gets him back onto the play area.** Step by step:
+  - **0x6b, the S wrap:** only from X `$B8` of the bottom opening (X `$B0`-`$D0`): Down onto Y `$D5`, two more frames
+    (Y `$D8`, offset 3, fraction `$00`), Right one frame, then Down: Link passes the bottom bound and stops at Y `$2D`
+    on the 63rd Down frame, over the status bar ("puts you in the top of the screen with your items and life": he is
+    drawn over the hearts). From `$B0`, `$C0`, `$C8`, `$D0` he stops at `$E5`, below the screen. There he plays: the
+    sword and the candle work facing E or W, not facing N or S (the border mask); no monster reached him in 1200
+    frames.
+  - **E along the top into 0x6c:** on Y `$2D` he walks E to 0x6b's E edge and on into 0x6c at X `$00`. 0x6c's wall
+    (columns 10-11) stops him at X `$38` on every row of the band, so the top of 0x6c is crossed by a second wrap:
+    from X `$10`, the W wrap (Left to X `$05`, Up one frame, Left) puts him at X `$F8`; up that column to Y `$0D`
+    ("walking up in the top of the screen"), W one step to X `$F0`, E into 0x6d at (`$00`, `$0D`).
+  - **0x6d, the barrier:** over the status bar he reaches X `$00`-`$88` and the columns X `$18`-`$28` down to Y `$2D`,
+    where walking S stops on every column (120 frames of Down move nothing: the tree line above the play area). **The
+    block clip S at X `$28`** (Up to Y `$1D`, Down to `$25`, two frames, Right one frame, Down) puts him 8 pixels in, at
+    Y `$35`; E one step to X `$30` and S walks into the play area at the N opening's corridor (X `$30`), down to row 4
+    (Y `$5D`), W of the tree. The clip also works at X `$20` (then E twice), not at `$18`; a skip E across X `$28` on
+    Y `$2D` works as well. From (80,5D) the fire facing E burns the tree (the stairs show about 100 frames after B).
+    A second way out of 0x6d's band, found by the route's objective in the engine (`crates/zelda/tests/vwrap.rs`):
+    the band's own W wrap from its W edge (X `$00`-`$10` on Y `$05`/`$0D`) lands at X `$F8`, and from there the
+    band reaches the N opening at X `$C0` and the play area E of the tree, d3first's burn spot (the walk ended there;
+    the steps between are the path search's, by the game's lookup, not traced frame by frame).
+  The engine: game.yaml's `hundred` entries of 0x6b, 0x6c, 0x6d (`hud: true`, the E exits of 0x6b and 0x6c left over
+  the status bar); `CLIP S` at 0x6b's X `$B8`, `CLIP W` in 0x6c's band, `CLIP S` at 0x6d's edge at X `$28` only (from
+  `$20` E is open on Y `$2D` already, so a clip there leads nowhere new, the dungeon block clip's rule), offered there
+  only; the path search walks the band (`zelda::room::BAND_ROW`), so the route's objective leads the way.
 - **0x23's middle stairs to 0x79.** Walked (Dec 11, earlier draft): 0x23 is two parts that do not join; from 0x33's
   left opening into the W part, the rock at (30,90) pushed up from (30,9D) with the bracelet, the stairs at (40,90),
   the shortcut cave's stairs at X `$50`, `$80`, `$B0` lead to 0x49, **0x79**, 0x1d.
@@ -282,6 +306,7 @@ fight, crossing or heart is measured.**
 | 0x23's two parts, the rock, the shortcut cave to 0x79 | yes (#6281) |
 | 0x7b's rock wall from (90,5D): the heart (13 → 14) | yes (#6281) |
 | 0x6b's tree from (80,BD) facing N: 100 | yes (#6281) |
+| 0x6b's S wrap at X `$B8`, E over the status bar, 0x6c's band wrap, 0x6d's barrier and its block clip S, 0x6d's tree from the W (80,5D) facing E, into Level 8 | yes (Dec 15, `vwrap_probe.py`, `hundred_walks.py bracelet`; `crates/zelda/tests/vwrap.rs`) |
 | 0x4d's bottom right tree from (D0,BD) facing N, the shop's food (100) | yes (#6310) |
 | The recorder out of 0x0b, at 0x4d, at 0x52 | yes (#6310) |
 | 0x0c's shop: the blue candle (60 → 0, `InvCandle` 1); then CLIP E from (E0,65), the wrap exit into 0x0b at (F0,65) | yes (#7583) |
@@ -300,7 +325,6 @@ fight, crossing or heart is measured.**
 | Level 2 by his line (the probe into 4e from S): 4e's key on the way, E into 4f, the magic boomerang at (78,8D) (`InvMagicBoomerang` 1, `IsRoomAllDead` set once the Goriyas were emptied), the N wall from (78,6D) (2 → 1 bombs), 3f from S, its bombs at the centre (1 → 5), W into 3e, the Moldorm's key at the centre (3 → 4), N into 2e | yes (#7586) |
 | Level 4's 0x11 E wall, 0x12 (the Vires, then the block for the E shutter), Gleeok's 0x13, 0x03 | the level document's route (level-4.md "Route" steps 15-18, trace; no fight) |
 | The rod (6:0x09's block, cellar 0x75), the book (8:0x7c, cellar 0x6f), the magic key (8:0x1f, cellar 0x0f), the red ring (9:0x07, cellar 0x00) | the level documents' whole-level walks (level-6.md, level-8.md, level-9.md, trace, Nov 13; fights skipped) |
-| 0x6b's wrap S → N, the status bar to 0x6c and 0x6d, the HUD's edge | VWrap's (branch `vwrap`) |
 
 ## Which section's support each step needs
 
@@ -316,7 +340,7 @@ fight, crossing or heart is measured.**
 | — | no magic shield on this route | HundredShield: nothing |
 | 93 | the magic boomerang | none of the five: the boomerang's own action |
 | 182-183 | 0x27's and 0x26's wraps (walked): game.yaml's 0x26 W `wrap: true, span: [7, 10]` and 0x27 W `wrap_in: [7, 10]` | none of the five: game.yaml (the engine's `zelda::clips` has both kinds) |
-| 225-227 | 0x6b's vertical wrap, the status bar, the HUD's edge into 0x6d | VWrap |
+| 225-227 | 0x6b's vertical wrap, the top of 0x6c, 0x6d's barrier | built (VWrap, Dec 15): game.yaml `hud`, `zelda::clips` (the vertical wrap, the band's wrap and block clip), the band in the path search |
 | 150, 254, 286 | the recorder chain of this order (0x0b SS, 0x4d S, 0x52 WW) | none of the five: the whirlwind macros |
 
 ## Fights and time (estimates)
@@ -358,5 +382,6 @@ the recorder steps and the whirlwinds (`macros: hundred: {whirlwinds: [0x0b, 0x4
 
 1. The rupees: answered (the owner, Dec 15): 0x28's tree on the route, the 10-rupee rooms off, the rest from drops:
    21 picked up by Level 6's Gohma (20 by 0x25); 97-98% of 2.0.4.0's runs had that many ("The rupee budget").
-2. The barrier: answered (the HUD's edge; VWrap's).
+2. The barrier: answered and built (the tricks above): the edge of the status bar in 0x6d, not its tree; the top of
+   0x6c also takes a wrap (its wall stops the walk along the top).
 3. Keys: answered (3:0x4b's key left). No dungeon runs short; no key spare before the magic key (above).

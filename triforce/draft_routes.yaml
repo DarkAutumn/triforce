@@ -261,9 +261,9 @@ hundred:
   - {level: 0, room: '0x79', entry: shortcut, exit: E}
   - {level: 0, room: '0x7a', entry: W, exit: E}
   - {level: 0, room: '0x7b', entry: W, exit: N, takes: [heart-container], note: '"ox7b heart": bomb the rock wall at (90,50) from (90,5D) facing N (walked): take-any cave, the heart container, the right ware (14) (walked)'}
-  - {level: 0, room: '0x6b', entry: S, exit: E, wrap: true, note: '"ox6b rupees": burn the tree at (80,A0) from (80,BD) facing N (walked): 100 (walked); then "screen wrap S to N (puts you in the top of the screen with your items and life)" and E along the top (unchecked: the engine has no vertical overworld wrap)'}
-  - {level: 0, room: '0x6c', entry: W, exit: E, note: '"walking up in the top of the screen" (unchecked)'}
-  - {level: 0, room: '0x6d', entry: W, exit: cave, note: '"clip through the barrier" to the tree, burn it (the blue candle: one fire a screen) (unchecked): Level 8'}
+  - {level: 0, room: '0x6b', entry: S, exit: E, wrap: true, note: '"ox6b rupees": burn the tree at (80,A0) from (80,BD) facing N (walked): 100 (walked); then "screen wrap S to N": CLIP S at X $B8 of the bottom opening (only there): Link stops at (B8,2D) over the status bar; E along Y $2D (walked, docs/routes/hundred.md "The tricks")'}
+  - {level: 0, room: '0x6c', entry: W, exit: E, wrap: true, note: '"walking up in the top of the screen": its wall stops the band at X $38; CLIP W from X $10 on Y $2D wraps to X $F8; N up that column to Y $0D, W to X $F0, E (walked)'}
+  - {level: 0, room: '0x6d', entry: W, exit: cave, note: '"clip through the barrier": walking S out of the status bar stops on Y $2D on every column; the block clip S at X $28 (Y $2D to $35), E to X $30, S into the play area; burn the tree from (80,5D) facing E (walked): Level 8'}
   - {leg: 'Dungeon 8: the book, the magic key', level: 8, room: '0x7e', entry: S, exit: W, note: 'a key carried in: 0x7f''s key is not needed (level-8.md)'}
   - {level: 8, room: '0x7d', entry: E, exit: W, note: 'FIGHT: Manhandla (the W shutter; 5 rupees)'}
   - {level: 8, room: '0x7c', entry: E, exit: cave, note: 'FIGHT: 1 Blue and 2 Red Darknuts, 3 Gibdos; push the block at (60,90) up or down; the stairs'}

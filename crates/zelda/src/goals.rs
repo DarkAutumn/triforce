@@ -235,7 +235,7 @@ impl<'a> Decision<'a> {
     fn of(state: &GameView, objective: &'a Objective) -> Decision<'a> {
         Decision {
             here: state.full_location(),
-            tile: state.link.tile(),
+            tile: state.path_tile(),
             objective,
             alive: state.enemies.iter().filter(|e| !e.is_dying()).count() as u32,
             reason: bomb_reason(state, objective),
@@ -300,7 +300,7 @@ impl GoalTracker {
         let r = &mut self.record;
         if let Some(last) = self.tile {
             if !wrapped {
-                r.walked += ((tile.0 - last.0).abs() + (tile.1 - last.1).abs()) as u32;
+                r.walked += crate::room::tile_steps(last, tile) as u32;
             }
             if let Some(way) = &self.way
                 && let (Some(before), Some(after)) = (way.to_way.get(last), way.to_way.get(tile))

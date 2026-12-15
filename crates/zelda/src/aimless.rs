@@ -106,7 +106,7 @@ impl AimlessState {
         };
         AimlessState {
             full_location,
-            tile: state.link.tile(),
+            tile: state.path_tile(),
             quiet: !pulled && !state.game_over() && fixed_goal(objective) && !threat,
             next_rooms: objective.next_rooms.clone(),
             phase: (

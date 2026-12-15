@@ -232,6 +232,11 @@ pub struct RoomExit {
     /// entered through it and never left through it (9:0x41 S and 9:0x31 S: 200 frames of pressing from the arrival
     /// spot, the room full and emptied, docs/routes/d9-walks.md §3.2). No path search goes through it.
     pub never_opens: bool,
+    /// `hud: true` (an overworld room's W or E exit, in a `hud` room): the route leaves through this side over the
+    /// status bar, from the room's out-of-bounds band (`crate::room::BAND_ROW`): the objective's targets are the band's
+    /// edge, and only a Link who left from the band took the exit (0x6b E: its play-area E edge leads into 0x6c's W
+    /// pocket, which never reaches 0x6c's E side; 0x6c E: its band never reaches its play area's E side).
+    pub hud: bool,
 }
 
 /// A game.yaml room.
@@ -289,6 +294,12 @@ pub struct GameRoom {
     pub trigger: Option<String>,
     /// `dark: true` (attr E bit 7): black without a candle; the tiles are the same.  For display.
     pub dark: bool,
+    /// `hud: true` (an overworld room; the owner's 100% route, Dec 15): the route plays the room's out-of-bounds band,
+    /// past its top or bottom screen bound, reached by the vertical screen wrap (zelda-asm/docs/mechanics.md "The
+    /// vertical wrap and the status bar"): the path search walks it, and `CLIP N`/`CLIP S` (the wrap, the block clip
+    /// back onto the play area) and the wraps inside it are offered ([`crate::room::Room::with_hud`],
+    /// `crate::clips::skip_target`). Only in a route's own entry (`routes:`): no other route's mask or way changes.
+    pub hud: bool,
     /// `path_costs: [{cols: [c0, c1], rows: [r0, r1], cost: N}]`: Link-tile rectangles (inclusive) the objective's
     /// path search charges `N` extra tiles a step onto ([`crate::room::Room::with_path_costs`]): a way the route
     /// avoids though it is shorter (Dungeon 5's 0x37: the X `$78` and `$80` columns, so Link crosses at `$70`).
@@ -393,7 +404,7 @@ fn opt_string(v: &Value, key: &str, what: &str) -> Result<Option<String>, MapErr
 
 /// game.yaml room keys (several are read elsewhere or by nothing yet: `edge_spawn`, `trigger`, `stairs`, `dark`;
 /// of `entrance` only an Armos or pond secret's `how` and `tile`, [`Secret`]).
-const ROOM_KEYS: [&str; 27] = [
+const ROOM_KEYS: [&str; 28] = [
     "level",
     "location",
     "in_cave",
@@ -421,9 +432,10 @@ const ROOM_KEYS: [&str; 27] = [
     "dark",
     "path_costs",
     "requires_pieces",
+    "hud",
 ];
-const EXIT_KEYS: [&str; 10] =
-    ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens"];
+const EXIT_KEYS: [&str; 11] =
+    ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens", "hud"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
 const STEP_KEYS: [&str; 21] = [
@@ -1718,6 +1730,10 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                 if never_opens && (loc.level == 0 || loc.in_cave || dir == "cave") {
                     return err(format!("{exit_what}: never_opens is a dungeon room's doorway (N, S, E, W)"));
                 }
+                let hud = flag(dest, "hud", &exit_what)?;
+                if hud && (loc.level != 0 || loc.in_cave || !matches!(dir.as_str(), "W" | "E") || !flag(entry, "hud", &what)?) {
+                    return err(format!("{exit_what}: hud needs a W or E exit of an overworld room with `hud: true`"));
+                }
                 exits.insert(
                     dir.clone(),
                     RoomExit {
@@ -1733,6 +1749,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         shutter: flag(dest, "shutter", &exit_what)?,
                         keep_out,
                         never_opens,
+                        hud,
                     },
                 );
             }
@@ -1772,6 +1789,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         shutter: false,
                         keep_out: false,
                         never_opens: false,
+                        hud: false,
                     },
                 );
             }
@@ -1827,6 +1845,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                     shutter: false,
                     keep_out: false,
                     never_opens: false,
+                    hud: false,
                 },
             );
         }
@@ -1888,6 +1907,17 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
             maze,
             trigger: opt_string(entry, "trigger", &what)?,
             dark: flag(entry, "dark", &what)?,
+            hud: {
+                let hud = flag(entry, "hud", &what)?;
+                if hud && (loc.level != 0 || loc.in_cave) {
+                    return err(format!("{what}: hud is an overworld room's (the band past its screen bounds)"));
+                }
+                // The band's path search keeps no ladder rules (`crate::room::Room::with_hud`).
+                if hud && crate::room::OW_LADDER_ROOMS.contains(&loc.value) {
+                    return err(format!("{what}: hud in a room where the game lays the ladder"));
+                }
+                hud
+            },
             path_costs: path_costs(entry, &what)?,
             secret: secret(entry, loc, &what)?,
             requires_pieces: get(entry, "requires_pieces")

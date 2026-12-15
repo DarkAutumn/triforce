@@ -38,7 +38,7 @@ impl LingerState {
         LingerState {
             full_location: state.full_location(),
             game_over: state.game_over(),
-            tile: state.link.tile(),
+            tile: state.path_tile(),
             keys: state.keys(),
             max_health: state.max_health(),
             room_kills: state.room_kills(),

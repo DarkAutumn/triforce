@@ -1886,11 +1886,12 @@ fn objective_kind_index(kind: ObjectiveKind) -> usize {
 const TARGET_STEPS: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 const TARGET_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
 
-/// The next step from `tile` down `wavefront` (`legal` by direction index for a walk): the walking neighbour or the
-/// jump (a grid-point skip the search knew, `Wavefront::jumps_from`) whose distance plus its cost is lowest and no
-/// more than `distance` (ties: walks in N, S, W, E order, then jumps): (direction index, tile, distance).  A step's
-/// cost is 1 for a walk or the jump's, plus `onto` of the tile it lands on (game.yaml `path_costs`,
-/// `zelda::room::Room::path_cost`), as the search counted it.
+/// The next step from `tile` down `wavefront` (`legal` by direction index for a walk): the walking neighbour
+/// (`Wavefront::step`: in a room whose out-of-bounds band the route plays, the band's own geometry) or the jump (a
+/// grid-point skip the search knew, `Wavefront::jumps_from`) whose distance plus its cost is lowest and no more than
+/// `distance` (ties: walks in N, S, W, E order, then jumps): (direction index, tile, distance).  A step's cost is 1 for
+/// a walk or the jump's, plus `onto` of the tile it lands on (game.yaml `path_costs`, `zelda::room::Room::path_cost`),
+/// as the search counted it.
 fn descend(
     wavefront: &Wavefront,
     tile: (i32, i32),
@@ -1899,8 +1900,8 @@ fn descend(
     onto: impl Fn((i32, i32)) -> i32,
 ) -> Option<(usize, (i32, i32), i32)> {
     let mut best: Option<(usize, (i32, i32), i32, i32)> = None;
-    let walks = TARGET_STEPS.into_iter().enumerate().filter_map(|(i, (dx, dy))| {
-        let next = (tile.0 + dx, tile.1 + dy);
+    let walks = TARGET_DIRECTIONS.into_iter().enumerate().filter_map(|(i, direction)| {
+        let next = wavefront.step(tile, direction);
         Some((i, next, wavefront.get(next)?, 1 + onto(next), true))
     });
     let jumps = wavefront.jumps_from(tile).filter_map(|j| {
@@ -1928,7 +1929,7 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
     let Some(wavefront) = wavefront else {
         return v;
     };
-    let (own, press) = (state.link.tile(), state.press_tile());
+    let (own, press) = (state.path_tile(), state.press_tile());
     // The distance is Link's own tile's (what the reward's shaping and the aimless count read), the press point's
     // where his own is off the wavefront.
     let Some(distance) = wavefront.get(own).or_else(|| wavefront.get(press)) else {
@@ -1952,7 +1953,12 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
         return v;
     }
     let p = state.link.position;
-    let (x, y) = (tile.0 * 8, tile.1 * 8 + GAMEPLAY_START_Y);
+    // A band tile (a route's out-of-bounds band, `zelda::room::BAND_ROW`: the exit over the status bar) at its row's
+    // screen position, its top as a play-area tile's (Link's Y on it less 5).
+    let (x, y) = match zelda::room::Room::band_position(tile) {
+        Some((x, y)) => (x, y - 5),
+        None => (tile.0 * 8, tile.1 * 8 + GAMEPLAY_START_Y),
+    };
     v[5] = ((x - p.x) as f64 / 256.0).clamp(-1.0, 1.0) as f32;
     v[6] = ((y - p.y) as f64 / PLAY_H).clamp(-1.0, 1.0) as f32;
     v[7] = b(state
