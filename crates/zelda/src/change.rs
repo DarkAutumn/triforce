@@ -161,6 +161,9 @@ pub struct Change {
     pub credit: Credit,
     /// A split swing's play and the sides its step's own hits were on (`crate::split`); None for every other action.
     pub split: Option<SplitSides>,
+    /// What a swing's own weapons hit in its step (SWORD and BEAMS, either form; `crate::swing_check`); None for every
+    /// other action.
+    pub swing: Option<SwingHits>,
 }
 
 /// The sides of a split swing's hits (action schema 5, docs/split-swing-design.md 2.4): by time, not by place. A
@@ -188,6 +191,31 @@ impl SplitSides {
             }
         }
         sides
+    }
+}
+
+/// The monsters a swing's own weapons hurt, killed or split in its step's frames, each slot once at its first hit, in
+/// frame order, with the real frame (`Machine::frame`) of that hit: the blade (slot `$0D`) and the shot (the beam,
+/// slot `$0E`, which may be an earlier swing's still in flight: [`crate::swing_check`] tells them apart). What the
+/// look-ahead predicts for a shot fired this step is in [`Change::credit`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SwingHits {
+    pub blade: Vec<(u8, u64)>,
+    pub shot: Vec<(u8, u64)>,
+}
+
+impl SwingHits {
+    fn from_log(log: &FrameLog) -> SwingHits {
+        let (blade, shot) = (weapon_bit(crate::ledger::SWORD), weapon_bit(crate::ledger::SHOT));
+        let mut hits = SwingHits::default();
+        for h in log.hits.iter().filter(|h| h.damage > 0 || h.killed) {
+            for (bit, list) in [(blade, &mut hits.blade), (shot, &mut hits.shot)] {
+                if h.weapons & bit != 0 && !list.iter().any(|&(s, _)| s == h.slot) {
+                    list.push((h.slot, h.frame));
+                }
+            }
+        }
+        hits
     }
 }
 
@@ -276,10 +304,14 @@ impl Change {
             items_gained: Vec::new(),
             credit: Credit::default(),
             split: None,
+            swing: None,
         };
         let log = std::mem::take(&mut m.hits);
         if let Some(play) = option.split {
             change.split = Some(SplitSides::from_log(play, &log));
+        }
+        if crate::actions::has_forms(action.kind) {
+            change.swing = Some(SwingHits::from_log(&log));
         }
         if change.entered_room() {
             // The frames before the exit still land what their weapons hit (Audit79, Dec 5: a blast that killed inside

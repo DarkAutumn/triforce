@@ -119,6 +119,7 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         items_gained: Vec::new(),
         credit: Default::default(),
         split: None,
+        swing: None,
     }
 }
 

@@ -880,6 +880,30 @@ impl<N: Nes> Session<N> {
         })
     }
 
+    /// Plays the swing `action` from here and comes back exactly as [`Session::trial`] does, with the weapon look-ahead
+    /// on (a shot's hits are predicted as training credits them): what it hit ([`crate::swing_check::SwingTry`]).
+    pub fn try_swing(&mut self, action: Action) -> Result<crate::swing_check::SwingTry, ZeldaError> {
+        let checkpoint = self.checkpoint();
+        let pre_entry = self.executor.last_pre_entry.take();
+        let simulating = self.simulating();
+        self.set_simulating(true);
+        let look_ahead = std::mem::replace(&mut self.look_ahead, LookAhead::All);
+        let result = self.act(action);
+        self.resume(&checkpoint);
+        self.look_ahead = look_ahead;
+        self.set_simulating(simulating);
+        self.executor.last_pre_entry = pre_entry;
+        Ok(crate::swing_check::SwingTry::of(&result?))
+    }
+
+    /// Judges the swing `taken` at this decision ([`crate::swing_check::judge`], by this mask, each swing played with
+    /// [`Session::try_swing`]); the session is left as it was. None for an action that is no swing, or can't be played.
+    pub fn judge_swing(&mut self, taken: Action) -> Option<crate::swing_check::Judgement> {
+        let mask = self.mask;
+        let countable = crate::swing_check::countable(self.state.as_ref()?);
+        crate::swing_check::judge(taken, &mask, countable, |a| self.try_swing(a).ok())
+    }
+
     fn build_state(&self) -> GameView {
         GameView::watched(
             &self.machine.ram_image(),

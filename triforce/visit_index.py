@@ -1169,56 +1169,86 @@ def _differs(a: bytes, b: bytes, top: int = 6) -> str:
 START_LEAD = 2
 
 
-def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: Path) -> dict:
-    """One sampled visit played again through today's env and task from its entry state, the old network's recorded
-    actions fed in: its rows (today's observation and mask, the old action in today's indices) as ``demo_arrays``
-    gives them. Raises ``Dropped`` when the visit gives none: today's mask forbids an action it took, or the play
-    leaves the replay's (a decision at another frame, a machine that differs from the replay's at a decision or where
-    the env's episode ends, an episode that ends early, late or in no success). A power-on start's visit starts from
-    the replay's machine ``START_LEAD`` frames before its first decision instead of the index's entry state."""
-    from .demos import action_indices, demo_arrays, legal   # pylint: disable=import-outside-toplevel
-    from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
+def visit_start(row: dict, route: str, first: int, game: GamePlayer, links: Path, set_dir: Path) -> Path:
+    """The state a sampled visit's env is reset from, linked under ``links`` by the name the env reads the route, step
+    and door from (a harvest's: ``<route>_<door>_h<seed>_<index>``): the index's entry state (a relative path under
+    ``set_dir``), or for a power-on start's visit the replay's own machine ``START_LEAD`` frames before its first
+    decision (``first``, a frame). Raises ``Dropped`` when the index holds no entry state."""
     from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
-    frames = replay['frames']
-    lo, hi = (int(x) for x in np.searchsorted(frames, [row['frame_in'], row['frame_out']]))
-    if hi - lo != row['decisions'] or hi == lo:
-        raise Dropped('record', f"{hi - lo} decisions in frames {row['frame_in']}-{row['frame_out']}, the record "
-                                f"{row['decisions']}")
-    # The env reads the route, step and door from the state's name: a harvest's (`<route>_<door>_h<seed>_<index>`).
     step = _native.route_steps(route)[row['step']]
     name = f"{_native.route_namespace(route)}_{door_of_step(step)}_h{row['seed']}_{row['index']}.state"
     link = links / name
     if step['entry'] == 'start':
-        link.write_bytes(game.state_at(int(frames[lo]) - START_LEAD))
+        link.write_bytes(game.state_at(first - START_LEAD))
     else:
         state = row.get('state')
         if not state:
             raise Dropped('no-state', 'no entry state in the index')
         path = Path(state['path'])
         if not link.exists():
-            link.symlink_to(path if path.is_absolute() else replay['set_dir'] / path)
+            link.symlink_to(path if path.is_absolute() else Path(set_dir) / path)
+    return link
+
+
+def reset_visit(row: dict, route: str, link: Path, clips_allowed: bool):
+    """The visit's family env (``demo_env``) reset from ``link`` (``visit_start``): (env, first observation). Raises
+    ``Dropped`` (``error``) when the env refuses it."""
     env = demo_env(row['specialist'], route)
-    env.set_clips_allowed(bool(replay['visits'][row['index']].get('clips_allowed', True)))
+    env.set_clips_allowed(clips_allowed)
     try:
         obs, _ = env.reset(seed=0, options={'start_state': str(link)})
     except Exception as error:                                     # noqa: BLE001  the env's refusal is the finding
         raise Dropped('error', f'{type(error).__name__}: {error}') from error
+    return env, obs
+
+
+class Recorded:
+    """A sampled visit's recorded actions played through today's env (``play_recorded``): the env where the play
+    stopped, its next observation, the rows so far (observations, action indices) and the env's frames since the
+    visit's first decision."""
+
+    def __init__(self, env, obs: dict, observations: list, actions: list, frames: int):
+        self.env, self.obs, self.observations, self.actions, self.frames = env, obs, observations, actions, frames
+
+
+def play_recorded(row: dict, route: str, replay: dict, game: GamePlayer, links: Path, check_ram: bool = True,
+                  on_decision=None, stop: Optional[int] = None) -> Recorded:
+    """One sampled visit played again through today's env and task from its entry state (``visit_start``), the old
+    network's recorded actions fed in, as ``convert_visit`` does. ``check_ram``: compare the machine with the replay's
+    at every decision and at the end (``game`` plays the replay up to there); without it only the decision frames and
+    the ending are checked. ``on_decision(env, k, text, frame)`` is called before decision ``k`` is played; ``stop``:
+    return before decision ``stop`` (unplayed) instead of playing to the end. Raises ``Dropped`` as ``convert_visit``
+    does."""
+    from .demos import action_indices, legal                # pylint: disable=import-outside-toplevel
+    from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
+    frames = replay['frames']
+    lo, hi = (int(x) for x in np.searchsorted(frames, [row['frame_in'], row['frame_out']]))
+    if hi - lo != row['decisions'] or hi == lo:
+        raise Dropped('record', f"{hi - lo} decisions in frames {row['frame_in']}-{row['frame_out']}, the record "
+                                f"{row['decisions']}")
+    link = visit_start(row, route, int(frames[lo]), game, links, replay['set_dir'])
+    env, obs = reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
     start = int(frames[lo])
     observations, actions = [], []
     info, ended = {}, False
     for j in range(lo, hi):
         k = j - lo
+        if k == stop:
+            return Recorded(env, obs, observations, actions, int(env.snapshot().total_frames))
         at = start + int(env.snapshot().total_frames)
         if at != frames[j]:
             raise Dropped('frames', f'decision {k}: the env decides at frame {at}, the replay at {frames[j]}')
-        ram = bytes(env.state.ram)
-        recorded = game.ram_at(at)
-        if ram != recorded:
-            raise Dropped('diverged', f'decision {k} (frame {at}): {_differs(recorded, ram)} (replay/env)')
+        if check_ram:
+            ram = bytes(env.state.ram)
+            recorded = game.ram_at(at)
+            if ram != recorded:
+                raise Dropped('diverged', f'decision {k} (frame {at}): {_differs(recorded, ram)} (replay/env)')
         text = action_text(replay['table'], replay['actions'][j])
         indices = action_indices(text)
         if not legal(obs[MASK_KEY], indices):
             raise Dropped('masked', f'decision {k} (frame {at}): {text}')
+        if on_decision is not None:
+            on_decision(env, k, text, at)
         observations.append(obs)
         actions.append(indices)
         obs, _, terminated, truncated, info = env.step(text)
@@ -1230,10 +1260,36 @@ def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: 
     at = start + int(env.snapshot().total_frames)
     if at > row['frame_out']:
         raise Dropped('frames', f"the env's episode ends at frame {at}, past the visit's end {row['frame_out']}")
-    recorded = game.ram_at(at)
-    if bytes(env.state.ram) != recorded:
-        raise Dropped('diverged', f'the end (frame {at}): {_differs(recorded, bytes(env.state.ram))} (replay/env)')
-    return demo_arrays(observations, actions)
+    if check_ram:
+        recorded = game.ram_at(at)
+        if bytes(env.state.ram) != recorded:
+            raise Dropped('diverged', f'the end (frame {at}): {_differs(recorded, bytes(env.state.ram))} '
+                                      '(replay/env)')
+    return Recorded(env, obs, observations, actions, at - start)
+
+
+def convert_visit(row: dict, route: str, replay: dict, game: GamePlayer, links: Path) -> dict:
+    """One sampled visit played again through today's env and task from its entry state, the old network's recorded
+    actions fed in (``play_recorded``): its rows (today's observation and mask, the old action in today's indices) as
+    ``demo_arrays`` gives them. Raises ``Dropped`` when the visit gives none: today's mask forbids an action it took,
+    or the play leaves the replay's (a decision at another frame, a machine that differs from the replay's at a
+    decision or where the env's episode ends, an episode that ends early, late or in no success). A power-on start's
+    visit starts from the replay's machine ``START_LEAD`` frames before its first decision instead of the index's
+    entry state."""
+    from .demos import demo_arrays                           # pylint: disable=import-outside-toplevel
+    played = play_recorded(row, route, replay, game, links)
+    return demo_arrays(played.observations, played.actions)
+
+
+def game_replay(set_dir, replay: str) -> tuple[dict, GamePlayer]:
+    """A game's replay (``replay``: its path under the set's folder ``set_dir``) as ``play_recorded`` reads it (its
+    decisions' frames and actions, its action table, its visits' records) and its ``GamePlayer``."""
+    data = (Path(set_dir) / replay).read_bytes()
+    parsed = _native.Replay(data)
+    decisions = parsed.decisions()
+    return ({'set_dir': Path(set_dir), 'frames': np.asarray(decisions['frame']), 'actions': decisions['action'],
+             'table': parsed.meta['actions'],
+             'visits': [e['record'] for e in parsed.events() if e['type'] == 'visit']}, GamePlayer(data))
 
 
 def convert_game(task: tuple) -> list:
@@ -1242,13 +1298,7 @@ def convert_game(task: tuple) -> list:
     import tempfile                                          # pylint: disable=import-outside-toplevel
     route, set_dir, rows = task
     rows = sorted(rows, key=lambda r: r['frame_in'])
-    data = (Path(set_dir) / rows[0]['replay']).read_bytes()
-    parsed = _native.Replay(data)
-    decisions = parsed.decisions()
-    replay = {'set_dir': Path(set_dir), 'frames': np.asarray(decisions['frame']), 'actions': decisions['action'],
-              'table': parsed.meta['actions'],
-              'visits': [e['record'] for e in parsed.events() if e['type'] == 'visit']}
-    game = GamePlayer(data)
+    replay, game = game_replay(set_dir, rows[0]['replay'])
     out = []
     with tempfile.TemporaryDirectory(prefix='mined-demos-') as links:
         for row in rows:
