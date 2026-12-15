@@ -31,7 +31,7 @@ hundred:
   - {level: 3, room: '0x7b', entry: E, exit: N}
   - {level: 3, room: '0x6b', entry: S, exit: N}
   - {level: 3, room: '0x5b', entry: S, exit: N}
-  - {level: 3, room: '0x4b', entry: S, exit: W}
+  - {level: 3, room: '0x4b', entry: S, exit: W, treasure: skip, note: 'its key left (the owner, Dec 15: "in the 100% route we should skip the 4b key"; d3first takes it); 0x7b''s key opens the W key door'}
   - {level: 3, room: '0x4a', entry: E, exit: W}
   - {level: 3, room: '0x49', entry: E, exit: S}
   - {level: 3, room: '0x59', entry: N, exit: S}
@@ -333,7 +333,7 @@ hundred:
   - {level: 0, room: '0x05', entry: E, exit: cave, note: 'bomb the rock wall: Level 9. Optional, not routed (the owner): a screen W, 0x04''s open medicine shop (cave $1A: blue potion 40, red 68; the letter shown the first time) if rupees are spare (unchecked)'}
   - {leg: 'Dungeon 9: the red ring, the silver arrow, Ganon', level: 9, room: '0x76', entry: S, exit: N}
   - {level: 9, room: '0x66', entry: S, exit: N}
-  - {level: 9, room: '0x56', entry: S, exit: W, note: 'with the magic key 0x56''s key is not needed: crossed, not fought (d3first fights it)'}
+  - {level: 9, room: '0x56', entry: S, exit: W, treasure: skip, note: 'with the magic key 0x56''s key is not needed: crossed, not fought (d3first fights it)'}
   - {level: 9, room: '0x55', entry: E, exit: cave}
   - {level: 9, room: '0x60', in_cave: true, entry: S, exit: W}
   - {level: 9, room: '0x14', entry: cave, exit: E}

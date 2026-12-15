@@ -25,6 +25,9 @@ has ``level``, ``room`` (quoted hex), ``in_cave``, ``entry`` and ``exit`` as in 
 - ``takes: [heart-container]``: what Link takes or buys in the room's overworld cave, or from a dungeon room's
   person (``TAKES``; a draft has no cave steps where game.yaml has no cave room, and game.yaml's ``treasure`` covers
   only what lies in the room itself), so the map can count hearts and items;
+- ``treasure: skip`` / ``refuse``: as routes.yaml's, this visit leaves the room's treasure (the owner, Dec 15: the
+  100% route leaves 3:0x4b's key, which d3first takes); without it the ledgers follow the extended or the matching
+  routes.yaml step (``scripts/experiments/r40_route.py draft-ledger``);
 - ``note``: what Link does here, shown on the map; ``leg``: a name for the part of the route this step starts.
 
 A list element may also be a ``stretch:`` block as in routes.yaml (round 22): ``{stretch: NAME, parts: {level, room,
@@ -45,7 +48,8 @@ from triforce._native import game_rooms, route_steps
 DRAFTS_PATH = Path(__file__).with_name('draft_routes.yaml')
 ENTRIES = ('start', 'N', 'S', 'E', 'W', 'cave', 'recorder', 'shortcut')
 EXITS = ('N', 'S', 'E', 'W', 'cave', 'triforce', 'recorder', 'shortcut', 'maze', 'end')
-STEP_KEYS = {'level', 'room', 'in_cave', 'entry', 'exit', 'wrap', 'note', 'leg', 'takes'}
+STEP_KEYS = {'level', 'room', 'in_cave', 'entry', 'exit', 'wrap', 'note', 'leg', 'takes', 'treasure'}
+TREASURE = ('skip', 'refuse')                         # a draft step's `treasure:` (routes.yaml's TreasureRule names)
 STRETCH_KEYS = {'stretch', 'parts', 'rejoins', 'clips', 'plain', 'note'}
 WAYS = (('clips', True), ('plain', False))           # a stretch's ways and the clips switch that plays each
 # What a draft step takes in an overworld cave or from a dungeon person (the 100% draft `hundred` buys and takes
@@ -95,9 +99,12 @@ def parse_step(step, what: str, index: int, way: Optional[str] = None, stretch: 
         raise DraftError(f'{what}: takes is a list of {TAKES}')
     if 'room' not in step or 'level' not in step:
         raise DraftError(f'{what}: needs level and room')
+    if step.get('treasure', 'skip') not in TREASURE:
+        raise DraftError(f'{what}: treasure is one of {TREASURE}')
     return {'index': index, 'level': int(step['level']), 'room': room_of(step['room'], what),
             'in_cave': bool(step.get('in_cave', False)), 'entry': step['entry'], 'exit': step['exit'],
-            'specialist': None, 'waypoint': None, 'retreat': None, 'treasure': None, 'bomb_reserve': None,
+            'specialist': None, 'waypoint': None, 'retreat': None, 'treasure': step.get('treasure'),
+            'bomb_reserve': None,
             'way': way, 'stretch': stretch, 'note': step.get('note'), 'leg': step.get('leg'),
             'wrap': bool(step.get('wrap', False)), 'takes': list(takes), 'draft': True}
 

@@ -124,6 +124,28 @@ def _route_ledger():
     return module
 
 
+def test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft():
+    """The owner, Dec 15: "in the 100% route we should skip the 4b key [...] The any% route is still using that key,
+    the 100% route isn't."  d3first's 3:0x4b step takes its key (round 39's ledger, unchanged); the `hundred` draft's
+    own 3:0x4b step leaves it (`treasure: skip`), its W key door paid by 0x7b's key, and its ledger never runs short
+    before the magic key (8:0x0f): Levels 3, 4, 2 and 8 go down to 0, Level 8's spare is gone."""
+    ledger = _route_ledger()
+    d3first = ledger.route()
+    step = next(s for s in d3first if (s['level'], s['room']) == (3, 0x4B))
+    assert ledger.takes_treasure(step)
+    events = ledger.key_events(d3first, native.game_rooms('d3first'))
+    assert [(i, c, what) for i, room, c, what in events if room == '3:0x4b'] == [(10, 0, 'its key, W key door')]
+    steps, events, after = ledger.draft_key_ledger('hundred')
+    hundred_4b = next(s for s in steps if (s['level'], s['room']) == (3, 0x4B))
+    assert hundred_4b['treasure'] == 'skip'
+    assert [(i, c, what) for i, room, c, what in events if room == '3:0x4b'] == [(10, -1, 'W key door')]
+    assert min(after.values()) == 0
+    low = {level: min(after[s['index']] for s in steps if s['level'] == level) for level in range(1, 10)}
+    assert low == {1: 2, 2: 0, 3: 0, 4: 0, 5: 2, 6: 1, 7: 0, 8: 0, 9: 0}
+    magic = next(s['index'] for s in steps if (s['level'], s['room'], s['in_cave']) == (8, 0x0F, True))
+    assert all('magic key' in what or 'key door' not in what for i, _, _, what in events if i > magic)
+
+
 def test_d3first_plays_dungeon_9_without_the_red_ring():
     """2.0.3.0 (the owner, Nov 28: "in TWO retrains from now, we are removing the red ring"; Dec 3: "The red ring is a
     simple snip of the route, as we hit Patra 1 both times", "skip the walk south for the extra heart between d8 and
