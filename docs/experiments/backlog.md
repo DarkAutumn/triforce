@@ -1252,6 +1252,15 @@ paired on fresh seeds and 9x16's hits a visit.
   in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
   network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
   already (schema 11).
+- **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
+  rollout-bound training's steps/s follow the CPU it gets: gen5-others/r1 ran 764 steps/s with nothing beside it, 28%
+  above its normal of 598, and 260-390 beside another training, an exit check (`teacher_check --parallel 16` a side)
+  and a setup or `pytest -n 8` at load 42-52: flagged SLOW/OUT OF BOUNDS though nothing in it changed (the twin
+  gen5-walkers/nodemos, without demonstrations, slowed the same). To build: judge a training against a normal at a
+  similar load and neighbours, or flag on CPU-seconds per 1k steps (a cost growing inside the run) beside steps/s.
+  **For the owner (his queues file):** a `load-average-max` of about 30 on express and tools, so checks, setups and
+  suites wait while two trainings run (only spare is gated today, at 15). Meanwhile the lead's rule: checks run with
+  `--parallel 8` while two trainings run.
 - **The overworld teacher fights in contact in four early rooms, for the next generation** (gen5-overworld/r1's exit
   check, Dec 15; Stage1Run205's `hitwho.py`): more hits a visit than 2.0.4.0's teacher at the same wins: 0x3d N
   (full 0.60 against 0.13, the Blue Moblin and its arrows; faster), 0x3d's cave at half hearts (0.36 against 0.16),
