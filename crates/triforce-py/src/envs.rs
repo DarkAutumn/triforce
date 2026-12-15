@@ -8,13 +8,15 @@ use crate::errors::env_err;
 use crate::game::{PyGameState, PySnapshot, mask_array, screen};
 use env::SharedCurriculum;
 use env::curriculum::{Curriculum, CurriculumSpec, StuckRule};
-use env::specialist_env::{EnvOptions, SpecialistEnv, StepInfo};
+use env::specialist_env::{EnvOptions, EnvSnapshot, SpecialistEnv, StepInfo};
 use numpy::PyArray1;
 use parking_lot::Mutex;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 use std::path::{Path, PathBuf};
-use zcore::ZCore;
+use std::sync::Arc;
+use zcore::{MachineState, ZCore};
+use zelda::swing_check::{Judgement, SwingTry};
 
 /// Backward-curriculum settings (`curriculum.CurriculumSpec`): `trajectories` is one specialist's explore
 /// output; progress lives in `state_path` (a `TrainTask` defaults it to `<run dir>/curriculum.json`). `stuck`
@@ -132,6 +134,36 @@ pub fn info_dict<'py>(py: Python<'py>, info: &StepInfo) -> PyResult<Bound<'py, P
 struct EnvInner {
     env: SpecialistEnv<ZCore, TfzStore>,
     render: bool,
+    /// Every played frame's RAM then PRG-RAM while `record_frames` is on (`take_frames`).
+    frames: Option<Arc<Mutex<Vec<u8>>>>,
+}
+
+/// An exact checkpoint of an `Env`'s episode in progress (`Env.save`): the session and every per-episode tracker, so
+/// `Env.load` continues as if the steps since never happened. Not picklable; any `Env` of the same task loads it.
+#[pyclass(module = "triforce._native", name = "EnvState", frozen)]
+pub struct PyEnvState {
+    state: Mutex<EnvSnapshot<MachineState>>,
+}
+
+fn try_dict<'py>(py: Python<'py>, t: &SwingTry) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("action", t.action.to_string())?;
+    d.set_item("hit", t.hit.iter().map(|&s| u32::from(s)).collect::<Vec<_>>())?;
+    d.set_item("sides", t.sides.map(|s| (s[0], s[1])))?;
+    d.set_item("health_lost", t.health_lost)?;
+    d.set_item("frames", t.frames)?;
+    Ok(d)
+}
+
+fn judgement_dict<'py>(py: Python<'py>, j: &Judgement) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("taken", try_dict(py, &j.taken)?)?;
+    d.set_item("tries", j.tries.iter().map(|t| try_dict(py, t)).collect::<PyResult<Vec<_>>>()?)?;
+    d.set_item("why", j.why.name())?;
+    d.set_item("wrong", j.why.wrong())?;
+    d.set_item("right", j.right.map(|a| a.to_string()))?;
+    d.set_item("refused", j.refused)?;
+    Ok(d)
 }
 
 /// One specialist env with gym-like `reset`/`step` (observations as `{key: ndarray}`).
@@ -194,7 +226,7 @@ impl PyEnv {
             .map_err(env_err)?;
         env.session_mut().set_render(render);
         Ok(PyEnv {
-            inner: Mutex::new(EnvInner { env, render }),
+            inner: Mutex::new(EnvInner { env, render, frames: None }),
             config: Py::new(py, PySpecialistConfig { inner: config })?,
         })
     }
@@ -385,4 +417,53 @@ impl PyEnv {
 
     /// No-op (the env owns nothing that needs closing); kept for gym compatibility.
     fn close(&self) {}
+
+    /// An exact checkpoint of the episode in progress (`SpecialistEnv::save`), for `load`.
+    fn save(&self) -> PyEnvState {
+        PyEnvState { state: Mutex::new(self.inner.lock().env.save()) }
+    }
+
+    /// Returns to `state` exactly (`SpecialistEnv::load`; another `Env` of the same task's state too): the next
+    /// `step` is the one that would have followed its `save`. The frames recorded so far stay (`take_frames`).
+    fn load(&self, py: Python<'_>, state: &Bound<'_, PyEnvState>) {
+        let state = &state.get().state;
+        py.detach(|| self.inner.lock().env.load(&state.lock()));
+    }
+
+    /// Judges the swing `action` (SWORD or BEAMS, either form) at this decision as `zelda::swing_check` does: each
+    /// swing played from here with the look-ahead on and undone, the episode untouched. A dict: `taken` and `tries`
+    /// (each `action`, `hit`: the counted monsters' slots, `sides`: a split's (first, second) or None,
+    /// `health_lost`, `frames`), `why`, `wrong`, `right` (the right swing's text where `wrong`); None for an action
+    /// that is no swing or can't be played here.
+    fn judge_swing<'py>(&self, py: Python<'py>, action: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let action = extract_action(action)?;
+        let judged = py.detach(|| self.inner.lock().env.session_mut().judge_swing(action));
+        judged.map(|j| judgement_dict(py, &j)).transpose()
+    }
+
+    /// Records every frame played from now on (`on`), or stops (dropping what was recorded): each frame's RAM then
+    /// PRG-RAM (`zelda::tables::RAM_SIZE` bytes, as `ReplayPlayer.ram()` gives a frame), after the frame ran. Trials,
+    /// swing judgements and the look-ahead record nothing.
+    fn record_frames(&self, on: bool) {
+        let mut g = self.inner.lock();
+        if on {
+            let buffer = Arc::new(Mutex::new(Vec::new()));
+            let sink = buffer.clone();
+            g.env.session_mut().set_frame_sink(Some(Box::new(move |n: &ZCore| {
+                let mut out = sink.lock();
+                out.extend_from_slice(zelda::Nes::ram(n));
+                out.extend_from_slice(zelda::Nes::prg_ram(n));
+            })));
+            g.frames = Some(buffer);
+        } else {
+            g.env.session_mut().set_frame_sink(None);
+            g.frames = None;
+        }
+    }
+
+    /// The frames recorded since the last call (`record_frames`), concatenated; empty when not recording.
+    fn take_frames<'py>(&self, py: Python<'py>) -> Bound<'py, pyo3::types::PyBytes> {
+        let taken = self.inner.lock().frames.as_ref().map(|f| std::mem::take(&mut *f.lock())).unwrap_or_default();
+        pyo3::types::PyBytes::new(py, &taken)
+    }
 }

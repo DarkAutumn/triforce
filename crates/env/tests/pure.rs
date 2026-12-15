@@ -237,6 +237,7 @@ fn block_change(events: Vec<ProjectileBlock>, room: MapLocation, map: &Arc<GameM
         items_gained: Vec::new(),
         credit: Default::default(),
         split: None,
+        swing: None,
     }
 }
 

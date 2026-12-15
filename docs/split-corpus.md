@@ -1,0 +1,248 @@
+# The corrected split-swing corpus (2.0.5.1)
+
+The owner (Dec 15): a corpus of demonstrations in which every sword swing is the right one, built from a version's
+own official whole games and its finished student, so the next student learns the split from its own play put right.
+
+> "take a replay where we find the wrong swing happened, you'll load it up, play the right swing, spin forward 8-16
+> (whatever) more threads to play that forward differently. Any that get hit, discard and restart. Keep going until
+> you hit another enemy (in a fight room) or reach the exit. check the swing, etc. [...] No hits, fastest run, no
+> mistakes on swing choice. [...] we can't spend 10 minutes per run. [...] just picking the first that finishes (and
+> that being slower than the original) isn't acceptable. Remember we have a baseline speed, we need to match or beat
+> that speed."
+>
+> "The thing you build that does all of these replays MUST produce an item in the GUI with a progress bar and
+> completion time. [...] I need to be able to interject and stop things if it's going to take longer than expected."
+>
+> "This may be done multiple times, so this should be durable artifacts."
+
+The decisions behind it are the backlog's ("For 2.0.5.1 ... the split swing taught by a corrected corpus"): a swing
+is judged by trying both from the saved state, never by positions; the finished student plays between the corrected
+swings; only rooms where two-sided chances occur, with no false negatives; the source is only the version's 5,000
+official games, indexed and sampled by `triforce.visit_index` as the mined demonstrations are; the corrected visits
+replace the mined ones in the rooms that needed a fix; once.
+
+**In short.** One permanent command, `python -m triforce.split_corpus`, in two queued passes and a finish:
+
+1. `scan`: every visit of the sample played again through today's env from its entry state with its recorded
+   actions, every recorded swing judged exactly. Progress: replays inspected.
+2. `rewalk`: every visit with a wrong swing played to its first wrong swing, the right swing played, then a
+   segment-wise beam search with the student to the exit: no damage, every later swing judged and put right, at or
+   under the visit's own frames, the fastest found in about a minute. Progress: visits rewalked.
+3. `finish`: the base mined corpus with each fixed room's file rebuilt (its right visits and its fixed ones), a
+   manifest beside it, installed as a demos snapshot.
+
+Its measured cost and the projection for 5,000 games are in "Measurements" and "The cost on 5,000 games"; the
+commands for 2.0.5.0 in "The commands".
+
+## 1. What a wrong swing is, exactly
+
+`zelda::swing_check` (`crates/zelda/src/swing_check.rs`), called as `Session::judge_swing` (`Env.judge_swing` in
+Python). At a decision whose action is a swing (SWORD or BEAMS, plain or split):
+
+- **Every swing is played, not guessed.** `Session::try_swing` plays it from the decision's exact checkpoint
+  (`Session::checkpoint`/`resume`, as `Session::trial` does for the guard) through the real executor, the split's
+  hit-then-turn rule included, and comes back bit for bit (the tests check the RAM is unchanged).
+- **What a swing hits** (`SwingTry::of`): the monsters its own blade (slot `$0D`) hurt, killed or split in the step,
+  plus its own beam's (slot `$0E`): seen in the step's frames and predicted by the look-ahead after it, exactly as the
+  training's critic credits a beam (`LookAhead::All`). A beam already in flight when the swing is pressed belongs to
+  an earlier swing and is not counted. A new field on `Change`, `swing: SwingHits`, carries the step's per-weapon hits
+  (slot and frame) from the frame log the critic already keeps.
+- **Which monsters count**: not a boss (a boss hit pays the boss price whatever the swing: the split design 2.5) and
+  not a split child (a Vire's Red Keese, a Zol's Gel: their own share whatever hit them). Manhandla, Gleeok, Aquamentus
+  and the rest are bosses, so a boss room never needs a split.
+- **Sides** are the critic's (`docs/split-swing-design.md` 2.4): a blade hit before the turn for the side the split
+  started on, on or after it for the side it ended on, the beam's for the side it left toward. A split is
+  **two-sided** when both sides have a counted hit, on two different monsters.
+
+**The rule** (`swing_check::judge`, its version `swing_check::VERSION`, 1):
+
+| Taken | Right when | Else the right swing |
+|---|---|---|
+| a split | it is two-sided, or no plain swing of its kind hits as many monsters as it did | the best two-sided split, else the plain swing of its kind that hits the most |
+| a plain swing | no two-sided split of its kind hits more monsters than it does | that split |
+
+- **Never a hit for a clean swing:** a swing that costs Link health is never the right one in place of a taken swing
+  that cost none (the split's own risk, `docs/split-swing-design.md` 5.4: 155 pairs where only the split was hit). A
+  plain swing whose only better splits are hit is right (`split-would-be-hit`, counted per room).
+- "Its kind" is the owner's "a split of the same kind". Beside a SWORD swing the BEAMS splits count too (the owner's
+  "with beams ready, also check whether a beams split would hit two"): where the mask offers BEAMS the beam is ready.
+  A BEAMS swing is held against BEAMS splits only (a SWORD split would throw its beam away).
+- Ties: the taken kind, then the taken direction (the beam's way, what the network chose), then its opposite, then
+  N, S, W, E.
+- The candidates are exactly the mask's: the env's own mask (`Session::mask`, the task's rules applied as disabled
+  kinds), so the right swing is always one the network could have chosen, and its row is legal. "No false negatives"
+  is within the mask: a split the mask refuses (a door strip, the ladder's ends: design 5.4's refused-but-would-work
+  pairs) can't be the right swing, since its row would be illegal.
+- **The only shortcut is exact:** a plain swing with fewer than two counted monsters in the room (`countable`: every
+  monster object, spawning ones included, not dying, counted: it can only over-count) can't be beaten by a two-sided
+  split, so it is right without a try. A split is always played.
+- The swings are played lazily: the taken one; then the splits (at most 8); the plain swings only for a split that
+  isn't two-sided where no split is. A swing the executor refuses is left out and counted (`refused`); a recorded
+  swing that can't be played at all is counted `unjudged` per room (the one path that could hide a wrong swing:
+  reported, not silent).
+- A known edge, accepted: when a beam in flight at the press ends during the swing and a new one is made on frame
+  12, the new beam's hits seen inside the step are not counted (its look-ahead's are). Rare, and the critic credits it
+  the same way.
+
+The existing `tf split-audit` (`counterfactual`, `taken`) checks something else: that the mask offers the split where
+it works and that the executor's turn lands where the rule says. It stays the mask's audit; this is the choice's.
+
+**How the student's own swings are overridden** (pass 2): whenever the student picks a swing, `judge_swing` judges it
+from the branch's state; a wrong one is replaced by the right one before it is played, and the row records the right
+one. So every swing in a corrected visit, the first one and every later one, is judged the same way.
+
+**BEAMS and BeamSplit.** A reward fix changes what the student does, not what is right; **a mask fix changes what is
+right** (the candidates and the stored rows' masks are the mask's). So the scan runs on the code that has BeamSplit's
+verdict, and a scan's work folder records the rule's version and the code's commit: a resume or a finish across
+versions is refused.
+
+## 2. Pass 1: the scan
+
+`python -m triforce.split_corpus scan SAMPLE --name NAME --jobs 8`
+
+- **The source**: the `visit_index sample` of the version's official sets (2.0.5.0: its two 2,500-game sets from
+  power on, seeds 0-4,999, `visit_index build`/`merge` per set, then `sample` over both at N=150), the same sample the
+  mined demonstrations are converted from (`visit_index demos`). Only that version's visits: the corrected visits
+  replace that sample's mined ones.
+- **Every sampled visit is played**, grouped by game (one task, one ledger line a replay): today's env and family task
+  reset from the index's entry state exactly (`visit_index.play_recorded`, the converter's play, refactored out of
+  `convert_visit`), the recorded actions fed in, the decision frames and the ending checked as the converter checks
+  them; every recorded swing judged. The converter's RAM comparison against the replay is skipped (it would play every
+  whole replay once: ~30 CPU-seconds a game); a visit whose play leaves its decision frames or ending is dropped as the
+  converter drops it.
+- **No false negatives**: no room and no visit is left out on a cheap guess. A visit with no swing judges nothing and
+  costs only its play; the one shortcut is the exact one above. Rooms needing a fix are found, not chosen: a room
+  needs one when any of its sampled visits has a wrong swing.
+- **Per visit** the ledger keeps: status (`ok` or the converter's drop reason), rows, its frames to the exit in today's
+  env (the **baseline**), swings, swing tries, two-sided chances, and every wrong swing (decision, frame, taken, why,
+  the right swing, monsters hit by each). Its rows (today's observations and masks, the recorded actions) are saved
+  beside it (`scan/rows/`), so finish can rebuild a fixed room's file without converting again.
+
+## 3. Pass 2: the rewalk
+
+`python -m triforce.split_corpus rewalk --name NAME --student TEAM --jobs 8`
+
+For each visit with a wrong swing (`rewalk_visit`):
+
+1. The recorded actions are played to the first wrong swing (exactly as in the scan), the swing judged again, and the
+   right one played. A right swing that ends the visit or is hit drops it (`right-swing`; rare now that a hit split
+   is never right in place of a clean swing).
+2. **The search** (`Search`), within a budget of `--budget-frames` frames emulated (branches, swing judgements and
+   verifications: reproducible whatever the machine's load) and `--wall` seconds at most:
+   - **The recorded tail first**: one branch plays the visit's own recorded actions after the corrected swing while
+     the mask allows them (each swing judged and put right), then the student's argmax, to the exit. Where the
+     correction changed little this is a finisher at the visit's own speed for one line's cost.
+   - **Passes**: each pass is a beam from the corrected state, segment by segment.
+   - **A segment** is a branch played by the student from a frontier node to its next swing (judged, put right,
+     closing the segment: the owner's "until you hit another enemy (in a fight room)"), to the exit, or for at most
+     `--segment-frames` (480) frames.
+   - **Branching**: `--branches` (12) branches spread over the frontier, each drawing the student's actions by
+     `--act` (default `student`: each slot's own act mode, as the version's official games drew, e.g. 2.0.4.0's
+     `temperature:0.5+relax:16`) with its own random stream; siblings' first actions are all different while the
+     mask has others. The first pass's first branch at every segment is the student's argmax, so its own line is
+     always a candidate.
+   - **Discards**: a branch whose health falls is dropped (`hit`), one whose episode ends anywhere but the exit
+     (`failed`), and one past the bound (`pruned`).
+   - **Verified as found**: a branch at the exit is played again from the entry state with every frame recorded
+     (`Env.record_frames`) and judged by the visit index's own criteria (`visit_index.VisitJudge`: no damage, the
+     hidden hits the health check misses included, no drop or key left, the room cleared where the step says, the
+     right exit). Only a verified finisher counts; the rest are `unqualified` (by reason).
+   - **The bound**: the visit's baseline, and once a verified finisher exists one frame under the fastest: branch and
+     bound, so a slow line is cut the moment it can no longer win.
+   - **Keeping**: the best `--keep` (4) survivors of a segment by the reward so far plus the student's value of the
+     state (its estimate of the rest of the visit's return, per-frame price included), then fewest frames; two
+     branches at the same machine (frames and RAM) are one.
+   - **Restarts**: a segment all of whose branches were hit or failed is played again from the same nodes with new
+     draws, at most `--restarts` (4) times a visit.
+   - **Fastest**: passes go on past the first finisher, each bounded by the best so far, until, once a finisher
+     exists, `--patience` (2) passes in a row find nothing faster; with no finisher yet the whole budget is used.
+     Each judgement is remembered by machine and action, so a later pass pays nothing for the states it meets again.
+     The fewest-frames verified finisher wins.
+3. **The result**: `fixed` with its frames (at or under the baseline by construction), or dropped:
+   `no-safe-branch`, `unqualified` (finishers, none meeting the criteria), `over-budget` (no finisher at or under the
+   baseline inside the budget). **A visit that can't meet its baseline with no damage inside its budget is not
+   used**: its room keeps its other visits, and the room's count of drops is reported. Never a slower or hit visit.
+4. **Retries**: `rewalk --retry over-budget no-safe-branch [--budget-frames N]` rewalks the visits that ended so with
+   the new knobs; their new lines supersede the old (each line records its knobs). The intended use is two sweeps: a
+   short budget for all, then a long one for the drops, where the time is needed. An `error` line (an unexpected
+   exception, its traceback kept) is always rewalked again.
+
+**The baseline** is the visit's own frames in today's env, played with its recorded actions from the same entry state
+(the scan measures it). That's the fair one: the same arrival, the same RNG, the same room. A stricter one exists:
+the step's speed cut the sample drew it under (its tier: the room's 10th or 20th percentile of all its visits'
+frames), which would keep the corrected visits inside the tier the sampling asked for. Reported, not used: the
+visit's own frames are what the owner named, and a corrected visit faster than its own original is already as fast
+as the sample allowed it to be.
+
+## 4. The job shape
+
+- **Two queued jobs**, one a pass, each reporting `jobs.progress`: `scan` `(replays inspected, of all)`, label
+  `scan`; `rewalk` `(visits rewalked, of all)`, label `rewalk`. The GUI shows each as a bar with its rate and time
+  left. Each pass is one job over everything, so the owner sees one bar a pass (parts would make many): on the
+  regular queue, detached, `--jobs 8` processes (the rule while two trainings run).
+- **Express** fits the dry runs: `--limit N` (replays for scan, visits for rewalk) and `--rooms ROOM ...`.
+- **Stopping**: one SIGTERM to the job (`triforce job` forwards it), or `systemctl --user stop UNIT`: the parent
+  stops its workers and exits 143. Each finished replay (scan) or visit (rewalk) is in the ledger, appended and
+  synced as it finishes (a line torn by the stop is cut off on the next open); the rows files are written atomically
+  before their line. **A stop loses at most the replays or visits in flight**, and the same command goes on from the
+  ledger, days later if need be.
+- **Durable**: the work folder is `<store>/jobs/<job>-<label>/split-corpus/<NAME>/` of the job that first scanned
+  the name (the job's filed outputs, not `/tmp`), found again by name by every later job (`--work DIR` puts it
+  elsewhere): `plan.json` (the sample and its SHA-1, the rule's version, the code's commit at each scan, the
+  rewalk's student, each run's knobs and each slot's checkpoint, SHA-1 and act mode), `scan.jsonl` and `scan/rows/`,
+  `rewalk.jsonl` and `rewalk/rows/`, and finish's `corpus/`. Another sample, another student or another rule version
+  on the same name is refused: a new run is a new name.
+- **The estimate before pass 2**: `rewalk` prints it before anything loads: the worst case (every visit its whole
+  wall cap) and the mean from what's rewalked so far (a dry run's). `rewalk ... --estimate` prints it alone, outside
+  the queue.
+- **Failures**: every network the visits need is loaded and its split check passed before the first visit
+  (`student_policy`: the team's view and slots as a chain's, `runner.Policies`), so a refused network stops the job at
+  its start. An unexpected exception in one replay or visit is that item's `error` line (with its traceback), done
+  again on the next run, and blocks `finish` until it is gone. A killed worker (the OOM killer) fails the pass at once
+  (`ProcessPoolExecutor`'s `BrokenProcessPool`) instead of freezing its bar.
+
+## 5. The output
+
+`python -m triforce.split_corpus finish --name NAME --base DEMOS [--install] [--min-fixed 0.5] [--force]`
+
+- **The files**: a copy of the base demonstrations (`--base`: the mined demos snapshot made from the same sample, or
+  its folder) with, for every route step where a wrong swing was found, its `mined-<door>.npz` rebuilt: the step's
+  right visits' rows (the scan's) and its fixed visits' rows (the rewalk's), in (set, seed, frame) order, with the
+  task's obs switches (`demos.write_demos`), the mined format the converter writes. Steps without a wrong swing keep
+  their file byte for byte. A fixed visit's rows: the recorded decisions before its first wrong swing, the right
+  swing, then the search's decisions (every swing in them right).
+- **Parity with the base**: the scan skips the converter's RAM check, so finish checks it the other way: for every
+  step without a wrong swing, the scan's rows of its visits must equal the base's file, array for array. A difference
+  (a base converted at another commit, a visit the converter dropped as diverged and the scan kept) refuses the
+  finish. (The reviewer's alternative, scanning only the visits the converter converted, needs the converter's
+  per-visit parts, which a demos snapshot doesn't keep.)
+- **Gates**: refused while visits wait to be rewalked (`--allow-pending` leaves them out), and, without `--force`,
+  when scanned visits errored, on a parity difference, or when fewer than `--min-fixed` (0.5) of the visits with a
+  wrong swing were fixed (the fixed visits are the corpus's split demonstrations: a low share means `rewalk --retry`
+  first). Forced, the problems are written into the manifest.
+- **The manifest**, `split-corpus.json` beside the files: the sample and its SHA-1; every source game's replay and its
+  SHA-1; the rule's version and the code's commit (each scan's and the rewalk's); the student's team spec and each
+  slot's checkpoint, SHA-1 and act mode; every run's knobs; the parity check; and per route step: visits sampled,
+  scanned, dropped by the scan (by reason), with a wrong swing, fixed, dropped by the rewalk (by reason), the fixed
+  visits' frames against their baselines, swings by verdict, unjudged and refused swings, two-sided chances; `hits: 0`
+  (every fixed visit passed the criteria frame by frame).
+- **The snapshot**: `--install` makes it the demos snapshot `NAME` (`store.install_snapshot`: a copy, read-only,
+  hashed; immutable). Making it current is the lead's (`triforce-lead data set-current demos NAME`). A later run is a
+  new name, compared with this one by their manifests. A task picks the files up as it picks the mined ones: the
+  file names are the mined ones.
+
+## Measurements
+
+(filled from the measurement jobs; see below)
+
+## The cost on 5,000 games
+
+(filled from the measurements)
+
+## The commands
+
+(filled once the smoke ran)
+
+## Reviews
+
+(the plan's and the implementation's fable reviews)

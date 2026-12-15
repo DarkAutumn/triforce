@@ -341,6 +341,7 @@ mod tests {
             items_gained: Vec::new(),
             credit: Default::default(),
             split: None,
+            swing: None,
         }
     }
 

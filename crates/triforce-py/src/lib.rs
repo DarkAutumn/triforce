@@ -404,7 +404,7 @@ mod _native {
     #[pymodule_export]
     use crate::envpool::{PyChainTask, PyEnvPool, PyEvalTask, PyTrainTask};
     #[pymodule_export]
-    use crate::envs::{PyCurriculumSpec, PyEnv};
+    use crate::envs::{PyCurriculumSpec, PyEnv, PyEnvState};
     #[pymodule_export]
     use crate::errors::{
         ConfigError, EpisodeFinishedError, InvalidActionError, RenderDisabledError, ReplayError, RomError,
@@ -440,6 +440,7 @@ mod _native {
         m.add("REPLAY_VERSION", ::replay::REPLAY_VERSION)?;
         m.add("STATE_VERSION", ::zcore::state_file::VERSION)?;
         m.add("WATCH_VERSION", zelda::watch::SECTION_VERSION)?;
+        m.add("SWING_CHECK_VERSION", zelda::swing_check::VERSION)?;
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
         m.add("POWER_ON_FRAME_RULES", zelda::power_on::FRAME_RULES)?;
         m.add("MIN_HARVESTED_ENTRY", env::start_states::MIN_HARVESTED_ENTRY)?;

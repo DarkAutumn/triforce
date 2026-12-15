@@ -47,6 +47,7 @@ pub mod split;
 pub mod state_file;
 pub mod submenu;
 pub mod supply;
+pub mod swing_check;
 pub mod tables;
 pub mod tiles;
 pub mod threat;

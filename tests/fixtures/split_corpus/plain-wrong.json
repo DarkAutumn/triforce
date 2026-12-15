@@ -1,0 +1,727 @@
+{
+ "row": {
+  "seed": 37,
+  "step": 65,
+  "room": "1x53",
+  "level": 1,
+  "room_id": 83,
+  "in_cave": false,
+  "visit": 1,
+  "index": 61,
+  "entry": "S",
+  "exit": "N",
+  "from": "1x63",
+  "to": "1x43",
+  "replay": "replays/route-po/00000037-win.tfreplay",
+  "frame_in": 26908,
+  "frame_out": 27430,
+  "replay_from": {
+   "frame": 0,
+   "kind": "start"
+  },
+  "state": {
+   "frame": 26894,
+   "path": "plain-wrong.state",
+   "harvest": false
+  },
+  "hearts": 4.5,
+  "max_hearts": 5,
+  "bombs": 3,
+  "keys": 2,
+  "rupees": 14,
+  "frames": 522,
+  "decisions": 45,
+  "waits": 0,
+  "reversals": 0,
+  "clock": false,
+  "clock_frame": null,
+  "health_out": 5.0,
+  "bombs_out": 2,
+  "specialist": "stalfos-keese-gel",
+  "policy": "stalfos-keese-gel@d3first",
+  "set": "route-po",
+  "sample_tier": "all"
+ },
+ "replay": {
+  "frames": [
+   26908,
+   26912,
+   26916,
+   26920,
+   26924,
+   26928,
+   26932,
+   26936,
+   26940,
+   26944,
+   26948,
+   26967,
+   26971,
+   26975,
+   26994,
+   26998,
+   27015,
+   27019,
+   27033,
+   27052,
+   27069,
+   27085,
+   27091,
+   27092,
+   27099,
+   27116,
+   27120,
+   27137,
+   27143,
+   27151,
+   27168,
+   27176,
+   27180,
+   27182,
+   27199,
+   27203,
+   27206,
+   27210,
+   27214,
+   27222,
+   27229,
+   27243,
+   27247,
+   27251,
+   27255
+  ],
+  "actions": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    2,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    4,
+    0,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    2,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    2,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    2,
+    2,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    0,
+    3
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    0,
+    3
+   ]
+  ],
+  "table": {
+   "kinds": [
+    "MOVE",
+    "WAIT",
+    "SWORD",
+    "BEAMS",
+    "BOMB",
+    "BOOMERANG",
+    "ARROW",
+    "CLIP",
+    "RECORDER",
+    "FOOD",
+    "CANDLE"
+   ],
+   "directions": [
+    "N",
+    "S",
+    "W",
+    "E",
+    "NW",
+    "NE",
+    "SW",
+    "SE"
+   ],
+   "durations": [
+    4,
+    8,
+    16,
+    32
+   ],
+   "wait_durations": [
+    0,
+    4,
+    8,
+    16
+   ],
+   "directional": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true
+   ],
+   "timed": [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "forms": [
+    [],
+    [],
+    [
+     "",
+     "SPLIT"
+    ],
+    [
+     "",
+     "SPLIT"
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+   ],
+   "kind_buttons": [
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    2,
+    0,
+    2,
+    2,
+    2
+   ],
+   "direction_buttons": [
+    16,
+    32,
+    64,
+    128,
+    80,
+    144,
+    96,
+    160
+   ],
+   "distribution": 143,
+   "joint": 352,
+   "layout": "kind[11] | direction[kind][8] | duration[kind][4]; natural-log probabilities, -inf = masked",
+   "encoding": "the finite entries only (a bitmap; the others are masked, -inf), a byte each: the log-probability is minus the byte over 16, in nats"
+  },
+  "visits": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "index": 61,
+    "level": 1,
+    "room": "0x53",
+    "in_cave": false,
+    "specialist": "stalfos-keese-gel",
+    "steps": 45,
+    "frames": 522,
+    "health_in": 4.5,
+    "health_out": 5.0,
+    "max_health": 5,
+    "keys_in": 2,
+    "keys_out": 3,
+    "bombs_in": 3,
+    "bombs_out": 2,
+    "outcome": "exit-correct",
+    "hearts_dropped": 1,
+    "hearts_taken": 1,
+    "hearts_healed": 0.5,
+    "hearts_wasted": 0.5,
+    "hearts_left": 0,
+    "hearts_expired": 0,
+    "linger": {
+     "max_steps": 2,
+     "max_frames": 23,
+     "tail_steps": 0,
+     "tail_frames": 0,
+     "steps": 45,
+     "frames": 522,
+     "boss_kill_steps": null,
+     "boss_kill_frames": null,
+     "heart_container_steps": null,
+     "heart_container_frames": null
+    },
+    "blocks": 0,
+    "no_damage_max": 11,
+    "bombs_used": 1,
+    "boss_stuns": 0,
+    "boss_eats": 0,
+    "decisions": {
+     "n": 45,
+     "low1": 0,
+     "low5": 0,
+     "low1_hit": 0,
+     "low5_hit": 0,
+     "low1_death": 0,
+     "low5_death": 0,
+     "hit": 0,
+     "death": 0,
+     "surprisal": 30.060400187969208,
+     "act_entropy": 19.045399959441056,
+     "actions": "000000000000000000004c00004c004000804c400e010101400c4c0101480d0c0c4c0808080805090308080803",
+     "health": [
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       30,
+       0
+      ],
+      [
+       15,
+       0
+      ]
+     ]
+    },
+    "hits": 0,
+    "hits_dealt": 9,
+    "step": 65,
+    "clips_allowed": true,
+    "clips_flips": [],
+    "maze_loops": 0,
+    "maze_wrong_loops": 0,
+    "kills": 5,
+    "streak_in": 2,
+    "streak_max": 7,
+    "fairies_dropped": 0,
+    "fairies_taken": 0,
+    "drops": [
+     {
+      "kind": "heart",
+      "step": 22,
+      "deficit": 0.5,
+      "to_drop": 5,
+      "to_objective": 3,
+      "fate": "taken",
+      "after": 8,
+      "hits": 0
+     }
+    ],
+    "bubble_touches": 0,
+    "sword_blocked_frames": 0,
+    "aimless_frames": 0,
+    "calm_frames": 50,
+    "calm_needed_frames": 72,
+    "calm_stretches": 2,
+    "calm_decisions": 9,
+    "calm_away": 1,
+    "calm_reversals": 0,
+    "route_bombs_in": 0,
+    "policy": "stalfos-keese-gel@d3first",
+    "cheated_bombs": 0,
+    "cheated_keys": 0,
+    "cheated_rupees": 0,
+    "bomb_placed": 1,
+    "bomb_hits": 3,
+    "bomb_misses": 0,
+    "bomb_damage": 4,
+    "bomb_tenth_kills": 0,
+    "bomb_tenth_tries": 0,
+    "bomb_armed": 0,
+    "bomb_picked_up": 0,
+    "bomb_dropped": 0,
+    "bomb_drop_taken": 0,
+    "bomb_drop_left": 0,
+    "bomb_drop_expired": 0,
+    "beam_shots": 0.0,
+    "beam_shots_lined": 0.0,
+    "beam_lined": 0.0,
+    "beam_lined_unfired": 0.0,
+    "beam_kills_far": 0.0,
+    "beam_kills_near": 4.0,
+    "beam_kills_other": 1.0,
+    "beam_kill_distance": 90.0,
+    "beam_hearts_lost": 0.0,
+    "beam_beams_lost": 0.0,
+    "beam_shots_hit": 0.0,
+    "beam_held_frames": 87.0,
+    "beam_lost_frame": null,
+    "clump_hits": 0,
+    "clump_spot_hits": 0,
+    "clump_kills": 0,
+    "clump_spot_kills": 0,
+    "clump_fight_frames": 0,
+    "clump_spot_frames": 0,
+    "wall_bomb_laid": 1,
+    "wall_bomb_laid_frame": 112,
+    "wall_bomb_laid_alive": 5,
+    "wall_bomb_hits": 3,
+    "wall_bomb_kills": 3,
+    "wall_bomb_opened": 1,
+    "wall_bomb_open_frame": 208,
+    "clip_done": 0,
+    "clip_aborted": 0,
+    "clip_done_n": 0,
+    "clip_done_s": 0,
+    "clip_done_w": 0,
+    "clip_done_e": 0,
+    "clip_finished_by_move": 0,
+    "hand_out_n": 0,
+    "hand_out_s": 0,
+    "hand_out_w": 0,
+    "hand_out_e": 0,
+    "hand_from_n": 0,
+    "hand_from_s": 0,
+    "hand_from_w": 0,
+    "hand_from_e": 0,
+    "hand_killed_n": 0,
+    "hand_killed_s": 0,
+    "hand_killed_w": 0,
+    "hand_killed_e": 0,
+    "hand_fires_n": 0,
+    "hand_fires_s": 0,
+    "hand_fires_w": 0,
+    "hand_fires_e": 0,
+    "hand_fires_hand_out": 0,
+    "hand_fires_hand_near": 0,
+    "hand_toward_n": 0,
+    "hand_toward_s": 0,
+    "hand_toward_w": 0,
+    "hand_toward_e": 0,
+    "goal_wrap_expected": 0,
+    "goal_no_hit_expected": 0,
+    "goal_carriers_expected": 0,
+    "goal_wraps": 0,
+    "goal_fought": 1,
+    "goal_cycle_in": 2,
+    "goal_cycle_kills": 5,
+    "goal_carrier_in": 0,
+    "goal_carrier_seen": 0,
+    "goal_carrier_kills": 0,
+    "goal_carrier_bombs": 0,
+    "goal_carrier_bombs_taken": 0,
+    "goal_alive_in": 5,
+    "goal_alive_max": 5,
+    "goal_alive_out": 0,
+    "goal_way_known": 1,
+    "goal_way_in": 12,
+    "goal_walked": 30,
+    "goal_detour": 12,
+    "goal_away_frames": 44,
+    "goal_away_free_frames": 44,
+    "goal_reason_kills": 0
+   }
+  ]
+ },
+ "wrong": {
+  "k": 29,
+  "taken": "SWORD W",
+  "right": "SWORD E SPLIT",
+  "one_sided_split": "SWORD N SPLIT",
+  "one_sided_right": "SWORD E SPLIT"
+ }
+}

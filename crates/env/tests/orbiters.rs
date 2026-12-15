@@ -211,6 +211,7 @@ fn step(ram: &[Ram], from: usize, to: usize, action: &str) -> Change {
         items_gained: Vec::new(),
         credit: Default::default(),
         split: None,
+        swing: None,
     }
 }
 
