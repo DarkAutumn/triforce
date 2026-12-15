@@ -110,6 +110,12 @@ versions is refused.
   them; every recorded swing judged. The converter's RAM comparison against the replay is skipped (it would play every
   whole replay once: ~30 CPU-seconds a game); a visit whose play leaves its decision frames or ending is dropped as the
   converter drops it.
+- **Why the play is the replay's**: BeamSplit's decision replay (single-room teacher episodes) drifted until the
+  episode's start edits (hearts, bombs, room values made before the first decision) were applied. A whole game's
+  visit has none: its entry state is the game's own machine with the record's bombs and keys, loaded exactly
+  (`exact_starts`, no `ram_randomization`), and the converter found today's env byte for byte the replay's at every
+  decision of 39,296 of 39,705 sampled visits of 2.0.4.0's games (the drops: the take-any cave 0x2f and two others,
+  no sword room). The finish's parity check catches a drift the frame checks miss.
 - **No false negatives**: no room and no visit is left out on a cheap guess. A visit with no swing judges nothing and
   costs only its play; the one shortcut is the exact one above. Rooms needing a fix are found, not chosen: a room
   needs one when any of its sampled visits has a wrong swing.
@@ -239,10 +245,91 @@ as the sample allowed it to be.
 
 (filled from the measurements)
 
-## The commands
+## The commands (2.0.5.0's sets, the day it lands)
 
-(filled once the smoke ran)
+From a frozen worktree cut at the reviewed commit of this branch's merge (r45-int), so every job reads one code. Set
+`A` and `B` to 2.0.5.0's two official 2,500-game sets from power on (the eval-chain records with their replays and
+`.meta.json`, as the visit index reads a set) and `NAME` to the snapshot's name (`2612DD-split1`, a demos name).
+
+```bash
+A=.../2.0.5.0-po-a.jsonl; B=.../2.0.5.0-po-b.jsonl; NAME=2612DD-split1; T=".venv/bin/triforce job run --agent AGENT"
+
+# 0. The visit index and the sample, as the mined demonstrations are made (docs/lab.md "Mined demonstrations"):
+#    build + merge each set, sample both at N=150; the base demos from the same sample (demos + demos-merge).
+$T --task 2.0.5.1 --subtask index-a --express --timeout 15m --desc "visit index of 2.0.5.0 set A, part I of 32" -- \
+   .venv/bin/python -m triforce.visit_index build $A --part I/32 --jobs 7          # ... each part, then merge
+.venv/bin/python -m triforce.visit_index sample ${A%.jsonl}.visits.jsonl.gz ${B%.jsonl}.visits.jsonl.gz \
+   --n 150 --out SAMPLE.jsonl
+$T ... -- .venv/bin/python -m triforce.visit_index demos SAMPLE.jsonl --out BASE --part I/8 --jobs 8   # each part
+$T ... -- .venv/bin/python -m triforce.visit_index demos-merge SAMPLE.jsonl --out BASE
+
+# 1. Pass 1, the scan: one detached regular job, its bar "replays" (label scan).
+$T --task 2.0.5.1 --subtask split-scan --detach --timeout 8h \
+   --desc "split corpus pass 1: judge every recorded swing of 2.0.5.0's sampled visits" -- \
+   .venv/bin/python -m triforce.split_corpus scan SAMPLE.jsonl --name $NAME --jobs 8
+
+# 2. The estimate, then pass 2, the rewalk: one detached regular job, its bar "visits" (label rewalk).
+.venv/bin/python -m triforce.split_corpus rewalk --name $NAME --student 2.0.5.0 --jobs 8 --estimate
+$T --task 2.0.5.1 --subtask split-rewalk --detach --timeout 48h \
+   --desc "split corpus pass 2: rewalk 2.0.5.0's visits with a wrong swing with its student" -- \
+   .venv/bin/python -m triforce.split_corpus rewalk --name $NAME --student 2.0.5.0 --jobs 8
+#    the drops again with a bigger budget (a second sweep, same bar label):
+$T --task 2.0.5.1 --subtask split-retry --detach --timeout 24h --desc "split corpus pass 2: the drops again" -- \
+   .venv/bin/python -m triforce.split_corpus rewalk --name $NAME --student 2.0.5.0 --jobs 8 \
+   --retry over-budget no-safe-branch --budget-frames 450000 --wall 300
+
+# 3. The corpus and its snapshot.
+$T --task 2.0.5.1 --subtask split-finish --express --timeout 30m --desc "split corpus: write and install $NAME" -- \
+   .venv/bin/python -m triforce.split_corpus finish --name $NAME --base BASE --install
+.venv/bin/python -m triforce.split_corpus status --name $NAME          # the room table, any time
+```
+
+Stopping either pass: `systemctl --user stop UNIT` (the unit `triforce job run --detach` printed), or one SIGTERM to
+the job; the same command goes on from the ledger. A dry run first: `scan ... --limit 50` and `rewalk ... --limit
+40` under another name.
 
 ## Reviews
 
-(the plan's and the implementation's fable reviews)
+### The plan's (fable, Dec 15)
+
+Verdict: ship after fixes; the two-pass shape, the played-not-guessed judge, the own-frames baseline and the
+ledger/resume shape right, nothing here costing weeks; the search would lose valid fast finishers and give up early,
+and there was no way to retry drops. What was done with each finding:
+
+- **Fixed** (P1) finishers bounded the search before they were checked against the criteria: now each is verified
+  as it is found, and only verified ones bound (`Search.finish`; test
+  `test_a_finisher_that_fails_the_criteria_never_bounds_the_search`).
+- **Fixed** (P1) the judge ignored damage: a swing that costs health is never right in place of one that didn't
+  (`split-would-be-hit`; Rust test `a_split_that_would_be_hit_is_not_right_in_place_of_a_clean_swing`).
+- **Fixed** (P1) drops could never be retried: `rewalk --retry REASON ...` with per-line knobs, two sweeps planned;
+  `finish` refuses below `--min-fixed` without `--force`.
+- **Fixed** (P1) patience gave up on visits with no finisher, and an off-by-one: patience counts only once a
+  finisher exists, `idle >= patience` stops.
+- **Fixed** (P2) judgements re-paid on every pass: remembered by machine and action. Siblings' first actions are
+  drawn without replacement. **Not done**: keeping the tree across passes (best-first from retained nodes); the memo,
+  the recorded tail and the argmax line cover the cheap part, and the measured passes per visit decide whether it is
+  needed (Measurements).
+- **Fixed** (P2) ranking by reward alone: now reward so far plus the student's value of the state.
+- **Fixed** (P2) only the first segment was the student's argmax: the argmax line runs through every segment of the
+  first pass, and the recorded tail after the corrected swing is played as one branch first.
+- **Fixed differently** (P2) the skipped RAM check could make a rebuilt file differ from the base: `finish` checks
+  the scan's rows of every step without a wrong swing against the base, array for array, and refuses on a difference.
+  Scanning only the converter's converted visits needs its per-visit parts, which a snapshot doesn't keep.
+- **Fixed** (P2) the doc's claim about a mask fix was wrong: corrected (§1), the rule versioned
+  (`swing_check::VERSION`), resume and finish refused across versions, the scan to run after BeamSplit's verdict
+  (BeamSplit then found no mask or reward bug).
+- **Fixed** (P2) a wall-clock budget made results load-dependent: the budget is frames emulated (`--budget-frames`),
+  `--wall` a hard cap.
+- **Fixed** (P2) one exception stopped the pass and every resume: per-item `error` lines with the traceback, done
+  again next run, blocking finish; `ProcessPoolExecutor` so a killed worker fails loudly.
+- **Fixed** (P3) a one-sided split replaced by a plain swing that hits fewer: it stays right (`split-best`); unjudged
+  and refused swings counted per room. **Accepted** (P3): a beam in flight ending mid-swing and a new one made on
+  frame 12 (rare; the critic credits it the same way; §1).
+- **Open questions**, answered or left: the official games' act mode is the slot's own (2.0.4.0's
+  `temperature:0.5+relax:16`), now the branches' default (`--act student`); off-mask chances are out by design (§1);
+  keeping the prefix and the right swing's row of a visit that is dropped is the owner's call (not done: whole visits
+  only).
+
+### The implementation's
+
+(to come)

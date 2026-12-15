@@ -326,7 +326,7 @@ def test_the_rewalk_goes_on_from_its_ledger_and_counts_visits(tmp_path, monkeypa
 
     monkeypatch.setattr(S, 'rewalk_visit', lambda task: rewalk_visit(task, stop=2))
     args = SimpleNamespace(name='c1', work=str(tmp_path), student='T', jobs=1, limit=None, rooms=None,
-                           estimate=False, retry=None, **S.DEFAULTS)
+                           estimate=False, retry=None, families=None, **S.DEFAULTS)
     assert S.rewalk(args) == 143                     # SIGTERM in the second visit: one kept
     monkeypatch.setattr(S, 'rewalk_visit', lambda task: rewalk_visit(task, slow=(2,)))
     calls.clear()

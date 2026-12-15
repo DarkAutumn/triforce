@@ -416,23 +416,46 @@ def _route_steps(route: str) -> list:
     return _ROUTE_STEPS[route]
 
 
+class TorchStudent:
+    """A student network acting on one observation at a time on the CPU (a ``nets`` network, ``hitnet``, has no Rust
+    copy: the pools serve it from torch): ``joint_log_probs(obs)`` as ``_native.Policy``'s, (``[1, 352]`` joint
+    log-probs, ``[1]`` values)."""
+
+    def __init__(self, network):
+        import torch                                         # pylint: disable=import-outside-toplevel
+        torch.set_num_threads(1)                             # one core a process: the pass runs --jobs of them
+        self.torch, self.network = torch, network.to('cpu').eval()
+
+    def joint_log_probs(self, obs: dict):
+        with self.torch.no_grad():
+            tensors = {k: self.torch.as_tensor(np.asarray(v)) for k, v in obs.items()}
+            if hasattr(self.network, 'joint_and_value'):
+                lp, value = self.network.joint_and_value(tensors)
+            else:
+                lp, value = self.network.joint_log_probs(tensors), self.network.get_value(tensors)
+        return lp.float().numpy(), value.float().reshape(-1).numpy()
+
+
 def student_policy(spec: str, route: str, step: int) -> tuple[str, object, str, str]:
-    """The student team ``spec``'s network for route step ``step``: (its policy key, the ``_native.Policy``, its
-    checkpoint file, its act mode: how the version's official games drew its actions), loaded once a process per
-    family (``runner.Policies`` over the team's view: its slots, room slots and split check as a chain's)."""
-    from . import registry, runner, store                    # pylint: disable=import-outside-toplevel
+    """The student team ``spec``'s network for route step ``step``, as a chain picks it (the step's room slot where
+    the team has one, else the engine's key for the step, ``_native.step_policy``, over the team's view): (its policy
+    key, the network (``TorchStudent``), its checkpoint file, its act mode: how the version's official games drew its
+    actions). Loaded once a process, refused as a chain refuses it (``registry.check_split`` on the family's task)."""
+    from . import _native, registry, store                   # pylint: disable=import-outside-toplevel
     s = _route_steps(route)[step]
     family = s['specialist']
-    key = (spec, route, family)
-    if key not in _STUDENTS:
-        policies = runner.Policies(models_dir=store.team_view(spec), route=route, names=[family])
-        if not policies.names:
-            raise CorpusError(f"{spec}: no network for {family} on {route}: {policies.missing}")
-        _STUDENTS[key] = policies
-    policies = _STUDENTS[key]
-    slot = registry.step_slot(s, route, registry.own_models_until(route), set(policies.names))
-    i = policies.names.index(slot)
-    return slot, policies.policies[i], str(policies.checkpoints[slot]), str(policies.acts[i])
+    view = store.team_view(spec)
+    key = _native.step_policy(route, step, family)
+    if not s['in_cave']:
+        room = registry.room_policy(family, route, store.room_tag(s['level'], s['room']))
+        if registry.room_pointer(family, view, route, store.split_room(room)[1]).is_file():
+            key = room
+    if (spec, key) not in _STUDENTS:
+        path = registry.policy_checkpoint(key, view, route)
+        network, saved = registry.load_model(path)
+        registry.check_split(saved, path, [V.demo_task(family, route)])
+        _STUDENTS[(spec, key)] = (TorchStudent(network), str(store.out_of_view(path)), registry.act_mode(path))
+    return (key, *_STUDENTS[(spec, key)])
 
 
 # ------------------------------------------------------------------------------------------------ pass 2: rewalk
@@ -743,10 +766,12 @@ def swing_check_version() -> int:
     return int(_native.SWING_CHECK_VERSION)
 
 
-def wrong_visits(folder: Path, rooms: Optional[set] = None) -> list:
-    """Every scanned visit with a wrong swing, as (game line, visit record), in (set, seed, frame) order."""
+def wrong_visits(folder: Path, rooms: Optional[set] = None, families: Optional[set] = None) -> list:
+    """Every scanned visit with a wrong swing (in ``rooms``, of ``families``), as (game line, visit record), in (set,
+    seed, frame) order."""
     out = [(line, v) for line, v in latest_visits(Ledger(folder / SCAN_LEDGER).lines()).values()
-           if v['status'] == 'ok' and v['wrong'] and (rooms is None or v['room'] in rooms)]
+           if v['status'] == 'ok' and v['wrong'] and (rooms is None or v['room'] in rooms)
+           and (not families or v['family'] in families)]
     return sorted(out, key=lambda lv: (lv[0]['set'], lv[0]['seed'], lv[1]['frame_in']))
 
 
@@ -779,7 +804,7 @@ def rewalk(args) -> int:
     rooms = parse_rooms(args.rooms)
     header, sampled = V.read_sample(plan['sample'])
     by_key = {visit_key(r): r for r in sampled}
-    wrong = wrong_visits(folder, rooms)
+    wrong = wrong_visits(folder, rooms, set(args.families or ()))
     ledger = Ledger(folder / REWALK_LEDGER)
     # A visit is done unless it errored or ended in a reason given to --retry (its new line supersedes the old).
     retry = {'error', *(args.retry or ())}
@@ -887,9 +912,14 @@ def summary_text(folder: Path) -> str:
     dropped = sum(v for k, v in total.items() if k.startswith('dropped:'))
     lines.append(f"| all | | | | {total['scanned']} | {total['swings']} | {total['chances']} | {total['wrong']} | "
                  f"{total['fixed']} | {dropped} | {total['pending']} | {total['baseline'] - total['frames']} |")
-    reasons = Counter({k: v for k, v in total.items() if ':' in k})
-    return '\n'.join(lines) + ('\n\ndropped: ' + ', '.join(f'{k} {v}' for k, v in sorted(reasons.items()))
-                               if reasons else '') + '\n'
+
+    def listed(prefix: str) -> str:
+        found = sorted((k[len(prefix):], v) for k, v in total.items() if k.startswith(prefix))
+        return ', '.join(f'{k} {v}' for k, v in found) or 'none'
+
+    return '\n'.join([*lines, '', f"swings judged: {listed('why:')}; unjudged {total['unjudged']}, refused tries "
+                      f"{total['refused']}", f"dropped by the scan: {listed('scan-dropped:')}",
+                      f"dropped by the rewalk: {listed('dropped:')}"]) + '\n'
 
 
 def base_folder(base: str) -> Path:
@@ -1068,6 +1098,7 @@ def main(argv=None) -> int:
     p.add_argument('--limit', type=int, default=None, help='rewalk this many visits in all (a dry run)')
     p.add_argument('--estimate', action='store_true', help='print the time estimate and stop (no queue needed)')
     p.add_argument('--rooms', nargs='*', default=None)
+    p.add_argument('--families', nargs='*', default=None, help='only the visits of these families (a dry run)')
     p.add_argument('--retry', nargs='*', default=None, metavar='REASON',
                    help="rewalk again the visits that ended so (over-budget, no-safe-branch, unqualified, ...), with "
                         "this run's knobs; errors are always rewalked again")
