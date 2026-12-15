@@ -74,6 +74,8 @@ SWING_KINDS = ('SWORD', 'BEAMS')
 RAM_SIZE = 0x2800                   # a recorded frame: RAM then PRG-RAM (``Env.take_frames``)
 DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 120.0,
             'segment_frames': 480, 'act': 'student'}
+HOPELESS = 3                        # passes in a row with no branch surviving a segment end a visit with no finisher
+EXCEPTION = 'exception'             # an item's status when it raised: done again by the next run, blocking finish
 
 
 class CorpusError(Exception):
@@ -250,29 +252,38 @@ def scan_visit(row: dict, route: str, replay: dict, game, links: Path) -> tuple[
 
 def scan_game(task: tuple) -> dict:
     """A game's sampled visits scanned (``scan_visit``), its rows written to ``rows_dir``: its ledger line. An
-    unexpected error is its visits' (``status: error`` with the traceback), not the pass's: a rerun scans them again."""
+    unexpected exception is the visit's (``status: exception`` with the traceback; the game's other visits keep
+    theirs), not the pass's: a rerun scans it again."""
     import traceback                                         # pylint: disable=import-outside-toplevel
     route, set_dir, rows, rows_dir = task
     started = time.time()
     rows = sorted(rows, key=lambda r: r['frame_in'])
     key = game_key(rows[0])
     visits, arrays = [], {}
+
+    def raised(r: dict) -> dict:
+        return {'step': r['step'], 'index': r['index'], 'room': r['room'], 'family': r['specialist'],
+                'frame_in': r['frame_in'], 'status': EXCEPTION, 'detail': traceback.format_exc(limit=8), 'wrong': []}
+
     try:
         replay, game = V.game_replay(set_dir, rows[0]['replay'])
+    except Exception:                                        # noqa: BLE001  the game's, written down
+        replay = None
+        visits = [raised(r) for r in rows]
+    if replay is not None:
         with tempfile.TemporaryDirectory(prefix='split-corpus-') as links:
             for row in rows:
-                record, rows_of = scan_visit(row, route, replay, game, Path(links))
+                try:
+                    record, rows_of = scan_visit(row, route, replay, game, Path(links))
+                except Exception:                            # noqa: BLE001  the visit's, written down
+                    record, rows_of = raised(row), None
                 visits.append(record)
                 if rows_of is not None:
                     arrays.update({f"{row['index']}/{k}": v for k, v in rows_of.items()})
-    except Exception:                                        # noqa: BLE001  the game's, written down
-        detail = traceback.format_exc(limit=8)
-        visits = [{'step': r['step'], 'index': r['index'], 'room': r['room'], 'family': r['specialist'],
-                   'frame_in': r['frame_in'], 'status': 'error', 'detail': detail, 'wrong': []} for r in rows]
-        arrays = {}
-    # One file per ledger line: a later scan of the same game's other visits (a dry run with --rooms first) writes
-    # its own.
-    name = rows_name(f"{key}/{min(r['index'] for r in rows)}") if arrays else None
+    # One file per ledger line, named by its visits: a later scan of the same game's other visits (a dry run with
+    # --rooms first, a visit that raised) writes its own.
+    tag = hashlib.sha1(','.join(str(r['index']) for r in rows).encode()).hexdigest()[:10]
+    name = rows_name(f"{key}/{tag}") if arrays else None
     if name is not None:
         write_npz(Path(rows_dir) / name, arrays)
     return {'key': key, 'set': rows[0]['set'], 'seed': rows[0]['seed'], 'replay': rows[0]['replay'],
@@ -329,8 +340,8 @@ def scan(args) -> int:
 
 
 def scanned_visits(lines: list) -> set:
-    """The visit keys the scan ledger's lines hold scanned (an ``error`` visit is scanned again)."""
-    return {k for k, (_, v) in latest_visits(lines).items() if v['status'] != 'error'}
+    """The visit keys the scan ledger's lines hold scanned (a visit that raised is scanned again)."""
+    return {k for k, (_, v) in latest_visits(lines).items() if v['status'] != EXCEPTION}
 
 
 def latest_visits(lines: list) -> dict:
@@ -340,10 +351,14 @@ def latest_visits(lines: list) -> dict:
 
 
 def check_version(plan: dict) -> None:
-    """Refuses a work folder judged by another version of the swing rule (``zelda::swing_check::VERSION``)."""
+    """Refuses a work folder judged by another version of the swing rule (``zelda::swing_check::VERSION``), or whose
+    sample file changed since it was scanned."""
     if plan.get('swing_check') != swing_check_version():
         raise CorpusError(f"{plan['name']}: scanned with swing_check version {plan.get('swing_check')}, this code's "
                           f"is {swing_check_version()}: scan again under another name")
+    if sha1_file(plan['sample']) != plan['sample_sha1']:
+        raise CorpusError(f"{plan['name']}: {plan['sample']} changed since it was scanned (SHA-1 "
+                          f"{plan['sample_sha1']}): scan again under another name")
 
 
 # ------------------------------------------------------------------------------------------------ the pool
@@ -397,6 +412,8 @@ def stoppable(fn, tasks: list, processes: int, each) -> int:
         print(f"stopped by {stop}: what finished is in the ledger; the same command goes on from there", flush=True)
         return 143
     finally:
+        for s in old:                                        # a second signal mid-cleanup can't cut it short
+            signal.signal(s, signal.SIG_IGN)
         results.close()
         for s, handler in old.items():
             signal.signal(s, handler)
@@ -472,16 +489,17 @@ def student_policy(spec: str, route: str, step: int) -> tuple[str, object, str, 
 
 class Node:
     """A segment's start (or a branch's end): the env's state there, its observation, Link's health, the frames since
-    the visit's first decision, the reward so far, the student's value of the observation, the rows of the segment
-    that led here (observation, action indices) and the node before it; ``greedy``: on the student's own line."""
+    the visit's first decision, the reward so far, the student's log-probs and value at the observation (one forward,
+    kept for the branches that start here), the rows of the segment that led here (observation, action indices) and
+    the node before it; ``greedy``: on the student's own line."""
 
-    __slots__ = ('state', 'obs', 'health', 'frames', 'reward', 'value', 'rows', 'parent', 'swings', 'overridden',
-                 'greedy')
+    __slots__ = ('state', 'obs', 'health', 'frames', 'reward', 'lp', 'value', 'rows', 'parent', 'swings',
+                 'overridden', 'greedy')
 
     def __init__(self, state, obs, health: float, frames: int, reward: float, rows: list, parent: Optional['Node']):
         self.state, self.obs, self.health, self.frames, self.reward = state, obs, health, frames, reward
         self.rows, self.parent = rows, parent
-        self.value = 0.0
+        self.lp, self.value = None, 0.0
         self.swings = self.overridden = 0
         self.greedy = False
 
@@ -529,13 +547,18 @@ class Search:
             self.tally['judge-remembered'] += 1
         return self.judged[key]
 
-    def choose(self, obs: dict, greedy: bool, exclude=()) -> tuple[tuple[int, int, int], int]:
+    def forward(self, obs: dict) -> tuple[np.ndarray, float]:
+        """The student's joint log-probs and value at ``obs``."""
+        lp, values = self.policy.joint_log_probs({k: np.asarray(v)[None] for k, v in obs.items()})
+        return np.asarray(lp[0], dtype=np.float32), float(np.asarray(values)[0])
+
+    def choose(self, obs: dict, greedy: bool, exclude=(), lp=None) -> tuple[tuple[int, int, int], int]:
         """The student's action at ``obs`` (head indices) and its joint index: its most likely (``greedy``), else
         drawn by the act mode ``act`` (``_native.act_probabilities``: the student's own, as its games drew, with no
-        stall count), never one of ``exclude`` (joint indices) while another is legal."""
+        stall count), never one of ``exclude`` (joint indices) while another is legal. ``lp``: the log-probs at
+        ``obs`` already computed."""
         from . import _native                                # pylint: disable=import-outside-toplevel
-        lp, _ = self.policy.joint_log_probs({k: np.asarray(v)[None] for k, v in obs.items()})
-        lp = np.asarray(lp[0], dtype=np.float32)
+        lp = self.forward(obs)[0] if lp is None else lp
         if exclude:
             rest = lp.copy()
             rest[list(exclude)] = -np.inf
@@ -548,10 +571,6 @@ class Search:
             j = int(self.rng.choice(len(p), p=p / p.sum()))
         return (j // 32, (j // 4) % 8, j % 4), j
 
-    def value(self, obs: dict) -> float:
-        _, values = self.policy.joint_log_probs({k: np.asarray(v)[None] for k, v in obs.items()})
-        return float(np.asarray(values)[0])
-
     def segment(self, node: Node, greedy: bool, exclude=(), script=None, to_end: bool = False) -> tuple:
         """One branch from ``node`` to its next swing (judged, put right where wrong), the exit, or ``segment_frames``
         on (``to_end``: to the exit): ``('survive' | 'finish', Node, first joint)``, or ``('hit' | 'failed' |
@@ -562,14 +581,15 @@ class Search:
         env, bound = self.env, self.bound()
         env.load(node.state)
         obs, health, frames, reward = node.obs, node.health, node.frames, node.reward
-        rows, swings, overridden, first = [], 0, 0, None
+        rows, swings, overridden, first, cached = [], 0, 0, None, node.lp
         script = list(script or ())
         while True:
             if script and legal(obs[MASK_KEY], script[0]):
                 action, joint = tuple(script.pop(0)), None
             else:
                 script = []
-                action, joint = self.choose(obs, greedy, exclude if first is None else ())
+                action, joint = self.choose(obs, greedy, exclude if first is None else (), cached)
+            cached = None
             first = joint if first is None else first
             swung = action[0] in self.swing_kinds
             if swung:
@@ -582,6 +602,7 @@ class Search:
             try:
                 obs, r, terminated, truncated, info = env.step(list(action))
             except Exception as error:                       # noqa: BLE001  a refused step ends the branch
+                self.spent += self.knobs['segment_frames']   # and costs budget, so a run of them ends the search
                 return 'error', f'{type(error).__name__}: {error}', first
             reward += float(r)
             self.spent += int(info['total_frames']) - frames
@@ -599,7 +620,7 @@ class Search:
                 out = Node(None if ended else env.save(), obs, health, frames, reward, rows, node)
                 out.swings, out.overridden = node.swings + swings, node.overridden + overridden
                 if not ended:
-                    out.value = self.value(obs)
+                    out.lp, out.value = self.forward(obs)
                 return ('finish' if ended else 'survive'), out, first
 
     def finish(self, node: Node) -> None:
@@ -626,14 +647,18 @@ class Search:
         first actions all different, the best ``keep`` survivors by reward so far plus the student's value the next
         frontier; every branch of a segment hit or failed: the segment again, at most ``restarts`` times), every
         branch bounded by the baseline and the fastest verified finisher, until the budget is spent or, once a
-        finisher exists, ``patience`` passes in a row find none faster. The verified finishers, fewest frames first,
-        and the tally."""
+        finisher exists, ``patience`` passes in a row find none faster; with none, until ``HOPELESS`` passes in a row
+        in which no branch survives a segment (``tally['hopeless']``: every line is hit or fails at once). The
+        verified finishers, fewest frames first, and the tally."""
         if script is not None:
             self.tail(root, script)
         root.greedy = True
-        idle = 0
+        idle = dead = 0
         while not self.over() and not (self.finishers and idle >= self.knobs['patience']):
-            best, frontier = self.bound(), [root]
+            if not self.finishers and dead >= HOPELESS:
+                self.tally['hopeless'] = 1
+                break
+            best, frontier, alive = self.bound(), [root], False
             while frontier and not self.over():
                 per = max(1, self.knobs['branches'] // len(frontier))
                 children, seen, ended = [], set(), Counter()
@@ -651,7 +676,9 @@ class Search:
                         ended[how] += 1
                         if how == 'finish':
                             self.finish(out)
+                            alive = True
                         elif how == 'survive':
+                            alive = True
                             out.greedy = greedy
                             mark = (out.frames, hashlib.sha1(bytes(self.env.state.ram)).digest())
                             if mark not in seen:             # two branches at the same machine are one
@@ -666,6 +693,7 @@ class Search:
                 frontier = sorted(children, key=lambda c: (-(c.reward + c.value), c.frames))[:self.knobs['keep']]
             root.greedy = False                              # the student's own line: the first pass only
             self.tally['passes'] += 1
+            dead = 0 if alive else dead + 1
             if self.finishers:
                 idle = 0 if self.bound() < best else idle + 1
         self.tally['over_budget'] = int(self.over())
@@ -673,29 +701,52 @@ class Search:
         return sorted(self.finishers, key=lambda f: f.frames), self.tally
 
 
-def verify(row: dict, route: str, replay: dict, game, links: Path, actions: list, frames: int) -> Optional[dict]:
-    """A finisher's actions played again from the visit's entry state with every frame recorded and judged as the
-    visit index judges a visit (``visit_index.VisitJudge``, every criterion: no hit, hidden ones included, no drop or
-    key left, ...): its failure, or None when it qualifies and ends on the frame the search saw."""
+def verify(row: dict, route: str, replay: dict, game, links: Path, rows: list, frames: int) -> tuple:
+    """A finisher's rows (observation, action indices) played again from the visit's entry state in a fresh episode
+    with every frame recorded, and judged as the visit index judges a visit: the record's criteria
+    (``visit_index.record_failures``: the right exit, nothing cheated, no clip on a plain way, health) and every
+    frame's (``visit_index.VisitJudge``: no hit, hidden ones included, no drop or key left, ...). The replay must see
+    each row's observation as the search saw it, allow each action, and end on the frame the search did (what makes
+    ``Env.load`` exact a tested invariant on every fixed visit). (failure or None, the replay's rows as
+    ``demos.demo_arrays`` gives them or None)."""
+    from .demos import demo_arrays, legal                    # pylint: disable=import-outside-toplevel
+    from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
+
+    def fail(reason: str, detail: str) -> tuple:
+        return {'criterion': 'replay', 'reason': reason, 'detail': detail, 'frame': None}, None
+
     lo = int(np.searchsorted(replay['frames'], row['frame_in']))
     link = V.visit_start(row, route, int(replay['frames'][lo]), game, links, replay['set_dir'])
     env = V.demo_env(row['specialist'], route)
     env.record_frames(True)
+    observations, info = [], {}
     try:
-        env, _ = V.reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
-        info = {}
-        for action in actions:
-            *_, info = env.step(list(action))
+        env, obs = V.reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
+        for k, (seen, action) in enumerate(rows):
+            if sorted(obs) != sorted(seen) or not all(np.array_equal(obs[key], seen[key]) for key in obs):
+                return fail('rows-differ', f'decision {k}: the replay observes another state than the search')
+            if not legal(obs[MASK_KEY], action):
+                return fail('masked', f'decision {k}: {action} masked')
+            observations.append(obs)
+            obs, _, terminated, truncated, info = env.step(list(action))
+            if (terminated or truncated) and k + 1 < len(rows):
+                return fail('differs', f"decision {k} of {len(rows)} ended the episode ({info.get('ending')})")
         recorded = env.take_frames()
     finally:
         env.record_frames(False)
     if int(info.get('total_frames', -1)) != frames or info.get('outcome') != 'success':
-        return {'criterion': 'replay', 'reason': 'differs', 'detail': f"played again: {info.get('total_frames')} "
-                f"frames, {info.get('outcome')}; the search saw {frames}, success", 'frame': None}
+        return fail('differs', f"played again: {info.get('total_frames')} frames, {info.get('outcome')}; the search "
+                               f"saw {frames}, success")
     ram = np.frombuffer(recorded, np.uint8).reshape(-1, RAM_SIZE)
     end = ram[-1].tobytes()
-    record = {**replay['visits'][row['index']], 'bombs_out': end[V.BOMBS], 'health_out': V.health(end),
-              'goal_alive_out': 1}
+    cheated = info.get('cheated') or {}
+    record = {**replay['visits'][row['index']], 'outcome': 'exit-correct', 'hits': 0, 'bombs_out': end[V.BOMBS],
+              'health_out': V.health(end), 'goal_alive_out': 1,
+              'clip_done': int((info.get('clips') or {}).get('done', 0)),
+              **{f'cheated_{item}': int(cheated.get(item, 0)) for item in ('bombs', 'keys', 'rupees')}}
+    failures = V.record_failures(record, _route(route).steps[row['step']], 0)
+    if failures:
+        return failures[0], None
     judge = V.VisitJudge(_route(route), row['step'], record, 0, ram[0], fail_early=True)
     b = ram[0].tobytes()
     for at in range(1, len(ram)):
@@ -703,14 +754,16 @@ def verify(row: dict, route: str, replay: dict, game, links: Path, actions: list
         judge.frame(at, pb, b, ram[at])
         if judge.done:
             break
-    return judge.finish(len(ram) - 1)
+    failure = judge.finish(len(ram) - 1)
+    return (failure, None) if failure else (None, demo_arrays(observations, [a for _, a in rows]))
 
 
 def rewalk_visit(task: tuple) -> dict:
-    """One visit with a wrong swing rewalked (module doc): its ledger line, its rows written to ``rows_dir``. An
-    unexpected error is the line's (``status: error`` with its traceback), not the pass's: a rerun tries it again."""
+    """One visit with a wrong swing rewalked (module doc): its ledger line, its rows (the verified replay's) written to
+    ``rows_dir``. An unexpected exception is the line's (``status: exception`` with its traceback), not the pass's: a
+    rerun tries it again."""
     import traceback                                         # pylint: disable=import-outside-toplevel
-    from .demos import action_indices, demo_arrays           # pylint: disable=import-outside-toplevel
+    from .demos import action_indices                        # pylint: disable=import-outside-toplevel
     route, set_dir, row, first, baseline, spec, knobs, rows_dir = task
     started = time.time()
     key = visit_key(row)
@@ -746,10 +799,13 @@ def rewalk_visit(task: tuple) -> dict:
             lo = int(np.searchsorted(replay['frames'], row['frame_in']))
             tail = [action_indices(V.action_text(replay['table'], replay['actions'][lo + i]))
                     for i in range(first['k'] + 1, row['decisions'])]
+            verified = {}
 
             def check(node):
-                rows = node.all_rows()
-                return verify(row, route, replay, game, links, [a for _, a in rows], node.frames)
+                failure, arrays = verify(row, route, replay, game, links, node.all_rows(), node.frames)
+                if failure is None:
+                    verified[id(node)] = arrays
+                return failure
 
             seed = int.from_bytes(hashlib.sha1(key.encode()).digest()[:8], 'little')
             finishers, tally = Search(env, policy, act, baseline, knobs, seed, swing_kinds, check).run(root, tail)
@@ -757,16 +813,18 @@ def rewalk_visit(task: tuple) -> dict:
             out['finishers'] = [f.frames for f in finishers]
             if finishers:
                 f = finishers[0]
-                rows = f.all_rows()
-                write_npz(Path(rows_dir) / rows_name(key), demo_arrays([o for o, _ in rows], [a for _, a in rows]))
-                out.update(status='fixed', frames=f.frames, rows=len(rows), swings=f.swings, overridden=f.overridden)
+                arrays = verified[id(f)]
+                write_npz(Path(rows_dir) / rows_name(key), arrays)
+                out.update(status='fixed', frames=f.frames, rows=int(len(arrays['actions'])), swings=f.swings,
+                           overridden=f.overridden)
             else:
-                out['status'] = ('unqualified' if tally['unqualified'] else
-                                 'over-budget' if tally['over_budget'] else 'no-safe-branch')
+                # Over budget whenever the budget ran out (the retry sweep's reason), whatever was unqualified.
+                out['status'] = ('over-budget' if tally['over_budget'] else 'no-safe-branch' if tally['hopeless']
+                                 else 'unqualified' if tally['unqualified'] else 'no-safe-branch')
     except V.Dropped as drop:
         out.update(status=drop.reason, detail=drop.detail)
     except Exception:                                        # noqa: BLE001  the visit's, written down
-        out.update(status='error', detail=traceback.format_exc(limit=8))
+        out.update(status=EXCEPTION, detail=traceback.format_exc(limit=8))
     out['seconds'] = round(time.time() - started, 2)
     return out
 
@@ -817,7 +875,7 @@ def rewalk(args) -> int:
     wrong = wrong_visits(folder, rooms, set(args.families or ()))
     ledger = Ledger(folder / REWALK_LEDGER)
     # A visit is done unless it errored or ended in a reason given to --retry (its new line supersedes the old).
-    retry = {'error', *(args.retry or ())}
+    retry = {EXCEPTION, *(args.retry or ())}
     done = {k: line for k, line in ledger.done().items() if line['status'] not in retry}
     old = plan.get('rewalk')
     if old is not None and done and old['student'] != args.student:
@@ -841,6 +899,10 @@ def rewalk(args) -> int:
     for step in sorted({v['step'] for _, v in todo}):
         slot, _, path, act = student_policy(args.student, plan['route'], step)
         checkpoints[slot] = {'path': path, 'sha1': registry.checkpoint_sha1(path), 'act': act}
+        known = (old or {}).get('checkpoints', {}).get(slot)
+        if known is not None and known['sha1'] != checkpoints[slot]['sha1']:
+            raise CorpusError(f"{args.student}: {slot} is {checkpoints[slot]['sha1']} now, {known['sha1']} when this "
+                              "name was rewalked before (a team spec that moved): the same networks, or another name")
     runs = [*(old or {}).get('knobs', []), {**knobs, 'retry': sorted(retry), 'started': time.time()}]
     plan['rewalk'] = {'student': args.student, 'code': V.code_info(), 'knobs': runs,
                       'checkpoints': {**(old or {}).get('checkpoints', {}), **checkpoints}}
@@ -892,7 +954,7 @@ def room_table(folder: Path) -> dict:
             continue
         t['wrong'] += 1
         r = rewalked.get(key)
-        if r is None or r['status'] == 'error':
+        if r is None or r['status'] == EXCEPTION:
             t['pending'] += 1
         elif r['status'] == 'fixed':
             t['fixed'] += 1
@@ -940,10 +1002,13 @@ def base_folder(base: str) -> Path:
 
 
 def scan_rows(folder: Path, line: dict, v: dict) -> dict:
-    """A scanned visit's rows (``scan/rows``)."""
+    """A scanned visit's rows (``scan/rows``); a visit the file doesn't hold is an error, never an empty part."""
     prefix = f"{v['index']}/"
     with np.load(folder / SCAN_ROWS / line['rows_file']) as scanned:
-        return {k[len(prefix):]: scanned[k] for k in scanned.files if k.startswith(prefix)}
+        rows = {k[len(prefix):]: scanned[k] for k in scanned.files if k.startswith(prefix)}
+    if 'actions' not in rows:
+        raise CorpusError(f"{line['rows_file']} holds no rows of visit {line['key']}/{v['index']}")
+    return rows
 
 
 def concat(parts: list) -> dict:
@@ -951,7 +1016,7 @@ def concat(parts: list) -> dict:
 
 
 def parity(folder: Path, base: Path, by_step: dict, skip: set) -> dict:
-    """The scan's rows of every route step not in ``skip`` (a wrong swing's, or one not scanned whole) against the
+    """The scan's rows of every route step not in ``skip`` (one not scanned whole) against the
     base's file of it (the converter's): the steps checked and those that differ (another commit's masks, a visit the
     converter dropped and the scan kept)."""
     checked, differ = 0, []
@@ -992,13 +1057,15 @@ def finish(args) -> int:
             by_step[v['step']].append((line, v))
     wrong = {k for k, (_, v) in scanned.items() if v['status'] == 'ok' and v['wrong']}
     wrong_steps = {scanned[k][1]['step'] for k in wrong}
-    errors = sorted(k for k, (_, v) in scanned.items() if v['status'] == 'error')
-    pending = sorted(k for k in wrong if rewalked.get(k, {}).get('status') in (None, 'error'))
+    errors = sorted(k for k, (_, v) in scanned.items() if v['status'] == EXCEPTION)
+    pending = sorted(k for k in wrong if rewalked.get(k, {}).get('status') in (None, EXCEPTION))
     fixed_keys = {k for k in wrong if rewalked.get(k, {}).get('status') == 'fixed'}
     share = len(fixed_keys) / len(wrong) if wrong else 1.0
     _, sampled = V.read_sample(plan['sample'])
     unscanned = [r for r in sampled if visit_key(r) not in scanned]
-    checks = parity(folder, base, by_step, wrong_steps | {r['step'] for r in unscanned})
+    # Every step scanned whole, the fixed ones too: the scan's rows of all its visits (the wrong ones' recorded rows
+    # included) must be the base's file, or the rebuilt file would differ from it beyond the fixes.
+    checks = parity(folder, base, by_step, {r['step'] for r in unscanned})
     print(summary_text(folder))
     print(f"fixed {len(fixed_keys)} of {len(wrong)} visits with a wrong swing ({share:.0%}); parity with {base}: "
           f"{checks['checked']} steps checked, {len(checks['differ'])} differ", flush=True)
@@ -1015,9 +1082,12 @@ def finish(args) -> int:
     if problems and not args.force:
         raise CorpusError('; '.join(problems) + ' (--force writes it anyway, the problems in its manifest)')
     out = folder / CORPUS
+    from . import store                                      # pylint: disable=import-outside-toplevel
     if out.exists():
+        store.make_writable(out)
         shutil.rmtree(out)
     shutil.copytree(base, out)
+    store.make_writable(out)                                 # a snapshot's files are read-only, and so their copies
     steps = _route_steps(route)
     replaced = {}
     for step in sorted(wrong_steps):
@@ -1130,7 +1200,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         return {'scan': scan, 'rewalk': rewalk, 'finish': finish, 'status': status}[args.command](args)
-    except (CorpusError, V.IndexError_) as error:
+    except (CorpusError, V.IndexError_, paths.MissingError) as error:
         print(f"split_corpus: {error}", file=sys.stderr)
         return 2
 

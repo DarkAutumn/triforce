@@ -174,7 +174,8 @@ def test_nothing_slower_than_the_baseline_is_kept():
     finishers, tally = search(Leaning(), baseline=25)
     assert finishers == []                           # 30 frames at best
     assert tally['pruned'] > 0
-    assert tally['over_budget'] == 1                 # no finisher: the whole budget is spent, patience never starts
+    assert tally['hopeless'] == 1 and tally['passes'] == S.HOPELESS   # every line cut: stopped, budget left
+    assert tally['over_budget'] == 0
 
 
 def test_a_finisher_that_fails_the_criteria_never_bounds_the_search():
@@ -194,11 +195,11 @@ class Hurting(Leaning):
 
 
 def test_a_segment_all_of_whose_branches_are_hit_is_tried_again_up_to_the_cap():
-    finishers, tally = search(Hurting(), budget_frames=2_000)
+    finishers, tally = search(Hurting(), budget_frames=20_000)
     assert finishers == []
     assert tally['restarts'] == KNOBS['restarts']
     assert tally['hit'] == tally['branches'] and tally['finish'] == 0
-    assert tally['over_budget'] == 1
+    assert tally['hopeless'] == 1 and tally['over_budget'] == 0
 
 
 class Swinging(Leaning):
@@ -404,7 +405,7 @@ def test_finish_replaces_the_fixed_steps_file_and_keeps_the_others(tmp_path, mon
     assert (out / 'mined-5_66s.npz').read_bytes() == (base / 'mined-5_66s.npz').read_bytes()
     assert (out / 'mined-0_77c.npz').read_bytes() == b'another step'
     manifest = json.loads((out / S.MANIFEST).read_text())
-    assert (manifest['fixed'], manifest['hits'], manifest['base']['parity']) == (1, 0, {'checked': 1, 'differ': []})
+    assert (manifest['fixed'], manifest['hits'], manifest['base']['parity']) == (1, 0, {'checked': 2, 'differ': []})
     assert manifest['replaced']['124'] == {'file': 'mined-5_65e.npz', 'rows': 8, 'visits': 2, 'fixed': 1}
 
 
@@ -416,3 +417,82 @@ def test_finish_refuses_a_base_its_scan_does_not_match(tmp_path, monkeypatch):
     with pytest.raises(S.CorpusError, match='differ from the base'):
         S.finish(args)
     assert S.finish(SimpleNamespace(**{**vars(args), 'force': True})) == 0
+
+
+def test_finish_copies_a_read_only_snapshot_and_runs_again(tmp_path, monkeypatch):
+    """An installed snapshot's files are read-only: the copy is made writable, and a second finish replaces the
+    first's corpus."""
+    from triforce import store
+    monkeypatch.setattr(S.jobs, 'require_job', lambda: None)
+    folder, base, _, _, args = finish_case(tmp_path)
+    store.make_readonly(base)
+    try:
+        assert S.finish(args) == 0
+        assert S.finish(args) == 0
+        assert (folder / S.CORPUS / S.MANIFEST).is_file()
+    finally:
+        store.make_writable(base)
+
+
+def test_a_visit_that_raises_costs_only_itself(tmp_path, monkeypatch):
+    """One visit of a game raises: it is `exception` (scanned again next run), the game's other visit keeps its rows."""
+    monkeypatch.setattr(S.V, 'game_replay', lambda set_dir, replay: ({}, None))
+    monkeypatch.setattr(S, 'sha1_file', lambda path: 'x')
+
+    def scan_visit(row, route, replay, game, links):
+        if row['index'] == 1:
+            raise ValueError('a drifted machine')
+        return {'step': row['step'], 'index': row['index'], 'status': 'ok', 'wrong': []}, rows(3, 7)
+
+    monkeypatch.setattr(S, 'scan_visit', scan_visit)
+    line = S.scan_game(('d3first', '/sets', games(1)[0][2], str(tmp_path)))
+    assert [v['status'] for v in line['visits']] == ['ok', S.EXCEPTION]
+    assert 'a drifted machine' in line['visits'][1]['detail']
+    assert S.scanned_visits([line]) == {'po/0/0'}
+    with np.load(tmp_path / line['rows_file']) as data:
+        assert sorted(data.files) == ['0/actions', '0/mask', '0/obs/x']
+
+
+def test_a_finisher_is_verified_by_its_replay(tmp_path):
+    """The fixture's recorded visit, as a finisher: it qualifies and its replayed rows are the scan's; with another
+    frame count, or an observation the replay doesn't see, it fails."""
+    from triforce import visit_index as V
+    case, replay = fixture('plain-wrong')
+    played = V.play_recorded(case['row'], 'd3first', replay, None, tmp_path, check_ram=False)
+    rows_ = list(zip(played.observations, played.actions))
+    failure, arrays = S.verify(case['row'], 'd3first', replay, None, tmp_path, rows_, played.frames)
+    assert failure is None
+    assert np.array_equal(arrays['actions'], np.asarray(played.actions))
+    failure, _ = S.verify(case['row'], 'd3first', replay, None, tmp_path, rows_, played.frames - 1)
+    assert failure['reason'] == 'differs'
+    seen = {**rows_[3][0], 'action_mask': ~np.asarray(rows_[3][0]['action_mask'])}
+    failure, _ = S.verify(case['row'], 'd3first', replay, None, tmp_path, [*rows_[:3], (seen, rows_[3][1]),
+                                                                            *rows_[4:]], played.frames)
+    assert failure['reason'] == 'rows-differ'
+
+
+def test_load_undoes_real_steps_exactly(tmp_path):
+    """save, a detour of real steps, load, then the recorded step: the same observation, reward and info as the
+    recorded step played straight (the aimless tracker and the rest restored with the episode)."""
+    from triforce import visit_index as V
+    from triforce.demos import action_indices, legal
+    from triforce.model import MASK_KEY
+    case, replay = fixture('plain-wrong')
+    k = 5
+    recorded = V.action_text(replay['table'], replay['actions'][k])
+    straight = V.play_recorded(case['row'], 'd3first', replay, None, tmp_path, check_ram=False, stop=k)
+    obs_a, reward_a, *_, info_a = straight.env.step(recorded)
+    played = V.play_recorded(case['row'], 'd3first', replay, None, tmp_path, check_ram=False, stop=k)
+    env, obs = played.env, played.obs
+    state = env.save()
+    for _ in range(3):                               # a detour of whatever walks the mask allows
+        move = next(m for m in ('MOVE S 16', 'MOVE W 16', 'MOVE N 16', 'MOVE E 16')
+                    if legal(obs[MASK_KEY], action_indices(m)))
+        obs, _, terminated, truncated, _ = env.step(move)
+        if terminated or truncated:                  # load undoes an ended episode too
+            break
+    env.load(state)
+    obs_b, reward_b, *_, info_b = env.step(recorded)
+    assert reward_a == reward_b and info_a['rewards'] == info_b['rewards']
+    assert all(np.array_equal(obs_a[key], obs_b[key]) for key in obs_a)
+    assert info_a['total_frames'] == info_b['total_frames']

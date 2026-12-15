@@ -54,7 +54,7 @@ Python). At a decision whose action is a swing (SWORD or BEAMS, plain or split):
   started on, on or after it for the side it ended on, the beam's for the side it left toward. A split is
   **two-sided** when both sides have a counted hit, on two different monsters.
 
-**The rule** (`swing_check::judge`, its version `swing_check::VERSION`, 1):
+**The rule** (`swing_check::judge`, its version `swing_check::VERSION`, 2):
 
 | Taken | Right when | Else the right swing |
 |---|---|---|
@@ -149,10 +149,13 @@ For each visit with a wrong swing (`rewalk_visit`):
      always a candidate.
    - **Discards**: a branch whose health falls is dropped (`hit`), one whose episode ends anywhere but the exit
      (`failed`), and one past the bound (`pruned`).
-   - **Verified as found**: a branch at the exit is played again from the entry state with every frame recorded
-     (`Env.record_frames`) and judged by the visit index's own criteria (`visit_index.VisitJudge`: no damage, the
-     hidden hits the health check misses included, no drop or key left, the room cleared where the step says, the
-     right exit). Only a verified finisher counts; the rest are `unqualified` (by reason).
+   - **Verified as found**: a branch at the exit is played again from the entry state in a fresh episode with every
+     frame recorded (`Env.record_frames`). The replay must observe each row's state exactly as the search did, allow
+     each action and end on the same frame (which makes `Env.save`/`load`'s exactness a tested invariant on every
+     fixed visit); then the visit index's own criteria judge it: the record's (`visit_index.record_failures`: the
+     right exit, nothing cheated, no clip on a plain way, no health lost) and every frame's (`VisitJudge`: no damage,
+     the hidden hits the health check misses included, no drop or key left, the room cleared where the step says).
+     Only a verified finisher counts, and its rows are the replay's; the rest are `unqualified` (by reason).
    - **The bound**: the visit's baseline, and once a verified finisher exists one frame under the fastest: branch and
      bound, so a slow line is cut the moment it can no longer win.
    - **Keeping**: the best `--keep` (4) survivors of a segment by the reward so far plus the student's value of the
@@ -161,17 +164,20 @@ For each visit with a wrong swing (`rewalk_visit`):
    - **Restarts**: a segment all of whose branches were hit or failed is played again from the same nodes with new
      draws, at most `--restarts` (4) times a visit.
    - **Fastest**: passes go on past the first finisher, each bounded by the best so far, until, once a finisher
-     exists, `--patience` (2) passes in a row find nothing faster; with no finisher yet the whole budget is used.
-     Each judgement is remembered by machine and action, so a later pass pays nothing for the states it meets again.
-     The fewest-frames verified finisher wins.
-3. **The result**: `fixed` with its frames (at or under the baseline by construction), or dropped:
-   `no-safe-branch`, `unqualified` (finishers, none meeting the criteria), `over-budget` (no finisher at or under the
-   baseline inside the budget). **A visit that can't meet its baseline with no damage inside its budget is not
-   used**: its room keeps its other visits, and the room's count of drops is reported. Never a slower or hit visit.
-4. **Retries**: `rewalk --retry over-budget no-safe-branch [--budget-frames N]` rewalks the visits that ended so with
-   the new knobs; their new lines supersede the old (each line records its knobs). The intended use is two sweeps: a
-   short budget for all, then a long one for the drops, where the time is needed. An `error` line (an unexpected
-   exception, its traceback kept) is always rewalked again.
+     exists, `--patience` (2) passes in a row find nothing faster. With no finisher the budget is used, unless 3
+     passes in a row see no branch survive a segment (every line hit, failed or cut at once: hopeless).
+     Each judgement is remembered by machine and action, and each node's forward is kept for the branches that start
+     there, so a later pass pays nothing for the states it meets again. The fewest-frames verified finisher wins.
+3. **The result**: `fixed` with its frames (at or under the baseline by construction), or dropped: `over-budget`
+   (the budget ran out with no verified finisher at or under the baseline), `no-safe-branch` (hopeless),
+   `unqualified` (finishers, none meeting the criteria, budget left). **A visit that can't meet its baseline with no
+   damage inside its budget is not used**: its room keeps its other visits, and the room's count of drops is
+   reported. Never a slower or hit visit.
+4. **Retries**: `rewalk --retry over-budget no-safe-branch unqualified [--budget-frames N]` rewalks the visits that
+   ended so with the new knobs; their new lines supersede the old (each line records its knobs). The intended use is
+   two sweeps: a short budget for all, then a long one for the drops, where the time is needed. An `exception` line
+   (an unexpected exception, its traceback kept) is always rewalked again. A slot whose checkpoint moved since the
+   name was rewalked (a team spec like `current+...`) is refused.
 
 **The baseline** is the visit's own frames in today's env, played with its recorded actions from the same entry state
 (the scan measures it). That's the fair one: the same arrival, the same RNG, the same room. A stricter one exists:
@@ -203,29 +209,33 @@ as the sample allowed it to be.
   the queue.
 - **Failures**: every network the visits need is loaded and its split check passed before the first visit
   (`student_policy`: the team's view and slots as a chain's, `runner.Policies`), so a refused network stops the job at
-  its start. An unexpected exception in one replay or visit is that item's `error` line (with its traceback), done
-  again on the next run, and blocks `finish` until it is gone. A killed worker (the OOM killer) fails the pass at once
-  (`ProcessPoolExecutor`'s `BrokenProcessPool`) instead of freezing its bar.
+  its start. An unexpected exception in one visit is that visit's `exception` line (with its traceback; the game's
+  other visits keep theirs), done again on the next run, and blocks `finish` until it is gone (a converter drop,
+  `error` among them, is a drop like any other). A killed worker (the OOM killer) fails the pass at once
+  (`ProcessPoolExecutor`'s `BrokenProcessPool`) instead of freezing its bar; a second SIGTERM during the stop is
+  ignored.
 
 ## 5. The output
 
 `python -m triforce.split_corpus finish --name NAME --base DEMOS [--install] [--min-fixed 0.5] [--force]`
 
 - **The files**: a copy of the base demonstrations (`--base`: the mined demos snapshot made from the same sample, or
-  its folder) with, for every route step where a wrong swing was found, its `mined-<door>.npz` rebuilt: the step's
-  right visits' rows (the scan's) and its fixed visits' rows (the rewalk's), in (set, seed, frame) order, with the
-  task's obs switches (`demos.write_demos`), the mined format the converter writes. Steps without a wrong swing keep
-  their file byte for byte. A fixed visit's rows: the recorded decisions before its first wrong swing, the right
-  swing, then the search's decisions (every swing in them right).
+  its folder; a snapshot's read-only modes are lifted on the copy) with, for every route step where a wrong swing
+  was found, its `mined-<door>.npz` rebuilt: the step's right visits' rows (the scan's) and its fixed visits' rows (the
+  rewalk's), in (set, seed, frame) order, with the task's obs switches (`demos.write_demos`), the mined format the
+  converter writes. Steps without a wrong swing keep their file byte for byte. A fixed visit's rows: the recorded
+  decisions before its first wrong swing, the right swing, then the search's decisions (every swing in them right).
+  The copied `mined-demos.json` stays the base's tally; `split-corpus.json` says what was replaced.
 - **Parity with the base**: the scan skips the converter's RAM check, so finish checks it the other way: for every
-  step without a wrong swing, the scan's rows of its visits must equal the base's file, array for array. A difference
-  (a base converted at another commit, a visit the converter dropped as diverged and the scan kept) refuses the
-  finish. (The reviewer's alternative, scanning only the visits the converter converted, needs the converter's
-  per-visit parts, which a demos snapshot doesn't keep.)
+  step scanned whole, the fixed ones included, the scan's rows of all its visits (the wrong ones' recorded rows too)
+  must equal the base's file, array for array. A difference (a base converted at another commit, a visit the
+  converter dropped as diverged and the scan kept) refuses the finish. (The reviewer's alternative, scanning only the
+  visits the converter converted, needs the converter's per-visit parts, which a demos snapshot doesn't keep.)
 - **Gates**: refused while visits wait to be rewalked (`--allow-pending` leaves them out), and, without `--force`,
-  when scanned visits errored, on a parity difference, or when fewer than `--min-fixed` (0.5) of the visits with a
-  wrong swing were fixed (the fixed visits are the corpus's split demonstrations: a low share means `rewalk --retry`
-  first). Forced, the problems are written into the manifest.
+  when the scan doesn't hold the whole sample (a dry run's), when scanned visits raised, on a parity difference, or
+  when fewer than `--min-fixed` (0.5) of the visits with a wrong swing were fixed (the fixed visits are the corpus's
+  split demonstrations: a low share means `rewalk --retry` first). Forced, the problems are written into the
+  manifest.
 - **The manifest**, `split-corpus.json` beside the files: the sample and its SHA-1; every source game's replay and its
   SHA-1; the rule's version and the code's commit (each scan's and the rewalk's); the student's team spec and each
   slot's checkpoint, SHA-1 and act mode; every run's knobs; the parity check; and per route step: visits sampled,
@@ -349,7 +359,7 @@ $T --task 2.0.5.1 --subtask split-rewalk --detach --timeout 48h \
 #    the drops again with a bigger budget (a second sweep, same bar label):
 $T --task 2.0.5.1 --subtask split-retry --detach --timeout 24h --desc "split corpus pass 2: the drops again" -- \
    .venv/bin/python -m triforce.split_corpus rewalk --name $NAME --student 2.0.5.0 --jobs 8 \
-   --retry over-budget no-safe-branch --budget-frames 450000 --wall 300
+   --retry over-budget no-safe-branch unqualified --budget-frames 450000 --wall 300
 
 # 3. The corpus and its snapshot.
 $T --task 2.0.5.1 --subtask split-finish --express --timeout 30m --desc "split corpus: write and install $NAME" -- \
@@ -393,8 +403,8 @@ and there was no way to retry drops. What was done with each finding:
   (BeamSplit then found no mask or reward bug).
 - **Fixed** (P2) a wall-clock budget made results load-dependent: the budget is frames emulated (`--budget-frames`),
   `--wall` a hard cap.
-- **Fixed** (P2) one exception stopped the pass and every resume: per-item `error` lines with the traceback, done
-  again next run, blocking finish; `ProcessPoolExecutor` so a killed worker fails loudly.
+- **Fixed** (P2) one exception stopped the pass and every resume: per-item lines with the traceback (now
+  `exception`), done again next run, blocking finish; `ProcessPoolExecutor` so a killed worker fails loudly.
 - **Fixed** (P3) a one-sided split replaced by a plain swing that hits fewer: it stays right (`split-best`); unjudged
   and refused swings counted per room. **Accepted** (P3): a beam in flight ending mid-swing and a new one made on
   frame 12 (rare; the critic credits it the same way; §1).
@@ -403,6 +413,46 @@ and there was no way to retry drops. What was done with each finding:
   keeping the prefix and the right swing's row of a visit that is dropped is the owner's call (not done: whole visits
   only).
 
-### The implementation's
+### The implementation's (fable, Dec 15)
 
-(to come)
+Verdict: ship after fixes; the judge, the baseline and bound accounting and verify-before-bound hold, no path keeps
+a slower or hit visit; two failures would have landed at the end of the day-long pipeline, and the exactness claims
+for `Env.load` and verify's criteria were not fully true. What was done with each finding:
+
+- **Fixed** (P1) `finish` on an installed snapshot: its read-only modes came with the copy, so writing failed and the
+  next `finish` couldn't delete the half-written corpus. The copy is made writable, and an old corpus before it is
+  deleted (test `test_finish_copies_a_read_only_snapshot_and_runs_again`, the base read-only, twice).
+- **Fixed** (P1) the converter's `error` drop shared its word with an unexpected exception, so it was rescanned
+  forever and blocked `finish`; and one raising visit cost its whole game's rows. Unexpected exceptions are now
+  `exception`, caught per visit (the game's other visits keep theirs); `error` is a drop like any other, in the
+  rewalk too (test `test_a_visit_that_raises_costs_only_itself`).
+- **Fixed** (P2) `Env.load` left the aimless tracker (`aimless`, `aimless_at`, `episode_aimless`, `left_with`) at the
+  previous branch's, so the first step after a load priced `penalty-aimless` wrong and the beam's ranking depended on
+  branch order: the four are in `EnvSnapshot` now (test `test_load_undoes_real_steps_exactly`: a detour of real steps,
+  a load, then the recorded step equals it played straight, observation, reward, rewards and frames).
+- **Fixed** (P2) verify skipped the record's criteria (cheated bombs, keys or rupees, a clip on a plain way, the
+  outcome): filled from the replay's final info and judged by `visit_index.record_failures` before the frames.
+  **Better approach taken**: verify's replay now checks each row's observation against the search's and its action
+  against the mask, and the fixed visit's rows are the replay's (test `test_a_finisher_is_verified_by_its_replay`:
+  the fixture's own visit passes with the scan's rows; another frame count, or an observation the replay doesn't
+  see, fails).
+- **Fixed** (P2) parity skipped exactly the rebuilt steps: every step scanned whole is checked now, its wrong visits'
+  recorded rows included, and a visit missing from its rows file is an error instead of an empty part.
+- **Fixed** (P2) drop statuses: `no-safe-branch` was unreachable and `unqualified` hid `over-budget` from the retry
+  sweep. `over-budget` whenever the budget ran out; a visit with no finisher stops after 3 passes in a row in which
+  no branch survives a segment (`no-safe-branch`, `HOPELESS`), so a hopeless visit no longer burns its budget
+  (tests updated: the all-hit and all-too-slow searches stop hopeless, budget left).
+- **Fixed** (P3) the judge's fallback could name a health-costing plain swing right for a clean one-sided split:
+  removed, that split is `split-best` (Rust test
+  `a_clean_one_sided_split_is_not_traded_for_a_plain_swing_that_is_hit`). Also from §5 of the review: candidates are
+  filtered by `mask.is_allowed`, so the judge never names a swing the observation's mask refuses. The rule's
+  version is 2: work folders scanned under 1 are refused.
+- **Fixed** (P3) a partial rescan's rows file could overwrite another line's: named by a hash of its visits' indices.
+- **Fixed** (P3) duplicate forwards: a node's log-probs and value are computed once and kept for its branches.
+- **Fixed** (P3, smaller) `rewalk` and `finish` recheck the sample's SHA-1; a slot whose checkpoint moved since the
+  name was rewalked is refused; a missing base snapshot is a clean error; a second SIGTERM during the stop is
+  ignored; a step that raises costs a segment's frames, so a run of them ends the search. **Documented**: the copied
+  `mined-demos.json` stays the base's tally (§5).
+- **Not done**: the review's test of `judge_swing` then a real step against the real step alone on the ledger and
+  watch: verify's replay comparing every row's observation covers it on every fixed visit. The review's open
+  question on monsters spawning during a swing (the `countable < 2` shortcut) is left as the review left it.

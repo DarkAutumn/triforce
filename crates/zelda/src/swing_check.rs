@@ -111,7 +111,7 @@ impl SwingTry {
 
 /// The rule's version: a scan's verdicts are another version's after any change to what is counted or chosen
 /// (`triforce.split_corpus` records it and refuses to resume or finish across versions).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Why a swing was judged as it was ([`Judgement::why`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,7 +124,8 @@ pub enum Why {
     PlainBest,
     /// A plain swing where a two-sided split hitting more would have cost Link health and it cost none.
     SplitWouldBeHit,
-    /// A split that isn't two-sided where no plain swing of its kind hits as many.
+    /// A split that isn't two-sided where no clean plain swing of its kind (none costing health, when it cost none)
+    /// hits as many.
     SplitBest,
     /// A plain swing where a split is two-sided and hits more.
     PlainWhereSplitHitsTwo,
@@ -230,7 +231,7 @@ pub fn judge(
         }
         for d in mask.directions(kind).into_iter().filter(|d| d.is_cardinal()) {
             let a = Action::split(kind, d).expect("a cardinal split");
-            if a == taken {
+            if a == taken || !mask.is_allowed(&a) {
                 continue;
             }
             match play(a) {
@@ -253,19 +254,20 @@ pub fn judge(
     }
     let first = tries.len();
     for d in mask.directions(taken.kind).into_iter().filter(|d| d.is_cardinal()) {
-        match play(Action::new(taken.kind, d, 0).expect("a cardinal swing")) {
+        let a = Action::new(taken.kind, d, 0).expect("a cardinal swing");
+        if !mask.is_allowed(&a) {
+            continue;
+        }
+        match play(a) {
             Some(x) => tries.push(x),
             None => refused += 1,
         }
     }
-    let plains = &tries[first..];
-    let plain = best(&taken, plains.iter().filter(|x| safe(x)))
-        .or_else(|| best(&taken, plains.iter()))
-        .map(|p| (p.action, p.hits()));
+    // Never a swing that costs health for one that didn't: with no clean plain swing the split stays.
+    let plain = best(&taken, tries[first..].iter().filter(|x| safe(x))).map(|p| (p.action, p.hits()));
     match plain {
-        Some((_, n)) if n < t.hits() => done(t, tries, Why::SplitBest, None, refused),
-        Some((a, _)) => done(t, tries, Why::SplitOneSided, Some(a), refused),
-        None => done(t, tries, Why::SplitOneSided, Some(Action::new(taken.kind, taken.direction, 0).ok()?), refused),
+        Some((a, n)) if n >= t.hits() => done(t, tries, Why::SplitOneSided, Some(a), refused),
+        _ => done(t, tries, Why::SplitBest, None, refused),
     }
 }
 
@@ -343,6 +345,24 @@ mod tests {
         // Two monsters on its first side, the plain swing that way reaches one (Link turns, the blade's frames
         // differ): the split hit more than any plain swing.
         let rows = vec![tried("SWORD N SPLIT", &[2, 5], Some([true, false])), tried("SWORD S", &[2], None)];
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 3, table(rows)).unwrap();
+        assert_eq!((j.why, j.right), (Why::SplitBest, None));
+    }
+
+    #[test]
+    fn a_clean_one_sided_split_is_not_traded_for_a_plain_swing_that_is_hit() {
+        let hit = |text: &str, slots: &[u8]| {
+            let mut t = tried(text, slots, None);
+            t.health_lost = 0.5;
+            t
+        };
+        let rows = vec![
+            tried("SWORD N SPLIT", &[2], Some([false, true])),
+            hit("SWORD N", &[2]),
+            hit("SWORD S", &[]),
+            hit("SWORD W", &[]),
+            hit("SWORD E", &[]),
+        ];
         let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 3, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::SplitBest, None));
     }
