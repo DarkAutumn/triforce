@@ -1177,6 +1177,12 @@ paired on fresh seeds and 9x16's hits a visit.
   zelda-asm/docs/enemies.md "Boulder" (a spawn at Y `$40` in the half holding the chase target, 0-`$1F` frames
   between spawns, 0-`$FF` once 3 are alive; each bounce turns at most 45 degrees toward the target, always down),
   "Zora" (195 frames a cycle, 65 surfaced, one fireball a surfacing).
+  **2.0.5.0's continuations on the owner's ox17 demonstrations alone** (Stage1Run205, Dec 15; plan #131):
+  `gen5-ow-boulder/c1` (demo coeff 0.2) never learned: every update rolled back. `/c2` (coeff 0.05, 300 it from
+  the overworld it1831) learned but didn't learn the dodge: 0x17's visits hit 23-37% across its checkpoints
+  (it1831 30.5%, 2.0.4.0 33.5%), nowhere near the owner's 3-4%. Demonstrations alone at the usual weight don't teach
+  it; for 2.0.5.1 (unchecked): a dodge reward, or the boulder's forecast (its spawn half, bounce turns) in the
+  observation.
 - **Every overworld step that hits Link in 30% of visits or more, with ox17, the boomerang's removal and the split
   swing** (the owner, Dec 10: "we are adding to the backlog everything 30% 'Visits hit' or above in the model being
   training (not the table above, but the most recent model trained when we do the work). In addition to ox17 we are
