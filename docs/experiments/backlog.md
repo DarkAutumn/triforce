@@ -1286,6 +1286,11 @@ paired on fresh seeds and 9x16's hits a visit.
   **For the owner (his queues file):** a `load-average-max` of about 30 on express and tools, so checks, setups and
   suites wait while two trainings run (only spare is gated today, at 15). Meanwhile the lead's rule: checks run with
   `--parallel 8` while two trainings run.
+- **`lab.health` didn't flag a run that never learned** (gen5-ow-boulder/c1, Dec 15; found by Stage1Run205b, confirmed
+  by the lead): `losses/kl_rollback` 1.0 at all 300 iterations (every update rolled back; approx_kl 0.23 mean,
+  demo_bc_loss 1.71 at demo coeff 0.2), its checkpoints byte-identical to the checkpoint it loaded, and no HEALTH
+  line. ow-start-c1 at coeff 0.05 rolled back 0.013, patra-c1 0. The fix: COLLAPSE (never-learning) when the
+  kl_rollback share is above about 0.5 over any 20 iterations. c2 reruns it at coeff 0.05.
 - **`teacher_check --base-records RUN` hides older records behind the newest** (Stage1Run205, Dec 15). A store run's
   filed records are merged keeping only the latest seed, episodes and act (`load_records`): a newer row set with
   different settings (here 4x12's 200-episode push check against `gen4-walkers/s1`) drops every older row of that
