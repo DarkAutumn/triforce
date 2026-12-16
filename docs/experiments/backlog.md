@@ -1320,6 +1320,13 @@ paired on fresh seeds and 9x16's hits a visit.
   (gen5-walkers/r1-it002280) takes 0.44 of 1x53 S's heart and rupee drops at half hearts against 0.81-0.98 (both
   bases): missing a heart when not full is one of the owner's demonstration criteria, the kind of thing a
   time-and-hearts price would see.
+- **Patra's rooms are slower than 2.0.3.0's teacher, for 2.0.5.1's speed items** (Stage1Run205, Dec 15; plan #136).
+  2.0.5.0 ships `gen5-patra/c1` (it600; picked on hearts kept: the 9x52 cave's hits 0.07 at full, 2.0.3.0's bar).
+  Against `gen3-patra/c1` (exit check, gen62, full/half): 9x16 W p50 422/454 against 323/325, 9x61's cave 432/431
+  against 265, wins at par. The continuation (600 it from `gen5-others/r1-it001824`, gen4-patra/c1's recipe) cut
+  about 50-80 frames from the others checkpoint but no checkpoint came near 2.0.3.0 (best it540: 400/414 and
+  386/425, at 0.25 hits in the 9x52 cave). Open: whether 2.0.3.0's demonstrations (or its recipe) explain the gap.
+  No more Patra runs for 2.0.5.0 (the lead).
 - **A heart price in frames: measured, shelved** (FramePrice, Dec 15; the owner: "Let's shelve the pricing change";
   `~/zelda/research/frame-price/README.md`, branch `frame-price` at `4e628f71`, mode off, unreviewed). A hit's real
   time cost is small: 1-6 s all in (the visit's extra frames 15/25/78 at p10/median/p90 over the route, 75-155 in the
