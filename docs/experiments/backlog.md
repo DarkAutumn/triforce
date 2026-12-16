@@ -1286,6 +1286,12 @@ paired on fresh seeds and 9x16's hits a visit.
   **For the owner (his queues file):** a `load-average-max` of about 30 on express and tools, so checks, setups and
   suites wait while two trainings run (only spare is gated today, at 15). Meanwhile the lead's rule: checks run with
   `--parallel 8` while two trainings run.
+- **`teacher_check --base-records RUN` hides older records behind the newest** (Stage1Run205, Dec 15). A store run's
+  filed records are merged keeping only the latest seed, episodes and act (`load_records`): a newer row set with
+  different settings (here 4x12's 200-episode push check against `gen4-walkers/s1`) drops every older row of that
+  base, so `--base-records gen4-walkers/s1` returns 4x12 alone and a Gibdo check stops with "nothing to play". The fix:
+  key the merge by family, state and hearts and keep each one's latest row set whatever its settings, or refuse a base
+  whose filed records don't cover the asked rooms. Meanwhile pass a record file (`base.record.json`) of a complete check.
 - **The overworld teacher fights in contact in four early rooms, for the next generation** (gen5-overworld/r1's exit
   check, Dec 15; Stage1Run205's `hitwho.py`): more hits a visit than 2.0.4.0's teacher at the same wins: 0x3d N
   (full 0.60 against 0.13, the Blue Moblin and its arrows; faster), 0x3d's cave at half hearts (0.36 against 0.16),
