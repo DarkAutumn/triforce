@@ -2866,20 +2866,48 @@ fn ganon_body_tiles(x: i32, y: i32) -> Vec<Tile> {
 }
 
 /// The opening walk-stab's line (GanonScout, Dec 8; backlog "Ganon 9x42: the opening walk-stab", C115): from Link's
-/// place at control by the S door, up the X `$78` column to row `$6D`, left to X `$70`, one stab: it lands 71 frames
-/// after control, just after Ganon's first step off his spawn (`$50`, `$5D`) toward Link. That spawn is the route's
-/// (827 of 827 arrivals: the spawn cycle the level's path brings, zelda-asm/docs/enemies.md "Ganon"); a training reset
-/// draws the others too (the reset rule's `others` for 9x42), where the network plays from control.
+/// place at control by the S door, up the X `$78` column to row `$6D`, left to X `$72`, one stab, just after Ganon's
+/// first step off his spawn (`$50`, `$5D`) toward Link. That spawn is the route's (827 of 827 arrivals: the spawn
+/// cycle the level's path brings, zelda-asm/docs/enemies.md "Ganon"); a training reset draws the others too (the reset
+/// rule's `others` for 9x42), where the network plays from control. The stab lands 67 or 68 frames after the fight's
+/// phase 2 (GanonOpening, Dec 17: 2.0.4.0's line, stabbing from X `$70` with no Up before control, landed at 71 on 904
+/// of 904 real arrivals): `$72` is the first X whose stab reaches him on the frame his step brings him down, and Up is
+/// held on the scene's one free frame and the frame after control ([`ganon_opening_lead_in`]).
 pub const GANON_OPENING_SPAWN: (u8, u8) = (0x50, 0x5D);
 pub const GANON_OPENING_COLUMN: u8 = 0x78;
 pub const GANON_OPENING_ROW: u8 = 0x6D;
-pub const GANON_OPENING_STAB_X: u8 = 0x70;
+pub const GANON_OPENING_STAB_X: u8 = 0x72;
+/// The jump spot the opening's hit sends him to ([`GANON_JUMP_SPOTS`] index 1, X `$B0`): the corner the networks fight
+/// from. The stab waits a frame when it would land on the other parity (`crate::executor::Executor::ganon_opening`;
+/// GanonOpening, Dec 17: gen5-ganon's second hit came 126-134 frames after the opening's when he went to `$B0`,
+/// 311-370 when he went to `$30`, 133 and 153 of 286 fights).
+pub const GANON_OPENING_SPOT: usize = 1;
 /// The opening plays on a decision this many of his hidden frames into the fight at most (the first decision comes
 /// on control, a frame or two in).
 const GANON_OPENING_WINDOW: u32 = 16;
 /// asm:ObjHP: Ganon's sword-phase hit counter, `$F0` until the first hit.
 const OBJ_HP: u16 = 0x485;
 const GANON_FULL_HP: u8 = 0xF0;
+/// asm:ObjType (+ slot).
+const OBJ_TYPE: u16 = 0x34F;
+/// asm:ObjX, asm:ObjY (+ slot; slot 0 is Link).
+const OBJ_X: u16 = 0x70;
+const OBJ_Y: u16 = 0x84;
+
+/// The opening's lead-in, read from RAM alone (the executor's frames between decisions): Ganon's entry scene or the
+/// fight's first frames, he unhit on his spawn (he stands there through the scene and his first 63 fight frames), and
+/// Link on the line's column below its row. Up pressed on these frames moves Link only where the game lets him walk:
+/// the scene's one free frame (asm:Ganon_Init's halt let go for a frame) and the frames after control.
+pub fn ganon_opening_lead_in(peek: impl Fn(u16) -> u8) -> bool {
+    let Some(slot) = (1..=11u16).find(|&s| peek(OBJ_TYPE + s) == crate::enums::enemy::GANON) else {
+        return false;
+    };
+    peek(OBJ_HP + slot) == GANON_FULL_HP
+        && peek(GANON_DYING_COUNT + slot) == 0
+        && (peek(OBJ_X + slot), peek(OBJ_Y + slot)) == GANON_OPENING_SPAWN
+        && peek(OBJ_X) == GANON_OPENING_COLUMN
+        && peek(OBJ_Y) > GANON_OPENING_ROW
+}
 
 /// The opening walk-stab plays on this decision ([`GANON_OPENING_COLUMN`]): Ganon's fight has just begun (the watch
 /// counts his hidden frames, [`crate::watch::GanonMemory`]: under [`GANON_OPENING_WINDOW`]) on the route's spawn
@@ -2906,8 +2934,12 @@ pub fn ganon_opening(state: &GameView) -> bool {
 /// timer alone, and nothing pauses in his room while he is shown: the item screen opens only for the brown phase's
 /// arrow).
 pub fn ganon_next_spot(state: &GameView, g: &crate::game::Enemy) -> usize {
-    let timer = state.peek(OBJ_TIMER + u16::from(g.index));
-    usize::from(state.peek(FRAME_COUNTER).wrapping_add(timer.saturating_sub(1)) & 1)
+    ganon_jump_spot(state.peek(FRAME_COUNTER), state.peek(OBJ_TIMER + u16::from(g.index)))
+}
+
+/// [`ganon_next_spot`] from the two bytes: the frame counter and his timer (`$40` on the frame a sword hit lands).
+pub fn ganon_jump_spot(frame_counter: u8, timer: u8) -> usize {
+    usize::from(frame_counter.wrapping_add(timer.saturating_sub(1)) & 1)
 }
 
 /// Link's tiles of the corner camp under jump spot `spot` ([`GANON_CAMP_XS`], [`GANON_CAMP_YS`]).
