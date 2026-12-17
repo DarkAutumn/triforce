@@ -245,6 +245,9 @@ pub struct Credit {
     pub predictions: Vec<Prediction>,
     /// Settled this step: their weapon ended, the room was left, or they expired.
     pub settled: Vec<Settlement>,
+    /// (prediction id, target, weapon slots): a bomb's pending target a swing touched this step, its hit not a kill
+    /// ([`Prediction::swung`]; 2.0.5.1, `docs/demo-rewrite.md` §1.2: the decision that spoiled a bomb).
+    pub swung: Vec<(u64, u8, u8)>,
 }
 
 impl Credit {
@@ -307,6 +310,7 @@ impl Change {
             swing: None,
         };
         let log = std::mem::take(&mut m.hits);
+        let swung_before: Vec<(u64, usize)> = ledger.predictions().iter().map(|p| (p.id, p.swung.len())).collect();
         if let Some(play) = option.split {
             change.split = Some(SplitSides::from_log(play, &log));
         }
@@ -321,6 +325,12 @@ impl Change {
             // death by no weapon: only weapon hits land (FableReward82 P3: else a pending bomb's target read as
             // "killed first" paid the swing held on it, and in a cave entrance `penalty-attack-cave`).
             let landed = FrameLog { hits: log.hits.iter().filter(|h| h.weapons != 0).copied().collect(), ended: log.ended };
+            // The bombs whose blast hurt a monster before the exit (2.0.5.1's bomb record, `crate::bomb_check`; the
+            // critic's wasted bomb ignores a step that changes room).
+            for h in landed.hits.iter().filter(|h| h.blast && !h.split && (h.damage > 0 || h.killed)) {
+                change.observed.blast_bombs |=
+                    h.weapons & (weapon_bit(crate::ledger::BOMB_1) | weapon_bit(crate::ledger::BOMB_2));
+            }
             ledger.discount(
                 change.frames,
                 &landed,
@@ -328,6 +338,7 @@ impl Change {
                 &mut change.enemies_stunned,
                 &mut change.items_gained,
             );
+            change.credit.swung = newly_swung(&swung_before, ledger);
             change.credit.settled = ledger.cut_short(&change.previous);
         } else {
             let (prev, curr) = (change.previous.clone(), change.state.clone());
@@ -365,6 +376,7 @@ impl Change {
                 &mut change.enemies_stunned,
                 &mut change.items_gained,
             );
+            change.credit.swung = newly_swung(&swung_before, ledger);
             // Settled when the weapon ends: its slot emptied on some frame of the step, or is inactive at its end.
             // Link died: the episode ends here, and nothing pending lands any more (Audit79, Dec 5: a hand's credit
             // stood when Link died before the blast); cut short, so a bomb whose slot is already empty is no spoil
@@ -666,6 +678,16 @@ impl Change {
         // The look-ahead rendered nothing: the action's last frame stays the screen (`Game.screen()`).
         m.nes.restore_keeping_frame(&saved, rendered);
     }
+}
+
+/// What each prediction's [`Prediction::swung`] gained since `before` ((id, length) of each): (id, target, weapons).
+fn newly_swung(before: &[(u64, usize)], ledger: &FutureCreditLedger) -> Vec<(u64, u8, u8)> {
+    let mut out = Vec::new();
+    for p in ledger.predictions() {
+        let had = before.iter().find(|(id, _)| *id == p.id).map_or(0, |(_, n)| *n);
+        out.extend(p.swung.iter().skip(had).map(|&(slot, weapons)| (p.id, slot, weapons)));
+    }
+    out
 }
 
 /// The look-ahead zeroes every weapon slot but the one it follows.

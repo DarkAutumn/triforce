@@ -245,6 +245,9 @@ pub struct Machine<N: Nes> {
     /// Every real frame's monster drops and the weapons that made them ([`crate::ledger::HitFrame`]), since the
     /// option began ([`Executor::execute`] empties it): the look-ahead's settlement reads it (`Change::new`).
     pub hits: crate::ledger::FrameLog,
+    /// Every real frame's controller bytes (controller 1, controller 2) while on ([`crate::Session::set_input_log`]):
+    /// what a recording of the episode presses (2.0.5.1's demonstration rewrite writes its visits as replays).
+    pub inputs: Option<Vec<[u8; 2]>>,
 }
 
 impl<N: Nes> Machine<N> {
@@ -256,6 +259,7 @@ impl<N: Nes> Machine<N> {
             sink: None,
             watch: Watch::default(),
             hits: crate::ledger::FrameLog::default(),
+            inputs: None,
         }
     }
 
@@ -274,6 +278,9 @@ impl<N: Nes> Machine<N> {
             before.log(&after, self.frame, &mut self.hits);
             before = after;
             self.watch.frame_with_tiles(self.nes.ram(), Some(self.nes.prg_ram()));
+            if let Some(inputs) = self.inputs.as_mut() {
+                inputs.push([buttons, buttons2]);
+            }
             if let Some(sink) = self.sink.as_mut() {
                 sink(&self.nes);
             }

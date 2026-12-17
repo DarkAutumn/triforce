@@ -76,8 +76,8 @@ from .provenance import code_commit, code_version
 
 # ------------------------------------------------------------------------------------------------ the criteria
 
-CRITERIA_VERSION = 2       # 1: the first build (Dec 14); 2: the room's bombs by the route's floor and lying, full
-                           # health against the containers he leaves with
+CRITERIA_VERSION = 3       # 1: the first build (Dec 14); 2: the room's bombs by the route's floor and lying, full
+                           # health against the containers he leaves with; 3: a refused treasure taken fails (Dec 17)
 CRITERIA = {
     'damage': "no damage: health as the game shows it never falls, and Link's invincibility timer ($4F0) never "
               "rises while the clock ($66C) is off on both frames (a hit hidden by a heal in the same decision, or "
@@ -87,7 +87,9 @@ CRITERIA = {
            "the route's next room, opens (critic.rs critique_wasted_key)",
     'treasure': "the route's key taken where the step takes the room's treasure (routes.yaml treasure absent, or "
                 "if_bombs_below N with fewer bombs in) and that treasure is a key: taken by the last frame in the "
-                "room",
+                "room; and a treasure the step refuses (routes.yaml treasure: refuse, 5x65 heading W) not taken: the "
+                "room's item-taken flag (asm:Item_TryTake) clear on the visit's first frame in the room and set on "
+                "its last fails (the critic's penalty-refused-treasure)",
     'cleared': "the room cleared where the step says clear: true: on the last frame in the room no living monster "
                "left to kill or to spawn (GameState.room all_dead), or none on the record's last decision "
                "(goal_alive_out), or only a Zora (never left dead on the route) or Ganon once the record has his kill",
@@ -398,6 +400,9 @@ class VisitJudge:
         self.fight = clear_wanted(s) or (isinstance(s.get('clear'), int) and not isinstance(s.get('clear'), bool))
         self.clips = bool(record.get('clips_allowed', True)) and s.get('way') != 'plain'
         self.failure: Optional[dict] = None
+        # A refused treasure (version 3): the room's item-taken flag on the first frame in the room (None: not yet).
+        self.refuses = treasure_rule(s)[0] == 'refuse'
+        self.taken_in: Optional[bool] = None
         self.clock: Optional[int] = None            # frame the clock was taken
         self.drops: dict = {}
         self.missed_heals: list = []
@@ -410,6 +415,8 @@ class VisitJudge:
         b = ram.tobytes()
         self.rupees = b[RUPEES]                     # on entry
         if self.in_room(b):
+            if self.refuses:
+                self.taken_in = bool(_native.decode_ram(ram).room['item_taken'])
             self.last = (start, ram)
             self.history.append((start, ram))
 
@@ -471,6 +478,8 @@ class VisitJudge:
                 return
         if not in_room:
             return
+        if self.last is None and self.refuses:
+            self.taken_in = bool(_native.decode_ram(ram).room['item_taken'])
         self.last = (at, ram)
         self.history.append((at, ram))
         # 4, 5. drops
@@ -590,6 +599,9 @@ class VisitJudge:
         if treasure_wanted(s, rec['bombs_in']) and room['has_item'] and room['item_id'] == ITEM_KEY \
                 and not room['item_taken'] and not self.done:
             self.fail('treasure', 'key-left', "the room's key not taken", frame)
+        if self.refuses and self.taken_in is False and room['item_taken'] and not self.done:
+            self.fail('treasure', 'refused-taken', "the room's treasure taken (the step refuses it: treasure: refuse)",
+                      frame)
         if clear_wanted(s) and not room['all_dead'] and rec.get('goal_alive_out', 1) and not self.done:
             alive = [e['name'] for e in g.enemies if not e['dying'] and e['name'] not in CLEAR_EXEMPT
                      and not (e['name'] in KILLED_BOSSES and rec.get('kills', 0) > 0)]

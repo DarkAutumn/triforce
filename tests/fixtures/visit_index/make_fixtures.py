@@ -38,6 +38,8 @@ CASES = {
     'bubble': (0, 38, "4x32: two Bubble touches: no hit"),
     'zora-left': (0, 57, "0x47 (clear: true): the river's Zora alive at the exit"),
     'key-on-exit': (0, 17, "3x59 from S: a key spent on the locked E door, the step's exit"),
+    'refused-taken': (6, 124, "5x65 heading W (treasure: refuse): the room's four bombs taken (criteria version 3)"),
+    'refused-left': (142, 124, "5x65 heading W (treasure: refuse): the room's bombs left"),
 }
 
 # name: (set, seed, route step, what the visit holds)

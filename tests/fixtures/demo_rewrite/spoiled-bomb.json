@@ -1,0 +1,842 @@
+{
+ "row": {
+  "seed": 0,
+  "step": 37,
+  "room": "4x31",
+  "level": 4,
+  "room_id": 49,
+  "in_cave": false,
+  "visit": 1,
+  "index": 37,
+  "entry": "W",
+  "exit": "E",
+  "from": "4x30",
+  "to": "4x32",
+  "replay": "replays/route-po/00000000-win.tfreplay",
+  "frame_in": 14931,
+  "frame_out": 15607,
+  "replay_from": {
+   "frame": 0,
+   "kind": "start"
+  },
+  "state": {
+   "frame": 14917,
+   "path": "spoiled-bomb.state",
+   "harvest": false
+  },
+  "hearts": 3.5,
+  "max_hearts": 4,
+  "bombs": 8,
+  "keys": 2,
+  "rupees": 0,
+  "frames": 676,
+  "decisions": 69,
+  "waits": 1,
+  "reversals": 0,
+  "clock": false,
+  "clock_frame": null,
+  "health_out": 4.0,
+  "bombs_out": 5,
+  "specialist": "vire",
+  "policy": "vire@d3first",
+  "set": "route-po",
+  "sample_tier": "top10"
+ },
+ "replay": {
+  "frames": [
+   14931,
+   14932,
+   14956,
+   14964,
+   14968,
+   14976,
+   14992,
+   15000,
+   15004,
+   15008,
+   15012,
+   15016,
+   15031,
+   15039,
+   15043,
+   15047,
+   15051,
+   15055,
+   15059,
+   15067,
+   15075,
+   15083,
+   15091,
+   15099,
+   15107,
+   15125,
+   15129,
+   15133,
+   15137,
+   15141,
+   15149,
+   15153,
+   15160,
+   15176,
+   15180,
+   15184,
+   15192,
+   15200,
+   15217,
+   15225,
+   15229,
+   15233,
+   15250,
+   15256,
+   15260,
+   15264,
+   15272,
+   15276,
+   15280,
+   15284,
+   15288,
+   15305,
+   15313,
+   15317,
+   15325,
+   15326,
+   15329,
+   15346,
+   15353,
+   15361,
+   15369,
+   15373,
+   15377,
+   15381,
+   15385,
+   15389,
+   15393,
+   15397,
+   15401
+  ],
+  "actions": [
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    3
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    4,
+    3,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    4,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    4,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    3,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    1,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    2,
+    1,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    3
+   ]
+  ],
+  "table": {
+   "kinds": [
+    "MOVE",
+    "WAIT",
+    "SWORD",
+    "BEAMS",
+    "BOMB",
+    "BOOMERANG",
+    "ARROW",
+    "CLIP",
+    "RECORDER",
+    "FOOD",
+    "CANDLE"
+   ],
+   "directions": [
+    "N",
+    "S",
+    "W",
+    "E",
+    "NW",
+    "NE",
+    "SW",
+    "SE"
+   ],
+   "durations": [
+    4,
+    8,
+    16,
+    32
+   ],
+   "wait_durations": [
+    0,
+    4,
+    8,
+    16
+   ],
+   "directional": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true
+   ],
+   "timed": [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "forms": [
+    [],
+    [],
+    [
+     "",
+     "SPLIT"
+    ],
+    [
+     "",
+     "SPLIT"
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+   ],
+   "kind_buttons": [
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    2,
+    0,
+    2,
+    2,
+    2
+   ],
+   "direction_buttons": [
+    16,
+    32,
+    64,
+    128,
+    80,
+    144,
+    96,
+    160
+   ],
+   "distribution": 143,
+   "joint": 352,
+   "layout": "kind[11] | direction[kind][8] | duration[kind][4]; natural-log probabilities, -inf = masked",
+   "encoding": "the finite entries only (a bitmap; the others are masked, -inf), a byte each: the log-probability is minus the byte over 16, in nats"
+  },
+  "visits": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "index": 37,
+    "level": 4,
+    "room": "0x31",
+    "in_cave": false,
+    "specialist": "vire",
+    "steps": 69,
+    "frames": 676,
+    "health_in": 3.5,
+    "health_out": 4.0,
+    "max_health": 4,
+    "keys_in": 2,
+    "keys_out": 2,
+    "bombs_in": 8,
+    "bombs_out": 5,
+    "outcome": "exit-correct",
+    "hearts_dropped": 0,
+    "hearts_taken": 0,
+    "hearts_healed": 0.0,
+    "hearts_wasted": 0.0,
+    "hearts_left": 0,
+    "hearts_expired": 0,
+    "linger": {
+     "max_steps": 5,
+     "max_frames": 24,
+     "tail_steps": 0,
+     "tail_frames": 0,
+     "steps": 69,
+     "frames": 676,
+     "boss_kill_steps": null,
+     "boss_kill_frames": null,
+     "heart_container_steps": null,
+     "heart_container_frames": null
+    },
+    "blocks": 0,
+    "no_damage_max": 18,
+    "bombs_used": 3,
+    "boss_stuns": 0,
+    "boss_eats": 0,
+    "decisions": {
+     "n": 69,
+     "low1": 0,
+     "low5": 0,
+     "low1_hit": 0,
+     "low5_hit": 0,
+     "low1_death": 0,
+     "low5_death": 0,
+     "hit": 0,
+     "death": 0,
+     "surprisal": 40.88102209568024,
+     "act_entropy": 32.74090057626745,
+     "actions": "0d0f0100010e0d0c0404048c0504040404040d0d0d0d0e018c000000080900018c000c010d4c0d040c4c0d0c0c0504040404640504052405440d0d0d0c000000000c0c0c0f",
+     "health": [
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       43,
+       0
+      ],
+      [
+       26,
+       0
+      ]
+     ]
+    },
+    "hits": 0,
+    "hits_dealt": 9,
+    "step": 37,
+    "clips_allowed": true,
+    "clips_flips": [],
+    "maze_loops": 0,
+    "maze_wrong_loops": 0,
+    "kills": 7,
+    "streak_in": 13,
+    "streak_max": 20,
+    "fairies_dropped": 1,
+    "fairies_taken": 1,
+    "drops": [
+     {
+      "kind": "fairy",
+      "step": 34,
+      "deficit": 0.5,
+      "to_drop": 12,
+      "to_objective": 4,
+      "fate": "taken",
+      "after": 9,
+      "hits": 0
+     }
+    ],
+    "bubble_touches": 0,
+    "sword_blocked_frames": 0,
+    "aimless_frames": 0,
+    "calm_frames": 65,
+    "calm_needed_frames": 78,
+    "calm_stretches": 1,
+    "calm_decisions": 10,
+    "calm_away": 0,
+    "calm_reversals": 0,
+    "route_bombs_in": 0,
+    "policy": "vire@d3first",
+    "cheated_bombs": 0,
+    "cheated_keys": 0,
+    "cheated_rupees": 0,
+    "bomb_placed": 3,
+    "bomb_hits": 4,
+    "bomb_misses": 0,
+    "bomb_damage": 16,
+    "bomb_tenth_kills": 0,
+    "bomb_tenth_tries": 0,
+    "bomb_armed": 0,
+    "bomb_picked_up": 0,
+    "bomb_dropped": 0,
+    "bomb_drop_taken": 0,
+    "bomb_drop_left": 0,
+    "bomb_drop_expired": 0,
+    "beam_shots": 1.0,
+    "beam_shots_lined": 0.0,
+    "beam_lined": 4.0,
+    "beam_lined_unfired": 4.0,
+    "beam_kills_far": 0.0,
+    "beam_kills_near": 4.0,
+    "beam_kills_other": 3.0,
+    "beam_kill_distance": 89.0,
+    "beam_hearts_lost": 0.0,
+    "beam_beams_lost": 0.0,
+    "beam_shots_hit": 0.0,
+    "beam_held_frames": 145.0,
+    "beam_lost_frame": null,
+    "clump_hits": 0,
+    "clump_spot_hits": 0,
+    "clump_kills": 0,
+    "clump_spot_kills": 0,
+    "clump_fight_frames": 0,
+    "clump_spot_frames": 0,
+    "wall_bomb_laid": 0,
+    "wall_bomb_laid_frame": 0,
+    "wall_bomb_laid_alive": 0,
+    "wall_bomb_hits": 0,
+    "wall_bomb_kills": 0,
+    "wall_bomb_opened": 0,
+    "wall_bomb_open_frame": 0,
+    "clip_done": 0,
+    "clip_aborted": 0,
+    "clip_done_n": 0,
+    "clip_done_s": 0,
+    "clip_done_w": 0,
+    "clip_done_e": 0,
+    "clip_finished_by_move": 0,
+    "hand_out_n": 0,
+    "hand_out_s": 0,
+    "hand_out_w": 0,
+    "hand_out_e": 0,
+    "hand_from_n": 0,
+    "hand_from_s": 0,
+    "hand_from_w": 0,
+    "hand_from_e": 0,
+    "hand_killed_n": 0,
+    "hand_killed_s": 0,
+    "hand_killed_w": 0,
+    "hand_killed_e": 0,
+    "hand_fires_n": 0,
+    "hand_fires_s": 0,
+    "hand_fires_w": 0,
+    "hand_fires_e": 0,
+    "hand_fires_hand_out": 0,
+    "hand_fires_hand_near": 0,
+    "hand_toward_n": 0,
+    "hand_toward_s": 0,
+    "hand_toward_w": 0,
+    "hand_toward_e": 0,
+    "goal_wrap_expected": 0,
+    "goal_no_hit_expected": 0,
+    "goal_carriers_expected": 1,
+    "goal_wraps": 0,
+    "goal_fought": 1,
+    "goal_cycle_in": 2,
+    "goal_cycle_kills": 3,
+    "goal_carrier_in": 0,
+    "goal_carrier_seen": 0,
+    "goal_carrier_kills": 0,
+    "goal_carrier_bombs": 0,
+    "goal_carrier_bombs_taken": 0,
+    "goal_alive_in": 5,
+    "goal_alive_max": 5,
+    "goal_alive_out": 0,
+    "goal_way_known": 0,
+    "goal_way_in": 0,
+    "goal_walked": 60,
+    "goal_detour": 0,
+    "goal_away_frames": 0,
+    "goal_away_free_frames": 0,
+    "goal_reason_kills": 0
+   }
+  ]
+ },
+ "spoiled": {
+  "k": 37,
+  "taken": "SWORD E",
+  "laid": 32,
+  "check": {
+   "fails": true,
+   "why": "spoiled",
+   "frames": 53
+  }
+ }
+}

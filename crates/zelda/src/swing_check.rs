@@ -1,7 +1,7 @@
-//! Whether a swing was the right one (2.0.5.1's corrected corpus, `docs/split-corpus.md`; the owner, Dec 15): a split
-//! where a split of the same kind would hit two monsters, a plain swing where a split would hit only one. Decided by
-//! playing the swings from the decision's state ([`crate::Session::try_swing`]) and counting what each hits, never by
-//! positions.
+//! Whether a swing was the right one (2.0.5.1's demonstration rewrite, `docs/demo-rewrite.md`; the owner, Dec 15): a
+//! split where a split of the same kind would hit two monsters, a plain swing where a split would hit only one.
+//! Decided by playing the swings from the decision's state ([`crate::Session::try_swing`]) and counting what each
+//! hits, never by positions.
 //!
 //! **What a swing hits** ([`SwingTry::of`]): the counted monsters ([`counts`]: no boss, no split child) its blade
 //! hurt, killed or split in its step, and its own shot's (the beam made on frame 12): seen in the step's frames and
@@ -110,8 +110,9 @@ impl SwingTry {
 }
 
 /// The rule's version: a scan's verdicts are another version's after any change to what is counted or chosen
-/// (`triforce.split_corpus` records it and refuses to resume or finish across versions).
-pub const VERSION: u32 = 2;
+/// (`triforce.demo_rewrite` records it and refuses to resume or finish across versions). 3: the candidates less the
+/// decision's excluded swings (2.0.5.1: those that would spoil a live bomb, `docs/demo-rewrite.md` §1.1).
+pub const VERSION: u32 = 3;
 
 /// Why a swing was judged as it was ([`Judgement::why`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,9 +203,13 @@ fn best<'a>(taken: &Action, tries: impl Iterator<Item = &'a SwingTry>) -> Option
 ///
 /// A swing that costs Link health is never the right one in place of a taken swing that cost none: a plain swing is
 /// right where the only two-sided splits that beat it are hit ([`Why::SplitWouldBeHit`]).
+///
+/// `exclude`: swings never the right one (2.0.5.1: those that would spoil a live bomb, `docs/demo-rewrite.md` §2.1),
+/// left out of the candidates without a play.
 pub fn judge(
     taken: Action,
     mask: &ActionMask,
+    exclude: &[Action],
     countable: usize,
     mut play: impl FnMut(Action) -> Option<SwingTry>,
 ) -> Option<Judgement> {
@@ -231,7 +236,7 @@ pub fn judge(
         }
         for d in mask.directions(kind).into_iter().filter(|d| d.is_cardinal()) {
             let a = Action::split(kind, d).expect("a cardinal split");
-            if a == taken || !mask.is_allowed(&a) {
+            if a == taken || !mask.is_allowed(&a) || exclude.contains(&a) {
                 continue;
             }
             match play(a) {
@@ -255,7 +260,7 @@ pub fn judge(
     let first = tries.len();
     for d in mask.directions(taken.kind).into_iter().filter(|d| d.is_cardinal()) {
         let a = Action::new(taken.kind, d, 0).expect("a cardinal swing");
-        if !mask.is_allowed(&a) {
+        if !mask.is_allowed(&a) || exclude.contains(&a) {
             continue;
         }
         match play(a) {
@@ -308,7 +313,7 @@ mod tests {
     #[test]
     fn a_plain_swing_where_a_split_hits_two_is_wrong() {
         let rows = vec![tried("SWORD E", &[3], None), tried("SWORD E SPLIT", &[4, 3], Some([true, true]))];
-        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(rows)).unwrap();
         assert_eq!(j.why, Why::PlainWhereSplitHitsTwo);
         assert_eq!(j.right, Some(Action::parse("SWORD E SPLIT").unwrap()));
     }
@@ -316,12 +321,29 @@ mod tests {
     #[test]
     fn a_plain_swing_no_split_beats_is_right() {
         let rows = vec![tried("SWORD E", &[3], None), tried("SWORD W SPLIT", &[3], Some([true, false]))];
-        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::PlainBest, None));
         // Two monsters on one side, hit by the plain swing: a split hitting the same two is no better.
         let rows = vec![tried("SWORD E", &[3, 4], None), tried("SWORD E SPLIT", &[3, 4], Some([true, true]))];
-        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::PlainBest, None));
+    }
+
+    /// Version 3: an excluded swing (it would spoil a live bomb) is never the right one, and is not played: the plain
+    /// swing whose only better split is excluded is right.
+    #[test]
+    fn an_excluded_split_is_never_the_right_swing() {
+        let rows = vec![tried("SWORD E", &[3], None), tried("SWORD E SPLIT", &[4, 3], Some([true, true]))];
+        let split = Action::parse("SWORD E SPLIT").unwrap();
+        let mut played = Vec::new();
+        let mut play = table(rows);
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[split], 2, |a| {
+            played.push(a);
+            play(a)
+        })
+        .unwrap();
+        assert_eq!((j.why, j.right), (Why::PlainBest, None));
+        assert!(!played.contains(&split), "an excluded swing is not played: {played:?}");
     }
 
     #[test]
@@ -329,13 +351,13 @@ mod tests {
         let mut hurt = tried("SWORD E SPLIT", &[4, 3], Some([true, true]));
         hurt.health_lost = 0.5;
         let rows = vec![tried("SWORD E", &[3], None), hurt.clone()];
-        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::SplitWouldBeHit, None));
         assert!(!j.why.wrong());
         // The taken swing hit too: the split's damage no longer tells them apart.
         let mut taken = tried("SWORD E", &[3], None);
         taken.health_lost = 0.5;
-        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), 2, table(vec![taken, hurt]))
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(vec![taken, hurt]))
             .unwrap();
         assert_eq!(j.why, Why::PlainWhereSplitHitsTwo);
     }
@@ -345,7 +367,7 @@ mod tests {
         // Two monsters on its first side, the plain swing that way reaches one (Link turns, the blade's frames
         // differ): the split hit more than any plain swing.
         let rows = vec![tried("SWORD N SPLIT", &[2, 5], Some([true, false])), tried("SWORD S", &[2], None)];
-        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 3, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), &[], 3, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::SplitBest, None));
     }
 
@@ -363,14 +385,14 @@ mod tests {
             hit("SWORD W", &[]),
             hit("SWORD E", &[]),
         ];
-        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 3, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), &[], 3, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::SplitBest, None));
     }
 
     #[test]
     fn one_monster_in_the_room_needs_no_try() {
         let mut played = 0;
-        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), 1, |a| {
+        let j = judge(Action::parse("SWORD E").unwrap(), &mask(&[ActionKind::Sword]), &[], 1, |a| {
             played += 1;
             table(vec![])(a)
         })
@@ -381,24 +403,24 @@ mod tests {
     #[test]
     fn a_split_hitting_one_side_goes_to_the_best_plain_swing() {
         let rows = vec![tried("SWORD N SPLIT", &[2], Some([true, false])), tried("SWORD S", &[2], None)];
-        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 3, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), &[], 3, table(rows)).unwrap();
         assert_eq!(j.why, Why::SplitOneSided);
         assert_eq!(j.right, Some(Action::parse("SWORD S").unwrap()));
         // Nothing hit anywhere: the plain swing the split ended toward (its beam's way).
-        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 3, table(vec![])).unwrap();
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), &[], 3, table(vec![])).unwrap();
         assert_eq!(j.right, Some(Action::parse("SWORD N").unwrap()));
     }
 
     #[test]
     fn a_two_sided_split_is_right_and_another_two_sided_split_replaces_a_one_sided_one() {
         let rows = vec![tried("SWORD N SPLIT", &[2, 5], Some([true, true]))];
-        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(rows)).unwrap();
         assert_eq!((j.why, j.right, j.tries.len()), (Why::SplitTwoSided, None, 0));
         let rows = vec![
             tried("SWORD N SPLIT", &[2], Some([false, true])),
             tried("SWORD W SPLIT", &[2, 5], Some([true, true])),
         ];
-        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD N SPLIT").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::SplitWhereAnotherHitsTwo, Some(Action::parse("SWORD W SPLIT").unwrap())));
     }
 
@@ -406,11 +428,11 @@ mod tests {
     fn a_sword_swing_is_held_against_the_beams_split_with_the_beam_ready() {
         let rows = vec![tried("SWORD W", &[1], None), tried("BEAMS E SPLIT", &[1, 6], Some([true, true]))];
         let m = mask(&[ActionKind::Sword, ActionKind::Beams]);
-        let j = judge(Action::parse("SWORD W").unwrap(), &m, 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD W").unwrap(), &m, &[], 2, table(rows)).unwrap();
         assert_eq!(j.right, Some(Action::parse("BEAMS E SPLIT").unwrap()));
         // A BEAMS swing is held against BEAMS splits only.
         let rows = vec![tried("BEAMS W", &[1], None), tried("SWORD E SPLIT", &[1, 6], Some([true, true]))];
-        let j = judge(Action::parse("BEAMS W").unwrap(), &m, 2, table(rows)).unwrap();
+        let j = judge(Action::parse("BEAMS W").unwrap(), &m, &[], 2, table(rows)).unwrap();
         assert_eq!((j.why, j.right), (Why::PlainBest, None));
     }
 
@@ -423,12 +445,12 @@ mod tests {
             tried("BEAMS E SPLIT", &[1, 2], Some([true, true])),
         ];
         let m = mask(&[ActionKind::Sword, ActionKind::Beams]);
-        let j = judge(Action::parse("SWORD E").unwrap(), &m, 2, table(rows)).unwrap();
+        let j = judge(Action::parse("SWORD E").unwrap(), &m, &[], 2, table(rows)).unwrap();
         assert_eq!(j.right, Some(Action::parse("SWORD E SPLIT").unwrap()));
     }
 
     #[test]
     fn only_swings_are_judged() {
-        assert!(judge(Action::parse("MOVE N 16").unwrap(), &mask(&[ActionKind::Sword]), 2, table(vec![])).is_none());
+        assert!(judge(Action::parse("MOVE N 16").unwrap(), &mask(&[ActionKind::Sword]), &[], 2, table(vec![])).is_none());
     }
 }

@@ -92,6 +92,17 @@ def test_the_rivers_zora_does_not_fail_cleared():
     assert 'not-cleared' not in reasons
 
 
+def test_a_refused_treasure_taken_fails_version_3():
+    """5x65 heading W refuses its treasure (routes.yaml `treasure: refuse`, the owner, Dec 17): a visit that takes the
+    room's four bombs (its item-taken flag clear as Link comes in, set as he leaves) fails; one that leaves them
+    passes."""
+    judge, reasons = played('refused-taken')
+    assert 'refused-taken' in reasons and judge.refuses and judge.taken_in is False
+    assert V.CRITERIA_VERSION == 3 and 'refuse' in V.CRITERIA['treasure']
+    _, reasons = played('refused-left')
+    assert 'refused-taken' not in reasons
+
+
 def test_record_failures():
     step = {'way': 'plain', 'stretch': 'd4-island', 'exit': 'N', 'treasure': None}
     visit = {'outcome': 'death', 'cheated_bombs': 1, 'cheated_keys': 0, 'cheated_rupees': 0, 'clip_done': 1,

@@ -169,6 +169,23 @@ pub fn wall_steps(map: &GameMap, route: &str) -> Vec<WallStep> {
     rows
 }
 
+/// The walls `route` leaves a room through, as (room, side; None for an overworld rock wall over its cave), every
+/// step of either way (2.0.5.1's demonstration rewrite, `crate::bomb_check`: a bomb in reach of one is a hit, a
+/// wall-fight room's under its fight too). Empty for a route the map lacks.
+pub fn route_walls(map: &GameMap, route: &str) -> Vec<(MapLocation, Option<Direction>)> {
+    let Some(steps) = map.routes.get(route) else { return Vec::new() };
+    let map = map.for_route(route);
+    let mut out = Vec::new();
+    for step in steps {
+        if let Some((_, side)) = wall_of(map, step) {
+            if !out.contains(&(step.location(), side)) {
+                out.push((step.location(), side));
+            }
+        }
+    }
+    out
+}
+
 /// The bombs `route` still needs from each of its steps on, per way of the run-time clips switch (`[clips, plain]`,
 /// one entry a step): the walls its steps from that one on open ([`wall_steps`] that are not [`WallExit::Open`]: a
 /// wall opened once stays open from both sides) and its bomb fights (a game.yaml `bomb_weapon` room, Dodongo's and
