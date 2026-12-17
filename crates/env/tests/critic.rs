@@ -7,7 +7,7 @@ mod common;
 use env::SpecialistConfig;
 use env::critic::{
     BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, PBRS_GAMMA, ROOM_STEP_GRACE,
-    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_CHILD_REWARD, SPLIT_SWING_SHARE,
+    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_BOTH, SPLIT_CHILD_REWARD, SPLIT_ONE_SIDE,
 };
 use env::end_conditions::{
     BOSS_DEAD_AND_HEART, DEATH, EXIT_CORRECT, EXIT_WRONG, EndConditions, MAX_STEPS, NO_PROGRESS,
@@ -1114,7 +1114,7 @@ fn split_swing(change: Change, turned: bool, first: &[u8], second: &[u8]) -> Cha
     c
 }
 
-/// docs/split-swing-design.md 2.5: a split pays `SPLIT_SWING_SHARE` of the plain swing's V per side hit, the first
+/// docs/split-swing-design.md 2.5: a split pays `SPLIT_ONE_SIDE` of the plain swing's V per side hit, the first
 /// inside the clamp, the second outside it; no side hit is the plain miss. V is the critic's branch: `reward-hit`'s
 /// 0.25 with no shot flying, `reward-beam-hit`'s 0.5 with one. A Vire's splitting hit makes a side. The combat decay is
 /// taken once for the step.
@@ -1124,7 +1124,7 @@ fn a_split_swing_pays_its_share_of_the_hit_per_side() {
     let mut base = Ram::new();
     base.enemy(3, enemy::STALFOS, 120, 161).enemy(4, enemy::STALFOS, 120, 121);
     let swing = |first: &[u8], second: &[u8]| split_swing(step(&base, &base, "SWORD N SPLIT"), true, first, second);
-    let share = SPLIT_SWING_SHARE * REWARD_SMALL;
+    let share = SPLIT_ONE_SIDE * REWARD_SMALL;
     let one_side: [(&[u8], &[u8]); 2] = [(&[3], &[]), (&[], &[4])];
     for (first, second) in one_side {
         let one = critique(&mut critic(), &swing(first, second));
@@ -1181,7 +1181,7 @@ fn a_split_swings_predicted_second_side_is_taken_back_whole() {
     let id = shot.credit.predictions[0].id;
     let mut c = critic();
     let (paid, prices) = fire(&mut c, &shot);
-    let share = SPLIT_SWING_SHARE * REWARD_MEDIUM;
+    let share = SPLIT_ONE_SIDE * REWARD_MEDIUM;
     assert_eq!(names(&paid), ["reward-split-swing-hit", "reward-split-swing-second", "reward-beam-timed"]);
     assert!(approx(value(&paid, "reward-split-swing-hit"), share));
     assert!(approx(value(&paid, "reward-split-swing-second"), share));
@@ -1193,6 +1193,78 @@ fn a_split_swings_predicted_second_side_is_taken_back_whole() {
     let (paid, prices) = fire(&mut critic(), &back);
     assert_eq!(names(&paid), ["reward-split-swing-hit"]);
     assert!(approx(value(&paid, "reward-split-swing-hit"), share) && approx(prices[0].1.whole, 0.0), "{prices:?}");
+}
+
+/// 2.0.5.1 (the owner, Dec 15: ".6 instead of .85 for a single sided hit [...] 2x a single hit of the appropriate
+/// kind"): `reward.split_one_side` / `reward.split_both` set the price, loaded through `GameplayCritic::for_config`.
+/// At 0.6 / 2.0 a one-sided split pays 0.6 V and a two-sided one 2.0 V (0.6 V inside the clamp, 1.4 V outside), V
+/// the sword's 0.25 or, with the shot flying, the beam's 0.5; a predicted second side that never lands takes back its
+/// 1.4 V. Unnamed, the task pays today's 0.85 V and 1.7 V to the bit.
+#[test]
+fn the_split_swings_price_is_the_tasks() {
+    let task = |reward: &str| {
+        let yaml = format!("name: t\nrooms: ['(1, 0x44)']\nsuccess: [exit-correct]\n{reward}");
+        GameplayCritic::for_config(&SpecialistConfig::from_yaml(&yaml, "t.yaml", None).unwrap()).unwrap()
+    };
+    let priced = || task("reward: {pbrs: false, split_one_side: 0.6, split_both: 2.0}\n");
+    let mut base = Ram::new();
+    base.enemy(3, enemy::STALFOS, 120, 161).enemy(4, enemy::STALFOS, 120, 121);
+    let flying = base.with(Var::BeamAnimation, 16);
+    let sword = |first: &[u8], second: &[u8]| split_swing(step(&base, &base, "SWORD N SPLIT"), true, first, second);
+    let beam = |first: &[u8], second: &[u8]| split_swing(step(&base, &flying, "BEAMS N SPLIT"), true, first, second);
+    for (swing, v) in [(&sword as &dyn Fn(&[u8], &[u8]) -> Change, REWARD_SMALL), (&beam, REWARD_MEDIUM)] {
+        for (first, second) in [(&[3u8][..], &[][..]), (&[], &[4])] {
+            let one = critique(&mut priced(), &swing(first, second));
+            assert_eq!(names(&one), ["reward-split-swing-hit"], "{first:?} {second:?}");
+            assert!(approx(one.value(), 0.6 * v), "{} against {}", one.value(), 0.6 * v);
+        }
+        let both = critique(&mut priced(), &swing(&[3], &[4]));
+        assert_eq!(names(&both), ["reward-split-swing-hit", "reward-split-swing-second"]);
+        assert!(approx(value(&both, "reward-split-swing-hit"), 0.6 * v));
+        assert!(approx(value(&both, "reward-split-swing-second"), 1.4 * v));
+        assert!(approx(both.value(), 2.0 * v), "{} against {}", both.value(), 2.0 * v);
+
+        // Unnamed: today's figures exactly (0.85 V per side, as `SPLIT_SWING_SHARE` × V × decay paid them).
+        let today = 0.85 * v * 1.0;
+        let one = critique(&mut task(""), &swing(&[3], &[]));
+        assert_eq!(value(&one, "reward-split-swing-hit"), today);
+        let both = critique(&mut task(""), &swing(&[3], &[4]));
+        assert_eq!(value(&both, "reward-split-swing-hit"), today);
+        assert_eq!(value(&both, "reward-split-swing-second"), today);
+        assert!(SPLIT_ONE_SIDE == 0.85 && SPLIT_BOTH == 1.7 && SPLIT_BOTH - SPLIT_ONE_SIDE == SPLIT_ONE_SIDE);
+    }
+
+    // The take-back: a BEAMS split whose blade hits the first side and whose shot is predicted to hit the second is
+    // paid 2.0 V; the second side's 1.4 V is the prediction's price, taken back whole when it never lands.
+    let mut room = Ram::new();
+    room.enemy(3, enemy::STALFOS, 120, 96).enemy(4, enemy::STALFOS, 120, 161);
+    room.0[tables::OBJ_HEALTH.0 + 3] = 0x20;
+    let fired = room.with(Var::BeamAnimation, 16);
+    let shot = predicted(split_swing(step(&room, &fired, "BEAMS N SPLIT"), true, &[4], &[]), &[(3, 1)]);
+    let id = shot.credit.predictions[0].id;
+    let mut c = priced();
+    let (paid, prices) = fire(&mut c, &shot);
+    assert!(approx(value(&paid, "reward-split-swing-hit"), 0.6 * REWARD_MEDIUM));
+    assert!(approx(value(&paid, "reward-split-swing-second"), 1.4 * REWARD_MEDIUM));
+    assert!(approx(prices[0].1.whole, 1.4 * REWARD_MEDIUM), "{prices:?}");
+    let r = critique(&mut c, &settle(&fired, vec![settled(id, AnimationKind::Beams, &[(3, 1)], &[3])]));
+    assert!(approx(value(&r, "penalty-unlanded-credit"), -1.4 * REWARD_MEDIUM));
+
+    // Past the room's threshold both terms are halved, the combat decay taken once for the step.
+    let mut c = priced();
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        critique(&mut c, &hits(step(&base, &base, "SWORD N"), &[(3, 1)]));
+    }
+    let decayed = critique(&mut c, &sword(&[3], &[4]));
+    assert!(approx(value(&decayed, "reward-split-swing-hit"), 0.6 * REWARD_SMALL * 0.5));
+    assert!(approx(value(&decayed, "reward-split-swing-second"), 1.4 * REWARD_SMALL * 0.5));
+
+    // A share of 0 pays no term: `split_both` equal to `split_one_side` adds no second side, a one-side share of 0
+    // no first.
+    let mut flat = task("reward: {pbrs: false, split_one_side: 0.6, split_both: 0.6}\n");
+    assert_eq!(names(&critique(&mut flat, &sword(&[3], &[4]))), ["reward-split-swing-hit"]);
+    let mut second_only = task("reward: {pbrs: false, split_one_side: 0, split_both: 1}\n");
+    assert_eq!(names(&critique(&mut second_only, &sword(&[3], &[4]))), ["reward-split-swing-second"]);
 }
 
 /// 2.0.3.0, the wall's bomb (the owner: "make sure it's not a negative reward there [...] Bomb -> push enemies away ->

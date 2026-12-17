@@ -227,10 +227,11 @@ the recorder or a blue candle's fire was used, and the family's switch, are visi
 **The split swing** (action schema 5, docs/split-swing-design.md): `items: {split_swing: true}` (`ItemsConfig`,
 default false and not written then) has `SpecialistEnv` and chains turn on `Session::set_split_swings` for the acting
 family, so the mask offers `SWORD d SPLIT` and `BEAMS d SPLIT` where `zelda::split::allow_splits` finds the turn
-safe; off, every mask is bit for bit today's. The critic pays a split `critic::SPLIT_SWING_SHARE` (0.85) of the
-plain swing's V per side hit (V: `reward-beam-hit`'s 0.5 when that branch pays, else `reward-hit`'s 0.25; decayed
-once for the step): `reward-split-swing-hit` inside the clamp, `reward-split-swing-second` for the second side
-outside it; no side hit is the plain miss. A predicted beam hit counts for the side the beam left toward
+safe; off, every mask is bit for bit today's. The critic pays a split `reward.split_one_side` (default
+`critic::SPLIT_ONE_SIDE`, 0.85) of the plain swing's V for one side hit and `reward.split_both` (default 1.7) for both
+(V: `reward-beam-hit`'s 0.5 when that branch pays, else `reward-hit`'s 0.25; decayed once for the step):
+`reward-split-swing-hit` inside the clamp, `reward-split-swing-second` (the rest of the two-sided total) outside it;
+no side hit is the plain miss. A predicted beam hit counts for the side the beam left toward
 (`Change::split_sides_hit`), so its take-back removes that side. `reward-beam-timed`, `BeamStats::shots_lined` and
 `penalty-exposed-attack` read the beam's way (`beams::shot_direction`: the action's direction, the opposite when
 the turn never landed by frame 12). `history` sets `duration_1` beside `kind_SWORD`/`kind_BEAMS` for a split.

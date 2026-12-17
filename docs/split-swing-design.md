@@ -30,9 +30,9 @@ made so the wand's swing, its split, and the two weapons on one press slot in la
   the beam leaves and Link faces after; it starts facing the opposite way. No head, mask or joint shape changes (143
   and 352 now; 156 and 384 with WAND, as `docs/hundred-wiring.md` has them). The executor turns on the frame after
   the swing's first hit on the side it starts on (no earlier than frame 5), and with nothing hit there, on the last
-  frame a turn still hits the other side (11 for the sword, 12 for the wand). A split pays 0.85 of a plain swing's
-  hit value for each side it hits (1.7 for both, 0.85 for one) and a plain miss's penalty for none; 0.85 is the
-  lead's starting price, tuned on the run's teacher reads.
+  frame a turn still hits the other side (11 for the sword, 12 for the wand). A split pays, by default, 0.85 of a
+  plain swing's hit value for each side it hits (1.7 for both, 0.85 for one) and a plain miss's penalty for none; 0.85
+  is the lead's starting price, tuned on the run's teacher reads (2.0.5.1's, 0.6 and 2.0, are task settings: 2.5).
 
 The emulator evidence is `crates/zelda/tests/split_swing.rs` (the lab: a named state run into play; the wand, the
 book and full hearts given by RAM writes; monsters pinned beside Link every frame (place and knockback written back,
@@ -251,8 +251,8 @@ once making it still a correct choice, just less correct than attacking once the
 - **The trade-off:** a second side reached only at the last moment gets one blade frame (11), where the earlier
   draft's cap at frame 8 gave it four (8-11). The cap kept a balance for a monster walking into reach on the second
   side; the owner's rule gives the first side every frame it can have (4-10) before giving up on it, so a split that
-  barely misses one side still lands the other: a hit, paid 0.85 V, less than the plain swing the other way would
-  have paid. That is the right ordering, and the rule here.
+  barely misses one side still lands the other: a hit, paid 0.85 V by default, less than the plain swing the other
+  way would have paid. That is the right ordering, and the rule here.
 - The wand's rod may hit on frames 0-3; the turn still waits for frame 5, so the second side gets the full blade
   frames when both weapons swing.
 - Every turn frame 5-11 leaves the beam or the shot toward d (it is made on frame 12).
@@ -327,13 +327,23 @@ is active after it, else `reward-hit` = `REWARD_SMALL` × decay (0.25). Call the
 (the critic's branch, not the kind: a SWORD whose beam flies pays the beam's V, a BEAMS whose beam was dropped pays
 the sword's). A split pays
 
-    reward-split-swing-hit = SPLIT_SWING_SHARE × V × (sides hit),    SPLIT_SWING_SHARE = 0.85
+    one side:   reward-split-swing-hit = split_one_side × V
+    both sides: reward-split-swing-hit = split_one_side × V,  reward-split-swing-second = (split_both − split_one_side) × V
+
+`reward.split_one_side` and `reward.split_both` are task settings (2.0.5.1; `env::critic::SPLIT_ONE_SIDE` 0.85 and
+`SPLIT_BOTH` 1.7 by default, unwritten in a task's JSON at those values, so 2.0.5.0's tasks are unchanged;
+`split_both` is refused below `split_one_side`). 2.0.5.0 trains at the defaults:
 
 | Split | Pays | Against a plain hit (V) |
 |---|---|---|
 | hits both sides | 1.7 V | more (0.425 against 0.25 without a beam; 0.85 against 0.5 with one) |
 | hits one side | 0.85 V | a little less |
 | hits nothing | `penalty-attack-miss`, as a plain miss | no more than a miss |
+
+The 2.0.5.1 price (the owner, Dec 15: "Lower the benefit down to .6 instead of .85 for a single sided hit [...] make
+it 2x a single hit of the appropriate kind"), ready and commented in `specialists/d3first/_generation.yaml`: one side
+0.6 V (0.15 without a beam, 0.3 with one), both sides 2.0 V (0.6 V inside the clamp and 1.4 V outside it: 0.5 and
+1.0). A one-sided split now pays clearly less than a plain hit, a two-sided one twice it.
 
 - **The price is the lead's choice, a starting point:** the owner gave 0.8-0.9 as an example ("You are free to price
   this however makes the best play"). It is tuned on the run's teacher reads: how often the teacher splits where a
@@ -342,14 +352,16 @@ the sword's). A split pays
   can says the both-sides price is too low.
 - **The clamp:** a step's rewards are clamped to ±1.0, and a plain BEAMS step with a far kill already reaches it
   (0.5 + `reward-beam-kill` 0.5 + timed 0.1 + distance 0.05), where a both-sides split would clamp to the same 1.0.
-  So the second side's share is its own term, `reward-split-swing-second` (0.85 V), added after the clamp
+  So the second side's share is its own term, `reward-split-swing-second` ((split_both − split_one_side) × V: 0.85 V
+  at the defaults, 1.4 V at 2.0.5.1's), added after the clamp
   (`rewards::is_unclamped`, as Manhandla's hands are: "four hands must pay more than one"); the first side's share
   replaces `reward-hit` / `reward-beam-hit` inside the clamp.
 - **The take-back:** a second side paid on a predicted beam hit that never lands is taken back whole:
   `rewards::price_predictions` prices a prediction as the step's value minus its value rescored without it, and the
   step's value (`StepRewards::value`) includes the unclamped terms, `reward-split-swing-second` among them, while the
   rescored step, its hit's side gone with it (2.4), pays the second side nothing. A critic test pins it: a BEAMS split
-  with a first-side melee hit and a predicted beam hit that never lands is taken back 0.85 V.
+  with a first-side melee hit and a predicted beam hit that never lands is taken back 0.85 V (1.4 V at 2.0.5.1's
+  price, `the_split_swings_price_is_the_tasks`).
 - The decay is taken once for the step (one combat event, `combat_decay` counts a call), not once per side.
 - A side counts when it has a paid hit. A Vire's or a Zol's splitting hit counts (a plain step pays V for it, "the
   hit that splits it pays `reward-hit` whatever weapon"); a split child's hit doesn't: it keeps its own
@@ -476,8 +488,9 @@ frame, and on a lag frame both held again (the game reads them only on a frame L
 
 ## 4. Open questions for the owner
 
-1. **SPLIT_SWING_SHARE = 0.85**, the lead's starting price: both sides 1.7 V, one side 0.85 V, then tuned on the
-   teacher reads (2.5).
+1. **The price, 0.85 V a side**, the lead's starting price: both sides 1.7 V, one side 0.85 V, then tuned on the
+   teacher reads (2.5). Answered Dec 15 for 2.0.5.1: one side 0.6 V, both 2.0 V (`reward.split_one_side`,
+   `reward.split_both`).
 2. **The turn rule:** hit, then turn (from frame 5), else on the last frame that still hits the other side (11; 12 for
    the wand), as you asked. Anything else?
 3. **The mask:** SPLIT offered wherever the plain swing is (the reward teaches when), or only with monsters on both
@@ -518,7 +531,8 @@ emulator tests below, a counterfactual audit on complete 2.0.4.0 games, and a pl
 - **The credit** (`Change::split`, `Change::split_sides_hit`): sides by time (2.4); a predicted shot's side goes with
   its prediction, so the take-back (`rewards::price_predictions`) prices `reward-split-swing-second`.
 - **The switch** (`env::config::ItemsConfig::split_swing`, `Session::set_split_swings`), the critic's price
-  (`reward-split-swing-hit`, `reward-split-swing-second` unclamped, `SPLIT_SWING_SHARE` 0.85), the history's
+  (`reward-split-swing-hit`, `reward-split-swing-second` unclamped, `reward.split_one_side` 0.85 and
+  `reward.split_both` 1.7 by default), the history's
   third-head column (SPLIT sets index 1; PLAIN nothing).
 - **Replays**: version 8, META `actions.forms`, `SWORD E SPLIT` in names and mask listings.
 

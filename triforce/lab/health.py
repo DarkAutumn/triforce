@@ -55,6 +55,13 @@ end will judge them (``lab.watch`` judges each one as the run saves it).
 - a family (``family/<key>/episodes`` plus its curriculum starts) whose mean episodes an iteration over the last
   ``STARVED_WINDOW`` (100) iterations is under ``STARVED_SHARE`` (0.15) of the median of the run's families.
 
+**A run that never learns** (2.0.5.1; ``gen5-ow-boulder/c1``: every one of its 300 updates rolled back, approx_kl
+0.23 against its limit, the demo coefficient 0.2): the share of iterations whose update PPO's KL guard rolled back
+(``losses/kl_rollback``, 0 or 1 an iteration) above ``ROLLBACK_SHARE`` (0.5) over any ``ROLLBACK_WINDOW`` (20)
+consecutive iterations it logged is a COLLAPSE, the iterations named: every checkpoint from the first such window's
+end is flagged whatever its rooms say (a healthy run rolls back rarely: ``gen5-ow-start/c1`` 4 of 300), and the run's
+verdict is ``collapse``.
+
 A checkpoint is healthy when none of its rooms is flagged, unjudged when none could be judged; the last healthy
 checkpoint is the latest healthy one.  A dip that recovered before a checkpoint flags only the checkpoints whose
 windows fall in it.
@@ -107,6 +114,10 @@ STARVED_WINDOW = 100               # iterations a family's episodes an iteration
 STARVED_SHARE = 0.15               # ... flagged below this share of the run's families' median
 CURRICULUM = ('curriculum_success', 'curriculum_point')
 STARVED = 'starved'
+ROLLBACK_KEY = 'losses/kl_rollback'  # 1 an iteration whose update the KL guard rolled back (``triforce.ppo``)
+ROLLBACK_WINDOW = 20               # consecutive logged iterations a rollback share is taken over
+ROLLBACK_SHARE = 0.5               # ... a COLLAPSE above this share (a run that never learns)
+ROLLBACK = 'kl_rollback'
 
 _ROOM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/([^/]+)/(episodes|success_rate)$')
 # HealthWatch (Dec 11): a start room's endings by entry, shares of its room-entry episodes (``triforce.metrics``).
@@ -172,6 +183,7 @@ class Series:
     tracks: list = field(default_factory=list)
     families: dict = field(default_factory=dict)     # a lab run's family -> its episodes (room and curriculum starts)
     entries: list = field(default_factory=list)      # ``Entry`` by (family, room/entry)
+    rollback: Optional[np.ndarray] = None   # ``ROLLBACK_KEY`` by iteration, NaN where a row lacks it
 
 
 class Columns:
@@ -345,11 +357,11 @@ def series_of(columns: Columns) -> Series:
     tracks = [Track(family, room, *curricula[(family, room)]) for family, room in sorted(curricula)]
     return Series(logged[order], subjects, tracks, families,
                   [Entry(family, f'{room}/{entry}', *entries[(family, room, entry)])
-                   for family, room, entry in sorted(entries)])
+                   for family, room, entry in sorted(entries)], column(ROLLBACK_KEY))
 
 
 def _wanted(key: str) -> bool:
-    return 'room/' in key or key.endswith(('/waste_frames_per_episode', '/episodes'))
+    return 'room/' in key or key == ROLLBACK_KEY or key.endswith(('/waste_frames_per_episode', '/episodes'))
 
 
 def wilson(successes: np.ndarray, n: np.ndarray, z: Optional[float] = None) -> tuple[np.ndarray, np.ndarray]:
@@ -522,6 +534,7 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
     iterations = series.iterations
     prepared = [(subject, windows(subject, window, episodes)) for subject in series.subjects]
     first = burn_in_index(len(iterations), planned)
+    rolled = rollback_windows(series)
     result = {}
     for checkpoint in sorted(set(int(c) for c in checkpoints)):
         index = int(np.searchsorted(iterations, checkpoint, side='right')) - 1
@@ -551,16 +564,51 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
         for entry in entries:
             if entry['metric'] not in closest or entry['margin'] < closest[entry['metric']]['margin']:
                 closest[entry['metric']] = entry
-        flags = sorted((e for e in entries if e['flagged']), key=lambda e: e['margin'])
-        result[checkpoint] = {'healthy': not flags if judged else None, 'flags': flags, 'closest': closest,
-                              'judged': judged, 'unjudged': unjudged,
+        collapse = judge_rollback(rolled, index, iterations)
+        flags = collapse + sorted((e for e in entries if e['flagged']), key=lambda e: e['margin'])
+        result[checkpoint] = {'healthy': False if collapse else not flags if judged else None, 'flags': flags,
+                              'closest': closest, 'judged': judged, 'unjudged': unjudged,
                               'families': sorted({e['family'] for e in entries}), 'at': int(iterations[index])}
+        if collapse:
+            result[checkpoint]['collapse'] = [e['window'] for e in collapse]
         if not judged:
             result[checkpoint]['why'] = (f"no room has {MIN_EPISODES} episodes in its window and a level from after "
                                          f"the run's first {BURN_IN:.0%}")
     healthy = [c for c, v in result.items() if v['healthy']]
     return {'checkpoints': result, 'last_healthy': max(healthy) if healthy else None,
             'settings': settings(window, episodes)}
+
+
+def rollback_windows(series: Series) -> list[tuple[int, int, float]]:
+    """The windows of ``ROLLBACK_WINDOW`` consecutive iterations that logged ``ROLLBACK_KEY`` whose rolled-back share
+    is above ``ROLLBACK_SHARE``: (their first and last index into ``series.iterations``, the share)."""
+    if series.rollback is None:
+        return []
+    logged = np.flatnonzero(~np.isnan(series.rollback))
+    if len(logged) < ROLLBACK_WINDOW:
+        return []
+    total = np.concatenate([[0.0], np.cumsum(series.rollback[logged] > 0)])
+    shares = (total[ROLLBACK_WINDOW:] - total[:-ROLLBACK_WINDOW]) / ROLLBACK_WINDOW
+    return [(int(logged[end - ROLLBACK_WINDOW + 1]), int(logged[end]), float(shares[end - ROLLBACK_WINDOW + 1]))
+            for end in range(ROLLBACK_WINDOW - 1, len(logged)) if shares[end - ROLLBACK_WINDOW + 1] > ROLLBACK_SHARE]
+
+
+def judge_rollback(found: list[tuple[int, int, float]], index: int, iterations: np.ndarray) -> list[dict]:
+    """The COLLAPSE flags at ``index`` (the module docstring, "A run that never learns"): ``rollback_windows``'
+    windows that end there or before, overlapping ones joined into a span (``window``: its first and last iteration;
+    ``value``: the highest share of a window in it; ``windows``: how many)."""
+    spans: list = []
+    for start, end, share in found:
+        if end > index:
+            break
+        if spans and start <= spans[-1][1]:
+            spans[-1] = [spans[-1][0], end, max(spans[-1][2], share), spans[-1][3] + 1]
+        else:
+            spans.append([start, end, share, 1])
+    return [{'family': '', 'room': '', 'metric': ROLLBACK, 'value': round(share, 4), 'limit': ROLLBACK_SHARE,
+             'flagged': True, 'margin': round(ROLLBACK_SHARE - share, 4), 'windows': count,
+             'window': [int(iterations[start]), int(iterations[end])]}
+            for start, end, share, count in spans]
 
 
 def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
@@ -571,7 +619,7 @@ def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
             'long_tail_frames': LONG_TAIL_FRAMES, 'long_after_kill_frames': LONG_AFTER_KILL_FRAMES,
             'long_aimless_frames': LONG_AIMLESS_FRAMES, 'curriculum_window': CURRICULUM_WINDOW,
             'curriculum_success': CURRICULUM_SUCCESS, 'point_window': POINT_WINDOW, 'starved_window': STARVED_WINDOW,
-            'starved_share': STARVED_SHARE}
+            'starved_share': STARVED_SHARE, 'rollback_window': ROLLBACK_WINDOW, 'rollback_share': ROLLBACK_SHARE}
 
 
 def burn_in_index(rows: int, planned: Optional[int] = None) -> int:
@@ -620,10 +668,12 @@ def judge_run(run_dir, window: int = WINDOW, episodes: int = EPISODES, extra: It
         raise ValueError(f"{run_dir / 'metrics.jsonl'}: no iteration logged")
     planned = planned_iterations(run_dir)
     result = judge(series, [*numbered, final, *extra], window, episodes, planned)
-    state = result['checkpoints'][final]['healthy']
+    verdict = result['checkpoints'][final]
+    state = verdict['healthy']
     return {'schema': SCHEMA, 'run': str(run_dir), 'final': final, 'numbered': numbered, 'planned': planned,
             'families': sorted({s.family for s in series.subjects}),
-            'verdict': 'unjudged' if state is None else 'healthy' if state else 'flagged', **result}
+            'verdict': 'collapse' if verdict.get('collapse') else 'unjudged' if state is None
+            else 'healthy' if state else 'flagged', **result}
 
 
 def write_health(run_dir, health: dict) -> Path:
@@ -746,13 +796,16 @@ def checkpoint_file(run_dir: Path, iteration: int, final: int) -> Path:
 
 def states(health: dict, families: Optional[Iterable[str]] = None) -> dict:
     """Each judged checkpoint's (state, flags) for ``families`` alone (none: every family): ``healthy``, ``flagged``
-    or ``unjudged`` (none of those families had a room to judge)."""
+    or ``unjudged`` (none of those families had a room to judge).  A COLLAPSE (``losses/kl_rollback``: the run's,
+    every family's) flags the checkpoint whatever the families."""
     wanted = set(families or ())
     found = {}
     for iteration, verdict in health['checkpoints'].items():
-        flags = [f for f in verdict['flags'] if not wanted or f['family'] in wanted]
+        flags = [f for f in verdict['flags'] if not wanted or f['family'] in wanted or f['metric'] == ROLLBACK]
         judged = [f for f in verdict.get('families', []) if not wanted or f in wanted]
-        if verdict['healthy'] is None or not judged:
+        if verdict.get('collapse'):
+            found[iteration] = ('flagged', flags)
+        elif verdict['healthy'] is None or not judged:
             found[iteration] = ('unjudged', flags)
         else:
             found[iteration] = ('flagged' if flags else 'healthy', flags)
@@ -1023,6 +1076,9 @@ def flag_text(entry: dict) -> str:
     never below 0.89, ...``, ``ow-start@d3first starved: 5.6 episodes an iteration < 17.0 (0.15 of the families'
     median 113.2), it1732-1831``."""
     where = f"{entry['family']} {entry['room']}".strip()
+    if entry['metric'] == ROLLBACK:
+        return (f"COLLAPSE (never learning): {ROLLBACK_KEY} {entry['value']:.2f} > {entry['limit']:g} of "
+                f"{ROLLBACK_WINDOW} consecutive iterations, it{entry['window'][0]}-{entry['window'][1]}")
     if entry['metric'] == STARVED:
         sign = '<' if entry['flagged'] else '>='
         return (f"{entry['family']} starved: {entry['value']:.1f} episodes an iteration {sign} {entry['limit']:.1f} "
@@ -1054,7 +1110,8 @@ def report(health: dict) -> str:
     lines = [f"{health['run']}: final it{health['final']} {health['verdict']}; last healthy checkpoint: "
              + ('none' if health['last_healthy'] is None else f"it{health['last_healthy']}")]
     for iteration, verdict in sorted(health['checkpoints'].items()):
-        state = 'unjudged' if verdict['healthy'] is None else 'healthy' if verdict['healthy'] else 'FLAGGED'
+        state = ('COLLAPSE' if verdict.get('collapse') else 'unjudged' if verdict['healthy'] is None
+                 else 'healthy' if verdict['healthy'] else 'FLAGGED')
         mark = ' (final)' if iteration == health['final'] else ''
         lines.append(f"  it{iteration}{mark}: {state}" + (f" ({verdict['why']})" if verdict.get('why') else ''))
         shown = verdict['flags'][:4] if verdict['flags'] else list(verdict['closest'].values())
@@ -1111,7 +1168,7 @@ def main(argv=None) -> int:
     if args.write:
         print(f"wrote {write_health(run_dir, health)}", file=sys.stderr)
     print(json.dumps(_keyed(health), indent=1) if args.json else report(health))
-    return 0 if health['verdict'] != 'flagged' else 1
+    return 0 if health['verdict'] not in ('flagged', 'collapse') else 1
 
 
 if __name__ == '__main__':

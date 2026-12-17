@@ -8,6 +8,7 @@ its key is allowed, judging only the keys it serves, a cache by the run and iter
 import argparse
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -21,7 +22,8 @@ GROUP = 'boss-aquamentus'
 CHECKPOINTS = tuple(range(30, 301, 30))
 
 
-def _write_run(folder, iterations: int, rooms: dict, checkpoints=(), seed: int = 0, waste=None, family=FAMILY):
+def _write_run(folder, iterations: int, rooms: dict, checkpoints=(), seed: int = 0, waste=None, family=FAMILY,
+               rollback=None):
     """A lab run's ``metrics.jsonl`` (``family/<family>/...`` numbers as ``triforce.metrics`` logs them) and numbered
     checkpoints.  ``rooms``: room -> f(iteration) giving a dict: ``episodes`` (a Poisson mean), ``success``, and the
     shares ``long`` (the long tail, after-kill and aimless counts), or a gen1-style mean ``tail`` (frames, or a
@@ -33,6 +35,8 @@ def _write_run(folder, iterations: int, rooms: dict, checkpoints=(), seed: int =
     lines = []
     for iteration in range(1, iterations + 1):
         line = {'iteration': iteration, 'steps': iteration * 4096}
+        if rollback is not None:
+            line[health.ROLLBACK_KEY] = float(rollback(iteration))
         total = 0
         for room, plan in rooms.items():
             numbers = plan(iteration)
@@ -375,6 +379,51 @@ def test_the_cli_reports_the_checkpoints_and_exits_1_on_a_flagged_final(tmp_path
     assert (run / health.HEALTH_NAME).is_file()
     assert health.main([str(run), '--at', '270', '--json']) == 1
     assert json.loads(capsys.readouterr().out)['checkpoints']['270']['healthy'] is True
+
+
+def test_a_run_whose_updates_roll_back_is_a_collapse_with_its_iterations_named(tmp_path, capsys):
+    # 2.0.5.1 (gen5-ow-boulder/c1, every update rolled back): rooms that read healthy, but 11 of the 20 updates of
+    # iterations 151-170 rolled back (0.55 > 0.5): a COLLAPSE from it170's checkpoints on, the span named; 10 of 20
+    # (0.5, not above) is no collapse.
+    rolled = set(range(151, 171, 2)) | {170}
+    run = _write_run(tmp_path / 'run', 300, {'7:0x2a': _steady()}, CHECKPOINTS,
+                     rollback=lambda it: it in rolled)
+    judged = health.judge_run(run)
+    assert judged['verdict'] == 'collapse' and judged['last_healthy'] == 150
+    assert all(judged['checkpoints'][it]['healthy'] for it in (120, 150))
+    for it in range(180, 301, 30):
+        verdict = judged['checkpoints'][it]
+        assert verdict['healthy'] is False and verdict['collapse'] == [[151, 170]]
+        assert verdict['flags'][0]['metric'] == health.ROLLBACK and verdict['flags'][0]['value'] == 0.55
+    text = health.flag_text(judged['checkpoints'][300]['flags'][0])
+    assert text == 'COLLAPSE (never learning): losses/kl_rollback 0.55 > 0.5 of 20 consecutive iterations, it151-170'
+    # every family's teacher is refused: the collapse is the run's, not a room's
+    assert health.checkpoint_health(run / 'ckpt.pt', ['zol@d3first'])['state'] == 'flagged'
+    with pytest.raises(health.Unhealthy, match='never learning'):
+        health.check_teachers({FAMILY: str(run / 'ckpt.pt')})
+    assert health.main([str(run)]) == 1
+    out = capsys.readouterr().out
+    assert 'final it300 collapse' in out and 'it300 (final): COLLAPSE' in out and 'it151-170' in out
+    half = _write_run(tmp_path / 'half', 300, {'7:0x2a': _steady()}, CHECKPOINTS,
+                      rollback=lambda it: it in set(range(151, 171, 2)))
+    assert health.judge_run(half)['verdict'] == 'healthy'
+    # a run whose every update rolls back, rooms never judged: a collapse from its first 20 iterations
+    never = _write_run(tmp_path / 'never', 300, {'0:0x17': _steady(episodes=2, success=0.0)}, CHECKPOINTS,
+                       rollback=lambda it: 1)
+    judged = health.judge_run(never)
+    assert judged['verdict'] == 'collapse' and judged['checkpoints'][300]['collapse'] == [[1, 300]]
+
+
+REAL_RUNS = Path.home() / 'triforce-shared' / 'runs'
+
+
+@pytest.mark.skipif(not (REAL_RUNS / 'gen5-ow-boulder' / 'c1' / 'metrics.jsonl').is_file(), reason='no shared runs')
+def test_the_real_never_learning_run_is_a_collapse_and_a_healthy_one_is_not():
+    # gen5-ow-boulder/c1: 300 of 300 updates rolled back; gen5-ow-start/c1: 4 of 300 (1.3%).
+    boulder = health.judge(health.read_series(REAL_RUNS / 'gen5-ow-boulder' / 'c1' / 'metrics.jsonl'), [300])
+    assert boulder['checkpoints'][300]['collapse'] == [[1, 300]]
+    start = health.judge(health.read_series(REAL_RUNS / 'gen5-ow-start' / 'c1' / 'metrics.jsonl'), [300])
+    assert 'collapse' not in start['checkpoints'][300]
 
 
 def test_training_logs_the_aimless_frames_and_long_episodes_by_start_room():
