@@ -1293,6 +1293,15 @@ paired on fresh seeds and 9x16's hits a visit.
     arrivals at 5x24 in gen5-teachers' d5 chain took 5x65's refused bombs on the first pass and spent them; every 5x24
     death there came with no bombs. The PPO arm on the Gibdos (W) was dropped for 2.0.5.0 (the owner: ".1 is next");
     for 2.0.5.1 the v3 criterion keeps those visits out of the demonstrations.
+- **QUESTION FOR THE OWNER, 2.0.5.1: cheated wall bombs now cost almost every uncheated win** (Stage2Run205 and
+  PPOPrep205, Dec 17; `~/git/triforce-s2prep-205/target/s2-205/official/speed-*.md`). 2.0.5.0's student c1-768 wins
+  587 / 580 of 1000 (2.0.4.0 landed: 591 / 623) at a median win of 31:58 against 34:10 (−132 to −137 s paired), but
+  only 5 and 9 wins are uncheated (36 and 27), the best 31:28. Each set's wins hold about 2,560 room visits with a
+  cheated bomb (keys 6 and 12): 7x1a ~435, 1x53 ~400, ox2c ~380, 6x28 ~325, 7x19 ~197, 4x11 ~178, the route's bomb
+  walls on the no-boomerang economy (1x44's Goriya drops gone). To weigh for the route: where bombs can come from
+  (drops, 10th-kill streaks, rooms' bombs, 5x65 taken eastbound only: the demonstration rewrite's v3), and whether a
+  wall is reached with the bombs the route already passes.
+
 
 - **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
   rollout-bound training's steps/s follow the CPU it gets: gen5-others/r1 ran 764 steps/s with nothing beside it, 28%
