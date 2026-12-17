@@ -58,8 +58,9 @@ reward:
 items:
   boomerang: false
   # The split swing on in every task (2.0.5.0; the owner, Dec 8 and Dec 13; docs/split-swing-design.md): SWORD and BEAMS
-  # with the SPLIT form wherever it works, priced 0.85 of the plain swing a side hit. A network never trained with it
-  # offered is refused (registry.check_split): every teacher of the generation trains from scratch.
+  # with the SPLIT form wherever it works, priced by `reward.split_one_side` / `split_both` (above; 0.85 V a side
+  # unset). A network never trained with it offered is refused (registry.check_split): every teacher of the
+  # generation trains from scratch.
   split_swing: true
 warm_start: null            # from scratch: no family's run under it
 # Clips on in every episode of every task (the owner, Nov 24-25: "the default choice is going to be clips=yes for all

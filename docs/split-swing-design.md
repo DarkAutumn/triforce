@@ -30,9 +30,9 @@ made so the wand's swing, its split, and the two weapons on one press slot in la
   the beam leaves and Link faces after; it starts facing the opposite way. No head, mask or joint shape changes (143
   and 352 now; 156 and 384 with WAND, as `docs/hundred-wiring.md` has them). The executor turns on the frame after
   the swing's first hit on the side it starts on (no earlier than frame 5), and with nothing hit there, on the last
-  frame a turn still hits the other side (11 for the sword, 12 for the wand). A split pays 0.85 of a plain swing's
-  hit value for each side it hits (1.7 for both, 0.85 for one) and a plain miss's penalty for none; 0.85 is the
-  lead's starting price, tuned on the run's teacher reads.
+  frame a turn still hits the other side (11 for the sword, 12 for the wand). A split pays, by default, 0.85 of a
+  plain swing's hit value for each side it hits (1.7 for both, 0.85 for one) and a plain miss's penalty for none; 0.85
+  is the lead's starting price, tuned on the run's teacher reads (2.0.5.1's, 0.6 and 2.0, are task settings: 2.5).
 
 The emulator evidence is `crates/zelda/tests/split_swing.rs` (the lab: a named state run into play; the wand, the
 book and full hearts given by RAM writes; monsters pinned beside Link every frame (place and knockback written back,
@@ -251,8 +251,8 @@ once making it still a correct choice, just less correct than attacking once the
 - **The trade-off:** a second side reached only at the last moment gets one blade frame (11), where the earlier
   draft's cap at frame 8 gave it four (8-11). The cap kept a balance for a monster walking into reach on the second
   side; the owner's rule gives the first side every frame it can have (4-10) before giving up on it, so a split that
-  barely misses one side still lands the other: a hit, paid 0.85 V, less than the plain swing the other way would
-  have paid. That is the right ordering, and the rule here.
+  barely misses one side still lands the other: a hit, paid 0.85 V by default, less than the plain swing the other
+  way would have paid. That is the right ordering, and the rule here.
 - The wand's rod may hit on frames 0-3; the turn still waits for frame 5, so the second side gets the full blade
   frames when both weapons swing.
 - Every turn frame 5-11 leaves the beam or the shot toward d (it is made on frame 12).

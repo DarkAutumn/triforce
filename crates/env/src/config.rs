@@ -3260,9 +3260,17 @@ mod tests {
         let on = minimal("reward: {split_one_side: 0.6, split_both: 2.0}").unwrap();
         assert!(on.reward.split_one_side == 0.6 && on.reward.split_both == 2.0);
         assert_eq!(on.to_json()["reward"]["split_both"], serde_json::json!(2.0));
+        // One key named: the other keeps its default, and the JSON round trip keeps both.
+        let one = minimal("reward: {split_one_side: 0.6}").unwrap();
+        let again = SpecialistConfig::from_json(one.to_json(), Some(&GameMap::builtin())).unwrap();
+        assert!(again.reward.split_one_side == 0.6 && again.reward.split_both == 1.7);
+        assert!(minimal("reward: {split_one_side: 0.6, split_both: 0.6}").is_ok(), "equal is allowed");
         for bad in [
             "reward: {split_one_side: -0.6}",
             "reward: {split_both: .nan}",
+            "reward: {split_one_side: .inf}",
+            "reward: {split_both: .inf}",
+            "reward: {split_one_side: 1.8}",
             "reward: {split_one_side: 0.6, split_both: 0.5}",
         ] {
             assert!(minimal(bad).is_err(), "{bad} should be rejected");

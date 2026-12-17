@@ -1249,6 +1249,22 @@ fn the_split_swings_price_is_the_tasks() {
     assert!(approx(prices[0].1.whole, 1.4 * REWARD_MEDIUM), "{prices:?}");
     let r = critique(&mut c, &settle(&fired, vec![settled(id, AnimationKind::Beams, &[(3, 1)], &[3])]));
     assert!(approx(value(&r, "penalty-unlanded-credit"), -1.4 * REWARD_MEDIUM));
+
+    // Past the room's threshold both terms are halved, the combat decay taken once for the step.
+    let mut c = priced();
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        critique(&mut c, &hits(step(&base, &base, "SWORD N"), &[(3, 1)]));
+    }
+    let decayed = critique(&mut c, &sword(&[3], &[4]));
+    assert!(approx(value(&decayed, "reward-split-swing-hit"), 0.6 * REWARD_SMALL * 0.5));
+    assert!(approx(value(&decayed, "reward-split-swing-second"), 1.4 * REWARD_SMALL * 0.5));
+
+    // A share of 0 pays no term: `split_both` equal to `split_one_side` adds no second side, a one-side share of 0
+    // no first.
+    let mut flat = task("reward: {pbrs: false, split_one_side: 0.6, split_both: 0.6}\n");
+    assert_eq!(names(&critique(&mut flat, &sword(&[3], &[4]))), ["reward-split-swing-hit"]);
+    let mut second_only = task("reward: {pbrs: false, split_one_side: 0, split_both: 1}\n");
+    assert_eq!(names(&critique(&mut second_only, &sword(&[3], &[4]))), ["reward-split-swing-second"]);
 }
 
 /// 2.0.3.0, the wall's bomb (the owner: "make sure it's not a negative reward there [...] Bomb -> push enemies away ->

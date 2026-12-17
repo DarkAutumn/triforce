@@ -124,8 +124,12 @@ pub const SPLIT_CHILD_REWARD: f64 = 0.1;
 /// a plain swing); a boss hit pays `reward-boss-hit` as on any step. The sides are by time
 /// ([`zelda::change::SplitSides`]); a predicted shot hit counts for the side the shot left toward, so its take-back
 /// takes that side ([`crate::rewards::price_predictions`]).
+///
+/// Frozen: a task at these values leaves `reward.split_one_side` / `reward.split_both` out of its JSON (the pinned
+/// task hashes, stored manifests and pickled configs), so moving them here would reprice every such task silently.
+/// Change a task's price in its YAML (2.0.5.1's: `specialists/d3first/_generation.yaml`), never here.
 pub const SPLIT_ONE_SIDE: f64 = 0.85;
-/// See [`SPLIT_ONE_SIDE`]: twice the one-sided share.
+/// See [`SPLIT_ONE_SIDE`]: twice the one-sided share. Frozen likewise.
 pub const SPLIT_BOTH: f64 = 1.7;
 
 /// What a look-ahead prediction's firing step was paid for it ([`crate::rewards::price_predictions`]), kept by the
@@ -916,9 +920,12 @@ impl GameplayCritic {
         {
             let decay = self.combat_decay(curr.full_location());
             let v = if beam_hit { REWARD_MEDIUM } else { REWARD_SMALL };
-            rewards.add(Outcome::reward(REWARD_SPLIT_SWING_HIT, self.split_one_side * v * decay));
-            if sides == [true, true] {
-                let second = self.split_both - self.split_one_side;
+            // A share of 0 (a task's `split_one_side: 0`, or `split_both` equal to it) pays no term at all.
+            if self.split_one_side > 0.0 {
+                rewards.add(Outcome::reward(REWARD_SPLIT_SWING_HIT, self.split_one_side * v * decay));
+            }
+            let second = self.split_both - self.split_one_side;
+            if sides == [true, true] && second > 0.0 {
                 rewards.add(Outcome::reward(REWARD_SPLIT_SWING_SECOND, second * v * decay));
             }
             if beam_far {
