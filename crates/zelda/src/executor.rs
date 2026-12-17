@@ -57,8 +57,8 @@ const CATCH_POSE: u8 = 0x20;
 /// run on the frame after the walk ends, starts the update (`IsUpdatingMode` 1); this counts from that frame. The
 /// init is 37 frames from the mode's first: its submodes' 35 (asm:ModeBCave_Init_JumpTable; submode 4 lays out one
 /// of 22 tile rows a frame) and two frames whose NMI is lost in submode 4 (the frame counter `$15` holds), measured
-/// alike at every overworld cave entry of 2.0.4.0's games. So this is the 60 frames the executor always waited from
-/// the mode's first frame, and a load inside the init (its last frame is the last pre-entry frame
+/// alike at all 74 cave entries (8 caves) of 8 of 2.0.4.0's games. So this is the 60 frames the executor always
+/// waited from the mode's first frame, and a load inside the init (its last frame is the last pre-entry frame
 /// `room_entry::is_pre_entry` holds, what `visit_index` and `_native.replay_arrivals` save) decides on the chain's
 /// frame and machine, as a load before the cave mode does (CaveEntry, Dec 17: counted from the load, such a start
 /// decided 37 frames after the chain had).
