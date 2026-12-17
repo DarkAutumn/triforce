@@ -3158,7 +3158,10 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   recorded whole games without playing them again (`_native.replay_arrivals`: the replay played once on the
   emulator alone, the machine kept on the last frame `zelda::room_entry::is_pre_entry` holds before each ROOM
   event, the bombs and keys of the room's VISIT record written in; bit for bit the state the chain's own
-  `--harvest` saved, `tests/test_arrivals.py`), in the layout above, with `DIR/harvest.json` (the model, the games,
+  `--harvest` saved, `tests/test_arrivals.py`, but at a cave: the chain's executor captures no frame of its cave wait,
+  so its harvest holds the stairs' last frame (mode `$10`) and the arrival the cave init's last (mode `$B`, 36 frames
+  on); both gain control on the chain's frame, `executor::CAVE_COOLDOWN` counting from the init's end, CaveEntry
+  Dec 17), in the layout above, with `DIR/harvest.json` (the model, the games,
   the doors, and the route's steps, the walk and the state format the states were last validated against). A
   training that draws the folder (`harvested_fraction`, the task's `arrivals_from` naming the model) and
   `eval-chain --from STATE --arrivals SET` (each run from the arrival at STATE's door that its seed picks,

@@ -52,7 +52,14 @@ pub const STUN_FLAG: u8 = 0x40;
 /// Link's state in the boomerang's catch pose (`$20` one frame, `$21` six; the high nibble): his move is zeroed and A
 /// and B are refused (asm:Walker_Move@SetMovingDir, asm:Link_HandleInput).
 const CATCH_POSE: u8 = 0x20;
-pub const CAVE_COOLDOWN: u32 = 60;
+/// The frames a cave entry waits after the cave's init (mode `$B` with `IsUpdatingMode` 0: the layout, then Link's
+/// 8-pixel walk-in to Y `$D5`, asm:ModeBCave_Init_Sub8_WalkIn) before Link's first decision. The init takes 37 frames
+/// from the mode's first frame wherever the cave is, so this is the 60 frames the executor always waited from that
+/// first frame (asm:Room_RunEntryTasks starts the update on the init's last frame). Counted from the init's end, a
+/// load inside the init (the last pre-entry frame `room_entry::is_pre_entry` holds, what `visit_index` and
+/// `_native.replay_arrivals` save) decides on the chain's frame and machine, as a load before the cave mode does
+/// (CaveEntry, Dec 17: counted from the load, such a start decided 37 frames after the chain had).
+pub const CAVE_COOLDOWN: u32 = 23;
 pub const MAX_ANIMATION_WAIT: u32 = 60;
 pub const MAX_UNCONTROLLABLE_FRAMES: u32 = 2000;
 pub const INTERRUPT_RADIUS: i32 = 24;
@@ -1223,8 +1230,13 @@ impl<S> Executor<S> {
                 return Ok(transition);
             }
             if mode == MODE_CAVE && !self.was_in_cave {
-                self.step(m, 0, CAVE_COOLDOWN);
-                self.was_in_cave = true;
+                // The cave's init is played out frame by frame, then `CAVE_COOLDOWN` from its end.
+                if m.read(ADDR_IS_UPDATING_MODE) == 0 {
+                    self.step(m, 0, 1);
+                } else {
+                    self.step(m, 0, CAVE_COOLDOWN);
+                    self.was_in_cave = true;
+                }
                 transition = true;
                 continue;
             }
@@ -1761,6 +1773,29 @@ pub(crate) mod tests {
         assert!(!is_level_transition(&m, None));
         m.nes.ram[ADDR_MODE] = MODE_CAVE;
         assert!(!is_level_transition(&m, Some((1, 0x44, false))));
+    }
+
+    /// A cave entry as the game plays it (zelda-asm `mechanics.md` "Mode `$B` (cave)"): mode `$10` (the stairs) through
+    /// frame 2, then the cave's init (mode `$B`, `IsUpdatingMode` 0) for its 37 frames, 3 to 39, then its update.
+    fn cave_entry(frame: u64, ram: &mut [u8; 0x800]) {
+        ram[ADDR_MODE] = if frame < 3 { MODE_CAVE_TRANSITION } else { MODE_CAVE };
+        ram[ADDR_IS_UPDATING_MODE] = u8::from(frame >= 40);
+    }
+
+    /// CaveEntry (Dec 17): a load on the stairs' last frame (a chain's `--harvest`, the walked states) and one on the
+    /// cave init's last frame (the last pre-entry frame: `visit_index`'s and `replay_arrivals`' states) gain control on
+    /// the same frame, the chain's: 60 frames after the cave mode's first, and one more.
+    #[test]
+    fn a_load_inside_the_cave_init_decides_where_a_load_before_it_does() {
+        for (loaded, elapsed) in [(2, 62), (39, 25)] {
+            let mut ram = playable();
+            cave_entry(loaded, &mut ram);
+            let mut m = scripted(ram, cave_entry);
+            m.nes.frame = loaded;
+            let frames = Executor::<()>::default().gain_control(&mut m, &mut |_, _| ()).unwrap();
+            assert_eq!((m.nes.frame, frames), (3 + 60 + 1, elapsed), "loaded after frame {loaded}");
+            assert!(m.nes.buttons.iter().all(|&b| b == 0));
+        }
     }
 
     /// The boomerang's catch on frame 2: Link's state `$20` after it, `$21` after frames 3-8, `$31` after frames 9-14
