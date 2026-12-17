@@ -563,7 +563,9 @@ triforce job run --express --agent A --task T --subtask exit-walkers --desc "Tea
   lacks is left out with a note.  `--base-records FILE|RUN` reads a stored record instead and plays NEW alone on its
   states, seed, episodes and hearts.  Every check files NEW's record with its run in the store (kind
   `teacher-check`; the base's too when it was played; `--no-file` for a trial): the next generation names that run
-  in `--base-records`, which merges the run's filed records (split jobs compose).
+  in `--base-records`, which merges the run's filed records (split jobs compose) by their seed, episodes and act, and
+  compares against the latest such set that holds every state asked for; when none does it refuses, naming what each
+  set lacks (2.0.5.1: a newer 4x12 check at 200 episodes used to hide every older room of `gen4-walkers/s1`).
 - Output (`--out`, default `target/teacher-check/<new>[-<rooms>][-<families>]`): `card.md`, `check.json`,
   `new.record.json`, `base.record.json`, `look/` (the flagged entries' worst visits), each side's overlays, batch
   command and logs.  Replays not kept for a flag are deleted at the end (`--keep-replays` keeps them).

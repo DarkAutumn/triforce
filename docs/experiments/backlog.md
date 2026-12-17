@@ -1296,13 +1296,19 @@ paired on fresh seeds and 9x16's hits a visit.
   by the lead): `losses/kl_rollback` 1.0 at all 300 iterations (every update rolled back; approx_kl 0.23 mean,
   demo_bc_loss 1.71 at demo coeff 0.2), its checkpoints byte-identical to the checkpoint it loaded, and no HEALTH
   line. ow-start-c1 at coeff 0.05 rolled back 0.013, patra-c1 0. The fix: COLLAPSE (never-learning) when the
-  kl_rollback share is above about 0.5 over any 20 iterations. c2 reruns it at coeff 0.05.
+  kl_rollback share is above about 0.5 over any 20 iterations. c2 reruns it at coeff 0.05. **Done** (b2051, Dec 17:
+  above 0.5 over any 20 consecutive logged iterations, the run's verdict `collapse` with the iterations named;
+  docs/lab.md "A run that never learns").
 - **`teacher_check --base-records RUN` hides older records behind the newest** (Stage1Run205, Dec 15). A store run's
   filed records are merged keeping only the latest seed, episodes and act (`load_records`): a newer row set with
   different settings (here 4x12's 200-episode push check against `gen4-walkers/s1`) drops every older row of that
   base, so `--base-records gen4-walkers/s1` returns 4x12 alone and a Gibdo check stops with "nothing to play". The fix:
   key the merge by family, state and hearts and keep each one's latest row set whatever its settings, or refuse a base
   whose filed records don't cover the asked rooms. Meanwhile pass a record file (`base.record.json`) of a complete check.
+  **Done** (b2051, Dec 17): merged by settings, each set the latest row set of every state; the check takes the latest
+  set holding every state asked for and refuses when none does (`choose_base`). Not the per-state merge across
+  settings: NEW plays one seed and episode count, so rows of another set's settings would be compared against play
+  they were never measured beside.
 - **The overworld teacher fights in contact in four early rooms, for the next generation** (gen5-overworld/r1's exit
   check, Dec 15; Stage1Run205's `hitwho.py`): more hits a visit than 2.0.4.0's teacher at the same wins: 0x3d N
   (full 0.60 against 0.13, the Blue Moblin and its arrows; faster), 0x3d's cave at half hearts (0.36 against 0.16),

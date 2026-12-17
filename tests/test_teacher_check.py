@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from triforce import _native
 from triforce.lab import teacher_check as tc
@@ -128,6 +129,41 @@ def test_plan_keeps_the_rooms_asked_for_and_the_shared_states():
     assert notes == ["zol@d3first d3first_3_6bs_0: not a start state of the base's task (not compared)"]
     chosen, _ = tc.plan(keys, new, None, None, {'gibdo'})
     assert chosen == {'gibdo@d3first': ['d3first_5_66w_0']}
+
+
+def _filed(episodes: int, states: dict, tag: str) -> dict:
+    """A filed record of ``states`` ({key: states}) at seed 2000 and ``episodes`` a state, one row a state and hearts
+    level marked ``tag``."""
+    rows = [{'family': key.split('@')[0], 'state': state, 'hearts': hearts, 'tag': tag}
+            for key, found in states.items() for state in found for hearts in ('full', 'half')]
+    return {'seed': 2000, 'episodes_per_state': episodes, 'act': 'temperature:0.5+relax:16',
+            'hearts': {'full': 1.0, 'half': 0.5}, 'states': states, 'rows': rows}
+
+
+def test_base_records_of_other_settings_hide_no_older_rooms():
+    # Backlog 4894b557, gen4-walkers/s1: three records at 100 episodes a state (one of them filed again later), then
+    # 4x12 alone at 200. The whole group's check compares against the 100-episode set, every room, the refiled
+    # rooms' later rows; a check of 4x12 alone takes the newer 200-episode record; a check whose rooms no one set
+    # holds is refused, naming what each lacks.
+    skg = {'stalfos-keese-gel@d3first': ['d3first_1_53s_0', 'd3first_1_23e_0']}
+    vire = {'vire@d3first': ['d3first_4_12s_0', 'd3first_6_39w_0']}
+    filed = [_filed(100, skg, 'old'), _filed(100, vire, 'old'), _filed(100, skg, 'new'),
+             _filed(200, {'vire@d3first': ['d3first_4_12s_0']}, '4x12')]
+    candidates = tc.merge_records(filed, 'gen4-walkers/s1')
+    assert [c['episodes_per_state'] for c in candidates] == [100, 200]
+    every = {**skg, **vire}
+    base = tc.choose_base(candidates, every, 'gen4-walkers/s1')
+    assert base['episodes_per_state'] == 100 and base['states'] == {k: sorted(v) for k, v in every.items()}
+    assert {(r['family'], r['tag']) for r in base['rows']} == {('stalfos-keese-gel', 'new'), ('vire', 'old')}
+    assert len(base['rows']) == 8
+    alone = tc.choose_base(candidates, {'vire@d3first': ['d3first_4_12s_0']}, 'gen4-walkers/s1')
+    assert alone['episodes_per_state'] == 200 and {r['tag'] for r in alone['rows']} == {'4x12'}
+    # a 4x12 record of a state the 100-episode set never played: no set holds both, refused
+    candidates = tc.merge_records([*filed[:3], _filed(200, {'vire@d3first': ['d3first_4_12n_0']}, '4x12')], 'w')
+    with pytest.raises(SystemExit, match=r'no filed record set holds every start state asked for(.|\n)*'
+                                         r'seed 2000, 100 episodes.*lacks 1 of 5 \(vire d3first_4_12n_0\)(.|\n)*'
+                                         r'seed 2000, 200 episodes.*lacks 4 of 5'):
+        tc.choose_base(candidates, {**every, 'vire@d3first': [*vire['vire@d3first'], 'd3first_4_12n_0']}, 'w')
 
 
 def test_overlay_fixes_hearts_and_states():

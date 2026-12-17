@@ -19,8 +19,10 @@ OLD's range.  It is diagnostic only: nothing it finds changes play.
 A side plays on its own code: OLD's networks don't load on newer code (the observation schema), so ``--base-code
 ROOT`` (a worktree of OLD's generation, e.g. main for 2.0.3.0's teachers) plays OLD there, each side's task overlay
 extending that checkout's own task yaml with the same ``start_states`` list (the same seeds a state) and fixed hearts
-(``hp``, no fitted-table draw).  ``--base-records`` (a file, or a store run whose filed records are merged) plays
-only NEW, on the record's states, seed, episodes and hearts.  Every check files NEW's record with its run in the store
+(``hp``, no fitted-table draw).  ``--base-records`` (a file, or a store run whose filed records are merged by their
+seed, episodes and act, ``merge_records``: the latest set holding every state asked for, else refused,
+``choose_base``) plays only NEW, on the record's states, seed, episodes and hearts.  Every check files NEW's record
+with its run in the store
 (kind ``teacher-check``; the base's too when it was played): the next generation's ``--base-records``.
 
 **A record** holds one row a visit (the start room's first visit of each episode): frames, hits, hearts lost, the
@@ -736,12 +738,12 @@ def make_record(teacher: dict, facts: dict, hearts: dict, states: dict, rows: li
             'notes': notes, 'written': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'rows': rows}
 
 
-def load_records(text: str) -> dict:
-    """``--base-records``: a record file, or a store run whose filed records are merged (the latest row set of each
-    family, state and hearts level wins; records of another seed, episodes or act than the latest are left out)."""
+def load_records(text: str) -> list[dict]:
+    """``--base-records``: a record file (one candidate), or a store run's filed records merged by their settings
+    (``merge_records``); ``choose_base`` picks the one the check compares against once the states are chosen."""
     path = Path(text)
     if path.is_file():
-        return json.loads(path.read_text(encoding='utf-8'))
+        return [json.loads(path.read_text(encoding='utf-8'))]
     from .. import paths, store  # pylint: disable=import-outside-toplevel
     if not paths.store_exists():
         raise SystemExit(f"{text}: no such record file (and no store)")
@@ -750,24 +752,59 @@ def load_records(text: str) -> dict:
     filed = store.outputs(run=run, kind=RECORD_KIND)
     if not filed:
         raise SystemExit(f"{text}: no record file, and the store holds no {RECORD_KIND} record of {run}")
-    records = [json.loads((store.root() / row['path']).read_text(encoding='utf-8')) for row in filed]
-    latest = records[-1]
-    same = [r for r in records if (r['seed'], r['episodes_per_state'], r['act']) ==
-            (latest['seed'], latest['episodes_per_state'], latest['act'])]
-    rows, states, hearts = {}, defaultdict(set), {}
-    for record in same:                         # oldest first: a later record's row set replaces an earlier one's
-        hearts.update(record['hearts'])
-        for key, names in record['states'].items():
-            states[key].update(names)
-        found = defaultdict(list)
-        for row in record['rows']:
-            found[(row['family'], row['state'], row['hearts'])].append(row)
-        rows.update(found)
-    merged = dict(latest)
-    merged.update(hearts=hearts, states={k: sorted(v) for k, v in states.items()},
-                  rows=[row for found in rows.values() for row in found],
-                  notes=[f"merged from {len(same)} filed record(s) of {run}"])
+    return merge_records([json.loads((store.root() / row['path']).read_text(encoding='utf-8')) for row in filed], run)
+
+
+def _settings(record: dict) -> tuple:
+    return record['seed'], record['episodes_per_state'], record['act']
+
+
+def merge_records(records: list, run: str) -> list[dict]:
+    """A run's filed records (oldest first) merged by their settings (seed, episodes a state, act: NEW plays one of
+    them, so rows of two are never compared in one check), each the latest row set of every family, state and hearts
+    level filed at those settings; the settings whose latest record was filed last come last.  (Backlog 4894b557: a
+    single merge at the latest record's settings let a newer record of other settings, gen4-walkers/s1's 4x12 at 200
+    episodes, hide every older one.)"""
+    groups: dict = {}       # settings -> their records, oldest first; re-inserted so the last filed settings come last
+    for record in records:
+        key = _settings(record)
+        groups[key] = groups.pop(key, []) + [record]
+    merged = []
+    for same in groups.values():
+        rows, states, hearts = {}, defaultdict(set), {}
+        for record in same:                     # oldest first: a later record's row set replaces an earlier one's
+            hearts.update(record['hearts'])
+            for key, names in record['states'].items():
+                states[key].update(names)
+            found = defaultdict(list)
+            for row in record['rows']:
+                found[(row['family'], row['state'], row['hearts'])].append(row)
+            rows.update(found)
+        merged.append(dict(same[-1], hearts=hearts, states={k: sorted(v) for k, v in states.items()},
+                           rows=[row for found in rows.values() for row in found],
+                           notes=[f"merged from {len(same)} filed record(s) of {run}"]))
     return merged
+
+
+def choose_base(candidates: list, chosen: dict, source: str) -> dict:
+    """The base record for the states ``chosen`` ({key: states}): of ``load_records``' candidates (one a settings),
+    the latest filed that holds every one of them.  None does: ``SystemExit``, naming what each holds.  Refusing,
+    not mixing settings or comparing fewer rooms than asked: a check that silently drops rooms reads as a PASS on
+    them, and a NEW played at one record's seed and episodes is no comparison for another's rows."""
+    wanted = {(key, state) for key, states in chosen.items() for state in states}
+    for record in reversed(candidates):
+        if wanted <= {(key, state) for key, states in record['states'].items() for state in states}:
+            return record
+    lines = []
+    for record in candidates:
+        held = {(key, state) for key, states in record['states'].items() for state in states}
+        missing = sorted(wanted - held)
+        seed, episodes, act = _settings(record)
+        shown = ', '.join(f"{key.split('@')[0]} {state}" for key, state in missing[:6])
+        lines.append(f"seed {seed}, {episodes} episodes, {act}: lacks {len(missing)} of {len(wanted)} ({shown}"
+                     + (', ...' if len(missing) > 6 else '') + ')')
+    raise SystemExit(f"--base-records {source}: no filed record set holds every start state asked for; narrow "
+                     f"--rooms/--families to one set's states, or play the base (--base):\n  " + '\n  '.join(lines))
 
 
 # ------------------------------------------------------------------------------------------------ the judge
@@ -1150,15 +1187,11 @@ def main(argv=None) -> int:
     teacher = resolve_teacher(args.new)
     keys = teacher_families(teacher)
     new_root = paths.ROOT
-    base_record = base_teacher = base_root = None
+    base_record = base_teacher = base_root = candidates = None
     if args.base_records:
-        base_record = load_records(args.base_records)
-        hearts = dict(base_record['hearts'])
-        if args.hearts != parser.get_default('hearts'):
-            wanted = parse_hearts(args.hearts)
-            hearts = {k: v for k, v in hearts.items() if k in wanted}
-        episodes, seed, act = base_record['episodes_per_state'], base_record['seed'], base_record['act']
-        base_tasks = {key: {'states': base_record['states'].get(key, [])} for key in keys}
+        candidates = load_records(args.base_records)
+        base_tasks = {key: {'states': sorted({s for c in candidates for s in c['states'].get(key, [])})}
+                      for key in keys}
     else:
         hearts, episodes, seed = parse_hearts(args.hearts), args.episodes, args.seed
         base_teacher = resolve_teacher(args.base)
@@ -1168,6 +1201,13 @@ def main(argv=None) -> int:
     chosen, notes = plan(keys, new_tasks, base_tasks, rooms, families)
     if not chosen:
         raise SystemExit("nothing to play: no start state of NEW's tasks is left (--rooms, --families, the base's)")
+    if candidates is not None:
+        base_record = choose_base(candidates, chosen, args.base_records)
+        hearts = dict(base_record['hearts'])
+        if args.hearts != parser.get_default('hearts'):
+            wanted = parse_hearts(args.hearts)
+            hearts = {k: v for k, v in hearts.items() if k in wanted}
+        episodes, seed, act = base_record['episodes_per_state'], base_record['seed'], base_record['act']
     out = (args.out or default_out(args.new, args.rooms, args.families)).resolve()
     states = sum(len(s) for s in chosen.values())
     sides = 1 if base_record is not None else 2
