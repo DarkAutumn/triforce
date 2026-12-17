@@ -21,7 +21,7 @@ use zelda::clips::{dock_clip_at, dock_spot};
 use zelda::game_map::{dock_landing, dock_level};
 use zelda::objectives::{GameCompletion, ObjectiveKind, route_entry};
 use zelda::whirlwind::{LEVEL_INDEX, SUMMONED, Warp};
-use zelda::{Action, GameMap, GameView, LoadOptions, MapLocation, Session, Var};
+use zelda::{Action, Direction, GameMap, GameView, LoadOptions, MapLocation, Session, Var};
 
 type S = Session<Counted>;
 
@@ -397,4 +397,39 @@ fn a_missed_dock_warp_at_0x3f_leads_straight_back() {
     let objective = gc.objectives(Some(&south), &back);
     assert_eq!(gc.step(), Some(step), "back in from S: the whirlwind step, not step 185 (0x3f from S, out N)");
     assert_eq!(objective.next_rooms, [ow(0x31)].into());
+}
+
+/// CaveReentry (Dec 17): the dock warp's RECORDER turns Link to the facing its first play needs
+/// (`whirlwind::dock_facing`) before playing it, as the later plays do, so from the water spot both docks land where
+/// the route goes whatever way he faces. Played with his own facing, 0x3f's first play facing S or W (left and down
+/// step `TeleportingLevelIndex` down, asm:Whirlwind_StepLevelIndex) left the index short of Level 7 after the macro's
+/// plays, and the whirlwind set Link down in 0x77 (3 of 221 teachers' games). 0x55's two plays start either way (up
+/// then down, or down then up: the index back on Level 4), so its landing never depended on the facing.
+#[test]
+fn the_dock_warps_land_whatever_way_link_faces_on_the_spot() {
+    for (name, pieces, level, landing) in [("d3first_0_3fn_0", 0x5F, 7, 0x31), ("d3first_0_55n_v2_0", 0x1F, 4, 0x34)] {
+        for facing in [Direction::N, Direction::S, Direction::W, Direction::E] {
+            let Some(mut s) = off_the_raft(name, pieces, 3) else { return };
+            let dock = s.state().full_location();
+            s.set_warp(Some(Warp::Dock { level, unaided: true }));
+            act(&mut s, "MOVE S 8");
+            for _ in 0..8 {
+                if allowed(&s, "CLIP N") {
+                    break;
+                }
+                act(&mut s, "MOVE W 8");
+            }
+            act(&mut s, "CLIP N");
+            s.apply_ram(&[(Var::LinkDirection, facing.value())]);
+            act(&mut s, "RECORDER");
+            for _ in 0..100 {
+                let st = s.state();
+                if st.mode() == 5 && st.link.status == 0 && st.full_location() != dock {
+                    break;
+                }
+                act(&mut s, "WAIT 4");
+            }
+            assert_eq!(s.state().full_location(), ow(landing), "{name} facing {facing:?}: {:?}", at(&s));
+        }
+    }
 }

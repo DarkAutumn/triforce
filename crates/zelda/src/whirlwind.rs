@@ -159,6 +159,26 @@ pub fn macro_facing(state: &GameView, level: u8) -> Option<Direction> {
         .map(|(_, d)| d)
 }
 
+/// The facing a dock warp's first play ([`Warp::Dock`], Link in the water on the dock's row) is made with in
+/// `state`: Link's own when it starts a sequence of the fewest plays ([`plays`]), else N for a step up or W for a step
+/// down, as `Executor::run_warp` turns him before each later play (the water ahead blocks both: the turn moves him
+/// not; S and E would). None when no play is to be made, the recorder can't be played, or the turn can't be made
+/// (`crate::attack::plan`: Link shoved or held). Played with his own facing whatever it was, a first play facing S at
+/// 0x3f (Link knocked round by a hit) stepped `TeleportingLevelIndex` down: the macro's two plays left it short of
+/// Level 7 and the whirlwind set him down in 0x77 (CaveReentry, Dec 17: 3 of 221 teachers' games).
+pub fn dock_facing(state: &GameView, level: u8) -> Option<Direction> {
+    let Plan::Play { facings, .. } = plan(state, level) else { return None };
+    if state.level() != 0 || !crate::actions::recorder_playable(state) {
+        return None;
+    }
+    let facing = state.link.direction;
+    if facings & facing.value() != 0 {
+        return Some(facing);
+    }
+    let turn = if facings & FACING_UP != 0 { Direction::N } else { Direction::W };
+    crate::attack::plan(state, crate::ActionKind::Recorder, turn).map(|_| turn)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
