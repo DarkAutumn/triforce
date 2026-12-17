@@ -106,6 +106,15 @@ const MAX_DOCK_WAIT_FRAMES: u32 = 200;
 /// Frames in a row the opening walk-stab's walk may leave Link where he was before it gives up on that leg
 /// ([`Executor::walk_ganon_opening`]; Link's walk moves him on every frame or two).
 const MAX_OPENING_STILL_FRAMES: u32 = 8;
+/// Frames [`Executor::ganon_opening_stab_spot`] plays a stab ahead for its hit (it lands 5 frames after the press).
+const OPENING_STAB_LOOKAHEAD: u32 = 16;
+/// Frames the opening's stab may wait for the hit's parity ([`Executor::walk_ganon_opening`]): one where the press
+/// sets the hit's frame, more where his own step does.
+const OPENING_WAIT_TRIES: u32 = 4;
+/// asm:FrameCounter, asm:ObjTimer and asm:ObjHP (+ slot).
+const ADDR_FRAME_COUNTER: usize = 0x15;
+const OBJ_TIMER: usize = 0x28;
+const OBJ_HP: usize = 0x485;
 const ADDR_LADDER_SLOT: usize = 0x64;
 const OBJ_X: usize = 0x70;
 const OBJ_Y: usize = 0x84;
@@ -461,6 +470,11 @@ pub struct Executor<S> {
     /// `crate::Session::act` for the one decision `crate::objectives::ganon_opening` names, cleared by the action): a
     /// SWORD walks the line first ([`Executor::walk_ganon_opening`]), then swings.
     pub ganon_opening: bool,
+    /// The route's opening walk-stab is on and could play (set by `crate::Session::act`: the macro on, the sword
+    /// ready): on the frames an action plays with no buttons, Up instead while
+    /// [`crate::objectives::ganon_opening_lead_in`] holds (GanonOpening, Dec 17: the scene's one free frame and the
+    /// frame after control, 2 and 1 pixels up the line before its walk starts).
+    pub ganon_lead_in: bool,
     /// The latched buttons (A, B, Select, Start) the game read as held when this action began
     /// ([`latched_held`]): the action's first frame that presses one of them is preceded by one frame of no buttons.
     release: u8,
@@ -493,6 +507,7 @@ impl<S> Default for Executor<S> {
             dock_clips: false,
             ganon_unseen: false,
             ganon_opening: false,
+            ganon_lead_in: false,
             release: 0,
         }
     }
@@ -504,6 +519,8 @@ impl<S> Executor<S> {
         self.was_in_cave = false;
         self.just_exited_cave = false;
         self.last_pre_entry = None;
+        // A load's frames before its first decision are the state's own, not the last episode's lead-in.
+        self.ganon_lead_in = false;
     }
 
     /// Skips frames until Link is controllable, then one frame more (a load's first decision is where it always
@@ -589,7 +606,9 @@ impl<S> Executor<S> {
                 // MOVE after which only the boomerang's catch pose was waited out: Link is in its `$31` tail, six
                 // frames in which he walks and the mask offers the attacks (`run_attack` waits it out before its press).
                 if (action.kind != ActionKind::Move && !in_shove) || transition || m.frame == start {
-                    self.step(m, 0, 1);
+                    // Up on the opening's lead-in, the frame after Ganon's scene (`idle_pad`).
+                    let pad = self.idle_pad(m);
+                    self.step(m, pad, 1);
                     // A boomerang caught on that frame puts Link in its pose: no decision comes in it either.
                     if m.read(ADDR_LINK_STATUS) & 0xF0 == CATCH_POSE {
                         self.skip_uncontrollable(m, Some(location), capture)?;
@@ -940,9 +959,10 @@ impl<S> Executor<S> {
 
     /// The walk of the opening walk-stab ([`Executor::ganon_opening`]; C115): UP until Link's Y is
     /// `crate::objectives::GANON_OPENING_ROW` or above, then LEFT until his X is
-    /// `crate::objectives::GANON_OPENING_STAB_X` or less, each frame watched as any walk is. A hit, a room change or
-    /// game over ends it (returned; no swing follows); so does a leg that stops moving him (a wall: the swing comes
-    /// from where he stands).
+    /// `crate::objectives::GANON_OPENING_STAB_X` or less, each frame watched as any walk is, then frames of no buttons
+    /// while the stab would send him to the other corner ([`Executor::ganon_opening_stab_spot`]). A hit, a room
+    /// change or game over ends it (returned; no swing follows); so does a leg that stops moving him (a wall: the
+    /// swing comes from where he stands).
     fn walk_ganon_opening<N: Nes>(&mut self, m: &mut Machine<N>) -> Option<Interrupt> {
         use crate::objectives::{GANON_OPENING_ROW, GANON_OPENING_STAB_X};
         let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
@@ -961,7 +981,51 @@ impl<S> Executor<S> {
                 before = after;
             }
         }
+        // A frame's wait flips the hit's parity when the press decides the hit's frame; when he walks into a blade
+        // already out, it does not, so look again (a few frames: his step brings him into reach within them).
+        for _ in 0..OPENING_WAIT_TRIES {
+            if self.ganon_opening_stab_spot(m).is_none_or(|spot| spot == crate::objectives::GANON_OPENING_SPOT) {
+                break;
+            }
+            self.step(m, 0, 1);
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
+            if let Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) =
+                detect_interrupt(&before, &after, start_near)
+            {
+                return Some(i);
+            }
+            before = after;
+        }
         None
+    }
+
+    /// The jump spot (`crate::objectives::GANON_JUMP_SPOTS`) the opening's stab, pressed on this frame, sends Ganon
+    /// to: the swing played ahead on the emulator (A on two frames, then no buttons: A is read as a new press only,
+    /// so this is [`Executor::run_attack`]'s press whether or not it holds its second frame) until his sword-phase
+    /// counter drops, the frame counter and his timer read on that frame
+    /// (`crate::objectives::ganon_jump_spot`), and the machine put back. None when no hit lands within
+    /// [`OPENING_STAB_LOOKAHEAD`] frames.
+    fn ganon_opening_stab_spot<N: Nes>(&mut self, m: &mut Machine<N>) -> Option<usize> {
+        let slot = (1..=11).find(|&s| m.read(OBJ_ID + s) == crate::enums::enemy::GANON)?;
+        let hp = m.read(OBJ_HP + slot);
+        let (saved, rendered) = (m.nes.snapshot(), m.nes.rendered());
+        let mut spot = None;
+        for i in 0..OPENING_STAB_LOOKAHEAD {
+            m.nes.run_frame(if i < 2 { buttons::A } else { 0 }, false);
+            if m.read(OBJ_HP + slot) != hp {
+                spot = Some(crate::objectives::ganon_jump_spot(m.read(ADDR_FRAME_COUNTER), m.read(OBJ_TIMER + slot)));
+                break;
+            }
+        }
+        m.nes.restore_keeping_frame(&saved, rendered);
+        spot
+    }
+
+    /// The buttons of a frame an action plays without input of its own: Up on the opening's lead-in
+    /// ([`Executor::ganon_lead_in`]), else none.
+    fn idle_pad<N: Nes>(&self, m: &Machine<N>) -> u8 {
+        let lead_in = self.ganon_lead_in && crate::objectives::ganon_opening_lead_in(|a| m.read(usize::from(a)));
+        if lead_in { buttons::UP } else { 0 }
     }
 
     /// An attack played with the controller alone ([`crate::attack`]; no RAM is written): the item sub-screen
@@ -1255,7 +1319,9 @@ impl<S> Executor<S> {
                 }
                 halted = status & STUN_FLAG != 0;
                 transition |= other;
-                self.step(m, 0, 1);
+                // Up on the opening's lead-in: Ganon's scene lets Link walk on one of its frames (`idle_pad`).
+                let pad = self.idle_pad(m);
+                self.step(m, pad, 1);
                 continue;
             }
             controllable = true;

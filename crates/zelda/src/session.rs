@@ -401,6 +401,7 @@ impl<N: Nes> Session<N> {
     /// The route plays the opening walk-stab in Ganon's room (the `ganon_opening` field's); the mask is recomputed
     /// when it changes.
     pub fn set_ganon_opening(&mut self, on: bool) {
+        self.executor.ganon_lead_in &= on;
         if self.ganon_opening != on {
             self.ganon_opening = on;
             self.refresh_mask();
@@ -775,6 +776,9 @@ impl<N: Nes> Session<N> {
             && !shoved
             && self.mask.is_allowed(&action)
             && crate::objectives::ganon_opening(&prev);
+        // Its lead-in (Up on the frames after this action with no buttons of their own) where the opening could be
+        // forced at the next decision.
+        self.executor.ganon_lead_in = self.opening_armed(&prev);
         let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
             Ok(result) => result,
             Err(e) => {
@@ -997,21 +1001,26 @@ impl<N: Nes> Session<N> {
             Some(Warp::Dock { level, unaided: true }) => unaided_dock_mask(&mut mask, state, level, self.clips_effective()),
             Some(Warp::Whirlwind { .. }) | None => {}
         }
-        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; not
-        // with the sword cursed (a Bubble's: the swing would be no stab), absent, or switched off by the task. The base
-        // mask may not offer SWORD at control (the swing is not ready on the fight's first frames); the walk gives it
-        // the time.
-        if self.ganon_opening
+        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone where it is armed (`opening_armed`), which the
+        // executor plays as the whole line. The base mask may not offer SWORD at control (the swing is not ready on the
+        // fight's first frames); the walk gives it the time.
+        if self.opening_armed(state)
             && !shoved
-            && !state.is_sword_blocked()
-            && state.sword() != crate::enums::SwordKind::None
-            && !self.disabled_kinds.contains(&ActionKind::Sword)
             && crate::objectives::ganon_opening(state)
         {
             mask = ActionMask::default();
             mask.allow(ActionKind::Sword, Some(Direction::W));
         }
         mask
+    }
+
+    /// The route's opening walk-stab could be forced in `state`'s fight: the macro on, the sword there, uncursed (a
+    /// Bubble's curse: the swing would be no stab) and not switched off by the task.
+    fn opening_armed(&self, state: &GameView) -> bool {
+        self.ganon_opening
+            && !state.is_sword_blocked()
+            && state.sword() != crate::enums::SwordKind::None
+            && !self.disabled_kinds.contains(&ActionKind::Sword)
     }
 }
 
