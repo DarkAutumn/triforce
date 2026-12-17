@@ -412,7 +412,53 @@ are in "Measurements" below.
 
 ## The commands (2.0.5.0's sets, the day it lands)
 
-(to come with the smoke)
+From a frozen worktree cut at the reviewed commit of this branch's merge (r45-int), so every job reads one code. Set
+`A` and `B` to 2.0.5.0's two official 2,500-game sets from power on (the eval-chain records with their replays and
+`.meta.json`, as the visit index reads a set), `NAME` to the snapshot's name (`2612DD-rewrite1`, a demos name) and
+`STUDENT` to 2.0.5.0's store team (`2.0.5.0` once promoted; its act modes are the slots' own).
+
+```bash
+A=.../2.0.5.0-po-a.jsonl; B=.../2.0.5.0-po-b.jsonl; NAME=2612DD-rewrite1; STUDENT=2.0.5.0
+T=".venv/bin/triforce job run --agent AGENT --task 2.0.5.1"
+
+# 0. The visit index (criteria version 3) and the sample, as the mined demonstrations are made (docs/lab.md "Mined
+#    demonstrations"): build each set in parts and merge, sample both at N=150; the base demos from the same sample.
+for I in $(seq 0 31); do $T --subtask index-a-$I --express --timeout 15m \
+   --desc "visit index (v3) of 2.0.5.0 set A, part $I of 32" -- \
+   .venv/bin/python -m triforce.visit_index build $A --part $I/32 --jobs 7; done     # the same for $B
+$T --subtask index-merge --express --timeout 10m --desc "visit index of 2.0.5.0: merge both sets" -- \
+   sh -c ".venv/bin/python -m triforce.visit_index merge $A && .venv/bin/python -m triforce.visit_index merge $B"
+$T --subtask sample --express --timeout 10m --desc "visit sample N=150 of 2.0.5.0's 5,000 games" -- \
+   .venv/bin/python -m triforce.visit_index sample $A $B --n 150 --out SAMPLE.jsonl
+for I in $(seq 0 7); do $T --subtask demos-$I --express --timeout 15m --desc "base demos of the sample, part $I/8" \
+   -- .venv/bin/python -m triforce.visit_index demos SAMPLE.jsonl --out BASE --part $I/8 --jobs 8; done
+$T --subtask demos-merge --express --timeout 10m --desc "base demos: merge" -- \
+   .venv/bin/python -m triforce.visit_index demos-merge SAMPLE.jsonl --out BASE
+
+# 1. Pass 1, the scan: one detached regular job, its bar "replays" (label scan).
+$T --subtask rewrite-scan --detach --timeout 4h \
+   --desc "demo rewrite pass 1: every swing and bomb of 2.0.5.0's sampled visits" -- \
+   .venv/bin/python -m triforce.demo_rewrite scan SAMPLE.jsonl --name $NAME --jobs 8
+.venv/bin/python -m triforce.demo_rewrite status --name $NAME                      # the room table, any time
+
+# 2. The estimate, then pass 2, the rewalk: one detached regular job, its bar "visits" (label rewalk).
+.venv/bin/python -m triforce.demo_rewrite rewalk --name $NAME --student $STUDENT --jobs 8 --estimate
+$T --subtask rewrite-rewalk --detach --timeout 48h \
+   --desc "demo rewrite pass 2: rewalk 2.0.5.0's visits to rewrite with its student and the aids" -- \
+   .venv/bin/python -m triforce.demo_rewrite rewalk --name $NAME --student $STUDENT --jobs 8
+#    the drops again with a bigger budget (a second sweep, same bar label):
+$T --subtask rewrite-retry --detach --timeout 24h --desc "demo rewrite pass 2: the drops again" -- \
+   .venv/bin/python -m triforce.demo_rewrite rewalk --name $NAME --student $STUDENT --jobs 8 \
+   --retry over-budget no-safe-branch unqualified --budget-frames 450000 --wall 300
+
+# 3. The recheck, the corpus and its snapshot: one job, its bar "visits" (label finish).
+$T --subtask rewrite-finish --express --timeout 1h --desc "demo rewrite: recheck, write and install $NAME" -- \
+   .venv/bin/python -m triforce.demo_rewrite finish --name $NAME --base BASE --install --jobs 8
+```
+
+Stopping a pass: `systemctl --user stop UNIT` (the unit `triforce job run --detach` printed), or one SIGTERM to the
+job; the same command goes on from the ledger. A dry run first: `scan ... --limit 50` and `rewalk ... --limit 40`
+under another name.
 
 ## Reviews
 

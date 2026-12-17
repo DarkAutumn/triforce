@@ -160,18 +160,33 @@ fn a_swing_into_the_fuse_fails_the_spoil_check_and_the_record_names_it() {
     let Some(mut env) = garden(&[(176, 125, FACING_N)]) else { return };
     assert!(env.check_spoil(act("SWORD E")).is_none(), "no bomb live: no check");
     env.step(act("BOMB E")).unwrap();
-    for _ in 0..5 {
-        env.step(act("WAIT 8")).unwrap();
+    let laid = env.bomb_audit().live_bombs()[0].0;
+    // To 12 frames or fewer of the fuse left (asm:Bomb_StateTimes: state $12 for $30 frames, `ObjTimer` counting
+    // down): the sword's hit on frame 4 flashes the Darknut ($10 ticks, about 32 frames) through the blast's $18
+    // frames, and the clock holds it in the blast (no shove away).
+    let fuse = |env: &Env| (env.session().state().peek(0xAC + 0x10), env.session().state().peek(0x28 + 0x10));
+    let mut waits = 0;
+    while fuse(&env).0 == 0x12 && fuse(&env).1 > 12 {
+        env.step(act("WAIT 4")).unwrap();
+        waits += 1;
     }
+    let (state, left) = fuse(&env);
+    assert!(state == 0x12 && left >= 6, "the fuse: state ${state:02X}, {left} left");
     assert!(env.bomb_audit().live());
     let (fails, why, frames) = env.check_spoil(act("SWORD E")).expect("a bomb live");
     assert!(fails && why == "spoiled" && frames > 0, "{fails} {why} {frames}");
     let (fails, _, _) = env.check_spoil(act("SWORD W")).expect("a bomb live");
     assert!(!fails, "a swing away from the bomb's target");
-    exact(&mut env, |e| drop(e.check_spoil(act("SWORD E"))), "WAIT 8");
+    exact(
+        &mut env,
+        |e| {
+            let _ = e.check_spoil(act("SWORD E"));
+        },
+        "WAIT 8",
+    );
 
     // Played: the record says which step spoiled it.
-    let swing = env.bomb_audit().live_bombs()[0].0 + 6; // the BOMB step, five WAITs, then the swing
+    let swing = laid + 1 + waits;
     env.step(act("SWORD E")).unwrap();
     let ended = settle(&mut env);
     assert!(ended[0].spoiled && ended[0].spoiled_by_swing, "{:?}", ended[0]);
