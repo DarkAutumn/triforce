@@ -12,7 +12,9 @@ there (the tests check it still finds it):
 - `missed-bomb`: a bomb laid whose look-ahead credits nothing and whose blast hurt nothing (the bomb check fails it);
 - `spoiled-bomb`: a sword swing that spoiled a live bomb (the record names it, the spoil check fails it before it
   is played);
-- `wall-bomb`: a bomb at a wall-fight room's route wall (1x53, 9x56) that opened it: a hit, no defect.
+- `wall-bomb`: a bomb at a wall-fight room's route wall (1x53, 9x56) that opened it: a hit, no defect;
+- `wall-exit`: a bomb at a route wall (4x21, 9x06) whose hole Link walks through in the step its wall opens (the
+  record sees the opening from the room he leaves by): a hit, no defect.
 
     python tests/fixtures/demo_rewrite/make_fixtures.py [CASE ...]      # a job: triforce job run ... --
 """
@@ -28,8 +30,10 @@ from triforce import jobs, demo_rewrite as S, visit_index as V
 HERE = Path(__file__).resolve().parent
 SAMPLE = Path.home() / 'git/triforce-gen55/target/nopickup/sets/route-po+fresh.sample-150.jsonl'
 SWING_ROOMS = ('5x65', '5x47', '5x26', '5x66', '3x59', '1x53', '2x1e', '7x1b')
-BOMB_ROOMS = ('1x53', '9x56', '5x05', '3x59', '8x5e', '8x3e', '4x31', '4x32', '3x5a', '5x66', '4x12', '1x35')
-CASES = ('plain-wrong', 'all-right', 'beams', 'missed-bomb', 'spoiled-bomb', 'wall-bomb')
+BOMB_ROOMS = ('1x53', '9x56', '4x21', '9x06', '5x05', '3x59', '8x5e', '8x3e', '4x31', '4x32', '3x5a', '5x66', '4x12',
+              '1x35')
+BOMB_CASES = {'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit'}
+CASES = ('plain-wrong', 'all-right', 'beams', 'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit')
 
 
 def judged_visit(row, replay, game, links) -> list:
@@ -124,13 +128,17 @@ def bomb_cases(wanted: set, row, replay, game, links) -> None:
                 write('spoiled-bomb', row, replay, {'spoiled': {'k': d['k'], 'taken': texts[d['k']],
                                                                 'laid': d['laid'], 'check': check}})
                 break
-    if 'wall-bomb' in wanted and row['room'] in ('1x53', '9x56'):
+    if wanted & {'wall-bomb', 'wall-exit'} and row['room'] in ('1x53', '9x56', '4x21', '9x06'):
         env = V.play_recorded(row, 'd3first', replay, game, links, check_ram=False).env
-        walls = [b for b in env.bombs['ended'] if b['wall']]
-        if walls and not any(d['kind'] == 'missed-bomb' and d['k'] == walls[0]['laid'] for d in defects):
-            wanted.discard('wall-bomb')
-            write('wall-bomb', row, replay, {'wall': {'k': walls[0]['laid'], 'taken': texts[walls[0]['laid']],
-                                                      'hurt': walls[0]['hurt'], 'defects': defects}})
+        for b in (b for b in env.bombs['ended'] if b['wall']):
+            if any(d['kind'] == 'missed-bomb' and d['k'] == b['laid'] for d in defects):
+                continue
+            name = 'wall-exit' if b['cut_short'] else 'wall-bomb'
+            if name in wanted and (name == 'wall-exit' or row['room'] in ('1x53', '9x56')):
+                wanted.discard(name)
+                write(name, row, replay, {'wall': {'k': b['laid'], 'taken': texts[b['laid']], 'hurt': b['hurt'],
+                                                   'cut_short': b['cut_short'], 'defects': defects}})
+                break
 
 
 def main(names) -> int:
@@ -139,7 +147,7 @@ def main(names) -> int:
     dirs = S.set_dirs(header)
     wanted = set(names or CASES)
     rooms = set(SWING_ROOMS if wanted & {'plain-wrong', 'all-right', 'beams'} else ()) \
-        | set(BOMB_ROOMS if wanted & {'missed-bomb', 'spoiled-bomb', 'wall-bomb'} else ())
+        | set(BOMB_ROOMS if wanted & BOMB_CASES else ())
     for row in sorted((r for r in rows if r['room'] in rooms), key=lambda r: (r['set'], r['seed'], r['frame_in'])):
         if not wanted:
             break
@@ -148,7 +156,7 @@ def main(names) -> int:
             links = Path(links)
             if row['room'] in SWING_ROOMS and wanted & {'plain-wrong', 'all-right', 'beams'}:
                 swing_cases(wanted, row, replay, game, links)
-            if row['room'] in BOMB_ROOMS and wanted & {'missed-bomb', 'spoiled-bomb', 'wall-bomb'}:
+            if row['room'] in BOMB_ROOMS and wanted & BOMB_CASES:
                 bomb_cases(wanted, row, replay, game, links)
     if wanted:
         print(f"not found: {', '.join(sorted(wanted))}", file=sys.stderr)

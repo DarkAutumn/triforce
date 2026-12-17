@@ -227,18 +227,32 @@ impl BombAudit {
                 b.settled = Some((s.spoiled(), s.spoiled_by_swing(), unlanded));
             }
         }
-        // A route wall that opened this step: the earliest bomb pending at it opened it.
-        if !gone {
-            let mut targets: Vec<BombTarget> = Vec::new();
-            for t in self.live.iter().filter_map(|b| b.wall) {
-                if !targets.contains(&t) {
-                    targets.push(t);
-                }
+        // A route wall that opened this step: the earliest bomb pending at it opened it. On the step that leaves the
+        // room the new room is all `curr` shows: a wall shut as the step began that Link left through opened in it
+        // (no one walks through a shut bomb wall; the hole opens 8 frames after the blast and Link may be through it
+        // before the clouds are gone, in one step).
+        let room = prev.full_location();
+        let left_through = |t: BombTarget| match t {
+            BombTarget::Wall(d) => prev
+                .game_map()
+                .get(room)
+                .and_then(|r| r.exits.get(d.name()))
+                .is_some_and(|e| e.destination == curr.full_location()),
+            BombTarget::Rock(_) => curr.full_location().in_cave && !room.in_cave,
+        };
+        let mut targets: Vec<BombTarget> = Vec::new();
+        for t in self.live.iter().filter_map(|b| b.wall) {
+            if !targets.contains(&t) {
+                targets.push(t);
             }
-            for t in targets.into_iter().filter(|t| !t.opened(prev) && t.opened(curr)) {
-                if let Some(b) = self.live.iter_mut().filter(|b| b.wall == Some(t) && !b.opened).min_by_key(|b| b.laid) {
-                    b.opened = true;
-                }
+        }
+        for t in targets {
+            let opened = !t.opened(prev) && if gone { left_through(t) } else { t.opened(curr) };
+            if !opened {
+                continue;
+            }
+            if let Some(b) = self.live.iter_mut().filter(|b| b.wall == Some(t) && !b.opened).min_by_key(|b| b.laid) {
+                b.opened = true;
             }
         }
         let laid: Vec<(u8, Position)> = if change.action.kind == ActionKind::Bomb && !gone {
@@ -253,7 +267,6 @@ impl BombAudit {
             }
             b.spent = gone || !bombs::bomb_unspent(curr, b.slot) || replaced(b);
         }
-        let room = prev.full_location();
         for &(slot, at) in &laid {
             let p = change.credit.bombs().find(|p| p.weapon.is_some_and(|w| weapon_slot(w) == slot));
             self.live.push(Live {

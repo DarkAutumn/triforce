@@ -146,7 +146,11 @@ from the steps' `Change`s; its record in the env's save and load) and **hits som
   the earliest bomb pending at it (the game tests a wall once, on the frame the blast ends, for the bomb within `$18`
   of the wall's hotspot on both axes, asm:Bomb_TryOpenWall, and starts the door 8 frames later; a second bomb at the
   same wall opens nothing, nor does one at a wall another bomb opened: FableDemoDesign P1). The bomb's end waits for
-  its clouds (`$0C` frames after the blast) so the opening is seen;
+  its clouds (`$0C` frames after the blast) so the opening is seen. **On the step that leaves the room** the state
+  after it is the next room's, so a wall shut as the step began that Link left through (the step ends in the room
+  behind that wall, or in its cave for a rock wall) opened during it: nobody walks through a shut bomb wall, and the
+  hole opens 8 frames after the blast while the clouds last 12, so Link can be through it in the same step (the
+  smoke's first scan read 4x21's and 9x06's wall bombs as missed for want of this: fixture `wall-exit`);
 - or a **Dodongo** was stunned by its smoke or swallowed it while it was live (`$437 + slot` up, his status to 2:
   `BossTransitions` as the critic reads them; neither is a blast hit, `critique_dodongo` prices them).
 

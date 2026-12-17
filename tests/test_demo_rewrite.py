@@ -158,15 +158,21 @@ class Counting:
         return self.env.check_spoil(text)
 
 
-def test_a_wall_bomb_in_a_wall_fight_room_is_a_hit(tmp_path):
+@pytest.mark.parametrize('name', ['wall-bomb', 'wall-exit'])
+def test_a_bomb_that_opens_a_route_wall_is_a_hit(name, tmp_path):
     """A bomb at 1x53's or 9x56's route wall (a wall-fight room) that opened it is no missed bomb, whatever it
-    caught; the bomb check calls it a route wall's."""
-    case, _ = fixture('wall-bomb')
+    caught; the bomb check calls it a route wall's. So is one whose hole Link walks through in the step it opens
+    (4x21, 9x06: the record sees the opening from the room he leaves by)."""
+    from triforce import visit_index as V
+    case, replay = fixture(name)
     w = case['wall']
-    record = scanned('wall-bomb', tmp_path)
+    record = scanned(name, tmp_path)
     assert not any(d['k'] == w['k'] for d in defects(record, 'missed-bomb')), record['defects']
-    check = env_at('wall-bomb', w['k'], tmp_path).check_bomb(w['taken'])
+    check = env_at(name, w['k'], tmp_path).check_bomb(w['taken'])
     assert check['hits'] and check['route_wall']
+    ended = V.play_recorded(case['row'], 'd3first', replay, None, tmp_path, check_ram=False).env.bombs['ended']
+    bomb = next(b for b in ended if b['laid'] == w['k'])
+    assert bomb['wall'] and not bomb['missed'] and bomb['cut_short'] == (name == 'wall-exit'), bomb
 
 
 def test_the_recheck_replays_rows_and_finds_the_defects(tmp_path):
