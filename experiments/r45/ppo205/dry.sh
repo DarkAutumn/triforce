@@ -4,9 +4,9 @@
 #
 #   dry.sh harvest   a stand-in harvest: gen5-teachers' 300 whole games from power on (stage 1's team chains, seeds
 #                    1000-1299, their replays) through `triforce.arrivals harvest`, the command the student's takes
-#   dry.sh card      (in a queue job) D0's pool, every arm's overlays on that harvest, U on all four families; then
-#                    `ppo.sh card`: P7 (plays, starts) for each, the recipe lab.train would record for each s1 and W's
-#                    s2, and D0's twin check against D
+#   dry.sh card      (in a queue job) D0's pool, every arm's overlays on that harvest, U on all three families; then
+#                    `ppo.sh card`: P7 (plays, starts) for each, the recipe lab.train would record for each s1 and G's
+#                    s2, and D's twin check against D0
 #   dry.sh first     (in a queue job) each arm's real command line (PAR=8), killed after its first iteration; then the
 #                    M15 guard: U from G's interrupted run refused without goriya, accepted with it (and trained one
 #                    iteration); a --load with no run.json or distill.json refused
@@ -36,9 +36,9 @@ card)
   {
   echo "== stand-in $LOAD, harvest $HDIR ($HMODEL), rehearsal $CACHE"
   $PPO select c1-768
-  for a in W G D D0 K; do echo "== tasks $a"; $PPO tasks $a; done
-  echo "== tasks U (all four)"; UNION=goriya,boss-digdogger,darknut,gibdo $PPO tasks U
-  $PPO card W G D D0 K U
+  for a in G D0 D K; do echo "== tasks $a"; $PPO tasks $a; done
+  echo "== tasks U (all three)"; UNION=goriya,boss-digdogger,darknut $PPO tasks U
+  $PPO card G D0 D K U
   } 2>&1 | tee $O/card.log ;;
 first)
   first() {   # ARM RUN: the arm's command line at PAR=8, stopped (SIGTERM) after its first iteration's line
@@ -51,13 +51,13 @@ first)
     local rc=0; wait $pid || rc=$?
     echo "== $r: exit $rc"; grep -E "^\[lab\] (store run|rehearsal|iter=1 )|refused|Error|error" $log | cut -c1-400 || true
   }
-  { for a in W G D D0 K; do first $a dry1-${a,,}; done
+  { for a in G D0 D K; do first $a dry1-${a,,}; done
     echo "== U from G's interrupted run without goriya (M15: must be refused)"
     LOAD=$NAME/dry1-g UNION=boss-digdogger,darknut $PPO tasks U >/dev/null && echo "NOT REFUSED" || echo "refused, as it must be"
     echo "== a --load with no run.json or distill.json (must be refused)"
-    LOAD=$NAME/no-such-run UNION=gibdo $PPO tasks U >/dev/null && echo "NOT REFUSED" || echo "refused, as it must be"
+    LOAD=$NAME/no-such-run UNION=goriya $PPO tasks U >/dev/null && echo "NOT REFUSED" || echo "refused, as it must be"
     echo "== U from G's interrupted run, goriya free again"
-    LOAD=$NAME/dry1-g UNION=goriya,boss-digdogger,darknut,gibdo $PPO tasks U >/dev/null
+    LOAD=$NAME/dry1-g UNION=goriya,boss-digdogger,darknut $PPO tasks U >/dev/null
     grep -o -- "--load [^ ]*" $O/tasks/U.args
     first U dry1-u
   } 2>&1 | tee $O/first.log ;;
