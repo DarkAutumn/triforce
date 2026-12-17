@@ -3248,6 +3248,30 @@ file; the tools write it themselves, nobody runs anything for it.
   owner (default: the agent and task of the queue job whose command wrote the file, whose `--checkpoint` overrides
   also name the arm) and writes nothing beside the source. ID is a store id or a unique part of one; PATH a
   statistics file or an output with one beside it.
+- **The speed card** (2.0.5.1; the owner: speed is becoming the primary metric, the median and best times of
+  uncheated wins with a floor on wins). `triforce stats speed SET [--base BASE] [--threshold M:SS ...] [--names SET
+  [BASE]]` prints, for a chain of whole games from power on (an official set: `~/triforce-shared/replays/<VERSION>/
+  1000/chains/route-po-fresh.jsonl`): the wins and their rate ± se; the **uncheated** wins (no cheated bomb, key or
+  rupee: the run's `cheated_bombs`, `cheated_keys`, `cheated_rupees` all 0; a win whose records lack them is never
+  uncheated, and is counted aside); the board times of the wins and of the uncheated wins, best / p10 / median / p90
+  (nearest rank); wins inside 37:00 (the north star, 133,419 frames) with the uncheated ones; uncheated wins (and all
+  wins) at or under each `--threshold`, default 30:45 (the owner's target, #50 on the board) and 33:09 (2.0.4.0's
+  best, about #100): a win of F frames is at or under T when F ≤ T × 60.0988 (`board.NES_FPS`, `run_stats.within`);
+  and **where the time goes**: each dungeon `dN` (from entering it until Link is on the overworld with its triforce)
+  and the leg after it `post-dN`, cut at `eval_batch.route_segments`' milestone rooms (the steps' rooms are the
+  file's own), the median over the wins of the frames to entering its end and of the frames it took; Dungeon 9 ends
+  at Zelda. With `--base` (the same seeds) it pairs by seed: the win and uncheated-win differences ± se, and over the
+  games both won the median win of each, the difference of the medians and the mean paired difference ± se, and each
+  dungeon's and leg's medians over those games and their difference. A board time here is the chain record's
+  `frames` (power on's first controllable frame to the end); the board's own (`board.board_time`, played from the
+  replay: the landing's `best/*.json` `board_frames`) differs by a few frames (2.0.4.0's best, seed 314: 119,555
+  against 119,556; 2.0.3.0's, seed 1227: 119,329 against 119,325). SET and BASE are what `show` takes, or a chain's
+  jsonl: its statistics beside it when they hold the per-run cheated items, else (files written before 2.0.5.0, every
+  official set to 2.0.4.0's) the records are read again (a job: `triforce job run --express`, about a minute for two
+  1000-game sets; nothing written or registered). The check (Dec 17), 2.0.4.0 against 2.0.3.0 on both official sets,
+  agrees with the landings' figures (`docs/model-versions.md`): fresh 623 (441), +18.2 ± 2.2 points, the median win
+  34:11.688 (33:56.080), 617 (439) inside 37:00, 27 (29) uncheated with the best 33:34.233 (33:05.547), +15.7 ± 3.6 s
+  in the 274 games both won; seeds 0-999 591 (467), +12.4 ± 2.2, 36 (29) uncheated, the best 33:09.307 (33:05.813).
 - **The new counters** (`zelda::beams`, round 40; additive, nothing a network sees or a reward pays): `shots_hit`, a
   step on which Link's flying sword shot stopped (slot $0E left state $10: asm:SwordShot_CheckMonsterCollision ends a
   shot on any monster it overlaps through asm:SwordShot_HandleBlocked, and the room bounds stop it the same way,
