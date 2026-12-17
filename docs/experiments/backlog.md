@@ -1282,6 +1282,17 @@ paired on fresh seeds and 9x16's hits a visit.
     the same test. 8-16 threads a visit until a few come out with no damage and every swing right. Those visits
     replace the mined ones in the rooms that needed a fix; rooms that didn't keep theirs. Once is enough (the owner:
     later generations inherit it from their own play).
+  - **Bombs, too** (the owner, Dec 17; built as the demonstration rewrite, agent DemoRewrite): the rewritten visits
+    also never spoil a bomb with the sword and never lay a bomb that hits nothing. In the rewalk, a BOMB that the
+    look-ahead says hits nothing (no monster, no route wall) is masked and the student re-draws (another direction or
+    another action); a swing that would spoil a live bomb is masked with the split forms sweeping through that
+    direction, and the student re-draws, looping until the pick spoils nothing. A visit that takes a refused treasure
+    (5x65 heading W, its bombs) is never a demonstration (visit criteria v3). Aids for demonstrations only, never the
+    model's. Not handled here (the owner): `treasure: skip` items taken, a primed 10th-kill drop lost.
+  - **5x65's westbound bomb pickup empties the bag at Digdogger** (PPOPrep205, Dec 17): 35 of the 39 zero-bomb
+    arrivals at 5x24 in gen5-teachers' d5 chain took 5x65's refused bombs on the first pass and spent them; every 5x24
+    death there came with no bombs. The PPO arm on the Gibdos (W) was dropped for 2.0.5.0 (the owner: ".1 is next");
+    for 2.0.5.1 the v3 criterion keeps those visits out of the demonstrations.
 
 - **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
   rollout-bound training's steps/s follow the CPU it gets: gen5-others/r1 ran 764 steps/s with nothing beside it, 28%
