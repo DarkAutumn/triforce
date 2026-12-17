@@ -18,7 +18,10 @@ there (the tests check it still finds it):
 - `dodongo-bomb`: Dodongo's room 2x0e, a bomb he was stunned by (its blast or clouds) or swallowed: a hit, no
   defect, though the blast hurt nothing.
 
-    python tests/fixtures/demo_rewrite/make_fixtures.py [CASE ...]      # a job: triforce job run ... --
+    python tests/fixtures/demo_rewrite/make_fixtures.py [--sample FILE] [CASE ...]   # a job: triforce job run ... --
+
+`dodongo-bomb` comes from the demonstration rewrite's smoke sample (`--sample`, 2.0.4.0's first 25 + 25 games, every
+visit): the N=150 sample's 2x0e visits hold no bomb the Dodongo took that its blast didn't also hurt.
 """
 
 import json
@@ -151,13 +154,19 @@ def bomb_cases(wanted: set, row, replay, game, links) -> None:
                 break
 
 
-def main(names) -> int:
+def main(args) -> int:
     jobs.require_job()
-    header, rows = V.read_sample(SAMPLE)
+    sample = SAMPLE
+    if args[:1] == ['--sample']:
+        sample, args = Path(args[1]), args[2:]
+    names = args
+    header, rows = V.read_sample(sample)
     dirs = S.set_dirs(header)
     wanted = set(names or CASES)
+    # The cases found in given rooms look only there; the others in every bomb room.
+    only = {'wall-bomb': ('1x53', '9x56'), 'wall-exit': ('4x21', '9x06'), 'dodongo-bomb': ('2x0e',)}
     rooms = set(SWING_ROOMS if wanted & {'plain-wrong', 'all-right', 'beams'} else ()) \
-        | set(BOMB_ROOMS if wanted & BOMB_CASES else ())
+        | {room for case in wanted & BOMB_CASES for room in only.get(case, BOMB_ROOMS)}
     for row in sorted((r for r in rows if r['room'] in rooms), key=lambda r: (r['set'], r['seed'], r['frame_in'])):
         if not wanted:
             break
