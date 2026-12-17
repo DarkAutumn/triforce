@@ -98,6 +98,9 @@ const MAX_DOCK_WAIT_FRAMES: u32 = 200;
 const MAX_OPENING_STILL_FRAMES: u32 = 8;
 /// Frames [`Executor::ganon_opening_stab_spot`] plays a stab ahead for its hit (it lands 5 frames after the press).
 const OPENING_STAB_LOOKAHEAD: u32 = 16;
+/// Frames the opening's stab may wait for the hit's parity ([`Executor::walk_ganon_opening`]): one where the press
+/// sets the hit's frame, more where his own step does.
+const OPENING_WAIT_TRIES: u32 = 4;
 /// asm:FrameCounter, asm:ObjTimer and asm:ObjHP (+ slot).
 const ADDR_FRAME_COUNTER: usize = 0x15;
 const OBJ_TIMER: usize = 0x28;
@@ -506,6 +509,8 @@ impl<S> Executor<S> {
         self.was_in_cave = false;
         self.just_exited_cave = false;
         self.last_pre_entry = None;
+        // A load's frames before its first decision are the state's own, not the last episode's lead-in.
+        self.ganon_lead_in = false;
     }
 
     /// Skips frames until Link is controllable, then one frame more (a load's first decision is where it always
@@ -944,8 +949,8 @@ impl<S> Executor<S> {
 
     /// The walk of the opening walk-stab ([`Executor::ganon_opening`]; C115): UP until Link's Y is
     /// `crate::objectives::GANON_OPENING_ROW` or above, then LEFT until his X is
-    /// `crate::objectives::GANON_OPENING_STAB_X` or less, each frame watched as any walk is, then one frame of no
-    /// buttons when the stab would send him to the other corner ([`Executor::ganon_opening_stab_spot`]). A hit, a room
+    /// `crate::objectives::GANON_OPENING_STAB_X` or less, each frame watched as any walk is, then frames of no buttons
+    /// while the stab would send him to the other corner ([`Executor::ganon_opening_stab_spot`]). A hit, a room
     /// change or game over ends it (returned; no swing follows); so does a leg that stops moving him (a wall: the
     /// swing comes from where he stands).
     fn walk_ganon_opening<N: Nes>(&mut self, m: &mut Machine<N>) -> Option<Interrupt> {
@@ -966,7 +971,12 @@ impl<S> Executor<S> {
                 before = after;
             }
         }
-        if self.ganon_opening_stab_spot(m).is_some_and(|spot| spot != crate::objectives::GANON_OPENING_SPOT) {
+        // A frame's wait flips the hit's parity when the press decides the hit's frame; when he walks into a blade
+        // already out, it does not, so look again (a few frames: his step brings him into reach within them).
+        for _ in 0..OPENING_WAIT_TRIES {
+            if self.ganon_opening_stab_spot(m).is_none_or(|spot| spot == crate::objectives::GANON_OPENING_SPOT) {
+                break;
+            }
             self.step(m, 0, 1);
             let after = FrameWatch::new(m.ram(), self.ganon_unseen);
             if let Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) =
@@ -974,13 +984,15 @@ impl<S> Executor<S> {
             {
                 return Some(i);
             }
+            before = after;
         }
         None
     }
 
     /// The jump spot (`crate::objectives::GANON_JUMP_SPOTS`) the opening's stab, pressed on this frame, sends Ganon
-    /// to: the swing played ahead on the emulator (A held two frames, as [`Executor::run_attack`] presses it, then no
-    /// buttons) until his sword-phase counter drops, the frame counter and his timer read on that frame
+    /// to: the swing played ahead on the emulator (A on two frames, then no buttons: A is read as a new press only,
+    /// so this is [`Executor::run_attack`]'s press whether or not it holds its second frame) until his sword-phase
+    /// counter drops, the frame counter and his timer read on that frame
     /// (`crate::objectives::ganon_jump_spot`), and the machine put back. None when no hit lands within
     /// [`OPENING_STAB_LOOKAHEAD`] frames.
     fn ganon_opening_stab_spot<N: Nes>(&mut self, m: &mut Machine<N>) -> Option<usize> {

@@ -2878,9 +2878,10 @@ pub const GANON_OPENING_COLUMN: u8 = 0x78;
 pub const GANON_OPENING_ROW: u8 = 0x6D;
 pub const GANON_OPENING_STAB_X: u8 = 0x72;
 /// The jump spot the opening's hit sends him to ([`GANON_JUMP_SPOTS`] index 1, X `$B0`): the corner the networks fight
-/// from. The stab waits a frame when it would land on the other parity (`crate::executor::Executor::ganon_opening`;
+/// from. The stab waits while it would land on the other parity (`crate::executor::Executor::ganon_opening`;
 /// GanonOpening, Dec 17: gen5-ganon's second hit came 126-134 frames after the opening's when he went to `$B0`,
-/// 311-370 when he went to `$30`, 133 and 153 of 286 fights).
+/// 311-370 when he went to `$30`, 133 and 153 of 286 fights). An odd number of paused frames while he is shown would
+/// still swap it (enemies.md "Ganon").
 pub const GANON_OPENING_SPOT: usize = 1;
 /// The opening plays on a decision this many of his hidden frames into the fight at most (the first decision comes
 /// on control, a frame or two in).
@@ -2893,16 +2894,22 @@ const OBJ_TYPE: u16 = 0x34F;
 /// asm:ObjX, asm:ObjY (+ slot; slot 0 is Link).
 const OBJ_X: u16 = 0x70;
 const OBJ_Y: u16 = 0x84;
+/// asm:ObjState (+ slot): 0 while Ganon is blue.
+const OBJ_STATE: u16 = 0xAC;
+/// asm:Wizzrobe_ObjBlueTurnCounter (+ slot): Ganon's, 0 through the scene, past `$3F` from his first step.
+const TURN_COUNTER: u16 = 0x412;
 
 /// The opening's lead-in, read from RAM alone (the executor's frames between decisions): Ganon's entry scene or the
-/// fight's first frames, he unhit on his spawn (he stands there through the scene and his first 63 fight frames), and
-/// Link on the line's column below its row. Up pressed on these frames moves Link only where the game lets him walk:
-/// the scene's one free frame (asm:Ganon_Init's halt let go for a frame) and the frames after control.
+/// fight's first frames (blue, his turn counter short of his first step), he unhit on his spawn, and Link on the
+/// line's column below its row. Up pressed on these frames moves Link only where the game lets him walk: the scene's
+/// one free frame (asm:Link_CheckLiftItem's 256th call ends the lift for a frame) and the frames after control.
 pub fn ganon_opening_lead_in(peek: impl Fn(u16) -> u8) -> bool {
     let Some(slot) = (1..=11u16).find(|&s| peek(OBJ_TYPE + s) == crate::enums::enemy::GANON) else {
         return false;
     };
     peek(OBJ_HP + slot) == GANON_FULL_HP
+        && peek(OBJ_STATE + slot) == 0
+        && peek(TURN_COUNTER + slot) < 0x40
         && peek(GANON_DYING_COUNT + slot) == 0
         && (peek(OBJ_X + slot), peek(OBJ_Y + slot)) == GANON_OPENING_SPAWN
         && peek(OBJ_X) == GANON_OPENING_COLUMN
