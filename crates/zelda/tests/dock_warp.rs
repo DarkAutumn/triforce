@@ -381,7 +381,9 @@ fn a_missed_dock_warp_at_0x3f_leads_straight_back() {
     assert_ne!(objective.kind, ObjectiveKind::Cave);
     assert_eq!(objective.next_rooms, [ow(0x3f)].into(), "{objective:?}");
 
-    // Back S by the raft: the whirlwind step, a whirlwind to come again (the entry cleared `IsWhirlwindSummoned`).
+    // Back S by the raft: the whirlwind step, a whirlwind to come again (`IsWhirlwindSummoned` set again in 0x2f, so
+    // that it is 0x3f's entry that clears it: asm:Room_EnterCommon zeroes $300-$51F).
+    zelda::Nes::poke(s.nes_mut(), SUMMONED, 1);
     let (prev, state) = until_room_changes(&mut s, "MOVE S 8", 40);
     assert_eq!(state.full_location(), ow(0x3f));
     let objective = gc.objectives(Some(&prev), &state);
