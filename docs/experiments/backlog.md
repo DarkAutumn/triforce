@@ -1333,6 +1333,21 @@ paired on fresh seeds and 9x16's hits a visit.
   about 50-80 frames from the others checkpoint but no checkpoint came near 2.0.3.0 (best it540: 400/414 and
   386/425, at 0.25 hits in the 9x52 cave). Open: whether 2.0.3.0's demonstrations (or its recipe) explain the gap.
   No more Patra runs for 2.0.5.0 (the lead).
+- **Digdogger at 5x24 E without bombs: a route/economy question for 2.0.5.1** (Stage1Finish, Dec 17; plans #142,
+  #174). In gen5-teachers' chains (300 runs, seeds 1000-1299, gen62) 39 of the d5 scope's 282 arrivals at 5x24 E
+  carry no bomb (157 carry 4). All 21 deaths there had no bomb left, against gen4-teachers' 7 on 2.0.4.0's route.
+  Both teachers were played on the same harvested arrivals, 4 seeds a state (`~/git/triforce-gen53/target/s1run205/dx/`, jobs #8004-#8005).
+  With 0 bombs at entry they die in 34% (gen5 r1-it2745) and 48% (gen4 s1-it2745) of visits. With 1-3 bombs:
+  12.5% and 13.6%. With 4 or more: 4.0% and 10.8%. The teacher isn't the cause: the
+  no-boomerang route brings Link to Dungeon 5's boss without bombs. Open: whether the route should pick up bombs
+  before 5x24 or the reserve rule should change; or a continuation on low-bomb arrivals (it would help both
+  teachers). The D5/D7 check states hold 8 bombs and hide this.
+- **The darknut teacher leaves 8x3e by its N door** (Stage1Finish, Dec 17; plan #174; the lead: to stage 2/PPO).
+  Entered from S (8x4e), the route exits E. gen5-darknut/r1-it001710 goes N into the untagged 8x2e in 1.8% of real
+  arrivals (42 of 2392, the chains' d8/post-d6 harvest, 4 seeds a state), against gen4-darknut/s1's 0.5% (13).
+  gen5's deaths there are 1 against 8, and its hits 1.53 against 2.72. In the chains this lost 8 of 300 d8 runs
+  (gen4 0). No continuation: the risk to the Olive Garden pick (5x05 E) outweighs a few frames a game. Replay:
+  `~/git/triforce-gen53/target/s1run205/dx/dark5-r/00003082-other.tfreplay` (state `d3first_8_3es_h1010_10`, path state).
 - **A heart price in frames: measured, shelved** (FramePrice, Dec 15; the owner: "Let's shelve the pricing change";
   `~/zelda/research/frame-price/README.md`, branch `frame-price` at `4e628f71`, mode off, unreviewed). A hit's real
   time cost is small: 1-6 s all in (the visit's extra frames 15/25/78 at p10/median/p90 over the route, 75-155 in the
