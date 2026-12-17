@@ -1524,15 +1524,20 @@ impl GameCompletion {
         {
             self.step = self.adopt_plain_step(state, stretch);
         }
-        // A whirlwind step is played again whichever side Link comes back in by (round 26: a missed whirlwind comes
-        // again only after the room is entered again; 0x0b's way out and back is the Lost Hills).
-        if self.step.is_none()
-            && let Some(last) = self.last_step
+        // A whirlwind step not played out (Link left its room holding its progress: a missed whirlwind's retreat,
+        // `whirlwind_objective`) is never given up for an earlier step. Back in its room, from any side, it is played
+        // again (round 26: a missed whirlwind comes again only after the room is entered again; 0x0b's way out and back
+        // is the Lost Hills); any other room is off the route, its target the whirlwind's room (`pending_whirlwind`),
+        // so the neighbour leads straight back. `route_step_at` falls back on an earlier step of the same room and
+        // side: d3first's missed 0x3f dock warp (step 189) went N into 0x2f's step 186, its take-any cave and out
+        // again, or S through 0x4f into 0x3f's step 185 and on to the same (CaveReentry, Dec 17: 4-16% of the games
+        // that reach it, about 480 frames a loop).
+        if let Some(last) = self.last_step
+            && self.step.is_none_or(|s| s < last)
             && self.map.routes[&self.route][last].exit == RECORDER
-            && self.map.routes[&self.route][last].location() == state.full_location()
             && self.progress[last].matches(state)
         {
-            self.step = Some(last);
+            self.step = (self.map.routes[&self.route][last].location() == state.full_location()).then_some(last);
         }
         match self.step.map(|i| self.map.routes[&self.route][i].way) {
             // A shared step: the route takes the switch's way from here (the rejoin ends a held plain way).
