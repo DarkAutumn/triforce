@@ -19,7 +19,7 @@ def one(path):
     p = n.ReplayPlayer(data)
     rows = []
     for index, e in enumerate(rooms):
-        if index == 0 or (e["level"], e["room"]) != (9, 0x42):
+        if (e["level"], e["room"]) != (9, 0x42):
             continue
         p.seek(e["frame"])
         v = View(p.ram())

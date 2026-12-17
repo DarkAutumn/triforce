@@ -1538,9 +1538,27 @@ paired on fresh seeds and 9x16's hits a visit.
   left to X `$70`, as he steps toward Link; `C115-9x42-opening-fastest-hit`) lands 71 frames after control, just after
   he starts moving. On 2.0.3.0 (8 wins of the 1000-game set, games 0, 1, 3, 4, 7, 8, 9, 10) the network's first hit
   came 301-304 frames after control in 6 of 8 and 429-435 in 2: ~4-6 s (230-360 frames) a run lost against the line.
-  The first decision is that walk-stab (a scripted opening, a demonstration, or a start-of-room objective, to
-  decide). To confirm in the emulator before building: the line from many real arrivals (different RNG and frame
-  phase), counting hits and fireball hits taken.
+  The first decision was that walk-stab: **built as a forced macro for 2.0.4.0** (GanonScout, Dec 8: routes.yaml
+  `macros: ganon_opening`, `zelda::objectives::ganon_opening`, `Executor::walk_ganon_opening`). **Confirmed in the
+  emulator** (GanonOpening, Dec 17; `~/zelda/research/ganon-opening/README.md`): the line hit on 904 of 904 real
+  arrivals (gen5-teachers' 560, 2.0.4.0's 144, 2.0.3.0's 200; every frame phase), 71 frames after control, nothing
+  hurt or dead before it; gen5-ganon it1600 and 2.0.4.0 hit at 71 on every one (the macro), 2.0.3.0 at a median 291
+  (220 frames, 3.7 s, a visit lost to it). **Tweaked for 2.0.5.1** (branch `ganon-opening`): what the macro left was
+  his corner. The hit's frame parity picks where he comes back (`$30` or `$B0`, `ganon_next_spot`), chance under the
+  fixed timing (`$30` on 333 of 616), and gen5-ganon's second hit came 126-134 frames after the opening at `$B0`
+  but 311-370 at `$30` (133 and 153 of 286 fights): the stab now waits a frame when its hit would send him left
+  (a look-ahead of the swing, `GANON_OPENING_SPOT`), stabs from X `$72` and walks Up on the scene's one free frame
+  and the frame after control (`ganon_opening_lead_in`): the hit 67-68 hidden frames in, at `$B0` on every arrival
+  tested (24 fixtures, delays 0-3). **Measured** (Dec 17, c1-768 playing, 300 runs from `261214-gen6h`'s 9x42
+  arrivals, old macro vs new, the same arrivals by seed): on the 152 that open on the route's spawn (the chain's
+  reset drew other spawns for the rest, where nothing changes) his corner went `$B0` on 152 of 152 (the old macro: 71
+  of 152), the first hit 67-68 frames in (old: 71), and the room took 168 ± 19 frames less a visit won by both (median 181.5;
+  1366 against 1550 frames median, 150 and 149 of 152 won); 329 frames less where the old one sent him left, 12
+  more where it already sent him right (the earlier hit shifts the network's own second hit, and an odd gap flips
+  the third hit's corner in 5 of 70: the stunlock below).
+  **What's left in 9x42:** keeping the corner on every re-hit (an odd delay flips it: ~250 frames on about one fight
+  in ten, the stunlock below), the brown phase's arrow (137 frames median, 130 at best) and the ~510 frames from the
+  kill to the exit.
   Why it will matter more: today the observation shows where Ganon is while he is invisible; a fairer observation
   that hides it leaves the known spawn as the one predictable hit.
   **Then stunlock him at one corner** (insight-uses #7, R2; C112-C114, bosses.md; enemies.md "Ganon"; the owner, Dec
