@@ -403,13 +403,17 @@ fn a_missed_dock_warp_at_0x3f_leads_straight_back() {
 /// (`whirlwind::dock_facing`) before playing it, as the later plays do, so from the water spot both docks land where
 /// the route goes whatever way he faces. Played with his own facing, 0x3f's first play facing S or W (left and down
 /// step `TeleportingLevelIndex` down, asm:Whirlwind_StepLevelIndex) left the index short of Level 7 after the macro's
-/// plays, and the whirlwind set Link down in 0x77 (3 of 221 teachers' games). 0x55's two plays start either way (up
-/// then down, or down then up: the index back on Level 4), so its landing never depended on the facing.
+/// plays, and the whirlwind set Link down in 0x77 (3 of 221 teachers' games; this test on the old code: S and W in
+/// 0x77, N and E in 0x31). 0x55's two plays start either way (up then down, or down then up: the index back on Level
+/// 4), so its landing never depended on the facing. From the index on Level 1 at 0x3f one play down (past the
+/// missing Level 8) reaches Level 7: there the turn is W.
 #[test]
 fn the_dock_warps_land_whatever_way_link_faces_on_the_spot() {
-    for (name, pieces, level, landing) in [("d3first_0_3fn_0", 0x5F, 7, 0x31), ("d3first_0_55n_v2_0", 0x1F, 4, 0x34)] {
+    for (name, pieces, index, level, landing) in
+        [("d3first_0_3fn_0", 0x5F, 3, 7, 0x31), ("d3first_0_3fn_0", 0x5F, 0, 7, 0x31), ("d3first_0_55n_v2_0", 0x1F, 3, 4, 0x34)]
+    {
         for facing in [Direction::N, Direction::S, Direction::W, Direction::E] {
-            let Some(mut s) = off_the_raft(name, pieces, 3) else { return };
+            let Some(mut s) = off_the_raft(name, pieces, index) else { return };
             let dock = s.state().full_location();
             s.set_warp(Some(Warp::Dock { level, unaided: true }));
             act(&mut s, "MOVE S 8");
@@ -421,6 +425,7 @@ fn the_dock_warps_land_whatever_way_link_faces_on_the_spot() {
             }
             act(&mut s, "CLIP N");
             s.apply_ram(&[(Var::LinkDirection, facing.value())]);
+            assert!(allowed(&s, "RECORDER"), "{name} index {index} facing {facing:?}: {}", s.mask());
             act(&mut s, "RECORDER");
             for _ in 0..100 {
                 let st = s.state();
