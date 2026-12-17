@@ -220,10 +220,31 @@ def test_a_sampled_visit_becomes_todays_rows_with_the_old_actions(tmp_path):
     assert hits.main([str(path)]) == 1 and hits.main(['--bubbles', str(path)]) == 0
 
 
-def test_a_visit_that_leaves_the_replay_is_dropped():
-    """0x2f's take-any cave from S (route-po-fresh seed 1988): today's env enters it with another machine than the
-    chain did (RNG, object slots $0261-$02FF), so the machine differs at decision 0."""
+def _diverging(tmp_path: Path, name: str) -> dict:
+    """Fixture `name`'s visit (its sample row) beside its replay under `tmp_path`, from its entry state with the
+    random register's first byte ($0018) written another value: a machine the chain never had."""
+    import shutil
+    shutil.copy(FIXTURES / f'mined-{name}.tfreplay', tmp_path)
+    state = (FIXTURES / f'mined-{name}.state').read_bytes()
+    game = _native.Game()
+    game.load(state, randomize_rng=False, controllable=True)
+    (tmp_path / f'mined-{name}.state').write_bytes(bytes(_native.state_poke(state, [(0x18, game.read(0x18) ^ 0xFF)])))
+    return _mined(name)
+
+
+def test_a_cave_entry_converts_from_the_index_state():
+    """0x2f's take-any cave from S (route-po-fresh seed 1988, the cave's third visit): the index's entry state is the
+    cave init's last frame, 36 frames after the chain's executor began its cave wait. The executor counts that wait
+    from the init's end (`CAVE_COOLDOWN`), so today's env decides on the chain's frame and machine (CaveEntry, Dec 17:
+    counted from the load, it decided 37 frames late and the visit was dropped as diverged)."""
     [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('take-any')]))
+    assert drop is None and arrays['actions'].shape == (1, 3)
+
+
+def test_a_visit_that_leaves_the_replay_is_dropped(tmp_path):
+    """The take-any visit from another machine than the chain's (its random register written): the machine differs
+    at decision 0."""
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(tmp_path), [_diverging(tmp_path, 'take-any')]))
     assert arrays is None and drop[0] == 'diverged' and drop[1].startswith('decision 0 (frame 25)')
 
 
@@ -257,17 +278,18 @@ def test_action_text_reads_the_replays_table():
 
 def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
     """`demos` then `demos-merge` on a three-visit sample: the converted steps' files under their doors, the dropped
-    one tallied with its reason and no file; a skipped door converts nothing and is tallied as kept scripted; `--only`
-    converts and tallies its doors alone."""
+    one (the take-any visit from a machine the chain never had, `_diverging`) tallied with its reason and no file; a
+    skipped door converts nothing and is tallied as kept scripted; `--only` converts and tallies its doors alone."""
     import shutil
     import numpy as np
     from triforce.demos import load_demos, recorded_switches
     (tmp_path / 'fx.jsonl').write_text('')
     (tmp_path / 'replays' / 'fx').mkdir(parents=True)
     cases = (('bubble', 1), ('take-any', 2), ('start', 3))
-    for name, _ in cases:
+    for name in ('bubble', 'start'):
         for suffix in ('tfreplay', 'state'):
             shutil.copy(FIXTURES / f'mined-{name}.{suffix}', tmp_path)
+    _diverging(tmp_path, 'take-any')
     rows = [{**_mined(name), 'set': 'fx', 'seed': seed} for name, seed in cases]
     sample = tmp_path / 'sample.jsonl'
     sample.write_text('\n'.join(json.dumps(x) for x in [{'kind': 'visit-sample', 'sets': [str(tmp_path / 'fx.jsonl')]},

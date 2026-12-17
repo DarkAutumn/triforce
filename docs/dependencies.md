@@ -325,7 +325,7 @@ training round is running (CLAUDE.md; R31 is live).
 5. **Torch in game logic** (§3.3): distance sorting and `Room.tiles` need an alternative with identical float32 behavior.
 6. **Frame-aware time**: everything that touches rewards, GAE or `FRAMES_PER_DISCOUNT = 8` depends on
    `info['frames']`, the number of emulator frames each step actually consumed (includes skipped uncontrollable frames,
-   cave cooldown 60, animation waits up to 60, and up to 2000 frames to regain control).
+   a cave's init then `CAVE_COOLDOWN` 23 after it, animation waits up to 60, and up to 2000 frames to regain control).
 7. **Observation/action schema versions** are baked into checkpoints (`OBS_SCHEMA_VERSION`, `ACTION_SCHEMA_VERSION`);
    mismatches raise. The mask layout is `K + K·8 + K·4 = 91` flat bools (K = 7).
 8. **Heavy cross-module state coupling in `GameSession`/`OptionExecutor`**: cave flags (`was_in_cave`,

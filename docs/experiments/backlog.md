@@ -1387,9 +1387,16 @@ paired on fresh seeds and 9x16's hits a visit.
 - **The env enters 0x2f's take-any cave from S unlike the chain** (MinedDemos, Dec 14; `~/zelda/research/mined-demos/
   README.md`): converting mined visits of step 187 (ow-start), 15 of 17 replays diverge at the first decision, and not
   by a frame: 100-150 bytes differ (RNG, object slots `$0261-$02B6`) at every offset from −4 to +4 frames, starting
-  the single-room env from the index's entry state. So training's starts in that cave may not look like real play
-  there. Step 0 (0x77 from the game's start) differs only by one frame (the chain decides a frame later). To do: find
-  which side enters the cave differently (the env's cave-entry or the chain's) and whether other caves share it.
+  the single-room env from the index's entry state. **Found and fixed (CaveEntry, Dec 17, branch `CaveEntry`):** the
+  executor waited a fixed 60 frames from the first frame it saw the cave mode (`$B`). A chain sees it on the mode's
+  first frame; the index's state (and a whole-game arrival's, `replay_arrivals`) is the cave init's last frame, 36
+  frames into the mode, so the env waited the 60 again from the load and decided 37 frames after the chain. The init
+  is a fixed 37 frames, so the wait now runs the init out and then `CAVE_COOLDOWN` 23 frames: the chain's frames
+  unchanged, a load inside the init on the chain's frame. Only 0x2f's revisits showed it (104 of 150, the room empty,
+  Link free at once); first visits and every other cave sit in a person's text past the wait. Step 187 converts 150
+  of 150 (969 rows); the other 24 cave and cellar doors, 10 sampled visits each, 240 of 240; the init is 37 frames at
+  all 74 cave entries of 8 games. A chain's `--harvest` and the walked states hold the stairs' last frame and were
+  never affected.
 - **REMIND THE OWNER at the 100% run: the full weapon set back** (the owner, Dec 13: "Remind me on the 100% run to add
   back boomerang usage, arrow usage, add magic rod usage [...] and candle usage uncapped. I don't want that in this or
   near future runs, but probably on the 100% runs I do"). Not for 2.0.5.0 or the runs near it. When the 100% run's
