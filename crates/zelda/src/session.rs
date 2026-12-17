@@ -933,7 +933,9 @@ impl<N: Nes> Session<N> {
             loop {
                 let last = changes.last().expect("one step at least");
                 frames += last.frames + last.menu_frames;
-                if frames >= max_frames || !more(last) {
+                // Every step is the caller's, the last one at the cap too.
+                let go = more(last);
+                if !go || frames >= max_frames {
                     break;
                 }
                 match self.act(then) {

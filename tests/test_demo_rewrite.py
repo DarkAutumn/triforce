@@ -175,6 +175,20 @@ def test_a_bomb_that_opens_a_route_wall_is_a_hit(name, tmp_path):
     assert bomb['wall'] and not bomb['missed'] and bomb['cut_short'] == (name == 'wall-exit'), bomb
 
 
+def test_a_bomb_the_dodongo_was_stunned_by_or_swallowed_is_a_hit(tmp_path):
+    """2x0e: a bomb whose blast hurt nothing but the Dodongo swallowed it or its blast or clouds stunned him (the
+    game tests slot $10's bomb in states $12-$14 against a walking Dodongo, asm:Dodongo_CheckBombHit): no missed bomb
+    (FableDemoImpl P1: the record had read the clouds' stun and the eat across a step as misses)."""
+    from triforce import visit_index as V
+    case, replay = fixture('dodongo-bomb')
+    k = case['dodongo']['k']
+    record = scanned('dodongo-bomb', tmp_path)
+    assert not any(d['k'] == k for d in defects(record, 'missed-bomb')), record['defects']
+    ended = V.play_recorded(case['row'], 'd3first', replay, None, tmp_path, check_ram=False).env.bombs['ended']
+    bomb = next(b for b in ended if b['laid'] == k)
+    assert bomb['dodongo'] and not bomb['hurt'] and not bomb['missed'], bomb
+
+
 def test_the_recheck_replays_rows_and_finds_the_defects(tmp_path):
     """`replay_rows` (verify's and finish's): a clean visit's own rows pass; the bomb fixtures' recorded rows fail on
     their defects (4x32's visit spoils a bomb before it misses one; 4x31's spoils one)."""
@@ -264,7 +278,7 @@ class FakeEnv:
 
     @property
     def bombs(self):
-        return {'live': self.live, 'ended': []}
+        return {'live': self.live, 'ended': [], 'pending': []}
 
     def check_bomb(self, text):
         self.calls[('bomb', text)] += 1
@@ -364,7 +378,8 @@ def test_nothing_left_ends_the_branch_stuck():
 
 # ------------------------------------------------------------------------------------------------ the search
 
-FAST, SLOW, HURT, SWING, BOMB = (S.indices(t) for t in ('MOVE N 16', 'MOVE S 16', 'MOVE W 16', 'SWORD N', 'BOMB N'))
+FAST, SLOW, HURT, SWING, BOMB, TAKE = (S.indices(t) for t in ('MOVE N 16', 'MOVE S 16', 'MOVE W 16', 'SWORD N',
+                                                              'BOMB N', 'MOVE E 16'))
 
 
 class Scripted:
@@ -384,11 +399,12 @@ class Scripted:
 
     @property
     def state(self):
-        return SimpleNamespace(ram=json.dumps(self.s, sort_keys=True).encode())
+        return SimpleNamespace(ram=json.dumps(self.s, sort_keys=True).encode(),
+                               room={'item_taken': self.s.get('taken', False)})
 
     @property
     def bombs(self):
-        return {'live': self.s['live'], 'ended': list(self.s['bombs'])}
+        return {'live': self.s['live'], 'ended': list(self.s['bombs']), 'pending': []}
 
     def judge_swing(self, action, exclude=None):
         return {'wrong': True, 'right': 'MOVE N 16', 'why': 'x', 'taken': {'frames': 13}, 'tries': [{'frames': 13}]}
@@ -408,6 +424,8 @@ class Scripted:
             self.s['health'] -= 0.5
         if action == BOMB:
             self.s['live'] = True
+        if action == TAKE:                           # walks over the room's treasure
+            self.s['taken'] = True
         self.s['frames'] += 30 if action == SLOW else 10
         self.s['done'] += 1
         ended = self.s['done'] >= 3
@@ -440,15 +458,20 @@ class Bombing(Leaning):
     probs = {'BOMB N': 0.5, 'MOVE N 16': 0.5}
 
 
+class Taking(Leaning):
+    probs = {'MOVE E 16': 0.5, 'MOVE N 16': 0.5}
+
+
 KNOBS = {'branches': 8, 'keep': 3, 'restarts': 2, 'patience': 40, 'budget_frames': 20_000, 'wall': 30.0,
          'segment_frames': 480, 'act': 'sample'}
 
 
-def search(policy, baseline=90, verify=lambda node: None, script=None, env=None, **knobs):
+def search(policy, baseline=90, verify=lambda node: None, script=None, env=None, refuses=False, **knobs):
     env = env or Scripted()
     root = S.Node(env.save(), obs(0), 3.0, 0, 0.0, [], None)
     knobs = {**KNOBS, **knobs}
-    return S.Search(env, policy, knobs['act'], baseline, knobs, 1, verify, trace=True).run(root, script)
+    search_ = S.Search(env, policy, knobs['act'], baseline, knobs, 1, verify, refuses=refuses, trace=True)
+    return search_.run(root, script)
 
 
 def test_the_search_takes_the_fewest_frames_finisher_and_discards_hit_branches():
@@ -504,6 +527,16 @@ def test_a_branch_whose_bomb_misses_or_spoils_is_discarded():
         finishers, tally = search(Bombing(), env=Scripted(ends))
         assert tally[how] > 0, tally
         assert finishers and all(a != BOMB for f in finishers for _, a in f.all_rows())
+
+
+def test_a_branch_that_takes_a_refused_treasure_is_discarded():
+    """A step that refuses its room's treasure (5x65 heading W): the branch is discarded the step the item-taken flag
+    rises, and every finisher left it (the same search on a step that takes it keeps the faster lines through it)."""
+    finishers, tally = search(Taking(), refuses=True)
+    assert tally['refused-taken'] > 0 and finishers
+    assert all(a != TAKE for f in finishers for _, a in f.all_rows())
+    finishers, tally = search(Taking())
+    assert tally['refused-taken'] == 0
 
 
 def test_the_recorded_tail_is_one_branch_to_the_exit():

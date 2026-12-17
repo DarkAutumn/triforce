@@ -450,6 +450,10 @@ pub struct FutureCreditLedger {
     /// (slot, type) of monsters a hit brought to 0 HP without killing them (Manhandla's base): their death is
     /// credited nothing.
     zeroed: Vec<(u8, u8)>,
+    /// (prediction id, target, weapon slots) of every swing touch on a bomb's pending target in the last
+    /// [`FutureCreditLedger::discount`], a repeated one too (`Prediction::swung` keeps each pair once): what
+    /// `crate::change::Change::credit.swung` reports (2.0.5.1, FableDemoImpl P2).
+    pub touched: Vec<(u64, u8, u8)>,
 }
 
 impl FutureCreditLedger {
@@ -520,11 +524,13 @@ impl FutureCreditLedger {
         self.played += u64::from(frames);
         let observed = enemies_hit.clone();
         let mut logged: Vec<(u8, i32)> = Vec::new();
+        let mut touched = Vec::new();
         for h in log.hits.iter().filter(|h| h.damage > 0 || h.killed) {
             if h.split {
                 for p in &mut self.predictions {
                     if p.is_bomb() && !p.owns(h.weapons) && h.weapons & SWING_BITS != 0 && p.pending(h.slot) > 0 {
                         p.touch(h.slot, h.weapons);
+                        touched.push((p.id, h.slot, h.weapons));
                     }
                     p.drop_pending(h.slot);
                     p.take_held(h.slot);
@@ -537,6 +543,7 @@ impl FutureCreditLedger {
                 for p in self.predictions.iter_mut().filter(|p| p.is_bomb() && !p.owns(h.weapons)) {
                     if p.pending(h.slot) > 0 {
                         p.touch(h.slot, h.weapons);
+                        touched.push((p.id, h.slot, h.weapons));
                     }
                 }
             }
@@ -574,6 +581,7 @@ impl FutureCreditLedger {
                 add_hit(&mut p.held, h.slot, held);
             }
         }
+        self.touched = touched;
         for (slot, dmg) in observed {
             let mut left = dmg - logged.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d);
             for p in &mut self.predictions {
@@ -865,6 +873,12 @@ mod tests {
         ledger.add_prediction(Prediction { weapon: Some(AnimationKind::Bomb2), ..prediction(&[(3, 2)], &[], &[]) });
         logged(&mut ledger, &[(3, 1, false, SWORD)]);
         assert!(ledger.predictions().iter().all(|p| p.swung == vec![(3, weapon_bit(SWORD))]));
+        let id = ledger.predictions()[0].id;
+        assert!(ledger.touched.contains(&(id, 3, weapon_bit(SWORD))), "{:?}", ledger.touched);
+        // A second hit of the same blade on the same target is a touch of its step too (FableDemoImpl P2).
+        logged(&mut ledger, &[(3, 1, false, SWORD)]);
+        assert!(ledger.touched.contains(&(id, 3, weapon_bit(SWORD))), "{:?}", ledger.touched);
+        assert!(ledger.predictions().iter().all(|p| p.swung.len() == 1), "the pair kept once");
         // A bomb's own blast is no swing, and a kill is no touch (it is `killed_first`).
         let mut ledger = FutureCreditLedger::default();
         ledger.add_prediction(bomb(&[(3, 4)]));

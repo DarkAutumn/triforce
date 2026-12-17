@@ -482,34 +482,38 @@ impl PyEnv {
         Ok(Some(d))
     }
 
-    /// Link's bombs this episode (2.0.5.1, `zelda::bomb_check::BombAudit`): `live` (one can still hurt) and `ended`,
-    /// each a dict: `laid` and `ended` (the episode's steps: a visit's decisions), `slot`, `hurt`, `wall`, `dodongo`,
-    /// `predicted`, `spoiled`, `spoiled_by_swing`, `spoilers` (the steps whose swing spoiled it), `cut_short`,
-    /// `missed`.
+    /// Link's bombs this episode (2.0.5.1, `zelda::bomb_check::BombAudit`): `live` (one can still hurt), `ended` and
+    /// `pending` (the bombs not ended yet, as if they ended now, cut short: `BombAudit::unfinished`), each a dict:
+    /// `laid` and `ended` (the episode's steps: a visit's decisions), `slot`, `hurt`, `wall`, `dodongo`, `predicted`,
+    /// `spoiled`, `spoiled_by_swing`, `spoilers` (the steps whose swing spoiled it), `cut_short`, `missed`.
     #[getter]
     fn bombs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let g = self.inner.lock();
         let audit = g.env.bomb_audit();
         let d = PyDict::new(py);
         d.set_item("live", audit.live())?;
-        let ended = PyList::empty(py);
-        for e in &audit.ended {
-            let b = PyDict::new(py);
-            b.set_item("laid", e.laid)?;
-            b.set_item("ended", e.ended)?;
-            b.set_item("slot", e.slot)?;
-            b.set_item("hurt", e.hurt)?;
-            b.set_item("wall", e.wall)?;
-            b.set_item("dodongo", e.dodongo)?;
-            b.set_item("predicted", e.predicted)?;
-            b.set_item("spoiled", e.spoiled)?;
-            b.set_item("spoiled_by_swing", e.spoiled_by_swing)?;
-            b.set_item("spoilers", e.spoilers.clone())?;
-            b.set_item("cut_short", e.cut_short)?;
-            b.set_item("missed", e.missed())?;
-            ended.append(b)?;
-        }
-        d.set_item("ended", ended)?;
+        let listed = |ends: &[zelda::bomb_check::BombEnd]| -> PyResult<Bound<'py, PyList>> {
+            let out = PyList::empty(py);
+            for e in ends {
+                let b = PyDict::new(py);
+                b.set_item("laid", e.laid)?;
+                b.set_item("ended", e.ended)?;
+                b.set_item("slot", e.slot)?;
+                b.set_item("hurt", e.hurt)?;
+                b.set_item("wall", e.wall)?;
+                b.set_item("dodongo", e.dodongo)?;
+                b.set_item("predicted", e.predicted)?;
+                b.set_item("spoiled", e.spoiled)?;
+                b.set_item("spoiled_by_swing", e.spoiled_by_swing)?;
+                b.set_item("spoilers", e.spoilers.clone())?;
+                b.set_item("cut_short", e.cut_short)?;
+                b.set_item("missed", e.missed())?;
+                out.append(b)?;
+            }
+            Ok(out)
+        };
+        d.set_item("ended", listed(&audit.ended)?)?;
+        d.set_item("pending", listed(&audit.unfinished())?)?;
         Ok(d)
     }
 

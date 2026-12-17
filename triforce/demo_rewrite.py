@@ -75,9 +75,10 @@ SPOIL_KINDS = ('SWORD', 'BEAMS', 'ARROW')   # spoil-checked while a bomb is live
 DEFECTS = ('wrong-swing', 'missed-bomb', 'spoiled-bomb')
 OPPOSITE = {'N': 'S', 'S': 'N', 'W': 'E', 'E': 'W'}
 RAM_SIZE = 0x2800                   # a recorded frame: RAM then PRG-RAM (``Env.take_frames``)
-DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 120.0,
+DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 240.0,
             'segment_frames': 480, 'act': 'student'}
 HOPELESS = 3                        # passes in a row with no branch surviving a segment end a visit with no finisher
+UNQUALIFIED_STOP = 8                # finishers failing the criteria, none passing: the visit stops (`unqualified`)
 EXCEPTION = 'exception'             # an item's status when it raised: done again by the next run, blocking finish
 DISCARDS = ('hit', 'failed', 'bomb-missed', 'bomb-spoiled', 'refused-taken', 'stuck', 'error')
 
@@ -365,9 +366,9 @@ def swing(text: str) -> bool:
 
 def bomb_defects(bombs: dict) -> list:
     """The record's (``Env.bombs``) missed bombs and bombs spoiled by a swing, as defects (decision: the laying BOMB,
-    the first spoiling swing)."""
+    the first spoiling swing); a bomb still pending at the visit's end is judged by what it did so far."""
     out = []
-    for b in bombs['ended']:
+    for b in [*bombs['ended'], *bombs['pending']]:
         if b['spoiled_by_swing']:
             out.append({'k': int(min(b['spoilers'])), 'kind': 'spoiled-bomb', 'laid': b['laid'],
                         'spoilers': b['spoilers'], 'missed': b['missed']})
@@ -728,7 +729,13 @@ class Search:
         return self.spent + self.aids.frames
 
     def over(self) -> bool:
+        """The budget is spent: frames emulated, or the wall-clock cap (``tally['over_wall']`` says which)."""
         return self.used() >= self.knobs['budget_frames'] or time.monotonic() >= self.deadline
+
+    def given_up(self) -> bool:
+        """``UNQUALIFIED_STOP`` finishers failed the visit criteria and none passed (FableDemoImpl P2: each costs a
+        replay, and such a line, a drop left say, is the student's habit there): stop, ``unqualified``."""
+        return not self.finishers and self.tally['unqualified'] >= UNQUALIFIED_STOP
 
     def forward(self, obs: dict) -> tuple[np.ndarray, float]:
         """The student's joint log-probs and value at ``obs``."""
@@ -759,9 +766,9 @@ class Search:
         return j // 32, (j // 4) % 8, j % 4
 
     def item_taken(self) -> bool:
-        """The room's item-taken flag (a refused treasure's, ``visit_index`` criteria version 3)."""
-        from . import _native                                # pylint: disable=import-outside-toplevel
-        return bool(_native.decode_ram(bytes(self.env.state.ram)).room['item_taken'])
+        """The room's item-taken flag (a refused treasure's, ``visit_index`` criteria version 3), as the env's state
+        reads it."""
+        return bool(self.env.state.room['item_taken'])
 
     def segment(self, node: Node, greedy: bool, siblings=(), script=None, to_end: bool = False) -> tuple:
         """One branch from ``node`` to its next swing (judged, put right where wrong), the exit, or ``segment_frames``
@@ -832,6 +839,8 @@ class Search:
             done = terminated or truncated
             if done and info.get('outcome') != 'success':
                 return 'failed', str(info.get('ending')), first
+            if done and any(b['missed'] for b in env.bombs['pending']):
+                return 'bomb-missed', f'a bomb still pending at the end hit nothing (frame {frames})', first
             boundary = swung or frames - node.frames >= self.knobs['segment_frames']
             if done or (boundary and not to_end):
                 out = Node(None if done else env.save(), obs, health, frames, reward, rows, node)
@@ -882,12 +891,13 @@ class Search:
             self.tail(root, script)
         root.greedy = True
         idle = dead = 0
-        while not self.over() and not (self.finishers and idle >= self.knobs['patience']):
+        restarting = False
+        while not self.over() and not self.given_up() and not (self.finishers and idle >= self.knobs['patience']):
             if not self.finishers and dead >= HOPELESS:
                 self.tally['hopeless'] = 1
                 break
             best, frontier, alive = self.bound(), [root], False
-            while frontier and not self.over():
+            while frontier and not self.over() and not self.given_up():
                 per = max(1, self.knobs['branches'] // len(frontier))
                 children, seen, ended = [], set(), Counter()
                 for node in frontier:
@@ -895,7 +905,8 @@ class Search:
                     for b in range(per):
                         if self.over():
                             break
-                        greedy = node.greedy and b == 0
+                        # The student's own line once a segment: a restart draws again instead.
+                        greedy = node.greedy and b == 0 and not restarting
                         how, out, first = self.segment(node, greedy, () if greedy else firsts)
                         if first is not None:
                             firsts.add(first)
@@ -919,8 +930,10 @@ class Search:
                 children = [c for c in children if bound is None or c.frames <= bound]
                 if not children and not ended['finish'] and not ended['pruned'] \
                         and self.tally['restarts'] < self.knobs['restarts']:
-                    self.tally['restarts'] += 1              # every branch discarded: the segment again
+                    self.tally['restarts'] += 1              # every branch discarded: the segment again (a visit's cap)
+                    restarting = True
                     continue
+                restarting = False
                 frontier = sorted(children, key=lambda c: (-(c.reward + c.value), c.frames))[:self.knobs['keep']]
             if self.trace is not None:
                 self.trace.extend({'pass': self.tally['passes'], 'how': 'running-at-end', 'frames': c.frames}
@@ -933,6 +946,8 @@ class Search:
                 idle = 0 if best is None or now < best else idle + 1
         self.tally.update({f'aid:{k}': v for k, v in self.aids.tally.items()})
         self.tally['over_budget'] = int(self.over())
+        self.tally['over_wall'] = int(time.monotonic() >= self.deadline)
+        self.tally['given_up'] = int(self.given_up())
         self.tally['frames_spent'] = self.used()
         self.tally['aid_frames'] = self.aids.frames
         return sorted(self.finishers, key=lambda f: f.frames), self.tally
@@ -940,11 +955,13 @@ class Search:
 
 def audit_rows(env, aids: Aids) -> Optional[str]:
     """The defects of an episode played to its end (doc §4, §7): a missed bomb or one spoiled by a swing in the env's
-    record (``Env.bombs``); None when there is none. The swings are judged as they are played (``replay_rows``)."""
+    record (``Env.bombs``: the bombs that ended, and those still pending as if they ended now); None when there is
+    none. The swings are judged as they are played (``replay_rows``)."""
     bombs = env.bombs
-    if any(b['spoiled_by_swing'] for b in bombs['ended']):
+    ends = [*bombs['ended'], *bombs['pending']]
+    if any(b['spoiled_by_swing'] for b in ends):
         return 'bomb-spoiled'
-    if any(b['missed'] for b in bombs['ended']):
+    if any(b['missed'] for b in ends):
         return 'bomb-missed'
     return None
 

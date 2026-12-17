@@ -310,7 +310,6 @@ impl Change {
             swing: None,
         };
         let log = std::mem::take(&mut m.hits);
-        let swung_before: Vec<(u64, usize)> = ledger.predictions().iter().map(|p| (p.id, p.swung.len())).collect();
         if let Some(play) = option.split {
             change.split = Some(SplitSides::from_log(play, &log));
         }
@@ -338,7 +337,7 @@ impl Change {
                 &mut change.enemies_stunned,
                 &mut change.items_gained,
             );
-            change.credit.swung = newly_swung(&swung_before, ledger);
+            change.credit.swung = std::mem::take(&mut ledger.touched);
             change.credit.settled = ledger.cut_short(&change.previous);
         } else {
             let (prev, curr) = (change.previous.clone(), change.state.clone());
@@ -376,7 +375,7 @@ impl Change {
                 &mut change.enemies_stunned,
                 &mut change.items_gained,
             );
-            change.credit.swung = newly_swung(&swung_before, ledger);
+            change.credit.swung = std::mem::take(&mut ledger.touched);
             // Settled when the weapon ends: its slot emptied on some frame of the step, or is inactive at its end.
             // Link died: the episode ends here, and nothing pending lands any more (Audit79, Dec 5: a hand's credit
             // stood when Link died before the blast); cut short, so a bomb whose slot is already empty is no spoil
@@ -678,16 +677,6 @@ impl Change {
         // The look-ahead rendered nothing: the action's last frame stays the screen (`Game.screen()`).
         m.nes.restore_keeping_frame(&saved, rendered);
     }
-}
-
-/// What each prediction's [`Prediction::swung`] gained since `before` ((id, length) of each): (id, target, weapons).
-fn newly_swung(before: &[(u64, usize)], ledger: &FutureCreditLedger) -> Vec<(u64, u8, u8)> {
-    let mut out = Vec::new();
-    for p in ledger.predictions() {
-        let had = before.iter().find(|(id, _)| *id == p.id).map_or(0, |(_, n)| *n);
-        out.extend(p.swung.iter().skip(had).map(|&(slot, weapons)| (p.id, slot, weapons)));
-    }
-    out
 }
 
 /// The look-ahead zeroes every weapon slot but the one it follows.

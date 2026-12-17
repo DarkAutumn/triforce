@@ -151,10 +151,18 @@ from the steps' `Change`s; its record in the env's save and load) and **hits som
   behind that wall, or in its cave for a rock wall) opened during it: nobody walks through a shut bomb wall, and the
   hole opens 8 frames after the blast while the clouds last 12, so Link can be through it in the same step (the
   smoke's first scan read 4x21's and 9x06's wall bombs as missed for want of this: fixture `wall-exit`);
-- or a **Dodongo** was stunned by its smoke or swallowed it while it was live (`$437 + slot` up, his status to 2:
-  `BossTransitions` as the critic reads them; neither is a blast hit, `critique_dodongo` prices them).
+- or it was the **Dodongo's**: the game tests only the bomb in slot `$10` against a walking Dodongo
+  (asm:Dodongo_CheckBombHit): in its fuse he swallows it (his `ObjState` 0 → 1, the bomb gone on that frame,
+  asm:Dodongo_TryEatBomb), and its blast **or clouds** (`$13`, `$14`) within 12 px stun him (`ObjState` → 2). So a
+  Dodongo event (state → 1 or → 2, a restarted stun, `$437 + slot` up) in a step that began with a bomb in slot `$10`
+  is that bomb's, and a BOMB step whose bomb is swallowed before the step ends (the bag down, no bomb in a slot) is
+  recorded laid and ended there, his. Neither is a blast hit; the critic prices them (`critique_dodongo`).
+  (FableDemoImpl P1: the first record gave the event to unspent bombs only, so a stun by the clouds and an eat whose
+  `$437` rose a frame into the next step read as misses: 15 in 2x0e in the smoke.)
 
-A bomb that did none of the three **missed**, including one still burning when Link left the room or died.
+A bomb that did none of the three **missed**, including one still burning when Link left the room or died, and one
+still pending when the episode ends another way (a triforce taken: `BombAudit::unfinished`, `Env.bombs['pending']`,
+judged by what it did so far).
 
 **A route wall** (`wall_fights::route_walls`): a wall the route leaves a room through, a dungeon bomb wall or an
 overworld rock wall (`wall_fights::wall_of` over every step of the route, either way; `bombs: required` among them).
@@ -300,8 +308,9 @@ For each visit needing a rewrite (`rewalk_visit`):
 
 1. The recorded actions are played to its first defect's decision k (the rows before k are the visit's own; none of
    them holds a defect). The **root** is the state at decision k, before its action.
-2. **The search** (`Search`), within `--budget-frames` frames emulated (branches, checks, judgements, verifications)
-   and `--wall` seconds:
+2. **The search** (`Search`), within `--budget-frames` (150,000) frames emulated (branches, checks, judgements,
+   verifications) and `--wall` (240) seconds, the line recording which cap ended it (`over_wall`; the smoke's first
+   rewalk at 120 s stopped on the wall at 63-94k frames under load: FableDemoImpl P2):
    - **The recorded tail first**: one branch plays the visit's own actions from k through the aids (§2.1: a wrong
      swing is put right, a missed BOMB whose check fails and a spoiling swing the check catches are masked and the
      script ends there), then the student's argmax, to the exit.
@@ -324,10 +333,12 @@ For each visit needing a rewrite (`rewalk_visit`):
      (`record_failures` and `VisitJudge`, version 3). Only a verified finisher counts and bounds.
    - **Keeping**: the best `--keep` (4) survivors of a segment by reward so far plus the student's value, then fewest
      frames; two branches at the same machine are one. **Restarts**: a segment whose branches were all discarded
-     (none pruned, none finished) is played again from the same nodes with new draws, at most `--restarts` (4) times.
+     (none pruned, none finished) is played again from the same nodes with new draws (the student's argmax line not
+     again), at most `--restarts` (4) times a visit.
    - **Fastest**: passes go on past the first finisher, each bounded by the best so far, until `--patience` (2)
-     passes in a row find nothing faster; with no finisher until the budget is spent, or `HOPELESS` (3) passes in a
-     row in which no branch survives a segment.
+     passes in a row find nothing faster; with no finisher until the budget is spent, `HOPELESS` (3) passes in a
+     row in which no branch survives a segment, or `UNQUALIFIED_STOP` (8) finishers that all failed the criteria (a
+     drop left, say: the student's habit there, each paid with a replay; FableDemoImpl P2).
 3. **The result**: `fixed` with its frames and the original's (`frames`, `baseline`, `over` = frames − baseline: at
    or under is ≤ 0), the corrections on its line (`corrections`: by kind, `bomb-masked`, `spoil-masked`,
    `sweep-masked`, `swing-put-right`, `judge-spoiler`); else dropped: `over-budget`, `no-safe-branch` (hopeless),
@@ -401,18 +412,71 @@ The scan's cost per visit barely moves: bombs are followed from the steps the pl
 step), and the judge's spoil checks run only for a right swing named while a bomb is live. The rewalk adds, per
 decision of a branch:
 
-- **BOMB drawn:** one bomb check, a BOMB step and its look-ahead (≈ 4 + 72 frames emulated, a few ms).
-- **A swing drawn while a bomb is live:** one spoil check, the swing (≈ 13 frames) and WAIT steps to the bombs' ends
-  (≤ 72 frames); the no-input window too only when the swing's shows a miss.
+- **BOMB drawn:** one bomb check, a BOMB step and its look-ahead (≈ 14 frames played, the look-ahead's ≤ 72 more).
+- **A swing drawn while a bomb can hurt:** one spoil check, the swing (≈ 13 frames) and WAIT steps to the bombs'
+  ends (≤ 84 frames); the no-input window too only when the swing's shows a miss.
 - Nothing else: MOVE and WAIT, and every swing with no bomb live, cost what they cost before.
 
-Bombs are rare beside swings (2.0.3.0: 13 weapon bombs a game against hundreds of swings), and a bomb is live for 84
-frames, so the extra frames are a few percent of a branch's. The measured figures and the projection on 5,000 games
-are in "Measurements" below.
+The visits that need it are bomb fights, so the checks are not a few percent there: in the smoke they were **27% of
+the frames the rewalk emulated** (20-45% on bomb visits), each check remembered by machine so a later pass or the
+verification pays nothing for it again. The time a visit is still the search's (branches and the student's forwards);
+the projection is below.
 
 ## Measurements
 
-(the smoke's, to come: both passes through the queue on about 50 of 2.0.4.0's games)
+### The smoke (Dec 17, 2.0.4.0's games, student gen5-teachers)
+
+The source: 2.0.4.0's no-pickup official sets (`../triforce-gen55/target/nopickup/sets/`), the first 25 games of
+`route-po` and of `route-po-fresh`, indexed under criteria version 3 by this code (`visit_index build` + `merge`,
+jobs #8067 and #8079: 2 and 3 minutes), sampled at N=150 (every qualifying visit: 7,392 of 50 games), the base demos
+converted from the sample (`demos` + `demos-merge`, #8084, 12 minutes). Work folder
+`~/git/triforce-demo-rewrite/target/demo-rewrite-smoke/work/`. Every pass through the queue, express, `--jobs 8`,
+while stage 2's chains and other agents' jobs held the machine (load 22-60). The student `gen5-teachers` (2.0.5.0's
+stage-1 teachers, all trained with the split; every slot `temperature:0.5+relax:16`; all 85 steps' networks load and
+pass the split check).
+
+**Pass 1** (`scan`, `smoke-205b`, job #8099, 4 minutes; the bar "replays", 50 of 50):
+
+| | |
+|---|---|
+| replays, visits | 50, 7,392 (none dropped, no error) |
+| CPU | 1,693 s: **0.23 s a visit** (the first scan, #8087 under heavier load: 0.36) |
+| swings judged | 14,856: 3,416 by the exact shortcut, 11,146 right, **294 wrong** (all plain where a split hits two) |
+| bombs laid | 943 |
+| visits to rewrite | **402 (5.4%)**: a wrong swing 257 (294 swings), a missed bomb 152 (219 bombs), a bomb spoiled by a swing 59 (64) |
+| missed bombs by room | 4x31 47, 3x4d 21, 3x5b 19, 5x05 19, 3x59 16, 2x0e 15, 9x06 14, 3x4a 13, 4x32 7, ... |
+| spoiled bombs by room | 4x31 18, 5x05 12, 3x59 11, 4x32 7, 4x12 4, ... (the Darknut and Goriya-Keese rooms, as SpoiledBombs found) |
+
+The first scan (`smoke-205`, before eb997dce) read 4x21's 15 wall bombs as missed: Link walks through the hole in the
+step its wall opens. Fixed (§1.3; fixture `wall-exit`); the rescan reads none.
+
+**Pass 2** (`rewalk`, `smoke-205b`, job #8101, **52 minutes**; the bar "visits", 402 of 402; the code before the
+implementation review's fixes, `--wall 120`):
+
+| | |
+|---|---|
+| fixed | **382 of 402 (95.0%)**: a wrong swing alone 225 of 236, a missed bomb alone 86 of 95, a missed and a spoiled bomb 40 of 40, the mixed ones 31 of 31 |
+| dropped | no-safe-branch 6, over-budget 5 (2x0e's Dodongo visits among them: FableDemoImpl P1, fixed since), exception 9 (the refused-treasure steps 5x65 W and 1x44: the item-taken read raised; fixed since) |
+| a visit | **59.9 s** mean, 50.5 median, 128.6 max; 34,823 frames emulated a visit, 27% of them the aids' checks; 235 branches and 3.4 passes a visit |
+| against the original | **367 at or under its frames, 15 over** (by 1, 2, 2, 2, 11, 13, 17, 17, 18, 26, 27, 35, 37, 40, 77 frames); 59,952 frames saved in all, the median visit 51 frames faster |
+| finishers | 3.3 verified a fixed visit; the recorded tail finished in 301 visits |
+| the aids on the chosen lines | **440 BOMBs masked** (hit nothing), **248 swings masked** (would spoil; their sweeps with them), **248 swings put right** |
+| branch ends | 62,852 segments survived, 23,326 pruned (slower than the best finisher), 2,745 hit, 2,014 a missed bomb, 1,291 finished, 327 unqualified, 95 a spoiled bomb, 21 failed |
+
+**The fixes since, measured again** (the implementation review's: the Dodongo record, every touch, the wall at 240 s,
+the given-up rule, the refused-treasure read): below.
+
+### The projection on 5,000 games
+
+2.0.5.0's sample at N=150 is about 40,000 visits whatever the game count (2.0.4.0's: 39,705 from 2,000 games; the
+smoke's 50 games did not fill N). At the smoke's rates:
+
+- **Pass 1:** 40,000 × 0.23-0.36 s = 2.6-4 CPU-hours: **20-30 minutes at 8 processes.**
+- **Pass 2:** 5.4% to rewrite is about 2,150 visits; at 60 s a visit and 8 processes **about 4.5 hours**. 2.0.5.0
+  splits, so its one-sided splits add wrong swings: at twice the rate (4,300 visits) about 9 hours. The worst case,
+  every visit its whole 240 s wall: 2,150 visits, 18 hours. A retry sweep of the 5% dropped: under an hour.
+- **finish:** the recheck replays each fixed visit once (about 1-2 s): 2,000 visits at 8 processes, about 5 minutes.
+- **Inside a day**, as the split corpus was; nothing here costs weeks, and the stop and resume hold at every point.
 
 ## The commands (2.0.5.0's sets, the day it lands)
 
@@ -453,7 +517,7 @@ $T --subtask rewrite-rewalk --detach --timeout 48h \
 #    the drops again with a bigger budget (a second sweep, same bar label):
 $T --subtask rewrite-retry --detach --timeout 24h --desc "demo rewrite pass 2: the drops again" -- \
    .venv/bin/python -m triforce.demo_rewrite rewalk --name $NAME --student $STUDENT --jobs 8 \
-   --retry over-budget no-safe-branch unqualified --budget-frames 450000 --wall 300
+   --retry over-budget no-safe-branch unqualified --budget-frames 450000 --wall 600
 
 # 3. The recheck, the corpus and its snapshot: one job, its bar "visits" (label finish).
 $T --subtask rewrite-finish --express --timeout 1h --desc "demo rewrite: recheck, write and install $NAME" -- \
@@ -500,7 +564,37 @@ What was done with each finding:
 - **Documented** (P3): a miss rooted at a BOMB whose check passes is replayed by the tail and discarded; a critic's
   spoil with no swing is no defect; `--min-fixed` stays global, the manifest reports each step's to-rewrite and fixed.
 
-(the implementation's, to come)
+### The implementation's (fable, FableDemoImpl, Dec 17)
+
+Verdict: ship after fixes. Nothing traced lets a kept visit hold one of the three defects, and no reward arithmetic
+changed (the ledger diff only writes `Prediction::swung`, read by no reward; `blast_bombs` on a room-change step is
+read by `critique_wasted_bomb` only after it returns on `entered_room()`); `try_steps` saves and restores what `trial`
+does, the input log stays off in simulation, the step numbering matches decisions, the memo by RAM is safe (equal RAM,
+frame counter and RNG included, means input-equivalent histories), the loops terminate, v3 reads `taken_in` on the
+first in-room frame either way, and the rewalk on 5,000 games takes hours, not days (its own estimate was about 3 h
+at the smoke's rates; "The projection" above has 4.5-9). What was done with each finding:
+
+- **Fixed** (P1) a Dodongo stunned by a bomb's clouds, or one that swallowed a bomb with `$437` rising a frame into
+  the next step, read as a missed bomb (2x0e: 15 in the smoke's scan, one visit over budget after 623 `bomb-missed`
+  discards): the event is the slot-`$10` bomb's while the slot held a bomb as the step began, `ObjState` 0 → 1 is the
+  eat, and a bomb swallowed inside its own BOMB step is recorded (§1.3; fixture `dodongo-bomb`).
+- **Fixed** (P2) a second hit of the same weapon on the same target was not a touch of its step (the pair was kept
+  once and the step's touches were a diff of lengths): `FutureCreditLedger::touched` now holds every touch of the
+  last `discount`, which `Change::credit.swung` takes (and the per-step `swung_before` allocation is gone; ledger
+  test extended).
+- **Fixed** (P2) finishers failing a drop criterion were each replayed and never bounded: `UNQUALIFIED_STOP` (8)
+  such finishers with none passing ends the visit `unqualified` (a retry sweep may take them again). A cheap end-state
+  pre-check is **not done**: the drop criteria need the frames' reach, which only the replay has.
+- **Fixed** (P2) the 120 s wall bound the search under load before its 150,000 frames: the wall is 240 s, and each
+  line records `over_wall`.
+- **Fixed** (P3) a restart replayed the student's argmax line: it draws again; the restarts cap is a visit's (said
+  so). `try_steps` gives the step at its frame cap to the caller too.
+- **Fixed** (open question) a bomb still pending when an episode ends without leaving the room was never judged: it
+  is judged by what it did so far (`BombAudit::unfinished`, `Env.bombs['pending']`) in the scan, the search's finish
+  and the verification.
+- **Documented** (P3): §8's "a few percent" was wrong; the measured share is in "Measurements". The remaining test
+  gaps (a rock wall entered on the step it opens, a beam fired on step k touching on k + 2, slot reuse at a wall) are
+  covered by the code's reading, not by a fixture.
 
 ## History: the split corpus (Dec 15)
 

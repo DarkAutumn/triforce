@@ -9,10 +9,15 @@
 //!   when laid, shut then, opened while it was the earliest such bomb still pending (the game tests the wall once, on
 //!   the frame the blast ends, and starts the door 8 frames later, asm:Bomb_TryOpenWall; a second bomb at the same
 //!   wall, or one whose wall another opened, opens nothing);
-//! - or a Dodongo was stunned by its smoke or swallowed it while it was live (`$437 + slot` up, his status to 2: as
-//!   the critic reads them, `env::critic::BossTransitions`; neither is a blast hit).
+//! - or it was the Dodongo's: the game tests only the bomb in slot `$10` against a walking Dodongo, which swallows it
+//!   in its fuse (his `ObjState` 0 → 1, the bomb gone on that frame) or is stunned by its blast or clouds (states
+//!   `$13`, `$14`: `ObjState` → 2), asm:Dodongo_CheckBombHit, asm:Dodongo_TryEatBomb. So a Dodongo event in a step
+//!   that began with a bomb in slot `$10` is that bomb's; a BOMB step whose bomb is swallowed before the step ends
+//!   (the bag down, no bomb left in a slot) is recorded laid and ended there (FableDemoImpl P1). Neither is a blast
+//!   hit; the critic prices them (`env::critic::BossTransitions`, `critique_dodongo`).
 //!
-//! Else it **missed**, a bomb still burning when Link left the room or died included.
+//! Else it **missed**, a bomb still burning when Link left the room or died included ([`BombAudit::unfinished`]: one
+//! still pending when an episode ends some other way).
 //!
 //! **A bomb spoiled by a swing** is the critic's spoiled bomb ([`crate::ledger::Settlement::spoiled`]) with an
 //! unlanded target a swing touched while it was pending ([`crate::ledger::Settlement::spoiled_by_swing`]). Its
@@ -23,7 +28,7 @@ use crate::bombs::{self, BombTarget};
 use crate::change::Change;
 use crate::enums::{ActionKind, Direction, MapLocation, Position, enemy};
 use crate::game::GameView;
-use crate::ledger::{ARROW, SHOT, weapon_bit, weapon_slot};
+use crate::ledger::{ARROW, BOMB_1, SHOT, weapon_bit, weapon_slot};
 use crate::tables;
 
 /// A route's walls (`crate::wall_fights::route_walls`): (room, side; None for an overworld rock wall).
@@ -47,9 +52,10 @@ pub fn dodongo_in(state: &GameView) -> bool {
     state.enemies.iter().any(|e| is_dodongo(e.id) && !e.is_dying())
 }
 
-/// A Dodongo was stunned by a bomb's smoke or swallowed a bomb in `change` (as `env::critic::BossTransitions` reads
-/// them).
-pub fn dodongo_bombed(change: &Change) -> bool {
+/// A Dodongo swallowed a bomb (his `ObjState` 0 → 1, or `$437 + slot` up a frame later) or was stunned by one
+/// (`ObjState` → 2, or a stun timer restarted) in `change` (asm:Dodongo_CheckBombHit; `env::critic::BossTransitions`
+/// reads the same).
+pub fn dodongo_event(change: &Change) -> bool {
     let (prev, curr) = (&change.previous, &change.state);
     prev.enemies.iter().filter(|e| is_dodongo(e.id)).any(|before| {
         let Some(after) = curr.enemy_by_index(before.index).filter(|e| e.id == before.id) else {
@@ -57,7 +63,9 @@ pub fn dodongo_bombed(change: &Change) -> bool {
         };
         let restunned = before.stun_timer > 0 && after.stun_timer > before.stun_timer;
         let hits = |state: &GameView| state.ram()[tables::DODONGO_BOMB_HITS.0 + before.index as usize];
-        (after.status == 2 && (before.status != 2 || restunned)) || hits(curr) > hits(prev)
+        (after.status == 1 && before.status != 1)
+            || (after.status == 2 && (before.status != 2 || restunned))
+            || hits(curr) > hits(prev)
     })
 }
 
@@ -189,6 +197,25 @@ impl BombAudit {
         self.live.iter().map(|b| (b.laid, b.slot)).collect()
     }
 
+    /// The bombs not ended yet as if they ended now, cut short: what an episode ending without leaving the room (a
+    /// triforce taken, the game won) leaves pending is judged by what it did so far (FableDemoImpl).
+    pub fn unfinished(&self) -> Vec<BombEnd> {
+        self.live
+            .iter()
+            .map(|b| BombEnd {
+                laid: b.laid,
+                ended: b.laid,
+                slot: b.slot,
+                hurt: b.hurt,
+                wall: b.opened,
+                dodongo: b.dodongo,
+                predicted: b.predicted,
+                cut_short: true,
+                ..BombEnd::default()
+            })
+            .collect()
+    }
+
     /// Follows step `step` (`change`) with the route's `walls`.
     pub fn update(&mut self, change: &Change, step: u32, walls: &RouteWalls) {
         let (prev, curr) = (&change.previous, &change.state);
@@ -216,10 +243,15 @@ impl BombAudit {
                 (true, true) => self.fired[i].or(Some(step)),
             };
         }
-        let dodongo = !gone && dodongo_bombed(change);
         for b in self.live.iter_mut().filter(|b| !b.spent) {
             b.hurt |= change.observed.blast_bombs & weapon_bit(b.slot) != 0;
-            b.dodongo |= dodongo;
+        }
+        // The Dodongo's event is the bomb slot $10 held as the step began, through its fuse, blast and clouds.
+        let dodongo = !gone && dodongo_event(change);
+        if dodongo && holds_bomb(prev, BOMB_1) {
+            if let Some(b) = self.live.iter_mut().filter(|b| b.slot == BOMB_1 && b.laid != step).max_by_key(|b| b.laid) {
+                b.dodongo = true;
+            }
         }
         for s in &change.credit.settled {
             if let Some(b) = self.live.iter_mut().find(|b| b.prediction == Some(s.id)) {
@@ -276,6 +308,18 @@ impl BombAudit {
                 prediction: p.map(|p| p.id),
                 predicted: p.is_some_and(|p| !p.credited.is_empty() || !p.credited_stuns.is_empty()),
                 ..Live::default()
+            });
+        }
+        // A BOMB whose bomb is gone before the step ends (the bag down, no new bomb in a slot): the Dodongo swallowed
+        // it in its fuse (the only way a bomb leaves before its blast); laid and ended here, his if he did.
+        if change.action.kind == ActionKind::Bomb && !gone && laid.is_empty() && curr.bombs() < prev.bombs() {
+            let swallowed = dodongo && !holds_bomb(prev, BOMB_1);
+            self.ended.push(BombEnd {
+                laid: step,
+                ended: step,
+                slot: BOMB_1,
+                dodongo: swallowed,
+                ..BombEnd::default()
             });
         }
         // Ended: its slot no longer holds it (its clouds are over: its wall, opened 8 frames after the blast, is seen)

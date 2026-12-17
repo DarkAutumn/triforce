@@ -14,7 +14,9 @@ there (the tests check it still finds it):
   is played);
 - `wall-bomb`: a bomb at a wall-fight room's route wall (1x53, 9x56) that opened it: a hit, no defect;
 - `wall-exit`: a bomb at a route wall (4x21, 9x06) whose hole Link walks through in the step its wall opens (the
-  record sees the opening from the room he leaves by): a hit, no defect.
+  record sees the opening from the room he leaves by): a hit, no defect;
+- `dodongo-bomb`: Dodongo's room 2x0e, a bomb he was stunned by (its blast or clouds) or swallowed: a hit, no
+  defect, though the blast hurt nothing.
 
     python tests/fixtures/demo_rewrite/make_fixtures.py [CASE ...]      # a job: triforce job run ... --
 """
@@ -30,10 +32,10 @@ from triforce import jobs, demo_rewrite as S, visit_index as V
 HERE = Path(__file__).resolve().parent
 SAMPLE = Path.home() / 'git/triforce-gen55/target/nopickup/sets/route-po+fresh.sample-150.jsonl'
 SWING_ROOMS = ('5x65', '5x47', '5x26', '5x66', '3x59', '1x53', '2x1e', '7x1b')
-BOMB_ROOMS = ('1x53', '9x56', '4x21', '9x06', '5x05', '3x59', '8x5e', '8x3e', '4x31', '4x32', '3x5a', '5x66', '4x12',
-              '1x35')
-BOMB_CASES = {'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit'}
-CASES = ('plain-wrong', 'all-right', 'beams', 'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit')
+BOMB_ROOMS = ('1x53', '9x56', '4x21', '9x06', '2x0e', '5x05', '3x59', '8x5e', '8x3e', '4x31', '4x32', '3x5a', '5x66',
+              '4x12', '1x35')
+BOMB_CASES = {'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit', 'dodongo-bomb'}
+CASES = ('plain-wrong', 'all-right', 'beams', 'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit', 'dodongo-bomb')
 
 
 def judged_visit(row, replay, game, links) -> list:
@@ -138,6 +140,14 @@ def bomb_cases(wanted: set, row, replay, game, links) -> None:
                 wanted.discard(name)
                 write(name, row, replay, {'wall': {'k': b['laid'], 'taken': texts[b['laid']], 'hurt': b['hurt'],
                                                    'cut_short': b['cut_short'], 'defects': defects}})
+                break
+    if 'dodongo-bomb' in wanted and row['room'] == '2x0e':
+        env = V.play_recorded(row, 'd3first', replay, game, links, check_ram=False).env
+        for b in (b for b in env.bombs['ended'] if b['dodongo'] and not b['hurt']):
+            if not any(d['kind'] == 'missed-bomb' and d['k'] == b['laid'] for d in defects):
+                wanted.discard('dodongo-bomb')
+                write('dodongo-bomb', row, replay, {'dodongo': {'k': b['laid'], 'taken': texts[b['laid']],
+                                                                'defects': defects}})
                 break
 
 
