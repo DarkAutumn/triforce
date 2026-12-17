@@ -48,9 +48,10 @@ pub const REWARD_MANHANDLA_HAND: &str = "reward-manhandla-hand";
 pub const PENALTY_BOMB_WASTED: &str = "penalty-bomb-wasted";
 /// 2.0.4.0 (KeyWaste, `reward.key_waste`): a key spent on a locked door that is not the route's way out of the room.
 pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
-/// The split swing's pay (action schema 5, docs/split-swing-design.md 2.5; `crate::critic::SPLIT_SWING_SHARE`): its
-/// first side hit inside the step's clamp, the second side's beside it outside the clamp (a both-sides split must pay
-/// more than one side, where a plain step with a far kill already reaches the clamp).
+/// The split swing's pay (action schema 5, docs/split-swing-design.md 2.5; `reward.split_one_side` and
+/// `reward.split_both`, `crate::critic::SPLIT_ONE_SIDE`): its first side hit inside the step's clamp, the rest of a
+/// both-sides split beside it outside the clamp (a both-sides split must pay more than one side, where a plain step
+/// with a far kill already reaches the clamp).
 pub const REWARD_SPLIT_SWING_HIT: &str = "reward-split-swing-hit";
 pub const REWARD_SPLIT_SWING_SECOND: &str = "reward-split-swing-second";
 

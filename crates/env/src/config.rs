@@ -8,7 +8,7 @@
 //! `reward_profile` must be known, and the configs, game.yaml `specialist:` tags and routes.yaml `families` must
 //! agree (checked at load).
 
-use crate::critic::REWARD_PROFILES;
+use crate::critic::{REWARD_PROFILES, SPLIT_BOTH, SPLIT_ONE_SIDE};
 use crate::curriculum::StuckRule;
 use crate::end_conditions::{
     DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
@@ -255,6 +255,22 @@ fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
+fn split_one_side() -> f64 {
+    SPLIT_ONE_SIDE
+}
+
+fn split_both() -> f64 {
+    SPLIT_BOTH
+}
+
+fn is_split_one_side(v: &f64) -> bool {
+    *v == SPLIT_ONE_SIDE
+}
+
+fn is_split_both(v: &f64) -> bool {
+    *v == SPLIT_BOTH
+}
+
 /// `reward.sword_blocked_penalty`'s default (round 38): a Bubble's touch, priced flat at `REWARD_TINY`. Measured on
 /// `d3first`'s Bubble rooms (round38.md "A Bubble's touch"): a touch costs 0.07-0.08 hearts (0.04 at
 /// `penalty-lost-health`'s 0.25 a half heart) and about 90 frames of the visit; `REWARD_TINY` is the nearest step.
@@ -429,6 +445,17 @@ pub struct RewardConfig {
     /// (absent from the JSON).
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub cellar_keese: bool,
+    /// 2.0.5.1 (the owner, Dec 15: "Lower the benefit down to .6 instead of .85 for a single sided hit [...] make it
+    /// 2x a single hit of the appropriate kind"): a split swing that hits one side pays this × V
+    /// (`reward-split-swing-hit`, inside the step's clamp), V the plain swing's pay for the step
+    /// ([`crate::critic::SPLIT_ONE_SIDE`], docs/split-swing-design.md 2.5). Absent from the JSON at its default.
+    #[serde(default = "split_one_side", skip_serializing_if = "is_split_one_side")]
+    pub split_one_side: f64,
+    /// A split swing that hits both sides pays this × V in all: `split_one_side` × V for its first side and the rest
+    /// as `reward-split-swing-second`, outside the clamp ([`crate::critic::SPLIT_BOTH`]); at least `split_one_side`.
+    /// Absent from the JSON at its default.
+    #[serde(default = "split_both", skip_serializing_if = "is_split_both")]
+    pub split_both: f64,
 }
 
 impl Default for RewardConfig {
@@ -463,6 +490,8 @@ impl Default for RewardConfig {
             heart_value: HeartValueConfig::default(),
             keep_fairy: false,
             cellar_keese: false,
+            split_one_side: SPLIT_ONE_SIDE,
+            split_both: SPLIT_BOTH,
         }
     }
 }
@@ -1836,10 +1865,21 @@ impl SpecialistConfig {
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
             ("reward.beam_unfired_penalty", self.reward.beam_unfired_penalty),
             ("reward.frame_penalty", self.reward.frame_penalty),
+            ("reward.split_one_side", self.reward.split_one_side),
+            ("reward.split_both", self.reward.split_both),
         ] {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
             }
+        }
+        if self.reward.split_both < self.reward.split_one_side {
+            return Err(fail(
+                "reward.split_both",
+                format!(
+                    "a split hitting both sides pays at least one side's share: {} < split_one_side {}",
+                    self.reward.split_both, self.reward.split_one_side
+                ),
+            ));
         }
         if !(0.0..=1.0).contains(&self.reward.shaping_scale) {
             return Err(fail("reward.shaping_scale", "must be in [0, 1]".into()));
@@ -3205,6 +3245,26 @@ mod tests {
         assert_eq!(on.reward.orbiter_hit, 0.5);
         assert_eq!(on.to_json()["reward"]["orbiter_hit"], serde_json::json!(0.5));
         for bad in ["reward: {orbiter_hit: -0.5}", "reward: {orbiter_hit: .nan}"] {
+            assert!(minimal(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn the_split_swings_price_defaults_to_todays_and_loads() {
+        // 2.0.5.1: absent from the JSON at today's 0.85 / 1.7 (the pinned task hashes); named, it loads; the two-sided
+        // total is never below the one-sided share, and neither is negative.
+        let off = minimal("").unwrap();
+        assert!(off.reward.split_one_side == 0.85 && off.reward.split_both == 1.7);
+        let json = off.to_json();
+        assert!(json["reward"].get("split_one_side").is_none() && json["reward"].get("split_both").is_none());
+        let on = minimal("reward: {split_one_side: 0.6, split_both: 2.0}").unwrap();
+        assert!(on.reward.split_one_side == 0.6 && on.reward.split_both == 2.0);
+        assert_eq!(on.to_json()["reward"]["split_both"], serde_json::json!(2.0));
+        for bad in [
+            "reward: {split_one_side: -0.6}",
+            "reward: {split_both: .nan}",
+            "reward: {split_one_side: 0.6, split_both: 0.5}",
+        ] {
             assert!(minimal(bad).is_err(), "{bad} should be rejected");
         }
     }

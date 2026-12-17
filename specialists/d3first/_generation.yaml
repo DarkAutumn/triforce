@@ -19,6 +19,12 @@ reward:
   # there). Scale: about a quarter of a death (terminal 20 plus at most 1), about 8 half hearts in a safe dungeon at
   # the new heart price; below every ordinary hit, within the range a heavy hit already reaches.
   key_waste: 5.0
+  # 2.0.5.1, ready and not active (the owner, Dec 15: "Lower the benefit down to .6 instead of .85 for a single sided
+  # hit [...] make it 2x a single hit of the appropriate kind"): the split swing pays 0.6 V for one side and 2.0 V for
+  # both (V the plain swing's hit, the beam's when the shot flies; docs/split-swing-design.md 2.5). Unset, 2.0.5.0's
+  # 0.85 V and 1.7 V. Uncomment for 2.0.5.1:
+  # split_one_side: 0.6
+  # split_both: 2.0
   # The heart price is `_heart_price.yaml` (2.0.5.0): potential 20, a floor of 0.6 a heart, cap 1, the exit term, on
   # the 15 dungeon tasks that price hearts and the 10 overworld families. Not here: the other d3first tasks price
   # none. 2.0.4.0 stated `potential: 57` on the 15 (plan item 86: 2.0.3.0's refit lowered the mean heart 2.9 times,
