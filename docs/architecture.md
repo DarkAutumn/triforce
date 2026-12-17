@@ -3254,7 +3254,7 @@ file; the tools write it themselves, nobody runs anything for it.
   1000/chains/route-po-fresh.jsonl`): the wins and their rate ± se; the **uncheated** wins (no cheated bomb, key or
   rupee: the run's `cheated_bombs`, `cheated_keys`, `cheated_rupees` all 0; a win whose records lack them is never
   uncheated, and is counted aside); the board times of the wins and of the uncheated wins, best / p10 / median / p90
-  (nearest rank); wins inside 37:00 (the north star, 133,419 frames) with the uncheated ones; uncheated wins (and all
+  (nearest rank); wins inside 35:00 and 34:00 (the owner, Dec 17; `run_stats.INSIDE`) with the uncheated ones; uncheated wins (and all
   wins) at or under each `--threshold`, default 30:45 (the owner's target, #50 on the board) and 33:09 (2.0.4.0's
   best, about #100): a win of F frames is at or under T when F ≤ T × 60.0988 (`board.NES_FPS`, `run_stats.within`);
   and **where the time goes**: each dungeon `dN` (from entering it until Link is on the overworld with its triforce)

@@ -55,7 +55,7 @@ evaluation's headline when ``eval.json`` exists.
 
 The speed card (``triforce stats speed SET [--base BASE]``; speed is the owner's primary metric since 2.0.5.1): over a
 chain of whole games from power on, the wins, the uncheated wins (no cheated bomb, key or rupee), the board times of
-both (best, p10, median, p90), wins inside 37:00, uncheated wins at or under the owner's thresholds, and the median
+both (best, p10, median, p90), wins inside 35:00 and 34:00, uncheated wins at or under the owner's thresholds, and the median
 time each dungeon and leg takes; paired by seed with a base, the win differences with their standard errors and the
 median times over the games both won (``speed_card``, ``speed_pair``, ``speed_text``)."""
 
@@ -1652,7 +1652,7 @@ def compare(base: dict, arms: list, min_pairs: int = 20) -> str:
 
 # ------------------------------------------------------------------------------------------------- the speed card
 
-NORTH_STAR = '37:00'                     # the owner's north star on the board (133,419 frames)
+INSIDE = ('35:00', '34:00')             # the owner (Dec 17): wins inside 35 and 34 minutes, always shown
 SPEED_THRESHOLDS = ('30:45', '33:09')    # the owner's target, #50 on the board; 2.0.4.0's best, about #100
 
 
@@ -1777,7 +1777,7 @@ def median_of(values: list):
 def speed_card(stats: dict, thresholds: Iterable = SPEED_THRESHOLDS) -> dict:
     """The speed card of a set of whole games (a chain's statistics with per-run cheated items): wins and their
     rate; uncheated wins (nothing cheated: no free bomb, key or rupee); the board times of the wins and of the
-    uncheated wins (best, p10, median, p90; a win's ``frames`` to the end); wins inside the north star; wins and
+    uncheated wins (best, p10, median, p90; a win's ``frames`` to the end); wins inside each of ``INSIDE``; wins and
     uncheated wins at or under each threshold (``within``); by dungeon and leg (``speed_segments``), the median
     frames to entering its end and the median frames it took, over the wins."""
     runs = speed_runs(stats)
@@ -1786,7 +1786,7 @@ def speed_card(stats: dict, thresholds: Iterable = SPEED_THRESHOLDS) -> dict:
     segments = speed_segments(stats)
     frames = segment_frames(stats, segments)
     won = [i for i, r in enumerate(runs) if r.won]
-    limits = list(dict.fromkeys([*thresholds, NORTH_STAR]))
+    limits = list(dict.fromkeys([*thresholds, *INSIDE]))
     return {
         'name': stats.get('id') or stats.get('name'), 'games': len(runs), 'rate': rate_block(len(wins), len(runs)),
         'uncheated': len(clean), 'unknown_cheated': sum(r.cheated is None for r in wins),
@@ -1869,8 +1869,8 @@ def speed_text(card: dict, base: Optional[dict] = None, pair: Optional[dict] = N
             row('wins: best / p10 / median / p90', lambda c: times(c['wins'])),
             row('uncheated wins: best / p10 / median / p90', lambda c: times(c['uncheated_wins']))]
     for i, t in enumerate(card['thresholds']):
-        if t['clock'] == NORTH_STAR:
-            rows.append(row(f"wins inside {NORTH_STAR} (uncheated)",
+        if t['clock'] in INSIDE:
+            rows.append(row(f"wins inside {t['clock']} (uncheated)",
                             lambda c, i=i: f"{c['thresholds'][i]['wins']} ({c['thresholds'][i]['uncheated']})"))
         else:
             rows.append(row(f"uncheated wins at or under {t['clock']} (all wins)",
@@ -1988,7 +1988,7 @@ def main(argv=None) -> int:
     p.add_argument('--base', metavar='BASE', help="the set to pair it with, on the same seeds")
     p.add_argument('--threshold', action='append', metavar='M:SS',
                    help=f"count the uncheated wins at or under this board time (repeatable; default "
-                        f"{' and '.join(SPEED_THRESHOLDS)}; {NORTH_STAR} is always shown)")
+                        f"{' and '.join(SPEED_THRESHOLDS)}; wins inside {' and '.join(INSIDE)} are always shown)")
     p.add_argument('--names', nargs='+', metavar='NAME', help="what to call SET (and BASE) in the card")
     args = parser.parse_args(argv)
     if args.command == 'list':

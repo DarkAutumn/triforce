@@ -426,20 +426,21 @@ def test_speed_card_board_time_boundaries():
     assert rs.parse_clock('30:45') == 1845 and rs.parse_clock('1:02:03.5') == 3723.5
     with pytest.raises(SystemExit):
         rs.parse_clock('3045')
-    north = int(37 * 60 * rs.NES_FPS)
-    assert north == 133419, "the north star: 133,419 frames"
-    assert rs.within(north, 37 * 60) and not rs.within(north + 1, 37 * 60)
+    inside = int(35 * 60 * rs.NES_FPS)
+    assert inside == 126207, "35:00 on the board: 126,207 frames"
+    assert rs.within(inside, 35 * 60) and not rs.within(inside + 1, 35 * 60)
     under = int(1845 * rs.NES_FPS)
     stats = games([game(0), game(1), game(2), game(3)])
-    for i, frames in enumerate((under, under + 1, north, north + 1)):
+    for i, frames in enumerate((under, under + 1, inside, inside + 1)):
         stats['runs']['end'][i] = frames
     card = rs.speed_card(stats, ('30:45',))
-    assert [t['clock'] for t in card['thresholds']] == ['30:45', '37:00']
-    assert [(t['wins'], t['uncheated']) for t in card['thresholds']] == [(1, 1), (3, 3)]
+    assert [t['clock'] for t in card['thresholds']] == ['30:45', '35:00', '34:00']
+    assert [(t['wins'], t['uncheated']) for t in card['thresholds']] == [(1, 1), (3, 3), (2, 2)]
     assert card['wins']['best'] == under
     text = rs.speed_text(card)
     assert '| uncheated wins at or under 30:45 (all wins) | 1 (1) |' in text
-    assert '| wins inside 37:00 (uncheated) | 3 (3) |' in text
+    assert '| wins inside 35:00 (uncheated) | 3 (3) |' in text
+    assert '| wins inside 34:00 (uncheated) | 2 (2) |' in text
     assert rs.clock(under / rs.NES_FPS).startswith('30:44.99')
 
 
