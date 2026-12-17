@@ -351,6 +351,16 @@ flagged by them (the nearest: boss-gleeok/s1 4:0x13/W at 0.22 success, rooms/s1-
 median, others/s1's patra at 0.31, walkers/s1's like-like at 0.35, twice the line; 1/4 left them 0.05 above it). No
 gen2 run logs the point yet: that row is uncalibrated.
 
+**A run that never learns** (2.0.5.1). `gen5-ow-boulder/c1` rolled back every one of its 300 updates (PPO's KL guard,
+`losses/kl_rollback`: approx_kl 0.23 against its limit, the demo coefficient 0.2), so its network never moved, and it
+read **healthy** (0x17 success 1.00 of 143 episodes at it300: the room is easy). Now a share of rolled-back
+iterations above 0.5 over any 20 consecutive iterations the run logged is a **COLLAPSE** (`health.ROLLBACK_WINDOW`,
+`ROLLBACK_SHARE`): every checkpoint from the end of the first such window is flagged whatever its rooms say, for
+every family the run trained (the run's, not a room's), the line names the iterations (`COLLAPSE (never learning):
+losses/kl_rollback 1.00 > 0.5 of 20 consecutive iterations, it1-300`), and the run's verdict is `collapse` (exit 1).
+Checked on the store: `gen5-ow-boulder/c1` is a collapse at it1-300; `gen5-ow-start/c1` (4 of 300 rolled back, 1.3%)
+is healthy.
+
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 
