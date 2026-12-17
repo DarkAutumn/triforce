@@ -53,12 +53,15 @@ pub const STUN_FLAG: u8 = 0x40;
 /// and B are refused (asm:Walker_Move@SetMovingDir, asm:Link_HandleInput).
 const CATCH_POSE: u8 = 0x20;
 /// The frames a cave entry waits after the cave's init (mode `$B` with `IsUpdatingMode` 0: the layout, then Link's
-/// 8-pixel walk-in to Y `$D5`, asm:ModeBCave_Init_Sub8_WalkIn) before Link's first decision. The init takes 37 frames
-/// from the mode's first frame wherever the cave is, so this is the 60 frames the executor always waited from that
-/// first frame (asm:Room_RunEntryTasks starts the update on the init's last frame). Counted from the init's end, a
-/// load inside the init (the last pre-entry frame `room_entry::is_pre_entry` holds, what `visit_index` and
-/// `_native.replay_arrivals` save) decides on the chain's frame and machine, as a load before the cave mode does
-/// (CaveEntry, Dec 17: counted from the load, such a start decided 37 frames after the chain had).
+/// 8-pixel walk-in to Y `$D5`, asm:ModeBCave_Init_Sub8_WalkIn) before Link's first decision. asm:Room_RunEntryTasks,
+/// run on the frame after the walk ends, starts the update (`IsUpdatingMode` 1); this counts from that frame. The
+/// init is 37 frames from the mode's first: its submodes' 35 (asm:ModeBCave_Init_JumpTable; submode 4 lays out one
+/// of 22 tile rows a frame) and two frames whose NMI is lost in submode 4 (the frame counter `$15` holds), measured
+/// alike at every overworld cave entry of 2.0.4.0's games. So this is the 60 frames the executor always waited from
+/// the mode's first frame, and a load inside the init (its last frame is the last pre-entry frame
+/// `room_entry::is_pre_entry` holds, what `visit_index` and `_native.replay_arrivals` save) decides on the chain's
+/// frame and machine, as a load before the cave mode does (CaveEntry, Dec 17: counted from the load, such a start
+/// decided 37 frames after the chain had).
 pub const CAVE_COOLDOWN: u32 = 23;
 pub const MAX_ANIMATION_WAIT: u32 = 60;
 pub const MAX_UNCONTROLLABLE_FRAMES: u32 = 2000;
@@ -1782,18 +1785,25 @@ pub(crate) mod tests {
         ram[ADDR_IS_UPDATING_MODE] = u8::from(frame >= 40);
     }
 
-    /// CaveEntry (Dec 17): a load on the stairs' last frame (a chain's `--harvest`, the walked states) and one on the
-    /// cave init's last frame (the last pre-entry frame: `visit_index`'s and `replay_arrivals`' states) gain control on
-    /// the same frame, the chain's: 60 frames after the cave mode's first, and one more.
+    /// CaveEntry (Dec 17): a load on the stairs (a chain's `--harvest` holds their last frame, as do the walked states),
+    /// one in the middle of the cave's init and one on its last frame (the last pre-entry frame: `visit_index`'s and
+    /// `replay_arrivals`' states) gain control on the same frame, the chain's: 60 frames after the cave mode's first,
+    /// and one more. No state is captured in the cave's wait, and Link is in the cave after it.
     #[test]
     fn a_load_inside_the_cave_init_decides_where_a_load_before_it_does() {
-        for (loaded, elapsed) in [(2, 62), (39, 25)] {
+        for (loaded, elapsed) in [(0, 64), (2, 62), (20, 44), (39, 25)] {
             let mut ram = playable();
             cave_entry(loaded, &mut ram);
             let mut m = scripted(ram, cave_entry);
             m.nes.frame = loaded;
-            let frames = Executor::<()>::default().gain_control(&mut m, &mut |_, _| ()).unwrap();
+            let mut executor = Executor::<()>::default();
+            executor.capture_pre_entry = true;
+            let mut in_cave_captures = 0;
+            let frames = executor
+                .gain_control(&mut m, &mut |m, _| in_cave_captures += u32::from(m.read(ADDR_MODE) == MODE_CAVE))
+                .unwrap();
             assert_eq!((m.nes.frame, frames), (3 + 60 + 1, elapsed), "loaded after frame {loaded}");
+            assert!(executor.was_in_cave && in_cave_captures == 0, "loaded after frame {loaded}");
             assert!(m.nes.buttons.iter().all(|&b| b == 0));
         }
     }
