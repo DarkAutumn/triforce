@@ -27,7 +27,7 @@ def fixture(name: str):
 
 def scanned(name: str, tmp_path) -> dict:
     case, replay = fixture(name)
-    record, rows = S.scan_visit(case['row'], 'd3first', replay, None, tmp_path, S.Aids())
+    record, rows = S.scan_visit(case['row'], 'd3first', replay, None, tmp_path, S.Aids(), check_ram=False)
     assert record['status'] == 'ok', record
     assert rows['actions'].shape[0] == case['row']['decisions']
     return record
@@ -279,6 +279,56 @@ def test_load_undoes_real_steps_exactly(tmp_path):
     assert reward_a == reward_b and info_a['rewards'] == info_b['rewards']
     assert all(np.array_equal(obs_a[key], obs_b[key]) for key in obs_a)
     assert info_a['total_frames'] == info_b['total_frames']
+
+
+def test_the_scan_drops_a_visit_that_leaves_the_recording(tmp_path):
+    """The scan's play is the converter's, RAM check on: a visit `visit_index demos` drops as diverged is no rewrite
+    candidate (the smoke's `1003/187`: 0x2f's take-any cave, step 187). The visit_index fixture from its own entry
+    state scans clean; from a machine the chain never had (its random register written, `_diverging`) it is dropped
+    at decision 0, with no rows, though without the check it plays through."""
+    import shutil
+    from triforce import _native, visit_index as V
+    vfix = FIXTURES.parent / 'visit_index'
+    row = json.loads((vfix / 'mined-take-any.json').read_text())
+    assert row['step'] == 187
+    replay, game = V.game_replay(vfix, row['replay'])
+    (links := tmp_path / 'links').mkdir()
+    record, rows = S.scan_visit(row, 'd3first', replay, game, links, S.Aids())
+    assert record['status'] == 'ok' and rows['actions'].shape[0] == row['decisions']
+
+    shutil.copy(vfix / row['replay'], tmp_path)
+    state = (vfix / 'mined-take-any.state').read_bytes()
+    machine = _native.Game()
+    machine.load(state, randomize_rng=False, controllable=True)
+    poked = _native.state_poke(state, [(0x18, machine.read(0x18) ^ 0xFF)])
+    (tmp_path / 'mined-take-any.state').write_bytes(bytes(poked))
+    replay, game = V.game_replay(tmp_path, row['replay'])
+    (links := tmp_path / 'links2').mkdir()
+    record, rows = S.scan_visit(row, 'd3first', replay, game, links, S.Aids())
+    assert record['status'] == 'diverged' and rows is None and record['detail'].startswith('decision 0 (frame 25)')
+    assert not record['defects']
+    (links := tmp_path / 'links3').mkdir()
+    unchecked, _ = S.scan_visit(row, 'd3first', replay, game, links, S.Aids(), check_ram=False)
+    assert unchecked['status'] == 'ok'
+
+
+def test_the_scan_s_ram_check_holds_through_judged_swings_and_bombs(tmp_path):
+    """The swing judge and the bomb checks run between the RAM checks of two decisions: they leave the machine as they
+    found it, so 4x32's Bubble visit (10 swings, 2 BOMBs) scans clean with the check on."""
+    from triforce import visit_index as V
+    vfix = FIXTURES.parent / 'visit_index'
+    row = json.loads((vfix / 'mined-bubble.json').read_text())
+    replay, game = V.game_replay(vfix, row['replay'])
+    record, rows = S.scan_visit(row, 'd3first', replay, game, tmp_path, S.Aids())
+    assert record['status'] == 'ok', record
+    assert record['swings'] == 10 and record['judged'] >= 10 and record['bombs'] >= 1
+    assert rows['actions'].shape[0] == row['decisions']
+
+
+def test_a_work_folder_scanned_without_the_ram_check_is_refused():
+    plan = {'name': 'old', 'swing_check': S.swing_check_version(), 'criteria_version': S.V.CRITERIA_VERSION}
+    with pytest.raises(S.CorpusError, match='RAM check'):
+        S.check_version(plan)
 
 
 # ------------------------------------------------------------------------------------------------ the aids
@@ -565,12 +615,57 @@ def test_the_recorded_tail_is_one_branch_to_the_exit():
     assert finishers and finishers[0].frames == 30
 
 
+class Slow(Scripted):
+    """Each step takes 50 ms of wall clock (a loaded machine)."""
+
+    def step(self, action):
+        import time
+        time.sleep(0.05)
+        return super().step(action)
+
+
+def test_the_wall_stops_a_branch_between_decisions():
+    """Issue 3 of the smoke (a visit 468 s past its 240 s wall): the wall is tested before every decision, not only
+    between branches, so a branch to the exit (here the recorded tail, 3 steps of 50 ms under an 80 ms wall) stops
+    mid-way, ``out-of-time``, and no branch starts after it."""
+    finishers, tally = search(Hurting(), script=[FAST] * 3, env=Slow(), wall=0.08)
+    assert finishers == [] and tally['tail:out-of-time'] == 1 and tally['branches'] == 0
+    assert tally['over_wall'] == 1 and tally['over_budget'] == 1
+
+
+def test_the_wall_counts_from_the_visit_s_start():
+    """``started``: the student's load and the prefix spend the wall too; a search started with it spent plays
+    nothing."""
+    import time
+    env = Scripted()
+    s = S.Search(env, Leaning(), 'sample', 90, KNOBS, 1, lambda node: None, started=time.monotonic() - KNOBS['wall'])
+    finishers, tally = s.run(S.Node(env.save(), obs(0), 3.0, 0, 0.0, [], None), [FAST] * 3)
+    assert finishers == [] and tally['tail:out-of-time'] == 1 and env.s['done'] == 0 and tally['over_wall'] == 1
+
+
+def test_a_segment_the_wall_cuts_is_no_restart():
+    """The wall stops a frontier branch mid-way (``out-of-time`` in the trace) and the round with it: nothing is drawn
+    again, so no restart is counted or traced."""
+    s = S.Search(Slow(), Leaning(), 'sample', 90, {**KNOBS, 'wall': 0.08}, 1, lambda node: None, trace=True)
+    finishers, tally = s.run(S.Node(Scripted().save(), obs(0), 3.0, 0, 0.0, [], None))
+    assert finishers == [] and tally['out-of-time'] == 1 and tally['restarts'] == 0
+    assert [t['how'] for t in s.trace] == ['out-of-time']
+
+
 def test_the_trace_names_every_branch_s_end():
     s = S.Search(Scripted(), Leaning(), 'sample', 90, KNOBS, 1, lambda node: None, trace=True)
     finishers, tally = s.run(S.Node(Scripted().save(), obs(0), 3.0, 0, 0.0, [], None))
     ends = Counter(t['how'] for t in s.trace)
     assert ends['finish'] == tally['finish'] and ends['hit'] == tally['hit']
     assert sum(t['verified'] for t in s.trace) == len(finishers)
+    s = S.Search(Scripted(), Hurting(), 'sample', 90, KNOBS, 1, lambda node: None, trace=True)
+    _, tally = s.run(S.Node(Scripted().save(), obs(0), 3.0, 0, 0.0, [], None))
+    restarts = [t for t in s.trace if t['how'] == 'restart']
+    assert len(restarts) == tally['restarts'] > 0 and all(t['detail'] == {'hit': 8} for t in restarts)
+    s = S.Search(Scripted(), Leaning(), 'sample', 90, KNOBS, 1, lambda node: {'reason': 'heal-drop'}, trace=True)
+    s.run(S.Node(Scripted().save(), obs(0), 3.0, 0, 0.0, [], None))
+    finishes = [t for t in s.trace if t['how'] == 'finish']
+    assert finishes and all(t['detail'] == 'heal-drop' and not t['verified'] for t in finishes)
 
 
 # ------------------------------------------------------------------------------------ ledgers, resume, progress
@@ -770,7 +865,7 @@ def finish_case(tmp_path, monkeypatch, recheck=lambda task: {'key': S.visit_key(
                         for s in (0, 1) for i in (0, 1))]))
     S.write_plan(folder, {'kind': S.KIND, 'name': 'c1', 'route': 'd3first', 'sample': str(sample),
                           'sample_sha1': S.sha1_file(sample), 'swing_check': S.swing_check_version(),
-                          'criteria_version': S.V.CRITERIA_VERSION})
+                          'ram_check': True, 'criteria_version': S.V.CRITERIA_VERSION})
     scanned_ = {(s, i): rows(3 + i + s, 10 * s + i) for s in (0, 1) for i in (0, 1)}
     for s in (0, 1):
         name = S.rows_name(f'po/{s}/0')

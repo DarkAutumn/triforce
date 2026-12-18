@@ -159,23 +159,30 @@ def readme(out: Path, key: str, row: dict, scanned: dict, line: dict, trace: dic
     lines += ['', f"{len(trace['decisions'])} decisions from the first defect to the exit, {changed} of them changed "
               "by the aids; every other decision is the student's own draw (or the recorded tail's).", '',
               '## Every branch of the search', '',
-              f"{len(branches)} branch ends over {line['search'].get('passes', 0)} passes and "
-              f"{line['search'].get('rounds', 0)} segments, {line['search'].get('restarts', 0)} restarts, "
+              f"{len(branches) - ends.get('restart', 0)} branch ends over {line['search'].get('passes', 0)} passes "
+              f"and {line['search'].get('rounds', 0)} segments, {line['search'].get('restarts', 0)} restarts, "
               f"{line['search'].get('frames_spent', 0)} frames emulated ({line['search'].get('aid_frames', 0)} by the "
-              f"aids' checks), {line['seconds']} s.", '',
+              f"aids' checks), {line['seconds']} s. The search ended "
+              + ('on its wall clock' if line['search'].get('over_wall') else 'on its frame budget'
+                 if line['search'].get('over_budget') else 'on patience (no faster finisher in '
+                 f"{line['knobs']['patience']} passes)" if finishers else 'with no branch surviving') + '.', '',
               '| how it ended | branches |', '|---|---|']
     for how, n in sorted(ends.items(), key=lambda kv: -kv[1]):
         lines.append(f'| {how} | {n} |')
-    lines += ['', '- **finish**: reached the exit (then verified: the replay, the criteria, the defects);',
+    lines += ['', '- **finish** (verified): reached the exit, then the whole visit replayed and checked (the criteria, '
+              'no defect); a **finish** with a reason in its detail failed that check and bounds nothing;',
               '- **hit**: Link lost health, discarded; **failed**: the episode ended elsewhere;',
               '- **bomb-missed** / **bomb-spoiled**: a bomb of the branch hit nothing / was spoiled by a swing, '
-              'discarded;', '- **pruned**: past one frame under the best verified finisher;',
-              '- **running-at-end**: alive on the frontier when the search stopped (budget or patience);',
+              'discarded; **refused-taken**: the room\'s refused treasure taken, discarded;',
+              '- **pruned**: cut as slower than the best verified finisher so far (the frame it passed the bound);',
+              '- **out-of-time**: stopped by the wall clock mid-branch; **running-at-end**: alive on the frontier when '
+              'the search stopped (budget, wall or patience);',
+              '- **restart**: every branch of a segment discarded (the counts in its detail), the segment drawn again;',
               '- **tail:...**: the recorded tail\'s one branch.', '', '### Each branch, in order', '',
               '| pass | segment | how | frames | detail |', '|---|---|---|---|---|']
     for b in branches:
         lines.append(f"| {b.get('pass')} | {b.get('round', '')} | {b['how']}{' (verified)' if b.get('verified') else ''}"
-                     f" | {b.get('frames') or ''} | {(b.get('detail') or '')[:90]} |")
+                     f" | {b.get('frames') or ''} | {str(b.get('detail') or '')[:90]} |")
     lines += ['', '## The finishing times against the original', '',
               f"The original: **{base} frames**. Verified finishers ({len(finishers)}): "
               f"{', '.join(str(f) for f in finishers) or 'none'}.", '']

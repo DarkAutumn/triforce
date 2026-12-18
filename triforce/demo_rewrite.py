@@ -378,9 +378,12 @@ def bomb_defects(bombs: dict) -> list:
     return out
 
 
-def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aids) -> tuple[dict, Optional[dict]]:
+def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aids,
+               check_ram: bool = True) -> tuple[dict, Optional[dict]]:
     """One visit played again with its recorded actions, every swing judged and every bomb followed: (its ledger
-    record, its rows or None)."""
+    record, its rows or None). The play is the converter's (``play_recorded``), its RAM check on as ``visit_index
+    demos`` has it: a visit that leaves the recording (``diverged``) is dropped as the base demos drop it, never a
+    rewrite candidate. ``check_ram=False`` is for the tests' fixture visits, which carry no whole replay."""
     from .demos import demo_arrays                           # pylint: disable=import-outside-toplevel
     from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
     step = _route_steps(route)[row['step']]
@@ -410,7 +413,7 @@ def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aid
                             'right_hits': None if hit is None else len(hit['hit'])})
 
     try:
-        played = V.play_recorded(row, route, replay, game, links, check_ram=False, on_decision=judge)
+        played = V.play_recorded(row, route, replay, game, links, check_ram=check_ram, on_decision=judge)
     except V.Dropped as drop:
         out.update(status=drop.reason, detail=drop.detail)
         return out, None
@@ -473,7 +476,7 @@ def scan(args) -> int:
     jobs.require_job()
     folder = work_dir(args.name, args.work, create=True)
     plan = {'kind': KIND, 'name': args.name, 'route': args.route, 'sample': str(sample),
-            'sample_sha1': sha1_file(sample), 'swing_check': swing_check_version(),
+            'sample_sha1': sha1_file(sample), 'swing_check': swing_check_version(), 'ram_check': True,
             'criteria_version': V.CRITERIA_VERSION, 'code': V.code_info()}
     if (folder / PLAN).is_file():
         old = read_plan(folder)
@@ -529,10 +532,14 @@ def latest_visits(lines: list) -> dict:
 
 def check_version(plan: dict) -> None:
     """Refuses a work folder judged by another version of the swing rule (``zelda::swing_check::VERSION``) or of the
-    visit criteria, or whose sample file changed since it was scanned."""
+    visit criteria, scanned without the converter's RAM check (before Dec 17's issue 1), or whose sample file changed
+    since it was scanned."""
     if plan.get('swing_check') != swing_check_version():
         raise CorpusError(f"{plan['name']}: scanned with swing_check version {plan.get('swing_check')}, this code's "
                           f"is {swing_check_version()}: scan again under another name")
+    if plan.get('ram_check') is not True:
+        raise CorpusError(f"{plan['name']}: scanned without the converter's RAM check (its visits that left the "
+                          "recording kept): scan again under another name")
     if plan.get('criteria_version') != V.CRITERIA_VERSION:
         raise CorpusError(f"{plan['name']}: scanned under visit criteria {plan.get('criteria_version')}, this code's "
                           f"are {V.CRITERIA_VERSION}: scan again under another name")
@@ -672,10 +679,10 @@ class Node:
     the visit's first decision, the reward so far, the student's log-probs and value at the observation (one forward,
     kept for the branches that start here), the rows of the segment that led here (observation, action indices),
     the aids' notes of its decisions that something changed ((row index in the visit, note)) and the node before it;
-    ``greedy``: on the student's own line."""
+    ``greedy``: on the student's own line; ``failure``: a finisher's failed criterion (``Search.finish``), else None."""
 
     __slots__ = ('state', 'obs', 'health', 'frames', 'reward', 'lp', 'value', 'rows', 'notes', 'parent', 'swings',
-                 'overridden', 'greedy')
+                 'overridden', 'greedy', 'failure')
 
     def __init__(self, state, obs, health: float, frames: int, reward: float, rows: list, parent: Optional['Node']):
         self.state, self.obs, self.health, self.frames, self.reward = state, obs, health, frames, reward
@@ -684,6 +691,7 @@ class Node:
         self.lp, self.value = None, 0.0
         self.swings = self.overridden = 0
         self.greedy = False
+        self.failure: Optional[str] = None
 
     def all_rows(self) -> list:
         out, node = [], self
@@ -706,15 +714,17 @@ class Search:
     ``verify(node)``: a finisher's failure of the visit criteria and the defects, or None; ``refuses``: the step
     refuses its room's treasure (a branch that takes it is discarded). The budget is ``budget_frames`` frames emulated
     (branches, the aids' checks and judgements, verifications; reproducible whatever the machine's load), ``wall``
-    seconds a hard cap besides; ``trace``: keep every branch's end (``--trace``)."""
+    seconds a hard cap besides, from ``started`` (``time.monotonic``; default now): tested before every decision of a
+    branch (a branch it stops ends ``out-of-time``), so a search overruns it by at most one decision's aids and one
+    finisher's verification; ``trace``: keep every branch's end (``--trace``)."""
 
     def __init__(self, env, policy, act: str, baseline: int, knobs: dict, seed: int, verify, refuses: bool = False,
-                 aids: Optional[Aids] = None, trace: bool = False):
+                 aids: Optional[Aids] = None, trace: bool = False, started: Optional[float] = None):
         self.env, self.policy, self.act, self.baseline, self.knobs = env, policy, act, baseline, knobs
         self.rng = np.random.default_rng(seed)
         self.verify, self.refuses = verify, refuses
         self.aids = aids if aids is not None else Aids()
-        self.deadline = time.monotonic() + knobs['wall']
+        self.deadline = (time.monotonic() if started is None else started) + knobs['wall']
         self.finishers: list = []
         self.tally: Counter = Counter()
         self.trace: Optional[list] = [] if trace else None
@@ -773,9 +783,9 @@ class Search:
     def segment(self, node: Node, greedy: bool, siblings=(), script=None, to_end: bool = False) -> tuple:
         """One branch from ``node`` to its next swing (judged, put right where wrong), the exit, or ``segment_frames``
         on (``to_end``: to the exit), every decision through the aids (``Aids.decide``): ``('survive' | 'finish',
-        Node, first joint)``, or (a discard (``DISCARDS``) or ``'pruned'``, detail, first joint). ``script``: action
-        indices played first while the aids let them through (the recorded tail; the first one masked ends it);
-        ``siblings``: joint indices the first drawn action is not."""
+        Node, first joint)``, or (a discard (``DISCARDS``), ``'pruned'`` or ``'out-of-time'`` (the wall), detail,
+        first joint). ``script``: action indices played first while the aids let them through (the recorded tail; the
+        first one masked ends it); ``siblings``: joint indices the first drawn action is not."""
         from .demos import legal                             # pylint: disable=import-outside-toplevel
         from .model import MASK_KEY                          # pylint: disable=import-outside-toplevel
         env, bound = self.env, self.bound()
@@ -786,6 +796,8 @@ class Search:
         ended_base = len(env.bombs['ended'])
         base = len(node.all_rows())
         while True:
+            if time.monotonic() >= self.deadline:
+                return 'out-of-time', f'decision {len(rows)}: the wall ({self.knobs["wall"]:g} s)', first
             if lp is None:
                 lp = self.forward(obs)[0]
             scripted = tuple(script[0]) if script and legal(obs[MASK_KEY], script[0]) else None
@@ -858,15 +870,18 @@ class Search:
         if failure is None:
             self.finishers.append(node)
         else:
+            node.failure = failure['reason']
             self.tally['unqualified'] += 1
             self.tally[f"unqualified:{failure['reason']}"] += 1
 
     def record(self, how: str, out, passes: int, rounds: int) -> None:
+        """A branch's end in the trace: a finish's frames (verified, or the criterion it failed), a discard's or
+        prune's detail."""
         if self.trace is not None:
-            frames = out.frames if isinstance(out, Node) else None
-            self.trace.append({'pass': passes, 'round': rounds, 'how': how, 'frames': frames,
-                               'detail': None if isinstance(out, Node) else out,
-                               'verified': isinstance(out, Node) and out in self.finishers})
+            node = isinstance(out, Node)
+            self.trace.append({'pass': passes, 'round': rounds, 'how': how, 'frames': out.frames if node else None,
+                               'detail': out.failure if node else out,
+                               'verified': node and out in self.finishers})
 
     def tail(self, root: Node, script: list) -> None:
         """The recorded actions from the first defect through the aids, then the student's own line, to the exit in
@@ -928,9 +943,13 @@ class Search:
                 self.tally['rounds'] += 1
                 bound = self.bound()
                 children = [c for c in children if bound is None or c.frames <= bound]
-                if not children and not ended['finish'] and not ended['pruned'] \
+                if not children and not ended['finish'] and not ended['pruned'] and not self.over() \
                         and self.tally['restarts'] < self.knobs['restarts']:
                     self.tally['restarts'] += 1              # every branch discarded: the segment again (a visit's cap)
+                    if self.trace is not None:
+                        self.trace.append({'pass': self.tally['passes'], 'round': self.tally['rounds'] - 1,
+                                           'how': 'restart', 'frames': None, 'detail': dict(ended),
+                                           'verified': False})
                     restarting = True
                     continue
                 restarting = False
@@ -1057,7 +1076,7 @@ def rewalk_visit(task: tuple) -> dict:
     exception is the line's (``status: exception`` with its traceback), not the pass's: a rerun tries it again."""
     import traceback                                         # pylint: disable=import-outside-toplevel
     route, set_dir, row, defects, baseline, spec, knobs, rows_dir, trace_dir = task
-    started = time.time()
+    started, clock = time.time(), time.monotonic()            # the wall counts the student's load and the prefix
     key = visit_key(row)
     first = min(defects, key=lambda d: (d['k'], d['kind']))
     out = {'key': key, 'set': row['set'], 'seed': row['seed'], 'index': row['index'], 'step': row['step'],
@@ -1089,7 +1108,7 @@ def rewalk_visit(task: tuple) -> dict:
             seed = int.from_bytes(hashlib.sha1(key.encode()).digest()[:8], 'little')
             refuses = V.treasure_rule(_route(route).steps[row['step']])[0] == 'refuse'
             search = Search(env, policy, act, baseline, knobs, seed, check, refuses=refuses, aids=aids,
-                            trace=bool(trace_dir))
+                            trace=bool(trace_dir), started=clock)
             finishers, tally = search.run(root, tail)
             out['search'] = dict(tally)
             out['finishers'] = [f.frames for f in finishers]

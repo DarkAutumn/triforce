@@ -293,8 +293,11 @@ window only when the swing's window shows a miss.
   mined demonstrations are converted from (`visit_index demos`). **The sample's criteria version must be 3** (§5):
   a sample of a version-2 index is refused.
 - **Every sampled visit is played**, grouped by game: today's env and family task reset from the index's entry state
-  exactly (`visit_index.play_recorded`), the recorded actions fed in, the decision frames and the ending checked as
-  the converter checks them. The converter's RAM comparison is skipped (finish's parity check catches a drift).
+  exactly (`visit_index.play_recorded`), the recorded actions fed in, the decision frames, the ending **and the
+  machine at every decision and at the end** checked as the converter checks them (its RAM check on, as `visit_index
+  demos` has it): a visit that leaves the recording is dropped (`diverged`) as the base demos drop it, never a rewrite
+  candidate. (The smoke's first scans skipped the RAM check; `finish`'s parity caught two steps, 187 and 196, holding
+  visits the base had dropped as diverged: issue 1, below.)
 - **At each recorded swing** it is judged (§1.1) by `Aids.right_swing`, the swings that fail their own spoil check
   while a bomb is live excluded: the scan's "right" is the rewalk's and the verification's.
 - **Every bomb is followed** by the env's bomb record (§1.3) through the play; at the end the record holds each bomb
@@ -315,8 +318,12 @@ For each visit needing a rewrite (`rewalk_visit`):
 1. The recorded actions are played to its first defect's decision k (the rows before k are the visit's own; none of
    them holds a defect). The **root** is the state at decision k, before its action.
 2. **The search** (`Search`), within `--budget-frames` (150,000) frames emulated (branches, checks, judgements,
-   verifications) and `--wall` (240) seconds, the line recording which cap ended it (`over_wall`; the smoke's first
-   rewalk at 120 s stopped on the wall at 63-94k frames under load: FableDemoImpl P2):
+   verifications) and `--wall` (240) seconds from the visit's start (the student's load and the prefix count), the
+   line recording which cap ended it (`over_wall`; the smoke's first rewalk at 120 s stopped on the wall at 63-94k
+   frames under load: FableDemoImpl P2). The wall is tested before every decision of every branch (a branch it stops
+   ends `out-of-time`), so a visit overruns it by at most one decision's aids, one finisher's verification (a replay
+   of the visit) and the write of its rows; under load the wall buys fewer frames, so the budget, not the wall, is
+   the reproducible cap:
    - **The recorded tail first**: one branch plays the visit's own actions from k through the aids (§2.1: a wrong
      swing is put right, a missed BOMB whose check fails and a spoiling swing the check catches are masked and the
      script ends there), then the student's argmax, to the exit.
@@ -489,8 +496,9 @@ most); the aids' checks 27.8% of the frames emulated.
 **2x0e 1001/99 again with the Dodongo bomb check** (job #8165): **fixed, 632 frames against the original's 1,313**
 (5 finishers, 632 to 639), in 3 passes and 27,663 frames (150,006 and 1,652 bomb-missed discards before), no branch
 discarded for a missed bomb; the check masked 368 bombs he would not have taken. 468 s at load 60, past the 240 s
-wall (`over_wall`: the wall is tested between branches, and the visit's seconds include loading the student; not
-measured apart). The window's frames were not in that run's aid count; they are now.
+wall: the wall was tested only between branches (a branch to the exit and its aids' bomb plays ran on past it) and
+from the search's start, not the visit's. Issue 3, fixed since: the wall is tested before every decision and counts
+from the visit's start (§4). The window's frames were not in that run's aid count; they are now.
 
 ### The projection on 5,000 games
 
