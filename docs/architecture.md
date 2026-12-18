@@ -2600,13 +2600,30 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   folders), and what a test run of this branch sends the machine's queue (its suite's progress, its timing log's
   read of the job) goes through `reporter` (`test_no_test_changes_the_machines_queue`). This branch's own
   `.venv/bin/triforce job` would join the live queue with this code (its join adds the columns, and it would reckon
-  by these rules beside the older wrappers): it is not used before step 4. At a moment the lead picks:
+  by these rules beside the older wrappers): it is not used before step 4. **No job is stopped for the cutover**
+  (the owner, Dec 18: "Any cutover weirdness is fine...as long as we don't lose and have to restart work": an odd
+  display or too high a load for a while is accepted, a job lost is not). What that rests on is proved with the old
+  code itself (`tests/test_queue_cutover.py`, temporary like this bullet: `OLD_COMMIT`'s package from git, run as
+  its own wrappers on a database of the test's): an old wrapper's job (its progress and a training's speed
+  reported the old way) runs on while this code's wrappers join (the join's `ALTER TABLE ... ADD COLUMN`, in its
+  short transaction), run jobs of every new kind and `job list` and the GUI read the line; it reports on, ends
+  `completed` with its child's exit code and frees its place; and an old wrapper joining a line of this code kills
+  nothing and runs its own job too. The old wrapper's code agrees: while its command runs it writes the row only
+  from its speed watch (every failure skipped), `record` (a multi-step job's steps, its child's pid: a locked
+  database waited out for an hour, then left unrecorded) and `finish` (after the child ended: its work is done
+  whatever happens to the row); a statement fails on a column only if one it names is gone, and this code drops no
+  column, rebuilds no table and adds its columns only with `ADD COLUMN` (a schema change the old connections
+  re-prepare for by themselves). At a moment the lead picks:
+  0. `queue.db` is backed up just before the merge, while the wrappers run (sqlite3's `.backup` copies one
+     consistent snapshot without stopping a writer; a plain `cp` of a WAL database may not be one):
+     `sqlite3 ~/.local/state/triforce/queue.db ".backup /backup/triforce/queue-before-v2.db"`.
   1. The lead tells every agent to queue nothing until told; `triforce job list` (main's CLI) shows the line.
-  2. Short jobs drain. A job still waiting after that (in line, not running) is stopped by its owner (one SIGTERM
-     to its wrapper, or `systemctl --user stop UNIT`; it ends `interrupted`) to be queued again after step 5 (a job
-     linked to a run plan item with `--item ... --answers ID`). So is every script that queues jobs of its own (a
-     pipeline such as `experiments/r45/ppo205/ppo.sh`, a hand-written watcher, a `triforce land` in progress): it
-     would queue its next job with whatever CLI it names. The line must be empty before step 4.
+  2. The line drains by itself: each job waiting starts by the old rules as places free; nothing is stopped.
+     Scripts that queue jobs of their own (a pipeline such as `experiments/r45/ppo205/ppo.sh`, a hand-written
+     watcher, a `triforce land` in progress) are asked to hold their next job, or let be: one that queues with an
+     old CLI after step 4 makes an old wrapper among new ones, which kills nothing (proved above) but reckons the
+     line by the old rules (it may start beside two trainings, and the two kinds of wrapper may each wait for the
+     other with a place free: time lost, no work). Best before step 4: no old job waiting.
   3. The jobs in flight (running under older code) are left to run, and the new rules see them through throwaway
      holders that are not part of the queue: each one's own row and lock. Its lock holds its place; its row counts
      it among the running (`trainings N/2` for kind `train`: `job list` says `run train`). A training running as a
@@ -2632,7 +2649,8 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
      still waiting on one would start at once, so none may wait; the new columns stay, ignored; rows this code
      ended `skipped` or queued as kind `suite` stay as written: older code's `ENDED` lacks `skipped`, so its `job
      list` leaves such a row out of what ended).
-  7. When the jobs in flight of step 3 have ended, this bullet is deleted (one commit on r45-int).
+  7. When the jobs in flight of step 3 have ended, this bullet and `tests/test_queue_cutover.py` are deleted (one
+     commit on r45-int).
 - Progress: a tool's log folder is named for the job, `<yymmdd>_<NNN>_<agent>-<task>-<subtask>` (`jobs.label`, from
   `$TRIFORCE_JOB_LABEL`), and its first plan is recorded in the job's row (`jobs.record_plan`), where `triforce job
   list` and the training GUI draw its runs. A command reports its movement into the row's `progress` JSON (one
