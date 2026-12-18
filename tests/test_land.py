@@ -168,17 +168,34 @@ def test_a_measurement_must_hold_every_runs_replay_and_records(tmp_path):
         land.also_files([tmp_path / 'x' / 'same', tmp_path / 'y' / 'same'])
 
 
-def test_the_measurement_is_every_segment_to_its_next_checkpoint_and_the_whole_game_from_power_on():
+def test_the_measurement_is_the_two_official_sets_from_power_on_and_the_segments_stay_a_tool():
+    """The owner (Dec 18): no segment chain and no 250 test in a landing, only the two whole-game sets."""
     chains = dict(land.measurement_chains())
+    assert list(chains) == [land.WHOLE, land.FRESH]
+    assert chains[land.WHOLE][-1] == '--power-on' and '--first-seed' not in chains[land.WHOLE]
+    assert chains[land.FRESH][-3:] == ['--power-on', '--first-seed', '1000']       # 2.0.4.0's: 1000-1999
+    assert all(chain[:2] == ['--runs', '1000'] for chain in chains.values())
+    segments = dict(land.segment_chains())
     names = [item.split(':')[0] for item in route_segments(land.ROUTE).segments.split()]
-    assert list(chains) == [*names, land.WHOLE]
+    assert list(segments) == names
     cuts = golden.checkpoints(land.ROUTE)
-    stops = {name: int(chain[chain.index('--stop-at') + 1].split(':')[1]) for name, chain in chains.items()
+    stops = {name: int(chain[chain.index('--stop-at') + 1].split(':')[1]) for name, chain in segments.items()
              if '--stop-at' in chain}
     assert stops['game-start'] == cuts[0] and set(stops.values()) == set(cuts)
-    assert len(chains) - len(stops) == 3                                 # the last two legs and the whole game
-    assert chains[land.WHOLE][-1] == '--power-on'
-    assert all(chain[:2] == ['--runs', '1000'] for chain in chains.values())
+    assert len(segments) - len(stops) == 2                               # the last two legs
+
+
+def test_the_final_models_official_sets_are_one_flag(driver, capsys):
+    """The owner (Dec 14): the final accepted model's two whole-game sets are 2,500 games each, 0-2499 and 2500-4999."""
+    chains = dict(land.measurement_chains(2500))
+    assert chains[land.WHOLE][:2] == chains[land.FRESH][:2] == ['--runs', '2500']
+    assert chains[land.FRESH][-2:] == ['--first-seed', '2500']
+    assert _land('--runs', '2500', '--plan') == 0 and driver.commands == []
+    printed = capsys.readouterr().out
+    for piece in ('9.9.9.7-2.5k-route-po', '9.9.9.7-2.5k-route-po-fresh', '9.9.9.7-products'):
+        assert f' {piece} ' in printed
+    assert '1k-d9' not in printed and 'runs250' not in printed
+    assert f"--measurement {driver.work / '1000'} --out {driver.work / 'stats'}" in printed
 
 
 # ------------------------------------------------------------------------------------------------ git's replays/
@@ -208,11 +225,16 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
     folder = tmp_path / 'measurement'
     _segment(folder, 'route-po', [record], POWER_ON, data=SINGLE.read_bytes())
     _segment(folder, 'd3', [_record(0, 'failure')], LEG)
-    runs250 = tmp_path / 'runs250'
-    (runs250 / 'kept').mkdir(parents=True)
-    (runs250 / 'runs250.json').write_text(json.dumps({'version': '9.9.9.9', 'won': 1, 'seeds': {'runs': 2}}))
-    (runs250 / 'kept' / 'best_00000000-win.tfreplay').write_bytes(b'kept')
+    products = tmp_path / 'products'                    # a `land products` folder (tests/test_land_products.py)
+    (products / 'kept').mkdir(parents=True)
+    (products / 'products.json').write_text(json.dumps({
+        'version': '9.9.9.9', 'games': 1, 'won': 1, 'sets': [{'name': 'route-po', 'runs': 1, 'won': 1}],
+        'best': {'seed': 106},
+        'kept': [{'seed': 106, 'reasons': ['best'], 'file': 'kept/best_00000106-win.tfreplay'}]}))
+    (products / 'record.json').write_text('{"test": "official-sets"}\n')
+    (products / 'kept' / 'best_00000106-win.tfreplay').write_bytes(b'kept')
     repo = _git_repo(tmp_path / 'checkout')
+    docs = tmp_path / 'checkout' / 'docs' / 'runs250'
     # The filing stops after 1000/ (a killed job, a full disk): the next one finishes from the filed 1000/.
     file_replays = store.file_replays
 
@@ -222,7 +244,7 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
         return file_replays(version, part, *args, **kwargs)
     monkeypatch.setattr(store, 'file_replays', stop_at_best)
     with pytest.raises(OSError):
-        land.file_version('9.9.9.9', GOLDEN, [folder], runs250, repo=repo, archive=False)
+        land.file_version('9.9.9.9', GOLDEN, [folder], products, repo=repo, archive=False, docs=docs)
     monkeypatch.setattr(store, 'file_replays', file_replays)
     assert [row['part'] for row in store.version_replays('9.9.9.9')] == ['1000']
     shutil.rmtree(folder)
@@ -235,11 +257,11 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
         return real_git(path, *args)
     monkeypatch.setattr(land, '_git', locked)
     with pytest.raises(land.LandError, match='index.lock'):
-        land.file_version('9.9.9.9', GOLDEN, [folder], runs250, repo=repo, archive=False)
+        land.file_version('9.9.9.9', GOLDEN, [folder], products, repo=repo, archive=False, docs=docs)
     monkeypatch.setattr(land, '_git', real_git)
-    assert [row['part'] for row in store.version_replays('9.9.9.9')] == ['best', '1000', '250']
-    assert land.file_version('9.9.9.9', None, [], runs250, repo=repo, archive=False) == {
-        'best': 'verified', '1000': 'verified', '250': 'verified'}
+    assert [row['part'] for row in store.version_replays('9.9.9.9')] == ['best', '1000', 'stats']
+    assert land.file_version('9.9.9.9', None, [], products, repo=repo, archive=False, docs=docs) == {
+        'best': 'verified', '1000': 'verified', 'stats': 'verified'}
     assert len(_audit('replays-file')) == 3
     best_dir = paths.version_replays('9.9.9.9', 'best')
     names = sorted(path.name for path in best_dir.iterdir())
@@ -249,7 +271,8 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
     assert (best_dir / best_name).read_bytes() == SINGLE.read_bytes()
     staged = subprocess.run(['git', '-C', str(repo), 'diff', '--cached', '--name-only'], capture_output=True,
                             text=True, check=True).stdout.split()
-    assert sorted(staged) == sorted(f'replays/{name}' for name in (golden_name, best_name))
+    assert sorted(staged) == sorted([*(f'replays/{name}' for name in (golden_name, best_name)),
+                                     'docs/runs250/9.9.9.9.json'])
     best = json.loads((best_dir / best_name.replace('.tfreplay', '.json')).read_text())
     assert (best['version'], best['meta_version'], best['seed'], best['start']) == ('9.9.9.9', '2.0.0.15', 106,
                                                                                     'power-on')
@@ -261,13 +284,37 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
     assert sorted(os.listdir(thousand)) == ['chains', 'd3', 'route-po']
     assert sorted(os.listdir(thousand / 'chains')) == ['d3.jsonl', 'd3.jsonl.meta.json', 'route-po.jsonl',
                                                        'route-po.jsonl.meta.json']
-    assert (paths.version_replays('9.9.9.9', '250') / 'kept' / 'best_00000000-win.tfreplay').read_bytes() == b'kept'
+    assert (paths.version_replays('9.9.9.9', 'stats') / 'kept' / 'best_00000106-win.tfreplay').read_bytes() == b'kept'
     capsys.readouterr()
     assert land.show('9.9.9.9') == 0
     shown = capsys.readouterr().out
     assert str(best_dir / golden_name) in shown and 'seed 106 of route-po (from power-on)' in shown
-    assert 'route-po 1 of 1 won' in shown and '1 of 2 won' in shown
+    assert '\n  golden  ' in shown and shown.index('  golden  ') < shown.index('  best    ')
+    assert 'route-po 1 of 1 won' in shown and '\n  stats   ' in shown and '(1 of 1 won; the dungeon table' in shown
     assert land.lookup_main([]) == 0 and '9.9.9.9' in capsys.readouterr().out
+
+
+def test_a_landing_without_a_golden_files_the_best_run_alone(shared, tmp_path, capsys):
+    record = replay.chain_records([SINGLE])[0][0]
+    folder = tmp_path / 'measurement'
+    _segment(folder, 'route-po', [record], POWER_ON, data=SINGLE.read_bytes())
+    repo = _git_repo(tmp_path / 'checkout')
+    assert land.file_version('9.9.9.8', None, [folder], repo=repo, archive=False) == {'1000': 'filed',
+                                                                                      'best': 'filed'}
+    best_dir = paths.version_replays('9.9.9.8', 'best')
+    names = sorted(path.name for path in best_dir.iterdir())
+    assert len(names) == 2 and not any('_golden_' in name for name in names)
+    best_name = next(name for name in names if name.endswith('.tfreplay'))
+    staged = subprocess.run(['git', '-C', str(repo), 'diff', '--cached', '--name-only'], capture_output=True,
+                            text=True, check=True).stdout.split()
+    assert staged == [f'replays/{best_name}']
+    row = next(row for row in store.version_replays('9.9.9.8') if row['part'] == 'best')
+    assert 'golden' not in row['info']
+    capsys.readouterr()
+    assert land.show('9.9.9.8') == 0
+    shown = capsys.readouterr().out
+    assert '  golden  ' not in shown and 'seed 106 of route-po (from power-on)' in shown
+    assert 'golden' not in land.describe(store.version_replays('9.9.9.8'))
 
 
 def test_best_without_its_measurement_is_refused(shared):
@@ -279,8 +326,8 @@ def test_best_without_its_measurement_is_refused(shared):
 # ------------------------------------------------------------------------------------------------ the driver
 
 class Queue:
-    """``triforce job`` stubbed: each detached command a unit (the golden race and each chain may write their
-    output), ``wait`` an exit code, units alive until told."""
+    """``triforce job`` stubbed: each detached command a unit (each chain may write its output, the products job
+    its manifest), ``wait`` an exit code, units alive until told."""
 
     def __init__(self, monkeypatch, work: Path):
         self.work, self.commands, self.waited, self.code, self.alive, self.outputs = work, [], [], 0, set(), False
@@ -299,14 +346,16 @@ class Queue:
         self.waited.append(list(units))
         if self.outputs and self.code == 0:
             for command in self.commands:
-                if 'golden' in command and '--out' in command:
-                    out = Path(command[command.index('--out') + 1])
-                    out.mkdir(parents=True, exist_ok=True)
-                    (out / 'golden-00000000-win.tfreplay').write_bytes(b'g')
-                elif '--chain' in command:
+                if '--chain' in command:
                     output = Path(command[-1].split('--output ')[1].strip("'"))
                     output.parent.mkdir(parents=True, exist_ok=True)
                     output.write_text('')
+                elif 'products' in command:
+                    out = Path(command[command.index('--out') + 1])
+                    read = command[command.index('--measurement') + 1:command.index('--out')]
+                    out.mkdir(parents=True, exist_ok=True)
+                    (out / 'products.json').write_text(json.dumps(
+                        {'measurement': [str(Path(folder).resolve()) for folder in read]}))
         return self.code
 
     def pieces(self, start: int = 0) -> list:
@@ -327,7 +376,8 @@ def _land(*extra) -> int:
 def test_the_plan_queues_nothing_and_another_checkout_is_refused(driver, tmp_path, monkeypatch, capsys):
     assert _land('--plan') == 0 and driver.commands == []
     printed = capsys.readouterr().out
-    assert printed.count('\n# ') + printed.startswith('# ') == 20 and '# golden' in printed and '# route-po' in printed
+    assert printed.count('\n# ') + printed.startswith('# ') == 3 and '# golden' not in printed
+    assert '# route-po\n' in printed and '# route-po-fresh\n' in printed and '# stats\n' in printed
     monkeypatch.chdir(tmp_path)
     assert _land('--plan') == 2
     assert 'from the checkout whose code lands' in capsys.readouterr().err
@@ -336,34 +386,65 @@ def test_the_plan_queues_nothing_and_another_checkout_is_refused(driver, tmp_pat
 def test_running_it_again_waits_on_the_live_jobs_and_queues_nothing_twice(driver, capsys):
     driver.code = 1                                              # the wait fails (its shell, or a piece)
     assert _land() == 2
-    assert len(driver.commands) == 20 and 'failed' in capsys.readouterr().err
+    assert len(driver.commands) == 2 and 'failed' in capsys.readouterr().err
     units = land.read_units(driver.work)
-    assert sorted(units) == sorted(['golden', *(name for name, _ in land.measurement_chains())])
+    assert sorted(units) == sorted(name for name, _ in land.measurement_chains())
     assert _land() == 2                                          # every job still running: none queued again
-    assert len(driver.commands) == 20 and sorted(driver.waited[-1]) == sorted(units.values())
-    driver.alive.discard(units['d9'])                            # d9 ended without its records
-    (driver.work / '1000' / 'd9').mkdir(parents=True)
-    (driver.work / '1000' / 'd9' / '00000000-win.tfreplay').write_bytes(b'stale')
+    assert len(driver.commands) == 2 and sorted(driver.waited[-1]) == sorted(units.values())
+    driver.alive.discard(units[land.FRESH])                      # the fresh set ended without its records
+    (driver.work / '1000' / land.FRESH).mkdir(parents=True)
+    (driver.work / '1000' / land.FRESH / '00001000-win.tfreplay').write_bytes(b'stale')
     assert _land() == 2
-    assert driver.pieces(20) == ['9.9.9.7-1k-d9'] and not (driver.work / '1000' / 'd9').exists()
+    assert driver.pieces(2) == ['9.9.9.7-1k-route-po-fresh'] and not (driver.work / '1000' / land.FRESH).exists()
 
 
-def test_a_golden_that_ran_out_of_time_is_raced_again_alone(driver, capsys):
-    for name, _ in land.measurement_chains():                    # the chains' records are in; no golden won
-        output = driver.work / '1000' / 'chains' / f'{name}.jsonl'
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text('')
-    assert _land() == 2 and 'ran out of time' in capsys.readouterr().err
-    assert driver.pieces() == ['9.9.9.7-golden']
-
-
-def test_adopting_the_golden_queues_the_chains_then_files_and_removes_the_work(driver, tmp_path):
+def test_the_sets_are_read_into_products_then_filed_and_the_work_removed(driver):
     driver.outputs = True
-    assert _land('--golden', str(GOLDEN)) == 0
-    pieces = driver.pieces()
-    assert '9.9.9.7-golden' not in pieces and len(pieces) == 20 and pieces[-1] == '9.9.9.7-file'
-    filing = driver.commands[-1]
+    assert _land() == 0
+    assert driver.pieces() == ['9.9.9.7-1k-route-po', '9.9.9.7-1k-route-po-fresh', '9.9.9.7-products',
+                               '9.9.9.7-file']
+    assert not any({'golden', '--golden', '--runs250'} & set(command) for command in driver.commands)
+    products, filing = driver.commands[-2:]
+    assert products[products.index('--measurement') + 1] == str(driver.work / '1000')
     assert filing[filing.index('--repo') + 1] == str(paths.checkout() / 'replays')
-    assert filing[filing.index('--measurement') + 1] == str(driver.work / '1000')
-    assert filing[filing.index('--golden') + 1] == str(GOLDEN) and not driver.work.exists()
+    assert filing[filing.index('--docs') + 1] == str(paths.checkout() / 'docs' / 'runs250')
+    assert filing[filing.index('--products') + 1] == str(driver.work / 'stats')
+    assert filing[filing.index('--measurement') + 1] == str(driver.work / '1000') and not driver.work.exists()
+
+
+def test_an_adopted_measurement_is_read_by_a_products_job_that_is_waited_on_not_queued_twice(driver, tmp_path):
+    adopted = tmp_path / 'sets'
+    driver.code = 1
+    assert _land('--measurement', str(adopted)) == 2               # the products job failed (or its shell died)
+    assert driver.pieces() == ['9.9.9.7-products']
+    assert driver.commands[0][driver.commands[0].index('--measurement') + 1] == str(adopted)
+    driver.code, driver.outputs = 0, True
+    assert _land('--measurement', str(adopted)) == 0               # still running: waited on, then filed
+    assert driver.pieces() == ['9.9.9.7-products', '9.9.9.7-file'] and driver.waited[1] == ['unit-1']
+
+
+def test_finished_products_of_this_measurement_are_filed_those_of_another_are_read_again(driver, tmp_path):
+    adopted, other = tmp_path / 'sets', tmp_path / 'other'
+    products = driver.work / 'stats'
+    products.mkdir(parents=True)
+    (products / 'products.json').write_text(json.dumps({'measurement': [str(adopted.resolve())]}))
+    assert _land('--measurement', str(adopted), '--keep-work') == 0
+    assert driver.pieces() == ['9.9.9.7-file']                     # done: only the filing
+    driver.outputs = True
+    assert _land('--measurement', str(other), '--keep-work') == 0   # another measurement's: read again
+    assert driver.pieces(1) == ['9.9.9.7-products', '9.9.9.7-file']
+    assert json.loads((products / 'products.json').read_text())['measurement'] == [str(other.resolve())]
+
+
+def test_a_version_landed_with_its_250_test_queues_no_products(driver):
+    for part in ('1000', 'best', '250'):
+        store.file_replays('9.9.9.7', part, {'a': b'x'}, {}, source='t')
+    assert _land() == 0 and driver.pieces() == ['9.9.9.7-file']
+    assert '--products' not in driver.commands[0]
+
+
+def test_an_adopted_golden_is_passed_to_the_filing(driver):
+    driver.outputs = True
     assert _land('--golden', str(GOLDEN), '--keep-work') == 0 and driver.work.exists()
+    filing = driver.commands[-1]
+    assert filing[filing.index('--golden') + 1] == str(GOLDEN)

@@ -358,12 +358,13 @@ def test_a_model_plays_by_its_schemas_not_its_version(models_dir, tmp_path, caps
     versions = {model['name']: model['version'] for model in provenance['models']}
     assert versions['goriya'] == '1.2.9.9' and versions['ow-start'] == provenance['version'] == triforce.__version__
     checkpoint = torch.load(goriya, map_location='cpu', weights_only=True)
-    torch.save({**checkpoint, 'action_schema_version': _native.ACTION_SCHEMA_VERSION - 1}, goriya)
+    old = _native.OLDEST_ACTION_SCHEMA - 1
+    torch.save({**checkpoint, 'action_schema_version': old}, goriya)
     registry.write_model_version(goriya, triforce.__version__)     # this code's version, another action schema
     with pytest.raises(registry.SchemaMismatchError, match="goriya.*can't load this model: action schema"):
         Policies(root)
     assert cli.main([*chain, '--output', str(tmp_path / 'b.jsonl')]) == 2
     error = capsys.readouterr().err
-    assert (f"action schema {_native.ACTION_SCHEMA_VERSION - 1}, this code's is {_native.ACTION_SCHEMA_VERSION}"
-            f" (trained by triforce {triforce.__version__}" in error)
+    assert (f"action schema {old}, this code reads schemas {_native.OLDEST_ACTION_SCHEMA} to "
+            f"{_native.ACTION_SCHEMA_VERSION} (trained by triforce {triforce.__version__}" in error)
     assert not (tmp_path / 'b.jsonl').exists()

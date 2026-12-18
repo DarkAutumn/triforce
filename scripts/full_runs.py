@@ -26,7 +26,10 @@ in OUT_DIR keeps the report.  ``--from-replays`` computes it from ``OUT_DIR/repl
 replay since version 2 carries its chain record and the route facts the report needs, ``replay.chain_records``),
 the same report but the wall time, which only ``timing.json`` knows.
 
-``runs250`` is the test every versioned build gets (the owner, Nov 23): 250 runs of ``d3first`` from console power
+``runs250`` was the test every versioned build got (the owner, Nov 23) until Dec 18, when the owner dropped it from
+the landing ("drop the 250 runs [...] you can pull the games and data from the 5000"): a landing's record is now
+``summarize`` over its two official sets (``triforce land products``, ``triforce/land_products.py``), and
+``runs250`` stays a tool run when asked.  It plays 250 runs of ``d3first`` from console power
 on (``--power-on``: seed k waits 4k frames on the file-select screen, k frame rules: seeds 0-249 wait 0, 4, ...,
 996), every one recorded (``triforce job run --express`` puts
 it in the express place whatever the history estimates).  The team is frozen first:
