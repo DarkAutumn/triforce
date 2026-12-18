@@ -368,7 +368,7 @@ def queue_job(directory: Path, now: float, **fields) -> tuple[int, int]:
     row = {'agent': 'Stage90', 'task': 'tracks', 'subtask': 'all', 'verb': 'run', 'lane': 'jobs', 'kind': 'script',
            'command': ['python', 'tracks.py'], 'cwd': str(ROOT), 'checkout': str(ROOT), 'status': 'running',
            'place': 'regular-1', 'queued_ts': now - 1300, 'admitted_ts': now - 1200, 'estimate': 3600.0,
-           'queues_aware': 1, 'name': 'Stage90-tracks-all', **fields}
+           'name': 'Stage90-tracks-all', **fields}
     con = gui.jobqueue.connect(directory)
     try:
         job_id = con.execute("INSERT INTO jobs (status) VALUES ('queued')").lastrowid

@@ -3,7 +3,8 @@ the scheduler).  Every verb blocks until the work is done; the command's stdout 
 the exit code is the command's (the wrapper's own lines go to stderr, ``triforce job: ...``).  Stopping the wrapper
 (SIGTERM, SIGINT, SIGHUP) stops the job: forwarded to the command's process group, which never outlives the wrapper.
 
-    triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] -- COMMAND...
+    triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] [--training]
+                     [--after JOB[,JOB] [--after-ok]] -- COMMAND...
     triforce job golden --agent A --task T --timeout 10m [--subtask S] [--desc ...] [--version V] [-- racer options]
     triforce job build --agent A --task T [--timeout D] [-- maturin options]
     triforce job test SUITE... --agent A --task T [--build] [--timeout D] [-- one suite's options]
@@ -11,7 +12,7 @@ the exit code is the command's (the wrapper's own lines go to stderr, ``triforce
     triforce job setup BRANCH [--from main] [--agent A]
     triforce job list [--all] [--calibration]
     triforce job history [--since 24h] [--agent A] [--metrics] [--json]
-    triforce job run|golden|build|test ... --detach     (start outside this shell; prints a unit name)
+    triforce job run|golden|build|test ... --detach     (start outside this shell; prints the job's id)
     triforce job run|golden ... --item ITEM [--answers N]  (link the job to a run plan item, through main's CLI)
     triforce job wait UNIT... [--timeout 30m]           (follow detached jobs; stopping it stops nothing)
     triforce job top ID [--undo]                        (the owner's: a waiting job to the top of its own line)
@@ -62,6 +63,10 @@ RUN_NICE = 15               # trainings, evaluations, chains, golden races, scri
 TOOL_NICE = 10              # builds and test suites: above the jobs, below the owner's player
 CARGO_JOBS = 4
 GRACE_SECONDS = 30.0        # after a timeout's or a stop's SIGTERM, the command's group is killed
+SKIPPED_CODE = 3            # the exit of an --after-ok job not run because one of its jobs did not complete
+DETACH_JOIN_SECONDS = 120.0 # how long --detach waits for its job to join the line (to print its id)
+DETACH_POLL_SECONDS = 0.25  # ... looking at its unit's log this often
+DETACH_LATE_CODE = 124      # ... and its exit when the job did not join in that time (no id printed; the unit goes on)
 PLAN_SECONDS = 30.0         # ``--item``: how long main's `triforce plan` may take to check, link or settle
 PLAN_POLL_SECONDS = 1.0     # ... and how often a running job looks whether its link ended (to reap it)
 STEP_POLL_SECONDS = 0.25    # how often a job with several commands running looks which of them ended
@@ -108,6 +113,17 @@ def parse_duration(text: str) -> float:
     if total <= 0:
         raise argparse.ArgumentTypeError(f"'{text}' is not a positive duration")
     return total
+
+
+def job_ids(text: str) -> list[int]:
+    """``12``, ``12,13``, ``#12,#13`` -> [12, 13] (``run --after``)."""
+    try:
+        ids = [int(part.strip().lstrip('#')) for part in text.split(',') if part.strip()]
+    except ValueError:
+        ids = []
+    if not ids or any(job_id <= 0 for job_id in ids):
+        raise argparse.ArgumentTypeError(f"'{text}' is not a job id or ids (12, or 12,13)")
+    return ids
 
 
 def check_description(text: Optional[str]) -> str:
@@ -235,6 +251,11 @@ class Stopped(Exception):
         self.signum = signum
 
 
+class Skipped(Exception):
+    """An ``--after-ok`` job whose jobs did not all complete: it ends ``skipped`` without running (``SKIPPED_CODE``);
+    the message says which."""
+
+
 class Wrapper:
     """One job: joins the line (``join``), waits for a place (``wait``), runs its steps as children and records
     how it ended (``finish``).  Its every write waits out a database another connection keeps locked past the busy
@@ -248,6 +269,7 @@ class Wrapper:
         self.row: dict = {}
         self.job_fd: Optional[int] = None
         self.place_fd: Optional[int] = None
+        self.queue: Optional[q.Queue] = None             # the queue of the place it took (``wait``)
         self.children: list[subprocess.Popen] = []      # the commands running now (several: steps run together)
         self.stopped: Optional[int] = None
         self.timed_out = False
@@ -292,15 +314,16 @@ class Wrapper:
         return q.transaction(self.con, self.patience, say)
 
     def join(self, fields: dict) -> int:
-        """Records the job as ``queued`` and holds its job lock (its liveness) from the same transaction on."""
+        """Records the job as ``queued`` and holds its job lock (its liveness) from the same transaction on, which first
+        makes the schema or brings it up to this code's (``jobqueue.setup``: a join alone changes it)."""
         now = time.time()
         row = {**fields, 'status': 'queued', 'queued_ts': now, 'host': os.uname().nodename, 'pid': os.getpid(),
-               'nice': fields.get('nice'), 'top_aware': 1,     # this wrapper honours a move to the top (``q.line``)
-               'queues_aware': 1}                              # and reads the queues' file (``q.options``)
+               'nice': fields.get('nice')}
         columns = [key for key in row if key in q._COLUMNS]     # pylint: disable=protected-access
         values = [json.dumps(row[key]) if key in q._JSON and row[key] is not None else row[key]  # pylint: disable=protected-access
                   for key in columns]
         with self.transaction():
+            q.setup(self.con)
             # One worktree, one agent name; ``setup`` runs in the main checkout for another tree, under any name.
             others = [r['agent'] for r in self.con.execute(
                 "SELECT DISTINCT agent FROM jobs WHERE checkout = ? AND agent != ? AND verb != 'setup'",
@@ -319,9 +342,12 @@ class Wrapper:
         return self.id
 
     def wait(self) -> float:
-        """Blocks until the job has a place (its lock held and its row ``running``); returns the seconds waited."""
+        """Blocks until the job has a place (its lock held and its row ``running``, the place's queue in ``queue``);
+        returns the seconds waited.  ``Skipped`` for an ``--after-ok`` job whose jobs did not all complete.  What it
+        waits for is said at once, every ``UPDATE_SECONDS``, and when it changes (its file's warning, or what holds
+        it, ``Turn.hold``, but for the load's coming and going)."""
         began = time.monotonic()
-        update = ignored = None
+        update = ignored = hold = None
         while True:
             self.check_stop()
             with self.transaction():
@@ -330,16 +356,24 @@ class Wrapper:
                 if current.place is not None:
                     fd = q.take_lock(q.lock_path(self.directory, current.place))
                     if fd is not None:
-                        self.place_fd = fd
+                        self.place_fd, self.queue = fd, current.queue
                         q.update(self.con, self.id, status='running', place=current.place, admitted_ts=now)
-                        self.row.update(status='running', place=current.place, admitted_ts=now)
+                        # The estimate as the line reckoned it (``refresh_estimates`` may have changed it since the
+                        # join): the ``--express`` stop and the start line read it.
+                        (stored,) = q.read_jobs(self.con, 'id = ?', (self.id,))
+                        self.row.update(status='running', place=current.place, admitted_ts=now,
+                                        estimate=stored['estimate'])
             waited = time.monotonic() - began
             if self.place_fd is not None:
                 return waited
-            if update is None or time.monotonic() >= update or current.ignored != ignored:
+            if current.skip:
+                raise Skipped(current.skip)
+            changed = current.hold != hold and 'load' not in (current.hold, hold) or current.ignored != ignored
+            if update is None or time.monotonic() >= update or changed:
                 say(f"{self.name} {current.reason(self.row)}. It starts by itself; next update in "
                     f"{q.duration(q.UPDATE_SECONDS)}.")
                 update, ignored = time.monotonic() + q.UPDATE_SECONDS, current.ignored
+            hold = current.hold
             if self.plan_link is not None:
                 self.plan_link.poll()
             time.sleep(q.POLL_SECONDS)
@@ -672,8 +706,14 @@ def _run_job(wrapper: 'Wrapper', fields: dict, steps: list[Step], timeout: Optio
         waited = wrapper.wait()
         row = wrapper.row
         est = '' if row.get('estimate') is None else f", estimated {q.duration(row['estimate'])}"
+        # ``--express`` in a queue with a max-job-length: it promised to be that short, and is stopped at it.
+        length = None if wrapper.queue is None else wrapper.queue.stops(row)
+        stopped_at = length is not None and (timeout is None or length < timeout)
+        if stopped_at:
+            timeout = length
         say(f"{wrapper.name} starts ({row['place']}, nice {row['nice']}{est})"
-            + (f" after waiting {q.duration(waited)}" if waited >= 1 else ''))
+            + (f" after waiting {q.duration(waited)}" if waited >= 1 else '')
+            + (f"; --express: stopped at {q.duration(length)}" if stopped_at else ''))
         began = time.monotonic()
         stop = threading.Event()
         if lines is not None:
@@ -688,7 +728,9 @@ def _run_job(wrapper: 'Wrapper', fields: dict, steps: list[Step], timeout: Optio
         result = None
         if wrapper.timed_out:
             status = 'timeout'
-            if on_timeout is not None:
+            if stopped_at:
+                result, code = f"stopped at {wrapper.queue.name}'s {q.duration(length)} (--express)", 124
+            elif on_timeout is not None:
                 result, status, code = on_timeout(), 'completed', 0
             else:
                 code = 124
@@ -713,6 +755,10 @@ def _run_job(wrapper: 'Wrapper', fields: dict, steps: list[Step], timeout: Optio
             wrapper.finish('interrupted', 128 + stop.signum)
         say(f"{wrapper.name if wrapper.id else 'the job'} stopped while it waited")
         return 128 + stop.signum
+    except Skipped as skipped:
+        wrapper.finish('skipped', SKIPPED_CODE, str(skipped))
+        say(f"{wrapper.name} skipped ({skipped}) (exit {SKIPPED_CODE})")
+        return SKIPPED_CODE
 
 
 # --------------------------------------------------------------------------------------------------- verbs
@@ -745,9 +791,9 @@ def _common(parser: argparse.ArgumentParser, subtask: bool = True, desc: bool = 
     if desc:
         parser.add_argument('--desc', required=True, help=f"one sentence, at most {DESC_LIMIT} characters")
     parser.add_argument('--detach', action='store_true',
-                        help="start the job outside this shell (a systemd user unit) and return at once: it then "
-                             "waits its turn and runs whatever becomes of the caller; `triforce job wait UNIT` "
-                             "watches it")
+                        help="start the job outside this shell (a systemd user unit) and return once it joined the "
+                             "line, its id on stdout (for --after) and its unit on stderr: it then waits its turn and "
+                             "runs whatever becomes of the caller; `triforce job wait UNIT` watches it")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -756,8 +802,16 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser('run', help="run a command in the job queue (-- COMMAND...)")
     _common(run)
     run.add_argument('--express', action='store_true',
-                     help="may take a queue with a max-job-length (express) whatever the estimate "
-                          "(`triforce job queues` shows the lengths)")
+                     help="may take a queue with a max-job-length (express) whatever the estimate, and is stopped "
+                          "there at that length (`triforce job queues` shows the lengths)")
+    run.add_argument('--training', action='store_true',
+                     help="the command trains (a script around a training): it counts toward the machine's "
+                          "max-trainings and goes first in line, as `triforce train` and `triforce.lab.train` do")
+    run.add_argument('--after', type=job_ids, action='append', default=[], metavar='JOB[,JOB]',
+                     help="wait in line, taking no place, until these jobs (their ids) have ended, however they ended")
+    run.add_argument('--after-ok', action='store_true',
+                     help="with --after: each must have completed, else this job ends skipped without running "
+                          f"(exit {SKIPPED_CODE})")
     run.add_argument('--timeout', type=parse_duration, default=None,
                      help="stop the command after this long (40m, 2h); required for a command the queue can't "
                           "measure (a script, an old version's tool), where it is the estimate too")
@@ -818,7 +872,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="the lanes against what the jobs really took, and the kinds of job that are always quick")
     past.add_argument('--json', action='store_true', help="the rows (or the metrics) as JSON")
     wait = sub.add_parser('wait', help="wait for detached jobs (--detach) to end; safe to stop and start again")
-    wait.add_argument('units', nargs='+', metavar='UNIT', help="the unit names --detach printed")
+    wait.add_argument('units', nargs='+', metavar='UNIT',
+                      help="the unit names --detach said on stderr (its stdout is the job's id)")
     wait.add_argument('--timeout', type=parse_duration, default=None,
                       help="give up waiting after this long (exit 124; the jobs go on)")
     speed = sub.add_parser('speed', help="trainings' steps a second from the record: shape, start, end, steps, mean, "
@@ -836,15 +891,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def detach(args, head: list[str], extra: list[str]) -> int:
     """``--detach``: this same ``triforce job`` command started as a transient systemd user unit, outside the
-    caller's process tree, and the caller returns at once.  A job that waits its turn for hours then no longer dies
-    with the shell or the agent that queued it (Nov 23: with 30 jobs in line, callers' own time limits killed
-    waiting wrappers).  Its output goes to ``q.detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it;
-    ``systemctl --user stop UNIT`` stops it (one SIGTERM to the wrapper, as for any job).  What the job would refuse
-    at once (a ``--desc`` past ``DESC_LIMIT``, a refused command) is refused here, before the unit starts: the
-    caller's exit code and stderr say so, not only the unit's log (Rooms49, Nov 27)."""
+    caller's process tree.  A job that waits its turn for hours then no longer dies with the shell or the agent that
+    queued it (Nov 23: with 30 jobs in line, callers' own time limits killed waiting wrappers).  Its output goes to
+    ``q.detached_dir()/<unit>.log``; ``triforce job wait UNIT`` follows it; ``systemctl --user stop UNIT`` stops it
+    (one SIGTERM to the wrapper, as for any job).  What the job would refuse at once (a ``--desc`` past
+    ``DESC_LIMIT``, a refused command, ``check_run``'s refusals) is refused here, before the unit starts: the caller's
+    exit code and stderr say so, not only the unit's log (Rooms49, Nov 27).  The caller then waits for the job to
+    join the line (up to ``DETACH_JOIN_SECONDS``) and prints its id on stdout, the one thing a pipeline queued up
+    front needs (Dec 18: ``T=$(triforce job run --detach ...)``, then ``--after $T``); a unit that ends before its job
+    joins (a tool's argument error) fails the caller with the end of its log (exit 2), and a job that has not joined
+    in that time prints no id and exits ``DETACH_LATE_CODE``, its unit going on (a pipeline under ``set -e`` stops
+    there rather than queue the rest after nothing)."""
     if args.verb == 'run':
         check_description(args.desc)
         check_command(extra)
+        check_run(args)
     elif args.verb == 'golden' and args.desc is not None:
         check_description(args.desc)
     plan_link(args)
@@ -856,15 +917,38 @@ def detach(args, head: list[str], extra: list[str]) -> int:
     q.detached_dir().mkdir(parents=True, exist_ok=True)
     log = q.detached_dir() / f'{unit}.log'
     command = [*(arg for arg in head if arg != '--detach'), *(['--', *extra] if extra else [])]
-    env = [f'--setenv={key}={value}' for key, value in os.environ.items() if '\n' not in value]
+    # Not the caller's job's: the unit runs outside it (a training queued from inside a job, a job --after the caller).
+    env = [f'--setenv={key}={value}' for key, value in os.environ.items()
+           if '\n' not in value and key not in (JOB_ID_ENV, JOB_LABEL_ENV)]
     # ``-P``: the unit starts in the caller's folder, which must not be searched for modules (an old-version tree's
     # own ``triforce`` package there would shadow this one: "No module named triforce.job", Nov 23).
     subprocess.run(['systemd-run', '--user', '--collect', '--quiet', f'--unit={unit}',
                     f'--working-directory={Path.cwd()}', '-p', f'StandardOutput=file:{log}',
                     '-p', f'StandardError=file:{log}', *env, sys.executable, '-P', '-m', 'triforce.job', *command],
                    check=True)
-    say(f"detached as {unit}; output in {log}; follow it with: triforce job wait {unit}")
-    return 0
+    job_id, deadline = None, time.monotonic() + DETACH_JOIN_SECONDS
+    while job_id is None and time.monotonic() < deadline:
+        job_id = q.unit_job(unit)
+        if job_id is None and not unit_active(unit):
+            job_id = q.unit_job(unit)       # it may have joined and ended between the two looks
+            break
+        if job_id is None:
+            time.sleep(DETACH_POLL_SECONDS)
+    if job_id is not None:
+        print(job_id, flush=True)
+        say(f"detached as {unit}; job #{job_id}; output in {log}; follow it with: triforce job wait {unit}")
+        return 0
+    if not unit_active(unit):
+        try:
+            tail = log.read_text(encoding='utf-8', errors='replace').splitlines()[-WAIT_TAIL_LINES:]
+        except OSError:
+            tail = []
+        say(f"{unit} ended before its job joined the line; the end of its output ({log}):")
+        print('\n'.join(tail), file=sys.stderr, flush=True)
+        return 2
+    say(f"detached as {unit}; its job has not joined the line within {q.duration(DETACH_JOIN_SECONDS)} (no id "
+        f"printed; the unit goes on and its id is in {log} once it joins); follow it with: triforce job wait {unit}")
+    return DETACH_LATE_CODE
 
 
 def unit_active(unit: str) -> bool:
@@ -1141,9 +1225,53 @@ def _estimate(work: dict) -> float:
         con.close()
 
 
+def check_run(args) -> list[int]:
+    """What ``run`` refuses before anything starts (``--detach`` before its unit): ``--after-ok`` without
+    ``--after``; an ``--after`` id the queue has no job of; inside a job, a ``--after`` on that job, itself or through
+    the ``--after`` of the jobs it names (it would wait for its own end).  Returns the ``--after`` ids."""
+    after = sorted({job_id for ids in args.after for job_id in ids})
+    if args.after_ok and not after:
+        raise JobError("--after-ok goes with --after")
+    if not after:
+        return after
+    parent = jobs.job_id()
+    inside = bool(parent) and not getattr(args, 'detach', False)
+    con = q.connect()
+    try:
+        rows = q.read_jobs(con, f"id IN ({', '.join('?' * len(after))})", tuple(after))
+        missing = [job_id for job_id in after if job_id not in {row['id'] for row in rows}]
+        if missing:
+            raise JobError(f"--after: the queue has no job {', '.join(f'#{job_id}' for job_id in missing)} "
+                           f"(`triforce job list --all` shows them)")
+        reached = set(after)            # the named jobs and every job they wait for through their own --after
+        while inside and rows and parent not in reached:
+            further = sorted({job_id for row in rows for job_id in row.get('after') or [] if job_id not in reached})
+            reached.update(further)
+            rows = q.read_jobs(con, f"id IN ({', '.join('?' * len(further))})", tuple(further)) if further else []
+    finally:
+        con.close()
+    if inside and parent in reached:
+        named = f"--after {parent}" if parent in after else f"--after {','.join(map(str, after))}"
+        raise JobError(f"{named}: this command runs inside job #{parent}, which would wait for this job while it "
+                       f"waits for #{parent} to end" + ('' if parent in after else " (through their own --after)"))
+    return after
+
+
+# A command that names a training's entry point trains, whatever runs it (``bash -c '... -m triforce.lab.train ...'``):
+# it is a training without --training (Dec 18: a script's training is a training of the GPU's like any other).
+TRAINING_COMMAND = re.compile(r'(?<![\w.])triforce\.(?:lab\.)?train(?![\w.])|(?<![\w.])train_round\.py(?!\w)'
+                              r'|(?<![\w.-])(?:triforce|tf)(?:\s+--models-dir[= ]\S+)?\s+train(?![\w-])')
+
+
+def trains(command: list[str]) -> bool:
+    """Whether ``command`` names a training's entry point (``TRAINING_COMMAND``)."""
+    return bool(TRAINING_COMMAND.search(' '.join(command)))
+
+
 def cmd_run(args, command: list[str]) -> int:
     description = check_description(args.desc)
     check_command(command)
+    after = check_run(args)
     cwd = Path.cwd()
     found = tool_of(command, cwd)
     kind, work, estimate = 'script', None, args.timeout
@@ -1157,8 +1285,23 @@ def cmd_run(args, command: list[str]) -> int:
     if work is None and args.timeout is None:
         raise JobError("the queue can't measure this command (a script, a tool's subcommand without a work amount, "
                        "an old version's tool): give --timeout, its duration (e.g. --timeout 40m)")
+    if kind != q.TRAINING_KIND and (args.training or trains(command)):
+        if not args.training:
+            say("note: the command runs a training: it is queued as one (one of the machine's max-trainings, first in "
+                "line)")
+        kind = q.TRAINING_KIND
+    parent = jobs.job_id()
+    if parent and kind == q.TRAINING_KIND:
+        raise JobError(f"a training inside job #{parent} would wait for a training slot its job may hold: run it as "
+                       f"the job's own command, or queue it with --detach")
+    probe = {'express': args.express, 'estimate': estimate}
+    length = next((stop for queue in q.load_config().queues if (stop := queue.stops(probe))), None)
+    if length is not None:
+        say(f"note: --express with an estimate over {q.duration(length)}: stopped at {q.duration(length)} if it takes "
+            f"a place with that max-job-length")
     fields = _fields(args, 'run', q.JOBS_LANE, kind, command, cwd, RUN_NICE, args.subtask, description,
-                     work=work, estimate=estimate, express=int(args.express), timeout=args.timeout)
+                     work=work, estimate=estimate, express=int(args.express), timeout=args.timeout,
+                     after=after or None, after_ok=int(args.after_ok) if after else None)
     lines = None if args.progress_lines is None else (cwd / args.progress_lines, args.total, args.unit)
     link = plan_link(args)
     return run_job(fields, [Step('run', command, cwd)], args.timeout, lines=lines, plan_link=link)
@@ -1309,8 +1452,10 @@ def cmd_test(args, extra: list[str]) -> int:
     steps = (build_steps(root, []) if args.build else []) + test_steps(root, suites, extra)
     named = 'all' if suites == list(SUITES) else '+'.join(suites)
     subtask = f"{named}{'+build' if args.build else ''}"
-    fields = _fields(args, 'test', q.TOOLS_LANE, 'test', [part for step in steps if not callable(step.command)
-                                                         for part in (step.command + [';'])][:-1],
+    # A full suite (python's eight pytest workers, rust's test programs six at a time): one at a time (``max-suites``).
+    kind = q.SUITE_KIND if {'python', 'rust'} & set(suites) else 'test'
+    fields = _fields(args, 'test', q.TOOLS_LANE, kind, [part for step in steps if not callable(step.command)
+                                                       for part in (step.command + [';'])][:-1],
                      root, TOOL_NICE, subtask, f"{'Build, then the ' if args.build else 'The '}"
                      f"{', '.join(suites)} tests of {root.name}.", timeout=args.timeout)
     return run_job(fields, steps, args.timeout)
@@ -1391,8 +1536,8 @@ def cmd_list(args) -> int:
         con.close()
     running = [job for job in jobs if job['status'] == 'running']
     waiting = [*q.line(jobs, q.JOBS_LANE, now), *q.line(jobs, q.TOOLS_LANE, now)]
-    places = {job['id']: index + 1 for lane in (q.JOBS_LANE, q.TOOLS_LANE)
-              for index, job in enumerate(q.line(jobs, lane, now))}
+    places = {job['id']: place for lane in (q.JOBS_LANE, q.TOOLS_LANE)       # a job held by --after or a slot: none
+              for job, place in q.numbered(q.line(jobs, lane, now))}
     ended = sorted((job for job in jobs if job['status'] in q.ENDED), key=lambda job: -(job['finished_ts'] or 0))
     print(f"queues: {state.summary()}")
     if state.config.warning():
@@ -1404,7 +1549,7 @@ def cmd_list(args) -> int:
         for job in group:
             lines = q.describe(job, now, places.get(job['id']), state.config)
             if job['status'] == 'queued':
-                lines.insert(3, state.waits(job))
+                lines.insert(3, job.get('waits') or state.waits(job))
             lines[3:3] = [*speeds.get(job['id'], []), *([health_line(job)] if health_line(job) else [])]
             print(f"  #{job['id']} {lines[0]}")
             for line in lines[1:]:
@@ -1535,22 +1680,26 @@ def cmd_speed(args) -> int:
 
 def cmd_top(args) -> int:
     """``triforce job top ID [--undo]``: the waiting job to the top of its own line, or back to its place
-    (``jobqueue.move_to_top``); prints that line as it now stands.  A job that isn't waiting is an error naming its
-    status."""
+    (``jobqueue.move_to_top``); prints that line as it now stands, numbered as ``list`` numbers it (a job held by its
+    ``--after`` jobs or a slot has no number).  A job that isn't waiting is an error naming its status."""
     con = q.connect()
     try:
         try:
             job = q.move_to_top(con, args.job, undo=args.undo)
         except q.MoveError as error:
             raise JobError(str(error)) from error
-        now = time.time()
-        jobs = q.read_jobs(con, "status IN ('queued', 'running')")
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            now = time.time()
+            q.sweep(con, q.queue_dir(), now)
+            jobs = q.read_jobs(con, "status IN ('queued', 'running')")
+            state = q.survey(con, q.queue_dir(), now, jobs)
     finally:
         con.close()
     what = 'back to its own place in' if args.undo else 'moved to the top of'
     print(f"#{job['id']} {job.get('name') or '?'} {what} the {job['lane']} line; the line now:")
-    for place, waiting in enumerate(q.line(jobs, job['lane'], now), 1):
-        print(f"  {place:2d}. #{waiting['id']} {waiting.get('name') or '?'}  {q.tags(waiting, now, place)}")
+    for waiting, place in q.numbered(q.line(jobs, job['lane'], now)):
+        print(f"  {f'{place:2d}.' if place else ' -.'} #{waiting['id']} {waiting.get('name') or '?'}  "
+              f"{q.tags(waiting, now, place, state.config)}")
     return 0
 
 

@@ -1334,9 +1334,12 @@ def read_queue(now: float, recent: float = RECENT_SECONDS,
                plan_versions: tuple[str, ...] | None = None) -> tuple[list[dict], dict, dict | None]:
     """The queue's jobs that are running or queued, or ended in the last ``recent`` seconds (rows of
     ``jobqueue.read_jobs``), those whose wrapper is gone marked dead first (``jobqueue.sweep``, as ``triforce job
-    list`` does), each waiting one with what it waits for (``'waits'``, ``jobqueue.Survey.waits``: "waits for a
-    place in regular (2 of 2 running); spare is closed: load 22.4 above 15"); the queues by name from the
-    configuration in force ({'summary': "express 1/1 · regular 2/2 · ...", 'warning': why the queues' file is
+    list`` does), each waiting one with what it waits for (``'waits'``, ``jobqueue.Survey.annotate``: "waits for a
+    place in regular (2 of 2 running); spare is closed: load 22.4 above 15", "waits for a training slot (2 of 2
+    trainings running: ...)", "waits for #8401 (running) to end (--after)") and its short form (``'hold'``: training
+    slot, after #8401, load, suite slot; None for a place), which its state line ends with (``jobqueue.tags``); the
+    queues by name from the configuration in force ({'summary': "express 1/1 · regular 2/2 · ... · trainings 2/2 ·
+    full suites 0/1", 'warning': why the queues' file is
     ignored, or ''}, ``jobqueue.survey``); and, given ``plan_versions`` (the closed plans the Run plan tab's picker
     asks for beside the active ones), the run plan's document (``runplan.document``; docs/run-plan.md §3: the
     plans loaded from ``plan.db`` first, their linked jobs' rows read in this same queue transaction and kept apart
@@ -1361,12 +1364,9 @@ def read_queue(now: float, recent: float = RECENT_SECONDS,
             with jobqueue.transaction(qcon):
                 jobqueue.sweep(qcon, jobqueue.queue_dir(), now)
                 jobs = jobqueue.read_jobs(qcon, "status IN ('queued', 'running') OR finished_ts >= ?", (now - recent,))
-                state = jobqueue.survey(qcon, jobqueue.queue_dir(), now, jobs)
+                state = jobqueue.survey(qcon, jobqueue.queue_dir(), now, jobs)    # each waiting one's waits, hold
                 if wanted:
                     rows = runplan.read_linked_rows(qcon, runplan.linked_job_ids(plans))
-            for job in jobs:
-                if job.get('status') == 'queued':
-                    job['waits'] = state.waits(job)
             queues = {'summary': state.summary(), 'warning': state.config.warning() or ''}
         except (OSError, sqlite3.Error):
             jobs, queues, rows = [], {}, None
@@ -1397,12 +1397,13 @@ def queues_html(queues: dict) -> str:
 def queue_listing(jobs: list[dict], now: float) -> tuple[list[tuple[dict, int | None]], list[dict]]:
     """[currently running]'s jobs: (the live ones, each with its place in line: the running ones (no place), the one
     that began to run last first, then the queued ones, each lane's in the order they will start (``jobqueue.line``)
-    with their place in it; the ended ones, the one that ended last first)."""
+    with their place in it (``jobqueue.numbered``: none for a job held by its ``--after`` jobs or a slot, which those
+    behind it may pass); the ended ones, the one that ended last first)."""
     running = sorted((job for job in jobs if job.get('status') == 'running'),
                      key=lambda job: (-(job.get('admitted_ts') or 0.0), -job['id']))
     live = [(job, None) for job in running]
     for lane in (jobqueue.JOBS_LANE, jobqueue.TOOLS_LANE):
-        live += [(job, place) for place, job in enumerate(jobqueue.line(jobs, lane, now), 1)]
+        live += jobqueue.numbered(jobqueue.line(jobs, lane, now))
     ended = sorted((job for job in jobs if job.get('status') in jobqueue.ENDED),
                    key=lambda job: (-(job.get('finished_ts') or 0.0), -job['id']))
     return live, ended
@@ -1633,18 +1634,14 @@ def job_command(job: dict) -> str:
 
 
 MOVE_UP, MOVE_BACK = 'Move to the top of its line', 'Back to its own place'
-OLDER_CODE = "Queued by older code: it can't be moved"
 
 
 def job_moves(job: dict | None) -> list[tuple[str, bool | None]]:
     """What the right click on a job offers (the owner, Nov 23: "a right click in the gui that goosed something to the
     top of the fast or slow queue"): for a waiting job [(MOVE_UP, False)], and once it was moved also (MOVE_BACK,
-    True); for a waiting job of older code, whose wrapper would not honour a move, [(OLDER_CODE, None)] (shown
-    greyed); for any other job nothing (a running or ended job keeps its place)."""
+    True); for any other job nothing (a running or ended job keeps its place)."""
     if job is None or job.get('status') != 'queued':
         return []
-    if not job.get('top_aware'):
-        return [(OLDER_CODE, None)]
     return [(MOVE_UP, False)] + ([(MOVE_BACK, True)] if job.get('top_ts') is not None else [])
 
 
@@ -1733,8 +1730,9 @@ def job_timing(job: dict, now: float) -> str:
         return f"{where} · {jobqueue.short(now - (job.get('admitted_ts') or now))}{tilde}"
     if status == 'queued':
         size = '' if estimate is None else f"~{jobqueue.short(estimate)} · "
+        hold = f" · waits: {job['hold']}" if job.get('hold') else ''
         moved = f" · {jobqueue.MOVED_MARK}" if job.get('top_ts') is not None else ''
-        return f"{size}waited {jobqueue.short(now - (job.get('queued_ts') or now))}{moved}"
+        return f"{size}waited {jobqueue.short(now - (job.get('queued_ts') or now))}{hold}{moved}"
     ran = (None if job.get('admitted_ts') is None or job.get('finished_ts') is None
            else job['finished_ts'] - job['admitted_ts'])
     code = '' if job.get('exit_code') in (None, 0) else f" · exit {job['exit_code']}"
@@ -4322,8 +4320,9 @@ RUNPLAN_FRAME = 0.1        # seconds between redraws of the moving icons and hat
 RUNPLAN_NOW_MAX = 230      # pixels: the NOW strip's first height at most (it scrolls; the splitter moves it)
 RUNPLAN_DETAIL = 440       # pixels: the detail pane's first width, at the board's right
 JOB_LOOKS = {'queued': 'ready', 'running': 'in_progress', 'completed': 'done', 'failed': 'blocked',
-             'interrupted': 'blocked', 'timeout': 'blocked', 'dead': 'blocked', 'vanished': 'blocked',
-             'replaced': 'blocked', 'unreadable': 'planned'}     # a linked job's status drawn as the item state alike
+             'interrupted': 'blocked', 'timeout': 'blocked', 'dead': 'blocked', 'skipped': 'blocked',
+             'vanished': 'blocked', 'replaced': 'blocked',
+             'unreadable': 'planned'}     # a linked job's status drawn as the item state alike
 
 
 def plan_look(state: str, table: dict = runplan_board.STATES) -> tuple[str, QColor, str]:

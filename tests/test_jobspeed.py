@@ -1,8 +1,9 @@
 """A training's steps a second on record (``triforce.jobspeed``, round40.md "Steps a second on record"): the report a
-training writes (``jobs.Speed``), the wrapper's samples, the normal (the median of 3 ended trainings of the same
-shape beside as many trainings, else the reference, else none), the SLOW mark (more than a quarter below its normal
-for more than ten minutes, with since when and what ran beside it), the last line of a training (IN or OUT OF
-BOUNDS), ``triforce job speed`` and the backfill from a run folder; one real wrapper run end to end."""
+training writes (``jobs.Speed``), the wrapper's samples, the normal (Dec 18: the median of 3 ended trainings of the
+same shape at a similar load, the line between two load bands' medians, else none), the SLOW mark (more than a
+quarter below its normal for more than ten minutes, with since when and what ran beside it), the last line of a
+training (IN or OUT OF BOUNDS), a job that reports a training's speed made one, ``triforce job speed`` and the
+backfill from a run folder; one real wrapper run end to end."""
 
 import itertools
 import json
@@ -40,19 +41,26 @@ def add_job(con, name: str, start: float, end=None, kind='train', games=20, shap
     return cursor.lastrowid
 
 
-def add_samples(con, job_id: int, start: float, rates: list[float], step: float = 120.0, steps: float = 0.0):
-    """Samples every ``step`` seconds from ``start``, the steps growing at each rate in turn."""
+LOAD = 12.5         # the fixture's load average: the samples' load unless a test says another
+
+
+def add_samples(con, job_id: int, start: float, rates: list[float], step: float = 120.0, steps: float = 0.0,
+                load=LOAD):
+    """Samples every ``step`` seconds from ``start``, the steps growing at each rate in turn, each at ``load`` (one
+    number, or one a rate)."""
+    loads = load if isinstance(load, list) else [load] * len(rates)
     jobspeed.sample(con, job_id, start, {'steps': steps}, live=False)
-    for index, rate in enumerate(rates, 1):
+    for index, (rate, at) in enumerate(zip(rates, loads), 1):
         steps += rate * step
         jobspeed.sample(con, job_id, start + index * step, {'steps': steps, 'sps': rate, 'mean': rate}, live=False)
+        con.execute("UPDATE speed_samples SET load = ? WHERE job = ? AND ts = ?", (at, job_id, start + index * step))
 
 
 RUN_SLOTS = itertools.count()     # each ended run of a test at its own time (none overlaps another)
 
 
-def ended_runs(con, per_game: list[float], beside: int = 0, minutes: int = 20, games: int = 20):
-    """Ended trainings of SHAPE, each with ``beside`` trainings running beside it all along."""
+def ended_runs(con, per_game: list[float], beside: int = 0, minutes: int = 20, games: int = 20, load=LOAD):
+    """Ended trainings of SHAPE at ``load``, each with ``beside`` trainings running beside it all along."""
     ids = []
     for index, rate in enumerate(per_game):
         start = T0 + 1_000_000 + next(RUN_SLOTS) * 10_000
@@ -60,7 +68,7 @@ def ended_runs(con, per_game: list[float], beside: int = 0, minutes: int = 20, g
         others = [add_job(con, f'other{index}-{n}', start - 10, end + 10, games=8,
                           shape=jobspeed.shape('x', 8, None)) for n in range(beside)]
         job_id = add_job(con, f'run{index}', start, end, games=games)
-        add_samples(con, job_id, start + 30, [rate * games] * (minutes * 60 // 120))
+        add_samples(con, job_id, start + 30, [rate * games] * (minutes * 60 // 120), load=load)
         ids.append((job_id, others))
     return ids
 
@@ -76,30 +84,40 @@ def test_the_shape_and_the_lookahead_spelling():
     assert jobspeed.lookahead_text({'candidates': 4, 'share': 0.25}) == '4:0.25'
     assert jobspeed.lookahead_text(None) is None
     assert SHAPE == 'hitnet-768 eager, 20 games, look-ahead 4:0.25'
-    assert jobspeed.REFERENCE[SHAPE] == jobspeed.REFERENCE[SHAPE.replace('eager', 'graphs')]
+    assert jobspeed.band(14.9) == 0 and jobspeed.band(15.0) == 1 and jobspeed.band(44.9) == 2
     assert jobspeed.shape('zelda-256', 8, None) == 'zelda-256, 8 games, look-ahead off'
 
 
-def test_the_normal_is_the_median_of_three_ended_runs_beside_as_many_trainings_else_the_reference(con):
+def test_the_normal_is_the_median_of_three_ended_runs_at_a_similar_load_whatever_ran_beside(con):
+    """Slow205b (Dec 15) and Dec 18: a rollout-bound training's speed follows the load (on the 20-game graphs shape
+    61 steps a second a game at load 15-30, 48 at 30-45, 34 at 45-60), and at one load the trainings beside it change
+    nothing.  The normal is the median of the ended runs in the load's band of 15 (3 runs or more), at their mean
+    load; between two bands' anchors the line between their medians, so it moves with the load and steps nowhere;
+    in a band without one, none."""
+    assert jobspeed.Normals(con).normal(SHAPE, 20.0) is None                     # no record: no normal
+    ended_runs(con, [40.0, 50.0], beside=1, load=20.0)
+    assert jobspeed.Normals(con).normal(SHAPE, 20.0) is None                     # two runs are not enough
+    ended_runs(con, [60.0], beside=0, load=20.0)                                 # beside nothing: as good a run
+    normal = jobspeed.Normals(con).normal(SHAPE, 20.0)
+    assert normal.per_game == pytest.approx(50.0) and len(normal.runs) == 3
+    assert jobspeed.Normals(con).normal(SHAPE, 29.0).per_game == pytest.approx(50.0)    # past the anchor: its own
+    assert jobspeed.Normals(con).normal(SHAPE, 31.0) is None                    # band 30-45 has none
+    assert jobspeed.Normals(con).normal(SHAPE, None) is None
+    ended_runs(con, [30.0, 30.0, 30.0], load=35.0)
     normals = jobspeed.Normals(con)
-    reference = normals.normal(SHAPE, 1)
-    assert reference.basis == 'reference' and reference.per_game == jobspeed.REFERENCE[SHAPE][1]
-    assert normals.normal('zelda-256, 8 games, look-ahead off', 0) is None      # no record, no reference
-    ended_runs(con, [40.0, 50.0], beside=1)
-    assert jobspeed.Normals(con).normal(SHAPE, 1).basis == 'reference'           # two runs are not enough
-    ended_runs(con, [60.0], beside=1)
-    normal = jobspeed.Normals(con).normal(SHAPE, 1)
-    assert normal.basis == 'record' and normal.per_game == pytest.approx(50.0) and len(normal.runs) == 3
-    # Beside another number of trainings, those runs say nothing: the reference (or none) again.
-    assert jobspeed.Normals(con).normal(SHAPE, 2).basis == 'reference'
-    assert jobspeed.Normals(con).normal(SHAPE, 0) is None
+    assert normals.normal(SHAPE, 35.0).per_game == pytest.approx(30.0)
+    assert normals.normal(SHAPE, 27.5).per_game == pytest.approx(40.0)          # halfway between 20 and 35
+    below, above = normals.normal(SHAPE, 29.999), normals.normal(SHAPE, 30.0)   # the band's edge: no step
+    assert below.per_game == pytest.approx(above.per_game, abs=0.01) and len(above.runs) == 6
+    assert normals.normal(SHAPE, 44.0).per_game == pytest.approx(30.0)          # beyond the last anchor: its own
+    assert 'a game at load 35 (ended runs at loads like it: 3)' in normals.normal(SHAPE, 35.0).text(20)
 
 
-def test_a_run_needs_ten_minutes_beside_as_many_trainings_to_count(con):
+def test_a_run_needs_ten_minutes_at_a_load_to_count(con):
     ended_runs(con, [40.0, 50.0, 60.0], beside=0, minutes=8)
-    assert jobspeed.Normals(con).normal(SHAPE, 0) is None
+    assert jobspeed.Normals(con).normal(SHAPE, LOAD) is None
     ended_runs(con, [40.0, 50.0, 60.0], beside=0, minutes=12)
-    assert jobspeed.Normals(con).normal(SHAPE, 0).per_game == pytest.approx(50.0)
+    assert jobspeed.Normals(con).normal(SHAPE, LOAD).per_game == pytest.approx(50.0)
 
 
 def test_slow_is_a_quarter_below_the_normal_for_more_than_ten_minutes_and_names_what_ran_beside(con):
@@ -169,6 +187,58 @@ def test_the_watch_samples_judges_and_says_slow_once_then_back(con, tmp_path):
     assert len(slow) == 1 and '50% below its normal' in slow[0] and '(a notice: the job goes on)' in slow[0]
     assert sum('speed back within bounds' in line for line in said) == 1
     assert job(con, running)['speed_mark']['state'] == 'ok'
+
+
+def test_an_interval_at_a_load_without_a_normal_neither_ends_a_slow_stretch_nor_counts_in_it(con):
+    """The design review (Dec 18): a training slow, then two minutes at a load the record doesn't reach, then slow
+    again is SLOW once its judged slow time passes ten minutes; the unjudged minutes don't count, and its last line
+    says what share of the run was judged."""
+    ended_runs(con, [50.0, 50.0, 50.0])                     # 1,000 steps a second at load 12.5 (band 0-15)
+    start = T0 + 500_000
+    running = add_job(con, 'bridged', start, start + 1100)
+    add_samples(con, running, start, [700.0] * 8, load=[LOAD] * 3 + [80.0] * 2 + [LOAD] * 3)
+    mark = jobspeed.judge(con, job(con, running), start + 8 * 120)
+    assert mark['state'] == 'slow' and mark['since'] == pytest.approx(start)
+    line = jobspeed.final_line(con, job(con, running))
+    assert ', judged over 75% of its run (the loads the record reaches): OUT OF BOUNDS: 30% below its normal for 12 ' \
+           'minutes' in line
+    short = add_job(con, 'short-slow', start + 10_000, start + 11_100)
+    add_samples(con, short, start + 10_000, [700.0] * 8, load=[LOAD] * 2 + [80.0] * 4 + [LOAD] * 2)
+    assert jobspeed.judge(con, job(con, short), start + 10_000 + 8 * 120)['state'] != 'slow'   # 8 judged minutes
+
+
+def test_the_watch_says_slow_once_through_intervals_out_of_the_records_reach(con, tmp_path):
+    """The code review (Dec 18): a SLOW training whose newest interval is at a load the record doesn't reach stays
+    SLOW (the stretch goes on through it), so the wrapper's watch says neither "back within bounds" nor SLOW again;
+    it says "back" once a judged interval is within bounds."""
+    ended_runs(con, [50.0, 50.0, 50.0])                     # 1,000 steps a second at load 12.5
+    running = add_job(con, 'reach', T0 + 200_000)
+    said, marks, steps = [], [], 0.0
+    watch = jobspeed.Watch(running, said.append, tmp_path)
+    for index in range(16):
+        (tmp_path / 'loadavg').write_text(f"{80.0 if index in (8, 9) else LOAD:.2f} 11.00 10.00 3/900 1\n")
+        steps += (1000.0 if index >= 13 else 500.0) * 120
+        con.execute("UPDATE jobs SET speed = json_set(speed, '$.steps', ?) WHERE id = ?", (steps, running))
+        marks.append(watch.tick(T0 + 200_000 + index * 120)['state'])
+    assert marks[7:13] == ['slow'] * 6 and marks[-1] == 'ok'
+    assert sum('SLOW' in line for line in said) == 1
+    assert sum('speed back within bounds' in line for line in said) == 1
+
+
+def test_a_job_that_reports_a_trainings_speed_becomes_a_training(con, tmp_path):
+    """A script that trains without ``--training`` (its command names no training's entry point) is made one at its
+    first speed sample: kind ``train`` (it counts toward the machine's max-trainings from then), the
+    ``undeclared-training`` flag on its row and a note in its log."""
+    script = add_job(con, 'trains-quietly', T0 + 600_000, kind='script')
+    con.execute("UPDATE jobs SET speed = ? WHERE id = ?",
+                (json.dumps({'steps': 1000.0, 'games': 20, 'shape': SHAPE}), script))
+    said = []
+    jobspeed.Watch(script, said.append, tmp_path).tick(T0 + 600_120)
+    row = job(con, script)
+    assert row['kind'] == q.TRAINING_KIND and row['flags'] == [jobspeed.UNDECLARED]
+    assert said[0].startswith(f'#{script} note undeclared-training: ')
+    jobspeed.Watch(script, said.append, tmp_path).tick(T0 + 600_240)
+    assert job(con, script)['flags'] == [jobspeed.UNDECLARED] and len(said) == 1     # once
 
 
 def test_jobs_speed_writes_the_report_of_the_job_it_runs_in(con, tmp_path, monkeypatch):

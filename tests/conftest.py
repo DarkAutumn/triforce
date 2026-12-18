@@ -86,16 +86,21 @@ def pytest_configure(config):  # pylint: disable=unused-argument
     gives torch one thread (``OMP_NUM_THREADS``, inherited by child processes; an explicit value is kept).  The
     tests' networks are tiny: more threads only wait for each other, and on a machine a training round keeps busy
     they made saving and loading the test team 20-40x slower (backlog, Nov 11).  ``TRIFORCE_QUEUE_DIR``: a session
-    directory, never the machine's job queue (the training GUI would list the tests' jobs); ``TRIFORCE_JOB_ID=0``:
+    directory, never the machine's job queue (the training GUI would list the tests' jobs); ``XDG_STATE_HOME``: a
+    session directory too, so nothing a test runs finds the machine's queue by its default either (Dec 18: a branch's
+    suite run by `triforce job test` changed the live ``queue.db``'s schema with the branch's code, connecting to
+    report its progress); ``TRIFORCE_JOB_ID=0``:
     the tools the tests call (in-process or as children) run as the child of a job, as under ``triforce job``, so
     they don't refuse to start (``jobs.ENFORCE``); job 0 has no row, so their reports change nothing.  Tests of the
     queue and of the refusal set their own."""
     os.environ.setdefault('OMP_NUM_THREADS', '1')
-    # The job this suite itself runs in (``triforce job test``), noted before the session's own queue replaces it:
-    # the suite reports its tests done of collected there (``_report_suite``).
+    # The job this suite itself runs in (``triforce job test``) and its queue, noted before the session's own
+    # replace them: the suite reports its tests done of collected there (``_report_suite``, report-only).
     state = os.environ.get('XDG_STATE_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'state')
     _session['job'] = (os.environ.get('TRIFORCE_JOB_ID'),
                        os.environ.get('TRIFORCE_QUEUE_DIR') or os.path.join(state, 'triforce'))
+    _session['state_home'] = tempfile.mkdtemp(prefix='triforce-state-')
+    os.environ['XDG_STATE_HOME'] = _session['state_home']
     _session['queue_dir'] = tempfile.mkdtemp(prefix='triforce-queue-')
     os.environ['TRIFORCE_QUEUE_DIR'] = _session['queue_dir']
     os.environ['TRIFORCE_JOB_ID'] = '0'
@@ -184,8 +189,9 @@ def _pin_code():
 
 
 def _report_suite(force: bool = False):
-    """Writes the suite's progress (tests done of collected, tests a second) into the row of the job that runs it;
-    at most every two seconds; nothing outside a job, and a queue that can't be written is ignored."""
+    """Writes the suite's progress (tests done of collected, tests a second) into the row of the job that runs it,
+    through a report-only connection (``jobqueue.reporter``: the schema is never changed); at most every two
+    seconds; nothing outside a job, and a queue that can't be written is ignored."""
     job, directory = _session.get('job', (None, None))
     counts = _session.get('tests')
     if not job or job == '0' or counts is None:
@@ -200,7 +206,9 @@ def _report_suite(force: bool = False):
               'rate': done / (now - began) if now > began else None, 'ts': time.time()}
     try:
         from triforce import jobqueue  # pylint: disable=import-outside-toplevel
-        con = jobqueue.connect(Path(directory))
+        con = jobqueue.reporter(Path(directory))
+        if con is None:
+            return
         try:
             con.execute("UPDATE jobs SET progress = json_set(coalesce(progress, '{}'), '$.tests', json(?)) "
                         "WHERE id = ?", (json.dumps(report), int(job)))
@@ -273,7 +281,8 @@ def lab_start_task() -> str:
 
 
 def pytest_unconfigure(config):  # pylint: disable=unused-argument
-    """Restores ``TRIFORCE_STATES_DIR`` and removes the session states dir, queue dir, store and team view."""
+    """Restores ``TRIFORCE_STATES_DIR`` and removes the session states dir, state home, queue dir, store and team
+    view."""
     if 'states_dir' not in _session:
         return
     if _session['old_env'] is None:
@@ -282,6 +291,7 @@ def pytest_unconfigure(config):  # pylint: disable=unused-argument
         os.environ[STATES_DIR_ENV] = _session['old_env']
     shutil.rmtree(_session.pop('states_dir'), ignore_errors=True)
     shutil.rmtree(_session.pop('queue_dir'), ignore_errors=True)
+    shutil.rmtree(_session.pop('state_home'), ignore_errors=True)
     shutil.rmtree(_session.pop('shared'), ignore_errors=True)
     if 'team' in _session:
         from triforce import store  # pylint: disable=import-outside-toplevel

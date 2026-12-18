@@ -35,7 +35,7 @@ TITLE_MAX = 100
 STORED = ('todo', 'doing', 'done', 'cancelled')
 SHOWN = ('planned', 'ready', 'in_progress', 'blocked', 'done', 'cancelled')
 LINK_KINDS = ('job', 'branch', 'commit', 'doc')
-FAILED = ('failed', 'interrupted', 'timeout', 'dead', 'vanished', 'replaced')
+FAILED = ('failed', 'interrupted', 'timeout', 'dead', 'skipped', 'vanished', 'replaced')
 ICON = {'planned': '○', 'ready': '●', 'in_progress': '▶', 'blocked': '■', 'done': '✓', 'cancelled': '✕'}
 UNSET = object()
 
@@ -2115,7 +2115,7 @@ def _job_info(link: dict, item: dict, rows: Optional[dict], now: float) -> dict:
     real = row if status not in ('vanished', 'replaced', 'unreadable') else None
     left = q.time_left(real, now) if real is not None and status in q.LIVE else None
     failure = None
-    if status in ('failed', 'interrupted', 'timeout', 'dead'):
+    if status in ('failed', 'interrupted', 'timeout', 'dead', 'skipped'):
         ran = (None if real.get('admitted_ts') is None or real.get('finished_ts') is None
                else real['finished_ts'] - real['admitted_ts'])
         failure = (f"job #{number} {status}" + ('' if real.get('exit_code') is None else f", exit {real['exit_code']}")

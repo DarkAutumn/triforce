@@ -39,7 +39,7 @@ class FakeQueue:
                'verb': 'run', 'lane': 'jobs', 'kind': 'round', 'command': ['python', 'scripts/train_round.py'],
                'cwd': str(ROOT), 'checkout': str(ROOT), 'branch': 'r40-queue', 'status': status,
                'place': 'regular-1' if status != 'queued' else None, 'queued_ts': now - 120,
-               'admitted_ts': now - 60 if status != 'queued' else None, 'queues_aware': 1, **fields}
+               'admitted_ts': now - 60 if status != 'queued' else None, **fields}
         row.setdefault('name', '-'.join(str(row[key]) for key in ('agent', 'task', 'subtask')))
         con = gui.jobqueue.connect(self.directory)
         try:
@@ -1288,7 +1288,8 @@ def test_a_jobs_card_draws_its_progress_with_widgets_in_the_window_and_the_web_v
     foot = {chain: ['run chain  r40-queue  python -m triforce eval-chain --runs 250'],
             counter: ['run train  r40-queue  python scripts/train_round.py'],
             overrun: ['no progress reported · 1h06m of ~20m', 'run round  r40-queue  python scripts/train_round.py'],
-            waiting: ['waits for a place in regular (1 of 2 running) or spare (0 of 1 running)',
+            waiting: ['waits for a place in regular (1 of 2 running); spare is closed: one start a minute while the '
+                      'load average sees the last: it started 30 seconds ago',
                       'run round  r40-queue  python scripts/train_round.py'],
             build: ['build  r40-queue  cargo build'],
             done: ['run round  r40-queue  python scripts/train_round.py']}
@@ -1344,6 +1345,42 @@ def test_a_jobs_card_draws_its_progress_with_widgets_in_the_window_and_the_web_v
     assert 'function counterHtml(counter, color)' in page and 'function tallyHtml(tally)' in page
 
 
+def test_a_waiting_jobs_card_says_what_holds_it_in_the_window_and_the_web_view(qapp, tmp_path, monkeypatch, queue):
+    """Queue v2 (Dec 18): a waiting job's card says what holds it, its state line in short and its note in words: a
+    training waiting for a training slot, a job waiting for its ``--after`` job, a job a free place is closed to by
+    the load; one held by a slot or its ``--after`` job has no place in line (the jobs behind it may start first).
+    The web view says the same."""
+    monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
+    now = float(int(time_now()))
+    (queue.directory / 'loadavg').write_text('52.00 50.00 48.00 3/900 4242\n', encoding='utf-8')
+    first = queue.add(subtask='t1', kind='train', place='spare-1', admitted_ts=now - 600)
+    second = queue.add(subtask='t2', kind='train', place='regular-1', admitted_ts=now - 600)
+    queue.add(subtask='read', place='regular-2', admitted_ts=now - 600)
+    slot = queue.add(subtask='slot', kind='train', status='queued', estimate=4 * 3600.0, queued_ts=now - 60)
+    after = queue.add(subtask='after', status='queued', estimate=600.0, queued_ts=now - 50, after=[first])
+    load = queue.add(subtask='load', status='queued', estimate=300.0, queued_ts=now - 40)
+    jobs, queues, _ = gui.read_queue(now)
+    assert queues['summary'].endswith(' · trainings 2/2 · full suites 0/1')
+    live, _ = gui.queue_listing(jobs, now)
+    places = {job['id']: place for job, place in live if job['status'] == 'queued'}
+    assert places == {slot: None, load: 1, after: None}
+    by_id = {job['id']: job for job in jobs}
+    views = {job_id: gui.job_view(by_id[job_id], now, place) for job_id, place in places.items()}
+    assert views[slot]['state'] == 'queued ~4h00m waited 1m  waits: training slot'
+    assert views[slot]['note'] == f'waits for a training slot (2 of 2 trainings running: #{first}, #{second})'
+    assert views[after]['state'] == f'queued express ~10m waited 50s  waits: after #{first}'
+    assert views[after]['note'] == f'waits for #{first} (running) to end (--after)'
+    assert views[load]['state'] == 'queued #1 express ~5m waited 40s  waits: load'
+    assert views[load]['note'] == ('waits for a place in regular (2 of 2 running); express is closed: load 52.0 above '
+                                   '45; spare is closed: load 52.0 above 15')
+    (tmp_path / 'logs').mkdir()
+    snapshot = gui.WebState(tmp_path / 'logs', clock=lambda: now, machine=lambda: '', scan_every=0).refresh()
+    web = {job['id']: job for job in snapshot['jobs']}
+    assert web[gui.job_key({'id': slot})]['state'].endswith('waits: training slot')
+    assert web[gui.job_key({'id': after})]['note'] == f'waits for #{first} (running) to end (--after)'
+    assert web[gui.job_key({'id': load})]['state'].startswith('queued #1 ')
+
+
 def test_the_queues_by_name_head_the_window_and_the_web_view_and_say_when_the_file_is_ignored(qapp, tmp_path,
                                                                                                monkeypatch, queue):
     """The queues of the configuration in force by name, each with its places taken of its places and a closed one
@@ -1356,7 +1393,8 @@ def test_the_queues_by_name_head_the_window_and_the_web_view_and_say_when_the_fi
     queue.add(subtask='w', status='queued', estimate=3600.0)
     (queue.directory / 'loadavg').write_text('22.40 20.00 18.00 3/900 4242\n', encoding='utf-8')
     jobs, queues, _ = gui.read_queue(now)
-    summary = 'express 0/1 · regular 2/2 · spare 0/1 closed: load 22.4 above 15 · tools 0/2'
+    summary = ('express 0/1 · regular 2/2 · spare 0/1 closed but to trainings: load 22.4 above 15 · tools 0/2 · '
+               'trainings 0/2 · full suites 0/1')
     assert queues == {'summary': summary, 'warning': ''}
     (waiting,) = [job for job in jobs if job['subtask'] == 'w']
     assert gui.job_view(waiting, now, 1)['note'] == ('waits for a place in regular (2 of 2 running); spare is closed: '
@@ -1592,13 +1630,13 @@ def test_frames_repaint_only_what_animates(qapp, tmp_path, monkeypatch):
 def test_a_waiting_jobs_right_click_moves_it_to_the_top_of_its_line(qapp, tmp_path, monkeypatch, queue):
     """The owner's right click (Nov 23): a waiting job's box offers "Move to the top of its line" (and, once moved,
     "Back to its own place"), which calls the queue's own move (``jobqueue.move_to_top``, as ``triforce job top``);
-    the list re-sorts at once and the box shows the mark.  A running job offers nothing; a waiting job of older code
-    offers only a greyed line saying it can't be moved.  The web view shows the mark and no control."""
+    the list re-sorts at once and the box shows the mark.  A running job offers nothing.  The web view shows the
+    mark and no control."""
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     now = time_now()
     running = queue.add(subtask='running', admitted_ts=now - 60)
-    first = queue.add(subtask='w1', status='queued', estimate=3600.0, queued_ts=now - 120, top_aware=1)
-    second = queue.add(subtask='w2', status='queued', estimate=3600.0, queued_ts=now - 60, top_aware=1)
+    first = queue.add(subtask='w1', status='queued', estimate=3600.0, queued_ts=now - 120)
+    second = queue.add(subtask='w2', status='queued', estimate=3600.0, queued_ts=now - 60)
     older = queue.add(subtask='old', status='queued', estimate=3600.0, queued_ts=now - 30)
     keys = {job: gui.job_key({'id': job}) for job in (running, first, second, older)}
     (tmp_path / 'gui-root').mkdir()
@@ -1607,8 +1645,6 @@ def test_a_waiting_jobs_right_click_moves_it_to_the_top_of_its_line(qapp, tmp_pa
         assert window._shown() == [keys[running], keys[first], keys[second], keys[older]]
         views = {view.key: view for view in window.views}
         assert views[keys[running]].menu() is None                      # a running job keeps its place
-        menu = views[keys[older]].menu()
-        assert [(a.text(), a.isEnabled()) for a in menu.actions()] == [(gui.OLDER_CODE, False)]
         menu = views[keys[second]].menu()
         assert [(a.text(), a.isEnabled()) for a in menu.actions()] == [(gui.MOVE_UP, True)]
         menu.actions()[0].trigger()                                    # what the click on it does

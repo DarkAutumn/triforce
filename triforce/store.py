@@ -126,19 +126,20 @@ def connect(create: bool = False) -> sqlite3.Connection:
 
 
 def who() -> dict:
-    """Who writes: the job (``$TRIFORCE_JOB_ID``) and its agent (the queue's row), the user, the process, the
-    checkout."""
+    """Who writes: the job (``$TRIFORCE_JOB_ID``) and its agent (the queue's row, read through
+    ``jobqueue.reporter``), the user, the process, the checkout."""
     job = jobs.job_id()
     agent = None
     if job is not None:
         try:
             from . import jobqueue  # pylint: disable=import-outside-toplevel
-            con = jobqueue.connect()
-            try:
-                row = con.execute('SELECT agent FROM jobs WHERE id = ?', (job,)).fetchone()
-            finally:
-                con.close()
-            agent = row['agent'] if row else None
+            con = jobqueue.reporter()
+            if con is not None:
+                try:
+                    row = con.execute('SELECT agent FROM jobs WHERE id = ?', (job,)).fetchone()
+                finally:
+                    con.close()
+                agent = row['agent'] if row else None
         except (OSError, sqlite3.Error):
             agent = None
     return {'job': None if job is None else str(job), 'agent': agent or os.environ.get('TRIFORCE_AGENT'),

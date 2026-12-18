@@ -32,11 +32,13 @@ from .conftest import ROOT, SEGMENT_STATE, SEGMENT_STOP_STEP, require_state, see
 from .test_evaluate import SMALL
 
 PYTHON = sys.executable
-# The wrapper with a short poll (``q.POLL_SECONDS``) and grace, run as itself.
+# The wrapper with a short poll (``q.POLL_SECONDS``) and grace, run as itself; one start a minute in the busy load's
+# queues off (``q.BUSY_GAP_SECONDS``: ``test_jobs`` holds it), so these tests start several jobs at once as before.
 WRAPPER = r'''
 import sys
 from triforce import jobqueue, job
 jobqueue.POLL_SECONDS = 0.1
+jobqueue.BUSY_GAP_SECONDS = 0.0
 job.GRACE_SECONDS = 2.0
 sys.exit(job.main(sys.argv[1:]))
 '''
@@ -634,6 +636,85 @@ def test_a_suite_that_ends_is_shown_done_while_the_others_still_run(queue, tmp_p
     assert seen == {'test asm': 'completed', 'asm check': 'running'}, seen
     assert process.wait(timeout=120) == 0
     assert [step['status'] for step in queue.row('asm+check')['steps']] == ['completed', 'completed']
+
+
+SKIPPED_CODE = 3        # ``job.SKIPPED_CODE``
+
+
+def test_after_waits_for_its_job_then_runs_and_after_ok_skips_it_when_its_job_did_not_complete(queue):
+    """``run --after`` (Dec 18: a pipeline queued up front, no watcher script): the job joins at once, takes no
+    place while its job runs and says why (its wrapper, ``job list``), and runs once that job ended, however it
+    ended; with ``--after-ok`` a job that did not complete ends it ``skipped`` (exit 3), its closing line naming
+    why."""
+    first = queue.run('first', *sleeper())
+    wait_until(lambda: queue.status('first') == 'running', 60, "first running")
+    first_id = queue.row('first')['id']
+    later = queue.run('later', *sleeper(0), timeout='5m', extra=('--after', str(first_id)))
+    strict = queue.run('strict', *sleeper(0), timeout='5m', extra=('--after', f'#{first_id}', '--after-ok'))
+    wait_until(lambda: f'waits for #{first_id} (running) to end (--after)' in later.out.read_text()
+               and f'waits for #{first_id} (running) to end (--after-ok)' in strict.out.read_text(), 60, "both wait")
+    assert queue.status('later') == queue.status('strict') == 'queued'
+    listing = subprocess.run([PYTHON, '-c', WRAPPER, 'list'], capture_output=True, text=True,
+                             env=environment(queue.folder), cwd=ROOT, check=True).stdout
+    assert listing.count(f'waits: after #{first_id}') == 2
+    first.send_signal(signal.SIGTERM)
+    assert first.wait(timeout=60) == 128 + signal.SIGTERM
+    assert later.wait(timeout=60) == 0 and queue.status('later') == 'completed'
+    assert strict.wait(timeout=60) == SKIPPED_CODE
+    row = queue.row('strict')
+    why = f'not run: #{first_id} interrupted (exit {128 + signal.SIGTERM}), and --after-ok asks each to complete'
+    assert (row['status'], row['admitted_ts'], row['result']) == ('skipped', None, why)
+    assert f'skipped ({why}) (exit {SKIPPED_CODE})' in strict.out.read_text()
+
+
+def test_trainings_go_first_two_at_most_and_never_in_the_last_regular_place(queue):
+    """Dec 18, under the owner's file (spare too): trainings (``--training``) take spare, then a regular place; a
+    third waits for a training slot and says so; a read freed of its place hands it to the read behind it (the
+    training may not have a third slot), and a place a training ends goes to the training waiting before the read
+    waiting with it, while the other regular place keeps running reads."""
+    q.config_path(queue.folder).write_text(q.DEFAULT_TEXT, encoding='utf-8')
+
+    def training(name: str):
+        return queue.run(name, *sleeper(), timeout='4h', extra=('--training',))
+    first, second = training('t1'), training('t2')
+    wait_until(lambda: queue.status('t1') == queue.status('t2') == 'running', 60, "two trainings")
+    assert {queue.row('t1')['place'], queue.row('t2')['place']} == {'spare-1', 'regular-1'}
+    assert queue.row('t1')['kind'] == 'train'
+    read = queue.run('r1', *sleeper(), timeout='30m')
+    wait_until(lambda: queue.status('r1') == 'running', 60, "a read in the last regular place")
+    assert queue.row('r1')['place'] == 'regular-2'
+    third = training('t3')
+    behind = queue.run('r2', *sleeper(), timeout='30m')
+    wait_until(lambda: 'waits for a training slot (2 of 2 trainings running' in third.out.read_text()
+               and queue.status('r2') == 'queued', 60, "t3 and r2 wait")
+    read.send_signal(signal.SIGTERM)
+    wait_until(lambda: queue.status('r2') == 'running', 60, "r2 in the freed place")
+    assert queue.row('r2')['place'] == 'regular-2' and queue.status('t3') == 'queued'
+    queue.run('r3', *sleeper(), timeout='30m')
+    wait_until(lambda: queue.status('r3') == 'queued', 60, "r3 waits")
+    (second if queue.row('t2')['place'] == 'regular-1' else first).send_signal(signal.SIGTERM)
+    wait_until(lambda: queue.status('t3') == 'running', 60, "t3 in the place a training freed")
+    assert queue.row('t3')['place'] == 'regular-1' and queue.status('r3') == 'queued'
+
+
+# Job lengths of seconds for the express stop's test (the file's own rule is 1 minute at least).
+SHORT_LENGTHS = "from triforce import jobqueue\njobqueue.JOB_LENGTHS = (1.0, 86400.0)\n"
+
+
+def test_a_job_that_takes_express_by_the_flag_is_stopped_at_its_length(queue):
+    """Dec 18 (a 40-minute ``--express`` job held the only express place): a job estimated over express's length
+    takes it by ``--express`` and is stopped there at the length, ``timeout`` with the reason; it is told so when
+    it joins and when it starts."""
+    q.config_path(queue.folder).write_text(NO_SPARE.replace('max-job-length: 10m', 'max-job-length: 3s'),
+                                           encoding='utf-8')
+    flagged = queue.run('flagged', *sleeper(), timeout='1h', extra=('--express',), prelude=SHORT_LENGTHS)
+    assert flagged.wait(timeout=60) == 124
+    row = queue.row('flagged')
+    assert (row['place'], row['status'], row['result']) == ('express-1', 'timeout',
+                                                           "stopped at express's 3 seconds (--express)")
+    out = flagged.out.read_text()
+    assert 'note: --express with an estimate over 3 seconds: stopped at 3 seconds' in out
+    assert '--express: stopped at 3 seconds' in out
 
 
 # ------------------------------------------------------------------------------------------- time left, begin

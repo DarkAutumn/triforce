@@ -9,10 +9,13 @@ on it [...] total sps should also go into the logs/records").
   the time, the steps, the rates, the load average and the other jobs running then (their ids; how many of them were
   trainings), into ``speed_samples`` (``jobqueue.SCHEMA``).  ``rate`` is the steps between two samples over the time
   between them.
-- **Normal.** A training's normal is its shape's, beside as many other trainings as run beside it then (``normal``):
-  the median steps a second a game of the ended trainings of that shape (``NORMAL_RUNS`` of them or more, each with at
-  least ``BUCKET_SECONDS`` of samples beside that many trainings), else ``REFERENCE`` (Perf43's measurements of
-  Nov 25), else none (the line says so; nothing is judged).
+- **Normal.** A training's normal is its shape's at the load it runs at (``Normals.normal``; Dec 18, Slow205b: every
+  SLOW of the weeks before was the machine's load, which moves a rollout-bound training's speed 2x and more): the
+  median steps a second a game of the ended trainings of that shape in the same load band (``LOAD_BAND`` wide;
+  ``NORMAL_RUNS`` runs or more, each with at least ``BUCKET_SECONDS`` of samples in the band), on the line to the
+  neighbouring band's on the side of the load (each anchored at its runs' mean load), so a step from one band to the
+  next is never a step in the normal;
+  outside the bands that have one, none (the line says so; nothing is judged rather than misjudged).
 - **SLOW.** A running training whose samples are more than ``SLOW_BELOW`` below their normal for more than
   ``SLOW_SECONDS`` in a row is SLOW (``judge``): ``triforce job wait`` and ``list`` say so with how far below, since
   when and what else runs, the training GUI's card in the warning colour, and the job's log gets a notice (the exit
@@ -38,19 +41,17 @@ from . import jobqueue as q
 SAMPLE_SECONDS = 120.0      # one sample every two minutes a training (about 30 rows an hour: costs nothing)
 SLOW_BELOW = 0.25           # SLOW: more than a quarter below the normal ...
 SLOW_SECONDS = 600.0        # ... for more than ten minutes in a row
-NORMAL_RUNS = 3             # ended trainings of a shape (beside as many trainings) before the record is the normal
-BUCKET_SECONDS = 600.0      # a training counts toward a normal with at least this long beside that many trainings
+NORMAL_RUNS = 3             # ended trainings of a shape (in a load band) before the record is the normal there
+BUCKET_SECONDS = 600.0      # a training counts toward a band's normal with at least this long at that load
 GAP_SECONDS = 3 * SAMPLE_SECONDS    # two samples further apart than this are no interval (a wrapper that stalled)
-MAX_TRAININGS = 3           # 3 or more other trainings are one bucket
-
-# Steps a second a game before the record has ``NORMAL_RUNS`` ended trainings of a shape, by shape and the other
-# trainings beside it (Perf43, Nov 25: round40.md "Where a teacher's time goes", the medians of the generation's
-# stage-1 teachers, gen1-* s1 jobs #1258-#1377, served eagerly, each beside 1 or 2 other trainings; nothing was
-# measured alone). The graphs' shapes take the same numbers as a floor (they measured x1.7-2.2 the eager speed) until
-# 3 of their own ended.
-REFERENCE = {f'hitnet-768 {served}, {games} games, look-ahead 4:0.25': by_trainings
-             for served in ('eager', 'graphs')
-             for games, by_trainings in ((8, {1: 66.9, 2: 52.9}), (20, {1: 44.9, 2: 36.9}))}
+# The normal's load bands (Dec 18): the record's 20-game graphs trainings ran 61 steps a second a game at load 15-30,
+# 48 at 30-45, 34 at 45-60, 27 at 60-75, while at one load the trainings beside changed nothing (30-45: 47.7, 47.7,
+# 47.8 beside 0, 1 and 2): the load alone is the axis, 15 wide (0-15, 15-30, ...).
+LOAD_BAND = 15.0
+# A job that reports a training's speed without being queued as one (``Watch.tick``): its flag (``jobs.flag``'s shape).
+UNDECLARED = {'level': 'note', 'code': 'undeclared-training',
+              'text': "it reports a training's speed and was not queued as one: it is a training (one of the "
+                      "machine's max-trainings) from now on; queue a script that trains with --training"}
 
 
 # ------------------------------------------------------------------------------------------------ the shape
@@ -143,7 +144,7 @@ def sample(con, job_id: int, now: Optional[float] = None, report: Optional[dict]
 
 def intervals(rows: list[dict]) -> list[dict]:
     """The intervals between a job's consecutive samples (``rate`` set): {'start', 'end', 'steps', 'seconds',
-    'rate', 'trainings', 'others', 'load'} (the later sample's beside-jobs and load)."""
+    'rate', 'others', 'load'} (the later sample's beside-jobs and load)."""
     out = []
     for before, after in zip(rows, rows[1:]):
         if after.get('rate') is None:
@@ -151,8 +152,7 @@ def intervals(rows: list[dict]) -> list[dict]:
         seconds = after['ts'] - before['ts']
         out.append({'start': before['ts'], 'end': after['ts'], 'seconds': seconds,
                     'steps': max(0.0, after['steps'] - before['steps']), 'rate': after['rate'],
-                    'trainings': min(MAX_TRAININGS, after.get('trainings') or 0), 'others': after.get('others') or [],
-                    'load': after.get('load')})
+                    'others': after.get('others') or [], 'load': after.get('load')})
     return out
 
 
@@ -160,32 +160,35 @@ def intervals(rows: list[dict]) -> list[dict]:
 
 @dataclass
 class Normal:
-    """A shape's normal beside ``trainings`` other trainings: ``per_game`` steps a second a game, from ``basis``
-    (``record``: the median of ``runs`` ended trainings; ``reference``: ``REFERENCE``)."""
+    """A shape's normal at the 1-minute ``load``: ``per_game`` steps a second a game, the median of the ended
+    trainings ``runs`` of the load band or bands it comes from (``Normals.normal``)."""
     per_game: float
-    basis: str
-    trainings: int
+    load: float
     runs: list = field(default_factory=list)
 
     def text(self, games: Optional[int]) -> str:
         total = '' if not games else f"{self.per_game * games:,.0f} steps/s, "
-        where = (f"median of {len(self.runs)} ended runs" if self.basis == 'record'
-                 else "Perf43's reference, Nov 25")
-        return f"{total}{self.per_game:.1f} a game beside {trainings_text(self.trainings)} ({where})"
+        return (f"{total}{self.per_game:.1f} a game at load {self.load:.0f} (ended runs at loads like it: "
+                f"{len(self.runs)})")
 
 
-def trainings_text(count: int) -> str:
-    return ('no other training' if count == 0 else '1 other training' if count == 1
-            else f"{count}{'+' if count >= MAX_TRAININGS else ''} other trainings")
+def band(load: float) -> int:
+    """The load band ``load`` is in (``LOAD_BAND`` wide: 0 for 0-15, 1 for 15-30, ...)."""
+    return int(max(0.0, load) // LOAD_BAND)
 
 
-def job_rates(con, job: dict) -> dict[int, tuple[float, float]]:
-    """A job's steps and seconds by the other trainings beside it (``intervals``)."""
+def job_rates(con, job: dict) -> dict[int, tuple[float, float, float]]:
+    """A job's steps, seconds and load-seconds (its intervals' load x their seconds) by the load band of each interval
+    (``intervals``; one without a load, a backfilled one, is in none)."""
     out: dict[int, list] = {}
     for item in intervals(samples(con, job['id'])):
-        steps, seconds = out.setdefault(item['trainings'], [0.0, 0.0])
-        out[item['trainings']] = [steps + item['steps'], seconds + item['seconds']]
-    return {key: (value[0], value[1]) for key, value in out.items()}
+        if item.get('load') is None:
+            continue
+        totals = out.setdefault(band(item['load']), [0.0, 0.0, 0.0])
+        totals[0] += item['steps']
+        totals[1] += item['seconds']
+        totals[2] += item['load'] * item['seconds']
+    return {key: (value[0], value[1], value[2]) for key, value in out.items()}
 
 
 class Normals:
@@ -194,33 +197,46 @@ class Normals:
     def __init__(self, con, exclude: Optional[int] = None):
         self.con = con
         self.exclude = exclude
-        self._shapes: dict[str, list] = {}
+        self._bands: dict[str, dict] = {}
 
-    def record(self, shape_name: str) -> list[tuple[int, int, dict]]:
-        """(job id, games, {trainings: (steps, seconds)}) of the ended trainings of ``shape_name``."""
-        if shape_name not in self._shapes:
+    def bands(self, shape_name: str) -> dict[int, tuple[float, list, float]]:
+        """{band: (the median steps a second a game, the runs, their mean load in it)} of the ended trainings of
+        ``shape_name``: a band where ``NORMAL_RUNS`` or more of them ran ``BUCKET_SECONDS`` or more.  The mean load
+        is where the median sits (two trainings alone run at 32-39, low in their band of 30-45)."""
+        if shape_name not in self._bands:
             rows = [q._row(row) for row in self.con.execute(   # pylint: disable=protected-access
                 f"SELECT * FROM jobs WHERE status IN ({', '.join('?' * len(q.ENDED))}) AND speed IS NOT NULL "
                 "AND json_extract(speed, '$.shape') = ?", (*q.ENDED, shape_name))]
-            self._shapes[shape_name] = [(job['id'], job['speed'].get('games'), job_rates(self.con, job))
-                                        for job in rows if job['id'] != self.exclude]
-        return self._shapes[shape_name]
+            by_band: dict[int, list] = {}
+            for job in rows:
+                games = job['speed'].get('games')
+                if job['id'] == self.exclude or not games:
+                    continue
+                for number, (steps, seconds, loaded) in job_rates(self.con, job).items():
+                    if seconds >= BUCKET_SECONDS:
+                        by_band.setdefault(number, []).append((job['id'], steps / seconds / games, seconds, loaded))
+            self._bands[shape_name] = {
+                number: (statistics.median(run[1] for run in runs), [run[0] for run in runs],
+                         sum(run[3] for run in runs) / sum(run[2] for run in runs))
+                for number, runs in by_band.items() if len(runs) >= NORMAL_RUNS}
+        return self._bands[shape_name]
 
-    def normal(self, shape_name: str, trainings: int) -> Optional[Normal]:
-        """The normal of ``shape_name`` beside ``trainings`` other trainings: the median rate a game of the ended
-        trainings with ``BUCKET_SECONDS`` or more beside as many (``NORMAL_RUNS`` of them or more), else
-        ``REFERENCE``'s, else None."""
-        trainings = min(MAX_TRAININGS, trainings)
-        per_game = []
-        for job_id, games, rates in self.record(shape_name):
-            steps, seconds = rates.get(trainings, (0.0, 0.0))
-            if games and seconds >= BUCKET_SECONDS:
-                per_game.append((job_id, steps / seconds / games))
-        if len(per_game) >= NORMAL_RUNS:
-            return Normal(statistics.median(rate for _, rate in per_game), 'record', trainings,
-                          [job_id for job_id, _ in per_game])
-        reference = REFERENCE.get(shape_name, {}).get(trainings)
-        return None if reference is None else Normal(reference, 'reference', trainings)
+    def normal(self, shape_name: str, load: Optional[float]) -> Optional[Normal]:
+        """The normal of ``shape_name`` at ``load``: none unless the band of the load has one (``bands``); then the
+        line between its median and its neighbour's on the side of the load (each at its runs' mean load), when that
+        neighbour has one too, else its own median.  So the normal moves with the load inside the record's reach and
+        steps nowhere, and outside it nothing is judged."""
+        known = self.bands(shape_name)
+        here = None if load is None else band(load)
+        if here not in known:
+            return None
+        per_game, runs, anchor = known[here]
+        side = here + 1 if load >= anchor else here - 1
+        if side in known and known[side][2] != anchor:
+            other, other_runs, other_anchor = known[side]
+            per_game += (load - anchor) / (other_anchor - anchor) * (other - per_game)
+            runs = sorted({*runs, *other_runs})
+        return Normal(per_game, load, runs)
 
 
 # ------------------------------------------------------------------------------------------------ the judgement
@@ -242,27 +258,32 @@ def names(con, ids: list) -> str:
 
 
 def stretches(items: list[dict], normals: Normals, shape_name: str, games: int) -> list[dict]:
-    """The runs of consecutive intervals more than ``SLOW_BELOW`` below their normal: {'start', 'end', 'steps',
-    'seconds', 'expected' (steps a normal would have made), 'others' (every job beside it then), 'load'}."""
-    out, current = [], None
+    """The runs of consecutive intervals more than ``SLOW_BELOW`` below their normal at their load: {'start', 'end',
+    'through' (the end of its last interval, an unjudged one bridged included), 'steps', 'seconds' (the judged
+    ones'), 'expected' (steps a normal would have made), 'others' (every job beside it then), 'load'}.  An interval
+    without a normal (its load out of the record's reach) neither extends a run nor breaks it; one judged within
+    bounds ends it."""
+    out, current, last_end = [], None, None
     for item in items:
-        normal = normals.normal(shape_name, item['trainings'])
-        expected = None if normal is None else normal.per_game * games
-        slow = expected is not None and item['rate'] < (1 - SLOW_BELOW) * expected
-        if not slow:
+        normal = normals.normal(shape_name, item.get('load'))
+        if normal is None:
+            if current is not None:
+                last_end = current['through'] = item['end']
+            continue
+        expected = normal.per_game * games
+        if item['rate'] >= (1 - SLOW_BELOW) * expected:
             current = None
             continue
-        if current is None or item['start'] > current['end'] + 1:
+        if current is None or item['start'] > last_end + 1:
             current = {'start': item['start'], 'end': item['end'], 'steps': 0.0, 'seconds': 0.0, 'expected': 0.0,
                        'others': [], 'loads': []}
             out.append(current)
-        current['end'] = item['end']
+        current['end'] = current['through'] = last_end = item['end']
         current['steps'] += item['steps']
         current['seconds'] += item['seconds']
         current['expected'] += expected * item['seconds']
         current['others'] = sorted(set(current['others']) | set(item['others']))
-        if item.get('load') is not None:
-            current['loads'].append(item['load'])
+        current['loads'].append(item['load'])
     for stretch in out:
         stretch['below'] = 1 - stretch['steps'] / stretch['expected'] if stretch['expected'] else 0.0
         stretch['load'] = statistics.mean(stretch['loads']) if stretch['loads'] else None
@@ -271,8 +292,9 @@ def stretches(items: list[dict], normals: Normals, shape_name: str, games: int) 
 
 def judge(con, job: dict, now: Optional[float] = None, normals: Optional[Normals] = None) -> Optional[dict]:
     """The job's mark from its samples (None for a job that reports no speed): {'state': 'ok' | 'slow' | 'no-normal',
-    'normal' (``Normal.text`` beside the trainings of its last interval), 'rate' (its last ten minutes' steps a
-    second), and while SLOW 'below', 'since', 'others' (every job beside it since then), 'load'; 'ts'}."""
+    'normal' (``Normal.text`` at the load of its last interval, or the load now before its first), 'rate' (its last
+    ten minutes' steps a second), and while SLOW 'below', 'since', 'others' (every job beside it since then),
+    'load'; 'ts'}."""
     report = job.get('speed')
     if not report:
         return None
@@ -280,28 +302,28 @@ def judge(con, job: dict, now: Optional[float] = None, normals: Optional[Normals
     normals = normals or Normals(con, exclude=job['id'])
     shape_name, games = report.get('shape'), report.get('games') or 0
     items = intervals(samples(con, job['id']))
-    trainings = items[-1]['trainings'] if items else min(MAX_TRAININGS, sum(
-        1 for other in running_beside(con, job['id'], now) if other.get('kind') == 'train'))
-    normal = normals.normal(shape_name, trainings)
+    normal = normals.normal(shape_name, items[-1].get('load') if items else read_load())
     recent = [item for item in items if item['end'] > (items[-1]['end'] if items else now) - SLOW_SECONDS]
     seconds = sum(item['seconds'] for item in recent)
-    mark = {'state': 'no-normal' if normal is None else 'ok', 'ts': now, 'trainings': trainings,
+    mark = {'state': 'no-normal' if normal is None else 'ok', 'ts': now,
             'normal': None if normal is None else normal.text(games),
             'normal_sps': None if normal is None else normal.per_game * games,
             'rate': sum(item['steps'] for item in recent) / seconds if seconds else None}
     slow = stretches(items, normals, shape_name, games)
     last = slow[-1] if slow else None
-    if last is not None and items and last['end'] >= items[-1]['end'] and last['end'] - last['start'] > SLOW_SECONDS:
+    if last is not None and items and last['through'] >= items[-1]['end'] and last['seconds'] > SLOW_SECONDS:
         mark.update(state='slow', below=last['below'], since=last['start'], others=last['others'],
-                    load=last['load'], slow_rate=last['steps'] / last['seconds'] if last['seconds'] else 0.0)
+                    load=last['load'], slow_rate=last['steps'] / last['seconds'] if last['seconds'] else 0.0,
+                    normal_sps=last['expected'] / last['seconds'] if last['seconds'] else mark['normal_sps'])
     return mark
 
 
 def verdict(con, job: dict) -> Optional[dict]:
     """A training's judgement over its whole run (None for a job that reports no speed): {'bounds': 'in' | 'out' |
     'no normal', 'mean' (steps a second over its samples, else its own report), 'expected' (its normal over the
-    same intervals, None without one), 'slow' (its SLOW stretches, ``stretches``, longer than ``SLOW_SECONDS``)}.
-    OUT OF BOUNDS: SLOW at some time, or its mean more than ``SLOW_BELOW`` below its normal."""
+    intervals that have one, None without any), 'judged' (their seconds of 'seconds') and 'judged_mean' (its steps a
+    second over them), 'slow' (its SLOW stretches, ``stretches``, longer than ``SLOW_SECONDS``)}.  OUT OF BOUNDS: SLOW
+    at some time, or its judged mean more than ``SLOW_BELOW`` below its normal."""
     report = job.get('speed')
     if not report:
         return None
@@ -311,21 +333,16 @@ def verdict(con, job: dict) -> Optional[dict]:
     steps = sum(item['steps'] for item in items)
     seconds = sum(item['seconds'] for item in items)
     mean = steps / seconds if seconds else report.get('mean')
-    expected_steps, judged = 0.0, 0.0
+    expected_steps, judged, judged_steps = 0.0, 0.0, 0.0
     for item in items:
-        normal = normals.normal(shape_name, item['trainings'])
+        normal = normals.normal(shape_name, item.get('load'))
         if normal is not None:
             expected_steps += normal.per_game * games * item['seconds']
             judged += item['seconds']
-    if not items:
-        trainings = 0
-        normal = normals.normal(shape_name, trainings)
-        expected = None if normal is None else normal.per_game * games
-    else:
-        expected = expected_steps / judged if judged else None
-    slow = [s for s in stretches(items, normals, shape_name, games) if s['end'] - s['start'] > SLOW_SECONDS]
-    judged_mean = (sum(item['steps'] for item in items if normals.normal(shape_name, item['trainings']))
-                   / judged) if judged else mean
+            judged_steps += item['steps']
+    expected = expected_steps / judged if judged else None
+    slow = [s for s in stretches(items, normals, shape_name, games) if s['seconds'] > SLOW_SECONDS]
+    judged_mean = judged_steps / judged if judged else mean
     if expected is None:
         bounds = 'no normal'
     elif slow or (judged_mean is not None and judged_mean < (1 - SLOW_BELOW) * expected):
@@ -334,8 +351,7 @@ def verdict(con, job: dict) -> Optional[dict]:
         bounds = 'in'
     beside = sorted({other for item in items for other in item['others']})
     return {'bounds': bounds, 'mean': mean, 'expected': expected, 'slow': slow, 'games': games, 'shape': shape_name,
-            'seconds': seconds, 'beside': beside,
-            'trainings': statistics.mean(item['trainings'] for item in items) if items else None}
+            'seconds': seconds, 'judged': judged, 'judged_mean': judged_mean, 'beside': beside}
 
 
 # ------------------------------------------------------------------------------------------------ the texts
@@ -354,14 +370,15 @@ def sps(value: Optional[float]) -> str:
 
 def speed_line(job: dict) -> Optional[str]:
     """A running training's speed (``triforce job list``, ``wait``): ``speed 957 steps/s mean (47.9 a game), last
-    iteration 1,010, rollout 1,020; normal 1,150 steps/s, 57.5 a game beside 1 other training (median of 3 ended
-    runs): ok``; None without a report."""
+    iteration 1,010, rollout 1,020, last 10 minutes 990 [hitnet-768 eager, 20 games, look-ahead 4:0.25]; normal 1,150
+    steps/s, 57.5 a game at load 33 (ended runs at loads like it: 3): ok``; None without a report."""
     report = job.get('speed')
     if not report:
         return None
     games = report.get('games')
     mark = job.get('speed_mark') or {}
-    state = {'ok': 'ok', 'slow': 'SLOW', 'no-normal': 'no normal yet'}.get(mark.get('state'), 'not judged yet')
+    state = {'ok': 'ok', 'slow': 'SLOW', 'no-normal': 'no normal at this load'}.get(mark.get('state'),
+                                                                                   'not judged yet')
     normal = f"; normal {mark['normal']}" if mark.get('normal') else ''
     recent = '' if mark.get('rate') is None else f", last 10 minutes {sps(mark['rate'])}"
     return (f"speed {sps(report.get('mean'))} steps/s mean{per_game(report.get('mean'), games)}, last iteration "
@@ -391,8 +408,10 @@ def final_line(con, job: dict) -> Optional[str]:
     if found is None:
         return None
     games = found['games']
-    normal = ('no normal yet (fewer than 3 ended runs of this shape and no reference)' if found['expected'] is None
+    normal = (f'no normal (fewer than {NORMAL_RUNS} ended runs of this shape at its loads)' if found['expected'] is None
               else f"normal {sps(found['expected'])}{per_game(found['expected'], games)}")
+    if found['expected'] is not None and found['judged'] < found['seconds']:
+        normal += f", judged over {found['judged'] / found['seconds']:.0%} of its run (the loads the record reaches)"
     beside = (f"; beside it: {names(con, found['beside'])}" if found['beside'] else '; nothing else ran beside it')
     peak = (job.get('speed') or {}).get('gpu_peak_mb')
     gpu = '' if peak is None else f", GPU memory peak {peak / 1024:.1f} GB"
@@ -403,14 +422,13 @@ def final_line(con, job: dict) -> Optional[str]:
     if found['bounds'] == 'in':
         return f"{head}: IN BOUNDS{beside}"
     if found['slow']:
-        worst = max(found['slow'], key=lambda s: s['end'] - s['start'])
-        total = sum(s['end'] - s['start'] for s in found['slow'])
+        worst = max(found['slow'], key=lambda s: s['seconds'])
+        total = sum(s['seconds'] for s in found['slow'])
         load = '' if worst['load'] is None else f", load {worst['load']:.1f}"
-        minutes = (worst['end'] - worst['start']) / 60
-        return (f"{head}: OUT OF BOUNDS: {worst['below']:.0%} below its normal for {minutes:.0f} minutes "
-                f"({clock(worst['start'])}-{clock(worst['end'])}; {total / 60:.0f} minutes slow in all), "
+        return (f"{head}: OUT OF BOUNDS: {worst['below']:.0%} below its normal for {worst['seconds'] / 60:.0f} "
+                f"minutes ({clock(worst['start'])}-{clock(worst['end'])}; {total / 60:.0f} minutes slow in all), "
                 f"beside {names(con, worst['others'])}{load}")
-    below = 1 - found['mean'] / found['expected'] if found['expected'] else 0.0
+    below = 1 - found['judged_mean'] / found['expected'] if found['expected'] else 0.0
     return f"{head}: OUT OF BOUNDS: its mean {below:.0%} below its normal{beside}"
 
 
@@ -430,21 +448,32 @@ class Watch:
         self.state: Optional[str] = None
 
     def tick(self, now: Optional[float] = None) -> Optional[dict]:
-        """One sample and judgement; returns the mark."""
+        """One sample and judgement; returns the mark.  A job that reports a training's speed and was not queued as a
+        training (a script whose command doesn't name it) becomes one at once (``UNDECLARED``): it counts toward the
+        machine's max-trainings from then, its row carries the flag and its log says so."""
         con = q.connect(self.directory)
         try:
+            undeclared = False
             with q.transaction(con, self.interval, lambda text: self.say(f"#{self.job_id} speed sample: {text}")):
                 if sample(con, self.job_id, now) is None:
                     return None
                 job = q.read_jobs(con, 'id = ?', (self.job_id,))[0]
+                if not q.is_training(job):
+                    undeclared = True
+                    flags = [*(job.get('flags') or []), UNDECLARED]
+                    q.update(con, self.job_id, kind=q.TRAINING_KIND, flags=flags)
+                    job.update(kind=q.TRAINING_KIND, flags=flags)
                 mark = judge(con, job, now)
                 q.update(con, self.job_id, speed_mark=mark)
             job['speed_mark'] = mark
+            if undeclared:
+                self.say(f"#{self.job_id} note {UNDECLARED['code']}: {UNDECLARED['text']}")
             if mark['state'] == 'slow' and self.state != 'slow':
                 self.say(f"#{self.job_id} {slow_line(con, job)} (a notice: the job goes on)")
-            elif mark['state'] != 'slow' and self.state == 'slow':
+            elif mark['state'] == 'ok' and self.state == 'slow':
                 self.say(f"#{self.job_id} speed back within bounds: {speed_line(job)}")
-            self.state = mark['state']
+            if mark['state'] != 'no-normal':        # a stretch out of the record's reach says nothing new
+                self.state = mark['state']
             return mark
         finally:
             con.close()

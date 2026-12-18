@@ -13,6 +13,8 @@ stalled disk ends no wrapper and no job).  ``jobs`` holds one row per job (who: 
 ``description``; what: ``verb``, ``kind``, ``command``, ``work``, ``estimate``; where it stands: ``status``,
 ``place``, the times, ``exit_code``, ``result``; its progress: ``log_dir``, ``plan``, ``steps``); ``history`` one
 row per finished job (its kind, work, estimate and the seconds it actually ran), which the rates are refitted from.
+The schema changes at a wrapper's join alone (``setup``); a job's command reports into its row through
+``reporter``, which never changes it.
 
 Mutexes are kernel file locks in ``queue_dir()/locks``: each place is a lock file named for its queue and its number
 (``regular-1``, ``regular-2``, ``express-1``, ``spare-1`` in the jobs lane, ``tools-1``, ``tools-2`` in the tools
@@ -28,38 +30,49 @@ The queues (the owner, Nov 24: "configurable from a yaml file [...] we just edit
 work a bit differently").  One file, ``queue_dir()/queues.yaml`` (``config_path``; the default, ``DEFAULT_TEXT``,
 without it; ``triforce job queues --init`` writes it), read by every waiting wrapper at each check of its turn: a
 list of queues, each a ``name``, ``max-parallel`` (its places) and optionally ``max-job-length`` (only a job
-estimated at or under it, or run with ``--express``, takes it), ``load-average-max`` (a place of it is given
-only while the machine's 1-minute load average is at or under the line: ``Gate``, one reading shared by every
-wrapper through the database, taken again once it is ``LOAD_SECONDS`` old) and ``start-every`` (at most one job
-starts in the queue in that time: ``Gate``, from the jobs' ``admitted_ts``).  The queue named ``tools`` takes the
-builds and test suites and nothing else.  A file that can't be read or breaks a rule (``parse_config``: the limits
-``MAX_PARALLEL``, ``MAX_PLACES``, ``JOB_LENGTHS``, ``LOAD_LINES``, ``START_EVERY``) is ignored, loudly, and the
+estimated at or under it, or run with ``--express``, takes it; one that takes it by ``--express`` is stopped at that
+length), ``load-average-max`` (a place of it is given to a job other than a training only while the machine's
+1-minute load average is at or under the line: ``Gate``, one reading shared by every wrapper through the database,
+taken again once it is ``LOAD_SECONDS`` old) and ``start-every`` (at most one job starts in the queue in that time:
+``Gate``, from the jobs' ``admitted_ts``); and one entry without a name, the machine's rules (``Rules``, each key
+optional): ``max-trainings``, ``busy-load`` and ``max-suites``.  The queue named ``tools`` takes the builds and test
+suites and nothing else.  A file that can't be read or breaks a rule (``parse_config``: the limits ``MAX_PARALLEL``,
+``MAX_PLACES``, ``JOB_LENGTHS``, ``LOAD_LINES``, ``START_EVERY``, ``RULE_LIMITS``) is ignored, loudly, and the
 configuration last in force stays (``load_config``).
 
-Lanes.  The jobs lane: the waiting jobs are ordered by score, ``estimate - AGING x seconds waited`` (lowest first;
-ties by join time), so a short job goes before a long one and a long one moves up as it waits; in that order each
-takes the first free place of the first queue it may take, the queues tried in the file's order (``options``,
+Lanes.  The jobs lane: the waiting trainings first (Dec 18: a read took the place a training ended while the next
+training waited), then the other jobs; each part ordered by score, ``estimate - AGING x seconds waited`` (lowest
+first; ties by join time), so a short job goes before a long one and a long one moves up as it waits; in that order
+each takes the first free place of the first queue it may take, the queues tried in the file's order (``options``,
 ``assign``): with the default a job of 10 minutes or less tries express, then regular, then spare; a longer one
-regular, then spare.  A job that gets none waits, and one behind it may still take a place it can use.  The tools
-lane (builds and test suites): first come, first served, in the tools queue only, never behind a training or a
-chain.  A waiting wrapper holds no model and no GPU memory; it checks its turn every ``POLL_SECONDS``.
+regular, then spare; a training spare, then regular.  A job that gets none waits, and one behind it may still take a
+place it can use.  The tools lane (builds and test suites): first come, first served, in the tools queue only, held
+by the busy load (below) until it has waited ``TOOLS_PATIENCE``.  A waiting wrapper holds no model and no GPU
+memory; it checks its turn every ``POLL_SECONDS``.
 
-Mixed code.  Every waiting wrapper reckons the whole line, so it must reckon each job as that job's own wrapper
-will.  A wrapper of this code marks its row ``queues_aware``; a row without the mark was queued by older code, which
-knows only its constants (``LEGACY``: ``regular-1``, ``regular-2``, ``express-1`` for a job of 10 minutes or less or
-``--express``, ``tools-1``, ``tools-2``; no load gate; never this file), and every wrapper of this code reckons it
-so: it is never given a place it will not take, so no job waits behind it for nothing; and the places older code
-knows stay in the reckoning even where the file drops them (an older job may still take ``regular-2`` under a file
-of one regular place).  The places themselves are one holder each (their locks) whatever any wrapper reckons.
+The machine's rules (Dec 18, ``Rules``; the entry without a name, each key's default in ``Rules``).  At most
+``max-trainings`` trainings (``is_training``: kind ``train``, what ``triforce train`` and ``triforce.lab.train``
+announce, ``run --training`` declares, a command naming a training's entry point is) run at once, whatever the
+places: a training over it waits for a training slot, the places it would take go to the jobs behind it; no load
+line holds a training.  A training takes the queues a load line holds from the other jobs before the open ones
+(``Queue.open``: neither ``max-job-length`` nor ``load-average-max``), and never the last place of the open queues
+that holds no training (``keeps_open``): under the owner's file two trainings run in spare and one regular place, and
+the other regular place always runs the long jobs that are not trainings, at any load.  Above ``busy-load`` no job
+but a training starts in tools or in a queue with a ``max-job-length`` or a ``load-average-max``
+(``Queue.busy_load``), and under it one a minute (``Gate``); the open queues still start any job.  At most
+``max-suites`` full test suites (kind ``suite``: ``test`` of the python or rust suite) run at once in tools; a build
+or a light suite still takes the other place.
+
+After (Dec 18, ``run --after JOB[,JOB] [--after-ok]``): a job waits in line, taking no place, until every job it
+names has ended (``after_states``); then it is ready (``ready_ts``, from which its wait counts) and takes its turn as
+any other.  With ``--after-ok`` one that ended other than ``completed`` ends it ``skipped``, never run.
 
 Moving a job up (the owner, Nov 23; ``move_to_top``, ``triforce job top ID [--undo]``, the training GUI's right
 click on a waiting job): a waiting job can be put at the top of its own line, the jobs line or the tools line,
-ahead of every job not moved (several moved: the one moved last first).  Only the order changes: nothing running
-stops, and a job that may not take the express place still may not.  The mark is ``top_ts`` in its row; the record
-keeps that it was moved (``moved_ts``, ``history.moved``).  Mixed code: each waiting wrapper orders the line itself,
-so only wrappers of this code honour a move.  A job queued by older code can't be moved (its row lacks
-``top_aware``), and it doesn't see a moved job either: it may start ahead of one when a place frees.  Places are
-still one holder each (their file locks), so two wrappers that order the line differently never share a place.
+ahead of every job not moved, trainings included (several moved: the one moved last first).  Only the order
+changes: nothing running stops, a job that may not take the express place still may not, a training still waits
+for a training slot and an ``--after`` job for its jobs.  The mark is ``top_ts`` in its row; the record keeps that
+it was moved (``moved_ts``, ``history.moved``).
 
 Estimates.  A tool's work (``UNITS``: training steps, evaluation episodes, chain route steps) comes from its arguments
 (``jobs.announce``, asked before anything loads); its estimate is the work at the rates refitted from ``history``
@@ -92,7 +105,10 @@ DB_NAME = 'queue.db'
 LOCKS_DIR = 'locks'
 JOBS_LANE, TOOLS_LANE = 'jobs', 'tools'
 LIVE = ('queued', 'running')
-ENDED = ('completed', 'failed', 'interrupted', 'timeout', 'dead')
+# ``skipped``: an ``--after-ok`` job whose jobs did not all complete, ended without running (``after_states``).
+ENDED = ('completed', 'failed', 'interrupted', 'timeout', 'dead', 'skipped')
+TRAINING_KIND = 'train'              # a training (``is_training``): what the training tools announce, run --training
+SUITE_KIND = 'suite'                 # a full test suite (``is_suite``): ``test`` of the python or rust suite
 POLL_SECONDS = 1.0                   # how often a waiting wrapper checks its turn
 UPDATE_SECONDS = 300.0               # how often it says it still waits
 AGING = 0.5                          # the line's score: estimate - AGING * seconds waited (lowest starts first)
@@ -139,13 +155,12 @@ _COLUMNS = {
     'queued_ts': 'REAL', 'admitted_ts': 'REAL', 'finished_ts': 'REAL', 'exit_code': 'INTEGER', 'result': 'TEXT',
     'log_dir': 'TEXT', 'plan': 'TEXT', 'steps': 'TEXT', 'progress': 'TEXT', 'flags': 'TEXT',
     # Moving a waiting job to the top of its line (``move_to_top``): ``top_ts`` when it was moved (None: its own
-    # place; cleared by an undo), ``moved_ts`` when it was last moved (kept after an undo: the record says it was),
-    # ``top_aware`` set by a wrapper that honours the move (1; None: a wrapper of older code, which never reads it).
-    'top_ts': 'REAL', 'moved_ts': 'REAL', 'top_aware': 'INTEGER',
-    # ``queues_aware`` set by a wrapper that reads the queues' file (1; None: a wrapper of older code, which knows only
-    # its constants, ``LEGACY``, and is reckoned by them: ``options``).  Code of Nov 24 morning wrote ``places_aware``
-    # instead (the ``places`` file, gone): it is older code too.
-    'queues_aware': 'INTEGER',
+    # place; cleared by an undo), ``moved_ts`` when it was last moved (kept after an undo: the record says it was).
+    'top_ts': 'REAL', 'moved_ts': 'REAL',
+    # ``run --after`` (``after_states``): ``after`` the jobs it waits for (ids, JSON), ``after_ok`` 1 when each must
+    # have completed, ``ready_ts`` when the last of them ended (None while one still runs or waits): its wait counts
+    # from then (``score``).
+    'after': 'TEXT', 'after_ok': 'INTEGER', 'ready_ts': 'REAL',
     # A training's steps a second (``jobspeed``, round40.md "Steps a second on record"): ``speed`` the tool's last
     # report (``jobs.speed``: steps, the last iteration's, the run's mean and the rollout's rates, its shape), and
     # ``speed_mark`` the wrapper's judgement of it against its normal (``jobspeed.judge``).
@@ -153,7 +168,7 @@ _COLUMNS = {
     # A training's health at its last checkpoint (``lab.watch``, HealthWatch): ``jobs.report_health``'s record, its
     # ``HEALTH:`` line (``triforce job wait`` says it when it changes, ``list`` shows it).
     'health': 'TEXT'}
-_JSON = ('command', 'work', 'steps', 'progress', 'flags', 'speed', 'speed_mark', 'health')
+_JSON = ('command', 'work', 'steps', 'progress', 'flags', 'speed', 'speed_mark', 'health', 'after')
 _HISTORY_COLUMNS = {'moved': 'INTEGER'}     # added to ``history`` after it was first made: 1 for a moved job
 # ``settings``: what every wrapper shares besides the jobs: 'load' (the load average's last reading, ``load_reading``)
 # and 'queues' (the text of the queues' configuration last in force, ``load_config``), each with its time.
@@ -181,28 +196,57 @@ def queue_dir() -> Path:
 
 
 def connect(directory: Optional[Path] = None, busy: Optional[float] = None) -> sqlite3.Connection:
-    """The queue's database (created on first use; a column this code has and the file lacks is added in place, so
-    checkouts of different commits share one queue and a wrapper of older code keeps running on it: it never reads
-    the new columns), autocommit: callers group their decisions in ``transaction``.  ``busy``: the seconds a
-    statement waits for another connection's write lock (default ``BUSY_SECONDS``).  A commit is not synced to the
-    disk by itself (``synchronous=NORMAL``, WAL's own: a power cut may lose the last commits, never the file; the
-    checkpoints sync), so it doesn't wait on a stalled disk with the write lock held: on Nov 30 a commit waiting on
-    its sync under the weekly fstrim kept every other wrapper out for over a minute."""
+    """The queue's database, in autocommit: callers group their decisions in ``transaction``.  A new file gets the
+    schema (``setup``); a file that has its tables is never changed here: a table or column this code has and the
+    file lacks is added by a wrapper's join alone (Dec 18: a branch's test suite reporting its progress through this
+    connection changed the live ``queue.db``'s schema with the branch's code), and until then a row read from it
+    has None for the column (``read_jobs``).  ``busy``: the seconds a statement waits for another connection's write
+    lock (default ``BUSY_SECONDS``).  A commit is not synced to the disk by itself (``synchronous=NORMAL``, WAL's
+    own: a power cut may lose the last commits, never the file; the checkpoints sync), so it doesn't wait on a
+    stalled disk with the write lock held: on Nov 30 a commit waiting on its sync under the weekly fstrim kept every
+    other wrapper out for over a minute."""
     directory = queue_dir() if directory is None else Path(directory)
     (directory / LOCKS_DIR).mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(directory / DB_NAME, timeout=BUSY_SECONDS if busy is None else busy, isolation_level=None)
     con.row_factory = sqlite3.Row
     con.execute('PRAGMA journal_mode=WAL')
     con.execute('PRAGMA synchronous=NORMAL')
-    con.executescript(SCHEMA)
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'").fetchone() is None:
+        setup(con)
+    return con
+
+
+def setup(con: sqlite3.Connection):
+    """The schema: the tables and indexes (``SCHEMA``), and a column this code has and the file lacks added in place
+    (a wrapper of older code still running on it never reads the new columns).  A wrapper's join, inside its
+    transaction (a locked file is waited out with the wrapper's patience), and a new file's first connection alone:
+    nothing that reads the queue or reports into it."""
+    for statement in SCHEMA.split(';'):
+        if statement.strip():
+            con.execute(statement)
     for table, columns in (('jobs', _COLUMNS), ('history', _HISTORY_COLUMNS)):
         have = {row['name'] for row in con.execute(f'PRAGMA table_info({table})')}
         for name, kind in columns.items():
             if name not in have:
                 try:
                     con.execute(f'ALTER TABLE {table} ADD COLUMN {name} {kind}')
-                except sqlite3.OperationalError:        # another process added it first
-                    pass
+                except sqlite3.OperationalError:
+                    if name not in {row['name'] for row in con.execute(f'PRAGMA table_info({table})')}:
+                        raise           # not another connection adding it first (a new file's race)
+
+
+def reporter(directory: Optional[Path] = None, busy: Optional[float] = None) -> Optional[sqlite3.Connection]:
+    """A connection for a job's command to report into its row or read it (``jobs``' reports, a test suite's
+    progress, its timing log's job): the queue's file as it is (None when there is none: it is not made), no schema
+    statement, no journal mode set.  A statement naming a table or column the file lacks fails, and the caller skips
+    its report: a tool of newer code than the queue's reports nothing the queue can't hold, and never changes it."""
+    path = (queue_dir() if directory is None else Path(directory)) / DB_NAME
+    if not path.is_file():
+        return None
+    con = sqlite3.connect(f'{path.resolve().as_uri()}?mode=rw', uri=True,
+                          timeout=BUSY_SECONDS if busy is None else busy, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute('PRAGMA synchronous=NORMAL')
     return con
 
 
@@ -288,9 +332,11 @@ def _row(row: sqlite3.Row) -> dict:
 
 
 def read_jobs(con: sqlite3.Connection, where: str = '', args: tuple = ()) -> list[dict]:
-    """Rows of ``jobs`` (``where``: an SQL condition), as dicts with ``command``, ``work`` and ``steps`` decoded."""
-    return [_row(row) for row in con.execute(f"SELECT * FROM jobs {'WHERE ' + where if where else ''} ORDER BY id",
-                                             args)]
+    """Rows of ``jobs`` (``where``: an SQL condition), as dicts with ``command``, ``work`` and ``steps`` decoded; a
+    column of this code the file lacks (no wrapper of this code has joined yet: ``connect``) reads None."""
+    rows = con.execute(f"SELECT * FROM jobs {'WHERE ' + where if where else ''} ORDER BY id", args).fetchall()
+    missing = dict.fromkeys(set(_COLUMNS).difference(rows[0].keys())) if rows else {}
+    return [{**missing, **_row(row)} for row in rows] if missing else [_row(row) for row in rows]
 
 
 def update(con: sqlite3.Connection, job_id: int, **fields):
@@ -320,27 +366,95 @@ def sweep(con: sqlite3.Connection, directory: Path, now: Optional[float] = None)
 
 # ------------------------------------------------------------------------------------------------- the line
 
+def is_training(job: dict) -> bool:
+    """A training (``TRAINING_KIND``): ``triforce train`` and ``triforce.lab.train`` announce it, ``run --training``
+    declares a script one; at most ``Rules.max_trainings`` run at once and a waiting one goes first."""
+    return job.get('kind') == TRAINING_KIND
+
+
+def is_suite(job: dict) -> bool:
+    """A full test suite (``SUITE_KIND``: ``triforce job test`` of the python or rust suite): at most
+    ``Rules.max_suites`` run at once."""
+    return job.get('kind') == SUITE_KIND
+
+
+def after_pending(job: dict) -> bool:
+    """A waiting job whose ``--after`` jobs have not all ended (its ``ready_ts`` unset): it takes no place."""
+    return bool(job.get('after')) and job.get('ready_ts') is None
+
+
 def score(job: dict, now: float) -> float:
-    """A waiting job's score in the jobs lane, lowest first: its estimate less ``AGING`` x the seconds it waited."""
-    return (job.get('estimate') or 0.0) - AGING * max(0.0, now - (job.get('queued_ts') or now))
+    """A waiting job's score in the jobs lane, lowest first: its estimate less ``AGING`` x the seconds it waited, from
+    its join or, with ``--after``, from the end of the last job it waited for (``ready_ts``)."""
+    since = job.get('ready_ts') or job.get('queued_ts') or now
+    return (job.get('estimate') or 0.0) - AGING * max(0.0, now - since)
 
 
 def line(jobs: list[dict], lane: str, now: float) -> list[dict]:
     """The queued jobs of ``lane`` in the order they start: the jobs moved to the top first (``move_to_top``), the
-    one moved last first; then the rest as always, by score (jobs lane) or join time (tools lane).  A row without
-    ``top_ts`` (none was moved, or the row is older than the column) orders exactly as before it existed."""
+    one moved last first; then the jobs whose ``--after`` jobs have ended (or that have none) before those still
+    waiting for them (``after_pending``); in the jobs lane the trainings first (``is_training``), each part by score;
+    in the tools lane by join time."""
     queued = [job for job in jobs if job.get('status') == 'queued' and job.get('lane') == lane]
 
-    def moved(job: dict) -> tuple:
+    def ahead(job: dict) -> tuple:
         top = job.get('top_ts')
-        return (top is None, -(top or 0.0))
+        return (top is None, -(top or 0.0), after_pending(job))
     if lane == TOOLS_LANE:
-        return sorted(queued, key=lambda job: (*moved(job), job['queued_ts'] or 0.0, job['id']))
-    return sorted(queued, key=lambda job: (*moved(job), score(job, now), job['queued_ts'] or 0.0, job['id']))
+        return sorted(queued, key=lambda job: (*ahead(job), job['queued_ts'] or 0.0, job['id']))
+    return sorted(queued, key=lambda job: (*ahead(job), not is_training(job), score(job, now), job['queued_ts'] or 0.0,
+                                           job['id']))
+
+
+@dataclass
+class After:
+    """Where a waiting job's ``--after`` stands (``after_states``): ``pending``, the jobs it still waits for, each
+    (id, status); ``failed``, why an ``--after-ok`` job will not run (None while it may); ``ready``, when the last of
+    its jobs ended (None while one is pending or it failed)."""
+    pending: list = field(default_factory=list)
+    failed: Optional[str] = None
+    ready: Optional[float] = None
+
+    def waits(self, ok: bool) -> str:
+        """``waits for #12 (running) and #13 (queued) to end (--after)``."""
+        named = ' and '.join(f"#{job_id} ({status})" for job_id, status in self.pending)
+        return f"waits for {named} to end (--after{'-ok' if ok else ''})"
+
+
+def after_states(con: sqlite3.Connection, jobs: list[dict]) -> dict:
+    """{job id: ``After``} of the waiting jobs of ``jobs`` that have ``after``.  The first time all of a job's jobs
+    are found ended its ``ready_ts`` is set, in its row and in ``jobs``: the latest of their ends, or its own join if
+    that is later (every wrapper computes the same).  An ``--after-ok`` job one of whose jobs ended other than
+    ``completed`` gets no ``ready_ts``: its own wrapper ends it ``skipped`` (``turn``).  Inside a transaction."""
+    waiting = [job for job in jobs if job.get('status') == 'queued' and job.get('after')]
+    if not waiting:
+        return {}
+    ids = sorted({job_id for job in waiting for job_id in job['after']})
+    rows = {row['id']: dict(row) for row in con.execute(
+        f"SELECT id, status, exit_code, finished_ts FROM jobs WHERE id IN ({', '.join('?' * len(ids))})", ids)}
+    states = {}
+    for job in waiting:
+        named = [rows.get(job_id, {'id': job_id, 'status': 'gone', 'exit_code': None, 'finished_ts': None})
+                 for job_id in job['after']]
+        state = After(pending=[(row['id'], row['status']) for row in named if row['status'] in LIVE])
+        if not state.pending:
+            bad = [row for row in named if row['status'] != 'completed'] if job.get('after_ok') else []
+            if bad:
+                state.failed = ', '.join(f"#{row['id']} {row['status']}"
+                                         + ('' if row['exit_code'] is None else f" (exit {row['exit_code']})")
+                                         for row in bad)
+            else:
+                state.ready = job.get('ready_ts') or max([job.get('queued_ts') or 0.0,
+                                                          *(row['finished_ts'] or 0.0 for row in named)])
+                if job.get('ready_ts') is None:
+                    update(con, job['id'], ready_ts=state.ready)
+                    job['ready_ts'] = state.ready
+        states[job['id']] = state
+    return states
 
 
 class MoveError(ValueError):
-    """A job that can't be moved: not in the queue, not waiting, or waited on by a wrapper of older code."""
+    """A job that can't be moved: not in the queue, or not waiting."""
 
 
 def move_to_top(con: sqlite3.Connection, job_id: int, undo: bool = False, now: Optional[float] = None) -> dict:
@@ -348,9 +462,8 @@ def move_to_top(con: sqlite3.Connection, job_id: int, undo: bool = False, now: O
     goosed something to the top of the fast or slow queue"), or back to its own place (``undo``); returns its row
     as it now stands.  The jobs line or the tools line, whichever it waits in: the line is reordered (``line``),
     nothing else (nothing running stops, its lane, its estimate and whether it may take the express place stay).
-    Several moved jobs: the one moved last first.  ``MoveError`` for a job that isn't in the queue, isn't waiting
-    (the error names its status), or whose wrapper is of older code (``top_aware`` unset: it would never honour
-    the move, and other old wrappers would not see it).  One transaction (``triforce job top``, the GUI's menu)."""
+    Several moved jobs: the one moved last first.  ``MoveError`` for a job that isn't in the queue or isn't waiting
+    (the error names its status).  One transaction (``triforce job top``, the GUI's menu)."""
     now = time.time() if now is None else now
     with transaction(con):
         rows = read_jobs(con, 'id = ?', (job_id,))
@@ -359,8 +472,6 @@ def move_to_top(con: sqlite3.Connection, job_id: int, undo: bool = False, now: O
         job = rows[0]
         if job.get('status') != 'queued':
             raise MoveError(f"job #{job_id} is {job.get('status')}, not waiting: only a waiting job can be moved")
-        if not job.get('top_aware'):
-            raise MoveError(f"job #{job_id} was queued by older code: its wrapper does not read the move to the top")
         fields = {'top_ts': None} if undo else {'top_ts': now, 'moved_ts': now}
         update(con, job_id, **fields)
         job.update(fields)
@@ -372,6 +483,7 @@ def move_to_top(con: sqlite3.Connection, job_id: int, undo: bool = False, now: O
 CONFIG_NAME = 'queues.yaml'     # in the queue's folder, beside queue.db (``config_path``)
 TOOLS_QUEUE = 'tools'           # the queue of the builds and test suites (the tools lane), and of nothing else
 KEYS = ('name', 'max-parallel', 'max-job-length', 'load-average-max', 'start-every')
+RULE_KEYS = ('max-trainings', 'busy-load', 'max-suites')     # the machine's, in the entry without a name (``Rules``)
 # The limits, from the machine (20 hardware threads, one GPU whose memory every training shares).  A training runs a
 # handful of env processes, a test job 8 pytest workers beside cargo; the queues of Nov 23 held 5 places (2 + 1 + 2
 # tools), the default 6.  Eight places in all is already about two jobs' worth of work a core: past that it is a typo,
@@ -384,7 +496,11 @@ LOAD_LINES = (1.0, 60.0)        # load-average-max: 1 to 3 x the 20 threads
 # start-every (the owner, Dec 8: a second spare place must not start two jobs together off one low load reading
 # and push the load far over its line: "There needs to be a cooldown"): 10 seconds to an hour.
 START_EVERY = (10.0, 3600.0)
+# The machine's rules (Dec 18): trainings at once 1 to 4 (one GPU), full suites at once 1 to 4 (the tools' places at
+# most); busy-load is a load line (``LOAD_LINES``).
+RULE_LIMITS = {'max-trainings': (1, 4), 'max-suites': (1, MAX_PARALLEL)}
 LOAD_SECONDS = 60.0             # the shared load reading is taken again once it is this old ("a 1 min cadence")
+BUSY_GAP_SECONDS = 60.0         # after a start in a queue the busy load holds, the others wait this long (``Gate``)
 LOADAVG_FILE = '/proc/loadavg'
 LOADAVG_ENV = 'TRIFORCE_LOADAVG'    # another file of /proc/loadavg's form: the tests' made-up load
 NAME_RULE = re.compile(r'[a-z][a-z0-9_]{0,19}')
@@ -400,15 +516,24 @@ DEFAULT_TEXT = """\
 #
 # Each queue: name (lower-case letters, digits and _), max-parallel (how many of its jobs run at once: 1 to 4, and
 # 8 places in all), and optionally
-#   max-job-length    only a job estimated at or under it, or run with --express, takes it (1m to 24h: 90s, 10m, 1h30m)
-#   load-average-max  a place of it is given only while the machine's 1-minute load average is at or under this line
-#                     (1 to 60); the load is read once a minute, and once above the line nothing new starts here
-#                     until a reading is at or under it again; a job already running is never stopped
+#   max-job-length    only a job estimated at or under it, or run with --express, takes it (1m to 24h: 90s, 10m, 1h30m);
+#                     a job that takes it by --express is stopped at that length
+#   load-average-max  a place of it is given to a job other than a training only while the machine's 1-minute load
+#                     average is at or under this line (1 to 60); the load is read once a minute, and once above the
+#                     line nothing new but a training starts here until a reading is at or under it again; a job
+#                     already running is never stopped
 #   start-every       at most one job starts in this queue in that time (10s to 1h: 1m), so several places of a
 #                     load-gated queue don't all start off one low reading
-# A job tries the queues in this file's order and takes the first free place it may take.  The queue named tools
-# runs the builds and test suites (triforce job build|test|setup) and nothing else.  One other queue at least has
-# neither max-job-length nor load-average-max, so that every job can run.
+# A job tries the queues in this file's order and takes the first free place it may take; the waiting trainings go
+# first.  The queue named tools runs the builds and test suites (triforce job build|test|setup) and nothing else.  One
+# other queue at least has neither max-job-length nor load-average-max, so that every job can run.
+#
+# The machine as a whole: the one entry without a name (each key may be left out: these are the defaults)
+#   max-trainings     how many trainings run at once, in any places (triforce train, triforce.lab.train, and
+#                     triforce job run --training): 1 to 4
+#   busy-load         above this 1-minute load average no job but a training starts in tools or in a queue with a
+#                     max-job-length or a load-average-max (1 to 60); a queue with neither still starts any job
+#   max-suites        how many full test suites (python, rust) run at once in tools: 1 to 4
 
 - name: express
   max-parallel: 1
@@ -423,6 +548,10 @@ DEFAULT_TEXT = """\
 
 - name: tools
   max-parallel: 2
+
+- max-trainings: 2
+  busy-load: 45
+  max-suites: 1
 """
 
 
@@ -441,24 +570,49 @@ def seconds(text) -> Optional[float]:
 
 
 @dataclass(frozen=True)
+class Rules:
+    """The machine's rules (Dec 18; the queues' entry without a name, each key optional, its default here):
+    ``max_trainings`` trainings at most at once (``is_training``), ``busy_load`` the load line of tools and of every
+    queue with a limit for a job other than a training (``Queue.busy_load``), ``max_suites`` full test suites at most
+    at once (``is_suite``)."""
+    max_trainings: int = 2
+    busy_load: float = 45.0
+    max_suites: int = 1
+
+
+@dataclass(frozen=True)
 class Queue:
     """One queue: ``max_parallel`` places named ``<name>-1`` .. ``<name>-N`` (their lock files); ``max_job_length``
-    (seconds; None: any job), ``load_average_max`` (None: no load gate) and ``start_every`` (seconds: at most one
-    start in that time; None: no cooldown)."""
+    (seconds; None: any job), ``load_average_max`` (None: no load line of its own), ``start_every`` (seconds: at most
+    one start in that time; None: no cooldown) and ``busy_load``, the machine's (``Rules.busy_load``) for tools and a
+    queue with a ``max_job_length`` or a ``load_average_max``, None for one with neither (it starts any job at any
+    load, so every job can run)."""
     name: str
     max_parallel: int
     max_job_length: Optional[float] = None
     load_average_max: Optional[float] = None
     start_every: Optional[float] = None
+    busy_load: Optional[float] = None
 
-    @property
-    def gated(self) -> bool:
-        """Whether a place here waits on the ``Gate`` (a load line or a cooldown)."""
-        return self.load_average_max is not None or self.start_every is not None
+    def load_line(self, training: bool = False) -> Optional[float]:
+        """The load average above which no job starts here: none for a training (no load line holds one), else the
+        lower of the queue's ``load_average_max`` and ``busy_load``."""
+        lines = [] if training else [line for line in (self.load_average_max, self.busy_load) if line is not None]
+        return min(lines) if lines else None
+
+    def gated(self, training: bool = False) -> bool:
+        """Whether a place here waits on the ``Gate`` for such a job (a load line or a cooldown)."""
+        return self.load_line(training) is not None or self.start_every is not None
 
     @property
     def lane(self) -> str:
         return TOOLS_LANE if self.name == TOOLS_QUEUE else JOBS_LANE
+
+    @property
+    def open(self) -> bool:
+        """A queue that starts any job at any load (the jobs lane, no ``max_job_length``, no ``load_average_max``:
+        regular): trainings never hold all its places (``assign``), so every job can run."""
+        return self.lane == JOBS_LANE and self.max_job_length is None and self.load_average_max is None
 
     @property
     def places(self) -> tuple:
@@ -470,22 +624,34 @@ class Queue:
         return self.max_job_length is None or bool(job.get('express')) or (
             job.get('estimate') is not None and job['estimate'] <= self.max_job_length)
 
+    def stops(self, job: dict) -> Optional[float]:
+        """The seconds after which ``job`` is stopped in a place here: this queue's ``max_job_length`` for a job that
+        takes it by ``--express`` alone (estimated over the length, or not at all: it promised to be that short);
+        None otherwise (a job estimated within the length was the queue's own guess, never stopped for it)."""
+        if self.max_job_length is None or not job.get('express'):
+            return None
+        estimate = job.get('estimate')
+        return self.max_job_length if estimate is None or estimate > self.max_job_length else None
+
     def terms(self) -> str:
-        """What it runs, in words: ``jobs of 10 minutes or less, or --express``, ``any job, while the load average
-        is at or under 15``, ``builds and test suites``."""
+        """What it runs, in words: ``jobs of 10 minutes or less, or --express (stopped at 10 minutes); a training at
+        any load, another job only while the load average is at or under 45``, ``any job at any load``, ``builds and
+        test suites, only while the load average is at or under 45``."""
         if self.lane == TOOLS_LANE:
-            return 'builds and test suites'
-        what = (f"jobs of {duration(self.max_job_length)} or less, or --express" if self.max_job_length is not None
-                else 'any job')
-        what += ('' if self.load_average_max is None
-                 else f", while the load average is at or under {self.load_average_max:g}")
-        return what + ('' if self.start_every is None else f", one start every {duration(self.start_every)}")
-
-
-# Older code's constants (before the file): what a row without ``queues_aware`` takes, and how every wrapper of this
-# code reckons it (``options``): express-1 for a job of 10 minutes or less or --express, regular-1 and regular-2,
-# tools-1 and tools-2, no load gate.
-LEGACY = (Queue('express', 1, 600.0), Queue('regular', 2), Queue('tools', 2))
+            what = 'builds and test suites'
+        elif self.max_job_length is not None:
+            what = (f"jobs of {duration(self.max_job_length)} or less, or --express (stopped at "
+                    f"{duration(self.max_job_length)})")
+        else:
+            what = 'any job'
+        line = self.load_line()
+        if line is None:
+            what += ' at any load' if self.lane == JOBS_LANE else ''
+        elif self.lane == TOOLS_LANE:
+            what += f", only while the load average is at or under {line:g}"
+        else:
+            what += f"; a training at any load, another job only while the load average is at or under {line:g}"
+        return what + ('' if self.start_every is None else f"; one start every {duration(self.start_every)}")
 
 
 def _scalar(text: str):
@@ -555,21 +721,59 @@ def read_entries(text: str) -> list[tuple[int, dict]]:
     return entries
 
 
-def parse_config(text: str) -> tuple:
-    """The queues of a file's text (``Queue``s, in its order), or a ``ConfigError`` naming the line, the key and
-    what is allowed: an unknown key; a queue without a name or max-parallel; a name that is not lower-case letters,
-    digits and _ (a letter first, at most 20) or is one of ``RESERVED_NAMES``; a name twice; max-parallel outside 1
-    to ``MAX_PARALLEL``; max-job-length not a duration (90s, 10m, 1h30m) within ``JOB_LENGTHS``; load-average-max
-    not a number within ``LOAD_LINES``; a tools queue with more than name and max-parallel, or none; no other queue
-    without max-job-length and load-average-max (a long job could never run); more than ``MAX_PLACES`` places."""
+def parse_rules(entry: dict) -> Rules:
+    """The machine's rules of the entry without a name (``RULE_KEYS``, each optional), or a ``ConfigError`` naming
+    the line: ``max-trainings`` and ``max-suites`` whole numbers within ``RULE_LIMITS``, ``busy-load`` a number
+    within ``LOAD_LINES``."""
+    values = {}
+    for key, (low, high) in RULE_LIMITS.items():
+        if key in entry:
+            number, value = entry[key]
+            if not isinstance(value, int) or not low <= value <= high:
+                raise ConfigError(f"line {number}: {key} {value}: a whole number from {low} to {high}")
+            values[key.replace('-', '_')] = value
+    if 'busy-load' in entry:
+        number, value = entry['busy-load']
+        if not isinstance(value, (int, float)) or not LOAD_LINES[0] <= value <= LOAD_LINES[1]:
+            raise ConfigError(f"line {number}: busy-load {value}: a number from {LOAD_LINES[0]:g} to "
+                              f"{LOAD_LINES[1]:g} (3 x the machine's 20 threads)")
+        values['busy_load'] = float(value)
+    return Rules(**values)
+
+
+def parse_config(text: str) -> 'Config':
+    """The queues of a file's text (``Queue``s, in its order) and the machine's rules (``Rules``: its entry without a
+    name, else the defaults), or a ``ConfigError`` naming the line, the key and what is allowed: an unknown key; a
+    queue's key in the entry without a name or one of the machine's in a queue; two entries without a name; a
+    queue without max-parallel; a name that is not lower-case letters, digits and _ (a letter first, at most 20) or
+    is one of ``RESERVED_NAMES``; a name twice; max-parallel outside 1 to ``MAX_PARALLEL``; max-job-length not a
+    duration (90s, 10m, 1h30m) within ``JOB_LENGTHS``; load-average-max not a number within ``LOAD_LINES``; a tools
+    queue with more than name and max-parallel, or none; no other queue without max-job-length and
+    load-average-max (a long job could never run); more than ``MAX_PLACES`` places; a rule outside its limits
+    (``parse_rules``)."""
     entries = read_entries(text)
-    if not entries:
+    if not any('name' in entry for _, entry in entries):
         raise ConfigError("no queues: the file is a list of them, each one starting '- name: ...'")
+    machine = [(start, entry) for start, entry in entries if 'name' not in entry and entry
+               and all(key in RULE_KEYS for key in entry)]
+    if len(machine) > 1:
+        raise ConfigError(f"line {machine[1][0]}: a second entry without a name (the first on line {machine[0][0]}): "
+                          f"the machine's keys ({', '.join(RULE_KEYS)}) go in one")
+    rules = parse_rules(machine[0][1]) if machine else Rules()
     queues, seen = [], {}
     for start, entry in entries:
+        if machine and start == machine[0][0]:
+            continue
         for key, (number, _) in entry.items():
-            if key not in KEYS:
-                raise ConfigError(f"line {number}: unknown key '{key}': a queue's keys are {', '.join(KEYS)}")
+            if 'name' not in entry and key in KEYS and any(other in RULE_KEYS for other in entry):
+                raise ConfigError(f"line {number}: {key} in the entry without a name: it holds the machine's keys only "
+                                  f"({', '.join(RULE_KEYS)}); a queue starts '- name: ...'")
+            if key in RULE_KEYS and 'name' in entry:
+                raise ConfigError(f"line {number}: {key} is the machine's, not a queue's: it goes in the entry without "
+                                  f"a name ('- {key}: ...')")
+            if key not in KEYS and key not in RULE_KEYS:
+                raise ConfigError(f"line {number}: unknown key '{key}': a queue's keys are {', '.join(KEYS)}; the "
+                                  f"machine's (in the entry without a name) {', '.join(RULE_KEYS)}")
         if 'name' not in entry:
             raise ConfigError(f"line {start}: a queue without a name")
         number, name = entry['name']
@@ -608,8 +812,9 @@ def parse_config(text: str) -> tuple:
                                   f"{duration(START_EVERY[0])} to {duration(START_EVERY[1])} with its unit (30s, 1m)")
         if name == TOOLS_QUEUE and (length is not None or load is not None or every is not None):
             raise ConfigError(f"line {start}: queue {TOOLS_QUEUE} takes name and max-parallel only (the builds and "
-                              f"test suites are not sorted by length nor held back by the load)")
-        queues.append(Queue(name, parallel, length, load, every))
+                              f"test suites are not sorted by length, and the machine's busy-load is their load line)")
+        busy = rules.busy_load if name == TOOLS_QUEUE or length is not None or load is not None else None
+        queues.append(Queue(name, parallel, length, load, every, busy))
     if TOOLS_QUEUE not in seen:
         raise ConfigError(f"no queue named {TOOLS_QUEUE}: the builds and test suites run there and nowhere else")
     if not any(queue.lane == JOBS_LANE and queue.max_job_length is None and queue.load_average_max is None
@@ -619,20 +824,21 @@ def parse_config(text: str) -> tuple:
     total = sum(queue.max_parallel for queue in queues)
     if total > MAX_PLACES:
         raise ConfigError(f"{total} places in all (the max-parallel added up): at most {MAX_PLACES}")
-    return tuple(queues)
+    return Config(tuple(queues), rules=rules)
 
 
 @dataclass
 class Config:
-    """The queues in force (``load_config``): ``queues`` in the file's order; ``path``, the file; ``source``:
-    'file' (it), 'default' (no file, or a file ignored with nothing kept but the default), 'last good' (the file
-    ignored, the configuration last in force kept, taken at ``since``); ``ignored``: why the file is ignored (None
-    while it isn't)."""
+    """The queues in force (``load_config``): ``queues`` in the file's order and the machine's ``rules``; ``path``,
+    the file; ``source``: 'file' (it), 'default' (no file, or a file ignored with nothing kept but the default),
+    'last good' (the file ignored, the configuration last in force kept, taken at ``since``); ``ignored``: why the
+    file is ignored (None while it isn't)."""
     queues: tuple
     path: Optional[Path] = None
     source: str = 'default'
     ignored: Optional[str] = None
     since: Optional[float] = None
+    rules: Rules = field(default_factory=Rules)
 
     def lane(self, lane: str) -> list:
         return [queue for queue in self.queues if queue.lane == lane]
@@ -657,9 +863,28 @@ class Config:
         kept = 'the configuration last in force stays' if self.source == 'last good' else 'the default stays in force'
         return f"{self.path} is ignored ({self.ignored}): {kept}"
 
+    def training_places(self) -> int:
+        """How many trainings can run at once in these queues: every place of a queue a training takes first (a
+        long-job queue with a load line, which holds no training: spare), and those of the open queues (``open``)
+        but one, which stays for the other jobs (``assign``; all of them while there is only one)."""
+        gated = sum(queue.max_parallel for queue in self.lane(JOBS_LANE)
+                    if queue.max_job_length is None and not queue.open)
+        opened = sum(queue.max_parallel for queue in self.lane(JOBS_LANE) if queue.open)
+        return gated + opened - (1 if opened > 1 else 0)
 
-DEFAULT_QUEUES = parse_config(DEFAULT_TEXT)
-DEFAULT_CONFIG = Config(DEFAULT_QUEUES)
+    @property
+    def max_trainings(self) -> int:
+        """The trainings that may run at once: ``Rules.max_trainings``, no more than ``training_places`` allow."""
+        return min(self.rules.max_trainings, self.training_places())
+
+    def longest(self) -> Optional[float]:
+        """The longest ``max_job_length`` of the jobs lane (None: no queue has one)."""
+        return max((queue.max_job_length for queue in self.lane(JOBS_LANE) if queue.max_job_length is not None),
+                   default=None)
+
+
+DEFAULT_CONFIG = parse_config(DEFAULT_TEXT)
+DEFAULT_QUEUES = DEFAULT_CONFIG.queues
 
 
 def config_path(directory: Optional[Path] = None) -> Path:
@@ -693,22 +918,23 @@ def load_config(directory: Optional[Path] = None, con: Optional[sqlite3.Connecti
         text, problem = None, f"it can't be read: {getattr(error, 'strerror', None) or error}"
     if text is not None:
         try:
-            queues = parse_config(text)
+            parsed = parse_config(text)
         except ConfigError as error:
             problem = str(error)
         else:
             _keep(con, text)
-            return Config(queues, path, 'file')
+            return Config(parsed.queues, path, 'file', rules=parsed.rules)
     if problem is None:
         _keep(con, DEFAULT_TEXT)
-        return Config(DEFAULT_QUEUES, path)
+        return Config(DEFAULT_QUEUES, path, rules=DEFAULT_CONFIG.rules)
     kept = None if con is None else con.execute("SELECT value, ts FROM settings WHERE key = 'queues'").fetchone()
     if kept is not None and kept['value'] != DEFAULT_TEXT:
         try:
-            return Config(parse_config(kept['value']), path, 'last good', problem, kept['ts'])
+            parsed = parse_config(kept['value'])
+            return Config(parsed.queues, path, 'last good', problem, kept['ts'], parsed.rules)
         except ConfigError:
             pass
-    return Config(DEFAULT_QUEUES, path, 'default', problem)
+    return Config(DEFAULT_QUEUES, path, 'default', problem, rules=DEFAULT_CONFIG.rules)
 
 
 def write_default_config(directory: Optional[Path] = None) -> Path:
@@ -747,26 +973,69 @@ def load_reading(con: sqlite3.Connection, now: float) -> tuple:
     return value, now
 
 
+LOAD_UNREAD = "the load average can't be read"
+ONE_A_MINUTE = 'one start a minute'
+# A tools job (a build, a setup, a suite) that has waited this long, for whatever held it (the load, the suite slot, the
+# jobs ahead), is held by the busy load no longer and starts one a minute: the builds and suites every agent needs to
+# land anything never wait on the trainings' load without end (the record of Nov 27-Dec 18 holds a stretch of 90
+# minutes above load 45).
+TOOLS_PATIENCE = 900.0
+
+
+def waited(job: dict, now: float) -> float:
+    """The seconds ``job`` has waited for a place: since it joined, or since its ``--after`` jobs ended."""
+    return max(0.0, now - (job.get('ready_ts') or job.get('queued_ts') or now))
+
+
 class Gate:
-    """The gates of one decision: ``closed(queue)`` says why a gated queue is closed, None while it is open or has
-    no gate.  The load line (the owner's rule, Nov 24): above the line nothing new starts there, work running
-    finishes, and it opens again once a reading is at or under the line; the reading is taken once, and only when a
-    load-gated queue is asked about.  The cooldown (the owner, Dec 8, ``start-every``): closed while a job of the
-    queue was admitted less than ``start_every`` ago, so its places don't all start off one low reading."""
+    """The gates of one decision: ``closed(queue, job)`` says why a gated queue is closed to ``job`` (None: a job
+    other than a training that has just joined), None while it is open or has no gate for it.
 
-    def __init__(self, con: sqlite3.Connection, now: float):
+    - The load line (the owner's rule, Nov 24; ``Queue.load_line``: a queue's ``load_average_max`` and the machine's
+      ``busy_load``, never a training's): above the line nothing new starts there, work running finishes, and it
+      opens again once a reading is at or under the line; the reading is taken once, and only when a load-gated queue
+      is asked about.  A tools job that has waited ``TOOLS_PATIENCE`` is held by the busy load no longer.
+    - One start a minute (Dec 18): once a job has started in a queue the busy load holds (``busy_start``), no other
+      job but a training starts in one for ``BUSY_GAP_SECONDS``, the time the 1-minute load average takes to see it, so
+      a reading of 34 never starts a suite, a build and a read together.
+    - The cooldown (the owner, Dec 8, ``start-every``): closed to every job while a job of the queue was admitted
+      less than ``start_every`` ago, so its places don't all start off one low reading."""
+
+    def __init__(self, con: sqlite3.Connection, now: float, config: Optional[Config] = None):
         self.con, self.now = con, now
+        self.config = DEFAULT_CONFIG if config is None else config
         self.reading: Optional[tuple] = None
+        self.busy: Optional[list] = None
 
-    def closed(self, queue: Queue) -> Optional[str]:
-        if queue.load_average_max is not None:
-            if self.reading is None:
-                self.reading = load_reading(self.con, self.now)
-            value = self.reading[0]
+    def read(self) -> tuple:
+        """The load reading of this decision (``load_reading``), taken at the first ask."""
+        if self.reading is None:
+            self.reading = load_reading(self.con, self.now)
+        return self.reading
+
+    def busy_start(self) -> Optional[float]:
+        """When a job last started in a place of a queue the busy load holds, within ``BUSY_GAP_SECONDS`` (None: none
+        did), read once a decision (``assign`` marks a start of its own, ``BUSY``).  A job started since then still
+        runs or has ended since, so the indexes on ``finished_ts`` bound the read, not the whole record."""
+        if self.busy is None:
+            places = [place for queue in self.config.queues if queue.busy_load is not None for place in queue.places]
+            row = None if not places else self.con.execute(
+                f"SELECT MAX(admitted_ts) AS last FROM jobs WHERE (finished_ts IS NULL OR finished_ts >= ?) "
+                f"AND place IN ({', '.join('?' * len(places))})", (self.now - BUSY_GAP_SECONDS, *places)).fetchone()
+            self.busy = [None if row is None else row['last']]
+        return self.busy[0]
+
+    def closed(self, queue: Queue, job: Optional[dict] = None) -> Optional[str]:
+        training = job is not None and is_training(job)
+        line = queue.load_line(training)
+        if queue.lane == TOOLS_LANE and job is not None and waited(job, self.now) >= TOOLS_PATIENCE:
+            line = queue.load_average_max        # held long enough: the busy load holds it no longer
+        if line is not None:
+            value = self.read()[0]
             if value is None:
-                return "the load average can't be read"
-            if value > queue.load_average_max:
-                return f"load {value:.1f} above {queue.load_average_max:g}"
+                return LOAD_UNREAD
+            if value > line:
+                return f"load {value:.1f} above {line:g}"
         if queue.start_every is not None:
             row = self.con.execute("SELECT MAX(admitted_ts) AS last FROM jobs WHERE place LIKE ?",
                                    (f'{queue.name}-%',)).fetchone()
@@ -774,87 +1043,159 @@ class Gate:
             if last is not None and 0 <= self.now - last < queue.start_every:
                 return (f"one start every {duration(queue.start_every)}: the last "
                         f"{duration(max(1.0, self.now - last))} ago")
+        if queue.busy_load is not None and not training:
+            last = self.busy_start()
+            if last is not None and 0 <= self.now - last < BUSY_GAP_SECONDS:
+                return (f"{ONE_A_MINUTE} while the load average sees the last: it started "
+                        f"{duration(max(1.0, self.now - last))} ago")
         return None
 
 
-def shut(queue: Queue, closed) -> Optional[str]:
-    """Why ``queue`` gives no place now by ``closed`` (``Gate.closed``); without a gate to ask, a gated queue is
-    closed (never opened wide for want of a reading)."""
-    if not queue.gated:
+def by_load(why: Optional[str]) -> bool:
+    """Whether a queue is closed by the load (``Gate.closed``'s reason: its line, an unread load, one start a
+    minute), not by its cooldown."""
+    return bool(why) and (why.startswith(('load ', ONE_A_MINUTE)) or why == LOAD_UNREAD)
+
+
+def shut(queue: Queue, closed, job: Optional[dict] = None) -> Optional[str]:
+    """Why ``queue`` gives ``job`` no place now by ``closed`` (``Gate.closed``); without a gate to ask, a queue gated
+    for it is closed (never opened wide for want of a reading)."""
+    if not queue.gated(job is not None and is_training(job)):
         return None
-    return "no gate reading" if closed is None else closed(queue)
+    return "no gate reading" if closed is None else closed(queue, job)
 
 
 def options(job: dict, config: Config, lane: Optional[str] = None) -> list:
-    """The queues ``job`` may take, in the order it tries them, as its own wrapper reckons: a row of this code
-    (``queues_aware``) the configuration's queues of its lane that take it (``Queue.takes``), in the file's order;
-    a row of older code its constants (``LEGACY``: express first when it is express-sized, then regular)."""
+    """The queues ``job`` may take, in the order it tries them: the configuration's queues of its lane that take it
+    (``Queue.takes``), in the file's order; a training tries the others before the open ones (``Queue.open``: spare
+    before regular under the owner's file), so it takes the place no load line holds from it and leaves the open
+    ones to the jobs that only they take."""
     lane = lane or job.get('lane') or JOBS_LANE
-    queues = config.queues if job.get('queues_aware') else LEGACY
-    return [queue for queue in queues if queue.lane == lane and queue.takes(job)]
-
-
-def lane_places(lane: str, config: Config) -> tuple:
-    """The places of ``lane`` a decision looks at: the configuration's, then those of older code's constants it
-    lacks (an older job may still take them)."""
-    ours = config.places(lane)
-    return (*ours, *(place for queue in LEGACY if queue.lane == lane for place in queue.places if place not in ours))
+    queues = [queue for queue in config.queues if queue.lane == lane and queue.takes(job)]
+    return sorted(queues, key=lambda queue: queue.open) if is_training(job) else queues
 
 
 def free_places(directory: Path, jobs: list[dict], lane: str, config: Config) -> list[str]:
-    """``lane_places`` neither held by a running row nor locked (a place whose work still runs is taken whatever
-    the rows say)."""
+    """The configuration's places of ``lane`` neither held by a running row nor locked (a place whose work still runs
+    is taken whatever the rows say)."""
     held = {job.get('place') for job in jobs if job.get('status') == 'running'}
-    return [place for place in lane_places(lane, config)
-            if place not in held and lock_free(lock_path(directory, place))]
+    return [place for place in config.places(lane) if place not in held and lock_free(lock_path(directory, place))]
 
 
-def assign(ordered: list[dict], free: list[str], lane: str, config: Optional[Config] = None, closed=None) -> dict:
+def slot(job: dict, running: list, config: Config) -> Optional[tuple]:
+    """For a training or a full suite (``is_training``, ``is_suite``): (its noun, the running jobs of its kind, its
+    limit: ``Config.max_trainings``, ``Rules.max_suites``); None for another job."""
+    for check, noun, limit in ((is_training, 'training', config.max_trainings),
+                               (is_suite, 'full suite', config.rules.max_suites)):
+        if check(job):
+            return noun, [other for other in running if check(other)], limit
+    return None
+
+
+def slot_full(job: dict, running: list, config: Config) -> bool:
+    """Whether ``job`` is a training (a full suite) while its limit of them run."""
+    held = slot(job, running, config)
+    return held is not None and len(held[1]) >= held[2]
+
+
+def keeps_open(queue: Queue, place: str, running: list, config: Config) -> bool:
+    """Whether a training may take ``place`` of ``queue``: yes outside the open queues; in them only while another of
+    their places stays without a training (free, or held by another job), so a long job other than a training always
+    has a place it may take at any load (under the owner's file: one regular place).  With a single open place there
+    is nothing to keep: a training may take it."""
+    opened = {name for other in config.queues if other.open for name in other.places}
+    if not queue.open or len(opened) < 2:
+        return True
+    trained = {job.get('place') for job in running if is_training(job)}
+    return len(opened - trained - {place}) >= 1
+
+
+def assign(ordered: list[dict], free: list[str], lane: str, config: Optional[Config] = None, closed=None,
+           running: tuple = ()) -> dict:
     """Which free place each job of the line takes now ({job id: place}): in line order, each the first free place
-    of the first open queue it may take (``options``; ``closed``, ``Gate.closed``, says which gated queues are
-    closed); a job that gets none waits, and a later one may still get a place it can use.  A queue with a cooldown
-    (``start_every``) gives at most one place in one decision."""
+    of the first queue open to it that it may take (``options``; ``closed``, ``Gate.closed``, says which gated
+    queues are closed to which job); a job that gets none waits, and a later one may still get a place it can use.
+    A job still waiting for its ``--after`` jobs takes none (``after_pending``); a training takes none while the
+    trainings that may run do (``running``: every running job of the machine, and those given a place in this
+    decision; ``slot_full``), a full suite likewise, and a training never the last open place without one
+    (``keeps_open``).  A queue with a cooldown (``start_every``) gives at most one place in one decision, and the
+    queues the busy load holds one in all to the jobs other than trainings (``Gate``: one start a minute)."""
     config = DEFAULT_CONFIG if config is None else config
     free = list(free)
     taken, started = {}, set()
+    running = list(running)
     for job in ordered:
+        if after_pending(job) or slot_full(job, running, config):
+            continue
+        training = is_training(job)
         for queue in options(job, config, lane):
             here = [place for place in queue.places if place in free]
-            if here and not shut(queue, closed) and not (queue.start_every is not None and queue.name in started):
-                taken[job['id']] = here[0]
-                free.remove(here[0])
-                started.add(queue.name)
-                break
+            if (not here or shut(queue, closed, job) or (queue.start_every is not None and queue.name in started)
+                    or (queue.busy_load is not None and not training and BUSY in started and BUSY_GAP_SECONDS > 0)
+                    or (training and not keeps_open(queue, here[0], running, config))):
+                continue
+            taken[job['id']] = here[0]
+            free.remove(here[0])
+            started.update({queue.name, *([BUSY] if queue.busy_load is not None else [])})
+            running.append({**job, 'place': here[0]})
+            break
     return taken
 
 
-def waits_for(job: dict, config: Config, free: list[str], closed=None, lane: Optional[str] = None) -> str:
-    """What a waiting job waits for, in the owner's terms: ``waits for a place in regular (2 of 2 running); spare
-    is closed: load 22.4 above 15``: each queue it may take (``options``) with its places taken of its places, a
-    closed one with why; a row of older code says it reckons by its constants."""
-    open_, closed_ = [], []
+BUSY = ' busy'      # ``assign``'s mark of a start in a queue the busy load holds (no queue's name has a space)
+
+
+def waits_for(job: dict, config: Config, free: list[str], closed=None, lane: Optional[str] = None,
+              running: tuple = (), after: Optional[After] = None) -> tuple:
+    """What a waiting job waits for, in the owner's terms, and the short form its state line ends with (``tags``):
+    (``waits for #8401 (running) to end (--after)``, ``after #8401``); (``waits for a training slot (2 of 2
+    trainings running: #8398, #8399)``, ``training slot``), a full suite's the same (``suite slot``); else each
+    queue it may take (``options``) with its places taken of its places, a closed one with why (``waits for a place
+    in regular (2 of 2 running); spare is closed: load 22.4 above 15``), short ``load`` when a place it may take is
+    free but closed to it by the load, else None.  ``after``: its ``after_states`` entry."""
+    if after_pending(job):
+        if after is not None and after.failed:
+            return f"will not run: {after.failed}, and --after-ok asks each to complete", 'after'
+        pending = after.pending if after is not None else [(job_id, '?') for job_id in job['after']]
+        return (After(pending).waits(bool(job.get('after_ok'))),
+                'after ' + ' '.join(f'#{job_id}' for job_id, _ in pending))
+    running = list(running)
+    held = slot(job, running, config)
+    if held is not None and len(held[1]) >= held[2]:
+        noun, busy, limit = held
+        return (f"waits for a {noun} slot ({len(busy)} of {limit} {noun}s running: "
+                f"{', '.join(f'#{other['id']}' for other in busy)})", f"{noun.split()[-1]} slot")
+    open_, closed_, loaded, room = [], [], False, False
     for queue in options(job, config, lane):
-        why = shut(queue, closed)
+        why = shut(queue, closed, job)
+        here = [place for place in queue.places if place in free]
         if why:
             closed_.append(f"{queue.name} is closed: {why}")
+            loaded = loaded or (by_load(why) and bool(here))
+        elif is_training(job) and here and not keeps_open(queue, here[0], running, config):
+            closed_.append(f"{queue.name} keeps its last place without a training for the other jobs")
         else:
+            room = room or bool(here)
             open_.append(f"{queue.name} ({sum(place not in free for place in queue.places)} of "
                          f"{queue.max_parallel} running)")
     text = f"waits for a place in {' or '.join(open_)}" if open_ else 'waits for a queue to open'
-    if not job.get('queues_aware'):
-        text += ' (queued by older code: it knows only regular-1, regular-2, express-1, tools-1 and tools-2)'
-    return '; '.join([text, *closed_])
+    return '; '.join([text, *closed_]), ('load' if loaded and not room else None)
 
 
 @dataclass
 class Turn:
-    """A waiting job's turn: the place it takes now (None: it waits), the running jobs in the places it may take,
-    the queued ones ahead of it, what it waits for (``waits_for``) and why the queues' file is ignored, if it is."""
+    """A waiting job's turn: the place it takes now (None: it waits) and its ``queue``, the running jobs in the
+    places it may take, the jobs ahead of it in line that may start before it (not those waiting for their
+    ``--after`` jobs or a slot), what it waits for (``waits_for``: its words and short form), why the queues' file
+    is ignored, if it is, and ``skip``: why an ``--after-ok`` job will never run (its wrapper ends it ``skipped``)."""
     place: Optional[str]
     running: list = field(default_factory=list)
     ahead: list = field(default_factory=list)
     waits: str = ''
     ignored: Optional[str] = None
+    queue: Optional[Queue] = None
+    hold: Optional[str] = None
+    skip: Optional[str] = None
 
     def reason(self, job: dict) -> str:
         """``waits for a place in regular (2 of 2 running); spare is closed: load 22.4 above 15; estimated 40
@@ -875,9 +1216,10 @@ class Turn:
 
 
 def turn(con: sqlite3.Connection, directory: Path, job_id: int, now: Optional[float] = None) -> Turn:
-    """``job_id``'s turn now: the dead swept, the queues in force read (``load_config``), the free places of its
-    lane, the line ordered and the places assigned (the load read only if a gated queue is asked about).  Call
-    inside a transaction; the caller takes the place's lock and marks the row."""
+    """``job_id``'s turn now: the dead swept, the queues in force read (``load_config``), the ``--after`` jobs looked
+    at (``after_states``), the free places of its lane, the line ordered and the places assigned (the load read only
+    if a gated queue is asked about).  Call inside a transaction; the caller takes the place's lock and marks the
+    row (or, for a ``skip``, ends it)."""
     now = time.time() if now is None else now
     sweep(con, directory, now)
     jobs = read_jobs(con, "status IN ('queued', 'running')")
@@ -885,37 +1227,49 @@ def turn(con: sqlite3.Connection, directory: Path, job_id: int, now: Optional[fl
     if mine is None:
         raise LookupError(f"job {job_id} is not in the queue any more")
     config = load_config(directory, con)
-    gate = Gate(con, now)
+    after = after_states(con, jobs).get(job_id)
+    if after is not None and after.failed:
+        return Turn(None, skip=f"not run: {after.failed}, and --after-ok asks each to complete",
+                    ignored=config.warning())
+    gate = Gate(con, now, config)
     lane = mine['lane']
     free = free_places(directory, jobs, lane, config)
     ordered = line(jobs, lane, now)
-    ahead = ordered[:next(index for index, job in enumerate(ordered) if job['id'] == job_id)]
-    place = assign(ordered, free, lane, config, gate.closed).get(job_id)
+    running = [job for job in jobs if job['status'] == 'running']
+    ahead = [job for job in ordered[:next(index for index, job in enumerate(ordered) if job['id'] == job_id)]
+             if not after_pending(job) and not slot_full(job, running, config)]
+    place = assign(ordered, free, lane, config, gate.closed, running).get(job_id)
     mine_places = {name for queue in options(mine, config) for name in queue.places}
-    running = [job for job in jobs if job['status'] == 'running' and job.get('place') in mine_places]
-    waits = '' if place is not None else waits_for(mine, config, free, gate.closed)
-    return Turn(place, running, ahead, waits, config.warning())
+    beside = [job for job in running if job.get('place') in mine_places]
+    if place is not None:
+        return Turn(place, beside, ahead, '', config.warning(),
+                    next(queue for queue in config.queues if place in queue.places))
+    waits, hold = waits_for(mine, config, free, gate.closed, None, running, after)
+    return Turn(None, beside, ahead, waits, config.warning(), hold=hold)
 
 
 @dataclass
 class Survey:
     """The queues as they stand (``survey``), for ``triforce job queues``, ``triforce job list`` and the training
-    GUI: the configuration in force, the live jobs, the free places (both lanes), the closed queues ({name: why})
-    and the load reading (value, when) if a gated queue asked for it."""
+    GUI: the configuration in force, the live jobs (each waiting one annotated with its ``waits`` and ``hold``:
+    ``annotate``), the free places (both lanes), the closed queues ({(name, training): why}: to a training, to a job
+    other than a training that has just joined) and the load reading (value, when) if a gated queue asked for it."""
     config: Config
     jobs: list
     free: list
     closed: dict
     load: Optional[tuple] = None
 
-    def shut(self, queue: Queue) -> Optional[str]:
-        return self.closed.get(queue.name)
+    def shut(self, queue: Queue, training: bool = False) -> Optional[str]:
+        return self.closed.get((queue.name, training))
 
     def taken(self, queue: Queue) -> int:
         return sum(place not in self.free for place in queue.places)
 
-    def running(self, queue: Queue) -> list:
-        return [job for job in self.jobs if job['status'] == 'running' and job.get('place') in queue.places]
+    def running(self, queue: Optional[Queue] = None) -> list:
+        """The running jobs, of ``queue``'s places only when given."""
+        return [job for job in self.jobs if job['status'] == 'running'
+                and (queue is None or job.get('place') in queue.places)]
 
     def waiting(self, queue: Queue, now: float) -> list:
         """The queued jobs that may take ``queue``, in the order the line starts them."""
@@ -923,24 +1277,66 @@ class Survey:
                 if queue.name in {option.name for option in options(job, self.config)}]
 
     def strays(self) -> list:
-        """Running jobs in a place the configuration doesn't have (older code's, or an older file's)."""
+        """Running jobs in a place the configuration doesn't have (an earlier file's)."""
         ours = {place for queue in self.config.queues for place in queue.places}
         return [job for job in self.jobs if job['status'] == 'running' and job.get('place') not in ours]
 
+    def annotate(self, gate: 'Gate', after: dict) -> None:
+        """Each waiting job's ``waits`` and ``hold`` (``waits_for`` by ``gate``, its ``after_states`` entry in
+        ``after``): ``tags`` ends its state line with the short form.  Inside the survey's transaction."""
+        running = self.running()
+        for job in self.jobs:
+            if job.get('status') == 'queued':
+                job['waits'], job['hold'] = waits_for(job, self.config, self.free, gate.closed, None, running,
+                                                      after.get(job['id']))
+
     def waits(self, job: dict) -> str:
-        return waits_for(job, self.config, self.free, self.shut)
+        """What ``job`` waits for in words (``annotate``)."""
+        return job.get('waits') or ''
+
+    def slots(self) -> list:
+        """[(noun, the running jobs of its kind, the limit)]: the machine's trainings and full suites."""
+        running = self.running()
+        return [('trainings', [job for job in running if is_training(job)], self.config.max_trainings),
+                ('full suites', [job for job in running if is_suite(job)], self.config.rules.max_suites)]
+
+    def closing(self, queue: Queue) -> str:
+        """`` closed: why`` for a queue closed to the jobs other than trainings, `` closed but to trainings: why``
+        when trainings may still start there; '' while open."""
+        why = self.shut(queue)
+        if not why:
+            return ''
+        return f" closed{'' if self.shut(queue, True) or queue.lane == TOOLS_LANE else ' but to trainings'}: {why}"
 
     def summary(self) -> str:
-        """``express 1/1 · regular 2/2 · spare 0/1 closed: load 22.4 above 15 · tools 1/2``."""
-        return ' · '.join(f"{queue.name} {self.taken(queue)}/{queue.max_parallel}"
-                          + (f" closed: {self.shut(queue)}" if self.shut(queue) else '')
-                          for queue in self.config.queues)
+        """``express 1/1 · regular 2/2 · spare 1/1 closed but to trainings: load 32.0 above 15 · tools 1/2 ·
+        trainings 2/2 · full suites 0/1``."""
+        return ' · '.join([*(f"{queue.name} {self.taken(queue)}/{queue.max_parallel}{self.closing(queue)}"
+                             for queue in self.config.queues),
+                           *(f"{noun} {len(jobs)}/{limit}" for noun, jobs, limit in self.slots())])
+
+    def rules_lines(self) -> list[str]:
+        """The machine's rules in force, by their keys (the file's entry without a name; the defaults without it),
+        with the trainings and full suites running."""
+        rules, config = self.config.rules, self.config
+        busy = [queue.name for queue in config.queues if queue.busy_load is not None]
+        trainings = (f"max-trainings {rules.max_trainings}" if config.max_trainings == rules.max_trainings else
+                     f"max-trainings {rules.max_trainings}, of which these queues hold {config.max_trainings} (a "
+                     f"training never takes the last open place without one)")
+        out = [f"the machine (the entry without a name: - max-trainings: {rules.max_trainings} / busy-load: "
+               f"{rules.busy_load:g} / max-suites: {rules.max_suites}): {trainings}; busy-load {rules.busy_load:g}: "
+               f"above it only trainings start in {', '.join(busy) or 'no queue'}, and under it one job a minute; "
+               f"max-suites {rules.max_suites}"]
+        for noun, jobs, limit in self.slots():
+            out.append(f"  {noun}: {len(jobs)} of at most {limit} running"
+                       + (f" ({', '.join(label(job) for job in jobs)})" if jobs else ''))
+        return out
 
     def lines(self, now: float) -> list[str]:
         """``triforce job queues``: where the queues come from (and the ignored file's warning), the load reading,
         then each queue with what it runs, whether it is open (if not, why), its places taken, the jobs running
-        and waiting for it; the running jobs outside the queues; each line's waiting jobs in the order they start,
-        with what each waits for."""
+        and waiting for it; the machine's rules with the trainings and full suites running; the running jobs
+        outside the queues; each line's waiting jobs in the order they start, with what each waits for."""
         out = [f"queues: {self.config.where()}"]
         if self.config.warning():
             out.append(f"WARNING: {self.config.warning()}")
@@ -950,7 +1346,7 @@ class Survey:
                        f"{(iso(when) or '?')[11:19]} (read again once it is {duration(LOAD_SECONDS)} old)")
         width = max(len(queue.name) for queue in self.config.queues)
         for queue in self.config.queues:
-            state = f"CLOSED: {self.shut(queue)}" if self.shut(queue) else 'open'
+            state = self.closing(queue).strip().replace('closed', 'CLOSED', 1) or 'open'
             places = f"{queue.max_parallel} place{'s' if queue.max_parallel > 1 else ''}"
             out.append(f"  {queue.name:{width}s}  {places}, {queue.terms()}: {state}, {self.taken(queue)} of "
                        f"{queue.max_parallel} running")
@@ -959,28 +1355,34 @@ class Survey:
             waiting = self.waiting(queue, now)
             if waiting:
                 out.append(f"  {'':{width}s}    waiting for it: {', '.join(f'#{job['id']}' for job in waiting)}")
+        out += self.rules_lines()
         for job in self.strays():
-            out.append(f"  outside these queues (older code): {label(job)} in {job.get('place')}")
+            out.append(f"  outside these queues (an earlier file's place): {label(job)} in {job.get('place')}")
         for lane in (JOBS_LANE, TOOLS_LANE):
             ordered = line(self.jobs, lane, now)
             out.append(f"the {lane} line{', in the order it starts:' if ordered else ': empty'}")
-            for place, job in enumerate(ordered, 1):
-                out.append(f"  {place:2d}. {label(job)}  {tags(job, now, place, self.config)}")
+            for job, place in numbered(ordered):
+                out.append(f"  {f'{place:2d}.' if place else ' -.'} {label(job)}  {tags(job, now, place, self.config)}")
                 out.append(f"      {self.waits(job)}")
         return out
 
 
 def survey(con: sqlite3.Connection, directory: Path, now: float, jobs: Optional[list] = None) -> Survey:
-    """The queues as they stand now (``Survey``); ``jobs``: the queue's rows already read (the live ones are kept),
-    else read here.  Call inside a transaction, after a ``sweep``: it keeps the configuration and may take the load
-    reading (a gated queue's state is shown)."""
+    """The queues as they stand now (``Survey``, each waiting job annotated: ``Survey.annotate``); ``jobs``: the
+    queue's rows already read (the live ones are kept, and annotated in place), else read here.  Call inside a
+    transaction, after a ``sweep``: it keeps the configuration, sets a ready ``--after`` job's ``ready_ts``
+    (``after_states``) and may take the load reading (a gated queue's state is shown)."""
     jobs = (read_jobs(con, "status IN ('queued', 'running')") if jobs is None
             else [job for job in jobs if job.get('status') in LIVE])
     config = load_config(directory, con)
-    gate = Gate(con, now)
+    after = after_states(con, jobs)
+    gate = Gate(con, now, config)
     free = [*free_places(directory, jobs, JOBS_LANE, config), *free_places(directory, jobs, TOOLS_LANE, config)]
-    closed = {queue.name: why for queue in config.queues if (why := gate.closed(queue))}
-    return Survey(config, jobs, free, closed, gate.reading)
+    closed = {(queue.name, training): why for queue in config.queues for training in (False, True)
+              if (why := gate.closed(queue, {'kind': TRAINING_KIND} if training else None))}
+    state = Survey(config, jobs, free, closed, gate.reading)
+    state.annotate(gate, after)
+    return state
 
 
 # ------------------------------------------------------------------------------------------------ estimates
@@ -1330,11 +1732,31 @@ def headline(job: dict) -> str:
 MOVED_MARK = 'moved to the top by the owner'    # a waiting job's mark once it was moved (``move_to_top``)
 
 
+def blocked(job: dict) -> bool:
+    """A waiting job held by its ``--after`` jobs or a slot (its ``hold``, ``Survey.annotate``), not by a place or
+    the load: it has no place in line, since the jobs behind it may start first."""
+    return job.get('hold') not in (None, 'load')
+
+
+def numbered(ordered: list[dict]) -> list[tuple]:
+    """A line (``line``, annotated) as [(job, its place)]: the jobs that may start numbered from 1 in their order, a
+    ``blocked`` one None."""
+    out, place = [], 0
+    for job in ordered:
+        place += not blocked(job)
+        out.append((job, None if blocked(job) else place))
+    return out
+
+
 def tags(job: dict, now: float, place: Optional[int] = None, config: Optional[Config] = None) -> str:
     """A job's state line: ``RUNNING express 3m of ~8m``, ``RUNNING regular 1h40m of ~40m OVERRUN``,
-    ``RUNNING tools 2m  step 1/5: build``, ``RUNNING tools 6m  steps 2-5/5: test python, test asm, ...`` (steps run
-    together), ``queued #2 ~40m waited 12m`` (``queued #2 express ~5m ...``: the first queue with a max-job-length it
-    may take, by ``config``'s queues, the default's without), or how it ended."""
+    ``RUNNING express 3m of ~40m  stops at 10m (--express)``, ``RUNNING tools 2m  step 1/5: build``, ``RUNNING tools
+    6m  steps 2-5/5: test python, test asm, ...`` (steps run together), ``queued #2 ~40m waited 12m`` (``queued #2
+    express ~5m ...``: the first queue with a max-job-length it may take, by ``config``'s queues, the default's
+    without; then what it waits for in short when it isn't a place, ``Survey.annotate``'s ``hold``: ``  waits:
+    training slot``, ``  waits: after #8401``, ``  waits: load``; a job held by its ``--after`` jobs or a slot shows
+    no place in line: those behind it may start first), or how it ended."""
+    config = DEFAULT_CONFIG if config is None else config
     estimate = job.get('estimate')
     tilde = '' if estimate is None else f" of ~{short(estimate)}"
     steps = job.get('steps') or []
@@ -1345,13 +1767,15 @@ def tags(job: dict, now: float, place: Optional[int] = None, config: Optional[Co
     if job.get('status') == 'running':
         where = (job.get('place') or '').rsplit('-', 1)[0] or job.get('lane')
         text = f"RUNNING {where} {short(now - (job.get('admitted_ts') or now))}{tilde}{stepping}"
-        return text + ('  OVERRUN' if overrun(job, now) else '')
+        stop = next((queue.stops(job) for queue in config.queues if job.get('place') in queue.places), None)
+        return text + (f"  stops at {short(stop)} (--express)" if stop else '') + ('  OVERRUN' if overrun(job, now)
+                                                                                   else '')
     if job.get('status') == 'queued':
-        limited = next((queue.name for queue in options(job, DEFAULT_CONFIG if config is None else config)
-                        if queue.max_job_length is not None), None)
+        limited = next((queue.name for queue in options(job, config) if queue.max_job_length is not None), None)
         size = '' if estimate is None else (f' {limited}' if limited else '') + f" ~{short(estimate)}"
-        at = '' if place is None else f" #{place}"
+        at = '' if place is None or blocked(job) else f" #{place}"
         return (f"queued{at}{size} waited {short(now - (job.get('queued_ts') or now))}"
+                + (f"  waits: {job['hold']}" if job.get('hold') else '')
                 + (f"  {MOVED_MARK}" if job.get('top_ts') is not None else ''))
     ran = (None if job.get('admitted_ts') is None or job.get('finished_ts') is None
            else job['finished_ts'] - job['admitted_ts'])
