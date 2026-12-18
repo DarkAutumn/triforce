@@ -4804,3 +4804,32 @@ holds the research, the design and the proof.
 - **Why:** 5,000 recorded games hold every room and route statistic the segment chains and the 250 test gave, from
   the play that counts (power on, whole games), with every game's replay to mine; the extra 18,250 runs a landing
   cost queue time and gave numbers from start states no game plays.
+
+## 2026-12-18 — 2.0.5.1: the owner's directive ("take the time to get this one right")
+
+- **What:** 2.0.5.1 is a fresh generation by 2.0.5.0's pipeline plus its fixes, landed without a time limit, with
+  every teacher and the student held to wins and speed, and a ledger of what is settled.
+- **The owner's rulings (Dec 18):**
+  1. **Every network trained from scratch.** "We have to start fresh because the 2.0.5.0's models don't use split
+     swings and bombs correctly [...] we are going so far as to build demonstration replays to eliminate the bad
+     behavior. I don't want to poison that work starting from a model that does the wrong thing." It keeps the number
+     2.0.5.1 (the owner, Dec 15: the intent of the build is unchanged; the versioning rules stand).
+  2. **A teacher that isn't winning and fast is worked until it is:** "continue training or train a model for just a
+     specific problem room, or free the arm when teaching the resulting model. With the resulting model you can also
+     pause and find places where it's slower than 2.0.5.0 and work that issue." The yardstick is 2.0.5.0's 5,000
+     official games, room by room (`~/triforce-shared/replays/2.0.5.0/`).
+  3. **Wins may be traded for speed, not a run killer.** "If a model is significantly faster but occasionally loses
+     more, that's a good trade. If it makes a non-difficult room where we are 98% win rate and drops it to 50%, making
+     it a clear run killer, that's going to hurt our chances."
+  4. **The bomb economy is fixed through play, not the route.** "The route modification WILL cost more time, and time
+     is the key metric now, with wins right behind it. You can't outsmart this with another route, it's all about
+     better play."
+  5. **0x3f's recorder timing is taught:** a missed dock warp is a failure in ow-zora's task, with more starts on the
+     dock spot across the Zora's phases (CaveEntry's proposal 2).
+  6. **The Bubble touch price stays as it is** (the default 0.05; "the current model is pretty good at dodging").
+  7. **The reset's bombs draw follows 2.0.5.0's real arrivals more closely.**
+  8. **No time limit; check-ins once or twice a day, and a ledger.** "It would be helpful if you 'settled' some of
+     the models and closed them as we go [...] Having a solid list of 'these are done, these are left and here's why
+     these aren't closed yet' is super helpful." The ledger is `docs/retrospectives/2.0.5.1-ledger.md`, kept current
+     by the lead and opened in every check-in.
+- **The goal:** an uncheated win under 30:00 (decisions above; AGENTS.md "Goal"). 2.0.5.0's best is 30:43.714.
