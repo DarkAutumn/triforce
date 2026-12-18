@@ -846,17 +846,18 @@ fn a_stepless_completion_drops_every_finished_waypoint_at_once() {
     assert_eq!(stepless.next_rooms, with_step.next_rooms);
 }
 
-/// F026: leaving a room whose treasure (an untaken map) still lies there for a room whose treasure is pending does
-/// not mark the new room's treasure as taken: the chain's objective equals a fresh episode's (the boomerang fight).
+/// F026: leaving a room whose treasure (0x33's key, on its Stalfos) still lies there for a room whose treasure is
+/// pending does not mark the new room's treasure as taken: the chain's objective equals a fresh episode's (0x23's
+/// key fight; it was 0x44's boomerang fight until the route crossed 0x44, Dec 13).
 #[test]
 fn a_treasure_left_behind_does_not_take_the_next_rooms() {
-    let Some(images) = images(&["1_43n_0", "1_44w_0"]) else { return };
+    let Some(images) = images(&["1_33s_0", "1_23s_0"]) else { return };
     let map = Arc::new(GameMap::builtin());
     let (a, b) = (view(&map, &images[0], 0), view(&map, &images[1], 100));
-    assert!(a.treasure().is_some(), "the map lies in 0x43");
+    assert!(a.treasure().is_some(), "the key lies in 0x33");
     let mut rng = ChaCha8Rng::seed_from_u64(0);
-    let (route, step_a) = start_route(&map, loc(1, 0x43), Some("N"), None, &mut rng, None, &a, true);
-    let (_, step_b) = start_route(&map, loc(1, 0x44), Some("W"), None, &mut rng, None, &b, true);
+    let (route, step_a) = start_route(&map, loc(1, 0x33), Some("S"), None, &mut rng, None, &a, true);
+    let (_, step_b) = start_route(&map, loc(1, 0x23), Some("S"), None, &mut rng, None, &b, true);
     let mut chain = GameCompletion::new(map.clone(), &route, step_a).unwrap();
     chain.objectives(None, &a);
     let walked = chain.objectives(Some(&a), &b);

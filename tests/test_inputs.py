@@ -379,6 +379,8 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # ow-peahat, ow-start, ow-zora, patra, pols-voice, trap-room, vire, wizzrobe and zol. Obs58 (2.0.2.0, schema 11):
 # `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it. Stage78 (2.0.3.0): goriya
 # declares `d3first_7_49s_[0-9]` untracked again (its one track was the staged-kill `~k4`, left out of 261204-gen8).
+# 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): 0x27 and 0x28 left ow-zora's rooms and start states
+# for ow-peahat's, in the bare tasks too (configs, game.yaml tags and routes.yaml families agree).
 BARE_EFFECTIVE = {
     'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
     'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
@@ -387,8 +389,8 @@ BARE_EFFECTIVE = {
     'goriya': '3cdfd1e794729fc8', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
     'moldorm': '9f00f07bf4a9d694', 'ow-boulder': 'ed01603ceb9ba94f', 'ow-ghini': '62e11332ad22e626',
     'ow-leever': 'a907ce40b003cd0a', 'ow-lynel': '41d5f1e3b34f5af2', 'ow-moblin': 'cf6528021f285b39',
-    'ow-octorok': 'd02adb10e8a104a1', 'ow-peahat': 'ba4e0edb38f6237d', 'ow-start': '4f224c58f627c10e',
-    'ow-tektite': '87c5949a3ea0562e', 'ow-zora': '69cf61403793873f', 'patra': 'f3c4dd895705c1b0',
+    'ow-octorok': 'd02adb10e8a104a1', 'ow-peahat': 'a4cc136c800393fb', 'ow-start': '4f224c58f627c10e',
+    'ow-tektite': '87c5949a3ea0562e', 'ow-zora': 'e44e28e084135668', 'patra': 'f3c4dd895705c1b0',
     'pols-voice': 'e62f9ec7270f1fdd', 'stalfos-keese-gel': '482575e1560709eb', 'trap-room': '5760cfc509bddac3',
     'vire': '48ce01c31e7206ea', 'wallmaster': 'fa9def761c124afa', 'wizzrobe': 'e3607510cbd7337f',
     'zol': '40326906e850821f',
@@ -421,6 +423,9 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         assert config.reward.aimless_penalty == aimless and config.reward.chase_penalty == 0, family
         assert config.to_dict()['reward'].get('keep_fairy') is True, family
         assert bool(config.to_dict()['reward'].get('cellar_keese')) == (family == 'equipment-room'), family
+        # 2.0.5.0 trains at the split swing's default price, unwritten (2.0.5.1's line in _generation.yaml is
+        # commented): flip this when it is uncommented.
+        assert not {'split_one_side', 'split_both'} & set(config.to_dict()['reward']), family
         if family == 'equipment-room':      # a stall is a failure (cellar-stall.md §7)
             task = config.to_dict()
             assert task['no_damage_steps'] == 150, task.get('no_damage_steps')
@@ -430,10 +435,11 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         assert list(config.state_routes) == ['d3first'], family
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
     assert darknut.items.bomb_catch == 2 and darknut.items.bombs == 'free'
+    # 2.0.5.0 (the no-boomerang run): BOOMERANG off in every task, the Bubble rooms' too; their CANDLE as measured.
     wallmaster = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'wallmaster.yaml'))   # 7:0x0d
-    assert wallmaster.items.boomerang and wallmaster.items.candle
+    assert not wallmaster.items.boomerang and wallmaster.items.candle
     wizzrobe = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'wizzrobe.yaml'))       # 6:0x38
-    assert wizzrobe.items.boomerang and not wizzrobe.items.candle
+    assert not wizzrobe.items.boomerang and not wizzrobe.items.candle
 
 
 def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_keep_their_bombs():
@@ -632,12 +638,15 @@ def test_a_chain_refuses_a_policy_its_runs_reach_without_a_network():
         check_team(route, SimpleNamespace(names=[], missing={'zol': 'none'}))
 
 
-def test_a_specialist_config_the_runs_never_play_is_refused():
+def test_a_specialist_config_the_runs_never_play_is_refused_unless_meant():
+    """An unplayed config is refused; with ``--allow-unplayed`` a whole team's configs are meant (NoPickup: 2.0.4.0's
+    team with the split swing off on every family, the segment chains past Dungeon 1)."""
     require_rom()
     route = Route.load('d3first', start_from='3_7cs_0', stop_step=24, states_dir=REPO_STATES_DIR)
     check_configs(route, {'zol': load_specialist('zol')})
-    with pytest.raises(RunnerError, match=r"--specialist-config for \['ganon'\]"):
+    with pytest.raises(RunnerError, match=r"--specialist-config for \['ganon'\].*--allow-unplayed if meant"):
         check_configs(route, {'ganon': load_specialist('ganon')})
+    check_configs(route, {'zol': load_specialist('zol'), 'ganon': load_specialist('ganon')}, allow_unplayed=True)
 
 
 def test_an_override_that_drops_a_hit_head_must_be_declared(tmp_path):
@@ -825,7 +834,7 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
     require_rom()
     patra = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'patra.yaml'))
     darknut = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'darknut.yaml'))
-    zora = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ow-zora.yaml'))
+    ganon = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'ganon.yaml'))
     for value in ('0', ''):
         monkeypatch.setenv(inputs.ALLOW_PENDING_REFIT, value)
         assert inputs.check_pending_refit(patra, REPO_STATES_DIR) == {}
@@ -842,8 +851,9 @@ def test_a_task_that_prices_hearts_from_rows_waiting_for_their_refit_is_refused(
                                                r"TRIFORCE_ALLOW_PENDING_REFIT"):
             inputs.check_pending_refit(patra, REPO_STATES_DIR)
     assert inputs.check_pending_refit(darknut, REPO_STATES_DIR) == {}
-    assert zora.to_dict()['reward']['heart_value']['potential'] == 0
-    assert inputs.check_pending_refit(zora, REPO_STATES_DIR) == {}
+    # A task that prices no hearts, its seeds in Level 9 (since 2.0.5.0 the overworld families price hearts).
+    assert ganon.to_dict()['reward']['heart_value']['potential'] == 0
+    assert inputs.check_pending_refit(ganon, REPO_STATES_DIR) == {}
     seeds = sorted(Path(p).stem for p in darknut.resolve_start_states(str(REPO_STATES_DIR)))
     tracks = _tracks(tmp_path / 'tracks', [*seeds, 'd3first_9_16w_0'])
     # A late track in the folder that is no seed of the task is not drawn (Dec 4): nothing to price from it.

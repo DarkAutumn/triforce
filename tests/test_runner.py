@@ -114,6 +114,14 @@ def test_run_result_round_trips_the_native_dict(tmp_path):
     assert len(lines) == 2 and json.loads(lines[0]) == result.to_dict()
 
 
+def test_run_result_reads_a_record_with_a_retired_field():
+    """A record written while 2.0.5.0's B rule counted its writes (``b_slot_writes``, removed) still reads."""
+    room = RoomRecord(0, 1, '0x44', False, 'goriya', steps=3, outcome='exit-correct')
+    data = RunResult('d3first', 4, 'success', 'won', 3, 90, rooms=[room]).to_dict()
+    data['rooms'][0]['b_slot_writes'] = 2
+    assert RunResult.from_dict(data).rooms == [room]
+
+
 def test_chain_summary_counts_failures_by_room():
     def run(result, room, outcome):
         r = RunResult('d2first', 0, result=result)

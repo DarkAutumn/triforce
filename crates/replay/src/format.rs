@@ -20,8 +20,10 @@ pub const MAGIC: &[u8; 8] = b"TFREPLAY";
 /// writes (a cut, a rewrite's END) carries none.  Earlier versions hold version 6 states and play as they did.
 /// Version 7 (Dec 8): controller 2 (the INPUTS2 section, [`section::INPUTS2`]), written only when a pad-2 button
 /// was pressed (the Up+A trick): a replay that never pressed one is byte for byte what version 6 wrote but the
-/// version number, and an earlier version has nothing pressed on controller 2.
-pub const REPLAY_VERSION: u32 = 7;
+/// version number, and an earlier version has nothing pressed on controller 2.  Version 8 (action schema 5, the
+/// split swing): META `actions` names SWORD's and BEAMS' forms (`forms`, [`actions::FORMS`]), the names their third
+/// head indexes; a replay without `forms` (version 7 and earlier) has plain swings only.
+pub const REPLAY_VERSION: u32 = 8;
 
 pub(crate) const HEADER_LEN: usize = 48;
 pub(crate) const ENTRY_LEN: usize = 32;
@@ -105,6 +107,10 @@ pub mod actions {
     pub const DIRECTIONAL: [bool; 11] = [true, true, true, true, true, true, true, true, false, true, true];
     /// Whether a kind's duration head applies (MOVE and WAIT; the others take their one legal duration).
     pub const TIMED: [bool; 11] = [true, true, false, false, false, false, false, false, false, false, false];
+    /// The names a kind's third head indexes where it picks a form instead of a length (META `forms`, action schema
+    /// 5): SWORD's and BEAMS' plain swing (`""`) and split (`SPLIT`); empty for every other kind.  The third head
+    /// applies to a kind that is [`TIMED`] or has forms.
+    pub const FORMS: [&[&str]; 11] = [&[], &[], &["", "SPLIT"], &["", "SPLIT"], &[], &[], &[], &[], &[], &[], &[]];
     /// The button a kind presses: 0 none, 1 A, 2 B (CLIP: the d-pad only, the grid-point skip macro).
     pub const KIND_BUTTONS: [u8; 11] = [0, 0, 1, 1, 2, 2, 2, 0, 2, 2, 2];
     /// The d-pad bits of each direction.

@@ -952,9 +952,14 @@ class Tally:
             if self.frames - laid > FUSE + BLAST_FRAMES + 20:
                 self.live_bomb = None
         now = env.state.health
-        if now < self.health:
+        # A hit: health fell, or Link's invincibility timer rose with no clock running (the game sets it on a hit and
+        # it outlasts a decision): a hit and a heart picked up in the same decision leave health level (Data205's r59
+        # case, `r59_ow_hits.hurt`; NoPickup's garden-b8 kept one such visit). With the clock taken the game raises
+        # the timer every frame (asm:Mode5Play_UpdateWorld; SecondFactor, Dec 14) and Link cannot be hit.
+        clock = ram_before[INV_CLOCK] or ram[INV_CLOCK]
+        if now < self.health or (not clock and ram[OBJ_INVINC] > ram_before[OBJ_INVINC]):
             self.hits += 1
-            self.lost += self.health - now
+            self.lost += max(0.0, self.health - now)
             x, y = ram_before[OBJ_X], ram_before[OBJ_Y]
             nuts = darknuts(ram_before)
             near = min(nuts, key=lambda d: abs(d.x - x) + abs(d.y - y), default=None)

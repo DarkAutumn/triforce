@@ -1540,6 +1540,8 @@ fn the_replay_tables_are_the_games() {
     assert_eq!(actions::WAIT_DURATIONS, zelda::actions::WAIT_DURATIONS);
     assert_eq!(actions::DIRECTIONAL.to_vec(), ActionKind::ALL.map(zelda::actions::is_directional).to_vec());
     assert_eq!(actions::TIMED.to_vec(), ActionKind::ALL.map(zelda::actions::is_timed).to_vec());
+    let forms = |k| if zelda::actions::has_forms(k) { zelda::actions::FORM_NAMES.to_vec() } else { vec![] };
+    assert_eq!(actions::FORMS.map(<[&str]>::to_vec).to_vec(), ActionKind::ALL.map(forms).to_vec());
     assert_eq!(actions::DISTRIBUTION, MASK_SIZE);
     assert_eq!(replay::CHEAT_ITEMS.to_vec(), zelda::cheats::CheatItem::ALL.map(|i| i.name()).to_vec());
     assert_eq!(replay::OUTCOME_CLASSES.to_vec(), env::rewards::OUTCOMES.to_vec());

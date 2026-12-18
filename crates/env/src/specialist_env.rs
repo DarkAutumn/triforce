@@ -317,8 +317,9 @@ pub struct StepResult {
 }
 
 /// An exact mid-episode checkpoint of a [`SpecialistEnv`] (search): the session's [`SessionCheckpoint`] and every
-/// per-episode tracker `step` reads or writes. Room visits, the start-state pool and the curriculum are not in it:
-/// simulated steps don't touch them.
+/// per-episode tracker `step` reads or writes, real steps' own trackers (the aimless score, what Link left a room with)
+/// included. Room visits, the start-state pool and the curriculum are not in it: simulated steps don't touch them, and
+/// a caller that loads after real steps runs with none of them on (`Env(track_visits=False)`, no curriculum).
 #[derive(Clone, Debug)]
 pub struct EnvSnapshot<S> {
     session: SessionCheckpoint<S>,
@@ -342,6 +343,12 @@ pub struct EnvSnapshot<S> {
     episode_hits: u32,
     reward_total: f64,
     episode_rewards: IndexMap<&'static str, f64>,
+    // What real steps alone update (a simulated step leaves them): kept so `load` undoes a real step too (the split
+    // corpus's search plays its branches by real steps, `triforce.split_corpus`).
+    aimless: AimlessTracker,
+    aimless_at: Option<AimlessState>,
+    episode_aimless: AimlessSummary,
+    left_with: ItemCounts<Option<u8>>,
 }
 
 /// One specialist's task (`ZeldaEnv`).
@@ -1180,6 +1187,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         }
         self.mask_rules = rules;
         self.session.set_clips(self.config.clips.enabled);
+        self.session.set_split_swings(self.config.items.split_swing);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
         let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
         self.session.set_clips_allowed(allowed);
@@ -1301,6 +1309,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             episode_hits: self.episode_hits,
             reward_total: self.reward_total,
             episode_rewards: self.episode_rewards.clone(),
+            aimless: self.aimless.clone(),
+            aimless_at: self.aimless_at.clone(),
+            episode_aimless: self.episode_aimless,
+            left_with: self.left_with,
         }
     }
 
@@ -1328,6 +1340,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.episode_hits = snapshot.episode_hits;
         self.reward_total = snapshot.reward_total;
         self.episode_rewards.clone_from(&snapshot.episode_rewards);
+        self.aimless.clone_from(&snapshot.aimless);
+        self.aimless_at.clone_from(&snapshot.aimless_at);
+        self.episode_aimless = snapshot.episode_aimless;
+        self.left_with = snapshot.left_with;
         // The disabled kinds depend on the state (the 10th kill, the bomb count) and aren't in the session snapshot.
         if let Some(attached) = self.attached.take() {
             self.update_disabled_kinds(&attached.objective);
@@ -1467,9 +1483,10 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 rewards.add(Outcome::penalty("penalty-chase", -value));
             }
             // `penalty-exposed-attack` (round 40, "The Goriya teacher", default off): a decision that drops the shield
-            // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in.
+            // with a shot near and no monster near or aimed at (`zelda::exposed`), read from the state it was made in,
+            // a shot aimed the way it left (`zelda::beams::shot_direction`: a split's turn that never landed sent it back).
             if config.reward.exposed_attack_penalty > 0.0
-                && zelda::exposed::exposed(&change.previous, change.action.kind, change.action.direction)
+                && zelda::exposed::exposed(&change.previous, change.action.kind, zelda::beams::shot_direction(change))
             {
                 let value = config.reward.exposed_attack_penalty * scale;
                 rewards.add(Outcome::penalty("penalty-exposed-attack", -value));

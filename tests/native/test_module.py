@@ -6,7 +6,8 @@ from triforce import _native as native
 def test_constants():
     assert native.FRAME_SHAPE == (240, 256, 3)
     assert native.OBS_SCHEMA_VERSION == 13 and native.OLDEST_OBS_SCHEMA == 13
-    assert native.ACTION_SCHEMA_VERSION == 4
+    assert native.ACTION_SCHEMA_VERSION == 5 and native.OLDEST_ACTION_SCHEMA == 4
+    assert native.FORM_NAMES == ('', 'SPLIT') and native.FORM_KINDS == ('SWORD', 'BEAMS')
     spec = native.OBS_SPEC
     assert list(spec) == ['room_id', 'room_state', 'link', 'entity_types', 'entity_features', 'grid', 'history',
                           'objective', 'target', 'action_mask', 'entity_rel', 'entity_contact', 'entity_threat',

@@ -14,7 +14,7 @@ one SQLite index (``store.db``, WAL), no server.
     runs/<family>/<run>/     network runs: open while their training writes, then sealed (read-only)
     teams/<name>.json        immutable teams; teams/current names the team of record
     jobs/<job>-<label>/      what a job filed (evaluations, chain records, statistics, replay packs, harvests)
-    replays/<version>/<part>/ a landed version's replays (triforce.land): best/ (its golden and best whole run),
+    replays/<version>/<part>/ a landed version's replays (triforce.land): best/ (its best whole run; a golden if any),
                              1000/ (the official 1000-run measurement), 250/ (the 250-run test); read-only
     legacy/<import>/         what the import found no home for (listed in its report)
 
@@ -1202,15 +1202,16 @@ def groups() -> dict[str, tuple[str, tuple]]:
 
 
 def group_slots(name: str) -> list[str]:
-    """Every slot a teacher's run plays: ``family@route`` and ``family@route:late`` of each member family, so it plays
-    every step of its families on its route (before the route's ``own_models_until`` and after it: a late slot the
-    base lacks is added, since the bare slot it would otherwise fall back to also plays ``d2first``), and the bare
-    slot (``d2first``, today's team) stays the base's."""
-    known = groups()
+    """Every slot a teacher's run plays (``lab.groups.Group.slots``): ``family@route`` and ``family@route:late`` of each
+    member family, so it plays every step of its families on its route (before the route's ``own_models_until`` and
+    after it: a late slot the base lacks is added, since the bare slot it would otherwise fall back to also plays
+    ``d2first``), and the bare slot (``d2first``, today's team) stays the base's; a room member's room slot
+    ``family@route[ROOM]`` alone (2.0.5.0: Wallmaster's two rooms, each a teacher of its own)."""
+    from .lab import groups as lab_groups  # pylint: disable=import-outside-toplevel
+    known = lab_groups.load()
     if name not in known:
         raise StoreError(f"no group {name!r} (groups: {', '.join(sorted(known))})")
-    route, families = known[name]
-    return [slot_key(family, route, late) for family in families for late in (False, True)]
+    return known[name].slots()
 
 
 def check_spec_name(name: str, what: str = 'run'):
@@ -1228,8 +1229,9 @@ def apply_override(slots: dict, key: str, value: str) -> list[str]:
     """Sets ``slots[key]`` to sealed run ``value`` (``RUN`` alone: of the slot's family; a room slot's key as the
     store writes it, ``canonical_slot``, its room one the family plays on its route; ``-`` for a room slot: drops
     it), or for ``@GROUP`` every slot of ``group_slots(GROUP)`` to ``FAMILY/RUN``; returns the slot keys set.  A group
-    or family slot never sets a room slot, which plays its room over them (``registry.room_policy``): the order
-    overrides are applied in matters between groups and family slots alone."""
+    or family slot never sets a room slot, which plays its room over them (``registry.room_policy``), but for a room
+    member's group, whose one slot is its room's: the order overrides are applied in matters between groups and family
+    slots alone."""
     if key.startswith(GROUP_SLOT):
         if '/' not in value:
             raise StoreError(f"{key}={value}: a group's run is FAMILY/RUN (a group has no family of its own)")
@@ -1334,19 +1336,26 @@ def write_view(team: dict, into: Path, evaluations: bool = True, readonly: bool 
     ``<family>/<pointer>`` files (``promoted``, ``promoted.<route>``, ``late.<route>``, ``room.<route>.<room>``,
     ``pointer_name``) naming each slot's run, and
     ``<family>/<run>/`` per run: links to every file of the sealed run, an ``act`` file (``<mode> <sha1>``, the
-    slot's), and (``evaluations``) links to the evaluations filed for the run (the latest of each name).  The folder
-    is made read-only (``readonly``): a tool that would write into a run through it fails.  What ``--team`` plays,
-    and ``triforce store view`` (old-version trees)."""
+    slot's), and (``evaluations``) links to the evaluations filed for the run (the latest of each name).  Two runs of
+    one name in one family's slots (``gen5-wallmaster-7x0d/r1`` and ``gen5-wallmaster-1x45/r1`` in Wallmaster's two
+    room slots) each get a folder: the later one (by slot key) is ``<run family>.<run>`` (its ``/`` as ``.``).  The
+    folder is made read-only (``readonly``): a tool that would write into a run through it fails.  What ``--team``
+    plays, and ``triforce store view`` (old-version trees)."""
     into = Path(into)
     if into.exists() and any(into.iterdir()):
         raise StoreError(f"{into} exists and is not empty")
     into.mkdir(parents=True, exist_ok=True)
     filed = _filed_evaluations() if evaluations else {}
     acts: dict = {}
+    held: dict = {}             # (family, folder name) -> the run identity it holds
     for key, slot in sorted(team['slots'].items()):
         family, _, _ = split_slot(key)
         run = parse_run(slot['run'])
-        folder = into / family / run.name
+        name = run.name
+        if held.setdefault((family, name), run.identity) != run.identity:
+            name = run.identity.replace('/', '.')
+            held.setdefault((family, name), run.identity)
+        folder = into / family / name
         mode = f"{slot['act']} {slot['sha1']}\n"
         if acts.setdefault(str(folder), mode) != mode:
             raise StoreError(f"team {team['name']}: run {run.identity} plays in two slots of {family} with two act "
@@ -1356,11 +1365,11 @@ def write_view(team: dict, into: Path, evaluations: bool = True, readonly: bool 
             for entry in sorted(run.path.iterdir()):
                 if entry.name != 'act':
                     (folder / entry.name).symlink_to(entry)
-            for name, target in filed.get(run.identity, {}).items():
-                if not (folder / name).exists():
-                    (folder / name).symlink_to(target)
+            for evaluation, target in filed.get(run.identity, {}).items():
+                if not (folder / evaluation).exists():
+                    (folder / evaluation).symlink_to(target)
             (folder / 'act').write_text(mode, encoding='utf-8')
-        (into / family / pointer_name(key)).write_text(run.name + '\n', encoding='utf-8')
+        (into / family / pointer_name(key)).write_text(name + '\n', encoding='utf-8')
     (into / 'TEAM.json').write_text(json.dumps(team_record(team), indent=2) + '\n', encoding='utf-8')
     if readonly:
         make_readonly(into)

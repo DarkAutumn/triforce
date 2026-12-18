@@ -15,6 +15,7 @@ Subcommands (each writes JSON under --out, default target/r43-seeds/):
   scrolls REPLAY...     door-leaving states per (dungeon, direction), the start of `door_map`
   reach SCAN...         every dungeon door's reachable `$524` set (the game's maps searched over every play)
   rule SCAN...          the reset rule's table, `triforce/entry_rule.<ns>.json` (`zelda::room_entry::EntryRule`)
+  walk                  the table brought onto the route's current walk record (`rule`'s last step) without the scans
   overworld SCAN...     the route's overworld doors, real against the uniform draw
 
 The RAM read (zelda-asm/docs/ram.md): `$12` GameMode, `$11` IsUpdatingMode, `$EB` RoomId, `$15` FrameCounter,
@@ -755,6 +756,70 @@ def enters_inside(x: int, y: int, facing: int) -> bool:
     return not {8: y >= 0xC0, 4: y <= 0x50, 1: side, 2: side}.get(facing, False)
 
 
+def apply_walk(doors: dict, route: str) -> None:
+    """States44's walk from power on (`<states>/<route>_walk.json`, round 44) onto the table's doors (key: level,
+    room, facing, inside): each door's own `$524` is the value real play under the plan brings there, so it is the
+    door's planned value, and a value the search did not reach joins the door's set (a game from power on reached it).
+    A door the route passes twice (0x28 from S, 1x73 from S, ...: the table's door has no visit) takes its first
+    visit's value, the later visit's joining its set (States44: the overworld's later visits come right after a
+    segment's start); the value it planned before joins the set too.  A door whose state the walk did not play (`how`
+    names a rule that drew it, 9x32's r29 Ganon load) keeps the composed plan."""
+    walk = ROOT / 'triforce' / 'states' / f'{route}_walk.json'
+    if not walk.exists():
+        return
+    joined, drawn, visited = [], [], set()
+    game = _native.Game()
+    walked = json.loads(walk.read_text()).get('doors', {})
+    for name, info in sorted(walked.items(), key=lambda kv: kv[1]['route_step']):
+        game.load(name.removesuffix('.state'), randomize_rng=False, controllable=True)
+        key = start_audit.door_of(game.ram())
+        if key is None or info.get('spawn_cycle') is None:
+            continue
+        if info.get('how') not in start_audit.WALKED_HOW:
+            drawn.append((name, info.get('how')))
+            continue
+        value = int(info['spawn_cycle'])
+        if key not in doors:
+            doors[key] = {'planned': value, 'others': [], 'proof': 'walk', 'planned_from': 'walk',
+                          'steps': [info.get('route_step')]}
+            joined.append((name, value, []))
+            visited.add(key)
+            continue
+        door = doors[key]
+        values = {door['planned'], *door['others']}
+        if value not in values:
+            joined.append((name, value, sorted(values)))
+        if key in visited:
+            door['others'] = sorted((values | {value}) - {door['planned']})
+            continue
+        visited.add(key)
+        door['planned'], door['others'] = value, sorted(values - {value})
+        door['planned_from'] = 'walk'
+    print(f"walk record: {walk.name}; walked values the search had not reached (joined): {joined}; "
+          f"doors not walked: {drawn}")
+
+
+def cmd_walk(args):
+    """The reset rule's table (`--table`, default `triforce/entry_rule.<route>.json`) brought onto the route's current
+    walk record by `apply_walk`, the step `rule` ends with, without the scans: after a walk, when the archive's scans
+    (`reach`'s and `rule`'s input, which do not depend on the walk) are not redone.  A walked door the table lacks has
+    no `$525` cells or chase targets but the scans', so it is refused."""
+    path = Path(args.table or ROOT / 'triforce' / f'entry_rule.{args.route}.json')
+    table = json.loads(path.read_text())
+    rows = {(d['level'], d['room'], d['facing'], d['inside']): d for d in table['doors']}
+    before = {key: (d['planned'], tuple(d['others'])) for key, d in rows.items()}
+    apply_walk(rows, args.route)
+    added = sorted(set(rows) - set(before))
+    if added:
+        raise SystemExit(f"walked doors the table lacks (their cells come from the scans; run `reach` and `rule`): "
+                         f"{added}")
+    for key, door in sorted(rows.items()):
+        if (door['planned'], tuple(door['others'])) != before[key]:
+            print(f"{key}: planned {before[key][0]} others {list(before[key][1])} -> planned {door['planned']} "
+                  f"others {door['others']}")
+    path.write_text(json.dumps(table, indent=0, separators=(',', ':')) + '\n')
+
+
 def cmd_rule(args):
     """`triforce/entry_rule.<ns>.json`, the reset rule's table (`zelda::room_entry::EntryRule`): per door of the route
     the planned `$524` and every other value some play can bring there (`reach`: the dungeons by the game's maps; the
@@ -805,41 +870,7 @@ def cmd_rule(args):
         planned = max(set(values), key=values.count)
         doors[key] = {'planned': planned, 'others': sorted(set(values) - {planned}), 'proof': 'measured',
                       'steps': [index]}
-    # States44's walk from power on (`<states>/<route>_walk.json`, round 44): each door's own `$524` is the value real
-    # play under the plan brings there, so it is the door's planned value, and a value the search did not reach joins
-    # the door's set (a game from power on reached it).  A door the route passes twice (0x28 from S, 1x73 from S, ...:
-    # the table's door has no visit) takes its first visit's value, the later visit's joining its set (States44: the
-    # overworld's later visits come right after a segment's start).  A door whose state the walk did not play (`how`
-    # names a rule that drew it, 9x32's r29 Ganon load) keeps the composed plan.
-    walk = ROOT / 'triforce' / 'states' / f'{args.route}_walk.json'
-    joined, drawn = [], []
-    if walk.exists():
-        game = _native.Game()
-        walked = json.loads(walk.read_text()).get('doors', {})
-        for name, info in sorted(walked.items(), key=lambda kv: kv[1]['route_step']):
-            game.load(name.removesuffix('.state'), randomize_rng=False, controllable=True)
-            key = start_audit.door_of(game.ram())
-            if key is None or info.get('spawn_cycle') is None:
-                continue
-            if info.get('how') not in start_audit.WALKED_HOW:
-                drawn.append((name, info.get('how')))
-                continue
-            if key not in doors:
-                doors[key] = {'planned': int(info['spawn_cycle']), 'others': [], 'proof': 'walk',
-                              'planned_from': 'walk', 'steps': [info.get('route_step')]}
-                joined.append((name, int(info['spawn_cycle']), []))
-                continue
-            door, value = doors[key], int(info['spawn_cycle'])
-            values = {door['planned'], *door['others']}
-            if value not in values:
-                joined.append((name, value, sorted(values)))
-            if door.get('planned_from') == 'walk':
-                door['others'] = sorted((values | {value}) - {door['planned']})
-                continue
-            door['planned'], door['others'] = value, sorted(values - {value})
-            door['planned_from'] = 'walk'
-        print(f"walk record: {walk.name}; walked values the search had not reached (joined): {joined}; "
-              f"doors not walked: {drawn}")
+    apply_walk(doors, args.route)
     out = []
     for key, door in sorted(doors.items()):
         entries = seen.get(key, [])
@@ -957,6 +988,10 @@ def main(argv=None):
     p = sub.add_parser('scrolls')
     p.add_argument('replays', nargs='+')
     p.set_defaults(func=cmd_scrolls)
+    p = sub.add_parser('walk')
+    p.add_argument('--route', default='d3first')
+    p.add_argument('--table', help="default: triforce/entry_rule.<route>.json, rewritten in place")
+    p.set_defaults(func=cmd_walk)
     p = sub.add_parser('rule')
     p.add_argument('scans', nargs='*')
     p.add_argument('--route', default='d3first')

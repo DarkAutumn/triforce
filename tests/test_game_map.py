@@ -38,6 +38,12 @@ def test_d2first_is_its_golden_list():
             assert step['arrows'] is True, step['index']
         if room in ((6, 0x1c), (9, 0x76)) and want['rupee_reserve'] == 1:
             want = {**want, 'rupee_reserve': 0}
+        # 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): the overworld's 0x27 and 0x28 are ow-peahat's.
+        if room in ((0, 0x27), (0, 0x28)) and want['specialist'] == 'ow-zora':
+            want = {**want, 'specialist': 'ow-peahat'}
+        # The owner, Dec 13 ("the regular boomerang is never touched"): 1:0x44 is crossed, its boomerang refused.
+        if room == (1, 0x44) and want['treasure'] is None:
+            want = {**want, 'treasure': 'refuse'}
         assert {k: step[k] for k in want} == want, step['index']
         assert set(step) - set(want) == {'carriers', 'carrier_fight', 'goals', 'clear', 'arrows'}, step['index']
         assert 'carriers' not in step['goals'] and not step['carrier_fight'], step['index']
@@ -367,9 +373,10 @@ def test_dungeon_9_follows_the_d8_triforce_to_the_end_of_the_game():
         room = (step['level'], step['room'], step['in_cave'])
         assert room in [tuple(r) for r in families[step['specialist']]], step
         assert native.specialist_for(room) == step['specialist']
+    # 2.0.5.0: the leg's 0x28 and 0x27 are ow-peahat's (the owner, Dec 10).
     assert {s['specialist'] for s in own} == {
-        'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-leever', 'ow-boulder', 'ow-lynel', 'stalfos-keese-gel', 'wizzrobe',
-        'lanmola', 'equipment-room', 'like-like', 'patra', 'zol', 'ganon'}
+        'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-peahat', 'ow-leever', 'ow-boulder', 'ow-lynel', 'stalfos-keese-gel',
+        'wizzrobe', 'lanmola', 'equipment-room', 'like-like', 'patra', 'zol', 'ganon'}
 
 
 def test_every_route_room_is_in_its_family():
@@ -460,9 +467,11 @@ def test_dungeon_3_follows_lees_directions_with_the_treasure_rules():
     # 0x38's rupees and 0x0c's item are left, 0x1b's bombs taken at 4 bombs or fewer (the owner, Nov 17).  Dungeon 6's
     # (round 27): 0x68's and 0x28's rupees are left (round 31: 0x29's key is taken); the reserve 2 from Dungeon 7's
     # exit, 1 after 0x28.  Dungeon 8's and 9's (rounds 28-29, steps 277 on since round 31) are their own tests'.
+    # Dungeon 1's 0x44 refuses its boomerang (the owner, Dec 13: never taken, on any route).
     steps = steps[:277]
     assert [(s['level'], s['room'], s['entry'], s['treasure']) for s in steps if s['treasure']] == [
-        (2, 0x5e, 'S', 'clear'), (3, 0x5b, 'S', 'skip'), (3, 0x69, 'N', 'skip'), (3, 0x69, 'cave', 'skip'),
+        (2, 0x5e, 'S', 'clear'), (1, 0x44, 'W', 'refuse'), (3, 0x5b, 'S', 'skip'), (3, 0x69, 'N', 'skip'),
+        (3, 0x69, 'cave', 'skip'),
         (5, 0x66, 'S', 'skip'), (5, 0x65, 'E', 'refuse'), (5, 0x56, 'S', 'skip'), (5, 0x57, 'W', 'skip'),
         (5, 0x47, 'S', 'skip'), (5, 0x37, 'S', 'skip'), (5, 0x26, 'E', 'skip'),
         (7, 0x69, 'S', 'skip'), (7, 0x38, 'E', 'skip'), (7, 0x1b, 'W', 'if_bombs_below: 5'), (7, 0x0c, 'S', 'skip'),
@@ -571,10 +580,11 @@ def test_bad_names_raise_config_error():
 def test_d3first_crosses_the_wizzrobes_without_carriers():
     """2.0.3.0 (the owner, Dec 4, 6:0x2c: "mostly it's a quick left then up to get to the next room"): d3first's
     Wizzrobe crossing (E -> N) says ``carriers: false``, so no Red Wizzrobe is a bomb-carrier target there and its
-    goals expect none; the other carrier opt-outs are 3:0x69's two steps."""
+    goals expect none; the other carrier opt-outs are 3:0x69's two steps and 1:0x44's crossing (the owner, Dec 13:
+    "never fight" there)."""
     steps = native.route_steps('d3first')
     wizzrobes = [s for s in steps if (s['level'], s['room'], s['in_cave']) == (6, 0x2c, False)]
     assert [(s['entry'], s['exit'], s['carriers']) for s in wizzrobes] == [('E', 'N', False)]
     assert 'carriers' not in wizzrobes[0]['goals']
     assert sorted((s['level'], s['room'], s['entry']) for s in steps if not s['carriers']) == [
-        (3, 0x69, 'N'), (3, 0x69, 'cave'), (6, 0x2c, 'E')]
+        (1, 0x44, 'W'), (3, 0x69, 'N'), (3, 0x69, 'cave'), (6, 0x2c, 'E')]

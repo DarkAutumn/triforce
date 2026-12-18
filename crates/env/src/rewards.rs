@@ -48,13 +48,20 @@ pub const REWARD_MANHANDLA_HAND: &str = "reward-manhandla-hand";
 pub const PENALTY_BOMB_WASTED: &str = "penalty-bomb-wasted";
 /// 2.0.4.0 (KeyWaste, `reward.key_waste`): a key spent on a locked door that is not the route's way out of the room.
 pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
+/// The split swing's pay (action schema 5, docs/split-swing-design.md 2.5; `reward.split_one_side` and
+/// `reward.split_both`, `crate::critic::SPLIT_ONE_SIDE`): its first side hit inside the step's clamp, the rest of a
+/// both-sides split beside it outside the clamp (a both-sides split must pay more than one side, where a plain step
+/// with a far kill already reaches the clamp).
+pub const REWARD_SPLIT_SWING_HIT: &str = "reward-split-swing-hit";
+pub const REWARD_SPLIT_SWING_SECOND: &str = "reward-split-swing-second";
 
 /// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
 /// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
 /// telescope); the look-ahead's take-back and the spoiled and wasted bombs' penalties (a take-back cut short by the
 /// clamp on a step with other penalties would not be exact); a wasted key's (its price whole whatever else the step
 /// pays); Manhandla's hands (four hands must pay more than one: the clamp paid one like four,
-/// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d).
+/// `~/zelda/2.0.2.0-deaths-investigation.md` §3x4d); a split swing's second side (taken back whole with the predicted
+/// shot hit that made it: [`price_predictions`]).
 pub fn is_unclamped(name: &str) -> bool {
     matches!(
         name,
@@ -66,13 +73,14 @@ pub fn is_unclamped(name: &str) -> bool {
             | PENALTY_BOMB_WASTED
             | PENALTY_KEY_WASTED
             | REWARD_MANHANDLA_HAND
+            | REWARD_SPLIT_SWING_SECOND
             | "reward-pbrs-movement"
             | "penalty-pbrs-movement"
     )
 }
 
 /// Every reward and penalty term name the critic and terminal rewards can produce, rewards first (metrics).
-pub const REWARD_TERMS: [&str; 80] = [
+pub const REWARD_TERMS: [&str; 82] = [
     "reward-gained-sword",
     "reward-gained-arrows",
     "reward-gained-bow",
@@ -106,6 +114,8 @@ pub const REWARD_TERMS: [&str; 80] = [
     "reward-beam-kill",
     "reward-beam-timed",
     "reward-hit",
+    REWARD_SPLIT_SWING_HIT,
+    REWARD_SPLIT_SWING_SECOND,
     "reward-split-child",
     "reward-orbiter-hit",
     "reward-boomerang-stun",
@@ -583,11 +593,12 @@ pub fn add_wall_bomb_kill(value: f64, change: &Change, laid: bool, scale: f64, r
 /// `reward.heart_value`'s in-room terms, one `reward-heart-value` / `penalty-heart-value` of their sum:
 /// `potential` × (V(step, hearts after) − V(step, hearts before)) for any change of hearts but a refill by the
 /// triforce or a heart container, at most `cap` in size on the step Link dies where one is set, at least
-/// `min_per_heart` × the hearts lost on a hit Link lives through where one is set, and `low_health` ×
-/// (1 − hearts after / max) × the step's `penalty-lost-health`.  The cap is on the killing hit alone: no heal can
-/// follow it, while a capped hit Link lives through would let the heals back pay more than the hit cost.  The floor
-/// only ever adds to a hit's price and never to a heal's pay (the heals back pay the potential alone), so a hit and
-/// the heals that undo it net the floor's shortfall, at most 0: no loop pays.
+/// `min_per_heart` a heart in each half-heart cell of a hit Link lives through where one is set
+/// ([`crate::heart_value::WayCurve::floored_fall`]: a hit costs the same however its hearts are split), and
+/// `low_health` × (1 − hearts after / max) × the step's `penalty-lost-health`.  The cap is on the killing hit alone:
+/// no heal can follow it, while a capped hit Link lives through would let the heals back pay more than the hit cost.
+/// The floor only ever adds to a hit's price and never to a heal's pay (the heals back pay the potential alone), so a
+/// hit and the heals that undo it net the floor's shortfall, at most 0: no loop pays.
 fn add_heart_value(config: &SpecialistConfig, c: &Critique, heart: &HeartContext, rewards: &mut StepRewards) {
     let hv = &config.reward.heart_value;
     let change = c.change;
@@ -597,14 +608,15 @@ fn add_heart_value(config: &SpecialistConfig, c: &Critique, heart: &HeartContext
         && (change.health_lost != 0.0 || change.health_gained != 0.0)
         && !change.gained_triforce()
         && prev.max_health() == curr.max_health()
-        && let Some(delta) = heart.change(prev.health(), curr.health())
+        && let Some(curve) = heart.curve()
     {
-        let term = hv.potential * delta;
-        value += if hv.cap > 0.0 && curr.health() <= 0.0 {
+        let (before, after) = (prev.health(), curr.health());
+        let term = hv.potential * (curve.at(after) - curve.at(before));
+        value += if hv.cap > 0.0 && after <= 0.0 {
             term.max(-hv.cap)
-        } else if hv.min_per_heart > 0.0 && change.health_lost > 0.0 && curr.health() > 0.0 {
-            // The same max hearts before and after: `health_lost` is the step's whole fall, prev − curr.
-            term.min(-hv.min_per_heart * change.health_lost)
+        } else if hv.min_per_heart > 0.0 && change.health_lost > 0.0 && after > 0.0 {
+            // The same max hearts before and after: `health_lost` is the step's whole fall, before − after.
+            curve.floored_fall(before, after, hv.potential, hv.min_per_heart)
         } else {
             term
         };

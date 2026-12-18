@@ -42,10 +42,12 @@ pub mod room_state;
 pub mod screen;
 pub mod session;
 pub mod shooter;
+pub mod split;
 #[cfg(feature = "zcore")]
 pub mod state_file;
 pub mod submenu;
 pub mod supply;
+pub mod swing_check;
 pub mod tables;
 pub mod tiles;
 pub mod threat;
@@ -56,7 +58,7 @@ pub mod wall_fights;
 pub mod whirlwind;
 pub mod wizzrobe;
 
-pub use actions::{Action, ActionMask, MASK_SIZE, compute_action_mask};
+pub use actions::{Action, ActionMask, Form, MASK_SIZE, compute_action_mask};
 pub use change::{Change, LookAhead, MazeLoop, Observed};
 pub use enums::{ActionKind, Direction, MapLocation, Position, Tile};
 pub use executor::{Interrupt, OptionResult, ZeldaError};

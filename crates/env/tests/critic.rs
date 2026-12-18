@@ -7,7 +7,7 @@ mod common;
 use env::SpecialistConfig;
 use env::critic::{
     BossTransitions, COMBAT_DECAY_THRESHOLD, Critique, GameplayCritic, PBRS_GAMMA, ROOM_STEP_GRACE,
-    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_CHILD_REWARD,
+    ROOM_STEP_PENALTY_MAX, ROOM_STEP_PENALTY_MIN, ROOM_STEP_RAMP, SPLIT_BOTH, SPLIT_CHILD_REWARD, SPLIT_ONE_SIDE,
 };
 use env::end_conditions::{
     BOSS_DEAD_AND_HEART, DEATH, EXIT_CORRECT, EXIT_WRONG, EndConditions, MAX_STEPS, NO_PROGRESS,
@@ -28,6 +28,8 @@ use zelda::room::{Target, Wavefront};
 use zelda::tables::{self, RAM_SIZE};
 use zelda::enums::AnimationKind;
 use zelda::ledger::{Prediction, Settlement};
+use zelda::change::SplitSides;
+use zelda::split::SplitPlay;
 use zelda::{Action, ActionMask, Change, GameMap, GameView, MapLocation, Observed, Var};
 
 static MAP: LazyLock<Arc<GameMap>> = LazyLock::new(|| Arc::new(GameMap::builtin()));
@@ -116,6 +118,8 @@ fn step(prev: &Ram, curr: &Ram, action: &str) -> Change {
         enemies_stunned: Vec::new(),
         items_gained: Vec::new(),
         credit: Default::default(),
+        split: None,
+        swing: None,
     }
 }
 
@@ -1097,6 +1101,172 @@ fn an_unlanded_shot_or_stun_is_taken_back_exactly_outside_the_clamp() {
     assert!(approx(value(&critique(&mut c, &stun), "reward-boomerang-stun"), REWARD_SMALL), "the real stun pays");
 }
 
+/// `change` as a split swing (action schema 5) whose turn landed on swing frame 5 (`turned`) or never did, with its
+/// step's own hits (one point each, observed and credited) on the side each was on.
+fn split_swing(change: Change, turned: bool, first: &[u8], second: &[u8]) -> Change {
+    let landed: Vec<(u8, i32)> = first.iter().chain(second).map(|&slot| (slot, 1)).collect();
+    let mut c = hits(change, &landed);
+    c.split = Some(SplitSides {
+        play: SplitPlay { turn: turned.then_some((5, 100)) },
+        first: first.to_vec(),
+        second: second.to_vec(),
+    });
+    c
+}
+
+/// docs/split-swing-design.md 2.5: a split pays `SPLIT_ONE_SIDE` of the plain swing's V per side hit, the first
+/// inside the clamp, the second outside it; no side hit is the plain miss. V is the critic's branch: `reward-hit`'s
+/// 0.25 with no shot flying, `reward-beam-hit`'s 0.5 with one. A Vire's splitting hit makes a side. The combat decay is
+/// taken once for the step.
+#[test]
+fn a_split_swing_pays_its_share_of_the_hit_per_side() {
+    // Stalfos 3 south of Link (the side a split N starts on), 4 north, both in melee range (no shot lined up).
+    let mut base = Ram::new();
+    base.enemy(3, enemy::STALFOS, 120, 161).enemy(4, enemy::STALFOS, 120, 121);
+    let swing = |first: &[u8], second: &[u8]| split_swing(step(&base, &base, "SWORD N SPLIT"), true, first, second);
+    let share = SPLIT_ONE_SIDE * REWARD_SMALL;
+    let one_side: [(&[u8], &[u8]); 2] = [(&[3], &[]), (&[], &[4])];
+    for (first, second) in one_side {
+        let one = critique(&mut critic(), &swing(first, second));
+        assert_eq!(names(&one), ["reward-split-swing-hit"], "{first:?} {second:?}");
+        assert!(approx(value(&one, "reward-split-swing-hit"), 0.2125) && approx(share, 0.2125));
+    }
+    let both = critique(&mut critic(), &swing(&[3], &[4]));
+    assert_eq!(names(&both), ["reward-split-swing-hit", "reward-split-swing-second"]);
+    assert!(approx(value(&both, "reward-split-swing-second"), share) && approx(both.value(), 0.425));
+    let unclamped = env::rewards::is_unclamped;
+    assert!(unclamped("reward-split-swing-second") && !unclamped("reward-split-swing-hit"));
+    assert_eq!(names(&critique(&mut critic(), &swing(&[], &[]))), ["penalty-attack-miss"]);
+    // The plain swing's hit: V.
+    let plain = critique(&mut critic(), &hits(step(&base, &base, "SWORD N"), &[(4, 1)]));
+    assert_eq!(names(&plain), ["reward-hit"]);
+    // A shot flying after a BEAMS split: V is 0.5.
+    let flying = base.with(Var::BeamAnimation, 16);
+    let beam = critique(&mut critic(), &split_swing(step(&base, &flying, "BEAMS N SPLIT"), true, &[3], &[4]));
+    assert_eq!(names(&beam), ["reward-split-swing-hit", "reward-split-swing-second"]);
+    assert!(approx(value(&beam, "reward-split-swing-hit"), 0.425) && approx(beam.value(), 0.85));
+    // A Vire the blade splits (two hearts, one point) counts for its side.
+    let mut vire = base.clone();
+    vire.enemy(2, enemy::VIRE, 120, 161);
+    vire.0[tables::OBJ_HEALTH.0 + 2] = 0x20;
+    let r = critique(&mut critic(), &split_swing(step(&vire, &vire, "SWORD N SPLIT"), true, &[2], &[4]));
+    assert_eq!(names(&r), ["reward-split-swing-hit", "reward-split-swing-second"]);
+    // Past the room's threshold both shares are halved: one combat event for the step.
+    let mut c = critic();
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        critique(&mut c, &hits(step(&base, &base, "SWORD N"), &[(3, 1)]));
+    }
+    let decayed = critique(&mut c, &swing(&[3], &[4]));
+    assert!(approx(value(&decayed, "reward-split-swing-hit"), share * 0.5));
+    assert!(approx(value(&decayed, "reward-split-swing-second"), share * 0.5));
+    // A hit an earlier step owns (an earlier beam's or bomb's landing during the split, discounted out of
+    // `enemies_hit`) is seen but makes no side: the split pays what a plain swing would, nothing.
+    let mut owned = swing(&[3], &[]);
+    owned.enemies_hit.clear();
+    assert!(critique(&mut critic(), &owned).is_empty(), "an owned hit pays the split nothing");
+}
+
+/// docs/split-swing-design.md 2.5, the take-back: a BEAMS split whose blade hits the side it started on (Stalfos 4,
+/// south) and whose shot's look-ahead predicts a hit on the side it ends on (Stalfos 3, north, two hearts: no kill)
+/// pays 1.7 V (V = `reward-beam-hit`'s 0.5), the second side outside the clamp; the prediction is priced 0.85 V, the
+/// second side, and taken back whole when its hit never lands. A shot whose turn never landed left the first way
+/// (south): its hit counts for the first side, already paid, and it is no timed shot at the Stalfos north.
+#[test]
+fn a_split_swings_predicted_second_side_is_taken_back_whole() {
+    let mut room = Ram::new();
+    room.enemy(3, enemy::STALFOS, 120, 96).enemy(4, enemy::STALFOS, 120, 161);
+    room.0[tables::OBJ_HEALTH.0 + 3] = 0x20;
+    let fired = room.with(Var::BeamAnimation, 16);
+    let shot = predicted(split_swing(step(&room, &fired, "BEAMS N SPLIT"), true, &[4], &[]), &[(3, 1)]);
+    let id = shot.credit.predictions[0].id;
+    let mut c = critic();
+    let (paid, prices) = fire(&mut c, &shot);
+    let share = SPLIT_ONE_SIDE * REWARD_MEDIUM;
+    assert_eq!(names(&paid), ["reward-split-swing-hit", "reward-split-swing-second", "reward-beam-timed"]);
+    assert!(approx(value(&paid, "reward-split-swing-hit"), share));
+    assert!(approx(value(&paid, "reward-split-swing-second"), share));
+    assert!(approx(share, 0.425) && approx(prices[0].1.whole, share), "{prices:?}");
+    let r = critique(&mut c, &settle(&fired, vec![settled(id, AnimationKind::Beams, &[(3, 1)], &[3])]));
+    assert!(approx(value(&r, "penalty-unlanded-credit"), -share));
+
+    let back = predicted(split_swing(step(&room, &fired, "BEAMS N SPLIT"), false, &[4], &[]), &[(3, 1)]);
+    let (paid, prices) = fire(&mut critic(), &back);
+    assert_eq!(names(&paid), ["reward-split-swing-hit"]);
+    assert!(approx(value(&paid, "reward-split-swing-hit"), share) && approx(prices[0].1.whole, 0.0), "{prices:?}");
+}
+
+/// 2.0.5.1 (the owner, Dec 15: ".6 instead of .85 for a single sided hit [...] 2x a single hit of the appropriate
+/// kind"): `reward.split_one_side` / `reward.split_both` set the price, loaded through `GameplayCritic::for_config`.
+/// At 0.6 / 2.0 a one-sided split pays 0.6 V and a two-sided one 2.0 V (0.6 V inside the clamp, 1.4 V outside), V
+/// the sword's 0.25 or, with the shot flying, the beam's 0.5; a predicted second side that never lands takes back its
+/// 1.4 V. Unnamed, the task pays today's 0.85 V and 1.7 V to the bit.
+#[test]
+fn the_split_swings_price_is_the_tasks() {
+    let task = |reward: &str| {
+        let yaml = format!("name: t\nrooms: ['(1, 0x44)']\nsuccess: [exit-correct]\n{reward}");
+        GameplayCritic::for_config(&SpecialistConfig::from_yaml(&yaml, "t.yaml", None).unwrap()).unwrap()
+    };
+    let priced = || task("reward: {pbrs: false, split_one_side: 0.6, split_both: 2.0}\n");
+    let mut base = Ram::new();
+    base.enemy(3, enemy::STALFOS, 120, 161).enemy(4, enemy::STALFOS, 120, 121);
+    let flying = base.with(Var::BeamAnimation, 16);
+    let sword = |first: &[u8], second: &[u8]| split_swing(step(&base, &base, "SWORD N SPLIT"), true, first, second);
+    let beam = |first: &[u8], second: &[u8]| split_swing(step(&base, &flying, "BEAMS N SPLIT"), true, first, second);
+    for (swing, v) in [(&sword as &dyn Fn(&[u8], &[u8]) -> Change, REWARD_SMALL), (&beam, REWARD_MEDIUM)] {
+        for (first, second) in [(&[3u8][..], &[][..]), (&[], &[4])] {
+            let one = critique(&mut priced(), &swing(first, second));
+            assert_eq!(names(&one), ["reward-split-swing-hit"], "{first:?} {second:?}");
+            assert!(approx(one.value(), 0.6 * v), "{} against {}", one.value(), 0.6 * v);
+        }
+        let both = critique(&mut priced(), &swing(&[3], &[4]));
+        assert_eq!(names(&both), ["reward-split-swing-hit", "reward-split-swing-second"]);
+        assert!(approx(value(&both, "reward-split-swing-hit"), 0.6 * v));
+        assert!(approx(value(&both, "reward-split-swing-second"), 1.4 * v));
+        assert!(approx(both.value(), 2.0 * v), "{} against {}", both.value(), 2.0 * v);
+
+        // Unnamed: today's figures exactly (0.85 V per side, as `SPLIT_SWING_SHARE` × V × decay paid them).
+        let today = 0.85 * v * 1.0;
+        let one = critique(&mut task(""), &swing(&[3], &[]));
+        assert_eq!(value(&one, "reward-split-swing-hit"), today);
+        let both = critique(&mut task(""), &swing(&[3], &[4]));
+        assert_eq!(value(&both, "reward-split-swing-hit"), today);
+        assert_eq!(value(&both, "reward-split-swing-second"), today);
+        assert!(SPLIT_ONE_SIDE == 0.85 && SPLIT_BOTH == 1.7 && SPLIT_BOTH - SPLIT_ONE_SIDE == SPLIT_ONE_SIDE);
+    }
+
+    // The take-back: a BEAMS split whose blade hits the first side and whose shot is predicted to hit the second is
+    // paid 2.0 V; the second side's 1.4 V is the prediction's price, taken back whole when it never lands.
+    let mut room = Ram::new();
+    room.enemy(3, enemy::STALFOS, 120, 96).enemy(4, enemy::STALFOS, 120, 161);
+    room.0[tables::OBJ_HEALTH.0 + 3] = 0x20;
+    let fired = room.with(Var::BeamAnimation, 16);
+    let shot = predicted(split_swing(step(&room, &fired, "BEAMS N SPLIT"), true, &[4], &[]), &[(3, 1)]);
+    let id = shot.credit.predictions[0].id;
+    let mut c = priced();
+    let (paid, prices) = fire(&mut c, &shot);
+    assert!(approx(value(&paid, "reward-split-swing-hit"), 0.6 * REWARD_MEDIUM));
+    assert!(approx(value(&paid, "reward-split-swing-second"), 1.4 * REWARD_MEDIUM));
+    assert!(approx(prices[0].1.whole, 1.4 * REWARD_MEDIUM), "{prices:?}");
+    let r = critique(&mut c, &settle(&fired, vec![settled(id, AnimationKind::Beams, &[(3, 1)], &[3])]));
+    assert!(approx(value(&r, "penalty-unlanded-credit"), -1.4 * REWARD_MEDIUM));
+
+    // Past the room's threshold both terms are halved, the combat decay taken once for the step.
+    let mut c = priced();
+    for _ in 0..=COMBAT_DECAY_THRESHOLD {
+        critique(&mut c, &hits(step(&base, &base, "SWORD N"), &[(3, 1)]));
+    }
+    let decayed = critique(&mut c, &sword(&[3], &[4]));
+    assert!(approx(value(&decayed, "reward-split-swing-hit"), 0.6 * REWARD_SMALL * 0.5));
+    assert!(approx(value(&decayed, "reward-split-swing-second"), 1.4 * REWARD_SMALL * 0.5));
+
+    // A share of 0 pays no term: `split_both` equal to `split_one_side` adds no second side, a one-side share of 0
+    // no first.
+    let mut flat = task("reward: {pbrs: false, split_one_side: 0.6, split_both: 0.6}\n");
+    assert_eq!(names(&critique(&mut flat, &sword(&[3], &[4]))), ["reward-split-swing-hit"]);
+    let mut second_only = task("reward: {pbrs: false, split_one_side: 0, split_both: 1}\n");
+    assert_eq!(names(&critique(&mut second_only, &sword(&[3], &[4]))), ["reward-split-swing-second"]);
+}
+
 /// 2.0.3.0, the wall's bomb (the owner: "make sure it's not a negative reward there [...] Bomb -> push enemies away ->
 /// miss = net negative. Bomb -> push enemies away -> hits wall = same reward for hitting the wall [...] Perhaps
 /// slightly lower"): a bomb laid at the wall with a Stalfos in its look-ahead (and `reward.wall_bomb_kill` for it) is
@@ -1202,6 +1372,10 @@ fn a_split_family_is_one_price_however_it_dies() {
         assert!(approx(sword[3].value(), SPLIT_CHILD_REWARD));
         let swords: f64 = sword.iter().map(StepRewards::value).sum();
         assert!(approx(swords, REWARD_SMALL + 2.0 * SPLIT_CHILD_REWARD) && approx(swords, 0.45), "{swords}");
+        // A split swing that hits only a child pays the child's share, no more than a plain swing: a child makes no
+        // side (docs/split-swing-design.md 2.5).
+        let child_split = split_swing(step(&split, &one, "SWORD N SPLIT"), true, &[], &[3]);
+        assert_eq!(names(&critique(&mut critic(), &child_split)), ["reward-split-child"]);
 
         let placed = whole.with(Var::BombOrFlameAnimation, 18);
         let bomb = critique(&mut critic(), &predicted(step(&whole, &placed, "BOMB N"), &[(4, hp as i32 >> 4)]));
@@ -2530,7 +2704,7 @@ fn heart_value_quit_prices_a_failure_like_the_killing_blow() {
     assert_eq!(with.rewards.value().to_bits(), without.rewards.value().to_bits());
 }
 
-// --- reward.heart_value.min_per_heart (TrapPrice, Dec 11) ---
+// --- reward.heart_value.min_per_heart (TrapPrice, Dec 11; 2.0.5.0's rule, HeartScale, Dec 13) ---
 
 /// d3first's step 267, 9:0x30 from E (wizzrobe; its blade traps), 14 hearts at most; and its curve.
 fn trap_room(values: &env::heart_value::HeartValues) -> (HeartContext<'_>, &env::heart_value::WayCurve) {
@@ -2545,12 +2719,21 @@ fn hearts_of_14(h: f64) -> Ram {
     Ram::new().with(Var::HeartsAndContainers, 0xD0 | filled).with(Var::PartialHearts, partial)
 }
 
-/// 2.0.4.0's priced task (`potential: 57, cap: 1`) with `min_per_heart`.
+/// 2.0.5.0's priced task (`potential: 20, cap: 1`, `specialists/d3first/_heart_price.yaml`) with `min_per_heart`.
 fn floored(min_per_heart: f64) -> SpecialistConfig {
-    let mut config = heart_config(false, 57.0, 0.0);
+    let mut config = heart_config(false, 20.0, 0.0);
     config.reward.heart_value.cap = 1.0;
     config.reward.heart_value.min_per_heart = min_per_heart;
     config.validated("floor", None).unwrap()
+}
+
+/// What a survived fall from `before` to `after` (both on the half-heart grid) pays under a floor of `floor` a heart:
+/// each half-heart cell the larger in size of `potential` × its fall of V and `floor` × 0.5.
+fn cellwise(curve: &env::heart_value::WayCurve, before: f64, after: f64, potential: f64, floor: f64) -> f64 {
+    std::iter::successors(Some(after), |h| Some(h + 0.5))
+        .take_while(|&h| h < before)
+        .map(|lo| (potential * (curve.at(lo) - curve.at(lo + 0.5))).min(-floor * 0.5))
+        .sum()
 }
 
 /// The sum of the step's heart-value terms (0 without one).
@@ -2563,30 +2746,29 @@ fn grid() -> impl Iterator<Item = f64> + Clone {
     (1..=28).map(|i| f64::from(i) * 0.5)
 }
 
-/// Absent (every shipped task) is today's reward bit for bit: the tasks don't state it and don't write it, and every
+/// 2.0.5.0's rule is one block (`specialists/d3first/_heart_price.yaml`): wizzrobe@d3first resolves to it, writes its
+/// floor (part of the config's identity: a manifest's effective task records it), and its Dungeon 9 twin
+/// (`specialists/experiments/heart-scale/wizzrobe-57.yaml`) differs in its potential alone. Without the floor every
 /// hit, heal, killing blow and quit at 9:0x30 pays exactly the potential's term, capped on the killing blow.
 #[test]
-fn heart_value_floor_absent_is_todays_reward() {
+fn heart_value_rule_is_one_block() {
     let data = common::game_data();
     let task = SpecialistConfig::from_file(&common::repo().join("specialists/d3first/wizzrobe.yaml"), Some(&data.map))
         .expect("wizzrobe@d3first");
-    let today = env::config::HeartValueConfig { exit: true, potential: 57.0, cap: 1.0, ..Default::default() };
-    assert_eq!(task.reward.heart_value, today);
-    let written = serde_json::to_value(&task.reward.heart_value).unwrap();
-    assert!(written.get("min_per_heart").is_none(), "absent is not written: {written}");
-    // The floor's own value is part of the config's identity (a manifest's effective task records it).
-    let with = env::config::HeartValueConfig { min_per_heart: 0.75, ..today.clone() };
-    assert_eq!(serde_json::to_value(&with).unwrap()["min_per_heart"], 0.75);
-    // The arm's task (TrapPrice's twin of gen4-wizzrobe/c1) is wizzrobe@d3first with the floor alone added.
-    let arm = SpecialistConfig::from_file(
-        &common::repo().join("specialists/experiments/trap-price/wizzrobe-floor.yaml"),
+    let rule = env::config::HeartValueConfig { exit: true, potential: 20.0, cap: 1.0, min_per_heart: 0.6, ..Default::default() };
+    assert_eq!(task.reward.heart_value, rule);
+    assert_eq!(serde_json::to_value(&task.reward.heart_value).unwrap()["min_per_heart"], 0.6);
+    let without = env::config::HeartValueConfig { min_per_heart: 0.0, ..rule.clone() };
+    assert!(serde_json::to_value(&without).unwrap().get("min_per_heart").is_none(), "absent is not written");
+    let twin = SpecialistConfig::from_file(
+        &common::repo().join("specialists/experiments/heart-scale/wizzrobe-57.yaml"),
         Some(&data.map),
     )
-    .expect("the arm's task");
-    assert_eq!(arm.reward.heart_value, with);
-    let (base, mut arm) = (serde_json::to_value(&task).unwrap(), serde_json::to_value(&arm).unwrap());
-    arm["reward"]["heart_value"].as_object_mut().unwrap().remove("min_per_heart");
-    assert_eq!(arm, base, "the arm differs from wizzrobe@d3first in its floor alone");
+    .expect("the twin's task");
+    assert_eq!(twin.reward.heart_value, env::config::HeartValueConfig { potential: 57.0, ..rule.clone() });
+    let (base, mut twin) = (serde_json::to_value(&task).unwrap(), serde_json::to_value(&twin).unwrap());
+    twin["reward"]["heart_value"]["potential"] = serde_json::json!(20.0);
+    assert_eq!(twin, base, "the twin differs from wizzrobe@d3first in its potential alone");
 
     let config = floored(0.0);
     let values = data.heart_values_for(&config, "d3first").expect("heart_value.d3first.json prices d3first");
@@ -2599,7 +2781,7 @@ fn heart_value_floor_absent_is_todays_reward() {
                 hearts_of_14(after)
             };
             let r = score(&config, &step(&hearts_of_14(before), &next, "WAIT 8"), &heart).rewards;
-            let term = 57.0 * (curve.at(after) - curve.at(before));
+            let term = 20.0 * (curve.at(after) - curve.at(before));
             let term = if after == 0.0 { term.max(-1.0) } else { term };
             // Exact (`==`: an absent term sums to −0.0 where the potential's is +0.0).
             assert_eq!(heart_terms(&r), term, "{before} -> {after}");
@@ -2609,46 +2791,93 @@ fn heart_value_floor_absent_is_todays_reward() {
     for h in grid() {
         let ram = hearts_of_14(h);
         let r = score(&config, &step(&ram, &ram.room(west), "MOVE W 8"), &heart).rewards;
-        let quit = (57.0 * (curve.at(0.0) - curve.at(h))).max(-1.0).min(0.0);
+        let quit = (20.0 * (curve.at(0.0) - curve.at(h))).max(-1.0).min(0.0);
         let paid = r.get(env::rewards::PENALTY_HEART_VALUE_QUIT).map_or(0.0, |o| o.value);
         assert_eq!(paid, quit, "{h}");
     }
 }
 
-/// `min_per_heart: X`: a hit Link lives through costs at least X a heart lost where the table charges less (the top
-/// of 9:0x30, where 57 × ΔV is 0.04 for the 14th heart), and the table's own price where it is more (the 2nd heart,
-/// 6.0); scaled by the shaping scale like the term it floors; a negative floor, or one without a potential
-/// to floor, is refused.
+/// Every d3first task the loader training uses resolves `reward.heart_value` to the rule exactly, or prices no hearts:
+/// the 15 dungeon tasks and the 10 overworld families, through `extends:` (`_heart_price.yaml` after
+/// `_generation.yaml`), with no other key (`low_health`) leaking in from a family's file.
+#[test]
+fn heart_value_rule_on_every_priced_task() {
+    let data = common::game_data();
+    let rule = env::config::HeartValueConfig { exit: true, potential: 20.0, cap: 1.0, min_per_heart: 0.6, ..Default::default() };
+    let folder = common::repo().join("specialists/d3first");
+    let mut priced = Vec::new();
+    for entry in std::fs::read_dir(&folder).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        if path.extension().is_none_or(|e| e != "yaml") || name.starts_with('_') {
+            continue;
+        }
+        let task = SpecialistConfig::from_file(&path, Some(&data.map)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if task.reward.heart_value.uses_table() {
+            assert_eq!(task.reward.heart_value, rule, "{name}");
+            priced.push(name);
+        } else {
+            assert_eq!(task.reward.heart_value, env::config::HeartValueConfig::default(), "{name}");
+        }
+    }
+    priced.sort();
+    let overworld = priced.iter().filter(|n| n.starts_with("ow-")).count();
+    assert_eq!((priced.len(), overworld), (25, 10), "{priced:?}");
+}
+
+/// `min_per_heart: X`: each half-heart cell of a hit Link lives through costs at least X / 2 where the table charges
+/// less (the top of 9:0x30, where 20 × ΔV is under 0.1 for the 14th heart), and the table's own price where it is
+/// more (the 2nd heart); a fall costs the same however it is split (one 2-heart hit, four half-heart hits; off the
+/// grid too); scaled by the shaping scale like the term it floors; a negative floor, or one without a potential to
+/// floor, is refused.
 #[test]
 fn heart_value_floor_prices_a_survived_hit() {
     let data = common::game_data();
-    let config = floored(0.75);
+    let config = floored(0.6);
     let values = data.heart_values_for(&config, "d3first").unwrap();
     let (heart, curve) = trap_room(values);
     let hit = |b: f64, a: f64| step(&hearts_of_14(b), &hearts_of_14(a), "WAIT 8");
-    let potential = |b: f64, a: f64| 57.0 * (curve.at(a) - curve.at(b));
+    let potential = |b: f64, a: f64| 20.0 * (curve.at(a) - curve.at(b));
+    let paid = |b: f64, a: f64| heart_terms(&score(&config, &hit(b, a), &heart).rewards);
 
     assert!(potential(14.0, 13.0) > -0.1, "the refit charges the 14th heart almost nothing: {}", potential(14.0, 13.0));
-    assert!(approx(value(&score(&config, &hit(14.0, 13.0), &heart).rewards, "penalty-heart-value"), -0.75));
-    assert!(approx(value(&score(&config, &hit(14.0, 13.5), &heart).rewards, "penalty-heart-value"), -0.375));
-    assert!(approx(value(&score(&config, &hit(12.0, 10.0), &heart).rewards, "penalty-heart-value"), -1.5));
-    assert!(potential(2.0, 1.0) < -5.0, "{}", potential(2.0, 1.0));
-    let r = score(&config, &hit(2.0, 1.0), &heart).rewards;
-    assert_eq!(value(&r, "penalty-heart-value").to_bits(), potential(2.0, 1.0).to_bits(), "the table's price is kept");
-    // Every survived hit: the larger of the two prices.
+    assert!(approx(value(&score(&config, &hit(14.0, 13.0), &heart).rewards, "penalty-heart-value"), -0.6));
+    assert!(approx(value(&score(&config, &hit(14.0, 13.5), &heart).rewards, "penalty-heart-value"), -0.3));
+    assert!(approx(value(&score(&config, &hit(12.0, 10.0), &heart).rewards, "penalty-heart-value"), -1.2));
+    // The 2nd heart: one cell the table prices past the floor, kept, and one it prices under it, floored. Flooring
+    // the whole fall at once would have paid the table's price alone.
+    let (upper, lower) = (potential(2.0, 1.5), potential(1.5, 1.0));
+    let (steep, flat) = if upper < lower { (upper, lower) } else { (lower, upper) };
+    assert!(steep < -1.0 && flat > -0.3, "{upper} {lower}");
+    assert!(approx(paid(2.0, 1.0), steep - 0.3), "{}", paid(2.0, 1.0));
+    assert!(paid(2.0, 1.0) < potential(2.0, 1.0).min(-0.6));
+    // Every survived hit: cell by cell, the larger of the two prices; and the sum of any split of it.
     for before in grid() {
         for after in grid().filter(|&a| a < before) {
-            let got = heart_terms(&score(&config, &hit(before, after), &heart).rewards);
-            assert!(approx(got, potential(before, after).min(-0.75 * (before - after))), "{before} -> {after}: {got}");
+            let got = paid(before, after);
+            assert!(approx(got, cellwise(curve, before, after, 20.0, 0.6)), "{before} -> {after}: {got}");
+            let halves: f64 = std::iter::successors(Some(after), |h| Some(h + 0.5))
+                .take_while(|&h| h < before)
+                .map(|lo| paid(lo + 0.5, lo))
+                .sum();
+            assert!(approx(got, halves), "{before} -> {after}: {got} at once, {halves} half a heart at a time");
         }
     }
+    for (b, m, a) in [(14.0, 13.25, 12.0), (3.0, 2.75, 1.25), (9.75, 9.6, 9.0)] {
+        let whole = curve.floored_fall(b, a, 20.0, 0.6);
+        let split = curve.floored_fall(b, m, 20.0, 0.6) + curve.floored_fall(m, a, 20.0, 0.6);
+        assert!(approx(whole, split) && whole <= -0.6 * (b - a) + 1e-12, "{b} -> {m} -> {a}: {whole} vs {split}");
+    }
+    assert_eq!(curve.floored_fall(5.0, 5.0, 20.0, 0.6), 0.0);
+    // Above the curve's top (14 hearts) V is flat: the floor alone.
+    assert!(approx(curve.floored_fall(16.0, 15.0, 20.0, 0.6), -0.6));
     // Scaled with the step's terms.
     let half = score_scaled(&config, &hit(14.0, 13.0), &heart, 0.5).rewards;
-    assert!(approx(value(&half, "penalty-heart-value"), -0.375));
+    assert!(approx(value(&half, "penalty-heart-value"), -0.3));
     // Outside the step's clamp: the step's value falls by the floor's shortfall exactly.
     let r = score(&config, &hit(14.0, 13.0), &heart).rewards;
     let today = score(&floored(0.0), &hit(14.0, 13.0), &heart).rewards;
-    assert!(approx(r.value() - today.value(), -0.75 - potential(14.0, 13.0)), "{} vs {}", r.value(), today.value());
+    assert!(approx(r.value() - today.value(), -0.6 - potential(14.0, 13.0)), "{} vs {}", r.value(), today.value());
     // Off the table (no curve for the step): no term, floor or not.
     let r = score(&config, &hit(14.0, 13.0), &HeartContext { step: None, ..heart }).rewards;
     assert!(!r.contains("penalty-heart-value"));
@@ -2667,13 +2896,13 @@ fn heart_value_floor_prices_a_survived_hit() {
 }
 
 /// The floor leaves the killing blow (`cap`, or the whole term without one) and `penalty-heart-value-quit` exactly as
-/// they are, and a heal's pay too; uncapped, with a floor of 10 a heart, past the whole blow (−56 from 14 hearts
+/// they are, and a heal's pay too; uncapped, with a floor of 10 a heart, past the whole blow (about −20 from 14 hearts
 /// against −140), so a floor that reached the killing blow would show.
 #[test]
 fn heart_value_floor_leaves_the_killing_blow_the_quit_and_heals_alone() {
     use env::rewards::PENALTY_HEART_VALUE_QUIT;
     let data = common::game_data();
-    let (on, off) = (floored(0.75), floored(0.0));
+    let (on, off) = (floored(0.6), floored(0.0));
     let mut uncapped = (floored(10.0), off.clone());
     uncapped.0.reward.heart_value.cap = 0.0;
     uncapped.1.reward.heart_value.cap = 0.0;
@@ -2708,12 +2937,12 @@ fn heart_value_floor_leaves_the_killing_blow_the_quit_and_heals_alone() {
 }
 
 /// No loop pays: a hit and the heals that undo it, half a heart at a time or at once, in either order, net at most 0
-/// with the floor (its shortfall, never paid back) and 0 without it; several hits then one heal net the hits'
-/// shortfalls.
+/// with the floor (the shortfall of each half-heart cell the hits cross, never paid back) and 0 without it; several
+/// hits then one heal net the same shortfalls, as the floor is cell by cell.
 #[test]
 fn heart_value_floor_pays_no_heal_loop() {
     let data = common::game_data();
-    let (on, off) = (floored(0.75), floored(0.0));
+    let (on, off) = (floored(0.6), floored(0.0));
     let values = data.heart_values_for(&on, "d3first").unwrap();
     let (heart, curve) = trap_room(values);
     let terms = |config: &SpecialistConfig, path: &[f64]| -> f64 {
@@ -2723,7 +2952,7 @@ fn heart_value_floor_pays_no_heal_loop() {
     };
     for high in grid() {
         for low in grid().filter(|&l| l < high) {
-            let shortfall = (-0.75 * (high - low) - 57.0 * (curve.at(low) - curve.at(high))).min(0.0);
+            let shortfall = cellwise(curve, high, low, 20.0, 0.6) - 20.0 * (curve.at(low) - curve.at(high));
             let mut halves: Vec<f64> = std::iter::successors(Some(low), |h| Some(h + 0.5)).take_while(|&h| h <= high).collect();
             // Hit, then heal back half a heart at a time.
             let hit_first: Vec<f64> = std::iter::once(high).chain(halves.iter().copied()).collect();
@@ -2734,14 +2963,10 @@ fn heart_value_floor_pays_no_heal_loop() {
                 assert!(approx(without, 0.0), "{name} {high} <-> {low} nets {without} without the floor");
                 assert!(with <= 1e-9 && approx(with, shortfall), "{name} {high} <-> {low} nets {with}, not {shortfall}");
             }
-            // Down half a heart a hit, then one heal back: each hit's own shortfall.
+            // Down half a heart a hit, then one heal back: the same cells' shortfalls.
             let descent: Vec<f64> = std::iter::successors(Some(high), |h| Some(h - 0.5)).take_while(|&h| h >= low).chain([high]).collect();
-            let shortfalls: f64 = descent[..descent.len() - 1]
-                .windows(2)
-                .map(|w| (-0.75 * (w[0] - w[1]) - 57.0 * (curve.at(w[1]) - curve.at(w[0]))).min(0.0))
-                .sum();
             let (with, without) = (terms(&on, &descent), terms(&off, &descent));
-            assert!(approx(without, 0.0) && with <= 1e-9 && approx(with, shortfalls), "hits, heal {high} -> {low}: {with}");
+            assert!(approx(without, 0.0) && with <= 1e-9 && approx(with, shortfall), "hits, heal {high} -> {low}: {with}");
         }
     }
 }

@@ -62,7 +62,7 @@ from pathlib import Path
 import torch
 
 from . import __version__, jobs, registry
-from ._native import ACTION_KINDS, ACTION_SCHEMA_VERSION, OBS_SCHEMA_VERSION
+from ._native import ACTION_KINDS, OBS_SCHEMA_VERSION, OLDEST_ACTION_SCHEMA
 from ._native import OBS_SPEC as _OBS_SPEC
 from .model import policy_spec
 from .observation import (ENTITY_FEATURES, HISTORY_FEATURES, LINK_FEATURES, OBJECTIVE_FEATURES, ROOM_STATE_FEATURES,
@@ -71,9 +71,10 @@ from .observation import (ENTITY_FEATURES, HISTORY_FEATURES, LINK_FEATURES, OBJE
 # The layout a ``ZeldaPolicy`` reads (schema 7's token keys are not its).
 OBS_SPEC = policy_spec(_OBS_SPEC)
 
-# What the convertible checkpoints were saved with: the converter widens observations within this code's action
-# schema (action schema 4, 2.0.2.0, changed WAIT's heads: a schema 3 network is refused, never converted).
-SOURCE_ACTION_SCHEMA = ACTION_SCHEMA_VERSION
+# What the convertible checkpoints were saved with: action schema 4 (2.0.2.0 changed WAIT's heads: a schema 3 network
+# is refused, never converted).  The converter widens observations only: its output keeps schema 4, which this code
+# loads as it is (schema 5 gave SWORD's and BEAMS' unused third head the split, masked unless a family switches it on).
+SOURCE_ACTION_SCHEMA = OLDEST_ACTION_SCHEMA
 SOURCE_OBS_SCHEMA = registry.CONVERTIBLE_OBS_SCHEMA
 # The observation features added since (per key, by name).
 ADDED = {
@@ -272,7 +273,7 @@ def convert_run(run_dir, out_root) -> Path:
         shutil.copy2(pointer, target.parent / registry.PROMOTED_NAME)
     (target / 'convert.json').write_text(json.dumps({
         'source_sha1': _sha1(source), 'source_version': found, 'version': __version__,
-        'sha1': _sha1(checkpoint_out), 'action_schema_version': ACTION_SCHEMA_VERSION,
+        'sha1': _sha1(checkpoint_out), 'action_schema_version': SOURCE_ACTION_SCHEMA,
         'source_obs_schema_version': SOURCE_OBS_SCHEMA, 'obs_schema_version': OBS_SCHEMA_VERSION,
         'added_features': {key: [n for n in names if n in FEATURE_NAMES[key]] for key, names in ADDED.items()},
     }, indent=2) + '\n', encoding='utf-8')

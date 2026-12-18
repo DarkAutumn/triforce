@@ -21,13 +21,19 @@ family's keys the family's other rooms (2.0.3.0, ``lab.collect.room_task``: each
 it but a room slot's, whose teacher its own key names) and ``--teacher-group GROUP=NET`` one teacher for every
 requested member of a group. NET is a store run
 ``FAMILY/RUN``, a run dir, a ``ckpt.pt``, or a team slot ``family@route[:late]`` or ``family@route[ROOM]``
-(``train.resolve_warm_start``). Once one teacher is named, every key needs one (a missing teacher is an error, never
-today's team's in its place). None named: each key's network of the team in use on ``--state-route``
+(``train.resolve_warm_start``). ``--teacher-team TEAM`` (2.0.5.0: a store team or spec, ``store.effective_team``, as
+``genN-teachers``) names each key no ``--teacher`` or ``--teacher-group`` names by the run TEAM's slot of that very
+key plays (``family@route``, a room slot's ``family@route[ROOM]``), so stage 2 records what the teachers' team
+plays, every teacher named; a key TEAM has no slot for is an error. Once one teacher is named, every key needs one
+(a missing teacher is an error, never today's team's in its place). None named: each key's network of the team in
+use on ``--state-route``
 (``registry.policy_checkpoint``: a bare key's ``late.<route>`` over its ``promoted``, a room slot's key its room's
 run), as round 38 recorded; a key whose family has a room slot in that team is refused without the room's key
 (``lab.collect.check_room_slots``). A teacher (and a ``--student``) that reads a block whose
 observation switch is off in the task it records on is refused (``lab.recipe.network_reads``: it would read zeros), and
-so is a teacher whose checkpoint its health check flags (``lab.health.check_teachers``: taken after a collapse in one
+so is one never trained with the split swing offered where the task offers it (``registry.split_problem``: action
+schema 5's SPLIT form would be an untrained head's), and a teacher whose checkpoint its health check flags
+(``lab.health.check_teachers``: taken after a collapse in one
 of the key's rooms), or that has no training metrics to judge, unless ``--allow-unhealthy-teacher KEY`` names it
 (``meta.json`` records it; a line a teacher is printed, ``--dry-run`` too).
 
@@ -167,10 +173,11 @@ def requested_keys(items: list[str], group_names: list[str]) -> tuple[list[str],
     return keys, yamls, chosen
 
 
-def named_teachers(keys: list[str], teacher: list[str], teacher_group: list[str]) -> dict:
+def named_teachers(keys: list[str], teacher: list[str], teacher_group: list[str], team=None) -> dict:
     """key -> what names its teacher (``--teacher KEY=NET``: KEY a requested key or a family, every requested key of
-    it; ``--teacher-group GROUP=NET``: every requested member of the group).  A key named twice, or a name that
-    reaches no requested key, is an error; once one is named, every key needs one."""
+    it; ``--teacher-group GROUP=NET``: every requested member of the group; ``--teacher-team TEAM``: every key neither
+    names, by the run of TEAM's slot of that key).  A key named twice, or a name that reaches no requested key, is an
+    error; once one is named, every key needs one."""
     named: dict = {}
 
     def put(key, value, what):
@@ -202,10 +209,19 @@ def named_teachers(keys: list[str], teacher: list[str], teacher_group: list[str]
             raise SystemExit(f"--teacher-group {item}: no member of {name} is recorded ({keys})")
         for key in hit:
             put(key, value, f'--teacher-group {item}')
+    if team is not None:
+        try:
+            slots = store.effective_team(team)['slots']
+        except (store.StoreError, paths.MissingError) as error:
+            raise SystemExit(f"--teacher-team {team}: {error}") from None
+        unslotted = [k for k in keys if k not in named and k not in slots]
+        if unslotted:
+            raise SystemExit(f"--teacher-team {team}: no slot for {unslotted}")
+        named.update({k: slots[k]['run'] for k in keys if k not in named})
     missing = [k for k in keys if k not in named]
     if named and missing:
         raise SystemExit(f"no teacher named for {missing}: name one for every key (--teacher KEY=NET, "
-                         f"--teacher-group GROUP=NET), never today's team's in its place")
+                         f"--teacher-group GROUP=NET, --teacher-team TEAM), never today's team's in its place")
     return named
 
 
@@ -262,6 +278,9 @@ def main(argv=None):
                         help="a key's (or a family's) teacher: a store run FAMILY/RUN, a run dir, a checkpoint, a slot")
     parser.add_argument('--teacher-group', nargs='+', action='extend', default=[], metavar='GROUP=NET',
                         help="one teacher for every recorded member of GROUP")
+    parser.add_argument('--teacher-team', default=None, metavar='TEAM',
+                        help="every key no --teacher or --teacher-group names: the run of TEAM's slot of that key "
+                             "(a store team or spec, as genN-teachers)")
     parser.add_argument('--sources', nargs='*', default=['resets', 'entries'])
     parser.add_argument('--part-yaml', default=None,
                         help="dir of <key>.yaml (round 36's old runs' tasks: <family>@d3first.yaml; a bare key's "
@@ -303,7 +322,7 @@ def main(argv=None):
     every = [k for k in team_keys() if store.split_room(k)[1] is None
              or registry.split_policy(k)[1] == args.state_route] if not explicit else keys
     keys = keys or every
-    named = named_teachers(keys, args.teacher, args.teacher_group)
+    named = named_teachers(keys, args.teacher, args.teacher_group, args.teacher_team)
     if 'rooms' in args.sources and not args.harvest:
         parser.error("the 'rooms' source needs --harvest DIR")
     tried = parse_try_others(args.try_others)
@@ -351,8 +370,8 @@ def main(argv=None):
     def network_at(path: Path):
         real = str(path.resolve())
         if real not in loaded:
-            loaded[real] = registry.load_model(path)[0]
-        return loaded[real]
+            loaded[real] = registry.load_model(path)
+        return loaded[real][0]
 
     refused = []
     for key, source, config, _, _, _ in plan:
@@ -360,9 +379,13 @@ def main(argv=None):
             off = switches_off(network_at(path), config) if path is not None else []
             if off:
                 refused.append(f"{key} {source}: the {role} {path} reads {', '.join(off)}, off in the task")
+            split = registry.split_problem(loaded[str(path.resolve())][1], config) if path is not None else None
+            if split:
+                refused.append(f"{key} {source}: the {role} {path}: {split}")
     if refused:
-        raise SystemExit("networks that would read zeros (turn the switch on in the task, or record with another "
-                         "network):\n  " + '\n  '.join(refused))
+        raise SystemExit("networks refused (one that would read zeros: turn the switch on in the task, or record with "
+                         "another network; one never trained with the split swing: a network trained with it "
+                         "offered):\n  " + '\n  '.join(refused))
     for key, source, config, yaml, _, _ in plan:
         obs = config.to_dict()['obs']
         print(f"[plan] {key} {source}: {len(config.start_states)} start states, task {yaml}, teacher "

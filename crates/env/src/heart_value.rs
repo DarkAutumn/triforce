@@ -40,6 +40,24 @@ impl WayCurve {
     pub fn top(&self) -> f64 {
         self.values[self.values.len() - 1]
     }
+
+    /// `potential` × (V(after) − V(before)) for a fall (`after` < `before`), each half-heart cell's part at least
+    /// `floor` × the hearts of the fall inside that cell in size (`reward.heart_value.min_per_heart`, 2.0.5.0). V is
+    /// linear inside a cell, so a fall's price is the sum of its parts however it is split: a 2-heart hit costs what
+    /// four half-heart hits over the same hearts do (FableHeartDesign, Dec 13; flooring the whole fall at once made a
+    /// hit across one steep cell cheaper than the same hearts lost one half heart at a time). 0 for no fall.
+    pub fn floored_fall(&self, before: f64, after: f64, potential: f64, floor: f64) -> f64 {
+        debug_assert!(before.is_finite() && after.is_finite(), "hearts {before} -> {after}");
+        let mut total = 0.0;
+        let mut hi = before;
+        while hi > after {
+            // The half-heart grid point strictly below `hi`, or the fall's bottom.
+            let lo = (((hi * 2.0).ceil() - 1.0) / 2.0).max(after);
+            total += (potential * (self.at(lo) - self.at(hi))).min(-floor * (hi - lo));
+            hi = lo;
+        }
+        total
+    }
 }
 
 /// One route step's row.
@@ -166,5 +184,10 @@ impl HeartContext<'_> {
     pub fn change(&self, before: f64, after: f64) -> Option<f64> {
         let curve = self.values?.curve(self.step, self.clips)?;
         Some(curve.at(after) - curve.at(before))
+    }
+
+    /// The curve of the room's step; None without one.
+    pub fn curve(&self) -> Option<&WayCurve> {
+        self.values?.curve(self.step, self.clips)
     }
 }

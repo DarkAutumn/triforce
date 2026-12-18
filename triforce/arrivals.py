@@ -433,10 +433,12 @@ class Checker:
 
 def harvest_replay(args) -> list[dict]:
     """One replay's chosen arrivals written under ``out`` (pass 2, one process a replay), each under the door of
-    today's route ``harvest`` placed it at (``door``): a row an arrival, ``{door, family, file, hearts, bombs,
-    problem}`` (``problem`` None: written). A replay the emulator no longer plays as recorded writes nothing: REPLAY
-    (it stops on an edit that finds another byte than the recording saw) or, per state, DIVERGED (the machine holds
-    other hearts than the visit's record says Link came in with)."""
+    today's route ``harvest`` placed it at (``door``) and in the folder of the family today's route plays that door
+    with (2.0.5.0: 0x27 and 0x28 moved from ow-zora to ow-peahat, and a replay's records name the family of its own
+    day): a row an arrival, ``{door, family, file, hearts, bombs, problem}`` (``family`` today's; ``problem`` None:
+    written). A replay the emulator no longer plays as recorded writes nothing: REPLAY (it stops on an edit that finds
+    another byte than the recording saw) or, per state, DIVERGED (the machine holds other hearts than the visit's
+    record says Link came in with)."""
     path, seed, wanted, out, route = args
     ns = _native.route_namespace(route)
     try:
@@ -444,9 +446,10 @@ def harvest_replay(args) -> list[dict]:
     except _native.ReplayError:
         return [{**arrival, 'file': None, 'problem': 'REPLAY'} for arrival in wanted]
     checker = Checker.of(route)
+    today = {door_of_step(step): step['specialist'] for step in _native.route_steps(route)}
     rows = []
     for arrival in wanted:
-        row = {**arrival, 'file': None, 'problem': None}
+        row = {**arrival, 'family': today.get(arrival['door'], arrival['family']), 'file': None, 'problem': None}
         entry = found.get(arrival['index'])
         name = (f'{ns}_' if ns else '') + f"{arrival['door']}_h{seed}_{arrival['index']}.state"
         if entry is None:
@@ -456,7 +459,7 @@ def harvest_replay(args) -> list[dict]:
         else:
             row['problem'] = checker.problem(name[:-len('.state')], entry['state'], arrival['hearts'])
         if row['problem'] is None:
-            folder = Path(out) / arrival['family']
+            folder = Path(out) / row['family']
             folder.mkdir(parents=True, exist_ok=True)
             tmp = folder / f'.{name}.{os.getpid()}.tmp'
             tmp.write_bytes(entry['state'])
@@ -622,11 +625,11 @@ def _problem_of(args) -> Optional[str]:
 def plan(name: str, team: str, arrivals: str, runs: int, first_seed: int, segments: Optional[list], route: str,
          agent: str) -> str:
     """The queue command of the two-way measurement: every segment of the route's table that starts from a saved
-    state (``land.measurement_chains``; ``segments``: only these), once from that state and once from ``arrivals``
+    state (``land.segment_chains``; ``segments``: only these), once from that state and once from ``arrivals``
     at its door, the same seeds, as one ``eval-batch``."""
-    from .land import measurement_chains    # pylint: disable=import-outside-toplevel
+    from .land import segment_chains    # pylint: disable=import-outside-toplevel
     chains = []
-    for segment, args in measurement_chains(route, runs):
+    for segment, args in segment_chains(route, runs):
         if '--from' not in args or (segments and segment not in segments):
             continue
         args = [*args, '--first-seed', str(first_seed)]

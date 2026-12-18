@@ -84,8 +84,9 @@ def test_giving_up_costs_what_dying_trying_does(door):
     assert len(deaths) >= 7, [e for _, e, _, _ in played]
     assert all(QUIT not in t for _, t in deaths), deaths
     death = sum(r for r, _ in deaths) / len(deaths)
-    # Within a few points: the deaths come 20-45 steps in, discounted (at cap 1: death −23.9, wrong exit −20.8 at
-    # 4:0x02; 2.0.3.0's code: −22.5 and −19.9; cap 20: −37 and −39.6).
+    # Within a few points: the deaths come 20-45 steps in, discounted (2.0.4.0's potential 57 at cap 1: death −23.9,
+    # wrong exit −20.8 at 4:0x02; 2.0.3.0's code: −22.5 and −19.9; cap 20: −37 and −39.6). 2.0.5.0's rule (potential
+    # 20, the floor 0.6 a heart) keeps them so.
     assert abs(death - wrong) < 6.0, (death, wrong)
     stall, ending, last, _ = _play(env, door, 0, lambda mask, rng: wait)
     assert ending == 'stuck'
@@ -102,7 +103,7 @@ def test_a_truncation_pays_no_quit_and_an_unpriced_task_pays_what_it_did():
     assert (ending, truncated) == ('max-steps', True)
     assert QUIT not in last and 'penalty-terminal-failure' not in last, last
     # No heart price: the wrong exit costs the terminal 20 and its own terms, no quit.
-    env = _env(heart_value={'potential': 0.0, 'cap': 0.0})
+    env = _env(heart_value={'potential': 0.0, 'cap': 0.0, 'min_per_heart': 0.0})
     wrong, ending, last, _ = _play(env, '4_02w', 0, lambda mask, rng: 'MOVE W 16')
     assert ending == 'exit-wrong' and QUIT not in last, last
     assert wrong == pytest.approx(-19.85, abs=0.2), wrong

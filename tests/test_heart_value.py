@@ -166,16 +166,20 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     route's rows (fitted with the ring and 15 containers ahead) were then taken out (`--unfit-from 229`, Stage78):
     `unfitted` said so, and no heart was priced there.  D9x86 (Dec 7) refit those rows alone (`--from-step 229`) from
     `gen3-teachers`' chains.  2.0.4.0 refit the whole table from 2.0.3.0's two official 1000-game sets from power on
-    (`route-po` seeds 0-999, `route-po-fresh` 1000-1999; no `--from-step`): every clip-way step to Zelda has a curve
-    from at least 900 visits, no realign, refit or unfit marker is left, and Ganon's 9:0x42 and Patra 3's 9:0x52 kill
-    by hearts."""
+    (`route-po` seeds 0-999, `route-po-fresh` 1000-1999; no `--from-step`).  2.0.5.0 (HeartScale, Dec 13) refit it
+    from 2.0.4.0's chains: its 18 segment chains of 1000 runs (the game start, each dungeon's entrance, each
+    triforce) and its two official 1000-game sets (`gen4-one/u-s1`, seeds 0-999 and 1000-1999): every clip-way step
+    to Zelda has a curve from at least 900 visits, no realign, refit or unfit marker is left, and Ganon's 9:0x42 and
+    Patra 3's 9:0x52 kill by hearts."""
     root = Path(__file__).resolve().parent.parent
     table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
     from triforce import _native
     steps = _native.route_steps('d3first')
     assert table['route'] == 'd3first'
     assert [r['room'] for r in table['steps']] == [heart_value.room_key(s) for s in steps]
-    assert table['sources'] == ['route-po.jsonl', 'route-po-fresh.jsonl']
+    segments = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'game-start'] + [f'post-d{d}' for d in range(1, 9)]
+    assert table['sources'] == [f'2.0.4.0-{s}.jsonl' for s in segments] + \
+        ['u-s1-0-route-po.jsonl', 'u-s1-1000-route-po.jsonl']
     assert not {'realigned', 'refits', 'pending_refit', 'unfitted'} & table.keys()
     clip_way = [k for k, s in enumerate(steps) if s['way'] in (None, 'clips')]
     assert all(table['steps'][k]['clips'] is not None and table['steps'][k]['clips']['visits'] >= 900
@@ -184,7 +188,7 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
     assert all(table['steps'][k]['clips']['max_hearts'] == 14 for k in clip_way if k >= last)
     for k, room in ((272, '9:0x52'), (273, '9:0x42')):
         values = table['steps'][k]['clips']['values']
-        assert table['steps'][k]['room'] == room and values == sorted(values) and values[2] < values[4] < values[8]
+        assert table['steps'][k]['room'] == room and values == sorted(values) and values[1] < values[4] < values[8]
     assert all(row['plain'] is None for row in table['steps'])
     assert all(table['steps'][k]['clips'] is None for k, s in enumerate(steps) if s['way'] == 'plain')
     for k, room in ((9, '3:0x5b'), (37, '4:0x31'), (143, '5:0x24'), (171, '7:0x1c')):
@@ -193,35 +197,71 @@ def test_the_d3first_table_prices_the_steps_its_chains_played():
         assert values == sorted(values) and values[2] < values[4] < values[6]
 
 
-# The mean price of one heart (the top heart lost from full, clip way) before 2.0.4.0's refit, weighted by the visits
-# each step gets in 2.0.3.0's 2000 whole games, times the families' potential 20 (the table of `cd2240db~1`).
-OLD_MEAN_HEART = 20 * 0.0763
+# The 15 dungeon tasks that price hearts (2.0.4.0's) and, since 2.0.5.0, the 10 overworld families.
+PRICED_DUNGEON_TASKS = {'boss-digdogger', 'd2-rope', 'darknut', 'equipment-room', 'gibdo', 'goriya', 'lanmola',
+                        'like-like', 'moldorm', 'patra', 'stalfos-keese-gel', 'trap-room', 'vire', 'wizzrobe', 'zol'}
+OVERWORLD_FAMILIES = {'ow-boulder', 'ow-ghini', 'ow-leever', 'ow-lynel', 'ow-moblin', 'ow-octorok', 'ow-peahat',
+                      'ow-start', 'ow-tektite', 'ow-zora'}
 
 
-def test_the_d3first_tasks_price_the_average_heart_as_before_the_refit():
-    """2.0.4.0 (the owner, plan item 86): the refit from 2.0.3.0's whole games kept its shape and lowered the mean
-    price of a heart about 2.9 times, so every d3first task that prices hearts states `potential: 57` (the families'
-    20 x 0.0763 / 0.0266): the visit-weighted mean top heart of the table as it is, times the potential, is the old
-    one's within 2%; every other d3first task prices none (no potential without the exit term, nor the reverse). The
-    15 cap the killing blow (and a quit's charge) at 1, so a death or giving up costs about what 2.0.3.0's table
-    charged (TrapRoom, Dec 10: at cap 20 the rooms teacher stalled in 4:0x02 and walked out of 3:0x4c)."""
+def test_the_d3first_tasks_price_hearts_by_one_rule():
+    """2.0.5.0 (HeartScale, Dec 13; `specialists/d3first/_heart_price.yaml`): every d3first task that prices hearts
+    states the one block `{exit: true, potential: 20, cap: 1, min_per_heart: 0.6}`, the 15 dungeon tasks and the 10
+    overworld families (the owner, Dec 10), no task stating its own; every other d3first task prices none. The Dungeon
+    9 twins (`specialists/experiments/heart-scale/`) are their tasks with potential 57 alone."""
+    import yaml
     from triforce.specialist import load_specialist, task_files
     root = Path(__file__).resolve().parent.parent
-    table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
-    curves = [row['clips'] for row in table['steps'] if row['clips'] is not None]
-    mean = sum(c['visits'] * (c['values'][-1] - c['values'][-3]) for c in curves) / sum(c['visits'] for c in curves)
-    priced, potentials = [], set()
+    rule = yaml.safe_load((root / 'specialists' / 'd3first' / '_heart_price.yaml').read_text())['reward']['heart_value']
+    assert rule == {'exit': True, 'potential': 20, 'cap': 1, 'min_per_heart': 0.6}
+    priced = set()
     for path in task_files():
         rel = path.relative_to(root / 'specialists').as_posix()
         if not rel.startswith('d3first/') or '/_' in rel:
             continue
         hv = load_specialist(str(path)).to_dict()['reward']['heart_value']
-        assert hv['exit'] == (hv['potential'] > 0), (rel, hv)
-        if hv['exit']:
-            priced.append(rel)
-            potentials.add((hv['potential'], hv['cap']))
-    assert len(priced) == 15 and potentials == {(57.0, 1.0)}, (priced, potentials)
-    assert abs(57 * mean / OLD_MEAN_HEART - 1) < 0.02, (mean, 57 * mean)
+        if hv['exit'] or hv['potential']:
+            priced.add(path.stem)
+            assert {k: v for k, v in hv.items() if v} == rule, (rel, hv)
+            own = yaml.safe_load(path.read_text()) or {}
+            assert '_heart_price.yaml' in own['extends'] and 'heart_value' not in (own.get('reward') or {}), rel
+    assert priced == PRICED_DUNGEON_TASKS | OVERWORLD_FAMILIES, priced ^ (PRICED_DUNGEON_TASKS | OVERWORLD_FAMILIES)
+    # Each twin against the task its family's stage 1 trains: wizzrobe's own file, patra's stuck overlay (2.0.4.0's
+    # others group).
+    for family, base in (('wizzrobe', root / 'specialists' / 'd3first' / 'wizzrobe.yaml'),
+                         ('patra', root / 'experiments' / 'r44' / 'stuck' / 'patra.yaml')):
+        twin = load_specialist(str(root / 'specialists' / 'experiments' / 'heart-scale' / f'{family}-57.yaml')).to_dict()
+        task = load_specialist(str(base)).to_dict()
+        assert twin['reward']['heart_value']['potential'] == 57
+        twin['reward']['heart_value']['potential'] = task['reward']['heart_value']['potential']
+        assert twin == task, family
+
+
+def _floored_fall(values, before, after, potential, floor):
+    """`env::heart_value::WayCurve::floored_fall` on the half-heart grid: each cell the larger in size of `potential`
+    x its fall of V and `floor` x 0.5."""
+    return sum(min(potential * (values[i - 1] - values[i]), -floor * 0.5)
+               for i in range(int(2 * after) + 1, int(2 * before) + 1))
+
+
+def test_no_survived_hit_costs_a_death_under_the_rule():
+    """Under 2.0.5.0's rule on the shipped table, no hit Link lives through, of any size from any hearts at any step,
+    costs as much in the heart terms as a death's terminal 20 and capped blow (21), and the floor adds at most 0.3 a
+    half heart to it: the slow death's premium over quitting stays bounded (FableHeartDesign, Dec 13)."""
+    root = Path(__file__).resolve().parent.parent
+    table = json.loads((root / 'triforce' / 'heart_value.d3first.json').read_text())
+    worst = 0.0
+    for row in table['steps']:
+        values = (row['clips'] or {}).get('values')
+        if values is None:
+            continue
+        top = len(values) - 1
+        for b in range(2, top + 1):
+            for a in range(1, b):
+                paid = -_floored_fall(values, b / 2, a / 2, 20, 0.6)
+                assert paid <= 20 * (values[b] - values[a]) + 0.3 * (b - a) + 1e-9
+                worst = max(worst, paid)
+    assert worst < 21, worst
 
 
 def test_a_table_is_realigned_onto_a_changed_route_without_a_fit():

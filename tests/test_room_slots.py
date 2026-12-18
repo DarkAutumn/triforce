@@ -10,6 +10,7 @@ import pytest
 from triforce import _native, cli, paths, registry, store
 from triforce import runner as runner_module
 from triforce.lab import collect
+from triforce.lab import groups as lab_groups
 from triforce.runner import Policies, Route, RunnerError, check_team
 from triforce.specialist import load_specialist
 
@@ -22,13 +23,19 @@ PART = 'wallmaster@d3first'
 
 @pytest.fixture
 def shared(tmp_path, monkeypatch):
-    """An empty store root (as ``tests/test_store.py``'s), its team variable restored after the test."""
+    """An empty store root (as ``tests/test_store.py``'s), its team variable restored after the test, and a groups file
+    whose ``others`` holds Wallmaster as it did through 2.0.4.0 (a group of a family with a room slot: the order the
+    precedence below is about; 2.0.5.0's file has each Wallmaster room a teacher of its own)."""
     root = tmp_path / 'shared'
     monkeypatch.setenv(paths.SHARED_ENV, str(root))
     monkeypatch.setenv(store.TEAM_ENV, 'recorded-so-it-is-restored')
     monkeypatch.delenv(store.TEAM_ENV)
     monkeypatch.setattr(store, '_TEAMS', {})
     monkeypatch.setattr(store, '_VIEWS', {})
+    groups_file = tmp_path / 'groups.yaml'
+    groups_file.write_text("route: d3first\nteachers:\n  others:\n    members: [pols-voice@d3first, wallmaster@d3first, "
+                           "lanmola@d3first, patra@d3first]\n")
+    monkeypatch.setattr(lab_groups, 'GROUPS_FILE', groups_file)
     store.init()
     yield root
     store.make_writable(root)
@@ -165,6 +172,23 @@ def test_policies_and_check_team_play_the_room_slot(shared):
     check_team(route, policies)
     with pytest.raises(RunnerError, match=r'wallmaster@d3first\[7x0d\] \(step 173'):
         check_team(route, type('P', (), {'names': ['wallmaster', PART], 'missing': {ROOM: 'gone'}})())
+
+
+def test_a_family_whose_every_room_is_a_room_slot_loads_neither_of_its_own_keys(shared):
+    """2.0.5.0: Wallmaster's 1x45 and 7x0d are each a teacher of its own, so a team whose two room slots are set
+    plays the family's own keys nowhere on the route; a base's network left in them (2.0.2.0's, an older schema) is
+    neither loaded nor checked."""
+    _, b, _, d = _team(shared)
+    rooms = [ROOM, 'wallmaster@d3first[1x45]']
+    assert registry.rooms_cover('wallmaster', 'd3first', rooms)
+    assert not registry.rooms_cover('wallmaster', 'd3first', [ROOM])
+    view = store.write_view(store.effective_team('t1+wallmaster@d3first[7x0d]=b+wallmaster@d3first[1x45]=d'),
+                            shared.parent / 'view')
+    policies = Policies(view, names=['wallmaster'], route='d3first')
+    assert policies.names == sorted(rooms)
+    assert policies.described[ROOM]['run'] == b.name
+    assert policies.described['wallmaster@d3first[1x45]']['run'] == d.name
+    check_team(Route.load('d3first', start_from=str(require_state('d3first_7_0dw_0')), stop_step=174), policies)
 
 
 def test_a_two_run_chain_plays_each_room_by_its_own_run(shared, monkeypatch, tmp_path):

@@ -8,7 +8,7 @@
 //! `reward_profile` must be known, and the configs, game.yaml `specialist:` tags and routes.yaml `families` must
 //! agree (checked at load).
 
-use crate::critic::REWARD_PROFILES;
+use crate::critic::{REWARD_PROFILES, SPLIT_BOTH, SPLIT_ONE_SIDE};
 use crate::curriculum::StuckRule;
 use crate::end_conditions::{
     DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
@@ -255,6 +255,22 @@ fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
+fn split_one_side() -> f64 {
+    SPLIT_ONE_SIDE
+}
+
+fn split_both() -> f64 {
+    SPLIT_BOTH
+}
+
+fn is_split_one_side(v: &f64) -> bool {
+    *v == SPLIT_ONE_SIDE
+}
+
+fn is_split_both(v: &f64) -> bool {
+    *v == SPLIT_BOTH
+}
+
 /// `reward.sword_blocked_penalty`'s default (round 38): a Bubble's touch, priced flat at `REWARD_TINY`. Measured on
 /// `d3first`'s Bubble rooms (round38.md "A Bubble's touch"): a touch costs 0.07-0.08 hearts (0.04 at
 /// `penalty-lost-health`'s 0.25 a half heart) and about 90 frames of the visit; `REWARD_TINY` is the nearest step.
@@ -429,6 +445,17 @@ pub struct RewardConfig {
     /// (absent from the JSON).
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub cellar_keese: bool,
+    /// 2.0.5.1 (the owner, Dec 15: "Lower the benefit down to .6 instead of .85 for a single sided hit [...] make it
+    /// 2x a single hit of the appropriate kind"): a split swing that hits one side pays this × V
+    /// (`reward-split-swing-hit`, inside the step's clamp), V the plain swing's pay for the step
+    /// ([`crate::critic::SPLIT_ONE_SIDE`], docs/split-swing-design.md 2.5). Absent from the JSON at its default.
+    #[serde(default = "split_one_side", skip_serializing_if = "is_split_one_side")]
+    pub split_one_side: f64,
+    /// A split swing that hits both sides pays this × V in all: `split_one_side` × V for its first side and the rest
+    /// as `reward-split-swing-second`, outside the clamp ([`crate::critic::SPLIT_BOTH`]); at least `split_one_side`.
+    /// Absent from the JSON at its default.
+    #[serde(default = "split_both", skip_serializing_if = "is_split_both")]
+    pub split_both: f64,
 }
 
 impl Default for RewardConfig {
@@ -463,6 +490,8 @@ impl Default for RewardConfig {
             heart_value: HeartValueConfig::default(),
             keep_fairy: false,
             cellar_keese: false,
+            split_one_side: SPLIT_ONE_SIDE,
+            split_both: SPLIT_BOTH,
         }
     }
 }
@@ -521,13 +550,14 @@ pub struct HeartValueConfig {
     /// a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cap: f64,
-    /// A hit Link lives through costs at least `min_per_heart` per heart lost in the `potential` term (TrapPrice,
-    /// Dec 11: the refit table made a hit at high hearts nearly free, 57 × ΔV from 0 to 0.1 a heart at the top of
-    /// 9:0x30 and 9:0x04, and the 2.0.4 Wizzrobe teacher took 4-7 times 2.0.3.0's blade-trap hits there): where the
-    /// potential charges a hit's hearts less, the step pays the shortfall on top, never paid back, so a hit and the
-    /// heals back net at most 0 (`crate::rewards::add_heart_value`). The killing blow (`cap`) and
-    /// `penalty-heart-value-quit` are untouched. Needs `potential`; 0 = off (and not written, so a config without one
-    /// serializes as before).
+    /// A hit Link lives through costs at least `min_per_heart` a heart in the `potential` term, in each half-heart
+    /// cell of its fall (`crate::heart_value::WayCurve::floored_fall`; TrapPrice, Dec 11: the refit table made a hit
+    /// at high hearts nearly free, 57 × ΔV from 0 to 0.1 a heart at the top of 9:0x30 and 9:0x04, and the 2.0.4
+    /// Wizzrobe teacher took 4-7 times 2.0.3.0's blade-trap hits there; 2.0.5.0's priced tasks state 0.6,
+    /// `specialists/d3first/_heart_price.yaml`): where the potential charges a cell's hearts less, the step pays the
+    /// shortfall on top, never paid back, so a hit and the heals back net at most 0
+    /// (`crate::rewards::add_heart_value`). The killing blow (`cap`) and `penalty-heart-value-quit` are untouched.
+    /// Needs `potential`; 0 = off (and not written, so a config without one serializes as before).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub min_per_heart: f64,
 }
@@ -780,6 +810,11 @@ pub struct ItemsConfig {
     pub food: bool,
     #[serde(default, deserialize_with = "de_bool")]
     pub candle: bool,
+    /// SWORD's and BEAMS' split swing (action schema 5, docs/split-swing-design.md; `zelda::split`): offered where it
+    /// works when on ([`zelda::Session::set_split_swings`]). Off by default, and not written then: a family without
+    /// it masks as before the schema.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub split_swing: bool,
     /// Round 40 (Darknut40's switched-off proposal; the owner: "you always want to hit 2+ darknuts with one bomb"):
     /// a weapon BOMB of a `free` family is offered only facing where a bomb laid now would hurt this many monsters
     /// or more (`zelda::darknut_rules::bomb_catch`); 0 (the default): no such limit. [`ItemsConfig::bomb_catch_in`]
@@ -817,6 +852,7 @@ impl Default for ItemsConfig {
             recorder: false,
             food: false,
             candle: false,
+            split_swing: false,
             bomb_catch: 0,
             efficacy: true,
             tenth: true,
@@ -1829,10 +1865,21 @@ impl SpecialistConfig {
             ("reward.beam_timed_reward", self.reward.beam_timed_reward),
             ("reward.beam_unfired_penalty", self.reward.beam_unfired_penalty),
             ("reward.frame_penalty", self.reward.frame_penalty),
+            ("reward.split_one_side", self.reward.split_one_side),
+            ("reward.split_both", self.reward.split_both),
         ] {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(fail(key, format!("must be finite and >= 0, got {value}")));
             }
+        }
+        if self.reward.split_both < self.reward.split_one_side {
+            return Err(fail(
+                "reward.split_both",
+                format!(
+                    "a split hitting both sides pays at least one side's share: {} < split_one_side {}",
+                    self.reward.split_both, self.reward.split_one_side
+                ),
+            ));
         }
         if !(0.0..=1.0).contains(&self.reward.shaping_scale) {
             return Err(fail("reward.shaping_scale", "must be in [0, 1]".into()));
@@ -3203,6 +3250,34 @@ mod tests {
     }
 
     #[test]
+    fn the_split_swings_price_defaults_to_todays_and_loads() {
+        // 2.0.5.1: absent from the JSON at today's 0.85 / 1.7 (the pinned task hashes); named, it loads; the two-sided
+        // total is never below the one-sided share, and neither is negative.
+        let off = minimal("").unwrap();
+        assert!(off.reward.split_one_side == 0.85 && off.reward.split_both == 1.7);
+        let json = off.to_json();
+        assert!(json["reward"].get("split_one_side").is_none() && json["reward"].get("split_both").is_none());
+        let on = minimal("reward: {split_one_side: 0.6, split_both: 2.0}").unwrap();
+        assert!(on.reward.split_one_side == 0.6 && on.reward.split_both == 2.0);
+        assert_eq!(on.to_json()["reward"]["split_both"], serde_json::json!(2.0));
+        // One key named: the other keeps its default, and the JSON round trip keeps both.
+        let one = minimal("reward: {split_one_side: 0.6}").unwrap();
+        let again = SpecialistConfig::from_json(one.to_json(), Some(&GameMap::builtin())).unwrap();
+        assert!(again.reward.split_one_side == 0.6 && again.reward.split_both == 1.7);
+        assert!(minimal("reward: {split_one_side: 0.6, split_both: 0.6}").is_ok(), "equal is allowed");
+        for bad in [
+            "reward: {split_one_side: -0.6}",
+            "reward: {split_both: .nan}",
+            "reward: {split_one_side: .inf}",
+            "reward: {split_both: .inf}",
+            "reward: {split_one_side: 1.8}",
+            "reward: {split_one_side: 0.6, split_both: 0.5}",
+        ] {
+            assert!(minimal(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
     fn the_key_waste_is_off_unless_named() {
         // 2.0.4.0 (KeyWaste): absent from the JSON while off (the pinned task hashes); named, it loads; never negative.
         let off = minimal("").unwrap();
@@ -3316,6 +3391,21 @@ mod tests {
         assert_eq!(default, ItemsConfig::default());
         let on: ItemsConfig = serde_yaml_ng::from_str("{arrows: true, recorder: true, food: true, candle: true}").unwrap();
         assert_eq!(on.fixed_disabled_kinds(), vec![]);
+    }
+
+    /// The split swing's switch (action schema 5): off by default and then not written, so a family's YAML and JSON
+    /// round trip as before it; `split_swing: true` turns it on.
+    #[test]
+    fn the_split_swing_switch_parses_and_defaults_off() {
+        let default: ItemsConfig = serde_yaml_ng::from_str("{}").unwrap();
+        assert!(!default.split_swing && !ItemsConfig::default().split_swing);
+        let json = serde_json::to_value(&default).unwrap();
+        assert!(json.get("split_swing").is_none(), "{json}");
+        let on: ItemsConfig = serde_yaml_ng::from_str("{split_swing: true}").unwrap();
+        assert!(on.split_swing);
+        assert_eq!(on, ItemsConfig { split_swing: true, ..ItemsConfig::default() });
+        let back: ItemsConfig = serde_json::from_value(serde_json::to_value(&on).unwrap()).unwrap();
+        assert_eq!(back, on);
     }
 
     /// 2.0.4.0's efficacy mask (O4, `zelda::efficacy`): a `free` family with bombs to spare is offered BOMB only while

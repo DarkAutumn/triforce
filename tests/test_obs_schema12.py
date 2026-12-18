@@ -10,10 +10,11 @@ any hidden object's and his target is the spot the watch's predictor names; the 
 (``routes.yaml`` ``ganon_opening``) makes the first decision SWORD W alone; the efficacy mask takes BOOMERANG and BOMB
 out of his room; the target while a hit shows him is the corner camp (``zelda::objectives::ganon_tiles``).
 
-So ``tests/fixtures/ganon_schema13.json`` is recorded on 2.0.4.0's code (this module's ``--write``; GanonScout, Dec 9)
-from 2.0.3.0's walked ``d3first_9_42s_0`` with the generation's own task (``specialists/d3first/ganon.yaml``) less
+So ``tests/fixtures/ganon_schema13.json`` is recorded on 2.0.4.0's code (this module's ``--write``; GanonScout, Dec 9;
+again by NoPickup on Dec 14, with the lead's word, from the new walk's state, 1x44 crossed without the boomerang)
+from the walked ``d3first_9_42s_0`` with the generation's own task (``specialists/d3first/ganon.yaml``) less
 its curriculum and reset draw (Link as the walk saved him: no red ring, 14 containers): an episode in which Link walks
-down the target's wavefront and swings at it (seed 22: 102 decisions, Ganon blue for 47, shown after a hit for 16,
+down the target's wavefront and swings at it (seed 22: 105 decisions, Ganon blue for 48, shown after a hit for 18,
 brown for 39; recorded twice, byte for byte the same), every observation hashed whole, key by key. The test replays the
 recorded actions and must hash every observation the same. Never re-record to make it pass without the lead's word: a
 difference is a change to Ganon's fight or to what the network sees of it.

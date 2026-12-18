@@ -6,6 +6,7 @@ the CPU (``--all-routes``: the task names no state_routes)."""
 import json
 import os
 import signal
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -171,9 +172,10 @@ def test_a_name_no_team_spec_could_hold_is_refused_at_once(flag, capsys):
     assert f"{flag}: '+' separates the slots of a team spec" in capsys.readouterr().err
 
 
-def _demo_file(path, network, zero=(), drop=(), shapes=None):
+def _demo_file(path, network, zero=(), drop=(), shapes=None, switches=None):
     """A demonstration file holding every key ``network`` reads but ``drop``, ``zero`` all zeros, the rest ones;
-    ``shapes`` a key's block shape other than today's."""
+    ``shapes`` a key's block shape other than today's; ``switches`` the ``obs:`` switches it states."""
+    from triforce.demos import write_demos
     spec = native_spec()
     rows = 4
     arrays = {}
@@ -183,7 +185,7 @@ def _demo_file(path, network, zero=(), drop=(), shapes=None):
                                                                        else np.float32)
     arrays['mask'] = np.ones((rows, 143), dtype=bool)
     arrays['actions'] = np.zeros((rows, 3), dtype=np.int64)
-    np.savez(path, **arrays)
+    write_demos(path, arrays, switches)
     return str(path)
 
 
@@ -199,10 +201,32 @@ def test_demonstrations_recorded_without_a_key_the_network_reads_are_refused(tmp
     off = _demo_file(tmp_path / 'off.npz', network, zero=('entity_threat',))
     with pytest.raises(recipe.Refused, match=r'off\.npz: entity_threat all zeros \(recorded with obs\.threat off\)'):
         recipe.check_demos(network, families, [off])
+    # A room with no grid-point walker (0x17's Boulders and Zora) leaves `entity_chase` empty while `chase` is filled:
+    # the switch was on. Both chase blocks empty is a file recorded with it off.
+    no_walker = _demo_file(tmp_path / 'no_walker.npz', network, zero=('entity_chase',))
+    recipe.check_demos(network, families, [good, no_walker])
+    chase_off = _demo_file(tmp_path / 'chase_off.npz', network, zero=('chase', 'entity_chase'))
+    with pytest.raises(recipe.Refused, match=r'chase_off\.npz: chase, entity_chase all zeros \(recorded with '
+                                             r'obs\.chase off\)'):
+        recipe.check_demos(network, families, [chase_off])
     narrow = _demo_file(tmp_path / 'narrow.npz', network, shapes={'room_state': [91]})
     with pytest.raises(recipe.Refused, match=r"narrow\.npz: room_state \[91\] \(today's \[92\]\): recorded on another "
                                              r"observation schema"):
         recipe.check_demos(network, families, [good, narrow])
+
+
+def test_a_file_that_states_its_switches_is_judged_by_them(tmp_path):
+    """A mined room with no threatening monster (an entrance hall, a cave) holds `entity_threat` all zeros with the
+    threat switch on: its stated switches pass it; a file stating the switch off is refused whatever its rows hold."""
+    both = _task(tmp_path, 'both', obs={'threat': True, 'chase': True})
+    families = parse_families([f'ow-start={both}'], 1)
+    network = recipe.create_network('hitnet', {'tokens': ['type', 'features', 'rel', 'threat', 'chase']}, families)
+    empty = _demo_file(tmp_path / 'empty.npz', network, zero=('entity_threat',),
+                       switches={'threat': True, 'chase': True})
+    recipe.check_demos(network, families, [empty])
+    off = _demo_file(tmp_path / 'off.npz', network, switches={'threat': False, 'chase': True})
+    with pytest.raises(recipe.Refused, match=r'off\.npz: recorded with obs\.threat off \(its obs_switches\)'):
+        recipe.check_demos(network, families, [off])
 
 
 def _stop_at(monkeypatch, iteration: int):
@@ -368,12 +392,17 @@ def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_o
     assert not (tmp_path / 'models' / 'reh').exists()
 
 
-def test_the_darknut_teachers_task_demos_are_accepted_only_on_todays_observation(monkeypatch):
-    """2.0.2.0 (Stage59, fcfacc54): darknut@d3first's ``demos:`` files (``r46-*``) hold every input the teacher's
-    tokens read (``entity_shooter``, ``entity_wizzrobe`` among them); its schema 3 files (``r45-*``) were refused for
-    lacking them. 2.0.4.0: the files of the store's 2.0.3.0 snapshot were recorded on schema 12, whose ``room_state``
-    is 91 wide against schema 13's 92, and ``check_demos`` refuses them; the files recorded again on schema 13 (run
-    plan 2.0.4.0 #13, the same names in the new demos snapshot) pass."""
+# darknut@d3first's scripted files before the mined ones (2.0.5.0): what the 2.0.4.0 snapshots hold.
+R46_DARKNUT = ['r46-d3-69-in.npz', 'r46-d3-69-out.npz', 'r46-darknut-5b-low.npz', 'r46-darknut-5b-full.npz',
+               'r46-darknut-59-b4.npz', 'r46-darknut-59-b8.npz', 'r46-darknut-garden-b0.npz',
+               'r46-darknut-garden-b8.npz']
+
+
+def test_the_darknut_teachers_task_demos_are_accepted_on_todays_observation(monkeypatch):
+    """darknut@d3first's ``demos:`` files hold every input the teacher's tokens read, each block as wide as today's
+    observation gives it (2.0.2.0: schema 3's ``r45-*`` files lacked ``entity_shooter``; 2.0.4.0: schema 12's
+    ``room_state`` was 91 wide against schema 13's 92; both refused by ``check_demos``). 2.0.5.0 (MinedDemos, Dec 14):
+    the files are the mined ones (``mined-<door>.npz``, ``visit_index demos``), one group a route step."""
     from triforce.inputs import MissingInput, task_demos
     from triforce.lab import collect
     from .conftest import REPO_STATES_DIR
@@ -383,30 +412,23 @@ def test_the_darknut_teachers_task_demos_are_accepted_only_on_todays_observation
     families = parse_families(list(group.members), 1, {}, group.route, curriculum=False,
                               states_dir=str(REPO_STATES_DIR))
     try:
-        files = [str(path) for path in task_demos(families[0].config)[0]]
+        found, _, names = task_demos(families[0].config)
     except MissingInput as error:
         pytest.skip(f"the demos data is not here: {error}")
-    assert files and all('r46-' in file for file in files)
+    files = [str(path) for path in found]
+    assert files and all(Path(file).name.startswith('mined-') for file in files) and len(names) == len(files)
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
-    width = network.config.to_dict()['obs_spec']['room_state']['shape']
-    recorded = {tuple(np.load(file)['obs/room_state'].shape[1:]) for file in files}
-    if recorded == {tuple(width)}:
-        recipe.check_demos(network, families, files)
-        return
-    message = r"r46-d3-69-in\.npz: room_state \[91\] \(today's \[" + str(width[0]) + r"\]\)"
-    with pytest.raises(recipe.Refused, match=message):
-        recipe.check_demos(network, families, files)
+    recipe.check_demos(network, families, files)
 
 
 def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monkeypatch):
     """`lab.train --data demos=NAME` (2.0.4.0: 261209-gen7, darknut's files on schema 13, not the store's current):
     the task's `demos.files` are read from that snapshot (`collect.demos_folder`, `inputs.task_demos`), so darknut's
     group passes `check_demos` there while the current snapshot's schema 12 files are refused; the manifest's demos
-    entries name the snapshot's files."""
+    entries name the snapshot's files. The task is darknut's with the files it named then (the eight `r46-*`)."""
     from triforce import manifest as manifest_  # pylint: disable=import-outside-toplevel
     from triforce.inputs import task_demos  # pylint: disable=import-outside-toplevel
     from triforce.lab import collect  # pylint: disable=import-outside-toplevel
-    from pathlib import Path  # pylint: disable=import-outside-toplevel
     from .conftest import REPO_STATES_DIR
     real = Path.home() / 'triforce-shared' / 'data' / 'demos'      # the machine's store, read-only
     if not (real / '261209-gen7').is_dir() or not (real.parent / 'trajectories' / '261209-gen12').is_dir():
@@ -427,11 +449,12 @@ def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monke
     group = groups.get('darknut')
     families = parse_families(list(group.members), 1, {}, group.route, curriculum=False,
                               states_dir=str(REPO_STATES_DIR), data=data)
+    then = families[0].config.replace(demos={'files': R46_DARKNUT, 'coeff': 0.05})
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
-    named = [str(p) for p in task_demos(families[0].config, collect.demos_folder(data))[0]]
+    named = [str(p) for p in task_demos(then, collect.demos_folder(data))[0]]
     assert named and all(Path(p).parent == store / 'data' / 'demos' / 'gen7' for p in named)
     recipe.check_demos(network, families, named)
-    current = [str(p) for p in task_demos(families[0].config)[0]]
+    current = [str(p) for p in task_demos(then)[0]]
     assert all(Path(p).parent == store / 'data' / 'demos' / 'gen6' for p in current)
     with pytest.raises(recipe.Refused, match=r"room_state \[91\]"):
         recipe.check_demos(network, families, current)

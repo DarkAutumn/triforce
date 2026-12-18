@@ -22,9 +22,14 @@ network:
   try_others: "4:0.25"
 teachers:
   # The overworld teacher's trained run was continued widened by the shooter group (round40.md "Every shooter").
+  # 2.0.5.0 (Overworld205, the overworld's hit rooms; ~/zelda/research/ow-hits/README.md): ow-zora at twice a
+  # member's share, about 18% of the envs. Its 23 d3first steps (20 once 0x27 and 0x28 go to ow-peahat) had 10%,
+  # under 0.5% a step, and hold four of the six steps 2.0.4.0 is hit on most (0x55 S->N 40.9% of visits, 0x38 S->W
+  # 35.6%, both dock warps); every other member, ow-boulder's one step (0x17) and ow-moblin's 0x5d among them, about 9%.
   overworld:
     members: [ow-start@d3first, ow-tektite@d3first, ow-leever@d3first, ow-moblin@d3first, ow-octorok@d3first,
       ow-zora@d3first, ow-peahat@d3first, ow-lynel@d3first, ow-ghini@d3first, ow-boulder@d3first]
+    shares: {ow-zora@d3first: 2.0}
   walkers:
     members: [gibdo@d3first, stalfos-keese-gel@d3first, zol@d3first, like-like@d3first, vire@d3first,
       d2-rope@d3first, dodongo-crossing@d3first, moldorm@d3first]
@@ -44,8 +49,19 @@ teachers:
   # wizzrobe).
   wizzrobe:
     members: [wizzrobe@d3first]
+  # 2.0.5.0 (the owner, Dec 13: "just split out those two rooms into their own trainers. We fight this battle every
+  # time"): Wallmaster leaves `others`, which trains on Patra, its hard part. Inside it 7:0x0d was never learned in
+  # any generation (2.0.5's diagnostic: 0 of 120 starts a window, the family starved at 1.8 episodes an iteration)
+  # and 1:0x45 dipped (95 -> 75 of 100). Each room is a teacher of its own, a room member (`family@route[ROOM]`:
+  # trained on that room alone, `lab.collect.room_task`; played as the team's room slot, which `+@NAME=RUN` sets).
+  # 7x0d keeps 2.0.4.0's recipe (gen4-wallmaster/p): its flush starts, the hands out of the E, N and W walls.
   others:
-    members: [pols-voice@d3first, wallmaster@d3first, lanmola@d3first, patra@d3first]
+    members: [pols-voice@d3first, lanmola@d3first, patra@d3first]
+  wallmaster-7x0d:
+    members: ['wallmaster@d3first[7x0d]']
+    tasks: {'wallmaster@d3first[7x0d]': experiments/r44/wallmaster-7x0d.yaml}
+  wallmaster-1x45:
+    members: ['wallmaster@d3first[1x45]']
   rooms:
     members: [equipment-room@d3first, trap-room@d3first]
   # The bosses: one teacher each (no head-per-boss network is built).

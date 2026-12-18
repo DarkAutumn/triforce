@@ -33,6 +33,7 @@ from typing import Optional
 import numpy as np
 
 from .. import manifest, nets, paths
+from ..demos import SWITCHES_KEY, recorded_switches
 from ..model import CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_THREAT_KEY, MASK_KEY, TOKEN_KEYS, obs_spec_from_space
 from ..nets.hitnet import widen_tokens
 from ..observation import observation_space
@@ -138,8 +139,11 @@ def check_network_reads(network, families):
 def check_demos(network, families, files):
     """Each demonstration file holds every key the network reads, each block of the shape the network's observation
     spec gives it (2.0.4.0: a schema 12 file's `room_state` is 91 wide against schema 13's 92), and a switch's blocks
-    recorded on where the tasks turn the switch on (a block all zeros over the file's rows was recorded with the
-    switch off)."""
+    recorded on where the tasks turn the switch on. A file that states its switches (`demos.write_demos`: the mined
+    demonstrations, 2.0.5.0) is judged by them: an empty room's file holds `entity_threat` all zeros with the switch on.
+    One that doesn't: a switch whose every block the network reads is all zeros over the file's rows was recorded with
+    it off. One empty block beside a filled one is the room's (2.0.5.0: 0x17's Boulders and Zora give `entity_chase`
+    nothing, no grid-point walker, while `chase` is filled on every row)."""
     if not files:
         return
     reads = network_reads(network)
@@ -159,10 +163,15 @@ def check_demos(network, families, files):
             if wrong:
                 problems.append(f"{path}: {', '.join(wrong)}: recorded on another observation schema")
                 continue
+            stated = recorded_switches(data)
             for switch, keys in SWITCH_KEYS.items():
-                off = [k for k in keys if k in reads and obs.get(switch) and not np.any(data[f'obs/{k}'])]
-                if off:
-                    problems.append(f"{path}: {', '.join(off)} all zeros (recorded with obs.{switch} off)")
+                read = [k for k in keys if k in reads]
+                if not read or not obs.get(switch):
+                    continue
+                if stated is not None and not stated.get(switch):
+                    problems.append(f"{path}: recorded with obs.{switch} off (its {SWITCHES_KEY})")
+                elif stated is None and not any(np.any(data[f'obs/{k}']) for k in read):
+                    problems.append(f"{path}: {', '.join(read)} all zeros (recorded with obs.{switch} off)")
     if problems:
         raise Refused("demonstrations the network cannot learn from as recorded (the cloning term runs it on their "
                       "rows): record them again with the tasks' observation switches, or leave the tasks' files out "

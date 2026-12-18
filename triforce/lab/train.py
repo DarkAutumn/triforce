@@ -248,10 +248,11 @@ def teacher_coeff(args, iteration: int) -> float:
     return max(args.teacher_floor, faded)
 
 
-def initial_network(args, models):
+def initial_network(args, models, families):
     """(network, source, parent): ``parent`` the loaded checkpoint's identity (``lineage.identity``), None from
     scratch.  ``--load`` resolves as ``triforce train``'s (``train.resolve_warm_start``: a path, a store run
-    ``FAMILY/RUN``, a team slot ``family@route``, a family). A loaded ``hitnet`` the run's ``--arch-config`` (or group
+    ``FAMILY/RUN``, a team slot ``family@route``, a family); refused when one of ``families`` has the split swing on
+    and it never learned it (``registry.check_split``). A loaded ``hitnet`` the run's ``--arch-config`` (or group
     file) gives more token groups is widened to them (``recipe.widen_loaded``: the new inputs start at zero)."""
     if args.load:
         try:
@@ -259,6 +260,7 @@ def initial_network(args, models):
         except MissingInput as error:
             raise SystemExit(f"--load: {error}") from None
         network, checkpoint = registry.load_model(path)
+        registry.check_split(checkpoint, path, [f.config for f in families])
         network, added = widen_loaded(network, args.arch, json.loads(args.arch_config))
         if added:
             print(f"[lab] --load {args.load}: widened with the token group(s) {', '.join(added)} (their input "
@@ -451,9 +453,11 @@ RESUME_SEED_STRIDE = 1_000_003
 
 
 def expand_group(args) -> Optional[groups.Group]:
-    """``--group NAME``: its members become ``--families`` and its route ``--state-route`` (refused beside
-    ``--families`` or another ``--state-route``); ``--task KEY=YAML`` gives a member another task file (an experiment
-    arm: a file that extends the member's own, GanonScout, Dec 8). Without it ``--families`` names the tasks."""
+    """``--group NAME``: its members become ``--families`` (a member's task the group file's ``tasks:`` names, else its
+    own) and its route ``--state-route`` (refused beside ``--families`` or another ``--state-route``); ``--task
+    KEY=YAML`` gives a member another task file (an experiment arm: a file that extends the member's own, GanonScout,
+    Dec 8). A room member (``wallmaster@d3first[7x0d]``) trains as a room slot's key (``collect.room_task``: its room
+    alone). Without it ``--families`` names the tasks."""
     if args.group is None:
         if not args.families:
             raise SystemExit("name the run's tasks: --families KEY[=YAML]... or --group NAME (triforce/groups.yaml)")
@@ -467,7 +471,7 @@ def expand_group(args) -> Optional[groups.Group]:
         raise SystemExit(f"--group {group.name} plays route {group.route}'s states, not --state-route "
                          f"{args.state_route}")
     members = list(group.members)
-    tasks = {}
+    tasks = dict(group.tasks)
     for item in args.task:
         key, _, path = item.partition('=')
         key = registry.canonical_policy(key)
@@ -772,6 +776,7 @@ def main(argv=None) -> Path:
     optimizer_state, lab_state = None, {}
     if resume is not None and resume.checkpoint is not None:
         network, checkpoint = registry.load_model(resume.checkpoint)
+        registry.check_split(checkpoint, resume.checkpoint, [f.config for f in families])
         source, parent = resume.record.get('source'), resume.record.get('parent')
         start_iteration, start_steps = int(checkpoint['iterations']), int(checkpoint['steps'])
         optimizer_state, lab_state = checkpoint.get('optimizer'), checkpoint.get('lab') or {}
@@ -779,7 +784,7 @@ def main(argv=None) -> Path:
             raise SystemExit(f"--resume {args.resume}: its checkpoint is at iteration {start_iteration} of "
                              f"{args.iterations}: nothing left to train")
     else:
-        network, source, parent = initial_network(args, models)
+        network, source, parent = initial_network(args, models, families)
     check_network_reads(network, families)
     check_demos(network, families, args.demos)
     rehearsed = None
@@ -898,7 +903,8 @@ def main(argv=None) -> Path:
                 sampler.restore(lab_state['sampler'])
         teachers = None
         if wants_teachers:
-            teachers = Teachers(keys, args.device, models, overrides, weights, args.state_route)
+            teachers = Teachers(keys, args.device, models, overrides, weights, args.state_route,
+                                configs={f.key: f.config for f in families})
             run['teacher_ids'] = teachers.identities
             write_json_atomic(out_dir / 'run.json', run, default=str)
         rehearsal = None
@@ -951,7 +957,8 @@ def main(argv=None) -> Path:
                                      steps=state['steps'], metrics=state['metrics'], root=root,
                                      extra={'families': keys, 'lab': {
                                          'mode': args.mode, 'source': source,
-                                         'sampler': None if sampler is None else sampler.state()}})
+                                         'sampler': None if sampler is None else sampler.state()}},
+                                     split_swing=registry.split_trained(f.config for f in families))
 
         def on_iteration(result: IterationResult):
             iteration = start_iteration + result.iteration

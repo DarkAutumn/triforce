@@ -9,7 +9,7 @@ from .test_noop_decisions import (LADDER_SLOT, OBJ_TYPE, OBJ_X, OBJ_Y, STATUS, c
                                   place_link)
 
 SHOVE_DIR, SHOVE_DISTANCE, BOOMERANG_SLOT = 0xC0, 0xD3, 0xBB
-SWORD_SLOT, BEAM_SLOT, CLOCK = 0xB9, 0xBA, 0x66C
+SWORD_SLOT, BEAM_SLOT, CLOCK, INV_BOOMERANG = 0xB9, 0xBA, 0x66C, 0x674
 DURATIONS = (4, 8, 16, 32)
 
 
@@ -21,8 +21,10 @@ def moves(game):
 
 def thrown_north():
     """6:0x38 with one Like-Like left far to the E and the clock on (it stands still, an enemy for the attack mask),
-    Link's boomerang thrown N."""
+    Link's boomerang thrown N. No route takes the regular boomerang (decisions 2026-12-13), so the test gives it
+    (`InvBoomerang`): the executor's catch pose is the game's, whoever holds it."""
     game = game_at('d3first_6_38s_0')
+    game.write(INV_BOOMERANG, 1)
     game.act('MOVE N 8')
     for slot in range(1, 12):
         if slot != 2:

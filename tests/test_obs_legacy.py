@@ -33,7 +33,11 @@ values of 47 observations, against r44-int without it step by step: ow-zora `0_5
 landing the first step S or N onto wide water became W, the ladder clip or back onto the heart's platform),
 `0_5fs_0` (N onto a half-water tile, now 19 from its bank, became W), vire `4_31e_2` (4:0x31, N onto the water strip
 became W, or no step where only that one was lower), zol `5_57w_1` and gibdo `5_26e_0` (Link on a dead-end ladder
-tile: no step or no distance became the step back off it); the actions, the RAM and every other key were equal).
+tile: no step or no distance became the step back off it); the actions, the RAM and every other key were equal), and
+1:0x44 crossed without its fight (NoPickup, Dec 13, the owner: the boomerang is never taken; `treasure: refuse,
+clear: false` on every route): goriya's `1_44w_0`, `1_44w_1`, `1_44w_2` moved, in `objective` and `target` alone on
+every step (the fight's objective became the walk to the E door: 51, 7 and 51 steps, 327 and 389 values), against the
+same build with the old routes.yaml step by step; the actions, the RAM, the mask and every other key were equal.
 Each change's comparison is in the commit that recorded it. Before 2.0.2.0 they were kept as layers of per-change
 hashes over the first record; the fixture now holds the current hashes alone.
 Never re-record (`--write`) to make this test pass: re-record only after such a comparison, and say what moved.
@@ -141,7 +145,11 @@ def test_schema5_columns_are_unchanged(name):
     record = _record()['families'].get(name)
     if record is None:
         pytest.skip(f"{name}: no schema 5 record (a family added after the record)")
-    assert family_hashes(name, record['order']) == record['hashes']
+    hashes = record['hashes']
+    if name == 'ow-zora':
+        # 2.0.5.0 (the owner, Dec 10): 0x27 and 0x28 moved to ow-peahat; the record's other ow-zora traces stand.
+        hashes = {k: v for k, v in hashes.items() if not k.startswith(('0_27', '0_28'))}
+    assert family_hashes(name, record['order']) == hashes
 
 
 def main(argv=None) -> int:

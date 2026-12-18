@@ -504,6 +504,7 @@ def initial_model(args, config: SpecialistConfig, root):
     # obs.target wants the full layout: an older checkpoint without `target` is widened (zero-initialised inputs).
     wanted = obs_spec_from_space(observation_space()) if config.obs.target else None
     network, checkpoint = registry.load_model(source, obs_spec=wanted)
+    registry.check_split(checkpoint, source, [config])
     parent = lineage.identity(checkpoint, source)
     added = sorted(set(network.config.obs_spec) - set(checkpoint['model_config']['obs_spec']))
     if added:
@@ -1076,7 +1077,8 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
 
     def save():
         registry.save_checkpoint(specialist, run_id, network, ppo.optimizer, iterations=state['iteration'],
-                                 steps=state['steps'], metrics=state['metrics'], root=root)
+                                 steps=state['steps'], metrics=state['metrics'], root=root,
+                                 split_swing=registry.split_on(config))
         state['saved'] = state['iteration']
         events.emit('checkpoint', iteration=state['iteration'], steps=state['steps'], path=str(ckpt))
 

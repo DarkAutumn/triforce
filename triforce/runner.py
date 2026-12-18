@@ -24,9 +24,9 @@ from . import __version__, _native, replay, store
 from .paths import SPECIALISTS_DIR, STATES_DIR
 from .provenance import (checkpoint_description, checkpoint_label, code_version, data_hash, has_hit_head,
                          location_text, models_header, network_description, replay_models)
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, checkpoint_sha1,
-                       load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint, room_keys,
-                       room_policy, route_part_key, route_policy, split_policy)
+from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, check_split,
+                       checkpoint_sha1, load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint,
+                       room_keys, room_policy, rooms_cover, route_part_key, route_policy, split_policy)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -247,6 +247,11 @@ def _start_step(steps: List[dict], label: str) -> int:
     named = _native.state_name(label)
     return next((s['index'] for s in steps
                  if (s['level'], s['room'], s['in_cave'], s['entry'], s['visit']) == named), 0)
+
+
+# Fields older room records carry that no record writes now; ``RunResult.from_dict`` drops them. ``b_slot_writes``
+# (2.0.5.0's B rule, the boomerang taken off B; removed when d3first stopped taking Dungeon 1's boomerang).
+RETIRED_ROOM_FIELDS = frozenset({'b_slot_writes'})
 
 
 @dataclass
@@ -497,8 +502,10 @@ class RunResult:
 
     @staticmethod
     def from_dict(data: dict) -> 'RunResult':
-        """Inverse of ``to_dict`` (also reads the native pool's ``run`` events)."""
-        rooms = [RoomRecord(**room) for room in data.get('rooms', ())]
+        """Inverse of ``to_dict`` (also reads the native pool's ``run`` events); a room's retired fields
+        (``RETIRED_ROOM_FIELDS``) are dropped."""
+        rooms = [RoomRecord(**{k: v for k, v in room.items() if k not in RETIRED_ROOM_FIELDS})
+                 for room in data.get('rooms', ())]
         return RunResult(**{**data, 'rooms': rooms})
 
 
@@ -646,6 +653,7 @@ class Policies:
         loaded: Dict[str, object] = {}
         described: Dict[str, dict] = {}
         reads: Dict[str, Dict[str, str]] = {}
+        saves: Dict[str, dict] = {}
         for name in sorted(known):
             keys = [name]
             if parts:
@@ -673,10 +681,17 @@ class Policies:
                                           f"slot of its own, so the override would never play there: override "
                                           f"{'that key' if len(hidden) == 1 else 'those keys'} too, or the family")
                     rooms.update(team)
-                keys += sorted(rooms)
+                if rooms and rooms_cover(name, route, rooms):
+                    # Every room the family plays on the route is a room slot's (2.0.5.0: Wallmaster's 7x0d and
+                    # 1x45, each a teacher of its own): its own keys never play, so whatever network a base team
+                    # left in them (an old schema's) is neither loaded nor checked.
+                    keys = sorted(rooms)
+                else:
+                    keys += sorted(rooms)
             for key in keys:
                 network = given.get(key)
                 act = DEFAULT_ACT
+                saved = None
                 if network is None:
                     if key in overrides:
                         path = overrides[key]
@@ -693,8 +708,10 @@ class Policies:
                             loaded[real] = network.to_native()
                             described[real] = checkpoint_description(network, saved, path)
                             reads[real] = switched_reads(network)
+                            saves[real] = saved
                     native = loaded[real]
                     read = reads[real]
+                    saved = saves[real]
                     self.described[key] = described[real]
                     self.checkpoints[key] = str(path)
                     act = act_mode(path)
@@ -703,6 +720,8 @@ class Policies:
                     read = switched_reads(network)
                     self.described[key] = network_description(network)
                 config = configs.get(name) or chain_config(name, route, trained=bool(read))
+                if saved is not None:
+                    check_split(saved, path, [config])
                 check_inputs(key, read, config, route, given=name in configs)
                 self.names.append(key)
                 self.configs.append(config)
@@ -764,13 +783,16 @@ def check_team(route: Route, policies: Policies):
                           + '; '.join(f"{key} ({why})" for key, why in sorted(needed.items())))
 
 
-def check_configs(route: Route, configs: Dict[str, SpecialistConfig]):
+def check_configs(route: Route, configs: Dict[str, SpecialistConfig], allow_unplayed: bool = False):
     """Round 40: raises ``RunnerError`` for a specialist config override (``--specialist-config``) of a family whose
-    rooms no step of a run of ``route`` plays (it was accepted and unused); loads no model."""
+    rooms no step of a run of ``route`` plays (it was accepted and unused); loads no model. ``allow_unplayed``
+    (``--allow-unplayed``, as for an override): such configs are meant, a whole team's given for a segment (every
+    family's network is loaded and checked against its config wherever the segment starts: NoPickup, 2.0.4.0's team
+    with the split swing off on every family)."""
     unused = sorted(set(configs) - {step['specialist'] for step in route.steps_in_play()})
-    if unused:
+    if unused and not allow_unplayed:
         raise RunnerError(f"--specialist-config for {unused}: no step from step {route.start_step} to this run's end "
-                          f"plays those families")
+                          f"plays those families ({UNPLAYED_FLAG} if meant: a whole team's configs)")
 
 
 # Scope88 (Dec 7: a chain from 9_76s_0 measured +patra@d3first=gen3-patra/c1 and played the base team's
