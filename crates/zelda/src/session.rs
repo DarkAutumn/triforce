@@ -95,6 +95,7 @@ struct Stash<N: Nes> {
     sink: Option<FrameSink<N>>,
     render: bool,
     capture_pre_entry: bool,
+    inputs: Option<Vec<[u8; 2]>>,
 }
 
 /// Loads states and executes actions (`GameSession`).
@@ -285,6 +286,17 @@ impl<N: Nes> Session<N> {
     /// Called after every real frame (not look-ahead frames).
     pub fn set_frame_sink(&mut self, sink: Option<FrameSink<N>>) {
         self.machine.sink = sink;
+    }
+
+    /// Logs every real frame's controller bytes from now on (`on`), or stops and drops the log; trials, swing and bomb
+    /// checks and look-aheads log nothing (2.0.5.1: a rewritten visit written as a replay).
+    pub fn set_input_log(&mut self, on: bool) {
+        self.machine.inputs = on.then(Vec::new);
+    }
+
+    /// The controller bytes logged since the last call ([`Session::set_input_log`]); empty when not logging.
+    pub fn take_inputs(&mut self) -> Vec<[u8; 2]> {
+        self.machine.inputs.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Action kinds removed from every mask (the mask is recomputed only when they change).
@@ -719,6 +731,7 @@ impl<N: Nes> Session<N> {
                     sink: self.machine.sink.take(),
                     render: std::mem::replace(&mut self.machine.render, false),
                     capture_pre_entry: std::mem::replace(&mut self.executor.capture_pre_entry, false),
+                    inputs: self.machine.inputs.take(),
                 });
             }
             (false, true) => {
@@ -726,6 +739,7 @@ impl<N: Nes> Session<N> {
                 self.machine.sink = stash.sink;
                 self.machine.render = stash.render;
                 self.executor.capture_pre_entry = stash.capture_pre_entry;
+                self.machine.inputs = stash.inputs;
             }
             _ => {}
         }
@@ -900,12 +914,62 @@ impl<N: Nes> Session<N> {
         Ok(crate::swing_check::SwingTry::of(&result?))
     }
 
-    /// Judges the swing `taken` at this decision ([`crate::swing_check::judge`], by this mask, each swing played with
-    /// [`Session::try_swing`]); the session is left as it was. None for an action that is no swing, or can't be played.
-    pub fn judge_swing(&mut self, taken: Action) -> Option<crate::swing_check::Judgement> {
+    /// Plays `first` from here, then `then` while `more` says so of the last step and fewer than `max_frames` frames
+    /// were played, and comes back exactly as [`Session::trial`] does, with the weapon look-ahead on as training plays
+    /// (2.0.5.1's demonstration rewrite: a bomb played ahead, a swing's window to the bombs' ends,
+    /// `docs/demo-rewrite.md` §2). The steps' changes; an error on `first` is the call's, a later one ends the window.
+    pub fn try_steps(
+        &mut self,
+        first: Action,
+        then: Action,
+        max_frames: u32,
+        mut more: impl FnMut(&Change) -> bool,
+    ) -> Result<Vec<Change>, ZeldaError> {
+        let checkpoint = self.checkpoint();
+        let pre_entry = self.executor.last_pre_entry.take();
+        let simulating = self.simulating();
+        self.set_simulating(true);
+        let look_ahead = std::mem::replace(&mut self.look_ahead, LookAhead::All);
+        let mut out = Vec::new();
+        let mut result = self.act(first).map(|c| vec![c]);
+        if let Ok(changes) = &mut result {
+            let mut frames = 0;
+            loop {
+                let last = changes.last().expect("one step at least");
+                frames += last.frames + last.menu_frames;
+                // Every step is the caller's, the last one at the cap too.
+                let go = more(last);
+                if !go || frames >= max_frames {
+                    break;
+                }
+                match self.act(then) {
+                    Ok(c) => changes.push(c),
+                    Err(_) => break,
+                }
+            }
+            out = std::mem::take(changes);
+        }
+        self.resume(&checkpoint);
+        self.look_ahead = look_ahead;
+        self.set_simulating(simulating);
+        self.executor.last_pre_entry = pre_entry;
+        result.map(|_| out)
+    }
+
+    /// Plays the BOMB `action` from here and comes back ([`Session::try_steps`]): the bomb it laid and what its
+    /// look-ahead credits ([`crate::bomb_check::BombTry`]); None when it laid none.
+    pub fn try_bomb(&mut self, action: Action) -> Result<Option<crate::bomb_check::BombTry>, ZeldaError> {
+        let changes = self.try_steps(action, action, 0, |_| false)?;
+        Ok(crate::bomb_check::BombTry::of(&changes[0]))
+    }
+
+    /// Judges the swing `taken` at this decision ([`crate::swing_check::judge`], by this mask less `exclude`, each
+    /// swing played with [`Session::try_swing`]); the session is left as it was. None for an action that is no swing,
+    /// or can't be played.
+    pub fn judge_swing(&mut self, taken: Action, exclude: &[Action]) -> Option<crate::swing_check::Judgement> {
         let mask = self.mask;
         let countable = crate::swing_check::countable(self.state.as_ref()?);
-        crate::swing_check::judge(taken, &mask, countable, |a| self.try_swing(a).ok())
+        crate::swing_check::judge(taken, &mask, exclude, countable, |a| self.try_swing(a).ok())
     }
 
     fn build_state(&self) -> GameView {

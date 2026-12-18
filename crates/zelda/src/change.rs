@@ -245,6 +245,9 @@ pub struct Credit {
     pub predictions: Vec<Prediction>,
     /// Settled this step: their weapon ended, the room was left, or they expired.
     pub settled: Vec<Settlement>,
+    /// (prediction id, target, weapon slots): a bomb's pending target a swing touched this step, its hit not a kill
+    /// ([`Prediction::swung`]; 2.0.5.1, `docs/demo-rewrite.md` §1.2: the decision that spoiled a bomb).
+    pub swung: Vec<(u64, u8, u8)>,
 }
 
 impl Credit {
@@ -321,6 +324,12 @@ impl Change {
             // death by no weapon: only weapon hits land (FableReward82 P3: else a pending bomb's target read as
             // "killed first" paid the swing held on it, and in a cave entrance `penalty-attack-cave`).
             let landed = FrameLog { hits: log.hits.iter().filter(|h| h.weapons != 0).copied().collect(), ended: log.ended };
+            // The bombs whose blast hurt a monster before the exit (2.0.5.1's bomb record, `crate::bomb_check`; the
+            // critic's wasted bomb ignores a step that changes room).
+            for h in landed.hits.iter().filter(|h| h.blast && !h.split && (h.damage > 0 || h.killed)) {
+                change.observed.blast_bombs |=
+                    h.weapons & (weapon_bit(crate::ledger::BOMB_1) | weapon_bit(crate::ledger::BOMB_2));
+            }
             ledger.discount(
                 change.frames,
                 &landed,
@@ -328,6 +337,7 @@ impl Change {
                 &mut change.enemies_stunned,
                 &mut change.items_gained,
             );
+            change.credit.swung = std::mem::take(&mut ledger.touched);
             change.credit.settled = ledger.cut_short(&change.previous);
         } else {
             let (prev, curr) = (change.previous.clone(), change.state.clone());
@@ -365,6 +375,7 @@ impl Change {
                 &mut change.enemies_stunned,
                 &mut change.items_gained,
             );
+            change.credit.swung = std::mem::take(&mut ledger.touched);
             // Settled when the weapon ends: its slot emptied on some frame of the step, or is inactive at its end.
             // Link died: the episode ends here, and nothing pending lands any more (Audit79, Dec 5: a hand's credit
             // stood when Link died before the blast); cut short, so a bomb whose slot is already empty is no spoil

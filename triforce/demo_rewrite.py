@@ -1,47 +1,46 @@
-"""The corrected split-swing corpus (2.0.5.1, the owner, Dec 15; ``docs/split-corpus.md``): demonstrations in which
-every sword swing is the right one, built from a version's official whole games and replayed with its student.
+"""The demonstration rewrite (2.0.5.1, the owner, Dec 15 and 17; ``docs/demo-rewrite.md``): a version's own
+demonstrations, from its official whole games, put right in three ways and replayed with its student, so no kept
+visit spoils a bomb with a swing, takes the wrong swing (plain against split), or lays a bomb that hits nothing.
 
-    python -m triforce.split_corpus scan SAMPLE --name NAME [--jobs N] [--limit N] [--rooms ROOM ...]
-    python -m triforce.split_corpus rewalk --name NAME --student TEAM [--jobs N] [--branches B] [--keep K]
+    python -m triforce.demo_rewrite scan SAMPLE --name NAME [--jobs N] [--limit N] [--rooms ROOM ...]
+    python -m triforce.demo_rewrite rewalk --name NAME --student TEAM [--jobs N] [--branches B] [--keep K]
                                        [--restarts R] [--patience P] [--budget-frames F] [--wall S]
                                        [--segment-frames F] [--act MODE] [--limit N] [--rooms ROOM ...]
-                                       [--retry REASON ...] [--estimate]
-    python -m triforce.split_corpus finish --name NAME --base DEMOS [--install] [--min-fixed F] [--force]
-    python -m triforce.split_corpus status --name NAME
+                                       [--retry REASON ...] [--trace] [--estimate]
+    python -m triforce.demo_rewrite finish --name NAME --base DEMOS [--install] [--min-fixed F] [--force] [--jobs N]
+    python -m triforce.demo_rewrite status --name NAME
 
-**A swing is right or wrong** by ``zelda::swing_check`` (``Env.judge_swing``): the swings are played from the
-decision's state and what each hits is counted; a split where a split of its kind would hit two monsters, a plain
-swing where a split would hit only one. Never by positions.
+**The three defects** (doc §1), each judged on the very play whose rows are kept: a **wrong swing**
+(``zelda::swing_check``, ``Env.judge_swing``: the swings played from the decision's state, a split where a split of
+its kind hits two monsters, a plain swing where it hits one; the swings that would spoil a live bomb are never the
+right one); a **missed bomb** (``Env.bombs``, ``zelda::bomb_check``: a bomb whose blast hurt no monster, opened no
+route wall and caught no Dodongo); a **bomb spoiled by a swing** (the critic's spoiled bomb with an unlanded target a
+swing touched).
 
-**Pass 1, scan** (one job; progress: replays inspected): every visit of the sample (``visit_index sample``: a
-version's games indexed and sampled as the mined demonstrations are) is played again through today's env and task
-from its entry state with its recorded actions (``visit_index.play_recorded``, without the converter's RAM check),
-every recorded swing judged. Each game's visits go to the ledger (``scan.jsonl``: per visit its status, its rows'
-count, its frames to the exit, its judged swings and the wrong ones) once all are done, its rows beside it
-(``scan/rows/<set>-<seed>.npz``). Exact: no visit is left out for a cheap reason, only swings are judged, and a
-plain swing with fewer than two counted monsters in the room is right without a try (no split can hit two).
+**The aids** (doc §2, ``Aids.decide``): at every decision of the rewalk, the student's chosen action is checked
+before it is played. BOMB d whose look-ahead hits nothing (``Env.check_bomb``) is masked; a swing while a bomb is
+live that would spoil it (``Env.check_spoil``) is masked with the swings sweeping its way (``sweep``); the student
+draws again from what is left (its act mode, the masked actions' probability zero), until an action passes (MOVE and
+WAIT always do); then a swing is judged and put right (``Aids.right_swing``).
 
-**Pass 2, rewalk** (one job; progress: visits rewalked): each visit with a wrong swing is played again from its
-entry state with its recorded actions up to the first wrong swing, the right swing is played instead, and the student
-plays on in a segment-wise beam search (``search``): ``--branches`` branches from the segment's start states, each to
-its next swing (judged and put right like the first) or the exit, a hit or a failed one discarded; the best
-``--keep`` survivors (most reward, then fewest frames) start the next segment; all of them hit: the segment again with
-other draws, at most ``--restarts`` times a visit. Branches are pruned once they pass the visit's own frames
-(``baseline``: its recorded actions' frames in today's env) or the best finisher's. Within ``--wall`` seconds a visit
-the fewest-frames finisher at or under the baseline wins, once it passes the visit index's criteria frame by frame
-(``visit_index.VisitJudge``: no hit, hidden ones included, no drop or key left, ...); none: the visit is dropped,
-never a slower or hit one (the reason in the ledger, ``rewalk.jsonl``).
+**Pass 1, scan** (one job; progress: replays inspected): every visit of the sample (``visit_index sample``, criteria
+version 3) played again through today's env from its entry state with its recorded actions
+(``visit_index.play_recorded``), every swing judged and every bomb followed; its defects in the ledger
+(``scan.jsonl``), its rows beside it (``scan/rows/``).
 
-**finish** writes the corpus: the base demonstrations (``--base``: a demos snapshot or folder, the mined files of
-the same sample) with the file of every route step a wrong swing was found in replaced by the step's right visits'
-rows (pass 1's) and its fixed visits' (pass 2's), and ``split-corpus.json`` (the manifest: the sample and every
-source game's SHA-1, the student's checkpoints and their SHA-1s, the code's commit, the knobs, and per room the visits
-scanned, needing a fix, fixed, dropped by reason, the frames against the baseline, hits 0); with ``--install`` it
-becomes the demos snapshot ``NAME`` (immutable; making it current is the lead's).
+**Pass 2, rewalk** (one job; progress: visits rewalked): each visit with a defect played to its first one, then a
+segment-wise beam search with the student from there (``Search``), every decision through the aids; a branch hit,
+failed, with a missed or spoiled bomb, or taking a refused treasure is discarded; the fastest verified finisher wins
+(``verify``: the replay, the visit criteria and the defects again), slower than the original or not (the owner,
+Dec 17: "MAY be slower than the original, but [...] as fast as we could get to with those threads").
 
-**The work folder** of a name is ``<store>/jobs/<job>-<label>/split-corpus/<NAME>/`` of the job that first scanned
-it, found again by name (``--work DIR`` puts it elsewhere): a stopped pass (SIGTERM: ``triforce job`` stopping it,
-``systemctl --user stop UNIT``) loses at most the games or visits in flight, and runs again from its ledger.
+**finish** (one job; progress: visits rechecked): every fixed visit replayed and checked again (``recheck``), then
+the base demonstrations with each rewritten route step's file rebuilt and ``demo-rewrite.json`` (the manifest); with
+``--install`` the demos snapshot ``NAME``.
+
+**The work folder** of a name is ``<store>/jobs/<job>-<label>/demo-rewrite/<NAME>/`` of the job that first scanned
+it, found again by name (``--work DIR`` puts it elsewhere): a stopped pass (SIGTERM) loses at most what was in flight
+and runs again from its ledger.
 """
 
 import argparse
@@ -62,20 +61,26 @@ import numpy as np
 from . import jobs, paths
 from . import visit_index as V
 
-KIND = 'split-corpus'
+KIND = 'demo-rewrite'
 PLAN = 'plan.json'
 SCAN_LEDGER = 'scan.jsonl'
 REWALK_LEDGER = 'rewalk.jsonl'
 SCAN_ROWS = 'scan/rows'
 REWALK_ROWS = 'rewalk/rows'
+TRACE = 'rewalk/trace'
 CORPUS = 'corpus'
-MANIFEST = 'split-corpus.json'
-SWING_KINDS = ('SWORD', 'BEAMS')
+MANIFEST = 'demo-rewrite.json'
+SWING_KINDS = ('SWORD', 'BEAMS')            # judged plain against split (zelda::swing_check)
+SPOIL_KINDS = ('SWORD', 'BEAMS', 'ARROW')   # spoil-checked while a bomb is live (the ledger's SWING_BITS)
+DEFECTS = ('wrong-swing', 'missed-bomb', 'spoiled-bomb')
+OPPOSITE = {'N': 'S', 'S': 'N', 'W': 'E', 'E': 'W'}
 RAM_SIZE = 0x2800                   # a recorded frame: RAM then PRG-RAM (``Env.take_frames``)
-DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 120.0,
+DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 240.0,
             'segment_frames': 480, 'act': 'student'}
 HOPELESS = 3                        # passes in a row with no branch surviving a segment end a visit with no finisher
+UNQUALIFIED_STOP = 8                # finishers failing the criteria, none passing: the visit stops (`unqualified`)
 EXCEPTION = 'exception'             # an item's status when it raised: done again by the next run, blocking finish
+DISCARDS = ('hit', 'failed', 'bomb-missed', 'bomb-spoiled', 'refused-taken', 'stuck', 'error')
 
 
 class CorpusError(Exception):
@@ -184,10 +189,20 @@ def parse_rooms(rooms) -> Optional[set]:
     return out
 
 
+def check_sample(header: dict, sample: Path) -> None:
+    """Refuses a sample of an index built under other visit criteria than this code's (version 3: a refused
+    treasure taken fails; doc §5)."""
+    if header.get('criteria_version') != V.CRITERIA_VERSION:
+        raise CorpusError(f"{sample}: sampled from an index of criteria version {header.get('criteria_version')}, "
+                          f"this code judges version {V.CRITERIA_VERSION}: build the index again (visit_index build "
+                          "+ merge), sample it again")
+
+
 def sample_tasks(sample: Path, route: str, rooms: Optional[set] = None) -> list:
     """The sample's games as ``scan_game`` tasks (route, the set's folder, its visits), in (set, seed) order; with
     ``rooms``, only the visits in those rooms (and only the games that have one)."""
     header, rows = V.read_sample(sample)
+    check_sample(header, sample)
     if rooms is not None:
         rows = [r for r in rows if room_of(r) in rooms]
     return [t for t in V.sample_games(header, rows, route=route) if t[2]]
@@ -205,28 +220,184 @@ def rows_name(key: str) -> str:
     return key.replace('/', '-') + '.npz'
 
 
+# ------------------------------------------------------------------------------------------------ the aids
+
+def joint(action) -> int:
+    """A (kind, direction, third) action's joint index (kind × 32 + direction × 4 + third)."""
+    k, d, u = (int(x) for x in action)
+    return k * 32 + d * 4 + u
+
+
+def text_of(action) -> str:
+    """A (kind, direction, third) action as text (``SWORD E SPLIT``, ``MOVE N 16``)."""
+    from .actions import Action                              # pylint: disable=import-outside-toplevel
+    return str(Action.from_indices(*(int(x) for x in action)))
+
+
+def indices(text: str) -> tuple:
+    from .demos import action_indices                        # pylint: disable=import-outside-toplevel
+    return tuple(action_indices(text))
+
+
+def sweep(text: str) -> list:
+    """The swings masked with ``text`` when it fails the spoil check, untested (doc §2.3, from the executor's sides: a
+    split ``K d SPLIT`` presses facing opposite(d) and turns to d, its beam leaves toward d): a plain ``SWORD d``
+    masks the SWORD and BEAMS swings through d (``d``, ``d SPLIT``, ``opposite(d) SPLIT``: the same blade, and a beam);
+    a plain ``BEAMS d`` only the BEAMS ones (its spoil may be the beam's alone); a split or an ARROW itself only."""
+    parts = text.split()
+    if parts[0] not in SWING_KINDS or 'SPLIT' in parts or parts[1] not in OPPOSITE:
+        return [text]
+    d, o = parts[1], OPPOSITE[parts[1]]
+    kinds = ('SWORD', 'BEAMS') if parts[0] == 'SWORD' else ('BEAMS',)
+    return [t for k in kinds for t in (f'{k} {d}', f'{k} {d} SPLIT', f'{k} {o} SPLIT')]
+
+
+class Aids:
+    """The checks at a decision (doc §2), each remembered by the machine (its RAM) and the action, so a later pass,
+    a verification or a sibling branch meeting the same state pays nothing; ``frames`` counts what they played
+    (the search's budget), ``tally`` what they did."""
+
+    def __init__(self):
+        self.memo: dict = {}
+        self.frames = 0
+        self.tally: Counter = Counter()
+
+    def _remember(self, env, what: str, key, play):
+        k = (hashlib.sha1(bytes(env.state.ram)).digest(), what, key)
+        if k not in self.memo:
+            out = play()
+            self.memo[k] = out
+            self.frames += self._cost(what, out)
+        else:
+            self.tally[f'{what}-remembered'] += 1
+        return self.memo[k]
+
+    @staticmethod
+    def _cost(what: str, out) -> int:
+        if out is None:
+            return 0
+        if what == 'judge':
+            return sum(t['frames'] for t in [out['taken'], *out['tries']])
+        return int(out['frames'])
+
+    def bomb(self, env, text: str) -> Optional[dict]:
+        """The bomb check (``Env.check_bomb``): None when BOMB lays no bomb."""
+        return self._remember(env, 'bomb', text, lambda: env.check_bomb(text))
+
+    def spoil(self, env, text: str) -> Optional[dict]:
+        """The spoil check (``Env.check_spoil``): None with no bomb live."""
+        return self._remember(env, 'spoil', text, lambda: env.check_spoil(text))
+
+    def judge(self, env, text: str, exclude: list) -> Optional[dict]:
+        return self._remember(env, 'judge', (text, tuple(exclude)),
+                              lambda: env.judge_swing(text, list(exclude) or None))
+
+    def right_swing(self, env, text: str, live: bool) -> tuple:
+        """The swing judge with its exclusions found lazily (doc §1.1, §2.1): judged; a right swing named while a bomb
+        is ``live`` is spoil-checked, and one that fails is excluded and the swing judged again. Right is then a
+        function of the state alone, the same in the scan, the rewalk and the verification. (the last judgement,
+        the right swing's text or None when ``text`` is right, the swings excluded)."""
+        spoilers: list = []
+        while True:
+            j = self.judge(env, text, spoilers)
+            if j is None or not j['wrong']:
+                return j, None, spoilers
+            right = j['right']
+            if live:
+                s = self.spoil(env, right)
+                if s is not None and s['fails']:
+                    spoilers.append(right)
+                    self.tally['judge-spoiler'] += 1
+                    continue
+            return j, right, spoilers
+
+    def decide(self, env, pick) -> tuple:
+        """One decision through the aids (doc §2.1): ``pick(masked)`` gives the action to check (a joint set it must
+        not be; None when nothing is left), until one passes. (the action to play or None: nothing left, the note:
+        what was drawn, masked and why, put right, played)."""
+        masked: set = set()
+        note: dict = {'drawn': [], 'masked': []}
+        live = bool(env.bombs['live'])
+        while True:
+            action = pick(masked)
+            if action is None:
+                self.tally['stuck'] += 1
+                note['stuck'] = True
+                return None, note
+            text = text_of(action)
+            note['drawn'].append(text)
+            kind = text.split()[0]
+            if kind == 'BOMB':
+                c = self.bomb(env, text)
+                if c is not None and not c['hits']:
+                    masked.add(joint(action))
+                    note['masked'].append([text, 'bomb-misses'])
+                    self.tally['bomb-masked'] += 1
+                    continue
+            if live and kind in SPOIL_KINDS:
+                s = self.spoil(env, text)
+                if s is not None and s['fails']:
+                    swept = sweep(text)
+                    masked.update(joint(indices(t)) for t in swept)
+                    note['masked'].append([text, f"spoils-{s['why']}", swept])
+                    self.tally['spoil-masked'] += 1
+                    self.tally['sweep-masked'] += len(swept) - 1
+                    continue
+            if kind in SWING_KINDS:
+                _, right, _ = self.right_swing(env, text, live)
+                if right is not None:
+                    action = indices(right)
+                    note['put_right'] = [text, right]
+                    self.tally['swing-put-right'] += 1
+            note['played'] = text_of(action)
+            return tuple(action), note
+
+
+def interesting(note: dict) -> bool:
+    """A decision the aids changed (something masked or put right)."""
+    return bool(note.get('masked') or note.get('put_right') or note.get('stuck'))
+
+
 # ------------------------------------------------------------------------------------------------ pass 1: scan
 
 def swing(text: str) -> bool:
     return text.split()[0] in SWING_KINDS
 
 
-def scan_visit(row: dict, route: str, replay: dict, game, links: Path) -> tuple[dict, Optional[dict]]:
-    """One visit played again with its recorded actions, every swing judged: (its ledger record, its rows or None)."""
+def bomb_defects(bombs: dict) -> list:
+    """The record's (``Env.bombs``) missed bombs and bombs spoiled by a swing, as defects (decision: the laying BOMB,
+    the first spoiling swing); a bomb still pending at the visit's end is judged by what it did so far."""
+    out = []
+    for b in [*bombs['ended'], *bombs['pending']]:
+        if b['spoiled_by_swing']:
+            out.append({'k': int(min(b['spoilers'])), 'kind': 'spoiled-bomb', 'laid': b['laid'],
+                        'spoilers': b['spoilers'], 'missed': b['missed']})
+        if b['missed']:
+            out.append({'k': int(b['laid']), 'kind': 'missed-bomb', 'predicted': b['predicted'],
+                        'cut_short': b['cut_short']})
+    return out
+
+
+def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aids,
+               check_ram: bool = True) -> tuple[dict, Optional[dict]]:
+    """One visit played again with its recorded actions, every swing judged and every bomb followed: (its ledger
+    record, its rows or None). The play is the converter's (``play_recorded``), its RAM check on as ``visit_index
+    demos`` has it: a visit that leaves the recording (``diverged``) is dropped as the base demos drop it, never a
+    rewrite candidate. ``check_ram=False`` is for the tests' fixture visits, which carry no whole replay."""
     from .demos import demo_arrays                           # pylint: disable=import-outside-toplevel
     from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
     step = _route_steps(route)[row['step']]
     out = {'step': row['step'], 'index': row['index'], 'room': row['room'], 'door': door_of_step(step),
            'family': row['specialist'], 'frame_in': row['frame_in'], 'decisions': row['decisions'],
            'recorded_frames': row['frames'], 'swings': 0, 'judged': 0, 'chances': 0, 'unjudged': 0, 'refused': 0,
-           'whys': Counter(), 'wrong': []}
-    judged = []
+           'whys': Counter(), 'defects': []}
+    defects = []
 
     def judge(env, k, text, frame):
         if not swing(text):
             return
         out['swings'] += 1
-        j = env.judge_swing(text)
+        j, right, spoilers = aids.right_swing(env, text, bool(env.bombs['live']))
         if j is None:
             out['unjudged'] += 1                             # the executor refused the recorded swing: reported
             return
@@ -235,18 +406,21 @@ def scan_visit(row: dict, route: str, replay: dict, game, links: Path) -> tuple[
         out['refused'] += j['refused']
         out['whys'][j['why']] += 1
         out['chances'] += any(t['sides'] == (True, True) and len(t['hit']) >= 2 for t in tries)
-        if j['wrong']:
-            right = next((t for t in tries if t['action'] == j['right']), None)
-            judged.append({'k': k, 'frame': frame, 'taken': text, 'why': j['why'], 'right': j['right'],
-                           'taken_hits': len(j['taken']['hit']),
-                           'right_hits': None if right is None else len(right['hit'])})
+        if right is not None:
+            hit = next((t for t in tries if t['action'] == right), None)
+            defects.append({'k': k, 'kind': 'wrong-swing', 'frame': frame, 'taken': text, 'why': j['why'],
+                            'right': right, 'excluded': spoilers, 'taken_hits': len(j['taken']['hit']),
+                            'right_hits': None if hit is None else len(hit['hit'])})
 
     try:
-        played = V.play_recorded(row, route, replay, game, links, check_ram=False, on_decision=judge)
+        played = V.play_recorded(row, route, replay, game, links, check_ram=check_ram, on_decision=judge)
     except V.Dropped as drop:
         out.update(status=drop.reason, detail=drop.detail)
         return out, None
-    out.update(status='ok', baseline=played.frames, wrong=judged)
+    bombs = played.env.bombs
+    defects += bomb_defects(bombs)
+    out.update(status='ok', baseline=played.frames, bombs=len(bombs['ended']),
+               defects=sorted(defects, key=lambda d: (d['k'], d['kind'])))
     return out, demo_arrays(played.observations, played.actions)
 
 
@@ -260,10 +434,12 @@ def scan_game(task: tuple) -> dict:
     rows = sorted(rows, key=lambda r: r['frame_in'])
     key = game_key(rows[0])
     visits, arrays = [], {}
+    aids = Aids()
 
     def raised(r: dict) -> dict:
         return {'step': r['step'], 'index': r['index'], 'room': r['room'], 'family': r['specialist'],
-                'frame_in': r['frame_in'], 'status': EXCEPTION, 'detail': traceback.format_exc(limit=8), 'wrong': []}
+                'frame_in': r['frame_in'], 'status': EXCEPTION, 'detail': traceback.format_exc(limit=8),
+                'defects': []}
 
     try:
         replay, game = V.game_replay(set_dir, rows[0]['replay'])
@@ -271,10 +447,10 @@ def scan_game(task: tuple) -> dict:
         replay = None
         visits = [raised(r) for r in rows]
     if replay is not None:
-        with tempfile.TemporaryDirectory(prefix='split-corpus-') as links:
+        with tempfile.TemporaryDirectory(prefix='demo-rewrite-') as links:
             for row in rows:
                 try:
-                    record, rows_of = scan_visit(row, route, replay, game, Path(links))
+                    record, rows_of = scan_visit(row, route, replay, game, Path(links), aids)
                 except Exception:                            # noqa: BLE001  the visit's, written down
                     record, rows_of = raised(row), None
                 visits.append(record)
@@ -288,7 +464,8 @@ def scan_game(task: tuple) -> dict:
         write_npz(Path(rows_dir) / name, arrays)
     return {'key': key, 'set': rows[0]['set'], 'seed': rows[0]['seed'], 'replay': rows[0]['replay'],
             'replay_sha1': sha1_file(Path(set_dir) / rows[0]['replay']), 'visits': visits, 'rows_file': name,
-            'version': swing_check_version(), 'seconds': round(time.time() - started, 2)}
+            'version': swing_check_version(), 'seconds': round(time.time() - started, 2),
+            'aids': dict(aids.tally), 'aid_frames': aids.frames}
 
 
 def scan(args) -> int:
@@ -299,7 +476,8 @@ def scan(args) -> int:
     jobs.require_job()
     folder = work_dir(args.name, args.work, create=True)
     plan = {'kind': KIND, 'name': args.name, 'route': args.route, 'sample': str(sample),
-            'sample_sha1': sha1_file(sample), 'swing_check': swing_check_version(), 'code': V.code_info()}
+            'sample_sha1': sha1_file(sample), 'swing_check': swing_check_version(), 'ram_check': True,
+            'criteria_version': V.CRITERIA_VERSION, 'code': V.code_info()}
     if (folder / PLAN).is_file():
         old = read_plan(folder)
         if (old['sample'], old['sample_sha1'], old['route']) != (plan['sample'], plan['sample_sha1'], plan['route']):
@@ -330,8 +508,10 @@ def scan(args) -> int:
         ledger.append(line)
         count['n'] += 1
         jobs.progress(count['n'], total, 'replays', label='scan')
-        wrong = sum(bool(v['wrong']) for v in line['visits'])
-        print(f"{line['key']}: {len(line['visits'])} visits, {wrong} with a wrong swing ({count['n']}/{total}, "
+        kinds = Counter(d['kind'] for v in line['visits'] for d in v.get('defects', []))
+        needs = sum(bool(v.get('defects')) for v in line['visits'])
+        print(f"{line['key']}: {len(line['visits'])} visits, {needs} to rewrite "
+              f"({', '.join(f'{k} {n}' for k, n in sorted(kinds.items())) or 'no defect'}) ({count['n']}/{total}, "
               f"{time.time() - started:.0f}s)", flush=True)
 
     code = stoppable(scan_game, work, args.jobs, each)
@@ -351,11 +531,18 @@ def latest_visits(lines: list) -> dict:
 
 
 def check_version(plan: dict) -> None:
-    """Refuses a work folder judged by another version of the swing rule (``zelda::swing_check::VERSION``), or whose
-    sample file changed since it was scanned."""
+    """Refuses a work folder judged by another version of the swing rule (``zelda::swing_check::VERSION``) or of the
+    visit criteria, scanned without the converter's RAM check (before Dec 17's issue 1), or whose sample file changed
+    since it was scanned."""
     if plan.get('swing_check') != swing_check_version():
         raise CorpusError(f"{plan['name']}: scanned with swing_check version {plan.get('swing_check')}, this code's "
                           f"is {swing_check_version()}: scan again under another name")
+    if plan.get('ram_check') is not True:
+        raise CorpusError(f"{plan['name']}: scanned without the converter's RAM check (its visits that left the "
+                          "recording kept): scan again under another name")
+    if plan.get('criteria_version') != V.CRITERIA_VERSION:
+        raise CorpusError(f"{plan['name']}: scanned under visit criteria {plan.get('criteria_version')}, this code's "
+                          f"are {V.CRITERIA_VERSION}: scan again under another name")
     if sha1_file(plan['sample']) != plan['sample_sha1']:
         raise CorpusError(f"{plan['name']}: {plan['sample']} changed since it was scanned (SHA-1 "
                           f"{plan['sample_sha1']}): scan again under another name")
@@ -490,18 +677,21 @@ def student_policy(spec: str, route: str, step: int) -> tuple[str, object, str, 
 class Node:
     """A segment's start (or a branch's end): the env's state there, its observation, Link's health, the frames since
     the visit's first decision, the reward so far, the student's log-probs and value at the observation (one forward,
-    kept for the branches that start here), the rows of the segment that led here (observation, action indices) and
-    the node before it; ``greedy``: on the student's own line."""
+    kept for the branches that start here), the rows of the segment that led here (observation, action indices),
+    the aids' notes of its decisions that something changed ((row index in the visit, note)) and the node before it;
+    ``greedy``: on the student's own line; ``failure``: a finisher's failed criterion (``Search.finish``), else None."""
 
-    __slots__ = ('state', 'obs', 'health', 'frames', 'reward', 'lp', 'value', 'rows', 'parent', 'swings',
-                 'overridden', 'greedy')
+    __slots__ = ('state', 'obs', 'health', 'frames', 'reward', 'lp', 'value', 'rows', 'notes', 'parent', 'swings',
+                 'overridden', 'greedy', 'failure')
 
     def __init__(self, state, obs, health: float, frames: int, reward: float, rows: list, parent: Optional['Node']):
         self.state, self.obs, self.health, self.frames, self.reward = state, obs, health, frames, reward
         self.rows, self.parent = rows, parent
+        self.notes: list = []
         self.lp, self.value = None, 0.0
         self.swings = self.overridden = 0
         self.greedy = False
+        self.failure: Optional[str] = None
 
     def all_rows(self) -> list:
         out, node = [], self
@@ -510,58 +700,72 @@ class Node:
             node = node.parent
         return out
 
+    def all_notes(self) -> list:
+        out, node = [], self
+        while node is not None:
+            out[:0] = node.notes
+            node = node.parent
+        return out
+
 
 class Search:
-    """One visit's search from the corrected swing (module doc; docs/split-corpus.md §3). ``env``: the visit's env;
-    ``policy``: the student; ``baseline``: the visit's own frames; ``verify(node)``: a finisher's failure of the
-    visit criteria, or None; ``tail``: the recorded actions after the corrected swing (one branch plays them first).
-    The budget is ``budget_frames`` frames emulated (branches, swing judgements and verifications; reproducible
-    whatever the machine's load), ``wall`` seconds a hard cap besides."""
+    """One visit's search from its first defect (module doc; docs/demo-rewrite.md §4). ``env``: the visit's env;
+    ``policy``: the student; ``baseline``: the original's frames (reported, never a bound: the owner, Dec 17);
+    ``verify(node)``: a finisher's failure of the visit criteria and the defects, or None; ``refuses``: the step
+    refuses its room's treasure (a branch that takes it is discarded). The budget is ``budget_frames`` frames emulated
+    (branches, the aids' checks and judgements, verifications; reproducible whatever the machine's load), ``wall``
+    seconds a hard cap besides, from ``started`` (``time.monotonic``; default now): tested before every decision of a
+    branch (a branch it stops ends ``out-of-time``), so a search overruns it by at most one decision's aids and one
+    finisher's verification; ``trace``: keep every branch's end (``--trace``)."""
 
-    def __init__(self, env, policy, act: str, baseline: int, knobs: dict, seed: int, swing_kinds, verify):
+    def __init__(self, env, policy, act: str, baseline: int, knobs: dict, seed: int, verify, refuses: bool = False,
+                 aids: Optional[Aids] = None, trace: bool = False, started: Optional[float] = None):
         self.env, self.policy, self.act, self.baseline, self.knobs = env, policy, act, baseline, knobs
         self.rng = np.random.default_rng(seed)
-        self.swing_kinds, self.verify = swing_kinds, verify
-        self.deadline = time.monotonic() + knobs['wall']
+        self.verify, self.refuses = verify, refuses
+        self.aids = aids if aids is not None else Aids()
+        self.deadline = (time.monotonic() if started is None else started) + knobs['wall']
         self.finishers: list = []
         self.tally: Counter = Counter()
-        self.judged: dict = {}
+        self.trace: Optional[list] = [] if trace else None
         self.spent = 0
+        self.taken_in = False
 
-    def bound(self) -> int:
-        """The most frames a branch may take: the baseline, or one under the fastest verified finisher."""
-        return min(self.baseline, min((f.frames for f in self.finishers), default=self.baseline + 1) - 1)
+    def bound(self) -> Optional[int]:
+        """The most frames a branch may take: one under the fastest verified finisher; None before there is one."""
+        return min(f.frames for f in self.finishers) - 1 if self.finishers else None
+
+    def used(self) -> int:
+        return self.spent + self.aids.frames
 
     def over(self) -> bool:
-        return self.spent >= self.knobs['budget_frames'] or time.monotonic() >= self.deadline
+        """The budget is spent: frames emulated, or the wall-clock cap (``tally['over_wall']`` says which)."""
+        return self.used() >= self.knobs['budget_frames'] or time.monotonic() >= self.deadline
 
-    def judge(self, action) -> Optional[dict]:
-        """``env.judge_swing``, remembered by the machine and the action (a later pass meets the same states)."""
-        key = (hashlib.sha1(bytes(self.env.state.ram)).digest(), tuple(action))
-        if key not in self.judged:
-            j = self.env.judge_swing(list(action))
-            self.judged[key] = j
-            if j is not None:
-                self.spent += sum(t['frames'] for t in [j['taken'], *j['tries']])
-        else:
-            self.tally['judge-remembered'] += 1
-        return self.judged[key]
+    def given_up(self) -> bool:
+        """``UNQUALIFIED_STOP`` finishers failed the visit criteria and none passed (FableDemoImpl P2: each costs a
+        replay, and such a line, a drop left say, is the student's habit there): stop, ``unqualified``."""
+        return not self.finishers and self.tally['unqualified'] >= UNQUALIFIED_STOP
 
     def forward(self, obs: dict) -> tuple[np.ndarray, float]:
         """The student's joint log-probs and value at ``obs``."""
         lp, values = self.policy.joint_log_probs({k: np.asarray(v)[None] for k, v in obs.items()})
         return np.asarray(lp[0], dtype=np.float32), float(np.asarray(values)[0])
 
-    def choose(self, obs: dict, greedy: bool, exclude=(), lp=None) -> tuple[tuple[int, int, int], int]:
-        """The student's action at ``obs`` (head indices) and its joint index: its most likely (``greedy``), else
-        drawn by the act mode ``act`` (``_native.act_probabilities``: the student's own, as its games drew, with no
-        stall count), never one of ``exclude`` (joint indices) while another is legal. ``lp``: the log-probs at
-        ``obs`` already computed."""
+    def choose(self, lp: np.ndarray, greedy: bool, masked=(), siblings=()) -> Optional[tuple[int, int, int]]:
+        """The student's action from its log-probs ``lp`` (head indices): its most likely (``greedy``), else drawn by
+        the act mode ``act`` (``_native.act_probabilities``: the student's own, as its games drew, with no stall
+        count). ``masked`` (the aids', joint indices) have probability zero, hard: None when nothing is left;
+        ``siblings`` (the first actions of the branches already started here) are left out while another is."""
         from . import _native                                # pylint: disable=import-outside-toplevel
-        lp = self.forward(obs)[0] if lp is None else lp
-        if exclude:
+        lp = lp.copy()
+        if masked:
+            lp[list(masked)] = -np.inf
+            if not np.isfinite(lp).any():
+                return None
+        if siblings:
             rest = lp.copy()
-            rest[list(exclude)] = -np.inf
+            rest[list(siblings)] = -np.inf
             if np.isfinite(rest).any():
                 lp = rest
         if greedy:
@@ -569,35 +773,58 @@ class Search:
         else:
             p = np.asarray(_native.act_probabilities(self.act, lp.tolist()), dtype=np.float64)
             j = int(self.rng.choice(len(p), p=p / p.sum()))
-        return (j // 32, (j // 4) % 8, j % 4), j
+        return j // 32, (j // 4) % 8, j % 4
 
-    def segment(self, node: Node, greedy: bool, exclude=(), script=None, to_end: bool = False) -> tuple:
+    def item_taken(self) -> bool:
+        """The room's item-taken flag (a refused treasure's, ``visit_index`` criteria version 3), as the env's state
+        reads it."""
+        return bool(self.env.state.room['item_taken'])
+
+    def segment(self, node: Node, greedy: bool, siblings=(), script=None, to_end: bool = False) -> tuple:
         """One branch from ``node`` to its next swing (judged, put right where wrong), the exit, or ``segment_frames``
-        on (``to_end``: to the exit): ``('survive' | 'finish', Node, first joint)``, or ``('hit' | 'failed' |
-        'pruned' | 'error', detail, first joint)``. ``script``: action indices played first while the mask allows
-        them (the recorded tail); ``exclude``: joint indices the first drawn action is not (its siblings')."""
-        from .demos import action_indices, legal             # pylint: disable=import-outside-toplevel
+        on (``to_end``: to the exit), every decision through the aids (``Aids.decide``): ``('survive' | 'finish',
+        Node, first joint)``, or (a discard (``DISCARDS``), ``'pruned'`` or ``'out-of-time'`` (the wall), detail,
+        first joint). ``script``: action indices played first while the aids let them through (the recorded tail; the
+        first one masked ends it); ``siblings``: joint indices the first drawn action is not."""
+        from .demos import legal                             # pylint: disable=import-outside-toplevel
         from .model import MASK_KEY                          # pylint: disable=import-outside-toplevel
         env, bound = self.env, self.bound()
         env.load(node.state)
         obs, health, frames, reward = node.obs, node.health, node.frames, node.reward
-        rows, swings, overridden, first, cached = [], 0, 0, None, node.lp
+        rows, notes, swings, overridden, first, lp = [], [], 0, 0, None, node.lp
         script = list(script or ())
+        ended_base = len(env.bombs['ended'])
+        base = len(node.all_rows())
         while True:
-            if script and legal(obs[MASK_KEY], script[0]):
-                action, joint = tuple(script.pop(0)), None
-            else:
-                script = []
-                action, joint = self.choose(obs, greedy, exclude if first is None else (), cached)
-            cached = None
-            first = joint if first is None else first
-            swung = action[0] in self.swing_kinds
-            if swung:
-                swings += 1
-                j = self.judge(action)
-                if j is not None and j['wrong']:
-                    action = action_indices(j['right'])
-                    overridden += 1
+            if time.monotonic() >= self.deadline:
+                return 'out-of-time', f'decision {len(rows)}: the wall ({self.knobs["wall"]:g} s)', first
+            if lp is None:
+                lp = self.forward(obs)[0]
+            scripted = tuple(script[0]) if script and legal(obs[MASK_KEY], script[0]) else None
+            on_script = [scripted is not None]
+
+            def pick(masked, lp=lp, scripted=scripted, on_script=on_script):
+                if scripted is not None and on_script[0] and joint(scripted) not in masked:
+                    return scripted
+                on_script[0] = False
+                return self.choose(lp, greedy, masked, siblings if first is None else ())
+
+            action, note = self.aids.decide(env, pick)
+            lp = None
+            if script:
+                if on_script[0]:
+                    script.pop(0)
+                else:
+                    script = []
+            if action is None:
+                return 'stuck', f'decision {len(rows)}: the aids left nothing', first
+            first = joint(action) if first is None else first
+            # The segment closes at a swing the student chose (judged, and put right where wrong, whatever is played).
+            swung = note['drawn'][-1].split()[0] in SWING_KINDS
+            swings += swung
+            overridden += 'put_right' in note
+            if interesting(note):
+                notes.append((base + len(rows), note))
             rows.append((obs, action))
             try:
                 obs, r, terminated, truncated, info = env.step(list(action))
@@ -610,56 +837,82 @@ class Search:
             if float(info['health']) < health:
                 return 'hit', f"health {health:g} -> {float(info['health']):g} at frame {frames}", first
             health = float(info['health'])
-            if frames > bound:
+            ended = env.bombs['ended']
+            for b in ended[ended_base:]:
+                if b['spoiled_by_swing']:
+                    return 'bomb-spoiled', f"the bomb laid at decision {b['laid']} spoiled at frame {frames}", first
+                if b['missed']:
+                    return 'bomb-missed', f"the bomb laid at decision {b['laid']} hit nothing (frame {frames})", first
+            ended_base = len(ended)
+            if self.refuses and not self.taken_in and self.item_taken():
+                return 'refused-taken', f'the refused treasure taken at frame {frames}', first
+            if bound is not None and frames > bound:
                 return 'pruned', f'{frames} frames, past {bound}', first
-            ended = terminated or truncated
-            if ended and info.get('outcome') != 'success':
+            done = terminated or truncated
+            if done and info.get('outcome') != 'success':
                 return 'failed', str(info.get('ending')), first
+            if done and any(b['missed'] for b in env.bombs['pending']):
+                return 'bomb-missed', f'a bomb still pending at the end hit nothing (frame {frames})', first
             boundary = swung or frames - node.frames >= self.knobs['segment_frames']
-            if ended or (boundary and not to_end):
-                out = Node(None if ended else env.save(), obs, health, frames, reward, rows, node)
+            if done or (boundary and not to_end):
+                out = Node(None if done else env.save(), obs, health, frames, reward, rows, node)
+                out.notes = notes
                 out.swings, out.overridden = node.swings + swings, node.overridden + overridden
-                if not ended:
+                if not done:
                     out.lp, out.value = self.forward(obs)
-                return ('finish' if ended else 'survive'), out, first
+                return ('finish' if done else 'survive'), out, first
 
     def finish(self, node: Node) -> None:
-        """A branch at the exit: a finisher once it passes the visit criteria (only verified finishers bound the
-        search), else counted as ``unqualified``."""
+        """A branch at the exit: a finisher once it passes the visit criteria and the defects (only verified
+        finishers bound the search), else counted as ``unqualified``."""
         self.spent += node.frames
         failure = self.verify(node)
         if failure is None:
             self.finishers.append(node)
         else:
+            node.failure = failure['reason']
             self.tally['unqualified'] += 1
             self.tally[f"unqualified:{failure['reason']}"] += 1
 
+    def record(self, how: str, out, passes: int, rounds: int) -> None:
+        """A branch's end in the trace: a finish's frames (verified, or the criterion it failed), a discard's or
+        prune's detail."""
+        if self.trace is not None:
+            node = isinstance(out, Node)
+            self.trace.append({'pass': passes, 'round': rounds, 'how': how, 'frames': out.frames if node else None,
+                               'detail': out.failure if node else out,
+                               'verified': node and out in self.finishers})
+
     def tail(self, root: Node, script: list) -> None:
-        """The recorded actions after the corrected swing, each swing judged, then the student's own line, to the exit
-        in one branch: where the correction changed little, a finisher at the visit's own speed for one line's cost."""
+        """The recorded actions from the first defect through the aids, then the student's own line, to the exit in
+        one branch: where the correction changed little, a finisher near the visit's own speed for one line's cost."""
         how, out, _ = self.segment(root, True, script=script, to_end=True)
         self.tally['tail:' + how] += 1
         if how == 'finish':
             self.finish(out)
+        self.record('tail:' + how, out, 0, 0)
 
     def run(self, root: Node, script: Optional[list] = None) -> tuple[list, Counter]:
         """Beam passes from ``root`` (each segment by segment: ``branches`` branches over the frontier, siblings'
         first actions all different, the best ``keep`` survivors by reward so far plus the student's value the next
-        frontier; every branch of a segment hit or failed: the segment again, at most ``restarts`` times), every
-        branch bounded by the baseline and the fastest verified finisher, until the budget is spent or, once a
-        finisher exists, ``patience`` passes in a row find none faster; with none, until ``HOPELESS`` passes in a row
-        in which no branch survives a segment (``tally['hopeless']``: every line is hit or fails at once). The
-        verified finishers, fewest frames first, and the tally."""
+        frontier; every branch of a segment discarded: the segment again, at most ``restarts`` times), every branch
+        bounded by the fastest verified finisher, until the budget is spent or, once a finisher exists, ``patience``
+        passes in a row find none faster; with none, until ``HOPELESS`` passes in a row in which no branch survives a
+        segment (``tally['hopeless']``). The verified finishers, fewest frames first, and the tally."""
+        if self.refuses:
+            self.env.load(root.state)
+            self.taken_in = self.item_taken()
         if script is not None:
             self.tail(root, script)
         root.greedy = True
         idle = dead = 0
-        while not self.over() and not (self.finishers and idle >= self.knobs['patience']):
+        restarting = False
+        while not self.over() and not self.given_up() and not (self.finishers and idle >= self.knobs['patience']):
             if not self.finishers and dead >= HOPELESS:
                 self.tally['hopeless'] = 1
                 break
             best, frontier, alive = self.bound(), [root], False
-            while frontier and not self.over():
+            while frontier and not self.over() and not self.given_up():
                 per = max(1, self.knobs['branches'] // len(frontier))
                 children, seen, ended = [], set(), Counter()
                 for node in frontier:
@@ -667,7 +920,8 @@ class Search:
                     for b in range(per):
                         if self.over():
                             break
-                        greedy = node.greedy and b == 0
+                        # The student's own line once a segment: a restart draws again instead.
+                        greedy = node.greedy and b == 0 and not restarting
                         how, out, first = self.segment(node, greedy, () if greedy else firsts)
                         if first is not None:
                             firsts.add(first)
@@ -684,31 +938,61 @@ class Search:
                             if mark not in seen:             # two branches at the same machine are one
                                 seen.add(mark)
                                 children.append(out)
+                        if how != 'survive':
+                            self.record(how, out, self.tally['passes'], self.tally['rounds'])
                 self.tally['rounds'] += 1
-                children = [c for c in children if c.frames <= self.bound()]
-                if not children and not ended['finish'] and not ended['pruned'] \
+                bound = self.bound()
+                children = [c for c in children if bound is None or c.frames <= bound]
+                if not children and not ended['finish'] and not ended['pruned'] and not self.over() \
                         and self.tally['restarts'] < self.knobs['restarts']:
-                    self.tally['restarts'] += 1              # every branch hit or failed: the segment again
+                    self.tally['restarts'] += 1              # every branch discarded: the segment again (a visit's cap)
+                    if self.trace is not None:
+                        self.trace.append({'pass': self.tally['passes'], 'round': self.tally['rounds'] - 1,
+                                           'how': 'restart', 'frames': None, 'detail': dict(ended),
+                                           'verified': False})
+                    restarting = True
                     continue
+                restarting = False
                 frontier = sorted(children, key=lambda c: (-(c.reward + c.value), c.frames))[:self.knobs['keep']]
+            if self.trace is not None:
+                self.trace.extend({'pass': self.tally['passes'], 'how': 'running-at-end', 'frames': c.frames}
+                                  for c in frontier)
             root.greedy = False                              # the student's own line: the first pass only
             self.tally['passes'] += 1
             dead = 0 if alive else dead + 1
             if self.finishers:
-                idle = 0 if self.bound() < best else idle + 1
+                now = self.bound()
+                idle = 0 if best is None or now < best else idle + 1
+        self.tally.update({f'aid:{k}': v for k, v in self.aids.tally.items()})
         self.tally['over_budget'] = int(self.over())
-        self.tally['frames_spent'] = self.spent
+        self.tally['over_wall'] = int(time.monotonic() >= self.deadline)
+        self.tally['given_up'] = int(self.given_up())
+        self.tally['frames_spent'] = self.used()
+        self.tally['aid_frames'] = self.aids.frames
         return sorted(self.finishers, key=lambda f: f.frames), self.tally
 
 
-def verify(row: dict, route: str, replay: dict, game, links: Path, rows: list, frames: int) -> tuple:
-    """A finisher's rows (observation, action indices) played again from the visit's entry state in a fresh episode
-    with every frame recorded, and judged as the visit index judges a visit: the record's criteria
-    (``visit_index.record_failures``: the right exit, nothing cheated, no clip on a plain way, health) and every
-    frame's (``visit_index.VisitJudge``: no hit, hidden ones included, no drop or key left, ...). The replay must see
-    each row's observation as the search saw it, allow each action, and end on the frame the search did (what makes
-    ``Env.load`` exact a tested invariant on every fixed visit). (failure or None, the replay's rows as
-    ``demos.demo_arrays`` gives them or None)."""
+def audit_rows(env, aids: Aids) -> Optional[str]:
+    """The defects of an episode played to its end (doc §4, §7): a missed bomb or one spoiled by a swing in the env's
+    record (``Env.bombs``: the bombs that ended, and those still pending as if they ended now); None when there is
+    none. The swings are judged as they are played (``replay_rows``)."""
+    bombs = env.bombs
+    ends = [*bombs['ended'], *bombs['pending']]
+    if any(b['spoiled_by_swing'] for b in ends):
+        return 'bomb-spoiled'
+    if any(b['missed'] for b in ends):
+        return 'bomb-missed'
+    return None
+
+
+def replay_rows(row: dict, route: str, replay: dict, game, links: Path, actions: list, frames: int, aids: Aids,
+                seen: Optional[list] = None) -> tuple:
+    """Rows' actions played again from the visit's entry state in a fresh episode with every frame recorded, and
+    judged as the visit index judges a visit (``visit_index.record_failures`` and ``VisitJudge``: the right exit,
+    nothing cheated, no hit, no drop left, ...) and for the three defects (every swing judged as it is played,
+    ``Aids.right_swing``; every bomb's end, ``audit_rows``). ``seen``: the observations the search saw, which the
+    replay must see too; every action must be allowed, and the episode end on ``frames``. (failure or None, the
+    replay's rows as ``demos.demo_arrays`` gives them or None)."""
     from .demos import demo_arrays, legal                    # pylint: disable=import-outside-toplevel
     from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
 
@@ -722,21 +1006,33 @@ def verify(row: dict, route: str, replay: dict, game, links: Path, rows: list, f
     observations, info = [], {}
     try:
         env, obs = V.reset_visit(row, route, link, bool(replay['visits'][row['index']].get('clips_allowed', True)))
-        for k, (seen, action) in enumerate(rows):
-            if sorted(obs) != sorted(seen) or not all(np.array_equal(obs[key], seen[key]) for key in obs):
-                return fail('rows-differ', f'decision {k}: the replay observes another state than the search')
+        for k, action in enumerate(actions):
+            action = tuple(int(x) for x in action)
+            if seen is not None:
+                want = seen[k]
+                if sorted(obs) != sorted(want) or not all(np.array_equal(obs[key], want[key]) for key in obs):
+                    return fail('rows-differ', f'decision {k}: the replay observes another state than the search')
             if not legal(obs[MASK_KEY], action):
                 return fail('masked', f'decision {k}: {action} masked')
+            text = text_of(action)
+            if text.split()[0] in SWING_KINDS:
+                _, right, _ = aids.right_swing(env, text, bool(env.bombs['live']))
+                if right is not None:
+                    return {'criterion': 'defects', 'reason': 'wrong-swing',
+                            'detail': f'decision {k}: {text}, the right swing {right}', 'frame': None}, None
             observations.append(obs)
             obs, _, terminated, truncated, info = env.step(list(action))
-            if (terminated or truncated) and k + 1 < len(rows):
-                return fail('differs', f"decision {k} of {len(rows)} ended the episode ({info.get('ending')})")
+            if (terminated or truncated) and k + 1 < len(actions):
+                return fail('differs', f"decision {k} of {len(actions)} ended the episode ({info.get('ending')})")
         recorded = env.take_frames()
     finally:
         env.record_frames(False)
     if int(info.get('total_frames', -1)) != frames or info.get('outcome') != 'success':
         return fail('differs', f"played again: {info.get('total_frames')} frames, {info.get('outcome')}; the search "
                                f"saw {frames}, success")
+    defect = audit_rows(env, aids)
+    if defect is not None:
+        return {'criterion': 'defects', 'reason': defect, 'detail': str(env.bombs['ended']), 'frame': None}, None
     ram = np.frombuffer(recorded, np.uint8).reshape(-1, RAM_SIZE)
     end = ram[-1].tobytes()
     cheated = info.get('cheated') or {}
@@ -755,72 +1051,82 @@ def verify(row: dict, route: str, replay: dict, game, links: Path, rows: list, f
         if judge.done:
             break
     failure = judge.finish(len(ram) - 1)
-    return (failure, None) if failure else (None, demo_arrays(observations, [a for _, a in rows]))
+    return (failure, None) if failure else (None, demo_arrays(observations, [tuple(a) for a in actions]))
+
+
+def verify(row: dict, route: str, replay: dict, game, links: Path, rows: list, frames: int, aids: Aids) -> tuple:
+    """A finisher's rows (observation, action indices) played again (``replay_rows``): the replay must see each row's
+    observation as the search saw it (what makes ``Env.load`` exact a tested invariant on every fixed visit)."""
+    return replay_rows(row, route, replay, game, links, [a for _, a in rows], frames, aids, seen=[o for o, _ in rows])
+
+
+def corrections(notes: list) -> dict:
+    """What the aids changed on a line, by kind (its decisions' notes)."""
+    out: Counter = Counter()
+    for _, note in notes:
+        for masked in note.get('masked', []):
+            out['bomb-masked' if masked[1] == 'bomb-misses' else 'spoil-masked'] += 1
+        out['swing-put-right'] += 'put_right' in note
+    return {k: v for k, v in out.items() if v}
 
 
 def rewalk_visit(task: tuple) -> dict:
-    """One visit with a wrong swing rewalked (module doc): its ledger line, its rows (the verified replay's) written to
-    ``rows_dir``. An unexpected exception is the line's (``status: exception`` with its traceback), not the pass's: a
-    rerun tries it again."""
+    """One visit with a defect rewalked (module doc): its ledger line, its rows (the verified replay's) written to
+    ``rows_dir``; with ``trace``, every branch's end and the chosen line's decisions to ``trace_dir``. An unexpected
+    exception is the line's (``status: exception`` with its traceback), not the pass's: a rerun tries it again."""
     import traceback                                         # pylint: disable=import-outside-toplevel
-    from .demos import action_indices                        # pylint: disable=import-outside-toplevel
-    route, set_dir, row, first, baseline, spec, knobs, rows_dir = task
-    started = time.time()
+    route, set_dir, row, defects, baseline, spec, knobs, rows_dir, trace_dir = task
+    started, clock = time.time(), time.monotonic()            # the wall counts the student's load and the prefix
     key = visit_key(row)
+    first = min(defects, key=lambda d: (d['k'], d['kind']))
     out = {'key': key, 'set': row['set'], 'seed': row['seed'], 'index': row['index'], 'step': row['step'],
-           'room': row['room'], 'family': row['specialist'], 'baseline': baseline, 'first_wrong': first,
-           'knobs': knobs, 'version': swing_check_version()}
-    swing_kinds = {action_indices('SWORD N')[0], action_indices('BEAMS N')[0]}
+           'room': row['room'], 'family': row['specialist'], 'baseline': baseline, 'first': first,
+           'defects': sorted({d['kind'] for d in defects}), 'knobs': knobs, 'version': swing_check_version()}
     try:
         slot, policy, checkpoint, act = student_policy(spec, route, row['step'])
         act = act if knobs['act'] == 'student' else knobs['act']
         out['student'] = {'slot': slot, 'checkpoint': checkpoint, 'act': act}
         replay, game = V.game_replay(set_dir, row['replay'])
-        with tempfile.TemporaryDirectory(prefix='split-corpus-') as links:
+        with tempfile.TemporaryDirectory(prefix='demo-rewrite-') as links:
             links = Path(links)
             played = V.play_recorded(row, route, replay, game, links, check_ram=False, stop=first['k'])
-            env, obs = played.env, played.obs
-            j = env.judge_swing(first['taken'])
-            if j is None or not j['wrong']:
-                raise V.Dropped('rejudged', f"the swing at decision {first['k']} judged {j and j['why']} again")
-            right = action_indices(j['right'])
-            health = float(env.state.health)
-            obs2, r, terminated, truncated, info = env.step(list(right))
-            if float(info['health']) < health or terminated or truncated:
-                raise V.Dropped('right-swing', f"the right swing {j['right']} ends the visit or is hit "
-                                               f"({info.get('ending')}, health {info['health']})")
-            # The search counts frames by the step's `total_frames`, the baseline by the snapshot's: one count.
-            if int(info['total_frames']) != int(env.snapshot().total_frames):
-                raise V.Dropped('error', f"total_frames {info['total_frames']} in the step's info, "
-                                         f"{env.snapshot().total_frames} in the session")
-            prefix = list(zip(played.observations, played.actions)) + [(obs, right)]
-            root = Node(env.save(), obs2, float(info['health']), int(info['total_frames']), float(r), prefix, None)
-            root.swings = root.overridden = 1
+            env = played.env
+            prefix = list(zip(played.observations, played.actions))
+            root = Node(env.save(), played.obs, float(env.state.health), int(played.frames), 0.0, prefix, None)
             lo = int(np.searchsorted(replay['frames'], row['frame_in']))
-            tail = [action_indices(V.action_text(replay['table'], replay['actions'][lo + i]))
-                    for i in range(first['k'] + 1, row['decisions'])]
+            tail = [indices(V.action_text(replay['table'], replay['actions'][lo + i]))
+                    for i in range(first['k'], row['decisions'])]
+            aids = Aids()
             verified = {}
 
             def check(node):
-                failure, arrays = verify(row, route, replay, game, links, node.all_rows(), node.frames)
+                failure, arrays = verify(row, route, replay, game, links, node.all_rows(), node.frames, aids)
                 if failure is None:
                     verified[id(node)] = arrays
                 return failure
 
             seed = int.from_bytes(hashlib.sha1(key.encode()).digest()[:8], 'little')
-            finishers, tally = Search(env, policy, act, baseline, knobs, seed, swing_kinds, check).run(root, tail)
+            refuses = V.treasure_rule(_route(route).steps[row['step']])[0] == 'refuse'
+            search = Search(env, policy, act, baseline, knobs, seed, check, refuses=refuses, aids=aids,
+                            trace=bool(trace_dir), started=clock)
+            finishers, tally = search.run(root, tail)
             out['search'] = dict(tally)
             out['finishers'] = [f.frames for f in finishers]
             if finishers:
                 f = finishers[0]
                 arrays = verified[id(f)]
                 write_npz(Path(rows_dir) / rows_name(key), arrays)
-                out.update(status='fixed', frames=f.frames, rows=int(len(arrays['actions'])), swings=f.swings,
-                           overridden=f.overridden)
+                notes = f.all_notes()
+                out.update(status='fixed', frames=f.frames, over=f.frames - baseline,
+                           rows=int(len(arrays['actions'])), swings=f.swings, overridden=f.overridden,
+                           corrections=corrections(notes))
             else:
                 # Over budget whenever the budget ran out (the retry sweep's reason), whatever was unqualified.
                 out['status'] = ('over-budget' if tally['over_budget'] else 'no-safe-branch' if tally['hopeless']
                                  else 'unqualified' if tally['unqualified'] else 'no-safe-branch')
+            if trace_dir:
+                chosen = finishers[0] if finishers else None
+                write_trace(Path(trace_dir) / f"{key.replace('/', '-')}.json", out, search, chosen, root)
     except V.Dropped as drop:
         out.update(status=drop.reason, detail=drop.detail)
     except Exception:                                        # noqa: BLE001  the visit's, written down
@@ -829,16 +1135,32 @@ def rewalk_visit(task: tuple) -> dict:
     return out
 
 
+def write_trace(path: Path, line: dict, search: Search, chosen: Optional[Node], root: Node) -> None:
+    """``--trace``: every branch's end, every verified finisher's frames, and the chosen line's decisions from the
+    first defect on (what the student drew, what the aids masked and why, what was played)."""
+    from .events import write_json_atomic                    # pylint: disable=import-outside-toplevel
+    decisions = []
+    if chosen is not None:
+        rows = chosen.all_rows()
+        notes = dict(chosen.all_notes())
+        for k in range(len(root.rows), len(rows)):
+            decisions.append({'k': k, 'played': text_of(rows[k][1]), **notes.get(k, {})})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(path, {'line': line, 'branches': search.trace or [],
+                             'finishers': sorted(f.frames for f in search.finishers), 'root_decision': len(root.rows),
+                             'chosen': None if chosen is None else chosen.frames, 'decisions': decisions})
+
+
 def swing_check_version() -> int:
     from . import _native                                    # pylint: disable=import-outside-toplevel
     return int(_native.SWING_CHECK_VERSION)
 
 
-def wrong_visits(folder: Path, rooms: Optional[set] = None, families: Optional[set] = None) -> list:
-    """Every scanned visit with a wrong swing (in ``rooms``, of ``families``), as (game line, visit record), in (set,
-    seed, frame) order."""
+def needing(folder: Path, rooms: Optional[set] = None, families: Optional[set] = None) -> list:
+    """Every scanned visit with a defect (in ``rooms``, of ``families``), as (game line, visit record), in (set, seed,
+    frame) order."""
     out = [(line, v) for line, v in latest_visits(Ledger(folder / SCAN_LEDGER).lines()).values()
-           if v['status'] == 'ok' and v['wrong'] and (rooms is None or v['room'] in rooms)
+           if v['status'] == 'ok' and v['defects'] and (rooms is None or v['room'] in rooms)
            and (not families or v['family'] in families)]
     return sorted(out, key=lambda lv: (lv[0]['set'], lv[0]['seed'], lv[1]['frame_in']))
 
@@ -872,7 +1194,7 @@ def rewalk(args) -> int:
     rooms = parse_rooms(args.rooms)
     header, sampled = V.read_sample(plan['sample'])
     by_key = {visit_key(r): r for r in sampled}
-    wrong = wrong_visits(folder, rooms, set(args.families or ()))
+    todo_all = needing(folder, rooms, set(args.families or ()))
     ledger = Ledger(folder / REWALK_LEDGER)
     # A visit is done unless it errored or ended in a reason given to --retry (its new line supersedes the old).
     retry = {EXCEPTION, *(args.retry or ())}
@@ -881,13 +1203,15 @@ def rewalk(args) -> int:
     if old is not None and done and old['student'] != args.student:
         raise CorpusError(f"{folder}: rewalked with --student {old['student']}, not {args.student}: the same student "
                           "to go on, or another name")
-    finished = [done[k] for k in (f"{line['key']}/{v['index']}" for line, v in wrong) if k in done]
-    todo = [(line, v) for line, v in wrong if f"{line['key']}/{v['index']}" not in done]
+    finished = [done[k] for k in (f"{line['key']}/{v['index']}" for line, v in todo_all) if k in done]
+    todo = [(line, v) for line, v in todo_all if f"{line['key']}/{v['index']}" not in done]
     if args.limit is not None:
         todo = todo[:max(0, args.limit - len(finished))]
     total = len(finished) + len(todo)
     where = f" in {', '.join(sorted(rooms))}" if rooms else ''
-    print(f"rewalk {args.name}: {len(wrong)} visits with a wrong swing{where}, {len(finished)} rewalked, {len(todo)} "
+    kinds = Counter(d['kind'] for _, v in todo_all for d in {d['kind']: d for d in v['defects']}.values())
+    print(f"rewalk {args.name}: {len(todo_all)} visits to rewrite{where} "
+          f"({', '.join(f'{k} {n}' for k, n in sorted(kinds.items()))}), {len(finished)} rewalked, {len(todo)} "
           f"to rewalk now (retrying {', '.join(sorted(retry))}); student {args.student}; {knobs}", flush=True)
     print(estimate_text(len(todo), list(done.values()), knobs, args.jobs), flush=True)
     if args.estimate:
@@ -908,8 +1232,9 @@ def rewalk(args) -> int:
                       'checkpoints': {**(old or {}).get('checkpoints', {}), **checkpoints}}
     write_plan(folder, plan)
     stems = set_dirs(header)
-    work = [(plan['route'], stems[line['set']], by_key[f"{line['key']}/{v['index']}"], v['wrong'][0], v['baseline'],
-             args.student, knobs, str(folder / REWALK_ROWS)) for line, v in todo]
+    trace_dir = str(folder / TRACE) if args.trace else None
+    work = [(plan['route'], stems[line['set']], by_key[f"{line['key']}/{v['index']}"], v['defects'], v['baseline'],
+             args.student, knobs, str(folder / REWALK_ROWS), trace_dir) for line, v in todo]
     count = {'n': len(finished)}
     jobs.progress(count['n'], total, 'visits', label='rewalk', force=True)
     started = time.time()
@@ -918,10 +1243,10 @@ def rewalk(args) -> int:
         ledger.append(line)
         count['n'] += 1
         jobs.progress(count['n'], total, 'visits', label='rewalk')
-        saved = f", {line['baseline'] - line['frames']} frames under its {line['baseline']}" \
+        speed = f", {line['frames']} frames against the original's {line['baseline']}" \
             if line['status'] == 'fixed' else ''
-        print(f"{line['key']} {line['room']}: {line['status']}{saved} in {line['seconds']:.0f}s ({count['n']}/"
-              f"{total}, {time.time() - started:.0f}s)", flush=True)
+        print(f"{line['key']} {line['room']} ({', '.join(line['defects'])}): {line['status']}{speed} in "
+              f"{line['seconds']:.0f}s ({count['n']}/{total}, {time.time() - started:.0f}s)", flush=True)
 
     code = stoppable(rewalk_visit, work, args.jobs, each)
     print(summary_text(folder), flush=True)
@@ -930,12 +1255,22 @@ def rewalk(args) -> int:
 
 # ------------------------------------------------------------------------------------------------ the corpus
 
+def over_text(over: list) -> dict:
+    """Fixed visits' frames against their originals: how many at or under, and the distribution above."""
+    above = sorted(o for o in over if o > 0)
+    pct = lambda q: above[min(len(above) - 1, int(q * len(above)))] if above else None   # noqa: E731
+    return {'fixed': len(over), 'at_or_under': len(over) - len(above), 'over': len(above),
+            'over_median': pct(0.5), 'over_p90': pct(0.9), 'over_max': above[-1] if above else None,
+            'saved': -sum(o for o in over if o < 0)}
+
+
 def room_table(folder: Path) -> dict:
-    """Per route step (its room and door): visits scanned (ok), dropped by the scan, with a wrong swing, fixed,
-    dropped by the rewalk (by reason), frames fixed against their baselines, swings judged (by verdict), swings the
-    executor refused to play (``unjudged``) and two-sided chances."""
+    """Per route step (its room and door): visits scanned (ok), dropped by the scan, needing a rewrite (by defect),
+    fixed, dropped by the rewalk (by reason), the fixed visits' frames against their originals, the corrections, the
+    swings judged (by verdict), unjudged and refused swings, two-sided chances and bombs laid."""
     rewalked = Ledger(folder / REWALK_LEDGER).done()
     table = defaultdict(Counter)
+    overs = defaultdict(list)
     names = {}
     for key, (line, v) in latest_visits(Ledger(folder / SCAN_LEDGER).lines()).items():
         t = table[v['step']]
@@ -947,12 +1282,13 @@ def room_table(folder: Path) -> dict:
             t[f"scan-dropped:{v['status']}"] += 1
             continue
         t['scanned'] += 1
-        for field in ('swings', 'chances', 'unjudged', 'refused'):
+        for field in ('swings', 'chances', 'unjudged', 'refused', 'bombs'):
             t[field] += v.get(field, 0)
         t.update({f'why:{w}': n for w, n in v.get('whys', {}).items()})
-        if not v['wrong']:
+        if not v['defects']:
             continue
-        t['wrong'] += 1
+        t['needs'] += 1
+        t.update({f'defect:{k}': 1 for k in {d['kind'] for d in v['defects']}})
         r = rewalked.get(key)
         if r is None or r['status'] == EXCEPTION:
             t['pending'] += 1
@@ -960,37 +1296,47 @@ def room_table(folder: Path) -> dict:
             t['fixed'] += 1
             t['frames'] += r['frames']
             t['baseline'] += r['baseline']
+            t.update({f'correction:{k}': n for k, n in r.get('corrections', {}).items()})
+            overs[v['step']].append(r['frames'] - r['baseline'])
         else:
             t[f"dropped:{r['status']}"] += 1
-    return {step: {'room': names[step][0], 'door': names[step][1], 'family': names[step][2], **dict(t)}
+    return {step: {'room': names[step][0], 'door': names[step][1], 'family': names[step][2], **dict(t),
+                   'speed': over_text(overs[step])}
             for step, t in sorted(table.items())}
 
 
 def summary_text(folder: Path) -> str:
-    """The room table as markdown, the steps with a wrong swing only (and the totals)."""
+    """The room table as markdown, the steps with a visit to rewrite only (and the totals)."""
     table = room_table(folder)
-    head = ['step', 'room', 'door', 'family', 'scanned', 'swings', 'chances', 'wrong', 'fixed', 'dropped',
-            'pending', 'frames saved']
+    head = ['step', 'room', 'door', 'family', 'scanned', 'to rewrite', 'wrong swing', 'missed bomb', 'spoiled bomb',
+            'fixed', 'dropped', 'pending', 'at or under', 'over (median)']
     lines = ['| ' + ' | '.join(head) + ' |', '|' + '---|' * len(head)]
     total = Counter()
+    overs = []
     for step, t in table.items():
         dropped = sum(v for k, v in t.items() if k.startswith('dropped:'))
         total.update({k: v for k, v in t.items() if isinstance(v, int)})
-        if not t.get('wrong'):
+        if not t.get('needs'):
             continue
-        lines.append(f"| {step} | {t['room']} | {t['door']} | {t['family']} | {t.get('scanned', 0)} | "
-                     f"{t.get('swings', 0)} | {t.get('chances', 0)} | {t['wrong']} | {t.get('fixed', 0)} | {dropped} | "
-                     f"{t.get('pending', 0)} | {t.get('baseline', 0) - t.get('frames', 0)} |")
+        s = t['speed']
+        overs += [0] * s['at_or_under']
+        lines.append(f"| {step} | {t['room']} | {t['door']} | {t['family']} | {t.get('scanned', 0)} | {t['needs']} | "
+                     f"{t.get('defect:wrong-swing', 0)} | {t.get('defect:missed-bomb', 0)} | "
+                     f"{t.get('defect:spoiled-bomb', 0)} | {t.get('fixed', 0)} | {dropped} | {t.get('pending', 0)} | "
+                     f"{s['at_or_under']} | {s['over']} ({s['over_median']}) |")
     dropped = sum(v for k, v in total.items() if k.startswith('dropped:'))
-    lines.append(f"| all | | | | {total['scanned']} | {total['swings']} | {total['chances']} | {total['wrong']} | "
-                 f"{total['fixed']} | {dropped} | {total['pending']} | {total['baseline'] - total['frames']} |")
+    lines.append(f"| all | | | | {total['scanned']} | {total['needs']} | {total['defect:wrong-swing']} | "
+                 f"{total['defect:missed-bomb']} | {total['defect:spoiled-bomb']} | {total['fixed']} | {dropped} | "
+                 f"{total['pending']} | | |")
 
     def listed(prefix: str) -> str:
         found = sorted((k[len(prefix):], v) for k, v in total.items() if k.startswith(prefix))
         return ', '.join(f'{k} {v}' for k, v in found) or 'none'
 
     return '\n'.join([*lines, '', f"swings judged: {listed('why:')}; unjudged {total['unjudged']}, refused tries "
-                      f"{total['refused']}", f"dropped by the scan: {listed('scan-dropped:')}",
+                      f"{total['refused']}; bombs laid {total['bombs']}",
+                      f"corrections on the fixed lines: {listed('correction:')}",
+                      f"dropped by the scan: {listed('scan-dropped:')}",
                       f"dropped by the rewalk: {listed('dropped:')}"]) + '\n'
 
 
@@ -1036,11 +1382,35 @@ def parity(folder: Path, base: Path, by_step: dict, skip: set) -> dict:
     return {'checked': checked, 'differ': differ}
 
 
+def recheck_visit(task: tuple) -> dict:
+    """A fixed visit's stored rows (``rewalk/rows``) replayed and checked again (``replay_rows``: the criteria and the
+    three defects), the replay's rows equal to the stored ones array for array: its result line."""
+    import traceback                                         # pylint: disable=import-outside-toplevel
+    route, set_dir, row, path, frames = task
+    out = {'key': visit_key(row), 'room': row['room']}
+    try:
+        with np.load(path) as stored:
+            arrays = {k: stored[k] for k in stored.files}
+        replay, game = V.game_replay(set_dir, row['replay'])
+        with tempfile.TemporaryDirectory(prefix='demo-rewrite-') as links:
+            failure, again = replay_rows(row, route, replay, game, Path(links), list(arrays['actions']), frames,
+                                         Aids())
+        if failure is not None:
+            out.update(ok=False, reason=failure['reason'], detail=failure['detail'])
+        elif sorted(again) != sorted(arrays) or not all(np.array_equal(again[k], arrays[k]) for k in arrays):
+            out.update(ok=False, reason='rows-differ', detail='the replay\'s rows are not the stored rows')
+        else:
+            out['ok'] = True
+    except Exception:                                        # noqa: BLE001  the visit's, written down
+        out.update(ok=False, reason=EXCEPTION, detail=traceback.format_exc(limit=8))
+    return out
+
+
 def finish(args) -> int:
-    """The corpus (module doc): the base's files, the fixed steps' replaced, and the manifest; ``--install``: the
-    demos snapshot ``NAME``. Refused (without ``--force``) when scanned visits errored, when the scan's rows of a step
-    without a wrong swing differ from the base's file, or when fewer than ``--min-fixed`` of the visits with a wrong
-    swing were fixed; without ``--allow-pending`` while visits wait to be rewalked."""
+    """The corpus (module doc): every fixed visit rechecked, the base's files, the rewritten steps' replaced, and the
+    manifest; ``--install``: the demos snapshot ``NAME``. Refused (without ``--force``) when scanned visits errored,
+    when the scan's rows of a step differ from the base's file, or when fewer than ``--min-fixed`` of the visits to
+    rewrite were fixed; without ``--allow-pending`` while visits wait to be rewalked."""
     from .demos import write_demos                           # pylint: disable=import-outside-toplevel
     import shutil                                            # pylint: disable=import-outside-toplevel
     folder = work_dir(args.name, args.work)
@@ -1055,30 +1425,50 @@ def finish(args) -> int:
     for line, v in sorted(scanned.values(), key=lambda lv: (lv[0]['set'], lv[0]['seed'], lv[1]['frame_in'])):
         if v['status'] == 'ok':
             by_step[v['step']].append((line, v))
-    wrong = {k for k, (_, v) in scanned.items() if v['status'] == 'ok' and v['wrong']}
-    wrong_steps = {scanned[k][1]['step'] for k in wrong}
+    needs = {k for k, (_, v) in scanned.items() if v['status'] == 'ok' and v['defects']}
+    rewrite_steps = {scanned[k][1]['step'] for k in needs}
     errors = sorted(k for k, (_, v) in scanned.items() if v['status'] == EXCEPTION)
-    pending = sorted(k for k in wrong if rewalked.get(k, {}).get('status') in (None, EXCEPTION))
-    fixed_keys = {k for k in wrong if rewalked.get(k, {}).get('status') == 'fixed'}
-    share = len(fixed_keys) / len(wrong) if wrong else 1.0
-    _, sampled = V.read_sample(plan['sample'])
+    pending = sorted(k for k in needs if rewalked.get(k, {}).get('status') in (None, EXCEPTION))
+    fixed_keys = {k for k in needs if rewalked.get(k, {}).get('status') == 'fixed'}
+    header, sampled = V.read_sample(plan['sample'])
     unscanned = [r for r in sampled if visit_key(r) not in scanned]
-    # Every step scanned whole, the fixed ones too: the scan's rows of all its visits (the wrong ones' recorded rows
-    # included) must be the base's file, or the rebuilt file would differ from it beyond the fixes.
     checks = parity(folder, base, by_step, {r['step'] for r in unscanned})
+    if pending and not args.allow_pending:
+        raise CorpusError(f"{len(pending)} visits to rewrite are not rewalked yet (e.g. {pending[0]}): run "
+                          "`rewalk` to the end, or --allow-pending to leave them out")
+    # Every fixed visit replayed and checked again: the criteria and the three defects on the very rows kept.
+    by_key = {visit_key(r): r for r in sampled}
+    stems = set_dirs(header)
+    work = [(route, stems[by_key[k]['set']], by_key[k], str(folder / REWALK_ROWS / rows_name(k)), rewalked[k]['frames'])
+            for k in sorted(fixed_keys)]
+    results = []
+    jobs.progress(0, len(work), 'visits', label='finish', force=True)
+
+    def each(result):
+        results.append(result)
+        jobs.progress(len(results), len(work), 'visits', label='finish')
+        if not result['ok']:
+            print(f"{result['key']} {result['room']}: recheck failed ({result['reason']}): {result['detail'][:300]}",
+                  flush=True)
+
+    code = stoppable(recheck_visit, work, args.jobs, each)
+    if code:
+        return code
+    failed = {r['key']: r for r in results if not r['ok']}
+    kept = fixed_keys - set(failed)
+    share = len(kept) / len(needs) if needs else 1.0
     print(summary_text(folder))
-    print(f"fixed {len(fixed_keys)} of {len(wrong)} visits with a wrong swing ({share:.0%}); parity with {base}: "
-          f"{checks['checked']} steps checked, {len(checks['differ'])} differ", flush=True)
+    print(f"fixed and rechecked {len(kept)} of {len(needs)} visits to rewrite ({share:.0%}; {len(failed)} failed "
+          f"the recheck); parity with {base}: {checks['checked']} steps checked, {len(checks['differ'])} differ"
+          + ''.join(f"\n  differs: {d}" for d in checks['differ']), flush=True)
     problems = [*([f"{len(errors)} scanned visits errored (e.g. {errors[0]}): scan again"] if errors else []),
                 *([f"the scan holds {len(sampled) - len(unscanned)} of the sample's {len(sampled)} visits (a dry "
                    "run's): scan to the end"] if unscanned else []),
                 *([f"the scan's rows differ from the base in {'; '.join(checks['differ'][:5])}"]
                   if checks['differ'] else []),
-                *([f"only {share:.0%} of the visits with a wrong swing were fixed, under --min-fixed "
+                *([f"{len(failed)} fixed visits failed the recheck (e.g. {next(iter(failed))})"] if failed else []),
+                *([f"only {share:.0%} of the visits to rewrite were fixed, under --min-fixed "
                    f"{args.min_fixed:.0%}: rewalk --retry the drops"] if share < args.min_fixed else [])]
-    if pending and not args.allow_pending:
-        raise CorpusError(f"{len(pending)} visits with a wrong swing are not rewalked yet (e.g. {pending[0]}): run "
-                          "`rewalk` to the end, or --allow-pending to leave them out")
     if problems and not args.force:
         raise CorpusError('; '.join(problems) + ' (--force writes it anyway, the problems in its manifest)')
     out = folder / CORPUS
@@ -1090,14 +1480,15 @@ def finish(args) -> int:
     store.make_writable(out)                                 # a snapshot's files are read-only, and so their copies
     steps = _route_steps(route)
     replaced = {}
-    for step in sorted(wrong_steps):
+    jobs.progress(0, len(rewrite_steps), 'steps', label='finish', force=True)
+    for done, step in enumerate(sorted(rewrite_steps), 1):
         visits = by_step[step]
         parts = []
         for line, v in visits:
             key = f"{line['key']}/{v['index']}"
-            if not v['wrong']:
+            if not v['defects']:
                 parts.append(scan_rows(folder, line, v))
-            elif key in fixed_keys:
+            elif key in kept:
                 with np.load(folder / REWALK_ROWS / rows_name(key)) as fixed:
                     parts.append({k: fixed[k] for k in fixed.files})
         name = V.demos_file(visits[0][1]['door'])
@@ -1105,34 +1496,36 @@ def finish(args) -> int:
             write_demos(out / name, concat(parts), V.task_switches(steps[step]['specialist'], route))
         elif (out / name).exists():
             (out / name).unlink()
+        needed = [f"{l['key']}/{v['index']}" for l, v in visits if v['defects']]
         replaced[step] = {'file': name, 'rows': int(sum(len(p['actions']) for p in parts)), 'visits': len(parts),
-                          'fixed': sum(f"{l['key']}/{v['index']}" in fixed_keys for l, v in visits)}
+                          'to_rewrite': len(needed), 'fixed': sum(k in kept for k in needed)}
+        jobs.progress(done, len(rewrite_steps), 'steps', label='finish')
     rewalk_plan = plan.get('rewalk', {})
     games = {l['key']: {'set': l['set'], 'seed': l['seed'], 'replay': l['replay'], 'sha1': l['replay_sha1']}
              for l, _ in scanned.values()}
-    fixed = [rewalked[k] for k in sorted(fixed_keys)]
+    fixed = [rewalked[k] for k in sorted(kept)]
     manifest = {
         'kind': KIND, 'name': args.name, 'route': route, 'code': V.code_info(), 'created': time.time(),
-        'swing_check': plan['swing_check'],
+        'swing_check': plan['swing_check'], 'criteria_version': plan['criteria_version'],
         'sample': {'path': plan['sample'], 'sha1': plan['sample_sha1']},
         'base': {'path': str(base), 'name': base.name, 'parity': checks},
         'games': [games[k] for k in sorted(games)],
         'student': {'team': rewalk_plan.get('student'), 'checkpoints': rewalk_plan.get('checkpoints', {})},
         'knobs': rewalk_plan.get('knobs'), 'scans': plan.get('scans'), 'rewalk_code': rewalk_plan.get('code'),
         'forced': bool(problems), 'problems': problems,
-        'wrong': len(wrong), 'pending': len(pending), 'replaced': replaced, 'rooms': room_table(folder),
-        # Every fixed visit passed the visit index's criteria frame by frame (``verify``): no hit, hidden ones too.
-        'fixed': len(fixed), 'hits': 0,
-        'frames': {'fixed': sum(l['frames'] for l in fixed), 'baseline': sum(l['baseline'] for l in fixed)},
+        'to_rewrite': len(needs), 'pending': len(pending), 'replaced': replaced, 'rooms': room_table(folder),
+        # Every kept fixed visit passed the visit criteria frame by frame and the three defects, twice: when the
+        # rewalk verified it and when this finish replayed its rows (``recheck``).
+        'fixed': len(fixed), 'hits': 0, 'recheck': {'checked': len(results), 'failed': sorted(failed)},
+        'frames': {'fixed': sum(l['frames'] for l in fixed), 'baseline': sum(l['baseline'] for l in fixed),
+                   **over_text([l['frames'] - l['baseline'] for l in fixed])},
     }
     from .events import write_json_atomic                    # pylint: disable=import-outside-toplevel
     write_json_atomic(out / MANIFEST, manifest)
-    print(summary_text(folder))
     print(f"corpus {out}: {len(replaced)} route steps' files replaced, every other file of {base} as it was",
           flush=True)
     if args.install:
-        from . import store                                  # pylint: disable=import-outside-toplevel
-        done = store.install_snapshot('demos', args.name, out, note=f"split corpus of {plan['sample']} "
+        done = store.install_snapshot('demos', args.name, out, note=f"demonstration rewrite of {plan['sample']} "
                                       f"(student {rewalk_plan.get('student')})")
         print(f"installed demos snapshot {done['name']} ({done['files']} files, sha256 {done['sha256'][:12]})")
     else:
@@ -1149,22 +1542,22 @@ def status(args) -> int:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog='python -m triforce.split_corpus', description=__doc__.split('\n\n')[0])
+    parser = argparse.ArgumentParser(prog='python -m triforce.demo_rewrite', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='command', required=True)
 
     def common(p):
-        p.add_argument('--name', required=True, help="the corpus's name: its work folder, its demos snapshot")
+        p.add_argument('--name', required=True, help="the rewrite's name: its work folder, its demos snapshot")
         p.add_argument('--work', default=None, help='the folder holding the work folder (default: the job folder '
                        'that first scanned the name)')
 
-    p = sub.add_parser('scan', help='pass 1: judge every recorded swing of the sample')
-    p.add_argument('sample', help='a visit_index sample (the version\'s official sets)')
+    p = sub.add_parser('scan', help='pass 1: judge every recorded swing and bomb of the sample')
+    p.add_argument('sample', help='a visit_index sample (the version\'s official sets, criteria version 3)')
     common(p)
     p.add_argument('--route', default='d3first')
     p.add_argument('--jobs', type=int, default=8)
     p.add_argument('--limit', type=int, default=None, help='scan this many replays in all (a dry run)')
     p.add_argument('--rooms', nargs='*', default=None, help='only these rooms (5x65, 0x2c, ...)')
-    p = sub.add_parser('rewalk', help='pass 2: rewalk the visits with a wrong swing with the student')
+    p = sub.add_parser('rewalk', help='pass 2: rewalk the visits to rewrite with the student and the aids')
     common(p)
     p.add_argument('--student', required=True, help='the student: a team spec (2.0.5.0, current+@GROUP=RUN, ...)')
     p.add_argument('--jobs', type=int, default=8)
@@ -1172,7 +1565,7 @@ def main(argv=None) -> int:
     p.add_argument('--keep', type=int, default=DEFAULTS['keep'])
     p.add_argument('--restarts', type=int, default=DEFAULTS['restarts'])
     p.add_argument('--budget-frames', dest='budget_frames', type=int, default=DEFAULTS['budget_frames'],
-                   help='frames emulated a visit (branches, swing judgements, verifications): the search budget')
+                   help='frames emulated a visit (branches, checks, judgements, verifications): the search budget')
     p.add_argument('--wall', type=float, default=DEFAULTS['wall'], help='seconds a visit at most, whatever the budget')
     p.add_argument('--segment-frames', dest='segment_frames', type=int, default=DEFAULTS['segment_frames'])
     p.add_argument('--act', default=DEFAULTS['act'],
@@ -1187,21 +1580,24 @@ def main(argv=None) -> int:
     p.add_argument('--retry', nargs='*', default=None, metavar='REASON',
                    help="rewalk again the visits that ended so (over-budget, no-safe-branch, unqualified, ...), with "
                         "this run's knobs; errors are always rewalked again")
-    p = sub.add_parser('finish', help='write the corpus and its manifest')
+    p.add_argument('--trace', action='store_true',
+                   help='write every branch\'s end and the chosen line\'s decisions to rewalk/trace/ (large)')
+    p = sub.add_parser('finish', help='recheck the fixed visits, write the corpus and its manifest')
     common(p)
     p.add_argument('--base', required=True, help='the mined demonstrations of the same sample (snapshot or folder)')
     p.add_argument('--install', action='store_true', help='install it as the demos snapshot NAME')
     p.add_argument('--allow-pending', dest='allow_pending', action='store_true')
     p.add_argument('--min-fixed', dest='min_fixed', type=float, default=0.5,
-                   help='the share of the visits with a wrong swing that must be fixed (default 0.5)')
+                   help='the share of the visits to rewrite that must be fixed (default 0.5)')
     p.add_argument('--force', action='store_true', help='write it despite errors, a parity difference or the floor')
+    p.add_argument('--jobs', type=int, default=8, help='processes rechecking the fixed visits')
     p = sub.add_parser('status', help='the room table so far')
     common(p)
     args = parser.parse_args(argv)
     try:
         return {'scan': scan, 'rewalk': rewalk, 'finish': finish, 'status': status}[args.command](args)
     except (CorpusError, V.IndexError_, paths.MissingError) as error:
-        print(f"split_corpus: {error}", file=sys.stderr)
+        print(f"demo_rewrite: {error}", file=sys.stderr)
         return 2
 
 

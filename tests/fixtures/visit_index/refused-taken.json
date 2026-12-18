@@ -1,0 +1,196 @@
+{
+ "about": "5x65 heading W (treasure: refuse): the room's four bombs taken (criteria version 3)",
+ "seed": 6,
+ "route_step": 124,
+ "frames": 477,
+ "source": "route-po seed 6 visit 120, frames 47145-47622",
+ "route": {
+  "steps": [
+   {
+    "index": 0,
+    "level": 5,
+    "room": 101,
+    "in_cave": false,
+    "entry": "E",
+    "exit": "W",
+    "specialist": "gibdo",
+    "waypoint": null,
+    "retreat": null,
+    "treasure": "refuse",
+    "bomb_reserve": null,
+    "bombs": null,
+    "drops": null,
+    "rupee_reserve": null,
+    "banked_kills": null,
+    "sword": true,
+    "arrows": true,
+    "carriers": true,
+    "carrier_fight": false,
+    "clear": false,
+    "way": null,
+    "stretch": null,
+    "visit": 1,
+    "goals": [
+     "carriers"
+    ]
+   },
+   {
+    "index": 1,
+    "level": 5,
+    "room": 100,
+    "in_cave": false,
+    "entry": "E",
+    "exit": "cave",
+    "specialist": "darknut",
+    "waypoint": null,
+    "retreat": null,
+    "treasure": null,
+    "bomb_reserve": null,
+    "bombs": null,
+    "drops": null,
+    "rupee_reserve": null,
+    "banked_kills": null,
+    "sword": true,
+    "arrows": true,
+    "carriers": true,
+    "carrier_fight": false,
+    "clear": false,
+    "way": null,
+    "stretch": null,
+    "visit": 1,
+    "goals": []
+   }
+  ],
+  "namespace": "d3first",
+  "bomb_rules": {
+   "fights_only": true,
+   "treasure_below": 8,
+   "treasure_below_rooms": [
+    {
+     "level": 3,
+     "room": "0x5b",
+     "below": 7
+    },
+    {
+     "level": 9,
+     "room": "0x16",
+     "below": 4
+    },
+    {
+     "level": 7,
+     "room": "0x1b",
+     "below": 6
+    }
+   ],
+   "treasure_wall_only": true,
+   "carrier_targets": true,
+   "bomb_budgets": [
+    {
+     "level": 3,
+     "room": "0x59",
+     "cap": 2,
+     "floor": 2
+    },
+    {
+     "level": 4,
+     "room": "0x32",
+     "cap": 2,
+     "floor": 3
+    },
+    {
+     "level": 1,
+     "room": "0x35",
+     "cap": 1,
+     "floor": 3
+    },
+    {
+     "level": 7,
+     "room": "0x2a",
+     "cap": 1,
+     "floor": 3
+    },
+    {
+     "level": 8,
+     "room": "0x5e",
+     "cap": 2,
+     "floor": 2
+    },
+    {
+     "level": 8,
+     "room": "0x3e",
+     "cap": 2,
+     "floor": 2
+    }
+   ],
+   "wall_first_rooms": [
+    {
+     "level": 3,
+     "room": "0x5b"
+    }
+   ],
+   "wall_fight_rooms": [
+    {
+     "level": 1,
+     "room": "0x53"
+    },
+    {
+     "level": 9,
+     "room": "0x56"
+    }
+   ],
+   "tenth_off": [
+    {
+     "level": 9,
+     "room": "0x62"
+    },
+    {
+     "level": 6,
+     "room": "0x58"
+    },
+    {
+     "level": 6,
+     "room": "0x38"
+    }
+   ],
+   "min_enemies": [
+    {
+     "level": 4,
+     "room": "0x31",
+     "count": 2
+    },
+    {
+     "level": 4,
+     "room": "0x32",
+     "count": 2
+    }
+   ]
+  }
+ },
+ "record": {
+  "index": 120,
+  "step": 0,
+  "level": 5,
+  "room": "0x65",
+  "in_cave": false,
+  "specialist": "gibdo",
+  "outcome": "exit-correct",
+  "frames": 477,
+  "health_in": 7.0,
+  "health_out": 7.0,
+  "max_health": 8,
+  "bombs_in": 6,
+  "bombs_out": 8,
+  "keys_in": 5,
+  "keys_out": 5,
+  "route_bombs_in": 0,
+  "hits": 0,
+  "clips_allowed": true,
+  "clip_done": 0,
+  "goal_alive_out": 3,
+  "kills": 4,
+  "cheated_bombs": 0,
+  "cheated_keys": 0,
+  "cheated_rupees": 0,
+  "bubble_touches": 0
+ }
+}

@@ -12,7 +12,7 @@ use env::specialist_env::{EnvOptions, EnvSnapshot, SpecialistEnv, StepInfo};
 use numpy::PyArray1;
 use parking_lot::Mutex;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::{PyDict, PyList, PyTuple};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zcore::{MachineState, ZCore};
@@ -431,14 +431,91 @@ impl PyEnv {
     }
 
     /// Judges the swing `action` (SWORD or BEAMS, either form) at this decision as `zelda::swing_check` does: each
-    /// swing played from here with the look-ahead on and undone, the episode untouched. A dict: `taken` and `tries`
+    /// swing played from here with the look-ahead on and undone, the episode untouched; the swings of `exclude` (texts
+    /// or actions) are never the right one (2.0.5.1: those that would spoil a live bomb). A dict: `taken` and `tries`
     /// (each `action`, `hit`: the counted monsters' slots, `sides`: a split's (first, second) or None,
     /// `health_lost`, `frames`), `why`, `wrong`, `right` (the right swing's text where `wrong`); None for an action
     /// that is no swing or can't be played here.
-    fn judge_swing<'py>(&self, py: Python<'py>, action: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
+    #[pyo3(signature = (action, exclude=None))]
+    fn judge_swing<'py>(
+        &self,
+        py: Python<'py>,
+        action: &Bound<'py, PyAny>,
+        exclude: Option<Vec<Bound<'py, PyAny>>>,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
         let action = extract_action(action)?;
-        let judged = py.detach(|| self.inner.lock().env.session_mut().judge_swing(action));
+        let exclude = exclude.unwrap_or_default().iter().map(extract_action).collect::<PyResult<Vec<_>>>()?;
+        let judged = py.detach(|| self.inner.lock().env.session_mut().judge_swing(action, &exclude));
         judged.map(|j| judgement_dict(py, &j)).transpose()
+    }
+
+    /// The bomb check (2.0.5.1, `docs/demo-rewrite.md` §2.2): BOMB `action` played ahead from here with the
+    /// look-ahead and undone. A dict: `hits` (it hits something: a credited monster hit or stun, a shut route wall in
+    /// reach, or with a Dodongo in the room, his swallow or stun when it is played to its end with no input),
+    /// `credited` ((slot, damage)), `stuns`, `wall` (a shut wall in reach, any), `route_wall`, `dodongo` (one lives in
+    /// the room), `frames`; None when it lays no bomb.
+    fn check_bomb<'py>(&self, py: Python<'py>, action: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let action = extract_action(action)?;
+        let checked = py.detach(|| self.inner.lock().env.check_bomb(action));
+        let Some((t, route_wall, hits)) = checked else { return Ok(None) };
+        let d = PyDict::new(py);
+        d.set_item("hits", hits)?;
+        d.set_item("credited", t.credited.clone())?;
+        d.set_item("stuns", t.stuns.iter().map(|&s| u32::from(s)).collect::<Vec<_>>())?;
+        d.set_item("wall", t.wall.is_some())?;
+        d.set_item("route_wall", route_wall)?;
+        d.set_item("dodongo", t.dodongo)?;
+        d.set_item("frames", t.frames)?;
+        Ok(Some(d))
+    }
+
+    /// The spoil check (2.0.5.1, `docs/demo-rewrite.md` §2.3): with one of Link's bombs live, `action` played from
+    /// here then no input to the bombs' ends, undone. A dict: `fails`, `why` ("spoiled": a bomb spoiled by this
+    /// swing; "missed": a bomb that misses with it and not without), `frames`; None with no bomb live.
+    fn check_spoil<'py>(&self, py: Python<'py>, action: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let action = extract_action(action)?;
+        let checked = py.detach(|| self.inner.lock().env.check_spoil(action));
+        let Some((fails, why, frames)) = checked else { return Ok(None) };
+        let d = PyDict::new(py);
+        d.set_item("fails", fails)?;
+        d.set_item("why", why)?;
+        d.set_item("frames", frames)?;
+        Ok(Some(d))
+    }
+
+    /// Link's bombs this episode (2.0.5.1, `zelda::bomb_check::BombAudit`): `live` (one can still hurt), `ended` and
+    /// `pending` (the bombs not ended yet, as if they ended now, cut short: `BombAudit::unfinished`), each a dict:
+    /// `laid` and `ended` (the episode's steps: a visit's decisions), `slot`, `hurt`, `wall`, `dodongo`, `predicted`,
+    /// `spoiled`, `spoiled_by_swing`, `spoilers` (the steps whose swing spoiled it), `cut_short`, `missed`.
+    #[getter]
+    fn bombs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let g = self.inner.lock();
+        let audit = g.env.bomb_audit();
+        let d = PyDict::new(py);
+        d.set_item("live", audit.live())?;
+        let listed = |ends: &[zelda::bomb_check::BombEnd]| -> PyResult<Bound<'py, PyList>> {
+            let out = PyList::empty(py);
+            for e in ends {
+                let b = PyDict::new(py);
+                b.set_item("laid", e.laid)?;
+                b.set_item("ended", e.ended)?;
+                b.set_item("slot", e.slot)?;
+                b.set_item("hurt", e.hurt)?;
+                b.set_item("wall", e.wall)?;
+                b.set_item("dodongo", e.dodongo)?;
+                b.set_item("predicted", e.predicted)?;
+                b.set_item("spoiled", e.spoiled)?;
+                b.set_item("spoiled_by_swing", e.spoiled_by_swing)?;
+                b.set_item("spoilers", e.spoilers.clone())?;
+                b.set_item("cut_short", e.cut_short)?;
+                b.set_item("missed", e.missed())?;
+                out.append(b)?;
+            }
+            Ok(out)
+        };
+        d.set_item("ended", listed(&audit.ended)?)?;
+        d.set_item("pending", listed(&audit.unfinished())?)?;
+        Ok(d)
     }
 
     /// Records every frame played from now on (`on`), or stops (dropping what was recorded): each frame's RAM then
@@ -464,6 +541,19 @@ impl PyEnv {
     /// The frames recorded since the last call (`record_frames`), concatenated; empty when not recording.
     fn take_frames<'py>(&self, py: Python<'py>) -> Bound<'py, pyo3::types::PyBytes> {
         let taken = self.inner.lock().frames.as_ref().map(|f| std::mem::take(&mut *f.lock())).unwrap_or_default();
+        pyo3::types::PyBytes::new(py, &taken)
+    }
+
+    /// Logs every real frame's controller bytes from now on (`on`), or stops (`zelda::Session::set_input_log`):
+    /// trials, checks and look-aheads log nothing. A replay of the episode presses them (2.0.5.1's demonstration
+    /// rewrite writes a rewritten visit so, `LiveGame.step`).
+    fn record_inputs(&self, on: bool) {
+        self.inner.lock().env.session_mut().set_input_log(on);
+    }
+
+    /// The controller bytes logged since the last call (`record_inputs`): two a frame (controller 1, controller 2).
+    fn take_inputs<'py>(&self, py: Python<'py>) -> Bound<'py, pyo3::types::PyBytes> {
+        let taken: Vec<u8> = self.inner.lock().env.session_mut().take_inputs().into_iter().flatten().collect();
         pyo3::types::PyBytes::new(py, &taken)
     }
 }
