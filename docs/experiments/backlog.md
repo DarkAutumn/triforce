@@ -1311,6 +1311,15 @@ paired on fresh seeds and 9x16's hits a visit.
   walls on the no-boomerang economy (1x44's Goriya drops gone). To weigh for the route: where bombs can come from
   (drops, 10th-kill streaks, rooms' bombs, 5x65 taken eastbound only: the demonstration rewrite's v3), and whether a
   wall is reached with the bombs the route already passes.
+- **A wasted or spoiled bomb's hidden cost: the bomb the next fight lacks** (the owner, Dec 18, watching 2.0.5.0's
+  best run, 30:43.714: "we don't use bombs in the sock hop. Which might not seem like a problem here, but because we
+  didn't keep a higher bomb count/miss less/force bombs, we would have done that room faster with bombs. That's the
+  kind of hidden cost that spoiling a bomb costs"). Today's reward prices a bomb where it is laid (used, spoiled,
+  missed), not what it is worth in the rooms ahead. Being measured (BestRunAudit, `~/zelda/research/best-run-audit/`):
+  each bomb-weapon room's frames by bombs on entry (4x12 the Sock Hop first), the time value of one more bomb there.
+  Ideas once it is measured: a bomb value table by route step (like `heart_value`'s, in frames), pricing a bomb laid
+  or wasted at what the rooms ahead lose without it; the demonstration rewrite (no wasted or spoiled bombs) raises the
+  bag the demonstrations carry forward either way.
 
 
 - **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
