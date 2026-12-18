@@ -1889,11 +1889,11 @@ class MapWindow(QMainWindow):
 
     # data
     def reload(self):
-        """Re-reads the room-stats file (``stats_path``, else the newest in ``stats_dir``) and every promoted
-        specialist's evaluation (of its current weights, in its act mode)."""
+        """Re-reads the room-stats file (``stats_path``, else the newest landed version's, else the newest in
+        ``stats_dir``) and every promoted specialist's evaluation (of its current weights, in its act mode)."""
         merged, self.sources = load_evals_by_clips(self.models_dir, self.run_id)
         self.stats = merged[BOTH]
-        path = self.stats_path or (newest_stats(self.stats_dir) if self.stats_dir else None)
+        path = self.stats_path or ((landed_stats() or newest_stats(self.stats_dir)) if self.stats_dir else None)
         self.stats_data, self.stats_file, problem = None, None, None
         if path is not None:
             try:
@@ -2239,9 +2239,8 @@ def main(argv=None) -> int:
     app.setApplicationName('zelda-map')
     apply_theme(app)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
-    stats = args.stats or landed_stats()
     window = MapWindow(registry.models_root(args.models_dir), pictures, states, rooms, run_id=args.run_id,
-                       route=args.route, stats_path=stats, stats_dir=None if stats else CHAINS_DIR,
+                       route=args.route, stats_path=args.stats, stats_dir=None if args.stats else CHAINS_DIR,
                        clips=args.clips)
     window.resize(1600, 960)
     window.show()

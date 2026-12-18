@@ -926,10 +926,17 @@ def segment_scopes(route: str) -> list[Scope]:
     return rows
 
 
+def _stuck(endings: dict) -> int:
+    """Every ending but a death or an error (as ``full_runs.ending`` counts stuck runs: stalled, step caps, retreat
+    limits, a run that failed after leaving the room...)."""
+    return sum(n for kind, n in endings.items() if kind not in ('death', 'error'))
+
+
 def dungeon_row(scope: dict, rooms: int = 4) -> dict:
     """One row of the dungeon table from a ``whole_scope``: the games that entered the segment, finished it (reached
     the next one's start, or won) and the rate with its binomial standard error; how the others ended and the
-    ``rooms`` rooms most of them ended in; and every room's deaths, stucks and hits and hearts lost per visit."""
+    ``rooms`` rooms most of them ended in; and every room's deaths, stucks (``_stuck``) and hits and hearts lost per
+    visit."""
     entered, finished = scope['runs'], scope['arrived']
     rate = finished / entered if entered else None
     ended = sorted(((key, entry) for key, entry in scope['rooms'].items() if entry['endings']),
@@ -942,7 +949,8 @@ def dungeon_row(scope: dict, rooms: int = 4) -> dict:
         'endings': scope['endings'],
         'ended_in': [{'room': key, 'runs': sum(entry['endings'].values())} for key, entry in ended[:rooms]],
         'rooms': [{'room': key, 'entered': entry['entered'], 'visits': entry['visits'], 'deaths': entry['deaths'],
-                   'stuck': entry['stuck'], 'endings': entry['endings'], 'hits_per_visit': entry['hits_per_visit'],
+                   'stuck': _stuck(entry['endings']), 'errors': entry['endings'].get('error', 0),
+                   'endings': entry['endings'], 'hits_per_visit': entry['hits_per_visit'],
                    'hearts_lost_per_visit': entry['hearts_lost_per_visit']}
                   for key, entry in scope['rooms'].items()],
     }
@@ -982,15 +990,14 @@ def dungeon_markdown(rows: list[dict], title: str) -> str:
         lines.append(f"| {row['name']} | {row['start']} → {row['end'] or 'the end'} | {row['entered']} | "
                      f"{row['finished']} | {rate} | {where} |")
     lines += ['', '## Rooms where games ended, by segment', '',
-              '| segment | room | entered | deaths | stuck | other endings | hits / visit | hearts lost / visit |',
+              '| segment | room | entered | deaths | stuck | errors | hits / visit | hearts lost / visit |',
               '|---|---|---:|---:|---:|---:|---:|---:|']
     for row in rows[1:]:
         for room in sorted((r for r in row['rooms'] if r['endings']), key=lambda r: -sum(r['endings'].values())):
-            other = sum(room['endings'].values()) - room['deaths'] - room['stuck']
             hits = '–' if room['hits_per_visit'] is None else f"{room['hits_per_visit']:.2f}"
             hearts = '–' if room['hearts_lost_per_visit'] is None else f"{room['hearts_lost_per_visit']:.2f}"
             lines.append(f"| {row['name']} | {_board(room['room'])} | {room['entered']} | {room['deaths']} | "
-                         f"{room['stuck']} | {other} | {hits} | {hearts} |")
+                         f"{room['stuck']} | {room['errors']} | {hits} | {hearts} |")
     return '\n'.join(lines) + '\n'
 
 

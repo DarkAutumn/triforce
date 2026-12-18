@@ -25,12 +25,17 @@ def _visit(step: int, outcome: str = 'exit-correct', hits: int = 0, **cheated) -
             'cheated_bombs': 0, 'cheated_keys': 0, 'cheated_rupees': 0, **cheated}
 
 
-def _game(seed: int, end: str, at: int = len(PLAN), frames: int = 0, **cheated) -> dict:
-    """A whole game: every route step to ``at`` left correctly (one hit in each), then a win, a death or a stuck run
-    in ``at``'s room; ``cheated`` items taken in its first room."""
+def _game(seed: int, end: str, at: int = len(PLAN), frames: int = 0, detour: bool = False, **cheated) -> dict:
+    """A whole game: every route step to ``at`` left correctly (one hit in each), then a win (ended by the milestone
+    record a won chain run has) or a death or a stuck run in ``at``'s room; ``cheated`` items taken in its first
+    room; ``detour``: inside Dungeon 3 it walks back into the entrance room and through a room off the route."""
     rooms = [_visit(step, hits=1, **(cheated if step == 0 else {})) for step in range(min(at, len(PLAN)))]
+    if detour:
+        back = [_visit(D3, hits=0), {**_visit(D3 + 1, 'exit-wrong'), 'step': None}]
+        rooms[D3 + 3:D3 + 3] = back
     if end == 'win':
         result, reason = 'success', 'the game ended in (level 9, room 0x32)'
+        rooms.append({**_visit(len(PLAN) - 1, 'milestone'), 'step': None, 'frames': 0, 'steps': 0, 'hits': 0})
     else:
         rooms.append(_visit(at, 'death' if end == 'death' else 'stuck', hits=1))
         room = PLAN[at]
@@ -42,13 +47,14 @@ def _game(seed: int, end: str, at: int = len(PLAN), frames: int = 0, **cheated) 
 
 
 # seed -> the game: the best is seed 1 (nothing cheated, fewer frames than seed 10), the worst seed 2 (died before
-# Dungeon 3), stuck runs in two rooms (seeds 4 and 11 in post-d3's first room, seed 8 further on).
+# Dungeon 3), stuck runs in two rooms (seeds 4 and 11 in post-d3's first room, seed 8 further on); seeds 5 and 9 walk
+# back to Dungeon 3's entrance (entered once, from the first visit).
 GAMES = {
     'route-po': [_game(0, 'win', frames=1000, cheated_bombs=1), _game(1, 'win', frames=1200),
                  _game(2, 'death', 3), _game(3, 'death', D3 + 4), _game(4, 'stuck', D3_OUT + 1),
-                 _game(5, 'win', frames=1100, cheated_keys=1)],
+                 _game(5, 'win', frames=1100, detour=True, cheated_keys=1)],
     'route-po-fresh': [_game(6, 'win', frames=900, cheated_rupees=2), _game(7, 'death', D9 + 2),
-                       _game(8, 'stuck', 100), _game(9, 'death', D3 + 4), _game(10, 'win', frames=1300),
+                       _game(8, 'stuck', 100), _game(9, 'death', D3 + 4, detour=True), _game(10, 'win', frames=1300),
                        _game(11, 'stuck', D3_OUT + 1)],
 }
 
@@ -190,3 +196,74 @@ def test_products_of_another_measurement_are_refused(made, measurement, tmp_path
             land.products_files(made, '9.9.9.5')
     finally:
         store.make_writable(tmp_path / 'shared')
+
+
+def test_every_game_that_enters_a_segment_finishes_it_or_ends_in_it(made):
+    rows = json.loads((made / 'dungeons.json').read_text())['rows']
+    for row in rows:
+        assert row['entered'] == row['finished'] + sum(row['endings'].values()), row['name']
+    for before, after in zip(rows[1:], rows[2:]):                   # each segment starts where the one before ends
+        assert before['finished'] == after['entered'], (before['name'], after['name'])
+    assert rows[0]['finished'] == rows[-1]['finished'] == 5         # the game, and Dungeon 9: the wins
+    d3 = {r['room']: r for r in rows[2]['rooms']}
+    entrance = room_stats.room_key(PLAN[D3]['level'], PLAN[D3]['room'], PLAN[D3]['in_cave'])
+    assert d3[entrance]['entered'] == 11 and d3[entrance]['visits'] == 13   # seeds 5 and 9 walked back into it
+
+
+def test_the_landings_best_is_kept_where_the_250_tests_ranking_would_differ():
+    fr = land_products.full_runs()
+    facts = fr.route_facts(PLAN)
+    games = [_game(0, 'win', frames=900, cheated_keys=1), _game(1, 'win', frames=1000, cheated_rupees=1),
+             _game(2, 'death', 3)]
+    assert fr.best([fr.score(g, facts) for g in games])['seed'] == 1     # full_runs: bombs and keys first
+    kept = land_products.kept_runs(fr, games, facts, best_seed=0)          # the landing: every item, then frames
+    assert kept == [{'seed': 0, 'reasons': ['best']}, {'seed': 2, 'reasons': ['worst']}]
+    alone = land_products.kept_runs(fr, [games[2]], facts, best_seed=2)
+    assert alone == [{'seed': 2, 'reasons': ['best', 'worst']}]
+
+
+def test_the_official_sets_are_the_two_of_one_team_on_distinct_seeds(measurement):
+    assert [s.name for s in land_products.official_sets([measurement])] == ['route-po', 'route-po-fresh']
+    fresh = measurement / 'chains' / 'route-po-fresh.jsonl.meta.json'
+    meta = json.loads(fresh.read_text())
+    fresh.write_text(json.dumps({**meta, 'provenance': {**POWER_ON, 'models': [{'name': 'zol',
+                                                                                  'checkpoint_sha1': 'f00'}]}}))
+    with pytest.raises(land.LandError, match='played by different teams'):
+        land_products.official_sets([measurement])
+    fresh.write_text(json.dumps(meta))
+    (measurement / 'chains' / 'route-po-fresh.jsonl').write_text(
+        ''.join(json.dumps({**game, 'seed': game['seed'] - 6}) + '\n' for game in GAMES['route-po-fresh']))
+    for path in (measurement / 'route-po-fresh').iterdir():
+        path.rename(path.with_name(f"{int(path.name[:8]) - 6:08d}{path.name[8:]}"))
+    with pytest.raises(land.LandError, match='share seeds'):
+        land_products.official_sets([measurement])
+    (measurement / 'route-po-fresh').rename(measurement / 'route-po-2')
+    (measurement / 'chains' / 'route-po-fresh.jsonl').rename(measurement / 'chains' / 'route-po-2.jsonl')
+    fresh.rename(measurement / 'chains' / 'route-po-2.jsonl.meta.json')
+    with pytest.raises(land.LandError, match='route-po-2: whole games from power on beside the official sets'):
+        land_products.official_sets([measurement])
+
+
+def test_two_sets_join_into_one_for_the_speed_card_padding_steps_one_set_never_entered():
+    def stats(seeds, enter):
+        return {'provenance': {'power_on': True}, 'time': {step: {'room': '0:0x77'} for step in enter},
+                'runs': {'seeds': seeds, 'result': ['w'] * len(seeds), 'end': [1000] * len(seeds),
+                         'cheated_bombs': [0] * len(seeds), 'cheated_keys': [0] * len(seeds),
+                         'cheated_rupees': [0] * len(seeds), 'enter': enter}}
+    joined = run_stats.join_sets([stats([0, 1], {'3': [10, 11], '9': [90, 91]}), stats([2], {'3': [12]})], 'both')
+    assert joined['runs']['seeds'] == [0, 1, 2]
+    assert joined['runs']['enter'] == {'3': [10, 11, 12], '9': [90, 91, None]}
+    with pytest.raises(ValueError, match='share seeds'):
+        run_stats.join_sets([stats([0], {}), stats([0], {})], 'same')
+
+
+def test_landed_room_statistics_are_the_newest_versions(tmp_path, monkeypatch):
+    monkeypatch.setenv(paths.SHARED_ENV, str(tmp_path / 'shared'))
+    store.init()
+    for version in ('2.0.9.0', '2.0.10.0', '2.0.8.0'):
+        folder = tmp_path / 'shared' / 'replays' / version / 'stats'
+        folder.mkdir(parents=True)
+        (folder / room_stats.LANDED).write_text('{}')
+    assert room_stats.landed().parent.parent.name == '2.0.10.0'
+    assert room_stats.landed('2.0.9.0').parent.parent.name == '2.0.9.0'
+    store.make_writable(tmp_path / 'shared')

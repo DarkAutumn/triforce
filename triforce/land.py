@@ -398,6 +398,8 @@ def file_version(version: str, golden=None, measurement=(), products=None, also=
     done = {part: 'verified' for part in filed}
     plan = {}                       # part -> (files, info, source), everything read and checked before any filing
     best_seed = rows['best']['info']['best']['seed'] if 'best' in filed else None
+    filed_sets = (rows['1000']['info'].get('segments') or {}) if '1000' in filed else {}
+    sets = {name: (s['runs'], s['won']) for name, s in filed_sets.items() if s.get('whole') == 'power-on'}
     if 'best' not in filed:
         if '1000' in filed:
             measurement = [paths.version_replays(version, '1000')]
@@ -406,6 +408,8 @@ def file_version(version: str, golden=None, measurement=(), products=None, also=
         segments, notes = read_measurement(measurement)
         best = pick_best(segments)
         best_seed = best['seed']
+        sets = {name: (len(s.runs), sum(run['result'] == 'success' for run in s.runs))
+                for name, s in segments.items() if s.start() == 'power-on'}
         golden_path = golden_file(golden) if golden is not None else None
         golden_name, golden_record = (replay_record(golden_path, version, 'golden') if golden_path is not None
                                       else (None, None))
@@ -434,6 +438,10 @@ def file_version(version: str, golden=None, measurement=(), products=None, also=
         if (info['best'] or {}).get('seed') != best_seed:
             raise LandError(f"{products}: the products' best run is seed {(info['best'] or {}).get('seed')}, the "
                             f"landing's {best_seed}: products of another measurement")
+        read = {s['name']: (s['runs'], s['won']) for s in info['sets'] or []}
+        if read != sets:
+            raise LandError(f"{products}: the products read the sets {read}, the measurement holds {sets} "
+                            f"(games and wins): products of another measurement")
         check_in(docs, {f'{version}.json': Path(products) / 'record.json'}, dry=True)
         plan[PRODUCTS] = (files, info, str(Path(products).resolve()))
     for part, (files, info, source) in plan.items():
@@ -627,6 +635,16 @@ def products_command(args, version: str, measurement: list, out: Path) -> list[s
             '--measurement', *map(str, measurement), '--out', str(out)]
 
 
+def _products_of(out: Path, measurement: list) -> bool:
+    """Whether ``out`` holds finished products (``land_products.MANIFEST``) of exactly ``measurement``."""
+    from .land_products import MANIFEST  # pylint: disable=import-outside-toplevel
+    path = out / MANIFEST
+    if not path.is_file():
+        return False
+    read = json.loads(path.read_text(encoding='utf-8')).get('measurement')
+    return read == [str(Path(folder).resolve()) for folder in measurement]
+
+
 def _this_checkout():
     """LandError unless the shell is in the checkout whose code runs (``paths.checkout``): the chains and the filing
     run this one, and the replays are staged in this one's git."""
@@ -642,10 +660,13 @@ def cmd_land(args) -> int:
     # pylint: disable=import-outside-toplevel,too-many-branches
     from . import store
     from .job import fit_description
-    from .land_products import MANIFEST
     version = store.check_version(args.version)
     _this_checkout()
     filed = {row['part'] for row in store.version_replays(version)}
+    record = paths.checkout() / 'docs' / 'runs250' / f'{version}.json'
+    if PRODUCTS not in filed and '250' not in filed and record.exists():
+        raise LandError(f"{record} exists (a 250 test's record of {version}?): the landing commits its own record "
+                        f"there; move it away first")
     work = paths.scratch('land', version)
     golden, measurement = args.golden, list(args.measurement or [])
     wanted = set()
@@ -677,15 +698,16 @@ def cmd_land(args) -> int:
         measurement = [chains]
     reading = measurement or [paths.version_replays(version, '1000')]
     products = None
-    if PRODUCTS not in filed:
+    if PRODUCTS not in filed and '250' not in filed:        # a version landed before Dec 18 keeps its 250/
         products = work / PRODUCTS
         live = units.get(PRODUCTS) if units.get(PRODUCTS) and _unit_active(units[PRODUCTS]) else None
+        done = not live and _products_of(products, reading)
         if args.plan:
-            print(f"# {PRODUCTS}: running as {live}" if live else
+            print(f"# {PRODUCTS}: running as {live}" if live else f"# {PRODUCTS}: done in {products}" if done else
                   f"# {PRODUCTS}\n{shlex.join(products_command(args, version, reading, products))}")
-        elif live or not (products / MANIFEST).is_file():
+        elif not done:
             if not live:
-                shutil.rmtree(products, ignore_errors=True)                # a failed reading's products: again
+                shutil.rmtree(products, ignore_errors=True)     # a failed reading's, or another measurement's
                 work.mkdir(parents=True, exist_ok=True)
                 units[PRODUCTS] = live = _detached(products_command(args, version, reading, products))
                 (work / UNITS).write_text(json.dumps(units, indent=1) + '\n', encoding='utf-8')
@@ -693,6 +715,9 @@ def cmd_land(args) -> int:
             if code:
                 raise LandError(f"reading {version}'s official sets failed (exit {code}); what is done is in {work} "
                                 f"(run this again)")
+            if not _products_of(products, reading):
+                raise LandError(f"{products}: the products of another measurement than {' '.join(map(str, reading))} "
+                                f"(a job of an earlier run): run this again to read this one")
     if args.plan:
         if not wanted and products is None:
             print(f"land: nothing to queue for {version} but the filing")
@@ -737,8 +762,9 @@ def cmd_file(args) -> int:
                         docs=args.docs)
     print(f"land: {args.version}: " + ', '.join(f'{part} {what}' for part, what in done.items()))
     if 'best' in done and _in_git(repo):
-        print(f"land: the best replays are in {repo} ({_git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')}), "
-              f"git added: commit them")
+        print(f"land: the best replays are in {repo} ({_git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')})"
+              + (f" and the record in {args.docs or paths.checkout() / 'docs' / 'runs250'}" if PRODUCTS in done
+                 else '') + ", git added: commit them")
     return show(args.version)
 
 

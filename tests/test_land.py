@@ -228,7 +228,8 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
     products = tmp_path / 'products'                    # a `land products` folder (tests/test_land_products.py)
     (products / 'kept').mkdir(parents=True)
     (products / 'products.json').write_text(json.dumps({
-        'version': '9.9.9.9', 'games': 2, 'won': 1, 'sets': [], 'best': {'seed': 106},
+        'version': '9.9.9.9', 'games': 1, 'won': 1, 'sets': [{'name': 'route-po', 'runs': 1, 'won': 1}],
+        'best': {'seed': 106},
         'kept': [{'seed': 106, 'reasons': ['best'], 'file': 'kept/best_00000106-win.tfreplay'}]}))
     (products / 'record.json').write_text('{"test": "official-sets"}\n')
     (products / 'kept' / 'best_00000106-win.tfreplay').write_bytes(b'kept')
@@ -289,7 +290,7 @@ def test_a_landing_files_its_parts_under_the_version_it_names(shared, tmp_path, 
     shown = capsys.readouterr().out
     assert str(best_dir / golden_name) in shown and 'seed 106 of route-po (from power-on)' in shown
     assert '\n  golden  ' in shown and shown.index('  golden  ') < shown.index('  best    ')
-    assert 'route-po 1 of 1 won' in shown and '1 of 2 won' in shown
+    assert 'route-po 1 of 1 won' in shown and '\n  stats   ' in shown and '(1 of 1 won; the dungeon table' in shown
     assert land.lookup_main([]) == 0 and '9.9.9.9' in capsys.readouterr().out
 
 
@@ -351,8 +352,10 @@ class Queue:
                     output.write_text('')
                 elif 'products' in command:
                     out = Path(command[command.index('--out') + 1])
+                    read = command[command.index('--measurement') + 1:command.index('--out')]
                     out.mkdir(parents=True, exist_ok=True)
-                    (out / 'products.json').write_text('{}')
+                    (out / 'products.json').write_text(json.dumps(
+                        {'measurement': [str(Path(folder).resolve()) for folder in read]}))
         return self.code
 
     def pieces(self, start: int = 0) -> list:
@@ -418,6 +421,26 @@ def test_an_adopted_measurement_is_read_by_a_products_job_that_is_waited_on_not_
     driver.code, driver.outputs = 0, True
     assert _land('--measurement', str(adopted)) == 0               # still running: waited on, then filed
     assert driver.pieces() == ['9.9.9.7-products', '9.9.9.7-file'] and driver.waited[1] == ['unit-1']
+
+
+def test_finished_products_of_this_measurement_are_filed_those_of_another_are_read_again(driver, tmp_path):
+    adopted, other = tmp_path / 'sets', tmp_path / 'other'
+    products = driver.work / 'stats'
+    products.mkdir(parents=True)
+    (products / 'products.json').write_text(json.dumps({'measurement': [str(adopted.resolve())]}))
+    assert _land('--measurement', str(adopted), '--keep-work') == 0
+    assert driver.pieces() == ['9.9.9.7-file']                     # done: only the filing
+    driver.outputs = True
+    assert _land('--measurement', str(other), '--keep-work') == 0   # another measurement's: read again
+    assert driver.pieces(1) == ['9.9.9.7-products', '9.9.9.7-file']
+    assert json.loads((products / 'products.json').read_text())['measurement'] == [str(other.resolve())]
+
+
+def test_a_version_landed_with_its_250_test_queues_no_products(driver):
+    for part in ('1000', 'best', '250'):
+        store.file_replays('9.9.9.7', part, {'a': b'x'}, {}, source='t')
+    assert _land() == 0 and driver.pieces() == ['9.9.9.7-file']
+    assert '--products' not in driver.commands[0]
 
 
 def test_an_adopted_golden_is_passed_to_the_filing(driver):

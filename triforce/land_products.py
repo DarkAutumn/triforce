@@ -41,7 +41,7 @@ from pathlib import Path
 
 from . import paths, room_stats
 from .events import write_json_atomic
-from .land import RULE, LandError, pick_best, read_measurement
+from .land import FRESH, RULE, WHOLE, LandError, pick_best, read_measurement
 
 MANIFEST = 'products.json'
 RECORD = 'record.json'
@@ -55,17 +55,30 @@ def full_runs():
     return module
 
 
+def _played_by(segment) -> tuple:
+    """What played a set: its route, clips switch and every network (slot and checkpoint SHA-1)."""
+    prov = segment.provenance
+    return (prov.get('route'), prov.get('clips'),
+            tuple(sorted((m.get('name'), m.get('checkpoint_sha1')) for m in prov.get('models') or [])))
+
+
 def official_sets(measurement) -> list:
-    """The measurement's whole-game sets from power on (``land.Segment``s), by first seed; LandError without one or
-    with sets that share a seed."""
+    """The measurement's official sets (``WHOLE`` and ``FRESH``: whole games from power on; ``land.Segment``s), by
+    first seed.  LandError without one, with another set of whole games from power on (pooled it would change every
+    number), with sets that share a seed or that another team, route or clips switch played."""
     segments, _ = read_measurement(measurement)
-    sets = sorted((s for s in segments.values() if s.start() == 'power-on'),
-                  key=lambda s: min(run['seed'] for run in s.runs))
+    wholes = [s for s in segments.values() if s.start() == 'power-on']
+    other = [s.name for s in wholes if s.name not in (WHOLE, FRESH)]
+    if other:
+        raise LandError(f"{', '.join(other)}: whole games from power on beside the official sets {WHOLE} and {FRESH}")
+    sets = sorted(wholes, key=lambda s: min(run['seed'] for run in s.runs))
     if not sets:
         raise LandError(f"{', '.join(map(str, measurement))}: no set of whole games from power on")
     seeds = [run['seed'] for s in sets for run in s.runs]
     if len(set(seeds)) != len(seeds):
         raise LandError(f"{', '.join(s.name for s in sets)}: sets that share seeds")
+    if len({_played_by(s) for s in sets}) > 1:
+        raise LandError(f"{', '.join(s.name for s in sets)}: played by different teams, routes or clips switches")
     return sets
 
 
@@ -141,7 +154,7 @@ def products(version: str, measurement, out, models_dir=None) -> dict:
         'commit': ((meta.get('manifest') or {}).get('code') or {}).get('commit'),
         'sets': [{'name': s.name, 'first_seed': min(r['seed'] for r in s.runs), 'runs': len(s.runs),
                   'won': sum(r['result'] == 'success' for r in s.runs)} for s in sets],
-        'kept': [{**item, 'replay': item['file']} for item in kept], 'bomb_metrics': None})
+        'kept': [{**item, 'replay': Path(item['file']).name} for item in kept], 'bomb_metrics': None})
     (out / RECORD).write_text(fr.dump(record), encoding='utf-8')
     del runs
 

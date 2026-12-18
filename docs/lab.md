@@ -1297,7 +1297,8 @@ held-out KL and the hit head's precision on held-out rows, then the rooms tier a
   slot has (`runner.chain_config(family, route, trained=True)`: the route task's inputs and rules of play), today's
   networks on the family's own task as the references were played (`bench.network_task`); teachers and their student
   are compared on the same footing. A store team spec plays as `TRIFORCE_TEAM=SPEC ... run --team`.
-- **Full tier** (`bench.json` `full`): the route's segment chains as the landings run them, `triforce eval-batch
+- **Full tier** (`bench.json` `full`): the route's segment chains (as the landings ran them until Dec 18),
+  `triforce eval-batch
   TAG --chains TAG --route d3first --runs 1000 --act model`, a candidate's networks given with `--checkpoint`; the
   `game-start` segment (`full` in outputs from before Dec 2026) is the route from the start. It is what decides; the
   cheap tier only shortlists. The tier's own key `full` is the tier's name, not a scope.
