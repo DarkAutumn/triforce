@@ -348,17 +348,17 @@ def test_the_window_has_jobs_and_run_plan_tabs_and_reads_the_plan_only_while_sho
         read.append(plan_versions)
         return original(now, recent, plan_versions)
     monkeypatch.setattr(gui, 'read_queue', spy)
-    window = gui.Window(tmp_path, None)
+    window = gui.Window(tmp_path)
     try:
         assert [window.page_tabs.tabText(i) for i in range(window.page_tabs.count())] == ['Jobs', 'Run plan']
         assert read == [None] and window.pages.currentIndex() == 0
         window.show()
         window.page_tabs.setCurrentIndex(1)
-        assert read[-1] == () and window.jobs_controls.isHidden()
+        assert read[-1] == () and window.pages.currentWidget() is window.run_plan
         assert window.run_plan.document['error']        # no plan.db in the test's queue folder
         window.page_tabs.setCurrentIndex(0)
         window._scan()
-        assert read[-1] is None and not window.jobs_controls.isHidden()
+        assert read[-1] is None and window.pages.currentIndex() == 0
     finally:
         window.close()
 

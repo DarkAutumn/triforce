@@ -211,10 +211,10 @@ cargo run --release -p triforce-tools --bin tf -- replay clip runs/replays --roo
 cargo run --release -p triforce-tools --bin tf -- --help        # movies, zcore goldens/self-diff, trace, corpus, bench
 ```
 
-Training GUI charts use the plotted history (respecting **skip startup**). Success ranges use 10-percentage-point
-bands and ticks, enclosing every displayed success series and the early-stop/eval reference lines; any value below 25%
-restores the full 0–100% range. Health change encloses both real and total series with ±0.2 hearts of padding;
-the "no change" reference appears only when zero is within that range.
+Training GUI charts use the plotted history, each run's first 10 iterations always left out. Success ranges use
+10-percentage-point bands and ticks, enclosing every displayed success series and the early-stop/eval reference
+lines; any value below 25% restores the full 0–100% range. Health change encloses both real and total series with
+±0.2 hearts of padding; the "no change" reference appears only when zero is within that range.
 
 The training GUI also serves a read-only web view of what runs now, for a phone or another machine:
 `http://<host>:22222/` (`--web-port N`; `--web-host HOST`, default `0.0.0.0`, every interface: anyone on the network

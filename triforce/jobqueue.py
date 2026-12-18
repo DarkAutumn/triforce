@@ -111,6 +111,7 @@ TRAINING_KIND = 'train'              # a training (``is_training``): what the tr
 SUITE_KIND = 'suite'                 # a full test suite (``is_suite``): ``test`` of the python or rust suite
 POLL_SECONDS = 1.0                   # how often a waiting wrapper checks its turn
 UPDATE_SECONDS = 300.0               # how often it says it still waits
+RECENT_SECONDS = 3600                # an ended job stays in `job list` and the training GUI's 'finished' this long
 AGING = 0.5                          # the line's score: estimate - AGING * seconds waited (lowest starts first)
 OVERRUN = 2.0                        # a running job past this many times its estimate is flagged
 

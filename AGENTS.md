@@ -1597,7 +1597,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   of ~40m`, `queued #2 ~5m waited 2m`, `OVERRUN` past twice its estimate), its progress (a bar with the rate and the
   time left when the total is known, else a counter with its rate and the elapsed time against the estimate; "no
   progress data" for a command that reports none), and its log folder, named for the job:
-  `<yymmdd>_<NNN>_<agent>-<task>-<subtask>`. `training-gui.py`'s [currently running] and `triforce job list` read it;
+  `<yymmdd>_<NNN>_<agent>-<task>-<subtask>`. `training-gui.py`'s Jobs list and `triforce job list` read it;
   the jobs that ended in the last 60 minutes are listed under "finished" and then leave by themselves. **The GUI
   draws a job's progress with widgets, never as text** (the owner, Nov 23: "the gui+you launching is 99% of my
   workflow"): a progress bar a counter, a build's and a test's steps with their states; the ASCII bar is `triforce

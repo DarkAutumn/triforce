@@ -1528,7 +1528,7 @@ def cmd_list(args) -> int:
         with q.transaction(con, q.LOCKED_SECONDS, say):
             now = time.time()       # once the lock is ours: a wait for a locked database leaves no stale time
             q.sweep(con, q.queue_dir(), now)
-            since = 0.0 if args.all else now - 3600
+            since = 0.0 if args.all else now - q.RECENT_SECONDS
             jobs = q.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (since,))
             state = q.survey(con, q.queue_dir(), now, jobs)
         speeds = {job['id']: speed_lines(con, job) for job in jobs if job.get('speed')}

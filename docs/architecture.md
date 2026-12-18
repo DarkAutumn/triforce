@@ -2238,7 +2238,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   headline `chain_*` or `eval_*` fields and `wall_seconds`), one `<entry>.jsonl` each (the command's `chain_start`
   / `chain_progress` / `chain` or `eval_start` / `eval_progress` / `eval`, then the batch's `error` and `end`), and
   `round.jsonl` (`start`, `entry_start`, `entry_end`, `end`). Plans record the niceness the job runs at (`nice`).
-  `training-gui.py`'s [currently running] shows every job of the machine's job queue, whatever checkout runs it
+  `training-gui.py`'s Jobs list shows every job of the machine's job queue, whatever checkout runs it
   (`read_queue`: the live jobs and those that ended in the last 60 minutes, after `jobqueue.sweep` marked the dead):
   each by its card (`job_view`), drawn with widgets (Nov 23, the owner: the 250 test's progress was "essentially a
   tqdm progress bar"; the ASCII bar of `jobqueue.describe` is `triforce job list`'s alone): who, the description,
@@ -2261,11 +2261,13 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   ones, each lane's line in the order they will start (`jobqueue.line`) with its place; then what ended, the last
   to end first (`plan_ended`), so a job that ends joins that list at its top and nothing below the running ones
   changes places. Under a "finished" heading below the live ones: the queue's jobs that ended in the last 60
-  minutes (`RECENT_SECONDS`; a `dead` one, whose wrapper is gone, shows "process gone") and the folders whose
-  training ended while shown (its plan is no longer `running`, or its process is gone: `plan_is_live`). A finished
-  one leaves the list by itself 60 minutes after it ended (after the window saw it end, for one that was shown
-  live: `Window._expire_finished`), so the list never piles up; the "Clear finished" button hides them at once for
-  the rest of the session, and jobs that start later still appear. The 30-a-second frame timer steps and repaints
+  minutes (`jobqueue.RECENT_SECONDS`, the hour `triforce job list` keeps them too; a `dead` one, whose wrapper is
+  gone, shows "process gone") and the folders whose training ended while shown (its plan is no longer `running`, or
+  its process is gone: `plan_is_live`). A finished one leaves the list by itself 60 minutes after it ended (after
+  the window saw it end, for one that was shown live: `Window._expire_finished`), so the list never piles up. The
+  window shows what is going on now and nothing else (the owner, Dec 18): no top bar (no folder picker, no Open,
+  no "Clear finished", no "Skip startup": the charts always leave out each run's first iterations); it opens on the
+  Jobs / Run plan tabs. The 30-a-second frame timer steps and repaints
   only what moves (`Header.animating`, `RunRow.animating`): a running plan's header and its training or evaluating
   rows every frame, a waiting job's header once a second, a finished folder not at all once its bars have eased to
   their fill (`settled`, cleared when the folder's data changes: `FolderView.poll` repaints it then); the queue is

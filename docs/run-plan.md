@@ -799,9 +799,10 @@ on that line, without the icon and indent; the CLI and the GUI's detail pane ren
 The window today is one view: the folder picker, the queues' line, the jobs on the left and the selected run's
 details (Charts, Eval, Rooms, Log, Events) on the right; the machine's load is in its status bar. The plan needs the
 whole width, so the window gets **two top-level tabs under its header row: "Jobs"** (everything there today,
-unchanged) **and "Run plan"**. The header row (the brand) stays; the Jobs-only controls (Skip startup, the folder
-picker, Clear finished, Open…) are hidden while the Run plan tab is shown. The tab is filled only while shown
-(`_when_shown`'s pattern), on the window's 2-second scan, from the queue rows that scan already read (§3) and one
+unchanged) **and "Run plan"**. (Since Dec 18 the window has no header row: the owner's "the whole top bar can be
+removed", with its brand, Skip startup, the folder picker, Clear finished and Open…; it opens on these two tabs.)
+The tab is filled only while shown (`_when_shown`'s pattern), on the window's 2-second scan, from the queue rows that
+scan already read (§3) and one
 `load` of `plan.db` (read-only): a plan of a hundred items derives in a few milliseconds.
 
 Its **empty and error states** are drawn, never raised (the GUI runs for days): no `plan.db` yet ("no run plan yet:

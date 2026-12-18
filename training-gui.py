@@ -6,9 +6,8 @@
 """Live training watcher for the event logs written by ``triforce.train``, ``scripts/train_round.py`` and the
 evaluations (``triforce eval-batch``: one group per batch, a row per evaluation; ``evaluate``, ``eval-chain``).
 
-    uv run training-gui.py                          # [currently running]: every live training (nothing while none is)
-    uv run training-gui.py logs/261102_001_round3   # one log folder
-    uv run training-gui.py /data/triforce-logs      # another logs root
+    uv run training-gui.py                          # what runs now: every job of the queue, every live training
+    uv run training-gui.py /data/triforce-logs      # another logs root (its live folders no job owns are listed too)
     uv run training-gui.py --web-only               # no window: only the web view (no display needed)
 
 Beside the window it serves a read-only web view of the runs going on now at http://<host>:22222/ (``--web-port``,
@@ -16,8 +15,9 @@ Beside the window it serves a read-only web view of the runs going on now at htt
 one that started last first), below them the ended ones (the one that ended last first; each for 60 s).  A second
 training-gui on the same port does not start: it says so and exits 1.
 
-Picking a folder in the dropdown stops the automatic switching; picking [currently running] turns it back on.
-[currently running] covers every job of the machine's job queue (``triforce.jobqueue``: the SQLite ``queue.db`` that
+The window shows what is going on now and nothing else (the owner, Dec 18: no picking an old log folder or session,
+no top bar, the charts always without each run's startup): it opens on the Jobs / Run plan tabs.  The Jobs tab covers
+every job of the machine's job queue (``triforce.jobqueue``: the SQLite ``queue.db`` that
 ``triforce job`` schedules every training, evaluation, script, build and test suite through, whatever checkout it
 runs; ``$TRIFORCE_QUEUE_DIR``, else ``$XDG_STATE_HOME/triforce``, else ``$HOME/.local/state/triforce``).  Each job is
 listed by its card (``job_view``), drawn with widgets and never as text bars (the ASCII bar is ``triforce job
@@ -45,10 +45,10 @@ at a terminal) is listed among the running ones.  The GUI reads the queue (it ma
 dead first, as ``triforce job list`` does) and controls one thing: a right click on a waiting job's box moves it to
 the top of its own line or back (``job_moves``, ``jobqueue.move_to_top``, as ``triforce job top``; the owner, Nov
 23); the web view stays read-only.  Below the live ones, under a 'finished'
-heading: the jobs that ended in the last 60 minutes (``RECENT_SECONDS``) and the folders whose training ended while
-shown, the one that ended last first: a job that ends joins that list at its top, so nothing below the running ones
-ever changes places.  A finished one leaves the list by itself 60 minutes after it ended, so the list never piles
-up; 'Clear finished' hides them at once, leaving the live ones, and jobs that start later still appear.
+heading: the jobs that ended in the last 60 minutes (``RECENT_SECONDS``, the queue's own 'finished' hour of
+``triforce job list``) and the folders whose training ended while shown, the one that ended last first: a job that
+ends joins that list at its top, so nothing below the running ones ever changes places.  A finished one leaves the
+list by itself 60 minutes after it ended, so the list never piles up.
 
 The window has two top-level tabs: Jobs (all of the above) and Run plan (``docs/run-plan.md`` §6: the retrain's plan
 of ``triforce.runplan``, read-only, read from ``plan.db`` beside ``queue.db`` on the scan only while it is shown):
@@ -93,23 +93,24 @@ from urllib.parse import urlsplit
 from PySide6.QtCore import QObject, QPointF, QProcess, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetrics, QLinearGradient, QPainter, QPainterPath,
                            QPalette, QPen, QPolygonF)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
-                               QStackedWidget, QTabBar, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMenu,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QTabBar,
+                               QTabWidget, QVBoxLayout, QWidget)
 
 from triforce import jobload, jobqueue, jobspeed, runplan, runplan_board
+from triforce.jobqueue import RECENT_SECONDS
 
 PLAN_FILE = 'training.json'
 LOGS_DIR_ENV = 'TRIFORCE_LOGS_DIR'
 POLL_MS = 500
 FRAME_MS = 33
-# Charts skip each run's first STARTUP_ITERATIONS PPO iterations ('skip startup').  Across the logs those are the
-# unstable ones: few finished episodes per iteration (e.g. 1-7 vs 30-100 later), so success/reward swing wildly
-# (r18: 0% and -44 reward at iterations 4-5, then 80%+) and blow up the y-axis.  Past ~10 it's the real learning
-# ramp.  Counted from the run's own start, so resumed runs skip their first 10 too.
+# Charts always skip each run's first STARTUP_ITERATIONS PPO iterations (the owner, Dec 18: no affordance to show
+# them).  Across the logs those are the unstable ones: few finished episodes per iteration (e.g. 1-7 vs 30-100
+# later), so success/reward swing wildly (r18: 0% and -44 reward at iterations 4-5, then 80%+) and blow up the
+# y-axis.  Past ~10 it's the real learning ramp.  Counted from the run's own start, so resumed runs skip their first
+# 10 too.
 STARTUP_ITERATIONS = 10
-LIVE_LABEL = '[currently running]'     # first dropdown entry: every folder with a live training
-LIVE_KEY = ''                          # its item data (folder items hold their path)
+EMPTY_TEXT = 'nothing is running'      # the list with no live job, folder or recently finished one
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
 
 
@@ -174,12 +175,8 @@ QTabBar::tab:selected { color: #e7e9ee; border-bottom: 2px solid #4c8dff; }
 QTabBar::tab:hover { color: #e7e9ee; }
 QPlainTextEdit { background: #11141a; border: none; border-radius: 8px; color: #c9cfdb; padding: 6px;
                  selection-background-color: #2b4a80; }
-QComboBox { background: #161a22; border: 1px solid #262c38; border-radius: 6px; padding: 5px 10px; min-width: 300px;
-            combobox-popup: 0; }
+QComboBox { background: #161a22; border: 1px solid #262c38; border-radius: 6px; padding: 5px 10px; }
 QComboBox QAbstractItemView { background: #161a22; border: 1px solid #262c38; selection-background-color: #2b4a80; }
-QPushButton { background: #1d222d; border: 1px solid #262c38; border-radius: 6px; padding: 5px 14px; }
-QPushButton:hover { background: #232937; }
-QCheckBox { color: #8a93a6; spacing: 6px; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: #2a3140; border-radius: 3px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
@@ -1324,10 +1321,9 @@ class LiveScanner:
 
 
 # ---------------------------------------------------------------------------------------------------- the job queue
-# [currently running] lists the jobs of the machine's job queue (``triforce.jobqueue``), read from its database: the
-# window and the web view list them alike (``queue_listing``) and draw each one's card alike (``job_view``).
-
-RECENT_SECONDS = 3600          # ended jobs stay in [currently running] (under 'finished') this long, then leave
+# The window and the web view list the jobs of the machine's job queue (``triforce.jobqueue``), read from its
+# database, alike (``queue_listing``) and draw each one's card alike (``job_view``).  An ended job stays under
+# 'finished' ``RECENT_SECONDS`` (the queue's, as ``triforce job list`` keeps it), then leaves.
 
 
 def read_queue(now: float, recent: float = RECENT_SECONDS,
@@ -1395,7 +1391,7 @@ def queues_html(queues: dict) -> str:
 
 
 def queue_listing(jobs: list[dict], now: float) -> tuple[list[tuple[dict, int | None]], list[dict]]:
-    """[currently running]'s jobs: (the live ones, each with its place in line: the running ones (no place), the one
+    """The Jobs list's jobs: (the live ones, each with its place in line: the running ones (no place), the one
     that began to run last first, then the queued ones, each lane's in the order they will start (``jobqueue.line``)
     with their place in it (``jobqueue.numbered``: none for a job held by its ``--after`` jobs or a slot, which those
     behind it may pass); the ended ones, the one that ended last first)."""
@@ -1410,7 +1406,7 @@ def queue_listing(jobs: list[dict], now: float) -> tuple[list[tuple[dict, int | 
 
 
 def job_key(job: dict) -> str:
-    """The key of a queue job's view in [currently running] (a log folder's is its path)."""
+    """The key of a queue job's view in the Jobs list (a log folder's is its path)."""
     return f"job #{job['id']}"
 
 
@@ -2312,15 +2308,14 @@ def chart_ticks(scale: str, y0: float, y1: float) -> list[float]:
     return [y0 + yspan * i / intervals for i in range(intervals + 1)]
 
 
-def startup_skip(run: Run, status: str, skip_startup: bool) -> tuple[int, str]:
-    """(iterations the charts leave out, overlay text).  Skip startup leaves the run's first STARTUP_ITERATIONS out;
-    until training gets past them the charts are greyed out over the raw points; a run that ended earlier just shows
-    everything it has."""
+def startup_skip(run: Run, status: str) -> tuple[int, str]:
+    """(iterations the charts leave out, overlay text): the run's first STARTUP_ITERATIONS; until training gets past
+    them the charts are greyed out over the raw points; a run that ended earlier just shows everything it has."""
     done = run.iterations_run
     past = done >= STARTUP_ITERATIONS
-    skip = STARTUP_ITERATIONS if skip_startup and past else 0
+    skip = STARTUP_ITERATIONS if past else 0
     overlay = (f"Ignoring startup…  {done}/{STARTUP_ITERATIONS}"
-               if skip_startup and not past and status in ('starting', 'training') else '')
+               if not past and status in ('starting', 'training') else '')
     return skip, overlay
 
 
@@ -2765,8 +2760,8 @@ class Header(Clickable):
     def animating(self) -> bool:
         """Is the header due a step and a repaint this frame?  Every frame while its plan runs (the shimmer and
         stripes of its segments) or a segment still eases toward its fill; never once a finished folder has settled.
-        [currently running] keeps a day of finished folders (Nov 18: 153 of them stepped and repainted 30 times a
-        second took a whole core)."""
+        The Jobs list keeps an hour of finished folders (Nov 18: 153 of them stepped and repainted 30 times a second
+        took a whole core)."""
         model = self.view.model
         if model is None or self.settled:
             return False
@@ -2790,7 +2785,7 @@ class Header(Clickable):
         if model is None or not model.plan:
             p.setPen(C.muted)
             p.setFont(font(11))
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.view.owner.empty_text)
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, EMPTY_TEXT)
             return
         left, right = rect.left() + 18, rect.right() - 18
 
@@ -3835,17 +3830,6 @@ class BarList(QWidget):
                 p.drawText(QRectF(14, y, width - 28, height), int(Qt.TextFlag.TextWordWrap), text)
 
 
-class FolderCombo(QComboBox):
-    """The log folder dropdown. Its list is a scrolling list no taller than the window: Fusion's own popup grows to
-    fit every folder (``combobox-popup: 0`` in the stylesheet switches to the list popup, which honours
-    ``maxVisibleItems``), and with 100+ log folders it ran off the screen."""
-
-    def showPopup(self):
-        row = max(self.view().sizeHintForRow(0), self.fontMetrics().height() + 6)
-        self.setMaxVisibleItems(max(5, (self.window().height() - 40) // row))
-        super().showPopup()
-
-
 def scrolling(widget: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -3936,7 +3920,6 @@ class DetailPane(QWidget):
         self.tabs.addTab(self.events, 'Events')
 
         self._key = None
-        self.skip_startup = True        # Window's 'skip startup' checkbox
         self._log_signature = None
         self._pending: dict[int, object] = {}       # tab index -> what fills it once it is shown
         self.tabs.currentChanged.connect(self._fill_pending)
@@ -3979,7 +3962,7 @@ class DetailPane(QWidget):
         self._refresh_log(model, selection)
 
     def _clear(self):
-        """Nothing is selected (e.g. [currently running] with nothing shown): every tab is emptied, so nothing stale
+        """Nothing is selected (e.g. the Jobs list with nothing shown): every tab is emptied, so nothing stale
         stays; the next selection fills them again."""
         self.title.setText('')
         for chart in self.charts.values():
@@ -4017,8 +4000,8 @@ class DetailPane(QWidget):
         self.chart_stack.setCurrentIndex(1 if run.kind else 0)
         if run.kind:
             self.summary.set_sections(entry_summary(run, status), 'nothing yet')
-        # Skip startup: leave the run's first STARTUP_ITERATIONS out of the charts.
-        skip, overlay = startup_skip(run, status, self.skip_startup)
+        # The run's first STARTUP_ITERATIONS are left out of the charts.
+        skip, overlay = startup_skip(run, status)
         for key, (series, hlines) in run_chart_data(run, skip).items():
             self.charts[key].set_data(series, hlines, overlay)
         self.evaluation.set_sections(run_eval_sections(run), 'not evaluated yet')
@@ -5633,25 +5616,21 @@ class MachineStatus(QObject):
 
 
 class Window(QMainWindow):
-    """Folder picker on top; one log folder, or every job of the queue and live folder ([currently running]), on the
-    left; details on the right.  ``auto_live`` (set by picking [currently running], or at startup without a folder;
-    cleared by picking a folder) keeps [currently running] selected: it shows the live jobs and folders and the
-    finished ones not cleared yet, and nothing while none is live; a job that starts appears by itself."""
+    """What is going on now, nothing else (the owner, Dec 18: no picking an old log folder or session, no top bar):
+    the Jobs / Run plan tabs first; under Jobs every job of the queue and every live folder no job owns on the left
+    (then, under the 'finished' heading, those that stopped in the last ``RECENT_SECONDS``, each leaving by itself
+    once that long has passed), the selected one's details on the right.  A job that starts appears by itself."""
 
-    def __init__(self, root: Path, initial: Path | None, loads: 'jobload.JobLoads | None' = None):
+    def __init__(self, root: Path, loads: 'jobload.JobLoads | None' = None):
         super().__init__()
-        self.root = root
+        self.root = root                    # the logs root whose live folders no job owns are listed too
         # The running jobs' CPU and load (``jobload``), shared with the web view's thread when one runs (``main``).
         self.loads = loads if loads is not None else jobload.JobLoads()
         self.views: list[FolderView] = []
-        self.auto_live = initial is None
-        self.live_mode = False
-        self.kept: list[Path] = []          # folders no job owns shown in this [currently running] session (live or
-                                            # finished; 'Clear finished' drops the finished ones, RECENT_SECONDS
-                                            # expires them)
+        self.kept: list[Path] = []          # folders no job owns shown since they were seen live (live, or finished
+                                            # less than RECENT_SECONDS ago)
         self.left_live: dict[Path, float] = {}  # kept folders no longer live -> when the window first saw that
         self.live_dirs: list[Path] = []     # live folders no job owns (a run started at a terminal)
-        self.cleared: set = set()           # finished entries (job keys, folders) 'Clear finished' hid (for good)
         self._heading_at: int | None = None
         self.queue_live: list[tuple[dict, int | None]] = []    # the queue's live jobs and places (``queue_listing``)
         self.queue_ended: list[dict] = []   # the queue's jobs that ended in the last RECENT_SECONDS, last one first
@@ -5662,7 +5641,6 @@ class Window(QMainWindow):
         self.auto_selection = True
         self.t = 0.0
         self._t0 = time.monotonic()
-        self.dirs: list[Path] = []
         self.setWindowTitle('Triforce training')
         self.resize(1500, 920)
 
@@ -5673,35 +5651,7 @@ class Window(QMainWindow):
         outer.setContentsMargins(14, 12, 14, 14)
         outer.setSpacing(10)
 
-        top = QHBoxLayout()
-        brand = QLabel("<span style='font-size:13pt; font-weight:800'>▲ Triforce</span>"
-                       f"<span style='color:{C.muted.name()}'>&nbsp;&nbsp;training monitor</span>")
-        top.addWidget(brand)
-        top.addStretch(1)
-        # The Jobs tab's controls, hidden while the Run plan tab is shown.
-        self.jobs_controls = QWidget()
-        controls = QHBoxLayout(self.jobs_controls)
-        controls.setContentsMargins(0, 0, 0, 0)
-        self.skip_startup = QCheckBox('Skip startup')
-        self.skip_startup.setChecked(True)
-        self.skip_startup.setToolTip(f"Charts leave out each run's first {STARTUP_ITERATIONS} iterations "
-                                     "(few finished episodes, wild swings)")
-        self.skip_startup.toggled.connect(self._skip_startup_toggled)
-        controls.addWidget(self.skip_startup)
-        self.combo = FolderCombo()
-        self.combo.activated.connect(self._picked)
-        controls.addWidget(self.combo)
-        self.clear_button = QPushButton('Clear finished')
-        self.clear_button.setToolTip("Hides the folders whose training has finished from [currently running], "
-                                     "leaving the live ones; trainings that start later still appear")
-        self.clear_button.clicked.connect(self.clear_finished)
-        controls.addWidget(self.clear_button)
-        open_button = QPushButton('Open…')
-        open_button.clicked.connect(self._open)
-        controls.addWidget(open_button)
-        top.addWidget(self.jobs_controls)
-        outer.addLayout(top)
-        # Two top-level tabs under the header row (docs/run-plan.md §6): Jobs (the queue and the runs) and Run plan.
+        # Two top-level tabs, first in the window (docs/run-plan.md §6): Jobs (the queue and the runs) and Run plan.
         self.page_tabs = QTabBar()
         self.page_tabs.setDrawBase(False)
         self.page_tabs.setExpanding(False)
@@ -5740,7 +5690,7 @@ class Window(QMainWindow):
         self.views_layout.setContentsMargins(0, 0, 6, 0)
         self.views_layout.setSpacing(18)
         self.views_layout.addStretch(1)
-        # [currently running]: the live folders first, then this heading and the finished ones.
+        # The Jobs list: the live entries first, then this heading and the finished ones.
         self.finished_heading = QLabel(f"FINISHED · LAST {RECENT_SECONDS // 60} MIN", left)
         self.finished_heading.setStyleSheet(f"color: {C.muted.name()}; font-weight: 700; padding: 6px 2px 0 2px;")
         self.finished_heading.hide()
@@ -5751,13 +5701,7 @@ class Window(QMainWindow):
         splitter.setStretchFactor(1, 2)
         splitter.setSizes([860, 600])
 
-        self._scan()
-        if initial is not None:
-            self.load(initial)
-        else:
-            self._update_mode()
-        if not self.views:
-            self._show([])
+        self._scan_and_update()
 
         self.poll_timer = QTimer(self)
         self.poll_timer.timeout.connect(self.poll)
@@ -5799,18 +5743,17 @@ class Window(QMainWindow):
             if view.job is not None and view.job.get('status') == 'running':
                 (view.job_card if view.model is None else view.header).refresh()
 
-    # -- folders and modes
+    # -- the list
 
     def _shown(self) -> list:
         """The keys of the shown views (``FolderView.key``: a job's, a folder's path), top to bottom."""
         return [view.key for view in self.views if view.key is not None]
 
     def _scan(self):
-        """Reads the job queue (``read_queue``: its live jobs and those that ended in the last ``RECENT_SECONDS``),
-        lists the log folders (dropdown: the root's and the queue's jobs', every checkout's) and finds the live ones
-        no job owns (``live_dirs``); [currently running] can always be picked."""
+        """Reads the job queue (``read_queue``: its live jobs and those that ended in the last ``RECENT_SECONDS``)
+        and finds the live log folders no job owns (``live_dirs``: the root's and the queue's jobs', every
+        checkout's)."""
         dirs = find_log_dirs(self.root)
-        root = self.root.resolve()
         now = time.time()
         shown = self.pages.currentWidget() is self.run_plan
         jobs, self.queues, document = read_queue(now, plan_versions=self.run_plan.versions if shown else None)
@@ -5825,60 +5768,21 @@ class Window(QMainWindow):
         self.claimed = {folder.resolve() for folder in folders}
         listed = {path.resolve() for path in dirs}
         dirs += [folder for folder in dict.fromkeys(folders) if folder.resolve() not in listed]
-        if not self.live_mode:
-            dirs += [shown for shown in self._shown() if isinstance(shown, Path) and shown not in dirs]
         self.live_dirs = self.scanner.live([path for path in dirs if path.resolve() not in self.claimed])
-        if dirs != self.dirs or self.combo.count() == 0:
-            self.dirs = dirs
-            self.combo.blockSignals(True)
-            self.combo.clear()
-            self.combo.addItem(LIVE_LABEL, LIVE_KEY)
-            for path in dirs:
-                where = '' if path.parent.resolve() == root else (checkout_label(self.scanner.plan(path))
-                                                                  or str(path.parent))
-                self.combo.addItem(f"{path.name}  ({where})" if where else path.name, str(path))
-            self.combo.blockSignals(False)
-        self.combo.model().item(0).setEnabled(True)
-        self._sync_clear()
-        self._sync_combo()
-
-    def _sync_combo(self):
-        self.combo.blockSignals(True)
-        if self.live_mode:
-            self.combo.setCurrentIndex(0)
-        else:
-            shown = self._shown()
-            index = self.combo.findData(str(shown[0])) if shown else -1
-            if index >= 0:
-                self.combo.setCurrentIndex(index)
-        self.combo.blockSignals(False)
 
     def _page_changed(self, index: int):
         """Shows a top-level tab; the Run plan tab is read at once (and then on every scan while shown)."""
         self.pages.setCurrentIndex(index)
-        self.jobs_controls.setVisible(self.pages.currentWidget() is not self.run_plan)
         if self.pages.currentWidget() is self.run_plan:
             self._scan_and_update()
 
     def _scan_and_update(self):
+        """Reads the queue and the folders, then shows the live entries and the finished ones of the last
+        ``RECENT_SECONDS`` (``_show_live``)."""
         self._scan()
-        self._update_mode()
-
-    def _update_mode(self):
-        """[currently running] stays selected once entered (by picking it, or at startup without a folder): it shows
-        the live jobs and folders and the finished ones not cleared yet, or nothing while none is live.  A folder the
-        user picked stays put."""
-        if self.live_mode:
-            self.kept += [path for path in self.live_dirs if path not in self.kept]
-            self._expire_finished(time.time())
-            self._show_live()
-        elif self.auto_live:
-            self._enter_live()
-
-    @property
-    def empty_text(self) -> str:
-        """What an empty view says."""
-        return 'nothing is running' if self.live_mode else f"no training logs under {self.root}"
+        self.kept += [path for path in self.live_dirs if path not in self.kept]
+        self._expire_finished(time.time())
+        self._show_live()
 
     def _expire_finished(self, now: float):
         """Drops the kept folders that stopped being live more than ``RECENT_SECONDS`` ago (by the window's own
@@ -5889,26 +5793,19 @@ class Window(QMainWindow):
         self.left_live = {path: seen for path, seen in ended.items() if now - seen <= RECENT_SECONDS}
         self.kept = [path for path in self.kept if path in self.live_dirs or path in self.left_live]
 
-    def _enter_live(self):
-        self.live_mode = True
-        self.kept = list(self.live_dirs)
-        self._show_live()
-        self._sync_clear()
-        self._sync_combo()
-
     def _finished(self) -> list:
-        """[currently running]'s finished entries, the one that ended last first (one that ends joins at the top, the
-        others keep their order): the queue's jobs that ended in the last ``RECENT_SECONDS`` and the kept folders
-        whose training ended (``plan_ended``), minus what 'Clear finished' hid."""
+        """The finished entries, the one that ended last first (one that ends joins at the top, the others keep
+        their order): the queue's jobs that ended in the last ``RECENT_SECONDS`` and the kept folders whose training
+        ended (``plan_ended``)."""
         ended = [(job.get('finished_ts') or 0.0, job_key(job)) for job in self.queue_ended]
         ended += [(plan_ended(self.scanner.plan(path)) or 0.0, path) for path in self.kept
                   if path not in self.live_dirs]
-        return [key for _, key in sorted(ended, key=lambda item: item[0], reverse=True) if key not in self.cleared]
+        return [key for _, key in sorted(ended, key=lambda item: item[0], reverse=True)]
 
     def _show_live(self):
-        """[currently running]: the running jobs and live folders, the one that began to run last on top (a job that
-        starts is added at the top and pushes the others down), the queued jobs after them in the order they will
-        start (``queue_listing``), then the 'finished' heading and the finished ones."""
+        """The running jobs and live folders, the one that began to run last on top (a job that starts is added at
+        the top and pushes the others down), the queued jobs after them in the order they will start
+        (``queue_listing``), then the 'finished' heading and the finished ones."""
         running = [(job.get('admitted_ts') or 0.0, job_key(job)) for job, _ in self.queue_live
                    if job.get('status') == 'running']
         running += [(parse_time(self.scanner.plan(path).get('created')) or 0.0, path) for path in self.kept
@@ -5923,34 +5820,6 @@ class Window(QMainWindow):
                     if view.job is not None and view.key in self.queue_rows]
         if any(attached):
             self.poll(force=True)
-
-    def _sync_clear(self):
-        """'Clear finished' is there only in [currently running], enabled while it shows a finished entry."""
-        finished = len(self._finished()) if self.live_mode else 0
-        self.clear_button.setVisible(self.live_mode)
-        self.clear_button.setEnabled(finished > 0)
-        self.clear_button.setText(f"Clear finished ({finished})" if finished else 'Clear finished')
-
-    def clear_finished(self):
-        """Hides the finished entries of [currently running] for the rest of the session: only the live ones stay,
-        a cleared one doesn't come back, jobs that start later are added as before."""
-        if not self.live_mode:
-            return
-        self._scan()
-        self.cleared |= set(self._finished())
-        self.kept = [path for path in self.kept if path in self.live_dirs]
-        self._update_mode()
-        self._sync_clear()
-
-    def _enter_folder(self, path: Path):
-        self.live_mode = False
-        self.kept = []
-        self._show([path])
-        self._scan()
-
-    def load(self, log_dir: Path):
-        """Shows one log folder."""
-        self._enter_folder(log_dir)
 
     def _show(self, keys: list, heading_at: int | None = None):
         """Shows these entries top to bottom (the 'finished' heading before ``keys[heading_at]``): a job of the queue
@@ -5987,40 +5856,7 @@ class Window(QMainWindow):
         if self.selection is not None and self.selection[0] not in keys:
             self.selection = None
             self.auto_selection = True
-        self._sync_clear()
         self.poll(force=True)
-
-    def _picked(self, index: int):
-        data = self.combo.itemData(index)
-        if data == LIVE_KEY:
-            if not self.live_mode:
-                self.auto_live = True
-                self._enter_live()
-            return
-        path = Path(data)
-        if self.live_mode or self._shown()[:1] != [path]:
-            self.auto_live = False
-            self.load(path)
-
-    def _skip_startup_toggled(self, checked: bool):
-        self.detail.skip_startup = checked
-        self._refresh_detail(force=True)
-
-    def _open(self):
-        chosen = QFileDialog.getExistingDirectory(self, 'Training log folder', str(self.root))
-        if not chosen:
-            return
-        path = Path(chosen)
-        if (path / PLAN_FILE).is_file():
-            self.auto_live = False
-            self.load(path)
-        else:
-            self.root = path
-            self.auto_live = True
-            self.live_mode, self.kept = False, []
-            self._show([])
-            self._scan()
-            self._update_mode()
 
     # -- selection and updates
 
@@ -6154,7 +5990,7 @@ def web_chart(key: str, title: str, fmt, scale: str, empty: str, overlay: str, s
 
 def web_charts(run: Run, status: str) -> list[dict]:
     """A run's training charts for the page, as the Charts tab draws them (startup skipped)."""
-    skip, overlay = startup_skip(run, status, True)
+    skip, overlay = startup_skip(run, status)
     return [web_chart(key, *CHARTS[key], overlay, series, hlines, SUCCESS_NOTE if key == 'success' else '')
             for key, (series, hlines) in run_chart_data(run, skip).items()]
 
@@ -6165,7 +6001,7 @@ def web_rooms(run: Run, status: str) -> dict | None:
     can have ten rooms); None for a run without room metrics."""
     if run.kind or not run.rooms():
         return None
-    skip, overlay = startup_skip(run, status, True)
+    skip, overlay = startup_skip(run, status)
     return {'sections': web_sections(room_sections(run)),
             'charts': [web_chart(f'room{index}', title, fmt_pct, 'success', 'no episodes yet', overlay, series, [],
                                  ROOM_NOTE, WEB_ROOM_POINTS, upper=False)
@@ -6436,7 +6272,7 @@ def web_runplan(document: dict, now: float) -> dict:
 
 
 class WebState:
-    """What the page shows: the queue's jobs as [currently running] lists them (``queue_listing``: the running ones,
+    """What the page shows: the queue's jobs as the window's Jobs list lists them (``queue_listing``: the running ones,
     the one that began to run last first, the queued ones in the order they will start with their place in line,
     then those that ended in the last ``RECENT_SECONDS``), each by its card (``web_job``: ``job_view``, as the window
     draws it) and, while its log folder's plan runs, that plan's line; the running plans no job owns (a run
@@ -6567,7 +6403,7 @@ class WebState:
                 'created_ts': model.created_ts}
 
     def _jobs(self, plans: list[dict], now: float) -> list[dict]:
-        """The queue's jobs (``web_job``), in [currently running]'s order, each with its folder's model when this
+        """The queue's jobs (``web_job``), in the window's Jobs list order, each with its folder's model when this
         state reads it (its one box); a job whose log folder's plan runs takes that plan's line out of ``plans``."""
         live, ended = queue_listing(self.jobs, now)
         owned = {str(Path(plan['id']).resolve()): plan for plan in plans}
@@ -7226,7 +7062,7 @@ function render(state) {
   const top = loads && loads.top ? 'Busiest outside the queue: ' + loads.top : '';
   setHTML($('#loads'), loads ? `<b>LOAD</b>${esc(loads.jobs)} &middot; ${esc(loads.machine)} &middot; ` +
     `<span class="${loads.warn ? 'qwarn' : ''}" title="${esc(top)}">${esc(loads.outside)}</span>` : '');
-  // The queue's jobs, as [currently running] lists them: the live ones, then the ones that ended under a heading.
+  // The queue's jobs, as the window's Jobs list lists them: the live ones, then the ones that ended under a heading.
   const jobs = state.jobs || [];
   const ended = jobs.findIndex(job => job.ended);
   setHTML($('#jobs'), jobs.map((job, index) =>
@@ -7660,15 +7496,15 @@ class WebServer:
         self.httpd.server_close()
 
 
-def resolve(path_arg) -> tuple[Path, Path | None]:
-    """(logs root, initial folder or None)."""
-    if path_arg:
-        path = Path(path_arg).expanduser().resolve()
-        if (path / PLAN_FILE).is_file():
-            return path.parent, path
-        return path, None
-    root = os.environ.get(LOGS_DIR_ENV)
-    return (Path(root).expanduser().resolve() if root else Path(__file__).resolve().parent / 'logs'), None
+def logs_root(path_arg) -> Path:
+    """The logs root whose live folders no job owns are listed (a run started at a terminal): ``path_arg``, else
+    ``$TRIFORCE_LOGS_DIR``, else ``logs/`` beside this script.  A log folder (one with its plan) is refused: the GUI
+    shows what runs now, never one folder (the owner, Dec 18)."""
+    root = path_arg or os.environ.get(LOGS_DIR_ENV)
+    path = Path(root).expanduser().resolve() if root else Path(__file__).resolve().parent / 'logs'
+    if (path / PLAN_FILE).is_file():
+        raise ValueError(f"{path} is a log folder ({PLAN_FILE}), not a logs root: the GUI shows what runs now")
+    return path
 
 
 def main(argv=None) -> int:
@@ -7680,7 +7516,7 @@ def main(argv=None) -> int:
                + "\nThe line over the list sums them over the running jobs beside the machine's busy cores and load "
                  "average;\nwhat is left is outside the queue (in the warning colour while more than "
                  f"{jobload.OUTSIDE_CORES:g} cores are, for a minute).")
-    parser.add_argument('path', nargs='?', help=f"log folder (has {PLAN_FILE}) or logs root "
+    parser.add_argument('path', nargs='?', help=f"logs root whose live folders no job owns are listed too "
                                                 f"(default ${LOGS_DIR_ENV} or logs/ next to this script)")
     parser.add_argument('--web-port', type=int, default=WEB_PORT, metavar='N',
                         help=f"port of the web view of the runs going on now (default {WEB_PORT})")
@@ -7691,7 +7527,10 @@ def main(argv=None) -> int:
     web.add_argument('--web-only', action='store_true', help="only the web view, no window (needs no display)")
     parser.add_argument('--web-expire', type=float, default=WEB_EXPIRE, help=argparse.SUPPRESS)  # tests: seconds
     args = parser.parse_args(argv)
-    root, initial = resolve(args.path)
+    try:
+        root = logs_root(args.path)
+    except ValueError as error:
+        parser.error(str(error))
     server = None
     loads = jobload.JobLoads()          # one sampler for the window and the web view
     if not args.no_web:
@@ -7715,7 +7554,7 @@ def main(argv=None) -> int:
     app = QApplication(sys.argv[:1])
     app.setApplicationName('Triforce training')
     apply_theme(app)
-    window = Window(root, initial, loads)
+    window = Window(root, loads)
     window.show()
     code = app.exec()
     if server is not None:
