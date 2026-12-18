@@ -113,10 +113,13 @@ def require_job():
 
 
 def _execute(sql: str, args: tuple):
-    """One statement on this job's row; nothing outside a job, and a queue that can't be written is ignored (the
-    job goes on)."""
+    """One statement on this job's row, through a report-only connection (``jobqueue.reporter``: the schema is never
+    changed); nothing outside a job, and a queue that can't be written, or lacks the statement's column, is ignored
+    (the job goes on)."""
     try:
-        con = jobqueue.connect()
+        con = jobqueue.reporter()
+        if con is None:
+            return
         try:
             con.execute(sql, args)
         finally:

@@ -577,11 +577,13 @@ def _triforce() -> list[str]:
 
 
 def _detached(command: list[str]) -> str:
-    """Starts a detached queue job (``triforce job ... --detach``); its unit's name."""
+    """Starts a detached queue job (``triforce job ... --detach``); its unit's name (also when its job had not joined
+    the line by the call's end, ``job.DETACH_LATE_CODE``: the unit goes on, and ``_wait`` follows it)."""
+    from .job import DETACH_LATE_CODE  # pylint: disable=import-outside-toplevel
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     sys.stderr.write(done.stderr)
     unit = DETACHED.search(done.stderr)
-    if done.returncode or unit is None:
+    if done.returncode not in (0, DETACH_LATE_CODE) or unit is None:
         raise LandError(f"queueing failed (exit {done.returncode}): {shlex.join(command)}")
     return unit.group(1)
 

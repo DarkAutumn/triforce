@@ -67,14 +67,18 @@ def logs_root() -> Path:
 
 
 def job_fields() -> Optional[dict]:
-    """The job this process runs in (``triforce job``): its id, label, agent, task and subtask; None outside one."""
+    """The job this process runs in (``triforce job``): its id, label, agent, task and subtask; None outside one.
+    Agent, task and subtask are read from the job's row (``$TRIFORCE_QUEUE_DIR``, else the machine's queue) through
+    a report-only connection (``jobqueue.reporter``: the schema is never changed, Dec 18)."""
     job = os.environ.get(jobs.JOB_ID_ENV)
     if not job or job == '0':
         return None
     fields = {'id': int(job), 'label': os.environ.get(jobs.JOB_LABEL_ENV) or None,
               'agent': None, 'task': None, 'subtask': None}
     try:
-        con = jobs.jobqueue.connect()
+        con = jobs.jobqueue.reporter()
+        if con is None:
+            return fields
         try:
             row = con.execute("SELECT agent, task, subtask FROM jobs WHERE id = ?", (int(job),)).fetchone()
         finally:

@@ -105,7 +105,7 @@ class Queue:
         data = {'agent': 'Stage90', 'task': 'tracks', 'subtask': 's1', 'description': 'x', 'verb': 'run',
                 'lane': 'jobs', 'kind': 'round', 'command': ['python', 'x.py'], 'cwd': '/tmp', 'status': status,
                 'place': 'regular-1' if status != 'queued' else None, 'queued_ts': now - 120,
-                'admitted_ts': now - 60 if status != 'queued' else None, 'estimate': 600.0, 'queues_aware': 1,
+                'admitted_ts': now - 60 if status != 'queued' else None, 'estimate': 600.0,
                 **fields}
         data.setdefault('name', f"{data['agent']}-{data['task']}-{data['subtask']}")
         connection = q.connect(self.folder)
