@@ -1053,6 +1053,19 @@ impl<S> Executor<S> {
         if let Some((_, facing)) = whirlwind {
             d = facing;
         }
+        // The dock warp's RECORDER (helped or unaided) first turns Link to the facing its first play needs
+        // (`whirlwind::dock_facing`), as `run_warp` turns him before each later play: played with his own facing, a
+        // facing S at 0x3f stepped the index the wrong way (CaveReentry, Dec 17). Where that facing can't be had (the
+        // masks don't offer RECORDER there), nothing is pressed.
+        if kind == ActionKind::Recorder
+            && let Some(Warp::Dock { level, .. }) = self.warp
+            && crate::clips::on_dock_spot(state)
+        {
+            match crate::whirlwind::dock_facing(state, level) {
+                Some(facing) => d = facing,
+                None => return (None, 0, None),
+            }
+        }
         let Some(turn_frames) = attack::plan(state, kind, d) else {
             return (None, 0, None);
         };

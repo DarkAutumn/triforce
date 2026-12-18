@@ -1053,7 +1053,7 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
     let shot_out = !state.projectiles.is_empty();
     let mut only = ActionMask::default();
     if clips::on_dock_spot(state) {
-        if !crate::actions::recorder_playable(state) {
+        if crate::whirlwind::dock_facing(state, level).is_none() {
             return None;
         }
         if shot_out {
@@ -1103,7 +1103,7 @@ fn unaided_dock_mask(mask: &mut ActionMask, state: &GameView, level: u8, clips_o
     let Some((dock_x, row)) = state.room().dock() else { return };
     let (x, y) = (state.link.position.x, state.link.position.y);
     if clips::on_dock_spot(state) {
-        if crate::actions::recorder_playable(state) {
+        if crate::whirlwind::dock_facing(state, level).is_some() {
             mask.allow(ActionKind::Recorder, None);
         }
     } else if clips_on && x >= clips::DOCK_CLIP_WEST_BOUND && clips::dock_clip_target(state).is_some() {
