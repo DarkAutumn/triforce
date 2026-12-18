@@ -2234,7 +2234,7 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   headline `chain_*` or `eval_*` fields and `wall_seconds`), one `<entry>.jsonl` each (the command's `chain_start`
   / `chain_progress` / `chain` or `eval_start` / `eval_progress` / `eval`, then the batch's `error` and `end`), and
   `round.jsonl` (`start`, `entry_start`, `entry_end`, `end`). Plans record the niceness the job runs at (`nice`).
-  `training-gui.py`'s [currently running] shows every job of the machine's job queue, whatever checkout runs it
+  `training-gui.py`'s Jobs list shows every job of the machine's job queue, whatever checkout runs it
   (`read_queue`: the live jobs and those that ended in the last 60 minutes, after `jobqueue.sweep` marked the dead):
   each by its card (`job_view`), drawn with widgets (Nov 23, the owner: the 250 test's progress was "essentially a
   tqdm progress bar"; the ASCII bar of `jobqueue.describe` is `triforce job list`'s alone): who, the description,
@@ -2257,11 +2257,13 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   ones, each lane's line in the order they will start (`jobqueue.line`) with its place; then what ended, the last
   to end first (`plan_ended`), so a job that ends joins that list at its top and nothing below the running ones
   changes places. Under a "finished" heading below the live ones: the queue's jobs that ended in the last 60
-  minutes (`RECENT_SECONDS`; a `dead` one, whose wrapper is gone, shows "process gone") and the folders whose
-  training ended while shown (its plan is no longer `running`, or its process is gone: `plan_is_live`). A finished
-  one leaves the list by itself 60 minutes after it ended (after the window saw it end, for one that was shown
-  live: `Window._expire_finished`), so the list never piles up; the "Clear finished" button hides them at once for
-  the rest of the session, and jobs that start later still appear. The 30-a-second frame timer steps and repaints
+  minutes (`jobqueue.RECENT_SECONDS`, the hour `triforce job list` keeps them too; a `dead` one, whose wrapper is
+  gone, shows "process gone") and the folders whose training ended while shown (its plan is no longer `running`, or
+  its process is gone: `plan_is_live`). A finished one leaves the list by itself 60 minutes after it ended (after
+  the window saw it end, for one that was shown live: `Window._expire_finished`), so the list never piles up. The
+  window shows what is going on now and nothing else (the owner, Dec 18): no top bar (no folder picker, no Open,
+  no "Clear finished", no "Skip startup": the charts always leave out each run's first iterations); it opens on the
+  Jobs / Run plan tabs. The 30-a-second frame timer steps and repaints
   only what moves (`Header.animating`, `RunRow.animating`): a running plan's header and its training or evaluating
   rows every frame, a waiting job's header once a second, a finished folder not at all once its bars have eased to
   their fill (`settled`, cleared when the folder's data changes: `FolderView.poll` repaints it then); the queue is
@@ -2350,7 +2352,8 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   machine's, shared by every worktree, so its settings live with its state and not in a checkout; a test's queue
   folder (`$TRIFORCE_QUEUE_DIR`, every test and the suite's session) has its own, so no test reads the live one.
   Without the file the default (`DEFAULT_TEXT`, what `triforce job queues --init` writes) is in force. The file is
-  a list of queues, each with four keys and no others:
+  a list of queues, each with the keys below and no others (and, since Dec 18, one entry without a name for the
+  machine's rules: queue v2, below):
   - `name`: its places are `<name>-1` .. `<name>-N`; lower-case letters, digits and `_`, a letter first, at most
     20, not `job` (a job's own lock is `job-<id>`) nor a word YAML reads as a boolean or null. The queue named
     `tools` runs the builds, test suites and setups (the tools lane) and nothing else; it must be there, and takes
@@ -2360,7 +2363,8 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   - `max-job-length` (optional): only a job estimated at or under it, or run with `--express`, takes it; a duration
     with its unit (`90s`, `10m`, `1h30m`), 1 minute to 24 hours (`JOB_LENGTHS`). Without it, any job.
   - `load-average-max` (optional): a place of it is given only while the machine's 1-minute load average is at or
-    under the line; 1 to 60 (`LOAD_LINES`: three times the 20 threads). The owner's rule: above the line nothing
+    under the line; 1 to 60 (`LOAD_LINES`: three times the 20 threads); since Dec 18 never to a training (queue v2,
+    below). The owner's rule: above the line nothing
     new starts there, work already running finishes, and it opens again once a reading is at or under the line. The
     reading (`/proc/loadavg`'s first number, `read_load`) is kept in the database (`settings` 'load',
     `load_reading`) and taken again only once it is a minute old (`LOAD_SECONDS`), by whichever wrapper asks first:
@@ -2370,7 +2374,8 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   a lane, a priority or a per-queue nice would each be a second way to say what the order of the file and the
   tools queue already say. **A job tries the queues in the file's order and takes the first free place of the first
   open queue it may take** (`options`, `assign`): with the default, a job of 10 minutes or less (or `--express`)
-  tries express, then regular, then spare; a longer one regular, then spare; a build or a suite tools. The file's
+  tries express, then regular, then spare; a longer one regular, then spare; a training spare, then regular (queue
+  v2); a build or a suite tools. The file's
   order is the whole rule, so the owner sees it where he edits it. **Read live**: every waiting wrapper reads the file
   at each check of its turn (once a second: a small file, parsed in microseconds), so a save counts within a
   second, nothing restarted. **Refused loudly, never fatal**: a file that can't be read or breaks a rule
@@ -2381,19 +2386,10 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   list`, `job queues` and the GUI say "`<file>` is ignored (`<why>`): the configuration last in force stays".
   YAML read without PyYAML (`read_entries`: the block style `--init` writes, comments, quotes; anything else
   refused with its line): the training GUI imports `jobqueue` with no project packages; a test holds that PyYAML
-  reads the same values. Mixed code: a wrapper of this code marks its row `queues_aware`; a row without it (code
-  before the file, or the morning's `places_aware` code of Nov 24) is reckoned by older code's constants
-  (`LEGACY`: regular-1, regular-2, express-1 at 10 minutes or less or `--express`, tools-1, tools-2, no load gate),
-  because that is what its own wrapper will take: no wrapper of this code ever counts on an older job taking a
-  place it never will (the spare one), so no job waits behind it for nothing, and the older places stay in the
-  reckoning where the file drops them. **What older code does under a file that differs from its constants**: it
-  ignores the file. It takes regular-1, regular-2, express-1 (10 minutes or less) and tools-1, tools-2 whenever
-  their locks are free, never a place of another name, with no load gate; so under a file of one regular place an
-  older job may still start in regular-2, under a file that renames a queue older jobs keep the old names' places
-  beside the new ones (one more job at a time than the file says, until the older jobs are gone), and an older
-  wrapper reckons a newer job ahead of it by the same constants, so it may wait behind one that waits for another
-  queue until that one starts. Never two jobs in one place (the locks). `triforce job queues` shows a job running
-  in a place the file lacks as "outside these queues (older code)".
+  reads the same values. Since queue v2 (Dec 18, below) the code reckons every row by its own rules: the older
+  code's constants (`LEGACY`, the `queues_aware` mark of Nov 24) are gone, and no wrapper of older code queues beside
+  it (the cutover, below). Never two jobs in one place (the locks). `triforce job queues` shows a job running in a place
+  the file lacks (an earlier file's) as "outside these queues".
 - The command (`job.py`): the wrapper's child, in its own process group, killed when the wrapper dies
   (`PR_SET_PDEATHSIG`; `jobqueue.child_setup`), at niceness 15 (`RUN_NICE`: `run`, `golden`) or 10 (`TOOL_NICE`:
   `build`, `test`, `setup`, with `CARGO_BUILD_JOBS=4`), only ever raised. Its stdout and stderr pass through and the
@@ -2450,15 +2446,17 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   for the hour-long trainings that usually hold both regular places (two at a time is a bit faster than one, more
   are not: load averages of 120 when they piled up; the spare place adds a third only while the machine has room).
   A job that gets none waits, and one behind it may still take a place it can use. The tools lane (`build`,
-  `test`, `setup`) is first come first served in the tools queue and never waits behind a training or a chain. A
+  `test`, `setup`) is first come first served in the tools queue (since Dec 18 held by the busy load, never longer
+  than 15 minutes, and one full suite at a time; below). A
   waiting wrapper prints `triforce job: #12 A-T-S (run) waits for a place in regular (2 of 2 running); spare is
   closed: load 22.4 above 15; estimated 40 minutes; 2 jobs are running (...)` at first, every 5 minutes
-  (`UPDATE_SECONDS`) and when the file's warning changes, then `... starts (regular-1, nice 15, ...)`.
-  `triforce job queues` prints the queues in force (where from, the load reading, each queue with what it runs,
-  open or CLOSED and why, its places taken, what runs in it and waits for it; each line in the order it starts with
-  what each job waits for); `triforce job list` heads its listing with `queues: express 1/1 · regular 2/2 · spare
-  0/1 closed: load 22.4 above 15 · tools 1/2` and the same warning; the training GUI shows that line over its list
-  (window and web view) and a waiting job's card says what it waits for.
+  (`UPDATE_SECONDS`) and when the file's warning or what holds it changes, then `... starts (regular-1, nice 15,
+  ...)`. `triforce job queues` prints the queues in force (where from, the load reading, each queue with what it
+  runs, open or CLOSED and why, its places taken, what runs in it and waits for it; the machine's rules; each line
+  in the order it starts with what each job waits for); `triforce job list` heads its listing with `queues: express
+  1/1 · regular 2/2 · spare 0/1 closed: load 22.4 above 15 · tools 1/2 · trainings 0/2 · full suites 0/1` and the
+  same warning; the training GUI shows that line over its list (window and web view) and a waiting job's card says
+  what it waits for.
 - Moving a job up (the owner, Nov 23: "a right click in the gui that goosed something to the top of the fast or slow
   queue"; `jobqueue.move_to_top`, `triforce job top ID [--undo]`, the training GUI's right click on a waiting job's
   box, "Move to the top of its line" / "Back to its own place"): a waiting job goes to the top of its own line (the
@@ -2467,11 +2465,190 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   take the express place stay (a long job moved up still waits for a regular place, and an express-sized job behind
   it still takes a free express place). The row's `top_ts` is the mark (cleared by `--undo`), `moved_ts` and
   `history.moved` keep that it was moved; `job list`, `job history` and the GUI say "moved to the top by the
-  owner"; the web view shows the mark and offers no control. Mixed code: the columns are added in place by the
-  first connection of this code (an older wrapper never reads them and runs on); each waiting wrapper orders the
-  line itself, so only wrappers of this code honour a move: a job queued by older code can't be moved (its row has
-  no `top_aware`; the command and the menu say so) and doesn't see a moved job, so it may start ahead of one. Places
-  are still one holder each (their file locks). Agents don't move their own jobs.
+  owner"; the web view shows the mark and offers no control. The owner's move comes before the trainings' place at
+  the head of the line; it changes no rule (a moved training still waits for a slot, a moved `--after` job for its
+  jobs). Places are one holder each (their file locks). Agents don't move their own jobs.
+- **Queue v2: trainings first, `--after`, the busy load, one full suite, `--express`'s length, SLOW at a similar
+  load** (the owner, Dec 18, after several weeks of use: "Go ahead and start work on it now"; QueueV2). What the
+  queue of Nov 24 cost: a read took the regular place a training ended while the next training waited (stage 1 and
+  PPO lost about an hour each; agents scripted trainings ahead of reads); the spare place (open at load 15 or less)
+  started goriya as a third training beside two, against the GPU rule of two, so agents stopped queuing ahead; a
+  pipeline (training, reads, the next training) needed a hand-written watcher and the machine sat idle about 7
+  hours when its agent's session ended overnight; two `pytest -n 8` suites with cargo beside two trainings took the
+  load past 100 and both trainings ran at half speed (about 90% of their speed at load 35-50, 50% at 85-100); every
+  SLOW / OUT OF BOUNDS of those weeks was the load (Slow205b, backlog); a 40-minute job with `--express` held the
+  only express place. The design (`jobqueue.py`'s docstring has the rules in short):
+  - **Trainings are a kind the queue knows** (`jobqueue.is_training`: kind `train`, which `triforce train` and
+    `triforce.lab.train` announce; `run --training` gives a script that trains the same kind, and so does a command
+    that names a training's entry point, `job.trains`: `bash -c '... -m triforce.lab.train ...'`; a job that reports
+    a training's speed without being one becomes one at its first speed sample, flagged `undeclared-training`,
+    `jobspeed.Watch`). At most `max-trainings` (default 2) run at once, in whatever places: a training over it waits
+    "for a training slot" and the places it would take go to the jobs behind it. In the jobs line the waiting
+    trainings come first, then the other jobs (each part by score, as before), so a place a training may take goes
+    to a waiting training before any other job; a short job still takes the express place a training can't. No load
+    line holds a training (neither the busy load nor a queue's `load-average-max`): the cap is what keeps trainings
+    from crowding the machine. **A training takes the places no load line holds from it first** (a long-job queue
+    with a `load-average-max`: spare), then the open queues (neither `max-job-length` nor `load-average-max`:
+    regular), **and never the last place of the open queues without a training** (`keeps_open`): under the owner's
+    file two trainings run in spare and one regular place, and the other regular place always runs the long jobs
+    that are not trainings, at any load (the design review: two trainings in both regular places, spare closed at
+    load 15 to reads, and every long read waited for the whole training backlog). The cost: a second training waits
+    for a read in spare to end when one regular place already has a training (a read starts in spare only at load 15
+    or less, so it was there first). The cap the places allow is `Config.max_trainings` (`job queues` says when
+    `max-trainings` is more). The owner's move to the top (`job top`) still comes before everything. A short smoke
+    training is a training: it waits for a slot like any other (it takes the GPU's memory as one).
+  - **`run --after JOB[,JOB] [--after-ok]`**: the job joins the line at once and takes no place until every job it
+    names has ended, however each ended (`after_states`). With `--after-ok` each must have completed: if one ended
+    otherwise (failed, interrupted, timeout, dead, skipped) the job ends `skipped`, exit 3, never run, its result
+    naming the job; a pipeline of `--after-ok` jobs is skipped job by job (a run plan item counts `skipped` as
+    failed). The ids must exist when the job joins (refused otherwise, exit 2), so a job can only wait for jobs that
+    joined before it: no cycle can be made; inside a job, `--after` that job is refused (it would wait for its own
+    end). Its wait for a place counts from the end of the last job it waited for (`ready_ts`), not from its join,
+    so a pipeline queued up front doesn't pass the line on the aging it earned while blocked. **`--detach` waits for
+    the job to join** (at most `DETACH_JOIN_SECONDS`, 2 minutes) **and prints its id on stdout**; a unit that ends
+    before its job joins (a tool's argument error) fails at once with the end of its log (exit 2); a job not joined
+    in time prints nothing and exits 124, its unit going on. So a whole pipeline is queued up front and survives
+    its agent: `set -e; T=$(triforce job run --detach ... -- TRAINING); R=$(triforce job run --detach --after $T
+    ... -- READ); triforce job run --detach --after-ok $R ... -- NEXT_TRAINING`. A training inside a job (not
+    detached) is refused: it would wait for a slot its own job may hold.
+  - **The busy load** (`busy-load`, default 45): above it no job but a training starts in tools or in a queue with
+    a `max-job-length` or a `load-average-max` (under the owner's file: express, spare, tools); the open queues
+    (regular) still start any job, so every job can run. Under it, **one job a minute** starts in those queues
+    (`Gate`: after a start there the others wait `BUSY_GAP_SECONDS`, 60, the time the 1-minute load average takes to
+    see it; the review: one reading of 34 would otherwise start a suite, a build and a read together, problem 4's
+    shape).
+    **A tools job that has waited 15 minutes starts whatever the busy load** (`TOOLS_PATIENCE`, still one a
+    minute; the wait counts from its join or its `--after` jobs' end, whatever held it: the load, the suite slot or
+    the jobs ahead of it): builds and suites are what every agent needs to land anything, and the record holds a
+    stretch of 90 minutes above 45. Why
+    45: the speed samples of Nov 27-Dec 18 put two trainings alone at load 32 (median; 90th percentile 39), with one
+    other job 34 (47), with two 48 (68): 45 lets two trainings run with one more job of any kind and holds the
+    next; 40 would close tools a tenth of the time beside two trainings and nothing else.
+  - **One full suite at a time** (`max-suites`, default 1): a `triforce job test` of the python or rust suite is
+    kind `suite` (`pytest -n 8`, cargo's test programs; `test asm|check` stays `test`), and at most that many run at
+    once; a build, a setup or a light suite still takes the other tools place.
+  - **`--express` above `max-job-length`: stopped at the length.** A job that takes a place of a queue with a
+    `max-job-length` by `--express` alone (estimated over the length, or not at all) is stopped there at that
+    length: SIGTERM, the grace, SIGKILL; status `timeout`, exit 124, its result `stopped at express's 10 minutes
+    (--express)`; its start line and its state (`stops at 10m (--express)`) say so, and so does a note when it
+    joins. A job whose estimate is within the length is never stopped for it (the estimate was the queue's guess,
+    not a promise), nor one that lands in a place without a length. Chosen over refusing: `--express` exists for the
+    jobs the queue estimates too long; in the 21 days before, 1,324 scripts ran with `--express` and a `--timeout`
+    over 10 minutes, 998 took express and only 87 ran past 10 minutes: refusing would break the 1,237 that behave,
+    stopping hits the 87.
+  - **The SLOW normal at a similar load** (`jobspeed`): a training's normal for an interval is the median steps a
+    second a game, over the ended trainings of its shape, at that interval's 1-minute load, no longer by how many
+    trainings ran beside it. The record is cut in load bands of 15 (`LOAD_BAND`: 0-15, 15-30, ...); a band's normal
+    needs 3 ended runs with 10 minutes or more in it (as before), and sits at its runs' mean load. A load in a band
+    with a normal is judged on the line between it and its neighbour band on that side, when the neighbour has one,
+    else against its own; a load in a band without one is not judged. So the normal moves with the load and steps
+    nowhere, and outside the record's reach nothing is judged rather than misjudged; an unjudged interval neither
+    extends nor breaks a SLOW stretch (a training SLOW when its load leaves the record's reach stays SLOW, and the
+    wrapper says "back within bounds" only after an interval judged within them: the code review), and the last
+    line says what share of the run was judged. Chosen over
+    CPU-seconds per 1000 steps because the samples already hold the load (every one since Nov 25), so the normal is
+    there today, and because the load explains what the flags were: on the 20-game graphs shape a game ran 61 steps
+    a second at load 15-30, 48 at 30-45, 34 at 45-60, 27 at 60-75 (beside one other training), while at one load
+    the trainings beside it changed nothing (30-45: 47.7, 47.7, 47.8 beside 0, 1, 2). CPU-seconds per step would
+    need the wrapper to read its job's cgroup (a non-detached job has none) and has no history to be a normal from.
+    Perf43's `REFERENCE` (by trainings beside, at unknown loads) is gone with the trainings bucket.
+  - **The file** (`queues.yaml`, the owner's): the new keys are the machine's, in one entry without a name (each
+    optional; a file without the entry, his of Dec 9, runs the defaults): `max-trainings` 1 to 4, `busy-load` 1 to
+    60, `max-suites` 1 to 4 (`RULE_LIMITS`). A queue's keys are unchanged; `load-average-max` now holds every job
+    but a training. Refused with the line: a machine's key in a queue, a queue's key in the machine's entry, two
+    entries without a name. `--init` writes the entry with the defaults; `triforce job queues` prints the rules in
+    force with their keys and the entry's form, since his file's own comments are of Nov 24.
+  - **What a waiting job says** (`Survey.annotate`; `triforce job list`, `queues`, the wrapper's line at once, every
+    5 minutes and when what holds it changes, the GUI's card in the window and the web view): `waits for a training
+    slot (2 of 2 trainings running: #8401, #8402)`, `waits for #8401 (running) to end (--after)`, `waits for a full
+    suite slot (1 of 1 full suites running: #8405)`, `... regular keeps its last place without a training for the
+    other jobs`, else as before (`waits for a place in regular (2 of 2 running); express is closed: load 52.3 above
+    45`). Its state line (`jobqueue.tags`, the card's state) ends with the short form: `waits: training slot`,
+    `waits: after #8401`, `waits: load` (a place it may take is free but the load holds it), `waits: suite slot`; a
+    job held by `--after` or a slot shows no place in line, and "N jobs ahead" counts only those that may start
+    first. The queues' line: `spare 1/1 closed but to trainings: load 32.0 above 15 · ... · trainings 2/2 · full
+    suites 0/1`. A `skipped` job is shown as ended, `skipped`.
+  - **Changed from the lead's proposal:** the load gate holds no training anywhere, the spare place's own line
+    included (a training waiting on spare's 15 while reads hold regular is problem 1 again); the gate covers every
+    queue with a limit (not three names), so a queue the owner adds is covered by the same rule; trainings take
+    spare first and keep a regular place for the other jobs; `--express` stops rather than refuses (above); SLOW
+    drops the trainings-beside bucket for the load (the data above); `--detach` prints the job's id (without it a
+    detached pipeline can't name its jobs); an `--after` job's aging starts when it is ready.
+  - **One database, no mixed versions** (the owner, Dec 18: "no backward compatibility, no mixed-version
+    operation"). The same `queue.db`, its new columns (`after`, `after_ok`, `ready_ts`, nullable) added in place by
+    the first wrapper's join, not a fresh file: its history (the rates, the chain shapes, the speed normals), the
+    record kept for good and the run plan's links (job ids in `plan.db`) live there, a fresh file would number jobs
+    from 1 again, and the place locks are shared either way, so a fresh file would hide the running trainings from
+    the cap. Older code ignores the new columns (it reads rows by name and writes its own). **The schema changes at
+    a join alone** (`jobqueue.setup`, in `Wrapper.join`; Dec 18: a branch's test suite, connecting to report its
+    progress, changed the live `queue.db`'s schema with the branch's code): `connect` makes the schema of a new file
+    and never changes an existing one (until a join does, a row reads None for a column the file lacks), and a job's
+    command reports into its row, or reads it, through `jobqueue.reporter`: the file as it is, never made, no schema
+    statement, a report naming a column the file lacks skipped (`jobs`' reports, a suite's progress, the timing log's
+    job). The code reckons every row by
+    these rules alone (the older code's `LEGACY` constants, `queues_aware` and `top_aware` are gone), and nothing in
+    the database guards against a wrapper of older code: an old wrapper and a new one beside each other would each
+    order the line its own way (each could wait for the other) and the old one would ignore the training cap and the
+    load, so the cutover (below) is one moment the lead picks, after which every job is queued by this code. Places
+    are the same lock files, so a job of older code still running holds its place whatever any wrapper reckons, and
+    its row (kind `train`) counts it as a training.
+- **The cutover to queue v2 (temporary: this bullet is deleted once the cutover is done).** Nothing of this code
+  changes the live queue before step 4 as long as this branch's work is queued by main's CLI: the tests use queues
+  of their own (`tests/conftest.py` points `$TRIFORCE_QUEUE_DIR` and `$XDG_STATE_HOME` at the session's own
+  folders), and what a test run of this branch sends the machine's queue (its suite's progress, its timing log's
+  read of the job) goes through `reporter` (`test_no_test_changes_the_machines_queue`). This branch's own
+  `.venv/bin/triforce job` would join the live queue with this code (its join adds the columns, and it would reckon
+  by these rules beside the older wrappers): it is not used before step 4. **No job is stopped for the cutover**
+  (the owner, Dec 18: "Any cutover weirdness is fine...as long as we don't lose and have to restart work": an odd
+  display or too high a load for a while is accepted, a job lost is not). What that rests on is proved with the old
+  code itself (`tests/test_queue_cutover.py`, temporary like this bullet: `OLD_COMMIT`'s package from git, run as
+  its own wrappers on a database of the test's): an old wrapper's job (its progress and a training's speed
+  reported the old way) runs on while this code's wrappers join (the join's `ALTER TABLE ... ADD COLUMN`, in its
+  short transaction), run jobs of every new kind and `job list` and the GUI read the line; it reports on, ends
+  `completed` with its child's exit code and frees its place; and an old wrapper joining a line of this code kills
+  nothing and runs its own job too. The old wrapper's code agrees: while its command runs it writes the row only
+  from its speed watch (every failure skipped), `record` (a multi-step job's steps, its child's pid: a locked
+  database waited out for an hour, then left unrecorded) and `finish` (after the child ended: its work is done
+  whatever happens to the row); a statement fails on a column only if one it names is gone, and this code drops no
+  column, rebuilds no table and adds its columns only with `ADD COLUMN` (a schema change the old connections
+  re-prepare for by themselves). At a moment the lead picks:
+  0. `queue.db` is backed up just before the merge, while the wrappers run (sqlite3's `.backup` copies one
+     consistent snapshot without stopping a writer; a plain `cp` of a WAL database may not be one):
+     `sqlite3 ~/.local/state/triforce/queue.db ".backup /backup/triforce/queue-before-v2.db"`.
+  1. The lead tells every agent to queue nothing until told; `triforce job list` (main's CLI) shows the line.
+  2. The line drains by itself: each job waiting starts by the old rules as places free; nothing is stopped.
+     Scripts that queue jobs of their own (a pipeline such as `experiments/r45/ppo205/ppo.sh`, a hand-written
+     watcher, a `triforce land` in progress) are asked to hold their next job, or let be: one that queues with an
+     old CLI after step 4 makes an old wrapper among new ones, which kills nothing (proved above) but reckons the
+     line by the old rules (it may start beside two trainings, and the two kinds of wrapper may each wait for the
+     other with a place free: time lost, no work). Best before step 4: no old job waiting.
+  3. The jobs in flight (running under older code) are left to run, and the new rules see them through throwaway
+     holders that are not part of the queue: each one's own row and lock. Its lock holds its place; its row counts
+     it among the running (`trainings N/2` for kind `train`: `job list` says `run train`). A training running as a
+     script (kind `script`, e.g. `bash -c ... -m triforce.lab.train`) is not counted by its row, so its row is made
+     its holder by one statement: `sqlite3 ~/.local/state/triforce/queue.db "UPDATE jobs SET kind = 'train' WHERE
+     id = N AND status = 'running'"`; it stops counting when its own wrapper ends it. Not a holding job queued
+     beside it: that would take a second place (the design review: with two trainings in flight, the regular place
+     the reads keep). A suite running under old code (kind `test`) and an old `--express` job are not held by the
+     new rules; both end within minutes.
+  4. queue-v2 is merged into r45-int and main (the lead's landing), so main's CLI (`~/git/triforce/.venv/bin/triforce`)
+     runs this code. `triforce job queues` from main shows `trainings N/2` with the jobs in flight counted; the first
+     job queued (its join) adds the columns.
+  5. The training GUI is restarted (it imported the queue's code at its start, and its old code refuses to move a
+     row without `top_aware`): `uv run training-gui.py` in the main checkout. Then the lead tells the agents
+     queuing is open again: every job from main's CLI or a worktree cut after the merge; a frozen worktree's job runs
+     under main's CLI from the tree's folder (`~/git/triforce/.venv/bin/triforce job run ... -- <the tree's
+     command>`, `job build`, `job test`; its tools announcing their work to it as before), never under the tree's
+     own `triforce job` (older code: nothing refuses it, so this is the rule the agents keep). A wrapper of older
+     code since Nov 24 marks its row `queues_aware` and this code doesn't, so one read finds a job queued against the
+     rule after the cutover (`T`, the time of step 4): `sqlite3 ~/.local/state/triforce/queue.db "SELECT id, agent,
+     checkout FROM jobs WHERE queues_aware = 1 AND queued_ts > T"` (a check in the recipe, not code).
+  6. Rollback, if it comes to that: drain the same way and revert the merge (older code ignores `after`: every job
+     still waiting on one would start at once, so none may wait; the new columns stay, ignored; rows this code
+     ended `skipped` or queued as kind `suite` stay as written: older code's `ENDED` lacks `skipped`, so its `job
+     list` leaves such a row out of what ended).
+  7. When the jobs in flight of step 3 have ended, this bullet and `tests/test_queue_cutover.py` are deleted (one
+     commit on r45-int).
 - Progress: a tool's log folder is named for the job, `<yymmdd>_<NNN>_<agent>-<task>-<subtask>` (`jobs.label`, from
   `$TRIFORCE_JOB_LABEL`), and its first plan is recorded in the job's row (`jobs.record_plan`), where `triforce job
   list` and the training GUI draw its runs. A command reports its movement into the row's `progress` JSON (one
@@ -2482,9 +2659,11 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
 - The test suites (`triforce job test`, `job.test_steps`; the owner, Nov 23): the Python suite runs in
   `PYTEST_WORKERS` = 8 processes (pytest-xdist, `--dist worksteal`: a test to whichever is free; 410-433 s in one
   process, about a minute in eight, on a quiet machine; 12 were slower than 8, and the tools lane runs two suites at
-  once). `tests/conftest.py` runs in every worker (its own states dir, queue dir and session fixtures); the
-  controller runs no test and reports the suite's tests done of collected into the job's row (the total from
-  `pytest_xdist_node_collection_finished`, each test's end forwarded by xdist). **Timing logs** (`testlog.py`, a
+  once). `tests/conftest.py` runs in every worker (its own states dir, queue dir, `$XDG_STATE_HOME` and session
+  fixtures); the controller runs no test and reports the suite's tests done of collected into the job's row (the
+  total from `pytest_xdist_node_collection_finished`, each test's end forwarded by xdist) through a report-only
+  connection (`jobqueue.reporter`: since Dec 18 a test session never changes the queue's schema; a branch's suite
+  reporting its progress through `connect` once changed the live `queue.db`'s). **Timing logs** (`testlog.py`, a
   pytest plugin that `pyproject.toml` loads for every run of the repo): the reporting process (the controller, or
   the one process) writes `<logs>/<yymmdd>_<NNN>_tests-<suite>[-<job label>]/tests.jsonl` (`events.EventLog`;
   `<logs>` is `$TRIFORCE_LOGS_DIR`, else the main checkout's `logs/`, so a worktree's runs join one history; no

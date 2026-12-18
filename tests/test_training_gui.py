@@ -1,4 +1,4 @@
-"""The training GUI (Qt offscreen): chart ranges, log folders, [currently running] over the machine's job queue
+"""The training GUI (Qt offscreen): chart ranges, log folders, the Jobs list over the machine's job queue
 (``triforce.jobqueue``: a queue of the test's own), the web view."""
 
 import importlib.util
@@ -39,7 +39,7 @@ class FakeQueue:
                'verb': 'run', 'lane': 'jobs', 'kind': 'round', 'command': ['python', 'scripts/train_round.py'],
                'cwd': str(ROOT), 'checkout': str(ROOT), 'branch': 'r40-queue', 'status': status,
                'place': 'regular-1' if status != 'queued' else None, 'queued_ts': now - 120,
-               'admitted_ts': now - 60 if status != 'queued' else None, 'queues_aware': 1, **fields}
+               'admitted_ts': now - 60 if status != 'queued' else None, **fields}
         row.setdefault('name', '-'.join(str(row[key]) for key in ('agent', 'task', 'subtask')))
         con = gui.jobqueue.connect(self.directory)
         try:
@@ -649,11 +649,14 @@ def test_machine_status_reads_cpu_gpu_and_load(tmp_path):
     assert gui.machine_text(None, None, None) == "CPU –    GPU –    load –"
 
 
-def test_clear_finished_keeps_only_live_folders(qapp, tmp_path, monkeypatch):
-    """[currently running] keeps a folder no job owns (a run started at a terminal) whose training ended; 'Clear
-    finished' drops it for good, leaving the live ones, and a training that starts later still appears."""
+def test_no_top_bar_and_a_finished_folder_leaves_by_itself_an_hour_after(qapp, tmp_path, monkeypatch):
+    """The owner, Dec 18: the window shows what runs now and nothing else.  It opens on the Jobs / Run plan tabs (no
+    folder picker, no Open, no 'Clear finished', no 'Skip startup'); a folder no job owns (a run started at a
+    terminal) is listed while it runs and under 'finished' once it ended, and leaves by itself ``RECENT_SECONDS``
+    after; one that ended before the window saw it run never shows; a training that starts later appears."""
     import json
     import time
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton  # pylint: disable=import-outside-toplevel
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
 
     def plan(name, status='running'):
@@ -663,32 +666,30 @@ def test_clear_finished_keeps_only_live_folders(qapp, tmp_path, monkeypatch):
         return tmp_path / name
 
     old, done, live = plan('261112_001_old', 'completed'), plan('261112_002_done'), plan('261112_003_live')
-    window = gui.Window(tmp_path, None)
+    window = gui.Window(tmp_path)
     try:
-        assert window.live_mode and window._shown() == [live, done]
-        assert not window.clear_button.isHidden() and not window.clear_button.isEnabled()
+        assert window.centralWidget().layout().itemAt(0).widget() is window.page_tabs     # the tabs come first
+        assert not window.findChildren(QCheckBox) and not window.findChildren(QPushButton)
+        assert all(window.run_plan.isAncestorOf(combo) for combo in window.findChildren(QComboBox))
+        assert window._shown() == [live, done]
         plan(done.name, 'completed')
         window._scan_and_update()
-        assert window._shown() == [live, done]                          # finished, still shown
-        assert window.clear_button.isEnabled() and window.clear_button.text() == 'Clear finished (1)'
-        window.clear_button.click()
-        assert window._shown() == [live] and not window.clear_button.isEnabled()
+        assert window._shown() == [live, done] and window._heading_at == 1      # finished, still shown
+        freeze_gui_clock(monkeypatch, time.time() + gui.RECENT_SECONDS + 5)
         window._scan_and_update()
-        assert window._shown() == [live]                                # doesn't come back
+        assert window._shown() == [live] and window.finished_heading.isHidden()   # an hour on: gone by itself
         new = plan('261112_004_new')
         window._scan_and_update()
-        assert window._shown() == [new, live]
-        assert old not in window._shown()
-        window.load(old)                                                # a picked folder: no button
-        assert window.clear_button.isHidden()
+        assert window._shown() == [new, live] and old not in window._shown()
     finally:
         window.close()
         window.deleteLater()
 
 
-def test_currently_running_stays_selected_while_nothing_runs(qapp, tmp_path, monkeypatch):
-    """[currently running] can be picked and stays selected with no live training: it shows nothing (or the finished
-    folders not cleared yet), and a training that starts later appears in it."""
+def test_nothing_shown_while_nothing_runs_and_a_training_that_starts_appears(qapp, tmp_path, monkeypatch):
+    """With no live training the window shows nothing (``EMPTY_TEXT``); a training that starts appears, stays under
+    'finished' once it ended, and an hour later is gone: the charts, evaluation, log and events emptied, not left
+    stale, and the next run fills them again."""
     import json
     import time
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
@@ -699,29 +700,22 @@ def test_currently_running_stays_selected_while_nothing_runs(qapp, tmp_path, mon
             {**running_plan(os.getpid(), time.time()), 'status': status, 'name': name, 'runs': []}))
         return tmp_path / name
 
-    old = plan('261112_001_old', 'completed')
-    window = gui.Window(tmp_path, None)
+    plan('261112_001_old', 'completed')
+    window = gui.Window(tmp_path)
     try:
-        assert window.live_mode and window._shown() == []               # startup: nothing running, nothing shown
-        assert window.combo.currentIndex() == 0 and window.combo.model().item(0).isEnabled()
-        assert window.empty_text == 'nothing is running'
-        window.combo.activated.emit(window.combo.findData(str(old)))    # the user picks a folder
-        assert not window.live_mode and window._shown() == [old]
-        window.combo.activated.emit(0)                                  # and goes back to [currently running]
-        assert window.live_mode and window._shown() == [] and window.combo.currentIndex() == 0
-        window._scan_and_update()
-        assert window.live_mode and window.combo.currentIndex() == 0    # it stays there
+        assert window._shown() == [] and gui.EMPTY_TEXT == 'nothing is running'   # nothing running, nothing shown
         live = plan('261112_002_live')
         window._scan_and_update()
         assert window._shown() == [live]
         plan(live.name, 'completed')
         window._scan_and_update()
-        assert window.live_mode and window._shown() == [live]           # finished, kept until cleared
+        assert window._shown() == [live]                                # finished, kept for the hour
         detail = window.detail
         window.poll(force=True)
         assert live.name in detail.title.text() and detail.log.toPlainText() != ''
-        window.clear_button.click()
-        assert window.live_mode and window._shown() == [] and window.combo.currentIndex() == 0
+        freeze_gui_clock(monkeypatch, time.time() + gui.RECENT_SECONDS + 5)
+        window._scan_and_update()
+        assert window._shown() == []
         # nothing shown: the charts, evaluation, log and events are emptied, not left stale
         assert detail.title.text() == '' and detail.log.toPlainText() == '' and detail.events.toPlainText() == ''
         assert detail.summary.sections == [] and detail.evaluation.sections == []
@@ -856,7 +850,7 @@ def test_a_batch_shows_in_the_window(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     folder = tmp_path / '261113_001_r71-evals'
     write_batch(folder, os.getpid(), time.time())
-    window = gui.Window(tmp_path, folder)
+    window = gui.Window(tmp_path)                       # the batch runs: the window lists it
     try:
         view = window.findChildren(gui.FolderView)[0]
         assert len(view.rows) == 4 and not view.chain_card.isVisible()
@@ -870,6 +864,16 @@ def test_a_batch_shows_in_the_window(qapp, tmp_path, monkeypatch):
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_the_path_argument_is_a_logs_root_never_one_folder(tmp_path):
+    """The GUI shows what runs now (the owner, Dec 18): its argument names a logs root; a log folder (one with its
+    plan) is refused with what it is, never opened alone."""
+    folder = tmp_path / '261113_001_r71-evals'
+    write_batch(folder, os.getpid(), time_now())
+    assert gui.logs_root(str(tmp_path)) == tmp_path.resolve()
+    with pytest.raises(ValueError, match='is a log folder'):
+        gui.logs_root(str(folder))
 
 
 # ------------------------------------------------------------------------------------- the job queue's other checkouts
@@ -914,9 +918,9 @@ def checkout_job(queue, checkout, branch, name, *, status='running', admitted_ts
 
 
 def test_currently_running_lists_jobs_of_other_checkouts(qapp, tmp_path, monkeypatch, queue):
-    """Jobs of two other worktrees: the live one in [currently running] with its folder under its header, the
-    finished one under the 'finished' heading; the dropdown lists both folders with their checkout and branch;
-    'Clear finished' hides the finished one for good."""
+    """Jobs of two other worktrees: the live one in the Jobs list with its folder under its header, the finished one
+    under the 'finished' heading (its card names its checkout and branch), gone by itself ``RECENT_SECONDS`` after
+    it ended."""
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     assert gui.checkout_label({'checkout': str(tmp_path / 'wt-b'), 'branch': 'clips'}) == 'wt-b · clips'
     assert gui.checkout_label({}) == ''
@@ -924,21 +928,18 @@ def test_currently_running_lists_jobs_of_other_checkouts(qapp, tmp_path, monkeyp
     done, done_dir = checkout_job(queue, tmp_path / 'triforce-b', 'clips', '261113_002_done', status='completed',
                                   finished_ts=time_now() - 60)
     (tmp_path / 'gui-root').mkdir()
-    window = gui.Window(tmp_path / 'gui-root', None)
+    window = gui.Window(tmp_path / 'gui-root')
     try:
-        assert window.live_mode and window._shown() == [live, done]
+        assert window._shown() == [live, done]
         assert window._heading_at == 1 and not window.finished_heading.isHidden()
         views = {view.key: view for view in window.views}
         assert views[live].model.dir == live_dir and views[done].model.dir == done_dir
         done_box = one_box(views[done])
         assert pill_texts(done_box)[0] == 'COMPLETED' and fact_texts(done_box)[0].startswith('after ')
-        labels = [window.combo.itemText(i) for i in range(window.combo.count())]
-        assert '261113_001_live  (triforce-a · main)' in labels and '261113_002_done  (triforce-b · clips)' in labels
-        assert window.clear_button.text() == 'Clear finished (1)'
-        window.clear_button.click()
-        assert window._shown() == [live] and window.finished_heading.isHidden()
+        assert gui.checkout_label(views[done].model.plan) == 'triforce-b · clips'
+        freeze_gui_clock(monkeypatch, time_now() - 60 + gui.RECENT_SECONDS + 5)
         window._scan_and_update()
-        assert window._shown() == [live]                                # doesn't come back
+        assert window._shown() == [live] and window.finished_heading.isHidden()   # an hour after it ended
     finally:
         window.close()
         window.deleteLater()
@@ -955,7 +956,7 @@ def test_currently_running_orders_by_admission_and_by_end_not_by_folder_name(qap
     early, _ = checkout_job(queue, a, 'main', '261113_007_ended-early', status='completed', finished_ts=now - 600)
     late, _ = checkout_job(queue, b, 'clips', '261113_003_ended-late', status='completed', finished_ts=now - 60)
     (tmp_path / 'gui-root').mkdir()
-    window = gui.Window(tmp_path / 'gui-root', None)
+    window = gui.Window(tmp_path / 'gui-root')
     try:
         assert window._shown() == [second, first, late, early] and window._heading_at == 2
         # a job that starts now is added at the top; the rest keeps its order
@@ -1180,7 +1181,7 @@ def test_a_taken_port_stops_a_second_gui(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(gui, 'QApplication', App)
         monkeypatch.setattr(gui, 'apply_theme', lambda app: None)
         monkeypatch.setattr(gui, 'Window',
-                            lambda root, initial, loads: type('W', (), {'show': lambda _: shown.append(1)})())
+                            lambda root, loads: type('W', (), {'show': lambda _: shown.append(1)})())
         args = ['--web-host', '127.0.0.1', '--web-port', str(port), str(tmp_path)]
         for mode in (['--web-only'], []):
             assert gui.main([*mode, *args]) == 1 and shown == []
@@ -1218,7 +1219,7 @@ def test_web_only_runs_without_a_display(tmp_path):
 # ---------------------------------------------------------------------------------------------------- the job queue
 
 def test_queue_listing_orders_live_jobs_by_admission_and_line_and_ended_ones_by_end(queue):
-    """[currently running]'s jobs (``read_queue`` + ``queue_listing``, the window's and the web view's): the running
+    """The Jobs list's jobs (``read_queue`` + ``queue_listing``, the window's and the web view's): the running
     ones, the one admitted last first; the queued ones of each lane in the order they start, with their place (the
     jobs lane by score, ``estimate - 0.5 x seconds waited``; the tools lane first come, first served); then the ones
     that ended in the last hour, the last one first.  A live job whose wrapper is gone is marked dead (its end is
@@ -1288,7 +1289,8 @@ def test_a_jobs_card_draws_its_progress_with_widgets_in_the_window_and_the_web_v
     foot = {chain: ['run chain  r40-queue  python -m triforce eval-chain --runs 250'],
             counter: ['run train  r40-queue  python scripts/train_round.py'],
             overrun: ['no progress reported · 1h06m of ~20m', 'run round  r40-queue  python scripts/train_round.py'],
-            waiting: ['waits for a place in regular (1 of 2 running) or spare (0 of 1 running)',
+            waiting: ['waits for a place in regular (1 of 2 running); spare is closed: one start a minute while the '
+                      'load average sees the last: it started 30 seconds ago',
                       'run round  r40-queue  python scripts/train_round.py'],
             build: ['build  r40-queue  cargo build'],
             done: ['run round  r40-queue  python scripts/train_round.py']}
@@ -1299,9 +1301,9 @@ def test_a_jobs_card_draws_its_progress_with_widgets_in_the_window_and_the_web_v
               build: gui.C.accent, done: gui.C.ok}
     assert gui.STATUS['running'][0] == gui.C.accent and gui.STATUS['queued'][0] == gui.C.warn
     (tmp_path / 'logs').mkdir()
-    window = gui.Window(tmp_path / 'logs', None)
+    window = gui.Window(tmp_path / 'logs')
     try:
-        assert window.live_mode and window._shown() == keys and window._heading_at == 5
+        assert window._shown() == keys and window._heading_at == 5
         views = {view.key: view for view in window.views}
         for job in head:
             card = views[gui.job_key({'id': job})].job_card
@@ -1344,6 +1346,42 @@ def test_a_jobs_card_draws_its_progress_with_widgets_in_the_window_and_the_web_v
     assert 'function counterHtml(counter, color)' in page and 'function tallyHtml(tally)' in page
 
 
+def test_a_waiting_jobs_card_says_what_holds_it_in_the_window_and_the_web_view(qapp, tmp_path, monkeypatch, queue):
+    """Queue v2 (Dec 18): a waiting job's card says what holds it, its state line in short and its note in words: a
+    training waiting for a training slot, a job waiting for its ``--after`` job, a job a free place is closed to by
+    the load; one held by a slot or its ``--after`` job has no place in line (the jobs behind it may start first).
+    The web view says the same."""
+    monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
+    now = float(int(time_now()))
+    (queue.directory / 'loadavg').write_text('52.00 50.00 48.00 3/900 4242\n', encoding='utf-8')
+    first = queue.add(subtask='t1', kind='train', place='spare-1', admitted_ts=now - 600)
+    second = queue.add(subtask='t2', kind='train', place='regular-1', admitted_ts=now - 600)
+    queue.add(subtask='read', place='regular-2', admitted_ts=now - 600)
+    slot = queue.add(subtask='slot', kind='train', status='queued', estimate=4 * 3600.0, queued_ts=now - 60)
+    after = queue.add(subtask='after', status='queued', estimate=600.0, queued_ts=now - 50, after=[first])
+    load = queue.add(subtask='load', status='queued', estimate=300.0, queued_ts=now - 40)
+    jobs, queues, _ = gui.read_queue(now)
+    assert queues['summary'].endswith(' · trainings 2/2 · full suites 0/1')
+    live, _ = gui.queue_listing(jobs, now)
+    places = {job['id']: place for job, place in live if job['status'] == 'queued'}
+    assert places == {slot: None, load: 1, after: None}
+    by_id = {job['id']: job for job in jobs}
+    views = {job_id: gui.job_view(by_id[job_id], now, place) for job_id, place in places.items()}
+    assert views[slot]['state'] == 'queued ~4h00m waited 1m  waits: training slot'
+    assert views[slot]['note'] == f'waits for a training slot (2 of 2 trainings running: #{first}, #{second})'
+    assert views[after]['state'] == f'queued express ~10m waited 50s  waits: after #{first}'
+    assert views[after]['note'] == f'waits for #{first} (running) to end (--after)'
+    assert views[load]['state'] == 'queued #1 express ~5m waited 40s  waits: load'
+    assert views[load]['note'] == ('waits for a place in regular (2 of 2 running); express is closed: load 52.0 above '
+                                   '45; spare is closed: load 52.0 above 15')
+    (tmp_path / 'logs').mkdir()
+    snapshot = gui.WebState(tmp_path / 'logs', clock=lambda: now, machine=lambda: '', scan_every=0).refresh()
+    web = {job['id']: job for job in snapshot['jobs']}
+    assert web[gui.job_key({'id': slot})]['state'].endswith('waits: training slot')
+    assert web[gui.job_key({'id': after})]['note'] == f'waits for #{first} (running) to end (--after)'
+    assert web[gui.job_key({'id': load})]['state'].startswith('queued #1 ')
+
+
 def test_the_queues_by_name_head_the_window_and_the_web_view_and_say_when_the_file_is_ignored(qapp, tmp_path,
                                                                                                monkeypatch, queue):
     """The queues of the configuration in force by name, each with its places taken of its places and a closed one
@@ -1356,7 +1394,8 @@ def test_the_queues_by_name_head_the_window_and_the_web_view_and_say_when_the_fi
     queue.add(subtask='w', status='queued', estimate=3600.0)
     (queue.directory / 'loadavg').write_text('22.40 20.00 18.00 3/900 4242\n', encoding='utf-8')
     jobs, queues, _ = gui.read_queue(now)
-    summary = 'express 0/1 · regular 2/2 · spare 0/1 closed: load 22.4 above 15 · tools 0/2'
+    summary = ('express 0/1 · regular 2/2 · spare 0/1 closed but to trainings: load 22.4 above 15 · tools 0/2 · '
+               'trainings 0/2 · full suites 0/1')
     assert queues == {'summary': summary, 'warning': ''}
     (waiting,) = [job for job in jobs if job['subtask'] == 'w']
     assert gui.job_view(waiting, now, 1)['note'] == ('waits for a place in regular (2 of 2 running); spare is closed: '
@@ -1364,7 +1403,7 @@ def test_the_queues_by_name_head_the_window_and_the_web_view_and_say_when_the_fi
     path = gui.jobqueue.config_path(queue.directory)
     path.write_text('- name: regular\n  max-parallel: 9\n', encoding='utf-8')
     (tmp_path / 'logs').mkdir()
-    window = gui.Window(tmp_path / 'logs', None)
+    window = gui.Window(tmp_path / 'logs')
     try:
         label = window.queues_label.text()
         assert not window.queues_label.isHidden() and 'QUEUES' in label and summary in label
@@ -1399,7 +1438,7 @@ def test_a_job_with_a_plan_is_one_box_over_its_runs(qapp, tmp_path, monkeypatch,
                     progress={'runs': {'done': 0, 'total': 2, 'unit': 'runs', 'rate': None, 'ts': time_now()}},
                     flags=[{'level': 'red', 'code': 'no-harvested', 'text': 'drew 0 harvested states'}])
     monkeypatch.setenv(jobs.JOB_ID_ENV, str(job))
-    window = gui.Window(root, None)
+    window = gui.Window(root)
     plan = None
     try:
         view, = window.views
@@ -1510,7 +1549,7 @@ def test_a_running_trainings_speed_shows_under_its_counters_and_slow_in_the_warn
     root = tmp_path / 'gui-root'
     root.mkdir()
     boxed, _ = checkout_job(queue, tmp_path / 'triforce-a', 'main', '261125_001_boxed')
-    window = gui.Window(root, None)
+    window = gui.Window(root)
     try:
         views = {view.key: view for view in window.views}
         cards = {job: views[gui.job_key({'id': job})].job_card for job in expected}
@@ -1561,20 +1600,24 @@ def test_frames_repaint_only_what_animates(qapp, tmp_path, monkeypatch):
     import json
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     now, me = time_now(), gui.process_started(os.getpid())
-    done = web_plan(tmp_path, '261117_001_done', created=now - 7200, status='completed', finished=now - 600, runs=[
+    done = web_plan(tmp_path, '261117_001_done', created=me, runs=[
         ({'specialist': 'zol', 'status': 'ok'}, training_events(now - 7200, 10, end=now - 600))])
     live = web_plan(tmp_path, '261117_002_live', created=me, runs=[
         ({'specialist': 'vire', 'status': 'running'}, training_events(now - 20, 4))])
-    for folder, animates in ((done, False), (live, True)):
-        window = gui.Window(tmp_path, folder)
-        try:
-            view = window.views[0]
+    window = gui.Window(tmp_path)
+    try:
+        plan = json.loads((done / gui.PLAN_FILE).read_text())          # 'done' ends while shown: it stays, finished
+        (done / gui.PLAN_FILE).write_text(json.dumps({**plan, 'status': 'completed', 'finished': iso(now - 600)}))
+        window._scan_and_update()
+        window.poll(force=True)
+        assert window._shown() == [live, done]
+        for view, animates in ((window.views[1], False), (window.views[0], True)):
             assert view.model.status() == ('running' if animates else 'completed')
             for _ in range(200):                                    # the bars ease to their fill
                 window.frame()
             painted = []
-            view.header.update = lambda: painted.append('header')
-            view.rows[0].update = lambda: painted.append('row')
+            view.header.update = lambda painted=painted: painted.append('header')
+            view.rows[0].update = lambda painted=painted: painted.append('row')
             for _ in range(30):
                 window.frame()
             assert (painted.count('header'), painted.count('row')) == ((30, 30) if animates else (0, 0))
@@ -1584,31 +1627,29 @@ def test_frames_repaint_only_what_animates(qapp, tmp_path, monkeypatch):
                 window.poll()
                 assert 'header' in painted and 'row' in painted
                 assert not view.header.settled and not view.rows[0].settled
-        finally:
-            window.close()
-            window.deleteLater()
+    finally:
+        window.close()
+        window.deleteLater()
 
 
 def test_a_waiting_jobs_right_click_moves_it_to_the_top_of_its_line(qapp, tmp_path, monkeypatch, queue):
     """The owner's right click (Nov 23): a waiting job's box offers "Move to the top of its line" (and, once moved,
     "Back to its own place"), which calls the queue's own move (``jobqueue.move_to_top``, as ``triforce job top``);
-    the list re-sorts at once and the box shows the mark.  A running job offers nothing; a waiting job of older code
-    offers only a greyed line saying it can't be moved.  The web view shows the mark and no control."""
+    the list re-sorts at once and the box shows the mark.  A running job offers nothing.  The web view shows the
+    mark and no control."""
     monkeypatch.setattr(gui.MachineStatus, 'sample', lambda self: None)
     now = time_now()
     running = queue.add(subtask='running', admitted_ts=now - 60)
-    first = queue.add(subtask='w1', status='queued', estimate=3600.0, queued_ts=now - 120, top_aware=1)
-    second = queue.add(subtask='w2', status='queued', estimate=3600.0, queued_ts=now - 60, top_aware=1)
+    first = queue.add(subtask='w1', status='queued', estimate=3600.0, queued_ts=now - 120)
+    second = queue.add(subtask='w2', status='queued', estimate=3600.0, queued_ts=now - 60)
     older = queue.add(subtask='old', status='queued', estimate=3600.0, queued_ts=now - 30)
     keys = {job: gui.job_key({'id': job}) for job in (running, first, second, older)}
     (tmp_path / 'gui-root').mkdir()
-    window = gui.Window(tmp_path / 'gui-root', None)
+    window = gui.Window(tmp_path / 'gui-root')
     try:
         assert window._shown() == [keys[running], keys[first], keys[second], keys[older]]
         views = {view.key: view for view in window.views}
         assert views[keys[running]].menu() is None                      # a running job keeps its place
-        menu = views[keys[older]].menu()
-        assert [(a.text(), a.isEnabled()) for a in menu.actions()] == [(gui.OLDER_CODE, False)]
         menu = views[keys[second]].menu()
         assert [(a.text(), a.isEnabled()) for a in menu.actions()] == [(gui.MOVE_UP, True)]
         menu.actions()[0].trigger()                                    # what the click on it does
@@ -1641,7 +1682,7 @@ def test_a_job_that_ends_stays_under_finished_for_an_hour(qapp, tmp_path, monkey
                                                                                    admitted_ts=time_now() - 30)
     live_key, dies_key = gui.job_key({'id': live}), gui.job_key({'id': dies})
     (tmp_path / 'gui-root').mkdir()
-    window = gui.Window(tmp_path / 'gui-root', None)
+    window = gui.Window(tmp_path / 'gui-root')
     try:
         assert window._shown() == [dies_key, live_key] and window._heading_at is None
         queue.gone(dies)
@@ -1714,7 +1755,7 @@ def run_as_job(queue, monkeypatch, **fields) -> int:
 @pytest.mark.parametrize('entry,verb,kind,plan_kind', ENTRY_POINTS, ids=[entry for entry, *_ in ENTRY_POINTS])
 def test_every_entry_point_is_listed_with_its_progress(qapp, queue, monkeypatch, job_env, entry, verb, kind,
                                                        plan_kind):
-    """Whichever way a job runs, [currently running] and the web view list it: a job without a plan by its card (who,
+    """Whichever way a job runs, the Jobs list and the web view list it: a job without a plan by its card (who,
     its state, its verb, kind and command), one whose entry point writes a plan as one box (the same who, the state
     and the plan's kind as badges, the command) over its folder's runs."""
     import re
@@ -1730,7 +1771,7 @@ def test_every_entry_point_is_listed_with_its_progress(qapp, queue, monkeypatch,
         plan = events.TrainingPlan(events.new_log_dir(subtask, logs), subtask, plan_kind,
                                    [{'specialist': 'a', 'status': 'running'}])
     try:
-        window = gui.Window(root, None)
+        window = gui.Window(root)
         try:
             view, = window.views
             headline = f'Agent: r40   Task: queue   Sub-task: {subtask}'
@@ -1783,7 +1824,7 @@ def test_a_lab_run_is_one_group_with_a_row_a_family(qapp, queue, monkeypatch, jo
                 'family/zol@d3first/health_change': -0.1, 'family/zol@d3first/rows_share': 0.25,
                 'family/zol@d3first/hits_taken_per_episode': 0.3, 'losses/aux_hit': 0.12, 'losses/teacher_kl': 0.4,
                 'success_rate': 0.6}, teacher=0.8)
-        window = gui.Window(root, None)
+        window = gui.Window(root)
         try:
             view, = window.views
             model, now = view.model, time_now()
@@ -1822,7 +1863,7 @@ def test_a_scripts_job_shows_one_line_of_progress(qapp, queue, monkeypatch, job_
     run_as_job(queue, monkeypatch, subtask='merge-record', kind='script')
     with events.progress_job('r36-merge-record', 'eval', 4096, unit='decisions', root=logs) as progress:
         progress.update(1024, key='zol resets')
-        window = gui.Window(root, None)
+        window = gui.Window(root)
         try:
             view, = window.views
             run, = view.model.runs
@@ -1905,7 +1946,7 @@ def test_a_running_250_test_shows_its_runs_so_far(qapp, queue, monkeypatch, job_
         progress = cli.chain_progress_events(log, 250, None, Route.load('d3first'), seconds=0.0)
         for result in runs:
             progress(result)
-        window = gui.Window(root, None)
+        window = gui.Window(root)
         try:
             view, = window.views
             now = time_now()
@@ -1985,7 +2026,7 @@ def test_a_batch_chain_entry_shows_its_runs_so_far(qapp, queue, monkeypatch, job
                        chain_result('d3first', 1, list(range(11)), reason='died in (level 3, room 0x4b)', last='death'),
                        chain_result('d3first', 2, list(range(21)), reason='wrong-exit-limit: 3:0x5c', last='stuck')):
             progress(result)
-        window = gui.Window(root, None)
+        window = gui.Window(root)
         try:
             view, = window.views
             box = one_box(view)                 # a batch of several entries: the plan's bar, its counts
@@ -2037,7 +2078,7 @@ def test_a_trainings_job_shows_its_steps_their_speed_and_its_success(qapp, queue
                                [{'specialist': 'zol', 'status': 'running'}])
     try:
         write_events(plan.directory / 'zol.jsonl', training_events(time_now() - 4, 4))
-        window = gui.Window(root, None)
+        window = gui.Window(root)
         try:
             view, = window.views
             box = one_box(view)
@@ -2077,7 +2118,7 @@ def test_a_golden_race_and_a_build_with_its_tests_show_their_counters_and_steps(
                       progress={'tests': {'done': 120, 'total': 982, 'unit': 'tests', 'rate': 2.17, 'ts': now}})
     steps = [('build', 'completed'), ('test python', 'running'), ('test asm', 'completed'), ('asm check', 'running'),
              ('test rust', 'failed')]
-    window = gui.Window(root, None)
+    window = gui.Window(root)
     try:
         views = {view.key: view for view in window.views}
         race = views[gui.job_key({'id': golden})].job_card
@@ -2133,7 +2174,7 @@ def test_a_slow_counter_shows_the_time_one_takes_on_its_card(qapp, tmp_path, mon
     job = queue.add(subtask='rust', verb='test', kind='test', lane=gui.jobqueue.TOOLS_LANE, place='tools-1',
                     progress={'rust tests': {'done': 10, 'total': 40, 'unit': 'rust tests', 'rate': 0.25, 'ts': now}})
     (tmp_path / 'logs').mkdir()
-    window = gui.Window(tmp_path / 'logs', None)
+    window = gui.Window(tmp_path / 'logs')
     try:
         view, = window.views
         assert [bar.counter['speed'] for bar in view.job_card.bars] == ['4.0 s/rust test']
@@ -2183,7 +2224,7 @@ def test_each_running_jobs_cpu_and_load_sit_at_its_cards_top_right_and_give_way_
     plan = events.TrainingPlan(events.new_log_dir('r45-box', logs), 'r45-box', 'round', [{'specialist': 'ow-start'}])
     full = 'CPU 13.4 cores (67%) · load 3.0 · waiting 38%'
     variants = [full, 'CPU 13.4 cores (67%) · load 3.0', 'CPU 13.4 cores (67%)', 'CPU 13.4 cores']
-    window = gui.Window(root, None, loads)
+    window = gui.Window(root, loads)
     try:
         views = {view.key: view for view in window.views}
         card = views[gui.job_key({'id': busy})].job_card

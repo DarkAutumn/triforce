@@ -8,6 +8,7 @@ wrappers waiting their turn are in ``test_job_queue.py``.  No test reads the mac
 
 import json
 import os
+import re
 import signal
 import sqlite3
 import subprocess
@@ -20,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from triforce import jobqueue as q
-from triforce import job, jobs
+from triforce import job, jobs, land
 
 NOW = 1_800_000_000.0
 
@@ -68,58 +69,115 @@ def test_a_moved_job_goes_to_the_top_of_its_own_line_the_last_moved_first():
     assert ids(q.line([moved, later, short], q.JOBS_LANE, NOW)) == [2, 3, 1]
     assert ids(q.line([{**moved, 'top_ts': None}, middle, short], q.JOBS_LANE, NOW)) == [1, 2, 3]   # undone
     ordered = q.line([moved, middle, short], q.JOBS_LANE, NOW)
-    assert q.assign(ordered, ['express-1'], q.JOBS_LANE) == {1: 'express-1'}     # the long one stays out of express
-    assert q.assign(ordered, ['regular-1', 'express-1'], q.JOBS_LANE) == {3: 'regular-1', 1: 'express-1'}
+    assert q.assign(ordered, ['express-1'], q.JOBS_LANE, closed=is_open) == {1: 'express-1'}   # the long one: not
+    assert q.assign(ordered, ['regular-1', 'express-1'], q.JOBS_LANE, closed=is_open) == {3: 'regular-1',
+                                                                                          1: 'express-1'}
     tools = [row(4, lane=q.TOOLS_LANE, queued=NOW - 30), row(5, lane=q.TOOLS_LANE, queued=NOW - 20),
              row(6, lane=q.TOOLS_LANE, queued=NOW - 10, top_ts=NOW)]
     assert ids(q.line(tools, q.TOOLS_LANE, NOW)) == [6, 4, 5]
     assert ids(q.line(tools + [moved], q.JOBS_LANE, NOW)) == [3]       # each line keeps its own jobs
 
 
-def test_rows_of_older_code_order_exactly_as_before_the_move_existed():
-    """A row without ``top_ts`` (written by older code, or never moved) orders as the line did before: the same
-    order as a key without the move's part, in both lines, over many made-up rows."""
+def test_rows_never_moved_order_as_the_line_without_the_move():
+    """A row without ``top_ts`` (none was moved) orders as the line does without the move's part, in both lines,
+    over many made-up rows."""
     import random
     rng = random.Random(7)
     rows = [row(i, estimate=rng.choice([None, 30, 60, 600, 3600, 7200]), queued=NOW - rng.uniform(0, 9000),
                 lane=rng.choice([q.JOBS_LANE, q.TOOLS_LANE])) for i in range(1, 60)]
-    old_style = [{key: value for key, value in job.items() if key != 'top_ts'} for job in rows]
-    before_jobs = sorted((job for job in old_style if job['lane'] == q.JOBS_LANE),
+    unmoved = [{key: value for key, value in job.items() if key != 'top_ts'} for job in rows]
+    before_jobs = sorted((job for job in unmoved if job['lane'] == q.JOBS_LANE),
                          key=lambda job: (q.score(job, NOW), job['queued_ts'] or 0.0, job['id']))
-    before_tools = sorted((job for job in old_style if job['lane'] == q.TOOLS_LANE),
+    before_tools = sorted((job for job in unmoved if job['lane'] == q.TOOLS_LANE),
                           key=lambda job: (job['queued_ts'] or 0.0, job['id']))
-    assert ids(q.line(old_style, q.JOBS_LANE, NOW)) == ids(before_jobs)
-    assert ids(q.line(old_style, q.TOOLS_LANE, NOW)) == ids(before_tools)
-    assert ids(q.line([{**job, 'top_ts': None} for job in old_style], q.JOBS_LANE, NOW)) == ids(before_jobs)
+    assert ids(q.line(unmoved, q.JOBS_LANE, NOW)) == ids(before_jobs)
+    assert ids(q.line(unmoved, q.TOOLS_LANE, NOW)) == ids(before_tools)
+    assert ids(q.line([{**job, 'top_ts': None} for job in unmoved], q.JOBS_LANE, NOW)) == ids(before_jobs)
 
 
-def test_move_to_top_moves_a_waiting_job_only_and_upgrades_an_older_database_in_place(tmp_path):
-    """A database made by older code (no ``top_ts``, ``moved_ts``, ``top_aware``, no ``history.moved``) with a job
-    waiting in it is upgraded in place by the first connection of this code: the waiting row stays as it was and
-    orders as before; it can't be moved (its wrapper is older code); a job joined by this code can, back too; a job
-    that isn't waiting can't, and the error says its status."""
-    import sqlite3
+def test_no_test_changes_the_machines_queue(monkeypatch, tmp_path):
+    """Dec 18: a branch's suite run by ``triforce job test`` changed the live ``queue.db``'s schema with the branch's
+    code (its progress report connected with ``connect``, which then added this code's columns).  Under pytest the
+    queue's folder is never the machine's, by ``$TRIFORCE_QUEUE_DIR`` or by its default (``$XDG_STATE_HOME``, the
+    session's own); what reaches the machine's queue from a test session (the suite's progress,
+    ``conftest._report_suite``; its timing log's job, ``testlog.job_fields``, read before ``conftest.py`` replaces
+    the job's environment; a tool's reports, ``jobs._execute``) goes through ``jobqueue.reporter`` alone, which
+    changes no schema (the next test)."""
+    from triforce import testlog  # pylint: disable=import-outside-toplevel
+    from . import conftest
+    machine = (Path.home() / '.local' / 'state' / 'triforce').resolve()
+    assert Path(q.queue_dir()).resolve() != machine
+    monkeypatch.delenv(q.QUEUE_DIR_ENV)
+    assert Path(q.queue_dir()).resolve() != machine
+    connected, reported = [], []
+    monkeypatch.setattr(q, 'connect', lambda *args, **kwargs: connected.append(args))
+    monkeypatch.setattr(q, 'reporter', lambda *args, **kwargs: reported.append(args))     # None: no queue there
+    session = conftest._session                 # pylint: disable=protected-access
+    for key, value in (('job', ('7', str(tmp_path))), ('tests', [1, 2, time.monotonic()]), ('reported', 0.0)):
+        monkeypatch.setitem(session, key, value)
+    conftest._report_suite(force=True)          # pylint: disable=protected-access
+    monkeypatch.setenv(jobs.JOB_ID_ENV, '7')
+    monkeypatch.setattr(jobs, '_PROGRESS', {})
+    assert testlog.job_fields() == {'id': 7, 'label': None, 'agent': None, 'task': None, 'subtask': None}
+    jobs.progress(1, 2, 'things', force=True)
+    assert not connected and len(reported) == 3
+
+
+def test_an_older_database_is_changed_by_a_join_alone_and_a_waiting_row_can_be_moved(tmp_path, monkeypatch):
+    """A database made by older code (no ``top_ts``, ``moved_ts``, ``after``, ``after_ok``, ``ready_ts``, no
+    ``history.moved``) with a job waiting in it: a connection of this code (``connect``) and a report
+    (``reporter``) leave its schema as it is (a row reads None for a column it lacks, a report naming one is
+    skipped, and the line is reckoned and shown: ``survey``, ``turn``), and a wrapper's join brings it up to this
+    code's (``setup``), the row as it was.  A waiting job can be moved, and back; a job that isn't waiting can't, and
+    the error says its status."""
     old = sqlite3.connect(tmp_path / q.DB_NAME)
     old_columns = {name: kind for name, kind in q._COLUMNS.items()     # pylint: disable=protected-access
-                   if name not in ('top_ts', 'moved_ts', 'top_aware')}
+                   if name not in ('top_ts', 'moved_ts', 'after', 'after_ok', 'ready_ts')}
     old.executescript(f"CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                       f"{', '.join(f'{name} {kind}' for name, kind in old_columns.items())});"
                       "CREATE TABLE history (job INTEGER, kind TEXT, work TEXT, estimate REAL, actual REAL, "
-                      "status TEXT, finished_ts REAL);")
+                      "status TEXT, finished_ts REAL);"
+                      "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, ts REAL);"
+                      "CREATE TABLE speed_samples (job INTEGER, ts REAL, steps REAL, sps REAL, mean REAL, "
+                      "rollout REAL, rate REAL, load REAL, trainings INTEGER, others TEXT);")
     old.execute("INSERT INTO jobs (status, lane, estimate, queued_ts, name) VALUES ('queued', 'jobs', 600, ?, 'old')",
                 (NOW - 60,))
     old.commit()
     old.close()
+
+    def schema() -> list:
+        look = sqlite3.connect(tmp_path / q.DB_NAME)
+        try:
+            return look.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name").fetchall()
+        finally:
+            look.close()
+
+    before = schema()
+    monkeypatch.setenv(q.QUEUE_DIR_ENV, str(tmp_path))
+    monkeypatch.setenv(jobs.JOB_ID_ENV, '1')
+    jobs._execute("UPDATE jobs SET ready_ts = 1 WHERE id = ?", (1,))     # pylint: disable=protected-access
+    jobs._execute("UPDATE jobs SET subtask = 'reported' WHERE id = ?", (1,))  # pylint: disable=protected-access
+    assert q.reporter(tmp_path / 'none') is None and not (tmp_path / 'none').exists()
     con = q.connect(tmp_path)
     try:
-        assert {'top_ts', 'moved_ts', 'top_aware'} <= {r['name'] for r in con.execute('PRAGMA table_info(jobs)')}
-        assert 'moved' in {r['name'] for r in con.execute('PRAGMA table_info(history)')}
         (old_row,) = q.read_jobs(con)
-        assert old_row['status'] == 'queued' and old_row['top_ts'] is None and old_row['top_aware'] is None
-        with pytest.raises(q.MoveError, match='queued by older code'):
-            q.move_to_top(con, old_row['id'], now=NOW)
-        new = con.execute("INSERT INTO jobs (status, lane, estimate, queued_ts, name, top_aware) "
-                          "VALUES ('queued', 'jobs', 3600, ?, 'new', 1)", (NOW,)).lastrowid
+        assert old_row['after'] is None and old_row['ready_ts'] is None and old_row['subtask'] == 'reported'
+        assert schema() == before
+        held = q.take_lock(q.lock_path(tmp_path, f"job-{old_row['id']}"))       # its wrapper, waiting
+        try:
+            with q.transaction(con):
+                assert q.turn(con, tmp_path, old_row['id'], NOW).place == 'regular-1'
+                assert 'the jobs line, in the order it starts:' in q.survey(con, tmp_path, NOW).lines(NOW)
+        finally:
+            os.close(held)
+        assert schema() == before
+        q.setup(con)                                    # a wrapper's join
+        assert {'top_ts', 'moved_ts', 'after', 'after_ok', 'ready_ts'} <= {r['name'] for r in
+                                                                          con.execute('PRAGMA table_info(jobs)')}
+        assert 'moved' in {r['name'] for r in con.execute('PRAGMA table_info(history)')}
+        assert q.read_jobs(con)[0]['ready_ts'] is None
+        new = con.execute("INSERT INTO jobs (status, lane, estimate, queued_ts, name) "
+                          "VALUES ('queued', 'jobs', 3600, ?, 'new')", (NOW,)).lastrowid
         assert ids(q.line(q.read_jobs(con), q.JOBS_LANE, NOW)) == [old_row['id'], new]
         moved = q.move_to_top(con, new, now=NOW)
         assert (moved['top_ts'], moved['moved_ts']) == (NOW, NOW)
@@ -128,6 +186,7 @@ def test_move_to_top_moves_a_waiting_job_only_and_upgrades_an_older_database_in_
         back = q.move_to_top(con, new, undo=True, now=NOW + 1)
         assert back['top_ts'] is None and back['moved_ts'] == NOW     # the record keeps that it was moved
         assert ids(q.line(q.read_jobs(con), q.JOBS_LANE, NOW)) == [old_row['id'], new]
+        assert q.move_to_top(con, old_row['id'], now=NOW)['top_ts'] == NOW
         q.update(con, new, status='running', place='regular-1')
         with pytest.raises(q.MoveError, match=f'job #{new} is running, not waiting'):
             q.move_to_top(con, new, now=NOW)
@@ -140,22 +199,23 @@ def test_move_to_top_moves_a_waiting_job_only_and_upgrades_an_older_database_in_
 def test_places_regular_express_and_tools():
     long_, short, asked = row(1, estimate=3600), row(2, estimate=60), row(3, estimate=7200, express=1)
     free = ['regular-1', 'regular-2', 'express-1']
-    assert q.assign([short, long_], free, q.JOBS_LANE) == {2: 'express-1', 1: 'regular-1'}
-    assert q.assign([long_], ['express-1'], q.JOBS_LANE) == {}                 # a long job never takes express
-    assert q.assign([asked], ['express-1'], q.JOBS_LANE) == {3: 'express-1'}   # --express asks for it
-    assert q.assign([short], ['regular-2'], q.JOBS_LANE) == {2: 'regular-2'}   # a short one takes a regular one too
+    assert q.assign([short, long_], free, q.JOBS_LANE, closed=is_open) == {2: 'express-1', 1: 'regular-1'}
+    assert q.assign([long_], ['express-1'], q.JOBS_LANE, closed=is_open) == {}     # a long job never takes express
+    assert q.assign([asked], ['express-1'], q.JOBS_LANE, closed=is_open) == {3: 'express-1'}  # --express asks for it
+    assert q.assign([short], ['regular-2'], q.JOBS_LANE, closed=is_open) == {2: 'regular-2'}  # a regular one too
+    assert q.assign([short], ['express-1'], q.JOBS_LANE) == {}       # no gate to ask: the busy load's queue is shut
     tools = [row(i, lane=q.TOOLS_LANE) for i in (4, 5, 6)]
-    assert q.assign(tools, ['tools-1', 'tools-2'], q.TOOLS_LANE) == {4: 'tools-1', 5: 'tools-2'}
-    assert q.assign(tools, ['regular-1'], q.TOOLS_LANE) == {}
+    assert q.assign(tools, ['tools-1', 'tools-2'], q.TOOLS_LANE, closed=is_open) == {4: 'tools-1'}  # one a minute
+    assert q.assign(tools, ['regular-1'], q.TOOLS_LANE, closed=is_open) == {}
 
 
 def new(job_id: int, **fields) -> dict:
-    """A row of this code's wrapper: it reads the queues' file (``queues_aware``)."""
-    return row(job_id, queues_aware=1, **fields)
+    """A row of the jobs line."""
+    return row(job_id, **fields)
 
 
 def config(text: str) -> q.Config:
-    return q.Config(q.parse_config(text))
+    return q.parse_config(text)
 
 
 def default_without(name: str) -> str:
@@ -163,27 +223,35 @@ def default_without(name: str) -> str:
     return '\n\n'.join(block for block in q.DEFAULT_TEXT.split('\n\n') if not block.startswith(f'- name: {name}\n'))
 
 
-def is_open(_queue) -> None:
+def is_open(_queue, _job=None) -> None:
     return None
 
 
-def is_closed(queue) -> str:
-    return f'load 22.4 above {queue.load_average_max:g}'
+def is_closed(queue, _job=None) -> str:
+    return f'load 22.4 above {queue.load_line():g}'
 
 
 TOOLS = '- name: tools\n  max-parallel: 2\n'
 
 
-def test_the_default_file_is_yaml_and_holds_the_owners_queues():
+def test_the_default_file_is_yaml_and_holds_the_owners_queues_and_the_machines_rules():
     """The owner, Nov 24: "I like our old queues just fine (2 instead of 3 with an express lane) but maybe also an
-    optional 1 queue when load average is at or below 15".  The file ``--init`` writes is YAML (PyYAML reads the
+    optional 1 queue when load average is at or below 15"; Dec 18: the machine's rules in an entry without a name,
+    their defaults those of a file without it (his of Dec 9).  The file ``--init`` writes is YAML (PyYAML reads the
     same values the queue's own reader does), and taking the spare queue out leaves the queues of Nov 23."""
     import yaml
-    express, regular, tools = q.Queue('express', 1, 600.0), q.Queue('regular', 2), q.Queue('tools', 2)
-    assert q.DEFAULT_QUEUES == (express, regular, q.Queue('spare', 1, None, 15.0), tools)
+    express, regular = q.Queue('express', 1, 600.0, busy_load=45.0), q.Queue('regular', 2)
+    spare, tools = q.Queue('spare', 1, None, 15.0, busy_load=45.0), q.Queue('tools', 2, busy_load=45.0)
+    assert q.DEFAULT_QUEUES == (express, regular, spare, tools)
+    assert q.DEFAULT_CONFIG.rules == q.Rules(max_trainings=2, busy_load=45.0, max_suites=1)
     assert [queue.places for queue in q.DEFAULT_QUEUES] == [('express-1',), ('regular-1', 'regular-2'), ('spare-1',),
                                                             ('tools-1', 'tools-2')]
-    assert q.parse_config(default_without('spare')) == (express, regular, tools)
+    assert [queue.open for queue in q.DEFAULT_QUEUES] == [False, True, False, False]
+    assert q.parse_config(default_without('spare')).queues == (express, regular, tools)
+    owners = '\n\n'.join(block for block in q.DEFAULT_TEXT.split('\n\n') if not block.startswith('- max-trainings'))
+    assert q.parse_config(owners).queues == q.DEFAULT_QUEUES and q.parse_config(owners).rules == q.Rules()
+    assert q.parse_config(owners.replace('- name: tools', '- busy-load: 30\n  max-trainings: 1\n\n- name: tools')
+                          ).rules == q.Rules(max_trainings=1, busy_load=30.0)
     for text in (q.DEFAULT_TEXT, default_without('spare'),
                  "# queues\n-\n  name: 'regular'   # quoted\n  max-parallel: 2\n- name: \"tools\"\n  max-parallel: 1\n",
                  "  - name: regular\n    max-parallel: 3\n    load-average-max: 12.5\n  - name: tools\n"
@@ -207,7 +275,7 @@ def test_the_default_file_is_yaml_and_holds_the_owners_queues():
      r"^line 3: max-parallel twice in one queue \(first on line 2\)"),
     ('- name: regular\n  max_parallel: 2\n' + TOOLS,
      r"^line 2: unknown key 'max_parallel': a queue's keys are name, max-parallel, max-job-length, load-average-max, "
-     r"start-every$"),
+     r"start-every; the machine's \(in the entry without a name\) max-trainings, busy-load, max-suites$"),
     ('- max-parallel: 2\n' + TOOLS, r"^line 1: a queue without a name"),
     ('- name: Regular\n  max-parallel: 2\n' + TOOLS, r"^line 1: name 'Regular': lower-case letters, digits and _"),
     ('- name: job\n  max-parallel: 2\n' + TOOLS, r"^line 1: name 'job': .*none of job, true"),
@@ -244,6 +312,20 @@ def test_the_default_file_is_yaml_and_holds_the_owners_queues():
      r"^line 3: queue tools takes name and max-parallel only"),
     ('- name: regular\n  max-parallel: 4\n- name: express\n  max-parallel: 3\n' + TOOLS,
      r"^9 places in all \(the max-parallel added up\): at most 8$"),
+    ('- name: regular\n  max-parallel: 2\n  max-trainings: 2\n' + TOOLS,
+     r"^line 3: max-trainings is the machine's, not a queue's: it goes in the entry without a name"),
+    ('- name: regular\n  max-parallel: 2\n' + TOOLS + '- max-trainings: 2\n  max-parallel: 2\n',
+     r"^line 6: max-parallel in the entry without a name: it holds the machine's keys only"),
+    ('- name: regular\n  max-parallel: 2\n' + TOOLS + '- max-trainings: 2\n- busy-load: 30\n',
+     r"^line 6: a second entry without a name \(the first on line 5\)"),
+    ('- name: regular\n  max-parallel: 2\n' + TOOLS + '- max-trainings: 0\n',
+     r"^line 5: max-trainings 0: a whole number from 1 to 4$"),
+    ('- name: regular\n  max-parallel: 2\n' + TOOLS + '- max-suites: 5\n',
+     r"^line 5: max-suites 5: a whole number from 1 to 4$"),
+    ('- name: regular\n  max-parallel: 2\n' + TOOLS + '- busy-load: 0.5\n',
+     r"^line 5: busy-load 0.5: a number from 1 to 60"),
+    ('- max-trainings: 2\n', r"^no queues"),
+    ('- name: regular\n  max-parallel: 2\n' + TOOLS + '-\n', r"^line 5: a queue without a name"),
 ])
 def test_a_file_breaking_a_rule_is_refused_naming_the_line_the_key_and_what_is_allowed(text, message):
     with pytest.raises(q.ConfigError, match=message):
@@ -261,15 +343,15 @@ def test_each_field_decides_which_job_starts():
     long_express = config('- name: express\n  max-parallel: 1\n  max-job-length: 20m\n- name: regular\n'
                           '  max-parallel: 2\n' + TOOLS)
     free = ['express-1', 'regular-1', 'regular-2']
-    assert q.assign([new(1, estimate=1200)], free, q.JOBS_LANE, long_express) == {1: 'express-1'}       # at the length
-    assert q.assign([new(1, estimate=1201)], free, q.JOBS_LANE, long_express) == {1: 'regular-1'}       # over it
-    assert q.assign([new(1, estimate=7200, express=1)], free, q.JOBS_LANE, long_express) == {1: 'express-1'}
-    assert q.assign([new(1)], free, q.JOBS_LANE, long_express) == {1: 'regular-1'}         # no estimate, no flag
-    assert q.assign([new(1, estimate=3600)], ['express-1'], q.JOBS_LANE, long_express) == {}
+    assert q.assign([new(1, estimate=1200)], free, q.JOBS_LANE, long_express, is_open) == {1: 'express-1'}   # at it
+    assert q.assign([new(1, estimate=1201)], free, q.JOBS_LANE, long_express, is_open) == {1: 'regular-1'}   # over it
+    assert q.assign([new(1, estimate=7200, express=1)], free, q.JOBS_LANE, long_express, is_open) == {1: 'express-1'}
+    assert q.assign([new(1)], free, q.JOBS_LANE, long_express, is_open) == {1: 'regular-1'}   # no estimate, no flag
+    assert q.assign([new(1, estimate=3600)], ['express-1'], q.JOBS_LANE, long_express, is_open) == {}
     regular_first = config('- name: regular\n  max-parallel: 2\n- name: express\n  max-parallel: 1\n'
                            '  max-job-length: 10m\n' + TOOLS)
-    assert q.assign([new(1, estimate=60)], free, q.JOBS_LANE, regular_first) == {1: 'regular-1'}     # the file's order
-    assert q.assign([new(1, estimate=60)], free, q.JOBS_LANE, q.DEFAULT_CONFIG) == {1: 'express-1'}
+    assert q.assign([new(1, estimate=60)], free, q.JOBS_LANE, regular_first, is_open) == {1: 'regular-1'}  # order
+    assert q.assign([new(1, estimate=60)], free, q.JOBS_LANE, q.DEFAULT_CONFIG, is_open) == {1: 'express-1'}
     spare = ['spare-1']
     assert q.assign([new(1, estimate=3600)], spare, q.JOBS_LANE, q.DEFAULT_CONFIG, is_open) == {1: 'spare-1'}
     assert q.assign([new(1, estimate=3600)], spare, q.JOBS_LANE, q.DEFAULT_CONFIG, is_closed) == {}
@@ -279,94 +361,167 @@ def test_each_field_decides_which_job_starts():
                     q.DEFAULT_CONFIG, is_closed) == {1: 'regular-2'}
     builds = [new(i, lane=q.TOOLS_LANE) for i in (5, 6)]
     one_tool = config('- name: regular\n  max-parallel: 2\n- name: tools\n  max-parallel: 1\n')
-    assert q.assign(builds, ['tools-1', 'tools-2'], q.TOOLS_LANE, one_tool) == {5: 'tools-1'}
-    assert q.assign(builds, ['regular-1'], q.TOOLS_LANE, one_tool) == {}
-    assert q.assign([new(1, estimate=60)], ['tools-1'], q.JOBS_LANE, one_tool) == {}
+    assert q.assign(builds, ['tools-1', 'tools-2'], q.TOOLS_LANE, one_tool, is_open) == {5: 'tools-1'}
+    assert q.assign(builds, ['regular-1'], q.TOOLS_LANE, one_tool, is_open) == {}
+    assert q.assign([new(1, estimate=60)], ['tools-1'], q.JOBS_LANE, one_tool, is_open) == {}
 
 
 SPARE_TWO = ('- name: express\n  max-parallel: 2\n  max-job-length: 10m\n- name: regular\n  max-parallel: 2\n'
              '- name: spare\n  max-parallel: 2\n  load-average-max: 15\n  start-every: 1m\n' + TOOLS)
 
 
-def test_a_cooldown_queue_starts_one_job_a_decision():
+def test_a_cooldown_queue_starts_one_job_a_decision_and_the_busy_queues_one_in_all():
     """The owner, Dec 8: two spare places must not both start off one low load reading ("There needs to be a
-    cooldown"): with ``start-every`` one long job takes a spare place, the next waits; a queue without it fills both
-    places in one decision."""
+    cooldown"): with ``start-every`` one long job takes a spare place, the next waits.  Dec 18: the queues the busy
+    load holds (express, spare, tools) start one job in all a decision, cooldown or not (``Gate``: one a minute),
+    and a training is held by neither but a queue's own cooldown."""
     two = config(SPARE_TWO)
     spare = [queue for queue in two.queues if queue.name == 'spare'][0]
-    assert spare.start_every == 60.0 and spare.terms().endswith(', one start every 1 minute')
+    assert spare.start_every == 60.0 and spare.terms().endswith('; one start every 1 minute')
     longs = [new(1, estimate=3600), new(2, estimate=3600)]
     assert q.assign(longs, ['spare-1', 'spare-2'], q.JOBS_LANE, two, is_open) == {1: 'spare-1'}
     assert q.assign(longs, ['spare-1', 'spare-2', 'regular-1'], q.JOBS_LANE, two, is_open) == {
         1: 'regular-1', 2: 'spare-1'}
     no_cooldown = config(SPARE_TWO.replace('  start-every: 1m\n', ''))
-    assert q.assign(longs, ['spare-1', 'spare-2'], q.JOBS_LANE, no_cooldown, is_open) == {1: 'spare-1', 2: 'spare-2'}
+    assert q.assign(longs, ['spare-1', 'spare-2'], q.JOBS_LANE, no_cooldown, is_open) == {1: 'spare-1'}
     express = [new(3, estimate=60), new(4, estimate=60)]
-    assert q.assign(express, ['express-1', 'express-2'], q.JOBS_LANE, two, is_open) == {3: 'express-1',
-                                                                                         4: 'express-2'}
+    assert q.assign(express, ['express-1', 'express-2'], q.JOBS_LANE, two, is_open) == {3: 'express-1'}
+    trainings = [new(5, estimate=3600, kind='train'), new(6, estimate=3600, kind='train')]
+    assert q.assign(trainings, ['spare-1', 'spare-2'], q.JOBS_LANE, no_cooldown, is_open) == {5: 'spare-1',
+                                                                                             6: 'spare-2'}
+    assert q.assign(trainings, ['spare-1', 'spare-2'], q.JOBS_LANE, two, is_open) == {5: 'spare-1'}
 
 
-def old_assign(ordered: list, free: list, lane: str) -> dict:
-    """``assign`` as it was before the queues' file (Nov 23's code, verbatim but for the names): the places of
-    old."""
-    regular, express, tools = ('regular-1', 'regular-2'), ('express-1',), ('tools-1', 'tools-2')
-    free = [place for place in (*regular, *express, *tools) if place in free]
-    taken = {}
-    for job_ in ordered:
-        if lane == q.TOOLS_LANE:
-            pool = [place for place in free if place in tools]
-        else:
-            sized = bool(job_.get('express')) or (job_.get('estimate') is not None and job_['estimate'] <= 600.0)
-            pool = ([place for place in free if place in express] if sized else [])
-            pool = pool or [place for place in free if place in regular]
-        if pool:
-            taken[job_['id']] = pool[0]
-            free.remove(pool[0])
-    return taken
+def training(job_id: int, **fields) -> dict:
+    return row(job_id, estimate=4 * 3600, kind=q.TRAINING_KIND, **fields)
 
 
-def test_the_default_without_the_spare_queue_starts_the_jobs_the_old_constants_did():
-    """With the extra queue taken out of the file the queue is exactly the two-plus-express of Nov 23: over many
-    made-up lines and free places, a job of this code under that file and a job of older code (reckoned by its
-    constants) both get the places the code of Nov 23 gave."""
-    import random
-    rng = random.Random(11)
-    old_places = {q.JOBS_LANE: ['regular-1', 'regular-2', 'express-1'], q.TOOLS_LANE: ['tools-1', 'tools-2']}
-    nospare = config(default_without('spare'))
-    for _ in range(500):
-        lane = rng.choice([q.JOBS_LANE, q.TOOLS_LANE])
-        rows = [row(i, estimate=rng.choice([None, 30, 600, 601, 3600]), express=rng.choice([0, 0, 1]), lane=lane,
-                    queued=NOW - rng.uniform(0, 9000)) for i in range(1, rng.randint(2, 7))]
-        free = rng.sample(old_places[lane], rng.randint(0, len(old_places[lane])))
-        ordered = q.line(rows, lane, NOW)
-        expected = old_assign(ordered, free, lane)
-        assert q.assign([{**job_, 'queues_aware': 1} for job_ in ordered], free, lane, nospare, is_closed) == expected
-        assert q.assign(ordered, free, lane, q.DEFAULT_CONFIG, is_open) == expected     # older code: its constants
+def running_in(place: str, job_id: int, kind: str = 'chain') -> dict:
+    return row(job_id, status='running', place=place, kind=kind)
 
 
-def test_jobs_of_older_code_are_reckoned_by_their_constants_so_no_job_waits_for_nothing():
-    """A row without ``queues_aware`` (code before the file, or this morning's ``places_aware`` code) takes only
-    regular-1, regular-2 and, at 10 minutes or less, express-1, whatever the file says: every wrapper of this code
-    reckons it so, so a newer job behind it takes a place it never will (the spare one), it is never given a place
-    it won't take, and it still may take a place the file dropped (it knows it)."""
-    old, morning, fresh = row(1, estimate=3600), row(2, estimate=3600, places_aware=1), new(3, estimate=3600)
-    default = q.DEFAULT_CONFIG
-    assert q.assign([old, morning, fresh], ['spare-1'], q.JOBS_LANE, default, is_open) == {3: 'spare-1'}
-    assert q.assign([old, fresh], ['regular-2', 'spare-1'], q.JOBS_LANE, default, is_open) == {1: 'regular-2',
-                                                                                               3: 'spare-1'}
-    one = config('- name: express\n  max-parallel: 1\n  max-job-length: 20m\n- name: regular\n  max-parallel: 1\n'
-                 + TOOLS)
-    assert q.lane_places(q.JOBS_LANE, one) == ('express-1', 'regular-1', 'regular-2')
-    assert q.assign([fresh], ['regular-2'], q.JOBS_LANE, one) == {}
-    assert q.assign([old, fresh], ['regular-1', 'regular-2'], q.JOBS_LANE, one) == {1: 'regular-1'}
-    assert q.assign([fresh, old], ['regular-1', 'regular-2'], q.JOBS_LANE, one) == {3: 'regular-1', 1: 'regular-2'}
-    middle_old, middle_new = row(4, estimate=900), new(5, estimate=900)       # 15 minutes: express by the file only
-    assert q.assign([middle_old, middle_new], ['express-1', 'regular-1'], q.JOBS_LANE, one) == {4: 'regular-1',
-                                                                                               5: 'express-1'}
-    assert q.waits_for(old, default, ['spare-1'], is_open).startswith(
-        'waits for a place in regular (2 of 2 running) (queued by older code')
-    assert q.waits_for(fresh, default, [], is_closed) == ('waits for a place in regular (2 of 2 running); spare is '
-                                                          'closed: load 22.4 above 15')
+def test_a_waiting_training_takes_a_freed_place_before_any_read():
+    """Dec 18 (stage 1 and PPO lost about an hour each): when a place a training may take frees, the training
+    waiting goes first, whatever the reads' scores; a short read still takes the express place it can't."""
+    read, short = row(1, estimate=1800, queued=NOW - 7200), row(2, estimate=120)
+    wait = training(3, queued=NOW)
+    ordered = q.line([read, short, wait], q.JOBS_LANE, NOW)
+    assert ids(ordered) == [3, 1, 2]                         # the training first, then the line as always
+    running = [running_in('spare-1', 10, 'train'), running_in('regular-1', 11)]
+    assert q.assign(ordered, ['regular-2'], q.JOBS_LANE, q.DEFAULT_CONFIG, is_open, running) == {3: 'regular-2'}
+    assert q.assign(ordered, ['regular-2', 'express-1'], q.JOBS_LANE, q.DEFAULT_CONFIG, is_open, running) == {
+        3: 'regular-2', 2: 'express-1'}
+    moved = {**read, 'top_ts': NOW}                           # the owner's move still comes first of all
+    assert ids(q.line([moved, short, wait], q.JOBS_LANE, NOW)) == [1, 3, 2]
+
+
+def test_the_training_cap_holds_even_when_spare_opens():
+    """The spare place started goriya as a third training beside two (Dec 18): at most ``max-trainings`` run, in any
+    places; a training over it waits for a slot and says so, and the places go to the jobs behind it."""
+    running = [running_in('regular-1', 10, 'train'), running_in('spare-1', 11, 'train')]
+    third, read = training(1), row(2, estimate=3600)
+    ordered = q.line([third, read], q.JOBS_LANE, NOW)
+    assert q.assign(ordered, ['regular-2'], q.JOBS_LANE, q.DEFAULT_CONFIG, is_open, running) == {2: 'regular-2'}
+    assert q.waits_for(third, q.DEFAULT_CONFIG, ['regular-2'], is_open, None, running) == (
+        'waits for a training slot (2 of 2 trainings running: #10, #11)', 'training slot')
+    two_regular = [running_in('regular-1', 10, 'train'), running_in('regular-2', 11, 'train')]
+    assert q.assign(ordered, ['spare-1'], q.JOBS_LANE, q.DEFAULT_CONFIG, is_open, two_regular) == {2: 'spare-1'}
+    one = config(q.DEFAULT_TEXT.replace('max-trainings: 2', 'max-trainings: 1'))
+    assert q.assign(ordered, ['spare-1', 'regular-2'], q.JOBS_LANE, one, is_open, running[:1]) == {2: 'regular-2'}
+    assert q.assign([training(1), training(2)], ['spare-1', 'regular-1', 'regular-2'], q.JOBS_LANE,
+                    q.DEFAULT_CONFIG, is_open) == {1: 'spare-1', 2: 'regular-1'}    # two in one decision, no third
+
+
+def at_load(value: float):
+    """A gate at a made-up load: closed to a job above its load line (``Queue.load_line``: none for a training)."""
+    def closed(queue, job=None):
+        line = queue.load_line(q.is_training(job or {}))
+        return None if line is None or value <= line else f'load {value:.1f} above {line:g}'
+    return closed
+
+
+def test_trainings_take_spare_first_and_never_the_last_regular_place_so_a_long_read_always_runs():
+    """The design review (Dec 18): with trainings in both regular places and spare closed to reads at load 15, every
+    long read waited for the whole training backlog.  A training tries spare before regular and never takes the last
+    regular place without a training: under the owner's file, at load 35, a line of four trainings and two
+    40-minute reads starts two trainings and one read, and when a training ends the next training and still one
+    read."""
+    trainings = [training(i, queued=NOW - 10 + i) for i in (1, 2, 3, 4)]
+    reads = [row(5, estimate=2400), row(6, estimate=2400)]
+    free = ['express-1', 'regular-1', 'regular-2', 'spare-1']
+    load_35 = at_load(35.0)
+    ordered = q.line([*trainings, *reads], q.JOBS_LANE, NOW)
+    taken = q.assign(ordered, free, q.JOBS_LANE, q.DEFAULT_CONFIG, load_35)
+    assert taken == {1: 'spare-1', 2: 'regular-1', 5: 'regular-2'}
+    running = [{**job, 'status': 'running', 'place': taken[job['id']]} for job in ordered if job['id'] in taken]
+    rest = [job for job in ordered if job['id'] not in taken]
+    after = [job for job in running if job['id'] != 2]                       # training 2 ends: regular-1 frees
+    assert q.assign(rest, ['regular-1', 'express-1'], q.JOBS_LANE, q.DEFAULT_CONFIG, load_35, after) == {
+        3: 'regular-1'}
+    in_spare = [running_in('spare-1', 7), running_in('regular-1', 8, 'train')]     # a read took spare when idle
+    assert q.assign([training(9)], ['regular-2'], q.JOBS_LANE, q.DEFAULT_CONFIG, load_35, in_spare) == {}
+    assert q.waits_for(training(9), q.DEFAULT_CONFIG, ['regular-2'], load_35, None, in_spare) == (
+        'waits for a place in spare (1 of 1 running); regular keeps its last place without a training for the other '
+        'jobs', None)
+    assert q.DEFAULT_CONFIG.training_places() == 2
+    no_spare = config(default_without('spare'))
+    assert (no_spare.training_places(), no_spare.max_trainings) == (1, 1)          # one regular place stays
+    assert q.assign([training(1), training(2)], ['regular-1', 'regular-2'], q.JOBS_LANE, no_spare, is_open) == {
+        1: 'regular-1'}
+
+
+def test_the_busy_load_holds_tools_express_and_spare_but_not_a_training():
+    """Dec 18 (two suites beside two trainings took the load past 100): above ``busy-load`` no job but a training
+    starts in tools or a queue with a limit; regular (neither limit) still starts any job; a training starts at any
+    load, spare's own line of 15 included."""
+    by_queue = {queue.name: queue for queue in q.DEFAULT_QUEUES}
+    assert [queue.load_line() for queue in q.DEFAULT_QUEUES] == [45.0, None, 15.0, 45.0]
+    assert [queue.load_line(True) for queue in q.DEFAULT_QUEUES] == [None, None, None, None]
+    assert by_queue['express'].terms() == ('jobs of 10 minutes or less, or --express (stopped at 10 minutes); a '
+                                           'training at any load, another job only while the load average is at or '
+                                           'under 45')
+    assert by_queue['tools'].terms() == 'builds and test suites, only while the load average is at or under 45'
+    assert by_queue['regular'].terms() == 'any job at any load'
+    at_52 = at_load(52.0)
+    short, long_, build = row(1, estimate=120), row(2, estimate=3600), row(3, lane=q.TOOLS_LANE)
+    free = ['express-1', 'spare-1', 'regular-2']
+    assert q.assign([short], ['express-1', 'spare-1'], q.JOBS_LANE, q.DEFAULT_CONFIG, at_52) == {}
+    assert q.assign([short], free, q.JOBS_LANE, q.DEFAULT_CONFIG, at_52) == {1: 'regular-2'}
+    assert q.assign([long_], ['spare-1'], q.JOBS_LANE, q.DEFAULT_CONFIG, at_52) == {}
+    assert q.assign([build], ['tools-1'], q.TOOLS_LANE, q.DEFAULT_CONFIG, at_52) == {}
+    assert q.assign([training(4)], ['spare-1'], q.JOBS_LANE, q.DEFAULT_CONFIG, at_52) == {4: 'spare-1'}
+    assert q.waits_for(short, q.DEFAULT_CONFIG, ['express-1', 'spare-1'], at_52) == (
+        'waits for a place in regular (2 of 2 running); express is closed: load 52.0 above 45; spare is closed: load '
+        '52.0 above 15', 'load')
+    smaller = config(q.DEFAULT_TEXT.replace('busy-load: 45', 'busy-load: 30'))
+    assert [queue.load_line() for queue in smaller.queues] == [30.0, None, 15.0, 30.0]
+
+
+def test_one_full_suite_at_a_time_and_a_build_beside_it():
+    """Dec 18: two `pytest -n 8` suites with cargo took the load past 100.  A suite (kind ``suite``) waits while
+    ``max-suites`` run; a build behind it still takes the other tools place."""
+    suite, build = row(1, lane=q.TOOLS_LANE, kind=q.SUITE_KIND), row(2, lane=q.TOOLS_LANE, kind='build')
+    running = [{**row(9, lane=q.TOOLS_LANE, kind=q.SUITE_KIND), 'status': 'running', 'place': 'tools-1'}]
+    assert q.assign([suite, build], ['tools-2'], q.TOOLS_LANE, q.DEFAULT_CONFIG, is_open, running) == {2: 'tools-2'}
+    assert q.waits_for(suite, q.DEFAULT_CONFIG, ['tools-2'], is_open, None, running) == (
+        'waits for a full suite slot (1 of 1 full suites running: #9)', 'suite slot')
+    two = config(q.DEFAULT_TEXT.replace('max-suites: 1', 'max-suites: 2'))
+    assert q.assign([suite], ['tools-2'], q.TOOLS_LANE, two, is_open, running) == {1: 'tools-2'}
+
+
+def test_an_express_job_is_stopped_at_the_length_only_when_it_took_the_place_by_the_flag():
+    """Dec 18 (a 40-minute ``--express`` job held the only express place): a job that takes a place with a
+    max-job-length by ``--express`` alone (estimated over the length, or not at all) is stopped at the length; one
+    estimated within it, or in a place without a length, never."""
+    express, regular = q.DEFAULT_QUEUES[0], q.DEFAULT_QUEUES[1]
+    assert express.stops({'express': 1, 'estimate': 2400.0}) == 600.0
+    assert express.stops({'express': 1, 'estimate': None}) == 600.0
+    assert express.stops({'express': 1, 'estimate': 300.0}) is None
+    assert express.stops({'express': 0, 'estimate': 2400.0}) is None
+    assert regular.stops({'express': 1, 'estimate': 2400.0}) is None
+    flagged = row(1, estimate=2400, express=1, status='running', place='express-1', admitted_ts=NOW - 60)
+    assert q.tags(flagged, NOW) == 'RUNNING express 1m of ~40m  stops at 10m (--express)'
+    assert q.tags({**flagged, 'place': 'regular-1'}, NOW) == 'RUNNING regular 1m of ~40m'
 
 
 class Queue:
@@ -391,7 +546,7 @@ class Queue:
         self.load.write_text(f'{value:.2f} 1.00 1.00 2/900 4242\n', encoding='utf-8')
 
     def insert(self, **fields) -> int:
-        fields = {'lane': q.JOBS_LANE, 'queued_ts': NOW, 'queues_aware': 1, **fields}
+        fields = {'lane': q.JOBS_LANE, 'queued_ts': NOW, **fields}
         cursor = self.con.execute(f"INSERT INTO jobs ({', '.join(fields)}) VALUES ({', '.join('?' * len(fields))})",
                                   tuple(fields.values()))
         self.fds[cursor.lastrowid] = q.take_lock(q.lock_path(self.folder, f'job-{cursor.lastrowid}'))
@@ -495,7 +650,7 @@ def test_a_file_that_cant_be_read_or_is_refused_keeps_the_configuration_last_in_
     try:
         with q.transaction(later):
             kept = q.load_config(queue.folder, later)
-        assert (kept.source, kept.queues, kept.warning()) == ('last good', q.parse_config(three), warning)
+        assert (kept.source, kept.queues, kept.warning()) == ('last good', q.parse_config(three).queues, warning)
     finally:
         later.close()
     assert q.load_config(queue.folder).source == 'default'                  # no database: the default, still loud
@@ -516,58 +671,103 @@ def test_a_file_that_cant_be_read_or_is_refused_keeps_the_configuration_last_in_
     assert broken.warning().endswith('): the default stays in force')
 
 
-def test_jobs_of_older_code_and_of_this_code_in_one_line(queue):
-    """The line of the live database: a job of older code first in line, two of this code behind it, both regular
-    places taken, the spare one open.  The older job waits (its code knows no spare place) and says so; the first
-    newer job takes the spare place; when a regular place frees, the older job (first in line) gets it in every
-    wrapper's reckoning."""
-    for place in ('regular-1', 'regular-2'):
-        queue.insert(status='running', place=place, estimate=3600)
-    old = queue.insert(status='queued', estimate=3600, queued_ts=NOW - 60, queues_aware=None)
-    first = queue.insert(status='queued', estimate=3600, queued_ts=NOW - 30)
-    second = queue.insert(status='queued', estimate=3600, queued_ts=NOW)
-    queue.set_load(5.0)
-    waits = queue.turn(old, NOW)
-    assert waits.place is None and waits.waits.startswith('waits for a place in regular (2 of 2 running) (queued by')
-    assert queue.turn(second, NOW).place is None
-    assert queue.turn(first, NOW).place == 'spare-1'
-    q.update(queue.con, first, status='running', place='spare-1', admitted_ts=NOW)
-    os.close(queue.fds.pop(1))                                              # the job in regular-1 ends
-    assert queue.turn(second, NOW + 1).place is None
-    assert queue.turn(old, NOW + 1).place == 'regular-1'
+def test_after_waits_for_its_jobs_then_takes_its_turn_counting_its_wait_from_their_end(queue):
+    """``run --after`` (Dec 18): a job waits in line, taking no place, while a job it names runs or waits, and says
+    so; once they have all ended, however they ended, it is ready from the end of the last (``ready_ts``, the later
+    of that and its join) and takes its turn.  ``--after-ok``: one that did not complete ends it ``skipped`` (its own
+    turn says so); one that completed lets it run."""
+    queue.set_load(3.0)
+    first = queue.insert(status='running', place='regular-1', estimate=3600, kind='train', admitted_ts=NOW - 100)
+    pipe = queue.insert(status='queued', estimate=60, queued_ts=NOW - 1000, after=json.dumps([first]))
+    other = queue.insert(status='queued', estimate=3600, queued_ts=NOW)
+    held = queue.turn(pipe, NOW)
+    assert held.place is None and held.hold == f'after #{first}'
+    assert held.waits == f'waits for #{first} (running) to end (--after)'
+    assert ids(q.line(q.read_jobs(queue.con), q.JOBS_LANE, NOW)) == [other, pipe]   # the ready jobs first
+    assert queue.turn(other, NOW).place == 'regular-2'
+    q.update(queue.con, other, status='running', place='regular-2', admitted_ts=NOW)
+    q.update(queue.con, first, status='failed', exit_code=1, finished_ts=NOW + 10)
+    ready = queue.turn(pipe, NOW + 20)
+    assert ready.place == 'express-1'
+    q.update(queue.con, pipe, status='running', place='express-1', admitted_ts=NOW + 20)
+    assert q.read_jobs(queue.con, 'id = ?', (pipe,))[0]['ready_ts'] == NOW + 10      # however it ended
+    assert q.score(q.read_jobs(queue.con, 'id = ?', (pipe,))[0], NOW + 20) == 60 - 0.5 * 10
+    strict = queue.insert(status='queued', estimate=60, after=json.dumps([first, other]), after_ok=1)
+    assert queue.turn(strict, NOW + 30).hold == f'after #{other}'
+    q.update(queue.con, other, status='completed', exit_code=0, finished_ts=NOW + 40)
+    skipped = queue.turn(strict, NOW + 50)
+    assert skipped.place is None and skipped.skip == (f'not run: #{first} failed (exit 1), and --after-ok asks each '
+                                                      f'to complete')
+    fine = queue.insert(status='queued', estimate=60, queued_ts=NOW + 60, after=json.dumps([other]), after_ok=1)
+    assert queue.turn(fine, NOW + 61).place == 'regular-1'                # express: one start a minute
+    assert q.read_jobs(queue.con, 'id = ?', (fine,))[0]['ready_ts'] == NOW + 60        # its join, the later
+
+
+def test_the_busy_queues_start_one_job_a_minute_and_a_held_tools_job_starts_after_its_patience(queue):
+    """Dec 18 (the design review: one reading of 34 would start a suite, a build and a read together): after a start
+    in a queue the busy load holds, no other job but a training starts in one for a minute; under the line a build
+    then starts.  Above it a tools job waits for the load, and starts once it has waited ``TOOLS_PATIENCE``."""
+    queue.set_load(20.0)
+    queue.insert(status='running', place='tools-1', lane=q.TOOLS_LANE, kind='build', admitted_ts=NOW)
+    build = queue.insert(status='queued', lane=q.TOOLS_LANE, kind='build', queued_ts=NOW)
+    short = queue.insert(status='queued', estimate=60, queued_ts=NOW)
+    held = queue.turn(build, NOW + 30)
+    assert held.place is None and held.hold == 'load'
+    assert 'tools is closed: one start a minute while the load average sees the last: it started 30 seconds ago' in (
+        held.waits)
+    assert queue.turn(short, NOW + 30).place == 'regular-1'          # regular holds no load line: it starts
+    assert queue.turn(build, NOW + 60).place == 'tools-2'
+    q.update(queue.con, build, status='running', place='tools-2', admitted_ts=NOW + 60)
+    queue.set_load(52.0)
+    q.update(queue.con, 1, status='completed', finished_ts=NOW + 61)
+    os.close(queue.fds.pop(1))
+    late = queue.insert(status='queued', lane=q.TOOLS_LANE, kind=q.SUITE_KIND, queued_ts=NOW + 200)
+    assert queue.turn(late, NOW + 300).place is None                 # load 52 above 45
+    assert queue.turn(late, NOW + 200 + q.TOOLS_PATIENCE).place == 'tools-1'
 
 
 def test_job_queues_shows_each_queue_open_or_closed_with_what_runs_and_waits_and_init_writes_the_default_once(
         queue, monkeypatch, capsys):
     """``triforce job queues``: where the queues come from, the load reading, each queue with what it runs, open or
-    closed (why), its places taken, what runs in it and waits for it; each line in the order it starts, with what
-    each job waits for.  ``--init`` writes the default file, never over one.  ``triforce job list`` begins with the
-    queues."""
+    closed (why; closed but to trainings), its places taken, what runs in it and waits for it; the machine's rules
+    by their keys with the trainings and suites running; each line in the order it starts, with what each job waits
+    for.  ``--init`` writes the default file, never over one.  ``triforce job list`` begins with the queues, and a
+    waiting job's state line ends with what holds it."""
     monkeypatch.setenv(q.QUEUE_DIR_ENV, str(queue.folder))
     queue.set_load(22.4)
     now = time.time()
-    for place in ('regular-1', 'regular-2'):
-        queue.insert(status='running', place=place, estimate=3600, queued_ts=now - 90, admitted_ts=now - 60,
+    for place in ('spare-1', 'regular-1'):
+        queue.insert(status='running', place=place, estimate=3600, queued_ts=now - 90, admitted_ts=now - 600,
                      name='a-b-c', kind='train')
     waiting = queue.insert(status='queued', estimate=3600, queued_ts=now - 30, name='w-x-y', kind='chain')
+    third = queue.insert(status='queued', estimate=3600, queued_ts=now - 20, name='t-r-n', kind='train')
+    after = queue.insert(status='queued', estimate=60, queued_ts=now - 10, name='a-f-t', kind='chain',
+                         after=json.dumps([third]))
     assert job.main(['queues']) == 0
     shown = capsys.readouterr().out
     assert shown.splitlines()[0] == (f"queues: the default (there is no {q.config_path(queue.folder)}; "
                                      f"`triforce job queues --init` writes it)")
-    assert ('  spare    1 place, any job, while the load average is at or under 15: CLOSED: load 22.4 above 15, 0 of '
-            '1 running') in shown
-    assert '  regular  2 places, any job: open, 2 of 2 running' in shown
-    assert f'waiting for it: #{waiting}' in shown
-    assert '      waits for a place in regular (2 of 2 running); spare is closed: load 22.4 above 15' in shown
+    assert ('  spare    1 place, any job; a training at any load, another job only while the load average is at or '
+            'under 15: CLOSED but to trainings: load 22.4 above 15, 1 of 1 running') in shown
+    assert '  regular  2 places, any job at any load: open, 1 of 2 running' in shown
+    assert ('the machine (the entry without a name: - max-trainings: 2 / busy-load: 45 / max-suites: 1): '
+            'max-trainings 2; busy-load 45: above it only trainings start in express, spare, tools, and under it one '
+            'job a minute; max-suites 1') in shown
+    assert '  trainings: 2 of at most 2 running (#1 a-b-c (train), #2 a-b-c (train))' in shown
+    assert f'waiting for it: #{third}, #{waiting}' in shown
+    assert f'      waits for a training slot (2 of 2 trainings running: #1, #2)' in shown
+    assert f'      waits for #{third} (queued) to end (--after)' in shown
     assert job.main(['queues', '--init']) == 0
     assert q.config_path(queue.folder).read_text(encoding='utf-8') == q.DEFAULT_TEXT
     capsys.readouterr()
     assert job.main(['queues', '--init']) == 2 and 'is there already' in capsys.readouterr().err
     assert job.main(['list']) == 0
     listing = capsys.readouterr().out
-    assert listing.splitlines()[0] == ('queues: express 0/1 · regular 2/2 · spare 0/1 closed: load 22.4 above 15 · '
-                                       'tools 0/2')
-    assert 'waits for a place in regular (2 of 2 running); spare is closed: load 22.4 above 15' in listing
+    assert listing.splitlines()[0] == ('queues: express 0/1 · regular 1/2 · spare 1/1 closed but to trainings: load '
+                                       '22.4 above 15 · tools 0/2 · trainings 2/2 · full suites 0/1')
+    assert 'waits for a training slot (2 of 2 trainings running: #1, #2)' in listing
+    assert re.search(r'queued ~1h00m waited \d+s  waits: training slot', listing), listing     # no place in line
+    assert re.search(r'queued #1 ~1h00m waited \d+s\n', listing) and f'waits: after #{third}' in listing, listing
 
 
 def test_turn_counts_only_live_jobs_and_a_held_place_lock(tmp_path):
@@ -762,6 +962,48 @@ def test_descriptions_and_refused_commands():
             job.check_command(refused)
 
 
+def test_a_command_that_names_a_trainings_entry_point_is_a_training():
+    """Dec 18: a script around a training is a training (a third one in spare was problem 2); ``job.trains`` reads
+    the command, ``--training`` declares the rest."""
+    for command in (['bash', '-c', 'echo go; .venv/bin/python -m triforce.lab.train --name x'],
+                    ['/x/.venv/bin/python', '-m', 'triforce.train', '--specialist', 'y'],
+                    ['python', 'scripts/train_round.py', 'r1'], ['.venv/bin/triforce', 'train', '--specialist', 'x'],
+                    ['tf', '--models-dir', 'm', 'train']):
+        assert job.trains(command), command
+    for command in (['triforce', 'eval-chain'], ['python', '-m', 'triforce.lab.trainer'],
+                    ['python', '-m', 'triforce.lab.train_stats'], ['bash', 'scripts/retrain.sh'],
+                    ['python', '-m', 'triforce.evaluate', '--train-args', 'x']):
+        assert not job.trains(command), command
+    assert job.job_ids('12') == [12] and job.job_ids('#12,#13') == [12, 13] and job.job_ids('12, 13') == [12, 13]
+    for bad in ('', 'x', '0', '12,y'):
+        with pytest.raises(Exception):
+            job.job_ids(bad)
+
+
+def test_inside_a_job_a_training_or_an_after_on_that_job_is_refused(tmp_path, monkeypatch, capsys):
+    """A training run inside a job (not detached) would wait for a training slot its own job may hold, and a job
+    ``--after`` the job it runs in, itself or through the ``--after`` of the jobs it names (the code review, Dec 18:
+    #10 runs ``--after 11`` and #11 waits for #10), would wait for its own end: both refused before they join
+    (exit 2)."""
+    monkeypatch.setenv(q.QUEUE_DIR_ENV, str(tmp_path))
+    con = q.connect(tmp_path)
+    con.execute("INSERT INTO jobs (id, status) VALUES (41, 'running')")
+    con.execute("INSERT INTO jobs (id, status, after) VALUES (42, 'queued', '[41]')")
+    con.execute("INSERT INTO jobs (id, status, after) VALUES (43, 'queued', '[42]')")
+    con.execute("INSERT INTO jobs (id, status) VALUES (44, 'queued')")
+    con.close()
+    monkeypatch.setenv(jobs.JOB_ID_ENV, '41')
+    head = ['run', '--agent', 'A', '--task', 'T', '--subtask', 's', '--desc', 'Nested.', '--timeout', '5m']
+    assert job.main([*head, '--training', '--', 'true']) == 2
+    assert 'a training inside job #41 would wait for a training slot its job may hold' in capsys.readouterr().err
+    assert job.main([*head, '--', 'bash', '-c', 'python -m triforce.lab.train']) == 2       # named, not declared
+    assert job.main([*head, '--after', '41', '--', 'true']) == 2
+    assert 'this command runs inside job #41, which would wait for this job' in capsys.readouterr().err
+    assert job.main([*head, '--after', '44,43', '--', 'true']) == 2
+    assert ('--after 43,44: this command runs inside job #41, which would wait for this job while it waits for #41 to '
+            'end (through their own --after)') in capsys.readouterr().err
+
+
 def test_only_the_program_is_refused_not_an_argument_that_reads_like_one():
     job.check_command(['python', '-m', 'pytest', '-k', 'timeout'])
     job.check_command(['env', 'A=1', 'python', 'nice'])
@@ -816,12 +1058,14 @@ def test_a_golden_race_is_archived_as_the_version_raced(tmp_path, monkeypatch):
     assert calls.pop()[-1] == str(out)
 
 
-def test_the_database_gains_a_new_column(tmp_path):
+def test_the_database_gains_a_new_column_at_a_join_not_at_a_connection(tmp_path):
     con = q.connect(tmp_path)
     con.execute('ALTER TABLE jobs DROP COLUMN progress')           # a file written before the column existed
     con.close()
     con = q.connect(tmp_path)
     try:
+        assert 'progress' not in {r['name'] for r in con.execute('PRAGMA table_info(jobs)')}
+        q.setup(con)
         assert 'progress' in {r['name'] for r in con.execute('PRAGMA table_info(jobs)')}
     finally:
         con.close()
@@ -1087,13 +1331,25 @@ def test_the_record_keeps_every_job_and_says_what_the_lanes_really_ran(tmp_path)
     assert metrics['always_quick'] == [{'what': 'maturin develop', 'jobs': 3, 'longest': 31, 'waited': 1}]
 
 
+def unit_starts(started: list, lines: str = ''):
+    """A fake ``systemd-run``: records the command and writes ``lines`` into the unit's log (its job joining)."""
+    def run(command, **_):
+        started.append(command)
+        log = Path(next(part.split('file:', 1)[1] for part in command if part.startswith('StandardOutput=file:')))
+        log.write_text(lines, encoding='utf-8')
+    return run
+
+
 def test_a_detached_job_is_the_same_command_as_a_user_unit_and_wait_reads_its_end(tmp_path, monkeypatch, capsys):
     """``--detach`` starts the same ``triforce job`` command outside the caller's process tree (a job that waits for
-    hours must not die with the shell that queued it); ``wait`` returns the job's own exit code from its output."""
+    hours must not die with the shell that queued it), outside the caller's job too (its id is not passed on), and
+    returns once the job joined, its id on stdout (Dec 18: a pipeline queued up front names its jobs); ``wait``
+    returns the job's own exit code from its output."""
     monkeypatch.setenv('TRIFORCE_QUEUE_DIR', str(tmp_path))
+    monkeypatch.setenv(jobs.JOB_ID_ENV, '41')
     monkeypatch.setattr(job.shutil, 'which', lambda name: '/usr/bin/systemd-run')
     started = []
-    monkeypatch.setattr(job.subprocess, 'run', lambda command, **_: started.append(command))
+    monkeypatch.setattr(job.subprocess, 'run', unit_starts(started, 'triforce job: #7 A-T-d3 (chain) waits for ...\n'))
     argv = ['run', '--agent', 'A', '--task', 'T', '--subtask', 'd3 1k', '--desc', 'x', '--detach', '--timeout', '5m',
             '--', 'tool', '--detach', 'arg']
     assert job.main(argv) == 0
@@ -1103,7 +1359,11 @@ def test_a_detached_job_is_the_same_command_as_a_user_unit_and_wait_reads_its_en
     tail = command[command.index('triforce.job') + 1:]
     assert command[command.index('triforce.job') - 2:][:2] == ['-P', '-m']      # never the caller's folder's triforce
     assert tail == [arg for arg in argv[:argv.index('--')] if arg != '--detach'] + ['--', 'tool', '--detach', 'arg']
-    assert f'follow it with: triforce job wait {unit}' in capsys.readouterr().err
+    assert not any(part.startswith(f'--setenv={jobs.JOB_ID_ENV}=') for part in command)
+    out = capsys.readouterr()
+    assert out.out == '7\n' and 'job #7; output in' in out.err
+    assert f'follow it with: triforce job wait {unit}' in out.err
+    assert land.DETACHED.search(out.err).group(1) == unit      # `triforce land` follows its jobs by unit
 
     monkeypatch.setattr(job, 'unit_active', lambda name: False)
     log = tmp_path / 'detached' / f'{unit}.log'
@@ -1117,20 +1377,47 @@ def test_a_detached_job_is_the_same_command_as_a_user_unit_and_wait_reads_its_en
     assert job.main(['wait', unit, '--timeout', '1s']) == 124
 
 
+def test_a_detached_job_that_never_joins_fails_its_caller(tmp_path, monkeypatch, capsys):
+    """A unit that ends before its job joins (a tool's argument error) fails the caller at once with the end of its
+    log (exit 2); one whose job has not joined in ``DETACH_JOIN_SECONDS`` prints no id and exits
+    ``DETACH_LATE_CODE``, so a pipeline under ``set -e`` stops there."""
+    monkeypatch.setenv('TRIFORCE_QUEUE_DIR', str(tmp_path))
+    monkeypatch.setattr(job.shutil, 'which', lambda name: '/usr/bin/systemd-run')
+    monkeypatch.setattr(job, 'DETACH_POLL_SECONDS', 0.01)
+    argv = ['run', '--agent', 'A', '--task', 'T', '--subtask', 's', '--desc', 'x', '--detach', '--timeout', '5m', '--',
+            'tool']
+    monkeypatch.setattr(job.subprocess, 'run', unit_starts([], 'tool: error: unknown --flag\n'))
+    monkeypatch.setattr(job, 'unit_active', lambda name: False)
+    assert job.main(argv) == 2
+    out = capsys.readouterr()
+    assert out.out == '' and 'ended before its job joined the line' in out.err and 'unknown --flag' in out.err
+    monkeypatch.setattr(job, 'unit_active', lambda name: True)
+    monkeypatch.setattr(job, 'DETACH_JOIN_SECONDS', 0.05)
+    assert job.main(argv) == job.DETACH_LATE_CODE
+    out = capsys.readouterr()
+    assert out.out == '' and 'has not joined the line within' in out.err
+    assert land.DETACHED.search(out.err).group(1).startswith('tfjob-A-T-s-')     # land follows the unit all the same
+
+
 def test_a_detached_run_is_refused_before_its_unit_when_the_job_would_refuse_it(tmp_path, monkeypatch, capsys):
-    """A ``--desc`` past the limit or a refused command fails the caller (exit 2, the reason on stderr) before any unit
-    starts: detached, the job's own refusal reached only the unit's log, and the caller saw "detached as" (Nov 27:
-    `judge checkpoints --submit`'s control jobs, 381 characters of desc, would never have run)."""
+    """A ``--desc`` past the limit, a refused command or an ``--after`` the queue can't hold fails the caller (exit 2,
+    the reason on stderr) before any unit starts: detached, the job's own refusal reached only the unit's log, and
+    the caller saw "detached as" (Nov 27: `judge checkpoints --submit`'s control jobs, 381 characters of desc, would
+    never have run)."""
     monkeypatch.setenv('TRIFORCE_QUEUE_DIR', str(tmp_path))
     monkeypatch.setattr(job.shutil, 'which', lambda name: '/usr/bin/systemd-run')
     started = []
-    monkeypatch.setattr(job.subprocess, 'run', lambda command, **_: started.append(command))
+    monkeypatch.setattr(job.subprocess, 'run', unit_starts(started, 'triforce job: #1 A-T-s (script) starts\n'))
     head = ['run', '--agent', 'A', '--task', 'T', '--subtask', 's', '--detach', '--timeout', '5m']
     assert job.main([*head, '--desc', 'x' * (job.DESC_LIMIT + 1), '--', 'tool']) == 2
     assert f'at most {job.DESC_LIMIT} characters (this one has {job.DESC_LIMIT + 1})' in capsys.readouterr().err
     assert job.main([*head, '--desc', 'A refused command.', '--', 'nice', 'tool']) == 2
     assert "priority, time limits and the cargo job count are the queue's" in capsys.readouterr().err
     assert job.main(['golden', '--agent', 'A', '--task', 'T', '--timeout', '5m', '--detach', '--desc', 'y' * 200]) == 2
+    assert job.main([*head, '--desc', 'After nothing.', '--after', '12', '--', 'tool']) == 2
+    assert '--after: the queue has no job #12' in capsys.readouterr().err
+    assert job.main([*head, '--desc', 'Ok without after.', '--after-ok', '--', 'tool']) == 2
+    assert '--after-ok goes with --after' in capsys.readouterr().err
     assert not started and not (tmp_path / 'detached').exists()
     assert job.main([*head, '--desc', 'x' * job.DESC_LIMIT, '--', 'tool']) == 0 and len(started) == 1
 

@@ -121,16 +121,18 @@ def rom() -> dict:
 
 
 def job() -> Optional[dict]:
-    """The queue's job this process runs in (None outside one)."""
+    """The queue's job this process runs in (None outside one), read through ``jobqueue.reporter`` (never a schema
+    change)."""
     job_id = jobs.job_id()
     if not job_id:
         return None
     from . import jobqueue  # pylint: disable=import-outside-toplevel
-    con = jobqueue.connect()
+    con = jobqueue.reporter()
     try:
-        rows = jobqueue.read_jobs(con, 'id = ?', (job_id,))
+        rows = [] if con is None else jobqueue.read_jobs(con, 'id = ?', (job_id,))
     finally:
-        con.close()
+        if con is not None:
+            con.close()
     row = rows[0] if rows else {}
     return {'id': job_id, 'agent': row.get('agent'), 'task': row.get('task'), 'subtask': row.get('subtask')}
 

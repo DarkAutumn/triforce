@@ -1433,10 +1433,13 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   measurement; `--redo` measures again).
 - **The job queue: everything heavier than a build or a test runs through `triforce job`** (the owner, Nov 23,
   after 17 chains loaded their teams outside the old per-tool line and held the machine for 25-48 minutes at load
-  200). One command, from any checkout (main's `.venv/bin/triforce`, or the worktree's own), blocks until the work
+  200). One command, main's (`~/git/triforce/.venv/bin/triforce`, or a worktree's cut after queue v2 of Dec 18;
+  never a frozen worktree's own `triforce job`, whose older code reckons by older rules: nothing refuses it, so run
+  its work under main's CLI from the tree's folder), blocks until the work
   is done; stdout and stderr pass through, the exit code is the command's; stopping it (SIGTERM, Ctrl-C) stops the
   job (your harness's background jobs cover "start it and come back"):
-  - `triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] -- COMMAND...`:
+  - `triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] [--training]
+    [--after JOB[,JOB] [--after-ok]] -- COMMAND...`:
     trainings, evaluations, chains, batches, rounds, 250 tests, lab trainings, recordings, benches, explorers,
     `entry_states`, experiment scripts, replay crunching, archiving and backups. `--agent` is your name or your
     worktree/branch, whichever says more, the same for all your work; `--task` the major task (`Retraining`),
@@ -1447,14 +1450,24 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     estimated from the queue's history (a chain by its segment: seconds per run from the last three chains of that
     segment, else its route steps at the learned rate; Nov 23); any other command (a script, an old version's tool)
     needs `--timeout`, its duration and its estimate. `--timeout` stops the command (SIGTERM, then SIGKILL) and the
-    job ends `timeout`.
+    job ends `timeout`. **Trainings** (`triforce train`, `triforce.lab.train`, a command naming one, or a script with
+    `--training`) are a kind the queue knows (Dec 18): at most two run at once (`max-trainings`), a waiting one
+    takes a freed place before any other job, no load line holds one, and they never hold every regular place (one
+    always runs the other long jobs). Never start a training inside a job (refused): queue it with `--detach`.
+    **`--after JOB[,JOB]`**: the job waits in line, taking no place, until those jobs have ended, however they
+    ended; with `--after-ok` each must have completed, else it ends `skipped` (exit 3) without running. Queue a
+    pipeline up front with `--detach`, which prints the job's id: `set -e; T=$(triforce job run --detach ... --
+    TRAINING); triforce job run --detach --after-ok $T ... -- READ`; no watcher scripts. **`--express`** lets a job
+    take express whatever its estimate, and one estimated over 10 minutes (or not at all) is stopped there at 10
+    minutes (`timeout`).
   - `triforce job golden --agent A --task T --timeout 10m [--subtask S] [--version V] [-- racer options]`: a golden
     race (`zelda-headless.py --golden --power-on --clips on --act model --parallel 16`), at most `--timeout`, which is
     its estimate; running out of time is a result ("no golden path in 10 minutes", exit 0); its replays are archived
     (as version `--version`'s, default the checkout's VERSION).
   - `triforce job build --agent A --task T` (`maturin develop --release`, then the module's stamp) and `triforce job
     test python|rust|asm|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools
-    queue, two at once on the machine, first come first served, never behind a training; nice 10 and
+    queue, two at once on the machine, first come first served; one full suite (python or rust) at a time
+    (`max-suites`), and above load 45 (`busy-load`) they wait for the load, never more than 15 minutes; nice 10 and
     `CARGO_BUILD_JOBS=4`. Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
   - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories`
     linked (never `models`: a worktree's runs and pointers are its own), its venv and its build. `triforce job list
@@ -1473,11 +1486,12 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     iteration's, the run's mean and the rollout's steps a second and its shape (network and width, games, look-ahead)
     to its job; the wrapper keeps a sample every 2 minutes (time, steps, rates, load average, the jobs running
     beside it) in the queue's db. Its **normal**: the median steps a second a game of the ended trainings of the same
-    shape beside as many other trainings (3 of them or more, 10 minutes each), else Perf43's reference
-    (`jobspeed.REFERENCE`), else none ("NO NORMAL"). **SLOW**: more than a quarter below its normal for more than ten
-    minutes; `triforce job wait` (a report every 5 minutes) and `triforce job list` print a `SLOW:` line (how far
-    below, since when, what runs beside it), the GUI's card shows it in the warning colour, the job's log gets a
-    notice (the job goes on). The **last line** of every training (the wrapper's, and again `triforce job wait`'s)
+    shape at the same load (bands of 15, 3 runs or more with 10 minutes each, the line between two bands' medians;
+    Dec 18: every SLOW before it was the load), else none ("no normal" at that load: not judged). **SLOW**: more
+    than a quarter below its normal for more than ten minutes; `triforce job wait` (a report every 5 minutes) and
+    `triforce job list` print a `SLOW:` line (how far below, since when, what runs beside it), the GUI's card shows
+    it in the warning colour, the job's log gets a notice (the job goes on). The **last line** of every training
+    (the wrapper's, and again `triforce job wait`'s)
     is its verdict: mean steps a second (a game), normal, IN BOUNDS or OUT OF BOUNDS (how far below, for how long,
     what ran beside it), for a completed, failed or interrupted run alike. `triforce job speed [JOB...] [--last N]
     [--since 24h]` answers from the db alone for any training past or running (`--series JOB`: its samples;
@@ -1488,27 +1502,31 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
     line for hours, and a wrapper started from a shell call or an agent's background job dies when that call's own
     time limit or the agent ends (it happened to the lead twice and to two agents in one afternoon: a chain cut
     three minutes after it finally started). With `--detach` the same command starts as a systemd user unit
-    outside the caller's process tree and returns at once with a unit name; its output goes to
+    outside the caller's process tree and returns once the job has joined the line, printing its id on stdout (exit
+    124 and no id when it hasn't within 2 minutes; the unit goes on); its output goes to
     `~/.local/state/triforce/detached/<unit>.log`. `triforce job wait UNIT... [--timeout 30m]` follows it and exits
     with the job's own exit code; stopping `wait` stops nothing and it can be run again. **Use `--detach` for every
     job that may wait or run longer than your shell call lives**; stop one with `systemctl --user stop UNIT`.
   **The queues are one file, the owner's** (Nov 24: "configurable from a yaml file [...] we just edit/save the file
   and the queue can work a bit differently"): `~/.local/state/triforce/queues.yaml`, beside `queue.db`; agents do
   NOT edit it. Each queue a `name`, `max-parallel` (its places, `<name>-1`...) and optionally `max-job-length` (only
-  jobs estimated at or under it, or `--express`) and `load-average-max` (a place only while the machine's 1-minute
-  load average is at or under it; read once a minute, one reading for every wrapper; above it nothing new starts
-  there, running work goes on). In force (the default, without a file): **express** 1 place, jobs of 10 minutes or
-  less; **regular** 2; **spare** 1, while the load average is at or under 15; **tools** 2, builds and test suites
-  and nothing else. A job takes the first free place of the queues it may take, in the file's order (10 minutes or
-  less: express, regular, spare; longer: regular, spare); the others wait, the shortest estimate first, a long one
-  moving up as it waits (estimate minus half the time waited). Every waiting job reads the file at each check, so an
-  edit counts within a second; a file that can't be read or breaks a limit (1 to 4 places a queue, 8 in all; a job
-  length of 1m to 24h; a load line of 1 to 60; known keys, distinct names, a `tools` queue, one queue without either
-  limit) is ignored, the configuration last in force stays, and the waiting jobs, `job list`, `job queues` and the
-  GUI say so. A job queued from a checkout older than the file keeps to the places of Nov 23 (regular-1, regular-2,
-  express-1, tools-1, tools-2) whatever the file says. A waiting job is only its wrapper: no model, no GPU memory, a
-  check a second. It prints `triforce job: #12 A-T-S (run) waits for a place in regular (2 of 2 running); spare is
-  closed: load 22.4 above 15; estimated 40 minutes; 2 jobs are running (...)` every 5 minutes and
+  jobs estimated at or under it, or `--express`) and `load-average-max` (a place, but to a training, only while the
+  machine's 1-minute load average is at or under it; read once a minute, one reading for every wrapper; above it
+  nothing new but a training starts there, running work goes on); one entry without a name holds the machine's
+  rules, each optional (Dec 18): `max-trainings` (2), `busy-load` (45: above it only trainings start in tools or a
+  queue with a limit, under it one job a minute there) and `max-suites` (1). In force (the default, without a file):
+  **express** 1 place, jobs of 10 minutes or less; **regular** 2; **spare** 1, while the load average is at or under
+  15 (a training at any load); **tools** 2, builds and test suites and nothing else. A job takes the first free
+  place of the queues it may take, in the file's order (10 minutes or less: express, regular, spare; longer:
+  regular, spare; a training: spare, regular); the waiting trainings first, then the others, the shortest estimate
+  first, a long one moving up as it waits (estimate minus half the time waited). Every waiting job reads the file at
+  each check, so an edit counts within a second; a file that can't be read or breaks a limit (1 to 4 places a queue,
+  8 in all; a job length of 1m to 24h; a load line of 1 to 60; known keys, distinct names, a `tools` queue, one
+  queue without either limit) is ignored, the configuration last in force stays, and the waiting jobs, `job list`,
+  `job queues` and the GUI say so. A waiting job is only its wrapper: no model, no GPU memory, a check a second. It
+  prints `triforce job: #12 A-T-S (run) waits for a place in regular (2 of 2 running); spare is closed: load 22.4
+  above 15; estimated 40 minutes; 2 jobs are running (...)` (or `waits for a training slot (...)`, `waits for #8401
+  (running) to end (--after)`) at once, every 5 minutes and when what holds it changes, and
   `... starts (regular-1, nice 15, ...)` when it starts. **Seeing that line, wait**: don't kill jobs to get ahead,
   don't split or stagger them by hand. **The owner can move a waiting job to the top of its line** (the GUI's right
   click, `triforce job top ID [--undo]`); agents do NOT use `job top` on their own work. **A job there is no reason
@@ -1605,7 +1623,7 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   of ~40m`, `queued #2 ~5m waited 2m`, `OVERRUN` past twice its estimate), its progress (a bar with the rate and the
   time left when the total is known, else a counter with its rate and the elapsed time against the estimate; "no
   progress data" for a command that reports none), and its log folder, named for the job:
-  `<yymmdd>_<NNN>_<agent>-<task>-<subtask>`. `training-gui.py`'s [currently running] and `triforce job list` read it;
+  `<yymmdd>_<NNN>_<agent>-<task>-<subtask>`. `training-gui.py`'s Jobs list and `triforce job list` read it;
   the jobs that ended in the last 60 minutes are listed under "finished" and then leave by themselves. **The GUI
   draws a job's progress with widgets, never as text** (the owner, Nov 23: "the gui+you launching is 99% of my
   workflow"): a progress bar a counter, a build's and a test's steps with their states; the ASCII bar is `triforce

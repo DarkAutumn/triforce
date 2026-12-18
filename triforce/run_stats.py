@@ -1213,17 +1213,19 @@ def store_path() -> Path:
 
 
 def job_facts(job_id: Optional[int]) -> Optional[dict]:
-    """The queue row of ``job_id``: agent, task, subtask, description, commit, branch, checkout, command."""
+    """The queue row of ``job_id`` (read through ``jobqueue.reporter``: never a schema change): agent, task, subtask,
+    description, commit, branch, checkout, command."""
     if job_id is None:
         return None
     # pylint: disable=import-outside-toplevel
-    from .jobqueue import connect, read_jobs
+    from .jobqueue import read_jobs, reporter
     try:
-        con = connect()
+        con = reporter()
         try:
-            rows = read_jobs(con, 'id = ?', (job_id,))
+            rows = [] if con is None else read_jobs(con, 'id = ?', (job_id,))
         finally:
-            con.close()
+            if con is not None:
+                con.close()
     except Exception:  # pylint: disable=broad-except
         rows = []
     if not rows:
