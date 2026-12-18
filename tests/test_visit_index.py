@@ -1,0 +1,301 @@
+"""`triforce.visit_index`: each criterion on a recorded visit (cut from 2.0.4.0's no-pickup whole games,
+`tests/fixtures/visit_index/make_fixtures.py`), the sampling rule, and the index's round trip."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from triforce import _native, visit_index as V
+
+FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'visit_index'
+
+
+def played(name: str, **record):
+    """The fixture's visit judged frame by frame as `judge_game` does, every criterion applied (no fail-early);
+    `record`: fields of its record changed."""
+    case = json.loads((FIXTURES / f'{name}.json').read_text())
+    route = V.Route('d3first', case['route'])
+    player = _native.ReplayPlayer((FIXTURES / f'{name}.tfreplay').read_bytes())
+    ram = player.ram()
+    judge = V.VisitJudge(route, 0, {**case['record'], **record}, 0, ram, fail_early=False)
+    b, at = ram.tobytes(), 0
+    while at < case['frames'] and player.step(1):
+        pb, ram, at = b, player.ram(), at + 1
+        b = ram.tobytes()
+        judge.frame(at, pb, b, ram)
+    judge.finish(at)
+    return judge, {f['reason'] for f in judge.failures}
+
+
+def test_a_bomb_drop_left_with_a_full_bag_out_passes():
+    """The same drop left in 2x3e, had Link left the room with a full bag: nothing lost (the owner, Dec 14)."""
+    _, reasons = played('bomb-drop-left', bombs_out=8)
+    assert 'bomb-drop' not in reasons
+
+
+def test_a_hit_hidden_from_health_fails_damage():
+    """Gleeok's hit in 4x13 costs less than the half heart the game shows (the partial heart $FF -> $9F): health as
+    the game counts it never falls and the record has no hit, but the invincibility timer rises with the clock off."""
+    judge, reasons = played('hidden-hit')
+    assert reasons == {'hit'}
+    assert 'invincibility timer rose 0 -> 24' in judge.failure['detail']
+
+
+def test_the_whirlwind_and_a_bubble_are_no_hit():
+    """The whirlwind's pickup (0x0b) and a Bubble's touch (4x32) raise the timer too; neither is damage."""
+    for name in ('whirlwind', 'bubble'):
+        _, reasons = played(name)
+        assert 'hit' not in reasons, name
+    case = json.loads((FIXTURES / 'bubble.json').read_text())
+    assert case['record']['bubble_touches'] == 2
+
+
+def test_a_key_spent_on_a_door_off_the_route_fails():
+    """3x59 from N leaves S; a key spent on its locked E door is the critic's wasted key. The same door spent from
+    S, where the step leaves E, is the route's."""
+    judge, reasons = played('wasted-key')
+    assert reasons == {'wrong-door'}
+    assert 'opened the E door' in judge.failure['detail']
+    case = json.loads((FIXTURES / 'key-on-exit.json').read_text())
+    assert case['record']['keys_in'] - case['record']['keys_out'] == 1
+    _, reasons = played('key-on-exit')
+    assert 'wrong-door' not in reasons
+
+
+def test_a_bomb_drop_left_in_reach_fails():
+    """2x3e: a bomb drop 4 tiles from Link with 510 frames of life, the bag at 1 of 8, left in the room."""
+    judge, reasons = played('bomb-drop-left')
+    assert reasons == {'bomb-drop'}
+    assert 'left in the room' in judge.failure['detail'] and 'bag 1/8' in judge.failure['detail']
+
+
+def test_a_fairy_skipped_while_a_heart_brings_him_full_passes():
+    """2x2e: the fairy is left, but a heart brings Link to full health before he leaves: no failure. The same
+    room's fairy left while he leaves hurt fails."""
+    _, reasons = played('fairy-skipped-full')
+    record = json.loads((FIXTURES / 'fairy-skipped-full.json').read_text())['record']
+    assert reasons == set() and record['health_out'] == record['max_health']
+    judge_hurt, reasons = played('fairy-skipped-hurt')
+    assert reasons == {'heal-drop'} and 'fairy drop' in judge_hurt.failure['detail']
+
+
+def test_the_rooms_bombs_left_below_the_routes_floor_fail():
+    """3x5b's last pass takes the room's bombs below 7 (`treasure_below_rooms`): left with 3 in, the bag at 6."""
+    _, reasons = played('bomb-treasure-left')
+    assert 'bomb-treasure' in reasons
+
+
+def test_the_rivers_zora_does_not_fail_cleared():
+    """0x47 says clear: true; its Zora (only the magic sword kills one reliably) is alive at the exit."""
+    _, reasons = played('zora-left')
+    assert 'not-cleared' not in reasons
+
+
+def test_record_failures():
+    step = {'way': 'plain', 'stretch': 'd4-island', 'exit': 'N', 'treasure': None}
+    visit = {'outcome': 'death', 'cheated_bombs': 1, 'cheated_keys': 0, 'cheated_rupees': 0, 'clip_done': 1,
+             'hits': 2, 'health_in': 3.0, 'health_out': 0.0}
+    reasons = [f['reason'] for f in V.record_failures(visit, step, boomerangs=1)]
+    assert reasons == ['exit', 'cheat', 'clip', 'boomerang', 'hit']
+
+
+def test_health_reads_both_spellings_of_a_whole_heart():
+    ram = bytearray(0x2800)
+    ram[V.HEARTS], ram[V.PARTIAL] = 0x34, 0x00           # 4 containers... filled 4 of them, partial empty
+    whole = V.health(ram)
+    ram[V.HEARTS], ram[V.PARTIAL] = 0x33, 0xA0           # 3 filled and a partial at $A0: the same 4 hearts
+    assert V.health(ram) == whole == 4.0
+    ram[V.PARTIAL] = 0x40                                # half of the fourth
+    assert V.health(ram) == 3.5
+
+
+def test_the_rooms_bombs_by_the_routes_rule():
+    """`zelda::objectives` `step_treasure`: the route's floor (a room's, else `treasure_below`) wins over a step's
+    `if_bombs_below` (which `_native.route_steps` writes as text); bombs lying in the room are wanted whatever he came
+    in with."""
+    steps = _native.route_steps('d3first')
+    rules = V.route_bomb_rules('d3first')
+    x3f = next(s for s in steps if (s['level'], s['room']) == (8, 0x3f) and s['treasure'])
+    assert V.treasure_rule(x3f) == ('if_bombs_below', 5)
+    assert V.room_bombs_wanted(x3f, rules, 6, lying=False)          # below the blanket floor of 8, not the step's 5
+    x5b = {'exit': 'E', 'treasure': None, 'level': 3, 'room': 0x5b}
+    assert V.bomb_floor(x5b, rules) == 7
+    assert V.room_bombs_wanted(x5b, rules, 6, lying=False)
+    assert V.room_bombs_wanted(x5b, rules, 7, lying=False) is None
+    assert V.room_bombs_wanted(x5b, rules, 7, lying=True) == 'lying in the room'
+    assert V.room_bombs_wanted({**x5b, 'treasure': 'skip'}, rules, 0, lying=True) is None
+    assert V.room_bombs_wanted({**x5b, 'exit': 'triforce'}, rules, 0, lying=True) is None
+    assert V.room_bombs_wanted(x5b, {}, 7, lying=False) == 'the step takes them'
+    assert V.room_bombs_wanted({**x5b, 'treasure': 'if_bombs_below: 5'}, {}, 5, lying=True) is None
+
+
+def _row(seed, frames, hearts=3.0, bombs=4, clock=False, waits=0, reversals=0, index=1):
+    return {'set': 's', 'seed': seed, 'index': index, 'frames': frames, 'hearts': hearts, 'bombs': bombs,
+            'clock': clock, 'waits': waits, 'reversals': reversals}
+
+
+def test_sample_takes_the_fastest_tier_that_holds_n():
+    rows = [_row(s, 100 + s) for s in range(40)]
+    picked = V.sample_step(rows, cut10=115, cut20=125, n=10)
+    assert picked['tier'] == 'top10' and len(picked['chosen']) == 10 and picked['gap'] == 0
+    picked = V.sample_step(rows, cut10=105, cut20=125, n=10)
+    assert picked['tier'] == 'top20' and all(r['frames'] <= 125 for r in picked['chosen'])
+    picked = V.sample_step(rows, cut10=105, cut20=108, n=50)
+    assert picked['tier'] == 'all' and len(picked['chosen']) == 40 and picked['gap'] == 10
+
+
+def test_sample_caps_games_keeps_groups_and_the_clock():
+    rows = [_row(s, 100, hearts=3.0 if s < 60 else 2.0, clock=s % 4 == 0) for s in range(80)]
+    rows += [_row(0, 90, index=7)]                       # a second visit of game 0: capped
+    picked = V.sample_step(rows, cut10=200, cut20=200, n=40)
+    chosen = picked['chosen']
+    assert len(chosen) == 40 and len({r['seed'] for r in chosen}) == 40
+    groups = {g: sum(V.group_of(r) == g for r in chosen) for g in {(3.0, 4), (2.0, 4)}}
+    assert groups == {(3.0, 4): 30, (2.0, 4): 10}
+    assert sum(r['clock'] for r in chosen if r['hearts'] == 3.0) == 2      # 5% of 30, rounded half up
+    assert sum(r['clock'] for r in chosen if r['hearts'] == 2.0) == 1      # 5% of 10, rounded half up
+
+
+def test_sample_keeps_the_clock_rare_in_small_groups():
+    """Twenty groups of one pick each: no group's 5% reaches one, so the room's N holds exactly one clock visit."""
+    rows = [_row(s, 100, hearts=0.5 + (s % 20) / 2, clock=s < 40) for s in range(80)]
+    chosen = V.sample_step(rows, cut10=200, cut20=200, n=20)['chosen']
+    assert len(chosen) == 20 and sum(r['clock'] for r in chosen) == 1
+
+
+def test_the_game_cap_applies_within_the_tier():
+    """A game with a slow visit of the step it prefers (no waits) and a fast one counts in the 10% tier by its fast
+    one: the cap picks among the tier's visits, not before it."""
+    rows = [_row(s, 100 + s) for s in range(1, 11)] + [_row(0, 90, waits=3, index=2), _row(0, 300, index=3)]
+    picked = V.sample_step(rows, cut10=105, cut20=110, n=5)
+    assert picked['tier'] == 'top10' and picked['top10'] == 6
+
+
+def test_sample_prefers_fewer_waits_and_reversals():
+    rows = [_row(s, 100, waits=s % 3, reversals=s % 2) for s in range(30)]
+    chosen = V.sample_step(rows, cut10=200, cut20=200, n=5)['chosen']
+    assert all(r['waits'] + r['reversals'] == 0 for r in chosen)
+
+
+def test_a_stale_index_is_refused(tmp_path):
+    path = tmp_path / 'x.visits.jsonl.gz'
+    V.write_lines(path, [{'kind': 'visit-index', 'criteria_version': V.CRITERIA_VERSION - 1}])
+    with pytest.raises(V.IndexError_):
+        V.load_index(path)
+
+
+# ------------------------------------------------------------------------------------------------ mined demonstrations
+
+def _mined(name: str) -> dict:
+    return json.loads((FIXTURES / f'mined-{name}.json').read_text())
+
+
+def _demo_hits():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('demo_hits', FIXTURES.parents[2] / 'scripts' / 'demo_hits.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_sampled_visit_becomes_todays_rows_with_the_old_actions(tmp_path):
+    """4x32 W->cave (route-po seed 350): played from its entry state through like-like@d3first, decision for decision
+    at the replay's frames and on its machine: 78 rows of today's observation and mask, each the recorded action in
+    today's indices and legal under the mask. Its Bubble's touch is a hit to demo_hits' rule and none to the index's
+    (`--bubbles`)."""
+    from triforce.demos import action_indices, legal, write_demos
+    row = _mined('bubble')
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [row]))
+    assert drop is None and arrays['actions'].shape == (78, 3) and arrays['mask'].shape[0] == 78
+    replay = _native.Replay((FIXTURES / row['replay']).read_bytes())
+    decisions = replay.decisions()
+    recorded = [action_indices(V.action_text(replay.meta['actions'], a)) for f, a in
+                zip(decisions['frame'], decisions['action']) if row['frame_in'] <= f < row['frame_out']]
+    assert [tuple(a) for a in arrays['actions']] == recorded
+    assert all(legal(m, tuple(a)) for m, a in zip(arrays['mask'], arrays['actions']))
+    assert arrays['obs/entity_threat'].any() and arrays['obs/chase'].any()
+    write_demos(path := tmp_path / 'rows.npz', arrays)
+    hits = _demo_hits()
+    assert hits.main([str(path)]) == 1 and hits.main(['--bubbles', str(path)]) == 0
+
+
+def test_a_visit_that_leaves_the_replay_is_dropped():
+    """0x2f's take-any cave from S (route-po-fresh seed 1988): today's env enters it with another machine than the
+    chain did (RNG, object slots $0261-$02FF), so the machine differs at decision 0."""
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('take-any')]))
+    assert arrays is None and drop[0] == 'diverged' and drop[1].startswith('decision 0 (frame 25)')
+
+
+def test_the_power_on_start_converts_from_the_replays_machine():
+    """0x77 from the game's start: from the index's entry state today's env decides a frame before the chain did;
+    from the replay's machine `START_LEAD` frames before the chain's first decision it decides on the chain's frame
+    and machine, and the visit converts whole (15 decisions)."""
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('start')]))
+    assert drop is None and arrays['actions'].shape == (15, 3)
+
+
+def test_an_action_todays_mask_forbids_drops_the_visit(monkeypatch):
+    """The whole visit goes at the first recorded action today's mask leaves out (here: every swing, forbidden)."""
+    from triforce import demos
+    sword = list(_native.ACTION_KINDS).index('SWORD')
+    original = demos.legal
+    monkeypatch.setattr(demos, 'legal', lambda mask, indices: indices[0] != sword and original(mask, indices))
+    [(_, arrays, drop)] = V.convert_game(('d3first', str(FIXTURES), [_mined('bubble')]))
+    assert arrays is None and drop[0] == 'masked' and 'SWORD' in drop[1]
+
+
+def test_action_text_reads_the_replays_table():
+    table = _native.Replay((FIXTURES / 'mined-bubble.tfreplay').read_bytes()).meta['actions']
+    kinds = table['kinds']
+    assert V.action_text(table, [kinds.index('MOVE'), 3, 2]) == 'MOVE E 16'
+    assert V.action_text(table, [kinds.index('WAIT'), 0, 1]) == 'WAIT N 4'
+    assert V.action_text(table, [kinds.index('SWORD'), 1, 0]) == 'SWORD S'
+    assert V.action_text(table, [kinds.index('SWORD'), 1, 1]) == 'SWORD S SPLIT'
+    assert V.action_text(table, [kinds.index('RECORDER'), 0, 0]) == 'RECORDER'
+
+
+def test_parts_merge_into_one_file_a_step_and_the_tally(tmp_path):
+    """`demos` then `demos-merge` on a three-visit sample: the converted steps' files under their doors, the dropped
+    one tallied with its reason and no file; a skipped door converts nothing and is tallied as kept scripted; `--only`
+    converts and tallies its doors alone."""
+    import shutil
+    import numpy as np
+    from triforce.demos import load_demos, recorded_switches
+    (tmp_path / 'fx.jsonl').write_text('')
+    (tmp_path / 'replays' / 'fx').mkdir(parents=True)
+    cases = (('bubble', 1), ('take-any', 2), ('start', 3))
+    for name, _ in cases:
+        for suffix in ('tfreplay', 'state'):
+            shutil.copy(FIXTURES / f'mined-{name}.{suffix}', tmp_path)
+    rows = [{**_mined(name), 'set': 'fx', 'seed': seed} for name, seed in cases]
+    sample = tmp_path / 'sample.jsonl'
+    sample.write_text('\n'.join(json.dumps(x) for x in [{'kind': 'visit-sample', 'sets': [str(tmp_path / 'fx.jsonl')]},
+                                                       *rows]) + '\n')
+    out = tmp_path / 'build'
+    assert V.main(['demos', str(sample), '--out', str(out)]) == 0
+    assert V.main(['demos-merge', str(sample), '--out', str(out), '--table', str(tmp_path / 't.md')]) == 0
+    tally = json.loads((out / V.DEMOS_TALLY).read_text())
+    steps = {t['step']: t for t in tally['steps']}
+    assert steps[38]['file'] == 'mined-4_32w.npz' and steps[38]['converted'] == 1 and steps[38]['rows'] == 78
+    assert steps[0]['file'] == 'mined-0_77start.npz' and steps[0]['rows'] == 15
+    assert steps[187]['file'] is None and steps[187]['dropped'] == {'diverged': 1}
+    assert tally['families'] == {'like-like': {'files': ['mined-4_32w.npz'], 'groups': ['4_32w']},
+                                 'ow-start': {'files': ['mined-0_77start.npz'], 'groups': ['0_77start']}}
+    assert load_demos([out / 'mined-4_32w.npz'])[2].shape == (78, 3)
+    with np.load(out / 'mined-4_32w.npz') as data:
+        assert recorded_switches(data) == V.task_switches('like-like', 'd3first')
+        assert recorded_switches(data)['threat'] and recorded_switches(data)['chase']
+    assert sorted(p.name for p in out.iterdir()) == ['mined-0_77start.npz', 'mined-4_32w.npz', V.DEMOS_TALLY]
+    assert '| like-like | 1 | 1 | 1 | 0 | 78 |' in (tmp_path / 't.md').read_text()
+    skipped = tmp_path / 'skipped'
+    assert V.main(['demos', str(sample), '--out', str(skipped), '--skip', '0_2fcave']) == 0
+    assert V.main(['demos-merge', str(sample), '--out', str(skipped)]) == 0
+    steps = {t['step']: t for t in json.loads((skipped / V.DEMOS_TALLY).read_text())['steps']}
+    assert steps[187]['skipped'] and steps[187]['dropped'] == {} and steps[38]['converted'] == 1
+    alone = tmp_path / 'alone'
+    assert V.main(['demos', str(sample), '--out', str(alone), '--only', '0_77start']) == 0
+    assert V.main(['demos-merge', str(sample), '--out', str(alone)]) == 0
+    steps = json.loads((alone / V.DEMOS_TALLY).read_text())['steps']
+    assert [(t['step'], t['converted'], t['rows']) for t in steps] == [(0, 1, 15)]
+    assert sorted(p.name for p in alone.iterdir()) == ['mined-0_77start.npz', V.DEMOS_TALLY]

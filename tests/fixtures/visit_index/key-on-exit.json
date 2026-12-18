@@ -1,0 +1,196 @@
+{
+ "about": "3x59 from S: a key spent on the locked E door, the step's exit",
+ "seed": 0,
+ "route_step": 17,
+ "frames": 320,
+ "source": "route-po seed 0 visit 17, frames 7461-7781",
+ "route": {
+  "steps": [
+   {
+    "index": 0,
+    "level": 3,
+    "room": 89,
+    "in_cave": false,
+    "entry": "S",
+    "exit": "E",
+    "specialist": "darknut",
+    "waypoint": null,
+    "retreat": null,
+    "treasure": null,
+    "bomb_reserve": null,
+    "bombs": null,
+    "drops": null,
+    "rupee_reserve": null,
+    "banked_kills": null,
+    "sword": true,
+    "arrows": true,
+    "carriers": true,
+    "carrier_fight": false,
+    "clear": true,
+    "way": null,
+    "stretch": null,
+    "visit": 1,
+    "goals": [
+     "carriers"
+    ]
+   },
+   {
+    "index": 1,
+    "level": 3,
+    "room": 90,
+    "in_cave": false,
+    "entry": "W",
+    "exit": "E",
+    "specialist": "trap-room",
+    "waypoint": null,
+    "retreat": null,
+    "treasure": null,
+    "bomb_reserve": null,
+    "bombs": null,
+    "drops": null,
+    "rupee_reserve": null,
+    "banked_kills": null,
+    "sword": true,
+    "arrows": true,
+    "carriers": true,
+    "carrier_fight": false,
+    "clear": false,
+    "way": null,
+    "stretch": null,
+    "visit": 1,
+    "goals": []
+   }
+  ],
+  "namespace": "d3first",
+  "bomb_rules": {
+   "fights_only": true,
+   "treasure_below": 8,
+   "treasure_below_rooms": [
+    {
+     "level": 3,
+     "room": "0x5b",
+     "below": 7
+    },
+    {
+     "level": 9,
+     "room": "0x16",
+     "below": 4
+    },
+    {
+     "level": 7,
+     "room": "0x1b",
+     "below": 6
+    }
+   ],
+   "treasure_wall_only": true,
+   "carrier_targets": true,
+   "bomb_budgets": [
+    {
+     "level": 3,
+     "room": "0x59",
+     "cap": 2,
+     "floor": 2
+    },
+    {
+     "level": 4,
+     "room": "0x32",
+     "cap": 2,
+     "floor": 3
+    },
+    {
+     "level": 1,
+     "room": "0x35",
+     "cap": 1,
+     "floor": 3
+    },
+    {
+     "level": 7,
+     "room": "0x2a",
+     "cap": 1,
+     "floor": 3
+    },
+    {
+     "level": 8,
+     "room": "0x5e",
+     "cap": 2,
+     "floor": 2
+    },
+    {
+     "level": 8,
+     "room": "0x3e",
+     "cap": 2,
+     "floor": 2
+    }
+   ],
+   "wall_first_rooms": [
+    {
+     "level": 3,
+     "room": "0x5b"
+    }
+   ],
+   "wall_fight_rooms": [
+    {
+     "level": 1,
+     "room": "0x53"
+    },
+    {
+     "level": 9,
+     "room": "0x56"
+    }
+   ],
+   "tenth_off": [
+    {
+     "level": 9,
+     "room": "0x62"
+    },
+    {
+     "level": 6,
+     "room": "0x58"
+    },
+    {
+     "level": 6,
+     "room": "0x38"
+    }
+   ],
+   "min_enemies": [
+    {
+     "level": 4,
+     "room": "0x31",
+     "count": 2
+    },
+    {
+     "level": 4,
+     "room": "0x32",
+     "count": 2
+    }
+   ]
+  }
+ },
+ "record": {
+  "index": 17,
+  "step": 0,
+  "level": 3,
+  "room": "0x59",
+  "in_cave": false,
+  "specialist": "darknut",
+  "outcome": "exit-correct",
+  "frames": 320,
+  "health_in": 3.0,
+  "health_out": 3.0,
+  "max_health": 3,
+  "bombs_in": 2,
+  "bombs_out": 2,
+  "keys_in": 2,
+  "keys_out": 1,
+  "route_bombs_in": 0,
+  "hits": 0,
+  "clips_allowed": true,
+  "clip_done": 0,
+  "goal_alive_out": 0,
+  "kills": 0,
+  "cheated_bombs": 0,
+  "cheated_keys": 0,
+  "cheated_rupees": 0,
+  "bubble_touches": 0
+ }
+}
