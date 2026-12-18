@@ -312,6 +312,32 @@ def test_the_scan_drops_a_visit_that_leaves_the_recording(tmp_path):
     assert unchecked['status'] == 'ok'
 
 
+def test_a_step_rewalked_whole_keeps_the_visit_that_leaves_the_recording(tmp_path):
+    """`scan --rewalk-left STEP` (9x42 under r45-int's new opening macro): the visit that leaves the recording is kept
+    with no rows and one defect at decision 0, `left-recording`, so the rewalk plays it whole from its entry state; its
+    baseline is the recording's, as the clean scan reads it."""
+    import shutil
+    from triforce import _native, visit_index as V
+    vfix = FIXTURES.parent / 'visit_index'
+    row = json.loads((vfix / 'mined-take-any.json').read_text())
+    replay, game = V.game_replay(vfix, row['replay'])
+    (links := tmp_path / 'links').mkdir()
+    clean, _ = S.scan_visit(row, 'd3first', replay, game, links, S.Aids(), rewalk_left=True)
+    assert clean['status'] == 'ok' and not clean['defects']        # a visit that stays on the recording: as before
+    shutil.copy(vfix / row['replay'], tmp_path)
+    state = (vfix / 'mined-take-any.state').read_bytes()
+    machine = _native.Game()
+    machine.load(state, randomize_rng=False, controllable=True)
+    poked = _native.state_poke(state, [(0x18, machine.read(0x18) ^ 0xFF)])
+    (tmp_path / 'mined-take-any.state').write_bytes(bytes(poked))
+    replay, game = V.game_replay(tmp_path, row['replay'])
+    (links := tmp_path / 'links2').mkdir()
+    record, rows = S.scan_visit(row, 'd3first', replay, game, links, S.Aids(), rewalk_left=True)
+    assert record['status'] == 'ok' and rows is None and S.left_recording(record)
+    assert [(d['k'], d['kind'], d['reason']) for d in record['defects']] == [(0, S.LEFT, 'diverged')]
+    assert record['baseline'] == clean['baseline'] and record['swings'] == record['bombs'] == 0
+
+
 def test_the_scan_s_ram_check_holds_through_judged_swings_and_bombs(tmp_path):
     """The swing judge and the bomb checks run between the RAM checks of two decisions: they leave the machine as they
     found it, so 4x32's Bubble visit (10 swings, 2 BOMBs) scans clean with the check on."""
@@ -696,7 +722,7 @@ def visit_defects(seed: int, index: int) -> list:
 
 def fake_scan_game(calls, stop_at=None):
     def scan_game(task):
-        _, _, rows, _ = task
+        _, _, rows, _, _ = task
         calls.append(rows[0]['seed'])
         if stop_at is not None and len(calls) == stop_at:
             raise S.Stopped('SIGTERM')
@@ -713,7 +739,7 @@ def scan_args(tmp_path, **kw):
     sample = tmp_path / 'sample.jsonl'
     sample.write_text(json.dumps({'kind': 'visit-sample', 'criteria_version': S.V.CRITERIA_VERSION}) + '\n')
     args = {'sample': str(sample), 'name': 'c1', 'work': str(tmp_path), 'route': 'd3first', 'jobs': 1,
-            'limit': None, 'rooms': None}
+            'limit': None, 'rooms': None, 'rewalk_left': None}
     return SimpleNamespace(**{**args, **kw})
 
 
@@ -749,6 +775,18 @@ def test_a_dry_run_limits_the_replays_and_a_full_run_finishes_them(tmp_path, mon
     assert calls == [0, 1] and no_queue[-1] == ('scan', 2, 2, 'replays')
     S.scan(scan_args(tmp_path))
     assert calls == [0, 1, 2, 3, 4] and no_queue[-1] == ('scan', 5, 5, 'replays')
+
+
+def test_a_scan_goes_on_only_with_the_same_steps_rewalked_whole(tmp_path, monkeypatch, no_queue):
+    monkeypatch.setattr(S, 'sample_tasks', lambda sample, route, rooms=None: games(3))
+    calls = []
+    monkeypatch.setattr(S, 'scan_game', fake_scan_game(calls))
+    S.scan(scan_args(tmp_path, limit=1, rewalk_left=[273]))
+    assert S.read_plan(tmp_path / 'c1')['rewalk_left'] == [273]
+    with pytest.raises(S.CorpusError, match='rewalk-left'):
+        S.scan(scan_args(tmp_path))
+    S.scan(scan_args(tmp_path, rewalk_left=[273, 273]))
+    assert calls == [0, 1, 2]
 
 
 def test_a_torn_ledger_line_is_cut_off(tmp_path):
@@ -826,13 +864,13 @@ def test_a_visit_that_raises_costs_only_itself(tmp_path, monkeypatch):
     monkeypatch.setattr(S.V, 'game_replay', lambda set_dir, replay: ({}, None))
     monkeypatch.setattr(S, 'sha1_file', lambda path: 'x')
 
-    def scan_visit(row, route, replay, game, links, aids):
+    def scan_visit(row, route, replay, game, links, aids, rewalk_left=False):
         if row['index'] == 1:
             raise ValueError('a drifted machine')
         return {'step': row['step'], 'index': row['index'], 'status': 'ok', 'defects': []}, rows(3, 7)
 
     monkeypatch.setattr(S, 'scan_visit', scan_visit)
-    line = S.scan_game(('d3first', '/sets', games(1)[0][2], str(tmp_path)))
+    line = S.scan_game(('d3first', '/sets', games(1)[0][2], str(tmp_path), frozenset()))
     assert [v['status'] for v in line['visits']] == ['ok', S.EXCEPTION]
     assert 'a drifted machine' in line['visits'][1]['detail']
     assert S.scanned_visits([line]) == {'po/0/0'}
@@ -928,6 +966,30 @@ def test_finish_refuses_a_base_its_scan_does_not_match(tmp_path, monkeypatch):
     with pytest.raises(S.CorpusError, match='differ from the base'):
         S.finish(args)
     assert S.finish(SimpleNamespace(**{**vars(args), 'force': True})) == 0
+
+
+def test_finish_puts_a_visit_rewalked_whole_in_its_step_s_file(tmp_path, monkeypatch):
+    """po/1's 5x66 visit left the recording (`--rewalk-left 123`): the converter dropped it, the scan kept it with no
+    rows, the rewalk fixed it. Parity holds on the visits with rows; the step's file is po/0's scanned rows, then
+    po/1's rewalked ones."""
+    from triforce.demos import write_demos
+    folder, base, scanned_, _, args = finish_case(tmp_path, monkeypatch)
+    line = S.Ledger(folder / S.SCAN_LEDGER).lines()[1]
+    line['visits'][1].update(defects=[{'k': 0, 'kind': S.LEFT, 'reason': 'diverged', 'detail': 'decision 1'}])
+    S.Ledger(folder / S.SCAN_LEDGER).append(line)                  # the latest line of po/1 stands
+    write_demos(base / 'mined-5_66s.npz', scanned_[(0, 1)])        # the converter dropped po/1's visit
+    whole = rows(6, 77)
+    S.write_npz(folder / S.REWALK_ROWS / S.rows_name('po/1/1'), whole)
+    S.Ledger(folder / S.REWALK_LEDGER).append({'key': 'po/1/1', 'status': 'fixed', 'frames': 400, 'baseline': 568,
+                                               'room': '5x66', 'seconds': 1.0, 'corrections': {}})
+    assert S.finish(args) == 0
+    with np.load(folder / S.CORPUS / 'mined-5_66s.npz') as data:
+        assert np.array_equal(data['actions'], np.concatenate([scanned_[(0, 1)]['actions'], whole['actions']]))
+    manifest = json.loads((folder / S.CORPUS / S.MANIFEST).read_text())
+    assert manifest['base']['parity'] == {'checked': 2, 'differ': []}
+    assert manifest['replaced']['123'] == {'file': 'mined-5_66s.npz', 'rows': 10, 'visits': 2, 'to_rewrite': 1,
+                                           'fixed': 1}
+    assert manifest['rooms']['123'][f'defect:{S.LEFT}'] == 1 and manifest['fixed'] == 2
 
 
 def test_finish_copies_a_read_only_snapshot_and_runs_again(tmp_path, monkeypatch):

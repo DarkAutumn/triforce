@@ -298,6 +298,16 @@ window only when the swing's window shows a miss.
   demos` has it): a visit that leaves the recording is dropped (`diverged`) as the base demos drop it, never a rewrite
   candidate. (The smoke's first scans skipped the RAM check; `finish`'s parity caught two steps, 187 and 196, holding
   visits the base had dropped as diverged: issue 1, below.)
+- **A step rewalked whole** (`scan --rewalk-left STEP ...`, 2.0.5.1, DemoRun205, Dec 18): where today's play has
+  changed since the games were played, every visit of a step can leave its recording, so the base drops them all
+  (9x42, step 273, under r45-int's Ganon opening macro 8da54d77: the games' opening is not today's). On such a step a
+  visit that leaves the recording (a decision at another frame, another machine, another ending: `LEFT_REASONS`) is
+  kept with no rows and one defect, `left-recording` at decision 0: the rewalk plays it whole from its entry state
+  with the student, through the aids, as any other visit from its first defect (the recorded tail first, then the
+  passes). Its baseline is the recording's frames from its first decision to its end. The base never held it, so
+  `finish`'s parity reads the step's other visits only, and the step's file is its clean visits' rows and its
+  rewalked ones. A visit of such a step that stays on its recording is scanned as any other. The steps are the
+  plan's (`rewalk_left`): a scan goes on only with the same ones.
 - **At each recorded swing** it is judged (§1.1) by `Aids.right_swing`, the swings that fail their own spoil check
   while a bomb is live excluded: the scan's "right" is the rewalk's and the verification's.
 - **Every bomb is followed** by the env's bomb record (§1.3) through the play; at the end the record holds each bomb
@@ -551,7 +561,7 @@ $T --subtask demos-merge --express --timeout 10m --desc "base demos: merge" -- \
 # 1. Pass 1, the scan: one detached regular job, its bar "replays" (label scan).
 $T --subtask rewrite-scan --detach --timeout 4h \
    --desc "demo rewrite pass 1: every swing and bomb of 2.0.5.0's sampled visits" -- \
-   .venv/bin/python -m triforce.demo_rewrite scan SAMPLE.jsonl --name $NAME --jobs 8
+   .venv/bin/python -m triforce.demo_rewrite scan SAMPLE.jsonl --name $NAME --jobs 8 [--rewalk-left STEP ...]
 .venv/bin/python -m triforce.demo_rewrite status --name $NAME                      # the room table, any time
 
 # 2. The estimate, then pass 2, the rewalk: one detached regular job, its bar "visits" (label rewalk).
