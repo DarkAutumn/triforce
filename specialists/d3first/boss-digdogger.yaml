@@ -5,7 +5,7 @@
 # a curriculum only because its worktree had no tracks; round 45 (the lead, Nov 26): a teacher from scratch trains
 # with the walked doors' tracks (Tracks45). The lab reads this file for the key f"{family}@d3first"
 # (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: boss-digdogger
 rooms:
 - (5, 0x24)
@@ -21,10 +21,6 @@ reward_profile: default
 reward:
   pbrs: true
   item_targets: true
-  heart_value:
-    exit: true
-    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
-    cap: 1                                # a death's and a quit's price near 2.0.3.0's (_generation.yaml)
 obs:
   objective: true
   target: true
@@ -64,3 +60,10 @@ notes: 'Digdogger (Dungeon 5, round 24; docs/routes/d5.md): the big body (32x32,
   only crossed to the W door past the big one (RECORDER never offered there: the split would fill a room Link walks through).'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-5_24e.npz, mined-7_39s.npz, mined-7_1cw.npz]
+  groups: [5_24e, 7_39s, 7_1cw]
+  coeff: 0.05

@@ -4,7 +4,7 @@
 # harvested handoffs at 0.4, the family's chain_hp 0.5. The run trained on Dungeon 4's rooms with a harvest of
 # Dungeon 4 only (not kept); today's harvest holds Dungeon 6's 0x39 and 0x2d too, so the family's rooms stay. The
 # lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: vire
 rooms:
 - (4, 0x71)
@@ -35,10 +35,6 @@ reward_profile: default
 reward:
   pbrs: true
   item_targets: true
-  heart_value:
-    exit: true
-    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
-    cap: 1                                # a death's and a quit's price near 2.0.3.0's (_generation.yaml)
   exposed_attack_penalty: 0.1             # the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md)
 obs:
   objective: true
@@ -76,3 +72,11 @@ ram_randomization:
     4_20s: 'Entered only on the route''s plain way (clips off): with clips on in every episode the training leaves
       the state out, and 2.0.2.0''s whole games took the clip way, so the table holds fewer than 5 arrivals here.'
     4_30e: 'As 4_20s: the plain way only, left out of training with clips on; fewer than 5 arrivals.'
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-4_71s.npz, mined-4_61s.npz, mined-4_50e.npz, mined-4_30s.npz, mined-4_31w.npz, mined-4_31e.npz,
+    mined-4_12n.npz, mined-4_03s.npz, mined-6_39n.npz, mined-6_2dn.npz]
+  groups: [4_71s, 4_61s, 4_50e, 4_30s, 4_31w, 4_31e, 4_12n, 4_03s, 6_39n, 6_2dn]
+  coeff: 0.05

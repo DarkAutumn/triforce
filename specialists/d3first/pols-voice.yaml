@@ -23,3 +23,10 @@ notes: >-
   Pols Voice rooms on d3first (the family's yaml, specialists/pols-voice.yaml, has the rooms' story): Dungeon 5's
   0x27 S to W and 0x25 E to W; Dungeon 8's 0x4c from the cellar's stairs: out of the block ring, the Pols Voices,
   BOMB N from (X $78, Y $5D) and out N; its key is left (round 31).
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-5_27s.npz, mined-5_25e.npz, mined-8_4cc.npz]
+  groups: [5_27s, 5_25e, 8_4cc]
+  coeff: 0.05

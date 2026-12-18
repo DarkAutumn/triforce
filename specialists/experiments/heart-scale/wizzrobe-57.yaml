@@ -1,0 +1,6 @@
+# The Dungeon 9 twin (2.0.5.0; the lead, Dec 13): wizzrobe@d3first with 2.0.4.0's potential 57. Everything else is
+# the same: the rule's cap 1, floor 0.6 a heart, exit term and the refit table (`../../d3first/_heart_price.yaml`).
+# Stage 1 trains it beside the rule's own wizzrobe teacher, from scratch. The reads pick one per group by Dungeon 9's
+# hearts lost, deaths and stalls.
+extends: ../../d3first/wizzrobe.yaml
+reward: {heart_value: {potential: 57}}

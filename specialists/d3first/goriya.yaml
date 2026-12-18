@@ -2,7 +2,7 @@
 # rebuilt (the yaml it trained on lived in its round's worktree, gone): the family's yaml with state_routes
 # [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record them: harvested
 # handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: goriya
 rooms:
 - (1, 0x44)
@@ -45,10 +45,6 @@ reward_profile: default
 reward:
   pbrs: true
   item_targets: true
-  heart_value:
-    exit: true
-    potential: 57                         # 2.0.4.0's heart price (_generation.yaml: the refit's mean heart at the old price)
-    cap: 1                                # a death's and a quit's price near 2.0.3.0's (_generation.yaml)
   # Round 40, "The Goriya teacher" (the owner, Nov 26: "Yes to all four"; round40.md): a parried boomerang pays what
   # its hit would cost (1 heart: penalty-lost-health 0.5, penalty-lost-beams 0.25 at full hearts): 0.5 x 1.5 = 0.75, on
   # the room's own count of blocks (on the combat count, a block after 7x1b's first dozen hits paid 1/16 or less) ...
@@ -57,6 +53,10 @@ reward:
   # ... and an attack that drops the shield with a shot near and no monster near or aimed at costs
   # (zelda::exposed; measured on the overworld recordings before it was switched on, round40.md).
   exposed_attack_penalty: 0.1
+  # 2.0.4.0's PPO stage (KeyWaste; arm G, then the union U, the pick gen4-one/u-s1): a key spent on a locked door
+  # that is not the route's way out cost 1.5 here (`penalty-key-wasted`): g-s1 unlocked 7:0x1b's N door and so
+  # stranded 6:0x79's key (7x1b deaths 47 -> 6 of 300 with G). From 2.0.5.0 the generation's price (5,
+  # `_generation.yaml`) covers 7x1b, and the teacher learns it from the start.
 obs:
   objective: true
   target: true
@@ -95,3 +95,13 @@ notes: 'Red Goriya rooms, whatever the dungeon (was split between d1-wallmaster 
   key door); the triforce room 0x2b (`triforce-collected`).'
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-1_23s.npz, mined-1_23w.npz, mined-1_44w.npz, mined-2_5es.npz, mined-2_1es.npz, mined-7_79s.npz,
+    mined-7_69s.npz, mined-7_59s.npz, mined-7_49s.npz, mined-7_38e.npz, mined-7_28s.npz, mined-7_18s.npz,
+    mined-7_19w.npz, mined-7_1aw.npz, mined-7_1ac.npz, mined-7_1bw.npz, mined-7_29c.npz, mined-7_2bw.npz]
+  groups: [1_23s, 1_23w, 1_44w, 2_5es, 2_1es, 7_79s, 7_69s, 7_59s, 7_49s, 7_38e, 7_28s, 7_18s, 7_19w, 7_1aw, 7_1ac,
+    7_1bw, 7_29c, 7_2bw]
+  coeff: 0.05

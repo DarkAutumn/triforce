@@ -23,3 +23,10 @@ ram_randomization:
       on average, 72% at half the containers or less, 16% at 2 hearts or less (977 arrivals of its 2000 whole games).
       The resets that do not draw the table take 1 to 8.4 hearts of 14.'
     full_hp: 'Stage78 (M23), 2.0.4.0''s refit: 5 of 977 arrivals at 9:0x42 came in at full health.'
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-9_42s.npz, mined-9_32s.npz]
+  groups: [9_42s, 9_32s]
+  coeff: 0.05

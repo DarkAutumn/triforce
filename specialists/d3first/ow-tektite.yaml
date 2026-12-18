@@ -2,7 +2,7 @@
 # rebuilt (the yaml it trained on lived in its round's worktree, gone): the family's yaml with state_routes
 # [d3first] and the run's own terms as its run.json and docs/experiments/round32.md ("Arm") record them: harvested
 # handoffs at 0.25, no chain_hp. The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: ow-tektite
 rooms:
 - (0, 0x1a)
@@ -53,3 +53,11 @@ curriculum:
                                           # objective's targets carry
 state_routes:
 - d3first
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-0_76e.npz, mined-0_74e.npz, mined-0_74c.npz, mined-0_2cw.npz, mined-0_2ccave.npz, mined-0_2cc.npz,
+    mined-0_1ew.npz, mined-0_1ee.npz, mined-0_0ds.npz, mined-0_0ce.npz]
+  groups: [0_76e, 0_74e, 0_74c, 0_2cw, 0_2ccave, 0_2cc, 0_1ew, 0_1ee, 0_0ds, 0_0ce]
+  coeff: 0.05

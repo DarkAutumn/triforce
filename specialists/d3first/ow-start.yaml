@@ -5,7 +5,7 @@
 # fresh (no warm start) on d3first's ow-start rooms: 0x77 (the start: N, W, into the cave; the cave: the sword, S;
 # out of the cave: W), 0x0f and 0x2f (their caves, as the family's yaml). The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
-extends: _generation.yaml                 # the fresh generation's switches (2.0.1.0; round40.md "The generation's tasks")
+extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
 name: ow-start
 rooms: ['(0, 0x77)', '(0, 0x77, cave)', '(0, 0x2f)', '(0, 0x2f, cave)', '(0, 0x0f)', '(0, 0x0f, cave)']
 start_states: ['start', '0_77*_[0-9]', '0_2f*_[0-9]', '0_0f*_[0-9]']
@@ -27,3 +27,13 @@ notes: >-
   the cave (the sword, then S out), 0x77 out of the cave W toward Level 3; 0x2f from S into the take-any cave, the
   heart container, out and S; 0x0f from S into its secret cave, the 100 rupees, out and S. 0x1c and 0x1b are
   d2first's only.
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step. The
+# power-on start (0x77, `mined-0_77start.npz`) converted on its own from the replay's machine two frames before the
+# chain's first decision (visit_index.START_LEAD; the lead, Dec 14: the teacher won it 167 of 300 without it).
+demos:
+  files: [mined-0_77start.npz, mined-0_77cave.npz, mined-0_77c.npz, mined-0_0fs.npz, mined-0_0fcave.npz,
+    mined-0_0fc.npz, mined-0_2fs.npz, mined-0_2fcave.npz, mined-0_2fc.npz]
+  groups: [0_77start, 0_77cave, 0_77c, 0_0fs, 0_0fcave, 0_0fc, 0_2fs, 0_2fcave, 0_2fc]
+  coeff: 0.05

@@ -5,3 +5,10 @@
 extends: [../dodongo-crossing.yaml, _generation.yaml]
 state_routes: [d3first]
 reward: {exposed_attack_penalty: 0.1}    # the owner, Nov 26 (the walkers' eight, as the Goriya teacher's; round40.md)
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-5_56s.npz, mined-7_0cs.npz]
+  groups: [5_56s, 7_0cs]
+  coeff: 0.05

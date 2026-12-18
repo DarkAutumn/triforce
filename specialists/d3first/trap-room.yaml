@@ -2,10 +2,9 @@
 # (specialists/trap-room.yaml, which today's team and d2first read unchanged) on d3first's states alone, with the
 # generation's switches (_generation.yaml). The lab reads this file for the key
 # f"{family}@d3first" (lab.collect.task_yaml).
-extends: [../trap-room.yaml, _generation.yaml]
+extends: [../trap-room.yaml, _generation.yaml, _heart_price.yaml]
 state_routes: [d3first]
 clips: {enabled: true, off_share: 0}     # 2.0.1.0 trains clips on only (the owner, Nov 18 and Nov 24)
-reward: {heart_value: {potential: 57, cap: 1}}   # 2.0.4.0's heart price (_generation.yaml)
 # A stall is a failure (Rooms49, Nov 26; boss-gleeok's rule): the six traps of 4:0x02 kill a Link who dithers (random
 # legal actions from its track's points die 85-98% within 100 steps), and with the 600-step truncation bootstrapped the
 # rooms teacher gen1-rooms/s1r3 learned to shuffle E-W out of the traps' lines from its curriculum points instead
@@ -15,3 +14,11 @@ reward: {heart_value: {potential: 57, cap: 1}}   # 2.0.4.0's heart price (_gener
 # visits with at most 23 actions in a row without damage).
 endings: {no-damage: hard-failure, max-steps: hard-failure}
 no_damage_steps: 200
+# 2.0.5.0 (MinedDemos, Dec 14; docs/decisions.md "Demonstrations mined from real play"): the family's route steps
+# taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task
+# with their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+demos:
+  files: [mined-3_5aw.npz, mined-3_4cs.npz, mined-4_11s.npz, mined-4_02w.npz, mined-1_22e.npz, mined-1_22c.npz,
+    mined-6_48s.npz]
+  groups: [3_5aw, 3_4cs, 4_11s, 4_02w, 1_22e, 1_22c, 6_48s]
+  coeff: 0.05
