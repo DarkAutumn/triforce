@@ -1,6 +1,7 @@
 """Run statistics (round 40, the owner: "every training and every big evaluation should leave a robust, standard set of
 statistics [...] in one place"): one file for every chain, evaluation and training, computed from its records alone,
-kept beside the output and registered in the store, and read back by ``triforce stats list|show|compare|ingest``.
+kept beside the output and registered in the store, and read back by
+``triforce stats list|show|compare|speed|ingest``.
 
 Files.  ``<output>.stats.json`` beside a chain's jsonl and an evaluation's json, ``<run dir>/train.stats.json`` in a
 training's run dir; each is also put into the store (``register``; ``store_path``, a placeholder until the shared
@@ -23,11 +24,13 @@ error; numbers the records lack are null, never zero):
 - ``beams``: rooms cleared holding the beams and the frames to the entry of the room that took them (from each
   visit's health, any record), the frame they were first lost (round 40's counters), runs that never lost them,
   where they were lost first.
+- ``items`` (2.0.5.0): a run's cheated bombs, keys and rupees, each a mean over the runs whose records carry it, with
+  the runs that had any.
 - ``time``: frames from the start to entering each route step (n, mean, median, 90th percentile) and to the end.
 - ``runs``: the per-run values, aligned with ``seeds`` (``result`` one letter a run: w win, d death, s stuck, e
   error), for pairing two files by seed (``compare``): frames, hearts at the end, hearts lost, hits, shots, shots
-  that hit, kills far and near, the beams measures, ``enter`` (frames to entering each step, null where not entered)
-  and ``end``.
+  that hit, kills far and near, the beams measures, cheated items, ``enter`` (frames to entering each step, null
+  where not entered) and ``end``.
 - ``goals`` (round 40, ``crates/zelda/src/goals.rs``): by route step, what the step expected of a visit from the
   route's data (a screen wrap, no hit where a path is planned, the carriers) beside what happened: visits, those the
   route crossed (no FIGHT objective) and the kills the drop cycle counted in them (carriers aside), WorldKillCycle on
@@ -48,7 +51,13 @@ error; numbers the records lack are null, never zero):
 An evaluation's (``eval_stats``) has the same groups over its episodes' room visits, the rate over episodes and by
 start state, ``runs`` keyed ``<start state>#<seed>``; a training's (``train_stats``) the last iterations' training
 figures, the steps to each early-stop threshold, steps a second, its harvested states and curriculum, and its
-evaluation's headline when ``eval.json`` exists."""
+evaluation's headline when ``eval.json`` exists.
+
+The speed card (``triforce stats speed SET [--base BASE]``; speed is the owner's primary metric since 2.0.5.1): over a
+chain of whole games from power on, the wins, the uncheated wins (no cheated bomb, key or rupee), the board times of
+both (best, p10, median, p90), wins inside 35:00 and 34:00, uncheated wins at or under the owner's thresholds, and the median
+time each dungeon and leg takes; paired by seed with a base, the win differences with their standard errors and the
+median times over the games both won (``speed_card``, ``speed_pair``, ``speed_text``)."""
 
 import argparse
 import json
@@ -60,7 +69,9 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, NamedTuple, Optional
+
+from .board import NES_FPS, clock
 
 SCHEMA = 1
 SUFFIX = '.stats.json'
@@ -134,6 +145,8 @@ VISIT_MEANS = ('hits', 'hearts_lost', 'health_in', 'health_out', 'linger_max_fra
                'bombs_used', 'keys_used', 'cheated_bombs', 'cheated_keys', 'cheated_rupees', 'shots', 'shots_lined',
                'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other', 'kill_distance', 'shots_hit',
                'beams_lost', 'held_frames', 'beams_lost_visit', 'aimless_frames')
+# A run's cheated items: ``items``.
+ITEM_RUN_FIELDS = ('cheated_bombs', 'cheated_keys', 'cheated_rupees')
 BEAM_FIELDS = ('shots', 'shots_lined', 'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other',
                'kill_distance', 'beams_lost')
 
@@ -504,6 +517,8 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
         per_run['hearts_lost'].append(_sum(played, 'beam_hearts_lost'))
         per_run['hits'].append(_sum(played, 'hits'))
         per_run['aimless_frames'].append(_sum(played, 'aimless_frames'))
+        for name in ITEM_RUN_FIELDS:
+            per_run[name].append(_sum(played, name))
         per_run['shots'].append(_sum(played, 'beam_shots'))
         per_run['shots_hit'].append(_sum(played, 'beam_shots_hit') if exact is not None else None)
         per_run['kills_far'].append(_sum(played, 'beam_kills_far'))
@@ -567,6 +582,8 @@ def chain_stats(runs: list, meta: Optional[dict] = None, steps: Optional[list] =
             'lost_at': distribution(exact_lost) if has_exact else None,
             'held_frames': mean_of(per_run['beam_held']) if has_exact else None,
         },
+        'items': {name: None if (m := mean_of(per_run[name])) is None
+                  else {**m, 'runs_with': sum(1 for v in per_run[name] if v)} for name in ITEM_RUN_FIELDS},
         'goals': {str(step): {**by_goal[step].out(), 'room': names[step][0], 'family': names[step][1]}
                   for step in sorted(by_goal)},
         'hands': {room: by_hands[room].out() for room in sorted(by_hands)},
@@ -1344,6 +1361,12 @@ def show(stats: dict, rooms: int = 20, family: Optional[str] = None) -> str:
                  f"of the room that took them {mean_text(beams.get('frames_with_beams'), 0)}"
                  + (f", frames held (counters) {mean_text(beams.get('held_frames'), 0)}" if beams.get('held_frames')
                     else '') + (f", never lost {beams['never_lost']}" if 'never_lost' in beams else ''))
+    items = stats.get('items') or {}
+    if items:
+        runs_with = lambda name: (items.get(name) or {}).get('runs_with', 0)  # noqa: E731
+        lines.append('a run: cheated ' + ', '.join(
+            f"{name[len('cheated_'):]} {mean_text(items.get(name))} ({runs_with(name)} runs)"
+            for name in ITEM_RUN_FIELDS))
     if stats.get('by_step') and not family:
         lines += ['', '## Route steps', '']
         rows = []
@@ -1627,6 +1650,294 @@ def compare(base: dict, arms: list, min_pairs: int = 20) -> str:
     return '\n'.join(lines)
 
 
+# ------------------------------------------------------------------------------------------------- the speed card
+
+INSIDE = ('35:00', '34:00')             # the owner (Dec 17): wins inside 35 and 34 minutes, always shown
+SPEED_THRESHOLDS = ('30:00', '30:45')    # the owner's final goal, an uncheated win under 30:00; the #50 target 2.0.5.0 reached
+
+
+def parse_clock(text: str) -> float:
+    """A board time, ``30:45``, ``33:09.324`` or ``1:02:03``, in seconds."""
+    parts = text.strip().split(':')
+    try:
+        if not 2 <= len(parts) <= 3:
+            raise ValueError(text)
+        seconds = 0.0
+        for part in parts:
+            seconds = seconds * 60 + float(part)
+    except ValueError:
+        raise SystemExit(f"triforce stats speed: {text}: write a board time as M:SS or H:MM:SS") from None
+    return seconds
+
+
+def within(frames: int, seconds: float) -> bool:
+    """A run of ``frames`` on the board's clock is at or under the board time ``seconds``."""
+    return frames <= seconds * NES_FPS
+
+
+class SpeedRun(NamedTuple):
+    seed: object
+    won: bool
+    frames: Optional[int]       # a win's frames to the end (the board's time within a few frames), else None
+    cheated: Optional[int]      # bombs, keys and rupees the route gave for free; None when the records lack them
+
+
+def speed_runs(stats: dict) -> list:
+    """A chain file's runs as ``SpeedRun``s, aligned with its seeds; SystemExit when the file has no per-run
+    cheated items (statistics written before 2.0.5.0: compute them again from the chain's jsonl)."""
+    runs = stats['runs']
+    if any(name not in runs for name in ITEM_RUN_FIELDS):
+        raise SystemExit(f"triforce stats speed: {stats.get('id') or stats.get('source')}: no cheated items a run "
+                         f"(statistics written before 2.0.5.0): give the chain's jsonl, which is read again")
+    cheated = [None if any(v is None for v in values) else sum(values)
+               for values in zip(*(runs[name] for name in ITEM_RUN_FIELDS))]
+    return [SpeedRun(seed, letter == 'w', end if letter == 'w' else None, c)
+            for seed, letter, end, c in zip(runs['seeds'], runs['result'], runs['end'], cheated)]
+
+
+def uncheated(run: SpeedRun) -> bool:
+    """A win with nothing cheated (a speedrun-valid win)."""
+    return run.won and run.cheated == 0
+
+
+def board_tag(key: str) -> str:
+    """A room key in the owner's notation: ``3:0x4d`` -> ``3x4d``, ``0:0x55`` -> ``ox55``."""
+    level, _, room = key.partition(':')
+    room = room.split(':')[0][2:]
+    return f"ox{room}" if level == '0' else f"{level}x{room}"
+
+
+def speed_segments(stats: dict) -> list:
+    """The route's dungeons and legs in order (``eval_batch.route_segments``: the game start, each dungeon ``dN``,
+    the leg after it ``post-dN``) as ``(name, end step, end room)``: each ends at the first entry, after the one
+    before ended, of the room where the next begins (a milestone of two rooms, a triforce room and the overworld
+    room Link is put in, matched in order); Dungeon 9 ends at the end (``end``, Zelda).  The steps' rooms are the
+    file's own (``time``).  A segment whose end no run entered is left out, with those after it."""
+    from .eval_batch import route_segments  # pylint: disable=import-outside-toplevel
+    table = route_segments(stats['provenance'].get('route'))
+    names = [item.split(':', 1)[0] for item in table.segments.split()]
+    milestones = dict(table.milestones)
+    rooms = {int(s): (stats['time'].get(s) or {}).get('room') for s in stats['runs'].get('enter') or {}}
+    steps = sorted(rooms)
+    out, after = [], -1
+    for name, following in zip(names, names[1:] + [None]):
+        if following is None:
+            out.append((name, 'end', 'Zelda'))
+            break
+        step, tag = after, None
+        for target in milestones[following].split(','):
+            level, _, number = target.partition(':')
+            if level == 'step':
+                step = int(number) if int(number) in rooms and int(number) > step else None
+            else:
+                step = next((s for s in steps if s > step and rooms[s] is not None
+                             and rooms[s].split(':')[:2] == [level, f"0x{int(number, 16):02x}"]), None)
+            if step is None:
+                return out
+            tag = board_tag(rooms[step])
+        out.append((name, str(step), tag))
+        after = step
+    return out
+
+
+def entered(stats: dict, step: str) -> list:
+    """Per run (aligned with seeds) the frames to entering route step ``step`` (``end``: a win's frames to the
+    end), None where not entered."""
+    runs = stats['runs']
+    if step == 'end':
+        return runs['end']
+    return (runs.get('enter') or {}).get(step) or [None] * len(runs['seeds'])
+
+
+def segment_frames(stats: dict, segments: list) -> dict:
+    """Segment name -> per run (aligned with seeds) the frames from entering its start to entering its end (the
+    game start's start is frame 0), None where either was not entered."""
+    out, start = {}, [0] * len(stats['runs']['seeds'])
+    for name, step, _ in segments:
+        end = entered(stats, step)
+        out[name] = [None if a is None or b is None else b - a for a, b in zip(start, end)]
+        start = end
+    return out
+
+
+def spread(frames: list) -> Optional[dict]:
+    """n, best, p10, median and p90 (nearest rank, as ``distribution``) of frames."""
+    values = sorted(frames)
+    if not values:
+        return None
+    return {'n': len(values), 'best': values[0], 'p10': quantile(values, 0.1), 'median': quantile(values, 0.5),
+            'p90': quantile(values, 0.9)}
+
+
+def median_of(values: list):
+    values = sorted(v for v in values if v is not None)
+    return quantile(values, 0.5)
+
+
+def speed_card(stats: dict, thresholds: Iterable = SPEED_THRESHOLDS) -> dict:
+    """The speed card of a set of whole games (a chain's statistics with per-run cheated items): wins and their
+    rate; uncheated wins (nothing cheated: no free bomb, key or rupee); the board times of the wins and of the
+    uncheated wins (best, p10, median, p90; a win's ``frames`` to the end); wins inside each of ``INSIDE``; wins and
+    uncheated wins at or under each threshold (``within``); by dungeon and leg (``speed_segments``), the median
+    frames to entering its end and the median frames it took, over the wins."""
+    runs = speed_runs(stats)
+    wins = [r for r in runs if r.won]
+    clean = [r for r in wins if uncheated(r)]
+    segments = speed_segments(stats)
+    frames = segment_frames(stats, segments)
+    won = [i for i, r in enumerate(runs) if r.won]
+    limits = list(dict.fromkeys([*thresholds, *INSIDE]))
+    return {
+        'name': stats.get('id') or stats.get('name'), 'games': len(runs), 'rate': rate_block(len(wins), len(runs)),
+        'uncheated': len(clean), 'unknown_cheated': sum(r.cheated is None for r in wins),
+        'whole_game': bool(stats['provenance'].get('power_on')) and not stats['provenance'].get('start_from'),
+        'wins': spread([r.frames for r in wins]), 'uncheated_wins': spread([r.frames for r in clean]),
+        'thresholds': [{'clock': t, 'wins': sum(within(r.frames, parse_clock(t)) for r in wins),
+                        'uncheated': sum(within(r.frames, parse_clock(t)) for r in clean)} for t in limits],
+        'segments': [{'name': name, 'end': step, 'room': room,
+                      'to_end': median_of([entered(stats, step)[i] for i in won]),
+                      'frames': median_of([frames[name][i] for i in won])}
+                     for name, step, room in segments],
+    }
+
+
+def speed_pair(base: dict, arm: dict) -> dict:
+    """``arm`` against ``base`` on the seeds both played: the win and uncheated-win differences with their
+    standard errors (points as fractions), and over the games both won the median win of each, the difference of
+    the medians, the mean paired difference with its se, and each dungeon's and leg's medians and their
+    difference (each file's own segment ends)."""
+    b_runs, a_runs = speed_runs(base), speed_runs(arm)
+    ai = {r.seed: i for i, r in enumerate(a_runs)}
+    pairs = [(i, ai[r.seed]) for i, r in enumerate(b_runs) if r.seed in ai]
+    win = mean_se([float(a_runs[j].won) - float(b_runs[i].won) for i, j in pairs])
+    known = [(i, j) for i, j in pairs if not (b_runs[i].won and b_runs[i].cheated is None)
+             and not (a_runs[j].won and a_runs[j].cheated is None)]
+    clean = mean_se([float(uncheated(a_runs[j])) - float(uncheated(b_runs[i])) for i, j in known])
+    both = [(i, j) for i, j in pairs if b_runs[i].won and a_runs[j].won]
+    bt, at = [b_runs[i].frames for i, _ in both], [a_runs[j].frames for _, j in both]
+    mean_d, mean_d_se = mean_se([a - b for b, a in zip(bt, at)])
+    b_seg, a_seg = speed_segments(base), speed_segments(arm)
+    b_frames, a_frames = segment_frames(base, b_seg), segment_frames(arm, a_seg)
+    segments = []
+    for name, _, _ in b_seg:
+        if name not in a_frames:
+            continue
+        bm = median_of([b_frames[name][i] for i, _ in both])
+        am = median_of([a_frames[name][j] for _, j in both])
+        segments.append({'name': name, 'base': bm, 'arm': am,
+                         'difference': None if bm is None or am is None else am - bm})
+    bm, am = median_of(bt), median_of(at)
+    return {'pairs': len(pairs), 'win': win, 'uncheated': clean, 'uncheated_pairs': len(known), 'both_won': len(both),
+            'median_base': bm, 'median_arm': am, 'median_difference': None if bm is None else am - bm,
+            'mean_difference': mean_d, 'mean_difference_se': mean_d_se, 'segments': segments}
+
+
+def _clock(frames) -> str:
+    return '-' if frames is None else clock(frames / NES_FPS)
+
+
+def _seconds(frames, sign: bool = False) -> str:
+    return '-' if frames is None else f"{frames / NES_FPS:{'+' if sign else ''}.1f} s"
+
+
+def speed_text(card: dict, base: Optional[dict] = None, pair: Optional[dict] = None) -> str:
+    """The card (markdown); ``base`` and ``pair``: the base's card beside it and the paired column."""
+    cards = [card] + ([base] if base else [])
+    head = [''] + [c['name'] for c in cards] + ([f"paired: {card['name']} − {base['name']} ({pair['pairs']} seeds)"]
+                                                 if pair else [])
+    lines = [f"# Speed card: {card['name']}" + (f" against {base['name']}" if base else ''), '']
+    for c in cards:
+        if not c['whole_game']:
+            lines.append(f"- **{c['name']} is not whole games from power on**: its times are from its start state")
+        if c['unknown_cheated']:
+            lines.append(f"- {c['name']}: {c['unknown_cheated']} wins whose records lack cheated items "
+                         f"(not counted uncheated)")
+    lines += [f"Board times: a win's frames to the end at {NES_FPS:.4f} fps (the board's time from the first frame "
+              f"Link can be controlled to Zelda, within a few frames); uncheated: no cheated bomb, key or rupee.", '']
+
+    def row(label, cell, paired=''):
+        return [label, *(cell(c) for c in cards), *([paired] if pair else [])]
+
+    def times(s):
+        return '-' if s is None else ' / '.join(_clock(s[k]) for k in ('best', 'p10', 'median', 'p90'))
+    rows = [row('games', lambda c: c['games']),
+            row('**won**', lambda c: f"**{c['rate']['successes']}** ({100 * c['rate']['rate']:.1f} ± "
+                                     f"{100 * c['rate']['se']:.1f}%)" if c['games'] else '0',
+                pm(*pair['win'], 1, 100) + ' points' if pair else ''),
+            row('uncheated wins', lambda c: c['uncheated'],
+                pm(*pair['uncheated'], 1, 100) + f" points ({pair['uncheated_pairs']} seeds)" if pair else ''),
+            row('wins: best / p10 / median / p90', lambda c: times(c['wins'])),
+            row('uncheated wins: best / p10 / median / p90', lambda c: times(c['uncheated_wins']))]
+    for i, t in enumerate(card['thresholds']):
+        if t['clock'] in INSIDE:
+            rows.append(row(f"wins inside {t['clock']} (uncheated)",
+                            lambda c, i=i: f"{c['thresholds'][i]['wins']} ({c['thresholds'][i]['uncheated']})"))
+        else:
+            rows.append(row(f"uncheated wins at or under {t['clock']} (all wins)",
+                            lambda c, i=i: f"{c['thresholds'][i]['uncheated']} ({c['thresholds'][i]['wins']})"))
+    if pair and pair['both_won']:
+        se = pair['mean_difference_se']
+        rows.append(row(f"games both won ({pair['both_won']}): median win", lambda c: '',
+                        f"{_clock(pair['median_base'])} -> {_clock(pair['median_arm'])}: "
+                        f"{_seconds(pair['median_difference'], True)}; mean paired "
+                        f"{pm(pair['mean_difference'] / NES_FPS, None if se is None else se / NES_FPS, 1)} s"))
+    lines += table(head, rows)
+    names = ' / '.join(c['name'] for c in cards)
+    lines += ['', "## Where the time goes: each dungeon (dN: from entering it until Link is on the overworld with its "
+                  "triforce) and the leg after it (post-dN), median over the wins", '']
+    header = ['segment', 'ends entering', f"to its end ({names})", f"its time ({names})"]
+    if pair:
+        header += [f"its time, games both won ({pair['both_won']}): {base['name']}", card['name'], 'difference']
+    by_name = [{s['name']: s for s in c['segments']} for c in cards]
+    pair_by = {s['name']: s for s in pair['segments']} if pair else {}
+    rows = []
+    for s in card['segments']:
+        others = [b.get(s['name']) or {} for b in by_name]
+        cells = [s['name'], s['room'], ' / '.join(_clock(o.get('to_end')) for o in others),
+                 ' / '.join(_seconds(o.get('frames')) for o in others)]
+        if pair:
+            p = pair_by.get(s['name']) or {}
+            cells += [_seconds(p.get('base')), _seconds(p.get('arm')), _seconds(p.get('difference'), True)]
+        rows.append(cells)
+    lines += table(header, rows)
+    return '\n'.join(lines)
+
+
+def speed_source(ref: str) -> dict:
+    """``load``, but a chain's jsonl whose statistics have no per-run cheated items (written before 2.0.5.0) is
+    read again (``compute_chain``: a job, it reads the records; nothing is written or registered)."""
+    path = Path(ref)
+    if path.suffix == '.jsonl' and path.is_file():
+        stats = read_json(stats_path(path))
+        if stats is None or any(name not in stats['runs'] for name in ITEM_RUN_FIELDS):
+            from .jobs import require_job  # pylint: disable=import-outside-toplevel
+            require_job()
+            stats = compute_chain(path)
+        stats['id'], stats['name'] = None, '/'.join(path.parts[-4:])
+        return stats
+    return load(ref)
+
+
+def join_sets(sets: list, name: str) -> dict:
+    """Sets of whole games on distinct seeds (a landing's two official sets: ``speed_source``'s) as one for the speed
+    card: their runs one after the other, each route step's room (``time``) from the first set that entered it, the
+    first set's provenance."""
+    keys = ('seeds', 'result', 'end', *ITEM_RUN_FIELDS)
+    steps = sorted({step for s in sets for step in s['runs'].get('enter') or {}}, key=int)
+    runs = {key: [value for s in sets for value in s['runs'][key]] for key in keys}
+    runs['enter'] = {step: [value for s in sets
+                            for value in (s['runs'].get('enter') or {}).get(step) or [None] * len(s['runs']['seeds'])]
+                     for step in steps}
+    seen = runs['seeds']
+    if len(set(seen)) != len(seen):
+        raise ValueError(f"{name}: sets that share seeds are not one set of games")
+    time_ = {}
+    for s in sets:
+        for step, entry in (s.get('time') or {}).items():
+            time_.setdefault(step, entry)
+    return {'id': None, 'name': name, 'provenance': sets[0]['provenance'], 'time': time_, 'runs': runs}
+
+
 def parse_since(text: Optional[str]) -> Optional[float]:
     """``24h``, ``30m``, ``2d`` -> seconds."""
     if not text:
@@ -1673,7 +1984,7 @@ def ingest(paths: list, agent: Optional[str], task: Optional[str]) -> list:
 
 
 def main(argv=None) -> int:
-    """``triforce stats list|show|compare|ingest``."""
+    """``triforce stats list|show|compare|speed|ingest``."""
     parser = argparse.ArgumentParser(prog='triforce stats', description=__doc__.split('\n\n', maxsplit=1)[0])
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('list', help="the registered statistics files")
@@ -1692,6 +2003,13 @@ def main(argv=None) -> int:
     p.add_argument('paths', nargs='+', metavar='FILE')
     p.add_argument('--agent', help="the data's owner (default the job's agent)")
     p.add_argument('--task', help="the data's task (default the job's task)")
+    p = sub.add_parser('speed', help="the speed card of a set of whole games, paired by seed with --base (markdown)")
+    p.add_argument('set', metavar='SET', help="a store id, a statistics file, or a chain's jsonl")
+    p.add_argument('--base', metavar='BASE', help="the set to pair it with, on the same seeds")
+    p.add_argument('--threshold', action='append', metavar='M:SS',
+                   help=f"count the uncheated wins at or under this board time (repeatable; default "
+                        f"{' and '.join(SPEED_THRESHOLDS)}; wins inside {' and '.join(INSIDE)} are always shown)")
+    p.add_argument('--names', nargs='+', metavar='NAME', help="what to call SET (and BASE) in the card")
     args = parser.parse_args(argv)
     if args.command == 'list':
         since = parse_since(args.since)
@@ -1704,6 +2022,18 @@ def main(argv=None) -> int:
         print(show(load(args.ref), args.rooms, args.family))
     elif args.command == 'compare':
         print(compare(load(args.base), [load(a) for a in args.arms], args.min_pairs))
+    elif args.command == 'speed':
+        thresholds = args.threshold or SPEED_THRESHOLDS
+        for t in thresholds:
+            parse_clock(t)
+        sets = [speed_source(args.set)] + ([speed_source(args.base)] if args.base else [])
+        for stats, name in zip(sets, args.names or ()):
+            stats['id'], stats['name'] = None, name
+        cards = [speed_card(s, thresholds) for s in sets]
+        if args.base:
+            print(speed_text(cards[0], cards[1], speed_pair(sets[1], sets[0])))
+        else:
+            print(speed_text(cards[0]))
     else:
         from .jobs import require_job  # pylint: disable=import-outside-toplevel
         require_job()
