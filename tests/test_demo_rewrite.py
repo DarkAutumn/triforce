@@ -187,6 +187,26 @@ def test_a_bomb_the_dodongo_was_stunned_by_or_swallowed_is_a_hit(tmp_path):
     ended = V.play_recorded(case['row'], 'd3first', replay, None, tmp_path, check_ram=False).env.bombs['ended']
     bomb = next(b for b in ended if b['laid'] == k)
     assert bomb['dodongo'] and not bomb['hurt'] and not bomb['missed'], bomb
+    env = env_at('dodongo-bomb', k, tmp_path)
+    before = bytes(env.state.ram)
+    check = env.check_bomb(case['dodongo']['taken'])     # None: swallowed within its BOMB step, no bomb laid to miss
+    assert check is None or check['hits'], check
+    assert bytes(env.state.ram) == before
+
+
+def test_a_bomb_the_dodongo_walks_away_from_fails_the_bomb_check(tmp_path):
+    """2x0e: nothing credits a Dodongo's swallow or stun ahead, so the check plays the bomb to its end with no input
+    after it; one he never takes fails it (the smoke's 1001/99 had passed on the room alone, 1,652 branches
+    discarded after)."""
+    case, _ = fixture('dodongo-miss')
+    m = case['missed']
+    record = scanned('dodongo-miss', tmp_path)
+    assert any(d['k'] == m['k'] and not d['predicted'] for d in defects(record, 'missed-bomb')), record['defects']
+    env = env_at('dodongo-miss', m['k'], tmp_path)
+    before = bytes(env.state.ram)
+    check = env.check_bomb(m['taken'])
+    assert check['dodongo'] and not check['hits'], check
+    assert bytes(env.state.ram) == before
 
 
 def test_the_recheck_replays_rows_and_finds_the_defects(tmp_path):

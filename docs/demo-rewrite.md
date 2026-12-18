@@ -44,8 +44,8 @@ than the original visit; only against the best finisher so far. The original's f
 1. **No bomb spoiled by a swing** (§1.2).
 2. **The right swing at every swing:** a split where a split of its kind hits two, a plain swing where it hits one
    (§1.1).
-3. **No bomb that hits nothing:** each bomb Link lays hurts a monster, opens a route wall, or is laid where a Dodongo
-   lives (§1.3).
+3. **No bomb that hits nothing:** each bomb Link lays hurts a monster, opens a route wall, or is swallowed by a
+   Dodongo or stuns him (§1.3).
 4. **No damage**, and every other visit criterion (`visit_index`, version 3: a refused treasure taken fails, §5).
 5. **The fastest finish the search found;** its frames against the original's recorded (at, under or over).
 
@@ -235,12 +235,18 @@ BOMB d played from the checkpoint with the look-ahead on (`LookAhead::All`), exa
 its bomb's prediction is what rewarding pays (`reward-bomb-hit` from the predicted hits; `rewards::price_predictions`),
 including the marginal rule (a hit another pending weapon already promises in full is not credited again: a second
 bomb on a monster the first will kill hits nothing). The check **passes** when the prediction credits a monster hit
-(or stun), or the bomb lies in reach of a shut route wall (§1.3), or a Dodongo lives in the room (the look-ahead
-can't see his stun or swallow: a stand-in, the record judges what he did with it). It fails otherwise, and BOMB d
-alone is masked (BOMB in another direction stays). A BOMB that lays no bomb (the executor refuses, the bag empty)
-passes: nothing to miss. One BOMB step and its look-ahead to the blast's end (up to `$30 + $18` frames, the fuse and
-blast) a check; it runs only when BOMB is drawn. Known gap, caught by the record (§4's discards): the look-ahead zeroes
-the other weapon slots, so a beam already in flight that will flash or kill the bomb's target is not seen.
+(or stun), or the bomb lies in reach of a shut route wall (§1.3). No look-ahead credits a Dodongo's swallow or stun
+(the critic prices them after the fact), so with a Dodongo in the room and nothing else credited the bomb is played
+on to its end with no input after the BOMB (at most 160 frames) and judged as the record judges it (§1.3). A
+prediction, not a certainty: a walking Dodongo turns toward Link at random moments (asm:Wanderer_MoveAndTurn, the
+chase target), so Link's later moves can change his path; the record has the last word, and a bomb the check passed
+that he then never takes discards its branch (§4). (The first form passed any bomb with a Dodongo in the room: the
+smoke's 2x0e 1001/99 discarded 1,652 branches that way and ran out of budget.) It fails
+otherwise, and BOMB d alone is masked (BOMB in another direction stays). A BOMB that lays no bomb (the executor
+refuses, the bag empty, the Dodongo swallowed it within the step) passes: nothing to miss. One BOMB step and its
+look-ahead to the blast's end (up to `$30 + $18` frames, the fuse and blast) a check; it runs only when BOMB is
+drawn. Known gap, caught by the record (§4's discards): the look-ahead zeroes the other weapon slots, so a beam
+already in flight that will flash or kill the bomb's target is not seen.
 
 ### 2.3 The spoil check (`Env.check_spoil`, `SpecialistEnv::check_spoil`, `Session::try_steps`)
 
@@ -463,8 +469,28 @@ implementation review's fixes, `--wall 120`):
 | the aids on the chosen lines | **440 BOMBs masked** (hit nothing), **248 swings masked** (would spoil; their sweeps with them), **248 swings put right** |
 | branch ends | 62,852 segments survived, 23,326 pruned (slower than the best finisher), 2,745 hit, 2,014 a missed bomb, 1,291 finished, 327 unqualified, 95 a spoiled bomb, 21 failed |
 
+**`finish`** on that rewalk (job #8144): every one of the 382 fixed visits replayed from its stored rows and checked
+again, **0 failed the recheck**; the parity of the scan's rows with the base demos: 266 steps checked, 2 differ
+(named in the log since; below). The write of the corpus ran past the job's 30 minutes under load 60.
+
 **The fixes since, measured again** (the implementation review's: the Dodongo record, every touch, the wall at 240 s,
-the given-up rule, the refused-treasure read): below.
+the given-up rule, the refused-treasure read). Pass 1 again (`smoke-205c`, job #8147, 17 minutes at load 60): the
+same 7,392 visits, **389 to rewrite** (402 before): the missed bombs 139 visits (152), all 13 fewer in 2x0e (14
+visits to rewrite there before, 1 now); 963 bombs laid (943: the 20 the Dodongo swallowed within their own BOMB step
+are recorded now); the swings unchanged (294 wrong). Pass 2 again on the 11 rooms the first rewalk dropped visits in
+(job #8150, 7 minutes, 33 visits): **25 fixed**, 8 dropped. The refused-treasure steps, 5x65 both ways and 1x44,
+**15 of 15 fixed**, none taking the treasure (the 9 exceptions before). The drops: 9x06's missed bombs (4,
+no-safe-branch: every branch hit or missed a bomb), 7x0c (no-safe-branch), 9x20 and 8x4e (unqualified: their
+finishers failed a visit criterion) and 2x0e 1001/99 (over budget: the bomb check passed every bomb on the Dodongo
+in the room, the record discarded 1,652 branches; the check now plays such a bomb to its end, §2.2). The 25 against
+the original: 20 at or under, 5 over (2, 14, 27, 35, 37 frames), 2,860 frames saved in all; 48.6 s a visit (229.6 the
+most); the aids' checks 27.8% of the frames emulated.
+
+**2x0e 1001/99 again with the Dodongo bomb check** (job #8165): **fixed, 632 frames against the original's 1,313**
+(5 finishers, 632 to 639), in 3 passes and 27,663 frames (150,006 and 1,652 bomb-missed discards before), no branch
+discarded for a missed bomb; the check masked 368 bombs he would not have taken. 468 s at load 60, past the 240 s
+wall (`over_wall`: the wall is tested between branches, and the visit's seconds include loading the student; not
+measured apart). The window's frames were not in that run's aid count; they are now.
 
 ### The projection on 5,000 games
 

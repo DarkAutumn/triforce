@@ -11,9 +11,12 @@ bomb beside it if one exists), rewritten by the full search with the student, an
   original's; how to watch.
 
     python scripts/experiments/demo_rewrite_proof.py OUT [--student gen5-teachers] [--jobs 8] [--key SET/SEED/INDEX]
+        [--sample FILE --scan WORK/NAME/scan.jsonl]
 
-Run once (an express job). The source is 2.0.4.0's no-pickup N=150 sample (`../triforce-gen55`), version-2 criteria:
-a Darknut room is no refuse step, so version 3 judges its visits alike.
+Run once (an express job). The source is 2.0.4.0's no-pickup N=150 sample (`../triforce-gen55`), version-2 criteria
+(a Darknut room is no refuse step, so version 3 judges its visits alike), scanned here; or a sample a `demo_rewrite
+scan` already judged (`--sample` and its `--scan` ledger: the smoke's, every visit of 50 games), its candidates read
+from the ledger.
 """
 
 import argparse
@@ -65,9 +68,24 @@ def find(header, rows, jobs_n: int) -> list:
             if record.get('status') == 'ok' and spoils:
                 found.append({'key': S.visit_key(row), 'room': row['room'], 'kinds': dict(kinds),
                               'defects': record['defects'], 'baseline': record['baseline']})
+    return rank(found)
+
+
+def rank(found: list) -> list:
     found.sort(key=lambda f: (-(f['kinds'].get('wrong-swing', 0) + f['kinds'].get('missed-bomb', 0) > 0),
                               -sum(f['kinds'].values()), f['key']))
     return found
+
+
+def from_scan(path: Path) -> list:
+    """The candidates `find` would name, read from a scan's ledger."""
+    found = []
+    for key, (_, v) in S.latest_visits(S.Ledger(path).lines()).items():
+        kinds = Counter(d['kind'] for d in v['defects'])
+        if v['status'] == 'ok' and v['room'] in ROOMS and kinds.get('spoiled-bomb'):
+            found.append({'key': key, 'room': v['room'], 'kinds': dict(kinds), 'defects': v['defects'],
+                          'baseline': v.get('baseline')})
+    return rank(found)
 
 
 def before_replay(row: dict, set_dir: str) -> bytes:
@@ -185,14 +203,16 @@ def main(argv=None) -> int:
     parser.add_argument('--student', default='gen5-teachers')
     parser.add_argument('--jobs', type=int, default=8)
     parser.add_argument('--key', default=None, help='the visit (set/seed/index); default the best one found')
+    parser.add_argument('--sample', type=Path, default=SAMPLE)
+    parser.add_argument('--scan', type=Path, default=None, help="a scan ledger of --sample: the candidates from it")
     args = parser.parse_args(argv)
     jobs.require_job()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    header, rows = V.read_sample(SAMPLE)
+    header, rows = V.read_sample(args.sample)
     by_key = {S.visit_key(r): r for r in rows}
     if args.key is None:
-        found = find(header, rows, args.jobs)
+        found = from_scan(args.scan) if args.scan else find(header, rows, args.jobs)
         (out / 'candidates.json').write_text(json.dumps(found, indent=1))
         print(f"{len(found)} Darknut-room visits whose sword spoiled a bomb; the first ones: "
               f"{[(f['key'], f['room'], f['kinds']) for f in found[:8]]}", flush=True)

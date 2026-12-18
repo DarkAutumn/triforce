@@ -88,7 +88,8 @@ pub struct BombTry {
     pub wall: Option<BombTarget>,
     /// A Dodongo lives in the room.
     pub dodongo: bool,
-    /// Frames the BOMB step played (its look-ahead's not counted).
+    /// Frames the check played: the BOMB step (its look-ahead's not counted), and a Dodongo's window after it
+    /// (`SpecialistEnv::check_bomb`).
     pub frames: u32,
 }
 
@@ -113,8 +114,8 @@ impl BombTry {
         self.wall.is_some_and(|w| is_route_wall(walls, room, w))
     }
 
-    /// It hits something by the look-ahead: a credited hit or stun, a route wall in reach (`route_wall`), a Dodongo
-    /// in the room (the record then judges what he did with it).
+    /// It hits something by the look-ahead: a credited hit or stun, a route wall in reach (`route_wall`), or a Dodongo
+    /// in the room (`SpecialistEnv::check_bomb` then plays it to its end to see what he does with it).
     pub fn hits(&self, route_wall: bool) -> bool {
         !self.credited.is_empty() || !self.stuns.is_empty() || route_wall || self.dodongo
     }

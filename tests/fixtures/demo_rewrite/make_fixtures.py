@@ -16,12 +16,14 @@ there (the tests check it still finds it):
 - `wall-exit`: a bomb at a route wall (4x21, 9x06) whose hole Link walks through in the step its wall opens (the
   record sees the opening from the room he leaves by): a hit, no defect;
 - `dodongo-bomb`: Dodongo's room 2x0e, a bomb he was stunned by (its blast or clouds) or swallowed: a hit, no
-  defect, though the blast hurt nothing.
+  defect, though the blast hurt nothing;
+- `dodongo-miss`: 2x0e, a bomb he walked away from (the record's miss), which the bomb check, playing it to its end
+  with no input, fails before it is laid.
 
     python tests/fixtures/demo_rewrite/make_fixtures.py [--sample FILE] [CASE ...]   # a job: triforce job run ... --
 
-`dodongo-bomb` comes from the demonstration rewrite's smoke sample (`--sample`, 2.0.4.0's first 25 + 25 games, every
-visit): the N=150 sample's 2x0e visits hold no bomb the Dodongo took that its blast didn't also hurt.
+The Dodongo's two come from the demonstration rewrite's smoke sample (`--sample`, 2.0.4.0's first 25 + 25 games,
+every visit): the N=150 sample's 2x0e visits hold no bomb the Dodongo took that its blast didn't also hurt.
 """
 
 import json
@@ -37,8 +39,9 @@ SAMPLE = Path.home() / 'git/triforce-gen55/target/nopickup/sets/route-po+fresh.s
 SWING_ROOMS = ('5x65', '5x47', '5x26', '5x66', '3x59', '1x53', '2x1e', '7x1b')
 BOMB_ROOMS = ('1x53', '9x56', '4x21', '9x06', '2x0e', '5x05', '3x59', '8x5e', '8x3e', '4x31', '4x32', '3x5a', '5x66',
               '4x12', '1x35')
-BOMB_CASES = {'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit', 'dodongo-bomb'}
-CASES = ('plain-wrong', 'all-right', 'beams', 'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit', 'dodongo-bomb')
+BOMB_CASES = {'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit', 'dodongo-bomb', 'dodongo-miss'}
+CASES = ('plain-wrong', 'all-right', 'beams', 'missed-bomb', 'spoiled-bomb', 'wall-bomb', 'wall-exit', 'dodongo-bomb',
+         'dodongo-miss')
 
 
 def judged_visit(row, replay, game, links) -> list:
@@ -118,7 +121,7 @@ def bomb_cases(wanted: set, row, replay, game, links) -> None:
     defects = record['defects']
     texts = [V.action_text(replay['table'], a) for a in replay['actions'][
         int(V.np.searchsorted(replay['frames'], row['frame_in'])):][:row['decisions']]]
-    if 'missed-bomb' in wanted:
+    if 'missed-bomb' in wanted and row['room'] != '2x0e':
         for d in (d for d in defects if d['kind'] == 'missed-bomb' and not d['predicted'] and not d['cut_short']):
             check = at(row, replay, game, links, d['k']).check_bomb(texts[d['k']])
             if check is not None and not check['hits']:
@@ -152,6 +155,13 @@ def bomb_cases(wanted: set, row, replay, game, links) -> None:
                 write('dodongo-bomb', row, replay, {'dodongo': {'k': b['laid'], 'taken': texts[b['laid']],
                                                                 'defects': defects}})
                 break
+    if 'dodongo-miss' in wanted and row['room'] == '2x0e':
+        for d in (d for d in defects if d['kind'] == 'missed-bomb' and not d['predicted'] and not d['cut_short']):
+            check = at(row, replay, game, links, d['k']).check_bomb(texts[d['k']])
+            if check is not None and not check['hits']:
+                wanted.discard('dodongo-miss')
+                write('dodongo-miss', row, replay, {'missed': {'k': d['k'], 'taken': texts[d['k']], 'check': check}})
+                break
 
 
 def main(args) -> int:
@@ -164,7 +174,8 @@ def main(args) -> int:
     dirs = S.set_dirs(header)
     wanted = set(names or CASES)
     # The cases found in given rooms look only there; the others in every bomb room.
-    only = {'wall-bomb': ('1x53', '9x56'), 'wall-exit': ('4x21', '9x06'), 'dodongo-bomb': ('2x0e',)}
+    only = {'wall-bomb': ('1x53', '9x56'), 'wall-exit': ('4x21', '9x06'), 'dodongo-bomb': ('2x0e',),
+            'dodongo-miss': ('2x0e',)}
     rooms = set(SWING_ROOMS if wanted & {'plain-wrong', 'all-right', 'beams'} else ()) \
         | {room for case in wanted & BOMB_CASES for room in only.get(case, BOMB_ROOMS)}
     for row in sorted((r for r in rows if r['room'] in rooms), key=lambda r: (r['set'], r['seed'], r['frame_in'])):

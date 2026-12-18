@@ -451,8 +451,9 @@ impl PyEnv {
 
     /// The bomb check (2.0.5.1, `docs/demo-rewrite.md` §2.2): BOMB `action` played ahead from here with the
     /// look-ahead and undone. A dict: `hits` (it hits something: a credited monster hit or stun, a shut route wall in
-    /// reach, a Dodongo in the room), `credited` ((slot, damage)), `stuns`, `wall` (a shut wall in reach, any),
-    /// `route_wall`, `dodongo`, `frames`; None when it lays no bomb.
+    /// reach, or with a Dodongo in the room, his swallow or stun when it is played to its end with no input),
+    /// `credited` ((slot, damage)), `stuns`, `wall` (a shut wall in reach, any), `route_wall`, `dodongo` (one lives in
+    /// the room), `frames`; None when it lays no bomb.
     fn check_bomb<'py>(&self, py: Python<'py>, action: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let action = extract_action(action)?;
         let checked = py.detach(|| self.inner.lock().env.check_bomb(action));

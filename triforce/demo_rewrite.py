@@ -1440,8 +1440,8 @@ def finish(args) -> int:
     share = len(kept) / len(needs) if needs else 1.0
     print(summary_text(folder))
     print(f"fixed and rechecked {len(kept)} of {len(needs)} visits to rewrite ({share:.0%}; {len(failed)} failed "
-          f"the recheck); parity with {base}: {checks['checked']} steps checked, {len(checks['differ'])} differ",
-          flush=True)
+          f"the recheck); parity with {base}: {checks['checked']} steps checked, {len(checks['differ'])} differ"
+          + ''.join(f"\n  differs: {d}" for d in checks['differ']), flush=True)
     problems = [*([f"{len(errors)} scanned visits errored (e.g. {errors[0]}): scan again"] if errors else []),
                 *([f"the scan holds {len(sampled) - len(unscanned)} of the sample's {len(sampled)} visits (a dry "
                    "run's): scan to the end"] if unscanned else []),
@@ -1461,7 +1461,8 @@ def finish(args) -> int:
     store.make_writable(out)                                 # a snapshot's files are read-only, and so their copies
     steps = _route_steps(route)
     replaced = {}
-    for step in sorted(rewrite_steps):
+    jobs.progress(0, len(rewrite_steps), 'steps', label='finish', force=True)
+    for done, step in enumerate(sorted(rewrite_steps), 1):
         visits = by_step[step]
         parts = []
         for line, v in visits:
@@ -1479,6 +1480,7 @@ def finish(args) -> int:
         needed = [f"{l['key']}/{v['index']}" for l, v in visits if v['defects']]
         replaced[step] = {'file': name, 'rows': int(sum(len(p['actions']) for p in parts)), 'visits': len(parts),
                           'to_rewrite': len(needed), 'fixed': sum(k in kept for k in needed)}
+        jobs.progress(done, len(rewrite_steps), 'steps', label='finish')
     rewalk_plan = plan.get('rewalk', {})
     games = {l['key']: {'set': l['set'], 'seed': l['seed'], 'replay': l['replay'], 'sha1': l['replay_sha1']}
              for l, _ in scanned.values()}

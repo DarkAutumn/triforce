@@ -725,13 +725,26 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
 
     /// The bomb check (`docs/demo-rewrite.md` §2.2): BOMB `action` played ahead from here and undone: what its
     /// look-ahead credits as rewarding pays it, whether it lies in reach of a shut route wall, and whether it hits
-    /// something (a credited hit or stun, a route wall, a Dodongo in the room). None when it lays no bomb.
+    /// something (a credited hit or stun, a route wall, or what a Dodongo does with it). None when it lays no bomb.
+    ///
+    /// No look-ahead credits a Dodongo's swallow or stun (the critic prices them after the fact), so a bomb laid
+    /// with a Dodongo in the room and nothing else credited is played to its end with no input after it (at most
+    /// [`SPOIL_WINDOW_FRAMES`]) and judged as the record judges it. A prediction: the Dodongo turns toward Link at
+    /// random moments (asm:Wanderer_MoveAndTurn), so later moves can change his path, and the record has the last word
+    /// (the smoke's 2x0e 1001/99, before: 1,652 branches discarded after the room alone passed the check).
     pub fn check_bomb(&mut self, action: Action) -> Option<(BombTry, bool, bool)> {
         let room = self.session.try_state()?.full_location();
         let walls = self.route_walls();
-        let t = self.session.try_bomb(action).ok()??;
+        let mut t = self.session.try_bomb(action).ok()??;
         let wall = t.route_wall(&walls, room);
-        let hits = t.hits(wall);
+        let mut hits = t.hits(wall);
+        if t.dodongo && t.credited.is_empty() && t.stuns.is_empty() && !wall {
+            let step = self.episode_steps as u32;
+            let mine = [(step, t.slot)];
+            let window = bomb_window(&mut self.session, &self.bomb_audit, &walls, step, &mine, action);
+            hits = window.as_ref().is_some_and(|(ended, _)| ended.iter().any(|e| !e.missed()));
+            t.frames += window.map_or(0, |(_, frames)| frames);   // the check's cost: both plays
+        }
         Some((t, wall, hits))
     }
 
