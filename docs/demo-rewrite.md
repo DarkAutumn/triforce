@@ -500,6 +500,17 @@ wall: the wall was tested only between branches (a branch to the exit and its ai
 from the search's start, not the visit's. Issue 3, fixed since: the wall is tested before every decision and counts
 from the visit's start (§4). The window's frames were not in that run's aid count; they are now.
 
+**Issue 1: the rescan with the converter's RAM check** (`smoke-205d`, job #8189, 15 minutes at load ~40, on the
+branch with r45-int merged at fd0998ea). The first `finish` (#8144) found two steps whose scan rows differed from the
+base demos, 187 (0x2f's take-any cave) and 196 (0x22): the scan, without the RAM check, kept visits the converter
+dropped as diverged (`1003/187` at decision 0). With the check on, the scan drops **14 visits as `diverged`**, none of
+them a rewrite candidate (still **389 to rewrite**): 196's two (the end, `$066E`), 147's one (0x55, the end) and 11 at
+step 273, Ganon's 9x42 (decision 1; 0 of 11 convert now, all did before the merge: most likely r45-int's new Ganon
+opening macro, 8da54d77/89e07731, which no longer plays 2.0.4.0's recorded opening; not traced). 187 now drops none:
+r45-int's CaveEntry fix (c7811bf5) makes the cave decide on the chain's frame,
+and the base rebuilt from the same code converts all 23 (it dropped 7 before). **Parity against that base
+(`base-r45`, #8200): 265 steps checked, 0 differ.** The base and the scan drop the same 14 visits.
+
 ### The projection on 5,000 games
 
 2.0.5.0's sample at N=150 is about 40,000 visits whatever the game count (2.0.4.0's: 39,705 from 2,000 games; the
