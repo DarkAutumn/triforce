@@ -1293,6 +1293,15 @@ paired on fresh seeds and 9x16's hits a visit.
     arrivals at 5x24 in gen5-teachers' d5 chain took 5x65's refused bombs on the first pass and spent them; every 5x24
     death there came with no bombs. The PPO arm on the Gibdos (W) was dropped for 2.0.5.0 (the owner: ".1 is next");
     for 2.0.5.1 the v3 criterion keeps those visits out of the demonstrations.
+- **QUESTION FOR THE OWNER, 2.0.5.1: cheated wall bombs now cost almost every uncheated win** (Stage2Run205 and
+  PPOPrep205, Dec 17; `~/git/triforce-s2prep-205/target/s2-205/official/speed-*.md`). 2.0.5.0's student c1-768 wins
+  587 / 580 of 1000 (2.0.4.0 landed: 591 / 623) at a median win of 31:58 against 34:10 (−132 to −137 s paired), but
+  only 5 and 9 wins are uncheated (36 and 27), the best 31:28. Each set's wins hold about 2,560 room visits with a
+  cheated bomb (keys 6 and 12): 7x1a ~435, 1x53 ~400, ox2c ~380, 6x28 ~325, 7x19 ~197, 4x11 ~178, the route's bomb
+  walls on the no-boomerang economy (1x44's Goriya drops gone). To weigh for the route: where bombs can come from
+  (drops, 10th-kill streaks, rooms' bombs, 5x65 taken eastbound only: the demonstration rewrite's v3), and whether a
+  wall is reached with the bombs the route already passes.
+
 
 - **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
   rollout-bound training's steps/s follow the CPU it gets: gen5-others/r1 ran 764 steps/s with nothing beside it, 28%
@@ -1387,9 +1396,16 @@ paired on fresh seeds and 9x16's hits a visit.
 - **The env enters 0x2f's take-any cave from S unlike the chain** (MinedDemos, Dec 14; `~/zelda/research/mined-demos/
   README.md`): converting mined visits of step 187 (ow-start), 15 of 17 replays diverge at the first decision, and not
   by a frame: 100-150 bytes differ (RNG, object slots `$0261-$02B6`) at every offset from −4 to +4 frames, starting
-  the single-room env from the index's entry state. So training's starts in that cave may not look like real play
-  there. Step 0 (0x77 from the game's start) differs only by one frame (the chain decides a frame later). To do: find
-  which side enters the cave differently (the env's cave-entry or the chain's) and whether other caves share it.
+  the single-room env from the index's entry state. **Found and fixed (CaveEntry, Dec 17, branch `CaveEntry`):** the
+  executor waited a fixed 60 frames from the first frame it saw the cave mode (`$B`). A chain sees it on the mode's
+  first frame; the index's state (and a whole-game arrival's, `replay_arrivals`) is the cave init's last frame, 36
+  frames into the mode, so the env waited the 60 again from the load and decided 37 frames after the chain. The init
+  is a fixed 37 frames, so the wait now runs the init out and then `CAVE_COOLDOWN` 23 frames: the chain's frames
+  unchanged, a load inside the init on the chain's frame. Only 0x2f's revisits showed it (104 of 150, the room empty,
+  Link free at once); first visits and every other cave sit in a person's text past the wait. Step 187 converts 150
+  of 150 (969 rows); the other 24 cave and cellar doors, 10 sampled visits each, 240 of 240; the init is 37 frames at
+  all 74 cave entries of 8 games. A chain's `--harvest` and the walked states hold the stairs' last frame and were
+  never affected.
 - **REMIND THE OWNER at the 100% run: the full weapon set back** (the owner, Dec 13: "Remind me on the 100% run to add
   back boomerang usage, arrow usage, add magic rod usage [...] and candle usage uncapped. I don't want that in this or
   near future runs, but probably on the 100% runs I do"). Not for 2.0.5.0 or the runs near it. When the 100% run's
@@ -1538,9 +1554,27 @@ paired on fresh seeds and 9x16's hits a visit.
   left to X `$70`, as he steps toward Link; `C115-9x42-opening-fastest-hit`) lands 71 frames after control, just after
   he starts moving. On 2.0.3.0 (8 wins of the 1000-game set, games 0, 1, 3, 4, 7, 8, 9, 10) the network's first hit
   came 301-304 frames after control in 6 of 8 and 429-435 in 2: ~4-6 s (230-360 frames) a run lost against the line.
-  The first decision is that walk-stab (a scripted opening, a demonstration, or a start-of-room objective, to
-  decide). To confirm in the emulator before building: the line from many real arrivals (different RNG and frame
-  phase), counting hits and fireball hits taken.
+  The first decision was that walk-stab: **built as a forced macro for 2.0.4.0** (GanonScout, Dec 8: routes.yaml
+  `macros: ganon_opening`, `zelda::objectives::ganon_opening`, `Executor::walk_ganon_opening`). **Confirmed in the
+  emulator** (GanonOpening, Dec 17; `~/zelda/research/ganon-opening/README.md`): the line hit on 904 of 904 real
+  arrivals (gen5-teachers' 560, 2.0.4.0's 144, 2.0.3.0's 200; every frame phase), 71 frames after control, nothing
+  hurt or dead before it; gen5-ganon it1600 and 2.0.4.0 hit at 71 on every one (the macro), 2.0.3.0 at a median 291
+  (220 frames, 3.7 s, a visit lost to it). **Tweaked for 2.0.5.1** (branch `ganon-opening`): what the macro left was
+  his corner. The hit's frame parity picks where he comes back (`$30` or `$B0`, `ganon_next_spot`), chance under the
+  fixed timing (`$30` on 333 of 616), and gen5-ganon's second hit came 126-134 frames after the opening at `$B0`
+  but 311-370 at `$30` (133 and 153 of 286 fights): the stab now waits a frame when its hit would send him left
+  (a look-ahead of the swing, `GANON_OPENING_SPOT`), stabs from X `$72` and walks Up on the scene's one free frame
+  and the frame after control (`ganon_opening_lead_in`): the hit 67-68 hidden frames in, at `$B0` on every arrival
+  tested (24 fixtures, delays 0-3). **Measured** (Dec 17, c1-768 playing, 300 runs from `261214-gen6h`'s 9x42
+  arrivals, old macro vs new, the same arrivals by seed): on the 152 that open on the route's spawn (the chain's
+  reset drew other spawns for the rest, where nothing changes) his corner went `$B0` on 152 of 152 (the old macro: 71
+  of 152), the first hit 67-68 frames in (old: 71), and the room took 168 ± 19 frames less a visit won by both (median 181.5;
+  1366 against 1550 frames median, 150 and 149 of 152 won); 329 frames less where the old one sent him left, 12
+  more where it already sent him right (the earlier hit shifts the network's own second hit, and an odd gap flips
+  the third hit's corner in 5 of 70: the stunlock below).
+  **What's left in 9x42:** keeping the corner on every re-hit (an odd delay flips it: ~250 frames on about one fight
+  in ten, the stunlock below), the brown phase's arrow (137 frames median, 130 at best) and the ~510 frames from the
+  kill to the exit.
   Why it will matter more: today the observation shows where Ganon is while he is invisible; a fairer observation
   that hides it leaves the known spawn as the one predictable hit.
   **Then stunlock him at one corner** (insight-uses #7, R2; C112-C114, bosses.md; enemies.md "Ganon"; the owner, Dec

@@ -693,12 +693,13 @@ there).
 
 ## Goal
 
-**The north star (the owner, Nov 27): "37 minutes or less from the time link is controllable to the time the game
-completes standing next to zelda."** Measured from the first frame Link can be controlled to the frame he stands
-beside Zelda: 37 minutes is 133,419 frames at the NES's 60.0988 frames a second. It sits on top of the program's
-goals (one network, one unbroken run, skilled-looking play): every change is judged also by what it does to the
-time of a finished run. For scale: the first golden path of 2.0.0.0 took 153,308 frames from power on (42.5 minutes,
-name entry included).
+**Speed, measured on uncheated wins (the owner, Dec 15-17; it replaces the north star of 37:00, Nov 27: "We don't
+need 37 anymore").** The primary measure is the board time of uncheated wins from power on, from the first frame
+Link can be controlled to the frame he stands beside Zelda (at the NES's 60.0988 frames a second): their median and
+best, with a floor on wins, and the wins inside 35:00 and 34:00 (`triforce stats speed`). The owner's target is #50
+on the leaderboard, 30:45; 2.0.4.0's best of 33:09 is about #100. It sits on top of the program's goals (one
+network, one unbroken run, skilled-looking play): every change is judged also by what it does to the time of a
+finished run.
 
 Specialist PPO models (one per room family) that carry the two routes of `triforce/routes.yaml` from the game start
 (console power on) to the end of the game: **`d3first`, the main route since 2.0.0.0, in the owner's corrected

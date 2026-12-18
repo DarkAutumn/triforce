@@ -6,6 +6,7 @@ import json
 import pytest
 
 from triforce import run_stats as rs
+from triforce.eval_batch import D3FIRST_MILESTONES
 
 STEPS = [{'index': i, 'level': 3, 'room': room, 'in_cave': False, 'specialist': family, 'exit': exit_, 'way': None}
          for i, (room, family, exit_) in enumerate([(0x7c, 'zol', 'W'), (0x7b, 'zol', 'N'), (0x6b, 'darknut', 'N'),
@@ -366,3 +367,97 @@ def test_wallmaster_hands_by_room_per_run_and_compared():
     s = rs.eval_stats({'specialist': 'zol', 'checkpoint': '/m/zol/r1/ckpt.pt', 'records': episodes}, '/x/eval.json')
     assert s['hands']['3:0x7c']['from'] == {'N': 1, 'S': 2, 'W': 0, 'E': 0}
     assert s['runs']['hand_fires_near'] == [4] and s['runs']['hand_toward_share'] == [0.5]
+
+
+# The speed card: whole games from power on on d3first's segment table (the game start, each dungeon and leg).
+GAME_ROOMS = ['0:0x77', '0:0x74'] + [room for _, target in D3FIRST_MILESTONES for room in target.split(',')]
+
+
+def game(seed, upto=None, frames=100, slow=None, **cheated):
+    """A whole game of 100 frames a room (``slow``: step -> extra frames), won unless ``upto`` (died in that step);
+    ``cheated``: a field set on its first room (``cheated_bombs=1``; None drops the field)."""
+    last = len(GAME_ROOMS) - 1 if upto is None else upto
+    rooms = []
+    for step in range(last + 1):
+        level, room = GAME_ROOMS[step].split(':')
+        rooms.append({**visit(0), 'level': int(level), 'room': room, 'step': step,
+                      'frames': frames + (slow or {}).get(step, 0),
+                      'outcome': 'death' if step == upto else 'exit-correct'})
+    for name, value in cheated.items():
+        if value is None:
+            del rooms[0][name]
+        else:
+            rooms[0][name] = value
+    total = sum(v['frames'] for v in rooms)
+    if upto is None:
+        rooms.append({**rooms[-1], 'level': 9, 'room': '0x32', 'step': None, 'outcome': 'milestone', 'frames': 0})
+        return {'route': 'd3first', 'seed': seed, 'result': 'success', 'reason': 'the game ended', 'frames': total,
+                'rooms': rooms}
+    return {'route': 'd3first', 'seed': seed, 'result': 'failure', 'reason': 'died in (level 9, room 0x10)',
+            'frames': total, 'rooms': rooms}
+
+
+def games(runs):
+    return rs.chain_stats(runs, {'provenance': {'route': 'd3first', 'power_on': {'name': 'LINK'}, 'clips': True}},
+                          None, None, source='/x/route-po.jsonl')
+
+
+def test_speed_card_leaves_cheated_wins_out():
+    stats = games([game(0), game(1, cheated_bombs=1), game(2, cheated_keys=2), game(3, upto=5, cheated_rupees=1),
+                   game(4, cheated_rupees=None), game(5, frames=90)])
+    card = rs.speed_card(stats)
+    assert card['rate']['successes'] == 5 and card['games'] == 6
+    assert card['uncheated'] == 2, "a cheated bomb or key, and records without the counters, are not uncheated"
+    assert card['unknown_cheated'] == 1
+    assert card['uncheated_wins'] == {'n': 2, 'best': 2430, 'p10': 2430, 'median': 2700, 'p90': 2700}
+    assert card['wins']['n'] == 5 and card['wins']['best'] == 2430 and card['wins']['median'] == 2700
+    assert card['whole_game']
+    names = [s['name'] for s in card['segments']]
+    assert names[0] == 'game-start' and names[1:3] == ['d3', 'post-d3'] and names[-1] == 'd9' and len(names) == 18
+    first, d3, d9 = card['segments'][0], card['segments'][1], card['segments'][-1]
+    assert (first['room'], first['end'], first['to_end'], first['frames']) == ('3x7c', '2', 200, 200)
+    assert (d3['room'], d3['end'], d3['frames']) == ('ox74', '4', 200), "0x74 before Dungeon 3 is not its end"
+    assert (d9['room'], d9['to_end'], d9['frames']) == ('Zelda', 2700, 100)
+    with pytest.raises(SystemExit, match='no cheated items a run'):
+        rs.speed_card({**stats, 'runs': {k: v for k, v in stats['runs'].items() if k != 'cheated_keys'}})
+
+
+def test_speed_card_board_time_boundaries():
+    assert rs.parse_clock('30:45') == 1845 and rs.parse_clock('1:02:03.5') == 3723.5
+    with pytest.raises(SystemExit):
+        rs.parse_clock('3045')
+    inside = int(35 * 60 * rs.NES_FPS)
+    assert inside == 126207, "35:00 on the board: 126,207 frames"
+    assert rs.within(inside, 35 * 60) and not rs.within(inside + 1, 35 * 60)
+    under = int(1845 * rs.NES_FPS)
+    stats = games([game(0), game(1), game(2), game(3)])
+    for i, frames in enumerate((under, under + 1, inside, inside + 1)):
+        stats['runs']['end'][i] = frames
+    card = rs.speed_card(stats, ('30:45',))
+    assert [t['clock'] for t in card['thresholds']] == ['30:45', '35:00', '34:00']
+    assert [(t['wins'], t['uncheated']) for t in card['thresholds']] == [(1, 1), (3, 3), (2, 2)]
+    assert card['wins']['best'] == under
+    text = rs.speed_text(card)
+    assert '| uncheated wins at or under 30:45 (all wins) | 1 (1) |' in text
+    assert '| wins inside 35:00 (uncheated) | 3 (3) |' in text
+    assert '| wins inside 34:00 (uncheated) | 2 (2) |' in text
+    assert rs.clock(under / rs.NES_FPS).startswith('30:44.99')
+
+
+def test_speed_card_paired_by_seed():
+    base = games([game(0), game(1), game(2, upto=3), game(3), game(9)])
+    arm = games([game(3, slow={2: 60}), game(2), game(1, slow={2: 30}, cheated_bombs=1), game(0, upto=4),
+                 game(7)])
+    pair = rs.speed_pair(base, arm)
+    assert pair['pairs'] == 4, "seeds 9 and 7 are in one set only"
+    assert pair['win'][0] == 0.0 and pair['win'][1] is not None
+    assert pair['uncheated'][0] == -0.25, "seed 1's win is cheated in the arm"
+    assert pair['both_won'] == 2 and (pair['median_base'], pair['median_arm']) == (2700, 2760)
+    assert pair['median_difference'] == 60 and pair['mean_difference'] == 45
+    d3 = next(s for s in pair['segments'] if s['name'] == 'd3')
+    assert (d3['base'], d3['arm'], d3['difference']) == (200, 260, 60)
+    assert next(s for s in pair['segments'] if s['name'] == 'post-d3')['difference'] == 0
+    text = rs.speed_text(rs.speed_card(arm), rs.speed_card(base), pair)
+    assert '| paired: route-po − route-po (4 seeds) |' in text
+    assert '| d3 | ox74 |' in text and '+1.0 s |' in text
+    assert 'games both won (2): median win' in text

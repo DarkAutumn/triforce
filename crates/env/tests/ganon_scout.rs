@@ -7,7 +7,8 @@
 //! - the watch's memory of him (`zelda::watch::GanonMemory`: his last place drawn, his rule, his fireballs, the jump
 //!   spot's parity) is where RAM has him on every frame he is invisible;
 //! - the opening walk-stab (routes.yaml `macros: {ganon_opening: true}`): SWORD W is the one action at control, the
-//!   executor walks the line and the stab lands about 71 frames after control, whatever the frame's parity;
+//!   executor walks the line and the stab lands 67-68 of his fight frames in, sending him to the right corner whatever
+//!   the frame's parity (GanonOpening, Dec 17; from 24 real arrivals in `fixtures/ganon_arrivals`);
 //! - the corner camp: the spot a shown Ganon jumps to is the one `ganon_next_spot` names, and a stab from the camp
 //!   under it, pressed 5 frames before he reappears, hits him on his first hittable frame with Link unhurt;
 //! - the MASK switch (`obs.ganon_masked`): its observation and the objective it is given are the OPEN arm's on every
@@ -31,7 +32,8 @@ use std::sync::Arc;
 use zelda::actions::compute_action_mask;
 use zelda::enums::{ActionKind, Direction};
 use zelda::objectives::{
-    GANON_JUMP_SPOTS, GameCompletion, GanonPhase, Objective, ganon, ganon_camp_tiles, ganon_next_spot, ganon_opening,
+    GANON_JUMP_SPOTS, GANON_OPENING_SPOT, GameCompletion, GanonPhase, Objective, ganon, ganon_camp_tiles,
+    ganon_next_spot, ganon_opening,
 };
 use zelda::{Action, GameMap, GameView, LoadOptions, MapLocation, Session, Var};
 
@@ -154,9 +156,11 @@ fn the_opening_follows_any_first_decision_and_needs_a_ready_sword() {
     }
 }
 
+/// Both frame parities at control: the stab lands and sends him to the right corner (`GANON_OPENING_SPOT`), the
+/// parity that would send him left costing the line one frame of waiting.
 #[test]
-fn the_opening_is_sword_w_alone_and_lands_on_both_parities() {
-    let mut corners = Vec::new();
+fn the_opening_is_sword_w_alone_and_sends_him_right_on_both_parities() {
+    let mut afters = Vec::new();
     for delay in [0, 1] {
         let Some((mut s, _)) = arrive(delay) else { return };
         let state = s.state().clone();
@@ -175,12 +179,84 @@ fn the_opening_is_sword_w_alone_and_lands_on_both_parities() {
         assert!(state.peek(OBJ_HP as u16 + slot as u16) < 0xF0, "delay {delay}");
         let hit = s.frame() - u64::from(0x40 - state.ram()[OBJ_TIMER + slot]);
         let after = hit - control;
-        assert!((68..=76).contains(&after), "delay {delay}: the hit {after} frames after control");
+        assert!((66..=72).contains(&after), "delay {delay}: the hit {after} frames after control");
         assert!(!ganon_opening(&state), "delay {delay}: played once");
-        corners.push(ganon_next_spot(&state, g));
+        assert_eq!(ganon_next_spot(&state, g), GANON_OPENING_SPOT, "delay {delay}: he goes right");
+        afters.push(after);
     }
-    if corners.len() == 2 {
-        assert_ne!(corners[0], corners[1], "a frame's delay flips the corner");
+    if afters.len() == 2 {
+        assert_eq!(afters[0].abs_diff(afters[1]), 1, "one parity waits a frame: {afters:?}");
+    }
+}
+
+/// The macro as a chain plays it, from real arrivals (GanonOpening, Dec 17: 24 cut from gen5-teachers' Dungeon 9 and
+/// post-D8 chains and 2.0.4.0's fresh games, half of them arrivals on which 2.0.4.0's opening sent him to `$30`): the
+/// load's first decision in the scene, then at control (and 1-3 frames after it) the forced SWORD W lands and he
+/// jumps to X `$B0` on every one, read from RAM when he jumps. At control the stab lands after 67 or 68 hidden fight
+/// frames (2.0.4.0's line: 71 frames after control).
+#[test]
+fn the_opening_from_real_arrivals_hits_early_and_sends_him_right() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ganon_arrivals");
+    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+    files.sort();
+    assert_eq!(files.len(), 24);
+    let first = Action::new(ActionKind::Wait, Direction::N, 16).unwrap();
+    let only = Action::new(ActionKind::Sword, Direction::W, 0).unwrap();
+    let mut hits = Vec::new();
+    for file in &files {
+        for delay in 0..=3 {
+            let Some(core) = open_core() else { return };
+            let name = format!("{} delay {delay}", file.file_name().unwrap().to_string_lossy());
+            let mut s = Session::new(core, Arc::new(GameMap::builtin()));
+            let machine = common::read_state_file(file).unwrap().machine;
+            s.load(&machine, &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+            s.set_ganon_opening(true);
+            assert!(!ganon_opening(s.state()), "{name}: no opening in the scene");
+            s.act(first).unwrap();
+            s.press(0, delay);
+            // Hearts filled and held: a low arrival's fireball must not end the run before he jumps.
+            let containers = s.state().peek(Var::HeartsAndContainers.addr());
+            let hearts = ((containers & 0xF0) | (containers >> 4), 0xFF);
+            keep_hearts(&mut s, hearts);
+            assert!(ganon_opening(s.state()), "{name}: the opening at control");
+            assert!(s.mask().is_allowed(&only), "{name}");
+            s.act(only).unwrap();
+            let state = s.state().clone();
+            let (g, phase) = ganon(&state).expect("Ganon");
+            let slot = usize::from(g.index);
+            assert_eq!(phase, GanonPhase::Shown, "{name}: the stab hit him");
+            if delay == 0 {
+                // His turn counter steps on every hidden fight frame from 0 and not on the hit's: the hidden frames.
+                let hit = state.ram()[TURN_COUNTER + slot];
+                assert!((67..=68).contains(&hit), "{name}: the hit after {hit} hidden fight frames");
+                hits.push(hit);
+            }
+            while s.state().ram()[OBJ_TIMER + slot] != 0 {
+                keep_hearts(&mut s, hearts);
+                s.press(0, 1);
+            }
+            assert_eq!(i32::from(s.state().ram()[OBJ_X + slot]), GANON_JUMP_SPOTS[GANON_OPENING_SPOT].0, "{name}");
+        }
+    }
+    let waited = hits.iter().filter(|&&h| h == 68).count();
+    assert!(waited > 0 && waited < hits.len(), "both parities met: {hits:?}");
+}
+
+/// The lead-in's RAM test holds in the scene and the fight's first frames only: not once he has stepped (his turn
+/// counter at `$40`), turned brown on his spawn, been hit, or with Link off the line.
+#[test]
+fn the_lead_in_holds_only_before_his_first_step() {
+    let mut ram = [0u8; 0x800];
+    ram[0x34F + 1] = 0x3E;
+    ram[OBJ_HP + 1] = 0xF0;
+    (ram[OBJ_X + 1], ram[OBJ_Y + 1]) = (0x50, 0x5D);
+    (ram[OBJ_X], ram[OBJ_Y]) = (0x78, 0xBD);
+    let lead_in = |ram: &[u8; 0x800]| zelda::objectives::ganon_opening_lead_in(|a| ram[usize::from(a)]);
+    assert!(lead_in(&ram));
+    for (addr, value) in [(TURN_COUNTER + 1, 0x40), (0xAC + 1, 0xFF), (OBJ_HP + 1, 0xE0), (OBJ_X, 0x70), (OBJ_Y, 0x6D)] {
+        let mut other = ram;
+        other[addr] = value;
+        assert!(!lead_in(&other), "{addr:#x} = {value:#x}");
     }
 }
 

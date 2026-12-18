@@ -558,7 +558,8 @@ def main(argv=None):
                                              "numbered checkpoint by a chain segment, confirmed on fresh seeds)")
     sub.add_parser('test-times', help="the test suites' timing logs read together: wall time run by run, each "
                                       "test's median and worst, the slowest, what grew (triforce.testlog)")
-    sub.add_parser('stats', help="run statistics: list, show, compare (paired by seed), ingest (triforce.run_stats)")
+    sub.add_parser('stats', help="run statistics: list, show, compare (paired by seed), speed (the speed card of whole "
+                                 "games), ingest (triforce.run_stats)")
     sub.add_parser('judge', help="python -m triforce.judge plan GROUP... | compare TAG [--base TAG] | checkpoints "
                                  "GROUP=FAMILY/RUN --runs N (where a teacher plays; a measurement beside the baseline "
                                  "per dungeon; a teacher's numbered checkpoints in one table)")

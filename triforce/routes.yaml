@@ -876,8 +876,11 @@ bomb_rules:
 # too, the networks time the plays themselves.  `ganon_opening: true` (GanonScout, Dec 8; the owner: "ensure that the
 # ganon fight does the walk-stab right off to get one hit out of the way"; backlog "Ganon 9x42: the opening
 # walk-stab"): on the first decision of Ganon's fight, Link on the S door's column, the mask is SWORD W alone and the
-# executor walks up the X $78 column to row $6D and left to X $70 before the swing (zelda::objectives::ganon_opening,
-# zelda::executor::Executor::ganon_opening): forced, unlike the whirlwinds, for the owner's "every time".
+# executor walks up the X $78 column to row $6D and left to X $72 before the swing (zelda::objectives::ganon_opening,
+# zelda::executor::Executor::ganon_opening): forced, unlike the whirlwinds, for the owner's "every time".  Since
+# GanonOpening (Dec 17): Up on the scene's one free frame and the frame after control, and one frame's wait before
+# the swing when its hit would send him to the left corner, so he always comes back at X $B0 (the stab 67-68 fight
+# frames in; 2.0.4.0's 71, either corner).
 macros:
   d3first:
     whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x22'}]

@@ -13,11 +13,11 @@
 #                                      $O/tasks/ARM/, $O/tasks/ARM.args (ppo_tasks.py: refuses M15's rehearsal)
 #   ppo.sh preflight ARM               P7: training_inputs.py --plays (every --families key), training_starts.py report
 #   ppo.sh cmd ARM RUN SEED [extra]    the training's command line -> $O/tasks/RUN.cmd (nothing runs)
-#   ppo.sh card ARM...                 the P7 card, run inside a queue job (`ppo.sh job card ... bash $P/ppo.sh card W ...`):
+#   ppo.sh card ARM...                 the P7 card, run inside a queue job (`ppo.sh job card ... bash $P/ppo.sh card G ...`):
 #                                      preflight of each arm, the recipe lab.train would record for each ARM-s1 and for
 #                                      the first arm's s2 (against its s1, nothing excepted), every refusal before
-#                                      training included, without training; with D0 listed, D0-s1 against D-s1
-#                                      (d0-except.txt)
+#                                      training included, without training; with D listed, D-s1 against D0-s1
+#                                      (d-except.txt: D is D0's twin)
 #   ppo.sh train ARM RUN SEED DESC [extra]   one training seed (a queue job, detached)
 #   ppo.sh measure TAG                 $NAME/TAG's 300-run chains, 18 scopes and the whole game, seeds 1000-1299 (3 jobs)
 #   ppo.sh arrivals TAG                $NAME/TAG from the student's fresh arrivals: post-d2, d5, post-d5, d7, d8, 300 runs
@@ -30,10 +30,10 @@
 #   ppo.sh official TAG FIRST [RUNS]   RUNS (1000) whole games from power on from seed FIRST, replays
 #   ppo.sh job SUBTASK DESC CMD...     any other command from WT
 #
-# The arms (README "The arms"): W gibdo; G goriya; D boss-digdogger; D0 D with 5x24's low-bomb arrivals (twin of D);
-# K darknut (conditional); U the winners' families together (UNION=fam,fam...; FROM=the best winning seed;
-# USELECT=FAMILY=LIST when D0's pool carries over). Every arm's families are free (teacher weight 0), the rest
-# rehearsed (ppo_tasks.py).
+# The arms (README "The arms"): G goriya; D0 boss-digdogger with 5x24's low-bomb arrivals (the D5 arm); D the same
+# with every 5x24 arrival (D0's control, its twin); K darknut (conditional); U the winners' families together
+# (UNION=fam,fam...; FROM=the best winning seed; USELECT=FAMILY=LIST when D0's pool carries over). Every arm's families
+# are free (teacher weight 0), the rest rehearsed (ppo_tasks.py). W (gibdo) was dropped for 2.0.5.0 (the owner).
 #
 # Environment: WT (required: the frozen worktree; on the command line, never exported); STUDENT (default
 # gen5-one/c1-768: stage 2's pick; NAME is its family, every arm a run of it); FROM (default the student's run id: the
@@ -64,7 +64,7 @@ one() { $PY scripts/experiments/r52_one_team.py "$1" --base 2.0.2.0; }    # s2.s
 # a run's official set (FIRST = 0: the starts' games; 1000: fresh): the student's is stage 2's, an arm's our own
 official_of() { [ "$1" = $TAG0 ] && echo $S2/official/$1-$2 || echo $O/official/$1-$2; }
 arm_keys() { case $1 in
-  W) echo gibdo ;; G) echo goriya ;; D|D0) echo boss-digdogger ;; K) echo darknut ;;
+  G) echo goriya ;; D|D0) echo boss-digdogger ;; K) echo darknut ;;
   U) echo ${UNION:?UNION=family,family,... the winning arms\' families} ;;
   *) echo "unknown arm $1" >&2; exit 2 ;; esac; }
 arm_extra() { case $1 in
@@ -88,7 +88,7 @@ cmdline() {   # ARM RUN SEED [extra] -> CMD
 SCOPES_A='full:-:24 d3:3_7cs_0:24 post-d3:0_74c_0:53 d4:4_71s_0:53 post-d4:0_45c_0:79 d1:1_73s_0:79 post-d1:0_37c_v2_0:105 d2:2_7ds_0:105 post-d2:0_3cc_0:145'
 SCOPES_B='d5:5_76s_0:145 post-d5:0_0bc_0:178 d7:7_79s_0:178 post-d7:0_42c_0:213 d6:6_79s_0:213 post-d6:0_22c_0:229 d8:8_7es_0:229 post-d8:0_6dc_0:- d9:9_76s_0:-'
 SCOPES_ARR='post-d2:0_3cc_0:145 d5:5_76s_0:145 post-d5:0_0bc_0:178 d7:7_79s_0:178 d8:8_7es_0:229'
-DOORS='5_65e 5_24e 7_1bw 8_3es'   # W's first pass at 5x65, Digdogger, 7x1b's Goriyas, 8x3e's N exit
+DOORS='5_65e 5_24e 7_1bw 8_3es'   # 5x65's first pass (the bag, read only), Digdogger, 7x1b's Goriyas, 8x3e's N exit
 chains() {   # scopes runs seed tag [arrivals set] -> --chain arguments (s2.sh's; Dungeon 9's two scopes with replays)
   local out=() suffix= set=$5
   [ -n "$set" ] && suffix=-arrivals
@@ -141,10 +141,10 @@ card) shift
   $PY $P/recipe_dry.py build $O/preflight/recipes/$a-s2.json -- "${CMD[@]:3}"
   echo "== $a-s2 against $a-s1 (nothing excepted)"
   $PY $P/recipe_dry.py compare $O/preflight/recipes/$a-s2.json $O/preflight/recipes/$a-s1.json || echo "S2 DIFFERS FROM S1"
-  case " $* " in *" D0 "*)
-    echo "== d0-s1 against d-s1 (the twin: refused unless only d0-except.txt's keys differ)"
-    $PY $P/recipe_dry.py compare $O/preflight/recipes/d0-s1.json $O/preflight/recipes/d-s1.json \
-      --except "$(cat $P/d0-except.txt)" || echo "D0'S TWIN CHECK FAILS";; esac ;;
+  case " $* " in *" D "*)
+    echo "== d-s1 against d0-s1 (the twin: refused unless only d-except.txt's keys differ)"
+    $PY $P/recipe_dry.py compare $O/preflight/recipes/d-s1.json $O/preflight/recipes/d0-s1.json \
+      --except "$(cat $P/d-except.txt)" || echo "D'S TWIN CHECK FAILS";; esac ;;
 train) arm=$2; r=$3; seed=$4; d=$5; shift 5
   cmdline $arm $r $seed "$@"
   $T job run --agent $AGENT --task ${TASK:-2.0.5.0} --subtask train-$r --desc "PPO: $d" ${ITEM:+--item $ITEM} --detach \

@@ -62,8 +62,8 @@ pub const MAX_WRONG_EXITS: u32 = 20;
 /// Returns in a row into the room before the one Link just left (back and forth between two rooms) a run may make;
 /// the `MAX_BOUNCES`-th ends it `stuck` (`bounce-limit`).  The owner, Nov 11: walking back and forward again once or twice
 /// is fine, the endless bounce is not (one run crossed between 0x4c and 0x4d 28,000 times, every crossing a correct
-/// exit, until it died 3 million frames later).  Crossings through a route step's `retreat` exit don't count (their
-/// own cap is `MAX_RETREATS`).
+/// exit, until it died 3 million frames later).  Crossings through a route step's `retreat` exit and the way back from
+/// them don't count (their own cap is `MAX_RETREATS`).
 pub const MAX_BOUNCES: u32 = 5;
 
 /// How a run starts.
@@ -676,8 +676,10 @@ pub fn describe(location: MapLocation) -> String {
 }
 
 /// How many room entries in a row, ending with entering `location` after `rooms`, went back into the room before
-/// the last one (A B A B ...: 2 after A B A B).  An entry through a `retreat` exit doesn't count and doesn't break
-/// the run of them.
+/// the last one (A B A B ...: 2 after A B A B).  A crossing through a `retreat` exit and the way back from it are one
+/// round trip, capped by `MAX_RETREATS`: neither entry counts, and neither breaks the run of them (CaveReentry, Dec 17:
+/// a missed whirlwind's retreat out of 0x3f into 0x2f and straight back counted a return per miss, where the old
+/// detour through 0x2f's cave had broken the run).
 fn returns_in_a_row(rooms: &[RoomRecord], location: MapLocation) -> u32 {
     let entered = |i: usize| rooms.get(i).map_or(location, RoomRecord::location);
     let mut count = 0;
@@ -685,8 +687,8 @@ fn returns_in_a_row(rooms: &[RoomRecord], location: MapLocation) -> u32 {
         if entered(i) != entered(i - 2) {
             break;
         }
-        // Room i was entered by leaving room i - 1.
-        if !rooms[i - 1].outcome.starts_with("retreat") {
+        // Room i was entered by leaving room i - 1, back into room i - 2.
+        if !rooms[i - 1].outcome.starts_with("retreat") && !rooms[i - 2].outcome.starts_with("retreat") {
             count += 1;
         }
     }
@@ -2027,5 +2029,23 @@ mod tests {
             let e = load(from).with_arrivals(&map, bad).unwrap_err();
             assert!(e.contains(why), "{e}");
         }
+    }
+
+    /// CaveReentry (Dec 17): a crossing through a retreat exit and the way back are one round trip (`MAX_RETREATS`
+    /// caps those): a missed whirlwind's 0x3f -> 0x2f -> 0x3f counts no return; a wrong exit out and back counts both.
+    #[test]
+    fn a_retreat_and_the_way_back_count_no_return() {
+        let state = GameView::new(&[0; zelda::tables::RAM_SIZE], 0, false, Arc::new(GameMap::builtin()));
+        let (dock, take_any) = (MapLocation::new(0, 0x3f, false), MapLocation::new(0, 0x2f, false));
+        let visits = |outcomes: &[&str]| -> Vec<RoomRecord> {
+            let at = |i: usize| if i % 2 == 0 { dock } else { take_any };
+            outcomes.iter().enumerate().map(|(i, o)| RoomRecord::new(i, at(i), "-", &state, (0, 0, 0), o, true)).collect()
+        };
+        let misses = visits(&["retreat", "exit-correct", "retreat", "exit-correct", "retreat", "exit-correct"]);
+        assert_eq!(returns_in_a_row(&misses, dock), 0);
+        let wrong = visits(&["exit-wrong", "exit-correct", "exit-wrong", "exit-correct"]);
+        assert_eq!(returns_in_a_row(&wrong, dock), 3);
+        let mixed = visits(&["exit-wrong", "exit-correct", "retreat", "exit-correct"]);
+        assert_eq!(returns_in_a_row(&mixed, dock), 1, "the wrong exit's way back; the retreat's round trip none");
     }
 }
