@@ -1293,6 +1293,16 @@ paired on fresh seeds and 9x16's hits a visit.
     arrivals at 5x24 in gen5-teachers' d5 chain took 5x65's refused bombs on the first pass and spent them; every 5x24
     death there came with no bombs. The PPO arm on the Gibdos (W) was dropped for 2.0.5.0 (the owner: ".1 is next");
     for 2.0.5.1 the v3 criterion keeps those visits out of the demonstrations.
+  - **Built** (DemoRewrite, DemoRewrite2, Dec 17; merged `f411f5cf`; `docs/demo-rewrite.md`; three fable reviews). The
+    smoke on 50 of 2.0.4.0's games: 389 of 7,392 visits to rewrite, 95% fixed, none hit. The owner's proof
+    `~/zelda/slices/demo-rewrite-proof/` (5x05, seed 1012): 7 verified finishers of 170 branches, all under the
+    original's 1,743 frames, 1,119 chosen. **Open before it runs on 2.0.5.0's games:** (1) **Ganon's room 9x42
+    converts no visits on r45-int**: the new opening macro (`8da54d77`) no longer plays the recorded opening, so every
+    recorded 9x42 visit leaves the recording at decision 1; 2.0.5.0's games were played with the old macro, so
+    2.0.5.1's base demos would have no 9x42 rows unless 9x42 is rewalked from its entry state (the student playing the
+    new macro) rather than converted. (2) The spoil check let through swings that the bomb record then caught (19 of
+    the proof's 170 branches): only waste, since every kept visit is re-checked, but worth a look. (3) `after.tfreplay`
+    has no DECISIONS stream, so `--thoughts` shows nothing on a rewritten visit.
 - **QUESTION FOR THE OWNER, 2.0.5.1: cheated wall bombs now cost almost every uncheated win** (Stage2Run205 and
   PPOPrep205, Dec 17; `~/git/triforce-s2prep-205/target/s2-205/official/speed-*.md`). 2.0.5.0's student c1-768 wins
   587 / 580 of 1000 (2.0.4.0 landed: 591 / 623) at a median win of 31:58 against 34:10 (−132 to −137 s paired), but
