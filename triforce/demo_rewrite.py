@@ -3,6 +3,7 @@ demonstrations, from its official whole games, put right in three ways and repla
 visit spoils a bomb with a swing, takes the wrong swing (plain against split), or lays a bomb that hits nothing.
 
     python -m triforce.demo_rewrite scan SAMPLE --name NAME [--jobs N] [--limit N] [--rooms ROOM ...]
+                                     [--rewalk-left STEP ...]
     python -m triforce.demo_rewrite rewalk --name NAME --student TEAM [--jobs N] [--branches B] [--keep K]
                                        [--restarts R] [--patience P] [--budget-frames F] [--wall S]
                                        [--segment-frames F] [--act MODE] [--limit N] [--rooms ROOM ...]
@@ -73,6 +74,10 @@ MANIFEST = 'demo-rewrite.json'
 SWING_KINDS = ('SWORD', 'BEAMS')            # judged plain against split (zelda::swing_check)
 SPOIL_KINDS = ('SWORD', 'BEAMS', 'ARROW')   # spoil-checked while a bomb is live (the ledger's SWING_BITS)
 DEFECTS = ('wrong-swing', 'missed-bomb', 'spoiled-bomb')
+# ``scan --rewalk-left STEP``: a visit of such a step that leaves the recording (a play change since the games: 9x42's
+# opening macro) is no drop but a visit to rewalk from its entry state, whole (doc §3).
+LEFT = 'left-recording'
+LEFT_REASONS = ('frames', 'diverged', 'ending')
 OPPOSITE = {'N': 'S', 'S': 'N', 'W': 'E', 'E': 'W'}
 RAM_SIZE = 0x2800                   # a recorded frame: RAM then PRG-RAM (``Env.take_frames``)
 DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 240.0,
@@ -378,12 +383,15 @@ def bomb_defects(bombs: dict) -> list:
     return out
 
 
-def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aids,
-               check_ram: bool = True) -> tuple[dict, Optional[dict]]:
+def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aids, check_ram: bool = True,
+               rewalk_left: bool = False) -> tuple[dict, Optional[dict]]:
     """One visit played again with its recorded actions, every swing judged and every bomb followed: (its ledger
     record, its rows or None). The play is the converter's (``play_recorded``), its RAM check on as ``visit_index
     demos`` has it: a visit that leaves the recording (``diverged``) is dropped as the base demos drop it, never a
-    rewrite candidate. ``check_ram=False`` is for the tests' fixture visits, which carry no whole replay."""
+    rewrite candidate. ``rewalk_left`` (``scan --rewalk-left``, the visit's step's): such a visit (``LEFT_REASONS``)
+    is kept instead, with no rows and one defect, ``left-recording`` at decision 0, so the rewalk plays it whole from
+    its entry state; its baseline is the recording's frames from its first decision to its end. ``check_ram=False``
+    is for the tests' fixture visits, which carry no whole replay."""
     from .demos import demo_arrays                           # pylint: disable=import-outside-toplevel
     from .arrivals import door_of_step                       # pylint: disable=import-outside-toplevel
     step = _route_steps(route)[row['step']]
@@ -415,6 +423,13 @@ def scan_visit(row: dict, route: str, replay: dict, game, links: Path, aids: Aid
     try:
         played = V.play_recorded(row, route, replay, game, links, check_ram=check_ram, on_decision=judge)
     except V.Dropped as drop:
+        if rewalk_left and drop.reason in LEFT_REASONS:
+            lo = int(np.searchsorted(replay['frames'], row['frame_in']))
+            # The recorded play's swings and bombs up to where it left are not the visit's: nothing of it is kept.
+            out.update(status='ok', baseline=int(row['frame_out']) - int(replay['frames'][lo]), bombs=0, swings=0,
+                       judged=0, chances=0, unjudged=0, refused=0, whys=Counter(),
+                       defects=[{'k': 0, 'kind': LEFT, 'reason': drop.reason, 'detail': drop.detail}])
+            return out, None
         out.update(status=drop.reason, detail=drop.detail)
         return out, None
     bombs = played.env.bombs
@@ -429,7 +444,7 @@ def scan_game(task: tuple) -> dict:
     unexpected exception is the visit's (``status: exception`` with the traceback; the game's other visits keep
     theirs), not the pass's: a rerun scans it again."""
     import traceback                                         # pylint: disable=import-outside-toplevel
-    route, set_dir, rows, rows_dir = task
+    route, set_dir, rows, rows_dir, left = task
     started = time.time()
     rows = sorted(rows, key=lambda r: r['frame_in'])
     key = game_key(rows[0])
@@ -450,7 +465,8 @@ def scan_game(task: tuple) -> dict:
         with tempfile.TemporaryDirectory(prefix='demo-rewrite-') as links:
             for row in rows:
                 try:
-                    record, rows_of = scan_visit(row, route, replay, game, Path(links), aids)
+                    record, rows_of = scan_visit(row, route, replay, game, Path(links), aids,
+                                                 rewalk_left=row['step'] in left)
                 except Exception:                            # noqa: BLE001  the visit's, written down
                     record, rows_of = raised(row), None
                 visits.append(record)
@@ -475,14 +491,18 @@ def scan(args) -> int:
     tasks = sample_tasks(sample, args.route, rooms)
     jobs.require_job()
     folder = work_dir(args.name, args.work, create=True)
+    left = sorted(set(args.rewalk_left or ()))
     plan = {'kind': KIND, 'name': args.name, 'route': args.route, 'sample': str(sample),
             'sample_sha1': sha1_file(sample), 'swing_check': swing_check_version(), 'ram_check': True,
-            'criteria_version': V.CRITERIA_VERSION, 'code': V.code_info()}
+            'criteria_version': V.CRITERIA_VERSION, 'rewalk_left': left, 'code': V.code_info()}
     if (folder / PLAN).is_file():
         old = read_plan(folder)
         if (old['sample'], old['sample_sha1'], old['route']) != (plan['sample'], plan['sample_sha1'], plan['route']):
             raise CorpusError(f"{folder}: scanned from {old['sample']} ({old['route']}), not {sample}: another name")
         check_version(old)
+        if old.get('rewalk_left', []) != left:
+            raise CorpusError(f"{folder}: scanned with --rewalk-left {old.get('rewalk_left', [])}, not {left}: the "
+                              "same steps to go on, or another name")
         plan = {**old, 'scans': old.get('scans', []) + [{'code': plan['code'], 'started': time.time()}]}
     else:
         plan['scans'] = [{'code': plan['code'], 'started': time.time()}]
@@ -497,9 +517,10 @@ def scan(args) -> int:
     total = finished + len(todo)
     print(f"scan {args.name}: {len(tasks)} replays with sampled visits"
           f"{' in ' + ', '.join(sorted(rooms)) if rooms else ''}, {finished} scanned already, {len(todo)} to scan "
-          f"now with {args.jobs} processes; work folder {folder}", flush=True)
+          f"now with {args.jobs} processes; rewalked whole where they leave the recording: steps "
+          f"{', '.join(map(str, left)) or 'none'}; work folder {folder}", flush=True)
     rows_dir = folder / SCAN_ROWS
-    work = [(args.route, set_dir, rows, str(rows_dir)) for set_dir, rows in todo]
+    work = [(args.route, set_dir, rows, str(rows_dir), frozenset(left)) for set_dir, rows in todo]
     count = {'n': finished}
     jobs.progress(finished, total, 'replays', label='scan', force=True)
     started = time.time()
@@ -1309,7 +1330,7 @@ def summary_text(folder: Path) -> str:
     """The room table as markdown, the steps with a visit to rewrite only (and the totals)."""
     table = room_table(folder)
     head = ['step', 'room', 'door', 'family', 'scanned', 'to rewrite', 'wrong swing', 'missed bomb', 'spoiled bomb',
-            'fixed', 'dropped', 'pending', 'at or under', 'over (median)']
+            'left the recording', 'fixed', 'dropped', 'pending', 'at or under', 'over (median)']
     lines = ['| ' + ' | '.join(head) + ' |', '|' + '---|' * len(head)]
     total = Counter()
     overs = []
@@ -1322,12 +1343,12 @@ def summary_text(folder: Path) -> str:
         overs += [0] * s['at_or_under']
         lines.append(f"| {step} | {t['room']} | {t['door']} | {t['family']} | {t.get('scanned', 0)} | {t['needs']} | "
                      f"{t.get('defect:wrong-swing', 0)} | {t.get('defect:missed-bomb', 0)} | "
-                     f"{t.get('defect:spoiled-bomb', 0)} | {t.get('fixed', 0)} | {dropped} | {t.get('pending', 0)} | "
-                     f"{s['at_or_under']} | {s['over']} ({s['over_median']}) |")
+                     f"{t.get('defect:spoiled-bomb', 0)} | {t.get('defect:' + LEFT, 0)} | {t.get('fixed', 0)} | "
+                     f"{dropped} | {t.get('pending', 0)} | {s['at_or_under']} | {s['over']} ({s['over_median']}) |")
     dropped = sum(v for k, v in total.items() if k.startswith('dropped:'))
     lines.append(f"| all | | | | {total['scanned']} | {total['needs']} | {total['defect:wrong-swing']} | "
-                 f"{total['defect:missed-bomb']} | {total['defect:spoiled-bomb']} | {total['fixed']} | {dropped} | "
-                 f"{total['pending']} | | |")
+                 f"{total['defect:missed-bomb']} | {total['defect:spoiled-bomb']} | {total['defect:' + LEFT]} | "
+                 f"{total['fixed']} | {dropped} | {total['pending']} | | |")
 
     def listed(prefix: str) -> str:
         found = sorted((k[len(prefix):], v) for k, v in total.items() if k.startswith(prefix))
@@ -1361,12 +1382,19 @@ def concat(parts: list) -> dict:
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 
 
+def left_recording(v: dict) -> bool:
+    """A scanned visit kept to be rewalked whole because it left the recording (``scan --rewalk-left``)."""
+    return any(d['kind'] == LEFT for d in v.get('defects', ()))
+
+
 def parity(folder: Path, base: Path, by_step: dict, skip: set) -> dict:
     """The scan's rows of every route step not in ``skip`` (one not scanned whole) against the
     base's file of it (the converter's): the steps checked and those that differ (another commit's masks, a visit the
-    converter dropped and the scan kept)."""
+    converter dropped and the scan kept). A visit that left the recording (``--rewalk-left``) has no scan rows, and
+    the converter dropped it: it is in neither."""
     checked, differ = 0, []
     for step, visits in sorted(by_step.items()):
+        visits = [(line, v) for line, v in visits if not left_recording(v)]
         if step in skip or not visits:
             continue
         path = base / V.demos_file(visits[0][1]['door'])
@@ -1557,6 +1585,9 @@ def main(argv=None) -> int:
     p.add_argument('--jobs', type=int, default=8)
     p.add_argument('--limit', type=int, default=None, help='scan this many replays in all (a dry run)')
     p.add_argument('--rooms', nargs='*', default=None, help='only these rooms (5x65, 0x2c, ...)')
+    p.add_argument('--rewalk-left', dest='rewalk_left', nargs='*', type=int, default=None, metavar='STEP',
+                   help="route steps whose visits that leave the recording (a play change since the games, as 9x42's "
+                        "opening macro) are rewalked whole from their entry state instead of dropped")
     p = sub.add_parser('rewalk', help='pass 2: rewalk the visits to rewrite with the student and the aids')
     common(p)
     p.add_argument('--student', required=True, help='the student: a team spec (2.0.5.0, current+@GROUP=RUN, ...)')
