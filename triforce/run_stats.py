@@ -1653,7 +1653,7 @@ def compare(base: dict, arms: list, min_pairs: int = 20) -> str:
 # ------------------------------------------------------------------------------------------------- the speed card
 
 INSIDE = ('35:00', '34:00')             # the owner (Dec 17): wins inside 35 and 34 minutes, always shown
-SPEED_THRESHOLDS = ('30:45', '33:09')    # the owner's target, #50 on the board; 2.0.4.0's best, about #100
+SPEED_THRESHOLDS = ('30:00', '30:45')    # the owner's final goal, an uncheated win under 30:00; the #50 target 2.0.5.0 reached
 
 
 def parse_clock(text: str) -> float:
