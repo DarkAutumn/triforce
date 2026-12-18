@@ -2,9 +2,10 @@
 replays be in the same folder structure we use for the rest? [...] put the best runs there and the golden").
 
     triforce land replays VERSION --team TEAM --agent A [--runs N] [--golden PATH] [--measurement DIR ...]
-                                  [--runs250 DIR] [--also DIR ...] [--keep-work] [--plan]
-    triforce land file VERSION [--golden PATH] [--measurement DIR ...] [--runs250 DIR] [--also DIR ...]
-                               [--repo DIR]
+                                  [--also DIR ...] [--keep-work] [--plan]
+    triforce land products VERSION --measurement DIR ... --out DIR [--models-dir DIR]
+    triforce land file VERSION [--golden PATH] [--measurement DIR ...] [--products DIR] [--also DIR ...]
+                               [--repo DIR] [--docs DIR]
     triforce land verify VERSION
     triforce replays [VERSION] [--json]
 
@@ -15,12 +16,12 @@ replays be in the same folder structure we use for the rest? [...] put the best 
             ``<name>.json`` beside it (kind, seed or the golden's segment seeds, board time, cheated items, source);
             an ``--also`` folder as ``best/<folder>/``
             (other runs worth watching: 2.0.1.0's zero-cheat wins under 37 minutes)
-    1000/   the official measurement (the part keeps its name whatever its size): ``<segment>/`` every run's replay,
-            ``chains/<segment>.jsonl`` with its ``.meta.json`` (and ``.stats.json``), ``notes/`` the measurement
-            folders' own files (comparisons)
-    250/    the 250-run test (``scripts/full_runs.py runs250``): ``runs250.json`` (its record, as in
-            ``docs/runs250/``), ``kept/`` (its best, worst and stuck runs by its own ranking), ``runs.jsonl`` with
-            its meta, ``timing.json``, ``route.json``
+    1000/   the official measurement (the part keeps its name whatever its size): ``<set>/`` every game's replay,
+            ``chains/<set>.jsonl`` with its ``.meta.json`` (and ``.stats.json``), ``notes/`` the measurement
+            folders' own files (comparisons); before Dec 18 also segment chains
+    stats/  what the landing reports, from the official sets alone (``land_products``, since Dec 18): the dungeon
+            table, zelda-map's room statistics, the record, the speed card, ``kept/`` (best, worst, stuck)
+    250/    the 250-run test of a version landed before Dec 18 (``scripts/full_runs.py runs250``)
 
 Each part is filed once, read-only, indexed in ``store.db`` (table ``replays``).  The version is the landing's own
 argument, never a replay's META: 2.0.1.0's golden and best run said 2.0.0.16 (recorded in a worktree before the
@@ -33,28 +34,32 @@ lowest seed.  The whole games are the chains with no stop from console power on;
 before the decision of Nov 28 that official measurements play from power on) gives its whole route from the start
 state.  A measurement with a whole game from power on that no run won has no best run (never the start state's).
 
-**The measurement** (``measurement_chains``): every segment of the route's table (``eval_batch.route_segments``)
-from its start to the next checkpoint (``golden.checkpoints``: the step out of the next triforce; the last two to
-the end), 1000 runs each (seeds 0-999), and the official sets, the whole game from power on: ``route-po`` on seeds
-0 to N-1 and ``route-po-fresh`` on the N seeds after them (2.0.4.0's: 0-999 and 1000-1999), ``--act model --clips
-on``.  N is ``--runs``: 1000, the candidates' size; the final accepted model's sets are 2,500 games each (the owner,
-Dec 14: "ONLY for the final accepted model. This should help us get more replays to mine from"): ``--runs 2500``.
+**The measurement** (``measurement_chains``; the owner, Dec 18: "drop the 250 runs and the 18x1000 segmented runs.
+With 5000 total games, you should be able to pull room/route statistics from those"): the two official sets, the
+whole game from power on, ``route-po`` on seeds 0 to N-1 and ``route-po-fresh`` on the N seeds after them, ``--act
+model --clips on``, every game recorded.  N is ``--runs``: 1000, a candidate's size; the final accepted model's sets
+are 2,500 games each (the owner, Dec 14: "ONLY for the final accepted model. This should help us get more replays to
+mine from"): ``--runs 2500``, seeds 0-2499 and 2500-4999.  No segment chain and no 250-run test is played: what they
+gave comes from the sets (``land_products``).  The segment chains stay a tool (``segment_chains``: ``triforce
+arrivals``, ``triforce eval-batch --chains``), as ``scripts/full_runs.py runs250`` does.
 
 ``replays`` (run from a shell in the checkout whose code lands: it queues and waits) adopts ``--golden`` (optional:
 the owner, Dec 13, dropped the golden race from the process; versions landed before keep theirs) and
-``--measurement`` when given; otherwise it queues the 20 chains
-(``triforce job run -- triforce eval-batch``), detached, into ``<checkout>/target/land/<VERSION>/``.  Each queued
-job's unit is kept in that folder's ``units.json`` as it starts, so running it again (after its shell died, or after
-a piece failed) waits on the jobs still running and queues only a piece with neither its output nor a live job.  It
-prints the ``triforce job wait`` line before it blocks; then it queues ``land file`` and waits; then removes the work
-folder it made (``--keep-work`` keeps it) and prints the lookup.  ``file`` (a job of the queue: copies and hashes
-gigabytes) verifies what is filed, picks the best run, files ``1000/``, ``best/`` and ``250/`` (each part once: a
-filing stopped after ``1000/`` is finished from the filed ``1000/``), then, whenever ``best/`` is filed, writes its
-best run (and golden, if any) into ``--repo`` (default this checkout's ``replays/``; ``git add``ed: commit them) and
-archives them to the backup (``scripts/archive_replays.py --version``); both are idempotent, and a failed archive is a
-failed ``file``.  ``verify`` re-hashes every filed part against its row and names anything else in the version's
-folder.  ``triforce replays`` prints where each landed version's best run (board time, cheated items), golden (if
-any), 1000-run folder and 250 folder are.
+``--measurement`` when given; otherwise it queues the two sets (``triforce job run -- triforce eval-batch``),
+detached, into ``<checkout>/target/land/<VERSION>/``.  Then ``land products`` (a job: it reads every game) writes the
+products into the work folder's ``stats/``.  Each queued job's unit is kept in that folder's ``units.json`` as it
+starts, so running it again (after its shell died, or after a piece failed) waits on the jobs still running and
+queues only a piece with neither its output nor a live job.  It prints the ``triforce job wait`` line before it
+blocks; then it queues ``land file`` and waits; then removes the work folder it made (``--keep-work`` keeps it) and
+prints the lookup.  ``file`` (a job of the queue: copies and hashes gigabytes) verifies what is filed, picks the best
+run, files ``1000/``, ``best/`` and ``stats/`` (each part once: a filing stopped after ``1000/`` is finished from the
+filed ``1000/``), then, whenever ``best/`` is filed, writes its best run (and golden, if any) into ``--repo``
+(default this checkout's ``replays/``; ``git add``ed: commit them) and archives them to the backup
+(``scripts/archive_replays.py --version``), and whenever ``stats/`` is filed, writes its record into ``--docs``
+(default this checkout's ``docs/runs250/``, ``git add``ed) and archives its other kept runs (``--kind kept``); all
+idempotent, and a failed archive is a failed ``file``.  ``verify`` re-hashes every filed part against its row and
+names anything else in the version's folder.  ``triforce replays`` prints where each landed version's best run
+(board time, cheated items), golden (if any), measurement, products and 250 folder (before Dec 18) are.
 """
 
 import argparse
@@ -73,17 +78,14 @@ from typing import Optional
 from . import paths
 
 ROUTE = 'd3first'
-RUNS = 1000                 # a segment's runs, and the official sets' unless --runs (the final model's: 2500)
+RUNS = 1000                 # the official sets' games unless --runs (the final model's: 2500)
 WHOLE = 'route-po'          # the measurement's whole game from power on, seeds 0 to N-1
 FRESH = 'route-po-fresh'    # the official fresh set: the N seeds after WHOLE's
+PRODUCTS = 'stats'          # the landing's products (``land_products``): the store's part and the work folder
 TASK = 'Land'
 UNITS = 'units.json'        # a landing's queued jobs: piece -> detached unit
 RULE = ("the whole games that won: fewest cheated items (bombs, keys and rupees), then fewest frames, then the "
         "lowest seed")
-RUNS250_FILES = ('runs250.json', 'runs.jsonl', 'runs.jsonl.meta.json', 'runs.jsonl.stats.json', 'timing.json',
-                 'route.json')
-RUNS250_RULE = ("full_runs.py's: best and worst by furthest step, then fewest bombs and keys, then rupees, then "
-                "frames; stuck runs in different rooms (not the landing's best whole run)")
 DETACHED = re.compile(r'detached as (\S+);')
 
 
@@ -93,25 +95,34 @@ class LandError(RuntimeError):
 
 # ------------------------------------------------------------------------------------------------ the measurement
 
-def measurement_chains(route: str = ROUTE, runs: int = RUNS, sets: Optional[int] = None) -> list[tuple[str, list[str]]]:
-    """(segment, ``eval-chain`` arguments) of the official measurement (module doc): each segment of ``runs`` runs,
-    in route order, then the two whole-game sets from power on of ``sets`` games each (default ``runs``)."""
+PLAY = ('--act', 'model', '--clips', 'on')
+
+
+def measurement_chains(runs: int = RUNS, route: str = ROUTE) -> list[tuple[str, list[str]]]:
+    """(set, ``eval-chain`` arguments) of the official measurement (module doc): the two whole-game sets from power
+    on of ``runs`` games each, seeds 0 to ``runs`` - 1 and the ``runs`` after."""
+    whole = ['--runs', str(runs), *PLAY, '--route', route, '--power-on']
+    return [(WHOLE, whole), (FRESH, [*whole, '--first-seed', str(runs)])]
+
+
+def segment_chains(route: str = ROUTE, runs: int = RUNS) -> list[tuple[str, list[str]]]:
+    """(segment, ``eval-chain`` arguments) of each segment of the route's table (``eval_batch.route_segments``) from
+    its start state to the next checkpoint (``golden.checkpoints``: the step out of the next triforce; the last two to
+    the end), ``runs`` runs each, in route order: no longer a landing's (Dec 18), a tool's (``triforce arrivals``)."""
     # pylint: disable=import-outside-toplevel
     from ._native import route_steps
     from .eval_batch import route_segments
     from .golden import checkpoints
     from .room_stats import state_step
     plan, cuts = list(route_steps(route)), checkpoints(route)
-    play = ['--act', 'model', '--route', route, '--clips', 'on']
     chains = []
     for item in route_segments(route).segments.split():
         name, _, start = item.partition(':')
         stop = next((cut for cut in cuts if cut > state_step(plan, start)), None)
-        chains.append((name, ['--runs', str(runs), *play, *(['--from', start] if start != 'start' else []),
+        chains.append((name, ['--runs', str(runs), *PLAY, '--route', route,
+                              *(['--from', start] if start != 'start' else []),
                               *(['--stop-at', f'step:{stop}'] if stop is not None else [])]))
-    sets = runs if sets is None else sets
-    whole = ['--runs', str(sets), *play, '--power-on']
-    return [*chains, (WHOLE, whole), (FRESH, [*whole, '--first-seed', str(sets)])]
+    return chains
 
 
 def _thousands(runs: int) -> str:
@@ -337,22 +348,19 @@ def tree_files(folder: Path, under: str) -> dict:
     return {f'{under}/{path.relative_to(folder)}': path for path in sorted(folder.rglob('*')) if path.is_file()}
 
 
-def runs250_files(folder: Path, version: str) -> tuple[dict, dict]:
-    """(relative path -> source, the row's info) of ``250/`` from a ``full_runs.py runs250`` folder."""
+def products_files(folder: Path, version: str) -> tuple[dict, dict]:
+    """(relative path -> source, the row's info) of ``stats/`` from a ``land products`` folder (``land_products``);
+    LandError for a folder that is not one, or another version's."""
+    from .land_products import MANIFEST  # pylint: disable=import-outside-toplevel
     folder = Path(folder)
-    record_path = folder / 'runs250.json'
-    if not record_path.is_file():
-        raise LandError(f"{folder}: no runs250.json (`scripts/full_runs.py stats {folder}` writes it)")
-    record = json.loads(record_path.read_text(encoding='utf-8'))
-    if record.get('version') != version:
-        print(f"land: {record_path} says version {record.get('version')}; filed as {version}'s", file=sys.stderr)
-    files = {name: folder / name for name in RUNS250_FILES if (folder / name).is_file()}
-    if (folder / 'kept').is_dir():
-        files.update(tree_files(folder / 'kept', 'kept'))
-    return files, {'runs': (record.get('seeds') or {}).get('runs'), 'won': record.get('won'),
-                   'endings': record.get('endings'), 'record_version': record.get('version'),
-                   'team': record.get('team_name'), 'kept_rule': RUNS250_RULE,
-                   'kept': [(k.get('replay'), k.get('reasons')) for k in record.get('kept') or []]}
+    manifest_path = folder / MANIFEST
+    if not manifest_path.is_file():
+        raise LandError(f"{folder}: no {MANIFEST} (`triforce land products {version} --out {folder}` writes it)")
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    if manifest.get('version') != version:
+        raise LandError(f"{manifest_path}: the products of {manifest.get('version')}, not {version}")
+    files = {str(path.relative_to(folder)): path for path in sorted(folder.rglob('*')) if path.is_file()}
+    return files, {key: manifest.get(key) for key in ('games', 'won', 'sets', 'best', 'kept')}
 
 
 def also_files(also) -> dict:
@@ -366,17 +374,19 @@ def also_files(also) -> dict:
     return files
 
 
-def file_version(version: str, golden=None, measurement=(), runs250=None, also=(), repo: Optional[Path] = None,
-                 archive: bool = True) -> dict:
+def file_version(version: str, golden=None, measurement=(), products=None, also=(), repo: Optional[Path] = None,
+                 archive: bool = True, docs: Optional[Path] = None) -> dict:
     """Files ``version``'s parts (module doc) that are not filed, after verifying those that are; returns
     {part: 'filed' | 'verified'}.  ``best/`` needs the measurement: ``measurement``, else the filed ``1000/`` (a
-    filing stopped between the two); ``golden`` is optional.  Whenever ``best/`` is filed, its best run (and golden)
-    go into
-    ``repo`` (git's ``replays/``, default this checkout's) and, with ``archive``, to the backup: LandError when the
-    archive fails."""
+    filing stopped between the two); ``golden`` is optional; ``products`` (a ``land products`` folder) is filed as
+    ``stats/`` when its best run is the one filed.  Whenever ``best/`` is filed, its best run (and golden) go into
+    ``repo`` (git's ``replays/``, default this checkout's) and, with ``archive``, to the backup; whenever ``stats/``
+    is, its record goes into ``docs`` (default this checkout's ``docs/runs250/``) and its other kept runs, with
+    ``archive``, to the backup: LandError when an archive fails."""
     from . import store  # pylint: disable=import-outside-toplevel
     store.check_version(version)
-    filed = {row['part'] for row in store.version_replays(version)}
+    rows = {row['part']: row for row in store.version_replays(version)}
+    filed = set(rows)
     if 'best' in filed and '1000' not in filed:
         raise LandError(f"{version}: its best replays are filed without its 1000-run measurement: ask the lead (a "
                         f"filed part is never changed; `triforce-lead delete replays {version}/best`)")
@@ -384,8 +394,10 @@ def file_version(version: str, golden=None, measurement=(), runs250=None, also=(
     if problems:
         raise LandError(f"{version}'s filed replays are not as filed: {'; '.join(problems)}")
     repo = Path(repo) if repo is not None else paths.checkout() / 'replays'
+    docs = Path(docs) if docs is not None else paths.checkout() / 'docs' / 'runs250'
     done = {part: 'verified' for part in filed}
     plan = {}                       # part -> (files, info, source), everything read and checked before any filing
+    best_seed = rows['best']['info']['best']['seed'] if 'best' in filed else None
     if 'best' not in filed:
         if '1000' in filed:
             measurement = [paths.version_replays(version, '1000')]
@@ -393,6 +405,7 @@ def file_version(version: str, golden=None, measurement=(), runs250=None, also=(
             raise LandError(f"{version}: its 1000-run measurement is needed (--measurement)")
         segments, notes = read_measurement(measurement)
         best = pick_best(segments)
+        best_seed = best['seed']
         golden_path = golden_file(golden) if golden is not None else None
         golden_name, golden_record = (replay_record(golden_path, version, 'golden') if golden_path is not None
                                       else (None, None))
@@ -416,13 +429,20 @@ def file_version(version: str, golden=None, measurement=(), runs250=None, also=(
             files.update({golden_name: golden_path, golden_name[:-len('.tfreplay')] + '.json': _json(golden_record)})
             info['golden'] = golden_record
         plan['best'] = (files, info, ' '.join(str(path.resolve()) for path in replays.values()))
-    if runs250 is not None and '250' not in filed:
-        plan['250'] = (*runs250_files(Path(runs250), version), str(Path(runs250).resolve()))
+    if products is not None and PRODUCTS not in filed:
+        files, info = products_files(Path(products), version)
+        if (info['best'] or {}).get('seed') != best_seed:
+            raise LandError(f"{products}: the products' best run is seed {(info['best'] or {}).get('seed')}, the "
+                            f"landing's {best_seed}: products of another measurement")
+        check_in(docs, {f'{version}.json': Path(products) / 'record.json'}, dry=True)
+        plan[PRODUCTS] = (files, info, str(Path(products).resolve()))
     for part, (files, info, source) in plan.items():
         store.file_replays(version, part, files, info, source=source)
         done[part] = 'filed'
     if 'best' in done:
         publish(version, repo, archive)
+    if PRODUCTS in done:
+        publish_products(version, docs, archive)
     return done
 
 
@@ -444,6 +464,27 @@ def publish(version: str, repo: Path, archive: bool = True) -> list[Path]:
     return staged
 
 
+def publish_products(version: str, docs: Path, archive: bool = True) -> list[Path]:
+    """``version``'s filed record (``stats/record.json``) into ``docs`` as ``<version>.json`` (``check_in``: the
+    long-term record ``full_runs.py analyze`` compares) and, with ``archive``, its kept runs but the best (archived
+    with ``best/``) to the backup (``archive_replays.py --kind kept --label <reasons>``); both idempotent.  LandError
+    when an archive fails."""
+    from . import store  # pylint: disable=import-outside-toplevel
+    row = next(row for row in store.version_replays(version) if row['part'] == PRODUCTS)
+    folder = Path(row['path'])
+    staged = check_in(docs, {f'{version}.json': folder / 'record.json'})
+    for kept in (row['info'].get('kept') or []) if archive else []:
+        if kept['reasons'] == ['best']:
+            continue
+        code = subprocess.run([sys.executable, str(paths.checkout() / 'scripts' / 'archive_replays.py'), '--kind',
+                               'kept', '--label', '_'.join(kept['reasons']), '--version', version,
+                               str(folder / kept['file'])], check=False).returncode
+        if code:
+            raise LandError(f"archiving {version}'s kept run {kept['file']} to the backup failed (exit {code}); "
+                            f"`triforce land file {version}` again archives it")
+    return staged
+
+
 def _json(value: dict) -> bytes:
     return (json.dumps(value, indent=2) + '\n').encode()
 
@@ -452,7 +493,7 @@ def _json(value: dict) -> bytes:
 
 def describe(rows: list[dict]) -> dict:
     """A version's filed parts (``store.version_replays``) as the lookup prints them: the best run's and golden's
-    (a version landed before Dec 13) paths and records, the 1000 and 250 folders."""
+    (a version landed before Dec 13) paths and records, the measurement, products and 250 (before Dec 18) folders."""
     by_part = {row['part']: row for row in rows}
     out = {'version': rows[0]['version'], 'folder': str(Path(rows[0]['path']).parent)}
     if 'best' in by_part:
@@ -463,7 +504,7 @@ def describe(rows: list[dict]) -> dict:
             record = best['info'][kind]
             out[kind] = {**record, 'path': str(Path(best['path']) / record['file'])}
         out['also'] = [str(Path(best['path']) / name) for name in best['info'].get('also') or []]
-    for part in ('1000', '250'):
+    for part in ('1000', PRODUCTS, '250'):
         if part in by_part:
             out[part] = {'path': by_part[part]['path'], 'files': by_part[part]['files'], **by_part[part]['info']}
     return out
@@ -489,6 +530,10 @@ def lookup_lines(found: dict) -> list[str]:
         segments = found['1000']['segments']
         whole = ', '.join(f"{name} {s['won']} of {s['runs']} won" for name, s in segments.items() if s['whole'])
         lines.append(f"  1000    {found['1000']['path']}  ({len(segments)} chains; whole game: {whole})")
+    if PRODUCTS in found:
+        stats = found[PRODUCTS]
+        lines.append(f"  stats   {stats['path']}  ({stats['won']} of {stats['games']} won; the dungeon table, room "
+                     f"statistics, record, speed card, kept runs)")
     if '250' in found:
         lines.append(f"  250     {found['250']['path']}  ({found['250']['won']} of {found['250']['runs']} won)")
     return lines
@@ -553,23 +598,33 @@ def _unit_active(unit: str) -> bool:
 
 
 def queue_commands(args, version: str, work: Path) -> list[tuple[str, list[str]]]:
-    """(piece, the detached queue command) of each chain of ``version``'s measurement whose records are not in
+    """(piece, the detached queue command) of each set of ``version``'s measurement whose records are not in
     ``work``."""
     from .job import fit_description  # pylint: disable=import-outside-toplevel
     job = [*_triforce(), 'job']
     pieces = []
-    for name, chain in measurement_chains(sets=args.runs):
+    for name, chain in measurement_chains(args.runs):
         output = work / 'chains' / f'{name}.jsonl'
         if output.exists():
             continue
-        runs = int(chain[chain.index('--runs') + 1])
         spec = f"{name}: {shlex.join([*chain, '--replays', str(work / name), '--output', str(output)])}"
         pieces.append((name, [*job, 'run', '--agent', args.agent, '--task', TASK, '--subtask',
-                              f'{version}-{_thousands(runs)}-{name}',
-                              '--desc', fit_description(f"{version}'s official measurement: {name}, {runs} runs."),
+                              f'{version}-{_thousands(args.runs)}-{name}',
+                              '--desc', fit_description(f"{version}'s official measurement: {name}, {args.runs} "
+                                                        f"whole games from power on."),
                               '--detach', '--', *_triforce(), 'eval-batch', f'land-{version}-{name}', '--team',
                               args.team, '--chain', spec]))
     return pieces
+
+
+def products_command(args, version: str, measurement: list, out: Path) -> list[str]:
+    """The detached queue command of ``land products`` reading ``measurement`` into ``out``."""
+    from .job import fit_description  # pylint: disable=import-outside-toplevel
+    return [*_triforce(), 'job', 'run', '--agent', args.agent, '--task', TASK, '--subtask', f'{version}-products',
+            '--desc', fit_description(f"{version}'s dungeon table, room statistics, record, speed card and kept runs "
+                                      f"from its official sets."),
+            '--timeout', args.products_timeout, '--detach', '--', *_triforce(), 'land', 'products', version,
+            '--measurement', *map(str, measurement), '--out', str(out)]
 
 
 def _this_checkout():
@@ -584,9 +639,10 @@ def _this_checkout():
 
 def cmd_land(args) -> int:
     """``triforce land replays`` (module doc)."""
-    # pylint: disable=import-outside-toplevel
+    # pylint: disable=import-outside-toplevel,too-many-branches
     from . import store
     from .job import fit_description
+    from .land_products import MANIFEST
     version = store.check_version(args.version)
     _this_checkout()
     filed = {row['part'] for row in store.version_replays(version)}
@@ -594,12 +650,12 @@ def cmd_land(args) -> int:
     golden, measurement = args.golden, list(args.measurement or [])
     wanted = set()
     if '1000' not in filed and not measurement:
-        wanted |= {name for name, _ in measurement_chains(sets=args.runs)}
+        wanted |= {name for name, _ in measurement_chains(args.runs)}
+    units = read_units(work)
     if wanted:
         if args.team is None:
             raise LandError("--team: the team whose measurement is queued (or adopt it with --measurement)")
         chains = work / '1000'
-        units = read_units(work)
         live = {piece: unit for piece, unit in units.items() if piece in wanted and _unit_active(unit)}
         pieces = [(piece, command) for piece, command in queue_commands(args, version, chains)
                   if piece in wanted and piece not in live]
@@ -608,35 +664,68 @@ def cmd_land(args) -> int:
                 print(f"# {piece}: running as {unit}")
             for piece, command in pieces:
                 print(f"# {piece}\n{shlex.join(command)}")
-            return 0
-        work.mkdir(parents=True, exist_ok=True)
-        for piece, command in pieces:
-            shutil.rmtree(chains / piece, ignore_errors=True)      # a failed run's replays: played again
-            units[piece] = _detached(command)
-            (work / UNITS).write_text(json.dumps(units, indent=1) + '\n', encoding='utf-8')
-        code = _wait([*live.values(), *(units[piece] for piece, _ in pieces)])
-        if code:
-            raise LandError(f"a piece of {version}'s landing failed (exit {code}); what is done is in {work} "
-                            f"(run this again: a piece with its output or a running job is not queued again)")
-        measurement = measurement or ([chains] if '1000' not in filed else [])
-    elif args.plan:
-        print(f"land: nothing to queue for {version} but the filing")
+        else:
+            work.mkdir(parents=True, exist_ok=True)
+            for piece, command in pieces:
+                shutil.rmtree(chains / piece, ignore_errors=True)      # a failed run's replays: played again
+                units[piece] = _detached(command)
+                (work / UNITS).write_text(json.dumps(units, indent=1) + '\n', encoding='utf-8')
+            code = _wait([*live.values(), *(units[piece] for piece, _ in pieces)])
+            if code:
+                raise LandError(f"a piece of {version}'s landing failed (exit {code}); what is done is in {work} "
+                                f"(run this again: a piece with its output or a running job is not queued again)")
+        measurement = [chains]
+    reading = measurement or [paths.version_replays(version, '1000')]
+    products = None
+    if PRODUCTS not in filed:
+        products = work / PRODUCTS
+        live = units.get(PRODUCTS) if units.get(PRODUCTS) and _unit_active(units[PRODUCTS]) else None
+        if args.plan:
+            print(f"# {PRODUCTS}: running as {live}" if live else
+                  f"# {PRODUCTS}\n{shlex.join(products_command(args, version, reading, products))}")
+        elif live or not (products / MANIFEST).is_file():
+            if not live:
+                shutil.rmtree(products, ignore_errors=True)                # a failed reading's products: again
+                work.mkdir(parents=True, exist_ok=True)
+                units[PRODUCTS] = live = _detached(products_command(args, version, reading, products))
+                (work / UNITS).write_text(json.dumps(units, indent=1) + '\n', encoding='utf-8')
+            code = _wait([live])
+            if code:
+                raise LandError(f"reading {version}'s official sets failed (exit {code}); what is done is in {work} "
+                                f"(run this again)")
+    if args.plan:
+        if not wanted and products is None:
+            print(f"land: nothing to queue for {version} but the filing")
         return 0
     command = [*_triforce(), 'job', 'run', '--agent', args.agent, '--task', TASK, '--subtask', f'{version}-file',
-               '--desc', fit_description(f"Files {version}'s best run, 1000-run measurement and 250 test in "
-                                         f"the store."),
+               '--desc', fit_description(f"Files {version}'s best run, official sets and their products in the "
+                                         f"store."),
                '--timeout', args.file_timeout, '--detach', '--', *_triforce(), 'land', 'file', version,
-               '--repo', str(paths.checkout() / 'replays'),
+               '--repo', str(paths.checkout() / 'replays'), '--docs', str(paths.checkout() / 'docs' / 'runs250'),
                *(['--golden', str(golden)] if golden is not None else []),
                *(['--measurement', *map(str, measurement)] if measurement else []),
-               *(['--runs250', str(args.runs250)] if args.runs250 else []),
+               *(['--products', str(products)] if products is not None else []),
                *(['--also', *map(str, args.also)] if args.also else [])]
     code = _wait([_detached(command)])
+    made = bool(wanted) or products is not None
     if code:
-        raise LandError(f"filing {version} failed (exit {code})" + (f"; the work is kept in {work}" if wanted else ''))
-    if wanted and not args.keep_work:
+        raise LandError(f"filing {version} failed (exit {code})" + (f"; the work is kept in {work}" if made else ''))
+    if made and not args.keep_work:
         shutil.rmtree(work, ignore_errors=True)
     return show(version)
+
+
+def cmd_products(args) -> int:
+    """``triforce land products`` (a job of the queue: it reads every game of the sets)."""
+    # pylint: disable=import-outside-toplevel
+    from . import store
+    from .jobs import require_job
+    from .land_products import products
+    require_job()
+    manifest = products(store.check_version(args.version), args.measurement, args.out, args.models_dir)
+    print(f"land: {args.version}'s products from {manifest['games']} games ({manifest['won']} won) in {args.out}: "
+          f"{', '.join(manifest['files'])}")
+    return 0
 
 
 def cmd_file(args) -> int:
@@ -644,7 +733,8 @@ def cmd_file(args) -> int:
     from .jobs import require_job  # pylint: disable=import-outside-toplevel
     require_job()
     repo = args.repo or paths.checkout() / 'replays'
-    done = file_version(args.version, args.golden, args.measurement or [], args.runs250, args.also or [], repo)
+    done = file_version(args.version, args.golden, args.measurement or [], args.products, args.also or [], repo,
+                        docs=args.docs)
     print(f"land: {args.version}: " + ', '.join(f'{part} {what}' for part, what in done.items()))
     if 'best' in done and _in_git(repo):
         print(f"land: the best replays are in {repo} ({_git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')}), "
@@ -675,34 +765,46 @@ def main(argv=None) -> int:
     land.add_argument('--team', default=None, help="the store's team the version plays (to queue its races)")
     land.add_argument('--agent', required=True, help="the queue's agent of the jobs")
     land.add_argument('--file-timeout', default='90m', help="the filing job's --timeout (default 90m)")
+    land.add_argument('--products-timeout', default='4h', help="the products job's --timeout (default 4h)")
     land.add_argument('--keep-work', action='store_true', help="keep the work folder of queued pieces once filed")
     land.add_argument('--plan', action='store_true', help="print the queue commands; queue nothing")
     land.add_argument('--runs', type=int, default=RUNS,
                       help=f"games in each official whole-game set from power on (default {RUNS}, a candidate's; the "
                            f"final accepted model's: 2500)")
+    products = sub.add_parser('products', help="the dungeon table, room statistics, record, speed card and kept runs "
+                                               "of a measurement's official sets, into a folder (a job of the queue)")
+    products.add_argument('version')
+    products.add_argument('--measurement', type=Path, nargs='+', required=True,
+                          help="the measurement's folders: <set>/ replays, chains/ records (a filed 1000/ too)")
+    products.add_argument('--out', type=Path, required=True, help="the folder written (refused if it holds anything)")
+    products.add_argument('--models-dir', default=None,
+                          help="models root of the room scope's evaluations (default the current team's)")
     file_ = sub.add_parser('file', help="file a version's adopted pieces (a job of the queue)")
     file_.add_argument('version')
     file_.add_argument('--repo', type=Path, default=None,
                        help="git's replays/ the best run (and golden) go into (default this checkout's)")
+    file_.add_argument('--docs', type=Path, default=None,
+                       help="where the record goes as <VERSION>.json (default this checkout's docs/runs250/)")
+    file_.add_argument('--products', type=Path, default=None, help="a `land products` folder, filed as stats/")
     for parser_ in (land, file_):
         parser_.add_argument('--golden', type=Path, default=None,
                              help="a golden race's replay (or its folder), optional")
         parser_.add_argument('--measurement', type=Path, nargs='+', default=None,
-                             help="the 1000-run measurement's folders: <segment>/ replays, chains/ records")
-        parser_.add_argument('--runs250', type=Path, default=None, help="the 250-run test's folder")
+                             help="the official sets' folders: <set>/ replays, chains/ records")
         parser_.add_argument('--also', type=Path, nargs='+', default=None,
                              help="folders filed as best/<folder>/ (other runs worth watching)")
     verify = sub.add_parser('verify', help="re-hash a version's filed replays against their rows")
     verify.add_argument('version')
     args = parser.parse_args(argv)
-    return _run({'replays': cmd_land, 'file': cmd_file, 'verify': cmd_verify}[args.command], args, 'land')
+    return _run({'replays': cmd_land, 'products': cmd_products, 'file': cmd_file, 'verify': cmd_verify}[args.command],
+                args, 'land')
 
 
 def lookup_main(argv=None) -> int:
     """``triforce replays [VERSION]``."""
     parser = argparse.ArgumentParser(prog='triforce replays', description="Where a landed version's replays are: "
-                                     "its best whole run, its golden run (if any), its 1000-run measurement, its "
-                                     "250-run test "
+                                     "its best whole run, its golden run (if any), its official sets, their "
+                                     "products, its 250-run test (before Dec 18) "
                                      "(the shared store's replays/; triforce land).")
     parser.add_argument('version', nargs='?', help="one version (default: every landed version)")
     parser.add_argument('--json', action='store_true')

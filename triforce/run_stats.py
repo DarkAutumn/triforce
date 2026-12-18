@@ -1918,6 +1918,26 @@ def speed_source(ref: str) -> dict:
     return load(ref)
 
 
+def join_sets(sets: list, name: str) -> dict:
+    """Sets of whole games on distinct seeds (a landing's two official sets: ``speed_source``'s) as one for the speed
+    card: their runs one after the other, each route step's room (``time``) from the first set that entered it, the
+    first set's provenance."""
+    keys = ('seeds', 'result', 'end', *ITEM_RUN_FIELDS)
+    steps = sorted({step for s in sets for step in s['runs'].get('enter') or {}}, key=int)
+    runs = {key: [value for s in sets for value in s['runs'][key]] for key in keys}
+    runs['enter'] = {step: [value for s in sets
+                            for value in (s['runs'].get('enter') or {}).get(step) or [None] * len(s['runs']['seeds'])]
+                     for step in steps}
+    seen = runs['seeds']
+    if len(set(seen)) != len(seen):
+        raise ValueError(f"{name}: sets that share seeds are not one set of games")
+    time_ = {}
+    for s in sets:
+        for step, entry in (s.get('time') or {}).items():
+            time_.setdefault(step, entry)
+    return {'id': None, 'name': name, 'provenance': sets[0]['provenance'], 'time': time_, 'runs': runs}
+
+
 def parse_since(text: Optional[str]) -> Optional[float]:
     """``24h``, ``30m``, ``2d`` -> seconds."""
     if not text:

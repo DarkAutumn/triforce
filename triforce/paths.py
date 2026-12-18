@@ -245,8 +245,9 @@ def job_dir(job: str, label: str) -> Path:
 
 
 # The parts of a landed version's replays (``<store>/replays/<version>/<part>/``, ``triforce.land``): the golden run
-# and the best whole run, the official 1000-run measurement, the 250-run test.
-REPLAY_PARTS = ('best', '1000', '250')
+# and the best whole run, the official measurement (the two whole-game sets), their products (Dec 18: the dungeon
+# table, room statistics, record, speed card and kept runs), the 250-run test of a version landed before Dec 18.
+REPLAY_PARTS = ('best', '1000', 'stats', '250')
 
 
 def replays_dir() -> Path:

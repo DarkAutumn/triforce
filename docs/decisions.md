@@ -4776,3 +4776,31 @@ holds the research, the design and the proof.
 - **More games to mine from** (the owner, Dec 14): the final accepted model's two whole-game sets from power on are
   2,500 games each instead of 1,000 ("ONLY for the final accepted model. This should help us get more replays to
   mine from"); candidates before the pick keep 1,000.
+
+## 2026-12-18 — A landing is measured by its two official sets alone: no 250 test, no segment chains (the owner)
+
+- **What:** the owner: "I want you to drop the 250 runs and the 18x1000 segmented runs. With 5000 total games, you
+  should be able to pull room/route statistics from those, and the extra 250 runs are not needed...you can pull the
+  games and data from the 5000." A landed version's official measurement is only its two sets of whole games from
+  power on, 2,500 games each, seeds 0-2499 and 2500-4999 (`triforce land replays VERSION --runs 2500`). The 250-run
+  test (`scripts/full_runs.py runs250`, the landing's `--runs250`, removed) and the 18 segment chains of 1000 runs
+  (`target/r56-chains/VERSION-*`) are no longer played at a landing; as with the golden race (Dec 13) their code
+  stays and works (`full_runs.py runs250`, `triforce eval-batch --chains`, `land.segment_chains` for `triforce
+  arrivals`), run only when asked. 2.0.5.0 is the first version landed this way.
+- **What the landing reports now, all from the 5,000 games** (`triforce land products`, filed as the store's
+  `replays/VERSION/stats/`): the dungeon-by-dungeon table (`dungeons.md`: each dungeon and leg, entered → finished,
+  where the others end, deaths, stucks and hits per room); zelda-map's room statistics (`room-stats.json`, the map's
+  default); the 250 test's record over every game (`record.json`, committed as `docs/runs250/VERSION.json` with
+  `test: official-sets`: endings, triforce rates, deaths and stucks per room and step, hits and hearts per visit,
+  cheated items, median frames to each triforce; no bomb metrics); the best run (fewest cheated items, then fewest
+  frames: the one `best/` files), the worst and up to 3 stuck runs in different rooms (`kept/`); the speed card.
+- **A dungeon's rate from whole games** is conditional on entering it, as a whole game plays it: over the games that
+  reached the dungeon's entrance step, those that reached the next segment's start (Dungeon 9: won), each arriving
+  with the health, items, time and frame rule its own game gave it. The segment chains' rate was over 1000 runs
+  started from one saved state at the entrance, so every run arrived the same way. The new number is over fewer
+  games for the later dungeons (Dungeon 9's are only the games that survived eight dungeons, about 70% of them) and
+  measures the dungeon as the game reaches it; the comparison on 2.0.4.0's two 1000-game sets is in
+  `docs/retrospectives/2.0.4.md` "Dungeon by dungeon".
+- **Why:** 5,000 recorded games hold every room and route statistic the segment chains and the 250 test gave, from
+  the play that counts (power on, whole games), with every game's replay to mine; the extra 18,250 runs a landing
+  cost queue time and gave numbers from start states no game plays.

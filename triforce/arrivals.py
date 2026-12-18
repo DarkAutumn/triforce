@@ -625,11 +625,11 @@ def _problem_of(args) -> Optional[str]:
 def plan(name: str, team: str, arrivals: str, runs: int, first_seed: int, segments: Optional[list], route: str,
          agent: str) -> str:
     """The queue command of the two-way measurement: every segment of the route's table that starts from a saved
-    state (``land.measurement_chains``; ``segments``: only these), once from that state and once from ``arrivals``
+    state (``land.segment_chains``; ``segments``: only these), once from that state and once from ``arrivals``
     at its door, the same seeds, as one ``eval-batch``."""
-    from .land import measurement_chains    # pylint: disable=import-outside-toplevel
+    from .land import segment_chains    # pylint: disable=import-outside-toplevel
     chains = []
-    for segment, args in measurement_chains(route, runs):
+    for segment, args in segment_chains(route, runs):
         if '--from' not in args or (segments and segment not in segments):
             continue
         args = [*args, '--first-seed', str(first_seed)]

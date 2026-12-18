@@ -541,8 +541,8 @@ def main(argv=None):
                                 "new|show|ready|blockers|path|mine|who|item|history|add|start|done|link|export|...)")
     sub.add_parser('store', help="where the shared things are and what the shared store holds (triforce store "
                                  "paths|data|runs|teams|summaries|outputs|log|view)")
-    sub.add_parser('land', help="land a version's replays in the store: its best whole run, its "
-                                "1000-run measurement and 250-run test (triforce land replays|file|verify)")
+    sub.add_parser('land', help="land a version's replays in the store: its official sets, their products and its "
+                                "best whole run (triforce land replays|products|file|verify)")
     sub.add_parser('replays', help="where a landed version's replays are (triforce replays [VERSION])")
     sub.add_parser('train', help="python -m triforce.train ...")
     sub.add_parser('run', help="python -m triforce.run ...")

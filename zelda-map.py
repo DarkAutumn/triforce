@@ -43,15 +43,18 @@ room is too small for it (zoom in, or select the room: the sidebar has all of it
 overworld at its fitted zoom), or a room too small even for its step numbers that way, shows the brief text: the id,
 every step number, then the notes.
 
-The scopes come from a room-stats file (``triforce room-stats TAG``, ``triforce.room_stats``; the newest
-``*-room-stats.json`` in ``target/r56-chains`` unless ``--stats FILE``):
+The scopes come from a room-stats file (``triforce.room_stats``; ``--stats FILE``, else the newest landed version's
+``~/triforce-shared/replays/<VERSION>/stats/room-stats.json``, else the newest ``*-room-stats.json`` in
+``target/r56-chains``).  A landing's (since Dec 18, ``triforce land products``) is read from its two official sets of
+whole games from power on: every scope's runs are the games that reached its start, each from there on, so a
+segment's death rate is per game that entered it, as a whole game plays it.  A segment chain's file (``triforce
+room-stats TAG``) has each scope from chain runs started at its first room's saved state:
 
-- **Game start**: chain runs from the game start to the end of the game; the death rate is the share of all runs that
+- **Game start**: runs from the game start to the end of the game; the death rate is the share of all runs that
   died in the room, the chance of dying there on a run from the game start.
 - **Segment** (the second row picks it): the route cut at the dungeon exits, To D2 (start -> out of Dungeon 2), To
-  D1, To D3, To D4, To D5, each from chain runs started at its first room; or a dungeon alone (D2 .. D5 alone, from
-  its entrance).  The death rate is per run started on the segment.  Rooms the segment's runs never entered are
-  dimmed.
+  D1, To D3, To D4, To D5, each from its first room; or a dungeon alone (D2 .. D5 alone, from its entrance).  The
+  death rate is per run started on the segment.  Rooms the segment's runs never entered are dimmed.
 - **Room only**: the single-room evaluations of the models that played the chains; the death rate is per isolated
   episode that entered the room.
 
@@ -126,7 +129,8 @@ from triforce._native import route_steps as native_route_steps
 from triforce.eval_batch import GAME_START
 from triforce.paths import STATES_DIR
 from triforce.room_stats import BOTH, CHAINS_DIR, ROOM_SCOPE, SCOPES as STAT_SCOPES, SWITCHES, load_evals_by_clips
-from triforce.room_stats import newest as newest_stats, parse_room_key, read as read_stats, room_entries, room_key
+from triforce.room_stats import landed as landed_stats, newest as newest_stats, parse_room_key, read as read_stats, \
+    room_entries, room_key
 
 ROOT = Path(__file__).resolve().parent
 VIDEO_PY = ROOT / 'video' / 'py'       # the video's Python library, trivideo (video/DESIGN.md)
@@ -2188,8 +2192,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="draw this route over the map: a routes.yaml route or a draft of "
                              "triforce/draft_routes.yaml (default: none; the Route selector changes it)")
     parser.add_argument('--stats', type=Path, default=None, metavar='FILE',
-                        help="a room-stats file (triforce room-stats; default: the newest *-room-stats.json in "
-                             "<repo>/target/r56-chains, re-found on Reload)")
+                        help="a room-stats file (triforce room-stats; default: the newest landed version's "
+                             "<store>/replays/VERSION/stats/room-stats.json, from its official sets, else the newest "
+                             "*-room-stats.json in <repo>/target/r56-chains, re-found on Reload)")
     parser.add_argument('--clips', default='on', choices=[switch for switch, _ in CLIPS_CHOICES],
                         help="the clips selector: the visits and the route's way with the clips switch on (the "
                              "default since Nov 19: the route as it is played, the clip way through every stretch), "
@@ -2234,8 +2239,9 @@ def main(argv=None) -> int:
     app.setApplicationName('zelda-map')
     apply_theme(app)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    stats = args.stats or landed_stats()
     window = MapWindow(registry.models_root(args.models_dir), pictures, states, rooms, run_id=args.run_id,
-                       route=args.route, stats_path=args.stats, stats_dir=None if args.stats else CHAINS_DIR,
+                       route=args.route, stats_path=stats, stats_dir=None if stats else CHAINS_DIR,
                        clips=args.clips)
     window.resize(1600, 960)
     window.show()
