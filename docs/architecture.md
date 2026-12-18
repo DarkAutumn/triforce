@@ -31,7 +31,7 @@ flowchart LR
 | `crates/theater` | Replays for watching: `queues.rs` (`Queues`: `success`/`stuck`/`died`/`random` first-in-first-out and `best`, the top runs seen), `feed.rs` (`Feed`: the background thread that files every finished run of a `Producer` and pauses it while nothing is wanted), `screen.rs` (`Screen`: one thread per cell playing a replay at a frame rate, one cell heard), `speaker.rs` (`Ring`, `Speaker`: the sound device, `cpal`), `overlay.rs` (the controller drawn into a frame). Knows replays and the emulator only. |
 | `crates/policy` | `Policy`: the network's Rust copy that acts inside the pool (forward pass, masked heads, keyed Gumbel noise `noise.rs`). |
 | `crates/tools` | The `tf` CLI (below). |
-| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `runplan.py` / `runplan_cli.py` (the run plan, `triforce plan`; Dec 8), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
+| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `runplan.py` / `runplan_cli.py` (the run plan, `triforce plan`; Dec 8), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; `visit_index.py` (a set's visits that qualify as demonstrations, and the mined demonstrations: `docs/lab.md` "Mined demonstrations"; 2.0.5.0) and `split_corpus.py` (`python -m triforce.split_corpus scan|rewalk|finish|status`: the corrected split-swing corpus, every swing judged by `zelda::swing_check` and the wrong ones rewalked by the student, a demos snapshot with its manifest; `docs/split-corpus.md`, 2.0.5.1); thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
 
 ## Processes and threads
 
@@ -223,6 +223,18 @@ false) turns one on. `penalty-attack-miss` charges none of them (CANDLE's fire h
 look-ahead or other critic term was added. The observation spells their mask bits out (`link`'s
 `recorder_usable`, `food_usable`, `candle_usable`), as `bomb_usable` and `clip_usable_*` do: whether the room heard
 the recorder or a blue candle's fire was used, and the family's switch, are visible nowhere else.
+
+**The split swing** (action schema 5, docs/split-swing-design.md): `items: {split_swing: true}` (`ItemsConfig`,
+default false and not written then) has `SpecialistEnv` and chains turn on `Session::set_split_swings` for the acting
+family, so the mask offers `SWORD d SPLIT` and `BEAMS d SPLIT` where `zelda::split::allow_splits` finds the turn
+safe; off, every mask is bit for bit today's. The critic pays a split `reward.split_one_side` (default
+`critic::SPLIT_ONE_SIDE`, 0.85) of the plain swing's V for one side hit and `reward.split_both` (default 1.7) for both
+(V: `reward-beam-hit`'s 0.5 when that branch pays, else `reward-hit`'s 0.25; decayed once for the step):
+`reward-split-swing-hit` inside the clamp, `reward-split-swing-second` (the rest of the two-sided total) outside it;
+no side hit is the plain miss. A predicted beam hit counts for the side the beam left toward
+(`Change::split_sides_hit`), so its take-back removes that side. `reward-beam-timed`, `BeamStats::shots_lined` and
+`penalty-exposed-attack` read the beam's way (`beams::shot_direction`: the action's direction, the opposite when
+the turn never landed by frame 12). `history` sets `duration_1` beside `kind_SWORD`/`kind_BEAMS` for a split.
 
 BOMB follows the acting family's `items: {bombs: MODE}` (`env::config::BombUse`, the owner Nov 11; in `SpecialistEnv` and
 chains, recomputed every step): `never`; `tenth`, only for the 10th damage-free kill (`$50` HelpDropCount = 9: a
@@ -1789,8 +1801,8 @@ gets this price, not a new `keep_out`. The price proposed for the union arm's go
 pair nets −1.0, the undoing of a key pickup (`reward-gained-keys`, 1.0) and twice a wasted bomb the route needs (−0.5:
 a key is rarer, the room item the only one, asm:Drop_ItemTable drops none) for a key the route's exact ledger misses
 later as a cheated one, a twentieth of a death's terminal (20). `crates/env/tests/key_waste.rs` plays it on 2.0.4.0's
-arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance; `tests/test_key_waste.py` keeps it out
-of every `d3first` task.
+arm G in 7x1b (seed 1089's clip in the corpus) and on Dungeon 1's entrance. From 2.0.5.0 the d3first generation prices
+it at 5.0 in every task (`_generation.yaml`; goriya's 1.5 gone), pinned by `tests/test_key_waste.py`.
 The Goriya teacher's penalty (round 40, "The Goriya teacher"; the owner, Nov 26: "penalize attacking near projectiles
 if there's no enemies near the agent, and let the getting-hit penalty do the rest if there are nearby enemies"):
 `reward.exposed_attack_penalty` (default 0, off; ≥ 0) is `penalty-exposed-attack`, the value times the shaping scale,
@@ -1877,9 +1889,12 @@ step, as `reward-heart-value` / `penalty-heart-value`, beside the flat `penalty-
 `reward-gained-health`; `cap: C` (2.0.4.0; 0 = none) holds that term to at most C in size on the step Link dies
 (the killing hit alone: a hit Link lives through and a pickup keep their full price, so a hit and its heals net 0);
 `min_per_heart: X` (TrapPrice, Dec 11; 0 = off, and needs `potential`) makes a hit Link lives through cost at least X
-a heart lost in that term (the refit table charges 0-0.1 for a heart lost near the top of 9:0x30 and 9:0x04); the
-heals back pay the potential alone, so a hit and its heals net the floor's shortfall, at most 0, and the killing blow
-and the quit term below are untouched;
+a heart lost in that term, cell by cell of the curve (2.0.5.0: each half-heart cell of the fall pays the larger of
+its potential term and X × 0.5, `WayCurve::floored_fall`, so a 2-heart hit costs what four half-heart hits over the
+same hearts do); the heals back pay the potential alone, so a hit and its heals net the floor's shortfall, at most
+0, and the killing blow and the quit term below are untouched. 2.0.5.0's 25 priced d3first tasks (the 15 dungeon
+tasks and the 10 overworld families) state one block, `specialists/d3first/_heart_price.yaml`: `{exit: true,
+potential: 20, cap: 1, min_per_heart: 0.6}`;
 in a task with `potential` set, a failure ending other than a death (a wrong exit, `stuck`, a stall the task's
 `endings` name a failure; not a bootstrapped truncation) pays `penalty-heart-value-quit` on its step: the killing
 blow's term from the hearts Link ends with, capped the same (2.0.4.0, TrapRoom: without it a death cost the capped
@@ -2072,8 +2087,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   priced: a bomb in a shut wall's or rock wall's reach (the route's wall bombs, 9:0x56's under its fight), a
   `bomb_weapon` room's, the 10th damage-free kill's try, a predicted hit that misses (the spoil's), a room with no
   monster a bomb hurts (the efficacy mask's case), a bomb still burning when Link leaves.
-- `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted` and `reward-manhandla-hand` sit outside the
-  step's ±1 clamp.
+- `penalty-unlanded-credit`, `penalty-bomb-spoiled`, `penalty-bomb-wasted`, `reward-manhandla-hand` and
+  `reward-split-swing-second` sit outside the step's ±1 clamp.
 
 Bombs (the owner, Nov 11): placing one costs `penalty-bomb-used` (−0.25, also what a bomb that hits nothing costs), each
 hit its own look-ahead credits to it pays `reward-bomb-hit` (0.5, plus the usual `reward-hit`), a 10th damage-free kill
@@ -3233,6 +3248,30 @@ file; the tools write it themselves, nobody runs anything for it.
   owner (default: the agent and task of the queue job whose command wrote the file, whose `--checkpoint` overrides
   also name the arm) and writes nothing beside the source. ID is a store id or a unique part of one; PATH a
   statistics file or an output with one beside it.
+- **The speed card** (2.0.5.1; the owner: speed is becoming the primary metric, the median and best times of
+  uncheated wins with a floor on wins). `triforce stats speed SET [--base BASE] [--threshold M:SS ...] [--names SET
+  [BASE]]` prints, for a chain of whole games from power on (an official set: `~/triforce-shared/replays/<VERSION>/
+  1000/chains/route-po-fresh.jsonl`): the wins and their rate ± se; the **uncheated** wins (no cheated bomb, key or
+  rupee: the run's `cheated_bombs`, `cheated_keys`, `cheated_rupees` all 0; a win whose records lack them is never
+  uncheated, and is counted aside); the board times of the wins and of the uncheated wins, best / p10 / median / p90
+  (nearest rank); wins inside 35:00 and 34:00 (the owner, Dec 17; `run_stats.INSIDE`) with the uncheated ones; uncheated wins (and all
+  wins) at or under each `--threshold`, default 30:00 (the owner's final goal, Dec 18: an uncheated win under 30
+  minutes) and 30:45 (the #50 target 2.0.5.0 reached): a win of F frames is at or under T when F ≤ T × 60.0988 (`board.NES_FPS`, `run_stats.within`);
+  and **where the time goes**: each dungeon `dN` (from entering it until Link is on the overworld with its triforce)
+  and the leg after it `post-dN`, cut at `eval_batch.route_segments`' milestone rooms (the steps' rooms are the
+  file's own), the median over the wins of the frames to entering its end and of the frames it took; Dungeon 9 ends
+  at Zelda. With `--base` (the same seeds) it pairs by seed: the win and uncheated-win differences ± se, and over the
+  games both won the median win of each, the difference of the medians and the mean paired difference ± se, and each
+  dungeon's and leg's medians over those games and their difference. A board time here is the chain record's
+  `frames` (power on's first controllable frame to the end); the board's own (`board.board_time`, played from the
+  replay: the landing's `best/*.json` `board_frames`) differs by a few frames (2.0.4.0's best, seed 314: 119,555
+  against 119,556; 2.0.3.0's, seed 1227: 119,329 against 119,325). SET and BASE are what `show` takes, or a chain's
+  jsonl: its statistics beside it when they hold the per-run cheated items, else (files written before 2.0.5.0, every
+  official set to 2.0.4.0's) the records are read again (a job: `triforce job run --express`, about a minute for two
+  1000-game sets; nothing written or registered). The check (Dec 17), 2.0.4.0 against 2.0.3.0 on both official sets,
+  agrees with the landings' figures (`docs/model-versions.md`): fresh 623 (441), +18.2 ± 2.2 points, the median win
+  34:11.688 (33:56.080), 617 (439) inside 37:00, 27 (29) uncheated with the best 33:34.233 (33:05.547), +15.7 ± 3.6 s
+  in the 274 games both won; seeds 0-999 591 (467), +12.4 ± 2.2, 36 (29) uncheated, the best 33:09.307 (33:05.813).
 - **The new counters** (`zelda::beams`, round 40; additive, nothing a network sees or a reward pays): `shots_hit`, a
   step on which Link's flying sword shot stopped (slot $0E left state $10: asm:SwordShot_CheckMonsterCollision ends a
   shot on any monster it overlaps through asm:SwordShot_HandleBlocked, and the room bounds stop it the same way,

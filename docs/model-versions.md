@@ -7,11 +7,11 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The best model: 2.0.4.0** (`gen4-one/u-s1`; the store's current team, what `play-zelda.py` plays): 623 of 1000
-whole games from power on on fresh seeds 1000-1999 against 2.0.3.0's 441 (+18.2 ± 2.2, paired), 591 on seeds 0-999
-(467), 617 wins inside 37:00 against 439; a little slower where both win (the median win 34:11.7 against 33:56.1).
-The best is not always the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster
-wins.
+**The best model: 2.0.5.0** (`gen5-one/u2-s1`; the store's current team, what `play-zelda.py` plays): 3,333 of
+5,000 whole games from power on (1,718 of 2,500 on seeds 0-2499, 1,615 of 2,500 on fresh seeds 2500-4999), the
+median win 31:44.4 (2.0.4.0 34:11.7), the best uncheated win 30:43.714, under the owner's #50 target of 30:45. The
+goal is now an uncheated win under 30:00 (the owner, Dec 18). The best is not always the newest (decisions
+2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
 
@@ -32,13 +32,19 @@ wins.
 - **The current numbers** (decisions 2026-11-26 and 2026-11-27): the first fresh generation's one network,
   `gen1-one/c1-768`, is **2.0.1.0**, stamped at its 1000-run chains; an improvement on it is 2.0.1.1, 2.0.1.2, ...;
   the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the third's, `gen3-one/a3-mwg-s1`,
-  is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the next is 2.0.5.0.
+  is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the fifth's, `gen5-one/u2-s1`, is
+  **2.0.5.0** (Dec 18); the next is 2.0.5.1.
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
 what the model was, a list of what it changed against the versions before it, by theme, and **Results**. A "segment"
 is a chain from a fixed start state to the next milestone, 1000 runs unless said, models alone; "the full route" is a
 single run from the game's start; "clips on | off" gives both switch states where they were measured (from round 26
-on, clips only). The "250 test" is 250 runs of `d3first` from console power on (`docs/runs250/`). The honest
+on, clips only). The "250 test" is 250 runs of `d3first` from console power on (`docs/runs250/`). **From 2.0.5.0 on
+(the owner, Dec 18) a landed version is measured only by its two official sets of whole games from power on** (2,500
+each, seeds 0-2499 and 2500-4999): its dungeon-by-dungeon table, room statistics, 250-test record
+(`docs/runs250/<version>.json`, `test: official-sets`), speed card and kept runs come from those games
+(`~/triforce-shared/replays/<version>/stats/`), and a dungeon's rate is then over the games that entered it, not from
+a start state: no segment chain and no 250 test is played. The honest
 planner (from 1.5.0.1) is an act mode that tries each action on redrawn random numbers first; its numbers are
 reported beside the models', never as the model's. Where a number was not measured, the entry says so. **Dates**
 (2026 unless given) are commit dates: from the commit that set `VERSION` to the number to the release tag's commit
@@ -870,6 +876,78 @@ PPO (arm M did not win Dungeon 3).
 team loads, `--route d2first` does not play. Replays are version 7 (states in format 7); every older replay still
 verifies and plays. 2.0.3.0 is played from its own code: a worktree at `v2.0.3.0` (or `../triforce-gen46`) with
 `--team 2.0.3.0`.
+
+### 2.0.5.0 (Dec 13-18: r45-int's code at `f119adcc`, `VERSION` at `a669cbc1` on `land205`; landed Dec 18, tag `v2.0.5.0`; `docs/retrospectives/2.0.5.md`)
+
+The fifth fresh generation, one network: `gen5-one/u2-s1`, a 768-wide `hitnet` in every `d3first` slot, every
+weight trained from scratch on this version's code: sixteen group teachers (Wallmaster as two room teachers), one
+student copied from them and corrected once (`gen5-one/c1-768`), then PPO arms and two unions. The pick is U2's
+seed 1: goriya, Digdogger and the Wizzrobes freed together from N's seed 2. **The best model** from its landing,
+and the first version whose best uncheated win is under the owner's #50 target (30:45).
+
+- **The route without the regular boomerang** (decisions 2026-12-13): Dungeon 1's 1x44 is crossed without its Red
+  Goriyas and the boomerang is never picked up, on every route; BOOMERANG masked on every `d3first` task, the
+  boomerang-off memory write gone. Everything from 1x45 on was rebuilt from real play of the new route (the walk,
+  2.0.4.0's team's 2,000 games on it, the harvest `261214-gen6h`, `chain_hp`, every track from 1x45 on).
+- **The split swing** (action schema 5, replay version 8; decisions 2026-12-13): SWORD and BEAMS with a SPLIT form
+  that turns after the first side's hit, priced 0.85 of the plain swing a side, on in this generation's tasks
+  (`items: {split_swing: true}`). A family with the switch on refuses a network never trained with the split
+  offered: every 2.0.4.x network is refused.
+- **The heart price's one rule** (`specialists/d3first/_heart_price.yaml`, HeartScale): the 15 dungeon tasks that
+  price hearts and the 10 overworld families extend one file: potential 20 (2.0.4.0's 57 priced a survived hit like
+  a death), a floor `min_per_heart` 0.6, `heart_value.d3first.json` refit from 2.0.4.0's chains.
+- **The key price** (decisions 2026-12-13): a wasted key costs 5 in every task (`_generation.yaml` `key_waste`).
+- **The overworld's hit rooms**: every overworld step hit in 30% of visits or more by 2.0.4.0, ox17 and both dock
+  warps taught better play (their own continuations `ow-start`, `ow-boulder`, and the owner's ox17 demonstrations).
+- **Mined demonstrations** (decisions 2026-12-14): demonstrations from the best real room visits of 2.0.4.0's games
+  (the visit index), beside the scripted builders; every group trained with them (`demos=261214-gen11`). A walkers
+  twin without them (#213) never learned 4x12's push (4 of 100) and fought no less.
+- **Wallmaster's two room teachers**: `wallmaster-7x0d` and `wallmaster-1x45`, each its room's slot
+  (`wallmaster@d3first[7x0d]`, `[1x45]`), recorded by room in stage 2.
+- **The landing** (decisions 2026-12-18): measured by its two official sets of 2,500 whole games alone; no golden
+  race (Dec 13), no 250 test, no segment chains. Every statistic below is from those 5,000 games.
+- **Training data**: trajectories `261214-gen14`, demonstrations `261214-gen11`, harvested arrivals `261214-gen6h`.
+- **Stage 1** (Dec 14-17, `../triforce-gen61`): sixteen teachers from scratch (`gen5-teachers`); their whole game
+  from power on 186 of 300 (seeds 1000-1299; `gen4-teachers` 131).
+- **Stage 2** (Dec 17): `gen5-one/im768` (155 of 300), one correction `gen5-one/c1-768` (173 of 300; officially 587
+  of 1000 on seeds 0-999 and 580 on fresh seeds 1000-1999).
+- **The PPO stage** (Dec 17-18, `../triforce-gen63`; from c1-768, two seeds an arm, 100 iterations, starts from
+  c1-768's whole games on seeds 0-999, judged on the fresh arrivals of seeds 1000-1999): G (goriya; d7 from the
+  fresh arrivals +18.0 / +16.7), D (Digdogger on every bag; 5x24 at 0-3 bombs +20.1 / +20.7) and N (the
+  Wizzrobes; d9 +7.0 / +8.3) won; D0 (Digdogger on the low-bomb arrivals) tripped its guard against D and K
+  (darknut) gave about a point at a risk to Dungeon 3, both out (the lead). U (from g-s2) lost N's Dungeon 9; **U2
+  (from n-s2) failed its D9 guard narrowly but led the whole game on both seeds** (300 games: 210 and 213 against
+  c1-768's 173). On fresh seeds 1000-1999 u2-s1 won 680 of 1000 (c1-768 580, +10.0 ± 2.2), and on 1300-1999, which
+  no arm was chosen on, 470 of 700 (+9.0 ± 2.6); u2-s2 694 and 481, within noise. The lead picked u2-s1 on the speed
+  card: more uncheated wins (16 against 11; 10 against 5 on 1300-1999), the faster median win (31:43.0 against
+  31:44.9), half u2-s2's 8x3e wrong exits (11 against 21).
+
+**Results.** The official measurement is the whole game from console power on, 2,500 runs a set, every run
+recorded (`~/triforce-shared/replays/2.0.5.0/1000/`, both sets despite the name: `route-po` seeds 0-2499,
+`route-po-fresh` seeds 2500-4999; played from `land205`, r45-int `f119adcc` with the landing tool). **3,333 of 5,000
+won (66.7 ± 0.7%)**: `route-po` 1,718 (68.7%), `route-po-fresh` 1,615 (64.6%), the fresh set the one no decision
+touched. **Speed** (`stats/speed.md`): the median win 31:44.4 (p10 31:14.9, p90 32:20.0), 3,313 wins inside 34:00,
+75 uncheated wins (median 31:41.5). The best any win 30:20.868; **the best uncheated win 30:43.714** (`route-po-fresh`
+seed 3138; the best run, `2.0.5.0_d3first_single-run_single-network_124021f.tfreplay`, in `best/` and git's
+`replays/`, whose record says 30:43.730 by its own board frames, 110,806). The owner on that run (Dec 18): "Aside from
+spoiling bombs and not split swinging as often as they could, this is a pretty great run." **Against 2.0.4.0**,
+paired by seed with its two 1000-game sets on the same seeds (`route-po`'s seeds 0-999 and 1000-1999; `triforce stats
+speed --base`, jobs #8374, #8375): seeds 1000-1999 +5.7 ± 2.1 points (2.0.4.0 623), −153.0 ± 2.6 s in the 429 games
+both won; seeds 0-999 +11.4 ± 2.1 (591), −147.3 ± 2.7 s in 414. Uncheated wins are fewer: −1.1 ± 0.6 and −1.9 ± 0.7
+points (43 of `route-po`'s 2,500 against 2.0.4.0's 27 and 36 of 1000).
+**Dungeon by dungeon** (`stats/dungeons.md`; a dungeon's games are those that entered it): Dungeon 3 92.4%, 4 99.3%,
+1 and 2 100.0%, 5 91.8%, 7 94.6%, 6 98.8%, 8 97.8%, 9 86.6%. The record (`docs/runs250/2.0.5.0.json`, `test:
+official-sets`), room statistics (`room-stats.json`) and kept runs (`kept/`) are in `stats/`.
+
+**Known weaknesses.** Where the 1,667 lost games end: Manhandla 3x4d 270, the Wizzrobes 9x10 159 and 9x30 117, 7x28
+96 (stuck), 8x3e 80 (Darknut wrong exits); in Dungeon 5 5x24 and 5x26 64 each, 5x65 60. Uncheated wins are few (75
+of 3,333): without the boomerang the run is short of bombs, and wall bombs are cheated at 7x1a, 1x53, ox2c, 6x28, 7x19
+and 4x11 (the backlog). 5x24's empty bag is made upstream at 5x65 (first-pass pick-ups), untrained here (2.0.5.1).
+
+**What this code no longer plays.** Every network not trained with the split swing offered is refused by the
+families that turn it on, so no 2.0.4.x or older team plays `d3first`. Replays are version 8; every older replay still
+verifies and plays. 2.0.4.0 is played from its own code: a worktree at `v2.0.4.0` (or `../triforce-gen51`) with
+`--team 2.0.4.0`.
 
 ## The current workflow: the fresh generation (2.0.1.0)
 

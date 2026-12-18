@@ -234,15 +234,22 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
 env shares by member: four groups (`overworld`, `walkers`, `others`, `rooms`), three families alone (`darknut`,
-`goriya`, `wizzrobe`) and the seven bosses, one teacher each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`,
-`boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the
-group's members as the file names them now: when a family leaves a group, a run trained with it there serves it
-only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`; without
-the second, their slots keep the base team's run). Every tool that resolves such a spec says on stderr which slots
-each `@GROUP` filled (`triforce: team SPEC: @others=... fills N slots (this checkout's groups.yaml): ...`).
-`lab.groups.load()` reads and checks it (a member on another route, a family in two teachers, a share of no member,
-a name with `+` are refused); `tests/test_lab_groups.py` holds every family `_native.route_steps('d3first')` names to
-exactly one teacher and loads every member's task with and without `--state-route d3first`.
+`goriya`, `wizzrobe`), Wallmaster's two rooms (`wallmaster-7x0d`, `wallmaster-1x45`) and the seven bosses, one teacher
+each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`, `boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A
+member may be a room slot's key, `family@d3first[ROOM]` (2.0.5.0, the owner, Dec 13: "just split out those two rooms
+into their own trainers. We fight this battle every time"): the teacher trains that room alone (`lab.collect.room_task`:
+the task's rooms and start states cut to it) and its run plays the team's room slot. A teacher's `tasks:` gives a
+member a task file other than its own (`wallmaster-7x0d` keeps 2.0.4.0's 7x0d recipe,
+`experiments/r44/wallmaster-7x0d.yaml`: the flush starts, hands out of the E, N and W walls); `--task KEY=YAML` on the
+command line overrides it. A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the group's members as the file
+names them now (a room member's: its room slot alone): when a family leaves a group, a run trained with it there
+serves it only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`;
+without the second, their slots keep the base team's run). Every tool that resolves such a spec says on stderr which
+slots each `@GROUP` filled (`triforce: team SPEC: @others=... fills N slots (this checkout's groups.yaml): ...`).
+`lab.groups.load()` reads and checks it (a member on another route, a family in two teachers or a room in two, two
+members of one family in a teacher, a room the family does not play, a share or task of no member, a name with `+` are
+refused); `tests/test_lab_groups.py` holds every step `_native.route_steps('d3first')` names to exactly one teacher
+(its family's, or the one holding its room) and loads every member's task with and without `--state-route d3first`.
 
 The file also pins the network the generation trains, once for every teacher (the owner, Nov 24: 768 wide
 everywhere; the lead's pins):
@@ -343,6 +350,16 @@ at 0.00 of ~270 starts; both families at 0.045-0.05 × the median, a 3× margin 
 flagged by them (the nearest: boss-gleeok/s1 4:0x13/W at 0.22 success, rooms/s1-c1's equipment-room at 0.30 × the
 median, others/s1's patra at 0.31, walkers/s1's like-like at 0.35, twice the line; 1/4 left them 0.05 above it). No
 gen2 run logs the point yet: that row is uncalibrated.
+
+**A run that never learns** (2.0.5.1). `gen5-ow-boulder/c1` rolled back every one of its 300 updates (PPO's KL guard,
+`losses/kl_rollback`: approx_kl 0.23 against its limit, the demo coefficient 0.2), so its network never moved, and it
+read **healthy** (0x17 success 1.00 of 143 episodes at it300: the room is easy). Now a share of rolled-back
+iterations above 0.5 over any 20 consecutive iterations the run logged is a **COLLAPSE** (`health.ROLLBACK_WINDOW`,
+`ROLLBACK_SHARE`): every checkpoint from the end of the first such window is flagged whatever its rooms say, for
+every family the run trained (the run's, not a room's), the line names the iterations (`COLLAPSE (never learning):
+losses/kl_rollback 1.00 > 0.5 of 20 consecutive iterations, it1-300`), and the run's verdict is `collapse` (exit 1).
+Checked on the store: `gen5-ow-boulder/c1` is a collapse at it1-300; `gen5-ow-start/c1` (4 of 300 rolled back, 1.3%)
+is healthy.
 
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
@@ -546,7 +563,9 @@ triforce job run --express --agent A --task T --subtask exit-walkers --desc "Tea
   lacks is left out with a note.  `--base-records FILE|RUN` reads a stored record instead and plays NEW alone on its
   states, seed, episodes and hearts.  Every check files NEW's record with its run in the store (kind
   `teacher-check`; the base's too when it was played; `--no-file` for a trial): the next generation names that run
-  in `--base-records`, which merges the run's filed records (split jobs compose).
+  in `--base-records`, which merges the run's filed records (split jobs compose) by their seed, episodes and act, and
+  compares against the latest such set that holds every state asked for; when none does it refuses, naming what each
+  set lacks (2.0.5.1: a newer 4x12 check at 200 episodes used to hide every older room of `gen4-walkers/s1`).
 - Output (`--out`, default `target/teacher-check/<new>[-<rooms>][-<families>]`): `card.md`, `check.json`,
   `new.record.json`, `base.record.json`, `look/` (the flagged entries' worst visits), each side's overlays, batch
   command and logs.  Replays not kept for a flag are deleted at the end (`--keep-replays` keeps them).
@@ -566,6 +585,29 @@ shoved out of reach by a sword or shot hit; a swing in the fuse is a SWORD or BE
 placement and its blast; both a share of the bombs judged); and the drops of the room (bombs, hearts, rupees,
 fairies) taken against dropped.  The bombs are read from the RAM wherever a start state's visits laid any (the
 engine's `bomb_placed` can miss one), about 2 s a bombing replay.
+
+**Stalls waiting on an event Link set going are not counted** (the owner, Dec 15, on gen5-overworld/r1's ox05 E,
+ox42 S and ox6d N clips: "link is waiting on the bomb to go off ... for the water to drain from the pond ... for the
+tree to burn", and of a kill's drop: "That's not a stall, especially if the drop is bombs it's well worth it [...]
+waiting on a drop is fine"; `event_waits`).  From every visit with a WAIT or a reversal the replay's RAM finds the
+events and when each came, in mode 5: a tree burned or a rock wall bombed in the overworld (the room's `WorldFlags`
+bit $80 set, asm:Secret_RevealAndFlagTileObj, with a tree $64 or rock wall $63 in slot $0B the frame before), from
+the frame its fire or bomb took slot $10 or $11; the recorder's pond (the same bit set as `SecretColorCycle` reaches
+$C, the drained pond's stairs, asm:FluteSecret_RevealPondStairs), from `SecretColorCycle` 0 -> 1
+(asm:FluteSecret_Init); a dungeon bomb wall (`TriggeredDoorCmd` set on the frame a bomb's blast ends,
+asm:Bomb_TryOpenWall, open when `TriggeredDoorDir`'s bit enters `CurOpenedDoors` 8 frames later), from the bomb laid;
+a kill's drop (a slot in the death sparkle, `ObjMetastate` $10-$13, the frame before holding a `DroppedItem` $60:
+asm:Obj_EndMetastate turns every death into one and asm:Drop_SetUpItem destroys it on the same frame when the kill
+drops nothing, which is no event), from the kill (the sparkle's first frame; about 19 frames).  A WAIT or reversal
+decided from an event's start to 8 frames after it came (`EVENT_AFTER`) is taken out of the row's counts (the row's
+`exempt` keeps what was taken and the events); every other stall of the visit counts, a wait after a kill that drops
+nothing too.  8 frames, from the 2000 kept ox05/ox42/ox6d visits of both teachers: of the stall decisions in a visit
+after its secret opened, 179 of 200 start within 8 frames of a burn and 83 of 119 of a rock wall (the step running and
+the next: Link's reaction), then 1-3 a frame, thinning; after the pond's stairs none start before 19 frames.  ox6d N's
+stall overshooting Level 8's stairs (the owner's clip, seed 2106) reverses first 36 frames after the burn and ox42 S's
+at its stairs 20 frames after them: both count.  The play scans its replays before pruning them; `--judge DIR` scans
+a folder's kept replays for records scanned before (no `exempt`, or one from before the drops; a stored
+`--base-records` without replays keeps every stall it had).
 
 **The flags.**  A metric is flagged when the new teacher is worse by at least 2.5 standard errors of the difference
 **and** by a floor that matters:
@@ -909,6 +951,36 @@ saved-state segment of the route's table both ways (`<segment>` and `<segment>-a
 job's `chain/` folder of the store) prints the two side by side: the runs that finished, the difference with its
 standard error, and the hearts and bombs each start held.
 
+**Mined demonstrations: the visit index (2.0.5.0, VisitIndex, Dec 14).** A set's whole games hold real visits good
+enough to show a network: `python -m triforce.visit_index` (its module doc) plays every replay of a chain set once
+on the emulator alone and judges each route visit frame by frame against the owner's criteria (no damage, judged by
+Link's invincibility timer rising with the clock off as well as by health, a Bubble's touch and the whirlwind's
+pickup excused; no key spent on a door off the route; the step's key taken and the room cleared where it says
+`clear: true`, a Zora left in the water and Ganon once killed excused; every bomb drop in reach taken below the bomb
+maximum and the room's bombs taken below the route's `treasure_below`; every heart in reach and every fairy taken
+unless Link leaves at full health; the step's own exit with nothing cheated, no clip off the route's way and no
+BOOMERANG; a clock taken where the route fences it), dropping a visit at its first failure. `build SET --part I/K
+--jobs N` judges a slice of the games (an express job each), `merge SET` writes `<SET>.visits.jsonl.gz` beside the
+records (a header with the criteria version and the code commit, then only the qualifying visits: game, step,
+frames in the replay, the bag on entry, the clock, waits and reversals, the entry state) with
+`<SET>.visits.summary.json` (every visit's frames per step, the failures by reason) and `<SET>.visit-states/` (each
+qualifying visit's arrival, or the identical one of a harvest named instead). `sample SETS --n 150` takes N visits a
+room by the owner's rule (the qualifying visits under the 10th percentile of all the room's visits' frames, else the
+20th, else all of them and the gap; the hearts x bombs groups in proportion, the clock about 5% of a group, one
+visit a game, fewer waits and reversals first); `report SETS --scripted data/demos/NAME` writes the coverage report.
+A change to a criterion bumps `CRITERIA_VERSION`, and every reader refuses an index of another version: build again.
+A set of another version is judged on its own route: `--route-steps FILE` (the table its code's
+`_native.route_steps` writes; `scripts/visit_index_checks.py` shows the one-liner).
+
+**The sample as demonstrations** (2.0.5.0, MinedDemos, Dec 14): `demos SAMPLE --out DIR --part I/K --jobs N`
+plays each sampled visit again through today's family task from its entry state (loaded exactly, nothing drawn),
+the old network's recorded actions fed in, and writes today's observation and mask with the old action; a visit is
+dropped whole where today's mask forbids one of its actions or the play leaves the replay (a decision at another
+frame, another machine at a decision or at the episode's end, an episode that ends early, late or in no success).
+`demos-merge SAMPLE --out DIR` writes one `mined-<door>.npz` a route step and `mined-demos.json` (per step: sampled,
+converted, dropped by reason, rows; per family the task's `demos: {files, groups}`, one group a step). Check the files
+with `scripts/demo_hits.py --bubbles` (a Bubble's touch is no hit, the index's rule).
+
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
 
 2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's
@@ -1170,6 +1242,20 @@ its numbers are the defaults and the scale below. A teacher is named per family 
    NAME/RUN`. With `--sources rooms --harvest DIR`, DIR an every-room harvest of the student's own chains, it is
    round 38's correction: the rooms the student brings itself to, at the hearts it brings.
 
+**2.0.5.0's additions** (Stage2Prep205; the runbook `~/zelda/research/s2prep-205/README.md`):
+
+- `--teacher-team TEAM` (step 1) names every key no `--teacher`/`--teacher-group` names by the run of TEAM's slot of
+  that key: `--teacher-team gen5-teachers` records exactly what the teachers' team plays, Wallmaster's two room keys
+  (`wallmaster@d3first[7x0d]`, `[1x45]`) by their own slots, never a bare `wallmaster@d3first`.
+- **The split swing** (action schema 5): the recordings keep it (the mask's SPLIT form and the teacher's joint
+  log-probs on it, every task offering it from `_generation.yaml`); a teacher or `--student` never trained with it
+  offered is refused at the plan (`registry.split_problem`). The cache records each source's `split_swing`, and the
+  student is stamped `split_swing` when a source it trains on offered it (or its `--init` network was), so the
+  families with the switch on play it (`registry.check_split`).
+- A family whose every room on the route is a room slot (Wallmaster) has its own keys neither loaded nor checked
+  by the runner (`registry.rooms_cover`): the student's team `2.0.2.0+@GROUP=RUN...` leaves 2.0.2.0's old
+  `wallmaster@d3first` in place, which no step plays.
+
 Then PPO with a fading teacher (`lab.train --load NAME/RUN --teacher-coeff C --teacher-hold N --teacher-fade N
 --teacher KEY=CKPT ... --aux hit=hit:C --try-others K:P`, above).
 
@@ -1211,7 +1297,8 @@ held-out KL and the hit head's precision on held-out rows, then the rooms tier a
   slot has (`runner.chain_config(family, route, trained=True)`: the route task's inputs and rules of play), today's
   networks on the family's own task as the references were played (`bench.network_task`); teachers and their student
   are compared on the same footing. A store team spec plays as `TRIFORCE_TEAM=SPEC ... run --team`.
-- **Full tier** (`bench.json` `full`): the route's segment chains as the landings run them, `triforce eval-batch
+- **Full tier** (`bench.json` `full`): the route's segment chains (as the landings ran them until Dec 18),
+  `triforce eval-batch
   TAG --chains TAG --route d3first --runs 1000 --act model`, a candidate's networks given with `--checkpoint`; the
   `game-start` segment (`full` in outputs from before Dec 2026) is the route from the start. It is what decides; the
   cheap tier only shortlists. The tier's own key `full` is the tier's name, not a scope.

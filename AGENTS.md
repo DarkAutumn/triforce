@@ -6,7 +6,32 @@ Nov 21: the program, the experiment queue, what to try next, in order; everythin
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-## Where things stand (Dec 13)
+## Where things stand (Dec 18)
+
+- **Now: 2.0.5.0 landed (Dec 18): the fifth fresh generation's one network, `gen5-one/u2-s1`, the best model and
+  the store's current team** (`docs/model-versions.md` "2.0.5.0"; `docs/retrospectives/2.0.5.md`). The regular
+  boomerang never picked up, the split swing on (action schema 5, replay version 8), observation schema 13. The
+  whole game from power on, two official sets of 2,500: **1,718 on seeds 0-2499 (68.7%), 1,615 on fresh seeds
+  2500-4999 (64.6%), 3,333 of 5,000 (66.7%)**; the median win 31:44.4 (2.0.4.0 34:11.7), 3,313 wins inside 34:00, 75
+  uncheated wins. **The best uncheated win 30:43.714 (seed 3138), under the owner's #50 target of 30:45**; the best
+  win 30:20.9. **The goal is now an uncheated win under 30:00** ("Goal"). Dungeons from their entrance: 3 92.4%, 4
+  99.3%, 5 91.8%, 7 94.6%, 6 98.8%, 8 97.8%, 9 86.6%. Where games end: Manhandla 3x4d 270, the Wizzrobes 9x10 159 and
+  9x30 117, 7x28 96 (stuck), 8x3e 80 (Darknut wrong exits). Uncheated wins are few: the bomb economy without the
+  boomerang, wall bombs cheated at 7x1a, 1x53, ox2c, 6x28, 7x19, 4x11 (the backlog).
+- **Branches.** `main` is the r45 line at `f119adcc` since the landing (action schema 5, observation schema 13,
+  replay version 8); r45-int's 2.0.5.1 work after it (the cave wait, the whirlwind return, the dock facing, Ganon's
+  opening, the demonstration rewrite) is not on main.
+- **Frozen worktrees.** 2.0.5.0's teachers trained from `../triforce-gen61` (stage 1), its PPO arms from
+  `../triforce-gen63` (r45-int `f119adcc`); its official sets were played from `../triforce-land205` (the landing).
+  2.0.4.0's is `../triforce-gen51`, the place to play 2.0.4.0 (`--team 2.0.4.0`), or a worktree at `v2.0.4.0`.
+- **What main no longer plays:** every network not trained with the split swing offered (every 2.0.4.x and older
+  network) on `d3first`; every older replay still verifies and plays.
+- **The store team** `2.0.5.0` is 2.0.2.0's team with `gen5-one/u2-s1` in all 68 `d3first` slots (`--base 2.0.2.0`
+  and every group's `@GROUP=` slot, Wallmaster's two room slots included; the default slots keep the old `d2first`
+  networks). The teachers are `gen5-teachers`. Its replays: `triforce replays 2.0.5.0`; its statistics (the dungeon
+  table, room statistics, record, speed card, kept runs) in `~/triforce-shared/replays/2.0.5.0/stats/`.
+
+## Where things stood (Dec 13)
 
 - **Now: 2.0.4.0 landed (Dec 13): the fourth fresh generation's one network, `gen4-one/u-s1`, the best model and
   the store's current team** (`docs/model-versions.md` "2.0.4.0"; `docs/retrospectives/2.0.4.md`). Observation
@@ -693,12 +718,14 @@ there).
 
 ## Goal
 
-**The north star (the owner, Nov 27): "37 minutes or less from the time link is controllable to the time the game
-completes standing next to zelda."** Measured from the first frame Link can be controlled to the frame he stands
-beside Zelda: 37 minutes is 133,419 frames at the NES's 60.0988 frames a second. It sits on top of the program's
-goals (one network, one unbroken run, skilled-looking play): every change is judged also by what it does to the
-time of a finished run. For scale: the first golden path of 2.0.0.0 took 153,308 frames from power on (42.5 minutes,
-name entry included).
+**An uncheated win under 30:00 (the owner, Dec 18: "Our new and final goal is under 30 minutes for an uncheated
+win").** The measure is the board time of uncheated wins from power on (no cheated bomb, key or rupee), from the
+first frame Link can be controlled to the frame he stands beside Zelda (at the NES's 60.0988 frames a second:
+30:00 is 108,177 frames), with a floor on wins: their best and median, and the wins inside 35:00 and 34:00
+(`triforce stats speed`). It replaces the north star of 37:00 (Nov 27) and the #50 target of 30:45 (Dec 15), which
+2.0.5.0 reached (its best uncheated win 30:43.714, its median win 31:44.4). It sits on top of the program's goals
+(one network, one unbroken run, skilled-looking play): every change is judged also by what it does to the time of
+a finished run.
 
 Specialist PPO models (one per room family) that carry the two routes of `triforce/routes.yaml` from the game start
 (console power on) to the end of the game: **`d3first`, the main route since 2.0.0.0, in the owner's corrected
@@ -742,9 +769,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   2. Group the changes by theme and make one commit per theme (`git checkout <branch> -- <paths>` for the theme's
      paths), each with a subject that says what it is. A generation's Rust and Python are one commit (splitting them
      means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins);
-     the landing (VERSION, golden race, 250 test, records); docs (decisions, retrospectives, lessons); the backlog
-     and the owner's filed takes; and one commit per independent tool or format change (a replay version, the video
-     tooling, small tool fixes). The zelda-asm C lands as one unit.
+     the landing (VERSION, best whole run, records: the official sets' record in `docs/runs250/`); docs (decisions,
+     retrospectives, lessons); the backlog and the owner's filed takes; and one commit per independent tool or
+     format change (a replay version, the video tooling, small tool fixes). The zelda-asm C lands as one unit.
   3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
      and push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
   **Work stays on work branches; main gets only themed landings** (the owner, Dec 10: "I want work to be isolated to
@@ -790,11 +817,13 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
   states as committed; a short chain run from the main checkout as the proof
   that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store** (`triforce land
-  replays VERSION --team TEAM --agent A --runs250 OUT`: the golden race, the official 1000-run measurement, the best
-  whole run, the 250 test into `~/triforce-shared/replays/VERSION/`; commit the golden and best run it adds to
-  `replays/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`; `git push` of `main` and the
-  tag; the report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a
-  later one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
+  replays VERSION --team TEAM --agent A --runs 2500`: the two official sets of whole games from power on, 2,500 a
+  set on seeds 0-2499 and 2500-4999, then their products, then the filing, into `~/triforce-shared/replays/VERSION/`;
+  nothing else is played: no 250 test and no segment chains since Dec 18; commit the best run it adds to `replays/`
+  and the record it adds to `docs/runs250/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`;
+  `git push` of `main` and the tag; the report. Nothing else waits on the next stretch: a stretch is never held back
+  to be landed together with a later one. Work in progress is watched from its worktree in the meantime (`cd
+  ../triforce-<line> &&
   TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
 - **Log every experiment** in `docs/experiments/roundN.md` (setup, numbers, what was promoted, what wasn't and why)
   and every idea or problem found along the way in `docs/experiments/backlog.md`.
@@ -835,8 +864,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   and 0x2d's secret cave, ow-leever 0:0x29, 0x2a, 0x2b (screen scrolls), ow-tektite 0x0c's cave (the blue candle),
   ow-moblin 0:0x62 and its cave, 0x3d's cave; the families keep their rooms on both routes, and fifteen have a
   route run for `d3first`'s wood-sword half (Where things stand).
-- Rejected ideas stay rejected (marked in `backlog.md`), e.g. skipping the optional D1 boomerang *pickup*. (The owner
-  also had the boomerang usable vs masked after D1 tested: round 10 §2, no effect; the boomerang stays.)
+- Rejected ideas stay rejected (marked in `backlog.md`). Dungeon 1's wooden boomerang, once kept as a rejected skip,
+  is never taken on any route (the owner, Dec 13: "the regular boomerang is never touched"; 1:0x44 crossed W to E,
+  `docs/decisions.md` 2026-12-13).
 - **Start states** (`triforce/states/`, `TFZSTATE` files) must be clean pre-entry states: delete bad ones
   rather than keep them (originals are on the `v2-stable-retro` branch). No 16-heart states: max hearts follow
   the route (3 through Dungeon 2, 4 after Dodongo, 5 after the 0x2c heart cave, 6 after Aquamentus, 7 after
@@ -850,8 +880,10 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   Nov 25: "We should only need 1 save state per 'door/entry' to a room to do all of our work", "The layout that
   spawns should be real, not fake", "We should never train on an un-real state"): chain 0 only, every state from
   `python -m triforce.entry_states walk --route d3first` (power on by controller inputs, the machine carried from door
-  to door with no redraw, no fresh room, no refill; each room's kills by routes.yaml `clear:`; after Dungeon 1 each
-  leg and dungeon walked as its own segment from the dungeon exit's checked state, `walk --segment`), its record
+  to door with no redraw, no fresh room, no refill; each room's kills by routes.yaml `clear:`; since 2.0.5.0 one walk
+  carried from power on to Ganon's room, resumed where the route changed (`walk --start-step N --source <carry>`), a
+  fight the explorer can't end played by a rule or a won game as the record's own segment; docs/routes/d3first.md
+  "The states as built"), its record
   `triforce/states/d3first_walk.json` (each walk's commit and start, every door's walk, bytes and file sha256). A
   state no walk made, or a walked file edited afterwards, is UNWALKED to the audit; `build` and `path` refuse the
   route.
@@ -962,31 +994,30 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   lost it at the next room's first hit), 6:0x58, Belphry (the owner, Nov 29), and 6:0x38 (2.0.4.0, from the owner's
   review of the slow rooms: every bomb laid there was a 10th-kill try, and the empty bag then cheated 6:0x28's wall).
   Add a room only on the owner's word.
-- **A new golden run after every big network change** (the owner, Nov 22: "When you make a big change to the
-  networks, finish a training run, etc. I want a new golden run dropped somewhere and the path to be part of the
-  checkin [...] I use these replays to spot check behavior and my knowledge of the game, so they are super
-  important for steering"). After a promotion, a landing that changes play, or a finished training run worth
-  watching: `triforce job golden --agent A --task T --timeout 20m [--version VERSION] [-- --team TEAM]` (its replays
-  archived under `--version`, default the checkout's VERSION), the best into `corpus/replays/` when it replaces a
-  corpus file (update the pins in `crates/tools/tests/cli.rs`), and every new path listed in the next check-in
-  (newest first). A landed version's golden race is `triforce land replays`' (the store's
-  `replays/VERSION/best/`).
+- **No golden race in the process** (the owner, Dec 13: "From here on we are dropping a golden race. Those were used
+  when our winrate was so low that we had to stitch together a fake win to see what it could look like. We now win so
+  often it's no longer relevant."): the code stays (`triforce job golden`, `zelda-headless.py --golden`), run only
+  when asked; a landing keeps the best whole run from power on.
 - **Every replay is kept** (the owner, Nov 22: "I want these golden run replays of particular model versions saved
   somewhere. Possibly checked in. I want to go back to previous runs and say 'see this was a problem' [...] You are
   welcome to use /backups [...] Keep 2tb free there"). **A landed version's replays live in the shared store**
   (the owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these replays be in the same folder structure we use for
-  the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the golden run and the best whole run from power
-  on, each with a JSON: seed, board time, cheated items, source), `1000/` (the official 1000-run measurement: every
-  segment's chain and the whole game from power on, replays and records) and `250/` (the 250-run test's record and
-  kept replays), filed once and read-only by `triforce land replays VERSION` (it names the version: never read it
-  from a replay's META, which says the version of the code that played; `docs/data-layout.md`); `triforce replays
-  [VERSION]` prints where each is. Never a measurement kept in a folder of its own outside the store.
+  the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the best whole run from power on, and the golden
+  run of a version landed before Dec 13 or adopted with `--golden`; each with a JSON: seed, board time, cheated
+  items, source), `1000/` (the official measurement whatever its size: the two sets of whole games from power on,
+  every game's replay and the records; before Dec 18 also segment chains), `stats/` (since Dec 18, what the landing
+  reports, from the two sets alone: the dungeon table, zelda-map's room statistics, the record, the speed card and
+  `kept/`, the best, the worst and up to 3 stuck runs in different rooms) and, for a version landed before Dec 18,
+  `250/` (the 250-run test's record and kept replays), filed once and read-only by `triforce land replays VERSION`
+  (it names the version: never read it from a replay's META, which says the version of the code that played;
+  `docs/data-layout.md`); `triforce replays [VERSION]` prints where each is. Never a measurement kept in a folder of
+  its own outside the store.
   `scripts/archive_replays.py PATH... [--version VERSION]` names each replay from its META
   (`<version>_<route>_<kind>_<networks>_<frames>f`), checks golden and single runs into `replays/` as plain
   `.tfreplay` files (committed; never compressed under `~/git`: the owner, Nov 23, "hard to watch") and keeps every
   replay in `/backup/triforce/replays/<version>/<kind>/` (one `.tfreplay.bz2` each; segments one 7z per directory;
   `--kind runs-250 --label best` for a backup-only kind; `index.jsonl`: each replay's SHA-1, META summary, path and
-  where it was found). Run it on every golden race's output (`triforce job golden` and `triforce land` do).
+  where it was found). `triforce land` and `triforce job golden` run it on what they keep.
   **`/backup/triforce` is an organised archive, by
   version** (the owner, Nov 23; layout: `/backup/triforce/README.md`, contents: `INDEX.md`): run dirs once under
   `models/runs/` (`scripts/backup_models.py store`), the team each version played in `models/teams/<version>.json`
@@ -997,7 +1028,8 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   at least 2 TB free. **What must be kept** (the owner, Nov 22): "a golden replay saved per model version (and if
   there's a reason to collect more than one, like 51-networks vs single-network do that too). If you also happen to
   get a run from the start to the end (no golden run, no segmenting) save the best one of those too per version of
-  the model [...] Best is defined as 'fewest cheated items, completed in the fewest frames' in that order." Other
+  the model [...] Best is defined as 'fewest cheated items, completed in the fewest frames' in that order." (The
+  golden replay per version was dropped on Dec 13, above; the best whole run is still kept.) Other
   replays (deaths included) may be kept to peek at later, within reason. Near the 2 TB floor: **ask the owner what
   to trim; never trim without asking.**
 - **The owner's takes are filed only when he names them** (the owner, Nov 25: "Place these somewhere durable (along
@@ -1059,20 +1091,22 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   express chains of the rooms it plays (from each dungeon's entrance, about 100 runs) beside the previous team on the
   same starts, and writes the read into the check-in before the owner asks. No evaluations along the way while a
   training runs, unless the owner asks for a check-in mid-run: then measure its latest checkpoint at once.
-- **The 250-run test of every versioned build** (the owner, Nov 23: "When you build a new model that looks
-  'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3 runs that end 'stuck',
-  with each [...] having a different room [...] capture detailed statistics about these runs [...] a .json that goes
-  along with each run of this test that we persist long term [...] from power on, not a save state [...] should also
-  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]
-  [--version VERSION]` (name the version tested: without it the record says the playing code's version)
-  freezes the team's pointers, plays 250 runs of `d3first` from console power on (`triforce job run --express ...`:
-  the express place whatever the history estimates), keeps the best, the worst and up to 3 stuck runs in different
-  rooms (copies under `target/`, archived to the backup with `archive_replays.py --kind runs-250`, never
-  `replays/`) and commits the
-  record `docs/runs250/<version>[_<team>].json` (endings by kind, triforce rates, deaths and stucks per room and step,
-  hits and hearts lost per visit, cheated items per run, median frames to each triforce). At the landing its folder
-  goes into the store's `replays/<version>/250/` (`triforce land replays VERSION ... --runs250 OUT`). `full_runs.py
-  analyze OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
+- **The 250-run test of every versioned build, now from the official sets** (the owner, Nov 23: "When you build a
+  new model that looks 'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3
+  runs that end 'stuck', with each [...] having a different room [...] capture detailed statistics about these runs
+  [...] a .json that goes along with each run of this test that we persist long term [...] from power on, not a save
+  state"; and Dec 18: "I want you to drop the 250 runs and the 18x1000 segmented runs. With 5000 total games, you
+  should be able to pull room/route statistics from those, and the extra 250 runs are not needed...you can pull the
+  games and data from the 5000"). A landing plays no 250 test: `triforce land products` (a job of the landing)
+  reads the two official sets and writes what the test gave, from every game: the record (`full_runs.py`'s, `test`
+  `official-sets`: endings by kind, triforce rates, deaths and stucks per room and step, hits and hearts lost per
+  visit, cheated items per game, median frames to each triforce; no bomb metrics), the best run (the landing's rule,
+  the one in `best/`), the worst and up to 3 stuck runs in different rooms (`kept/`, archived to the backup with
+  `archive_replays.py --kind kept`), the dungeon table, zelda-map's room statistics and the speed card, filed as the
+  store's `replays/<version>/stats/`; the record is committed as `docs/runs250/<version>.json` beside the 250 tests of
+  the versions before. `full_runs.py analyze OLD.json NEW.json` compares records (binomial standard errors; a record
+  of 5,000 games against one of 250 has the smaller error on its side). `scripts/full_runs.py runs250` stays a tool,
+  run only when asked (the golden race's precedent).
 - **0x0a before the white sword:** leaving S is a `retreat` (routes.yaml `retreat: S`; neutral by default, ow-lynel
   ships `endings: {retreat: soft-failure}` for the baseline), and a chain run goes on (0x1a sends Link back N).
   Whether a model learns to use it is open.

@@ -4600,3 +4600,251 @@ the lead's plan: "YEs, that scope is fine, but keep a close eye on unintended co
 - **Unintended consequences** (the owner's warning): every piece gets an arm against its absence on the rooms it
   touches and the families beside them, judged on the full P11 read (every start, hearts, time), before it is a
   default.
+
+## 2026-12-13 — 2.0.5.0: the no-boomerang run, its scope (the owner, Dec 8-13; the lead)
+
+The next fresh generation after 2.0.4.0. The owner: "Don't pause for me on the next retrain, I think we've talked it
+through enough" (Dec 13). In it:
+
+- **The boomerang off**: BOOMERANG masked on every `d3first` task; Dungeon 1's boomerang never taken (the owner, Dec
+  8: "a run where the only thing we do is remove the boomerang"; the item-screen trips, 1:30 of 2.0.3.0's fastest
+  clean win; the pickup's removal is the entry "No boomerang means it is never picked up" below).
+- **The split swing** (the owner, Dec 8 and Dec 13; `docs/split-swing-design.md`): SWORD and BEAMS with a SPLIT form,
+  the turn on the frame after the first hit on the starting side or on the last frame that still hits the other side
+  (11); 0.85 a side as the lead's starting price, tuned on the teachers' reads; offered wherever it works, as the
+  emulator audit measured (ladders along the ladder away from its ends, cellars); `tf split-audit taken` on the
+  first teachers' replays.
+- **The heart price's scale for every task** (2.0.4's regressions: too cheap where survival looks safe, too steep in
+  Dungeon 9's middle), and `reward.heart_value` on the overworld families (the owner, Dec 10).
+- **The overworld's hit rooms**: every overworld step hit in 30% of visits or more by 2.0.4.0, ox17 and both dock warps,
+  taught better play (the owner, Dec 10).
+- **2.0.4's fixes carried** into the fresh tasks: 9x16's price, the 9x04 track, 6x78's `left_drop_penalty`, 6x38 in
+  `tenth_off`, ox27/28 with ow-peahat, goriya's `key_waste`.
+- **The process**: the health watch in every lab training, the teacher exit check after each teacher's read.
+
+Not in it (the next run, "bombs"): bomb proximity and the spoil, Bubbles in the danger output and a touch's price
+(0.15 × the room's half-heart price), Manhandla's one bomb, Dodongo, the drop cycle; the beams price (not pursued);
+the 100% wiring.
+
+## 2026-12-13 — The split swing: action schema 5, replay version 8, off by default (the owner)
+
+The owner (Dec 8, Dec 13): melee one way, then turn so the blade sweeps the other side and the beam leaves the new way;
+"be sure that the turn always happens [...] and that it was offered in the right places." docs/split-swing-design.md
+holds the research, the design and the proof.
+
+- **What:** SWORD and BEAMS take a form on the third head, `SPLIT` (action schema 5; schema 4 networks load and act
+  unchanged with the switch off). A split's direction d is the side it ends on: pressed facing `opposite(d)`, turned to
+  d on the frame after the first side's hit (from 5), else on 11, only while Link's use state locks him
+  (`zelda::split`). Offered for a kind where its plain swing is and the turn can't move Link: not at a dungeon door's
+  bound, near the laid ladder's ends or beside water where the step-ladder would be laid, in the shortcut cave, held
+  or knocked back. On the ladder 2-13 pixels from its point and in cellars it is offered (the lead, Dec 13: the
+  ladder's 1-2 pixel step is harmless; 12,161 of 12,164 cellar pairs worked, the other 3 the plain swing hit). Priced
+  `SPLIT_SWING_SHARE` (0.85) of the plain swing's V per side hit, the second side outside the clamp; switch
+  `items: {split_swing}`, off by default. Replays version 8 (META `actions.forms`). A family with the switch on
+  refuses any network never trained with the split offered (`registry.check_split`, from the checkpoint's
+  `split_swing` stamp): the next run is a fresh generation, nothing converted.
+- **Why:** two-sided fights (the Magic Breakfast's Wizzrobes) want both sides hit in one swing; a proportional price
+  makes the split worth choosing only where both sides can be hit.
+- **Evidence:** the turn in every direction and case, emulator tests (`split_directions.rs`); every place class
+  measured (`split_places.rs`); a counterfactual audit of 147,976 (decision, direction) pairs from six complete 2.0.4.0
+  games (`tf split-audit`, docs/split-swing-design.md 5.4); the play-identity check: 32 complete games of team 2.0.4.0
+  with the switch off, every input, mask, target, reward, state and chosen action identical to the reference build's.
+
+## 2026-12-13 — A wasted key costs 5 in every task
+
+- **What:** `reward.key_waste` (`penalty-key-wasted`) is 5.0 in `specialists/d3first/_generation.yaml`, so every
+  d3first task (and every experiment overlay extending one) prices a key spent on a locked door that is not the
+  route's way out at 5; goriya's own 1.5 (2.0.4.0's arm G) is gone. Goes into 2.0.5.0 before stage 1's teachers.
+- **Why:** the owner (Dec 13): "Key waste should be more, it effectively is a game over for a speedrunner. Not so
+  extreme that it throws off the training run". Any dungeon room can waste a key, so one rule covers every task. 5 is
+  about a quarter of a death (terminal 20 plus at most 1) and about 8 half hearts in a safe dungeon at the new heart
+  price: below every ordinary hit, within the range a heavy hit already reaches, so it doesn't swamp the value function.
+- **Evidence:** KeyCause (`~/zelda/research/key-cause/README.md`): 2.0.4.0 lost keys at 5x66's E door (gibdo, 36 of
+  44), 7x1b's N door (goriya, 7) and 3x4b's E door (zol, 1); 2.0.3.0 lost 16 at 3x4b.
+
+## 2026-12-13 — No boomerang means it is never picked up; everything from 1x45 on rebuilt from real play (the owner)
+
+- **What:** every route (d3first and d2first, through the shared `dungeon-1` block, and the 100% route, whose draft
+  already leaves it) crosses Dungeon 1's 1:0x44 without fighting its three Red Goriyas and never takes the regular
+  boomerang (the owner: "No boomerang means DONT pick it up. That room needs to bypass the goriyas and don't get the
+  boomerang"; "for both 100 and any%, the regular boomerang is never touched"; the magic boomerang comes later, 100%).
+  The boomerang-off B rule (`zelda::Session::set_boomerang_off`, a memory write every step) goes: nothing is ever
+  held for it to move.
+- **The data: rebuilt, not fixed** (the owner, the same day, after the first plan to edit the boomerang out of the
+  saved states: "I think this has been bad all the way down, fruit of a poisoned tree. Keep the code, restart
+  everything that from 1x45 and beyond. Let's just get it right."). Nothing after 1x44 is edited. Everything from
+  1x45 on is rebuilt from real play of the new route: the walk from 1x44's entry on; 2.0.4.0's team's whole games
+  from power on (the two official sets, seeds 0-999 and 1000-1999), BOOMERANG masked and the split swing off; the
+  harvest from those games (`harvested/261214-gen6h`: 79,734 arrivals at 266 doors, 2.0.4's cleaning dropped 4
+  candle states); `chain_hp` from those games; every d3first track for a door from
+  1x45 on explored again from the new walk (the overworld's r59 teachers' and the 7x0d flush starts made again
+  too); every demonstration whose states come after 1x44 recorded again. What lies before 1x45 is kept.
+- **The tables** (the lead, Dec 14). `chain_hp.d3first.json` is refitted from the two new sets (352,316 arrivals at
+  266 doors, none unfitted), as 2.0.4's was from its own sets. The sets won 304 and 302 of 1000, where 2.0.4.0's
+  own official sets won 591 and 623. Most of the losses come before or far from Dungeon 1 (Digdogger 5x24 160 of
+  the 696 losses, Manhandla, Gleeok), because masking the boomerang changes the team's play everywhere. Their hearts
+  and bombs are still the new route's economy, and the reset rule's draws and full-hearts share keep good hearts in
+  view. `heart_value.d3first.json` stays HeartScale's table (fitted from 2.0.4.0's own chains). It loads on the new
+  route unchanged, since only 1x44's `clear` changed and its steps are the same, so no re-key was needed. It is not
+  refitted: it prices every hit by survival, and a fit on a 30%-win player would price hearts by a team that loses
+  at Digdogger. A comparison fit from the two new sets (not installed) differs by more than 30% at 85 of 267 steps.
+  It is higher in 76, where the weaker player dies more: the overworld legs after D5 at 2-3x, D5, D7 and D9. It is
+  lower in 9: D4's six are before 1x44 (a difference of data, as the fit had no D4 chains), and D9 has three. Its
+  Dungeon 9 steps hold 811 visits at 9x76, falling to 606 at 9x32. The 18 segment chains were stopped: with the
+  table kept, their main use was gone, the six before 1x45 measure an unchanged route, and they would have held the
+  queue for most of a day.
+- **The rule for such fixes** (the owner, the same day, a standing rule): "If you think there's a significant chance
+  this will affect the RESULTING model (not the intermediate steps) then roll back to square one, keep everything
+  before that room, rewalk and restart [...] If you think you can edit this down but the final model really wouldn't
+  be any different other than random chance, then it's fine." Editing a saved state to correct what the route holds
+  "doesn't count as memory editing to cheat, that's only fixing the savestates"; take the spirit of a preference, not
+  its letter; talk before acting when a fix raises more problems. Here the restart was chosen: the old states held
+  more than the boomerang (the Goriyas' kills and drops, about 1.5 bombs a game more at Dungeon 1's later doors, and
+  148 tracks that threw the boomerang).
+- **As built** (NoPickup): the step is `treasure: refuse, carriers: false, clear: false` (the default treasure rule
+  would fight for a boomerang that appears on the kills; `refuse` costs its pickup should a fight make it appear; no
+  Goriya is a bomb-carrier target). Its E door is open (asm: no shutter; zelda-asm docs/level-1.md), and the
+  boomerang appears only when all three are dead (asm:Secret_CheckUnderworld, trigger 7). The chain record's
+  `b_slot_writes` goes with the B rule (old records still read). `d3first`'s walked doors from 1:0x45 on wait for the
+  walk (`entry_states.pending_walk`: a door at or after one reached through a crossing the route has changed). The
+  fix tool (`python -m triforce.boomerang_fix`: the boomerang out, B by the owner's preference; `check` proves a
+  snapshot holds none) exists but is not used for this data.
+- **The tracks and demonstrations** (NoPickup, Dec 14), pinned as `261214-gen14` (`triforce/data_pins.yaml`), with
+  demos snapshot `261214-gen10`.
+  - **Kept:** gen13's 1245 tracks from before 1x44.
+  - **Explored again from the new walk:** every d3first seed, variant and layout track from 1x44 on (177). The 40
+    doors whose first track lost much more than gen13's (mostly where gen13 had thrown the boomerang) were searched
+    again at patience 3000. The explorer's own rule (most health, then fewest steps) kept the longer search's track at
+    32 of them; at 5x05e the longer search found no win. The seed tracks now lose 2.17 hearts on average against
+    gen13's 1.71.
+  - **Built again by the original builders:** the rule tracks, the Olive Garden fighter tracks and r59's tracks and
+    demonstrations (ox17-owner, both docks, safe-5d; safe-38 and safe-55 are before 1x44 and kept). They were made on
+    a tree with the new `chain_hp`, since anything drawn from the old route's table is the same poisoned tree (the lead).
+  - **Phase starts:** the clear starts were made again from the composed tracks. The 7x0d flush starts come from the
+    new harvest. The 6x39 game starts come from both new sets (122, against gen13's 131 from 2.0.3.0's stronger
+    team).
+  - **Checks:** the exact replay passes 386 of 386 curriculum tracks; the proof refuses none. None of the new tracks
+    throws the boomerang; gen13 threw it in 142.
+  - **The Olive Garden pair** (b0, b8) was recorded again. The fighter now counts a hit hidden by a heart picked up in
+    the same decision (`r40_darknut_fighter.Tally`, as r59's `hurt` does), since the first b8 kept one such visit.
+  - **The hit rule with the clock** (the owner, Dec 14: "go fix that hit counter. Otherwise we won't learn how to use
+    the clock"): with the clock taken the game raises Link's invincibility timer every frame (SecondFactor), so in
+    both tools a rise of the timer counts as a hit only with no clock running, and a fall of health always does. All
+    eight darknut files and every r59 file and track were made again under it (`261214-gen10`). 3x59's two files keep
+    their clock lines now; the r59 tracks came out byte-identical, so `261214-gen14` stands. `scripts/demo_hits.py`
+    checks every file and counts the clock's rows apart.
+  - **The reset rule's table** was brought onto the walk (M25 again; `r43_seeds.py walk`). The three overworld doors
+    it moved had their tracks explored again on it.
+
+## 2026-12-13 — No golden race at a landing (the owner)
+
+- **What:** a landing no longer races the golden path (`triforce land` plays none by default; `--golden` still
+  adopts one, `--golden-timeout` is gone); `best/` files the best whole run from power on alone (fewest cheated
+  items, then fewest frames). The run plan's landing phase has no golden item. 2.0.4.0 was the last version raced.
+- **Why:** the golden race stitched segments no game plays; the best whole run is a real game from power on.
+
+## 2026-12-14 — Demonstrations mined from real play, beside the scripted ones (the owner)
+
+- **What:** demonstrations come from the best real room visits of earlier versions' whole games where a room has
+  enough, and from the scripted builders where it doesn't; both are built this run and compared before choosing per
+  room. The first source: 2.0.4.0's team's 2,000 games on the new route (the boomerang never picked up). A durable
+  visit index (`triforce.visit_index`, VisitIndex) records only the visits that pass the criteria, with each room's
+  time distribution over all its visits; criteria changed means the index is rebuilt. 2.0.6 mines 2.0.4's and 2.0.5's
+  games the same way.
+- **The criteria** (the owner, Dec 14): no damage taken (a Bubble's touch is not damage: "we determine bubble hits
+  simply by how fast or slow the room is"; a hit hidden by a heal still counts); no door unlocked that the route
+  doesn't open; the route's key taken and the room cleared where the route clears it; every reachable bomb drop taken
+  below 8 bombs (reach by the room's walkable distance against the drop's life); every reachable heart and every fairy
+  taken below full health (a heart may be skipped when a fairy fills him); the route's exit, the route's way, nothing
+  cheated, no boomerang. The clock is allowed but at most about 5% of a group's sample, with one at least where any
+  exist (only 7x0d's is the route's own).
+- **The sampling** (the owner): a room needs N visits; its 10th and 20th percentile cuts are taken over ALL visits'
+  times through the room, hits included. N sampled from the qualifying visits under the top-10% cut if there are
+  enough, else under the top-20% cut, else all of them and the gap filled by scripted or manual demonstrations.
+  Within it: groups by hearts and bombs on entry, caps per game and per seed, ties by fewer waits and reversals.
+- **Scripted against mined:** before choosing, every room with scripted demonstrations is compared; the owner: "I
+  think what I want is to keep scripted ones which are faster than the slowest mined ones. But I want to see the
+  breakdown before deciding."
+- **The fresh-generation rule stands, with this carve-out** (the owner: "The rule still stands, but I'm carving this
+  out due to how curated we are being"; and Dec 14: "we could presumably have generated that play without the
+  network [...] The best runs of a room will look the same if a model or expert player plays them. Something that
+  stalls, skips bombs, misses keys would never look like an expert player, so if we can filter those out we reduce
+  model weirdness and we don't carry forward quirks"): demonstrations mined from an earlier generation's play under
+  these criteria are not imitation of its networks; teachers still train from scratch.
+- **The scripted builders stay** (the owner: "we still need these for when we do 100%, and have brand new rooms, we
+  may just skip doing demonstrations if we beat it out").
+- **Chosen for 2.0.5.0** (the owner, Dec 14, on VisitIndex's report `~/zelda/research/visit-index/README.md`):
+  mined demonstrations for every room, 150 a room by the sampling rule, except ox5d (0:0x5d from N), which keeps the
+  scripted r59 rule's (its line beats 141-142 of the 150 mined visits); the other scripted files are dropped for this
+  run. No gap is filled (8x5e 51, 7x1a 59, 8x3e 93, 8x3c 93, 7x2a 109 qualifying visits: each room takes what it has).
+  The index stays criteria v2 (a cheated bomb fails the visit); **from the next mining (2.0.6, on 2.0.4's and 2.0.5's
+  games) a cheated bomb is allowed** (the owner: "No on cheated bombs for this run, it took forever to build that
+  index. Yes for the next time").
+- **More games to mine from** (the owner, Dec 14): the final accepted model's two whole-game sets from power on are
+  2,500 games each instead of 1,000 ("ONLY for the final accepted model. This should help us get more replays to
+  mine from"); candidates before the pick keep 1,000.
+
+## 2026-12-17 — 2.0.5.0's PPO: D goes forward, D0 out; K out (the lead)
+
+- **What:** of the two Digdogger arms, D (every arrival at 5x24, 7x1c, 7x39) goes into the union, not D0 (5x24's
+  arrivals with 0-3 bombs). Arm K (darknut free) is not unioned. The owner's rules behind both: the whole game first,
+  then speed; "the whole game from power on is the judge".
+- **Why D over D0:** both won their target against the student (5x24 at 0-3 bombs: D +20.1 / +20.7, D0 +23.4 /
+  +21.7), but D0 against its twin D was only +2.2 ± 1.2 pooled (1.8 SE, under the +2 SE rule) and its d5 from the
+  fresh arrivals −3.0 ± 1.9 (−1.6 SE) on seed 2, past the twin guard (no fresh-arrival scope worse than D by more than
+  1 SE). `~/zelda/research/ppo-205/README.md`.
+- **Why K out:** its target, 8x3e's wrong exits down, moved 1.8% → 0.6 / 0.8% (−1.2 ± 0.5 / −1.0 ± 0.5): about a
+  point of upside, against post-d8 −4.3 on seed 2, Dungeon 3 (whose Darknuts gen5's teacher plays far better than
+  2.0.4's) unread, and the 5x05 half-heart guard at 15 of 16 on both seeds. Its chains were skipped.
+
+## 2026-12-18 — A landing is measured by its two official sets alone: no 250 test, no segment chains (the owner)
+
+- **What:** the owner: "I want you to drop the 250 runs and the 18x1000 segmented runs. With 5000 total games, you
+  should be able to pull room/route statistics from those, and the extra 250 runs are not needed...you can pull the
+  games and data from the 5000." A landed version's official measurement is only its two sets of whole games from
+  power on, 2,500 games each, seeds 0-2499 and 2500-4999 (`triforce land replays VERSION --runs 2500`). The 250-run
+  test (`scripts/full_runs.py runs250`, the landing's `--runs250`, removed) and the 18 segment chains of 1000 runs
+  (`target/r56-chains/VERSION-*`) are no longer played at a landing; as with the golden race (Dec 13) their code
+  stays and works (`full_runs.py runs250`, `triforce eval-batch --chains`, `land.segment_chains` for `triforce
+  arrivals`), run only when asked. 2.0.5.0 is the first version landed this way.
+- **What the landing reports now, all from the 5,000 games** (`triforce land products`, filed as the store's
+  `replays/VERSION/stats/`): the dungeon-by-dungeon table (`dungeons.md`: each dungeon and leg, entered → finished,
+  where the others end, deaths, stucks and hits per room); zelda-map's room statistics (`room-stats.json`, the map's
+  default); the 250 test's record over every game (`record.json`, committed as `docs/runs250/VERSION.json` with
+  `test: official-sets`: endings, triforce rates, deaths and stucks per room and step, hits and hearts per visit,
+  cheated items, median frames to each triforce; no bomb metrics); the best run (fewest cheated items, then fewest
+  frames: the one `best/` files), the worst and up to 3 stuck runs in different rooms (`kept/`); the speed card.
+- **A dungeon's rate from whole games** is conditional on entering it, as a whole game plays it: over the games that
+  reached the dungeon's entrance step, those that reached the next segment's start (Dungeon 9: won), each arriving
+  with the health, items, time and frame rule its own game gave it. The segment chains' rate was over 1000 runs
+  started from one saved state at the entrance, so every run arrived the same way. The new number is over fewer
+  games for the later dungeons (Dungeon 9's are only the games that survived eight dungeons, about 70% of them) and
+  measures the dungeon as the game reaches it; the comparison on 2.0.4.0's two 1000-game sets is in
+  `docs/retrospectives/2.0.4.md` "Dungeon by dungeon".
+- **Why:** 5,000 recorded games hold every room and route statistic the segment chains and the 250 test gave, from
+  the play that counts (power on, whole games), with every game's replay to mine; the extra 18,250 runs a landing
+  cost queue time and gave numbers from start states no game plays.
+
+## 2026-12-18 — 2.0.5.0 is `gen5-one/u2-s1` (the lead)
+
+- **What:** the union of goriya, Digdogger (D's pool) and the Wizzrobes freed together from n-s2 (U2), seed 1, is
+  2.0.5.0. U (the same union from g-s2) lost N's Dungeon 9 (d9 from the fresh arrivals −6.3 / −6.0 against c1-768):
+  G's training had drifted the held wizzrobe and U's shared steps did not relearn it. U2 failed its mirrored D9 guard
+  narrowly (d9 −6.0 ± 2.3 / −5.7 ± 2.3 against n-s2) but led the whole game on both seeds (300 games on seeds
+  1000-1299: 210 and 213 against c1-768's 173, n-s2 192, u-s1 201).
+- **Why u2-s1 over u2-s2**, by the rule the lead set before the sets were read: wins on the seeds no arm was chosen on
+  (1300-1999) decide first; within noise, the speed card decides (uncheated wins, then the median win, then wins
+  inside 34:00).
+  - Wins on 1300-1999: u2-s1 470, u2-s2 481 of 700, within noise (about 1.6 points, a standard error of about 2.5).
+  - Uncheated wins: u2-s1 16 against 11 on 1000-1999, 10 against 5 on 1300-1999. The median win 31:43.0 against
+    31:44.9. Supporting: u2-s2 had twice the 8x3e wrong-exit stalls (21 against 11).
+  - u2-s2 was better, within noise, in slightly more wins (694 against 680 on 1000-1999) and the faster best runs
+    (30:59.1 uncheated against 31:11.8).
+- **Against the student**, fresh seeds 1000-1999: u2-s1 680 of 1000, c1-768 580 (+10.0 ± 2.2 paired), −12.6 ± 2.1 s
+  on the games both won. Its landing: `docs/model-versions.md` "2.0.5.0".
+
+## 2026-12-18 — The goal: an uncheated win under 30:00 (the owner)
+
+- **What:** the owner: "Our new and final goal is under 30 minutes for an uncheated win." AGENTS.md "Goal". It
+  replaces the #50 target of 30:45 (Dec 15), which 2.0.5.0 reached (its best uncheated win 30:43.714). The speed
+  card's default thresholds are 30:00 and 30:45 (`run_stats.SPEED_THRESHOLDS`).

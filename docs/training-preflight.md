@@ -22,8 +22,8 @@ each report's "Look here" and the items it points to.
 
 | stage | commands | items |
 |---|---|---|
-| Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started) |
-| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; `python -m triforce.evaluate --specialist specialists/<route>/KEY.yaml --checkpoint NAME/RUN --episodes-per-state 100` for each member, beside the previous teacher's the same way on the same starts; the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
+| Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; every rebuilt track's path beside the one it replaces; a changed price read room by room; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started), [P12](#p12-a-changed-price-what-a-hit-a-death-and-each-way-out-cost-room-by-room) |
+| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; `python -m triforce.evaluate --specialist specialists/<route>/KEY.yaml --checkpoint NAME/RUN --episodes-per-state 100` for each member, beside the previous teacher's the same way on the same starts; `python -m triforce.lab.teacher_check NAME/RUN --base-records OLD` (the exit check: every `LOOK` explained or fixed); the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
 | Stage 2 (record, imitation, correction) | `training_inputs.py --run NAME/RUN` for each teacher going in; the record's `--dry-run` | [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P9](#p9-the-job-started), [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room) |
 | PPO arm | `training_inputs.py --plays KEY=TASK_YAML ...` for every `--families` key; `training_starts.py report ... --arrivals own=HARVEST_CHAINS`; after the run, `training_inputs.py --run NAME/RUN` (its rehearsal line) | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P7](#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses), [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started) |
 | Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved; the segments from whole-game arrivals beside those from saved states: `python -m triforce.arrivals plan NAME --team TEAM --arrivals SET`, then `compare --dir FOLDER` | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
@@ -376,6 +376,14 @@ triforce job run --agent A --task T --subtask tracks --desc "track probe" --time
   A **refused** stage (every seed ended by the judge without a death) at a track's first stage is a dead track: the
   curriculum starts there and never moves. **Inconclusive** stages are replays the reset's random monsters broke.
 - `python scripts/experiments/r40_tracks.py proof --trajectories DIR`: every task loads its curriculum as training does.
+- **A rebuilt track's path** (2.0.4.0, M31): replaying proves a track is valid, not that it teaches what the old one
+  did. For every track explored again (masked actions, a changed rule, a new walk), put Link's path through the room
+  beside the track it replaces: his position at each of the track's numbered states (`NNNN.state`, both snapshots),
+  and the hits taken on the way. A path that moved (another row, past another trap or monster) is looked at before
+  the snapshot is installed: the backward curriculum trains the track's late states first, so its route becomes the
+  teacher's. The reference is 9x04: gen11's track walked west along row `$6D`; gen12's climbed to the top row at X
+  `$C0` beside the third trap, and both wizzrobe seeds trained on it took 1.11 and 0.99 trap hits a visit against
+  gen3's 0.07 (TrapCause; `261211-gen12t` put gen11's back).
 
 **Reference.**
 
@@ -397,7 +405,8 @@ Regenerate: `track_probe.py --seeds 3 --out docs/preflight/tracks.md` (from r41-
 docs/preflight/tracks-gen26-caves.md` from inside `~/git/triforce-gen26` (its own venv and tasks).
 
 **Behind it:** [M8](training-mistakes.md#m8-doors-with-no-curriculum-and-walked-doors-that-were-no-tasks-start-nov-26),
-[M19](training-mistakes.md#m19-curriculum-tracks-that-could-never-succeed-starved-two-families-and-the-health-check-skipped-them-nov-30-dec-1).
+[M19](training-mistakes.md#m19-curriculum-tracks-that-could-never-succeed-starved-two-families-and-the-health-check-skipped-them-nov-30-dec-1),
+[M31](training-mistakes.md#m31-a-re-explored-track-taught-a-route-into-a-trap-and-its-checks-only-asked-whether-it-replayed-dec-9-11).
 
 ## P7. A PPO arm: which rooms each key trains on, and what it holds and rehearses
 
@@ -510,11 +519,56 @@ teacher that trades one room for another may be the better one; the one to catch
   --chains old=preset:2.0.2.0 --chains new=CHAINS... [--scope S]` for one room paired by seed. Training success is
   not this comparison: the walkers' 4x32 was 0.80 against 0.77 in training while it cost 1.03 hearts a visit against
   0.42 (`post-d3`).
+- **The exit check** (2.0.4.0, M32): `python -m triforce.lab.teacher_check NEW --base-records OLD` (or `--base OLD
+  --base-code ROOT`), a queue job a group (docs/lab.md "A teacher's exit check": the command, the metrics and the
+  flags). It plays both teachers on the same states, seed and fixed hearts and flags each room entry where the new
+  one is worse on time, hits, hearts, dithering (reversals, WAIT), endings, bombs or drops taken, at the same wins.
+  The card's verdict is `PASS` or `LOOK`; **a teacher ships when every `LOOK` is explained and accepted, or fixed, on
+  the record** (the run plan's `exit-<group>` item). Wins and hearts by start are not enough, and neither is the
+  training log: 2.0.4.0's walkers logged 8.8 frames of 3x7b linger over their last 300 iterations against 191
+  evaluated.
 
 **Reference.** [`docs/preflight/reference.md`](preflight/reference.md) "The ships' health": 2.0.1.0's Aquamentus,
-Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are healthy.
+Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are healthy. The exit check on 2.0.4.0's
+teachers against 2.0.3.0's (docs/lab.md, Dec 12): `LOOK` in walkers 19 of 60 rooms (3x7b's reversals 9.84 a visit
+against 0.00), darknut 8 of 12 (8x5e hits 2.79 against 1.67), goriya 9 of 16 (7x1b 2.13 against 0.84), wizzrobe c1
+7 of 13 (9x30, 9x04 trap hits; 6x78's bombs taken 0.12 against 0.82), patra 3 of 3 (9x16's half-hearts p90 13,169
+frames against 1,412), rooms 1 of 6, the bosses none. Every one of those shipped and the student played them.
 
 **Behind it:** [M14](training-mistakes.md#m14-teachers-shipped-from-a-collapsed-final-checkpoint-then-held-and-rehearsed-nov-27-28),
 [M20](training-mistakes.md#m20-the-walkers-shipped-on-success-while-one-room-cost-them-twice-the-hearts-nov-30-dec-1),
 [M26](training-mistakes.md#m26-a-teachers-last-checkpoint-passed-the-training-window-judge-while-one-start-had-collapsed-dec-5),
-[M27](training-mistakes.md#m27-more-episodes-read-the-same-episodes-again-evaluation-seeds-run-on-from-the-seed-given-dec-5).
+[M27](training-mistakes.md#m27-more-episodes-read-the-same-episodes-again-evaluation-seeds-run-on-from-the-seed-given-dec-5),
+[M32](training-mistakes.md#m32-teachers-shipped-on-wins-and-hearts-while-playing-worse-and-the-student-copied-them-dec-10-12).
+
+## P12. A changed price: what a hit, a death and each way out cost, room by room
+
+**Check.** When a reward's price changes (a refit table, a new potential or cap, a price put on new tasks), what does
+a hit, the killing blow and each failure ending cost now in every room, against the last generation's? A price is
+right or wrong per room, not on average: a scale chosen so the mean stays the same can be several times steeper in
+one room and near zero in another. The ones to catch: a room where giving up (a wrong exit, `stuck`, a long stall)
+now pays much better against trying and dying than it did, a fight whose hits cost more than winning pays, and a room
+where a hit costs almost nothing because survival looks safe.
+
+**How.**
+
+- **The table, step by step.** From the route's heart table (`triforce/heart_value.<route>.json`) and each priced
+  task's `reward.heart_value` (`potential`, `cap`), the price of a half heart and a whole heart at full, half and one
+  heart left, and of the killing blow (capped), for every route step the task plays; the same from the last
+  generation's table and settings, side by side. Read the rooms where the ratio moves far from the mean's, both ways.
+- **The ways out.** From the walk's states of the rooms where it matters (trap rooms, boss rooms, Dungeon 9's
+  fights), the previous teacher or the new run's first checkpoint on both settings, the same draws:
+  `python -m triforce.evaluate --specialist TASK.yaml --checkpoint RUN --episodes-per-state 40 --seed 2000 --replays
+  DIR --streams rewards`, then each ending's discounted return (a death, a wrong exit, `stuck`, `no-damage`; a
+  bootstrapped truncation pays nothing in training), beside the last generation's. Where a death now costs far more
+  against giving up than it did (or a stall less against a fight), the run learns to give up.
+- **After the first iterations** (100-300): the critic's value at a fight's start, and each priced room's hits and
+  time beside the last teacher's (P11's exit check on the checkpoint).
+
+**Reference.** 2.0.4.0's refit at `potential: 57`, `cap: 20` against 2.0.3.0's table at 20: the killing blow at 4x02
+20 against 1.4 (TrapRoom; a death −37.3 against −22.5 in the same random play; the rooms teacher stopped trying);
+every heart lost at 9x16 41.8 against 6.1 (Patra16Cause; the critic at a fight's start −2.7 against +3.4); a heart in
+9x30 above 9.5 hearts 0.06-0.7 against a flat ~1.2 (TrapCause). With the quit charge and `cap: 1` (gen49): a death at
+4x02 −23.9, a wrong exit −20.8, `stuck` −11.8 (2.0.3.0's code −22.5, −19.9, −11.2).
+
+**Behind it:** [M30](training-mistakes.md#m30-the-heart-price-was-rescaled-by-its-mean-not-checked-room-by-room-dec-9-12).

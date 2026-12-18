@@ -9,4 +9,5 @@ version before), where games ended, what we learned and the lead's mistakes. Eve
 - [2.0.1](2.0.1.md): 2.0.1.0-2.0.1.2 (Nov 23-28), the first fresh generation, one network, PPO made to work.
 - [2.0.2](2.0.2.md): 2.0.2.0 (Nov 28-Dec 3), the second fresh generation, a third of whole games finished.
 - [2.0.3](2.0.3.md): 2.0.3.0 (Dec 3-8), the third fresh generation, no red ring, 44% of whole games won, the first clean golden path.
-- [2.0.4](2.0.4.md): 2.0.4.0 (planning from Dec 8), the fourth fresh generation: what goes in and what must be built first.
+- [2.0.4](2.0.4.md): 2.0.4.0 (Dec 8-13), the fourth fresh generation, 62% of whole games won and about 16 s slower a win; the heart price's scale and the teachers' habits.
+- [2.0.5](2.0.5.md): 2.0.5.0 (Dec 13-18), the fifth fresh generation, no boomerang, 67% of 5,000 whole games won, about 150 s faster a win, the best uncheated win 30:43.714.
