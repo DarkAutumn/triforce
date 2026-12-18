@@ -4440,7 +4440,8 @@ mod tests {
                 (loc(1, 0x35), budget(1, 3)),
                 (loc(7, 0x2a), budget(1, 3)),
                 (loc(8, 0x5e), budget(2, 2)),
-                (loc(8, 0x3e), budget(2, 2))
+                (loc(8, 0x3e), budget(2, 2)),
+                (loc(5, 0x66), budget(1, 3))
             ]
             .into_iter()
             .collect()
@@ -4476,8 +4477,8 @@ mod tests {
             let swapped = ROUTES_YAML.replacen(budgets, &format!("    bomb_budgets:\n    - {bad}\n"), 1);
             assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
         }
-        assert_eq!(d3first.min_enemies, [(loc(4, 0x31), 2), (loc(4, 0x32), 2)].into_iter().collect());
-        let least = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+        assert_eq!(d3first.min_enemies, [(loc(4, 0x31), 2), (loc(4, 0x32), 2), (loc(5, 0x66), 2)].into_iter().collect());
+        let least = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}, {level: 5, room: '0x66', count: 2}]\n";
         assert!(ROUTES_YAML.contains(least));
         assert!(load(&ROUTES_YAML.replacen(least, "", 1)).unwrap().bomb_rules["d3first"].min_enemies.is_empty());
         for (bad, error) in [

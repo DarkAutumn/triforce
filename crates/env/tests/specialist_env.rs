@@ -3873,8 +3873,8 @@ fn bombs_need_two_targets_in_the_nsu_and_breakfast_rooms() {
         assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2, "{start}");
         nes = release(env);
     }
-    let shipped = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
-    let more = "    min_enemies: [{level: 4, room: '0x31', count: 6}, {level: 4, room: '0x32', count: 5}]\n";
+    let shipped = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}, {level: 5, room: '0x66', count: 2}]\n";
+    let more = "    min_enemies: [{level: 4, room: '0x31', count: 6}, {level: 4, room: '0x32', count: 5}, {level: 5, room: '0x66', count: 2}]\n";
     let routes = std::fs::read_to_string(common::repo().join("triforce/routes.yaml")).unwrap();
     assert_eq!(routes.matches(shipped).count(), 1);
     let game = std::fs::read_to_string(common::repo().join("triforce/game.yaml")).unwrap();
