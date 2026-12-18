@@ -1109,10 +1109,10 @@ paired on fresh seeds and 9x16's hits a visit.
   the boomerang (51.4 s) and 19 back to bombs (38.9 s), 1:30 of the run; every trip costs 123-125 frames (2.05 s)
   however quickly the item is picked, so the cost is the count (5x65 flips three times in 318 frames; the two
   Digdoggers four trips each; Dungeon 9 a pair in most rooms). The arm: the same generation recipe with BOOMERANG
-  masked everywhere (and the boomerang never put on B), one change only, judged on whole games from power on against
-  the same recipe with it: the rate first, then the time (menu frames saved against stuns lost), hearts, and the rooms
-  that lean on the stun (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang pickup stays (skipping
-  it is a rejected idea); only its use goes.
+  masked everywhere, one change only, judged on whole games from power on against the same recipe with it: the rate
+  first, then the time (menu frames saved against stuns lost), hearts, and the rooms that lean on the stun
+  (Wizzrobes, Goriyas, Digdogger's split, Keese). Dungeon 1's boomerang is never taken (the owner, Dec 13: "No
+  boomerang means DONT pick it up"; 1:0x44 crossed, `docs/decisions.md` 2026-12-13).
 - **The split swing: melee one way, beam the other, for the next retrain** (the owner, Dec 8: "One thing you can do at
   full health with beams is melee attack one way then sword beam the other in the same attack. You hit the attack
   button, then you press the opposite dpad of where you are facing [...] Actually it works without beams too. This is
@@ -1177,6 +1177,12 @@ paired on fresh seeds and 9x16's hits a visit.
   zelda-asm/docs/enemies.md "Boulder" (a spawn at Y `$40` in the half holding the chase target, 0-`$1F` frames
   between spawns, 0-`$FF` once 3 are alive; each bounce turns at most 45 degrees toward the target, always down),
   "Zora" (195 frames a cycle, 65 surfaced, one fireball a surfacing).
+  **2.0.5.0's continuations on the owner's ox17 demonstrations alone** (Stage1Run205, Dec 15; plan #131):
+  `gen5-ow-boulder/c1` (demo coeff 0.2) never learned: every update rolled back. `/c2` (coeff 0.05, 300 it from
+  the overworld it1831) learned but didn't learn the dodge: 0x17's visits hit 23-37% across its checkpoints
+  (it1831 30.5%, 2.0.4.0 33.5%), nowhere near the owner's 3-4%. Demonstrations alone at the usual weight don't teach
+  it; for 2.0.5.1 (unchecked): a dodge reward, or the boulder's forecast (its spawn half, bounce turns) in the
+  observation.
 - **Every overworld step that hits Link in 30% of visits or more, with ox17, the boomerang's removal and the split
   swing** (the owner, Dec 10: "we are adding to the backlog everything 30% 'Visits hit' or above in the model being
   training (not the table above, but the most recent model trained when we do the work). In addition to ox17 we are
@@ -1230,6 +1236,230 @@ paired on fresh seeds and 9x16's hits a visit.
   must not teach rafting off); (6) the price in both stages, the teachers' tasks and Stage 2's correction of the one
   network; (7) each listed step's hits attributed by monster before choosing how to teach it (line, demonstrations,
   starts, an input such as the Zora's cycle).
+  **Built for 2.0.5.0 (HeartScale, Dec 13; branch `heart-scale`, `~/zelda/research/heart-scale/README.md`):**
+  - One rule, `specialists/d3first/_heart_price.yaml`, `{exit: true, potential: 20, cap: 1, min_per_heart: 0.6}`, on
+    the 15 priced dungeon tasks and the 10 overworld families. The floor is cell by cell. The table is refit on the
+    whole route from 2.0.4.0's 18 segment chains and its two official sets.
+  - A half heart in all (flat 0.25 + heart term + exit share): ox17 and ox38 W → N 0.61 → 0.88; ox55 S → N
+    1.50 → 1.44; the dock warps 0.81 → 0.78 (ox55) and 0.67 → 0.63 (ox3f); ox5d and ox4c 0.63 → 0.58; ox38 S → W
+    1.25 → 0.56 (the hp/max exit gives way to the table's flat curve, as the lead accepted).
+  - Lower than the figures above, which were at 57: 57 is the steepness the fix removes in Dungeon 9.
+  **The list, made (Overworld205, Dec 13; 2.0.4.0's `to-*` segment chains; `~/zelda/research/ow-hits/README.md`):**
+  94 overworld steps, 8.0 hits a run summed over them (2.0.3.0 10.8 by the same count), 38 never hit; at 30% or
+  more: 29 ox55 S → N 40.9% (the Zora's fireballs 97% in 331 whole games), 234 ox17 S → N 37.2% (Boulders 90%, the
+  Zora 10%), 59 ox38 S → W 35.6% (Octorok rocks 49%, the Zora 44%), 217 ox5d N → S 34.2% (Moblins' arrows; 14% in
+  whole games, 8.5% from its seed state); the docks 189 ox3f N → recorder 26.0% (177 of 1176 visits miss and raft
+  back up or exit wrong) and 147 ox55 N → recorder 19.3% but 0.70 hits a visit and 9 deaths (after a miss Link is
+  stranded past the screen wrap, the models' way to the water spot, for 4,600-8,800 frames under the Zora). Every
+  dock visit plays RECORDER at the first chance. Taught by look-ahead teachers' tracks and unhit demonstration rows
+  (`scripts/experiments/r59_ow_hits.py`, `r59_ow_data.sh`: the owner's ox17 line, 3-4% hit as a teacher; the docks'
+  play timed at the models' spots, 10-11%; the Zora rooms' and ox5d's lines dodged, 0-11%) and ow-zora at twice a
+  member's share. Not taught: ox27 flush with the river (beside its Zora the teacher waits ~150 frames for ~15 saved
+  in ox17), the recovery after a missed warp (needs a new phase-start kind). No input: a climb chosen from what the
+  network sees and one with the boulder spawner's timer are hit alike (16-23%); the Zora's surfacing is an input
+  already (schema 11).
+- **For 2.0.5.1 (the owner's next attempt, Dec 15): the split swing taught by a corrected corpus, and repriced.**
+  - **Why:** gen5-walkers/r1 takes 181 splits in 6,700 visits, 155 of them in 5x65 W, mostly a swing behind at
+    nothing and back onto the Gibdo in front (first side hit in 12 of 127); in 5x47 and 5x26 it never splits though
+    two-sided chances occur in about half the visits (Stage1Run205's audits, `~/zelda/research/split-audit/`); the
+    shipped it2280 splits in 7 of the 1,279 visits with a two-sided chance (4x32 126 of 200, 1x33 93, 6x58 78, 9x56 75,
+    2x3e 74, ...). No BEAMS split at all, and **no bug** (BeamSplit, `~/zelda/research/beam-split/README.md`): the mask
+    offers it wherever BEAMS (1,733 of 2,279), the beam always leaves the new way (5,578 of 5,578), and it pays as
+    designed (two sides 0.85, one 0.425 against a plain beam's 0.5); but a two-sided chance with beams ready came up at
+    only 156 of 32,457 Gibdo-room decisions (the last beam usually still flying), so the network pushed the beams split
+    to about 0 (0.004% at those 156) without learning the rare case. The split is paid as designed and costs no extra
+    frames; the 5x65 W habit is 88 of 155 splits sweeping behind at nothing and hitting forward, at 85% of a plain hit.
+  - **The price** (the owner): one side 0.6 × a plain hit of the same kind; both sides 2 × (from 1.7 ×).
+  - **The corrected corpus** (the owner's "rewrite replay"; his directive, the lead's details): after 2.0.5.0's student
+    is trained, the finished student playing. **Source: only 2.0.5.0's own 5,000 games** (the final model's two
+    2,500-game official sets from power on; the owner, Dec 15: "pull the training corpus for the demonstrations from
+    all 5000 of the 2.0.5.0, not anything previous"), indexed and sampled by `triforce.visit_index`; no earlier
+    version's visits. Rooms: only those
+    where two-sided chances actually occur, found with no false negatives (the counterfactual audit over every sword
+    room's visits, beams included). At each visit, stop at the first wrong swing: a plain swing (SWORD or BEAMS) where
+    a split of the same kind would hit two, or a split that hits only one. Decide by trying both from the saved state
+    (exact, the teacher's aid), take the right one, and let the student play on from there; at every later swing,
+    the same test. 8-16 threads a visit until a few come out with no damage and every swing right. Those visits
+    replace the mined ones in the rooms that needed a fix; rooms that didn't keep theirs. Once is enough (the owner:
+    later generations inherit it from their own play).
+  - **Bombs, too** (the owner, Dec 17; built as the demonstration rewrite, agent DemoRewrite): the rewritten visits
+    also never spoil a bomb with the sword and never lay a bomb that hits nothing. In the rewalk, a BOMB that the
+    look-ahead says hits nothing (no monster, no route wall) is masked and the student re-draws (another direction or
+    another action); a swing that would spoil a live bomb is masked with the split forms sweeping through that
+    direction, and the student re-draws, looping until the pick spoils nothing. A visit that takes a refused treasure
+    (5x65 heading W, its bombs) is never a demonstration (visit criteria v3). Aids for demonstrations only, never the
+    model's. Not handled here (the owner): `treasure: skip` items taken, a primed 10th-kill drop lost.
+  - **5x65's westbound bomb pickup empties the bag at Digdogger** (PPOPrep205, Dec 17): 35 of the 39 zero-bomb
+    arrivals at 5x24 in gen5-teachers' d5 chain took 5x65's refused bombs on the first pass and spent them; every 5x24
+    death there came with no bombs. The PPO arm on the Gibdos (W) was dropped for 2.0.5.0 (the owner: ".1 is next");
+    for 2.0.5.1 the v3 criterion keeps those visits out of the demonstrations.
+  - **Built** (DemoRewrite, DemoRewrite2, Dec 17; merged `f411f5cf`; `docs/demo-rewrite.md`; three fable reviews). The
+    smoke on 50 of 2.0.4.0's games: 389 of 7,392 visits to rewrite, 95% fixed, none hit. The owner's proof
+    `~/zelda/slices/demo-rewrite-proof/` (5x05, seed 1012): 7 verified finishers of 170 branches, all under the
+    original's 1,743 frames, 1,119 chosen. **Open before it runs on 2.0.5.0's games:** (1) **Ganon's room 9x42
+    converts no visits on r45-int**: the new opening macro (`8da54d77`) no longer plays the recorded opening, so every
+    recorded 9x42 visit leaves the recording at decision 1; 2.0.5.0's games were played with the old macro, so
+    2.0.5.1's base demos would have no 9x42 rows unless 9x42 is rewalked from its entry state (the student playing the
+    new macro) rather than converted. (2) The spoil check let through swings that the bomb record then caught (19 of
+    the proof's 170 branches): only waste, since every kept visit is re-checked, but worth a look. (3) `after.tfreplay`
+    has no DECISIONS stream, so `--thoughts` shows nothing on a rewritten visit.
+- **QUESTION FOR THE OWNER, 2.0.5.1: cheated wall bombs now cost almost every uncheated win** (Stage2Run205 and
+  PPOPrep205, Dec 17; `~/git/triforce-s2prep-205/target/s2-205/official/speed-*.md`). 2.0.5.0's student c1-768 wins
+  587 / 580 of 1000 (2.0.4.0 landed: 591 / 623) at a median win of 31:58 against 34:10 (−132 to −137 s paired), but
+  only 5 and 9 wins are uncheated (36 and 27), the best 31:28. Each set's wins hold about 2,560 room visits with a
+  cheated bomb (keys 6 and 12): 7x1a ~435, 1x53 ~400, ox2c ~380, 6x28 ~325, 7x19 ~197, 4x11 ~178, the route's bomb
+  walls on the no-boomerang economy (1x44's Goriya drops gone). To weigh for the route: where bombs can come from
+  (drops, 10th-kill streaks, rooms' bombs, 5x65 taken eastbound only: the demonstration rewrite's v3), and whether a
+  wall is reached with the bombs the route already passes.
+
+
+- **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
+  rollout-bound training's steps/s follow the CPU it gets: gen5-others/r1 ran 764 steps/s with nothing beside it, 28%
+  above its normal of 598, and 260-390 beside another training, an exit check (`teacher_check --parallel 16` a side)
+  and a setup or `pytest -n 8` at load 42-52: flagged SLOW/OUT OF BOUNDS though nothing in it changed (the twin
+  gen5-walkers/nodemos, without demonstrations, slowed the same). To build: judge a training against a normal at a
+  similar load and neighbours, or flag on CPU-seconds per 1k steps (a cost growing inside the run) beside steps/s.
+  **For the owner (his queues file):** a `load-average-max` of about 30 on express and tools, so checks, setups and
+  suites wait while two trainings run (only spare is gated today, at 15). Meanwhile the lead's rule: checks run with
+  `--parallel 8` while two trainings run.
+- **`lab.health` didn't flag a run that never learned** (gen5-ow-boulder/c1, Dec 15; found by Stage1Run205b, confirmed
+  by the lead): `losses/kl_rollback` 1.0 at all 300 iterations (every update rolled back; approx_kl 0.23 mean,
+  demo_bc_loss 1.71 at demo coeff 0.2), its checkpoints byte-identical to the checkpoint it loaded, and no HEALTH
+  line. ow-start-c1 at coeff 0.05 rolled back 0.013, patra-c1 0. The fix: COLLAPSE (never-learning) when the
+  kl_rollback share is above about 0.5 over any 20 iterations. c2 reruns it at coeff 0.05. **Done** (b2051, Dec 17:
+  above 0.5 over any 20 consecutive logged iterations, the run's verdict `collapse` with the iterations named;
+  docs/lab.md "A run that never learns").
+- **`teacher_check --base-records RUN` hides older records behind the newest** (Stage1Run205, Dec 15). A store run's
+  filed records are merged keeping only the latest seed, episodes and act (`load_records`): a newer row set with
+  different settings (here 4x12's 200-episode push check against `gen4-walkers/s1`) drops every older row of that
+  base, so `--base-records gen4-walkers/s1` returns 4x12 alone and a Gibdo check stops with "nothing to play". The fix:
+  key the merge by family, state and hearts and keep each one's latest row set whatever its settings, or refuse a base
+  whose filed records don't cover the asked rooms. Meanwhile pass a record file (`base.record.json`) of a complete check.
+  **Done** (b2051, Dec 17): merged by settings, each set the latest row set of every state; the check takes the latest
+  set holding every state asked for and refuses when none does (`choose_base`). Not the per-state merge across
+  settings: NEW plays one seed and episode count, so rows of another set's settings would be compared against play
+  they were never measured beside.
+- **The overworld teacher fights in contact in four early rooms, for the next generation** (gen5-overworld/r1's exit
+  check, Dec 15; Stage1Run205's `hitwho.py`): more hits a visit than 2.0.4.0's teacher at the same wins: 0x3d N
+  (full 0.60 against 0.13, the Blue Moblin and its arrows; faster), 0x3d's cave at half hearts (0.36 against 0.16),
+  0x4c E at half (0.34 against 0.02, the Octoroks, WAIT 0.35), 0x53 E at half (0.45 against 0.20, the Moblins), 0x32 W
+  at half (0.36 hearts lost against 0.04, a Peahat). Accepted for 2.0.5.0 on two conditions (the lead): the final
+  team's chains show no deaths there, and its whole games don't show these hits costing the beams into a dungeon. The
+  heart price there is the floor (the survival table is flat before Level 2 and Level 8); a hit on the leg costs
+  beams, which no price carries (the beams price, measured small, not pursued). Look at these with the heart price.
+  **The same in Dungeon 5 and 9's walkers rooms** (gen5-walkers/r1's exit check, Dec 15): Gibdo contact in 5x65 W
+  (0.32-0.67 hits a visit at every checkpoint against 2.0.4.0's 0.03-0.09), 5x26 E, 5x47 S, 5x65 E half: summed 1.8-2.2
+  against 0.43. **The boomerang's loss, and possibly the price** (corrected by FramePrice's measurement, Dec 15): the
+  lead first wrote that 2.0.4.0's Gibdo teacher was priced lower at full hearts; measured on its own table it charged
+  0.87-2.02 for a half heart at 8/8, against today's 0.82-0.86, and took far fewer hits. So a dearer full-hearts price
+  may have helped it; `gen5-gibdo/c1` (57 with today's floor) charges exactly today's price there, the floor binding.
+  The owner: "losing the boomerang makes gibdo fights MUCH less safe [...] chasing them causes quick turns that are
+  hard to react to". So more hits were to be expected without the boomerang's stun. For 2.0.5.0 the Gibdo slot is
+  picked from the walkers final, it2394, the twin without demos and `gen5-gibdo/c1` (potential 57) by wins, then time,
+  then hits;
+  the damage follow-up waits until the full model lands (the owner). Like-like's 9x41 S (0.12-0.20 against
+  0.00-0.01; summed at par) accepted as a cost. **Drops left at half hearts:** the shipped walkers checkpoint
+  (gen5-walkers/r1-it002280) takes 0.44 of 1x53 S's heart and rupee drops at half hearts against 0.81-0.98 (both
+  bases): missing a heart when not full is one of the owner's demonstration criteria, the kind of thing a
+  time-and-hearts price would see.
+- **Patra's rooms are slower than 2.0.3.0's teacher, for 2.0.5.1's speed items** (Stage1Run205, Dec 15; plan #136).
+  2.0.5.0 ships `gen5-patra/c1` (it600; picked on hearts kept: the 9x52 cave's hits 0.07 at full, 2.0.3.0's bar).
+  Against `gen3-patra/c1` (exit check, gen62, full/half): 9x16 W p50 422/454 against 323/325, 9x61's cave 432/431
+  against 265, wins at par. The continuation (600 it from `gen5-others/r1-it001824`, gen4-patra/c1's recipe) cut
+  about 50-80 frames from the others checkpoint but no checkpoint came near 2.0.3.0 (best it540: 400/414 and
+  386/425, at 0.25 hits in the 9x52 cave). Open: whether 2.0.3.0's demonstrations (or its recipe) explain the gap.
+  No more Patra runs for 2.0.5.0 (the lead).
+- **Digdogger at 5x24 E without bombs: a route/economy question for 2.0.5.1** (Stage1Finish, Dec 17; plans #142,
+  #174). In gen5-teachers' chains (300 runs, seeds 1000-1299, gen62) 39 of the d5 scope's 282 arrivals at 5x24 E
+  carry no bomb (157 carry 4). All 21 deaths there had no bomb left, against gen4-teachers' 7 on 2.0.4.0's route.
+  Both teachers were played on the same harvested arrivals, 4 seeds a state (`~/git/triforce-gen53/target/s1run205/dx/`, jobs #8004-#8005).
+  With 0 bombs at entry they die in 34% (gen5 r1-it2745) and 48% (gen4 s1-it2745) of visits. With 1-3 bombs:
+  12.5% and 13.6%. With 4 or more: 4.0% and 10.8%. The teacher isn't the cause: the
+  no-boomerang route brings Link to Dungeon 5's boss without bombs. Open: whether the route should pick up bombs
+  before 5x24 or the reserve rule should change; or a continuation on low-bomb arrivals (it would help both
+  teachers). The D5/D7 check states hold 8 bombs and hide this.
+- **The darknut teacher leaves 8x3e by its N door** (Stage1Finish, Dec 17; plan #174; the lead: to stage 2/PPO).
+  Entered from S (8x4e), the route exits E. gen5-darknut/r1-it001710 goes N into the untagged 8x2e in 1.8% of real
+  arrivals (42 of 2392, the chains' d8/post-d6 harvest, 4 seeds a state), against gen4-darknut/s1's 0.5% (13).
+  gen5's deaths there are 1 against 8, and its hits 1.53 against 2.72. In the chains this lost 8 of 300 d8 runs
+  (gen4 0). No continuation: the risk to the Olive Garden pick (5x05 E) outweighs a few frames a game. Replay:
+  `~/git/triforce-gen53/target/s1run205/dx/dark5-r/00003082-other.tfreplay` (state `d3first_8_3es_h1010_10`, path state).
+- **A heart price in frames: measured, shelved** (FramePrice, Dec 15; the owner: "Let's shelve the pricing change";
+  `~/zelda/research/frame-price/README.md`, branch `frame-price` at `4e628f71`, mode off, unreviewed). A hit's real
+  time cost is small: 1-6 s all in (the visit's extra frames 15/25/78 at p10/median/p90 over the route, 75-155 in the
+  Gibdo rooms, 150-380 in Dungeon 9's middle, the walk back included: 5x65 W +139 at full hearts against a 9-frame
+  shove; the refill 21.4 frames a missing half heart; the beams 0-330). Priced alone in frames, full-heart hits come
+  out cheaper than today and middle hearts steeper; additive (today's price plus a hit's time) about 15-25% dearer at
+  full hearts; a separate win-chance term on top double-counts death risk. The deeper point: the rest of the reward
+  implies wildly different seconds per reward (a death against a success 0.0008 a frame, a Gibdo kill 0.0017, a room's
+  success against a wrong exit 0.047), so a time price belongs with a room time reward, the whole reward in seconds.
+  And the survival table (2.0.4.0's games) understates the new route: whole games 30.3% won against the table's 65.7%,
+  Level 5 0.70 against 0.94, Level 7 0.76 against 0.96, Level 9 0.75 against 0.87; refit, the top half heart in the
+  Gibdo rooms is worth 7-23× more. For a later run, after 2.0.5.0 lands.
+- **QUESTION FOR THE OWNER: the reset's bombs draw against the no-boomerang economy** (NoPickup's preflight on gen61,
+  Dec 14; `~/git/triforce-gen61/target/nopickup/card/starts-newroute.md`). Half of every reset keeps the arrival's
+  own bombs and half draws 0-8 (the owner's rule, round 19). Without 1x44's Goriya drops real play now arrives with
+  far fewer bombs than the draw gives at 42 doors: Dungeon 5 0.3 against 2.4 (darknut 5x05/5x06/5x64, the cellars,
+  gibdo 5x65), Dungeon 7's Goriya rooms 1.4 against 3.4 (7x1a/7x2b/7x4a 0.7-0.8 against 2.9), the overworld after D7
+  and D6 and six D6 doors 0.8 against 2.9. Not changed for 2.0.5.0 (the lead: half the resets are real, extra bombs
+  mostly teach their use under the bomb rules). For the next run: should the draw follow the arrivals more closely?
+- **The env enters 0x2f's take-any cave from S unlike the chain** (MinedDemos, Dec 14; `~/zelda/research/mined-demos/
+  README.md`): converting mined visits of step 187 (ow-start), 15 of 17 replays diverge at the first decision, and not
+  by a frame: 100-150 bytes differ (RNG, object slots `$0261-$02B6`) at every offset from −4 to +4 frames, starting
+  the single-room env from the index's entry state. **Found and fixed (CaveEntry, Dec 17, branch `CaveEntry`):** the
+  executor waited a fixed 60 frames from the first frame it saw the cave mode (`$B`). A chain sees it on the mode's
+  first frame; the index's state (and a whole-game arrival's, `replay_arrivals`) is the cave init's last frame, 36
+  frames into the mode, so the env waited the 60 again from the load and decided 37 frames after the chain. The init
+  is a fixed 37 frames, so the wait now runs the init out and then `CAVE_COOLDOWN` 23 frames: the chain's frames
+  unchanged, a load inside the init on the chain's frame. Only 0x2f's revisits showed it (104 of 150, the room empty,
+  Link free at once); first visits and every other cave sit in a person's text past the wait. Step 187 converts 150
+  of 150 (969 rows); the other 24 cave and cellar doors, 10 sampled visits each, 240 of 240; the init is 37 frames at
+  all 74 cave entries of 8 games. A chain's `--harvest` and the walked states hold the stairs' last frame and were
+  never affected.
+- **REMIND THE OWNER at the 100% run: the full weapon set back** (the owner, Dec 13: "Remind me on the 100% run to add
+  back boomerang usage, arrow usage, add magic rod usage [...] and candle usage uncapped. I don't want that in this or
+  near future runs, but probably on the 100% runs I do"). Not for 2.0.5.0 or the runs near it. When the 100% run's
+  plan is made, raise each with him:
+  - **The boomerang:** the magic boomerang (the regular one is never taken on any route, decisions 2026-12-13), its
+    use as a weapon and to fetch drops; `items: {boomerang: true}` and the efficacy rule (`zelda::efficacy`).
+  - **Arrows:** off in 8:0x4c since 2.0.2.0 (the owner, Nov 28: "Arrows aren't needed in that room"; the step's
+    `arrows: false`); the Pols Voices' one-arrow kill, priced by a rupee reserve that keeps Gohma's and Ganon's shots
+    Link's own (the owner, Dec 13: "above the 140 before hitting the arrow/food buy, then after that above the 2 we
+    need to finish the game"), and the arrow economy that needs.
+  - **The magic rod (the wand):** built on branch `hundred` (`crates/zelda/src/wand.rs`), its wiring designed on
+    `hundred-wire`; with the split swing's WAND forms (`docs/split-swing-design.md`: PLAIN, SPLIT, +SWORD, +SWORD
+    SPLIT) and the book's fire.
+  - **The candle uncapped:** the red candle's use without today's caps (the CANDLE masks and fences by room).
+- **Wallmaster's two rooms trained on their own, every generation** (the owner, Dec 13: "There's only 2 wallmaster
+  rooms in d3 first any% right? Put on the backlog for next time, just split out those two rooms into their own
+  trainers. We fight this battle every time and I feel like we could just skip the middle man"; a thought, not a
+  directive). The two: 1:0x45 W → N (route step 76, a crossing) and 7:0x0d W → cave (step 173, the fight, the push
+  and the stairs). In the `others` group (`triforce/groups.yaml`: pols-voice, wallmaster, lanmola, patra) 7x0d is
+  never learned in any generation (2.0.4 and 2.0.5's diagnostics: 0 of 120 starts; the family starved at 1.8 episodes
+  an iteration) and needed a room slot (`gen4-wallmaster/p`, `experiments/r44/wallmaster-7x0d.yaml`'s phase starts),
+  while 1x45 is learned but dips (2.0.5 it684: 95 → 75 of 100, back by it798). The lead agrees: wallmaster leaves
+  `others` (which then trains on Patra, its hard part), 7x0d gets its own trainer from the start with its phase
+  starts, 1x45 its own small one (short, a crossing); both are plain room slots in the team. Applied in the first
+  stage 1 that starts after it is built (2.0.5.0's restart after the boomerang change, unless the owner says later).
+- **The missing key at 6x79: the price in 2.0.5.0, the rest for 2.0.6** (the owner, Dec 13: "We should fix the
+  missing key, but one option to fix it is grab the 6x7a key, take a right at the entrance, if it's missing. Let's put
+  fixing this missing key on the 2.0.6 todo, it won't be tackled this retrain"; then, on the price: "Key waste should
+  be more, it effectively is a game over for a speedrunner. Not so extreme that it throws off the training run, but
+  have we passed the point where we could add this to 2.0.5?": not passed, so `reward.key_waste: 5.0` goes into every
+  d3first task for 2.0.5.0, before stage 1; the 6x7a recovery and anything more wait for 2.0.6). Every cheated key of
+  2.0.3.0's and 2.0.4.0's official whole games is at
+  Dungeon 6's entrance 6:0x79 (step 197): Link arrives with no key for its locked door in 50 and 44 of 2,000 games.
+  **Found** (KeyCause, Dec 13, from the replays' RAM: `$66E`, the door command, the room flags;
+  `~/zelda/research/key-cause/README.md`): d3first takes 15 keys and opens 15 locked doors before 6x79 and arrives
+  with exactly 1, so one key lost anywhere shows only at 6x79's W door (200 uncheated games match the flow exactly).
+  Each of the 94 cheated games departs once: **2.0.4.0 (44): spent by accident, 5x66's E door during the Gibdo fight
+  36** (Link on the door spot holding Right with 1-3 Gibdos alive; he never walks through), 7x1b's N door 7, 3x4b's E
+  door 1; **2.0.3.0 (50): missed at 1x53 28** (left by the bombed N wall with 1-4 of 5 Stalfos dead, so the key never
+  appeared; gone in 2.0.4.0), 3x4b E 16, 7x1b N 5, 5x66 E 1. Clips in `key-cause/clips/`. **The fix by training:**
+  `reward.key_waste` (`penalty-key-wasted`) on gibdo (5x66) and zol (3x4b), as goriya's 1.5 for 7x1b (whose 7 cases
+  may need a higher price once the teacher learns it from the start). **6x7a's key** (the owner's option): the room
+  item, hidden until its 5 Red Wizzrobes die, reached by an open doorway from 6x79 E; no team ever enters 6x7a (no
+  family); a scripted detour costs +1,562 frames at the median (+1,091 to +2,185), 0-3 hits, 2 deaths in 50.
 - **Bubbles: the danger output learns them, and a touch is priced, in the bombs run** (the owner, Dec 13: "Does the
   danger predictor include bubbles and curses? Or is it only for heart hits?"; then "We are adding a 'touched the
   bubble' cost too, but you will determine where we set the price [...] Add bubble touches as a penalty when you add
@@ -1267,8 +1497,10 @@ paired on fresh seeds and 9x16's hits a visit.
   and the bomb's position relative to Link. Never whether it will hit. The lead's suggestions, to weigh with it: the
   fuse's frames left (a constant fuse a player counts; no future in it), and charging a spoil on the step that causes
   it (a sword hit on a monster inside a live bomb's reach pays the bomb's lost credit on that swing, not at
-  settlement). The test rooms: 5x05, 8x5e, 8x3e, 3x59; the teacher exit check (TeacherCheck) measures spoiled bombs
-  and swings in the fuse.
+  settlement). The test rooms: 5x05, 8x5e, 8x3e, 3x59, and ox2c W (2.0.5.0's overworld teacher `gen5-overworld/r1`,
+  its exit check, Dec 15: a swing in the fuse in 0.72 of its bombs against 2.0.3.0's 0.55 at full hearts, 0.14
+  against 0.02-0.03 at half, spoiled bombs not flagged, 0.15-0.16 against 0.10-0.14); the teacher exit check
+  (TeacherCheck) measures spoiled bombs and swings in the fuse.
 - **ox27 and ox28 move to ow-peahat** (the owner, Dec 10: "move those two over to peahat"): six Peahats each with a
   river Zora, today in ow-zora; families go by the room's main enemy (ox1e is ow-tektite, ox48 and ox75 ow-leever,
   ox17 ow-boulder, each with a Zora). Next retrain: routes.yaml `families`, the tasks' rooms and start states.
@@ -1332,9 +1564,27 @@ paired on fresh seeds and 9x16's hits a visit.
   left to X `$70`, as he steps toward Link; `C115-9x42-opening-fastest-hit`) lands 71 frames after control, just after
   he starts moving. On 2.0.3.0 (8 wins of the 1000-game set, games 0, 1, 3, 4, 7, 8, 9, 10) the network's first hit
   came 301-304 frames after control in 6 of 8 and 429-435 in 2: ~4-6 s (230-360 frames) a run lost against the line.
-  The first decision is that walk-stab (a scripted opening, a demonstration, or a start-of-room objective, to
-  decide). To confirm in the emulator before building: the line from many real arrivals (different RNG and frame
-  phase), counting hits and fireball hits taken.
+  The first decision was that walk-stab: **built as a forced macro for 2.0.4.0** (GanonScout, Dec 8: routes.yaml
+  `macros: ganon_opening`, `zelda::objectives::ganon_opening`, `Executor::walk_ganon_opening`). **Confirmed in the
+  emulator** (GanonOpening, Dec 17; `~/zelda/research/ganon-opening/README.md`): the line hit on 904 of 904 real
+  arrivals (gen5-teachers' 560, 2.0.4.0's 144, 2.0.3.0's 200; every frame phase), 71 frames after control, nothing
+  hurt or dead before it; gen5-ganon it1600 and 2.0.4.0 hit at 71 on every one (the macro), 2.0.3.0 at a median 291
+  (220 frames, 3.7 s, a visit lost to it). **Tweaked for 2.0.5.1** (branch `ganon-opening`): what the macro left was
+  his corner. The hit's frame parity picks where he comes back (`$30` or `$B0`, `ganon_next_spot`), chance under the
+  fixed timing (`$30` on 333 of 616), and gen5-ganon's second hit came 126-134 frames after the opening at `$B0`
+  but 311-370 at `$30` (133 and 153 of 286 fights): the stab now waits a frame when its hit would send him left
+  (a look-ahead of the swing, `GANON_OPENING_SPOT`), stabs from X `$72` and walks Up on the scene's one free frame
+  and the frame after control (`ganon_opening_lead_in`): the hit 67-68 hidden frames in, at `$B0` on every arrival
+  tested (24 fixtures, delays 0-3). **Measured** (Dec 17, c1-768 playing, 300 runs from `261214-gen6h`'s 9x42
+  arrivals, old macro vs new, the same arrivals by seed): on the 152 that open on the route's spawn (the chain's
+  reset drew other spawns for the rest, where nothing changes) his corner went `$B0` on 152 of 152 (the old macro: 71
+  of 152), the first hit 67-68 frames in (old: 71), and the room took 168 ± 19 frames less a visit won by both (median 181.5;
+  1366 against 1550 frames median, 150 and 149 of 152 won); 329 frames less where the old one sent him left, 12
+  more where it already sent him right (the earlier hit shifts the network's own second hit, and an odd gap flips
+  the third hit's corner in 5 of 70: the stunlock below).
+  **What's left in 9x42:** keeping the corner on every re-hit (an odd delay flips it: ~250 frames on about one fight
+  in ten, the stunlock below), the brown phase's arrow (137 frames median, 130 at best) and the ~510 frames from the
+  kill to the exit.
   Why it will matter more: today the observation shows where Ganon is while he is invisible; a fairer observation
   that hides it leaves the known spawn as the one predictable hit.
   **Then stunlock him at one corner** (insight-uses #7, R2; C112-C114, bosses.md; enemies.md "Ganon"; the owner, Dec
