@@ -150,10 +150,16 @@ hash, source, job, and what the lookup prints):
           <version>_<route>_<kind>_<networks>_<frames>f) and <name>.json beside it (seed or the golden's segment
           seeds, board time, cheated items, the version its META says, source); folders worth watching beside them
           (2.0.1.0's zero-cheat-sub37/)
-  1000/   the official 1000-run measurement: <segment>/ every run's replay, chains/<segment>.jsonl and its
-          .meta.json and .stats.json, notes/ (the comparisons written beside it)
-  250/    the 250-run test: runs250.json (its record, as committed in docs/runs250/), kept/ (best, worst, stuck),
-          runs.jsonl and its meta, timing.json, route.json
+  1000/   the official measurement (the name whatever its size): route-po/ and route-po-fresh/ every game's replay,
+          chains/<set>.jsonl and its .meta.json and .stats.json, notes/ (the comparisons written beside it); a
+          version landed before Dec 18 has its segment chains here too (or, 2.0.4.0's, in main's target/r56-chains/)
+  stats/  since Dec 18, what the landing reports, from the two sets alone (`triforce land products`):
+          dungeons.json and dungeons.md (the dungeon table), room-stats.json (zelda-map's room statistics),
+          record.json (the 250 test's record over every game, as committed in docs/runs250/<version>.json),
+          speed.json and speed.md (the speed card), kept/ (best, worst, up to 3 stuck in different rooms),
+          products.json (the sets read, the best and kept runs, the files)
+  250/    a version landed before Dec 18: the 250-run test: runs250.json (its record, as committed in
+          docs/runs250/), kept/ (best, worst, stuck), runs.jsonl and its meta, timing.json, route.json
 ```
 
 - **The version is the landing's argument**, never a replay's META: 2.0.1.0's golden and best run say 2.0.0.16
@@ -163,27 +169,36 @@ hash, source, job, and what the lookup prints):
   measurement's whole games that won, fewest cheated bombs, keys and rupees together, then fewest frames (a chain
   record's `frames`: the board's time within a frame), then the lowest seed; from power on when the measurement has a
   whole game from power on (none of those won: no best run), else its whole route from the start state (2.0.1.1's).
-- **The measurement**: each segment of the route's table from its start state to the next checkpoint (the step out
-  of the next triforce; `post-d8` and `d9` to the end), 1000 runs each, and the two official sets, the whole game
-  from power on: `route-po` on seeds 0 to N-1 and `route-po-fresh` on the next N (2.0.4.0's: 0-999 and 1000-1999),
-  all `--act model --clips on`. N is `--runs`: 1000 for a candidate, **2500 for the final accepted model** (the
-  owner, Dec 14: more replays to mine from). The part keeps its name `1000/` whatever N.
-- `triforce land replays VERSION --team TEAM --agent A [--runs N] [--runs250 DIR] [--also DIR...]`, from the
-  checkout whose code lands, queues what is missing (the 20 chains; no golden race since the owner dropped it from
-  the process on Dec 13) into
+- **The measurement** (the owner, Dec 18: "drop the 250 runs and the 18x1000 segmented runs. With 5000 total games,
+  you should be able to pull room/route statistics from those"): the two official sets, the whole game from power
+  on, `route-po` on seeds 0 to N-1 and `route-po-fresh` on the next N, `--act model --clips on`, every game recorded.
+  N is `--runs`: 1000 for a candidate, **2500 for the final accepted model** (the owner, Dec 14: more replays to mine
+  from): seeds 0-2499 and 2500-4999. Nothing else is played (no segment chain, no 250 test).
+- **The products** (`triforce.land_products`): from the two sets' games together. The dungeon table's rows are the
+  whole game and each segment of the route's table (the way to the first dungeon, each dungeon from its entrance,
+  the leg after it), each to the next one's start: the games that entered it (reached its start step) and finished
+  it (reached the next one's start, or won), where the others ended, per room deaths, stucks and hits and hearts
+  lost a visit. **A segment's rate is conditional on entering it, as a whole game plays it** (with the health, items
+  and time the game arrived with), not from a saved state at its entrance: the segment chains before Dec 18 played
+  every run of the segment from one saved state. The room statistics are `room_stats`' file with every scope from
+  the games that reached its start (`triforce room-stats TAG --whole SET...` writes one by hand); zelda-map reads
+  the newest landed version's by default.
+- `triforce land replays VERSION --team TEAM --agent A [--runs N] [--also DIR...]`, from the checkout whose code
+  lands, queues what is missing (the two sets; no golden race since Dec 13) into
   `target/land/VERSION/`, keeping each job's unit in its `units.json`: run again (its shell died, a piece failed), it
-  waits on the jobs still running and queues only a piece with neither its output nor a live job. Then it queues
-  `triforce land file` (the copy and hashes as a job): `1000/`, `best/`, `250/` filed (each file's SHA-1 checked
-  against its source; a filing stopped after `1000/` is finished from it), and whenever `best/` is filed its best
-  run (and golden, if adopted) is written into the checkout's `replays/` and `git add`ed (commit them) and archived to
-  `/backup/triforce/replays/<version>/` (`archive_replays.py --version`; a failed archive fails the filing).
-  `--measurement DIR...` adopts a measurement played already, `--golden PATH` an optional golden race. Run again on a
-  filed version it files nothing
-  and verifies (`triforce land verify VERSION` re-hashes every part and names anything else in the version's
+  waits on the jobs still running and queues only a piece with neither its output nor a live job. Then `triforce
+  land products` (a job: it reads every game) writes `target/land/VERSION/stats/`, and `triforce land file` (the
+  copy and hashes as a job) files `1000/`, `best/`, `stats/` (each file's SHA-1 checked against its source; a filing
+  stopped after `1000/` is finished from it; `stats/` only with the best run `best/` has). Whenever `best/` is filed
+  its best run (and golden, if adopted) is written into the checkout's `replays/` and `git add`ed (commit them) and
+  archived to `/backup/triforce/replays/<version>/` (`archive_replays.py --version`); whenever `stats/` is, its
+  record goes into the checkout's `docs/runs250/<version>.json` (`git add`ed) and its other kept runs to the backup
+  (`--kind kept`); a failed archive fails the filing. `--measurement DIR...` adopts sets played already (their
+  products are read from them), `--golden PATH` an optional golden race. Run again on a filed version it files
+  nothing and verifies (`triforce land verify VERSION` re-hashes every part and names anything else in the version's
   folder). `triforce replays [VERSION]` prints the paths of the best run (board time, cheated items), the golden (if
-  any), the
-  1000-run folder and the 250 folder; with no version, every landed version. The parts are in `triforce-lead
-  backup`; `triforce-lead delete replays VERSION/PART` removes a part filed wrong.
+  any), the measurement, the products and the 250 folder (before Dec 18); with no version, every landed version. The
+  parts are in `triforce-lead backup`; `triforce-lead delete replays VERSION/PART` removes a part filed wrong.
 
 ## A checkout
 

@@ -743,9 +743,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   2. Group the changes by theme and make one commit per theme (`git checkout <branch> -- <paths>` for the theme's
      paths), each with a subject that says what it is. A generation's Rust and Python are one commit (splitting them
      means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins);
-     the landing (VERSION, 250 test, best whole run, records); docs (decisions, retrospectives, lessons); the backlog
-     and the owner's filed takes; and one commit per independent tool or format change (a replay version, the video
-     tooling, small tool fixes). The zelda-asm C lands as one unit.
+     the landing (VERSION, best whole run, records: the official sets' record in `docs/runs250/`); docs (decisions,
+     retrospectives, lessons); the backlog and the owner's filed takes; and one commit per independent tool or
+     format change (a replay version, the video tooling, small tool fixes). The zelda-asm C lands as one unit.
   3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
      and push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
   **Work stays on work branches; main gets only themed landings** (the owner, Dec 10: "I want work to be isolated to
@@ -791,11 +791,13 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
   states as committed; a short chain run from the main checkout as the proof
   that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store** (`triforce land
-  replays VERSION --team TEAM --agent A --runs250 OUT`: the official 1000-run measurement, the best whole run, the
-  250 test into `~/triforce-shared/replays/VERSION/`; commit the best run it adds to
-  `replays/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`; `git push` of `main` and the
-  tag; the report. Nothing else waits on the next stretch: a stretch is never held back to be landed together with a
-  later one. Work in progress is watched from its worktree in the meantime (`cd ../triforce-<line> &&
+  replays VERSION --team TEAM --agent A --runs 2500`: the two official sets of whole games from power on, 2,500 a
+  set on seeds 0-2499 and 2500-4999, then their products, then the filing, into `~/triforce-shared/replays/VERSION/`;
+  nothing else is played: no 250 test and no segment chains since Dec 18; commit the best run it adds to `replays/`
+  and the record it adds to `docs/runs250/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`;
+  `git push` of `main` and the tag; the report. Nothing else waits on the next stretch: a stretch is never held back
+  to be landed together with a later one. Work in progress is watched from its worktree in the meantime (`cd
+  ../triforce-<line> &&
   TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
 - **Log every experiment** in `docs/experiments/roundN.md` (setup, numbers, what was promoted, what wasn't and why)
   and every idea or problem found along the way in `docs/experiments/backlog.md`.
@@ -976,11 +978,14 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   (the owner, Nov 29: "Instead of ~/triforce-runs, shouldn't these replays be in the same folder structure we use for
   the rest?"): `~/triforce-shared/replays/<version>/` holds `best/` (the best whole run from power on, and the golden
   run of a version landed before Dec 13 or adopted with `--golden`; each with a JSON: seed, board time, cheated
-  items, source), `1000/` (the official 1000-run measurement: every
-  segment's chain and the whole game from power on, replays and records) and `250/` (the 250-run test's record and
-  kept replays), filed once and read-only by `triforce land replays VERSION` (it names the version: never read it
-  from a replay's META, which says the version of the code that played; `docs/data-layout.md`); `triforce replays
-  [VERSION]` prints where each is. Never a measurement kept in a folder of its own outside the store.
+  items, source), `1000/` (the official measurement whatever its size: the two sets of whole games from power on,
+  every game's replay and the records; before Dec 18 also segment chains), `stats/` (since Dec 18, what the landing
+  reports, from the two sets alone: the dungeon table, zelda-map's room statistics, the record, the speed card and
+  `kept/`, the best, the worst and up to 3 stuck runs in different rooms) and, for a version landed before Dec 18,
+  `250/` (the 250-run test's record and kept replays), filed once and read-only by `triforce land replays VERSION`
+  (it names the version: never read it from a replay's META, which says the version of the code that played;
+  `docs/data-layout.md`); `triforce replays [VERSION]` prints where each is. Never a measurement kept in a folder of
+  its own outside the store.
   `scripts/archive_replays.py PATH... [--version VERSION]` names each replay from its META
   (`<version>_<route>_<kind>_<networks>_<frames>f`), checks golden and single runs into `replays/` as plain
   `.tfreplay` files (committed; never compressed under `~/git`: the owner, Nov 23, "hard to watch") and keeps every
@@ -1060,20 +1065,22 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   express chains of the rooms it plays (from each dungeon's entrance, about 100 runs) beside the previous team on the
   same starts, and writes the read into the check-in before the owner asks. No evaluations along the way while a
   training runs, unless the owner asks for a check-in mid-run: then measure its latest checkpoint at once.
-- **The 250-run test of every versioned build** (the owner, Nov 23: "When you build a new model that looks
-  'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3 runs that end 'stuck',
-  with each [...] having a different room [...] capture detailed statistics about these runs [...] a .json that goes
-  along with each run of this test that we persist long term [...] from power on, not a save state [...] should also
-  always fit in the 'fast lane' for the queue"). `scripts/full_runs.py runs250 [--models-dir DIR --team NAME]
-  [--version VERSION]` (name the version tested: without it the record says the playing code's version)
-  freezes the team's pointers, plays 250 runs of `d3first` from console power on (`triforce job run --express ...`:
-  the express place whatever the history estimates), keeps the best, the worst and up to 3 stuck runs in different
-  rooms (copies under `target/`, archived to the backup with `archive_replays.py --kind runs-250`, never
-  `replays/`) and commits the
-  record `docs/runs250/<version>[_<team>].json` (endings by kind, triforce rates, deaths and stucks per room and step,
-  hits and hearts lost per visit, cheated items per run, median frames to each triforce). At the landing its folder
-  goes into the store's `replays/<version>/250/` (`triforce land replays VERSION ... --runs250 OUT`). `full_runs.py
-  analyze OLD.json NEW.json` compares records (binomial standard errors) and prints the Markdown for the check-in.
+- **The 250-run test of every versioned build, now from the official sets** (the owner, Nov 23: "When you build a
+  new model that looks 'interesting' [...] I want you do 250 runs and record the best and worst [...] save up to 3
+  runs that end 'stuck', with each [...] having a different room [...] capture detailed statistics about these runs
+  [...] a .json that goes along with each run of this test that we persist long term [...] from power on, not a save
+  state"; and Dec 18: "I want you to drop the 250 runs and the 18x1000 segmented runs. With 5000 total games, you
+  should be able to pull room/route statistics from those, and the extra 250 runs are not needed...you can pull the
+  games and data from the 5000"). A landing plays no 250 test: `triforce land products` (a job of the landing)
+  reads the two official sets and writes what the test gave, from every game: the record (`full_runs.py`'s, `test`
+  `official-sets`: endings by kind, triforce rates, deaths and stucks per room and step, hits and hearts lost per
+  visit, cheated items per game, median frames to each triforce; no bomb metrics), the best run (the landing's rule,
+  the one in `best/`), the worst and up to 3 stuck runs in different rooms (`kept/`, archived to the backup with
+  `archive_replays.py --kind kept`), the dungeon table, zelda-map's room statistics and the speed card, filed as the
+  store's `replays/<version>/stats/`; the record is committed as `docs/runs250/<version>.json` beside the 250 tests of
+  the versions before. `full_runs.py analyze OLD.json NEW.json` compares records (binomial standard errors; a record
+  of 5,000 games against one of 250 has the smaller error on its side). `scripts/full_runs.py runs250` stays a tool,
+  run only when asked (the golden race's precedent).
 - **0x0a before the white sword:** leaving S is a `retreat` (routes.yaml `retreat: S`; neutral by default, ow-lynel
   ships `endings: {retreat: soft-failure}` for the baseline), and a chain run goes on (0x1a sends Link back N).
   Whether a model learns to use it is open.

@@ -369,7 +369,9 @@ def test_screenshot_with_the_clips_selector(qapp, models, tmp_path, monkeypatch)
     assert (args.select, args.clips, args.level, args.overlay) == (0x31, 'off', 0, 'none')
 
 
-def test_window_finds_the_newest_room_stats_file(qapp, models, tmp_path):
+def test_window_finds_the_newest_room_stats_file(qapp, models, tmp_path, monkeypatch):
+    landed = []                                                       # no landed version's room statistics yet
+    monkeypatch.setattr(zelda_map, 'landed_stats', lambda: landed[0] if landed else None)
     window = zelda_map.MapWindow(models, {}, {}, stats_dir=tmp_path)
     assert window.status.text().startswith(f'No room-stats file (none in {tmp_path})') and window.scope == 'room'
     write_room_stats(tmp_path / 'r99-room-stats.json')
@@ -380,6 +382,10 @@ def test_window_finds_the_newest_room_stats_file(qapp, models, tmp_path):
     (tmp_path / 'broken-room-stats.json').write_text('{"format": 0}')
     window.reload()                                                   # the newest is unreadable: say why
     assert 'not a room-stats file' in window.status.text() and window.scope == 'room'
+    (tmp_path / 'landed').mkdir()
+    landed.append(write_room_stats(tmp_path / 'landed' / 'room-stats.json'))
+    window.reload()                                                   # a landing's, from its official sets, first
+    assert window.stats_file == tmp_path / 'landed' / 'room-stats.json'
     window.close()
     args = zelda_map.build_parser().parse_args(['--stats', 'x.json'])
     assert args.stats == Path('x.json')

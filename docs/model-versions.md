@@ -38,7 +38,12 @@ wins.
 what the model was, a list of what it changed against the versions before it, by theme, and **Results**. A "segment"
 is a chain from a fixed start state to the next milestone, 1000 runs unless said, models alone; "the full route" is a
 single run from the game's start; "clips on | off" gives both switch states where they were measured (from round 26
-on, clips only). The "250 test" is 250 runs of `d3first` from console power on (`docs/runs250/`). The honest
+on, clips only). The "250 test" is 250 runs of `d3first` from console power on (`docs/runs250/`). **From 2.0.5.0 on
+(the owner, Dec 18) a landed version is measured only by its two official sets of whole games from power on** (2,500
+each, seeds 0-2499 and 2500-4999): its dungeon-by-dungeon table, room statistics, 250-test record
+(`docs/runs250/<version>.json`, `test: official-sets`), speed card and kept runs come from those games
+(`~/triforce-shared/replays/<version>/stats/`), and a dungeon's rate is then over the games that entered it, not from
+a start state: no segment chain and no 250 test is played. The honest
 planner (from 1.5.0.1) is an act mode that tries each action on redrawn random numbers first; its numbers are
 reported beside the models', never as the model's. Where a number was not measured, the entry says so. **Dates**
 (2026 unless given) are commit dates: from the commit that set `VERSION` to the number to the release tag's commit

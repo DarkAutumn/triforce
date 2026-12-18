@@ -1,6 +1,18 @@
 """Per-room statistics of the route by scope: from the game start, each segment, each dungeon alone, the room alone.
 
     triforce room-stats TAG [--noclips [TAG2]] [--chains-dir DIR] [--output FILE] [--route NAME] [--models-dir DIR]
+    triforce room-stats TAG --whole SET.jsonl ... [--output FILE] [--route NAME] [--models-dir DIR]
+
+**From whole games** (``--whole``; the owner, Dec 18: "With 5000 total games, you should be able to pull room/route
+statistics from those"): a landing's room statistics (``triforce land products``: the store's
+``replays/<VERSION>/stats/room-stats.json``, ``LANDED``) come from its two official sets of whole games from power on,
+not from segment chains.  Every scope below is then read from the games that reached its start (their first visit on
+the start state's route step, ``entered_at``), each from that visit on, cut as a chain is: a scope's ``runs`` are the
+games that entered it (``games`` every game), so a dungeon's death and arrival rates are conditional on entering it,
+as a whole game plays it (with the health, items and time it arrived with); a segment chain's are over runs all
+started from the segment's one saved state.  The file says ``whole_games``.  ``dungeon_table`` (the landing's
+dungeon-by-dungeon table) reads the same way, its rows the route's segment table (``eval_batch.route_segments``):
+each dungeon and each leg to the next one's start.
 
 A job of the machine's queue (``jobs.require_job``; it reads every chain file of a measurement): ``triforce job run
 --agent A --task T --subtask S --desc '...' --timeout 20m -- triforce room-stats TAG``.  Its progress is the scopes
@@ -90,8 +102,8 @@ from typing import Optional
 
 from . import __version__, _native, jobs, registry
 from .events import write_json_atomic
-from .eval_batch import GAME_START, chain_file, scope_name
-from .paths import scratch
+from .eval_batch import GAME_START, chain_file, route_segments, scope_name
+from .paths import replays_dir, scratch, store_exists
 from .variety import VISIT_RISK_KEYS, decisions_of, risk, variety
 
 FORMAT = 2                              # 2: by_clips (round 22); 1 is still read (every visit then played on)
@@ -810,6 +822,185 @@ def newest(chains_dir: Path = CHAINS_DIR) -> Optional[Path]:
     return files[-1] if files else None
 
 
+# ------------------------------------------------------------------------------------------- from whole games
+#
+# The owner, Dec 18: "With 5000 total games, you should be able to pull room/route statistics from those".  A
+# landing's room statistics and dungeon table come from its two official sets of whole games from power on, not from
+# chains started at each segment's saved state: a scope's runs are the games that reached its start (their first
+# visit on its start step), each from that visit on, cut as a segment chain is.  So a dungeon's rate is conditional
+# on entering it, as a whole game plays it: with the health, items and time the game arrived with, over only the
+# games that got there; a segment chain's was over every run of its start state's one arrival.
+
+LANDED = 'room-stats.json'              # a landing's room statistics: <store>/replays/<VERSION>/stats/room-stats.json
+
+
+def entered_at(plan: list[dict], run: dict, start: str) -> Optional[dict]:
+    """``run`` from its first visit on the route step ``start`` begins (``state_step``; ``start``: the whole run),
+    None when it never got there."""
+    if start == 'start':
+        return run
+    step = state_step(plan, start)
+    records = run.get('rooms') or []
+    index = next((i for i, s in enumerate(assign_steps(plan, records, 0)) if s == step), None)
+    return None if index is None else {**run, 'rooms': records[index:]}
+
+
+def whole_scope(runs: list[dict], plan: list[dict], scope: Scope) -> dict:
+    """``chain_scope`` over the whole games of ``runs`` that reached ``scope``'s start, each from there
+    (``entered_at``); ``games``: every game, entered or not."""
+    entered = [cut for cut in (entered_at(plan, run, scope.start) for run in runs) if cut is not None]
+    return {**chain_scope(entered, plan, scope), 'games': len(runs)}
+
+
+def build_whole(runs: list[dict], sources: list[dict], route: str, team: Optional[dict], models_dir=None,
+                tag: str = 'whole') -> dict:
+    """The room-stats file (``build``'s format, the route's scopes) of whole games from power on (``read_whole``):
+    every scope from the games that reached its start (``whole_scope``), the room scope of the games' ``team``.
+    ``sources``: each set's ``chain_source``; ``runs`` the sets' games together."""
+    plan = list(_native.route_steps(route))
+    table = route_scopes(route)
+    scopes = {}
+    for done, scope in enumerate(table):
+        jobs.progress(done, len(table), 'scopes')
+        scopes[scope.name] = {**whole_scope(runs, plan, scope), 'route': route, 'source': sources[0],
+                              'files': sources, 'from': 'whole games'}
+    jobs.progress(len(table), len(table), 'scopes')
+    models_dir = registry.models_root(models_dir)
+    scopes[ROOM_SCOPE] = room_scope(models_dir, team)
+    return {
+        'format': FORMAT, 'tag': tag, 'tags': [tag], 'noclips': None, 'whole_games': True,
+        'created': time.strftime('%Y-%m-%dT%H:%M:%S'), 'version': __version__, 'route': route, 'team': team,
+        'promoted': promoted_runs(models_dir, route),
+        'segments': [{'name': s.name, 'kind': s.kind, 'label': s.label, 'file': s.file, 'start': s.start,
+                      'cut': s.cut} for s in table],
+        'scopes': scopes,
+    }
+
+
+def read_whole(files: list) -> tuple[list[dict], list[dict], str, Optional[dict]]:
+    """(games, each set's ``chain_source``, the route, the team: ``chain_team``) of whole-game chain files from power
+    on (``.meta.json`` beside each; read a line at a time: a set of 2,500 games is gigabytes).  RoomStatsError for a
+    file that is not whole games from power on, or sets of two routes."""
+    runs, sources, routes, team = [], [], set(), None
+    for path in map(Path, files):
+        meta = path.with_name(path.name + '.meta.json')
+        provenance = json.loads(meta.read_text(encoding='utf-8')).get('provenance', {}) if meta.is_file() else {}
+        if not provenance.get('power_on') or provenance.get('start_from') or provenance.get('stop_step') is not None \
+                or provenance.get('stop_at'):
+            raise RoomStatsError(f"{path.name}: not whole games from power on (start {provenance.get('start_from')}, "
+                                 f"stop {provenance.get('stop_step') or provenance.get('stop_at')})")
+        with open(path, encoding='utf-8') as lines:
+            file_runs = _start_switch([json.loads(line) for line in lines if line.strip()], provenance)
+        routes |= {provenance.get('route')} | {run.get('route') for run in file_runs if run.get('route')}
+        runs.extend(file_runs)
+        sources.append(chain_source(path, file_runs, provenance))
+        team = team or chain_team(provenance) or None
+    routes.discard(None)
+    if len(routes) != 1:
+        raise RoomStatsError(f"{', '.join(map(str, files))}: games of {sorted(routes) or 'no recorded'} route(s)")
+    return runs, sources, routes.pop(), team
+
+
+def landed(version: Optional[str] = None) -> Optional[Path]:
+    """A landing's room statistics (``LANDED`` in its ``stats/`` part): ``version``'s, else the newest landed
+    version's that has one; None without (no store, nothing landed since Dec 18)."""
+    if not store_exists():
+        return None
+    found = [path for path in replays_dir().glob(f'*/stats/{LANDED}')
+             if version is None or path.parent.parent.name == version]
+    return max(found, key=lambda path: tuple(int(n) for n in path.parent.parent.name.split('.')), default=None)
+
+
+# ------------------------------------------------------------------------------------------ the dungeon table
+
+def segment_scopes(route: str) -> list[Scope]:
+    """The dungeon table's rows: the whole game, then each segment of the route's table (``eval_batch``'s
+    ``route_segments``: the game start to the first dungeon, each dungeon ``dN`` from its entrance, the leg after it
+    ``post-dN`` from its triforce's exit), each to the next one's start (the last, Dungeon 9, to the end)."""
+    items = [item.split(':', 1) for item in route_segments(route).segments.split()]
+    rows = [Scope('game', GAME_START, 'the game: power on → the end', GAME_START, 'start', None)]
+    for (name, start), following in zip(items, [*items[1:], None]):
+        kind = 'leg' if name == GAME_START or name.startswith('post-') else 'dungeon'
+        end = following[1] if following else None
+        rows.append(Scope(name, kind, f"{name}: {start} → {end or 'the end'}", name, start, end))
+    return rows
+
+
+def _stuck(endings: dict) -> int:
+    """Every ending but a death or an error (as ``full_runs.ending`` counts stuck runs: stalled, step caps, retreat
+    limits, a run that failed after leaving the room...)."""
+    return sum(n for kind, n in endings.items() if kind not in ('death', 'error'))
+
+
+def dungeon_row(scope: dict, rooms: int = 4) -> dict:
+    """One row of the dungeon table from a ``whole_scope``: the games that entered the segment, finished it (reached
+    the next one's start, or won) and the rate with its binomial standard error; how the others ended and the
+    ``rooms`` rooms most of them ended in; and every room's deaths, stucks (``_stuck``) and hits and hearts lost per
+    visit."""
+    entered, finished = scope['runs'], scope['arrived']
+    rate = finished / entered if entered else None
+    ended = sorted(((key, entry) for key, entry in scope['rooms'].items() if entry['endings']),
+                   key=lambda item: (-sum(item[1]['endings'].values()), item[0]))
+    return {
+        'name': scope['name'], 'kind': scope['kind'], 'label': scope['label'], 'start': scope['start'],
+        'start_step': scope['start_step'], 'end': scope['cut'], 'end_step': scope['cut_step'],
+        'games': scope['games'], 'entered': entered, 'finished': finished,
+        'rate': _round(rate), 'se': _round((rate * (1 - rate) / entered) ** 0.5) if entered else None,
+        'endings': scope['endings'],
+        'ended_in': [{'room': key, 'runs': sum(entry['endings'].values())} for key, entry in ended[:rooms]],
+        'rooms': [{'room': key, 'entered': entry['entered'], 'visits': entry['visits'], 'deaths': entry['deaths'],
+                   'stuck': _stuck(entry['endings']), 'errors': entry['endings'].get('error', 0),
+                   'endings': entry['endings'], 'hits_per_visit': entry['hits_per_visit'],
+                   'hearts_lost_per_visit': entry['hearts_lost_per_visit']}
+                  for key, entry in scope['rooms'].items()],
+    }
+
+
+def dungeon_table(runs: list[dict], route: str, scopes: Optional[dict] = None) -> list[dict]:
+    """The dungeon-by-dungeon table of whole games (``segment_scopes``, ``dungeon_row``); ``scopes``: whole scopes
+    already computed (a room-stats file's), reused where one has the row's start and end."""
+    plan = list(_native.route_steps(route))
+    done = {(scope['start'], scope['cut']): scope for scope in (scopes or {}).values() if 'cut' in scope}
+    rows = []
+    for scope in segment_scopes(route):
+        found = done.get((scope.start, scope.cut))
+        whole = whole_scope(runs, plan, scope) if found is None else found
+        rows.append(dungeon_row({**whole, 'name': scope.name, 'kind': scope.kind, 'label': scope.label}))
+    return rows
+
+
+def _board(key: str) -> str:
+    """``3:0x4d`` -> ``3x4d``, ``0:0x55`` -> ``ox55`` (the owner's notation), a cave with ``c``."""
+    level, room, *cave = key.split(':')
+    return f"{'o' if level == '0' else level}x{room[2:]}{'c' if cave else ''}"
+
+
+def dungeon_markdown(rows: list[dict], title: str) -> str:
+    """The dungeon table (markdown): each segment's entered → finished and rate, where the others ended; then per
+    segment the rooms where games ended, with their deaths, stucks and hits and hearts lost a visit."""
+    lines = [f"# Dungeon by dungeon: {title}", '',
+             "From whole games from power on: a segment's games are those that entered it (reached its start step), "
+             "finished = those that reached the next segment's start (Dungeon 9 and the game: won). The rate is "
+             "conditional on entering, as a whole game plays it (the health, items and time it arrived with), not "
+             "from a saved state at the entrance.", '',
+             '| segment | from → to | entered | finished | rate | where the others end |', '|---|---|---:|---:|---:|---|']
+    for row in rows:
+        rate = '–' if row['rate'] is None else f"{100 * row['rate']:.1f} ± {100 * row['se']:.1f}%"
+        where = ', '.join(f"{_board(item['room'])} {item['runs']}" for item in row['ended_in'])
+        lines.append(f"| {row['name']} | {row['start']} → {row['end'] or 'the end'} | {row['entered']} | "
+                     f"{row['finished']} | {rate} | {where} |")
+    lines += ['', '## Rooms where games ended, by segment', '',
+              '| segment | room | entered | deaths | stuck | errors | hits / visit | hearts lost / visit |',
+              '|---|---|---:|---:|---:|---:|---:|---:|']
+    for row in rows[1:]:
+        for room in sorted((r for r in row['rooms'] if r['endings']), key=lambda r: -sum(r['endings'].values())):
+            hits = '–' if room['hits_per_visit'] is None else f"{room['hits_per_visit']:.2f}"
+            hearts = '–' if room['hearts_lost_per_visit'] is None else f"{room['hearts_lost_per_visit']:.2f}"
+            lines.append(f"| {row['name']} | {_board(room['room'])} | {room['entered']} | {room['deaths']} | "
+                         f"{room['stuck']} | {room['errors']} | {hits} | {hearts} |")
+    return '\n'.join(lines) + '\n'
+
+
 def read(path: Path) -> dict:
     """A room-stats file (format 1, from before the clips switch: no ``by_clips``, or 2); raises ValueError for
     another format.  An old file's ``full`` scope and segment read as ``game-start`` (``scope_name``)."""
@@ -858,7 +1049,11 @@ def summary(data: dict, worst: int = 3) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='triforce room-stats', description=__doc__.split('\n\n')[0])
-    parser.add_argument('tag', help="the chain files' tag: <chains-dir>/<TAG>-game-start.jsonl etc.")
+    parser.add_argument('tag', help="the chain files' tag: <chains-dir>/<TAG>-game-start.jsonl etc.; with --whole the "
+                                    "file's name")
+    parser.add_argument('--whole', type=Path, nargs='+', default=None, metavar='SET',
+                        help="every scope from these sets of whole games from power on (a landing's official sets: "
+                             "<store>/replays/VERSION/1000/chains/route-po*.jsonl), not from segment chains")
     parser.add_argument('--noclips', nargs='?', const=True, default=None, metavar='TAG',
                         help="also read this tag's chain files, the same measurement with the clips switch off "
                              "(default <TAG>-noclips: CLIPS=off TAG=<TAG>-noclips r56_chains.sh); writes "
@@ -870,10 +1065,16 @@ def main(argv=None) -> int:
     parser.add_argument('--models-dir', default=None,
                         help="models root (default $TRIFORCE_MODELS_DIR or <repo>/models)")
     args = parser.parse_args(argv)
+    if args.whole and args.noclips:
+        parser.error("--whole and --noclips: the whole games carry their own clips switch")
     jobs.require_job()
     noclips = noclips_tag(args.tag) if args.noclips is True else args.noclips
     try:
-        data = build(args.tag, args.chains_dir, args.models_dir, args.route, noclips)
+        if args.whole:
+            runs, sources, route, team = read_whole(args.whole)
+            data = build_whole(runs, sources, args.route or route, team, args.models_dir, args.tag)
+        else:
+            data = build(args.tag, args.chains_dir, args.models_dir, args.route, noclips)
     except RoomStatsError as error:
         print(f"triforce room-stats: error: {error}", file=sys.stderr)
         return 2
