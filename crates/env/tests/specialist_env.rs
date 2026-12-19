@@ -3961,21 +3961,20 @@ fn routed_env(nes: ZCore, data: &Arc<GameData>, family: &str, start: &str, walk:
     env
 }
 
-/// Link put a square W (or E, by the W wall) of a live Gibdo that does not carry the room's key, on its row, and a
-/// WAIT played (SETUP: a bomb laid there would hurt it, so the efficacy mask is not what keeps BOMB back; the
-/// Gibdos wander and do not come to a Link who stands at the door); whether BOMB is offered at any of `tries` such
-/// moments. His hearts are refilled each time.
+/// Link put 16 to 23 pixels W (or E, by the W wall) of a live Gibdo, on its row, and a WAIT played (SETUP: a bomb
+/// laid there would hurt it, so the efficacy mask is not what keeps BOMB back; the Gibdos wander and do not come to
+/// a Link who stands at the door); whether BOMB is offered at any of `tries` such moments. A Gibdo that does not
+/// carry the room's key where one lives, else the key's own: the key is taken only within 9 pixels
+/// (asm:Item_TryTakeRoomItem), so Link does not take it there. His hearts are refilled each time.
 fn bomb_beside_a_gibdo(env: &mut Env, tries: usize) -> bool {
     for _ in 0..tries {
         let key = state(env).treasure_location();
-        let Some(gibdo) =
-            state(env).active_enemies().filter(|e| e.id == enemy::GIBDO).map(|e| e.position).find(|p| Some(*p) != key)
-        else {
-            return false;
-        };
-        let x = if gibdo.x >= 0x40 { gibdo.x - 16 } else { gibdo.x + 16 };
+        let gibdos: Vec<zelda::enums::Position> =
+            state(env).active_enemies().filter(|e| e.id == enemy::GIBDO).map(|e| e.position).collect();
+        let gibdo = *gibdos.iter().find(|p| Some(**p) != key).or(gibdos.first()).expect("a live Gibdo");
+        let x = if gibdo.x >= 0x40 { (gibdo.x - 16) & !7 } else { (gibdo.x + 23) & !7 };
         env.session_mut().apply_ram(&[
-            (Var::LinkX, u8::try_from(x & !7).unwrap()),
+            (Var::LinkX, u8::try_from(x).unwrap()),
             (Var::LinkY, u8::try_from(gibdo.y).unwrap()),
             (Var::LinkGridOffset, 0),
         ]);
@@ -4066,6 +4065,7 @@ fn the_burn_unit_takes_one_bomb_at_two_gibdos_above_a_floor_of_3() {
     assert_eq!(gibdos(&env), 1);
     assert!(objective(&env).kind == ObjectiveKind::Treasure && key_fight(&env), "one Gibdo left, the key on it");
     assert!(!bomb_beside_a_gibdo(&mut env, 8), "one Gibdo left: {}", env.session().mask());
+    assert!(objective(&env).kind == ObjectiveKind::Treasure && key_fight(&env), "beside the key's Gibdo, not taken");
     assert_eq!((state(&env).bombs(), spent(&env)), (4, 0), "4 bombs, none laid: the count alone");
     assert!(rules(&env, "bomb-targets") && !rules(&env, "bomb-cap"), "one Gibdo left: {:?}", env.mask_rules());
     // The key taken: the fight proper, the bomb as before.
@@ -4074,7 +4074,7 @@ fn the_burn_unit_takes_one_bomb_at_two_gibdos_above_a_floor_of_3() {
     let flags = room_flags_addr(ram, 0x66).expect("level flags");
     let taken = ram[flags] | FLAG_ITEM_TAKEN;
     env.session_mut().nes_mut().poke(flags as u16, taken);
-    env.session_mut().apply_ram(&[(Var::TreasureFlag, 1)]);
+    env.session_mut().apply_ram(&[(Var::TreasureFlag, 0xFF)]);
     act(&mut env, "WAIT 4");
     assert!(objective(&env).kind == ObjectiveKind::Fight && !key_fight(&env), "the key taken: the fight");
     assert!(bomb_beside_a_gibdo(&mut env, 8), "the key taken, in with 4: {:?}", env.mask_rules());
@@ -4089,7 +4089,15 @@ fn the_burn_unit_takes_one_bomb_at_two_gibdos_above_a_floor_of_3() {
     assert!(rules(&env, "bomb-targets") && spent(&env) == 0, "the key lying: {:?}", env.mask_rules());
     // The crossing: the W wall's bomb and nothing else.
     let mut env = routed_env(release(env), data(), "gibdo", "d3first_5_66s_0", "MOVE N 16", 8, 0);
+    for _ in 0..20 {
+        if gibdos(&env) == 3 {
+            break;
+        }
+        act(&mut env, "WAIT 4");
+    }
     assert!(objective(&env).kind == ObjectiveKind::Move && !key_fight(&env), "the crossing");
+    let carrier = zelda::objectives::room_item_carrier(state(&env)).map(|e| (e.index, e.id));
+    assert_eq!(carrier, Some((1, enemy::GIBDO)), "the crossing: the key rides its Gibdo there too");
     assert!(!bomb_beside_a_gibdo(&mut env, 8), "the crossing, beside a Gibdo: {}", env.session().mask());
     assert!(gibdos(&env) >= 2 && rules(&env, "bomb-targets"), "the crossing: {:?}", env.mask_rules());
     // On the wall's spot every bomb that lands in reach of the wall is offered (laid W, N or S of him), none E; laid,
