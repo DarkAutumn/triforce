@@ -869,9 +869,10 @@ every task to it, with no other edit. The share is 0.5 (the owner, Dec 4, questi
 
 **The generation's defaults** are in `specialists/d3first/_generation.yaml`, which every `d3first` task extends: the
 hearts and bombs draws (`ram_randomization`'s `chain_hp: 0.5` and `chain_bombs: 0.5`, half the seed resets from the
-fitted table, and for the other half `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0),
-`harvested_fraction` (0: a task states its own share), `arrivals_from: 2.0.2.0` (the previous model) and the
-staged-kill switch. A task file states only what it draws otherwise.
+fitted table, and for the other half `hp`, `full_hp`, `bombs`, `bombs_share`, the draws of 2.0.1.0 and 2.0.2.0;
+since 2.0.5.1 `chain_bombs: 0.8` and `bombs_share: 1.0`: four seed resets in five hold an arrival's bombs, the fifth
+0-8, never the walked state's own bag), `harvested_fraction` (0: a task states its own share), `arrivals_from:
+2.0.2.0` (the previous model) and the staged-kill switch. A task file states only what it draws otherwise.
 
 - **A draw that differs needs its reason.** A task whose resolved `hp`, `full_hp`, `chain_hp`, `chain_bombs`,
   `bombs`, `bombs_share`, `room_bombs`, `room_bombs_share`, `room_bomb_counts` or `room_low_hearts` is not the

@@ -184,6 +184,9 @@ from"):
   whole games; until then a training of a task that draws it is refused at launch (`inputs.check_arrival_table`,
   P2). An override a task's own share of 1.0 hides (`hp` or `full_hp` under `chain_hp: 1.0`, `bombs` or
   `bombs_share` under `chain_bombs: 1.0`: drawn only at doors where the table falls back) is a bold note; none today.
+  2.0.5.1 draws the bombs closer to the arrivals (the owner, Dec 18: "it should draw closer to 2.0.5.0"):
+  `chain_bombs: 0.8`, and the rest 0-8 (`bombs_share: 1.0`: the walked state's own bag, the walk explorer's, is no
+  longer drawn); `scripts/experiments/bombs_draw.py` prints every door's draw beside a fitted table's arrivals.
 - **Harvested starts are a named model's whole-game arrivals.** "Teachers may also start from arrivals harvested
   from the previous model's whole games (real states from real play), the share a task setting." The share
   (`harvested_fraction`) is 0 unless a task states one; a task that draws one names the model (`arrivals_from`),

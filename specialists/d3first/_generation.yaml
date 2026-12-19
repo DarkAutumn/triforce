@@ -108,7 +108,8 @@ harvested_fraction: 0.5
 # harvest (no manifest) sets `arrivals_from: null` in its overlay.
 # 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
 # 2.0.5.0: 2.0.4.0's (the same two sets of 2.0.4.0's games; the table refit on r45-int's route, Data205).
-arrivals_from: 2.0.4.0
+# 2.0.5.1: 2.0.5.0's (its two official sets of 2,500 games from power on, seeds 0-4999; Data2051, Dec 18).
+arrivals_from: 2.0.5.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider
@@ -140,6 +141,15 @@ fresh_rooms: false
 # `room_bomb_counts` says why in its `ram_randomization.reasons` (`triforce.starts`, tests/test_starts.py); a task
 # that sets a share of 1.0 hides its own `hp`/`full_hp` (`chain_hp`) or `bombs`/`bombs_share` (`chain_bombs`)
 # everywhere but the fallback doors (`triforce.starts.hidden_overrides`, a preflight warning).
+# 2.0.5.1, the bombs (Data2051, Dec 19; the owner, Dec 18, on the draw against the no-boomerang economy: "it should
+# draw closer to 2.0.5.0"; the lead approved the rule): `chain_bombs: 0.8` and `bombs_share: 1.0`. Four seed resets in
+# five hold the bombs of one of 2.0.5.0's arrivals at the door (the share draw is one: under 0.5 that arrival's hearts
+# too, `chain_hp` as before), the fifth 0-8, each count as likely, so every room still sees the whole range. The
+# walked state's own bag is no longer drawn: it is what the walk's explorer carried, which lays a bomb only at a wall
+# (6 at every door from 7x4a's cellar to 6x79, where 78% of 2.0.5.0's arrivals hold none), and it was a quarter of
+# the seed resets. Against 2.0.5.0's 5,000 games (`scripts/experiments/bombs_draw.py`): the old draw's mean sat 1 or
+# more bombs from the arrivals' at 97 of the 266 doors and 2 or more at 41; this one's at 2 (the darknut's own 3x59
+# and 3x5b rules) and at none.
 # Staged kills are off (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher
 # can't learn the room otherwise, with the evidence written down"): `room_kills: null` takes away the entries a
 # family's own file brings (wizzrobe's), and under `room_kills_need_evidence` the loader refuses an entry a task adds
@@ -167,8 +177,8 @@ ram_randomization:
   full_hp: 0.5
   chain_hp: 0.5
   bombs: [0, 8]
-  bombs_share: 0.5
-  chain_bombs: 0.5
+  bombs_share: 1.0
+  chain_bombs: 0.8
   room_kills: null
   room_kills_share: null
   room_kills_need_evidence: true
