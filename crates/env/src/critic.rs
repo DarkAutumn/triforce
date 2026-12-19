@@ -146,22 +146,29 @@ pub struct Price {
 }
 
 impl Price {
-    /// What to take back when the prediction settles: nothing when everything landed, the whole price when nothing
-    /// did, else the joint price of the entries that didn't (Audit79, Dec 5: until then the sum of their single
-    /// prices, 0 for each where the landed rest kept the step at its clamp; still so, capped at the whole, for a set a
-    /// prediction of many entries did not price). Never a gain: a prediction that cost its step is not paid back.
+    /// What to take back when the prediction settles: [`Price::of`] what didn't land. Never a gain: a prediction that
+    /// cost its step is not paid back.
     pub fn take_back(&self, s: &Settlement) -> f64 {
-        if !s.any_unlanded() {
+        self.of(&s.unlanded, &s.unlanded_stuns)
+    }
+
+    /// The price of a set of the prediction's entries, its hits on `hits` and its stuns of `stuns`: nothing for none,
+    /// the whole price for all of them (or for a prediction of one entry), else the set's joint price (Audit79, Dec 5:
+    /// until then the sum of their single prices, 0 for each where the rest kept the step at its clamp; still so,
+    /// capped at the whole, for a set a prediction of many entries did not price). Never below 0. The settlement's
+    /// take-back and a swing step's early charge of a spoiled bomb (2.0.6.0, `docs/bomb-proximity.md` §8.3) alike.
+    pub fn of(&self, hits: &[u8], stuns: &[u8]) -> f64 {
+        if hits.is_empty() && stuns.is_empty() {
             return 0.0;
         }
-        let value = if s.landed_nothing() {
+        let taken = |e: &CreditEntry| match *e {
+            CreditEntry::Hit(slot) => hits.contains(&slot),
+            CreditEntry::Stun(slot) => stuns.contains(&slot),
+        };
+        let bits = self.entries.iter().enumerate().filter(|(_, e)| taken(e)).fold(0usize, |b, (i, _)| b | 1 << i);
+        let value = if self.entries.is_empty() || bits == (1 << self.entries.len()) - 1 {
             self.whole
         } else {
-            let unlanded = |e: &CreditEntry| match *e {
-                CreditEntry::Hit(slot) => s.unlanded.contains(&slot),
-                CreditEntry::Stun(slot) => s.unlanded_stuns.contains(&slot),
-            };
-            let bits = self.entries.iter().enumerate().filter(|(_, e)| unlanded(e)).fold(0, |b, (i, _)| b | 1 << i);
             match self.subsets.iter().find(|&&(set, _)| set == bits) {
                 Some(&(_, price)) => price,
                 None if bits == 0 => self.whole,
@@ -173,6 +180,14 @@ impl Price {
         };
         value.max(0.0)
     }
+}
+
+/// What swing steps charged a spoiled bomb before it settled (2.0.6.0, `docs/bomb-proximity.md` §8.3): its take-back
+/// so far and its spoil penalty.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct EarlyCharge {
+    back: f64,
+    penalty: f64,
 }
 
 /// Equipment pickups, in `_EQUIPMENT_ATTRS` order: (name, value). Bombs pay like rupees (a dropped resource); the
@@ -363,6 +378,9 @@ pub struct GameplayCritic {
     /// What each pending look-ahead prediction's firing step was paid for it, by prediction id (2.0.3.0,
     /// [`GameplayCritic::set_prices`]); taken back from when it settles ([`GameplayCritic::critique_settlement`]).
     prices: HashMap<u64, Price>,
+    /// What swing steps charged each pending bomb prediction early, by id (2.0.6.0, `docs/bomb-proximity.md` §8.3);
+    /// its settlement charges only the rest ([`GameplayCritic::critique_settlement`]).
+    charged: HashMap<u64, EarlyCharge>,
     /// The room's last defined potential and the discounted frames since it (2.0.3.0, FableReward82 P1): a step
     /// whose potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) is unshaped, and
     /// the next defined one settles the whole gap from here ([`GameplayCritic::critique_movement`]).
@@ -400,6 +418,7 @@ impl GameplayCritic {
             timed_shots: HashMap::new(),
             blocks: HashMap::new(),
             prices: HashMap::new(),
+            charged: HashMap::new(),
             orbiter_hit: 0.0,
             key_waste: 0.0,
             split_one_side: SPLIT_ONE_SIDE,
@@ -455,6 +474,7 @@ impl GameplayCritic {
         self.timed_shots.clear();
         self.blocks.clear();
         self.prices.clear();
+        self.charged.clear();
         self.orbiter_hits.clear();
         self.orbiter_predicted.clear();
         self.last_potential = None;
@@ -467,10 +487,11 @@ impl GameplayCritic {
         self.prices.extend(prices);
     }
 
-    /// The first prediction `change` settles that no step priced ([`GameplayCritic::set_prices`]): a pricing bug,
-    /// which would otherwise show only as a missing take-back (FableReward82 P3).
+    /// The first prediction `change` settles or charges early that no step priced ([`GameplayCritic::set_prices`]): a
+    /// pricing bug, which would otherwise show only as a missing take-back (FableReward82 P3).
     pub fn unpriced(&self, change: &Change) -> Option<u64> {
-        change.credit.settled.iter().map(|s| s.id).find(|id| !self.prices.contains_key(id))
+        let credit = &change.credit;
+        credit.settled.iter().map(|s| s.id).chain(credit.spoiled.iter().map(|e| e.id)).find(|id| !self.prices.contains_key(id))
     }
 
     /// Decay multiplier for combat rewards in a room (counts the event).
@@ -1157,24 +1178,63 @@ impl GameplayCritic {
     ///   ([`BOMB_SPOILED_PENALTY`]; "bombs missing when they should hit should be a penalty overall"); a quarter of the
     ///   wall's pay where the bomb opened the wall it lay at ([`WALL_BOMB_SPOILED_PENALTY`]: "not negative or 0").
     ///
-    /// Both sit outside the step's clamp (`rewards::is_unclamped`), so the take-back is exact on any step.
+    /// 2.0.6.0 (the owner, Dec 19: a spoiling swing is charged on the swing step itself; `docs/bomb-proximity.md` §8):
+    /// a bomb a swing spoiled on this step (`Credit::spoiled`, judged by the look-ahead) is charged now, the same two
+    /// terms: [`Price::of`] its charged targets less what earlier swing steps charged, and the penalty on its first
+    /// charge (the wall's where it lay in reach of a shut wall). Its settlement then charges what it charges today
+    /// less what was charged early: a charged target that lands after all is paid back (the penalty too if nothing is
+    /// left spoiled); killed first after the charge, or cut short, the early charge stands and nothing comes back.
+    ///
+    /// Both sit outside the step's clamp (`rewards::is_unclamped`), so the take-back is exact on any step; one outcome
+    /// a name a step, early charges and settlements summed.
     fn critique_settlement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let room = change.previous.full_location();
         let (mut taken, mut unlanded, mut spoil, mut spoiled) = (0.0, 0, 0.0, 0);
+        let penalty = |wall: bool| if wall { WALL_BOMB_SPOILED_PENALTY } else { BOMB_SPOILED_PENALTY };
+        for e in &change.credit.spoiled {
+            let back = self.prices.get(&e.id).map_or(0.0, |price| price.of(&e.charged, &[]));
+            let done = self.charged.entry(e.id).or_default();
+            let (more, first) = (back - done.back, done.penalty == 0.0);
+            done.back = back;
+            if more != 0.0 {
+                taken += more;
+                unlanded += 1;
+            }
+            if first {
+                done.penalty = penalty(e.wall);
+                spoil += done.penalty;
+                spoiled += 1;
+            }
+        }
         for s in &change.credit.settled {
             let price = self.prices.remove(&s.id).unwrap_or_default();
+            let early = self.charged.remove(&s.id).unwrap_or_default();
             let back = price.take_back(s);
             if back > 0.0 {
-                taken += back;
-                unlanded += 1;
                 for &slot in &s.unlanded_stuns {
                     self.stunned_enemies.remove(&(room, slot));
                 }
             }
-            if s.spoiled() {
+            let today = if s.spoiled() { penalty(s.opened_wall) } else { 0.0 };
+            let (more, pen) = if early.penalty == 0.0 {
+                (back, today)
+            } else if s.cut_short {
+                ((back - early.back).max(0.0), 0.0)
+            } else if s.charged.iter().all(|t| !s.unlanded.contains(t)) {
+                // Every charged target landed after all: today's charge, less what came early.
+                (back - early.back, today - early.penalty)
+            } else {
+                // A charged target never landed (or another weapon killed it first): the spoil stands.
+                (back - early.back, if s.spoiled() { today - early.penalty } else { 0.0 })
+            };
+            if more != 0.0 {
+                taken += more;
+                unlanded += 1;
+            }
+            if pen != 0.0 {
+                spoil += pen;
                 spoiled += 1;
-                spoil += if s.opened_wall { WALL_BOMB_SPOILED_PENALTY } else { BOMB_SPOILED_PENALTY };
             }
         }
         if unlanded != 0 {

@@ -27,7 +27,7 @@ use zelda::objectives::{Objective, ObjectiveKind};
 use zelda::room::{Target, Wavefront};
 use zelda::tables::{self, RAM_SIZE};
 use zelda::enums::AnimationKind;
-use zelda::ledger::{Prediction, Settlement};
+use zelda::ledger::{EarlySpoil, Prediction, Settlement};
 use zelda::change::SplitSides;
 use zelda::split::SplitPlay;
 use zelda::{Action, ActionMask, Change, GameMap, GameView, MapLocation, Observed, Var};
@@ -898,6 +898,138 @@ fn a_spoiled_bomb_nets_minus_half_and_its_swing_nothing() {
     let end = critique(&mut first, &settle(&placed, vec![killed]));
     assert_eq!(names(&end), ["penalty-unlanded-credit"]);
     assert!(approx(end.value(), -1.25));
+}
+
+/// A SWORD step on `ram` whose swing spoiled bomb prediction `id`'s `charged` targets (2.0.6.0: `Credit::spoiled`,
+/// what `Change::relook` reports).
+fn spoiling_swing(ram: &Ram, id: u64, charged: &[u8], wall: bool) -> Change {
+    let mut c = step(ram, ram, "SWORD N");
+    c.observed.enemies_hit = vec![(charged[0], 1)];
+    c.credit.spoiled = vec![EarlySpoil { id, charged: charged.to_vec(), wall }];
+    c
+}
+
+/// 2.0.6.0 (the owner, Dec 19: "a spoiling swing is charged on the swing step itself"; `docs/bomb-proximity.md` §8):
+/// the bomb of `a_spoiled_bomb_nets_minus_half_and_its_swing_nothing`, its swing judged spoiling on its own step. The
+/// swing step is charged the take-back and the penalty; the settlement charges nothing more, so the bomb nets −0.50
+/// as before. A charged target that lands after all is paid back, the bomb ends at its landed +1.00; killed first
+/// after the charge, or cut short, the early charge stands; `clear()` forgets it.
+#[test]
+fn a_spoiling_swing_is_charged_on_its_step_and_the_settlement_not_again() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(2, enemy::DIGDOGGER_CHILD, 40, 60);
+    room.0[tables::OBJ_HEALTH.0 + 2] = 0x80;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(2, 4)]);
+    let id = bomb.credit.predictions[0].id;
+    let charged = |unlanded: &[u8]| Settlement { charged: vec![2], ..settled(id, AnimationKind::Bomb1, &[(2, 4)], unlanded) };
+
+    let mut spoiled = critic();
+    let (laid, _) = fire(&mut spoiled, &bomb);
+    let swung = critique(&mut spoiled, &spoiling_swing(&placed, id, &[2], false));
+    assert_eq!(names(&swung), ["penalty-unlanded-credit", "penalty-bomb-spoiled"]);
+    assert!(approx(value(&swung, "penalty-unlanded-credit"), -1.25));
+    assert!(approx(value(&swung, "penalty-bomb-spoiled"), -env::critic::BOMB_SPOILED_PENALTY));
+    let end = critique(&mut spoiled, &settle(&placed, vec![charged(&[2])]));
+    assert!(end.is_empty(), "the settlement charges nothing again: {:?}", names(&end));
+    assert!(approx(laid.value() + swung.value() + end.value(), -0.5));
+
+    // A second judgement of the same target (a later swing) charges nothing more.
+    let mut twice = critic();
+    fire(&mut twice, &bomb);
+    critique(&mut twice, &spoiling_swing(&placed, id, &[2], false));
+    assert!(critique(&mut twice, &spoiling_swing(&placed, id, &[2], false)).is_empty());
+
+    // It lands after all: everything comes back, the bomb keeps its +1.00.
+    let mut back = critic();
+    let (laid, _) = fire(&mut back, &bomb);
+    let swung = critique(&mut back, &spoiling_swing(&placed, id, &[2], false));
+    let end = critique(&mut back, &settle(&placed, vec![charged(&[])]));
+    assert!(approx(value(&end, "penalty-unlanded-credit"), 1.25) && approx(value(&end, "penalty-bomb-spoiled"), 0.25));
+    assert!(approx(laid.value() + swung.value() + end.value(), 1.0));
+
+    // Killed first by another weapon after the charge: the take-back is the same, the penalty stands.
+    let mut first = critic();
+    fire(&mut first, &bomb);
+    critique(&mut first, &spoiling_swing(&placed, id, &[2], false));
+    let end = critique(&mut first, &settle(&placed, vec![Settlement { killed_first: vec![2], ..charged(&[2]) }]));
+    assert!(end.is_empty(), "{:?}", names(&end));
+
+    // Cut short (Link left the room before the blast): nothing comes back.
+    let mut gone = critic();
+    fire(&mut gone, &bomb);
+    critique(&mut gone, &spoiling_swing(&placed, id, &[2], false));
+    let end = critique(&mut gone, &settle(&placed, vec![Settlement { cut_short: true, ..charged(&[2]) }]));
+    assert!(end.is_empty(), "{:?}", names(&end));
+
+    // `clear()` (a load) forgets the early charge with the prices: a fresh price settles as today.
+    let mut cleared = critic();
+    fire(&mut cleared, &bomb);
+    critique(&mut cleared, &spoiling_swing(&placed, id, &[2], false));
+    cleared.clear();
+    fire(&mut cleared, &bomb);
+    let end = critique(&mut cleared, &settle(&placed, vec![settled(id, AnimationKind::Bomb1, &[(2, 4)], &[2])]));
+    assert!(approx(end.value(), -1.5), "{:?}", names(&end));
+}
+
+/// 2.0.6.0 (`docs/bomb-proximity.md` §8.3): a bomb on two Digdogger children, its targets spoiled by two swings in
+/// turn: the two early take-backs sum to the pair's joint price (the whole, `Price::of`), the penalty once, the
+/// settlement nothing. A swing step that charges one bomb early while another settles spoiled sums both into one
+/// outcome a name.
+#[test]
+fn two_swings_charge_the_joint_price_and_one_step_sums_its_charges() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(2, enemy::DIGDOGGER_CHILD, 40, 60);
+    room.enemy(3, enemy::DIGDOGGER_CHILD, 60, 60);
+    room.0[tables::OBJ_HEALTH.0 + 2] = 0x80;
+    room.0[tables::OBJ_HEALTH.0 + 3] = 0x80;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(2, 4), (3, 4)]);
+    let id = bomb.credit.predictions[0].id;
+    let mut c = critic();
+    let (_, prices) = fire(&mut c, &bomb);
+    let whole = prices[0].1.whole;
+    let one = critique(&mut c, &spoiling_swing(&placed, id, &[2], false));
+    let two = critique(&mut c, &spoiling_swing(&placed, id, &[2, 3], false));
+    // At the clamp a single target's price may be 0 (the other's hit keeps the step there): the pair's is the whole.
+    let back = |r: &StepRewards| r.get("penalty-unlanded-credit").map_or(0.0, |o| o.value);
+    assert!(whole > 0.0 && approx(back(&one) + back(&two), -whole), "{whole} {:?}", prices[0].1);
+    assert_eq!(names(&two), ["penalty-unlanded-credit"], "the penalty once a bomb");
+    let both = Settlement { charged: vec![2, 3], ..settled(id, AnimationKind::Bomb1, &[(2, 4), (3, 4)], &[2, 3]) };
+    assert!(critique(&mut c, &settle(&placed, vec![both])).is_empty());
+
+    // One bomb charged early on the step another settles spoiled: one outcome a name, both charges in it.
+    let single = predicted(step(&room, &placed, "BOMB N"), &[(2, 4)]);
+    let mut c = critic();
+    fire(&mut c, &single);
+    let mut second = predicted(step(&room, &placed, "BOMB N"), &[(3, 4)]);
+    second.credit.predictions[0].id = 7;
+    second.credit.predictions[0].weapon = Some(AnimationKind::Bomb2);
+    fire(&mut c, &second);
+    let mut swing = spoiling_swing(&placed, single.credit.predictions[0].id, &[2], false);
+    swing.credit.settled = vec![settled(7, AnimationKind::Bomb2, &[(3, 4)], &[3])];
+    let r = critique(&mut c, &swing);
+    assert_eq!(names(&r), ["penalty-unlanded-credit", "penalty-bomb-spoiled"]);
+    assert!(approx(value(&r, "penalty-bomb-spoiled"), -2.0 * env::critic::BOMB_SPOILED_PENALTY));
+}
+
+/// 2.0.6.0: a wall bomb spoiled by a swing is charged its kill credit and the wall's reduced penalty on the swing
+/// step; the wall's own pay is no part of it, and the settlement where the wall opened charges nothing more.
+#[test]
+fn a_spoiled_wall_bomb_charges_the_walls_penalty_early() {
+    let mut room = Ram::new().with(Var::Bombs, 3);
+    room.enemy(2, enemy::DIGDOGGER_CHILD, 40, 60);
+    room.0[tables::OBJ_HEALTH.0 + 2] = 0x80;
+    let placed = room.with(Var::BombOrFlameAnimation, 18);
+    let bomb = predicted(step(&room, &placed, "BOMB N"), &[(2, 4)]);
+    let id = bomb.credit.predictions[0].id;
+    let mut c = critic();
+    fire(&mut c, &bomb);
+    let swung = critique(&mut c, &spoiling_swing(&placed, id, &[2], true));
+    assert!(approx(value(&swung, "penalty-bomb-spoiled"), -env::critic::WALL_BOMB_SPOILED_PENALTY));
+    assert!(!names(&swung).contains(&"reward-opened-bomb-wall"));
+    let opened = Settlement { charged: vec![2], opened_wall: true, ..settled(id, AnimationKind::Bomb1, &[(2, 4)], &[2]) };
+    assert!(critique(&mut c, &settle(&placed, vec![opened])).is_empty());
 }
 
 /// 2.0.4.0, W1 (the owner, Dec 8: a real cost for a wasted bomb, "don't go completely overboard"): a weapon bomb laid

@@ -311,6 +311,9 @@ pub struct Prediction {
     pub swung: Vec<(u8, u8)>,
     /// A bomb's: the shut bomb wall or rock wall it lay in reach of when laid (`crate::bombs::wall_in_reach`).
     pub wall: Option<BombTarget>,
+    /// A bomb's: the targets a swing step judged spoiled and the critic charged on it (2.0.6.0,
+    /// `docs/bomb-proximity.md` §8: [`FutureCreditLedger::charge`]); a set that only grows.
+    pub charged: Vec<u8>,
 }
 
 impl Prediction {
@@ -327,7 +330,8 @@ impl Prediction {
         self.weapon.is_some_and(|w| weapon_bits(w) & weapons != 0)
     }
 
-    fn pending(&self, slot: u8) -> i32 {
+    /// The credit still to land on `slot`.
+    pub fn pending(&self, slot: u8) -> i32 {
         self.enemy_hits.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d)
     }
 
@@ -374,6 +378,19 @@ pub struct Settlement {
     pub opened_wall: bool,
     /// A bomb's targets a swing touched while they were pending, with the weapon slots ([`Prediction::swung`]).
     pub swung: Vec<(u8, u8)>,
+    /// A bomb's targets swing steps charged as spoiled before it settled ([`Prediction::charged`]).
+    pub charged: Vec<u8>,
+}
+
+/// A bomb's targets a swing step judged spoiled (2.0.6.0, `docs/bomb-proximity.md` §8.2): what the critic charges on
+/// that step, ahead of the settlement ([`FutureCreditLedger::charge`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EarlySpoil {
+    pub id: u64,
+    /// Every target of the prediction charged so far, this step's included.
+    pub charged: Vec<u8>,
+    /// It lay in reach of a shut wall when laid ([`Prediction::wall`]): the wall's reduced spoil penalty.
+    pub wall: bool,
 }
 
 impl Settlement {
@@ -640,6 +657,20 @@ impl FutureCreditLedger {
         self.zeroed.clear();
         self.predictions.drain(..).map(|p| settlement(p, state, true)).collect()
     }
+
+    /// A swing step judged `targets` of bomb prediction `id` spoiled (2.0.6.0, `docs/bomb-proximity.md` §8.2): they join
+    /// its charged set ([`Prediction::charged`]; they stay pending, so a landing after all still lands). What the
+    /// critic charges on the step, or None when no target is new (or the prediction is gone).
+    pub fn charge(&mut self, id: u64, targets: &[u8]) -> Option<EarlySpoil> {
+        let p = self.predictions.iter_mut().find(|p| p.id == id)?;
+        let before = p.charged.len();
+        for &t in targets {
+            if !p.charged.contains(&t) {
+                p.charged.push(t);
+            }
+        }
+        (p.charged.len() > before).then(|| EarlySpoil { id, charged: p.charged.clone(), wall: p.wall.is_some() })
+    }
 }
 
 fn settlement(p: Prediction, state: &GameView, cut_short: bool) -> Settlement {
@@ -651,6 +682,7 @@ fn settlement(p: Prediction, state: &GameView, cut_short: bool) -> Settlement {
         unlanded_stuns: p.enemy_stuns,
         killed_first: p.killed_first,
         swung: p.swung,
+        charged: p.charged,
         cut_short,
         opened_wall: p.wall.is_some_and(|w| w.opened(state)),
         credited: p.credited,

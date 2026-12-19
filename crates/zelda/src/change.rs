@@ -248,6 +248,9 @@ pub struct Credit {
     /// (prediction id, target, weapon slots): a bomb's pending target a swing touched this step, its hit not a kill
     /// ([`Prediction::swung`]; 2.0.5.1, `docs/demo-rewrite.md` §1.2: the decision that spoiled a bomb).
     pub swung: Vec<(u64, u8, u8)>,
+    /// The bombs whose targets this step's swing spoiled, judged now (2.0.6.0, `docs/bomb-proximity.md` §8.2,
+    /// [`Change::relook`]): what the critic charges on this step, ahead of their settlement.
+    pub spoiled: Vec<crate::ledger::EarlySpoil>,
 }
 
 impl Credit {
@@ -389,6 +392,11 @@ impl Change {
                 ledger.settle(ended, &curr)
             };
             ledger.follow_zeroed(&prev, &curr);
+            // 2.0.6.0 (`docs/bomb-proximity.md` §8.2): a swing on a pending bomb's target is judged on its own step,
+            // in training alone (evaluation and chains score no rewards).
+            if look_ahead == LookAhead::All && !change.credit.swung.is_empty() && !curr.game_over() {
+                change.relook(m, ledger);
+            }
             for weapon in LOOK_AHEAD_WEAPONS {
                 if look_ahead.covers(weapon)
                     && curr.animation_state(weapon) == AnimationState::Active
@@ -677,6 +685,69 @@ impl Change {
         // The look-ahead rendered nothing: the action's last frame stays the screen (`Game.screen()`).
         m.nes.restore_keeping_frame(&saved, rendered);
     }
+
+    /// 2.0.6.0 (the owner, Dec 19: a spoiling swing is charged on the swing step itself; `docs/bomb-proximity.md`
+    /// §8.2): each bomb prediction whose pending target a swing touched this step ([`Credit::swung`]) and that is still
+    /// pending after the step's settlement, judged now. A touched target the ledger no longer holds pending (landed,
+    /// killed first, or split: a Zol or Vire the swing split is gone) is no relook's: landed and killed first are
+    /// none of the charge's, a split one is spoiled outright. A pending one is spoiled when the bomb, played out again
+    /// from here ([`blast_victims`]: the swing's flash and shove in the state), no longer hurts it. The spoiled
+    /// targets are charged in the ledger ([`FutureCreditLedger::charge`]) and reported ([`Credit::spoiled`]); a
+    /// target already charged is not judged again.
+    fn relook<N: Nes>(&mut self, m: &mut Machine<N>, ledger: &mut FutureCreditLedger) {
+        let mut ids: Vec<u64> = self.credit.swung.iter().map(|&(id, _, _)| id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            let Some(p) = ledger.predictions().iter().find(|p| p.id == id && p.is_bomb()) else {
+                continue;
+            };
+            let weapon = p.weapon.expect("a bomb's prediction has its weapon");
+            let mut targets: Vec<u8> = self.credit.swung.iter().filter(|s| s.0 == id).map(|s| s.1).collect();
+            targets.sort_unstable();
+            targets.dedup();
+            targets.retain(|t| !p.charged.contains(t) && !p.landed.contains(t) && !p.killed_first.contains(t));
+            let (pending, mut spoiled): (Vec<u8>, Vec<u8>) = targets.into_iter().partition(|&t| p.pending(t) > 0);
+            if !pending.is_empty() {
+                let hurt = blast_victims(m, weapon);
+                spoiled.extend(pending.into_iter().filter(|t| !hurt.contains(t)));
+            }
+            if let Some(early) = ledger.charge(id, &spoiled) {
+                self.credit.spoiled.push(early);
+            }
+        }
+    }
+}
+
+/// The object slots bomb `weapon`'s own blast hurts (a drop or a kill by its slot) played out from the machine as it
+/// stands: Link still, hearts held full, the other weapon slots zeroed (as [`Change::predict`]), until the bomb has
+/// left its fuse and its blast (asm:Bomb_Update) or play stops (another game mode: a room change, game over). The
+/// machine is restored. At most `$30 + $18` frames.
+fn blast_victims<N: Nes>(m: &mut Machine<N>, weapon: AnimationKind) -> Vec<u8> {
+    const GAME_MODE: usize = 0x12;
+    const PLAY: u8 = 5;
+    let state = usize::from(0xAC + weapon_slot(weapon));
+    let saved = m.nes.snapshot();
+    let rendered = m.nes.rendered();
+    for var in disabled_slots(weapon) {
+        m.nes.poke(var.addr(), 0);
+    }
+    let mut log = FrameLog::default();
+    let mut before = HitFrame::read(m.nes.ram());
+    for frame in 1..=u64::from(LOOK_AHEAD_MAX_FRAMES) {
+        let ram = m.nes.ram();
+        if !matches!(ram[state], 0x12 | 0x13) || ram[GAME_MODE] != PLAY {
+            break;
+        }
+        m.nes.poke(Var::HeartsAndContainers.addr(), 0xFF);
+        m.nes.run_frame(0, false);
+        let after = HitFrame::read(m.nes.ram());
+        before.log(&after, frame, &mut log);
+        before = after;
+    }
+    m.nes.restore_keeping_frame(&saved, rendered);
+    let own = weapon_bits(weapon);
+    log.hits.iter().filter(|h| h.weapons & own != 0 && (h.damage > 0 || h.killed)).map(|h| h.slot).collect()
 }
 
 /// The look-ahead zeroes every weapon slot but the one it follows.
