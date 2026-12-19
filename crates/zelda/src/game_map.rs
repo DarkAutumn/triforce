@@ -2377,6 +2377,17 @@ impl GameMap {
                 if exit.wrap {
                     continue;
                 }
+                // Arriving at the target through its `wrap_in` side lands in the part of it cut off from the rest
+                // (0x55's W third behind the river, reached from the dock side only by the wrap): not the room the
+                // target means. Inputs2051, Dec 18: back from a missed 0x55 dock warp, 0x54's way E led into that
+                // part, where the dock can't be reached; S through 0x64 and 0x65 comes in on the dock side.
+                if exit.destination == end
+                    && destination.is_some_and(|d| {
+                        d.exits.values().any(|back| back.destination == current && back.wrap_in.is_some())
+                    })
+                {
+                    continue;
+                }
                 // A shutter that never opens from this side (round 29: 9:0x41 S, 9:0x31 S).
                 if exit.never_opens {
                     continue;

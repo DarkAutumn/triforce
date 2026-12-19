@@ -351,6 +351,19 @@ fn view(name: &str) -> Option<Arc<GameView>> {
     Some(s.state().clone())
 }
 
+/// [`view`] of a walked state with the `StepProgress` of `like` written in (the triforce pieces, the sword, the bow,
+/// the raft, the ladder, the recorder, the ring, the arrows): the door's room as Link would come to it at `like`'s
+/// point of the route, for a door whose walked state is of an earlier point (0x64's and 0x65's are d3first's first
+/// visit).
+fn view_like(name: &str, like: &GameView) -> Option<Arc<GameView>> {
+    let core = open_core()?;
+    let mut s = Session::new(Counted(core, 0), Arc::new(GameMap::builtin()));
+    s.load(&load_named_state(name), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+    let vars = [Var::Triforce, Var::Sword, Var::Bow, Var::Raft, Var::StepLadder, Var::Whistle, Var::Ring, Var::Arrows];
+    let values: Vec<(Var, u8)> = vars.iter().map(|&v| (v, like.var(v) as u8)).collect();
+    Some(s.apply_ram(&values).clone())
+}
+
 /// CaveReentry (Dec 17): a missed whirlwind at 0x3f's dock (d3first step 189, the second dock warp; the whirlwind came
 /// and went, `IsWhirlwindSummoned` still set: the room's edges are retreats) sends Link out of the room and straight
 /// back. N by the raft into 0x2f, the room is off the route and its objective is 0x3f again, never step 186's take-any
@@ -437,4 +450,55 @@ fn the_dock_warps_land_whatever_way_link_faces_on_the_spot() {
             assert_eq!(s.state().full_location(), ow(landing), "{name} facing {facing:?}: {:?}", at(&s));
         }
     }
+}
+
+/// Inputs2051 (Dec 18): a missed whirlwind at 0x55's dock (d3first step 147, the first dock warp) whose retreat goes W
+/// (by the wrap into 0x55's W third, then out W) into 0x54. Every room on the way back is off the route, its objective
+/// the way to 0x55's dock side: not W along the route's later steps (0x54's step 154, 0x53's 155), nor E into the W
+/// third behind the river (game.yaml `wrap_in`), but S through 0x64 and 0x65. A Link who goes on W into 0x53 anyway
+/// is off the route there, not on step 155 (0x53 from E, out W): that later step passed over the meat (0x34's shop,
+/// step 149) and the arrows (0x44's, 152), and Dungeon 7 ended at the hungry Goriya. Back in 0x55 from S, the
+/// whirlwind step. The rooms are entered as the route's walked states of those doors (the same progress).
+#[test]
+fn a_missed_dock_warp_at_0x55_leads_back_and_skips_nothing() {
+    const ROUTE: &str = "d3first";
+    let Some(mut s) = off_the_raft("d3first_0_55n_v2_0", 0x1F, 3) else { return };
+    let map = Arc::new(GameMap::builtin()).route_map(ROUTE);
+    let step = map.routes[ROUTE].iter().position(|st| st.location() == ow(0x55) && st.exit == "recorder").unwrap();
+    let mut gc = GameCompletion::new(map, ROUTE, Some(step)).unwrap();
+    gc.objectives(None, s.state());
+    // The whirlwind came and went; back in the room, none was summoned (the entry clears it).
+    let back = s.state().clone();
+    zelda::Nes::poke(s.nes_mut(), SUMMONED, 1);
+    s.apply_ram(&[]);
+    let dock = s.state().clone();
+    gc.objectives(Some(&dock), &dock);
+    let mut views = std::collections::HashMap::new();
+    for (room, name) in [(0x54, "d3first_0_54n_0"), (0x53, "d3first_0_53e_0"), (0x64, "d3first_0_64w_0"), (0x65, "d3first_0_65w_0")] {
+        let Some(v) = view_like(name, &back) else { return };
+        assert_eq!(v.full_location(), ow(room), "{name}");
+        views.insert(room, v);
+    }
+    let v = |room: u8| views[&room].clone();
+    // (from, into, the rooms its objective may lead on to)
+    let walk = [
+        (dock.clone(), v(0x54), vec![0x64]),
+        (v(0x54), v(0x53), vec![0x54, 0x63]),
+        (v(0x53), v(0x54), vec![0x64]),
+        (v(0x54), v(0x64), vec![0x65]),
+        (v(0x64), v(0x65), vec![0x55]),
+    ];
+    for (from, into, toward) in walk {
+        let objective = gc.objectives(Some(&from), &into);
+        let here = into.full_location();
+        assert_eq!(gc.step(), None, "{here}: off the route while the whirlwind is pending");
+        let allowed: BTreeSet<_> = toward.iter().map(|&r| ow(r)).collect();
+        assert!(
+            !objective.next_rooms.is_empty() && objective.next_rooms.is_subset(&allowed),
+            "{here}: the way back to 0x55's dock side, {allowed:?}: {objective:?}"
+        );
+    }
+    let objective = gc.objectives(Some(&v(0x65)), &back);
+    assert_eq!(gc.step(), Some(step), "back in 0x55 from S: the whirlwind step");
+    assert_eq!(objective.next_rooms, [ow(0x34)].into(), "the dock warp to the meat");
 }
