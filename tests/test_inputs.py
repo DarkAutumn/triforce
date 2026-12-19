@@ -423,9 +423,9 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         assert config.reward.aimless_penalty == aimless and config.reward.chase_penalty == 0, family
         assert config.to_dict()['reward'].get('keep_fairy') is True, family
         assert bool(config.to_dict()['reward'].get('cellar_keese')) == (family == 'equipment-room'), family
-        # 2.0.5.0 trains at the split swing's default price, unwritten (2.0.5.1's line in _generation.yaml is
-        # commented): flip this when it is uncommented.
-        assert not {'split_one_side', 'split_both'} & set(config.to_dict()['reward']), family
+        # 2.0.5.1 (the owner, Dec 15): the split swing pays 0.6 V for one side and 2.0 V for both in every task
+        # (`_generation.yaml`; 2.0.5.0 trained at the unwritten default, 0.85 V and 1.7 V).
+        assert (config.reward.split_one_side, config.reward.split_both) == (0.6, 2.0), family
         if family == 'equipment-room':      # a stall is a failure (cellar-stall.md §7)
             task = config.to_dict()
             assert task['no_damage_steps'] == 150, task.get('no_damage_steps')
