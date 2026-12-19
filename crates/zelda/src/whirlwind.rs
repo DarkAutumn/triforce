@@ -103,6 +103,19 @@ pub enum Plan {
     Never,
 }
 
+/// The room's whirlwind was made and has gone without Link ([`Plan::Missed`], whatever level it went to): the play
+/// set `IsWhirlwindSummoned`, no whirlwind object is left (it left the screen at X `$F0`, asm:Whirlwind_Update_Full
+/// @CheckRightEdge) and none is carrying him. Nothing makes another until the room is entered again
+/// (asm:Whirlwind_Summon@MakeWhirlwind returns while the flag is set; asm:Room_EnterCommon zeroes it with the rest
+/// of `$300`-`$51F`), so the step's warp is lost for this visit. Not so: the play's own frame (the flag and the
+/// object are made in one call), the spawn cloud (the type is `$2E` already), the carry after the object is
+/// destroyed at the edge (`WhirlwindTeleportingState` 1 until the room changes), the landing room (the flag is zero
+/// there), and a play that made no whirlwind for want of a free slot (the flag stays zero: the plays are still to
+/// make).
+pub fn missed(state: &GameView) -> bool {
+    state.peek(TELEPORTING) == 0 && state.peek(SUMMONED) != 0 && whirlwind(state).is_none()
+}
+
 /// The [`Plan`] in `state` (an overworld room in play) for the landing room of `level`.
 pub fn plan(state: &GameView, level: u8) -> Plan {
     if state.peek(TELEPORTING) != 0 {
@@ -110,7 +123,7 @@ pub fn plan(state: &GameView, level: u8) -> Plan {
     }
     let summoned = state.peek(SUMMONED) != 0;
     let out = whirlwind(state);
-    if summoned && out.is_none() {
+    if missed(state) {
         return Plan::Missed;
     }
     match plays(state.peek(LEVEL_INDEX), state.peek(INV_TRIFORCE), summoned, level) {
@@ -215,5 +228,32 @@ mod tests {
         assert_eq!(plays(3, D5, false, 4), Some((2, FACING_UP | FACING_DOWN)));
         // Without the level's piece: never.
         assert_eq!(plays(0, D5, false, 7), None);
+    }
+
+    /// [`missed`] on the bytes it reads (the cases of the play, FableDockWarps' review, Dec 19): only a summoned
+    /// whirlwind that is gone with Link not carried.
+    #[test]
+    fn a_whirlwind_is_missed_only_once_it_is_gone_without_link() {
+        use crate::tables::RAM_SIZE;
+        let view = |summoned: u8, teleporting: u8, slot: Option<u16>| {
+            let mut ram = [0u8; RAM_SIZE];
+            ram[0x12] = 5;
+            ram[SUMMONED as usize] = summoned;
+            ram[TELEPORTING as usize] = teleporting;
+            if let Some(slot) = slot {
+                ram[(OBJ_TYPE + slot) as usize] = OBJ_WHIRLWIND;
+            }
+            GameView::new(&ram, 0, false, std::sync::Arc::new(crate::GameMap::builtin()))
+        };
+        assert!(!missed(&view(0, 0, None)), "no play yet (or no free slot for its whirlwind)");
+        assert!(!missed(&view(1, 0, Some(11))), "made this frame, in its spawn cloud or on its way: slot 11");
+        assert!(!missed(&view(1, 0, Some(1))), "on its way: slot 1");
+        assert!(!missed(&view(1, 1, Some(4))), "carrying Link");
+        assert!(!missed(&view(1, 1, None)), "carrying him still, the object destroyed at the edge");
+        assert!(!missed(&view(0, 2, Some(9))), "the landing room: the flag zeroed on entry, the drop-off in slot 9");
+        assert!(!missed(&view(0, 0, None)), "set down");
+        assert!(missed(&view(1, 0, None)), "gone by: summoned, none out, Link not carried");
+        assert_eq!(plan(&view(1, 0, None), 4), Plan::Missed);
+        assert_eq!(plan(&view(1, 1, None), 4), Plan::Carried);
     }
 }

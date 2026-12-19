@@ -256,11 +256,15 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     """Every task of specialists/ passes its checks on this checkout's data (the declarations of round 40); until
     the refit from GENERATION_MODEL's whole games is committed (`triforce/chain_hp.d3first.json` of format 2, fitted
     from it), every task drawing that table is refused instead: all of the d3first generation's tasks (its
-    `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names the model) and the experiments extending them."""
+    `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names the model) and the experiments extending them.
+    2.0.5.1: ow-zora@d3first draws its dock starts (`curriculum.phase_starts`, `scripts/dock_starts.py`: built from
+    the previous model's harvested arrivals, so after the harvest); until the trajectories snapshot this checkout
+    pins holds them at both docks (`inputs.dock_gaps`) its launch is refused by name, and it passes every other
+    check; no other task waits so."""
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
-    refused = []
+    refused, awaited = [], []
     for path in task_files():
         config = load_specialist(str(path))
         if config.arrivals_from == GENERATION_MODEL:
@@ -271,6 +275,13 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
                         if config.curriculum.enabled else None)
         if trajectories is not None and not Path(trajectories).is_dir():
             pytest.skip(f"{trajectories}: this checkout has no trajectories")
+        if trajectories is not None and inputs.phase_share(config) > 0 and (
+                not inputs.seed_phase_tracks(config, trajectories, REPO_STATES_DIR)
+                or inputs.dock_gaps(config, trajectories, REPO_STATES_DIR)):
+            with pytest.raises(MissingInput, match='phase track'):
+                check_curriculum(config, trajectories, REPO_STATES_DIR)
+            awaited.append(path.relative_to(ROOT / 'specialists').as_posix())
+            config = config.replace(curriculum={**config.to_dict()['curriculum'], 'phase_starts': 0.0})
         if refit or not _draws_a_named_models_table(config):
             check_task(config, REPO_STATES_DIR, trajectories)
             continue
@@ -283,6 +294,7 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
         refused.append(path.relative_to(ROOT / 'specialists').as_posix())
     generation = {f'd3first/{p.name}' for p in task_files(ROOT / 'specialists' / 'd3first')}
     assert refit or (generation <= set(refused) and all(p.startswith(('d3first/', 'experiments/')) for p in refused))
+    assert set(awaited) <= {'d3first/ow-zora.yaml'}, awaited
 
 
 # Round 40 (Tracks40): the seed states whose stale tracks left the generation's curricula and that the explorer did
@@ -423,9 +435,9 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
         assert config.reward.aimless_penalty == aimless and config.reward.chase_penalty == 0, family
         assert config.to_dict()['reward'].get('keep_fairy') is True, family
         assert bool(config.to_dict()['reward'].get('cellar_keese')) == (family == 'equipment-room'), family
-        # 2.0.5.0 trains at the split swing's default price, unwritten (2.0.5.1's line in _generation.yaml is
-        # commented): flip this when it is uncommented.
-        assert not {'split_one_side', 'split_both'} & set(config.to_dict()['reward']), family
+        # 2.0.5.1 (the owner, Dec 15): the split swing pays 0.6 V for one side and 2.0 V for both in every task
+        # (`_generation.yaml`; 2.0.5.0 trained at the unwritten default, 0.85 V and 1.7 V).
+        assert (config.reward.split_one_side, config.reward.split_both) == (0.6, 2.0), family
         if family == 'equipment-room':      # a stall is a failure (cellar-stall.md §7)
             task = config.to_dict()
             assert task['no_damage_steps'] == 150, task.get('no_damage_steps')
@@ -440,6 +452,41 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     assert not wallmaster.items.boomerang and wallmaster.items.candle
     wizzrobe = load_specialist(str(ROOT / 'specialists' / 'd3first' / 'wizzrobe.yaml'))       # 6:0x38
     assert not wizzrobe.items.boomerang and not wizzrobe.items.candle
+
+
+# 2.0.5.1's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`; installed in
+# the store, not its current one).
+GENERATION_DEMOS = '261218-gen12'
+
+
+def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
+    """2.0.5.1 (`target/demo205/demos_refs.py`'s check, made standing): `_generation.yaml`'s last data line names demos
+    snapshot GENERATION_DEMOS, and against it every d3first task's `demos:` block resolves (a name the snapshot lacks
+    refuses the training at launch, hours into a queue: ow-boulder and ow-moblin named 2.0.5.0's `r59-*` files, which
+    the mined and rewritten snapshot does not hold). One file and one group a route step, the file its door's
+    (`mined-<door>.npz`, the snapshot's `mined-demos.json`), no file of the snapshot left unnamed, and the clone
+    weight 0.05 everywhere (at 0.2 ow-boulder's training rolled back every update: `gen5-ow-boulder/c1`)."""
+    require_rom()
+    text = (ROOT / 'specialists' / 'd3first' / '_generation.yaml').read_text(encoding='utf-8')
+    assert re.findall(r'--data demos=([\w-]+)', text)[-1] == GENERATION_DEMOS
+    folder = Path.home() / 'triforce-shared' / 'data' / 'demos' / GENERATION_DEMOS      # the machine's store, read-only
+    if not folder.is_dir():
+        pytest.skip(f"needs the demos snapshot {GENERATION_DEMOS} ({folder.parent})")
+    tally = json.loads((folder / 'mined-demos.json').read_text(encoding='utf-8'))
+    doors = {step['door']: step for step in tally['steps'] if step['file']}
+    named = {}
+    for family in GENERATION:
+        config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
+        files, coeff, groups = inputs.task_demos(config, folder)        # MissingInput names what the folder lacks
+        if not files:
+            continue
+        assert coeff == 0.05, family
+        assert groups is not None and len(groups) == len(files) == len(set(groups)), family
+        for path, group in zip(files, groups):
+            assert path.name == f'mined-{group}.npz' == doors[group]['file'], (family, path.name, group)
+            assert doors[group]['family'] == family and doors[group]['rows'] > 0, (family, group)
+            assert named.setdefault(path.name, family) == family, f"{path.name}: {named[path.name]} and {family}"
+    assert sorted(named) == sorted(path.name for path in folder.glob('*.npz')), "a file of the snapshot no task names"
 
 
 def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_keep_their_bombs():

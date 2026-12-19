@@ -823,7 +823,9 @@ d3first:
 # Gibdos and the key) cap 1, floor 3 (2.0.5.1; the owner, Dec 18, watching 2.0.5.0's best run: "Allow 1 bomb in burn
 # unit if the agent has [...] 4 or more bombs [...] We want to catch gibdos with that blast"), with `min_enemies` 2 there,
 # so the one bomb is laid only while two or more Gibdos live; the fight's pass (W -> N) only, as `fights_only` keeps
-# the crossing (S -> W) to its wall.
+# the crossing (S -> W) to its wall. On the fight's pass the room's key rides the slot-1 Gibdo and is the objective
+# (TREASURE) until Link touches it: a budget room's carried key counts as its fight (the lead, Dec 19:
+# `zelda::objectives::GameCompletion::carried_key_fight`), so the bomb is there from the moment he comes in.
 # `tenth_off: [{level, room}, ...]` (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way
 # to disable the '10th bomb slot' in rooms where no human would choose to do it [...] only PERFECT play will kill a
 # wizzrobe several rooms later to get the bombs, so we simply shouldn't bomb for the 10th in that room"): the one
