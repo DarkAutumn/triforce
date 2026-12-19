@@ -559,7 +559,7 @@ class Taking(Leaning):
 
 
 KNOBS = {'branches': 8, 'keep': 3, 'restarts': 2, 'patience': 40, 'budget_frames': 20_000, 'wall': 30.0,
-         'segment_frames': 480, 'act': 'sample'}
+         'segment_frames': 480, 'act': 'sample', 'unqualified_stop': 8}
 
 
 def search(policy, baseline=90, verify=lambda node: None, script=None, env=None, refuses=False, **knobs):
@@ -594,6 +594,17 @@ def test_a_finisher_that_fails_the_criteria_never_bounds_the_search():
     finishers, tally = search(Leaning(), verify=verify)
     assert finishers and finishers[0].frames == 70
     assert tally['unqualified'] > 0 and tally['unqualified:heal-drop'] == tally['unqualified']
+
+
+def test_a_visit_whose_finishers_all_fail_stops_at_the_unqualified_stop():
+    """Every finisher leaves a drop: the search gives up after `unqualified_stop` of them (a retry round raises it),
+    not before, and well inside its budget."""
+    def verify(node):
+        return {'reason': 'bomb-drop'}
+    for stop in (3, 12):
+        finishers, tally = search(Leaning(), verify=verify, unqualified_stop=stop, budget_frames=200_000)
+        assert not finishers and tally['given_up'] == 1 and tally['over_budget'] == 0
+        assert stop <= tally['unqualified'] < stop + KNOBS['branches']
 
 
 def test_a_segment_all_of_whose_branches_are_hit_is_tried_again_up_to_the_cap():

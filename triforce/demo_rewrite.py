@@ -80,10 +80,11 @@ LEFT = 'left-recording'
 LEFT_REASONS = ('frames', 'diverged', 'ending')
 OPPOSITE = {'N': 'S', 'S': 'N', 'W': 'E', 'E': 'W'}
 RAM_SIZE = 0x2800                   # a recorded frame: RAM then PRG-RAM (``Env.take_frames``)
+# unqualified_stop: finishers failing the criteria, none passing, before a visit stops (`unqualified`); a retry round
+# raises it (a drop left by every line so far may be picked up, or not dropped, on another).
 DEFAULTS = {'branches': 12, 'keep': 4, 'restarts': 4, 'patience': 2, 'budget_frames': 150_000, 'wall': 240.0,
-            'segment_frames': 480, 'act': 'student'}
+            'segment_frames': 480, 'act': 'student', 'unqualified_stop': 8}
 HOPELESS = 3                        # passes in a row with no branch surviving a segment end a visit with no finisher
-UNQUALIFIED_STOP = 8                # finishers failing the criteria, none passing: the visit stops (`unqualified`)
 EXCEPTION = 'exception'             # an item's status when it raised: done again by the next run, blocking finish
 DISCARDS = ('hit', 'failed', 'bomb-missed', 'bomb-spoiled', 'refused-taken', 'stuck', 'error')
 
@@ -764,9 +765,9 @@ class Search:
         return self.used() >= self.knobs['budget_frames'] or time.monotonic() >= self.deadline
 
     def given_up(self) -> bool:
-        """``UNQUALIFIED_STOP`` finishers failed the visit criteria and none passed (FableDemoImpl P2: each costs a
+        """``--unqualified-stop`` finishers failed the visit criteria and none passed (FableDemoImpl P2: each costs a
         replay, and such a line, a drop left say, is the student's habit there): stop, ``unqualified``."""
-        return not self.finishers and self.tally['unqualified'] >= UNQUALIFIED_STOP
+        return not self.finishers and self.tally['unqualified'] >= self.knobs['unqualified_stop']
 
     def forward(self, obs: dict) -> tuple[np.ndarray, float]:
         """The student's joint log-probs and value at ``obs``."""
@@ -1604,6 +1605,8 @@ def main(argv=None) -> int:
                         "'student': each slot's own (the team's, as its official games drew)")
     p.add_argument('--patience', type=int, default=DEFAULTS['patience'],
                    help='passes in a row with no faster finisher before a visit stops early')
+    p.add_argument('--unqualified-stop', dest='unqualified_stop', type=int, default=DEFAULTS['unqualified_stop'],
+                   help='finishers failing the visit criteria, none passing, before a visit stops (unqualified)')
     p.add_argument('--limit', type=int, default=None, help='rewalk this many visits in all (a dry run)')
     p.add_argument('--estimate', action='store_true', help='print the time estimate and stop (no queue needed)')
     p.add_argument('--rooms', nargs='*', default=None)
