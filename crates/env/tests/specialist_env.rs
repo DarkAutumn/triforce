@@ -1770,7 +1770,6 @@ const DOCK_KEEP: [u8; 9] = [0x61, 0x5F, 0x63, 0x2E, 0x68, 0x65, 0x64, 0x5E, 0x33
 /// Removes the room's monsters and their shots (SETUP: the tests of the dock warp's endings choose themselves what
 /// hits Link).
 fn clear_dock_room(env: &mut Env) {
-    use zelda::Nes;
     let types: Vec<(u16, u8)> = (1..=11u16).map(|slot| (0x34F + slot, state(env).ram()[usize::from(0x34F + slot)])).collect();
     for (address, kind) in types {
         if kind != 0 && !DOCK_KEEP.contains(&kind) {
@@ -1816,7 +1815,6 @@ fn to_dock_spot(env: &mut Env) {
 /// is the touch test, which reports nothing while it runs, asm:Whirlwind_Update_Full@CheckCollision).
 #[test]
 fn a_missed_dock_warp_ends_whirlwind_missed_where_the_task_names_it() {
-    use zelda::Nes;
     let Some(nes) = open_core() else { return };
     let mut nes = Some(nes);
     for (start, dock, landing) in [("d3first_0_3fn_0", 0x3f, 0x31), ("d3first_0_55n_v2_0", 0x55, 0x34)] {
@@ -3963,75 +3961,190 @@ fn routed_env(nes: ZCore, data: &Arc<GameData>, family: &str, start: &str, walk:
     env
 }
 
+/// Link put a square W (or E, by the W wall) of a live Gibdo that does not carry the room's key, on its row, and a
+/// WAIT played (SETUP: a bomb laid there would hurt it, so the efficacy mask is not what keeps BOMB back; the
+/// Gibdos wander and do not come to a Link who stands at the door); whether BOMB is offered at any of `tries` such
+/// moments. His hearts are refilled each time.
+fn bomb_beside_a_gibdo(env: &mut Env, tries: usize) -> bool {
+    for _ in 0..tries {
+        let key = state(env).treasure_location();
+        let Some(gibdo) =
+            state(env).active_enemies().filter(|e| e.id == enemy::GIBDO).map(|e| e.position).find(|p| Some(*p) != key)
+        else {
+            return false;
+        };
+        let x = if gibdo.x >= 0x40 { gibdo.x - 16 } else { gibdo.x + 16 };
+        env.session_mut().apply_ram(&[
+            (Var::LinkX, u8::try_from(x & !7).unwrap()),
+            (Var::LinkY, u8::try_from(gibdo.y).unwrap()),
+            (Var::LinkGridOffset, 0),
+        ]);
+        refill(env);
+        let r = act(env, "WAIT 4");
+        assert!(!(r.terminated || r.truncated), "the episode ended beside a Gibdo: {:?}", r.info.terminal);
+        if !offered(env, ActionKind::Bomb).is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
 /// The Burn Unit, 5:0x66 (2.0.5.1; the owner, Dec 18, on 2.0.5.0's best run: "Allow 1 bomb in burn unit if the agent
 /// has [...] 4 or more bombs [...] We want to catch gibdos with that blast"; `bomb_rules`: its budget cap 1, floor 3,
 /// and `min_enemies` 2). It is a `requires_bombs` room (its W wall), so BOMB is never masked as a kind there
 /// (`BombUse::allows`): the budget, the floor and the count all work through the bomb targets
-/// (`ItemsConfig::bomb_targets`), which this plays in the room. On the fight's pass (from W, the wall open behind
-/// Link, out N by the shutter: no wall to bomb) BOMB is a weapon with 4 bombs while two or more Gibdos live, and with
-/// 5; it is offered nowhere once one bomb fell that visit (in with 5 the mask names `bomb-cap`: 4 left, over the
-/// floor; in with 4 the floor holds it too), with 3 (the floor), or with one Gibdo left (SETUP: the others' object
-/// types zeroed, 4 bombs, none laid). The 10th damage-free kill's bomb is offered at 3 all the same (the owner: always).
-/// On the crossing (from S, out W: `fights_only`, no fight) with 8 bombs BOMB is kept to the W wall: nowhere among the
-/// Gibdos, W on the wall's spot.
+/// (`ItemsConfig::bomb_targets`), which this plays in the room, Link beside a Gibdo each time
+/// ([`bomb_beside_a_gibdo`]). On the fight's pass (from W, the wall open behind Link, out N by the shutter: no wall
+/// to bomb) the room's key rides the slot-1 Gibdo, and the objective is the key (TREASURE) until Link touches it;
+/// a budget room's carried key counts as its fight (`GameCompletion::carried_key_fight`; the lead, Dec 19: as first
+/// built `fights_only` kept the bomb back until the key was taken). So from the moment he comes in:
+/// - BOMB is a weapon with 4 bombs while two or more Gibdos live, and with 5; it is offered nowhere once one bomb
+///   fell that visit (in with 5 the mask names `bomb-cap`: 4 left, over the floor; in with 4 the floor holds it
+///   too), with 3 (the floor), or with one Gibdo left (SETUP: the others' object types zeroed, 4 bombs, none laid).
+///   The 10th damage-free kill's bomb is offered at 3 all the same (the owner: always);
+/// - the key taken (SETUP: the room's item flag written, the key off the screen), the objective is FIGHT and the
+///   bomb is offered as before;
+/// - the key lying in the room, its carrier gone (SETUP: slot 1's type zeroed) and two Gibdos alive, the objective
+///   is the key and BOMB is no weapon, as before the change: only a carried key is the fight.
+///
+/// On the crossing (from S, out W: `fights_only`, no fight; the key rides its Gibdo there too, and the step skips
+/// it) with 8 bombs BOMB is kept to the W wall: nowhere beside a Gibdo, W on the wall's spot.
 #[test]
 fn the_burn_unit_takes_one_bomb_at_two_gibdos_above_a_floor_of_3() {
-    use zelda::Nes;
     let Some(mut nes) = open_core() else { return };
     let rules = |env: &Env, why: &'static str| env.mask_rules().contains(&(ActionKind::Bomb, why));
-    let fight = |nes: ZCore, bombs: i64, help: i64| {
-        let env = routed_env(nes, data(), "gibdo", "d3first_5_66w_0", "MOVE E 16", bombs, help);
+    let gibdos = |env: &Env| zelda::bomb_windows::bomb_worthy_enemies(state(env));
+    let key_fight = |env: &Env| env.completion().unwrap().carried_key_fight(state(env));
+    let arrive = |nes: ZCore, bombs: i64, help: i64| {
+        let mut env = routed_env(nes, data(), "gibdo", "d3first_5_66w_0", "MOVE E 16", bombs, help);
+        for _ in 0..20 {
+            if gibdos(&env) == 3 {
+                break;
+            }
+            act(&mut env, "WAIT 4");
+        }
         assert_eq!(state(&env).full_location(), MapLocation::new(5, 0x66, false));
-        assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "in from W with {bombs}");
+        assert_eq!(gibdos(&env), 3, "the Burn Unit's three Gibdos, out of their clouds");
+        assert_eq!(objective(&env).kind, ObjectiveKind::Treasure, "in from W with {bombs}: the key a Gibdo carries");
+        let carrier = zelda::objectives::room_item_carrier(state(&env)).map(|e| (e.index, e.id));
+        assert_eq!(carrier, Some((1, enemy::GIBDO)), "the slot-1 Gibdo carries the key");
+        assert!(key_fight(&env), "the carried key is the room's fight");
         env
     };
-    // One bomb, with 5 and with 4, while two or more Gibdos live; then none.
+    // One bomb, with 5 and with 4, while two or more Gibdos live, the key still on its Gibdo; then none.
     for (bombs, cap) in [(5, true), (4, false)] {
-        let mut env = fight(nes, bombs, 0);
+        let mut env = arrive(nes, bombs, 0);
         let what = format!("the fight's pass in with {bombs}");
-        assert!(wait_for(&mut env, ActionKind::Bomb, 60), "{what}: {:?}", env.mask_rules());
-        assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2, "{what}");
+        assert!(bomb_beside_a_gibdo(&mut env, 8), "{what}: {:?}", env.mask_rules());
         let d = offered(&env, ActionKind::Bomb)[0];
         act(&mut env, &format!("BOMB {}", d.name()));
         assert_eq!((i64::from(state(&env).bombs()), spent(&env)), (bombs - 1, 1), "{what}: laid");
-        assert!(!wait_for(&mut env, ActionKind::Bomb, 40), "{what}: a second: {}", env.session().mask());
-        assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2, "{what}: the blast killed no Gibdo");
+        assert!(!bomb_beside_a_gibdo(&mut env, 8), "{what}: a second: {}", env.session().mask());
+        assert!(gibdos(&env) >= 2, "{what}: two Gibdos live still");
         assert!(rules(&env, "bomb-targets") && rules(&env, "bomb-cap") == cap, "{what}: {:?}", env.mask_rules());
         assert_eq!(env.cheats.cheated.bombs, 0, "{what}");
         nes = release(env);
     }
     // The floor: none with 3, but the 10th kill's.
-    let mut env = fight(nes, 3, 0);
-    assert!(!wait_for(&mut env, ActionKind::Bomb, 60), "in with 3: {}", env.session().mask());
-    assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2 && spent(&env) == 0);
+    let mut env = arrive(nes, 3, 0);
+    assert!(!bomb_beside_a_gibdo(&mut env, 8), "in with 3: {}", env.session().mask());
+    assert!(gibdos(&env) == 3 && spent(&env) == 0 && key_fight(&env));
     assert!(rules(&env, "bomb-targets") && !rules(&env, "bomb-cap"), "in with 3: {:?}", env.mask_rules());
-    let mut env = fight(release(env), 3, 9);
-    assert!(wait_for(&mut env, ActionKind::Bomb, 60), "the 10th kill's bomb at 3: {:?}", env.mask_rules());
-    // One Gibdo left: none with 4.
-    let mut env = fight(release(env), 4, 0);
-    assert!(wait_for(&mut env, ActionKind::Bomb, 60), "in with 4: {:?}", env.mask_rules());
-    let gibdos: Vec<u16> =
+    let mut env = arrive(release(env), 3, 9);
+    assert!(bomb_beside_a_gibdo(&mut env, 8), "the 10th kill's bomb at 3: {:?}", env.mask_rules());
+    // One Gibdo left (the key's): none with 4.
+    let mut env = arrive(release(env), 4, 0);
+    assert!(bomb_beside_a_gibdo(&mut env, 8), "in with 4: {:?}", env.mask_rules());
+    let slots: Vec<u16> =
         (1..=11u16).filter(|slot| state(&env).ram()[usize::from(0x34F + slot)] == enemy::GIBDO).collect();
-    assert_eq!(gibdos.len(), 3, "the Burn Unit's three Gibdos");
-    for slot in &gibdos[1..] {
+    assert_eq!(slots[0], 1);
+    for slot in &slots[1..] {
         env.session_mut().nes_mut().poke(0x34F + slot, 0);
     }
     env.session_mut().apply_ram(&[]);
     act(&mut env, "WAIT 4");
-    assert_eq!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)), 1);
-    assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "one Gibdo left: still the fight");
-    assert!(!wait_for(&mut env, ActionKind::Bomb, 60), "one Gibdo left: {}", env.session().mask());
+    assert_eq!(gibdos(&env), 1);
+    assert!(objective(&env).kind == ObjectiveKind::Treasure && key_fight(&env), "one Gibdo left, the key on it");
+    assert!(!bomb_beside_a_gibdo(&mut env, 8), "one Gibdo left: {}", env.session().mask());
     assert_eq!((state(&env).bombs(), spent(&env)), (4, 0), "4 bombs, none laid: the count alone");
     assert!(rules(&env, "bomb-targets") && !rules(&env, "bomb-cap"), "one Gibdo left: {:?}", env.mask_rules());
+    // The key taken: the fight proper, the bomb as before.
+    let mut env = arrive(release(env), 4, 0);
+    let ram = state(&env).ram();
+    let flags = room_flags_addr(ram, 0x66).expect("level flags");
+    let taken = ram[flags] | FLAG_ITEM_TAKEN;
+    env.session_mut().nes_mut().poke(flags as u16, taken);
+    env.session_mut().apply_ram(&[(Var::TreasureFlag, 1)]);
+    act(&mut env, "WAIT 4");
+    assert!(objective(&env).kind == ObjectiveKind::Fight && !key_fight(&env), "the key taken: the fight");
+    assert!(bomb_beside_a_gibdo(&mut env, 8), "the key taken, in with 4: {:?}", env.mask_rules());
+    // The key lying, its carrier gone, two Gibdos alive: the key is the objective and no fight, as before.
+    let mut env = arrive(release(env), 5, 0);
+    env.session_mut().nes_mut().poke(0x34F + 1, 0);
+    env.session_mut().apply_ram(&[]);
+    act(&mut env, "WAIT 4");
+    assert!(state(&env).treasure_location().is_some() && gibdos(&env) == 2, "the key lies, two Gibdos live");
+    assert!(objective(&env).kind == ObjectiveKind::Treasure && !key_fight(&env), "a lying key is no fight");
+    assert!(!bomb_beside_a_gibdo(&mut env, 8), "the key lying: {}", env.session().mask());
+    assert!(rules(&env, "bomb-targets") && spent(&env) == 0, "the key lying: {:?}", env.mask_rules());
     // The crossing: the W wall's bomb and nothing else.
     let mut env = routed_env(release(env), data(), "gibdo", "d3first_5_66s_0", "MOVE N 16", 8, 0);
-    assert_eq!(objective(&env).kind, ObjectiveKind::Move, "the crossing");
-    assert!(zelda::bomb_windows::bomb_worthy_enemies(state(&env)) >= 2);
-    assert!(!wait_for(&mut env, ActionKind::Bomb, 30), "the crossing, among the Gibdos: {}", env.session().mask());
-    assert!(rules(&env, "bomb-targets"), "the crossing: {:?}", env.mask_rules());
+    assert!(objective(&env).kind == ObjectiveKind::Move && !key_fight(&env), "the crossing");
+    assert!(!bomb_beside_a_gibdo(&mut env, 8), "the crossing, beside a Gibdo: {}", env.session().mask());
+    assert!(gibdos(&env) >= 2 && rules(&env, "bomb-targets"), "the crossing: {:?}", env.mask_rules());
+    // On the wall's spot every bomb that lands in reach of the wall is offered (laid W, N or S of him), none E; laid,
+    // it is the wall's, not the budget's.
     at_wall_spot(&mut env, Direction::W);
-    assert_eq!(offered(&env, ActionKind::Bomb), [Direction::W], "the crossing, on the wall's spot");
-    assert_eq!((state(&env).bombs(), spent(&env)), (8, 0));
+    let at_wall = offered(&env, ActionKind::Bomb);
+    assert!(at_wall.contains(&Direction::W) && !at_wall.contains(&Direction::E), "on the wall's spot: {at_wall:?}");
+    act(&mut env, "BOMB W");
+    assert_eq!((state(&env).bombs(), spent(&env)), (7, 0), "the wall's bomb: not counted");
+}
+
+/// The carried key's rule touches the Burn Unit alone (`GameCompletion::carried_key_fight`; the lead, Dec 19: "budget
+/// rooms only, a carried key only"). `d3first`'s bomb budgets are the seven rooms below and `d2first` has none. Of
+/// the seven, two have a key: 5:0x66 (on its Gibdo from the start) and 8:0x5e, Blue Lagoon 1, whose key shows only
+/// after the kills (`kill-all-item`) and whose slot 1 holds a Blue Darknut. In the six others, come in on their
+/// fight's pass with 8 bombs, no monster carries the room's item, the rule says nothing, and the objective is the
+/// FIGHT it was (their budgets as played by [`second_factor_plays_its_budget`],
+/// [`both_blue_lagoons_play_their_budgets`], [`the_breakfast_room_and_7_2as_aquamentus_play_their_budgets`] and
+/// [`aquamentus_takes_one_bomb_above_a_floor_of_3`]).
+#[test]
+fn only_the_burn_unit_has_a_carried_key_among_the_budget_rooms() {
+    let Some(mut nes) = open_core() else { return };
+    let map = &data().map;
+    let budgets: BTreeSet<MapLocation> = map.bomb_rules["d3first"].bomb_budgets.keys().copied().collect();
+    assert_eq!(budgets, rooms(&[(3, 0x59), (4, 0x32), (1, 0x35), (7, 0x2a), (8, 0x5e), (8, 0x3e), (5, 0x66)]));
+    assert!(map.bomb_rules.iter().all(|(route, r)| route == "d3first" || r.bomb_budgets.is_empty()), "no other route's");
+    let keys: BTreeSet<MapLocation> =
+        budgets.iter().copied().filter(|&l| map.get(l).unwrap().treasure.as_deref() == Some("key")).collect();
+    assert_eq!(keys, rooms(&[(5, 0x66), (8, 0x5e)]));
+    for (family, start, walk) in [
+        ("darknut", "d3first_3_59n_0", "MOVE S 16"),
+        ("like-like", "d3first_4_32w_0", "MOVE E 8"),
+        ("boss-aquamentus", "d3first_1_35s_0", "MOVE N 8"),
+        ("boss-aquamentus", "d3first_7_2aw_0", "MOVE E 8"),
+        ("darknut", "d3first_8_5es_0", "MOVE N 16"),
+        ("darknut", "d3first_8_3es_0", "MOVE N 16"),
+    ] {
+        let mut env = routed_env(nes, data(), family, start, walk, 8, 0);
+        // The monsters out of their clouds (the Breakfast Room counts two a bomb is for before BOMB is a weapon).
+        for _ in 0..30 {
+            if state(&env).has_active_enemies() && !env.completion().unwrap().weapon_bombs_off(state(&env)) {
+                break;
+            }
+            refill(&mut env);
+            act(&mut env, "WAIT 4");
+        }
+        let gc = env.completion().unwrap();
+        assert!(budgets.contains(&state(&env).full_location()) && gc.bomb_budget(state(&env)).is_some(), "{start}");
+        assert!(state(&env).has_active_enemies(), "{start}: its monsters out");
+        assert!(zelda::objectives::room_item_carrier(state(&env)).is_none(), "{start}: nothing carried");
+        assert!(!gc.carried_key_fight(state(&env)), "{start}");
+        assert_eq!(objective(&env).kind, ObjectiveKind::Fight, "{start}: its fight, as before");
+        assert!(!gc.weapon_bombs_off(state(&env)), "{start}: the budget's bomb a weapon, as before");
+        nes = release(env);
+    }
 }
 
 /// 2.0.3.0 (the owner, Dec 4, the NSU Room 4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there

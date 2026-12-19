@@ -1401,7 +1401,8 @@ impl GameCompletion {
     /// "we should NOT be using bombs in rooms we fight for bombs"), or (`fights_only`) a dungeon room the objective
     /// does not fight (the route only crosses it, or its fight is over: a room that stops being a fight stops offering
     /// BOMB). A room with its own bomb budget ([`GameCompletion::bomb_budget`], 2.0.2.0) is none of the first two:
-    /// the owner set its bombs himself; `fights_only` still holds there. 2.0.3.0 (`min_enemies`, the owner, Dec 4:
+    /// the owner set its bombs himself; `fights_only` still holds there, but for the key a monster carries
+    /// ([`GameCompletion::carried_key_fight`], 2.0.5.1: the Burn Unit). 2.0.3.0 (`min_enemies`, the owner, Dec 4:
     /// "Only allow bomb dropping if there are 2+ enemies in the room, not 1"): in a listed room BOMB is no weapon
     /// while fewer than its count of monsters a bomb is for live (`crate::bomb_windows::bomb_worthy_enemies`: the
     /// NSU Room 4:0x31's Vires, not their Keese; the Breakfast Room 4:0x32's Like-Likes and Zols, budget or not).
@@ -1413,14 +1414,31 @@ impl GameCompletion {
     pub fn weapon_bombs_off(&self, state: &GameView) -> bool {
         let here = state.full_location();
         let budget = self.bomb_budget(state).is_some();
+        let fights = self.last_kind == ObjectiveKind::Fight || self.carried_key_fight(state);
         (!budget && self.bomb_rules.wall_only.contains(&here))
             || (!budget && self.bomb_rules.treasure_wall_only && self.takes_room_bombs(here))
-            || (self.bomb_rules.fights_only && here.level != 0 && self.last_kind != ObjectiveKind::Fight)
+            || (self.bomb_rules.fights_only && here.level != 0 && !fights)
             || self
                 .bomb_rules
                 .min_enemies
                 .get(&here)
                 .is_some_and(|&n| crate::bomb_windows::bomb_worthy_enemies(state) < usize::from(n))
+    }
+
+    /// 2.0.5.1 (the owner, Dec 18, the Burn Unit 5:0x66: "Allow 1 bomb in burn unit if the agent has [...] 4 or more
+    /// bombs [...] We want to catch gibdos with that blast"; the lead, Dec 19: "while the key rides a Gibdo that *is*
+    /// the fight"): in a room with a bomb budget, the objective for `state` is the room's key (TREASURE) while a live
+    /// monster carries it ([`room_item_carrier`]). Such a room is its fight to `fights_only`: the key is on a Gibdo
+    /// from the moment Link enters, so the objective was the key, never FIGHT, until he touched it, and the budget's
+    /// bomb came only after. Narrow by the lead's word: budget rooms only (5:0x66 is the one with a carried key on
+    /// either route: 8:0x5e's key shows after the kills, the other five have no key), a key only, carried only: a key
+    /// lying in the room with monsters alive (its carrier dead) stays no fight, as before.
+    pub fn carried_key_fight(&self, state: &GameView) -> bool {
+        let here = state.full_location();
+        self.last_kind == ObjectiveKind::Treasure
+            && self.bomb_budget(state).is_some()
+            && self.map.get(here).is_some_and(|room| room.treasure.as_deref() == Some("key"))
+            && room_item_carrier(state).is_some()
     }
 
     /// The 10th damage-free kill's bomb is offered in `state`'s room (`env::config::BombUse::allows`): everywhere but
@@ -3085,6 +3103,22 @@ pub fn zelda_tiles(state: &GameView) -> Vec<Tile> {
 /// one.
 pub fn game_ended(state: &GameView) -> bool {
     state.mode() == MODE_END
+}
+
+/// The live monster that carries the room's item in `state`: the item is in the room and on the screen (not taken:
+/// the room flags' `$10`; active: its object state `$BF` is 0, [`GameView::treasure_location`]) and object
+/// slot 1 holds a Like-Like (`$17`), a Stalfos (`$2A`) or a Gibdo (`$30`), out of its cloud and not dying. The game
+/// moves the item onto that slot's monster every frame by the slot's type alone (asm:Item_MoveAndDrawRoomItem,
+/// asm:Item_DrawRoomItemOnMonster); once the slot holds anything else the item lies where the monster last stood.
+pub fn room_item_carrier(state: &GameView) -> Option<&crate::game::Enemy> {
+    let here = state.full_location();
+    if here.level == 0 || here.in_cave || state.treasure_location().is_none() {
+        return None;
+    }
+    if room_flags(state.ram(), here.value) & FLAG_ITEM_TAKEN != 0 {
+        return None;
+    }
+    state.active_enemies().find(|e| e.index == 1 && matches!(e.id, enemy::LIKE_LIKE | enemy::STALFOS | enemy::GIBDO))
 }
 
 /// What a bomb should open in `state` (round 22): the intact game.yaml bomb walls the objective leaves through (a
