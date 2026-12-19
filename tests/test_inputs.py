@@ -259,7 +259,8 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
     `_generation.yaml` draws `chain_hp` and `chain_bombs` 0.5 and names the model) and the experiments extending them.
     2.0.5.1: ow-zora@d3first draws its dock starts (`curriculum.phase_starts`, `scripts/dock_starts.py`: built from
     the previous model's harvested arrivals, so after the harvest); until the trajectories snapshot this checkout
-    pins holds them its launch is refused by name, and it passes every other check; no other task waits so."""
+    pins holds them at both docks (`inputs.dock_gaps`) its launch is refused by name, and it passes every other
+    check; no other task waits so."""
     require_rom()
     table = json.loads(Path(chain_hp.table_path('d3first')).read_text(encoding='utf-8'))
     refit = 'doors' in table and (table.get('provenance') or {}).get('model') == GENERATION_MODEL
@@ -274,9 +275,10 @@ def test_the_shipped_tasks_declare_every_input_they_draw():
                         if config.curriculum.enabled else None)
         if trajectories is not None and not Path(trajectories).is_dir():
             pytest.skip(f"{trajectories}: this checkout has no trajectories")
-        if (trajectories is not None and inputs.phase_share(config) > 0
-                and not inputs.seed_phase_tracks(config, trajectories, REPO_STATES_DIR)):
-            with pytest.raises(MissingInput, match='holds no phase track'):
+        if trajectories is not None and inputs.phase_share(config) > 0 and (
+                not inputs.seed_phase_tracks(config, trajectories, REPO_STATES_DIR)
+                or inputs.dock_gaps(config, trajectories, REPO_STATES_DIR)):
+            with pytest.raises(MissingInput, match='phase track'):
                 check_curriculum(config, trajectories, REPO_STATES_DIR)
             awaited.append(path.relative_to(ROOT / 'specialists').as_posix())
             config = config.replace(curriculum={**config.to_dict()['curriculum'], 'phase_starts': 0.0})

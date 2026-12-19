@@ -4,13 +4,20 @@ warp's spot with RECORDER offered, at moments spread over the Zora's cycle, for 
 (0:0x3f from N, 0:0x55 from N; ow-zora's task draws them at ``curriculum.phase_starts``).
 
 **Why** (``~/zelda/research/cave-reentry/README.md`` "Why the RECORDER at 0x3f fails to carry Link"). The dock warp's
-RECORDER freezes the game for the plays (about 305 frames), then the whirlwind needs about 47 more to reach Link. A
-whirlwind picks him up by the ordinary touch test (asm:Whirlwind_Update_Full@CheckCollision), so a hit in those 47
-frames (his invincibility timer running) lets it go by, and none comes again in that visit. What hits him is what was
-already coming when he played: the freeze stops the Zora and its fireball and lets them go on into the window. Every
-miss in the replays is so, and the same play started 4-44 frames later carried every time. 2.0.5.0 plays at the first
-chance on arriving: its walk from the raft to the spot takes the same time in every game, so in training it stood on
-the spot at one slice of the Zora's cycle and never saw what a play into a surfaced Zora costs.
+RECORDER freezes play for its plays (two at either dock: 302 frames), then the whirlwind comes from the left edge at 2
+pixels a frame: about 47 frames to Link at 0x3f's spot (X ``$58``), about 19 at 0x55's (X ``$20``). It picks him up
+by the ordinary touch test (asm:Whirlwind_Update_Full@CheckCollision), so a hit in that wait (his invincibility timer
+running) lets it go by, and none comes again in that visit: in 2.0.5.0's 5,000 games Link was hit in 420 of the 423
+missed visits. The freeze skips the play update (asm:Mode5Play_Update): nothing moves, and Link's own invincibility
+timer stands (a Link still flashing when he plays is flashing when the whirlwind comes). But the object timers are
+counted in the NMI and run through it (asm:Nmi_Isr@UpdateTimers; zelda-asm ``docs/items.md`` "Recorder"): the Zora
+comes out of each freeze a state further on its cycle (one that had sunk when he played is a new Zora surfacing on
+another square in that wait), a fireball it holds flies at once, and one in the air goes on from where it stood. So
+the moment of the play decides: the fireball in the air and the Zora's state when he plays (FableDockWarps' review,
+Dec 19: the research's "the freeze stops the world" holds for positions, not for timers). 2.0.5.0 plays at the first
+chance on arriving: its walk from
+the raft to the spot takes the same time in every game, so in training it stood on the spot at one slice of the
+Zora's cycle.
 
 **The Zora** (zelda-asm ``docs/enemies.md`` "Zora", asm:Burrower_Update, asm:Zora_Update): it never moves; a cycle of
 about 195 frames: state 1 a mound (32 frames), states 2-4 surfaced (15 + 34 + 16; the one fireball on the third frame
@@ -25,17 +32,21 @@ dock S, E below it to the screen's edge, the wrap, CLIP N at X ``$20``, 145 of 1
 ``i`` of a door waits ``OFFSETS[i % len]`` frames (every multiple of 4 below ``--span``, a little over one cycle, each
 alike often), so the starts stand at every part of the cycle however the walk's own timing falls. Nothing is written
 into the machine after the reset: the Zora, its fireball, the other monsters and Link are where the walk and the wait
-left them (a fireball that came during the wait has hit him: those starts hold him flashing, as waiting does). A walk
-that leaves the room, ends the episode or does not reach the spot is dropped, and so is a wait after which RECORDER is
-not offered (Link knocked off the spot).
+left them. A fireball that came during the wait has hit him: its shove is waited out (RECORDER is not offered while
+it runs) and the start is the first decision after it, him flashing, wherever on the dock's row it left him. Dropped:
+a walk that leaves the room, ends the episode or does not reach the spot, and a wait that ends the episode or leaves
+him off the row (a hit beside the dock knocks him onto its trigger and the raft takes him up: `exit-wrong`). So a
+long wait keeps the starts whose fireball left him on the row; ``dock_starts.json`` counts the drops by wait.
 
 **Kept** as phase tracks (``env::curriculum`` "Phase starts", kind ``dock``): one point each,
 ``<OUT>/ow-zora/<door>~phase-dock<NNN>/0000.state`` (the snapshot with its watch), ``entry.state`` (the arrival as the
 reset left it: the room's entry facts for the env) and ``trajectory.json`` (``start_state`` the door's seed state,
 ``success: true``, ``phase: "dock"``, ``steps: 1``, ``actions: []``, ``source``: the arrival, the walk, the wait, what
 the Zora and its fireball were doing, and ``play_now``: how a RECORDER played at once from the start ends, ``carried``
-or ``missed``, played here and taken back). ``<OUT>/dock_starts.json``: what was built from what, each door's starts
-by the Zora's state and by ``play_now``. The folder is an input of a trajectories snapshot (``r40_tracks.py compose
+or ``missed``, played here and taken back). ``<OUT>/dock_starts.json``: what was built from what, and for each door
+its starts by the Zora's state and by ``play_now`` (the table of record for which moments miss), the drops by wait,
+the starts that hold him flashing or hit during the wait, where on the row they stand, and where in the wait for
+the pickup the hits of the missed plays fell. The folder is an input of a trajectories snapshot (``r40_tracks.py compose
 --add``), never ``triforce/states``. A task draws them with ``curriculum: {phase_starts: SHARE}``: a start is a moment
 inside the room (its bag and counters kept, the hearts drawn, the RNG drawn again), never retired.
 
@@ -64,6 +75,8 @@ ZORA_STATES = {0: 'under', 1: 'mound-rising', 2: 'surfaced-before-shot', 3: 'sur
 SHOT_TIMER = 0xFD                       # state 3 starts at $FF; the Zora shoots on $FD and cuts the timer to $20
 CYCLE = 195                             # frames from mound to mound (enemies.md "Zora", trace)
 SPAN = 196                              # the waits' range: the multiples of 4 below it cover a cycle
+ROW = 0x7D                              # Link's Y in the water on either dock's row (`zelda::clips::dock_spot`)
+SETTLE = 48                             # frames a hit's shove is waited out for after the wait, at most
 MAX_WALK, MAX_PLAY = 120, 120           # decisions a walk to the spot, a RECORDER's episode may take
 MOVES = [f'MOVE {d} {n}' for n in (4, 8, 16, 32) for d in 'NSWE']
 # What a seed start's draws would write and a harvested start keeps: hearts, bombs, the kill streak, the help drop
@@ -71,6 +84,10 @@ MOVES = [f'MOVE {d} {n}' for n in (4, 8, 16, 32) for d in 'NSWE']
 KEPT = (0x66F, 0x670, 0x658, 0x627, 0x50, 0x51, 0x52A)
 
 # room -> (door's entry side, the way to the spot, the spot's X); the route step is the room's `exit: recorder` one.
+# The spots are where 2.0.5.0 plays (its demonstrations, `mined-0_3fn.npz` and `mined-0_55n_v2.npz`); RECORDER is
+# offered anywhere in the water on the row W of the dock (`zelda::clips::on_dock_spot`), and the whirlwind reaches X
+# in about X / 2 frames, so at 0x55 the spot beside the dock (X `$78`, about 63 frames) is the longer wait: if a
+# teacher plays there, these starts are not where it plays (read its dock visits' X before trusting their rates).
 DOCKS = {0x3f: ('N', 'beside', 0x58), 0x55: ('N', 'wrap', 0x20)}
 # 0x55, the models' way: the land below the dock to the screen's E edge (the wrap leaves from its upper lane).
 WRAP_LANE = [(128, 157), (208, 157), (208, 133)]
@@ -222,12 +239,15 @@ def walk(env, obs, way: Way, room: int):
 
 
 def wait(env, obs, frames: int):
-    """Waits on the spot for `frames` frames (WAIT 4; a shove's own MOVE while one runs, the mask's only action
-    then): (how it ended, the last observation, the frames waited)."""
+    """Waits on the spot for `frames` frames: the longest WAIT that fits what is left (16, 8, 4: a wait of 192 frames
+    in 48 decisions on one spot would end the episode `stuck` at the 50th), a shove's own MOVE while one runs (the
+    mask's only action then). An interrupt cuts a WAIT short; the frames played are what is counted. (How it ended,
+    the last observation, the frames waited.)"""
     waited = 0
     while waited < frames:
         ok = ok_of(obs)
-        step = 'WAIT 4' if ok('WAIT 4') else next((m for m in MOVES if ok(m)), None)
+        waits = [f'WAIT {n}' for n in (16, 8, 4) if n <= max(4, frames - waited)]
+        step = next((s for s in (*waits, *MOVES) if ok(s)), None)
         if step is None:
             return 'no wait offered', obs, waited
         obs, _, terminated, truncated, info = env.step(step)
@@ -238,16 +258,22 @@ def wait(env, obs, frames: int):
 
 
 def play_now(env) -> dict:
-    """How a RECORDER played at once ends, played here and taken back: ``carried`` (the task's success), ``missed``
-    (the whirlwind gone by: `whirlwind-missed`), else the ending's name (a wrong landing after a hit between the
-    plays: `exit-wrong`); with the frames it took. RECORDER again wherever it is offered (a hit cut the plays short),
-    else a wait."""
-    saved, frames = env.save(), 0
-    ending, outcome = 'unfinished', None
+    """How a RECORDER played at once ends, played here as an episode of its own (the env continued from its own
+    snapshot: the counters of the walk and the wait behind it start anew, as they do at a reset from the start) and
+    taken back: ``carried`` (the task's success), ``missed`` (the whirlwind gone by: `whirlwind-missed`), else the
+    ending's name (a wrong landing after a hit between the plays: `exit-wrong`). RECORDER again wherever it is
+    offered (a hit cut the plays short), else a wait. With the RECORDER's own step: ``frozen`` (the frames of the
+    plays' freezes), ``hit_after`` when a hit ended it (the frames of play between the freeze's end and the hit:
+    where in the wait for the pickup it fell; None otherwise) and ``zora_after`` (the Zora when that step ended: with
+    the start's ``zora`` it shows the cycle running through the freeze)."""
+    saved = env.save()
+    env.restore(env.snapshot(), 'play-now')
+    ending, outcome, first, after = 'unfinished', None, None, None
     step = 'RECORDER'
     for _ in range(MAX_PLAY):
         obs, _, terminated, truncated, info = env.step(step)
-        frames += int(info.get('frames', 0)) + int(info.get('menu_frames', 0))
+        if first is None:
+            first, after = info, zora(ram(env))
         if terminated or truncated:
             ending, outcome = info.get('ending'), info.get('outcome')
             break
@@ -255,7 +281,9 @@ def play_now(env) -> dict:
         step = next((s for s in ('RECORDER', 'WAIT 4', *MOVES) if ok(s)), 'WAIT 4')
     env.load(saved)
     result = 'carried' if outcome == 'success' else 'missed' if ending == 'whirlwind-missed' else str(ending)
-    return {'result': result, 'frames': frames}
+    hit = first.get('interrupt') == 'damage'
+    return {'result': result, 'frozen': int(first.get('menu_frames', 0)),
+            'hit_after': int(first.get('frames', 0)) if hit else None, 'zora_after': after}
 
 
 def builder_config(arrivals: Path):
@@ -348,11 +376,12 @@ def build(out: Path, arrivals: Path, per_door: int, seed: int, span: int = SPAN,
                 file.unlink()
             old.rmdir()
         endings, moments, plays, by_moment = Counter(), Counter(), Counter(), {}
-        kept = attempt = 0
+        wait_drops, hit_after, spots = {}, [], Counter()
+        flashing = hit_waiting = kept = attempt = 0
         while kept < per_door:
             attempt += 1
             if attempt > 20 * per_door + 40:
-                raise SystemExit(f"0:0x{room:02x}: too many dropped walks ({dict(endings)})")
+                raise SystemExit(f"0:0x{room:02x}: too many dropped walks ({dict(endings)}; by wait {wait_drops})")
             arrival, frames = rng.choice(files), waits[kept % len(waits)]
             try:
                 obs, _ = env.reset(seed=rng.randrange(1 << 31), options={'start_state': str(arrival)})
@@ -365,46 +394,73 @@ def build(out: Path, arrivals: Path, per_door: int, seed: int, span: int = SPAN,
                 continue
             entry = env.snapshot()
             ending, obs, actions = walk(env, obs, Way(way_kind, spot_x), room)
-            if ending == 'there':
-                ending, obs, waited = wait(env, obs, frames)
+            if ending == 'there' and ram(env)[OBJ_X] != spot_x:
+                ending = 'another spot'
+            if ending != 'there':
+                endings[f'walk: {ending}'] += 1
+                continue
+            arrived = hearts(ram(env))
+            ending, obs, waited = wait(env, obs, frames)
+            # A hit's shove is waited out (RECORDER is not offered while it runs): the start is the first decision
+            # after it at which he can play, wherever on the dock's row the shove left him.
+            extra = 0
+            while ending == 'there' and not ok_of(obs)('RECORDER') and extra < SETTLE:
+                r = ram(env)
+                if (r[LEVEL], r[ROOM]) != (0, room) or r[OBJ_Y] != ROW:
+                    break
+                ending, obs, more = wait(env, obs, 4)
+                extra, waited = extra + more, waited + more
             r = ram(env)
             if ending == 'there' and not ((r[LEVEL], r[ROOM]) == (0, room) and ok_of(obs)('RECORDER')):
-                ending = 'off the spot'
-            if ending == 'there' and r[OBJ_X] != spot_x:
-                ending = 'another spot'
-            endings[ending] += 1
+                ending = 'off the row'
             if ending != 'there':
+                endings[f'wait: {ending}'] += 1
+                wait_drops.setdefault(frames, Counter())[ending] += 1
                 continue
+            endings['kept'] += 1
             snapshot = env.snapshot()
             z, now = zora(r), play_now(env)
             when = moment(z)
             moments[when] += 1
             plays[now['result']] += 1
             by_moment.setdefault(when, Counter())[now['result']] += 1
+            spots[r[OBJ_X]] += 1
+            flashing += r[LINK_INVINCIBLE] > 0
+            hit_waiting += hearts(r) < arrived
+            if now['hit_after'] is not None:
+                hit_after.append(now['hit_after'])
             track = tracks / f'{door}~phase-{PHASE}{kept:03d}'
             track.mkdir(parents=True)
             (track / '0000.state').write_bytes(snapshot.state_file())
             (track / 'entry.state').write_bytes(entry.state_file())
             source = {'arrival': arrival.name, 'route_step': step, 'way': way_kind, 'walk': actions,
                       'wait': frames, 'waited': waited, 'spot': [r[OBJ_X], r[OBJ_Y]],
-                      'invincible': r[LINK_INVINCIBLE], 'zora': z, 'moment': when, 'play_now': now}
+                      'hearts_lost_waiting': arrived - hearts(r), 'invincible': r[LINK_INVINCIBLE], 'zora': z,
+                      'moment': when, 'play_now': now}
             (track / 'trajectory.json').write_text(json.dumps({
                 'start_state': door, 'success': True, 'phase': PHASE, 'ending': None, 'steps': 1, 'actions': [],
                 'health': hearts(r), 'source': source,
                 'crafted': (f"2.0.5.1 dock start (scripts/dock_starts.py): Link walked from the real arrival "
-                            f"{arrival.name} (a harvested start) to 0:0x{room:02x}'s water spot at "
-                            f"({r[OBJ_X]:02X},{r[OBJ_Y]:02X}) ({len(actions)} actions, the {way_kind} way), then "
-                            f"{waited} frames waited; the Zora {z['state']}, {len(z['fireballs'])} fireball(s) out; "
-                            f"a RECORDER at once: {now['result']}; nothing written after the reset")}, indent=1))
+                            f"{arrival.name} (a harvested start) to 0:0x{room:02x}'s water spot at X {spot_x:02X} "
+                            f"({len(actions)} actions, the {way_kind} way), then {waited} frames waited there (he "
+                            f"stands at ({r[OBJ_X]:02X},{r[OBJ_Y]:02X})); the Zora {z['state']}, "
+                            f"{len(z['fireballs'])} fireball(s) out; a RECORDER at once: {now['result']}; nothing "
+                            f"written after the reset")}, indent=1))
             kept += 1
             if kept % 50 == 0:
                 print(f"  0:0x{room:02x}: {kept} kept of {attempt} walks; {dict(endings)}; {time.time() - t0:.0f} s",
                       flush=True)
         summary[f'0x{room:02x}'] = {
             'door': door, 'route_step': step, 'way': way_kind, 'spot_x': spot_x, 'arrivals': len(files),
-            'kept': kept, 'walks': attempt, 'endings': dict(endings), 'moments': dict(sorted(moments.items())),
-            'play_now': dict(plays),
-            'play_now_by_moment': {when: dict(counts) for when, counts in sorted(by_moment.items())}}
+            'kept': kept, 'walks': attempt, 'endings': dict(sorted(endings.items())),
+            'dropped_in_the_wait': {str(w): dict(c) for w, c in sorted(wait_drops.items())},
+            'spots': {f'{x:02X}': n for x, n in sorted(spots.items())},
+            'flashing': flashing, 'hit_while_waiting': hit_waiting,
+            'moments': dict(sorted(moments.items())), 'play_now': dict(plays),
+            'play_now_by_moment': {when: dict(counts) for when, counts in sorted(by_moment.items())},
+            'hit_after_the_freeze': ({'hits': len(hit_after), 'min': min(hit_after),
+                                      'median': sorted(hit_after)[len(hit_after) // 2], 'max': max(hit_after)}
+                                     if hit_after else {'hits': 0})}
     return summary
 
 
@@ -438,11 +494,16 @@ def main(argv=None) -> int:
     print(json.dumps({k: v for k, v in summary.items() if k != 'docks'}, indent=1))
     for room, dock in summary['docks'].items():
         total = sum(dock['play_now'].values())
-        print(f"0:{room}: {dock['kept']} starts of {dock['walks']} walks ({dock['endings']}); a RECORDER at once: "
-              f"{dock['play_now']} ({100 * dock['play_now'].get('missed', 0) / max(1, total):.1f}% missed)")
+        print(f"0:{room}: {dock['kept']} starts of {dock['walks']} walks ({dock['endings']}); standing at X "
+              f"{dock['spots']}; flashing {dock['flashing']}, hit while waiting {dock['hit_while_waiting']}")
+        missed = 100 * dock['play_now'].get('missed', 0) / max(1, total)
+        print(f"    a RECORDER at once: {dock['play_now']} ({missed:.1f}% missed); the missed plays' hits, frames "
+              f"after the freeze: {dock['hit_after_the_freeze']}")
         for when, counts in dock['play_now_by_moment'].items():
             n = sum(counts.values())
             print(f"    {when:28s} {n:4d} starts, {100 * counts.get('missed', 0) / n:5.1f}% missed at once")
+        drops = {wait: sum(counts.values()) for wait, counts in dock['dropped_in_the_wait'].items()}
+        print(f"    dropped in the wait, by wait: {drops}")
     return 0
 
 

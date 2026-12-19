@@ -414,7 +414,8 @@ pub fn score_step(
     }
     // 2.0.5.1 (`endings: {whirlwind-missed: ...}`, ow-zora's dock warps): the step's whirlwind went by without Link.
     // A truncation on the same step gives way (the warp is lost for the visit: nothing to bootstrap toward); a death
-    // or a room change stays what it is.
+    // or a room change stays what it is, and so does `stuck` (the 50th unmoved decision is the miss's step only if
+    // Link stood through 49 before it: a hard failure either way).
     if matches!(ending.as_deref(), None | Some(NO_ROOM_PROGRESS | NO_DAMAGE))
         && config.endings.contains_key(WHIRLWIND_MISSED)
         && whirlwind_missed(c)
@@ -554,7 +555,10 @@ pub fn drops_left(c: &Critique) -> bool {
 /// visit, off the screen at the right edge, Link not carried), where before the step it was not: the step on which
 /// the warp is lost, once a visit. The whirlwind picks Link up by the ordinary touch test
 /// (asm:Whirlwind_Update_Full@CheckCollision, asm:Link_CheckMonsterTouch), which reports nothing while he is
-/// invincible from a hit, stunned, halted or holds the clock, and it passes his row once.
+/// invincible from a hit, stunned, halted, paralysed or holds the clock, and it passes his row once. It is seldom
+/// the RECORDER's own step: a hit in the wait for the pickup ends that step (`Executor::run_warp`, the `Damage`
+/// interrupt) with the whirlwind still crossing (120 frames from the left edge to the right), and the ending comes
+/// on the later decision in which it leaves; an episode that starts with it already gone never ends so.
 pub fn whirlwind_missed(c: &Critique) -> bool {
     let (before, after) = (&c.change.previous, &c.change.state);
     before.full_location() == after.full_location()
