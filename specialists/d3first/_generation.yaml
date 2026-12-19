@@ -99,6 +99,13 @@ clips: {enabled: true, off_share: 0}
 # now: ox17's and ox5d's scripted pairs are out (`mined-0_17s.npz`, `mined-0_5dn.npz`). Every task's `demos:` block
 # resolves in it, one file and one group a route step, at 0.05 (tests/test_inputs.py):
 # `--data demos=261218-gen12`.
+# 2.0.5.1 (Data2051, Dec 19): the harvest is 2.0.5.0's, harvested snapshot 261219-gen7h (its two official sets, 5,000
+# whole games from power on, seeds 0-4999, at most 300 a door: 79,767 states at 266 doors; the 2.0.4 cleaning moved
+# 10 states holding the red candle before 7x4a's cellar to invalid/). The tracks are trajectories 261219-gen15d
+# (`triforce/data_pins.yaml`): gen14 with Ganon's three 9x42 tracks explored again under the opening macro of Dec 17
+# and ow-zora's dock starts (`scripts/dock_starts.py` on gen7h). The store's current harvested snapshot stays
+# 261124-gen2 (the tests read it), so every launch names its data:
+# `--data harvested=261219-gen7h --data demos=261218-gen12`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
