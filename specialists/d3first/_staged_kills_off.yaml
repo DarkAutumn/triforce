@@ -34,7 +34,7 @@ staged:
         Round 39 (the owner, Nov 22: "3:0x5b with a full bag walks between the wall and the bombs"), keyed by the
         pass in round 40: 0x5b's last pass banked 1-3 of its 3 Darknuts (1: the Darknut the first pass killed; 2 or
         3: one Darknut left, or the room's bombs already lying when Link comes in), with the full-bag starts
-        (`room_bombs`, kept).
+        (`room_bombs`, kept until 2.0.6.0 removed it: docs/bomb-proximity.md §7).
     (5, 0x05):
       kills: [1, 5]
       doors: [5_05e, 5_05c]

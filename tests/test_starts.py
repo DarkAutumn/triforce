@@ -241,7 +241,6 @@ def test_the_overrides_on_record_carry_their_reasons():
     assert {key: settings for key, settings in reasoned.items() if settings} == {
         'boss-aquamentus@d3first': ['room_low_hearts'],
         'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
-        'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share'],
         'ganon@d3first': ['full_hp', 'hp']}
     assert set(AWAITING_A_REASON) <= set(TASKS)
 
