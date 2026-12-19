@@ -78,9 +78,11 @@ SOURCE_ACTION_SCHEMA = OLDEST_ACTION_SCHEMA
 SOURCE_OBS_SCHEMA = registry.CONVERTIBLE_OBS_SCHEMA
 # The observation features added since (per key, by name).
 ADDED = {
-    'entity_features': ('touch_harms', 'weapon_target', 'touch_damage', 'visible', 'phase', 'phase_time', 'in_line'),
+    'entity_features': ('touch_harms', 'weapon_target', 'touch_damage', 'visible', 'phase', 'phase_time', 'in_line',
+                        'bomb_proximity'),
     'link': ('sword_blocked', 'sword_blocked_time', 'arrow_usable', 'rupee_reserve', 'rupees_spare', 'rupees_few',
-             'shove_land_dx', 'shove_land_dy', 'shove_frames'),
+             'shove_land_dx', 'shove_land_dy', 'shove_frames',
+             *(f'bomb_{b}_{c}' for b in ('fuse', 'blast') for c in ('live', 'dx', 'dy', 'frames'))),
     'room_state': ('frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure', 'shot_beat_known',
                    'shot_beat_time', 'wallmaster_flush'),
 }

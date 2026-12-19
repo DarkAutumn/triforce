@@ -453,7 +453,10 @@ def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monke
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
     named = [str(p) for p in task_demos(then, collect.demos_folder(data))[0]]
     assert named and all(Path(p).parent == store / 'data' / 'demos' / 'gen7' for p in named)
-    recipe.check_demos(network, families, named)
+    # 2.0.6.0 (schema 14, docs/bomb-proximity.md): gen7's schema 13 files are refused too, each on its own layout;
+    # the snapshot read is still the one named, not the current one.
+    with pytest.raises(recipe.Refused, match=r"link \[96\] \(today's \[104\]\)"):
+        recipe.check_demos(network, families, named)
     current = [str(p) for p in task_demos(then)[0]]
     assert all(Path(p).parent == store / 'data' / 'demos' / 'gen6' for p in current)
     with pytest.raises(recipe.Refused, match=r"room_state \[91\]"):

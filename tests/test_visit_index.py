@@ -226,6 +226,12 @@ def test_a_sampled_visit_becomes_todays_rows_with_the_old_actions(tmp_path):
     assert [tuple(a) for a in arrays['actions']] == recorded
     assert all(legal(m, tuple(a)) for m, a in zip(arrays['mask'], arrays['actions']))
     assert arrays['obs/entity_threat'].any() and arrays['obs/chase'].any()
+    # Today's observation (schema 14, docs/bomb-proximity.md): every key at `OBS_SPEC`'s width, the bomb columns too.
+    assert _native.OBS_SCHEMA_VERSION == 14
+    for key, spec in _native.OBS_SPEC.items():
+        name = 'mask' if key == 'action_mask' else f'obs/{key}'
+        assert arrays[name].shape[1:] == tuple(spec['shape']), (key, arrays[name].shape)
+    assert arrays['obs/entity_features'].shape[2] == 41 and arrays['obs/link'].shape[1] == 104
     write_demos(path := tmp_path / 'rows.npz', arrays)
     hits = _demo_hits()
     assert hits.main([str(path)]) == 1 and hits.main(['--bubbles', str(path)]) == 0

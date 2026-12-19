@@ -1,9 +1,10 @@
 //! Bomb use per episode, room visit or chain room (the owner, Nov 11): bombs placed and what they did, the 10th
 //! damage-free kills (each arms a forced drop: bombs when made with a bomb, else 5 rupees) and the bomb pickups.
-//! And where a bomb opens a wall (round 22): [`BombTarget`], [`landing`].
+//! And where a bomb opens a wall (round 22): [`BombTarget`], [`landing`]. And what a player sees of a live bomb
+//! (2.0.6.0, `docs/bomb-proximity.md`): [`live_blasts`], [`blast_proximity`].
 
 use crate::change::Change;
-use crate::enums::{ActionKind, Direction, Position};
+use crate::enums::{ActionKind, Direction, ObjectClass, Position, enemy};
 use crate::game::{BombWall, GameView};
 use std::ops::AddAssign;
 
@@ -113,6 +114,136 @@ pub fn bomb_age(state: &GameView, at: Position) -> Option<u32> {
         };
         (here == at).then(|| before + length.saturating_sub(u32::from(state.peek(0x28 + slot))))
     })
+}
+
+/// The fuse's frames (state `$12`) and the blast's (state `$13`, the only one that hurts; asm:Bomb_StateTimes).
+pub const FUSE_FRAMES: u8 = 0x30;
+pub const BLAST_FRAMES: u8 = 0x18;
+/// A monster's middle within this of the bomb's on both axes (strictly) is in the blast
+/// (asm:Bomb_CheckBombOrFireVsMonster, asm:Collision_TestPointsWithThresholds).
+pub const BLAST_REACH: u8 = 0x18;
+/// Pixels outside the blast box at which [`blast_proximity`] reaches 0: the fuse's frames, what a monster at a pixel
+/// a frame covers in a whole fuse.
+pub const PROXIMITY_RANGE: f32 = FUSE_FRAMES as f32;
+
+const OBJ_TYPE: usize = 0x34F;
+const OBJ_X: usize = 0x70;
+const OBJ_Y: usize = 0x84;
+const OBJ_DIR: usize = 0x98;
+const OBJ_STATE: usize = 0xAC;
+const OBJ_TIMER: usize = 0x28;
+const OBJ_METASTATE: usize = 0x405;
+const OBJ_INVINCIBILITY_MASK: usize = 0x4B2;
+const OBJ_ATTR: usize = 0x4BF;
+/// ObjInvincibilityMask's bomb bit (asm:Bomb_CheckBombOrFireVsMonster's damage type).
+const BOMB_DAMAGE_TYPE: u8 = 0x08;
+/// ObjAttr: no weapon test at all (the big Digdogger), and the half-width middle (the Gels; asm:Obj_GetMiddle).
+const ATTR_UNTOUCHABLE: u8 = 0x20;
+const ATTR_HALF_WIDTH: u8 = 0x40;
+
+/// One of Link's bombs that can still hurt, as RAM holds it between frames: its object slot (`$10`/`$11`), its
+/// corner, the direction it was laid in (Link's facing then, asm:Link_PlaceWeaponAhead: `ObjDir` `$98` + slot), its
+/// state (`$12` fuse, `$13` blast) and that state's timer (`ObjTimer` `$28` + slot, down 1 a frame,
+/// asm:Nmi_Isr@DecTimers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveBomb {
+    pub slot: u8,
+    pub x: u8,
+    pub y: u8,
+    pub direction: u8,
+    pub state: u8,
+    pub timer: u8,
+}
+
+impl LiveBomb {
+    pub fn blasting(&self) -> bool {
+        self.state == 0x13
+    }
+
+    /// Frames to the blast's first hurting frame: the fuse's timer (weapons update before monsters,
+    /// asm:Mode5Play_UpdateWorld, so the blast tests on the frame the timer runs out); 0 in the blast.
+    pub fn fuse_left(&self) -> u8 {
+        if self.blasting() { 0 } else { self.timer }
+    }
+
+    /// The blast's hurting frames left after this one: the timer less 1 (the frame it reaches 0 turns the bomb to its
+    /// clouds before the monsters test, asm:Bomb_Update); 0 in the fuse.
+    pub fn blast_left(&self) -> u8 {
+        if self.blasting() { self.timer.saturating_sub(1) } else { 0 }
+    }
+}
+
+/// Link's bombs that can still hurt, by state: the one in its fuse (`$12`) and the one blasting (`$13`). The frame of
+/// `$11` is never seen between frames; the clouds `$14` and a fire `$2x` hurt nothing. The game lays no bomb while the
+/// other slot's is still in its fuse (asm:Bomb_Wield), and a fuse (`$30` frames) outlasts a blast (`$18`), so there is
+/// at most one of each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveBombs {
+    pub fuse: Option<LiveBomb>,
+    pub blast: Option<LiveBomb>,
+}
+
+impl LiveBombs {
+    pub fn iter(&self) -> impl Iterator<Item = &LiveBomb> {
+        self.fuse.iter().chain(self.blast.iter())
+    }
+}
+
+/// [`LiveBombs`] of CPU RAM (slot `$10` first, were there two alike).
+pub fn live_blasts(ram: &[u8]) -> LiveBombs {
+    let mut out = LiveBombs::default();
+    for slot in [0x10usize, 0x11] {
+        let state = ram[OBJ_STATE + slot];
+        let bomb = LiveBomb {
+            slot: slot as u8,
+            x: ram[OBJ_X + slot],
+            y: ram[OBJ_Y + slot],
+            direction: ram[OBJ_DIR + slot],
+            state,
+            timer: ram[OBJ_TIMER + slot],
+        };
+        let at = match state {
+            0x12 => &mut out.fuse,
+            0x13 => &mut out.blast,
+            _ => continue,
+        };
+        at.get_or_insert(bomb);
+    }
+    out
+}
+
+/// A Darknut parries `bomb` facing exactly against the bomb's direction (`ObjDir[bomb] | ObjDir[darknut]` is `$03` or
+/// `$0C`; asm:Damage_HandleWeaponHit@CheckDarknut), whatever its position.
+fn parries(ram: &[u8], slot: usize, bomb: &LiveBomb) -> bool {
+    matches!(ram[OBJ_TYPE + slot], enemy::RED_DARKNUT | enemy::BLUE_DARKNUT)
+        && matches!(bomb.direction | ram[OBJ_DIR + slot], 0x03 | 0x0C)
+}
+
+/// The owner's bomb proximity (Dec 12; `docs/bomb-proximity.md` §2) of object slot `slot` (1-11) to `bomb`, from this
+/// frame's RAM alone: 0 for an object the blast can't hurt by rule (no monster, dying, a Dodongo, untouchable, the
+/// bomb bit in its invincibility mask, a Darknut that parries it now), else `1 − (gx + gy) / 48`, floored at 0, where
+/// `gx`, `gy` are the pixels its middle (asm:Obj_GetMiddle) lies outside the blast box on each axis, on the integers
+/// (the game's 8-bit wrap reaches the box only beyond 232 px, which no room has): 1 inside, where the blast would
+/// test it. Never whether the blast will catch it: it ignores the flash, where the monster goes and the fuse.
+pub fn blast_proximity(ram: &[u8], slot: usize, bomb: &LiveBomb) -> f32 {
+    let kind = ram[OBJ_TYPE + slot];
+    let attr = ram[OBJ_ATTR + slot];
+    // A Dodongo eats or is stunned by bombs by its own rules (asm:Dodongo_CheckBombHit), never by this box; its mask
+    // `$FF` is written by its own collision code, so read its type.
+    if ObjectClass::of(kind) != ObjectClass::Monster
+        || matches!(kind, enemy::DODONGO | enemy::DODONGO2)
+        || (0x10..=0x13).contains(&ram[OBJ_METASTATE + slot])
+        || attr & ATTR_UNTOUCHABLE != 0
+        || ram[OBJ_INVINCIBILITY_MASK + slot] & BOMB_DAMAGE_TYPE != 0
+        || parries(ram, slot, bomb)
+    {
+        return 0.0;
+    }
+    let middle_x = i32::from(ram[OBJ_X + slot]) + if attr & ATTR_HALF_WIDTH != 0 { 4 } else { 8 };
+    let middle_y = i32::from(ram[OBJ_Y + slot]) + 8;
+    let outside = |a: i32, b: u8| ((a - (i32::from(b) + 8)).abs() - (i32::from(BLAST_REACH) - 1)).max(0) as f32;
+    let gap = outside(middle_x, bomb.x) + outside(middle_y, bomb.y);
+    (1.0 - gap / PROXIMITY_RANGE).max(0.0)
 }
 
 /// Where a BOMB in `d` lands from `state`: 16 px ahead of Link, facing `d`, on the frame its press comes after the
