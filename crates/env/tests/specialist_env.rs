@@ -3510,10 +3510,12 @@ fn a_lying_clock_is_walked_round_while_a_wallmaster_lives() {
 
 /// Round 40 (the fresh generation's Dungeon 3, decisions 2026-11-23): darknut@d3first's training starts (the
 /// `ram_randomization` of specialists/d3first/darknut.yaml) on real resets. Into 3:0x5b from S (`d3first_3_5bs_0`)
-/// the game's drop cycle (`$52A`, asm:Drop_SetUpItem) is 0 or 1, about half each; into 3:0x59 from N
-/// (`d3first_3_59n_0`) Link holds exactly 4 or 8 bombs, about half each. The rooms' other passes keep the family's
-/// draws: 0x5b from W the drop cycle `drop_state: real` draws (round 43: 0-9, no longer its state's own), 0x59 from S
-/// the `bombs` range. Round 44: d3first has one state per door (chain 0), so each door's one state is checked.
+/// the game's drop cycle (`$52A`, asm:Drop_SetUpItem) is 0 or 1, about half each. 2.0.6.0 (the owner, Dec 19;
+/// docs/bomb-proximity.md §7): 3:0x59 from N no longer holds exactly 4 or 8 bombs, nor 3:0x5b from W a full bag half
+/// the time: both draw the generation's bombs as every door does (`chain_bombs`, `bombs`). The rooms' other passes
+/// keep the family's draws: 0x5b from W the drop cycle `drop_state: real` draws (round 43: 0-9, no longer its state's
+/// own), 0x59 from S the `bombs` range. Round 44: d3first has one state per door (chain 0), so each door's one state
+/// is checked.
 #[test]
 fn darknut_d3first_starts_hold_the_dungeon_3_plan() {
     let Some(nes) = open_core() else { return };
@@ -3526,15 +3528,17 @@ fn darknut_d3first_starts_hold_the_dungeon_3_plan() {
         out
     };
     let spec = &task.ram_randomization;
+    assert!(spec.room_bomb_counts.is_empty() && spec.room_bombs.is_empty(), "no room bomb draw: {spec:?}");
     let first = resets("d3first_3_5bs_0", spec, 100);
     assert!(first.iter().all(|&(_, c)| c <= 1), "0x5b from S: {first:?}");
     let zero = first.iter().filter(|&&(_, c)| c == 0).count();
     assert!((30..=70).contains(&zero), "0x5b from S: the cycle at 0 in {zero} of 100");
 
     let bombs = resets("d3first_3_59n_0", spec, 100);
-    assert!(bombs.iter().all(|&(b, _)| b == 4 || b == 8), "0x59 from N: {bombs:?}");
-    let full = bombs.iter().filter(|&&(b, _)| b == 8).count();
-    assert!((30..=70).contains(&full), "0x59 from N: 8 bombs in {full} of 100");
+    assert!(bombs.iter().all(|&(b, _)| (0..=8).contains(&b)), "0x59 from N: {bombs:?}");
+    assert!(bombs.iter().any(|&(b, _)| b != 4 && b != 8), "0x59 from N draws as every door: {bombs:?}");
+    let full = resets("d3first_3_5bw_0", spec, 100).iter().filter(|&&(b, _)| b == 8).count();
+    assert!(full < 40, "0x5b from W: a full bag in {full} of 100, no longer half");
 
     let last = resets("d3first_3_5bw_0", spec, 40);
     let cycles: BTreeSet<u8> = last.iter().map(|&(_, c)| c).collect();

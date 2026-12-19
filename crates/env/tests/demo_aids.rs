@@ -11,6 +11,9 @@
 //!   wall with no monster in the room hits (the wall opens); a second bomb laid at the wall in the first one's blast
 //!   opens nothing and misses. 9:0x56's W wall is a route wall too.
 //! - Every check comes back exactly: the step after it is the step that would have followed without it.
+//! - 2.0.6.0 (`docs/bomb-proximity.md`), in the garden: the observation's bomb proximity and bomb block on the real
+//!   game (the parry, the fuse counting down, the blast), and a spoiling swing charged on its own step, the
+//!   settlement charging nothing again, the bomb's charge the same in all as where the settlement charges it.
 //!
 //! SETUP (RAM writes): monsters placed or removed, Link placed with bombs, the clock on in the garden. Skipped without
 //! the ROM.
@@ -50,10 +53,20 @@ fn act(text: &str) -> Action {
 /// An env on `family`'s `d3first` task from `start` (randomization off, any action played), stepped to the first
 /// decision where Link can move.
 fn env(nes: ZCore, family: &str, start: &str) -> Env {
+    env_with(nes, family, start, false)
+}
+
+/// [`env`], with `skip_look_ahead` (bombs alone looked ahead: no swing-step relook, as evaluation and chains).
+fn env_with(nes: ZCore, family: &str, start: &str, skip_look_ahead: bool) -> Env {
     let path = common::repo().join(format!("specialists/d3first/{family}.yaml"));
     let mut config = SpecialistConfig::from_file(&path, Some(&DATA.map)).unwrap();
     config.ram_randomization = RamRandomization::default();
-    let opts = EnvOptions { start_state: Some(start.to_owned()), lenient_actions: true, ..Default::default() };
+    let opts = EnvOptions {
+        start_state: Some(start.to_owned()),
+        lenient_actions: true,
+        skip_look_ahead,
+        ..Default::default()
+    };
     let mut env = SpecialistEnv::new(Arc::new(config), DATA.clone(), nes, TfzStore::new(), opts).unwrap();
     env.reset(Some(0), None).unwrap();
     for _ in 0..40 {
@@ -69,7 +82,11 @@ fn env(nes: ZCore, family: &str, start: &str) -> Env {
 /// The garden with Blue Darknuts at (x, y, facing) in slots 1.. (the rest of the room's monsters gone), held by the
 /// clock, and Link at (160, 125) facing E with four bombs.
 fn garden(nuts: &[(u8, u8, u8)]) -> Option<Env> {
-    let mut env = env(open_core()?, "darknut", "d3first_5_05e_0");
+    garden_with(nuts, false)
+}
+
+fn garden_with(nuts: &[(u8, u8, u8)], skip_look_ahead: bool) -> Option<Env> {
+    let mut env = env_with(open_core()?, "darknut", "d3first_5_05e_0", skip_look_ahead);
     for slot in 1..=11u16 {
         let nut = nuts.get(usize::from(slot) - 1);
         let nes = env.session_mut().nes_mut();
@@ -217,4 +234,187 @@ fn a_bomb_at_the_route_wall_hits_and_a_second_one_there_misses() {
     assert_eq!(ended.len(), 2, "{ended:?}");
     assert!(ended[0].wall && !ended[0].missed(), "the first opened the wall: {:?}", ended[0]);
     assert!(!ended[1].wall && ended[1].missed(), "the second opened nothing: {:?}", ended[1]);
+}
+
+// --- 2.0.6.0: the bomb proximity and the swing-step charge (docs/bomb-proximity.md) ---
+
+const OBJ_STATE: u16 = 0xAC;
+const OBJ_TIMER: u16 = 0x28;
+const BOMB: u16 = 0x10;
+const ZOL: u8 = 0x13;
+/// The sword's grade (`Var::Sword`): 1 the wooden sword.
+const SWORD_GRADE: u16 = 0x657;
+
+fn link_col(name: &str) -> usize {
+    env::observation::feature_names().link.iter().position(|n| n == name).unwrap()
+}
+
+fn entity_col(name: &str) -> usize {
+    env::observation::feature_names().entity.iter().position(|n| n == name).unwrap()
+}
+
+/// `docs/bomb-proximity.md` §2: `1 − (gx + gy) / 48` from the middles (a Darknut is 16 px wide).
+fn proximity(nut: (u8, u8), bomb: (u8, u8)) -> f32 {
+    let gap = |a: u8, b: u8| ((i32::from(a) - i32::from(b)).abs() - 23).max(0) as f32;
+    (1.0 - (gap(nut.0, bomb.0) + gap(nut.1, bomb.1)) / 48.0).max(0.0)
+}
+
+/// The garden's three Darknuts against BOMB E laid from (160, 125): one on the bomb facing N (its side), one 36 px
+/// east facing N, one under it facing W (against the bomb's direction: the parry, 0). The block shows the fusing
+/// bomb where RAM holds it; WAIT by WAIT its fuse counts down by the step's frames, then the blast columns take over
+/// and count down, then everything is 0. Every step the first Darknut's proximity is the formula's from where RAM
+/// holds it and the bomb (the blast shoves it: asm:Shove_Begin).
+#[test]
+fn the_proximity_and_the_bomb_block_on_the_real_game() {
+    let nuts = [(176, 125, FACING_N), (212, 125, FACING_N), (176, 141, FACING_W)];
+    let Some(mut env) = garden(&nuts) else { return };
+    let (live, frames, prox) = (link_col("bomb_fuse_live"), link_col("bomb_fuse_frames"), entity_col("bomb_proximity"));
+    let (blast_live, blast_frames) = (link_col("bomb_blast_live"), link_col("bomb_blast_frames"));
+    let peek = |env: &Env, addr: u16| env.session().state().peek(addr);
+    let r = env.step(act("BOMB E")).unwrap();
+    assert_eq!(peek(&env, OBJ_STATE + BOMB), 0x12, "the bomb fuses");
+    let at = (peek(&env, OBJ_X + BOMB), peek(&env, OBJ_Y + BOMB));
+    let link = (peek(&env, OBJ_X), peek(&env, OBJ_Y));
+    assert_eq!(r.obs.link[live], 1.0);
+    assert_eq!(r.obs.link[live + 1], (at.0 as f32 - link.0 as f32) / 255.0);
+    assert_eq!(r.obs.link[live + 2], (at.1 as f32 - link.1 as f32) / 176.0);
+    assert_eq!(r.obs.link[frames], f32::from(peek(&env, OBJ_TIMER + BOMB)) / 48.0);
+    assert_eq!(r.obs.link[blast_live], 0.0);
+    let want: Vec<f32> = nuts.iter().map(|&(x, y, _)| proximity((x, y), at)).collect();
+    assert!(want[0] == 1.0 && want[1] > 0.0 && want[1] < 1.0, "{want:?} from {at:?}");
+    let got: Vec<f32> = r.obs.entity_features[..3].iter().map(|f| f[prox]).collect();
+    assert_eq!(got, [want[0], want[1], 0.0], "the third parries the bomb");
+
+    let (mut fuse, mut blasted, mut emptied) = (r.obs.link[frames], false, false);
+    for _ in 0..30 {
+        let r = env.step(act("WAIT 4")).unwrap();
+        let (state, timer) = (peek(&env, OBJ_STATE + BOMB), peek(&env, OBJ_TIMER + BOMB));
+        let nut = (peek(&env, OBJ_X + 1), peek(&env, OBJ_Y + 1));
+        let here = proximity(nut, (peek(&env, OBJ_X + BOMB), peek(&env, OBJ_Y + BOMB)));
+        match state {
+            0x12 => {
+                assert!(approx_eq(r.obs.link[frames], fuse - r.info.frames as f32 / 48.0), "{fuse} {:?}", r.info.frames);
+                fuse = r.obs.link[frames];
+                assert_eq!(r.obs.entity_features[0][prox], here, "the fuse: {nut:?}");
+            }
+            0x13 => {
+                blasted = true;
+                assert_eq!((r.obs.link[live], r.obs.link[blast_live]), (0.0, 1.0));
+                assert_eq!(r.obs.link[blast_frames], f32::from(timer - 1) / 23.0);
+                assert!(here > 0.0 && r.obs.entity_features[0][prox] == here, "the blast: {nut:?} {here}");
+            }
+            _ => {
+                emptied = true;
+                assert_eq!(r.obs.link[live..live + 8], [0.0; 8], "no live bomb: the empty block");
+                assert!(r.obs.entity_features.iter().all(|f| f[prox] == 0.0));
+                break;
+            }
+        }
+    }
+    assert!(blasted && emptied);
+}
+
+fn approx_eq(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+/// The bomb's own reward terms (`penalty-unlanded-credit`, `penalty-bomb-spoiled`) of one step.
+fn bomb_terms(rewards: &[(&'static str, f64)]) -> f64 {
+    rewards.iter().filter(|(n, _)| matches!(*n, "penalty-unlanded-credit" | "penalty-bomb-spoiled")).map(|(_, v)| v).sum()
+}
+
+/// One play's bomb charge: on the swing step, on the steps after it, and the bomb's record.
+struct Play {
+    swing: f64,
+    later: f64,
+    end: BombEnd,
+}
+
+/// One garden play twice in lockstep, in training (the swing step judged, `Change::relook`) and with bombs alone
+/// looked ahead (`skip_look_ahead`: no relook, the settlement charges): BOMB E onto a monster of type `kind` on the
+/// bomb, WAIT 4 until `left` frames or fewer of the fuse are left, SWORD E onto it, then WAIT 8 until the bomb ends.
+/// After every step the two machines, observations and frame counts are the same: the relook leaves nothing behind.
+fn lockstep(kind: u8, left: u8) -> Option<[Play; 2]> {
+    let mut envs = [garden_with(&[(176, 125, FACING_N)], false)?, garden_with(&[(176, 125, FACING_N)], true)?];
+    for env in &mut envs {
+        if kind != BLUE_DARKNUT {
+            zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_TYPE + 1, kind);
+            zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_HP + 1, 0x20);
+        }
+        // Below full hearts: SWORD swings the blade alone (no beam to look ahead); the wooden sword splits a Zol.
+        let sword = if kind == ZOL { 1 } else { env.session().state().peek(SWORD_GRADE) };
+        env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0x21), (Var::PartialHearts, 0x80), (Var::Sword, sword)]);
+    }
+    let step = |envs: &mut [Env; 2], action: &str| -> [f64; 2] {
+        let [a, b] = envs;
+        let (ra, rb) = (a.step(act(action)).unwrap(), b.step(act(action)).unwrap());
+        assert_eq!(*zelda::Nes::ram(a.session().nes()), *zelda::Nes::ram(b.session().nes()), "{action}: the machines");
+        assert_eq!((ra.obs, ra.info.total_frames), (rb.obs, rb.info.total_frames), "{action}: what the step saw");
+        [bomb_terms(&ra.info.rewards), bomb_terms(&rb.info.rewards)]
+    };
+    step(&mut envs, "BOMB E");
+    let fuse = |env: &Env| (env.session().state().peek(OBJ_STATE + BOMB), env.session().state().peek(OBJ_TIMER + BOMB));
+    while fuse(&envs[0]).0 == 0x12 && fuse(&envs[0]).1 > left {
+        step(&mut envs, "WAIT 4");
+    }
+    assert_eq!(fuse(&envs[0]).0, 0x12, "still in the fuse");
+    let swing = step(&mut envs, "SWORD E");
+    let mut later = [0.0; 2];
+    for _ in 0..30 {
+        if envs[0].bomb_audit().pending().is_empty() {
+            break;
+        }
+        let [x, y] = step(&mut envs, "WAIT 8");
+        (later[0], later[1]) = (later[0] + x, later[1] + y);
+    }
+    let play = |i: usize| {
+        let ended = envs[i].bomb_audit().ended.clone();
+        assert_eq!(ended.len(), 1, "{ended:?}");
+        Play { swing: swing[i], later: later[i], end: ended[0].clone() }
+    };
+    Some([play(0), play(1)])
+}
+
+/// The owner's decision 4 (Dec 19): a swing that spoils the bomb is charged on its own step and the settlement charges
+/// nothing again; a swing whose flash ends before the blast is charged nothing and the bomb lands. Each swing's
+/// verdict on its step is the bomb's end, and each play's bomb charge in all is the one the settlement makes when no
+/// swing step judges (`skip_look_ahead`).
+#[test]
+fn a_spoiling_swing_is_charged_on_its_step_and_the_settlement_not_again() {
+    if open_core().is_none() {
+        return;
+    }
+    let (mut spoils, mut lands) = (0, 0);
+    for left in [44, 36, 28, 20, 12, 8] {
+        let [judged, settled] = lockstep(BLUE_DARKNUT, left).unwrap();
+        let (swing, later, end) = (judged.swing, judged.later, &judged.end);
+        assert_eq!((end.spoiled, end.hurt), (settled.end.spoiled, settled.end.hurt), "{left} left: the same play");
+        assert_eq!(settled.swing, 0.0, "{left} left: no relook, nothing on the swing");
+        assert!((swing + later - settled.later).abs() < 1e-9, "{left} left: {swing} + {later} against {}", settled.later);
+        if end.spoiled {
+            spoils += 1;
+            assert!(end.spoiled_by_swing, "{end:?}");
+            assert!(swing < -0.25 && later == 0.0, "{left} left: charged on the swing {swing}, then {later}");
+        } else {
+            lands += 1;
+            assert!(end.hurt && swing == 0.0 && later == 0.0, "{left} left: {swing} {later} {end:?}");
+        }
+    }
+    // Measured: the swing 44 frames before the blast flashes the Darknut for about 32: the bomb lands; every later one
+    // spoils it.
+    assert!(spoils > 0 && lands > 0, "{spoils} spoiling swings, {lands} early swings the bomb survived");
+}
+
+/// A Zol the wooden sword splits in the fuse (asm:Zol_CheckCollisions: damage `$10` splits it): its slot may hold a
+/// child Gel when the blast comes, which is no hit on the Zol. The split leaves the bomb nothing pending, so the
+/// ledger settles it on the splitting step in training and out of it alike: the whole charge lands on the swing.
+#[test]
+fn a_swing_that_splits_the_bombs_zol_is_charged_on_its_step() {
+    if open_core().is_none() {
+        return;
+    }
+    let [judged, settled] = lockstep(ZOL, 20).unwrap();
+    assert!(judged.end.spoiled && judged.end.spoiled_by_swing, "{:?}", judged.end);
+    assert!(judged.swing < -0.25 && judged.later == 0.0, "{} then {}", judged.swing, judged.later);
+    assert_eq!((judged.swing, judged.later), (settled.swing, settled.later), "{:?}", settled.end);
 }

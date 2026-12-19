@@ -861,9 +861,9 @@ oldest schema whose checkpoints still load, "Checkpoint" below), `ROOM_VOCAB`,
 |---|---|---|
 | `room_id` | int64 [1] | index < `ROOM_VOCAB` |
 | `room_state` | float32 [89] | per-room flags from `docs/ram-catalog.md`; schema 5 ends with `maze_step` (`MazeStep` / 4 in a maze room, else 0: which loop of the Lost Hills this is); schema 6 adds 4 at its end (below) |
-| `link` | float32 [96] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind); schema 6 adds 6 at its end (below); schema 11 the shove's landing, 3 at its end (below) |
+| `link` | float32 [104] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind); schema 6 adds 6 at its end (below); schema 11 the shove's landing, 3 at its end (below); schema 14 the live bombs, 8 at its end (below) |
 | `entity_types` | int64 [12] | 0 = empty slot |
-| `entity_features` | float32 [12, 41] | feature 0 = presence; schema 6 adds 33-40 (below) |
+| `entity_features` | float32 [12, 41] | feature 0 = presence; schema 6 adds 33-40 (below; schema 12 removed `ringleader`); schema 14 adds `bomb_proximity` at its end (below) |
 | `grid` | int64 [22, 32] | tile class per 8px tile, row-major |
 | `history` | float32 [38] | last action kind (11)/dir/duration slot (`duration_0..3`, the duration head's index; its length depends on the kind), frames since |
 | `objective` | float32 [10] | all zeros when `objective` is off |
@@ -1196,6 +1196,21 @@ meaning, every 2.0.3.x network is refused. Each change is the game's rule on wha
   (`entity_contact` 3-22, `entity_threat` 0-9) along the path, no wall stop;
 - `room_state` 91 (`[92]`), `wallmaster_flush`: with a `$27` in the room, Link's corner on a pixel a hand comes out at
   (`object_rules::wallmaster_lets_one_out`), whether or not one waits in the wall.
+
+**Schema 14 (2.0.6.0, docs/bomb-proximity.md; the owner's design, Dec 12 and 19).** `OBS_SCHEMA_VERSION` and
+`OLDEST_OBS_SCHEMA` 14: `entity_features` and `link` are wider, so every 2.0.4.x and 2.0.5.x network is refused (a
+fresh generation; `convert-model` is not widened for it). What a player sees of a live bomb, from this frame's RAM:
+
+- `entity_features` 40, `bomb_proximity` (`zelda::bombs::blast_proximity`, the larger over the live bombs): 0 for an
+  object the blast can't hurt by rule (not of class Monster, dying, a Dodongo, ObjAttr `$20`, ObjInvincibilityMask
+  bit `$08`, a Darknut facing against the bomb's direction now: asm:Damage_HandleWeaponHit@CheckDarknut) and for a
+  row shown hidden; else `1 − (gx + gy) / 48`, floored at 0, `gx`, `gy` the pixels its middle (asm:Obj_GetMiddle)
+  lies outside the blast box (`$18` on both axes from the bomb's middle, asm:Bomb_CheckBombOrFireVsMonster) on each
+  axis: 1 inside. Never whether the blast will catch it (no flash, no future);
+- `link` 96-103, the bomb in its fuse (state `$12`) then the one blasting (`$13`; `zelda::bombs::live_blasts`, at
+  most one of each): `bomb_{fuse,blast}_live`, `_dx`, `_dy` (bomb − Link corners / 255, / 176), `_frames` (the fuse:
+  ObjTimer `$28`+slot / 48, the frames to the blast's first hurting frame; the blast: (ObjTimer − 1) / 23, its
+  hurting frames left). All 0 with no live bomb (a bomb in its clouds `$14` or a fire is none).
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
@@ -2080,6 +2095,16 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   not when another weapon killed that target first (the kill is that step's) nor when Link left the room; where the
   bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
   wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
+- *The swing that spoils, charged on its step* (2.0.6.0, the owner, Dec 19; docs/bomb-proximity.md §8). On a
+  training step (`LookAhead::All`) whose swing touched a pending bomb's target (`Credit::swung`) standing in the live
+  bomb's box at the step's start (`bombs::in_blast_reach`: "a monster inside a live bomb's reach") and whose bomb is
+  still pending, `Change::relook` judges it now: a target the swing split is spoiled outright; a pending one is spoiled
+  when the bomb, played out again from the step's end (Link still, the other weapons zeroed, to the blast's end), no
+  longer hurts it. The ledger records it (`Prediction::charged`) and the step reports it (`Credit::spoiled`); the
+  critic charges `penalty-unlanded-credit` (`Price::of` the charged targets, less what earlier swing steps charged)
+  and, on the bomb's first charge, `penalty-bomb-spoiled` (the wall's where it lay in reach of a shut wall) on that
+  step, in `critique_settlement`'s accumulators. The settlement charges today's terms less what came early: a charged
+  target that lands after all is paid back; killed first or cut short, the early charge stands.
 - *The step's own pay.* `reward-bomb-hit` counts the placed bomb's own prediction's hits only. A monster a hit left at
   0 HP alive (Manhandla's base) is credited nothing at its death. Manhandla: a BOMB step pays `reward-manhandla-hand`
   (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere.

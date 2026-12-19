@@ -162,7 +162,8 @@ fresh_rooms: false
 # (6 at every door from 7x4a's cellar to 6x79, where 78% of 2.0.5.0's arrivals hold none), and it was a quarter of
 # the seed resets. Against 2.0.5.0's 5,000 games (`scripts/experiments/bombs_draw.py`): the old draw's mean sat 1 or
 # more bombs from the arrivals' at 97 of the 266 doors and 2 or more at 41; this one's at 2 (the darknut's own 3x59
-# and 3x5b rules) and at none.
+# and 3x5b rules) and at none. 2.0.6.0 (the owner, Dec 19; docs/bomb-proximity.md §7) removed those two rules: at
+# none, and 3x59 N / 3x5b W draw a mean of 4.79 / 4.87 against the arrivals' 4.98 / 5.09.
 # Staged kills are off (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher
 # can't learn the room otherwise, with the evidence written down"): `room_kills: null` takes away the entries a
 # family's own file brings (wizzrobe's), and under `room_kills_need_evidence` the loader refuses an entry a task adds

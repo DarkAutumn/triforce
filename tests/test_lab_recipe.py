@@ -398,6 +398,10 @@ R46_DARKNUT = ['r46-d3-69-in.npz', 'r46-d3-69-out.npz', 'r46-darknut-5b-low.npz'
                'r46-darknut-garden-b8.npz']
 
 
+@pytest.mark.xfail(strict=True, raises=recipe.Refused,
+                   reason="2.0.6.0's gate (docs/bomb-proximity.md §9): the generation's demos (261218-gen12) are "
+                          "schema 13 until the re-conversion (finish --rerender) is installed and _generation.yaml "
+                          "names it; then this passes and the mark goes")
 def test_the_darknut_teachers_task_demos_are_accepted_on_todays_observation(monkeypatch):
     """darknut@d3first's ``demos:`` files hold every input the teacher's tokens read, each block as wide as today's
     observation gives it (2.0.2.0: schema 3's ``r45-*`` files lacked ``entity_shooter``; 2.0.4.0: schema 12's
@@ -453,7 +457,10 @@ def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monke
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
     named = [str(p) for p in task_demos(then, collect.demos_folder(data))[0]]
     assert named and all(Path(p).parent == store / 'data' / 'demos' / 'gen7' for p in named)
-    recipe.check_demos(network, families, named)
+    # 2.0.6.0 (schema 14, docs/bomb-proximity.md): gen7's schema 13 files are refused too, each on its own layout;
+    # the snapshot read is still the one named, not the current one.
+    with pytest.raises(recipe.Refused, match=r"link \[96\] \(today's \[104\]\)"):
+        recipe.check_demos(network, families, named)
     current = [str(p) for p in task_demos(then)[0]]
     assert all(Path(p).parent == store / 'data' / 'demos' / 'gen6' for p in current)
     with pytest.raises(recipe.Refused, match=r"room_state \[91\]"):
