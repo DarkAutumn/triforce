@@ -1763,6 +1763,112 @@ fn leaving_the_lynel_room_south_is_a_retreat() {
     }
 }
 
+/// Object types [`to_dock_spot`] keeps (as `zelda/tests/dock_warp.rs`): the dock, the ladder, the rock wall, the
+/// whirlwind, a push block, the pushed gravestone, the burned tree, the flute secret.
+const DOCK_KEEP: [u8; 9] = [0x61, 0x5F, 0x63, 0x2E, 0x68, 0x65, 0x64, 0x5E, 0x33];
+
+/// Removes the room's monsters and their shots (SETUP: the tests of the dock warp's endings choose themselves what
+/// hits Link).
+fn clear_dock_room(env: &mut Env) {
+    use zelda::Nes;
+    let types: Vec<(u16, u8)> = (1..=11u16).map(|slot| (0x34F + slot, state(env).ram()[usize::from(0x34F + slot)])).collect();
+    for (address, kind) in types {
+        if kind != 0 && !DOCK_KEEP.contains(&kind) {
+            env.session_mut().nes_mut().poke(address, 0);
+        }
+    }
+    env.session_mut().apply_ram(&[]);
+}
+
+/// Link from the raft's ride into a dock room to the dock warp's water spot, RECORDER offered (the unaided dock's
+/// mask): the ride waited out, MOVE S off the dock, W along the land below it to the clip's column, CLIP N. SETUP:
+/// the room cleared before every action ([`clear_dock_room`]).
+fn to_dock_spot(env: &mut Env) {
+    let allowed = |env: &Env, text: &str| env.session().mask().is_allowed(&Action::parse(text).unwrap());
+    for _ in 0..60 {
+        clear_dock_room(env);
+        if allowed(env, "RECORDER") {
+            return;
+        }
+        let step = if allowed(env, "CLIP N") {
+            "CLIP N"
+        } else if allowed(env, "MOVE S 8") && !allowed(env, "MOVE W 8") {
+            "MOVE S 8"
+        } else if allowed(env, "MOVE W 8") {
+            "MOVE W 8"
+        } else {
+            "WAIT 4"
+        };
+        let r = act(env, step);
+        assert!(!(r.terminated || r.truncated), "{step} on the way to the water spot: {:?}", r.info.terminal);
+    }
+    panic!("no RECORDER offered: {:?} {}", state(env).link.position, env.session().mask());
+}
+
+/// 2.0.5.1 (the owner, Dec 18; `endings: {whirlwind-missed: soft-failure}`, ow-zora's d3first task): both dock warps,
+/// 0:0x3f from N (to 0x31) and 0:0x55 from N (to 0x34), played from the water spot in a room with no monster.
+/// Carried, the episode ends `exit-correct` in the landing room, the ending named or not. Missed, it ends
+/// `whirlwind-missed` in the dock's room on the step the whirlwind leaves the screen, a soft failure with the
+/// terminal penalty, where the task names the ending; without it the episode goes on as before, its objective the
+/// room's edges as retreats. SETUP for the miss: Link's invincibility timer `$4F0` written to `$60` before the play
+/// (what a hit leaves running, here for longer than the whirlwind's whole crossing: the game counts it down only in
+/// his own update, asm:Obj_DecInvincibilityTimer, which the flute's freeze skips, asm:Mode5Play_Update; the pickup
+/// is the touch test, which reports nothing while it runs, asm:Whirlwind_Update_Full@CheckCollision).
+#[test]
+fn a_missed_dock_warp_ends_whirlwind_missed_where_the_task_names_it() {
+    use zelda::Nes;
+    let Some(nes) = open_core() else { return };
+    let mut nes = Some(nes);
+    for (start, dock, landing) in [("d3first_0_3fn_0", 0x3f, 0x31), ("d3first_0_55n_v2_0", 0x55, 0x34)] {
+        for (named, missed) in [(true, false), (false, false), (true, true), (false, true)] {
+            let what = format!("{start} named {named} missed {missed}");
+            let mut env = make_env(nes.take().unwrap(), "ow-zora", Some(start), |c| {
+                c.curriculum.enabled = false;
+                assert!(!c.endings.contains_key("whirlwind-missed"), "the bare task names no such ending");
+                if named {
+                    c.endings.insert("whirlwind-missed".into(), "soft-failure".into());
+                }
+            });
+            env.reset(Some(0), None).unwrap();
+            assert_eq!(next_rooms(&env), rooms(&[(0, landing)]), "{what}");
+            to_dock_spot(&mut env);
+            if missed {
+                env.session_mut().nes_mut().poke(0x4F0, 0x60);
+                env.session_mut().apply_ram(&[]);
+            }
+            let mut last = act(&mut env, "RECORDER");
+            for _ in 0..80 {
+                if last.terminated || last.truncated || !objective(&env).retreats.is_empty() {
+                    break;
+                }
+                clear_dock_room(&mut env);
+                last = act(&mut env, "WAIT 4");
+            }
+            let info = &last.info;
+            match (missed, named) {
+                (false, _) => {
+                    assert!(last.terminated, "{what}");
+                    assert_eq!((info.ending(), info.outcome()), (Some("exit-correct"), Some("success")), "{what}");
+                    assert_eq!(info.room, (0, landing, false), "{what}");
+                }
+                (true, true) => {
+                    assert!(last.terminated, "{what}");
+                    assert_eq!((info.ending(), info.outcome()), (Some("whirlwind-missed"), Some("soft-failure")), "{what}");
+                    assert_eq!(info.room, (0, dock, false), "{what}: still in the dock's room");
+                    assert_eq!(term(info, PENALTY_TERMINAL_FAILURE), Some(-TERMINAL_FAILURE_PENALTY_VALUE), "{what}");
+                    assert!(zelda::whirlwind::missed(state(&env)), "{what}");
+                }
+                (true, false) => {
+                    assert!(!(last.terminated || last.truncated) && info.ending().is_none(), "{what}: the episode goes on");
+                    assert!(zelda::whirlwind::missed(state(&env)), "{what}");
+                    assert!(next_rooms(&env).is_empty(), "{what}: no whirlwind to wait for");
+                }
+            }
+            nes = Some(release(env));
+        }
+    }
+}
+
 /// 0x5c's lower-left pocket only opens S.  Link is 2 tiles tall, so the wavefront from the E exit must not reach it
 /// along the off-map row under the bottom trees.
 #[test]

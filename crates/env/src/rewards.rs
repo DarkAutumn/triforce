@@ -3,7 +3,8 @@
 use crate::config::{ClumpSpotConfig, SpecialistConfig};
 use crate::critic::{Critique, GameplayCritic, Price};
 use crate::end_conditions::{
-    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView, classify_ending,
+    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView,
+    WHIRLWIND_MISSED, classify_ending,
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
@@ -411,6 +412,15 @@ pub fn score_step(
     if ending.as_deref() == Some(EXIT_CORRECT) && config.endings.contains_key(DROPS_LEFT) && drops_left(c) {
         ending = Some(DROPS_LEFT.to_owned());
     }
+    // 2.0.5.1 (`endings: {whirlwind-missed: ...}`, ow-zora's dock warps): the step's whirlwind went by without Link.
+    // A truncation on the same step gives way (the warp is lost for the visit: nothing to bootstrap toward); a death
+    // or a room change stays what it is.
+    if matches!(ending.as_deref(), None | Some(NO_ROOM_PROGRESS | NO_DAMAGE))
+        && config.endings.contains_key(WHIRLWIND_MISSED)
+        && whirlwind_missed(c)
+    {
+        ending = Some(WHIRLWIND_MISSED.to_owned());
+    }
     // A truncation the config's `endings` names (as a failure only: `SpecialistConfig::validated`) ends the episode
     // as that failure: terminated, with the terminal penalty and no bootstrap.
     let overridden = |e: &str| config.endings.contains_key(e);
@@ -538,6 +548,18 @@ pub const PRICED_SUBSET_ENTRIES: usize = 6;
 pub fn drops_left(c: &Critique) -> bool {
     c.change.previous.full_location() != c.change.state.full_location()
         && crate::objective::bombs_left_behind(&c.change.previous, c.prev_objective.own_bombs) > 0
+}
+
+/// The step ends with its room's whirlwind gone by without Link ([`zelda::whirlwind::missed`]: made by a play of this
+/// visit, off the screen at the right edge, Link not carried), where before the step it was not: the step on which
+/// the warp is lost, once a visit. The whirlwind picks Link up by the ordinary touch test
+/// (asm:Whirlwind_Update_Full@CheckCollision, asm:Link_CheckMonsterTouch), which reports nothing while he is
+/// invincible from a hit, stunned, halted or holds the clock, and it passes his row once.
+pub fn whirlwind_missed(c: &Critique) -> bool {
+    let (before, after) = (&c.change.previous, &c.change.state);
+    before.full_location() == after.full_location()
+        && zelda::whirlwind::missed(after)
+        && !zelda::whirlwind::missed(before)
 }
 
 /// `reward.clump_spot` (Clump58, round40.md §7e; off by default): on a step that begins in a Darknut fight (`fights`:

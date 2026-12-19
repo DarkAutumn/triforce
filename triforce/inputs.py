@@ -261,7 +261,7 @@ def track_starts(trajectories) -> dict[str, str]:
 
 
 # The phase kinds a phase track may name (`env::curriculum::PHASE_KINDS`: any other fails every load of the folder).
-PHASE_KINDS = ('clear', 'flush')
+PHASE_KINDS = ('clear', 'flush', 'dock')
 
 
 def phase_tracks(trajectories) -> dict[str, str]:

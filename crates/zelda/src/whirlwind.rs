@@ -103,6 +103,14 @@ pub enum Plan {
     Never,
 }
 
+/// The room's whirlwind was made and has gone without Link ([`Plan::Missed`], whatever level it went to): the play
+/// set `IsWhirlwindSummoned`, no whirlwind object is left (it left the screen at X `$F0`, asm:Whirlwind_Update_Full)
+/// and none is carrying him. Nothing makes another until the room is entered again (asm:Whirlwind_Summon returns
+/// while the flag is set), so the step's warp is lost for this visit.
+pub fn missed(state: &GameView) -> bool {
+    state.peek(TELEPORTING) == 0 && state.peek(SUMMONED) != 0 && whirlwind(state).is_none()
+}
+
 /// The [`Plan`] in `state` (an overworld room in play) for the landing room of `level`.
 pub fn plan(state: &GameView, level: u8) -> Plan {
     if state.peek(TELEPORTING) != 0 {
@@ -110,7 +118,7 @@ pub fn plan(state: &GameView, level: u8) -> Plan {
     }
     let summoned = state.peek(SUMMONED) != 0;
     let out = whirlwind(state);
-    if summoned && out.is_none() {
+    if missed(state) {
         return Plan::Missed;
     }
     match plays(state.peek(LEVEL_INDEX), state.peek(INV_TRIFORCE), summoned, level) {

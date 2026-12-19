@@ -2018,6 +2018,12 @@ exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`:
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
 critic). Leaving a carrier alive where the route step says `carriers: fight` ends it `carrier-left` (a soft failure;
 `zelda::objectives::Objective::carriers_first`). Neither is a chain's: a chain goes on along the route.
+A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
+failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
+this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,
+where it used to go on to a neutral `retreat` through one of the room's edges. A truncation on the same step gives
+way to it; a death or a room change stays what it is. A chain goes on: the retreat out and the way back are the
+route's.
 
 Endings, linger, the chain's stall counter and the visit metrics read `Change.observed` (hits, stuns and pickups
 seen in the step itself); only the critic and the bomb counts (`zelda::bombs::BombStats`) read the credited fields,

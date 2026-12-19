@@ -1010,7 +1010,7 @@ asked for both as task switches, each measured against its absence before it is 
   by itself only at it702, and 7x0d turned right after) and pols-voice's 8x4c cave in gen3-others/s1b (flagged at
   it128, moved at it448). 200 starts flag eight (gen3-others/s1's 7x0d and 8x4c too), 800 only the 1x45 and 8x4c ones.
 - **`phase_starts: SHARE`**: that share of the resets starts from one of the task's *phase tracks*: a one-point
-  track (`<door>~phase-<kind><k>/0000.state`, its `trajectory.json` with `phase`, the kind: `clear` or `flush`,
+  track (`<door>~phase-<kind><k>/0000.state`, its `trajectory.json` with `phase`, the kind: `clear`, `flush` or `dock`,
   `env::curriculum::PHASE_KINDS`) whose state is a moment inside the room, drawn a kind alike, then a door of it
   alike, then one of that door's tracks (7x0d's ~300 `flush` starts do not drown its one `clear`). It starts as a
   track point inside the room does (its bag, kill counters and drop cycle kept, the hearts drawn, its door's route
@@ -1034,6 +1034,7 @@ asked for both as task switches, each measured against its absence before it is 
   `~/zelda/research/6x39.md`) takes the machine at the clear of 2.0.3.0's own 6x39 visits (each replayed in the env
   from its arrival, its RAM checked against the replay's at every decision), `d3first_6_39n_0~phase-game<seed>v<visit>`
   (not `~phase-clear*`, which `phase_starts.py` clears from its `--out`), drawn by `experiments/r44/vire-6x39.yaml`.
+  The `dock` kind (2.0.5.1, `scripts/dock_starts.py`) is the section below.
 
 **A stage-1 arm turns one on** in its task's overlay (a yaml that `extends:` the family's d3first task, mappings
 merged key by key; given as `--families KEY=YAML`), e.g. `specialists/experiments/<arm>/wallmaster.yaml`:
@@ -1048,6 +1049,60 @@ curriculum:
 and the trajectories snapshot the run reads must hold the phase tracks (`phase_starts.py --out DIR`, then
 `r40_tracks.py audit` and `compose --add DIR` into a new snapshot); `--same-recipe-as` the arm without it then
 differs by the `curriculum` key alone.
+
+### The dock warps: a missed whirlwind a failure, and dock starts (2.0.5.1)
+
+The owner approved CaveEntry's proposal 2, "Teach the moment" (`~/zelda/research/cave-reentry/README.md`, "Why the
+RECORDER at 0x3f fails to carry Link"). A dock warp's RECORDER freezes the game about 305 frames for its plays, and
+the whirlwind then needs about 47 more to reach Link; it picks him up by the ordinary touch test, so a hit in those
+47 frames (his invincibility timer running) lets it pass, and none comes again that visit. The freeze stops the Zora
+and its fireball and releases them into that window, so the moment of the play decides. 2.0.5.0 plays the moment it
+stands on the spot. In its 5,000 official games:
+
+| dock warp | games reaching it | games missing it | visits | missed visits | Link hit in a missed visit | hit in a carried visit | a miss to the next try (frames, median) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0x3f from N (step 189) | 3,983 | 222 (5.6%) | 4,263 | 281 (6.6%) | 279 | 500 of 3,982 | 1,258 |
+| 0x55 from N (step 147) | 4,209 | 130 (3.1%) | 4,254 | 142 (3.3%) | 141 | 370 of 4,112 | 1,159 (45 misses) |
+
+(`route-po.jsonl` and `route-po-fresh.jsonl` of `~/triforce-shared/replays/2.0.5.0/1000/chains/`; a miss is a visit
+of the step that ends `retreat` or `exit-wrong`; the last column is the missed visit and the way back to the next
+visit of the step. At 0x55 only 45 misses came back: 97 went on W through 0x54 into step 155 without the meat or
+the arrows and lost the game in Dungeon 7, a fault of the route's step choice found here and fixed apart, on
+CaveEntry's branch `WhirlwindPending`.) Both docks miss the same way, so both are taught the same way, in
+ow-zora's d3first task. No mask and no forced wait: the network sees the Zora's state and the fireball
+(`entity_shooter`, the entity rows) and chooses.
+
+- **The ending.** `endings: {whirlwind-missed: soft-failure}`: the step on which the room's whirlwind has left the
+  screen without Link ends the episode as a failure (`env::rewards::whirlwind_missed`,
+  `zelda::whirlwind::missed`: summoned this visit, no whirlwind object left, Link not carried), the terminal
+  penalty of 20. Before, the episode went on to a neutral `retreat` through one of the room's edges, so a miss cost
+  only the exit it did not reach. Opt-in by naming it, as `drops-left` is; evaluation ends there too, so a teacher's
+  success in the dock rooms now counts its misses; a chain goes on (the way out and back is the route's).
+- **The starts.** `curriculum: {phase_starts: 0.15}` draws 15% of ow-zora's resets from the `dock` phase tracks,
+  half at each dock: Link in the water on the spot with RECORDER offered, at moments spread evenly over the Zora's
+  cycle (about 195 frames: a mound 32, surfaced 65 with its one fireball 17 frames in, a mound 96). The walk from the
+  raft to the spot takes the same time in every game, so until now the spot was seen at one slice of the cycle, and
+  the curriculum's own dock points go as its tracks complete. `scripts/dock_starts.py OUT [--snapshot HARVEST]` (a
+  queue job) builds them: a real arrival of the previous model at the dock's door (a harvested start: its hearts,
+  bag and counters), walked by the env's own actions the way 2.0.5.0 walks (0x3f: beside the dock, X `$58`; 0x55: the
+  wrap, X `$20`), then held on the spot 0-192 frames, start `i` of a door at wait `i` of a fixed round of the
+  multiples of 4. Nothing is written into the machine; a fireball that came during the wait has hit him. Each
+  track's `trajectory.json` says what the Zora and its fireball were doing and how a RECORDER played at once ends
+  (`play_now`: `carried` or `missed`), and `OUT/dock_starts.json` counts both by the Zora's state. A reset from one
+  keeps its bag, draws the hearts and draws the RNG again, so one state has many futures.
+- **Why phase starts and not a draw at the reset.** The mechanism exists (drawn by kind and door, never retired,
+  logged apart as `phase/episodes`, `phase/success_rate` and per room, so a teacher's read shows the spots' success
+  directly); the states are files that can be counted and audited before a training (`r40_tracks.py audit` gives
+  them the verdict `phase`); the reset code is untouched. A wait drawn at the reset would need the env to walk Link
+  to the spot itself or to keep the backward tracks' dock points alive, and would leave nothing to audit.
+- **The data.** The tracks belong in the trajectories snapshot the generation pins (`r40_tracks.py compose --add
+  OUT`), built from the harvest of 2.0.5.0's games. Until the pinned snapshot holds them a training of ow-zora is
+  refused at launch ("holds no phase track"), and `tests/test_inputs.py` expects exactly that refusal.
+- **Tests.** `crates/env/tests/specialist_env.rs` `a_missed_dock_warp_ends_whirlwind_missed_where_the_task_names_it`
+  (both docks: carried ends `exit-correct`, missed ends `whirlwind-missed` only where named);
+  `tests/test_dock_starts.py` (the builder on the emulator from each dock's walked door state: every wait once,
+  every part of the cycle stood at, both outcomes of a play at once among the starts, the curriculum's draw, and
+  the endings a play from the drawn starts gives).
 
 ## Memory: training a recurrent network
 
