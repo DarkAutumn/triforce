@@ -99,7 +99,7 @@ def test_a_task_drawing_a_named_models_table_is_refused_until_the_refit_and_says
     monkeypatch.setattr(chain_hp, 'table_path', lambda namespace: str(path))
     # A table of the old format (Teach61's, hearts by room): no table of GENERATION_MODEL's arrivals.
     path.write_text(json.dumps({'7:0x1b': [2.0] * _native.MIN_CHAIN_SAMPLES}))
-    with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.5 of its seed resets.*"
+    with pytest.raises(MissingInput, match=r"zol draws chain_hp 0\.5 and chain_bombs 0\.8 of its seed resets.*"
                                            r"old format.*"
                                            rf"python -m triforce\.chain_hp --model {re.escape(GENERATION_MODEL)}.*"
                                            r"chain_hp: 0, chain_bombs: 0"):
