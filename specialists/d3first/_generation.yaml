@@ -106,6 +106,10 @@ clips: {enabled: true, off_share: 0}
 # and ow-zora's dock starts (`scripts/dock_starts.py` on gen7h). The store's current harvested snapshot stays
 # 261124-gen2 (the tests read it), so every launch names its data:
 # `--data harvested=261219-gen7h --data demos=261218-gen12`.
+# 2.0.6.0 (Stage1Run206, Dec 19): the demonstrations are demos snapshot 261219-gen14, gen12's corpus re-rendered
+# under observation schema 14 (docs/bomb-proximity.md §9: base 261219-mined14, the same sample converted again, and
+# `demo_rewrite finish --rerender`, every visit's actions kept). The harvest and the tracks stay:
+# `--data harvested=261219-gen7h --data demos=261219-gen14`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the

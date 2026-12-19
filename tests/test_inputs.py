@@ -454,9 +454,9 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     assert not wizzrobe.items.boomerang and not wizzrobe.items.candle
 
 
-# 2.0.5.1's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`; installed in
-# the store, not its current one).
-GENERATION_DEMOS = '261218-gen12'
+# The generation's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`;
+# installed in the store, not its current one). 2.0.6.0: 2.0.5.1's corpus re-rendered under schema 14.
+GENERATION_DEMOS = '261219-gen14'
 
 
 def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
