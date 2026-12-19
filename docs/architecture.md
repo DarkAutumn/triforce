@@ -306,9 +306,10 @@ route step wants it) and in the objective (targets, outcomes).
   Until the whirlwind step is played out, no other route step is picked, earlier or later, but the one the whirlwind
   sets Link down on (`GameCompletion::pick_step`). Back in its room from any side it is the whirlwind step again; any
   other room is off the route with the whirlwind's room its target, and the way there ignores the route's own exits
-  (`map_objective`: those of Link's progress are the later steps', leading away). Before: d3first's missed 0x3f dock
-  warp fell back on 0x2f's step 186 (the take-any cave) or 0x3f-from-S's step 185 (CaveEntry, Dec 17); a missed
-  0x55 warp went W through 0x54 into 0x53's step 155, past the meat and the arrows (Inputs2051, Dec 18).
+  (`map_objective`: those of Link's progress are the later steps', leading away) and never arrives through the
+  target's `wrap_in` side (`GameMap::find_next_rooms`: 0x55's W third, cut off from its dock). Before: d3first's
+  missed 0x3f dock warp fell back on 0x2f's step 186 (the take-any cave) or 0x3f-from-S's step 185 (CaveReentry, Dec
+  17); a missed 0x55 warp went W through 0x54 into 0x53's step 155, past the meat and the arrows (Inputs2051, Dec 18).
   `waypoint: arrows` / `waypoint: food` on a shop's cave step: buy the cave room's game.yaml `treasure` at its
   `treasure_tile` (the target; `path_costs` keep the path off the other wares' squares, which a walk across buys);
   done once Link holds it (`InvArrow` `$659`, `InvFood` `$65D`), `missed` on leaving the room without it or when the

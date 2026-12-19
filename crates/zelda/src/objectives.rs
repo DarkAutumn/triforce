@@ -1461,8 +1461,10 @@ impl GameCompletion {
     /// The room edge (N/S/E/W) the route step Link plays in `state`'s room leaves through: the step
     /// [`GameCompletion::objectives`] picks for `state` coming from `prev` (None, or the same room: the current
     /// step), without updating anything.  None off the route, in a sub-room, for steps leaving through a cave, stairs
-    /// or a triforce, and once the route is missed.  The cheated-items ledger asks it before the objective updates
-    /// (`crate::cheats`: a route exit behind a locked door needs a key).
+    /// or a triforce, and once the route is missed.  It doesn't apply `pick_step`'s pending-whirlwind rule (off the
+    /// route while a whirlwind step waits, overworld only): there it may name a step's edge `objectives` won't play,
+    /// which only the ledger's locked-door key reads, and no overworld edge is locked.  The cheated-items ledger asks it
+    /// before the objective updates (`crate::cheats`: a route exit behind a locked door needs a key).
     pub fn route_edge_exit(&self, prev: Option<MapLocation>, state: &GameView) -> Option<Direction> {
         let here = state.full_location();
         if self.missed.is_some() || here.in_cave {
