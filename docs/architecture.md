@@ -274,6 +274,11 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   blanket `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: Second Factor 3:0x59 2/2 (the owner's
   Nov 29 correction of Nov 28's First Factor, 3:0x5b, which keeps no weapon bomb), the Breakfast Room 4:0x32 2/3
   (the owner lowered its floor from 5, Dec 2), Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
+  2.0.5.1 adds the Burn Unit 5:0x66 1/3 with `min_enemies` 2, and one exception to `fights_only` in a budget room:
+  while the room's key rides a live monster (object slot 1: a Gibdo, a Stalfos or a Like-Like) the objective is the
+  key (TREASURE), and that counts as the room's fight (`GameCompletion::carried_key_fight`), so the Burn Unit's bomb
+  is offered from the moment Link comes in. A key lying in the room is no fight, and no other budget room has a
+  carried key.
 
 **Bombs need two targets** (2.0.3.0, routes.yaml `bomb_rules: {min_enemies}`; the owner, Dec 4, on the NSU Room
 4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these
@@ -2018,6 +2023,12 @@ exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`:
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
 critic). Leaving a carrier alive where the route step says `carriers: fight` ends it `carrier-left` (a soft failure;
 `zelda::objectives::Objective::carriers_first`). Neither is a chain's: a chain goes on along the route.
+A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
+failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
+this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,
+where it used to go on to a neutral `retreat` through one of the room's edges. A truncation on the same step gives
+way to it; a death or a room change stays what it is. A chain goes on: the retreat out and the way back are the
+route's.
 
 Endings, linger, the chain's stall counter and the visit metrics read `Change.observed` (hits, stuns and pickups
 seen in the step itself); only the critic and the bomb counts (`zelda::bombs::BombStats`) read the credited fields,

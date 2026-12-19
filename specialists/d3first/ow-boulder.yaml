@@ -20,7 +20,11 @@ start_states: ['0_17*_[0-9]']                  # no d3first state enters 0:0x18 
 # things that can happen in the room as it's very short." So 0x17 is taught the owner's line again: the r59
 # ox17-owner rule's unhit runs (his line: cross low, wait and dodge left of the stairs, climb when clear; 3-4% hit as
 # a teacher), not mined play; its tracks were the owner's line throughout.
+# 2.0.5.1 (the lead, Dec 18; demos snapshot 261218-gen12, mined and rewritten from 2.0.5.0's 5,000 official games):
+# the two r59 ox17 files are out (the snapshot holds none), 0x17 is taught by `mined-0_17s.npz`: 150 of 2.0.5.0's own
+# visits of step 234 that pass the v3 criteria (no damage in any row), 3,257 rows. The coefficient stays 0.05: at 0.2
+# on the ox17 demonstrations alone every update rolled back (`gen5-ow-boulder/c1`, Stage1Run205, Dec 15).
 demos:
-  files: [r59-ox17-owner-seed.npz, r59-ox17-owner-arrivals.npz]
-  groups: [0_17s, 0_17s]
+  files: [mined-0_17s.npz]
+  groups: [0_17s]
   coeff: 0.05

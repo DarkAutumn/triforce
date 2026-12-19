@@ -62,12 +62,15 @@ curriculum:
 # scripted files above (the owner: its line beats 141-142 of the 150 mined visits), one group; every other step is
 # taught by 2.0.4.0's team's real visits (`triforce.visit_index`'s N=150 sample), played again through this task with
 # their recorded actions (`python -m triforce.visit_index demos`): one file and one group a route step.
+# 2.0.5.1 (the lead, Dec 18; demos snapshot 261218-gen12, mined and rewritten from 2.0.5.0's 5,000 official games):
+# the two r59 safe-5d files are out (the snapshot holds none), 0x5d from N is taught by `mined-0_5dn.npz` like every
+# other step: 150 of 2.0.5.0's own visits of step 217 that pass the v3 criteria (no damage in any row), 4,498 rows.
 demos:
-  files: [r59-safe-5d-seed.npz, r59-safe-5d-arrivals.npz, mined-0_73e.npz, mined-0_63s.npz, mined-0_3dn.npz,
+  files: [mined-0_5dn.npz, mined-0_73e.npz, mined-0_63s.npz, mined-0_3dn.npz,
     mined-0_3dcave.npz, mined-0_3dc.npz, mined-0_4dn.npz, mined-0_4dw.npz, mined-0_3ds.npz, mined-0_53e.npz,
     mined-0_52e.npz, mined-0_42s.npz, mined-0_42c.npz, mined-0_52n.npz, mined-0_51e.npz, mined-0_4dw_v2.npz,
     mined-0_6dn.npz, mined-0_6dc.npz]
-  groups: [0_5dn, 0_5dn, 0_73e, 0_63s, 0_3dn, 0_3dcave, 0_3dc, 0_4dn, 0_4dw, 0_3ds, 0_53e, 0_52e, 0_42s, 0_42c, 0_52n,
+  groups: [0_5dn, 0_73e, 0_63s, 0_3dn, 0_3dcave, 0_3dc, 0_4dn, 0_4dw, 0_3ds, 0_53e, 0_52e, 0_42s, 0_42c, 0_52n,
     0_51e, 0_4dw_v2, 0_6dn, 0_6dc]
   coeff: 0.05
 one_room: true

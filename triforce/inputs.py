@@ -27,7 +27,9 @@ A task (``specialists/<name>.yaml`` or an experiment's yaml) declares:
   ``TFZSTATE`` 6, every track explored before 2.0.3.0), whose starts begin unwatched. A *phase track* (2.0.4.0, T4: a
   ``trajectory.json`` with a ``phase``, ``scripts/phase_starts.py``) is no track here (``track_starts`` leaves it
   out); with ``curriculum.phase_starts`` above 0 **some seed state must have one** (``seed_phase_tracks``, untracked
-  seeds too, as the native curriculum keeps them).
+  seeds too, as the native curriculum keeps them), and a task that ends a missed whirlwind as a failure
+  (``endings: whirlwind-missed``, 2.0.5.1) must have its ``dock`` starts **at every whirlwind door** (``dock_gaps``:
+  the draw is a door alike, so tracks at one dock alone would send the whole share there).
 - ``demos: {files, coeff[, groups]}``: demonstration files the trainings clone; **every file must be in the demos data
   folder**
   (``task_demos``: ``paths.data_dir('demos')``, the checkout's ``target/demos`` while it has one, else the store's
@@ -261,7 +263,7 @@ def track_starts(trajectories) -> dict[str, str]:
 
 
 # The phase kinds a phase track may name (`env::curriculum::PHASE_KINDS`: any other fails every load of the folder).
-PHASE_KINDS = ('clear', 'flush')
+PHASE_KINDS = ('clear', 'flush', 'dock')
 
 
 def phase_tracks(trajectories) -> dict[str, str]:
@@ -292,6 +294,34 @@ def seed_phase_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
     return {track: start for track, start in phase_tracks(trajectories).items() if start in seeds}
 
 
+# The ending a task names to end a missed whirlwind as a failure (`env::end_conditions::WHIRLWIND_MISSED`), and the
+# fewest `dock` phase tracks (`scripts/dock_starts.py`) each of its whirlwind doors then needs where it draws phase
+# starts: one round of the builder's waits (every multiple of 4 frames of a span a little over the Zora's cycle).
+WHIRLWIND_MISSED = 'whirlwind-missed'
+MIN_DOCK_STARTS = 49
+
+
+def dock_gaps(config, trajectories, states_dir=None) -> dict[str, int]:
+    """The whirlwind doors of a task that teaches the dock warps' moment (it names ``whirlwind-missed`` and draws
+    phase starts) with fewer than ``MIN_DOCK_STARTS`` ``dock`` phase tracks in ``trajectories``: door -> how many it
+    has. A whirlwind door is a seed state whose route step leaves by ``recorder``. Empty for any other task."""
+    fields = config.to_dict()
+    if phase_share(config) <= 0 or WHIRLWIND_MISSED not in (fields.get('endings') or {}):
+        return {}
+    recorder = {(_native.route_namespace(route), step['level'], step['room'], step['in_cave'], step['entry'],
+                 step['visit'])
+                for route in fields.get('state_routes') or [] for step in _native.route_steps(route)
+                if step['exit'] == 'recorder'}
+    have = Counter(_start(name, data) for name, data in _successful_tracks(trajectories) if data.get('phase') == 'dock')
+    gaps = {}
+    for path in config.resolve_start_states(states_dir):
+        named = _native.state_name(path)
+        if named is not None and (_native.state_namespace(path), *named) in recorder \
+                and have[_stem(path)] < MIN_DOCK_STARTS:
+            gaps[_stem(path)] = have[_stem(path)]
+    return gaps
+
+
 def declaration(missing, seeds) -> list[str]:
     """``curriculum.untracked`` globs covering exactly ``missing`` among ``seeds`` (a room entry's chains ``x_0``,
     ``x_1``, ``x_2`` as one ``x_[0-9]`` when none of them has a track), for the refusal's message."""
@@ -316,7 +346,8 @@ def seed_tracks(config, trajectories, states_dir=None) -> dict[str, str]:
 def check_curriculum(config, trajectories, states_dir=None) -> dict:
     """The curriculum's tracks a training draws (``seed_tracks``: name -> seed state, and ``seed_phase_tracks``);
     raises ``MissingInput`` when a seed state of the task has no track and ``curriculum.untracked`` does not declare
-    it, or when ``curriculum.phase_starts`` is on and no seed state has a phase track. A task that declares every seed
+    it, when ``curriculum.phase_starts`` is on and no seed state has a phase track, or when a whirlwind door of a task
+    that teaches the dock warps' moment lacks its ``dock`` starts (``dock_gaps``). A task that declares every seed
     untracked and draws no phase start draws none (empty), as the lab trains it with the curriculum off
     (``lab.collect``)."""
     starts = seed_tracks(config, trajectories, states_dir)
@@ -336,6 +367,12 @@ def check_curriculum(config, trajectories, states_dir=None) -> dict:
         raise MissingInput(f"{config.name}: curriculum.phase_starts is {phase_share(config)} and {trajectories} holds "
                            f"no phase track (trajectory.json `phase`, scripts/phase_starts.py) of its seed states"
                            f"{_where('trajectories', trajectories)}")
+    lacking = dock_gaps(config, trajectories, states_dir)
+    if lacking:
+        raise MissingInput(f"{config.name}: it ends a missed whirlwind as a failure and draws phase starts, and "
+                           f"{trajectories} holds fewer than {MIN_DOCK_STARTS} `dock` phase tracks "
+                           f"(scripts/dock_starts.py) at {lacking} (door: its tracks): the share would go to the "
+                           f"other doors alone")
     return {**starts, **phases}
 
 
