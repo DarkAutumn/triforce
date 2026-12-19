@@ -360,8 +360,10 @@ For each visit needing a rewrite (`rewalk_visit`):
      again), at most `--restarts` (4) times a visit.
    - **Fastest**: passes go on past the first finisher, each bounded by the best so far, until `--patience` (2)
      passes in a row find nothing faster; with no finisher until the budget is spent, `HOPELESS` (3) passes in a
-     row in which no branch survives a segment, or `UNQUALIFIED_STOP` (8) finishers that all failed the criteria (a
-     drop left, say: the student's habit there, each paid with a replay; FableDemoImpl P2).
+     row in which no branch survives a segment, or `--unqualified-stop` (8) finishers that all failed the criteria (a
+     drop left, say: the student's habit there, each paid with a replay; FableDemoImpl P2). A retry round raises it:
+     2.0.5.0's first rewalk left 11 visits so, 8 of them for a bomb drop left (7x29, 7x1a, 1x23, 5x65), and a bigger
+     frame budget alone changed nothing, the stop coming first (DemoRun205, Dec 18).
 3. **The result**: `fixed` with its frames and the original's (`frames`, `baseline`, `over` = frames − baseline: at
    or under is ≤ 0), the corrections on its line (`corrections`: by kind, `bomb-masked`, `spoil-masked`,
    `sweep-masked`, `swing-put-right`, `judge-spoiler`); else dropped: `over-budget`, `no-safe-branch` (hopeless),
