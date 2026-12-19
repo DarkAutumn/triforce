@@ -9,6 +9,7 @@ visit spoils a bomb with a swing, takes the wrong swing (plain against split), o
                                        [--segment-frames F] [--act MODE] [--limit N] [--rooms ROOM ...]
                                        [--retry REASON ...] [--trace] [--estimate]
     python -m triforce.demo_rewrite finish --name NAME --base DEMOS [--install] [--min-fixed F] [--force] [--jobs N]
+                                       [--rerender [--parity-only] [--as NAME2]]
     python -m triforce.demo_rewrite status --name NAME
 
 **The three defects** (doc §1), each judged on the very play whose rows are kept: a **wrong swing**
@@ -1388,11 +1389,19 @@ def left_recording(v: dict) -> bool:
     return any(d['kind'] == LEFT for d in v.get('defects', ()))
 
 
-def parity(folder: Path, base: Path, by_step: dict, skip: set) -> dict:
+# ``finish --rerender`` (2.0.6.0, docs/bomb-proximity.md §9): what the corpus keeps of a visit's stored rows when the
+# observation changed since they were stored: its choices and what was allowed; the observations are today's.
+CHOICES = ('actions', 'mask')
+RERENDER_ROWS = 'rerender/rows'
+
+
+def parity(folder: Path, base: Path, by_step: dict, skip: set, keys: Optional[tuple] = None,
+           present: bool = False) -> dict:
     """The scan's rows of every route step not in ``skip`` (one not scanned whole) against the
     base's file of it (the converter's): the steps checked and those that differ (another commit's masks, a visit the
     converter dropped and the scan kept). A visit that left the recording (``--rewalk-left``) has no scan rows, and
-    the converter dropped it: it is in neither."""
+    the converter dropped it: it is in neither. ``keys``: only those arrays (``CHOICES`` when the base holds another
+    observation than the scan); ``present``: only the steps the base has a file of (a base of a few doors)."""
     checked, differ = 0, []
     for step, visits in sorted(by_step.items()):
         visits = [(line, v) for line, v in visits if not left_recording(v)]
@@ -1400,22 +1409,42 @@ def parity(folder: Path, base: Path, by_step: dict, skip: set) -> dict:
             continue
         path = base / V.demos_file(visits[0][1]['door'])
         if not path.is_file():
-            differ.append(f'{step}: no base file {path.name}')
+            if not present:
+                differ.append(f'{step}: no base file {path.name}')
             continue
         ours = concat([scan_rows(folder, line, v) for line, v in visits])
         with np.load(path) as theirs:
-            same = all(k in theirs.files and np.array_equal(ours[k], theirs[k]) for k in ours)
+            same = all(k in theirs.files and np.array_equal(ours[k], theirs[k]) for k in keys or ours)
         checked += 1
         if not same:
             differ.append(f"{step}: {path.name} ({len(ours['actions'])} rows scanned)")
     return {'checked': checked, 'differ': differ}
 
 
+def base_obs_problem(base: Path) -> Optional[str]:
+    """``finish --rerender``'s base must hold today's observation (``OBS_SPEC``'s widths, every key): the first
+    difference in its first file, else None."""
+    from ._native import OBS_SPEC                            # pylint: disable=import-outside-toplevel
+    from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
+    files = sorted(base.glob('*.npz'))
+    if not files:
+        return f'{base} holds no demonstration file'
+    with np.load(files[0]) as data:
+        for key, spec in OBS_SPEC.items():
+            name = 'mask' if key == MASK_KEY else f'obs/{key}'           # ``demos.demo_arrays``' names
+            if name not in data.files:
+                return f'{files[0].name} has no {name}'
+            if tuple(data[name].shape[1:]) != tuple(spec['shape']):
+                return f"{files[0].name}'s {name} is {tuple(data[name].shape[1:])}, today's {tuple(spec['shape'])}"
+    return None
+
+
 def recheck_visit(task: tuple) -> dict:
     """A fixed visit's stored rows (``rewalk/rows``) replayed and checked again (``replay_rows``: the criteria and the
-    three defects), the replay's rows equal to the stored ones array for array: its result line."""
+    three defects), the replay's rows equal to the stored ones array for array: its result line. With ``rerender``
+    (a path), only the choices (``CHOICES``) must be equal, and the replay's rows are written there."""
     import traceback                                         # pylint: disable=import-outside-toplevel
-    route, set_dir, row, path, frames = task
+    route, set_dir, row, path, frames, rerender = task
     out = {'key': visit_key(row), 'room': row['room']}
     try:
         with np.load(path) as stored:
@@ -1424,12 +1453,16 @@ def recheck_visit(task: tuple) -> dict:
         with tempfile.TemporaryDirectory(prefix='demo-rewrite-') as links:
             failure, again = replay_rows(row, route, replay, game, Path(links), list(arrays['actions']), frames,
                                          Aids())
+        keys = CHOICES if rerender else sorted(arrays)
         if failure is not None:
             out.update(ok=False, reason=failure['reason'], detail=failure['detail'])
-        elif sorted(again) != sorted(arrays) or not all(np.array_equal(again[k], arrays[k]) for k in arrays):
+        elif (not rerender and sorted(again) != sorted(arrays)) or \
+                not all(k in again and np.array_equal(again[k], arrays[k]) for k in keys):
             out.update(ok=False, reason='rows-differ', detail='the replay\'s rows are not the stored rows')
         else:
             out['ok'] = True
+            if rerender:
+                write_npz(Path(rerender), again)
     except Exception:                                        # noqa: BLE001  the visit's, written down
         out.update(ok=False, reason=EXCEPTION, detail=traceback.format_exc(limit=8))
     return out
@@ -1437,15 +1470,25 @@ def recheck_visit(task: tuple) -> dict:
 
 def finish(args) -> int:
     """The corpus (module doc): every fixed visit rechecked, the base's files, the rewritten steps' replaced, and the
-    manifest; ``--install``: the demos snapshot ``NAME``. Refused (without ``--force``) when scanned visits errored,
-    when the scan's rows of a step differ from the base's file, or when fewer than ``--min-fixed`` of the visits to
-    rewrite were fixed; without ``--allow-pending`` while visits wait to be rewalked."""
+    manifest; ``--install``: the demos snapshot ``NAME`` (``--as``: another name). Refused (without ``--force``) when
+    scanned visits errored, when the scan's rows of a step differ from the base's file, or when fewer than
+    ``--min-fixed`` of the visits to rewrite were fixed; without ``--allow-pending`` while visits wait to be rewalked.
+
+    ``--rerender`` (2.0.6.0, docs/bomb-proximity.md §9): the corpus under today's observation from a base the converter
+    wrote under it (refused otherwise), every visit's choices kept: parity and the recheck compare ``CHOICES`` alone,
+    a fixed visit's rows are its replay's, and a visit without a defect is its rows of the base's file (cut by the
+    scan's row counts). ``--parity-only``: the parity of the steps the base has a file of, nothing written."""
     from .demos import write_demos                           # pylint: disable=import-outside-toplevel
+    from ._native import OBS_SCHEMA_VERSION                  # pylint: disable=import-outside-toplevel
     import shutil                                            # pylint: disable=import-outside-toplevel
     folder = work_dir(args.name, args.work)
     plan = read_plan(folder)
     check_version(plan)
     base = base_folder(args.base)
+    if args.parity_only and not args.rerender:
+        raise CorpusError('--parity-only checks a --rerender base')
+    if args.rerender and (problem := base_obs_problem(base)) is not None:
+        raise CorpusError(f"--rerender needs a base under today's observation (schema {OBS_SCHEMA_VERSION}): {problem}")
     jobs.require_job()
     route = plan['route']
     scanned = latest_visits(Ledger(folder / SCAN_LEDGER).lines())
@@ -1461,14 +1504,20 @@ def finish(args) -> int:
     fixed_keys = {k for k in needs if rewalked.get(k, {}).get('status') == 'fixed'}
     header, sampled = V.read_sample(plan['sample'])
     unscanned = [r for r in sampled if visit_key(r) not in scanned]
-    checks = parity(folder, base, by_step, {r['step'] for r in unscanned})
+    checks = parity(folder, base, by_step, {r['step'] for r in unscanned}, CHOICES if args.rerender else None,
+                    present=args.parity_only)
+    if args.parity_only:
+        print(f"parity with {base}: {checks['checked']} steps checked, {len(checks['differ'])} differ"
+              + ''.join(f"\n  differs: {d}" for d in checks['differ']), flush=True)
+        return 1 if checks['differ'] or not checks['checked'] else 0
     if pending and not args.allow_pending:
         raise CorpusError(f"{len(pending)} visits to rewrite are not rewalked yet (e.g. {pending[0]}): run "
                           "`rewalk` to the end, or --allow-pending to leave them out")
     # Every fixed visit replayed and checked again: the criteria and the three defects on the very rows kept.
     by_key = {visit_key(r): r for r in sampled}
     stems = set_dirs(header)
-    work = [(route, stems[by_key[k]['set']], by_key[k], str(folder / REWALK_ROWS / rows_name(k)), rewalked[k]['frames'])
+    work = [(route, stems[by_key[k]['set']], by_key[k], str(folder / REWALK_ROWS / rows_name(k)), rewalked[k]['frames'],
+             str(folder / RERENDER_ROWS / rows_name(k)) if args.rerender else None)
             for k in sorted(fixed_keys)]
     results = []
     jobs.progress(0, len(work), 'visits', label='finish', force=True)
@@ -1500,7 +1549,8 @@ def finish(args) -> int:
                    f"{args.min_fixed:.0%}: rewalk --retry the drops"] if share < args.min_fixed else [])]
     if problems and not args.force:
         raise CorpusError('; '.join(problems) + ' (--force writes it anyway, the problems in its manifest)')
-    out = folder / CORPUS
+    name = args.as_name or args.name
+    out = folder / (CORPUS if name == args.name else f'{CORPUS}-{name}')
     from . import store                                      # pylint: disable=import-outside-toplevel
     if out.exists():
         store.make_writable(out)
@@ -1512,21 +1562,32 @@ def finish(args) -> int:
     jobs.progress(0, len(rewrite_steps), 'steps', label='finish', force=True)
     for done, step in enumerate(sorted(rewrite_steps), 1):
         visits = by_step[step]
+        file = V.demos_file(visits[0][1]['door'])
+        based, at = {}, 0
+        if args.rerender and (base / file).is_file():
+            with np.load(base / file) as rows:
+                based = {k: rows[k] for k in rows.files if k in CHOICES or k.startswith('obs/')}
         parts = []
         for line, v in visits:
             key = f"{line['key']}/{v['index']}"
+            own = None
+            if not left_recording(v):
+                own = scan_rows(folder, line, v)
+                if args.rerender:
+                    # The base's rows of this visit: parity proved its file is the scan's visits in this order.
+                    n = len(own['actions'])
+                    own, at = {k: a[at:at + n] for k, a in based.items()}, at + n
             if not v['defects']:
-                parts.append(scan_rows(folder, line, v))
+                parts.append(own)
             elif key in kept:
-                with np.load(folder / REWALK_ROWS / rows_name(key)) as fixed:
+                with np.load(folder / (RERENDER_ROWS if args.rerender else REWALK_ROWS) / rows_name(key)) as fixed:
                     parts.append({k: fixed[k] for k in fixed.files})
-        name = V.demos_file(visits[0][1]['door'])
         if parts:
-            write_demos(out / name, concat(parts), V.task_switches(steps[step]['specialist'], route))
-        elif (out / name).exists():
-            (out / name).unlink()
+            write_demos(out / file, concat(parts), V.task_switches(steps[step]['specialist'], route))
+        elif (out / file).exists():
+            (out / file).unlink()
         needed = [f"{l['key']}/{v['index']}" for l, v in visits if v['defects']]
-        replaced[step] = {'file': name, 'rows': int(sum(len(p['actions']) for p in parts)), 'visits': len(parts),
+        replaced[step] = {'file': file, 'rows': int(sum(len(p['actions']) for p in parts)), 'visits': len(parts),
                           'to_rewrite': len(needed), 'fixed': sum(k in kept for k in needed)}
         jobs.progress(done, len(rewrite_steps), 'steps', label='finish')
     rewalk_plan = plan.get('rewalk', {})
@@ -1534,7 +1595,8 @@ def finish(args) -> int:
              for l, _ in scanned.values()}
     fixed = [rewalked[k] for k in sorted(kept)]
     manifest = {
-        'kind': KIND, 'name': args.name, 'route': route, 'code': V.code_info(), 'created': time.time(),
+        'kind': KIND, 'name': name, 'route': route, 'code': V.code_info(), 'created': time.time(),
+        'obs_schema': OBS_SCHEMA_VERSION, 'rerender': {'from': args.name} if args.rerender else None,
         'swing_check': plan['swing_check'], 'criteria_version': plan['criteria_version'],
         'sample': {'path': plan['sample'], 'sha1': plan['sample_sha1']},
         'base': {'path': str(base), 'name': base.name, 'parity': checks},
@@ -1554,11 +1616,12 @@ def finish(args) -> int:
     print(f"corpus {out}: {len(replaced)} route steps' files replaced, every other file of {base} as it was",
           flush=True)
     if args.install:
-        done = store.install_snapshot('demos', args.name, out, note=f"demonstration rewrite of {plan['sample']} "
-                                      f"(student {rewalk_plan.get('student')})")
+        done = store.install_snapshot('demos', name, out, note=f"demonstration rewrite of {plan['sample']} "
+                                      f"(student {rewalk_plan.get('student')})"
+                                      + (f", rerendered from {args.name}" if args.rerender else ''))
         print(f"installed demos snapshot {done['name']} ({done['files']} files, sha256 {done['sha256'][:12]})")
     else:
-        print(f"install it: triforce-lead data install demos {args.name} --from {out}")
+        print(f"install it: triforce-lead data install demos {name} --from {out}")
     return 0
 
 
@@ -1625,6 +1688,13 @@ def main(argv=None) -> int:
                    help='the share of the visits to rewrite that must be fixed (default 0.5)')
     p.add_argument('--force', action='store_true', help='write it despite errors, a parity difference or the floor')
     p.add_argument('--jobs', type=int, default=8, help='processes rechecking the fixed visits')
+    p.add_argument('--rerender', action='store_true',
+                   help="the corpus under today's observation (docs/bomb-proximity.md §9): --base is the converter's "
+                        "run of the same sample on this code; the stored rows keep their actions and masks")
+    p.add_argument('--parity-only', dest='parity_only', action='store_true',
+                   help="with --rerender: the scan's actions and masks against the steps the base holds, then stop")
+    p.add_argument('--as', dest='as_name', default=None, metavar='NAME2',
+                   help='write and install the corpus under this name (the work folder keeps NAME)')
     p = sub.add_parser('status', help='the room table so far')
     common(p)
     args = parser.parse_args(argv)

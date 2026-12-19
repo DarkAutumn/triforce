@@ -934,7 +934,7 @@ def finish_case(tmp_path, monkeypatch, recheck=lambda task: {'key': S.visit_key(
         write_demos(base / f'mined-{door}.npz', S.concat([scanned_[(0, i)], scanned_[(1, i)]]))
     (base / 'mined-0_77c.npz').write_bytes(b'another step')
     args = SimpleNamespace(name='c1', work=str(tmp_path), base=str(base), install=False, allow_pending=False,
-                           min_fixed=0.5, force=False, jobs=1)
+                           min_fixed=0.5, force=False, jobs=1, rerender=False, parity_only=False, as_name=None)
     return folder, base, scanned_, fixed, args
 
 
@@ -1015,3 +1015,59 @@ def test_finish_copies_a_read_only_snapshot_and_runs_again(tmp_path, monkeypatch
         assert (folder / S.CORPUS / S.MANIFEST).is_file()
     finally:
         store.make_writable(base)
+
+
+def test_finish_rerenders_under_todays_observation_keeping_every_choice(tmp_path, monkeypatch):
+    """2.0.6.0 (docs/bomb-proximity.md §9): the base is the converter's run on today's code (the same visits, actions
+    and masks, other observations, wider); the fixed visit's replay gives its rows under today's observation. The
+    rewritten step's file is the fixed visit's replayed rows, then po/1's rows cut from the new base; the corpus goes
+    under the new name, its manifest saying the schema and where it came from."""
+    from triforce.demos import write_demos
+    folder, base, scanned_, fixed, args = finish_case(tmp_path, monkeypatch)
+    today = {key: {**r, 'obs/x': np.full((len(r['actions']), 3), 500.0 + r['actions'][0, 0], np.float32)}
+             for key, r in scanned_.items()}
+    new_base = tmp_path / 'base14'
+    for i, door in ((0, '5_65e'), (1, '5_66s')):
+        write_demos(new_base / f'mined-{door}.npz', S.concat([today[(0, i)], today[(1, i)]]))
+    replayed = {**fixed, 'obs/x': np.full((4, 3), 7.0, np.float32)}
+
+    def recheck(task):
+        if task[5] is not None:                                     # a rerender keeps the replay's rows
+            S.write_npz(Path(task[5]), replayed)
+        return {'key': S.visit_key(task[2]), 'room': '5x65', 'ok': True}
+    monkeypatch.setattr(S, 'recheck_visit', recheck)
+    monkeypatch.setattr(S, 'base_obs_problem', lambda base: None)
+    rerender = SimpleNamespace(**{**vars(args), 'base': str(new_base), 'rerender': True, 'as_name': 'c2'})
+    assert S.finish(rerender) == 0
+    out = folder / f'{S.CORPUS}-c2'
+    with np.load(out / 'mined-5_65e.npz') as data:
+        assert np.array_equal(data['actions'], np.concatenate([fixed['actions'], scanned_[(1, 0)]['actions']]))
+        assert np.array_equal(data['obs/x'], np.concatenate([replayed['obs/x'], today[(1, 0)]['obs/x']]))
+    assert (out / 'mined-5_66s.npz').read_bytes() == (new_base / 'mined-5_66s.npz').read_bytes()
+    manifest = json.loads((out / S.MANIFEST).read_text())
+    assert (manifest['name'], manifest['rerender'], manifest['obs_schema']) == ('c2', {'from': 'c1'}, 14)
+    assert manifest['base']['parity'] == {'checked': 2, 'differ': []}
+
+    # Without --rerender the new base differs from the scan's rows; a base under another observation is refused.
+    with pytest.raises(S.CorpusError, match='differ from the base'):
+        S.finish(SimpleNamespace(**{**vars(rerender), 'rerender': False}))
+    monkeypatch.setattr(S, 'base_obs_problem', lambda base: "mined-5_65e.npz's obs/link is (96,), today's (104,)")
+    with pytest.raises(S.CorpusError, match="today's observation"):
+        S.finish(rerender)
+
+
+def test_the_parity_only_rerender_checks_the_steps_a_base_holds(tmp_path, monkeypatch):
+    """One door converted first (docs/bomb-proximity.md §9's plan, step 1): its parity holds and nothing is written; a
+    mask the code no longer reproduces fails it."""
+    from triforce.demos import write_demos
+    folder, _, scanned_, _, args = finish_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(S, 'base_obs_problem', lambda base: None)
+    one = tmp_path / 'one'
+    write_demos(one / 'mined-5_66s.npz', S.concat([scanned_[(0, 1)], scanned_[(1, 1)]]))
+    check = SimpleNamespace(**{**vars(args), 'base': str(one), 'rerender': True, 'parity_only': True})
+    assert S.finish(check) == 0 and not (folder / S.CORPUS).exists()
+    other = {**scanned_[(1, 1)], 'mask': np.zeros_like(scanned_[(1, 1)]['mask'])}
+    write_demos(one / 'mined-5_66s.npz', S.concat([scanned_[(0, 1)], other]))
+    assert S.finish(check) == 1
+    with pytest.raises(S.CorpusError, match='--parity-only'):
+        S.finish(SimpleNamespace(**{**vars(check), 'rerender': False}))

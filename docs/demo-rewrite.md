@@ -430,6 +430,13 @@ of any version but 3. 2.0.5.0's sets are indexed by this code (version 3) from t
   and **the fixed visits' frames against their originals: how many at or under, and the distribution above**
   (`over`: count, median, p90, max); `hits: 0`.
 - **The snapshot**: `--install` makes it the demos snapshot `NAME` (immutable). Making it current is the lead's.
+- **A new observation** (2.0.6.0, `docs/bomb-proximity.md` §9): `finish ... --rerender [--parity-only] [--as NAME2]`
+  builds the corpus again under today's observation, every visit's choices kept, from a base the converter wrote on
+  this code (refused unless its files hold `OBS_SPEC`'s widths): parity and the recheck compare `actions` and `mask`
+  alone, a fixed visit's rows are its replay's (`rerender/rows`), a clean visit's are its rows of the base's file (cut
+  by the scan's row counts), and the corpus goes to `corpus-NAME2` and the snapshot `NAME2`, its manifest naming the
+  observation schema and the rewrite it came from. `--parity-only` checks the steps a base of a few doors holds and
+  writes nothing: the first check before converting the whole sample.
 
 ## 8. The cost
 
