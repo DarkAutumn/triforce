@@ -1525,15 +1525,21 @@ impl GameCompletion {
             self.step = self.adopt_plain_step(state, stretch);
         }
         // A whirlwind step not played out (Link left its room holding its progress: a missed whirlwind's retreat,
-        // `whirlwind_objective`) is never given up for an earlier step. Back in its room, from any side, it is played
-        // again (round 26: a missed whirlwind comes again only after the room is entered again; 0x0b's way out and back
-        // is the Lost Hills); any other room is off the route, its target the whirlwind's room (`pending_whirlwind`),
-        // so the neighbour leads straight back. `route_step_at` falls back on an earlier step of the same room and
-        // side: d3first's missed 0x3f dock warp (step 189) went N into 0x2f's step 186, its take-any cave and out
-        // again, or S through 0x4f into 0x3f's step 185 and on to the same (CaveReentry, Dec 17: 4-16% of the games
-        // that reach it, about 480 frames a loop).
+        // `whirlwind_objective`) is never given up for another step, earlier or later, but the one the whirlwind sets
+        // him down on (entered by `recorder`). Back in its room, from any side, it is played again (round 26: a missed
+        // whirlwind comes again only after the room is entered again; 0x0b's way out and back is the Lost Hills); any
+        // other room is off the route, its target the whirlwind's room (`pending_whirlwind`), so every room on the way
+        // leads back. `route_step_at` picks the first step of the room and side at or after the current one, else the
+        // first before it:
+        // - an earlier step: d3first's missed 0x3f dock warp (step 189) went N into 0x2f's step 186, its take-any cave
+        //   and out again, or S through 0x4f into 0x3f's step 185 and on to the same (CaveReentry, Dec 17: 4-16% of
+        //   the games that reach it, about 480 frames a loop);
+        // - a later step: the missed 0x55 dock warp (step 147) went W through 0x54 into 0x53 from E, step 155,
+        //   passing over the meat (0x34's shop, step 149) and the arrows (0x44's, 152), and Dungeon 7 ended at the
+        //   hungry Goriya (Inputs2051, Dec 18: 96 of 2.0.5.0's 130 games that missed it lost).
         if let Some(last) = self.last_step
-            && self.step.is_none_or(|s| s < last)
+            && self.step != Some(last)
+            && self.entry.as_deref() != Some(RECORDER)
             && self.map.routes[&self.route][last].exit == RECORDER
             && self.progress[last].matches(state)
         {
@@ -2448,7 +2454,15 @@ impl GameCompletion {
                     self.last_route = Some((key, shape, (Vec::new(), BTreeSet::new())));
                     return (Vec::new(), BTreeSet::new());
                 }
-                let route_next = self.route_next_with_progress(loc, state);
+                // On the way back to a pending whirlwind (`pending_whirlwind`) the route's own exits are no guide:
+                // its steps with Link's progress here are the ones after the whirlwind, which lead away from it
+                // (Inputs2051, Dec 18: out of a missed 0x55 dock warp 0x54's step 154 and 0x53's 155 sent Link W, on
+                // past the meat and the arrows, instead of E back to 0x55).
+                let route_next = if self.pending_whirlwind(state).is_some() {
+                    BTreeSet::new()
+                } else {
+                    self.route_next_with_progress(loc, state)
+                };
                 if !route_next.is_empty() {
                     let both: BTreeSet<MapLocation> =
                         next_rooms.intersection(&route_next).copied().collect();

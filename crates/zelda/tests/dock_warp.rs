@@ -438,3 +438,37 @@ fn the_dock_warps_land_whatever_way_link_faces_on_the_spot() {
         }
     }
 }
+
+/// Inputs2051 (Dec 18): a missed whirlwind at 0x55's dock (d3first step 147, the first dock warp) whose retreat goes W
+/// into 0x54. There the objective leads E straight back to 0x55, not W along the route's later steps (0x54's step 154,
+/// 0x53's 155). A Link who goes on W into 0x53 anyway is off the route there, not on step 155 (0x53 from E, out W):
+/// that later step passed over the meat (0x34's shop, step 149) and the arrows (0x44's, 152), and Dungeon 7 ended at
+/// the hungry Goriya. From 0x53 the objective leads E back through 0x54, and in 0x55 it is the whirlwind step again.
+/// The rooms are entered as the route's walked states of those doors (the same progress).
+#[test]
+fn a_missed_dock_warp_at_0x55_leads_back_and_skips_nothing() {
+    const ROUTE: &str = "d3first";
+    let Some(mut s) = off_the_raft("d3first_0_55n_v2_0", 0x1F, 3) else { return };
+    let map = Arc::new(GameMap::builtin()).route_map(ROUTE);
+    let step = map.routes[ROUTE].iter().position(|st| st.location() == ow(0x55) && st.exit == "recorder").unwrap();
+    let mut gc = GameCompletion::new(map, ROUTE, Some(step)).unwrap();
+    gc.objectives(None, s.state());
+    // The whirlwind came and went; back in the room, none was summoned (the entry clears it).
+    let back = s.state().clone();
+    zelda::Nes::poke(s.nes_mut(), SUMMONED, 1);
+    s.apply_ram(&[]);
+    let dock = s.state().clone();
+    gc.objectives(Some(&dock), &dock);
+    let (Some(west), Some(further)) = (view("d3first_0_54n_0"), view("d3first_0_53e_0")) else { return };
+    assert_eq!((west.full_location(), further.full_location()), (ow(0x54), ow(0x53)));
+    let walk = [(&dock, &west, ow(0x55)), (&west, &further, ow(0x54)), (&further, &west, ow(0x55))];
+    for (from, into, toward) in walk {
+        let objective = gc.objectives(Some(from), into);
+        let here = into.full_location();
+        assert_eq!(gc.step(), None, "{here}: off the route while the whirlwind is pending");
+        assert_eq!(objective.next_rooms, [toward].into(), "{here}: the way back to 0x55");
+    }
+    let objective = gc.objectives(Some(&west), &back);
+    assert_eq!(gc.step(), Some(step), "back in 0x55: the whirlwind step");
+    assert_eq!(objective.next_rooms, [ow(0x34)].into(), "the dock warp to the meat");
+}

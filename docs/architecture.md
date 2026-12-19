@@ -303,10 +303,12 @@ route step wants it) and in the objective (targets, outcomes).
   (0x45, where the whirlwind sets Link down; `game_map::WHIRLWIND_LANDINGS`, `check_whirlwinds`). Its target is
   Link's own tile on the coming whirlwind's row, the landing room the correct exit; a whirlwind that came and went
   (`zelda::whirlwind::Plan::Missed`) comes again only on a new room entry, so then the room's edges are retreats.
-  Until the whirlwind step is played out, no earlier route step is picked (`GameCompletion::pick_step`): back in its
-  room from any side it is the whirlwind step again, and any other room is off the route with the whirlwind's room
-  its target (CaveReentry, Dec 17: d3first's missed 0x3f dock warp had fallen back on 0x2f's step 186, the take-any
-  cave, or 0x3f-from-S's step 185).
+  Until the whirlwind step is played out, no other route step is picked, earlier or later, but the one the whirlwind
+  sets Link down on (`GameCompletion::pick_step`). Back in its room from any side it is the whirlwind step again; any
+  other room is off the route with the whirlwind's room its target, and the way there ignores the route's own exits
+  (`map_objective`: those of Link's progress are the later steps', leading away). Before: d3first's missed 0x3f dock
+  warp fell back on 0x2f's step 186 (the take-any cave) or 0x3f-from-S's step 185 (CaveEntry, Dec 17); a missed
+  0x55 warp went W through 0x54 into 0x53's step 155, past the meat and the arrows (Inputs2051, Dec 18).
   `waypoint: arrows` / `waypoint: food` on a shop's cave step: buy the cave room's game.yaml `treasure` at its
   `treasure_tile` (the target; `path_costs` keep the path off the other wares' squares, which a walk across buys);
   done once Link holds it (`InvArrow` `$659`, `InvFood` `$65D`), `missed` on leaving the room without it or when the
