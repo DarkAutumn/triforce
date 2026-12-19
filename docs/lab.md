@@ -981,6 +981,15 @@ frame, another machine at a decision or at the episode's end, an episode that en
 converted, dropped by reason, rows; per family the task's `demos: {files, groups}`, one group a step). Check the files
 with `scripts/demo_hits.py --bubbles` (a Bubble's touch is no hit, the index's rule).
 
+**2.0.5.1's demonstrations** (the lead, Dec 18): demos snapshot `261218-gen12`, mined from 2.0.5.0's 5,000 official
+games (150 qualifying visits a route step) and rewritten (`~/git/triforce-gen65/target/demo205/full/manifest-report.md`),
+named on `_generation.yaml`'s data line and at launch (`--data demos=261218-gen12`: installed, not the store's
+current). Every step is mined, 0x17's and 0x5d's too (2.0.5.0 kept their scripted `r59-*` pairs, which the snapshot
+does not hold); every task's `demos:` block names one `mined-<door>.npz` and one group a step at a clone weight of
+0.05. `tests/test_inputs.py` (`test_every_generation_tasks_demos_resolve_in_the_generations_snapshot`) resolves
+every block against the snapshot, checks each file against its door in the snapshot's `mined-demos.json` and that no
+file of it is left unnamed: a name the snapshot lacks would otherwise refuse the training at its launch.
+
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
 
 2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's

@@ -442,6 +442,41 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
     assert not wizzrobe.items.boomerang and not wizzrobe.items.candle
 
 
+# 2.0.5.1's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`; installed in
+# the store, not its current one).
+GENERATION_DEMOS = '261218-gen12'
+
+
+def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():
+    """2.0.5.1 (`target/demo205/demos_refs.py`'s check, made standing): `_generation.yaml`'s last data line names demos
+    snapshot GENERATION_DEMOS, and against it every d3first task's `demos:` block resolves (a name the snapshot lacks
+    refuses the training at launch, hours into a queue: ow-boulder and ow-moblin named 2.0.5.0's `r59-*` files, which
+    the mined and rewritten snapshot does not hold). One file and one group a route step, the file its door's
+    (`mined-<door>.npz`, the snapshot's `mined-demos.json`), no file of the snapshot left unnamed, and the clone
+    weight 0.05 everywhere (at 0.2 ow-boulder's training rolled back every update: `gen5-ow-boulder/c1`)."""
+    require_rom()
+    text = (ROOT / 'specialists' / 'd3first' / '_generation.yaml').read_text(encoding='utf-8')
+    assert re.findall(r'--data demos=([\w-]+)', text)[-1] == GENERATION_DEMOS
+    folder = Path.home() / 'triforce-shared' / 'data' / 'demos' / GENERATION_DEMOS      # the machine's store, read-only
+    if not folder.is_dir():
+        pytest.skip(f"needs the demos snapshot {GENERATION_DEMOS} ({folder.parent})")
+    tally = json.loads((folder / 'mined-demos.json').read_text(encoding='utf-8'))
+    doors = {step['door']: step for step in tally['steps'] if step['file']}
+    named = {}
+    for family in GENERATION:
+        config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
+        files, coeff, groups = inputs.task_demos(config, folder)        # MissingInput names what the folder lacks
+        if not files:
+            continue
+        assert coeff == 0.05, family
+        assert groups is not None and len(groups) == len(files) == len(set(groups)), family
+        for path, group in zip(files, groups):
+            assert path.name == f'mined-{group}.npz' == doors[group]['file'], (family, path.name, group)
+            assert doors[group]['family'] == family and doors[group]['rows'] > 0, (family, group)
+            assert named.setdefault(path.name, family) == family, f"{path.name}: {named[path.name]} and {family}"
+    assert sorted(named) == sorted(path.name for path in folder.glob('*.npz')), "a file of the snapshot no task names"
+
+
 def test_every_generation_task_draws_the_drop_state_by_one_rule_and_the_bosses_keep_their_bombs():
     """Round 43 (the owner, Nov 25): one rule in `_generation.yaml` for every teacher's task, no task file with a
     counter draw of its own: the forced-drop counters as real play holds them at a door (`drop_state: real`) and the

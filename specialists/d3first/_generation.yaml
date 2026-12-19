@@ -93,6 +93,12 @@ clips: {enabled: true, off_share: 0}
 # are demos snapshot 261214-gen11 (mined from those games' best visits, 150 a room, ox5d's scripted pair kept;
 # docs/decisions.md 2026-12-14), its tracks trajectories 261214-gen14 (`triforce/data_pins.yaml`):
 # `--data harvested=261214-gen6h --data demos=261214-gen11`.
+# 2.0.5.1 (Inputs2051, Dec 18): the demonstrations are demos snapshot 261218-gen12 (installed, not current; base
+# 261218-mined12): 2.0.5.0's 5,000 official games mined, 150 qualifying visits a route step, and rewritten (wrong
+# swings, missed and spoiled bombs, 9x42 under the new opening); 911,257 rows, no damage in any. Every step is mined
+# now: ox17's and ox5d's scripted pairs are out (`mined-0_17s.npz`, `mined-0_5dn.npz`). Every task's `demos:` block
+# resolves in it, one file and one group a route step, at 0.05 (tests/test_inputs.py):
+# `--data demos=261218-gen12`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
