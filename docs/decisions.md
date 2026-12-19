@@ -4830,6 +4830,23 @@ holds the research, the design and the proof.
   7. **The reset's bombs draw follows 2.0.5.0's real arrivals more closely.**
   8. **No time limit; check-ins once or twice a day, and a ledger.** "It would be helpful if you 'settled' some of
      the models and closed them as we go [...] Having a solid list of 'these are done, these are left and here's why
-     these aren't closed yet' is super helpful." The ledger is `docs/retrospectives/2.0.5.1-ledger.md`, kept current
+     these aren't closed yet' is super helpful." The ledger is `docs/retrospectives/2.0.6.0-ledger.md`, kept current
      by the lead and opened in every check-in.
 - **The goal:** an uncheated win under 30:00 (decisions above; AGENTS.md "Goal"). 2.0.5.0's best is 30:43.714.
+
+## 2026-12-19 — 2.0.5.1 becomes 2.0.6.0: the bomb proximity in the observation
+
+- **What:** 2.0.5.1 is cancelled as a number; the version being built is 2.0.6.0. Its one big change is the owner's
+  bomb-proximity design (backlog "Bombs spoiled by the sword in Darknut rooms: show the bomb, not the future"):
+  per monster a proximity to the live bomb's blast (0 for a Darknut whose shield parries it) and the bomb's position,
+  an observation change (a new observation schema), so a new GEN. Everything built for 2.0.5.1 is kept: the
+  rewritten demonstrations (`261218-gen12`), the split price, the Burn Unit, the dock warps taught, the play and
+  route fixes, the bombs draw, the data line, and the directive of 2026-12-18 (wins and speed, the ledger). Nothing
+  else is pulled in.
+- **Why:** 2.0.5.1's first teacher (Goriya) showed the rewritten demonstrations did not move the spoiled-bomb habit:
+  weapon bombs spoiled 33% against 2.0.5.0's teacher's 36% (49% from real arrivals). The reward pays a spoiling
+  swing as a hit at once and takes the bomb's credit back only when it settles, and the observation shows only that
+  a bomb is live, not where or what it will catch; so the network cannot connect the two. The owner (Dec 19): "THe
+  big change is the bomb proximity change. Note we are KEEPING all of the prework for this, but the change in the
+  proximity/obs just warrants a .6 instead of .5.1"; "Keeping the rewritten replays too."
+- **Ledger:** `docs/retrospectives/2.0.6.0-ledger.md` (was 2.0.5.1's).
