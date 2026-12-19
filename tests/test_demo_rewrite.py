@@ -1071,3 +1071,61 @@ def test_the_parity_only_rerender_checks_the_steps_a_base_holds(tmp_path, monkey
     assert S.finish(check) == 1
     with pytest.raises(S.CorpusError, match='--parity-only'):
         S.finish(SimpleNamespace(**{**vars(check), 'rerender': False}))
+
+
+def test_a_rerender_puts_a_visit_rewalked_whole_after_its_steps_base_rows(tmp_path, monkeypatch):
+    """po/1's 5x66 visit left the recording and was rewalked whole: the converter dropped it, so the base's file of
+    step 123 holds po/0's visit alone; the rerendered file is po/0's base rows, then po/1's replayed rows (no base rows
+    consumed for it). A base whose rows are not the scan's visits is refused, never cut wrong."""
+    from triforce.demos import write_demos
+    folder, _, scanned_, _, args = finish_case(tmp_path, monkeypatch)
+    line = S.Ledger(folder / S.SCAN_LEDGER).lines()[1]
+    line['visits'][1].update(defects=[{'k': 0, 'kind': S.LEFT, 'reason': 'diverged', 'detail': 'decision 1'}])
+    S.Ledger(folder / S.SCAN_LEDGER).append(line)
+    S.write_npz(folder / S.REWALK_ROWS / S.rows_name('po/1/1'), rows(6, 77))
+    S.Ledger(folder / S.REWALK_LEDGER).append({'key': 'po/1/1', 'status': 'fixed', 'frames': 400, 'baseline': 568,
+                                               'room': '5x66', 'seconds': 1.0, 'corrections': {}})
+    today = {key: {**r, 'obs/x': np.full((len(r['actions']), 3), 500.0, np.float32)} for key, r in scanned_.items()}
+    new_base = tmp_path / 'base14'
+    write_demos(new_base / 'mined-5_65e.npz', S.concat([today[(0, 0)], today[(1, 0)]]))
+    write_demos(new_base / 'mined-5_66s.npz', today[(0, 1)])
+
+    def recheck(task):                       # the replay's rows: the stored choices, today's observation
+        with np.load(task[3]) as stored:
+            again = {**{k: stored[k] for k in stored.files}, 'obs/x': np.full((len(stored['actions']), 3), 9.0,
+                                                                               np.float32)}
+        S.write_npz(Path(task[5]), again)
+        return {'key': S.visit_key(task[2]), 'room': '5x66', 'ok': True}
+    monkeypatch.setattr(S, 'recheck_visit', recheck)
+    monkeypatch.setattr(S, 'base_obs_problem', lambda base: None)
+    rerender = SimpleNamespace(**{**vars(args), 'base': str(new_base), 'rerender': True, 'as_name': 'c2'})
+    assert S.finish(rerender) == 0
+    with np.load(folder / f'{S.CORPUS}-c2' / 'mined-5_66s.npz') as data:
+        assert np.array_equal(data['actions'], np.concatenate([scanned_[(0, 1)]['actions'], rows(6, 77)['actions']]))
+        assert np.array_equal(data['obs/x'], np.concatenate([today[(0, 1)]['obs/x'], np.full((6, 3), 9.0)]))
+
+    # Forced past parity, a base one visit short is refused where it is cut.
+    write_demos(new_base / 'mined-5_65e.npz', today[(1, 0)])
+    with pytest.raises(S.CorpusError, match="are not visit|the base holds"):
+        S.finish(SimpleNamespace(**{**vars(rerender), 'force': True}))
+
+
+def test_a_rerender_base_must_hold_todays_observation_in_every_file(tmp_path):
+    """`base_obs_problem` on real layouts: today's widths pass; a file one block narrower (schema 13's `link`), one
+    missing a key, or one that is no demonstration file is named."""
+    from triforce import _native
+    from triforce.demos import write_demos
+    today = {('mask' if k == 'action_mask' else f'obs/{k}'): np.zeros((1, *spec['shape']),
+                                                                       bool if k == 'action_mask' else np.float32)
+             for k, spec in _native.OBS_SPEC.items()}
+    today['actions'] = np.zeros((1, 3), np.int64)
+    base = tmp_path / 'base'
+    write_demos(base / 'mined-a.npz', today)
+    assert S.base_obs_problem(base) is None
+    write_demos(base / 'mined-b.npz', {**today, 'obs/link': np.zeros((1, 96), np.float32)})
+    assert "mined-b.npz's obs/link is (96,), today's (104,)" == S.base_obs_problem(base)
+    write_demos(base / 'mined-b.npz', {k: v for k, v in today.items() if k != 'obs/entity_wizzrobe'})
+    assert S.base_obs_problem(base) == 'mined-b.npz has no obs/entity_wizzrobe'
+    (base / 'mined-b.npz').write_bytes(b'not a demonstration')
+    assert 'mined-b.npz is no demonstration file' in S.base_obs_problem(base)
+    assert S.base_obs_problem(tmp_path / 'empty') is not None

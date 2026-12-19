@@ -1422,20 +1422,24 @@ def parity(folder: Path, base: Path, by_step: dict, skip: set, keys: Optional[tu
 
 
 def base_obs_problem(base: Path) -> Optional[str]:
-    """``finish --rerender``'s base must hold today's observation (``OBS_SPEC``'s widths, every key): the first
-    difference in its first file, else None."""
+    """``finish --rerender``'s base must hold today's observation (``OBS_SPEC``'s widths, every key) in every file:
+    the first difference, else None."""
     from ._native import OBS_SPEC                            # pylint: disable=import-outside-toplevel
     from .model import MASK_KEY                              # pylint: disable=import-outside-toplevel
     files = sorted(base.glob('*.npz'))
     if not files:
         return f'{base} holds no demonstration file'
-    with np.load(files[0]) as data:
-        for key, spec in OBS_SPEC.items():
-            name = 'mask' if key == MASK_KEY else f'obs/{key}'           # ``demos.demo_arrays``' names
-            if name not in data.files:
-                return f'{files[0].name} has no {name}'
-            if tuple(data[name].shape[1:]) != tuple(spec['shape']):
-                return f"{files[0].name}'s {name} is {tuple(data[name].shape[1:])}, today's {tuple(spec['shape'])}"
+    for path in files:
+        try:
+            with np.load(path) as data:
+                for key, spec in OBS_SPEC.items():
+                    name = 'mask' if key == MASK_KEY else f'obs/{key}'   # ``demos.demo_arrays``' names
+                    if name not in data.files:
+                        return f'{path.name} has no {name}'
+                    if tuple(data[name].shape[1:]) != tuple(spec['shape']):
+                        return f"{path.name}'s {name} is {tuple(data[name].shape[1:])}, today's {tuple(spec['shape'])}"
+        except (OSError, ValueError) as error:
+            return f'{path.name} is no demonstration file ({error})'
     return None
 
 
@@ -1574,14 +1578,21 @@ def finish(args) -> int:
             if not left_recording(v):
                 own = scan_rows(folder, line, v)
                 if args.rerender:
-                    # The base's rows of this visit: parity proved its file is the scan's visits in this order.
+                    # The base's rows of this visit: parity proved its file is the scan's visits in this order; a base
+                    # that is not (a --force past parity) is refused here rather than cut wrong.
                     n = len(own['actions'])
-                    own, at = {k: a[at:at + n] for k, a in based.items()}, at + n
+                    cut = {k: a[at:at + n] for k, a in based.items()}
+                    if not cut or len(cut['actions']) != n or not np.array_equal(cut['actions'], own['actions']):
+                        raise CorpusError(f"{file}: the base's rows at {at} are not visit {key}'s ({n} scanned rows): "
+                                          "--rerender cuts the base by the scan's visits")
+                    own, at = cut, at + n
             if not v['defects']:
                 parts.append(own)
             elif key in kept:
                 with np.load(folder / (RERENDER_ROWS if args.rerender else REWALK_ROWS) / rows_name(key)) as fixed:
                     parts.append({k: fixed[k] for k in fixed.files})
+        if args.rerender and based and at != len(based['actions']):
+            raise CorpusError(f"{file}: the base holds {len(based['actions'])} rows, the scan's visits {at}")
         if parts:
             write_demos(out / file, concat(parts), V.task_switches(steps[step]['specialist'], route))
         elif (out / file).exists():

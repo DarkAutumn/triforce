@@ -241,7 +241,9 @@ fn a_bomb_at_the_route_wall_hits_and_a_second_one_there_misses() {
 const OBJ_STATE: u16 = 0xAC;
 const OBJ_TIMER: u16 = 0x28;
 const BOMB: u16 = 0x10;
-const FACING_E: u8 = 1;
+const ZOL: u8 = 0x13;
+/// The sword's grade (`Var::Sword`): 1 the wooden sword.
+const SWORD_GRADE: u16 = 0x657;
 
 fn link_col(name: &str) -> usize {
     env::observation::feature_names().link.iter().position(|n| n == name).unwrap()
@@ -321,31 +323,56 @@ fn bomb_terms(rewards: &[(&'static str, f64)]) -> f64 {
     rewards.iter().filter(|(n, _)| matches!(*n, "penalty-unlanded-credit" | "penalty-bomb-spoiled")).map(|(_, v)| v).sum()
 }
 
-/// One garden play: BOMB E onto a Darknut's side, WAIT 4 until `left` frames or fewer of the fuse are left, SWORD E
-/// onto it, then WAIT 8 until the bomb ends. (the swing step's bomb terms, the later steps' bomb terms, the bomb's
-/// record.)
-fn swing_into_the_fuse(left: u8, skip_look_ahead: bool) -> Option<(f64, f64, BombEnd)> {
-    let mut env = garden_with(&[(176, 125, FACING_N)], skip_look_ahead)?;
-    // Below full hearts: SWORD swings the blade alone (no beam to look ahead).
-    env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0x21), (Var::PartialHearts, 0x80)]);
-    env.step(act("BOMB E")).unwrap();
-    let peek = |env: &Env, addr: u16| env.session().state().peek(addr);
-    while peek(&env, OBJ_STATE + BOMB) == 0x12 && peek(&env, OBJ_TIMER + BOMB) > left {
-        env.step(act("WAIT 4")).unwrap();
+/// One play's bomb charge: on the swing step, on the steps after it, and the bomb's record.
+struct Play {
+    swing: f64,
+    later: f64,
+    end: BombEnd,
+}
+
+/// One garden play twice in lockstep, in training (the swing step judged, `Change::relook`) and with bombs alone
+/// looked ahead (`skip_look_ahead`: no relook, the settlement charges): BOMB E onto a monster of type `kind` on the
+/// bomb, WAIT 4 until `left` frames or fewer of the fuse are left, SWORD E onto it, then WAIT 8 until the bomb ends.
+/// After every step the two machines, observations and frame counts are the same: the relook leaves nothing behind.
+fn lockstep(kind: u8, left: u8) -> Option<[Play; 2]> {
+    let mut envs = [garden_with(&[(176, 125, FACING_N)], false)?, garden_with(&[(176, 125, FACING_N)], true)?];
+    for env in &mut envs {
+        if kind != BLUE_DARKNUT {
+            zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_TYPE + 1, kind);
+            zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_HP + 1, 0x20);
+        }
+        // Below full hearts: SWORD swings the blade alone (no beam to look ahead); the wooden sword splits a Zol.
+        let sword = if kind == ZOL { 1 } else { env.session().state().peek(SWORD_GRADE) };
+        env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0x21), (Var::PartialHearts, 0x80), (Var::Sword, sword)]);
     }
-    assert_eq!(peek(&env, OBJ_STATE + BOMB), 0x12, "still in the fuse");
-    env.session_mut().apply_ram(&[(Var::LinkDirection, FACING_E)]);
-    let swing = bomb_terms(&env.step(act("SWORD E")).unwrap().info.rewards);
-    let mut later = 0.0;
+    let step = |envs: &mut [Env; 2], action: &str| -> [f64; 2] {
+        let [a, b] = envs;
+        let (ra, rb) = (a.step(act(action)).unwrap(), b.step(act(action)).unwrap());
+        assert_eq!(*zelda::Nes::ram(a.session().nes()), *zelda::Nes::ram(b.session().nes()), "{action}: the machines");
+        assert_eq!((ra.obs, ra.info.total_frames), (rb.obs, rb.info.total_frames), "{action}: what the step saw");
+        [bomb_terms(&ra.info.rewards), bomb_terms(&rb.info.rewards)]
+    };
+    step(&mut envs, "BOMB E");
+    let fuse = |env: &Env| (env.session().state().peek(OBJ_STATE + BOMB), env.session().state().peek(OBJ_TIMER + BOMB));
+    while fuse(&envs[0]).0 == 0x12 && fuse(&envs[0]).1 > left {
+        step(&mut envs, "WAIT 4");
+    }
+    assert_eq!(fuse(&envs[0]).0, 0x12, "still in the fuse");
+    let swing = step(&mut envs, "SWORD E");
+    let mut later = [0.0; 2];
     for _ in 0..30 {
-        if env.bomb_audit().pending().is_empty() {
+        if envs[0].bomb_audit().pending().is_empty() {
             break;
         }
-        later += bomb_terms(&env.step(act("WAIT 8")).unwrap().info.rewards);
+        let [x, y] = step(&mut envs, "WAIT 8");
+        (later[0], later[1]) = (later[0] + x, later[1] + y);
     }
-    let ended = env.bomb_audit().ended.clone();
-    assert_eq!(ended.len(), 1, "{ended:?}");
-    Some((swing, later, ended[0].clone()))
+    let play = |i: usize| {
+        let ended = envs[i].bomb_audit().ended.clone();
+        assert_eq!(ended.len(), 1, "{ended:?}");
+        Play { swing: swing[i], later: later[i], end: ended[0].clone() }
+    };
+    Some([play(0), play(1)])
 }
 
 /// The owner's decision 4 (Dec 19): a swing that spoils the bomb is charged on its own step and the settlement charges
@@ -359,21 +386,35 @@ fn a_spoiling_swing_is_charged_on_its_step_and_the_settlement_not_again() {
     }
     let (mut spoils, mut lands) = (0, 0);
     for left in [44, 36, 28, 20, 12, 8] {
-        let (swing, later, end) = swing_into_the_fuse(left, false).unwrap();
-        let (late_swing, late, late_end) = swing_into_the_fuse(left, true).unwrap();
-        let waits = format!("{left} frames left");
-        assert_eq!((end.spoiled, end.hurt), (late_end.spoiled, late_end.hurt), "{waits}: the same play");
-        assert_eq!(late_swing, 0.0, "{waits} waits: no relook, nothing on the swing");
-        assert!((swing + later - late).abs() < 1e-9, "{waits} waits: {swing} + {later} against {late}");
+        let [judged, settled] = lockstep(BLUE_DARKNUT, left).unwrap();
+        let (swing, later, end) = (judged.swing, judged.later, &judged.end);
+        assert_eq!((end.spoiled, end.hurt), (settled.end.spoiled, settled.end.hurt), "{left} left: the same play");
+        assert_eq!(settled.swing, 0.0, "{left} left: no relook, nothing on the swing");
+        assert!((swing + later - settled.later).abs() < 1e-9, "{left} left: {swing} + {later} against {}", settled.later);
         if end.spoiled {
             spoils += 1;
             assert!(end.spoiled_by_swing, "{end:?}");
-            assert!(swing < -0.25 && later == 0.0, "{waits} waits: charged on the swing {swing}, then {later}");
+            assert!(swing < -0.25 && later == 0.0, "{left} left: charged on the swing {swing}, then {later}");
         } else {
             lands += 1;
-            assert!(end.hurt && swing == 0.0 && later == 0.0, "{waits} waits: {swing} {later} {end:?}");
+            assert!(end.hurt && swing == 0.0 && later == 0.0, "{left} left: {swing} {later} {end:?}");
         }
     }
-    assert!(spoils > 0, "some swing in the fuse spoils the bomb");
-    eprintln!("{spoils} spoiling swings, {lands} early swings the bomb survived");
+    // Measured: the swing 44 frames before the blast flashes the Darknut for about 32: the bomb lands; every later one
+    // spoils it.
+    assert!(spoils > 0 && lands > 0, "{spoils} spoiling swings, {lands} early swings the bomb survived");
+}
+
+/// A Zol the wooden sword splits in the fuse (asm:Zol_CheckCollisions: damage `$10` splits it): its slot may hold a
+/// child Gel when the blast comes, which is no hit on the Zol. The split leaves the bomb nothing pending, so the
+/// ledger settles it on the splitting step in training and out of it alike: the whole charge lands on the swing.
+#[test]
+fn a_swing_that_splits_the_bombs_zol_is_charged_on_its_step() {
+    if open_core().is_none() {
+        return;
+    }
+    let [judged, settled] = lockstep(ZOL, 20).unwrap();
+    assert!(judged.end.spoiled && judged.end.spoiled_by_swing, "{:?}", judged.end);
+    assert!(judged.swing < -0.25 && judged.later == 0.0, "{} then {}", judged.swing, judged.later);
+    assert_eq!((judged.swing, judged.later), (settled.swing, settled.later), "{:?}", settled.end);
 }

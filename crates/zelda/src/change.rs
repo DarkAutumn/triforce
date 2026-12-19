@@ -686,14 +686,16 @@ impl Change {
         m.nes.restore_keeping_frame(&saved, rendered);
     }
 
-    /// 2.0.6.0 (the owner, Dec 19: a spoiling swing is charged on the swing step itself; `docs/bomb-proximity.md`
-    /// §8.2): each bomb prediction whose pending target a swing touched this step ([`Credit::swung`]) and that is still
-    /// pending after the step's settlement, judged now. A touched target the ledger no longer holds pending (landed,
-    /// killed first, or split: a Zol or Vire the swing split is gone) is no relook's: landed and killed first are
-    /// none of the charge's, a split one is spoiled outright. A pending one is spoiled when the bomb, played out again
-    /// from here ([`blast_victims`]: the swing's flash and shove in the state), no longer hurts it. The spoiled
-    /// targets are charged in the ledger ([`FutureCreditLedger::charge`]) and reported ([`Credit::spoiled`]); a
-    /// target already charged is not judged again.
+    /// 2.0.6.0 (the owner, Dec 19: "a sword hit (or beam) on a monster inside a live bomb's reach pays the bomb's lost
+    /// credit on that swing"; `docs/bomb-proximity.md` §8.2): each bomb prediction whose pending target a swing
+    /// touched this step ([`Credit::swung`]) and that is still pending after the step's settlement, judged now, for
+    /// the touched targets that stood in its blast box at the step's start, the bomb live (`$12`/`$13`;
+    /// [`crate::bombs::in_blast_reach`]): a swing elsewhere, or after the blast, is left to the settlement. A touched
+    /// target the ledger no longer holds pending (landed, killed first, or split: a Zol or Vire the swing split is
+    /// gone) is no relook's: landed and killed first are none of the charge's, a split one is spoiled outright. A
+    /// pending one is spoiled when the bomb, played out again from here ([`blast_victims`]: the swing's flash and
+    /// shove in the state), no longer hurts it. The spoiled targets are charged in the ledger
+    /// ([`FutureCreditLedger::charge`]) and reported ([`Credit::spoiled`]); a target already charged is not judged again.
     fn relook<N: Nes>(&mut self, m: &mut Machine<N>, ledger: &mut FutureCreditLedger) {
         let mut ids: Vec<u64> = self.credit.swung.iter().map(|&(id, _, _)| id).collect();
         ids.sort_unstable();
@@ -706,7 +708,10 @@ impl Change {
             let mut targets: Vec<u8> = self.credit.swung.iter().filter(|s| s.0 == id).map(|s| s.1).collect();
             targets.sort_unstable();
             targets.dedup();
-            targets.retain(|t| !p.charged.contains(t) && !p.landed.contains(t) && !p.killed_first.contains(t));
+            let reach = |t: &u8| crate::bombs::in_blast_reach(self.previous.ram(), usize::from(*t), weapon_slot(weapon));
+            targets.retain(|t| {
+                !p.charged.contains(t) && !p.landed.contains(t) && !p.killed_first.contains(t) && reach(t)
+            });
             let (pending, mut spoiled): (Vec<u8>, Vec<u8>) = targets.into_iter().partition(|&t| p.pending(t) > 0);
             if !pending.is_empty() {
                 let hurt = blast_victims(m, weapon);
@@ -721,8 +726,8 @@ impl Change {
 
 /// The object slots bomb `weapon`'s own blast hurts (a drop or a kill by its slot) played out from the machine as it
 /// stands: Link still, hearts held full, the other weapon slots zeroed (as [`Change::predict`]), until the bomb has
-/// left its fuse and its blast (asm:Bomb_Update) or play stops (another game mode: a room change, game over). The
-/// machine is restored. At most `$30 + $18` frames.
+/// left its fuse and its blast (asm:Bomb_Update; `$30 + $18` frames while its timer ticks) or play stops (another game
+/// mode: a room change, game over), at most [`LOOK_AHEAD_MAX_FRAMES`]. The machine is restored.
 fn blast_victims<N: Nes>(m: &mut Machine<N>, weapon: AnimationKind) -> Vec<u8> {
     const GAME_MODE: usize = 0x12;
     const PLAY: u8 = 5;
@@ -747,7 +752,15 @@ fn blast_victims<N: Nes>(m: &mut Machine<N>, weapon: AnimationKind) -> Vec<u8> {
     }
     m.nes.restore_keeping_frame(&saved, rendered);
     let own = weapon_bits(weapon);
-    log.hits.iter().filter(|h| h.weapons & own != 0 && (h.damage > 0 || h.killed)).map(|h| h.slot).collect()
+    // A slot that split (a Zol or Vire the swing hit splitting in the window) may hold a child after it: the blast's
+    // hits there are no hits on the monster the swing touched (as `Change::predict`).
+    let split_at: Vec<(u8, u64)> = log.hits.iter().filter(|h| h.split).map(|h| (h.slot, h.frame)).collect();
+    let reborn = |h: &crate::ledger::FrameHit| split_at.iter().any(|&(slot, at)| slot == h.slot && h.frame > at);
+    log.hits
+        .iter()
+        .filter(|h| h.weapons & own != 0 && (h.damage > 0 || h.killed) && !reborn(h))
+        .map(|h| h.slot)
+        .collect()
 }
 
 /// The look-ahead zeroes every weapon slot but the one it follows.

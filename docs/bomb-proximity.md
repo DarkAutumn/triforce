@@ -193,7 +193,11 @@ pins it: the swing step 0, the settlement −0.50.
 
 On a step whose `Credit::swung` names a pending bomb prediction (a swing touched one of its pending targets and did
 not kill it), whose bomb is still pending after the step's settlement, and only under `LookAhead::All` (training;
-evaluation and chains score no rewards), for each touched target not already charged:
+evaluation and chains score no rewards), for each touched target not already charged that stood **inside the live
+bomb's reach at the step's start** (the owner's words: "a sword hit (or beam) on a monster inside a live bomb's
+reach"; `zelda::bombs::in_blast_reach`: the bomb in its fuse or blast, the target's middle in its `$18` box; the
+step's start because the swing's shove is part of the spoil). A swing on a target outside the box, or after the
+blast, is left to the settlement, as before:
 
 - **A split** (the swing split a Zol or a Vire: the ledger dropped the target's pending credit, the target is gone):
   spoiled outright, no look-ahead.
@@ -394,3 +398,23 @@ parry), no leak found, no double charge in the totals. Its findings and what cha
 | 10 | The block's columns jumped with two bombs | A fuse block and a blast block (§4) |
 | 11 | `blast_left` off by one; Dodongo's mask before its first update; not-tested monsters; Bubbles | (t − 1)/23 (§4); Dodongo 0 by type; stated (§2) |
 | 12 | Rerender: parity only after the long run; no schema in the manifest; `--as`; a stale yaml note | One step first (§9); the manifest's schema, the base's widths refused, `--as`; `_staged_kills_off.yaml` fixed |
+
+## 14. The code review (fable, Dec 19)
+
+Verdict: ship after fixes; no double or lost charge, no duplicate-name panic, no leak, the modelling matches the
+disassembly, `Price::of` equals the old `take_back` in every case. Its findings and what changed:
+
+| # | Finding | Done |
+|---|---|---|
+| 1 | The early charge did not test that the bomb was live or the target in its reach (a swing during the clouds on a target the blast missed by itself was charged) | The owner's literal gate, `in_blast_reach` at the step's start (§8.2); a unit test |
+| 2 | Nothing proved the relook leaves the machine as it was; no split case | The real-game tests run the training env and a `skip_look_ahead` env in lockstep, the machines, observations and frame counts equal after every step; a Zol the wooden sword splits is charged on its swing step in both (the split leaves the bomb nothing pending, so the ledger settles it there; with another target still pending, `relook` charges the split one outright), and `blast_victims` ignores a split slot's child, as `predict` does |
+| 3 | The real-game test never asserted an early swing survives | `lands > 0` (measured: the swing 44 frames before the blast survives, the later five spoil) |
+| 4 | The suite is red until the re-conversion | The darknut demos test is a strict `xfail` naming the gate: it flips (and fails as an unexpected pass) once `_generation.yaml` names the schema 14 corpus |
+| 5 | `--rerender` cut the base without checking | Each visit's cut must have its row count and the scan's actions; the file's rows must all be used; else refused |
+| 6 | Rerender tests missed `base_obs_problem` and a visit rewalked whole | Both tested |
+| 7 | `base_obs_problem` checked one file | Every file |
+| 8 | Simulated tries (`try_swing`) pay for relooks | Not changed: demo-rewrite tooling only, not the training path |
+| 9 | The frame bound in `blast_victims`' doc | Reworded |
+
+Left open (predates this change): a chain's `RewardTrack` restart clears the critic while the ledger may hold a
+prediction pending in the room; its settlement (and now its early charge) would find no price.

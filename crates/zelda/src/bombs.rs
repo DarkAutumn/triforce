@@ -239,11 +239,24 @@ pub fn blast_proximity(ram: &[u8], slot: usize, bomb: &LiveBomb) -> f32 {
     {
         return 0.0;
     }
-    let middle_x = i32::from(ram[OBJ_X + slot]) + if attr & ATTR_HALF_WIDTH != 0 { 4 } else { 8 };
+    (1.0 - blast_gap(ram, slot, bomb) / PROXIMITY_RANGE).max(0.0)
+}
+
+/// The pixels object slot `slot`'s middle (asm:Obj_GetMiddle) lies outside `bomb`'s blast box, X and Y summed, on the
+/// integers: 0 inside, where the blast tests it (asm:Bomb_CheckBombOrFireVsMonster: under `$18` on both axes).
+pub fn blast_gap(ram: &[u8], slot: usize, bomb: &LiveBomb) -> f32 {
+    let half = ram[OBJ_ATTR + slot] & ATTR_HALF_WIDTH != 0;
+    let middle_x = i32::from(ram[OBJ_X + slot]) + if half { 4 } else { 8 };
     let middle_y = i32::from(ram[OBJ_Y + slot]) + 8;
     let outside = |a: i32, b: u8| ((a - (i32::from(b) + 8)).abs() - (i32::from(BLAST_REACH) - 1)).max(0) as f32;
-    let gap = outside(middle_x, bomb.x) + outside(middle_y, bomb.y);
-    (1.0 - gap / PROXIMITY_RANGE).max(0.0)
+    outside(middle_x, bomb.x) + outside(middle_y, bomb.y)
+}
+
+/// Object slot `slot` stands inside the blast box of Link's bomb in object slot `bomb_slot` (`$10`/`$11`), that bomb
+/// live (its fuse or its blast): the owner's "a monster inside a live bomb's reach" (Dec 19; `docs/bomb-proximity.md`
+/// §8.2), whose swing step is charged a spoil.
+pub fn in_blast_reach(ram: &[u8], slot: usize, bomb_slot: u8) -> bool {
+    live_blasts(ram).iter().any(|b| b.slot == bomb_slot && blast_gap(ram, slot, b) == 0.0)
 }
 
 /// Where a BOMB in `d` lands from `state`: 16 px ahead of Link, facing `d`, on the frame its press comes after the

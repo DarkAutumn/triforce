@@ -2990,4 +2990,21 @@ mod tests {
         bomb(&mut swapped, 0x11, 0x13, 0x01, (40, 100), 1);
         assert_eq!(link_bombs(&once(&swapped))[l::BOMB_BLAST - l::BOMB_FUSE + l::BOMB_FRAMES], 0.0);
     }
+
+    /// The owner's "a monster inside a live bomb's reach" (`zelda::bombs::in_blast_reach`, the swing-step charge's
+    /// gate): in the box of the bomb in that slot, the bomb in its fuse or its blast; not one pixel out, not the other
+    /// slot's, not once the bomb is in its clouds.
+    #[test]
+    fn a_monster_in_a_live_bombs_reach() {
+        use zelda::bombs::in_blast_reach;
+        let mut ram = room(100, 150);
+        put(&mut ram, 1, enemy::STALFOS, 0, (123, 100));
+        put(&mut ram, 2, enemy::STALFOS, 0, (124, 100));
+        bomb(&mut ram, 0x10, 0x12, 0x20, (100, 100), 1);
+        assert!(in_blast_reach(&ram, 1, 0x10) && !in_blast_reach(&ram, 2, 0x10) && !in_blast_reach(&ram, 1, 0x11));
+        ram[OBJ_STATE + 0x10] = 0x13;
+        assert!(in_blast_reach(&ram, 1, 0x10));
+        ram[OBJ_STATE + 0x10] = 0x14;
+        assert!(!in_blast_reach(&ram, 1, 0x10), "the clouds hurt nothing");
+    }
 }
