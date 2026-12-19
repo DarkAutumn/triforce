@@ -1303,6 +1303,12 @@ paired on fresh seeds and 9x16's hits a visit.
     new macro) rather than converted. (2) The spoil check let through swings that the bomb record then caught (19 of
     the proof's 170 branches): only waste, since every kept visit is re-checked, but worth a look. (3) `after.tfreplay`
     has no DECISIONS stream, so `--thoughts` shows nothing on a rewritten visit.
+- **The student walks out past a bomb drop** (DemoRun205, Dec 18): in the demonstration rewrite, the visits that
+  resisted (7x29, 7x1a, 5x65, 1x53) all ended with a drop left: a changed fight makes a bomb or heart drop appear and
+  2.0.5.0's network leaves the room without it (the visit criteria's drop rules catch it; the rewrite has no aid for
+  it, only a higher give-up limit, `rewalk --unqualified-stop`). The same habit as the bomb economy's: 3,190 visits
+  of the 5,000 games fail on a bomb drop left, 6,413 on a heart or fairy left while hurt. For 2.0.5.1: read each
+  teacher's drops left beside its wins and time (teacher_check already counts them).
 - **QUESTION FOR THE OWNER, 2.0.5.1: cheated wall bombs now cost almost every uncheated win** (Stage2Run205 and
   PPOPrep205, Dec 17; `~/git/triforce-s2prep-205/target/s2-205/official/speed-*.md`). 2.0.5.0's student c1-768 wins
   587 / 580 of 1000 (2.0.4.0 landed: 591 / 623) at a median win of 31:58 against 34:10 (−132 to −137 s paired), but
