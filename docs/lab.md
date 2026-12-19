@@ -1079,20 +1079,24 @@ timers are counted in the NMI and run through it (asm:Nmi_Isr@UpdateTimers; zeld
 the Zora comes out of each freeze a state further on its cycle (one that had sunk is a new Zora surfacing on another
 square in the wait), a fireball it holds flies at once, one in the air goes on from where it stood. So the moment
 of the play decides, by what is in the air and where the Zora is in its cycle; where the next Zora surfaces is the
-part nobody can see. A RECORDER played at once from 196 dock starts of 0x3f (built from 2.0.4.0's arrivals,
+part nobody can see. A RECORDER played at once from 196 dock starts of each dock (built from 2.0.4.0's arrivals,
 `261214-gen6h`, as a smoke of the builder; the generation's are built from 2.0.5.0's):
 
-| the Zora at the play | starts | missed at once |
-|---|---:|---:|
-| sunk (its mound of 96 frames), no fireball out | 39 | 5.1% |
-| surfaced, before its shot | 18 | 11.1% |
-| rising (the mound of 32 frames) | 30 | 20.0% |
-| sunk, its fireball still out | 61 | 23.0% |
-| surfaced, after its shot | 46 | 41.3% |
-| all (2 more with no Zora) | 196 | 22.4%, and 5.6% carried off elsewhere or rafted away |
+| the Zora at the play | 0x3f starts | missed at once | 0x55 starts | missed at once |
+|---|---:|---:|---:|---:|
+| sunk (its mound of 96 frames), no fireball out | 39 | 5.1% | 68 | 5.9% |
+| surfaced, before its shot | 18 | 11.1% | 9 | 11.1% |
+| rising (the mound of 32 frames) | 30 | 20.0% | 30 | 0.0% |
+| sunk, its fireball still out | 61 | 23.0% | 33 | 15.2% |
+| surfaced, after its shot | 46 | 41.3% | 51 | 19.6% |
+| all (0x3f: 2 more with no Zora; 0x55: 5 with it under) | 196 | 22.4%, and 5.6% carried off elsewhere or rafted away | 196 | 10.2%, the other 176 carried |
 
-The missed plays' hits fell 6-49 frames after the freeze (median 34). A play at a moment drawn blind misses about
-one time in five; 2.0.5.0's own moments miss 6.6%.
+The missed plays' hits fell 6-49 frames after the freeze at 0x3f (median 34) and 7-105 at 0x55 (median 18). A play
+at a moment drawn blind misses about one time in five at 0x3f and one in ten at 0x55 (the whirlwind reaches X `$20`
+in about 19 frames, X `$58` in about 47); 2.0.5.0's own moments miss 6.6% and 3.3%. The order of the Zora's states
+is the same at both docks but for the rising mound. The builder's walk to 0x55's spot loses more than 0x3f's: 196
+starts kept of 307 walks (85 left the room on the way through the wrap, 21 ended off the grid, 5 off the row in the
+wait) against 196 of 239.
 
 - **The ending.** `endings: {whirlwind-missed: soft-failure}`: the step on which the room's whirlwind has left the
   screen without Link ends the episode as a failure (`env::rewards::whirlwind_missed`,
