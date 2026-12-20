@@ -1781,3 +1781,10 @@ here is scheduled; each names its first test.
   once in 6 ms in the full parallel suite on r45-int `8b1be523` (load about 45, two trainings), passed 3 of 3 alone
   (`-n 0`). No traceback was kept in the timing log. Find what it races on (a fixture shared between workers, or the
   pool's first reset racing `wait_idle`) before it hides a real failure.
+- **The target's path distance saturates at 32 tiles in the observation** (`TARGET_DISTANCE_SCALE`; found Dec 20 by
+  Stage1Run206b at 3x4b S, `~/git/triforce-gen69/target/s1run206/stallprobe.py`): where the way to a target is a long
+  detour (3x4b's key inside the block C, Link in the bottom lane east of x≈150), the distance reads 1.0 whatever Link
+  does and only the first-step direction tells the network which way to go (the reward still pays the full
+  difference). `gen7-walkers/r1` dithered there in 10 of 300 visits while the path map and reward were right. A
+  longer scale (or a second, coarser distance) is an observation change for a future schema; measure how often a
+  route target sits past 32 tiles first.
