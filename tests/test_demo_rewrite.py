@@ -1046,7 +1046,8 @@ def test_finish_rerenders_under_todays_observation_keeping_every_choice(tmp_path
     assert (out / 'mined-5_66s.npz').read_bytes() == (new_base / 'mined-5_66s.npz').read_bytes()
     manifest = json.loads((out / S.MANIFEST).read_text())
     assert (manifest['name'], manifest['rerender'], manifest['obs_schema']) == ('c2', {'from': 'c1'}, 14)
-    assert manifest['base']['parity'] == {'checked': 2, 'differ': []}
+    assert manifest['base']['parity'] == {'checked': 2, 'differ': [], 'widened': {}}
+    assert manifest['mask_widened'] == {}, 'nothing widened: the same masks'
 
     # Without --rerender the new base differs from the scan's rows; a base under another observation is refused.
     with pytest.raises(S.CorpusError, match='differ from the base'):
@@ -1129,3 +1130,70 @@ def test_a_rerender_base_must_hold_todays_observation_in_every_file(tmp_path):
     (base / 'mined-b.npz').write_bytes(b'not a demonstration')
     assert 'mined-b.npz is no demonstration file' in S.base_obs_problem(base)
     assert S.base_obs_problem(tmp_path / 'empty') is not None
+
+
+# The Burn Unit's BOMB columns at 5x66 (Stage1Run206, Dec 20): on in today's masks, off when the scan stored them.
+BURN = [4, 43, 44, 45, 46]
+
+
+def narrowed(r: dict, columns=BURN) -> dict:
+    """``r`` with the mask's ``columns`` off: rows stored before a rule offered more."""
+    return {**r, 'mask': r['mask'] & ~np.isin(np.arange(r['mask'].shape[1]), columns)}
+
+
+def test_a_rerender_accepts_a_mask_that_only_allows_more():
+    """`choices_differ` (the recheck's and parity's comparison under `--rerender`): today's mask wider than the stored
+    one on the same actions passes, its rows and columns counted; the same mask passes with nothing counted; a column
+    turned off, a changed action or another mask shape fails."""
+    stored, today = narrowed(rows(4, 1)), rows(4, 1)
+    assert S.choices_differ(stored, today) == (None, {'rows': 4, 'columns': BURN})
+    half = {**today, 'mask': today['mask'].copy()}
+    half['mask'][2:, BURN] = False                                  # only two rows widened
+    assert S.choices_differ(stored, half) == (None, {'rows': 2, 'columns': BURN})
+    assert S.choices_differ(today, today) == (None, {})
+    why, more = S.choices_differ(today, narrowed(today, [7]))
+    assert why == "today's mask turns off columns [7]" and more == {}
+    why, _ = S.choices_differ(stored, {**today, 'mask': today['mask'] & ~np.isin(np.arange(143), [7])})
+    assert why == "today's mask turns off columns [7]", 'widened elsewhere does not excuse a column turned off'
+    assert S.choices_differ(stored, {**today, 'actions': rows(4, 2)['actions']})[0] == 'the actions differ'
+    assert S.choices_differ(stored, {**today, 'mask': np.ones((4, 144), bool)})[0] == 'the masks differ in shape'
+
+
+def test_a_rerender_counts_the_widened_masks_by_step_in_its_manifest(tmp_path, monkeypatch):
+    """The scan stored step 124's rows (5x65) with the Burn Unit's columns off; today's base has them on, and the fixed
+    visit's replay too: the corpus is written, the manifest's `mask_widened` counting the scan's 7 rows and the fixed
+    visit's 4 at step 124 with their columns. A base that turns a stored column off still fails parity."""
+    from triforce.demos import write_demos
+    folder, _, scanned_, fixed, args = finish_case(tmp_path, monkeypatch)
+    for s in (0, 1):
+        stored = {0: narrowed(scanned_[(s, 0)]), 1: scanned_[(s, 1)]}
+        S.write_npz(folder / S.SCAN_ROWS / S.rows_name(f'po/{s}/0'),
+                    {f'{i}/{k}': v for i, r in stored.items() for k, v in r.items()})
+    S.write_npz(folder / S.REWALK_ROWS / S.rows_name('po/0/0'), narrowed(fixed))
+    today = {key: {**r, 'obs/x': np.full((len(r['actions']), 3), 500.0, np.float32)} for key, r in scanned_.items()}
+    new_base = tmp_path / 'base14'
+    for i, door in ((0, '5_65e'), (1, '5_66s')):
+        write_demos(new_base / f'mined-{door}.npz', S.concat([today[(0, i)], today[(1, i)]]))
+
+    def recheck(task):                       # the replay: the stored actions, today's wider mask
+        with np.load(task[3]) as stored:
+            again = {**{k: stored[k] for k in stored.files}, 'mask': np.ones_like(stored['mask']),
+                     'obs/x': np.full((len(stored['actions']), 3), 9.0, np.float32)}
+        why, more = S.choices_differ({'actions': again['actions'], 'mask': narrowed(again)['mask']}, again)
+        assert why is None
+        S.write_npz(Path(task[5]), again)
+        return {'key': S.visit_key(task[2]), 'room': '5x65', 'ok': True, 'widened': more}
+    monkeypatch.setattr(S, 'recheck_visit', recheck)
+    monkeypatch.setattr(S, 'base_obs_problem', lambda base: None)
+    rerender = SimpleNamespace(**{**vars(args), 'base': str(new_base), 'rerender': True, 'as_name': 'c2'})
+    assert S.finish(rerender) == 0
+    manifest = json.loads((folder / f'{S.CORPUS}-c2' / S.MANIFEST).read_text())
+    assert manifest['base']['parity'] == {'checked': 2, 'differ': [], 'widened': {'124': {'rows': 7, 'columns': BURN}}}
+    assert manifest['mask_widened'] == {'124': {'rows': 11, 'fixed_visits': 1, 'columns': BURN}}
+    with np.load(folder / f'{S.CORPUS}-c2' / 'mined-5_65e.npz') as data:
+        assert data['mask'].all(), "the corpus holds today's masks"
+
+    # Today's base turning a stored column off: refused, a parity difference.
+    write_demos(new_base / 'mined-5_66s.npz', S.concat([narrowed(today[(0, 1)], [7]), today[(1, 1)]]))
+    with pytest.raises(S.CorpusError, match='differ from the base'):
+        S.finish(rerender)
