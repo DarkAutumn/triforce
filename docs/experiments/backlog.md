@@ -1777,3 +1777,7 @@ here is scheduled; each names its first test.
 
 - **Re-walk the 20 early doors before the next generation's preflight** (Dec 20, the owner: "Rewalk if you think they need to be"): 20 of the 74 `d3first` start states walked in November no longer reproduce byte for byte on today's code (timing and small counts). Re-walk them with `entry_states walk --segment` at the start of the generation after 2.0.6.0, then the audit.
 - **A PPO arm for 2.0.6.0: the heart price refit from 2.0.5.0's games** (Dec 20, decisions): a hit at full hearts in Dungeons 3 and 4 from 0.7-0.9 to about 0.3; measured against the current table on whole games and speed.
+- **Flaky test: `tests/native/test_pool.py::test_a_finished_chain_run_can_hold_its_last_frame[False]`** (Dec 20): failed
+  once in 6 ms in the full parallel suite on r45-int `8b1be523` (load about 45, two trainings), passed 3 of 3 alone
+  (`-n 0`). No traceback was kept in the timing log. Find what it races on (a fixture shared between workers, or the
+  pool's first reset racing `wait_idle`) before it hides a real failure.
