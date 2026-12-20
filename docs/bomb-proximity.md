@@ -192,11 +192,11 @@ pins it: the swing step 0, the settlement −0.50.
 ### 8.2 How a swing step knows it spoiled the bomb
 
 On a step whose `Credit::swung` names a pending bomb prediction (a swing touched one of its pending targets and did
-not kill it), whose bomb is still pending after the step's settlement and **live at the step's start** (its fuse or
-its blast, `zelda::bombs::bomb_live`; a swing after the blast is the settlement's), and only under `LookAhead::All`
-(training; evaluation and chains score no rewards), for each touched target not already charged, wherever it stands:
-the owner's "a monster inside a live bomb's reach" read as **what the bomb would catch** (its look-ahead credits the
-target), not where the monster stands at the swing.
+not kill it) whose bomb is still pending after the step's settlement, and only under `LookAhead::All` (training;
+evaluation and chains score no rewards), each touched target not already charged, wherever it stands, is charged on
+the step when **the swing made the bomb miss it**: the bomb would have caught it with no swing, and now it doesn't.
+The owner's "a monster inside a live bomb's reach" is read as what the bomb would catch, not where the monster stands
+at the swing.
 
 **Why not the box** (the lead, Dec 20; `~/zelda/research/spoil-net/README.md`). From the code review until Dec 20 a
 target had to stand inside the blast box at the swing step's start. The first 2.0.6.0 Goriya teacher spoiled fewer
@@ -215,29 +215,33 @@ it, a WAIT, or a MOVE away:
 The charge now lands on the swing step in both cases. On the same arrivals the swing branch's total over the bomb's
 life is the same as with the box (230 of 230 plays); only the step moves. The swing step alone, swing minus wait, on a
 target outside the box (full hearts / half): 2x1e −0.45 / −0.97, 7x1b −0.89 / −1.02, 5x05 −0.68 / −0.99, 3x59 −0.97 /
-−1.10; with the box +0.55 / +0.03, +0.11 / −0.02, +0.12 / −0.03, +0.02 / −0.11 (§8.7 for the cost). The bomb must be
-live at the step's end too: a step that starts in the blast's last frames and ends in the clouds would replay nothing
-and charge every touched target, the blast's own misses included (§14 finding 1); that swing is left to the
-settlement.
+−1.10; with the box +0.55 / +0.03, +0.11 / −0.02, +0.12 / −0.03, +0.02 / −0.11 (§8.7 for the cost).
 
-**What it doesn't know:** the replay starts from the step's end, the swing already in it; there is no state without
-the swing. A touched target the bomb would have missed anyway (the BOMB step's look-ahead held Link still, and the
-game since went another way) is charged on the swing rather than at the settlement. Spoil-net's WAIT branch ended
-spoiled where its swing branch spoiled a target outside the box in 2x1e 2 of 52, 5x05 17 of 57, 3x59 1 of 39, 7x1b
-0 of 12 (none inside). The total is the same unless the target is then killed first or the bomb is cut short (§8.4).
-A swing that leaves the bomb's catch alone is never charged:
+**The miss must be the swing's** (the lead, Dec 20, on the review's finding 1, §15). Without the box, a replay from
+the step's end alone (the swing already in it) charged any touched target the bomb missed, its own misses included:
+the BOMB step's look-ahead holds Link still, and the game since went another way. Spoil-net's WAIT branch ended
+spoiled where its swing branch spoiled a target outside the box in 2x1e 2 of 52, **5x05 17 of 57**, 3x59 1 of 39, 7x1b
+0 of 12: in the room that matters most, a third of those swings would be charged for a miss they didn't cause. So two
+plays of the bomb judge the swing:
 
-- **A split** (the swing split a Zol or a Vire: the ledger dropped the target's pending credit, the target is gone):
-  spoiled outright, no look-ahead.
-- **Otherwise the look-ahead plays that bomb out again from the step's end** (`Change::relook`: the same machinery as
-  `predict`, Link still, hearts held full, the other weapon slots zeroed; it stops when the bomb's blast ends). The
-  swing's effects are in that state: the flash timer, the shove. A touched target its own blast no longer hurts
-  (damage or kill by this bomb's slot) is **spoiled by this step**: the critic's own definition (a credited target
-  that won't land, not killed first by another weapon), judged by the look-ahead instead of by waiting. A touched
-  target still hit (the swing came early in the fuse and the flash ends before the blast) is no spoil, and the step
-  is charged nothing for it.
+- **With no swing** (`zelda::change::unswung_catches`, the session at the step's start, before its frames): each bomb
+  live there (`$12`/`$13`, `bombs::bomb_live`) whose prediction has a target still to judge, played out as the
+  look-ahead plays (`blast_victims`: Link still, so the step's frames as a WAIT, facing kept; hearts held full; the
+  other weapon slots zeroed, a shot already out included; to the blast's end). Played only where the step can touch a
+  target: it swings (SWORD, BEAMS, ARROW; a step played by hand) or a blade, shot or arrow is already out (`$0D`,
+  `$0E`, `$12`: the weapons whose touch `Credit::swung` records). It runs before the step rather than replaying the
+  step's start after it: a recording is cut back to a restored snapshot, so going back to the start and then forward to
+  the end would lose the step's frames.
+- **With the swing** (`Change::relook`, after the step's settlement): a touched target the first play catches is
+  **spoiled by this step** when it is split (the swing split a Zol or a Vire: the ledger dropped its pending credit,
+  the target is gone) or when the bomb played out again from the step's end (`blast_victims` again: the swing's flash
+  and shove in the state; nothing when the step ends past the blast) no longer hurts it (damage or kill by this bomb's
+  slot). The critic's own definition (a credited target that won't land, not killed first by another weapon), judged
+  by the look-ahead instead of by waiting.
 
-This is the reward's look-ahead, never the observation's: the network sees only §2-§4.
+A swing that leaves the bomb's catch alone is never charged: a touched target the second play still hits (the swing
+came early in the fuse and the flash ends before the blast) or the first play misses (the bomb would have missed it
+anyway) is left to the settlement, as before; so is a touch with no first play (a bomb not live at the step's start).
 
 ### 8.3 What it charges
 
@@ -272,7 +276,7 @@ is today's, moved earlier; no target is charged twice. The rules where the two c
 - **The episode ends otherwise** (truncation, a step cap) between the swing and the settlement: the early charge
   stands where today charged nothing.
 - These differences reach a touched target anywhere while the bomb is live (until Dec 20, only one inside the box),
-  the bomb's own misses included (§8.2 "What it doesn't know").
+  and only one the swing made the bomb miss (§8.2 "The miss must be the swing's").
 - **The shaping dial** moving between the swing step and the settlement (prices are stored over the scale and each
   step applies its own) splits the charge at two scales.
 
@@ -299,14 +303,32 @@ price, made on its firing step, is unchanged.
 
 ### 8.7 Cost
 
-One relook a bomb touched on a step, under `LookAhead::All`: at most `$30 + $18` = 72 frames, no `GameView`, no
-render (`blast_victims` reads RAM). Every touch of a pending target while the bomb is live relooks, wherever the
-target stands (a beam across the room included), and again on a later touch of a target judged not spoiled; a
-target already charged is not judged again. Measured on spoil-net (Dec 20, release module, one process): a swing step
-on a target outside the box 12.5 ms with the box, 21.8 ms without (the relook about 9 ms, three ordinary steps); an
-ordinary step 3.0 ms. In the gen7 Goriya teacher's 1800 evaluation arrivals 141 swing steps fell in a weapon bomb's
-fuse, 84% with a predicted target inside the box (Stage1Run206 `bombs/swings-goriya.md`): the box's removal adds at
-most the other 16%, about 23 relooks in 1800 visits. Every other step costs nothing new.
+Two plays of a bomb, under `LookAhead::All` alone, each at most `$30 + $18` = 72 frames, no `GameView`, no render
+(`blast_victims` reads RAM):
+
+- **The play with no swing** (`unswung_catches`), on every step that starts with a bomb live and a target of its to
+  judge and that swings or has a blade, shot or arrow out, whether or not it touches anything.
+- **The relook** (`Change::relook`), on a step that touched a pending target the first play catches.
+
+Measured on spoil-net (Dec 20, release module, one process; a swing step on a target outside the box / inside it):
+with the box 12.5 / 26.1 ms, without it (relook alone) 21.8 / 23.3 ms, with the play with no swing 34.0 / 41.9 ms.
+The relook is about 9 ms, the play with no swing 12-19 ms (more frames: from the step's start); an ordinary step
+2.8-3.0 ms.
+
+How often (the teachers' arrivals, `bombsplit.py` and `freq.py` in `~/zelda/research/spoil-net/`): the gen7 Goriya
+teacher (5392 arrivals, 241,057 steps) swung 851 times in the fuse of a bomb with a predicted target, 0.35% of its
+steps; the gen5 Darknut teacher (5400 arrivals, 291,644 steps) 2617 times, 0.90%. Steps with a shot already out
+raise the plays with no swing to at most 1.0% and 2.3% of steps (scaled by the steps with a bomb live that start with
+a blade, shot or arrow out, an upper bound: it counts bombs with no predicted target too). So per training step, on
+average:
+
+| | play with no swing | relook | per step | of an ordinary step |
+|---|---:|---:|---:|---:|
+| Goriya | 0.05-0.14 ms | ≤ 0.03 ms | 0.08-0.17 ms | 3-6% |
+| Darknut | 0.13-0.33 ms | ≤ 0.08 ms | 0.21-0.41 ms | 7-14% |
+
+Of the env's step (2.8-3.0 ms); a training's iteration also spends the network's time. Every other step costs
+nothing new.
 
 ## 9. The demonstrations
 
@@ -387,7 +409,11 @@ Rust (`crates/env`, `crates/zelda`):
 - **A wall bomb** spoiled by a swing: its swing step charges the kill credit and 0.1875; the wall's pay stands.
 - **A non-spoiling swing:** a swing early in the fuse whose flash ends before the blast charges nothing, and its
   bomb lands; a red Darknut walking in that parries the swing (no touch) runs no relook and is caught; the relook
-  leaves the machine as it was. `bomb_live`: fuse and blast live, clouds not, two bombs each their own.
+  and the play with no swing leave the machine as they found it. `bomb_live`: fuse and blast live, clouds not, two
+  bombs each their own.
+- **A swing on a target the bomb misses anyway** (Dec 20): a blue Darknut N of the bomb, Link walking N after laying
+  it; with a WAIT the blast misses it; struck outside the box by a swing E, nothing on the swing step, the settlement
+  charges the bomb, the same as settlement-only play.
 - **The Darknut draws:** 3x59 N and 3x5b W draw from the arrivals (`specialist_env.rs`, `tests/test_starts.py`).
 - **The schema:** `OBS_SPEC` widths, feature names, the spec fixture, `ported_observation.rs`.
 
@@ -462,7 +488,7 @@ The lead's change (§8.2 "Why not the box"), reviewed:
 
 | # | Finding | Done |
 |---|---|---|
-| 1 | Without the box any touched target the replay misses is charged, the bomb's own misses included; a step starting in the blast's last frames replays nothing and charges every touched target | The bomb live at the step's end too (§8.2); the rest documented with spoil-net's rates (§8.2 "What it doesn't know", §8.4): a replay without the swing needs a start-of-step state `relook` doesn't have, the lead's call |
+| 1 | Without the box any touched target the replay misses is charged, the bomb's own misses included; a step starting in the blast's last frames replays nothing and charges every touched target | Fixed (the lead: "fix it properly"): the bomb is also played with no swing from the step's start (`unswung_catches`), and only a target it catches and the swing's play misses is charged (§8.2 "The miss must be the swing's"); a step ending past the blast is judged by the same two plays |
 | 2 | The never-charged test didn't show the relook ran | `Play::touched` (the swing took HP): the Darknut struck 44 frames early asserts it; the parried red Darknut asserts no touch |
 | 3 | The approaching test had no control | The same play with a WAIT: the blast catches the Stalfos, nothing charged |
 | 4 | Garden scenes depend on the monsters' walk | Every scene property asserted (`!inside`, `touched`, `predicted`, `unwrap`) |

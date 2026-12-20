@@ -179,6 +179,9 @@ pub struct Session<N: Nes> {
     /// run gives a step played exactly as an action the option the executor found); off: none is kept.
     keep_option: bool,
     last_option: Option<OptionResult>,
+    /// What each live bomb would catch with no swing, played at the open step's start (`crate::change::
+    /// unswung_catches`, under `LookAhead::All`), for the step's spoil judgement (`Change::relook`).
+    unswung: Vec<(u64, Vec<u8>)>,
 }
 
 impl<N: Nes> Session<N> {
@@ -214,6 +217,7 @@ impl<N: Nes> Session<N> {
             entry_values: None,
             keep_option: false,
             last_option: None,
+            unswung: Vec::new(),
         }
     }
 
@@ -799,6 +803,8 @@ impl<N: Nes> Session<N> {
         // Its lead-in (Up on the frames after this action with no buttons of their own) where the opening could be
         // forced at the next decision.
         self.executor.ganon_lead_in = self.opening_armed(&prev);
+        let swings = matches!(action.kind, ActionKind::Sword | ActionKind::Beams | ActionKind::Arrow);
+        self.unswung = self.unswung_catches(swings);
         let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
             Ok(result) => result,
             Err(e) => {
@@ -852,6 +858,7 @@ impl<N: Nes> Session<N> {
             None if finished || prev.full_location() != curr.full_location() => None,
             None => self.open_clip,
         };
+        let unswung = std::mem::take(&mut self.unswung);
         let mut change = Change::new(
             &mut self.machine,
             prev,
@@ -861,6 +868,7 @@ impl<N: Nes> Session<N> {
             self.mask,
             &mut self.ledger,
             self.look_ahead,
+            &unswung,
         );
         change.clip_finished_by_move = finished;
         change.on_demand = on_demand;
@@ -885,6 +893,16 @@ impl<N: Nes> Session<N> {
     pub fn begin_played(&mut self) {
         self.executor.last_pre_entry = None;
         self.machine.hits.clear();
+        self.unswung = self.unswung_catches(true);
+    }
+
+    /// [`crate::change::unswung_catches`] from the machine as it stands, under `LookAhead::All` alone (the swing-step
+    /// charge is training's); `swings`: the step about to play swings.
+    fn unswung_catches(&mut self, swings: bool) -> Vec<(u64, Vec<u8>)> {
+        if self.look_ahead != LookAhead::All {
+            return Vec::new();
+        }
+        crate::change::unswung_catches(&mut self.machine, &self.ledger, swings)
     }
 
     /// One real frame of a step played by hand with `buttons` on controller 1 and `buttons2` on controller 2: through

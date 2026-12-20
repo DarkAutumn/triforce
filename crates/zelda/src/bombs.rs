@@ -253,8 +253,8 @@ pub fn blast_gap(ram: &[u8], slot: usize, bomb: &LiveBomb) -> f32 {
 }
 
 /// Link's bomb in object slot `bomb_slot` (`$10`/`$11`) is live: in its fuse or its blast (`$12`/`$13`), able to hurt
-/// (its clouds are not). The swing-step charge's gate (`docs/bomb-proximity.md` §8.2), at the swing step's start and
-/// end: a swing that made a live bomb miss a target its look-ahead had it catch, wherever that target stood.
+/// (its clouds are not). The swing-step charge plays a bomb live at the step's start as it would go with no swing
+/// (`crate::change::unswung_catches`, `docs/bomb-proximity.md` §8.2).
 pub fn bomb_live(ram: &[u8], bomb_slot: u8) -> bool {
     matches!(ram[OBJ_STATE + usize::from(bomb_slot)], 0x12 | 0x13)
 }

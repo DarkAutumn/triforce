@@ -334,20 +334,22 @@ struct Play {
 }
 
 /// A garden play: one monster of type `kind` in slot 1 at `at` (x, y, facing), the clock on or off; Link at (160, 125)
-/// lays `bomb`, WAITs 4 until `left` frames or fewer of the fuse are left, swings `swing`, then WAITs 8 to the bomb's
-/// end.
+/// lays `bomb`, plays `walk` (none: ""), WAITs 4 until `left` frames or fewer of the fuse are left, swings `swing`,
+/// then WAITs 8 to the bomb's end.
+#[derive(Clone, Copy)]
 struct Scene {
     kind: u8,
     at: (u8, u8, u8),
     clock: bool,
     bomb: &'static str,
+    walk: &'static str,
     left: u8,
     swing: &'static str,
 }
 
 /// The garden's Darknut on the bomb laid E, its side to the blast, held by the clock: the target inside the box.
 fn on_the_bomb(kind: u8, left: u8) -> Scene {
-    Scene { kind, at: (176, 125, FACING_N), clock: true, bomb: "BOMB E", left, swing: "SWORD E" }
+    Scene { kind, at: (176, 125, FACING_N), clock: true, bomb: "BOMB E", walk: "", left, swing: "SWORD E" }
 }
 
 /// One garden scene played twice in lockstep, in training (the swing step judged, `Change::relook`) and with bombs
@@ -362,9 +364,10 @@ fn lockstep(scene: &Scene) -> Option<[Play; 2]> {
             zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_HP + 1, if scene.kind == ZOL { 0x20 } else { 0x80 });
         }
         zelda::Nes::poke(env.session_mut().nes_mut(), INV_CLOCK, u8::from(scene.clock));
-        // Below full hearts: SWORD swings the blade alone (no beam to look ahead); the wooden sword splits a Zol.
+        // Below full hearts (15.5 of 16, so a monster's touches don't end the play): SWORD swings the blade alone (no
+        // beam to look ahead); the wooden sword splits a Zol.
         let sword = if scene.kind == ZOL { 1 } else { env.session().state().peek(SWORD_GRADE) };
-        env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0x21), (Var::PartialHearts, 0x80), (Var::Sword, sword)]);
+        env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0xFE), (Var::PartialHearts, 0x80), (Var::Sword, sword)]);
     }
     let step = |envs: &mut [Env; 2], action: &str| -> [f64; 2] {
         let [a, b] = envs;
@@ -374,6 +377,9 @@ fn lockstep(scene: &Scene) -> Option<[Play; 2]> {
         [bomb_terms(&ra.info.rewards), bomb_terms(&rb.info.rewards)]
     };
     step(&mut envs, scene.bomb);
+    if !scene.walk.is_empty() {
+        step(&mut envs, scene.walk);
+    }
     let peek = |env: &Env, addr: u16| env.session().state().peek(addr);
     let slot = [0x10u16, 0x11].into_iter().find(|&s| peek(&envs[0], OBJ_STATE + s) == 0x12)?;
     while peek(&envs[0], OBJ_STATE + slot) == 0x12 && peek(&envs[0], OBJ_TIMER + slot) > scene.left {
@@ -463,7 +469,8 @@ fn an_approaching_target_spoiled_by_a_swing_is_charged_on_the_swing() {
         return;
     }
     for left in [36, 20] {
-        let swing = Scene { kind: STALFOS, at: (192, 125, FACING_W), clock: false, bomb: "BOMB W", left, swing: "SWORD E" };
+        let at = (192, 125, FACING_W);
+        let swing = Scene { kind: STALFOS, at, clock: false, bomb: "BOMB W", walk: "", left, swing: "SWORD E" };
         let [control, _] = lockstep(&Scene { swing: "WAIT 8", ..swing }).unwrap();
         assert!(control.end.hurt && !control.end.spoiled, "{left} left: without the swing the bomb catches it");
         assert_eq!((control.swing, control.later), (0.0, 0.0), "{left} left: and nothing is charged");
@@ -488,10 +495,36 @@ fn a_swing_that_leaves_the_bombs_catch_alone_is_never_charged() {
     if open_core().is_none() {
         return;
     }
-    let parried =
-        Scene { kind: RED_DARKNUT, at: (192, 125, FACING_W), clock: false, bomb: "BOMB W", left: 28, swing: "SWORD E" };
+    let at = (192, 125, FACING_W);
+    let parried = Scene { kind: RED_DARKNUT, at, clock: false, bomb: "BOMB W", walk: "", left: 28, swing: "SWORD E" };
     let [judged, settled] = lockstep(&parried).unwrap();
     assert!(!judged.touched && !judged.inside, "approaching, untouched: {:?}", judged.end);
     assert!(judged.end.predicted && judged.end.hurt && !judged.end.spoiled, "{:?}", judged.end);
     assert_eq!((judged.swing, judged.later, settled.swing, settled.later), (0.0, 0.0, 0.0, 0.0), "{:?}", judged.end);
+}
+
+/// The lead, Dec 20 (the box's review, finding 1: "fix it properly"): a swing on a target the bomb would have missed
+/// anyway is no spoil of the swing's. A blue Darknut N of the bomb laid E, Link walking N 16 after laying it: with no
+/// swing (the same play with a WAIT) the blast misses it. Link's swing E strikes it outside the box: the bomb played
+/// with no swing from the swing step's start (`unswung_catches`) misses it too, so the swing step is charged nothing
+/// and the settlement charges the bomb, the same total as settlement-only play. (The bomb's record still names the
+/// swing, `spoiled_by_swing`: an unlanded target a swing touched.)
+#[test]
+fn a_swing_on_a_target_the_bomb_misses_anyway_is_left_to_the_settlement() {
+    if open_core().is_none() {
+        return;
+    }
+    let at = (176, 93, FACING_N);
+    let (bomb, walk) = ("BOMB E", "MOVE N 16");
+    let swing = Scene { kind: BLUE_DARKNUT, at, clock: false, bomb, walk, left: 24, swing: "SWORD E" };
+    let [control, _] = lockstep(&Scene { swing: "WAIT 8", ..swing }).unwrap();
+    let end = &control.end;
+    assert!(end.predicted && end.spoiled && !end.hurt, "with no swing it misses: {end:?}");
+    assert!(!end.cut_short && control.later < -0.25, "{end:?}");
+    let [judged, settled] = lockstep(&swing).unwrap();
+    assert!(judged.touched && !judged.inside, "struck outside the box: {:?}", judged.end);
+    assert!(judged.end.spoiled && !judged.end.cut_short, "{:?}", judged.end);
+    assert_eq!(judged.swing, 0.0, "nothing on the swing");
+    assert!(judged.later < -0.25, "the settlement charges it: {}", judged.later);
+    assert_eq!((judged.swing, judged.later), (settled.swing, settled.later), "as settlement-only play");
 }

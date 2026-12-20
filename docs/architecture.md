@@ -2096,12 +2096,14 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
   wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
 - *The swing that spoils, charged on its step* (2.0.6.0, the owner, Dec 19; docs/bomb-proximity.md §8). On a
-  training step (`LookAhead::All`) whose swing touched a pending bomb's target (`Credit::swung`), the bomb live at the
-  step's start (`bombs::bomb_live`; Dec 20: wherever the target stood, "reach" being what the bomb would catch) and
-  still pending, `Change::relook` judges it now: a target the swing split is spoiled outright; a pending one is spoiled
-  when the bomb, played out again from the step's end (Link still, the other weapons zeroed, to the blast's end), no
-  longer hurts it. The ledger records it (`Prediction::charged`) and the step reports it (`Credit::spoiled`); the
-  critic charges `penalty-unlanded-credit` (`Price::of` the charged targets, less what earlier swing steps charged)
+  training step (`LookAhead::All`) whose swing touched a pending bomb's target (`Credit::swung`) still pending,
+  `Change::relook` judges it now (Dec 20: wherever the target stood, "reach" being what the bomb would catch): the
+  target is spoiled when the bomb, played with no swing from the step's start (`change::unswung_catches`, run before
+  the step's frames where it swings or a blade, shot or arrow is out, the bomb live), catches it, and the swing made it
+  miss: split, or no longer hurt by the bomb played out again from the step's end (Link still, the other weapons
+  zeroed, to the blast's end). A miss with no swing is the settlement's. The ledger records it
+  (`Prediction::charged`) and the step reports it (`Credit::spoiled`); the critic charges `penalty-unlanded-credit`
+  (`Price::of` the charged targets, less what earlier swing steps charged)
   and, on the bomb's first charge, `penalty-bomb-spoiled` (the wall's where it lay in reach of a shut wall) on that
   step, in `critique_settlement`'s accumulators. The settlement charges today's terms less what came early: a charged
   target that lands after all is paid back; killed first or cut short, the early charge stands.

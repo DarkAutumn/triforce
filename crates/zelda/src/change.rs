@@ -278,6 +278,7 @@ impl Change {
         action_mask: ActionMask,
         ledger: &mut FutureCreditLedger,
         look_ahead: LookAhead,
+        unswung: &[(u64, Vec<u8>)],
     ) -> Change {
         // A container pickup adds one filled heart along with the container, so take the container delta out
         // of the filled-heart delta: what is left is a hit or a refill in the same step. A container loss (a
@@ -393,9 +394,10 @@ impl Change {
             };
             ledger.follow_zeroed(&prev, &curr);
             // 2.0.6.0 (`docs/bomb-proximity.md` §8.2): a swing on a pending bomb's target is judged on its own step,
-            // in training alone (evaluation and chains score no rewards).
+            // in training alone (evaluation and chains score no rewards), against `unswung` (`unswung_catches`, played
+            // from the step's start).
             if look_ahead == LookAhead::All && !change.credit.swung.is_empty() && !curr.game_over() {
-                change.relook(m, ledger);
+                change.relook(m, ledger, unswung);
             }
             for weapon in LOOK_AHEAD_WEAPONS {
                 if look_ahead.covers(weapon)
@@ -688,19 +690,23 @@ impl Change {
 
     /// 2.0.6.0 (the owner, Dec 19: "a sword hit (or beam) on a monster inside a live bomb's reach pays the bomb's lost
     /// credit on that swing"; `docs/bomb-proximity.md` §8.2): each bomb prediction whose pending target a swing
-    /// touched this step ([`Credit::swung`]) and that is still pending after the step's settlement, judged now, the
-    /// bomb live at the step's start and end (`$12`/`$13`, [`crate::bombs::bomb_live`]): a swing whose step ends past
-    /// the blast is left to the settlement. The "reach" is what the bomb would catch, not where the target stands now
-    /// (the lead, Dec 20, on spoil-net: a target still walking into the box when the swing spoiled it was charged only
-    /// at the settlement, 2-5 steps late). A touched target the ledger no longer holds pending (landed, killed first,
-    /// or split: a Zol or Vire the swing split is gone) is no relook's: landed and killed first are none of the
-    /// charge's, a split one is spoiled outright. A pending one is spoiled when the bomb, played out again from here
-    /// ([`blast_victims`]: the swing's flash and shove in the state), no longer hurts it, whether or not the swing is
-    /// why (the replay has no state without the swing: a target the bomb would have missed anyway, Link having moved
-    /// since the bomb's look-ahead, is charged here rather than at the settlement). The spoiled targets are charged in
-    /// the ledger ([`FutureCreditLedger::charge`]) and reported ([`Credit::spoiled`]); a target already charged is not
-    /// judged again.
-    fn relook<N: Nes>(&mut self, m: &mut Machine<N>, ledger: &mut FutureCreditLedger) {
+    /// touched this step ([`Credit::swung`]) and that is still pending after the step's settlement, judged now. The
+    /// "reach" is what the bomb would catch, not where the target stands (the lead, Dec 20, on spoil-net: a target
+    /// still walking into the box when the swing spoiled it was charged only at the settlement, 2-5 steps late), and
+    /// the miss must be the swing's (the lead, Dec 20, on the box's review: at 5x05 17 of 57 such bombs missed their
+    /// target with no swing at all). So the step's charge takes a touched target that
+    ///
+    /// - **the bomb would have caught with no swing:** `unswung`, [`unswung_catches`] played from the step's start
+    ///   before its frames (Link doing nothing more: the step's frames as a WAIT, facing kept), the bomb live there;
+    /// - **and now misses:** split (a Zol or Vire the swing split is gone, the ledger no longer holds it pending), or
+    ///   pending and no longer hurt by the bomb played out again from the step's end ([`blast_victims`]: the swing's
+    ///   flash and shove in the state; empty when the step ends past the blast).
+    ///
+    /// A target both miss, or whose bomb had no play from the step's start, is left to the settlement; landed and
+    /// killed first are none of the charge's. The spoiled targets are charged in the ledger
+    /// ([`FutureCreditLedger::charge`]) and reported ([`Credit::spoiled`]); a target already charged is not judged
+    /// again.
+    fn relook<N: Nes>(&mut self, m: &mut Machine<N>, ledger: &mut FutureCreditLedger, unswung: &[(u64, Vec<u8>)]) {
         let mut ids: Vec<u64> = self.credit.swung.iter().map(|&(id, _, _)| id).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -708,15 +714,16 @@ impl Change {
             let Some(p) = ledger.predictions().iter().find(|p| p.id == id && p.is_bomb()) else {
                 continue;
             };
-            let weapon = p.weapon.expect("a bomb's prediction has its weapon");
-            let slot = weapon_slot(weapon);
-            if !crate::bombs::bomb_live(self.previous.ram(), slot) || !crate::bombs::bomb_live(self.state.ram(), slot) {
+            let Some((_, caught)) = unswung.iter().find(|(u, _)| *u == id) else {
                 continue;
-            }
+            };
+            let weapon = p.weapon.expect("a bomb's prediction has its weapon");
             let mut targets: Vec<u8> = self.credit.swung.iter().filter(|s| s.0 == id).map(|s| s.1).collect();
             targets.sort_unstable();
             targets.dedup();
-            targets.retain(|t| !p.charged.contains(t) && !p.landed.contains(t) && !p.killed_first.contains(t));
+            targets.retain(|t| {
+                caught.contains(t) && !p.charged.contains(t) && !p.landed.contains(t) && !p.killed_first.contains(t)
+            });
             let (pending, mut spoiled): (Vec<u8>, Vec<u8>) = targets.into_iter().partition(|&t| p.pending(t) > 0);
             if !pending.is_empty() {
                 let hurt = blast_victims(m, weapon);
@@ -727,6 +734,34 @@ impl Change {
             }
         }
     }
+}
+
+/// What each bomb would catch were Link to do nothing more: for every bomb prediction with a target still to be
+/// judged (pending, not charged) whose bomb is live (`$12`/`$13`, [`crate::bombs::bomb_live`]) in the machine as it
+/// stands, its id and [`blast_victims`] played from here. [`crate::session::Session`] calls it at a step's start,
+/// before the step's frames, under `LookAhead::All` alone, and only where the step can touch a target: it swings
+/// (`swings`: SWORD, BEAMS, ARROW, or a step played by hand) or a blade, shot or arrow is already out (object slots
+/// `$0D`, `$0E`, `$12`, the weapons whose touch [`Credit::swung`] records). [`Change::relook`] charges only what it
+/// catches (the lead, Dec 20). The machine is restored (a recording cut back to here, as the look-ahead's).
+pub(crate) fn unswung_catches<N: Nes>(
+    m: &mut Machine<N>,
+    ledger: &FutureCreditLedger,
+    swings: bool,
+) -> Vec<(u64, Vec<u8>)> {
+    const OBJ_STATE: usize = 0xAC;
+    use crate::ledger::{ARROW, SHOT, SWORD};
+    let ram = m.nes.ram();
+    if !swings && [SWORD, SHOT, ARROW].iter().all(|&s| ram[OBJ_STATE + usize::from(s)] == 0) {
+        return Vec::new();
+    }
+    let bombs: Vec<(u64, AnimationKind)> = ledger
+        .predictions()
+        .iter()
+        .filter(|p| p.is_bomb() && p.enemy_hits.iter().any(|&(t, d)| d > 0 && !p.charged.contains(&t)))
+        .filter_map(|p| p.weapon.map(|w| (p.id, w)))
+        .filter(|&(_, w)| crate::bombs::bomb_live(ram, weapon_slot(w)))
+        .collect();
+    bombs.into_iter().map(|(id, weapon)| (id, blast_victims(m, weapon))).collect()
 }
 
 /// The object slots bomb `weapon`'s own blast hurts (a drop or a kill by its slot) played out from the machine as it
@@ -965,6 +1000,7 @@ mod tests {
             ActionMask::default(),
             ledger,
             if look_ahead { LookAhead::All } else { LookAhead::Off },
+            &[],
         )
     }
 
