@@ -2991,20 +2991,21 @@ mod tests {
         assert_eq!(link_bombs(&once(&swapped))[l::BOMB_BLAST - l::BOMB_FUSE + l::BOMB_FRAMES], 0.0);
     }
 
-    /// The owner's "a monster inside a live bomb's reach" (`zelda::bombs::in_blast_reach`, the swing-step charge's
-    /// gate): in the box of the bomb in that slot, the bomb in its fuse or its blast; not one pixel out, not the other
-    /// slot's, not once the bomb is in its clouds.
+    /// The swing-step charge's gate (`zelda::bombs::bomb_live`): the bomb in that slot in its fuse or its blast; not the
+    /// other slot's, not once the bomb is in its clouds.
     #[test]
-    fn a_monster_in_a_live_bombs_reach() {
-        use zelda::bombs::in_blast_reach;
+    fn a_live_bomb_is_in_its_fuse_or_its_blast() {
+        use zelda::bombs::bomb_live;
         let mut ram = room(100, 150);
-        put(&mut ram, 1, enemy::STALFOS, 0, (123, 100));
-        put(&mut ram, 2, enemy::STALFOS, 0, (124, 100));
         bomb(&mut ram, 0x10, 0x12, 0x20, (100, 100), 1);
-        assert!(in_blast_reach(&ram, 1, 0x10) && !in_blast_reach(&ram, 2, 0x10) && !in_blast_reach(&ram, 1, 0x11));
+        assert!(bomb_live(&ram, 0x10) && !bomb_live(&ram, 0x11));
         ram[OBJ_STATE + 0x10] = 0x13;
-        assert!(in_blast_reach(&ram, 1, 0x10));
+        assert!(bomb_live(&ram, 0x10));
         ram[OBJ_STATE + 0x10] = 0x14;
-        assert!(!in_blast_reach(&ram, 1, 0x10), "the clouds hurt nothing");
+        assert!(!bomb_live(&ram, 0x10), "the clouds hurt nothing");
+        // A bomb in its fuse beside one blasting: both live.
+        bomb(&mut ram, 0x10, 0x12, 0x30, (100, 100), 1);
+        bomb(&mut ram, 0x11, 0x13, 0x10, (60, 100), 1);
+        assert!(bomb_live(&ram, 0x10) && bomb_live(&ram, 0x11));
     }
 }
