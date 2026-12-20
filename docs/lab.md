@@ -991,6 +991,10 @@ does not hold); every task's `demos:` block names one `mined-<door>.npz` and one
 every block against the snapshot, checks each file against its door in the snapshot's `mined-demos.json` and that no
 file of it is left unnamed: a name the snapshot lacks would otherwise refuse the training at its launch.
 
+**2.0.6.0's demonstrations** (Dec 19): demos snapshot `261219-gen14`, the same corpus re-rendered under observation
+schema 14 (`docs/bomb-proximity.md` §9: base `261219-mined14`, then `demo_rewrite finish --rerender --as`), every
+visit's choices kept; `--data demos=261219-gen14`.
+
 ### Two curriculum switches, off unless a task sets them (2.0.4.0, T4)
 
 2.0.3.0's lesson (docs/retrospectives/2.0.3.md, "7x0d"): a curriculum stuck on one room holds back the family's
