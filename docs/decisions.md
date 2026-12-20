@@ -4850,3 +4850,21 @@ holds the research, the design and the proof.
   big change is the bomb proximity change. Note we are KEEPING all of the prework for this, but the change in the
   proximity/obs just warrants a .6 instead of .5.1"; "Keeping the rewritten replays too."
 - **Ledger:** `docs/retrospectives/2.0.6.0-ledger.md` (was 2.0.5.1's).
+
+## 2026-12-20 — 2.0.6.0: the spoiling swing charged on its own step wherever its target stands
+
+- **Found:** the first teacher of 2.0.6.0 (`gen7-goriya/r1`) spoiled fewer weapon bombs than 2.0.5.1's without the
+  proximity (35% against 49% of real arrivals) but no fewer than 2.0.5.0's (33%), and still swung at a target in the
+  blast as often. The spoiling swing's total was clearly negative (`~/zelda/research/spoil-net/README.md`), but the
+  code review's gate (the target inside the blast box at the swing step's start) left a target still walking into
+  the box to be charged at the bomb's end, 2-5 steps later: on the swing step itself the swing was free or paid
+  (2x1e +0.55 at full hearts).
+- **Decided (the lead, on the owner's intent "don't spoil bombs"):** the swing step is charged for any target the
+  bomb would have caught had Link waited (`change::unswung_catches`, played before the step) and misses after it;
+  a target both plays miss is left to the settlement. Totals over a bomb's life are unchanged (230 of 230 plays).
+  `docs/bomb-proximity.md` §8.2, §8.4, §15. Merged as r45-int `6d8a23b0`.
+- **What it cost:** teachers not yet started moved to a new frozen worktree, `gen70`; `gen7-goriya` and
+  `gen7-walkers` are trained again there (r2), `gen7-overworld` starts fresh as r2; Gleeok, the Patra continuation,
+  Pols Voice and Lanmola (no weapon bombs) keep gen69's runs.
+- **Also:** the lanes split by GPU memory (the owner, Dec 20): the heavy groups (walkers, overworld, goriya,
+  wizzrobe, darknut, 8-9.5 GB) one after another, the rest in the other lane.
