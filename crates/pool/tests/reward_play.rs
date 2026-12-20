@@ -279,7 +279,7 @@ fn fuzzy_inputs_land_on_the_nearest_action() {
     // The game's first screen, from power on: no monster, room to walk.
     let Some((nes, store)) = machine() else { return };
     let mut play = RewardPlay::new(DATA.clone(), "d2first", (nes, store), machine()).unwrap();
-    play.power_on("LINK").unwrap();
+    play.power_on("LINK", 0).unwrap();
     let steps = hold(&mut play, &[(0, 4)]);
     assert!(steps.iter().all(|s| s.action.kind == ActionKind::Wait), "{steps:?}");
     // 18 frames W, then Up for 2 and A: MOVE W 16, then the swing N (no sword yet: the press starts nothing, a turn).
@@ -410,7 +410,7 @@ fn a_split_swing_is_paid_as_the_split() {
 fn frames_with_no_episode_are_unscored_and_the_recording_keeps_everything() {
     let Some((nes, store)) = machine() else { return };
     let mut play = RewardPlay::new(DATA.clone(), "d2first", (nes, store), machine()).unwrap();
-    play.power_on("LINK").unwrap();
+    play.power_on("LINK", 0).unwrap();
     let start = play.frames();
     assert!(start > 0, "power on's frames are recorded");
     assert_eq!(play.now().unscored, 0);
@@ -436,7 +436,7 @@ fn episodes_past_a_tasks_step_budget_dont_end_on_it() {
     // first step by it. The first screen, standing still: every episode is cut by the stall rule and another starts.
     let Some((nes, store)) = machine() else { return };
     let mut play = RewardPlay::new(DATA.clone(), "d2first", (nes, store), None).unwrap();
-    play.power_on("LINK").unwrap();
+    play.power_on("LINK", 0).unwrap();
     let budget = play.env().config.max_steps as u64;
     let (mut first_of_episode, mut episode, mut steps) = (true, 0, 0);
     while steps < budget + 40 {

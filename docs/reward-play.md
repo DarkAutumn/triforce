@@ -15,6 +15,34 @@ close/accurate as possible, since we are hunting for problems." From power on th
     uv run reward-play.py 3 59 --route d3first    # the route's start state for Dungeon 3's 0x59
     uv run reward-play.py --replay ~/triforce-review/played/rp_d2first_LINK_261219-101502.tfreplay   # playback
 
+## How to use it (the owner)
+
+- **Start**: `uv run reward-play.py` (d2first from power on as LINK; `--name NAME`, `--route d3first`, `--state FILE`,
+  `LEVEL ROOM`). The game opens paused on the first screen; any game button starts it.
+- **Keys** (the PS5 pad as in emu-zelda): arrows, Z = B, X = A, Enter = Start, Shift = Select; **P** pause; **M**
+  mark a weird reward here (the game pauses and asks for a note); **S** save the replay and its summary; **F5** save a
+  state, **F9** load the last one; **-** / **+** the speed (sound only near 60 fps). Pad: Create = pause, triangle =
+  mark, square = save, L1 = state, R1 = load it. Closing the window saves first.
+- **Files** in `~/triforce-review/played/`: `rp_<route>_<name>_<time>.tfreplay` (plays in `play-zelda.py`, and in
+  `reward-play.py --replay FILE` with the panels), `.summary.json` and `.md` beside it (totals by term, per route
+  step, per room visit, the marks), every mark also in `marks.md`, states `rp_<room>_frame<N>_<time>.state` (+`.json`).
+- **The panels**: *Now*: the room, the route step (room, entry->exit, the way), the family and its episode, hearts and
+  what the next half heart lost costs (the heart price, plus the flat lost-health penalty), the objective and its
+  targets. *The step*: the action your frames were read as, its frames, how it was read (**exact**: your inputs were
+  the action's own, so it is training's step; **near**: scored from your frames under that label; **masked**: the
+  network couldn't take it here; **inside**: the episode restarted mid-room, no training start looks like this),
+  what it paid, and what the network would be paid for that action played its own way from the same spot. Under it
+  each term, paid and as the network. *Tabs*: the log (newest first), the session's terms, route steps, room visits,
+  marks. *Timeline*: the running total (gold) and each step's total (blue up, red down, purple near zero).
+- **What is approximate** (§4-5): your frames are cut and labelled as the nearest action: a hold longer than 32
+  frames, two walks the same way, or two waits in a row are one or more steps by the tool's cut, not the network's;
+  an 18-frame walk is paid its 18 frames under MOVE 16 (no term reads the length; "as the network" pays the 16). The
+  executor's own macros (the attack's closed-loop turn, the item screen's B selection, clips, the dock warp, Ganon's
+  opening walk) are your own presses here. The game is yours: training's cheated keys, rupees and on-demand bombs are
+  never written, only named ("training grants: key"). Each episode starts where you stand (no random start draw).
+  On d2first the tasks are a hybrid (d2first rooms and endings, d3first rules and reward) and the heart table is
+  d2first's older fit.
+
 ## 1. The one rule: no second implementation of rewards
 
 Training pays a step in `SpecialistEnv::step_as`: the session plays an action (`Session::act`: the executor's

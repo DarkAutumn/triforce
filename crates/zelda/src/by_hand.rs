@@ -207,6 +207,10 @@ pub struct Segmenter {
     /// Frames of the item screen or the pause (Start, Select) since the last step: the next step's menu frames.
     menu: u32,
     menu_open: bool,
+    /// The executor's cave flag (`Executor::was_in_cave`): set where a step ends in a cave; a cave entered with it off
+    /// is waited out to its init's end and `cooldown` frames more (`executor::CAVE_COOLDOWN`).
+    was_in_cave: bool,
+    cooldown: u32,
 }
 
 impl Segmenter {
@@ -227,9 +231,16 @@ impl Segmenter {
     /// the machine as the last frame left it.
     pub fn close_before(&mut self, ram: &[u8; 0x800], pad: u8) -> Option<Played> {
         let new = self.new_presses(pad);
+        let waiting = matches!(self.open.as_ref()?.tail, Tail::Waiting { .. });
+        let cave = waiting && ram[ADDR_MODE] == MODE_CAVE && !self.was_in_cave;
+        if cave && ram[ADDR_IS_UPDATING_MODE] != 0 && self.cooldown == 0 {
+            self.cooldown = crate::executor::CAVE_COOLDOWN;
+            self.was_in_cave = true;
+        }
+        let cooling = self.cooldown > 0 || (cave && ram[ADDR_IS_UPDATING_MODE] == 0);
         let open = self.open.as_mut()?;
         let frames = open.inputs.len() as u32;
-        let control = controllable(ram) && !held_out(ram, Some(open.location));
+        let control = !cooling && controllable(ram) && !held_out(ram, Some(open.location));
         let attack = Class::Attack { b: new & buttons::A == 0, started: false, ended: false, press_frames: 0 };
         let turned = |bits: u8| held_direction(bits).is_some_and(|d| d != open.facing0);
         // An attack's turn ends with Link facing its way, or the press holds that way too (the executor's press turns
@@ -449,6 +460,7 @@ impl Segmenter {
 
     /// After the frame: `ram` as it left the machine, `frame` the session's frame counter.
     pub fn after(&mut self, ram: &[u8; 0x800], frame: u64) {
+        self.cooldown = self.cooldown.saturating_sub(1);
         let Some(open) = self.open.as_mut() else {
             return;
         };
@@ -597,6 +609,11 @@ impl Segmenter {
         let mut open = self.open.take().expect("an open step");
         let frames = open.inputs.len() as u32;
         let game_over = is_game_over_mode(ram[ADDR_MODE]);
+        // What the executor's wait for control leaves (`skip_uncontrollable`), as `Session::close_played` sets it.
+        if !game_over {
+            self.was_in_cave = ram[ADDR_MODE] == MODE_CAVE;
+        }
+        self.cooldown = 0;
         let facing = Direction::from_ram_value(ram[ADDR_LINK_DIRECTION]);
         let mut reading = Reading::default();
         let action = match open.class {

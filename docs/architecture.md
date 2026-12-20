@@ -4038,6 +4038,25 @@ has every flag and key).
   controller's buttons, the monitors, the sound device, the feel of the pacing and a whole game played by hand are
   the owner's to try.
 
+## Reward play: the owner's play scored by training's env (`reward-play.py`, `reward_play.py`, `reward_play_view.py`, `crates/pool/src/zelda/reward_play.rs`, `crates/zelda/src/by_hand.rs`; Dec 19)
+
+`docs/reward-play.md` has it whole. The owner plays (power on with `--name`, a state, or LEVEL ROOM; `d2first` by
+default, `d3first`) on a `SpecialistEnv`'s own recording machine (`_native.RewardPlay`): each frame goes through
+`Session::play_frame`; `zelda::by_hand::Segmenter` cuts the frames where the executor would cut an action (its
+interrupts, the wall's two still frames, the weapon's end, the wait for control and the cave's cooldown, the
+closing frame) and reads the nearest action; `SpecialistEnv::step_played` scores the step through `finish_step`, the
+code `step` runs after `Session::act` (cut out of `step_as` with no change), on a `Change` built by
+`Session::close_played` through `finish_option`, `act`'s own tail. A shadow env (a second machine, no recording)
+plays each label from the step's start (`SpecialistEnv::step`): "as the network", and "exact" when his inputs are the
+action's (then the live step takes the executor's own option, `Session::set_keep_option`). Episodes are the room's
+family's task restarted where Link stands (`restore_inside`: the step budget zeroed, a mid-room restart keeping the
+room's entry facts); the ledger is natural (`EnvOptions::natural_items`: nothing written into his game). d3first
+scores with `specialists/d3first/<family>.yaml`; d2first with `GameData::chain_specialist(family, "d3first", true)`.
+The replay carries REWARDS, DECISIONS (the labels, one-hot; `Recorder::decision_at` their first frame), TARGETS,
+MASKS and META `reward_play` (the steps, the marks); `--replay` plays it back with the panels. Tests:
+`crates/pool/tests/reward_play.rs` (scripted actions' own inputs read back exactly and paid the env's terms, near
+steps paying the env's terms, fuzzy inputs, a spoiled bomb, a split) and `tests/test_reward_play.py`.
+
 ## The owner's takes and the solved rooms (`scripts/owner_takes.py`, `triforce/solved_rooms.py`, Nov 25)
 
 - **The takes** (`replays/owner/`): the replays the owner plays on `emu-zelda.py` (META `kind` `human`) and names

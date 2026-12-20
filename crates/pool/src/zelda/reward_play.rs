@@ -119,6 +119,8 @@ struct OpenStep<N: Nes> {
     route_step: Option<usize>,
     room: MapLocation,
     state: Arc<GameView>,
+    /// The room visit the step started in.
+    visit: u64,
 }
 
 /// A person's game scored as training would score it (module doc).
@@ -134,8 +136,10 @@ pub struct RewardPlay<N: Nes, St: StateStore<N::State>> {
     live: bool,
     /// The route step the next episode starts on.
     step: Option<usize>,
-    /// The room's entry facts for an episode restarted inside it (None: the next start is at a room's entry).
-    entry: Option<(i32, bool)>,
+    /// The room's entry facts for an episode restarted inside the room visit they were taken in (`visit`).
+    entry: Option<((i32, bool), u64)>,
+    /// Room entries so far (a room visit's number).
+    visit: u64,
     inside: bool,
     seg: Segmenter,
     open: Option<OpenStep<N>>,
@@ -177,6 +181,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             live: false,
             step: Some(0),
             entry: None,
+            visit: 0,
             inside: false,
             seg: Segmenter::default(),
             open: None,
@@ -281,9 +286,11 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         }
     }
 
-    /// Console power on to the game's first playable frame by inputs alone (`zelda::power_on`, as `LiveGame.power_on`):
-    /// `name` registered in slot 1 with no idle; a new recording from power on. The route starts at its first step.
-    pub fn power_on(&mut self, name: &str) -> Result<(), EnvError> {
+    /// Console power on to the game's first playable frame by inputs alone (`zelda::power_on`, as `LiveGame.power_on`
+    /// and a chain's power-on start): `name` registered in slot 1 after `delay` idle frames on the file-select screen
+    /// (the game's random numbers: a run's frame rule; 0 for a person's game); a new recording from power on. The
+    /// route starts at its first step.
+    pub fn power_on(&mut self, name: &str, delay: u32) -> Result<(), EnvError> {
         zelda::power_on::board_cells(name).map_err(|e| EnvError::State(e.to_string()))?;
         let name = name.to_ascii_uppercase();
         self.forget();
@@ -293,9 +300,10 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         nes.set_recording(Some(Self::recording()));
         zelda::Nes::restore(nes, &machine);
         zelda::power_on::to_file_select(nes).map_err(EnvError::Zelda)?;
+        zelda::power_on::idle(nes, delay);
         zelda::power_on::register_and_start(nes, &name).map_err(EnvError::Zelda)?;
         if let Some(rec) = nes.recorder_mut() {
-            rec.set_source(Source::PowerOn { name, delay: 0 });
+            rec.set_source(Source::PowerOn { name, delay });
         }
         let live = zelda::Nes::snapshot(self.nes());
         let opts = LoadOptions { controllable: true, ..LoadOptions::default() };
@@ -334,7 +342,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         }
         let here = self.env().session().state().full_location();
         self.step = step.or_else(|| self.step_in(here, None));
-        self.entry = entry;
+        self.entry = entry.map(|e| (e, self.visit));
         self.begin_recording();
         Ok(())
     }
@@ -356,7 +364,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         env.session_mut().apply_ram(&[]);
         let here = self.env().session().state().full_location();
         self.step = step.or_else(|| self.step_in(here, before));
-        self.entry = entry;
+        self.entry = entry.map(|e| (e, self.visit));
         Ok(())
     }
 
@@ -368,8 +376,11 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
     ) -> Result<(Vec<u8>, Option<usize>, Option<(i32, bool)>), EnvError> {
         let mut snapshot = self.env().session().snapshot();
         prepare(&mut snapshot);
-        let (step, entry) =
-            if self.live { (self.env().context().0, self.env().entry_facts()) } else { (self.step, self.entry) };
+        let (step, entry) = if self.live {
+            (self.env().context().0, self.env().entry_facts())
+        } else {
+            (self.step, self.entry.map(|(e, _)| e))
+        };
         Ok((self.env().store().encode(&snapshot)?, step, entry))
     }
 
@@ -437,8 +448,8 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         let first = self.last_room.is_none();
         self.last_room = Some(at);
         if !first {
-            // A room entry: the next episode, if one starts here, starts at it.
-            self.entry = None;
+            // A room entry: an episode starting here starts at it.
+            self.visit += 1;
             self.inside = false;
         }
         let here = self.env().session().view_now().full_location();
@@ -457,7 +468,8 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
     /// The episode ends without an ending of its own (another family's room): its route step and room facts carry on.
     fn end_episode(&mut self) {
         self.step = self.env().context().0.or(self.step);
-        self.entry = self.env().entry_facts();
+        // Another family's room is entered: the next episode starts at its entry.
+        self.entry = None;
         self.live = false;
     }
 
@@ -473,7 +485,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             self.family = family.to_owned();
         }
         let step = self.step_in(here, self.step);
-        let entry = self.entry;
+        let entry = self.entry.filter(|&(_, visit)| visit == self.visit).map(|(e, _)| e);
         let route = self.route.clone();
         // A reset's session: its step and frame counts start at 0 (the task's step budget counts this episode's).
         let mut snapshot = self.env().session().snapshot();
@@ -510,7 +522,8 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             }
             rec.mask(&mask);
         }
-        self.open = Some(OpenStep { start, frame, route_step, room: state.full_location(), state });
+        let visit = self.visit;
+        self.open = Some(OpenStep { start, frame, route_step, room: state.full_location(), state, visit });
     }
 
     /// Closes the open step now, scored (before a savestate is saved, or the recording).
@@ -599,7 +612,8 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
                 }
                 self.step = report.next_step.or(self.step);
                 if report.ending.is_some() {
-                    self.entry = self.env().entry_facts();
+                    // Kept for a restart in the visit the step began in (none once the step entered another room).
+                    self.entry = self.env().entry_facts().map(|e| (e, open.visit));
                     self.live = false;
                 }
                 self.record(&report, &result, &open.state);
@@ -607,7 +621,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             Err(error) => {
                 // The episode can't go on (`finish_step` left it mid-step): the next frame starts another.
                 report.error = Some(error.to_string());
-                self.entry = self.env().entry_facts();
+                self.entry = self.env().entry_facts().map(|e| (e, open.visit));
                 self.live = false;
             }
         }

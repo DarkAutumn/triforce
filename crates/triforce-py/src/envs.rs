@@ -220,6 +220,7 @@ impl PyEnv {
             staged_kills,
             forced_drops,
             exact_starts,
+            natural_items: false,
         };
         let store = TfzStore::new(&data, rom.clone());
         let mut env = SpecialistEnv::new(config.clone(), data, ZCore::power_on(rom), store, opts)
