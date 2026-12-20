@@ -436,7 +436,11 @@ of any version but 3. 2.0.5.0's sets are indexed by this code (version 3) from t
   alone, a fixed visit's rows are its replay's (`rerender/rows`), a clean visit's are its rows of the base's file (cut
   by the scan's row counts), and the corpus goes to `corpus-NAME2` and the snapshot `NAME2`, its manifest naming the
   observation schema and the rewrite it came from. `--parity-only` checks the steps a base of a few doors holds and
-  writes nothing: the first check before converting the whole sample.
+  writes nothing: the first check before converting the whole sample. **A mask that only allows more** (Dec 20: the
+  Burn Unit's BOMB columns 4, 43-46 at 5x66, on in today's masks, off when the scan ran on gen65's code) passes both
+  checks when the actions are the same and no stored column is off today (`choices_differ`); its rows and columns are
+  counted by step in the manifest's `mask_widened` (and parity's `widened`). A changed action, frame or a column
+  turned off still fails.
 
 ## 8. The cost
 

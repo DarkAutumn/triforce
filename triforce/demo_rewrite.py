@@ -1395,14 +1395,49 @@ CHOICES = ('actions', 'mask')
 RERENDER_ROWS = 'rerender/rows'
 
 
+def choices_differ(stored: dict, today: dict) -> tuple[Optional[str], dict]:
+    """``--rerender``'s comparison of a visit's (or a step's) stored choices with today's: (what differs or None, the
+    mask's widening). The actions must be the same; today's mask may only allow more than the stored one (a rule that
+    offers more since the rows were stored: Inputs2051's Burn Unit put BOMB on at 5x66 after the scan, Dec 20), never
+    less. The widening: ``{'rows': rows with a column newly on, 'columns': those columns}``, empty when none."""
+    if 'actions' not in today or not np.array_equal(stored['actions'], today['actions']):
+        return 'the actions differ', {}
+    old, new = stored['mask'], today.get('mask')
+    if new is None or old.shape != new.shape:
+        return 'the masks differ in shape', {}
+    if np.any(old & ~new):
+        return f"today's mask turns off columns {np.flatnonzero((old & ~new).any(axis=0)).tolist()}", {}
+    on = new & ~old
+    rows = int(on.any(axis=1).sum())
+    return None, ({'rows': rows, 'columns': np.flatnonzero(on.any(axis=0)).tolist()} if rows else {})
+
+
+def mask_widened(scan: dict, results: list, step_of: dict) -> dict:
+    """``--rerender``'s widened masks by step (the manifest's ``mask_widened``): the scan's rows of a step whose base
+    file's masks parity found wider (``scan``, by step) and the kept fixed visits' (their recheck lines' ``widened``;
+    ``step_of``: key -> step). Per step: rows in all, the fixed visits among them and the columns newly on."""
+    out = {step: {'rows': w['rows'], 'fixed_visits': 0, 'columns': list(w['columns'])} for step, w in scan.items()}
+    for r in results:
+        w = r.get('widened') if r.get('ok') else None
+        if not w:
+            continue
+        entry = out.setdefault(str(step_of[r['key']]), {'rows': 0, 'fixed_visits': 0, 'columns': []})
+        entry['rows'] += w['rows']
+        entry['fixed_visits'] += 1
+        entry['columns'] = sorted(set(entry['columns']) | set(w['columns']))
+    return dict(sorted(out.items(), key=lambda kv: int(kv[0])))
+
+
 def parity(folder: Path, base: Path, by_step: dict, skip: set, keys: Optional[tuple] = None,
-           present: bool = False) -> dict:
+           present: bool = False, widen: bool = False) -> dict:
     """The scan's rows of every route step not in ``skip`` (one not scanned whole) against the
     base's file of it (the converter's): the steps checked and those that differ (another commit's masks, a visit the
     converter dropped and the scan kept). A visit that left the recording (``--rewalk-left``) has no scan rows, and
     the converter dropped it: it is in neither. ``keys``: only those arrays (``CHOICES`` when the base holds another
-    observation than the scan); ``present``: only the steps the base has a file of (a base of a few doors)."""
-    checked, differ = 0, []
+    observation than the scan); ``present``: only the steps the base has a file of (a base of a few doors);
+    ``widen`` (``--rerender``): the choices compared by ``choices_differ``, a step whose base mask only allows more
+    counted in ``widened`` by step."""
+    checked, differ, widened = 0, [], {}
     for step, visits in sorted(by_step.items()):
         visits = [(line, v) for line, v in visits if not left_recording(v)]
         if step in skip or not visits:
@@ -1414,11 +1449,17 @@ def parity(folder: Path, base: Path, by_step: dict, skip: set, keys: Optional[tu
             continue
         ours = concat([scan_rows(folder, line, v) for line, v in visits])
         with np.load(path) as theirs:
-            same = all(k in theirs.files and np.array_equal(ours[k], theirs[k]) for k in keys or ours)
+            if widen:
+                why, more = choices_differ(ours, {k: theirs[k] for k in CHOICES if k in theirs.files})
+                same = why is None
+                if more:
+                    widened[str(step)] = more
+            else:
+                same = all(k in theirs.files and np.array_equal(ours[k], theirs[k]) for k in keys or ours)
         checked += 1
         if not same:
             differ.append(f"{step}: {path.name} ({len(ours['actions'])} rows scanned)")
-    return {'checked': checked, 'differ': differ}
+    return {'checked': checked, 'differ': differ, **({'widened': widened} if widen else {})}
 
 
 def base_obs_problem(base: Path) -> Optional[str]:
@@ -1446,7 +1487,8 @@ def base_obs_problem(base: Path) -> Optional[str]:
 def recheck_visit(task: tuple) -> dict:
     """A fixed visit's stored rows (``rewalk/rows``) replayed and checked again (``replay_rows``: the criteria and the
     three defects), the replay's rows equal to the stored ones array for array: its result line. With ``rerender``
-    (a path), only the choices (``CHOICES``) must be equal, and the replay's rows are written there."""
+    (a path), only the choices must agree (``choices_differ``: the same actions, today's mask the stored one or wider,
+    its widening in the line's ``widened``), and the replay's rows are written there."""
     import traceback                                         # pylint: disable=import-outside-toplevel
     route, set_dir, row, path, frames, rerender = task
     out = {'key': visit_key(row), 'room': row['room']}
@@ -1457,16 +1499,19 @@ def recheck_visit(task: tuple) -> dict:
         with tempfile.TemporaryDirectory(prefix='demo-rewrite-') as links:
             failure, again = replay_rows(row, route, replay, game, Path(links), list(arrays['actions']), frames,
                                          Aids())
-        keys = CHOICES if rerender else sorted(arrays)
         if failure is not None:
             out.update(ok=False, reason=failure['reason'], detail=failure['detail'])
-        elif (not rerender and sorted(again) != sorted(arrays)) or \
-                not all(k in again and np.array_equal(again[k], arrays[k]) for k in keys):
+        elif rerender:
+            why, more = choices_differ(arrays, again)
+            if why is not None:
+                out.update(ok=False, reason='rows-differ', detail=f"the replay's rows are not the stored rows: {why}")
+            else:
+                out.update(ok=True, **({'widened': more} if more else {}))
+                write_npz(Path(rerender), again)
+        elif sorted(again) != sorted(arrays) or not all(np.array_equal(again[k], arrays[k]) for k in arrays):
             out.update(ok=False, reason='rows-differ', detail='the replay\'s rows are not the stored rows')
         else:
             out['ok'] = True
-            if rerender:
-                write_npz(Path(rerender), again)
     except Exception:                                        # noqa: BLE001  the visit's, written down
         out.update(ok=False, reason=EXCEPTION, detail=traceback.format_exc(limit=8))
     return out
@@ -1509,10 +1554,12 @@ def finish(args) -> int:
     header, sampled = V.read_sample(plan['sample'])
     unscanned = [r for r in sampled if visit_key(r) not in scanned]
     checks = parity(folder, base, by_step, {r['step'] for r in unscanned}, CHOICES if args.rerender else None,
-                    present=args.parity_only)
+                    present=args.parity_only, widen=args.rerender)
     if args.parity_only:
         print(f"parity with {base}: {checks['checked']} steps checked, {len(checks['differ'])} differ"
-              + ''.join(f"\n  differs: {d}" for d in checks['differ']), flush=True)
+              + ''.join(f"\n  differs: {d}" for d in checks['differ'])
+              + ''.join(f"\n  mask widened: step {s}, {w['rows']} rows, columns {w['columns']}"
+                        for s, w in checks.get('widened', {}).items()), flush=True)
         return 1 if checks['differ'] or not checks['checked'] else 0
     if pending and not args.allow_pending:
         raise CorpusError(f"{len(pending)} visits to rewrite are not rewalked yet (e.g. {pending[0]}): run "
@@ -1543,6 +1590,10 @@ def finish(args) -> int:
     print(f"fixed and rechecked {len(kept)} of {len(needs)} visits to rewrite ({share:.0%}; {len(failed)} failed "
           f"the recheck); parity with {base}: {checks['checked']} steps checked, {len(checks['differ'])} differ"
           + ''.join(f"\n  differs: {d}" for d in checks['differ']), flush=True)
+    widened = mask_widened(checks.get('widened', {}), results, {k: by_key[k]['step'] for k in fixed_keys})
+    for step, w in widened.items():
+        print(f"  mask widened: step {step}, {w['rows']} rows ({w['fixed_visits']} fixed visits), columns "
+              f"{w['columns']}", flush=True)
     problems = [*([f"{len(errors)} scanned visits errored (e.g. {errors[0]}): scan again"] if errors else []),
                 *([f"the scan holds {len(sampled) - len(unscanned)} of the sample's {len(sampled)} visits (a dry "
                    "run's): scan to the end"] if unscanned else []),
@@ -1608,6 +1659,8 @@ def finish(args) -> int:
     manifest = {
         'kind': KIND, 'name': name, 'route': route, 'code': V.code_info(), 'created': time.time(),
         'obs_schema': OBS_SCHEMA_VERSION, 'rerender': {'from': args.name} if args.rerender else None,
+        # ``--rerender``: rows whose stored mask today's code widens (the same action, columns newly on), by step.
+        'mask_widened': widened,
         'swing_check': plan['swing_check'], 'criteria_version': plan['criteria_version'],
         'sample': {'path': plan['sample'], 'sha1': plan['sample_sha1']},
         'base': {'path': str(base), 'name': base.name, 'parity': checks},
