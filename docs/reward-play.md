@@ -233,6 +233,42 @@ PySide6, the training GUI's dark palette (good blue, bad red, purple between; ne
   of A-Z, 0-9 and space; a name starting with ZELDA is refused unless `--second-quest`), a state file (`--state`), or
   LEVEL ROOM (the route's start state, as emu-zelda's); `--route d2first` (default) or `d3first`.
 
+**Frames on time** (the owner, Dec 20: "it says 60.1 FPS but play is choppy"). The game seen and heard never waits
+on the scoring or the panels:
+
+- **Two machines, one game.** `_native.RewardPlay` steps the picture's machine (with the sound) on the window's
+  thread and hands each frame's inputs to a scorer's thread that owns the training env, the look-ahead, the shadow and
+  the recording. The emulator is deterministic (both pads every frame; a snapshot is the whole machine), so the two
+  play one game; each frame's RAM hash goes with its inputs and a difference restarts the picture from the scorer's
+  machine and is counted on the Now card (never seen so far). Steps reach the panels a frame or a few later; savestates,
+  loads, saves and marks wait for the scorer to catch up.
+- **Pacing:** a 1 ms precise timer and an accumulator from a clock anchor, at most 3 frames caught up at once (further
+  behind, the clock starts again). On a display within 1.5% of the NES's 60.1 Hz the game runs at the display's rate,
+  so it never shows a frame twice to keep up. The compositor's frame callbacks are not used: under load KWin sent
+  them a third of the time over 17 ms apart.
+- **Each frame repaints the picture alone** (RGB32, which Qt scales without converting each pixel); the cards at most
+  10 times a second and only when their text changed (fixed heights: no relayout); the log's new rows twice a second;
+  the shown aggregate tab and the timeline (drawn once into a pixmap) once a second; `gc.freeze()` every 5 s keeps the
+  collector's full passes short.
+- **The window fits the screen it lands on** (on Wayland the compositor picks it): panels beside the picture at the
+  asked scale if that fits, else under it (a portrait screen), else a smaller scale. A window larger than its screen
+  was squeezed, its panels laid over the picture, and each frame repainted them too.
+- **Priority:** run it from a terminal at normal priority; started niced (as the queue's jobs are) it says so.
+
+Measured with `scripts/reward_play_frametimes.py` (the window on its own timer, driven by 2.0.5.0's inputs through
+press and release, 60 s, two trainings running on the 20 cores), the time between two frames reaching the picture:
+
+| | p50 | p99 | max | over 17 ms | over 25 ms | presents showing 2+ new frames |
+|---|---:|---:|---:|---:|---:|---:|
+| before, offscreen (load 25) | 112 ms | 140 ms | 178 ms | 100% | 100% | 547 of 547 |
+| after, offscreen (load 25) | 16.7 ms | 25.0 ms | 44 ms | 35% | 1.0% | 5 of 3575 |
+| after, KWin Wayland, 2x portrait screen (load 49) | 16.6 ms | 32.8 ms | 74 ms | 39% | 3.8% | 38 of 3566 |
+| a bare Qt window drawing a picture, same screen and load | 16.6 ms | 26.9 ms | 69 ms | | 8.1% over 20 ms | |
+
+Before, the picture was asked to repaint only with the panels (ten times a second: each shown frame jumped 3+ frames)
+and a step's close ran the shadow and the look-ahead on the window's thread (up to 101 ms). "Over 17 ms" after is
+mostly 17-18 ms: the timer's millisecond against the 16.7 ms frame.
+
 ## 7. Files (`~/triforce-review/played/`, `--out`)
 
 - **The replay** `rp_<route>_<name|room>_<yymmdd-HHMMSS>.tfreplay` (TFREPLAY, META `kind` `human`, verifies with `tf
