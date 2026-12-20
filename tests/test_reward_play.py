@@ -42,13 +42,12 @@ def qt_dies_on_the_main_thread():
 
 
 def play(session, pads):
-    """Plays (pad, frames) pairs; the steps closed."""
+    """Plays (pad, frames) pairs; the steps closed (the scorer caught up at the end)."""
     out = []
     for pad, frames in pads:
         for _ in range(frames):
-            step = session.step(pad)
-            if step is not None:
-                out.append(step)
+            out.extend(session.step(pad))
+    out.extend(session.sync())
     return out
 
 
@@ -154,6 +153,7 @@ def test_the_window_fills_its_panels(qapp, tmp_path):
     for _ in range(6):
         window.run_frame()
     window.release('UP')
+    session.sync()                             # the scorer's steps, as the panels get them a few frames late
     window.press('RIGHT')                      # held as the mark's dialog opens, released into the dialog
     window.ask_mark('weird')
     assert not window.held and window.buttons() == 0
@@ -184,3 +184,57 @@ def test_the_window_fills_its_panels(qapp, tmp_path):
     playback.refresh(force=True)
     assert playback.log.rowCount() == len(session.steps)   # the save closed the open step
     assert 'hearts <b>3/3</b>' in playback.now_card.text()  # read from the replay's machine
+
+
+def test_the_scorer_plays_the_pictures_game(tmp_path):
+    """The picture's machine and the scorer's play one game: every frame's RAM agreed (no desync), the scorer catches
+    up, the recording holds every frame the picture played."""
+    require_rom()
+    session = reward_play.PlaySession('d2first', tmp_path)
+    session.start_power_on('LINK')
+    start = session.frames
+    steps = play(session, SCRIPT * 3)
+    now = session.now()
+    assert now['desyncs'] == 0 and now['behind'] == 0
+    assert steps and session.frames == start + 3 * sum(n for _, n in SCRIPT)
+    recording = _native.Replay(session.game.replay('{}', 'unknown'))
+    assert recording.frames == session.frames
+
+
+def test_the_frames_keep_the_rate_and_catch_up_at_most_a_little(qapp, tmp_path):
+    require_rom()
+    session = reward_play.PlaySession('d2first', tmp_path, network=False)
+    session.start_power_on('LINK')
+    window = reward_play_view.Window(session, scale=2, sound=False, timer=False)
+    rate, t0 = window.rate, 1000.0
+
+    def beat(t):
+        due = window.frames_due(t)
+        window.frame += due
+        return due
+
+    # Beats twice a frame, jittered a millisecond: the frames run so far are always the clock's, one at a time.
+    times = [t0 + k / (2 * rate) + (0.001 if k % 3 == 1 else -0.001 if k % 3 == 2 else 0.0) for k in range(240)]
+    dues = [beat(t) for t in times]
+    assert max(dues) == 1 and window.frame == int((times[-1] - times[0]) * rate) + 1
+    # A stall of ten frames: at most MAX_CATCH_UP frames at once, then the clock starts again from there.
+    assert beat(t0 + 130 / rate) == 1
+    # A 60 Hz display (within LOCK of the NES's 60.1): the game runs at the display's rate.
+    window.locked_rate = lambda: 60.0
+    start, t1 = window.frame, 2000.0
+    dues = [beat(t1 + k / 1000) for k in range(2001)]       # the 1 ms timer for two seconds
+    assert max(dues) == 1 and window.frame - start == 121
+
+
+def test_every_frame_run_reaches_the_picture(qapp, tmp_path):
+    require_rom()
+    session = reward_play.PlaySession('d2first', tmp_path, network=False)
+    session.start_power_on('LINK')
+    window = reward_play_view.Window(session, scale=2, sound=False, timer=False)
+    window.press('PAUSE')
+    drawn = []
+    window.game.update = lambda *rect: drawn.append(window.frame)
+    t0 = 1000.0
+    for k in range(30):                        # the anchor, then a beat a quarter frame after each frame's time
+        window.tick(t0 + (k + (0.25 if k else 0.0)) / window.rate)
+    assert window.frame == 30 and drawn == list(range(1, 31))   # each frame asked for its own draw

@@ -33,6 +33,7 @@ Keys:
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -116,6 +117,11 @@ def main(argv=None) -> int:
         print(f"reward-play: {error}", file=sys.stderr)
         return 2
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    niceness = os.nice(0)
+    if niceness > 0:
+        # The queue's jobs run niced; the game must not wait behind them (a frame late is a frame seen late).
+        print(f"reward-play: running at nice {niceness}, behind normal-priority work: start it from a terminal at "
+              f"normal priority for even frames", file=sys.stderr, flush=True)
     pad = emu_view.Pad()
     print(f"controller: {pad.name}" if pad.name else f"{pad.reason}", flush=True)
     print(reward_play_view.KEYS_HELP, flush=True)

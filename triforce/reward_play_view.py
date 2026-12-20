@@ -17,13 +17,14 @@ the window's: ``PAUSE``, ``SAVE``, ``STATE`` (save), ``LOAD`` (the last state), 
 ``FASTER``, ``SLOWER``.  Playback (``Recording``) runs the replay's frames instead, with the same panels.
 """
 
+import gc
 import time
 from pathlib import Path
 from typing import List, Optional
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QInputDialog, QLabel, QTableWidget, QTableWidgetItem,
+from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QBoxLayout, QHeaderView, QInputDialog, QLabel, QTableWidget, QTableWidgetItem,
                                QTabWidget, QVBoxLayout, QWidget)
 
 from . import emu_view
@@ -34,7 +35,15 @@ from .visit_index import HEARTS, health
 STATUS_H = 12                            # the status strip, in NES pixels (scaled with the picture)
 PANEL_W = 620                            # the panels' width, in screen pixels
 LOG_ROWS = 400                           # steps the log keeps (the totals keep every one)
-REFRESH = 0.1                            # seconds between two refreshes of the panels while playing
+REFRESH = 0.1                            # seconds between two refreshes of the cards while playing
+LOG_REFRESH = 0.5                        # seconds between two looks at the log's new rows
+AGGREGATES = 1.0                         # seconds between two refills of the shown aggregate tab and the timeline
+LOCK = 0.015                             # a display this close to the game's rate shows one frame each refresh
+FREEZE = 5.0                             # seconds between two gc.freeze() (the old objects out of the collector's way)
+BEHIND_SHOWN = 6                         # the Now card says how far the scoring lags past this many frames
+FIT_MARGIN = (40, 90)                    # the window's frame and title bar beside its contents, in screen pixels
+HELP_H = 110                             # the keys' help under the picture
+PANEL_MIN_H = 720                        # the panels' least height
 
 KEY_INPUTS = {**{key: name for key, name in emu_view.KEY_INPUTS.items() if name in PADS[0] or name in PADS[1]},
               Qt.Key.Key_P: 'PAUSE', Qt.Key.Key_S: 'SAVE', Qt.Key.Key_F5: 'STATE', Qt.Key.Key_F9: 'LOAD',
@@ -109,10 +118,15 @@ def now_html(now: dict, hybrid: bool, route: str) -> str:
         + span(signed(now.get('flat_price')), C.bad) + ' (flat)',
         f"objective {span(now.get('objective') or '-', C.accent)}",
         f"{span(str(now.get('steps', 0)) + ' steps', C.muted)} &nbsp; "
-        f"{span(str(now.get('unscored', 0)) + ' frames unscored', C.muted)} &nbsp; frame {now.get('frame', 0)}",
+        f"{span(str(now.get('unscored', 0)) + ' frames unscored', C.muted)}"
+        + (f" &nbsp; {span('scoring ' + str(now['behind']) + ' frames behind', C.muted)}"
+           if now.get('behind', 0) > BEHIND_SHOWN else ''),
     ]
     if now.get('problem'):
         lines.append(span('unscored here: ' + now['problem'], C.bad))
+    if now.get('desyncs'):
+        lines.append(span(f"the picture's machine differed from the scorer's {now['desyncs']} times (restarted from "
+                          "it): please report", C.bad))
     return '<br>'.join(lines)
 
 
@@ -144,30 +158,56 @@ def _item(text, color: Optional[QColor] = None, align_right: bool = False) -> QT
     return item
 
 
-def table(headers: List[str]) -> QTableWidget:
+def table(headers: List[str], widths: List[int]) -> QTableWidget:
+    """A read-only table; ``widths`` the columns' but the last (which stretches): fixed, so filling it measures
+    nothing (a column sized to its contents measures every row at each item set)."""
     t = QTableWidget(0, len(headers))
     t.setHorizontalHeaderLabels(headers)
     t.verticalHeader().setVisible(False)
     t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
     t.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
     t.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     t.horizontalHeader().setStretchLastSection(True)
+    for column, width in enumerate(widths):
+        t.setColumnWidth(column, width)
+    t.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
     t.verticalHeader().setDefaultSectionSize(18)
     return t
 
 
 def fill(t: QTableWidget, rows: List[list]):
     """``rows``: lists of (text, colour or None, right-aligned) cells."""
+    t.setUpdatesEnabled(False)
     t.setRowCount(len(rows))
     for r, row in enumerate(rows):
-        for c, (text, color, right) in enumerate(row):
-            t.setItem(r, c, _item(text, color, right))
+        set_row(t, r, row)
+    t.setUpdatesEnabled(True)
+
+
+def set_row(t: QTableWidget, r: int, row: list):
+    for c, (text, color, right) in enumerate(row):
+        t.setItem(r, c, _item(text, color, right))
 
 
 def term_rows(terms: dict) -> List[list]:
     return [[(name, None, False), (f"{value:+.4f}", value_color(value), True)]
             for name, value in sorted(terms.items(), key=lambda kv: kv[1])]
+
+
+def log_row(s: Step) -> list:
+    top = ', '.join(f"{k} {v:+.2f}" for k, v in sorted(s.terms.items(), key=lambda kv: -abs(kv[1]))[:2])
+    return [(s.start, None, True), (s.room, None, False), (s.route_step, None, True), (s.action, None, False),
+            (f"{s.total:+.3f}", value_color(s.total), True), (top, None, False),
+            (', '.join(s.flags), C.ok if s.exact else C.muted, False)]
+
+
+class FixedLabel(QLabel):
+    """A word-wrapped label the layout treats as fixed (``Window.fit`` sets its height for its width): a height-for-
+    width item in a box layout gets squeezed under its neighbour."""
+
+    def hasHeightForWidth(self) -> bool:  # pylint: disable=invalid-name
+        return False
 
 
 class GameView(QWidget):
@@ -176,15 +216,29 @@ class GameView(QWidget):
     def __init__(self, scale: int):
         super().__init__()
         self.scale = scale
-        self.picture = QImage(FRAME_W, FRAME_H, QImage.Format.Format_RGB888)
+        self.picture = QImage(FRAME_W, FRAME_H, QImage.Format.Format_RGB32)
         self.picture.fill(QColor(0, 0, 0))
         self.status = ''
         self.overlay: Optional[str] = None
+        self.font_ = QFont()
+        self.font_.setPixelSize(max(10, 5 * scale))
         self.setFixedSize(FRAME_W * scale, (FRAME_H + STATUS_H) * scale)
+        # It covers itself whole: a new frame repaints it alone, nothing behind it.
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+
+    def set_scale(self, scale: int):
+        self.scale = scale
+        self.font_.setPixelSize(max(10, 5 * scale))
+        self.setFixedSize(FRAME_W * scale, (FRAME_H + STATUS_H) * scale)
+        self.update()
 
     def set_picture(self, pixels):
+        """The frame (a (240, 256, 3) array) as RGB32: Qt scales that format without converting each pixel (half the
+        paint's time at 3x on a 2x display), and repaints the picture alone (the strip changes with the panels)."""
         if pixels is not None:
-            self.picture = QImage(pixels.tobytes(), FRAME_W, FRAME_H, FRAME_W * 3, QImage.Format.Format_RGB888).copy()
+            self.picture = QImage(pixels.tobytes(), FRAME_W, FRAME_H, FRAME_W * 3,
+                                  QImage.Format.Format_RGB888).convertToFormat(QImage.Format.Format_RGB32)
+            self.update(0, 0, FRAME_W * self.scale, FRAME_H * self.scale)
 
     def paintEvent(self, _event):  # pylint: disable=invalid-name
         s = self.scale
@@ -195,14 +249,13 @@ class GameView(QWidget):
         strip = QRect(0, FRAME_H * s, FRAME_W * s, STATUS_H * s)
         painter.fillRect(strip, C.card)
         painter.setPen(C.text)
-        font = QFont()
-        font.setPixelSize(max(10, 5 * s))
-        painter.setFont(font)
+        painter.setFont(self.font_)
         painter.drawText(strip.adjusted(4 * s, 0, -4 * s, 0), Qt.AlignmentFlag.AlignVCenter, self.status)
         if self.overlay:
             band = QRect(0, picture.center().y() - 14 * s, picture.width(), 28 * s)
             painter.fillRect(band, QColor(0, 0, 0, 180))
             painter.setPen(QColor(255, 255, 255))
+            font = QFont(self.font_)
             font.setPixelSize(10 * s)
             font.setBold(True)
             painter.setFont(font)
@@ -212,21 +265,34 @@ class GameView(QWidget):
 
 class Timeline(QWidget):
     """The session's running total (a line, gold) over each step's total (bars: blue up, red down, purple near
-    zero), the marks as faint vertical lines; the last ``window`` steps."""
+    zero), the marks as faint vertical lines; the last ``window`` steps.  Drawn once per ``set`` (or resize) into a
+    pixmap: the window's other repaints only copy it."""
 
     def __init__(self, window: int = 600):
         super().__init__()
         self.window = window
         self.steps: List[Step] = []
         self.marks: List[Mark] = []
+        self._drawn: Optional[QPixmap] = None
         self.setMinimumHeight(150)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
     def set(self, steps: List[Step], marks: List[Mark]):
         self.steps, self.marks = steps, marks
+        self._drawn = None
         self.update()
 
     def paintEvent(self, _event):  # pylint: disable=invalid-name
+        if self._drawn is None or self._drawn.size() != self.size():
+            self._drawn = QPixmap(self.size())
+            painter = QPainter(self._drawn)
+            self.draw(painter)
+            painter.end()
         painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._drawn)
+        painter.end()
+
+    def draw(self, painter: QPainter):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(36, 8, -8, -16)
         painter.fillRect(self.rect(), C.card)
@@ -234,7 +300,6 @@ class Timeline(QWidget):
         if not steps:
             painter.setPen(C.muted)
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, 'the timeline fills as steps are scored')
-            painter.end()
             return
         offset = sum(s.total for s in self.steps[:-len(steps)]) if len(self.steps) > len(steps) else 0.0
         running, total = [], offset
@@ -268,13 +333,12 @@ class Timeline(QWidget):
         painter.drawText(QRectF(0, rect.bottom() - 8, 34, 14), Qt.AlignmentFlag.AlignRight, f"{bottom:+.1f}")
         painter.drawText(QRectF(rect.left(), rect.bottom() + 2, rect.width(), 14), Qt.AlignmentFlag.AlignLeft,
                          f"running total {running[-1]:+.2f} (gold) and each step's (bars), the last {len(steps)} steps")
-        painter.end()
 
 
 class Window(QWidget):
     """The game and its rewards (module doc).  ``session``: a ``PlaySession`` (play) or a ``Recording``
     (playback).  ``press(name)`` / ``release(name)`` are every input's way in (keys, the pad, tests); ``tick()``
-    runs the frames due."""
+    runs the frames due (on a 1 ms precise timer)."""
 
     def __init__(self, session, scale: int = 3, sound: bool = True, pad: Optional[emu_view.Pad] = None,
                  timer: bool = True):
@@ -294,27 +358,39 @@ class Window(QWidget):
         self.frame = 0
         self._clock: Optional[tuple] = None
         self._refreshed = 0.0
-        self._shown = None                       # (steps, marks) the tables were last filled for
+        self._refresh_posted = False
+        self._aggregated = 0.0                   # when the aggregate tabs and the timeline were last filled
+        self._log_steps = 0                      # steps the log shows
+        self._last_shown: Optional[Step] = None  # the step the step card and the terms show
+        self._marks_shown = -1
+        self._logged = 0.0
+        self._title = ''
+        self._frozen = 0.0
         self._playback_totals: Optional[Totals] = None
         self._playback_count = 0
         self.setStyleSheet(STYLE)
         self.game = GameView(scale)
-        self.now_card = QLabel()
-        self.step_card = QLabel()
-        for card in (self.now_card, self.step_card):
+        self.now_card = FixedLabel()
+        self.step_card = FixedLabel()
+        for card, height in ((self.now_card, 150), (self.step_card, 72)):
             card.setObjectName('card')
             card.setTextFormat(Qt.TextFormat.RichText)
             card.setWordWrap(True)
-        self.terms = table(['term', 'paid', 'as the network'])
-        self.log = table(['frame', 'room', 'step', 'action', 'paid', 'largest terms', 'reading'])
-        self.session_terms = table(['term', 'total'])
-        self.route_steps = table(['route step', 'total', 'largest terms'])
-        self.visits = table(['room', 'visit', 'family', 'total', 'largest terms'])
-        self.marks = table(['frame', 'room', 'step', 'after', 'note'])
+            # A fixed height: new text never lays the panel out again (a relayout repaints all of it).
+            card.setFixedHeight(height)
+            card.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.terms = table(['term', 'paid', 'as the network'], [250, 100])
+        self.log = table(['frame', 'room', 'step', 'action', 'paid', 'largest terms', 'reading'],
+                         [52, 44, 36, 100, 62, 290])
+        self.session_terms = table(['term', 'total'], [330])
+        self.route_steps = table(['route step', 'total', 'largest terms'], [80, 80])
+        self.visits = table(['room', 'visit', 'family', 'total', 'largest terms'], [56, 44, 110, 72])
+        self.marks = table(['frame', 'room', 'step', 'after', 'note'], [60, 50, 40, 100])
         tabs = QTabWidget()
         for widget, name in ((self.log, 'Log'), (self.session_terms, 'Session'), (self.route_steps, 'Route steps'),
                              (self.visits, 'Room visits'), (self.marks, 'Marks')):
             tabs.addTab(widget, name)
+        tabs.currentChanged.connect(self._tab_shown)
         self.tabs = tabs
         self.timeline = Timeline()
         side = QVBoxLayout()
@@ -326,25 +402,42 @@ class Window(QWidget):
         panel = QWidget()
         panel.setLayout(side)
         panel.setFixedWidth(PANEL_W)
+        self.panel = panel
         left = QVBoxLayout()
+        left.setContentsMargins(0, 0, 0, 0)
         left.addWidget(self.game)
-        help_label = QLabel(KEYS_HELP if not self.playback else 'P = pause, - and + = the rate')
+        help_label = FixedLabel(KEYS_HELP if not self.playback else 'P = pause, - and + = the rate')
         help_label.setStyleSheet(f"color: {C.muted.name()}; font-size: 11px;")
         help_label.setWordWrap(True)
         help_label.setFixedWidth(self.game.width())
+        self.help_label = help_label
         left.addWidget(help_label)
         left.addStretch(1)
-        layout = QHBoxLayout(self)
-        layout.addLayout(left)
-        layout.addWidget(panel)
+        # The picture and its help in a box of their size (``fit``): a layout short of room squeezes a box's
+        # contents over each other, never a fixed widget.
+        self.left_box = QWidget()
+        self.left_box.setLayout(left)
+        self.asked_scale = scale
+        self._fitted = False
+        self.body = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.body.addWidget(self.left_box, 0, Qt.AlignmentFlag.AlignTop)
+        self.body.addWidget(panel)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._update_sound()
+        self.show_picture()                      # the start's picture while the game waits, paused
         self.refresh(force=True)
         if timer:
+            # A 1 ms precise timer, not the display's frame callbacks: under load the compositor sends those late and
+            # unevenly (measured: a third over 17 ms apart, up to 50 ms), the timer keeps within a millisecond.
             self.timer = QTimer(self)
             self.timer.setTimerType(Qt.TimerType.PreciseTimer)
             self.timer.timeout.connect(self.tick)
-            self.timer.start(2)
+            self.timer.start(1)
+        gc.freeze()
+
+    def _tab_shown(self, _index: int):
+        self._aggregated = self._refreshed = 0.0
+        self.refresh()
 
     # ---- inputs
     def press(self, name: str):
@@ -435,6 +528,18 @@ class Window(QWidget):
     def rate(self) -> float:
         return rate_of(self.rate_steps)
 
+    def locked_rate(self) -> Optional[float]:
+        """The display's refresh rate at the normal rate when it is within ``LOCK`` of the game's: the game then runs
+        at the display's (60 Hz is 0.16% slower than the NES), so it never shows a frame twice to keep up."""
+        handle = self.windowHandle()
+        if self.rate_steps != 0 or handle is None or handle.screen() is None:
+            return None
+        hz = handle.screen().refreshRate()
+        return hz if abs(hz - NES_FPS) <= LOCK * NES_FPS else None
+
+    def effective_rate(self) -> float:
+        return self.locked_rate() or self.rate
+
     def run_frame(self):
         """One frame: the game's (play) or the replay's (playback)."""
         if self.playback:
@@ -447,8 +552,21 @@ class Window(QWidget):
         self.session.step(byte, byte2)
         self.frame += 1
 
+    def frames_due(self, now: float) -> int:
+        """Frames to run now to keep the rate: an accumulator from the clock's anchor; a window further behind than
+        ``MAX_CATCH_UP`` frames drops the time (the clock starts again)."""
+        rate = self.effective_rate()
+        if self._clock is None or self._clock[2] != rate:
+            self._clock = (now, self.frame, rate)
+        due = int((now - self._clock[0]) * rate) - (self.frame - self._clock[1]) + 1
+        if due > MAX_CATCH_UP:
+            self._clock, due = (now, self.frame, rate), 1
+        return max(0, due)
+
     def tick(self, now: Optional[float] = None):
-        """Reads the pad, runs the frames due at the rate (at most ``MAX_CATCH_UP``), refreshes the panels."""
+        """Reads the pad, runs the frames due and puts the last on the picture; the panels after Qt has drawn it (a
+        posted refresh, at most every ``REFRESH`` seconds)."""
+        now = time.perf_counter() if now is None else now
         if self.pad is not None:
             for name, down in self.pad.poll():
                 if name in PAD_ALIASES:
@@ -456,27 +574,34 @@ class Window(QWidget):
                 (self.press if down else self.release)(name)
         if self.paused:
             return
-        now = time.perf_counter() if now is None else now
-        if self._clock is None:
-            self._clock = (now, self.frame)
-        due = int((now - self._clock[0]) * self.rate) - (self.frame - self._clock[1]) + 1
-        if due > MAX_CATCH_UP:
-            self._clock, due = (now, self.frame), 1
-        for _ in range(max(0, due)):
+        due = self.frames_due(now)
+        for _ in range(due):
             self.run_frame()
-        if due > 0:
+        if due:
             self.show_picture()
-            self.refresh()
+        if not self._refresh_posted and now - self._refreshed >= REFRESH:
+            self._refresh_posted = True
+            QTimer.singleShot(0, self._posted_refresh)
+
+    def _posted_refresh(self):
+        self._refresh_posted = False
+        self.refresh()
 
     def show_picture(self):
-        """The game's last frame onto the picture."""
-        self.game.set_picture(self.session.player.screen() if self.playback else self.session.screen())
+        """The game's last frame onto the picture (repainted with the next update); a replay has none before its
+        first frame."""
+        if self.playback:
+            if self.session.player.frame > 0:
+                self.game.set_picture(self.session.player.screen())
+            return
+        self.game.set_picture(self.session.screen())
 
     def _update_sound(self):
         if self.playback:
             return
-        want = self.sound and not self.paused and sound_allowed(self.rate)
-        asked = (want, self.rate / NES_FPS if want else 1.0)
+        rate = self.effective_rate()
+        want = self.sound and not self.paused and sound_allowed(rate)
+        asked = (want, rate / NES_FPS if want else 1.0)
         if asked != self.heard:
             error = self.session.set_sound(*asked)
             if error:
@@ -518,7 +643,9 @@ class Window(QWidget):
         return self._playback_totals
 
     def refresh(self, force: bool = False):
-        """The panels from the session (at most every ``REFRESH`` seconds unless ``force``)."""
+        """The panels from the session, at most every ``REFRESH`` seconds unless ``force``: the cards, the step's
+        terms when a step closed, the log's new rows; the shown aggregate tab and the timeline every ``AGGREGATES``
+        seconds (``force``: every tab)."""
         clock = time.perf_counter()
         if not force and clock - self._refreshed < REFRESH:
             return
@@ -534,27 +661,27 @@ class Window(QWidget):
         else:
             now = self.session.now()
         route = self.session.route
-        self.now_card.setText(now_html(now, self.session.hybrid, route))
-        self.step_card.setText(step_html(last))
-        shown = (len(steps), len(self.session.marks))
-        if shown != self._shown:
-            # The tables only when a step closed or a mark came: a refill is the costly part.
-            self._shown = shown
+        text = now_html(now, self.session.hybrid, route)
+        if text != self.now_card.text():
+            self.now_card.setText(text)
+        if force or last is not self._last_shown:
+            self._last_shown = last
+            self.step_card.setText(step_html(last))
             self._fill_terms(last)
+        if force or clock - self._logged >= LOG_REFRESH:
+            self._logged = clock
             self._fill_log(steps)
-            totals = self._totals(steps)
-            fill(self.session_terms, term_rows(totals.session))
-            top = lambda terms: ', '.join(f"{k} {v:+.2f}" for k, v in sorted(terms.items(), key=lambda kv: -abs(kv[1]))[:3])  # noqa: E731
-            fill(self.route_steps, [[(k, None, True), (f"{Totals.total(v):+.3f}", value_color(Totals.total(v)), True),
-                                     (top(v), None, False)] for k, v in totals.steps.items()])
-            fill(self.visits, [[(v['room'], None, False), (v['visit'], None, True), (v['family'], None, False),
-                                (f"{Totals.total(v['terms']):+.3f}", value_color(Totals.total(v['terms'])), True),
-                                (top(v['terms']), None, False)] for v in totals.visits])
-            marks = self.session.marks
+        marks = self.session.marks
+        if force or len(marks) != self._marks_shown:
+            self._marks_shown = len(marks)
             fill(self.marks, [[(m.frame, None, True), (m.room, None, False), (m.route_step, None, True),
                                (m.action, None, False), (m.text, C.accent, False)] for m in marks])
+        if force or clock - self._aggregated >= AGGREGATES:
+            self._aggregated = clock
+            self._fill_aggregates(steps, every=force)
             self.timeline.set(steps, marks)
-        state = 'paused' if self.paused else f"{self.rate:.1f} fps"
+        locked = self.locked_rate()
+        state = 'paused' if self.paused else f"{self.effective_rate():.1f} fps{' (display)' if locked else ''}"
         if not self.playback and self.session.done:
             self.game.overlay = 'DONE: ' + self.session.done
         else:
@@ -564,8 +691,30 @@ class Window(QWidget):
                             f"hearts {now.get('health', 0):g}/{now.get('max_health', 0):g}  frame {now.get('frame')}  "
                             f"{state}{saved}")
         self.game.update()
-        self.setWindowTitle(f"reward-play {route} - {now.get('room') or '-'} - {state}"
-                            + (' - playback' if self.playback else ''))
+        title = (f"reward-play {route} - {now.get('room') or '-'} - {'paused' if self.paused else 'playing'}"
+                 + (' - playback' if self.playback else ''))
+        if title != self._title:
+            self._title = title
+            self.setWindowTitle(title)
+        if clock - self._frozen >= FREEZE:
+            # What is alive now stays: the collector's full passes skip it (no pause that grows with the session).
+            self._frozen = clock
+            gc.freeze()
+
+    def _fill_aggregates(self, steps: List[Step], every: bool):
+        """The aggregate tabs from the totals: the shown one (``every``: all)."""
+        shown = self.tabs.currentWidget()
+        totals = self._totals(steps)
+        top = lambda terms: ', '.join(f"{k} {v:+.2f}" for k, v in sorted(terms.items(), key=lambda kv: -abs(kv[1]))[:3])  # noqa: E731
+        if every or shown is self.session_terms:
+            fill(self.session_terms, term_rows(totals.session))
+        if every or shown is self.route_steps:
+            fill(self.route_steps, [[(k, None, True), (f"{Totals.total(v):+.3f}", value_color(Totals.total(v)), True),
+                                     (top(v), None, False)] for k, v in totals.steps.items()])
+        if every or shown is self.visits:
+            fill(self.visits, [[(v['room'], None, False), (v['visit'], None, True), (v['family'], None, False),
+                                (f"{Totals.total(v['terms']):+.3f}", value_color(Totals.total(v['terms'])), True),
+                                (top(v['terms']), None, False)] for v in totals.visits])
 
     def _fill_terms(self, step: Optional[Step]):
         if step is None:
@@ -582,16 +731,59 @@ class Window(QWidget):
         fill(self.terms, rows)
 
     def _fill_log(self, steps: List[Step]):
-        shown = steps[-LOG_ROWS:][::-1]
-        rows = []
-        for s in shown:
-            top = ', '.join(f"{k} {v:+.2f}" for k, v in sorted(s.terms.items(), key=lambda kv: -abs(kv[1]))[:2])
-            rows.append([(s.start, None, True), (s.room, None, False), (s.route_step, None, True),
-                         (s.action, None, False), (f"{s.total:+.3f}", value_color(s.total), True),
-                         (top, None, False), (', '.join(s.flags), C.ok if s.exact else C.muted, False)])
-        fill(self.log, rows)
+        """The log, newest first: the new steps' rows put on top (the whole log again only when the steps went back
+        or too many came at once)."""
+        count = len(steps)
+        if count < self._log_steps or count - self._log_steps > LOG_ROWS:
+            fill(self.log, [log_row(s) for s in steps[-LOG_ROWS:][::-1]])
+        elif count > self._log_steps:
+            self.log.setUpdatesEnabled(False)
+            for s in steps[self._log_steps:]:
+                self.log.insertRow(0)
+                set_row(self.log, 0, log_row(s))
+            if self.log.rowCount() > LOG_ROWS:
+                self.log.setRowCount(LOG_ROWS)
+            self.log.setUpdatesEnabled(True)
+        self._log_steps = count
 
     # ---- placement
+    def showEvent(self, event):  # pylint: disable=invalid-name
+        super().showEvent(event)
+        handle = self.windowHandle()
+        if handle is not None and not self._fitted:
+            self._fitted = True
+            handle.screenChanged.connect(self.fit)
+            self.fit(handle.screen())
+
+    def fit(self, screen=None):
+        """The picture's scale and the panels' place for the screen the window is on (the compositor chooses it on
+        Wayland): beside the game at the asked scale if that fits, else under it (a portrait screen), else a smaller
+        scale.  A window larger than its screen gets squeezed, its panels drawn over the picture: each frame would
+        then repaint them too."""
+        if screen is None:
+            return
+        room = screen.availableGeometry()
+        width, height = room.width() - FIT_MARGIN[0], room.height() - FIT_MARGIN[1]
+        chosen = (1, False)
+        for scale in range(self.asked_scale, 0, -1):
+            game_w, game_h = FRAME_W * scale, (FRAME_H + STATUS_H) * scale + HELP_H
+            if game_w + PANEL_W <= width and max(game_h, PANEL_MIN_H) <= height:
+                chosen = (scale, False)
+                break
+            if max(game_w, PANEL_W) <= width and game_h + PANEL_MIN_H <= height:
+                chosen = (scale, True)
+                break
+        scale, under = chosen
+        self.game.set_scale(scale)
+        self.help_label.setFixedWidth(self.game.width())
+        self.help_label.setFixedHeight(self.help_label.heightForWidth(self.game.width()))
+        spacing = self.left_box.layout().spacing()
+        self.left_box.setFixedSize(self.game.width(), self.game.height() + spacing + self.help_label.height())
+        self.panel.setFixedWidth(max(self.game.width(), PANEL_W) if under else PANEL_W)
+        self.panel.setMinimumHeight(PANEL_MIN_H if under else 0)
+        self.body.setDirection(QBoxLayout.Direction.TopToBottom if under else QBoxLayout.Direction.LeftToRight)
+        self.adjustSize()
+
     def place(self):
         from PySide6.QtGui import QGuiApplication  # pylint: disable=import-outside-toplevel
         screens = QGuiApplication.screens()

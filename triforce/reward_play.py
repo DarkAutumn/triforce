@@ -144,7 +144,9 @@ class Totals:
 
 class PlaySession:
     """A game played by hand and scored (module doc).  ``start_power_on`` or ``start_state``, then ``step(pad,
-    pad2)`` once a frame; the panels read ``now()``, ``steps``, ``totals`` and ``marks``."""
+    pad2)`` once a frame; the panels read ``now()``, ``steps``, ``totals`` and ``marks``.  The game never waits on the
+    scoring (``_native.RewardPlay``: a scorer's thread plays the same frames): a step comes back a few frames after it
+    closed (``now()['behind']``); ``sync()`` waits for the scorer."""
 
     def __init__(self, route: str = DEFAULT_ROUTE, out: Path = PLAYED_DIR, network: bool = True,
                  states_dir: Optional[Path] = None):
@@ -192,12 +194,12 @@ class PlaySession:
         self.label = label or f"{self.route}_{path.stem}"
         self.source = {'kind': 'state', 'path': str(path), 'step': step}
 
-    def step(self, pad: int, pad2: int = 0) -> Optional[Step]:
-        """One frame; the step it closed, if any (added to the totals)."""
-        report = self.game.step(pad, pad2)
+    def step(self, pad: int, pad2: int = 0) -> List[Step]:
+        """One frame; the steps the scorer closed since the last call (added to the totals)."""
+        reports = self.game.step(pad, pad2)
         if self.done is None and emu.ended(self.game.ram):
             self.done = emu.ENDED
-        return None if report is None else self._add(report)
+        return [self._add(report) for report in reports]
 
     def _add(self, report: dict) -> Step:
         step = Step.of(report)
@@ -205,9 +207,13 @@ class PlaySession:
         self.totals.add(step)
         return step
 
-    def flush(self) -> Optional[Step]:
-        report = self.game.flush()
-        return None if report is None else self._add(report)
+    def sync(self) -> List[Step]:
+        """Waits for the scorer to score every frame played; the steps it closed meanwhile."""
+        return [self._add(report) for report in self.game.sync()]
+
+    def flush(self) -> List[Step]:
+        """``sync``, then the open step closed (last)."""
+        return [self._add(report) for report in self.game.flush()]
 
     def now(self) -> dict:
         return self.game.now()
