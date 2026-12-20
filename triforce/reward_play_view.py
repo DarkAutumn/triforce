@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QHeaderView, QInputDialog, QLabel, Q
 from . import emu_view
 from .emu_view import FRAME_H, FRAME_W, MAX_CATCH_UP, NES_FPS, PADS, rate_of, sound_allowed, step_rate
 from .reward_play import Mark, Recording, Step, Totals
+from .visit_index import HEARTS, health
 
 STATUS_H = 12                            # the status strip, in NES pixels (scaled with the picture)
 PANEL_W = 620                            # the panels' width, in screen pixels
@@ -110,6 +111,8 @@ def now_html(now: dict, hybrid: bool, route: str) -> str:
         f"{span(str(now.get('steps', 0)) + ' steps', C.muted)} &nbsp; "
         f"{span(str(now.get('unscored', 0)) + ' frames unscored', C.muted)} &nbsp; frame {now.get('frame', 0)}",
     ]
+    if now.get('problem'):
+        lines.append(span('unscored here: ' + now['problem'], C.bad))
     return '<br>'.join(lines)
 
 
@@ -291,7 +294,9 @@ class Window(QWidget):
         self.frame = 0
         self._clock: Optional[tuple] = None
         self._refreshed = 0.0
-        self._log_seen = 0
+        self._shown = None                       # (steps, marks) the tables were last filled for
+        self._playback_totals: Optional[Totals] = None
+        self._playback_count = 0
         self.setStyleSheet(STYLE)
         self.game = GameView(scale)
         self.now_card = QLabel()
@@ -375,6 +380,7 @@ class Window(QWidget):
                         self.paused, self.started = False, True
                         self._clock = None
                         self._update_sound()
+            return                               # a game button: the panels follow at their own pace
         self.refresh(force=True)
 
     def release(self, name: str):
@@ -384,6 +390,9 @@ class Window(QWidget):
         """Pauses and asks for the mark's note (``text`` given: no dialog, as tests mark)."""
         was = self.paused
         self.paused = True
+        # The dialog takes the key releases: nothing stays held through it.
+        self.held.clear()
+        self.latched = [0, 0]
         self._update_sound()
         if text is None:
             text, ok = QInputDialog.getText(self, 'Mark a weird reward', 'What is weird here?')
@@ -409,6 +418,11 @@ class Window(QWidget):
             return
         self.press(name)
 
+    def focusOutEvent(self, event):  # pylint: disable=invalid-name
+        """Keys released elsewhere never reach the window: nothing stays held once it loses the focus."""
+        self.held.clear()
+        super().focusOutEvent(event)
+
     def keyReleaseEvent(self, event: QKeyEvent):  # pylint: disable=invalid-name
         name = KEY_INPUTS.get(Qt.Key(event.key()))
         if name is None or event.isAutoRepeat():
@@ -426,7 +440,7 @@ class Window(QWidget):
         if self.playback:
             if self.session.player.step(1, True) == 0:
                 self.paused = True
-            self.frame = self.session.player.frames
+            self.frame = self.session.player.frame
             return
         byte, byte2 = self.buttons(0), self.buttons(1)
         self.latched = [0, 0]
@@ -491,13 +505,17 @@ class Window(QWidget):
     def _steps(self) -> List[Step]:
         return self.session.closed_by(self.frame) if self.playback else self.session.steps
 
-    def _totals(self) -> Totals:
+    def _totals(self, steps: List[Step]) -> Totals:
+        """The session's totals; in playback those of the steps closed so far (added as they close, rebuilt when the
+        replay goes back)."""
         if not self.playback:
             return self.session.totals
-        totals = Totals()
-        for step in self._steps():
-            totals.add(step)
-        return totals
+        if self._playback_totals is None or len(steps) < self._playback_count:
+            self._playback_totals, self._playback_count = Totals(), 0
+        for step in steps[self._playback_count:]:
+            self._playback_totals.add(step)
+        self._playback_count = len(steps)
+        return self._playback_totals
 
     def refresh(self, force: bool = False):
         """The panels from the session (at most every ``REFRESH`` seconds unless ``force``)."""
@@ -508,29 +526,34 @@ class Window(QWidget):
         steps = self._steps()
         last = steps[-1] if steps else None
         if self.playback:
+            ram = self.session.player.ram()
             now = {'room': last.room if last else None, 'route_step': last.route_step if last else None,
                    'family': last.family if last else None, 'episode': last.episode if last else None,
-                   'frame': self.frame, 'steps': len(steps), 'unscored': 0, 'health': 0, 'max_health': 0,
-                   'flat_price': None}
+                   'frame': self.frame, 'steps': len(steps), 'unscored': 0, 'health': health(ram),
+                   'max_health': ((ram[HEARTS] >> 4) & 0x0F) + 1, 'flat_price': None}
         else:
             now = self.session.now()
         route = self.session.route
         self.now_card.setText(now_html(now, self.session.hybrid, route))
         self.step_card.setText(step_html(last))
-        self._fill_terms(last)
-        self._fill_log(steps)
-        totals = self._totals()
-        fill(self.session_terms, term_rows(totals.session))
-        top = lambda terms: ', '.join(f"{k} {v:+.2f}" for k, v in sorted(terms.items(), key=lambda kv: -abs(kv[1]))[:3])  # noqa: E731
-        fill(self.route_steps, [[(k, None, True), (f"{Totals.total(v):+.3f}", value_color(Totals.total(v)), True),
-                                 (top(v), None, False)] for k, v in totals.steps.items()])
-        fill(self.visits, [[(v['room'], None, False), (v['visit'], None, True), (v['family'], None, False),
-                            (f"{Totals.total(v['terms']):+.3f}", value_color(Totals.total(v['terms'])), True),
-                            (top(v['terms']), None, False)] for v in totals.visits])
-        marks = self.session.marks
-        fill(self.marks, [[(m.frame, None, True), (m.room, None, False), (m.route_step, None, True),
-                           (m.action, None, False), (m.text, C.accent, False)] for m in marks])
-        self.timeline.set(steps, marks)
+        shown = (len(steps), len(self.session.marks))
+        if shown != self._shown:
+            # The tables only when a step closed or a mark came: a refill is the costly part.
+            self._shown = shown
+            self._fill_terms(last)
+            self._fill_log(steps)
+            totals = self._totals(steps)
+            fill(self.session_terms, term_rows(totals.session))
+            top = lambda terms: ', '.join(f"{k} {v:+.2f}" for k, v in sorted(terms.items(), key=lambda kv: -abs(kv[1]))[:3])  # noqa: E731
+            fill(self.route_steps, [[(k, None, True), (f"{Totals.total(v):+.3f}", value_color(Totals.total(v)), True),
+                                     (top(v), None, False)] for k, v in totals.steps.items()])
+            fill(self.visits, [[(v['room'], None, False), (v['visit'], None, True), (v['family'], None, False),
+                                (f"{Totals.total(v['terms']):+.3f}", value_color(Totals.total(v['terms'])), True),
+                                (top(v['terms']), None, False)] for v in totals.visits])
+            marks = self.session.marks
+            fill(self.marks, [[(m.frame, None, True), (m.room, None, False), (m.route_step, None, True),
+                               (m.action, None, False), (m.text, C.accent, False)] for m in marks])
+            self.timeline.set(steps, marks)
         state = 'paused' if self.paused else f"{self.rate:.1f} fps"
         if not self.playback and self.session.done:
             self.game.overlay = 'DONE: ' + self.session.done

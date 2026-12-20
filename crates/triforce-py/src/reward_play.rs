@@ -101,6 +101,7 @@ fn now_dict<'py>(py: Python<'py>, n: &Now) -> PyResult<Bound<'py, PyDict>> {
     d.set_item("flat_price", n.flat_price)?;
     d.set_item("objective", n.objective.clone())?;
     d.set_item("unscored", n.unscored)?;
+    d.set_item("problem", n.problem.clone())?;
     d.set_item("steps", n.steps)?;
     Ok(d)
 }
@@ -184,11 +185,11 @@ impl PyRewardPlay {
         let report = py.detach(|| {
             let report = g.play.close_before(buttons);
             g.sound.before(g.play.nes().inner());
-            let played = g.play.play(buttons, buttons2);
+            g.play.play(buttons, buttons2);
             g.sound.after(g.play.nes().inner());
-            played.map(|()| report)
+            report
         });
-        report.map_err(env_err)?.map(|r| step_dict(py, &r)).transpose()
+        report.map(|r| step_dict(py, &r)).transpose()
     }
 
     /// Closes the open step now (before saving): its dict, or None.

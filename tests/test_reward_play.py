@@ -110,6 +110,8 @@ def test_a_session_from_power_on_is_scored_saved_and_played_back(tmp_path):
     assert summary['steps'] == len(session.steps) and summary['totals']['session_total'] == pytest.approx(paid)
     assert 'the walk N pays nothing?' in path.with_suffix('.md').read_text()
     assert 'the walk N pays nothing?' in (tmp_path / reward_play.MARKS_FILE).read_text()
+    session.save()                                # a second save appends no mark twice
+    assert (tmp_path / reward_play.MARKS_FILE).read_text().count('the walk N pays nothing?') == 1
 
     back = reward_play.Recording(path)
     assert [s.action for s in back.steps] == [s.action for s in session.steps]
@@ -152,7 +154,9 @@ def test_the_window_fills_its_panels(qapp, tmp_path):
     for _ in range(6):
         window.run_frame()
     window.release('UP')
+    window.press('RIGHT')                      # held as the mark's dialog opens, released into the dialog
     window.ask_mark('weird')
+    assert not window.held and window.buttons() == 0
     window.refresh(force=True)
     assert window.log.rowCount() >= 2
     assert window.session_terms.rowCount() >= 1
@@ -170,7 +174,13 @@ def test_the_window_fills_its_panels(qapp, tmp_path):
 
     playback = reward_play_view.Window(reward_play.Recording(path), scale=2, sound=False, timer=False)
     playback.press('PAUSE')
-    for _ in range(session.frames):
+    middle = session.steps[1].end                            # the panels follow the replay: two steps closed here
+    for _ in range(middle):
+        playback.run_frame()
+    playback.refresh(force=True)
+    assert playback.frame == middle and playback.log.rowCount() == 2
+    for _ in range(session.frames - middle):
         playback.run_frame()
     playback.refresh(force=True)
     assert playback.log.rowCount() == len(session.steps)   # the save closed the open step
+    assert 'hearts <b>3/3</b>' in playback.now_card.text()  # read from the replay's machine

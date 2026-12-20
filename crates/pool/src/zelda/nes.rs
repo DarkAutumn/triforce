@@ -42,13 +42,6 @@ impl<S> PoolState<S> {
     }
 }
 
-/// A recording taken out of a [`PoolNes`] for a while ([`PoolNes::detach`]).
-pub struct Detached {
-    rec: Option<Recorder>,
-    origin: Option<Origin>,
-    record: Option<Arc<RecordOptions>>,
-}
-
 /// `zelda::Nes` for pool envs.
 ///
 /// - **Rendering.** The session renders every real frame (`Session::set_render(true)`); this wrapper renders it
@@ -125,20 +118,6 @@ impl<N: Nes> PoolNes<N> {
     pub fn take_recorder(&mut self) -> Option<Recorder> {
         self.origin = None;
         self.rec.take()
-    }
-
-    /// Takes the recording out while the machine plays what is no part of it and comes back (reward play's look at
-    /// the action a step is read as, `crate::zelda::reward_play`): restores meanwhile neither truncate nor end it, nor
-    /// start another. [`PoolNes::reattach`] puts it back as it was.
-    pub fn detach(&mut self) -> Detached {
-        Detached { rec: self.rec.take(), origin: self.origin.take(), record: self.record.take() }
-    }
-
-    /// Puts back what [`PoolNes::detach`] took: the recording goes on from where it stood.
-    pub fn reattach(&mut self, detached: Detached) {
-        self.rec = detached.rec;
-        self.origin = detached.origin;
-        self.record = detached.record;
     }
 
     /// Where the state the current recording started from came from.

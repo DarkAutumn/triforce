@@ -8,6 +8,7 @@ steps and the marks), its summary (``.summary.json``, ``.md``) and appends the m
 ``Recording`` opens a saved replay again for playback with the same panels.
 """
 
+import bisect
 import json
 import re
 from collections import Counter, OrderedDict
@@ -155,6 +156,7 @@ class PlaySession:
         self.steps: List[Step] = []
         self.totals = Totals()
         self.marks: List[Mark] = []
+        self.marks_written = 0                  # the marks already appended to marks.md
         self.done: Optional[str] = None
         self.started = datetime.now()
 
@@ -241,10 +243,11 @@ class PlaySession:
         summary = self.summary(path)
         path.with_suffix('.summary.json').write_text(json.dumps(summary, indent=1))
         path.with_suffix('.md').write_text(summary_markdown(summary))
-        if self.marks:
+        if len(self.marks) > self.marks_written:
             with (self.out / MARKS_FILE).open('a') as marks:
-                for mark in self.marks:
+                for mark in self.marks[self.marks_written:]:
                     marks.write(mark_line(mark, path.name) + '\n')
+            self.marks_written = len(self.marks)
         return path
 
     def summary(self, path: Path) -> dict:
@@ -349,6 +352,7 @@ class Recording:
         self.totals = Totals()
         for step in self.steps:
             self.totals.add(step)
+        self.ends = [step.end for step in self.steps]       # in order: steps close in turn
 
     @property
     def frames(self) -> int:
@@ -356,4 +360,4 @@ class Recording:
 
     def closed_by(self, frame: int) -> List[Step]:
         """The steps closed at or before input frame ``frame``."""
-        return [s for s in self.steps if s.end <= frame]
+        return self.steps[:bisect.bisect_right(self.ends, frame)]

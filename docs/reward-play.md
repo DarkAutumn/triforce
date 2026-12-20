@@ -150,19 +150,20 @@ cave's 23-frame cooldown the executor idles after a cave's entry, and Ganon's on
 
 | He presses | The step | Its label |
 |---|---|---|
-| one direction, held | until another direction or nothing, a new A/B/Start/Select, an interrupt, a wall (2 still frames), or 32 frames walked (shove and catch-pose frames not counted, as the executor counts them) | MOVE d, the duration of {4, 8, 16, 32} nearest the frames walked (ties: the shorter) |
+| one direction, held | until another direction or nothing, a new A/B/Start/Select, an interrupt, a wall (2 still frames), or 32 frames walked (shove and catch-pose frames not counted, as the executor counts them); a roll to the next direction across their diagonal (W, W+N for at most 2 frames, N) stays in the walk it leaves | MOVE d, the duration of {4, 8, 16, 32} nearest the frames walked (ties: the shorter) |
 | a direction Link can't walk into (a wall, no push) | while held and Link doesn't move, at most 17 frames | WAIT d, nearest of {0, 4, 8, 16} to the frames − 1; `leaning` (the network has no MOVE into a wall: its mask offers WAIT that way) |
 | a direction other than his facing for 1-2 frames, then nothing | the turn and the still frames after it, at most 17 | WAIT d (a turn), nearest of {0, 4, 8, 16} to the still frames − 1 (the last is the closing frame) |
 | a 1-2 frame tap toward his facing | as a MOVE | MOVE d 4 (it walks him) |
-| nothing | up to 17 frames (the executor's WAIT 16 and its closing frame), or an interrupt and its closing frame | WAIT (toward his facing), nearest of {0, 4, 8, 16} to the frames − 1 |
+| nothing (or a button still held from before: A, B, Start, Select) | up to 17 frames (the executor's WAIT 16 and its closing frame), or an interrupt and its closing frame; a direction or a new press ends it | WAIT (toward his facing), nearest of {0, 4, 8, 16} to the frames − 1 |
 | anything, in Link's knockback (no new A or B) | until the shove ends (no closing frame), as the executor's `run_shove` | the mask's one MOVE, the shove's way (`actions::shove_move`) |
 | A (a new press that starts a swing) | a turn of at most 3 frames toward another way just before it joins the step; then the swing until Link's state and the sword's are 0 again, then the closing frame | BEAMS d where Link has the beam and the shot isn't dropped at once (`GameView::has_beams`, `beams::shot_dropped`: as the game and the mask decide it), else SWORD d; d his facing at the press |
 | A, then the opposite direction during the swing (swing frame 12 or before) | as above | SWORD/BEAMS SPLIT d, d the way he turned to; the turn's swing frame and real frame are the `SplitPlay` the executor records, so `Change::split` and the split price are the critic's. A stab then a step back the other way is a split too, paid as one |
 | A, then a perpendicular turn during the swing | as above | the plain swing, `turned off-axis` |
-| B with the selected item usable | as A's; the recorder's freeze frames are the step's `menu_frames`, as the executor counts them | the selected item's kind (BOMB, BOOMERANG, ARROW, CANDLE, FOOD, RECORDER), d his facing (the boomerang: the held diagonal, if any) |
+| B with the selected item usable | as A's; the recorder's freeze frames are the step's `menu_frames`, as the executor counts them | the kind of the item selected at the press (the game moves the selection off a slot the press emptied: the last bomb is a BOMB) (BOMB, BOOMERANG, ARROW, CANDLE, FOOD, RECORDER), d his facing (the boomerang: the held diagonal, if any) |
+| B with an item no action uses (the wand, a potion, the letter) | as A's | WAIT, nearest of {0, 4, 8, 16} to the frames − 1, `B item outside the vocabulary` |
 | A or B that starts nothing (no sword, an empty slot, the weapon still out) | the frames are a MOVE's or a WAIT's by their direction | as those, `press started nothing` |
 | Start or Select (the item screen, the pause) | its frames until Link plays again | no step: they are the next step's `menu_frames` (and in its `frames` and `control_frames`), as the executor's B-item selection; such a step is never exact |
-| frames Link isn't controllable (a scroll, stairs, a cave, a stun) | joined to the step whose frame caused them, then the closing frame where the executor keeps one | — |
+| frames Link isn't controllable (a scroll, stairs, a cave, a stun) | joined to the step whose frame caused them, then the closing frame where the executor keeps one (a Start or Select on that frame ends the step there: the menu's frames are the next step's) | — |
 
 Each step's frames are every frame since the step before closed: the hit log (`Session::begin_played`) starts right
 after each close and each episode start, so `Change::new` credits from exactly the frames between its two states.
@@ -172,10 +173,11 @@ from the same state (the shadow), the walked or still frames against the duratio
 `masked` (the label is an action the network's mask would not offer here: a swing with nothing to hit; still
 scored, the critic never reads the mask; the network's play of it presses nothing or is refused: "as the network:
 n/a"), `inside`, `leaning`, `knockback`, `diagonal held`, `turned off-axis`, `held on: cut at 32`,
-`press started nothing`, "training grants: ...".
+`press started nothing`, `B item outside the vocabulary`, "training grants: ...".
 
 "Unscorable" is kept for frames that have no action at all: outside an episode (above). Every step of an episode
-gets a label.
+gets a label. A room whose task fails to start (its config won't load) is unscored for that visit, and the Now card
+says why in red; the game plays on.
 
 **Two numbers a step.** *Paid*: his frames under the label (what the aggregates add). *As the network*: the
 labelled action played by the executor from the same start state (the shadow's `step`, aimless score included).
@@ -235,7 +237,8 @@ PySide6, the training GUI's dark palette (good blue, bad red, purple between; ne
 
 - **The replay** `rp_<route>_<name|room>_<yymmdd-HHMMSS>.tfreplay` (TFREPLAY, META `kind` `human`, verifies with `tf
   replay verify`, plays in `play-zelda.py`): INPUTS, EDITS, LOAD as emu-zelda records them; **REWARDS**: every step's
-  paid terms at the frame after it, an EPISODE event at each episode's end (the pool's `record_rewards`);
+  paid terms at the frame after it, an EPISODE event at each ending the env makes (an episode cut by another family's
+  room or a load has none) (the pool's `record_rewards`);
   **DECISIONS**: each step's label at its first frame (policy 0, META `models` `[{"name": "human", "family":
   "reward-play"}]`, the distribution one-hot), so `--thoughts` and `tf replay targets --decisions` show the labels;
   **TARGETS** and **MASKS** at each step's start (`pool::zelda::thinking`); ROOM events at room entries; META

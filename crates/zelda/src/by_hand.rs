@@ -140,8 +140,9 @@ enum Class {
     Lean(Direction),
     /// A step opened in Link's knockback (the executor's `run_shove`: the mask's one MOVE, ended by the shove).
     Shove(Action),
-    /// A or B pressed (`b`: B); `started` once the weapon or item is out, `ended` once its animation is over.
-    Attack { b: bool, started: bool, ended: bool, press_frames: u32 },
+    /// A or B pressed (`b`: B, `slot` the B item selected at the press: the game moves the selection off an emptied
+    /// slot, so it is read there); `started` once the weapon or item is out, `ended` once its animation is over.
+    Attack { b: bool, slot: u8, started: bool, ended: bool, press_frames: u32 },
 }
 
 /// After the step's own frames: waiting for control, then the closing frame.
@@ -191,6 +192,8 @@ struct Open {
     /// A soft interrupt (a monster near, a spawn, an item, a door) on a turn's first frames, held back while the turn
     /// may still be an attack's (whose turn only a hit, a room change or game over cuts: `run_attack`).
     deferred: Option<(Interrupt, u32)>,
+    /// Frames of a second direction rolled in on the way to another (W, W+N, N): kept in the walk they leave.
+    rolled: u32,
     start_xy: (u8, u8),
     last_xy: (u8, u8),
     notes: Vec<&'static str>,
@@ -241,7 +244,13 @@ impl Segmenter {
         let open = self.open.as_mut()?;
         let frames = open.inputs.len() as u32;
         let control = !cooling && controllable(ram) && !held_out(ram, Some(open.location));
-        let attack = Class::Attack { b: new & buttons::A == 0, started: false, ended: false, press_frames: 0 };
+        let attack = Class::Attack {
+            b: new & buttons::A == 0,
+            slot: ram[ADDR_SELECTED_ITEM],
+            started: false,
+            ended: false,
+            press_frames: 0,
+        };
         let turned = |bits: u8| held_direction(bits).is_some_and(|d| d != open.facing0);
         // An attack's turn ends with Link facing its way, or the press holds that way too (the executor's press turns
         // him on its frame: `attack::next`'s `A | held`).
@@ -288,7 +297,7 @@ impl Segmenter {
                     open.tail = Tail::Closing;
                     false
                 } else if closing
-                    && new & ATTACKS == 0
+                    && new == 0
                     && !(pad != 0
                         && matches!(open.class, Class::Wait(_) | Class::Lean(_))
                         && open.control_frames == Some(frames)
@@ -308,6 +317,15 @@ impl Segmenter {
                     if new & ATTACKS != 0 && frames <= ATTACK_TURN_FRAMES && turned_to(bits) {
                         // The turn before an attack: the press joins this step.
                         open.class = attack;
+                        false
+                    } else if new == 0
+                        && bits.count_ones() == 1
+                        && pad & bits == bits
+                        && (pad & DIRECTIONS).count_ones() == 2
+                        && open.rolled < TURN_FRAMES
+                    {
+                        // A roll from one direction to the next across their diagonal: the walk goes on.
+                        open.rolled += 1;
                         false
                     } else if new != 0 || pad & DIRECTIONS != bits {
                         let deferred = open.deferred.take();
@@ -342,7 +360,8 @@ impl Segmenter {
                         open.class = attack;
                         false
                     } else {
-                        pad != 0 || open.still >= MAX_WAIT_STILL
+                        // Held buttons that start nothing (A or Select still down) are still frames too.
+                        pad & DIRECTIONS != 0 || new != 0 || open.still >= MAX_WAIT_STILL
                     }
                 }
                 Class::Lean(d) => {
@@ -382,7 +401,13 @@ impl Segmenter {
         let shoved = ram[ADDR_LINK_SHOVE_DIR] != 0;
         let mut pushing = false;
         let class = if new & ATTACKS != 0 {
-            Class::Attack { b: new & buttons::A == 0, started: false, ended: false, press_frames: 0 }
+            Class::Attack {
+                b: new & buttons::A == 0,
+                slot: ram[ADDR_SELECTED_ITEM],
+                started: false,
+                ended: false,
+                press_frames: 0,
+            }
         } else if let Some(shove) = shoved.then(|| shove_move(state)).flatten() {
             Class::Shove(shove)
         } else if pad & DIRECTIONS != 0 {
@@ -429,6 +454,7 @@ impl Segmenter {
             off_axis: false,
             split_pressed: false,
             deferred: None,
+            rolled: 0,
             start_xy: xy,
             last_xy: xy,
             notes: Vec::new(),
@@ -472,7 +498,7 @@ impl Segmenter {
         let status = ram[ADDR_LINK_STATUS];
         let flute = ram[ADDR_FLUTE_TIMER] != 0;
         let mut ended = false;
-        if let Class::Attack { b, started, ended: done, press_frames } = &mut open.class {
+        if let Class::Attack { b, started, ended: done, press_frames, .. } = &mut open.class {
             // The recorder's tune freezes the game: its frames are the step's menu frames, as the executor counts them.
             if flute {
                 open.menu_frames += 1;
@@ -600,9 +626,10 @@ impl Segmenter {
         self.open.is_some().then(|| self.close(ram))
     }
 
-    /// Forgets the open step and the menu frames (a load or a new start: the frames are no step's).
-    pub fn clear(&mut self) {
-        *self = Segmenter::default();
+    /// Forgets the open step and the menu frames (a load or a new start: the frames are no step's); `in_cave`: the
+    /// executor's cave flag the machine now stands with (a state saved in a cave).
+    pub fn clear(&mut self, in_cave: bool) {
+        *self = Segmenter { was_in_cave: in_cave, ..Segmenter::default() };
     }
 
     fn close(&mut self, ram: &[u8; 0x800]) -> Played {
@@ -677,18 +704,27 @@ impl Segmenter {
                 open.notes.push("knockback");
                 shove
             }
-            Class::Attack { b, .. } => {
+            Class::Attack { b, slot, .. } => {
                 let d = open.facing.unwrap_or(facing);
                 let d = if d == Direction::None { Direction::N } else { d };
                 if b {
-                    let kind = b_kind(ram[ADDR_SELECTED_ITEM]).unwrap_or(ActionKind::Bomb);
-                    let held = open.inputs.iter().find_map(|p| held_diagonal(p[0]));
-                    let d = match kind {
-                        ActionKind::Recorder => Direction::None,
-                        ActionKind::Boomerang => held.unwrap_or(d),
-                        _ => d,
-                    };
-                    Action::new(kind, d, 0).expect("a B item")
+                    match b_kind(slot) {
+                        Some(kind) => {
+                            let held = open.inputs.iter().find_map(|p| held_diagonal(p[0]));
+                            let d = match kind {
+                                ActionKind::Recorder => Direction::None,
+                                ActionKind::Boomerang => held.unwrap_or(d),
+                                _ => d,
+                            };
+                            Action::new(kind, d, 0).expect("a B item")
+                        }
+                        None => {
+                            // A potion, the wand, the letter: no action of the vocabulary; the frames are a wait.
+                            open.notes.push("B item outside the vocabulary");
+                            Action::new(ActionKind::Wait, Direction::None, nearest(WAIT_DURATIONS, frames.saturating_sub(1)))
+                                .expect("a WAIT")
+                        }
+                    }
                 } else if open.split.is_some() || open.split_pressed {
                     open.split.get_or_insert(SplitPlay { turn: None });
                     Action::split(ActionKind::Sword, open.split_to.expect("a split's way")).expect("a split")

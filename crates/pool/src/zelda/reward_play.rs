@@ -111,6 +111,8 @@ pub struct Now {
     pub objective: Option<String>,
     pub unscored: u64,
     pub steps: u64,
+    /// Why the room has no episode (its task failed to start), if it hasn't.
+    pub problem: Option<String>,
 }
 
 struct OpenStep<N: Nes> {
@@ -148,6 +150,10 @@ pub struct RewardPlay<N: Nes, St: StateStore<N::State>> {
     episodes: u32,
     unscored: u64,
     last_room: Option<(u8, u8, bool)>,
+    /// A loaded savestate's executor cave flags, for the next episode's restore.
+    cave_flags: Option<(bool, bool)>,
+    /// The room whose episode failed to start, and why (not tried again until another room).
+    problem: Option<(MapLocation, String)>,
 }
 
 impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
@@ -190,6 +196,8 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             episodes: 0,
             unscored: 0,
             last_room: None,
+            cave_flags: None,
+            problem: None,
         };
         let config = play.config_for(&first)?;
         play.env = Some(play.make_env(config.clone(), nes, store, true)?);
@@ -271,11 +279,13 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
 
     /// A new start: no step open, no episode, the menu frames dropped.
     fn forget(&mut self) {
-        self.seg.clear();
+        self.seg.clear(false);
         self.open = None;
         self.live = false;
         self.inside = false;
         self.last_room = None;
+        self.cave_flags = None;
+        self.problem = None;
     }
 
     fn begin_recording(&mut self) {
@@ -340,6 +350,8 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         if let Some(rec) = self.nes_mut().recorder_mut() {
             rec.set_rng_phase(phase);
         }
+        // The session's load reset the executor's flags (`Executor::reset`): the segmenter's go with them.
+        self.seg.clear(false);
         let here = self.env().session().state().full_location();
         self.step = step.or_else(|| self.step_in(here, None));
         self.entry = entry.map(|e| (e, self.visit));
@@ -362,6 +374,9 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         let env = self.env_mut();
         env.session_mut().set_watch(&saved.watch);
         env.session_mut().apply_ram(&[]);
+        // The executor's cave flags of the savestate, for the next episode's restore and the segmenter's wait.
+        self.cave_flags = Some((saved.was_in_cave, saved.just_exited_cave));
+        self.seg.clear(saved.was_in_cave);
         let here = self.env().session().state().full_location();
         self.step = step.or_else(|| self.step_in(here, before));
         self.entry = entry.map(|e| (e, self.visit));
@@ -399,8 +414,9 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
     }
 
     /// The frame `pad` on controller 1 and `pad2` on controller 2 (after [`RewardPlay::close_before`]): an episode and a
-    /// step open where Link takes input, and the frame plays.
-    pub fn play(&mut self, pad: u8, pad2: u8) -> Result<(), EnvError> {
+    /// step open where Link takes input, and the frame plays. An episode that can't start (its task won't load) leaves
+    /// the room unscored and says why ([`RewardPlay::problem`]); it is tried again in the next room.
+    pub fn play(&mut self, pad: u8, pad2: u8) {
         let ram = *self.nes().ram();
         if !self.seg.is_open() && by_hand::controllable(&ram) {
             let here = self.env().session().view_now().full_location();
@@ -409,10 +425,13 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
                 // Another family's room: its own episode, as a chain cuts it.
                 self.end_episode();
             }
+            let failed_here = self.problem.as_ref().is_some_and(|(room, _)| *room == here);
             if !self.live
+                && !failed_here
                 && let Some(family) = family
+                && let Err(error) = self.start_episode(&family, here)
             {
-                self.start_episode(&family, here)?;
+                self.problem = Some((here, format!("no episode of {family} in {}: {error}", room_name(here))));
             }
             if self.live {
                 self.open_step(&ram, pad);
@@ -426,14 +445,18 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         let frame = self.env().session().frame();
         self.seg.after(&after, frame);
         self.note_room(&after);
-        Ok(())
+    }
+
+    /// Why the room Link is in has no episode (its task failed to start), if it hasn't.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_ref().map(|(_, text)| text.as_str())
     }
 
     /// `close_before` then `play` (a scripted frame; the window plays the sound between them).
-    pub fn frame(&mut self, pad: u8, pad2: u8) -> Result<Option<StepReport>, EnvError> {
+    pub fn frame(&mut self, pad: u8, pad2: u8) -> Option<StepReport> {
         let report = self.close_before(pad);
-        self.play(pad, pad2)?;
-        Ok(report)
+        self.play(pad, pad2);
+        report
     }
 
     /// A ROOM event where Link is in play in another room than the last.
@@ -451,6 +474,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             // A room entry: an episode starting here starts at it.
             self.visit += 1;
             self.inside = false;
+            self.problem = None;
         }
         let here = self.env().session().view_now().full_location();
         let step = if self.live { self.env().context().0 } else { self.step };
@@ -474,8 +498,19 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
     }
 
     fn start_episode(&mut self, family: &str, here: MapLocation) -> Result<(), EnvError> {
+        // A reset's session, taken before any env is rebuilt (the new one's session starts empty): the machine, the
+        // watch and the executor's flags; its step and frame counts start at 0 (the task's budget counts this
+        // episode's).
+        let mut snapshot = self.env().session().snapshot();
+        snapshot.steps = 0;
+        snapshot.total_frames = 0;
+        if let Some((was_in_cave, just_exited_cave)) = self.cave_flags.take() {
+            (snapshot.was_in_cave, snapshot.just_exited_cave) = (was_in_cave, just_exited_cave);
+        }
         if family != self.family {
             let config = self.config_for(family)?;
+            // Every way the env can refuse the task, before the machine is handed to it.
+            env::critic::GameplayCritic::for_config(&config).map_err(EnvError::Config)?;
             let (session, store) = self.env.take().expect("an env").into_parts();
             self.env = Some(self.make_env(config.clone(), session.into_nes(), store, true)?);
             if let Some(shadow) = self.shadow.take() {
@@ -487,10 +522,6 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
         let step = self.step_in(here, self.step);
         let entry = self.entry.filter(|&(_, visit)| visit == self.visit).map(|(e, _)| e);
         let route = self.route.clone();
-        // A reset's session: its step and frame counts start at 0 (the task's step budget counts this episode's).
-        let mut snapshot = self.env().session().snapshot();
-        snapshot.steps = 0;
-        snapshot.total_frames = 0;
         for env in [self.env.as_mut(), self.shadow.as_mut()].into_iter().flatten() {
             env.set_route(&route, step);
             // The shadow's machine is set to each step's start; its episode gives it the route's map and objectives.
@@ -714,6 +745,7 @@ impl<N: Nes, St: StateStore<N::State>> RewardPlay<N, St> {
             objective,
             unscored: self.unscored,
             steps: self.steps,
+            problem: self.problem().map(str::to_owned),
         }
     }
 }

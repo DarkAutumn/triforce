@@ -96,7 +96,7 @@ fn play_from(route: &str, name: &str) -> Option<Play> {
         if controllable(zelda::Nes::ram(play.nes())) {
             return Some(play);
         }
-        assert!(play.frame(0, 0).unwrap().is_none(), "no step before Link takes input");
+        assert!(play.frame(0, 0).is_none(), "no step before Link takes input");
     }
     panic!("{name}: Link never took input");
 }
@@ -129,7 +129,7 @@ fn step(env: &mut Env, action: Action) -> (env::specialist_env::StepResult, Vec<
 
 /// Plays `inputs` through reward play; the steps it closed (the open one flushed at the end).
 fn feed(play: &mut Play, inputs: &[[u8; 2]]) -> Vec<StepReport> {
-    let mut out: Vec<StepReport> = inputs.iter().filter_map(|&[a, b]| play.frame(a, b).unwrap()).collect();
+    let mut out: Vec<StepReport> = inputs.iter().filter_map(|&[a, b]| play.frame(a, b)).collect();
     out.extend(play.flush());
     out
 }
@@ -249,7 +249,7 @@ fn frames_rebuilt_from_an_action_make_the_executors_option() {
     let mut near = RewardPlay::new(DATA.clone(), "d3first", machine().unwrap(), None).unwrap();
     near.load(&TfzStore.bytes("d3first_3_59n_0").unwrap(), None, None, false, 0).unwrap();
     while !controllable(zelda::Nes::ram(near.nes())) {
-        near.frame(0, 0).unwrap();
+        near.frame(0, 0);
     }
     let inputs: Vec<[u8; 2]> = script.iter().flat_map(|s| s.3.iter().copied()).collect();
     let reports = feed(&mut near, &inputs);
@@ -273,6 +273,8 @@ const DOWN: u8 = 0x20;
 const LEFT: u8 = 0x40;
 const RIGHT: u8 = 0x80;
 const A: u8 = 0x01;
+const B: u8 = 0x02;
+const SELECT: u8 = 0x04;
 
 #[test]
 fn fuzzy_inputs_land_on_the_nearest_action() {
@@ -293,6 +295,43 @@ fn fuzzy_inputs_land_on_the_nearest_action() {
     let read: Vec<String> = steps.iter().map(|s| action_text(&s.action)).collect();
     assert_eq!(&read[..6], ["MOVE E 8", "WAIT E 0", "MOVE E 32", "MOVE E 8", "WAIT E 0", "WAIT W 8"], "{read:?}");
     assert!(steps[3].reading.walked == 8);
+}
+
+#[test]
+fn held_buttons_and_rolled_turns_cut_no_extra_steps() {
+    let Some((nes, store)) = machine() else { return };
+    let mut play = RewardPlay::new(DATA.clone(), "d2first", (nes, store), machine()).unwrap();
+    play.power_on("LINK", 0).unwrap();
+    hold(&mut play, &[(0, 4)]);
+    // A held 40 frames with no sword: the press starts nothing, the rest is one still stretch (no step a frame).
+    let steps = hold(&mut play, &[(A, 40)]);
+    assert!(steps.len() <= 4, "{:?}", steps.iter().map(|s| action_text(&s.action)).collect::<Vec<_>>());
+    // Pause and unpause with Select held a while each time: the frames after the unpause are no run of 1-frame steps.
+    let steps = hold(&mut play, &[(SELECT, 8), (0, 30), (SELECT, 8), (0, 20)]);
+    assert!(steps.len() <= 4, "{:?}", steps.iter().map(|s| action_text(&s.action)).collect::<Vec<_>>());
+    // W rolled through W+N to N: two walks, no step of the diagonal.
+    let steps = hold(&mut play, &[(LEFT, 16), (LEFT | UP, 2), (UP, 16), (0, 10)]);
+    let read: Vec<String> = steps.iter().map(|s| action_text(&s.action)).collect();
+    assert!(steps.iter().all(|s| !s.reading.notes.iter().any(|n| n.contains("diagonal"))), "{read:?}");
+    assert!(read[0].starts_with("MOVE W") && read[1].starts_with("MOVE N"), "{read:?}");
+}
+
+#[test]
+fn the_b_item_is_the_one_selected_at_the_press() {
+    // The last bomb, a boomerang owned: the game moves the selection on once the bag is empty; the step is a BOMB.
+    let Some(mut play) = garden_with(false) else { return };
+    play.poke(0x658, 1);
+    play.poke(0x674, 1);
+    let steps = hold(&mut play, &[(B, 1), (0, 60)]);
+    let read: Vec<String> = steps.iter().map(|s| action_text(&s.action)).collect();
+    assert_eq!(read[0], "BOMB E", "{read:?}");
+    // The wand: no action of the vocabulary uses it; its frames are a wait that says so, not a BOMB.
+    let Some(mut play) = garden_with(false) else { return };
+    play.poke(0x65F, 1);
+    play.poke(0x656, 8);
+    let steps = hold(&mut play, &[(B, 1), (0, 30)]);
+    assert_eq!(steps[0].action.kind, ActionKind::Wait, "{:?}", steps[0]);
+    assert!(steps[0].reading.notes.contains(&"B item outside the vocabulary"), "{:?}", steps[0].reading);
 }
 
 /// The Olive Garden (5:0x05, darknut) with one Blue Darknut at (176, 125) facing N, held by the clock (`clock`), Link
@@ -426,6 +465,7 @@ fn frames_with_no_episode_are_unscored_and_the_recording_keeps_everything() {
     let recorded: f64 = replay.rewards().map(|r| f64::from(r.unwrap().value)).sum();
     assert!((total - recorded).abs() < 1e-3, "{total} {recorded}");
     assert_eq!(replay.decisions().unwrap().count(), reports.len());
+    assert_eq!(replay.edits().count(), 0, "natural items: the env writes nothing to the machine");
     let unresolved = |name: &str| Err(std::io::Error::other(format!("no state {name}")));
     replay::verify(rom().unwrap(), replay, &unresolved).unwrap();
 }
