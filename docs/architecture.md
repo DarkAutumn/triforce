@@ -2096,8 +2096,8 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
   wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
 - *The swing that spoils, charged on its step* (2.0.6.0, the owner, Dec 19; docs/bomb-proximity.md §8). On a
-  training step (`LookAhead::All`) whose swing touched a pending bomb's target (`Credit::swung`) standing in the live
-  bomb's box at the step's start (`bombs::in_blast_reach`: "a monster inside a live bomb's reach") and whose bomb is
+  training step (`LookAhead::All`) whose swing touched a pending bomb's target (`Credit::swung`), the bomb live at the
+  step's start (`bombs::bomb_live`; Dec 20: wherever the target stood, "reach" being what the bomb would catch) and
   still pending, `Change::relook` judges it now: a target the swing split is spoiled outright; a pending one is spoiled
   when the bomb, played out again from the step's end (Link still, the other weapons zeroed, to the blast's end), no
   longer hurts it. The ledger records it (`Prediction::charged`) and the step reports it (`Credit::spoiled`); the

@@ -192,12 +192,40 @@ pins it: the swing step 0, the settlement −0.50.
 ### 8.2 How a swing step knows it spoiled the bomb
 
 On a step whose `Credit::swung` names a pending bomb prediction (a swing touched one of its pending targets and did
-not kill it), whose bomb is still pending after the step's settlement, and only under `LookAhead::All` (training;
-evaluation and chains score no rewards), for each touched target not already charged that stood **inside the live
-bomb's reach at the step's start** (the owner's words: "a sword hit (or beam) on a monster inside a live bomb's
-reach"; `zelda::bombs::in_blast_reach`: the bomb in its fuse or blast, the target's middle in its `$18` box; the
-step's start because the swing's shove is part of the spoil). A swing on a target outside the box, or after the
-blast, is left to the settlement, as before:
+not kill it), whose bomb is still pending after the step's settlement and **live at the step's start** (its fuse or
+its blast, `zelda::bombs::bomb_live`; a swing after the blast is the settlement's), and only under `LookAhead::All`
+(training; evaluation and chains score no rewards), for each touched target not already charged, wherever it stands:
+the owner's "a monster inside a live bomb's reach" read as **what the bomb would catch** (its look-ahead credits the
+target), not where the monster stands at the swing.
+
+**Why not the box** (the lead, Dec 20; `~/zelda/research/spoil-net/README.md`). From the code review until Dec 20 a
+target had to stand inside the blast box at the swing step's start. The first 2.0.6.0 Goriya teacher spoiled fewer
+bombs (35% from 2.0.5.0's arrivals, gen6 49%) but swung into the fuse as often (84% against 86%). Spoil-net played,
+from 2.0.5.0's real arrivals on 2.0.6.0's code, a bomb with a monster in its predicted catch, then a swing that spoils
+it, a WAIT, or a MOVE away:
+
+- **The total was clearly negative:** swing minus wait −0.38 to −1.38. The sword's own hit on the target is held and
+  pays 0.
+- **A target inside the box at the swing was charged on the swing step:** −0.86 to −1.33.
+- **A target still walking into the box was not:** the swing step read about 0, or +0.54 at full hearts in 2x1e
+  (`reward-beam-hit`). Its −1.0 came at the settlement, 2-5 steps later.
+- **Those spoils were most of the earliest spoiling swings:** 2x1e 52 of 57, 5x05 55 of 61, 3x59 39 of 66, 7x1b 12
+  of 46.
+
+The charge now lands on the swing step in both cases. On the same arrivals the swing branch's total over the bomb's
+life is the same as with the box (230 of 230 plays); only the step moves. The swing step alone, swing minus wait, on a
+target outside the box (full hearts / half): 2x1e −0.45 / −0.97, 7x1b −0.89 / −1.02, 5x05 −0.68 / −0.99, 3x59 −0.97 /
+−1.10; with the box +0.55 / +0.03, +0.11 / −0.02, +0.12 / −0.03, +0.02 / −0.11 (§8.7 for the cost). The bomb must be
+live at the step's end too: a step that starts in the blast's last frames and ends in the clouds would replay nothing
+and charge every touched target, the blast's own misses included (§14 finding 1); that swing is left to the
+settlement.
+
+**What it doesn't know:** the replay starts from the step's end, the swing already in it; there is no state without
+the swing. A touched target the bomb would have missed anyway (the BOMB step's look-ahead held Link still, and the
+game since went another way) is charged on the swing rather than at the settlement. Spoil-net's WAIT branch ended
+spoiled where its swing branch spoiled a target outside the box in 2x1e 2 of 52, 5x05 17 of 57, 3x59 1 of 39, 7x1b
+0 of 12 (none inside). The total is the same unless the target is then killed first or the bomb is cut short (§8.4).
+A swing that leaves the bomb's catch alone is never charged:
 
 - **A split** (the swing split a Zol or a Vire: the ledger dropped the target's pending credit, the target is gone):
   spoiled outright, no look-ahead.
@@ -243,6 +271,8 @@ is today's, moved earlier; no target is charged twice. The rules where the two c
   is unlanded; the early charges stand and nothing is paid back; the settlement charges only take-back beyond them.
 - **The episode ends otherwise** (truncation, a step cap) between the swing and the settlement: the early charge
   stands where today charged nothing.
+- These differences reach a touched target anywhere while the bomb is live (until Dec 20, only one inside the box),
+  the bomb's own misses included (§8.2 "What it doesn't know").
 - **The shaping dial** moving between the swing step and the settlement (prices are stored over the scale and each
   step applies its own) splits the charge at two scales.
 
@@ -269,11 +299,14 @@ price, made on its firing step, is unchanged.
 
 ### 8.7 Cost
 
-One relook a bomb touched on a step, under `LookAhead::All`: at most `$30 + $18` = 72 frames, each building a
-`GameView`, as the bomb's own look-ahead on its BOMB step does. Every swing that touches a pending target in the fuse
-relooks (a target already charged does not again). In 2.0.4.0's Darknut rooms a swing hit a bomb's target before its
-blast in 34-55% of bombs (`~/zelda/research/spoiled-bombs/report.md`), a few swings each: a few relooks a bomb
-there, each about as costly as the bomb's own look-ahead. Every other step costs nothing new.
+One relook a bomb touched on a step, under `LookAhead::All`: at most `$30 + $18` = 72 frames, no `GameView`, no
+render (`blast_victims` reads RAM). Every touch of a pending target while the bomb is live relooks, wherever the
+target stands (a beam across the room included), and again on a later touch of a target judged not spoiled; a
+target already charged is not judged again. Measured on spoil-net (Dec 20, release module, one process): a swing step
+on a target outside the box 12.5 ms with the box, 21.8 ms without (the relook about 9 ms, three ordinary steps); an
+ordinary step 3.0 ms. In the gen7 Goriya teacher's 1800 evaluation arrivals 141 swing steps fell in a weapon bomb's
+fuse, 84% with a predicted target inside the box (Stage1Run206 `bombs/swings-goriya.md`): the box's removal adds at
+most the other 16%, about 23 relooks in 1800 visits. Every other step costs nothing new.
 
 ## 9. The demonstrations
 
@@ -340,17 +373,21 @@ Rust (`crates/env`, `crates/zelda`):
   empties; `dx`/`dy` are the bomb's offset.
 - **Two bombs:** the fusing one in the fuse columns, the blasting one in the blast columns; a monster's proximity the
   larger.
-- **The swing-step charge** (the real game, the Olive Garden): a swing into the fuse that spoils the bomb is charged
+- **The swing-step charge** (the real game, the Olive Garden; every play run beside a `skip_look_ahead` env, the
+  machines, observations and frames equal after every step): a swing into the fuse that spoils the bomb is charged
   `penalty-unlanded-credit` + `penalty-bomb-spoiled` on its own step, and the settlement step charges neither; the
-  bomb's whole charge equals today's. Synthetic (`tests/critic.rs`): the take-back split across two swing steps sums
-  to the joint price; three targets at the clamp spoiled by one swing charge `whole`; a charged target that lands
+  bomb's whole charge equals today's. A Stalfos walking into the box, struck outside it, is charged on the swing step
+  the same way, and the same play with a WAIT sees the blast catch it (Dec 20). Synthetic (`tests/critic.rs`): the
+  take-back split across two swing steps sums to the joint price; three targets at the clamp spoiled by one swing
+  charge `whole`; a charged target that lands
   after all is paid back at settlement; killed first after a charge keeps the penalty; cut short keeps the charge and
   pays nothing back; a swing step that also settles another prediction with unlanded credit emits one outcome a name;
   `clear()` empties the early charges and a settlement removes its entry.
 - **A split** by the swing is charged without a relook.
 - **A wall bomb** spoiled by a swing: its swing step charges the kill credit and 0.1875; the wall's pay stands.
 - **A non-spoiling swing:** a swing early in the fuse whose flash ends before the blast charges nothing, and its
-  bomb lands; a swing touching no pending target runs no relook; the relook leaves the machine as it was.
+  bomb lands; a red Darknut walking in that parries the swing (no touch) runs no relook and is caught; the relook
+  leaves the machine as it was. `bomb_live`: fuse and blast live, clouds not, two bombs each their own.
 - **The Darknut draws:** 3x59 N and 3x5b W draw from the arrivals (`specialist_env.rs`, `tests/test_starts.py`).
 - **The schema:** `OBS_SPEC` widths, feature names, the spec fixture, `ported_observation.rs`.
 
@@ -406,7 +443,7 @@ disassembly, `Price::of` equals the old `take_back` in every case. Its findings 
 
 | # | Finding | Done |
 |---|---|---|
-| 1 | The early charge did not test that the bomb was live or the target in its reach (a swing during the clouds on a target the blast missed by itself was charged) | The owner's literal gate, `in_blast_reach` at the step's start (§8.2); a unit test |
+| 1 | The early charge did not test that the bomb was live or the target in its reach (a swing during the clouds on a target the blast missed by itself was charged) | The owner's literal gate, `in_blast_reach` at the step's start (§8.2); a unit test. Dec 20: the box part dropped, the live bomb kept (`bomb_live`; §8.2 "Why not the box") |
 | 2 | Nothing proved the relook leaves the machine as it was; no split case | The real-game tests run the training env and a `skip_look_ahead` env in lockstep, the machines, observations and frame counts equal after every step; a Zol the wooden sword splits is charged on its swing step in both (the split leaves the bomb nothing pending, so the ledger settles it there; with another target still pending, `relook` charges the split one outright), and `blast_victims` ignores a split slot's child, as `predict` does |
 | 3 | The real-game test never asserted an early swing survives | `lands > 0` (measured: the swing 44 frames before the blast survives, the later five spoil) |
 | 4 | The suite is red until the re-conversion | The darknut demos test is a strict `xfail` naming the gate: it flips (and fails as an unexpected pass) once `_generation.yaml` names the schema 14 corpus |
@@ -418,3 +455,16 @@ disassembly, `Price::of` equals the old `take_back` in every case. Its findings 
 
 Left open (predates this change): a chain's `RewardTrack` restart clears the critic while the ledger may hold a
 prediction pending in the room; its settlement (and now its early charge) would find no price.
+
+## 15. The box removed (fable, Dec 20)
+
+The lead's change (§8.2 "Why not the box"), reviewed:
+
+| # | Finding | Done |
+|---|---|---|
+| 1 | Without the box any touched target the replay misses is charged, the bomb's own misses included; a step starting in the blast's last frames replays nothing and charges every touched target | The bomb live at the step's end too (§8.2); the rest documented with spoil-net's rates (§8.2 "What it doesn't know", §8.4): a replay without the swing needs a start-of-step state `relook` doesn't have, the lead's call |
+| 2 | The never-charged test didn't show the relook ran | `Play::touched` (the swing took HP): the Darknut struck 44 frames early asserts it; the parried red Darknut asserts no touch |
+| 3 | The approaching test had no control | The same play with a WAIT: the blast catches the Stalfos, nothing charged |
+| 4 | Garden scenes depend on the monsters' walk | Every scene property asserted (`!inside`, `touched`, `predicted`, `unwrap`) |
+| 5 | `bomb_live` built both bombs to read one byte | Reads the state byte; unit test with a fuse and a blast at once |
+| 6 | §8.7 and §11 stale | Rewritten |

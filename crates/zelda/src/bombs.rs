@@ -252,11 +252,11 @@ pub fn blast_gap(ram: &[u8], slot: usize, bomb: &LiveBomb) -> f32 {
     outside(middle_x, bomb.x) + outside(middle_y, bomb.y)
 }
 
-/// Object slot `slot` stands inside the blast box of Link's bomb in object slot `bomb_slot` (`$10`/`$11`), that bomb
-/// live (its fuse or its blast): the owner's "a monster inside a live bomb's reach" (Dec 19; `docs/bomb-proximity.md`
-/// §8.2), whose swing step is charged a spoil.
-pub fn in_blast_reach(ram: &[u8], slot: usize, bomb_slot: u8) -> bool {
-    live_blasts(ram).iter().any(|b| b.slot == bomb_slot && blast_gap(ram, slot, b) == 0.0)
+/// Link's bomb in object slot `bomb_slot` (`$10`/`$11`) is live: in its fuse or its blast (`$12`/`$13`), able to hurt
+/// (its clouds are not). The swing-step charge's gate (`docs/bomb-proximity.md` §8.2), at the swing step's start and
+/// end: a swing that made a live bomb miss a target its look-ahead had it catch, wherever that target stood.
+pub fn bomb_live(ram: &[u8], bomb_slot: u8) -> bool {
+    matches!(ram[OBJ_STATE + usize::from(bomb_slot)], 0x12 | 0x13)
 }
 
 /// Where a BOMB in `d` lands from `state`: 16 px ahead of Link, facing `d`, on the frame its press comes after the
