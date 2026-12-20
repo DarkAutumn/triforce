@@ -4868,3 +4868,18 @@ holds the research, the design and the proof.
   Pols Voice and Lanmola (no weapon bombs) keep gen69's runs.
 - **Also:** the lanes split by GPU memory (the owner, Dec 20): the heavy groups (walkers, overworld, goriya,
   wizzrobe, darknut, 8-9.5 GB) one after another, the rest in the other lane.
+
+## 2026-12-20 — The owner's answers: the spoil charge's reading, the heart price, the early doors
+
+- **The spoil charge** (the owner, Dec 20: "Yes, what you have is what I wanted. If we would have hit the enemy
+  penalize the swing that stops it. Not whether it was within range when the bomb dropped."): the swing step is
+  charged for a target the bomb would have caught had Link waited, as merged in `6d8a23b0`.
+- **The heart price's survival table** (the owner: "you may change this whenever. It's likely too late for this
+  training?"): yes, too late for 2.0.6.0's teachers (half trained or queued on today's table; a refit now would mean a
+  third worktree and mixed tables across teachers). Stage 2 learns from teachers, not rewards, so the next place
+  the price acts is PPO: the refit from 2.0.5.0's games (a hit at full hearts in Dungeons 3 and 4 from 0.7-0.9 to
+  about 0.3, 74 of 94 fight rooms unchanged) is a PPO arm there, measured against the current table.
+- **The 20 early doors** (the owner: "Rewalk if you think they need to be"): not for 2.0.6.0. The 20 of 74 states
+  walked in November that no longer reproduce byte for byte differ only in timing and small counts that every reset
+  redraws, and re-walking now would change start states under half-trained teachers. They are re-walked at the start
+  of the next generation, before its preflight.
