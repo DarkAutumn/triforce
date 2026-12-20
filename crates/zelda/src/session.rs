@@ -4,7 +4,7 @@ use crate::actions::{Action, ActionMask, compute_action_mask_on_demand};
 use crate::clips::{self, OpenClip};
 use crate::change::{Change, LookAhead};
 use crate::enums::{ActionKind, Direction};
-use crate::executor::{Executor, FrameSink, MODE_CAVE, Machine, ZeldaError};
+use crate::executor::{Executor, FrameSink, MODE_CAVE, Machine, OptionResult, ZeldaError};
 use crate::game::GameView;
 use crate::game_map::GameMap;
 use crate::ledger::FutureCreditLedger;
@@ -175,6 +175,10 @@ pub struct Session<N: Nes> {
     /// What the last `load` of a pre-entry state left for the room entry (`$524` and the rest the reset rule writes;
     /// None: no load yet, a start that is no pre-entry state, or a `restore` came after it).
     entry_values: Option<crate::room_entry::EntryValues>,
+    /// Keep each action's [`OptionResult`] ([`Session::set_keep_option`]; reward play's shadow env, whose executor
+    /// run gives a step played exactly as an action the option the executor found); off: none is kept.
+    keep_option: bool,
+    last_option: Option<OptionResult>,
 }
 
 impl<N: Nes> Session<N> {
@@ -208,6 +212,8 @@ impl<N: Nes> Session<N> {
             stash: None,
             rng_phase: None,
             entry_values: None,
+            keep_option: false,
+            last_option: None,
         }
     }
 
@@ -808,6 +814,22 @@ impl<N: Nes> Session<N> {
                 return Err(e);
             }
         };
+        Ok(self.finish_option(prev, action, result, on_demand))
+    }
+
+    /// The part of [`Session::act`] after its frames played: the step and frame counts, the new state (and the
+    /// cave-mouth flag), the mask, the open clip and the [`Change`] (`Change::new`: the hit log, the credit ledger,
+    /// the look-ahead). [`Session::close_played`] closes a step played by hand with it.
+    fn finish_option(
+        &mut self,
+        prev: Arc<GameView>,
+        action: Action,
+        result: OptionResult,
+        on_demand: Option<crate::cheats::CheatItem>,
+    ) -> Change {
+        if self.keep_option {
+            self.last_option = Some(result.clone());
+        }
         self.total_frames += result.frames as u64;
         self.steps += 1;
         let mut curr = Arc::new(self.build_state());
@@ -843,7 +865,55 @@ impl<N: Nes> Session<N> {
         change.clip_finished_by_move = finished;
         change.on_demand = on_demand;
         self.state = Some(curr);
-        Ok(change)
+        change
+    }
+
+    /// Keep every action's option from now on (`on`), or none ([`Session::take_option`]).
+    pub fn set_keep_option(&mut self, on: bool) {
+        self.keep_option = on;
+        self.last_option = None;
+    }
+
+    /// The last action's option, kept while [`Session::set_keep_option`] is on.
+    pub fn take_option(&mut self) -> Option<OptionResult> {
+        self.last_option.take()
+    }
+
+    /// Starts a step played by hand (reward play, `crate::by_hand`): the frames from here to
+    /// [`Session::close_played`] are its, as an option's frames are the executor's (the hit log emptied, no pre-entry
+    /// snapshot kept). The state the step starts from is [`Session::state`] until it closes.
+    pub fn begin_played(&mut self) {
+        self.executor.last_pre_entry = None;
+        self.machine.hits.clear();
+    }
+
+    /// One real frame of a step played by hand with `buttons` on controller 1 and `buttons2` on controller 2: through
+    /// the machine as the executor's frames go (the hit log, the watch, the frame sink and a recording see it), the
+    /// state and the mask left as the step started ([`Session::close_played`] rebuilds them).
+    pub fn play_frame(&mut self, buttons: u8, buttons2: u8) {
+        self.machine.step_pads(buttons, buttons2, 1);
+    }
+
+    /// The game as the machine stands now, built without touching the session's state (which is the open step's
+    /// start until it closes).
+    pub fn view_now(&self) -> GameView {
+        self.build_state()
+    }
+
+    /// Closes a step played by hand since [`Session::begin_played`]: `result` is the option the frames make (their
+    /// count, the interrupt that ended them, the shield blocks, the menu frames, a split's play) and `action` the
+    /// action the step is read as. The rest is [`Session::act`]'s own ([`Session::finish_option`]), so the
+    /// [`Change`] is built as an action's is: the hit log, the credit ledger's settlement, the spoil judgement and the
+    /// look-ahead's predictions. The cave flag is what the executor's wait for control leaves (a step that ended in
+    /// game over leaves it).
+    pub fn close_played(&mut self, action: Action, result: OptionResult) -> Result<Change, ZeldaError> {
+        let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
+        let action = action.resolved(&prev);
+        let mode = self.machine.read(crate::executor::ADDR_MODE);
+        if !crate::executor::is_game_over_mode(mode) {
+            self.executor.was_in_cave = mode == MODE_CAVE;
+        }
+        Ok(self.finish_option(prev, action, result, None))
     }
 
     /// Executes `action` as a trial (act modes' foresight, `policy::act::Foresight`, and the lab's tried labels) and

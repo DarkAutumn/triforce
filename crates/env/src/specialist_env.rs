@@ -521,6 +521,9 @@ pub struct EnvOptions {
     /// no RNG, spawn-cycle or edge-cell redraw, no fresh room, no banked kills (`Session::load` with
     /// `randomize_rng` and `fresh_room` off). Off everywhere else.
     pub exact_starts: bool,
+    /// Reward play (`docs/reward-play.md` §2): the cheated-items ledger grants and writes nothing
+    /// (`zelda::cheats::CheatLedger::set_natural`), so the env never edits a person's game. Off everywhere else.
+    pub natural_items: bool,
 }
 
 impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
@@ -576,7 +579,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             aimless_at: None,
             episode_aimless: AimlessSummary::default(),
             hearts: HeartTracker::default(),
-            cheats: CheatLedger::default(),
+            cheats: {
+                let mut cheats = CheatLedger::default();
+                cheats.set_natural(opts.natural_items);
+                cheats
+            },
             left_with: ItemCounts::default(),
             visits: opts.track_visits.then(VisitTracker::default),
             decision: None,
@@ -704,6 +711,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     /// (route, step) the episode's objectives follow.
     pub fn route(&self) -> (&str, Option<usize>) {
         (&self.route, self.route_step)
+    }
+
+    /// The episode's cheated-items ledger (reward play reads `would_grant` from it in natural mode).
+    pub fn cheats(&self) -> &CheatLedger {
+        &self.cheats
     }
 
     /// Link's bombs this episode, laid to ended (`zelda::bomb_check::BombAudit`; 2.0.5.1's demonstration rewrite).
@@ -1066,10 +1078,23 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         snapshot: &SessionSnapshot<N::State>,
         name: &str,
     ) -> Result<(Observation, StepInfo), EnvError> {
+        self.restore_inside(snapshot, name, None)
+    }
+
+    /// [`SpecialistEnv::restore`] of a state inside a room's play: `entry` is the bag's bombs and the room's
+    /// item-taken flag as Link came into the room (`zelda::objectives::GameCompletion::set_start_entry`, as a
+    /// curriculum start past its track's first point has them); None: the state's own, as at a room's entry. Reward
+    /// play restarts an episode mid-room with the facts of the episode before ([`SpecialistEnv::entry_facts`]).
+    pub fn restore_inside(
+        &mut self,
+        snapshot: &SessionSnapshot<N::State>,
+        name: &str,
+        entry: Option<(i32, bool)>,
+    ) -> Result<(Observation, StepInfo), EnvError> {
         self.curriculum_tag = None;
         self.episode_layout = None;
         self.drop_bombs = false;
-        self.curriculum_entry = None;
+        self.curriculum_entry = entry;
         (self.clock_plant, self.clock_planted) = (None, None);
         self.session.restore(snapshot);
         self.clips_fixed = None;
@@ -1077,6 +1102,12 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             self.clips_allowed = on;
         }
         self.begin_episode(name.to_owned())
+    }
+
+    /// The room's entry facts the episode's objectives hold: the bag's bombs and the item-taken flag as Link came into
+    /// his room ([`SpecialistEnv::restore_inside`]); None before an episode.
+    pub fn entry_facts(&self) -> Option<(i32, bool)> {
+        self.objectives.as_ref().map(GameCompletion::entry_facts)
     }
 
     /// Every later reset from a pre-entry start into one of these dungeon rooms banks its kills ((level, room),
@@ -1460,6 +1491,24 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             )));
         }
         let change = self.session.act(action)?;
+        self.finish_step(action, change, sim)
+    }
+
+    /// A step played by hand (reward play, `docs/reward-play.md`): the frames since `Session::begin_played` closed as
+    /// `action` with `result` (`Session::close_played`) and scored as [`SpecialistEnv::step`] scores an action's
+    /// [`zelda::Change`], by the same code. The mask is not asked: a person may take what the network can't.
+    pub fn step_played(&mut self, action: Action, result: zelda::OptionResult) -> Result<StepResult, EnvError> {
+        if self.done {
+            return Err(EnvError::EpisodeFinished);
+        }
+        let change = self.session.close_played(action, result)?;
+        self.finish_step(action, change, false)
+    }
+
+    /// Everything [`SpecialistEnv::step`] does after the session played the action: the cheated items, the route,
+    /// linger, the aimless score, the critic and the terms outside it, the look-ahead's prices, the episode's
+    /// bookkeeping and the observation.
+    fn finish_step(&mut self, action: Action, change: zelda::Change, sim: bool) -> Result<StepResult, EnvError> {
         if let Some(on) = self.pending_clips.take() {
             self.apply_clips_allowed(on);
         }

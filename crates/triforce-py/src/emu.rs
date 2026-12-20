@@ -23,6 +23,75 @@ use zcore::ZCore;
 use zcore::tracks::{Mix, Tracks};
 use zelda::{LoadOptions, Session, power_on};
 
+/// A live game's sound (`LiveGame`, `RewardPlay`): each frame's samples made as `play-zelda.py`'s heard cell makes
+/// them, on the default sound device, stretched by the speed the frames are played at.
+pub(crate) struct LiveSound {
+    /// The sound device, opened the first time sound is turned on (None: never, or it failed: `error`).
+    speaker: Option<Speaker>,
+    error: Option<String>,
+    /// Sound asked for ([`LiveSound::set`]) and the speed the frames are played at against the console's: each frame
+    /// makes `1 / speed` times its samples, so the sound runs on without gaps, lower or higher, as a tape played slow
+    /// or fast.
+    hear: bool,
+    speed: f64,
+    /// The sound of the frames being played while sound is on.
+    tracks: Option<Tracks>,
+    audio: Vec<f32>,
+}
+
+impl LiveSound {
+    pub(crate) fn new() -> LiveSound {
+        LiveSound { speaker: None, error: None, hear: false, speed: 1.0, tracks: None, audio: Vec::new() }
+    }
+
+    /// Sound picks up from the machine as it stands (after a load, or turned on): no samples of before.
+    pub(crate) fn restart(&mut self, core: &mut ZCore) {
+        let speaker = self.speaker.as_ref().filter(|_| self.hear);
+        core.set_sound(speaker.is_some());
+        self.audio.clear();
+        self.tracks = speaker
+            .map(|speaker| Tracks::new(core, f64::from(speaker.ring().rate()), Mix::ALL, false, false));
+    }
+
+    /// Before a frame plays on `core`.
+    pub(crate) fn before(&mut self, core: &ZCore) {
+        if let (Some(tracks), Some(speaker)) = (self.tracks.as_mut(), self.speaker.as_ref()) {
+            tracks.set_rate(speaker.ring().feed_rate() / self.speed);
+            tracks.prepare(core);
+        }
+    }
+
+    /// After the frame: its samples to the device.
+    pub(crate) fn after(&mut self, core: &ZCore) {
+        if let (Some(tracks), Some(speaker)) = (self.tracks.as_mut(), self.speaker.as_ref()) {
+            tracks.run(core, &mut self.audio);
+            speaker.ring().push(&self.audio);
+            self.audio.clear();
+        }
+    }
+
+    /// Sound on or off at `speed` (the device opened the first time); why there is none, else None.
+    pub(crate) fn set(&mut self, on: bool, speed: f64, core: &mut ZCore) -> Option<String> {
+        if on && self.speaker.is_none() && self.error.is_none() {
+            match Speaker::open() {
+                Ok(speaker) => self.speaker = Some(speaker),
+                Err(error) => self.error = Some(error),
+            }
+        }
+        self.speed = speed;
+        if on != self.hear {
+            self.hear = on;
+            self.restart(core);
+        }
+        self.error.clone()
+    }
+
+    /// Frames are heard now.
+    pub(crate) fn heard(&self) -> bool {
+        self.tracks.is_some()
+    }
+}
+
 struct Inner {
     session: Session<PoolNes<ZCore>>,
     store: PoolStore<TfzStore>,
@@ -30,17 +99,7 @@ struct Inner {
     seed: u64,
     /// Round 43, the reset rule of the route's doors (None: no route, or a route without an `entry_rule` file).
     entry_rule: Option<Arc<zelda::room_entry::EntryRule>>,
-    /// The sound device, opened the first time sound is turned on (None: never, or it failed: `sound_error`).
-    speaker: Option<Speaker>,
-    sound_error: Option<String>,
-    /// Sound asked for ([`PyLiveGame::set_sound`]) and the speed the frames are played at against the
-    /// console's: each frame makes `1 / speed` times its samples, so the sound runs on without gaps, lower or
-    /// higher, as a tape played slow or fast.
-    hear: bool,
-    speed: f64,
-    /// The sound of the frames being played while sound is on.
-    tracks: Option<Tracks>,
-    audio: Vec<f32>,
+    sound: LiveSound,
 }
 
 impl Inner {
@@ -57,26 +116,13 @@ impl Inner {
 
     /// Sound picks up from the machine as it stands (after a load, or turned on): no samples of before.
     fn restart_sound(&mut self) {
-        let speaker = self.speaker.as_ref().filter(|_| self.hear);
-        self.session.nes_mut().inner_mut().set_sound(speaker.is_some());
-        self.audio.clear();
-        self.tracks = speaker.map(|speaker| {
-            Tracks::new(self.session.nes().inner(), f64::from(speaker.ring().rate()), Mix::ALL, false, false)
-        });
+        self.sound.restart(self.session.nes_mut().inner_mut());
     }
 
     fn step(&mut self, buttons: u8, buttons2: u8) {
-        let Inner { session, tracks, speaker, audio, speed, .. } = self;
-        if let (Some(tracks), Some(speaker)) = (tracks.as_mut(), speaker.as_ref()) {
-            tracks.set_rate(speaker.ring().feed_rate() / *speed);
-            tracks.prepare(session.nes().inner());
-        }
-        session.press_pads(buttons, buttons2, 1);
-        if let (Some(tracks), Some(speaker)) = (tracks.as_mut(), speaker.as_ref()) {
-            tracks.run(session.nes().inner(), audio);
-            speaker.ring().push(audio);
-            audio.clear();
-        }
+        self.sound.before(self.session.nes().inner());
+        self.session.press_pads(buttons, buttons2, 1);
+        self.sound.after(self.session.nes().inner());
     }
 }
 
@@ -120,12 +166,7 @@ impl PyLiveGame {
                 loaded: false,
                 seed: 0,
                 entry_rule,
-                speaker: None,
-                sound_error: None,
-                hear: false,
-                speed: 1.0,
-                tracks: None,
-                audio: Vec::new(),
+                sound: LiveSound::new(),
             }),
         })
     }
@@ -414,23 +455,13 @@ impl PyLiveGame {
             return Err(PyValueError::new_err(format!("speed {speed}: a positive number")));
         }
         let mut g = self.inner.lock();
-        if on && g.speaker.is_none() && g.sound_error.is_none() {
-            match Speaker::open() {
-                Ok(speaker) => g.speaker = Some(speaker),
-                Err(error) => g.sound_error = Some(error),
-            }
-        }
-        g.speed = speed;
-        if on != g.hear {
-            g.hear = on;
-            g.restart_sound();
-        }
-        Ok(g.sound_error.clone())
+        let g = &mut *g;
+        Ok(g.sound.set(on, speed, g.session.nes_mut().inner_mut()))
     }
 
     /// Whether frames are heard now.
     #[getter]
     fn sound(&self) -> bool {
-        self.inner.lock().tracks.is_some()
+        self.inner.lock().sound.heard()
     }
 }
