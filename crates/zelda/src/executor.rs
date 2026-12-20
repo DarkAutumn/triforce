@@ -51,7 +51,7 @@ pub fn is_game_over_mode(mode: u8) -> bool {
 pub const STUN_FLAG: u8 = 0x40;
 /// Link's state in the boomerang's catch pose (`$20` one frame, `$21` six; the high nibble): his move is zeroed and A
 /// and B are refused (asm:Walker_Move@SetMovingDir, asm:Link_HandleInput).
-const CATCH_POSE: u8 = 0x20;
+pub(crate) const CATCH_POSE: u8 = 0x20;
 /// The frames a cave entry waits after the cave's init (mode `$B` with `IsUpdatingMode` 0: the layout, then Link's
 /// 8-pixel walk-in to Y `$D5`, asm:ModeBCave_Init_Sub8_WalkIn) before Link's first decision. asm:Room_RunEntryTasks,
 /// run on the frame after the walk ends, starts the update (`IsUpdatingMode` 1); this counts from that frame. The
@@ -68,16 +68,16 @@ pub const MAX_UNCONTROLLABLE_FRAMES: u32 = 2000;
 pub const INTERRUPT_RADIUS: i32 = 24;
 
 const ADDR_LEVEL: usize = 0x10;
-const ADDR_MODE: usize = 0x12;
+pub(crate) const ADDR_MODE: usize = 0x12;
 const ADDR_LOCATION: usize = 0xEB;
-const ADDR_IS_UPDATING_MODE: usize = 0x11;
+pub(crate) const ADDR_IS_UPDATING_MODE: usize = 0x11;
 const ADDR_LINK_X: usize = 0x70;
 const ADDR_LINK_Y: usize = 0x84;
 const ADDR_GRID_OFFSET: usize = 0x394;
-const ADDR_LINK_STATUS: usize = 0xAC;
+pub(crate) const ADDR_LINK_STATUS: usize = 0xAC;
 /// Link's knockback direction (ObjShoveDir slot 0); the game takes no direction input while it is set.
-const ADDR_LINK_SHOVE_DIR: usize = 0xC0;
-const ADDR_SWORD_ANIMATION: usize = 0xB9;
+pub(crate) const ADDR_LINK_SHOVE_DIR: usize = 0xC0;
+pub(crate) const ADDR_SWORD_ANIMATION: usize = 0xB9;
 const ADDR_TREASURE_FLAG: usize = 0xBF;
 const ADDR_TRIGGERED_DOOR_CMD: usize = 0x54;
 const ADDR_OPENED_DOORS: usize = 0xEE;
@@ -86,16 +86,16 @@ const ADDR_PARTIAL_HEARTS: usize = 0x670;
 /// Turn frames an attack may take beyond its plan (lag frames repeat a decision) before it gives up.
 const TURN_SLACK_FRAMES: u32 = 4;
 /// Frames an attack waits for Link's item-use pose (a boomerang caught during the turn) to end before its press.
-const MAX_POSE_FRAMES: u32 = 32;
+pub(crate) const MAX_POSE_FRAMES: u32 = 32;
 /// Frames of Link's shove a MOVE waits out beyond its duration (his is $20 pixels at up to 4 a frame,
 /// asm:Shove_Update; a cap with slack).
-const MAX_SHOVE_FRAMES: u32 = 16;
+pub(crate) const MAX_SHOVE_FRAMES: u32 = 16;
 /// asm:FluteTimer: frames left of the recorder's freeze ($98 when played; the NMI counts it down).
 const ADDR_FLUTE_TIMER: usize = 0x3C;
 /// The freeze's length plus slack (a cap, never reached in play).
 const MAX_FREEZE_FRAMES: u32 = 0x98 + 8;
 /// asm:ObjDir of Link (`$98`).
-const ADDR_LINK_DIRECTION: usize = 0x98;
+pub(crate) const ADDR_LINK_DIRECTION: usize = 0x98;
 /// asm:InvTriforce.
 const ADDR_TRIFORCE: usize = 0x671;
 /// Plays the dock warp may make in all (a sequence needs two: r36's search, docs/routes/d3first.md).
@@ -344,7 +344,8 @@ fn is_threat(id: u8) -> bool {
 }
 
 /// The RAM fields interrupts compare.
-struct FrameWatch {
+#[derive(Clone, Debug)]
+pub(crate) struct FrameWatch {
     mode: u8,
     location: u8,
     level: u8,
@@ -361,15 +362,15 @@ struct FrameWatch {
     rupees: u16,
     treasure_flag: u8,
     doors: (u8, u8),
-    link: (u8, u8),
+    pub(crate) link: (u8, u8),
     /// `LadderSlot` ($64): a frame that lays or puts away the ladder doesn't move Link.
-    ladder: u8,
-    near: u16,
+    pub(crate) ladder: u8,
+    pub(crate) near: u16,
 }
 
 impl FrameWatch {
     /// `ganon_unseen`: invisible Ganon is no enemy near (`obs.ganon_masked`, [`Executor::ganon_unseen`]).
-    fn new(ram: &[u8; 0x800], ganon_unseen: bool) -> FrameWatch {
+    pub(crate) fn new(ram: &[u8; 0x800], ganon_unseen: bool) -> FrameWatch {
         let mut w = FrameWatch {
             mode: ram[ADDR_MODE],
             location: ram[ADDR_LOCATION],
@@ -414,7 +415,7 @@ impl FrameWatch {
 }
 
 /// Compares two consecutive frames (`detect_interrupt`).
-fn detect_interrupt(before: &FrameWatch, after: &FrameWatch, start_near: u16) -> Option<Interrupt> {
+pub(crate) fn detect_interrupt(before: &FrameWatch, after: &FrameWatch, start_near: u16) -> Option<Interrupt> {
     if is_game_over_mode(after.mode) {
         return Some(Interrupt::GameOver);
     }
@@ -1328,11 +1329,7 @@ impl<S> Executor<S> {
                 continue;
             }
             let status = m.read(ADDR_LINK_STATUS);
-            let other = SCROLLING_MODES.contains(&mode)
-                || is_cellar_entry(m)
-                || status & STUN_FLAG != 0
-                || is_level_transition(m, start_location)
-                || (halted && halts_next_frame(m));
+            let other = held_out(m.ram(), start_location) || (halted && halts_next_frame(m));
             if other || status & 0xF0 == CATCH_POSE {
                 if self.capture_pre_entry && is_pre_entry(|a| m.read(a as usize)) {
                     self.last_pre_entry = Some(capture(m, self));
@@ -1368,21 +1365,32 @@ fn halts_next_frame<N: Nes>(m: &mut Machine<N>) -> bool {
     halted
 }
 
-/// Mode 9 still entering its cellar: the cellar is laid out over the room above's tiles and Link walks down its
-/// ladder (asm:Mode9Cellar_Init_Sub8_EnterCellar / asm:Mode9Cellar_Init_Sub9_WalkIn) until IsUpdatingMode turns on.
-fn is_cellar_entry<N: Nes>(m: &Machine<N>) -> bool {
-    m.read(ADDR_MODE) == MODE_UNDERGROUND && m.read(ADDR_IS_UPDATING_MODE) == 0
+/// What keeps Link out of control on this frame for the executor's wait (`skip_uncontrollable`), besides a cave's
+/// init, game over, the catch pose and Ganon's one-frame lapse: a scroll or a transition mode, a cellar's entry, a
+/// stun, a level transition from `start_location` (the action's room: (level, room, in a cave)). Reward play's steps
+/// (`crate::by_hand`) wait on the same test.
+pub(crate) fn held_out(ram: &[u8; 0x800], start_location: Option<(u8, u8, bool)>) -> bool {
+    SCROLLING_MODES.contains(&ram[ADDR_MODE])
+        || is_cellar_entry(ram)
+        || ram[ADDR_LINK_STATUS] & STUN_FLAG != 0
+        || is_level_transition(ram, start_location)
 }
 
-fn is_level_transition<N: Nes>(m: &Machine<N>, start_location: Option<(u8, u8, bool)>) -> bool {
+/// Mode 9 still entering its cellar: the cellar is laid out over the room above's tiles and Link walks down its
+/// ladder (asm:Mode9Cellar_Init_Sub8_EnterCellar / asm:Mode9Cellar_Init_Sub9_WalkIn) until IsUpdatingMode turns on.
+fn is_cellar_entry(ram: &[u8; 0x800]) -> bool {
+    ram[ADDR_MODE] == MODE_UNDERGROUND && ram[ADDR_IS_UPDATING_MODE] == 0
+}
+
+fn is_level_transition(ram: &[u8; 0x800], start_location: Option<(u8, u8, bool)>) -> bool {
     let Some((level, location, in_cave)) = start_location else {
         return false;
     };
-    let now_in_cave = m.read(ADDR_MODE) == MODE_CAVE;
+    let now_in_cave = ram[ADDR_MODE] == MODE_CAVE;
     if in_cave || now_in_cave {
         return false;
     }
-    level != m.read(ADDR_LEVEL) && location == m.read(ADDR_LOCATION)
+    level != ram[ADDR_LEVEL] && location == ram[ADDR_LOCATION]
 }
 
 #[cfg(test)]
@@ -1856,12 +1864,12 @@ pub(crate) mod tests {
         // Between levels the level byte switches while $EB still holds the old room: not controllable yet.
         let mut m = scripted(playable(), |_, _| {});
         m.nes.ram[ADDR_LEVEL] = 2;
-        assert!(is_level_transition(&m, Some((1, 0x44, false))));
-        assert!(!is_level_transition(&m, Some((1, 0x45, false))));
-        assert!(!is_level_transition(&m, Some((1, 0x44, true))));
-        assert!(!is_level_transition(&m, None));
+        assert!(is_level_transition(m.ram(), Some((1, 0x44, false))));
+        assert!(!is_level_transition(m.ram(), Some((1, 0x45, false))));
+        assert!(!is_level_transition(m.ram(), Some((1, 0x44, true))));
+        assert!(!is_level_transition(m.ram(), None));
         m.nes.ram[ADDR_MODE] = MODE_CAVE;
-        assert!(!is_level_transition(&m, Some((1, 0x44, false))));
+        assert!(!is_level_transition(m.ram(), Some((1, 0x44, false))));
     }
 
     /// A cave entry as the game plays it (zelda-asm `mechanics.md` "Mode `$B` (cave)"): mode `$10` (the stairs) through

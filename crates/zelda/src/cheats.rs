@@ -346,6 +346,12 @@ pub struct CheatLedger {
     /// The furthest route step the run has reached ([`CheatLedger::follow_route`]: a step's grant is given the first
     /// time the run reaches it, never again on coming back).
     route_step: Option<usize>,
+    /// Natural items (reward play, `docs/reward-play.md` §2): nothing is granted or written, on need, on demand or by
+    /// the route; uses are counted as ever (none cheated). Kept across [`CheatLedger::reset`].
+    natural: bool,
+    /// In natural mode, what the rule would have granted at the last settle (the need Link's count fell short of),
+    /// so a person playing can be told where training grants.
+    pub would_grant: ItemCounts<i32>,
 }
 
 impl CheatLedger {
@@ -357,13 +363,29 @@ impl CheatLedger {
                 ..Held::default()
             }),
             room: Some(room),
+            natural: self.natural,
             ..CheatLedger::default()
         };
         self.settle(room, need, count)
     }
 
+    /// Natural items on or off ([`CheatLedger::natural`]'s field doc): off by default, as training has it.
+    pub fn set_natural(&mut self, natural: bool) {
+        self.natural = natural;
+    }
+
+    pub fn natural_items(&self) -> bool {
+        self.natural
+    }
+
     /// Follows one action to `count` of each item in `room`, which needs `need`.
     pub fn settle(&mut self, room: MapLocation, need: ItemCounts<i32>, count: ItemCounts<i32>) -> CheatStep {
+        let need = if self.natural {
+            self.would_grant = ItemCounts::from_fn(|item| (need[item] - count[item]).max(0));
+            ItemCounts::default()
+        } else {
+            need
+        };
         let left = self.room != Some(room);
         let mut step = CheatStep::default();
         for item in CheatItem::ALL {
@@ -483,6 +505,9 @@ impl CheatLedger {
     /// ([`arrow_required`]), neither while a room's grant of its item is outstanding or a rupee is still being counted
     /// in. The env tells the session (`Session::set_on_demand`) with the rest of the step's masks.
     pub fn on_demand(&self, map: &GameMap, state: &GameView, wall_next: bool) -> OnDemand {
+        if self.natural {
+            return OnDemand::NONE;
+        }
         let bomb = state.bombs() == 0 && self.granted(CheatItem::Bombs) == 0 && bomb_required(map, state, wall_next);
         let arrow = state.bow()
             && state.arrows() != ArrowKind::None
@@ -529,6 +554,9 @@ impl CheatLedger {
         }
         self.route_step = Some(step);
         let grant = completion.step_grant()?;
+        if self.natural {
+            return None;
+        }
         let step = self.route_grant(grant);
         CheatItem::ALL.iter().any(|&item| step.set[item].is_some()).then(|| Self::write(session, step))
     }

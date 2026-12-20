@@ -71,7 +71,7 @@ fn direction(d: zelda::Direction) -> u8 {
 /// sees, `completion` labelling the route step. The targets are a set, written in (role, fields, flags) order: the
 /// objective's labels come in its targets' tile order, so in a fight the order followed the monsters as they moved
 /// and each change was a record (8:0x5e: 30 records for five keese and a drop).
-fn targets(
+pub(super) fn targets(
     tables: &Tables,
     objective: &Objective,
     completion: Option<&GameCompletion>,
@@ -108,7 +108,7 @@ fn targets(
 
 /// The MASKS record of `mask` and the env's `rules`: a rule is kept where it blocks its kind, or keeps a kind with
 /// directions to some of them, or offers it on demand (`on-demand`, 2.0.2.0: BOMB or ARROW legal with none of its item).
-fn mask(mask: &ActionMask, rules: &[(ActionKind, &'static str)]) -> Mask {
+pub(super) fn mask(mask: &ActionMask, rules: &[(ActionKind, &'static str)]) -> Mask {
     let mut out = Mask::default();
     let bits = |row: &[bool]| row.iter().enumerate().fold(0u8, |b, (i, &on)| b | u8::from(on) << i);
     for k in (0..mask.kind.len()).filter(|&k| mask.kind[k]) {

@@ -1232,6 +1232,12 @@ impl GameCompletion {
         self.start_entry = Some((bag_bombs, item_taken));
     }
 
+    /// The entry facts [`GameCompletion::set_start_entry`] takes, as this run holds them for Link's room: the bag's
+    /// bombs (his own and the cheated ones) and the item-taken flag as he came in.
+    pub fn entry_facts(&self) -> (i32, bool) {
+        (self.entry_bombs + self.cheated_bombs, self.entry_item_taken)
+    }
+
     /// Link's own bombs in `state`: the bag less the cheated bombs ([`GameCompletion::set_cheated_bombs`]).
     pub fn own_bombs(&self, state: &GameView) -> i32 {
         (state.bombs() - self.cheated_bombs).max(0)

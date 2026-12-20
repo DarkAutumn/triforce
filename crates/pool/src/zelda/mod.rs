@@ -18,13 +18,14 @@ mod actor;
 mod envs;
 mod external;
 mod nes;
+pub mod reward_play;
 mod search;
 mod thinking;
 
 pub use actor::{ActorScratch, PolicyActor};
 pub use external::{ExternalQueue, HybridActor, HybridScratch, ModelLease, Net, Request};
 pub use envs::{ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, PoolChainEnv, PoolSpecialistEnv, TaskEnv, TrainEnv};
-pub use nes::{Origin, PoolNes, PoolState, PoolStore, RgbFn};
+pub use nes::{Detached, Origin, PoolNes, PoolState, PoolStore, RgbFn};
 pub use search::{GumbelSearch, SearchConfig, SearchScratch};
 
 use crate::layout::{Dtype, KeySpec, ObsLayout, ObsRow};
