@@ -4913,3 +4913,14 @@ holds the research, the design and the proof.
   every 100, `--same-recipe-as gen5-darknut/r1` with the scale keys excepted. In gen5-darknut/r1 its fight from E won
   0.01 -> 0.94 with hits a visit 3.3 -> 1.0 over 16,524 episodes (6.1%), the other 17 doors settled by iteration
   1,089.
+- **7x1b W and Patra, for the next generation** (Goriya7x1b, Dec 20): `goriya-7x1b` (`goriya@d3first[7x1b]`, beside
+  `goriya`, which trains its other 17 doors) trains `experiments/r45/goriya-7x1b.yaml`: goriya's task with its seed
+  state, 300 harvested arrivals (261219-gen7h) and tracks cut to 7x1b W, the generation's hearts, clips on. Its bombs:
+  the route fights for the room's four with 5 or fewer and crosses with 6 or more (`treasure_below_rooms`), and real
+  arrivals almost never cross (2.0.5.0's 4,133: 0 bombs 3,237, 1 145, 2 108, 3 509, 4 100, 5 15, 6 6, 7 10, 8 3; the
+  300 harvested: 2 with 7), so the generation's draw crosses on 6.5% of seed resets and 0.7% of harvested ones. A
+  quarter of every reset into the room holds 6-8 bombs instead (`room_bombs`, with its reasons): 27% of the resets
+  cross (measured, seed and harvested), the rest fight on the real bags. Recipe: 8 games, 4,096 steps an update, 3,000
+  iterations (12.3M steps, about 75,000 visits against gen7-goriya/r1's 44,509 of 7x1b), a checkpoint every 100,
+  `--same-recipe-as` the last goriya run with the scale keys excepted. `patra` is a group of its own and `others` is
+  Pols Voice and Lanmola.

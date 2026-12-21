@@ -233,10 +233,12 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
-env shares by member: four groups (`overworld`, `walkers`, `others`, `rooms`), three families alone (`darknut`,
-`goriya`, `wizzrobe`), the room teachers (Wallmaster's two rooms, `wallmaster-7x0d` and `wallmaster-1x45`; the Olive
-Garden, `darknut-5x05`, from 2.0.6.0) and the seven bosses, one teacher each (`boss-manhandla`, `boss-gleeok`,
-`boss-aquamentus`, `boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A member may be a room slot's key,
+env shares by member: four groups (`overworld`, `walkers`, `others` of Pols Voice and Lanmola, `rooms`), four families
+alone (`darknut`, `goriya`, `wizzrobe`, and `patra` from the generation after 2.0.6.0), the room teachers (Wallmaster's
+two rooms, `wallmaster-7x0d` and `wallmaster-1x45`; the Olive Garden, `darknut-5x05`, from 2.0.6.0; 7x1b W,
+`goriya-7x1b`, after it, on `experiments/r45/goriya-7x1b.yaml`: the fight for its bombs and the crossing) and the seven
+bosses, one teacher each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`, `boss-dodongo`, `boss-digdogger`,
+`boss-gohma`, `ganon`). A member may be a room slot's key,
 `family@d3first[ROOM]` (2.0.5.0, the owner, Dec 13: "just split out those two rooms into their own trainers. We fight
 this battle every time"): the teacher trains that room alone (`lab.collect.room_task`: the task's rooms, and with them
 its seed states and harvested arrivals, cut to it; its demonstrations stay the task's) and its run plays the team's

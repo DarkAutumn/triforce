@@ -1,0 +1,30 @@
+# The 7x1b W room teacher (`goriya-7x1b`, `goriya@d3first[7x1b]`; the owner, Dec 20: "From now on, let's give 7x1b
+# it's own teacher, specifically... Both pass through and fight for bombs. It's silly to keep training the whole group
+# for this problem"; "any future run it's own teacher"; docs/decisions.md 2026-12-20 "Room teachers for the rooms that
+# hold a group back"). Trained as `--group goriya-7x1b` (triforce/groups.yaml).
+#
+# goriya@d3first's task, cut to 7x1b W by `lab.collect.room_task`: its seed states (`d3first_7_1bw_*`), its harvested
+# arrivals (2.0.5.0's, 300 in 261219-gen7h) and its curriculum tracks, as the goriya teacher draws them; its
+# demonstration group (`mined-7_1bw.npz`); the generation's hearts draw; clips on, as every task (`_generation.yaml`).
+# The route plays the room two ways (routes.yaml `treasure_below_rooms`: 7:0x1b below 6, wall_only, BOMB only at the
+# wall and on the 10th damage-free kill): with 5 bombs or fewer on entry Link fights the six Blue Goriyas for the
+# room's four bombs; with 6 or more he crosses to the E key door. Real arrivals bring almost nothing but the fight:
+# of 2.0.5.0's 4,133 arrivals at 7x1b W (the fitted table, `chain_hp.d3first.json`, `chain_bombs`), 3,237 held 0
+# bombs, 145 1, 108 2, 509 3, 100 4, 15 5, 6 6, 10 7 and 3 8: 19 (0.46%) would cross; of the 300 harvested arrivals
+# (261219-gen7h) 2 (7 bombs). The generation's draw (`chain_bombs: 0.8`, the other fifth 0-8) crosses on 7.0% of the
+# seed resets and the harvested starts keep their own bags, so the crossing would be about 4% of this teacher's
+# episodes. A quarter of every reset into the room (seed, a track's first point or harvested) holds 6-8 bombs instead
+# (`room_bombs`, each count as likely); the rest keep the generation's draw. About 27-30% of the episodes cross, the rest
+# fight on the real bags: the crossing gets a real share and the fight, the room's hard part, keeps most of them.
+extends: ../../specialists/d3first/goriya.yaml
+ram_randomization:
+  room_bombs:
+    (7, 0x1b, W): [6, 8]
+  room_bombs_share: 0.25
+  reasons:
+    room_bombs: "7x1b W's room teacher draws its crossing (6-8 bombs, routes.yaml treasure_below_rooms 7:0x1b below
+      6): 2.0.5.0's arrivals cross on 19 of 4,133 (0.46%), the generation's draw on about 4% of the teacher's episodes
+      (the owner, Dec 20: 'Both pass through and fight for bombs')."
+    room_bombs_share: "A quarter of the resets into 7x1b W hold 6-8 bombs, so about 27-30% of the room teacher's
+      episodes cross and the rest fight on the generation's draw of the real bags (the fight is the room's hard part:
+      hits a visit 5.7 -> 1.0 over gen7-goriya/r1)."

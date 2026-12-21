@@ -50,7 +50,7 @@ def test_the_d9x86_chain_is_refused_and_named_late_too_it_plays():
     assert "it plays patra's steps before step 192 (own_models_until) only" in text
     assert f"{LATE} (the base team's patra/base) on steps 245, 251, 262, 272 plays patra's steps instead" in text
     assert f"name that slot too (+{LATE}=RUN), or put one run in every slot of the family with its group " \
-           "(+@others=FAMILY/RUN)" in text
+           "(+@patra=FAMILY/RUN)" in text
     # The flag allows a family the chain never plays, never a family played by another slot.
     with pytest.raises(RunnerError, match='plays no step'):
         check_scope(route, team=team((PATRA, 'patra/c1')), allow_unplayed=True)
