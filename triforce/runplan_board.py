@@ -15,18 +15,23 @@ by colour alone.  The colours are named by the window's palette (``training-gui.
 variables of the same names).
 """
 
-# state -> (icon, palette colour, style).  style: how its swatch is filled: 'solid', 'moving' (the running fill's
-# moving hatch), 'outline', 'plain' (a quiet outline), 'hatched'.
+# An item's look (``runplan.LOOKS``: its state, an item in progress split by its jobs) -> (icon, palette colour,
+# style).  style: how its swatch is filled: 'solid', 'moving' (the running fill's moving hatch), 'outline', 'plain'
+# (a quiet outline), 'hatched'.  Only 'in_progress' (a job runs) turns; 'queued' (its jobs all wait in the queue) is
+# a still clock, 'no_job' (in progress, no job queued or running) a still hollow triangle.
 STATES = {
     'done': ('✓', 'ok', 'solid'),
     'in_progress': ('▶', 'accent', 'moving'),
+    'queued': ('◷', 'accent', 'outline'),
+    'no_job': ('▷', 'accent', 'solid'),
     'ready': ('●', 'warn', 'outline'),
     'planned': ('○', 'idle', 'plain'),
     'blocked': ('■', 'bad', 'solid'),
     'cancelled': ('✕', 'faint', 'hatched'),
 }
-STATE_ORDER = ('done', 'in_progress', 'blocked', 'ready', 'planned', 'cancelled')    # a segmented bar's order
-STATE_WORDS = {'done': 'done', 'in_progress': 'in progress', 'ready': 'ready', 'planned': 'planned',
+STATE_ORDER = ('done', 'in_progress', 'no_job', 'queued', 'blocked', 'ready', 'planned', 'cancelled')   # a bar's order
+STATE_WORDS = {'done': 'done', 'in_progress': 'in progress', 'queued': 'in progress, queued',
+               'no_job': 'in progress, no job running', 'ready': 'ready', 'planned': 'planned',
                'blocked': 'blocked', 'cancelled': 'cancelled'}
 
 # mark -> (icon, palette colour, style: 'badge' filled, 'outline')

@@ -36,7 +36,12 @@ STORED = ('todo', 'doing', 'done', 'cancelled')
 SHOWN = ('planned', 'ready', 'in_progress', 'blocked', 'done', 'cancelled')
 LINK_KINDS = ('job', 'branch', 'commit', 'doc')
 FAILED = ('failed', 'interrupted', 'timeout', 'dead', 'skipped', 'vanished', 'replaced')
-ICON = {'planned': '○', 'ready': '●', 'in_progress': '▶', 'blocked': '■', 'done': '✓', 'cancelled': '✕'}
+# What an item shows (``View.item_look``): its state, but an item in progress by its current jobs: 'in_progress' one
+# runs (or the queue can't be read), 'queued' they all wait in the queue, 'no_job' none is queued or running (worked
+# by hand, between jobs, results in).
+LOOKS = ('planned', 'ready', 'in_progress', 'queued', 'no_job', 'blocked', 'done', 'cancelled')
+ICON = {'planned': '○', 'ready': '●', 'in_progress': '▶', 'queued': '◷', 'no_job': '▷', 'blocked': '■', 'done': '✓',
+        'cancelled': '✕'}
 UNSET = object()
 
 # Migrations: MIGRATIONS[n] takes a schema-n file to n + 1 (added columns and tables only).  None yet.
@@ -2103,7 +2108,7 @@ def _apply_template(con, plan: int, agent: str, groups: list, now: float):
 # ------------------------------------------------------------------------------------------------ derive
 
 STATE_WORDS = {'planned': 'planned', 'ready': 'ready', 'in_progress': 'in progress', 'blocked': 'blocked',
-               'done': 'done', 'cancelled': 'cancelled'}
+               'done': 'done', 'cancelled': 'cancelled', 'queued': 'queued', 'no_job': 'no job running'}
 ENDED_LIKE = (*q.ENDED, 'vanished', 'replaced')
 
 
@@ -2177,6 +2182,7 @@ class View:
         self.inconsistent = (f"the record is inconsistent: {'; '.join(self.graph.problems)}"
                              if self.graph.problems else None)
         self.item_state = {iid: self._state(iid) for iid in state.items}
+        self.item_look = {iid: self._look(iid) for iid in state.items}
         self.marks = {iid: self._marks(iid) for iid in state.items}
         self.phase_state = {phase['id']: self._phase_state(phase) for phase in state.phases}
         linked = set(also_linked) | state.job_ids()
@@ -2202,6 +2208,16 @@ class View:
         if stored == 'doing':
             return 'in_progress'
         return 'ready' if not self.graph.problems and not self.graph.unfinished(('i', iid)) else 'planned'
+
+    def _look(self, iid: int) -> str:
+        """The item's icon (``LOOKS``): its state, an item in progress split by its current live jobs."""
+        state = self.item_state[iid]
+        if state != 'in_progress' or self.rows is None:
+            return state
+        live = [job['status'] for job in self.jobs[iid] if job['current'] and job['status'] in q.LIVE]
+        if 'running' in live:
+            return 'in_progress'
+        return 'queued' if live else 'no_job'
 
     def blocked_text(self, iid: int) -> Optional[str]:
         if self.item_state[iid] != 'blocked':
@@ -2318,6 +2334,13 @@ class View:
         out = {name: 0 for name in SHOWN}
         for iid in items:
             out[self.item_state[iid]] += 1
+        return out
+
+    def look_counts(self, items: Iterable[int]) -> dict:
+        """``counts`` with the items in progress split by look: 'in_progress' (a job runs), 'queued', 'no_job'."""
+        out = {name: 0 for name in LOOKS}
+        for iid in items:
+            out[self.item_look[iid]] += 1
         return out
 
     # ---- texts
@@ -2527,7 +2550,7 @@ class View:
             return f"phase {self.state.phase(node[1])['key']} (no items yet)"
         item = self.state.items[node[1]]
         left = self.time_left(node[1])[0]
-        return f"{label(item)} {ICON[self.item_state[node[1]]]}" + (f" {dur(left)}" if left else '')
+        return f"{label(item)} {ICON[self.item_look[node[1]]]}" + (f" {dur(left)}" if left else '')
 
     def _head_text(self, head: Optional[tuple]) -> str:
         if head is None:
@@ -2675,7 +2698,7 @@ def snapshot(view: View, events_: Iterable[dict] = ()) -> dict:
         phases.append({'key': phase['key'], 'title': phase['title'], 'description': phase['description'],
                        'position': phase['position'], 'state': pstate, 'rests_on': rests, 'gate': gate,
                        'gate_met': met, 'gate_text': gate_text, 'items': ids, 'closing': closing,
-                       'counts': view.counts(ids),
+                       'counts': view.counts(ids), 'looks': view.look_counts(ids),
                        'target': _target_dict(view, phase['key']) if not view.graph.problems else _empty_target()})
     items = []
     for iid, item in state.items.items():
@@ -2685,7 +2708,8 @@ def snapshot(view: View, events_: Iterable[dict] = ()) -> dict:
         items.append({
             'id': iid, 'key': item['key'], 'title': item['title'], 'description': item['description'],
             'phase': keys.get(item['phase']), 'position': item['position'], 'owner': item['owner'],
-            'stored': item['state'], 'state': view.item_state[iid], 'finished': view.finished(node),
+            'stored': item['state'], 'state': view.item_state[iid], 'look': view.item_look[iid],
+            'finished': view.finished(node),
             'closing': bool(item['closing']), 'manual': bool(item['manual']), 'auto_done': iid in view.auto,
             'hold': ({'reason': item['hold'], 'by': item['hold_by'], 'ts': item['hold_ts']} if item['hold'] else None),
             'blocked_text': view.blocked_text(iid), 'marks': view.marks[iid],
@@ -2711,11 +2735,13 @@ def snapshot(view: View, events_: Iterable[dict] = ()) -> dict:
             now_strip[shown].append(iid)
         if view.results_in(iid):
             now_strip['results_in'].append(iid)
+    order = {'in_progress': 0, 'no_job': 1, 'queued': 2}       # what runs first, what waits in the queue last
+    now_strip['running'].sort(key=lambda iid: order[view.item_look[iid]])
     return keyed(view, {
         'plan': {name: state.plan[name] for name in ('id', 'version', 'title', 'doc', 'status', 'created_ts',
                                                      'created_by')},
         'now': view.now, 'queue': 'unreadable' if view.rows is None else 'ok',
-        'inconsistent': view.inconsistent, 'counts': view.counts(state.items),
+        'inconsistent': view.inconsistent, 'counts': view.counts(state.items), 'looks': view.look_counts(state.items),
         'default_target': view.default_target(), 'phases': phases, 'items': items, 'now_strip': now_strip,
         'unplanned': [{'job': row['id'], 'name': row.get('name'), 'agent': row.get('agent'),
                        'status': row.get('status'), 'admitted_ts': row.get('admitted_ts')}

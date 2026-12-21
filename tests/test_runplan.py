@@ -511,6 +511,56 @@ def test_snapshot_is_json_safe_and_keyed(con):
     assert rp.error_document('no run plan yet', 1.0)['plans'] == []
 
 
+def test_an_item_in_progress_looks_running_queued_or_jobless_by_its_current_jobs(con):
+    """The owner, Dec 20: a different icon for "queued, waiting" than for running.  Running: a current job runs;
+    queued: its live jobs all wait in the queue; no job: none is queued or running; the queue unreadable: ▶ as
+    before."""
+    plan = new(con)
+    phase(con, plan, 'a')
+    running, queued, both, by_hand, ready = (item(con, plan, 'a', title) for title in
+                                             ('running', 'queued', 'both', 'by hand', 'ready'))
+    rows = {101: row(101), 102: row(102, status='queued'), 103: row(103, status='queued'), 104: row(104)}
+    rp.start(con, running, 'Lead', job=101, jobs=rows)
+    rp.start(con, queued, 'Lead', job=102, jobs=rows)
+    rp.start(con, both, 'Lead', job=103, jobs=rows)
+    rp.link(con, both, 'Lead', jobs=rows, job=[104])
+    rp.start(con, by_hand, 'Lead')
+    shown = view(con, plan, rows)
+    assert {iid: shown.item_state[iid] for iid in (running, queued, both, by_hand)} == dict.fromkeys(
+        (running, queued, both, by_hand), 'in_progress')
+    assert shown.item_look == {running: 'in_progress', queued: 'queued', both: 'in_progress', by_hand: 'no_job',
+                               ready: 'ready'}
+    assert shown.counts(shown.state.items)['in_progress'] == 4
+    assert shown.look_counts(shown.state.items) == {'planned': 0, 'ready': 1, 'in_progress': 2, 'queued': 1,
+                                                    'no_job': 1, 'blocked': 0, 'done': 0, 'cancelled': 0}
+    snap = rp.snapshot(shown)
+    assert {entry['id']: entry['look'] for entry in snap['items']} == shown.item_look
+    assert snap['looks'] == snap['phases'][0]['looks'] == shown.look_counts(shown.state.items)
+    assert snap['counts']['in_progress'] == 4
+    assert snap['now_strip']['running'] == [running, both, by_hand, queued]     # running first, queued last
+    # the queued job starts: the item runs
+    rows[102] = row(102)
+    assert view(con, plan, rows).item_look[queued] == 'in_progress'
+    # the queue can't be read: nothing derived from it, every item in progress keeps ▶
+    unreadable = view(con, plan, None)
+    assert {unreadable.item_look[iid] for iid in (running, queued, both, by_hand)} == {'in_progress'}
+    # the CLI draws the same icons
+    rows[102] = row(102, status='queued')
+    shown = view(con, plan, rows)
+    lines = cli.show_lines(shown, all_items=False)
+    assert lines[0].endswith('items: 1 ready · 2 in progress · 1 queued · 1 no job running')
+    assert '●1 ▶2 ◷1 ▷1' in lines[1]
+    now = lines[lines.index('NOW') + 1:]
+    groups = {name: [line for line in now[now.index(f'  {name}:') + 1:] if line.startswith('    ')][:2]
+              for name in ('running', 'in progress, no job running', 'queued')}
+    assert [line.split()[:2] for line in groups['running']] == [['▶', f'#{running}'], ['▶', f'#{both}']]
+    assert groups['in progress, no job running'][0].split()[:2] == ['▷', f'#{by_hand}']
+    assert groups['queued'][0].split()[:2] == ['◷', f'#{queued}'] and 'job #102 queued' in groups['queued'][0]
+    assert cli._frontier_word(shown, {'item': queued}) == f"#{queued} (queued)"
+    assert cli._frontier_word(shown, {'item': running}) == f"#{running} (running)"
+    assert cli._frontier_word(shown, {'item': by_hand}) == f"#{by_hand} (in progress)"
+
+
 def test_ready_iff_no_blockers_and_the_frontier_is_inside_the_blockers_over_random_operations(con):
     rng = random.Random(4)
     plan = new(con)
