@@ -13,6 +13,7 @@ import pytest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
+from PySide6.QtCore import Qt  # noqa: E402  pylint: disable=wrong-import-position
 from PySide6.QtWidgets import QApplication  # noqa: E402  pylint: disable=wrong-import-position
 
 from triforce import _native, emu, reward_play, reward_play_view  # noqa: E402  pylint: disable=wrong-import-position
@@ -71,7 +72,8 @@ def test_the_command_line_refuses_zelda_unless_asked():
     script = _load_script()
     parser = script.build_parser()
     args = parser.parse_args([])
-    assert (args.route, args.name, args.second_quest) == ('d2first', 'LINK', False)
+    assert (args.route, args.name, args.second_quest, args.no_music) == ('d2first', 'LINK', False, False)
+    assert parser.parse_args(['--no-music']).no_music
     with pytest.raises(SystemExit):
         script.session_of(parser, parser.parse_args(['--name', 'ZELDA']))
     with pytest.raises(SystemExit):
@@ -184,6 +186,37 @@ def test_the_window_fills_its_panels(qapp, tmp_path):
     playback.refresh(force=True)
     assert playback.log.rowCount() == len(session.steps)   # the save closed the open step
     assert 'hearts <b>3/3</b>' in playback.now_card.text()  # read from the replay's machine
+
+
+def test_w_marks_m_switches_the_music_and_the_beep_h_the_beep_alone(qapp, tmp_path):
+    require_rom()
+    session = reward_play.PlaySession('d2first', tmp_path, network=False)
+    session.start_power_on('LINK')
+    mixes = []
+    session.set_mix = lambda **mix: mixes.append(mix)
+    keys = reward_play_view.KEY_INPUTS
+    assert (keys[Qt.Key.Key_W], keys[Qt.Key.Key_M], keys[Qt.Key.Key_H]) == ('MARK', 'MUSIC', 'BEEP')
+    window = reward_play_view.Window(session, scale=2, sound=False, timer=False, music=False)   # --no-music
+    for name in ('MUSIC', 'MUSIC', 'BEEP', 'MUSIC'):
+        window.press(name)
+    off, on = False, True
+    assert [(m['music'], m['effects'], m['heart_beep']) for m in mixes] == [
+        (off, on, off),                        # the start: --no-music takes the beep with it
+        (on, on, on), (off, on, off),          # M: the music and the beep together, the effects always
+        (off, on, on),                         # H: the beep alone
+        (on, on, on)]
+    session.set_mix = lambda **mix: None
+    window.ask_mark('weird')
+    assert [m.text for m in session.marks] == ['weird']
+
+
+def test_the_colours_are_red_below_zero_blue_above_gold_from_one():
+    color, c = reward_play_view.value_color, reward_play_view.C
+    assert color(-0.001) == c.bad and color(-25.0) == c.bad        # negative: red, however small
+    assert color(0.0) == c.text                                     # zero: the text's own colour
+    assert color(0.001) == c.ok and color(0.999) == c.ok            # good: blue
+    assert color(1.0) == c.gold and color(20.0) == c.gold           # very good (GOLD_AT): gold
+    assert not hasattr(c, 'warn')                                   # no purple
 
 
 def test_the_scorer_plays_the_pictures_game(tmp_path):

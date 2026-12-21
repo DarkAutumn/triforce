@@ -72,6 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--no-network', dest='network', action='store_false',
                         help="don't play each step's label the network's way (no 'as the network', no 'exact')")
     parser.add_argument('--no-sound', action='store_true', help="no sound")
+    parser.add_argument('--no-music', action='store_true',
+                        help="start with the music off, the low-hearts beep too (the sound effects stay); M and H "
+                             "switch them")
     parser.add_argument('--scale', type=int, default=3, help="the picture's whole-number scale (default 3)")
     parser.add_argument('--out', type=Path, default=reward_play.PLAYED_DIR,
                         help=f"where replays, summaries, marks and states go (default {reward_play.PLAYED_DIR})")
@@ -125,7 +128,8 @@ def main(argv=None) -> int:
     pad = emu_view.Pad()
     print(f"controller: {pad.name}" if pad.name else f"{pad.reason}", flush=True)
     print(reward_play_view.KEYS_HELP, flush=True)
-    window = reward_play_view.Window(session, scale=args.scale, sound=not args.no_sound, pad=pad)
+    window = reward_play_view.Window(session, scale=args.scale, sound=not args.no_sound, pad=pad,
+                                     music=not args.no_music)
     window.show()
     window.place()
     window.activateWindow()

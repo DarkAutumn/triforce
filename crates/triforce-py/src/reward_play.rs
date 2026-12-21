@@ -28,6 +28,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
+use zcore::tracks::Mix;
 use zcore::{MachineState, ZCore};
 use zelda::actions::is_timed;
 
@@ -532,6 +533,13 @@ impl PyRewardPlay {
         let mut front = self.front.lock();
         let f = &mut *front;
         Ok(f.sound.set(on, speed, &mut f.core))
+    }
+
+    /// What is heard from the next frame on: `music` (the songs), `effects` (tunes, noises, samples, jingles) and
+    /// `heart_beep` (the low-hearts beep, an effect: heard only with `effects`).  Everything by default.
+    #[pyo3(signature = (music=true, effects=true, heart_beep=true))]
+    fn set_mix(&self, music: bool, effects: bool, heart_beep: bool) {
+        self.front.lock().sound.set_mix(Mix { music, effects, beep: heart_beep });
     }
 
     #[getter]
