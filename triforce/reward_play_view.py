@@ -10,11 +10,14 @@
 - **Tabs**: the log (steps newest first), the session's terms, the route steps, the room visits, the marks.
 - **The timeline** (``Timeline``): the running total and each step's bar, the marks as lines.
 
-Colours are the training GUI's (``C``): good is blue, bad is red, purple between; never red against green.
+Colours (``C``, ``value_color``; the owner, colourblind): below zero red, always; above zero blue; ``GOLD_AT`` (+1.0:
+a room's success, a new room, a kill's credit) or more gold; zero the text's colour; never purple, never green.
 
 Inputs (``KEYS_HELP``): the game's buttons as emu-zelda's (keyboard and the PS5 pad through ``emu_view.Pad``), and
-the window's: ``PAUSE``, ``SAVE``, ``STATE`` (save), ``LOAD`` (the last state), ``MARK`` (a text typed while paused),
-``FASTER``, ``SLOWER``.  Playback (``Recording``) runs the replay's frames instead, with the same panels.
+the window's: ``PAUSE``, ``SAVE``, ``STATE`` (save), ``LOAD`` (the last state), ``MARK`` (W: a text typed while
+paused), ``MUSIC`` (M: the music off and on, the low-hearts beep with it; the sound effects always stay), ``BEEP`` (H:
+the low-hearts beep alone), ``FASTER``, ``SLOWER``.  Playback (``Recording``) runs the replay's frames instead, with
+the same panels.
 """
 
 import gc
@@ -47,29 +50,33 @@ PANEL_MIN_H = 720                        # the panels' least height
 
 KEY_INPUTS = {**{key: name for key, name in emu_view.KEY_INPUTS.items() if name in PADS[0] or name in PADS[1]},
               Qt.Key.Key_P: 'PAUSE', Qt.Key.Key_S: 'SAVE', Qt.Key.Key_F5: 'STATE', Qt.Key.Key_F9: 'LOAD',
-              Qt.Key.Key_M: 'MARK', Qt.Key.Key_Minus: 'SLOWER', Qt.Key.Key_Plus: 'FASTER', Qt.Key.Key_Equal: 'FASTER'}
+              Qt.Key.Key_W: 'MARK', Qt.Key.Key_M: 'MUSIC', Qt.Key.Key_H: 'BEEP', Qt.Key.Key_Minus: 'SLOWER',
+              Qt.Key.Key_Plus: 'FASTER', Qt.Key.Key_Equal: 'FASTER'}
 KEYS_HELP = """Keyboard: arrows, Z = B, X = A, Enter = Start, Shift = Select, 2 = Up+A on controller 2;
-  P = pause, M = mark a weird reward here (type a note), S = save the replay and its summary, F5 = save the state,
+  P = pause, W = mark a weird reward here (type a note), M = music off/on (the low-hearts beep with it; the sound
+  effects stay), H = the low-hearts beep alone, S = save the replay and its summary, F5 = save the state,
   F9 = load the last state saved, - and + = 5 frames a second slower / faster.
 Controller (PS5): d-pad, cross = B, circle = A, Options = Start, L3 = Select, R3 = Up+A on controller 2;
   Create = pause, triangle = mark, square = save, L1 = save the state, R1 = load the last state.
+Colours: below zero red, above zero blue, +1.0 or more gold.
 Closing the window saves the replay first if it holds frames no saved file holds."""
 
 
 class C:
-    """The training GUI's dark palette (``training-gui.py``): colorblind-safe, never red against green; good is blue,
-    bad is red, in between purple; activity gold."""
+    """The training GUI's dark palette (``training-gui.py``): colorblind-safe, never red against green; a penalty red,
+    a reward blue, a big reward gold."""
     bg = QColor('#0e1116')
     card = QColor('#161a22')
     border = QColor('#262c38')
     text = QColor('#e7e9ee')
     muted = QColor('#8a93a6')
     faint = QColor('#5b6475')
-    accent = QColor('#f2c14e')
+    gold = QColor('#f2c14e')
     ok = QColor('#3d8bff')
-    warn = QColor('#a95cf0')
     bad = QColor('#ff4d5e')
 
+
+GOLD_AT = 1.0                            # a value this big or bigger is very good: gold
 
 STYLE = f"""
 QWidget {{ background: {C.bg.name()}; color: {C.text.name()}; font-size: 12px; }}
@@ -78,17 +85,17 @@ QTableWidget {{ background: {C.card.name()}; gridline-color: {C.border.name()}; 
 QHeaderView::section {{ background: {C.card.name()}; color: {C.muted.name()}; border: none; padding: 2px; }}
 QTabWidget::pane {{ border: 1px solid {C.border.name()}; }}
 QTabBar::tab {{ background: {C.card.name()}; color: {C.muted.name()}; padding: 4px 10px; }}
-QTabBar::tab:selected {{ color: {C.text.name()}; border-bottom: 2px solid {C.accent.name()}; }}
+QTabBar::tab:selected {{ color: {C.text.name()}; border-bottom: 2px solid {C.ok.name()}; }}
 """
 
 
-def value_color(value: float, scale: float = 0.05) -> QColor:
-    """Blue for a reward, red for a penalty, purple for one near zero (within ``scale``)."""
-    if value > scale:
-        return C.ok
-    if value < -scale:
+def value_color(value: float) -> QColor:
+    """Red below zero (always), blue above, gold at ``GOLD_AT`` or more, the text's colour at zero."""
+    if value < 0:
         return C.bad
-    return C.warn if value else C.muted
+    if value >= GOLD_AT:
+        return C.gold
+    return C.ok if value > 0 else C.text
 
 
 def signed(value: Optional[float]) -> str:
@@ -116,7 +123,7 @@ def now_html(now: dict, hybrid: bool, route: str) -> str:
         + (span(signed(now.get('heart_price')), value_color(now['heart_price'] or 0)) + ' (heart price) + '
            if now.get('heart_price') is not None else span('no heart price here, ', C.muted))
         + span(signed(now.get('flat_price')), C.bad) + ' (flat)',
-        f"objective {span(now.get('objective') or '-', C.accent)}",
+        f"objective {esc(now.get('objective') or '-')}",
         f"{span(str(now.get('steps', 0)) + ' steps', C.muted)} &nbsp; "
         f"{span(str(now.get('unscored', 0)) + ' frames unscored', C.muted)}"
         + (f" &nbsp; {span('scoring ' + str(now['behind']) + ' frames behind', C.muted)}"
@@ -136,7 +143,7 @@ def step_html(step: Optional[Step]) -> str:
         return span('no step yet', C.muted)
     flags = ', '.join(step.flags)
     head = (f"<b>{esc(step.action)}</b> &nbsp; {step.frames} frames &nbsp; "
-            f"{span(flags, C.ok if step.exact else C.warn)}")
+            f"{span(flags, C.ok if step.exact else C.muted)}")
     paid = f"paid {span(signed(step.total), value_color(step.total))}"
     if step.network is not None:
         net = step.network
@@ -264,9 +271,9 @@ class GameView(QWidget):
 
 
 class Timeline(QWidget):
-    """The session's running total (a line, gold) over each step's total (bars: blue up, red down, purple near
-    zero), the marks as faint vertical lines; the last ``window`` steps.  Drawn once per ``set`` (or resize) into a
-    pixmap: the window's other repaints only copy it."""
+    """The session's running total (a white line) over each step's total (bars: red below zero, blue above, gold at
+    ``GOLD_AT`` or more), the marks as faint vertical lines; the last ``window`` steps.  Drawn once per ``set`` (or
+    resize) into a pixmap: the window's other repaints only copy it."""
 
     def __init__(self, window: int = 600):
         super().__init__()
@@ -326,13 +333,14 @@ class Timeline(QWidget):
         path = QPainterPath(QPointF(x(0), y(running[0])))
         for i, v in enumerate(running[1:], 1):
             path.lineTo(QPointF(x(i), y(v)))
-        painter.setPen(QPen(C.accent, 2))
+        painter.setPen(QPen(C.text, 2))
         painter.drawPath(path)
         painter.setPen(C.muted)
         painter.drawText(QRectF(0, rect.top() - 6, 34, 14), Qt.AlignmentFlag.AlignRight, f"{top:+.1f}")
         painter.drawText(QRectF(0, rect.bottom() - 8, 34, 14), Qt.AlignmentFlag.AlignRight, f"{bottom:+.1f}")
         painter.drawText(QRectF(rect.left(), rect.bottom() + 2, rect.width(), 14), Qt.AlignmentFlag.AlignLeft,
-                         f"running total {running[-1]:+.2f} (gold) and each step's (bars), the last {len(steps)} steps")
+                         f"total {running[-1]:+.2f} (white line); each step: red below 0, blue above, gold at "
+                         f"{GOLD_AT:+.1f} or more; the last {len(steps)}")
 
 
 class Window(QWidget):
@@ -341,11 +349,12 @@ class Window(QWidget):
     runs the frames due (on a 1 ms precise timer)."""
 
     def __init__(self, session, scale: int = 3, sound: bool = True, pad: Optional[emu_view.Pad] = None,
-                 timer: bool = True):
+                 timer: bool = True, music: bool = True):
         super().__init__()
         self.session, self.pad = session, pad
         self.playback = isinstance(session, Recording)
         self.sound = sound and not self.playback
+        self.music = self.beep = music           # the songs and the low-hearts beep (the effects always play)
         self.paused = True
         self.started = False                     # the first game button (or PAUSE) starts the game
         self.held: set = set()
@@ -423,6 +432,7 @@ class Window(QWidget):
         self.body.addWidget(self.left_box, 0, Qt.AlignmentFlag.AlignTop)
         self.body.addWidget(panel)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._mix()
         self._update_sound()
         self.show_picture()                      # the start's picture while the game waits, paused
         self.refresh(force=True)
@@ -464,6 +474,15 @@ class Window(QWidget):
                 self.game.set_picture(self.session.screen())
         elif name == 'MARK':
             self.ask_mark()
+        elif name in ('MUSIC', 'BEEP'):
+            if name == 'MUSIC':
+                self.music = not self.music
+                self.beep = self.music
+            else:
+                self.beep = not self.beep
+            self._mix()
+            print(f"music {'on' if self.music else 'off'}, low-hearts beep {'on' if self.beep else 'off'}",
+                  flush=True)
         else:
             for pad, inputs in enumerate(PADS):
                 if name in inputs:
@@ -608,6 +627,11 @@ class Window(QWidget):
                 print(f"no sound: {error}", flush=True)
             self.heard = asked
 
+    def _mix(self):
+        """The music and the low-hearts beep as asked; the sound effects always."""
+        if not self.playback:
+            self.session.set_mix(music=self.music, effects=True, heart_beep=self.beep)
+
     # ---- files
     def save(self) -> Optional[Path]:
         if self.playback:
@@ -675,7 +699,7 @@ class Window(QWidget):
         if force or len(marks) != self._marks_shown:
             self._marks_shown = len(marks)
             fill(self.marks, [[(m.frame, None, True), (m.room, None, False), (m.route_step, None, True),
-                               (m.action, None, False), (m.text, C.accent, False)] for m in marks])
+                               (m.action, None, False), (m.text, None, False)] for m in marks])
         if force or clock - self._aggregated >= AGGREGATES:
             self._aggregated = clock
             self._fill_aggregates(steps, every=force)

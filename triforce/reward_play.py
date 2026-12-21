@@ -285,6 +285,10 @@ class PlaySession:
     def set_sound(self, on: bool, speed: float = 1.0) -> Optional[str]:
         return self.game.set_sound(on, speed)
 
+    def set_mix(self, music: bool = True, effects: bool = True, heart_beep: bool = True):
+        """What is heard: the songs, the sound effects, the low-hearts beep (an effect)."""
+        self.game.set_mix(music=music, effects=effects, heart_beep=heart_beep)
+
     def screen(self):
         return self.game.screen()
 

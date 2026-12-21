@@ -18,11 +18,13 @@ close/accurate as possible, since we are hunting for problems." From power on th
 ## How to use it (the owner)
 
 - **Start**: `uv run reward-play.py` (d2first from power on as LINK; `--name NAME`, `--route d3first`, `--state FILE`,
-  `LEVEL ROOM`). The game opens paused on the first screen; any game button starts it.
-- **Keys** (the PS5 pad as in emu-zelda): arrows, Z = B, X = A, Enter = Start, Shift = Select; **P** pause; **M**
-  mark a weird reward here (the game pauses and asks for a note); **S** save the replay and its summary; **F5** save a
-  state, **F9** load the last one; **-** / **+** the speed (sound only near 60 fps). Pad: Create = pause, triangle =
-  mark, square = save, L1 = state, R1 = load it. Closing the window saves first.
+  `LEVEL ROOM`, `--no-music`). The game opens paused on the first screen; any game button starts it. Play when the
+  machine is not busy training: under load the game's frames wait for the CPU (§6, "Frames on time").
+- **Keys** (the PS5 pad as in emu-zelda): arrows, Z = B, X = A, Enter = Start, Shift = Select; **P** pause; **W**
+  mark a weird reward here (the game pauses and asks for a note); **M** music off and on (the low-hearts beep goes with
+  it; the sound effects always stay; `--no-music` starts that way); **H** the low-hearts beep alone; **S** save the
+  replay and its summary; **F5** save a state, **F9** load the last one; **-** / **+** the speed (sound only near 60
+  fps). Pad: Create = pause, triangle = mark, square = save, L1 = state, R1 = load it. Closing the window saves first.
 - **Files** in `~/triforce-review/played/`: `rp_<route>_<name>_<time>.tfreplay` (plays in `play-zelda.py`, and in
   `reward-play.py --replay FILE` with the panels), `.summary.json` and `.md` beside it (totals by term, per route
   step, per room visit, the marks), every mark also in `marks.md`, states `rp_<room>_frame<N>_<time>.state` (+`.json`).
@@ -33,7 +35,9 @@ close/accurate as possible, since we are hunting for problems." From power on th
   network couldn't take it here; **inside**: the episode restarted mid-room, no training start looks like this),
   what it paid, and what the network would be paid for that action played its own way from the same spot. Under it
   each term, paid and as the network. *Tabs*: the log (newest first), the session's terms, route steps, room visits,
-  marks. *Timeline*: the running total (gold) and each step's total (blue up, red down, purple near zero).
+  marks. *Timeline*: the running total (a white line) and each step's total as a bar. **Colours** everywhere (the
+  cards, the log, the totals, the bars): below zero **red**, always; above zero **blue**; **+1.0 or more gold** (very
+  good: a room's success, a new room, a kill's credit); exactly zero the text's own colour. No purple, no green.
 - **What is approximate** (§4-5): your frames are cut and labelled as the nearest action: a hold longer than 32
   frames, two walks the same way, or two waits in a row are one or more steps by the tool's cut, not the network's;
   an 18-frame walk is paid its 18 frames under MOVE 16 (no term reads the length; "as the network" pays the 16). The
@@ -254,6 +258,17 @@ on the scoring or the panels:
   asked scale if that fits, else under it (a portrait screen), else a smaller scale. A window larger than its screen
   was squeezed, its panels laid over the picture, and each frame repainted them too.
 - **Priority:** run it from a terminal at normal priority; started niced (as the queue's jobs are) it says so.
+
+**The known cause under load** (the owner's own 15-minute session, Dec 20, recorded read-only from `/proc` every 2 s;
+`~/zelda/research/reward-play-live/`): the game's thread was starved of CPU by the scheduler, not held by Python's
+GIL. It used 21% of a core but waited runnable-and-not-running on the run queue 36% of the time (p50 of 2 s windows
+36%, p90 53%, max 65%): 1.67 s of waiting for each second it ran, preempted 194 times a second, with load 27-40 on
+20 cores. The scorer's thread (Rust, no GIL) used 5% of a core; gc pauses stayed under a millisecond. Nice did not
+protect it: the queue's jobs run at nice 15 but each in its own systemd unit, and cgroup v2 shares the CPU between
+cgroups by their weight first (`cpu.weight`, 100 for every unit and for the terminal's scope) and by nice only within
+one cgroup. So two trainings at about 13 cores competed with the game as equals. Since Dec 20 the queue starts its
+units at `CPUWeight=10`, which makes them yield to the desktop; with trainings at the default weight, play when the
+machine is idle.
 
 Measured with `scripts/reward_play_frametimes.py` (the window on its own timer, driven by 2.0.5.0's inputs through
 press and release, 60 s, two trainings running on the 20 cores), the time between two frames reaching the picture:

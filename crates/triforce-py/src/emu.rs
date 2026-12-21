@@ -36,12 +36,14 @@ pub(crate) struct LiveSound {
     speed: f64,
     /// The sound of the frames being played while sound is on.
     tracks: Option<Tracks>,
+    /// What of the game's sound is heard ([`LiveSound::set_mix`]; everything by default).
+    mix: Mix,
     audio: Vec<f32>,
 }
 
 impl LiveSound {
     pub(crate) fn new() -> LiveSound {
-        LiveSound { speaker: None, error: None, hear: false, speed: 1.0, tracks: None, audio: Vec::new() }
+        LiveSound { speaker: None, error: None, hear: false, speed: 1.0, tracks: None, mix: Mix::ALL, audio: Vec::new() }
     }
 
     /// Sound picks up from the machine as it stands (after a load, or turned on): no samples of before.
@@ -49,8 +51,15 @@ impl LiveSound {
         let speaker = self.speaker.as_ref().filter(|_| self.hear);
         core.set_sound(speaker.is_some());
         self.audio.clear();
-        self.tracks = speaker
-            .map(|speaker| Tracks::new(core, f64::from(speaker.ring().rate()), Mix::ALL, false, false));
+        self.tracks = speaker.map(|speaker| Tracks::new(core, f64::from(speaker.ring().rate()), self.mix, false, false));
+    }
+
+    /// What is heard from the next frame on: the songs, the effects, the low-hearts beep.
+    pub(crate) fn set_mix(&mut self, mix: Mix) {
+        self.mix = mix;
+        if let Some(tracks) = self.tracks.as_mut() {
+            tracks.set_mix(mix);
+        }
     }
 
     /// Before a frame plays on `core`.
