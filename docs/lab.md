@@ -234,22 +234,31 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
 `triforce/groups.yaml` names each teacher of the fresh generation (2.0.1.0) and its members, each a policy key
 `family@d3first` (its task: `specialists/d3first/<family>.yaml` where there is one, else the family's), with optional
 env shares by member: four groups (`overworld`, `walkers`, `others`, `rooms`), three families alone (`darknut`,
-`goriya`, `wizzrobe`), Wallmaster's two rooms (`wallmaster-7x0d`, `wallmaster-1x45`) and the seven bosses, one teacher
-each (`boss-manhandla`, `boss-gleeok`, `boss-aquamentus`, `boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A
-member may be a room slot's key, `family@d3first[ROOM]` (2.0.5.0, the owner, Dec 13: "just split out those two rooms
-into their own trainers. We fight this battle every time"): the teacher trains that room alone (`lab.collect.room_task`:
-the task's rooms and start states cut to it) and its run plays the team's room slot. A teacher's `tasks:` gives a
-member a task file other than its own (`wallmaster-7x0d` keeps 2.0.4.0's 7x0d recipe,
-`experiments/r44/wallmaster-7x0d.yaml`: the flush starts, hands out of the E, N and W walls); `--task KEY=YAML` on the
-command line overrides it. A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the group's members as the file
-names them now (a room member's: its room slot alone): when a family leaves a group, a run trained with it there
-serves it only by its own slot (the Wizzrobes after Nov 27: `+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`;
-without the second, their slots keep the base team's run). Every tool that resolves such a spec says on stderr which
-slots each `@GROUP` filled (`triforce: team SPEC: @others=... fills N slots (this checkout's groups.yaml): ...`).
-`lab.groups.load()` reads and checks it (a member on another route, a family in two teachers or a room in two, two
-members of one family in a teacher, a room the family does not play, a share or task of no member, a name with `+` are
-refused); `tests/test_lab_groups.py` holds every step `_native.route_steps('d3first')` names to exactly one teacher
-(its family's, or the one holding its room) and loads every member's task with and without `--state-route d3first`.
+`goriya`, `wizzrobe`), the room teachers (Wallmaster's two rooms, `wallmaster-7x0d` and `wallmaster-1x45`; the Olive
+Garden, `darknut-5x05`, from 2.0.6.0) and the seven bosses, one teacher each (`boss-manhandla`, `boss-gleeok`,
+`boss-aquamentus`, `boss-dodongo`, `boss-digdogger`, `boss-gohma`, `ganon`). A member may be a room slot's key,
+`family@d3first[ROOM]` (2.0.5.0, the owner, Dec 13: "just split out those two rooms into their own trainers. We fight
+this battle every time"): the teacher trains that room alone (`lab.collect.room_task`: the task's rooms, and with them
+its seed states and harvested arrivals, cut to it; its demonstrations stay the task's) and its run plays the team's
+room slot. A room member may sit beside its whole family in another teacher (2.0.6.0, the owner, Dec 20: "Yes split
+olive garden this run"): it takes that room from the family's teacher, which names it among its `rooms_elsewhere`
+(`lab.groups`; the run's manifest records them) and trains the family's other rooms alone (`lab.train --group` hands
+them to `room_task` as keys beside its own). The harvest splits by room as the seed states do: a task draws the
+harvested arrivals of its rooms alone (`env::start_states::harvested_file_drawn`; every family's harvest holds only its
+rooms',
+so a task whose rooms are not cut draws as before). A teacher's `tasks:` gives a member a task file other than its own
+(`wallmaster-7x0d` keeps 2.0.4.0's 7x0d recipe, `experiments/r44/wallmaster-7x0d.yaml`: the flush starts, hands out
+of the E, N and W walls; `darknut-5x05` has none, darknut's own task exactly); `--task KEY=YAML` on the command line
+overrides it. A team spec's `+@GROUP=FAMILY/RUN` fills the slots of the group's members as the file names them now (a
+room member's: its room slot alone, which plays its room over the family's slots): when a family leaves a group, a run
+trained with it there serves it only by its own slot (the Wizzrobes after Nov 27:
+`+@others=gen1-others/s1r4+@wizzrobe=gen1-others/s1r4`; without the second, their slots keep the base team's run).
+Every tool that resolves such a spec says on stderr which slots each `@GROUP` filled (`triforce: team SPEC:
+@others=... fills N slots (this checkout's groups.yaml): ...`). `lab.groups.load()` reads and checks it (a member on
+another route, a family in two teachers or a room in two, two members of one family in a teacher, a room the family
+does not play, a share or task of no member, a name with `+` are refused); `tests/test_lab_groups.py` holds every step
+`_native.route_steps('d3first')` names to exactly one teacher (the one holding its room, else its family's) and loads
+every member's task with and without `--state-route d3first`.
 
 The file also pins the network the generation trains, once for every teacher (the owner, Nov 24: 768 wide
 everywhere; the lead's pins):
@@ -1263,13 +1272,14 @@ once per rollout over its family's rows in batches of 4096 (`lab.collect.Teacher
 **A room slot** (2.0.3.0, the owner, Dec 7; `docs/data-layout.md` "A team": `wallmaster@d3first[7x0d]`, that room
 played by a run of its own) is a key of its own in the lab: `--families wallmaster@d3first
 'wallmaster@d3first[7x0d]'` trains or records the room's key on its room alone and the family's key on its other
-rooms (`lab.collect.room_task`: the task's `rooms` and start states cut to them; a glob over both rooms becomes its
-states' names; the curriculum off where every kept seed is declared untracked; a task drawing harvested states is
-refused, its harvest is not split by room), so every row of 7x0d is labelled, and with `--actor teacher` played, by
-the room's teacher and every row of 1x45 by the family's. The room's teacher is the team's `room.<route>.<room>` run
-(`registry.policy_checkpoint`), or `--teacher 'wallmaster@d3first[7x0d]=CKPT'`. A key whose teacher is the team's and
-whose family has a room slot in that team is refused without the room's key (`lab.collect.check_room_slots`: its
-room's rows would be the family teacher's; a bare key without `--state-route`, for a room slot on any route). A cave
+rooms (`lab.collect.room_task`: the task's `rooms` and start states cut to them, and with the rooms its harvested
+arrivals, 2.0.6.0; its demonstrations stay the task's; a glob over both rooms becomes its states' names; the
+curriculum off where every kept seed is declared untracked), so every row of 7x0d is labelled, and with `--actor
+teacher` played, by the room's teacher and every row of 1x45 by the family's. The room's teacher is the team's
+`room.<route>.<room>` run (`registry.policy_checkpoint`), or `--teacher 'wallmaster@d3first[7x0d]=CKPT'`. A key whose
+teacher is the team's and whose family has a room slot in that team is refused without the room's key
+(`lab.collect.check_room_slots`: its room's rows would be the family teacher's; a bare key without `--state-route`,
+for a room slot on any route). A cave
 has no room slot: the family's key keeps its caves. The yardstick (`lab.bench`) keys a manifest entry a room slot
 (`team_keys` ends with them; the family's entries leave the room out) and `run --team` plays an entry in a room-slot
 room by that slot's run, refusing an entry over that room and another.

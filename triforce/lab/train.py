@@ -457,7 +457,8 @@ def expand_group(args) -> Optional[groups.Group]:
     own) and its route ``--state-route`` (refused beside ``--families`` or another ``--state-route``); ``--task
     KEY=YAML`` gives a member another task file (an experiment arm: a file that extends the member's own, GanonScout,
     Dec 8). A room member (``wallmaster@d3first[7x0d]``) trains as a room slot's key (``collect.room_task``: its room
-    alone). Without it ``--families`` names the tasks."""
+    alone), and a family member whose room another teacher holds (``group.rooms_elsewhere``) without that room. Without
+    it ``--families`` names the tasks."""
     if args.group is None:
         if not args.families:
             raise SystemExit("name the run's tasks: --families KEY[=YAML]... or --group NAME (triforce/groups.yaml)")
@@ -741,7 +742,8 @@ def main(argv=None) -> Path:
               **{k: float(w) for k, _, w in (s.partition('=') for s in args.shares)}}
     data = data_options(args.data)
     families = parse_families(args.families, args.parallel, shares, args.state_route,
-                              curriculum=not args.no_curriculum, states_dir=args.states_dir, data=data)
+                              curriculum=not args.no_curriculum, states_dir=args.states_dir,
+                              others=group.rooms_elsewhere if group is not None else (), data=data)
     # The fitted table the seed resets draw hearts and bombs from (2.0.3.0): refused before the job waits when it is
     # not the one the tasks name, and the doors that keep the old draws listed (`triforce.inputs.check_arrival_table`).
     # Seeds on unfitted heart rows: refused, or stated when the run allows them (`inputs.check_unfitted_hearts`).

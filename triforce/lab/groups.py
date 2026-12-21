@@ -6,13 +6,15 @@ played as the team's room slot), their optional env shares and task files (``tas
 than the member's own, ``lab.collect.task_yaml``), and the network the generation trains (the file's ``network:``
 block, a teacher's own ``network:`` keys over it); ``get(name)`` one of them.  ``python -m triforce.lab.train --group
 NAME`` trains it: its members are the run's ``--families``, the file's route its ``--state-route``, its network the
-run's ``--arch``, ``--arch-config``, ``--aux`` and ``--try-others`` unless the command line gives them.  A malformed
-file is a ``ValueError`` naming what to change: a member on another route or without one, a family in two teachers (a
-whole family, or one room twice), two members of one family in a teacher, a room the family does not play on the
-route, a share or task of no member (a share not above 0, a task file missing), a name a team spec cannot hold
-(``+``), a network key the lab has no option for."""
+run's ``--arch``, ``--arch-config``, ``--aux`` and ``--try-others`` unless the command line gives them.  A room member
+beside its whole family in another teacher (2.0.6.0: ``darknut@d3first[5x05]``, the Olive Garden, beside
+``darknut@d3first``) takes that room from it: the family's teacher trains the family without the room
+(``Group.rooms_elsewhere``).  A malformed file is a ``ValueError`` naming what to change: a member on another route
+or without one, a family in two teachers (the whole family twice, or one room twice), two members of one family in a
+teacher, a room the family does not play on the route, a share or task of no member (a share not above 0, a task file
+missing), a name a team spec cannot hold (``+``), a network key the lab has no option for."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Optional
 
@@ -46,6 +48,10 @@ class Group:
     # ``arch_config`` merged by key); empty: the file pins none.
     network: dict = field(default_factory=dict)
     tasks: dict = field(default_factory=dict)
+    # The room members of its family members' families that other teachers train (``darknut-5x05``'s
+    # ``darknut@d3first[5x05]`` for ``darknut``): its run trains those families without those rooms (``lab.train``
+    # hands them to ``collect.parse_families`` as keys beside its own, ``collect.room_task``).
+    rooms_elsewhere: tuple = ()
 
     @property
     def families(self) -> list[str]:
@@ -62,12 +68,14 @@ class Group:
 
     def record(self) -> dict:
         """What a run's manifest names (``task.group``): the name, the route, the members, the shares and, when the
-        file names them, the task files and the network."""
+        file names them, the task files, the network and the rooms other teachers train."""
         out = {'name': self.name, 'route': self.route, 'members': list(self.members), 'shares': dict(self.shares)}
         if self.tasks:
             out['tasks'] = dict(self.tasks)
         if self.network:
             out['network'] = dict(self.network)
+        if self.rooms_elsewhere:
+            out['rooms_elsewhere'] = list(self.rooms_elsewhere)
         return out
 
 
@@ -97,8 +105,7 @@ def load(path: Optional[Path] = None) -> dict[str, Group]:
             room = member_room(key)
             if room is not None:
                 registry.check_room(family, route, room)
-            taken = [other for (f, r), other in owner.items()
-                     if f == family and (r is None or room is None or r == room)]
+            taken = [other for (f, r), other in owner.items() if f == family and r == room]
             if taken:
                 raise ValueError(f"{path}: {key if room else family} is in two teachers, {taken[0]} and {name}: one "
                                  f"teacher a family (or a room of it)")
@@ -128,6 +135,13 @@ def load(path: Optional[Path] = None) -> dict[str, Group]:
         if not merged['arch_config'] and 'arch_config' not in generation and 'arch_config' not in own:
             del merged['arch_config']
         groups[name] = Group(name, route, tuple(members), shares, merged, tasks)
+    # A room member takes its room from its family's teacher, wherever that is (2.0.6.0).
+    for name, group in list(groups.items()):
+        whole = {family for key, family in zip(group.members, group.families) if member_room(key) is None}
+        elsewhere = tuple(key for other in groups.values() if other.name != name for key in other.members
+                          if member_room(key) is not None and registry.split_policy(key)[0] in whole)
+        if elsewhere:
+            groups[name] = replace(group, rooms_elsewhere=elsewhere)
     return groups
 
 
