@@ -4924,3 +4924,12 @@ holds the research, the design and the proof.
   iterations (12.3M steps, about 75,000 visits against gen7-goriya/r1's 44,509 of 7x1b), a checkpoint every 100,
   `--same-recipe-as` the last goriya run with the scale keys excepted. `patra` is a group of its own and `others` is
   Pols Voice and Lanmola.
+- **Dec 21, the Olive Garden from scratch alone failed; a room teacher continues the group's network instead.**
+  `gen7-darknut-5x05/5x05` (8 games, 4,096 steps an update, from scratch on 5x05 alone) learned far less per fight than
+  2.0.5.0's darknut group did (0.06 against 0.78 after 1,700 fights from E), stalled in 30-45% of its fights (the
+  group 7-11%, episodes 500-600 steps against 110-130) and fell from 0.32 to 0 at it550-642 (explained variance 0.80
+  -> 0.50). The group learns Darknut fighting in the easier Darknut rooms and carries it into the Olive Garden; alone
+  from scratch the room never gets it. So the room teacher is `gen7-darknut-5x05/c1`, loading the same generation's
+  `gen7-darknut/r2` (trained without 5x05) with darknut's batch shape, on 5x05 alone. **For the next generation's
+  7x1b and the Olive Garden: a hard room's teacher continues its group's network (trained without the room) rather
+  than starting from scratch alone.**
