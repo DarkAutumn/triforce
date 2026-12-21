@@ -1796,3 +1796,9 @@ here is scheduled; each names its first test.
   Next generation: split the speed tier by whether a drop fell while Link was hurt (keep the fastest of each). The
   survival at stake this generation is small (about 0.1-0.3 points a game; drops before a triforce are worth nothing),
   and the reward in heart-priced tasks itself prefers leaving a heart more than 20-30 frames off the way.
+- **The demonstration sampler also drops whole fights** (Waiting, Dec 22, `~/zelda/research/waiting/README.md`): at
+  Patra's 9x16 W the fastest 10% of 2.0.5.0's visits are the walk-throughs (201 of 300 arrivals don't fight), so
+  `261219-gen14` holds no fight row there (gen11: 4,725), and the teacher's fight there is passive (long WAIT streaks,
+  every enemy more than 32 px away). The sampler fix for the heart drops should keep each door's fights and its hurt
+  pickups apart from its fastest visits. Also: the exit check counts WAIT by decisions, so one-frame timing waits
+  (a Leever's surfacing at 0x0b E, a Wizzrobe stepping into line at 9x05 E) read like idling; count it in frames.
