@@ -16,7 +16,8 @@ from .networks import native_spec
 
 # The lead's pins for 2.0.1.0 (four groups; Darknuts, Goriyas, Wizzrobes and the seven bosses each their own teacher);
 # 2.0.5.0 (the owner, Dec 13): Wallmaster's two rooms each a teacher of its own, out of `others`; 2.0.6.0 (the owner,
-# Dec 20): the Olive Garden a room teacher of its own beside `darknut`.
+# Dec 20): the Olive Garden a room teacher of its own beside `darknut`, and from the next generation 7x1b W beside
+# `goriya` and Patra alone, out of `others`.
 TEACHERS = {
     'overworld': ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-peahat', 'ow-lynel',
                   'ow-ghini', 'ow-boulder'],
@@ -24,8 +25,10 @@ TEACHERS = {
     'darknut': ['darknut'],
     'darknut-5x05': ['darknut'],
     'goriya': ['goriya'],
+    'goriya-7x1b': ['goriya'],
     'wizzrobe': ['wizzrobe'],
-    'others': ['pols-voice', 'lanmola', 'patra'],
+    'others': ['pols-voice', 'lanmola'],
+    'patra': ['patra'],
     'wallmaster-7x0d': ['wallmaster'],
     'wallmaster-1x45': ['wallmaster'],
     'rooms': ['equipment-room', 'trap-room'],
@@ -141,18 +144,45 @@ def test_the_olive_garden_trains_alone_and_darknut_without_it(tmp_path, monkeypa
     assert store.group_slots('darknut') == ['darknut@d3first', 'darknut@d3first:late']
 
 
+def test_7x1b_is_a_room_teacher_and_goriya_trains_without_it(monkeypatch):
+    """The owner, Dec 20 ("From now on, let's give 7x1b it's own teacher"): ``--group goriya-7x1b`` trains its task
+    file (goriya's, with the crossing's bombs) on 7x1b W alone; ``--group goriya`` trains the family's other rooms,
+    none of 7x1b's starts. Patra is a teacher of its own, out of ``others``."""
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
+    arm = 'experiments/r45/goriya-7x1b.yaml'
+    args = train.parse_args(['--name', 'x', '--group', 'goriya-7x1b'])
+    group = train.expand_group(args)
+    assert args.families == [f'goriya@d3first[7x1b]={arm}'] and group.rooms_elsewhere == ()
+    room, = parse_families(args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR, curriculum=False)
+    doors = lambda config: {_native.state_name(Path(p).stem)[:2] + (_native.state_name(Path(p).stem)[3],)
+                            for p in config.resolve_start_states(REPO_STATES_DIR)}
+    assert room.config.rooms == [(7, 0x1b, False)] and doors(room.config) == {(7, 0x1b, 'W')}
+    args = train.parse_args(['--name', 'x', '--group', 'goriya'])
+    group = train.expand_group(args)
+    assert args.families == ['goriya@d3first'] and group.rooms_elsewhere == ('goriya@d3first[7x1b]',)
+    rest, = parse_families(args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR, curriculum=False,
+                           others=group.rooms_elsewhere)
+    whole = load_specialist(task_yaml('goriya@d3first'))
+    assert sorted(rest.config.rooms) == sorted(r for r in whole.rooms if r != (7, 0x1b, False))
+    assert all(door[:2] != (7, 0x1b) for door in doors(rest.config)) and (7, 0x49, 'S') in doors(rest.config)
+    assert store.group_slots('goriya-7x1b') == ['goriya@d3first[7x1b]']
+    assert store.group_slots('patra') == ['patra@d3first', 'patra@d3first:late']
+    assert not any(slot.startswith('patra') for slot in store.group_slots('others'))
+
+
 # 2.0.6.0's stage-1 harvest (`--data harvested=261219-gen7h`), in the machine's store: the session's store links only
 # the current and pinned snapshots.
 GENERATION_HARVEST = Path.home() / 'triforce-shared' / 'data' / 'harvested' / '261219-gen7h'
 
 
 @pytest.mark.skipif(not (GENERATION_HARVEST / 'darknut').is_dir(), reason=f'no {GENERATION_HARVEST}')
-def test_every_teacher_draws_the_harvest_it_drew_before_but_the_olive_garden(tmp_path, monkeypatch):
+def test_every_teacher_draws_the_harvest_it_drew_before_but_its_split_rooms(tmp_path, monkeypatch):
     """2.0.6.0 (the lead, Dec 20: the Olive Garden split must leave every other draw as it was, "that run, except X"):
     on 2.0.6.0's harvest, every member of every teacher, built as ``lab.train --group`` builds it, draws exactly the
     harvested states the rule before the room split drew (every file of the family's namespaces, ``d3first_*``),
-    except 5:0x05's, which go from ``darknut`` to ``darknut-5x05`` whole; and every member but ``darknut``'s is the
-    task it was before the split (``parse_families`` without the keys beside it, as gen70 built it)."""
+    except a split room's, which go from its family's teacher to its own whole (5:0x05's 600 to ``darknut-5x05``;
+    7:0x1b's 300, from W, to ``goriya-7x1b``); and every member whose group holds no room of another is the task it was
+    before the split (``parse_families`` without the keys beside it, as gen70 built it)."""
     monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     drawn = {}
     for group in groups.load().values():
@@ -162,7 +192,7 @@ def test_every_teacher_draws_the_harvest_it_drew_before_but_the_olive_garden(tmp
                 [entry], 1, state_route=group.route, states_dir=REPO_STATES_DIR, tracks_dir=tmp_path,
                 curriculum=False, others=others)[0].config
             config = built(group.rooms_elsewhere)
-            if key != 'darknut@d3first':
+            if not group.rooms_elsewhere:
                 assert config.to_dict() == built(()).to_dict(), key
             folder = GENERATION_HARVEST / config.name
             config = config.replace(harvested_states=str(folder))
@@ -170,14 +200,17 @@ def test_every_teacher_draws_the_harvest_it_drew_before_but_the_olive_garden(tmp
             assert was and all(Path(p).name.startswith(f'{group.route}_') for p in was), key
             drawn[key] = ({str(p) for p in config.resolve_harvested_states(str(REPO_STATES_DIR))}, was,
                           config.harvested_fraction)
-    olive = {p for p in drawn['darknut@d3first'][1] if Path(p).name.startswith('d3first_5_05')}
-    assert len(olive) == 600                            # 300 arrivals from E, 300 up the stairs
+    split = {'darknut@d3first': ('darknut@d3first[5x05]', 'd3first_5_05', 600),   # 300 from E, 300 up the stairs
+             'goriya@d3first': ('goriya@d3first[7x1b]', 'd3first_7_1b', 300)}     # from W
+    moved = {}
+    for family, (room, prefix, count) in split.items():
+        moved[room] = {p for p in drawn[family][1] if Path(p).name.startswith(prefix)}
+        assert len(moved[room]) == count
+        assert drawn[family][0] == drawn[family][1] - moved[room] and drawn[family][2] == 0.5
     for key, (now, was, share) in drawn.items():
-        if key == 'darknut@d3first':
-            assert now == was - olive and share == 0.5
-        elif key == 'darknut@d3first[5x05]':
-            assert now == olive and share == 0.5
-        else:      # wallmaster's two rooms draw none (share 0, seed states), before and after
+        if key in moved:
+            assert now == moved[key] and share == 0.5, key
+        elif key not in split:      # wallmaster's two rooms draw none (share 0, seed states), before and after
             assert now == was if share > 0 else share == 0, key
 
 
@@ -257,7 +290,7 @@ def test_a_room_member_takes_its_room_from_its_familys_teacher(tmp_path):
     assert loaded['a'].rooms_elsewhere == ('darknut@d3first[5x05]', 'darknut@d3first[3x59]')
     assert loaded['a'].record()['rooms_elsewhere'] == ['darknut@d3first[5x05]', 'darknut@d3first[3x59]']
     assert loaded['b'].rooms_elsewhere == () and 'rooms_elsewhere' not in loaded['b'].record()
-    assert groups.load()['goriya'].rooms_elsewhere == ()
+    assert groups.load()['wizzrobe'].rooms_elsewhere == ()
 
 
 def test_shares_are_read_by_member(tmp_path):

@@ -348,6 +348,7 @@ def test_one_network_in_every_slot_of_the_generation():
     slots = {slot for key, _ in overrides for slot in store.group_slots(key[1:])}
     members = [key for group in groups.load().values() for key in group.members]
     rooms = {m for m in members if groups.member_room(m)}
-    assert rooms == {'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]', 'darknut@d3first[5x05]'}
+    assert rooms == {'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]', 'darknut@d3first[5x05]',
+                     'goriya@d3first[7x1b]'}
     assert slots == rooms | {store.slot_key(registry.split_policy(m)[0], 'd3first', late)
                              for m in members if m not in rooms for late in (False, True)}

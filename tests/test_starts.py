@@ -246,6 +246,34 @@ def test_half_the_resets_start_from_a_harvested_arrival_and_a_room_slot_its_room
         assert any(kept in n for n in names) and not any(dropped in n for n in names), key
 
 
+def test_the_7x1b_room_teacher_draws_the_fight_and_the_crossing(tmp_path):
+    """The owner, Dec 20 ("Both pass through and fight for bombs"): 7x1b W is fought for its four bombs with 5 or
+    fewer on entry and crossed with 6 or more (routes.yaml `treasure_below_rooms`). Real arrivals nearly never cross
+    (2.0.5.0: 19 of 4,133), so the room teacher's task (experiments/r45/goriya-7x1b.yaml) puts 6-8 bombs in a quarter of
+    the resets into the room, seed and harvested alike, with its reasons; goriya's own task crosses on a few percent."""
+    from triforce.lab import collect  # pylint: disable=import-outside-toplevel
+    path = Path(__file__).resolve().parents[1] / 'experiments' / 'r45' / 'goriya-7x1b.yaml'
+    task = load_specialist(str(path))
+    defaults = starts.generation_defaults(ROUTE)
+    assert sorted(o['setting'] for o in starts.draw_overrides(task.to_dict(), defaults) if o['reason']) == [
+        'room_bombs', 'room_bombs_share']
+    assert starts.unreasoned(task.to_dict(), defaults) == [] and starts.idle_reasons(task.to_dict(), defaults) == []
+    folder = _arrivals(tmp_path / 'goriya', '7_1bw', 5)       # copies of the walked state: its 5 bombs, a fight
+    part, room = f'goriya@{ROUTE}', f'goriya@{ROUTE}[7x1b]'
+    crossed = {}
+    for name, config in (('room', task), ('family', load_specialist(task_yaml(part)))):
+        config = collect.room_task(config, room, [part, room], REPO_STATES_DIR)
+        config = config.replace(harvested_states=str(folder), curriculum={'enabled': False})
+        env = _native.Env(config, states_dir=str(REPO_STATES_DIR), seed=0)
+        bags = []
+        for _ in range(600):
+            env.reset()
+            bags.append(env.state.bombs)
+        assert any(b <= 5 for b in bags), name
+        crossed[name] = sum(b >= 6 for b in bags) / len(bags)
+    assert 0.18 <= crossed['room'] <= 0.40 and crossed['family'] <= 0.10, crossed
+
+
 def test_the_overrides_on_record_carry_their_reasons():
     defaults = starts.generation_defaults(ROUTE)
     reasoned = {key: sorted(o['setting'] for o in starts.draw_overrides(effective(key), defaults) if o['reason'])
