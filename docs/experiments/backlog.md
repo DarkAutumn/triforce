@@ -1788,3 +1788,11 @@ here is scheduled; each names its first test.
   difference). `gen7-walkers/r1` dithered there in 10 of 300 visits while the path map and reward were right. A
   longer scale (or a second, coarser distance) is an observation change for a future schema; measure how often a
   route target sits past 32 tiles first.
+- **The demonstration sampler's fastest tier drops every hurt pickup** (HeartDrops, Dec 22,
+  `~/zelda/research/heart-drops/README.md`): with 2.0.5.0's 5,000 games, doors with enough qualifying visits switch to
+  the fastest 10%, and a hurt visit that heals (the criteria require taking a reachable heart while hurt) is slower,
+  so 7x1c, 5x24 and 1x35's demonstrations hold no hurt pickup at all (gen12/gen14; 2.0.4.0's had 55, 17, 3). 2.0.6.0's
+  Digdogger and Aquamentus teachers take 17-44% of heart drops against 2.0.5.0's 70-91%, fairies fall more widely.
+  Next generation: split the speed tier by whether a drop fell while Link was hurt (keep the fastest of each). The
+  survival at stake this generation is small (about 0.1-0.3 points a game; drops before a triforce are worth nothing),
+  and the reward in heart-priced tasks itself prefers leaving a heart more than 20-30 frames off the way.
