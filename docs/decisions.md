@@ -4902,3 +4902,14 @@ holds the research, the design and the proof.
   - Watched, not split: Zol's 3x4b S (only 2.0.6.0's walkers final), the Wizzrobes (the hard rooms are most of the
     group), Gleeok's 4x13 and Manhandla's 3x4d (two-door teachers: a split doubles their episodes at most), the
     dock warp at ox3f (2.0.6.0 adds dock starts).
+- **How** (Goriya7x1b, Dec 20): a room member may sit beside its whole family in another teacher and takes its room
+  from it (`lab.groups`: `Group.rooms_elsewhere`, recorded in the manifest; `lab.train --group` hands it to
+  `collect.room_task`, which cuts the family's task to its other rooms: seed states and their tracks; the
+  demonstrations stay the task's, as every room teacher's). The harvest now splits by room as the seed states do
+  (`env::start_states::harvested_file_drawn`: a task draws the harvested arrivals of its rooms alone); on 261219-gen7h
+  every other teacher draws exactly the files it drew before, and darknut's 600 5x05 arrivals (300 from E, 300 up the
+  stairs) go whole to `darknut-5x05` (`tests/test_lab_groups.py`). The Olive Garden trains darknut's own task (its
+  bombs from the real arrivals, `bomb_reserve: 0`); 8 games, 4,096 steps an update, 2,000 iterations, a checkpoint
+  every 100, `--same-recipe-as gen5-darknut/r1` with the scale keys excepted. In gen5-darknut/r1 its fight from E won
+  0.01 -> 0.94 with hits a visit 3.3 -> 1.0 over 16,524 episodes (6.1%), the other 17 doors settled by iteration
+  1,089.

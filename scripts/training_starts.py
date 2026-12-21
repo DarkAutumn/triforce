@@ -312,19 +312,28 @@ def running_checkout() -> Path:
 
 
 def tree_tasks(path: str, families):
-    """The checkout's tasks as they would train now (``lab.collect``: the route part's yaml, the route's states)."""
+    """The checkout's tasks as they would train now (``lab.collect``: the route part's yaml, the route's states), and
+    its room teachers' (``triforce/groups.yaml``'s room members: the group's task file), each cut by ``room_task`` as
+    ``lab.train --group`` cuts it (a room member to its room, a family member without the rooms other teachers hold)."""
     if Path(path).resolve() != running_checkout():
         raise SystemExit(f"tree:{path}: this process loads tasks with {running_checkout()}'s code; run that "
                          f"checkout's own venv from inside it (tree:.)")
-    from triforce.lab.collect import route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce import registry                            # pylint: disable=import-outside-toplevel
+    from triforce.lab import groups                          # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import room_task, route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce.paths import ROOT                          # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
+    rooms = {key: str(ROOT / group.tasks[key]) if key in group.tasks else task_yaml(key)
+             for group in groups.load().values() for key in group.members if groups.member_room(key)}
+    beside = {key: list(group.rooms_elsewhere) for group in groups.load().values() for key in group.members}
     if not families:
         families = [f'{p.stem}@{ROUTE}' for p in sorted((Path(path) / 'specialists' / ROUTE).glob('*.yaml'))
-                    if not p.stem.startswith('_')]
+                    if not p.stem.startswith('_')] + list(rooms)
     code = Code(tree=path)
-    for key in families:
-        config = load_specialist(task_yaml(key))
+    for key in map(registry.canonical_policy, families):
+        config = load_specialist(rooms.get(key) or task_yaml(key))
         config = route_only(config.replace(curriculum={'enabled': False}), ROUTE)
+        config = room_task(config, key, [key, *beside.get(key, ())])
         yield key, config.to_dict(), code, None, f'tree:{path}'
 
 

@@ -1998,13 +1998,14 @@ impl SpecialistConfig {
         }
     }
 
-    /// The harvested start states on disk ([`Self::harvested_dir`]`/*.state`, sorted) of the family's namespaces
-    /// (phase X: a route's harvested states carry its namespace, [`crate::start_states::harvest_filename`]).
+    /// The harvested start states on disk ([`Self::harvested_dir`]`/*.state`, sorted) the task draws: of the family's
+    /// namespaces (phase X: a route's harvested states carry its namespace, [`crate::start_states::harvest_filename`])
+    /// and its rooms (2.0.6.0, [`crate::start_states::harvested_file_drawn`]).
     pub fn resolve_harvested_states(&self, states_dir: &Path) -> Vec<PathBuf> {
         let namespaces = self.namespaces();
         glob(&self.harvested_dir(states_dir).join("*.state"))
             .into_iter()
-            .filter(|p| namespaces.contains(&zelda::game_map::state_namespace(&p.to_string_lossy())))
+            .filter(|p| crate::start_states::harvested_file_drawn(&p.to_string_lossy(), &namespaces, &self.rooms))
             .collect()
     }
 

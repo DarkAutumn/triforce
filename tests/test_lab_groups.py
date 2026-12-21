@@ -15,12 +15,14 @@ from .conftest import REPO_STATES_DIR
 from .networks import native_spec
 
 # The lead's pins for 2.0.1.0 (four groups; Darknuts, Goriyas, Wizzrobes and the seven bosses each their own teacher);
-# 2.0.5.0 (the owner, Dec 13): Wallmaster's two rooms each a teacher of its own, out of `others`.
+# 2.0.5.0 (the owner, Dec 13): Wallmaster's two rooms each a teacher of its own, out of `others`; 2.0.6.0 (the owner,
+# Dec 20): the Olive Garden a room teacher of its own beside `darknut`.
 TEACHERS = {
     'overworld': ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 'ow-zora', 'ow-peahat', 'ow-lynel',
                   'ow-ghini', 'ow-boulder'],
     'walkers': ['gibdo', 'stalfos-keese-gel', 'zol', 'like-like', 'vire', 'd2-rope', 'dodongo-crossing', 'moldorm'],
     'darknut': ['darknut'],
+    'darknut-5x05': ['darknut'],
     'goriya': ['goriya'],
     'wizzrobe': ['wizzrobe'],
     'others': ['pols-voice', 'lanmola', 'patra'],
@@ -44,15 +46,20 @@ def test_the_file_names_every_teacher_and_every_step_of_the_route_once():
     assert loaded['wallmaster-1x45'].members == ('wallmaster@d3first[1x45]',)
     assert all(group.route == 'd3first' and all(registry.split_policy(key)[1] == 'd3first' for key in group.members)
                for group in loaded.values())
-    # Every step of the route is played by exactly one teacher: its family's, or the one holding its room.
+    # Every step of the route is played by exactly one teacher: the one holding its room, else its family's, whose
+    # run then trains without the room (`rooms_elsewhere`).
     for step in _native.route_steps('d3first'):
         if not step['specialist']:
             continue
         room = store.room_tag(step['level'], step['room'])
-        owners = [name for name, group in loaded.items() for key in group.members
-                  if registry.split_policy(key)[0] == step['specialist']
-                  and groups.member_room(key) in (None, None if step['in_cave'] else room)]
+        held = [(name, key) for name, group in loaded.items() for key in group.members
+                if registry.split_policy(key)[0] == step['specialist'] and not step['in_cave']
+                and groups.member_room(key) == room]
+        whole = [name for name, group in loaded.items() for key in group.members
+                 if registry.split_policy(key)[0] == step['specialist'] and groups.member_room(key) is None]
+        owners = [name for name, _ in held] or whole
         assert len(owners) == 1, (step['index'], step['specialist'], room, owners)
+        assert all(key in loaded[name].rooms_elsewhere for name in whole for _, key in held), (step['index'], room)
 
 
 def test_every_members_task_file_exists_and_loads():
@@ -84,6 +91,94 @@ def test_a_room_members_group_trains_its_room_alone_and_fills_its_room_slot(monk
     assert store.group_slots('wallmaster-7x0d') == ['wallmaster@d3first[7x0d]']
     assert store.group_slots('wallmaster-1x45') == ['wallmaster@d3first[1x45]']
     assert not any(slot.startswith('wallmaster') for slot in store.group_slots('others'))
+
+
+def test_the_olive_garden_trains_alone_and_darknut_without_it(tmp_path, monkeypatch):
+    """2.0.6.0 (the owner, Dec 20: "Yes split olive garden this run"): ``--group darknut-5x05`` trains darknut's own
+    task on 5:0x05 alone, both its route steps (from E and back up from the stairs): its seed states and its harvested
+    arrivals; ``--group darknut`` trains the family's other rooms, none of 5:0x05's starts, and is otherwise the task
+    gen70 built (its demonstrations too, as every room teacher's are the task's). ``+@darknut-5x05=RUN`` sets the room
+    slot alone; ``@darknut`` the family's slots."""
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
+    harvest = tmp_path / 'darknut'
+    harvest.mkdir()
+    for door in ('5_05e', '5_05c', '3_59n', '8_3fw'):
+        for i in range(5):
+            (harvest / f'd3first_{door}_h{i}_3.state').write_bytes(b'')
+    room_args = train.parse_args(['--name', 'x', '--group', 'darknut-5x05'])
+    room_group = train.expand_group(room_args)
+    assert room_args.families == ['darknut@d3first[5x05]'] and room_group.rooms_elsewhere == ()
+    assert 'tasks' not in room_group.record()                       # darknut's own task, exactly
+    garden, = parse_families(room_args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR,
+                             curriculum=False, others=room_group.rooms_elsewhere)
+    family_args = train.parse_args(['--name', 'x', '--group', 'darknut'])
+    family_group = train.expand_group(family_args)
+    assert family_args.families == ['darknut@d3first']
+    assert family_group.rooms_elsewhere == ('darknut@d3first[5x05]',)
+    rest, = parse_families(family_args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR,
+                           curriculum=False, others=family_group.rooms_elsewhere)
+    whole = load_specialist(task_yaml('darknut@d3first'))
+    assert garden.config.rooms == [(5, 0x05, False)]
+    assert sorted(rest.config.rooms) == sorted(r for r in whole.rooms if r != (5, 0x05, False))
+    doors = lambda config: {_native.state_name(Path(p).stem)[:2] + (_native.state_name(Path(p).stem)[3],)
+                            for p in config.resolve_start_states(REPO_STATES_DIR)}
+    assert doors(garden.config) == {(5, 5, 'E'), (5, 5, 'cave')}
+    assert (5, 5, 'E') not in doors(rest.config) and (3, 0x59, 'N') in doors(rest.config)
+    drawn = lambda config: {Path(p).stem.rsplit('_h', 1)[0]
+                            for p in config.replace(harvested_states=str(harvest)).resolve_harvested_states(
+                                str(REPO_STATES_DIR))}
+    assert drawn(garden.config) == {'d3first_5_05e', 'd3first_5_05c'}
+    assert drawn(rest.config) == {'d3first_3_59n', 'd3first_8_3fw'}
+    # Both keys are darknut's task as gen70 built it (no key beside it) but for the room's cut.
+    gen70, = parse_families(family_args.families, 1, state_route='d3first', states_dir=REPO_STATES_DIR,
+                            curriculum=False)
+    cut = ('rooms', 'start_states')
+    for built in (garden, rest):
+        assert ({k: v for k, v in built.config.to_dict().items() if k not in cut}
+                == {k: v for k, v in gen70.config.to_dict().items() if k not in cut})
+    assert gen70.config.rooms == whole.rooms and drawn(gen70.config) == drawn(garden.config) | drawn(rest.config)
+    assert store.group_slots('darknut-5x05') == ['darknut@d3first[5x05]']
+    assert store.group_slots('darknut') == ['darknut@d3first', 'darknut@d3first:late']
+
+
+# 2.0.6.0's stage-1 harvest (`--data harvested=261219-gen7h`), in the machine's store: the session's store links only
+# the current and pinned snapshots.
+GENERATION_HARVEST = Path.home() / 'triforce-shared' / 'data' / 'harvested' / '261219-gen7h'
+
+
+@pytest.mark.skipif(not (GENERATION_HARVEST / 'darknut').is_dir(), reason=f'no {GENERATION_HARVEST}')
+def test_every_teacher_draws_the_harvest_it_drew_before_but_the_olive_garden(tmp_path, monkeypatch):
+    """2.0.6.0 (the lead, Dec 20: the Olive Garden split must leave every other draw as it was, "that run, except X"):
+    on 2.0.6.0's harvest, every member of every teacher, built as ``lab.train --group`` builds it, draws exactly the
+    harvested states the rule before the room split drew (every file of the family's namespaces, ``d3first_*``),
+    except 5:0x05's, which go from ``darknut`` to ``darknut-5x05`` whole; and every member but ``darknut``'s is the
+    task it was before the split (``parse_families`` without the keys beside it, as gen70 built it)."""
+    monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
+    drawn = {}
+    for group in groups.load().values():
+        for key in group.members:
+            entry = _member_entry(group, key)
+            built = lambda others: parse_families(
+                [entry], 1, state_route=group.route, states_dir=REPO_STATES_DIR, tracks_dir=tmp_path,
+                curriculum=False, others=others)[0].config
+            config = built(group.rooms_elsewhere)
+            if key != 'darknut@d3first':
+                assert config.to_dict() == built(()).to_dict(), key
+            folder = GENERATION_HARVEST / config.name
+            config = config.replace(harvested_states=str(folder))
+            was = {str(p) for p in folder.glob('*.state')}
+            assert was and all(Path(p).name.startswith(f'{group.route}_') for p in was), key
+            drawn[key] = ({str(p) for p in config.resolve_harvested_states(str(REPO_STATES_DIR))}, was,
+                          config.harvested_fraction)
+    olive = {p for p in drawn['darknut@d3first'][1] if Path(p).name.startswith('d3first_5_05')}
+    assert len(olive) == 600                            # 300 arrivals from E, 300 up the stairs
+    for key, (now, was, share) in drawn.items():
+        if key == 'darknut@d3first':
+            assert now == was - olive and share == 0.5
+        elif key == 'darknut@d3first[5x05]':
+            assert now == olive and share == 0.5
+        else:      # wallmaster's two rooms draw none (share 0, seed states), before and after
+            assert now == was if share > 0 else share == 0, key
 
 
 def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path, monkeypatch):
@@ -131,9 +226,7 @@ def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path
     ("route: d3first\nteachers:\n  a+b: {members: [zol@d3first]}\n", "without '\\+'"),
     ("route: d3first\nteachers:\n  a: {members: [zol@d3first], shares: {vire@d3first: 2}}\n", 'name no member'),
     ("route: d3first\nteachers:\n  a: {members: []}\n", 'no members'),
-    # 2.0.5.0: a room member (a room slot's key) is owned once, apart from its family, on a room the family plays.
-    ("route: d3first\nteachers:\n  a: {members: [wallmaster@d3first]}\n"
-     "  b: {members: ['wallmaster@d3first[7x0d]']}\n", r'wallmaster@d3first\[7x0d\] is in two teachers'),
+    # 2.0.5.0: a room member (a room slot's key) is owned once, on a room the family plays.
     ("route: d3first\nteachers:\n  a: {members: ['wallmaster@d3first[7x0d]']}\n"
      "  b: {members: ['wallmaster@d3first[7:0x0d]']}\n", 'is in two teachers'),
     ("route: d3first\nteachers:\n  a: {members: ['wallmaster@d3first[3x59]']}\n", 'plays no room 3x59'),
@@ -143,12 +236,28 @@ def test_every_generation_task_loads_on_the_route_as_it_does_without_it(tmp_path
      "\n", r"tasks \['vire@d3first'\] name no member"),
     ("route: d3first\nteachers:\n  a: {members: [zol@d3first], tasks: {zol@d3first: experiments/nope.yaml}}\n",
      'or no file'),
+    ("route: d3first\nteachers:\n  a: {members: [darknut@d3first]}\n  b: {members: ['darknut@d3first[5x05]']}\n"
+     "  c: {members: ['darknut@d3first[5:0x05]']}\n", r'darknut@d3first\[5:0x05\] is in two teachers, b and c'),
 ])
 def test_a_malformed_file_is_refused_naming_what_to_change(tmp_path, text, message):
     path = tmp_path / 'groups.yaml'
     path.write_text(text)
     with pytest.raises(ValueError, match=message):
         groups.load(path)
+
+
+def test_a_room_member_takes_its_room_from_its_familys_teacher(tmp_path):
+    """2.0.6.0 (the owner, Dec 20): a room member beside its whole family in another teacher takes that room from it:
+    the family's teacher names the room among ``rooms_elsewhere`` (its manifest too), the room's own teacher does not,
+    and a family whose rooms no other teacher holds names none."""
+    path = tmp_path / 'groups.yaml'
+    path.write_text("route: d3first\nteachers:\n  a: {members: [darknut@d3first, zol@d3first]}\n"
+                    "  b: {members: ['darknut@d3first[5:0x05]']}\n  c: {members: ['darknut@d3first[3x59]']}\n")
+    loaded = groups.load(path)
+    assert loaded['a'].rooms_elsewhere == ('darknut@d3first[5x05]', 'darknut@d3first[3x59]')
+    assert loaded['a'].record()['rooms_elsewhere'] == ['darknut@d3first[5x05]', 'darknut@d3first[3x59]']
+    assert loaded['b'].rooms_elsewhere == () and 'rooms_elsewhere' not in loaded['b'].record()
+    assert groups.load()['goriya'].rooms_elsewhere == ()
 
 
 def test_shares_are_read_by_member(tmp_path):

@@ -142,10 +142,11 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
     """2.0.3.0 (the room slot, ``registry.room_policy``): a room slot's key (``wallmaster@d3first[7x0d]``) plays its
     room alone, and a key of the same family on that route (or its bare key) the family's other rooms when a room's
     key is among ``keys``, so each room's rows are its own teacher's (``Teachers``) and the room slot's teacher acts
-    in its room (``--actor teacher``).  ``config`` (the key's task, after ``route_only``) keeps those rooms (``rooms``)
-    and their start states (a glob over a kept and a dropped room becomes its kept states' names); the curriculum is
-    off where the task declares every kept seed untracked.  A task drawing harvested states is refused: its harvest
-    is not split by room.  Any other key's task as it is."""
+    in its room (``--actor teacher``).  ``config`` (the key's task, after ``route_only``) keeps those rooms (``rooms``,
+    and with them its harvested arrivals: 2.0.6.0, ``env::start_states::harvested_file_drawn``) and their start states
+    (a glob over a kept and a dropped room becomes its kept states' names); its demonstrations stay the task's (the
+    7x0d teacher has always cloned 1x45's too); the curriculum is off where the task declares every kept seed
+    untracked.  Any other key's task as it is."""
     family, route = registry.split_policy(key)
     room = store.split_room(key)[1]
     own = None if room is None else store.parse_room(room)
@@ -166,10 +167,6 @@ def room_task(config: SpecialistConfig, key: str, keys, states_dir=None) -> Spec
                          f"{', '.join(store.room_tag(r[0], r[1]) for r in config.rooms)})")
     if not rooms:
         raise SystemExit(f"{key}: every room of {config.name}'s task is another key's ({sorted(claimed)})")
-    if config.to_dict().get('harvested_fraction'):
-        raise SystemExit(f"{key}: the task draws harvested states (harvested_fraction "
-                         f"{config.to_dict()['harvested_fraction']}), which are not split by room: a room slot's key "
-                         f"and its family's are trained or recorded on seed states only")
     folder = Path(states_dir or _native.paths()['states_dir'])
 
     def kept_state(path) -> bool:

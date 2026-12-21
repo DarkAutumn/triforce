@@ -154,7 +154,9 @@ def entry_states(keys: list[str], harvested: Path, route_only_entries: bool = Fa
 
 
 def requested_keys(items: list[str], group_names: list[str]) -> tuple[list[str], dict, list]:
-    """(keys in order, key -> task yaml named with ``=YAML``, the groups) of ``--keys`` and ``--group``."""
+    """(keys in order, key -> task yaml named with ``=YAML``, the groups) of ``--keys`` and ``--group``.  A group
+    whose family's room another teacher holds (``Group.rooms_elsewhere``, 2.0.6.0: ``darknut`` beside
+    ``darknut-5x05``) needs that room's key recorded too, or its room's rows would be the family teacher's."""
     keys, yamls, chosen = [], {}, []
     for name in group_names:
         group = groups.get(name)
@@ -170,6 +172,11 @@ def requested_keys(items: list[str], group_names: list[str]) -> tuple[list[str],
             keys.append(key)
         if path:
             yamls[key] = path
+    for group in chosen:
+        lacking = [k for k in group.rooms_elsewhere if k not in keys]
+        if lacking:
+            raise SystemExit(f"--group {group.name}: {', '.join(lacking)} is another teacher's room; record it too "
+                             f"(its group or --keys), or its rows would be {group.name}'s")
     return keys, yamls, chosen
 
 

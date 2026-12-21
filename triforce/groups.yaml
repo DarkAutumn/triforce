@@ -38,6 +38,16 @@ teachers:
   # rooms (3:0x59 from N, the Olive Garden, 3:0x5b's last pass) got about 800 attempts each in 15.6M steps.
   darknut:
     members: [darknut@d3first]
+  # 2.0.6.0 (the owner, Dec 20: "Yes split olive garden this run"; decisions 2026-12-20 "Room teachers for the rooms
+  # that hold a group back"): the Olive Garden 5:0x05 is a room teacher of its own, both its route steps (the fight from
+  # E down to the stairs, and back up out E). In gen5-darknut/r1 its fight from E was still learning at 1,831
+  # iterations (won 0.01 -> 0.94, hits a visit 3.3 -> 1.0, on 6% of the episodes) while the other 17 doors had
+  # settled by iteration 1,089. A room member beside its whole family takes its room from the family's teacher
+  # (`lab.groups`): `darknut` trains the other rooms, their seed states, harvested arrivals and tracks alone
+  # (`lab.collect.room_task`). The room trains on darknut's own task (no `tasks:` entry): its bombs follow the real
+  # arrivals as every door does (2.0.6.0's ruling; `bomb_reserve: 0` on the fight from E).
+  darknut-5x05:
+    members: ['darknut@d3first[5x05]']
   # Goriyas alone (the owner, Nov 26: "Yes, split goriyas out of the walker group"; round40.md "The Goriya teacher"):
   # 7:0x1b lost 689 of 1000 runs entering it, a hard room too rare inside the walkers' group.
   goriya:
