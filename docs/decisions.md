@@ -4883,3 +4883,22 @@ holds the research, the design and the proof.
   walked in November that no longer reproduce byte for byte differ only in timing and small counts that every reset
   redraws, and re-walking now would change start states under half-trained teachers. They are re-walked at the start
   of the next generation, before its preflight.
+
+## 2026-12-20 — Room teachers for the rooms that hold a group back
+
+- **Found** (the lead, from every teacher's training curves, `/tmp/doorcurves.py` over 2.0.5.0's teachers and
+  2.0.6.0's so far): in some groups one room is still learning when the run ends while the rest settled in its first
+  tenth or third, on an equal share of the episodes. Goriya's 7x1b W (the Blue Goriyas): its hits a visit fall from
+  5.7 to 1.0 over all 2,564 iterations, the other 17 doors settled by about 256; the 42M steps are its.
+- **Decided** (the owner, Dec 20: "From now on, let's give 7x1b it's own teacher [...] Both pass through and fight
+  for bombs. It's silly to keep training the whole group for this problem"; "any future run it's own teacher"; "Yes
+  split olive garden this run, and I agree with your other recommendations"):
+  - **7x1b W** is a room teacher (fight and crossing) from the next generation; this generation only if neither
+    goriya run holds it at 2.0.5.0's level.
+  - **The Olive Garden 5x05** is a room teacher from THIS generation (darknut had not started); darknut's group
+    trains without it, from a new frozen worktree.
+  - **Patra** leaves the `others` group and is its own teacher from the next generation (it needed a continuation in
+    2.0.5.0 and 2.0.6.0); `others` becomes Pols Voice and Lanmola.
+  - Watched, not split: Zol's 3x4b S (only 2.0.6.0's walkers final), the Wizzrobes (the hard rooms are most of the
+    group), Gleeok's 4x13 and Manhandla's 3x4d (two-door teachers: a split doubles their episodes at most), the
+    dock warp at ox3f (2.0.6.0 adds dock starts).
