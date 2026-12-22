@@ -1813,13 +1813,13 @@ here is scheduled; each names its first test.
   starts come from its own checkout's task, so darknut's 3x5b W (2.0.5.0 drew a full bag for half the resets) and 3x59
   N (exactly 4 or 8 bombs) read 835 against 488 frames for the same play. Give both sides the same drawn starts, or
   refuse a comparison whose draws differ.
-- **An unbounded reward: the movement shaping after a stretch with no target** (RewardHunt, Dec 22; `critic.rs`
-  `pbrs_term`: `old / discount(gap)` grows without bound with the gap). One step paid +293,031,584 in a real game
-  (7x0d, Link held by the hands for 16,622 frames). In training: `gen7-wallmaster-7x0d/7x0d` it847 mean pbrs 2e12,
-  value loss 4e24, 14 iterations over 1,000; gen5's and gen4's 7x0d teachers the same; every overworld teacher's
-  first 5-15 iterations (ow-zora). No PPO arm of 2.0.5.0 shows it. Being fixed before 2.0.6.0's PPO (PbrsFix), with
-  a guard and a logged largest step reward. The 7x0d teacher of 2.0.6.0 (it1300) was picked on its play and stays;
-  retrain it on the fixed reward next generation and compare.
+- **Fixed in 2.0.6.0 (PbrsFix, `853123bf`): the walking potential is held through a gap** (found by RewardHunt, Dec 22:
+  one step paid +293,031,584 at 7x0d; `gen7-wallmaster-7x0d/7x0d` it847 had a value loss of 4e24; mistakes M41). Open:
+  (1) retrain the 7x0d teacher on the fixed reward next generation and compare with it1300; (2) a health flag in
+  `lab.health` for `charts/reward_abs_max` above the bound or a value loss over 1,000, so a run says so itself; (3) a
+  20-iteration 7x0d smoke warm from `gen7-wallmaster-7x0d/7x0d-it000800`, where the blow-ups happened; (4) debug
+  assertions for the other crates in `release-tests` (11 asserts in policy, replay, zcore and zelda never run in the
+  suite).
 - **From TeacherTools (Dec 22), for the next generation's stage 1:** stamp every gen7 exit-check record with its draws
   (`teacher_check --stamp-draws RECORD --base-code` its frozen worktree) before one is named in `--base-records`;
   calibrate the WAIT floor (+0.10 of the frames) and the tables' 8-frame time floor on split halves; record rewards

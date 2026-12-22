@@ -4991,3 +4991,15 @@ holds the research, the design and the proof.
   plays both sides on one side's reset draws or refuses. (4) "Spoiled" is two columns, target killed first and
   wasted, told apart by the first touch (checked against the env's verdict on 3,179 bombs). (5) A habit is an effect
   only on three checkpoints or two seeds a run, with the checkpoint-to-checkpoint spread printed beside it.
+
+## 2026-12-22 — The walking potential is held through a gap (the lead; PbrsFix)
+
+- A state with no potential of its own reads as the room's last defined one, so every step pays
+  γ^(f/8)·Φ(s') − Φ(s) and none is larger than a potential. Still an exact potential: the same present value as
+  2.0.3.0's settlement, paid as it accrues instead of in one lump with the gap's interest (+293,031,584 on one step
+  at 7x0d). Rejected: starting afresh (the Bubble's free walk), a cap (arbitrary, breaks the telescoping), paying
+  nothing in a gap (a gap would cost more than waiting in the open).
+- The plain sum over a long gap can pass the held potential (5.17 over 16,622 frames at 7x0d): it is the standing
+  rate a WAIT beside a target has always paid, and the stalling penalty outweighs it. Kept (the lead).
+- A step reward beyond 100 is refused in debug builds and the Rust suite; the trainer charts
+  `charts/reward_abs_max`. Of 93,699 real steps compared, the 88,661 outside any gap pay bit for bit what they did.
