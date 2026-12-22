@@ -5022,3 +5022,20 @@ holds the research, the design and the proof.
   until 2.0.6.0 has landed, then becomes the next version's base. The next version is both a 100% run and an any%
   run; any% is today's `d3first` (the owner, Dec 22). The questions two routes raise:
   `~/zelda/research/hundred/TWO-ROUTES.md` §5.
+
+## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md` on branch `spoil-aid`)
+
+- **What it is:** where a teacher has a live weapon bomb, the swings that would spoil it are taken out of the
+  teacher's distribution in stage 2's recordings, and not played when the teacher acts. A swing is refused when the
+  bomb would end spoiled by it and a WAIT would not, or when its own step carries the reward's swing-step charge.
+  The student's observation and mask are unchanged (the owner's rule of Dec 12: teachers may have aids, the full
+  model is offered every valid play). Refused outright in chains and whole games.
+- **Measured on the settled teachers, 300 real arrivals a door, same seeds** (swings the reward charges, plain to
+  aided): 4x31 W 15 to 0, 4x12 N 16 to 0, 5x66 W 25 to 0, 5x05 E 58 to 0, 3x59 N 41 to 0, with wins, deaths, hits and
+  time unchanged. A bomb's own misses (no swing involved) are untouched. Recording costs about 1.4 times plain at
+  the Olive Garden.
+- **How it is used:** an aided twin of the first student, identical but for its recordings (from `gen75`,
+  `6d5323e0`), beside a seed-2 plain student as the measure of student-to-student spread. Whole games decide. A probe
+  set on unseen seeds reads each student's probability on the refused swings. The signal is thin (about 1% of the
+  Olive Garden's rows edited): a trainer flag that weights the edited rows is prepared (`stage2-weight`,
+  `66c9ad0d`) and used only if the twin does not learn it.
