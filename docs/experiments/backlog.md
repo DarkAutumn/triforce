@@ -1813,3 +1813,10 @@ here is scheduled; each names its first test.
   starts come from its own checkout's task, so darknut's 3x5b W (2.0.5.0 drew a full bag for half the resets) and 3x59
   N (exactly 4 or 8 bombs) read 835 against 488 frames for the same play. Give both sides the same drawn starts, or
   refuse a comparison whose draws differ.
+- **An unbounded reward: the movement shaping after a stretch with no target** (RewardHunt, Dec 22; `critic.rs`
+  `pbrs_term`: `old / discount(gap)` grows without bound with the gap). One step paid +293,031,584 in a real game
+  (7x0d, Link held by the hands for 16,622 frames). In training: `gen7-wallmaster-7x0d/7x0d` it847 mean pbrs 2e12,
+  value loss 4e24, 14 iterations over 1,000; gen5's and gen4's 7x0d teachers the same; every overworld teacher's
+  first 5-15 iterations (ow-zora). No PPO arm of 2.0.5.0 shows it. Being fixed before 2.0.6.0's PPO (PbrsFix), with
+  a guard and a logged largest step reward. The 7x0d teacher of 2.0.6.0 (it1300) was picked on its play and stays;
+  retrain it on the fixed reward next generation and compare.
