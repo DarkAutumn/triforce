@@ -3328,10 +3328,11 @@ mod tests {
         assert!(c.fresh_rooms && c.trainable && !c.one_room);
         assert_eq!(c.harvested_fraction, 0.0); // harvested starts are opt-in (review F069)
         assert_eq!(c.curriculum, CurriculumConfig::default());
-        // With the map, as every caller validates: the namespaces (`d3first`'s since phase X) come from the routes.
+        // With the map, as every caller validates: the namespaces come from the routes (`d3first`'s since phase X,
+        // `hundred` since `hundred-a`, Dec 22). A task naming no `state_routes` draws every route's states.
         let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
         assert_eq!(again, c);
-        assert_eq!(c.namespaces(), [None, Some("d3first")]);
+        assert_eq!(c.namespaces(), [None, Some("d3first"), Some("hundred")]);
     }
 
     #[test]
