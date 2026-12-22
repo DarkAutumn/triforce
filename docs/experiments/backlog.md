@@ -1820,3 +1820,10 @@ here is scheduled; each names its first test.
   first 5-15 iterations (ow-zora). No PPO arm of 2.0.5.0 shows it. Being fixed before 2.0.6.0's PPO (PbrsFix), with
   a guard and a logged largest step reward. The 7x0d teacher of 2.0.6.0 (it1300) was picked on its play and stays;
   retrain it on the fixed reward next generation and compare.
+- **From TeacherTools (Dec 22), for the next generation's stage 1:** stamp every gen7 exit-check record with its draws
+  (`teacher_check --stamp-draws RECORD --base-code` its frozen worktree) before one is named in `--base-records`;
+  calibrate the WAIT floor (+0.10 of the frames) and the tables' 8-frame time floor on split halves; record rewards
+  in evaluation replays so the bomb read takes the reward's own verdict (the no-swing misses included); run
+  `teacher launch PLAN --run` once on a two-teacher plan with a room continuation before depending on it; give WAIT
+  share and drops taken the same spread-by-run rule as the bombs. Closed by the tool: "the exit check compares unlike
+  starts", "count WAIT in frames".
