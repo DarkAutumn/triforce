@@ -420,6 +420,15 @@ def test_a_bomb_is_wasted_or_its_target_was_killed_first_never_both():
     assert reads.bomb_fate({'flash': 1}) == (False, True) and reads.bomb_fate({'shoved': 2}) == (False, True)
     assert reads.bomb_fate({'killed first': 1, 'shoved': 1}) == (False, True)   # one target each way: the waste counts
     assert reads.bomb_fate({}) == (False, False)
+    # Which of the two is told by the first touch of the sword on the target after the bomb was laid.  The frames'
+    # own order ("killed before the blast" first) filed a target that was hit, flashed and was then killed by a
+    # later swing under "killed first", and the reward charges that swing as a spoil (63 of r1's 176 such bombs).
+    assert reads.first_touch('killed first', (True, False)) == 'killed first'        # the first touch killed it
+    assert reads.first_touch('killed first', (False, False)) == 'hit, killed later'  # the waste
+    assert reads.first_touch('killed first', (True, True)) == 'split' and reads.first_touch('split', None) == 'split'
+    assert reads.first_touch('flash', (False, False)) == 'flash' and reads.first_touch('shoved', None) == 'shoved'
+    assert reads.bomb_fate({'hit, killed later': 1}) == (False, True)
+    assert reads.bomb_fate({'killed first': 2, 'hit, killed later': 1}) == (False, True)
 
 
 def test_the_bomb_read_splits_wall_and_weapon_bombs_and_rates_them_by_visits(tmp_path):

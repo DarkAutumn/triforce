@@ -6,16 +6,17 @@ helpers) and split in two kinds: a **wall** bomb (the game's own ``bomb_walls`` 
 slot was freed than when it was laid: a swing in its fuse costs only the predicted kill) and a **weapon** bomb (laid
 to kill).  2.0.6.0's tables called a bomb ``spoiled`` when a hit its look-ahead predicted was lost to the sword, and
 that joined two things (SpoilWhy, Dec 22: 117 of gen7-walkers/r1's 278 "spoiled" weapon bombs and 121 of r2's 385
-were the first): a target **killed first** (the sword or a shot killed it before the blast: the kill was made, the
-reward charges no spoil) and a bomb **wasted** (what the reward charges as spoiled: the swing made a live bomb miss
-a monster it would have caught, which split under the sword, a Vire or a Zol, flashed through every blast frame it
-stood in, or was shoved out of reach).  Each bomb carries ``killed_first`` and ``wasted`` (``bomb_fate``: wasted
-where any predicted target was lost that way, killed first where the only losses were kills; ``lost`` counts the
-targets by how), ``spoiled`` (either: the old column), ``swing`` (a SWORD or BEAMS decision in its fuse),
-``swings`` (those decisions) and ``charged`` (those made with a predicted target inside the blast box at the step's
-start), ``nothing`` (it hurt nothing and opened no wall).  Both are read from the replay's frames, not the env's
-ledger: a bomb's own miss with no swing (its target walked off), which the reward also charges at the bomb's end,
-is in neither.  The tables: by room and kind (bombs, killed first, wasted, a swing in the fuse, hurt nothing); the
+were the first): a target **killed first** (the sword or a shot killed it outright before the blast: the kill was
+made, the reward charges no spoil) and a bomb **wasted** (what the reward charges as spoiled: the swing made a live
+bomb miss a monster it would have caught, which was hit and then flashed through every blast frame it stood in,
+stood shoved out of reach, was killed only by a later swing, or split under the sword).  Each bomb carries
+``killed_first`` and ``wasted`` (``bomb_fate``, by the first touch of the sword on each target the bomb lost,
+``first_touch``; ``lost`` counts the targets by how), ``spoiled`` (either: the old column), ``swing`` (a SWORD or
+BEAMS decision in its fuse), ``swings`` (those decisions) and ``charged`` (those made with a predicted target inside
+the blast box at the step's start), ``nothing`` (it hurt nothing and opened no wall).  Both are read from the
+replay's frames, not the env's ledger, and were checked against it bomb by bomb (``first_touch``): a bomb's own
+miss with no swing (its target walked off), which the reward also charges at the bomb's end, is in neither.  The
+tables: by room and kind (bombs, killed first, wasted, a swing in the fuse, hurt nothing); the
 weapon bombs' swings (charged, and wasted with a charged swing against without); and **weapon bombs a 1,000
 visits** by room, so a rate on a handful of bombs shows as one.
 
@@ -136,7 +137,7 @@ def replay_bombs(path: str) -> list:
                 real.append((f, s, killed, _by(before, after, s, damage, killed), split))
         predicted = _predict(_native, game, states[end], slot) if end in states else []
         landed = 0
-        lost = {'killed first': 0, 'split': 0, 'flash': 0, 'shoved': 0}
+        lost = dict.fromkeys(LOST, 0)
         for s in predicted:
             if any(h[1] == s and 'bomb' in h[3] and h[0] > end for h in real):
                 landed += 1
@@ -146,14 +147,20 @@ def replay_bombs(path: str) -> list:
             dead = [h for h in real if h[1] == s and h[2] and h[0] > end]
             overlap = ([f for f in range(blast, window + 1) if _overlaps(row(f), slot, s) and row(f)['type'][s] == kind]
                        if blast else [])
+            how = None                          # the rule the tables always had: whether the target was lost at all
             if dead and dead[0][0] <= window and (blast is None or dead[0][0] < blast or not overlap):
                 if 'bomb' not in dead[0][3]:
-                    lost['split' if dead[0][4] else 'killed first'] += 1
+                    how = 'split' if dead[0][4] else 'killed first'
             elif overlap and all(row(f)['inv'][s] for f in overlap):
-                lost['flash'] += 1
+                how = 'flash'
             elif not overlap and any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3])
                                      and h[0] <= window for h in real):
-                lost['shoved'] += 1
+                how = 'shoved'
+            if how is None:
+                continue
+            # which of the two: by the first touch of another weapon on it after the bomb was laid
+            touches = [h for h in real if h[1] == s and h[0] > end and 'bomb' not in h[3] and h[0] <= window]
+            lost[first_touch(how, None if not touches else (touches[0][2], touches[0][4]))] += 1
         killed_first, wasted = bomb_fate(lost)
         fuse_end = blast or stop
         swing_frames = [f for f, _, other in steps[x['index'] + 1:]
@@ -173,13 +180,47 @@ def replay_bombs(path: str) -> list:
     return out
 
 
+LOST = ('killed first', 'split', 'flash', 'shoved', 'hit, killed later')
+
+
+def first_touch(how: str, touch: Optional[tuple]) -> str:
+    """How a predicted target was lost, by the first touch of the sword or a shot on it after the bomb was laid
+    (``touch``: (it killed, it split), None without one): ``killed first`` only where that touch killed it outright;
+    a split is ``split``; a touch that did not kill keeps what the frames then showed (``flash``, ``shoved``) or,
+    where the target was killed by a later swing, is ``hit, killed later``.  ``how``: what the frames showed alone
+    (the tables' rule), kept where no touch is on record.
+
+    Checked against the env's own verdict of every weapon bomb of gen7-walkers r1 and r2 and gen7-goriya r1 and r2
+    (SpoilWhy's rescoring through the training env, ``~/zelda/research/spoil-why/data``; job #9976, 3,179 bombs,
+    ``spoiled`` equal to 2.0.6.0's stored flag on every one).  By the frames' order alone ("killed before the blast"
+    first: SpoilWhy's ``load.mechanism``) 63 of r1's 176 killed-first bombs and 153 of r2's 267 are bombs the reward
+    charges to a swing: the swing hit, the target flashed or moved, a later swing killed it.  By the first touch:
+
+        run          weapon   reward: spoiled /   wasted            its swing        killed first
+                     bombs    by a swing          (the reward's)    spoils found     (the reward's)
+        walkers r1   1,492    182 / 160           173 (160)         159 of 160       105 (1)
+        walkers r2   1,525    290 / 270           275 (264)         263 of 270       110 (0)
+        goriya r1       89     21 / 21             23 (21)           21 of 21          8 (0)
+        goriya r2       73     14 / 14             17 (14)           14 of 14          8 (0)
+
+    The reward's spoils in neither column (21, 26, 0, 0) are mostly the bomb's own misses with no swing."""
+    if touch is None:
+        return how
+    killed, split = touch
+    if split:
+        return 'split'
+    if killed:
+        return 'killed first'
+    return 'hit, killed later' if how == 'killed first' else how
+
+
 def bomb_fate(lost: dict) -> tuple[bool, bool]:
-    """(killed first, wasted) of a bomb from how its predicted targets were lost ({'killed first', 'split', 'flash',
-    'shoved': targets}): **wasted** where the swing made the live bomb miss a monster it would have caught (it split
-    under the sword, flashed through the blast, or was shoved out of reach: what the reward charges as spoiled);
-    **killed first** where the only losses were kills by the sword or a shot before the blast (the kill was made:
-    no spoil by the reward's rule).  Never both: the waste is the one to count."""
-    wasted = bool(lost.get('split') or lost.get('flash') or lost.get('shoved'))
+    """(killed first, wasted) of a bomb from how its predicted targets were lost ({``LOST``: targets}): **wasted**
+    where a swing made the live bomb miss a monster it would have caught (it split under the sword, flashed through
+    the blast, was shoved out of reach, or was hit and then killed by a later swing: what the reward charges as
+    spoiled); **killed first** where the only losses were clean kills by the sword or a shot (the kill was made: no
+    spoil by the reward's rule).  Never both: the waste is the one to count."""
+    wasted = any(lost.get(how) for how in LOST if how != 'killed first')
     return bool(lost.get('killed first')) and not wasted, wasted
 
 

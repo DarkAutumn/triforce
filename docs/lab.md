@@ -776,11 +776,18 @@ $T launch plan.yaml [--run] [--only TEACHER]
 - **The bomb read** (`bombs`): wall bombs against weapon bombs (a wall bomb's swing in the fuse costs only the
   predicted kill).  2.0.6.0's tables had one column, "spoiled", and it joined two things (SpoilWhy, Dec 22,
   `~/zelda/research/spoil-why/README.md`): **target killed first** (a monster the blast would have caught was killed
-  by the sword or a shot before it: the kill was made and the reward charges no spoil; 117 of gen7-walkers/r1's
-  278 and 121 of r2's 385) and **wasted** (the reward's spoil: the swing made the live bomb miss a monster it would
-  have caught, which split under the sword, flashed through the blast, or was shoved out of reach).  They are two
-  columns now and the second is the waste; at 2x3e (Moldorm) the old column read 52% where the reward charges 6%.
-  Both come from the replay's frames, so a bomb's own miss with no swing, which the reward also charges, is in
+  outright by the sword or a shot before it: the kill was made and the reward charges no spoil; 117 of
+  gen7-walkers/r1's 278 and 121 of r2's 385 by the reward's own count) and **wasted** (the reward's spoil: the swing
+  made the live bomb miss a monster it would have caught).  They are two columns now and the second is the waste; at
+  2x3e (Moldorm) the old column read 52% where the reward charges 6%.  Both come from the replay's frames (an
+  evaluation's replay carries no rewards), told apart by **the first touch** of the sword or a shot on each target
+  the bomb lost: a touch that killed it outright is killed first; one that did not (the target then flashed through
+  the blast, stood shoved out of reach, or was killed by a later swing) or that split it is the waste.  Checked
+  against the env's verdict of 3,179 weapon bombs (SpoilWhy's rescoring of walkers and goriya r1 and r2; job #9976):
+  the wasted bombs are the reward's 160 of 173, 264 of 275, 21 of 23 and 14 of 17, they hold 159 of the 160, 263 of
+  the 270, 21 of 21 and 14 of 14 the reward charges to a swing, and 1 of the 231 killed-first bombs is one the
+  reward charges.  (The frames' older order, "killed before the blast" first, filed 63 of r1's and 153 of r2's
+  swing-spoiled bombs under killed first.)  A bomb's own miss with no swing, which the reward also charges, is in
   neither.  A scan from before Dec 22 shows its one figure marked `*`.  Also: a swing in the fuse, charged swings
   (decided with a predicted target inside the blast box), bombs that hurt nothing, and weapon bombs a 1,000 visits
   by room, so "100% wasted" of one bomb in 900 visits reads as that.
