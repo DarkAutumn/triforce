@@ -1839,3 +1839,20 @@ here is scheduled; each names its first test.
   steps. Every visit of all 18 equipment-room steps (22-33% of their decisions), ox1e E>W 79%, 3x4b S 11.7% of
   decisions (up to 63 in a row), 9x14 8.9%. No path: ox55 N 47%, 3x4a E 28%, 7x0d W 23%, 8x3f W 22%. For the next
   observation schema: a longer scale, and "no path" told apart from "far".
+- **RewardHunt's shortlist (Dec 22; `~/zelda/research/reward-hunt/README.md`, 92 of 2.0.5.0's games scored with
+  training's own rewards; tool `crates/pool/examples/reward_score.rs` on branch `reward-hunt` `d7b78676`, to merge):**
+  - **A stall is nearly free in 29 of 34 tasks:** standing still for ever costs at most 2.6 discounted, and a stall
+    cutoff is not a failure in goriya, wallmaster, like-like and lanmola (the mechanism exists since round 34). 7x28's
+    stuck visit is worth -0.45 at entry (a clean pass +12.7); 14 of the 25 slowest wins stood 2.3 to 5.5 minutes in
+    9x14. A PPO arm candidate for 2.0.6.0 (the owner to say, it is a price).
+  - **Overworld bomb walls pay nothing for the wall** (`critic.rs:594` returns at level 0): the route's own bombs at
+    ox05 and ox2c net -0.42 and -0.23 every game; a mistake, small.
+  - **A cheated wall bomb nets more than Link's own** (+0.79 against +0.60: no term reads whether a bomb was granted),
+    and a missed bomb at Manhandla costs 0.25 and nothing else (5.4 laid, 2.0 cheated, 3.6 missed in a median win).
+  - **A far beam kill pays in rooms the route only crosses:** +0.49 return at entry for 21.6 frames, above 0 at 40 of
+    41 crossing doors. The beam terms should read the objective, or pay less in crossings.
+  - **A parried shot pays 0.50 (goriya's task 0.75), a sword hit 0.25:** 7x1b pays 5.87 a visit from parries against
+    1.66 from sword hits and an exit worth 3.51 at entry. Intended (round 40; the owner, Dec 5); listed for his eye.
+  - **No frame is charged:** the exit's 20 fades with the room's length; at 5x05 a second costs 0.14.
+  - Left to do when the queue is free: the 57 failures not yet scored (five 7-minute jobs) and the examples as
+    reward-play replays (one 8-minute job); commands in `~/zelda/research/handoff/RewardHunt.md`.
