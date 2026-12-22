@@ -610,8 +610,11 @@ commit of each correction is named), Stage1Run206's notes (`~/git/triforce-gen69
   within 25 frames at the median, and level from real arrivals. The ledger carried "cause open" for a commit.
 - **Cost:** the exit check's 3x5b W and 3x59 N rows, two of the group's hard doors, could not be used for darknut's
   pick; it was made from arrivals alone.
-- **Fix:** none in the tool yet (backlog, Dec 22: the same drawn starts on both sides, or a comparison refused when
-  the draws differ).
+- **Wider than first seen** (TeacherTools, Dec 22): the check also kept each side's own `bombs_share` (0.5 in
+  2.0.5.0's tasks, 1.0 in 2.0.6.0's) with `chain_bombs` off, so the two generations started with different bombs in
+  every room of every family. No exit-check difference between the generations in 2.0.6.0's ledger counts.
+- **Fix:** `teacher_check` gives both sides one side's reset draws or refuses, and the card says whose (Dec 22,
+  `python -m triforce.lab.teacher`, docs/lab.md "Judging a teacher").
 - **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
   (the two sides' reset draws, door by door, before an exit check is read).
 
