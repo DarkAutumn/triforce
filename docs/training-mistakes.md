@@ -578,3 +578,34 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   item).
 - **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
   (the exit check's card).
+
+### M33. An unbounded reward term trained three generations of the 7x0d teacher unseen (Dec 4-22)
+
+- **What happened:** 2.0.3.0's walking potential paid nothing while Link had no potential (no target he could walk
+  to) and settled the stretch on the next defined step as γ^(f/8) · Φ(now) − γ^(−gap/8) · Φ(last): the held potential
+  with the stretch's compound interest, × 12 after 2,000 frames, × 1.2e9 after 16,622, outside the step's clamp, and
+  `ppo.py` clips no reward. Exact as a discounted sum; as a number, unbounded. In 7x0d the hands can stay out of
+  reach for minutes: `gen7-wallmaster-7x0d/7x0d` has a mean `reward/reward-pbrs-movement` of 2.1e12, a
+  `charts/return_mean` of 2e11 and a `losses/value_loss` of 4e24 in iteration 847, and 14 of its 1,500 iterations
+  with a value loss over 1,000 (289, 357, 367, 423, 497, 575, 588, 847, 1010, 1017, 1190, 1242, 1326, 1494);
+  `gen5-wallmaster-7x0d/7x0d` 8 (to 1.1e19); gen4's three wallmaster runs 5, 1 and 1 (to 1.9e7). Every overworld
+  teacher has it in its first iterations (`gen7-overworld/r2` 5 and 6, `r1` five of its first 15 to 2.4e6,
+  `gen6-overworld/r1` five of its first 10,
+  `gen5-overworld/r1` six of its first 12, `gen4-overworld/s1` 5 and 10 to 2.8e8, `gen3-overworld/s1` 8, 14, 15 and
+  19 to 3.1e10), and `gen3-others/s1`, `s1b` and `gen3-walkers/s1` have one such iteration each. No PPO arm of
+  2.0.5.0 shows it.
+- **Noticed:** RewardHunt's table of every term over twenty of 2.0.5.0's whole games (Dec 22): one term summed to
+  +293,038,424, all but 6,840 of it one SWORD step at 7x0d (`route-po-fresh/00004441-win`, frame 108297: 16,622
+  frames with two hands alive and no walk to either). Then the lead read the teachers' `metrics.jsonl`, where it had
+  been since 2.0.3.0's first teachers: nobody reads a teacher's value loss or its reward terms' size, and the health
+  check reads success, tails and after-kill times.
+- **Cost:** not measured. The value head of the 7x0d teacher met targets up to 1e12 in 14 updates of 1,500, three
+  generations running (gen4, gen5, gen7); 2.0.5.0's PPO arms show no such iteration. 2.0.6.0's 7x0d teacher (it1300)
+  was picked on its play and stays; the same teacher on the fixed reward next generation, beside it, is the
+  measurement.
+- **Fix:** PbrsFix (2.0.6.0): the last potential is held through the stretch, so every step pays a plain potential
+  difference and none is larger than a potential (`docs/architecture.md` "PBRS"); `rewards::STEP_REWARD_BOUND` (100)
+  refuses a larger step reward in debug builds and the Rust suite; the trainer charts `charts/reward_abs_max` (and
+  `family/<key>/reward_abs_max`) every iteration.
+- **Check:** [P13](training-preflight.md#p13-no-step-is-paid-more-than-a-real-step-can-be) (the largest step
+  reward and the value loss of every iteration, read when the run starts and before it ships).

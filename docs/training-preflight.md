@@ -590,3 +590,21 @@ every heart lost at 9x16 41.8 against 6.1 (Patra16Cause; the critic at a fight's
 4x02 −23.9, a wrong exit −20.8, `stuck` −11.8 (2.0.3.0's code −22.5, −19.9, −11.2).
 
 **Behind it:** [M30](training-mistakes.md#m30-the-heart-price-was-rescaled-by-its-mean-not-checked-room-by-room-dec-9-12).
+
+## P13. No step is paid more than a real step can be
+
+**Check.** Is any step of the run paid a reward no real step reaches, and does the value loss stay a number a
+critic can fit? A term that grows without bound (with time, a count, a division) trains unseen: success, hearts and
+the health check don't read it.
+
+**How.** In the run's `metrics.jsonl`, every iteration: `charts/reward_abs_max` (the largest absolute reward the envs
+paid one step in the rollout; `family/<key>/reward_abs_max` names the family) and `losses/value_loss`. After the
+first iterations, and again before the run ships. A term's mean an episode is beside them (`reward/<term>`).
+
+**Reference.** The largest of 93,699 steps of twenty of 2.0.5.0's whole games is 21.3 (a failure ending's −20, its
+quit price and a walking term), and every term's largest payment there in one step would be 45;
+`rewards::STEP_REWARD_BOUND` is 100. On the fixed walking reward `charts/reward_abs_max` was 20.0-20.25 in each of
+the 7x0d teacher's first 20 iterations and 21.0-22.5 in the overworld teacher's, their value loss 0.2-5 and 4-11;
+`gen7-wallmaster-7x0d/7x0d`'s iteration 847 had a value loss of 4e24 and `gen7-overworld/r2`'s sixth 46,640.
+
+**Behind it:** [M33](training-mistakes.md#m33-an-unbounded-reward-term-trained-three-generations-of-the-7x0d-teacher-unseen-dec-4-22).
