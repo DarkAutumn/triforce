@@ -13,7 +13,7 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 |---|---|---:|---:|---|
 | 0 | sound driver, songs, effects | 7 | 6 (0 proven) | `song-data` (data) |
 | 1 | caves, persons, whirlwind; status bar, items, collision, damage, knockback | 34 | 33 | `common-code-header` (no code: segment and import declarations) |
-| 2 | title, story, file menu, save, ending, credits | 17 | 17 (3 proven) | none; one routine of `second-quest-bank-stub`, `Mmc1_SwitchBank_Bank2`, is left as assembly (mapper writes) |
+| 2 | title, story, file menu, save, ending, credits | 17 | 17 (4 proven) | none; one routine of `second-quest-bank-stub`, `Mmc1_SwitchBank_Bank2`, is left as assembly (mapper writes) |
 | 3 | pattern transfer | 1 | 1 | none |
 | 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
 | 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 41 | `room-layouts-ow`, `room-layouts-uw` (data) |
@@ -37,7 +37,7 @@ run with the default number is owed.
 |---|---|
 | `bank2/common-patterns.c` | proven (default sweep) |
 | `bank2/demo-tables-init.c` | proven (default sweep) |
-| `bank2/mode0-demo.c` | not proven |
+| `bank2/mode0-demo.c` | proven at sweep 2 (`Mode0Demo_Update_Sub2` reads the save files and formats them; it runs longer than a frame, so it has no recorded calls of its own); the default sweep is owed |
 | `bank2/demo-story-scroll.c` | not proven |
 | `bank2/title-animation.c` | proven at sweep 10; the default sweep is owed |
 | `bank2/register-eliminate-init.c` | not proven |
