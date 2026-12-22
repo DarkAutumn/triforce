@@ -89,6 +89,8 @@ def sweep(candidates: dict, references: Optional[list] = None, doors: Optional[d
     if doors is None:
         doors = records.known_doors(next((read.doors for read in candidates.values() if read.doors), None))
     shared = same_doors(candidates)
+    played = {row['door'] for read in candidates.values() for row in read.rows}
+    references = [ref.at_doors(played) for ref in references]
     notes = []
     if shared['left_out']:
         notes.append(f"doors not played by every candidate, left out of the pick: {', '.join(shared['left_out'])}")

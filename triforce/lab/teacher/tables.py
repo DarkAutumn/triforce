@@ -177,6 +177,7 @@ def table(candidate: Read, references: list, doors: Optional[dict] = None, repo:
     if doors is None:
         doors = known_doors(candidate.doors)
     cand = by_door(candidate.rows)
+    references = [ref.at_doors(cand) for ref in references]
     refs = [(ref, by_door(ref.rows)) for ref in references]
     codes = {}
     for ref, _ in refs:

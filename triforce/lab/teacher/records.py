@@ -163,6 +163,18 @@ class Read:
         rows = filter_rows(self.rows, doors, skip, families)
         return Read(self.name, rows, self.facts, self.paths, self.kind, self.doors)
 
+    def at_doors(self, doors: Iterable[str]) -> 'Read':
+        """The read at exactly these doors (a reference beside a candidate: the previous generation's teachers are
+        one read of every door, and a table's column is the doors the candidate played), with the sources that
+        played them."""
+        doors = set(doors)
+        rows = [row for row in self.rows if row['door'] in doors]
+        families = {row['family'] for row in rows}
+        facts = [fact for fact in self.facts
+                 if ('family' not in fact and 'families' not in fact) or fact.get('family') in families
+                 or families & set(fact.get('families') or ())] or self.facts
+        return Read(self.name, rows, facts, self.paths, self.kind, self.doors)
+
 
 def filter_rows(rows: list, doors=None, skip=None, families=None) -> list:
     doors, skip = tuple(doors or ()), tuple(skip or ())

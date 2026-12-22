@@ -183,6 +183,22 @@ def test_every_column_names_its_code_and_a_time_gap_between_two_codes_is_flagged
     assert tables.engine_changes('v1-1-g1111111-dirty', 'v1-1-g1111111') is None
 
 
+def test_a_reference_is_read_at_the_doors_the_candidate_played(tmp_path):
+    """The previous generation's teachers are one reference of every door (``reads/g5/*``): beside one teacher its
+    column, its total and its head are the doors that teacher played, and the runs that played them."""
+    new = records.load(write_read(tmp_path / 'new', 'darknut', plays('3_59n', 10, 1, lambda a, k: 300)), 'new')
+    write_read(tmp_path / 'g5' / 'darknut', 'darknut', plays('3_59n', 10, 1, lambda a, k: 320),
+               checkpoint='/s/runs/gen5-darknut/r1/ckpt.pt')
+    write_read(tmp_path / 'g5' / 'ganon', 'ganon', plays('9_42s', 10, 1, lambda a, k: 1300),
+               checkpoint='/s/runs/gen5-ganon/r1/ckpt.pt')
+    old = records.load(f"{tmp_path / 'g5'}/*", 'gen5')
+    assert len(old.rows) == 20 and len(old.facts) == 2
+    found = tables.table(new, [old], doors={})
+    assert found['totals']['gen5']['runs'] == 10 and found['totals']['gen5']['p50_sum'] == 320
+    text = tables.markdown(found)
+    assert 'gen5-darknut/r1' in text and 'gen5-ganon/r1' not in text and '9x42' not in text
+
+
 def test_the_games_own_visits_are_a_column_of_the_arrivals_played(tmp_path):
     new = plays('3_59n', 3, 2, frames=lambda a, k: 300)
     read = records.load(write_read(tmp_path / 'new', 'darknut', new, each=2), 'new')
