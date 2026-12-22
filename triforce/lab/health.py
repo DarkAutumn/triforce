@@ -62,6 +62,18 @@ consecutive iterations it logged is a COLLAPSE, the iterations named: every chec
 end is flagged whatever its rooms say (a healthy run rolls back rarely: ``gen5-ow-start/c1`` 4 of 300), and the run's
 verdict is ``collapse``.
 
+**A run frozen on the KL rollback** (2.0.6.0; ``gen7-darknut-5x05/c1``: 87 updates in a row rolled back from it514
+to its end at it600, ``gen5-ow-boulder/c1`` all 300): a rolled-back update restores the weights and the optimizer,
+so the next iteration tries the same step size from the same place, and a run can stay there for good.
+``ROLLBACK_STREAK`` (10) updates in a row rolled back (of the iterations that logged ``losses/kl_rollback``) is
+FROZEN: the flag names the streak's first iteration (the weights are the iteration's before it) and the last
+numbered checkpoint before it, every checkpoint from the streak's tenth iteration on is flagged whatever its rooms
+say, and the run's verdict is ``collapse``.  Of the 256 gen1-gen7 runs in the store on Dec 22, 250 never rolled
+back more than 5 updates in a row; the six with 10 or more: 300, 87 and 73 until or nearly until their ends, 45 and
+10 before the updates passed again, and 22 at the end of ``gen1-boss-aquamentus/s1r``, the teacher that collapsed
+there (``~/zelda/research/genfixes/rollback_streaks.txt``).
+``lab.train`` stops a run the iteration it is flagged (``--no-frozen-stop`` trains on).
+
 A checkpoint is healthy when none of its rooms is flagged, unjudged when none could be judged; the last healthy
 checkpoint is the latest healthy one.  A dip that recovered before a checkpoint flags only the checkpoints whose
 windows fall in it.
@@ -90,7 +102,7 @@ from typing import Iterable, Optional
 import numpy as np
 
 HEALTH_NAME = 'health.json'
-SCHEMA = 3
+SCHEMA = 4      # 4: FROZEN (``ROLLBACK_STREAK``, Dec 22)
 WINDOW = 30
 EPISODES = 100
 MIN_EPISODES = 20
@@ -118,6 +130,9 @@ ROLLBACK_KEY = 'losses/kl_rollback'  # 1 an iteration whose update the KL guard 
 ROLLBACK_WINDOW = 20               # consecutive logged iterations a rollback share is taken over
 ROLLBACK_SHARE = 0.5               # ... a COLLAPSE above this share (a run that never learns)
 ROLLBACK = 'kl_rollback'
+ROLLBACK_STREAK = 10               # updates in a row rolled back: FROZEN (a run stuck on the KL rollback)
+FROZEN = 'kl_rollback_streak'
+RUN_WIDE = (ROLLBACK, FROZEN)      # the run's flags, not a room's: every family's
 
 _ROOM = re.compile(r'^(?:family/([^/]+)/)?room/([^/]+)/([^/]+)/(episodes|success_rate)$')
 # HealthWatch (Dec 11): a start room's endings by entry, shares of its room-entry episodes (``triforce.metrics``).
@@ -525,16 +540,19 @@ def judge_families(families: dict, index: int, first: int, iterations: np.ndarra
 
 
 def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, episodes: int = EPISODES,
-          planned: Optional[int] = None) -> dict:
+          planned: Optional[int] = None, numbered: Iterable[int] = ()) -> dict:
     """Every checkpoint's verdict (``checkpoints``: iterations; one past the series' last is judged at its last):
     ``checkpoints`` (by iteration: ``healthy``, ``flags``, ``closest``: per metric the judged subject nearest its
     limit, ``judged``: the subjects with enough episodes, ``unjudged``: the others, ``families``), ``last_healthy``
     and the settings.  ``planned``: the iterations of a run still training (``planned_iterations``), whose first
-    ``BURN_IN`` sets no level: its checkpoints are judged as its end will judge them."""
+    ``BURN_IN`` sets no level: its checkpoints are judged as its end will judge them.  ``numbered``: the iterations
+    of the run's numbered checkpoints (a FROZEN flag names the last one before its streak)."""
     iterations = series.iterations
     prepared = [(subject, windows(subject, window, episodes)) for subject in series.subjects]
     first = burn_in_index(len(iterations), planned)
     rolled = rollback_windows(series)
+    streaks = rollback_streaks(series)
+    numbered = sorted(int(n) for n in numbered)
     result = {}
     for checkpoint in sorted(set(int(c) for c in checkpoints)):
         index = int(np.searchsorted(iterations, checkpoint, side='right')) - 1
@@ -564,13 +582,16 @@ def judge(series: Series, checkpoints: Iterable[int], window: int = WINDOW, epis
         for entry in entries:
             if entry['metric'] not in closest or entry['margin'] < closest[entry['metric']]['margin']:
                 closest[entry['metric']] = entry
+        frozen = judge_streak(streaks, index, iterations, numbered)
         collapse = judge_rollback(rolled, index, iterations)
-        flags = collapse + sorted((e for e in entries if e['flagged']), key=lambda e: e['margin'])
-        result[checkpoint] = {'healthy': False if collapse else not flags if judged else None, 'flags': flags,
-                              'closest': closest, 'judged': judged, 'unjudged': unjudged,
+        flags = frozen + collapse + sorted((e for e in entries if e['flagged']), key=lambda e: e['margin'])
+        result[checkpoint] = {'healthy': False if frozen or collapse else not flags if judged else None,
+                              'flags': flags, 'closest': closest, 'judged': judged, 'unjudged': unjudged,
                               'families': sorted({e['family'] for e in entries}), 'at': int(iterations[index])}
         if collapse:
             result[checkpoint]['collapse'] = [e['window'] for e in collapse]
+        if frozen:
+            result[checkpoint]['frozen'] = [e['window'] for e in frozen]
         if not judged:
             result[checkpoint]['why'] = (f"no room has {MIN_EPISODES} episodes in its window and a level from after "
                                          f"the run's first {BURN_IN:.0%}")
@@ -611,6 +632,55 @@ def judge_rollback(found: list[tuple[int, int, float]], index: int, iterations: 
             for start, end, share, count in spans]
 
 
+def rollback_streaks(series: Series) -> list[np.ndarray]:
+    """The runs of ``ROLLBACK_STREAK`` or more updates in a row that were rolled back, of the iterations that logged
+    ``ROLLBACK_KEY``: each the indices of its iterations into ``series.iterations``."""
+    if series.rollback is None:
+        return []
+    logged = np.flatnonzero(~np.isnan(series.rollback))
+    edges = np.diff(np.concatenate([[0], (series.rollback[logged] > 0).astype(np.int8), [0]]))
+    return [logged[start:end] for start, end in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1))
+            if end - start >= ROLLBACK_STREAK]
+
+
+def judge_streak(found: list[np.ndarray], index: int, iterations: np.ndarray, numbered: list[int]) -> list[dict]:
+    """The FROZEN flags at ``index`` (the module docstring, "A run frozen on the KL rollback"): ``rollback_streaks``'
+    streaks whose ``ROLLBACK_STREAK``-th iteration is there or before (``value``: its updates rolled back by then;
+    ``window``: its first iteration and its last by then; ``checkpoint``: the last of the ``numbered`` checkpoints
+    before its first iteration, None without one; ``holds``: the streak runs on at ``index``)."""
+    out = []
+    for streak in found:
+        if streak[ROLLBACK_STREAK - 1] > index:
+            break
+        count = int(np.searchsorted(streak, index, side='right'))
+        out.append(frozen_flag(count, int(iterations[streak[0]]), int(iterations[streak[count - 1]]), numbered,
+                               bool(count < len(streak) or streak[-1] == index)))
+    return out
+
+
+def frozen_flag(count: int, first: int, last: int, numbered: Iterable[int], holds: bool = True) -> dict:
+    """A FROZEN flag: ``count`` updates in a row rolled back, iterations ``first`` to ``last`` (``judge_streak``)."""
+    before = [int(n) for n in numbered if n < first]
+    return {'family': '', 'room': '', 'metric': FROZEN, 'value': count, 'limit': ROLLBACK_STREAK, 'flagged': True,
+            'margin': ROLLBACK_STREAK - 1 - count, 'window': [first, last],
+            'checkpoint': max(before) if before else None, 'holds': holds}
+
+
+def trailing_rollbacks(columns: Columns) -> tuple[int, Optional[int]]:
+    """(the updates in a row rolled back at the end of the rows ``columns`` holds, of those that logged
+    ``ROLLBACK_KEY``; the first of them's iteration, None without one): what ``lab.train`` asks after every
+    iteration, in the rows' own order (a training logs them in order) and without building a ``Series``."""
+    values = columns.columns.get(ROLLBACK_KEY)
+    count, first = 0, None
+    for row in range(len(values or ()) - 1, -1, -1):
+        if math.isnan(values[row]):
+            continue
+        if values[row] <= 0:
+            break
+        count, first = count + 1, int(columns.iterations[row])
+    return count, first
+
+
 def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
     from ..metrics import LONG_AFTER_KILL_FRAMES, LONG_AIMLESS_FRAMES, LONG_TAIL_FRAMES  # pylint: disable=C0415
     return {'schema': SCHEMA, 'window': window, 'episodes': episodes, 'min_episodes': MIN_EPISODES,
@@ -619,7 +689,8 @@ def settings(window: int = WINDOW, episodes: int = EPISODES) -> dict:
             'long_tail_frames': LONG_TAIL_FRAMES, 'long_after_kill_frames': LONG_AFTER_KILL_FRAMES,
             'long_aimless_frames': LONG_AIMLESS_FRAMES, 'curriculum_window': CURRICULUM_WINDOW,
             'curriculum_success': CURRICULUM_SUCCESS, 'point_window': POINT_WINDOW, 'starved_window': STARVED_WINDOW,
-            'starved_share': STARVED_SHARE, 'rollback_window': ROLLBACK_WINDOW, 'rollback_share': ROLLBACK_SHARE}
+            'starved_share': STARVED_SHARE, 'rollback_window': ROLLBACK_WINDOW, 'rollback_share': ROLLBACK_SHARE,
+            'rollback_streak': ROLLBACK_STREAK}
 
 
 def burn_in_index(rows: int, planned: Optional[int] = None) -> int:
@@ -667,12 +738,12 @@ def judge_run(run_dir, window: int = WINDOW, episodes: int = EPISODES, extra: It
     if final is None:
         raise ValueError(f"{run_dir / 'metrics.jsonl'}: no iteration logged")
     planned = planned_iterations(run_dir)
-    result = judge(series, [*numbered, final, *extra], window, episodes, planned)
+    result = judge(series, [*numbered, final, *extra], window, episodes, planned, numbered)
     verdict = result['checkpoints'][final]
     state = verdict['healthy']
     return {'schema': SCHEMA, 'run': str(run_dir), 'final': final, 'numbered': numbered, 'planned': planned,
             'families': sorted({s.family for s in series.subjects}),
-            'verdict': 'collapse' if verdict.get('collapse') else 'unjudged' if state is None
+            'verdict': 'collapse' if run_wide(verdict) else 'unjudged' if state is None
             else 'healthy' if state else 'flagged', **result}
 
 
@@ -796,20 +867,25 @@ def checkpoint_file(run_dir: Path, iteration: int, final: int) -> Path:
 
 def states(health: dict, families: Optional[Iterable[str]] = None) -> dict:
     """Each judged checkpoint's (state, flags) for ``families`` alone (none: every family): ``healthy``, ``flagged``
-    or ``unjudged`` (none of those families had a room to judge).  A COLLAPSE (``losses/kl_rollback``: the run's,
-    every family's) flags the checkpoint whatever the families."""
+    or ``unjudged`` (none of those families had a room to judge).  A COLLAPSE or FROZEN (``losses/kl_rollback``: the
+    run's, every family's) flags the checkpoint whatever the families."""
     wanted = set(families or ())
     found = {}
     for iteration, verdict in health['checkpoints'].items():
-        flags = [f for f in verdict['flags'] if not wanted or f['family'] in wanted or f['metric'] == ROLLBACK]
+        flags = [f for f in verdict['flags'] if not wanted or f['family'] in wanted or f['metric'] in RUN_WIDE]
         judged = [f for f in verdict.get('families', []) if not wanted or f in wanted]
-        if verdict.get('collapse'):
+        if run_wide(verdict):
             found[iteration] = ('flagged', flags)
         elif verdict['healthy'] is None or not judged:
             found[iteration] = ('unjudged', flags)
         else:
             found[iteration] = ('flagged' if flags else 'healthy', flags)
     return found
+
+
+def run_wide(verdict: dict) -> bool:
+    """A checkpoint's verdict holds a flag of the run, not of a room (``RUN_WIDE``: the rollback COLLAPSE, FROZEN)."""
+    return bool(verdict.get('collapse') or verdict.get('frozen'))
 
 
 def check_allowed(allowed: Iterable[str], names: Iterable[str]):
@@ -1074,11 +1150,18 @@ def flag_text(entry: dict) -> str:
     ``... long_tail 0.42 (lower 0.31) > 0.25 of 96, ...``, ``... tail 1098 > 640 frames, ...``, ``ow-start@d3first
     0:0x2f:cave/S curriculum_success 0.00 < 0.05, 273 curriculum episodes it1732-1831``, ``... curriculum_point 0.89
     never below 0.89, ...``, ``ow-start@d3first starved: 5.6 episodes an iteration < 17.0 (0.15 of the families'
-    median 113.2), it1732-1831``."""
+    median 113.2), it1732-1831``, ``FROZEN (KL rollback): 87 updates in a row rolled back, it514-600 (10 or more):
+    the weights are it513's; last checkpoint before it: it500``."""
     where = f"{entry['family']} {entry['room']}".strip()
     if entry['metric'] == ROLLBACK:
         return (f"COLLAPSE (never learning): {ROLLBACK_KEY} {entry['value']:.2f} > {entry['limit']:g} of "
                 f"{ROLLBACK_WINDOW} consecutive iterations, it{entry['window'][0]}-{entry['window'][1]}")
+    if entry['metric'] == FROZEN:
+        first, last = entry['window']
+        saved = ('no numbered checkpoint before it' if entry['checkpoint'] is None
+                 else f"last checkpoint before it: it{entry['checkpoint']}")
+        return (f"FROZEN (KL rollback): {entry['value']} updates in a row rolled back, it{first}-{last} "
+                f"({entry['limit']} or more): the weights are it{first - 1}'s; {saved}")
     if entry['metric'] == STARVED:
         sign = '<' if entry['flagged'] else '>='
         return (f"{entry['family']} starved: {entry['value']:.1f} episodes an iteration {sign} {entry['limit']:.1f} "
@@ -1110,8 +1193,8 @@ def report(health: dict) -> str:
     lines = [f"{health['run']}: final it{health['final']} {health['verdict']}; last healthy checkpoint: "
              + ('none' if health['last_healthy'] is None else f"it{health['last_healthy']}")]
     for iteration, verdict in sorted(health['checkpoints'].items()):
-        state = ('COLLAPSE' if verdict.get('collapse') else 'unjudged' if verdict['healthy'] is None
-                 else 'healthy' if verdict['healthy'] else 'FLAGGED')
+        state = ('COLLAPSE' if verdict.get('collapse') else 'FROZEN' if verdict.get('frozen')
+                 else 'unjudged' if verdict['healthy'] is None else 'healthy' if verdict['healthy'] else 'FLAGGED')
         mark = ' (final)' if iteration == health['final'] else ''
         lines.append(f"  it{iteration}{mark}: {state}" + (f" ({verdict['why']})" if verdict.get('why') else ''))
         shown = verdict['flags'][:4] if verdict['flags'] else list(verdict['closest'].values())

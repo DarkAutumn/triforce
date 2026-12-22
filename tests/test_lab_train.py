@@ -10,9 +10,10 @@ import pytest
 import torch
 
 from triforce import jobs, nets, registry
-from triforce.lab import record, train
+from triforce.lab import health, record, train
 from triforce.lab.collect import Teachers, task_yaml
 from triforce.specialist import load_specialist, task_files
+from triforce.ppo import PPO
 from triforce.runner import Policies
 
 from .conftest import ROOT, lab_start_task as start_task
@@ -385,3 +386,48 @@ def test_the_update_switches_are_recorded_and_printed(monkeypatch):
     assert switches == {'sync': True, 'shared_heads': False, 'rehearse_staged': False}
     text = train.switches_text(switches)
     assert 'TRIFORCE_PPO_SYNC=1' in text and 'two forwards' in text and 'plain rehearsal' in text
+
+
+def test_a_run_frozen_on_the_kl_rollback_stops_there_says_so_and_a_switch_trains_on(tmp_path, logs_dir, monkeypatch,
+                                                                                      capsys):
+    """Every update from the sixth on rolled back (``PPO.optimize`` made to say so): the run stops at iteration 15, the
+    tenth in a row, with its ``HEALTH:`` line, status ``frozen``, the flag in ``train_summary.json`` and
+    ``health.json``, and exit ``EXIT_FROZEN``; it is an ended run (no ``--resume``); ``--no-frozen-stop`` trains its 20
+    iterations as before and says it once."""
+    optimize, calls = PPO.optimize, []
+
+    def rolled_back(self, network, buffer):
+        stats = optimize(self, network, buffer)
+        calls.append(1)
+        if len(calls) >= 6:
+            stats['losses/kl_rollback'] = 1.0
+        return stats
+
+    monkeypatch.setattr(PPO, 'optimize', rolled_back)
+    common = ['--name', 'set', '--families', f'ow-start={start_task()}', '--parallel', '2', '--steps-per-update', '64',
+              ANY_ROUTE, '--device', 'cpu', '--models-dir', str(tmp_path), '--seed', '3', '--iterations', '20',
+              '--checkpoint-every', '4', '--arch', 'wide', '--arch-config', '{"hidden_dim": 32, "depth": 1}']
+    assert train.cli(['--run-id', 'frozen', *common]) == train.EXIT_FROZEN
+    run = tmp_path / 'set' / 'frozen'
+    flag = ("FROZEN (KL rollback): 10 updates in a row rolled back, it6-15 (10 or more): the weights are it5's; last "
+            "checkpoint before it: it4")
+    summary = run_summary(run)
+    assert (summary['status'], summary['iterations'], summary['frozen']) == ('frozen', 15, flag)
+    out = capsys.readouterr().out
+    assert f"[lab] stopping at iteration 15 of 20: {flag} (lab.health; --no-frozen-stop trains on)" in out
+    assert 'it15: FLAGGED: lab.health FROZEN (KL rollback): 10 updates' in out
+    assert f"[lab] set/frozen ended frozen at iteration 15 of 20: {flag}" in out
+    written = health.read_health(run)
+    assert written['verdict'] == 'collapse' and written['checkpoints'][15]['frozen'] == [[6, 15]]
+    assert registry.load_checkpoint(run)['iterations'] == 15
+    folder, = logs_dir.glob('*_lab-set')
+    assert json.loads((folder / 'training.json').read_text())['runs'][0]['status'] == 'frozen'
+    with pytest.raises(SystemExit, match=r'the run ended \(frozen\)'):
+        train.main(['--resume', 'set/frozen', *common])
+    calls.clear()
+    assert train.cli(['--run-id', 'on', '--no-frozen-stop', *common]) == 0
+    summary = run_summary(tmp_path / 'set' / 'on')
+    assert (summary['status'], summary['iterations']) == ('completed', 20) and 'frozen' not in summary
+    out = capsys.readouterr().out
+    assert out.count('the training goes on (--no-frozen-stop)') == 1 and '[lab] stopping' not in out
+    assert health.read_health(tmp_path / 'set' / 'on')['checkpoints'][20]['frozen'] == [[6, 20]]

@@ -372,6 +372,31 @@ losses/kl_rollback 1.00 > 0.5 of 20 consecutive iterations, it1-300`), and the r
 Checked on the store: `gen5-ow-boulder/c1` is a collapse at it1-300; `gen5-ow-start/c1` (4 of 300 rolled back, 1.3%)
 is healthy.
 
+**A run frozen on the KL rollback** (2.0.6.0, Dec 22). A rolled-back update restores the weights and the optimizer
+(`triforce/ppo.py`), so the next iteration tries the same step size from the same place, and a run can stay there:
+`gen7-darknut-5x05/c1` rolled back 87 updates in a row from it514 to its end at it600 (one gradient step each moved
+the policy by an approx_kl of 0.08-0.30, median 0.10, against the limit 0.08) and kept what the updates that passed
+at it510 (approx_kl 0.073 after one step) and it513 had left, its fight from E fallen from 0.97 to 0.05;
+`gen5-ow-boulder/c1` all 300. `health.ROLLBACK_STREAK` (10) updates in a row rolled back is **FROZEN**: every
+checkpoint from the streak's
+tenth iteration on is flagged for every family, the flag names the streak's first iteration and the last numbered
+checkpoint before it (`FROZEN (KL rollback): 87 updates in a row rolled back, it514-600 (10 or more): the weights are
+it513's; last checkpoint before it: it500`), and the run's verdict is `collapse`. Why 10: of the 256 gen1-gen7 runs
+in the store, 250 never rolled back more than 5 updates in a row; the six that reached 10 are the frozen runs (300,
+87 and 73 updates, until or nearly until their ends), two that thawed after 45 and 10 (`gen3-ganon/s1-c1` from it800,
+`gen1-boss-aquamentus/s1` from it666) and `gen1-boss-aquamentus/s1r` (22 from it701, the teacher that collapsed
+there). `~/zelda/research/genfixes/rollback_streaks.txt` has every run.
+
+**`lab.train` stops a frozen run** the iteration it is flagged, instead of rolling back the rest of its iterations
+(`gen7-darknut-5x05/c1` would have stopped at it523 of 600): it judges the run as at a checkpoint (the `HEALTH:` line
+with the flag first, the job's health, `health.json`), prints `[lab] stopping at iteration N of M: FROZEN ...`,
+saves its checkpoint and ends as an ended run: status `frozen` in `train_summary.json` (with the flag's text) and
+the log folder's plan, judged and sealed, exit `train.EXIT_FROZEN` (4), so a job waiting on it with `--after-ok` is
+skipped. Continue from the checkpoint the flag names with `--load` into a new run. `--no-frozen-stop` trains on as
+every run did before (the flag is still raised, and said once in the log); the switch is no part of the compared
+recipe (`manifest.RUN_PATHS`: a run from before it resumes, and is compared, without `--except`). Imitation runs
+log no rollback and are never flagged. `triforce train` (one family, no health check) is unchanged.
+
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 
@@ -464,7 +489,8 @@ late collapse (`triforce.lab.watch`; its docstring has the rules and the numbers
 columns; the columns take 56 MB at its 1831 iterations): it prints a `HEALTH:` line in its log, reports it as the
 job's `health` (`triforce job wait` says it at its first look and the moment it changes; `triforce job list` shows it,
 as it does SLOW) and writes `health.json` (`lab.health`'s verdicts, judged against the planned length, and `watch`).
-Nothing in it stops the training: a failure is a `HEALTH: ... not judged (...); the training goes on` line.
+Nothing in it stops the training (a failure is a `HEALTH: ... not judged (...); the training goes on` line) but a
+run FROZEN on the KL rollback, which is checked after every iteration ("A run frozen on the KL rollback" above).
 
 ```
 HEALTH: gen4-wizzrobe/s2 it456: FLAGGED: NEVER-LEARNED wizzrobe@d3first 9:0x10/S: success 0.002 (upper 0.007) of 1762 starts (1762 room, 0 curriculum) it357-456, best window 0.05 | probe due: python -m triforce.lab.watch --probe gen4-wizzrobe/s2@it456
