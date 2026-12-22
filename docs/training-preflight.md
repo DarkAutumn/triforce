@@ -23,7 +23,7 @@ each report's "Look here" and the items it points to.
 | stage | commands | items |
 |---|---|---|
 | Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; every rebuilt track's path beside the one it replaces; a changed price read room by room; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started), [P12](#p12-a-changed-price-what-a-hit-a-death-and-each-way-out-cost-room-by-room) |
-| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; `python -m triforce.evaluate --specialist specialists/<route>/KEY.yaml --checkpoint NAME/RUN --episodes-per-state 100` for each member, beside the previous teacher's the same way on the same starts; `python -m triforce.lab.teacher_check NAME/RUN --base-records OLD` (the exit check: every `LOOK` explained or fixed); the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
+| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; **from the previous model's arrivals** (docs/lab.md "Judging a teacher"): `python -m triforce.lab.teacher play NAME/RUN --harvest SNAPSHOT --out DIR --replays --ref OLD=DIR2 --ref games=games:FILE` (the table by door, each difference with its standard error and each column's code), `sweep` and `confirm` (the pick of its checkpoints, confirmed on seeds that did not choose it), `bombs`, `drops`, `waits`, `slots` (several runs of one teacher), `ledger`; `python -m triforce.lab.teacher_check NAME/RUN --base-records OLD` (the exit check: the same drawn starts or a refusal; every `LOOK` explained or fixed); the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter. A generation's launch: `python -m triforce.lab.teacher launch PLAN.yaml` (lanes by GPU memory, every read chained behind its training) | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
 | Stage 2 (record, imitation, correction) | `training_inputs.py --run NAME/RUN` for each teacher going in; the record's `--dry-run` | [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P9](#p9-the-job-started), [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room) |
 | PPO arm | `training_inputs.py --plays KEY=TASK_YAML ...` for every `--families` key; `training_starts.py report ... --arrivals own=HARVEST_CHAINS`; after the run, `training_inputs.py --run NAME/RUN` (its rehearsal line) | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P7](#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses), [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started) |
 | Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved; the segments from whole-game arrivals beside those from saved states: `python -m triforce.arrivals plan NAME --team TEAM --arrivals SET`, then `compare --dir FOLDER` | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
@@ -517,6 +517,18 @@ teacher that trades one room for another may be the better one; the one to catch
   by hearts on arrival and looked at before shipping; an earlier healthy checkpoint read the same way is the
   alternative to a final one that collapsed. A checkpoint picked out of several on the same episodes is confirmed on
   fresh ones (`--seed 10000`, the probe's `seed=` too; M27) before it ships.
+- **From the previous model's own arrivals, with the tool** (2.0.6.0; docs/lab.md "Judging a teacher"): `python -m
+  triforce.lab.teacher play NAME/RUN --harvest SNAPSHOT --out DIR --replays --ref OLD=... --ref games=games:FILE`
+  (a queue job) plays the checkpoint from every harvested arrival of its families, as the game brought each there,
+  and `table` puts it beside the previous teacher from the same arrivals and the games' own visits, door by door:
+  wins as counts, deaths, p50, p90, hits, each difference with its standard error. What it holds you to: every
+  episode of an arrival counts; a total is the exact sum of its doors; the head names the code each column ran on and
+  a time gap between two codes is marked `CODE?` (play both on one checkout where the networks load); the order is
+  wins and deaths, then time, then bombs, hits and drops; `sweep` picks among a run's checkpoints and `confirm`
+  refuses to confirm on the seeds that chose; WAIT is read in frames (`waits`), the bombs as wall or weapon and a
+  1,000 visits (`bombs`), the drops by room (`drops`). `ledger` drafts the row. The generation's trainings and
+  every read behind them are queued from one plan (`launch`: lanes by GPU memory; a room teacher continues its
+  group's network, fired when the group's run completes).
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals
   new=CHAINS...` (hearts on arrival and hearts lost a visit by door), and `scripts/room_arrivals.py LEVEL ROOM
   --chains old=preset:2.0.2.0 --chains new=CHAINS... [--scope S]` for one room paired by seed. Training success is
@@ -529,7 +541,9 @@ teacher that trades one room for another may be the better one; the one to catch
   The card's verdict is `PASS` or `LOOK`; **a teacher ships when every `LOOK` is explained and accepted, or fixed, on
   the record** (the run plan's `exit-<group>` item). Wins and hearts by start are not enough, and neither is the
   training log: 2.0.4.0's walkers logged 8.8 frames of 3x7b linger over their last 300 iterations against 191
-  evaluated.
+  evaluated. Since Dec 22 it refuses to compare unlike starts: each side's code says what its overlay's resets draw,
+  one side's draws are pinned on the other where they differ (the card says whose), and where no pin makes them alike
+  the check stops and names each draw (`--plan` shows it without playing); WAIT is judged by its frames.
 
 - **More than one run of a teacher: fill its slots from the best of them** (the owner, Dec 22: "when you happen to
   train multiple versions of the same teacher(s) [...] pick and choose either by monster group or by room to get the
@@ -545,6 +559,11 @@ teacher that trades one room for another may be the better one; the one to catch
   4. **Confirm the mix** on a second block of seeds against the best single run. If it isn't better, ship the single.
   5. **Seal each run and name its slots** in the team (`+family@route=RUN`, `+'family@route[ROOM]=RUN'`), and check
      from the recording that each slot's rows carry its own teacher's labels before the student trains.
+
+  Steps 2-4 are `python -m triforce.lab.teacher slots r1=DIR r2=DIR ... --confirm r1=DIR r2=DIR ...` (the reads
+  from `play` at 2 or more an arrival; the second set on another `--seed`): it names the best single run, moves a
+  family or a room only where clear, takes back each slot that does not repeat on the second block, says whether to
+  ship the mix or the single, and prints the slots.
 
 **Reference.** [`docs/preflight/reference.md`](preflight/reference.md) "The ships' health": 2.0.1.0's Aquamentus,
 Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are healthy. The exit check on 2.0.4.0's

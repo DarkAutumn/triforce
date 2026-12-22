@@ -689,3 +689,6 @@ def test_what_a_run_plays_of_the_arrivals(tmp_path):
     assert play.arrival_states(tmp_path, ['5_05']) == ['d3first_5_05c_h1_3', 'd3first_5_05e_h1_2']
     assert play.arrival_states(tmp_path, None, ['5_05']) == ['d3first_3_59n_h1_4', 'd3first_3_59s_h2_9']
     assert play.arrival_states(tmp_path, []) == []
+    names = ['d3first_3_59n_h1_4', 'd3first_3_59n_h2_4', 'd3first_3_59n_h3_4', 'd3first_3_5bw_h1_9']
+    assert play.first_of_each_door(names, 2) == ['d3first_3_59n_h1_4', 'd3first_3_59n_h2_4', 'd3first_3_5bw_h1_9']
+    assert play.first_of_each_door(names, None) == names

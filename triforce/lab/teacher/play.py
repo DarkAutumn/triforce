@@ -89,11 +89,24 @@ def arrival_states(folder: Path, doors: Optional[list] = None, skip=None) -> lis
     return kept
 
 
+def first_of_each_door(stems: list, limit: Optional[int]) -> list:
+    """The first ``limit`` arrivals of each door, by name (None: all): a smoke, or a quick look."""
+    if not limit:
+        return stems
+    kept, count = [], {}
+    for stem in stems:
+        door = records.door_of(stem)[0]
+        count[door] = count.get(door, 0) + 1
+        if count[door] <= limit:
+            kept.append(stem)
+    return kept
+
+
 def play(teacher: dict, harvest: str, out: Path, families: Optional[list] = None, doors: Optional[list] = None,
          skip: Optional[list] = None, episodes: int = 1, seed: int = SEED, replays: bool = False, parallel: int = 8,
-         act: Optional[str] = None, route: str = 'd3first', log=print) -> dict:
+         act: Optional[str] = None, route: str = 'd3first', log=print, limit: Optional[int] = None) -> dict:
     """Plays ``teacher`` (``teacher_check.resolve_teacher``) from the arrivals of ``harvest`` into ``out`` and returns
-    the read's manifest."""
+    the read's manifest.  ``limit``: only the first so many arrivals of each door."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
     from ... import _native, arrivals, provenance, registry, paths     # pylint: disable=import-outside-toplevel
     from ...evaluate import evaluate_specialist                        # pylint: disable=import-outside-toplevel
@@ -119,7 +132,7 @@ def play(teacher: dict, harvest: str, out: Path, families: Optional[list] = None
         folder = root / family
         if not folder.is_dir():
             raise PlayError(f"{root} holds no arrivals of {family}")
-        stems = arrival_states(folder, doors_wanted(rooms, doors), skip)
+        stems = first_of_each_door(arrival_states(folder, doors_wanted(rooms, doors), skip), limit)
         if stems:
             plan[family] = stems
     if not plan:
@@ -154,7 +167,7 @@ def play(teacher: dict, harvest: str, out: Path, families: Optional[list] = None
             'worktree': str(paths.ROOT), 'route': route, 'act': act, 'seed': seed, 'episodes_per_state': episodes,
             'harvest': {'name': root.name, 'path': str(root), 'model': manifest.get('model'),
                         'played': manifest.get('played')},
-            'asked': {'families': families, 'doors': doors, 'skip_doors': skip}, 'families': played,
+            'asked': {'families': families, 'doors': doors, 'skip_doors': skip, 'limit': limit}, 'families': played,
             'replays': replays, 'doors': {door: known[door] for door in sorted({r['door'] for r in rows})
                                           if door in known},
             'written': time.strftime('%Y-%m-%dT%H:%M:%S%z')}

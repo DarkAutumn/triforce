@@ -2,8 +2,10 @@
 
     python -m triforce.lab.teacher_check NEW (--base OLD [--base-code ROOT] | --base-records FILE|RUN)
         [--rooms 3x7b,9x30] [--families zol,gibdo] [--hearts full,half] [--episodes 100] [--seed 2000]
-        [--act MODE] [--parallel 16] [--out DIR] [--keep-replays] [--no-file] [--plan]      (a queue job)
+        [--act MODE] [--parallel 16] [--out DIR] [--keep-replays] [--no-file] [--plan] [--draws new|base]
+                                                                                              (a queue job)
     python -m triforce.lab.teacher_check --judge DIR                                          (re-judges DIR)
+    python -m triforce.lab.teacher_check --stamp-draws RECORD.json --base-code ROOT           (no play)
 
 The owner, Dec 12: "There should be exit criteria which says 'hey this teacher is acting weird, go look at it before
 calling the teacher done'."  ``lab.health``, ``lab.watch`` and the fixed-hearts reads catch a teacher that fails,
@@ -25,13 +27,29 @@ seed, episodes and act, ``merge_records``: the latest set holding every state as
 with its run in the store
 (kind ``teacher-check``; the base's too when it was played): the next generation's ``--base-records``.
 
+**The same drawn starts, or no comparison** (the lead, Dec 22).  The same states, seeds and hearts are not yet the
+same starts: each side's resets are drawn by its own checkout's task, and 2.0.5.0's darknut drew a full bag for half
+of 3x5b W's resets and exactly 4 or 8 bombs at 3x59 N where 2.0.6.0's follows the arrivals, so 2.0.6.0's check read
+835 frames against 488 there for the same play.  Before anything is played, each side's own code says what its
+overlay draws (``resolved_draws``: its ``ram_randomization`` as resolved; ``relevant_draws``: what bears on the
+rooms played).  Alike: played as they are.  Otherwise one side's draws are pinned on the other's overlay and
+resolved again (``settle_draws``: the new side's where the base's code takes them, else the base's; ``--draws``
+names the side), and both sides play those; when no pin makes them alike the check is refused and names each draw
+that differs.  A record keeps what its resets drew (``draws``) and the card says whose draws both played;
+``--base-records`` of a record without them (filed before Dec 22) is refused, until ``--stamp-draws RECORD
+--base-code ROOT`` has written them from the checkout the record was played on.  ``--plan`` prints all of it
+without playing.
+
 **A record** holds one row a visit (the start room's first visit of each episode): frames, hits, hearts lost, the
 decisions decoded (MOVE reversals: two decisions in a row moving opposite ways, W-E, N-S or diagonal, any length;
-WAITs; those waiting on an event Link set going, a tree burning, a bomb wall, the recorder's pond or a kill's drop,
-not counted: ``event_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and
+WAITs, and the frames they take, ``wait_frames``: each WAIT at its length, then the frames the replay shows; those
+waiting on an event Link set going, a tree burning, a bomb wall, the recorder's pond or a kill's drop, not counted:
+``event_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and
 left, and from the replay (the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
 asm:Damage_HandleWeaponHit@CheckDarknut, ``zelda-asm/c/bank1/weapon-damage-death.c``) the bombs that hurt nothing and
-those a Darknut parried.
+those a Darknut parried.  **WAIT is judged by its frames** (their share of the visit's frames), not its decisions
+(Waiting, Dec 21: a one-frame wait for a Leever to surface read like idling); where a side's record has no WAIT
+frames (filed before Dec 22, its replays gone) the decisions are judged and the metric's label says so.
 
 **The judge** (``RULES``; each metric of a room entry and hearts level, NEW against OLD, at least ``MIN_VISITS`` a
 side): a metric is flagged when it is worse by at least ``Z`` standard errors of the difference (two-sample: Welch for
@@ -379,7 +397,7 @@ def settle_draws(wanted: Optional[str], new: dict, base: dict, chosen: dict, res
     'differed': the differences found before any pin}.  ``wanted``: None tries the new side's draws on the base's
     overlay, then the base's on the new one's; 'new' or 'base' only that.  ``resolve_new(pins)`` and
     ``resolve_base(pins)``: ``resolved_draws`` of a side with the other's draws pinned (``resolve_base`` None: the
-    base is a stored record, which cannot be played again).  ``SystemExit`` (exit 2) naming each draw that differs
+    base is a stored record, which cannot be played again).  ``SystemExit`` (exit 1) naming each draw that differs
     when no pin makes them alike."""
     differed = draw_differences(new, base, chosen)
     if not differed:

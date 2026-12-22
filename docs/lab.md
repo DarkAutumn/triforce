@@ -577,6 +577,20 @@ triforce job run --express --agent A --task T --subtask exit-walkers --desc "Tea
   in `--base-records`, which merges the run's filed records (split jobs compose) by their seed, episodes and act, and
   compares against the latest such set that holds every state asked for; when none does it refuses, naming what each
   set lacks (2.0.5.1: a newer 4x12 check at 200 episodes used to hide every older room of `gen4-walkers/s1`).
+- **The same drawn starts, or no comparison** (the lead, Dec 22).  The same states, seeds and hearts are not yet the
+  same starts: each side's resets are drawn by its own checkout's task.  2.0.5.0's darknut drew a full bag for half
+  of 3x5b W's resets and exactly 4 or 8 bombs at 3x59 N, 2.0.6.0's follows the arrivals, and 2.0.6.0's check read 835
+  frames against 488 at 3x5b W for the same play.  So before anything is played each side's own code says what its
+  overlay draws (its resolved `ram_randomization`, as it bears on the rooms played).  Alike: played as they are.
+  Otherwise one side's draws are pinned on the other's overlay and resolved again, the new side's where the base's
+  code takes them, else the base's (`--draws new|base` names the side), and both sides play those; the card's
+  "Starts" line says whose and lists what differed.  When no pin makes them alike the check is refused (exit 1) and
+  names each draw that differs.  `--plan` prints all of it without playing: `gen7-darknut/c1` against
+  `gen5-darknut/r1-it001710` on gen62 names `room_bombs` (3x5b W), `room_bomb_counts` (3x59 N) and, in every room,
+  `bombs_share` 1.0 against 0.5.  A record keeps what its resets drew; `--base-records` of one filed before Dec 22
+  is refused until `--stamp-draws RECORD.json --base-code ROOT` has written them from the checkout it was played on
+  (refused when that checkout is at another commit).  Rooms whose draws cannot be made alike are judged from the
+  same arrivals instead ("Judging a teacher" below: no reset draw on either side).
 - Output (`--out`, default `target/teacher-check/<new>[-<rooms>][-<families>]`): `card.md`, `check.json`,
   `new.record.json`, `base.record.json`, `look/` (the flagged entries' worst visits), each side's overlays, batch
   command and logs.  Replays not kept for a flag are deleted at the end (`--keep-replays` keeps them).
@@ -584,7 +598,11 @@ triforce job run --express --agent A --task T --subtask exit-walkers --desc "Tea
 
 **What it measures**, per room entry (room and entry side, the start room's first visit of each episode) and hearts
 level: frames a visit (p50, p90, p99); hits and hearts lost a visit; dithering (MOVE reversals a visit: two decisions
-in a row moving opposite ways, W-E, N-S or diagonal, any length; WAIT's share of the decisions; decisions a visit);
+in a row moving opposite ways, W-E, N-S or diagonal, any length; **WAIT's share of the visit's frames**, each WAIT at
+the frames the replay shows it took, since Dec 22: counted by decisions, a one-frame wait for a Leever to surface at
+0x0b E or a Wizzrobe to step into line at 9x05 E read like idling (Waiting, Dec 21; 0x38 W's fixture has 19 WAITs
+in 33 decisions and 21 frames of them); the decisions' share is shown beside it and judged only where a side's
+record has no frames; decisions a visit);
 endings (wins, and each other ending's share: death, exit-wrong, no-damage, max-steps, stuck...); bombs (laid, 10th-kill
 tries, cheated, a visit; from the replay's RAM, frame by frame, the bombs whose blast hurt no monster and opened no
 wall, and those a Darknut parried: `ObjDir[bomb] | ObjDir[darknut]` vertical or horizontal,
@@ -630,7 +648,7 @@ a folder's kept replays for records scanned before (no `exempt`, or one from bef
 | hits a visit | higher | +0.15 | one more hit in about seven visits |
 | hearts lost a visit | higher | +0.25 | |
 | reversals a visit | higher | twice the base's and +1.0 | "well above": a fight reverses by itself |
-| WAIT share | higher | +0.10 | |
+| WAIT share of the frames | higher | +0.10 | the floor of the decisions' share, kept; not calibrated again on frames |
 | an ending's share (each but the wins) | higher | +0.03 | |
 | wins | lower | -0.03 | |
 | bombs hurting nothing, parried, a visit | higher | +0.15 | |
@@ -695,6 +713,90 @@ about 2 s a bombing replay on 12 processes.  Records are about 1 MB a teacher.
 fixed hearts); rooms after the start room (a one-room task's episode has one visit); the act mode's other draws
 (one seed); the spoiled bombs' look-ahead is the engine's `predict` re-run in Python (Bombs68's), not the critic's
 own.  A CUDA out-of-memory in an evaluation fails the job (`eval-batch` exits 1): queue it again.
+
+### Judging a teacher: `python -m triforce.lab.teacher` (TeacherTools, Dec 22)
+
+The exit check plays the task's walked start states at fixed hearts.  The judgement that settled 2.0.6.0's teachers
+was the other one: each checkpoint played **from the previous model's own arrivals** (the harvest snapshot: about
+300 arrival states a door from its whole games, each as the game brought it there, no reset draw), beside the
+previous teacher and the games themselves, door by door.  Three agents ran it for about 55 hours from untracked
+scripts (`../triforce-gen69/target/s1run206/`); `triforce/lab/teacher/` is those scripts as one tested tool, with
+what went wrong built in.  One CLI; the verbs that play or read replays are queue jobs, the rest read what is on
+disk in seconds:
+
+```
+P="triforce job run --agent A --task T --subtask S --desc ... --timeout 60m -- .venv/bin/python -m triforce.lab.teacher"
+$P play gen8-darknut/r1 --harvest 261219-gen7h --out target/s1run/reads/gen8-darknut-r1 --replays \
+      --ref gen7=target/s1run/reads/g7/'*' --ref games=games:target/s1run/ref/games.json
+$P games 261219-gen7h --out target/s1run/ref/games.json        # the games' own visits of the arrivals, once
+$P sweep gen8-darknut/r1 --harvest 261219-gen7h --out target/s1run/sweeps/darknut --last 4 --episodes 2
+$P confirm target/s1run/sweeps/darknut --seed 50000 --episodes 3
+$P bombs target/s1run/reads/gen8-darknut-r1 --scan
+T=".venv/bin/python -m triforce.lab.teacher"                   # no job: these read
+$T table DIR --ref old=DIR2 --ref games=games:FILE [--doors 3_59,3_5b] [--only-flags] [--md F] [--json F]
+$T sweep --read DIR;  $T confirm DIR --read;  $T bombs new=DIR old=DIR2;  $T drops new=DIR old=DIR2 --rooms 7x1c
+$T waits DIR --ref old=DIR2;  $T slots r1=DIR r2=DIR2 --confirm r1=DIR3 r2=DIR4;  $T ledger DIR --slot darknut --ref ...
+$T launch plan.yaml [--run] [--only TEACHER]
+```
+
+- **A read** (`records`, `play`) is a folder: `FAMILY.json` (the evaluation's records), `rows.json`, `read.json`
+  (the run, its checkpoint's SHA-1, the code and worktree that played it, the harvest, the first seed, the runs an
+  arrival).  `play` takes a run, a sealed checkpoint or `RUN@itN`; `--episodes N` an arrival from `--seed`,
+  `--doors` / `--skip-doors` (the start of a door's name: `7_0d`, `5_05`), `--families`, `--replays`.  A room
+  teacher's run plays its room alone and its group's run leaves that room out, by `lab.groups`.  A family's episodes
+  take the seeds `seed`, `seed + 1`, ... in the order of its states, so two reads at the same seed and N pair run
+  for run.  2.0.6.0's folders (`s1run206/arrive/*`, no `read.json`) and its `ref/visits.pkl` are read as they are.
+- **Every episode counts.**  2.0.6.0's sweep summary kept the first episode of each arrival, so a sweep at three an
+  arrival was judged on one (found Dec 21).  A row is an episode; an arrival is only the unit of chance: every
+  standard error is over the arrivals (three runs of one arrival are not three trials), and a difference between two
+  sides that played the same arrivals is paired by arrival (`stats`).
+- **The table** (`table`): by door, each column's wins of its runs, deaths, p50 and p90 of the winning runs' frames
+  and hits a visit; the first column minus each reference with its standard error; over the doors both played, the
+  totals and their differences.  **Wins are counts, and a total is the exact sum of its doors**, the doors printed
+  to the half frame: 2.0.6.0's darknut row said 14,373 and 14,361 wins and a p50 sum of 7,689 where the records hold
+  14,372, 14,360 and 7,687 (a mean of door rates rounded to a tenth, a sum of rounded medians).  References are
+  named: another read (`NAME=DIR`, several folders by a comma or a glob) or the games' own visits from the same
+  arrivals (`NAME=games:FILE`).
+- **Which code.**  The head names each column's run, SHA-1, code and seeds.  Where two columns ran different code,
+  a door whose time differs clearly either way carries `CODE?`: 2.0.6.0's Ganon read 190 frames faster than
+  2.0.5.0's teacher, each on its own code, with the engine's Ganon opening changed between them.  Where git has both
+  commits and no file under `crates/` or `routes.yaml` differs, the head says so and nothing is flagged.  Other
+  flags: `WINS` (clearly fewer wins than the reference), `SLOW` (p50 or p90 clearly higher, and by more than 8
+  frames).  Clear is two standard errors.
+- **The order** (`tables.judge`): wins and deaths; where those are within noise, time (the doors' p50 summed, then
+  p90); then weapon bombs spoiled, hits a visit, heart drops taken.  The lead's first rule for darknut c1 was on
+  deaths alone and left out speed (Dec 22).
+- **The sweep and its confirmation** (`sweep`, `confirm`): a run's last checkpoints and its final side by side,
+  the pick in the order, and what the noise cannot tell from the pick.  The best of several on the same episodes is
+  partly luck (M27), so `confirm` plays the pick and the candidates it is weighed against on other seeds and
+  refuses seeds the sweep played; the pick is `CONFIRMED` when no other is clearly better there, and the fresh
+  numbers are the ones to quote.
+- **The reads** (`bombs`, `drops`, `waits`): wall bombs against weapon bombs (a wall bomb's swing in the fuse
+  costs only the predicted kill; a spoiled weapon bomb is a waste), spoiled, a swing in the fuse, charged swings
+  (decided with a predicted target inside the blast box), bombs that hurt nothing, and weapon bombs a 1,000 visits
+  by room, so "100% spoiled" of one bomb in 900 visits reads as that; heart, fairy and bomb drops taken in winning
+  visits, with the hearts in and out; WAIT in frames by door.
+- **Several runs of one teacher** (`slots`; the owner, Dec 22; P11): the best single run first; a family, then a
+  room, leaves it only where another run is clearly better there (two standard errors on wins or deaths, or a p50
+  gap beyond twice the seed-to-seed spread of that gap: the spread between the blocks of seeds a read of N an
+  arrival holds, so play 2 or more); `--confirm` gives the same runs on a second block of seeds, each slot that does
+  not repeat goes back, and if the mix is not better than the single there it says to ship the single.  It prints the
+  team's slots (`+family@route=RUN`, `'+family@route[ROOM]=RUN'`).
+- **The launch plan** (`launch`; a YAML of the teachers, their `lab.train` arguments and the reads): lanes by GPU
+  memory from the queue's own records (`triforce job speed`'s peak by `--group`, else by games): the heavy
+  teachers one after another, the light beside them (two 9 GB trainings side by side filled the card, Dec 20); every
+  read `--after` its training `--after-ok`, so reads run whoever is awake; a room teacher (`continues: GROUP`:
+  a hard room's teacher continues its group's network, decisions 2026-12-20) is a job that fires when the group's
+  run completes and queues the continuation at the end of its lane, since `--load` is resolved when a job is
+  queued.  It prints the queue commands as a script; `--run` queues them and keeps every id in `queued.tsv`.
+- **The ledger row** (`ledger`): the numbers above as one Markdown row, to edit and hand to the lead.
+
+Checked against 2.0.6.0's stored reads (`tests/test_lab_teacher.py`, where that folder is): the rooms late sweep
+picks it1274, 14,396 won of 14,400, p50 summed 11,099; darknut c1 against r2-it1710 on seeds 80000, 14,372 (99.81%)
+against 14,360 (99.72%) of 14,400, p50 summed 7,581.5 against 7,687.  **Not covered:** `play` judges a slot from
+arrivals of the previous model's games, not the team's chains (P11's third bullet stays); the standard errors
+assume arrivals are independent draws; the time flags' 8-frame floor and the WAIT floor were not calibrated on
+split halves as the exit check's were.
 
 ### The recipe on record
 

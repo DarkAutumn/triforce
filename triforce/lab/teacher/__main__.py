@@ -3,11 +3,11 @@
     play CKPT --harvest SNAP --out DIR [--episodes N] [--seed S] [--doors 7_0d,..] [--skip-doors ..] [--families ..]
          [--replays] [--ref NAME=DIR|NAME=games:FILE ...]         a run or checkpoint from the arrivals (a job)
     games SNAP --out FILE                                         the games' own visits of the arrivals (a job)
-    table DIR [--ref ...] [--only-flags]                          wins, deaths, p50, p90, hits by door, ± each difference
+    table DIR [--ref ...] [--only-flags]                          wins, deaths, p50, p90, hits by door, ± differences
     sweep RUN --harvest SNAP --out DIR [--last K | --its N,N] [--episodes N] [--seed S]     (a job)
     sweep --read DIR [--ref ...]                                  the checkpoints side by side and the pick
     confirm DIR --seed S [--episodes N] [--against LABEL,..]      the pick again on fresh seeds (a job; --read: no play)
-    bombs [LABEL=]DIR ... [--scan]                                wall and weapon bombs, spoiled, charged swings (--scan: a job)
+    bombs [LABEL=]DIR ... [--scan]                                wall and weapon bombs, spoiled, charged swings
     drops [LABEL=]DIR ... [--rooms 7x1c]                          heart, fairy and bomb drops taken in winning visits
     waits DIR [--ref ...]                                         WAIT in frames by door
     slots NAME=DIR ... [--confirm NAME=DIR ...]                   several runs of one teacher: the team's slots
@@ -81,7 +81,7 @@ def cmd_play(args) -> int:
     require_job()
     play.play(_teacher(args.checkpoint), args.harvest, args.out, _list(args.families) or None,
               _list(args.doors) or None, _list(args.skip_doors) or None, args.episodes, args.seed, args.replays,
-              args.parallel, args.act, args.route, _log)
+              args.parallel, args.act, args.route, _log, args.limit)
     args.doors = args.skip_doors = args.families = None     # the read is already narrowed
     _, _, found = _table(args, args.out)
     Path(args.out, 'table.md').write_text(tables.markdown(found) + '\n', encoding='utf-8')
@@ -129,7 +129,7 @@ def cmd_sweep(args) -> int:
         play.play({'name': name, 'checkpoint': str(checkpoint), 'run_dir': teacher['run_dir']}, args.harvest,
                   Path(args.out) / label, _list(args.families) or None, _list(args.doors) or None,
                   _list(args.skip_doors) or None, args.episodes, args.seed, False, args.parallel, args.act,
-                  args.route, _log)
+                  args.route, _log, args.limit)
     args.doors = args.skip_doors = args.families = None
     _, found = _sweep_read(args, Path(args.out))
     Path(args.out, 'sweep.md').write_text(sweep.markdown(found) + '\n', encoding='utf-8')
@@ -151,7 +151,7 @@ def _replay_facts(read: records.Read) -> dict:
     return {'teacher': {'name': fact.get('teacher') or str(checkpoint), 'checkpoint': str(checkpoint),
                         'run_dir': str(fact.get('run_dir') or locate(checkpoint)[0])},
             'harvest': (fact.get('harvest') or {}).get('path'), 'families': families, 'doors': doors,
-            'skip': asked.get('skip_doors'), 'act': fact.get('act')}
+            'skip': asked.get('skip_doors'), 'act': fact.get('act'), 'limit': asked.get('limit')}
 
 
 def cmd_confirm(args) -> int:
@@ -189,7 +189,8 @@ def cmd_confirm(args) -> int:
             if not harvest:
                 raise sweep.SweepError(f"{name}: its read does not name its harvest; give --harvest")
             play.play(again['teacher'], harvest, fresh_dir / name, again['families'], again['doors'], again['skip'],
-                      args.episodes, args.seed, args.replays, args.parallel, again['act'], args.route, _log)
+                      args.episodes, args.seed, args.replays, args.parallel, again['act'], args.route, _log,
+                      args.limit or again['limit'])
     fresh = sweep.load(fresh_dir)
     found = sweep.confirm(pick, fresh, candidates)
     text = sweep.confirm_markdown(found)
@@ -310,6 +311,7 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument('--parallel', type=int, default=8)
         p.add_argument('--act', help="act mode (default the team's)")
         p.add_argument('--route', default='d3first')
+        p.add_argument('--limit', type=int, metavar='N', help="only the first N arrivals of each door (a smoke)")
 
     def output(p):
         p.add_argument('--md', help="write the Markdown here too")

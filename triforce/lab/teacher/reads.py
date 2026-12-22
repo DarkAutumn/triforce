@@ -130,7 +130,8 @@ def replay_bombs(path: str) -> list:
                 spoiled |= any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3]) and h[0] <= window
                                for h in real)
         fuse_end = blast or stop
-        swing_frames = [f for f, _, other in steps[x['index'] + 1:] if other.split()[0] in SWINGS and end <= f < fuse_end]
+        swing_frames = [f for f, _, other in steps[x['index'] + 1:]
+                        if other.split()[0] in SWINGS and end <= f < fuse_end]
 
         def inside(at, s, slot=slot):   # _overlaps' box (asm:Bomb_CheckBombOrFireVsMonster) without its blast state
             mx, my = at['x'][s] + (4 if at['attr'][s] & 0x40 else 8), at['y'][s] + 8
@@ -240,8 +241,12 @@ def bomb_tables(columns: dict) -> str:
         cells = []
         for name in names:
             c = counts[name].get((room, kind))
-            cells.append('-' if not c else f"{c['bombs']}, {c.get('spoiled', 0)} ({c.get('spoiled', 0) / c['bombs']:.0%}), "
-                                           f"{c.get('swing', 0) / c['bombs']:.0%}, {c.get('nothing', 0) / c['bombs']:.0%}")
+            if not c:
+                cells.append('-')
+                continue
+            spoiled, laid = c.get('spoiled', 0), c['bombs']
+            cells.append(f"{laid}, {spoiled} ({spoiled / laid:.0%}), {c.get('swing', 0) / laid:.0%}, "
+                         f"{c.get('nothing', 0) / laid:.0%}")
         lines.append(f"| {room} | {kind} | " + ' | '.join(cells) + ' |')
     lines += ['', "Weapon bombs' swings (charged: a swing decided with a predicted target inside the blast box):", '',
               '| room | ' + ' | '.join(f"{n}: weapon bombs, with a swing, swing decisions, charged, spoiled with a "
@@ -314,16 +319,19 @@ def drops_table(columns: dict, rooms: Optional[list] = None) -> str:
     found = {name: drops(rows, rooms) for name, rows in columns.items()}
     every = sorted({room for cells in found.values() for room, c in cells.items()
                     if rooms or c['hearts_dropped'] or c['fairies_dropped'] or c['bombs_dropped']})
-    lines = ['| room | read | winning visits | hearts dropped | taken | fairies dropped | taken | bombs dropped | taken '
-             '| hearts at entry | at the exit |', '|---|---|---:|---:|---|---:|---|---:|---|---:|---:|']
+    lines = ['| room | read | winning visits | hearts dropped | taken | fairies dropped | taken | bombs dropped | '
+             'taken | hearts at entry | at the exit |', '|---|---|---:|---:|---|---:|---|---:|---|---:|---:|']
     for room in every:
         for name in columns:
             c = found[name].get(room)
             if not c:
                 lines.append(f"| {room} | {name} | 0 | | | | | | | | |")
                 continue
-            taken = lambda kind: (f"{c[f'{kind}_taken']:.0f} ({c[f'{kind}_taken'] / c[f'{kind}_dropped']:.0%})"  # noqa: E731
-                                  if c[f'{kind}_dropped'] else '-')
+
+            def taken(kind, c=c):
+                dropped = c[f'{kind}_dropped']
+                return f"{c[f'{kind}_taken']:.0f} ({c[f'{kind}_taken'] / dropped:.0%})" if dropped else '-'
+
             lines.append(f"| {room} | {name} | {c['visits']:.0f} | {c['hearts_dropped']:.0f} | {taken('hearts')} | "
                          f"{c['fairies_dropped']:.0f} | {taken('fairies')} | {c['bombs_dropped']:.0f} | "
                          f"{taken('bombs')} | {c['entry'] / c['visits']:.2f} | {c['exit'] / c['visits']:.2f} |")
@@ -386,7 +394,10 @@ def waits_table(found: dict, only_flags: bool = False) -> str:
              '| step | room | from | ' + ' | '.join(names) + ' | ' +
              ' | '.join(f"Δ share {n}" for n in names[1:]) + (' | ' if names[1:] else '') + 'flags |',
              '|---:|---|---|' + '---|' * (2 * len(names))]
-    cell = lambda c: '-' if c is None else f"{c['frames']:.1f} frames, {c['share']:.1%}, {c['decisions']:.2f}"  # noqa: E731
+
+    def cell(c):
+        return '-' if c is None else f"{c['frames']:.1f} frames, {c['share']:.1%}, {c['decisions']:.2f}"
+
     for row in found['rows']:
         if only_flags and not row['flags']:
             continue
