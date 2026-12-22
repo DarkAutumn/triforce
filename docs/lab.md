@@ -1010,9 +1010,16 @@ records (a header with the criteria version and the code commit, then only the q
 frames in the replay, the bag on entry, the clock, waits and reversals, the entry state) with
 `<SET>.visits.summary.json` (every visit's frames per step, the failures by reason) and `<SET>.visit-states/` (each
 qualifying visit's arrival, or the identical one of a harvest named instead). `sample SETS --n 150` takes N visits a
-room by the owner's rule (the qualifying visits under the 10th percentile of all the room's visits' frames, else the
-20th, else all of them and the gap; the hearts x bombs groups in proportion, the clock about 5% of a group, one
-visit a game, fewer waits and reversals first); `report SETS --scripted data/demos/NAME` writes the coverage report.
+room by the owner's rule (the qualifying visits under the 10th percentile of the visits' frames, else the 20th, else
+all of them; the hearts x bombs groups in proportion, the clock about 5% of a group, one visit a game, fewer waits
+and reversals first), stratum by stratum since Dec 22: a room's visits are split by whether the route's objective was
+to fight there and by whether a heart or a fairy lay in reach while Link was hurt, N is shared among the strata as
+all the room's visits split, failing ones included, and the rule runs in each on its own visits' frames, so a
+room's fights and its hurt drops are shown as often as arrivals meet them and not lost to its fastest crossings. A
+stratum with fewer qualifying visits than its share is taken whole and the rest goes to the room's others; the
+sample's header and the report's "The strata" mark it **short** (the games must supply more there). An index built
+before the strata gets them from the set's records when it is read. `report SETS --scripted data/demos/NAME`
+writes the coverage report.
 A change to a criterion bumps `CRITERIA_VERSION`, and every reader refuses an index of another version: build again.
 A set of another version is judged on its own route: `--route-steps FILE` (the table its code's
 `_native.route_steps` writes; `scripts/visit_index_checks.py` shows the one-liner).
