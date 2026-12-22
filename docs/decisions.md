@@ -5003,3 +5003,22 @@ holds the research, the design and the proof.
   rate a WAIT beside a target has always paid, and the stalling penalty outweighs it. Kept (the lead).
 - A step reward beyond 100 is refused in debug builds and the Rust suite; the trainer charts
   `charts/reward_abs_max`. Of 93,699 real steps compared, the 88,661 outside any gap pay bit for bit what they did.
+
+
+## 2026-12-22 — The 100% route's standing answers (the owner, Dec 11 and Dec 15, filed late)
+
+- **What 100% means** (Dec 11): all heart containers and Triforce pieces, the Magical Sword and Magical Boomerang,
+  both bomb upgrades, the Bow and Silver Arrows, the Red Candle, the Recorder, the Letter, the Magical Rod and Book,
+  the Raft and Ladder, the Red Ring, the Magical Key, the Power Bracelet. No magic shield; potions optional and not
+  routed; "We never farm rupees."
+- **His route** (Dec 11), verbatim in `docs/routes/hundred.md`.
+- **Rupees** (Dec 15): "Add 0x28's tree. We take that one. For now we don't add the 10 rupee other ones. [...] For
+  the 100% route, we rely on some rupee drops." 21 rupees of drops are needed by Level 6's Gohma.
+- **The barrier** (Dec 15): the status bar's edge in ox6d, passed by a block clip, not ox6d's tree.
+- **3x4b's key** (Dec 15): left on the 100% route, taken on any% ("in the 100% route we should skip the 4b key").
+- **Potions** (Dec 11): no POTION action now ("only if we decide to add it later").
+- **The line** (the lead, Dec 22): branch `hundred2` (`43ba9547`), carried onto r45-int's code by cherry-pick with `d3first`
+  proven unchanged (275 route steps byte-identical; 40 power-on games identical run for run). It stays on its branch
+  until 2.0.6.0 has landed, then becomes the next version's base. The next version is both a 100% run and an any%
+  run; any% is today's `d3first` (the owner, Dec 22). The questions two routes raise:
+  `~/zelda/research/hundred/TWO-ROUTES.md` §5.

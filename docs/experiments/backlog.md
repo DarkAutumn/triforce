@@ -1865,3 +1865,43 @@ here is scheduled; each names its first test.
   proven. Resume when 2.0.6.0's jobs no longer fill the queue: `~/zelda/research/handoff/asmc-tools/proofs.md` has
   the remaining proofs in order as ready commands and the default sweeps owed; the save-file routines are expected to
   be provable on played and forced calls only. At the merge: `scripts/asmc/protos.py`, then `protodiff.py`.
+
+**The 100% line (Hundred, Dec 22; branch `hundred2`, `~/zelda/research/hundred/`):**
+
+Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hundred`" and "`hundred-wire`" by
+`hundred2` (`docs/hundred-wiring.md` stays on `hundred-wire`: it was not carried), and add:
+
+- **A candle fire's burn is credited a step late** (Hundred, Dec 22; `~/zelda/research/hundred/AUDIT.md` Finding 1).
+  The look-ahead starts when the fire comes to rest (`GameView::animation_state`: a fire is active in state `$22`
+  only), a step or more after CANDLE; a burn while it flies goes to whichever step it falls in. Paid once and in
+  full, to the wrong step. Before the candle is "uncapped" as a weapon: follow the fire from state `$21`
+  (`zelda::change`), and decide whether `fire_active` should too (an observation meaning change). The test is written
+  and ignored: `crates/zelda/tests/hundred_items.rs::a_candle_fires_burn_is_credited_to_the_step_that_lit_it`.
+- **Hearts are read in halves; a ringed hit can be invisible** (Hundred, Dec 22; AUDIT Finding 2).
+  `GameView::health` counts half hearts. With the blue ring a touch takes a quarter, with the red an eighth: off full
+  hearts `health_lost` is 0. For a run with the red ring (100%; any% before 2.0.3.0): read hearts in 256ths for the
+  reward, or leave it. A reward decision.
+- **Cheated candles are not in "uncheated"** (Hundred, Dec 22). The candle cheat's count (`cheated_candles`,
+  `_native.CHEAT_ITEMS`) is in every chain record at 0; `run_stats.ITEM_RUN_FIELDS` still lists bombs, keys and
+  rupees. When a route turns `cheats: {blue_candle: true}` on, add it there and read older stats files as 0.
+- **The wand's executor shares the attack's turn loop but not its swing wait** (Hundred, Dec 22).
+  `Executor::run_attack` keeps its own press-and-wait (it plays the split swing's turn); `press_and_wait` is the
+  wand's. When WAND becomes an action kind with the split swing's forms (action schema 6), the two become one.
+- **ox27's wrap rows `$55`-`$6D` land Link in a closed pocket of ox26** (HundredScout, Dec 15): to fence off in
+  game.yaml (`wrap_in: [7, 10]`) when ox27 and ox26 become route data.
+- **The 100% route as data: what is left after `hundred-a`** (`docs/routes/hundred.md` "The route as data"): cave
+  rooms for ten caves, waypoints for seven items, the wrap keys of ox26 and ox27, the `shortcut` entry and exit, the
+  bracelet's rock in the MOVE mask, the bomb-upgrade men and the letter as objectives, WAND.
+- **A walk resumed inside a stretch loses the stretch's plain doors** (Hundred, Dec 22; read in the code, not run:
+  `triforce/entry_states.py` `walk`). A resumption deletes every door whose route step is past `--start-step`
+  ("the abandoned branch"), and a stretch's plain way is walked only when the stretch's first clip step is crossed.
+  The plain steps' indexes lie between the clip way's and the rejoin's, so `--start-step` at a later clip step of
+  the stretch deletes the plain doors and never walks them again; nothing says so. Either refuse such a
+  `--start-step` naming the stretch's first step, or walk the branch again. (`d3first`'s stretches too.)
+- **`hundred-a`'s open route data** (Hundred, Dec 22): 2:0x4f has no `requires_bombs` (no bomb on demand at its N
+  wall; the walk leaves Level 4 with one bomb); its bomb reserves are `d3first`'s numbers, no `bomb_rules:`; 3:0x4b
+  is `clear: false`; the tags goriya (2:0x4f) and trap-room (2:0x3f) are a first guess; the lake has no plain way.
+  Each is one line of data and none is decided.
+- **The walk of `hundred-a` stands at step 73** (Hundred, Dec 22; `~/zelda/research/hundred/WALK.md`): 71 of 98
+  steps walked, none failed; the lake and Level 2 wait for the queue. Its states are not installed: installing makes
+  every task without `state_routes:` draw them.
