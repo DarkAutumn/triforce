@@ -43,4 +43,17 @@ static inline bool RoomLayout_ColumnDirectoryInBank5(void)
     return true;
 }
 
+/* The story demo's item parade has a slot to give: one of object slots $01-$0A is not shown (ObjState not 0).
+ * Demo_SpawnLineItems searches down from slot $0A with no end, and the right-hand item takes the slot below the
+ * one found (below slot 1, Link's slot 0); the parade's rows scroll off (Demo_FreeScrolledOffObjects) well before
+ * ten slots are in use. */
+static inline bool Demo_ParadeHasFreeSlot(void)
+{
+    for (int slot = 0x0A; slot >= 1; slot--) {
+        if (ObjState[slot] != 0)
+            return true;
+    }
+    return false;
+}
+
 #endif

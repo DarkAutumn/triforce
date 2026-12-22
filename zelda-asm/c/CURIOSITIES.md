@@ -6627,7 +6627,7 @@ save file (file B). Saving writes the checksums over the code; every level load 
 ```
 [asm/bank1/modeb-cave-save-sprites.asm](../asm/bank1/modeb-cave-save-sprites.asm) notes that the stored checksum "does not survive a reset". It is
 harmless because the save sequence commits file B to file A straight away ([asm/bank2/mode1-init-save-files.asm](../asm/bank2/mode1-init-save-files.asm),
-`Save_CommitOrRepairFiles` [[asm](../asm/bank2/mode1-init-save-files.asm#L82)]), before any cave can run.
+`Save_CommitOrRepairFiles` [[asm](../asm/bank2/mode1-init-save-files.asm#L82) · [c](bank2/mode1-init-save-files.c#L76)]), before any cave can run.
 
 **Interest:** ★★★ "The game saves on top of its own code" is a great one-liner.
 **Probably known?** Likely new outside disassembly circles.

@@ -11,19 +11,53 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 
 | Bank | What it holds | Topic files | With C | Not yet in C |
 |---|---|---:|---:|---|
-| 0 | sound driver, songs, effects | 7 | 0 | all (assembly only) |
+| 0 | sound driver, songs, effects | 7 | 6 (0 proven) | `song-data` (data) |
 | 1 | caves, persons, whirlwind; status bar, items, collision, damage, knockback | 34 | 33 | `common-code-header` (no code: segment and import declarations) |
-| 2 | title, story, file menu, save, ending, credits | 17 | 2 | all but `common-patterns` and `demo-tables-init` (assembly only) |
+| 2 | title, story, file menu, save, ending, credits | 17 | 17 (2 proven) | none; one routine of `second-quest-bank-stub`, `Mmc1_SwitchBank_Bank2`, is left as assembly (mapper writes) |
 | 3 | pattern transfer | 1 | 1 | none |
 | 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
 | 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 41 | `room-layouts-ow`, `room-layouts-uw` (data) |
 | 6 | level data, transfer buffers | 5 | 1 | `quest2-replacements`, `level-blocks-common-data`, `transfer-bufs-static` (data) |
 | 7 | reset, NMI, modes, play update, Link, weapons, object tables | 28 | 27 | `reset-mmc1-vectors` (mapper writes; left as assembly) |
 
-Every file with C here is proven, with the caveats below: all of the code the game runs while it is played, from
-the start of a game to the ending (apart from the reset code in bank 7), and the transfer of a level's patterns
-(bank 3). The sound driver (bank 0) is assembly only; so are the title, the file menus, saving, the ending and
-the credits (bank 2), whose files are being written in C one by one.
+Every file with C in banks 1 and 3 to 7 is proven, with the caveats below: all of the code the game runs while it
+is played, from the start of a game to the ending (apart from the reset code in bank 7), and the transfer of a
+level's patterns (bank 3). In banks 0 and 2 the C is written and compiles, and is proven only where the list
+below says so.
+
+## Banks 0 and 2: written, not all proven
+
+The sound driver (bank 0) and the title, the file menus, saving, the ending and the credits (bank 2) are written in
+C. A file listed as **not proven** has not been compared with the assembly yet: read it as a draft that may be
+wrong. Their proofs use fewer swept calls per routine than the other banks' (10 instead of 40; 4 for the routines
+that read whole save files), the machine being busy; a file proven so says "sweep 10" or "sweep 4" here, and the
+run with the default number is owed.
+
+| File | State |
+|---|---|
+| `bank2/common-patterns.c` | proven (default sweep) |
+| `bank2/demo-tables-init.c` | proven (default sweep) |
+| `bank2/mode0-demo.c` | not proven |
+| `bank2/demo-story-scroll.c` | not proven |
+| `bank2/title-animation.c` | not proven |
+| `bank2/register-eliminate-init.c` | not proven |
+| `bank2/register-eliminate-update.c` | not proven |
+| `bank2/register-name-input.c` | not proven |
+| `bank2/register-cursor-sprites.c` | not proven |
+| `bank2/mode1-init-save-files.c` | not proven |
+| `bank2/mode1-slot-tiles.c` | not proven |
+| `bank2/mode1-menu-update.c` | not proven |
+| `bank2/moded-save.c` | not proven |
+| `bank2/mode13-ending-init.c` | not proven |
+| `bank2/mode13-win-game.c` | not proven |
+| `bank2/credits.c` | not proven |
+| `bank2/second-quest-bank-stub.c` | not proven |
+| `bank0/drive-audio-tune0.c` | not proven |
+| `bank0/sound-effects.c` | not proven |
+| `bank0/tune1-and-samples.c` | not proven |
+| `bank0/note-emit-vibrato.c` | not proven |
+| `bank0/drive-song.c` | not proven |
+| `bank0/song-note-tables.c` | not proven |
 
 ## Caveats
 
