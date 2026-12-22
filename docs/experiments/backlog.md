@@ -1827,3 +1827,15 @@ here is scheduled; each names its first test.
   `teacher launch PLAN --run` once on a two-teacher plan with a room continuation before depending on it; give WAIT
   share and drops taken the same spread-by-run rule as the bombs. Closed by the tool: "the exit check compares unlike
   starts", "count WAIT in frames".
+- **Dec 22 closures and what is left of them (GenFixes):** the flaky pool test is fixed (`0c202e62`: the test's race;
+  1 in 62 runs before, 0 in 51 after). The KL-rollback freeze is flagged and stopped; still to do: continue
+  `gen7-darknut-5x05/c1` from it500 with and without `--rollback-lr-factor 0.5` on the same seed before any recipe
+  uses it, and what set off the step at it510 is open. The sampler is fixed (`451bcc16`): next generation, build the
+  index with it, sample, and read P2's snapshot check before a teacher trains. **19 strata ran short (212 visits):
+  7x1c W 63, 7x1a cave 33, 7x29 cave 28, 8x5e S 20, 6x68 S 16, 5x24 E 15: more games of the same habit will not
+  supply them; the demonstration rewrite could (re-walk a hurt visit to take the drop), to be designed.**
+- **The 32-tile cap, measured** (GenFixes, `~/zelda/research/genfixes/target32.md`; 227,430 decisions of 2.0.5.0's
+  games): 2.7% of decisions read 32 tiles or more, and another 2.7% read the same 1.0 with no path at all; 37 of 267
+  steps. Every visit of all 18 equipment-room steps (22-33% of their decisions), ox1e E>W 79%, 3x4b S 11.7% of
+  decisions (up to 63 in a row), 9x14 8.9%. No path: ox55 N 47%, 3x4a E 28%, 7x0d W 23%, 8x3f W 22%. For the next
+  observation schema: a longer scale, and "no path" told apart from "far".

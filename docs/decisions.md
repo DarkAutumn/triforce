@@ -4962,3 +4962,32 @@ holds the research, the design and the proof.
   distribution, the swings the spoil check says would spoil a live weapon bomb; the student's observation and mask
   are unchanged. Used only if the aided teachers play as well from real arrivals, and then as a second student beside
   the first, whole games deciding (BombProx).
+
+## 2026-12-22 — A run frozen on the KL rollback is flagged and stopped (GenFixes)
+
+- 10 updates in a row rolled back (`health.ROLLBACK_STREAK`) is `FROZEN (KL rollback)`; a checkpoint at or after the
+  streak's tenth iteration is not healthy. Why 10: the longest streak is 0 or 1 in 245 of the store's 256 runs and 3-5
+  in 5; the six with 10 or more froze, collapsed or lost the iterations.
+- `lab.train` ends the run there (status `frozen`, exit 4, the last checkpoint before the streak named; continue with
+  `--load`). `--no-frozen-stop` trains on and is not recipe. `triforce train` is unchanged. Exit 4 stays non-zero
+  (the lead): a read chained `--after-ok` behind a frozen run should not read its final.
+- `health.SCHEMA` 3 to 4. Verdicts judged again for an ended run are kept in `store.db`'s `derived` table, keyed by
+  the run folder, its metrics' SHA-256, its checkpoints, the settings and the SHA-256 of `lab/health.py`.
+- Not decided: the learning rate after a rollback. `--rollback-lr-factor` is on branch `genfixes` (`6e806808`), off
+  and recipe; it is left out of 2.0.6.0's PPO worktree and merged after it is cut. No run uses it until measured.
+
+## 2026-12-22 — The demonstration sample is taken by strata (GenFixes; for the next generation)
+
+- A door's visits are split by the route's objective (fight or cross) and by whether a heart or a fairy lay in reach
+  while Link was hurt. N is shared as all arrivals split, and each stratum gives its own fastest.
+- The share is the situation's, not what the games did in it (the lead). A stratum short of qualifying visits is
+  taken whole, the rest goes to the door's others, and it is marked short. A drop Link took counts as in reach.
+- No criteria version change; an older index reads its strata from the set's records.
+
+## 2026-12-22 — Stage 1's judging is a tool, and its rules are the tool's (TeacherTools)
+
+- `python -m triforce.lab.teacher` (docs/lab.md "Judging a teacher"). (1) A row is an episode; errors are over
+  arrivals. (2) Wins are quoted as counts and a total is the exact sum of unrounded door figures. (3) The exit check
+  plays both sides on one side's reset draws or refuses. (4) "Spoiled" is two columns, target killed first and
+  wasted, told apart by the first touch (checked against the env's verdict on 3,179 bombs). (5) A habit is an effect
+  only on three checkpoints or two seeds a run, with the checkpoint-to-checkpoint spread printed beside it.
