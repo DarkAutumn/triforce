@@ -29,7 +29,7 @@ def arrivals_text(found: dict) -> str:
     t = found['totals'][cand]
     column = found['columns'][0]['describe']
     seeds = column.split('; ')[2] if column.count('; ') >= 2 else ''
-    parts = [f"from the arrivals ({t['runs']:,} runs at {t['doors']} doors; {seeds}): {_side(t)}, p50 summed "
+    parts = [f"From the arrivals ({t['runs']:,} runs at {t['doors']} doors; {seeds}): {_side(t)}, p50 summed "
              f"{stats.frames(t['p50_sum'])}, p90 summed {stats.frames(t['p90_sum'])}, hits {t['hits']:.2f} a visit"]
     for ref in names[1:]:
         a = found['against'][ref]
@@ -40,7 +40,7 @@ def arrivals_text(found: dict) -> str:
         z = a['wins']['z']
         p50, p90 = a['p50'], a['p90']
         parts.append(
-            f"against {ref}{mine}: {_side(a['b'])}"
+            f"Against {ref}{mine}: {_side(a['b'])}"
             + ('' if z is None else f", wins {100 * a['wins']['diff']:+.2f} points (z {z:+.2f})")
             + f"; p50 summed {stats.frames(a['b']['p50_sum'])} ({stats.signed(p50['diff'])}"
             + ('' if p50['se'] is None else f" ± {p50['se']:.0f}") + f"), p90 summed "
@@ -49,13 +49,13 @@ def arrivals_text(found: dict) -> str:
     flagged = [row for row in found['rows'] if row['flags']]
     if flagged:
         shown = '; '.join(f"{row['room']} {row['entry']} ({', '.join(row['flags'])})" for row in flagged[:8])
-        parts.append(f"doors flagged {len(flagged)} of {len(found['rows'])}: {shown}"
+        parts.append(f"Doors flagged {len(flagged)} of {len(found['rows'])}: {shown}"
                      + (', ...' if len(flagged) > 8 else ''))
     else:
-        parts.append("no door flagged")
+        parts.append("No door flagged")
     codes = {c['name']: ', '.join(c['codes']) for c in found['columns']}
     if len(set(codes.values())) > 1:
-        parts.append("each side on its own code (" + '; '.join(f"{n} {c}" for n, c in codes.items())
+        parts.append("Each side on its own code (" + '; '.join(f"{n} {c}" for n, c in codes.items())
                      + "): a time gap marked CODE? may be the engine's, not the teacher's")
     return '. '.join(parts)
 

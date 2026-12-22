@@ -658,9 +658,9 @@ def test_a_ledger_row_is_drafted_from_the_numbers(tmp_path):
                      waits=reads.waits(new, [old], doors={}))
     assert row.startswith('| ganon | **proposed** ') and row.count('|') == 4 and '`gen7-ganon/r1`' in row
     assert '79 of 80 (98.75%), 1 deaths, p50 summed 1,200' in row
-    assert 'against gen5: 80 of 80 (100.00%), 0 deaths, wins -1.25 points' in row
+    assert 'Against gen5: 80 of 80 (100.00%), 0 deaths, wins -1.25 points' in row
     assert 'p50 summed 1,389.5 (-189.5 ± ' in row
-    assert 'each side on its own code (gen7 v2.0.6.0-3-g1111111; gen5 v2.0.5.0-9-g2222222)' in row
+    assert 'Each side on its own code (gen7 v2.0.6.0-3-g1111111; gen5 v2.0.5.0-9-g2222222)' in row
     assert 'CODE?' in row and 'weapon bombs 4, 50 a 1,000 visits, spoiled 1 (25%)' in row
     assert 'Heart drops taken in winning visits: 9x42 gen7 79 of 79 (100%), gen5 0 of 80 (0%)' in row
     assert 'WAIT, share of the frames: gen7 0.0%, gen5 0.0%' in row
