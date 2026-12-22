@@ -392,18 +392,20 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it. Stage78 (2.0.3.0): goriya
 # declares `d3first_7_49s_[0-9]` untracked again (its one track was the staged-kill `~k4`, left out of 261204-gen8).
 # 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): 0x27 and 0x28 left ow-zora's rooms and start states
-# for ow-peahat's, in the bare tasks too (configs, game.yaml tags and routes.yaml families agree).
+# for ow-peahat's, in the bare tasks too (configs, game.yaml tags and routes.yaml families agree). Dec 22
+# (`hundred-a`, the 100% route's first part): goriya's rooms gain 2:0x4f and trap-room's 2:0x3f, rooms only (no start
+# state, nothing else of either task); 40 whole `d3first` games played run for run as before with them.
 BARE_EFFECTIVE = {
     'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
     'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
     'd2-rope': 'a004246227823820', 'darknut': 'e8d472f4dd59112f', 'dodongo-crossing': '33f858cda4f576e9',
     'equipment-room': 'f2db7b2ddbe74926', 'ganon': '25f24e8fa8d37c52', 'gibdo': '15cf6bdbe30b9da1',
-    'goriya': '3cdfd1e794729fc8', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
+    'goriya': 'f831fa14fc60d67e', 'lanmola': '867b7308009d2939', 'like-like': 'edf327bd1942b193',
     'moldorm': '9f00f07bf4a9d694', 'ow-boulder': 'ed01603ceb9ba94f', 'ow-ghini': '62e11332ad22e626',
     'ow-leever': 'a907ce40b003cd0a', 'ow-lynel': '41d5f1e3b34f5af2', 'ow-moblin': 'cf6528021f285b39',
     'ow-octorok': 'd02adb10e8a104a1', 'ow-peahat': 'a4cc136c800393fb', 'ow-start': '4f224c58f627c10e',
     'ow-tektite': '87c5949a3ea0562e', 'ow-zora': 'e44e28e084135668', 'patra': 'f3c4dd895705c1b0',
-    'pols-voice': 'e62f9ec7270f1fdd', 'stalfos-keese-gel': '482575e1560709eb', 'trap-room': '5760cfc509bddac3',
+    'pols-voice': 'e62f9ec7270f1fdd', 'stalfos-keese-gel': '482575e1560709eb', 'trap-room': 'a04bb309bde47b1d',
     'vire': '48ce01c31e7206ea', 'wallmaster': 'fa9def761c124afa', 'wizzrobe': 'e3607510cbd7337f',
     'zol': '40326906e850821f',
 }

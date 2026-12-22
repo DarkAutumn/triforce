@@ -54,10 +54,13 @@ def test_the_route_and_families():
     # the leg to Dungeon 7 and Dungeon 7, round 26: scouted as the route d7, merged Nov 16; the magic sword and
     # Dungeon 6, round 27: scouted as the route d6, merged Nov 18; the leg to Dungeon 8 and Dungeon 8, round 28, and the
     # leg to Dungeon 9, Dungeon 9, Ganon and Zelda, round 29: scouted as the routes d8 and d9, merged at 1.9.0.0);
-    # d3first (phase X) beside it, its own start states; clips-gauntlet is round 21's experiment route (two targets
-    # per room and entry, drawn by a specialist naming it).
-    assert native.routes() == [native.DEFAULT_ROUTE, 'd3first', 'clips-gauntlet'] and native.DEFAULT_ROUTE == 'd2first'
+    # d3first (phase X) beside it, its own start states; hundred-a (Dec 22) is the first part of the owner's 100%
+    # route (the draft `hundred`), to Level 2's triforce, its start states the namespace `hundred`; clips-gauntlet is
+    # round 21's experiment route (two targets per room and entry, drawn by a specialist naming it).
+    assert native.routes() == [native.DEFAULT_ROUTE, 'd3first', 'hundred-a', 'clips-gauntlet']
+    assert native.DEFAULT_ROUTE == 'd2first'
     assert native.route_namespace('d3first') == 'd3first' and native.route_namespace('d2first') is None
+    assert native.route_namespace('hundred-a') == 'hundred'
     assert sorted(native.families()) == list_specialists()
 
 
@@ -430,8 +433,11 @@ def test_specialist_tags():
     assert [native.specialist_for(room) for room in own] == [None] * len(own)
     assert [native.specialist_for(room, 'd2first') for room in own] == [None] * len(own)
     d7 = {(7, room, False) for room in (0x79, 0x69, 0x59, 0x49, 0x38, 0x28, 0x18, 0x19, 0x1a, 0x1b, 0x29, 0x2b)}
-    assert {tuple(r) for r in native.families()['goriya']} == {(1, 0x44, False), (1, 0x23, False),
-                                                                (2, 0x5e, False), (2, 0x1e, False)} | d7
+    # 2:0x4f (the magic boomerang's Blue Goriyas) is hundred-a's, tagged in its own game.yaml entry.
+    assert {tuple(r) for r in native.families()['goriya']} == {(1, 0x44, False), (1, 0x23, False), (2, 0x5e, False),
+                                                                (2, 0x1e, False), (2, 0x4f, False)} | d7
+    assert native.specialist_for((2, 0x4f)) is None and native.specialist_for((2, 0x4f), 'd3first') is None
+    assert [native.specialist_for(room, 'hundred-a') for room in [(2, 0x4f), (2, 0x3f)]] == ['goriya', 'trap-room']
 
 
 def test_d2_then_the_heart_and_white_sword_then_the_d1_triforce():
@@ -462,8 +468,8 @@ def test_the_bow_detour_goes_north_from_0x43_and_back():
                       (0x43, False, 'N', 'E', 'stalfos-keese-gel'), (0x44, False, 'W', 'E', 'goriya')]
     assert steps[start + 4]['waypoint'] == 'bow'
     assert native.game_rooms()[(1, 0x7f, True)]['treasure'] == 'bow'
-    assert native.families()['trap-room'] == [(1, 0x22, False), (3, 0x4c, False), (3, 0x5a, False), (4, 0x02, False),
-                                              (4, 0x11, False), (6, 0x48, False)]
+    assert native.families()['trap-room'] == [(1, 0x22, False), (2, 0x3f, False), (3, 0x4c, False), (3, 0x5a, False),
+                                              (4, 0x02, False), (4, 0x11, False), (6, 0x48, False)]
     assert native.families()['equipment-room'] == [(1, 0x7f, True), (3, 0x0f, True), (4, 0x60, True), (5, 0x04, True),
                                                    (5, 0x07, True), (7, 0x4a, True), (7, 0x7b, True), (6, 0x08, True),
                                                    (8, 0x2f, True), (9, 0x60, True), (9, 0x70, True), (9, 0x75, True),
