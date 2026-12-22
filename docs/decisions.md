@@ -4944,3 +4944,21 @@ holds the research, the design and the proof.
   frames faster summed and spoils fewer bombs; r2 cures 3x4b S's stall.
 - **Heart drops left behind are accepted for 2.0.6.0** (the owner, Dec 22: "This is fine"); the sampler fix is the
   next generation's (backlog, HeartDrops).
+
+## 2026-12-22 — The spoil charge: what r1 against r2 did and did not test (a correction)
+
+- **The lead's reading of Dec 22 morning was wrong.** "Trained before and after the spoil fix" compared almost
+  nothing: gen69 already charged a spoiling swing on its own step when the target stood in the blast box, which is
+  where the teachers swing (SpoilWhy, `~/zelda/research/spoil-why/README.md`: r1 was charged on the swing step for 81%
+  of its reward-spoiled bombs, r2 for 86%; the first charged step is the same on both codes for 90-93% of bombs).
+  gen70's fix added only the target still walking in. One run a code cannot say whether it helps.
+- **What holds the habit:** the charge is right in size and step but rare (about 4 a 14,742-step iteration); the
+  observation only partly says which swing will spoil (it is a rule for Vires and Zols, the split); stepping away
+  beats the swing in 83-88% of first swings. The Vire rooms were still improving when the teachers ended.
+- **The tables' "spoiled" mixed two things:** a target the sword killed first (117 of walkers r1's 278), and a bomb
+  the reward charges (161). Reported apart from now on.
+- **Tried next (the lead; within the owner's rule of Dec 12 that teachers may have aids and the full model is offered
+  every valid play):** a teacher aid at labelling time for stage 2. The recorder zeroes, in the teacher's own
+  distribution, the swings the spoil check says would spoil a live weapon bomb; the student's observation and mask
+  are unchanged. Used only if the aided teachers play as well from real arrivals, and then as a second student beside
+  the first, whole games deciding (BombProx).
