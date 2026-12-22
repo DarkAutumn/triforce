@@ -6,6 +6,7 @@ its key is allowed, judging only the keys it serves, a cache by the run and iter
 ``health.json`` again; training logs the long-episode counts by start room."""
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -264,8 +265,8 @@ def test_an_ended_run_judged_again_is_read_from_the_store_until_its_metrics_or_a
                                                                                                monkeypatch):
     """An ended run whose ``health.json`` is of other settings (every sealed run's from before a recalibration; the
     run itself is read-only) is judged from its metrics once: the store keeps the verdicts (its derived values, under
-    the run's folder, its metrics' SHA-256, its checkpoints and the settings), a later process reads them, and a
-    changed setting or metrics file misses them."""
+    the run's folder, its metrics' SHA-256, its checkpoints, the settings and the judge's own source), a later process
+    reads them, and a changed setting, judge or metrics file misses them."""
     run = _write_run(tmp_path / 'run', 300, {'1:0x35': _collapsing(281)}, CHECKPOINTS)
     (run / 'train_summary.json').write_text(json.dumps({'status': 'completed', 'iterations': 300}))
     judged = health.judge_run(run)
@@ -295,12 +296,21 @@ def test_an_ended_run_judged_again_is_read_from_the_store_until_its_metrics_or_a
     assert later()['state'] == 'flagged' and len(calls) == 3
     monkeypatch.setattr(health, 'SUCCESS_MARGIN', 0.15)
     assert later()['state'] == 'flagged' and len(calls) == 3          # the first key again
+    # the judge's own source is part of the key: an edit to lab/health.py misses whether or not SCHEMA was bumped
+    assert health.source_digest() == hashlib.sha256(Path(health.__file__).read_bytes()).hexdigest()
+    source_digest, key = health.source_digest, health.cache_key(run)
+    monkeypatch.setattr(health, 'source_digest', lambda: 'the digest of an edited lab/health.py')
+    assert health.cache_key(run) != key
+    assert later()['state'] == 'flagged' and len(calls) == 4
+    assert later()['state'] == 'flagged' and len(calls) == 4
+    monkeypatch.setattr(health, 'source_digest', source_digest)
+    assert health.cache_key(run) == key and later()['state'] == 'flagged' and len(calls) == 4
     with open(run / 'metrics.jsonl', 'a', encoding='utf-8') as file:  # a changed metrics file: another key
         file.write(json.dumps({'iteration': 301, 'steps': 301 * 4096}) + '\n')
-    assert later()['iteration'] == 301 and len(calls) == 4
+    assert later()['iteration'] == 301 and len(calls) == 5
     # a run still training (no train_summary.json) is judged every time and nothing is kept; no store, the same
     (run / 'train_summary.json').unlink()
-    assert later()['iteration'] == 301 and later()['iteration'] == 301 and len(calls) == 6
+    assert later()['iteration'] == 301 and later()['iteration'] == 301 and len(calls) == 7
 
 
 def _cache(tmp_path, recorded: list, keys=(FAMILY,)):

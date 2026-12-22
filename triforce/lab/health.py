@@ -809,14 +809,23 @@ def _judged(run_dir: str, mtime: int, window: int, episodes: int, iteration: Opt
 CACHE_KIND = 'lab-health'   # the store's derived values (``store.keep_derived``): an ended run's verdicts judged again
 
 
+@functools.lru_cache(maxsize=1)
+def source_digest() -> str:
+    """The SHA-256 of this module's own source, part of ``cache_key``: any edit to the judging rules is another key,
+    whether or not someone remembered to bump ``SCHEMA`` (an edit that changes no rule misses once and costs the
+    judging)."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
 def cache_key(run_dir, window: int = WINDOW, episodes: int = EPISODES) -> str:
     """The key an ended run's verdicts are kept under in the store's derived values: its folder, the SHA-256 of its
-    ``metrics.jsonl``, its numbered checkpoints and the settings they are judged with (``settings``).  A metrics
-    file, a checkpoint or a setting that changed is another key."""
+    ``metrics.jsonl``, its numbered checkpoints, the settings they are judged with (``settings``) and the judge's own
+    source (``source_digest``).  A metrics file, a checkpoint, a setting or a line of this module that changed is
+    another key."""
     with open(Path(run_dir) / 'metrics.jsonl', 'rb') as file:
         metrics = hashlib.file_digest(file, 'sha256').hexdigest()
     identity = {'run': str(run_dir), 'metrics_sha256': metrics, 'numbered': run_checkpoints(Path(run_dir))[0],
-                'settings': settings(window, episodes)}
+                'settings': settings(window, episodes), 'judge_sha256': source_digest()}
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
