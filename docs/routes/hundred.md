@@ -46,8 +46,9 @@ lining the walls)").
 
 ## The draft
 
-`triforce/draft_routes.yaml` `hundred`, read only by `zelda-map.py`; nothing is trained on it, `routes.yaml` is
-unchanged. It is d3first's steps wherever his line says nothing (d3first's skeleton), his lines where he gives them
+`triforce/draft_routes.yaml` `hundred`, read only by `zelda-map.py`; nothing is trained on it. (Since Dec 22 its
+first part is also a `routes.yaml` route, `hundred-a`: "The route as data" below. The draft stays whole.) It is
+d3first's steps wherever his line says nothing (d3first's skeleton), his lines where he gives them
 (the leg from Level 4 to Level 2 is d2first's: the wrap inside 0x55, 0x51's and 0x60's wrap exits, 0x5f, the raft to
 0x2f, 0x3e's wrap exit into 0x3d, with d2first's plain ways as `stretch:` blocks), and inside the dungeons the item
 rooms: the magic boomerang (2:0x4f, his 4e → 4f → 3f → 3e), the bomb upgrades (5:0x17 by 0x06 S and 0x16's E wall;
