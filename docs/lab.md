@@ -734,7 +734,8 @@ $P confirm target/s1run/sweeps/darknut --seed 50000 --episodes 3
 $P bombs target/s1run/reads/gen8-darknut-r1 --scan
 T=".venv/bin/python -m triforce.lab.teacher"                   # no job: these read
 $T table DIR --ref old=DIR2 --ref games=games:FILE [--doors 3_59,3_5b] [--only-flags] [--md F] [--json F]
-$T sweep --read DIR;  $T confirm DIR --read;  $T bombs new=DIR old=DIR2;  $T drops new=DIR old=DIR2 --rooms 7x1c
+$T sweep --read DIR;  $T confirm DIR --read;  $T drops new=DIR old=DIR2 --rooms 7x1c
+$T bombs r1:it2166=DIR r1:it2280=DIR r1:final=DIR r2:it2280=DIR r2:it2394=DIR r2:final=DIR    # reads grouped by run
 $T waits DIR --ref old=DIR2;  $T slots r1=DIR r2=DIR2 --confirm r1=DIR3 r2=DIR4;  $T ledger DIR --slot darknut --ref ...
 $T launch plan.yaml [--run] [--only TEACHER]
 ```
@@ -764,18 +765,35 @@ $T launch plan.yaml [--run] [--only TEACHER]
   flags: `WINS` (clearly fewer wins than the reference), `SLOW` (p50 or p90 clearly higher, and by more than 8
   frames).  Clear is two standard errors.
 - **The order** (`tables.judge`): wins and deaths; where those are within noise, time (the doors' p50 summed, then
-  p90); then weapon bombs spoiled, hits a visit, heart drops taken.  The lead's first rule for darknut c1 was on
-  deaths alone and left out speed (Dec 22).
+  p90); then weapon bombs wasted, hits a visit, heart drops taken.  The lead's first rule for darknut c1 was on
+  deaths alone and left out speed (Dec 22).  The bombs wasted decide only beside their checkpoint-to-checkpoint
+  spread (below).
 - **The sweep and its confirmation** (`sweep`, `confirm`): a run's last checkpoints and its final side by side,
   the pick in the order, and what the noise cannot tell from the pick.  The best of several on the same episodes is
   partly luck (M27), so `confirm` plays the pick and the candidates it is weighed against on other seeds and
   refuses seeds the sweep played; the pick is `CONFIRMED` when no other is clearly better there, and the fresh
   numbers are the ones to quote.
-- **The reads** (`bombs`, `drops`, `waits`): wall bombs against weapon bombs (a wall bomb's swing in the fuse
-  costs only the predicted kill; a spoiled weapon bomb is a waste), spoiled, a swing in the fuse, charged swings
+- **The bomb read** (`bombs`): wall bombs against weapon bombs (a wall bomb's swing in the fuse costs only the
+  predicted kill).  2.0.6.0's tables had one column, "spoiled", and it joined two things (SpoilWhy, Dec 22,
+  `~/zelda/research/spoil-why/README.md`): **target killed first** (a monster the blast would have caught was killed
+  by the sword or a shot before it: the kill was made and the reward charges no spoil; 117 of gen7-walkers/r1's
+  278 and 121 of r2's 385) and **wasted** (the reward's spoil: the swing made the live bomb miss a monster it would
+  have caught, which split under the sword, flashed through the blast, or was shoved out of reach).  They are two
+  columns now and the second is the waste; at 2x3e (Moldorm) the old column read 52% where the reward charges 6%.
+  Both come from the replay's frames, so a bomb's own miss with no swing, which the reward also charges, is in
+  neither.  A scan from before Dec 22 shows its one figure marked `*`.  Also: a swing in the fuse, charged swings
   (decided with a predicted target inside the blast box), bombs that hurt nothing, and weapon bombs a 1,000 visits
-  by room, so "100% spoiled" of one bomb in 900 visits reads as that; heart, fairy and bomb drops taken in winning
-  visits, with the hearts in and out; WAIT in frames by door.
+  by room, so "100% wasted" of one bomb in 900 visits reads as that.
+- **A habit is no effect on one read** (SpoilWhy's lesson).  One read's waste share is good to about a point; one
+  run's late checkpoints on the same seeds read 12.8%, 22.5% and 21.2%, so walkers r1's 19% against r2's 25% said
+  nothing about the code between them.  Name the reads `RUN:READ=DIR` (three late checkpoints of each run on the
+  same fresh seeds; with `--seeds`, two runs of other training seeds a code) and `bombs` prints each run's reads
+  with their standard errors and its checkpoint-to-checkpoint spread beside every comparison of runs, and calls a
+  difference an effect only where each run has its three reads and every read of one lies beyond every read of the
+  other.  With one read a column it says so.  `tables.judge` holds to the same: the bombs wasted decide between two
+  sides only with that spread given and a difference beyond twice it.
+- **The drops and WAIT** (`drops`, `waits`): heart, fairy and bomb drops taken in winning visits, with the hearts
+  in and out; WAIT in frames by door.
 - **Several runs of one teacher** (`slots`; the owner, Dec 22; P11): the best single run first; a family, then a
   room, leaves it only where another run is clearly better there (two standard errors on wins or deaths, or a p50
   gap beyond twice the seed-to-seed spread of that gap: the spread between the blocks of seeds a read of N an

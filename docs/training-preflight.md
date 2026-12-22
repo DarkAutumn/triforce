@@ -526,7 +526,9 @@ teacher that trades one room for another may be the better one; the one to catch
   a time gap between two codes is marked `CODE?` (play both on one checkout where the networks load); the order is
   wins and deaths, then time, then bombs, hits and drops; `sweep` picks among a run's checkpoints and `confirm`
   refuses to confirm on the seeds that chose; WAIT is read in frames (`waits`), the bombs as wall or weapon and a
-  1,000 visits (`bombs`), the drops by room (`drops`). `ledger` drafts the row. The generation's trainings and
+  1,000 visits, with a target killed first told from a bomb wasted (`bombs`; a difference between runs in such a
+  habit is an effect only on three late checkpoints or two seeds a run, and the checkpoint-to-checkpoint spread is
+  printed beside it), the drops by room (`drops`). `ledger` drafts the row. The generation's trainings and
   every read behind them are queued from one plan (`launch`: lanes by GPU memory; a room teacher continues its
   group's network, fired when the group's run completes).
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals

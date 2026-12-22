@@ -61,26 +61,36 @@ def arrivals_text(found: dict) -> str:
 
 
 def bombs_text(columns: dict) -> Optional[str]:
-    """Weapon and wall bombs spoiled and weapon bombs a 1,000 visits, the candidate first then each other column
-    in brackets ({label: {'bombs', 'rows'}})."""
+    """Weapon bombs a 1,000 visits, those wasted and those whose target was killed first, and wall bombs, the
+    candidate first then each other column in brackets ({label: {'bombs', 'rows'}}); then whether a difference
+    between the columns' waste is an effect (``reads.habit``: not on one read each)."""
     said = []
     for index, (name, column) in enumerate(columns.items()):
         counts = reads.bomb_counts(column['bombs'])
         weapon, wall = counts.get(('all', 'weapon')), counts.get(('all', 'wall'))
         visits = len(column.get('rows') or [])
+        told = reads.told_apart(column['bombs'])
         bits = []
         if weapon:
             rate = f", {1000 * weapon['bombs'] / visits:,.0f} a 1,000 visits" if visits else ''
-            bits.append(f"weapon bombs {weapon['bombs']:,}{rate}, spoiled {weapon.get('spoiled', 0)} "
-                        f"({weapon.get('spoiled', 0) / weapon['bombs']:.0%})")
+            laid = weapon['bombs']
+            bits.append(f"weapon bombs {laid:,}{rate}, "
+                        + (f"wasted {weapon.get('wasted', 0)} ({weapon.get('wasted', 0) / laid:.0%}), target killed "
+                           f"first {weapon.get('killed_first', 0)} ({weapon.get('killed_first', 0) / laid:.0%})"
+                           if told else f"spoiled {weapon.get('spoiled', 0)} ({weapon.get('spoiled', 0) / laid:.0%}; "
+                                        f"an old scan: wasted and killed first not told apart)"))
         else:
             bits.append("no weapon bombs")
         if wall:
-            bits.append(f"wall bombs {wall['bombs']:,}, spoiled {wall.get('spoiled', 0) / wall['bombs']:.0%}")
+            bits.append(f"wall bombs {wall['bombs']:,}, wasted {wall.get('wasted', 0) / wall['bombs']:.0%}")
         said.append(('; '.join(bits)) if index == 0 else f"{name}: {'; '.join(bits)}")
     if not said:
         return None
-    return "Bombs: " + said[0] + (f" ({' | '.join(said[1:])})" if said[1:] else '')
+    text = "Bombs: " + said[0] + (f" ({' | '.join(said[1:])})" if said[1:] else '')
+    for pair in reads.habit(columns)['pairs']:
+        text += (f"; {pair['b']} against {pair['a']} {100 * pair['diff']:+.1f} points wasted: "
+                 + ("an effect" if pair['effect'] else "not shown to be an effect") + f" ({pair['why']})")
+    return text
 
 
 def drops_text(columns: dict) -> Optional[str]:

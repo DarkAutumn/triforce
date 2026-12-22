@@ -240,8 +240,12 @@ def test_the_order_is_wins_and_deaths_then_time_then_the_rest(tmp_path):
     assert tables.judge(one_death, base)['by'] == 'p50 summed'      # one death in 120 is noise: time decides
     assert (tables.judge(hit_less, base)['better'], tables.judge(hit_less, base)['by']) == ('a', 'hits a visit')
     assert tables.judge(base, base)['better'] is None
-    spoiled = tables.judge(base, base, bombs=((100, 40), (100, 10)))
-    assert (spoiled['better'], spoiled['by']) == ('b', 'weapon bombs spoiled')
+    wasted = tables.judge(base, base, bombs=((100, 40), (100, 10)))
+    assert wasted['better'] is None                       # a habit decides nothing on one read each (SpoilWhy)
+    assert [s['clear'] for s in wasted['steps'] if s['measure'] == 'weapon bombs wasted'] == [False]
+    wasted = tables.judge(base, base, bombs=((100, 40), (100, 10)), bomb_spread=0.05)
+    assert (wasted['better'], wasted['by']) == ('b', 'weapon bombs wasted')      # beyond twice the runs' spread
+    assert tables.judge(base, base, bombs=((100, 40), (100, 10)), bomb_spread=0.2)['better'] is None
 
 
 def test_the_pick_of_several_drops_the_clearly_worse_and_names_what_the_noise_cannot_tell_apart(tmp_path):
@@ -397,32 +401,91 @@ def test_wait_is_counted_in_frames_not_decisions(tmp_path):
     assert '68.0 frames, 17.0%, 4.00' in reads.waits_table(found)
 
 
-def _bomb(room='3x59', wall=False, spoiled=False, swings=0, charged=0, nothing=False) -> dict:
-    return {'room': room, 'wall': wall, 'spoiled': spoiled, 'swing': swings > 0, 'swings': swings, 'charged': charged,
-            'predicted': 1, 'landed': 0 if spoiled else 1, 'nothing': nothing}
+def _bomb(room='3x59', wall=False, wasted=False, killed_first=False, swings=0, charged=0, nothing=False,
+          old=False) -> dict:
+    """A scanned bomb; ``old``: as 2.0.6.0's scans wrote it (``spoiled`` alone: both joined)."""
+    bomb = {'room': room, 'wall': wall, 'spoiled': wasted or killed_first, 'killed_first': killed_first,
+            'wasted': wasted, 'swing': swings > 0, 'swings': swings, 'charged': charged, 'predicted': 1,
+            'landed': 0 if wasted or killed_first else 1, 'nothing': nothing}
+    if old:
+        del bomb['killed_first'], bomb['wasted']
+    return bomb
+
+
+def test_a_bomb_is_wasted_or_its_target_was_killed_first_never_both():
+    """SpoilWhy, Dec 22: the tables' "spoiled" joined a target the sword killed first (the kill was made: the reward
+    charges nothing) and a bomb the swing made miss (the waste).  117 of gen7-walkers/r1's 278 were the first."""
+    assert reads.bomb_fate({'killed first': 1}) == (True, False)
+    assert reads.bomb_fate({'split': 1}) == (False, True)                  # a Vire or a Zol split under the sword
+    assert reads.bomb_fate({'flash': 1}) == (False, True) and reads.bomb_fate({'shoved': 2}) == (False, True)
+    assert reads.bomb_fate({'killed first': 1, 'shoved': 1}) == (False, True)   # one target each way: the waste counts
+    assert reads.bomb_fate({}) == (False, False)
 
 
 def test_the_bomb_read_splits_wall_and_weapon_bombs_and_rates_them_by_visits(tmp_path):
-    bombs = ([_bomb(spoiled=True, swings=2, charged=1)] * 3 + [_bomb(swings=1)] * 2 + [_bomb()] * 5
-             + [_bomb('3x5b', wall=True, spoiled=True, swings=1)] + [_bomb('3x5b', wall=True)] * 3
-             + [_bomb('8x4e', spoiled=True, nothing=True)])
+    bombs = ([_bomb(wasted=True, swings=2, charged=1)] * 3 + [_bomb(killed_first=True, swings=1)] * 2 + [_bomb()] * 5
+             + [_bomb('3x5b', wall=True, wasted=True, swings=1)] + [_bomb('3x5b', wall=True)] * 3
+             + [_bomb('8x4e', wasted=True, nothing=True)])
     counts = reads.bomb_counts(bombs)
     weapon = counts[('3x59', 'weapon')]
-    assert (weapon['bombs'], weapon['spoiled'], weapon['swing'], weapon['swings'], weapon['charged']) == (10, 3, 5, 8, 3)
-    assert (weapon['with_charged'], weapon['spoiled_with_charged']) == (3, 3)
-    assert (weapon['without_charged'], weapon.get('spoiled_without_charged', 0)) == (7, 0)
+    assert (weapon['bombs'], weapon['spoiled'], weapon['wasted'], weapon['killed_first']) == (10, 5, 3, 2)
+    assert (weapon['swing'], weapon['swings'], weapon['charged']) == (5, 8, 3)
+    assert (weapon['with_charged'], weapon['wasted_with_charged']) == (3, 3)
+    assert (weapon['without_charged'], weapon.get('wasted_without_charged', 0)) == (7, 0)
     assert counts[('all', 'wall')]['bombs'] == 4 and counts[('all', 'weapon')]['bombs'] == 11
-    assert reads.weapon_totals(bombs) == (11, 4)                    # the wall bomb's spoiling is not a weapon's waste
-    rows = records.load(write_read(tmp_path / 'r', 'darknut',
-                                   plays('3_59n', 20, 1, frames=lambda a, k: 300)
-                                   + plays('8_4es', 500, 1, frames=lambda a, k: 300, seed=9000, room=(8, 0x4e))), 'r').rows
+    assert reads.weapon_totals(bombs) == (11, 4)        # wasted weapon bombs: not the kills-first, not the wall bomb
+    rows = records.load(write_read(tmp_path / 'r', 'darknut', plays('3_59n', 20, 1, frames=lambda a, k: 300)
+                                   + plays('8_4es', 500, 1, frames=lambda a, k: 300, seed=9000, room=(8, 0x4e))),
+                        'r').rows
     text = reads.bomb_tables({'new': {'bombs': bombs, 'rows': rows}})
-    assert '| 3x59 | weapon | 10, 3 (30%), 50%, 0% |' in text
-    assert '| 3x5b | wall | 4, 1 (25%), 25%, 0% |' in text
+    assert 'new: bombs, target killed first, wasted, a swing in the fuse, hurt nothing' in text
+    assert '| 3x59 | weapon | 10, 2 (20%), 3 (30%), 50%, 0% |' in text
+    assert '| 3x5b | wall | 4, 0 (0%), 1 (25%), 25%, 0% |' in text
     assert '| 3x59 | 10, 5, 8, 3 of 8 (38%), 3 of 3 (100%), 0 of 7 (0%) |' in text
     assert '| 3x59 | 20, 10, 500, 3 (30%) |' in text                # ten bombs in 20 visits: 500 a 1,000
-    assert '| 8x4e | 500, 1, 2, 1 (100%) |' in text                 # "100% spoiled" of one bomb in 500 visits
+    assert '| 8x4e | 500, 1, 2, 1 (100%) |' in text                 # "100% wasted" of one bomb in 500 visits
     assert '| all | 520, 11, 21, 4 (36%) |' in text
+    assert 'read by read' not in text                               # one column: nothing is compared
+    # a scan from before Dec 22 has `spoiled` alone: shown as both, and said so
+    old = [_bomb(wasted=True, old=True)] * 2 + [_bomb(killed_first=True, old=True)] + [_bomb(old=True)] * 7
+    text = reads.bomb_tables({'new': {'bombs': bombs, 'rows': rows}, 'gen5': {'bombs': old, 'rows': None}})
+    assert '10, 2 (20%), 3 (30%), 50%, 0% | 10, ?, 3 (30%)\\*, 0%, 0% |' in text
+    assert 'not told apart' in text and not reads.told_apart(old) and reads.told_apart(bombs)
+
+
+def _reads_of(*shares, laid=400) -> dict:
+    return {f'it{i}': {'bombs': [_bomb(wasted=True)] * round(share * laid) + [_bomb()] * (laid - round(share * laid))}
+            for i, share in enumerate(shares)}
+
+
+def test_a_habit_is_no_effect_until_the_runs_reads_stand_apart():
+    """SpoilWhy, Dec 22: walkers r1 wasted 19% of its weapon bombs and r2 25% on one read each, and r1's own late
+    checkpoints read 12.8%, 22.5% and 21.2% on the same seeds.  A difference between runs is an effect only where
+    each run is read three times (checkpoints; two where the reads are training seeds) and every read of one lies
+    beyond every read of the other; the checkpoint-to-checkpoint spread stands beside every comparison."""
+    one_each = {'r1': _reads_of(0.19)['it0'], 'r2': _reads_of(0.25)['it0']}
+    found = reads.habit(one_each)
+    assert not found['pairs'][0]['effect'] and 'r1 has 1 read(s), r2 1' in found['pairs'][0]['why']
+    assert found['pairs'][0]['diff'] == pytest.approx(0.06)
+    walkers = {**{f'r1:{k}': v for k, v in _reads_of(0.128, 0.225, 0.212).items()},
+               **{f'r2:{k}': v for k, v in _reads_of(0.278, 0.243, 0.26).items()}}
+    found = reads.habit(walkers)
+    assert (found['runs']['r1']['low'], found['runs']['r1']['high']) == (pytest.approx(0.1275), pytest.approx(0.225))
+    assert not found['pairs'][0]['effect'] and 'inside the checkpoint-to-checkpoint spread' in found['pairs'][0]['why']
+    apart = {**{f'r1:{k}': v for k, v in _reads_of(0.10, 0.12, 0.11).items()},
+             **{f'r2:{k}': v for k, v in _reads_of(0.30, 0.33, 0.31).items()}}
+    found = reads.habit(apart)
+    assert found['pairs'][0]['effect'] and found['pairs'][0]['diff'] == pytest.approx(0.2033, abs=1e-3)
+    two = {key: value for key, value in apart.items() if not key.endswith('it2')}
+    assert not reads.habit(two)['pairs'][0]['effect'] and reads.habit(two, min_reads=2)['pairs'][0]['effect']
+    text = reads.bomb_tables(walkers)
+    assert '- r1: it0 12.8% ± 1.7% of 400, it1 22.5% ± 2.1% of 400, it2 21.2% ± 2.0% of 400; spread 12.8% to 22.5% ' \
+           '(9.8 points)' in text
+    assert '- r2 against r1: +7.2 points; **not shown to be an effect**' in text
+    assert '**an effect**: every read of one run lies beyond every read of the other' in reads.bomb_tables(apart)
+    by_replay = {'a': [_bomb(wasted=True)] * 4, 'b': [_bomb()] * 4, 'c': [_bomb(wasted=True)] * 4, 'd': [_bomb()] * 4}
+    clustered = reads.waste_share({'bombs': [b for bombs in by_replay.values() for b in bombs], 'by_replay': by_replay})
+    assert clustered['share'] == 0.5 and clustered['se'] > math.sqrt(0.25 / 16)     # a visit's bombs go together
 
 
 def test_the_drops_read_counts_winning_visits_by_room(tmp_path):
@@ -652,7 +715,8 @@ def test_a_ledger_row_is_drafted_from_the_numbers(tmp_path):
                                                                    hits=2, hearts=(1, 0), room=(9, 0x42)),
                                   each=2, code='v2.0.5.0-9-g2222222'), 'gen5')
     found = tables.table(new, [old], doors={}, repo=tmp_path)
-    bombs = {'gen7': {'bombs': [_bomb('9x42', spoiled=True)] + [_bomb('9x42')] * 3, 'rows': new.rows},
+    bombs = {'gen7': {'bombs': [_bomb('9x42', wasted=True)] + [_bomb('9x42', killed_first=True)] + [_bomb('9x42')] * 2,
+                      'rows': new.rows},
              'gen5': {'bombs': [_bomb('9x42')] * 2, 'rows': old.rows}}
     row = ledger.row('ganon', 'gen7-ganon/r1', found, bombs=bombs, drops={'gen7': new.rows, 'gen5': old.rows},
                      waits=reads.waits(new, [old], doors={}))
@@ -661,7 +725,9 @@ def test_a_ledger_row_is_drafted_from_the_numbers(tmp_path):
     assert 'Against gen5: 80 of 80 (100.00%), 0 deaths, wins -1.25 points' in row
     assert 'p50 summed 1,389.5 (-189.5 ± ' in row
     assert 'Each side on its own code (gen7 v2.0.6.0-3-g1111111; gen5 v2.0.5.0-9-g2222222)' in row
-    assert 'CODE?' in row and 'weapon bombs 4, 50 a 1,000 visits, spoiled 1 (25%)' in row
+    assert 'CODE?' in row
+    assert 'weapon bombs 4, 50 a 1,000 visits, wasted 1 (25%), target killed first 1 (25%)' in row
+    assert 'gen5 against gen7 -25.0 points wasted: not shown to be an effect (gen7 has 1 read(s), gen5 1' in row
     assert 'Heart drops taken in winning visits: 9x42 gen7 79 of 79 (100%), gen5 0 of 80 (0%)' in row
     assert 'WAIT, share of the frames: gen7 0.0%, gen5 0.0%' in row
     assert ledger.draft(row).startswith('| Teacher | State | Notes |\n|---|---|---|\n| ganon |')

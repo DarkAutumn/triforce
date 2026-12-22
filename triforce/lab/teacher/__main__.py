@@ -201,14 +201,15 @@ def cmd_confirm(args) -> int:
 
 
 def _bomb_column(text: str) -> tuple[str, dict]:
-    """``[LABEL=]DIR`` (a read with ``bombs.json``) or ``LABEL=BOMBS.json[:READDIR]`` (2.0.6.0's files)."""
+    """``[LABEL=]DIR`` (a read with ``bombs.json``) or ``LABEL=BOMBS.json[:READDIR]`` (2.0.6.0's files); a LABEL
+    ``RUN:READ`` groups a run's reads for the habit's spread (``reads.habit``)."""
     name, source = records.parse_named(text)
     bombs_file, _, read_dir = source.partition(':')
+    by_replay = reads.load_scan(Path(bombs_file))['bombs']
+    column = {'bombs': [bomb for bombs in by_replay.values() for bomb in bombs], 'by_replay': by_replay}
     if Path(bombs_file).is_dir():
-        read = records.load(bombs_file, name)
-        return name, {'bombs': reads.load_bombs(Path(bombs_file)), 'rows': read.rows, 'folder': bombs_file}
-    return name, {'bombs': reads.load_bombs(Path(bombs_file)),
-                  'rows': records.load(read_dir, name).rows if read_dir else None, 'folder': None}
+        return name, {**column, 'rows': records.load(bombs_file, name).rows, 'folder': bombs_file}
+    return name, {**column, 'rows': records.load(read_dir, name).rows if read_dir else None, 'folder': None}
 
 
 def cmd_bombs(args) -> int:
@@ -219,7 +220,7 @@ def cmd_bombs(args) -> int:
             folder = Path(records.parse_named(text)[1])
             reads.scan(folder / 'replays', folder / reads.BOMBS, args.procs, _log)
     columns = dict(_bomb_column(text) for text in args.columns)
-    _emit(args, reads.bomb_tables(columns))
+    _emit(args, reads.bomb_tables(columns, 2 if args.seeds else 3))
     return 0
 
 
@@ -365,8 +366,12 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_confirm)
 
     p = verbs.add_parser('bombs', help="the bomb read of reads played with --replays")
-    p.add_argument('columns', nargs='+', metavar='[LABEL=]DIR')
+    p.add_argument('columns', nargs='+', metavar='[RUN:READ=]DIR',
+                   help="a read's folder; RUN:READ=DIR groups a run's reads (three late checkpoints on the same "
+                        "seeds) so its checkpoint-to-checkpoint spread stands beside every comparison of runs")
     p.add_argument('--scan', action='store_true', help="judge the replays' bombs first (a job), into DIR/bombs.json")
+    p.add_argument('--seeds', action='store_true',
+                   help="a group's reads are runs of other training seeds, not checkpoints: two a group are enough")
     p.add_argument('--procs', type=int, default=12)
     output(p)
     p.set_defaults(func=cmd_bombs)

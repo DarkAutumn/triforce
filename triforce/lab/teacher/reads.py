@@ -4,12 +4,27 @@
 read's replays is judged as the exit check judges it (``teacher_check.bomb_fates``: SpoiledBombs' rule, the same
 helpers) and split in two kinds: a **wall** bomb (the game's own ``bomb_walls`` of the room held fewer walls when its
 slot was freed than when it was laid: a swing in its fuse costs only the predicted kill) and a **weapon** bomb (laid
-to kill: spoiled is a real waste).  Each bomb: ``spoiled`` (a hit its look-ahead predicted was lost to the sword),
-``swing`` (a SWORD or BEAMS decision in its fuse), ``swings`` (those decisions) and ``charged`` (those made with a
-predicted target inside the blast box at the step's start: the swing 2.0.6.0 charges), ``nothing`` (it hurt nothing
-and opened no wall).  The tables: by room and kind (bombs, spoiled, a swing in the fuse, hurt nothing); the weapon
-bombs' swings (charged, and spoiled with a charged swing against without); and **weapon bombs a 1,000 visits** by
-room, so a spoil rate on a handful of bombs shows as one.
+to kill).  2.0.6.0's tables called a bomb ``spoiled`` when a hit its look-ahead predicted was lost to the sword, and
+that joined two things (SpoilWhy, Dec 22: 117 of gen7-walkers/r1's 278 "spoiled" weapon bombs and 121 of r2's 385
+were the first): a target **killed first** (the sword or a shot killed it before the blast: the kill was made, the
+reward charges no spoil) and a bomb **wasted** (what the reward charges as spoiled: the swing made a live bomb miss
+a monster it would have caught, which split under the sword, a Vire or a Zol, flashed through every blast frame it
+stood in, or was shoved out of reach).  Each bomb carries ``killed_first`` and ``wasted`` (``bomb_fate``: wasted
+where any predicted target was lost that way, killed first where the only losses were kills; ``lost`` counts the
+targets by how), ``spoiled`` (either: the old column), ``swing`` (a SWORD or BEAMS decision in its fuse),
+``swings`` (those decisions) and ``charged`` (those made with a predicted target inside the blast box at the step's
+start), ``nothing`` (it hurt nothing and opened no wall).  Both are read from the replay's frames, not the env's
+ledger: a bomb's own miss with no swing (its target walked off), which the reward also charges at the bomb's end,
+is in neither.  The tables: by room and kind (bombs, killed first, wasted, a swing in the fuse, hurt nothing); the
+weapon bombs' swings (charged, and wasted with a charged swing against without); and **weapon bombs a 1,000
+visits** by room, so a rate on a handful of bombs shows as one.
+
+**A habit is no effect on one read** (``habit``; SpoilWhy, Dec 22).  One read's waste share is good to about a
+point at 1,500 bombs; gen7-walkers/r1's late checkpoints on the same fresh seeds read 12.8%, 22.5% and 21.2%.  So
+19% against 25% between two runs was inside one run's drift.  Reads are grouped by run (``RUN:READ`` labels: three
+late checkpoints on the same seeds, or two seed blocks), each run's checkpoint-to-checkpoint spread is printed
+beside every comparison of runs, and a difference is called an effect only where every read of one run lies beyond
+every read of the other, each run read three times (or twice on other seeds).
 
 **The drops read** (``drops``; ``dropsum.py``): a room's winning visits, the hearts dropped and taken, fairies, the
 hearts Link came in and left with.
@@ -19,6 +34,7 @@ frames (``teacher_check.wait_frames``), against each reference with the differen
 decisions, a one-frame wait for a Leever to surface read like idling (Waiting, Dec 21)."""
 
 import json
+import math
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -42,11 +58,13 @@ def room_of(row: dict) -> str:
 # ------------------------------------------------------------------------------------------------ the bombs
 
 def replay_bombs(path: str) -> list:
-    """One evaluation replay's bombs: {'room', 'wall', 'spoiled', 'swing', 'swings', 'charged', 'predicted',
-    'landed', 'nothing'} each (the module's rule; ``teacher_check.bomb_fates``' frames and helpers)."""
+    """One evaluation replay's bombs: {'room', 'wall', 'spoiled', 'killed_first', 'wasted', 'lost', 'swing', 'swings',
+    'charged', 'predicted', 'landed', 'nothing'} each (the module's rule; ``teacher_check.bomb_fates``' frames and
+    helpers; the split by how a target was lost: SpoilWhy's ``load.mechanism``)."""
     # pylint: disable=too-many-locals, too-many-branches, import-outside-toplevel
     from ... import _native
-    from ..teacher_check import BLAST_REACH, BOMB_SLOTS, SWINGS, _by, _drops, _overlaps, _predict, _row
+    from ..teacher_check import (BLAST_REACH, BOMB_SLOTS, SWINGS, _by, _drops, _dying, _monster, _overlaps, _predict,
+                                 _row)
     data = Path(path).read_bytes()
     replay = _native.Replay(data)
     decisions = replay.decisions() if callable(replay.decisions) else replay.decisions
@@ -108,11 +126,17 @@ def replay_bombs(path: str) -> list:
     for x in bombs:
         frame, end, slot, blast, blast_end, stop = (x['frame'], x['end'], x['slot'], x['blast'], x['blast_end'],
                                                     x['stop'])
-        real = [(f, s, killed, _by(row(f - 1), row(f), s, damage, killed))
-                for f in range(frame + 1, stop + 1) for s, damage, killed in _drops(row(f - 1), row(f))]
-        spoiled = False
+        real = []
+        for f in range(frame + 1, stop + 1):
+            before, after = row(f - 1), row(f)
+            for s, damage, killed in _drops(before, after):
+                # a kill that leaves another monster in the slot is a split (a Vire's Keese, a Zol's Gels)
+                split = (killed and after['type'][s] != before['type'][s] and _monster(after['type'][s])
+                         and not _dying(before, s))
+                real.append((f, s, killed, _by(before, after, s, damage, killed), split))
         predicted = _predict(_native, game, states[end], slot) if end in states else []
         landed = 0
+        lost = {'killed first': 0, 'split': 0, 'flash': 0, 'shoved': 0}
         for s in predicted:
             if any(h[1] == s and 'bomb' in h[3] and h[0] > end for h in real):
                 landed += 1
@@ -123,12 +147,14 @@ def replay_bombs(path: str) -> list:
             overlap = ([f for f in range(blast, window + 1) if _overlaps(row(f), slot, s) and row(f)['type'][s] == kind]
                        if blast else [])
             if dead and dead[0][0] <= window and (blast is None or dead[0][0] < blast or not overlap):
-                spoiled |= 'bomb' not in dead[0][3]
+                if 'bomb' not in dead[0][3]:
+                    lost['split' if dead[0][4] else 'killed first'] += 1
             elif overlap and all(row(f)['inv'][s] for f in overlap):
-                spoiled = True
-            elif not overlap:
-                spoiled |= any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3]) and h[0] <= window
-                               for h in real)
+                lost['flash'] += 1
+            elif not overlap and any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3])
+                                     and h[0] <= window for h in real):
+                lost['shoved'] += 1
+        killed_first, wasted = bomb_fate(lost)
         fuse_end = blast or stop
         swing_frames = [f for f, _, other in steps[x['index'] + 1:]
                         if other.split()[0] in SWINGS and end <= f < fuse_end]
@@ -140,10 +166,21 @@ def replay_bombs(path: str) -> list:
         w0, w1 = walls(end), walls(min(stop, last - 1))
         wall = bool(w0 and w1 and w0[0] == w1[0] and w1[1] < w0[1])
         hit_any = any('bomb' in h[3] and h[0] > end for h in real)
-        out.append({'room': room, 'wall': wall, 'spoiled': bool(spoiled), 'swing': bool(swing_frames),
-                    'predicted': len(predicted), 'landed': landed, 'nothing': not hit_any and not wall,
-                    'swings': len(swing_frames), 'charged': charged})
+        out.append({'room': room, 'wall': wall, 'spoiled': killed_first or wasted, 'killed_first': killed_first,
+                    'wasted': wasted, 'lost': {how: count for how, count in lost.items() if count},
+                    'swing': bool(swing_frames), 'predicted': len(predicted), 'landed': landed,
+                    'nothing': not hit_any and not wall, 'swings': len(swing_frames), 'charged': charged})
     return out
+
+
+def bomb_fate(lost: dict) -> tuple[bool, bool]:
+    """(killed first, wasted) of a bomb from how its predicted targets were lost ({'killed first', 'split', 'flash',
+    'shoved': targets}): **wasted** where the swing made the live bomb miss a monster it would have caught (it split
+    under the sword, flashed through the blast, or was shoved out of reach: what the reward charges as spoiled);
+    **killed first** where the only losses were kills by the sword or a shot before the blast (the kill was made:
+    no spoil by the reward's rule).  Never both: the waste is the one to count."""
+    wasted = bool(lost.get('split') or lost.get('flash') or lost.get('shoved'))
+    return bool(lost.get('killed first')) and not wasted, wasted
 
 
 def _work(path: str):
@@ -180,24 +217,40 @@ def scan(folder: Path, out: Optional[Path] = None, procs: int = 12, log=print) -
     return found
 
 
-def load_bombs(path: Path) -> list:
-    """The bombs of a scan's file (a read's ``bombs.json``, or 2.0.6.0's ``bombs/LABEL-arrive.json``), one list."""
+def load_scan(path: Path) -> dict:
+    """A scan's file (a read's ``bombs.json``, or 2.0.6.0's ``bombs/LABEL-arrive.json``): {'bombs': {replay: [bomb]}}."""
     path = Path(path)
     path = path / BOMBS if path.is_dir() else path
-    found = json.loads(path.read_text(encoding='utf-8'))
-    return [bomb for bombs in found['bombs'].values() for bomb in bombs]
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def load_bombs(path: Path) -> list:
+    """The bombs of a scan's file, one list."""
+    return [bomb for bombs in load_scan(path)['bombs'].values() for bomb in bombs]
+
+
+def told_apart(bombs: list) -> bool:
+    """Whether a scan tells a target killed first from a bomb wasted (a scan from before Dec 22 has ``spoiled``
+    alone, both joined)."""
+    return all('wasted' in bomb for bomb in bombs)
+
+
+def waste(bomb: dict) -> bool:
+    """A bomb's waste: ``wasted``; of a scan that does not tell them apart, ``spoiled`` (the kills-first too)."""
+    return bool(bomb['wasted'] if 'wasted' in bomb else bomb['spoiled'])
 
 
 def weapon_totals(bombs: list) -> tuple[int, int]:
-    """(weapon bombs, those spoiled): the bomb figure of ``tables.judge``."""
+    """(weapon bombs, those wasted): the bomb figure of ``tables.judge``."""
     weapon = [b for b in bombs if not b['wall']]
-    return len(weapon), sum(bool(b['spoiled']) for b in weapon)
+    return len(weapon), sum(waste(b) for b in weapon)
 
 
 def bomb_counts(bombs: list) -> dict:
-    """{(room, 'wall' | 'weapon'): counts} with the 'all' rows: bombs, spoiled, with a swing in the fuse, those that
-    hurt nothing; for the weapon bombs their swing decisions, the charged ones, and the bombs spoiled with a charged
-    swing in the fuse and without."""
+    """{(room, 'wall' | 'weapon'): counts} with the 'all' rows: bombs, those with a target killed first, those
+    wasted, ``told`` (the bombs whose scan tells the two apart; the others' ``spoiled`` is in ``wasted``), with a
+    swing in the fuse, those that hurt nothing; for the weapon bombs their swing decisions, the charged ones, and the
+    bombs wasted with a charged swing in the fuse and without."""
     found = defaultdict(lambda: defaultdict(int))
     for bomb in bombs:
         kind = 'wall' if bomb['wall'] else 'weapon'
@@ -205,6 +258,9 @@ def bomb_counts(bombs: list) -> dict:
             cell = found[(room, kind)]
             cell['bombs'] += 1
             cell['spoiled'] += bool(bomb['spoiled'])
+            cell['told'] += 'wasted' in bomb
+            cell['killed_first'] += bool(bomb.get('killed_first'))
+            cell['wasted'] += waste(bomb)
             cell['swing'] += bool(bomb['swing'])
             cell['nothing'] += bool(bomb['nothing'])
             if 'swings' in bomb:                # a scan from before Dec 20 has no swing counts
@@ -213,7 +269,7 @@ def bomb_counts(bombs: list) -> dict:
                 cell['charged'] += bomb['charged']
                 which = 'with' if bomb['charged'] else 'without'
                 cell[f'{which}_charged'] += 1
-                cell[f'spoiled_{which}_charged'] += bool(bomb['spoiled'])
+                cell[f'wasted_{which}_charged'] += waste(bomb)
     return {key: dict(cell) for key, cell in found.items()}
 
 
@@ -228,15 +284,23 @@ def _share(top: int, bottom: int) -> str:
     return '-' if not bottom else f"{top} of {bottom} ({top / bottom:.0%})"
 
 
-def bomb_tables(columns: dict) -> str:
-    """The bomb read's three tables for ``columns`` ({label: {'bombs': [bomb], 'rows': the read's episode rows or
-    None}}), side by side."""
+OLD_SCAN = ("\\* a scan from before Dec 22: a target killed first and a bomb wasted are not told apart, the figure is "
+            "both (scan the replays again: `teacher bombs DIR --scan`).")
+
+
+def bomb_tables(columns: dict, min_reads: int = 3) -> str:
+    """The bomb read's tables for ``columns`` ({label: {'bombs': [bomb], 'rows': the read's episode rows or None,
+    'by_replay': {replay: [bomb]} or None}}), side by side, and the habit's spread by run (``habit_lines``)."""
     names = list(columns)
     counts = {name: bomb_counts(column['bombs']) for name, column in columns.items()}
+    old = {name for name, column in columns.items() if not told_apart(column['bombs'])}
     keys = sorted({key for found in counts.values() for key in found}, key=lambda k: (k[0] == 'all', k))
-    lines = ["Bombs by room and kind (wall: its blast opened a bombable wall; weapon: laid to kill):", '',
-             '| room | kind | ' + ' | '.join(f"{n}: bombs, spoiled, a swing in the fuse, hurt nothing" for n in names)
-             + ' |', '|---|---|' + '---|' * len(names)]
+    lines = ["Bombs by room and kind (wall: its blast opened a bombable wall; weapon: laid to kill).  Killed first: a "
+             "target its blast would have caught was killed by the sword or a shot before it (no waste: the kill was "
+             "made).  Wasted: the swing made the live bomb miss a monster it would have caught (it split, flashed "
+             "through the blast or was shoved out of reach): what the reward charges as spoiled.", '',
+             '| room | kind | ' + ' | '.join(f"{n}: bombs, target killed first, wasted, a swing in the fuse, hurt "
+                                             f"nothing" for n in names) + ' |', '|---|---|' + '---|' * len(names)]
     for room, kind in keys:
         cells = []
         for name in names:
@@ -244,13 +308,14 @@ def bomb_tables(columns: dict) -> str:
             if not c:
                 cells.append('-')
                 continue
-            spoiled, laid = c.get('spoiled', 0), c['bombs']
-            cells.append(f"{laid}, {spoiled} ({spoiled / laid:.0%}), {c.get('swing', 0) / laid:.0%}, "
-                         f"{c.get('nothing', 0) / laid:.0%}")
+            laid, wasted = c['bombs'], c.get('wasted', 0)
+            first = '?' if name in old else f"{c.get('killed_first', 0)} ({c.get('killed_first', 0) / laid:.0%})"
+            cells.append(f"{laid}, {first}, {wasted} ({wasted / laid:.0%}){'\\*' if name in old else ''}, "
+                         f"{c.get('swing', 0) / laid:.0%}, {c.get('nothing', 0) / laid:.0%}")
         lines.append(f"| {room} | {kind} | " + ' | '.join(cells) + ' |')
     lines += ['', "Weapon bombs' swings (charged: a swing decided with a predicted target inside the blast box):", '',
-              '| room | ' + ' | '.join(f"{n}: weapon bombs, with a swing, swing decisions, charged, spoiled with a "
-                                       f"charged swing, spoiled without" for n in names) + ' |',
+              '| room | ' + ' | '.join(f"{n}: weapon bombs, with a swing, swing decisions, charged, wasted with a "
+                                       f"charged swing, wasted without" for n in names) + ' |',
               '|---|' + '---|' * len(names)]
     for room, kind in keys:
         if kind != 'weapon':
@@ -263,8 +328,9 @@ def bomb_tables(columns: dict) -> str:
                 continue
             cells.append(f"{c['counted']}, {c.get('swing', 0)}, {c.get('swings', 0)}, "
                          f"{_share(c.get('charged', 0), c.get('swings', 0))}, "
-                         f"{_share(c.get('spoiled_with_charged', 0), c.get('with_charged', 0))}, "
-                         f"{_share(c.get('spoiled_without_charged', 0), c.get('without_charged', 0))}")
+                         f"{_share(c.get('wasted_with_charged', 0), c.get('with_charged', 0))}, "
+                         f"{_share(c.get('wasted_without_charged', 0), c.get('without_charged', 0))}"
+                         + ('\\*' if name in old else ''))
         lines.append(f"| {room} | " + ' | '.join(cells) + ' |')
     rated = [name for name in names if columns[name].get('rows')]
     if rated:
@@ -272,7 +338,7 @@ def bomb_tables(columns: dict) -> str:
         rooms = sorted({room for name in rated for room in visits[name]}
                        | {room for name in rated for room, kind in counts[name] if kind == 'weapon' and room != 'all'})
         lines += ['', "Weapon bombs a 1,000 visits (a share of a handful of bombs is a handful):", '',
-                  '| room | ' + ' | '.join(f"{n}: visits, weapon bombs, a 1,000 visits, spoiled" for n in rated) + ' |',
+                  '| room | ' + ' | '.join(f"{n}: visits, weapon bombs, a 1,000 visits, wasted" for n in rated) + ' |',
                   '|---|' + '---|' * len(rated)]
         totals = {name: [0, 0, 0] for name in rated}
         for room in rooms:
@@ -280,18 +346,105 @@ def bomb_tables(columns: dict) -> str:
             for name in rated:
                 seen = visits[name].get(room, 0)
                 c = counts[name].get((room, 'weapon')) or {}
-                laid, spoiled = c.get('bombs', 0), c.get('spoiled', 0)
-                for i, value in enumerate((seen, laid, spoiled)):
+                laid, wasted = c.get('bombs', 0), c.get('wasted', 0)
+                for i, value in enumerate((seen, laid, wasted)):
                     totals[name][i] += value
-                cells.append(_rate(seen, laid, spoiled))
+                cells.append(_rate(seen, laid, wasted) + ('\\*' if name in old and laid else ''))
             lines.append(f"| {room} | " + ' | '.join(cells) + ' |')
-        lines.append('| all | ' + ' | '.join(_rate(*totals[name]) for name in rated) + ' |')
+        lines.append('| all | ' + ' | '.join(_rate(*totals[name]) + ('\\*' if name in old else '')
+                                             for name in rated) + ' |')
+    if old:
+        lines += ['', OLD_SCAN]
+    if len(names) > 1:
+        lines += [''] + habit_lines(habit(columns, min_reads))
     return '\n'.join(lines)
 
 
-def _rate(visits: int, laid: int, spoiled: int) -> str:
+def _rate(visits: int, laid: int, wasted: int) -> str:
     per = f"{1000 * laid / visits:,.0f}" if visits else '-'
-    return f"{visits:,}, {laid:,}, {per}, " + (f"{spoiled} ({spoiled / laid:.0%})" if laid else '-')
+    return f"{visits:,}, {laid:,}, {per}, " + (f"{wasted} ({wasted / laid:.0%})" if laid else '-')
+
+
+# ------------------------------------------------------------------------------------------------ a habit's spread
+
+def waste_share(column: dict) -> dict:
+    """A read's weapon bombs wasted: {'bombs', 'wasted', 'killed_first', 'share', 'se'}; the standard error over the
+    replays (the ratio estimator: a visit's bombs are not independent) where the scan is by replay, else binomial."""
+    weapon = [b for b in column['bombs'] if not b['wall']]
+    laid, wasted = len(weapon), sum(waste(b) for b in weapon)
+    share = wasted / laid if laid else math.nan
+    by_replay = column.get('by_replay')
+    if not laid:
+        error = math.inf
+    elif by_replay:
+        parts = []
+        for bombs in by_replay.values():
+            mine = [b for b in bombs if not b['wall']]
+            if mine:
+                parts.append((sum(waste(b) for b in mine) - share * len(mine)) / laid)
+        count = len(parts)
+        error = math.sqrt(count / (count - 1) * sum(p * p for p in parts)) if count > 1 else math.inf
+    else:
+        error = math.sqrt(share * (1 - share) / laid)
+    return {'bombs': laid, 'wasted': wasted, 'killed_first': sum(bool(b.get('killed_first')) for b in weapon),
+            'share': share, 'se': error if math.isfinite(error) else None}
+
+
+def habit(columns: dict, min_reads: int = 3) -> dict:
+    """Whether a difference between runs in the weapon bombs they waste is an effect (SpoilWhy, Dec 22: a habit is
+    read on three late checkpoints a run, or two seeds a code, before a difference is called one).  ``columns``:
+    {label: column}; a label ``RUN:READ`` puts the read under RUN (its checkpoints on the same seeds, or the runs of
+    one code), a bare label is a run of one read.  {'runs': {run: {'reads': {read: ``waste_share``}, 'low', 'high',
+    'mean', 'enough'}}, 'pairs': [{'a', 'b', 'diff', 'effect', 'why'}], 'min_reads'}: an effect only where both runs
+    have ``min_reads`` reads (3: checkpoints; 2 where the reads are seeds) and every read of one lies beyond every
+    read of the other by more than two standard errors of the two nearest."""
+    runs: dict = {}
+    for label, column in columns.items():
+        run, _, read = label.partition(':')
+        runs.setdefault(run, {'reads': {}})['reads'][read or 'the read'] = waste_share(column)
+    for found in runs.values():
+        shares = [r['share'] for r in found['reads'].values() if r['bombs']]
+        found.update(low=min(shares, default=math.nan), high=max(shares, default=math.nan),
+                     mean=sum(shares) / len(shares) if shares else math.nan, enough=len(shares) >= min_reads)
+    pairs, names = [], list(runs)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            x, y = runs[a], runs[b]
+            if math.isnan(x['mean']) or math.isnan(y['mean']):
+                continue
+            lower, upper = (x, y) if x['mean'] <= y['mean'] else (y, x)
+            gap = upper['low'] - lower['high']
+            near = [r['se'] or 0.0 for found, edge in ((lower, lower['high']), (upper, upper['low']))
+                    for r in found['reads'].values() if r['bombs'] and r['share'] == edge]
+            apart = gap > 2 * math.hypot(*near[:2]) if len(near) >= 2 else gap > 0
+            if not (x['enough'] and y['enough']):
+                why = (f"{a} has {len(x['reads'])} read(s), {b} {len(y['reads'])}: a habit is read on "
+                       f"{min_reads} a run before a difference is called an effect")
+            elif not apart:
+                why = "the runs' reads overlap: the difference is inside the checkpoint-to-checkpoint spread"
+            else:
+                why = f"every read of one run lies beyond every read of the other (by {100 * gap:.1f} points)"
+            pairs.append({'a': a, 'b': b, 'diff': y['mean'] - x['mean'],
+                          'effect': bool(x['enough'] and y['enough'] and apart), 'why': why})
+    return {'runs': runs, 'pairs': pairs, 'min_reads': min_reads}
+
+
+def habit_lines(found: dict) -> list:
+    """The habit's lines for a table's foot: each run's reads with their standard errors and its spread, then each
+    pair of runs: an effect, or not shown and why."""
+    what = "checkpoints" if found['min_reads'] >= 3 else "seeds"
+    lines = [f"Weapon bombs wasted, read by read (a habit: no difference between runs is an effect on one read; "
+             f"{found['min_reads']} {what} a run, labels `RUN:READ=DIR`):"]
+    for run, info in found['runs'].items():
+        reads = ', '.join(f"{read} {r['share']:.1%}" + ('' if r['se'] is None else f" ± {r['se']:.1%}")
+                          + f" of {r['bombs']:,}" for read, r in info['reads'].items() if r['bombs'])
+        spread = ('one read, no spread' if len(info['reads']) < 2 else
+                  f"spread {info['low']:.1%} to {info['high']:.1%} ({100 * (info['high'] - info['low']):.1f} points)")
+        lines.append(f"- {run}: {reads or 'no weapon bombs'}; {spread}")
+    for pair in found['pairs']:
+        lines.append(f"- {pair['b']} against {pair['a']}: {100 * pair['diff']:+.1f} points; "
+                     + ("**an effect**: " if pair['effect'] else "**not shown to be an effect**: ") + pair['why'])
+    return lines
 
 
 # ------------------------------------------------------------------------------------------------ the drops

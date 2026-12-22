@@ -20,7 +20,10 @@ errors), ``SLOW`` (its p50 or p90 is higher by as much and by more than ``JITTER
 
 **The order** (``judge``, ``rank``; the owner, Nov 23, and the lead's correction of Dec 22: a rule on deaths alone
 left out speed): wins and deaths first; where they are within noise, time (the doors' p50 summed, then p90); then
-bombs spoiled, hits a visit and drops taken.  A later measure never redeems a clearly worse earlier one."""
+weapon bombs wasted, hits a visit and drops taken.  A later measure never redeems a clearly worse earlier one.  The
+bombs wasted are a habit that drifts from checkpoint to checkpoint by more than one read's error (SpoilWhy, Dec 22:
+one run's late checkpoints read 12.8%, 22.5% and 21.2%), so they decide only where the caller gives that spread
+(``reads.habit``) and the difference is beyond twice it."""
 
 import math
 import re
@@ -34,7 +37,7 @@ from .records import Read, door_label, known_doors
 
 JITTER = 8.0                # frames a door's time moves by scroll alone: no time flag or verdict under it
 ENGINE_PATHS = ('crates', 'triforce/routes.yaml')
-ORDER = "wins and deaths, then time (p50 summed, then p90), then bombs spoiled, hits a visit and drops taken"
+ORDER = "wins and deaths, then time (p50 summed, then p90), then weapon bombs wasted, hits a visit and drops taken"
 
 won = lambda row: 1.0 if row['success'] else 0.0            # noqa: E731
 died = lambda row: 1.0 if row['ending'] == 'death' else 0.0  # noqa: E731
@@ -286,11 +289,13 @@ def markdown(found: dict, only_flags: bool = False) -> str:
 
 # ------------------------------------------------------------------------------------------------ the order
 
-def judge(a: list, b: list, bombs: Optional[tuple] = None) -> dict:
+def judge(a: list, b: list, bombs: Optional[tuple] = None, bomb_spread: Optional[float] = None) -> dict:
     """``a`` against ``b`` (episode rows) over the doors both played, in the order: {'better': 'a' | 'b' | None,
     'by': the measure that decided, 'steps': each measure looked at with both figures, the difference, its standard
-    error and whether it was clear}.  ``bombs``: ((weapon bombs, spoiled) of a, the same of b) from the bomb read,
-    where there is one.  None: level within noise on every measure."""
+    error and whether it was clear}.  ``bombs``: ((weapon bombs, wasted) of a, the same of b) from the bomb read,
+    where there is one (``reads.weapon_totals``); they are shown, and decide only with ``bomb_spread`` (the runs'
+    checkpoint-to-checkpoint spread of that share, ``reads.habit``): beyond twice it.  None: level within noise on
+    every measure."""
     da, db = by_door(a), by_door(b)
     doors = sorted(set(da) & set(db))
     rows_a = [r for d in doors for r in da[d]]
@@ -313,7 +318,8 @@ def judge(a: list, b: list, bombs: Optional[tuple] = None) -> dict:
         ('p90 summed', lambda: stats.add(stats.quantile_diff(da[d], db[d], 0.9, d) for d in doors), True, JITTER),
     ]
     if bombs is not None:
-        measures.append(('weapon bombs spoiled', lambda: share_diff(*bombs[0], *bombs[1]), True, 0.0))
+        measures.append(('weapon bombs wasted', lambda: share_diff(*bombs[0], *bombs[1]), True,
+                         math.inf if bomb_spread is None else 2 * bomb_spread))
     measures += [
         ('hits a visit', lambda: stats.ratio_diff(rows_a, rows_b, hits), True, 0.0),
         ('heart drops taken', lambda: stats.ratio_diff(rows_a, rows_b, lambda r: (r.get('taken') or {}).get(
@@ -342,12 +348,13 @@ def points(rows: list) -> tuple:
     return (t['runs'] - t['won'], t['deaths'], t['p50_sum'], t['p90_sum'], t['hits'])
 
 
-def rank(candidates: dict, bombs: Optional[dict] = None) -> dict:
+def rank(candidates: dict, bombs: Optional[dict] = None, bomb_spread: Optional[float] = None) -> dict:
     """The pick of several candidates ({name: rows}) that played the same doors, in the order: those clearly behind
     the best on wins or deaths go out first, of the rest those clearly slower than the fastest, then those clearly
-    worse on bombs, hits or drops; the pick is the best of what is left by ``points``.  {'pick', 'out': {name: why},
-    'level': the others the noise cannot tell from the pick (confirm the pick against them on fresh seeds),
-    'totals'}.  The best of many is partly luck: ``level`` empty still means "confirm"."""
+    worse on bombs (``judge``'s ``bombs`` and ``bomb_spread``), hits or drops; the pick is the best of what is left
+    by ``points``.  {'pick', 'out': {name: why}, 'level': the others the noise cannot tell from the pick (confirm the
+    pick against them on fresh seeds), 'totals'}.  The best of many is partly luck: ``level`` empty still means
+    "confirm"."""
     if not candidates:
         raise ValueError("no candidates")
     names = list(candidates)
@@ -363,7 +370,7 @@ def rank(candidates: dict, bombs: Optional[dict] = None) -> dict:
                 continue
             found = judge(candidates[name], candidates[leader],
                           None if not bombs or name not in bombs or leader not in bombs
-                          else (bombs[name], bombs[leader]))
+                          else (bombs[name], bombs[leader]), bomb_spread)
             lost = next((s for s in found['steps'] if s['clear'] and s['measure'] in tiers), None)
             first = next((s for s in found['steps'] if s['clear']), None)
             if lost is not None and found['better'] == 'b' and first is lost:
@@ -379,7 +386,7 @@ def rank(candidates: dict, bombs: Optional[dict] = None) -> dict:
 
     cut(('wins', 'deaths'), lambda n: points(candidates[n])[:2])
     cut(('p50 summed', 'p90 summed'), lambda n: points(candidates[n])[2:4])
-    cut(('weapon bombs spoiled', 'hits a visit', 'heart drops taken'), lambda n: points(candidates[n])[4:])
+    cut(('weapon bombs wasted', 'hits a visit', 'heart drops taken'), lambda n: points(candidates[n])[4:])
     pick = min(pool, key=lambda n: points(candidates[n]))
     return {'pick': pick, 'out': out, 'level': [n for n in pool if n != pick],
             'totals': {n: total(candidates[n]) for n in names}}
