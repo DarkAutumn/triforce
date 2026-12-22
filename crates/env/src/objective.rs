@@ -400,6 +400,27 @@ mod tests {
         assert!(targets(&ram, &near).is_empty());
     }
 
+    /// A dropped bomb pack is wanted while Link holds fewer of his own than his bag, the bag read from the game
+    /// (`InvMaxBombs`: 8, then 12 and 16 with the bomb upgrades a 100% run buys in 5x17 and 7x48), and it is a target
+    /// by the same count where the step takes bag drops (`Objective::bag_drops`) or drops first: nothing stops at 8.
+    #[test]
+    fn a_bomb_drop_is_wanted_below_a_bag_of_8_12_and_16() {
+        let map = Arc::new(GameMap::builtin());
+        let mut ram = [0u8; RAM_SIZE];
+        (ram[LEVEL], ram[ROOM_ID], ram[GAME_MODE]) = (7, 0x0d, 5);
+        let none = RewardConfig::default();
+        let drops = RewardConfig { item_targets: true, ..Default::default() };
+        let cases = [(8, 7, true), (8, 8, false), (12, 8, true), (12, 11, true), (12, 12, false), (16, 12, true),
+            (16, 15, true), (16, 16, false)];
+        for (bag, own, wanted) in cases {
+            ram[zelda::Var::BombMax.addr() as usize] = bag;
+            let state = GameView::new(&ram, 0, false, map.clone());
+            assert_eq!(wanted_drop(&state, own, item::BOMBS), wanted, "a bag of {bag}, {own} bombs");
+            assert_eq!(is_item_target(&none, false, true, &state, own, false, item::BOMBS), wanted, "bag drops: {bag}, {own}");
+            assert_eq!(is_item_target(&drops, true, false, &state, own, false, item::BOMBS), wanted, "drops first: {bag}, {own}");
+        }
+    }
+
     /// 2.0.4.0's clock rule: in a fight, a lying clock is no target while a live monster is a long walk away (here a
     /// Vire behind a wall of water from the top of the room to the bottom: no walk at all), and it is fenced (the
     /// session's fence, `walk_fence`, and the path search goes round its fence tiles); with the Vire on Link's side it
