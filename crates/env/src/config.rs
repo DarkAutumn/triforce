@@ -2041,12 +2041,17 @@ impl SpecialistConfig {
     }
 }
 
-/// Files matching a path whose last component may hold `*`, `?` and `[...]` wildcards (fnmatch).
+/// Files matching a path whose last component may hold `*`, `?` and `[...]` wildcards (fnmatch). A name without one is
+/// looked up, its folder not listed: a recording's start states are named one by one, 10,000 in a folder of 10,000.
 pub fn glob(pattern: &Path) -> Vec<PathBuf> {
     let (Some(dir), Some(name)) = (pattern.parent(), pattern.file_name()) else {
         return Vec::new();
     };
     let name = name.to_string_lossy();
+    if !name.starts_with('.') && !name.contains(['*', '?', '[']) {
+        let path = dir.join(&*name);
+        return if path.symlink_metadata().is_ok() { vec![path] } else { Vec::new() };
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -3637,6 +3642,24 @@ mod tests {
         assert!(fnmatch(b"a?c", b"abc"));
         assert!(fnmatch(b"[!x]b", b"ab"));
         assert!(!fnmatch(b"[!a]b", b"ab"));
+    }
+
+    /// A name without a wildcard is looked up, not matched against its folder: the same files either way.
+    #[test]
+    fn glob_finds_a_named_file_as_a_pattern_would() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["5_05e_0.state", "5_05e_h1_2.state", "5_06w_0.state", ".hidden.state"] {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+        }
+        let found = |pattern: &str| -> Vec<String> {
+            glob(&dir.path().join(pattern)).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(found("5_05e_0.state"), ["5_05e_0.state"]);
+        assert_eq!(glob(&dir.path().join("5_05e_0.state")), glob(&dir.path().join("5_05e_[0].state")));
+        assert_eq!(found("5_05e_*.state"), ["5_05e_0.state", "5_05e_h1_2.state"]);
+        assert!(found("5_05w_0.state").is_empty());
+        assert!(found(".hidden.state").is_empty(), "a hidden file is no state, named or not");
+        assert!(glob(&dir.path().join("missing").join("5_05e_0.state")).is_empty());
     }
 
     #[test]
