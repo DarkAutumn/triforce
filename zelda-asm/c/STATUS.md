@@ -13,7 +13,7 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 |---|---|---:|---:|---|
 | 0 | sound driver, songs, effects | 7 | 0 | all (assembly only) |
 | 1 | caves, persons, whirlwind; status bar, items, collision, damage, knockback | 34 | 33 | `common-code-header` (no code: segment and import declarations) |
-| 2 | title, story, file menu, save, ending, credits | 17 | 0 | all (assembly only) |
+| 2 | title, story, file menu, save, ending, credits | 17 | 1 | all but `common-patterns` (assembly only) |
 | 3 | pattern transfer | 1 | 1 | none |
 | 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
 | 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 41 | `room-layouts-ow`, `room-layouts-uw` (data) |
@@ -22,8 +22,8 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 
 Every file with C here is proven, with the caveats below: all of the code the game runs while it is played, from
 the start of a game to the ending (apart from the reset code in bank 7), and the transfer of a level's patterns
-(bank 3). The sound driver, the title, the file menus, saving, the ending and the credits (banks 0 and 2) are
-assembly only.
+(bank 3). The sound driver (bank 0) is assembly only; so are the title, the file menus, saving, the ending and
+the credits (bank 2), whose files are being written in C one by one.
 
 ## Caveats
 
@@ -45,9 +45,10 @@ assembly only.
   accepted of 39 since the proof compares writes to RAM's mirror (`$0800`-`$1FFF`) at the RAM they land on.
 - **Routines longer than a frame.** A recorded call ends at the frame's end, so a routine that runs through several
   frames with the screen off has no recorded calls: the pattern transfers (`Chr_TransferLevelPatterns`,
-  `Chr_TransferLevelPatternsUW` and the block copy `Chr_TransferPatternBlock_Bank3` under them). They are proven on
-  calls started at their entry from recorded positions, for the overworld and every dungeon level, and on those
-  calls with each byte they read set to every value.
+  `Chr_TransferLevelPatternsUW` and the block copy `Chr_TransferPatternBlock_Bank3` under them, for the overworld
+  and every dungeon level; `Chr_TransferCommonPatterns`, with one recorded call of its block copy). They are proven
+  on calls started at their entry from recorded positions, and on those calls with each byte they read set to every
+  value.
 - **Callees that changed after a caller was proven.** When one file's routine changes what it returns (for example
   a test that reported "no touch" now reporting "touching"), a caller in another file that was proven earlier must
   be proven again. Every such caller has been proven again with 0 mismatches.
