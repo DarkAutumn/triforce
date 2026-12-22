@@ -1802,3 +1802,14 @@ here is scheduled; each names its first test.
   every enemy more than 32 px away). The sampler fix for the heart drops should keep each door's fights and its hurt
   pickups apart from its fastest visits. Also: the exit check counts WAIT by decisions, so one-frame timing waits
   (a Leever's surfacing at 0x0b E, a Wizzrobe stepping into line at 9x05 E) read like idling; count it in frames.
+- **A PPO run can freeze for good on the KL rollback, and nothing says so** (Dec 22, `triforce/ppo.py`): when one
+  gradient step moves the policy past `kl_rollback * target_kl` (0.08), the iteration is undone, weights and optimizer
+  alike, and the next one tries the same step size again. `gen7-darknut-5x05/c1` rolled back 88 of its last 90
+  iterations from it511 (2 updates each, KL about 0.1) and stayed in its collapsed policy; `gen5-ow-boulder/c1` rolled
+  back all 300 of its iterations, so it trained nothing. The other gen5-gen7 teachers had 0 to 16. Do: a health flag
+  (say 10 rollbacks in a row) that stops the run and names the last checkpoint before them; then try halving the
+  learning rate after a rollback, measured before it becomes the recipe. What set off the big step at it510 is open.
+- **The exit check compares unlike starts when a task's reset draws differ between the sides** (Dec 22): each side's
+  starts come from its own checkout's task, so darknut's 3x5b W (2.0.5.0 drew a full bag for half the resets) and 3x59
+  N (exactly 4 or 8 bombs) read 835 against 488 frames for the same play. Give both sides the same drawn starts, or
+  refuse a comparison whose draws differ.
