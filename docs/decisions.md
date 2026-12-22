@@ -4942,3 +4942,5 @@ holds the research, the design and the proof.
 - **How:** by family first, a room slot only where the difference is clear, each split confirmed on seeds that played
   no part in choosing it (six candidates over 67 doors would otherwise mostly pick luck). Walkers' r1 is about 500
   frames faster summed and spoils fewer bombs; r2 cures 3x4b S's stall.
+- **Heart drops left behind are accepted for 2.0.6.0** (the owner, Dec 22: "This is fine"); the sampler fix is the
+  next generation's (backlog, HeartDrops).
