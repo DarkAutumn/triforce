@@ -13,7 +13,7 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 |---|---|---:|---:|---|
 | 0 | sound driver, songs, effects | 7 | 0 | all (assembly only) |
 | 1 | caves, persons, whirlwind; status bar, items, collision, damage, knockback | 34 | 33 | `common-code-header` (no code: segment and import declarations) |
-| 2 | title, story, file menu, save, ending, credits | 17 | 1 | all but `common-patterns` (assembly only) |
+| 2 | title, story, file menu, save, ending, credits | 17 | 2 | all but `common-patterns` and `demo-tables-init` (assembly only) |
 | 3 | pattern transfer | 1 | 1 | none |
 | 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
 | 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 41 | `room-layouts-ow`, `room-layouts-uw` (data) |

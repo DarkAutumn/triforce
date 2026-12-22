@@ -653,3 +653,4 @@ Inv_StepItemSlotInSearchDir	Y	slot
 RoomLayout_WriteSquareUW	Y	offset
 Mode_InitSubroom_SelectTransferBuf	A	selector
 Chr_TransferPatternBlock_Bank2	A	ppu_addr_lo
+Mode0Demo_Init_End	A	selector
