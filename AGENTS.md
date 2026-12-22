@@ -9,7 +9,7 @@ there).
 Since 2.0.3.0 a version's record is its retrospective (`docs/retrospectives/`), and the version in training has a
 ledger there. What came before today, block by block and round by round, is in `docs/history.md`, with the long form
 of every bullet shortened here: a bullet ending `[+]` kept its rules and the owner's words and lost detail, which is
-under the same title in `docs/history.md` part 2, as it stood on Dec 22.
+in `docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block).
 
 ## Where things stand (Dec 22)
 
