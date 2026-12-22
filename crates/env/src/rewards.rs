@@ -56,6 +56,17 @@ pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
 pub const REWARD_SPLIT_SWING_HIT: &str = "reward-split-swing-hit";
 pub const REWARD_SPLIT_SWING_SECOND: &str = "reward-split-swing-second";
 
+/// The step bound (2.0.6.0, PbrsFix): no real step is paid this much, reward or penalty, so one that is holds a
+/// term gone wrong, and [`StepRewards::value`] refuses it in debug builds and in the Rust suite (`debug_assert!`:
+/// Cargo.toml turns debug assertions on for this crate in `release-tests`; the release module trains without the
+/// check, and the trainer charts each iteration's largest absolute step reward instead, `charts/reward_abs_max`).
+/// The largest of the 93,699 steps of twenty of 2.0.5.0's whole games is 21.3 (a failure ending's −20 with its
+/// quit price and a walking term), and the largest payment of every term there, all in one step, would be 45
+/// (RewardHunt's tables, Dec 22: `~/zelda/research/reward-hunt/tables/terms.md`). The walking term that set this
+/// off paid +293,031,584 on one step and trained three generations of the 7x0d teacher unseen
+/// (`crate::critic::GameplayCritic::critique_movement`).
+pub const STEP_REWARD_BOUND: f64 = 100.0;
+
 /// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
 /// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
 /// telescope); the look-ahead's take-back and the spoiled and wasted bombs' penalties (a take-back cut short by the
@@ -242,7 +253,8 @@ impl StepRewards {
     }
 
     /// The total, clamped to ±REWARD_MAXIMUM except for terminal rewards (Python `sum` order); the unclamped terms
-    /// ([`is_unclamped`]) are added after the clamp.
+    /// ([`is_unclamped`]) are added after the clamp. A total beyond [`STEP_REWARD_BOUND`] (or no number) is refused
+    /// where debug assertions are on.
     pub fn value(&self) -> f64 {
         let unclamped: Option<f64> = self
             .outcomes
@@ -264,10 +276,16 @@ impl StepRewards {
         } else {
             clamp(total, -REWARD_MAXIMUM, REWARD_MAXIMUM)
         };
-        match unclamped {
+        let value = match unclamped {
             Some(unclamped) => clamped + unclamped,
             None => clamped,
-        }
+        };
+        debug_assert!(
+            value.abs() <= STEP_REWARD_BOUND,
+            "a step reward of {value} is beyond the step bound of {STEP_REWARD_BOUND}: {:?}",
+            self.outcomes
+        );
+        value
     }
 
     /// Adds an outcome; panics on a duplicate name (a critic bug).

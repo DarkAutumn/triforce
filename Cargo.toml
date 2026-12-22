@@ -32,3 +32,8 @@ codegen-units = 1
 [profile.release-tests]
 inherits = "release"
 lto = "off"
+
+# The reward code's `debug_assert!`s run in the Rust suite (2.0.6.0, PbrsFix: `env::rewards::STEP_REWARD_BOUND`, a
+# step reward no real step reaches, and a term's sign); the emulator and the game's crates stay as released.
+[profile.release-tests.package.env]
+debug-assertions = true
