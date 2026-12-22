@@ -212,9 +212,12 @@ python -m triforce.lab.train --name zol-skg --families zol@d3first stalfos-keese
   harvested starts (`harvested_fraction`: drawn as in `triforce train`, `tests/test_lab_memory.py`).
 - Every family has its own `EnvPool` and collector; `--parallel` envs are split by `--shares KEY=W` (default
   equal), at least one a family, fixed for the run. The learner trains on all rows at once (`lab.collect.BufferSet`).
-- Metrics: the merged ones plus `family/<key>/<metric>` for every rollout metric, `family/<key>/rows_share` and
+- Metrics: the merged ones plus `family/<key>/<metric>` for every rollout metric, `family/<key>/rows_share`,
   `family/<key>/hits_taken_per_episode` (the decisions on which Link lost health over the episodes the rollout
-  ended: the bench's hits a visit, in training) (`metrics.jsonl`; the log line prints each family's success).
+  ended: the bench's hits a visit, in training) and `family/<key>/reward_abs_max` (the largest absolute reward one
+  of the family's steps was paid in the rollout; `charts/reward_abs_max` over all of them: a real step stays under
+  25, so a larger one is a reward term gone wrong, `docs/architecture.md` "The step bound") (`metrics.jsonl`; the
+  log line prints each family's success).
 - `--arch NAME --arch-config JSON` for a fresh network of another class; `--load CKPT` to start from a checkpoint.
 - The run is `<models>/<name>/<run-id>`; every member family gets a link `<models>/<family>/<run-id>` to it. So
   `triforce promote zol <run>` (and `--route d3first` for a route part), `triforce evaluate` per family,

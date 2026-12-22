@@ -540,6 +540,9 @@ class PPO:
                 stats['charts/rollout_seconds'] = rollout_time
                 stats['charts/rollout_wait_seconds'] = wait_time
                 stats['charts/recompute_seconds'] = collector.recompute_seconds
+                # The largest absolute reward a step was paid this rollout (Dec 22: an unbounded walking term trained
+                # three generations of the 7x0d teacher unseen; the env's own guard runs in debug builds only).
+                stats['charts/reward_abs_max'] = buffer.reward_abs_max
                 stats.setdefault('charts/optimize_seconds', time.time() - optimize_start)
                 cpu_now = time.process_time()
                 stats['charts/cpu_seconds'] = cpu_now - cpu_mark

@@ -388,7 +388,8 @@ class Teachers:
 
 
 class BufferSet:
-    """The families' readied rollout buffers as one batch (``PPO.optimize`` reads ``flatten``)."""
+    """The families' readied rollout buffers as one batch (``PPO.optimize`` reads ``flatten``).
+    ``reward_abs_max``: the largest of the buffers' (``RolloutBuffer.reward_abs_max``)."""
 
     def __init__(self, keys: list[str], buffers: list, labels: Optional[list] = None,
                  weights: Optional[list] = None):
@@ -396,6 +397,7 @@ class BufferSet:
         self.buffers = buffers
         self.labels = labels
         self.rows = sum(b.rows for b in buffers)
+        self.reward_abs_max = max(b.reward_abs_max for b in buffers)
         self.family = torch.cat([torch.full((b.rows,), i, dtype=torch.int64) for i, b in enumerate(buffers)])
         self.weight = None      # teacher term weight per row; None: 1 everywhere
         if weights is not None and any(w != 1.0 for w in weights):
@@ -591,12 +593,14 @@ class MultiCollector:
         (round 38: ``waste_frames_per_episode``, the frames calm decisions added to their stretches' waste, and
         ``calm_share``, the share of decisions that were calm), the frames its decisions
         played (``frames_per_decision``) and, with ``tried``, the frames the look-ahead's trials emulated
-        (``tried_frames_per_decision``); with a sampler, its ``need`` and ``recent_success``."""
+        (``tried_frames_per_decision``), the largest absolute reward one of its steps was paid
+        (``reward_abs_max``); with a sampler, its ``need`` and ``recent_success``."""
         result = {f'family/{key}/{name}': value for key, metrics in self.by_family.items()
                   for name, value in metrics.summary().items() if isinstance(value, (int, float))}
         if self.buffer is not None:
             for key, buffer in zip(self.keys, self.buffer.buffers):
                 result[f'family/{key}/rows_share'] = buffer.rows / self.buffer.rows
+                result[f'family/{key}/reward_abs_max'] = buffer.reward_abs_max
                 ended = float(buffer.dones[:, 1:].sum())
                 if ended:
                     result[f'family/{key}/hits_taken_per_episode'] = float((buffer.health_lost > 0).sum()) / ended
