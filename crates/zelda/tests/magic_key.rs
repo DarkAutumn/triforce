@@ -414,3 +414,25 @@ fn a_running_door_command_passes_link_shut_and_the_magic_key_then_opens_the_door
         }
     }
 }
+
+/// A key the step leaves is not waited for (the 100% route's 3:0x4b: `treasure: skip`, out by its W key door, which
+/// an earlier room's key opens; the owner, Dec 15). In the room with no key in hand and the room's own key still to
+/// come, `d3first`, which takes that key, needs none yet (the ledger waits for it); `hundred-a`, which leaves it,
+/// needs one now, so a Link who wasted his key on the way is given one and counted, not left at the door.
+#[test]
+fn a_key_the_step_leaves_is_not_waited_for() {
+    let here = MapLocation::new(3, 0x4b, false);
+    let need = |route: &str| -> Option<i32> {
+        let map = Arc::new(GameMap::builtin()).route_map(route);
+        let step = map.routes[route].iter().position(|st| st.location() == here).expect("3:0x4b is on the route");
+        let mut s = quiet_room_on(map.clone(), "d3first_3_4bs_0")?;
+        s.apply_ram(&[(Var::Keys, 0), (Var::MagicKey, 0)]);
+        assert!(zelda::cheats::room_key_pending(&map, s.state()), "{route}: the room's key is still to come");
+        assert!(s.state().is_door_locked(Direction::W), "{route}: the W door is locked");
+        let gc = GameCompletion::new(map.clone(), route, Some(step)).unwrap();
+        Some(needs(&map, &gc, None, s.state()).keys)
+    };
+    let Some(waits) = need("d3first") else { return };
+    assert_eq!(waits, 0, "d3first takes the room's key: the need waits for it");
+    assert_eq!(need("hundred-a"), Some(1), "hundred-a leaves it: a key is needed now");
+}

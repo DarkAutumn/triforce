@@ -355,28 +355,47 @@ not take it (it is not on the list).
 317 steps on the clip way (+42), its wraps replacing d3first's two dock warps and one whirlwind, and the added fights
 above: about 5-7 minutes more, **a golden run near 38 minutes, a median near 41**. Unmeasured.
 
-## The route as data (Dec 15)
+## The route as data (Dec 22)
 
-**`hundred` cannot be a `routes.yaml` route yet.** The Rust loader (`crates/zelda/src/game_map.rs`, `parse_step`,
-`assemble`) refuses it at these points, each a build item in `~/zelda/research/hundred-scout/README.md`:
+**The first part is a `routes.yaml` route, `hundred-a`** (Dec 22, branch `hundred2`): the game start to Level 2's
+triforce, the draft's steps 0-78 (79 on the clip way, 92 with the coast's plain way), in today's step grammar with no
+new key. Its start states are its own (`states: hundred`), from `python -m triforce.entry_states walk --route
+hundred-a`. The draft `hundred` stays whole in `draft_routes.yaml` (the map draws it); as each part below is built its
+steps move to `hundred-a`, which takes the name `hundred` when the draft is empty. What the first part needed:
 
+- **3:0x4b's key left** was refused by the loader (a step leaving a key room by its locked door with the key
+  skipped: the key cheat would have waited for the room's key for ever at 0 keys). The cheat now waits only for a
+  key the step takes (`zelda::cheats::key_need`); `d3first` and `d2first` have no such step, and their step lists
+  are byte for byte what they were.
+- Level 4's block was split so that the three routes share what they play alike: `dungeon-4` (to the island),
+  `dungeon-4-key` (0x11 N for 0x01's key: `d2first`, `d3first`), `dungeon-4-gleeok` (every route).
+- game.yaml: `hundred-a` joins `d3first`'s own entries of 0x76 (the wrap), 3:0x4a, 3:0x69 (the line) and 0x3d (the
+  Armos cave); its own entries tag 2:0x4f (goriya) and 2:0x3f (trap-room). Both tags are the lead's or the owner's
+  to change.
+- No plain way for the lake (0x3e's wrap exit into 0x3d only): none is built any more (the owner, Nov 18). The bomb
+  reserves are d3first's numbers at the same doors, carried over and decided by no one for this route; it has no
+  `bomb_rules:`.
+
+**The rest cannot be route data yet.** The loader (`crates/zelda/src/game_map.rs`, `parse_step`, `assemble`)
+refuses it at these points, in the order the route meets them:
+
+- **Cave rooms** (first at step 90, 0x0e's letter): game.yaml has no `in_cave` room for 0x0c, 0x0e, 0x25, 0x2d, 0x48,
+  0x28, 0x4d, 0x62, 0x6b, 0x7b, so the buys, the letter, the rupees and 0x7b's heart have no cave step to put a
+  `waypoint` on.
+- **Waypoints**: none for the letter, the bomb upgrades, the bracelet, the magic boomerang, the rod (`wand`), the
+  book or the magic key (`WAYPOINTS`); the objective leaves a room without them unnoticed. (The magic boomerang of
+  2:0x4f is taken on `hundred-a` as the room's treasure, with no waypoint.)
+- **0x26 W**: game.yaml's 0x26 has no W exit ("exit W is not an exit of the room"); 0x27's W exit exists but the
+  objective would walk to it (it is cut off); both need the wrap keys of "Walked".
 - **0x23 → 0x79 by the shortcut cave**: `shortcut` is no step entry or exit (`STEP_ENTRIES`, `STEP_EXITS`), and
   game.yaml's 0x23 and 0x79 have no `cave` exit into the shortcut cave.
-- **0x26 W**: game.yaml's 0x26 has no W exit ("exit W is not an exit of the room"); 0x27's W exit exists but the
-  objective would walk to it (it is cut off); both need the wrap keys above.
-- **0x6b → 0x6c → 0x6d by the status bar**: the steps' exits exist, but no game.yaml key or engine skip says how
-  (VWrap's).
-- **Cave rooms**: game.yaml has no `in_cave` room for 0x0c, 0x0e, 0x25, 0x2d, 0x48, 0x4d, 0x62, 0x6b, 0x7b (nor
-  0x28, 0x56, 0x4e), so the buys, the letter, the rupees and 0x7b's heart have no cave step to put a `waypoint` on.
-- **Waypoints**: none for the letter, the bomb upgrades, the bracelet, the magic boomerang, the rod (`wand`), the
-  book or the magic key (`WAYPOINTS`); the objective leaves a room without them unnoticed.
 - The draft's `takes:`, `wrap:` and `leg:` are not routes.yaml keys (a purchase is `waypoint:` on the cave step, a
   wrap comes from game.yaml).
 
-Everything else has a routes.yaml form today: the coast and lake stretches are d2first's (`coast-heart`, `lake-3d`),
-the recorder steps and the whirlwinds (`macros: hundred: {whirlwinds: [0x0b, 0x4d, 0x52]}`), the blue candle's cheat
-(`cheats: {hundred: {blue_candle: true}}`), 0x0c's wrap exit, the magic key (engine-wired, `locks`), `treasure:` on
-3:0x4b and 9:0x56.
+Everything else has a routes.yaml form today: **0x6b → 0x6c → 0x6d over the status bar** (game.yaml's `hud`
+entries, which name the route `hundred` and wait for it), the recorder steps and the whirlwinds (`macros: hundred:
+{whirlwinds: [0x0b, 0x4d, 0x52]}`), the blue candle's cheat (`cheats: {hundred: {blue_candle: true}}`), 0x0c's wrap
+exit, the magic key (engine-wired, `locks`), `treasure: skip` on 9:0x56.
 
 ## Open for the owner
 

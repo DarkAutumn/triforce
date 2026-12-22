@@ -1293,7 +1293,7 @@ rooms:
     rupees: 30
 - level: 0
   location: '0x3d'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   exits:
     cave:  # phase X (d3first, docs/routes/d3first-walks-b.md §3): the Armos stairs (d2first crosses the room S -> N,
       # E -> N and plays it without them)
@@ -1303,7 +1303,7 @@ rooms:
 - level: 0
   location: '0x3d'
   in_cave: true
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   specialist: ow-moblin
   exits:
     S:
@@ -2588,7 +2588,7 @@ rooms:
     stakes: 10
 - level: 0
   location: '0x76'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   # Round 40 (the owner, Nov 23: "In 0x76 and 0x75 BOTH should be screen wrapped [...] to avoid needing to kill
   # anything"): on d3first the E screen wrap is the way W through 0x76.  Link comes in at the E edge; CLIP E there
   # lands him at X $00 (mechanics.md "Screen wrap (overworld)"), one MOVE W from 0x75, which he enters at its E edge
@@ -3180,6 +3180,10 @@ rooms:
   treasure: bombs
   bomb_walls: [N, S]
 - level: 2
+  location: '0x3f'
+  routes: [hundred-a]
+  specialist: trap-room  # the 100% route's first part: S -> W, its four bombs; four traps and four Blue Keese
+- level: 2
   location: '0x4e'
   specialist: d2-rope
   exits:
@@ -3212,6 +3216,10 @@ rooms:
     BlueGoriya: 3
   treasure: magic-boomerang
   bomb_walls: [N, S]
+- level: 2
+  location: '0x4f'
+  routes: [hundred-a]
+  specialist: goriya  # the 100% route's first part: W -> N, three Blue Goriyas for the magic boomerang, the N bomb wall
 - level: 2
   location: '0x5e'
   specialist: goriya
@@ -3418,7 +3426,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 3
   location: '0x4a'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   specialist: stalfos-keese-gel  # phase X: d3first's way in, E -> W, its 5 Blue Keese killed for the bombs
 - level: 3
   location: '0x4b'
@@ -3600,7 +3608,7 @@ rooms:
   stairs: [26, 10]
 - level: 3
   location: '0x69'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   # The owner's line (decisions 2026-11-23 "3:0x69 is crossed by a line"; round40.md "3:0x69 crossed by a line"): in
   # by the N door, E along the top row (Y $5D) to the block wall (X $90), S down that column to the stairs' row (Y
   # $8D), E to the stairs; out from the cellar's exit spot ($60, $8D; asm:Warp_CheckSubroomExit, the cellar's

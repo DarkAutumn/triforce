@@ -331,16 +331,23 @@ pub fn room_key_pending(map: &GameMap, state: &GameView) -> bool {
 }
 
 /// 1 when the route step leaves Link's dungeon room through a door that is still locked and no key of the room's
-/// own can still come ([`room_key_pending`]); else 0, and always 0 while Link holds the magic key (the door opens on
-/// touch and the game never reads or lowers `InvKeys` for it, asm:Door_TouchKey).
+/// own is still to come; else 0, and always 0 while Link holds the magic key (the door opens on touch and the game
+/// never reads or lowers `InvKeys` for it, asm:Door_TouchKey). A key of the room's own is waited for
+/// ([`room_key_pending`]) only where the step takes the room's treasure: one the step leaves (`treasure: skip` or
+/// `refuse`; 3:0x4b on the 100% route, whose W key door an earlier room's key pays) never comes, so a Link who
+/// reaches that door with no key is short one now.
 fn key_need(map: &GameMap, completion: &GameCompletion, prev: Option<MapLocation>, state: &GameView) -> i32 {
     if state.level() == 0 || state.magic_key() {
         return 0;
     }
-    let Some(direction) = completion.route_edge_exit(prev, state) else {
+    let Some(step) = completion.route_edge_step(prev, state) else {
         return 0;
     };
-    i32::from(door_still_locked(state, direction) && !room_key_pending(map, state))
+    let Some(direction) = Direction::from_exit(&step.exit) else {
+        return 0;
+    };
+    let left = matches!(step.treasure, crate::game_map::TreasureRule::Skip | crate::game_map::TreasureRule::Refuse);
+    i32::from(door_still_locked(state, direction) && (left || !room_key_pending(map, state)))
 }
 
 /// `$54` TriggeredDoorCmd (6-8: a door is opening) and `$55` TriggeredDoorDir (its direction bit).

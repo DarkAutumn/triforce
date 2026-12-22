@@ -2105,18 +2105,6 @@ impl GameMap {
             if let Some(clear) = step.clear {
                 check_clear(&at, step, room, clear)?;
             }
-            // The key need waits while the room's key can still come (cheats.rs `room_key_pending`): a step that leaves
-            // a key room by a locked door while skipping its key would wait for ever at 0 keys.
-            if room.treasure.as_deref() == Some("key")
-                && matches!(step.treasure, TreasureRule::Skip | TreasureRule::Refuse)
-                && room.exits.get(&step.exit).is_some_and(|e| e.locked)
-            {
-                return err(format!(
-                    "{at}: treasure {:?} skips the room's key while leaving by the locked door {} (the key need would \
-                     wait for it for ever)",
-                    step.treasure, step.exit
-                ));
-            }
             // A maze room is left by its free edge or by its sequence (`exit: maze`); its other edges only loop back.
             let maze = room.maze;
             if step.exit == MAZE_EXIT && maze.is_none() {
@@ -2885,16 +2873,24 @@ mod tests {
         assert!(e.contains("requires_rupees is an overworld room's"), "{e}");
     }
 
-    /// 2.0.2.0 (the fable review): the key need waits while the room's own key can still come, so a step that skips
-    /// a key room's key while leaving by a locked door would wait for ever at 0 keys: the loader refuses it (1:0x33,
-    /// its key on a Stalfos, its N door locked).
+    /// A step may leave a key room by its locked door with the room's key skipped (the 100% route's 3:0x4b: "in the
+    /// 100% route we should skip the 4b key", the owner, Dec 15; an earlier room's key opens the door). Until then the
+    /// loader refused it (2.0.2.0: the key need waited for the room's own key, for ever at 0 keys); the need now waits
+    /// only for a key the step takes (`crate::cheats`, its test `a_key_the_step_leaves_is_not_waited_for`).
     #[test]
-    fn a_step_never_skips_the_key_it_would_wait_for() {
+    fn a_step_may_skip_a_key_rooms_key_and_leave_by_its_locked_door() {
         let step = "{level: 1, room: '0x33', specialist: stalfos-keese-gel, entry: S, exit: N, clear: false}";
         assert!(ROUTES_YAML.contains(step));
         let skipped = ROUTES_YAML.replace(step, &step.replace("clear: false", "treasure: skip, clear: false"));
-        let e = GameMap::from_yaml(GAME_YAML, &skipped).unwrap_err().0;
-        assert!(e.contains("skips the room's key while leaving by the locked door N"), "{e}");
+        let map = GameMap::from_yaml(GAME_YAML, &skipped).unwrap();
+        let room = map.get(loc(1, 0x33)).unwrap();
+        assert!(room.treasure.as_deref() == Some("key") && room.exits["N"].locked);
+        // The route's own: 3:0x4b, entered from S, its key left, out by the W key door.
+        let own = map.routes["hundred-a"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
+        assert_eq!((own.entry.as_str(), own.exit.as_str(), own.treasure), ("S", "W", TreasureRule::Skip));
+        assert!(map.get(loc(3, 0x4b)).unwrap().exits["W"].locked);
+        let taken = map.routes["d3first"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
+        assert_eq!(taken.treasure, TreasureRule::Take, "d3first takes 3:0x4b's key");
     }
 
     /// d2first: game start, D2 (its triforce), the 0x2c heart cave (a `heart` waypoint after D2, before D1), the
@@ -3278,7 +3274,7 @@ mod tests {
     #[test]
     fn only_route_rooms_are_tagged() {
         let map = GameMap::builtin();
-        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "clips-gauntlet"]);
+        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "hundred-a", "clips-gauntlet"]);
         let played = map.routes.values().flatten().filter(|s| s.exit != "terminal");
         let mut route: BTreeSet<L> = played.map(RouteStep::location).collect();
         route.extend(map.alternates.iter().flat_map(|a| a.with.iter().map(RouteStep::location)));
@@ -3294,9 +3290,10 @@ mod tests {
         let strays: BTreeSet<L> = [loc(1, 0x72), loc(1, 0x74), loc(1, 0x52), loc(1, 0x42), loc(9, 0x65)].into();
         assert!(route.is_disjoint(&strays));
         assert_eq!(tagged, route.union(&strays).copied().collect());
-        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22)
-        // and d3first's own rooms (phase X: Dungeon 3's way in, the Level 4 -> 1 leg's 0x46, row 2 E of 0x28, the
-        // Armos cave; round 36 dropped the candle shop and the dead woods, round 38 0x2d's cave).
+        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22),
+        // d3first's own rooms (phase X: Dungeon 3's way in, the Level 4 -> 1 leg's 0x46, row 2 E of 0x28, the
+        // Armos cave; round 36 dropped the candle shop and the dead woods, round 38 0x2d's cave) and the 100% route's
+        // first part's two (`hundred-a`: Level 2's 0x4f and 0x3f, tagged in its own game.yaml entries).
         let default: BTreeSet<L> = map.routes[DEFAULT_ROUTE].iter().map(RouteStep::location).collect();
         let beyond: BTreeSet<L> = route.difference(&default).copied().collect();
         let cave = |room: u8| L::new(0, room, true);
@@ -3310,7 +3307,9 @@ mod tests {
                 loc(0, 0x29),
                 loc(0, 0x2a),
                 loc(0, 0x2b),
-                cave(0x3d)
+                cave(0x3d),
+                loc(2, 0x3f),
+                loc(2, 0x4f)
             ]
             .into()
         );
@@ -3388,7 +3387,12 @@ mod tests {
         assert_eq!((&armos.enemies, &armos.specialist), (&shared.enemies, &shared.specialist));
         // d3first's steps are checked against its own map: without its 0x3d entry (a route name routes.yaml lacks is
         // a test's, its rooms unused) the Armos stairs are no exit of 0x3d.
-        let unknown = GAME_YAML.replacen("  location: '0x3d'\n  routes: [d3first]", "  location: '0x3d'\n  routes: [d4first]", 1);
+        let unknown = GAME_YAML.replacen(
+            "  location: '0x3d'\n  routes: [d3first, hundred-a]",
+            "  location: '0x3d'\n  routes: [d4first]",
+            1,
+        );
+        assert_ne!(unknown, GAME_YAML);
         let e = GameMap::from_yaml(&unknown, ROUTES_YAML).unwrap_err().0;
         assert!(e.contains("d3first") && e.contains("0x3d"), "{e}");
     }
