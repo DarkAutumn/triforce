@@ -79,6 +79,9 @@ def test_a_two_family_run_with_teachers_trains_links_and_loads_once(tmp_path, lo
     assert metrics['losses/teacher_kl'] > 0.0          # measured at weight 0, not 0.0 like perfect agreement
     assert any(k.startswith('family/ow-start/') for k in metrics)
     assert any(k.startswith('family/ow-start@d3first/') for k in metrics)
+    # PbrsFix: the largest absolute reward a step was paid, a family and over the rollout (a real env's: bounded).
+    largest = [metrics[f'family/{key}/reward_abs_max'] for key in ('ow-start', 'ow-start@d3first')]
+    assert metrics['charts/reward_abs_max'] == max(largest) and 0.0 < max(largest) <= 100.0
     checkpoint = registry.load_checkpoint(run)
     assert checkpoint['families'] == ['ow-start', 'ow-start@d3first'] and checkpoint['model_config']['arch'] == 'wide'
     assert (tmp_path / 'ow-start' / 'r1').is_symlink()

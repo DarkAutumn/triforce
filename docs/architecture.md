@@ -2154,12 +2154,56 @@ telescopes: walking back and forth nets zero, a target that moves (a monster sho
 charges or pays what it moved, and a knockback costs what the walk back pays (until 2.0.2.0 both ends were read on
 the previous state's wavefront and hurt steps paid nothing: an approach reward that paid again after every shove,
 +2.8 a visit in 7x1b's fight). Standing still pays the discount's share, (1 − γ^(f/8)) · d / 20, which the discounted
-sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there). A step
-with Link off the wavefront (no target: the sword cursed by a Bubble, `objective::attach_objective`, every target gone;
-or none reachable) pays nothing, and the next step whose potential is defined pays γ^(f/8) · Φ(now) − γ^(−gap/8) ·
-Φ(last defined), `gap` the frames since that potential (`GameplayCritic::last_potential`, reset on room entry), so the
-sum still telescopes: a retreat made under the curse is charged when the targets return (FableReward82, until then
-the curse's free walk). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
+sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there).
+
+**A state with no potential holds the room's last one** (2.0.6.0, PbrsFix, Dec 22;
+`GameplayCritic::held_potential`, dropped on room entry and at an episode's start). Link has no potential of his own
+where his tile is on no way to a target, or there is no wavefront. In twenty of 2.0.5.0's whole games (93,699 steps,
+4,805 room visits; `~/zelda/research/pbrs-fix/census.txt`) that is 593 stretches in 410 visits:
+
+| what makes it | stretches | median frames | worst |
+|---|---|---|---|
+| a fight whose monsters no walk leads to (7x0d's hands in the wall, 3x4a, 9x52, 4x31, 9x16) | 107 | 53 | 16,622 (7x0d) |
+| the sword cursed by a Bubble: no monster is a target (`objective::attach_objective`) | 121 | 138 | 421 |
+| the fight over and nothing to aim at yet, or any more (5x05, 4x32, 6x3a, 9x05, 9x30, 9x10, 9x55) | 86 | 29 | 8,280 (9x55) |
+| the fight over and the way out not walkable yet (a door still shut: 4x12, 3x59, 6x79, ...) | 185 | 24 | 53 |
+| the dock-warp rooms 0x55 and 0x3f, on the side the dock spot is not reached from | 58 | 32 | 85 |
+| caves and cellars (0x3c's, 7x1c's) | 32 | 8 | 49 |
+| the game over (no wavefront): the death's own step | 4 | 15 | 61 |
+
+(a Wallmaster's hands carrying Link off and a whirlwind's ride end in a room change, and the item screen's frames
+are not counted: none of them is one). Such a state reads as the last defined potential of the room, so the one
+formula holds on every step: a step that ends without a potential pays the standing share of the held one,
+(1 − γ^(f/8)) · |Φ(held)| (what a WAIT there paid before the stretch began), and the step where the potential is
+defined again pays γ^(f/8) · Φ(now) − Φ(held), a plain difference. The potential is then one of the env's state
+(Link's own or the held one) on every step, so the sum telescopes through any stretch, a retreat made under the curse
+is charged when the targets return (FableReward82 P1: starting afresh there would pay the walk back after every
+Bubble's touch, about +0.5 a loop), a loop out of a no-target state and back is worth exactly what standing still
+is, and no term is larger than a potential (the room's longest way / 20: 3.13 at most in those games). Before the
+room's first defined potential nothing is paid. **From 2.0.3.0 to 2.0.5.x** those steps paid nothing and the next
+defined one paid γ^(f/8) · Φ(now) − γ^(−gap/8) · Φ(last defined), `gap` the frames between: the same present value in
+one payment, which grew without bound with the stretch (× 12 after 2,000 frames, × 1.2e9 after 16,622): +293,031,584
+on one step of `route-po-fresh/00004441-win` at 7x0d, and in training a mean `reward/reward-pbrs-movement` of
+2.1e12 and a value loss of 4e24 in `gen7-wallmaster-7x0d/7x0d`'s iteration 847 (14 of its 1,500 iterations over
+1,000; gen5's and gen4's 7x0d teachers the same; the first 5-15 iterations of every overworld teacher). A step with
+a potential at both ends pays bit for bit what it did: of those games' 93,699 steps the 88,661 outside any stretch
+are the same in every term, 3,837 of the 4,489 inside one now pay their share (the rest held a potential of 0) and
+361 of the 549 return steps pay the difference without the interest (`~/zelda/research/pbrs-fix/compare.txt`). What
+a stretch's steps pay is never more than the held potential in present value (7x0d's 16,622 frames: 0.25, the
+potential held); summed plainly it grows with the stretch as standing still always has, 0.00126 · |Φ(held)| a frame
+(7x0d: 5.17 over its 1,145 steps, at most 0.0062 each, where the return step had paid 293,031,584 and now pays
+0.15). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
+
+**The step bound** (2.0.6.0, PbrsFix; `rewards::STEP_REWARD_BOUND`, 100): no real step is paid that much (the
+largest of those 93,699 is 21.3: a failure ending, its quit price and a walking term; every term's largest payment
+there in one step would be 45), so `StepRewards::value` refuses a larger one, or one that is no number, wherever
+debug assertions are on: debug builds and the Rust suite (Cargo.toml turns them on for the `env` crate in the
+`release-tests` profile; its other `debug_assert!`s, a term's sign and name and finite hearts, run there too since).
+The release module trains without the check; instead **the trainer charts each iteration's largest absolute step
+reward**, `charts/reward_abs_max` (`RolloutBuffer.reward_abs_max`, read before a truncation's bootstrapped value joins
+its reward; the lab: `family/<key>/reward_abs_max` too), in `metrics.jsonl`: 20.0-22.5 in every iteration of the two
+teachers' first twenty on the fixed reward (a failure ending's −20 and its unclamped terms), so a value beyond the
+bound is a reward term gone wrong, read the day it appears (`docs/training-preflight.md` P14).
 
 ## Learning (`model.py`, `ppo.py`, `train.py`, `registry.py`)
 

@@ -427,6 +427,34 @@ def test_a_bootstrapped_truncation_through_the_collector_adds_the_final_value_an
     assert buffer.rewards[0, [0, 2, 4]].tolist() == [0.5, 0.5, 0.5]
 
 
+class _SpikeEnv(TruncatingEnv):
+    """``TruncatingEnv`` whose very first step is paid −7."""
+    def __init__(self):
+        super().__init__()
+        self.spike = True
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = super().step(action)
+        if self.spike:
+            self.spike, reward = False, -7.0
+        return obs, reward, terminated, truncated, info
+
+
+def test_the_trainer_charts_each_iterations_largest_absolute_step_reward():
+    """PbrsFix (Dec 22: an unbounded walking term trained three generations of the 7x0d teacher unseen):
+    ``charts/reward_abs_max`` is the largest absolute reward the envs paid one step in the iteration's rollout, read
+    before a truncation's bootstrapped value joins its reward."""
+    torch.manual_seed(0)
+    model = ZeldaPolicy(synthetic.observation_space(), ModelConfig(hidden_dim=32))
+    with torch.no_grad():
+        model.value_head.bias.fill_(50.0)       # every bootstrapped value is far above the rewards paid
+    charted = []
+    ppo = PPO(PPOConfig(target_steps=6, num_epochs=1))
+    ppo.train(model, synthetic.ListPool(_SpikeEnv, 1), iterations=2,
+              callback=lambda result: charted.append(result.stats['charts/reward_abs_max']))
+    assert charted == [7.0, 1.0]
+
+
 class _FailingPool(synthetic.ListPool):
     """A pool whose rollout raises."""
     def rollout(self, policies, steps, out, deterministic=False):
