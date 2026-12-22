@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from triforce.lab.teacher import records, stats, tables
+from triforce.lab import teacher_check as tc
+from triforce.lab.teacher import __main__ as cli
+from triforce.lab.teacher import launch, ledger, play, reads, records, slots, stats, sweep, tables
 
 S1RUN206 = Path.home() / 'git/triforce-gen69/target/s1run206'
 
@@ -279,3 +281,411 @@ def test_darknut_c1_against_it1710_on_seeds_80000_gives_its_settled_numbers():
     assert sum(round(row['cells']['it1710']['p50']) for row in found['rows']) == 7689
     assert tables.judge(a.rows, b.rows)['by'] == 'p50 summed' and tables.judge(a.rows, b.rows)['better'] == 'a'
     assert all(not flag.endswith('CODE?') for row in found['rows'] for flag in row['flags'])    # one code
+
+
+# ------------------------------------------------------------------------------------------------ the sweep
+
+def _sweep_folder(root: Path, candidates: dict, each: int = 2, seed: int = 3000, code: str = 'v2-1-gaaaaaaa') -> Path:
+    for label, episodes in candidates.items():
+        write_read(root / label, 'darknut', episodes, each=each, seed=seed, code=code,
+                   checkpoint=f'/store/runs/gen9-darknut/r1/checkpoints/{label}/ckpt.pt')
+    return root
+
+
+def test_a_sweep_counts_every_episode_and_picks_in_the_order(tmp_path):
+    """Two runs an arrival: the totals are over all of them (2.0.6.0's sweep summary judged "3 an arrival" on 1)."""
+    folder = _sweep_folder(tmp_path / 'sweep', {
+        'it000100': plays('3_59n', 50, 2, frames=lambda a, k: 900 + a, wins=lambda a, k: not (a < 12 and k == 1)),
+        'it000200': plays('3_59n', 50, 2, frames=lambda a, k: 800 + a),
+        'final': plays('3_59n', 50, 2, frames=lambda a, k: 870 + a)})
+    candidates = sweep.load(folder)
+    assert list(candidates) == ['final', 'it000100', 'it000200']
+    found = sweep.sweep(candidates, doors={})
+    assert found['totals']['it000100']['runs'] == 100 and found['totals']['it000100']['won'] == 88
+    assert found['pick']['pick'] == 'it000200'
+    assert 'wins' in found['pick']['out']['it000100'] and 'p50 summed' in found['pick']['out']['final']
+    text = sweep.markdown(found)
+    assert '88/100 (88.0%)' in text and '**The pick: it000200**' in text and 'confirm it on fresh seeds' in text
+    assert 'gen9-darknut/r1@it200' in text and 'code v2-1-gaaaaaaa' in text      # which run, on which code
+
+
+def test_a_confirmation_on_the_seeds_that_chose_is_refused(tmp_path):
+    chosen = sweep.load(_sweep_folder(tmp_path / 'sweep', {
+        'it000200': plays('3_59n', 30, 2, frames=lambda a, k: 800 + a),
+        'final': plays('3_59n', 30, 2, frames=lambda a, k: 870 + a)}))
+    again = sweep.load(_sweep_folder(tmp_path / 'again', {
+        'it000200': plays('3_59n', 30, 2, frames=lambda a, k: 800 + a, seed=3050),
+        'final': plays('3_59n', 30, 2, frames=lambda a, k: 870 + a, seed=3050)}, seed=3050))
+    with pytest.raises(sweep.SweepError, match='seeds 3050-3059.*played no part in choosing'):
+        sweep.confirm('it000200', again, chosen)
+    fresh = sweep.load(_sweep_folder(tmp_path / 'fresh', {
+        'it000200': plays('3_59n', 30, 2, frames=lambda a, k: 805 + a, seed=50000),
+        'final': plays('3_59n', 30, 2, frames=lambda a, k: 872 + a, seed=50000)}, seed=50000))
+    found = sweep.confirm('it000200', fresh, chosen)
+    assert found['verdict'] == 'CONFIRMED' and found['against']['final']['standing'] == 'ahead'
+    assert found['totals']['it000200']['p50_sum'] == 819.5                  # the fresh numbers are the ones quoted
+    assert '**it000200: CONFIRMED**' in sweep.confirm_markdown(found)
+    with pytest.raises(sweep.SweepError, match='at least one other'):
+        sweep.confirm('it000200', {'it000200': fresh['it000200']})
+
+
+def test_a_pick_that_was_luck_is_not_confirmed(tmp_path):
+    """On the sweep's episodes it200 led; on fresh seeds the final is clearly faster: the margin was the episodes'."""
+    fresh = sweep.load(_sweep_folder(tmp_path / 'fresh', {
+        'it000200': plays('3_59n', 30, 2, frames=lambda a, k: 880 + a, seed=50000),
+        'it000300': plays('3_59n', 30, 2, frames=lambda a, k: 880 + a + (a == 3), seed=50000),
+        'final': plays('3_59n', 30, 2, frames=lambda a, k: 800 + a, seed=50000)}, seed=50000))
+    found = sweep.confirm('it000200', fresh)
+    assert found['verdict'] == 'NOT CONFIRMED'
+    assert found['against']['final']['standing'] == 'behind' and found['against']['final']['by'] == 'p50 summed'
+    assert found['against']['it000300']['standing'] == 'level'
+    assert 'did not hold on other seeds' in sweep.confirm_markdown(found)
+
+
+def test_a_runs_checkpoints_for_a_sweep(tmp_path):
+    run = tmp_path / 'r1'
+    for iteration in (100, 200, 300):
+        (run / 'checkpoints' / f'it{iteration:06d}').mkdir(parents=True)
+        (run / 'checkpoints' / f'it{iteration:06d}' / 'ckpt.pt').write_bytes(b'x')
+    (run / 'ckpt.pt').write_bytes(b'x')
+    assert [label for label, _ in sweep.checkpoints(run, last=2)] == ['it000200', 'it000300', 'final']
+    assert [label for label, _ in sweep.checkpoints(run, iterations=[100], final=False)] == ['it000100']
+    assert len(sweep.checkpoints(run)) == 4
+    with pytest.raises(sweep.SweepError, match='no checkpoint of it150'):
+        sweep.checkpoints(run, iterations=[150])
+
+
+# ------------------------------------------------------------------------------------------------ the reads
+
+def test_wait_is_counted_in_frames_not_decisions(tmp_path):
+    """Waiting, Dec 21: a one-frame wait for a Leever to surface read like idling when every WAIT counted alike.
+    Ten one-frame WAITs are ten frames of a 400-frame visit; four 16-frame WAITs are 68."""
+    timing = ''.join([_joint(1, 0, 0)] * 10 + [_joint(0, 3, 3)] * 10)          # ten WAIT 0, ten MOVE E 32
+    idling = ''.join([_joint(1, 0, 3)] * 4 + [_joint(0, 3, 3)] * 16)           # four WAIT 16
+    assert tc.wait_frames(timing) == 10 and tc.wait_frames(idling) == 68
+    assert tc.wait_frames('') == 0 and tc.wait_frames('ff' + _joint(0, 1, 2)) == 0
+    assert tc.decode(timing)[1] == 10 and tc.decode(idling)[1] == 4            # by decisions the timing one "waits" more
+    base = records.load(write_read(tmp_path / 'base', 'ow-leever',
+                                   plays('0_0be', 30, 1, frames=lambda a, k: 400, actions=_joint(0, 3, 3) * 20)), 'old')
+    timed = records.load(write_read(tmp_path / 'timed', 'ow-leever',
+                                    plays('0_0be', 30, 1, frames=lambda a, k: 400, actions=timing)), 'new')
+    idle = records.load(write_read(tmp_path / 'idle', 'ow-leever',
+                                   plays('0_0be', 30, 1, frames=lambda a, k: 400, actions=idling)), 'new')
+    found = reads.waits(timed, [base], doors={})
+    cell = found['rows'][0]['cells']['new']
+    assert (cell['frames'], cell['decisions']) == (10, 10) and cell['share'] == pytest.approx(0.025)
+    assert found['rows'][0]['flags'] == []                                      # half its decisions, 2.5% of its frames
+    found = reads.waits(idle, [base], doors={})
+    assert found['rows'][0]['cells']['new']['share'] == pytest.approx(0.17)
+    assert found['rows'][0]['flags'] == ['old: WAIT 0.17 of the frames against 0.00']
+    assert '68.0 frames, 17.0%, 4.00' in reads.waits_table(found)
+
+
+def _bomb(room='3x59', wall=False, spoiled=False, swings=0, charged=0, nothing=False) -> dict:
+    return {'room': room, 'wall': wall, 'spoiled': spoiled, 'swing': swings > 0, 'swings': swings, 'charged': charged,
+            'predicted': 1, 'landed': 0 if spoiled else 1, 'nothing': nothing}
+
+
+def test_the_bomb_read_splits_wall_and_weapon_bombs_and_rates_them_by_visits(tmp_path):
+    bombs = ([_bomb(spoiled=True, swings=2, charged=1)] * 3 + [_bomb(swings=1)] * 2 + [_bomb()] * 5
+             + [_bomb('3x5b', wall=True, spoiled=True, swings=1)] + [_bomb('3x5b', wall=True)] * 3
+             + [_bomb('8x4e', spoiled=True, nothing=True)])
+    counts = reads.bomb_counts(bombs)
+    weapon = counts[('3x59', 'weapon')]
+    assert (weapon['bombs'], weapon['spoiled'], weapon['swing'], weapon['swings'], weapon['charged']) == (10, 3, 5, 8, 3)
+    assert (weapon['with_charged'], weapon['spoiled_with_charged']) == (3, 3)
+    assert (weapon['without_charged'], weapon.get('spoiled_without_charged', 0)) == (7, 0)
+    assert counts[('all', 'wall')]['bombs'] == 4 and counts[('all', 'weapon')]['bombs'] == 11
+    assert reads.weapon_totals(bombs) == (11, 4)                    # the wall bomb's spoiling is not a weapon's waste
+    rows = records.load(write_read(tmp_path / 'r', 'darknut',
+                                   plays('3_59n', 20, 1, frames=lambda a, k: 300)
+                                   + plays('8_4es', 500, 1, frames=lambda a, k: 300, seed=9000, room=(8, 0x4e))), 'r').rows
+    text = reads.bomb_tables({'new': {'bombs': bombs, 'rows': rows}})
+    assert '| 3x59 | weapon | 10, 3 (30%), 50%, 0% |' in text
+    assert '| 3x5b | wall | 4, 1 (25%), 25%, 0% |' in text
+    assert '| 3x59 | 10, 5, 8, 3 of 8 (38%), 3 of 3 (100%), 0 of 7 (0%) |' in text
+    assert '| 3x59 | 20, 10, 500, 3 (30%) |' in text                # ten bombs in 20 visits: 500 a 1,000
+    assert '| 8x4e | 500, 1, 2, 1 (100%) |' in text                 # "100% spoiled" of one bomb in 500 visits
+    assert '| all | 520, 11, 21, 4 (36%) |' in text
+
+
+def test_the_drops_read_counts_winning_visits_by_room(tmp_path):
+    episodes = (plays('7_1cw', 10, 1, frames=lambda a, k: 300, hearts=(2, 1), fairies=(1, 1), health=(4.0, 5.0),
+                      room=(7, 0x1c))
+                + plays('7_1cw', 5, 1, frames=lambda a, k: 300, wins=lambda a, k: False, hearts=(2, 0), seed=3500,
+                        room=(7, 0x1c))[:0])
+    lost = [record(state('7_1cw', 90 + i), 3900 + i, 300, ending='death', hearts=(3, 0), room=(7, 0x1c))
+            for i in range(4)]
+    rows = records.load(write_read(tmp_path / 'r', 'boss-digdogger', episodes + lost), 'new').rows
+    found = reads.drops(rows)
+    assert found == {'7x1c': {'visits': 10, 'hearts_dropped': 20, 'hearts_taken': 10, 'fairies_dropped': 10,
+                              'fairies_taken': 10, 'bombs_dropped': 0, 'bombs_taken': 0, 'entry': 40.0, 'exit': 50.0}}
+    text = reads.drops_table({'new': rows})
+    assert '| 7x1c | new | 10 | 20 | 10 (50%) | 10 | 10 (100%) | 0 | - | 4.00 | 5.00 |' in text
+    assert reads.drops(rows, ['9x99']) == {}
+
+
+# ------------------------------------------------------------------------------------------------ the slots
+
+ROOMS = {'3_4bs': (3, 0x4b), '3_7be': (3, 0x7b), '5_66w': (5, 0x66)}
+
+
+def _walkers(tmp_path, name: str, gibdo: int, zol_7b: int, stall: bool, seed: int, run: str) -> records.Read:
+    """A walkers run from the same arrivals: gibdo's 5x66 W and zol's 3x7b E at the given frames, zol's 3x4b S
+    stalling (15 of 100 runs lost) or not; two runs an arrival, a few frames apart."""
+    frames = lambda base: (lambda a, k: base + a % 7 + 3 * k)      # noqa: E731
+    folder = tmp_path / name
+    write_read(folder, 'gibdo', plays('5_66w', 50, 2, frames(gibdo), seed=seed, room=ROOMS['5_66w']), each=2,
+               seed=seed, checkpoint=f'/store/runs/gen9-walkers/{run}/ckpt.pt')
+    write_read(folder, 'zol', plays('3_7be', 50, 2, frames(zol_7b), seed=seed, room=ROOMS['3_7be'])
+               + plays('3_4bs', 50, 2, frames(640), wins=lambda a, k: not (stall and a < 15 and k == 0),
+                       seed=seed + 100, room=ROOMS['3_4bs']), each=2, seed=seed,
+               checkpoint=f'/store/runs/gen9-walkers/{run}/ckpt.pt')
+    return records.load(folder, name)
+
+
+def test_slots_go_by_family_then_by_room_only_where_clear(tmp_path):
+    """Two runs of walkers (2.0.6.0's r1 and r2): r1 stalls at zol's 3x4b S and is faster at gibdo's 5x66 and zol's
+    3x7b.  The best single run is r2 (wins first); gibdo goes to r1 (clearly faster), zol stays r2 (r1 loses there),
+    and of zol's rooms 3x7b goes to r1.  Nothing moves on a gap inside the seed-to-seed spread."""
+    r1 = _walkers(tmp_path, 'r1', gibdo=800, zol_7b=250, stall=True, seed=90000, run='r1/checkpoints/it002166')
+    r2 = _walkers(tmp_path, 'r2', gibdo=900, zol_7b=300, stall=False, seed=90000, run='r2')
+    candidates = {'r1': r1, 'r2': r2}
+    choice = slots.choose(candidates)
+    assert choice['single'] == 'r2' and 'wins' in choice['rank']['out']['r1']
+    assert choice['families']['gibdo']['run'] == 'r1' and choice['families']['gibdo']['by'] == 'p50 summed'
+    assert choice['families']['zol']['run'] == 'r2'
+    assert list(choice['rooms']) == [('zol', '3x7b')] and choice['rooms'][('zol', '3x7b')]['run'] == 'r1'
+    assert choice['spread']['5_66w']['blocks'] == 2 and choice['spread']['5_66w']['sd'] > 0
+    assert slots.slots(choice, candidates) == ['+gibdo@d3first=gen9-walkers/r1-it002166',
+                                               '+zol@d3first=gen9-walkers/r2',
+                                               "'+zol@d3first[3x7b]=gen9-walkers/r1-it002166'"]
+    level = {'r1': _walkers(tmp_path, 'l1', gibdo=900, zol_7b=301, stall=False, seed=90000, run='r1'), 'r2': r2}
+    quiet = slots.choose(level)
+    assert {found['run'] for found in quiet['families'].values()} == {quiet['single']} and quiet['rooms'] == {}
+    assert 'Not confirmed yet' in slots.markdown(choice, candidates)
+
+
+def test_the_mix_is_confirmed_on_a_second_block_of_seeds_against_the_best_single_run(tmp_path):
+    r1 = _walkers(tmp_path, 'r1', gibdo=800, zol_7b=250, stall=True, seed=90000, run='r1')
+    r2 = _walkers(tmp_path, 'r2', gibdo=900, zol_7b=300, stall=False, seed=90000, run='r2')
+    candidates = {'r1': r1, 'r2': r2}
+    choice = slots.choose(candidates)
+    with pytest.raises(sweep.SweepError, match='played no part in choosing'):
+        slots.confirm(choice, candidates, candidates)                  # the same seeds are no second block
+    fresh = {'r1': _walkers(tmp_path, 'f1', gibdo=805, zol_7b=252, stall=True, seed=110000, run='r1'),
+             'r2': _walkers(tmp_path, 'f2', gibdo=898, zol_7b=301, stall=False, seed=110000, run='r2')}
+    found = slots.confirm(choice, fresh, candidates)
+    assert found['verdict'] == 'MIX' and found['reverted'] == {}
+    assert found['mix']['won'] == found['single']['won'] == 300 and found['mix']['p50_sum'] < found['single']['p50_sum']
+    text = slots.markdown(choice, candidates, found)
+    assert 'ship the MIX' in text and "'+zol@d3first[3x7b]=gen9-walkers/r1'" in text
+    # r1's gibdo speed does not repeat, its 3x7b does: gibdo goes back to r2, the room slot stays
+    partly = {'r1': _walkers(tmp_path, 'p1', gibdo=900, zol_7b=252, stall=True, seed=110000, run='r1'),
+              'r2': fresh['r2']}
+    found = slots.confirm(choice, partly, candidates)
+    assert list(found['reverted']) == ['gibdo'] and found['choice']['families']['gibdo']['run'] == 'r2'
+    assert found['verdict'] == 'MIX' and list(found['choice']['rooms']) == [('zol', '3x7b')]
+    # nothing repeats: ship the single
+    nothing = {'r1': _walkers(tmp_path, 'n1', gibdo=900, zol_7b=301, stall=True, seed=110000, run='r1'),
+               'r2': fresh['r2']}
+    found = slots.confirm(choice, nothing, candidates)
+    assert found['verdict'] == 'SINGLE' and set(found['reverted']) == {'gibdo', 'zol[3x7b]'}
+    text = slots.markdown(choice, candidates, found)
+    assert 'ship the SINGLE' in text and 'r1' not in text.split('```')[1]
+    assert slots.sealed('gen7-walkers/r1@it2166') == 'gen7-walkers/r1-it002166'
+
+
+# ------------------------------------------------------------------------------------------------ the launch plan
+
+def _queue_row(group: str, parallel: int, megabytes: float, extra=()) -> dict:
+    return {'speed': {'gpu_peak_mb': megabytes},
+            'command': ['.venv/bin/python', '-m', 'triforce.lab.train', '--name', f'gen7-{group}', '--group', group,
+                        '--parallel', str(parallel), *extra]}
+
+
+PEAKS = [_queue_row('walkers', 18, 9590.0), _queue_row('walkers', 18, 9566.0), _queue_row('darknut', 20, 8244.0),
+         _queue_row('rooms', 8, 3016.0), _queue_row('boss-gohma', 8, 2070.0),
+         {'speed': {'gpu_peak_mb': 7398.0}, 'command': ['triforce', 'train', '--parallel', '20']},     # not a teacher
+         {'speed': {}, 'command': ['.venv/bin/python', '-m', 'triforce.lab.train', '--group', 'ganon']}]
+
+
+def _plan(tmp_path, teachers=None) -> dict:
+    text = {
+        'agent': 'Stage1Run207', 'task': '2.0.7.0', 'worktree': str(tmp_path / 'gen80'), 'harvest': '261219-gen7h',
+        'prefix': 'gen8', 'train': ['--data', 'harvested=261219-gen7h', '--seed', '4101'],
+        'reads': {'episodes': 1, 'seed': 3000, 'refs': {'gen7': 'reads/g7/*/', 'games': 'games:ref/games.json'},
+                  'sweep': {'last': 4, 'episodes': 2}},
+        'teachers': teachers or [
+            {'group': 'rooms', 'run': 'r1', 'train': ['--parallel', '8']},
+            {'group': 'walkers', 'run': 'r1', 'train': ['--parallel', '18'], 'item': 229,
+             'exit': {'base': 'gen7-walkers/r2', 'base_code': '~/git/triforce-gen70'}},
+            {'group': 'darknut', 'run': 'r1', 'train': ['--parallel', '20']},
+            {'group': 'boss-gohma', 'run': 'r1', 'train': ['--parallel', '8']},
+            {'group': 'darknut-5x05', 'run': 'c1', 'continues': 'darknut', 'train': ['--parallel', '20']},
+            {'group': 'patra', 'run': 'r1', 'train': ['--parallel', '12']}]}
+    path = tmp_path / 'plan.yaml'
+    path.write_text(json.dumps(text))                          # JSON is YAML
+    return launch.load(path)
+
+
+def test_lanes_go_by_the_gpu_memory_the_queue_recorded(tmp_path):
+    peaks = launch.peaks_of(PEAKS)
+    assert peaks == {'groups': {'walkers': pytest.approx(9590 / 1024), 'darknut': pytest.approx(8244 / 1024),
+                                'rooms': pytest.approx(3016 / 1024), 'boss-gohma': pytest.approx(2070 / 1024)},
+                     'games': {18: pytest.approx(9590 / 1024), 20: pytest.approx(8244 / 1024),
+                               8: pytest.approx(3016 / 1024)}}
+    found = launch.lanes(_plan(tmp_path), peaks)
+    assert [t['group'] for t in found['heavy']] == ['walkers', 'darknut', 'darknut-5x05', 'patra']
+    assert [t['group'] for t in found['light']] == ['rooms', 'boss-gohma']
+    assert found['memory']['darknut-5x05'][1] == 'the peak of trainings with 20 games'      # not its group's 8-game run
+    assert found['memory']['patra'] == (None, 'no record of the group or of its games: taken as heavy (give gpu_gb)')
+
+
+def test_every_read_is_chained_behind_its_training_and_a_room_teacher_is_fired_by_its_groups_run(tmp_path):
+    config = _plan(tmp_path)
+    found = launch.plan(config, launch.peaks_of(PEAKS))
+    jobs = {job.key: job for job in found['jobs']}
+    # the heavy lane one after another, the light lane beside it; a failed training does not hold its lane
+    assert (jobs['train:walkers'].after, jobs['train:darknut'].after, jobs['train:patra'].after) == (
+        [], ['train:walkers'], ['train:darknut'])
+    assert (jobs['train:rooms'].after, jobs['train:boss-gohma'].after) == ([], ['train:rooms'])
+    assert not any(job.after_ok for job in found['jobs'] if job.kind == 'train')
+    # every read behind its training, the bomb read behind the play
+    for group in ('walkers', 'darknut', 'rooms', 'boss-gohma', 'patra'):
+        for kind in ('read', 'sweep'):
+            assert (jobs[f'{kind}:{group}'].after, jobs[f'{kind}:{group}'].after_ok) == ([f'train:{group}'], True)
+        assert (jobs[f'bombs:{group}'].after, jobs[f'bombs:{group}'].after_ok) == ([f'read:{group}'], True)
+    assert jobs['exit:walkers'].after == ['train:walkers'] and 'exit:darknut' not in jobs
+    assert '--base-code' in jobs['exit:walkers'].command
+    # the room teacher: no training yet (its --load names a run that does not exist), a fire job behind its group's
+    assert 'train:darknut-5x05' not in jobs and not any('--load' in job.command for job in found['jobs'])
+    fire = jobs['fire:darknut-5x05']
+    assert (fire.after, fire.after_ok, fire.express) == (['train:darknut'], True, True)
+    assert fire.command[-5:] == ['launch', config['plan'], '--only', 'darknut-5x05', '--run']
+    assert found['jobs'][-1] is fire                             # after every training it could name
+    assert all(len(job.desc) <= 120 for job in found['jobs'])
+    script = launch.commands(config, found)
+    assert '# HEAVY lane, one after another: walkers (9.4 GB' in script and 'patra (? GB' in script
+    assert '--after $TRAIN_WALKERS --after-ok' in script and '--after $READ_WALKERS --after-ok' in script
+    assert 'TRAIN_DARKNUT=$(' in script and '--after $TRAIN_WALKERS --timeout' not in script
+    assert "--ref 'gen7=" + str(tmp_path / 'gen80/target/s1run/reads/g7') + "/*'" in script     # quoted: a glob
+    assert '--item 229' in script and script.count('--item') == 5       # walkers' five jobs
+    # the fire job's call: the continuation at the end of its lane, loading its group's run, with its own reads
+    fired = launch.plan(config, launch.peaks_of(PEAKS), 'darknut-5x05', {'heavy': '9805', 'light': '9700'})
+    train = fired['jobs'][0]
+    assert train.key == 'train:darknut-5x05' and train.after == ['9805']
+    assert train.command[train.command.index('--load') + 1] == 'gen8-darknut/r1'
+    assert [job.kind for job in fired['jobs']] == ['train', 'read', 'bombs', 'sweep']
+    assert '--after 9805 ' in launch.commands(config, fired)
+
+
+def test_running_the_plan_queues_each_job_behind_the_ids_before_it_and_records_them(tmp_path):
+    config = _plan(tmp_path, [{'group': 'darknut', 'run': 'r1', 'train': ['--parallel', '20']},
+                              {'group': 'rooms', 'run': 'r1', 'train': ['--parallel', '8']},
+                              {'group': 'darknut-5x05', 'run': 'c1', 'continues': 'darknut',
+                               'train': ['--parallel', '20']}])
+    calls = []
+
+    def call(argv, cwd):
+        calls.append((argv, cwd))
+        return str(9800 + len(calls))
+    queued = launch.run(config, launch.peaks_of(PEAKS), log=lambda text: None, call=call)
+    ids = {job.key: number for job, number in queued}
+    assert ids['train:darknut'] == '9801' and all(cwd == config['worktree'] for _, cwd in calls)
+    read = next(argv for argv, _ in calls if 'read-gen8-darknut-r1' in argv)
+    assert read[read.index('--after') + 1] == '9801' and '--after-ok' in read and '--detach' in read
+    bombs = next(argv for argv, _ in calls if 'bombs-gen8-darknut-r1' in argv)
+    assert bombs[bombs.index('--after') + 1] == ids['read:darknut']
+    fire = next(argv for argv, _ in calls if 'fire-darknut-5x05' in argv)
+    assert fire[fire.index('--after') + 1] == '9801' and '--express' in fire
+    rows = launch.read_queued(Path(config['out']) / launch.QUEUED)
+    assert len(rows) == len(calls) and launch.last_trainings(rows) == {'heavy': '9801', 'light': ids['train:rooms']}
+    # the fire job, later: the continuation goes behind the heavy lane's last training on record
+    calls.clear()
+    queued = launch.run(config, launch.peaks_of(PEAKS), only='darknut-5x05', log=lambda text: None, call=call)
+    train = calls[0][0]
+    assert train[train.index('--after') + 1] == '9801' and '--after-ok' not in train
+    assert train[train.index('--load') + 1] == 'gen8-darknut/r1'
+    assert launch.last_trainings(launch.read_queued(Path(config['out']) / launch.QUEUED))['heavy'] == queued[0][1]
+
+    def refuse(argv, cwd):
+        raise launch.PlanError('the queue did not take it (exit 2): no run gen8-darknut/r1')
+    with pytest.raises(launch.PlanError, match='train:darknut-5x05: .*queued so far: nothing'):
+        launch.run(config, launch.peaks_of(PEAKS), only='darknut-5x05', log=lambda text: None, call=refuse)
+
+
+def test_a_plan_that_cannot_be_laid_out_says_what_to_change(tmp_path):
+    with pytest.raises(launch.PlanError, match='continues goriya, which the plan does not train'):
+        _plan(tmp_path, [{'group': 'goriya-7x1b', 'run': 'c1', 'continues': 'goriya'}])
+    with pytest.raises(launch.PlanError, match='rooms is there twice'):
+        _plan(tmp_path, [{'group': 'rooms', 'run': 'r1'}, {'group': 'rooms', 'run': 'r2'}])
+    (tmp_path / 'bad.yaml').write_text('agent: A\n')
+    with pytest.raises(launch.PlanError, match='`task` is missing'):
+        launch.load(tmp_path / 'bad.yaml')
+
+
+# ------------------------------------------------------------------------------------------------ the ledger, the CLI
+
+def test_a_ledger_row_is_drafted_from_the_numbers(tmp_path):
+    new = records.load(write_read(tmp_path / 'new', 'ganon', plays('9_42s', 40, 2, frames=lambda a, k: 1180 + a,
+                                                                   wins=lambda a, k: (a, k) != (0, 0), hits=1,
+                                                                   hearts=(1, 1), room=(9, 0x42)),
+                                  each=2, code='v2.0.6.0-3-g1111111', checkpoint='/s/runs/gen7-ganon/r1/ckpt.pt'), 'gen7')
+    old = records.load(write_read(tmp_path / 'old', 'ganon', plays('9_42s', 40, 2, frames=lambda a, k: 1370 + a,
+                                                                   hits=2, hearts=(1, 0), room=(9, 0x42)),
+                                  each=2, code='v2.0.5.0-9-g2222222'), 'gen5')
+    found = tables.table(new, [old], doors={}, repo=tmp_path)
+    bombs = {'gen7': {'bombs': [_bomb('9x42', spoiled=True)] + [_bomb('9x42')] * 3, 'rows': new.rows},
+             'gen5': {'bombs': [_bomb('9x42')] * 2, 'rows': old.rows}}
+    row = ledger.row('ganon', 'gen7-ganon/r1', found, bombs=bombs, drops={'gen7': new.rows, 'gen5': old.rows},
+                     waits=reads.waits(new, [old], doors={}))
+    assert row.startswith('| ganon | **proposed** ') and row.count('|') == 4 and '`gen7-ganon/r1`' in row
+    assert '79 of 80 (98.75%), 1 deaths, p50 summed 1,200' in row
+    assert 'against gen5: 80 of 80 (100.00%), 0 deaths, wins -1.25 points' in row
+    assert 'p50 summed 1,389.5 (-189.5 ± ' in row
+    assert 'each side on its own code (gen7 v2.0.6.0-3-g1111111; gen5 v2.0.5.0-9-g2222222)' in row
+    assert 'CODE?' in row and 'weapon bombs 4, 50 a 1,000 visits, spoiled 1 (25%)' in row
+    assert 'Heart drops taken in winning visits: 9x42 gen7 79 of 79 (100%), gen5 0 of 80 (0%)' in row
+    assert 'WAIT, share of the frames: gen7 0.0%, gen5 0.0%' in row
+    assert ledger.draft(row).startswith('| Teacher | State | Notes |\n|---|---|---|\n| ganon |')
+
+
+def test_the_cli_reads_tables_and_refuses_with_a_reason(tmp_path, capsys, monkeypatch):
+    new = write_read(tmp_path / 'new', 'darknut', plays('3_59n', 20, 2, frames=lambda a, k: 800 + a), each=2)
+    old = write_read(tmp_path / 'old', 'darknut', plays('3_59n', 20, 2, frames=lambda a, k: 900 + a), each=2)
+    assert cli.main(['table', str(new), '--ref', f'old={old}', '--json', str(tmp_path / 't.json')]) == 0
+    out = capsys.readouterr().out
+    assert 'new against old (1 doors, paired by arrival)' in out and '40/40 (100.0%)' in out
+    assert json.loads((tmp_path / 't.json').read_text())['totals']['new']['p50_sum'] == 809.5
+    assert cli.main(['table', str(tmp_path / 'none')]) == 2
+    assert 'no such read folder' in capsys.readouterr().err
+    assert cli.main(['slots', f'r1={new}', f'r2={old}']) == 0
+    assert '+darknut@d3first=' in capsys.readouterr().out
+    folder = _sweep_folder(tmp_path / 'sweep', {'it000200': plays('3_59n', 20, 2, frames=lambda a, k: 800 + a),
+                                                'final': plays('3_59n', 20, 2, frames=lambda a, k: 870 + a)})
+    assert cli.main(['sweep', '--read', str(folder)]) == 0
+    assert '**The pick: it000200**' in capsys.readouterr().out
+    for label in ('it000200', 'final'):                     # the sweep's checkpoints must exist to be played again
+        monkeypatch.setattr(Path, 'is_file', lambda self, real=Path.is_file: self.name == 'ckpt.pt' or real(self))
+    assert cli.main(['confirm', str(folder), '--seed', '3010']) == 2        # inside the sweep's seeds 3000-3039
+    assert 'played no part in choosing it' in capsys.readouterr().err
+    monkeypatch.undo()
+    config = _plan(tmp_path, [{'group': 'rooms', 'run': 'r1', 'train': ['--parallel', '8']}])
+    monkeypatch.setattr(launch, 'read_peaks', lambda: launch.peaks_of(PEAKS))
+    assert cli.main(['launch', config['plan']]) == 0
+    assert 'TRAIN_ROOMS=$(' in capsys.readouterr().out
+
+
+def test_what_a_run_plays_of_the_arrivals(tmp_path):
+    assert play.room_prefix('5x05') == '5_05'
+    assert play.doors_wanted(None, None) is None and play.doors_wanted(None, ['3_59']) == ['3_59']
+    assert play.doors_wanted(['5_05'], None) == ['5_05']                # a room teacher plays its room
+    assert play.doors_wanted(['5_05'], ['5_05e', '3_59']) == ['5_05e'] and play.doors_wanted(['5_05'], ['3_59']) == []
+    for name in ('d3first_5_05e_h1_2', 'd3first_5_05c_h1_3', 'd3first_3_59n_h1_4', 'd3first_3_59s_h2_9'):
+        (tmp_path / f'{name}.state').write_bytes(b'')
+    assert play.arrival_states(tmp_path) == ['d3first_3_59n_h1_4', 'd3first_3_59s_h2_9', 'd3first_5_05c_h1_3',
+                                              'd3first_5_05e_h1_2']
+    assert play.arrival_states(tmp_path, ['5_05']) == ['d3first_5_05c_h1_3', 'd3first_5_05e_h1_2']
+    assert play.arrival_states(tmp_path, None, ['5_05']) == ['d3first_3_59n_h1_4', 'd3first_3_59s_h2_9']
+    assert play.arrival_states(tmp_path, []) == []

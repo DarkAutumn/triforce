@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import stats
-from .records import Read, door_label, route_doors
+from .records import Read, door_label, known_doors
 
 JITTER = 8.0                # frames a door's time moves by scroll alone: no time flag or verdict under it
 ENGINE_PATHS = ('crates', 'triforce/routes.yaml')
@@ -175,12 +175,7 @@ def table(candidate: Read, references: list, doors: Optional[dict] = None, repo:
     be read, else the door's own name)."""
     notes = list(notes or [])
     if doors is None:
-        doors = dict(candidate.doors)
-        if not doors:
-            try:
-                doors = route_doors()
-            except Exception:       # pylint: disable=broad-except  # no native module, another route: plain labels
-                doors = {}
+        doors = known_doors(candidate.doors)
     cand = by_door(candidate.rows)
     refs = [(ref, by_door(ref.rows)) for ref in references]
     codes = {}

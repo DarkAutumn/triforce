@@ -82,6 +82,17 @@ def route_doors(route: str = 'd3first') -> dict:
     return found
 
 
+def known_doors(recorded: Optional[dict] = None, route: str = 'd3first') -> dict:
+    """The doors' labels for a table: what a read recorded when it was played, else today's route, else none (the
+    doors then carry their own names: no native module here, or another route)."""
+    if recorded:
+        return dict(recorded)
+    try:
+        return route_doors(route)
+    except Exception:       # pylint: disable=broad-except  # labels are a courtesy: never the reason a table fails
+        return {}
+
+
 def episode_row(record: dict, family: str) -> dict:
     """One episode's row from an evaluation record: who and where (``state``, ``door``, ``game``, ``seed``), how it
     ended (``success``, ``ending``, ``frames``), what it cost (``hits`` over its visits, ``lost`` hearts, hearts
