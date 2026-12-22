@@ -4933,3 +4933,12 @@ holds the research, the design and the proof.
   `gen7-darknut/r2` (trained without 5x05) with darknut's batch shape, on 5x05 alone. **For the next generation's
   7x1b and the Olive Garden: a hard room's teacher continues its group's network (trained without the room) rather
   than starting from scratch alone.**
+
+## 2026-12-22 — A teacher slot can be filled from two runs, room group by room group
+
+- **The owner** (Dec 22, on walkers' two runs): "Perhaps you should keep both the original and retrain and pull the
+  best rooms from each? [...] we have them, so we could just use the best for the student, right?" Yes: the student
+  copies a teacher per slot, and the team already names slots by family and by room.
+- **How:** by family first, a room slot only where the difference is clear, each split confirmed on seeds that played
+  no part in choosing it (six candidates over 67 doors would otherwise mostly pick luck). Walkers' r1 is about 500
+  frames faster summed and spoils fewer bombs; r2 cures 3x4b S's stall.
