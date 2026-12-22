@@ -2186,8 +2186,13 @@ one payment, which grew without bound with the stretch (× 12 after 2,000 frames
 on one step of `route-po-fresh/00004441-win` at 7x0d, and in training a mean `reward/reward-pbrs-movement` of
 2.1e12 and a value loss of 4e24 in `gen7-wallmaster-7x0d/7x0d`'s iteration 847 (14 of its 1,500 iterations over
 1,000; gen5's and gen4's 7x0d teachers the same; the first 5-15 iterations of every overworld teacher). A step with
-a potential at both ends pays bit for bit what it did. The terms sit outside the step's ±1 clamp and are not halved
-on a hurt step.
+a potential at both ends pays bit for bit what it did: of those games' 93,699 steps the 88,661 outside any stretch
+are the same in every term, 3,837 of the 4,489 inside one now pay their share (the rest held a potential of 0) and
+361 of the 549 return steps pay the difference without the interest (`~/zelda/research/pbrs-fix/compare.txt`). What
+a stretch's steps pay is never more than the held potential in present value (7x0d's 16,622 frames: 0.25, the
+potential held); summed plainly it grows with the stretch as standing still always has, 0.00126 · |Φ(held)| a frame
+(7x0d: 5.17 over its 1,145 steps, at most 0.0062 each, where the return step had paid 293,031,584 and now pays
+0.15). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
 
 **The step bound** (2.0.6.0, PbrsFix; `rewards::STEP_REWARD_BOUND`, 100): no real step is paid that much (the
 largest of those 93,699 is 21.3: a failure ending, its quit price and a walking term; every term's largest payment

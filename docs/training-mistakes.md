@@ -590,10 +590,9 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   with a value loss over 1,000 (289, 357, 367, 423, 497, 575, 588, 847, 1010, 1017, 1190, 1242, 1326, 1494);
   `gen5-wallmaster-7x0d/7x0d` 8 (to 1.1e19); gen4's three wallmaster runs 5, 1 and 1 (to 1.9e7). Every overworld
   teacher has it in its first iterations (`gen7-overworld/r2` 5 and 6, `r1` five of its first 15 to 2.4e6,
-  `gen6-overworld/r1` five of its first 10,
-  `gen5-overworld/r1` six of its first 12, `gen4-overworld/s1` 5 and 10 to 2.8e8, `gen3-overworld/s1` 8, 14, 15 and
-  19 to 3.1e10), and `gen3-others/s1`, `s1b` and `gen3-walkers/s1` have one such iteration each. No PPO arm of
-  2.0.5.0 shows it.
+  `gen6-overworld/r1` five of its first 10, `gen5-overworld/r1` six of its first 12, `gen4-overworld/s1` 5 and 10
+  to 2.8e8, `gen3-overworld/s1` 8, 14, 15 and 19 to 3.1e10), and `gen3-others/s1`, `s1b` and `gen3-walkers/s1` have
+  one such iteration each. No PPO arm of 2.0.5.0 shows it.
 - **Noticed:** RewardHunt's table of every term over twenty of 2.0.5.0's whole games (Dec 22): one term summed to
   +293,038,424, all but 6,840 of it one SWORD step at 7x0d (`route-po-fresh/00004441-win`, frame 108297: 16,622
   frames with two hands alive and no walk to either). Then the lead read the teachers' `metrics.jsonl`, where it had
