@@ -34,7 +34,9 @@
 //! Link standing where he is with a [`Guard`] (his facing, the frames his shield is down), every frame's touch gated
 //! and decided as above. Not modelled: anything another object does to the shot but Aquamentus's spread (a Goriya
 //! killed takes its boomerang with it); a use the game refuses (a [`Guard`] from [`Guard::attacking`] assumes the
-//! press is taken); the catch of Link's own boomerang, which drops his shield for 13 frames (`$20`, `$21`, `$31`).
+//! press is taken); the catch of Link's own boomerang, which drops his shield for 13 frames (`$20`, `$21`, `$31`); a
+//! frame the game skips (a lag frame in a busy room: the frame before overran, nothing moves and nothing is tested),
+//! which puts every later frame of the forecast one early. A forecast frame is one update of the game.
 
 use crate::enums::ActionKind;
 use crate::tables::{GRID_ROWS, RAM_SIZE, TILE_LAYOUT};

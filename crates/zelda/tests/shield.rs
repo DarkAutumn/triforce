@@ -27,6 +27,7 @@ use zelda::shield::{
 };
 use zelda::tables::RAM_SIZE;
 
+const FRAME_COUNTER: u16 = 0x15;
 const OBJ_TIMER: u16 = 0x28;
 const OBJ_STUN: u16 = 0x3D;
 const OBJ_X: u16 = 0x70;
@@ -561,7 +562,9 @@ fn shots_that_end_before_link() {
 /// its fireballs; the parry tune and the touch flag cleared): whether Link lost hearts (harmed) or the parry tune
 /// played (parried) is the forecast's for that frame, Link's state on it taken from the game. Each new shot, Link
 /// standing still and his shield up, is followed alone to its first touch (up to 48 frames): the forecast from its
-/// first frame gives its frame and outcome.
+/// first frame gives its frame and outcome. A frame the game skips is not checked (a lag frame: the frame before
+/// overran its time, the frame counter stands, no shot moves and no touch is tested; the forecast counts the game's
+/// updates, `zelda::shield` "Not modelled").
 #[test]
 fn real_shots_agree_with_the_forecast_in_play() {
     use rand::{RngExt, SeedableRng};
@@ -601,7 +604,11 @@ fn real_shots_agree_with_the_forecast_in_play() {
                 break;
             }
             let input = if ram[OBJ_STATE as usize] == 0 && rng.random_ratio(1, 10) { buttons::A } else { 0 };
-            let shots: Vec<usize> = (1..12).filter(|&s| needs(ram[OBJ_TYPE as usize + s]).is_some()).collect();
+            core.run_frame(input, false);
+            let lagged = core.ram()[FRAME_COUNTER as usize] == ram[FRAME_COUNTER as usize];
+            core.restore(&snap);
+            let shots: Vec<usize> =
+                (1..12).filter(|&s| !lagged && needs(ram[OBJ_TYPE as usize + s]).is_some()).collect();
             for &s in &shots {
                 let kind = ram[OBJ_TYPE as usize + s];
                 let isolate = |core: &mut ZCore| {
