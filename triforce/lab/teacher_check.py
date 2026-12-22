@@ -93,6 +93,11 @@ DROP_KINDS = ('bombs', 'hearts', 'rupees', 'fairies')
 # joint actions (triforce/actions.py): kind * 32 + direction * 4 + duration; a byte, 255 past 255
 MOVE, WAIT = 0, 1
 OPPOSITE = {0: 1, 1: 0, 2: 3, 3: 2, 4: 7, 7: 4, 5: 6, 6: 5}     # N S W E NW NE SW SE
+# WAIT's lengths by its duration index (``_native.WAIT_DURATIONS``, action schema 4; tests/test_teacher_check.py)
+# and the frames a WAIT decision takes: its length and the frame it is decided on.  Measured on 60 replays of
+# gen7-patra/c1 (2,393 WAITs): length 0 took 1 or 2 frames, 4 took 5 or 6, 8 took 9 or 10 (one 7), 16 took 17 or 18.
+WAIT_DURATIONS = (0, 4, 8, 16)
+WAIT_FRAMES = tuple(length + 1 for length in WAIT_DURATIONS)
 
 STATE_NAME = re.compile(r'^(?:[a-z0-9]+_)?(\d)_([0-9a-f]{2})([a-z]*)(?:_v\d+)?_\d+$')
 
@@ -270,6 +275,14 @@ def decode(actions_hex: str) -> tuple[int, int, int]:
     """(decisions, WAITs, MOVE reversals) of a visit's ``decisions.actions`` (one joint action a byte)."""
     found = stalls(bytes.fromhex(actions_hex or ''))
     return len(found), found.count('wait'), found.count('reversal')
+
+
+def wait_frames(actions_hex: str) -> int:
+    """The frames a visit's WAIT decisions take, each at its length (``WAIT_FRAMES``; the replay gives the frames
+    they really took, ``event_waits``).  WAIT is counted in frames, not decisions (Waiting, Dec 21: a one-frame wait
+    for a Leever to surface or a Wizzrobe to step into line read like idling when every WAIT counted alike)."""
+    return sum(WAIT_FRAMES[code % 4] for code in bytes.fromhex(actions_hex or '')
+               if code != 255 and code // 32 == WAIT)
 
 
 def _drop_counts(record: dict, visit: dict) -> tuple[dict, dict]:
