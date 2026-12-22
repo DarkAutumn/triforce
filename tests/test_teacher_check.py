@@ -171,6 +171,126 @@ def test_overlay_fixes_hearts_and_states():
     assert 'extends: /x/specialists/d3first/zol.yaml' in text
     assert 'start_states: [d3first_3_7be_0, d3first_4_40s_0]' in text
     assert 'hp: [0.5, 0.5]' in text and 'chain_hp: null' in text and 'chain_bombs: null' in text
+    assert 'pinned' not in text
+    pinned = tc.overlay_text('/x/darknut.yaml', 'darknut', 'full', 1.0, ['d3first_3_5bw_0'],
+                             pins={'hp': [0.15, 'max'], 'bombs': [0, 8], 'room_bombs': {'(3, 0x5b, W)': [8, 8]}},
+                             own={'bombs': [0, 8], 'bombs_share': 1.0, 'chain_bombs': 0.8})
+    assert pinned.count('  hp: ') == 1 and 'hp: [1.0, 1.0]' in pinned and pinned.count('chain_bombs') == 1
+    assert '  room_bombs: {"(3, 0x5b, W)": [8, 8]}\n' in pinned and '  bombs: [0, 8]\n' in pinned
+    assert '  bombs_share: null\n' in pinned                   # its own draw the other side lacks is taken out
+
+
+# What two generations' darknut tasks resolve to (gen62's and 2.0.6.0's, the lead's finding of Dec 22).
+OLD_DRAWS = {'hp': [1.0, 1.0], 'bombs': [0, 8], 'bombs_share': 0.5, 'room_kills': {}, 'room_bombs_share': 0.5,
+             'room_bombs': {'(3, 0x5b, W)': [8, 8]}, 'room_bomb_counts': {'(3, 0x59, N)': [4, 8]},
+             'room_kill_cycle': {'(3, 0x5b, S)': [0, 1]}, 'reasons': {'room_bombs': 'Round 39 ...'},
+             'planted_clock': {'share': 0.075, 'rooms': ['(6, 0x38)', '(3, 0x59)']}}
+NEW_DRAWS = {'hp': [1.0, 1.0], 'bombs': [0, 8], 'bombs_share': 0.5, 'room_kills': {}, 'room_bombs_share': None,
+             'room_bombs': {}, 'room_bomb_counts': {}, 'room_kill_cycle': {'(3, 0x5b, S)': [0, 1]}, 'chain_hp': None,
+             'planted_clock': {'share': 0.075, 'rooms': ['(6, 0x38)', '(3, 0x59)']}, 'drop_bombs': None}
+DARKNUT = 'darknut@d3first'
+
+
+def test_the_draws_that_bear_on_the_rooms_played_are_compared():
+    """A draw keyed by room counts where its room is played; one a code lacks equals the other's unset default; a
+    task's words about its draws are no draw."""
+    garden = {DARKNUT: ['d3first_5_05e_0', 'd3first_8_5es_0']}
+    assert tc.relevant_draws(OLD_DRAWS, {(5, 0x05), (8, 0x5e)}) == {'bombs': [0, 8], 'bombs_share': 0.5}
+    assert tc.draw_differences({DARKNUT: NEW_DRAWS}, {DARKNUT: OLD_DRAWS}, garden) == []
+    third = {DARKNUT: ['d3first_3_5bw_0', 'd3first_3_59n_0', 'd3first_3_5bs_0']}
+    assert tc.relevant_draws(OLD_DRAWS, {(3, 0x5b), (3, 0x59)})['planted_clock'] == {'share': 0.075,
+                                                                                   'rooms': ['(3, 0x59)']}
+    assert tc.draw_differences({DARKNUT: NEW_DRAWS}, {DARKNUT: OLD_DRAWS}, third) == [
+        'darknut room_bomb_counts: new null / base {"(3, 0x59, N)": [4, 8]}',
+        'darknut room_bombs: new null / base {"(3, 0x5b, W)": [8, 8]}',
+        'darknut room_bombs_share: new null / base 0.5']
+    assert tc.draw_differences({DARKNUT: NEW_DRAWS}, {}, third) == ['darknut: the base says nothing of its draws']
+
+
+def test_both_sides_start_alike_or_the_check_is_refused():
+    """2.0.6.0's darknut exit check read 835 frames against 488 at 3x5b W for the same play: 2.0.5.0's task drew a
+    full bag for half the resets there, 2.0.6.0's the arrivals' bombs.  Alike: played as they are.  Otherwise one
+    side's draws are pinned on the other's overlay and resolved again; if neither takes, a refusal naming them."""
+    garden = {DARKNUT: ['d3first_5_05e_0']}
+    third = {DARKNUT: ['d3first_3_5bw_0', 'd3first_3_59n_0']}
+    new, base = {DARKNUT: NEW_DRAWS}, {DARKNUT: OLD_DRAWS}
+    never = lambda pins: pytest.fail('nothing to pin')                         # noqa: E731
+    assert tc.settle_draws(None, new, base, garden, never, never)['drew'] == 'own'
+    takes = lambda pins: pins                                                   # noqa: E731  # it draws what is pinned
+    keeps_old = lambda pins: base                                               # noqa: E731  # the pin does not take
+
+    def refuses(pins):
+        raise tc.DrawsError('unknown field `bombs_share`')
+    found = tc.settle_draws(None, new, base, third, never, takes)
+    assert found['drew'] == 'new' and found['pins'] == {'new': None, 'base': new} and len(found['differed']) == 3
+    found = tc.settle_draws(None, new, base, third, takes, refuses)             # the old code refuses the new draws
+    assert found['drew'] == 'base' and found['pins'] == {'new': base, 'base': None}
+    assert tc.settle_draws('base', new, base, third, takes, never)['drew'] == 'base'
+    with pytest.raises(SystemExit, match=r'would not start alike(.|\n)*room_bombs: new null / base \{"\(3, 0x5b, W\)"'
+                                         r'(.|\n)*refuses them \(unknown field(.|\n)*still draws otherwise'):
+        tc.settle_draws(None, new, base, third, lambda pins: new, refuses)
+    with pytest.raises(SystemExit, match='a stored record, which cannot be played again'):
+        tc.settle_draws('new', new, base, third, takes, None)                   # --base-records: only its draws
+    assert tc.settle_draws(None, new, base, third, takes, None)['drew'] == 'base'
+
+
+def test_this_checkouts_code_says_what_an_overlay_draws():
+    """``resolved_draws`` asks the checkout itself (a subprocess on its venv), with and without the other side's draws
+    pinned."""
+    from triforce import paths
+    if not (paths.ROOT / '.venv' / 'bin' / 'python').is_file():
+        pytest.skip("no .venv in this checkout")
+    tasks = {DARKNUT: {'yaml': str(paths.ROOT / 'specialists' / 'd3first' / 'darknut.yaml')}}
+    chosen = {DARKNUT: ['d3first_3_5bw_0', 'd3first_3_5bs_0']}
+    own = tc.resolved_draws(paths.ROOT, tasks, chosen)
+    assert own[DARKNUT]['hp'] == [1.0, 1.0] and own[DARKNUT].get('chain_bombs') is None
+    assert own[DARKNUT]['room_kill_cycle'] == {'(3, 0x5b, S)': [0, 1]}        # the task's own (darknut.yaml)
+    pins = {DARKNUT: {**own[DARKNUT], 'bombs': [8, 8], 'room_kill_cycle': {}}}
+    pinned = tc.resolved_draws(paths.ROOT, tasks, chosen, pins, own)
+    assert pinned[DARKNUT]['bombs'] == [8, 8]
+    with pytest.raises(tc.DrawsError):
+        tc.resolved_draws(paths.ROOT, tasks, chosen, {DARKNUT: {'no_such_draw': 1}}, own)
+
+
+def test_a_record_says_how_its_starts_were_drawn_and_the_card_repeats_it(tmp_path):
+    rows = _rows(_record(2000 + i, 300) for i in range(30))
+    alike = tc.make_record({'name': 'gen8-x/r1', 'checkpoint': '/c'}, {'code': 'v2-g1'}, {'full': 1.0}, {}, rows, [],
+                           {'zol@d3first': NEW_DRAWS}, {'drew': 'own', 'differed': []})
+    base = tc.make_record({'name': 'gen7-x/r1', 'checkpoint': '/c'}, {'code': 'v1-g0'}, {'full': 1.0}, {}, rows, [])
+    text = tc.card(tc.judge(alike, base))
+    assert 'both tasks draw the resets alike' in text and 'The sides ran different code (v2-g1, v1-g0)' in text
+    pinned = dict(alike, drew={'drew': 'base', 'differed': ['zol room_bombs: new null / base {"(3, 0x5b, W)": [8, 8]}']})
+    text = tc.card(tc.judge(pinned, base))
+    assert "**both sides played the base's draws**" in text and 'zol room_bombs: new null' in text
+    assert 'is not on record (a check from before Dec 22)' in tc.card(tc.judge(base, base))
+    assert 'different code' not in tc.card(tc.judge(base, base))
+    merged, = tc.merge_records([dict(alike, states={'zol@d3first': ['a']}),
+                                dict(alike, states={'gibdo@d3first': ['b']}, draws=None)], 'gen8-x/r1')
+    assert merged['draws'] == {'zol@d3first': NEW_DRAWS}       # gibdo's rows say nothing of their draws
+
+
+def test_wait_is_judged_by_its_frames():
+    """Waiting, Dec 21: WAIT counted by decisions read a one-frame timing wait like idling.  A visit of ten one-frame
+    WAITs in twenty decisions passes (10 frames of 400); four 16-frame WAITs are flagged; where a side has no WAIT
+    frames on record the decisions are judged, and the card says so."""
+    assert tc.WAIT_DURATIONS == tuple(int(d) for d in _native.WAIT_DURATIONS)
+    move, short, long = _joint(0, 3, 3), _joint(1, 0, 0), _joint(1, 0, 3)
+    base = _rows(_record(2000 + i, 400, actions=move * 20) for i in range(60))
+    timing = _rows(_record(2000 + i, 400, actions=short * 10 + move * 10) for i in range(60))
+    idling = _rows(_record(2000 + i, 400, actions=long * 4 + move * 16) for i in range(60))
+    assert (timing[0]['waits'], timing[0]['wait_frames'], idling[0]['waits'], idling[0]['wait_frames']) == (10, 10, 4, 68)
+    entry, = tc.judge(_side(timing), _side(base))['entries']
+    wait = {m['name']: m for m in entry['metrics']}
+    assert 'wait' not in entry['flags'] and wait['wait']['new'] == pytest.approx(0.025)
+    assert wait['wait']['label'] == 'WAIT share of the frames'
+    assert wait['wait_decisions']['new'] == pytest.approx(0.5) and not wait['wait_decisions']['flag']
+    entry, = tc.judge(_side(idling), _side(base))['entries']
+    assert 'wait' in entry['flags'] and {m['name']: m for m in entry['metrics']}['wait']['new'] == pytest.approx(0.17)
+    assert [r['seed'] for r in entry['worst']['wait']] == [2000, 2001, 2002]
+    old = [{k: v for k, v in row.items() if k != 'wait_frames'} for row in base]       # a record from before Dec 22
+    entry, = tc.judge(_side(timing), _side(old))['entries']
+    wait = {m['name']: m for m in entry['metrics']}['wait']
+    assert wait['flag'] and 'a side has no WAIT frames on record' in wait['label'] and wait['new'] == pytest.approx(0.5)
 
 
 def test_judge_again_from_a_folder(tmp_path, capsys):
@@ -248,7 +368,9 @@ def test_a_stall_with_no_bomb_fire_drain_or_drop_is_counted():
     """The owner's negative: 0x38 W's 19 WAITs, in a room where Link bombs, burns and plays nothing."""
     raw, row = _scanned('0x38W-waits', 0, 0x38)
     assert raw['waits'] == 19
-    assert row == {**raw, 'exempt': {'decisions': 33, 'waits': 0, 'reversals': 0, 'events': []}}
+    assert row == {**raw, 'wait_frames': 21,            # 19 of its 33 decisions are WAITs, 21 frames of them
+                   'exempt': {'decisions': 33, 'waits': 0, 'reversals': 0, 'wait_frames': 21, 'wait_frames_exempt': 0,
+                              'events': []}}
 
 
 def test_waiting_on_a_kills_drop_is_not_counted():
@@ -256,7 +378,7 @@ def test_waiting_on_a_kills_drop_is_not_counted():
     owner, Dec 15: "waiting on a drop is fine")."""
     raw, row = _scanned('ox05E-kill-drop', 0, 0x05)
     assert raw['waits'] == 15
-    assert row['waits'] == 0
+    assert row['waits'] == 0 and row['wait_frames'] == 0 and row['exempt']['wait_frames_exempt'] >= 15
     drop = row['exempt']['events'][0]
     assert drop['kind'] == 'drop' and drop['frame'] - drop['from'] == 19          # the sparkle, kill to drop
 
