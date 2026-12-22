@@ -92,7 +92,7 @@ void Title_UpdateWaterfall(void)  /* clobbers X */
  * Moves one waterfall wave down 2 pixels (wrapping to $B2) and writes its 4 sprites.
  *
  * Returns the carry of its last tile addition, which Title_DrawWaterfallCrest adds in (asm: its ADC has
- * no CLC); with the tiles of the tables it is always clear.
+ * no CLC). It is always clear: the tables' tiles are $B2-$B8 and at most $10 is added.
  */
 bool Title_DrawWaterfallWave(u8 wave /*X*/)
 {
@@ -103,11 +103,8 @@ bool Title_DrawWaterfallWave(u8 wave /*X*/)
 
     u8 tile_offset = y >= WaveLowY ? WaveTilesLow : y >= WaveMiddleY ? WaveTilesMiddle : 0;
     u8 sprite = Title_WaterfallWaveSpriteOffsets[wave];
-    bool carry = false;
     for (s8 i = WaveSprites - 1; i >= 0; i--) {
-        u16 tile = Title_WaterfallWaveTiles[i] + tile_offset;
-        carry = tile > 0xFF;
-        Sprites[sprite + Sprite_Tile] = (u8)tile;
+        Sprites[sprite + Sprite_Tile] = Title_WaterfallWaveTiles[i] + tile_offset;
         Sprites[sprite + Sprite_X] = Title_WaterfallSpriteXs[i];
         Sprites[sprite + Sprite_Y] = y;
         Sprites[sprite + Sprite_Attr] = SpriteAttr_Palette4;
@@ -117,23 +114,22 @@ bool Title_DrawWaterfallWave(u8 wave /*X*/)
     WaveY = y;
     WaveTileOffset = tile_offset;
     WaveIndex = wave;
-    return carry;
+    return false;
 }
 
 /* ------------------------------------------------------------------------------------------------
  * Title_DrawWaterfallCrest  bank 2 $9943                                   asm:Title_DrawWaterfallCrest
  * Writes the 4 sprites of the waterfall crest at Y = $A8, alternating two tile sets every 8 frames.
  *
- * asm: AND #$08 / ADC table,X with no CLC: the carry the caller left is added to the first tile, and
- * each addition's carry to the next.
+ * asm: AND #$08 / ADC table,X with no CLC: the carry the caller left is added to the first tile. The
+ * additions' own carries would go into the next tile each; the tables' tiles ($A2-$A8) never give one.
  */
 void Title_DrawWaterfallCrest(bool carry /*C*/)  /* clobbers X */
 {
     u8 sprite = CrestFirstSprite;
     for (s8 i = WaveSprites - 1; i >= 0; i--) {
-        u16 tile = (FrameCounter & CrestFrameBit) + Title_WaterfallCrestTiles[i] + carry;
-        carry = tile > 0xFF;
-        Sprites[sprite + Sprite_Tile] = (u8)tile;
+        Sprites[sprite + Sprite_Tile] = (FrameCounter & CrestFrameBit) + Title_WaterfallCrestTiles[i] + carry;
+        carry = false;
         Sprites[sprite + Sprite_Y] = CrestY;
         Sprites[sprite + Sprite_X] = Title_WaterfallSpriteXs[i];
         Sprites[sprite + Sprite_Attr] = SpriteAttr_Palette4;
