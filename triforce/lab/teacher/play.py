@@ -178,8 +178,16 @@ def play(teacher: dict, harvest: str, out: Path, families: Optional[list] = None
 
 # ------------------------------------------------------------------------------------------------ the games
 
-def _visits(args) -> tuple:
-    path, wanted = args
+_WANTED: set = set()        # a pool worker's copy of the arrivals to find (``_want``): never sent with each replay
+
+
+def _want(wanted: set):
+    global _WANTED          # pylint: disable=global-statement
+    _WANTED = wanted
+
+
+def _visits(path: str) -> tuple:
+    wanted = _WANTED
     from ... import _native  # pylint: disable=import-outside-toplevel
     try:
         replay = _native.Replay(Path(path).read_bytes())
@@ -219,9 +227,8 @@ def games(harvest: str, out: Path, procs: int = 8, log=print) -> dict:
                         f"({', '.join(c['folder'] for c in manifest['chains'])})")
     log(f"[teacher games] {root.name}: {len(wanted):,} arrivals to find in {len(replays):,} replays")
     visits, errors = {}, []
-    with multiprocessing.Pool(max(1, procs)) as pool:
-        for done, (found, error) in enumerate(pool.imap_unordered(_visits, ((p, wanted) for p in replays),
-                                                                  chunksize=16), 1):
+    with multiprocessing.Pool(max(1, procs), initializer=_want, initargs=(wanted,)) as pool:
+        for done, (found, error) in enumerate(pool.imap_unordered(_visits, replays, chunksize=16), 1):
             visits.update(found)
             if error:
                 errors.append(error)
