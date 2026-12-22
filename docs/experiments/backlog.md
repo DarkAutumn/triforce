@@ -1856,3 +1856,7 @@ here is scheduled; each names its first test.
   - **No frame is charged:** the exit's 20 fades with the room's length; at 5x05 a second costs 0.14.
   - Left to do when the queue is free: the 57 failures not yet scored (five 7-minute jobs) and the examples as
     reward-play replays (one 8-minute job); commands in `~/zelda/research/handoff/RewardHunt.md`.
+- **The manifest does not see the heart-price table** (PPOPrep206, Dec 22): `triforce/heart_value.<route>.json` is
+  loaded from the module's root and only game.yaml and routes.yaml are hashed, so `--same-recipe-as` passes two runs
+  on different tables, and a table can only be swapped by a worktree of its own (2.0.6.0's heart arm: `ppo-206h`).
+  Hash it into the manifest, and let a task or `--data` name the table.
