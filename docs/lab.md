@@ -1317,7 +1317,8 @@ learns from them; only the student is versioned and tested. Stage 2 is four comm
 queue (`triforce job run ... --`); round 38 made its one network this way (`docs/experiments/round38-one.md`), and
 its numbers are the defaults and the scale below. A teacher is named per family or per group by run: a store run
 `NAME/RUN`, a run dir, a `ckpt.pt` or a team slot `family@route[:late]` or `family@route[ROOM]`
-(`train.resolve_warm_start`).
+(`train.resolve_warm_start`). Where a teacher has more than one run, its slots come from the best of them, by family
+or by room (`docs/training-preflight.md` P11).
 
 1. **Record the teachers' play** (`scripts/experiments/r36_merge_record.py`):
 

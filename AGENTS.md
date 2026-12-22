@@ -1554,6 +1554,9 @@ the standing invitation is to come up with ideas, test them, keep what helps, an
   > hand what has no job, and `--manual` items after you have read the result: `triforce plan done 57 --note "what
   > came of it" --agent YOURNAME`. New work you find: `triforce plan add PHASE "title" --after 57 --agent
   > YOURNAME`, and tell the lead.
+- **Several runs of one teacher: the team takes the best of each** (the owner, Dec 22): when a teacher was retrained or
+  continued, its slots are filled by monster group, or by room, from whichever run plays it best, not by one run for
+  all. The recipe: `docs/training-preflight.md` P11, "More than one run of a teacher".
 - **Compare models fairly:** re-evaluate the old model under the *current* yaml (hp distribution, one_room) before
   comparing, and rank by success **and** `mean_health_change` (per-room numbers are in `eval.json` `by_room`). A model
   that wins 3% more but takes twice the damage loses in a chain. When a schema change refuses the old model:

@@ -531,6 +531,21 @@ teacher that trades one room for another may be the better one; the one to catch
   training log: 2.0.4.0's walkers logged 8.8 frames of 3x7b linger over their last 300 iterations against 191
   evaluated.
 
+- **More than one run of a teacher: fill its slots from the best of them** (the owner, Dec 22: "when you happen to
+  train multiple versions of the same teacher(s) [...] pick and choose either by monster group or by room to get the
+  best teachers for the training run. [...] We can cobble together the franken-teacher however we like"). A retrain, a
+  continuation and their checkpoints are all candidates, and the student copies a teacher per slot, so nothing forces
+  one run to play every room:
+  1. **List the candidates:** every run of this generation that is healthy and whose observation schema the student
+     reads, the "failed" one included (2.0.6.0's walkers r1 lost on one room, 3x4b S, and was the faster in most).
+  2. **Play them all** from the same arrivals on the same fresh seeds and on one checkout, so no difference is code.
+  3. **Choose by monster group first, then by room** where a group's rooms clearly disagree: wins and deaths, then
+     time, then bombs, hits and drops. Clear is two standard errors on wins, or a time gap well outside what the same
+     run shows on other seeds. The best number of many candidates in every room is mostly luck.
+  4. **Confirm the mix** on a second block of seeds against the best single run. If it isn't better, ship the single.
+  5. **Seal each run and name its slots** in the team (`+family@route=RUN`, `+'family@route[ROOM]=RUN'`), and check
+     from the recording that each slot's rows carry its own teacher's labels before the student trains.
+
 **Reference.** [`docs/preflight/reference.md`](preflight/reference.md) "The ships' health": 2.0.1.0's Aquamentus,
 Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are healthy. The exit check on 2.0.4.0's
 teachers against 2.0.3.0's (docs/lab.md, Dec 12): `LOOK` in walkers 19 of 60 rooms (3x7b's reversals 9.84 a visit
