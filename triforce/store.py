@@ -8,7 +8,8 @@ one SQLite index (``store.db``, WAL), no server.
 ::
 
     README.md, layout.json   the rules for a person; every location for tools that are not Python
-    store.db, locks/         the index (snapshots, runs, teams, jobs, filed outputs, summaries) and the audit log
+    store.db, locks/         the index (snapshots, runs, teams, jobs, filed outputs, summaries, derived values) and
+                             the audit log
     rom/zelda.nes            read-only
     data/<kind>/<name>/      named snapshots, read-only; data/<kind>/current names the default
     runs/<family>/<run>/     network runs: open while their training writes, then sealed (read-only)
@@ -84,6 +85,8 @@ CREATE INDEX IF NOT EXISTS summaries_run ON summaries (run);
 CREATE INDEX IF NOT EXISTS summaries_team ON summaries (team);
 CREATE TABLE IF NOT EXISTS replays (version TEXT, part TEXT, created REAL, job TEXT, files INTEGER, bytes INTEGER,
     sha256 TEXT, source TEXT, info TEXT, PRIMARY KEY (version, part));
+CREATE TABLE IF NOT EXISTS derived (kind TEXT, key TEXT, created REAL, job TEXT, source TEXT, value TEXT,
+    PRIMARY KEY (kind, key));
 """
 
 
@@ -187,6 +190,33 @@ def audit_log(since: Optional[float] = None, job: Optional[str] = None, limit: O
     for row in rows:
         row['what'] = json.loads(row['what'])
     return rows[-limit:] if limit else rows
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Derived values: what a tool computed from stored things, kept so a later process reads it instead of computing it
+# again (Dec 22: a sealed run's health judged under today's settings, ``lab.health.run_health``).  A cache: the key
+# holds the checksums of everything the value was computed from, so a changed input is another key, and a value is
+# never the only copy of anything (deleting the table costs time, nothing else).
+
+def derived(kind: str, key: str) -> Optional[dict]:
+    """The value ``keep_derived`` kept under (``kind``, ``key``); None without one, and without a store."""
+    if not paths.store_exists():
+        return None
+    con = connect()
+    try:
+        row = con.execute('SELECT value FROM derived WHERE kind = ? AND key = ?', (kind, key)).fetchone()
+    finally:
+        con.close()
+    return None if row is None else json.loads(row['value'])
+
+
+def keep_derived(kind: str, key: str, value: dict, source: str = '') -> None:
+    """Keeps ``value`` (JSON) under (``kind``, ``key``), in place of an earlier one; ``source``: what it was computed
+    from, for a person reading the table.  A public write (the lock, an audit row ``derived-keep``)."""
+    with writing('derived-keep', {'kind': kind, 'key': key, 'source': source}) as con:
+        job = jobs.job_id()
+        con.execute('INSERT OR REPLACE INTO derived (kind, key, created, job, source, value) VALUES (?, ?, ?, ?, ?, ?)',
+                    (kind, key, time.time(), None if job is None else str(job), source, json.dumps(value)))
 
 
 # ---------------------------------------------------------------------------------------------------------------

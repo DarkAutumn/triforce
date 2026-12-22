@@ -88,11 +88,13 @@ if it hides"."""
 
 import argparse
 import functools
+import hashlib
 import json
 import math
 import numbers
 import re
 import sys
+import time
 from array import array
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -804,6 +806,50 @@ def _judged(run_dir: str, mtime: int, window: int, episodes: int, iteration: Opt
     return judge_run(run_dir, window, episodes, extra=[iteration] if iteration is not None else ())
 
 
+CACHE_KIND = 'lab-health'   # the store's derived values (``store.keep_derived``): an ended run's verdicts judged again
+
+
+def cache_key(run_dir, window: int = WINDOW, episodes: int = EPISODES) -> str:
+    """The key an ended run's verdicts are kept under in the store's derived values: its folder, the SHA-256 of its
+    ``metrics.jsonl``, its numbered checkpoints and the settings they are judged with (``settings``).  A metrics
+    file, a checkpoint or a setting that changed is another key."""
+    with open(Path(run_dir) / 'metrics.jsonl', 'rb') as file:
+        metrics = hashlib.file_digest(file, 'sha256').hexdigest()
+    identity = {'run': str(run_dir), 'metrics_sha256': metrics, 'numbered': run_checkpoints(Path(run_dir))[0],
+                'settings': settings(window, episodes)}
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
+@functools.lru_cache(maxsize=64)
+def _again(run_dir: str, mtime: int, window: int, episodes: int) -> tuple[dict, Optional[float]]:
+    """An ended run whose ``health.json`` is of other settings (a sealed run's, read-only, from before a
+    recalibration), judged from its metrics once for every process: (its ``judge_run``, when an earlier process
+    judged it; None: judged now).  The verdicts are kept in the store's derived values (``store.keep_derived``, kind
+    ``CACHE_KIND``, under ``cache_key``): judging ``gen7-overworld/r2`` reads 466 MB of metrics, and stage 2's
+    eighteen teachers took 2.5 minutes a process (Dec 22).  A store that is missing, or cannot be read or written,
+    costs the judging and nothing else."""
+    del mtime       # this process's key: a metrics file written since is looked up again
+    from .. import paths, store  # pylint: disable=import-outside-toplevel
+    key = kept = None
+    try:
+        if paths.store_exists():
+            key = cache_key(run_dir, window, episodes)
+            kept = store.derived(CACHE_KIND, key)
+    except Exception:  # pylint: disable=broad-except
+        key = kept = None
+    if kept is not None:
+        return {**kept['health'], 'checkpoints': {int(k): v for k, v in kept['health']['checkpoints'].items()}}, \
+            kept['judged']
+    judged = judge_run(run_dir, window, episodes)
+    if key is not None:
+        try:
+            store.keep_derived(CACHE_KIND, key, {'judged': time.time(), 'health': _keyed(judged)}, source=run_dir)
+        except Exception as error:  # pylint: disable=broad-except
+            print(f"[health] {run_dir}: judged again, and the store did not keep it ({type(error).__name__}: "
+                  f"{error})", file=sys.stderr, flush=True)
+    return judged, None
+
+
 def checkpoint_health(checkpoint, families: Optional[Iterable[str]] = None, window: int = WINDOW,
                       episodes: int = EPISODES) -> dict:
     """The health of the checkpoint a teacher plays from (``locate``, then ``run_health``)."""
@@ -817,9 +863,11 @@ def run_health(run_dir, iteration: Optional[int], families: Optional[Iterable[st
     ``state`` (``healthy``, ``flagged`` or ``unjudged`` with ``why``), ``flags``, ``unjudged`` (the rooms without
     enough episodes or a level), ``last_healthy`` and ``last_healthy_checkpoint`` (its file), ``probes`` (the
     checkpoint's probes as text, ``probe_text``: a result, or that it was not run), and ``source``: the
-    run's ``health.json`` when written with today's settings (``settings``), else its ``metrics.jsonl`` judged now,
-    else none (``unjudged``).  ``families``: the keys the teacher is used for (a group teacher's other families' rooms
-    do not count; a run that trained none of them under those names counts every family)."""
+    run's ``health.json`` when written with today's settings (``settings``), else its ``metrics.jsonl`` judged now
+    (the probes its ``health.json`` holds are kept: they were played on the same checkpoint files, whatever the
+    settings since; an ended run's verdicts of other settings are judged once and then read from the store,
+    ``_again``), else none (``unjudged``).  ``families``: the keys the teacher is used for (a group teacher's other
+    families' rooms do not count; a run that trained none of them under those names counts every family)."""
     run_dir = Path(run_dir)
     record = {'run': str(run_dir), 'iteration': iteration, 'families': [], 'flags': [], 'unjudged': []}
     written = health = read_health(run_dir)
@@ -829,13 +877,23 @@ def run_health(run_dir, iteration: Optional[int], families: Optional[Iterable[st
                  else health.get('planned') is None or (run_dir / 'train_summary.json').is_file()):
         source = HEALTH_NAME
     elif (run_dir / 'metrics.jsonl').is_file():
+        stale = written is not None and written.get('settings') != settings(window, episodes)
+        mtime, kept = (run_dir / 'metrics.jsonl').stat().st_mtime_ns, None
         try:
-            health = _judged(str(run_dir), (run_dir / 'metrics.jsonl').stat().st_mtime_ns, window, episodes,
-                             iteration)
+            health = None
+            if stale and (run_dir / 'train_summary.json').is_file():
+                health, kept = _again(str(run_dir), mtime, window, episodes)
+            if health is None or (iteration is not None and iteration not in health['checkpoints']):
+                health, kept = _judged(str(run_dir), mtime, window, episodes, iteration), None
         except (ValueError, KeyError) as error:
             return {**record, 'state': 'unjudged', 'source': None, 'why': f"its metrics.jsonl: {error}"}
-        stale = written is not None and written.get('settings') != settings(window, episodes)
-        source = 'metrics.jsonl' + (f" ({HEALTH_NAME} of other settings)" if stale else '')
+        source = 'metrics.jsonl'
+        if stale:
+            when = '' if kept is None else time.strftime('; judged %b %d %H:%M, kept by the store',
+                                                         time.localtime(kept))
+            source += f" ({HEALTH_NAME} of other settings{when})"
+        if written is not None and written.get('probes'):
+            health = {**health, 'probes': written['probes']}
     else:
         return {**record, 'state': 'unjudged', 'source': None,
                 'why': f"no {HEALTH_NAME} or metrics.jsonl in {run_dir} (no training metrics to judge)"}

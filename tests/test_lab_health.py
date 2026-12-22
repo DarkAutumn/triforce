@@ -260,6 +260,49 @@ def test_a_stale_health_json_is_judged_again(tmp_path):
     assert health.checkpoint_health(run / 'ckpt.pt')['state'] == 'healthy'      # today's settings: trusted
 
 
+def test_an_ended_run_judged_again_is_read_from_the_store_until_its_metrics_or_a_setting_change(shared, tmp_path,
+                                                                                               monkeypatch):
+    """An ended run whose ``health.json`` is of other settings (every sealed run's from before a recalibration; the
+    run itself is read-only) is judged from its metrics once: the store keeps the verdicts (its derived values, under
+    the run's folder, its metrics' SHA-256, its checkpoints and the settings), a later process reads them, and a
+    changed setting or metrics file misses them."""
+    run = _write_run(tmp_path / 'run', 300, {'1:0x35': _collapsing(281)}, CHECKPOINTS)
+    (run / 'train_summary.json').write_text(json.dumps({'status': 'completed', 'iterations': 300}))
+    judged = health.judge_run(run)
+    health.write_health(run, {**judged, 'settings': {**judged['settings'], 'schema': health.SCHEMA - 1}})
+    judge_run, calls = health.judge_run, []
+    monkeypatch.setattr(health, 'judge_run', lambda *a, **k: calls.append(a[0]) or judge_run(*a, **k))
+
+    def later(iteration=None):          # a later process: nothing remembered but what the store keeps
+        health._again.cache_clear()     # pylint: disable=protected-access
+        health._judged.cache_clear()    # pylint: disable=protected-access
+        return health.run_health(run, iteration)
+
+    first = later()
+    assert len(calls) == 1 and first['state'] == 'flagged' and first['last_healthy'] == 270
+    assert first['source'] == f'metrics.jsonl ({health.HEALTH_NAME} of other settings)'
+    assert store.derived(health.CACHE_KIND, health.cache_key(run))['health']['final'] == 300
+    again = later()
+    assert len(calls) == 1                                  # read, not judged
+    assert re.fullmatch(rf'metrics\.jsonl \({health.HEALTH_NAME} of other settings; judged \w+ \d+ \d\d:\d\d, kept '
+                        r'by the store\)', again['source'])
+    assert {**again, 'source': None} == {**first, 'source': None}
+    assert later(270)['state'] == 'healthy' and len(calls) == 1      # its numbered checkpoints too
+    assert later(275)['state'] == 'healthy' and len(calls) == 2      # another iteration: judged for itself, not kept
+    assert len(calls) == 2 and later()['state'] == 'flagged' and len(calls) == 2
+    monkeypatch.setattr(health, 'SUCCESS_MARGIN', 0.2)                # a changed setting: another key
+    assert later()['state'] == 'flagged' and len(calls) == 3
+    assert later()['state'] == 'flagged' and len(calls) == 3
+    monkeypatch.setattr(health, 'SUCCESS_MARGIN', 0.15)
+    assert later()['state'] == 'flagged' and len(calls) == 3          # the first key again
+    with open(run / 'metrics.jsonl', 'a', encoding='utf-8') as file:  # a changed metrics file: another key
+        file.write(json.dumps({'iteration': 301, 'steps': 301 * 4096}) + '\n')
+    assert later()['iteration'] == 301 and len(calls) == 4
+    # a run still training (no train_summary.json) is judged every time and nothing is kept; no store, the same
+    (run / 'train_summary.json').unlink()
+    assert later()['iteration'] == 301 and later()['iteration'] == 301 and len(calls) == 6
+
+
 def _cache(tmp_path, recorded: list, keys=(FAMILY,)):
     cache = tmp_path / 'cache'
     cache.mkdir(exist_ok=True)
@@ -700,6 +743,14 @@ def test_a_probe_that_hides_is_reported_beside_the_measures_but_flags_nothing(tm
     assert health.read_health(run)['probes'][0]['hides'] is True
     assert health.run_health(run, 270, [FAMILY])['probes'] == [
         f'probe {FAMILY} 7x2a at 1 heart, no bomb: not run at it270 (python -m triforce.lab.health RUN --probe)']
+    # a sealed run's health.json of other settings (written before a recalibration, as every run's from before FROZEN):
+    # the run is judged again from its metrics, and the probe it played keeps its result
+    written = health.read_health(run)
+    health.write_health(run, {**written, 'settings': {**written['settings'], 'schema': health.SCHEMA - 1}})
+    record = health.run_health(run, None, [FAMILY])
+    assert record['source'] == f'metrics.jsonl ({health.HEALTH_NAME} of other settings)'
+    assert record['probes'] == [health.probe_text(found)]
+    health.write_health(run, written)
 
     # A flagged final: the probe is played on it and on the last healthy checkpoint, the one a teacher is then taken
     # from; lab.train does the same when a run ends.

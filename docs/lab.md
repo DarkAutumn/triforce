@@ -420,7 +420,14 @@ prints the table and `health.json` goes into the run before a store run is seale
 verdict and the last healthy checkpoint); a failure there is printed and the run sealed all the same. A consumer of a
 teacher judges the checkpoint it would use for the keys it serves (a group run's other families do not count): the
 run's `health.json` when written with today's settings (`health.settings`; a sealed one from before a recalibration
-is judged again), else its `metrics.jsonl`; a run without metrics is **unjudged**. Every consumer prints one line a
+is judged again), else its `metrics.jsonl`; a run without metrics is **unjudged**. An ended run judged again is
+judged once: its `health.json` is read-only, so the verdicts go into the store's derived values
+(`store.keep_derived`, kind `lab-health`, keyed by the run's folder, its `metrics.jsonl`'s SHA-256, its numbered
+checkpoints and the settings: `health.cache_key`), a later process reads them (the line's source then says
+`judged Dec 22 14:05, kept by the store`), and a metrics file or a setting that changed is another key (Dec 22: the
+FROZEN flag's settings made every sealed run's file one of other settings, and stage 2's 18 teachers took 2.5
+minutes to judge again in every process). The probes the run's `health.json` holds are kept either way. Every
+consumer prints one line a
 teacher (state, iteration, source, the first flag or why unjudged, the rooms not judged, the last healthy checkpoint's
 file) and records the verdicts:
 

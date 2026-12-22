@@ -13,8 +13,8 @@ and the store keeps them in `layout.json` for tools that are not Python.
 ~/triforce-shared/
   README.md            the rules, for a person who opens the folder (text: triforce/store_readme.md)
   layout.json          every location (paths.layout()), rewritten by the store whenever a `current` changes
-  store.db, locks/     the index: snapshots, runs, teams, jobs, filed outputs, kept summaries, and the audit log
-                       (every write: when, job, agent, user, entry point `public` or `lead`, what)
+  store.db, locks/     the index: snapshots, runs, teams, jobs, filed outputs, kept summaries, derived values, and
+                       the audit log (every write: when, job, agent, user, entry point `public` or `lead`, what)
   rom/zelda.nes        read-only
   data/<kind>/<name>/  named snapshots, read-only: harvested, harvested-rooms, trajectories, demos; file count,
                        bytes and content hash recorded at install (no reader re-hashes); data/<kind>/current names
@@ -107,6 +107,13 @@ and the store keeps them in `layout.json` for tools that are not Python.
 8. **Only the store writes the store.** Agents use `triforce store ...` to look (and `triforce store checkpoint`,
    which only adds a sealed run); the tools call `triforce.store` to allocate, seal and file. Nobody copies, links,
    moves or edits anything there by hand.
+
+**Derived values** (Dec 22; `store.keep_derived` / `store.derived`, table `derived`: kind, key, value as JSON, when
+and by which job, what it was computed from): what a tool computed from stored things and a later process may read
+instead of computing it again. A cache, never the only copy of anything: the key holds the checksums of everything
+the value came from, so a changed input is another key, and dropping the table costs time and nothing else. First
+use: a sealed run's health judged under today's settings (`lab.health`, kind `lab-health`; docs/lab.md "A teacher's
+health").
 
 ## The statistics tables (the aggregate kept for good)
 
