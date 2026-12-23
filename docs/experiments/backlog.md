@@ -1932,3 +1932,7 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   5x05 at most 4 leaves 1.05 more for 157 frames; 4x31 with none leaves 1.15 more for 79 frames, half what the ledger
   said (a Vire bombed whole can drop bombs, one split by the sword can't). A cap on granted bombs at 3x4d is not built:
   worth 0.42 a game at most, and 202 of the 228 visits it would cut killed him.
+  **Whole games, 300 a set, seeds 1000-1299:** 4x31 and 5x66 none: 223 won (221), granted 2.95 a game (3.83), clean wins
+  21 (18). The same with 5x05 at most 4: 222 won, granted 2.60, **clean wins 45**, +5.3 ± 2.5 s where both won, 29 wins
+  inside 31:00 (46), best clean 30:42.2 (30:30.9). By room: 5x66 -0.51 bombs at no time; 5x05 -0.35 for 2.7 s; 4x31 -0.37
+  for 0.9 s. A third set without 4x31 is being played. The owner decides.
