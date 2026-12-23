@@ -1920,3 +1920,11 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   network shape): the design to make before `hundred2` is anyone's base: which of the action kinds, observation
   columns and schemas are global today, how a 100% network carries the wand while any%'s stays bit for bit as it is,
   and how a teacher shared by both routes labels a 100% student's larger action set.
+- **The bomb ledger of the route** (BombLedger, Dec 23, `~/zelda/research/bomb-ledger/README.md`; the student's 2,000
+  games, closing in every one): 4.11 bombs cheated a game. The route needs at least 24 bombs (22 walls, one each for
+  Manhandla and Dodongo) against 32 from sure sources, so the budget can close. Uncheated wins pick up more (55.5
+  against 48.1), not lay fewer. Where it goes: Manhandla 19% of all cheated bombs, 59% of them from 122 bad fights; from
+  Dungeon 5's door to 5x24, 7 weapon bombs are affordable without a drop and the student lays 8.1; 7x19 rose from 0.20
+  to 0.54 a game since 2.0.5.0, probably 5x66's new bomb; 1.12 bomb drops a game left with room in the bag. Upper bounds:
+  3x4d at most 2, none at 4x31 and 5x66 saves up to 1.8-2.5 a game at no time; 5x05 at most 4 besides, 2.3-3.1 for about
+  90 frames. Being played with the student, no training (BombRules); the rules are the owner's to change.
