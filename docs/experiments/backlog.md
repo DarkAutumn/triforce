@@ -1935,7 +1935,11 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   **Whole games, 300 a set, seeds 1000-1299:** 4x31 and 5x66 none: 223 won (221), granted 2.95 a game (3.83), clean wins
   21 (18). The same with 5x05 at most 4: 222 won, granted 2.60, **clean wins 45**, +5.3 ± 2.5 s where both won, 29 wins
   inside 31:00 (46), best clean 30:42.2 (30:30.9). By room: 5x66 -0.51 bombs at no time; 5x05 -0.35 for 2.7 s; 4x31 -0.37
-  for 0.9 s. A third set without 4x31 is being played. The owner decides.
+  for 0.9 s. The third set, 5x66 none and
+  5x05 at most 4: 229 won, granted 2.95, clean wins 28, +3.2 ± 2.1 s, 34 inside 31:00, best clean 30:32.8. **5x66 is not
+  free after all:** 74 ± 9 frames in Digdogger's room, because an empty bag after 5x05 puts the recorder on B and 5x66's
+  bomb used to put bombs back. No set brings a clean 30:00 nearer; they pay once wins are 30-60 s faster. The lead's
+  proposal: today's rules for 2.0.6.0, B's limits taught from the start next generation. The owner decides.
 - **The time ledger of the route** (BombLedger, Dec 23, `~/zelda/research/time-ledger/README.md`; the student's 1,483
   wins, frames summing exactly). 78.6 s separate the median win from 30:00, and no room holds the minute. Hits cost a
   win about 27 s (11 where they land, 9.9 waiting for hearts to refill at the eight triforces, 6 in later rooms without
