@@ -1,17 +1,18 @@
 # Agent instructions (triforce)
 
-Read this first, then `README.md` (setup, commands), `docs/architecture.md` (modules), and the newest
-`docs/experiments/round*.md` (start with its Summary) plus `docs/experiments/backlog.md` (the long-term plan since
+Read this first, then `README.md` (setup, commands), `docs/architecture.md` (modules), the record of the version in work
+(`docs/retrospectives/`: its ledger while it trains, its retrospective once it has landed; the round documents
+`docs/experiments/round*.md` end with round 41 and 2.0.2.0) and `docs/experiments/backlog.md` (the long-term plan since
 Nov 21: the program, the experiment queue, what to try next, in order; everything before that is in
 `docs/experiments/backlog.old.md`, called `todo.md` before Nov 8: a "backlog" section named in an older document is
 there).
 
-Since 2.0.3.0 a version's record is its retrospective (`docs/retrospectives/`), and the version in training has a
-ledger there. What came before today, block by block and round by round, is in `docs/history.md`, with the long form
-of every bullet shortened here: a bullet ending `[+]` kept its rules and the owner's words and lost detail, which is
-in `docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block).
+What came before today, block by block and round by round, is in `docs/history.md`, with the long form of every bullet
+shortened here: a bullet ending `[+]` kept its rules and the owner's words and lost detail, which is in
+`docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block). The
+old words of the rules reworded on Dec 22 are its part 3.
 
-## Where things stand (Dec 22)
+## Where things stand (Dec 22, night)
 
 Written from the record on Dec 22. When this block is replaced, move it whole to the top of `docs/history.md`.
 
@@ -22,35 +23,44 @@ Written from the record on Dec 22. When this block is replaced, move it whole to
   (66.7%)**, 1,718 on seeds 0-2499 and 1,615 on fresh seeds 2500-4999; the median win 31:44.4; 75 uncheated wins,
   **the best 30:43.714** (seed 3138). Its lost games end at Manhandla 3x4d (270), the Wizzrobes' 9x10 (159) and 9x30
   (117), 7x28 (96, stuck) and 8x3e (80). Uncheated wins are few: without the boomerang the run is short of bombs.
-- **2.0.6.0 is in training on `r45-int`.** Its record is `docs/retrospectives/2.0.6.0-ledger.md`, kept current by
-  the lead (what is settled, what is left and why), with decisions 2026-12-18 to 2026-12-22. It was 2.0.5.1 until
-  Dec 19: a fresh generation by 2.0.5.0's pipeline, the demonstrations rewritten from 2.0.5.0's 5,000 games, and one
-  big change, the bomb proximity in the observation (observation schema 14, the only one this code reads;
-  `docs/bomb-proximity.md`). The owner's directive (Dec 18): no time limit; every teacher and the student held to
-  wins and speed against 2.0.5.0's 5,000 games, room by room. The teachers are `gen7-*`: on Dec 22 every slot is
-  settled but walkers', which is being judged between two runs; stage 2 and PPO have not started (`triforce plan
-  show`).
+- **2.0.6.0 is in training on `r45-int`: stage 1 and stage 2 are done and PPO's first round is running.** Its record
+  is `docs/retrospectives/2.0.6.0-ledger.md`, kept current by the lead (what is settled, what is left and why), with
+  decisions 2026-12-18 to 2026-12-22. It was 2.0.5.1 until Dec 19: a fresh generation by 2.0.5.0's pipeline, the
+  demonstrations rewritten from 2.0.5.0's 5,000 games, and one big change, the bomb proximity in the observation
+  (observation schema 14, the only one this code reads; `docs/bomb-proximity.md`). The owner's directive (Dec 18): no
+  time limit; every teacher and the student held to wins and speed against 2.0.5.0's 5,000 games, room by room.
+  - **Stage 1** (closed Dec 22): the teachers `gen7-*`, the team `gen7-teachers`: 249 of 300 whole games from power on
+    (`gen5-teachers` 186 on the same seeds).
+  - **Stage 2** (Dec 22): the student `gen7-one/c1-768`, one 768-wide network copied from the teachers and corrected
+    once. Its two official sets: **1,483 of 2,000 (74.2%)** against 2.0.5.0's student's 1,167 on the same seeds (+15.8
+    ± 1.4), the median win 31:18.6, 93 uncheated wins, the best 30:30.9. Accepted for PPO (the lead, Dec 22). It is
+    under its teachers at 9x10 (Reverse C) and 3x4d, and worse than 2.0.5.0's student at 4x13 and 3x69.
+  - **PPO's first round** runs from the frozen `gen73`: base, heart, vire and its twin, then room arms for 4x13 W and
+    3x4d W. The heart arm runs from `ppo-206h`: a price table is swapped only by a worktree of its own.
+  - **Beside it:** an aided twin of the student (the spoil aid, a teacher aid at recording time, decisions 2026-12-22;
+    its recordings from `gen75`, the weight for the rows the aid edited on `gen72w`) and a seed-2 plain student, the
+    measure of student-to-student spread.
 - **Branches.** `main` is 2.0.5.0's landing and queue v2 (`VERSION` 2.0.5.0). All work is on `r45-int` (worktree
   `../triforce-r45-int`): a piece of work is `triforce job setup NAME --from origin/r45-int --agent NAME`, merged
   back by the lead only. `r45-int` does not have main's landing documents, and its `VERSION` file still says 2.0.4.0.
 - **The frozen worktrees of 2.0.6.0** (never merged into, rebuilt or edited): `../triforce-gen69` (r45-int
-  `af6c8e7d`: the first teachers, Dec 19), `gen70` (`6d8a23b0`: the spoiling swing charged on its own step; goriya,
-  walkers and overworld trained again there), `gen71` (`74b0651f`: darknut without the Olive Garden, and the Olive
-  Garden's own teacher), `gen72` (`6daafebb`: stage 2's preparation). 2.0.5.0 is played from main or a worktree at
-  `v2.0.5.0` (`--team 2.0.5.0`).
+  `af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`) trained the teachers; `gen72` (`6daafebb`) made the
+  student; `gen73` (`1e7dbd40`) runs PPO and `ppo-206h` its heart arm; `gen75` (`6d5323e0`) and `gen72w` (`66c9ad0d`)
+  are the aided twin's. 2.0.5.0 is played from main or a worktree at `v2.0.5.0` (`--team 2.0.5.0`).
 - **Queue v2** (Dec 18; "The job queue" below): the queue knows trainings (two at once, first to a freed place),
   `--after JOB` chains a pipeline with no watcher script, and one full suite runs at a time.
 - **Room teachers** (the owner, Dec 20; decisions 2026-12-20): a room that holds its group back gets a teacher of
   its own, which continues its group's network (trained without the room) rather than starting from scratch alone.
   This generation: the Olive Garden 5x05 and Wallmaster's 7x0d and 1x45; from the next one: 7x1b W and Patra.
 - **A teacher with several runs fills its slots from the best of them**, by monster group or by room (the owner,
-  Dec 22; "Several runs of one teacher" below; `docs/training-preflight.md` P11).
+  Dec 22; "Several runs of one teacher" and "Judging a teacher" below; `docs/training-preflight.md` P11). Walkers
+  was settled that way, from two runs.
 - **Reward play** (`reward-play.py`, `docs/reward-play.md`; the owner, Dec 19): the owner plays the game and
   training's env scores each step, live and in total, recorded as a replay; it is for finding where the rewards pay
   against the goals.
-- **Next** (the owner, Dec 22): the version after 2.0.6.0 is both a 100% run and an any% run; any% is today's
-  `d3first`. "A feature switched off for the route stays working" below is the rule that prepared it; the 100% run's
-  work is on the `hundred` branches.
+- **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
+  together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's line,
+  `hundred2`, is reviewed against that rule before it becomes anyone's base.
 
 ## Goal
 
@@ -63,9 +73,10 @@ first frame Link can be controlled to the frame he stands beside Zelda (at the N
 (one network, one unbroken run, skilled-looking play): every change is judged also by what it does to the time of
 a finished run.
 
-The route is `d3first`, the main route since 2.0.0.0, in the owner's corrected order (`docs/routes/d3first.md`);
-`d2first` is the other (`docs/routes/d2first.md`). The owner owns the direction; the standing invitation is to come up
-with ideas, test them, keep what helps, and log everything. [+]
+One network plays `d3first`, the any% route, from console power on to the end of the game (`docs/routes/d3first.md`);
+100% gets its own network in the next version (the owner, Dec 22: "Any% and 100% are two networks" below). `d2first`'s
+data is kept and unplayed (`docs/routes/d2first.md`). The owner owns the direction; the standing invitation is to come
+up with ideas, test them, keep what helps, and log everything. [+]
 
 ## The owner's standing rules
 
@@ -88,10 +99,12 @@ with ideas, test them, keep what helps, and log everything. [+]
   `replays/owner/game/`), archives it (`archive_replays.py --kind owner --keep-names`) and rewrites
   `replays/owner/INDEX.md`; commit what it filed. `owner_takes.py sync` files nothing new (it archives what is
   filed and rewrites the index). A take the yaml of solved rooms uses must be filed.
-- **Long jobs:** check a build/explore/chain hunt every couple of hours; 12 hours on one task is a hard stop.
-- The owner's experiment mode stands: keep the omp todo updated (the owner's numbered phases, e.g. I./II.), reconcile it
-  with `backlog.md` between experiments, log every result, check off completed backlog entries, commit each
-  finished item and keep going.
+- **Long jobs:** check a build/explore/chain hunt every couple of hours; 12 hours on one such hunt is a hard stop. That
+  is one long job hunt's limit, not a version's: 2.0.6.0's directive is no time limit (the owner, Dec 18; decisions
+  2026-12-18).
+- The owner's experiment mode stands: the run plan tracks a version's work ("The run plan"); the omp todo is the lead's
+  own session list (the owner's numbered phases, e.g. I./II.); reconcile them with `backlog.md` between experiments, log
+  every result, check off completed backlog entries, commit each finished item and keep going.
 - **VRAM (the owner, Nov 3):** leave his running `play-zelda.py` alone unless an experiment crashes from CUDA memory
   exhaustion. If it does, kill the player without asking, then resume the experiment.
 - **The training GUI is for a colorblind user:** never red vs green. Good = blue, bad = red, purple in between.
@@ -111,44 +124,74 @@ with ideas, test them, keep what helps, and log everything. [+]
   necessary, never sufficient. Agents: say in the report where the risky parts are and what was not tested.
 - **Commit after each finished item.** If an experiment makes no forward progress, ask whether to commit the code or
   only update the experiment ledger.
-- **Log every experiment** in `docs/experiments/roundN.md` (setup, numbers, what was promoted, what wasn't and why)
-  and every idea or problem found along the way in `docs/experiments/backlog.md`.
-- **Note where each idea came from** in the round doc: the owner's (from his own messages only), the agents', or
-  joint (who did which part), and what came of it; the ledger is `docs/credits.md`.
+- **Log every experiment** in the version's document (setup, numbers, what was promoted, what wasn't and why) and every
+  idea or problem found along the way in `docs/experiments/backlog.md`. The version's document is its ledger while it
+  trains and its retrospective after (`docs/retrospectives/`); through 2.0.2.0 it was a round document,
+  `docs/experiments/roundN.md`.
+- **Note where each idea came from** in the version's document: the owner's (from his own messages only), the agents',
+  or joint (who did which part), and what came of it; the ledger is `docs/credits.md`.
 - **The job queue is the machine's capacity, not a fault** (the owner, Nov 22: "We have only one computer and we are at
   full capacity [...] The queue is working as intended, and we can't go any faster unless we further optimize the
-  runs"). **Watch the speed instead:** "You should occasionally check steps per second, episodes per second, etc to
-  make sure they haven't greatly dropped. If they have check why and perhaps fix the perf problem." Reference
-  numbers on this machine, busy (Nov 22): the Rust actor about 830 decisions a second on 10 envs (`python -m
-  triforce.lab.bench speed`), a lab training about 690 decisions a second with 8 parts, the generic torch path 1.6
-  to 2.9 times slower, one step about 17.5 frames, a full-route chain of 1000 runs about 6 minutes at today's run
-  lengths; `docs/performance.md` has the quiet machine's. Every agent that trains or chains reports its decisions a
-  second; a drop of a third or more against these is looked into before more work is queued.
+  runs"). **Watch the speed instead:** "You should occasionally check steps per second, episodes per second, etc to make
+  sure they haven't greatly dropped. If they have check why and perhaps fix the perf problem." Reference numbers on this
+  machine, busy (Nov 22, the per-family networks; a training of today's is judged against its own normal, `triforce job
+  speed`, "The job queue"): the Rust actor about 830 decisions a second on 10 envs (`python -m triforce.lab.bench
+  speed`), a lab training about 690 decisions a second with 8 parts, the generic torch path 1.6 to 2.9 times slower, one
+  step about 17.5 frames, a full-route chain of 1000 runs about 6 minutes at today's run lengths; `docs/performance.md`
+  has the quiet machine's. Every agent that trains or chains reports its decisions a second; a drop of a third or more
+  against these is looked into before more work is queued.
 
 ### Play, routes and training
 
-- **Two routes (the owner, Nov 19).** `d2first` is complete once the owner's changes from watching the first complete
-  game are in (Dungeon 1's entrance door trick, its skipped key rooms and its bombed wall; Dungeon 6's 0x78, 0x29 and
-  0x2d; Dungeon 8's 0x4c; Dungeon 9's 0x56). **`d3first` is built beside it and both are kept**: the wood sword until
-  the magic sword (no white sword), Dungeons 3, 4, 1, 5, 2, 7, the magic sword, 6, 8, 9, by screen scrolls, recorder
-  warps, the blue candle, three secrets and the heart containers of heart rock, the ladder, the raft and 0x47; Dungeon 3
-  by 0x4b, 0x4a and 0x49 on the way in (0x5a only on the way back); the dungeons otherwise as on `d2first`. "The models
-  should overlap in most cases, but you are allowed to train specific ones if this route needs specific training."
-  **`d3first` becomes the main route when it works, "works as defined as 'a golden path eventually succeeds'"; `d2first`
-  is then the secondary** ("d3 is the faster route, and it's what is used by speedrunners"): **met and landed in
-  2.0.0.0** (Nov 20: `registry.MAIN_ROUTE = 'd3first'`; `--route d2first` plays the other). Missing bombs, keys and
-  rupees are cheated and counted on both. Route data: `docs/routes/d3first.md`; the dungeons and shared legs are
-  routes.yaml `blocks:` both routes `include:`, so a change to one is a change to both (decisions 2026-11-19 "`d3first`
-  as route data"). [+]
+- **Two routes (the owner, Nov 19).** Today (Dec 22): one network plays `d3first`, the any% route; `d2first`'s data is
+  kept and it is not played; 100% gets its own network in the next version ("Any% and 100% are two networks" below).
+  `d2first` is complete once the owner's changes from watching the first complete game are in (Dungeon 1's entrance door
+  trick, its skipped key rooms and its bombed wall; Dungeon 6's 0x78, 0x29 and 0x2d; Dungeon 8's 0x4c; Dungeon 9's
+  0x56). **`d3first` is built beside it and both are kept**: the wood sword until the magic sword (no white sword),
+  Dungeons 3, 4, 1, 5, 2, 7, the magic sword, 6, 8, 9, by screen scrolls, recorder warps, the blue candle, three secrets
+  and the heart containers of heart rock, the ladder, the raft and 0x47; Dungeon 3 by 0x4b, 0x4a and 0x49 on the way in
+  (0x5a only on the way back); the dungeons otherwise as on `d2first`. "The models should overlap in most cases, but you
+  are allowed to train specific ones if this route needs specific training." **`d3first` becomes the main route when it
+  works, "works as defined as 'a golden path eventually succeeds'"; `d2first` is then the secondary** ("d3 is the faster
+  route, and it's what is used by speedrunners"): **met and landed in 2.0.0.0** (Nov 20: `registry.MAIN_ROUTE =
+  'd3first'`; `--route d2first` plays the other). Missing bombs, keys and rupees are cheated and counted on both. Route
+  data: `docs/routes/d3first.md`; the dungeons and shared legs are routes.yaml `blocks:` both routes `include:`, so a
+  change to one is a change to both (decisions 2026-11-19 "`d3first` as route data"). [+]
 - **A feature switched off for the route stays working: a 100% run is coming** (the owner, Dec 8: "a 100% run is in
   the cards in the future, so when we disable boomerangs here, the underlying rust code has to still work and be
   maintained because we DO get a boomerang in a 100% run. This may be a theme."). Turning an item, action or rule off
   for `d3first` is a mask, a route setting or a task switch, never a deletion: the code behind it (the boomerang's
   action and executor, its look-ahead, its observation, its tests) stays built, tested and maintained, and a change
   elsewhere that breaks it is a bug even while no route uses it.
+- **Any% and 100% are two networks, landed together in one version** (the owner, Dec 22; decisions 2026-12-22 "The
+  owner's answers: the stall arm, the reward shortlist, any% and 100%"): "No, one network for any%, one for 100%." And:
+  "Well we train them together because we'd need to land them at the same time for that version. Training together
+  means we land two models at the same time, not that we have to overlap the rooms and models. We will overlap when the
+  rooms have the same items, because there's no reason to train d3 separately when they have the exact same items, but
+  later stages shouldn't have the wand+sword item when that never happens for any%". So a teacher is shared only where
+  both routes reach a room with the same items, and is each route's own where the items differ. **Any% is finished
+  first and never carries 100%'s items, code or network shape** (on the wand as an action): "For 100% absolutely. But
+  again, 100% is its own thing. We aren't \"polluting\" any% with 100%'s items, code, network shape. We are fully
+  committed to finishing any%, then 100% will come along...and we wills hare what we can and nto what we can't". How
+  each is judged: "Winning then time at first. We'll eventually be time as long as we win." What follows (the lead):
+  100%'s action kinds (the wand) and item inputs belong to 100%'s network alone, so the code carries a network shape
+  and an action set per route before 100%'s line is merged; a teacher that serves both routes has any%'s shape.
+- **The 100% route's line is `hundred2`** (Dec 22; worktree `../triforce-hundred2`; decisions 2026-12-22 "The 100%
+  route's standing answers"): r45-int plus the Dec 11-15 `hundred*` branches and `vwrap`, carried by cherry-pick (they
+  are from before the Dec 10 rewrite: never `git merge` one). It holds the items' rules
+  (`zelda::{wand,shops,potion,rocks,locks,shield}`), the vertical wrap, the candle cheat, the draft `hundred`
+  (`triforce/draft_routes.yaml`, `docs/routes/hundred.md`, both on that branch) and its first part as a route,
+  `hundred-a` (start to Level 2's triforce, namespace `hundred`). It waits on its branch until 2.0.6.0 has landed, and
+  it is reviewed against "Any% and 100% are two networks" above before it becomes anyone's base: as it stands it adds a
+  record field and shared code to any%'s path (proven to change no play). When it is brought to r45-int's tip the proof
+  is repeated (`_native.route_steps('d3first')` identical, 40 power-on games identical run for run). The older
+  `hundred*` and `vwrap` branches and worktrees are superseded by it; `hundred-wire` is a reference only (its schema
+  numbers were taken).
 - **Families are by enemy, not by dungeon** (`docs/specialists.md`, `docs/decisions.md` 2026-11-03): a Red Goriya room
   needs the same skills anywhere. Group rooms by the enemies in them, but don't boil it down to one model per enemy type
-  or per room beyond what the owner asks for. [+]
+  or per room beyond what the owner asks for. Since 2.0.1.0 teachers are trained by group (`triforce/groups.yaml`), and
+  a room has a teacher of its own on the owner's word (Wallmaster's two rooms, Dec 13; the Olive Garden and 7x1b W, Dec
+  20); the families and their rooms are `routes.yaml` `families`. [+]
 - Rejected ideas stay rejected (marked in `backlog.md`). Dungeon 1's wooden boomerang, once kept as a rejected skip,
   is never taken on any route (the owner, Dec 13: "the regular boomerang is never touched"; 1:0x44 crossed W to E,
   `docs/decisions.md` 2026-12-13).
@@ -171,18 +214,20 @@ with ideas, test them, keep what helps, and log everything. [+]
   from W, the Olive Garden out of its cellar make none). `d2first` keeps chains 0–2 built by `entry_states build|path`
   (staged under `target/entry-states/<ts>`, then `entry_states install <dir>`). Check every state with `... audit` (it
   enforces these rules and exits 1 on a problem). [+]
-- **The start rules for 2.0.3.0 (the owner, Dec 3; built by Starts65, nothing run):** every `d3first` task draws its
+- **The start rules of a generation (the owner, Dec 3, for 2.0.3.0; built by Starts65):** every `d3first` task draws its
   hearts and bombs as `specialists/d3first/_generation.yaml` says or gives the reason in `ram_randomization.reasons`;
-  the generation draws half the seed resets' hearts and bombs from the table refitted from `arrivals_from: 2.0.2.0`'s
-  whole games (`chain_hp`, `chain_bombs` 0.5: the owner, Dec 4, question 28), and until that table exists **a training
-  of any `d3first` task is refused at launch** (`inputs.check_arrival_table`; an arm that must train sooner states
-  `chain_hp: 0`, `chain_bombs: 0` with reasons in its overlay); a seed door the refitted table falls back at is declared
-  by the table (after a route change) or the task (`fallback_doors`); staged kills (`room_kills`) are off, and the
-  loader refuses one without its `room_kills_evidence` (what was staged: `_staged_kills_off.yaml`; goriya's staged 7x49
-  track is untracked); `scripts/training_starts.py` exits 1 on either (`tests/test_starts.py` too). docs/lab.md "What a
-  generation's tasks start from". [+]
-- **Training mixes full health (sword beams) and partial health** (`full_hp: 0.5`; partial down to
-  `hp: [0.15, max]`; the owner, Nov 12: boss-gleeok `[0.5, max]`). The beam look-ahead must credit the firing step.
+  the generation draws half the seed resets' hearts and bombs from the table refitted from `arrivals_from`'s whole games
+  (`chain_hp`, `chain_bombs` 0.5: the owner, Dec 4, question 28; for 2.0.6.0 `arrivals_from: 2.0.5.0`, `chain_bombs:
+  0.8` and `bombs_share: 1.0`, Dec 19), and until that table exists **a training of any `d3first` task is refused at
+  launch** (`inputs.check_arrival_table`; an arm that must train sooner states `chain_hp: 0`, `chain_bombs: 0` with
+  reasons in its overlay); a seed door the refitted table falls back at is declared by the table (after a route change)
+  or the task (`fallback_doors`); staged kills (`room_kills`) are off, and the loader refuses one without its
+  `room_kills_evidence` (what was staged: `_staged_kills_off.yaml`; goriya's staged 7x49 track is untracked);
+  `scripts/training_starts.py` exits 1 on either (`tests/test_starts.py` too). docs/lab.md "What a generation's tasks
+  start from". [+]
+- **Training mixes full health (sword beams) and partial health** (`full_hp: 0.5`; partial down to `hp: [0.15, max]`;
+  the owner, Nov 12: boss-gleeok `[0.5, max]`); since 2.0.3.0 half the seed resets take a real arrival's hearts instead
+  (`chain_hp: 0.5`, the start rules above). The beam look-ahead must credit the firing step.
 - **Clips only: the no-clip way is dropped** (the owner, Nov 18; supersedes "clip families train with clips on and with
   CLIP masked" of Nov 13, round 22): "From here on, you can drop the no-clip runs. They were an interesting spot of
   comparison, but should be dropped in favor of just clipping through blocks when needed." From here on: no
@@ -222,48 +267,50 @@ with ideas, test them, keep what helps, and log everything. [+]
   back in another form; what a route lacks is a problem of its bomb economy to solve, and the wall bombs still cheated
   are counted and reported in every result until they are gone. **The reserve means the same inside a `requires_bombs`
   room as outside**: a `free` family at or below it bombs only the route's wall there (before, such a room was free
-  ground whatever the reserve). Every family trains with `ram_randomization: {bombs: [0, 8], bombs_share: 0.5,
-  help_count: [0, 9]}` [Stale, Dec 22: 2.0.6.0 draws `chain_bombs: 0.8`, `bombs_share: 1.0` (its ledger)]
-  (`bombs_share`: half the resets keep the start state's own bombs, round 19). A Darknut facing opposite to Link's
-  facing when he placed a bomb takes no damage from it (ASM and measured, round 19). Overworld families don't bomb but
-  for the 10th kill and the rock walls of 0x2c (ow-tektite) and 0x67 (ow-octorok). [+]
-- **The owner's three bomb rules (Nov 22, round 37, 2.0.0.6; routes.yaml's top-level `bomb_rules:`, on `d3first`
-  only: `d2first` is in scope "when we go back and work on that single-model", one entry under its name; its
-  table and the reading in docs/routes/d3first.md "Bombs")**:
-  1. "In dungeons, link should only use bombs in rooms it somehow needs to clear. For example, it's fine to use
-     bombs in 0x59 because we have to clear the room to open the south door, in 0x69 it needs to slide past the
-     darknuts to get the raft, then out of the room (I use sword-hit an enemy to make them pass-through in this room,
-     not kills with bombs)." `fights_only: true`: in a dungeon room the objective does not fight (a crossing, or a
-     fight that is over) a `free` family's mode is capped at `required` (the wall the step leaves through, the 10th
-     kill); in a fight the family's mode and the reserve stand; the overworld is untouched.
+  ground whatever the reserve). Every family trains with the generation's draw (`specialists/d3first/_generation.yaml`
+  `ram_randomization`; for 2.0.6.0 `bombs: [0, 8]`, `bombs_share: 1.0`, `chain_bombs: 0.8`, `help_count: [0, 9]`: four
+  seed resets in five hold the bombs of one of 2.0.5.0's arrivals at the door, the fifth 0-8; through 2.0.5.0
+  `bombs_share: 0.5`, half the resets keeping the start state's own bombs, round 19). A Darknut facing opposite to
+  Link's facing when he placed a bomb takes no damage from it (ASM and measured, round 19). Overworld families don't
+  bomb but for the 10th kill and the rock walls of 0x2c (ow-tektite) and 0x67 (ow-octorok). [+]
+- **The owner's three bomb rules (Nov 22, round 37, 2.0.0.6; routes.yaml's top-level `bomb_rules:`, on `d3first` only:
+  `d2first` is in scope "when we go back and work on that single-model", one entry under its name; its table and the
+  reading in docs/routes/d3first.md "Bombs")**:
+  1. "In dungeons, link should only use bombs in rooms it somehow needs to clear. For example, it's fine to use bombs in
+     0x59 because we have to clear the room to open the south door, in 0x69 it needs to slide past the darknuts to get
+     the raft, then out of the room (I use sword-hit an enemy to make them pass-through in this room, not kills with
+     bombs)." `fights_only: true`: in a dungeon room the objective does not fight (a crossing, or a fight that is over)
+     a `free` family's mode is capped at `required` (the wall the step leaves through, the 10th kill); in a fight the
+     family's mode and the reserve stand; the overworld is untouched.
   2. "0x5b is a great example, the point of fighting the darknuts in that room is to get the bomb drop, wasting the
-     bombs to kill them is not the right play. BUT link still needs to bomb the wall to get through there. So no
-     bombs except the 1 to blow up the wall." `wall_only: [3:0x5b]`: no weapon bomb there, a fight or not. Made a
-     blanket rule on Nov 26 ("we should NOT be using bombs in rooms we fight for bombs, other than 10th streak to get
-     more bombs or to open wall-doors"): `treasure_wall_only: true`, every step taking its room's bombs plays as a
-     `wall_only` room (2:0x1e, 3:0x4a, 3:0x5b's last pass, 5:0x65 E, 7:0x1b, 8:0x3f, 9:0x16 N).
-  3. "I want to raise the 'get bombs from this room' floor, so in 0x5b he should fight the darknuts if he has 7 or
-     less bombs, up from whatever it was. This is a blanket rule not for this room." `treasure_below: 8`: every
-     step taking a room's bombs fights for them when Link comes in with 7 or fewer (a step's own `if_bombs_below`
-     gives way), and that decision holds for the visit: the treasure is taken while he holds fewer than the bag's
-     maximum, a drop lifting him over 7 mid-fight notwithstanding; a treasure lying in the room is wanted below the
-     maximum whatever he came in with (the owner on 8:0x3f, Nov 22: in with 2, a drop to 6, the room's bombs left).
-     Under a floor, dropped bombs below the maximum are shaping targets in every family and, once the fight is over,
-     the only targets while reachable (none at 8). A room's own floor is `treasure_below_rooms`, the override the
-     owner allows for 7:0x1b ("you have the ability to skip that fight for bombs if it kills too many runs"):
-     measured both ways in round 37 (12.6% / 12.7% on `d7`), left commented in routes.yaml for the lead's decision.
-     [Stale, Dec 22: routes.yaml has `treasure_below_rooms` in force: 3x5b 7, 9x16 4, 7x1b 6 (the owner, Dec 4).]
-  Over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no
-  matter the room or enemies, that remains true." Every mode but `never` (boss-gleeok's) offers BOMB on the 10th
-  damage-free kill in every room (a granted bomb still opens only its wall); the bomb kill pays
-  `reward-armed-bomb-drop`, the drop's pickup `reward-gained-bombs`, in every family. **The one exception**
-  (the owner, Nov 28: "the 10th streak is unimpeachable [...] However we need a way to disable the '10th bomb slot'
-  in rooms where no human would choose to do it"): `bomb_rules: {tenth_off: [rooms]}`, where a streak of 9 offers
-  no BOMB (the mask's reason `tenth-off`; the room's other rules stand); on `d3first` 9:0x62, the Keese room on the
-  way to Patra 2 (its drop is kept only by perfect play to a Wizzrobe rooms later: seed 817 spent 2 bombs there and
-  lost it at the next room's first hit), 6:0x58, Belphry (the owner, Nov 29), and 6:0x38 (2.0.4.0, from the owner's
-  review of the slow rooms: every bomb laid there was a 10th-kill try, and the empty bag then cheated 6:0x28's wall).
-  Add a room only on the owner's word.
+     bombs to kill them is not the right play. BUT link still needs to bomb the wall to get through there. So no bombs
+     except the 1 to blow up the wall." `wall_only: [3:0x5b]`: no weapon bomb there, a fight or not. Made a blanket rule
+     on Nov 26 ("we should NOT be using bombs in rooms we fight for bombs, other than 10th streak to get more bombs or
+     to open wall-doors"): `treasure_wall_only: true`, every step taking its room's bombs plays as a `wall_only` room
+     (2:0x1e, 3:0x4a, 3:0x5b's last pass, 5:0x65 E, 7:0x1b, 8:0x3f, 9:0x16 N).
+  3. "I want to raise the 'get bombs from this room' floor, so in 0x5b he should fight the darknuts if he has 7 or less
+     bombs, up from whatever it was. This is a blanket rule not for this room." `treasure_below: 8`: every step taking a
+     room's bombs fights for them when Link comes in with 7 or fewer (a step's own `if_bombs_below` gives way), and that
+     decision holds for the visit: the treasure is taken while he holds fewer than the bag's maximum, a drop lifting him
+     over 7 mid-fight notwithstanding; a treasure lying in the room is wanted below the maximum whatever he came in with
+     (the owner on 8:0x3f, Nov 22: in with 2, a drop to 6, the room's bombs left). Under a floor, dropped bombs below
+     the maximum are shaping targets in every family and, once the fight is over, the only targets while reachable (none
+     at 8). A room's own floor is `treasure_below_rooms`, the override the owner allows for 7:0x1b ("you have the
+     ability to skip that fight for bombs if it kills too many runs"): measured both ways in round 37 (12.6% / 12.7% on
+     `d7`) and in force since (routes.yaml `treasure_below_rooms`): 7x1b 6 (the owner, Dec 4: "Lower 7x1b's floor to 5.
+     Don't fight with 6+."), 3x5b's last pass 7 (the owner, Nov 28), 9x16 4. routes.yaml's `bomb_rules` holds more than
+     this bullet names (`bomb_budgets`, `wall_first_rooms`, `wall_fight_rooms`, `min_enemies`, `carrier_targets`): its
+     comments say what each is.
+  Over all three: "we must ALWAYS allow bombs and deeply encourage them if we are on the 10th kill force drop, no matter
+  the room or enemies, that remains true." Every mode but `never` (boss-gleeok's) offers BOMB on the 10th damage-free
+  kill in every room (a granted bomb still opens only its wall); the bomb kill pays `reward-armed-bomb-drop`, the drop's
+  pickup `reward-gained-bombs`, in every family. **The one exception** (the owner, Nov 28: "the 10th streak is
+  unimpeachable [...] However we need a way to disable the '10th bomb slot' in rooms where no human would choose to do
+  it"): `bomb_rules: {tenth_off: [rooms]}`, where a streak of 9 offers no BOMB (the mask's reason `tenth-off`; the
+  room's other rules stand); on `d3first` 9:0x62, the Keese room on the way to Patra 2 (its drop is kept only by perfect
+  play to a Wizzrobe rooms later: seed 817 spent 2 bombs there and lost it at the next room's first hit), 6:0x58,
+  Belphry (the owner, Nov 29), and 6:0x38 (2.0.4.0, from the owner's review of the slow rooms: every bomb laid there was
+  a 10th-kill try, and the empty bag then cheated 6:0x28's wall). Add a room only on the owner's word.
 - **The full model is offered valid plays and must choose correctly; no engine-side corrections of its habits**
   (the owner, Dec 12: "I'm not a big fan of engine-side corrections no. It would be fine for teachers to have
   something like that but the full model should be offered valid plays and choose correctly"). A habit the student
@@ -272,13 +319,13 @@ with ideas, test them, keep what helps, and log everything. [+]
   Teachers may have such aids. Route policy stays route data (which rooms take a 10th-kill bomb, bomb rules), and
   the engine's macros for things a player does by rote (the dock warps, the whirlwinds) stay.
 - **Solved rooms are recorded and compared, never trained on** (the owner, Nov 25: "We aren't going to change the
-  trainers or this run. However, we are going to compare at the end of this full retraining if the agents learned
-  the 'Solved' route or not."): a room he calls solved (a human-perfect way through that works every time) is an
-  entry of `triforce/solved_rooms.yaml` (the way in the lead's words beside his, the takes, the conditions, the
-  phase test's rates, the criteria; `docs/owner/solved-rooms.md`). **No cellar is ever solved** (the Keese move).
-  At the end of a retrain `triforce solved compare` reads the new team's chain replays beside the last team's and
-  the table goes into the round's document. Nothing in the file reaches a reward, a task, a demonstration or the
-  route unless he says so.
+  trainers or this run. However, we are going to compare at the end of this full retraining if the agents learned the
+  'Solved' route or not."): a room he calls solved (a human-perfect way through that works every time) is an entry of
+  `triforce/solved_rooms.yaml` (the way in the lead's words beside his, the takes, the conditions, the phase test's
+  rates, the criteria; `docs/owner/solved-rooms.md`). **No cellar is ever solved** (the Keese move). At the end of a
+  retrain `triforce solved compare` reads the new team's chain replays beside the last team's and the table goes into
+  the version's retrospective. Nothing in the file reaches a reward, a task, a demonstration or the route unless he says
+  so.
 - **0x0a before the white sword:** leaving S is a `retreat` (routes.yaml `retreat: S`; neutral by default, ow-lynel
   ships `endings: {retreat: soft-failure}` for the baseline), and a chain run goes on (0x1a sends Link back N).
   Whether a model learns to use it is open.
@@ -305,24 +352,25 @@ Other agents can skip this section: these rules are the lead's own duties.
   agent reads results, picks, reads and plans as well as diffs, and suggests directions; the lead weighs what it says
   and decides.
 - **Check-ins are a document** (the owner, Nov 23): the lead keeps `target/owner-review/CHECKIN.md` as the check-in
-  itself, written as it goes (decisions owed, results, golden and single runs with their paths, newest first). When
-  the owner asks for a check-in the lead opens it in the editor without asking (`code-insiders
-  target/owner-review/CHECKIN.md`) and gives only a brief console summary with the tables; heavy text and decisions
-  stay in the document. After the owner answers, the answered parts move to a dated "answered" section.
+  itself, written as it goes (decisions owed, results, the best whole runs with their paths and a golden run only when
+  one was asked for, newest first). When the owner asks for a check-in the lead opens it in the editor without asking
+  (`code-insiders target/owner-review/CHECKIN.md`) and gives only a brief console summary with the tables; heavy text
+  and decisions stay in the document. After the owner answers, the answered parts move to a dated "answered" section.
   **Every check-in opens with "How it's going"** (the owner, Nov 26: "I can't course correct from raw numbers, I need
-  them, but I desperately need a qualitative assessment too"): a plain verdict (going well / mixed / off the rails)
-  on whether training is working and whether the model being built is on track to match or beat the previous team,
-  with the reasons, what worries the lead, what he is doing about it and what he would change; then the numbers,
-  each table saying in a line whether it is good or bad and against what (the previous team on its own route, and
-  on the same starts). When something looks off and enough has trained to show it, the lead may record replays for
-  the owner to watch (paths in the check-in, what to look for) and ask what he sees: he often spots what is going on
-  or points somewhere the lead didn't look.
-  **A quick read the moment a training finishes** (the owner, Nov 26: "when something completes a SMALL benchmark
-  should be run to get a read [...] a couple of minutes [...] up to 10 [...] I want a read, not certainty"): the lab
-  trainer does not evaluate at the end of a run, so the lead queues, as soon as a training ends, a few minutes of
-  express chains of the rooms it plays (from each dungeon's entrance, about 100 runs) beside the previous team on the
-  same starts, and writes the read into the check-in before the owner asks. No evaluations along the way while a
-  training runs, unless the owner asks for a check-in mid-run: then measure its latest checkpoint at once.
+  them, but I desperately need a qualitative assessment too"): a plain verdict (going well / mixed / off the rails) on
+  whether training is working and whether the model being built is on track to match or beat the previous team, with the
+  reasons, what worries the lead, what he is doing about it and what he would change; then the numbers, each table
+  saying in a line whether it is good or bad and against what (the previous team on its own route, and on the same
+  starts). When something looks off and enough has trained to show it, the lead may record replays for the owner to
+  watch (paths in the check-in, what to look for) and ask what he sees: he often spots what is going on or points
+  somewhere the lead didn't look.
+  **A quick read the moment a training finishes** (the owner, Nov 26: "when something completes a SMALL benchmark should
+  be run to get a read [...] a couple of minutes [...] up to 10 [...] I want a read, not certainty"): the lab trainer
+  does not evaluate at the end of a run, so the lead queues, as soon as a training ends, a few minutes of express chains
+  of the rooms it plays (from each dungeon's entrance, about 100 runs) beside the previous team on the same starts, and
+  writes the read into the check-in before the owner asks (2.0.6.0's read of a teacher is its exit check and its rooms
+  from 2.0.5.0's arrivals: "Judging a teacher"). No evaluations along the way while a training runs, unless the owner
+  asks for a check-in mid-run: then measure its latest checkpoint at once.
 - **A fable review for every large piece of work** (the owner, Nov 28): the `fable-reviewer` agent (read-only senior
   review; it builds and tests nothing, so the lead runs whatever checks its findings call for) reviews (1) a large
   piece of work after it is tested and validated, before it merges toward `main`, and (2) unreviewed changes about to
@@ -334,48 +382,46 @@ Other agents can skip this section: these rules are the lead's own duties.
   scope demand another review**, and none again for a change already reviewed before its training when it later
   merges. Small changes don't need one. Several related commits go in one review; unrelated ones in separate
   reviews (a handful at most at once).
-- **Landing on main is a few commits by theme, never a branch merged in** (the owner, Dec 10: "merging into main
-  means commiting a sensible set of checkins with grouped changes, rather than just merging that branch into main").
-  Branches keep their fine-grained history; main gets the themes. The steps, done by the lead:
+- **Landing on main is a few commits by theme, never a branch merged in** (the owner, Dec 10: "merging into main means
+  commiting a sensible set of checkins with grouped changes, rather than just merging that branch into main"). Branches
+  keep their fine-grained history; main gets the themes. The steps, done by the lead:
   0. Resolve every conflict and failure on the branch first (the integration branch is green).
   1. Leave that branch untouched as the reference; build the landing on a fresh branch from main.
   2. Group the changes by theme and make one commit per theme (`git checkout <branch> -- <paths>` for the theme's
      paths), each with a subject that says what it is. A generation's Rust and Python are one commit (splitting them
-     means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins);
-     the landing (VERSION, best whole run, records: the official sets' record in `docs/runs250/`); docs (decisions,
-     retrospectives, lessons); the backlog and the owner's filed takes; and one commit per independent tool or
-     format change (a replay version, the video tooling, small tool fixes). The zelda-asm C lands as one unit.
-  3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main
-     and push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
+     means a build and a test per piece); the usual set is: the generation's code; its data (walks, tables, pins); the
+     landing (VERSION, best whole run, records: the official sets' record in `docs/runs250/`); docs (decisions,
+     retrospectives, lessons); the backlog and the owner's filed takes; and one commit per independent tool or format
+     change (a replay version, the video tooling, small tool fixes). The zelda-asm C lands as one unit.
+  3. Compare: `git diff <landing> <branch>` must be empty, then the suites on the landing, then fast-forward main and
+     push. Tag the integration branch `archive/<name>` (pushed) so its history stays findable.
   **Work stays on work branches; main gets only themed landings** (the owner, Dec 10: "I want work to be isolated to
-  work branches/worktrees and smartly put back on main. You can push main after integrating themed commits, not
-  these tiny commits though"): docs, backlog, AGENTS.md and plan edits are committed on the integration branch (or
-  the work's own branch) and reach main with the next themed landing. An edit to main the lead truly has to make (for
-  a subagent to read, say) is never pushed and is taken out again when the themes are integrated; even that is to be
-  avoided.
-  **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead
-  does all merging and integrating: agents commit on their own branch and report; nobody else merges into r44-int,
-  main or any shared branch. Main's history was rewritten on Dec 10 (old main: tag `archive/main-before-rewrite`),
-  so a branch cut before then is never merged with main in either direction; its work reaches main by paths.
-  [Stale, Dec 22: `r44-int` was the integration branch then; today it is `r45-int`.]
+  work branches/worktrees and smartly put back on main. You can push main after integrating themed commits, not these
+  tiny commits though"): docs, backlog, AGENTS.md and plan edits are committed on the integration branch (or the work's
+  own branch) and reach main with the next themed landing. An edit to main the lead truly has to make (for a subagent to
+  read, say) is never pushed and is taken out again when the themes are integrated; even that is to be avoided.
+  **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead does
+  all merging and integrating: agents commit on their own branch and report; nobody else merges into the integration
+  branch (`r44-int` then, `r45-int` today), main or any shared branch. Main's history was rewritten on Dec 10 (old main:
+  tag `archive/main-before-rewrite`), so a branch cut before then is never merged with main in either direction; its
+  work reaches main by paths.
 - **Every completed stretch lands in the main checkout and is pushed, playable** (the owner, Nov 17: "after each
   completion (like d6 done, d8 -> d9 etc) gets merged back into triforce and pushed. I really want to be able to do
-  play-zelda and see the progress as you work"). A stretch is a dungeon with its leg (the D7 triforce, the magic
-  sword and the D6 triforce, D8, D9 and Ganon), complete when its first team takes it at a working rate. Landing
-  means all of: `main` merged into the line of work and the five suites green there; `main` fast-forwarded; the
-  module rebuilt in the main checkout (`.venv/bin/maturin develop --release`); the landed team made in the shared
-  store and set current (`triforce-lead team`; since Nov 24 main has no `models/` of its own and reads the store's
-  current team like every worktree), its data snapshots installed and set current (`triforce-lead data`), the start
-  states as committed; a short chain run from the main checkout as the proof
-  that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store** (`triforce land
-  replays VERSION --team TEAM --agent A --runs 2500`: the two official sets of whole games from power on, 2,500 a
-  set on seeds 0-2499 and 2500-4999, then their products, then the filing, into `~/triforce-shared/replays/VERSION/`;
-  nothing else is played: no 250 test and no segment chains since Dec 18; commit the best run it adds to `replays/`
-  and the record it adds to `docs/runs250/`; `triforce replays VERSION` prints where each is); the tag `v<VERSION>`;
-  `git push` of `main` and the tag; the report. Nothing else waits on the next stretch: a stretch is never held back
-  to be landed together with a later one. Work in progress is watched from its worktree in the meantime (`cd
-  ../triforce-<line> &&
-  TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
+  play-zelda and see the progress as you work"). A stretch is a dungeon with its leg (the D7 triforce, the magic sword
+  and the D6 triforce, D8, D9 and Ganon), complete when its first team takes it at a working rate. Landing means all of:
+  the landing built by themes on a fresh branch from `main` ("Landing on main" above: never a branch merged into main),
+  the four suites (python, rust, asm, check) green on it and `main` fast-forwarded to it; the module rebuilt in the main
+  checkout (`triforce job build`); the landed team made in the shared store and set current (`triforce-lead team`; since
+  Nov 24 main has no `models/` of its own and reads the store's current team like every worktree), its data snapshots
+  installed and set current (`triforce-lead data`), the start states as committed; a short chain run from the main
+  checkout as the proof that `play-zelda.py` there plays the new stretch; **the version's replays landed in the store**
+  (`triforce land replays VERSION --team TEAM --agent A --runs 2500`: the two official sets of whole games from power
+  on, 2,500 a set on seeds 0-2499 and 2500-4999, then their products, then the filing, into
+  `~/triforce-shared/replays/VERSION/`; nothing else is played: no 250 test and no segment chains since Dec 18; commit
+  the best run it adds to `replays/` and the record it adds to `docs/runs250/`; `triforce replays VERSION` prints where
+  each is); the tag `v<VERSION>`; `git push` of `main` and the tag; the report. Nothing else waits on the next stretch:
+  a stretch is never held back to be landed together with a later one. Work in progress is watched from its worktree in
+  the meantime (`cd ../triforce-<line> && TRIFORCE_TEAM=<team spec> .venv/bin/python play-zelda.py 3x2`).
 - **No golden race in the process** (the owner, Dec 13: "From here on we are dropping a golden race. Those were used
   when our winrate was so low that we had to stitch together a fake win to see what it could look like. We now win so
   often it's no longer relevant."): the code stays (`triforce job golden`, `zelda-headless.py --golden`), run only
@@ -389,7 +435,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   replay's META, which says the version of the code that played; `docs/data-layout.md`); `triforce replays [VERSION]`
   prints where each is. Never a measurement kept in a folder of its own outside the store. `scripts/archive_replays.py
   PATH... [--version VERSION]` names each replay from its META (`<version>_<route>_<kind>_<networks>_<frames>f`), checks
-  golden and single runs into `replays/` as plain `.tfreplay` files (committed; never compressed under `~/git`: the
+  golden and single runs into `replays/` as plain `.tfreplay` files (committed; never compressed in a checkout: the
   owner, Nov 23, "hard to watch") and keeps every replay in `/backup/triforce/replays/<version>/<kind>/`. `triforce
   land` and `triforce job golden` run it on what they keep.
   **`/backup/triforce` is an organised archive, by version** (the owner, Nov 23; layout: `/backup/triforce/README.md`,
@@ -421,12 +467,13 @@ Other agents can skip this section: these rules are the lead's own duties.
   of 5,000 games against one of 250 has the smaller error on its side). `scripts/full_runs.py runs250` stays a tool,
   run only when asked (the golden race's precedent).
 - **Old worktrees are deleted once their work is on `main`** (the owner, Nov 19: "you can always delete old worktrees.
-  Once things are merged into main, delete them and keep stuff tidy"): `git worktree remove` (the branch stays);
-  first copy out what is not in git and still wanted into the shared store (runs, demonstration snapshots: every
-  `--demos` file a lineage used must stay findable there), harvested states, chains of record.
+  Once things are merged into main, delete them and keep stuff tidy"): `git worktree remove` (the branch stays); first
+  copy out what is not in git and still wanted into the shared store (runs, demonstration snapshots: every `--demos`
+  file a lineage used must stay findable there), harvested states, chains of record. (Dec 22: `git worktree list` shows
+  95, `gen47`-`gen68` of landed versions among them.)
 - **Experiment data is cleaned up as it stops being needed** (the owner, Nov 22: "Yes please clean up experiment data
-  occasionally. When we don't need it remove it, but you can run all the way down to 30gb free and we are ok... I
-  still want it cleaned up before then"): recorded datasets and their caches, finished rounds' worktree data under
+  occasionally. When we don't need it remove it, but you can run all the way down to 30gb free and we are ok... I still
+  want it cleaned up before then"): recorded datasets and their caches, finished rounds' worktree data under
   `target/worktrees/`, candidate run dirs nothing names; never the promoted runs, the demonstration files a lineage
   used, the chains of record of the last two landings, the owner's `trajectories.prev-*` and videos.
 
@@ -434,31 +481,30 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 ### Branches, worktrees and review
 
-- **Branches and worktrees** (written Nov 28 for `r40-int`; today's integration branch is in Where things stand; the
-  review itself is "The lead reviews" above). A piece of work is a branch from r40-int in its own worktree: `triforce
-  job setup NAME --from r40-int --agent NAME` (`../triforce-NAME`, venv and build included). Order: build → the lead's
-  review (a reviewer agent for anything large) → merge by exact commit hash into r40-int → `triforce job build` (if Rust
-  changed) → `triforce job test python rust check` → push → then run. **Trainings and long judgements run from frozen
-  worktrees** cut at a reviewed commit (`triforce job setup genN --from <commit>`, `../triforce-gen7` … `gen14`): never
-  merge, rebuild or edit a worktree while a job runs from it. Only the lead merges. [+]
+- **Branches and worktrees** (Nov 28; the review itself is "The lead reviews" above). A piece of work is a branch from
+  the integration branch (`r45-int` today) in its own worktree: `triforce job setup NAME --from origin/r45-int --agent
+  NAME` (`../triforce-NAME`, venv and build included). Order: build → the lead's review (a reviewer agent for anything
+  large) → merge by exact commit hash into the integration branch → `triforce job build` (if Rust changed) → `triforce
+  job test python rust asm check` → push → then run. **Trainings and long judgements run from frozen worktrees** cut at
+  a reviewed commit (`triforce job setup genN --from <commit>`, `../triforce-gen69` … `gen75` for 2.0.6.0): never merge,
+  rebuild or edit a worktree while a job runs from it. Only the lead merges. [+]
 - **Playing an old version** (the schemas decide, never the version). An old version is played from its own code: a
   worktree at its tag (`triforce job setup v2012 --from v2.0.1.2`, or `../triforce-gen25`) with `--team 2.0.1.2`
   (`TRIFORCE_TEAM=2.0.1.2` for `play-zelda.py`), or `triforce store view 2.0.1.2 --into DIR` and `--models-dir DIR`. [+]
-- **Pitfall found Nov 28: edits landing in the main checkout.** A subagent's tools start in the lead's directory,
-  the main checkout, so a relative path (`crates/zelda/src/executor.rs`) and every path a review or doc names under
-  `/home/leculver/git/triforce/` is main's copy, and the eval `commit` helper commits to the repository of that
-  directory: four agents edited main by mistake on Nov 28, one of them committing on main. Edit only by absolute path
-  under your own worktree (`/home/leculver/git/triforce-<branch>/...`) and commit with
-  `commit.draft(repo="/home/leculver/git/triforce-<branch>")`; if an edit lands in main anyway, undo exactly your
-  lines with the edit tool and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted
-  files, such as `uv.lock`, are the owner's). Suites on a merge run with `--build` (a module older than its sources
-  refuses every tool, and the suite fails by the dozens with `SystemExit: 2`).
+- **Pitfall found Nov 28: edits landing in the main checkout.** A subagent's tools start in the lead's directory, the
+  main checkout, so a relative path (`crates/zelda/src/executor.rs`) and every path a review or doc names under the main
+  checkout (`../triforce/` from a worktree) is main's copy, and the eval `commit` helper commits to the repository of
+  that directory: four agents edited main by mistake on Nov 28, one of them committing on main. Edit only by absolute
+  path under your own worktree (`../triforce-<branch>/...`, written out in full) and commit with
+  `commit.draft(repo=...)` naming that worktree; if an edit lands in main anyway, undo exactly your lines with the edit
+  tool and tell the lead: never run `git checkout`, `restore` or `reset` in main (its uncommitted files, such as
+  `uv.lock`, are the owner's). Suites on a merge run with `--build` (a module older than its sources refuses every tool,
+  and the suite fails by the dozens with `SystemExit: 2`).
 - **Never change `triforce/` code, rebuild `triforce._native`, or change a running specialist's yaml in the main
   checkout while a training round is running.** Training and the background evaluation import the code fresh; a
-  mid-round change broke two evaluations (round 6). Code changes go in a worktree (e.g. `../triforce-dev`):
-  fast-forward it from `main` first, commit and test there (build its own module with maturin into a separate
-  venv, or test the Rust side with `cargo test`), then merge into main once no round is running. A worktree finds the
-  ROM, data and team in the shared store (main too, since its own folders went aside on Nov 24 into
+  mid-round change broke two evaluations (round 6). Code changes go in your own worktree (`triforce job setup NAME`,
+  with its own venv and module): commit and test there. Only the lead lands work on main, by themes ("Landing on main").
+  A worktree finds the ROM, data and team in the shared store (main too, since its own folders went aside on Nov 24 into
   `../triforce.aside-261124` beside the checkout, put back with `python -m triforce.reconcile back`).
 - **After merging a main that has round 40's refusals, run `triforce job build` in the worktree before any tool.**
   The tools refuse a module without a build stamp (`triforce/_native.build.json`, written by every building verb of
@@ -479,6 +525,11 @@ Other agents can skip this section: these rules are the lead's own duties.
 - **Several runs of one teacher: the team takes the best of each** (the owner, Dec 22): when a teacher was retrained or
   continued, its slots are filled by monster group, or by room, from whichever run plays it best, not by one run for
   all. The recipe: `docs/training-preflight.md` P11, "More than one run of a teacher".
+- **Judging a teacher is `python -m triforce.lab.teacher`** (docs/lab.md "Judging a teacher"; Dec 22): `play` from
+  the previous model's arrivals, `table` against named references, `sweep` and `confirm`, `bombs`, `drops`, `waits`,
+  `slots`, `launch`, `ledger`. Not a script of your own: every episode counts, wins are counts, a total is the exact
+  sum of its doors, every column names its code, and a pick is confirmed on seeds that did not choose it. The exit
+  check refuses unlike starts (`teacher_check --plan` shows the draws).
 - **Pitfall found Nov 28: a teacher that collapsed at the end of its run** (Aqua57). Since TeacherCheck58 the check is
   automatic (docs/lab.md "A teacher's health"): `lab.train` writes `health.json` into every run it finishes, `python -m
   triforce.lab.health RUN` prints each checkpoint's verdict (each room's success and long tails, after-kill times and
@@ -519,6 +570,8 @@ Other agents can skip this section: these rules are the lead's own duties.
   (fleeing, waiting) needs `max_steps` near its explored path length (Aquamentus: 2000 → 400 took it from 0% to 93%).
 - Continuing a trained model with `--stop-success 0.99` (`--train-args "--load <run dir> --stop-success 0.99"`)
   often fixes the weak room the 95% early stop left behind.
+- **Continuing a trained model** (round 25; `train.CONTINUATION_SIL`, which cites this file): continuations of round
+  24-25 models pass `--sil-coeff 0.1`. [+]
 - Training at a narrow low-hp range alone can collapse a model (round 5, r11); keep the full-health share.
 - Throwaway scripts live in `/tmp`. A `/tmp` script imports the installed (main) `triforce`.
 - **Entry states are saved mid-scroll** (pre-entry: the frame before the room entry, game mode `$12` = 4, scroll
@@ -533,11 +586,11 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 - **The job queue: everything heavier than a build or a test runs through `triforce job`** (the owner, Nov 23, after 17
   chains loaded their teams outside the old per-tool line and held the machine for 25-48 minutes at load 200). One
-  command, main's (`~/git/triforce/.venv/bin/triforce`, or a worktree's cut after queue v2 of Dec 18; never a frozen
-  worktree's own `triforce job`, whose older code reckons by older rules: nothing refuses it, so run its work under
-  main's CLI from the tree's folder), blocks until the work is done; stdout and stderr pass through, the exit code is
-  the command's; stopping it (SIGTERM, Ctrl-C) stops the job (your harness's background jobs cover "start it and come
-  back"):
+  command, main's (`../triforce/.venv/bin/triforce` from a worktree, or a worktree's own when it was cut after queue v2
+  of Dec 18; never a frozen worktree's own `triforce job`, whose older code reckons by older rules: nothing refuses it,
+  so run its work under main's CLI from the tree's folder), blocks until the work is done; stdout and stderr pass
+  through, the exit code is the command's; stopping it (SIGTERM, Ctrl-C) stops the job (your harness's background jobs
+  cover "start it and come back"):
   - `triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] [--training]
     [--after JOB[,JOB] [--after-ok]] -- COMMAND...`: trainings, evaluations, chains, batches, rounds, 250 tests, lab
     trainings, recordings, benches, explorers, `entry_states`, experiment scripts, replay crunching, archiving and
@@ -556,10 +609,10 @@ Other agents can skip this section: these rules are the lead's own duties.
     job run --detach --after-ok $T ... -- READ`; no watcher scripts. **`--express`** lets a job take express whatever
     its estimate, and one estimated over 10 minutes (or not at all) is stopped there at 10 minutes (`timeout`).
   - `triforce job build --agent A --task T` (`maturin develop --release`, then the module's stamp) and `triforce job
-    test python|rust|asm|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools queue,
-    two at once on the machine, first come first served; one full suite (python or rust) at a time (`max-suites`), and
-    above load 45 (`busy-load`) they wait for the load, never more than 15 minutes; nice 10 and `CARGO_BUILD_JOBS=4`.
-    Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
+    test python|rust|asm|check|all --agent A --task T [--build]` (`--build`: build, then test, as one entry): the tools
+    queue, two at once on the machine, first come first served; one full suite (python or rust) at a time
+    (`max-suites`), and above load 45 (`busy-load`) they wait for the load, never more than 15 minutes; nice 10 and
+    `CARGO_BUILD_JOBS=4`. Every build and every suite goes through them (`--timeout 60m` replaces `timeout 3600`).
   - `triforce job setup BRANCH [--from main]`: the worktree `../triforce-<branch>` with `roms` and `trajectories` linked
     (never `models`: a worktree's runs and pointers are its own), its venv and its build.
   - `triforce job history [--since 24h] [--agent A] [--metrics] [--json]`: **every job's row is kept for good** (the
@@ -591,22 +644,23 @@ Other agents can skip this section: these rules are the lead's own duties.
   model, no GPU memory, a check a second. It prints `triforce job: #12 A-T-S (run) waits for a place in regular (2 of 2
   running); spare is closed: load 22.4 above 15; estimated 40 minutes; 2 jobs are running (...)` at once, every 5
   minutes and when what holds it changes, and `... starts (regular-1, nice 15, ...)` when it starts. **Seeing that line,
-  wait**: don't kill jobs to get ahead, don't split or stagger them by hand. **The owner can move a waiting job to the
-  top of its line** (the GUI's right click, `triforce job top ID [--undo]`); agents do NOT use `job top` on their own
-  work. **A job there is no reason to run any more is ended** (the owner, Nov 18): end your own with one SIGTERM to its
-  wrapper, never another agent's or the owner's without asking. Priority, time limits and the cargo job count are the
-  queue's: `nice`, `ionice`, `timeout` or `CARGO_BUILD_JOBS=` after `--` are refused. **Our tools refuse to run outside
-  the queue** (they print the `triforce job run` form of the same command) unless a terminal is attached (the owner at a
-  shell) or they are the child of a job (a batch's chains, a round's trainings); the switch is `jobs.ENFORCE`. **Every
-  new script that plays, trains, collects or crunches calls `triforce.jobs.require_job()` first** and reports its
-  movement with `jobs.progress(done, total, unit)` (a shell script: `triforce job progress DONE [TOTAL] --unit U`; any
-  command: `run --progress-lines FILE --total N`). A command from an old version's tree runs under main's `triforce job
-  run ... --timeout D -- <that tree's command>` like any other; the wrapper switches the old tree's own queue code off
-  (`TRIFORCE_NO_WAIT=1`). Exempt: the owner's interactive tools (`play-zelda.py`, `zelda-map.py`, `training-gui.py`) and
-  what finishes in a few seconds on one core (`tf replay info`, `triforce list`, `git`). When unsure: heavier than a
-  build or a test goes through the queue. **The CPU, not the GPU, is what runs out** (the owner, Nov 17): the owner's
-  player comes first (`play-zelda.py` simulates on 8 threads at the priority it was started with; jobs run at 15 and
-  builds and suites at 10 below it). [+]
+  wait**: don't kill jobs to get ahead, don't split or stagger them by hand. **A side agent looks for a waiting job of
+  the version in training before it queues anything, and yields to it** (the lead, Dec 22; `triforce job list` shows
+  what waits). **The owner can move a waiting job to the top of its line** (the GUI's right click, `triforce job top ID
+  [--undo]`); agents do NOT use `job top` on their own work. **A job there is no reason to run any more is ended** (the
+  owner, Nov 18): end your own with one SIGTERM to its wrapper, never another agent's or the owner's without asking.
+  Priority, time limits and the cargo job count are the queue's: `nice`, `ionice`, `timeout` or `CARGO_BUILD_JOBS=`
+  after `--` are refused. **Our tools refuse to run outside the queue** (they print the `triforce job run` form of the
+  same command) unless a terminal is attached (the owner at a shell) or they are the child of a job (a batch's chains, a
+  round's trainings); the switch is `jobs.ENFORCE`. **Every new script that plays, trains, collects or crunches calls
+  `triforce.jobs.require_job()` first** and reports its movement with `jobs.progress(done, total, unit)` (a shell
+  script: `triforce job progress DONE [TOTAL] --unit U`; any command: `run --progress-lines FILE --total N`). A command
+  from an old version's tree runs under main's `triforce job run ... --timeout D -- <that tree's command>` like any
+  other; the wrapper switches the old tree's own queue code off (`TRIFORCE_NO_WAIT=1`). Exempt: the owner's interactive
+  tools (`play-zelda.py`, `zelda-map.py`, `training-gui.py`) and what finishes in a few seconds on one core (`tf replay
+  info`, `triforce list`, `git`). When unsure: heavier than a build or a test goes through the queue. **The CPU, not the
+  GPU, is what runs out** (the owner, Nov 17): the owner's player comes first (`play-zelda.py` simulates on 8 threads at
+  the priority it was started with; jobs run at 15 and builds and suites at 10 below it). [+]
 - **Every job is in the queue, shown with its progress** (the owner, Nov 13, Nov 18, Nov 23). The queue
   (`$XDG_STATE_HOME/triforce/queue.db`, else `~/.local/state/triforce/queue.db`; `triforce/jobqueue.py`) holds every job
   of every worktree: who (`Agent: A Task: T Sub-task: S`), the description, its state, its progress, and its log folder,
@@ -615,7 +669,8 @@ Other agents can skip this section: these rules are the lead's own duties.
   GUI draws a job's progress with widgets, never as text** (the owner, Nov 23: "the gui+you launching is 99% of my
   workflow"): a progress bar a counter, a build's and a test's steps with their states; the ASCII bar is `triforce job
   list`'s alone. Output meant only for a person at a shell may go (the owner accepts a plainer terminal). [+]
-- Launch long jobs through the tool's async/background mode; `( cmd & )` from a shell call gets killed.
+- Launch long jobs with `triforce job run --detach` ("The job queue"): a wrapper in a shell call or in your harness's
+  background dies with the call or with you, and `( cmd & )` from a shell call gets killed.
 - **Evaluations go through the batch runner, as one named group** (the owner, Nov 13): never a string of separate
   `triforce evaluate` / `eval-chain` calls. `triforce eval-batch NAME ...` (`triforce/eval_batch.py`) lists every
   evaluation up front in one log folder (`training.json` kind `eval-batch`), runs them one after another (or family
@@ -627,9 +682,9 @@ Other agents can skip this section: these rules are the lead's own duties.
   to tab over to that page and see 'here's what we are doing before the ppo phase can begin'"; `docs/run-plan.md`). Each
   version's plan (phases in order, work items, owners, dependencies, the queue jobs doing the work) is in `plan.db`
   beside `queue.db`; the training GUI's **Run plan** tab and the web view draw it, and `triforce plan export` writes it
-  into the version's retrospective document. Write with **main's** CLI from anywhere, `~/git/triforce/.venv/bin/triforce
-  plan ...` (a worktree's refuses to write), always with `--agent NAME` (your name, as for `triforce job`). Type an item
-  as its number or key, never `#57` (the shell drops it). Read `triforce plan mine --agent NAME` when you start and
+  into the version's retrospective document. Write with **main's** CLI, `../triforce/.venv/bin/triforce plan ...` from a
+  worktree (a worktree's own refuses to write), always with `--agent NAME` (your name, as for `triforce job`). Type an
+  item as its number or key, never `#57` (the shell drops it). Read `triforce plan mine --agent NAME` when you start and
   `triforce plan show` for where the retrain stands.
   **Your duties:** `start ITEM` before you work on it; link every queue job of it (`triforce job run --item ITEM ...`,
   or `triforce plan link ITEM --job ID`); `note ITEM "..."` for what the lead should know (a finding, a changed plan, a
@@ -734,18 +789,21 @@ Other agents can skip this section: these rules are the lead's own duties.
   files its outputs by job; a sealed run or a snapshot is never written. An old version's tree gets its `models/` with
   `triforce store view TEAM --into DIR`. [+]
 - **Teams and teachers in the store** (`docs/data-layout.md`, `docs/store-paths.md`, `docs/lab.md`): runs as
-  `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (2.0.0.15's
-  store team) plus slots: `current+@GROUP=gen1-GROUP/RUN` fills every member family of a group (`groups.yaml`; after the
-  Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`); a later `+family@route=RUN` or `+@GROUP=`
-  wins over an earlier one; `'+wallmaster@d3first[7x0d]=RUN'` (quoted: `[`) is a **room slot**, that one room by its own
-  run over the family's and group's slots whatever the order written, a room the family doesn't play there refused; a
-  base team's room slot must be named again or dropped (`=-`) when the spec sets its family's slot on that route; frozen
-  worktrees refuse a stored team with one ("bad slot") (Dec 7; `docs/data-layout.md` "A team", `docs/lab.md` "A room
-  slot"). Teachers train with `python -m triforce.lab.train --name gen1-GROUP --run-id RUN --group GROUP [--load
-  NAME/RUN or path]` (a `--load` of a network without a newer token group widens it with zero weights). [+]
+  `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (the store's
+  current team: 2.0.5.0's today) plus slots: `current+@GROUP=genN-GROUP/RUN` fills every member family of a group
+  (`groups.yaml`; after the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`); a later
+  `+family@route=RUN` or `+@GROUP=` wins over an earlier one; `'+wallmaster@d3first[7x0d]=RUN'` (quoted: `[`) is a
+  **room slot**, that one room by its own run over the family's and group's slots whatever the order written, a room the
+  family doesn't play there refused; a base team's room slot must be named again or dropped (`=-`) when the spec sets
+  its family's slot on that route; frozen worktrees refuse a stored team with one ("bad slot") (Dec 7;
+  `docs/data-layout.md` "A team", `docs/lab.md` "A room slot"). Teachers train with `python -m triforce.lab.train --name
+  genN-GROUP --run-id RUN --group GROUP [--load NAME/RUN or path]` (a `--load` of a network without a newer token group
+  widens it with zero weights). [+]
 - **The repository:** public on GitHub, `DarkAutumn/triforce`. Never commit the ROM, models or local paths (`/home/...`,
-  `~/...`): docs link to public repos or branches, scripts find the checkout through git, and provenance and replays
-  record a checkpoint as `<specialist>/<run>/ckpt.pt`. [+]
+  `~/...`; a checkout is named relative, `../triforce`, and the machine's own places are named as they are:
+  `~/triforce-shared`, `~/triforce-review`, `~/.local/state/triforce`, `/backup/triforce`): docs link to public repos or
+  branches, scripts find the checkout through git, and provenance and replays record a checkpoint as
+  `<specialist>/<run>/ckpt.pt`. [+]
 
 ## Game mechanics that matter for training
 
@@ -777,6 +835,8 @@ Other agents can skip this section: these rules are the lead's own duties.
   success rate looks fine (Aquamentus: high success, yet Link walks back and forth after the kill). Watch
   `linger/max_steps`, `linger/tail_steps`, `linger/worst_steps` (and frames), eval's per-room summaries and chain
   `RoomRecord.linger`, alongside success, health and selected replays. Metric semantics are in architecture.md.
+- **Natural RNG at every start** (round 22; decisions 2026-11-13): every start writes a natural RNG state (a phase of
+  the game's cycle; the edge cell and fresh-room writes holdable; replays keep the phase). [+]
 - **A run can start from console power on, and its only randomness is then one number** (Nov 11; `zelda::power_on`,
   `eval-chain --power-on [--name NAME] [--delay N]`). The game's random numbers (`$18–$24`) shift once per frame in
   every game mode and depend on nothing else, with a period of 32767 frames. So the run idles `delay` frames on the
@@ -798,11 +858,11 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 ## Versioning and replays (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (every version since 2.0.1.0 is in
-  `docs/model-versions.md`). It is the single source: `triforce.__version__` and `_native.VERSION` read it,
-  `pyproject.toml` and `uv.lock`'s entry for the project repeat it (a bump updates both: uv rewrites a stale lock in any
-  checkout that runs `uv run`) and the Cargo workspace version is its first three numbers (`tests/test_version.py`
-  checks all of them).
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (on Dec 22 main's says 2.0.5.0 and `r45-int`'s 2.0.4.0
+  while 2.0.6.0 trains: the bump is part of a landing; every version since 2.0.1.0 is in `docs/model-versions.md`). It
+  is the single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` and `uv.lock`'s entry for
+  the project repeat it (a bump updates both: uv rewrites a stale lock in any checkout that runs `uv run`) and the Cargo
+  workspace version is its first three numbers (`tests/test_version.py` checks all of them).
   - **A fresh generation breaks the ship of Theseus** (the owner, Nov 23): every network the version plays is trained
     from scratch by today's pipeline (route data, states, curricula, rewards, recipe): no weights carried from an
     earlier generation by continuing, warm-starting, converting or imitating its networks (a student may learn from the
@@ -814,47 +874,49 @@ Other agents can skip this section: these rules are the lead's own duties.
     here on, minor version bumps are big changes"), with a fresh generation. Through 1.9 it counted the dungeons the
     route completes (1.3 = three).
   - `GEN`, the **retrain generation** (the owner, Nov 23): +1, `REV` back to 0, for a fresh generation without a bigger
-    change, e.g. 2.0.0.123 -> 2.0.1.0. Nothing else bumps it. Until Nov 23 the third number was `COMPAT` (+1 on a change
-    old models could not load); every version through 2.0.0.11 was numbered by that rule, none is renumbered, and none
-    was a fresh generation.
+    change, e.g. 2.0.0.123 -> 2.0.1.0. Nothing else bumps it. (On record, decisions 2026-12-18 and 2026-12-19: 2.0.5.1
+    was planned as a fresh generation under its own number, and became 2.0.6.0 when the bomb proximity changed the
+    observation.) Until Nov 23 the third number was `COMPAT` (+1 on a change old models could not load); every version
+    through 2.0.0.11 was numbered by that rule, none is renumbered, and none was a fresh generation.
   - `REV` +1 for every other change to what plays or how it trains: rewards, env or training code, networks continued or
     replaced within the generation, and an observation or action change, including one whose old models `triforce
     convert-model` widens instead of retraining them.
   - Doc, GUI and tool-only changes bump nothing. A bump is its own line in the commit that causes it. [+]
 - **Whether a model loads is decided by its checkpoint's schemas, never by a version** (the owner, Nov 23).
-  `registry.load_checkpoint` (every load: chains, evaluation, play, `--load` and warm starts, promote) refuses a
-  model with `SchemaMismatchError`, naming its path, what differs and the version that trained it, unless its
-  `action_schema_version` is `ACTION_SCHEMA_VERSION`, its network architecture (`model_config['arch']`, absent:
-  `zelda`) is one `triforce.nets` builds, and its `obs_schema_version` is from `OLDEST_OBS_SCHEMA` to
-  `OBS_SCHEMA_VERSION`, an older one's `model_config.obs_spec` a subset of today's `OBS_SPEC`
-  (`registry.schema_problem`). An input change so bumps the schema it changes (`OBS_SCHEMA_VERSION` in
-  `crates/env/src/observation.rs`, `ACTION_SCHEMA_VERSION` in `crates/zelda/src/actions.rs`); one that changes what
-  an existing observation column means also raises `OLDEST_OBS_SCHEMA` (beside `OBS_SCHEMA_VERSION`) to the new
-  schema; a new network is a new
-  `arch`. Models of a schema no longer read are widened by `triforce --models-dir MODELS convert-model --promoted
-  --out DIR` (or `convert-model RUN_DIR... --out DIR`; `triforce/convert.py`, extended for the change), which writes
-  widened copies (source untouched) that act bit for bit as their sources (round 26's proof, decisions
-  2026-11-16), or retrained. There is no override: a model of another schema would misread its inputs.
-- **Every run dir carries a `version` file**, written when the checkpoint is saved: provenance (which code trained
-  it), carried into numbered checkpoints, chain metadata, replays and `convert.json`; it decides nothing about
-  loading, and a run without one loads like any other. `triforce stamp` and `--allow-incompatible-models`
+  `registry.load_checkpoint` (every load: chains, evaluation, play, `--load` and warm starts, promote) refuses a model
+  with `SchemaMismatchError`, naming its path, what differs and the version that trained it, unless its
+  `action_schema_version` is `ACTION_SCHEMA_VERSION`, its network architecture (`model_config['arch']`, absent: `zelda`)
+  is one `triforce.nets` builds, and its `obs_schema_version` is from `OLDEST_OBS_SCHEMA` to `OBS_SCHEMA_VERSION`, an
+  older one's `model_config.obs_spec` a subset of today's `OBS_SPEC` (`registry.schema_problem`). An input change so
+  bumps the schema it changes (`OBS_SCHEMA_VERSION` in `crates/env/src/observation.rs`, `ACTION_SCHEMA_VERSION` in
+  `crates/zelda/src/actions.rs`); one that changes what an existing observation column means also raises
+  `OLDEST_OBS_SCHEMA` (beside `OBS_SCHEMA_VERSION`) to the new schema; a new network is a new `arch`. Models of a schema
+  no longer read are widened by `triforce --models-dir MODELS convert-model --promoted --out DIR` (or `convert-model
+  RUN_DIR... --out DIR`; `triforce/convert.py`, extended for the change), which writes widened copies (source untouched)
+  that act bit for bit as their sources (round 26's proof, decisions 2026-11-16), or retrained. There is no override: a
+  model of another schema would misread its inputs. Today (2.0.6.0's code): action schema 5, observation schema 14 and
+  no older one read (`OLDEST_OBS_SCHEMA` 14), `REPLAY_VERSION` 8, `TFZSTATE` version 7.
+- **Every run dir carries a `version` file**, written when the checkpoint is saved: provenance (which code trained it),
+  carried into numbered checkpoints, chain metadata, replays and `convert.json`; it decides nothing about loading, and a
+  run without one loads like any other. `triforce stamp` and `--allow-incompatible-models`
   (`TRIFORCE_ALLOW_INCOMPATIBLE_MODELS`) went with the old rule (Nov 23).
 - Tag releases `vX.Y.Z.R` on `main`. **Models are not checked in** (too large; kept in `/backup/triforce`, "Backups").
 - **Replays are `TFREPLAY` files** (`crates/replay`, `triforce/replay.py`) with their own integer `REPLAY_VERSION`,
   independent of the repo version. Every format change bumps it (the owner, Nov 23: replays never need to be readable by
-  older readers); a reader refuses a newer replay by name and keeps reading every earlier version it can.
-  `corpus/replays/` must keep verifying (`tf replay verify`, a cargo test): a deliberate break moves those files to
-  `corpus/replays/retired/`, bumps `REPLAY_VERSION` and records new ones. Replacing a corpus file pins new facts:
-  `crates/tools/tests/cli.rs` `the_replay_corpus_still_verifies` checks each named file's frames and version, so update
-  it and run `cargo test --release -p triforce-tools --features zelda/zcore --test cli` with the swap. From 1.3.1.0 a
-  `MachineState` layout change adds a decoder for the previous `TFZSTATE` version instead of refusing it (replays embed
-  states). **`TFZSTATE` version 7 (2.0.3.0; the owner, Dec 3: "The observation's per-frame memory is saved in state
-  files") changes no byte of the machine**: it adds sections beside it, of which the watch (`zelda::watch`, section
-  `WTCH` with its own `SECTION_VERSION`) is the first; version 6 files load bit for bit and unwatched, a state the
-  emulator alone writes carries no section, and nothing derived ever goes into `MachineState` (the rule sound follows,
-  below; `docs/architecture.md` "State files": what a load keeps of a saved watch, what a new field of the watch must
-  do, `tf state info`). Play (play-zelda with its live cell, zelda-headless, the golden path) is stochastic by default
-  (one constant, `registry.PLAY_ACT`, since round 23 `temperature:0.5+relax:16`, the same rule as every `act` file). [+]
+  older readers; today's is version 8, the split swing's of 2.0.5.0, and what each version added is in the long form); a
+  reader refuses a newer replay by name and keeps reading every earlier version it can. `corpus/replays/` must keep
+  verifying (`tf replay verify`, a cargo test): a deliberate break moves those files to `corpus/replays/retired/`, bumps
+  `REPLAY_VERSION` and records new ones. Replacing a corpus file pins new facts: `crates/tools/tests/cli.rs`
+  `the_replay_corpus_still_verifies` checks each named file's frames and version, so update it and run `cargo test
+  --release -p triforce-tools --features zelda/zcore --test cli` with the swap. From 1.3.1.0 a `MachineState` layout
+  change adds a decoder for the previous `TFZSTATE` version instead of refusing it (replays embed states). **`TFZSTATE`
+  version 7 (2.0.3.0; the owner, Dec 3: "The observation's per-frame memory is saved in state files") changes no byte of
+  the machine**: it adds sections beside it, of which the watch (`zelda::watch`, section `WTCH` with its own
+  `SECTION_VERSION`) is the first; version 6 files load bit for bit and unwatched, a state the emulator alone writes
+  carries no section, and nothing derived ever goes into `MachineState` (the rule sound follows, below;
+  `docs/architecture.md` "State files": what a load keeps of a saved watch, what a new field of the watch must do, `tf
+  state info`). Play (play-zelda with its live cell, zelda-headless, the golden path) is stochastic by default (one
+  constant, `registry.PLAY_ACT`, since round 23 `temperature:0.5+relax:16`, the same rule as every `act` file). [+]
 - **Recording and replaying** (`docs/architecture.md` "Replays", "Headless play and the golden path", "Watching"):
   `triforce eval-chain|evaluate --replays DIR`, `zelda-headless.py OUT [COUNT] [--wins-only|--deaths-only|--stuck-only]
   [--golden] [--clips on|off]`; optional streams `--streams rewards,keyframes`. **A replay says on its own what the
