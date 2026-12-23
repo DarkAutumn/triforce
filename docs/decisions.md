@@ -5046,7 +5046,13 @@ holds the research, the design and the proof.
   with its twin as control; whole games decide (plan item #312).
 - **Three rewards from RewardHunt, for the next generation** (the owner: "Fine for these. The blocked shot could come
   down, but if there's no reason to change it... The block is super valuable, so learning it is important."):
-  - a wall opened with a cheated bomb pays nothing for the wall (today it nets +0.79 against +0.60 for Link's own);
+  - ~~a wall opened with a cheated bomb pays nothing for the wall~~ **Withdrawn the same evening.** The owner: "Why does a
+    wall opened with a cheated bomb not pay? No matter what, the wall has to be opened if it's on the route, so you
+    should pay because its' what has to happen right?" He is right, and the lead's proposal was wrong: at the wall with
+    an empty bag, opening it is the only right play, the choice that emptied the bag was made rooms earlier, and each
+    room is its own episode in training, so the lost pay could teach nothing about it. The wall pays 0.75 whoever's
+    bomb opens it, and stays so. What is to be looked at is upstream: the bombs that miss before Link gets there
+    (backlog);
   - the long-range beam terms pay only where the room has to be fought, not in rooms the route only crosses;
   - the blocked shot stays as it is.
 - **Any% and 100% are two networks** (the owner, answering `~/zelda/research/hundred/TWO-ROUTES.md` §5):
