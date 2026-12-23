@@ -1457,9 +1457,8 @@ neither part 1 nor part 2 already has it. No quotation of the owner was changed.
 - **Bombs** (old lines 902-935; stale: the draw of 2.0.6.0). Until Dec 22: Every family trains with `ram_randomization:
   {bombs: [0, 8], bombs_share: 0.5, help_count: [0, 9]}` (`bombs_share`: half the resets keep the start state's own
   bombs, round 19).
-- ****The owner's three bomb rules (Nov 22, round 37, 2.0.0.6; routes.yaml** (old lines 936-971; stale: routes.yaml
-  today). Until Dec 22: measured both ways in round 37 (12.6% / 12.7% on `d7`), left commented in routes.yaml for the
-  lead's decision.
+- **The owner's three bomb rules** (old lines 936-971; stale: routes.yaml today). Until Dec 22: measured both ways in
+  round 37 (12.6% / 12.7% on `d7`), left commented in routes.yaml for the lead's decision.
 - **Solved rooms are recorded and compared, never trained on** (old lines 1020-1027; stale: round documents ended Dec
   3). Until Dec 22: the table goes into the round's document.
 - **Check-ins are a document** (old lines 1050-1068; stale: no golden race since Dec 13). Until Dec 22: (decisions owed,
@@ -1488,10 +1487,10 @@ neither part 1 nor part 2 already has it. No quotation of the owner was changed.
 - **Pitfall found Nov 28: edits landing in the main checkout** (old lines 173-181; the lead's resolution 6 (local
   paths)). Until Dec 22: under your own worktree (`/home/leculver/git/triforce-<branch>/...`) and commit with
   `commit.draft(repo="/home/leculver/git/triforce-<branch>")`
-- ****Never change `triforce/` code, rebuild `triforce._native`, or change** (old lines 1384-1390; the lead's resolution
-  2). Until Dec 22: Code changes go in a worktree (e.g. `../triforce-dev`): fast-forward it from `main` first, commit
-  and test there (build its own module with maturin into a separate venv, or test the Rust side with `cargo test`), then
-  merge into main once no round is running.
+- **Never change code in the main checkout while a training round is running** (old lines 1384-1390; the lead's
+  resolution 2). Until Dec 22: Code changes go in a worktree (e.g. `../triforce-dev`): fast-forward it from `main`
+  first, commit and test there (build its own module with maturin into a separate venv, or test the Rust side with
+  `cargo test`), then merge into main once no round is running.
 - **The job queue** (old lines 1409-1524; the lead's resolution 6 (local paths)). Until Dec 22: main's
   (`~/git/triforce/.venv/bin/triforce`, or a worktree's cut after queue v2 of Dec 18;
 - **The job queue** (old lines 1409-1524; the lead's resolution 3 (four suites)). Until Dec 22: test python|rust|asm|all
@@ -1584,7 +1583,7 @@ there).
 - **Training mixes full health (sword beams) and partial health** (`full_hp: 0.5`; partial down to
   `hp: [0.15, max]`; the owner, Nov 12: boss-gleeok `[0.5, max]`). The beam look-ahead must credit the firing step.
 
-### **The owner's three bomb rules (Nov 22, round 37, 2.0.0.6; routes.yaml
+### The owner's three bomb rules
 
 - **The owner's three bomb rules (Nov 22, round 37, 2.0.0.6; routes.yaml's top-level `bomb_rules:`, on `d3first`
   only: `d2first` is in scope "when we go back and work on that single-model", one entry under its name; its
@@ -1702,7 +1701,7 @@ there).
   (`TRIFORCE_ALLOW_INCOMPATIBLE_MODELS`) went with the old rule (Nov 23).
 - Tag releases `vX.Y.Z.R` on `main`. **Models are not checked in** (too large; kept in `/backup/triforce`, "Backups").
 
-### **Never change `triforce/` code, rebuild `triforce._native`, or change
+### Never change code in the main checkout while a training round is running
 
 - **Never change `triforce/` code, rebuild `triforce._native`, or change a running specialist's yaml in the main
   checkout while a training round is running.** Training and the background evaluation import the code fresh; a
