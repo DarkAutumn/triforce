@@ -1936,3 +1936,11 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   21 (18). The same with 5x05 at most 4: 222 won, granted 2.60, **clean wins 45**, +5.3 ± 2.5 s where both won, 29 wins
   inside 31:00 (46), best clean 30:42.2 (30:30.9). By room: 5x66 -0.51 bombs at no time; 5x05 -0.35 for 2.7 s; 4x31 -0.37
   for 0.9 s. A third set without 4x31 is being played. The owner decides.
+- **The time ledger of the route** (BombLedger, Dec 23, `~/zelda/research/time-ledger/README.md`; the student's 1,483
+  wins, frames summing exactly). 78.6 s separate the median win from 30:00, and no room holds the minute. Hits cost a
+  win about 27 s (11 where they land, 9.9 waiting for hearts to refill at the eight triforces, 6 in later rooms without
+  beams); Bubble touches about 18 s (17.2 a win; 9x10 6.0, 7x49 3.1, 4x32 2.2, 8x3f 1.8); missed weapon bombs 5.5 s
+  (3x4d 1.8, 5x05 1.4, 3x59 1.0); trips to the item screen for a bomb after the bag ran dry 2.9 s; 5x65 fought on the way
+  back 3.1 s; Patra 1 entered with fewer than 4 bombs 3.9 s; aimless walking 2.3 s. The best network in hand at every door
+  is worth about 27 s. BombRules' estimate beside it: a clean win under 30:00 is about 1 game in 100,000 today, 1 in 110
+  if every win were 60 s faster. The Bubble price (0.05, kept Dec 18) is the owner's; these seconds weren't known then.
