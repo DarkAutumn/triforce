@@ -1927,4 +1927,8 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   Dungeon 5's door to 5x24, 7 weapon bombs are affordable without a drop and the student lays 8.1; 7x19 rose from 0.20
   to 0.54 a game since 2.0.5.0, probably 5x66's new bomb; 1.12 bomb drops a game left with room in the bag. Upper bounds:
   3x4d at most 2, none at 4x31 and 5x66 saves up to 1.8-2.5 a game at no time; 5x05 at most 4 besides, 2.3-3.1 for about
-  90 frames. Being played with the student, no training (BombRules); the rules are the owner's to change.
+  90 frames. Being played with the student, no training (BombRules); the rules are the owner's to change. **Rooms, 300
+  arrivals each (BombRules, Dec 23):** 5x66 with no weapon bomb leaves 0.85 more in the bag and is 24 frames faster;
+  5x05 at most 4 leaves 1.05 more for 157 frames; 4x31 with none leaves 1.15 more for 79 frames, half what the ledger
+  said (a Vire bombed whole can drop bombs, one split by the sword can't). A cap on granted bombs at 3x4d is not built:
+  worth 0.42 a game at most, and 202 of the 228 visits it would cut killed him.
