@@ -189,6 +189,189 @@ def test_sample_prefers_fewer_waits_and_reversals():
     assert all(r['waits'] + r['reversals'] == 0 for r in chosen)
 
 
+def _visit(fought=0, drops=(), health_in=3.0, hits=0, **more):
+    return {'goal_fought': fought, 'drops': list(drops), 'health_in': health_in, 'hits': hits, **more}
+
+
+def _drop(kind='heart', deficit=0.0, to_drop=3, hits=0, fate='taken'):
+    """A record's drop note (zelda::supply ``DropNote``): the hearts Link missed when it appeared, his walk to it in
+    tiles (None: no walk), the hits he took while it lay, what became of it."""
+    return {'kind': kind, 'step': 10, 'deficit': deficit, 'to_drop': to_drop, 'to_objective': 5, 'fate': fate,
+            'after': 8, 'hits': hits}
+
+
+def test_a_visits_stratum_is_the_routes_objective_and_a_drop_in_reach_while_hurt():
+    """`stratum`: fight or cross by the route's objective in the room (`goal_fought`), `+drop` when a heart or a
+    fairy lay in reach while Link was hurt: the situation, whether he took it or not."""
+    assert V.stratum(_visit()) == 'cross' and V.stratum(_visit(fought=1)) == 'fight'
+    assert V.stratum(_visit(drops=[_drop(deficit=1.0)])) == 'cross+drop'
+    assert V.stratum(_visit(fought=1, drops=[_drop(deficit=0.5, fate='left')])) == 'fight+drop'      # left: the same
+    assert V.stratum(_visit(fought=1, drops=[_drop(deficit=0.5, fate='expired')])) == 'fight+drop'
+    assert V.stratum(_visit(fought=1, drops=[_drop('fairy', hits=1)])) == 'fight+drop'     # hit while it lay
+    assert V.stratum(_visit(fought=1, drops=[_drop(), _drop('fairy', deficit=1.5)])) == 'fight+drop'
+    assert V.stratum(_visit(fought=1, drops=[_drop()])) == 'fight'                         # at full health
+    no_walk = {'deficit': 2.0, 'to_drop': None}                                # no walk led to it when it appeared
+    assert V.stratum(_visit(fought=1, drops=[_drop(fate='left', **no_walk)])) == 'fight'
+    assert V.stratum(_visit(fought=1, drops=[_drop(fate='expired', **no_walk)])) == 'fight'
+    assert V.stratum(_visit(fought=1, drops=[_drop(fate='taken', **no_walk)])) == 'fight+drop'     # and he took it
+    assert V.stratum(_visit(fought=1, hits=2)) == 'fight'                                  # hurt, and nothing fell
+    for record in ({'step': 245, 'drops': []}, {'step': 245, 'goal_fought': 1}):
+        with pytest.raises(V.IndexError_, match='no goal_fought or no drops'):
+            V.stratum(record)
+
+
+def _door():
+    """Patra's 9x16 W in small: 300 arrivals, 200 cross in about 400 frames and 100 fight in 900 to 1,400; the
+    qualifying visits are 150 crossings and 30 fights (a fight is hit more often), two of the fights hurt with a drop
+    in reach."""
+    crossed = [_row(s, 380 + s % 40, bombs=6) for s in range(150)]
+    fought = [_row(1000 + s, 900 + 15 * s, bombs=2) for s in range(30)]
+    for row in crossed:
+        row['stratum'] = 'cross'
+    for s, row in enumerate(fought):
+        row['stratum'] = 'fight+drop' if s in (7, 20) else 'fight'
+    strata = {'cross': {'visits': 200, 'frames': sorted(380 + s % 40 for s in range(200))},
+              'fight': {'visits': 90, 'frames': sorted(900 + 5 * s for s in range(90))},
+              'fight+drop': {'visits': 10, 'frames': sorted(1000 + 30 * s for s in range(10))}}
+    return crossed + fought, strata
+
+
+def test_the_fastest_of_a_room_hold_no_fight_and_its_strata_do():
+    """One pool cut at the room's own percentiles is all crossings (2.0.6.0's demonstrations of 9x16 W: no fight
+    row); by strata the room's 30 are 20 crossings, 9 fights and a fight hurt with a drop, as its 300 arrivals split,
+    each the fastest of its own kind."""
+    rows, strata = _door()
+    frames = sorted(f for s in strata.values() for f in s['frames'])
+    cut10, cut20 = V.cuts_of(frames)
+    old = V.sample_step(rows, cut10, cut20, n=30)
+    assert old['tier'] == 'top20' and {r['stratum'] for r in old['chosen']} == {'cross'}
+    assert V.quotas(strata, 30) == {'cross': 20, 'fight': 9, 'fight+drop': 1}
+    new = V.sample_step(rows, cut10, cut20, n=30, strata=strata)
+    counts = {name: sum(r['stratum'] == name for r in new['chosen']) for name in strata}
+    assert counts == {'cross': 20, 'fight': 9, 'fight+drop': 1} and new['gap'] == 0
+    assert {name: s['tier'] for name, s in new['strata'].items()} == {'cross': 'top20', 'fight': 'all',
+                                                                      'fight+drop': 'top10'}
+    assert not any(s['short'] for s in new['strata'].values())
+    assert new['tier'] == 'mixed' and new['qualifying'] == 180
+    fights = sorted(r['frames'] for r in new['chosen'] if r['stratum'] == 'fight')
+    assert fights == sorted(r['frames'] for r in rows if r['stratum'] == 'fight')[:9]     # its fastest
+    fight = new['strata']['fight']
+    assert (fight['cut10'], fight['share'], fight['visits']) == (V.cuts_of(strata['fight']['frames'])[0], 9, 90)
+
+
+def test_a_stratum_short_of_its_share_is_taken_whole_and_gives_the_rest_back():
+    """7x1c W: 54% of arrivals are hurt with a drop in reach and 18 such visits qualify. The stratum gives all it has,
+    marked short, and the rest of its share goes to the step's other strata as their visits split: the step keeps its
+    N.  Only when every stratum is taken whole is there a gap."""
+    rows, strata = _door()
+    rows = [r for r in rows if r['stratum'] != 'fight' or r['seed'] < 1004]       # four qualifying fights
+    new = V.sample_step(rows, None, None, n=30, strata=strata)
+    counts = {name: sum(r['stratum'] == name for r in new['chosen']) for name in strata}
+    assert counts == {'cross': 25, 'fight': 4, 'fight+drop': 1} and new['gap'] == 0 and len(new['chosen']) == 30
+    fight, cross = new['strata']['fight'], new['strata']['cross']
+    assert (fight['due'], fight['share'], fight['chosen'], fight['short'], fight['pool']) == (9, 4, 4, True, 4)
+    assert (cross['due'], cross['share'], cross['chosen'], cross['short']) == (20, 25, 25, False)
+    few = [r for r in rows if r['stratum'] != 'cross' or r['seed'] < 10]          # and ten crossings: 16 in all
+    new = V.sample_step(few, None, None, n=30, strata=strata)
+    assert len(new['chosen']) == 16 and new['gap'] == 14 and new['strata']['fight+drop']['share'] == 2
+    assert [s['short'] for s in new['strata'].values()] == [True, True, False]
+
+
+def test_a_short_stratums_rest_is_shared_again_until_none_runs_short():
+    strata = {name: {'visits': visits, 'frames': []} for name, visits in (('cross', 600), ('fight', 300),
+                                                                           ('fight+drop', 100))}
+    plenty = {'cross': 500, 'fight': 500, 'fight+drop': 500}
+    assert V.shares(strata, plenty, 150) == {'cross': 90, 'fight': 45, 'fight+drop': 15}
+    assert V.shares(strata, {**plenty, 'fight+drop': 3}, 150) == {'cross': 98, 'fight': 49, 'fight+drop': 3}
+    # what it gives back makes the fights run short too: taken whole, the rest to the crossings
+    assert V.shares(strata, {'cross': 500, 'fight': 47, 'fight+drop': 3}, 150) == {'cross': 100, 'fight': 47,
+                                                                                  'fight+drop': 3}
+    assert V.shares(strata, {'cross': 60, 'fight': 47, 'fight+drop': 3}, 150) == {'cross': 60, 'fight': 47,
+                                                                                 'fight+drop': 3}
+
+
+def test_a_room_of_one_stratum_samples_as_one_pool():
+    rows = [dict(_row(s, 100 + s, clock=s % 7 == 0, hearts=3.0 if s % 3 else 2.5), stratum='cross') for s in range(90)]
+    frames = sorted(100 + s for s in range(120))
+    cut10, cut20 = V.cuts_of(frames)
+    for n in (5, 20, 150):
+        old = V.sample_step(rows, cut10, cut20, n)
+        new = V.sample_step(rows, cut10, cut20, n, strata={'cross': {'visits': 130, 'frames': frames}})
+        assert [(r['seed'], r['index']) for r in new['chosen']] == [(r['seed'], r['index']) for r in old['chosen']]
+        assert all(new[key] == old[key] for key in ('tier', 'pool', 'top10', 'top20', 'qualifying', 'gap', 'clock'))
+
+
+def test_n_is_shared_by_the_largest_remainder():
+    strata = {name: {'visits': visits, 'frames': []} for name, visits in (('cross', 4074 - 700), ('cross+drop', 610),
+                                                                           ('fight', 90))}
+    assert V.quotas(strata, 150) == {'cross': 124, 'cross+drop': 23, 'fight': 3}
+    assert sum(V.quotas(strata, 7).values()) == 7
+
+
+def _old_set(tmp_path, runs: list) -> Path:
+    """A set with an index from before the strata: its records, an empty replay folder, the index's rows (every
+    through visit that took no hit) and its summary, both without strata."""
+    records = tmp_path / 'games.jsonl'
+    records.write_text(''.join(json.dumps(run) + '\n' for run in runs))
+    (tmp_path / 'games').mkdir(exist_ok=True)
+    rows, steps = [], {}
+    for run in runs:
+        for k, v in enumerate(run['rooms']):
+            if v.get('step') is None:
+                continue
+            s = steps.setdefault(str(v['step']), {
+                'step': v['step'], 'room': '9x16', 'entry': 'W', 'exit': 'N', 'specialist': 'patra', 'visits': 0,
+                'outcomes': {}, 'through': 0, 'frames': [], 'qualifying': 0, 'clock': 0, 'failed': {}, 'reasons': {},
+                'examples': {}})
+            s['visits'] += 1
+            if v['outcome'] == 'exit-correct':
+                s['through'] += 1
+                s['frames'] = sorted([*s['frames'], v['frames']])
+                if not v['hits']:
+                    s['qualifying'] += 1
+                    rows.append({'seed': run['seed'], 'step': v['step'], 'index': k, 'frames': v['frames'],
+                                 'hearts': v['health_in'], 'bombs': 0, 'clock': False, 'waits': 0, 'reversals': 0})
+    header = {'kind': 'visit-index', 'criteria_version': V.CRITERIA_VERSION, 'route_identity': 'r', 'games': len(runs),
+              'visits': sum(s['visits'] for s in steps.values()), 'qualifying': len(rows)}
+    V.write_lines(tmp_path / f'games{V.INDEX_SUFFIX}', [header, *rows])
+    (tmp_path / f'games{V.SUMMARY_SUFFIX}').write_text(json.dumps({'steps': steps}))
+    return records
+
+
+def test_an_index_from_before_the_strata_takes_them_from_its_records(tmp_path, capsys):
+    """The existing index of 2.0.5.0's games has no strata: each row's and each step's are read from the set's
+    records (nothing is played), a sample then holds the fight; records that are not the index's are refused."""
+    def game(seed):
+        fought = seed % 3 == 0                       # a third of the arrivals fight
+        visit = _visit(fought=int(fought), hits=int(fought and seed % 2), step=245, outcome='exit-correct',
+                       frames=(900 if fought else 400) + seed)
+        off_route = {'step': None, 'outcome': 'exit-correct', 'frames': 50}
+        died = _visit(fought=1, hits=3, step=245, outcome='death', frames=300)
+        return {'seed': seed, 'rooms': [off_route, visit] + ([died] if seed == 5 else [])}
+
+    records = _old_set(tmp_path, [game(seed) for seed in range(60)])
+    said = []
+    mined = V.Mined([records], log=said.append)
+    assert len(said) == 1 and 'from before the strata' in said[0]
+    assert {r['stratum'] for r in mined.rows[245]} == {'cross', 'fight'}
+    strata = mined.summary[245]['strata']
+    assert {name: s['visits'] for name, s in strata.items()} == {'cross': 40, 'fight': 21}     # the death is a fight
+    assert len(strata['fight']['frames']) == 20 and sum(len(s['frames']) for s in strata.values()) == 60
+    picked = V.sample(mined, 12)[245]
+    assert {name: s['share'] for name, s in picked['strata'].items()} == {'cross': 8, 'fight': 4}
+    assert sorted(r['frames'] for r in picked['chosen'] if r['stratum'] == 'fight') == [900, 906, 912, 918]
+    out = tmp_path / 'sample.jsonl'
+    assert V.main(['sample', str(records), '--out', str(out), '--n', '12']) == 0
+    assert 'from before the strata' in capsys.readouterr().err
+    header, *rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert header['steps']['245']['strata']['fight']['chosen'] == 4 and len(rows) == 12
+    assert {(r['stratum'], r['sample_tier']) for r in rows} == {('cross', 'top20'), ('fight', 'all')}
+    # the records of another set (a visit more): refused, not sampled on the wrong shares
+    records.write_text(records.read_text() + json.dumps(game(61)) + '\n')
+    with pytest.raises(V.IndexError_, match="are not those of the index's summary"):
+        V.Mined([records])
+
+
 def test_a_stale_index_is_refused(tmp_path):
     path = tmp_path / 'x.visits.jsonl.gz'
     V.write_lines(path, [{'kind': 'visit-index', 'criteria_version': V.CRITERIA_VERSION - 1}])

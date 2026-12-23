@@ -578,3 +578,178 @@ of one call (history://Stage59); P9 keeps "the job started", not the machine's l
   item).
 - **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
   (the exit check's card).
+
+---
+
+2.0.6.0's stage 1 (Dec 19-22). Sources for M33-M40: `docs/retrospectives/2.0.6.0-ledger.md` and its history (the
+commit of each correction is named), Stage1Run206's notes (`~/git/triforce-gen69/target/s1run206/NOTES.md`),
+`decisions.md` of Dec 20-22, and the studies under `~/zelda/research/` (`heart-drops`, `waiting`, `spoil-why`).
+
+### M33. A sweep's summary counted one run an arrival of the two or three it had played (Dec 20-21)
+
+- **What happened:** the late-checkpoint sweeps played each of 2.0.5.0's arrivals two or three times (`EPS` 2 or 3),
+  and stage 1's summary scripts (`arrivesum.py`, `sweepsum.py` in `s1run206/`) kept only a state's first episode, so
+  every such sweep was read at one run an arrival while its row said two or three.
+- **Noticed:** Stage1Run206c, Dec 21 (its notes say what was wrong, not what gave it away), after three teachers had
+  been settled on those sweeps.
+- **Cost:** the ledger's rows for Patra (99.92%, recounted 99.96%), Digdogger's continuation (98.00%, recounted
+  98.37%; 5x24 E 94.7%, 95.6%; 7x1c W 99.3%, 99.6%) and Gleeok quoted a half or a third of the runs they named, and
+  the checkpoints in them had been chosen on that share (Digdogger's it275 over it175 on 300 runs a door, not 900).
+  The recount changed no pick (ledger commit `03cd5ab0`).
+- **Fix:** both scripts count every episode and print each cell's deaths and runs.
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
+  (a read's runs are counted from its records before its rate is quoted).
+
+### M34. The exit check compared two teachers from unlike starts (Dec 22)
+
+- **What happened:** the exit check plays the new teacher and the last one from the same states, seed and hearts, but
+  each side's reset draws the rest from its own checkout's task. 2.0.5.0's darknut task drew a full bag for half of
+  3x5b W's resets and exactly 4 or 8 bombs at 3x59 N; 2.0.6.0's draws the door's real arrival bombs (`chain_bombs`
+  0.8). The check read 3x5b W at a p50 of 835 frames against 488 for the same play.
+- **Noticed:** Stage1Run206c on darknut r2's proposal: split by whether Link had to pick up bombs, the two sides are
+  within 25 frames at the median, and level from real arrivals. The ledger carried "cause open" for a commit.
+- **Cost:** the exit check's 3x5b W and 3x59 N rows, two of the group's hard doors, could not be used for darknut's
+  pick; it was made from arrivals alone.
+- **Wider than first seen** (TeacherTools, Dec 22): the check also kept each side's own `bombs_share` (0.5 in
+  2.0.5.0's tasks, 1.0 in 2.0.6.0's) with `chain_bombs` off, so the two generations started with different bombs in
+  every room of every family. No exit-check difference between the generations in 2.0.6.0's ledger counts.
+- **Fix:** `teacher_check` gives both sides one side's reset draws or refuses, and the card says whose (Dec 22,
+  `python -m triforce.lab.teacher`, docs/lab.md "Judging a teacher").
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
+  (the two sides' reset draws, door by door, before an exit check is read).
+
+### M35. Teacher gains were quoted across engine and rule changes (Dec 21-22)
+
+- **What happened:** every stage-1 read sets the new teacher on its own code beside 2.0.5.0's teacher and games on
+  theirs. Between the two, the play code changed (the cave wait, the whirlwind's return, the dock facing, Ganon's
+  opening) and so did a rule (a missed warp at 0x3f N or 0x55 N now ends the episode as a failure). The ledger
+  quoted Ganon's 9x42 S "about 190 frames faster at p50" as the teacher's, and set the overworld's dock steps beside
+  rates 2.0.5.0's teacher had earned under the older rule.
+- **Noticed:** the lead, Dec 22, with Stage1Run206c's caveat ("each side plays its own code, arrivals too: no time
+  gain at caves, docks, 9x42 S is the teacher's alone").
+- **Cost:** two settled rows amended (ledger commit `8ddce597`): Ganon's gain "part or all of which may be the
+  engine's Ganon opening [...] not separated", and at the docks 2.0.5.0's teacher "was counted under the older,
+  looser rule, so its rate there reads high". How much of any time gain at a cave, a dock or 9x42 S is the teacher's
+  was not measured. Both picks were made among one run's checkpoints, on one code, and stand.
+- **Fix:** the rows say "each on its own code"; candidates of one generation are played on one checkout (P11, "More
+  than one run of a teacher").
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
+  (the play-code and rule changes between the two sides' commits, and the steps they touch).
+
+### M36. A pick rule on deaths alone left out speed (Dec 22)
+
+- **What happened:** the lead's rule for darknut's continuation `c1` against `r2-it001710` was written on one
+  measure: take c1 only if it at least halves the deaths at 3x59 N on 3,000 fresh runs, the other doors held. The
+  owner's order since Nov 23 is that at level rates the others decide, time among them.
+- **Noticed:** the lead, after the read: 12 deaths against 14, not two standard errors, so the rule settled it1710,
+  while c1 was 93 frames faster at 3x59 N's p50 (862 against 955).
+- **Cost:** darknut stood settled on the slower checkpoint from about 08:40 to 11:30 (Stage1Run206c's notes), and a
+  second confirmation was played (#9766, every door but 5x05 on fresh seeds, 14,400 runs a side: 99.81% and a summed
+  p50 of 7,582 against 99.73% and 7,689) before the row was rewritten for c1.
+- **Fix:** the rule was replaced before the second read: wins within noise or better, no door two standard errors
+  worse, a lower summed p50, weapon bombs not clearly more spoiled.
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
+  (a pick rule names every measure of the owner's order before the read).
+
+### M37. The Olive Garden's room teacher was trained from scratch, alone (Dec 20-21)
+
+- **What happened:** 5x05 became a room teacher of its own this generation, because in 2.0.5.0's darknut group it
+  was still learning when the other 17 doors had settled. `gen7-darknut-5x05/5x05` trained it from scratch on the
+  room alone (8 games, 4,096 steps an update). The group had learned Darknut fighting in its easier rooms and
+  carried it into 5x05; alone the room never got it.
+- **Noticed:** Stage1Run206b's probe and its analysis, Dec 21: 0.06 won from E after 1,700 fights against the group's
+  0.78, 30-45% of the fights stalled (the group 7-11%), and a fall from 0.32 to 0 at it550-642.
+- **Cost:** the run, stopped on Dec 21 past it642 of its 2,000 and kept as the record; the room's teacher could then
+  only start when darknut r2 had finished, late on Dec 21 (`gen7-darknut-5x05/c1`, continued from it).
+- **Fix:** a hard room's teacher continues its group's network, trained without the room (decisions 2026-12-20, the
+  Dec 21 paragraph; the same for 7x1b next generation).
+- **Check:** [P13](training-preflight.md#p13-a-room-teacher-where-the-rooms-play-was-learned-before).
+
+### M38. A reference read at 300 runs was set against a candidate read at 1,500 (Dec 22)
+
+- **What happened:** darknut r2-it1710 read 99.0% at 3x59 N with 13 deaths in 1,500 runs. The ledger set it beside
+  2.0.5.0's teacher's 99.7% with no death, a 300-run read, and called the door short.
+- **Noticed:** Stage1Run206c's fair bar (#9738: 2.0.5.0's teacher on the same arrivals at 1,500 runs): 99.3%, 9
+  deaths. Level (ledger commit `76e0dbca`: "its 99.7% with no deaths was a 300-run draw").
+- **Cost:** a continuation was ordered on the gap before the bar was read (c1: 300 iterations with half its starts at
+  3x59 N, 59 minutes, its two sweeps and its confirmations). It shipped in the end for its time, not for the deaths
+  it was ordered to cut (M36).
+- **Fix:** the reference played again at the candidate's runs on the same arrivals before anything is ordered.
+- **Check:** [P11](training-preflight.md#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room)
+  (a difference between two reads of unlike size is first a difference in size).
+
+### M39. A reward change went to two retrains before anyone counted the steps it changes (Dec 20-22)
+
+- **What happened:** 2.0.6.0's first teacher (`gen7-goriya/r1`) spoiled no fewer weapon bombs than 2.0.5.0's (35%
+  against 33% of real arrivals). The cause was read from scripted play that swung as early as a spoil was possible:
+  the spoiling swing went uncharged on its own step while its target still walked into the blast box. The charge was
+  moved (`6d8a23b0`), checked for its totals over a bomb's life (unchanged in 230 of 230 plays), a second frozen
+  worktree was cut (gen70), and goriya and walkers were trained again on it (r2). The teachers' own play was not
+  replayed through both codes until Dec 22, and no training has shown that a network learns from the charge.
+- **Noticed:** the r2 reads: goriya 34% of weapon bombs spoiled against r1's 35% (73 weapon bombs in 5,392
+  arrivals), walkers 25% against r1's 19%. Then SpoilWhy's replay of both walkers runs' arrivals through both codes
+  (Dec 22): under the old code walkers r1 was already charged on the swing step for 147 of its 182 spoiled weapon
+  bombs; the first charged step is the same on both codes for 169 of r1's 182 and 260 of r2's 290; the charge is paid
+  about 4 times in a 14,742-step iteration. "r1 against r2 cannot say whether the charge works: one run a code, and
+  nearly the same charge in both."
+- **Cost:** two teacher retrains (goriya r2 579 minutes, walkers r2 494) and a frozen worktree, for a change that
+  moved the first charged step of 13 of walkers r1's 182 spoiled weapon bombs and 30 of r2's 290; the generation
+  still has no measure of whether the charge teaches anything.
+- **Fix:** none yet. SpoilWhy's proposal for the next generation: stop the swing with the existing spoil check
+  instead of pricing it, and report the reward's own "spoiled" apart from a target the sword killed first.
+- **Check:** [P12](training-preflight.md#p12-a-changed-price-what-a-hit-a-death-and-each-way-out-cost-room-by-room)
+  (a changed reward term: the steps it changes in the last teacher's own play, before a retrain is ordered for it).
+
+### M40. The demonstrations' fastest tenth held no hurt pickup and no fight where arrivals mostly cross (Dec 18-21)
+
+- **What happened:** the mined demonstrations take 150 visits a door from the fastest 10% of its qualifying visits
+  once that pool holds 150. With 2.0.5.0's 5,000 games most doors reached it (2.0.4.0's 1,000 games had left 7x1c W,
+  5x24 E and 7x2a W at "all"). A hurt visit that takes a heart is slower than one with no drop, and a fight is slower
+  than a crossing, so `261219-gen14` holds no hurt pickup at 7x1c W, 5x24 E and 1x35 S (the demonstrations before
+  it: 55, 17 and 3) and no fight row at Patra's 9x16 W (before: 4,725), where 201 of 300 arrivals cross.
+- **Noticed:** HeartDrops and Waiting (Dec 21), from the settled teachers: Digdogger's and Aquamentus's take 17-44%
+  of the heart drops in those rooms against 2.0.5.0's teachers' 70-91%, and Patra's fight at 9x16 W stands and waits
+  (a p50 of 521 and 602 frames at full and half hearts against 428 and 453).
+- **Cost:** carried into 2.0.6.0 (the owner, Dec 22: "This is fine"): by the route's heart table about 0.1-0.3 points
+  of whole-game survival, and 100-150 frames at 9x16 W's fight in the route states.
+- **Fix:** the sampler takes each door's strata apart (the route's objective was to fight in the room or to cross
+  it; Link hurt with a heart or a fairy in reach, or not), the fastest of each, as all the door's arrivals split
+  (`visit_index.sample_step`, Dec 22). The share is the situation's, not what the games did in it (the lead: "sharing
+  by what 2.0.5.0's games did would pass on the habit we are trying to fix"). Dry run on 2.0.5.0's index, nothing
+  rendered: 9x16 W's 150 visits hold 47 fights where they held none, and 1x35 S, 5x24 E and 7x1c W hold 37, 28 and
+  18 hurt pickups where they held none; the 166 doors of one stratum sample the same visits as before. Not fixed by
+  it: 19 strata hold fewer qualifying visits than their share and are taken whole, marked **short** (7x1c W: 54% of
+  arrivals are hurt with a drop in reach and 18 such visits qualify; 5x24 E: 28.5% and 28). A sampler cannot show
+  what the games did not play.
+- **Check:** [P2](training-preflight.md#p2-every-input-is-of-this-code-this-walk-and-this-route) (a new
+  demonstration snapshot beside the last one, door by door: fight rows, hurt pickups and the strata marked short).
+
+### M41. An unbounded reward term trained three generations of the 7x0d teacher unseen (Dec 4-22)
+
+- **What happened:** 2.0.3.0's walking potential paid nothing while Link had no potential (no target he could walk
+  to) and settled the stretch on the next defined step as γ^(f/8) · Φ(now) − γ^(−gap/8) · Φ(last): the held potential
+  with the stretch's compound interest, × 12 after 2,000 frames, × 1.2e9 after 16,622, outside the step's clamp, and
+  `ppo.py` clips no reward. Exact as a discounted sum; as a number, unbounded. In 7x0d the hands can stay out of
+  reach for minutes: `gen7-wallmaster-7x0d/7x0d` has a mean `reward/reward-pbrs-movement` of 2.1e12, a
+  `charts/return_mean` of 2e11 and a `losses/value_loss` of 4e24 in iteration 847, and 14 of its 1,500 iterations
+  with a value loss over 1,000 (289, 357, 367, 423, 497, 575, 588, 847, 1010, 1017, 1190, 1242, 1326, 1494);
+  `gen5-wallmaster-7x0d/7x0d` 8 (to 1.1e19); gen4's three wallmaster runs 5, 1 and 1 (to 1.9e7). Every overworld
+  teacher has it in its first iterations (`gen7-overworld/r2` 5 and 6, `r1` five of its first 15 to 2.4e6,
+  `gen6-overworld/r1` five of its first 10, `gen5-overworld/r1` six of its first 12, `gen4-overworld/s1` 5 and 10
+  to 2.8e8, `gen3-overworld/s1` 8, 14, 15 and 19 to 3.1e10), and `gen3-others/s1`, `s1b` and `gen3-walkers/s1` have
+  one such iteration each. No PPO arm of 2.0.5.0 shows it.
+- **Noticed:** RewardHunt's table of every term over twenty of 2.0.5.0's whole games (Dec 22): one term summed to
+  +293,038,424, all but 6,840 of it one SWORD step at 7x0d (`route-po-fresh/00004441-win`, frame 108297: 16,622
+  frames with two hands alive and no walk to either). Then the lead read the teachers' `metrics.jsonl`, where it had
+  been since 2.0.3.0's first teachers: nobody reads a teacher's value loss or its reward terms' size, and the health
+  check reads success, tails and after-kill times.
+- **Cost:** not measured. The value head of the 7x0d teacher met targets up to 1e12 in 14 updates of 1,500, three
+  generations running (gen4, gen5, gen7); 2.0.5.0's PPO arms show no such iteration. 2.0.6.0's 7x0d teacher (it1300)
+  was picked on its play and stays; the same teacher on the fixed reward next generation, beside it, is the
+  measurement.
+- **Fix:** PbrsFix (2.0.6.0): the last potential is held through the stretch, so every step pays a plain potential
+  difference and none is larger than a potential (`docs/architecture.md` "PBRS"); `rewards::STEP_REWARD_BOUND` (100)
+  refuses a larger step reward in debug builds and the Rust suite; the trainer charts `charts/reward_abs_max` (and
+  `family/<key>/reward_abs_max`) every iteration.
+- **Check:** [P14](training-preflight.md#p14-no-step-is-paid-more-than-a-real-step-can-be) (the largest step
+  reward and the value loss of every iteration, read when the run starts and before it ships).

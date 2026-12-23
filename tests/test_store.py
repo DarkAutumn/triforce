@@ -227,6 +227,20 @@ def test_every_write_is_in_the_audit_log_with_its_entry_point(shared, monkeypatc
     assert ('run-allocate', 'public') in ops and ('run-seal', 'public') in ops
 
 
+def test_a_derived_value_is_kept_by_its_key_replaced_and_audited(shared):
+    """``keep_derived`` / ``derived``: a cache of what a tool computed from stored things, by kind and key."""
+    assert store.derived('lab-health', 'k1') is None
+    store.keep_derived('lab-health', 'k1', {'verdict': 'healthy', 'checkpoints': {'30': {}}}, source='runs/zol/r1')
+    store.keep_derived('lab-health', 'k2', {'verdict': 'flagged'})
+    assert store.derived('lab-health', 'k1') == {'verdict': 'healthy', 'checkpoints': {'30': {}}}
+    assert store.derived('other', 'k1') is None and store.derived('lab-health', 'k2') == {'verdict': 'flagged'}
+    store.keep_derived('lab-health', 'k1', {'verdict': 'collapse'})
+    assert store.derived('lab-health', 'k1') == {'verdict': 'collapse'}
+    kept = [row['what'] for row in store.audit_log() if row['op'] == 'derived-keep']
+    assert [(w['kind'], w['key'], w['source']) for w in kept] == [
+        ('lab-health', 'k1', 'runs/zol/r1'), ('lab-health', 'k2', ''), ('lab-health', 'k1', '')]
+
+
 def test_filed_outputs_keep_a_summary_row(shared, tmp_path):
     output = tmp_path / 'chain.jsonl'
     output.write_text('{}\n')

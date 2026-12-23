@@ -2104,10 +2104,16 @@ fn pbrs_is_a_true_potential_on_every_step_in_a_room() {
     // Standing still is shaped too: the discount's share of the potential.
     let r = run(&mut critic, &down, &down, "WAIT 8", Some(&wf));
     assert!(approx(pbrs(&r), (11.0 - g * 11.0) / 20.0));
-    // Off the wavefront, or without one, nothing.
+    // Off the wavefront, or without one, the last potential is held (2.0.6.0): the standing share of it, wherever
+    // Link goes.
     let off = base.link(160, 149);
-    assert_eq!(pbrs(&run(&mut critic, &down, &off, "MOVE E 16", Some(&wf))), 0.0);
-    assert_eq!(pbrs(&run(&mut critic, &off, &up, "MOVE W 16", None)), 0.0);
+    assert!(approx(pbrs(&run(&mut critic, &down, &off, "MOVE E 16", Some(&wf))), (11.0 - g * 11.0) / 20.0));
+    assert!(approx(pbrs(&run(&mut critic, &off, &up, "MOVE W 16", None)), (11.0 - g * 11.0) / 20.0));
+    // Never defined in the room yet: nothing, and the first defined potential is only the baseline.
+    let mut fresh = GameplayCritic::new(true, 1.0, 0.0);
+    assert_eq!(pbrs(&run(&mut fresh, &off, &off, "WAIT 8", Some(&wf))), 0.0);
+    assert_eq!(pbrs(&critique_pbrs(&mut fresh, &step(&off, &up, "MOVE W 16"), &obj, None, Some(&wf), 0)), 0.0);
+    assert!(approx(pbrs(&run(&mut fresh, &up, &base, "MOVE S 8", Some(&wf))), (9.0 - g * 10.0) / 20.0));
     // PBRS off: never.
     assert!(run(&mut GameplayCritic::new(false, 1.0, 0.0), &base, &up, "MOVE N 8", Some(&wf)).is_empty());
     // Outside the step's ±1 clamp: a target that comes 40 tiles to Link pays its 2.0 whole, or the sum would not
@@ -2154,12 +2160,13 @@ fn walking_back_and_forth_over_a_target_nets_zero() {
     assert!(discounted.abs() < 1e-12, "discounted sum {discounted}");
 }
 
-/// FableReward82 P1 (the Bubble's curse, 7x49, 8x3f, 9x56): while the sword is cursed a fight has no target, so the
-/// potential is undefined. Those steps pay nothing, and the first defined step after them settles the gap from the
-/// last defined potential, so a retreat made under the curse is charged when the targets come back, and the
-/// discounted sum over the room still telescopes to γ^T Φ(end) − Φ(start). A room change forgets the gap.
+/// FableReward82 P1 (the Bubble's curse, 7x49, 8x3f, 9x56) as 2.0.6.0 pays it (PbrsFix): while the sword is cursed a
+/// fight has no target, so Link has no potential of his own and the room's last defined one is held for him. A cursed
+/// step pays the standing share of the held potential wherever he walks, and the first defined step after pays the
+/// plain difference from it: a retreat made under the curse is charged when the targets come back, and the discounted
+/// sum over the room telescopes to γ^T Φ(end) − Φ(start). A room change forgets the held potential.
 #[test]
-fn a_cursed_stretch_settles_on_the_next_defined_step_and_telescopes() {
+fn a_cursed_stretch_holds_the_last_potential_and_telescopes() {
     let mut critic = GameplayCritic::new(true, 1.0, 0.0);
     let obj = objective(&[EAST]);
     // The target 0 tiles from (15, 10); tile (15, 10 + k) is k from it.
@@ -2183,12 +2190,14 @@ fn a_cursed_stretch_settles_on_the_next_defined_step_and_telescopes() {
             0,
         );
         if !after {
-            assert_eq!(pbrs(&r), 0.0, "a cursed step pays nothing");
+            // The potential of one tile, held all through the curse: its standing share, whatever the retreat.
+            let expected = (PBRS_GAMMA - 1.0) * phi(1);
+            assert!(approx(pbrs(&r), expected), "a cursed step: {} != {expected}", pbrs(&r));
         }
         if (from, to, before, after) == (11, 11, false, true) {
-            // The retreat's ten tiles are charged when the targets return, the last defined potential carried
-            // across the 11 unshaped steps.
-            let expected = PBRS_GAMMA * phi(11) - phi(1) / PBRS_GAMMA.powi(11);
+            // The retreat's ten tiles are charged when the targets return: the plain difference from the held
+            // potential, with no interest on the 11 steps between.
+            let expected = PBRS_GAMMA * phi(11) - phi(1);
             assert!(approx(pbrs(&r), expected), "{} != {expected}", pbrs(&r));
         }
         discounted += PBRS_GAMMA.powi(t as i32) * pbrs(&r);
@@ -2202,6 +2211,141 @@ fn a_cursed_stretch_settles_on_the_next_defined_step_and_telescopes() {
     critique_pbrs(&mut critic, &step(&column[1], &column[2].room(EAST), "MOVE S 8"), &obj, None, None, 0);
     let r = critique_pbrs(&mut critic, &step(&column[2], &column[3], "MOVE S 8"), &obj, None, Some(&target), 0);
     assert_eq!(pbrs(&r), 0.0);
+}
+
+/// One stretch without a potential for [`a_long_gap_pays_no_more_than_a_potential`]: Link `held` tiles from the target
+/// when it starts, `steps` steps of `frames` frames without one (on `gap`, the wavefront of those states: None, or
+/// one his tile is not on), then the target `back` tiles from him. Returns the terms paid: the step into the gap,
+/// the steps inside it, the step where the potential returns.
+fn play_gap(held: usize, gap: Option<&Wavefront>, frames: u32, steps: usize, back: usize) -> Vec<f64> {
+    let mut critic = GameplayCritic::new(true, 1.0, 0.0);
+    let obj = objective(&[EAST]);
+    let at = Ram::new(); // tile (15, 10)
+    let away = Ram::new().link(160, 149); // tile (20, 11): on no wavefront here
+    let target = |tiles: usize| Wavefront::from_distances([((15, 10), tiles as i32)]);
+    let framed = |from: &Ram, to: &Ram| Change { frames, ..step(from, to, "WAIT 8") };
+    let mut paid = Vec::with_capacity(steps + 1);
+    // The step into the gap leaves a defined potential; the steps inside it walk off and back; the last has one again.
+    paid.push(pbrs(&critique_pbrs(&mut critic, &framed(&at, &away), &obj, Some(&target(held)), gap, 0)));
+    for k in 1..steps {
+        let (from, to) = if k % 2 == 1 { (&away, &at) } else { (&at, &away) };
+        paid.push(pbrs(&critique_pbrs(&mut critic, &framed(from, to), &obj, gap, gap, 0)));
+    }
+    let last = if steps % 2 == 1 { &away } else { &at };
+    paid.push(pbrs(&critique_pbrs(&mut critic, &framed(last, &at), &obj, gap, Some(&target(back)), 0)));
+    paid
+}
+
+/// PbrsFix (RewardHunt, Dec 22; 2.0.6.0): a stretch without a potential, however long and whatever made it, pays no
+/// step more than a potential is worth. From 2.0.3.0 to 2.0.5.x the step where the potential returned paid the held
+/// one with the gap's compound interest, γ^(−gap / 8): +293,031,584 on one SWORD step of a real game (2.0.5.0's
+/// `route-po-fresh/00004441-win`, 7x0d, frame 108297: 16,622 frames at the W wall without a potential, the last one a
+/// quarter), a mean of 2.1e12 an episode in `gen7-wallmaster-7x0d/7x0d`'s iteration 847. The kinds of gap are the
+/// two the critic can meet (a wavefront Link's tile is not on, and none), at the lengths and potentials 2.0.5.0's
+/// whole games hold and far past them.
+#[test]
+fn a_long_gap_pays_no_more_than_a_potential() {
+    // A wavefront Link's tile is not on (no target he can walk to: the sword cursed, a monster over the water or in
+    // the wall, a door still shut; or no target at all: nothing left to do), and no wavefront (the game over).
+    let elsewhere = Wavefront::from_distances([((3, 3), 0)]);
+    let nowhere = Wavefront::from_distances([]);
+    // (what, the gap states' wavefront, frames a step, steps, tiles to the target before, tiles after)
+    let gaps: [(&str, Option<&Wavefront>, u32, usize, usize, usize); 8] = [
+        ("7x0d as recorded: 16,622 frames of 17-frame steps, 5 tiles before and after", Some(&elsewhere), 17, 978, 5, 5),
+        ("7x0d ten times as long", Some(&elsewhere), 17, 9780, 5, 5),
+        ("no target at all for a long visit, then one across the room", Some(&nowhere), 16, 2000, 3, 62),
+        ("from the far end of the room's longest way to on the target", Some(&elsewhere), 16, 2000, 62, 0),
+        ("no wavefront", None, 16, 2000, 10, 10),
+        ("one step of 4,000 frames (a ride, a warp, a walk the game plays)", Some(&elsewhere), 4000, 1, 10, 30),
+        ("three steps of 60,000 frames", None, 60_000, 3, 62, 62),
+        ("a single 1-frame step", Some(&nowhere), 1, 1, 7, 9),
+    ];
+    let phi = |tiles: usize| -(tiles as f64) / 20.0;
+    for (what, gap, frames, steps, held, back) in gaps {
+        let paid = play_gap(held, gap, frames, steps, back);
+        assert_eq!(paid.len(), steps + 1, "{what}");
+        let discount = PBRS_GAMMA.powf(f64::from(frames) / 8.0);
+        // Every step that ends without a potential: the standing share of the held one, never more than it.
+        let share = (discount - 1.0) * phi(held);
+        for (k, &term) in paid[..steps].iter().enumerate() {
+            let bounded = (0.0..=-phi(held)).contains(&term);
+            assert!(approx(term, share) && bounded, "{what}: step {k} paid {term}, not {share}");
+        }
+        // The step where it returns: the plain difference, inside [Φ(now), −Φ(held)].
+        let (returned, expected) = (paid[steps], discount * phi(back) - phi(held));
+        assert!(approx(returned, expected), "{what}: the return paid {returned}, not {expected}");
+        assert!((phi(back)..=-phi(held)).contains(&returned), "{what}: the return paid {returned}");
+        // The discounted sum telescopes through the gap: γ^T Φ(end) − Φ(start).
+        let discounted: f64 = paid.iter().enumerate().map(|(k, term)| discount.powi(k as i32) * term).sum();
+        let telescoped = discount.powi(steps as i32 + 1) * phi(back) - phi(held);
+        assert!((discounted - telescoped).abs() < 1e-9, "{what}: {discounted} != {telescoped}");
+        // What 2.0.5.x paid on the return step, for the record: the held potential with the gap's interest.
+        if steps == 978 {
+            let before = discount * phi(back) - phi(held) / discount.powi(steps as i32);
+            assert!(before > 2.9e8 && returned < 0.011, "{what}: {before} then, {returned} now");
+        }
+    }
+}
+
+/// The loop check (PbrsFix, the lead's): leaving for a state without a target and coming back can't be milked. Link
+/// stands a tile from the target; it vanishes (a Bubble's touch); he walks ten tiles off for free; it returns; he
+/// walks the ten tiles back, paid; and again. Starting the potential afresh on its return would pay him the walk back
+/// every time (+0.5 a loop: the curse's free walk, FableReward82 P1). Held, the retreat is charged when the target
+/// returns: twenty loops are worth to the trainer exactly what standing still a tile from the target for the same
+/// frames is, and what they pay undiscounted is the standing shares alone. The other way round (leaving from far,
+/// returning near) is paid once for the approach it is and never again.
+#[test]
+fn a_loop_through_a_no_target_state_is_worth_what_standing_still_is() {
+    let obj = objective(&[EAST]);
+    let column: Vec<Ram> = (0..12u8).map(|k| Ram::new().link(120, 141 + 8 * k)).collect();
+    let target = Wavefront::from_distances((0..12).map(|k| ((15, 10 + k), k)));
+    let phi = |k: usize| -(k as f64) / 20.0;
+    // One loop from `near` and back to it: (from, to, prev wavefront?, wavefront?).
+    let lap = |near: usize, far: usize| {
+        let mut path = vec![(near, near, true, false)];
+        path.extend((near..far).map(|k| (k, k + 1, false, false)));
+        path.push((far, far, false, true));
+        path.extend((near + 1..=far).rev().map(|k| (k, k - 1, true, true)));
+        path
+    };
+    for (near, far) in [(1, 11), (0, 11), (4, 5)] {
+        let (mut looping, mut standing) = (GameplayCritic::new(true, 1.0, 0.0), GameplayCritic::new(true, 1.0, 0.0));
+        let (mut looped, mut stood, mut undiscounted, mut shares) = (0.0, 0.0, 0.0, 0.0);
+        let path: Vec<_> = std::iter::repeat_n(lap(near, far), 20).flatten().collect();
+        for (t, &(from, to, before, after)) in path.iter().enumerate() {
+            let moved = step(&column[from], &column[to], "MOVE S 8");
+            let r = critique_pbrs(&mut looping, &moved, &obj, before.then_some(&target), after.then_some(&target), 0);
+            let still = critique_with(&mut standing, &step(&column[near], &column[near], "WAIT 8"), &obj, Some(&target), 0);
+            looped += PBRS_GAMMA.powi(t as i32) * pbrs(&r);
+            stood += PBRS_GAMMA.powi(t as i32) * pbrs(&still);
+            undiscounted += pbrs(&r);
+            // The standing share of the potential the step ends on: its own, or the one held for it.
+            shares += (PBRS_GAMMA - 1.0) * phi(if after { to } else { near });
+        }
+        let worth = (PBRS_GAMMA.powi(path.len() as i32) - 1.0) * phi(near);
+        assert!((looped - worth).abs() < 1e-9 && (stood - worth).abs() < 1e-9, "{near}-{far}: {looped}, {stood}, {worth}");
+        assert!((undiscounted - shares).abs() < 1e-9, "{near}-{far}: {undiscounted} paid, the shares are {shares}");
+        // No more than standing at the far end all that time would pay, where a fresh start pays the walks back too.
+        let fresh_start = 20.0 * (phi(near) - phi(far));
+        assert!(undiscounted <= path.len() as f64 * (PBRS_GAMMA - 1.0) * phi(far) && undiscounted < fresh_start / 2.0);
+    }
+
+    // The other way: the target vanishes with Link far off, he walks up in the gap and is paid the approach once,
+    // when it returns; walking back out and repeating pays it back each time.
+    let mut critic = GameplayCritic::new(true, 1.0, 0.0);
+    let mut path = vec![(11, 11, true, false)];
+    path.extend((1..11).rev().map(|k| (k + 1, k, false, false)));
+    path.push((1, 1, false, true));
+    path.extend((1..11).map(|k| (k, k + 1, true, true)));
+    let mut discounted = 0.0;
+    let path: Vec<_> = std::iter::repeat_n(path, 20).flatten().collect();
+    for (t, &(from, to, before, after)) in path.iter().enumerate() {
+        let moved = step(&column[from], &column[to], "MOVE N 8");
+        let r = critique_pbrs(&mut critic, &moved, &obj, before.then_some(&target), after.then_some(&target), 0);
+        discounted += PBRS_GAMMA.powi(t as i32) * pbrs(&r);
+    }
+    let worth = (PBRS_GAMMA.powi(path.len() as i32) - 1.0) * phi(11);
+    assert!((discounted - worth).abs() < 1e-9, "{discounted} != {worth}");
 }
 
 #[test]

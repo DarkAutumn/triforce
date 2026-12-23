@@ -190,6 +190,36 @@ def test_a_failing_check_is_printed_and_the_training_goes_on(tmp_path, monkeypat
     assert 'not judged (ZeroDivisionError' in lines[-1] and 'the training goes on' in lines[-1]
 
 
+def test_the_watcher_says_frozen_from_the_tenth_rollback_in_a_row_and_judges_the_run_once(tmp_path, monkeypatch):
+    """``Watcher.frozen`` (``lab.train`` asks it after every iteration): nothing for nine updates in a row rolled
+    back; at the tenth the flag's text, with the run judged as at a checkpoint (its ``HEALTH:`` line with the flag
+    first, the job's report, ``health.json``); while the streak runs on the text again and no second line; None once
+    an update passes."""
+    run = _run(tmp_path, 'wizzrobe-s2', (342, 456), 1831)
+    lines, reports = [], []
+    monkeypatch.setattr(jobs, 'report_health', reports.append)
+    watcher = watch.Watcher(run, log=lines.append)
+    for iteration in range(461, 470):
+        watcher.add(iteration, {health.ROLLBACK_KEY: 1.0})
+        assert watcher.frozen(iteration) is None
+    assert not lines and not reports
+    watcher.add(470, {health.ROLLBACK_KEY: 1.0})
+    assert watcher.frozen(470) == ("FROZEN (KL rollback): 10 updates in a row rolled back, it461-470 (10 or more): "
+                                   "the weights are it460's; last checkpoint before it: it456")
+    assert len(lines) == 1 and lines[0].startswith('HEALTH: ')
+    assert 'it470: FLAGGED: lab.health FROZEN (KL rollback): 10 updates in a row rolled back, it461-470' in lines[0]
+    assert (reports[-1]['state'], reports[-1]['iteration']) == ('flagged', 470)
+    assert health.read_health(run)['checkpoints'][470]['frozen'] == [[461, 470]]
+    watcher.add(471, {health.ROLLBACK_KEY: 1.0})
+    assert '11 updates in a row rolled back, it461-471' in watcher.frozen(471) and len(lines) == 1
+    watcher.add(472, {health.ROLLBACK_KEY: 0.0})
+    assert watcher.frozen(472) is None
+    # a checkpoint's own check just judged the iteration: no second line for it
+    for iteration in range(473, 483):
+        watcher.add(iteration, {health.ROLLBACK_KEY: 1.0})
+    assert watcher.frozen(482, judged=True).startswith('FROZEN (KL rollback): 10 updates') and len(lines) == 1
+
+
 def test_the_command_reads_a_run_and_a_trial_probe(tmp_path, capsys):
     run = _run(tmp_path, 'wizzrobe-s2', (342, 456), 1831)
     trial = tmp_path / 'trial'

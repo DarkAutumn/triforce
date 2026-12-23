@@ -10,7 +10,8 @@ Layout (``n`` envs, ``T`` steps per env; index ``T`` holds the observation to re
 - ``dones``: ``[n, T+1]``; ``dones[:, t]`` is 1 when the observation at ``t`` starts a new episode.
 - ``actions``: int64 ``[n, T, 3]`` (kind, direction, duration).
 - ``logp_ent_val``: ``[n, T, 3]``.
-- ``rewards``, ``frames``, ``returns``, ``advantages``: ``[n, T]``.
+- ``rewards``, ``frames``, ``returns``, ``advantages``: ``[n, T]``.  ``reward_abs_max``: the largest absolute step
+  reward the envs paid in the rollout (``add_bootstrap`` reads it before it adds the truncations' values).
 - With ``search`` (expert iteration, ``ppo.PPOConfig.search``): ``search_mask`` bool ``[n, T]`` (the row was
   searched) and ``search_policy`` ``[n, T, JOINT_SIZE]`` (the search's improved policy π' over the joint actions).
 - ``jobs`` and ``steps``: int64 ``[n, T]``, each row's episode ``job`` key and its decision index in that episode
@@ -111,6 +112,7 @@ class RolloutBuffer:
         self.actions = torch.zeros(n_envs, memory_length, 3, dtype=torch.int64)
         self.logp_ent_val = torch.zeros(n_envs, memory_length, 3, dtype=torch.float32)
         self.rewards = torch.zeros(n_envs, memory_length, dtype=torch.float32)
+        self.reward_abs_max = 0.0
         self.frames = torch.zeros(n_envs, memory_length, dtype=torch.float32)
         self.returns = torch.zeros(n_envs, memory_length, dtype=torch.float32)
         self.advantages = torch.zeros(n_envs, memory_length, dtype=torch.float32)
@@ -228,7 +230,10 @@ class RolloutBuffer:
 
     def add_bootstrap(self):
         """Adds each bootstrapped truncation's discounted final-observation value to its step's reward (design
-        §5.4: the trace stops at the done flag, the value of where the episode was cut off doesn't)."""
+        §5.4: the trace stops at the done flag, the value of where the episode was cut off doesn't).  First it keeps
+        the largest absolute reward the envs paid a step (``reward_abs_max``, the trainer's
+        ``charts/reward_abs_max``): an unbounded reward term shows there the iteration it appears."""
+        self.reward_abs_max = float(self.rewards.abs().max())
         discount = torch.pow(torch.tensor(self.gamma), self.frames / FRAMES_PER_DISCOUNT)
         self.rewards.add_(discount * self.bootstrap_value)
 

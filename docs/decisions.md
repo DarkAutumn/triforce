@@ -4944,3 +4944,98 @@ holds the research, the design and the proof.
   frames faster summed and spoils fewer bombs; r2 cures 3x4b S's stall.
 - **Heart drops left behind are accepted for 2.0.6.0** (the owner, Dec 22: "This is fine"); the sampler fix is the
   next generation's (backlog, HeartDrops).
+
+## 2026-12-22 — The spoil charge: what r1 against r2 did and did not test (a correction)
+
+- **The lead's reading of Dec 22 morning was wrong.** "Trained before and after the spoil fix" compared almost
+  nothing: gen69 already charged a spoiling swing on its own step when the target stood in the blast box, which is
+  where the teachers swing (SpoilWhy, `~/zelda/research/spoil-why/README.md`: r1 was charged on the swing step for 81%
+  of its reward-spoiled bombs, r2 for 86%; the first charged step is the same on both codes for 90-93% of bombs).
+  gen70's fix added only the target still walking in. One run a code cannot say whether it helps.
+- **What holds the habit:** the charge is right in size and step but rare (about 4 a 14,742-step iteration); the
+  observation only partly says which swing will spoil (it is a rule for Vires and Zols, the split); stepping away
+  beats the swing in 83-88% of first swings. The Vire rooms were still improving when the teachers ended.
+- **The tables' "spoiled" mixed two things:** a target the sword killed first (117 of walkers r1's 278), and a bomb
+  the reward charges (161). Reported apart from now on.
+- **Tried next (the lead; within the owner's rule of Dec 12 that teachers may have aids and the full model is offered
+  every valid play):** a teacher aid at labelling time for stage 2. The recorder zeroes, in the teacher's own
+  distribution, the swings the spoil check says would spoil a live weapon bomb; the student's observation and mask
+  are unchanged. Used only if the aided teachers play as well from real arrivals, and then as a second student beside
+  the first, whole games deciding (BombProx).
+
+## 2026-12-22 — A run frozen on the KL rollback is flagged and stopped (GenFixes)
+
+- 10 updates in a row rolled back (`health.ROLLBACK_STREAK`) is `FROZEN (KL rollback)`; a checkpoint at or after the
+  streak's tenth iteration is not healthy. Why 10: the longest streak is 0 or 1 in 245 of the store's 256 runs and 3-5
+  in 5; the six with 10 or more froze, collapsed or lost the iterations.
+- `lab.train` ends the run there (status `frozen`, exit 4, the last checkpoint before the streak named; continue with
+  `--load`). `--no-frozen-stop` trains on and is not recipe. `triforce train` is unchanged. Exit 4 stays non-zero
+  (the lead): a read chained `--after-ok` behind a frozen run should not read its final.
+- `health.SCHEMA` 3 to 4. Verdicts judged again for an ended run are kept in `store.db`'s `derived` table, keyed by
+  the run folder, its metrics' SHA-256, its checkpoints, the settings and the SHA-256 of `lab/health.py`.
+- Not decided: the learning rate after a rollback. `--rollback-lr-factor` is on branch `genfixes` (`6e806808`), off
+  and recipe; it is left out of 2.0.6.0's PPO worktree and merged after it is cut. No run uses it until measured.
+
+## 2026-12-22 — The demonstration sample is taken by strata (GenFixes; for the next generation)
+
+- A door's visits are split by the route's objective (fight or cross) and by whether a heart or a fairy lay in reach
+  while Link was hurt. N is shared as all arrivals split, and each stratum gives its own fastest.
+- The share is the situation's, not what the games did in it (the lead). A stratum short of qualifying visits is
+  taken whole, the rest goes to the door's others, and it is marked short. A drop Link took counts as in reach.
+- No criteria version change; an older index reads its strata from the set's records.
+
+## 2026-12-22 — Stage 1's judging is a tool, and its rules are the tool's (TeacherTools)
+
+- `python -m triforce.lab.teacher` (docs/lab.md "Judging a teacher"). (1) A row is an episode; errors are over
+  arrivals. (2) Wins are quoted as counts and a total is the exact sum of unrounded door figures. (3) The exit check
+  plays both sides on one side's reset draws or refuses. (4) "Spoiled" is two columns, target killed first and
+  wasted, told apart by the first touch (checked against the env's verdict on 3,179 bombs). (5) A habit is an effect
+  only on three checkpoints or two seeds a run, with the checkpoint-to-checkpoint spread printed beside it.
+
+## 2026-12-22 — The walking potential is held through a gap (the lead; PbrsFix)
+
+- A state with no potential of its own reads as the room's last defined one, so every step pays
+  γ^(f/8)·Φ(s') − Φ(s) and none is larger than a potential. Still an exact potential: the same present value as
+  2.0.3.0's settlement, paid as it accrues instead of in one lump with the gap's interest (+293,031,584 on one step
+  at 7x0d). Rejected: starting afresh (the Bubble's free walk), a cap (arbitrary, breaks the telescoping), paying
+  nothing in a gap (a gap would cost more than waiting in the open).
+- The plain sum over a long gap can pass the held potential (5.17 over 16,622 frames at 7x0d): it is the standing
+  rate a WAIT beside a target has always paid, and the stalling penalty outweighs it. Kept (the lead).
+- A step reward beyond 100 is refused in debug builds and the Rust suite; the trainer charts
+  `charts/reward_abs_max`. Of 93,699 real steps compared, the 88,661 outside any gap pay bit for bit what they did.
+
+
+## 2026-12-22 — The 100% route's standing answers (the owner, Dec 11 and Dec 15, filed late)
+
+- **What 100% means** (Dec 11): all heart containers and Triforce pieces, the Magical Sword and Magical Boomerang,
+  both bomb upgrades, the Bow and Silver Arrows, the Red Candle, the Recorder, the Letter, the Magical Rod and Book,
+  the Raft and Ladder, the Red Ring, the Magical Key, the Power Bracelet. No magic shield; potions optional and not
+  routed; "We never farm rupees."
+- **His route** (Dec 11), verbatim in `docs/routes/hundred.md`.
+- **Rupees** (Dec 15): "Add 0x28's tree. We take that one. For now we don't add the 10 rupee other ones. [...] For
+  the 100% route, we rely on some rupee drops." 21 rupees of drops are needed by Level 6's Gohma.
+- **The barrier** (Dec 15): the status bar's edge in ox6d, passed by a block clip, not ox6d's tree.
+- **3x4b's key** (Dec 15): left on the 100% route, taken on any% ("in the 100% route we should skip the 4b key").
+- **Potions** (Dec 11): no POTION action now ("only if we decide to add it later").
+- **The line** (the lead, Dec 22): branch `hundred2` (`43ba9547`), carried onto r45-int's code by cherry-pick with `d3first`
+  proven unchanged (275 route steps byte-identical; 40 power-on games identical run for run). It stays on its branch
+  until 2.0.6.0 has landed, then becomes the next version's base. The next version is both a 100% run and an any%
+  run; any% is today's `d3first` (the owner, Dec 22). The questions two routes raise:
+  `~/zelda/research/hundred/TWO-ROUTES.md` §5.
+
+## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md` on branch `spoil-aid`)
+
+- **What it is:** where a teacher has a live weapon bomb, the swings that would spoil it are taken out of the
+  teacher's distribution in stage 2's recordings, and not played when the teacher acts. A swing is refused when the
+  bomb would end spoiled by it and a WAIT would not, or when its own step carries the reward's swing-step charge.
+  The student's observation and mask are unchanged (the owner's rule of Dec 12: teachers may have aids, the full
+  model is offered every valid play). Refused outright in chains and whole games.
+- **Measured on the settled teachers, 300 real arrivals a door, same seeds** (swings the reward charges, plain to
+  aided): 4x31 W 15 to 0, 4x12 N 16 to 0, 5x66 W 25 to 0, 5x05 E 58 to 0, 3x59 N 41 to 0, with wins, deaths, hits and
+  time unchanged. A bomb's own misses (no swing involved) are untouched. Recording costs about 1.4 times plain at
+  the Olive Garden.
+- **How it is used:** an aided twin of the first student, identical but for its recordings (from `gen75`,
+  `6d5323e0`), beside a seed-2 plain student as the measure of student-to-student spread. Whole games decide. A probe
+  set on unseen seeds reads each student's probability on the refused swings. The signal is thin (about 1% of the
+  Olive Garden's rows edited): a trainer flag that weights the edited rows is prepared (`stage2-weight`,
+  `66c9ad0d`) and used only if the twin does not learn it.

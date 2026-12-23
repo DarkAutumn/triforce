@@ -22,8 +22,8 @@ each report's "Look here" and the items it points to.
 
 | stage | commands | items |
 |---|---|---|
-| Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; every rebuilt track's path beside the one it replaces; a changed price read room by room; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started), [P12](#p12-a-changed-price-what-a-hit-a-death-and-each-way-out-cost-room-by-room) |
-| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; `python -m triforce.evaluate --specialist specialists/<route>/KEY.yaml --checkpoint NAME/RUN --episodes-per-state 100` for each member, beside the previous teacher's the same way on the same starts; `python -m triforce.lab.teacher_check NAME/RUN --base-records OLD` (the exit check: every `LOOK` explained or fixed); the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
+| Stage-1 teacher, continuation | `.venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. --arrivals whole=whole:2.0.2.0 [--family KEY ...]`; `.venv/bin/python scripts/training_inputs.py --tree .`; `.venv/bin/python scripts/track_probe.py [--family KEY ...]`; every rebuilt track's path beside the one it replaces; a new demonstration snapshot's fight rows and hurt pickups beside the last one's; a changed price read room by room, a changed reward term by the steps it changes; a room teacher's start; at launch `--same-recipe-as` the last run of the teacher; at iteration 100-300 `python -m triforce.lab.health RUN` | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P6](#p6-every-door-is-trained-and-every-track-can-be-finished), [P9](#p9-the-job-started), [P12](#p12-a-changed-price-what-a-hit-a-death-and-each-way-out-cost-room-by-room), [P13](#p13-a-room-teacher-where-the-rooms-play-was-learned-before) |
+| Shipping a teacher | `python -m triforce.lab.health NAME/RUN`; **from the previous model's arrivals** (docs/lab.md "Judging a teacher"): `python -m triforce.lab.teacher play NAME/RUN --harvest SNAPSHOT --out DIR --replays --ref OLD=DIR2 --ref games=games:FILE` (the table by door, each difference with its standard error and each column's code), `sweep` and `confirm` (the pick of its checkpoints, confirmed on seeds that did not choose it), `bombs`, `drops`, `waits`, `slots` (several runs of one teacher), `ledger`; `python -m triforce.lab.teacher_check NAME/RUN --base-records OLD` (the exit check: the same drawn starts or a refusal; every `LOOK` explained or fixed); the team's chains with it; `.venv/bin/python scripts/room_arrivals.py LEVEL ROOM --chains old=preset:2.0.2.0 --chains new=CHAINS` for the rooms that matter. A generation's launch: `python -m triforce.lab.teacher launch PLAN.yaml` (lanes by GPU memory, every read chained behind its training) | [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room), [P8](#p8-the-judgement-can-see-the-failure) |
 | Stage 2 (record, imitation, correction) | `training_inputs.py --run NAME/RUN` for each teacher going in; the record's `--dry-run` | [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P9](#p9-the-job-started), [P11](#p11-before-a-teacher-ships-where-it-differs-from-the-last-one-room-by-room) |
 | PPO arm | `training_inputs.py --plays KEY=TASK_YAML ...` for every `--families` key; `training_starts.py report ... --arrivals own=HARVEST_CHAINS`; after the run, `training_inputs.py --run NAME/RUN` (its rehearsal line) | [P1](#p1-the-starts-look-like-the-arrivals), [P2](#p2-every-input-is-of-this-code-this-walk-and-this-route), [P3](#p3-the-settings-the-task-files-carry), [P4](#p4-the-run-starts-from-a-frozen-worktree-its-data-settled), [P5](#p5-every-door-and-family-gets-its-episodes), [P7](#p7-a-ppo-arm-which-rooms-each-key-trains-on-and-what-it-holds-and-rehearses), [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started) |
 | Landing measurement | each chain file's `.meta.json`; `room_arrivals.py` for the rooms that moved; the segments from whole-game arrivals beside those from saved states: `python -m triforce.arrivals plan NAME --team TEAM --arrivals SET`, then `compare --dir FOLDER` | [P8](#p8-the-judgement-can-see-the-failure), [P9](#p9-the-job-started), [P10](#p10-the-baseline-and-the-team-play-what-you-think) |
@@ -282,6 +282,13 @@ nothing.
   (`triforce.arrivals.RouteMap`): its output's `mapping` says what it left out and why.
 - Demonstrations: `lab.train` refuses a demo file whose `action_schema` differs or is missing, and `check_demos` one
   whose observation does not match the network; read the refusal before working around it.
+- A new demonstration snapshot, beside the one it replaces, door by door (2.0.6.0, M40): its rows by objective (a
+  door where some arrivals fight holds FIGHT rows in about their share) and its hurt pickups (a heart or a fairy taken
+  below full health). `python -m triforce.visit_index report`'s "The strata" lists every door's arrivals by stratum
+  (fight or cross; hurt with a heart or a fairy in reach), each stratum's due and what the sample took of it. A
+  stratum marked **short** has fewer qualifying visits than its due: the demonstrations show that play less often
+  than arrivals meet it, and only the games can supply more. `261219-gen14` held no hurt pickup at 7x1c W, 5x24 E
+  and 1x35 S and no fight row at 9x16 W, where `261214-gen11` held 55, 17, 3 and 4,725.
 - Stage 2: where do the record's sources come from (an `entries` harvest of an older walk?), and are the student's
   `--arch-config` tokens `groups.yaml`'s `network:` or a copy of the last generation's command?
 
@@ -292,7 +299,8 @@ routes (M22).
 **Behind it:** [M2](training-mistakes.md#m2-harvested-states-from-another-route-or-an-old-route-order-nov-22-nov-24),
 [M3](training-mistakes.md#m3-data-built-on-an-old-walk-or-an-old-schema-nov-23-29),
 [M22](training-mistakes.md#m22-the-chain_hp-table-both-generations-drew-from-was-made-from-older-chains-than-the-starts-it-served-nov-20-dec-2),
-[M25](training-mistakes.md#m25-the-reset-rules-table-was-not-rebuilt-after-a-segment-walk-dec-4-5).
+[M25](training-mistakes.md#m25-the-reset-rules-table-was-not-rebuilt-after-a-segment-walk-dec-4-5),
+[M40](training-mistakes.md#m40-the-demonstrations-fastest-tenth-held-no-hurt-pickup-and-no-fight-where-arrivals-mostly-cross-dec-18-21).
 
 ## P3. The settings the task files carry
 
@@ -517,6 +525,20 @@ teacher that trades one room for another may be the better one; the one to catch
   by hearts on arrival and looked at before shipping; an earlier healthy checkpoint read the same way is the
   alternative to a final one that collapsed. A checkpoint picked out of several on the same episodes is confirmed on
   fresh ones (`--seed 10000`, the probe's `seed=` too; M27) before it ships.
+- **From the previous model's own arrivals, with the tool** (2.0.6.0; docs/lab.md "Judging a teacher"): `python -m
+  triforce.lab.teacher play NAME/RUN --harvest SNAPSHOT --out DIR --replays --ref OLD=... --ref games=games:FILE`
+  (a queue job) plays the checkpoint from every harvested arrival of its families, as the game brought each there,
+  and `table` puts it beside the previous teacher from the same arrivals and the games' own visits, door by door:
+  wins as counts, deaths, p50, p90, hits, each difference with its standard error. What it holds you to: every
+  episode of an arrival counts; a total is the exact sum of its doors; the head names the code each column ran on and
+  a time gap between two codes is marked `CODE?` (play both on one checkout where the networks load); the order is
+  wins and deaths, then time, then bombs, hits and drops; `sweep` picks among a run's checkpoints and `confirm`
+  refuses to confirm on the seeds that chose; WAIT is read in frames (`waits`), the bombs as wall or weapon and a
+  1,000 visits, with a target killed first told from a bomb wasted (`bombs`; a difference between runs in such a
+  habit is an effect only on three late checkpoints or two seeds a run, and the checkpoint-to-checkpoint spread is
+  printed beside it), the drops by room (`drops`). `ledger` drafts the row. The generation's trainings and
+  every read behind them are queued from one plan (`launch`: lanes by GPU memory; a room teacher continues its
+  group's network, fired when the group's run completes).
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals
   new=CHAINS...` (hearts on arrival and hearts lost a visit by door), and `scripts/room_arrivals.py LEVEL ROOM
   --chains old=preset:2.0.2.0 --chains new=CHAINS... [--scope S]` for one room paired by seed. Training success is
@@ -529,7 +551,26 @@ teacher that trades one room for another may be the better one; the one to catch
   The card's verdict is `PASS` or `LOOK`; **a teacher ships when every `LOOK` is explained and accepted, or fixed, on
   the record** (the run plan's `exit-<group>` item). Wins and hearts by start are not enough, and neither is the
   training log: 2.0.4.0's walkers logged 8.8 frames of 3x7b linger over their last 300 iterations against 191
-  evaluated.
+  evaluated. Since Dec 22 it refuses to compare unlike starts: each side's code says what its overlay's resets draw,
+  one side's draws are pinned on the other where they differ (the card says whose), and where no pin makes them alike
+  the check stops and names each draw (`--plan` shows it without playing); WAIT is judged by its frames.
+- **Before a read is quoted, or a pick or a continuation ordered on it** (2.0.6.0, M33-M38):
+  - *Its runs.* Count them from the read's own records (episodes over states) and quote them with the rate. A summary
+    that says three runs an arrival and holds one is a third of the evidence (M33).
+  - *Like against like.* The reference is read at the candidate's runs, on the same arrivals and seeds. A rate from
+    300 runs beside one from 1,500 is first a difference in size: at 99% a 300-run read has a standard error of about
+    0.6 points (M38).
+  - *One code, or say so.* Each side on its own code is two changes at once. List the play-code and rule changes
+    between the two commits and the steps they touch (2.0.6.0: the cave wait, the whirlwind's return, the dock facing,
+    Ganon's opening; a missed dock warp a failure): a difference at those steps is the engine's or the rule's until
+    the old teacher is played on the new code, and the row says "each on its own code" (M35).
+  - *The exit check's starts.* Both sides' reset draws for every room entry compared (P1's report on each side's
+    checkout: the bombs, hearts and kills each door's reset draws). An entry whose draws differ does not count until
+    both sides start alike (since Dec 22 `teacher_check` pins one side's draws on the other or refuses): 2.0.6.0's darknut read 3x5b W at a p50 of 835 frames against 488, and within 25 frames at
+    the median once split by whether Link had to pick up bombs (M34).
+  - *The pick rule.* Written before the read, it names every measure of the owner's order (wins and deaths, then
+    hearts and hits, then time, then bombs) and what decides when the first is within two standard errors. A rule
+    on one measure settles the wrong checkpoint when that measure ties (M36).
 
 - **More than one run of a teacher: fill its slots from the best of them** (the owner, Dec 22: "when you happen to
   train multiple versions of the same teacher(s) [...] pick and choose either by monster group or by room to get the
@@ -546,6 +587,11 @@ teacher that trades one room for another may be the better one; the one to catch
   5. **Seal each run and name its slots** in the team (`+family@route=RUN`, `+'family@route[ROOM]=RUN'`), and check
      from the recording that each slot's rows carry its own teacher's labels before the student trains.
 
+  Steps 2-4 are `python -m triforce.lab.teacher slots r1=DIR r2=DIR ... --confirm r1=DIR r2=DIR ...` (the reads
+  from `play` at 2 or more an arrival; the second set on another `--seed`): it names the best single run, moves a
+  family or a room only where clear, takes back each slot that does not repeat on the second block, says whether to
+  ship the mix or the single, and prints the slots.
+
 **Reference.** [`docs/preflight/reference.md`](preflight/reference.md) "The ships' health": 2.0.1.0's Aquamentus,
 Ganon and overworld ships are flagged by today's check; 2.0.2.0's fourteen are healthy. The exit check on 2.0.4.0's
 teachers against 2.0.3.0's (docs/lab.md, Dec 12): `LOOK` in walkers 19 of 60 rooms (3x7b's reversals 9.84 a visit
@@ -557,7 +603,12 @@ frames against 1,412), rooms 1 of 6, the bosses none. Every one of those shipped
 [M20](training-mistakes.md#m20-the-walkers-shipped-on-success-while-one-room-cost-them-twice-the-hearts-nov-30-dec-1),
 [M26](training-mistakes.md#m26-a-teachers-last-checkpoint-passed-the-training-window-judge-while-one-start-had-collapsed-dec-5),
 [M27](training-mistakes.md#m27-more-episodes-read-the-same-episodes-again-evaluation-seeds-run-on-from-the-seed-given-dec-5),
-[M32](training-mistakes.md#m32-teachers-shipped-on-wins-and-hearts-while-playing-worse-and-the-student-copied-them-dec-10-12).
+[M32](training-mistakes.md#m32-teachers-shipped-on-wins-and-hearts-while-playing-worse-and-the-student-copied-them-dec-10-12),
+[M33](training-mistakes.md#m33-a-sweeps-summary-counted-one-run-an-arrival-of-the-two-or-three-it-had-played-dec-20-21),
+[M34](training-mistakes.md#m34-the-exit-check-compared-two-teachers-from-unlike-starts-dec-22),
+[M35](training-mistakes.md#m35-teacher-gains-were-quoted-across-engine-and-rule-changes-dec-21-22),
+[M36](training-mistakes.md#m36-a-pick-rule-on-deaths-alone-left-out-speed-dec-22),
+[M38](training-mistakes.md#m38-a-reference-read-at-300-runs-was-set-against-a-candidate-read-at-1500-dec-22).
 
 ## P12. A changed price: what a hit, a death and each way out cost, room by room
 
@@ -582,6 +633,12 @@ where a hit costs almost nothing because survival looks safe.
   against giving up than it did (or a stall less against a fight), the run learns to give up.
 - **After the first iterations** (100-300): the critic's value at a fight's start, and each priced room's hits and
   time beside the last teacher's (P11's exit check on the checkpoint).
+- **A changed reward term, not only a price** (2.0.6.0, M39): before a retrain is ordered for it, replay the last
+  teacher's own arrival replays through the old code and the new (the training env with rewards on, from each
+  replay's start state: SpoilWhy's method, `~/zelda/research/spoil-why/`) and count the steps whose terms differ, by
+  room, and how often the term is paid in an iteration. A change that moves a handful of steps a rollout cannot be
+  read from one run a code, and a test of its totals (the same sum over a bomb's life) does not say that a network
+  learns from it.
 
 **Reference.** 2.0.4.0's refit at `potential: 57`, `cap: 20` against 2.0.3.0's table at 20: the killing blow at 4x02
 20 against 1.4 (TrapRoom; a death −37.3 against −22.5 in the same random play; the rooms teacher stopped trying);
@@ -589,4 +646,46 @@ every heart lost at 9x16 41.8 against 6.1 (Patra16Cause; the critic at a fight's
 9x30 above 9.5 hearts 0.06-0.7 against a flat ~1.2 (TrapCause). With the quit charge and `cap: 1` (gen49): a death at
 4x02 −23.9, a wrong exit −20.8, `stuck` −11.8 (2.0.3.0's code −22.5, −19.9, −11.2).
 
-**Behind it:** [M30](training-mistakes.md#m30-the-heart-price-was-rescaled-by-its-mean-not-checked-room-by-room-dec-9-12).
+**Behind it:** [M30](training-mistakes.md#m30-the-heart-price-was-rescaled-by-its-mean-not-checked-room-by-room-dec-9-12),
+[M39](training-mistakes.md#m39-a-reward-change-went-to-two-retrains-before-anyone-counted-the-steps-it-changes-dec-20-22).
+
+## P13. A room teacher: where the room's play was learned before
+
+**Check.** When a room leaves its group for a teacher of its own, where did the last teacher that plays it well learn
+that play: in the room, or in the group's other rooms? A hard room is often the last to settle because it needs what
+the easier rooms teach first. Does the new run start from a network that has that (the group's, trained without the
+room), on the group's batch shape, or from scratch alone?
+
+**How.**
+
+- The room's curve in the last group run that learned it (`family/<key>/room/<door>/<entry>/success_rate` and
+  `.../episodes` in its `metrics.jsonl`), by the room's own episodes: where was it after its first 1,000-2,000 fights?
+- The room teacher's first checkpoints against that curve at the same number of the room's fights, with its stalls
+  (`no-damage` endings) and its episodes' lengths. Far under the curve by then: stop it and continue the group's
+  network.
+
+**Reference.** 2.0.6.0's Olive Garden. From scratch alone (8 games, 4,096 steps an update): 0.06 won from E after
+1,700 fights against 0.78 for 2.0.5.0's darknut group, 30-45% of its fights stalled against 7-11%, episodes of 500-600
+steps against 110-130, and a fall from 0.32 to 0 at it550-642. Continued from the same generation's darknut network
+(trained without the room, darknut's batch shape): the pick at it500, 99.7% from E on fresh seeds and a p50 of 1,503
+frames against 2.0.5.0's teacher's 98.9% and 1,965, each on its own code.
+
+**Behind it:** [M37](training-mistakes.md#m37-the-olive-gardens-room-teacher-was-trained-from-scratch-alone-dec-20-21).
+
+## P14. No step is paid more than a real step can be
+
+**Check.** Is any step of the run paid a reward no real step reaches, and does the value loss stay a number a
+critic can fit? A term that grows without bound (with time, a count, a division) trains unseen: success, hearts and
+the health check don't read it.
+
+**How.** In the run's `metrics.jsonl`, every iteration: `charts/reward_abs_max` (the largest absolute reward the envs
+paid one step in the rollout; `family/<key>/reward_abs_max` names the family) and `losses/value_loss`. After the
+first iterations, and again before the run ships. A term's mean an episode is beside them (`reward/<term>`).
+
+**Reference.** The largest of 93,699 steps of twenty of 2.0.5.0's whole games is 21.3 (a failure ending's −20, its
+quit price and a walking term), and every term's largest payment there in one step would be 45;
+`rewards::STEP_REWARD_BOUND` is 100. On the fixed walking reward `charts/reward_abs_max` was 20.0-20.25 in each of
+the 7x0d teacher's first 20 iterations and 21.0-22.5 in the overworld teacher's, their value loss 0.2-5 and 4-11;
+`gen7-wallmaster-7x0d/7x0d`'s iteration 847 had a value loss of 4e24 and `gen7-overworld/r2`'s sixth 46,640.
+
+**Behind it:** [M41](training-mistakes.md#m41-an-unbounded-reward-term-trained-three-generations-of-the-7x0d-teacher-unseen-dec-4-22).

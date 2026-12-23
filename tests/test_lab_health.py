@@ -6,6 +6,7 @@ its key is allowed, judging only the keys it serves, a cache by the run and iter
 ``health.json`` again; training logs the long-episode counts by start room."""
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -260,6 +261,58 @@ def test_a_stale_health_json_is_judged_again(tmp_path):
     assert health.checkpoint_health(run / 'ckpt.pt')['state'] == 'healthy'      # today's settings: trusted
 
 
+def test_an_ended_run_judged_again_is_read_from_the_store_until_its_metrics_or_a_setting_change(shared, tmp_path,
+                                                                                               monkeypatch):
+    """An ended run whose ``health.json`` is of other settings (every sealed run's from before a recalibration; the
+    run itself is read-only) is judged from its metrics once: the store keeps the verdicts (its derived values, under
+    the run's folder, its metrics' SHA-256, its checkpoints, the settings and the judge's own source), a later process
+    reads them, and a changed setting, judge or metrics file misses them."""
+    run = _write_run(tmp_path / 'run', 300, {'1:0x35': _collapsing(281)}, CHECKPOINTS)
+    (run / 'train_summary.json').write_text(json.dumps({'status': 'completed', 'iterations': 300}))
+    judged = health.judge_run(run)
+    health.write_health(run, {**judged, 'settings': {**judged['settings'], 'schema': health.SCHEMA - 1}})
+    judge_run, calls = health.judge_run, []
+    monkeypatch.setattr(health, 'judge_run', lambda *a, **k: calls.append(a[0]) or judge_run(*a, **k))
+
+    def later(iteration=None):          # a later process: nothing remembered but what the store keeps
+        health._again.cache_clear()     # pylint: disable=protected-access
+        health._judged.cache_clear()    # pylint: disable=protected-access
+        return health.run_health(run, iteration)
+
+    first = later()
+    assert len(calls) == 1 and first['state'] == 'flagged' and first['last_healthy'] == 270
+    assert first['source'] == f'metrics.jsonl ({health.HEALTH_NAME} of other settings)'
+    assert store.derived(health.CACHE_KIND, health.cache_key(run))['health']['final'] == 300
+    again = later()
+    assert len(calls) == 1                                  # read, not judged
+    assert re.fullmatch(rf'metrics\.jsonl \({health.HEALTH_NAME} of other settings; judged \w+ \d+ \d\d:\d\d, kept '
+                        r'by the store\)', again['source'])
+    assert {**again, 'source': None} == {**first, 'source': None}
+    assert later(270)['state'] == 'healthy' and len(calls) == 1      # its numbered checkpoints too
+    assert later(275)['state'] == 'healthy' and len(calls) == 2      # another iteration: judged for itself, not kept
+    assert len(calls) == 2 and later()['state'] == 'flagged' and len(calls) == 2
+    monkeypatch.setattr(health, 'SUCCESS_MARGIN', 0.2)                # a changed setting: another key
+    assert later()['state'] == 'flagged' and len(calls) == 3
+    assert later()['state'] == 'flagged' and len(calls) == 3
+    monkeypatch.setattr(health, 'SUCCESS_MARGIN', 0.15)
+    assert later()['state'] == 'flagged' and len(calls) == 3          # the first key again
+    # the judge's own source is part of the key: an edit to lab/health.py misses whether or not SCHEMA was bumped
+    assert health.source_digest() == hashlib.sha256(Path(health.__file__).read_bytes()).hexdigest()
+    source_digest, key = health.source_digest, health.cache_key(run)
+    monkeypatch.setattr(health, 'source_digest', lambda: 'the digest of an edited lab/health.py')
+    assert health.cache_key(run) != key
+    assert later()['state'] == 'flagged' and len(calls) == 4
+    assert later()['state'] == 'flagged' and len(calls) == 4
+    monkeypatch.setattr(health, 'source_digest', source_digest)
+    assert health.cache_key(run) == key and later()['state'] == 'flagged' and len(calls) == 4
+    with open(run / 'metrics.jsonl', 'a', encoding='utf-8') as file:  # a changed metrics file: another key
+        file.write(json.dumps({'iteration': 301, 'steps': 301 * 4096}) + '\n')
+    assert later()['iteration'] == 301 and len(calls) == 5
+    # a run still training (no train_summary.json) is judged every time and nothing is kept; no store, the same
+    (run / 'train_summary.json').unlink()
+    assert later()['iteration'] == 301 and later()['iteration'] == 301 and len(calls) == 7
+
+
 def _cache(tmp_path, recorded: list, keys=(FAMILY,)):
     cache = tmp_path / 'cache'
     cache.mkdir(exist_ok=True)
@@ -322,6 +375,9 @@ def test_the_override_and_the_verdicts_are_no_part_of_the_compared_recipe():
     not the recipe's (``manifest.RUN_PATHS``), and the verdicts sit in ``run.json`` beside the manifest."""
     mine = {'schema': 1, 'arguments': {'seed': 1, 'allow_unhealthy_teacher': ['zol@d3first']}}
     before = {'schema': 1, 'arguments': {'seed': 1}}
+    assert manifest.same_recipe(mine, before) == ([], [])
+    # the frozen stop's switch too (Dec 22): it changes where a frozen run ends, not what trains
+    mine = {'schema': 1, 'arguments': {'seed': 1, 'no_frozen_stop': True}}
     assert manifest.same_recipe(mine, before) == ([], [])
 
 
@@ -414,6 +470,60 @@ def test_a_run_whose_updates_roll_back_is_a_collapse_with_its_iterations_named(t
     assert judged['verdict'] == 'collapse' and judged['checkpoints'][300]['collapse'] == [[1, 300]]
 
 
+def test_ten_rollbacks_in_a_row_are_frozen_with_the_first_iteration_and_the_checkpoint_before_named(tmp_path, capsys):
+    # 2.0.6.0 (gen7-darknut-5x05/c1: 87 updates in a row rolled back from it514 to its end): healthy rooms, every
+    # update from it205 on rolled back. FROZEN from the streak's tenth iteration (it214), so it210's checkpoint is
+    # still healthy and every later one is flagged; the flag names it205 and it180, the last checkpoint before it.
+    run = _write_run(tmp_path / 'run', 300, {'7:0x2a': _steady()}, CHECKPOINTS, rollback=lambda it: it >= 205)
+    judged = health.judge_run(run)
+    assert judged['verdict'] == 'collapse' and judged['last_healthy'] == 210
+    assert 'frozen' not in judged['checkpoints'][210]
+    for it, count in ((240, 36), (270, 66), (300, 96)):
+        verdict = judged['checkpoints'][it]
+        flag = verdict['flags'][0]
+        assert verdict['healthy'] is False and verdict['frozen'] == [[205, it]]
+        assert (flag['metric'], flag['value'], flag['limit']) == (health.FROZEN, count, 10)
+        assert (flag['window'], flag['checkpoint'], flag['holds']) == ([205, it], 180, True)
+    assert health.flag_text(judged['checkpoints'][240]['flags'][0]) == (
+        "FROZEN (KL rollback): 36 updates in a row rolled back, it205-240 (10 or more): the weights are it204's; "
+        "last checkpoint before it: it180")
+    # the run's, not a room's: every family's teacher is refused
+    assert health.checkpoint_health(run / 'ckpt.pt', ['zol@d3first'])['state'] == 'flagged'
+    with pytest.raises(health.Unhealthy, match='FROZEN'):
+        health.check_teachers({FAMILY: str(run / 'ckpt.pt')})
+    assert health.main([str(run)]) == 1
+    out = capsys.readouterr().out
+    assert 'final it300 collapse' in out and 'it210: healthy' in out and 'it205-240 (10 or more)' in out
+
+
+def test_nine_rollbacks_in_a_row_are_not_frozen_and_a_streak_that_ended_stays_named(tmp_path):
+    nine = _write_run(tmp_path / 'nine', 300, {'7:0x2a': _steady()}, CHECKPOINTS,
+                      rollback=lambda it: 205 <= it <= 213)
+    assert health.judge_run(nine)['verdict'] == 'healthy'
+    # ten, then the updates pass again (gen1-boss-aquamentus/s1's it666-675): no share COLLAPSE (10 of 20), FROZEN
+    # at every checkpoint from it214 on, its streak no longer running; no numbered checkpoint before a streak from it5
+    ten = _write_run(tmp_path / 'ten', 300, {'7:0x2a': _steady()}, CHECKPOINTS,
+                     rollback=lambda it: 205 <= it <= 214 or 5 <= it <= 14)
+    judged = health.judge_run(ten)
+    early, late = judged['checkpoints'][300]['flags']
+    assert judged['verdict'] == 'collapse' and 'collapse' not in judged['checkpoints'][300]
+    assert judged['checkpoints'][300]['frozen'] == [[5, 14], [205, 214]]
+    assert (early['checkpoint'], early['holds'], late['checkpoint'], late['holds']) == (None, False, 180, False)
+    assert health.flag_text(early).endswith("the weights are it4's; no numbered checkpoint before it")
+    assert judged['checkpoints'][180]['frozen'] == [[5, 14]] and 'frozen' not in health.judge(
+        health.read_series(ten / 'metrics.jsonl'), [13])['checkpoints'][13]
+
+
+def test_the_trailing_rollbacks_are_counted_over_the_rows_that_logged_them():
+    columns = health.Columns()
+    assert health.trailing_rollbacks(columns) == (0, None)
+    for iteration, rolled in enumerate((1, 0, 1, None, 1, 1), 1):       # it4: a row without the key (imitation)
+        columns.add(iteration, {} if rolled is None else {health.ROLLBACK_KEY: float(rolled)})
+    assert health.trailing_rollbacks(columns) == (3, 3)
+    columns.add(7, {health.ROLLBACK_KEY: 0.0})
+    assert health.trailing_rollbacks(columns) == (0, None)
+
+
 REAL_RUNS = Path.home() / 'triforce-shared' / 'runs'
 
 
@@ -423,7 +533,21 @@ def test_the_real_never_learning_run_is_a_collapse_and_a_healthy_one_is_not():
     boulder = health.judge(health.read_series(REAL_RUNS / 'gen5-ow-boulder' / 'c1' / 'metrics.jsonl'), [300])
     assert boulder['checkpoints'][300]['collapse'] == [[1, 300]]
     start = health.judge(health.read_series(REAL_RUNS / 'gen5-ow-start' / 'c1' / 'metrics.jsonl'), [300])
-    assert 'collapse' not in start['checkpoints'][300]
+    assert 'collapse' not in start['checkpoints'][300] and 'frozen' not in start['checkpoints'][300]
+    assert boulder['checkpoints'][300]['frozen'] == [[1, 300]]
+
+
+@pytest.mark.skipif(not (REAL_RUNS / 'gen7-darknut-5x05' / 'c1' / 'metrics.jsonl').is_file(), reason='no shared runs')
+def test_the_real_frozen_run_is_flagged_from_its_tenth_rollback_and_names_the_checkpoint_before():
+    # gen7-darknut-5x05/c1 (2.0.6.0, checkpoints every 100): it511-512 rolled back, then every update from it514 to
+    # its end at it600. The trainer's stop would have come at it523, 77 iterations sooner.
+    run = REAL_RUNS / 'gen7-darknut-5x05' / 'c1'
+    series = health.read_series(run / 'metrics.jsonl')
+    judged = health.judge(series, [500, 522, 523, 600], numbered=range(100, 601, 100))
+    assert all('frozen' not in judged['checkpoints'][it] for it in (500, 522))
+    assert judged['checkpoints'][523]['frozen'] == [[514, 523]]
+    flag = judged['checkpoints'][600]['flags'][0]
+    assert (flag['metric'], flag['value'], flag['window'], flag['checkpoint']) == (health.FROZEN, 87, [514, 600], 500)
 
 
 def test_training_logs_the_aimless_frames_and_long_episodes_by_start_room():
@@ -629,6 +753,14 @@ def test_a_probe_that_hides_is_reported_beside_the_measures_but_flags_nothing(tm
     assert health.read_health(run)['probes'][0]['hides'] is True
     assert health.run_health(run, 270, [FAMILY])['probes'] == [
         f'probe {FAMILY} 7x2a at 1 heart, no bomb: not run at it270 (python -m triforce.lab.health RUN --probe)']
+    # a sealed run's health.json of other settings (written before a recalibration, as every run's from before FROZEN):
+    # the run is judged again from its metrics, and the probe it played keeps its result
+    written = health.read_health(run)
+    health.write_health(run, {**written, 'settings': {**written['settings'], 'schema': health.SCHEMA - 1}})
+    record = health.run_health(run, None, [FAMILY])
+    assert record['source'] == f'metrics.jsonl ({health.HEALTH_NAME} of other settings)'
+    assert record['probes'] == [health.probe_text(found)]
+    health.write_health(run, written)
 
     # A flagged final: the probe is played on it and on the last healthy checkpoint, the one a teacher is then taken
     # from; lab.train does the same when a run ends.

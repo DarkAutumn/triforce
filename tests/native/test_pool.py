@@ -121,16 +121,21 @@ def test_chain_task_policies_and_room_events(states_dir):
 @pytest.mark.parametrize('hold', [True, False])
 def test_a_finished_chain_run_can_hold_its_last_frame(states_dir, hold):
     """hold_finished_frame: after a run ends, the next run's reset publishes nothing (the screen keeps the finished
-    run's last frame) and the env waits until set_hold(env, False).  Without it the next run plays at once."""
+    run's last frame) and the env waits until set_hold(env, False).  Without it the next run plays at once.
+
+    Rendering goes on only once the pool's first reset is done.  A pool starts that reset on its worker the moment it
+    is built and ``set_render`` acts from the env's next emulated frame, so a ``set_render`` right after the
+    constructor catches all, one or none of the reset's frames (two for ``start``, emulated within 2 ms), by how the
+    scheduler runs the two threads: this test read that count as every reset's and failed 6 times in 738 suites
+    (Dec 22; with a 1 ms sleep before ``set_render`` it fails every time)."""
     task = native.ChainTask(['ow-start'], 'd2first', seeds=[0, 1], max_steps=3, states_dir=str(states_dir),
                             hold_finished_frame=hold)
     with native.EnvPool(task, num_envs=1, seed=0) as pool:
-        pool.set_render(0, True)
         assert pool.wait_idle(timeout=30)
-        first_reset = pool.frame_counter(0)
-        assert first_reset > 0
+        pool.set_render(0, True)
+        assert pool.frame_counter(0) == 0                       # the first reset's frames: none published
         runs = [e['result'] for e in play_to_the_end(pool, [random_network().to_native()]) if e['type'] == 'run']
-        last_frame = first_reset + runs[0]['frames']
+        last_frame = runs[0]['frames']
         if hold:
             assert len(runs) == 1 and pool.active == 1         # parked: the next run reset already, unseen
             assert pool.frame_counter(0) == last_frame
@@ -139,7 +144,7 @@ def test_a_finished_chain_run_can_hold_its_last_frame(states_dir, hold):
             assert pool.frame_counter(0) > last_frame
         else:
             assert len(runs) == 2 and pool.active == 0
-            assert pool.frame_counter(0) == last_frame + first_reset + runs[1]['frames']
+            assert pool.frame_counter(0) > last_frame + runs[1]['frames']       # the next run's reset was shown
 
 
 def test_releasing_a_parked_env_after_close_is_an_error(states_dir):

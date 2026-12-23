@@ -1813,3 +1813,95 @@ here is scheduled; each names its first test.
   starts come from its own checkout's task, so darknut's 3x5b W (2.0.5.0 drew a full bag for half the resets) and 3x59
   N (exactly 4 or 8 bombs) read 835 against 488 frames for the same play. Give both sides the same drawn starts, or
   refuse a comparison whose draws differ.
+- **Fixed in 2.0.6.0 (PbrsFix, `853123bf`): the walking potential is held through a gap** (found by RewardHunt, Dec 22:
+  one step paid +293,031,584 at 7x0d; `gen7-wallmaster-7x0d/7x0d` it847 had a value loss of 4e24; mistakes M41). Open:
+  (1) retrain the 7x0d teacher on the fixed reward next generation and compare with it1300; (2) a health flag in
+  `lab.health` for `charts/reward_abs_max` above the bound or a value loss over 1,000, so a run says so itself; (3) a
+  20-iteration 7x0d smoke warm from `gen7-wallmaster-7x0d/7x0d-it000800`, where the blow-ups happened; (4) debug
+  assertions for the other crates in `release-tests` (11 asserts in policy, replay, zcore and zelda never run in the
+  suite).
+- **From TeacherTools (Dec 22), for the next generation's stage 1:** stamp every gen7 exit-check record with its draws
+  (`teacher_check --stamp-draws RECORD --base-code` its frozen worktree) before one is named in `--base-records`;
+  calibrate the WAIT floor (+0.10 of the frames) and the tables' 8-frame time floor on split halves; record rewards
+  in evaluation replays so the bomb read takes the reward's own verdict (the no-swing misses included); run
+  `teacher launch PLAN --run` once on a two-teacher plan with a room continuation before depending on it; give WAIT
+  share and drops taken the same spread-by-run rule as the bombs. Closed by the tool: "the exit check compares unlike
+  starts", "count WAIT in frames".
+- **Dec 22 closures and what is left of them (GenFixes):** the flaky pool test is fixed (`0c202e62`: the test's race;
+  1 in 62 runs before, 0 in 51 after). The KL-rollback freeze is flagged and stopped; still to do: continue
+  `gen7-darknut-5x05/c1` from it500 with and without `--rollback-lr-factor 0.5` on the same seed before any recipe
+  uses it, and what set off the step at it510 is open. The sampler is fixed (`451bcc16`): next generation, build the
+  index with it, sample, and read P2's snapshot check before a teacher trains. **19 strata ran short (212 visits):
+  7x1c W 63, 7x1a cave 33, 7x29 cave 28, 8x5e S 20, 6x68 S 16, 5x24 E 15: more games of the same habit will not
+  supply them; the demonstration rewrite could (re-walk a hurt visit to take the drop), to be designed.**
+- **The 32-tile cap, measured** (GenFixes, `~/zelda/research/genfixes/target32.md`; 227,430 decisions of 2.0.5.0's
+  games): 2.7% of decisions read 32 tiles or more, and another 2.7% read the same 1.0 with no path at all; 37 of 267
+  steps. Every visit of all 18 equipment-room steps (22-33% of their decisions), ox1e E>W 79%, 3x4b S 11.7% of
+  decisions (up to 63 in a row), 9x14 8.9%. No path: ox55 N 47%, 3x4a E 28%, 7x0d W 23%, 8x3f W 22%. For the next
+  observation schema: a longer scale, and "no path" told apart from "far".
+- **RewardHunt's shortlist (Dec 22; `~/zelda/research/reward-hunt/README.md`, 92 of 2.0.5.0's games scored with
+  training's own rewards; tool `crates/pool/examples/reward_score.rs` on branch `reward-hunt` `d7b78676`, to merge):**
+  - **A stall is nearly free in 29 of 34 tasks:** standing still for ever costs at most 2.6 discounted, and a stall
+    cutoff is not a failure in goriya, wallmaster, like-like and lanmola (the mechanism exists since round 34). 7x28's
+    stuck visit is worth -0.45 at entry (a clean pass +12.7); 14 of the 25 slowest wins stood 2.3 to 5.5 minutes in
+    9x14. A PPO arm candidate for 2.0.6.0 (the owner to say, it is a price).
+  - **Overworld bomb walls pay nothing for the wall** (`critic.rs:594` returns at level 0): the route's own bombs at
+    ox05 and ox2c net -0.42 and -0.23 every game; a mistake, small.
+  - **A cheated wall bomb nets more than Link's own** (+0.79 against +0.60: no term reads whether a bomb was granted),
+    and a missed bomb at Manhandla costs 0.25 and nothing else (5.4 laid, 2.0 cheated, 3.6 missed in a median win).
+  - **A far beam kill pays in rooms the route only crosses:** +0.49 return at entry for 21.6 frames, above 0 at 40 of
+    41 crossing doors. The beam terms should read the objective, or pay less in crossings.
+  - **A parried shot pays 0.50 (goriya's task 0.75), a sword hit 0.25:** 7x1b pays 5.87 a visit from parries against
+    1.66 from sword hits and an exit worth 3.51 at entry. Intended (round 40; the owner, Dec 5); listed for his eye.
+  - **No frame is charged:** the exit's 20 fades with the room's length; at 5x05 a second costs 0.14.
+  - Left to do when the queue is free: the 57 failures not yet scored (five 7-minute jobs) and the examples as
+    reward-play replays (one 8-minute job); commands in `~/zelda/research/handoff/RewardHunt.md`.
+- **The manifest does not see the heart-price table** (PPOPrep206, Dec 22): `triforce/heart_value.<route>.json` is
+  loaded from the module's root and only game.yaml and routes.yaml are hashed, so `--same-recipe-as` passes two runs
+  on different tables, and a table can only be swapped by a worktree of its own (2.0.6.0's heart arm: `ppo-206h`).
+  Hash it into the manifest, and let a task or `--data` name the table.
+- **The disassembly's stage 3 as C, paused for the queue** (AsmC, Dec 22; branch `asmc-3` `b3b1d000`): banks 0, 2 and 3
+  are written and compile (24 files); 5 are proven (bank 3's one file and four of bank 2), 19 are committed as not
+  proven. Resume when 2.0.6.0's jobs no longer fill the queue: `~/zelda/research/handoff/asmc-tools/proofs.md` has
+  the remaining proofs in order as ready commands and the default sweeps owed; the save-file routines are expected to
+  be provable on played and forced calls only. At the merge: `scripts/asmc/protos.py`, then `protodiff.py`.
+
+**The 100% line (Hundred, Dec 22; branch `hundred2`, `~/zelda/research/hundred/`):**
+
+Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hundred`" and "`hundred-wire`" by
+`hundred2` (`docs/hundred-wiring.md` stays on `hundred-wire`: it was not carried), and add:
+
+- **A candle fire's burn is credited a step late** (Hundred, Dec 22; `~/zelda/research/hundred/AUDIT.md` Finding 1).
+  The look-ahead starts when the fire comes to rest (`GameView::animation_state`: a fire is active in state `$22`
+  only), a step or more after CANDLE; a burn while it flies goes to whichever step it falls in. Paid once and in
+  full, to the wrong step. Before the candle is "uncapped" as a weapon: follow the fire from state `$21`
+  (`zelda::change`), and decide whether `fire_active` should too (an observation meaning change). The test is written
+  and ignored: `crates/zelda/tests/hundred_items.rs::a_candle_fires_burn_is_credited_to_the_step_that_lit_it`.
+- **Hearts are read in halves; a ringed hit can be invisible** (Hundred, Dec 22; AUDIT Finding 2).
+  `GameView::health` counts half hearts. With the blue ring a touch takes a quarter, with the red an eighth: off full
+  hearts `health_lost` is 0. For a run with the red ring (100%; any% before 2.0.3.0): read hearts in 256ths for the
+  reward, or leave it. A reward decision.
+- **Cheated candles are not in "uncheated"** (Hundred, Dec 22). The candle cheat's count (`cheated_candles`,
+  `_native.CHEAT_ITEMS`) is in every chain record at 0; `run_stats.ITEM_RUN_FIELDS` still lists bombs, keys and
+  rupees. When a route turns `cheats: {blue_candle: true}` on, add it there and read older stats files as 0.
+- **The wand's executor shares the attack's turn loop but not its swing wait** (Hundred, Dec 22).
+  `Executor::run_attack` keeps its own press-and-wait (it plays the split swing's turn); `press_and_wait` is the
+  wand's. When WAND becomes an action kind with the split swing's forms (action schema 6), the two become one.
+- **ox27's wrap rows `$55`-`$6D` land Link in a closed pocket of ox26** (HundredScout, Dec 15): to fence off in
+  game.yaml (`wrap_in: [7, 10]`) when ox27 and ox26 become route data.
+- **The 100% route as data: what is left after `hundred-a`** (`docs/routes/hundred.md` "The route as data"): cave
+  rooms for ten caves, waypoints for seven items, the wrap keys of ox26 and ox27, the `shortcut` entry and exit, the
+  bracelet's rock in the MOVE mask, the bomb-upgrade men and the letter as objectives, WAND.
+- **A walk resumed inside a stretch loses the stretch's plain doors** (Hundred, Dec 22; read in the code, not run:
+  `triforce/entry_states.py` `walk`). A resumption deletes every door whose route step is past `--start-step`
+  ("the abandoned branch"), and a stretch's plain way is walked only when the stretch's first clip step is crossed.
+  The plain steps' indexes lie between the clip way's and the rejoin's, so `--start-step` at a later clip step of
+  the stretch deletes the plain doors and never walks them again; nothing says so. Either refuse such a
+  `--start-step` naming the stretch's first step, or walk the branch again. (`d3first`'s stretches too.)
+- **`hundred-a`'s open route data** (Hundred, Dec 22): 2:0x4f has no `requires_bombs` (no bomb on demand at its N
+  wall; the walk leaves Level 4 with one bomb); its bomb reserves are `d3first`'s numbers, no `bomb_rules:`; 3:0x4b
+  is `clear: false`; the tags goriya (2:0x4f) and trap-room (2:0x3f) are a first guess; the lake has no plain way.
+  Each is one line of data and none is decided.
+- **The walk of `hundred-a` stands at step 73** (Hundred, Dec 22; `~/zelda/research/hundred/WALK.md`): 71 of 98
+  steps walked, none failed; the lake and Level 2 wait for the queue. Its states are not installed: installing makes
+  every task without `state_routes:` draw them.

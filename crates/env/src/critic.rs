@@ -381,10 +381,12 @@ pub struct GameplayCritic {
     /// What swing steps charged each pending bomb prediction early, by id (2.0.6.0, `docs/bomb-proximity.md` §8.3);
     /// its settlement charges only the rest ([`GameplayCritic::critique_settlement`]).
     charged: HashMap<u64, EarlyCharge>,
-    /// The room's last defined potential and the discounted frames since it (2.0.3.0, FableReward82 P1): a step
-    /// whose potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) is unshaped, and
-    /// the next defined one settles the whole gap from here ([`GameplayCritic::critique_movement`]).
-    last_potential: Option<(f64, u32)>,
+    /// The room's last defined potential (2.0.3.0, FableReward82 P1), held while Link has none: a state whose own
+    /// potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) reads as this one
+    /// ([`GameplayCritic::critique_movement`]; 2.0.6.0, PbrsFix: until then the gap's frames were kept beside it and
+    /// the next defined step paid it with their compound interest, without bound). None until the room's first
+    /// defined potential.
+    held_potential: Option<f64>,
     /// The weapon bombs of Link's in the room whose blast may still hurt, by object slot (`$10`, `$11`): the price of
     /// each if it hurts nothing (2.0.4.0, [`GameplayCritic::critique_wasted_bomb`]).
     bomb_watch: [Option<f64>; 2],
@@ -425,7 +427,7 @@ impl GameplayCritic {
             split_both: SPLIT_BOTH,
             orbiter_hits: HashMap::new(),
             orbiter_predicted: HashMap::new(),
-            last_potential: None,
+            held_potential: None,
             bomb_watch: [None; 2],
         }
     }
@@ -477,7 +479,7 @@ impl GameplayCritic {
         self.charged.clear();
         self.orbiter_hits.clear();
         self.orbiter_predicted.clear();
-        self.last_potential = None;
+        self.held_potential = None;
         self.bomb_watch = [None; 2];
     }
 
@@ -1443,19 +1445,26 @@ impl GameplayCritic {
     /// previous state's wavefront and steps with damage paid nothing, so closing on a monster after each shove paid
     /// again (7x1b: +2.8 a visit in the fight against +1.3 for every sword hit, `~/zelda/2.0.2.0-deaths-investigation.md`
     /// §7x1b). A step that enters a room pays none (the potential starts again in the new room, as a training episode
-    /// ends there). A step where Link stands off the wavefront (no target: the sword cursed in a fight, every target
-    /// gone; or none reachable) pays nothing either, and the next step where the potential is defined again pays
-    /// γ^(frames / 8) · Φ(now) − γ^(−gap / 8) · Φ(last defined), `gap` the frames from the last defined potential to
-    /// this step's start: the unpaid steps then read as a potential Φ(last) · γ^(−t / 8) (each step's term 0), so the
-    /// discounted sum still telescopes exactly. A retreat made while the targets were gone is charged when they
-    /// return (FableReward82 P1, the Bubble's curse; any net approach made in the gap is paid then too). The terms sit
-    /// outside the step's ±1 clamp and the lost-health halving ([`crate::rewards::StepRewards::value`]).
+    /// ends there). A state with no potential of its own (Link off the wavefront: no target, as with the sword cursed
+    /// in a fight or every target gone; or none he can walk to from his tile; or the game over) reads as
+    /// the room's last defined potential, held ([`GameplayCritic::held_potential`]; 2.0.6.0, PbrsFix): a step that
+    /// ends in one pays the standing share (γ^(frames / 8) − 1) · Φ(held), what a WAIT on a defined potential pays, and
+    /// the step where the potential is defined again pays γ^(frames / 8) · Φ(now) − Φ(held). So the potential is one
+    /// of the env's state on every step, the discounted sum telescopes exactly through any gap, and no term is larger
+    /// than a potential (the room's longest way / [`PBRS_SCALE`]): a retreat made while the targets were gone is
+    /// charged when they return (FableReward82 P1, the Bubble's curse; any net approach is paid then too), and leaving
+    /// and re-entering a no-target state is worth what standing still is. From 2.0.3.0 to 2.0.5.x the gap's steps
+    /// paid nothing and the next defined step paid γ^(frames / 8) · Φ(now) − γ^(−gap / 8) · Φ(last defined): the same
+    /// present value, as one payment that grew without bound with the gap (7x0d, 16,622 frames at the W wall without
+    /// a potential: +293,031,584 on one step, RewardHunt, Dec 22). Before the room's first defined
+    /// potential nothing is paid. The terms sit outside the step's ±1 clamp and the lost-health halving
+    /// ([`crate::rewards::StepRewards::value`]).
     fn critique_movement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
         if change.entered_room() {
             self.room_steps = 0;
-            self.last_potential = None;
+            self.held_potential = None;
             return;
         }
         if change.health_lost != 0.0 {
@@ -1480,19 +1489,13 @@ impl GameplayCritic {
         if !self.pbrs {
             return;
         }
-        let then = match potential(prev, c.prev_wavefront) {
-            Some(old) => Some((old, 0)),
-            None => self.last_potential,
-        };
-        let Some(now) = potential(curr, c.wavefront) else {
-            self.last_potential = then.map(|(old, since)| (old, since + change.frames));
+        let then = potential(prev, c.prev_wavefront).or(self.held_potential);
+        let now = potential(curr, c.wavefront).or(then);
+        self.held_potential = now;
+        let (Some(old), Some(new)) = (then, now) else {
             return;
         };
-        self.last_potential = Some((now, 0));
-        let Some((old, since)) = then else {
-            return;
-        };
-        let shaped = pbrs_term(old, since, now, change.frames);
+        let shaped = pbrs_term(old, new, change.frames);
         if shaped > 0.0 {
             rewards.add(Outcome::reward("reward-pbrs-movement", shaped));
         } else if shaped < 0.0 {
@@ -1509,10 +1512,9 @@ pub fn potential(state: &GameView, wavefront: Option<&Wavefront>) -> Option<f64>
 }
 
 /// The PBRS term of a step of `frames` (the frames the trainer discounts: the item sub-screen's left out, as
-/// `Change::frames`) inside one room, to the potential `new` from the potential `old` read `gap` frames before the
-/// step's start (0 but after unshaped steps): γ^(frames / 8) · new − γ^(−gap / 8) · old ([`PBRS_GAMMA`],
-/// [`potential`]).
-pub fn pbrs_term(old: f64, gap: u32, new: f64, frames: u32) -> f64 {
-    let discount = |f: u32| PBRS_GAMMA.powf(f64::from(f) / PBRS_FRAMES_PER_DISCOUNT);
-    discount(frames) * new - old / discount(gap)
+/// `Change::frames`) inside one room, from the potential `old` to the potential `new`, each the state's own or the
+/// one held for it ([`GameplayCritic::critique_movement`]): γ^(frames / 8) · new − old ([`PBRS_GAMMA`],
+/// [`potential`]). Both are at most 0, so the term lies in [new, −old].
+pub fn pbrs_term(old: f64, new: f64, frames: u32) -> f64 {
+    PBRS_GAMMA.powf(f64::from(frames) / PBRS_FRAMES_PER_DISCOUNT) * new - old
 }

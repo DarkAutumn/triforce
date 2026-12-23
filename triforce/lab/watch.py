@@ -7,9 +7,10 @@ The owner, Dec 11: "Yes to a health check flag every so many iterations. Early i
 check in case of collapse?"  One check at every saved checkpoint covers both: a room the run never learned and a late
 collapse.  ``lab.train`` runs it at each numbered checkpoint from the metrics it logged (no evaluation, no file read
 but the resumed run's): a ``HEALTH:`` line in its log, the job's ``health`` for ``triforce job wait`` and ``list``,
-and ``health.json``'s ``watch`` beside ``lab.health``'s verdicts.  It never stops the training.  RUN (a run dir or a
-store run ``FAMILY/RUN``, live or finished, from any checkout) is judged the same way from its ``metrics.jsonl``;
-``--follow`` prints each new checkpoint's line as the run saves it.
+and ``health.json``'s ``watch`` beside ``lab.health``'s verdicts.  It never stops the training, but for a run frozen
+on the KL rollback (``Watcher.frozen``, asked after every iteration: ``lab.health``'s FROZEN, which ``lab.train``
+stops on).  RUN (a run dir or a store run ``FAMILY/RUN``, live or finished, from any checkout) is judged the same way
+from its ``metrics.jsonl``; ``--follow`` prints each new checkpoint's line as the run saves it.
 
 **From the training's metrics** (every (family, start room, entry): ``room/<room>/<entry>/...``):
 
@@ -24,7 +25,8 @@ store run ``FAMILY/RUN``, live or finished, from any checkout) is judged the sam
 - **COLLAPSE**: ``lab.health``'s success rule (its windows, best-so-far lower bound, z 2.5, 0.15 below) by room and
   entry, not by room (the room's entries summed hide one entry's fall).
 - ``lab.health``'s own flags (long tails, aimless, after the kill, curriculum tracks, starved families) at the
-  checkpoint, its success flags where no entry of the room is flagged.
+  checkpoint, its success flags where no entry of the room is flagged; the run's own (``health.RUN_WIDE``: the
+  rollback COLLAPSE and FROZEN) first in the line.
 
 A run still training is judged against its planned length (``health.planned_iterations``): its first 30% sets no
 level, as the finished run's ``health.json`` will judge it (judged on its rows so far, the early checkpoints of
@@ -162,9 +164,10 @@ def judge_metrics(series: health.Series, checkpoints: Iterable[int], judged: dic
                     flags.append({**row, 'kind': COLLAPSE})
         verdict = judged['checkpoints'].get(checkpoint) or {}
         fallen = {(f['family'], f['room'].split('/')[0]) for f in flags if f['kind'] == COLLAPSE}
-        for row in verdict.get('flags') or []:
-            if row['metric'] != 'success' or (row['family'], row['room']) not in fallen:
-                flags.append({**row, 'kind': LAB})
+        lab = [{**row, 'kind': LAB} for row in verdict.get('flags') or []
+               if row['metric'] != 'success' or (row['family'], row['room']) not in fallen]
+        flags = ([row for row in lab if row['metric'] in health.RUN_WIDE] + flags
+                 + [row for row in lab if row['metric'] not in health.RUN_WIDE])
         for row in flags:
             row['text'] = flag_text(row)
         result[checkpoint] = {'flags': flags, 'never_judged': never, 'lab': verdict.get('healthy')}
@@ -416,12 +419,14 @@ def keyed(watched: dict) -> dict:
 class Watcher:
     """``lab.train``'s side: the logged metrics as columns (``health.Columns``; a resumed run's file read once),
     and at each saved checkpoint the run judged (``watch_run``), its ``HEALTH:`` line printed, the job's ``health``
-    reported and ``health.json`` written with ``watch``.  Whatever fails is printed: the training goes on."""
+    reported and ``health.json`` written with ``watch``.  Whatever fails is printed: the training goes on.  After
+    every iteration ``frozen`` says whether the run is stuck on the KL rollback."""
 
     def __init__(self, run_dir: Path, log: Callable[[str], None] = print):
         self.run_dir = Path(run_dir)
         self.log = log
         self.columns = health.Columns()
+        self.told_frozen = False        # the streak running now was judged and its HEALTH: line printed
         metrics = self.run_dir / 'metrics.jsonl'
         try:
             if metrics.is_file():
@@ -451,6 +456,22 @@ class Watcher:
             self.log(f"HEALTH: {self.run_dir} it{iteration}: not judged ({type(error).__name__}: {error}); the "
                      f"training goes on")
             return None
+
+    def frozen(self, iteration: int, judged: bool = False) -> Optional[str]:
+        """``lab.health``'s FROZEN flag as text while the run's last ``health.ROLLBACK_STREAK`` updates or more were
+        all rolled back (a resumed run's earlier rows counted), else None.  The iteration a streak gets there the run
+        is judged as at a checkpoint (``checkpoint``: its ``HEALTH:`` line, the job's report, ``health.json``),
+        unless this iteration's checkpoint just was (``judged``).  The count is the rows' own
+        (``health.trailing_rollbacks``): a judgement that fails is printed and the flag still returned."""
+        count, first = health.trailing_rollbacks(self.columns)
+        if count < health.ROLLBACK_STREAK:
+            self.told_frozen = False
+            return None
+        if not self.told_frozen and not judged:
+            self.checkpoint(iteration)
+        self.told_frozen = True
+        numbered, _ = health.run_checkpoints(self.run_dir)
+        return health.flag_text(health.frozen_flag(count, first, iteration, numbered))
 
     def series(self) -> health.Series:
         return health.series_of(self.columns)
