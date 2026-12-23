@@ -5072,3 +5072,11 @@ holds the research, the design and the proof.
   before `hundred2` is merged. A shared teacher that serves both routes has any%'s shape. `hundred2` as it stands adds a
   record field and shared code to any%'s path (proven to change no play); it is reviewed against this rule before it
   becomes anyone's base. Questions 4 and 6-11 stay open.
+
+## 2026-12-23 — A higher Bubble price, tried once in 2.0.6.0 (the owner)
+
+"You may try a higher bubble penalty in 2.0.6.0. Try it once, and see if it helps." His Dec 18 ruling (0.05 a touch, "the
+current model is pretty good at dodging") stands for every other run. What was new: the time ledger's estimate that Bubble
+touches cost a win about 18 s (17.2 a win, 9x10 6.0 s and 7x49 3.1 s first). One arm on two seeds, a third combined arm's
+recipe with that price alone changed, the price set from what about 100 frames are worth in the recipe's own rewards. It
+helps if touches fall and the rooms get faster on both seeds with deaths and hits no worse.
