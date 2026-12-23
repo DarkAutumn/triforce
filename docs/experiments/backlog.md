@@ -1905,3 +1905,12 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
 - **The walk of `hundred-a` stands at step 73** (Hundred, Dec 22; `~/zelda/research/hundred/WALK.md`): 71 of 98
   steps walked, none failed; the lake and Level 2 wait for the queue. Its states are not installed: installing makes
   every task without `state_routes:` draw them.
+- **Reward changes agreed for the next generation** (the owner, Dec 22; decisions): (1) a wall opened with a cheated bomb
+  pays nothing for the wall, so the critic must know a granted bomb from Link's own; (2) `reward-beam-*` at range only
+  where the objective is a fight; (3) `reward-opened-bomb-wall` on the overworld (ox05, ox2c), the mistake at
+  `critic.rs:594`. The blocked shot stays. Each with a before-and-after table by room (preflight P12) and a count of
+  the steps it changes (mistakes M39).
+- **A network shape and an action set per route** (the owner, Dec 22: any% isn't polluted with 100%'s items, code or
+  network shape): the design to make before `hundred2` is anyone's base: which of the action kinds, observation
+  columns and schemas are global today, how a 100% network carries the wand while any%'s stays bit for bit as it is,
+  and how a teacher shared by both routes labels a 100% student's larger action set.

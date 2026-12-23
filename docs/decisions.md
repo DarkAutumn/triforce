@@ -5039,3 +5039,30 @@ holds the research, the design and the proof.
   set on unseen seeds reads each student's probability on the refused swings. The signal is thin (about 1% of the
   Olive Garden's rows edited): a trainer flag that weights the edited rows is prepared (`stage2-weight`,
   `66c9ad0d`) and used only if the twin does not learn it.
+
+## 2026-12-22 — The owner's answers: the stall arm, the reward shortlist, any% and 100%
+
+- **A stall is a failure, tried as a PPO arm in 2.0.6.0** (the owner: "Yes."): goriya, wallmaster, like-like and lanmola,
+  with its twin as control; whole games decide (plan item #312).
+- **Three rewards from RewardHunt, for the next generation** (the owner: "Fine for these. The blocked shot could come
+  down, but if there's no reason to change it... The block is super valuable, so learning it is important."):
+  - a wall opened with a cheated bomb pays nothing for the wall (today it nets +0.79 against +0.60 for Link's own);
+  - the long-range beam terms pay only where the room has to be fought, not in rooms the route only crosses;
+  - the blocked shot stays as it is.
+- **Any% and 100% are two networks** (the owner, answering `~/zelda/research/hundred/TWO-ROUTES.md` §5):
+  - *Question 1:* "No, one network for any%, one for 100%."
+  - *Question 2:* "Well we train them together because we'd need to land them at the same time for that version.
+    Training together means we land two models at the same time, not that we have to overlap the rooms and models. We
+    will overlap when the rooms have the same items, because there's no reason to train d3 separately when they have
+    the exact same items, but later stages shouldn't have the wand+sword item when that never happens for any%".
+    So: one version, two models landed together; a teacher is shared where both routes reach a room with the same
+    items, and is each route's own where the items differ.
+  - *Question 3:* "Winning then time at first. We'll eventually be time as long as we win."
+  - *Question 5, the wand as an action:* "For 100% absolutely. But again, 100% is its own thing. We aren't
+    \"polluting\" any% with 100%'s items, code, network shape. We are fully committed to finishing any%, then 100% will
+    come along...and we wills hare what we can and nto what we can't".
+- **What follows** (the lead): any% comes first and its network keeps its shape: 100%'s action kinds (the wand) and
+  item inputs belong to 100%'s network alone, so the code must carry a network shape and an action set per route
+  before `hundred2` is merged. A shared teacher that serves both routes has any%'s shape. `hundred2` as it stands adds a
+  record field and shared code to any%'s path (proven to change no play); it is reviewed against this rule before it
+  becomes anyone's base. Questions 4 and 6-11 stay open.
