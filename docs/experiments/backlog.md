@@ -7,6 +7,8 @@ named below with its place there.
 
 ## The program (the owner, Nov 21): the corrected d3 route, played by one network
 
+**The goal since Dec 18 (the owner): an uncheated win under 30:00 ("Our new and final goal is under 30 minutes for an
+uncheated win"; 108,177 frames; AGENTS.md "Goal").** It replaced the first north star, kept here as it stood:
 **The north star (the owner, Nov 27): "37 minutes or less from the time link is controllable to the time the game
 completes standing next to zelda."** From the first frame Link can be controlled to the frame he stands beside
 Zelda: 37 minutes = 133,419 frames (60.0988 frames a second). Every experiment reports what it does to a finished
