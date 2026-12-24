@@ -5129,3 +5129,20 @@ helps if touches fall and the rooms get faster on both seeds with deaths and hit
 +0.24 ± 0.05 and +0.47 ± 0.05 a visit, hits +0.08 ± 0.03 and +0.20 ± 0.03, frames -17 ± 8 and +60 ± 9; 9x10 touches level
 (+0.02, -0.07 ± 0.07), frames +12 ± 10 and +46 ± 11; seed 2 also dies more at 3x69 N and 9x04. Why touches rise with their
 price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at 9x10 in every arm that trains the door.
+
+## 2026-12-24 — 2.0.6.0's landing: which games count, and what stays out (the lead)
+
+- **The official games** are seeds 0-2499 and 2500-4999, as the tool plays them and paired with 2.0.5.0's 5,000. **The
+  headline is the second set, 2500-4999:** no candidate was trained on it or chosen by it. In the first, 0-999 gave the
+  PPO its starts, 1000-1299 were the arms' first whole games and 1300-2299 chose the network.
+- **The bomb rules stay as they are** (backlog, "The bomb ledger of the route": three sets of limits played with the
+  student; the owner's to change).
+- **Not in this landing:** the spoil aid, the weighted loss and the reward scorer (branches `spoil-aid`, `stage2-weight`,
+  `reward-hunt`), and the 100% route (`hundred2`).
+
+## TBD-PICK — 2.0.6.0 is `gen7-one/TBD-PICK` (the lead)
+
+- **What:** TBD-PICK.
+- **Why over the others**, on seeds 1300-2299, 1,000 whole games each: TBD-PICK.
+- **Checked before the landing:** the network plays the same on the landing's tree as where it was trained and chosen (20
+  whole games, equal in every decision): TBD-PICK (done for `r3c1-s1` on Dec 24).
