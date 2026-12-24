@@ -3,7 +3,8 @@
 What `AGENTS.md` said about the state of the project at each landing, newest first, as it stood there until `AGENTS.md`
 was trimmed on Dec 22, 2026. **Nothing here is a rule in force:** the rules are in `AGENTS.md`, and where the two
 differ `AGENTS.md` is right. Every line below is unchanged from the `AGENTS.md` it came from (r45-int `898dcb6c`; the
-Dec 18 block from main's, `9aa003f3`), but for two headings that said "stand" and now say "stood".
+Dec 18 block from main's, `9aa003f3`; the Dec 22 block from r45-int's `8fc8959e`), but for the headings that said
+"stand" and now say "stood".
 
 - **Part 1** is the "Where things stood" blocks with the round-by-round results.
 - **Part 2** is the long form of every bullet `AGENTS.md` now carries shortened (marked `[+]` there), and of the two it
@@ -13,6 +14,56 @@ Dec 18 block from main's, `9aa003f3`), but for two headings that said "stand" an
 When `AGENTS.md`'s "Where things stand" is replaced, the old block moves to the top of part 1, unchanged.
 
 # Part 1: where things stood
+
+## Where things stood (Dec 22, night)
+
+Written from the record on Dec 22. When this block is replaced, move it whole to the top of `docs/history.md`.
+
+- **The best model is 2.0.5.0, landed Dec 18** (tag `v2.0.5.0`; `docs/model-versions.md` "2.0.5.0" and
+  `docs/retrospectives/2.0.5.md`, both on `main` only): the fifth fresh generation's one network, `gen5-one/u2-s1`,
+  the store's current team. The regular boomerang never picked up, the split swing on (action schema 5, replay
+  version 8, observation schema 13). The whole game from power on, two official sets of 2,500: **3,333 of 5,000
+  (66.7%)**, 1,718 on seeds 0-2499 and 1,615 on fresh seeds 2500-4999; the median win 31:44.4; 75 uncheated wins,
+  **the best 30:43.714** (seed 3138). Its lost games end at Manhandla 3x4d (270), the Wizzrobes' 9x10 (159) and 9x30
+  (117), 7x28 (96, stuck) and 8x3e (80). Uncheated wins are few: without the boomerang the run is short of bombs.
+- **2.0.6.0 is in training on `r45-int`: stage 1 and stage 2 are done and PPO's first round is running.** Its record
+  is `docs/retrospectives/2.0.6.0-ledger.md`, kept current by the lead (what is settled, what is left and why), with
+  decisions 2026-12-18 to 2026-12-22. It was 2.0.5.1 until Dec 19: a fresh generation by 2.0.5.0's pipeline, the
+  demonstrations rewritten from 2.0.5.0's 5,000 games, and one big change, the bomb proximity in the observation
+  (observation schema 14, the only one this code reads; `docs/bomb-proximity.md`). The owner's directive (Dec 18): no
+  time limit; every teacher and the student held to wins and speed against 2.0.5.0's 5,000 games, room by room.
+  - **Stage 1** (closed Dec 22): the teachers `gen7-*`, the team `gen7-teachers`: 249 of 300 whole games from power on
+    (`gen5-teachers` 186 on the same seeds).
+  - **Stage 2** (Dec 22): the student `gen7-one/c1-768`, one 768-wide network copied from the teachers and corrected
+    once. Its two official sets: **1,483 of 2,000 (74.2%)** against 2.0.5.0's student's 1,167 on the same seeds (+15.8
+    ± 1.4), the median win 31:18.6, 93 uncheated wins, the best 30:30.9. Accepted for PPO (the lead, Dec 22). It is
+    under its teachers at 9x10 (Reverse C) and 3x4d, and worse than 2.0.5.0's student at 4x13 and 3x69.
+  - **PPO's first round** runs from the frozen `gen73`: base, heart, vire and its twin, then room arms for 4x13 W and
+    3x4d W. The heart arm runs from `ppo-206h`: a price table is swapped only by a worktree of its own.
+  - **Beside it:** an aided twin of the student (the spoil aid, a teacher aid at recording time, decisions 2026-12-22;
+    its recordings from `gen75`, the weight for the rows the aid edited on `gen72w`) and a seed-2 plain student, the
+    measure of student-to-student spread.
+- **Branches.** `main` is 2.0.5.0's landing and queue v2 (`VERSION` 2.0.5.0). All work is on `r45-int` (worktree
+  `../triforce-r45-int`): a piece of work is `triforce job setup NAME --from origin/r45-int --agent NAME`, merged
+  back by the lead only. `r45-int` does not have main's landing documents, and its `VERSION` file still says 2.0.4.0.
+- **The frozen worktrees of 2.0.6.0** (never merged into, rebuilt or edited): `../triforce-gen69` (r45-int
+  `af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`) trained the teachers; `gen72` (`6daafebb`) made the
+  student; `gen73` (`1e7dbd40`) runs PPO and `ppo-206h` its heart arm; `gen75` (`6d5323e0`) and `gen72w` (`66c9ad0d`)
+  are the aided twin's. 2.0.5.0 is played from main or a worktree at `v2.0.5.0` (`--team 2.0.5.0`).
+- **Queue v2** (Dec 18; "The job queue" below): the queue knows trainings (two at once, first to a freed place),
+  `--after JOB` chains a pipeline with no watcher script, and one full suite runs at a time.
+- **Room teachers** (the owner, Dec 20; decisions 2026-12-20): a room that holds its group back gets a teacher of
+  its own, which continues its group's network (trained without the room) rather than starting from scratch alone.
+  This generation: the Olive Garden 5x05 and Wallmaster's 7x0d and 1x45; from the next one: 7x1b W and Patra.
+- **A teacher with several runs fills its slots from the best of them**, by monster group or by room (the owner,
+  Dec 22; "Several runs of one teacher" and "Judging a teacher" below; `docs/training-preflight.md` P11). Walkers
+  was settled that way, from two runs.
+- **Reward play** (`reward-play.py`, `docs/reward-play.md`; the owner, Dec 19): the owner plays the game and
+  training's env scores each step, live and in total, recorded as a replay; it is for finding where the rewards pay
+  against the goals.
+- **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
+  together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's line,
+  `hundred2`, is reviewed against that rule before it becomes anyone's base.
 
 ## Where things stood (Dec 18)
 

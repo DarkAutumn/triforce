@@ -7,11 +7,11 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The best model: 2.0.5.0** (`gen5-one/u2-s1`; the store's current team, what `play-zelda.py` plays): 3,333 of
-5,000 whole games from power on (1,718 of 2,500 on seeds 0-2499, 1,615 of 2,500 on fresh seeds 2500-4999), the
-median win 31:44.4 (2.0.4.0 34:11.7), the best uncheated win 30:43.714, under the owner's #50 target of 30:45. The
-goal is now an uncheated win under 30:00 (the owner, Dec 18). The best is not always the newest (decisions
-2026-11-28): more games finished beyond noise wins; at parity, faster wins.
+**The best model: 2.0.6.0** (`gen7-one/TBD-PICK`; the store's current team, what `play-zelda.py` plays): TBD-PICK of
+2,500 whole games from power on on fresh seeds 2500-4999 (2.0.5.0 1,615), TBD-PICK of 2,500 on seeds 0-2499 (1,718),
+the median win TBD-PICK (31:44.4), the best uncheated win TBD-PICK (30:43.714). The goal is an uncheated win under
+30:00 (the owner, Dec 18). The best is not always the newest (decisions 2026-11-28): more games finished beyond noise
+wins; at parity, faster wins.
 
 ## What a version is here
 
@@ -33,7 +33,8 @@ goal is now an uncheated win under 30:00 (the owner, Dec 18). The best is not al
   `gen1-one/c1-768`, is **2.0.1.0**, stamped at its 1000-run chains; an improvement on it is 2.0.1.1, 2.0.1.2, ...;
   the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the third's, `gen3-one/a3-mwg-s1`,
   is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the fifth's, `gen5-one/u2-s1`, is
-  **2.0.5.0** (Dec 18); the next is 2.0.5.1.
+  **2.0.5.0** (Dec 18); the sixth's, `gen7-one/TBD-PICK`, is **2.0.6.0** (TBD-PICK; its teachers and networks are
+  `gen7-*`: the `gen6-*` teachers were 2.0.5.1's, a number given up on Dec 19).
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
 what the model was, a list of what it changed against the versions before it, by theme, and **Results**. A "segment"
@@ -948,6 +949,68 @@ and 4x11 (the backlog). 5x24's empty bag is made upstream at 5x65 (first-pass pi
 families that turn it on, so no 2.0.4.x or older team plays `d3first`. Replays are version 8; every older replay still
 verifies and plays. 2.0.4.0 is played from its own code: a worktree at `v2.0.4.0` (or `../triforce-gen51`) with
 `--team 2.0.4.0`.
+
+### 2.0.6.0 (Dec 18-TBD-PICK: r45-int's code at `1e7dbd40`, `VERSION` at `6e8baf05` on `land-206`; landed TBD-PICK, tag `v2.0.6.0`; `docs/retrospectives/2.0.6.md`)
+
+The sixth fresh generation, one network: `gen7-one/TBD-PICK`, a 768-wide `hitnet` in every `d3first` slot, every
+weight trained from scratch in this generation: twenty group and room teachers (`gen7-teachers`), one student
+copied from them and corrected once (`gen7-one/c1-768`), then PPO from the student. The pick: TBD-PICK. It was 2.0.5.1
+until Dec 19 (decisions 2026-12-19): every input built for 2.0.5.1 is kept, and its one big change gave it a new number.
+
+- **The bomb proximity** (observation schema 14, `docs/bomb-proximity.md`; decisions 2026-12-19): per monster how near
+  it is to the live bomb's blast (0 for a Darknut whose shield parries it), and where the live bomb is and how long it
+  has to burn. Never whether it will hit. `entity_features` 41 wide, `link` 104.
+- **The swing that spoils a bomb is charged on its own step** (decisions 2026-12-20), for any monster the bomb would
+  have caught had Link waited; before, the cost came when the bomb ended, 30-80 frames later.
+- **The split swing's price** (the owner, Dec 15): 0.6 of a plain hit for one side, 2.0 for both (2.0.5.0's 0.85 and
+  1.7).
+- **The walking potential held through a gap** (decisions 2026-12-22): where Link has no way to a target the last
+  potential stands, so no step's pay grows with the wait. The teachers trained before it; PPO trained on it.
+- **The demonstrations rewritten** (`docs/demo-rewrite.md`): 150 visits a route step mined from 2.0.5.0's 5,000 games,
+  1,790 of them with a wrong swing or a missed or spoiled bomb, 1,788 played again right. 911,257 rows, no damage in any.
+- **Play:** the cave wait counted from the cave's own setup, the whirlwind's return, the dock warp's facing, Ganon's
+  opening (−168 ± 19 frames a visit), a missed ox55 warp no longer skipping the meat and the arrows, and the Burn Unit
+  (5x66) allowed one bomb with 4 or more in the bag and two Gibdos alive (the owner, Dec 18).
+- **The dock warps taught:** a missed whirlwind at ox3f or ox55 ends the episode as a failure, and 15% of ow-zora's
+  resets start on a dock's spot over the Zora's whole cycle.
+- **The reset's bombs** follow 2.0.5.0's arrivals (`chain_bombs` 0.8, `bombs_share` 1.0); the Darknuts' two draws of
+  their own (3x59 N, 3x5b W) are gone.
+- **Room teachers:** the Olive Garden (5x05) has its own, continued from the Darknuts' network; Wallmaster's two as in
+  2.0.5.0. The walkers' slots are filled from two runs by monster group (the owner, Dec 22).
+- **Training data**: trajectories `261219-gen15d`, demonstrations `261219-gen14`, harvested arrivals `261219-gen7h`.
+- **Stage 1** (Dec 19-22, `../triforce-gen69`, `gen70`, `gen71`): `gen7-teachers`; their whole game from power on 249 of
+  300 (seeds 1000-1299; `gen5-teachers` 186).
+- **Stage 2** (Dec 22, `../triforce-gen72`): `gen7-one/im768` (209 of 300), one correction `gen7-one/c1-768` (221 of 300;
+  officially 753 of 1,000 on seeds 0-999 and 730 on 1000-1999, 2.0.5.0's student 587 and 580).
+- **The PPO stage** (Dec 22-24, `../triforce-gen73`; two seeds an arm, starts from c1-768's whole games on seeds 0-999).
+  Goriya, Digdogger and the Wizzrobes trained free in every arm. What moved the whole game was giving the rooms that end
+  games their own share of the games beside them: `r3` gives 3 of 28 to Manhandla 3x4d, 3 to Reverse C 9x10 and 2 to
+  3x69. And training on: at 200 iterations its two seeds win 1,604 of 2,000 fresh games (seeds 1300-2299), at 400 they
+  win 1,771 (905 and 866), 7.6 ± 1.1 s faster than the best 100-iteration recipe where all won. A Bubble price of 0.20
+  did not help (decisions 2026-12-23). The lead picked TBD-PICK.
+
+**Results.** The official measurement is the whole game from console power on, 2,500 runs a set, every run recorded
+(`~/triforce-shared/replays/2.0.6.0/1000/`: `route-po` seeds 0-2499, `route-po-fresh` seeds 2500-4999; played from
+`land-206`, r45-int's code). **The headline is `route-po-fresh`: TBD-PICK of 2,500 (TBD-PICK%)**, seeds no candidate was
+trained on or chosen by. `route-po`: TBD-PICK (TBD-PICK%); seeds 0-999 gave the training its starts, 1000-1299 were the
+arms' first reads and 1300-2299 chose the network, so it may read high. Together TBD-PICK of 5,000 (TBD-PICK%).
+**Speed** (`stats/speed.md`): the median win TBD-PICK (p10 TBD-PICK, p90 TBD-PICK), TBD-PICK wins inside 34:00, TBD-PICK
+uncheated wins (median TBD-PICK). The best any win TBD-PICK; **the best uncheated win TBD-PICK** (TBD-PICK seed TBD-PICK;
+the best run, TBD-PICK, in `best/` and git's `replays/`). **Against 2.0.5.0**, paired by seed with its two sets on the
+same seeds (`triforce stats speed --base`): seeds 2500-4999 TBD-PICK points, TBD-PICK s in the TBD-PICK games both won;
+seeds 0-2499 TBD-PICK points, TBD-PICK s in TBD-PICK. **Bombs:** TBD-PICK spoiled by a swing a game and TBD-PICK a win
+(2.0.5.0 2.76 ± 0.03 and 3.11 ± 0.03, the same count), of TBD-PICK and TBD-PICK used (43.8 and 50.1); TBD-PICK cheated a
+game.
+**Dungeon by dungeon** (`stats/dungeons.md`; a dungeon's games are those that entered it; 2.0.5.0 in brackets): Dungeon 3
+TBD-PICK (92.4%), 4 TBD-PICK (99.3%), 1 TBD-PICK (100.0%), 2 TBD-PICK (100.0%), 5 TBD-PICK (91.8%), 7 TBD-PICK (94.6%), 6
+TBD-PICK (98.8%), 8 TBD-PICK (97.8%), 9 TBD-PICK (86.6%). The record (`docs/runs250/2.0.6.0.json`, `test:
+official-sets`), room statistics (`room-stats.json`) and kept runs (`kept/`) are in `stats/`.
+
+**Known weaknesses.** Where the TBD-PICK lost games end: TBD-PICK. From the seeds that chose the network: TBD-PICK.
+
+**What this code no longer plays.** Every network of observation schema 13 or older is refused, so no 2.0.5.x or older
+team plays; `convert-model` widens none of them. Replays stay at version 8 and every older replay still verifies and
+plays. 2.0.5.0 is played from its own code: a worktree at `v2.0.5.0` with `--team 2.0.5.0`.
 
 ## The current workflow: the fresh generation (2.0.1.0)
 

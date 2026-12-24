@@ -12,52 +12,33 @@ shortened here: a bullet ending `[+]` kept its rules and the owner's words and l
 `docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block). The
 old words of the rules reworded on Dec 22 are its part 3.
 
-## Where things stand (Dec 22, night)
+## Where things stand (TBD-PICK: the landing's day)
 
-Written from the record on Dec 22. When this block is replaced, move it whole to the top of `docs/history.md`.
+Written at 2.0.6.0's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
 
-- **The best model is 2.0.5.0, landed Dec 18** (tag `v2.0.5.0`; `docs/model-versions.md` "2.0.5.0" and
-  `docs/retrospectives/2.0.5.md`, both on `main` only): the fifth fresh generation's one network, `gen5-one/u2-s1`,
-  the store's current team. The regular boomerang never picked up, the split swing on (action schema 5, replay
-  version 8, observation schema 13). The whole game from power on, two official sets of 2,500: **3,333 of 5,000
-  (66.7%)**, 1,718 on seeds 0-2499 and 1,615 on fresh seeds 2500-4999; the median win 31:44.4; 75 uncheated wins,
-  **the best 30:43.714** (seed 3138). Its lost games end at Manhandla 3x4d (270), the Wizzrobes' 9x10 (159) and 9x30
-  (117), 7x28 (96, stuck) and 8x3e (80). Uncheated wins are few: without the boomerang the run is short of bombs.
-- **2.0.6.0 is in training on `r45-int`: stage 1 and stage 2 are done and PPO's first round is running.** Its record
-  is `docs/retrospectives/2.0.6.0-ledger.md`, kept current by the lead (what is settled, what is left and why), with
-  decisions 2026-12-18 to 2026-12-22. It was 2.0.5.1 until Dec 19: a fresh generation by 2.0.5.0's pipeline, the
-  demonstrations rewritten from 2.0.5.0's 5,000 games, and one big change, the bomb proximity in the observation
-  (observation schema 14, the only one this code reads; `docs/bomb-proximity.md`). The owner's directive (Dec 18): no
-  time limit; every teacher and the student held to wins and speed against 2.0.5.0's 5,000 games, room by room.
-  - **Stage 1** (closed Dec 22): the teachers `gen7-*`, the team `gen7-teachers`: 249 of 300 whole games from power on
-    (`gen5-teachers` 186 on the same seeds).
-  - **Stage 2** (Dec 22): the student `gen7-one/c1-768`, one 768-wide network copied from the teachers and corrected
-    once. Its two official sets: **1,483 of 2,000 (74.2%)** against 2.0.5.0's student's 1,167 on the same seeds (+15.8
-    ± 1.4), the median win 31:18.6, 93 uncheated wins, the best 30:30.9. Accepted for PPO (the lead, Dec 22). It is
-    under its teachers at 9x10 (Reverse C) and 3x4d, and worse than 2.0.5.0's student at 4x13 and 3x69.
-  - **PPO's first round** runs from the frozen `gen73`: base, heart, vire and its twin, then room arms for 4x13 W and
-    3x4d W. The heart arm runs from `ppo-206h`: a price table is swapped only by a worktree of its own.
-  - **Beside it:** an aided twin of the student (the spoil aid, a teacher aid at recording time, decisions 2026-12-22;
-    its recordings from `gen75`, the weight for the rows the aid edited on `gen72w`) and a seed-2 plain student, the
-    measure of student-to-student spread.
-- **Branches.** `main` is 2.0.5.0's landing and queue v2 (`VERSION` 2.0.5.0). All work is on `r45-int` (worktree
-  `../triforce-r45-int`): a piece of work is `triforce job setup NAME --from origin/r45-int --agent NAME`, merged
-  back by the lead only. `r45-int` does not have main's landing documents, and its `VERSION` file still says 2.0.4.0.
-- **The frozen worktrees of 2.0.6.0** (never merged into, rebuilt or edited): `../triforce-gen69` (r45-int
-  `af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`) trained the teachers; `gen72` (`6daafebb`) made the
-  student; `gen73` (`1e7dbd40`) runs PPO and `ppo-206h` its heart arm; `gen75` (`6d5323e0`) and `gen72w` (`66c9ad0d`)
-  are the aided twin's. 2.0.5.0 is played from main or a worktree at `v2.0.5.0` (`--team 2.0.5.0`).
-- **Queue v2** (Dec 18; "The job queue" below): the queue knows trainings (two at once, first to a freed place),
-  `--after JOB` chains a pipeline with no watcher script, and one full suite runs at a time.
-- **Room teachers** (the owner, Dec 20; decisions 2026-12-20): a room that holds its group back gets a teacher of
-  its own, which continues its group's network (trained without the room) rather than starting from scratch alone.
-  This generation: the Olive Garden 5x05 and Wallmaster's 7x0d and 1x45; from the next one: 7x1b W and Patra.
-- **A teacher with several runs fills its slots from the best of them**, by monster group or by room (the owner,
-  Dec 22; "Several runs of one teacher" and "Judging a teacher" below; `docs/training-preflight.md` P11). Walkers
-  was settled that way, from two runs.
-- **Reward play** (`reward-play.py`, `docs/reward-play.md`; the owner, Dec 19): the owner plays the game and
-  training's env scores each step, live and in total, recorded as a replay; it is for finding where the rewards pay
-  against the goals.
+- **The best model is 2.0.6.0, landed TBD-PICK** (tag `v2.0.6.0`; `docs/model-versions.md` "2.0.6.0" and
+  `docs/retrospectives/2.0.6.md`; its ledger, `docs/retrospectives/2.0.6.0-ledger.md`): the sixth fresh generation's
+  one network, `gen7-one/TBD-PICK`, the store's current team. The bomb proximity in the observation (observation
+  schema 14, the only one this code reads; `docs/bomb-proximity.md`); action schema 5 and replay version 8 as before.
+  The whole game from power on, two official sets of 2,500: **TBD-PICK of 5,000**; the headline is the second, seeds
+  2500-4999, which no candidate was trained on or chosen by: **TBD-PICK of 2,500**. The first, TBD-PICK, holds the
+  seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The median win
+  TBD-PICK; TBD-PICK uncheated wins, **the best TBD-PICK** (seed TBD-PICK). Where its lost games end: TBD-PICK.
+- **Branches.** `main` holds everything of `r45-int` up to the landing. `land-206` is the landing's reference: `r45-int`
+  with main's own commits since Dec 18 brought in; TBD-PICK: the integration branch from here on.
+- **The frozen worktrees of 2.0.6.0:** `../triforce-gen69` (`af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`)
+  trained the teachers, `gen72` (`6daafebb`) the student, `gen73` (`1e7dbd40`) the PPO networks; the official sets were
+  played from `../triforce-land-206`. 2.0.6.0 is played from main. 2.0.5.0 is played from a worktree at `v2.0.5.0`
+  (`--team 2.0.5.0`).
+- **What main no longer plays:** every network of observation schema 13 or older (2.0.5.0 and before); every older
+  replay still verifies and plays.
+- **The store team** `2.0.6.0` is 2.0.2.0's team with the one network in every `d3first` slot, the room slots included
+  (Wallmaster's two, the Olive Garden, 7x1b); the default slots keep the old `d2first` networks. The teachers are
+  `gen7-teachers`.
+- **For the next generation, built and not used in 2.0.6.0:** 7x1b W and Patra as teachers of their own (`groups.yaml`);
+  the demonstration sample by strata; the 7x0d teacher on the walking potential that is held through a gap. On branches:
+  the spoil aid and the weighted loss (`spoil-aid`, `stage2-weight`), the reward scorer (`reward-hunt`), the bomb limits
+  (backlog, "The bomb ledger of the route").
 - **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
   together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's line,
   `hundred2`, is reviewed against that rule before it becomes anyone's base.
@@ -790,7 +771,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   `triforce store view TEAM --into DIR`. [+]
 - **Teams and teachers in the store** (`docs/data-layout.md`, `docs/store-paths.md`, `docs/lab.md`): runs as
   `<name>/<run>` with numbered checkpoints addressable as `<name>/<run>-itNNNNNN`; a team spec is `current` (the store's
-  current team: 2.0.5.0's today) plus slots: `current+@GROUP=genN-GROUP/RUN` fills every member family of a group
+  current team: 2.0.6.0's today) plus slots: `current+@GROUP=genN-GROUP/RUN` fills every member family of a group
   (`groups.yaml`; after the Wizzrobe split `@others` no longer covers `wizzrobe`: add `+@wizzrobe=...`); a later
   `+family@route=RUN` or `+@GROUP=` wins over an earlier one; `'+wallmaster@d3first[7x0d]=RUN'` (quoted: `[`) is a
   **room slot**, that one room by its own run over the family's and group's slots whatever the order written, a room the
@@ -858,8 +839,8 @@ Other agents can skip this section: these rules are the lead's own duties.
 
 ## Versioning and replays (the owner, Nov 11; the third number and model compatibility redefined Nov 23)
 
-- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (on Dec 22 main's says 2.0.5.0 and `r45-int`'s 2.0.4.0
-  while 2.0.6.0 trains: the bump is part of a landing; every version since 2.0.1.0 is in `docs/model-versions.md`). It
+- **One version, `MAJOR.MINOR.GEN.REV`, in the `VERSION` file** (2.0.6.0 since its landing; the bump is part of a
+  landing; every version since 2.0.1.0 is in `docs/model-versions.md`). It
   is the single source: `triforce.__version__` and `_native.VERSION` read it, `pyproject.toml` and `uv.lock`'s entry for
   the project repeat it (a bump updates both: uv rewrites a stale lock in any checkout that runs `uv run`) and the Cargo
   workspace version is its first three numbers (`tests/test_version.py` checks all of them).

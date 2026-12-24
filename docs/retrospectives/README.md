@@ -11,3 +11,4 @@ version before), where games ended, what we learned and the lead's mistakes. Eve
 - [2.0.3](2.0.3.md): 2.0.3.0 (Dec 3-8), the third fresh generation, no red ring, 44% of whole games won, the first clean golden path.
 - [2.0.4](2.0.4.md): 2.0.4.0 (Dec 8-13), the fourth fresh generation, 62% of whole games won and about 16 s slower a win; the heart price's scale and the teachers' habits.
 - [2.0.5](2.0.5.md): 2.0.5.0 (Dec 13-18), the fifth fresh generation, no boomerang, 67% of 5,000 whole games won, about 150 s faster a win, the best uncheated win 30:43.714.
+- [2.0.6](2.0.6.md): 2.0.6.0 (Dec 18-TBD-PICK), the sixth fresh generation, the bomb proximity, TBD-PICK of 2,500 fresh whole games won, the best uncheated win TBD-PICK; kept as it went in [its ledger](2.0.6.0-ledger.md).
