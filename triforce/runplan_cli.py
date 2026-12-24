@@ -444,7 +444,7 @@ def render_tree(view, tree: dict, frontier: list) -> list:
             if ref.get('node') == 'end' and node['ref'].get('node') == 'start':
                 walk(child, depth)
                 continue
-            icon = '' if 'phase' in ref else rp.ICON[child['state']] + ' '
+            icon = '' if 'phase' in ref else rp.ICON[view.item_look[ref['item']]] + ' '
             lines.append('  ' * depth + icon + child['text'])
             walk(child, depth + 1)
     walk(tree, 1)
@@ -458,14 +458,14 @@ def _frontier_word(view, ref: dict) -> str:
         return f"phase {ref['phase'] if isinstance(ref['phase'], str) else view.state.phase(ref['phase'])['key']} " \
                f"(no items yet)"
     iid = ref['item']
-    state = view.item_state[iid]
-    if state == 'in_progress':
-        live = any(job['current'] and job['status'] == 'running' for job in view.jobs[iid])
-        word = 'results in' if view.results_in(iid) else 'running' if live else 'in progress'
-    elif state == 'blocked':
+    look = view.item_look[iid]
+    if look in ('in_progress', 'queued', 'no_job'):
+        word = ('results in' if view.results_in(iid) else 'queued' if look == 'queued'
+                else 'in progress' if look == 'no_job' or view.rows is None else 'running')
+    elif look == 'blocked':
         word = 'blocked: needs a person'
     else:
-        word = state
+        word = look
     return f"#{iid} ({word})"
 
 
@@ -494,13 +494,13 @@ def path_lines(view, pole: dict, target: str) -> list:
 def item_line(view, iid: int) -> str:
     item = view.state.items[iid]
     marks = [mark['text'] for mark in view.marks[iid]]
-    return (f"{rp.ICON[view.item_state[iid]]} {rp.label(item)} ({item['owner'] or '—'}) {view.state_phrase(iid)}"
+    return (f"{rp.ICON[view.item_look[iid]]} {rp.label(item)} ({item['owner'] or '—'}) {view.state_phrase(iid)}"
             + (f"  [{'; '.join(marks)}]" if marks else ''))
 
 
 def show_lines(view, all_items: bool) -> list:
     state = view.state
-    counts = view.counts(state.items)
+    counts = view.look_counts(state.items)
     lines = [f"plan {state.plan['version']} ({state.plan['status']}) · {len(state.items)} items: "
              + ' · '.join(f"{count} {rp.STATE_WORDS[name]}" for name, count in counts.items() if count)]
     if view.inconsistent:
@@ -513,7 +513,7 @@ def show_lines(view, all_items: bool) -> list:
         live = [iid for iid in ids if state.items[iid]['state'] != 'cancelled']
         pstate = view.phase_state[phase['id']]
         done_count = sum(1 for iid in live if view.item_state[iid] == 'done')
-        tally = ' '.join(f"{rp.ICON[name]}{count}" for name, count in view.counts(ids).items()
+        tally = ' '.join(f"{rp.ICON[name]}{count}" for name, count in view.look_counts(ids).items()
                          if count and name not in ('done', 'cancelled'))
         unmet = view.graph.unfinished(('s', phase['id'])) if not view.graph.problems else []
         waiting = ('  waiting on ' + ', '.join(
@@ -525,7 +525,9 @@ def show_lines(view, all_items: bool) -> list:
             for iid in ids:
                 lines.append(f"        {item_line(view, iid)}")
     lines.append('NOW')
-    groups = (('running', [iid for iid in state.items if view.item_state[iid] == 'in_progress']),
+    groups = (('running', [iid for iid in state.items if view.item_look[iid] == 'in_progress']),
+              ('in progress, no job running', [iid for iid in state.items if view.item_look[iid] == 'no_job']),
+              ('queued', [iid for iid in state.items if view.item_look[iid] == 'queued']),
               ('ready', [iid for iid in state.items if view.item_state[iid] == 'ready']),
               ('blocked', [iid for iid in state.items if view.item_state[iid] == 'blocked']),
               ('results in', [iid for iid in state.items if view.results_in(iid)]))

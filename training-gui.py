@@ -4302,10 +4302,10 @@ class FolderView(QWidget):
 RUNPLAN_FRAME = 0.1        # seconds between redraws of the moving icons and hatches while the tab is shown
 RUNPLAN_NOW_MAX = 230      # pixels: the NOW strip's first height at most (it scrolls; the splitter moves it)
 RUNPLAN_DETAIL = 440       # pixels: the detail pane's first width, at the board's right
-JOB_LOOKS = {'queued': 'ready', 'running': 'in_progress', 'completed': 'done', 'failed': 'blocked',
+JOB_LOOKS = {'queued': 'queued', 'running': 'in_progress', 'completed': 'done', 'failed': 'blocked',
              'interrupted': 'blocked', 'timeout': 'blocked', 'dead': 'blocked', 'skipped': 'blocked',
              'vanished': 'blocked', 'replaced': 'blocked',
-             'unreadable': 'planned'}     # a linked job's status drawn as the item state alike
+             'unreadable': 'planned'}     # a linked job's status drawn as the item look alike
 
 
 def plan_look(state: str, table: dict = runplan_board.STATES) -> tuple[str, QColor, str]:
@@ -4321,10 +4321,10 @@ def plan_icon(state: str, table: dict = runplan_board.STATES) -> tuple[str, QCol
 
 
 def ref_icon(plan: dict, ref: dict) -> tuple[str, QColor]:
-    """A graph node's icon: an item's state's, a phase's state's."""
+    """A graph node's icon: an item's look's, a phase's state's."""
     if 'item' in ref:
         item = plan_item(plan, ref['item'])
-        return plan_icon(item['state'] if item else 'planned')
+        return plan_icon(item['look'] if item else 'planned')
     phase = next((phase for phase in plan.get('phases') or [] if phase['key'] == ref.get('phase')), None)
     return plan_icon(phase['state'] if phase else 'waiting', runplan_board.PHASES)
 
@@ -4363,10 +4363,10 @@ def item_fraction(item: dict, now: float) -> float | None:
 
 
 def item_tip(item: dict) -> str:
-    """A card's tooltip: its title, state and owner, its marks with their reasons, why it is blocked, its time left
+    """A card's tooltip: its title, look and owner, its marks with their reasons, why it is blocked, its time left
     and its current jobs."""
     lines = [f"#{item['id']} {item['title']}",
-             f"{runplan_board.STATE_WORDS.get(item['state'], item['state'])} · {item.get('owner') or 'no owner'}"]
+             f"{runplan_board.STATE_WORDS.get(item['look'], item['look'])} · {item.get('owner') or 'no owner'}"]
     if item.get('blocked_text'):
         lines.append(f"blocked: {item['blocked_text']}")
     lines += [f"{runplan_board.MARK_WORDS.get(mark['mark'], mark['mark'])}: {mark['text']}"
@@ -4385,9 +4385,10 @@ def item_commands(item: dict) -> str:
 
 
 def paint_plan_icon(p: QPainter, center: QPointF, icon: str, color: QColor, radius: float = 7.0):
-    """A state's icon (``runplan_board``'s glyph) drawn as a shape: ✓ a filled disc with a check, ▶ a turning ring
-    round a triangle (as a running job's), ● a ring round a dot, ○ a ring, ■ a filled square, ✕ a cross, ∅ a struck
-    ring, ↯ a ring with a bolt, ! a ring with a bang, ✓? a disc with a question mark."""
+    """A look's icon (``runplan_board``'s glyph) drawn as a shape: ✓ a filled disc with a check, ▶ a turning ring
+    round a triangle (as a running job's), ◷ a still ring with a clock's hands (its jobs wait in the queue), ▷ a faint
+    still ring round a hollow triangle (in progress, no job), ● a ring round a dot, ○ a ring, ■ a filled square, ✕ a
+    cross, ∅ a struck ring, ↯ a ring with a bolt, ! a ring with a bang, ✓? a disc with a question mark."""
     x, y, r = center.x(), center.y(), radius
     rect = QRectF(x - r, y - r, 2 * r, 2 * r)
     inner = rect.adjusted(1, 1, -1, -1)
@@ -4421,6 +4422,19 @@ def paint_plan_icon(p: QPainter, center: QPointF, icon: str, color: QColor, radi
         p.drawArc(inner, int(-(time.monotonic() * 400) % 360 * 16), 110 * 16)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(color)
+        p.drawPolygon(QPolygonF([QPointF(x - r * 0.28, y - r * 0.42), QPointF(x + r * 0.46, y),
+                                 QPointF(x - r * 0.28, y + r * 0.42)]))
+    elif icon == '◷':
+        p.setPen(pen)
+        p.drawEllipse(inner)
+        p.drawLine(QPointF(x, y), QPointF(x, y - r * 0.55))
+        p.drawLine(QPointF(x, y), QPointF(x + r * 0.45, y))
+    elif icon == '▷':
+        p.setPen(QPen(with_alpha(color, 70), 1.8))
+        p.drawEllipse(inner)
+        outline = QPen(color, max(1.2, r / 5.5))
+        outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(outline)
         p.drawPolygon(QPolygonF([QPointF(x - r * 0.28, y - r * 0.42), QPointF(x + r * 0.46, y),
                                  QPointF(x - r * 0.28, y + r * 0.42)]))
     elif icon == '●':
@@ -4695,9 +4709,12 @@ def running_lines(plan: dict, item: dict) -> list[dict]:
     warnings = [word for job in live for word, shown in (('OVERRUN', job.get('overrun')),
                                                          (job.get('slow') or '', job.get('slow'))) if shown]
     lines = [plan_line(f"#{item['id']} {item['title']}  ·  {item.get('owner') or 'no owner'}", C.text, 10,
-                       QFont.Weight.Bold, plan_icon(item['state']))]
+                       QFont.Weight.Bold, plan_icon(item['look']))]
     if warnings:
         lines.append(plan_line(' · '.join(warnings), C.warn, 9, QFont.Weight.Bold, indent=1))
+    if item['look'] == 'queued':
+        lines.append(plan_line(' · '.join(f"job #{job['job']} queued, waiting" for job in live), C.muted, 9,
+                               indent=1))
     if not live:
         left = item.get('time_left_text')
         lines.append(plan_line(f"in progress since {plan_clock(item.get('started_ts'))}, no live job"
@@ -4751,8 +4768,8 @@ class NowRunning(Clickable):
         self.paint_card(p)
 
 
-NOW_COLUMNS = (('running', 'in_progress', 'RUNNING'), ('ready', 'ready', 'READY'), ('blocked', 'blocked', 'BLOCKED'),
-               ('results_in', 'results_in', 'RESULTS IN'))
+NOW_COLUMNS = (('running', 'in_progress', 'IN PROGRESS'), ('ready', 'ready', 'READY'),
+               ('blocked', 'blocked', 'BLOCKED'), ('results_in', 'results_in', 'RESULTS IN'))
 
 
 def now_lines(plan: dict, column: str) -> list[dict]:
@@ -4763,7 +4780,7 @@ def now_lines(plan: dict, column: str) -> list[dict]:
         item = plan_item(plan, item_id)
         if item is None:
             continue
-        icon = plan_icon('results_in', runplan_board.MARKS) if column == 'results_in' else plan_icon(item['state'])
+        icon = plan_icon('results_in', runplan_board.MARKS) if column == 'results_in' else plan_icon(item['look'])
         lines.append(plan_line(f"#{item['id']} {item['title']}  ({item.get('owner') or '—'})", C.text, 9.5,
                                QFont.Weight.DemiBold, icon, key=item['id']))
         if column == 'blocked':
@@ -4772,6 +4789,18 @@ def now_lines(plan: dict, column: str) -> list[dict]:
             ended = [f"job #{job['job']} {job.get('status')}" for job in item.get('jobs') or [] if job.get('current')]
             lines.append(plan_line(' · '.join(ended), C.muted, 9, indent=1, key=item['id']))
     return lines
+
+
+RUNNING_LOOKS = (('in_progress', 'running a job'), ('no_job', 'no job running'), ('queued', 'queued, waiting'))
+
+
+def running_heads(plan: dict) -> list[dict]:
+    """Under the running column's head: how many of its items run a job, have none, wait in the queue, each by its
+    icon (an empty kind left out)."""
+    looks = [item['look'] for item in map(lambda item_id: plan_item(plan, item_id),
+                                          (plan.get('now_strip') or {}).get('running') or []) if item]
+    return [plan_line(f"{looks.count(look)} {words}", C.muted, 9, QFont.Weight.DemiBold, plan_icon(look), indent=1)
+            for look, words in RUNNING_LOOKS if look in looks]
 
 
 class NowStrip(QWidget):
@@ -4809,7 +4838,8 @@ class NowStrip(QWidget):
             table = runplan_board.MARKS if column == 'results_in' else runplan_board.STATES
             count = len(strip.get(column) or [])
             self.heads[column].set_lines([plan_line(f"{title}   {count}", C.muted if not count else C.text, 9.5,
-                                                    QFont.Weight.Bold, plan_icon(state, table))])
+                                                    QFont.Weight.Bold, plan_icon(state, table))]
+                                         + (running_heads(plan) if column == 'running' else []))
             if column != 'running':
                 self.lists[column].set_lines(now_lines(plan, column) or
                                              [plan_line('none', C.faint, 9, indent=1)])
@@ -4873,7 +4903,7 @@ class RunPlanBoard(QWidget):
         self.update()
 
     def animating(self) -> bool:
-        return any(item['state'] == 'in_progress' for item in self.plan.get('items') or [])
+        return any(item['look'] == 'in_progress' for item in self.plan.get('items') or [])
 
     def card_at(self, point: QPointF) -> dict | None:
         return next((card for card in self.layout_['cards'] if rect_f(card['rect']).contains(point)), None)
@@ -4955,7 +4985,7 @@ class RunPlanBoard(QWidget):
         p.setPen(QPen(C.text if column['target'] else C.border, 1.6 if column['target'] else 1))
         p.setBrush(C.card)
         p.drawRoundedRect(head.adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
-        counts = phase.get('counts') or {}
+        counts = phase.get('looks') or {}
         total = sum(counts.get(state) or 0 for state in runplan_board.STATE_ORDER if state != 'cancelled')
         if column['folded']:
             p.setFont(font(10, QFont.Weight.Bold))
@@ -5005,7 +5035,7 @@ class RunPlanBoard(QWidget):
 
     def paint_card(self, p: QPainter, card: dict, item: dict):
         rect = rect_f(card['rect'])
-        icon, color, _ = plan_look(item['state'])
+        icon, color, _ = plan_look(item['look'])
         if card['pole']:
             p.setPen(QPen(C.text, 1.4))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -5089,12 +5119,12 @@ class RunPlanBoard(QWidget):
 
 
 def tree_lines(plan: dict, tree: dict, indent: int = 0) -> list[dict]:
-    """A blockers tree (``TREE``) as lines: each node's icon (an item's state, a phase's), its text, indented by
+    """A blockers tree (``TREE``) as lines: each node's icon (an item's look, a phase's state), its text, indented by
     depth; a node already shown says "see above" and is not repeated (its text says so)."""
     ref = tree.get('ref') or {}
-    table = runplan_board.STATES if 'item' in ref else runplan_board.PHASES
+    icon = ref_icon(plan, ref) if 'item' in ref else plan_icon(tree.get('state') or '', runplan_board.PHASES)
     lines = [plan_line(tree.get('text') or ref_label(plan, ref), C.faint if tree.get('repeat') else C.text, 9,
-                       icon=plan_icon(tree.get('state') or '', table), indent=indent, key=ref.get('item'))]
+                       icon=icon, indent=indent, key=ref.get('item'))]
     for child in tree.get('children') or []:
         if isinstance(child, dict):
             lines += tree_lines(plan, child, indent + 1)
@@ -5105,7 +5135,7 @@ def detail_lines(plan: dict, item: dict) -> tuple[list[dict], list[dict]]:
     """The detail pane of a card: (the lines above its jobs: title, facts, marks, what it waits for and its
     blockers; the lines under them: what needs it, its other links, its history, newest last)."""
     phase = next((phase for phase in plan.get('phases') or [] if phase['key'] == item['phase']), {})
-    facts = [runplan_board.STATE_WORDS.get(item['state'], item['state']), f"owner {item.get('owner') or 'none'}",
+    facts = [runplan_board.STATE_WORDS.get(item['look'], item['look']), f"owner {item.get('owner') or 'none'}",
              f"{phase.get('title') or item['phase']} ({item['phase']})"]
     if item.get('estimate'):
         facts.append(f"estimate {jobqueue.short(item['estimate'])}")
@@ -5119,7 +5149,7 @@ def detail_lines(plan: dict, item: dict) -> tuple[list[dict], list[dict]]:
         facts.append('done by its jobs completing (stored at the next `triforce plan settle`)')
     if item.get('manual'):
         facts.append('manual: its jobs never check it off')
-    head = [plan_line(f"#{item['id']} {item['title']}", C.text, 11, QFont.Weight.Bold, plan_icon(item['state'])),
+    head = [plan_line(f"#{item['id']} {item['title']}", C.text, 11, QFont.Weight.Bold, plan_icon(item['look'])),
             plan_line(' · '.join(facts), C.muted, 9, indent=1),
             plan_line(item.get('description') or '', C.muted, 9, indent=1)]
     if item.get('blocked_text'):
@@ -5450,12 +5480,12 @@ class RunPlanTab(QWidget):
     def _draw(self, now: float):
         plan = self.plan
         meta = plan['plan']
-        total = sum((plan.get('counts') or {}).values())
+        total = sum((plan.get('looks') or {}).values())
         status = f"{html.escape(meta['status'])} · {total} items"
         if plan.get('queue') == 'unreadable':
             status += f" · <span style='color:{C.warn.name()}; font-weight:700'>queue unreadable</span>"
         self.plan_status.setText(f"<span style='color:{C.muted.name()}'>{status}</span>")
-        self.plan_bar.set_counts(plan.get('counts') or {})
+        self.plan_bar.set_counts(plan.get('looks') or {})
         phases = runplan_board.column_order(plan)
         keys = [phase['key'] for phase in phases]
         if [self.target_combo.itemData(index) for index in range(self.target_combo.count())] != keys:
@@ -6267,7 +6297,7 @@ def web_runplan(document: dict, now: float) -> dict:
                                         if edge[0] != 'gate'] for item in plan.get('items') or []}}
         words = {phase['key']: runplan_board.phase_words(phase) for phase in plan.get('phases') or []}
         plans.append({**plan, 'items': items, 'view': {'targets': targets, 'now': columns, 'edges': edges,
-                                                        'phase_words': words}})
+                                                        'running_heads': running_heads(plan), 'phase_words': words}})
     return {**document, 'plans': plans}
 
 
@@ -7145,7 +7175,7 @@ function countsHtml(counts) {
 }
 
 function cardHtml(plan, item, pole, selected, related) {
-  const color = (LOOKS.states[item.state] || [0, 'muted'])[1];
+  const color = (LOOKS.states[item.look] || [0, 'muted'])[1];
   const marks = (item.marks || []).map(mark => {
     const [glyph, markColor, style] = LOOKS.marks[mark.mark] || ['?', 'muted', 'outline'];
     return `<span class="mk${style === 'badge' ? ' badge' : ''}" style="--c:var(--${markColor})" ` +
@@ -7153,12 +7183,12 @@ function cardHtml(plan, item, pole, selected, related) {
   }).join('');
   const blocked = item.state === 'blocked' && item.blocked_text;
   const aside = blocked ? item.blocked_text : (item.time_left_text || '');
-  const tip = [`#${item.id} ${item.title}`, `${LOOKS.state_words[item.state]} · ${item.owner || 'no owner'}`,
+  const tip = [`#${item.id} ${item.title}`, `${LOOKS.state_words[item.look]} · ${item.owner || 'no owner'}`,
     ...(blocked ? [`blocked: ${item.blocked_text}`] : []),
     ...(item.marks || []).map(mark => `${LOOKS.mark_words[mark.mark]}: ${mark.text}`)].join('\n');
   const cls = ['pc', item.state, pole && 'pole', selected && 'sel', related && 'rel'].filter(Boolean).join(' ');
   return `<div class="${cls}" data-item="${item.id}" style="--c:var(--${item.state === 'planned' ? 'faint' : color})" ` +
-    `title="${esc(tip)}"><div class="r1">${lookIcon(item.state, 'states')}#${item.id}` +
+    `title="${esc(tip)}"><div class="r1">${lookIcon(item.look, 'states')}#${item.id}` +
     `<span class="own">${esc(item.owner || '—')}</span>${pole ? '<span class="star">★</span>' : ''}</div>` +
     `<div class="tt">${esc(item.title)}</div><div class="r3">${marks}` + (item.fraction != null ?
       `<span class="thin"><span style="width:${pct(item.fraction)}%` +
@@ -7169,7 +7199,7 @@ function cardHtml(plan, item, pole, selected, related) {
 // A phase's column: its head (number, title, icon, its items by state, the counts, what it waits on), its cards,
 // its cancelled items folded into one line; a done or dropped phase folded to its head until clicked.
 function columnHtml(plan, phase, items, target, pole, selected, related) {
-  const key = esc(phase.key), counts = phase.counts || {};
+  const key = esc(phase.key), counts = phase.looks || {};
   const folded = FOLDED.includes(phase.state) && !rp.unfolded.has(phase.key);
   if (folded) {
     const total = LOOKS.order.filter(state => state !== 'cancelled').reduce((sum, state) => sum + (counts[state] || 0), 0);
@@ -7265,10 +7295,10 @@ function renderRunplan(doc) {
   if (message) { setText(msg, message[0]); msg.style.color = `var(--${message[1]})`; }
   $('#rp-body').hidden = !plan;
   if (!plan) return;
-  const total = Object.values(plan.counts).reduce((sum, count) => sum + count, 0);
+  const total = Object.values(plan.looks).reduce((sum, count) => sum + count, 0);
   setHTML($('#rp-status'), `${esc(plan.plan.status)} · ${total} items` + (plan.queue === 'unreadable' ?
     ' · <b style="color:var(--warn)">queue unreadable</b>' : ''));
-  setHTML($('#rp-bar'), segHtml(plan.counts) + countsHtml(plan.counts));
+  setHTML($('#rp-bar'), segHtml(plan.looks) + countsHtml(plan.looks));
   const phases = [...plan.phases].sort((a, b) => a.position - b.position);
   setHTML($('#rp-target'), phases.map(phase =>
     `<option value="${esc(phase.key)}">${phase.position}  ${esc(phase.title)}</option>`).join(''));
@@ -7284,11 +7314,11 @@ function renderRunplan(doc) {
 
   const items = new Map(plan.items.map(item => [item.id, item]));
   const strip = plan.now_strip || {};
-  const columns = [['running', 'in_progress', 'states', 'RUNNING'], ['ready', 'ready', 'states', 'READY'],
+  const columns = [['running', 'in_progress', 'states', 'IN PROGRESS'], ['ready', 'ready', 'states', 'READY'],
                    ['blocked', 'blocked', 'states', 'BLOCKED'], ['results_in', 'results_in', 'marks', 'RESULTS IN']];
   setHTML($('#rp-now'), columns.map(([column, state, table, title]) => {
     const ids = strip[column] || [];
-    const body = column === 'running' ?
+    const body = column === 'running' ? linesHtml(plan.view.running_heads) +
       ids.map(id => items.get(id)).filter(Boolean).map(item => `<div class="nr" data-item="${item.id}">` +
         linesHtml(item.running) + item.jobs.filter(job => job.current && job.counters.length).map(job =>
           '<div class="ctrs">' + job.counters.map(counter => counterHtml(counter, job.color)).join('') + '</div>')

@@ -4736,6 +4736,13 @@ holds the research, the design and the proof.
   - **The reset rule's table** was brought onto the walk (M25 again; `r43_seeds.py walk`). The three overworld doors
     it moved had their tracks explored again on it.
 
+## 2026-12-13 — No golden race at a landing (the owner)
+
+- **What:** a landing no longer races the golden path (`triforce land` plays none by default; `--golden` still
+  adopts one, `--golden-timeout` is gone); `best/` files the best whole run from power on alone (fewest cheated
+  items, then fewest frames). The run plan's landing phase has no golden item. 2.0.4.0 was the last version raced.
+- **Why:** the golden race stitched segments no game plays; the best whole run is a real game from power on.
+
 ## 2026-12-14 — Demonstrations mined from real play, beside the scripted ones (the owner)
 
 - **What:** demonstrations come from the best real room visits of earlier versions' whole games where a room has
@@ -4777,6 +4784,19 @@ holds the research, the design and the proof.
   2,500 games each instead of 1,000 ("ONLY for the final accepted model. This should help us get more replays to
   mine from"); candidates before the pick keep 1,000.
 
+## 2026-12-17 — 2.0.5.0's PPO: D goes forward, D0 out; K out (the lead)
+
+- **What:** of the two Digdogger arms, D (every arrival at 5x24, 7x1c, 7x39) goes into the union, not D0 (5x24's
+  arrivals with 0-3 bombs). Arm K (darknut free) is not unioned. The owner's rules behind both: the whole game first,
+  then speed; "the whole game from power on is the judge".
+- **Why D over D0:** both won their target against the student (5x24 at 0-3 bombs: D +20.1 / +20.7, D0 +23.4 /
+  +21.7), but D0 against its twin D was only +2.2 ± 1.2 pooled (1.8 SE, under the +2 SE rule) and its d5 from the
+  fresh arrivals −3.0 ± 1.9 (−1.6 SE) on seed 2, past the twin guard (no fresh-arrival scope worse than D by more than
+  1 SE). `~/zelda/research/ppo-205/README.md`.
+- **Why K out:** its target, 8x3e's wrong exits down, moved 1.8% → 0.6 / 0.8% (−1.2 ± 0.5 / −1.0 ± 0.5): about a
+  point of upside, against post-d8 −4.3 on seed 2, Dungeon 3 (whose Darknuts gen5's teacher plays far better than
+  2.0.4's) unread, and the 5x05 half-heart guard at 15 of 16 on both seeds. Its chains were skipped.
+
 ## 2026-12-18 — A landing is measured by its two official sets alone: no 250 test, no segment chains (the owner)
 
 - **What:** the owner: "I want you to drop the 250 runs and the 18x1000 segmented runs. With 5000 total games, you
@@ -4804,6 +4824,30 @@ holds the research, the design and the proof.
 - **Why:** 5,000 recorded games hold every room and route statistic the segment chains and the 250 test gave, from
   the play that counts (power on, whole games), with every game's replay to mine; the extra 18,250 runs a landing
   cost queue time and gave numbers from start states no game plays.
+
+## 2026-12-18 — 2.0.5.0 is `gen5-one/u2-s1` (the lead)
+
+- **What:** the union of goriya, Digdogger (D's pool) and the Wizzrobes freed together from n-s2 (U2), seed 1, is
+  2.0.5.0. U (the same union from g-s2) lost N's Dungeon 9 (d9 from the fresh arrivals −6.3 / −6.0 against c1-768):
+  G's training had drifted the held wizzrobe and U's shared steps did not relearn it. U2 failed its mirrored D9 guard
+  narrowly (d9 −6.0 ± 2.3 / −5.7 ± 2.3 against n-s2) but led the whole game on both seeds (300 games on seeds
+  1000-1299: 210 and 213 against c1-768's 173, n-s2 192, u-s1 201).
+- **Why u2-s1 over u2-s2**, by the rule the lead set before the sets were read: wins on the seeds no arm was chosen on
+  (1300-1999) decide first; within noise, the speed card decides (uncheated wins, then the median win, then wins
+  inside 34:00).
+  - Wins on 1300-1999: u2-s1 470, u2-s2 481 of 700, within noise (about 1.6 points, a standard error of about 2.5).
+  - Uncheated wins: u2-s1 16 against 11 on 1000-1999, 10 against 5 on 1300-1999. The median win 31:43.0 against
+    31:44.9. Supporting: u2-s2 had twice the 8x3e wrong-exit stalls (21 against 11).
+  - u2-s2 was better, within noise, in slightly more wins (694 against 680 on 1000-1999) and the faster best runs
+    (30:59.1 uncheated against 31:11.8).
+- **Against the student**, fresh seeds 1000-1999: u2-s1 680 of 1000, c1-768 580 (+10.0 ± 2.2 paired), −12.6 ± 2.1 s
+  on the games both won. Its landing: `docs/model-versions.md` "2.0.5.0".
+
+## 2026-12-18 — The goal: an uncheated win under 30:00 (the owner)
+
+- **What:** the owner: "Our new and final goal is under 30 minutes for an uncheated win." AGENTS.md "Goal". It
+  replaces the #50 target of 30:45 (Dec 15), which 2.0.5.0 reached (its best uncheated win 30:43.714). The speed
+  card's default thresholds are 30:00 and 30:45 (`run_stats.SPEED_THRESHOLDS`).
 
 ## 2026-12-18 — 2.0.5.1: the owner's directive ("take the time to get this one right")
 

@@ -454,7 +454,8 @@ triforce plan settle --agent A [--job ID]                             # stores t
 Reading (texts for agents; ASCII bars are allowed here, as in `triforce job list`):
 
 ```
-triforce plan show [--all]          # phases in order with counts, then NOW: running, ready, blocked (on what), results in
+triforce plan show [--all]          # phases in order with counts, then NOW: running, in progress with no job, queued,
+                                    # ready, blocked (on what), results in; ▶ a job runs, ◷ queued, ▷ no job
 triforce plan ready                 # what can start now, by phase
 triforce plan blockers ITEM | --phase P     # what blocks it, as a tree, with the frontier
 triforce plan path ITEM | --phase P         # the long pole, its time, its head and the last leg
@@ -606,14 +607,18 @@ PLAN = {"plan": {"id", "version", "title", "doc", "status", "created_ts", "creat
         "queue": "ok" | "unreadable",                 # unreadable: every job's "status" is "unreadable"
         "inconsistent": str | None,                   # derive's message; then the lists below may be empty
         "counts": COUNTS,                             # every item of the plan by shown state
+        "looks": LOOKS,                               # every item of the plan by look (what the bars and icons draw)
         "default_target": str | None,                 # the earliest phase that is waiting (the target line's default)
         "phases": [PHASE, ...],
         "items": [ITEM, ...],
         "now_strip": {"running": [int], "ready": [int], "blocked": [int], "results_in": [int]},
-                                                      # item ids; running = every item shown in progress
+                                                      # item ids; running = every item shown in progress, by look:
+                                                      # a job running first, then no job, then queued
         "unplanned": [JOB_ROW_SUMMARY, ...],          # running jobs-lane jobs linked to no item of an active plan
         "who": [{"agent": str, "items": [int], "unplanned": [int]}, ...]}   # by agent name
 COUNTS = {"planned": int, "ready": int, "in_progress": int, "blocked": int, "done": int, "cancelled": int}
+LOOKS = COUNTS but "in_progress" split: {"in_progress": int (a job running, or the queue unreadable),
+                                        "queued": int (its live jobs all queued), "no_job": int (none live), ...}
 PHASE = {"key", "title", "description", "position": int,
          "state": "empty" | "dropped" | "done" | "done_rests" | "active" | "open" | "waiting",
          "rests_on": int | None,                      # the root item, for "done_rests"
@@ -621,7 +626,7 @@ PHASE = {"key", "title", "description", "position": int,
          "gate_met": bool, "gate_text": str,          # "waiting on data, #21 Every change merged" / "gate not met" / ""
          "items": [int],                              # its items in order, cancelled ones included
          "closing": int | None,                       # its closing item
-         "counts": COUNTS,
+         "counts": COUNTS, "looks": LOOKS,
          "target": TARGET}                            # the answers for "Before [this phase]": its start node
 TARGET = {"left": int,                                # unfinished items it waits for (transitively)
           "blockers": TREE,                           # root: the phase's start node
@@ -637,6 +642,8 @@ TREE = {"ref": REF, "state": str, "text": str,        # state: an item's shown s
 ITEM = {"id": int, "key": str | None, "title", "description", "phase": str, "position": int,
         "owner": str | None, "stored": "todo" | "doing" | "done" | "cancelled",
         "state": "planned" | "ready" | "in_progress" | "blocked" | "done" | "cancelled",
+        "look": the state, or for "in_progress": "in_progress" (a current job running, or the queue unreadable)
+                | "queued" (its current live jobs all queued) | "no_job" (none queued or running),
         "finished": bool, "closing": bool,
         "manual": bool,                               # --manual: never checked off by its jobs; "results_in" instead
         "auto_done": bool,                            # shown done because its jobs completed, not stored yet (settle)
@@ -676,11 +683,15 @@ waits on #3 and on `data`). Lists cut short with `...` are filled the same way i
            "status": "active", "created_ts": 1765200000.0, "created_by": "Lead"},
   "now": 1765300000.0, "queue": "ok", "inconsistent": null,
   "counts": {"planned": 1, "ready": 0, "in_progress": 1, "blocked": 1, "done": 1, "cancelled": 0},
+  "looks": {"planned": 1, "ready": 0, "in_progress": 1, "queued": 0, "no_job": 0, "blocked": 1, "done": 1,
+            "cancelled": 0},
   "default_target": "stage1",
   "phases": [
    {"key": "data", "title": "Data", "description": "", "position": 1, "state": "active", "rests_on": null,
     "gate": [], "gate_met": true, "gate_text": "", "items": [1, 2], "closing": null,
     "counts": {"planned": 0, "ready": 0, "in_progress": 1, "blocked": 0, "done": 1, "cancelled": 0},
+    "looks": {"planned": 0, "ready": 0, "in_progress": 1, "queued": 0, "no_job": 0, "blocked": 0, "done": 1,
+              "cancelled": 0},
     "target": {"left": 0, "blockers": {"ref": {"phase": "data", "node": "start"}, "state": "open",
                "text": "phase data can start", "repeat": false, "children": []},
                "frontier": [], "long_pole": {"refs": [], "seconds": 0.0, "unknown": 0, "text": ""},
@@ -689,6 +700,8 @@ waits on #3 and on `data`). Lists cut short with `...` are filled the same way i
     "gate": [{"ref": {"phase": "data", "node": "end"}, "finished": false, "backwards": false}],
     "gate_met": false, "gate_text": "waiting on data", "items": [3, 4], "closing": null,
     "counts": {"planned": 1, "ready": 0, "in_progress": 0, "blocked": 1, "done": 0, "cancelled": 0},
+    "looks": {"planned": 1, "ready": 0, "in_progress": 0, "queued": 0, "no_job": 0, "blocked": 1, "done": 0,
+              "cancelled": 0},
     "target": {
      "left": 1,
      "blockers": {"ref": {"phase": "stage1", "node": "start"}, "state": "waiting",
@@ -707,7 +720,8 @@ waits on #3 and on `data`). Lists cut short with `...` are filled the same way i
                   "text": "phase data, 1 of 2 done: #1 Tracks rebuilt and pinned is the last"}}}],
   "items": [
    {"id": 1, "key": "tracks", "title": "Tracks rebuilt and pinned", "description": "", "phase": "data",
-    "position": 1, "owner": "Stage90", "stored": "doing", "state": "in_progress", "finished": false,
+    "position": 1, "owner": "Stage90", "stored": "doing", "state": "in_progress", "look": "in_progress",
+    "finished": false,
     "closing": false, "hold": null, "blocked_text": null, "marks": [],
     "estimate": 3600.0, "time_left": 2400.0, "time_left_text": "~40m", "over_estimate": false,
     "created_ts": 1765200100.0, "created_by": "Lead", "started_ts": 1765298800.0, "ended_ts": null,
@@ -858,12 +872,13 @@ that could not be read this scan (the job parts greyed, "queue unreadable", the 
   move now, its owner and state) and **the last leg** once a join on the pole is down to one ("last leg: stage1 13
   of 14 done, #57 Teacher: ganon"). Picking a phase is view state only (kept for the session); picking it scrolls the
   board to its column.
-- **The NOW strip**, four columns: running (one compact card per in-progress item: its title and owner over a
-  `CounterBar` for each of its live jobs' counters, drawn as the queue's cards draw them from the same `job_view` data,
-  with their rate and time left; SLOW and OVERRUN marked; job ids in the tooltip and the detail pane; an in-progress
-  item with no live job says "in progress since"), ready, blocked (with the hold reason or
-  the job's failure), results in. Under the strip, muted, and only while a plan is active: the running jobs of the
-  jobs lane linked to no item ("not in the plan").
+- **The NOW strip**, four columns: in progress (under its head, how many run a job, have none, wait in the queue,
+  each by its icon; then one compact card per in-progress item, those running a job first and the queued ones last:
+  its title and owner over a `CounterBar` for each of its live jobs' counters, drawn as the queue's cards draw them
+  from the same `job_view` data, with their rate and time left; SLOW and OVERRUN marked; job ids in the tooltip and
+  the detail pane; a queued item says which job waits; an in-progress item with no live job says "in progress
+  since"), ready, blocked (with the hold reason or the job's failure), results in. Under the strip, muted, and only
+  while a plan is active: the running jobs of the jobs lane linked to no item ("not in the plan").
 - **The phase board**: one column a phase, in order, scrolled both ways (fourteen teachers and fourteen reads don't
   fit 920 pixels). A done or dropped phase folds to its head (click to unfold); on opening, the board scrolls to the
   first phase that is not done. Each column's head: number, title, a state icon, a **segmented bar of its items by
@@ -895,10 +910,12 @@ Never red against green: there is no green anywhere. The states keep the window'
 bad, purple between, gold for what is moving, as `STATUS['running']` is `C.accent` for a running job), and each state
 also has its own icon, so no state is told by colour alone:
 
-| state | icon | colour |
+| look | icon | colour |
 |---|---|---|
 | done | ✓ | `C.ok` blue, solid |
-| in progress | ▶ (animated, as a running job's icon) | `C.accent` gold, moving hatch (`paint_fill`'s running style) |
+| in progress, a job running | ▶ (animated, as a running job's icon) | `C.accent` gold, moving hatch (`paint_fill`'s running style) |
+| in progress, queued: its live jobs all wait in the queue (by `--after` or for a place) | ◷ (a still ring with a clock's hands) | `C.accent` gold outline |
+| in progress, no job running: none queued or running (worked by hand, between jobs, results in) | ▷ (a faint still ring round a hollow triangle) | `C.accent` gold, solid, still |
 | ready | ● | `C.warn` purple outline |
 | planned | ○ | `C.idle` grey |
 | blocked | ■ | `C.bad` red, solid |
@@ -907,6 +924,11 @@ also has its own icon, so no state is told by colour alone:
 | out of order (mark) | ↯ | `C.warn` purple outline badge, the unfinished prerequisite in the tooltip |
 | anyway (mark) | ! | `C.text` outline badge, its reason in the tooltip |
 | rests on (mark) | ↯ | `C.muted` outline badge (the quieter out of order) |
+
+An item's icon is its **look** (`runplan.LOOKS`, the snapshot's `look`): its state, but an item in progress split by
+its current jobs, so a plan of forty queued trainings doesn't look like forty running ones (the owner, Dec 20). Only
+a running job turns. While the queue can't be read, an item in progress keeps ▶. The bars and counts split the same
+way (`looks`); `state` and `counts` keep the six states.
 
 A phase's head uses the same shapes: done ✓ blue, active ▶ gold, open ● purple, waiting ○ grey, dropped ✕ hatched,
 done-rests-on ↯ purple, empty ∅ purple with its "no items yet" in the bad colour (an empty phase blocks what is gated

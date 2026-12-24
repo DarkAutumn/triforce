@@ -16,6 +16,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from triforce import runplan as rp  # noqa: E402
 from triforce import runplan_board as board  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +45,11 @@ def counts(**given) -> dict:
     return {state: given.get(state, 0) for state in ('planned', 'ready', 'in_progress', 'blocked', 'done', 'cancelled')}
 
 
+def looks(**given) -> dict:
+    return {look: given.get(look, 0) for look in ('planned', 'ready', 'in_progress', 'queued', 'no_job', 'blocked',
+                                                  'done', 'cancelled')}
+
+
 def target(left=0, refs=(), head=None, last_leg=None, eta='') -> dict:
     return {'left': left, 'blockers': {'ref': {}, 'state': 'open', 'text': '', 'repeat': False, 'children': []},
             'frontier': [], 'long_pole': {'refs': list(refs), 'seconds': 0.0, 'unknown': 0, 'text': ''},
@@ -51,16 +57,18 @@ def target(left=0, refs=(), head=None, last_leg=None, eta='') -> dict:
 
 
 def phase(key, position, state, items, gate=(), **fields) -> dict:
+    shown = fields.pop('counts', counts())
     return {'key': key, 'title': key.title(), 'description': '', 'position': position, 'state': state,
             'rests_on': None, 'gate': [{'ref': ref, 'finished': done, 'backwards': False} for ref, done in gate],
             'gate_met': all(done for _, done in gate), 'gate_text': fields.pop('gate_text', ''), 'items': items,
-            'closing': None, 'counts': fields.pop('counts', counts()), 'target': fields.pop('target', target()),
-            **fields}
+            'closing': None, 'counts': shown, 'looks': fields.pop('looks', looks(**shown)),
+            'target': fields.pop('target', target()), **fields}
 
 
 def item(item_id, phase_key, position, state, title=None, **fields) -> dict:
     return {'id': item_id, 'key': None, 'title': title or f"Item {item_id}", 'description': '', 'phase': phase_key,
             'position': position, 'owner': fields.pop('owner', 'Lead'), 'stored': 'todo', 'state': state,
+            'look': fields.pop('look', state),
             'finished': state == 'done', 'closing': False, 'manual': False, 'auto_done': False, 'hold': None,
             'blocked_text': fields.pop('blocked_text', None), 'marks': fields.pop('marks', []),
             'estimate': None, 'time_left': None, 'time_left_text': '', 'over_estimate': False,
@@ -95,6 +103,7 @@ def plan_fixture() -> dict:
                  'status': 'active', 'created_ts': NOW - 9000, 'created_by': 'Lead'},
         'now': NOW, 'queue': 'ok', 'inconsistent': None,
         'counts': counts(planned=1, in_progress=1, blocked=1, done=3, cancelled=1),
+        'looks': looks(planned=1, in_progress=1, blocked=1, done=3, cancelled=1),
         'default_target': 'stage1',
         'phases': [
             phase('build', 1, 'done', [1, 2], counts=counts(done=2)),
@@ -241,9 +250,12 @@ def hue_is_green(color: str) -> bool:
 
 
 def test_every_state_and_mark_has_its_own_icon_and_a_colour_that_is_never_green(qapp):
-    table = {'done': ('✓', 'ok'), 'in_progress': ('▶', 'accent'), 'ready': ('●', 'warn'), 'planned': ('○', 'idle'),
-             'blocked': ('■', 'bad'), 'cancelled': ('✕', 'faint')}
+    table = {'done': ('✓', 'ok'), 'in_progress': ('▶', 'accent'), 'queued': ('◷', 'accent'),
+             'no_job': ('▷', 'accent'), 'ready': ('●', 'warn'), 'planned': ('○', 'idle'), 'blocked': ('■', 'bad'),
+             'cancelled': ('✕', 'faint')}
     assert {state: board.STATES[state][:2] for state in board.STATES} == table          # the design's table
+    assert set(board.STATES) == set(rp.LOOKS) == set(board.STATE_ORDER) == set(board.STATE_WORDS)
+    assert {look: rp.ICON[look] for look in rp.LOOKS} == {look: board.STATES[look][0] for look in rp.LOOKS}
     assert {mark: board.MARKS[mark][:2] for mark in ('results_in', 'out_of_order', 'anyway')} == {
         'results_in': ('✓?', 'warn'), 'out_of_order': ('↯', 'warn'), 'anyway': ('!', 'text')}
     icons = [icon for icon, _, _ in board.STATES.values()]
@@ -328,6 +340,83 @@ def test_the_tab_draws_its_empty_and_error_states(qapp):
     inconsistent['inconsistent'] = 'a cycle: #1 → #2 → #1'
     tab.show_document(document(inconsistent))
     assert 'the record is inconsistent: a cycle' in tab.message.text()
+
+
+def icon_image(icon: str, clock: float, monkeypatch):
+    """``paint_plan_icon``'s ``icon`` alone, gold, 40 pixels, at ``clock`` (``time.monotonic``)."""
+    from PySide6.QtGui import QImage
+    monkeypatch.setattr(gui.time, 'monotonic', lambda: clock)
+    image = QImage(40, 40, QImage.Format.Format_ARGB32)
+    image.fill(0)
+    p = gui.QPainter(image)
+    p.setRenderHint(gui.QPainter.RenderHint.Antialiasing)
+    gui.paint_plan_icon(p, gui.QPointF(20, 20), icon, gui.C.accent, 16)
+    p.end()
+    return image
+
+
+def queued_fixture() -> dict:
+    """``plan_fixture`` with two more items of phase data in progress: #8 its job queued, #9 no job."""
+    plan = plan_fixture()
+    running = plan['items'][2]['jobs'][0]
+    waiting = {**running, 'job': 5520, 'status': 'queued', 'tags': 'QUEUED after #5501', 'time_left': None,
+               'time_left_text': '', 'once_it_starts': True,
+               'row': {'id': 5520, 'status': 'queued', 'queued_ts': NOW - 600, 'estimate': 3600.0}}
+    plan['items'] += [item(8, 'data', 5, 'in_progress', 'Recording', look='queued', jobs=[waiting]),
+                      item(9, 'data', 6, 'in_progress', 'Hand fixes', look='no_job', started_ts=NOW - 300)]
+    data = plan['phases'][1]
+    data['items'] += [8, 9]
+    data['counts'] = counts(in_progress=3, done=1, blocked=1, cancelled=1)
+    data['looks'] = looks(in_progress=1, queued=1, no_job=1, done=1, blocked=1, cancelled=1)
+    plan['counts'] = counts(planned=1, in_progress=3, blocked=1, done=3, cancelled=1)
+    plan['looks'] = looks(planned=1, in_progress=1, queued=1, no_job=1, blocked=1, done=3, cancelled=1)
+    plan['now_strip']['running'] = [3, 9, 8]
+    return plan
+
+
+def test_running_queued_and_jobless_items_look_different_in_the_tab_and_the_web_view(qapp, monkeypatch):
+    """The owner, Dec 20: queued items are not drawn as running ones.  ▶ turns; ◷ (queued) and ▷ (no job) are other
+    shapes and still."""
+    running, queued, jobless = (icon_image(icon, 1.0, monkeypatch) for icon in ('▶', '◷', '▷'))
+    assert running != queued and running != jobless and queued != jobless
+    assert icon_image('▶', 1.3, monkeypatch) != running                  # the running one turns
+    assert icon_image('◷', 1.3, monkeypatch) == queued and icon_image('▷', 1.3, monkeypatch) == jobless
+    assert gui.JOB_LOOKS['queued'] == 'queued' and gui.JOB_LOOKS['running'] == 'in_progress'
+
+    plan = queued_fixture()
+    tab = gui.RunPlanTab()
+    tab.resize(1400, 900)
+    tab.show()
+    tab.show_document(document(plan))
+    qapp.processEvents()
+    assert tab.now.heads['running'].texts() == ['IN PROGRESS   3', '1 running a job', '1 no job running',
+                                                '1 queued, waiting']
+    assert [line['icon'][0] for line in tab.now.heads['running'].lines[1:]] == ['▶', '▷', '◷']
+    assert [card.key for card in tab.now.running] == [3, 9, 8]
+    assert [(line['icon'] or [None])[0] for line in tab.now.running[2].head.lines] == ['◷', None]
+    assert tab.now.running[2].head.texts()[1] == 'job #5520 queued, waiting'
+    assert tab.plan_bar.counts == plan['looks']
+    assert [state for state, _ in board.segments(plan['phases'][1]['looks'])] == [
+        'done', 'in_progress', 'no_job', 'queued', 'blocked', 'cancelled']
+    assert tab.board.animating()
+    tab.select(8)
+    assert tab.detail.head.lines[0]['icon'][0] == '◷' and tab.detail.head.texts()[1].startswith('in progress, queued')
+    assert 'in progress, queued · Lead' in gui.item_tip(gui.plan_item(plan, 8))
+    assert not tab.grab().isNull()
+    # nothing runs: nothing turns
+    still = queued_fixture()
+    still['items'][2]['look'] = 'queued'
+    tab.show_document(document(still))
+    assert not tab.board.animating()
+
+    page = gui.web_runplan(document(plan), NOW)['plans'][0]
+    assert [line['text'] for line in page['view']['running_heads']] == ['1 running a job', '1 no job running',
+                                                                       '1 queued, waiting']
+    assert {entry['id']: entry['look'] for entry in page['items'] if entry['id'] in (3, 8, 9)} == {
+        3: 'in_progress', 8: 'queued', 9: 'no_job'}
+    html = gui.web_page().decode()
+    assert '"queued": ["◷", "accent", "outline"]' in html and '"no_job": ["▷", "accent", "solid"]' in html
+    assert 'lookIcon(item.look' in html and 'phase.looks' in html and 'plan.view.running_heads' in html
 
 
 def test_picking_a_closed_plan_asks_the_next_scan_for_it(qapp):
