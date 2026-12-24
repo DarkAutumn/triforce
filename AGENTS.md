@@ -25,7 +25,7 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The median win
   TBD-PICK; TBD-PICK uncheated wins, **the best TBD-PICK** (seed TBD-PICK). Where its lost games end: TBD-PICK.
 - **Branches.** `main` holds everything of `r45-int` up to the landing. `land-206` is the landing's reference: `r45-int`
-  with main's own commits since Dec 18 brought in; TBD-PICK: the integration branch from here on.
+  with main's own commits since Dec 18 brought in. The next integration branch is cut from `main` after the landing.
 - **The frozen worktrees of 2.0.6.0:** `../triforce-gen69` (`af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`)
   trained the teachers, `gen72` (`6daafebb`) the student, `gen73` (`1e7dbd40`) the PPO networks; the official sets were
   played from `../triforce-land-206`. 2.0.6.0 is played from main. 2.0.5.0 is played from a worktree at `v2.0.5.0`
@@ -37,8 +37,7 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   `gen7-teachers`.
 - **For the next generation, built and not used in 2.0.6.0:** 7x1b W and Patra as teachers of their own (`groups.yaml`);
   the demonstration sample by strata; the 7x0d teacher on the walking potential that is held through a gap. On branches:
-  the spoil aid and the weighted loss (`spoil-aid`, `stage2-weight`), the reward scorer (`reward-hunt`), the bomb limits
-  (backlog, "The bomb ledger of the route").
+  the spoil aid and the weighted loss (`spoil-aid`, `stage2-weight`), the reward scorer (`reward-hunt`).
 - **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
   together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's line,
   `hundred2`, is reviewed against that rule before it becomes anyone's base.

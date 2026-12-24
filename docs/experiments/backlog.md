@@ -1862,6 +1862,8 @@ here is scheduled; each names its first test.
   loaded from the module's root and only game.yaml and routes.yaml are hashed, so `--same-recipe-as` passes two runs
   on different tables, and a table can only be swapped by a worktree of its own (2.0.6.0's heart arm: `ppo-206h`).
   Hash it into the manifest, and let a task or `--data` name the table.
+- **`triforce/chain_hp.d3first.json` grew threefold in a generation** (Landing206, Dec 24: 5.7 to 18.6 MB, 2.0.5.0's 5,000
+  games in place of 2,000): it could be stored compactly.
 - **The disassembly's stage 3 as C, paused for the queue** (AsmC, Dec 22; branch `asmc-3` `b3b1d000`): banks 0, 2 and 3
   are written and compile (24 files); 5 are proven (bank 3's one file and four of bank 2), 19 are committed as not
   proven. Resume when 2.0.6.0's jobs no longer fill the queue: `~/zelda/research/handoff/asmc-tools/proofs.md` has
