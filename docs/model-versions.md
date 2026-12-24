@@ -12,9 +12,9 @@ power on in **29:58.155** (seed 6799, Dec 24): nothing cheated, no edit in the r
 18, and he says it "meets the goal of the project". One game of the 3,000 the network had played by then
 ("2.0.6.0" below, "The record run").
 
-**The best model: 2.0.6.0** (`gen7-one/r3c1-s1`; the store's current team, what `play-zelda.py` plays): TBD-PICK of
-2,500 whole games from power on on fresh seeds 2500-4999 (2.0.5.0 1,615), TBD-PICK of 2,500 on seeds 0-2499 (1,718),
-the median win TBD-PICK (31:44.4), the best uncheated win of those 5,000 TBD-PICK (30:43.714). The best is not always
+**The best model: 2.0.6.0** (`gen7-one/r3c1-s1`; the store's current team, what `play-zelda.py` plays): 2,200 of
+2,500 whole games from power on on fresh seeds 2500-4999 (2.0.5.0 1,615), 2,200 of 2,500 on seeds 0-2499 (1,718),
+the median win 31:06.1 (31:44.4), the best uncheated win of those 5,000 30:21.034 (30:43.714). The best is not always
 the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
@@ -37,7 +37,7 @@ the newest (decisions 2026-11-28): more games finished beyond noise wins; at par
   `gen1-one/c1-768`, is **2.0.1.0**, stamped at its 1000-run chains; an improvement on it is 2.0.1.1, 2.0.1.2, ...;
   the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the third's, `gen3-one/a3-mwg-s1`,
   is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the fifth's, `gen5-one/u2-s1`, is
-  **2.0.5.0** (Dec 18); the sixth's, `gen7-one/r3c1-s1`, is **2.0.6.0** (TBD-PICK; its teachers and networks are
+  **2.0.5.0** (Dec 18); the sixth's, `gen7-one/r3c1-s1`, is **2.0.6.0** (Dec 24; its teachers and networks are
   `gen7-*`: the `gen6-*` teachers were 2.0.5.1's, a number given up on Dec 19).
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
@@ -954,7 +954,7 @@ families that turn it on, so no 2.0.4.x or older team plays `d3first`. Replays a
 verifies and plays. 2.0.4.0 is played from its own code: a worktree at `v2.0.4.0` (or `../triforce-gen51`) with
 `--team 2.0.4.0`.
 
-### 2.0.6.0 (Dec 18-TBD-PICK: r45-int's code at `1e7dbd40`, `VERSION` at `6e8baf05` on `land-206`; landed TBD-PICK, tag `v2.0.6.0`; `docs/retrospectives/2.0.6.md`)
+### 2.0.6.0 (Dec 18-24: r45-int's code at `1e7dbd40`, `VERSION` at `6e8baf05` on `land-206`; landed Dec 24, tag `v2.0.6.0`; `docs/retrospectives/2.0.6.md`)
 
 The sixth fresh generation, one network: `gen7-one/r3c1-s1`, a 768-wide `hitnet` in every `d3first` slot, every
 weight trained from scratch in this generation: twenty group and room teachers (`gen7-teachers`), one student
@@ -1000,19 +1000,23 @@ until Dec 19 (decisions 2026-12-19): every input built for 2.0.5.1 is kept, and 
 
 **Results.** The official measurement is the whole game from console power on, 2,500 runs a set, every run recorded
 (`~/triforce-shared/replays/2.0.6.0/1000/`: `route-po` seeds 0-2499, `route-po-fresh` seeds 2500-4999; played from
-`land-206`, r45-int's code). **The headline is `route-po-fresh`: TBD-PICK of 2,500 (TBD-PICK%)**, seeds no candidate was
-trained on or chosen by. `route-po`: TBD-PICK (TBD-PICK%); seeds 0-999 gave the training its starts, 1000-1299 were the
-arms' first reads and 1300-2299 chose the network, so it may read high. Together TBD-PICK of 5,000 (TBD-PICK%).
-**Speed** (`stats/speed.md`): the median win TBD-PICK (p10 TBD-PICK, p90 TBD-PICK), TBD-PICK wins inside 34:00, TBD-PICK
-uncheated wins (median TBD-PICK). The best any win TBD-PICK; **the best uncheated win TBD-PICK** (TBD-PICK seed TBD-PICK;
-the best run, TBD-PICK, in `best/` and git's `replays/`). **Against 2.0.5.0**, paired by seed with its two sets on the
-same seeds (`triforce stats speed --base`): seeds 2500-4999 TBD-PICK points, TBD-PICK s in the TBD-PICK games both won;
-seeds 0-2499 TBD-PICK points, TBD-PICK s in TBD-PICK. **Bombs:** TBD-PICK spoiled by a swing a game and TBD-PICK a win
-(2.0.5.0 2.76 ± 0.03 and 3.11 ± 0.03, the same count), of TBD-PICK and TBD-PICK used (43.8 and 50.1); TBD-PICK cheated a
-game.
+`land-206`, r45-int's code). **The headline is `route-po-fresh`: 2,200 of 2,500 (88.0 ± 0.7%)**, seeds no candidate was
+trained on or chosen by. `route-po`: 2,200 (88.0 ± 0.7%); seeds 0-999 gave the training its starts, 1000-1299 were the
+arms' first reads and 1300-2299 chose the network, so it could have read high, and it doesn't. Together **4,400 of 5,000
+(88.0 ± 0.5%)**.
+**Speed** (`stats/speed.md`): the median win 31:06.1 (p10 30:40.7, p90 31:37.5), 4,397 wins inside 34:00, 264
+uncheated wins (median 31:02.3). The best any win 30:01.766; **the best uncheated win of the sets 30:21.034**
+(`route-po-fresh` seed 4603; the best run, `2.0.6.0_d3first_single-run_single-network_128518f.tfreplay`, in `best/` and
+git's `replays/`, whose record says 30:21.051 by its own board frames, 109,443). No win of these 5,000 is under 30:00; the
+record run below is from other seeds. **Against 2.0.5.0**, paired by seed with its two sets on the same seeds (`triforce
+stats speed --base`, jobs #11427, #11428): seeds 2500-4999 +23.4 ± 1.2 points, −38.3 ± 1.1 s in the 1,419 games both won;
+seeds 0-2499 +19.3 ± 1.1 points, −39.7 ± 1.0 s in 1,526. Uncheated wins +4.5 ± 0.5 and +3.1 ± 0.5 points (264 against
+75). **Bombs** (1,000 of the 5,000 games, drawn at random): TBD-PICK spoiled by a swing a game and TBD-PICK a win
+(2.0.5.0 2.76 ± 0.03 and 3.11 ± 0.03 by the same count, over its 5,000), of TBD-PICK and TBD-PICK used (43.8 and 50.1);
+4.07 cheated a game over all 5,000 (2.0.5.0 4.34, in games that ended sooner).
 **Dungeon by dungeon** (`stats/dungeons.md`; a dungeon's games are those that entered it; 2.0.5.0 in brackets): Dungeon 3
-TBD-PICK (92.4%), 4 TBD-PICK (99.3%), 1 TBD-PICK (100.0%), 2 TBD-PICK (100.0%), 5 TBD-PICK (91.8%), 7 TBD-PICK (94.6%), 6
-TBD-PICK (98.8%), 8 TBD-PICK (97.8%), 9 TBD-PICK (86.6%). The record (`docs/runs250/2.0.6.0.json`, `test:
+97.3% (92.4%), 4 98.5% (99.3%), 1 99.9% (100.0%), 2 100.0% (100.0%), 5 97.5% (91.8%), 7 99.5% (94.6%), 6
+99.6% (98.8%), 8 97.9% (97.8%), 9 97.2% (86.6%). The record (`docs/runs250/2.0.6.0.json`, `test:
 official-sets`), room statistics (`room-stats.json`) and kept runs (`kept/`) are in `stats/`.
 
 **The record run.** Seed 6799, from the run-off that picked the network and so outside the official sets: **29:58.155 with
@@ -1021,7 +1025,9 @@ wrong exit. One game of the 3,000 the network played before the landing. The rep
 `2.0.6.0_d3first_single-run_single-network_135926f.tfreplay`, is in git's `replays/` and, with its time, source and seeds, in the
 store's `best/record-uncheated-under-30/`; its META says 2.0.4.0, the version of the tree it was played from (gen73).
 
-**Known weaknesses.** Where the TBD-PICK lost games end: TBD-PICK. From the seeds that chose the network: TBD-PICK.
+**Known weaknesses.** Where the 600 lost games end (494 deaths, 106 stuck): 8x3e 96 (91 of them stuck, not dead),
+Manhandla 3x4d 89, 4x13 68, 9x30 35, 9x04 27, 9x10 24, 5x47 24, 5x25 22. 4x13 is worse than in 2.0.5.0, 1.4% of its visits
+against 0.7%, and makes Dungeon 4 the one dungeon that lost ground beyond noise. 8x3e is no better: 2.1% against 2.0%.
 
 **What this code no longer plays.** Every network of observation schema 13 or older is refused, so no 2.0.5.x or older
 team plays; `convert-model` widens none of them. Replays stay at version 8 and every older replay still verifies and

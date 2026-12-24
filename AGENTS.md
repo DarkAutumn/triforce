@@ -12,18 +12,19 @@ shortened here: a bullet ending `[+]` kept its rules and the owner's words and l
 `docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block). The
 old words of the rules reworded on Dec 22 are its part 3.
 
-## Where things stand (TBD-PICK: the landing's day)
+## Where things stand (Dec 24)
 
 Written at 2.0.6.0's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
 
-- **The best model is 2.0.6.0, landed TBD-PICK** (tag `v2.0.6.0`; `docs/model-versions.md` "2.0.6.0" and
+- **The best model is 2.0.6.0, landed Dec 24** (tag `v2.0.6.0`; `docs/model-versions.md` "2.0.6.0" and
   `docs/retrospectives/2.0.6.md`; its ledger, `docs/retrospectives/2.0.6.0-ledger.md`): the sixth fresh generation's
   one network, `gen7-one/r3c1-s1`, the store's current team. The bomb proximity in the observation (observation
   schema 14, the only one this code reads; `docs/bomb-proximity.md`); action schema 5 and replay version 8 as before.
-  The whole game from power on, two official sets of 2,500: **TBD-PICK of 5,000**; the headline is the second, seeds
-  2500-4999, which no candidate was trained on or chosen by: **TBD-PICK of 2,500**. The first, TBD-PICK, holds the
-  seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The median win
-  TBD-PICK; TBD-PICK uncheated wins, the best TBD-PICK (seed TBD-PICK). Where its lost games end: TBD-PICK.
+  The whole game from power on, two official sets of 2,500: **4,400 of 5,000 (88.0%)**; the headline is the second, seeds
+  2500-4999, which no candidate was trained on or chosen by: **2,200 of 2,500** (2.0.5.0 1,615). The first, 2,200 too
+  (1,718), holds the seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The
+  median win 31:06.1; 264 uncheated wins, the best 30:21.0 (seed 4603). Its lost games end at 8x3e (96, 91 of them
+  stuck), Manhandla 3x4d (89), Gleeok's 4x13 (68, more than 2.0.5.0's 31), 9x30 (35), 9x04 (27) and 9x10 (24).
   **The record run is the first uncheated win under 30:00: 29:58.155**, seed 6799, from the run-off that picked the
   network (seeds 5000-6999), outside the official sets (`replays/`, and the store's `best/record-uncheated-under-30/`).
   The pick was close: `gen7-one/r2c2-s2` is level over 3,000 games and about 4 s faster (decisions 2026-12-24).
