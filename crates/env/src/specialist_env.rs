@@ -40,6 +40,7 @@ use rand_chacha::ChaCha8Rng;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::Arc;
+use zelda::bomb_check::{BombAudit, BombTry};
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
 use zelda::cheats::{CheatItem, CheatLedger, Grants, ItemCounts};
@@ -335,6 +336,7 @@ pub struct EnvSnapshot<S> {
     blocks: u32,
     boss: BossTransitions,
     bomb_stats: BombStats,
+    bomb_audit: BombAudit,
     clip_stats: ClipStats,
     clips_allowed: bool,
     pending_clips: Option<bool>,
@@ -343,8 +345,8 @@ pub struct EnvSnapshot<S> {
     episode_hits: u32,
     reward_total: f64,
     episode_rewards: IndexMap<&'static str, f64>,
-    // What real steps alone update (a simulated step leaves them): kept so `load` undoes a real step too (the split
-    // corpus's search plays its branches by real steps, `triforce.split_corpus`).
+    // What real steps alone update (a simulated step leaves them): kept so `load` undoes a real step too (the
+    // demonstration rewrite's search plays its branches by real steps, `triforce.demo_rewrite`).
     aimless: AimlessTracker,
     aimless_at: Option<AimlessState>,
     episode_aimless: AimlessSummary,
@@ -425,6 +427,10 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     blocks: u32,
     boss: BossTransitions,
     bomb_stats: BombStats,
+    /// Link's bombs this episode, laid to ended (2.0.5.1's demonstration rewrite, `zelda::bomb_check`).
+    bomb_audit: BombAudit,
+    /// The route's walls (`zelda::wall_fights::route_walls`) for the route named.
+    route_walls: Option<(String, Arc<Vec<(zelda::MapLocation, Option<zelda::Direction>)>>)>,
     clip_stats: ClipStats,
     /// The episode's route step exit and entry ([`TerminalInfo::target`]).
     episode_target: String,
@@ -515,6 +521,9 @@ pub struct EnvOptions {
     /// no RNG, spawn-cycle or edge-cell redraw, no fresh room, no banked kills (`Session::load` with
     /// `randomize_rng` and `fresh_room` off). Off everywhere else.
     pub exact_starts: bool,
+    /// Reward play (`docs/reward-play.md` §2): the cheated-items ledger grants and writes nothing
+    /// (`zelda::cheats::CheatLedger::set_natural`), so the env never edits a person's game. Off everywhere else.
+    pub natural_items: bool,
 }
 
 impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
@@ -570,7 +579,11 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             aimless_at: None,
             episode_aimless: AimlessSummary::default(),
             hearts: HeartTracker::default(),
-            cheats: CheatLedger::default(),
+            cheats: {
+                let mut cheats = CheatLedger::default();
+                cheats.set_natural(opts.natural_items);
+                cheats
+            },
             left_with: ItemCounts::default(),
             visits: opts.track_visits.then(VisitTracker::default),
             decision: None,
@@ -602,6 +615,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             blocks: 0,
             boss: BossTransitions::default(),
             bomb_stats: BombStats::default(),
+            bomb_audit: BombAudit::default(),
+            route_walls: None,
             clip_stats: ClipStats::default(),
             episode_target: String::new(),
             episode_entry: String::new(),
@@ -696,6 +711,79 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     /// (route, step) the episode's objectives follow.
     pub fn route(&self) -> (&str, Option<usize>) {
         (&self.route, self.route_step)
+    }
+
+    /// The episode's cheated-items ledger (reward play reads `would_grant` from it in natural mode).
+    pub fn cheats(&self) -> &CheatLedger {
+        &self.cheats
+    }
+
+    /// Link's bombs this episode, laid to ended (`zelda::bomb_check::BombAudit`; 2.0.5.1's demonstration rewrite).
+    pub fn bomb_audit(&self) -> &BombAudit {
+        &self.bomb_audit
+    }
+
+    /// The episode's route's walls (`zelda::wall_fights::route_walls`), worked out once a route.
+    fn route_walls(&mut self) -> Arc<Vec<(zelda::MapLocation, Option<zelda::Direction>)>> {
+        match &self.route_walls {
+            Some((route, walls)) if *route == self.route => walls.clone(),
+            _ => {
+                let walls = Arc::new(zelda::wall_fights::route_walls(self.session.game_map(), &self.route));
+                self.route_walls = Some((self.route.clone(), walls.clone()));
+                walls
+            }
+        }
+    }
+
+    /// The bomb check (`docs/demo-rewrite.md` §2.2): BOMB `action` played ahead from here and undone: what its
+    /// look-ahead credits as rewarding pays it, whether it lies in reach of a shut route wall, and whether it hits
+    /// something (a credited hit or stun, a route wall, or what a Dodongo does with it). None when it lays no bomb.
+    ///
+    /// No look-ahead credits a Dodongo's swallow or stun (the critic prices them after the fact), so a bomb laid
+    /// with a Dodongo in the room and nothing else credited is played to its end with no input after it (at most
+    /// [`SPOIL_WINDOW_FRAMES`]) and judged as the record judges it. A prediction: the Dodongo turns toward Link at
+    /// random moments (asm:Wanderer_MoveAndTurn), so later moves can change his path, and the record has the last word
+    /// (the smoke's 2x0e 1001/99, before: 1,652 branches discarded after the room alone passed the check).
+    pub fn check_bomb(&mut self, action: Action) -> Option<(BombTry, bool, bool)> {
+        let room = self.session.try_state()?.full_location();
+        let walls = self.route_walls();
+        let mut t = self.session.try_bomb(action).ok()??;
+        let wall = t.route_wall(&walls, room);
+        let mut hits = t.hits(wall);
+        if t.dodongo && t.credited.is_empty() && t.stuns.is_empty() && !wall {
+            let step = self.episode_steps as u32;
+            let mine = [(step, t.slot)];
+            let window = bomb_window(&mut self.session, &self.bomb_audit, &walls, step, &mine, action);
+            hits = window.as_ref().is_some_and(|(ended, _)| ended.iter().any(|e| !e.missed()));
+            t.frames += window.map_or(0, |(_, frames)| frames);   // the check's cost: both plays
+        }
+        Some((t, wall, hits))
+    }
+
+    /// The spoil check (`docs/demo-rewrite.md` §2.3): with one of Link's bombs live, `action` played from here and
+    /// then no input until every bomb live now has ended (at most [`SPOIL_WINDOW_FRAMES`]), undone; it fails when a
+    /// bomb settles spoiled by a swing touched in the window, or ends missed where the same window without `action`
+    /// (no input from here) doesn't. None with no bomb live. (fails, why: "spoiled" or "missed", frames played).
+    pub fn check_spoil(&mut self, action: Action) -> Option<(bool, &'static str, u32)> {
+        if !self.bomb_audit.live() {
+            return None;
+        }
+        let live = self.bomb_audit.live_bombs();
+        let walls = self.route_walls();
+        let step = self.episode_steps as u32;
+        let (ended, mut frames) = bomb_window(&mut self.session, &self.bomb_audit, &walls, step, &live, action)?;
+        if ended.iter().any(|e| e.spoiled_by_swing && e.spoilers.iter().any(|&s| s >= step)) {
+            return Some((true, "spoiled", frames));
+        }
+        let missed: Vec<(u32, u8)> = ended.iter().filter(|e| e.missed()).map(|e| (e.laid, e.slot)).collect();
+        if missed.is_empty() {
+            return Some((false, "", frames));
+        }
+        let wait = Action::parse("WAIT 8").expect("WAIT 8");
+        let (still, more) = bomb_window(&mut self.session, &self.bomb_audit, &walls, step, &live, wait)?;
+        frames += more;
+        let theirs = missed.iter().any(|k| !still.iter().any(|e| (e.laid, e.slot) == *k && e.missed()));
+        Some((theirs, if theirs { "missed" } else { "" }, frames))
     }
 
     /// What a run continuing from the current state needs beyond the machine: the route step Link is
@@ -990,10 +1078,23 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         snapshot: &SessionSnapshot<N::State>,
         name: &str,
     ) -> Result<(Observation, StepInfo), EnvError> {
+        self.restore_inside(snapshot, name, None)
+    }
+
+    /// [`SpecialistEnv::restore`] of a state inside a room's play: `entry` is the bag's bombs and the room's
+    /// item-taken flag as Link came into the room (`zelda::objectives::GameCompletion::set_start_entry`, as a
+    /// curriculum start past its track's first point has them); None: the state's own, as at a room's entry. Reward
+    /// play restarts an episode mid-room with the facts of the episode before ([`SpecialistEnv::entry_facts`]).
+    pub fn restore_inside(
+        &mut self,
+        snapshot: &SessionSnapshot<N::State>,
+        name: &str,
+        entry: Option<(i32, bool)>,
+    ) -> Result<(Observation, StepInfo), EnvError> {
         self.curriculum_tag = None;
         self.episode_layout = None;
         self.drop_bombs = false;
-        self.curriculum_entry = None;
+        self.curriculum_entry = entry;
         (self.clock_plant, self.clock_planted) = (None, None);
         self.session.restore(snapshot);
         self.clips_fixed = None;
@@ -1001,6 +1102,12 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             self.clips_allowed = on;
         }
         self.begin_episode(name.to_owned())
+    }
+
+    /// The room's entry facts the episode's objectives hold: the bag's bombs and the item-taken flag as Link came into
+    /// his room ([`SpecialistEnv::restore_inside`]); None before an episode.
+    pub fn entry_facts(&self) -> Option<(i32, bool)> {
+        self.objectives.as_ref().map(GameCompletion::entry_facts)
     }
 
     /// Every later reset from a pre-entry start into one of these dungeon rooms banks its kills ((level, room),
@@ -1255,6 +1362,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.blocks = 0;
         self.boss = BossTransitions::default();
         self.bomb_stats = BombStats::default();
+        self.bomb_audit = BombAudit::default();
         self.clip_stats = ClipStats::default();
         self.episode_steps = 0;
         self.episode_frames = 0;
@@ -1301,6 +1409,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             blocks: self.blocks,
             boss: self.boss,
             bomb_stats: self.bomb_stats,
+            bomb_audit: self.bomb_audit.clone(),
             clip_stats: self.clip_stats,
             clips_allowed: self.clips_allowed,
             pending_clips: self.pending_clips,
@@ -1332,6 +1441,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.blocks = snapshot.blocks;
         self.boss = snapshot.boss;
         self.bomb_stats = snapshot.bomb_stats;
+        self.bomb_audit.clone_from(&snapshot.bomb_audit);
         self.clip_stats = snapshot.clip_stats;
         self.clips_allowed = snapshot.clips_allowed;
         self.pending_clips = snapshot.pending_clips;
@@ -1381,6 +1491,24 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             )));
         }
         let change = self.session.act(action)?;
+        self.finish_step(action, change, sim)
+    }
+
+    /// A step played by hand (reward play, `docs/reward-play.md`): the frames since `Session::begin_played` closed as
+    /// `action` with `result` (`Session::close_played`) and scored as [`SpecialistEnv::step`] scores an action's
+    /// [`zelda::Change`], by the same code. The mask is not asked: a person may take what the network can't.
+    pub fn step_played(&mut self, action: Action, result: zelda::OptionResult) -> Result<StepResult, EnvError> {
+        if self.done {
+            return Err(EnvError::EpisodeFinished);
+        }
+        let change = self.session.close_played(action, result)?;
+        self.finish_step(action, change, false)
+    }
+
+    /// Everything [`SpecialistEnv::step`] does after the session played the action: the cheated items, the route,
+    /// linger, the aimless score, the critic and the terms outside it, the look-ahead's prices, the episode's
+    /// bookkeeping and the observation.
+    fn finish_step(&mut self, action: Action, change: zelda::Change, sim: bool) -> Result<StepResult, EnvError> {
         if let Some(on) = self.pending_clips.take() {
             self.apply_clips_allowed(on);
         }
@@ -1437,6 +1565,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         let boss = BossTransitions::of(&change);
         self.boss += boss;
         self.bomb_stats.update(&change);
+        let walls = self.route_walls();
+        self.bomb_audit.update(&change, self.episode_steps as u32, &walls);
         self.clip_stats.update(&change);
         let scale = self.shaping.as_ref().map_or(self.config.reward.shaping_scale, ShapingDial::get);
         let gc = self.objectives.as_ref().expect("episode started");
@@ -1687,6 +1817,37 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             terminal: None,
         }
     }
+}
+
+/// The spoil check's window at most (`SpecialistEnv::check_spoil`): a swing (13 frames) and a bomb's fuse, blast and
+/// clouds from its laying (`$30 + $18 + $0C`, asm:Bomb_StateTimes), with room to spare.
+pub const SPOIL_WINDOW_FRAMES: u32 = 160;
+
+/// `first` played from the session's state, then WAIT 8 steps until every bomb of `live` ((laying step, slot)) has
+/// ended in a copy of `audit`, at most [`SPOIL_WINDOW_FRAMES`], room left or Link dead, and undone: those bombs' ends
+/// and the frames played. None when `first` can't be played.
+fn bomb_window<N: Nes>(
+    session: &mut Session<N>,
+    audit: &BombAudit,
+    walls: &zelda::bomb_check::RouteWalls,
+    step: u32,
+    live: &[(u32, u8)],
+    first: Action,
+) -> Option<(Vec<zelda::bomb_check::BombEnd>, u32)> {
+    let mut audit = audit.clone();
+    let base = audit.ended.len();
+    let (mut n, mut frames) = (step, 0u32);
+    let wait = Action::parse("WAIT 8").expect("WAIT 8");
+    session
+        .try_steps(first, wait, SPOIL_WINDOW_FRAMES, |c| {
+            audit.update(c, n, walls);
+            n += 1;
+            frames += c.frames + c.menu_frames;
+            !c.entered_room() && !c.state.game_over() && audit.pending().iter().any(|b| live.contains(b))
+        })
+        .ok()?;
+    let ended = audit.ended[base..].iter().filter(|e| live.contains(&(e.laid, e.slot))).cloned().collect();
+    Some((ended, frames))
 }
 
 /// The visit tracker's view of `state` with Link's natural keys (a cheated key is no key gained).

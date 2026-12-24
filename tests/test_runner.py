@@ -327,9 +327,10 @@ def test_a_run_with_foresight_replays_bit_exactly(states_dir, models_dir, foresi
     route = Route.load('d2first', start_from=str(require_state('0_5aw_0')))
     record = replay.record_options(runner.record_meta(route))
     events = []
-    # Seeds 2 and 5 (3 and 4 before round 40: on the timing without the closing frame no decision of theirs would
-    # have lost health; 2 and 5 have one or more replaced under each mode).
-    with runner.pool(route, [2, 5], record=record, num_envs=2, threads=2) as chain:
+    # Seeds 3 and 8 (3 and 4 before round 40: on the timing without the closing frame no decision of theirs would
+    # have lost health; 2 and 5 until schema 14, whose wider layout draws the untrained networks' weights otherwise;
+    # 3 and 8 have one or more replaced under each mode).
+    with runner.pool(route, [3, 8], record=record, num_envs=2, threads=2) as chain:
         chain.play()
         while not chain.pool.wait_idle(timeout=0.05):
             events += chain.poll_events()
@@ -453,9 +454,13 @@ def test_chain_cli_uses_supplied_specialist_config(states_dir, models_dir, tmp_p
     name = 'ow-start'
     network, _ = registry.load_model(models_dir / name / 'untrained')
     with torch.no_grad():
-        network.kind_head.weight.zero_()
-        network.kind_head.bias.fill_(-100)
-        network.kind_head.bias[ActionKind.WAIT] = 100
+        # WAIT, and its direction and duration slots pinned too (3 and 2, what the untrained heads drew until schema
+        # 14 redrew their weights over the wider layout): a WAIT from 0x77's start whose two steps are both quiet.
+        for head, pick in ((network.kind_head, ActionKind.WAIT), (network.direction_head, 3),
+                           (network.duration_head, 2)):
+            head.weight.zero_()
+            head.bias.fill_(-100)
+            head.bias[pick] = 100
     root = tmp_path / 'wait-model'
     registry.save_checkpoint(name, 'wait', network, root=root)
     registry.promote(name, 'wait', root=root)

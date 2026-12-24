@@ -12,8 +12,8 @@ use env::end_conditions::{
     parse_enter_room, validate_success_kind,
 };
 use env::rewards::{
-    HARD_FAILURE, NEUTRAL, Outcome, REWARD_MAXIMUM, REWARD_MEDIUM, SOFT_FAILURE, SUCCESS, StepRewards,
-    apply_terminal_rewards, success_reward_value,
+    HARD_FAILURE, NEUTRAL, Outcome, REWARD_MAXIMUM, REWARD_MEDIUM, SOFT_FAILURE, STEP_REWARD_BOUND, SUCCESS,
+    StepRewards, apply_terminal_rewards, success_reward_value,
 };
 use indexmap::IndexMap;
 use rand::SeedableRng;
@@ -56,6 +56,55 @@ fn duplicate_outcome_is_rejected() {
     let mut rewards = StepRewards::default();
     rewards.add(Outcome::reward("reward-a", 0.1));
     rewards.add(Outcome::reward("reward-a", 0.1));
+}
+
+/// PbrsFix (2.0.6.0): the largest real steps are far inside the step bound: a failure ending with its quit price, the
+/// heaviest heart price and a walking term across the longest way (21.3 at most in 93,699 steps of 2.0.5.0's games),
+/// and every term's largest payment there in one step (45).
+#[test]
+fn real_steps_are_inside_the_step_bound() {
+    let mut worst = StepRewards::default();
+    worst.add(Outcome::penalty("penalty-pbrs-movement", -3.13));
+    worst.add(Outcome::penalty("penalty-heart-value-quit", -1.0));
+    apply_terminal_rewards(&mut worst, "death", HARD_FAILURE, true, 0.0, 3.0, 0.5);
+    assert!(approx(worst.value(), -24.13));
+    let mut all = StepRewards::default();
+    for (name, value) in [
+        ("penalty-heart-value", -7.07),
+        ("penalty-key-wasted", -5.0),
+        ("penalty-pbrs-movement", -3.13),
+        ("penalty-unlanded-credit", -3.0),
+        ("penalty-bomb-spoiled", -0.75),
+        ("penalty-bomb-wasted", -1.0),
+        ("penalty-heart-value-quit", -1.0),
+    ] {
+        all.add(Outcome::penalty(name, value));
+    }
+    apply_terminal_rewards(&mut all, "death", HARD_FAILURE, true, 0.0, 3.0, 0.5);
+    assert!(all.value().abs() < STEP_REWARD_BOUND / 2.0, "{}", all.value());
+}
+
+/// PbrsFix (2.0.6.0): a step reward beyond the step bound is refused where debug assertions are on (debug builds and
+/// the suite's `release-tests` profile, for this crate): the walking term of 2.0.5.0's `route-po-fresh/00004441-win`
+/// at 7x0d, frame 108297, as 2.0.5.x paid it.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "beyond the step bound")]
+fn a_step_reward_beyond_the_step_bound_is_refused() {
+    let mut rewards = StepRewards::default();
+    rewards.add(Outcome::reward("reward-hit", 0.25));
+    rewards.add(Outcome::reward("reward-pbrs-movement", 293_031_584.517_201_1));
+    rewards.value();
+}
+
+/// The same for a reward that is no number (a term divided by zero).
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "beyond the step bound")]
+fn a_step_reward_that_is_no_number_is_refused() {
+    let mut rewards = StepRewards::default();
+    rewards.add(Outcome { name: "reward-pbrs-movement", value: f64::NAN, count: 1 });
+    rewards.value();
 }
 
 #[test]

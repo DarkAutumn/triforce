@@ -189,7 +189,15 @@
   "rupees_few",
   "shove_land_dx",
   "shove_land_dy",
-  "shove_frames"
+  "shove_frames",
+  "bomb_fuse_live",
+  "bomb_fuse_dx",
+  "bomb_fuse_dy",
+  "bomb_fuse_frames",
+  "bomb_blast_live",
+  "bomb_blast_dx",
+  "bomb_blast_dy",
+  "bomb_blast_frames"
  ],
  "ENTITY_FEATURES": [
   "presence",
@@ -231,7 +239,8 @@
   "visible",
   "phase",
   "phase_time",
-  "in_line"
+  "in_line",
+  "bomb_proximity"
  ],
  "HISTORY_FEATURES": [
   "has_last_action",
@@ -419,7 +428,7 @@
   "entity_features": {
    "shape": [
     12,
-    40
+    41
    ],
    "dtype": "float32",
    "low": -1.0,
@@ -461,7 +470,7 @@
   },
   "link": {
    "shape": [
-    96
+    104
    ],
    "dtype": "float32",
    "low": -1.0,

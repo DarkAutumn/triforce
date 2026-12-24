@@ -402,17 +402,20 @@ def test_the_darknut_teachers_task_demos_are_accepted_on_todays_observation(monk
     """darknut@d3first's ``demos:`` files hold every input the teacher's tokens read, each block as wide as today's
     observation gives it (2.0.2.0: schema 3's ``r45-*`` files lacked ``entity_shooter``; 2.0.4.0: schema 12's
     ``room_state`` was 91 wide against schema 13's 92; both refused by ``check_demos``). 2.0.5.0 (MinedDemos, Dec 14):
-    the files are the mined ones (``mined-<door>.npz``, ``visit_index demos``), one group a route step."""
+    the files are the mined ones (``mined-<door>.npz``, ``visit_index demos``), one group a route step. 2.0.6.0: read
+    from the generation's demos snapshot (``GENERATION_DEMOS``, re-rendered under schema 14), not the store's current."""
     from triforce.inputs import MissingInput, task_demos
     from triforce.lab import collect
     from .conftest import REPO_STATES_DIR
+    from .test_inputs import GENERATION_DEMOS
     # The generation's harvest is a launch input (`--data harvested=261209-gen4h`, 2.0.4.0), not this checkout's.
     monkeypatch.setattr(collect, 'check_harvested', lambda config, states_dir=None: [])
     group = groups.get('darknut')
     families = parse_families(list(group.members), 1, {}, group.route, curriculum=False,
                               states_dir=str(REPO_STATES_DIR))
     try:
-        found, _, names = task_demos(families[0].config)
+        found, _, names = task_demos(families[0].config,       # the machine's store, read-only
+                                     Path.home() / 'triforce-shared' / 'data' / 'demos' / GENERATION_DEMOS)
     except MissingInput as error:
         pytest.skip(f"the demos data is not here: {error}")
     files = [str(path) for path in found]
@@ -453,7 +456,10 @@ def test_a_named_demos_snapshot_is_where_the_task_demos_are_read(tmp_path, monke
     network = recipe.create_network(group.network['arch'], group.network['arch_config'])
     named = [str(p) for p in task_demos(then, collect.demos_folder(data))[0]]
     assert named and all(Path(p).parent == store / 'data' / 'demos' / 'gen7' for p in named)
-    recipe.check_demos(network, families, named)
+    # 2.0.6.0 (schema 14, docs/bomb-proximity.md): gen7's schema 13 files are refused too, each on its own layout;
+    # the snapshot read is still the one named, not the current one.
+    with pytest.raises(recipe.Refused, match=r"link \[96\] \(today's \[104\]\)"):
+        recipe.check_demos(network, families, named)
     current = [str(p) for p in task_demos(then)[0]]
     assert all(Path(p).parent == store / 'data' / 'demos' / 'gen6' for p in current)
     with pytest.raises(recipe.Refused, match=r"room_state \[91\]"):

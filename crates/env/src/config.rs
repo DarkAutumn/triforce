@@ -12,7 +12,7 @@ use crate::critic::{REWARD_PROFILES, SPLIT_BOTH, SPLIT_ONE_SIDE};
 use crate::curriculum::StuckRule;
 use crate::end_conditions::{
     DEFAULT_ENDINGS, DROPS_LEFT, ENTER_ROOM_PREFIX, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, SUCCESS_KINDS,
-    validate_success_kind,
+    WHIRLWIND_MISSED, validate_success_kind,
 };
 use crate::heart_value::HeartValues;
 use crate::rewards::{HARD_FAILURE, OUTCOMES, SOFT_FAILURE};
@@ -1835,10 +1835,15 @@ impl SpecialistConfig {
                     ),
                 ));
             }
-            if ending == DROPS_LEFT && ![HARD_FAILURE, SOFT_FAILURE].contains(&outcome.as_str()) {
+            if [DROPS_LEFT, WHIRLWIND_MISSED].contains(&ending.as_str())
+                && ![HARD_FAILURE, SOFT_FAILURE].contains(&outcome.as_str())
+            {
                 return Err(fail(
                     "endings",
-                    format!("ending {ending:?} is switched on by naming it, as a failure (round 43), got {outcome:?}"),
+                    format!(
+                        "ending {ending:?} is switched on by naming it, as a failure (round 43, 2.0.5.1), got \
+                         {outcome:?}"
+                    ),
                 ));
             }
         }
@@ -1993,13 +1998,14 @@ impl SpecialistConfig {
         }
     }
 
-    /// The harvested start states on disk ([`Self::harvested_dir`]`/*.state`, sorted) of the family's namespaces
-    /// (phase X: a route's harvested states carry its namespace, [`crate::start_states::harvest_filename`]).
+    /// The harvested start states on disk ([`Self::harvested_dir`]`/*.state`, sorted) the task draws: of the family's
+    /// namespaces (phase X: a route's harvested states carry its namespace, [`crate::start_states::harvest_filename`])
+    /// and its rooms (2.0.6.0, [`crate::start_states::harvested_file_drawn`]).
     pub fn resolve_harvested_states(&self, states_dir: &Path) -> Vec<PathBuf> {
         let namespaces = self.namespaces();
         glob(&self.harvested_dir(states_dir).join("*.state"))
             .into_iter()
-            .filter(|p| namespaces.contains(&zelda::game_map::state_namespace(&p.to_string_lossy())))
+            .filter(|p| crate::start_states::harvested_file_drawn(&p.to_string_lossy(), &namespaces, &self.rooms))
             .collect()
     }
 
@@ -2035,12 +2041,17 @@ impl SpecialistConfig {
     }
 }
 
-/// Files matching a path whose last component may hold `*`, `?` and `[...]` wildcards (fnmatch).
+/// Files matching a path whose last component may hold `*`, `?` and `[...]` wildcards (fnmatch). A name without one is
+/// looked up, its folder not listed: a recording's start states are named one by one, 10,000 in a folder of 10,000.
 pub fn glob(pattern: &Path) -> Vec<PathBuf> {
     let (Some(dir), Some(name)) = (pattern.parent(), pattern.file_name()) else {
         return Vec::new();
     };
     let name = name.to_string_lossy();
+    if !name.starts_with('.') && !name.contains(['*', '?', '[']) {
+        let path = dir.join(&*name);
+        return if path.symlink_metadata().is_ok() { vec![path] } else { Vec::new() };
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -3192,6 +3203,10 @@ mod tests {
             "no_damage_steps: 4294967297",
             "no_progress_steps: 4294967296",
             "max_steps: 4294967296",
+            // Switched on by naming them, as failures only.
+            "endings: {drops-left: neutral}",
+            "endings: {whirlwind-missed: neutral}",
+            "endings: {whirlwind-missed: success}",
         ] {
             assert!(minimal(extra).is_err(), "{extra} should be rejected");
         }
@@ -3200,6 +3215,8 @@ mod tests {
             "endings: {'enter-room:1:0x72': hard-failure, triforce-collected: soft-failure}",
             "max_steps: 4294967295",
             "endings: {max-steps: hard-failure, no-damage: hard-failure, no-room-progress: soft-failure}",
+            "endings: {drops-left: soft-failure, whirlwind-missed: soft-failure}",
+            "endings: {whirlwind-missed: hard-failure}",
             "reward: {sword_blocked_penalty: 0}",
             "reward: {aimless_penalty: 0.001}",
             "reward: {chase_penalty: 0.002, bomb_catch_min: 2}",
@@ -3625,6 +3642,24 @@ mod tests {
         assert!(fnmatch(b"a?c", b"abc"));
         assert!(fnmatch(b"[!x]b", b"ab"));
         assert!(!fnmatch(b"[!a]b", b"ab"));
+    }
+
+    /// A name without a wildcard is looked up, not matched against its folder: the same files either way.
+    #[test]
+    fn glob_finds_a_named_file_as_a_pattern_would() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["5_05e_0.state", "5_05e_h1_2.state", "5_06w_0.state", ".hidden.state"] {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+        }
+        let found = |pattern: &str| -> Vec<String> {
+            glob(&dir.path().join(pattern)).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(found("5_05e_0.state"), ["5_05e_0.state"]);
+        assert_eq!(glob(&dir.path().join("5_05e_0.state")), glob(&dir.path().join("5_05e_[0].state")));
+        assert_eq!(found("5_05e_*.state"), ["5_05e_0.state", "5_05e_h1_2.state"]);
+        assert!(found("5_05w_0.state").is_empty());
+        assert!(found(".hidden.state").is_empty(), "a hidden file is no state, named or not");
+        assert!(glob(&dir.path().join("missing").join("5_05e_0.state")).is_empty());
     }
 
     #[test]

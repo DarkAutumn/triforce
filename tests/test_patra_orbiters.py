@@ -51,5 +51,7 @@ def test_swords_into_9x16s_ring_pay_the_first_four_hits_of_a_crossing():
             fights += 1
             assert not paid, (seed, paid)
     env.close()
-    # Seed 1's swings meet no child in its 37; the other crossings' do.
-    assert crossings >= 6 and paying >= crossings - 1 and fights >= 1, (crossings, paying, fights)
+    # Seed 1's swings meet no child in its 37; the other crossings' do. How many of the eight resets hold 4 bombs is
+    # the draw's (2.0.5.1: four in five from 2.0.5.0's arrivals at this door, 68% of them at 4 or more): both kinds
+    # must come up, not a share of them.
+    assert crossings >= 2 and paying >= crossings - 1 and fights >= 1, (crossings, paying, fights)

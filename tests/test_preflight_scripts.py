@@ -139,8 +139,8 @@ def test_the_start_rules_are_errors_for_the_task_files_about_to_train():
     """A staged kill without evidence and a draw that differs from the generation's without a reason are errors;
     with the evidence and the reason they are notes."""
     key = 'goriya@d3first'
-    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5,
-                                  'bombs': [0, 8], 'bombs_share': 0.5},
+    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.8,
+                                  'bombs': [0, 8], 'bombs_share': 1.0},
             'harvested_fraction': 0.0}
     assert starts.start_rules(key, base) == ([], [])
     broken = {'ram_randomization': {**base['ram_randomization'], 'full_hp': 0.25, 'room_kills': {'(7, 0x49)': [1, 5]}}}
@@ -174,14 +174,14 @@ def test_the_inputs_report_says_what_the_table_was_fitted_from(tmp_path):
     assert 'old format' in inputs.table_says(tmp_path, {None}) and '**' in inputs.table_says(tmp_path, {'2.0.2.0'})
     cell = inputs.start_rules('boss-manhandla@d3first',
                               {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5,
-                                                     'chain_bombs': 0.5, 'bombs': [2, 8], 'bombs_share': 0.5,
+                                                     'chain_bombs': 0.8, 'bombs': [2, 8], 'bombs_share': 1.0,
                                                      'room_kills_need_evidence': True},
                                'harvested_fraction': 0.0}, str(tmp_path / 'harvested' / 'boss-manhandla'))
     assert cell == 'arrivals_from none named; **bombs [2, 8]: no reason**'
     # A task drawing another model's harvest than its table's names it beside `arrivals_from`.
     cell = inputs.start_rules('boss-manhandla@d3first',
                               {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5,
-                                                     'chain_bombs': 0.5, 'bombs': [0, 8], 'bombs_share': 0.5,
+                                                     'chain_bombs': 0.8, 'bombs': [0, 8], 'bombs_share': 1.0,
                                                      'room_kills_need_evidence': True},
                                'harvested_fraction': 0.0, 'arrivals_from': '2.0.2.0',
                                'harvested_from': 'gen3-teachers'}, str(tmp_path / 'harvested' / 'boss-manhandla'))
@@ -194,8 +194,8 @@ def test_a_task_naming_a_snapshot_the_store_lacks_is_an_error_in_both_reports(tm
     (tmp_path / 'store' / 'data' / 'harvested' / 'snap').mkdir(parents=True)
     monkeypatch.setenv('TRIFORCE_SHARED', str(tmp_path / 'store'))
     key = 'goriya@d3first'
-    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5,
-                                  'bombs': [0, 8], 'bombs_share': 0.5},
+    base = {'ram_randomization': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.8,
+                                  'bombs': [0, 8], 'bombs_share': 1.0},
             'harvested_fraction': 0.0}
     assert starts.start_rules(key, {**base, 'harvested_snapshot': 'snap'}) == ([], [])
     errors, _ = starts.start_rules(key, {**base, 'harvested_snapshot': 'nowhere'})

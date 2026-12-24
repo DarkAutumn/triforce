@@ -2377,6 +2377,17 @@ impl GameMap {
                 if exit.wrap {
                     continue;
                 }
+                // Arriving at the target through its `wrap_in` side lands in the part of it cut off from the rest
+                // (0x55's W third behind the river, reached from the dock side only by the wrap): not the room the
+                // target means. Inputs2051, Dec 18: back from a missed 0x55 dock warp, 0x54's way E led into that
+                // part, where the dock can't be reached; S through 0x64 and 0x65 comes in on the dock side.
+                if exit.destination == end
+                    && destination.is_some_and(|d| {
+                        d.exits.values().any(|back| back.destination == current && back.wrap_in.is_some())
+                    })
+                {
+                    continue;
+                }
                 // A shutter that never opens from this side (round 29: 9:0x41 S, 9:0x31 S).
                 if exit.never_opens {
                     continue;
@@ -4440,7 +4451,8 @@ mod tests {
                 (loc(1, 0x35), budget(1, 3)),
                 (loc(7, 0x2a), budget(1, 3)),
                 (loc(8, 0x5e), budget(2, 2)),
-                (loc(8, 0x3e), budget(2, 2))
+                (loc(8, 0x3e), budget(2, 2)),
+                (loc(5, 0x66), budget(1, 3))
             ]
             .into_iter()
             .collect()
@@ -4476,8 +4488,8 @@ mod tests {
             let swapped = ROUTES_YAML.replacen(budgets, &format!("    bomb_budgets:\n    - {bad}\n"), 1);
             assert!(load(&swapped).unwrap_err().contains(error), "{bad}");
         }
-        assert_eq!(d3first.min_enemies, [(loc(4, 0x31), 2), (loc(4, 0x32), 2)].into_iter().collect());
-        let least = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+        assert_eq!(d3first.min_enemies, [(loc(4, 0x31), 2), (loc(4, 0x32), 2), (loc(5, 0x66), 2)].into_iter().collect());
+        let least = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}, {level: 5, room: '0x66', count: 2}]\n";
         assert!(ROUTES_YAML.contains(least));
         assert!(load(&ROUTES_YAML.replacen(least, "", 1)).unwrap().bomb_rules["d3first"].min_enemies.is_empty());
         for (bad, error) in [

@@ -4,7 +4,7 @@ use crate::actions::{Action, ActionMask, compute_action_mask_on_demand};
 use crate::clips::{self, OpenClip};
 use crate::change::{Change, LookAhead};
 use crate::enums::{ActionKind, Direction};
-use crate::executor::{Executor, FrameSink, MODE_CAVE, Machine, ZeldaError};
+use crate::executor::{Executor, FrameSink, MODE_CAVE, Machine, OptionResult, ZeldaError};
 use crate::game::GameView;
 use crate::game_map::GameMap;
 use crate::ledger::FutureCreditLedger;
@@ -95,6 +95,7 @@ struct Stash<N: Nes> {
     sink: Option<FrameSink<N>>,
     render: bool,
     capture_pre_entry: bool,
+    inputs: Option<Vec<[u8; 2]>>,
 }
 
 /// Loads states and executes actions (`GameSession`).
@@ -174,6 +175,13 @@ pub struct Session<N: Nes> {
     /// What the last `load` of a pre-entry state left for the room entry (`$524` and the rest the reset rule writes;
     /// None: no load yet, a start that is no pre-entry state, or a `restore` came after it).
     entry_values: Option<crate::room_entry::EntryValues>,
+    /// Keep each action's [`OptionResult`] ([`Session::set_keep_option`]; reward play's shadow env, whose executor
+    /// run gives a step played exactly as an action the option the executor found); off: none is kept.
+    keep_option: bool,
+    last_option: Option<OptionResult>,
+    /// What each live bomb would catch with no swing, played at the open step's start (`crate::change::
+    /// unswung_catches`, under `LookAhead::All`), for the step's spoil judgement (`Change::relook`).
+    unswung: Vec<(u64, Vec<u8>)>,
 }
 
 impl<N: Nes> Session<N> {
@@ -207,6 +215,9 @@ impl<N: Nes> Session<N> {
             stash: None,
             rng_phase: None,
             entry_values: None,
+            keep_option: false,
+            last_option: None,
+            unswung: Vec::new(),
         }
     }
 
@@ -285,6 +296,17 @@ impl<N: Nes> Session<N> {
     /// Called after every real frame (not look-ahead frames).
     pub fn set_frame_sink(&mut self, sink: Option<FrameSink<N>>) {
         self.machine.sink = sink;
+    }
+
+    /// Logs every real frame's controller bytes from now on (`on`), or stops and drops the log; trials, swing and bomb
+    /// checks and look-aheads log nothing (2.0.5.1: a rewritten visit written as a replay).
+    pub fn set_input_log(&mut self, on: bool) {
+        self.machine.inputs = on.then(Vec::new);
+    }
+
+    /// The controller bytes logged since the last call ([`Session::set_input_log`]); empty when not logging.
+    pub fn take_inputs(&mut self) -> Vec<[u8; 2]> {
+        self.machine.inputs.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Action kinds removed from every mask (the mask is recomputed only when they change).
@@ -401,6 +423,7 @@ impl<N: Nes> Session<N> {
     /// The route plays the opening walk-stab in Ganon's room (the `ganon_opening` field's); the mask is recomputed
     /// when it changes.
     pub fn set_ganon_opening(&mut self, on: bool) {
+        self.executor.ganon_lead_in &= on;
         if self.ganon_opening != on {
             self.ganon_opening = on;
             self.refresh_mask();
@@ -718,6 +741,7 @@ impl<N: Nes> Session<N> {
                     sink: self.machine.sink.take(),
                     render: std::mem::replace(&mut self.machine.render, false),
                     capture_pre_entry: std::mem::replace(&mut self.executor.capture_pre_entry, false),
+                    inputs: self.machine.inputs.take(),
                 });
             }
             (false, true) => {
@@ -725,6 +749,7 @@ impl<N: Nes> Session<N> {
                 self.machine.sink = stash.sink;
                 self.machine.render = stash.render;
                 self.executor.capture_pre_entry = stash.capture_pre_entry;
+                self.machine.inputs = stash.inputs;
             }
             _ => {}
         }
@@ -775,6 +800,11 @@ impl<N: Nes> Session<N> {
             && !shoved
             && self.mask.is_allowed(&action)
             && crate::objectives::ganon_opening(&prev);
+        // Its lead-in (Up on the frames after this action with no buttons of their own) where the opening could be
+        // forced at the next decision.
+        self.executor.ganon_lead_in = self.opening_armed(&prev);
+        let swings = matches!(action.kind, ActionKind::Sword | ActionKind::Beams | ActionKind::Arrow);
+        self.unswung = self.unswung_catches(swings);
         let result = match self.executor.execute(&mut self.machine, &action, &prev, &mut capture(total, steps)) {
             Ok(result) => result,
             Err(e) => {
@@ -790,6 +820,22 @@ impl<N: Nes> Session<N> {
                 return Err(e);
             }
         };
+        Ok(self.finish_option(prev, action, result, on_demand))
+    }
+
+    /// The part of [`Session::act`] after its frames played: the step and frame counts, the new state (and the
+    /// cave-mouth flag), the mask, the open clip and the [`Change`] (`Change::new`: the hit log, the credit ledger,
+    /// the look-ahead). [`Session::close_played`] closes a step played by hand with it.
+    fn finish_option(
+        &mut self,
+        prev: Arc<GameView>,
+        action: Action,
+        result: OptionResult,
+        on_demand: Option<crate::cheats::CheatItem>,
+    ) -> Change {
+        if self.keep_option {
+            self.last_option = Some(result.clone());
+        }
         self.total_frames += result.frames as u64;
         self.steps += 1;
         let mut curr = Arc::new(self.build_state());
@@ -812,6 +858,7 @@ impl<N: Nes> Session<N> {
             None if finished || prev.full_location() != curr.full_location() => None,
             None => self.open_clip,
         };
+        let unswung = std::mem::take(&mut self.unswung);
         let mut change = Change::new(
             &mut self.machine,
             prev,
@@ -821,11 +868,70 @@ impl<N: Nes> Session<N> {
             self.mask,
             &mut self.ledger,
             self.look_ahead,
+            &unswung,
         );
         change.clip_finished_by_move = finished;
         change.on_demand = on_demand;
         self.state = Some(curr);
-        Ok(change)
+        change
+    }
+
+    /// Keep every action's option from now on (`on`), or none ([`Session::take_option`]).
+    pub fn set_keep_option(&mut self, on: bool) {
+        self.keep_option = on;
+        self.last_option = None;
+    }
+
+    /// The last action's option, kept while [`Session::set_keep_option`] is on.
+    pub fn take_option(&mut self) -> Option<OptionResult> {
+        self.last_option.take()
+    }
+
+    /// Starts a step played by hand (reward play, `crate::by_hand`): the frames from here to
+    /// [`Session::close_played`] are its, as an option's frames are the executor's (the hit log emptied, no pre-entry
+    /// snapshot kept). The state the step starts from is [`Session::state`] until it closes.
+    pub fn begin_played(&mut self) {
+        self.executor.last_pre_entry = None;
+        self.machine.hits.clear();
+        self.unswung = self.unswung_catches(true);
+    }
+
+    /// [`crate::change::unswung_catches`] from the machine as it stands, under `LookAhead::All` alone (the swing-step
+    /// charge is training's); `swings`: the step about to play swings.
+    fn unswung_catches(&mut self, swings: bool) -> Vec<(u64, Vec<u8>)> {
+        if self.look_ahead != LookAhead::All {
+            return Vec::new();
+        }
+        crate::change::unswung_catches(&mut self.machine, &self.ledger, swings)
+    }
+
+    /// One real frame of a step played by hand with `buttons` on controller 1 and `buttons2` on controller 2: through
+    /// the machine as the executor's frames go (the hit log, the watch, the frame sink and a recording see it), the
+    /// state and the mask left as the step started ([`Session::close_played`] rebuilds them).
+    pub fn play_frame(&mut self, buttons: u8, buttons2: u8) {
+        self.machine.step_pads(buttons, buttons2, 1);
+    }
+
+    /// The game as the machine stands now, built without touching the session's state (which is the open step's
+    /// start until it closes).
+    pub fn view_now(&self) -> GameView {
+        self.build_state()
+    }
+
+    /// Closes a step played by hand since [`Session::begin_played`]: `result` is the option the frames make (their
+    /// count, the interrupt that ended them, the shield blocks, the menu frames, a split's play) and `action` the
+    /// action the step is read as. The rest is [`Session::act`]'s own ([`Session::finish_option`]), so the
+    /// [`Change`] is built as an action's is: the hit log, the credit ledger's settlement, the spoil judgement and the
+    /// look-ahead's predictions. The cave flag is what the executor's wait for control leaves (a step that ended in
+    /// game over leaves it).
+    pub fn close_played(&mut self, action: Action, result: OptionResult) -> Result<Change, ZeldaError> {
+        let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
+        let action = action.resolved(&prev);
+        let mode = self.machine.read(crate::executor::ADDR_MODE);
+        if !crate::executor::is_game_over_mode(mode) {
+            self.executor.was_in_cave = mode == MODE_CAVE;
+        }
+        Ok(self.finish_option(prev, action, result, None))
     }
 
     /// Executes `action` as a trial (act modes' foresight, `policy::act::Foresight`, and the lab's tried labels) and
@@ -896,12 +1002,62 @@ impl<N: Nes> Session<N> {
         Ok(crate::swing_check::SwingTry::of(&result?))
     }
 
-    /// Judges the swing `taken` at this decision ([`crate::swing_check::judge`], by this mask, each swing played with
-    /// [`Session::try_swing`]); the session is left as it was. None for an action that is no swing, or can't be played.
-    pub fn judge_swing(&mut self, taken: Action) -> Option<crate::swing_check::Judgement> {
+    /// Plays `first` from here, then `then` while `more` says so of the last step and fewer than `max_frames` frames
+    /// were played, and comes back exactly as [`Session::trial`] does, with the weapon look-ahead on as training plays
+    /// (2.0.5.1's demonstration rewrite: a bomb played ahead, a swing's window to the bombs' ends,
+    /// `docs/demo-rewrite.md` §2). The steps' changes; an error on `first` is the call's, a later one ends the window.
+    pub fn try_steps(
+        &mut self,
+        first: Action,
+        then: Action,
+        max_frames: u32,
+        mut more: impl FnMut(&Change) -> bool,
+    ) -> Result<Vec<Change>, ZeldaError> {
+        let checkpoint = self.checkpoint();
+        let pre_entry = self.executor.last_pre_entry.take();
+        let simulating = self.simulating();
+        self.set_simulating(true);
+        let look_ahead = std::mem::replace(&mut self.look_ahead, LookAhead::All);
+        let mut out = Vec::new();
+        let mut result = self.act(first).map(|c| vec![c]);
+        if let Ok(changes) = &mut result {
+            let mut frames = 0;
+            loop {
+                let last = changes.last().expect("one step at least");
+                frames += last.frames + last.menu_frames;
+                // Every step is the caller's, the last one at the cap too.
+                let go = more(last);
+                if !go || frames >= max_frames {
+                    break;
+                }
+                match self.act(then) {
+                    Ok(c) => changes.push(c),
+                    Err(_) => break,
+                }
+            }
+            out = std::mem::take(changes);
+        }
+        self.resume(&checkpoint);
+        self.look_ahead = look_ahead;
+        self.set_simulating(simulating);
+        self.executor.last_pre_entry = pre_entry;
+        result.map(|_| out)
+    }
+
+    /// Plays the BOMB `action` from here and comes back ([`Session::try_steps`]): the bomb it laid and what its
+    /// look-ahead credits ([`crate::bomb_check::BombTry`]); None when it laid none.
+    pub fn try_bomb(&mut self, action: Action) -> Result<Option<crate::bomb_check::BombTry>, ZeldaError> {
+        let changes = self.try_steps(action, action, 0, |_| false)?;
+        Ok(crate::bomb_check::BombTry::of(&changes[0]))
+    }
+
+    /// Judges the swing `taken` at this decision ([`crate::swing_check::judge`], by this mask less `exclude`, each
+    /// swing played with [`Session::try_swing`]); the session is left as it was. None for an action that is no swing,
+    /// or can't be played.
+    pub fn judge_swing(&mut self, taken: Action, exclude: &[Action]) -> Option<crate::swing_check::Judgement> {
         let mask = self.mask;
         let countable = crate::swing_check::countable(self.state.as_ref()?);
-        crate::swing_check::judge(taken, &mask, countable, |a| self.try_swing(a).ok())
+        crate::swing_check::judge(taken, &mask, exclude, countable, |a| self.try_swing(a).ok())
     }
 
     fn build_state(&self) -> GameView {
@@ -997,21 +1153,26 @@ impl<N: Nes> Session<N> {
             Some(Warp::Dock { level, unaided: true }) => unaided_dock_mask(&mut mask, state, level, self.clips_effective()),
             Some(Warp::Whirlwind { .. }) | None => {}
         }
-        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone, which the executor plays as the whole line; not
-        // with the sword cursed (a Bubble's: the swing would be no stab), absent, or switched off by the task. The base
-        // mask may not offer SWORD at control (the swing is not ready on the fight's first frames); the walk gives it
-        // the time.
-        if self.ganon_opening
+        // The opening walk-stab (GanonScout, Dec 8): SWORD W alone where it is armed (`opening_armed`), which the
+        // executor plays as the whole line. The base mask may not offer SWORD at control (the swing is not ready on the
+        // fight's first frames); the walk gives it the time.
+        if self.opening_armed(state)
             && !shoved
-            && !state.is_sword_blocked()
-            && state.sword() != crate::enums::SwordKind::None
-            && !self.disabled_kinds.contains(&ActionKind::Sword)
             && crate::objectives::ganon_opening(state)
         {
             mask = ActionMask::default();
             mask.allow(ActionKind::Sword, Some(Direction::W));
         }
         mask
+    }
+
+    /// The route's opening walk-stab could be forced in `state`'s fight: the macro on, the sword there, uncursed (a
+    /// Bubble's curse: the swing would be no stab) and not switched off by the task.
+    fn opening_armed(&self, state: &GameView) -> bool {
+        self.ganon_opening
+            && !state.is_sword_blocked()
+            && state.sword() != crate::enums::SwordKind::None
+            && !self.disabled_kinds.contains(&ActionKind::Sword)
     }
 }
 
@@ -1044,7 +1205,7 @@ fn dock_warp_mask(state: &GameView, level: u8, clips_on: bool) -> Option<ActionM
     let shot_out = !state.projectiles.is_empty();
     let mut only = ActionMask::default();
     if clips::on_dock_spot(state) {
-        if !crate::actions::recorder_playable(state) {
+        if crate::whirlwind::dock_facing(state, level).is_none() {
             return None;
         }
         if shot_out {
@@ -1094,7 +1255,7 @@ fn unaided_dock_mask(mask: &mut ActionMask, state: &GameView, level: u8, clips_o
     let Some((dock_x, row)) = state.room().dock() else { return };
     let (x, y) = (state.link.position.x, state.link.position.y);
     if clips::on_dock_spot(state) {
-        if crate::actions::recorder_playable(state) {
+        if crate::whirlwind::dock_facing(state, level).is_some() {
             mask.allow(ActionKind::Recorder, None);
         }
     } else if clips_on && x >= clips::DOCK_CLIP_WEST_BOUND && clips::dock_clip_target(state).is_some() {

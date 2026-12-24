@@ -146,22 +146,29 @@ pub struct Price {
 }
 
 impl Price {
-    /// What to take back when the prediction settles: nothing when everything landed, the whole price when nothing
-    /// did, else the joint price of the entries that didn't (Audit79, Dec 5: until then the sum of their single
-    /// prices, 0 for each where the landed rest kept the step at its clamp; still so, capped at the whole, for a set a
-    /// prediction of many entries did not price). Never a gain: a prediction that cost its step is not paid back.
+    /// What to take back when the prediction settles: [`Price::of`] what didn't land. Never a gain: a prediction that
+    /// cost its step is not paid back.
     pub fn take_back(&self, s: &Settlement) -> f64 {
-        if !s.any_unlanded() {
+        self.of(&s.unlanded, &s.unlanded_stuns)
+    }
+
+    /// The price of a set of the prediction's entries, its hits on `hits` and its stuns of `stuns`: nothing for none,
+    /// the whole price for all of them (or for a prediction of one entry), else the set's joint price (Audit79, Dec 5:
+    /// until then the sum of their single prices, 0 for each where the rest kept the step at its clamp; still so,
+    /// capped at the whole, for a set a prediction of many entries did not price). Never below 0. The settlement's
+    /// take-back and a swing step's early charge of a spoiled bomb (2.0.6.0, `docs/bomb-proximity.md` §8.3) alike.
+    pub fn of(&self, hits: &[u8], stuns: &[u8]) -> f64 {
+        if hits.is_empty() && stuns.is_empty() {
             return 0.0;
         }
-        let value = if s.landed_nothing() {
+        let taken = |e: &CreditEntry| match *e {
+            CreditEntry::Hit(slot) => hits.contains(&slot),
+            CreditEntry::Stun(slot) => stuns.contains(&slot),
+        };
+        let bits = self.entries.iter().enumerate().filter(|(_, e)| taken(e)).fold(0usize, |b, (i, _)| b | 1 << i);
+        let value = if self.entries.is_empty() || bits == (1 << self.entries.len()) - 1 {
             self.whole
         } else {
-            let unlanded = |e: &CreditEntry| match *e {
-                CreditEntry::Hit(slot) => s.unlanded.contains(&slot),
-                CreditEntry::Stun(slot) => s.unlanded_stuns.contains(&slot),
-            };
-            let bits = self.entries.iter().enumerate().filter(|(_, e)| unlanded(e)).fold(0, |b, (i, _)| b | 1 << i);
             match self.subsets.iter().find(|&&(set, _)| set == bits) {
                 Some(&(_, price)) => price,
                 None if bits == 0 => self.whole,
@@ -173,6 +180,14 @@ impl Price {
         };
         value.max(0.0)
     }
+}
+
+/// What swing steps charged a spoiled bomb before it settled (2.0.6.0, `docs/bomb-proximity.md` §8.3): its take-back
+/// so far and its spoil penalty.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct EarlyCharge {
+    back: f64,
+    penalty: f64,
 }
 
 /// Equipment pickups, in `_EQUIPMENT_ATTRS` order: (name, value). Bombs pay like rupees (a dropped resource); the
@@ -363,10 +378,15 @@ pub struct GameplayCritic {
     /// What each pending look-ahead prediction's firing step was paid for it, by prediction id (2.0.3.0,
     /// [`GameplayCritic::set_prices`]); taken back from when it settles ([`GameplayCritic::critique_settlement`]).
     prices: HashMap<u64, Price>,
-    /// The room's last defined potential and the discounted frames since it (2.0.3.0, FableReward82 P1): a step
-    /// whose potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) is unshaped, and
-    /// the next defined one settles the whole gap from here ([`GameplayCritic::critique_movement`]).
-    last_potential: Option<(f64, u32)>,
+    /// What swing steps charged each pending bomb prediction early, by id (2.0.6.0, `docs/bomb-proximity.md` §8.3);
+    /// its settlement charges only the rest ([`GameplayCritic::critique_settlement`]).
+    charged: HashMap<u64, EarlyCharge>,
+    /// The room's last defined potential (2.0.3.0, FableReward82 P1), held while Link has none: a state whose own
+    /// potential is undefined (the sword cursed in a fight, no target, Link off the wavefront) reads as this one
+    /// ([`GameplayCritic::critique_movement`]; 2.0.6.0, PbrsFix: until then the gap's frames were kept beside it and
+    /// the next defined step paid it with their compound interest, without bound). None until the room's first
+    /// defined potential.
+    held_potential: Option<f64>,
     /// The weapon bombs of Link's in the room whose blast may still hurt, by object slot (`$10`, `$11`): the price of
     /// each if it hurts nothing (2.0.4.0, [`GameplayCritic::critique_wasted_bomb`]).
     bomb_watch: [Option<f64>; 2],
@@ -400,13 +420,14 @@ impl GameplayCritic {
             timed_shots: HashMap::new(),
             blocks: HashMap::new(),
             prices: HashMap::new(),
+            charged: HashMap::new(),
             orbiter_hit: 0.0,
             key_waste: 0.0,
             split_one_side: SPLIT_ONE_SIDE,
             split_both: SPLIT_BOTH,
             orbiter_hits: HashMap::new(),
             orbiter_predicted: HashMap::new(),
-            last_potential: None,
+            held_potential: None,
             bomb_watch: [None; 2],
         }
     }
@@ -455,9 +476,10 @@ impl GameplayCritic {
         self.timed_shots.clear();
         self.blocks.clear();
         self.prices.clear();
+        self.charged.clear();
         self.orbiter_hits.clear();
         self.orbiter_predicted.clear();
-        self.last_potential = None;
+        self.held_potential = None;
         self.bomb_watch = [None; 2];
     }
 
@@ -467,10 +489,11 @@ impl GameplayCritic {
         self.prices.extend(prices);
     }
 
-    /// The first prediction `change` settles that no step priced ([`GameplayCritic::set_prices`]): a pricing bug,
-    /// which would otherwise show only as a missing take-back (FableReward82 P3).
+    /// The first prediction `change` settles or charges early that no step priced ([`GameplayCritic::set_prices`]): a
+    /// pricing bug, which would otherwise show only as a missing take-back (FableReward82 P3).
     pub fn unpriced(&self, change: &Change) -> Option<u64> {
-        change.credit.settled.iter().map(|s| s.id).find(|id| !self.prices.contains_key(id))
+        let credit = &change.credit;
+        credit.settled.iter().map(|s| s.id).chain(credit.spoiled.iter().map(|e| e.id)).find(|id| !self.prices.contains_key(id))
     }
 
     /// Decay multiplier for combat rewards in a room (counts the event).
@@ -1157,24 +1180,63 @@ impl GameplayCritic {
     ///   ([`BOMB_SPOILED_PENALTY`]; "bombs missing when they should hit should be a penalty overall"); a quarter of the
     ///   wall's pay where the bomb opened the wall it lay at ([`WALL_BOMB_SPOILED_PENALTY`]: "not negative or 0").
     ///
-    /// Both sit outside the step's clamp (`rewards::is_unclamped`), so the take-back is exact on any step.
+    /// 2.0.6.0 (the owner, Dec 19: a spoiling swing is charged on the swing step itself; `docs/bomb-proximity.md` §8):
+    /// a bomb a swing spoiled on this step (`Credit::spoiled`, judged by the look-ahead) is charged now, the same two
+    /// terms: [`Price::of`] its charged targets less what earlier swing steps charged, and the penalty on its first
+    /// charge (the wall's where it lay in reach of a shut wall). Its settlement then charges what it charges today
+    /// less what was charged early: a charged target that lands after all is paid back (the penalty too if nothing is
+    /// left spoiled); killed first after the charge, or cut short, the early charge stands and nothing comes back.
+    ///
+    /// Both sit outside the step's clamp (`rewards::is_unclamped`), so the take-back is exact on any step; one outcome
+    /// a name a step, early charges and settlements summed.
     fn critique_settlement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let room = change.previous.full_location();
         let (mut taken, mut unlanded, mut spoil, mut spoiled) = (0.0, 0, 0.0, 0);
+        let penalty = |wall: bool| if wall { WALL_BOMB_SPOILED_PENALTY } else { BOMB_SPOILED_PENALTY };
+        for e in &change.credit.spoiled {
+            let back = self.prices.get(&e.id).map_or(0.0, |price| price.of(&e.charged, &[]));
+            let done = self.charged.entry(e.id).or_default();
+            let (more, first) = (back - done.back, done.penalty == 0.0);
+            done.back = back;
+            if more != 0.0 {
+                taken += more;
+                unlanded += 1;
+            }
+            if first {
+                done.penalty = penalty(e.wall);
+                spoil += done.penalty;
+                spoiled += 1;
+            }
+        }
         for s in &change.credit.settled {
             let price = self.prices.remove(&s.id).unwrap_or_default();
+            let early = self.charged.remove(&s.id).unwrap_or_default();
             let back = price.take_back(s);
             if back > 0.0 {
-                taken += back;
-                unlanded += 1;
                 for &slot in &s.unlanded_stuns {
                     self.stunned_enemies.remove(&(room, slot));
                 }
             }
-            if s.spoiled() {
+            let today = if s.spoiled() { penalty(s.opened_wall) } else { 0.0 };
+            let (more, pen) = if early.penalty == 0.0 {
+                (back, today)
+            } else if s.cut_short {
+                ((back - early.back).max(0.0), 0.0)
+            } else if s.charged.iter().all(|t| !s.unlanded.contains(t)) {
+                // Every charged target landed after all: today's charge, less what came early.
+                (back - early.back, today - early.penalty)
+            } else {
+                // A charged target never landed (or another weapon killed it first): the spoil stands.
+                (back - early.back, if s.spoiled() { today - early.penalty } else { 0.0 })
+            };
+            if more != 0.0 {
+                taken += more;
+                unlanded += 1;
+            }
+            if pen != 0.0 {
+                spoil += pen;
                 spoiled += 1;
-                spoil += if s.opened_wall { WALL_BOMB_SPOILED_PENALTY } else { BOMB_SPOILED_PENALTY };
             }
         }
         if unlanded != 0 {
@@ -1383,19 +1445,26 @@ impl GameplayCritic {
     /// previous state's wavefront and steps with damage paid nothing, so closing on a monster after each shove paid
     /// again (7x1b: +2.8 a visit in the fight against +1.3 for every sword hit, `~/zelda/2.0.2.0-deaths-investigation.md`
     /// §7x1b). A step that enters a room pays none (the potential starts again in the new room, as a training episode
-    /// ends there). A step where Link stands off the wavefront (no target: the sword cursed in a fight, every target
-    /// gone; or none reachable) pays nothing either, and the next step where the potential is defined again pays
-    /// γ^(frames / 8) · Φ(now) − γ^(−gap / 8) · Φ(last defined), `gap` the frames from the last defined potential to
-    /// this step's start: the unpaid steps then read as a potential Φ(last) · γ^(−t / 8) (each step's term 0), so the
-    /// discounted sum still telescopes exactly. A retreat made while the targets were gone is charged when they
-    /// return (FableReward82 P1, the Bubble's curse; any net approach made in the gap is paid then too). The terms sit
-    /// outside the step's ±1 clamp and the lost-health halving ([`crate::rewards::StepRewards::value`]).
+    /// ends there). A state with no potential of its own (Link off the wavefront: no target, as with the sword cursed
+    /// in a fight or every target gone; or none he can walk to from his tile; or the game over) reads as
+    /// the room's last defined potential, held ([`GameplayCritic::held_potential`]; 2.0.6.0, PbrsFix): a step that
+    /// ends in one pays the standing share (γ^(frames / 8) − 1) · Φ(held), what a WAIT on a defined potential pays, and
+    /// the step where the potential is defined again pays γ^(frames / 8) · Φ(now) − Φ(held). So the potential is one
+    /// of the env's state on every step, the discounted sum telescopes exactly through any gap, and no term is larger
+    /// than a potential (the room's longest way / [`PBRS_SCALE`]): a retreat made while the targets were gone is
+    /// charged when they return (FableReward82 P1, the Bubble's curse; any net approach is paid then too), and leaving
+    /// and re-entering a no-target state is worth what standing still is. From 2.0.3.0 to 2.0.5.x the gap's steps
+    /// paid nothing and the next defined step paid γ^(frames / 8) · Φ(now) − γ^(−gap / 8) · Φ(last defined): the same
+    /// present value, as one payment that grew without bound with the gap (7x0d, 16,622 frames at the W wall without
+    /// a potential: +293,031,584 on one step, RewardHunt, Dec 22). Before the room's first defined
+    /// potential nothing is paid. The terms sit outside the step's ±1 clamp and the lost-health halving
+    /// ([`crate::rewards::StepRewards::value`]).
     fn critique_movement(&mut self, c: &Critique, rewards: &mut StepRewards) {
         let change = c.change;
         let (prev, curr) = (&change.previous, &change.state);
         if change.entered_room() {
             self.room_steps = 0;
-            self.last_potential = None;
+            self.held_potential = None;
             return;
         }
         if change.health_lost != 0.0 {
@@ -1420,19 +1489,13 @@ impl GameplayCritic {
         if !self.pbrs {
             return;
         }
-        let then = match potential(prev, c.prev_wavefront) {
-            Some(old) => Some((old, 0)),
-            None => self.last_potential,
-        };
-        let Some(now) = potential(curr, c.wavefront) else {
-            self.last_potential = then.map(|(old, since)| (old, since + change.frames));
+        let then = potential(prev, c.prev_wavefront).or(self.held_potential);
+        let now = potential(curr, c.wavefront).or(then);
+        self.held_potential = now;
+        let (Some(old), Some(new)) = (then, now) else {
             return;
         };
-        self.last_potential = Some((now, 0));
-        let Some((old, since)) = then else {
-            return;
-        };
-        let shaped = pbrs_term(old, since, now, change.frames);
+        let shaped = pbrs_term(old, new, change.frames);
         if shaped > 0.0 {
             rewards.add(Outcome::reward("reward-pbrs-movement", shaped));
         } else if shaped < 0.0 {
@@ -1449,10 +1512,9 @@ pub fn potential(state: &GameView, wavefront: Option<&Wavefront>) -> Option<f64>
 }
 
 /// The PBRS term of a step of `frames` (the frames the trainer discounts: the item sub-screen's left out, as
-/// `Change::frames`) inside one room, to the potential `new` from the potential `old` read `gap` frames before the
-/// step's start (0 but after unshaped steps): γ^(frames / 8) · new − γ^(−gap / 8) · old ([`PBRS_GAMMA`],
-/// [`potential`]).
-pub fn pbrs_term(old: f64, gap: u32, new: f64, frames: u32) -> f64 {
-    let discount = |f: u32| PBRS_GAMMA.powf(f64::from(f) / PBRS_FRAMES_PER_DISCOUNT);
-    discount(frames) * new - old / discount(gap)
+/// `Change::frames`) inside one room, from the potential `old` to the potential `new`, each the state's own or the
+/// one held for it ([`GameplayCritic::critique_movement`]): γ^(frames / 8) · new − old ([`PBRS_GAMMA`],
+/// [`potential`]). Both are at most 0, so the term lies in [new, −old].
+pub fn pbrs_term(old: f64, new: f64, frames: u32) -> f64 {
+    PBRS_GAMMA.powf(f64::from(frames) / PBRS_FRAMES_PER_DISCOUNT) * new - old
 }

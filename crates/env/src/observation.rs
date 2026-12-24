@@ -84,7 +84,12 @@ use zelda::{Action, Change, Form};
 /// - one column at `room_state`'s end, `wallmaster_flush` (T2's input).
 ///
 /// Existing columns change meaning: no older schema is read.
-pub const OBS_SCHEMA_VERSION: u32 = 13;
+/// 14 (2.0.6.0, the owner's bomb proximity, Dec 12 and 19; `docs/bomb-proximity.md`): one entity column at its end,
+/// `bomb_proximity` (41 wide: 0 to 1 as a monster nears a live bomb's blast box, 1 inside, 0 for an object the blast
+/// can't hurt by rule or a Darknut that parries it now; `zelda::bombs::blast_proximity`), and eight columns at `link`'s
+/// end, the fusing and the blasting bomb's place and clock (`bomb_fuse_live` .. `bomb_blast_frames`, 104 wide;
+/// `zelda::bombs::live_blasts`).
+pub const OBS_SCHEMA_VERSION: u32 = 14;
 
 /// The oldest observation schema whose checkpoints still load as they are (AGENTS.md "Versioning": compatibility is
 /// decided by the schema numbers, not the repo version): their `model_config.obs_spec` a subset of `OBS_SPEC` (same
@@ -96,8 +101,10 @@ pub const OBS_SCHEMA_VERSION: u32 = 13;
 /// and forecasts of objects not drawn, the frame phase columns and `entity_threat`'s `bomb_carrier` mean (2.0.3.0, a
 /// fresh generation: every 2.0.2.x network is refused). 13: schema 13 changed what the blue Wizzrobe's lane columns,
 /// the fireballs' and Patra's orbiters' velocities and the flashing monsters' `harms` and forecasts mean (2.0.4.0, a
-/// fresh generation: every 2.0.3.x network is refused).
-pub const OLDEST_OBS_SCHEMA: u32 = 13;
+/// fresh generation: every 2.0.3.x network is refused). 14: schema 14 widened `entity_features` and `link`, so no
+/// schema 13 layout is a subset of it (2.0.6.0, a fresh generation that retrains every network: every 2.0.4.x and
+/// 2.0.5.x network is refused, and `convert-model` is not widened for it).
+pub const OLDEST_OBS_SCHEMA: u32 = 14;
 
 /// NES object slots 1-$B, then the room item ("treasure").
 pub const NUM_ENTITY_SLOTS: usize = 12;
@@ -111,8 +118,8 @@ pub const ITEM_TYPE_BASE: i64 = 0x80;
 pub const ENTITY_VOCAB: usize = ITEM_TYPE_BASE as usize + NUM_ITEM_IDS as usize;
 
 pub const ROOM_STATE_SIZE: usize = 92;
-pub const LINK_SIZE: usize = 96;
-pub const ENTITY_FEATURE_SIZE: usize = 40;
+pub const LINK_SIZE: usize = 104;
+pub const ENTITY_FEATURE_SIZE: usize = 41;
 pub const HISTORY_SIZE: usize = 38;
 pub const OBJECTIVE_SIZE: usize = 10;
 pub const TARGET_SIZE: usize = 8;
@@ -351,6 +358,15 @@ mod l {
     pub const SHOVE_LAND_DX: usize = 93;
     pub const SHOVE_LAND_DY: usize = 94;
     pub const SHOVE_FRAMES: usize = 95;
+    /// Schema 14: the bomb in its fuse, then the one blasting (`zelda::bombs::live_blasts`; at most one of each), four
+    /// columns each: `live`, `dx`, `dy` (bomb − Link, the entity scale), `frames` (the fuse's frames to the blast / 48;
+    /// the blast's hurting frames left / 23).
+    pub const BOMB_FUSE: usize = 96;
+    pub const BOMB_BLAST: usize = 100;
+    pub const BOMB_LIVE: usize = 0;
+    pub const BOMB_DX: usize = 1;
+    pub const BOMB_DY: usize = 2;
+    pub const BOMB_FRAMES: usize = 3;
 }
 
 // entity offsets
@@ -390,6 +406,8 @@ mod e {
     pub const PHASE: usize = 37;
     pub const PHASE_TIME: usize = 38;
     pub const IN_LINE: usize = 39;
+    /// Schema 14: `zelda::bombs::blast_proximity`, the larger over the live bombs; 0 on a row shown hidden.
+    pub const BOMB_PROXIMITY: usize = 40;
 }
 
 // history offsets
@@ -571,6 +589,9 @@ fn build_feature_names() -> FeatureNames {
         "rupees_few",
     ]));
     link.extend(s(&["shove_land_dx", "shove_land_dy", "shove_frames"]));
+    for bomb in ["bomb_fuse", "bomb_blast"] {
+        link.extend(["live", "dx", "dy", "frames"].iter().map(|c| format!("{bomb}_{c}")));
+    }
 
     let entity = s(&[
         "presence",
@@ -613,6 +634,7 @@ fn build_feature_names() -> FeatureNames {
         "phase",
         "phase_time",
         "in_line",
+        "bomb_proximity",
     ]);
 
     let mut history = vec!["has_last_action".to_string()];
@@ -1630,6 +1652,7 @@ impl ObservationBuilder {
         let mut types = [0i64; NUM_ENTITY_SLOTS];
         let mut feats = [[0f32; ENTITY_FEATURE_SIZE]; NUM_ENTITY_SLOTS];
         let mut xy = [[0f32; 2]; NUM_ENTITY_SLOTS];
+        let bombs = zelda::bombs::live_blasts(ram);
 
         for i in 0..NUM_ENTITY_SLOTS - 1 {
             let t = at(OBJ_TYPE, i);
@@ -1716,6 +1739,9 @@ impl ObservationBuilder {
             if rules.visible == 0.0 && hides(t, self.ganon_masked) {
                 f[e::FACING..e::FACING + 4].fill(0.0);
             }
+            // Schema 14: the owner's bomb proximity, the larger over the live bombs (`docs/bomb-proximity.md` §2-§3).
+            f[e::BOMB_PROXIMITY] =
+                bombs.iter().map(|bomb| zelda::bombs::blast_proximity(ram, i + 1, bomb)).fold(0.0, f32::max);
         }
         // Gleeok's attached heads have no object slot of their own (slots 2-6 are type 0): one entity per living
         // neck in slot 2 + neck, at its head, with the HP byte and invincibility timer they share (slot 5's).
@@ -1774,6 +1800,8 @@ impl ObservationBuilder {
                     f[e::DX] = ((x - link_x) / 255.0).clamp(-1.0, 1.0);
                     f[e::DY] = ((y - link_y) / PLAY_H as f32).clamp(-1.0, 1.0);
                 }
+                // Schema 14: nor how near it stands to a bomb (`docs/bomb-proximity.md` §2.1).
+                f[e::BOMB_PROXIMITY] = 0.0;
                 self.was_hidden[i] = true;
                 continue;
             }
@@ -2233,6 +2261,23 @@ fn link(state: &GameView, mask: &ActionMask, bomb_reserve: u8, rupee_reserve: u8
         v[l::SHOVE_LAND_DY] = ((s.y - y) as f64 / SHOVE_SCALE).clamp(-1.0, 1.0) as f32;
         v[l::SHOVE_FRAMES] = (s.frames as f64 / SHOVE_FRAMES_SCALE).min(1.0) as f32;
     }
+    // Schema 14 (`docs/bomb-proximity.md` §4): the live bombs' place and clock, as a player sees and counts them.
+    let (link_x, link_y) = (ram[OBJ_X] as f32, ram[OBJ_Y] as f32);
+    let bombs = zelda::bombs::live_blasts(ram);
+    let frames = |b: &zelda::bombs::LiveBomb| {
+        if b.blasting() {
+            f32::from(b.blast_left()) / f32::from(zelda::bombs::BLAST_FRAMES - 1)
+        } else {
+            f32::from(b.fuse_left()) / f32::from(zelda::bombs::FUSE_FRAMES)
+        }
+    };
+    for (at, bomb) in [(l::BOMB_FUSE, bombs.fuse), (l::BOMB_BLAST, bombs.blast)] {
+        let Some(bomb) = bomb else { continue };
+        v[at + l::BOMB_LIVE] = 1.0;
+        v[at + l::BOMB_DX] = ((bomb.x as f32 - link_x) / 255.0).clamp(-1.0, 1.0);
+        v[at + l::BOMB_DY] = ((bomb.y as f32 - link_y) / PLAY_H as f32).clamp(-1.0, 1.0);
+        v[at + l::BOMB_FRAMES] = frames(&bomb).min(1.0);
+    }
     v
 }
 
@@ -2293,6 +2338,10 @@ mod tests {
             (l::SHOVE_LAND_DX, "shove_land_dx"),
             (l::SHOVE_LAND_DY, "shove_land_dy"),
             (l::SHOVE_FRAMES, "shove_frames"),
+            (l::BOMB_FUSE + l::BOMB_LIVE, "bomb_fuse_live"),
+            (l::BOMB_FUSE + l::BOMB_FRAMES, "bomb_fuse_frames"),
+            (l::BOMB_BLAST + l::BOMB_DX, "bomb_blast_dx"),
+            (l::BOMB_BLAST + l::BOMB_FRAMES, "bomb_blast_frames"),
         ] {
             assert_eq!(n.link[offset], name);
         }
@@ -2308,6 +2357,7 @@ mod tests {
             (e::PHASE, "phase"),
             (e::PHASE_TIME, "phase_time"),
             (e::IN_LINE, "in_line"),
+            (e::BOMB_PROXIMITY, "bomb_proximity"),
         ] {
             assert_eq!(n.entity[offset], name);
         }
@@ -2823,5 +2873,139 @@ mod tests {
         ram[OBJ_X] = 0x20;
         ram[OBJ_SHOVE_DIR] = 0x02;
         assert_eq!(cols(&ram), [0.0, 0.0, 0.1]);
+    }
+
+    // --- schema 14 (2.0.6.0): the bomb proximity and the bomb block (docs/bomb-proximity.md) ---
+
+    const OBJ_TIMER: usize = 0x28;
+
+    /// A bomb of Link's in object slot `slot` (`$10`/`$11`): state, timer, corner, laid facing `dir`.
+    fn bomb(ram: &mut [u8; RAM_SIZE], slot: usize, state: u8, timer: u8, (x, y): (u8, u8), dir: u8) {
+        (ram[OBJ_STATE + slot], ram[OBJ_TIMER + slot], ram[OBJ_X + slot], ram[OBJ_Y + slot], ram[OBJ_DIR + slot]) =
+            (state, timer, x, y, dir);
+    }
+
+    fn link_bombs(o: &Observation) -> [f32; 8] {
+        o.link[l::BOMB_FUSE..l::BOMB_FUSE + 8].try_into().unwrap()
+    }
+
+    /// The proximity at known distances from one fusing bomb laid facing E at (100, 100): `$17` px inside, 48 px of
+    /// range, Manhattan outside the box; a Gel's half-width middle; the bomb bit of the mask, a shot, a dying monster
+    /// and a Dodongo read 0; a flashing monster its geometric value; the Darknut's parry with both facings read now; a
+    /// hidden Red Wizzrobe 0 (its RAM value under `hidden_positions: ram`); a monster across the screen 0.
+    #[test]
+    fn the_proximity_at_known_distances() {
+        let mut ram = room(100, 150);
+        bomb(&mut ram, 0x10, 0x12, 0x30, (100, 100), 1);
+        put(&mut ram, 1, enemy::STALFOS, 0, (100, 100)); // on the bomb
+        ram[OBJ_INVINCIBILITY_TIMER + 1] = 0x10; // flashing: still its geometric value
+        put(&mut ram, 2, enemy::STALFOS, 0, (123, 100)); // dx 23: the box's last pixel
+        put(&mut ram, 3, enemy::STALFOS, 0, (147, 100)); // gx 24
+        put(&mut ram, 4, enemy::STALFOS, 0, (171, 100)); // gx 48: the range
+        put(&mut ram, 5, enemy::STALFOS, 0, (135, 135)); // gx 12, gy 12
+        put(&mut ram, 6, enemy::STALFOS, 0, (100, 52)); // dy −48 (above): gy 25
+        put(&mut ram, 7, enemy::BLUE_GEL, 0, (151, 100)); // half width: its middle x + 4, dx 47
+        ram[OBJ_ATTR + 7] = 0x43;
+        put(&mut ram, 8, enemy::STALFOS, 0, (100, 100));
+        ram[OBJ_INVINCIBILITY_MASK + 8] = 0x08; // immune to bombs
+        put(&mut ram, 9, 0x5B, 0, (100, 100)); // a shot is no monster
+        put(&mut ram, 10, enemy::STALFOS, 0, (100, 100));
+        ram[OBJ_METASTATE + 10] = 0x10; // dying
+        put(&mut ram, 11, enemy::DODONGO, 0, (100, 100)); // its own bomb rules, mask or not
+        let f = once(&ram).entity_features;
+        let p: Vec<f32> = f.iter().map(|r| r[e::BOMB_PROXIMITY]).collect();
+        assert_eq!(p, [1.0, 1.0, 0.5, 0.0, 0.5, 1.0 - 25.0 / 48.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
+
+        // Across the screen: 192 px is far (the game's 8-bit difference would read 64).
+        let mut ram = room(100, 150);
+        bomb(&mut ram, 0x10, 0x12, 0x30, (16, 100), 2);
+        put(&mut ram, 1, enemy::STALFOS, 0, (208, 100));
+        put(&mut ram, 2, enemy::STALFOS, 0, (224, 100));
+        assert_eq!(once(&ram).entity_features[..2].iter().map(|r| r[e::BOMB_PROXIMITY]).collect::<Vec<_>>(), [0.0, 0.0]);
+
+        // The Darknut parries facing exactly against the bomb's direction (E | W = 3), read now; along or across, its
+        // geometric value. A bomb laid facing N is parried by one facing S (8 | 4 = $0C).
+        let mut ram = room(100, 150);
+        bomb(&mut ram, 0x10, 0x12, 0x20, (100, 100), 1);
+        put(&mut ram, 1, enemy::BLUE_DARKNUT, 0, (110, 100));
+        let at = |ram: &[u8; RAM_SIZE], dir: u8| {
+            let mut ram = *ram;
+            ram[OBJ_DIR + 1] = dir;
+            once(&ram).entity_features[0][e::BOMB_PROXIMITY]
+        };
+        assert_eq!([at(&ram, 2), at(&ram, 1), at(&ram, 8), at(&ram, 4)], [0.0, 1.0, 1.0, 1.0]);
+        ram[OBJ_DIR + 0x10] = 8;
+        assert_eq!([at(&ram, 4), at(&ram, 8), at(&ram, 2)], [0.0, 1.0, 1.0]);
+        ram[OBJ_TYPE + 1] = enemy::RED_DARKNUT;
+        assert_eq!(at(&ram, 4), 0.0, "the red Darknut parries alike");
+
+        // A Red Wizzrobe between appearances is shown hidden: no proximity; drawn, its value; under `ram`, its RAM one.
+        let mut ram = room(100, 150);
+        bomb(&mut ram, 0x10, 0x13, 0x10, (100, 100), 1);
+        put(&mut ram, 1, enemy::RED_WIZZROBE, 0x20, (100, 100));
+        assert_eq!(once(&ram).entity_features[0][e::BOMB_PROXIMITY], 0.0);
+        let mut builder = ObservationBuilder::new(false, false).with_hidden_positions(HiddenPositions::Ram);
+        assert_eq!(observe(&mut builder, std::slice::from_ref(&ram))[0].entity_features[0][e::BOMB_PROXIMITY], 1.0);
+        ram[OBJ_STATE + 1] = 0xBF;
+        assert_eq!(once(&ram).entity_features[0][e::BOMB_PROXIMITY], 1.0);
+    }
+
+    /// No bomb, a bomb in its clouds and a fire read empty; a fusing bomb its place and fuse in the fuse columns,
+    /// whatever its slot; with a second bomb laid while the first blasts, the blasting one in the blast columns and
+    /// each monster the larger of its two proximities.
+    #[test]
+    fn the_bomb_block_and_two_bombs() {
+        let mut ram = room(100, 150);
+        put(&mut ram, 1, enemy::STALFOS, 0, (40, 100));
+        let empty = |ram: &[u8; RAM_SIZE]| {
+            let o = once(ram);
+            assert_eq!(link_bombs(&o), [0.0; 8]);
+            assert!(o.entity_features.iter().all(|f| f[e::BOMB_PROXIMITY] == 0.0));
+        };
+        empty(&ram);
+        bomb(&mut ram, 0x10, 0x14, 0x06, (40, 100), 1);
+        empty(&ram);
+        bomb(&mut ram, 0x10, 0x21, 0x10, (40, 100), 1);
+        empty(&ram);
+
+        bomb(&mut ram, 0x11, 0x12, 0x18, (164, 194), 1);
+        let o = once(&ram);
+        let fusing = [1.0, 64.0 / 255.0, 44.0 / 176.0, 0.5];
+        assert_eq!(link_bombs(&o), [fusing, [0.0; 4]].concat()[..], "slot $11's fuse in the fuse columns");
+        assert_eq!(o.entity_features[0][e::BOMB_PROXIMITY], 0.0, "the Stalfos is far from it");
+
+        // Slot $10 blasting, 12 frames on its timer: 11 hurting frames left after this one.
+        bomb(&mut ram, 0x10, 0x13, 0x0C, (40, 100), 1);
+        let o = once(&ram);
+        assert_eq!(link_bombs(&o), [fusing, [1.0, -60.0 / 255.0, -50.0 / 176.0, 11.0 / 23.0]].concat()[..]);
+        assert_eq!(o.entity_features[0][e::BOMB_PROXIMITY], 1.0, "the larger: in the blasting one's box");
+        let mut swapped = room(100, 150);
+        put(&mut swapped, 1, enemy::STALFOS, 0, (40, 100));
+        bomb(&mut swapped, 0x11, 0x13, 0x0C, (40, 100), 1);
+        bomb(&mut swapped, 0x10, 0x12, 0x18, (164, 194), 1);
+        assert_eq!(link_bombs(&once(&swapped)), link_bombs(&o), "the columns are by state, not slot");
+        // The blast's first frame reads 1, its last 0.
+        bomb(&mut swapped, 0x11, 0x13, 0x18, (40, 100), 1);
+        assert_eq!(link_bombs(&once(&swapped))[l::BOMB_BLAST - l::BOMB_FUSE + l::BOMB_FRAMES], 1.0);
+        bomb(&mut swapped, 0x11, 0x13, 0x01, (40, 100), 1);
+        assert_eq!(link_bombs(&once(&swapped))[l::BOMB_BLAST - l::BOMB_FUSE + l::BOMB_FRAMES], 0.0);
+    }
+
+    /// The swing-step charge's gate (`zelda::bombs::bomb_live`): the bomb in that slot in its fuse or its blast; not the
+    /// other slot's, not once the bomb is in its clouds.
+    #[test]
+    fn a_live_bomb_is_in_its_fuse_or_its_blast() {
+        use zelda::bombs::bomb_live;
+        let mut ram = room(100, 150);
+        bomb(&mut ram, 0x10, 0x12, 0x20, (100, 100), 1);
+        assert!(bomb_live(&ram, 0x10) && !bomb_live(&ram, 0x11));
+        ram[OBJ_STATE + 0x10] = 0x13;
+        assert!(bomb_live(&ram, 0x10));
+        ram[OBJ_STATE + 0x10] = 0x14;
+        assert!(!bomb_live(&ram, 0x10), "the clouds hurt nothing");
+        // A bomb in its fuse beside one blasting: both live.
+        bomb(&mut ram, 0x10, 0x12, 0x30, (100, 100), 1);
+        bomb(&mut ram, 0x11, 0x13, 0x10, (60, 100), 1);
+        assert!(bomb_live(&ram, 0x10) && bomb_live(&ram, 0x11));
     }
 }

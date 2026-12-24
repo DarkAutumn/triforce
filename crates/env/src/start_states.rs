@@ -295,8 +295,10 @@ pub struct StartStatePool {
     harvested_dir: PathBuf,
     /// The store snapshot the task names (`harvested_snapshot`), for the refusal when it is not installed.
     harvested_snapshot: Option<String>,
-    /// The family's start-state namespaces ([`SpecialistConfig::namespaces`]): only harvested files of these are drawn.
+    /// The family's start-state namespaces ([`SpecialistConfig::namespaces`]) and its rooms: only harvested files of
+    /// these are drawn ([`harvested_file_drawn`]).
     namespaces: Vec<Option<String>>,
+    rooms: Vec<MapLocation>,
     harvested_fraction: f64,
     pub seed: Option<ProbabilisticSelector>,
     /// The harvested states by room entry, each entry its own selector.
@@ -322,6 +324,7 @@ impl StartStatePool {
             harvested_dir: config.harvested_dir(states_dir),
             harvested_snapshot: config.harvested_snapshot.clone(),
             namespaces: config.namespaces().into_iter().map(|ns| ns.map(str::to_owned)).collect(),
+            rooms: config.rooms.clone(),
             harvested_fraction: config.harvested_fraction,
             seed: if seeds.is_empty() {
                 None
@@ -355,16 +358,14 @@ impl StartStatePool {
         self.harvested_fraction > 0.0 || self.seed.is_none()
     }
 
-    /// Re-reads the harvested dir (the files of the family's namespaces; phase X: another route's harvest is never
-    /// drawn).  A pool that draws harvested states and finds none is an error (round 40: missing is never "none";
-    /// the seed states alone are another recipe).
+    /// Re-reads the harvested dir (the files of the family's namespaces, phase X: another route's harvest is never
+    /// drawn; and of its rooms, [`harvested_file_drawn`]).  A pool that draws harvested states and finds none is an
+    /// error (round 40: missing is never "none"; the seed states alone are another recipe).
     fn scan_harvested(&mut self) -> Result<(), EnvError> {
+        let namespaces: Vec<Option<&str>> = self.namespaces.iter().map(Option::as_deref).collect();
         let paths: Vec<String> = path_strings(glob(&self.harvested_dir.join("*.state")))
             .into_iter()
-            .filter(|p| {
-                let ns = zelda::game_map::state_namespace(p);
-                self.namespaces.iter().any(|n| n.as_deref() == ns)
-            })
+            .filter(|p| harvested_file_drawn(p, &namespaces, &self.rooms))
             .collect();
         if paths.is_empty() {
             let namespaces: Vec<&str> = self.namespaces.iter().map(|n| n.as_deref().unwrap_or("bare names")).collect();
@@ -378,9 +379,10 @@ impl StartStatePool {
                 _ => String::new(),
             };
             return Err(EnvError::StartState(format!(
-                "no harvested start states in {} (namespaces {namespaces:?}), and this pool draws them (harvested_fraction \
-                 {}{}){missing}",
+                "no harvested start states in {} (namespaces {namespaces:?}, rooms {}), and this pool draws them \
+                 (harvested_fraction {}{}){missing}",
                 self.harvested_dir.display(),
+                self.rooms.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(", "),
                 self.harvested_fraction,
                 if self.seed.is_none() { ", no seed states" } else { "" }
             )));
@@ -470,6 +472,17 @@ pub fn state_entry(name: &str) -> Option<&'static str> {
 /// included).
 pub fn state_visit(name: &str) -> Option<u32> {
     StateName::parse(name).map(|n| n.visit)
+}
+
+/// A harvested file a task draws ([`StartStatePool`], [`SpecialistConfig::resolve_harvested_states`]): of one of its
+/// `namespaces` and, by its name ([`StateName`]), in one of its `rooms`. 2.0.6.0 (the owner, Dec 20: room teachers for
+/// 7x1b and the Olive Garden): a room slot's key draws its room's arrivals alone and its family's key the others
+/// (`lab.collect.room_task` cuts the task's rooms), so the harvest splits by room as the seed states do. A family's
+/// harvest holds only its rooms' arrivals (every d3first task on harvested snapshot 261219-gen7h), so a task whose
+/// rooms are not cut draws what it drew before.
+pub fn harvested_file_drawn(path: &str, namespaces: &[Option<&str>], rooms: &[MapLocation]) -> bool {
+    namespaces.contains(&zelda::game_map::state_namespace(path))
+        && StateName::parse(path).is_some_and(|name| rooms.contains(&name.location))
 }
 
 /// What an entry-state name says (`docs/architecture.md` "Start states"):
@@ -1177,6 +1190,49 @@ mod tests {
         let picks: Vec<String> = (0..100).map(|_| pool.next(&mut r).unwrap()).collect();
         assert!(picks.iter().any(|p| p.ends_with("/1_73s_h1_0.state")));
         assert!(picks.iter().any(|p| p.ends_with("/d3first_1_73s_h1_0.state")));
+    }
+
+    /// 2.0.6.0 (room teachers): a task draws the harvested files of its rooms alone, so a room slot's key (its rooms
+    /// cut to one by `lab.collect.room_task`) draws that room's arrivals and its family's key the others, from the one
+    /// family folder; `resolve_harvested_states` lists the same files.
+    #[test]
+    fn pool_draws_only_its_rooms_harvested_states() {
+        let dir = tempfile::tempdir().unwrap();
+        let seeds = dir.path().join("seeds");
+        let harvested = dir.path().join("harvested");
+        std::fs::create_dir_all(&seeds).unwrap();
+        std::fs::create_dir_all(&harvested).unwrap();
+        for name in ["7_1bw_0", "7_49s_0"] {
+            std::fs::write(seeds.join(format!("{name}.state")), b"x").unwrap();
+        }
+        for door in ["7_1bw", "7_49s"] {
+            for i in 0..5 {
+                std::fs::write(harvested.join(format!("{door}_h{i}_3.state")), b"x").unwrap();
+            }
+        }
+        let task = |rooms: &str, globs: &str| {
+            let text = format!(
+                "name: t\nrooms: {rooms}\nsuccess: exit-correct\nstart_states: {globs}\nharvested_states: {}\n\
+                 harvested_fraction: 0.5\n",
+                harvested.display()
+            );
+            SpecialistConfig::from_yaml(&text, "t.yaml", None).unwrap()
+        };
+        let mut r = rng();
+        let both = task("['(7, 0x1b)', '(7, 0x49)']", "['7_1b*_[0-9]', '7_49*_[0-9]']");
+        assert_eq!(StartStatePool::new(&both, &seeds).unwrap().harvested.len(), 2);
+        assert_eq!(both.resolve_harvested_states(&seeds).len(), 10);
+        let cases = [("(7, 0x1b)", "7_1b*_[0-9]", "7_1bw", "7_49s"), ("(7, 0x49)", "7_49*_[0-9]", "7_49s", "7_1bw")];
+        for (room, glob, door, other) in cases {
+            let one = task(&format!("['{room}']"), &format!("['{glob}']"));
+            let mut pool = StartStatePool::new(&one, &seeds).unwrap();
+            assert_eq!(pool.harvested.len(), 1, "{room}");
+            let picks: Vec<String> = (0..200).map(|_| pool.next(&mut r).unwrap()).collect();
+            assert!(picks.iter().any(|p| state_label(p).starts_with(&format!("{door}_h"))), "{room}");
+            assert!(picks.iter().all(|p| !state_label(p).starts_with(other)), "{room}");
+            let listed = one.resolve_harvested_states(&seeds);
+            assert!(listed.len() == 5 && listed.iter().all(|p| state_label(&p.to_string_lossy()).starts_with(door)));
+        }
     }
 
     /// Round 42: harvested draws are stratified by room entry: at 0.5, half the resets are harvested, split alike over

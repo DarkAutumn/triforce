@@ -23,7 +23,8 @@
 //!   family's other rooms (7x0d turned right after 1x45's track, at 0.00-0.01 success for 600 iterations, finally
 //!   moved).
 //! - **Phase starts** (`curriculum.phase_starts: SHARE`): one-point *phase tracks*, a `trajectory.json` with a
-//!   `phase` (its kind: `"clear"`, the room's clear, `scripts/phase_starts.py`; `"flush"`, 7x0d's hands), whose
+//!   `phase` (its kind: `"clear"`, the room's clear, `scripts/phase_starts.py`; `"flush"`, 7x0d's hands; `"dock"`,
+//!   Link on a dock warp's water spot at a moment of the Zora's cycle, `scripts/dock_starts.py`), whose
 //!   `0000.state` is a moment inside the room. A reset draws one with probability SHARE: a kind alike, then a door
 //!   of it alike, then one of that door's tracks; it starts as a track point inside the room
 //!   does (the env's `track_point_values`) and is never retired. Loaded only when SHARE is above 0 (else the folder's
@@ -217,9 +218,10 @@ struct Loaded {
 }
 
 /// The phase kinds a phase track may name (one stratum of the draw each): `clear`, a room's clear
-/// (`scripts/phase_starts.py`); `flush`, Link at a Wallmaster's flush spot in 7x0d (T1). A misspelt kind would take a
-/// stratum of its own, so any other is refused.
-pub const PHASE_KINDS: [&str; 2] = ["clear", "flush"];
+/// (`scripts/phase_starts.py`); `flush`, Link at a Wallmaster's flush spot in 7x0d (T1); `dock` (2.0.5.1), Link in
+/// the water on a dock warp's spot, RECORDER offered, at a moment spread over the Zora's cycle
+/// (`scripts/dock_starts.py`). A misspelt kind would take a stratum of its own, so any other is refused.
+pub const PHASE_KINDS: [&str; 3] = ["clear", "flush", "dock"];
 
 /// A phase track's file beside its `0000.state`: the room's entry its path started from.
 pub const PHASE_ENTRY_FILE: &str = "entry.state";

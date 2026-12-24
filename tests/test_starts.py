@@ -51,14 +51,16 @@ def test_the_generation_draws_half_from_the_previous_models_refit_by_default():
     (`env::config::GameData::arrivals`, crates/env/tests/game_data.rs). 2.0.4.0: the previous model is 2.0.3.0, the
     table refitted from its two 1000-game sets from power on, and the table says so; and half the resets start from
     one of its harvested arrivals (`harvested_fraction` 0.5, the lead, Dec 9). 2.0.5.0: the previous model is 2.0.4.0
-    (its two official sets, refit by Data205)."""
+    (its two official sets, refit by Data205). 2.0.5.1: 2.0.5.0 (its 5,000 official games, refit by Data2051), and
+    the bombs closer to its arrivals (the owner, Dec 18: "it should draw closer to 2.0.5.0"): `chain_bombs` 0.8, the
+    other fifth 0-8 (`bombs_share` 1.0: the walked state's own bag is not drawn)."""
     assert starts.generation_defaults(ROUTE) == {
-        'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.5, 'bombs': [0, 8],
-                  'bombs_share': 0.5, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None,
+        'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.8, 'bombs': [0, 8],
+                  'bombs_share': 1.0, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None,
                   'room_low_hearts': None},
-        'arrivals_from': '2.0.4.0', 'harvested_fraction': 0.5}
+        'arrivals_from': '2.0.5.0', 'harvested_fraction': 0.5}
     table = json.loads((Path(__file__).resolve().parents[1] / 'triforce' / 'chain_hp.d3first.json').read_text())
-    assert table['provenance']['model'] == '2.0.4.0'
+    assert table['provenance']['model'] == '2.0.5.0'
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
 
@@ -74,7 +76,7 @@ def test_no_task_draws_its_share_from_the_table_otherwise(key):
     draws, reasons = task['ram_randomization'], task['ram_randomization'].get('reasons') or {}
     # 2.0.4.0: the refit from 2.0.3.0's whole games fits every door of the route (Dungeon 9 and the leg to it too), so
     # no task states its own share any more (Stage78's four, whose doors 2.0.2.0's table left unfitted, draw it now).
-    assert draws.get('chain_hp') == 0.5 and draws.get('chain_bombs') == 0.5
+    assert draws.get('chain_hp') == 0.5 and draws.get('chain_bombs') == 0.8
     assert 'chain_hp' not in reasons and 'chain_bombs' not in reasons
     assert starts.hidden_overrides(task, defaults) == []
 
@@ -184,14 +186,14 @@ def test_a_task_draws_as_its_generation_does_or_says_why(key):
         f"{key}: a hearts or bombs draw differs from {GENERATION.name} without ram_randomization.reasons (or one "
         f"awaited now has its reason: take it off AWAITING_A_REASON)")
     assert starts.idle_reasons(task, defaults) == [], f"{key}: a reason for a draw that is the generation's"
-    assert task['harvested_fraction'] == harvested_share(key) and task['arrivals_from'] == '2.0.4.0'
+    assert task['harvested_fraction'] == harvested_share(key) and task['arrivals_from'] == '2.0.5.0'
     assert starts.task_problems(key) == {'unreasoned': AWAITING_A_REASON.get(key, []), 'idle_reasons': [],
                                          'unjustified': [], 'ungoverned': False}
 
 
 def harvested_share(key: str) -> float:
-    """The generation's 0.5, but wallmaster's 0: a harvest is not split by room, and its 7x0d is a room slot of its own
-    (`lab.collect.room_task` refuses the slot's key and the family's with a share)."""
+    """The generation's 0.5, but wallmaster's 0 (2.0.4.0: its 7x0d room slot kept its flush starts on seed states, when
+    a harvest was not yet split by room; since 2.0.6.0 `env::start_states::harvested_file_drawn` splits it)."""
     return 0.0 if key.split('@')[0] == 'wallmaster' else 0.5
 
 
@@ -211,10 +213,11 @@ def _drawn(config, folder: Path, resets: int) -> int:
     return sum(Path(env.reset()[1]['start_state']).parent == folder for _ in range(resets))
 
 
-def test_half_the_resets_start_from_a_harvested_arrival_and_the_room_slot_none(tmp_path):
+def test_half_the_resets_start_from_a_harvested_arrival_and_a_room_slot_its_rooms(tmp_path):
     """2.0.4.0 (the lead, Dec 9): a d3first task's resets draw about half from the harvested snapshot, the other half
-    its seed states; wallmaster's task and its 7x0d room slot's (experiments/r44/wallmaster-7x0d.yaml) draw none, and
-    stage 2's split of the family by its room slot takes them (a share would be refused)."""
+    its seed states; wallmaster's task and its 7x0d room slot's (experiments/r44/wallmaster-7x0d.yaml) draw none.
+    2.0.6.0 (the owner, Dec 20: the Olive Garden a room teacher of its own): a room slot's key draws its room's
+    arrivals from the family's harvest, and its family's key the others (`env::start_states::harvested_file_drawn`)."""
     from triforce.lab import collect  # pylint: disable=import-outside-toplevel
     zol = load_specialist(task_yaml(f'zol@{ROUTE}'))
     assert zol.harvested_fraction == 0.5
@@ -230,6 +233,45 @@ def test_half_the_resets_start_from_a_harvested_arrival_and_the_room_slot_none(t
         assert _drawn(wallmaster, folder, 100) == 0
     assert collect.room_task(family, room, [part, room], REPO_STATES_DIR).rooms == [(7, 0x0d, False)]
     assert collect.room_task(family, part, [part, room], REPO_STATES_DIR).rooms == [(1, 0x45, False)]
+    darknut = load_specialist(task_yaml(f'darknut@{ROUTE}'))
+    part, room = f'darknut@{ROUTE}', f'darknut@{ROUTE}[5x05]'
+    folder = _arrivals(tmp_path / 'darknut', '5_05e', 5)
+    walked = (REPO_STATES_DIR / f'{ROUTE}_3_59n_0.state').read_bytes()
+    for seed in range(5):
+        (folder / f'{ROUTE}_3_59n_h{seed}_1.state').write_bytes(walked)
+    for key, kept, dropped in ((room, '_5_05e_h', '_3_59n_h'), (part, '_3_59n_h', '_5_05e_h')):
+        config = collect.room_task(darknut, key, [part, room], REPO_STATES_DIR).replace(harvested_states=str(folder))
+        env = _native.Env(config, states_dir=str(REPO_STATES_DIR), seed=0)
+        names = [Path(env.reset()[1]['start_state']).name for _ in range(100)]
+        assert any(kept in n for n in names) and not any(dropped in n for n in names), key
+
+
+def test_the_7x1b_room_teacher_draws_the_fight_and_the_crossing(tmp_path):
+    """The owner, Dec 20 ("Both pass through and fight for bombs"): 7x1b W is fought for its four bombs with 5 or
+    fewer on entry and crossed with 6 or more (routes.yaml `treasure_below_rooms`). Real arrivals nearly never cross
+    (2.0.5.0: 19 of 4,133), so the room teacher's task (experiments/r45/goriya-7x1b.yaml) puts 6-8 bombs in a quarter of
+    the resets into the room, seed and harvested alike, with its reasons; goriya's own task crosses on a few percent."""
+    from triforce.lab import collect  # pylint: disable=import-outside-toplevel
+    path = Path(__file__).resolve().parents[1] / 'experiments' / 'r45' / 'goriya-7x1b.yaml'
+    task = load_specialist(str(path))
+    defaults = starts.generation_defaults(ROUTE)
+    assert sorted(o['setting'] for o in starts.draw_overrides(task.to_dict(), defaults) if o['reason']) == [
+        'room_bombs', 'room_bombs_share']
+    assert starts.unreasoned(task.to_dict(), defaults) == [] and starts.idle_reasons(task.to_dict(), defaults) == []
+    folder = _arrivals(tmp_path / 'goriya', '7_1bw', 5)       # copies of the walked state: its 5 bombs, a fight
+    part, room = f'goriya@{ROUTE}', f'goriya@{ROUTE}[7x1b]'
+    crossed = {}
+    for name, config in (('room', task), ('family', load_specialist(task_yaml(part)))):
+        config = collect.room_task(config, room, [part, room], REPO_STATES_DIR)
+        config = config.replace(harvested_states=str(folder), curriculum={'enabled': False})
+        env = _native.Env(config, states_dir=str(REPO_STATES_DIR), seed=0)
+        bags = []
+        for _ in range(600):
+            env.reset()
+            bags.append(env.state.bombs)
+        assert any(b <= 5 for b in bags), name
+        crossed[name] = sum(b >= 6 for b in bags) / len(bags)
+    assert 0.18 <= crossed['room'] <= 0.40 and crossed['family'] <= 0.10, crossed
 
 
 def test_the_overrides_on_record_carry_their_reasons():
@@ -239,7 +281,6 @@ def test_the_overrides_on_record_carry_their_reasons():
     assert {key: settings for key, settings in reasoned.items() if settings} == {
         'boss-aquamentus@d3first': ['room_low_hearts'],
         'boss-digdogger@d3first': ['hp'], 'boss-gleeok@d3first': ['full_hp'],
-        'darknut@d3first': ['room_bomb_counts', 'room_bombs', 'room_bombs_share'],
         'ganon@d3first': ['full_hp', 'hp']}
     assert set(AWAITING_A_REASON) <= set(TASKS)
 

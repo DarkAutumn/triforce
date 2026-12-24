@@ -40,6 +40,11 @@ anyway); a run that uses teachers (the teacher term, a key of weight 0 aside; ``
 prints a line a teacher and refuses one whose checkpoint is flagged, or has no training metrics to judge, unless
 ``--allow-unhealthy-teacher KEY`` names it, and records every teacher's health in ``run.json`` beside its manifest
 (``teacher_health``, and each resume's entry: the gate runs again).
+
+A run frozen on the KL rollback (``lab.health``'s FROZEN: ``health.ROLLBACK_STREAK`` updates in a row rolled back) is
+stopped the iteration it gets there, instead of rolling back the rest of its iterations: its ``HEALTH:`` line and the
+job's health say so, its checkpoint is saved, it ends with status ``frozen`` (judged and sealed as an ended run) and
+the command exits ``EXIT_FROZEN``.  ``--no-frozen-stop`` trains on, as every run did before Dec 22.
 """
 
 import argparse
@@ -80,6 +85,7 @@ from .rehearse import STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
 KIND = 'lab-train'          # the plan kind of a lab run's log folder
+EXIT_FROZEN = 4             # the run stopped FROZEN (lab.health): its updates kept rolling back
 GPU_FRACTION_ENV = 'TRIFORCE_GPU_FRACTION'  # a measurement's cap on torch's share of the card (unset: none)
 # The run's numbers (besides the family's own) every family's progress event carries: the teacher term and the
 # auxiliary losses are the one network's.
@@ -206,6 +212,9 @@ def parse_args(argv=None):
                         help="stop once every family's start-state-balanced training success >= this for "
                              "--stop-patience iterations and an evaluation of each confirms it")
     parser.add_argument('--stop-patience', type=int, default=5)
+    parser.add_argument('--no-frozen-stop', action='store_true',
+                        help="train on although the run is FROZEN (lab.health: ROLLBACK_STREAK updates in a row "
+                             "rolled back by PPO's KL guard); without it the run stops there with status 'frozen'")
     parser.add_argument('--logs-dir', default=None,
                         help="the root of the run's log folder (default logs/, $TRIFORCE_LOGS_DIR)")
     args = parser.parse_args(argv)
@@ -392,7 +401,8 @@ class RunLog:
                         metrics={**own, **shared, 'teacher_coeff': teacher})
 
     def end(self, status: str, **fields):
-        """Every family's ``train_end`` and ``end`` (``status``: completed | early_stop | interrupted | error)."""
+        """Every family's ``train_end`` and ``end`` (``status``: completed | early_stop | frozen | interrupted |
+        error)."""
         for index, stream in enumerate(self.streams):
             if status != 'error':
                 stream.emit('train_end', status=status, **fields)
@@ -457,7 +467,8 @@ def expand_group(args) -> Optional[groups.Group]:
     own) and its route ``--state-route`` (refused beside ``--families`` or another ``--state-route``); ``--task
     KEY=YAML`` gives a member another task file (an experiment arm: a file that extends the member's own, GanonScout,
     Dec 8). A room member (``wallmaster@d3first[7x0d]``) trains as a room slot's key (``collect.room_task``: its room
-    alone). Without it ``--families`` names the tasks."""
+    alone), and a family member whose room another teacher holds (``group.rooms_elsewhere``) without that room. Without
+    it ``--families`` names the tasks."""
     if args.group is None:
         if not args.families:
             raise SystemExit("name the run's tasks: --families KEY[=YAML]... or --group NAME (triforce/groups.yaml)")
@@ -543,7 +554,7 @@ class Resume:
 
 def find_resume(args, team, models) -> Resume:
     """``--resume NAME/RUN``: an open store run of this ``--name`` (a store team plays), else the models folder's
-    ``<models>/<name>/<run>``, with the recipe it recorded and not ended (a completed or early-stopped run is
+    ``<models>/<name>/<run>``, with the recipe it recorded and not ended (a completed, early-stopped or frozen run is
     continued into a new run with ``--load``)."""
     name, _, run_id = args.resume.strip('/').rpartition('/')
     if not name or not run_id:
@@ -573,7 +584,7 @@ def find_resume(args, team, models) -> Resume:
         raise SystemExit(f"--resume {args.resume}: {out_dir / 'run.json'} records no recipe (a lab run from before "
                          f"manifests): start the run again")
     status = run_status(out_dir)
-    if status in ('completed', 'early_stop'):
+    if status in ('completed', 'early_stop', 'frozen'):
         raise SystemExit(f"--resume {args.resume}: the run ended ({status}); continue it into a new run with "
                          f"--load {out_dir}")
     ckpt = out_dir / registry.CHECKPOINT_NAME
@@ -705,7 +716,8 @@ def serving_text(network, served: dict) -> str:
 def cli(argv=None) -> int:
     """``python -m triforce.lab.train`` (a job: ``triforce job run -- ...``): trains, then exits 0, ``EXIT_INTERRUPTED``
     when the run was interrupted (SIGTERM, the queue's stop: its checkpoint and summary saved, ``--resume`` continues
-    it) or stopped before training started, 2 when refused (``recipe.Refused``: the message says what to change)."""
+    it) or stopped before training started, ``EXIT_FROZEN`` when it stopped frozen on the KL rollback (the module
+    docstring), 2 when refused (``recipe.Refused``: the message says what to change)."""
     interrupt_on_sigterm()
     try:
         out_dir = main(argv)
@@ -715,7 +727,7 @@ def cli(argv=None) -> int:
     except Refused as error:
         print(f"python -m triforce.lab.train: refused: {error}", file=sys.stderr, flush=True)
         return 2
-    return EXIT_INTERRUPTED if run_status(out_dir) == 'interrupted' else 0
+    return {'interrupted': EXIT_INTERRUPTED, 'frozen': EXIT_FROZEN}.get(run_status(out_dir), 0)
 
 
 def main(argv=None) -> Path:
@@ -741,7 +753,8 @@ def main(argv=None) -> Path:
               **{k: float(w) for k, _, w in (s.partition('=') for s in args.shares)}}
     data = data_options(args.data)
     families = parse_families(args.families, args.parallel, shares, args.state_route,
-                              curriculum=not args.no_curriculum, states_dir=args.states_dir, data=data)
+                              curriculum=not args.no_curriculum, states_dir=args.states_dir,
+                              others=group.rooms_elsewhere if group is not None else (), data=data)
     # The fitted table the seed resets draw hearts and bombs from (2.0.3.0): refused before the job waits when it is
     # not the one the tasks name, and the doors that keep the old draws listed (`triforce.inputs.check_arrival_table`).
     # Seeds on unfitted heart rows: refused, or stated when the run allows them (`inputs.check_unfitted_hearts`).
@@ -950,7 +963,7 @@ def main(argv=None) -> Path:
         logger = MetricsLogger(str(out_dir))
         watcher = watch.Watcher(out_dir)    # each numbered checkpoint's HEALTH: line (HealthWatch)
         state = {'iteration': start_iteration, 'steps': start_steps, 'metrics': {}, 'stopped_early': False,
-                 'rollout_steps': 0.0, 'rollout_seconds': 0.0}
+                 'frozen': None, 'rollout_steps': 0.0, 'rollout_seconds': 0.0}
 
         def save():
             registry.save_checkpoint(args.name, run_id, network, ppo.optimizer, iterations=state['iteration'],
@@ -982,7 +995,8 @@ def main(argv=None) -> Path:
             ppo.teacher_coeff = teacher_coeff(args, iteration + 1)
             if iteration % args.save_every == 0:
                 save()
-            if args.checkpoint_every and iteration % args.checkpoint_every == 0:
+            checked = bool(args.checkpoint_every and iteration % args.checkpoint_every == 0)
+            if checked:
                 save()
                 registry.snapshot_checkpoint(registry.checkpoint_path(args.name, run_id, root), iteration,
                                              args.checkpoint_keep)
@@ -990,6 +1004,15 @@ def main(argv=None) -> Path:
             if stop:
                 state['stopped_early'] = True
                 return False
+            frozen = watcher.frozen(iteration, judged=checked)
+            if frozen and not args.no_frozen_stop:
+                state['frozen'] = frozen
+                print(f"[lab] stopping at iteration {iteration} of {args.iterations}: {frozen} (lab.health; "
+                      f"--no-frozen-stop trains on)", flush=True)
+                return False
+            if frozen and state['frozen'] is None:
+                print(f"[lab] {frozen}; the training goes on (--no-frozen-stop)", flush=True)
+            state['frozen'] = frozen
             return True
 
         began = time.time()
@@ -1032,9 +1055,12 @@ def main(argv=None) -> Path:
             logger.close()
             if state['iteration'] > start_iteration:
                 save()
-        status = 'early_stop' if state['stopped_early'] else status
+        frozen = state['frozen'] is not None and not args.no_frozen_stop and status == 'completed'
+        status = 'early_stop' if state['stopped_early'] else 'frozen' if frozen else status
         summary = {'status': status, 'iterations': state['iteration'], 'steps': state['steps'],
                    'start_iteration': start_iteration, 'wall_seconds': round(time.time() - began, 1)}
+        if frozen:
+            summary['frozen'] = state['frozen']
         # The run's steps a second (round40.md "Steps a second on record"): its mean over this process's wall time,
         # and the rollouts' alone (their steps over their seconds).
         summary['steps_per_second'] = round((state['steps'] - start_steps) / summary['wall_seconds'], 1) \
@@ -1055,6 +1081,9 @@ def main(argv=None) -> Path:
                              result={'status': status, 'iterations': summary['iterations'],
                                      'health': judged['verdict'], 'last_healthy': judged['last_healthy']})
         print(f"[lab] sealed store run {stored.identity} (sha1 {sealed['sha1']})", flush=True)
+    if status == 'frozen':
+        print(f"[lab] {identity} ended frozen at iteration {summary['iterations']} of {args.iterations}: "
+              f"{state['frozen']}", flush=True)
     return out_dir
 
 

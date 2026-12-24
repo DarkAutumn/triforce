@@ -7,6 +7,8 @@ pub mod aimless;
 pub mod attack;
 pub mod beams;
 pub mod blocks;
+pub mod by_hand;
+pub mod bomb_check;
 pub mod bomb_windows;
 pub mod bombs;
 pub mod belief;

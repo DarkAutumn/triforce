@@ -4,6 +4,7 @@
 //! |---|---|
 //! | `exit-correct`, `enter-room:<l>:<r>`, `triforce-collected`, `boss-dead-and-heart`, `game-completed` | success if listed |
 //! | `exit-wrong`, `max-steps`, `no-room-progress`, `no-damage` | soft failure |
+//! | `carrier-left`; `drops-left`, `whirlwind-missed` (each only in a task whose `endings` names it) | soft failure |
 //! | `death`, `wallmastered`, `stuck`, `no-progress` | hard failure |
 //! | `retreat` (the route step's `retreat` exit: 0x0a S before the white sword) | neutral |
 //!
@@ -43,14 +44,24 @@ pub const CARRIER_LEFT: &str = "carrier-left";
 /// there (`rewards::score_step`), as the failure it gives; training only, a chain goes on (its room record counts
 /// `bomb_drop_left`).
 pub const DROPS_LEFT: &str = "drops-left";
+/// 2.0.5.1 (the owner, Dec 18, CaveEntry's proposal 2: "Teach the moment"): the whirlwind of a route step's play came
+/// and went without Link (`crate::rewards::whirlwind_missed`). Until then such an episode went on to a neutral
+/// `retreat` out of the room (the whirlwind objective's edges, `zelda::objectives`), so a RECORDER played into a
+/// Zora's fireball cost the network nothing but the exit it did not get; in the whole game it costs the missed visit
+/// and the way back in, about 1,150-1,250 frames (2.0.5.0's 5,000 games: 0x3f's dock warp missed in 281 of 4,263
+/// visits, 0x55's in 142 of 4,254; Link hit in 420 of those 423). Opt-in as [`DROPS_LEFT`] is: only a task whose
+/// `endings` names it ends there (`rewards::score_step`), as the failure it gives; training and evaluation only, a
+/// chain goes on (the retreat out and the way back).
+pub const WHIRLWIND_MISSED: &str = "whirlwind-missed";
 
 pub const SUCCESS_KINDS: [&str; 4] = [EXIT_CORRECT, TRIFORCE_COLLECTED, BOSS_DEAD_AND_HEART, GAME_COMPLETED];
 
 /// Central table of the other endings; successes come only from each specialist's `success` list.
-pub const DEFAULT_ENDINGS: [(&str, &str); 11] = [
+pub const DEFAULT_ENDINGS: [(&str, &str); 12] = [
     (EXIT_WRONG, SOFT_FAILURE),
     (CARRIER_LEFT, SOFT_FAILURE),
     (DROPS_LEFT, SOFT_FAILURE),
+    (WHIRLWIND_MISSED, SOFT_FAILURE),
     (MAX_STEPS, SOFT_FAILURE),
     (NO_ROOM_PROGRESS, SOFT_FAILURE),
     (NO_DAMAGE, SOFT_FAILURE),

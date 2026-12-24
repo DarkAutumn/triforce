@@ -15,12 +15,13 @@ mod common;
 use common::{Counted, load_named_state, open_core};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use zelda::clips::{dock_clip_at, dock_spot};
 use zelda::game_map::{dock_landing, dock_level};
-use zelda::objectives::route_entry;
-use zelda::whirlwind::{LEVEL_INDEX, Warp};
-use zelda::{Action, GameMap, LoadOptions, MapLocation, Session, Var};
+use zelda::objectives::{GameCompletion, ObjectiveKind, route_entry};
+use zelda::whirlwind::{LEVEL_INDEX, SUMMONED, Warp};
+use zelda::{Action, Direction, GameMap, GameView, LoadOptions, MapLocation, Session, Var};
 
 type S = Session<Counted>;
 
@@ -326,4 +327,178 @@ fn a_shove_on_the_dock_takes_the_dock_masks_off() {
     act(&mut s, &moves[0]);
     assert_eq!(s.state().var(Var::LinkShoveDir), 0, "the MOVE played the shove out");
     assert!(at(&s).2 > on_dock.2, "shoved S off the dock: {:?}", at(&s));
+}
+
+/// Plays `text` until Link is in another room (the raft's ride, a walk off the edge), at most `tries` times; (the
+/// state before the change, the state after).
+fn until_room_changes(s: &mut S, text: &str, tries: usize) -> (Arc<GameView>, Arc<GameView>) {
+    let from = s.state().full_location();
+    for _ in 0..tries {
+        let prev = s.state().clone();
+        act(s, text);
+        if s.state().full_location() != from {
+            return (prev, s.state().clone());
+        }
+    }
+    panic!("still in {from} after {tries} × {text}: {:?}", at(s));
+}
+
+/// A walked state's view in play (its load gains control of Link).
+fn view(name: &str) -> Option<Arc<GameView>> {
+    let core = open_core()?;
+    let mut s = Session::new(Counted(core, 0), Arc::new(GameMap::builtin()));
+    s.load(&load_named_state(name), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+    Some(s.state().clone())
+}
+
+/// [`view`] of a walked state with the `StepProgress` of `like` written in (the triforce pieces, the sword, the bow,
+/// the raft, the ladder, the recorder, the ring, the arrows): the door's room as Link would come to it at `like`'s
+/// point of the route, for a door whose walked state is of an earlier point (0x64's and 0x65's are d3first's first
+/// visit).
+fn view_like(name: &str, like: &GameView) -> Option<Arc<GameView>> {
+    let core = open_core()?;
+    let mut s = Session::new(Counted(core, 0), Arc::new(GameMap::builtin()));
+    s.load(&load_named_state(name), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
+    let vars = [Var::Triforce, Var::Sword, Var::Bow, Var::Raft, Var::StepLadder, Var::Whistle, Var::Ring, Var::Arrows];
+    let values: Vec<(Var, u8)> = vars.iter().map(|&v| (v, like.var(v) as u8)).collect();
+    Some(s.apply_ram(&values).clone())
+}
+
+/// CaveReentry (Dec 17): a missed whirlwind at 0x3f's dock (d3first step 189, the second dock warp; the whirlwind came
+/// and went, `IsWhirlwindSummoned` still set: the room's edges are retreats) sends Link out of the room and straight
+/// back. N by the raft into 0x2f, the room is off the route and its objective is 0x3f again, never step 186's take-any
+/// cave (2.0.4.0: 4-16% of the games that reach the step walked into the empty cave and out, about 480 frames). S into
+/// 0x4f and back into 0x3f from S, the whirlwind step is played again, never step 185's crossing N.
+#[test]
+fn a_missed_dock_warp_at_0x3f_leads_straight_back() {
+    const ROUTE: &str = "d3first";
+    let Some(mut s) = off_the_raft("d3first_0_3fn_0", 0x5F, 3) else { return };
+    let map = Arc::new(GameMap::builtin()).route_map(ROUTE);
+    let step = map.routes[ROUTE].iter().position(|st| st.location() == ow(0x3f) && st.exit == "recorder").unwrap();
+    let mut gc = GameCompletion::new(map, ROUTE, Some(step)).unwrap();
+    let objective = gc.objectives(None, s.state());
+    assert_eq!(objective.next_rooms, [ow(0x31)].into(), "the dock warp to the graveyard");
+
+    // The whirlwind came and went.
+    zelda::Nes::poke(s.nes_mut(), SUMMONED, 1);
+    s.apply_ram(&[]);
+    let here = s.state().clone();
+    let objective = gc.objectives(Some(&here), &here);
+    assert!(objective.retreats.contains(&ow(0x2f)) && objective.retreats.contains(&ow(0x4f)), "{objective:?}");
+
+    // N by the raft: 0x2f from S is off the route, its target 0x3f.
+    let (prev, state) = until_room_changes(&mut s, "MOVE N 8", 40);
+    assert_eq!(state.full_location(), ow(0x2f));
+    let objective = gc.objectives(Some(&prev), &state);
+    assert_eq!(gc.step(), None, "not step 186 (0x2f from S, into the cave)");
+    assert_ne!(objective.kind, ObjectiveKind::Cave);
+    assert_eq!(objective.next_rooms, [ow(0x3f)].into(), "{objective:?}");
+
+    // Back S by the raft: the whirlwind step, a whirlwind to come again (`IsWhirlwindSummoned` set again in 0x2f, so
+    // that it is 0x3f's entry that clears it: asm:Room_EnterCommon zeroes $300-$51F).
+    zelda::Nes::poke(s.nes_mut(), SUMMONED, 1);
+    let (prev, state) = until_room_changes(&mut s, "MOVE S 8", 40);
+    assert_eq!(state.full_location(), ow(0x3f));
+    let objective = gc.objectives(Some(&prev), &state);
+    assert_eq!((gc.step(), state.peek(SUMMONED)), (Some(step), 0));
+    assert_eq!(objective.next_rooms, [ow(0x31)].into());
+
+    // S into 0x4f and back into 0x3f from S (the walked states of those doors: the same progress).
+    let (Some(south), Some(back)) = (view("d3first_0_4fs_0"), view("d3first_0_3fs_0")) else { return };
+    let objective = gc.objectives(Some(&state), &south);
+    assert_eq!((gc.step(), objective.next_rooms), (None, BTreeSet::from([ow(0x3f)])), "0x4f off the route, back N");
+    let objective = gc.objectives(Some(&south), &back);
+    assert_eq!(gc.step(), Some(step), "back in from S: the whirlwind step, not step 185 (0x3f from S, out N)");
+    assert_eq!(objective.next_rooms, [ow(0x31)].into());
+}
+
+/// CaveReentry (Dec 17): the dock warp's RECORDER turns Link to the facing its first play needs
+/// (`whirlwind::dock_facing`) before playing it, as the later plays do, so from the water spot both docks land where
+/// the route goes whatever way he faces. Played with his own facing, 0x3f's first play facing S or W (left and down
+/// step `TeleportingLevelIndex` down, asm:Whirlwind_StepLevelIndex) left the index short of Level 7 after the macro's
+/// plays, and the whirlwind set Link down in 0x77 (3 of 221 teachers' games; this test on the old code: S and W in
+/// 0x77, N and E in 0x31). 0x55's two plays start either way (up then down, or down then up: the index back on Level
+/// 4), so its landing never depended on the facing. From the index on Level 1 at 0x3f one play down (past the
+/// missing Level 8) reaches Level 7: there the turn is W.
+#[test]
+fn the_dock_warps_land_whatever_way_link_faces_on_the_spot() {
+    for (name, pieces, index, level, landing) in
+        [("d3first_0_3fn_0", 0x5F, 3, 7, 0x31), ("d3first_0_3fn_0", 0x5F, 0, 7, 0x31), ("d3first_0_55n_v2_0", 0x1F, 3, 4, 0x34)]
+    {
+        for facing in [Direction::N, Direction::S, Direction::W, Direction::E] {
+            let Some(mut s) = off_the_raft(name, pieces, index) else { return };
+            let dock = s.state().full_location();
+            s.set_warp(Some(Warp::Dock { level, unaided: true }));
+            act(&mut s, "MOVE S 8");
+            for _ in 0..8 {
+                if allowed(&s, "CLIP N") {
+                    break;
+                }
+                act(&mut s, "MOVE W 8");
+            }
+            act(&mut s, "CLIP N");
+            s.apply_ram(&[(Var::LinkDirection, facing.value())]);
+            assert!(allowed(&s, "RECORDER"), "{name} index {index} facing {facing:?}: {}", s.mask());
+            act(&mut s, "RECORDER");
+            for _ in 0..100 {
+                let st = s.state();
+                if st.mode() == 5 && st.link.status == 0 && st.full_location() != dock {
+                    break;
+                }
+                act(&mut s, "WAIT 4");
+            }
+            assert_eq!(s.state().full_location(), ow(landing), "{name} facing {facing:?}: {:?}", at(&s));
+        }
+    }
+}
+
+/// Inputs2051 (Dec 18): a missed whirlwind at 0x55's dock (d3first step 147, the first dock warp) whose retreat goes W
+/// (by the wrap into 0x55's W third, then out W) into 0x54. Every room on the way back is off the route, its objective
+/// the way to 0x55's dock side: not W along the route's later steps (0x54's step 154, 0x53's 155), nor E into the W
+/// third behind the river (game.yaml `wrap_in`), but S through 0x64 and 0x65. A Link who goes on W into 0x53 anyway
+/// is off the route there, not on step 155 (0x53 from E, out W): that later step passed over the meat (0x34's shop,
+/// step 149) and the arrows (0x44's, 152), and Dungeon 7 ended at the hungry Goriya. Back in 0x55 from S, the
+/// whirlwind step. The rooms are entered as the route's walked states of those doors (the same progress).
+#[test]
+fn a_missed_dock_warp_at_0x55_leads_back_and_skips_nothing() {
+    const ROUTE: &str = "d3first";
+    let Some(mut s) = off_the_raft("d3first_0_55n_v2_0", 0x1F, 3) else { return };
+    let map = Arc::new(GameMap::builtin()).route_map(ROUTE);
+    let step = map.routes[ROUTE].iter().position(|st| st.location() == ow(0x55) && st.exit == "recorder").unwrap();
+    let mut gc = GameCompletion::new(map, ROUTE, Some(step)).unwrap();
+    gc.objectives(None, s.state());
+    // The whirlwind came and went; back in the room, none was summoned (the entry clears it).
+    let back = s.state().clone();
+    zelda::Nes::poke(s.nes_mut(), SUMMONED, 1);
+    s.apply_ram(&[]);
+    let dock = s.state().clone();
+    gc.objectives(Some(&dock), &dock);
+    let mut views = std::collections::HashMap::new();
+    for (room, name) in [(0x54, "d3first_0_54n_0"), (0x53, "d3first_0_53e_0"), (0x64, "d3first_0_64w_0"), (0x65, "d3first_0_65w_0")] {
+        let Some(v) = view_like(name, &back) else { return };
+        assert_eq!(v.full_location(), ow(room), "{name}");
+        views.insert(room, v);
+    }
+    let v = |room: u8| views[&room].clone();
+    // (from, into, the rooms its objective may lead on to)
+    let walk = [
+        (dock.clone(), v(0x54), vec![0x64]),
+        (v(0x54), v(0x53), vec![0x54, 0x63]),
+        (v(0x53), v(0x54), vec![0x64]),
+        (v(0x54), v(0x64), vec![0x65]),
+        (v(0x64), v(0x65), vec![0x55]),
+    ];
+    for (from, into, toward) in walk {
+        let objective = gc.objectives(Some(&from), &into);
+        let here = into.full_location();
+        assert_eq!(gc.step(), None, "{here}: off the route while the whirlwind is pending");
+        let allowed: BTreeSet<_> = toward.iter().map(|&r| ow(r)).collect();
+        assert!(
+            !objective.next_rooms.is_empty() && objective.next_rooms.is_subset(&allowed),
+            "{here}: the way back to 0x55's dock side, {allowed:?}: {objective:?}"
+        );
+    }
+    let objective = gc.objectives(Some(&v(0x65)), &back);
+    assert_eq!(gc.step(), Some(step), "back in 0x55 from S: the whirlwind step");
+    assert_eq!(objective.next_rooms, [ow(0x34)].into(), "the dock warp to the meat");
 }

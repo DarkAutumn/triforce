@@ -10,7 +10,7 @@ any hidden object's and his target is the spot the watch's predictor names; the 
 (``routes.yaml`` ``ganon_opening``) makes the first decision SWORD W alone; the efficacy mask takes BOOMERANG and BOMB
 out of his room; the target while a hit shows him is the corner camp (``zelda::objectives::ganon_tiles``).
 
-So ``tests/fixtures/ganon_schema13.json`` is recorded on 2.0.4.0's code (this module's ``--write``; GanonScout, Dec 9;
+So the fixture is recorded on 2.0.4.0's code (this module's ``--write``; GanonScout, Dec 9;
 again by NoPickup on Dec 14, with the lead's word, from the new walk's state, 1x44 crossed without the boomerang)
 from the walked ``d3first_9_42s_0`` with the generation's own task (``specialists/d3first/ganon.yaml``) less
 its curriculum and reset draw (Link as the walk saved him: no red ring, 14 containers): an episode in which Link walks
@@ -18,6 +18,11 @@ down the target's wavefront and swings at it (seed 22: 105 decisions, Ganon blue
 brown for 39; recorded twice, byte for byte the same), every observation hashed whole, key by key. The test replays the
 recorded actions and must hash every observation the same. Never re-record to make it pass without the lead's word: a
 difference is a change to Ganon's fight or to what the network sees of it.
+
+2.0.6.0 (schema 14, docs/bomb-proximity.md, the lead's word, Dec 19): ``tests/fixtures/ganon_schema14.json`` replaces
+``ganon_schema13.json``. The two wider blocks change every hash; with the new columns (``entity_features``' 41st,
+``link``'s last 8) taken off, all 106 observations hashed as the schema 13 record did, and the new columns were 0 in
+every one (no bomb in his room): his fight reads as it did.
 """
 
 import argparse
@@ -31,7 +36,7 @@ import numpy as np
 import triforce
 from triforce import _native
 
-RECORD = Path(__file__).parent / 'fixtures' / 'ganon_schema13.json'
+RECORD = Path(__file__).parent / 'fixtures' / 'ganon_schema14.json'
 STATES_DIR = Path(triforce.__file__).parent / 'states'
 TASK = Path(triforce.__file__).parent.parent / 'specialists' / 'd3first' / 'ganon.yaml'
 STATE = 'd3first_9_42s_0'
@@ -112,17 +117,22 @@ def record() -> dict:
             'hashes': hashes, 'ganon_phases': phases}
 
 
-def test_the_layout_is_schema_13s():
+def test_the_layout_is_schema_14s():
     """`ringleader` is no entity column; `frame_phase_*` stay where they were, the watched beat after them, then the
-    Wallmasters' flush pixel (schema 13)."""
-    assert _native.OBS_SCHEMA_VERSION == 13 and _native.OLDEST_OBS_SCHEMA == 13
+    Wallmasters' flush pixel (schema 13); the bomb proximity at the entities' end and the bomb block at `link`'s
+    (schema 14, docs/bomb-proximity.md)."""
+    assert _native.OBS_SCHEMA_VERSION == 14 and _native.OLDEST_OBS_SCHEMA == 14
     entity, room = list(_native.ENTITY_FEATURES), list(_native.ROOM_STATE_FEATURES)
-    assert 'ringleader' not in entity and entity[-1] == 'in_line'
+    link = list(_native.LINK_FEATURES)
+    assert 'ringleader' not in entity and entity[-2:] == ['in_line', 'bomb_proximity']
     assert 'trigger_ringleader' in room, 'the room is still known as a ringleader room'
     assert room[-7:] == ['frame_phase_32', 'frame_phase_64', 'wallmaster_cooldown', 'wallmaster_lure',
                          'shot_beat_known', 'shot_beat_time', 'wallmaster_flush']
-    assert tuple(_native.OBS_SPEC['entity_features']['shape']) == (12, len(entity)) == (12, 40)
+    assert link[-9:] == ['shove_frames', *(f'bomb_{b}_{c}' for b in ('fuse', 'blast')
+                                           for c in ('live', 'dx', 'dy', 'frames'))]
+    assert tuple(_native.OBS_SPEC['entity_features']['shape']) == (12, len(entity)) == (12, 41)
     assert tuple(_native.OBS_SPEC['room_state']['shape']) == (len(room),) == (92,)
+    assert tuple(_native.OBS_SPEC['link']['shape']) == (len(link),) == (104,)
 
 
 def test_ganons_room_reads_as_recorded():

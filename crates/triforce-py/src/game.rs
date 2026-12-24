@@ -813,7 +813,7 @@ pub fn observe<'py>(py: Python<'py>, state: &PyGameState, rupee_reserve: u8) -> 
 }
 
 /// Schema 7's `entity_rel` `[N, 12, 10]` and `entity_contact` `[N, 12, 23]` (`env::observation::danger_blocks`) of
-/// `N` rows given as the 2 KB RAM `[N, 2048]`, the tile grid `[N, 22, 32]` and the entity features `[N, 12, 40]` the
+/// `N` rows given as the 2 KB RAM `[N, 2048]`, the tile grid `[N, 22, 32]` and the entity features `[N, 12, 41]` the
 /// observation holds: what the engine puts in those keys, for parity tests and datasets recorded with the RAM.
 #[pyfunction]
 pub fn danger_blocks<'py>(
@@ -836,7 +836,7 @@ pub fn danger_blocks<'py>(
         || feats.shape() != [n, NUM_ENTITY_SLOTS, ENTITY_FEATURE_SIZE]
     {
         return Err(PyValueError::new_err(format!(
-            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, 40]; got {:?}, {:?}, {:?}",
+            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, {ENTITY_FEATURE_SIZE}]; got {:?}, {:?}, {:?}",
             ram.shape(),
             grid.shape(),
             feats.shape()
@@ -894,7 +894,7 @@ pub fn threat_blocks<'py>(
         || feats.shape() != [n, NUM_ENTITY_SLOTS, ENTITY_FEATURE_SIZE]
     {
         return Err(PyValueError::new_err(format!(
-            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, 40]; got {:?}, {:?}, {:?}",
+            "want ram [N, 2048], grid [N, 22, 32], entity_features [N, 12, {ENTITY_FEATURE_SIZE}]; got {:?}, {:?}, {:?}",
             ram.shape(),
             grid.shape(),
             feats.shape()

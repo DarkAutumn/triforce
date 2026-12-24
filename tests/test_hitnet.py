@@ -230,6 +230,13 @@ def test_a_hitnet_run_trains_its_head_and_plays_without_trials(states_dir, tmp_p
     metrics = lines[-1].get('metrics', lines[-1])
     assert 'losses/aux_hit' in metrics and metrics['charts/aux_hit_labels'] > 1.0
     assert metrics['charts/aux_hit_lost_judged'] >= 0          # the held-out read (its P = R is NaN without a hit)
+    # Schema 14 (docs/bomb-proximity.md): the run's network reads the bomb proximity in its `features` token and the
+    # bomb block in Link's.
+    from triforce import registry
+    network, checkpoint = registry.load_model(tmp_path / 'ow-start' / 'h1' / registry.CHECKPOINT_NAME)
+    spec = network.config.obs_spec
+    assert checkpoint['obs_schema_version'] == 14
+    assert spec['entity_features']['shape'][1] == 41 and spec['link']['shape'][0] == 104
     # Served from the observation alone: plays with no trial; foresight (actions tried in the emulator) is refused.
     config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=12)
 

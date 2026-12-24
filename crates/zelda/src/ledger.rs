@@ -305,8 +305,15 @@ pub struct Prediction {
     pub held: Vec<(u8, i32)>,
     /// A bomb's: targets another weapon killed before its blast reached them.
     pub killed_first: Vec<u8>,
+    /// A bomb's: (target, weapon slots) of each pending target a swing (blade, shot, arrow or rod: `SWING_BITS`)
+    /// touched before its blast, its hit not a kill (held, consumed by the swing's own prediction, or a split): the
+    /// hit flashes the monster and the blast passes it (2.0.5.1, `docs/demo-rewrite.md` §1.2: which swing spoiled it).
+    pub swung: Vec<(u8, u8)>,
     /// A bomb's: the shut bomb wall or rock wall it lay in reach of when laid (`crate::bombs::wall_in_reach`).
     pub wall: Option<BombTarget>,
+    /// A bomb's: the targets a swing step judged spoiled and the critic charged on it (2.0.6.0,
+    /// `docs/bomb-proximity.md` §8: [`FutureCreditLedger::charge`]); a set that only grows.
+    pub charged: Vec<u8>,
 }
 
 impl Prediction {
@@ -323,8 +330,16 @@ impl Prediction {
         self.weapon.is_some_and(|w| weapon_bits(w) & weapons != 0)
     }
 
-    fn pending(&self, slot: u8) -> i32 {
+    /// The credit still to land on `slot`.
+    pub fn pending(&self, slot: u8) -> i32 {
         self.enemy_hits.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d)
+    }
+
+    /// A swing (`weapons`) touched the pending target `slot` ([`Prediction::swung`]).
+    fn touch(&mut self, slot: u8, weapons: u8) {
+        if !self.swung.contains(&(slot, weapons)) {
+            self.swung.push((slot, weapons));
+        }
     }
 
     fn drop_pending(&mut self, slot: u8) {
@@ -361,6 +376,21 @@ pub struct Settlement {
     pub cut_short: bool,
     /// A bomb laid in reach of a shut wall that stands open now ([`Prediction::wall`]).
     pub opened_wall: bool,
+    /// A bomb's targets a swing touched while they were pending, with the weapon slots ([`Prediction::swung`]).
+    pub swung: Vec<(u8, u8)>,
+    /// A bomb's targets swing steps charged as spoiled before it settled ([`Prediction::charged`]).
+    pub charged: Vec<u8>,
+}
+
+/// A bomb's targets a swing step judged spoiled (2.0.6.0, `docs/bomb-proximity.md` §8.2): what the critic charges on
+/// that step, ahead of the settlement ([`FutureCreditLedger::charge`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EarlySpoil {
+    pub id: u64,
+    /// Every target of the prediction charged so far, this step's included.
+    pub charged: Vec<u8>,
+    /// It lay in reach of a shut wall when laid ([`Prediction::wall`]): the wall's reduced spoil penalty.
+    pub wall: bool,
 }
 
 impl Settlement {
@@ -383,6 +413,13 @@ impl Settlement {
     /// be a penalty overall". Not when another weapon killed that target first, nor when it was cut short.
     pub fn spoiled(&self) -> bool {
         self.is_bomb() && !self.cut_short && self.unlanded.iter().any(|s| !self.killed_first.contains(s))
+    }
+
+    /// [`Settlement::spoiled`] by a swing (2.0.5.1, `docs/demo-rewrite.md` §1.2): an unlanded target no other weapon
+    /// killed first was touched by a swing while it was pending (its hit held, or its split).
+    pub fn spoiled_by_swing(&self) -> bool {
+        self.spoiled()
+            && self.unlanded.iter().any(|s| !self.killed_first.contains(s) && self.swung.iter().any(|&(t, _)| t == *s))
     }
 }
 
@@ -430,6 +467,10 @@ pub struct FutureCreditLedger {
     /// (slot, type) of monsters a hit brought to 0 HP without killing them (Manhandla's base): their death is
     /// credited nothing.
     zeroed: Vec<(u8, u8)>,
+    /// (prediction id, target, weapon slots) of every swing touch on a bomb's pending target in the last
+    /// [`FutureCreditLedger::discount`], a repeated one too (`Prediction::swung` keeps each pair once): what
+    /// `crate::change::Change::credit.swung` reports (2.0.5.1, FableDemoImpl P2).
+    pub touched: Vec<(u64, u8, u8)>,
 }
 
 impl FutureCreditLedger {
@@ -500,15 +541,29 @@ impl FutureCreditLedger {
         self.played += u64::from(frames);
         let observed = enemies_hit.clone();
         let mut logged: Vec<(u8, i32)> = Vec::new();
+        let mut touched = Vec::new();
         for h in log.hits.iter().filter(|h| h.damage > 0 || h.killed) {
             if h.split {
                 for p in &mut self.predictions {
+                    if p.is_bomb() && !p.owns(h.weapons) && h.weapons & SWING_BITS != 0 && p.pending(h.slot) > 0 {
+                        p.touch(h.slot, h.weapons);
+                        touched.push((p.id, h.slot, h.weapons));
+                    }
                     p.drop_pending(h.slot);
                     p.take_held(h.slot);
                 }
                 continue;
             }
             add_hit(&mut logged, h.slot, h.damage);
+            // A swing's hit on a bomb's pending target, whatever pays it: the monster flashes and the blast passes it.
+            if h.weapons & SWING_BITS != 0 && !h.killed {
+                for p in self.predictions.iter_mut().filter(|p| p.is_bomb() && !p.owns(h.weapons)) {
+                    if p.pending(h.slot) > 0 {
+                        p.touch(h.slot, h.weapons);
+                        touched.push((p.id, h.slot, h.weapons));
+                    }
+                }
+            }
             let mut left = h.damage;
             for p in self.predictions.iter_mut().filter(|p| p.owns(h.weapons)) {
                 let pending = p.pending(h.slot);
@@ -543,6 +598,7 @@ impl FutureCreditLedger {
                 add_hit(&mut p.held, h.slot, held);
             }
         }
+        self.touched = touched;
         for (slot, dmg) in observed {
             let mut left = dmg - logged.iter().find(|(s, _)| *s == slot).map_or(0, |(_, d)| *d);
             for p in &mut self.predictions {
@@ -601,6 +657,20 @@ impl FutureCreditLedger {
         self.zeroed.clear();
         self.predictions.drain(..).map(|p| settlement(p, state, true)).collect()
     }
+
+    /// A swing step judged `targets` of bomb prediction `id` spoiled (2.0.6.0, `docs/bomb-proximity.md` §8.2): they join
+    /// its charged set ([`Prediction::charged`]; they stay pending, so a landing after all still lands). What the
+    /// critic charges on the step, or None when no target is new (or the prediction is gone).
+    pub fn charge(&mut self, id: u64, targets: &[u8]) -> Option<EarlySpoil> {
+        let p = self.predictions.iter_mut().find(|p| p.id == id)?;
+        let before = p.charged.len();
+        for &t in targets {
+            if !p.charged.contains(&t) {
+                p.charged.push(t);
+            }
+        }
+        (p.charged.len() > before).then(|| EarlySpoil { id, charged: p.charged.clone(), wall: p.wall.is_some() })
+    }
 }
 
 fn settlement(p: Prediction, state: &GameView, cut_short: bool) -> Settlement {
@@ -611,6 +681,8 @@ fn settlement(p: Prediction, state: &GameView, cut_short: bool) -> Settlement {
         unlanded,
         unlanded_stuns: p.enemy_stuns,
         killed_first: p.killed_first,
+        swung: p.swung,
+        charged: p.charged,
         cut_short,
         opened_wall: p.wall.is_some_and(|w| w.opened(state)),
         credited: p.credited,
@@ -808,6 +880,43 @@ mod tests {
         assert_eq!(ledger.predictions()[0].held, vec![(2, 1)]);
         let s = settle_all(&mut ledger).remove(0);
         assert!(s.spoiled() && s.landed_nothing() && s.killed_first.is_empty());
+        assert!(s.spoiled_by_swing() && s.swung == vec![(2, weapon_bit(SWORD))], "{s:?}");
+    }
+
+    /// 2.0.5.1 (FableDemoDesign P1): a beam whose own prediction pays its hit on a bomb's target still touches it (the
+    /// flash lets the blast pass): the bomb is spoiled by a swing, though nothing was held.
+    #[test]
+    fn a_beam_paid_by_its_own_prediction_still_spoils_the_bomb() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(5, 4)]));
+        ledger.add_prediction(beam(&[(5, 1)]));
+        logged(&mut ledger, &[(5, 1, false, SHOT)]);
+        assert!(ledger.predictions()[0].held.is_empty(), "the beam's own prediction took the hit");
+        assert_eq!(ledger.predictions()[0].swung, vec![(5, weapon_bit(SHOT))]);
+        let s = settle_all(&mut ledger).into_iter().find(Settlement::is_bomb).unwrap();
+        assert!(s.spoiled_by_swing(), "{s:?}");
+    }
+
+    /// Two bombs pending on one monster: one blade hit touches both.
+    #[test]
+    fn a_blade_hit_touches_every_bomb_pending_on_its_target() {
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(3, 4)]));
+        ledger.add_prediction(Prediction { weapon: Some(AnimationKind::Bomb2), ..prediction(&[(3, 2)], &[], &[]) });
+        logged(&mut ledger, &[(3, 1, false, SWORD)]);
+        assert!(ledger.predictions().iter().all(|p| p.swung == vec![(3, weapon_bit(SWORD))]));
+        let id = ledger.predictions()[0].id;
+        assert!(ledger.touched.contains(&(id, 3, weapon_bit(SWORD))), "{:?}", ledger.touched);
+        // A second hit of the same blade on the same target is a touch of its step too (FableDemoImpl P2).
+        logged(&mut ledger, &[(3, 1, false, SWORD)]);
+        assert!(ledger.touched.contains(&(id, 3, weapon_bit(SWORD))), "{:?}", ledger.touched);
+        assert!(ledger.predictions().iter().all(|p| p.swung.len() == 1), "the pair kept once");
+        // A bomb's own blast is no swing, and a kill is no touch (it is `killed_first`).
+        let mut ledger = FutureCreditLedger::default();
+        ledger.add_prediction(bomb(&[(3, 4)]));
+        logged(&mut ledger, &[(3, 4, true, SWORD)]);
+        let s = settle_all(&mut ledger).remove(0);
+        assert!(!s.spoiled() && !s.spoiled_by_swing() && s.killed_first == vec![3], "{s:?}");
     }
 
     /// The same swing early enough that the blast lands after the flash: the swing is paid when the bomb lands.

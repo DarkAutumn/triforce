@@ -233,7 +233,7 @@ fn the_nsu_rooms_bombs_count_vires_not_keese() {
     let one = keese(4);
     assert_eq!(zelda::bomb_windows::bomb_worthy_enemies(&view(&map, &one)), 1);
     assert!(off(&map, &one), "one Vire among four Keese");
-    let line = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}]\n";
+    let line = "    min_enemies: [{level: 4, room: '0x31', count: 2}, {level: 4, room: '0x32', count: 2}, {level: 5, room: '0x66', count: 2}]\n";
     let without = zelda::game_map::ROUTES_YAML.replacen(line, "", 1);
     let without = Arc::new(GameMap::from_yaml(zelda::game_map::GAME_YAML, &without).unwrap());
     assert!(!off(&without, &one), "without the rule a free vire family bombs the last Vire");

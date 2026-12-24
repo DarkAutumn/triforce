@@ -3,7 +3,8 @@
 use crate::config::{ClumpSpotConfig, SpecialistConfig};
 use crate::critic::{Critique, GameplayCritic, Price};
 use crate::end_conditions::{
-    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView, classify_ending,
+    DEATH, DROPS_LEFT, EXIT_CORRECT, EndConditions, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, StepView,
+    WHIRLWIND_MISSED, classify_ending,
 };
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
@@ -54,6 +55,17 @@ pub const PENALTY_KEY_WASTED: &str = "penalty-key-wasted";
 /// with a far kill already reaches the clamp).
 pub const REWARD_SPLIT_SWING_HIT: &str = "reward-split-swing-hit";
 pub const REWARD_SPLIT_SWING_SECOND: &str = "reward-split-swing-second";
+
+/// The step bound (2.0.6.0, PbrsFix): no real step is paid this much, reward or penalty, so one that is holds a
+/// term gone wrong, and [`StepRewards::value`] refuses it in debug builds and in the Rust suite (`debug_assert!`:
+/// Cargo.toml turns debug assertions on for this crate in `release-tests`; the release module trains without the
+/// check, and the trainer charts each iteration's largest absolute step reward instead, `charts/reward_abs_max`).
+/// The largest of the 93,699 steps of twenty of 2.0.5.0's whole games is 21.3 (a failure ending's −20 with its
+/// quit price and a walking term), and the largest payment of every term there, all in one step, would be 45
+/// (RewardHunt's tables, Dec 22: `~/zelda/research/reward-hunt/tables/terms.md`). The walking term that set this
+/// off paid +293,031,584 on one step and trained three generations of the 7x0d teacher unseen
+/// (`crate::critic::GameplayCritic::critique_movement`).
+pub const STEP_REWARD_BOUND: f64 = 100.0;
 
 /// The terms added after the step's ±`REWARD_MAXIMUM` clamp ([`StepRewards::value`]): the hearts priced by
 /// `reward.heart_value`; the walking reward, a true potential since 2.0.3.0 (clamped, its discounted sum would not
@@ -241,7 +253,8 @@ impl StepRewards {
     }
 
     /// The total, clamped to ±REWARD_MAXIMUM except for terminal rewards (Python `sum` order); the unclamped terms
-    /// ([`is_unclamped`]) are added after the clamp.
+    /// ([`is_unclamped`]) are added after the clamp. A total beyond [`STEP_REWARD_BOUND`] (or no number) is refused
+    /// where debug assertions are on.
     pub fn value(&self) -> f64 {
         let unclamped: Option<f64> = self
             .outcomes
@@ -263,10 +276,16 @@ impl StepRewards {
         } else {
             clamp(total, -REWARD_MAXIMUM, REWARD_MAXIMUM)
         };
-        match unclamped {
+        let value = match unclamped {
             Some(unclamped) => clamped + unclamped,
             None => clamped,
-        }
+        };
+        debug_assert!(
+            value.abs() <= STEP_REWARD_BOUND,
+            "a step reward of {value} is beyond the step bound of {STEP_REWARD_BOUND}: {:?}",
+            self.outcomes
+        );
+        value
     }
 
     /// Adds an outcome; panics on a duplicate name (a critic bug).
@@ -411,6 +430,16 @@ pub fn score_step(
     if ending.as_deref() == Some(EXIT_CORRECT) && config.endings.contains_key(DROPS_LEFT) && drops_left(c) {
         ending = Some(DROPS_LEFT.to_owned());
     }
+    // 2.0.5.1 (`endings: {whirlwind-missed: ...}`, ow-zora's dock warps): the step's whirlwind went by without Link.
+    // A truncation on the same step gives way (the warp is lost for the visit: nothing to bootstrap toward); a death
+    // or a room change stays what it is, and so does `stuck` (the 50th unmoved decision is the miss's step only if
+    // Link stood through 49 before it: a hard failure either way).
+    if matches!(ending.as_deref(), None | Some(NO_ROOM_PROGRESS | NO_DAMAGE))
+        && config.endings.contains_key(WHIRLWIND_MISSED)
+        && whirlwind_missed(c)
+    {
+        ending = Some(WHIRLWIND_MISSED.to_owned());
+    }
     // A truncation the config's `endings` names (as a failure only: `SpecialistConfig::validated`) ends the episode
     // as that failure: terminated, with the terminal penalty and no bootstrap.
     let overridden = |e: &str| config.endings.contains_key(e);
@@ -538,6 +567,21 @@ pub const PRICED_SUBSET_ENTRIES: usize = 6;
 pub fn drops_left(c: &Critique) -> bool {
     c.change.previous.full_location() != c.change.state.full_location()
         && crate::objective::bombs_left_behind(&c.change.previous, c.prev_objective.own_bombs) > 0
+}
+
+/// The step ends with its room's whirlwind gone by without Link ([`zelda::whirlwind::missed`]: made by a play of this
+/// visit, off the screen at the right edge, Link not carried), where before the step it was not: the step on which
+/// the warp is lost, once a visit. The whirlwind picks Link up by the ordinary touch test
+/// (asm:Whirlwind_Update_Full@CheckCollision, asm:Link_CheckMonsterTouch), which reports nothing while he is
+/// invincible from a hit, stunned, halted, paralysed or holds the clock, and it passes his row once. It is seldom
+/// the RECORDER's own step: a hit in the wait for the pickup ends that step (`Executor::run_warp`, the `Damage`
+/// interrupt) with the whirlwind still crossing (120 frames from the left edge to the right), and the ending comes
+/// on the later decision in which it leaves; an episode that starts with it already gone never ends so.
+pub fn whirlwind_missed(c: &Critique) -> bool {
+    let (before, after) = (&c.change.previous, &c.change.state);
+    before.full_location() == after.full_location()
+        && zelda::whirlwind::missed(after)
+        && !zelda::whirlwind::missed(before)
 }
 
 /// `reward.clump_spot` (Clump58, round40.md §7e; off by default): on a step that begins in a Darknut fight (`fights`:

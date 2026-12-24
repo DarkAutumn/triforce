@@ -83,7 +83,7 @@ fn act(text: &str) -> Action {
 /// Judges `taken` and checks the session is where it was (RAM, frame, steps).
 fn judge(s: &mut S, taken: &str) -> zelda::swing_check::Judgement {
     let (ram, frames, steps) = (*s.nes().ram(), s.total_frames, s.steps);
-    let j = s.judge_swing(act(taken)).expect("a swing, played");
+    let j = s.judge_swing(act(taken), &[]).expect("a swing, played");
     assert_eq!((*s.nes().ram(), s.total_frames, s.steps), (ram, frames, steps), "judging undoes every try");
     j
 }

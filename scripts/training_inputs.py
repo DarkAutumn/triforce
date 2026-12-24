@@ -290,21 +290,29 @@ def table_says(tree: Path, named: set) -> str:
 def tree_rows(path: str) -> dict:
     tree = require_running(path)
     from triforce import paths   # pylint: disable=import-outside-toplevel
-    from triforce.lab.collect import route_only, task_yaml   # pylint: disable=import-outside-toplevel
+    from triforce.lab import groups                          # pylint: disable=import-outside-toplevel
+    from triforce.lab.collect import room_task, route_only, task_yaml   # pylint: disable=import-outside-toplevel
     from triforce.specialist import load_specialist          # pylint: disable=import-outside-toplevel
     names = sorted(p.stem for p in (tree / 'triforce/states').glob('*.state'))
     records = json.loads((tree / 'triforce/states/entry_states.json').read_text())
     tasks, named = [], set()
-    for yaml in sorted((tree / 'specialists' / ROUTE).glob('*.yaml')):
-        if yaml.stem.startswith('_'):
-            continue
-        key = f'{yaml.stem}@{ROUTE}'
-        task = load_specialist(task_yaml(key))
-        config = route_only(task.replace(curriculum={'enabled': False}), ROUTE)
+    # Every route part's task, then every room teacher's (groups.yaml's room members: the group's task file), each cut
+    # by ``room_task`` as ``lab.train --group`` cuts it (a room member to its room, a family member without the rooms
+    # other teachers hold).
+    loaded = groups.load().values()
+    beside = {key: list(group.rooms_elsewhere) for group in loaded for key in group.members}
+    entries = [(f'{yaml.stem}@{ROUTE}', task_yaml(f'{yaml.stem}@{ROUTE}'))
+               for yaml in sorted((tree / 'specialists' / ROUTE).glob('*.yaml')) if not yaml.stem.startswith('_')]
+    entries += [(key, str(tree / group.tasks[key]) if key in group.tasks else task_yaml(key))
+                for group in loaded for key in group.members if groups.member_room(key)]
+    for key, yaml in entries:
+        task = load_specialist(yaml)
+        config = room_task(route_only(task.replace(curriculum={'enabled': False}), ROUTE), key,
+                           [key, *beside.get(key, ())])
         effective = task.to_dict()
         clips = effective.get('clips') or {}
         curriculum = effective.get('curriculum') or {}
-        source = curriculum.get('trajectories') or str(paths.data_dir('trajectories') / yaml.stem)
+        source = curriculum.get('trajectories') or str(paths.data_dir('trajectories') / task.name)
         harvested = task.harvested_dir()     # the task's harvested_states, its harvested_snapshot's, else the rule's
         spec = effective.get('ram_randomization') or {}
         if spec.get('chain_hp') or spec.get('chain_bombs'):

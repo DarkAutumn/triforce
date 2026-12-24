@@ -231,7 +231,8 @@ fn faces_into_room(s: &Link) -> bool {
 /// CANDLE are placed ahead of Link like a bomb (asm:Link_PlaceWeaponAhead): face `d`, then B. RECORDER takes no
 /// direction: B as Link faces, where his facing's border band lets B through (no turn: in a dungeon room's floor
 /// the band never drops B, only in a doorway); given one (round 40, the whirlwind macro's first play,
-/// `crate::whirlwind::macro_facing`), it turns to it first, as FOOD.
+/// `crate::whirlwind::macro_facing`; the dock warp's first play, `crate::whirlwind::dock_facing`), it turns to it
+/// first, as FOOD.
 pub fn next(kind: ActionKind, d: Direction, s: &Link) -> Next {
     let b_item = matches!(
         kind,

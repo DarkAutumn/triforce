@@ -49,6 +49,11 @@ def test_a_group_and_a_family_name_their_teachers(recorder):
     assert named == {**{k: 'walkers/R2' for k in walkers}, 'ow-start@d3first': 'ow-start/R1'}
     # by key or by family: the same
     assert recorder.named_teachers(['zol@d3first'], ['zol@d3first=a/b'], []) == {'zol@d3first': 'a/b'}
+    # 2.0.6.0: darknut's group records the Olive Garden by its own key, or is refused.
+    with pytest.raises(SystemExit, match=r'darknut@d3first\[5x05\] is another teacher'):
+        recorder.requested_keys([], ['darknut'])
+    keys, _, _ = recorder.requested_keys([], ['darknut', 'darknut-5x05'])
+    assert keys == ['darknut@d3first', 'darknut@d3first[5x05]']
 
 
 def test_a_missing_or_doubled_teacher_is_an_error(recorder):
@@ -91,7 +96,8 @@ def test_a_network_reading_a_block_whose_switch_is_off_is_named(recorder):
 
 def test_the_generation_network_has_its_pinned_size():
     # Schema 11: link 96, chase 8 wide. Schema 12: entity features 40, room_state 91 wide. Schema 13: room_state 92.
-    assert create_network('hitnet', GENERATION).parameter_count() == 1_613_828
+    # Schema 14 (docs/bomb-proximity.md): entity features 41, link 104: 7,296 more.
+    assert create_network('hitnet', GENERATION).parameter_count() == 1_621_124
 
 
 def _recording(out: Path, key: str, shards: int, envs: int, obs_on: bool, seed: int, tried: int = 3,
@@ -335,13 +341,14 @@ def test_a_named_team_sends_the_run_to_the_store_beside_a_models_folder(distill,
 
 def test_one_network_in_every_slot_of_the_generation():
     """`r52_one_team.py`: `current+@GROUP=RUN` for every group, which sets both slots of every family of the route, or
-    for a family whose rooms are teachers of their own (2.0.5.0: Wallmaster's 7x0d and 1x45) each room's slot."""
+    for a room teacher (2.0.5.0: Wallmaster's 7x0d and 1x45; 2.0.6.0: the Olive Garden) its room's slot."""
     spec = _script('r52_one_team').one_team('gen1-one/im256')
     base, overrides = store.parse_team_spec(spec)
     assert base == 'current' and {value for _, value in overrides} == {'gen1-one/im256'}
     slots = {slot for key, _ in overrides for slot in store.group_slots(key[1:])}
     members = [key for group in groups.load().values() for key in group.members]
     rooms = {m for m in members if groups.member_room(m)}
-    assert rooms == {'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]'}
+    assert rooms == {'wallmaster@d3first[7x0d]', 'wallmaster@d3first[1x45]', 'darknut@d3first[5x05]',
+                     'goriya@d3first[7x1b]'}
     assert slots == rooms | {store.slot_key(registry.split_policy(m)[0], 'd3first', late)
                              for m in members if m not in rooms for late in (False, True)}
