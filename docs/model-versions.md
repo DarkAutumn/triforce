@@ -7,11 +7,15 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The best model: 2.0.6.0** (`gen7-one/TBD-PICK`; the store's current team, what `play-zelda.py` plays): TBD-PICK of
+**The goal, reached: an uncheated win under 30:00.** 2.0.6.0's network, `gen7-one/r3c1-s1`, played the whole game from
+power on in **29:58.155** (seed 6799, Dec 24): nothing cheated, no edit in the replay. It is the goal the owner set on Dec
+18, and he says it "meets the goal of the project". One game of the 3,000 the network had played by then
+("2.0.6.0" below, "The record run").
+
+**The best model: 2.0.6.0** (`gen7-one/r3c1-s1`; the store's current team, what `play-zelda.py` plays): TBD-PICK of
 2,500 whole games from power on on fresh seeds 2500-4999 (2.0.5.0 1,615), TBD-PICK of 2,500 on seeds 0-2499 (1,718),
-the median win TBD-PICK (31:44.4), the best uncheated win TBD-PICK (30:43.714). The goal is an uncheated win under
-30:00 (the owner, Dec 18). The best is not always the newest (decisions 2026-11-28): more games finished beyond noise
-wins; at parity, faster wins.
+the median win TBD-PICK (31:44.4), the best uncheated win of those 5,000 TBD-PICK (30:43.714). The best is not always
+the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
 
