@@ -5080,3 +5080,8 @@ current model is pretty good at dodging") stands for every other run. What was n
 touches cost a win about 18 s (17.2 a win, 9x10 6.0 s and 7x49 3.1 s first). One arm on two seeds, a third combined arm's
 recipe with that price alone changed, the price set from what about 100 frames are worth in the recipe's own rewards. It
 helps if touches fall and the rooms get faster on both seeds with deaths and hits no worse.
+
+**Result (Dec 23): no, on both seeds; 0.05 stays.** At 0.20, against the same runs at 0.05, 1,500 visits a door: 7x49 touches
++0.24 ± 0.05 and +0.47 ± 0.05 a visit, hits +0.08 ± 0.03 and +0.20 ± 0.03, frames -17 ± 8 and +60 ± 9; 9x10 touches level
+(+0.02, -0.07 ± 0.07), frames +12 ± 10 and +46 ± 11; seed 2 also dies more at 3x69 N and 9x04. Why touches rise with their
+price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at 9x10 in every arm that trains the door.
