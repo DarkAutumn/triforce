@@ -39,6 +39,15 @@ start_states:
 - 0_46*_[0-9]
 success:
 - exit-correct
+# 2.0.5.1 (the owner, Dec 18; CaveEntry's proposal 2, ~/zelda/research/cave-reentry/README.md): a dock warp whose
+# whirlwind goes by without Link ends the episode as a failure (`whirlwind-missed`, env::end_conditions; both docks,
+# 0x3f from N and 0x55 from N, the task's only whirlwind steps). Until now it went on to a neutral `retreat`, and
+# 2.0.5.0 plays RECORDER the moment it stands on the spot: in its 5,000 official games 0x3f's warp is missed in 281
+# of 4,263 visits (222 of the 3,983 games that reach it) and 0x55's in 142 of 4,254 (130 of 4,209), Link hit in 420
+# of those 423 visits; a miss costs about 1,150-1,250 frames to the next try. No mask and no forced wait: the network
+# sees the Zora and its fireball and chooses the moment.
+endings:
+  whirlwind-missed: soft-failure
 reward_profile: default
 reward:
   pbrs: true
@@ -52,8 +61,14 @@ items:
 clips:
   enabled: true
   off_share: 0
+# 2.0.5.1: `phase_starts`, the dock starts (`scripts/dock_starts.py`, phase kind `dock`): this share of the resets
+# starts with Link on a dock's water spot, RECORDER offered, half at each dock, at moments spread evenly over the
+# Zora's cycle (the walk from the raft takes the same time in every game, so the spot was only ever seen at one slice
+# of it). Real arrivals of the previous model walked to the spot and held there 0-192 frames; the RNG is drawn again
+# at every reset.
 curriculum:
   enabled: true                           # round 45: every walked door tracked (Tracks45)
+  phase_starts: 0.15
 # 2.0.5.0 (Overworld205, the overworld's hit rooms; ~/zelda/research/ow-hits/README.md): the two docks (0x55 N and
 # 0x3f N, the warp timed at the models' spot), 0x55 from S and 0x38 from S taught by the look-ahead teachers' unhit won
 # runs (`scripts/experiments/r59_ow_data.sh`: from the seed state with the task's draws and from 2.0.4.0's harvested

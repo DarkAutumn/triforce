@@ -5,13 +5,13 @@
 # The lab reads this file for the key f"{family}@d3first" (lab.collect.task_yaml).
 # Round 39 (the owner, Nov 22: "3:0x5b with a full bag walks between the wall and the bombs"; round38.md "The owner's
 # three causes"): the run was trained before 2.0.0.6's bomb rules, when 0x5b's last pass took the room's bombs at any
-# count. Its continuation trains 0x5b under today's order (a full bag: the wall, then the room's bombs, then out) with
-# full-bag starts: `room_bombs` gives half of 0x5b's resets 8 bombs.
+# count; its continuation drew 8 bombs for half of 0x5b's last-pass resets (`room_bombs`).
 # Round 40 (the fresh generation's Dungeon 3, decisions 2026-11-23): the room keys name the pass. 0x5b's first pass
-# (from S, a crossing with one Darknut for its drop) starts full, with the drop cycle at 0 or 1, half each
-# (`room_kill_cycle`: at 0 the first Darknut's death drops bombs 41% of the time, at 1 none: kill one or cross); its
-# last pass (from W) keeps round 39's full-bag starts. 0x59 from N holds exactly 4 or 8 bombs (`room_bomb_counts`:
-# 0x4a's four, and the first Darknut's four or not).
+# (from S, a crossing with one Darknut for its drop) starts with the drop cycle at 0 or 1, half each
+# (`room_kill_cycle`: at 0 the first Darknut's death drops bombs 41% of the time, at 1 none: kill one or cross). 0x59
+# from N held exactly 4 or 8 bombs (`room_bomb_counts`) and 0x5b's last pass round 39's full-bag starts until 2.0.6.0.
+# 2.0.6.0 (the owner, Dec 19; docs/bomb-proximity.md §7): both bomb draws are gone; 0x59 N and 0x5b W follow the real
+# arrivals as every other door does (the generation's `chain_bombs: 0.8`, `bombs_share: 1.0`).
 # 2.0.3.0 (the owner, Dec 3): no staged kills. Until then half the resets into 0x5b from W, the Olive Garden, 5:0x64,
 # 8:0x5e and 8:0x3e banked kills (`room_kills`); what was staged and why is in `_staged_kills_off.yaml`.
 extends: [_generation.yaml, _heart_price.yaml]   # the generation's switches (round40.md); the heart price (2.0.5.0)
@@ -52,27 +52,10 @@ obs:
   objective: true
   target: true
 ram_randomization:
-  room_bombs:
-    (3, 0x5b, W):
-    - 8
-    - 8
-  room_bombs_share: 0.5
-  room_bomb_counts:
-    (3, 0x59, N):
-    - 4
-    - 8
   room_kill_cycle:
     (3, 0x5b, S):
     - 0
     - 1
-  reasons:
-    room_bombs: 'Round 39 (the owner, Nov 22: "3:0x5b with a full bag walks between the wall and the bombs"): 0x5b''s
-      last pass trains today''s order with a full bag (the wall, then the room''s bombs, then out), so half its resets
-      hold 8 bombs.'
-    room_bombs_share: 'Round 39: half of 0x5b''s last-pass resets hold the full bag, the rest the family''s draw.'
-    room_bomb_counts: 'Round 40 (the owner, Nov 23: "when we transition from 0x49 -> 0x59 we should literally train
-      with 4 or 8 bombs in 0x59 because those are the exact states we will have"): 0x4a''s four, and the first
-      Darknut''s four or not.'
 items:
   bombs: free
   bomb_catch: 2                           # round 40 (Darknut40's mask): a weapon BOMB only where it would hurt 2+ (lifted where one bomb is right)

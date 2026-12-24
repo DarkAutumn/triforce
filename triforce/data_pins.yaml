@@ -7,5 +7,10 @@
 # NoPickup (Dec 14): 261214-gen14 keeps gen13's tracks before 1x44 and rebuilds every d3first track from 1x44 on
 # from the new walk (1x44 crossed, the boomerang never taken): explorer, rules, fighter, r59, the phase starts;
 # docs/decisions.md 2026-12-13 "No boomerang means it is never picked up".
+# 2.0.5.1 (Data2051, Dec 19): 261219-gen15d is gen14 with ganon's three 9x42 seed tracks (d3first_9_42s_0, ~s1, ~s2)
+# explored again on r45-int (Ganon's opening macro of Dec 17 left gen14's unplayable: the exact replay diverged at
+# decision 1 and ran out of actions; everything else of gen14 replays, 383 of 386), installed as 261219-gen15, plus
+# ow-zora's dock starts (784 phase tracks, kind `dock`: 392 at each dock, scripts/dock_starts.py on harvested
+# 261219-gen7h), which its launch needs (`inputs.dock_gaps`).
 # Dropped when the store's current trajectories snapshot is this one or a later one with the same layout.
-trajectories: 261214-gen14
+trajectories: 261219-gen15d

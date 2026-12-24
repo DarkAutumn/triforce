@@ -19,12 +19,12 @@ reward:
   # there). Scale: about a quarter of a death (terminal 20 plus at most 1), about 8 half hearts in a safe dungeon at
   # the new heart price; below every ordinary hit, within the range a heavy hit already reaches.
   key_waste: 5.0
-  # 2.0.5.1, ready and not active (the owner, Dec 15: "Lower the benefit down to .6 instead of .85 for a single sided
-  # hit [...] make it 2x a single hit of the appropriate kind"): the split swing pays 0.6 V for one side and 2.0 V for
-  # both (V the plain swing's hit, the beam's when the shot flies; docs/split-swing-design.md 2.5). Unset, 2.0.5.0's
-  # 0.85 V and 1.7 V. Uncomment for 2.0.5.1:
-  # split_one_side: 0.6
-  # split_both: 2.0
+  # 2.0.5.1, on (the owner, Dec 15: "Lower the benefit down to .6 instead of .85 for a single sided hit [...] make
+  # it 2x a single hit of the appropriate kind"): the split swing pays 0.6 V for one side and 2.0 V for both (V the
+  # plain swing's hit, the beam's when the shot flies; docs/split-swing-design.md 2.5). 2.0.5.0 trained at the
+  # unwritten default, 0.85 V and 1.7 V.
+  split_one_side: 0.6
+  split_both: 2.0
   # The heart price is `_heart_price.yaml` (2.0.5.0): potential 20, a floor of 0.6 a heart, cap 1, the exit term, on
   # the 15 dungeon tasks that price hearts and the 10 overworld families. Not here: the other d3first tasks price
   # none. 2.0.4.0 stated `potential: 57` on the 15 (plan item 86: 2.0.3.0's refit lowered the mean heart 2.9 times,
@@ -93,6 +93,23 @@ clips: {enabled: true, off_share: 0}
 # are demos snapshot 261214-gen11 (mined from those games' best visits, 150 a room, ox5d's scripted pair kept;
 # docs/decisions.md 2026-12-14), its tracks trajectories 261214-gen14 (`triforce/data_pins.yaml`):
 # `--data harvested=261214-gen6h --data demos=261214-gen11`.
+# 2.0.5.1 (Inputs2051, Dec 18): the demonstrations are demos snapshot 261218-gen12 (installed, not current; base
+# 261218-mined12): 2.0.5.0's 5,000 official games mined, 150 qualifying visits a route step, and rewritten (wrong
+# swings, missed and spoiled bombs, 9x42 under the new opening); 911,257 rows, no damage in any. Every step is mined
+# now: ox17's and ox5d's scripted pairs are out (`mined-0_17s.npz`, `mined-0_5dn.npz`). Every task's `demos:` block
+# resolves in it, one file and one group a route step, at 0.05 (tests/test_inputs.py):
+# `--data demos=261218-gen12`.
+# 2.0.5.1 (Data2051, Dec 19): the harvest is 2.0.5.0's, harvested snapshot 261219-gen7h (its two official sets, 5,000
+# whole games from power on, seeds 0-4999, at most 300 a door: 79,767 states at 266 doors; the 2.0.4 cleaning moved
+# 10 states holding the red candle before 7x4a's cellar to invalid/). The tracks are trajectories 261219-gen15d
+# (`triforce/data_pins.yaml`): gen14 with Ganon's three 9x42 tracks explored again under the opening macro of Dec 17
+# and ow-zora's dock starts (`scripts/dock_starts.py` on gen7h). The store's current harvested snapshot stays
+# 261124-gen2 (the tests read it), so every launch names its data:
+# `--data harvested=261219-gen7h --data demos=261218-gen12`.
+# 2.0.6.0 (Stage1Run206, Dec 19): the demonstrations are demos snapshot 261219-gen14, gen12's corpus re-rendered
+# under observation schema 14 (docs/bomb-proximity.md §9: base 261219-mined14, the same sample converted again, and
+# `demo_rewrite finish --rerender`, every visit's actions kept). The harvest and the tracks stay:
+# `--data harvested=261219-gen7h --data demos=261219-gen14`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
@@ -108,7 +125,8 @@ harvested_fraction: 0.5
 # harvest (no manifest) sets `arrivals_from: null` in its overlay.
 # 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
 # 2.0.5.0: 2.0.4.0's (the same two sets of 2.0.4.0's games; the table refit on r45-int's route, Data205).
-arrivals_from: 2.0.4.0
+# 2.0.5.1: 2.0.5.0's (its two official sets of 2,500 games from power on, seeds 0-4999; Data2051, Dec 18).
+arrivals_from: 2.0.5.0
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider
@@ -140,6 +158,16 @@ fresh_rooms: false
 # `room_bomb_counts` says why in its `ram_randomization.reasons` (`triforce.starts`, tests/test_starts.py); a task
 # that sets a share of 1.0 hides its own `hp`/`full_hp` (`chain_hp`) or `bombs`/`bombs_share` (`chain_bombs`)
 # everywhere but the fallback doors (`triforce.starts.hidden_overrides`, a preflight warning).
+# 2.0.5.1, the bombs (Data2051, Dec 19; the owner, Dec 18, on the draw against the no-boomerang economy: "it should
+# draw closer to 2.0.5.0"; the lead approved the rule): `chain_bombs: 0.8` and `bombs_share: 1.0`. Four seed resets in
+# five hold the bombs of one of 2.0.5.0's arrivals at the door (the share draw is one: under 0.5 that arrival's hearts
+# too, `chain_hp` as before), the fifth 0-8, each count as likely, so every room still sees the whole range. The
+# walked state's own bag is no longer drawn: it is what the walk's explorer carried, which lays a bomb only at a wall
+# (6 at every door from 7x4a's cellar to 6x79, where 78% of 2.0.5.0's arrivals hold none), and it was a quarter of
+# the seed resets. Against 2.0.5.0's 5,000 games (`scripts/experiments/bombs_draw.py`): the old draw's mean sat 1 or
+# more bombs from the arrivals' at 97 of the 266 doors and 2 or more at 41; this one's at 2 (the darknut's own 3x59
+# and 3x5b rules) and at none. 2.0.6.0 (the owner, Dec 19; docs/bomb-proximity.md §7) removed those two rules: at
+# none, and 3x59 N / 3x5b W draw a mean of 4.79 / 4.87 against the arrivals' 4.98 / 5.09.
 # Staged kills are off (the owner, Dec 3: "staged kills are off by default, kept only where a from-scratch teacher
 # can't learn the room otherwise, with the evidence written down"): `room_kills: null` takes away the entries a
 # family's own file brings (wizzrobe's), and under `room_kills_need_evidence` the loader refuses an entry a task adds
@@ -167,8 +195,8 @@ ram_randomization:
   full_hp: 0.5
   chain_hp: 0.5
   bombs: [0, 8]
-  bombs_share: 0.5
-  chain_bombs: 0.5
+  bombs_share: 1.0
+  chain_bombs: 0.8
   room_kills: null
   room_kills_share: null
   room_kills_need_evidence: true
