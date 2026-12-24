@@ -33,7 +33,7 @@ wins; at parity, faster wins.
   `gen1-one/c1-768`, is **2.0.1.0**, stamped at its 1000-run chains; an improvement on it is 2.0.1.1, 2.0.1.2, ...;
   the second fresh retrain's network, `gen2-one/a4-dig-s2`, is **2.0.2.0** (Dec 3); the third's, `gen3-one/a3-mwg-s1`,
   is **2.0.3.0** (Dec 8); the fourth's, `gen4-one/u-s1`, is **2.0.4.0** (Dec 13); the fifth's, `gen5-one/u2-s1`, is
-  **2.0.5.0** (Dec 18); the sixth's, `gen7-one/TBD-PICK`, is **2.0.6.0** (TBD-PICK; its teachers and networks are
+  **2.0.5.0** (Dec 18); the sixth's, `gen7-one/r3c1-s1`, is **2.0.6.0** (TBD-PICK; its teachers and networks are
   `gen7-*`: the `gen6-*` teachers were 2.0.5.1's, a number given up on Dec 19).
 
 **How to read an entry.** Each version (small REV bumps grouped, every number listed) has a short paragraph saying
@@ -952,9 +952,10 @@ verifies and plays. 2.0.4.0 is played from its own code: a worktree at `v2.0.4.0
 
 ### 2.0.6.0 (Dec 18-TBD-PICK: r45-int's code at `1e7dbd40`, `VERSION` at `6e8baf05` on `land-206`; landed TBD-PICK, tag `v2.0.6.0`; `docs/retrospectives/2.0.6.md`)
 
-The sixth fresh generation, one network: `gen7-one/TBD-PICK`, a 768-wide `hitnet` in every `d3first` slot, every
+The sixth fresh generation, one network: `gen7-one/r3c1-s1`, a 768-wide `hitnet` in every `d3first` slot, every
 weight trained from scratch in this generation: twenty group and room teachers (`gen7-teachers`), one student
-copied from them and corrected once (`gen7-one/c1-768`), then PPO from the student. The pick: TBD-PICK. It was 2.0.5.1
+copied from them and corrected once (`gen7-one/c1-768`), then PPO from the student. The pick is the arm `r3` at 400
+iterations, seed 1. **The first version with an uncheated win under 30:00** (below, "The record run"). It was 2.0.5.1
 until Dec 19 (decisions 2026-12-19): every input built for 2.0.5.1 is kept, and its one big change gave it a new number.
 
 - **The bomb proximity** (observation schema 14, `docs/bomb-proximity.md`; decisions 2026-12-19): per monster how near
@@ -986,8 +987,12 @@ until Dec 19 (decisions 2026-12-19): every input built for 2.0.5.1 is kept, and 
   Goriya, Digdogger and the Wizzrobes trained free in every arm. What moved the whole game was giving the rooms that end
   games their own share of the games beside them: `r3` gives 3 of 28 to Manhandla 3x4d, 3 to Reverse C 9x10 and 2 to
   3x69. And training on: at 200 iterations its two seeds win 1,604 of 2,000 fresh games (seeds 1300-2299), at 400 they
-  win 1,771 (905 and 866), 7.6 ± 1.1 s faster than the best 100-iteration recipe where all won. A Bubble price of 0.20
-  did not help (decisions 2026-12-23). The lead picked TBD-PICK.
+  win 1,771 (905 and 866), 7.6 ± 1.1 s faster than the best 100-iteration recipe where all won. That recipe, `r2` (9x30 and
+  8x3e beside them), is level at 400: 1,758 (883 and 875). A Bubble price of 0.20 did not help (decisions 2026-12-23).
+- **The pick** (decisions 2026-12-24): `r3c1-s1` and `r2c2-s2` played 2,000 more untouched games, seeds 5000-6999, under a rule
+  written before them. 1,746 won against 1,777, 4.1 ± 0.9 s slower, clean wins 124 against 105: the rule picks `r3c1-s1` on its last
+  clause, the clean wins, by 1.3 standard errors. Over all 3,000 games both played they are level in wins (2,651 and 2,652) and
+  clean wins (176 and 172), and `r2c2-s2` is about 4 s faster.
 
 **Results.** The official measurement is the whole game from console power on, 2,500 runs a set, every run recorded
 (`~/triforce-shared/replays/2.0.6.0/1000/`: `route-po` seeds 0-2499, `route-po-fresh` seeds 2500-4999; played from
@@ -1005,6 +1010,12 @@ game.
 TBD-PICK (92.4%), 4 TBD-PICK (99.3%), 1 TBD-PICK (100.0%), 2 TBD-PICK (100.0%), 5 TBD-PICK (91.8%), 7 TBD-PICK (94.6%), 6
 TBD-PICK (98.8%), 8 TBD-PICK (97.8%), 9 TBD-PICK (86.6%). The record (`docs/runs250/2.0.6.0.json`, `test:
 official-sets`), room statistics (`room-stats.json`) and kept runs (`kept/`) are in `stats/`.
+
+**The record run.** Seed 6799, from the run-off that picked the network and so outside the official sets: **29:58.155 with
+nothing cheated**, the first uncheated win under 30:00 (the owner's goal of Dec 18: 108,177 frames; this one is 108,067), no
+wrong exit. One game of the 3,000 the network played before the landing. The replay,
+`2.0.6.0_d3first_single-run_single-network_135926f.tfreplay`, is in git's `replays/` and, with its time, source and seeds, in the
+store's `best/record-uncheated-under-30/`; its META says 2.0.4.0, the version of the tree it was played from (gen73).
 
 **Known weaknesses.** Where the TBD-PICK lost games end: TBD-PICK. From the seeds that chose the network: TBD-PICK.
 

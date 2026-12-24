@@ -18,12 +18,15 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
 
 - **The best model is 2.0.6.0, landed TBD-PICK** (tag `v2.0.6.0`; `docs/model-versions.md` "2.0.6.0" and
   `docs/retrospectives/2.0.6.md`; its ledger, `docs/retrospectives/2.0.6.0-ledger.md`): the sixth fresh generation's
-  one network, `gen7-one/TBD-PICK`, the store's current team. The bomb proximity in the observation (observation
+  one network, `gen7-one/r3c1-s1`, the store's current team. The bomb proximity in the observation (observation
   schema 14, the only one this code reads; `docs/bomb-proximity.md`); action schema 5 and replay version 8 as before.
   The whole game from power on, two official sets of 2,500: **TBD-PICK of 5,000**; the headline is the second, seeds
   2500-4999, which no candidate was trained on or chosen by: **TBD-PICK of 2,500**. The first, TBD-PICK, holds the
   seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The median win
-  TBD-PICK; TBD-PICK uncheated wins, **the best TBD-PICK** (seed TBD-PICK). Where its lost games end: TBD-PICK.
+  TBD-PICK; TBD-PICK uncheated wins, the best TBD-PICK (seed TBD-PICK). Where its lost games end: TBD-PICK.
+  **The record run is the first uncheated win under 30:00: 29:58.155**, seed 6799, from the run-off that picked the
+  network (seeds 5000-6999), outside the official sets (`replays/`, and the store's `best/record-uncheated-under-30/`).
+  The pick was close: `gen7-one/r2c2-s2` is level over 3,000 games and about 4 s faster (decisions 2026-12-24).
 - **Branches.** `main` holds everything of `r45-int` up to the landing. `land-206` is the landing's reference: `r45-int`
   with main's own commits since Dec 18 brought in. The next integration branch is cut from `main` after the landing.
 - **The frozen worktrees of 2.0.6.0:** `../triforce-gen69` (`af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`)
@@ -49,7 +52,8 @@ win").** The measure is the board time of uncheated wins from power on (no cheat
 first frame Link can be controlled to the frame he stands beside Zelda (at the NES's 60.0988 frames a second:
 30:00 is 108,177 frames), with a floor on wins: their best and median, and the wins inside 35:00 and 34:00
 (`triforce stats speed`). It replaces the north star of 37:00 (Nov 27) and the #50 target of 30:45 (Dec 15), which
-2.0.5.0 reached (its best uncheated win 30:43.714, its median win 31:44.4). It sits on top of the program's goals
+2.0.5.0 reached (its best uncheated win 30:43.714, its median win 31:44.4). First reached on Dec 24 by 2.0.6.0's
+network, once: 29:58.155 (seed 6799). It sits on top of the program's goals
 (one network, one unbroken run, skilled-looking play): every change is judged also by what it does to the time of
 a finished run.
 

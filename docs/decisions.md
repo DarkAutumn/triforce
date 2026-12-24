@@ -5140,9 +5140,26 @@ price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at
 - **Not in this landing:** the spoil aid, the weighted loss and the reward scorer (branches `spoil-aid`, `stage2-weight`,
   `reward-hunt`), and the 100% route (`hundred2`).
 
-## TBD-PICK — 2.0.6.0 is `gen7-one/TBD-PICK` (the lead)
+## 2026-12-24 — 2.0.6.0 is `gen7-one/r3c1-s1` (the lead)
 
-- **What:** TBD-PICK.
-- **Why over the others**, on seeds 1300-2299, 1,000 whole games each: TBD-PICK.
-- **Checked before the landing:** the network plays the same on the landing's tree as where it was trained and chosen (20
-  whole games, equal in every decision): TBD-PICK (done for `r3c1-s1` on Dec 24).
+- **What:** `r3` (Manhandla 3x4d, Reverse C 9x10 and 3x69 given games of their own beside the base's twenty) trained to 400
+  iterations, seed 1.
+- **How it was picked:** nine sets of 1,000 fresh games (seeds 1300-2299) left two: `r3c1-s1`, first in wins (905), and
+  `r2c2-s2`, 875 but 3.9 ± 1.3 s faster and with more clean wins. Both then played 2,000 untouched games, seeds 5000-6999, under
+  a rule written before them: `r3c1-s1` if it leads in wins by more than two standard errors; otherwise `r2c2-s2`, if it is
+  still faster where both won with no fewer clean wins; else `r3c1-s1`.
+- **What came of it:** 1,746 won against `r2c2-s2`'s 1,777 (-1.6 ± 1.0 points), 4.1 ± 0.9 s slower where both won, clean wins 124
+  against 105 (+0.9 ± 0.7 points). The first clause fails, the second fails on clean wins alone, so the last picks `r3c1-s1`.
+- **How close it is:** the clean-wins clause had no margin and the gap is 1.3 standard errors. Over all 3,000 games both played
+  the two are level in wins (2,651 and 2,652) and in clean wins (176 and 172), and `r2c2-s2` is about 4 s faster. The rule stands
+  as written; the owner can swap them.
+- **Checked before the landing:** each of the four last candidates plays the same on the landing's tree as where it was trained
+  (20 whole games each, seeds 1300-1319, every decision equal).
+
+## 2026-12-24 — The first win under 30:00 with nothing cheated
+
+- **What:** 2.0.6.0's network, seed 6799 of the run-off: 29:58.155 on the board's clock (108,067 frames; 30:00 is 108,177), no
+  cheated bomb, key or rupee, no wrong exit. The owner's goal of Dec 18.
+- **What it is not:** a rate. It is one game of the 3,000 this network played before the landing, and it is outside the official
+  sets (seeds 0-4999), so it is filed beside them as the version's record run and not as their best:
+  `~/triforce-shared/replays/2.0.6.0/best/record-uncheated-under-30/`, and in `replays/`.
