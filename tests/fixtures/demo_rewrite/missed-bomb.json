@@ -1,0 +1,1171 @@
+{
+ "row": {
+  "seed": 0,
+  "step": 38,
+  "room": "4x32",
+  "level": 4,
+  "room_id": 50,
+  "in_cave": false,
+  "visit": 1,
+  "index": 38,
+  "entry": "W",
+  "exit": "cave",
+  "from": "4x31",
+  "to": "4x60c",
+  "replay": "replays/route-po/00000000-win.tfreplay",
+  "frame_in": 15607,
+  "frame_out": 16758,
+  "replay_from": {
+   "frame": 0,
+   "kind": "start"
+  },
+  "state": {
+   "frame": 15593,
+   "path": "missed-bomb.state",
+   "harvest": false
+  },
+  "hearts": 4.0,
+  "max_hearts": 4,
+  "bombs": 5,
+  "keys": 2,
+  "rupees": 5,
+  "frames": 1151,
+  "decisions": 125,
+  "waits": 17,
+  "reversals": 5,
+  "clock": false,
+  "clock_frame": null,
+  "health_out": 4.0,
+  "bombs_out": 3,
+  "specialist": "like-like",
+  "policy": "like-like@d3first",
+  "set": "route-po",
+  "sample_tier": "top10"
+ },
+ "replay": {
+  "frames": [
+   15607,
+   15615,
+   15631,
+   15635,
+   15652,
+   15660,
+   15664,
+   15668,
+   15674,
+   15689,
+   15695,
+   15712,
+   15718,
+   15727,
+   15731,
+   15750,
+   15766,
+   15774,
+   15782,
+   15790,
+   15798,
+   15806,
+   15820,
+   15837,
+   15847,
+   15863,
+   15879,
+   15896,
+   15904,
+   15908,
+   15912,
+   15916,
+   15919,
+   15923,
+   15942,
+   15943,
+   15947,
+   15961,
+   15962,
+   15966,
+   15973,
+   15977,
+   15993,
+   15997,
+   16013,
+   16029,
+   16045,
+   16061,
+   16077,
+   16080,
+   16096,
+   16112,
+   16129,
+   16131,
+   16143,
+   16145,
+   16161,
+   16178,
+   16186,
+   16203,
+   16220,
+   16221,
+   16225,
+   16244,
+   16245,
+   16249,
+   16250,
+   16251,
+   16268,
+   16285,
+   16286,
+   16287,
+   16288,
+   16291,
+   16308,
+   16325,
+   16326,
+   16343,
+   16351,
+   16368,
+   16372,
+   16373,
+   16374,
+   16377,
+   16394,
+   16400,
+   16417,
+   16425,
+   16428,
+   16445,
+   16453,
+   16457,
+   16461,
+   16465,
+   16469,
+   16477,
+   16481,
+   16485,
+   16489,
+   16497,
+   16501,
+   16505,
+   16509,
+   16513,
+   16521,
+   16525,
+   16529,
+   16533,
+   16535,
+   16539,
+   16543,
+   16547,
+   16551,
+   16555,
+   16559,
+   16563,
+   16567,
+   16585,
+   16589,
+   16593,
+   16597,
+   16601,
+   16605,
+   16609,
+   16641
+  ],
+  "actions": [
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    0,
+    2
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    1,
+    2,
+    1
+   ],
+   [
+    4,
+    3,
+    0
+   ],
+   [
+    1,
+    2,
+    1
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    1,
+    2,
+    1
+   ],
+   [
+    1,
+    2,
+    2
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    4,
+    3,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    1,
+    2,
+    2
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    2
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    1,
+    2,
+    1
+   ],
+   [
+    0,
+    0,
+    2
+   ],
+   [
+    0,
+    0,
+    2
+   ],
+   [
+    0,
+    2,
+    2
+   ],
+   [
+    0,
+    2,
+    2
+   ],
+   [
+    0,
+    2,
+    2
+   ],
+   [
+    0,
+    1,
+    2
+   ],
+   [
+    0,
+    2,
+    2
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    1,
+    2,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    0,
+    2
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    1,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    2
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    3,
+    3
+   ],
+   [
+    0,
+    3,
+    3
+   ]
+  ],
+  "table": {
+   "kinds": [
+    "MOVE",
+    "WAIT",
+    "SWORD",
+    "BEAMS",
+    "BOMB",
+    "BOOMERANG",
+    "ARROW",
+    "CLIP",
+    "RECORDER",
+    "FOOD",
+    "CANDLE"
+   ],
+   "directions": [
+    "N",
+    "S",
+    "W",
+    "E",
+    "NW",
+    "NE",
+    "SW",
+    "SE"
+   ],
+   "durations": [
+    4,
+    8,
+    16,
+    32
+   ],
+   "wait_durations": [
+    0,
+    4,
+    8,
+    16
+   ],
+   "directional": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true
+   ],
+   "timed": [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "forms": [
+    [],
+    [],
+    [
+     "",
+     "SPLIT"
+    ],
+    [
+     "",
+     "SPLIT"
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+   ],
+   "kind_buttons": [
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    2,
+    0,
+    2,
+    2,
+    2
+   ],
+   "direction_buttons": [
+    16,
+    32,
+    64,
+    128,
+    80,
+    144,
+    96,
+    160
+   ],
+   "distribution": 143,
+   "joint": 352,
+   "layout": "kind[11] | direction[kind][8] | duration[kind][4]; natural-log probabilities, -inf = masked",
+   "encoding": "the finite entries only (a bitmap; the others are masked, -inf), a byte each: the log-probability is minus the byte over 16, in nats"
+  },
+  "visits": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "index": 38,
+    "level": 4,
+    "room": "0x32",
+    "in_cave": false,
+    "specialist": "like-like",
+    "steps": 125,
+    "frames": 1151,
+    "health_in": 4.0,
+    "health_out": 4.0,
+    "max_health": 4,
+    "keys_in": 2,
+    "keys_out": 2,
+    "bombs_in": 5,
+    "bombs_out": 3,
+    "outcome": "exit-correct",
+    "hearts_dropped": 0,
+    "hearts_taken": 0,
+    "hearts_healed": 0.0,
+    "hearts_wasted": 0.0,
+    "hearts_left": 0,
+    "hearts_expired": 0,
+    "linger": {
+     "max_steps": 14,
+     "max_frames": 151,
+     "tail_steps": 0,
+     "tail_frames": 0,
+     "steps": 125,
+     "frames": 1151,
+     "boss_kill_steps": null,
+     "boss_kill_frames": null,
+     "heart_container_steps": null,
+     "heart_container_frames": null
+    },
+    "blocks": 0,
+    "no_damage_max": 36,
+    "bombs_used": 2,
+    "boss_stuns": 0,
+    "boss_eats": 0,
+    "decisions": {
+     "n": 125,
+     "low1": 0,
+     "low5": 3,
+     "low1_hit": 0,
+     "low5_hit": 0,
+     "low1_death": 0,
+     "low5_death": 0,
+     "hit": 0,
+     "death": 0,
+     "surprisal": 112.30890238285065,
+     "act_entropy": 90.94107939058767,
+     "actions": "0d02006c01000c298c296c292a046c0e05050d0d0d8c6c2a0e0e6c0d00000400046c0908080a0c0e2902020a0a0a060a040e0e6c280e020e6c0d4c4c2c006c2c0c2c2c4c6c2c2c2c0c4c4c2c4c094c0c2c2c0c4c0d6c050c4c0508080808090808080904040408090808080e0c0c0c0c00000c0c0e0000000000000f0f",
+     "health": [
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       125,
+       0
+      ]
+     ]
+    },
+    "hits": 0,
+    "hits_dealt": 24,
+    "step": 38,
+    "clips_allowed": true,
+    "clips_flips": [],
+    "maze_loops": 0,
+    "maze_wrong_loops": 0,
+    "kills": 6,
+    "streak_in": 20,
+    "streak_max": 22,
+    "fairies_dropped": 0,
+    "fairies_taken": 0,
+    "drops": [],
+    "bubble_touches": 2,
+    "sword_blocked_frames": 324,
+    "aimless_frames": 0,
+    "calm_frames": 0,
+    "calm_needed_frames": 0,
+    "calm_stretches": 0,
+    "calm_decisions": 0,
+    "calm_away": 0,
+    "calm_reversals": 0,
+    "route_bombs_in": 0,
+    "policy": "like-like@d3first",
+    "cheated_bombs": 0,
+    "cheated_keys": 0,
+    "cheated_rupees": 0,
+    "bomb_placed": 2,
+    "bomb_hits": 1,
+    "bomb_misses": 1,
+    "bomb_damage": 2,
+    "bomb_tenth_kills": 0,
+    "bomb_tenth_tries": 0,
+    "bomb_armed": 0,
+    "bomb_picked_up": 0,
+    "bomb_dropped": 0,
+    "bomb_drop_taken": 0,
+    "bomb_drop_left": 0,
+    "bomb_drop_expired": 0,
+    "beam_shots": 11.0,
+    "beam_shots_lined": 8.0,
+    "beam_lined": 10.0,
+    "beam_lined_unfired": 2.0,
+    "beam_kills_far": 2.0,
+    "beam_kills_near": 4.0,
+    "beam_kills_other": 0.0,
+    "beam_kill_distance": 157.0,
+    "beam_hearts_lost": 0.0,
+    "beam_beams_lost": 0.0,
+    "beam_shots_hit": 7.0,
+    "beam_held_frames": 1034.0,
+    "beam_lost_frame": null,
+    "clump_hits": 0,
+    "clump_spot_hits": 0,
+    "clump_kills": 0,
+    "clump_spot_kills": 0,
+    "clump_fight_frames": 0,
+    "clump_spot_frames": 0,
+    "wall_bomb_laid": 0,
+    "wall_bomb_laid_frame": 0,
+    "wall_bomb_laid_alive": 0,
+    "wall_bomb_hits": 0,
+    "wall_bomb_kills": 0,
+    "wall_bomb_opened": 0,
+    "wall_bomb_open_frame": 0,
+    "clip_done": 0,
+    "clip_aborted": 0,
+    "clip_done_n": 0,
+    "clip_done_s": 0,
+    "clip_done_w": 0,
+    "clip_done_e": 0,
+    "clip_finished_by_move": 0,
+    "hand_out_n": 0,
+    "hand_out_s": 0,
+    "hand_out_w": 0,
+    "hand_out_e": 0,
+    "hand_from_n": 0,
+    "hand_from_s": 0,
+    "hand_from_w": 0,
+    "hand_from_e": 0,
+    "hand_killed_n": 0,
+    "hand_killed_s": 0,
+    "hand_killed_w": 0,
+    "hand_killed_e": 0,
+    "hand_fires_n": 0,
+    "hand_fires_s": 0,
+    "hand_fires_w": 0,
+    "hand_fires_e": 0,
+    "hand_fires_hand_out": 0,
+    "hand_fires_hand_near": 0,
+    "hand_toward_n": 0,
+    "hand_toward_s": 0,
+    "hand_toward_w": 0,
+    "hand_toward_e": 0,
+    "goal_wrap_expected": 0,
+    "goal_no_hit_expected": 0,
+    "goal_carriers_expected": 0,
+    "goal_wraps": 0,
+    "goal_fought": 1,
+    "goal_cycle_in": 5,
+    "goal_cycle_kills": 2,
+    "goal_carrier_in": 0,
+    "goal_carrier_seen": 0,
+    "goal_carrier_kills": 0,
+    "goal_carrier_bombs": 0,
+    "goal_carrier_bombs_taken": 0,
+    "goal_alive_in": 4,
+    "goal_alive_max": 5,
+    "goal_alive_out": 0,
+    "goal_way_known": 1,
+    "goal_way_in": 11,
+    "goal_walked": 101,
+    "goal_detour": 14,
+    "goal_away_frames": 20,
+    "goal_away_free_frames": 20,
+    "goal_reason_kills": 0
+   }
+  ]
+ },
+ "missed": {
+  "k": 21,
+  "taken": "BOMB E",
+  "check": {
+   "hits": false,
+   "credited": [],
+   "stuns": [],
+   "wall": false,
+   "route_wall": false,
+   "dodongo": false,
+   "frames": 14
+  }
+ }
+}

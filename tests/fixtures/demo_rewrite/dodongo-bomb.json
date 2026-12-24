@@ -1,0 +1,793 @@
+{
+ "row": {
+  "seed": 1000,
+  "step": 103,
+  "room": "2x0e",
+  "level": 2,
+  "room_id": 14,
+  "in_cave": false,
+  "visit": 1,
+  "index": 99,
+  "entry": "S",
+  "exit": "W",
+  "from": "2x1e",
+  "to": "2x0d",
+  "replay": "replays/route-po-fresh-s25/00001000-death.tfreplay",
+  "frame_in": 46666,
+  "frame_out": 47222,
+  "replay_from": {
+   "frame": 0,
+   "kind": "start"
+  },
+  "state": {
+   "frame": 46652,
+   "path": "dodongo-bomb.state",
+   "harvest": false
+  },
+  "hearts": 7.0,
+  "max_hearts": 7,
+  "bombs": 8,
+  "keys": 5,
+  "rupees": 57,
+  "frames": 556,
+  "decisions": 46,
+  "waits": 0,
+  "reversals": 0,
+  "clock": false,
+  "clock_frame": null,
+  "health_out": 8.0,
+  "bombs_out": 6,
+  "specialist": "boss-dodongo",
+  "policy": "boss-dodongo@d3first",
+  "set": "route-po-fresh-s25",
+  "sample_tier": "all"
+ },
+ "replay": {
+  "frames": [
+   46666,
+   46674,
+   46682,
+   46690,
+   46694,
+   46702,
+   46710,
+   46718,
+   46722,
+   46726,
+   46734,
+   46748,
+   46762,
+   46781,
+   46798,
+   46815,
+   46832,
+   46849,
+   46866,
+   46873,
+   46877,
+   46881,
+   46885,
+   46889,
+   46893,
+   46901,
+   46909,
+   46913,
+   46921,
+   46925,
+   46929,
+   46933,
+   46938,
+   46946,
+   46954,
+   46962,
+   46970,
+   46978,
+   46986,
+   46990,
+   46998,
+   47002,
+   47006,
+   47010,
+   47014,
+   47018
+  ],
+  "actions": [
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    0
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    3,
+    1
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    4,
+    0,
+    0
+   ],
+   [
+    4,
+    0,
+    0
+   ],
+   [
+    3,
+    3,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    2,
+    2,
+    0
+   ],
+   [
+    3,
+    0,
+    0
+   ],
+   [
+    2,
+    3,
+    0
+   ],
+   [
+    2,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    0,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    1,
+    1
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    1,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    1
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    0
+   ],
+   [
+    0,
+    2,
+    3
+   ]
+  ],
+  "table": {
+   "kinds": [
+    "MOVE",
+    "WAIT",
+    "SWORD",
+    "BEAMS",
+    "BOMB",
+    "BOOMERANG",
+    "ARROW",
+    "CLIP",
+    "RECORDER",
+    "FOOD",
+    "CANDLE"
+   ],
+   "directions": [
+    "N",
+    "S",
+    "W",
+    "E",
+    "NW",
+    "NE",
+    "SW",
+    "SE"
+   ],
+   "durations": [
+    4,
+    8,
+    16,
+    32
+   ],
+   "wait_durations": [
+    0,
+    4,
+    8,
+    16
+   ],
+   "directional": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true
+   ],
+   "timed": [
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "forms": [
+    [],
+    [],
+    [
+     "",
+     "SPLIT"
+    ],
+    [
+     "",
+     "SPLIT"
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+   ],
+   "kind_buttons": [
+    0,
+    0,
+    1,
+    1,
+    2,
+    2,
+    2,
+    0,
+    2,
+    2,
+    2
+   ],
+   "direction_buttons": [
+    16,
+    32,
+    64,
+    128,
+    80,
+    144,
+    96,
+    160
+   ],
+   "distribution": 143,
+   "joint": 352,
+   "layout": "kind[11] | direction[kind][8] | duration[kind][4]; natural-log probabilities, -inf = masked",
+   "encoding": "the finite entries only (a bitmap; the others are masked, -inf), a byte each: the log-probability is minus the byte over 16, in nats"
+  },
+  "visits": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "index": 99,
+    "level": 2,
+    "room": "0x0e",
+    "in_cave": false,
+    "specialist": "boss-dodongo",
+    "steps": 46,
+    "frames": 556,
+    "health_in": 7.0,
+    "health_out": 8.0,
+    "max_health": 7,
+    "keys_in": 5,
+    "keys_out": 5,
+    "bombs_in": 8,
+    "bombs_out": 6,
+    "outcome": "exit-correct",
+    "hearts_dropped": 0,
+    "hearts_taken": 0,
+    "hearts_healed": 0.0,
+    "hearts_wasted": 0.0,
+    "hearts_left": 0,
+    "hearts_expired": 0,
+    "linger": {
+     "max_steps": 15,
+     "max_frames": 167,
+     "tail_steps": 0,
+     "tail_frames": 0,
+     "steps": 46,
+     "frames": 556,
+     "boss_kill_steps": 18,
+     "boss_kill_frames": 200,
+     "heart_container_steps": 32,
+     "heart_container_frames": 272
+    },
+    "blocks": 0,
+    "no_damage_max": 28,
+    "bombs_used": 2,
+    "boss_stuns": 1,
+    "boss_eats": 1,
+    "decisions": {
+     "n": 46,
+     "low1": 0,
+     "low5": 0,
+     "low1_hit": 0,
+     "low5_hit": 0,
+     "low1_death": 0,
+     "low5_death": 0,
+     "hit": 0,
+     "death": 0,
+     "surprisal": 29.08634716272354,
+     "act_entropy": 24.98572344193235,
+     "actions": "01010d0c0d0d0d00000180806c4c48604c400100080808000101080504040409090909090909080908080808080b",
+     "health": [
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       32,
+       0
+      ],
+      [
+       0,
+       0
+      ],
+      [
+       14,
+       0
+      ]
+     ]
+    },
+    "hits": 0,
+    "hits_dealt": 1,
+    "step": 103,
+    "clips_allowed": true,
+    "clips_flips": [],
+    "maze_loops": 0,
+    "maze_wrong_loops": 0,
+    "kills": 0,
+    "streak_in": 16,
+    "streak_max": 16,
+    "fairies_dropped": 1,
+    "fairies_taken": 1,
+    "drops": [
+     {
+      "kind": "fairy",
+      "step": 19,
+      "deficit": 0.0,
+      "to_drop": 3,
+      "to_objective": 6,
+      "fate": "taken",
+      "after": 7,
+      "hits": 0
+     }
+    ],
+    "bubble_touches": 0,
+    "sword_blocked_frames": 0,
+    "aimless_frames": 19,
+    "calm_frames": 168,
+    "calm_needed_frames": 138,
+    "calm_stretches": 2,
+    "calm_decisions": 27,
+    "calm_away": 2,
+    "calm_reversals": 0,
+    "route_bombs_in": 0,
+    "policy": "boss-dodongo@d3first",
+    "cheated_bombs": 0,
+    "cheated_keys": 0,
+    "cheated_rupees": 0,
+    "bomb_placed": 1,
+    "bomb_hits": 0,
+    "bomb_misses": 1,
+    "bomb_damage": 0,
+    "bomb_tenth_kills": 0,
+    "bomb_tenth_tries": 0,
+    "bomb_armed": 0,
+    "bomb_picked_up": 0,
+    "bomb_dropped": 0,
+    "bomb_drop_taken": 0,
+    "bomb_drop_left": 0,
+    "bomb_drop_expired": 0,
+    "beam_shots": 2.0,
+    "beam_shots_lined": 0.0,
+    "beam_lined": 0.0,
+    "beam_lined_unfired": 0.0,
+    "beam_kills_far": 0.0,
+    "beam_kills_near": 1.0,
+    "beam_kills_other": 0.0,
+    "beam_kill_distance": 21.0,
+    "beam_hearts_lost": 0.0,
+    "beam_beams_lost": 0.0,
+    "beam_shots_hit": 0.0,
+    "beam_held_frames": 352.0,
+    "beam_lost_frame": null,
+    "clump_hits": 0,
+    "clump_spot_hits": 0,
+    "clump_kills": 0,
+    "clump_spot_kills": 0,
+    "clump_fight_frames": 0,
+    "clump_spot_frames": 0,
+    "wall_bomb_laid": 0,
+    "wall_bomb_laid_frame": 0,
+    "wall_bomb_laid_alive": 0,
+    "wall_bomb_hits": 0,
+    "wall_bomb_kills": 0,
+    "wall_bomb_opened": 0,
+    "wall_bomb_open_frame": 0,
+    "clip_done": 0,
+    "clip_aborted": 0,
+    "clip_done_n": 0,
+    "clip_done_s": 0,
+    "clip_done_w": 0,
+    "clip_done_e": 0,
+    "clip_finished_by_move": 0,
+    "hand_out_n": 0,
+    "hand_out_s": 0,
+    "hand_out_w": 0,
+    "hand_out_e": 0,
+    "hand_from_n": 0,
+    "hand_from_s": 0,
+    "hand_from_w": 0,
+    "hand_from_e": 0,
+    "hand_killed_n": 0,
+    "hand_killed_s": 0,
+    "hand_killed_w": 0,
+    "hand_killed_e": 0,
+    "hand_fires_n": 0,
+    "hand_fires_s": 0,
+    "hand_fires_w": 0,
+    "hand_fires_e": 0,
+    "hand_fires_hand_out": 0,
+    "hand_fires_hand_near": 0,
+    "hand_toward_n": 0,
+    "hand_toward_s": 0,
+    "hand_toward_w": 0,
+    "hand_toward_e": 0,
+    "goal_wrap_expected": 0,
+    "goal_no_hit_expected": 0,
+    "goal_carriers_expected": 0,
+    "goal_wraps": 0,
+    "goal_fought": 1,
+    "goal_cycle_in": 3,
+    "goal_cycle_kills": 1,
+    "goal_carrier_in": 0,
+    "goal_carrier_seen": 0,
+    "goal_carrier_kills": 0,
+    "goal_carrier_bombs": 0,
+    "goal_carrier_bombs_taken": 0,
+    "goal_alive_in": 1,
+    "goal_alive_max": 1,
+    "goal_alive_out": 0,
+    "goal_way_known": 1,
+    "goal_way_in": 18,
+    "goal_walked": 38,
+    "goal_detour": 0,
+    "goal_away_frames": 0,
+    "goal_away_free_frames": 0,
+    "goal_reason_kills": 1
+   }
+  ]
+ },
+ "dodongo": {
+  "k": 10,
+  "taken": "BOMB N",
+  "defects": []
+ }
+}
