@@ -4848,3 +4848,318 @@ holds the research, the design and the proof.
 - **What:** the owner: "Our new and final goal is under 30 minutes for an uncheated win." AGENTS.md "Goal". It
   replaces the #50 target of 30:45 (Dec 15), which 2.0.5.0 reached (its best uncheated win 30:43.714). The speed
   card's default thresholds are 30:00 and 30:45 (`run_stats.SPEED_THRESHOLDS`).
+
+## 2026-12-18 — 2.0.5.1: the owner's directive ("take the time to get this one right")
+
+- **What:** 2.0.5.1 is a fresh generation by 2.0.5.0's pipeline plus its fixes, landed without a time limit, with
+  every teacher and the student held to wins and speed, and a ledger of what is settled.
+- **The owner's rulings (Dec 18):**
+  1. **Every network trained from scratch.** "We have to start fresh because the 2.0.5.0's models don't use split
+     swings and bombs correctly [...] we are going so far as to build demonstration replays to eliminate the bad
+     behavior. I don't want to poison that work starting from a model that does the wrong thing." It keeps the number
+     2.0.5.1 (the owner, Dec 15: the intent of the build is unchanged; the versioning rules stand).
+  2. **A teacher that isn't winning and fast is worked until it is:** "continue training or train a model for just a
+     specific problem room, or free the arm when teaching the resulting model. With the resulting model you can also
+     pause and find places where it's slower than 2.0.5.0 and work that issue." The yardstick is 2.0.5.0's 5,000
+     official games, room by room (`~/triforce-shared/replays/2.0.5.0/`).
+  3. **Wins may be traded for speed, not a run killer.** "If a model is significantly faster but occasionally loses
+     more, that's a good trade. If it makes a non-difficult room where we are 98% win rate and drops it to 50%, making
+     it a clear run killer, that's going to hurt our chances."
+  4. **The bomb economy is fixed through play, not the route.** "The route modification WILL cost more time, and time
+     is the key metric now, with wins right behind it. You can't outsmart this with another route, it's all about
+     better play."
+  5. **0x3f's recorder timing is taught:** a missed dock warp is a failure in ow-zora's task, with more starts on the
+     dock spot across the Zora's phases (CaveEntry's proposal 2).
+  6. **The Bubble touch price stays as it is** (the default 0.05; "the current model is pretty good at dodging").
+  7. **The reset's bombs draw follows 2.0.5.0's real arrivals more closely.**
+  8. **No time limit; check-ins once or twice a day, and a ledger.** "It would be helpful if you 'settled' some of
+     the models and closed them as we go [...] Having a solid list of 'these are done, these are left and here's why
+     these aren't closed yet' is super helpful." The ledger is `docs/retrospectives/2.0.6.0-ledger.md`, kept current
+     by the lead and opened in every check-in.
+- **The goal:** an uncheated win under 30:00 (decisions above; AGENTS.md "Goal"). 2.0.5.0's best is 30:43.714.
+
+## 2026-12-19 — 2.0.5.1 becomes 2.0.6.0: the bomb proximity in the observation
+
+- **What:** 2.0.5.1 is cancelled as a number; the version being built is 2.0.6.0. Its one big change is the owner's
+  bomb-proximity design (backlog "Bombs spoiled by the sword in Darknut rooms: show the bomb, not the future"):
+  per monster a proximity to the live bomb's blast (0 for a Darknut whose shield parries it) and the bomb's position,
+  an observation change (a new observation schema), so a new GEN. Everything built for 2.0.5.1 is kept: the
+  rewritten demonstrations (`261218-gen12`), the split price, the Burn Unit, the dock warps taught, the play and
+  route fixes, the bombs draw, the data line, and the directive of 2026-12-18 (wins and speed, the ledger). Nothing
+  else is pulled in.
+- **Why:** 2.0.5.1's first teacher (Goriya) showed the rewritten demonstrations did not move the spoiled-bomb habit:
+  weapon bombs spoiled 33% against 2.0.5.0's teacher's 36% (49% from real arrivals). The reward pays a spoiling
+  swing as a hit at once and takes the bomb's credit back only when it settles, and the observation shows only that
+  a bomb is live, not where or what it will catch; so the network cannot connect the two. The owner (Dec 19): "THe
+  big change is the bomb proximity change. Note we are KEEPING all of the prework for this, but the change in the
+  proximity/obs just warrants a .6 instead of .5.1"; "Keeping the rewritten replays too."
+- **Ledger:** `docs/retrospectives/2.0.6.0-ledger.md` (was 2.0.5.1's).
+
+## 2026-12-20 — 2.0.6.0: the spoiling swing charged on its own step wherever its target stands
+
+- **Found:** the first teacher of 2.0.6.0 (`gen7-goriya/r1`) spoiled fewer weapon bombs than 2.0.5.1's without the
+  proximity (35% against 49% of real arrivals) but no fewer than 2.0.5.0's (33%), and still swung at a target in the
+  blast as often. The spoiling swing's total was clearly negative (`~/zelda/research/spoil-net/README.md`), but the
+  code review's gate (the target inside the blast box at the swing step's start) left a target still walking into
+  the box to be charged at the bomb's end, 2-5 steps later: on the swing step itself the swing was free or paid
+  (2x1e +0.55 at full hearts).
+- **Decided (the lead, on the owner's intent "don't spoil bombs"):** the swing step is charged for any target the
+  bomb would have caught had Link waited (`change::unswung_catches`, played before the step) and misses after it;
+  a target both plays miss is left to the settlement. Totals over a bomb's life are unchanged (230 of 230 plays).
+  `docs/bomb-proximity.md` §8.2, §8.4, §15. Merged as r45-int `6d8a23b0`.
+- **What it cost:** teachers not yet started moved to a new frozen worktree, `gen70`; `gen7-goriya` and
+  `gen7-walkers` are trained again there (r2), `gen7-overworld` starts fresh as r2; Gleeok, the Patra continuation,
+  Pols Voice and Lanmola (no weapon bombs) keep gen69's runs.
+- **Also:** the lanes split by GPU memory (the owner, Dec 20): the heavy groups (walkers, overworld, goriya,
+  wizzrobe, darknut, 8-9.5 GB) one after another, the rest in the other lane.
+
+## 2026-12-20 — The owner's answers: the spoil charge's reading, the heart price, the early doors
+
+- **The spoil charge** (the owner, Dec 20: "Yes, what you have is what I wanted. If we would have hit the enemy
+  penalize the swing that stops it. Not whether it was within range when the bomb dropped."): the swing step is
+  charged for a target the bomb would have caught had Link waited, as merged in `6d8a23b0`.
+- **The heart price's survival table** (the owner: "you may change this whenever. It's likely too late for this
+  training?"): yes, too late for 2.0.6.0's teachers (half trained or queued on today's table; a refit now would mean a
+  third worktree and mixed tables across teachers). Stage 2 learns from teachers, not rewards, so the next place
+  the price acts is PPO: the refit from 2.0.5.0's games (a hit at full hearts in Dungeons 3 and 4 from 0.7-0.9 to
+  about 0.3, 74 of 94 fight rooms unchanged) is a PPO arm there, measured against the current table.
+- **The 20 early doors** (the owner: "Rewalk if you think they need to be"): not for 2.0.6.0. The 20 of 74 states
+  walked in November that no longer reproduce byte for byte differ only in timing and small counts that every reset
+  redraws, and re-walking now would change start states under half-trained teachers. They are re-walked at the start
+  of the next generation, before its preflight.
+
+## 2026-12-20 — Room teachers for the rooms that hold a group back
+
+- **Found** (the lead, from every teacher's training curves, `/tmp/doorcurves.py` over 2.0.5.0's teachers and
+  2.0.6.0's so far): in some groups one room is still learning when the run ends while the rest settled in its first
+  tenth or third, on an equal share of the episodes. Goriya's 7x1b W (the Blue Goriyas): its hits a visit fall from
+  5.7 to 1.0 over all 2,564 iterations, the other 17 doors settled by about 256; the 42M steps are its.
+- **Decided** (the owner, Dec 20: "From now on, let's give 7x1b it's own teacher [...] Both pass through and fight
+  for bombs. It's silly to keep training the whole group for this problem"; "any future run it's own teacher"; "Yes
+  split olive garden this run, and I agree with your other recommendations"):
+  - **7x1b W** is a room teacher (fight and crossing) from the next generation; this generation only if neither
+    goriya run holds it at 2.0.5.0's level.
+  - **The Olive Garden 5x05** is a room teacher from THIS generation (darknut had not started); darknut's group
+    trains without it, from a new frozen worktree.
+  - **Patra** leaves the `others` group and is its own teacher from the next generation (it needed a continuation in
+    2.0.5.0 and 2.0.6.0); `others` becomes Pols Voice and Lanmola.
+  - Watched, not split: Zol's 3x4b S (only 2.0.6.0's walkers final), the Wizzrobes (the hard rooms are most of the
+    group), Gleeok's 4x13 and Manhandla's 3x4d (two-door teachers: a split doubles their episodes at most), the
+    dock warp at ox3f (2.0.6.0 adds dock starts).
+- **How** (Goriya7x1b, Dec 20): a room member may sit beside its whole family in another teacher and takes its room
+  from it (`lab.groups`: `Group.rooms_elsewhere`, recorded in the manifest; `lab.train --group` hands it to
+  `collect.room_task`, which cuts the family's task to its other rooms: seed states and their tracks; the
+  demonstrations stay the task's, as every room teacher's). The harvest now splits by room as the seed states do
+  (`env::start_states::harvested_file_drawn`: a task draws the harvested arrivals of its rooms alone); on 261219-gen7h
+  every other teacher draws exactly the files it drew before, and darknut's 600 5x05 arrivals (300 from E, 300 up the
+  stairs) go whole to `darknut-5x05` (`tests/test_lab_groups.py`). The Olive Garden trains darknut's own task (its
+  bombs from the real arrivals, `bomb_reserve: 0`); 8 games, 4,096 steps an update, 2,000 iterations, a checkpoint
+  every 100, `--same-recipe-as gen5-darknut/r1` with the scale keys excepted. In gen5-darknut/r1 its fight from E won
+  0.01 -> 0.94 with hits a visit 3.3 -> 1.0 over 16,524 episodes (6.1%), the other 17 doors settled by iteration
+  1,089.
+- **7x1b W and Patra, for the next generation** (Goriya7x1b, Dec 20): `goriya-7x1b` (`goriya@d3first[7x1b]`, beside
+  `goriya`, which trains its other 17 doors) trains `experiments/r45/goriya-7x1b.yaml`: goriya's task with its seed
+  state, 300 harvested arrivals (261219-gen7h) and tracks cut to 7x1b W, the generation's hearts, clips on. Its bombs:
+  the route fights for the room's four with 5 or fewer and crosses with 6 or more (`treasure_below_rooms`), and real
+  arrivals almost never cross (2.0.5.0's 4,133: 0 bombs 3,237, 1 145, 2 108, 3 509, 4 100, 5 15, 6 6, 7 10, 8 3; the
+  300 harvested: 2 with 7), so the generation's draw crosses on 6.5% of seed resets and 0.7% of harvested ones. A
+  quarter of every reset into the room holds 6-8 bombs instead (`room_bombs`, with its reasons): 27% of the resets
+  cross (measured, seed and harvested), the rest fight on the real bags. Recipe: 8 games, 4,096 steps an update, 3,000
+  iterations (12.3M steps, about 75,000 visits against gen7-goriya/r1's 44,509 of 7x1b), a checkpoint every 100,
+  `--same-recipe-as` the last goriya run with the scale keys excepted. `patra` is a group of its own and `others` is
+  Pols Voice and Lanmola.
+- **Dec 21, the Olive Garden from scratch alone failed; a room teacher continues the group's network instead.**
+  `gen7-darknut-5x05/5x05` (8 games, 4,096 steps an update, from scratch on 5x05 alone) learned far less per fight than
+  2.0.5.0's darknut group did (0.06 against 0.78 after 1,700 fights from E), stalled in 30-45% of its fights (the
+  group 7-11%, episodes 500-600 steps against 110-130) and fell from 0.32 to 0 at it550-642 (explained variance 0.80
+  -> 0.50). The group learns Darknut fighting in the easier Darknut rooms and carries it into the Olive Garden; alone
+  from scratch the room never gets it. So the room teacher is `gen7-darknut-5x05/c1`, loading the same generation's
+  `gen7-darknut/r2` (trained without 5x05) with darknut's batch shape, on 5x05 alone. **For the next generation's
+  7x1b and the Olive Garden: a hard room's teacher continues its group's network (trained without the room) rather
+  than starting from scratch alone.**
+
+## 2026-12-22 — A teacher slot can be filled from two runs, room group by room group
+
+- **The owner** (Dec 22, on walkers' two runs): "Perhaps you should keep both the original and retrain and pull the
+  best rooms from each? [...] we have them, so we could just use the best for the student, right?" Yes: the student
+  copies a teacher per slot, and the team already names slots by family and by room.
+- **How:** by family first, a room slot only where the difference is clear, each split confirmed on seeds that played
+  no part in choosing it (six candidates over 67 doors would otherwise mostly pick luck). Walkers' r1 is about 500
+  frames faster summed and spoils fewer bombs; r2 cures 3x4b S's stall.
+- **Heart drops left behind are accepted for 2.0.6.0** (the owner, Dec 22: "This is fine"); the sampler fix is the
+  next generation's (backlog, HeartDrops).
+
+## 2026-12-22 — The spoil charge: what r1 against r2 did and did not test (a correction)
+
+- **The lead's reading of Dec 22 morning was wrong.** "Trained before and after the spoil fix" compared almost
+  nothing: gen69 already charged a spoiling swing on its own step when the target stood in the blast box, which is
+  where the teachers swing (SpoilWhy, `~/zelda/research/spoil-why/README.md`: r1 was charged on the swing step for 81%
+  of its reward-spoiled bombs, r2 for 86%; the first charged step is the same on both codes for 90-93% of bombs).
+  gen70's fix added only the target still walking in. One run a code cannot say whether it helps.
+- **What holds the habit:** the charge is right in size and step but rare (about 4 a 14,742-step iteration); the
+  observation only partly says which swing will spoil (it is a rule for Vires and Zols, the split); stepping away
+  beats the swing in 83-88% of first swings. The Vire rooms were still improving when the teachers ended.
+- **The tables' "spoiled" mixed two things:** a target the sword killed first (117 of walkers r1's 278), and a bomb
+  the reward charges (161). Reported apart from now on.
+- **Tried next (the lead; within the owner's rule of Dec 12 that teachers may have aids and the full model is offered
+  every valid play):** a teacher aid at labelling time for stage 2. The recorder zeroes, in the teacher's own
+  distribution, the swings the spoil check says would spoil a live weapon bomb; the student's observation and mask
+  are unchanged. Used only if the aided teachers play as well from real arrivals, and then as a second student beside
+  the first, whole games deciding (BombProx).
+
+## 2026-12-22 — A run frozen on the KL rollback is flagged and stopped (GenFixes)
+
+- 10 updates in a row rolled back (`health.ROLLBACK_STREAK`) is `FROZEN (KL rollback)`; a checkpoint at or after the
+  streak's tenth iteration is not healthy. Why 10: the longest streak is 0 or 1 in 245 of the store's 256 runs and 3-5
+  in 5; the six with 10 or more froze, collapsed or lost the iterations.
+- `lab.train` ends the run there (status `frozen`, exit 4, the last checkpoint before the streak named; continue with
+  `--load`). `--no-frozen-stop` trains on and is not recipe. `triforce train` is unchanged. Exit 4 stays non-zero
+  (the lead): a read chained `--after-ok` behind a frozen run should not read its final.
+- `health.SCHEMA` 3 to 4. Verdicts judged again for an ended run are kept in `store.db`'s `derived` table, keyed by
+  the run folder, its metrics' SHA-256, its checkpoints, the settings and the SHA-256 of `lab/health.py`.
+- Not decided: the learning rate after a rollback. `--rollback-lr-factor` is on branch `genfixes` (`6e806808`), off
+  and recipe; it is left out of 2.0.6.0's PPO worktree and merged after it is cut. No run uses it until measured.
+
+## 2026-12-22 — The demonstration sample is taken by strata (GenFixes; for the next generation)
+
+- A door's visits are split by the route's objective (fight or cross) and by whether a heart or a fairy lay in reach
+  while Link was hurt. N is shared as all arrivals split, and each stratum gives its own fastest.
+- The share is the situation's, not what the games did in it (the lead). A stratum short of qualifying visits is
+  taken whole, the rest goes to the door's others, and it is marked short. A drop Link took counts as in reach.
+- No criteria version change; an older index reads its strata from the set's records.
+
+## 2026-12-22 — Stage 1's judging is a tool, and its rules are the tool's (TeacherTools)
+
+- `python -m triforce.lab.teacher` (docs/lab.md "Judging a teacher"). (1) A row is an episode; errors are over
+  arrivals. (2) Wins are quoted as counts and a total is the exact sum of unrounded door figures. (3) The exit check
+  plays both sides on one side's reset draws or refuses. (4) "Spoiled" is two columns, target killed first and
+  wasted, told apart by the first touch (checked against the env's verdict on 3,179 bombs). (5) A habit is an effect
+  only on three checkpoints or two seeds a run, with the checkpoint-to-checkpoint spread printed beside it.
+
+## 2026-12-22 — The walking potential is held through a gap (the lead; PbrsFix)
+
+- A state with no potential of its own reads as the room's last defined one, so every step pays
+  γ^(f/8)·Φ(s') − Φ(s) and none is larger than a potential. Still an exact potential: the same present value as
+  2.0.3.0's settlement, paid as it accrues instead of in one lump with the gap's interest (+293,031,584 on one step
+  at 7x0d). Rejected: starting afresh (the Bubble's free walk), a cap (arbitrary, breaks the telescoping), paying
+  nothing in a gap (a gap would cost more than waiting in the open).
+- The plain sum over a long gap can pass the held potential (5.17 over 16,622 frames at 7x0d): it is the standing
+  rate a WAIT beside a target has always paid, and the stalling penalty outweighs it. Kept (the lead).
+- A step reward beyond 100 is refused in debug builds and the Rust suite; the trainer charts
+  `charts/reward_abs_max`. Of 93,699 real steps compared, the 88,661 outside any gap pay bit for bit what they did.
+
+
+## 2026-12-22 — The 100% route's standing answers (the owner, Dec 11 and Dec 15, filed late)
+
+- **What 100% means** (Dec 11): all heart containers and Triforce pieces, the Magical Sword and Magical Boomerang,
+  both bomb upgrades, the Bow and Silver Arrows, the Red Candle, the Recorder, the Letter, the Magical Rod and Book,
+  the Raft and Ladder, the Red Ring, the Magical Key, the Power Bracelet. No magic shield; potions optional and not
+  routed; "We never farm rupees."
+- **His route** (Dec 11), verbatim in `docs/routes/hundred.md`.
+- **Rupees** (Dec 15): "Add 0x28's tree. We take that one. For now we don't add the 10 rupee other ones. [...] For
+  the 100% route, we rely on some rupee drops." 21 rupees of drops are needed by Level 6's Gohma.
+- **The barrier** (Dec 15): the status bar's edge in ox6d, passed by a block clip, not ox6d's tree.
+- **3x4b's key** (Dec 15): left on the 100% route, taken on any% ("in the 100% route we should skip the 4b key").
+- **Potions** (Dec 11): no POTION action now ("only if we decide to add it later").
+- **The line** (the lead, Dec 22): branch `hundred2` (`43ba9547`), carried onto r45-int's code by cherry-pick with `d3first`
+  proven unchanged (275 route steps byte-identical; 40 power-on games identical run for run). It stays on its branch
+  until 2.0.6.0 has landed, then becomes the next version's base. The next version is both a 100% run and an any%
+  run; any% is today's `d3first` (the owner, Dec 22). The questions two routes raise:
+  `~/zelda/research/hundred/TWO-ROUTES.md` §5.
+
+## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md` on branch `spoil-aid`)
+
+- **What it is:** where a teacher has a live weapon bomb, the swings that would spoil it are taken out of the
+  teacher's distribution in stage 2's recordings, and not played when the teacher acts. A swing is refused when the
+  bomb would end spoiled by it and a WAIT would not, or when its own step carries the reward's swing-step charge.
+  The student's observation and mask are unchanged (the owner's rule of Dec 12: teachers may have aids, the full
+  model is offered every valid play). Refused outright in chains and whole games.
+- **Measured on the settled teachers, 300 real arrivals a door, same seeds** (swings the reward charges, plain to
+  aided): 4x31 W 15 to 0, 4x12 N 16 to 0, 5x66 W 25 to 0, 5x05 E 58 to 0, 3x59 N 41 to 0, with wins, deaths, hits and
+  time unchanged. A bomb's own misses (no swing involved) are untouched. Recording costs about 1.4 times plain at
+  the Olive Garden.
+- **How it is used:** an aided twin of the first student, identical but for its recordings (from `gen75`,
+  `6d5323e0`), beside a seed-2 plain student as the measure of student-to-student spread. Whole games decide. A probe
+  set on unseen seeds reads each student's probability on the refused swings. The signal is thin (about 1% of the
+  Olive Garden's rows edited): a trainer flag that weights the edited rows is prepared (`stage2-weight`,
+  `66c9ad0d`) and used only if the twin does not learn it.
+
+## 2026-12-22 — The owner's answers: the stall arm, the reward shortlist, any% and 100%
+
+- **A stall is a failure, tried as a PPO arm in 2.0.6.0** (the owner: "Yes."): goriya, wallmaster, like-like and lanmola,
+  with its twin as control; whole games decide (plan item #312).
+- **Three rewards from RewardHunt, for the next generation** (the owner: "Fine for these. The blocked shot could come
+  down, but if there's no reason to change it... The block is super valuable, so learning it is important."):
+  - ~~a wall opened with a cheated bomb pays nothing for the wall~~ **Withdrawn the same evening.** The owner: "Why does a
+    wall opened with a cheated bomb not pay? No matter what, the wall has to be opened if it's on the route, so you
+    should pay because its' what has to happen right?" He is right, and the lead's proposal was wrong: at the wall with
+    an empty bag, opening it is the only right play, the choice that emptied the bag was made rooms earlier, and each
+    room is its own episode in training, so the lost pay could teach nothing about it. The wall pays 0.75 whoever's
+    bomb opens it, and stays so. What is to be looked at is upstream: the bombs that miss before Link gets there
+    (backlog);
+  - the long-range beam terms pay only where the room has to be fought, not in rooms the route only crosses;
+  - the blocked shot stays as it is.
+- **Any% and 100% are two networks** (the owner, answering `~/zelda/research/hundred/TWO-ROUTES.md` §5):
+  - *Question 1:* "No, one network for any%, one for 100%."
+  - *Question 2:* "Well we train them together because we'd need to land them at the same time for that version.
+    Training together means we land two models at the same time, not that we have to overlap the rooms and models. We
+    will overlap when the rooms have the same items, because there's no reason to train d3 separately when they have
+    the exact same items, but later stages shouldn't have the wand+sword item when that never happens for any%".
+    So: one version, two models landed together; a teacher is shared where both routes reach a room with the same
+    items, and is each route's own where the items differ.
+  - *Question 3:* "Winning then time at first. We'll eventually be time as long as we win."
+  - *Question 5, the wand as an action:* "For 100% absolutely. But again, 100% is its own thing. We aren't
+    \"polluting\" any% with 100%'s items, code, network shape. We are fully committed to finishing any%, then 100% will
+    come along...and we wills hare what we can and nto what we can't".
+- **What follows** (the lead): any% comes first and its network keeps its shape: 100%'s action kinds (the wand) and
+  item inputs belong to 100%'s network alone, so the code must carry a network shape and an action set per route
+  before `hundred2` is merged. A shared teacher that serves both routes has any%'s shape. `hundred2` as it stands adds a
+  record field and shared code to any%'s path (proven to change no play); it is reviewed against this rule before it
+  becomes anyone's base. Questions 4 and 6-11 stay open.
+
+## 2026-12-23 — A higher Bubble price, tried once in 2.0.6.0 (the owner)
+
+"You may try a higher bubble penalty in 2.0.6.0. Try it once, and see if it helps." His Dec 18 ruling (0.05 a touch, "the
+current model is pretty good at dodging") stands for every other run. What was new: the time ledger's estimate that Bubble
+touches cost a win about 18 s (17.2 a win, 9x10 6.0 s and 7x49 3.1 s first). One arm on two seeds, a third combined arm's
+recipe with that price alone changed, the price set from what about 100 frames are worth in the recipe's own rewards. It
+helps if touches fall and the rooms get faster on both seeds with deaths and hits no worse.
+
+**Result (Dec 23): no, on both seeds; 0.05 stays.** At 0.20, against the same runs at 0.05, 1,500 visits a door: 7x49 touches
++0.24 ± 0.05 and +0.47 ± 0.05 a visit, hits +0.08 ± 0.03 and +0.20 ± 0.03, frames -17 ± 8 and +60 ± 9; 9x10 touches level
+(+0.02, -0.07 ± 0.07), frames +12 ± 10 and +46 ± 11; seed 2 also dies more at 3x69 N and 9x04. Why touches rise with their
+price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at 9x10 in every arm that trains the door.
+
+## 2026-12-24 — 2.0.6.0's landing: which games count, and what stays out (the lead)
+
+- **The official games** are seeds 0-2499 and 2500-4999, as the tool plays them and paired with 2.0.5.0's 5,000. **The
+  headline is the second set, 2500-4999:** no candidate was trained on it or chosen by it. In the first, 0-999 gave the
+  PPO its starts, 1000-1299 were the arms' first whole games and 1300-2299 chose the network.
+- **The bomb rules stay as they are** (backlog, "The bomb ledger of the route": three sets of limits played with the
+  student; the owner's to change).
+- **Not in this landing:** the spoil aid, the weighted loss and the reward scorer (branches `spoil-aid`, `stage2-weight`,
+  `reward-hunt`), and the 100% route (`hundred2`).
+
+## 2026-12-24 — 2.0.6.0 is `gen7-one/r3c1-s1` (the lead)
+
+- **What:** `r3` (Manhandla 3x4d, Reverse C 9x10 and 3x69 given games of their own beside the base's twenty) trained to 400
+  iterations, seed 1.
+- **How it was picked:** nine sets of 1,000 fresh games (seeds 1300-2299) left two: `r3c1-s1`, first in wins (905), and
+  `r2c2-s2`, 875 but 3.9 ± 1.3 s faster and with more clean wins. Both then played 2,000 untouched games, seeds 5000-6999, under
+  a rule written before them: `r3c1-s1` if it leads in wins by more than two standard errors; otherwise `r2c2-s2`, if it is
+  still faster where both won with no fewer clean wins; else `r3c1-s1`.
+- **What came of it:** 1,746 won against `r2c2-s2`'s 1,777 (-1.6 ± 1.0 points), 4.1 ± 0.9 s slower where both won, clean wins 124
+  against 105 (+0.9 ± 0.7 points). The first clause fails, the second fails on clean wins alone, so the last picks `r3c1-s1`.
+- **How close it is:** the clean-wins clause had no margin and the gap is 1.3 standard errors. Over all 3,000 games both played
+  the two are level in wins (2,651 and 2,652) and in clean wins (176 and 172), and `r2c2-s2` is about 4 s faster. The rule stands
+  as written; the owner can swap them.
+- **Checked before the landing:** each of the four last candidates plays the same on the landing's tree as where it was trained
+  (20 whole games each, seeds 1300-1319, every decision equal).
+
+## 2026-12-24 — The first win under 30:00 with nothing cheated
+
+- **What:** 2.0.6.0's network, seed 6799 of the run-off: 29:58.155 on the board's clock (108,067 frames; 30:00 is 108,177), no
+  cheated bomb, key or rupee, no wrong exit. The owner's goal of Dec 18.
+- **What it is not:** a rate. It is one game of the 3,000 this network played before the landing, and it is outside the official
+  sets (seeds 0-4999), so it is filed beside them as the version's record run and not as their best:
+  `~/triforce-shared/replays/2.0.6.0/best/record-uncheated-under-30/`, and in `replays/`.

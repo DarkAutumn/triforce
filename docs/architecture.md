@@ -31,7 +31,7 @@ flowchart LR
 | `crates/theater` | Replays for watching: `queues.rs` (`Queues`: `success`/`stuck`/`died`/`random` first-in-first-out and `best`, the top runs seen), `feed.rs` (`Feed`: the background thread that files every finished run of a `Producer` and pauses it while nothing is wanted), `screen.rs` (`Screen`: one thread per cell playing a replay at a frame rate, one cell heard), `speaker.rs` (`Ring`, `Speaker`: the sound device, `cpal`), `overlay.rs` (the controller drawn into a frame). Knows replays and the emulator only. |
 | `crates/policy` | `Policy`: the network's Rust copy that acts inside the pool (forward pass, masked heads, keyed Gumbel noise `noise.rs`). |
 | `crates/tools` | The `tf` CLI (below). |
-| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `runplan.py` / `runplan_cli.py` (the run plan, `triforce plan`; Dec 8), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; `visit_index.py` (a set's visits that qualify as demonstrations, and the mined demonstrations: `docs/lab.md` "Mined demonstrations"; 2.0.5.0) and `split_corpus.py` (`python -m triforce.split_corpus scan|rewalk|finish|status`: the corrected split-swing corpus, every swing judged by `zelda::swing_check` and the wrong ones rewalked by the student, a demos snapshot with its manifest; `docs/split-corpus.md`, 2.0.5.1); thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
+| `triforce/` (Python) | `ppo.py`, `rollout_buffer.py`, `metrics.py`, `model.py`, `train.py`, `evaluate.py`, `runner.py`, `replay.py`, `golden.py`, `provenance.py`, `run.py`, `cli.py`, `play.py`, `play_grid.py`, `play_view.py`, `video.py`, `explore.py`, `entry_states.py`, `chain_hp.py`, `heart_value.py`, `events.py`, `registry.py`, `plr.py`, `best_of_n.py`, `eval_batch.py`, `select_checkpoint.py`, `jobqueue.py` / `job.py` / `jobs.py` (the job queue, `triforce job`), `runplan.py` / `runplan_cli.py` (the run plan, `triforce plan`; Dec 8), `testlog.py` (the test suites' timing logs, `triforce test-times`), `inputs.py` (a task's declared inputs, each checked before a run starts) and `build.py` (the sources the built module was built from), round 40; `visit_index.py` (a set's visits that qualify as demonstrations, and the mined demonstrations: `docs/lab.md` "Mined demonstrations"; 2.0.5.0) and `demo_rewrite.py` (`python -m triforce.demo_rewrite scan|rewalk|finish|status`: the demonstration rewrite, every swing judged by `zelda::swing_check` and every bomb followed by `zelda::bomb_check`, the visits with a wrong swing, a missed bomb or a bomb spoiled by a swing rewalked by the student through the aids, a demos snapshot with its manifest; `docs/demo-rewrite.md`, 2.0.5.1); thin `observation.py` (gym space from `OBS_SPEC`), `actions.py` (`Action`, `ActionMask` flat-mask view), `zelda_enums.py` (`ActionKind`, `Direction`, `MapLocation`), `specialist.py`, `paths.py` (`STATES_DIR`, `TRAJECTORIES_DIR`). |
 
 ## Processes and threads
 
@@ -274,6 +274,11 @@ within `$10`) and, since round 23, not while one of Link's bombs (slot `$10`/`$1
   blanket `wall_only` and `treasure_wall_only` giving way; `fights_only` holds: Second Factor 3:0x59 2/2 (the owner's
   Nov 29 correction of Nov 28's First Factor, 3:0x5b, which keeps no weapon bomb), the Breakfast Room 4:0x32 2/3
   (the owner lowered its floor from 5, Dec 2), Aquamentus 1:0x35 1/3 and 7:0x2a 1/3 (`ItemsConfig::for_room`).
+  2.0.5.1 adds the Burn Unit 5:0x66 1/3 with `min_enemies` 2, and one exception to `fights_only` in a budget room:
+  while the room's key rides a live monster (object slot 1: a Gibdo, a Stalfos or a Like-Like) the objective is the
+  key (TREASURE), and that counts as the room's fight (`GameCompletion::carried_key_fight`), so the Burn Unit's bomb
+  is offered from the moment Link comes in. A key lying in the room is no fight, and no other budget room has a
+  carried key.
 
 **Bombs need two targets** (2.0.3.0, routes.yaml `bomb_rules: {min_enemies}`; the owner, Dec 4, on the NSU Room
 4:0x31 and the Breakfast Room 4:0x32: "Only allow bomb dropping if there are 2+ enemies in the room, not 1 (these
@@ -303,6 +308,13 @@ route step wants it) and in the objective (targets, outcomes).
   (0x45, where the whirlwind sets Link down; `game_map::WHIRLWIND_LANDINGS`, `check_whirlwinds`). Its target is
   Link's own tile on the coming whirlwind's row, the landing room the correct exit; a whirlwind that came and went
   (`zelda::whirlwind::Plan::Missed`) comes again only on a new room entry, so then the room's edges are retreats.
+  Until the whirlwind step is played out, no other route step is picked, earlier or later, but the one the whirlwind
+  sets Link down on (`GameCompletion::pick_step`). Back in its room from any side it is the whirlwind step again; any
+  other room is off the route with the whirlwind's room its target, and the way there ignores the route's own exits
+  (`map_objective`: those of Link's progress are the later steps', leading away) and never arrives through the
+  target's `wrap_in` side (`GameMap::find_next_rooms`: 0x55's W third, cut off from its dock). Before: d3first's
+  missed 0x3f dock warp fell back on 0x2f's step 186 (the take-any cave) or 0x3f-from-S's step 185 (CaveReentry, Dec
+  17); a missed 0x55 warp went W through 0x54 into 0x53's step 155, past the meat and the arrows (Inputs2051, Dec 18).
   `waypoint: arrows` / `waypoint: food` on a shop's cave step: buy the cave room's game.yaml `treasure` at its
   `treasure_tile` (the target; `path_costs` keep the path off the other wares' squares, which a walk across buys);
   done once Link holds it (`InvArrow` `$659`, `InvFood` `$65D`), `missed` on leaving the room without it or when the
@@ -849,9 +861,9 @@ oldest schema whose checkpoints still load, "Checkpoint" below), `ROOM_VOCAB`,
 |---|---|---|
 | `room_id` | int64 [1] | index < `ROOM_VOCAB` |
 | `room_state` | float32 [89] | per-room flags from `docs/ram-catalog.md`; schema 5 ends with `maze_step` (`MazeStep` / 4 in a maze room, else 0: which loop of the Lost Hills this is); schema 6 adds 4 at its end (below) |
-| `link` | float32 [96] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind); schema 6 adds 6 at its end (below); schema 11 the shove's landing, 3 at its end (below) |
+| `link` | float32 [104] | schema 3 ends with `bomb_usable` (the mask allows BOMB: the mask is no network input), `bomb_reserve`, `bombs_spare` (bombs above it), `help_count` (`$50`/10), `next_kill_arms`, `drop_armed`, `drop_is_bombs`, `fairy_next` (`$627` = 15); schema 4 adds `clip_usable_N/S/W/E` (the skip is available and the specialist has `clips: true`); schema 5 `recorder_usable`, `food_usable`, `candle_usable` (the mask allows the kind); schema 6 adds 6 at its end (below); schema 11 the shove's landing, 3 at its end (below); schema 14 the live bombs, 8 at its end (below) |
 | `entity_types` | int64 [12] | 0 = empty slot |
-| `entity_features` | float32 [12, 41] | feature 0 = presence; schema 6 adds 33-40 (below) |
+| `entity_features` | float32 [12, 41] | feature 0 = presence; schema 6 adds 33-40 (below; schema 12 removed `ringleader`); schema 14 adds `bomb_proximity` at its end (below) |
 | `grid` | int64 [22, 32] | tile class per 8px tile, row-major |
 | `history` | float32 [38] | last action kind (11)/dir/duration slot (`duration_0..3`, the duration head's index; its length depends on the kind), frames since |
 | `objective` | float32 [10] | all zeros when `objective` is off |
@@ -1184,6 +1196,21 @@ meaning, every 2.0.3.x network is refused. Each change is the game's rule on wha
   (`entity_contact` 3-22, `entity_threat` 0-9) along the path, no wall stop;
 - `room_state` 91 (`[92]`), `wallmaster_flush`: with a `$27` in the room, Link's corner on a pixel a hand comes out at
   (`object_rules::wallmaster_lets_one_out`), whether or not one waits in the wall.
+
+**Schema 14 (2.0.6.0, docs/bomb-proximity.md; the owner's design, Dec 12 and 19).** `OBS_SCHEMA_VERSION` and
+`OLDEST_OBS_SCHEMA` 14: `entity_features` and `link` are wider, so every 2.0.4.x and 2.0.5.x network is refused (a
+fresh generation; `convert-model` is not widened for it). What a player sees of a live bomb, from this frame's RAM:
+
+- `entity_features` 40, `bomb_proximity` (`zelda::bombs::blast_proximity`, the larger over the live bombs): 0 for an
+  object the blast can't hurt by rule (not of class Monster, dying, a Dodongo, ObjAttr `$20`, ObjInvincibilityMask
+  bit `$08`, a Darknut facing against the bomb's direction now: asm:Damage_HandleWeaponHit@CheckDarknut) and for a
+  row shown hidden; else `1 − (gx + gy) / 48`, floored at 0, `gx`, `gy` the pixels its middle (asm:Obj_GetMiddle)
+  lies outside the blast box (`$18` on both axes from the bomb's middle, asm:Bomb_CheckBombOrFireVsMonster) on each
+  axis: 1 inside. Never whether the blast will catch it (no flash, no future);
+- `link` 96-103, the bomb in its fuse (state `$12`) then the one blasting (`$13`; `zelda::bombs::live_blasts`, at
+  most one of each): `bomb_{fuse,blast}_live`, `_dx`, `_dy` (bomb − Link corners / 255, / 176), `_frames` (the fuse:
+  ObjTimer `$28`+slot / 48, the frames to the blast's first hurting frame; the blast: (ObjTimer − 1) / 23, its
+  hurting frames left). All 0 with no live bomb (a bomb in its clouds `$14` or a fire is none).
 
 Checkpoints saved before r56 carry `model_config.grid_encoder: 'conv'`; the conv encoder is the only one left, so
 `ModelConfig.from_dict` drops that key and refuses any other encoder.
@@ -2014,6 +2041,12 @@ exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`:
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
 critic). Leaving a carrier alive where the route step says `carriers: fight` ends it `carrier-left` (a soft failure;
 `zelda::objectives::Objective::carriers_first`). Neither is a chain's: a chain goes on along the route.
+A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
+failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
+this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,
+where it used to go on to a neutral `retreat` through one of the room's edges. A truncation on the same step gives
+way to it; a death or a room change stays what it is. A chain goes on: the retreat out and the way back are the
+route's.
 
 Endings, linger, the chain's stall counter and the visit metrics read `Change.observed` (hits, stuns and pickups
 seen in the step itself); only the critic and the bomb counts (`zelda::bombs::BombStats`) read the credited fields,
@@ -2062,6 +2095,18 @@ rewards), `Off` only by request (`Game(look_ahead=False)`).
   not when another weapon killed that target first (the kill is that step's) nor when Link left the room; where the
   bomb opened the shut wall it lay at (`Prediction::wall`, `bombs::wall_in_reach`) the spoil costs a quarter of the
   wall's pay (0.1875), so that bomb nets +0.31 against +0.50 with no monster near, never negative.
+- *The swing that spoils, charged on its step* (2.0.6.0, the owner, Dec 19; docs/bomb-proximity.md §8). On a
+  training step (`LookAhead::All`) whose swing touched a pending bomb's target (`Credit::swung`) still pending,
+  `Change::relook` judges it now (Dec 20: wherever the target stood, "reach" being what the bomb would catch): the
+  target is spoiled when the bomb, played with no swing from the step's start (`change::unswung_catches`, run before
+  the step's frames where it swings or a blade, shot or arrow is out, the bomb live), catches it, and the swing made it
+  miss: split, or no longer hurt by the bomb played out again from the step's end (Link still, the other weapons
+  zeroed, to the blast's end). A miss with no swing is the settlement's. The ledger records it
+  (`Prediction::charged`) and the step reports it (`Credit::spoiled`); the critic charges `penalty-unlanded-credit`
+  (`Price::of` the charged targets, less what earlier swing steps charged)
+  and, on the bomb's first charge, `penalty-bomb-spoiled` (the wall's where it lay in reach of a shut wall) on that
+  step, in `critique_settlement`'s accumulators. The settlement charges today's terms less what came early: a charged
+  target that lands after all is paid back; killed first or cut short, the early charge stands.
 - *The step's own pay.* `reward-bomb-hit` counts the placed bomb's own prediction's hits only. A monster a hit left at
   0 HP alive (Manhandla's base) is credited nothing at its death. Manhandla: a BOMB step pays `reward-manhandla-hand`
   (0.75) per hand its look-ahead kills, its hands and base no hit terms; the base pays nothing anywhere.
@@ -2109,12 +2154,56 @@ telescopes: walking back and forth nets zero, a target that moves (a monster sho
 charges or pays what it moved, and a knockback costs what the walk back pays (until 2.0.2.0 both ends were read on
 the previous state's wavefront and hurt steps paid nothing: an approach reward that paid again after every shove,
 +2.8 a visit in 7x1b's fight). Standing still pays the discount's share, (1 − γ^(f/8)) · d / 20, which the discounted
-sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there). A step
-with Link off the wavefront (no target: the sword cursed by a Bubble, `objective::attach_objective`, every target gone;
-or none reachable) pays nothing, and the next step whose potential is defined pays γ^(f/8) · Φ(now) − γ^(−gap/8) ·
-Φ(last defined), `gap` the frames since that potential (`GameplayCritic::last_potential`, reset on room entry), so the
-sum still telescopes: a retreat made under the curse is charged when the targets return (FableReward82, until then
-the curse's free walk). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
+sum takes back. A step that enters a room pays none (the potential starts again: a training episode ends there).
+
+**A state with no potential holds the room's last one** (2.0.6.0, PbrsFix, Dec 22;
+`GameplayCritic::held_potential`, dropped on room entry and at an episode's start). Link has no potential of his own
+where his tile is on no way to a target, or there is no wavefront. In twenty of 2.0.5.0's whole games (93,699 steps,
+4,805 room visits; `~/zelda/research/pbrs-fix/census.txt`) that is 593 stretches in 410 visits:
+
+| what makes it | stretches | median frames | worst |
+|---|---|---|---|
+| a fight whose monsters no walk leads to (7x0d's hands in the wall, 3x4a, 9x52, 4x31, 9x16) | 107 | 53 | 16,622 (7x0d) |
+| the sword cursed by a Bubble: no monster is a target (`objective::attach_objective`) | 121 | 138 | 421 |
+| the fight over and nothing to aim at yet, or any more (5x05, 4x32, 6x3a, 9x05, 9x30, 9x10, 9x55) | 86 | 29 | 8,280 (9x55) |
+| the fight over and the way out not walkable yet (a door still shut: 4x12, 3x59, 6x79, ...) | 185 | 24 | 53 |
+| the dock-warp rooms 0x55 and 0x3f, on the side the dock spot is not reached from | 58 | 32 | 85 |
+| caves and cellars (0x3c's, 7x1c's) | 32 | 8 | 49 |
+| the game over (no wavefront): the death's own step | 4 | 15 | 61 |
+
+(a Wallmaster's hands carrying Link off and a whirlwind's ride end in a room change, and the item screen's frames
+are not counted: none of them is one). Such a state reads as the last defined potential of the room, so the one
+formula holds on every step: a step that ends without a potential pays the standing share of the held one,
+(1 − γ^(f/8)) · |Φ(held)| (what a WAIT there paid before the stretch began), and the step where the potential is
+defined again pays γ^(f/8) · Φ(now) − Φ(held), a plain difference. The potential is then one of the env's state
+(Link's own or the held one) on every step, so the sum telescopes through any stretch, a retreat made under the curse
+is charged when the targets return (FableReward82 P1: starting afresh there would pay the walk back after every
+Bubble's touch, about +0.5 a loop), a loop out of a no-target state and back is worth exactly what standing still
+is, and no term is larger than a potential (the room's longest way / 20: 3.13 at most in those games). Before the
+room's first defined potential nothing is paid. **From 2.0.3.0 to 2.0.5.x** those steps paid nothing and the next
+defined one paid γ^(f/8) · Φ(now) − γ^(−gap/8) · Φ(last defined), `gap` the frames between: the same present value in
+one payment, which grew without bound with the stretch (× 12 after 2,000 frames, × 1.2e9 after 16,622): +293,031,584
+on one step of `route-po-fresh/00004441-win` at 7x0d, and in training a mean `reward/reward-pbrs-movement` of
+2.1e12 and a value loss of 4e24 in `gen7-wallmaster-7x0d/7x0d`'s iteration 847 (14 of its 1,500 iterations over
+1,000; gen5's and gen4's 7x0d teachers the same; the first 5-15 iterations of every overworld teacher). A step with
+a potential at both ends pays bit for bit what it did: of those games' 93,699 steps the 88,661 outside any stretch
+are the same in every term, 3,837 of the 4,489 inside one now pay their share (the rest held a potential of 0) and
+361 of the 549 return steps pay the difference without the interest (`~/zelda/research/pbrs-fix/compare.txt`). What
+a stretch's steps pay is never more than the held potential in present value (7x0d's 16,622 frames: 0.25, the
+potential held); summed plainly it grows with the stretch as standing still always has, 0.00126 · |Φ(held)| a frame
+(7x0d: 5.17 over its 1,145 steps, at most 0.0062 each, where the return step had paid 293,031,584 and now pays
+0.15). The terms sit outside the step's ±1 clamp and are not halved on a hurt step.
+
+**The step bound** (2.0.6.0, PbrsFix; `rewards::STEP_REWARD_BOUND`, 100): no real step is paid that much (the
+largest of those 93,699 is 21.3: a failure ending, its quit price and a walking term; every term's largest payment
+there in one step would be 45), so `StepRewards::value` refuses a larger one, or one that is no number, wherever
+debug assertions are on: debug builds and the Rust suite (Cargo.toml turns them on for the `env` crate in the
+`release-tests` profile; its other `debug_assert!`s, a term's sign and name and finite hearts, run there too since).
+The release module trains without the check; instead **the trainer charts each iteration's largest absolute step
+reward**, `charts/reward_abs_max` (`RolloutBuffer.reward_abs_max`, read before a truncation's bootstrapped value joins
+its reward; the lab: `family/<key>/reward_abs_max` too), in `metrics.jsonl`: 20.0-22.5 in every iteration of the two
+teachers' first twenty on the fixed reward (a failure ending's −20 and its unclamped terms), so a value beyond the
+bound is a reward term gone wrong, read the day it appears (`docs/training-preflight.md` P14).
 
 ## Learning (`model.py`, `ppo.py`, `train.py`, `registry.py`)
 
@@ -3337,7 +3426,10 @@ the curse's free walk). The terms sit outside the step's ±1 clamp and are not h
   recorded whole games without playing them again (`_native.replay_arrivals`: the replay played once on the
   emulator alone, the machine kept on the last frame `zelda::room_entry::is_pre_entry` holds before each ROOM
   event, the bombs and keys of the room's VISIT record written in; bit for bit the state the chain's own
-  `--harvest` saved, `tests/test_arrivals.py`), in the layout above, with `DIR/harvest.json` (the model, the games,
+  `--harvest` saved, `tests/test_arrivals.py`, but at a cave: the chain's executor captures no frame of its cave wait,
+  so its harvest holds the stairs' last frame (mode `$10`) and the arrival the cave init's last (mode `$B`, 37 frames
+  later); both gain control on the chain's frame, `executor::CAVE_COOLDOWN` counting from the init's end, CaveEntry
+  Dec 17), in the layout above, with `DIR/harvest.json` (the model, the games,
   the doors, and the route's steps, the walk and the state format the states were last validated against). A
   training that draws the folder (`harvested_fraction`, the task's `arrivals_from` naming the model) and
   `eval-chain --from STATE --arrivals SET` (each run from the arrival at STATE's door that its seed picks,
@@ -3991,6 +4083,25 @@ has every flag and key).
   the ending's frame on the corpus's golden race, the state file, the command line of both forms. The real
   controller's buttons, the monitors, the sound device, the feel of the pacing and a whole game played by hand are
   the owner's to try.
+
+## Reward play: the owner's play scored by training's env (`reward-play.py`, `reward_play.py`, `reward_play_view.py`, `crates/pool/src/zelda/reward_play.rs`, `crates/zelda/src/by_hand.rs`; Dec 19)
+
+`docs/reward-play.md` has it whole. The owner plays (power on with `--name`, a state, or LEVEL ROOM; `d2first` by
+default, `d3first`) on a `SpecialistEnv`'s own recording machine (`_native.RewardPlay`): each frame goes through
+`Session::play_frame`; `zelda::by_hand::Segmenter` cuts the frames where the executor would cut an action (its
+interrupts, the wall's two still frames, the weapon's end, the wait for control and the cave's cooldown, the
+closing frame) and reads the nearest action; `SpecialistEnv::step_played` scores the step through `finish_step`, the
+code `step` runs after `Session::act` (cut out of `step_as` with no change), on a `Change` built by
+`Session::close_played` through `finish_option`, `act`'s own tail. A shadow env (a second machine, no recording)
+plays each label from the step's start (`SpecialistEnv::step`): "as the network", and "exact" when his inputs are the
+action's (then the live step takes the executor's own option, `Session::set_keep_option`). Episodes are the room's
+family's task restarted where Link stands (`restore_inside`: the step budget zeroed, a mid-room restart keeping the
+room's entry facts); the ledger is natural (`EnvOptions::natural_items`: nothing written into his game). d3first
+scores with `specialists/d3first/<family>.yaml`; d2first with `GameData::chain_specialist(family, "d3first", true)`.
+The replay carries REWARDS, DECISIONS (the labels, one-hot; `Recorder::decision_at` their first frame), TARGETS,
+MASKS and META `reward_play` (the steps, the marks); `--replay` plays it back with the panels. Tests:
+`crates/pool/tests/reward_play.rs` (scripted actions' own inputs read back exactly and paid the env's terms, near
+steps paying the env's terms, fuzzy inputs, a spoiled bomb, a split) and `tests/test_reward_play.py`.
 
 ## The owner's takes and the solved rooms (`scripts/owner_takes.py`, `triforce/solved_rooms.py`, Nov 25)
 
