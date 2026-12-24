@@ -1013,7 +1013,8 @@ stats speed --base`, jobs #11427, #11428): seeds 2500-4999 +23.4 ± 1.2 points, 
 seeds 0-2499 +19.3 ± 1.1 points, −39.7 ± 1.0 s in 1,526. Uncheated wins +4.5 ± 0.5 and +3.1 ± 0.5 points (264 against
 75). **Bombs** (1,000 of the 5,000 games, drawn at random): TBD-PICK spoiled by a swing a game and TBD-PICK a win
 (2.0.5.0 2.76 ± 0.03 and 3.11 ± 0.03 by the same count, over its 5,000), of TBD-PICK and TBD-PICK used (43.8 and 50.1);
-4.07 cheated a game over all 5,000 (2.0.5.0 4.34, in games that ended sooner).
+4.07 cheated a game over all 5,000 (2.0.5.0 4.34) and 4.30 a win (4.83): Manhandla 3x4d down to 3,025 from 5,017, 7x19 up
+to 2,895 from 1,005.
 **Dungeon by dungeon** (`stats/dungeons.md`; a dungeon's games are those that entered it; 2.0.5.0 in brackets): Dungeon 3
 97.3% (92.4%), 4 98.5% (99.3%), 1 99.9% (100.0%), 2 100.0% (100.0%), 5 97.5% (91.8%), 7 99.5% (94.6%), 6
 99.6% (98.8%), 8 97.9% (97.8%), 9 97.2% (86.6%). The record (`docs/runs250/2.0.6.0.json`, `test:
@@ -1025,9 +1026,10 @@ wrong exit. One game of the 3,000 the network played before the landing. The rep
 `2.0.6.0_d3first_single-run_single-network_135926f.tfreplay`, is in git's `replays/` and, with its time, source and seeds, in the
 store's `best/record-uncheated-under-30/`; its META says 2.0.4.0, the version of the tree it was played from (gen73).
 
-**Known weaknesses.** Where the 600 lost games end (494 deaths, 106 stuck): 8x3e 96 (91 of them stuck, not dead),
-Manhandla 3x4d 89, 4x13 68, 9x30 35, 9x04 27, 9x10 24, 5x47 24, 5x25 22. 4x13 is worse than in 2.0.5.0, 1.4% of its visits
-against 0.7%, and makes Dungeon 4 the one dungeon that lost ground beyond noise. 8x3e is no better: 2.1% against 2.0%.
+**Known weaknesses.** Where the 600 lost games end (494 deaths, 106 without one): 8x3e 96, 91 of them by the wrong door
+(Link walks out into 8x2e, off the route, which ends the game), Manhandla 3x4d 89, 4x13 68, 9x30 35, 9x04 27, 9x10 24, 5x47
+24, 5x25 22. 4x13 is worse than in 2.0.5.0, 1.4% of its visits against 0.7%, and makes Dungeon 4 the one dungeon that lost
+ground beyond noise. 8x3e is no better: 2.1% against 2.0%.
 
 **What this code no longer plays.** Every network of observation schema 13 or older is refused, so no 2.0.5.x or older
 team plays; `convert-model` widens none of them. Replays stay at version 8 and every older replay still verifies and

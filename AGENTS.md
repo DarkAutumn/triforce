@@ -23,8 +23,8 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   The whole game from power on, two official sets of 2,500: **4,400 of 5,000 (88.0%)**; the headline is the second, seeds
   2500-4999, which no candidate was trained on or chosen by: **2,200 of 2,500** (2.0.5.0 1,615). The first, 2,200 too
   (1,718), holds the seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The
-  median win 31:06.1; 264 uncheated wins, the best 30:21.0 (seed 4603). Its lost games end at 8x3e (96, 91 of them
-  stuck), Manhandla 3x4d (89), Gleeok's 4x13 (68, more than 2.0.5.0's 31), 9x30 (35), 9x04 (27) and 9x10 (24).
+  median win 31:06.1; 264 uncheated wins, the best 30:21.0 (seed 4603). Its lost games end at 8x3e (96, 91 of them by the
+  wrong door into 8x2e), Manhandla 3x4d (89), Gleeok's 4x13 (68, more than 2.0.5.0's 31), 9x30 (35), 9x04 (27), 9x10 (24).
   **The record run is the first uncheated win under 30:00: 29:58.155**, seed 6799, from the run-off that picked the
   network (seeds 5000-6999), outside the official sets (`replays/`, and the store's `best/record-uncheated-under-30/`).
   The pick was close: `gen7-one/r2c2-s2` is level over 3,000 games and about 4 s faster (decisions 2026-12-24).
