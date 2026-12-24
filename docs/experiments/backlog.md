@@ -7,6 +7,8 @@ named below with its place there.
 
 ## The program (the owner, Nov 21): the corrected d3 route, played by one network
 
+**The goal since Dec 18 (the owner): an uncheated win under 30:00 ("Our new and final goal is under 30 minutes for an
+uncheated win"; 108,177 frames; AGENTS.md "Goal").** It replaced the first north star, kept here as it stood:
 **The north star (the owner, Nov 27): "37 minutes or less from the time link is controllable to the time the game
 completes standing next to zelda."** From the first frame Link can be controlled to the frame he stands beside
 Zelda: 37 minutes = 133,419 frames (60.0988 frames a second). Every experiment reports what it does to a finished
@@ -1303,6 +1305,12 @@ paired on fresh seeds and 9x16's hits a visit.
     new macro) rather than converted. (2) The spoil check let through swings that the bomb record then caught (19 of
     the proof's 170 branches): only waste, since every kept visit is re-checked, but worth a look. (3) `after.tfreplay`
     has no DECISIONS stream, so `--thoughts` shows nothing on a rewritten visit.
+- **The student walks out past a bomb drop** (DemoRun205, Dec 18): in the demonstration rewrite, the visits that
+  resisted (7x29, 7x1a, 5x65, 1x53) all ended with a drop left: a changed fight makes a bomb or heart drop appear and
+  2.0.5.0's network leaves the room without it (the visit criteria's drop rules catch it; the rewrite has no aid for
+  it, only a higher give-up limit, `rewalk --unqualified-stop`). The same habit as the bomb economy's: 3,190 visits
+  of the 5,000 games fail on a bomb drop left, 6,413 on a heart or fairy left while hurt. For 2.0.5.1: read each
+  teacher's drops left beside its wins and time (teacher_check already counts them).
 - **QUESTION FOR THE OWNER, 2.0.5.1: cheated wall bombs now cost almost every uncheated win** (Stage2Run205 and
   PPOPrep205, Dec 17; `~/git/triforce-s2prep-205/target/s2-205/official/speed-*.md`). 2.0.5.0's student c1-768 wins
   587 / 580 of 1000 (2.0.4.0 landed: 591 / 623) at a median win of 31:58 against 34:10 (−132 to −137 s paired), but
@@ -1311,6 +1319,15 @@ paired on fresh seeds and 9x16's hits a visit.
   walls on the no-boomerang economy (1x44's Goriya drops gone). To weigh for the route: where bombs can come from
   (drops, 10th-kill streaks, rooms' bombs, 5x65 taken eastbound only: the demonstration rewrite's v3), and whether a
   wall is reached with the bombs the route already passes.
+- **A wasted or spoiled bomb's hidden cost: the bomb the next fight lacks** (the owner, Dec 18, watching 2.0.5.0's
+  best run, 30:43.714: "we don't use bombs in the sock hop. Which might not seem like a problem here, but because we
+  didn't keep a higher bomb count/miss less/force bombs, we would have done that room faster with bombs. That's the
+  kind of hidden cost that spoiling a bomb costs"). Today's reward prices a bomb where it is laid (used, spoiled,
+  missed), not what it is worth in the rooms ahead. Being measured (BestRunAudit, `~/zelda/research/best-run-audit/`):
+  each bomb-weapon room's frames by bombs on entry (4x12 the Sock Hop first), the time value of one more bomb there.
+  Ideas once it is measured: a bomb value table by route step (like `heart_value`'s, in frames), pricing a bomb laid
+  or wasted at what the rooms ahead lose without it; the demonstration rewrite (no wasted or spoiled bombs) raises the
+  bag the demonstrations carry forward either way.
 
 
 - **The SLOW check compares against a normal taken at a different load** (Slow205b, Dec 15; Slow205, Dec 14). A
@@ -1759,3 +1776,177 @@ here is scheduled; each names its first test.
   1,224). To look at: which monster hits him (the Zora, ox55's red Octorok), whether the Zora's shot lines up with
   the end of the second freeze [guess, unchecked], and a play timed off the Zora's cycle or a different spot on the
   row. Tools and a line per miss for slicing: `~/zelda/research/recorder-flash-tools/`.
+
+- **Re-walk the 20 early doors before the next generation's preflight** (Dec 20, the owner: "Rewalk if you think they need to be"): 20 of the 74 `d3first` start states walked in November no longer reproduce byte for byte on today's code (timing and small counts). Re-walk them with `entry_states walk --segment` at the start of the generation after 2.0.6.0, then the audit. **Why they moved** (DoorsCheck, Dec 20, `~/zelda/research/early-doors/README.md`): not emulation (November's actions give November's machines on today's code); three intended play-code changes of Dec 8: a cheated bomb selected without the item-screen trip (`9e499325`; 3_3ds, 4_01s, 1_43s), BEAMS offered as SWORD where the shot is deleted at once (`551a4bb9`; 9 overworld and Level 3 doors: the explorer finds another way), and the path map's dead-end ladder rule (`4d471553`; 8 doors in Levels 4 and 1). The other 54 early doors differ only in file format (version 6, no WTCH section).
+- **A PPO arm for 2.0.6.0: the heart price refit from 2.0.5.0's games** (Dec 20, decisions): a hit at full hearts in Dungeons 3 and 4 from 0.7-0.9 to about 0.3; measured against the current table on whole games and speed.
+- **Flaky test: `tests/native/test_pool.py::test_a_finished_chain_run_can_hold_its_last_frame[False]`** (Dec 20): failed
+  once in 6 ms in the full parallel suite on r45-int `8b1be523` (load about 45, two trainings), passed 3 of 3 alone
+  (`-n 0`). No traceback was kept in the timing log. Find what it races on (a fixture shared between workers, or the
+  pool's first reset racing `wait_idle`) before it hides a real failure.
+- **The target's path distance saturates at 32 tiles in the observation** (`TARGET_DISTANCE_SCALE`; found Dec 20 by
+  Stage1Run206b at 3x4b S, `~/git/triforce-gen69/target/s1run206/stallprobe.py`): where the way to a target is a long
+  detour (3x4b's key inside the block C, Link in the bottom lane east of x≈150), the distance reads 1.0 whatever Link
+  does and only the first-step direction tells the network which way to go (the reward still pays the full
+  difference). `gen7-walkers/r1` dithered there in 10 of 300 visits while the path map and reward were right. A
+  longer scale (or a second, coarser distance) is an observation change for a future schema; measure how often a
+  route target sits past 32 tiles first.
+- **The demonstration sampler's fastest tier drops every hurt pickup** (HeartDrops, Dec 21,
+  `~/zelda/research/heart-drops/README.md`): with 2.0.5.0's 5,000 games, doors with enough qualifying visits switch to
+  the fastest 10%, and a hurt visit that heals (the criteria require taking a reachable heart while hurt) is slower,
+  so 7x1c, 5x24 and 1x35's demonstrations hold no hurt pickup at all (gen12/gen14; 2.0.4.0's had 55, 17, 3). 2.0.6.0's
+  Digdogger and Aquamentus teachers take 17-44% of heart drops against 2.0.5.0's 70-91%, fairies fall more widely.
+  Next generation: split the speed tier by whether a drop fell while Link was hurt (keep the fastest of each). The
+  survival at stake this generation is small (about 0.1-0.3 points a game; drops before a triforce are worth nothing),
+  and the reward in heart-priced tasks itself prefers leaving a heart more than 20-30 frames off the way.
+- **The demonstration sampler also drops whole fights** (Waiting, Dec 21, `~/zelda/research/waiting/README.md`): at
+  Patra's 9x16 W the fastest 10% of 2.0.5.0's visits are the walk-throughs (201 of 300 arrivals don't fight), so
+  `261219-gen14` holds no fight row there (gen11: 4,725), and the teacher's fight there is passive (long WAIT streaks,
+  every enemy more than 32 px away). The sampler fix for the heart drops should keep each door's fights and its hurt
+  pickups apart from its fastest visits. Also: the exit check counts WAIT by decisions, so one-frame timing waits
+  (a Leever's surfacing at 0x0b E, a Wizzrobe stepping into line at 9x05 E) read like idling; count it in frames.
+- **A PPO run can freeze for good on the KL rollback, and nothing says so** (Dec 22, `triforce/ppo.py`): when one
+  gradient step moves the policy past `kl_rollback * target_kl` (0.08), the iteration is undone, weights and optimizer
+  alike, and the next one tries the same step size again. `gen7-darknut-5x05/c1` rolled back 88 of its last 90
+  iterations from it511 (2 updates each, KL about 0.1) and stayed in its collapsed policy; `gen5-ow-boulder/c1` rolled
+  back all 300 of its iterations, so it trained nothing. The other gen5-gen7 teachers had 0 to 16. Do: a health flag
+  (say 10 rollbacks in a row) that stops the run and names the last checkpoint before them; then try halving the
+  learning rate after a rollback, measured before it becomes the recipe. What set off the big step at it510 is open.
+- **The exit check compares unlike starts when a task's reset draws differ between the sides** (Dec 22): each side's
+  starts come from its own checkout's task, so darknut's 3x5b W (2.0.5.0 drew a full bag for half the resets) and 3x59
+  N (exactly 4 or 8 bombs) read 835 against 488 frames for the same play. Give both sides the same drawn starts, or
+  refuse a comparison whose draws differ.
+- **Fixed in 2.0.6.0 (PbrsFix, `853123bf`): the walking potential is held through a gap** (found by RewardHunt, Dec 22:
+  one step paid +293,031,584 at 7x0d; `gen7-wallmaster-7x0d/7x0d` it847 had a value loss of 4e24; mistakes M41). Open:
+  (1) retrain the 7x0d teacher on the fixed reward next generation and compare with it1300; (2) a health flag in
+  `lab.health` for `charts/reward_abs_max` above the bound or a value loss over 1,000, so a run says so itself; (3) a
+  20-iteration 7x0d smoke warm from `gen7-wallmaster-7x0d/7x0d-it000800`, where the blow-ups happened; (4) debug
+  assertions for the other crates in `release-tests` (11 asserts in policy, replay, zcore and zelda never run in the
+  suite).
+- **From TeacherTools (Dec 22), for the next generation's stage 1:** stamp every gen7 exit-check record with its draws
+  (`teacher_check --stamp-draws RECORD --base-code` its frozen worktree) before one is named in `--base-records`;
+  calibrate the WAIT floor (+0.10 of the frames) and the tables' 8-frame time floor on split halves; record rewards
+  in evaluation replays so the bomb read takes the reward's own verdict (the no-swing misses included); run
+  `teacher launch PLAN --run` once on a two-teacher plan with a room continuation before depending on it; give WAIT
+  share and drops taken the same spread-by-run rule as the bombs. Closed by the tool: "the exit check compares unlike
+  starts", "count WAIT in frames".
+- **Dec 22 closures and what is left of them (GenFixes):** the flaky pool test is fixed (`0c202e62`: the test's race;
+  1 in 62 runs before, 0 in 51 after). The KL-rollback freeze is flagged and stopped; still to do: continue
+  `gen7-darknut-5x05/c1` from it500 with and without `--rollback-lr-factor 0.5` on the same seed before any recipe
+  uses it, and what set off the step at it510 is open. The sampler is fixed (`451bcc16`): next generation, build the
+  index with it, sample, and read P2's snapshot check before a teacher trains. **19 strata ran short (212 visits):
+  7x1c W 63, 7x1a cave 33, 7x29 cave 28, 8x5e S 20, 6x68 S 16, 5x24 E 15: more games of the same habit will not
+  supply them; the demonstration rewrite could (re-walk a hurt visit to take the drop), to be designed.**
+- **The 32-tile cap, measured** (GenFixes, `~/zelda/research/genfixes/target32.md`; 227,430 decisions of 2.0.5.0's
+  games): 2.7% of decisions read 32 tiles or more, and another 2.7% read the same 1.0 with no path at all; 37 of 267
+  steps. Every visit of all 18 equipment-room steps (22-33% of their decisions), ox1e E>W 79%, 3x4b S 11.7% of
+  decisions (up to 63 in a row), 9x14 8.9%. No path: ox55 N 47%, 3x4a E 28%, 7x0d W 23%, 8x3f W 22%. For the next
+  observation schema: a longer scale, and "no path" told apart from "far".
+- **RewardHunt's shortlist (Dec 22; `~/zelda/research/reward-hunt/README.md`, 92 of 2.0.5.0's games scored with
+  training's own rewards; tool `crates/pool/examples/reward_score.rs` on branch `reward-hunt` `d7b78676`, to merge):**
+  - **A stall is nearly free in 29 of 34 tasks:** standing still for ever costs at most 2.6 discounted, and a stall
+    cutoff is not a failure in goriya, wallmaster, like-like and lanmola (the mechanism exists since round 34). 7x28's
+    stuck visit is worth -0.45 at entry (a clean pass +12.7); 14 of the 25 slowest wins stood 2.3 to 5.5 minutes in
+    9x14. A PPO arm candidate for 2.0.6.0 (the owner to say, it is a price).
+  - **Overworld bomb walls pay nothing for the wall** (`critic.rs:594` returns at level 0): the route's own bombs at
+    ox05 and ox2c net -0.42 and -0.23 every game; a mistake, small.
+  - **A cheated wall bomb nets more than Link's own** (+0.79 against +0.60: no term reads whether a bomb was granted),
+    and a missed bomb at Manhandla costs 0.25 and nothing else (5.4 laid, 2.0 cheated, 3.6 missed in a median win).
+  - **A far beam kill pays in rooms the route only crosses:** +0.49 return at entry for 21.6 frames, above 0 at 40 of
+    41 crossing doors. The beam terms should read the objective, or pay less in crossings.
+  - **A parried shot pays 0.50 (goriya's task 0.75), a sword hit 0.25:** 7x1b pays 5.87 a visit from parries against
+    1.66 from sword hits and an exit worth 3.51 at entry. Intended (round 40; the owner, Dec 5); listed for his eye.
+  - **No frame is charged:** the exit's 20 fades with the room's length; at 5x05 a second costs 0.14.
+  - Left to do when the queue is free: the 57 failures not yet scored (five 7-minute jobs) and the examples as
+    reward-play replays (one 8-minute job); commands in `~/zelda/research/handoff/RewardHunt.md`.
+- **The manifest does not see the heart-price table** (PPOPrep206, Dec 22): `triforce/heart_value.<route>.json` is
+  loaded from the module's root and only game.yaml and routes.yaml are hashed, so `--same-recipe-as` passes two runs
+  on different tables, and a table can only be swapped by a worktree of its own (2.0.6.0's heart arm: `ppo-206h`).
+  Hash it into the manifest, and let a task or `--data` name the table.
+- **`triforce/chain_hp.d3first.json` grew threefold in a generation** (Landing206, Dec 24: 5.7 to 18.6 MB, 2.0.5.0's 5,000
+  games in place of 2,000): it could be stored compactly.
+- **The disassembly's stage 3 as C, paused for the queue** (AsmC, Dec 22; branch `asmc-3` `b3b1d000`): banks 0, 2 and 3
+  are written and compile (24 files); 5 are proven (bank 3's one file and four of bank 2), 19 are committed as not
+  proven. Resume when 2.0.6.0's jobs no longer fill the queue: `~/zelda/research/handoff/asmc-tools/proofs.md` has
+  the remaining proofs in order as ready commands and the default sweeps owed; the save-file routines are expected to
+  be provable on played and forced calls only. At the merge: `scripts/asmc/protos.py`, then `protodiff.py`.
+
+**The 100% line (Hundred, Dec 22; branch `hundred2`, `~/zelda/research/hundred/`):**
+
+Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hundred`" and "`hundred-wire`" by
+`hundred2` (`docs/hundred-wiring.md` stays on `hundred-wire`: it was not carried), and add:
+
+- **A candle fire's burn is credited a step late** (Hundred, Dec 22; `~/zelda/research/hundred/AUDIT.md` Finding 1).
+  The look-ahead starts when the fire comes to rest (`GameView::animation_state`: a fire is active in state `$22`
+  only), a step or more after CANDLE; a burn while it flies goes to whichever step it falls in. Paid once and in
+  full, to the wrong step. Before the candle is "uncapped" as a weapon: follow the fire from state `$21`
+  (`zelda::change`), and decide whether `fire_active` should too (an observation meaning change). The test is written
+  and ignored: `crates/zelda/tests/hundred_items.rs::a_candle_fires_burn_is_credited_to_the_step_that_lit_it`.
+- **Hearts are read in halves; a ringed hit can be invisible** (Hundred, Dec 22; AUDIT Finding 2).
+  `GameView::health` counts half hearts. With the blue ring a touch takes a quarter, with the red an eighth: off full
+  hearts `health_lost` is 0. For a run with the red ring (100%; any% before 2.0.3.0): read hearts in 256ths for the
+  reward, or leave it. A reward decision.
+- **Cheated candles are not in "uncheated"** (Hundred, Dec 22). The candle cheat's count (`cheated_candles`,
+  `_native.CHEAT_ITEMS`) is in every chain record at 0; `run_stats.ITEM_RUN_FIELDS` still lists bombs, keys and
+  rupees. When a route turns `cheats: {blue_candle: true}` on, add it there and read older stats files as 0.
+- **The wand's executor shares the attack's turn loop but not its swing wait** (Hundred, Dec 22).
+  `Executor::run_attack` keeps its own press-and-wait (it plays the split swing's turn); `press_and_wait` is the
+  wand's. When WAND becomes an action kind with the split swing's forms (action schema 6), the two become one.
+- **ox27's wrap rows `$55`-`$6D` land Link in a closed pocket of ox26** (HundredScout, Dec 15): to fence off in
+  game.yaml (`wrap_in: [7, 10]`) when ox27 and ox26 become route data.
+- **The 100% route as data: what is left after `hundred-a`** (`docs/routes/hundred.md` "The route as data"): cave
+  rooms for ten caves, waypoints for seven items, the wrap keys of ox26 and ox27, the `shortcut` entry and exit, the
+  bracelet's rock in the MOVE mask, the bomb-upgrade men and the letter as objectives, WAND.
+- **A walk resumed inside a stretch loses the stretch's plain doors** (Hundred, Dec 22; read in the code, not run:
+  `triforce/entry_states.py` `walk`). A resumption deletes every door whose route step is past `--start-step`
+  ("the abandoned branch"), and a stretch's plain way is walked only when the stretch's first clip step is crossed.
+  The plain steps' indexes lie between the clip way's and the rejoin's, so `--start-step` at a later clip step of
+  the stretch deletes the plain doors and never walks them again; nothing says so. Either refuse such a
+  `--start-step` naming the stretch's first step, or walk the branch again. (`d3first`'s stretches too.)
+- **`hundred-a`'s open route data** (Hundred, Dec 22): 2:0x4f has no `requires_bombs` (no bomb on demand at its N
+  wall; the walk leaves Level 4 with one bomb); its bomb reserves are `d3first`'s numbers, no `bomb_rules:`; 3:0x4b
+  is `clear: false`; the tags goriya (2:0x4f) and trap-room (2:0x3f) are a first guess; the lake has no plain way.
+  Each is one line of data and none is decided.
+- **The walk of `hundred-a` stands at step 73** (Hundred, Dec 22; `~/zelda/research/hundred/WALK.md`): 71 of 98
+  steps walked, none failed; the lake and Level 2 wait for the queue. Its states are not installed: installing makes
+  every task without `state_routes:` draw them.
+- **Reward changes agreed for the next generation** (the owner, Dec 22; decisions): (1) withdrawn: a
+  wall pays the same whoever's bomb opens it (the owner); instead **what empties the bag before a wall**: before each
+  of 346 cheated wall bombs in RewardHunt's 92 games Link had laid 4.7 weapon bombs since the last one, 1.7 of them
+  missing (142 had laid none: too few picked up); at Manhandla a miss costs 0.25 and nothing else (3.6 of 5.4 miss in a
+  median win, 2.0 cheated; 0.9 of 2.4 in the fastest). Propose to the owner what a miss should cost there and what a
+  drop left lying should, from a table of bombs in and out by room; (2) `reward-beam-*` at range only
+  where the objective is a fight; (3) `reward-opened-bomb-wall` on the overworld (ox05, ox2c), the mistake at
+  `critic.rs:594`. The blocked shot stays. Each with a before-and-after table by room (preflight P12) and a count of
+  the steps it changes (mistakes M39).
+- **A network shape and an action set per route** (the owner, Dec 22: any% isn't polluted with 100%'s items, code or
+  network shape): the design to make before `hundred2` is anyone's base: which of the action kinds, observation
+  columns and schemas are global today, how a 100% network carries the wand while any%'s stays bit for bit as it is,
+  and how a teacher shared by both routes labels a 100% student's larger action set.
+- **The bomb ledger of the route** (BombLedger, Dec 23, `~/zelda/research/bomb-ledger/README.md`; the student's 2,000
+  games, closing in every one): 4.11 bombs cheated a game. The route needs at least 24 bombs (22 walls, one each for
+  Manhandla and Dodongo) against 32 from sure sources, so the budget can close. Uncheated wins pick up more (55.5
+  against 48.1), not lay fewer. Where it goes: Manhandla 19% of all cheated bombs, 59% of them from 122 bad fights; from
+  Dungeon 5's door to 5x24, 7 weapon bombs are affordable without a drop and the student lays 8.1; 7x19 rose from 0.20
+  to 0.54 a game since 2.0.5.0, probably 5x66's new bomb; 1.12 bomb drops a game left with room in the bag. Upper bounds:
+  3x4d at most 2, none at 4x31 and 5x66 saves up to 1.8-2.5 a game at no time; 5x05 at most 4 besides, 2.3-3.1 for about
+  90 frames. Being played with the student, no training (BombRules); the rules are the owner's to change. **Rooms, 300
+  arrivals each (BombRules, Dec 23):** 5x66 with no weapon bomb leaves 0.85 more in the bag and is 24 frames faster;
+  5x05 at most 4 leaves 1.05 more for 157 frames; 4x31 with none leaves 1.15 more for 79 frames, half what the ledger
+  said (a Vire bombed whole can drop bombs, one split by the sword can't). A cap on granted bombs at 3x4d is not built:
+  worth 0.42 a game at most, and 202 of the 228 visits it would cut killed him.
+  **Whole games, 300 a set, seeds 1000-1299:** 4x31 and 5x66 none: 223 won (221), granted 2.95 a game (3.83), clean wins
+  21 (18). The same with 5x05 at most 4: 222 won, granted 2.60, **clean wins 45**, +5.3 ± 2.5 s where both won, 29 wins
+  inside 31:00 (46), best clean 30:42.2 (30:30.9). By room: 5x66 -0.51 bombs at no time; 5x05 -0.35 for 2.7 s; 4x31 -0.37
+  for 0.9 s. The third set, 5x66 none and
+  5x05 at most 4: 229 won, granted 2.95, clean wins 28, +3.2 ± 2.1 s, 34 inside 31:00, best clean 30:32.8. **5x66 is not
+  free after all:** 74 ± 9 frames in Digdogger's room, because an empty bag after 5x05 puts the recorder on B and 5x66's
+  bomb used to put bombs back. No set brings a clean 30:00 nearer; they pay once wins are 30-60 s faster. The lead's
+  proposal: today's rules for 2.0.6.0, B's limits taught from the start next generation. The owner decides.
+- **The time ledger of the route** (BombLedger, Dec 23, `~/zelda/research/time-ledger/README.md`; the student's 1,483
+  wins, frames summing exactly). 78.6 s separate the median win from 30:00, and no room holds the minute. Hits cost a
+  win about 27 s (11 where they land, 9.9 waiting for hearts to refill at the eight triforces, 6 in later rooms without
+  beams); Bubble touches about 18 s (17.2 a win; 9x10 6.0, 7x49 3.1, 4x32 2.2, 8x3f 1.8); missed weapon bombs 5.5 s
+  (3x4d 1.8, 5x05 1.4, 3x59 1.0); trips to the item screen for a bomb after the bag ran dry 2.9 s; 5x65 fought on the way
+  back 3.1 s; Patra 1 entered with fewer than 4 bombs 3.9 s; aimless walking 2.3 s. The best network in hand at every door
+  is worth about 27 s. BombRules' estimate beside it: a clean win under 30:00 is about 1 game in 100,000 today, 1 in 110
+  if every win were 60 s faster. The Bubble price (0.05, kept Dec 18) is the owner's; these seconds weren't known then.
