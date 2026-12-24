@@ -2,8 +2,10 @@
 
     python -m triforce.lab.teacher_check NEW (--base OLD [--base-code ROOT] | --base-records FILE|RUN)
         [--rooms 3x7b,9x30] [--families zol,gibdo] [--hearts full,half] [--episodes 100] [--seed 2000]
-        [--act MODE] [--parallel 16] [--out DIR] [--keep-replays] [--no-file] [--plan]      (a queue job)
+        [--act MODE] [--parallel 16] [--out DIR] [--keep-replays] [--no-file] [--plan] [--draws new|base]
+                                                                                              (a queue job)
     python -m triforce.lab.teacher_check --judge DIR                                          (re-judges DIR)
+    python -m triforce.lab.teacher_check --stamp-draws RECORD.json --base-code ROOT           (no play)
 
 The owner, Dec 12: "There should be exit criteria which says 'hey this teacher is acting weird, go look at it before
 calling the teacher done'."  ``lab.health``, ``lab.watch`` and the fixed-hearts reads catch a teacher that fails,
@@ -25,13 +27,29 @@ seed, episodes and act, ``merge_records``: the latest set holding every state as
 with its run in the store
 (kind ``teacher-check``; the base's too when it was played): the next generation's ``--base-records``.
 
+**The same drawn starts, or no comparison** (the lead, Dec 22).  The same states, seeds and hearts are not yet the
+same starts: each side's resets are drawn by its own checkout's task, and 2.0.5.0's darknut drew a full bag for half
+of 3x5b W's resets and exactly 4 or 8 bombs at 3x59 N where 2.0.6.0's follows the arrivals, so 2.0.6.0's check read
+835 frames against 488 there for the same play.  Before anything is played, each side's own code says what its
+overlay draws (``resolved_draws``: its ``ram_randomization`` as resolved; ``relevant_draws``: what bears on the
+rooms played).  Alike: played as they are.  Otherwise one side's draws are pinned on the other's overlay and
+resolved again (``settle_draws``: the new side's where the base's code takes them, else the base's; ``--draws``
+names the side), and both sides play those; when no pin makes them alike the check is refused and names each draw
+that differs.  A record keeps what its resets drew (``draws``) and the card says whose draws both played;
+``--base-records`` of a record without them (filed before Dec 22) is refused, until ``--stamp-draws RECORD
+--base-code ROOT`` has written them from the checkout the record was played on.  ``--plan`` prints all of it
+without playing.
+
 **A record** holds one row a visit (the start room's first visit of each episode): frames, hits, hearts lost, the
 decisions decoded (MOVE reversals: two decisions in a row moving opposite ways, W-E, N-S or diagonal, any length;
-WAITs; those waiting on an event Link set going, a tree burning, a bomb wall, the recorder's pond or a kill's drop,
-not counted: ``event_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and
+WAITs, and the frames they take, ``wait_frames``: each WAIT at its length, then the frames the replay shows; those
+waiting on an event Link set going, a tree burning, a bomb wall, the recorder's pond or a kill's drop, not counted:
+``event_waits``), the ending, bombs laid, 10th-kill tries, cheated bombs, the room's drops taken and
 left, and from the replay (the bombs' RAM, frame by frame, the rule of ``~/zelda/research/darknut_bombs.py``:
 asm:Damage_HandleWeaponHit@CheckDarknut, ``zelda-asm/c/bank1/weapon-damage-death.c``) the bombs that hurt nothing and
-those a Darknut parried.
+those a Darknut parried.  **WAIT is judged by its frames** (their share of the visit's frames), not its decisions
+(Waiting, Dec 21: a one-frame wait for a Leever to surface read like idling); where a side's record has no WAIT
+frames (filed before Dec 22, its replays gone) the decisions are judged and the metric's label says so.
 
 **The judge** (``RULES``; each metric of a room entry and hearts level, NEW against OLD, at least ``MIN_VISITS`` a
 side): a metric is flagged when it is worse by at least ``Z`` standard errors of the difference (two-sample: Welch for
@@ -93,6 +111,11 @@ DROP_KINDS = ('bombs', 'hearts', 'rupees', 'fairies')
 # joint actions (triforce/actions.py): kind * 32 + direction * 4 + duration; a byte, 255 past 255
 MOVE, WAIT = 0, 1
 OPPOSITE = {0: 1, 1: 0, 2: 3, 3: 2, 4: 7, 7: 4, 5: 6, 6: 5}     # N S W E NW NE SW SE
+# WAIT's lengths by its duration index (``_native.WAIT_DURATIONS``, action schema 4; tests/test_teacher_check.py)
+# and the frames a WAIT decision takes: its length and the frame it is decided on.  Measured on 60 replays of
+# gen7-patra/c1 (2,393 WAITs): length 0 took 1 or 2 frames, 4 took 5 or 6, 8 took 9 or 10 (one 7), 16 took 17 or 18.
+WAIT_DURATIONS = (0, 4, 8, 16)
+WAIT_FRAMES = tuple(length + 1 for length in WAIT_DURATIONS)
 
 STATE_NAME = re.compile(r'^(?:[a-z0-9]+_)?(\d)_([0-9a-f]{2})([a-z]*)(?:_v\d+)?_\d+$')
 
@@ -213,10 +236,17 @@ def plan(keys: list, new_tasks: dict, base_tasks: Optional[dict], rooms: Optiona
     return chosen, notes
 
 
-def overlay_text(task_yaml: str, family: str, label: str, fraction: float, states: list) -> str:
+FIXED_DRAWS = ('hp', 'full_hp', 'chain_hp', 'chain_bombs')     # what every overlay sets itself
+NOT_DRAWS = ('reasons',)                                        # a task's words about its draws
+
+
+def overlay_text(task_yaml: str, family: str, label: str, fraction: float, states: list,
+                 pins: Optional[dict] = None, own: Optional[dict] = None) -> str:
     """A side's task overlay: its checkout's task, the chosen start states in one order (the same seeds a state on
-    both sides), fixed hearts and no fitted-table draw (the fixed-hearts reads' overlay)."""
-    return (f"# teacher_check: {family}'s task at fixed hearts ({label}: hp {fraction:g} of max), no fitted-table "
+    both sides), fixed hearts and no fitted-table draw (the fixed-hearts reads' overlay).  ``pins``: the other side's
+    resolved reset draws (``resolved_draws``), written over this task's key by key; a key of this task's ``own``
+    draws that the other side lacks is nulled."""
+    text = (f"# teacher_check: {family}'s task at fixed hearts ({label}: hp {fraction:g} of max), no fitted-table "
             f"draw: both codes draw alike\n"
             f"extends: {task_yaml}\n"
             f"start_states: [{', '.join(states)}]\n"
@@ -225,6 +255,12 @@ def overlay_text(task_yaml: str, family: str, label: str, fraction: float, state
             f"  full_hp: null\n"
             f"  chain_hp: null\n"
             f"  chain_bombs: null\n")
+    if pins is not None:
+        text += "  # the other side's reset draws, pinned: both sides start alike (teacher_check --draws)\n"
+        for key in sorted(set(pins) | set(own or {})):
+            if key not in FIXED_DRAWS:
+                text += f"  {key}: {json.dumps(pins.get(key))}\n"
+    return text
 
 
 def entry_name(key: str, label: str) -> str:
@@ -232,8 +268,11 @@ def entry_name(key: str, label: str) -> str:
 
 
 def batch_command(root: Path, side_dir: Path, name: str, checkpoint: str, tasks: dict, chosen: dict, hearts: dict,
-                  episodes: int, seed: int, act: str, parallel: int) -> list:
-    """The side's ``eval-batch`` (written overlays under ``side_dir/tasks``)."""
+                  episodes: int, seed: int, act: str, parallel: int, pins: Optional[dict] = None,
+                  own: Optional[dict] = None) -> list:
+    """The side's ``eval-batch`` (written overlays under ``side_dir/tasks``; ``pins`` and ``own``: {key: draws},
+    ``overlay_text``)."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
     (side_dir / 'tasks').mkdir(parents=True, exist_ok=True)
     args = [str(root / '.venv' / 'bin' / 'triforce'), 'eval-batch', name, '--parallel', str(parallel),
             '--eval-parallel', str(max(1, parallel // 2)), '--jobs', '2', '--logs-dir', str(side_dir / 'logs')]
@@ -242,12 +281,150 @@ def batch_command(root: Path, side_dir: Path, name: str, checkpoint: str, tasks:
         for label, fraction in hearts.items():
             entry = entry_name(key, label)
             path = side_dir / 'tasks' / f'{entry}.yaml'
-            path.write_text(overlay_text(tasks[key]['yaml'], family, label, fraction, states), encoding='utf-8')
+            path.write_text(overlay_text(tasks[key]['yaml'], family, label, fraction, states,
+                                         None if pins is None else pins[key], (own or {}).get(key)),
+                            encoding='utf-8')
             args += ['--evaluate', f"{entry}: --specialist {path} --checkpoint {checkpoint} --act {act} "
                                    f"--episodes-per-state {episodes} --seed {seed} --clips on "
                                    f"--output {side_dir / 'evals' / (entry + '.json')} "
                                    f"--replays {side_dir / 'replays' / entry}"]
     return args
+
+
+# ------------------------------------------------------------------------------------------------ the starts' draws
+
+# The exit check of 2.0.6.0's darknut read 835 frames against 488 at 3x5b W for the same play (the lead, Dec 22):
+# each side's starts came from its own checkout's task, and 2.0.5.0's drew a full bag for half of 3x5b W's resets and
+# exactly 4 or 8 bombs at 3x59 N, where 2.0.6.0's follows the arrivals.  So before anything is played each side's
+# code says what its overlay draws (``resolved_draws``); where the two differ in a room played, one side's draws are
+# pinned on the other's overlay (``settle_draws``) and resolved again; if they still differ the check is refused and
+# says which draws differ.
+
+_DRAWS_SCRIPT = """
+import json, sys
+from triforce.specialist import load_specialist
+out = {}
+for item in sys.argv[1:]:
+    key, _, path = item.partition('=')
+    config = load_specialist(path)
+    task = config.to_dict() if hasattr(config, 'to_dict') else json.loads(config.to_json())
+    out[key] = task.get('ram_randomization') or {}
+print(json.dumps(out))
+"""
+
+ROOM_KEY = re.compile(r'^\((\d+), 0x([0-9a-fA-F]{1,2})')
+
+
+class DrawsError(Exception):
+    """A checkout that cannot say what an overlay draws (the message is its own)."""
+
+
+def resolved_draws(root: Path, tasks: dict, chosen: dict, pins: Optional[dict] = None,
+                   own: Optional[dict] = None) -> dict:
+    """{key: the ``ram_randomization`` ``root``'s own code resolves for that key's overlay} (full hearts: the hearts
+    level changes ``hp`` alone), asked of that checkout in a subprocess; ``pins`` and ``own`` as ``overlay_text``.
+    ``DrawsError`` when its code refuses an overlay (a pinned draw it does not know)."""
+    import tempfile  # pylint: disable=import-outside-toplevel
+    with tempfile.TemporaryDirectory(prefix='tcheck-draws-') as folder:
+        items = []
+        for key, states in chosen.items():
+            path = Path(folder) / f"{entry_name(key, 'full')}.yaml"
+            path.write_text(overlay_text(tasks[key]['yaml'], key.split('@')[0], 'full', 1.0, states,
+                                         None if pins is None else pins[key], (own or {}).get(key)),
+                            encoding='utf-8')
+            items.append(f"{key}={path}")
+        found = subprocess.run([str(root / '.venv' / 'bin' / 'python'), '-c', _DRAWS_SCRIPT, *items], cwd=root,
+                               capture_output=True, text=True, check=False)
+    if found.returncode != 0:
+        raise DrawsError((found.stderr.strip().splitlines() or ['no output'])[-1])
+    return json.loads(found.stdout.strip().splitlines()[-1])
+
+
+def _room(text) -> Optional[tuple]:
+    found = ROOM_KEY.match(text) if isinstance(text, str) else None
+    return None if found is None else (int(found.group(1)), int(found.group(2), 16))
+
+
+def relevant_draws(draws: dict, rooms: set) -> dict:
+    """A task's resolved draws as they bear on the ``rooms`` played: a map keyed by room (``(3, 0x5b, W)``) or a
+    list of rooms keeps the rooms played alone; a setting whose rooms are none of them goes with them (a map's
+    ``<name>_share`` too); what is unset (None, empty) is dropped, so a draw one code lacks equals the other's
+    default.  The hearts and the fitted-table draws every overlay fixes itself are left out."""
+    def cut(value):
+        if isinstance(value, dict):
+            by_room = any(_room(key) for key in value)
+            kept, had, held = {}, by_room, False
+            for key, item in value.items():
+                if by_room and _room(key) is not None and _room(key) not in rooms:
+                    continue
+                if isinstance(item, list) and item and all(_room(x) is not None for x in item):
+                    had = True
+                    item = [x for x in item if _room(x) in rooms]
+                    held |= bool(item)
+                else:
+                    item = cut(item)
+                    held |= by_room and item not in (None, {}, [])
+                if item not in (None, {}, []):
+                    kept[key] = item
+            return None if had and not held else kept
+        return value
+    found = {key: cut(value) for key, value in draws.items() if key not in FIXED_DRAWS + NOT_DRAWS}
+    found = {key: value for key, value in found.items() if value not in (None, {}, [])}
+    return {key: value for key, value in found.items()
+            if not (key.endswith('_share') and key[:-len('_share')] in draws and key[:-len('_share')] not in found)}
+
+
+def draw_differences(new: dict, base: dict, chosen: dict) -> list:
+    """Each reset draw that differs between the two sides in the rooms played: ``family key: new VALUE / base VALUE``
+    (``new`` and ``base``: {key: resolved draws}; a key the base has no draws for is said so)."""
+    lines = []
+    for key, states in chosen.items():
+        rooms = {where[:2] for where in map(state_room, states) if where is not None}
+        family = key.split('@')[0]
+        if key not in base:
+            lines.append(f"{family}: the base says nothing of its draws")
+            continue
+        a, b = relevant_draws(new.get(key) or {}, rooms), relevant_draws(base[key] or {}, rooms)
+        for name in sorted(set(a) | set(b)):
+            if a.get(name) != b.get(name):
+                lines.append(f"{family} {name}: new {json.dumps(a.get(name))} / base {json.dumps(b.get(name))}")
+    return lines
+
+
+def settle_draws(wanted: Optional[str], new: dict, base: dict, chosen: dict, resolve_new, resolve_base) -> dict:
+    """Makes both sides' starts alike or refuses: {'drew': 'own' (the tasks draw alike in the rooms played) | 'new'
+    | 'base' (that side's draws, pinned on the other's overlay), 'pins': {'new': {key: draws} or None, 'base': ...},
+    'differed': the differences found before any pin}.  ``wanted``: None tries the new side's draws on the base's
+    overlay, then the base's on the new one's; 'new' or 'base' only that.  ``resolve_new(pins)`` and
+    ``resolve_base(pins)``: ``resolved_draws`` of a side with the other's draws pinned (``resolve_base`` None: the
+    base is a stored record, which cannot be played again).  ``SystemExit`` (exit 1) naming each draw that differs
+    when no pin makes them alike."""
+    differed = draw_differences(new, base, chosen)
+    if not differed:
+        return {'drew': 'own', 'pins': {'new': None, 'base': None}, 'differed': []}
+    tried = []
+    for side in ([wanted] if wanted else ['new', 'base']):
+        if side == 'new' and resolve_base is None:
+            tried.append("the new side's draws: the base is a stored record, which cannot be played again")
+            continue
+        try:
+            if side == 'new':
+                left = draw_differences(new, resolve_base(new), chosen)
+            else:
+                left = draw_differences(resolve_new(base), base, chosen)
+        except DrawsError as error:
+            tried.append(f"the {side} side's draws: the other side's code refuses them ({error})")
+            continue
+        if not left:
+            return {'drew': side, 'pins': {'new': base if side == 'base' else None,
+                                           'base': new if side == 'new' else None}, 'differed': differed}
+        tried.append(f"the {side} side's draws: pinned, the other side still draws otherwise ({'; '.join(left[:4])})")
+    raise SystemExit("teacher_check: the two sides would not start alike, and a comparison of unlike starts reads "
+                     "the draws as play (2.0.6.0's darknut: 835 frames against 488 at 3x5b W for the same play).\n"
+                     "The reset draws that differ in the rooms asked for:\n  " + '\n  '.join(differed)
+                     + "\nTried:\n  " + '\n  '.join(tried)
+                     + "\nNarrow --rooms/--families to where they draw alike, or judge these rooms from the same "
+                       "arrivals instead (`python -m triforce.lab.teacher play`: no reset draw on either side).")
 
 
 # ------------------------------------------------------------------------------------------------ the record
@@ -270,6 +447,14 @@ def decode(actions_hex: str) -> tuple[int, int, int]:
     """(decisions, WAITs, MOVE reversals) of a visit's ``decisions.actions`` (one joint action a byte)."""
     found = stalls(bytes.fromhex(actions_hex or ''))
     return len(found), found.count('wait'), found.count('reversal')
+
+
+def wait_frames(actions_hex: str) -> int:
+    """The frames a visit's WAIT decisions take, each at its length (``WAIT_FRAMES``; the replay gives the frames
+    they really took, ``event_waits``).  WAIT is counted in frames, not decisions (Waiting, Dec 21: a one-frame wait
+    for a Leever to surface or a Wizzrobe to step into line read like idling when every WAIT counted alike)."""
+    return sum(WAIT_FRAMES[code % 4] for code in bytes.fromhex(actions_hex or '')
+               if code != 255 and code // 32 == WAIT)
 
 
 def _drop_counts(record: dict, visit: dict) -> tuple[dict, dict]:
@@ -300,6 +485,7 @@ def visit_row(record: dict, family: str, hearts: str) -> Optional[dict]:
             'entry': (record.get('entry') or '?').upper(), 'seed': int(record['seed']), 'ending': record['ending'],
             'success': bool(record['success']), 'frames': int(visit['frames']), 'hits': int(visit['hits']),
             'lost': round(float(visit['health_lost']), 3), 'decisions': decisions, 'waits': waits,
+            'wait_frames': wait_frames((visit.get('decisions') or {}).get('actions') or ''),
             'reversals': reversals, 'bombs': int(visit.get('bomb_placed', 0)),
             'tenth': int(visit.get('bomb_tenth_tries', 0)), 'cheated': int(visit.get('cheated_bombs', 0)),
             'dropped': dropped, 'taken': taken, 'nothing': None, 'parried': None, 'judged': None, 'spoiled': None,
@@ -473,20 +659,29 @@ def event_waits(path: str, level: int, room: int) -> dict:
         prev = ram
     # a decision at input frame F was made on the machine after frame F - 1, the frames counted here
     visit = [(frame, code) for frame, code in decisions if first is not None and first <= frame - 1 <= last]
-    exempt = [mark for (frame, _), mark in zip(visit, stalls(code for _, code in visit))
-              if mark and any(e['from'] <= frame <= e['frame'] + EVENT_AFTER for e in events)]
+    marks = stalls(code for _, code in visit)
+    waits_on = [any(e['from'] <= frame <= e['frame'] + EVENT_AFTER for e in events) for frame, _ in visit]
+    exempt = [mark for mark, waiting in zip(marks, waits_on) if mark and waiting]
+    # a decision lasts to the next one's frame, the visit's last to the visit's last frame
+    spans = [(visit[i + 1][0] if i + 1 < len(visit) else last + 1) - frame for i, (frame, _) in enumerate(visit)]
     return {'decisions': len(visit), 'waits': exempt.count('wait'), 'reversals': exempt.count('reversal'),
+            'wait_frames': sum(span for mark, span in zip(marks, spans) if mark == 'wait'),
+            'wait_frames_exempt': sum(span for mark, span, waiting in zip(marks, spans, waits_on)
+                                      if mark == 'wait' and waiting),
             'events': [{key: e[key] - first if key != 'kind' else e[key] for key in e} for e in events]}
 
 
 def exempt_stalls(row: dict, found: dict) -> bool:
-    """Takes a row's stalls that waited on an event (``event_waits``) out of its counts, in place of an earlier scan's;
+    """Takes a row's stalls that waited on an event (``event_waits``) out of its counts, in place of an earlier scan's,
+    and puts the WAIT frames the replay counted, less those waiting on an event, in place of the decisions' lengths;
     False (the row as it was) when the replay's visit is not the record's (another count of decisions)."""
     if found['decisions'] != row['decisions']:
         return False
     earlier = row.get('exempt') or {}
     row['waits'] += earlier.get('waits', 0) - found['waits']
     row['reversals'] += earlier.get('reversals', 0) - found['reversals']
+    if 'wait_frames' in found:
+        row['wait_frames'] = found['wait_frames'] - found['wait_frames_exempt']
     row['exempt'] = found
     return True
 
@@ -719,22 +914,32 @@ def attach_replays(rows: list, replays: Path, procs: int = 12) -> int:
 
 def rescan_stalls(rows: list, side_dir: Path, procs: int = 12) -> tuple[int, int]:
     """``--judge``: the stalls waiting on an event of the rows not yet scanned for every kind (a record from before
-    the exemption, Dec 15, or before the drops) whose replays are kept under ``side_dir``.  Returns (rows scanned,
+    the exemption, Dec 15, before the drops, or before WAIT was counted in frames, Dec 22) whose replays are kept
+    under ``side_dir``.  A row of such a record that never waited gets its WAIT frames, none.  Returns (rows scanned,
     failed)."""
     def stalled(row: dict) -> bool:             # the record's stalls before any exemption
         earlier = row.get('exempt') or {}
         return row['waits'] + row['reversals'] + earlier.get('waits', 0) + earlier.get('reversals', 0) > 0
+    for row in rows:
+        if row.get('wait_frames') is None and row['waits'] + (row.get('exempt') or {}).get('waits', 0) == 0:
+            row['wait_frames'] = 0
     todo = [(row, str(side_dir / row['replay']), False, True) for row in rows
-            if 'events' not in (row.get('exempt') or {}) and stalled(row) and row.get('replay')
-            and (side_dir / row['replay']).is_file()]
+            if ('events' not in (row.get('exempt') or {}) or row.get('wait_frames') is None) and stalled(row)
+            and row.get('replay') and (side_dir / row['replay']).is_file()]
     return len(todo), _scan(todo, procs)
 
 
-def make_record(teacher: dict, facts: dict, hearts: dict, states: dict, rows: list, notes: list) -> dict:
+def make_record(teacher: dict, facts: dict, hearts: dict, states: dict, rows: list, notes: list,
+                draws: Optional[dict] = None, drew: Optional[dict] = None) -> dict:
+    """A side's record.  ``draws``: {key: the reset draws its code resolved for the overlay it played} (what the
+    next check's ``--base-records`` compares its own with); ``drew``: how the two sides' starts were made alike
+    (``settle_draws``' 'drew' and 'differed')."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments
     return {'schema': SCHEMA, 'kind': RECORD_KIND, 'teacher': teacher['name'], 'checkpoint': teacher['checkpoint'],
             'checkpoint_sha1': facts.get('checkpoint_sha1'), 'version': facts.get('version'),
             'code': facts.get('code'), 'act': facts.get('act'), 'seed': facts.get('seed'),
             'episodes_per_state': facts.get('episodes_per_state'), 'hearts': hearts, 'states': states,
+            'draws': draws, 'drew': drew,
             'notes': notes, 'written': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'rows': rows}
 
 
@@ -771,17 +976,21 @@ def merge_records(records: list, run: str) -> list[dict]:
         groups[key] = groups.pop(key, []) + [record]
     merged = []
     for same in groups.values():
-        rows, states, hearts = {}, defaultdict(set), {}
+        rows, states, hearts, draws = {}, defaultdict(set), {}, {}
         for record in same:                     # oldest first: a later record's row set replaces an earlier one's
             hearts.update(record['hearts'])
             for key, names in record['states'].items():
                 states[key].update(names)
+                if (record.get('draws') or {}).get(key) is not None:
+                    draws[key] = record['draws'][key]
+                else:
+                    draws.pop(key, None)        # the latest rows of this key say nothing of their draws
             found = defaultdict(list)
             for row in record['rows']:
                 found[(row['family'], row['state'], row['hearts'])].append(row)
             rows.update(found)
         merged.append(dict(same[-1], hearts=hearts, states={k: sorted(v) for k, v in states.items()},
-                           rows=[row for found in rows.values() for row in found],
+                           rows=[row for found in rows.values() for row in found], draws=draws or None,
                            notes=[f"merged from {len(same)} filed record(s) of {run}"]))
     return merged
 
@@ -838,6 +1047,9 @@ def metric_values(rows: list) -> dict:
     get = lambda name: np.array([r[name] for r in rows], dtype=float)  # noqa: E731
     out = {name: get(name) for name in ('frames', 'hits', 'lost', 'decisions', 'waits', 'reversals', 'bombs',
                                         'tenth', 'cheated')}
+    # WAIT frames: None when a row has none on record (a record from before Dec 22 whose replays are gone)
+    out['wait_frames'] = (np.array([r['wait_frames'] for r in rows], dtype=float)
+                          if all(r.get('wait_frames') is not None for r in rows) else None)
     out['wins'] = np.array([r['success'] for r in rows], dtype=float)
     out['endings'] = [r['ending'] for r in rows]
     scanned = [r for r in rows if r['nothing'] is not None]
@@ -894,8 +1106,16 @@ def compare(new_rows: list, base_rows: list, seed: int = 0) -> list:
                               ('cheated', 'cheated bombs a visit', BOMBS_RULES)):
         (x, sx), (y, sy) = _mean_se(a[name]), _mean_se(b[name])
         add(name, label, x, y, math.hypot(sx, sy), rule, n)
+    # WAIT in frames, not decisions (Waiting, Dec 21: a one-frame wait for a Leever to surface or a Wizzrobe to step
+    # into line read like idling when every WAIT decision counted alike).
     (x, sx), (y, sy) = _ratio_se(a['waits'], a['decisions']), _ratio_se(b['waits'], b['decisions'])
-    add('wait', 'WAIT share', x, y, math.hypot(sx, sy), WAIT_SHARE, n)
+    if a['wait_frames'] is not None and b['wait_frames'] is not None:
+        add('wait_decisions', 'WAIT share of the decisions', x, y, math.hypot(sx, sy), None, n)
+        (x, sx), (y, sy) = _ratio_se(a['wait_frames'], a['frames']), _ratio_se(b['wait_frames'], b['frames'])
+        add('wait', 'WAIT share of the frames', x, y, math.hypot(sx, sy), WAIT_SHARE, n)
+    else:
+        add('wait', 'WAIT share of the decisions (a side has no WAIT frames on record)', x, y, math.hypot(sx, sy),
+            WAIT_SHARE, n)
     if a['scanned'] and b['scanned']:
         for name, label in (('nothing', 'bombs hurting nothing a visit'), ('parried', 'bombs parried a visit')):
             (x, sx), (y, sy) = _mean_se(a[name]), _mean_se(b[name])
@@ -938,7 +1158,9 @@ def worst_rows(rows: list, name: str) -> list:
     if name in ('p50', 'p90', 'p99'):
         score = lambda r: r['frames']                                           # noqa: E731
     elif name == 'wait':
-        score = lambda r: (r['waits'] / r['decisions'] if r['decisions'] else 0, r['frames'])  # noqa: E731
+        score = lambda r: ((r['wait_frames'] / r['frames'] if r['frames'] else 0)   # noqa: E731
+                           if r.get('wait_frames') is not None
+                           else (r['waits'] / r['decisions'] if r['decisions'] else 0), r['frames'])
     elif name == 'wins':
         score = lambda r: (not r['success'], r['frames'])                       # noqa: E731
     elif name.startswith('end:'):
@@ -1036,7 +1258,22 @@ def judge(new: dict, base: dict, out: Optional[Path] = None, new_root: Optional[
 
 def _who(record: dict) -> dict:
     return {key: record.get(key) for key in ('teacher', 'checkpoint_sha1', 'version', 'code', 'act', 'seed',
-                                             'episodes_per_state', 'hearts', 'notes')}
+                                             'episodes_per_state', 'hearts', 'notes', 'drew')}
+
+
+def starts_line(new: dict, base: dict) -> str:
+    """The card's line on the starts: whether both sides drew alike, whose draws both played, or that nothing says."""
+    drew = new.get('drew')
+    if not drew:
+        return ("- Starts: what each side's resets drew is not on record (a check from before Dec 22). Where the two "
+                "tasks drew otherwise (2.0.6.0's darknut at 3x5b W and 3x59 N: other bombs), a flag is the draws', "
+                "not the play's.")
+    if drew['drew'] == 'own':
+        return "- Starts: the same states, seeds and hearts, and both tasks draw the resets alike in the rooms played."
+    whose = "the new side's" if drew['drew'] == 'new' else "the base's"
+    return (f"- Starts: the same states, seeds and hearts; the two tasks draw the resets otherwise, so **both sides "
+            f"played {whose} draws** (pinned on the other's overlay and checked): "
+            + '; '.join(drew['differed'][:8]) + (', ...' if len(drew['differed']) > 8 else '') + '.')
 
 
 def card(check: dict) -> str:
@@ -1051,7 +1288,12 @@ def card(check: dict) -> str:
              f"{', '.join(f'{k} {v:g}' for k, v in (new['hearts'] or {}).items())}.",
              f"- Rooms: {sum(r['verdict'] == 'LOOK' for r in check['rooms'].values())} LOOK of "
              f"{len(check['rooms'])}; room entries: {len(looks)} LOOK, {len(unjudged)} not judged, of "
-             f"{len(check['entries'])}.", '']
+             f"{len(check['entries'])}.", starts_line(new, base)]
+    if new.get('code') != base.get('code'):
+        lines.append(f"- The sides ran different code ({new.get('code')}, {base.get('code')}): a difference in time "
+                     f"may be the engine's, not the teacher's (docs/lab.md \"Judging a teacher\": play both from the "
+                     f"same arrivals on one checkout where the networks load).")
+    lines.append('')
     for note in (new.get('notes') or []) + (base.get('notes') or []):
         lines.append(f"- Note: {note}")
     lines += ['', '## Rooms', '', '| room | verdict | entries |', '|---|---|---|']
@@ -1091,10 +1333,13 @@ def write_check(out: Path, check: dict):
 # ------------------------------------------------------------------------------------------------ the command
 
 def play_side(root: Path, side_dir: Path, name: str, teacher: dict, tasks: dict, chosen: dict, hearts: dict,
-              episodes: int, seed: int, act: str, parallel: int, log) -> tuple[list, dict]:
-    """Plays one side (its ``eval-batch`` in ``root``) and reads its rows, replays and bombs."""
+              episodes: int, seed: int, act: str, parallel: int, log, pins: Optional[dict] = None,
+              own: Optional[dict] = None) -> tuple[list, dict]:
+    """Plays one side (its ``eval-batch`` in ``root``) and reads its rows, replays and bombs.  ``pins`` and ``own``:
+    the other side's reset draws to play and its own (``overlay_text``)."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
     command = batch_command(root, side_dir, name, teacher['checkpoint'], tasks, chosen, hearts, episodes, seed, act,
-                            parallel)
+                            parallel, pins, own)
     (side_dir / 'batch.sh').write_text(' '.join(shlex.quote(c) for c in command) + '\n', encoding='utf-8')
     log(f"[teacher-check] {name}: {sum(len(s) for s in chosen.values())} states x {len(hearts)} hearts x "
         f"{episodes} in {root}")
@@ -1159,6 +1404,12 @@ def main(argv=None) -> int:
     parser.add_argument('--keep-replays', action='store_true', help="keep every replay (default: the looks' only)")
     parser.add_argument('--no-file', action='store_true', help="file no record in the store")
     parser.add_argument('--plan', action='store_true', help="print what would be played and exit")
+    parser.add_argument('--draws', choices=('new', 'base'),
+                        help="where the two tasks draw the resets otherwise: the side whose draws both play (default: "
+                             "the new side's where the base's code takes them, else the base's)")
+    parser.add_argument('--stamp-draws', type=Path, metavar='RECORD',
+                        help="write into a record filed before Dec 22 what its resets drew, asked of --base-code (the "
+                             "checkout it was played on); no play")
     parser.add_argument('--judge', type=Path, metavar='DIR',
                         help="judge DIR's records again (no play; kept replays scanned for stalls waiting on an event)")
     args = parser.parse_args(argv)
@@ -1177,6 +1428,9 @@ def main(argv=None) -> int:
         write_check(out, check)
         print(card(check))
         return 0
+    if args.stamp_draws is not None:
+        from .. import paths  # pylint: disable=import-outside-toplevel
+        return stamp_draws(args.stamp_draws, (args.base_code or paths.ROOT).resolve(), log)
     if not args.new or (args.base is None) == (args.base_records is None):
         parser.error("name NEW and one of --base or --base-records")
 
@@ -1218,6 +1472,35 @@ def main(argv=None) -> int:
         log(f"  {key}: {' '.join(found)}")
     for note in notes:
         log(f"  note: {note}")
+    # The same drawn starts for both sides, or no comparison (``settle_draws``).
+    resolve_base = None
+    try:
+        new_draws = resolved_draws(new_root, new_tasks, chosen)
+        if base_record is None:
+            base_draws = resolved_draws(base_root, base_tasks, chosen)
+            resolve_base = lambda pins: resolved_draws(base_root, base_tasks, chosen, pins, base_draws)  # noqa: E731
+        else:
+            base_draws = {key: draws for key, draws in (base_record.get('draws') or {}).items() if key in chosen}
+            unknown = [key.split('@')[0] for key in chosen if key not in base_draws]
+            if unknown:
+                raise SystemExit(
+                    f"--base-records {args.base_records}: the record does not say what its resets drew for "
+                    f"{', '.join(unknown)} (filed before Dec 22), so nothing shows that both sides start alike. "
+                    f"Play the base (--base OLD --base-code ROOT), or stamp the record from the checkout it was "
+                    f"played on (`python -m triforce.lab.teacher_check --stamp-draws RECORD.json --base-code ROOT`; "
+                    f"its code: {base_record.get('code')}).")
+    except DrawsError as error:
+        raise SystemExit(f"teacher_check: a checkout could not say what its task draws: {error}") from None
+    settled = settle_draws(args.draws, new_draws, base_draws, chosen,
+                           lambda pins: resolved_draws(new_root, new_tasks, chosen, pins, new_draws), resolve_base)
+    if settled['drew'] == 'own':
+        log("  starts: both tasks draw the resets alike in these rooms")
+    else:
+        log(f"  starts: the tasks draw otherwise; both sides play the {settled['drew']} side's draws:")
+        for line in settled['differed']:
+            log(f"    {line}")
+    in_force = {'own': None, 'new': new_draws, 'base': base_draws}[settled['drew']]
+    drew = {'drew': settled['drew'], 'differed': settled['differed']}
     if args.plan:
         return 0
 
@@ -1227,15 +1510,17 @@ def main(argv=None) -> int:
     stamp = f"{time.strftime('%m%d%H%M%S')}"
     progress(0, sides, unit='sides')
     new_rows, new_facts = play_side(new_root, out / 'new', f"tcheck-new-{stamp}", teacher, new_tasks, chosen, hearts,
-                                    episodes, seed, act, args.parallel, log)
-    new_record = make_record(teacher, new_facts, hearts, chosen, new_rows, notes)
+                                    episodes, seed, act, args.parallel, log, settled['pins']['new'], new_draws)
+    new_record = make_record(teacher, new_facts, hearts, chosen, new_rows, notes, in_force or new_draws, drew)
     from ..events import write_json_atomic  # pylint: disable=import-outside-toplevel
     write_json_atomic(out / 'new.record.json', new_record)
     progress(1, sides, unit='sides')
     if base_record is None:
         base_rows, base_facts = play_side(base_root, out / 'base', f"tcheck-base-{stamp}", base_teacher, base_tasks,
-                                          chosen, hearts, episodes, seed, act, args.parallel, log)
-        base_record = make_record(base_teacher, base_facts, hearts, chosen, base_rows, [])
+                                          chosen, hearts, episodes, seed, act, args.parallel, log,
+                                          settled['pins']['base'], base_draws)
+        base_record = make_record(base_teacher, base_facts, hearts, chosen, base_rows, [], in_force or base_draws,
+                                  drew)
         write_json_atomic(out / 'base.record.json', base_record)
         progress(2, sides, unit='sides')
     else:
@@ -1254,6 +1539,29 @@ def main(argv=None) -> int:
             file_record(out / 'base.record.json', base_teacher['name'], log)
     print(card(check))
     log(f"[teacher-check] {check['verdict']}: {out / 'card.md'}")
+    return 0
+
+
+def stamp_draws(path: Path, root: Path, log) -> int:
+    """``--stamp-draws RECORD --base-code ROOT``: writes into a record filed before the draws were kept what its
+    resets drew, asked of ``root``, the checkout it was played on (refused when that checkout's code is not the
+    record's: another commit may draw otherwise)."""
+    from ..events import write_json_atomic  # pylint: disable=import-outside-toplevel
+    record = json.loads(path.read_text(encoding='utf-8'))
+    found = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=root, capture_output=True, text=True,
+                           check=False).stdout.strip()
+    if found != record.get('code'):
+        raise SystemExit(f"--stamp-draws: {root} is at {found or 'no commit'}, and {path} was played on "
+                         f"{record.get('code')}: ask the checkout it was played on (--base-code)")
+    keys = list(record['states'])
+    try:
+        record['draws'] = resolved_draws(root, code_tasks(root, keys), record['states'])
+    except DrawsError as error:
+        raise SystemExit(f"--stamp-draws: {root} could not say what its tasks draw: {error}") from None
+    record['notes'] = (record.get('notes') or []) + [
+        f"its resets' draws were written in {time.strftime('%Y-%m-%d')} from {root} ({found}), after it was played"]
+    write_json_atomic(path, record)
+    log(f"[teacher-check] {path}: the draws of {', '.join(key.split('@')[0] for key in keys)} written")
     return 0
 
 
