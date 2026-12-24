@@ -19,6 +19,7 @@ mod external;
 mod game;
 mod policy;
 mod replay;
+mod reward_play;
 mod signals;
 mod theater;
 
@@ -416,6 +417,8 @@ mod _native {
     use crate::external::{PyExternalPolicy, PyExternalQueue};
     #[pymodule_export]
     use crate::emu::PyLiveGame;
+    #[pymodule_export]
+    use crate::reward_play::PyRewardPlay;
     #[pymodule_export]
     use crate::game::{
         PyChange, PyGame, PyGameState, PySnapshot, PyWatch, chase_blocks, chase_probe, danger_blocks, decode_ram,

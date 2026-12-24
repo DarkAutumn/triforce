@@ -289,7 +289,7 @@ fn record_keyframe<N: Nes, St: StateStore<N::State>>(
 
 /// A step's reward terms for the recording's reward stream (when it keeps one) and, when the step ended a
 /// training episode, its EPISODE event: `ended` is (ending, outcome class, terminated, truncated).
-fn record_rewards<N: Nes>(
+pub(super) fn record_rewards<N: Nes>(
     nes: &mut PoolNes<N>,
     terms: impl Iterator<Item = (&'static str, f64)>,
     ended: Option<(&str, &str, bool, bool)>,

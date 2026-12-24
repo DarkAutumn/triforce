@@ -18,6 +18,7 @@ mod actor;
 mod envs;
 mod external;
 mod nes;
+pub mod reward_play;
 mod search;
 mod thinking;
 

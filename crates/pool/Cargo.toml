@@ -31,3 +31,7 @@ zelda = { path = "../zelda", features = ["zcore"] }
 [[test]]
 name = "zelda"
 required-features = ["zelda"]
+
+[[test]]
+name = "reward_play"
+required-features = ["zelda"]

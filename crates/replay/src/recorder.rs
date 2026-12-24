@@ -231,9 +231,16 @@ impl Recorder {
 
     /// The decision about to be executed (every decision of a recording has the same distribution size).
     pub fn decision(&mut self, t: &Thought<'_>) {
+        self.decision_at(self.frames(), t);
+    }
+
+    /// The decision executed from input frame `frame` (at or after the last decision's, at or before this frame): a
+    /// step closed after its frames played (reward play's steps by hand are read once they end).
+    pub fn decision_at(&mut self, frame: u32, t: &Thought<'_>) {
+        assert!(frame <= self.frames(), "a decision at frame {frame} is past the recording's {}", self.frames());
         let width = *self.distribution.get_or_insert(t.dist.len());
         assert_eq!(t.dist.len(), width, "every decision of a recording has the same distribution size");
-        let out = self.decisions.record(u32::try_from(self.inputs.len()).expect("a run under 2^32 frames"));
+        let out = self.decisions.record(frame);
         out.push(t.policy);
         self.acted[usize::from(t.policy / 64)] |= 1 << (t.policy % 64);
         out.extend_from_slice(&t.action);
