@@ -5270,3 +5270,11 @@ zelda it would be good to just not have too much code drift between parts that a
 a part both still have (CPU, PPU, bus, DMA, APU timing, MMC1, controllers) goes to both, each with its test; what we deleted, our speed
 work and the generated code stay here, TetaNES's features and its FCEUmm flag stay there. First use: the PPU address `v` kept to 15
 bits (`Scroll::increment`), found by the Contra project.
+
+## 2026-12-25 — The lean PPO update is the default
+
+FastUpdate's gate asked for deaths and hits within two standard errors at every door. Deaths passed; hits differ at four of ten
+doors, three with fewer and 7x1a with more (0.35 and 0.33 a visit against 0.31 and 0.32), so the rule as written was missed. The lead
+turned it on all the same: the gradient is the same to 2.5e-15, the rule counted rooms and not trainings (the two old twins fail it
+against each other), and the signs point both ways. 7x1a is read again with the drops arm. Two planners who didn't see each other's
+work wrote the plan (`~/zelda/fast-update.md` section 10): they agreed on every large gain.
