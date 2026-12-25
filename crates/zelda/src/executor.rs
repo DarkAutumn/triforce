@@ -1446,8 +1446,10 @@ impl<S> Executor<S> {
             }
             let status = m.read(ADDR_LINK_STATUS);
             // The shortcut cave (mode `$C`, the rocks' stairs): its init lays it out and walks Link in, as a cave's
-            // (asm:ModeCShortcut_Init_JumpTable), before play resumes (`IsUpdatingMode`). No route enters it yet.
-            let shortcut_entry = mode == crate::rocks::MODE_SHORTCUT && m.read(ADDR_IS_UPDATING_MODE) == 0;
+            // (asm:ModeCShortcut_Init_JumpTable), before play resumes (`IsUpdatingMode`). Only with the rocks' switch
+            // (`rock_pushes`, a route's; no route enters the cave yet): without it this loop is what it was.
+            let shortcut_entry =
+                self.rock_pushes && mode == crate::rocks::MODE_SHORTCUT && m.read(ADDR_IS_UPDATING_MODE) == 0;
             let other = held_out(m.ram(), start_location) || shortcut_entry || (halted && halts_next_frame(m));
             if other || status & 0xF0 == CATCH_POSE {
                 if self.capture_pre_entry && is_pre_entry(|a| m.read(a as usize)) {

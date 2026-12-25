@@ -723,6 +723,10 @@ pub struct GameMap {
     /// Each route's cheats beyond the items every route cheats (the cheated blue candle, Dec 11; [`Cheats`]:
     /// routes.yaml's top-level `cheats:`). A route it doesn't name cheats none of them.
     pub cheats: HashMap<String, Cheats>,
+    /// The route this map is for plays an out-of-bounds band: one of its rooms is `hud` (game.yaml, a route's own
+    /// entries). The switch of the band's MOVE rule (`crate::game::GameView::can_link_move`): off in every map
+    /// without such a room (`d3first`'s, the shared one), where MOVE's rule is the screen's alone.
+    pub plays_band: bool,
     /// The maps of the routes that play some rooms otherwise (game.yaml entries with `routes:`, phase X): this map's
     /// rooms with theirs over them ([`GameMap::route_map`]). Empty in a route's own map.
     route_maps: BTreeMap<String, Arc<GameMap>>,
@@ -2158,8 +2162,10 @@ impl GameMap {
             check_stretch_ways(route, &routes[route], list, &rooms)?;
         }
         let visits = routes.iter().map(|(name, steps)| (name.clone(), route_visits(steps))).collect();
+        let plays_band = rooms.values().any(|room| room.hud);
         let mut map = GameMap {
             rooms,
+            plays_band,
             routes,
             stretches,
             visits,

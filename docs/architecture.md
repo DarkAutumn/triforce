@@ -726,9 +726,11 @@ Link's state 0, no knockback, and
   from X `$10` ends at X `$F8`) and its block clip (N, S: 0x6d's T = Y `$2D` at X `$28`, the way back onto the play
   area); all jumps of the path search. A game.yaml W/E exit with `hud: true` is left over the status bar: the
   objective's targets are the band's edge (`room::band_exit_starts`) and `exit_is_correct` wants Link in the band
-  (0x6b's play-area E edge leads into 0x6c's W pocket). The mask's band rule (`GameView::can_link_move`) holds in
-  every overworld room, for a Link walked on from a `hud` room's band into its neighbour's; nothing else changes
-  outside `hud` rooms (`crates/zelda/tests/vwrap.rs`, `crates/env/tests/vwrap.rs`).
+  (0x6b's play-area E edge leads into 0x6c's W pocket). The mask's band rule (`GameView::can_link_move`) is the
+  route's: it holds only on a route that plays a band (`GameMap::plays_band`: a `hud` room in the route's own map),
+  and there in every overworld room, for a Link walked on from a `hud` room's band into its neighbour's; on every
+  other route (`d3first`) MOVE's rule and everything else is unchanged (`crates/zelda/tests/vwrap.rs`,
+  `crates/env/tests/vwrap.rs`, `crates/zelda/tests/any_percent.rs`).
 - **block clip** (dungeon, N or S; no ladder out): not in a doorway, X on the column line and inside the X border
   band, T the first grid point ahead (at most 16 pixels) whose N/S test is blocked by a square that also blocks 8
   pixels further (a 16-pixel square of blocks, statues or wall, never water `$F4`: with the ladder one square of
@@ -1475,15 +1477,24 @@ the granted units are used first, so a pickup over a cheated bomb still counts t
 (0x2c: Link leaves with exactly the 4 bombs he picked up, 1 cheated). Leaving the room takes back what the room still
 grants, never natural units nor a route's (above); elsewhere counts go up and down
 naturally. Visits count `keys_gained` on natural keys (`CheatLedger::natural`), so a cheated key is no gain.
-Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees, candles: the blue candle's flames, Dec 11): terminal
-`info['bombs'] = {used}` and `info['cheated'] = {bombs, keys, rupees, candles}` → training `bombs/used` and
+Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees: what every route counts): terminal
+`info['bombs'] = {used}` and `info['cheated'] = {bombs, keys, rupees}` → training `bombs/used` and
 `cheated/<item>` per episode (progress events too); eval records `bombs`, `cheated` and per-visit `bombs_used`,
 `cheated_<item>` → `mean_bombs_used`, `mean_cheated_<item>` (overall, per room and start state) and `visited_rooms`
 `bombs_used_per_visit`, `cheated_<item>_per_visit` (zelda-map's sidebar shows the non-zero ones); chain
-`RoomRecord.bombs_used`, `cheated_bombs/keys/rupees/candles` and `runner.chain_summary`'s `cheated_<item>` totals and
-`runs_with_cheated_<item>`; `triforce stats` (`run_stats`) per visit; a replay's CHEATS records (item 3 `candles`) and
+`RoomRecord.bombs_used`, `cheated_bombs/keys/rupees` and `runner.chain_summary`'s `cheated_<item>` totals and
+`runs_with_cheated_<item>`; `triforce stats` (`run_stats`) per visit; a replay's CHEATS records and
 VISIT records; room events carry the run's `cheated` dict, shown in the watch player's footer (`cheated: 2 bombs, 1
-key, 1 candle`, when any): such a game wasn't beaten naturally.
+key`, when any): such a game wasn't beaten naturally.
+**Which items a record names is the route's** (`zelda::cheats::Counted`, Dec 24; the owner, Dec 22: any% never
+carries 100%'s items): a route whose routes.yaml `cheats:` turns the blue candle's on counts `candles` beside the
+three, and then, only then, its records carry it: `info['cheated']['candles']`, a room record's and a visit's
+`cheated_candles`, a replay's META `cheat_items` (the names its CHEATS `item` byte indexes; a reader knows all
+four, `replay::CHEAT_ITEMS`), `_native.route_cheat_items(route)`, `runner.ROUTE_CHEAT_ITEMS`. The ledger that made
+the counts says which (`ItemCounts::counted`, set from the route when it starts). No route has the cheat, so every
+record today is as it was before the candle cheat was built; the statistics that tabulate cheated items
+(`run_stats`, `room_stats`, `land`'s rule, `evaluate`) read the three and learn a route's own item when a route has
+one.
 
 Bomb use (`zelda::bombs::BombStats`, `_native.BOMB_STATS`, the owner Nov 11): `placed`, `hits` (credited to the placing
 step: every session looks ahead for bombs), `misses` (placed, no hit), `damage` (dealt by those hits, in wood-sword

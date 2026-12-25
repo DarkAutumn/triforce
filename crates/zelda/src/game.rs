@@ -1148,10 +1148,11 @@ impl GameView {
         }
         // Past the top or bottom screen bound (the out-of-bounds band, `crate::room::BAND_ROW`) the game's own lookup
         // decides (`crate::room::Room::game_walkable`): no N or S edge test matches there, and on the W and E bounds the
-        // edge test changes the room whatever the tile (asm:Link_CheckScreenEdge). In every overworld room, not only one
-        // whose band a route plays (game.yaml `hud`): from such a room's band Link walks on into its neighbours' (0x6b's
-        // W edge into 0x6a), where the mask must still be the game's; no other Link is ever there in play.
-        if self.level() == 0 && crate::room::in_band(py) {
+        // edge test changes the room whatever the tile (asm:Link_CheckScreenEdge). Only on a route that plays a band
+        // (`GameMap::plays_band`: a `hud` room in the route's own map), and there in every overworld room, not only
+        // the `hud` ones: from such a room's band Link walks on into its neighbours' (0x6b's W edge into 0x6a), where
+        // the mask must still be the game's. On every other route (`d3first`) MOVE's rule is what it was.
+        if self.level() == 0 && self.game_map().plays_band && crate::room::in_band(py) {
             return match direction {
                 Direction::E if px == OW_EDGE_E => true,
                 Direction::W if px == OW_EDGE_W => true,
