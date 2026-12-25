@@ -2516,16 +2516,32 @@ impl GameData {
             // The rooms any route plays with the tag (a route's own game.yaml rooms included, phase X), but the
             // rooms a route tags that its own task lists beyond the family's: those are that task's to list. (A
             // route's task is not otherwise held to its rooms, as it never was: `d3first`'s files are read as before.)
-            let mut tagged: BTreeSet<MapLocation> = self.map.rooms_for_specialist(name).into_iter().collect();
+            let shared: BTreeSet<MapLocation> = self.map.rooms_for_specialist(name).into_iter().collect();
+            let mut tagged = shared.clone();
+            // What to say of a room only one route tags that no file lists: where it belongs, and whether the route's
+            // own task is there at all (a copy of the data with the families' files alone lacks it).
+            let mut unlisted = String::new();
             for route in self.map.routes.keys() {
-                let own: &[MapLocation] =
-                    self.chain_specialists.get(route).and_then(|tasks| tasks.get(name)).map_or(&[], |task| &task.rooms);
-                let played = self.map.for_route(route).rooms_for_specialist(name);
-                tagged.extend(played.into_iter().filter(|room| rooms.contains(room) || !own.contains(room)));
+                let task = self.chain_specialists.get(route).and_then(|tasks| tasks.get(name));
+                let own: &[MapLocation] = task.map_or(&[], |task| &task.rooms);
+                for room in self.map.for_route(route).rooms_for_specialist(name) {
+                    if !rooms.contains(&room) && own.contains(&room) {
+                        continue;
+                    }
+                    if !rooms.contains(&room) && !shared.contains(&room) && tagged.insert(room) {
+                        let file = format!("specialists/{route}/{name}.yaml");
+                        let state = if task.is_some() { "does not list it" } else { "is missing" };
+                        unlisted.push_str(&format!(
+                            "; {room} is tagged only in {route}'s own game.yaml rooms: it belongs in that route's own \
+                             task, {file} (the family's rooms and this one), which {state}"
+                        ));
+                    }
+                    tagged.insert(room);
+                }
             }
             if rooms != tagged {
                 return err(format!(
-                    "specialists/{name}.yaml: rooms: {} != game.yaml rooms tagged `specialist: {name}` {}",
+                    "specialists/{name}.yaml: rooms: {} != game.yaml rooms tagged `specialist: {name}` {}{unlisted}",
                     fmt_rooms(&rooms),
                     fmt_rooms(&tagged)
                 ));
