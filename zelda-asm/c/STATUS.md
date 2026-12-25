@@ -29,14 +29,14 @@ the sound driver (bank 0), and the title, the file menus, saving, the ending and
 Play reaches little of this code on its own (a recorded game enters a name once and ends once), so more of the
 proof here stands on calls started at a routine's entry and on states with bytes written in than in the other
 banks; each row says where. "Default sweep" is the same number of swept calls per routine as the other banks
-(40). Four files have fewer or none, because their routines read whole save files and a swept call is rerun for
-every value of every byte read; the run with the default number is owed for each.
+(40). Two files have none, because their routines read whole save files and a swept call is rerun for every
+value of every byte read; the run with swept calls is owed for both.
 
 | File | State |
 |---|---|
 | `bank2/common-patterns.c` | proven (default sweep) |
 | `bank2/demo-tables-init.c` | proven (default sweep) |
-| `bank2/mode0-demo.c` | proven at sweep 2 (`Mode0Demo_Update_Sub2` reads the save files and formats them; it runs longer than a frame, so it has no recorded calls of its own); the default sweep is owed |
+| `bank2/mode0-demo.c` | proven (default sweep); `Mode0Demo_Update_Sub2` reads the save files and formats them: it runs longer than a frame, so it has no recorded calls of its own |
 | `bank2/demo-story-scroll.c` | proven (default sweep) |
 | `bank2/title-animation.c` | proven (default sweep) |
 | `bank2/register-eliminate-init.c` | proven (default sweep) |
