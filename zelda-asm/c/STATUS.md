@@ -49,7 +49,7 @@ run with the default number is owed.
 | `bank2/mode1-menu-update.c` | proven at sweep 4 (`Mode1Menu_Update_Sub1Load` copies a whole save file); the default sweep is owed |
 | `bank2/moded-save.c` | not proven |
 | `bank2/mode13-ending-init.c` | proven (default sweep) |
-| `bank2/mode13-win-game.c` | not proven |
+| `bank2/mode13-win-game.c` | proven (default sweep) |
 | `bank2/credits.c` | not proven |
 | `bank2/second-quest-bank-stub.c` | proven (default sweep), on added calls only: no recorded call of `Profile_SwitchToSecondQuest` fell on a frame the recording steps; 2 of its 35 changed instructions are accepted as unable to change a result, over the 5% the other files keep to |
 | `bank0/drive-audio-tune0.c` | not proven |
