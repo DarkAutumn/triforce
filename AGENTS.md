@@ -763,6 +763,13 @@ Other agents can skip this section: these rules are the lead's own duties.
   build stamps each module with the sources it was built from; the queued tools refuse a module without that stamp
   or older than its sources (round 40, `triforce.build`): rebuild with `triforce job build`. A stale `trivideo` is
   said on stderr when it is imported and as the note `video-stale` at job starts.
+- **What plays the emulator (Dec 25): Zelda's own code as generated Rust** (`crates/zcore/src/units/`, written by
+  `cargo run --release -p units -- write`, never by hand; the runtime is `zcore::units`), with the interpreter as the
+  fallback and the judge: the same machine, every byte and cycle, at a fourteenth of the work.
+  `TRIFORCE_ZCORE_UNITS=0|1|check` picks the interpreter, the units (default) or both with every frame compared; a
+  manifest and a replay's META say which (`zcore`). A change to a chip in zcore is judged by the goldens on both engines; a
+  change to the counters or deadlines changes `units.rs` too. Once a version, play some of its official games in `check`
+  (docs/performance.md "Zelda's own code as Rust").
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python` (`pytest -q -n 8
   --dist worksteal tests`: eight processes, pytest-xdist; about a minute on a quiet machine, 7 minutes in one process:
   `-- -n 0`), `asm` (`pytest -q zelda-asm/tools`), `check` (`asm.py check`), `rust` (`cargo test --profile release-tests

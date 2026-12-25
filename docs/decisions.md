@@ -5253,3 +5253,12 @@ frame of every test game equal, so training and official games can both use it. 
 (lag frames, and so luck, depend on them) and 31,000 more lines to keep right. A senior review of the spec, of the first slice and of
 the whole before it lands. ratnes itself is not adopted (`~/zelda/ratnes.md`); two checks it suggested run beside this (a published
 movie on zcore, our record on another emulator: agent MovieCheck).
+
+## 2026-12-25 — The generated engine plays by default
+
+Built, proven and reviewed the day it was approved (agent RustZelda; the spec and its two senior reviews: `~/zelda/rust-zelda.md`).
+A headless frame of recorded play costs 106,000 host instructions, 1,452,000 this morning. The lead turned it on with its landing,
+not a version later: the 5,000 official games of 2.0.6.0 replay to the same machine, 54 of them compared whole at every frame, and
+what no recording ever ran (165 of 4,309 units) is held by drawn states around every unit. The interpreter stays, one switch away.
+Beside it: ratnes is not adopted (`~/zelda/banked-bench.md`: its simulator is x27 but misses lag frames); a published movie and our
+record were played across emulators (`~/zelda/movie-check.md`) with no fault found in zcore.
