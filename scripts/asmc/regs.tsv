@@ -295,7 +295,7 @@ Mode0Demo_Animate_Phase1_Sub4	-	-	no
 Mode0Demo_Animate_Phase1_DrawObjects	-	-	no	
 Title_AnimateSpritesAndGlow	-	-	no	
 Title_UpdateWaterfall	-	-	no	
-Title_DrawWaterfallWave	X	XC	no	
+Title_DrawWaterfallWave	X	C	yes	
 Title_DrawWaterfallCrest	C	-	no	
 Mode0Demo_Animate_Phase0_Sub1	-	-	no	
 Save_FetchFileBAddressSet	-	-	no	
