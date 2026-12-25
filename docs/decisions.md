@@ -5262,3 +5262,11 @@ not a version later: the 5,000 official games of 2.0.6.0 replay to the same mach
 what no recording ever ran (165 of 4,309 units) is held by drawn states around every unit. The interpreter stays, one switch away.
 Beside it: ratnes is not adopted (`~/zelda/banked-bench.md`: its simulator is x27 but misses lag frames); a published movie and our
 record were played across emulators (`~/zelda/movie-check.md`) with no fault found in zcore.
+
+## 2026-12-25 — zcore and the TetaNES fork are kept in step
+
+The owner: "I'd like matching code in tetanes and this project, more or less. Ours is trimmed down, and even if it doesn't matter to
+zelda it would be good to just not have too much code drift between parts that are still overlapping." The rule: a correctness fix in
+a part both still have (CPU, PPU, bus, DMA, APU timing, MMC1, controllers) goes to both, each with its test; what we deleted, our speed
+work and the generated code stay here, TetaNES's features and its FCEUmm flag stay there. First use: the PPU address `v` kept to 15
+bits (`Scroll::increment`), found by the Contra project.
