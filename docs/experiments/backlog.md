@@ -1842,7 +1842,7 @@ here is scheduled; each names its first test.
   decisions (up to 63 in a row), 9x14 8.9%. No path: ox55 N 47%, 3x4a E 28%, 7x0d W 23%, 8x3f W 22%. For the next
   observation schema: a longer scale, and "no path" told apart from "far".
 - **RewardHunt's shortlist (Dec 22; `~/zelda/research/reward-hunt/README.md`, 92 of 2.0.5.0's games scored with
-  training's own rewards; tool `crates/pool/examples/reward_score.rs`, on `r46-int` since Dec 24):**
+  training's own rewards; tool `crates/pool/examples/reward_score.rs`, on `main` since Dec 24):**
   - **A stall is nearly free in 29 of 34 tasks:** standing still for ever costs at most 2.6 discounted, and a stall
     cutoff is not a failure in goriya, wallmaster, like-like and lanmola (the mechanism exists since round 34). 7x28's
     stuck visit is worth -0.45 at entry (a clean pass +12.7); 14 of the 25 slowest wins stood 2.3 to 5.5 minutes in

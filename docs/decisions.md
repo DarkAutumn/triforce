@@ -5019,7 +5019,7 @@ holds the research, the design and the proof.
   the run folder, its metrics' SHA-256, its checkpoints, the settings and the SHA-256 of `lab/health.py`.
 - Not decided: the learning rate after a rollback. `--rollback-lr-factor` is on branch `genfixes` (`6e806808`), off
   and recipe; it is left out of 2.0.6.0's PPO worktree and merged after it is cut. No run uses it until measured.
-  (Dec 24: on `r46-int`, off; its two settings are written into a recipe only when set, so an older run needs no
+  (Dec 24: on `main` after `v2.0.6.0`, off; its two settings are written into a recipe only when set, so an older run needs no
   `--except`.)
 
 ## 2026-12-22 — The demonstration sample is taken by strata (GenFixes; for the next generation)
@@ -5069,7 +5069,7 @@ holds the research, the design and the proof.
   run; any% is today's `d3first` (the owner, Dec 22). The questions two routes raise:
   `~/zelda/research/hundred/TWO-ROUTES.md` §5.
 
-## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md`; on `r46-int` since Dec 24)
+## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md`; on `main` since Dec 24)
 
 - **What it is:** where a teacher has a live weapon bomb, the swings that would spoil it are taken out of the
   teacher's distribution in stage 2's recordings, and not played when the teacher acts. A swing is refused when the
@@ -5084,7 +5084,7 @@ holds the research, the design and the proof.
   `6d5323e0`), beside a seed-2 plain student as the measure of student-to-student spread. Whole games decide. A probe
   set on unseen seeds reads each student's probability on the refused swings. The signal is thin (about 1% of the
   Olive Garden's rows edited): a trainer flag that weights the edited rows is prepared (`stage2-weight`,
-  `66c9ad0d`; on `r46-int` since Dec 24, `--edited-weight`) and used only if the twin does not learn it.
+  `66c9ad0d`; on `main` since Dec 24, `--edited-weight`) and used only if the twin does not learn it.
 
 ## 2026-12-22 — The owner's answers: the stall arm, the reward shortlist, any% and 100%
 
@@ -5140,7 +5140,7 @@ price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at
 - **The bomb rules stay as they are** (backlog, "The bomb ledger of the route": three sets of limits played with the
   student; the owner's to change).
 - **Not in this landing:** the spoil aid, the weighted loss and the reward scorer (branches `spoil-aid`, `stage2-weight`,
-  `reward-hunt`), and the 100% route (`hundred2`). (The first three are on `r46-int` since Dec 24, each off unless
+  `reward-hunt`), and the 100% route (`hundred2`). (The first three are on `main` since Dec 24, after the tag, each off unless
   asked for, brought over by cherry-pick.)
 
 ## 2026-12-24 — 2.0.6.0 is `gen7-one/r3c1-s1` (the lead)
@@ -5166,3 +5166,14 @@ price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at
 - **What it is not:** a rate. It is one game of the 3,000 this network played before the landing, and it is outside the official
   sets (seeds 0-4999), so it is filed beside them as the version's record run and not as their best:
   `~/triforce-shared/replays/2.0.6.0/best/record-uncheated-under-30/`, and in `replays/`.
+
+## 2026-12-24 — Finished side work lands between versions (the owner)
+
+"I think we are going to wrap up this side work before the NEXT version, which we haven't even started, so it doesn't need to
+wait on that landing. I do want you to review and make sure the result is sensical and committed/pushed in a good place."
+2.0.6.0 was landed and tagged first (`v2.0.6.0`, `24848f2b`); what follows it on main is outside the version. A piece lands when the
+lead has reviewed it and its suites pass; tools and options that are off by default bump nothing. First, the same day: the spoil
+aid, the weighted loss, the lower learning rate after a rollback, a chain's stop at the first cheat with its room limit, the reward
+scorer and the bomb read over whole games. With every option off, ten whole games and a short training are what they were. To come,
+each on its own review: the disassembly's C (`asmc-4`), the 100% route (`hundred3`, which must leave any% untouched), the reward
+hunt's tool.

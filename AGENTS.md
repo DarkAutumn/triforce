@@ -43,7 +43,7 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   `gen7-teachers`.
 - **For the next generation, built and not used in 2.0.6.0:** 7x1b W and Patra as teachers of their own (`groups.yaml`);
   the demonstration sample by strata; the 7x0d teacher on the walking potential that is held through a gap. On
-  `r46-int` since Dec 24, each off unless asked for: the spoil aid (`docs/spoil-aid.md`, `--spoil-aid`) and the
+  `main` since Dec 24, after the tag (so not in `v2.0.6.0`), each off unless asked for: the spoil aid (`docs/spoil-aid.md`, `--spoil-aid`) and the
   weighted loss (`--edited-weight`), the lower learning rate after a rollback (`--rollback-lr-factor`), a chain's stop
   at the first cheat and its room limit (`scripts/clean_games.py`); and two tools, the reward scorer
   (`crates/pool/examples/reward_score.rs`) and the bomb read over whole games (`teacher bombs --games`).
@@ -388,7 +388,10 @@ Other agents can skip this section: these rules are the lead's own duties.
   **Work stays on work branches; main gets only themed landings** (the owner, Dec 10: "I want work to be isolated to
   work branches/worktrees and smartly put back on main. You can push main after integrating themed commits, not these
   tiny commits though"): docs, backlog, AGENTS.md and plan edits are committed on the integration branch (or the work's
-  own branch) and reach main with the next themed landing. An edit to main the lead truly has to make (for a subagent to
+  own branch) and reach main with the next themed landing. **Finished side work between versions doesn't wait for the next
+  version** (the owner, Dec 24): reviewed by the lead, its suites green, it lands on main as its own themed commits after
+  the last version's tag; while nothing else is on the integration branch, main is fast-forwarded to it, so the work
+  branches cut from it keep a shared history. An edit to main the lead truly has to make (for a subagent to
   read, say) is never pushed and is taken out again when the themes are integrated; even that is to be avoided.
   **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead does
   all merging and integrating: agents commit on their own branch and report; nobody else merges into the integration
