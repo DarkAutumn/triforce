@@ -54,10 +54,13 @@ def test_the_route_and_families():
     # the leg to Dungeon 7 and Dungeon 7, round 26: scouted as the route d7, merged Nov 16; the magic sword and
     # Dungeon 6, round 27: scouted as the route d6, merged Nov 18; the leg to Dungeon 8 and Dungeon 8, round 28, and the
     # leg to Dungeon 9, Dungeon 9, Ganon and Zelda, round 29: scouted as the routes d8 and d9, merged at 1.9.0.0);
-    # d3first (phase X) beside it, its own start states; clips-gauntlet is round 21's experiment route (two targets
-    # per room and entry, drawn by a specialist naming it).
-    assert native.routes() == [native.DEFAULT_ROUTE, 'd3first', 'clips-gauntlet'] and native.DEFAULT_ROUTE == 'd2first'
+    # d3first (phase X) beside it, its own start states; hundred-a (Dec 22) is the first part of the owner's 100%
+    # route (the draft `hundred`), to Level 2's triforce, its start states the namespace `hundred`; clips-gauntlet is
+    # round 21's experiment route (two targets per room and entry, drawn by a specialist naming it).
+    assert native.routes() == [native.DEFAULT_ROUTE, 'd3first', 'hundred-a', 'clips-gauntlet']
+    assert native.DEFAULT_ROUTE == 'd2first'
     assert native.route_namespace('d3first') == 'd3first' and native.route_namespace('d2first') is None
+    assert native.route_namespace('hundred-a') == 'hundred'
     assert sorted(native.families()) == list_specialists()
 
 
@@ -122,6 +125,28 @@ def _route_ledger():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_3x4b_key_taken_by_d3first_and_left_by_the_hundred_draft():
+    """The owner, Dec 15: "in the 100% route we should skip the 4b key [...] The any% route is still using that key,
+    the 100% route isn't."  d3first's 3:0x4b step takes its key (round 39's ledger, unchanged); the `hundred` draft's
+    own 3:0x4b step leaves it (`treasure: skip`), its W key door paid by 0x7b's key, and its ledger never runs short
+    before the magic key (8:0x0f): Levels 3, 4, 2 and 8 go down to 0, Level 8's spare is gone."""
+    ledger = _route_ledger()
+    d3first = ledger.route()
+    step = next(s for s in d3first if (s['level'], s['room']) == (3, 0x4B))
+    assert ledger.takes_treasure(step)
+    events = ledger.key_events(d3first, native.game_rooms('d3first'))
+    assert [(i, c, what) for i, room, c, what in events if room == '3:0x4b'] == [(10, 0, 'its key, W key door')]
+    steps, events, after = ledger.draft_key_ledger('hundred')
+    hundred_4b = next(s for s in steps if (s['level'], s['room']) == (3, 0x4B))
+    assert hundred_4b['treasure'] == 'skip'
+    assert [(i, c, what) for i, room, c, what in events if room == '3:0x4b'] == [(10, -1, 'W key door')]
+    assert min(after.values()) == 0
+    low = {level: min(after[s['index']] for s in steps if s['level'] == level) for level in range(1, 10)}
+    assert low == {1: 2, 2: 0, 3: 0, 4: 0, 5: 2, 6: 1, 7: 0, 8: 0, 9: 0}
+    magic = next(s['index'] for s in steps if (s['level'], s['room'], s['in_cave']) == (8, 0x0F, True))
+    assert all('magic key' in what or 'key door' not in what for i, _, _, what in events if i > magic)
 
 
 def test_d3first_plays_dungeon_9_without_the_red_ring():
@@ -408,8 +433,12 @@ def test_specialist_tags():
     assert [native.specialist_for(room) for room in own] == [None] * len(own)
     assert [native.specialist_for(room, 'd2first') for room in own] == [None] * len(own)
     d7 = {(7, room, False) for room in (0x79, 0x69, 0x59, 0x49, 0x38, 0x28, 0x18, 0x19, 0x1a, 0x1b, 0x29, 0x2b)}
+    # 2:0x4f (the magic boomerang's Blue Goriyas) and 2:0x3f are hundred-a's alone: tagged in its own game.yaml
+    # entries and listed by its own tasks (specialists/hundred-a/), not by the families every route shares.
     assert {tuple(r) for r in native.families()['goriya']} == {(1, 0x44, False), (1, 0x23, False),
                                                                 (2, 0x5e, False), (2, 0x1e, False)} | d7
+    assert native.specialist_for((2, 0x4f)) is None and native.specialist_for((2, 0x4f), 'd3first') is None
+    assert [native.specialist_for(room, 'hundred-a') for room in [(2, 0x4f), (2, 0x3f)]] == ['goriya', 'trap-room']
 
 
 def test_d2_then_the_heart_and_white_sword_then_the_d1_triforce():

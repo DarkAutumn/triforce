@@ -560,10 +560,26 @@ fn config_rooms_match_game_yaml_tags_and_routes() {
     for (name, config) in &data.specialists {
         assert_eq!(&config.name, name);
         let rooms: HashSet<MapLocation> = config.rooms.iter().copied().collect();
-        // Tagged on any route's map (phase X: d3first's own game.yaml rooms are its map's only).
-        let tagged: HashSet<MapLocation> =
-            data.map.played_maps().flat_map(|m| m.rooms_for_specialist(name)).collect();
+        // Tagged on any route's map (phase X: d3first's own game.yaml rooms are its map's only), but the rooms a
+        // route's own task lists beyond the family's (`hundred-a`'s 2:0x4f and 2:0x3f): those are that task's.
+        let own: HashSet<MapLocation> = data
+            .chain_specialists
+            .values()
+            .filter_map(|tasks| tasks.get(name))
+            .flat_map(|task| task.rooms.iter().copied())
+            .filter(|room| !rooms.contains(room))
+            .collect();
+        let tagged: HashSet<MapLocation> = data
+            .map
+            .played_maps()
+            .flat_map(|m| m.rooms_for_specialist(name))
+            .filter(|room| !own.contains(room))
+            .collect();
         assert_eq!(rooms, tagged, "{name}: rooms must be tagged in game.yaml");
+        if matches!(name.as_str(), "goriya" | "trap-room") {
+            let room = MapLocation::new(2, if name == "goriya" { 0x4f } else { 0x3f }, false);
+            assert!(own.contains(&room) && data.map.for_route("hundred-a").rooms_for_specialist(name).contains(&room));
+        }
         let formatted: HashSet<String> = config.rooms.iter().map(|r| format_room(*r)).collect();
         let family: HashSet<String> = families[name.as_str()]
             .as_sequence()

@@ -246,16 +246,10 @@ pub fn next(kind: ActionKind, d: Direction, s: &Link) -> Next {
     let facing = s.dir;
     let want = d.value();
     let survives = |f: u8| button_survives(s.level, f, s.x, s.y, b_item);
-    // Held by a Like-Like the directions are discarded; knocked back they are read but not turned into a facing.
-    let turns = !(s.paralyzed || s.shoved);
     match kind {
         ActionKind::Sword | ActionKind::Beams => {
-            let same_axis = axis(facing) == axis(want);
-            let in_doorway = s.in_dungeon_room() && s.doorway != 0;
-            let turns_now = facing == want || (turns && (same_axis || (s.offset == 0 && !in_doorway)));
-            if turns_now && survives(facing) {
-                let held = if facing == want { 0 } else { direction_buttons(d) };
-                return Next::Press(buttons::A | held);
+            if let Some(press) = swing(buttons::A, d, s, false) {
+                return press;
             }
         }
         ActionKind::Boomerang => {
@@ -275,6 +269,40 @@ pub fn next(kind: ActionKind, d: Direction, s: &Link) -> Next {
         ActionKind::Recorder => {}
         ActionKind::Move | ActionKind::Wait | ActionKind::Clip => return Next::Impossible,
     }
+    turn(d, s)
+}
+
+/// The next input of a wand swing in `d` (`crate::wand`; no action kind names it yet): the sword's press with B. The
+/// rod takes Link's facing every frame as the sword does (asm:Sword_UpdateSwordOrRod), and B is read before the
+/// direction rules (asm:Link_HandleInput), so `d`+B on one frame turns Link and swings `d`; asm:Link_FilterInput drops
+/// B in the inner band as well as the outer.
+pub fn next_wand(d: Direction, s: &Link) -> Next {
+    swing(buttons::B, d, s, true).unwrap_or_else(|| turn(d, s))
+}
+
+/// A swing's press (the sword with A, the wand with B): `d` with the button turns Link on the press's frame and the
+/// weapon takes his facing, where the game turns him at once (on a grid point outside a doorway, or along his axis)
+/// and his facing's border band lets the button through. Held by a Like-Like the directions are discarded; knocked
+/// back they are read but not turned into a facing. None: turn first ([`turn`]).
+fn swing(button: u8, d: Direction, s: &Link, b_item: bool) -> Option<Next> {
+    let (facing, want) = (s.dir, d.value());
+    let turns = !(s.paralyzed || s.shoved);
+    let same_axis = axis(facing) == axis(want);
+    let in_doorway = s.in_dungeon_room() && s.doorway != 0;
+    let turns_now = facing == want || (turns && (same_axis || (s.offset == 0 && !in_doorway)));
+    if turns_now && button_survives(s.level, facing, s.x, s.y, b_item) {
+        let held = if facing == want { 0 } else { direction_buttons(d) };
+        return Some(Next::Press(button | held));
+    }
+    None
+}
+
+/// The turn an attack in `d` needs before its press: one frame of [`facing_for`]`(d)`, unless Link can't turn (held,
+/// knocked back, already facing it: his band drops the button) or a sideways press in a doorway facing out of the
+/// room would walk him through the door.
+fn turn(d: Direction, s: &Link) -> Next {
+    let facing = s.dir;
+    let turns = !(s.paralyzed || s.shoved);
     let target = facing_for(d);
     if !turns || facing == target.value() {
         return Next::Impossible;
@@ -601,13 +629,17 @@ fn door_touch(view: &GameView, dir: u8) -> Touch {
         DoorType::FalseWall | DoorType::FalseWall2 => Touch::Blocks,
         DoorType::Bomb if opened => Touch::LeavesRoom,
         DoorType::Bomb => Touch::Blocks,
-        DoorType::Key | DoorType::Key2 if opened => Touch::Passes,
-        // A door command running lets Link through a closed locked door once his timer is out (to the next room).
-        DoorType::Key | DoorType::Key2 if command => {
-            if timer != 0 { Touch::Blocks } else { Touch::LeavesRoom }
+        // asm:Door_TouchKey, read by `crate::locks` (the reader the emulator tests check): a door command running lets
+        // Link through a closed locked door once his timer is out (to the next room); the magic key or a key opens it.
+        DoorType::Key | DoorType::Key2 => {
+            use crate::locks::KeyDoorTouch;
+            match crate::locks::locked_door_touch(view, d) {
+                KeyDoorTouch::Open => Touch::Passes,
+                KeyDoorTouch::PassesShut => Touch::LeavesRoom,
+                KeyDoorTouch::MagicKey | KeyDoorTouch::SpendsKey => Touch::Unlocks,
+                KeyDoorTouch::Waits | KeyDoorTouch::Blocks => Touch::Blocks,
+            }
         }
-        DoorType::Key | DoorType::Key2 if view.keys() > 0 || view.magic_key() => Touch::Unlocks,
-        DoorType::Key | DoorType::Key2 => Touch::Blocks,
         DoorType::Shutter if command || !opened => Touch::Blocks,
         DoorType::Shutter if view.peek(ADDR_SHUTTER_TOUCHED) & dir != 0 => unless_timer,
         DoorType::Shutter => Touch::Passes,
@@ -638,29 +670,68 @@ pub fn press(view: &GameView, kind: ActionKind, d: Direction) -> Option<(u32, Li
 }
 
 fn simulate(view: &GameView, kind: ActionKind, d: Direction) -> Result<(u32, Link), Refusal> {
+    let other = matches!(kind, ActionKind::Move | ActionKind::Wait | ActionKind::Clip);
+    let refusal = |s: &Link| {
+        if other {
+            Refusal::Other
+        } else if kind == ActionKind::Recorder {
+            Refusal::Band
+        } else {
+            held_band_or_doorway(s, d)
+        }
+    };
+    simulate_with(view, |s| next(kind, d, s), refusal)
+}
+
+/// Why an attack in `d` that can't be made from `s` is refused: Link is held, his band drops the button facing the
+/// way he must, or a doorway keeps him from turning.
+fn held_band_or_doorway(s: &Link, d: Direction) -> Refusal {
+    if s.paralyzed || s.shoved {
+        Refusal::Held
+    } else if s.dir == facing_for(d).value() {
+        Refusal::Band
+    } else {
+        Refusal::Doorway
+    }
+}
+
+/// Plays `next`'s inputs on the input model from `view` until the press: (turn frames, Link at the press), or why not.
+fn simulate_with(
+    view: &GameView,
+    next: impl Fn(&Link) -> Next,
+    refusal: impl Fn(&Link) -> Refusal,
+) -> Result<(u32, Link), Refusal> {
     let mut s = Link::read(&view.ram()[..0x800]);
     for frames in 0..=MAX_TURN_FRAMES {
-        match next(kind, d, &s) {
+        match next(&s) {
             Next::Press(press) if press_leaves(view, &s, press) => return Err(Refusal::Leaves),
             Next::Press(_) => return Ok((frames, s)),
-            Next::Impossible => {
-                let target = facing_for(d).value();
-                return Err(if matches!(kind, ActionKind::Move | ActionKind::Wait | ActionKind::Clip) {
-                    Refusal::Other
-                } else if kind == ActionKind::Recorder {
-                    Refusal::Band
-                } else if s.paralyzed || s.shoved {
-                    Refusal::Held
-                } else if s.dir == target {
-                    Refusal::Band
-                } else {
-                    Refusal::Doorway
-                });
-            }
+            Next::Impossible => return Err(refusal(&s)),
             Next::Turn(t) => s = step(view, &s, t)?,
         }
     }
     Err(Refusal::Other)
+}
+
+/// [`plan`] for a wand swing in `d` ([`next_wand`]): its turn frames, or None where the buttons can't make it (or only
+/// by leaving the room or opening a door). Whether the wand is held and ready is `crate::wand::ready`'s.
+pub fn plan_wand(view: &GameView, d: Direction) -> Option<u32> {
+    explain_wand(view, d).ok()
+}
+
+/// [`plan_wand`] with the reason of a refusal.
+pub fn explain_wand(view: &GameView, d: Direction) -> Result<u32, Refusal> {
+    simulate_wand(view, d).map(|(frames, _)| frames)
+}
+
+/// [`plan_wand`]'s turn frames and Link (the input model) on the press's frame: the swing and its shot start from
+/// where he stands then.
+pub fn press_wand(view: &GameView, d: Direction) -> Option<(u32, Link)> {
+    simulate_wand(view, d).ok()
+}
+
+fn simulate_wand(view: &GameView, d: Direction) -> Result<(u32, Link), Refusal> {
+    simulate_with(view, |s| next_wand(d, s), |s| held_band_or_doorway(s, d))
 }
 
 #[cfg(test)]
@@ -719,5 +790,41 @@ mod tests {
         assert_eq!(next(ActionKind::Sword, Direction::E, &doorway), Next::Impossible);
         let leaving = Link { y: 0x55, doorway: UP, dir: DOWN, ..s };
         assert_eq!(next(ActionKind::Sword, Direction::E, &leaving), Next::Turn(Direction::E));
+    }
+
+    /// The wand swings as the sword does, with B: `d`+B on one frame, the turn first off the grid across the facing;
+    /// B dies in the inner band where A lives (facing right at X `$D1`, a dungeon).
+    #[test]
+    fn the_wand_swings_like_the_sword_with_b() {
+        let s = Link {
+            x: 0x78,
+            y: 0x8D,
+            dir: UP,
+            offset: 0,
+            frac: 0,
+            qspeed: 0x60,
+            doorway: 0,
+            go_straight: false,
+            paralyzed: false,
+            shoved: false,
+            ladder: 0,
+            state: 0,
+            level: 1,
+            mode: 5,
+        };
+        assert_eq!(next_wand(Direction::E, &s), Next::Press(buttons::B | buttons::RIGHT));
+        assert_eq!(next_wand(Direction::N, &s), Next::Press(buttons::B));
+        let off = Link { offset: -3, y: 0x8A, ..s };
+        assert_eq!(next_wand(Direction::E, &off), Next::Turn(Direction::E));
+        assert_eq!(next_wand(Direction::S, &off), Next::Press(buttons::B | buttons::DOWN));
+        let held = Link { paralyzed: true, ..s };
+        assert_eq!(next_wand(Direction::E, &held), Next::Impossible);
+        assert_eq!(next_wand(Direction::N, &held), Next::Press(buttons::B));
+        let band = Link { x: 0xD1, dir: RIGHT, ..s };
+        assert_eq!(next(ActionKind::Sword, Direction::E, &band), Next::Press(buttons::A));
+        assert_eq!(next_wand(Direction::E, &band), Next::Impossible);
+        // asm:Link_FilterInput tests the facing Link has when B is read, before the press's turn: he turns first.
+        assert_eq!(next_wand(Direction::N, &band), Next::Turn(Direction::N));
+        assert_eq!(next_wand(Direction::N, &Link { dir: UP, ..band }), Next::Press(buttons::B));
     }
 }

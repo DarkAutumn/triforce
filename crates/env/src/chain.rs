@@ -585,7 +585,7 @@ impl RoomRecord {
         if let Some(policy) = &self.policy {
             o.insert("policy".into(), json!(policy));
         }
-        for item in CheatItem::ALL {
+        for &item in self.cheated.items() {
             o.insert(format!("cheated_{}", item.name()), json!(self.cheated[item]));
         }
         for (name, value) in self.bombs.fields() {
@@ -1004,7 +1004,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let mut snapshot = pre_entry.clone();
         for item in CheatItem::ALL {
             if let Some(n) = self.left_with[item] {
-                N::poke_state(&mut snapshot.machine, item.var().addr(), n);
+                N::poke_state(&mut snapshot.machine, item.var().addr(), item.byte(i32::from(n)));
             }
         }
         std::fs::create_dir_all(&dir)

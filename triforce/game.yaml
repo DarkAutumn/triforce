@@ -1293,7 +1293,7 @@ rooms:
     rupees: 30
 - level: 0
   location: '0x3d'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   exits:
     cave:  # phase X (d3first, docs/routes/d3first-walks-b.md §3): the Armos stairs (d2first crosses the room S -> N,
       # E -> N and plays it without them)
@@ -1303,7 +1303,7 @@ rooms:
 - level: 0
   location: '0x3d'
   in_cave: true
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   specialist: ow-moblin
   exits:
     S:
@@ -2373,6 +2373,37 @@ rooms:
     contents: level-8
     how: burn
     tile: [20, 4]
+# The owner's 100% route (Dec 15; docs/routes/hundred.md "The tricks", zelda-asm/docs/mechanics.md "The vertical wrap and
+# the status bar"): out of 0x6b by the vertical screen wrap and E over the status bar through 0x6c into 0x6d.  `hud:
+# true` makes each room's out-of-bounds band part of the path search and offers its skips (`zelda::room::Room::with_hud`,
+# `zelda::clips::skip_target`): 0x6b's CLIP S at X $B8 (Link stops at Y $2D, over the status bar); 0x6c's CLIP W on
+# the band rows Y $25/$2D (the wrap stops at X $F8, from where N and W reach X $F0 on Y $05/$0D, then E); 0x6d's block
+# clip S at the band's edge (T = $2D at X $28: the barrier, the walk S stops on Y $2D on every column), then E to X
+# $30 and S into the play area W of the tree.  The E exits of 0x6b and 0x6c are left over the status bar (exit `hud`):
+# 0x6b's play-area E edge leads into 0x6c's W pocket, which never reaches 0x6c's E side.  Only the route's own rooms:
+# no other route's mask or way changes.
+- level: 0
+  location: '0x6b'
+  routes: [hundred]
+  hud: true
+  exits:
+    E:
+      level: 0
+      location: '0x6c'
+      hud: true
+- level: 0
+  location: '0x6c'
+  routes: [hundred]
+  hud: true
+  exits:
+    E:
+      level: 0
+      location: '0x6d'
+      hud: true
+- level: 0
+  location: '0x6d'
+  routes: [hundred]
+  hud: true
 - level: 0
   location: '0x6e'
   specialist: ow-moblin  # round 24: the coast stretch's plain way (mostly Moblins)
@@ -2557,7 +2588,7 @@ rooms:
     stakes: 10
 - level: 0
   location: '0x76'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   # Round 40 (the owner, Nov 23: "In 0x76 and 0x75 BOTH should be screen wrapped [...] to avoid needing to kill
   # anything"): on d3first the E screen wrap is the way W through 0x76.  Link comes in at the E edge; CLIP E there
   # lands him at X $00 (mechanics.md "Screen wrap (overworld)"), one MOVE W from 0x75, which he enters at its E edge
@@ -3149,6 +3180,10 @@ rooms:
   treasure: bombs
   bomb_walls: [N, S]
 - level: 2
+  location: '0x3f'
+  routes: [hundred-a]
+  specialist: trap-room  # the 100% route's first part: S -> W, its four bombs; four traps and four Blue Keese
+- level: 2
   location: '0x4e'
   specialist: d2-rope
   exits:
@@ -3181,6 +3216,16 @@ rooms:
     BlueGoriya: 3
   treasure: magic-boomerang
   bomb_walls: [N, S]
+- level: 2
+  location: '0x4f'
+  routes: [hundred-a]
+  specialist: goriya  # the 100% route's first part: W -> N, three Blue Goriyas for the magic boomerang, the N bomb wall
+  # The route leaves by the N bomb wall into 0x3f: a path search passes a bomb wall only in a `requires_bombs` room
+  # (or once it is open), so without this the route has no way N here and its walk stops (Dec 25: 12 attempts, none
+  # out). As in every room whose wall a route leaves through (4:0x11, 3:0x4c), it also means BOMB on demand at that
+  # wall with an empty bag (zelda::cheats), counted as a cheated bomb. On `hundred-a` only: the shared room and every
+  # other route are as they were. The owner's bomb rules for the 100% route are not written yet.
+  requires_bombs: true
 - level: 2
   location: '0x5e'
   specialist: goriya
@@ -3387,7 +3432,7 @@ rooms:
   trigger: kill-all-item  # attr F & 7 = 7
 - level: 3
   location: '0x4a'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   specialist: stalfos-keese-gel  # phase X: d3first's way in, E -> W, its 5 Blue Keese killed for the bombs
 - level: 3
   location: '0x4b'
@@ -3569,7 +3614,7 @@ rooms:
   stairs: [26, 10]
 - level: 3
   location: '0x69'
-  routes: [d3first]
+  routes: [d3first, hundred-a]
   # The owner's line (decisions 2026-11-23 "3:0x69 is crossed by a line"; round40.md "3:0x69 crossed by a line"): in
   # by the N door, E along the top row (Y $5D) to the block wall (X $90), S down that column to the stairs' row (Y
   # $8D), E to the stairs; out from the cellar's exit spot ($60, $8D; asm:Warp_CheckSubroomExit, the cellar's

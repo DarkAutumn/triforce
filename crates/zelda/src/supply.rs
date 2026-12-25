@@ -147,7 +147,7 @@ impl SupplyTracker {
             }
             let fairy = it.id == item::FAIRY;
             self.stats.fairies_dropped += u32::from(fairy);
-            let link = state.link.tile();
+            let link = state.path_tile();
             let to_objective = linger_wavefront(state, objective, None).get(link);
             let mut toward = objective.clone();
             toward.pbrs_targets = it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile).collect();

@@ -651,6 +651,7 @@ impl GameView {
                 .with_wrap_in(wrap_in)
                 .with_dock(room.and_then(|r| r.exits.values().find_map(|e| e.dock)))
                 .with_path_costs(room.map_or(&[], |r| r.path_costs.as_slice()))
+                .with_hud(room.is_some_and(|r| r.hud))
         })
     }
 
@@ -1002,6 +1003,13 @@ impl GameView {
         [0xBC, 0xBD].into_iter().any(|slot| self.peek(slot) & 0xF0 == 0x20)
     }
 
+    /// Link holds the blue candle (`InvCandle` 1) and its one fire of this room visit is made (`HasUsedCandle` $513,
+    /// set by every candle fire and zeroed on every room entry: asm:Candle_Wield, asm:Room_EnterCommon): the game
+    /// refuses the candle until the next room entry. Never with the red candle, which the flag does not limit.
+    pub fn blue_flame_used(&self) -> bool {
+        self.byte(Var::Candle) == 1 && self.byte(Var::CandleUsed) != 0
+    }
+
     /// Link stands at the mouth of his dungeon room's doorway in `direction`, on the grid point from which one more
     /// frame of that direction walks him into it ([`at_doorway_mouth`]).
     pub fn at_doorway_mouth(&self, direction: Direction) -> bool {
@@ -1057,15 +1065,21 @@ impl GameView {
     }
 
     /// The tile a walk toward a target plans from: off the grid, the tile of the grid point a press across Link's line
-    /// takes him to first ([`GameView::press_point`]; both ways across carry him to the same point), else his own.
-    /// The observation's target and the scripted walkers plan from it: from Link's own tile, the lowest step is often
-    /// the press across that the mask refuses there (2.0.2.0).
+    /// takes him to first ([`GameView::press_point`]; both ways across carry him to the same point), else his own
+    /// ([`GameView::path_tile`]). The observation's target and the scripted walkers plan from it: from Link's own
+    /// tile, the lowest step is often the press across that the mask refuses there (2.0.2.0).
     pub fn press_tile(&self) -> Tile {
         let across = match Direction::from_value(self.byte(Var::LinkDirection)) {
             Some(Direction::W | Direction::E) => Direction::N,
             _ => Direction::E,
         };
-        self.press_point(across).map_or(self.link.tile(), |(x, y)| Position::new(x, y).tile())
+        self.press_point(across).map_or(self.path_tile(), |(x, y)| self.room().link_tile(x, y))
+    }
+
+    /// Link's tile on the room's wavefronts: his own tile, but in the out-of-bounds band of a room the route plays it
+    /// in, its band tile (`crate::room::Room::link_tile`, game.yaml `hud`).
+    pub fn path_tile(&self) -> Tile {
+        self.room().link_tile(self.link.position.x, self.link.position.y)
     }
 
     /// The way a press across his line moves Link off the grid, facing `f` (asm:Link_ModifyDirOnGridLine cases 4-6):
@@ -1131,6 +1145,19 @@ impl GameView {
             && direction != dw.opposite()
         {
             return false;
+        }
+        // Past the top or bottom screen bound (the out-of-bounds band, `crate::room::BAND_ROW`) the game's own lookup
+        // decides (`crate::room::Room::game_walkable`): no N or S edge test matches there, and on the W and E bounds the
+        // edge test changes the room whatever the tile (asm:Link_CheckScreenEdge). Only on a route that plays a band
+        // (`GameMap::plays_band`: a `hud` room in the route's own map), and there in every overworld room, not only
+        // the `hud` ones: from such a room's band Link walks on into its neighbours' (0x6b's W edge into 0x6a), where
+        // the mask must still be the game's. On every other route (`d3first`) MOVE's rule is what it was.
+        if self.level() == 0 && self.game_map().plays_band && crate::room::in_band(py) {
+            return match direction {
+                Direction::E if px == OW_EDGE_E => true,
+                Direction::W if px == OW_EDGE_W => true,
+                _ => self.room().game_walkable(px, py, direction),
+            };
         }
         // Overworld: on or one step before the N/W screen edge a move scrolls to the next room
         // (asm:Link_CheckScreenEdge).
@@ -1327,7 +1354,7 @@ impl GameView {
         if self.room().is_door_tile_walkable(direction) || self.is_bomb_door_open(direction) {
             return true;
         }
-        self.is_door_locked(direction) && (self.keys() > 0 || self.magic_key())
+        self.is_door_locked(direction) && crate::locks::opens_locked_doors(self)
     }
 
     // --- Link: health ---
@@ -1688,9 +1715,15 @@ impl GameView {
     /// arrow ($BE) slots are free or hold a state with bit 7 (in $0F food, which a throw replaces; never in $12;
     /// asm:Boomerang_Wield, asm:Arrow_Wield), and Bomb_Wield finds a bomb slot ($BC/$BD). The food needs
     /// slot $0F empty (asm:Food_Wield: no boomerang out, no food down); the candle an empty $10 or $11 and, blue, no
-    /// fire yet in this room (asm:Candle_Wield, `HasUsedCandle` $513); the recorder no tune playing (`FluteTimer`
-    /// $3C; asm:Flute_Wield leaves Link's state at 0).
+    /// fire yet in this room (asm:Candle_Wield, [`GameView::blue_flame_used`]); the recorder no tune playing
+    /// (`FluteTimer` $3C; asm:Flute_Wield leaves Link's state at 0).
     pub fn weapon_ready(&self, kind: crate::enums::ActionKind) -> bool {
+        self.weapon_ready_with(kind, false)
+    }
+
+    /// [`GameView::weapon_ready`], the blue candle's used flame given back when `fresh_flame`: the cheated blue
+    /// candle (`crate::cheats::OnDemand::candle`) clears `HasUsedCandle` just before its CANDLE plays.
+    pub fn weapon_ready_with(&self, kind: crate::enums::ActionKind, fresh_flame: bool) -> bool {
         use crate::enums::ActionKind as K;
         if !matches!(self.link.status, 0 | 0x31) {
             return false;
@@ -1713,10 +1746,7 @@ impl GameView {
                 other == 0 || other >= 0x13
             }
             K::Food => self.peek(0xBB) == 0,
-            K::Candle => {
-                (self.peek(0xBC) == 0 || self.peek(0xBD) == 0)
-                    && (self.byte(Var::Candle) != 1 || self.peek(0x513) == 0)
-            }
+            K::Candle => (self.peek(0xBC) == 0 || self.peek(0xBD) == 0) && (fresh_flame || !self.blue_flame_used()),
             K::Recorder => self.peek(0x3C) == 0,
             K::Move | K::Wait | K::Clip => true,
         }

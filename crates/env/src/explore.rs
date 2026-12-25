@@ -198,7 +198,7 @@ pub fn cell_key(state: &GameView) -> CellKey {
 
 /// 8 / (8 + wavefront distance to the objective); 0 without a wavefront or when unreachable.
 pub fn closeness(state: &GameView, wavefront: Option<&Wavefront>) -> f64 {
-    match wavefront.and_then(|w| w.get(state.link.tile())) {
+    match wavefront.and_then(|w| w.get(state.path_tile())) {
         Some(d) => 8.0 / (8.0 + d as f64),
         None => 0.0,
     }

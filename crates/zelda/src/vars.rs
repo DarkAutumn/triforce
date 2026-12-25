@@ -102,6 +102,9 @@ vars! {
     Arrows = ("arrows", 0x659, false),
     Bow = ("bow", 0x65A, false),
     Candle = ("candle", 0x65B, false),
+    // `HasUsedCandle` ($513): 1 once a candle fire was made in this room; the blue candle then refuses
+    // (asm:Candle_Wield), and every room entry zeroes it (asm:Room_EnterCommon).
+    CandleUsed = ("candle_used", 0x513, false),
     Whistle = ("whistle", 0x65C, false),
     Food = ("food", 0x65D, false),
     Potion = ("potion", 0x65E, false),

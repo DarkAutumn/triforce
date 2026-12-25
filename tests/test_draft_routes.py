@@ -23,10 +23,36 @@ def problems_of(tmp_path, steps: str) -> list[str]:
 
 def test_the_shipped_drafts_hold_against_game_yaml():
     """Every draft step's exit is one of its room's and leads into the next step's room from the side it says.  Since
-    1.9.0.0 the first quest is all `d2first` and no draft is shipped."""
+    1.9.0.0 the first quest is all `d2first`; Dec 11 `hundred`, the 100% draft, is shipped."""
     from triforce import draft_routes
+    assert 'hundred' in draft_routes.names()
     for name in draft_routes.names():
         assert draft_routes.problems(draft_routes.steps(name)) == [], name
+
+
+def test_a_dock_warp_and_a_level_left_by_its_door_are_followed(tmp_path):
+    """d3first's dock warp out of 0x55's water sets Link down in 0x34 (Level 4's landing - $11); Level 1 left by its
+    start room's S door comes out of 0:0x37's cave.  A dock warp lands nowhere but a dock landing or a whirlwind's."""
+    assert problems_of(tmp_path, """\
+        - {level: 0, room: '0x55', entry: N, exit: recorder}
+        - {level: 0, room: '0x34', entry: recorder, exit: S}
+        - {level: 0, room: '0x44', entry: N, exit: end}
+        """) == []
+    assert problems_of(tmp_path, """\
+        - {level: 1, room: '0x73', entry: S, exit: S}
+        - {level: 0, room: '0x37', entry: cave, exit: end}
+        """) == []
+    found = problems_of(tmp_path, """\
+        - {level: 0, room: '0x55', entry: N, exit: recorder}
+        - {level: 0, room: '0x33', entry: recorder, exit: end}
+        """)
+    assert len(found) == 1 and 'sets Link down at a dungeon entrance or a dock landing' in found[0], found
+    # A dock landing is no landing for a play away from a dock's water.
+    found = problems_of(tmp_path, """\
+        - {level: 0, room: '0x54', entry: N, exit: recorder}
+        - {level: 0, room: '0x34', entry: recorder, exit: end}
+        """)
+    assert len(found) == 1 and 'sets Link down at a dungeon entrance, not in' in found[0], found
 
 
 def test_a_walk_a_wrap_exit_and_the_whirlwind_are_followed(tmp_path):
@@ -43,6 +69,40 @@ def test_a_walk_a_wrap_exit_and_the_whirlwind_are_followed(tmp_path):
         - {level: 0, room: '0x37', entry: recorder, exit: cave}
         - {level: 1, room: '0x73', entry: S, exit: end}
         """) == []
+
+
+def test_a_wrap_leaves_by_a_side_with_no_exit_into_the_room_beside_it(tmp_path):
+    """The owner's 100% route wraps out of 0x26's solid W edge into 0x25 (game.yaml lists no W exit there): a wrap
+    step may; a walk may not."""
+    assert problems_of(tmp_path, """\
+        - {level: 0, room: '0x26', entry: E, exit: W, wrap: true}
+        - {level: 0, room: '0x25', entry: E, exit: end}
+        """) == []
+    found = problems_of(tmp_path, """\
+        - {level: 0, room: '0x26', entry: E, exit: W}
+        - {level: 0, room: '0x25', entry: E, exit: end}
+        """)
+    assert len(found) == 1 and 'W is not an exit of the room' in found[0], found
+
+
+def test_the_shortcut_cave_joins_its_four_rooms(tmp_path):
+    """The stairs under 0x23's rock lead through the shortcut cave to 0x79 (or 0x1d, 0x49), nowhere else; the cave
+    has no stairs out of 0x24."""
+    assert problems_of(tmp_path, """\
+        - {level: 0, room: '0x23', entry: E, exit: shortcut}
+        - {level: 0, room: '0x79', entry: shortcut, exit: E}
+        - {level: 0, room: '0x7a', entry: W, exit: end}
+        """) == []
+    found = problems_of(tmp_path, """\
+        - {level: 0, room: '0x23', entry: E, exit: shortcut}
+        - {level: 0, room: '0x78', entry: shortcut, exit: end}
+        """)
+    assert len(found) == 1 and 'another of 0x1d, 0x23, 0x49, 0x79' in found[0], found
+    found = problems_of(tmp_path, """\
+        - {level: 0, room: '0x24', entry: E, exit: shortcut}
+        - {level: 0, room: '0x79', entry: shortcut, exit: end}
+        """)
+    assert len(found) == 1 and 'only the stairs of' in found[0], found
 
 
 @pytest.mark.parametrize('steps, problem', [

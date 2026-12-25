@@ -8,7 +8,7 @@
 //! room change (progress), a wrong one does not.
 
 use crate::change::{Change, MazeLoop};
-use crate::enums::{Direction, MapLocation, Tile, enemy};
+use crate::enums::{MapLocation, Tile, enemy};
 use crate::game::GameView;
 use crate::objectives::{Objective, ObjectiveKind};
 use crate::room::{Target, Wavefront};
@@ -38,7 +38,7 @@ impl LingerState {
         LingerState {
             full_location: state.full_location(),
             game_over: state.game_over(),
-            tile: state.link.tile(),
+            tile: state.path_tile(),
             keys: state.keys(),
             max_health: state.max_health(),
             room_kills: state.room_kills(),
@@ -110,17 +110,10 @@ pub fn linger_wavefront(
     Arc::new(room_wavefront(state, &targets, objective.clips))
 }
 
-/// The wavefront toward `targets` in `state`'s room, locked doors open when Link has keys in a dungeon.
+/// The wavefront toward `targets` in `state`'s room, locked doors open when Link can open them in a dungeon (a key or
+/// the magic key, [`crate::locks::unlockable_doors`]).
 pub fn room_wavefront(state: &GameView, targets: &[Target], clips: bool) -> Wavefront {
-    let locked: Vec<Direction> = if state.level() > 0 && state.keys() > 0 {
-        [Direction::N, Direction::S, Direction::E, Direction::W]
-            .into_iter()
-            .filter(|&d| state.is_door_locked(d))
-            .collect()
-    } else {
-        Vec::new()
-    };
-    state.room().wavefront(targets, &[], &locked, clips)
+    state.room().wavefront(targets, &[], &crate::locks::unlockable_doors(state), clips)
 }
 
 /// `LingerTracker.summary()`.

@@ -1886,11 +1886,12 @@ fn objective_kind_index(kind: ObjectiveKind) -> usize {
 const TARGET_STEPS: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 const TARGET_DIRECTIONS: [Direction; 4] = [Direction::N, Direction::S, Direction::W, Direction::E];
 
-/// The next step from `tile` down `wavefront` (`legal` by direction index for a walk): the walking neighbour or the
-/// jump (a grid-point skip the search knew, `Wavefront::jumps_from`) whose distance plus its cost is lowest and no
-/// more than `distance` (ties: walks in N, S, W, E order, then jumps): (direction index, tile, distance).  A step's
-/// cost is 1 for a walk or the jump's, plus `onto` of the tile it lands on (game.yaml `path_costs`,
-/// `zelda::room::Room::path_cost`), as the search counted it.
+/// The next step from `tile` down `wavefront` (`legal` by direction index for a walk): the walking neighbour
+/// (`Wavefront::step`: in a room whose out-of-bounds band the route plays, the band's own geometry) or the jump (a
+/// grid-point skip the search knew, `Wavefront::jumps_from`) whose distance plus its cost is lowest and no more than
+/// `distance` (ties: walks in N, S, W, E order, then jumps): (direction index, tile, distance).  A step's cost is 1 for
+/// a walk or the jump's, plus `onto` of the tile it lands on (game.yaml `path_costs`, `zelda::room::Room::path_cost`),
+/// as the search counted it.
 fn descend(
     wavefront: &Wavefront,
     tile: (i32, i32),
@@ -1899,8 +1900,8 @@ fn descend(
     onto: impl Fn((i32, i32)) -> i32,
 ) -> Option<(usize, (i32, i32), i32)> {
     let mut best: Option<(usize, (i32, i32), i32, i32)> = None;
-    let walks = TARGET_STEPS.into_iter().enumerate().filter_map(|(i, (dx, dy))| {
-        let next = (tile.0 + dx, tile.1 + dy);
+    let walks = TARGET_DIRECTIONS.into_iter().enumerate().filter_map(|(i, direction)| {
+        let next = wavefront.step(tile, direction);
         Some((i, next, wavefront.get(next)?, 1 + onto(next), true))
     });
     let jumps = wavefront.jumps_from(tile).filter_map(|j| {
@@ -1928,7 +1929,7 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
     let Some(wavefront) = wavefront else {
         return v;
     };
-    let (own, press) = (state.link.tile(), state.press_tile());
+    let (own, press) = (state.path_tile(), state.press_tile());
     // The distance is Link's own tile's (what the reward's shaping and the aimless count read), the press point's
     // where his own is off the wavefront.
     let Some(distance) = wavefront.get(own).or_else(|| wavefront.get(press)) else {
@@ -1952,7 +1953,12 @@ fn target_features(state: &GameView, wavefront: Option<&Wavefront>) -> [f32; TAR
         return v;
     }
     let p = state.link.position;
-    let (x, y) = (tile.0 * 8, tile.1 * 8 + GAMEPLAY_START_Y);
+    // A band tile (a route's out-of-bounds band, `zelda::room::BAND_ROW`: the exit over the status bar) at its row's
+    // screen position, its top as a play-area tile's (Link's Y on it less 5).
+    let (x, y) = match zelda::room::Room::band_position(tile) {
+        Some((x, y)) => (x, y - 5),
+        None => (tile.0 * 8, tile.1 * 8 + GAMEPLAY_START_Y),
+    };
     v[5] = ((x - p.x) as f64 / 256.0).clamp(-1.0, 1.0) as f32;
     v[6] = ((y - p.y) as f64 / PLAY_H).clamp(-1.0, 1.0) as f32;
     v[7] = b(state
@@ -2706,6 +2712,97 @@ mod tests {
         assert_eq!(link_of(&ram, 5, &none_mask)[3..], [5.0 / 16.0, 7.0 / 16.0, 12.0 / 16.0]);
         ram[rupees] = 200;
         assert_eq!(link_of(&ram, 40, &none_mask)[3..], [1.0, 1.0, 1.0]);
+    }
+
+    /// The `link` block's inventory columns for the items a 100% run holds and `d3first` never does (AGENTS.md "A
+    /// feature switched off for the route stays working"): each reads its own inventory byte and no other, the
+    /// two-grade items (candle, arrow, ring, potion) one column a grade; `has_key` holds with the magic key and no
+    /// key; the bag's columns divide by the bag (8, 12 and 16: the bomb upgrades of 5x17 and 7x48); the purse stops
+    /// at the game's 255.
+    #[test]
+    fn link_inventory_columns_of_the_hundred_items() {
+        use zelda::Var;
+        let link = |ram: &[u8; RAM_SIZE]| once(ram).link;
+        let at = |var: Var| var.addr() as usize;
+        let base = room(120, 141);
+        let held = [
+            (Var::MagicRod, 1, l::ROD),
+            (Var::Book, 1, l::BOOK),
+            (Var::MagicKey, 1, l::MAGIC_KEY),
+            (Var::PowerBracelet, 1, l::BRACELET),
+            (Var::Letter, 1, l::LETTER),
+            (Var::Letter, 2, l::LETTER),
+            (Var::RegularBoomerang, 1, l::BOOMERANG),
+            (Var::MagicBoomerang, 1, l::MAGIC_BOOMERANG),
+            (Var::MagicShield, 1, l::MAGIC_SHIELD),
+            (Var::Ring, 1, l::RING_BLUE),
+            (Var::Ring, 2, l::RING_RED),
+            (Var::Candle, 1, l::CANDLE_BLUE),
+            (Var::Candle, 2, l::CANDLE_RED),
+            (Var::Arrows, 1, l::ARROW_WOOD),
+            (Var::Arrows, 2, l::ARROW_SILVER),
+            (Var::Potion, 1, l::POTION_BLUE),
+            (Var::Potion, 2, l::POTION_RED),
+            (Var::Bow, 1, l::BOW),
+            (Var::Whistle, 1, l::WHISTLE),
+            (Var::Food, 1, l::FOOD),
+            (Var::Raft, 1, l::RAFT),
+            (Var::StepLadder, 1, l::LADDER),
+        ];
+        let columns: Vec<usize> = {
+            let mut c: Vec<usize> = held.iter().map(|&(_, _, column)| column).collect();
+            c.push(l::HAS_KEY);
+            c.sort_unstable();
+            c.dedup();
+            c
+        };
+        let empty = link(&base);
+        for &column in &columns {
+            assert_eq!(empty[column], 0.0, "column {column}: nothing held");
+        }
+        for (var, value, column) in held {
+            let mut ram = base;
+            ram[at(var)] = value;
+            let v = link(&ram);
+            for &other in &columns {
+                // The magic key is a key to every door: `has_key` holds with it.
+                let want = other == column || (var == Var::MagicKey && other == l::HAS_KEY);
+                assert_eq!(v[other], f32::from(u8::from(want)), "{var:?} = {value}: column {other}");
+            }
+        }
+        // Keys: the count over 8, `has_key` from one key on, and with the magic key at none.
+        let mut ram = base;
+        ram[at(Var::Keys)] = 2;
+        assert_eq!((link(&ram)[l::KEYS], link(&ram)[l::HAS_KEY]), (0.25, 1.0));
+        (ram[at(Var::Keys)], ram[at(Var::MagicKey)]) = (0, 1);
+        assert_eq!((link(&ram)[l::KEYS], link(&ram)[l::HAS_KEY]), (0.0, 1.0));
+        // The bag: 8 where the game holds no maximum yet, then the upgrades' 12 and 16.
+        let bag = |max: u8, bombs: u8, reserve: u8| {
+            let mut ram = base;
+            (ram[at(Var::BombMax)], ram[at(Var::Bombs)]) = (max, bombs);
+            let mut builder = ObservationBuilder::new(false, false);
+            builder.bomb_reserve = reserve;
+            let state = view(&ram);
+            let v = builder.reset(&state, &none(&state), None, &ActionMask::default()).link;
+            [v[l::BOMBS], v[l::HAS_BOMBS], v[l::BOMB_RESERVE], v[l::BOMBS_SPARE]]
+        };
+        let part = |n: f64, of: f64| (n / of) as f32;
+        assert_eq!(bag(0, 4, 2), [0.5, 1.0, 0.25, 0.25], "no maximum in RAM reads as 8");
+        assert_eq!(bag(8, 8, 8), [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(bag(12, 6, 3), [0.5, 1.0, 0.25, 0.25]);
+        assert_eq!(bag(12, 12, 8), [1.0, 1.0, part(8.0, 12.0), part(4.0, 12.0)]);
+        assert_eq!(bag(16, 4, 8), [0.25, 1.0, 0.5, 0.0]);
+        assert_eq!(bag(16, 16, 0), [1.0, 1.0, 0.0, 1.0]);
+        assert_eq!(bag(16, 0, 0), [0.0, 0.0, 0.0, 0.0]);
+        // The purse: what Link holds once a count settles, never past the game's 255.
+        let purse = |rupees: u8, adding: u8| {
+            let mut ram = base;
+            (ram[at(Var::Rupees)], ram[at(Var::RupeesToAdd)]) = (rupees, adding);
+            link(&ram)[l::RUPEES]
+        };
+        assert_eq!(purse(255, 0), 1.0);
+        assert_eq!(purse(200, 100), 1.0, "a count that would pass the cap: the column stops at 255");
+        assert_eq!(purse(51, 0), part(51.0, 255.0));
     }
 
     /// The `room_state` block's schema 6 columns: the frame counter's beats (schema 12: in Ganon's room 9:0x42 only),

@@ -392,7 +392,9 @@ GENERATION = ['ow-start', 'ow-tektite', 'ow-leever', 'ow-moblin', 'ow-octorok', 
 # `obs.hidden_positions` defaults to `last_seen`, every family's effective config with it. Stage78 (2.0.3.0): goriya
 # declares `d3first_7_49s_[0-9]` untracked again (its one track was the staged-kill `~k4`, left out of 261204-gen8).
 # 2.0.5.0 (the owner, Dec 10: "move those two over to peahat"): 0x27 and 0x28 left ow-zora's rooms and start states
-# for ow-peahat's, in the bare tasks too (configs, game.yaml tags and routes.yaml families agree).
+# for ow-peahat's, in the bare tasks too (configs, game.yaml tags and routes.yaml families agree). The 100% route's
+# first part (`hundred-a`, Dec 22) changes none: its own rooms (2:0x4f, 2:0x3f) are listed by its own tasks
+# (`specialists/hundred-a/`), never by a family's file.
 BARE_EFFECTIVE = {
     'boss-aquamentus': 'fc0871eef588a1a3', 'boss-digdogger': '1080e2a4705028d8', 'boss-dodongo': '71b0f10996d83d79',
     'boss-gleeok': '6710d97a270ece75', 'boss-gohma': 'bf485a1bd2ae839f', 'boss-manhandla': '400d80c8b3c24f87',
@@ -406,6 +408,48 @@ BARE_EFFECTIVE = {
     'pols-voice': 'e62f9ec7270f1fdd', 'stalfos-keese-gel': '482575e1560709eb', 'trap-room': '5760cfc509bddac3',
     'vire': '48ce01c31e7206ea', 'wallmaster': 'fa9def761c124afa', 'wizzrobe': 'e3607510cbd7337f',
     'zol': '40326906e850821f',
+}
+
+# Any%'s tasks as the landed version has them (r46-int `37c42178`, 2.0.6.0's code; computed there on Dec 24): the
+# effective config of every `specialists/d3first/<family>.yaml` a teacher trains on, and of what a `d3first` chain
+# plays the family with (`for_chain`: any slot, and a slot whose network trained on the route's task). The owner, Dec
+# 22: any% never carries 100%'s items, code or network shape; so a room, a switch or a default added for another
+# route must leave every row as it is. A deliberate change to an any% task updates its row, and says so here.
+D3FIRST_EFFECTIVE = {
+    'boss-aquamentus': '3459c8d2ddf09b7b', 'boss-digdogger': 'daf839e192857126', 'boss-dodongo': '4e6642f94027e999',
+    'boss-gleeok': 'eb371a0a3e328db9', 'boss-gohma': '74c3cbc409e573c7', 'boss-manhandla': '49be716a496f9cf2',
+    'd2-rope': '0a2013a615163478', 'darknut': '8800392e1ecb7e3e', 'dodongo-crossing': 'e6360304ce3103a9',
+    'equipment-room': '3a323f7749f40e1e', 'ganon': 'c2ee923ed254e6a6', 'gibdo': '92eb732da5724096',
+    'goriya': '5e555ab1e9a8910e', 'lanmola': 'ae62ff37b122f19b', 'like-like': '46d46cd2a8369b80',
+    'moldorm': 'ef9060ea21f450a1', 'ow-boulder': '6c6dca1b6fd04e36', 'ow-ghini': '71bf8b18d9dc6463',
+    'ow-leever': 'df7df9e987c4d2d1', 'ow-lynel': '1f0e21ef40b33f37', 'ow-moblin': '9a9556bcb0505f4e',
+    'ow-octorok': 'd0bbfed9e9a446d9', 'ow-peahat': '512d4a8905bef013', 'ow-start': 'f934c0f5666e4491',
+    'ow-tektite': '42a511d9110a8a6e', 'ow-zora': 'd6e05d264b6ad767', 'patra': '7b830d4a38866963',
+    'pols-voice': '1909c27dd950fa66', 'stalfos-keese-gel': '91d04329f46a5325', 'trap-room': '91b1dce1c3540a6a',
+    'vire': 'b7646692c18c45d9', 'wallmaster': '92b902aac6f42371', 'wizzrobe': '8dd9e3f3693c800a',
+    'zol': 'ac062e0eab612cfb',
+}
+D3FIRST_CHAIN = {
+    'boss-aquamentus': ('05715f7ac0a0bf8b', 'eaf3f0d8a1feeb3e'),
+    'boss-digdogger': ('9772edf6d068a1c7', '187a4dc5cc9145e8'),
+    'boss-dodongo': ('9fddee6828d350ac', '0780bdffa9f8618f'), 'boss-gleeok': ('2f7e738615975a28', '8fc0a3b0e9edf6ee'),
+    'boss-gohma': ('a9f936b79b434134', 'a128c9e2d3ce386c'),
+    'boss-manhandla': ('a1e2df5d6f51986a', '4a9b05942efeb14d'), 'd2-rope': ('2aa5e71ed9c61478', '7a674bb14b6f5442'),
+    'darknut': ('1569256bb0e0b270', '83120b3b6394d4eb'), 'dodongo-crossing': ('5769a84c46c9fb89', 'd28e3f623f9d95c2'),
+    'equipment-room': ('f72717e374819a21', '7cb8a9e9539770a2'), 'ganon': ('1b133d92501c507e', '4bdedab2aaf2818b'),
+    'gibdo': ('2b0b7185b69938d6', '9060597ad1a1c65b'), 'goriya': ('a91564f2c755b8c8', '3a98d8f9ca8d4811'),
+    'lanmola': ('759a8d4ee58c178e', 'afad0dbb01a29d9f'), 'like-like': ('c69482203abc6df8', '72196fd27ddb8f0c'),
+    'moldorm': ('b69ceff31ce614f3', '216cbbbf5e297807'), 'ow-boulder': ('541d6ba6befaccfe', '6dbbea814a6eeaeb'),
+    'ow-ghini': ('3d0aed182a0c7f5f', '98a9ed8f2d3df851'), 'ow-leever': ('9c22a54848c0804b', 'd1c82fa39bed8211'),
+    'ow-lynel': ('98466310ba7e47fe', '3a0c986a1db6fb94'), 'ow-moblin': ('71192b68f42d2ee7', 'eb313eef155c8f7a'),
+    'ow-octorok': ('64ddcb6158ccb18a', '79805f707542409e'), 'ow-peahat': ('e0af3bb60b58ac85', 'da9df8fbd5ea9064'),
+    'ow-start': ('a5973d70a7b6835c', 'fb1b33acad0c6546'), 'ow-tektite': ('9ad7e4da4958a639', '4267dbf9a990e5cd'),
+    'ow-zora': ('0029df7dd6c53fed', '453b91d0ba02fcda'), 'patra': ('c4331eff2083f56b', '580fc3780baf4417'),
+    'pols-voice': ('eedda837989402d4', '0f214cc3ebbe2d8c'),
+    'stalfos-keese-gel': ('9ed05c9bba49eae5', 'c0d4904cab6d3f5b'),
+    'trap-room': ('8c673fbc2efb3b7e', '1f3ceceb87975297'), 'vire': ('cc71063aa0d0c8c4', 'e360d297d4a86a0f'),
+    'wallmaster': ('aac932cbf2ddecc5', '3989297b575e03b0'), 'wizzrobe': ('b3b56cce0cf8181e', 'c9992536057faf57'),
+    'zol': ('3ab00323dd5d28d4', '6afd378cd0044984'),
 }
 
 
@@ -520,6 +564,75 @@ def test_the_generations_tasks_change_no_bare_task_and_no_d2first_chain():
     for family in GENERATION:
         assert SpecialistConfig.for_chain(family, 'd2first').to_json() == load_specialist(family).to_json(), family
     assert '_generation' not in SpecialistConfig.names()
+
+
+def test_no_other_routes_data_changes_an_any_percent_task():
+    """Every `d3first` task, as trained and as chained, is the landed version's (D3FIRST_EFFECTIVE, D3FIRST_CHAIN):
+    another route's rooms live in that route's own tasks. `hundred-a`'s two (2:0x4f for goriya, 2:0x3f for trap-room)
+    are listed by `specialists/hundred-a/`, each the family's task with the family's rooms and its own, nothing else
+    changed (its namespace's states are not installed yet: the files say what they gain with them)."""
+    require_rom()
+    assert sorted(D3FIRST_EFFECTIVE) == sorted(D3FIRST_CHAIN) == sorted(GENERATION)
+    trained = {family: _effective(load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml')))
+               for family in GENERATION}
+    assert trained == D3FIRST_EFFECTIVE
+    chained = {family: (_effective(SpecialistConfig.for_chain(family, 'd3first')),
+                        _effective(SpecialistConfig.for_chain(family, 'd3first', True))) for family in GENERATION}
+    assert chained == D3FIRST_CHAIN
+    for family, room in (('goriya', '(2, 0x4f)'), ('trap-room', '(2, 0x3f)')):
+        own = load_specialist(str(ROOT / 'specialists' / 'hundred-a' / f'{family}.yaml')).to_dict()
+        bare = load_specialist(family).to_dict()
+        assert room not in bare['rooms'] and sorted(own['rooms']) == sorted([*bare['rooms'], room]), family
+        assert {key for key in own.keys() | bare.keys() if own.get(key) != bare.get(key)} == {'rooms'}, family
+
+
+def test_no_d3first_task_draws_another_routes_states(tmp_path):
+    """With another route's states installed (here a `hundred_*` state beside every `d3first` door, in the states
+    dir, in each family's harvested folder and as a curriculum track), every `d3first` task still draws its own
+    route's alone: its seed states, its harvested states and the tracks its training keeps. It holds by each task's
+    `state_routes: [d3first]`; a task that names no `state_routes` (the families' own files, which the old `d2first`
+    team reads) draws every namespace's, `hundred`'s too, as it already draws `d3first`'s. So installing the 100%
+    route's walk changes nothing any% trains from, and this test is what says so before the first is installed."""
+    require_rom()
+    states = tmp_path / 'states'
+    states.mkdir()
+    for path in REPO_STATES_DIR.glob('*.state'):
+        os.symlink(path, states / path.name)
+        if path.name.startswith('d3first_'):
+            os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
+    assert _native.state_namespace('hundred_3_7cs_0') == 'hundred' and _native.route_namespace('hundred-a') == 'hundred'
+    for family in GENERATION:
+        config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
+        assert list(config.state_routes) == ['d3first'], family
+        drawn = [Path(p).name for p in config.resolve_start_states(str(states))]
+        # Its own route's doors, and for ow-start the game's start state, which no route owns (`start.state`).
+        seeds = [name for name in drawn if name.startswith('d3first_')]
+        assert seeds and [name for name in drawn if name not in seeds] == (['start.state'] if family == 'ow-start' else [])
+        assert not any(_native.state_namespace(name[:-len('.state')]) == 'hundred' for name in drawn), family
+        # The other route's state of every one of those doors lies beside it, and is not drawn.
+        assert all((states / f"hundred_{name[len('d3first_'):]}").exists() for name in seeds), family
+        door = seeds[0][len('d3first_'):-len('_0.state')]
+        # Harvested: the family's folder holds an arrival of the door in each namespace.
+        folder = tmp_path / 'harvested' / family
+        folder.mkdir(parents=True)
+        for namespace in ('d3first_', 'hundred_', ''):
+            os.symlink(states / seeds[0], folder / f'{namespace}{door}_h1000_1.state')
+        harvested = config.replace(harvested_states=str(folder)).resolve_harvested_states(str(states))
+        assert [Path(p).name for p in harvested] == [f'd3first_{door}_h1000_1.state'], (family, harvested)
+        # Curriculum: a track explored from the door in each route's namespace.
+        tracks = tmp_path / 'tracks' / family
+        for namespace in ('d3first_', 'hundred_'):
+            track = tracks / f'{namespace}{door}_0'
+            track.mkdir(parents=True)
+            (track / 'trajectory.json').write_text(json.dumps({'success': True, 'start_state': f'{namespace}{door}_0'}))
+            (track / '0000.state').write_bytes(b'')
+        kept = inputs.seed_tracks(config, str(tracks), str(states))
+        assert all(start.startswith('d3first_') for start in kept.values()), (family, kept)
+        declared = any(fnmatch.fnmatchcase(f'd3first_{door}_0', glob) for glob in inputs.untracked(config))
+        assert (f'd3first_{door}_0' in kept.values()) == (not declared), (family, kept)
+    # The families' own files name no route: they draw every namespace's states of their rooms.
+    bare = [Path(p).name for p in load_specialist('darknut').resolve_start_states(str(states))]
+    assert any(name.startswith('hundred_') for name in bare) and any(name.startswith('d3first_') for name in bare)
 
 
 def test_a_d3first_chain_takes_the_route_tasks_observation_switches_and_nothing_else():

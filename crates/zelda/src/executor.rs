@@ -77,6 +77,8 @@ const ADDR_GRID_OFFSET: usize = 0x394;
 pub(crate) const ADDR_LINK_STATUS: usize = 0xAC;
 /// Link's knockback direction (ObjShoveDir slot 0); the game takes no direction input while it is set.
 pub(crate) const ADDR_LINK_SHOVE_DIR: usize = 0xC0;
+/// The type of the room's tile object (`ObjType` of slot `$0B`; the power bracelet's rock, `crate::rocks`).
+const ROCK_SLOT_TYPE: usize = 0x34F + crate::rocks::TILE_OBJECT_SLOT;
 pub(crate) const ADDR_SWORD_ANIMATION: usize = 0xB9;
 const ADDR_TREASURE_FLAG: usize = 0xBF;
 const ADDR_TRIGGERED_DOOR_CMD: usize = 0x54;
@@ -247,6 +249,17 @@ impl OptionResult {
     pub fn blocks(&self) -> usize {
         self.projectile_blocks.len()
     }
+}
+
+/// What an option's own frames did ([`Executor::run_option`]'s `play`).
+struct Played {
+    interrupt: Option<Interrupt>,
+    clip: Option<ClipOutcome>,
+    menu_frames: u32,
+    /// A MOVE or WAIT played out Link's shove: no closing frame.
+    in_shove: bool,
+    /// A split swing's play (`crate::split`).
+    split: Option<SplitPlay>,
 }
 
 /// A per-frame callback (watching).
@@ -483,6 +496,10 @@ pub struct Executor<S> {
     /// [`crate::objectives::ganon_opening_lead_in`] holds (GanonOpening, Dec 17: the scene's one free frame and the
     /// frame after control, 2 and 1 pixels up the line before its walk starts).
     pub ganon_lead_in: bool,
+    /// The power bracelet's rocks (kept by `Session`: `crate::Session::set_rock_pushes`; off by default, no route sets
+    /// it yet): a MOVE that pushes the room's rock or follows its slide (`crate::rocks::move_pushes`) holds its press
+    /// behind the sliding rock and ends on the frame the slide does.
+    pub rock_pushes: bool,
     /// The latched buttons (A, B, Select, Start) the game read as held when this action began
     /// ([`latched_held`]): the action's first frame that presses one of them is preceded by one frame of no buttons.
     release: u8,
@@ -516,6 +533,7 @@ impl<S> Default for Executor<S> {
             ganon_unseen: false,
             ganon_opening: false,
             ganon_lead_in: false,
+            rock_pushes: false,
             release: 0,
         }
     }
@@ -556,6 +574,73 @@ impl<S> Executor<S> {
         state: &GameView,
         capture: &mut dyn FnMut(&Machine<N>, &Self) -> S,
     ) -> Result<OptionResult, ZeldaError> {
+        self.run_option(m, state, capture, action.kind == ActionKind::Move, |this, m| {
+            // A MOVE or WAIT decided in Link's shove ends with it (`run_shove`).
+            let timed = matches!(action.kind, ActionKind::Move | ActionKind::Wait);
+            let in_shove = timed && m.read(ADDR_LINK_SHOVE_DIR) != 0;
+            let mut clip = None;
+            let mut menu_frames = 0;
+            let mut split = None;
+            let opening = std::mem::take(&mut this.ganon_opening)
+                && action.kind == ActionKind::Sword
+                && action.direction == Direction::W;
+            let interrupt = if action.kind == ActionKind::Clip {
+                // The overworld's one N clip, the dock warp's (round 36), is offered only on a dock-warp step.
+                let target = skip_target(state, action.direction).or_else(|| {
+                    (action.direction == Direction::N).then(|| crate::clips::dock_clip_target(state)).flatten()
+                });
+                let (interrupt, outcome) = this.run_skip(m, action.direction, target);
+                clip = Some(outcome);
+                interrupt
+            } else if in_shove {
+                this.run_shove(m)
+            } else if timed {
+                this.run_timed(m, action, state)
+            } else {
+                let walked = if opening { this.walk_ganon_opening(m) } else { None };
+                match walked {
+                    Some(interrupt) => Some(interrupt),
+                    None => {
+                        let (interrupt, frames, played) = this.run_attack(m, action, state);
+                        menu_frames = frames;
+                        split = played;
+                        interrupt
+                    }
+                }
+            };
+            Played { interrupt, clip, menu_frames, in_shove, split }
+        })
+    }
+
+    /// Executes a wand swing in `d` from the controllable `state` (`crate::wand`: a 100% run's item no action kind
+    /// names yet) as [`Self::execute`] executes an attack: the item sub-screen to slot 8 when the wand isn't on B, the
+    /// turn and the press of [`attack::next_wand`] by the controller alone ([`Self::run_wand`]), then until Link is
+    /// controllable again, with the same closing frame of no buttons.
+    pub fn execute_wand<N: Nes>(
+        &mut self,
+        m: &mut Machine<N>,
+        d: Direction,
+        state: &GameView,
+        capture: &mut dyn FnMut(&Machine<N>, &Self) -> S,
+    ) -> Result<OptionResult, ZeldaError> {
+        self.run_option(m, state, capture, false, |this, m| {
+            // Armed for a SWORD W only (`Session::act`): a wand swing consumes it as every other option does.
+            this.ganon_opening = false;
+            let (interrupt, menu_frames) = this.run_wand(m, d, state);
+            Played { interrupt, clip: None, menu_frames, in_shove: false, split: None }
+        })
+    }
+
+    /// One option from the controllable `state`: `play` plays its frames, then the frames until Link is controllable
+    /// again are skipped and, but after a MOVE (`is_move`) or a shove, one frame of no buttons closes it.
+    fn run_option<N: Nes>(
+        &mut self,
+        m: &mut Machine<N>,
+        state: &GameView,
+        capture: &mut dyn FnMut(&Machine<N>, &Self) -> S,
+        is_move: bool,
+        play: impl FnOnce(&mut Self, &mut Machine<N>) -> Played,
+    ) -> Result<OptionResult, ZeldaError> {
         self.last_pre_entry = None;
         // Frames played outside an option (a load's settling, a trial's padding) are no step's.
         m.hits.clear();
@@ -564,39 +649,7 @@ impl<S> Executor<S> {
         self.blocks = Some(Vec::new());
         let result = (|| {
             self.release = latched_held(m);
-            // A MOVE or WAIT decided in Link's shove ends with it (`run_shove`).
-            let timed = matches!(action.kind, ActionKind::Move | ActionKind::Wait);
-            let in_shove = timed && m.read(ADDR_LINK_SHOVE_DIR) != 0;
-            let mut clip = None;
-            let mut menu_frames = 0;
-            let mut split = None;
-            let opening = std::mem::take(&mut self.ganon_opening)
-                && action.kind == ActionKind::Sword
-                && action.direction == Direction::W;
-            let interrupt = if action.kind == ActionKind::Clip {
-                // The overworld's one N clip, the dock warp's (round 36), is offered only on a dock-warp step.
-                let target = skip_target(state, action.direction).or_else(|| {
-                    (action.direction == Direction::N).then(|| crate::clips::dock_clip_target(state)).flatten()
-                });
-                let (interrupt, outcome) = self.run_skip(m, action.direction, target);
-                clip = Some(outcome);
-                interrupt
-            } else if in_shove {
-                self.run_shove(m)
-            } else if timed {
-                self.run_timed(m, action, state)
-            } else {
-                let walked = if opening { self.walk_ganon_opening(m) } else { None };
-                match walked {
-                    Some(interrupt) => Some(interrupt),
-                    None => {
-                        let (interrupt, frames, played) = self.run_attack(m, action, state);
-                        menu_frames = frames;
-                        split = played;
-                        interrupt
-                    }
-                }
-            };
+            let Played { interrupt, clip, menu_frames, in_shove, split } = play(self, m);
             let control_frames = (m.frame - start) as u32;
             if interrupt != Some(Interrupt::GameOver) && !is_game_over_mode(m.read(ADDR_MODE)) {
                 let transition = self.skip_uncontrollable(m, Some(location), capture)?;
@@ -613,7 +666,7 @@ impl<S> Executor<S> {
                 // with Link's shove keeps none either: the next decision comes on his first free frame. Nor does a
                 // MOVE after which only the boomerang's catch pose was waited out: Link is in its `$31` tail, six
                 // frames in which he walks and the mask offers the attacks (`run_attack` waits it out before its press).
-                if (action.kind != ActionKind::Move && !in_shove) || transition || m.frame == start {
+                if (!is_move && !in_shove) || transition || m.frame == start {
                     // Up on the opening's lead-in, the frame after Ganon's scene (`idle_pad`).
                     let pad = self.idle_pad(m);
                     self.step(m, pad, 1);
@@ -677,7 +730,9 @@ impl<S> Executor<S> {
         // (the wall's single frame) lands on a frame Link's walk does not step only by its phase: with the closing
         // frame gone the d7 probe's phase moved and the Armos never woke.
         let armos = is_move && state.is_secret_armos_direction(action.direction);
-        let pushing = is_move && (state.is_push_block_direction(action.direction) || pushing_stone || armos);
+        // The power bracelet's rock (only with `rock_pushes`): held as the gravestone's push, ended with the slide below.
+        let mut rock = is_move && self.rock_pushes && crate::rocks::move_pushes(state, action.direction);
+        let pushing = is_move && (state.is_push_block_direction(action.direction) || pushing_stone || armos || rock);
         let mut first = true;
         // Round 36: on a dock-warp step a MOVE along the land below the dock's row ends on the clip's column (the
         // water spot nearest the dock, `crate::clips::dock_spot`), where the session offers the clip: only while it
@@ -810,6 +865,11 @@ impl<S> Executor<S> {
             if SCROLLING_MODES.contains(&after.mode) {
                 return Some(Interrupt::Transition);
             }
+            // A walk up or down the rock's column starts its slide as soon as Link comes within its reach (with the
+            // bracelet the game needs no spot): from that frame the MOVE is held behind it too.
+            if is_move && self.rock_pushes && !rock && crate::rocks::slides_toward(m.ram(), action.direction) {
+                rock = true;
+            }
             if pose {
                 posed += 1;
             } else if is_move {
@@ -821,7 +881,7 @@ impl<S> Executor<S> {
                 }
                 if after.link != before.link {
                     stalled = 0;
-                } else if !pushing && after.ladder == before.ladder && !shove {
+                } else if !pushing && !rock && after.ladder == before.ladder && !shove {
                     // Link moves at least every other frame; two still frames means he hit something (a frame that
                     // puts the ladder away or lays it is still too, asm:Ladder_CheckAndDraw@StashLadder).
                     stalled += 1;
@@ -831,6 +891,10 @@ impl<S> Executor<S> {
                 }
             } else if turning.is_none() {
                 walked += 1;
+            }
+            // The rock has come to rest and its stairs show (the slot is emptied on the slide's last frame).
+            if rock && m.read(ROCK_SLOT_TYPE) != crate::rocks::ROCK {
+                return None;
             }
             before = after;
         }
@@ -1077,54 +1141,11 @@ impl<S> Executor<S> {
         let Some(turn_frames) = attack::plan(state, kind, d) else {
             return (None, 0, None);
         };
-        let mut menu_frames = 0;
-        if let Some(slot) = submenu::slot(kind)
-            && m.read(submenu::ADDR_SELECTED_ITEM) != slot
-        {
-            menu_frames = self.select_item(m, slot);
-            if m.read(submenu::ADDR_SELECTED_ITEM) != slot {
-                return (None, menu_frames, None);
-            }
-        }
-        // The turn, closed loop on the real game (a lag frame repeats a decision); a few frames past the plan's
-        // count end it. A returning boomerang caught during the turn puts Link in the catch pose ($20 -> $21 -> $31
-        // -> 0, the `$31` six frames), and the game reads A and B only once his state is 0 again (asm:Link_HandleInput):
-        // those frames are waited out with nothing pressed, so the press that follows is a new one. So is the `$31`
-        // tail a decision comes in after a catch (the mask offers the attacks there, `GameView::weapon_ready`).
-        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
-        let start_near = before.near;
-        let (mut turns, mut posed) = (0, 0);
-        let press = loop {
-            let link = attack::Link::read(m.ram());
-            let input = if link.state != 0 && posed < MAX_POSE_FRAMES {
-                posed += 1;
-                0
-            } else {
-                match attack::next(kind, d, &link) {
-                    attack::Next::Press(buttons) => break Some(buttons),
-                    attack::Next::Turn(t) if turns <= turn_frames + TURN_SLACK_FRAMES => {
-                        turns += 1;
-                        direction_buttons(t)
-                    }
-                    attack::Next::Turn(_) | attack::Next::Impossible => break None,
-                }
+        let (press, mut menu_frames) =
+            match self.select_and_turn(m, submenu::slot(kind), turn_frames, |link| attack::next(kind, d, link)) {
+                Ok(pressed) => pressed,
+                Err((interrupt, frames)) => return (interrupt, frames, None),
             };
-            self.step(m, input, 1);
-            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
-            match detect_interrupt(&before, &after, start_near) {
-                Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) => {
-                    return (Some(i), menu_frames, None);
-                }
-                _ if SCROLLING_MODES.contains(&after.mode) => return (Some(Interrupt::Transition), menu_frames, None),
-                _ => {}
-            }
-            before = after;
-        };
-        let Some(press) = press else {
-            return (None, menu_frames, None);
-        };
-        // In a busy room the game skips input on lag frames: a one-frame press can go unread. Hold the buttons one
-        // more frame when nothing started (holding is no new press once the game has read it).
         if kind == ActionKind::Recorder {
             // asm:Flute_Wield sets FluteTimer and leaves Link's state at 0. Every frame that ends with the timer
             // still running had no play update (asm:Mode5Play_Update): those are the freeze's frames; the frame
@@ -1142,6 +1163,8 @@ impl<S> Executor<S> {
             }
             return (None, menu_frames, None);
         }
+        // In a busy room the game skips input on lag frames: a one-frame press can go unread. Hold the buttons one
+        // more frame when nothing started (holding is no new press once the game has read it).
         self.step(m, press, 1);
         if m.read(ADDR_LINK_STATUS) == 0 && m.read(ADDR_SWORD_ANIMATION) == 0 {
             self.step(m, press, 1);
@@ -1170,6 +1193,99 @@ impl<S> Executor<S> {
             }
         }
         (None, menu_frames, play)
+    }
+
+    /// A wand swing in `d` as [`Self::run_attack`] plays a B item ([`attack::next_wand`]): slot 8 chosen on the item
+    /// sub-screen when the wand isn't on B, the turn, the press, then the swing until Link's state and the rod's slot
+    /// (`$12`) are both 0 (the swing's frame 15, the first a new swing can start on; the magic shot flies on). A swing
+    /// the buttons can't make from here presses nothing. Returns the interrupt that cut the turn short and the
+    /// sub-screen's frames.
+    fn run_wand<N: Nes>(&mut self, m: &mut Machine<N>, d: Direction, state: &GameView) -> (Option<Interrupt>, u32) {
+        let Some(turn_frames) = attack::plan_wand(state, d) else {
+            return (None, 0);
+        };
+        match self.select_and_turn(m, Some(crate::wand::SLOT), turn_frames, |link| attack::next_wand(d, link)) {
+            Ok((press, menu_frames)) => {
+                self.press_and_wait(m, press, usize::from(crate::wand::ADDR_ROD));
+                (None, menu_frames)
+            }
+            Err(cut) => cut,
+        }
+    }
+
+    /// An attack's way to its press: B item `slot` chosen on the item sub-screen first when it isn't the selected one
+    /// ([`Self::select_item`]), then `next`'s turn frames on the real game. Ok: the press's buttons (not played yet) and
+    /// the sub-screen's frames; Err: what the attack returns without a press (the selection failed, the turn found no
+    /// press, or a hit, room change or game over cut the turn short) and those frames.
+    fn select_and_turn<N: Nes>(
+        &mut self,
+        m: &mut Machine<N>,
+        slot: Option<u8>,
+        turn_frames: u32,
+        next: impl Fn(&attack::Link) -> attack::Next,
+    ) -> Result<(u8, u32), (Option<Interrupt>, u32)> {
+        let mut menu_frames = 0;
+        if let Some(slot) = slot
+            && m.read(submenu::ADDR_SELECTED_ITEM) != slot
+        {
+            menu_frames = self.select_item(m, slot);
+            if m.read(submenu::ADDR_SELECTED_ITEM) != slot {
+                return Err((None, menu_frames));
+            }
+        }
+        // The turn, closed loop on the real game (a lag frame repeats a decision); a few frames past the plan's
+        // count end it. A returning boomerang caught during the turn puts Link in the catch pose ($20 -> $21 -> $31
+        // -> 0, the `$31` six frames), and the game reads A and B only once his state is 0 again (asm:Link_HandleInput):
+        // those frames are waited out with nothing pressed, so the press that follows is a new one. So is the `$31`
+        // tail a decision comes in after a catch (the mask offers the attacks there, `GameView::weapon_ready`).
+        let mut before = FrameWatch::new(m.ram(), self.ganon_unseen);
+        let start_near = before.near;
+        let (mut turns, mut posed) = (0, 0);
+        let press = loop {
+            let link = attack::Link::read(m.ram());
+            let input = if link.state != 0 && posed < MAX_POSE_FRAMES {
+                posed += 1;
+                0
+            } else {
+                match next(&link) {
+                    attack::Next::Press(buttons) => break Some(buttons),
+                    attack::Next::Turn(t) if turns <= turn_frames + TURN_SLACK_FRAMES => {
+                        turns += 1;
+                        direction_buttons(t)
+                    }
+                    attack::Next::Turn(_) | attack::Next::Impossible => break None,
+                }
+            };
+            self.step(m, input, 1);
+            let after = FrameWatch::new(m.ram(), self.ganon_unseen);
+            match detect_interrupt(&before, &after, start_near) {
+                Some(i @ (Interrupt::GameOver | Interrupt::Transition | Interrupt::Damage)) => {
+                    return Err((Some(i), menu_frames));
+                }
+                _ if SCROLLING_MODES.contains(&after.mode) => return Err((Some(Interrupt::Transition), menu_frames)),
+                _ => {}
+            }
+            before = after;
+        };
+        press.map(|press| (press, menu_frames)).ok_or((None, menu_frames))
+    }
+
+    /// The wand's press, then its frames until Link's state and the weapon slot at `slot_addr` are both 0. In a busy
+    /// room the game skips input on lag frames: a one-frame press can go unread, so the buttons are held one more frame
+    /// when nothing started (holding is no new press once the game has read it). [`Self::run_attack`] keeps its own
+    /// copy of this wait, which also plays a split swing's turn.
+    fn press_and_wait<N: Nes>(&mut self, m: &mut Machine<N>, press: u8, slot_addr: usize) {
+        let idle = |m: &Machine<N>| m.read(ADDR_LINK_STATUS) == 0 && m.read(slot_addr) == 0;
+        self.step(m, press, 1);
+        if idle(m) {
+            self.step(m, press, 1);
+        }
+        for _ in 0..MAX_ANIMATION_WAIT {
+            self.step(m, 0, 1);
+            if idle(m) {
+                break;
+            }
+        }
     }
 
     /// One play of the recorder: the press (held a second frame when the first started nothing) and the freeze waited
@@ -1329,7 +1445,12 @@ impl<S> Executor<S> {
                 continue;
             }
             let status = m.read(ADDR_LINK_STATUS);
-            let other = held_out(m.ram(), start_location) || (halted && halts_next_frame(m));
+            // The shortcut cave (mode `$C`, the rocks' stairs): its init lays it out and walks Link in, as a cave's
+            // (asm:ModeCShortcut_Init_JumpTable), before play resumes (`IsUpdatingMode`). Only with the rocks' switch
+            // (`rock_pushes`, a route's; no route enters the cave yet): without it this loop is what it was.
+            let shortcut_entry =
+                self.rock_pushes && mode == crate::rocks::MODE_SHORTCUT && m.read(ADDR_IS_UPDATING_MODE) == 0;
+            let other = held_out(m.ram(), start_location) || shortcut_entry || (halted && halts_next_frame(m));
             if other || status & 0xF0 == CATCH_POSE {
                 if self.capture_pre_entry && is_pre_entry(|a| m.read(a as usize)) {
                     self.last_pre_entry = Some(capture(m, self));

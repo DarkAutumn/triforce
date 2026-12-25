@@ -232,6 +232,11 @@ pub struct RoomExit {
     /// entered through it and never left through it (9:0x41 S and 9:0x31 S: 200 frames of pressing from the arrival
     /// spot, the room full and emptied, docs/routes/d9-walks.md §3.2). No path search goes through it.
     pub never_opens: bool,
+    /// `hud: true` (an overworld room's W or E exit, in a `hud` room): the route leaves through this side over the
+    /// status bar, from the room's out-of-bounds band (`crate::room::BAND_ROW`): the objective's targets are the band's
+    /// edge, and only a Link who left from the band took the exit (0x6b E: its play-area E edge leads into 0x6c's W
+    /// pocket, which never reaches 0x6c's E side; 0x6c E: its band never reaches its play area's E side).
+    pub hud: bool,
 }
 
 /// A game.yaml room.
@@ -289,6 +294,12 @@ pub struct GameRoom {
     pub trigger: Option<String>,
     /// `dark: true` (attr E bit 7): black without a candle; the tiles are the same.  For display.
     pub dark: bool,
+    /// `hud: true` (an overworld room; the owner's 100% route, Dec 15): the route plays the room's out-of-bounds band,
+    /// past its top or bottom screen bound, reached by the vertical screen wrap (zelda-asm/docs/mechanics.md "The
+    /// vertical wrap and the status bar"): the path search walks it, and `CLIP N`/`CLIP S` (the wrap, the block clip
+    /// back onto the play area) and the wraps inside it are offered ([`crate::room::Room::with_hud`],
+    /// `crate::clips::skip_target`). Only in a route's own entry (`routes:`): no other route's mask or way changes.
+    pub hud: bool,
     /// `path_costs: [{cols: [c0, c1], rows: [r0, r1], cost: N}]`: Link-tile rectangles (inclusive) the objective's
     /// path search charges `N` extra tiles a step onto ([`crate::room::Room::with_path_costs`]): a way the route
     /// avoids though it is shorter (Dungeon 5's 0x37: the X `$78` and `$80` columns, so Link crosses at `$70`).
@@ -393,7 +404,7 @@ fn opt_string(v: &Value, key: &str, what: &str) -> Result<Option<String>, MapErr
 
 /// game.yaml room keys (several are read elsewhere or by nothing yet: `edge_spawn`, `trigger`, `stairs`, `dark`;
 /// of `entrance` only an Armos or pond secret's `how` and `tile`, [`Secret`]).
-const ROOM_KEYS: [&str; 27] = [
+const ROOM_KEYS: [&str; 28] = [
     "level",
     "location",
     "in_cave",
@@ -421,9 +432,10 @@ const ROOM_KEYS: [&str; 27] = [
     "dark",
     "path_costs",
     "requires_pieces",
+    "hud",
 ];
-const EXIT_KEYS: [&str; 10] =
-    ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens"];
+const EXIT_KEYS: [&str; 11] =
+    ["level", "location", "in_cave", "locked", "shutter", "span", "wrap", "wrap_in", "keep_out", "never_opens", "hud"];
 const RAFT_EXIT_KEYS: [&str; 3] = ["level", "location", "dock"];
 const EXIT_NAMES: [&str; 5] = ["N", "S", "E", "W", "cave"];
 const STEP_KEYS: [&str; 21] = [
@@ -708,6 +720,13 @@ pub struct GameMap {
     /// Each route's engine macros (round 40, [`Macros`]: routes.yaml's top-level `macros:`). A route it doesn't name
     /// plays none.
     pub macros: HashMap<String, Macros>,
+    /// Each route's cheats beyond the items every route cheats (the cheated blue candle, Dec 11; [`Cheats`]:
+    /// routes.yaml's top-level `cheats:`). A route it doesn't name cheats none of them.
+    pub cheats: HashMap<String, Cheats>,
+    /// The route this map is for plays an out-of-bounds band: one of its rooms is `hud` (game.yaml, a route's own
+    /// entries). The switch of the band's MOVE rule (`crate::game::GameView::can_link_move`): off in every map
+    /// without such a room (`d3first`'s, the shared one), where MOVE's rule is the screen's alone.
+    pub plays_band: bool,
     /// The maps of the routes that play some rooms otherwise (game.yaml entries with `routes:`, phase X): this map's
     /// rooms with theirs over them ([`GameMap::route_map`]). Empty in a route's own map.
     route_maps: BTreeMap<String, Arc<GameMap>>,
@@ -945,14 +964,16 @@ impl StepClear {
     }
 }
 
-/// A step's `grant:` ([`RouteStep::grant`]): a mapping of item names (`crate::cheats::CheatItem::name`) to counts.
+/// A step's `grant:` ([`RouteStep::grant`]): a mapping of item names (`crate::cheats::CheatItem::name`) to counts:
+/// bombs, keys, rupees; never the blue candle's flame, which only comes on demand ([`Cheats::blue_candle`]).
 fn step_grant(v: Option<&Value>, what: &str) -> Result<crate::cheats::ItemCounts<u8>, MapError> {
     use crate::cheats::{CheatItem, ItemCounts};
+    const GRANTED: [CheatItem; 3] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees];
     let mut grant = ItemCounts::default();
     let Some(v) = v else { return Ok(grant) };
     let what = format!("{what}: grant");
-    check_keys(v, &CheatItem::ALL.map(CheatItem::name), &what)?;
-    for item in CheatItem::ALL {
+    check_keys(v, &GRANTED.map(CheatItem::name), &what)?;
+    for item in GRANTED {
         if let Some(n) = get(v, item.name()) {
             grant[item] = as_u8(n, &format!("{what}: {}", item.name()))?;
         }
@@ -1383,6 +1404,26 @@ impl Macros {
     }
 }
 
+/// A route's cheats beyond the items every route cheats (`crate::cheats`): routes.yaml's top-level `cheats:` maps a
+/// route's name to them. A route it doesn't name, or a key it leaves out, cheats none of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cheats {
+    /// `blue_candle: true` (the owner, Dec 11, for the 100% route: "let the blue candle go again, but it's now a
+    /// cheated +1 of blue candles"): the blue candle's flame of a room, used, is given back on demand where the route
+    /// still wants its tree burned (`crate::cheats` "On demand", `crate::objectives::GameCompletion::candle_cheat`),
+    /// counted as one cheated candle. Off on every route today (the owner: `d3first` doesn't need it).
+    pub blue_candle: bool,
+}
+
+impl Cheats {
+    /// The `cheats:` entry `v` of the route `route`.
+    fn parse(route: &str, v: &Value) -> Result<Cheats, MapError> {
+        let what = format!("routes.yaml: cheats: {route}");
+        check_keys(v, &["blue_candle"], &what)?;
+        Ok(Cheats { blue_candle: flag(v, "blue_candle", &what)? })
+    }
+}
+
 /// The step a route's `own_models_until: {waypoint: NAME}` marks: the route's one step with that waypoint, on no
 /// stretch (both ways of a stretch must fall on one side of it).
 fn own_models_step(what: &str, marker: &Value, steps: &[RouteStep]) -> Result<usize, MapError> {
@@ -1454,13 +1495,15 @@ pub fn visit_at(steps: &[RouteStep], stretches: &[Stretch], index: usize, step: 
 }
 
 /// Per route: its start-state namespace ([`GameMap::namespaces`]), its own runs' cutoff
-/// ([`GameMap::own_models_until`]), its bomb rules ([`GameMap::bomb_rules`]) and its macros ([`GameMap::macros`]).
+/// ([`GameMap::own_models_until`]), its bomb rules ([`GameMap::bomb_rules`]), its macros ([`GameMap::macros`]) and its
+/// cheats ([`GameMap::cheats`]).
 #[derive(Clone, Default)]
 struct RouteTables {
     namespaces: HashMap<String, String>,
     own_models: HashMap<String, usize>,
     bomb_rules: HashMap<String, BombRules>,
     macros: HashMap<String, Macros>,
+    cheats: HashMap<String, Cheats>,
 }
 
 fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), MapError> {
@@ -1487,7 +1530,7 @@ fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), Map
         let Some(name) = name.as_str() else {
             return err(format!("routes.yaml: a top-level key that isn't a name: {name:?}"));
         };
-        if matches!(name, "alternates" | "families" | "blocks" | "bomb_rules" | "macros") {
+        if matches!(name, "alternates" | "families" | "blocks" | "bomb_rules" | "macros" | "cheats") {
             continue;
         }
         let (steps, ns, own) = parse_route(name, value, &routes, &tables, &blocks)?;
@@ -1521,6 +1564,17 @@ fn parse_routes(text: &str) -> Result<(Routes, Vec<Alternate>, RouteTables), Map
             };
             let name = name.as_str().expect("a route's name");
             tables.macros.insert(name.to_owned(), Macros::parse(name, v, steps)?);
+        }
+    }
+    if let Some(cheats) = get(&data, "cheats") {
+        let Some(cheats) = cheats.as_mapping() else {
+            return err("routes.yaml: cheats is not a mapping of route names to their cheats");
+        };
+        for (name, v) in cheats {
+            let Some(name) = name.as_str().filter(|n| routes.contains_key(*n)) else {
+                return err(format!("routes.yaml: cheats: {name:?} is no route"));
+            };
+            tables.cheats.insert(name.to_owned(), Cheats::parse(name, v)?);
         }
     }
     let included: std::collections::HashSet<&str> = map
@@ -1680,6 +1734,10 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                 if never_opens && (loc.level == 0 || loc.in_cave || dir == "cave") {
                     return err(format!("{exit_what}: never_opens is a dungeon room's doorway (N, S, E, W)"));
                 }
+                let hud = flag(dest, "hud", &exit_what)?;
+                if hud && (loc.level != 0 || loc.in_cave || !matches!(dir.as_str(), "W" | "E") || !flag(entry, "hud", &what)?) {
+                    return err(format!("{exit_what}: hud needs a W or E exit of an overworld room with `hud: true`"));
+                }
                 exits.insert(
                     dir.clone(),
                     RoomExit {
@@ -1695,6 +1753,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         shutter: flag(dest, "shutter", &exit_what)?,
                         keep_out,
                         never_opens,
+                        hud,
                     },
                 );
             }
@@ -1734,6 +1793,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                         shutter: false,
                         keep_out: false,
                         never_opens: false,
+                        hud: false,
                     },
                 );
             }
@@ -1789,6 +1849,7 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
                     shutter: false,
                     keep_out: false,
                     never_opens: false,
+                    hud: false,
                 },
             );
         }
@@ -1850,6 +1911,17 @@ fn parse_room(entry: &Value) -> Result<(MapLocation, GameRoom), MapError> {
             maze,
             trigger: opt_string(entry, "trigger", &what)?,
             dark: flag(entry, "dark", &what)?,
+            hud: {
+                let hud = flag(entry, "hud", &what)?;
+                if hud && (loc.level != 0 || loc.in_cave) {
+                    return err(format!("{what}: hud is an overworld room's (the band past its screen bounds)"));
+                }
+                // The band's path search keeps no ladder rules (`crate::room::Room::with_hud`).
+                if hud && crate::room::OW_LADDER_ROOMS.contains(&loc.value) {
+                    return err(format!("{what}: hud in a room where the game lays the ladder"));
+                }
+                hud
+            },
             path_costs: path_costs(entry, &what)?,
             secret: secret(entry, loc, &what)?,
             requires_pieces: get(entry, "requires_pieces")
@@ -2037,18 +2109,6 @@ impl GameMap {
             if let Some(clear) = step.clear {
                 check_clear(&at, step, room, clear)?;
             }
-            // The key need waits while the room's key can still come (cheats.rs `room_key_pending`): a step that leaves
-            // a key room by a locked door while skipping its key would wait for ever at 0 keys.
-            if room.treasure.as_deref() == Some("key")
-                && matches!(step.treasure, TreasureRule::Skip | TreasureRule::Refuse)
-                && room.exits.get(&step.exit).is_some_and(|e| e.locked)
-            {
-                return err(format!(
-                    "{at}: treasure {:?} skips the room's key while leaving by the locked door {} (the key need would \
-                     wait for it for ever)",
-                    step.treasure, step.exit
-                ));
-            }
             // A maze room is left by its free edge or by its sequence (`exit: maze`); its other edges only loop back.
             let maze = room.maze;
             if step.exit == MAZE_EXIT && maze.is_none() {
@@ -2102,8 +2162,10 @@ impl GameMap {
             check_stretch_ways(route, &routes[route], list, &rooms)?;
         }
         let visits = routes.iter().map(|(name, steps)| (name.clone(), route_visits(steps))).collect();
+        let plays_band = rooms.values().any(|room| room.hud);
         let mut map = GameMap {
             rooms,
+            plays_band,
             routes,
             stretches,
             visits,
@@ -2113,6 +2175,7 @@ impl GameMap {
             own_models_until: tables.own_models,
             bomb_rules: tables.bomb_rules,
             macros: tables.macros,
+            cheats: tables.cheats,
             route_maps: BTreeMap::new(),
         };
         map.route_ranks = map
@@ -2816,16 +2879,24 @@ mod tests {
         assert!(e.contains("requires_rupees is an overworld room's"), "{e}");
     }
 
-    /// 2.0.2.0 (the fable review): the key need waits while the room's own key can still come, so a step that skips
-    /// a key room's key while leaving by a locked door would wait for ever at 0 keys: the loader refuses it (1:0x33,
-    /// its key on a Stalfos, its N door locked).
+    /// A step may leave a key room by its locked door with the room's key skipped (the 100% route's 3:0x4b: "in the
+    /// 100% route we should skip the 4b key", the owner, Dec 15; an earlier room's key opens the door). Until then the
+    /// loader refused it (2.0.2.0: the key need waited for the room's own key, for ever at 0 keys); the need now waits
+    /// only for a key the step takes (`crate::cheats`, its test `a_key_the_step_leaves_is_not_waited_for`).
     #[test]
-    fn a_step_never_skips_the_key_it_would_wait_for() {
+    fn a_step_may_skip_a_key_rooms_key_and_leave_by_its_locked_door() {
         let step = "{level: 1, room: '0x33', specialist: stalfos-keese-gel, entry: S, exit: N, clear: false}";
         assert!(ROUTES_YAML.contains(step));
         let skipped = ROUTES_YAML.replace(step, &step.replace("clear: false", "treasure: skip, clear: false"));
-        let e = GameMap::from_yaml(GAME_YAML, &skipped).unwrap_err().0;
-        assert!(e.contains("skips the room's key while leaving by the locked door N"), "{e}");
+        let map = GameMap::from_yaml(GAME_YAML, &skipped).unwrap();
+        let room = map.get(loc(1, 0x33)).unwrap();
+        assert!(room.treasure.as_deref() == Some("key") && room.exits["N"].locked);
+        // The route's own: 3:0x4b, entered from S, its key left, out by the W key door.
+        let own = map.routes["hundred-a"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
+        assert_eq!((own.entry.as_str(), own.exit.as_str(), own.treasure), ("S", "W", TreasureRule::Skip));
+        assert!(map.get(loc(3, 0x4b)).unwrap().exits["W"].locked);
+        let taken = map.routes["d3first"].iter().find(|s| s.location() == loc(3, 0x4b)).unwrap();
+        assert_eq!(taken.treasure, TreasureRule::Take, "d3first takes 3:0x4b's key");
     }
 
     /// d2first: game start, D2 (its triforce), the 0x2c heart cave (a `heart` waypoint after D2, before D1), the
@@ -3209,7 +3280,7 @@ mod tests {
     #[test]
     fn only_route_rooms_are_tagged() {
         let map = GameMap::builtin();
-        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "clips-gauntlet"]);
+        assert_eq!(map.routes.keys().collect::<Vec<_>>(), [DEFAULT_ROUTE, "d3first", "hundred-a", "clips-gauntlet"]);
         let played = map.routes.values().flatten().filter(|s| s.exit != "terminal");
         let mut route: BTreeSet<L> = played.map(RouteStep::location).collect();
         route.extend(map.alternates.iter().flat_map(|a| a.with.iter().map(RouteStep::location)));
@@ -3225,9 +3296,10 @@ mod tests {
         let strays: BTreeSet<L> = [loc(1, 0x72), loc(1, 0x74), loc(1, 0x52), loc(1, 0x42), loc(9, 0x65)].into();
         assert!(route.is_disjoint(&strays));
         assert_eq!(tagged, route.union(&strays).copied().collect());
-        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22)
-        // and d3first's own rooms (phase X: Dungeon 3's way in, the Level 4 -> 1 leg's 0x46, row 2 E of 0x28, the
-        // Armos cave; round 36 dropped the candle shop and the dead woods, round 38 0x2d's cave).
+        // Beyond the default route's own rooms: the alternate (4:0x20 is on the D4 stretch's plain way since round 22),
+        // d3first's own rooms (phase X: Dungeon 3's way in, the Level 4 -> 1 leg's 0x46, row 2 E of 0x28, the
+        // Armos cave; round 36 dropped the candle shop and the dead woods, round 38 0x2d's cave) and the 100% route's
+        // first part's two (`hundred-a`: Level 2's 0x4f and 0x3f, tagged in its own game.yaml entries).
         let default: BTreeSet<L> = map.routes[DEFAULT_ROUTE].iter().map(RouteStep::location).collect();
         let beyond: BTreeSet<L> = route.difference(&default).copied().collect();
         let cave = |room: u8| L::new(0, room, true);
@@ -3241,7 +3313,9 @@ mod tests {
                 loc(0, 0x29),
                 loc(0, 0x2a),
                 loc(0, 0x2b),
-                cave(0x3d)
+                cave(0x3d),
+                loc(2, 0x3f),
+                loc(2, 0x4f)
             ]
             .into()
         );
@@ -3319,7 +3393,12 @@ mod tests {
         assert_eq!((&armos.enemies, &armos.specialist), (&shared.enemies, &shared.specialist));
         // d3first's steps are checked against its own map: without its 0x3d entry (a route name routes.yaml lacks is
         // a test's, its rooms unused) the Armos stairs are no exit of 0x3d.
-        let unknown = GAME_YAML.replacen("  location: '0x3d'\n  routes: [d3first]", "  location: '0x3d'\n  routes: [d4first]", 1);
+        let unknown = GAME_YAML.replacen(
+            "  location: '0x3d'\n  routes: [d3first, hundred-a]",
+            "  location: '0x3d'\n  routes: [d4first]",
+            1,
+        );
+        assert_ne!(unknown, GAME_YAML);
         let e = GameMap::from_yaml(&unknown, ROUTES_YAML).unwrap_err().0;
         assert!(e.contains("d3first") && e.contains("0x3d"), "{e}");
     }
@@ -4221,6 +4300,26 @@ mod tests {
         assert!(e.contains("grant: bombs"), "{e}");
         let e = swap("exit: N, bomb_reserve: 8, grant: {bombs: 0}}");
         assert!(e.contains("grants nothing"), "{e}");
+        let e = swap("exit: N, bomb_reserve: 8, grant: {candles: 1}}");
+        assert!(e.contains("grant: unknown key"), "the blue candle's flame comes on demand only: {e}");
+    }
+
+    /// The cheated blue candle's switch (routes.yaml `cheats:`, the owner, Dec 11): off on every route today; a
+    /// route named turns it on; an unknown route or key, or a value that isn't true or false, is refused.
+    #[test]
+    fn the_cheats_switch_is_off_unless_a_route_names_it() {
+        let map = GameMap::builtin();
+        assert!(map.cheats.values().all(|c| *c == Cheats::default()), "{:?}", map.cheats);
+        let with = |text: &str| GameMap::from_yaml(GAME_YAML, &format!("{ROUTES_YAML}\ncheats:\n{text}\n"));
+        let on = with("  d3first: {blue_candle: true}").unwrap();
+        assert_eq!(on.cheats.get("d3first"), Some(&Cheats { blue_candle: true }));
+        assert_eq!(on.cheats.get("d2first"), None);
+        let e = with("  d4first: {blue_candle: true}").unwrap_err().0;
+        assert!(e.contains("cheats:") && e.contains("is no route"), "{e}");
+        let e = with("  d3first: {red_candle: true}").unwrap_err().0;
+        assert!(e.contains("cheats: d3first") && e.contains("unknown key"), "{e}");
+        let e = with("  d3first: {blue_candle: 1}").unwrap_err().0;
+        assert!(e.contains("blue_candle must be true or false"), "{e}");
     }
 
     /// The loader refuses whirlwind steps that don't pair up, a whirlwind into a room it never lands in, and a

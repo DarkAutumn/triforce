@@ -32,6 +32,14 @@ fn copy_data() -> tempfile::TempDir {
         )
         .unwrap();
     }
+    // And `hundred-a`'s own tasks: they list the rooms only that route tags (2:0x4f, 2:0x3f), which the families'
+    // files leave to them (`GameData::cross_check`).
+    let own = tmp.path().join("specialists/hundred-a");
+    std::fs::create_dir_all(&own).unwrap();
+    for entry in std::fs::read_dir(repo.join("specialists/hundred-a")).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, own.join(path.file_name().unwrap())).unwrap();
+    }
     tmp
 }
 
@@ -163,6 +171,30 @@ fn config_rooms_must_match_the_game_yaml_tags() {
         "specialists/boss-aquamentus.yaml: rooms: [(1, 0x35), (1, 0x36), (7, 0x2a)] != game.yaml rooms tagged \
          `specialist: boss-aquamentus` [(1, 0x35), (7, 0x2a)]"
     );
+}
+
+/// A room only one route tags is its own task's to list (`specialists/<route>/<family>.yaml`, `hundred-a`'s 2:0x4f
+/// and 2:0x3f), so the families' files never change for it. A copy of the data without that task (the families'
+/// files alone), or a task that leaves the room out, is refused, and the refusal names the room, the route and the
+/// file it belongs in.
+#[test]
+fn a_room_only_one_route_tags_belongs_in_that_routes_own_task() {
+    let tmp = copy_data();
+    std::fs::remove_file(tmp.path().join("specialists/hundred-a/goriya.yaml")).unwrap();
+    let e = load_error(tmp.path());
+    assert!(e.starts_with("specialists/goriya.yaml: rooms: ["), "{e}");
+    assert!(
+        e.ends_with(
+            "; (2, 0x4f) is tagged only in hundred-a's own game.yaml rooms: it belongs in that route's own task, \
+             specialists/hundred-a/goriya.yaml (the family's rooms and this one), which is missing"
+        ),
+        "{e}"
+    );
+    let tmp = copy_data();
+    edit(tmp.path(), "specialists/hundred-a/trap-room.yaml", "'(2, 0x3f)', ", "");
+    let e = load_error(tmp.path());
+    assert!(e.contains("(2, 0x3f) is tagged only in hundred-a's own game.yaml rooms"), "{e}");
+    assert!(e.ends_with("specialists/hundred-a/trap-room.yaml (the family's rooms and this one), which does not list it"), "{e}");
 }
 
 #[test]

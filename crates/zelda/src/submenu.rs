@@ -18,6 +18,8 @@ const ADDR_FLUTE_TIMER: u16 = 0x3C;
 const ADDR_PAUSE_STATE: u16 = 0xE0;
 const ADDR_ROOM_BRIGHTENING: u16 = 0x51E;
 const ADDR_MODE: u16 = 0x12;
+/// `CurLevel`: 0 the overworld.
+const ADDR_LEVEL: u16 = 0x10;
 /// asm:InvItems: item slot n is `INV_ITEMS + n` ($657 the sword, $658 bombs, $659 arrows, $65A bow, ...).
 const INV_ITEMS: u16 = 0x657;
 const WOODEN_BOOMERANG: u16 = INV_ITEMS + 0x1D;
@@ -140,6 +142,61 @@ pub fn way(peek: impl Fn(u16) -> u8 + Copy, from: u8, to: u8) -> Option<(u8, u32
         (Some(r), Some(l)) => Some(if l.1 < r.1 { l } else { r }),
         (r, l) => r.or(l),
     }
+}
+
+/// Selects B item `slot` (0-8, or the letter's `$0F`) on the item sub-screen with the controller alone, as
+/// `Executor::select_item` does for the attacks: START (again if a lag frame lost it), the scroll in, one step a frame
+/// toward the slot the shorter way (the direction alternating with the direction and Up, so every frame is a new
+/// input), START on the frame that reaches it, the scroll out. For the items no action uses yet (the potion, the
+/// letter: [`crate::potion`]); nothing held before the call. Returns the frames played, the sub-screen closed.
+pub fn select<N: crate::nes::Nes>(nes: &mut N, slot: u8) -> u32 {
+    use crate::executor::buttons;
+    let mut frames = 0;
+    let mut step = |nes: &mut N, pad: u8| {
+        nes.run_frame(pad, false);
+        frames += 1;
+    };
+    let read = |nes: &N, addr: usize| nes.ram()[addr];
+    let active = active_state(read(nes, ADDR_LEVEL as usize));
+    step(nes, buttons::START);
+    if read(nes, ADDR_SUBMENU_STATE) == 0 {
+        step(nes, buttons::START);
+    }
+    if read(nes, ADDR_SUBMENU_STATE) != 0 {
+        for _ in 0..MAX_OPEN_FRAMES {
+            if read(nes, ADDR_SUBMENU_STATE) == active {
+                break;
+            }
+            step(nes, 0);
+        }
+        for _ in 0..MAX_SELECT_FRAMES {
+            if read(nes, ADDR_SUBMENU_STATE) != active {
+                break;
+            }
+            let ram = *nes.ram();
+            let inventory = move |addr: u16| ram[addr as usize];
+            let selected = ram[ADDR_SELECTED_ITEM];
+            let Some((dir, _)) = (selected != slot).then(|| way(inventory, selected, slot)).flatten() else {
+                step(nes, buttons::START);
+                break;
+            };
+            let mut pad = if dir == SEARCH_RIGHT { buttons::RIGHT } else { buttons::LEFT };
+            if ram[ADDR_SEARCH_DIR] == dir {
+                pad |= buttons::UP;
+            }
+            if search(inventory, selected, dir) == slot {
+                pad |= buttons::START;
+            }
+            step(nes, pad);
+        }
+        for _ in 0..MAX_CLOSE_FRAMES {
+            if read(nes, ADDR_SUBMENU_STATE) == 0 {
+                break;
+            }
+            step(nes, 0);
+        }
+    }
+    frames
 }
 
 #[cfg(test)]

@@ -752,8 +752,9 @@ impl BombUse {
 /// `items.bomb_catch` monsters; Darknut40's switched-off proposal); `tenth-off` (the owner, Nov 28: BOMB on a kill
 /// streak of 9 in a route's `bomb_rules: {tenth_off}` room, where the 10th kill's bomb is not offered). 2.0.2.0:
 /// `bomb-cap` (a room's bomb budget spent, `bomb_rules: {bomb_budgets}`), `arrows-off` (a step's `arrows: false`),
-/// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, the unit written in when it
-/// is chosen (`zelda::cheats`). 2.0.4.0: `efficacy` (BOMB or BOOMERANG where it would hurt nothing,
+/// and `on-demand`, which blocks nothing: BOMB or ARROW offered with none of its item, CANDLE with the blue candle's
+/// flame of the room used (the cheated blue candle, a route's `cheats: {blue_candle: true}`), the unit written in
+/// when it is chosen (`zelda::cheats`). 2.0.4.0: `efficacy` (BOMB or BOOMERANG where it would hurt nothing,
 /// [`ItemsConfig::efficacy_rules`]).
 pub const MASK_REASONS: [&str; 16] = [
     "never", "tenth", "required", "reserve", "items", "rupee-reserve", "sword-off", "bomb-targets", "facings",
@@ -781,6 +782,7 @@ pub fn route_mask_rules(
         (doorways != 0, ActionKind::Move, "doorways"),
         (on_demand.bomb, ActionKind::Bomb, "on-demand"),
         (on_demand.arrow, ActionKind::Arrow, "on-demand"),
+        (on_demand.candle, ActionKind::Candle, "on-demand"),
     ] {
         if on {
             rules.push((kind, why));
@@ -838,7 +840,8 @@ pub struct ItemsConfig {
     #[serde(skip, default = "yes")]
     pub weapon_left: bool,
     /// What is offered on demand in Link's room (`zelda::cheats::OnDemand`, [`ItemsConfig::in_room`]): ARROW past
-    /// the rupee reserve, BOMB kept to the wall in a room whose bomb opens something. Route data, never a family's.
+    /// the rupee reserve, BOMB kept to the wall in a room whose bomb opens something, CANDLE again at the route's
+    /// tree once the blue candle's flame is used. Route data, never a family's.
     #[serde(skip)]
     pub on_demand: zelda::cheats::OnDemand,
 }
@@ -884,8 +887,9 @@ impl ItemsConfig {
     /// kill's bomb); a room's bomb budget (2.0.2.0, `zelda::objectives::GameCompletion::bomb_budget`: its floor the
     /// reserve, the weapon bombs left, and the mode `free` unless the family's is `never`; a step's own `bombs:`
     /// wins over the budget's `free`); what the cheat ledger offers on demand (`wall_next`: the objective's target is
-    /// the wall the route leaves through, `crate::objective::wall_is_next`). Off the route (no `completion`): the
-    /// family's, reserve 0.
+    /// the wall the route leaves through, `crate::objective::wall_is_next`; the cheated blue candle where the route's
+    /// switch and its tree want it, `zelda::objectives::GameCompletion::candle_cheat`, for a family that plays the
+    /// candle). Off the route (no `completion`): the family's, reserve 0.
     pub fn for_room(
         &self,
         map: &zelda::GameMap,
@@ -900,7 +904,8 @@ impl ItemsConfig {
         let mode = gc.step_bombs(state).or_else(|| budget.filter(|_| self.bombs != BombUse::Never).map(|_| "free"));
         let items = self.on_step(mode, !gc.weapon_bombs_off(state), gc.tenth_bomb(state));
         let left = budget.is_none_or(|(b, spent)| spent < b.cap);
-        (items.in_room(left, cheats.on_demand(map, state, wall_next)), reserve)
+        let burn = self.candle && gc.candle_cheat(state);
+        (items.in_room(left, cheats.on_demand(map, state, wall_next, burn)), reserve)
     }
 
     /// The next kill is the 10th damage-free one (`$50` = 9: a bomb kill arms a forced drop) and its bomb is offered
@@ -2272,6 +2277,10 @@ pub struct ChainConfigs {
     pub every: Arc<SpecialistConfig>,
     /// Its own task with the route task's [`TRAINED_FROM_ROUTE_TASK`] keys: a slot whose network trained on it.
     pub trained: Arc<SpecialistConfig>,
+    /// The route task's `rooms:` (the family's own where it names none). A route's task may list rooms beyond the
+    /// family's: the rooms only that route's own game.yaml entries tag with the family (`hundred-a`'s 2:0x4f), so the
+    /// family's file, which every other route's task reads, stays as it is ([`GameData::cross_check`]).
+    pub rooms: Vec<MapLocation>,
 }
 
 /// `own` with `keys` taken from `task` (the route's task, merged; a key the task leaves out: its default).
@@ -2318,7 +2327,11 @@ fn chain_specialists(
             let task = task_value(&path, &mut Vec::new())?;
             let every = overlay(own, &task, &CHAIN_FROM_ROUTE_TASK, &path, map)?;
             let trained = overlay(own, &task, &TRAINED_FROM_ROUTE_TASK, &path, map)?;
-            configs.insert(family.clone(), ChainConfigs { every, trained });
+            let rooms = match task.get("rooms") {
+                Some(_) => overlay(own, &task, &["rooms"], &path, map)?.rooms.clone(),
+                None => own.rooms.clone(),
+            };
+            configs.insert(family.clone(), ChainConfigs { every, trained, rooms });
         }
         if !configs.is_empty() {
             out.insert(route.clone(), configs);
@@ -2482,6 +2495,9 @@ impl GameData {
     }
 
     /// Configs == game.yaml tags == routes.yaml families; every route step's room is tagged with its specialist.
+    /// A route whose own task for a family lists rooms beyond the family's ([`ChainConfigs::rooms`]) keeps the rooms
+    /// only its own game.yaml entries tag: that task lists the family's rooms and the route's, and the family's file
+    /// does not list them (so no other route's task changes when one route adds a room).
     /// `triforce/heart_value.json` is not checked here but where a specialist is handed out ([`Self::specialist`]):
     /// after a route change the data, the route and the fitter (`python -m triforce.heart_value`, which reads the
     /// route through this) must still load to refit it (round 26).
@@ -2497,12 +2513,35 @@ impl GameData {
         for (name, config) in &self.specialists {
             self.chain_hp_in(config, false)?;
             let rooms: BTreeSet<MapLocation> = config.rooms.iter().copied().collect();
-            // The rooms any route plays with the tag (a route's own game.yaml rooms included, phase X).
-            let tagged: BTreeSet<MapLocation> =
-                self.map.played_maps().flat_map(|map| map.rooms_for_specialist(name)).collect();
+            // The rooms any route plays with the tag (a route's own game.yaml rooms included, phase X), but the
+            // rooms a route tags that its own task lists beyond the family's: those are that task's to list. (A
+            // route's task is not otherwise held to its rooms, as it never was: `d3first`'s files are read as before.)
+            let shared: BTreeSet<MapLocation> = self.map.rooms_for_specialist(name).into_iter().collect();
+            let mut tagged = shared.clone();
+            // What to say of a room only one route tags that no file lists: where it belongs, and whether the route's
+            // own task is there at all (a copy of the data with the families' files alone lacks it).
+            let mut unlisted = String::new();
+            for route in self.map.routes.keys() {
+                let task = self.chain_specialists.get(route).and_then(|tasks| tasks.get(name));
+                let own: &[MapLocation] = task.map_or(&[], |task| &task.rooms);
+                for room in self.map.for_route(route).rooms_for_specialist(name) {
+                    if !rooms.contains(&room) && own.contains(&room) {
+                        continue;
+                    }
+                    if !rooms.contains(&room) && !shared.contains(&room) && tagged.insert(room) {
+                        let file = format!("specialists/{route}/{name}.yaml");
+                        let state = if task.is_some() { "does not list it" } else { "is missing" };
+                        unlisted.push_str(&format!(
+                            "; {room} is tagged only in {route}'s own game.yaml rooms: it belongs in that route's own \
+                             task, {file} (the family's rooms and this one), which {state}"
+                        ));
+                    }
+                    tagged.insert(room);
+                }
+            }
             if rooms != tagged {
                 return err(format!(
-                    "specialists/{name}.yaml: rooms: {} != game.yaml rooms tagged `specialist: {name}` {}",
+                    "specialists/{name}.yaml: rooms: {} != game.yaml rooms tagged `specialist: {name}` {}{unlisted}",
                     fmt_rooms(&rooms),
                     fmt_rooms(&tagged)
                 ));
@@ -3323,10 +3362,11 @@ mod tests {
         assert!(c.fresh_rooms && c.trainable && !c.one_room);
         assert_eq!(c.harvested_fraction, 0.0); // harvested starts are opt-in (review F069)
         assert_eq!(c.curriculum, CurriculumConfig::default());
-        // With the map, as every caller validates: the namespaces (`d3first`'s since phase X) come from the routes.
+        // With the map, as every caller validates: the namespaces come from the routes (`d3first`'s since phase X,
+        // `hundred` since `hundred-a`, Dec 22). A task naming no `state_routes` draws every route's states.
         let again = SpecialistConfig::from_json(c.to_json(), Some(&GameMap::builtin())).unwrap();
         assert_eq!(again, c);
-        assert_eq!(c.namespaces(), [None, Some("d3first")]);
+        assert_eq!(c.namespaces(), [None, Some("d3first"), Some("hundred")]);
     }
 
     #[test]
@@ -3545,9 +3585,9 @@ mod tests {
         let gohma = view(6, 0x1c, 0, 1);
         let arrow_off = |items: &ItemsConfig| items.disabled_kinds(&map, &gohma, 0, 1).contains(&ActionKind::Arrow);
         assert!(arrow_off(&arrows), "the reserve of 1 masks ARROW");
-        assert!(!arrow_off(&arrows.clone().in_room(true, OnDemand { bomb: false, arrow: true })), "on demand");
+        assert!(!arrow_off(&arrows.clone().in_room(true, OnDemand { arrow: true, ..OnDemand::NONE })), "on demand");
         let free = ItemsConfig { bombs: BombUse::Free, ..Default::default() };
-        let demand = free.clone().in_room(true, OnDemand { bomb: true, arrow: false });
+        let demand = free.clone().in_room(true, OnDemand { bomb: true, ..OnDemand::NONE });
         assert_eq!(demand.bomb_targets(&map, &view(3, 0x5b, 0, 0), None, 0, 0), Some(Vec::new()), "the wall only");
         let rules = |o: OnDemand| {
             let mut rules = Vec::new();
@@ -3555,8 +3595,8 @@ mod tests {
             rules
         };
         assert_eq!(
-            rules(OnDemand { bomb: true, arrow: true }),
-            [(ActionKind::Bomb, "on-demand"), (ActionKind::Arrow, "on-demand")]
+            rules(OnDemand { bomb: true, arrow: true, candle: true }),
+            [(ActionKind::Bomb, "on-demand"), (ActionKind::Arrow, "on-demand"), (ActionKind::Candle, "on-demand")]
         );
         assert!(rules(OnDemand::NONE).is_empty());
     }

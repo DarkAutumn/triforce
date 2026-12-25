@@ -486,6 +486,18 @@ impl<N: Nes> Session<N> {
         self.refresh_mask();
     }
 
+    /// The power bracelet's rocks (`crate::rocks`; off by default, no route turns it on yet): MOVE N or S is offered
+    /// wherever it pushes the room's rock or follows its slide (`crate::rocks::allow_pushes`), and the executor holds
+    /// such a MOVE behind the sliding rock until it comes to rest (`Executor::rock_pushes`). The mask is recomputed
+    /// when it changes.
+    pub fn set_rock_pushes(&mut self, on: bool) {
+        if self.executor.rock_pushes == on {
+            return;
+        }
+        self.executor.rock_pushes = on;
+        self.refresh_mask();
+    }
+
     /// Plays `map` from now on (phase X: the map of the route an episode plays, `GameMap::route_map`); the state and
     /// the mask are rebuilt when it is another.
     pub fn set_map(&mut self, map: Arc<GameMap>) {
@@ -761,8 +773,9 @@ impl<N: Nes> Session<N> {
 
     /// Executes one option and returns what changed (a plain WAIT as the WAIT toward Link's facing,
     /// [`Action::resolved`], which the change reports). An action offered on demand ([`Session::set_on_demand`]) and
-    /// allowed by the mask gets its unit written in first (one bomb, one rupee), which the change's `previous` holds
-    /// and `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. An
+    /// allowed by the mask gets its unit written in first (one bomb, one rupee, the blue candle's flame:
+    /// `HasUsedCandle` cleared, [`crate::cheats::CheatItem::byte`]), which the change's `previous` holds and
+    /// `on_demand` names; a masked one (a lenient caller) is played as the game would, with nothing written. An
     /// on-demand bomb comes selected on B as well, part of the same cheat: the empty bag is what took bombs off B
     /// (asm:StatusBar_CheckMissingItem reselects every frame the selected slot is empty), so without it every cheated
     /// bomb cost a trip to the item screen (124 frames; the owner, Dec 8: "when cheating a bomb, the agent menus to
@@ -778,9 +791,9 @@ impl<N: Nes> Session<N> {
         let mut deselected = None;
         if let Some(item) = on_demand {
             let state = self.state.as_ref().ok_or(ZeldaError::NotLoaded)?;
-            before = state.var(item.var());
+            before = item.count(state);
             let selected = state.var(Var::SelectedItem);
-            self.machine.set_var(item.var(), u8::try_from(before + 1).unwrap_or(u8::MAX));
+            self.machine.set_var(item.var(), item.byte(before + 1));
             if let Some(slot) = crate::submenu::slot(action.kind).filter(|_| item == crate::cheats::CheatItem::Bombs)
                 && i32::from(slot) != selected
             {
@@ -809,9 +822,9 @@ impl<N: Nes> Session<N> {
             Ok(result) => result,
             Err(e) => {
                 if let Some(item) = on_demand
-                    && i32::from(self.machine.nes.peek(item.var().addr())) == before + 1
+                    && self.machine.nes.peek(item.var().addr()) == item.byte(before + 1)
                 {
-                    self.machine.set_var(item.var(), u8::try_from(before).unwrap_or(0));
+                    self.machine.set_var(item.var(), item.byte(before));
                     if let Some(selected) = deselected {
                         self.machine.set_var(Var::SelectedItem, selected);
                     }
@@ -821,6 +834,23 @@ impl<N: Nes> Session<N> {
             }
         };
         Ok(self.finish_option(prev, action, result, on_demand))
+    }
+
+    /// Swings the wand in `d` (`crate::wand`: a 100% run's item no action kind names yet; the executor's
+    /// [`crate::executor::Executor::execute_wand`]) and returns what changed, the look-ahead crediting its shot and the
+    /// book's fire as it credits every weapon. Played as [`Self::act`] plays an attack the mask may not offer: as the
+    /// game would (no swing where the buttons can't make one; `crate::wand::directions` is the offer). The change's
+    /// `action` is SWORD `d`, the swing's stand-in until an action kind names the wand.
+    pub fn use_wand(&mut self, d: Direction) -> Result<Change, ZeldaError> {
+        let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
+        let (total, steps) = (self.total_frames, self.steps);
+        self.executor.dock_clips = self.clips_effective();
+        self.executor.ganon_lead_in = self.opening_armed(&prev);
+        // The rod is a swing to a pending bomb's target (`crate::ledger::SWING_BITS`), as the sword is.
+        self.unswung = self.unswung_catches(true);
+        let result = self.executor.execute_wand(&mut self.machine, d, &prev, &mut capture(total, steps))?;
+        let action = Action { kind: ActionKind::Sword, direction: d, duration: 0, form: crate::actions::Form::Plain };
+        Ok(self.finish_option(prev, action, result, None))
     }
 
     /// The part of [`Session::act`] after its frames played: the step and frame counts, the new state (and the
@@ -1078,6 +1108,9 @@ impl<N: Nes> Session<N> {
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
         let mut mask = compute_action_mask_on_demand(state, self.on_demand);
+        if self.executor.rock_pushes {
+            crate::rocks::allow_pushes(&mut mask, state);
+        }
         if self.walk_fence {
             crate::actions::fence_clocks(&mut mask, state, &crate::game::lying_clocks(&state.ram()[..0x800]));
         }
@@ -1313,7 +1346,7 @@ mod tests {
         object(&mut ram, 3, crate::enums::enemy::STALFOS, 160, 140);
         (ram[Var::Bombs.addr() as usize], ram[Var::SelectedItem.addr() as usize]) = (0, selected);
         let mut s = Session::new(scripted(ram, |_, ram| ram[0xAC] = STUN_FLAG).nes, Arc::new(GameMap::builtin()));
-        s.set_on_demand(OnDemand { bomb: true, arrow: false });
+        s.set_on_demand(OnDemand { bomb: true, ..OnDemand::NONE });
         s.apply_ram(&[]);
         s
     }

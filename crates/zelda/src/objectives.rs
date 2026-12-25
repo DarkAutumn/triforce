@@ -13,8 +13,8 @@
 use crate::enums::{Direction, MapLocation, Position, SwordKind, Tile, enemy};
 use crate::game::{BombWall, GameView};
 use crate::game_map::{
-    BombRules, END_EXIT, GameMap, MAZE_EXIT, MAZE_STEP, MODE_END, Macros, RECORDER, RouteStep, Secret, TreasureRule,
-    Way, dock_level, is_dock_room, whirlwind_level,
+    BombRules, Cheats, END_EXIT, GameMap, MAZE_EXIT, MAZE_STEP, MODE_END, Macros, RECORDER, RouteStep, Secret,
+    TreasureRule, Way, dock_level, is_dock_room, whirlwind_level,
 };
 use crate::room::Target;
 use crate::room_entry::ROOM_FLAGS_OW;
@@ -679,6 +679,8 @@ pub struct GameCompletion {
     bomb_rules: BombRules,
     /// The route's `macros:` (round 40; none for a route without them).
     macros: Macros,
+    /// The route's `cheats:` (the cheated blue candle, Dec 11; none for a route without them).
+    cheats: Cheats,
     /// Link's own bombs on entering his room (or at the episode's start): the route's floor for a room's bombs is
     /// judged by them ([`GameCompletion::step_treasure`]).
     entry_bombs: i32,
@@ -798,6 +800,7 @@ impl GameCompletion {
             bombs_ahead: crate::wall_fights::bombs_ahead(&map, route),
             bomb_rules: map.bomb_rules.get(route).cloned().unwrap_or_default(),
             macros: map.macros.get(route).cloned().unwrap_or_default(),
+            cheats: map.cheats.get(route).copied().unwrap_or_default(),
             entry_bombs: 0,
             entry_item_taken: false,
             start_entry: None,
@@ -1388,6 +1391,20 @@ impl GameCompletion {
         Some(if burns { state.burn_facings() } else { 0 })
     }
 
+    /// The cheated blue candle is wanted in `state` (the owner, Dec 11; routes.yaml `cheats: {blue_candle: true}`,
+    /// `crate::cheats` "On demand"): the route's switch is on and a fire made here would burn the tree the objective
+    /// heads for ([`GameCompletion::candle_facings`] some facing: the tree not yet burned, no fire of Link's
+    /// burning, Link in one of its windows). That the blue candle's flame is used is the ledger's test
+    /// (`crate::cheats::CheatLedger::on_demand`); the facings keep the cheated CANDLE to the tree.
+    pub fn candle_cheat(&self, state: &GameView) -> bool {
+        self.cheats.blue_candle && self.candle_facings(state).is_some_and(|facings| facings != 0)
+    }
+
+    /// The route's `cheats:` (what its records count beside every route's items: `crate::cheats::Counted`).
+    pub fn cheats(&self) -> Cheats {
+        self.cheats
+    }
+
     /// The routes.yaml `grant:` of the route step Link is playing (round 32, `crate::cheats::CheatLedger::follow_route`);
     /// None off the route or on a step without one.
     pub fn step_grant(&self) -> Option<crate::cheats::ItemCounts<u8>> {
@@ -1490,6 +1507,13 @@ impl GameCompletion {
     /// which only the ledger's locked-door key reads, and no overworld edge is locked.  The cheated-items ledger asks it
     /// before the objective updates (`crate::cheats`: a route exit behind a locked door needs a key).
     pub fn route_edge_exit(&self, prev: Option<MapLocation>, state: &GameView) -> Option<Direction> {
+        self.route_edge_step(prev, state).and_then(|step| Direction::from_exit(&step.exit))
+    }
+
+    /// The route step [`GameCompletion::route_edge_exit`] reads (the same pick, the same Nones but for the exit's
+    /// kind): the cheated-items ledger also asks whether it takes the room's treasure (a key the step leaves never
+    /// comes, `crate::cheats`).
+    pub fn route_edge_step(&self, prev: Option<MapLocation>, state: &GameView) -> Option<&RouteStep> {
         let here = state.full_location();
         if self.missed.is_some() || here.in_cave {
             return None;
@@ -1499,9 +1523,7 @@ impl GameCompletion {
             _ => self.step,
         }?;
         let step = &self.map.routes[&self.route][step];
-        (step.location() == here)
-            .then(|| Direction::from_exit(&step.exit))
-            .flatten()
+        (step.location() == here).then_some(step)
     }
 
     /// Link plays a clip-way step past the stretch's `wrap_in` exit (game.yaml: 0x55's W part, cut off by the river;
@@ -1526,7 +1548,7 @@ impl GameCompletion {
         wraps(i)
             && state.full_location() == step.location()
             && Direction::from_exit(&step.exit).is_some_and(|d| {
-                state.room().wavefront(&[Target::Dir(d)], &[], &[], false).get(state.link.tile()).is_some()
+                state.room().wavefront(&[Target::Dir(d)], &[], &[], false).get(state.path_tile()).is_some()
             })
     }
 
@@ -2112,7 +2134,7 @@ impl GameCompletion {
             if self.clips_effective() {
                 let stairs: Vec<Target> = state.room().stairs_tiles().into_iter().map(Target::Tile).collect();
                 let wavefront = state.room().wavefront(&stairs, &[], &[], true);
-                if !stairs.is_empty() && wavefront.get(state.link.tile()).is_some() {
+                if !stairs.is_empty() && wavefront.get(state.path_tile()).is_some() {
                     return None;
                 }
             }
@@ -2153,7 +2175,7 @@ impl GameCompletion {
     }
 
     fn closest_room(&self, state: &GameView, targets: &[MapLocation]) -> Option<MapLocation> {
-        let key: ClosestKey = (state.full_location(), state.keys(), targets.to_vec());
+        let key: ClosestKey = (state.full_location(), crate::locks::search_keys(state), targets.to_vec());
         if let Some((_, best)) = self.closest.borrow().iter().find(|(k, _)| *k == key) {
             return *best;
         }
@@ -2440,7 +2462,7 @@ impl GameCompletion {
                 RouteKey::Target(
                     loc,
                     target,
-                    state.keys(),
+                    crate::locks::search_keys(state),
                     self.collected_key_rooms.clone(),
                     self.opened_doors.clone(),
                     StepProgress::of(state),
@@ -2530,6 +2552,10 @@ impl GameCompletion {
             return vec![(Target::Tile(dock), Role::Dock { tile: dock, direction: d })];
         }
         let room = state.room();
+        // Left over the status bar (game.yaml exit `hud`): the band's edge, not the play area's.
+        if self.map.get(loc).and_then(|r| r.exits.get(d.name())).is_some_and(|exit| exit.hud) {
+            return aims(crate::room::band_exit_starts(d), Role::Exit(d)).collect();
+        }
         match room.exits.get(d) {
             Some(tiles) => aims(tiles_in_span(tiles, exit_span(&self.map, loc, d), d), Role::Exit(d)).collect(),
             // An intact game.yaml bomb wall (Dungeon 3's 0x4c E into Manhandla's room): where to bomb it from.
@@ -2541,11 +2567,11 @@ impl GameCompletion {
         }
     }
 
-    /// Link can walk from where he stands to `targets` without a skip (locked doors count as open while he holds a
-    /// key in a dungeon, as for the PBRS wavefront).
+    /// Link can walk from where he stands to `targets` without a skip (locked doors count as open while he can open
+    /// them in a dungeon, a key or the magic key, as for the PBRS wavefront).
     fn walkable(state: &GameView, targets: &[Target]) -> bool {
-        let locked: Vec<Direction> = if state.keys() > 0 && state.level() > 0 { PUSH_DIRECTIONS.to_vec() } else { Vec::new() };
-        !targets.is_empty() && state.room().wavefront(targets, &[], &locked, false).get(state.link.tile()).is_some()
+        let locked: Vec<Direction> = if crate::locks::locked_doors_open(state) { PUSH_DIRECTIONS.to_vec() } else { Vec::new() };
+        !targets.is_empty() && state.room().wavefront(targets, &[], &locked, false).get(state.path_tile()).is_some()
     }
 
     /// The plain-way step of `stretch` in Link's room whose exit he can walk to, if any (re-planning: he entered the
@@ -2586,7 +2612,7 @@ impl GameCompletion {
                     let route = self.map.find_route(
                         exit.destination,
                         goal,
-                        state.keys(),
+                        crate::locks::search_keys(state),
                         &self.collected_key_rooms,
                         &self.opened_doors,
                     )?;
@@ -2653,7 +2679,7 @@ pub fn stranded(state: &GameView) -> bool {
     let room = state.room();
     let mut targets: Vec<Target> = room.exits.directions().map(Target::Dir).collect();
     targets.extend(room.cave_tile.map(Target::Tile));
-    let tile = state.link.tile();
+    let tile = state.path_tile();
     room.wavefront(&targets, &[], &[], false).get(tile).is_none()
         && room.wavefront(&targets, &[], &[], true).get(tile).is_some()
 }
@@ -2716,13 +2742,14 @@ pub fn exit_is_correct(
     exit_is_correct_at(
         map,
         prev.full_location(),
-        prev.link.tile(),
+        prev.path_tile(),
         objective,
         location,
     )
 }
 
-/// `exit_is_correct` from Link's room and tile.
+/// `exit_is_correct` from Link's room and tile (`GameView::path_tile`: an exit left over the status bar, game.yaml exit
+/// `hud`, is correct only from the band).
 pub fn exit_is_correct_at(
     map: &GameMap,
     from: MapLocation,
@@ -2736,6 +2763,9 @@ pub fn exit_is_correct_at(
     let d = from.direction_to(location);
     if !d.is_cardinal() {
         return true;
+    }
+    if map.get(from).and_then(|r| r.exits.get(d.name())).is_some_and(|exit| exit.hud) {
+        return crate::room::is_band_tile(link_tile);
     }
     exit_span(map, from, d).is_none_or(|(lo, hi)| (lo..=hi).contains(&along_edge(link_tile, d)))
 }

@@ -1,13 +1,13 @@
-//! Cheated items: the bombs, keys and rupees a room needs that Link may lack (the owner, Nov 8-9), shared by the
-//! specialist env and the chain runner (`env::specialist_env`, `env::chain`). Memory is edited only when it matters
-//! (2.0.2.0; the owner, Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "What goes
-//! into 2.0.2.0").
+//! Cheated items: the bombs, keys and rupees a room needs that Link may lack (the owner, Nov 8-9), and the blue
+//! candle's flame (the owner, Dec 11), shared by the specialist env and the chain runner (`env::specialist_env`,
+//! `env::chain`). Memory is edited only when it matters (2.0.2.0; the owner, Nov 28: "I want to stop editing memory
+//! to 'prime' bombs"; decisions 2026-11-28 "What goes into 2.0.2.0").
 //!
-//! **On demand: bombs, and the arrows' rupees** ([`CheatLedger::on_demand`]). Where Link must use the item to
-//! progress and holds none, its action is offered all the same (`Session::set_on_demand` lifts the game's own
-//! refusal from the mask) and choosing it writes the one unit in just before the action plays (`Session::act`,
-//! `Change::on_demand`; a bomb comes selected on B too, so it needs no trip to the item screen: the owner, Dec 8): a
-//! room's grant used by the action itself, so one cheated use. Nothing is written up front,
+//! **On demand: bombs, the arrows' rupees, the blue candle's flame** ([`CheatLedger::on_demand`]). Where Link must
+//! use the item to progress and holds none, its action is offered all the same (`Session::set_on_demand` lifts the
+//! game's own refusal from the mask) and choosing it writes the one unit in just before the action plays
+//! (`Session::act`, `Change::on_demand`; a bomb comes selected on B too, so it needs no trip to the item screen: the
+//! owner, Dec 8): a room's grant used by the action itself, so one cheated use. Nothing is written up front,
 //! so nothing is ever taken back unused (2.0.1.x primed a wall's bomb on entering, and seed 817's 9x17 and 9x20 held
 //! one for about a second, never used). One unit at a time: none while a room's grant of the item is outstanding.
 //! - BOMB with an empty bag ([`bomb_required`]): in a room whose bomb opens something ([`bomb_opens`]: an overworld
@@ -21,15 +21,29 @@
 //!   rupee at that point") while its boss lives (Ganon until he begins to die), with the bow and an arrow, at 0
 //!   rupees (asm:Arrow_Wield refuses at an `InvRupees` of 0). Both rooms' `rupee_reserve` is 0 (2.0.2.0: no rupee
 //!   kept back for Ganon; his arrow comes on demand too). The granted rupee pays the shot and the purse is left at 0.
+//! - CANDLE with the blue candle's flame of this room used (the cheated blue candle, a route's `cheats:
+//!   {blue_candle: true}`, off on every route today; the owner, Dec 11: "If we only have the blue candle and
+//!   accidently waste its flame [...] let the blue candle go again, but it's now a cheated +1 of blue candles"): the
+//!   blue candle makes one fire a room visit (`HasUsedCandle` $513, set by every fire, zeroed on every room entry;
+//!   asm:Candle_Wield, asm:Room_EnterCommon), so a fire that missed the route's tree left it standing until Link went
+//!   out and back. While Link holds the blue candle and not the red, the flame is used, and the route still wants
+//!   the burn (`crate::objectives::GameCompletion::candle_cheat`: a tree secret the objective heads for, not yet
+//!   burned, no fire of Link's burning), CANDLE is offered again where its fire burns that tree (the route's CANDLE
+//!   facings, `GameCompletion::candle_facings`, the aim test of the CANDLE mask); the "unit" written in is the
+//!   flame: `HasUsedCandle` cleared ([`CheatItem::Candles`], [`CheatItem::count`]). Never as a weapon, never in a
+//!   dungeon. A flame given back whose fire the game never made (the press dropped) is taken back at once
+//!   ([`CheatLedger::after_action`]): the flag is the room's, so it could not outlive the room anyway.
 //!
 //! **On need: keys and the shops' rupees** ([`needs`]). Where a room needs an item Link lacks, whenever he holds
 //! fewer than the need (at the start in the room, on entering it and after every action) the count is topped up to
 //! it, and the top-up is *granted* (outstanding):
 //! - keys: 1 in a dungeon room whose route step leaves through a door that is still locked (the game's door tiles,
-//!   not being opened), unless Link has the magic key or a key of the room's own can still come
-//!   ([`room_key_pending`]). No action spends a key (Link walks into the door), so the grant stays a grant on need,
-//!   but it waits (the owner, Nov 28: "If a key is dropped in the room from an enemy or a treasure, wait. If no key
-//!   drops in this room and the door is locked and we are at 0 keys, we should grant the key");
+//!   not being opened), unless Link has the magic key (every locked door opens with it and none spends a key,
+//!   asm:Door_TouchKey, `crate::locks`: no key is granted while it is held, not by a room and not by a route step) or
+//!   a key of the room's own can still come ([`room_key_pending`]). No action spends a key (Link walks into the
+//!   door), so the grant stays a grant on need, but it waits (the owner, Nov 28: "If a key is dropped in the room
+//!   from an enemy or a treasure, wait. If no key drops in this room and the door is locked and we are at 0 keys, we
+//!   should grant the key");
 //! - rupees: a shop cave's game.yaml `requires_rupees` (round 26: 0x44's arrows 80, 0x34's food 60) until a ware is
 //!   bought there, not while a rupee change is pending ($67D/$67E: the game adds and takes rupees one per frame;
 //!   [`shop_need`]): a purchase, no arrow.
@@ -71,45 +85,119 @@ pub enum CheatItem {
     Bombs,
     Keys,
     Rupees,
+    /// The blue candle's flame of a room visit (the owner, Dec 11; module doc): never needed, only on demand.
+    Candles,
 }
 
 impl CheatItem {
-    pub const ALL: [CheatItem; 3] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees];
+    pub const ALL: [CheatItem; 4] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees, CheatItem::Candles];
+    /// The items every route cheats and counts ([`Counted`]).
+    pub const EVERY_ROUTE: [CheatItem; 3] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees];
 
-    /// The RAM count.
+    /// The RAM byte: the count; the candle's `HasUsedCandle` ($513), which [`CheatItem::count`] turns into a count.
     pub const fn var(self) -> Var {
         match self {
             CheatItem::Bombs => Var::Bombs,
             CheatItem::Keys => Var::Keys,
             CheatItem::Rupees => Var::Rupees,
+            CheatItem::Candles => Var::CandleUsed,
         }
     }
 
-    /// `bombs`, `keys`, `rupees` (metric and JSON names: `cheated/<name>`, `cheated_<name>`).
+    /// Link's count of the item in `state`. The candle's is the fire still to make in this room visit: 1 with a
+    /// candle held and `HasUsedCandle` clear, else 0; a fire is its fall, a room entry its natural rise (the red
+    /// candle's first fire of a visit counts as a use too, which nothing reports).
+    pub fn count(self, state: &GameView) -> i32 {
+        match self {
+            CheatItem::Candles => i32::from(state.var(Var::Candle) != 0 && state.var(Var::CandleUsed) == 0),
+            _ => state.var(self.var()),
+        }
+    }
+
+    /// The byte [`CheatItem::var`] holds for a count of `n` ([`CheatItem::count`]'s inverse): the candle's flag is
+    /// clear for a flame to make (`n` 1) and set for none.
+    pub const fn byte(self, n: i32) -> u8 {
+        match self {
+            CheatItem::Candles => (n <= 0) as u8,
+            _ => {
+                if n < 0 {
+                    0
+                } else if n > 255 {
+                    255
+                } else {
+                    n as u8
+                }
+            }
+        }
+    }
+
+    /// The game itself gives the item back on every room entry: the candle's flame (asm:Room_EnterCommon zeroes
+    /// `HasUsedCandle`), so a room's grant of it is never written back out when Link leaves.
+    pub const fn room_bound(self) -> bool {
+        matches!(self, CheatItem::Candles)
+    }
+
+    /// `bombs`, `keys`, `rupees`, `candles` (metric and JSON names: `cheated/<name>`, `cheated_<name>`).
     pub const fn name(self) -> &'static str {
         match self {
             CheatItem::Bombs => "bombs",
             CheatItem::Keys => "keys",
             CheatItem::Rupees => "rupees",
+            CheatItem::Candles => "candles",
         }
     }
 
-    /// The item an action offered on demand spends ([`OnDemand`]): BOMB a bomb, ARROW a rupee.
+    /// The item an action offered on demand spends ([`OnDemand`]): BOMB a bomb, ARROW a rupee, CANDLE a blue
+    /// candle's flame.
     pub const fn of_kind(kind: ActionKind) -> Option<CheatItem> {
         match kind {
             ActionKind::Bomb => Some(CheatItem::Bombs),
             ActionKind::Arrow => Some(CheatItem::Rupees),
+            ActionKind::Candle => Some(CheatItem::Candles),
             _ => None,
         }
     }
 }
 
-/// One value per [`CheatItem`].
+/// Which cheated items a route's records name (`cheated_<item>` of a room record and a visit, the env's `cheated`
+/// and `returned`, a replay's META `cheat_items`, the metrics): the three every route cheats, and beside them the
+/// item a route's own routes.yaml `cheats:` turns on. Route data ([`Counted::of`]), carried with the counts from
+/// the ledger that made them ([`ItemCounts::counted`]), so a record of a route without the candle cheat (every
+/// route today, `d3first` for good: the owner, Dec 22, any% never carries 100%'s items) names bombs, keys and
+/// rupees and nothing else, as it did before the cheat existed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Counted {
+    /// Bombs, keys, rupees.
+    #[default]
+    EveryRoute,
+    /// And the blue candle's flames (`cheats: {blue_candle: true}`).
+    Candles,
+}
+
+impl Counted {
+    /// What a route with `cheats` counts.
+    pub const fn of(cheats: crate::game_map::Cheats) -> Counted {
+        if cheats.blue_candle { Counted::Candles } else { Counted::EveryRoute }
+    }
+
+    /// The items, in [`CheatItem::ALL`]'s order (a replay's CHEATS `item` byte indexes them).
+    pub const fn items(self) -> &'static [CheatItem] {
+        match self {
+            Counted::EveryRoute => &CheatItem::EVERY_ROUTE,
+            Counted::Candles => &CheatItem::ALL,
+        }
+    }
+}
+
+/// One value per [`CheatItem`], and which of them the route that made the counts names in its records
+/// ([`Counted`]; the default, every route's three, wherever no ledger set it: needs, grants, a state's counts).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ItemCounts<T = u32> {
     pub bombs: T,
     pub keys: T,
     pub rupees: T,
+    pub candles: T,
+    pub counted: Counted,
 }
 
 impl<T> ItemCounts<T> {
@@ -118,7 +206,14 @@ impl<T> ItemCounts<T> {
             bombs: f(CheatItem::Bombs),
             keys: f(CheatItem::Keys),
             rupees: f(CheatItem::Rupees),
+            candles: f(CheatItem::Candles),
+            counted: Counted::EveryRoute,
         }
+    }
+
+    /// The items a record of these counts names ([`Counted::items`]).
+    pub const fn items(&self) -> &'static [CheatItem] {
+        self.counted.items()
     }
 }
 
@@ -136,6 +231,7 @@ impl<T> Index<CheatItem> for ItemCounts<T> {
             CheatItem::Bombs => &self.bombs,
             CheatItem::Keys => &self.keys,
             CheatItem::Rupees => &self.rupees,
+            CheatItem::Candles => &self.candles,
         }
     }
 }
@@ -146,6 +242,7 @@ impl<T> IndexMut<CheatItem> for ItemCounts<T> {
             CheatItem::Bombs => &mut self.bombs,
             CheatItem::Keys => &mut self.keys,
             CheatItem::Rupees => &mut self.rupees,
+            CheatItem::Candles => &mut self.candles,
         }
     }
 }
@@ -155,35 +252,39 @@ impl<T: AddAssign + Copy> AddAssign for ItemCounts<T> {
         for item in CheatItem::ALL {
             self[item] += other[item];
         }
+        self.counted = self.counted.max(other.counted);
     }
 }
 
 /// The actions offered on demand now (module doc, [`CheatLedger::on_demand`]): the game's own refusal (BOMB with no
-/// bomb, ARROW with no rupee: `GameView::available_actions`) lifted from the mask, the unit written in when the
-/// action is chosen (`Session::act`).
+/// bomb, ARROW with no rupee: `GameView::available_actions`; CANDLE with the blue candle's flame used:
+/// `GameView::weapon_ready`) lifted from the mask, the unit written in when the action is chosen (`Session::act`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OnDemand {
     pub bomb: bool,
     pub arrow: bool,
+    /// The cheated blue candle (module doc).
+    pub candle: bool,
 }
 
 impl OnDemand {
-    pub const NONE: OnDemand = OnDemand { bomb: false, arrow: false };
+    pub const NONE: OnDemand = OnDemand { bomb: false, arrow: false, candle: false };
 
     /// `kind` is offered on demand.
     pub const fn offers(self, kind: ActionKind) -> bool {
         match kind {
             ActionKind::Bomb => self.bomb,
             ActionKind::Arrow => self.arrow,
+            ActionKind::Candle => self.candle,
             _ => false,
         }
     }
 }
 
 /// What the room Link is in needs of each item now (module doc): a key at a locked route door, a shop's price; never
-/// a bomb (bombs come on demand). `prev` is the room the action came from (None at an episode or run start);
-/// `completion` is the episode's route state before it follows this step (the key need asks it which edge the route
-/// step leaves through: [`GameCompletion::route_edge_exit`]).
+/// a bomb or a candle's flame (they come on demand). `prev` is the room the action came from (None at an episode or
+/// run start); `completion` is the episode's route state before it follows this step (the key need asks it which
+/// edge the route step leaves through: [`GameCompletion::route_edge_exit`]).
 pub fn needs(
     map: &GameMap,
     completion: &GameCompletion,
@@ -194,6 +295,8 @@ pub fn needs(
         bombs: 0,
         keys: key_need(map, completion, prev, state),
         rupees: shop_need(map, state),
+        candles: 0,
+        counted: Counted::EveryRoute,
     }
 }
 
@@ -270,15 +373,23 @@ pub fn room_key_pending(map: &GameMap, state: &GameView) -> bool {
 }
 
 /// 1 when the route step leaves Link's dungeon room through a door that is still locked and no key of the room's
-/// own can still come ([`room_key_pending`]); else 0.
+/// own is still to come; else 0, and always 0 while Link holds the magic key (the door opens on touch and the game
+/// never reads or lowers `InvKeys` for it, asm:Door_TouchKey). A key of the room's own is waited for
+/// ([`room_key_pending`]) only where the step takes the room's treasure: one the step leaves (`treasure: skip` or
+/// `refuse`; 3:0x4b on the 100% route, whose W key door an earlier room's key pays) never comes, so a Link who
+/// reaches that door with no key is short one now.
 fn key_need(map: &GameMap, completion: &GameCompletion, prev: Option<MapLocation>, state: &GameView) -> i32 {
     if state.level() == 0 || state.magic_key() {
         return 0;
     }
-    let Some(direction) = completion.route_edge_exit(prev, state) else {
+    let Some(step) = completion.route_edge_step(prev, state) else {
         return 0;
     };
-    i32::from(door_still_locked(state, direction) && !room_key_pending(map, state))
+    let Some(direction) = Direction::from_exit(&step.exit) else {
+        return 0;
+    };
+    let left = matches!(step.treasure, crate::game_map::TreasureRule::Skip | crate::game_map::TreasureRule::Refuse);
+    i32::from(door_still_locked(state, direction) && (left || !room_key_pending(map, state)))
 }
 
 /// `$54` TriggeredDoorCmd (6-8: a door is opening) and `$55` TriggeredDoorDir (its direction bit).
@@ -335,7 +446,9 @@ pub struct Grants {
 pub struct CheatLedger {
     /// Units used so far (only `bombs` is reported: bombs placed).
     pub used: ItemCounts,
-    /// Cheated units used so far.
+    /// Cheated units used so far. Its [`ItemCounts::counted`] (and `returned`'s) is the route's, set when the ledger
+    /// starts on a route ([`CheatLedger::begin`], [`CheatLedger::resume`]) and kept across [`CheatLedger::reset`]:
+    /// every record made from these counts names the route's items.
     pub cheated: ItemCounts,
     /// Units a room granted and took back on leaving, never used (module doc): a key granted on need, or an on-demand
     /// unit whose action the game dropped (Link hit before the press). Reported with the cheats (the env's terminal
@@ -357,6 +470,7 @@ pub struct CheatLedger {
 impl CheatLedger {
     /// Starts counting in `room` with `count` of each item (nothing used or granted yet).
     pub fn reset(&mut self, room: MapLocation, need: ItemCounts<i32>, count: ItemCounts<i32>) -> CheatStep {
+        let counted = self.cheated.counted;
         *self = CheatLedger {
             held: ItemCounts::from_fn(|item| Held {
                 count: count[item],
@@ -364,6 +478,8 @@ impl CheatLedger {
             }),
             room: Some(room),
             natural: self.natural,
+            cheated: ItemCounts { counted, ..ItemCounts::default() },
+            returned: ItemCounts { counted, ..ItemCounts::default() },
             ..CheatLedger::default()
         };
         self.settle(room, need, count)
@@ -388,6 +504,7 @@ impl CheatLedger {
         };
         let left = self.room != Some(room);
         let mut step = CheatStep::default();
+        step.cheated.counted = self.cheated.counted;
         for item in CheatItem::ALL {
             let held = &mut self.held[item];
             let now = count[item];
@@ -405,10 +522,15 @@ impl CheatLedger {
             let mut target = now;
             if left {
                 if held.granted > 0 {
-                    step.left_with[item] = Some((now - held.granted).max(0) as u8);
                     self.returned[item] += held.granted as u32;
+                    // The candle's flame is the room's: the room entry cleared the flag, so what Link holds now is
+                    // the new room's own flame and nothing is written (a demanded flame whose action ended in
+                    // another room: its fire, if made, went with the room).
+                    if !item.room_bound() {
+                        step.left_with[item] = Some((now - held.granted).max(0) as u8);
+                        target -= held.granted;
+                    }
                 }
-                target -= held.granted;
                 held.granted = 0;
             }
             // A route grant outstanding sets the bag aside: the room's need is met by the room's own grant alone.
@@ -466,7 +588,7 @@ impl CheatLedger {
 
     /// `state`'s count of `item` without the granted parts (Link's own).
     pub fn natural(&self, item: CheatItem, state: &GameView) -> i32 {
-        state.var(item.var()) - self.granted(item) - self.route_granted(item)
+        item.count(state) - self.granted(item) - self.route_granted(item)
     }
 
     /// [`CheatLedger::reset`] on the session's state, writing the room's grants, then the start step's route grant
@@ -495,6 +617,7 @@ impl CheatLedger {
     fn start<N: Nes>(&mut self, session: &mut Session<N>, completion: &GameCompletion) -> Arc<GameView> {
         let state = session.state().clone();
         let need = needs(session.game_map(), completion, None, &state);
+        self.cheated.counted = Counted::of(completion.cheats());
         let step = self.reset(state.full_location(), need, Self::counts(&state));
         Self::write(session, step)
     }
@@ -502,9 +625,11 @@ impl CheatLedger {
     /// What is offered on demand in `state` (module doc): BOMB with an empty bag where a bomb is required to progress
     /// ([`bomb_required`]; `wall_next`: the objective's target is the wall the route leaves through,
     /// `env::objective::wall_is_next`), ARROW with the bow, an arrow and 0 rupees where an arrow is
-    /// ([`arrow_required`]), neither while a room's grant of its item is outstanding or a rupee is still being counted
-    /// in. The env tells the session (`Session::set_on_demand`) with the rest of the step's masks.
-    pub fn on_demand(&self, map: &GameMap, state: &GameView, wall_next: bool) -> OnDemand {
+    /// ([`arrow_required`]), CANDLE with the blue candle's flame used where the route still wants a fire for its
+    /// tree (`burn`: `crate::objectives::GameCompletion::candle_cheat`, the route's switch and the aim), none while
+    /// a room's grant of its item is outstanding or a rupee is still being counted in. The env tells the session
+    /// (`Session::set_on_demand`) with the rest of the step's masks.
+    pub fn on_demand(&self, map: &GameMap, state: &GameView, wall_next: bool, burn: bool) -> OnDemand {
         if self.natural {
             return OnDemand::NONE;
         }
@@ -515,13 +640,19 @@ impl CheatLedger {
             && state.var(Var::RupeesToAdd) == 0
             && state.rupees() == 0
             && arrow_required(map, state);
-        OnDemand { bomb, arrow }
+        let candle = burn && state.blue_flame_used() && self.granted(CheatItem::Candles) == 0;
+        OnDemand { bomb, arrow, candle }
     }
 
     /// [`CheatLedger::settle`] on the session's state after `change` (the session's last action), writing the counts
     /// the rule sets; returns the step and the state to carry on (the action's `Change` keeps what the action itself
     /// did). A unit the action asked for on demand (`Change::on_demand`) was written in by the session just before it
-    /// played: it is a room's grant, so its use is a cheated one. `completion` hasn't followed the action yet.
+    /// played: it is a room's grant, so its use is a cheated one. A blue candle's flame given back that the action
+    /// never used (the press dropped: Link hit or shoved first) is taken back at once, counted `returned`: the flag
+    /// is the room's (every room entry clears it), so a grant left outstanding could not be told from the next room's
+    /// own flame, and a state saved meanwhile would carry a flame nobody counted; the next decision offers it again
+    /// where the rule still holds. One whose action ended in another room is returned by [`CheatLedger::settle`],
+    /// nothing written ([`CheatItem::room_bound`]). `completion` hasn't followed the action yet.
     pub fn after_action<N: Nes>(
         &mut self,
         session: &mut Session<N>,
@@ -533,7 +664,14 @@ impl CheatLedger {
         }
         let state = session.state().clone();
         let need = needs(session.game_map(), completion, Some(change.previous.full_location()), &state);
-        let step = self.settle(state.full_location(), need, Self::counts(&state));
+        let mut step = self.settle(state.full_location(), need, Self::counts(&state));
+        let held = &mut self.held[CheatItem::Candles];
+        if held.granted > 0 {
+            self.returned.candles += held.granted as u32;
+            held.count -= held.granted;
+            held.granted = 0;
+            step.set.candles = Some(held.count.clamp(0, 255) as u8);
+        }
         (step, Self::write(session, step))
     }
 
@@ -557,18 +695,28 @@ impl CheatLedger {
         if self.natural {
             return None;
         }
+        let grant = Self::held_grant(grant, session.state().magic_key());
         let step = self.route_grant(grant);
         CheatItem::ALL.iter().any(|&item| step.set[item].is_some()).then(|| Self::write(session, step))
     }
 
+    /// A route step's `grant` as given while Link holds the magic key (`magic_key`) or not: no key with it, which the
+    /// game never spends (asm:Door_TouchKey).
+    fn held_grant(mut grant: ItemCounts<u8>, magic_key: bool) -> ItemCounts<u8> {
+        if magic_key {
+            grant.keys = 0;
+        }
+        grant
+    }
+
     fn counts(state: &GameView) -> ItemCounts<i32> {
-        ItemCounts::from_fn(|item| state.var(item.var()))
+        ItemCounts::from_fn(|item| item.count(state))
     }
 
     fn write<N: Nes>(session: &mut Session<N>, step: CheatStep) -> Arc<GameView> {
         let values: Vec<(Var, u8)> = CheatItem::ALL
             .into_iter()
-            .filter_map(|item| step.set[item].map(|n| (item.var(), n)))
+            .filter_map(|item| step.set[item].map(|n| (item.var(), item.byte(i32::from(n)))))
             .collect();
         if values.is_empty() {
             session.state().clone()
@@ -589,20 +737,74 @@ mod tests {
     const OUTSIDE: MapLocation = MapLocation::new(0, 0x10, false);
 
     fn of(bombs: i32, keys: i32, rupees: i32) -> ItemCounts<i32> {
-        ItemCounts { bombs, keys, rupees }
+        ItemCounts { bombs, keys, rupees, ..ItemCounts::default() }
     }
 
     fn set(bombs: Option<u8>, keys: Option<u8>, rupees: Option<u8>) -> ItemCounts<Option<u8>> {
-        ItemCounts { bombs, keys, rupees }
+        ItemCounts { bombs, keys, rupees, ..ItemCounts::default() }
     }
 
     fn cheats(bombs: u32, keys: u32, rupees: u32) -> ItemCounts {
-        ItemCounts { bombs, keys, rupees }
+        ItemCounts { bombs, keys, rupees, ..ItemCounts::default() }
     }
 
-    const NONE: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 0, rupees: 0 };
-    const BOMB: ItemCounts<i32> = ItemCounts { bombs: 1, keys: 0, rupees: 0 };
-    const KEY: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 1, rupees: 0 };
+    /// A blue candle's flame to make (1) or not (0), nothing else.
+    fn flame(n: i32) -> ItemCounts<i32> {
+        ItemCounts { candles: n, ..ItemCounts::default() }
+    }
+
+    const EVERY: Counted = Counted::EveryRoute;
+    const NONE: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 0, rupees: 0, candles: 0, counted: EVERY };
+    const BOMB: ItemCounts<i32> = ItemCounts { bombs: 1, keys: 0, rupees: 0, candles: 0, counted: EVERY };
+    const KEY: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 1, rupees: 0, candles: 0, counted: EVERY };
+
+    /// The owner, Dec 11 (module doc): the blue candle's flame given back on demand is one cheated candle when its
+    /// fire is made; the room's own flame used and a room entry's fresh one are natural, never cheated; a flame given
+    /// back and never used is taken back by the session's next step ([`CheatLedger::after_action`]), not here.
+    #[test]
+    fn a_cheated_flame_is_one_cheated_candle() {
+        const TREE: MapLocation = MapLocation::new(0, 0x6d, false);
+        const NORTH: MapLocation = MapLocation::new(0, 0x5d, false);
+        let mut l = CheatLedger::default();
+        assert_eq!(l.reset(TREE, NONE, flame(1)), CheatStep::default(), "entering with the room's own flame");
+        let s = l.settle(TREE, NONE, flame(0));
+        assert_eq!((s.used.candles, s.cheated.candles, s.set.candles), (1, 0, None), "the room's flame, wasted");
+        l.demanded(CheatItem::Candles);
+        let s = l.settle(TREE, NONE, flame(0));
+        assert_eq!((s.used.candles, s.cheated.candles, s.set.candles), (1, 1, None), "the cheated flame");
+        assert_eq!((l.outstanding(CheatItem::Candles), l.returned.candles), (0, 0));
+        assert_eq!(l.settle(NORTH, NONE, flame(1)), CheatStep::default(), "a room entry's flame is natural");
+        assert_eq!(l.settle(TREE, NONE, flame(0)).cheated.candles, 0, "and so is its fire");
+        assert_eq!((l.used.candles, l.cheated), (3, ItemCounts { candles: 1, ..ItemCounts::default() }));
+        // A demanded flame whose action ended in another room (a shove off the screen): the room entry gave the
+        // flag back, so nothing is written there; the grant is returned, never the new room's own flame.
+        l.demanded(CheatItem::Candles);
+        let s = l.settle(NORTH, NONE, flame(1));
+        assert_eq!((s.used.candles, s.cheated.candles, s.set.candles, s.left_with.candles), (0, 0, None, None));
+        assert_eq!((l.outstanding(CheatItem::Candles), l.returned.candles), (0, 1));
+        assert_eq!(l.settle(NORTH, NONE, flame(0)).cheated.candles, 0, "the new room's own fire");
+    }
+
+    #[test]
+    fn a_candles_count_is_its_flame_still_to_make() {
+        let map = Arc::new(GameMap::builtin());
+        let at = |candle: u8, used: u8| {
+            let v = view(&map, 0, 0x6d, |ram| {
+                ram[Var::Candle.addr() as usize] = candle;
+                ram[Var::CandleUsed.addr() as usize] = used;
+            });
+            (CheatItem::Candles.count(&v), v.blue_flame_used())
+        };
+        assert_eq!([at(0, 0), at(1, 0), at(1, 1), at(2, 0), at(2, 1)], [
+            (0, false),
+            (1, false),
+            (0, true),
+            (1, false),
+            (0, false)
+        ]);
+        assert_eq!((CheatItem::Candles.byte(1), CheatItem::Candles.byte(0)), (0, 1), "the flag clear for a flame");
+        assert_eq!((CheatItem::Bombs.byte(3), CheatItem::Bombs.byte(-1), CheatItem::Rupees.byte(300)), (3, 0, 255));
+    }
 
     /// 2.0.2.0, a BOMB asked for on demand (the session wrote the one bomb in, `Change::on_demand`): nothing is
     /// written on entering, the bomb is a room's grant used by the action itself, one cheated bomb, nothing set back,
@@ -774,10 +976,11 @@ mod tests {
         const GARDEN: MapLocation = MapLocation::new(5, 0x05, false);
         let mut l = CheatLedger::default();
         assert_eq!(l.reset(ENTRANCE, NONE, of(2, 6, 3)), CheatStep::default());
-        let s = l.route_grant(ItemCounts { bombs: 8, keys: 0, rupees: 0 });
+        let s = l.route_grant(ItemCounts { bombs: 8, ..ItemCounts::default() });
         assert_eq!((s.set, s.used, s.cheated), (set(Some(8), None, None), cheats(0, 0, 0), cheats(0, 0, 0)), "given");
         assert_eq!((l.granted(CheatItem::Bombs), l.route_granted(CheatItem::Bombs)), (0, 6));
-        assert_eq!(l.grants(), Grants { room: ItemCounts::default(), route: ItemCounts { bombs: 6, keys: 0, rupees: 0 } });
+        let route = ItemCounts { bombs: 6, ..ItemCounts::default() };
+        assert_eq!(l.grants(), Grants { room: ItemCounts::default(), route });
         // Rooms change: nothing is taken back.
         assert_eq!(l.settle(SOUTH, NONE, of(8, 6, 3)), CheatStep::default());
         assert_eq!(l.settle(GARDEN, NONE, of(8, 6, 3)), CheatStep::default());
@@ -791,14 +994,31 @@ mod tests {
         assert_eq!((s.used.bombs, s.cheated.bombs, l.route_granted(CheatItem::Bombs)), (5, 3, 0));
         assert_eq!((l.used.bombs, l.cheated.bombs), (8, 6));
         // A second grant tops up only what the bag lacks; unused at the end, it counts nothing.
-        let s = l.route_grant(ItemCounts { bombs: 4, keys: 0, rupees: 0 });
+        let s = l.route_grant(ItemCounts { bombs: 4, ..ItemCounts::default() });
         assert_eq!((s.set.bombs, l.route_granted(CheatItem::Bombs)), (Some(4), 1));
         assert_eq!(l.cheated.bombs, 6);
         // A bag already full is granted nothing.
         let mut l = CheatLedger::default();
         l.reset(ENTRANCE, NONE, of(8, 0, 0));
-        assert_eq!(l.route_grant(ItemCounts { bombs: 8, keys: 0, rupees: 0 }), CheatStep::default());
+        assert_eq!(l.route_grant(ItemCounts { bombs: 8, ..ItemCounts::default() }), CheatStep::default());
         assert_eq!(l.route_granted(CheatItem::Bombs), 0);
+    }
+
+    /// A route step's grant while the magic key is held writes no key (`CheatLedger::follow_route`): the bombs and
+    /// rupees of the same grant are given as without it, and no key is route-granted or ever counted.
+    #[test]
+    fn a_route_grant_gives_no_key_while_the_magic_key_is_held() {
+        const ROOM: MapLocation = MapLocation::new(9, 0x76, false);
+        let grant = ItemCounts { bombs: 4, keys: 2, ..ItemCounts::default() };
+        let mut l = CheatLedger::default();
+        l.reset(ROOM, NONE, of(1, 0, 0));
+        let s = l.route_grant(CheatLedger::held_grant(grant, true));
+        assert_eq!(s.set, set(Some(4), None, None));
+        assert_eq!((l.route_granted(CheatItem::Keys), l.route_granted(CheatItem::Bombs)), (0, 3));
+        assert_eq!(l.settle(ROOM, NONE, of(4, 0, 0)).cheated, cheats(0, 0, 0));
+        let mut l = CheatLedger::default();
+        l.reset(ROOM, NONE, of(1, 0, 0));
+        assert_eq!(l.route_grant(CheatLedger::held_grant(grant, false)).set, set(Some(4), Some(2), None), "without it");
     }
 
     /// A run continued from a state keeps each kind as it was ([`CheatLedger::grants`] round trip): leaving takes
@@ -808,7 +1028,7 @@ mod tests {
         const ROOM: MapLocation = MapLocation::new(5, 0x66, false);
         let mut l = CheatLedger::default();
         l.reset(ROOM, NONE, of(0, 0, 0));
-        l.route_grant(ItemCounts { bombs: 8, keys: 0, rupees: 0 });
+        l.route_grant(ItemCounts { bombs: 8, ..ItemCounts::default() });
         l.settle(ROOM, BOMB, of(8, 0, 0));
         let grants = l.grants();
         assert_eq!((grants.room.bombs, grants.route.bombs), (1, 8));
@@ -911,9 +1131,9 @@ mod tests {
                 armed(r, rupees);
                 edit(r);
             });
-            l.on_demand(&map, &v, false)
+            l.on_demand(&map, &v, false, false)
         };
-        assert_eq!(gohma(0, &|_| {}), OnDemand { bomb: false, arrow: true });
+        assert_eq!(gohma(0, &|_| {}), OnDemand { bomb: false, arrow: true, candle: false });
         assert!(!gohma(1, &|_| {}).arrow, "one rupee pays the shot (the game takes it)");
         assert!(!gohma(0, &|r| r[Var::Bow.addr() as usize] = 0).arrow, "no bow");
         assert!(!gohma(0, &|r| r[Var::RupeesToAdd.addr() as usize] = 5).arrow, "rupees counting in");
@@ -925,14 +1145,14 @@ mod tests {
             monster(r, BLUE_GOHMA, 0);
             armed(r, 0);
         });
-        assert!(!owed.on_demand(&map, &v, false).arrow, "one rupee at a time");
+        assert!(!owed.on_demand(&map, &v, false, false).arrow, "one rupee at a time");
         let ganon = |rupees: u8, dying: u8| {
             let v = view(&map, 9, 0x42, |r| {
                 monster(r, GANON, 0);
                 r[0x42C + 1] = dying;
                 armed(r, rupees);
             });
-            l.on_demand(&map, &v, false).arrow
+            l.on_demand(&map, &v, false, false).arrow
         };
         assert!(ganon(0, 0) && !ganon(1, 0), "Ganon: at 0 rupees only");
         assert!(!ganon(0, 1), "Ganon dying: the silver arrow has hit");
@@ -940,8 +1160,32 @@ mod tests {
             monster(r, POLS_VOICE, 0);
             armed(r, 0);
         });
-        assert!(!l.on_demand(&map, &pols, true).arrow, "8:0x4c: no arrow room");
+        assert!(!l.on_demand(&map, &pols, true, false).arrow, "8:0x4c: no arrow room");
         assert!(!map.arrow_weapon(MapLocation::new(8, 0x4c, false)) && map.requires_rupees(MapLocation::new(8, 0x4c, false)) == 0);
+    }
+
+    /// The cheated blue candle (module doc): CANDLE on demand only with the blue candle's flame used, where the route
+    /// wants the burn (`burn`), one flame at a time; never with the red candle, a flame still to make or no burn.
+    #[test]
+    fn the_blue_candle_comes_on_demand_only_for_the_routes_burn() {
+        let map = Arc::new(GameMap::builtin());
+        let tree = |candle: u8, used: u8| {
+            view(&map, 0, 0x6d, |r| {
+                r[Var::Candle.addr() as usize] = candle;
+                r[Var::CandleUsed.addr() as usize] = used;
+            })
+        };
+        let l = CheatLedger::default();
+        let candle = |v: &GameView, burn: bool| l.on_demand(&map, v, false, burn);
+        assert_eq!(candle(&tree(1, 1), true), OnDemand { bomb: false, arrow: false, candle: true });
+        assert!(!candle(&tree(1, 1), false).candle, "the burn not wanted");
+        assert!(!candle(&tree(1, 0), true).candle, "the room's own flame still to make");
+        assert!(!candle(&tree(2, 1), true).candle, "the red candle: no limit to lift");
+        assert!(!candle(&tree(0, 1), true).candle, "no candle");
+        let mut owed = CheatLedger::default();
+        owed.reset(MapLocation::new(0, 0x6d, false), NONE, NONE);
+        owed.demanded(CheatItem::Candles);
+        assert!(!owed.on_demand(&map, &tree(1, 1), false, true).candle, "one flame at a time");
     }
 
     /// 2.0.2.0 (the owner, Nov 28: "If a key is dropped in the room from an enemy or a treasure, wait"): a key of

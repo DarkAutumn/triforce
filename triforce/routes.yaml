@@ -248,6 +248,8 @@ d2first:
 # Bomb reserve 2 from the entrance (the owner, Nov 12): the walls of 0x21 and 0x11 (both N).
 - include: to-level-4
 - include: dungeon-4
+- include: dungeon-4-key
+- include: dungeon-4-gleeok
 # The leg to Dungeon 5 (round 24, the owner, Nov 13-14; docs/routes/d5-leg.md, first-quest.md, overworld.md): from
 # the D4 triforce's warp (0x45) S off the pier, the raft down to 0x55's dock, then three stretches.  `coast-heart`:
 # with clips CLIP E over 0x55's river (the wrap onto its W part, game.yaml `wrap_in`), W along row 5 and out of 0x51
@@ -530,6 +532,8 @@ d3first:
   - include: dungeon-3
   - include: to-level-4
   - include: dungeon-4
+  - include: dungeon-4-key
+  - include: dungeon-4-gleeok
   # Level 4 to Level 1 (walks-a §4, the walked way: no edge joins 0x57 to 0x47 or 0x47 to 0x37): the raft S to 0x55,
   # E 0x56, N 0x46, E 0x47 (scrollable), E 0x48, N 0x38, W 0x37.  Bomb reserve 8 from here to Dungeon 5 (where its
   # own steps take over): every bomb Link brings is kept for the Olive Garden's six Blue Darknuts (eight wood hits
@@ -843,6 +847,95 @@ d3first:
 # Gel, no Bubble, as one hit kills them or nothing hurts them: in 4:0x31 the Vires alone, never their Red Keese; in
 # 4:0x32 the Like-Likes and Zols); below N only the wall the step leaves through and the 10th kill's bomb, as where
 # the route takes the weapon off.  Beside the Breakfast Room's budget, not instead of it.
+# hundred-a: the first part of the owner's 100% route (Dec 11; docs/routes/hundred.md; the whole route is the draft
+# `hundred` of draft_routes.yaml) as route data, from the game start to Level 2's triforce: what today's step
+# grammar says without a new key.  It stops there because the next room his line names is 0x0e's letter cave, which
+# has no cave room in game.yaml and no waypoint; the shops, the bomb-upgrade men, the bracelet's rock and the
+# shortcut cave, the wraps of 0x27 and 0x26 and the steps over the status bar follow the same way.  As each is
+# built its steps move here from the draft, and when the last has moved the route takes the name `hundred`.  Its
+# start states are its own (`states: hundred`: one walk from power on, `entry_states walk --route hundred-a`); no
+# network plays it and no family has a task for it.
+# The start and Level 3 as d3first's, but 3:0x4b: its key is left (the owner, Dec 15: "in the 100% route we should
+# skip the 4b key"), so the room is a crossing to its W key door, which 0x7b's key opens.  Level 4 by his line "0x11
+# go E to 0x12, not north to 0x01": 0x11's E bomb wall, 0x12 from the W (its five Vires, then the block for the E
+# shutter), Gleeok, the piece; 0x01's key is left.  Then "world wrap for heart" (d2first's `coast-heart`: the wrap
+# inside 0x55, 0x51's wrap exit, 0x60's wrap exit round the world onto 0x5f's water, the ladder clip to the heart
+# container), "north for dock heart" (the raft from 0x3f to 0x2f's take-any cave), "rupees in 3d" (0x3e's wrap exit
+# into 0x3d, its Armos, the cave's 30) and Level 2 by "4e -> 4f -> 3f -> 3e kill moldorm": 0x4f's three Blue Goriyas
+# for the magic boomerang and its N bomb wall, 0x3f's four bombs, the Moldorm from the E for its key, then d3first's
+# way to Dodongo.  No plain way is written for the lake (the owner, Nov 18: none is built any more); the coast's is
+# d2first's.  `clear:` on every step (the walk plays each step's kills); the bomb reserves are d3first's numbers at
+# the same doors, carried over and decided by no one for this route yet, and it has no `bomb_rules:`.
+hundred-a:
+  states: hundred
+  steps:
+  - {level: 0, room: '0x77', specialist: ow-start, entry: start, exit: cave, clear: true}
+  - {level: 0, room: '0x77', in_cave: true, specialist: ow-start, entry: S, exit: S, clear: true}
+  - {level: 0, room: '0x77', specialist: ow-start, entry: cave, exit: W, clear: true}
+  - {level: 0, room: '0x76', specialist: ow-tektite, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x75', specialist: ow-leever, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x74', specialist: ow-tektite, entry: E, exit: cave, clear: false}
+  - {level: 3, room: '0x7c', specialist: zol, entry: S, exit: W, bomb_reserve: 6, clear: true}
+  - {level: 3, room: '0x7b', specialist: zol, entry: E, exit: N, clear: false}
+  - {level: 3, room: '0x6b', specialist: zol, entry: S, exit: N, treasure: skip, clear: false}
+  - {level: 3, room: '0x5b', specialist: darknut, entry: S, exit: N, treasure: skip, carriers: fight, clear: 1}
+  - {level: 3, room: '0x4b', specialist: zol, entry: S, exit: W, treasure: skip, clear: false}
+  - {level: 3, room: '0x4a', specialist: stalfos-keese-gel, entry: E, exit: W, clear: true}
+  - {level: 3, room: '0x49', specialist: zol, entry: E, exit: S, clear: false}
+  - {level: 3, room: '0x59', specialist: darknut, entry: N, exit: S, bomb_reserve: 5, clear: true}
+  - include: dungeon-3
+  - include: to-level-4
+  - include: dungeon-4
+  - {level: 4, room: '0x11', specialist: trap-room, entry: S, exit: E, clear: true}
+  - {level: 4, room: '0x12', specialist: vire, entry: W, exit: E, clear: true}
+  - include: dungeon-4-gleeok
+  - {level: 0, room: '0x45', specialist: ow-peahat, entry: cave, exit: S, bomb_reserve: 8, clear: false}
+  - stretch: coast-heart
+    parts: {level: 0, room: '0x55', entry: N}
+    rejoins: {level: 0, room: '0x4f', entry: S}
+    clips:
+    - {level: 0, room: '0x55', specialist: ow-zora, entry: N, exit: W, clear: false}
+    - {level: 0, room: '0x54', specialist: ow-zora, entry: E, exit: W, clear: false}
+    - {level: 0, room: '0x53', specialist: ow-moblin, entry: E, exit: W, clear: false}
+    - {level: 0, room: '0x52', specialist: ow-moblin, entry: E, exit: W, clear: false}
+    - {level: 0, room: '0x51', specialist: ow-moblin, entry: E, exit: W, clear: false}
+    - {level: 0, room: '0x50', specialist: ow-lynel, entry: E, exit: S, clear: false}
+    - {level: 0, room: '0x60', specialist: ow-lynel, entry: N, exit: W, clear: false}
+    - {level: 0, room: '0x5f', specialist: ow-zora, entry: E, exit: N, clear: false}
+    plain:
+    - {level: 0, room: '0x55', specialist: ow-zora, entry: N, exit: E, clear: false}
+    - {level: 0, room: '0x56', specialist: ow-zora, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x57', specialist: ow-octorok, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x58', specialist: ow-octorok, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x59', specialist: ow-zora, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x5a', specialist: ow-zora, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x5b', specialist: ow-moblin, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x5c', specialist: ow-moblin, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x5d', specialist: ow-moblin, entry: W, exit: S, clear: false}
+    - {level: 0, room: '0x6d', specialist: ow-moblin, entry: N, exit: E, clear: false}
+    - {level: 0, room: '0x6e', specialist: ow-moblin, entry: W, exit: E, clear: false}
+    - {level: 0, room: '0x6f', specialist: ow-zora, entry: W, exit: N, clear: false}
+    - {level: 0, room: '0x5f', specialist: ow-zora, entry: S, exit: N, clear: false}
+  - {level: 0, room: '0x4f', specialist: ow-zora, entry: S, exit: N, clear: false}
+  - {level: 0, room: '0x3f', specialist: ow-zora, entry: S, exit: N, clear: false}
+  - {level: 0, room: '0x2f', specialist: ow-start, entry: S, exit: cave, clear: true}
+  - {level: 0, room: '0x2f', in_cave: true, specialist: ow-start, entry: S, exit: S, waypoint: heart, clear: true}
+  - {level: 0, room: '0x2f', specialist: ow-start, entry: cave, exit: S, clear: true}
+  - {level: 0, room: '0x3f', specialist: ow-zora, entry: N, exit: W, clear: false}
+  - {level: 0, room: '0x3e', specialist: ow-zora, entry: E, exit: W, clear: false}
+  - {level: 0, room: '0x3d', specialist: ow-moblin, entry: E, exit: cave, clear: false}
+  - {level: 0, room: '0x3d', in_cave: true, specialist: ow-moblin, entry: S, exit: S, waypoint: rupees, clear: true}
+  - {level: 0, room: '0x3d', specialist: ow-moblin, entry: cave, exit: S, clear: false}
+  - {level: 0, room: '0x4d', specialist: ow-moblin, entry: N, exit: W, clear: false}
+  - {level: 0, room: '0x4c', specialist: ow-octorok, entry: E, exit: N, clear: false}
+  - {level: 0, room: '0x3c', specialist: ow-octorok, entry: S, exit: cave, clear: false}
+  - include: dungeon-2
+  - {level: 2, room: '0x5e', specialist: goriya, entry: S, exit: N, clear: false}
+  - {level: 2, room: '0x4e', specialist: d2-rope, entry: S, exit: E, clear: true}
+  - {level: 2, room: '0x4f', specialist: goriya, entry: W, exit: N, clear: true}
+  - {level: 2, room: '0x3f', specialist: trap-room, entry: S, exit: W, clear: false}
+  - {level: 2, room: '0x3e', specialist: moldorm, entry: E, exit: N, clear: true}
+  - include: dungeon-2-north
 bomb_rules:
   d3first:
     fights_only: true
@@ -893,6 +986,12 @@ macros:
     whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x22'}]
     unaided_docks: true
     ganon_opening: true
+# The cheated blue candle (the owner, Dec 11, for the 100% route: "If we only have the blue candle and accidently
+# waste its flame [...] let the blue candle go again, but it's now a cheated +1 of blue candles"): a top-level
+# `cheats: {ROUTE: {blue_candle: true}}` turns it on for ROUTE (zelda::game_map::Cheats; zelda::cheats "On demand").
+# With the blue candle's one fire of the room spent, CANDLE comes back on demand where its fire would burn the tree
+# the route's objective heads for, counted as one cheated candle.  No route turns it on: `d3first` doesn't need it
+# (the owner, Dec 11), so there is no `cheats:` here.
 # clips-gauntlet (round 21, docs/experiments/round21-gauntlet.md): an experiment route, not a way through the game.  Two
 # steps per (room, entry): a specialist naming it (`route: clips-gauntlet`) draws one of the two exits at every
 # reset.  Entered from W the target is E or S, entered from E it is W or S.
@@ -1004,10 +1103,15 @@ blocks:
     - {level: 4, room: '0x30', specialist: vire, entry: E, exit: N, clear: false}
     - {level: 4, room: '0x20', specialist: vire, entry: S, exit: E, clear: false}
     - {level: 4, room: '0x21', specialist: stalfos-keese-gel, entry: W, exit: N, clear: false}
+  # Level 4 from the island on is three blocks since the 100% route's first part (`hundred-a`) leaves 0x11 by its E
+  # wall: `dungeon-4` to the island's stretch, `dungeon-4-key` the way N for 0x01's key (d2first, d3first),
+  # `dungeon-4-gleeok` Gleeok and the piece (every route).
+  dungeon-4-key:
   - {level: 4, room: '0x11', specialist: trap-room, entry: S, exit: N, clear: true}
   - {level: 4, room: '0x01', specialist: stalfos-keese-gel, entry: S, exit: E, clear: false}
   - {level: 4, room: '0x02', specialist: trap-room, entry: W, exit: S, clear: true}
   - {level: 4, room: '0x12', specialist: vire, entry: N, exit: E, clear: true}
+  dungeon-4-gleeok:
   - {level: 4, room: '0x13', specialist: boss-gleeok, entry: W, exit: N, clear: true}
   - {level: 4, room: '0x03', specialist: vire, entry: S, exit: triforce, clear: true}
   dungeon-5:

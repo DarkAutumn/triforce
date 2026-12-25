@@ -44,6 +44,8 @@ pub struct Recorder {
     inputs2: Vec<u8>,
     edits: Stream,
     cheats: Stream,
+    /// How many of [`CHEAT_ITEMS`] the recording's META names ([`Recorder::name_cheat_items`]).
+    cheat_items: usize,
     states: Stream,
     events: Stream,
     rewards: Stream,
@@ -112,6 +114,7 @@ impl Recorder {
             acted: [0; 4],
             last_load: None,
             loads: 0,
+            cheat_items: crate::format::EVERY_ROUTE_CHEAT_ITEMS,
         }
     }
 
@@ -205,9 +208,17 @@ impl Recorder {
 
     /// Cheated items spent (`item` indexes [`CHEAT_ITEMS`]).
     pub fn cheat(&mut self, item: u8, count: u32) {
+        self.name_cheat_items(usize::from(item) + 1);
         let out = self.cheats.record(self.frames());
         out.push(item);
         put_varint(out, count);
+    }
+
+    /// The recording's route counts the first `count` of [`CHEAT_ITEMS`] (the env's ledger says which: bombs, keys
+    /// and rupees on every route, the blue candle's flames where a route's `cheats:` turns them on): META
+    /// `cheat_items` names those. Never fewer than every route's three or than the CHEATS stream holds.
+    pub fn name_cheat_items(&mut self, count: usize) {
+        self.cheat_items = self.cheat_items.max(count).min(CHEAT_ITEMS.len());
     }
 
     pub fn event(&mut self, event: Event) {
@@ -362,7 +373,7 @@ impl Recorder {
             meta.insert("rng_phase".into(), json!(phase));
         }
         meta.insert("buttons".into(), Value::Object(BUTTONS.iter().map(|&(n, b)| (n.into(), json!(b))).collect()));
-        meta.insert("cheat_items".into(), json!(CHEAT_ITEMS));
+        meta.insert("cheat_items".into(), json!(&CHEAT_ITEMS[..self.cheat_items]));
         if self.options.rewards {
             meta.insert("reward_terms".into(), json!(self.reward_terms));
         }

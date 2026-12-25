@@ -77,7 +77,7 @@
 //! | 2 | SOURCE | source 0: `name_len: u8, name, delay: u32`; source 1: `file_hash: u64` ([`file_hash`]), `varint len, name`; source 2: empty |
 //! | 3 | INPUTS | runs `(buttons: u8, varint count >= 1)`; `count` in the table is the number of runs; the run lengths sum to `frames` |
 //! | 4 | EDITS | `(varint dframe, addr: u16, prev: u8, value: u8)` |
-//! | 5 | CHEATS | `(varint dframe, item: u8 (0 bombs, 1 keys, 2 rupees), varint count)` |
+//! | 5 | CHEATS | `(varint dframe, item: u8 (0 bombs, 1 keys, 2 rupees, 3 candles: the blue candle's flames), varint count)` |
 //! | 6 | STATES | `(varint dframe, kind: u8, step: u16 (0xFFFF none), granted: [u8; 3] (bombs, keys, rupees: a room's grants), route_granted: [u8; 3] (a route step's grants; version 1, absent in version 0), varint edits, len: u32, blob)`; kind 0 START, 1 END, 2 KEYFRAME, 3 CHECKPOINT, 4 LOADED (version 4: a savestate a LOAD put in place, stored where it is first loaded); `edits` is the number of EDITS records that precede the state; `blob` is a `TFZSTATE` file |
 //! | 7 | EVENTS | `(varint dframe, code: u8, payload)`: 1 CONTROL (no payload); 2 ROOM `(level: u8, room: u8, flags: u8 (bit 0 in cave), step: u16 (0xFFFF none), policy: u8 (0xFF none))`; 3 OUTCOME `(varint len, text)`; 4 EPISODE `(varint len, ending text, class: u8, flags: u8 (bit 0 terminated, bit 1 truncated))`; 5 SEGMENT (no payload); 6 VISIT `(varint len, JSON object)`: a room visit's record as the env judged it, written when it closes (version 2); 7 RESET (no payload): the console's RESET button pressed before the frame, before its EDITS (version 3); 8 LOAD `(varint state, varint edits, varint states)`: the machine restored to STATES record `state` once `edits` EDITS and `states` STATES records have been gone through (version 4; `state == states`: the LOADED record stored right there, else an earlier record, not the END) |
 //! | 8 | REWARDS | `(varint dframe, term: u8, value: f32)`; `term` indexes META `reward_terms` |
@@ -121,7 +121,8 @@ mod recorder;
 pub use edit::{Rewrite, Window, rewrite, stitch, truncate};
 pub use format::{
     BUTTONS, CHEAT_ITEMS, Cheat, Context, Decision, Dist, ENDING_DEATH, ENDING_ERROR, ENDING_OTHER, ENDING_STUCK,
-    ENDING_UNKNOWN, ENDING_WIN, ENDINGS, EVENT_NAMES, Edit, Ending, Event, EventRecord, Foresight, MAGIC, Mask,
+    ENDING_UNKNOWN, ENDING_WIN, ENDINGS, EVENT_NAMES, EVERY_ROUTE_CHEAT_ITEMS, Edit, Ending, Event, EventRecord,
+    Foresight, MAGIC, Mask,
     OBJECTIVE_BAG_DROPS, OBJECTIVE_CLIPS, OBJECTIVE_DROPS_FIRST, OBJECTIVE_TREASURE_REFUSED, OUTCOME_CLASSES,
     REPLAY_VERSION, ReplayError, Reward, RoomRef, STATE_KINDS, Source, State, StateKind, TARGET_OBS,
     TARGET_REWARD_ONLY, TargetRef, Targets, actions, file_hash, legal_joint, log_prob_of, quantize_log_prob,

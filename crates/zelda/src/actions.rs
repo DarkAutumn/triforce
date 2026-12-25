@@ -455,8 +455,9 @@ pub fn compute_action_mask(state: &GameView) -> ActionMask {
 }
 
 /// [`compute_action_mask`] with the game's refusal for lack of the item lifted for what `on_demand` offers (2.0.2.0:
-/// BOMB with an empty bag, ARROW with no rupee; `crate::cheats`): the unit is written in when it is chosen
-/// (`crate::Session::act`). Every other rule of the kind stands.
+/// BOMB with an empty bag, ARROW with no rupee; the cheated blue candle: CANDLE with this room's one flame used;
+/// `crate::cheats`): the unit is written in when it is chosen (`crate::Session::act`). Every other rule of the kind
+/// stands.
 pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats::OnDemand) -> ActionMask {
     let mut mask = ActionMask::default();
 
@@ -499,7 +500,8 @@ pub fn compute_action_mask_on_demand(state: &GameView, on_demand: crate::cheats:
     for kind in [ActionKind::Bomb, ActionKind::Arrow] {
         available[kind.index()] |= on_demand.offers(kind);
     }
-    let ready = |kind: ActionKind| usable(state, &available, kind, menu_opens);
+    let fresh_flame = |kind: ActionKind| kind == ActionKind::Candle && on_demand.candle;
+    let ready = |kind: ActionKind| usable(state, &available, kind, menu_opens, fresh_flame(kind));
 
     for kind in [
         ActionKind::Sword,
@@ -621,13 +623,20 @@ pub fn fence_clocks(mask: &mut ActionMask, state: &GameView, clocks: &[(i32, i32
     }
 }
 
-/// The inventory holds `kind` (`available`, [`GameView::available_actions`]), the game would start it now and, for a B
+/// The inventory holds `kind` (`available`, [`GameView::available_actions`]), the game would start it now
+/// ([`GameView::weapon_ready_with`]; `fresh_flame`: the blue candle's used flame given back on demand) and, for a B
 /// item not selected, the sub-screen opens (`menu_opens`, [`crate::submenu::can_open`]). An on-demand BOMB is held to
 /// that too, deliberately conservative: `Session::act` writes bombs onto B with the bomb, so it never opens the
 /// sub-screen, but where the sub-screen can't open (a flute tune, a brightening room, the pause) it isn't offered.
-fn usable(state: &GameView, available: &[bool; NUM_KINDS], kind: ActionKind, menu_opens: bool) -> bool {
+fn usable(
+    state: &GameView,
+    available: &[bool; NUM_KINDS],
+    kind: ActionKind,
+    menu_opens: bool,
+    fresh_flame: bool,
+) -> bool {
     available[kind.index()]
-        && state.weapon_ready(kind)
+        && state.weapon_ready_with(kind, fresh_flame)
         && !(crate::submenu::needs_selection(state, kind) && !menu_opens)
 }
 
@@ -684,7 +693,7 @@ pub fn facing(state: &GameView) -> Direction {
 /// The game would play the recorder now, and the buttons can from here (the game's rules only: where the route wants
 /// it is [`recorder_wanted`]'s, or the route's).
 pub fn recorder_playable(state: &GameView) -> bool {
-    usable(state, &state.available_actions(), ActionKind::Recorder, crate::submenu::can_open(state))
+    usable(state, &state.available_actions(), ActionKind::Recorder, crate::submenu::can_open(state), false)
         && crate::attack::plan(state, ActionKind::Recorder, Direction::None).is_some()
 }
 

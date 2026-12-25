@@ -22,8 +22,9 @@ fn a_route_names_its_states_namespace_and_extensions_keep_it() {
     assert_eq!(map.namespace_routes(Some("r32test")), ["r32test", "r32scout"]);
     assert_eq!(map.namespace_routes(None), ["d2first", "clips-gauntlet"]);
     let shipped = GameMap::builtin();
-    assert_eq!(shipped.namespaces.len(), 1, "the shipped routes.yaml: d3first's namespace");
+    assert_eq!(shipped.namespaces.len(), 2, "the shipped routes.yaml: d3first's namespace and hundred-a's");
     assert_eq!((shipped.namespace("d3first"), shipped.namespace("d2first")), (Some("d3first"), None));
+    assert_eq!(shipped.namespace("hundred-a"), Some("hundred"), "the 100% route's first part keeps the route's name");
 }
 
 #[test]

@@ -400,7 +400,7 @@ impl Walk {
             && objective.labels.iter().any(|(_, role)| {
                 matches!(role, zelda::objectives::Role::BombWall { .. } | zelda::objectives::Role::Cave(_))
             });
-        let on_demand = self.ledger.on_demand(&map, &state, wall_next);
+        let on_demand = self.ledger.on_demand(&map, &state, wall_next, f.candle && self.gc.candle_cheat(&state));
         self.s.set_on_demand(on_demand);
         let arrows = f.arrows && (state.purse() > i32::from(self.gc.rupee_reserve()) || on_demand.arrow);
         let sword = self.gc.step_sword(&state);
@@ -1868,7 +1868,7 @@ fn at_the_no_ring_door(door: &str, step: usize, bombs: u8, granted: u8) -> Optio
     if !map.routes[NO_RING][step].on_way(true) {
         w.clips_off();
     }
-    let route = Grants { route: ItemCounts { bombs: granted, keys: 0, rupees: 0 }, ..Grants::default() };
+    let route = Grants { route: ItemCounts { bombs: granted, ..ItemCounts::default() }, ..Grants::default() };
     w.ledger.resume(&mut w.s, &w.gc, route);
     Some(w)
 }

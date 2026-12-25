@@ -4,7 +4,7 @@
 use crate::config::{RewardConfig, SpecialistConfig};
 use std::borrow::Cow;
 use std::sync::Arc;
-use zelda::enums::{Direction, Tile, item};
+use zelda::enums::{Tile, item};
 use zelda::game::GameView;
 use zelda::objectives::{GameCompletion, GanonPhase, Objective, ObjectiveKind, Role};
 use zelda::room::{Target, Wavefront};
@@ -155,24 +155,17 @@ fn drops_first_targets(reward: &RewardConfig, state: &GameView, objective: &Obje
         .filter(|it| wanted_drop(state, objective.own_bombs, it.id) && (first || it.id == item::BOMBS))
         .flat_map(|it| it.take_tiles(state.link_bounds()).into_iter().map(Target::Tile))
         .collect();
-    if tiles.is_empty() || (!first && wavefront_to(state, objective, &tiles).get(state.link.tile()).is_none()) {
+    if tiles.is_empty() || (!first && wavefront_to(state, objective, &tiles).get(state.path_tile()).is_none()) {
         return None;
     }
     Some(tiles)
 }
 
-/// The wavefront to `objective`'s `targets` (locked doors count as open while Link holds a key in a dungeon; the
-/// grid-point skips are jumps when the objective's specialist has clips on; a clock that must not be taken is
-/// walked round, [`trap_tiles`]).
+/// The wavefront to `objective`'s `targets` (locked doors count as open while Link can open them in a dungeon, a key
+/// or the magic key: `zelda::locks::unlockable_doors`; the grid-point skips are jumps when the objective's specialist
+/// has clips on; a clock that must not be taken is walked round, [`trap_tiles`]).
 fn wavefront_to(state: &GameView, objective: &Objective, targets: &[Target]) -> Wavefront {
-    let locked: Vec<Direction> = if state.keys() > 0 && state.level() > 0 {
-        [Direction::N, Direction::S, Direction::E, Direction::W]
-            .into_iter()
-            .filter(|&d| state.is_door_locked(d))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let locked = zelda::locks::unlockable_doors(state);
     state.room().wavefront(targets, &trap_tiles(state, objective), &locked, objective.clips)
 }
 
@@ -364,6 +357,7 @@ pub fn exit_bits(state: &GameView, objective: &Objective) -> u8 {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    use zelda::Direction;
     use zelda::aimless::AimlessState;
     use zelda::GameMap;
     use zelda::tables::RAM_SIZE;
@@ -404,6 +398,27 @@ mod tests {
         assert_eq!(rupee.len(), 2);
         assert!(rupee.iter().all(|t| clock_and_rupee.contains(t) && !clock.contains(t)));
         assert!(targets(&ram, &near).is_empty());
+    }
+
+    /// A dropped bomb pack is wanted while Link holds fewer of his own than his bag, the bag read from the game
+    /// (`InvMaxBombs`: 8, then 12 and 16 with the bomb upgrades a 100% run buys in 5x17 and 7x48), and it is a target
+    /// by the same count where the step takes bag drops (`Objective::bag_drops`) or drops first: nothing stops at 8.
+    #[test]
+    fn a_bomb_drop_is_wanted_below_a_bag_of_8_12_and_16() {
+        let map = Arc::new(GameMap::builtin());
+        let mut ram = [0u8; RAM_SIZE];
+        (ram[LEVEL], ram[ROOM_ID], ram[GAME_MODE]) = (7, 0x0d, 5);
+        let none = RewardConfig::default();
+        let drops = RewardConfig { item_targets: true, ..Default::default() };
+        let cases = [(8, 7, true), (8, 8, false), (12, 8, true), (12, 11, true), (12, 12, false), (16, 12, true),
+            (16, 15, true), (16, 16, false)];
+        for (bag, own, wanted) in cases {
+            ram[zelda::Var::BombMax.addr() as usize] = bag;
+            let state = GameView::new(&ram, 0, false, map.clone());
+            assert_eq!(wanted_drop(&state, own, item::BOMBS), wanted, "a bag of {bag}, {own} bombs");
+            assert_eq!(is_item_target(&none, false, true, &state, own, false, item::BOMBS), wanted, "bag drops: {bag}, {own}");
+            assert_eq!(is_item_target(&drops, true, false, &state, own, false, item::BOMBS), wanted, "drops first: {bag}, {own}");
+        }
     }
 
     /// 2.0.4.0's clock rule: in a fight, a lying clock is no target while a live monster is a long walk away (here a
