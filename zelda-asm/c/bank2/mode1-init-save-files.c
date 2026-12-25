@@ -159,8 +159,7 @@ void Save_FormatFileA(void)  /* clobbers X */
         MEM[W16(A_WorldFlagsPtr)] = 0;
         SetW16(A_WorldFlagsPtr, W16(A_WorldFlagsPtr) + 1);
     }
-    Tmp[A_ItemsPtr] = CountLeftLo;      /* left behind as the asm leaves them */
-    Tmp[A_ItemsPtr + 1] = CountLeftHi;
+    /* The count leaves $FF, 0 in the items pointer; the fetch below loads the set again. */
     MEM[W16(A_SlotActivePtr)] = 0;
     MEM[W16(A_UnusedBytePtr)] = 0;
     MEM[W16(A_DeathCountPtr)] = 0;
@@ -247,8 +246,7 @@ void Save_FormatFileB(void)  /* clobbers X */
         MEM[W16(B_WorldFlagsPtr)] = 0;
         SetW16(B_WorldFlagsPtr, W16(B_WorldFlagsPtr) + 1);
     }
-    MEM[B_ItemsPtr] = CountLeftLo;      /* left behind as the asm leaves them */
-    MEM[B_ItemsPtr + 1] = CountLeftHi;
+    /* The count leaves $FF, 0 in the items pointer; the fetch below loads the set again. */
     MEM[W16(B_SlotActivePtr)] = 0;
     MEM[W16(B_UnusedBytePtr)] = 0;
     MEM[W16(B_DeathCountPtr)] = 0;
