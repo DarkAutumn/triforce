@@ -1914,8 +1914,10 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   of 346 cheated wall bombs in RewardHunt's 92 games Link had laid 4.7 weapon bombs since the last one, 1.7 of them
   missing (142 had laid none: too few picked up); at Manhandla a miss costs 0.25 and nothing else (3.6 of 5.4 miss in a
   median win, 2.0 cheated; 0.9 of 2.4 in the fastest). Propose to the owner what a miss should cost there and what a
-  drop left lying should, from a table of bombs in and out by room; (2) `reward-beam-*` at range only
-  where the objective is a fight; (3) `reward-opened-bomb-wall` on the overworld (ox05, ox2c), the mistake at
+  drop left lying should, from a table of bombs in and out by room; (2) **no pay for range at all** (the owner, Dec 25,
+  replacing "at range only where the objective is a fight"): a beam pays for the damage it lands, whatever the
+  distance; the wand study (docs/wand-swing-study.md) says what each network's pay by damage would be;
+  (3) `reward-opened-bomb-wall` on the overworld (ox05, ox2c), the mistake at
   `critic.rs:594`. The blocked shot stays. Each with a before-and-after table by room (preflight P12) and a count of
   the steps it changes (mistakes M39).
 - **A network shape and an action set per route** (the owner, Dec 22: any% isn't polluted with 100%'s items, code or

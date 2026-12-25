@@ -5236,3 +5236,9 @@ training a 100% run yet".
 7. One set of 2,500 official games on unseen seeds (accepted).
 8. 100%'s teachers may train beside any%'s PPO, any%'s jobs first (accepted).
 9. No bar on 100%'s win rate for the landing: it lands with what it wins, said plainly (accepted).
+
+## 2026-12-25 — A hit from range pays the damage it does, nothing more
+
+The owner, on the 100% network's swing pay (docs/wand-swing-study.md): "No from farther should pay just the damage it inflicts. I
+think we'll drop that from any% too for the next retrain." It supersedes his range rewards of round 38 for both networks from the
+next generation on: a beam pays for the damage it lands, whatever the distance. 2.0.6.0's tasks stay as they are.
