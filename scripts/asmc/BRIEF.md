@@ -50,7 +50,10 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      such a changed byte fails only when the call runs it (opcode or operand of an instruction of translated
      code the recording lists): the game writes its save file B ($6880-$6DA1) over that code from $6C90 on and
      copies the code again at the next level load. Until Dec 24 every such played call failed; the change only
-     takes failures away, so the proofs made before it stand without a new run.
+     takes failures away, so the proofs made before it stand without a new run. The check looks only at bytes
+     written in the call's own frame before its entry, not at code changed in earlier frames or by the call
+     itself; neither limit can make a wrong C pass, the comparison being against what the game really did,
+     changed code or not: they can only cost a failure that is not the C's.
    - A gap (an instruction no agreeing call ran, a branch taken one way only, a routine without calls) or a
      surviving mutant: make a call reach it (more --forced, --sweep, --cases), or accept it in accepted.tsv
      with a reason (dead code; a value the game never produces; an equivalent mutant), citing the label. Copy
