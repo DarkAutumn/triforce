@@ -5181,9 +5181,10 @@ hunt's tool.
 ## 2026-12-24 — "A stall is a failure" is harmless and buys nothing in PPO (the arm the owner approved Dec 22)
 
 Four groups with a stall cutoff ending as a failure, against the same runs with the cutoff as it is, two seeds each, 100
-iterations from 2.0.6.0's student. 1,500 visits a door at 9x14, 7x28 and 7x0d: standing still falls
-only in the mean of the long tail (7x28 -79 ± 26 frames, 7x0d -19 ± 12, 9x14 +0 ± 1), the 90th percentiles and the visits over a
-minute are level, and so are wins (-0.13 ± 0.22 points at 7x0d). Over 600 whole games a side +2.7 ± 2.5 points; no game of any of
-the four ended stuck or passed 34:00. The networks PPO starts from hardly stall any more, so there was little to cut. Not used in
+iterations from 2.0.6.0's student. 1,500 visits a door: 9x14 and 7x28 are played the same by every run, and 7x0d's standing
+still falls by 19 ± 12 frames, no more than chance; visits over a minute (about 0.5% at 7x0d, none elsewhere) and wins (-0.13 ±
+0.22 points) are level. Over 600 whole games a side +2.7 ± 2.5 points; no game of any of the four ended stuck or passed 34:00. The
+networks PPO starts from hardly stall any more, so there was nothing to cut. (Nine of 298 harvested 7x28 arrivals hold no food for
+the Grumble, so no run can pass them: they are out of the figures; a first reading had taken them for stalls.) Not used in
 PPO. It says nothing about stage 1, where a teacher from scratch still finds a stall nearly free in 29 of 34 tasks (the reward
 hunt's list): that is a question for the next generation's recipe.

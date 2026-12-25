@@ -1968,3 +1968,7 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   differed in any of the thirty pairs of games. The cause was not looked for (a guess: which envs share a forward
   pass depends on timing, and the probabilities' last bits with it). So "the same run" is told by its replay and
   its record's other fields, never by the record's bytes.
+- **Harvested arrivals that can't be won** (PPOPrep206, Dec 24): 9 of 298 arrivals at 7x28 in `261219-gen7h` hold no food for the
+  Grumble, so every start drawn from them trains and measures a lost room (3% of the door). A harvest should drop, or name, an
+  arrival without the item its route step needs (food at 7x28; arrows, the recorder and the raft where a step uses them), and
+  `teacher play` should refuse to count one.
