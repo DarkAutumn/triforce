@@ -139,6 +139,12 @@ impl Heads {
         Ok(out)
     }
 
+    /// The joint log-prob of `action` (head indices) at the decision [`Heads::act`] last ran on with `s` (the spoil
+    /// aid's order of its candidates, `docs/spoil-aid.md`).
+    pub fn last_log_prob(&self, s: &LogitScratch, action: [usize; 3]) -> f32 {
+        s.joint[self.joint_index(action)]
+    }
+
     /// The factored distribution of `logits` under `mask` ([`crate::Policy::evaluate_with_distribution`]'s layout
     /// and values: what a Rust network with these logits reports), into `dist` ([`Heads::size`] values).
     pub fn distribution(&self, logits: &[f32], mask: &[bool], dist: &mut [f32]) {

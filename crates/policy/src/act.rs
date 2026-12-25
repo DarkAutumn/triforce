@@ -234,12 +234,15 @@ pub struct Low {
 }
 
 /// How a policy acts outside training: `style` with its `foresight`, and `low`'s instead while Link is at low health
-/// (docs/rust-actor.md "Act modes").
+/// (docs/rust-actor.md "Act modes"). `spoil` (`+spoil`): the spoil aid, a teacher aid and a test tool, never the full
+/// model's (`docs/spoil-aid.md`): a drawn swing that would spoil a live weapon bomb is replaced by the next of the
+/// decision's alternatives that doesn't.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActMode {
     pub style: Style,
     pub foresight: Option<Foresight>,
     pub low: Option<Low>,
+    pub spoil: bool,
 }
 
 /// How one decision is taken: by argmax, or drawn by a rule.
@@ -288,11 +291,13 @@ impl ActMode {
         }),
         foresight: None,
         low: None,
+        spoil: false,
     };
     pub const ARGMAX: ActMode = ActMode {
         style: Style::Argmax,
         foresight: None,
         low: None,
+        spoil: false,
     };
 
     /// The style and foresight for Link's `health` (hearts held, maximum; None where the env has none: never low).
@@ -393,6 +398,9 @@ impl fmt::Display for ActMode {
         if let Some(foresight) = &self.foresight {
             write!(f, "+{foresight}")?;
         }
+        if self.spoil {
+            write!(f, "+spoil")?;
+        }
         if let Some(low) = &self.low {
             write!(f, "+low:{}:{}", low.at, low.style)?;
             if let Some(foresight) = &low.foresight {
@@ -407,9 +415,17 @@ impl FromStr for ActMode {
     type Err = String;
 
     /// `STYLE` or `STYLE+low:H:STYLE` (the low part last: everything after `low:H:` is its style); either style may
-    /// carry one foresight part, `+guard:K` or `+plan:K:S[:R]`.
+    /// carry one foresight part, `+guard:K` or `+plan:K:S[:R]`; `+spoil` anywhere (once) is the whole mode's.
     fn from_str(text: &str) -> Result<ActMode, String> {
         let text = text.trim();
+        let parts: Vec<&str> = text.split('+').collect();
+        let spoil = match parts.iter().filter(|&&p| p == "spoil").count() {
+            0 => false,
+            1 => true,
+            _ => return Err(format!("act mode {text:?}: spoil given twice")),
+        };
+        let kept = parts.into_iter().filter(|&p| p != "spoil").collect::<Vec<_>>().join("+");
+        let text = kept.as_str();
         let (normal, low) = match text.find("low:") {
             None => (text, None),
             Some(0) => return Err(format!("act mode {text:?}: low:H:MODE follows the mode for normal health")),
@@ -436,7 +452,7 @@ impl FromStr for ActMode {
                 })
             }
         };
-        Ok(ActMode { style, foresight, low })
+        Ok(ActMode { style, foresight, low, spoil })
     }
 }
 
@@ -733,6 +749,9 @@ mod tests {
             ("temperature:0.5+relax:16+plan:8:4:0.50", "temperature:0.5+relax:16+plan:8:4:0.5"),
             ("temperature:0.5+relax:16+low:2:temperature:0.5+relax:16+plan:8:1",
              "temperature:0.5+relax:16+low:2:temperature:0.5+relax:16+plan:8:1"),
+            ("temperature:0.5+relax:16+spoil", "temperature:0.5+relax:16+spoil"),
+            ("spoil+argmax", "argmax+spoil"),
+            ("sample+guard:3+low:1:argmax+spoil", "sample+guard:3+spoil+low:1:argmax"),
         ] {
             let mode: ActMode = text.parse().unwrap();
             assert_eq!(mode.to_string(), canonical, "{text}");
@@ -750,7 +769,7 @@ mod tests {
             "guard:4", "argmax+guard:0", "argmax+guard:x", "argmax+guard:2+guard:3", "argmax+guard:2:1",
             "argmax+low:2:guard:4", "argmax+guard:4+plan:4:2", "argmax+plan:4", "argmax+plan:4:0",
             "argmax+plan:0:4", "argmax+plan:4:2:1", "argmax+plan:4:2:-0.1", "argmax+plan:4:2:0.5:1", "plan:4:2",
-            "argmax+plan:4:2:x",
+            "argmax+plan:4:2:x", "spoil", "argmax+spoil+spoil",
         ] {
             assert!(bad.parse::<ActMode>().is_err(), "{bad:?} parsed");
         }

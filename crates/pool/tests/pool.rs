@@ -1,7 +1,7 @@
 //! The pool on a fake env whose rows depend only on its seeded generator and its actions, acting with a test
 //! actor whose actions depend only on the observation.
 
-use pool::rollout::{Actor, Decision, EnvRollout, Play, Record, Situation};
+use pool::rollout::{Actor, Decision, EnvRollout, Play, Record, Situation, SpoilAid, SpoilVerdict};
 use pool::{
     Dtype, EnvControl, EnvInit, KeySpec, ObsData, ObsLayout, ObsRow, Outcome, Pool, PoolEnv, PoolError,
     PoolOptions, Start,
@@ -29,6 +29,8 @@ struct Config {
     error_at: Option<(usize, u64)>,
     /// Hold the env's frame at the end of every episode (the watch player's result pause).
     hold_after_episode: bool,
+    /// The spoil aid's vetoes at every decision (empty: nothing to judge).
+    spoil_vetoed: Vec<i64>,
 }
 
 impl Default for Config {
@@ -42,6 +44,7 @@ impl Default for Config {
             panic_at: None,
             error_at: None,
             hold_after_episode: false,
+            spoil_vetoed: Vec::new(),
         }
     }
 }
@@ -121,6 +124,19 @@ impl PoolEnv for Fake {
 
     fn layout(&self) -> ObsLayout {
         layout()
+    }
+
+    /// Every action (0..5, its own bit) is a candidate while `spoil_vetoed` names any; those it names are vetoed.
+    fn spoil_candidates(&mut self, out: &mut Vec<(i64, u8)>) -> Result<bool, String> {
+        if self.cfg.spoil_vetoed.is_empty() {
+            return Ok(false);
+        }
+        out.extend((0..5).map(|a| (a, a as u8)));
+        Ok(true)
+    }
+
+    fn spoil_judge(&mut self, action: &i64) -> Result<Option<(bool, u32)>, String> {
+        Ok(Some((self.cfg.spoil_vetoed.contains(action), 7)))
     }
 
     fn reset(&mut self, obs: ObsRow<'_>, _: &mut Vec<Event>) -> Result<Option<Start>, String> {
@@ -640,4 +656,109 @@ fn finished_envs_leave_the_pool() {
     assert!(pool.wait_idle(None).unwrap());
     assert_eq!(pool.active(), 0, "no env had an episode");
     assert!(matches!(pool.rollout(4, actor()), Err(PoolError::Usage(_))), "no env to roll out is an error");
+}
+
+/// [`TestActor`] whose alternatives rank the other actions after `first` in order (first + 1, first + 2, ... mod 5),
+/// each decision's `value` its rank: the spoil aid's swap takes the first that isn't vetoed. `probs`: the policy's
+/// probability of each action (`Actor::probabilities`); None: it can't say (a label then judges every candidate).
+struct Ranked {
+    probs: Option<[f32; 5]>,
+}
+
+impl Actor<i64> for Ranked {
+    type Scratch = ();
+
+    fn scratch(&self) {}
+
+    fn act(&self, obs: &ObsData, policy: i64, job: i64, step: i64, s: Situation, _: &mut ()) -> Result<(i64, Decision), String> {
+        TestActor.act(obs, policy, job, step, s, &mut ())
+    }
+
+    fn probabilities(&self, _: &ObsData, _: i64, _: &mut (), actions: &[i64], out: &mut Vec<f32>) -> Result<bool, String> {
+        let Some(probs) = self.probs else { return Ok(false) };
+        out.extend(actions.iter().map(|&a| probs[a as usize]));
+        Ok(true)
+    }
+
+    fn alternatives(
+        &self,
+        _: &ObsData,
+        _: i64,
+        _: i64,
+        _: i64,
+        _: Situation,
+        first: &i64,
+        k: usize,
+        _: &mut (),
+        out: &mut Vec<(i64, Decision)>,
+    ) -> Result<Option<pool::rollout::Refused>, String> {
+        for rank in 1..k.min(5) as i64 {
+            out.push(((first + rank) % 5, Decision { value: rank as f32, ..Decision::default() }));
+        }
+        Ok(None)
+    }
+
+    fn value(&self, obs: &ObsData, p: i64, _: &mut ()) -> Result<f32, String> {
+        TestActor.value(obs, p, &mut ())
+    }
+}
+
+fn ranked(probs: Option<[f32; 5]>) -> Arc<Ranked> {
+    Arc::new(Ranked { probs })
+}
+
+/// The spoil aid in a rollout (a teacher aid, `docs/spoil-aid.md`): `Label` records the verdicts and keeps the
+/// actor's actions; `Act` swaps a vetoed draw for the first alternative that isn't vetoed; an env with nothing to judge
+/// records nothing.
+#[test]
+fn the_spoil_aid_labels_or_swaps_the_vetoed_draws() {
+    let vetoing = Config { episode_len: Some(4), spoil_vetoed: vec![0, 1], ..Config::default() };
+    let plain = pool(2, 1, 5, vetoing.clone()).rollout(24, ranked(None)).unwrap();
+    let label = pool(2, 1, 5, vetoing.clone()).rollout_spoil(24, ranked(None), None, SpoilAid::Label).unwrap();
+    let act = pool(2, 1, 5, vetoing).rollout_spoil(24, ranked(None), None, SpoilAid::Act).unwrap();
+    let mut swapped = 0;
+    for ((_, p), ((_, l), (_, a))) in plain.iter().zip(label.iter().zip(&act)) {
+        assert!(p.spoil.is_empty());
+        assert_eq!(p.actions, l.actions, "labelling plays as before");
+        assert_eq!(l.spoil.len(), 24);
+        // No probabilities: every candidate judged.
+        assert!(l.spoil.iter().all(|(v, replaced)| v.vetoed == 0b11 && v.judged == 0b11111 && !replaced));
+        assert!(a.actions.iter().all(|&x| x >= 2), "no vetoed action is taken: {:?}", a.actions);
+        for (t, &(_, replaced)) in a.spoil.iter().enumerate() {
+            if replaced {
+                swapped += 1;
+                assert!(a.decisions[t].value >= 1.0, "an alternative's decision");
+            }
+        }
+    }
+    assert!(swapped > 0, "some draws were vetoed");
+    let nothing = pool(2, 1, 5, Config { episode_len: Some(4), ..Config::default() });
+    let none = nothing.rollout_spoil(8, ranked(None), None, SpoilAid::Act).unwrap();
+    assert!(none.iter().all(|(_, r)| r.spoil.iter().all(|&(v, replaced)| v == SpoilVerdict::default() && !replaced)));
+}
+
+/// The lead (Dec 22): judging only what it needs (the draw first, then the alternatives in rank; a label's likeliest
+/// swings until under 2% is left) acts exactly as judging everything, decision for decision, and no label leaves more
+/// than 2% of its row unjudged.
+#[test]
+fn the_spoil_aid_judges_only_what_it_needs_and_acts_as_judging_everything() {
+    let vetoing = Config { episode_len: Some(4), spoil_vetoed: vec![1, 3], ..Config::default() };
+    // The label judges 0, 1, 2 and 3 (0.015 left, under 2%): action 4 only where it is drawn or the swap reaches it.
+    let probs = [0.6, 0.3, 0.06, 0.025, 0.015];
+    let every = pool(2, 1, 9, vetoing.clone()).rollout_spoil(40, ranked(None), None, SpoilAid::Act).unwrap();
+    let lazy = pool(2, 1, 9, vetoing).rollout_spoil(40, ranked(Some(probs)), None, SpoilAid::Act).unwrap();
+    let (mut fewer, mut rows) = (0, 0);
+    for ((_, e), (_, l)) in every.iter().zip(&lazy) {
+        assert_eq!(e.actions, l.actions, "the same actions");
+        assert_eq!(e.decisions, l.decisions, "the same decisions");
+        for ((ve, re), (vl, rl)) in e.spoil.iter().zip(&l.spoil) {
+            rows += 1;
+            assert_eq!(re, rl);
+            assert_eq!(ve.judged, 0b11111);
+            assert_eq!(vl.vetoed, ve.vetoed & vl.judged, "a verdict is the env's");
+            assert!(vl.left < 0.02 + 1e-6, "left {} unjudged", vl.left);
+            fewer += usize::from(vl.judged != 0b11111);
+        }
+    }
+    assert!(rows > 0 && fewer > 0, "{fewer} of {rows} rows judged fewer than every candidate");
 }

@@ -462,6 +462,16 @@ mod _native {
         // SWORD's and BEAMS' third head is a form (schema 5): its names, "" the plain swing (zelda::actions::FORM_NAMES).
         m.add("FORM_NAMES", pyo3::types::PyTuple::new(py, zelda::actions::FORM_NAMES)?)?;
         m.add("MASK_SIZE", zelda::MASK_SIZE)?;
+        // The spoil aid's candidates as joint indices (`kind * 32 + direction * 4 + duration`), in the order of its
+        // verdicts' bits (`env::specialist_env::spoil_aid_actions`; a teacher aid: docs/spoil-aid.md).
+        let joints: Vec<usize> = env::specialist_env::spoil_aid_actions()
+            .iter()
+            .map(|a| {
+                let [k, d, u] = a.to_indices();
+                (k * zelda::actions::NUM_DIRECTIONS + d) * zelda::actions::NUM_DURATIONS + u
+            })
+            .collect();
+        m.add("SPOIL_AID_JOINTS", pyo3::types::PyTuple::new(py, joints)?)?;
         m.add("DEFAULT_ROUTE", zelda::game_map::DEFAULT_ROUTE)?;
         m.add("FRAME_SHAPE", (240usize, 256usize, 3usize))?;
         let spec = PyDict::new(py);

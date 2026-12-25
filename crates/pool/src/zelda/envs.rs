@@ -9,12 +9,14 @@ use crate::control::EnvControl;
 use crate::jobs::Jobs;
 use crate::layout::{ObsLayout, ObsRow};
 use crate::pool::{Decided, EnvInit, Outcome, PoolEnv, SearchEnv, Start};
-use crate::rollout::{Decision, Situation, Trial};
+use crate::rollout::{Decision, Situation, SpoilVerdict, Trial};
 use env::chain::{ChainEnv, ChainStatus, RoomRecord, Route, RunResult};
 use env::config::{GameData, SpecialistConfig};
 use env::end_conditions::{DEATH, MAX_STEPS, NO_DAMAGE, NO_ROOM_PROGRESS, STUCK};
 use env::rewards::{OUTCOMES, SUCCESS};
-use env::specialist_env::{EnvOptions, EnvSnapshot, SpecialistEnv, StepInfo, StepResult, TerminalInfo};
+use env::specialist_env::{
+    EnvOptions, EnvSnapshot, SpecialistEnv, SpoilVetoes, StepInfo, StepResult, TerminalInfo,
+};
 use env::{EnvError, StateStore};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
@@ -95,6 +97,40 @@ fn trial<M: Nes>(session: &mut Session<M>, action: &ZeldaAction, future: Option<
         blocked: outcome.blocked,
         frames: outcome.frames,
     }))
+}
+
+/// [`PoolEnv::spoil_candidates`] on a specialist env ([`SpecialistEnv::spoil_candidates`]; a teacher aid, never the
+/// full model's: `docs/spoil-aid.md`): the candidates as head indices with their bit in `spoil_aid_actions`.
+fn spoil_candidates<N: Nes, St: StateStore<N::State>>(
+    env: &mut SpecialistEnv<N, St>,
+    out: &mut Vec<(ZeldaAction, u8)>,
+) -> bool {
+    for (i, action) in env.spoil_candidates() {
+        out.push((action.to_indices().map(|h| h as i64), i as u8));
+    }
+    !out.is_empty()
+}
+
+/// [`PoolEnv::spoil_judge`] on a specialist env ([`SpecialistEnv::spoil_judge`]).
+fn spoil_judge<N: Nes, St: StateStore<N::State>>(
+    env: &mut SpecialistEnv<N, St>,
+    action: &ZeldaAction,
+) -> Result<Option<(bool, u32)>, EnvError> {
+    let [kind, direction, duration] = head_indices(*action)?;
+    let action = Action::from_indices(kind, direction, duration).map_err(|e| EnvError::InvalidAction(e.0))?;
+    Ok(env.spoil_judge(action))
+}
+
+/// [`PoolEnv::spoil_noted`] on a specialist env: the episode's count ([`SpecialistEnv::note_spoil_aid`]).
+fn spoil_noted<N: Nes, St: StateStore<N::State>>(
+    env: &mut SpecialistEnv<N, St>,
+    verdict: &SpoilVerdict,
+    action: &ZeldaAction,
+    replaced: bool,
+) {
+    let taken = head_indices(*action).ok().and_then(|[k, d, u]| Action::from_indices(k, d, u).ok());
+    let v = SpoilVetoes { vetoed: verdict.vetoed, judged: verdict.judged, frames: verdict.frames };
+    env.note_spoil_aid(&v, taken, replaced);
 }
 
 /// Renders every real frame of `session` (gated by the pool's render flag in [`PoolNes`]), publishes rendered
@@ -542,6 +578,18 @@ where
         record_specialist_decision(&mut self.env, &self.tables, d);
     }
 
+    fn spoil_candidates(&mut self, out: &mut Vec<(ZeldaAction, u8)>) -> Result<bool, EnvError> {
+        Ok(spoil_candidates(&mut self.env, out))
+    }
+
+    fn spoil_judge(&mut self, action: &ZeldaAction) -> Result<Option<(bool, u32)>, EnvError> {
+        spoil_judge(&mut self.env, action)
+    }
+
+    fn spoil_noted(&mut self, verdict: &SpoilVerdict, action: &ZeldaAction, replaced: bool) {
+        spoil_noted(&mut self.env, verdict, action, replaced);
+    }
+
     fn reset(
         &mut self,
         mut obs: ObsRow<'_>,
@@ -738,6 +786,18 @@ where
         record_specialist_decision(&mut self.env, &self.tables, d);
     }
 
+    fn spoil_candidates(&mut self, out: &mut Vec<(ZeldaAction, u8)>) -> Result<bool, EnvError> {
+        Ok(spoil_candidates(&mut self.env, out))
+    }
+
+    fn spoil_judge(&mut self, action: &ZeldaAction) -> Result<Option<(bool, u32)>, EnvError> {
+        spoil_judge(&mut self.env, action)
+    }
+
+    fn spoil_noted(&mut self, verdict: &SpoilVerdict, action: &ZeldaAction, replaced: bool) {
+        spoil_noted(&mut self.env, verdict, action, replaced);
+    }
+
     fn reset(
         &mut self,
         mut obs: ObsRow<'_>,
@@ -809,6 +869,7 @@ where
                 blocks: t.blocks,
                 bombs_used: t.bombs_used,
                 bomb_stats: t.bomb_stats,
+                spoil_aid: t.spoil_aid,
                 cheated: t.cheated,
                 returned: t.returned,
                 boss_stuns: t.boss.stuns,
@@ -1116,6 +1177,15 @@ where
         }
     }
 
+    /// A chain carries no spoil aid (`+spoil`, a teacher aid: `docs/spoil-aid.md`): it keeps no record of Link's bombs
+    /// to judge, and a version's games are never played with it. `eval-chain` refuses the act mode first.
+    fn spoil_candidates(&mut self, _out: &mut Vec<(ZeldaAction, u8)>) -> Result<bool, EnvError> {
+        Err(EnvError::InvalidAction(
+            "the spoil aid (+spoil) is a teacher aid for specialist plays and recordings; a chain doesn't carry it"
+                .into(),
+        ))
+    }
+
     fn reset(
         &mut self,
         mut obs: ObsRow<'_>,
@@ -1224,6 +1294,30 @@ where
             TaskEnv::Train(e) => e.decided(d),
             TaskEnv::Eval(e) => e.decided(d),
             TaskEnv::Chain(e) => e.decided(d),
+        }
+    }
+
+    fn spoil_candidates(&mut self, out: &mut Vec<(ZeldaAction, u8)>) -> Result<bool, EnvError> {
+        match self {
+            TaskEnv::Train(e) => e.spoil_candidates(out),
+            TaskEnv::Eval(e) => e.spoil_candidates(out),
+            TaskEnv::Chain(e) => e.spoil_candidates(out),
+        }
+    }
+
+    fn spoil_judge(&mut self, action: &ZeldaAction) -> Result<Option<(bool, u32)>, EnvError> {
+        match self {
+            TaskEnv::Train(e) => e.spoil_judge(action),
+            TaskEnv::Eval(e) => e.spoil_judge(action),
+            TaskEnv::Chain(e) => e.spoil_judge(action),
+        }
+    }
+
+    fn spoil_noted(&mut self, verdict: &SpoilVerdict, action: &ZeldaAction, replaced: bool) {
+        match self {
+            TaskEnv::Train(e) => e.spoil_noted(verdict, action, replaced),
+            TaskEnv::Eval(e) => e.spoil_noted(verdict, action, replaced),
+            TaskEnv::Chain(e) => e.spoil_noted(verdict, action, replaced),
         }
     }
 

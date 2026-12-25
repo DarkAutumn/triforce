@@ -167,6 +167,8 @@ pub struct EvalRecord {
     pub blocks: u32,
     pub bombs_used: u32,
     pub bomb_stats: BombStats,
+    /// The spoil aid's count (`+spoil`, a teacher aid: `docs/spoil-aid.md`); the record's `spoil_aid` when it judged.
+    pub spoil_aid: env::specialist_env::SpoilAidStats,
     pub cheated: ItemCounts,
     /// Units granted and taken back unused (`zelda::cheats::CheatLedger::returned`).
     pub returned: ItemCounts,
@@ -188,7 +190,7 @@ pub struct EvalRecord {
 impl EvalRecord {
     /// The Python record dict.
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut record = json!({
             "start_state": self.start_state,
             "room": [self.room.0, self.room.1, self.room.2],
             "seed": self.seed, "outcome": self.outcome, "ending": self.ending, "success": self.success,
@@ -202,7 +204,11 @@ impl EvalRecord {
             "clips": clips_json(&self.clip_stats), "target": self.target, "entry": self.entry,
             "clips_allowed": self.clips_allowed, "clips_fixed": self.clips_fixed,
             "visits": self.visits.iter().map(visit_json).collect::<Vec<_>>(),
-        })
+        });
+        if self.spoil_aid.judged > 0 {
+            record["spoil_aid"] = self.spoil_aid.json();
+        }
+        record
     }
 }
 

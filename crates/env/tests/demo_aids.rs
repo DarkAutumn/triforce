@@ -352,6 +352,35 @@ fn on_the_bomb(kind: u8, left: u8) -> Scene {
     Scene { kind, at: (176, 125, FACING_N), clock: true, bomb: "BOMB E", walk: "", left, swing: "SWORD E" }
 }
 
+/// The scene's monster, clock, hearts and sword on a garden env.
+fn dress(env: &mut Env, scene: &Scene) {
+    if scene.kind != BLUE_DARKNUT {
+        zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_TYPE + 1, scene.kind);
+        zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_HP + 1, if scene.kind == ZOL { 0x20 } else { 0x80 });
+    }
+    zelda::Nes::poke(env.session_mut().nes_mut(), INV_CLOCK, u8::from(scene.clock));
+    // Below full hearts (15.5 of 16, so a monster's touches don't end the play): SWORD swings the blade alone (no
+    // beam to look ahead); the wooden sword splits a Zol.
+    let sword = if scene.kind == ZOL { 1 } else { env.session().state().peek(SWORD_GRADE) };
+    env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0xFE), (Var::PartialHearts, 0x80), (Var::Sword, sword)]);
+}
+
+/// One garden scene played to its swing (not taken): the env, None when the bomb is no longer in its fuse there.
+fn at_the_swing(scene: &Scene) -> Option<Env> {
+    let mut env = garden_with(&[scene.at], false)?;
+    dress(&mut env, scene);
+    env.step(act(scene.bomb)).unwrap();
+    if !scene.walk.is_empty() {
+        env.step(act(scene.walk)).unwrap();
+    }
+    let peek = |env: &Env, addr: u16| env.session().state().peek(addr);
+    let slot = [0x10u16, 0x11].into_iter().find(|&s| peek(&env, OBJ_STATE + s) == 0x12)?;
+    while peek(&env, OBJ_STATE + slot) == 0x12 && peek(&env, OBJ_TIMER + slot) > scene.left {
+        env.step(act("WAIT 4")).unwrap();
+    }
+    (peek(&env, OBJ_STATE + slot) == 0x12).then_some(env)
+}
+
 /// One garden scene played twice in lockstep, in training (the swing step judged, `Change::relook`) and with bombs
 /// alone looked ahead (`skip_look_ahead`: no relook, the settlement charges). After every step the two machines,
 /// observations and frame counts are the same: the relook leaves nothing behind.
@@ -359,15 +388,7 @@ fn lockstep(scene: &Scene) -> Option<[Play; 2]> {
     let nuts = [scene.at];
     let mut envs = [garden_with(&nuts, false)?, garden_with(&nuts, true)?];
     for env in &mut envs {
-        if scene.kind != BLUE_DARKNUT {
-            zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_TYPE + 1, scene.kind);
-            zelda::Nes::poke(env.session_mut().nes_mut(), OBJ_HP + 1, if scene.kind == ZOL { 0x20 } else { 0x80 });
-        }
-        zelda::Nes::poke(env.session_mut().nes_mut(), INV_CLOCK, u8::from(scene.clock));
-        // Below full hearts (15.5 of 16, so a monster's touches don't end the play): SWORD swings the blade alone (no
-        // beam to look ahead); the wooden sword splits a Zol.
-        let sword = if scene.kind == ZOL { 1 } else { env.session().state().peek(SWORD_GRADE) };
-        env.session_mut().apply_ram(&[(Var::HeartsAndContainers, 0xFE), (Var::PartialHearts, 0x80), (Var::Sword, sword)]);
+        dress(env, scene);
     }
     let step = |envs: &mut [Env; 2], action: &str| -> [f64; 2] {
         let [a, b] = envs;
@@ -527,4 +548,68 @@ fn a_swing_on_a_target_the_bomb_misses_anyway_is_left_to_the_settlement() {
     assert_eq!(judged.swing, 0.0, "nothing on the swing");
     assert!(judged.later < -0.25, "the settlement charges it: {}", judged.later);
     assert_eq!((judged.swing, judged.later), (settled.swing, settled.later), "as settlement-only play");
+}
+
+// --- The spoil aid, a teacher aid (docs/spoil-aid.md; the lead, Dec 22) ---
+
+/// `spoil_aid_actions()`' bits: SWORD N, S, W, E are 0-3.
+const SWORD_W: u32 = 1 << 2;
+const SWORD_E: u32 = 1 << 3;
+
+/// The Darknut held on the bomb by the clock, struck 28 frames before the blast, flashes through it: the aid vetoes
+/// SWORD E and nothing that misses it, and leaves the machine as it found it.
+#[test]
+fn the_spoil_aid_vetoes_a_swing_that_spoils_the_bomb() {
+    let Some(mut env) = garden(&[(176, 125, FACING_N)]) else { return };
+    assert_eq!(env.spoil_vetoes(), None, "no bomb live: nothing judged");
+    let mut env = at_the_swing(&on_the_bomb(BLUE_DARKNUT, 28)).unwrap();
+    let v = env.spoil_vetoes().expect("a weapon bomb live and swings offered");
+    assert!(v.judged & SWORD_E != 0 && v.vetoed & SWORD_E != 0 && v.frames > 0, "{v:?}");
+    assert_eq!(v.vetoed & SWORD_W, 0, "a swing away from the target: {v:?}");
+    assert_eq!(v.vetoed & !v.judged, 0, "only what was judged: {v:?}");
+    exact(
+        &mut env,
+        |e| {
+            let _ = e.spoil_vetoes();
+        },
+        "WAIT 8",
+    );
+}
+
+/// At every decision of the fuse where SWORD E is offered, the aid's verdict is what the swing does when played: the
+/// Darknut held on the bomb, struck early, flashes out before the blast and is caught (no veto); struck later it
+/// flashes through it (vetoed). And a swing that kills the target itself (the bomb then hurts nothing, which
+/// `check_spoil` calls "missed") is not vetoed.
+#[test]
+fn the_spoil_aid_leaves_a_swing_that_kills_or_that_the_catch_survives() {
+    if open_core().is_none() {
+        return;
+    }
+    let mut env = at_the_swing(&on_the_bomb(BLUE_DARKNUT, 48)).unwrap();
+    let fusing = |env: &Env| env.session().state().peek(OBJ_STATE + BOMB) == 0x12;
+    let (mut survives, mut spoils) = (0, 0);
+    while fusing(&env) {
+        if let Some(v) = env.spoil_vetoes().filter(|v| v.judged & SWORD_E != 0) {
+            let saved = env.save();
+            env.step(act("SWORD E")).unwrap();
+            let end = settle(&mut env)[0].clone();
+            env.load(&saved);
+            let vetoed = v.vetoed & SWORD_E != 0;
+            assert_eq!(vetoed, end.spoiled_by_swing, "the verdict is the play's: {v:?} {end:?}");
+            assert_eq!(vetoed, !end.hurt, "{v:?} {end:?}");
+            (survives, spoils) = if vetoed { (survives, spoils + 1) } else { (survives + 1, spoils) };
+        }
+        env.step(act("WAIT 4")).unwrap();
+    }
+    assert!(survives > 0 && spoils > 0, "both outcomes seen: {survives} survived, {spoils} spoiled");
+
+    let mut kill = at_the_swing(&on_the_bomb(BLUE_DARKNUT, 28)).unwrap();
+    zelda::Nes::poke(kill.session_mut().nes_mut(), OBJ_HP + 1, 0x08);
+    let v = kill.spoil_vetoes().expect("a weapon bomb live");
+    assert!(v.judged & SWORD_E != 0 && v.vetoed & SWORD_E == 0, "a kill is no spoil: {v:?}");
+    let (fails, why, _) = kill.check_spoil(act("SWORD E")).expect("a bomb live");
+    assert!(fails && why == "missed", "the demonstrations' check does fail it: {fails} {why}");
+    kill.step(act("SWORD E")).unwrap();
+    let end = &settle(&mut kill)[0];
+    assert!(!end.spoiled && !end.hurt, "killed first: {end:?}");
 }

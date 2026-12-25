@@ -23,6 +23,11 @@ Layout (``n`` envs, ``T`` steps per env; index ``T`` holds the observation to re
 - With ``tried = K`` (the lab's ``--try-others``): ``tried_actions`` int64 ``[n, T, K, 3]``, ``tried_lost`` and
   ``tried_blocked`` int64 ``[n, T, K]`` (candidates not taken, tried by the look-ahead: 1 lost health / a Bubble
   touched, 0 not, -1 untried) and ``tried_frames`` int64 ``[n, T]`` (what the trials emulated).
+- With ``spoil`` (the spoil aid, a teacher aid: ``docs/spoil-aid.md``; ``EnvPool.rollout(spoil_aid=...)``):
+  ``spoil_vetoed`` and ``spoil_judged`` int64 ``[n, T]`` (bits over ``_native.SPOIL_AID_JOINTS``: the swings that
+  would spoil a live weapon bomb, the swings judged; 0 where nothing was), ``spoil_replaced`` bool ``[n, T]`` (the
+  actor's draw was swapped), ``spoil_frames`` int64 ``[n, T]`` (what the windows emulated) and ``spoil_left``
+  float32 ``[n, T]`` (the policy's probability on swings left unjudged, under 0.02 a row).
 - A recurrent network's sequences (``recompute_sequence``): ``chunk_states`` ``[n, T / L, *state]``, the learner's
   state at the start of every ``L`` decisions (``chunk_length``), for truncated back-propagation through time.
 
@@ -91,10 +96,10 @@ class RolloutBuffer:
     # pylint: disable=too-many-instance-attributes
 
     def __init__(self, memory_length: int, n_envs: int, observation_space, gamma: float, lam: float,
-                 search: bool = False, tried: int = 0):
+                 search: bool = False, tried: int = 0, spoil: bool = False):
         """``observation_space``: a ``spaces.Dict``, or a pool's ``obs_spec`` (key → ``{'shape', 'dtype'}``).
         ``search``: also keep the search's ``search_mask`` and ``search_policy``; ``tried``: candidates a decision
-        of ``EnvPool.rollout(tried=...)``."""
+        of ``EnvPool.rollout(tried=...)``; ``spoil``: keep the spoil aid's verdicts (``spoil_aid=...``)."""
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.memory_length = memory_length
         self.n_envs = n_envs
@@ -137,6 +142,12 @@ class RolloutBuffer:
         self.tried_lost = torch.full((n_envs, memory_length, tried), -1, dtype=torch.int64) if tried else None
         self.tried_blocked = torch.full((n_envs, memory_length, tried), -1, dtype=torch.int64) if tried else None
         self.tried_frames = torch.zeros(n_envs, memory_length, dtype=torch.int64) if tried else None
+        self.spoil = spoil
+        self.spoil_vetoed = torch.zeros(n_envs, memory_length, dtype=torch.int64) if spoil else None
+        self.spoil_judged = torch.zeros(n_envs, memory_length, dtype=torch.int64) if spoil else None
+        self.spoil_replaced = torch.zeros(n_envs, memory_length, dtype=torch.bool) if spoil else None
+        self.spoil_frames = torch.zeros(n_envs, memory_length, dtype=torch.int64) if spoil else None
+        self.spoil_left = torch.zeros(n_envs, memory_length, dtype=torch.float32) if spoil else None
         self.chunk_states: Optional[torch.Tensor] = None
         self.chunk_length = 0
 
@@ -162,6 +173,10 @@ class RolloutBuffer:
         if self.tried:
             views.update(tried_actions=self.tried_actions.numpy(), tried_lost=self.tried_lost.numpy(),
                          tried_blocked=self.tried_blocked.numpy(), tried_frames=self.tried_frames.numpy())
+        if self.spoil:
+            views.update(spoil_vetoed=self.spoil_vetoed.numpy(), spoil_judged=self.spoil_judged.numpy(),
+                         spoil_replaced=self.spoil_replaced.numpy(), spoil_frames=self.spoil_frames.numpy(),
+                         spoil_left=self.spoil_left.numpy())
         if self.search_mask is not None:
             views['search_mask'] = self.search_mask.numpy()
             views['search_policy'] = self.search_policy.numpy()
@@ -277,6 +292,12 @@ class RolloutBuffer:
             batch['tried_actions'] = self.tried_actions.reshape(-1, self.tried, 3).to(device)
             batch['tried_lost'] = self.tried_lost.reshape(-1, self.tried).to(device)
             batch['tried_blocked'] = self.tried_blocked.reshape(-1, self.tried).to(device)
+        if self.spoil:
+            batch['spoil_vetoed'] = self.spoil_vetoed.reshape(-1).to(device)
+            batch['spoil_judged'] = self.spoil_judged.reshape(-1).to(device)
+            batch['spoil_replaced'] = self.spoil_replaced.reshape(-1).to(device)
+            batch['spoil_frames'] = self.spoil_frames.reshape(-1).to(device)
+            batch['spoil_left'] = self.spoil_left.reshape(-1).to(device)
         if self.chunk_states is not None:
             batch['chunk_states'] = self.chunk_states.reshape(-1, *self.chunk_states.shape[2:]).to(device)
             batch['starts'] = self.dones[:, :length].reshape(-1).bool().to(device)

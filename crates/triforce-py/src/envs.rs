@@ -484,6 +484,23 @@ impl PyEnv {
         Ok(Some(d))
     }
 
+    /// The spoil aid's verdict on `action` here, explained (a teacher aid's diagnostic, `docs/spoil-aid.md`): a dict
+    /// `candidate` (offered with a weapon bomb live), `charged` (its step carries the reward's swing-step charge on a
+    /// weapon bomb), `window_spoils` (its window spoils a weapon bomb by the swing), `wait_spoils` (the WAIT window
+    /// spoils every such bomb too), `vetoed`; None with nothing to judge. Undone.
+    fn spoil_explain<'py>(&self, py: Python<'py>, action: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let action = extract_action(action)?;
+        let explained = py.detach(|| self.inner.lock().env.spoil_explain(action));
+        let Some([candidate, charged, window_spoils, wait_spoils, vetoed]) = explained else { return Ok(None) };
+        let d = PyDict::new(py);
+        d.set_item("candidate", candidate)?;
+        d.set_item("charged", charged)?;
+        d.set_item("window_spoils", window_spoils)?;
+        d.set_item("wait_spoils", wait_spoils)?;
+        d.set_item("vetoed", vetoed)?;
+        Ok(Some(d))
+    }
+
     /// Link's bombs this episode (2.0.5.1, `zelda::bomb_check::BombAudit`): `live` (one can still hurt), `ended` and
     /// `pending` (the bombs not ended yet, as if they ended now, cut short: `BombAudit::unfinished`), each a dict:
     /// `laid` and `ended` (the episode's steps: a visit's decisions), `slot`, `hurt`, `wall`, `dodongo`, `predicted`,

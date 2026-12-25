@@ -427,15 +427,19 @@ class BufferSet:
 
 class MultiCollector:
     """``ppo.Collector``'s interface over the families' pools (the module docstring).  ``actor``: 'student' (the
-    network trained acts) or 'teacher' (each family's teacher acts; ``teachers`` needed)."""
+    network trained acts) or 'teacher' (each family's teacher acts; ``teachers`` needed).  ``spoil_aid``: the spoil
+    aid, a teacher aid for stage 2's recordings and never the full model's (``docs/spoil-aid.md``): every decision
+    with a live weapon bomb is judged (``EnvPool.rollout(spoil_aid=...)``), and with the teacher acting its vetoed
+    draws are replaced ('act'; a student acting keeps its own, 'label')."""
 
     def __init__(self, families: list[Family], run_dir: Path, steps_per_env: int, gamma: float, lam: float, *,
                  seed: int, states_dir=None, curricula: Optional[dict] = None,
                  teachers: Optional[Teachers] = None, actor: str = 'student', tried: Optional[dict] = None,
-                 chunk_length: int = 16, sampler: Optional['NeedSampler'] = None):
+                 chunk_length: int = 16, sampler: Optional['NeedSampler'] = None, spoil_aid: bool = False):
         # pylint: disable=too-many-arguments
         if actor not in ('student', 'teacher') or (actor == 'teacher' and teachers is None):
             raise ValueError(f"actor {actor!r}: 'student', or 'teacher' with teachers")
+        self.spoil_aid = ('act' if actor == 'teacher' else 'label') if spoil_aid else None
         self.families = families
         self.keys = [f.key for f in families]
         self.teachers = teachers
@@ -451,7 +455,7 @@ class MultiCollector:
             pool = _native.EnvPool(task, num_envs=family.envs, threads=family.envs, seed=seed + 7919 * i)
             self.pools.append(pool)
             self.collectors.append(Collector(pool, steps_per_env, gamma, lam, budget=family.config.max_steps,
-                                             tried=tried, chunk_length=chunk_length))
+                                             tried=tried, chunk_length=chunk_length, spoil_aid=self.spoil_aid))
         self.steps_per_env = steps_per_env
         self.tried = tried
         self.chunk_length = chunk_length
@@ -494,6 +498,8 @@ class MultiCollector:
         self._began = time.time()
         self._served = self._server_counters()
         extra = {} if self.tried is None else {'tried': self.tried}
+        if self.spoil_aid is not None:
+            extra['spoil_aid'] = self.spoil_aid
         self._ended = [None] * len(self.collectors)
 
         def run(collector, index, policy, position):

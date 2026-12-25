@@ -80,6 +80,8 @@ pub struct TerminalInfo {
     pub bombs_used: u32,
     /// What the bombs did, the 10th kills and the bomb pickups ([`BombStats`]).
     pub bomb_stats: BombStats,
+    /// The spoil aid's count (`+spoil`, a teacher aid: `docs/spoil-aid.md`); all zero without it.
+    pub spoil_aid: SpoilAidStats,
     pub cheated: ItemCounts,
     /// Units granted and taken back unused (`zelda::cheats::CheatLedger::returned`).
     pub returned: ItemCounts,
@@ -260,6 +262,9 @@ impl StepInfo {
             );
             o.insert("blocks".into(), json!(t.blocks));
             o.insert("bombs".into(), bombs_json(t.bombs_used, &t.bomb_stats));
+            if t.spoil_aid.judged > 0 {
+                o.insert("spoil_aid".into(), t.spoil_aid.json());
+            }
             o.insert("cheated".into(), cheated_json(&t.cheated));
             o.insert("returned".into(), cheated_json(&t.returned));
             o.insert("boss".into(), json!({"stuns": t.boss.stuns, "eats": t.boss.eats}));
@@ -336,6 +341,7 @@ pub struct EnvSnapshot<S> {
     blocks: u32,
     boss: BossTransitions,
     bomb_stats: BombStats,
+    spoil_aid: SpoilAidStats,
     bomb_audit: BombAudit,
     clip_stats: ClipStats,
     clips_allowed: bool,
@@ -427,6 +433,10 @@ pub struct SpecialistEnv<N: Nes, St: StateStore<N::State>> {
     blocks: u32,
     boss: BossTransitions,
     bomb_stats: BombStats,
+    /// The spoil aid's count this episode (`SpecialistEnv::note_spoil_aid`).
+    spoil_aid: SpoilAidStats,
+    /// The decision the spoil aid opened ([`SpecialistEnv::spoil_candidates`]) for its verdicts.
+    spoil_open: Option<SpoilOpen>,
     /// Link's bombs this episode, laid to ended (2.0.5.1's demonstration rewrite, `zelda::bomb_check`).
     bomb_audit: BombAudit,
     /// The route's walls (`zelda::wall_fights::route_walls`) for the route named.
@@ -615,6 +625,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             blocks: 0,
             boss: BossTransitions::default(),
             bomb_stats: BombStats::default(),
+            spoil_aid: SpoilAidStats::default(),
+            spoil_open: None,
             bomb_audit: BombAudit::default(),
             route_walls: None,
             clip_stats: ClipStats::default(),
@@ -784,6 +796,146 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         frames += more;
         let theirs = missed.iter().any(|k| !still.iter().any(|e| (e.laid, e.slot) == *k && e.missed()));
         Some((theirs, if theirs { "missed" } else { "" }, frames))
+    }
+
+    /// The spoil aid, a teacher aid (`docs/spoil-aid.md`; the lead, Dec 22, within the owner's rule of Dec 12 that
+    /// teachers may have aids and the full model none): the decision's candidates, the ones of [`spoil_aid_actions`]
+    /// the mask offers (index into it, action), while one of Link's live bombs is a weapon bomb (its look-ahead holds
+    /// a target still to land and not charged; laid in reach of no shut wall: a wall bomb is left alone). Empty:
+    /// nothing to judge. Opens the decision for [`SpecialistEnv::spoil_judge`]; nothing is played.
+    pub fn spoil_candidates(&mut self) -> Vec<(usize, Action)> {
+        self.spoil_open = None;
+        if !self.bomb_audit.live() {
+            return Vec::new();
+        }
+        let ledger = self.session.ledger();
+        let weapon = |slot: u8| {
+            ledger.predictions().iter().any(|p| {
+                p.is_bomb()
+                    && p.weapon.is_some_and(|w| zelda::ledger::weapon_slot(w) == slot)
+                    && p.wall.is_none()
+                    && p.enemy_hits.iter().any(|&(t, d)| d > 0 && !p.charged.contains(&t))
+            })
+        };
+        let live: Vec<(u32, u8)> = self.bomb_audit.live_bombs().into_iter().filter(|&(_, slot)| weapon(slot)).collect();
+        if live.is_empty() {
+            return Vec::new();
+        }
+        let mask = *self.session.mask();
+        let candidates: Vec<(usize, Action)> =
+            spoil_aid_actions().into_iter().enumerate().filter(|(_, a)| mask.is_allowed(a)).collect();
+        if !candidates.is_empty() {
+            self.spoil_open = Some(SpoilOpen { step: self.episode_steps as u32, live, base: None });
+        }
+        candidates
+    }
+
+    /// The spoil aid's verdict on one candidate of the decision [`SpecialistEnv::spoil_candidates`] opened: (vetoed,
+    /// frames played). Played from here and then no input until the live weapon bombs have ended ([`swing_window`],
+    /// as [`SpecialistEnv::check_spoil`]; undone), it is vetoed when
+    ///
+    /// - **its own step carries the reward's swing-step charge** on a weapon bomb (the lead, Dec 22: the aid refuses
+    ///   what the reward charges, by the critic's own per-target judgement, so the two can't drift apart);
+    /// - **or** a weapon bomb ends spoiled by this decision's swing (`BombEnd::spoiled_by_swing`, a spoiler at this
+    ///   step: a beam in flight that touches on a later step), and the same window from a WAIT 8 (played once a
+    ///   decision, the first time it's needed) leaves that bomb unspoiled.
+    ///
+    /// The bomb's own miss is not the swing's (2.0.6.0's rule, `docs/bomb-proximity.md` §8.2). A swing that kills the
+    /// target is no spoil (the bomb then hurts nothing, which `check_spoil` calls "missed"; the aid doesn't). None: no
+    /// decision open.
+    pub fn spoil_judge(&mut self, action: Action) -> Option<(bool, u32)> {
+        let step = self.episode_steps as u32;
+        let mut open = self.spoil_open.take().filter(|o| o.step == step)?;
+        let walls = self.route_walls();
+        let verdict = (|| {
+            let (ended, mut frames, charged) =
+                swing_window(&mut self.session, &self.bomb_audit, &walls, step, &open.live, action).unwrap_or_default();
+            if charged {
+                return (true, frames);
+            }
+            let spoiled: Vec<(u32, u8)> = ended
+                .iter()
+                .filter(|e| e.spoiled_by_swing && e.spoilers.iter().any(|&s| s >= step))
+                .map(|e| (e.laid, e.slot))
+                .collect();
+            if spoiled.is_empty() {
+                return (false, frames);
+            }
+            if open.base.is_none() {
+                let wait = Action::parse("WAIT 8").expect("WAIT 8");
+                let (ended, more) = bomb_window(&mut self.session, &self.bomb_audit, &walls, step, &open.live, wait)
+                    .unwrap_or_default();
+                frames += more;
+                open.base = Some(ended);
+            }
+            let base = open.base.as_deref().unwrap_or_default();
+            (spoiled.iter().any(|k| !base.iter().any(|e| (e.laid, e.slot) == *k && e.spoiled)), frames)
+        })();
+        self.spoil_open = Some(open);
+        Some(verdict)
+    }
+
+    /// Every candidate judged ([`SpecialistEnv::spoil_candidates`], [`SpecialistEnv::spoil_judge`]): which of
+    /// [`spoil_aid_actions`] would spoil one of Link's live weapon bombs. None: nothing to judge.
+    pub fn spoil_vetoes(&mut self) -> Option<SpoilVetoes> {
+        let candidates = self.spoil_candidates();
+        if candidates.is_empty() {
+            return None;
+        }
+        let mut out = SpoilVetoes::default();
+        for (i, action) in candidates {
+            let (vetoed, frames) = self.spoil_judge(action)?;
+            out.judged |= 1 << i;
+            out.vetoed |= u32::from(vetoed) << i;
+            out.frames += frames;
+        }
+        Some(out)
+    }
+
+    /// A diagnostic of the spoil aid's verdict on `action` at this decision (the lead, Dec 22: why some swing spoils
+    /// survive the aid): `[a candidate, its step carries the reward's swing-step charge, its window spoils a weapon
+    /// bomb by the swing, the WAIT window spoils every such bomb too, vetoed]` (vetoed as
+    /// [`SpecialistEnv::spoil_judge`] rules, a candidate only). None: nothing to judge (no weapon bomb live or no
+    /// swing offered). Undone.
+    pub fn spoil_explain(&mut self, action: Action) -> Option<[bool; 5]> {
+        let candidates = self.spoil_candidates();
+        let candidate = candidates.iter().any(|&(_, a)| a == action);
+        let open = self.spoil_open.clone()?;
+        let walls = self.route_walls();
+        let (ended, _, charged) =
+            swing_window(&mut self.session, &self.bomb_audit, &walls, open.step, &open.live, action).unwrap_or_default();
+        let spoiled: Vec<(u32, u8)> = ended
+            .iter()
+            .filter(|e| e.spoiled_by_swing && e.spoilers.iter().any(|&s| s >= open.step))
+            .map(|e| (e.laid, e.slot))
+            .collect();
+        if spoiled.is_empty() {
+            return Some([candidate, charged, false, false, candidate && charged]);
+        }
+        let wait = Action::parse("WAIT 8").expect("WAIT 8");
+        let (base, _) =
+            bomb_window(&mut self.session, &self.bomb_audit, &walls, open.step, &open.live, wait).unwrap_or_default();
+        let theirs = |k: &(u32, u8)| base.iter().any(|e| (e.laid, e.slot) == *k && e.spoiled);
+        let both = spoiled.iter().all(theirs);
+        let vetoed = candidate && (charged || !spoiled.iter().all(theirs));
+        Some([candidate, charged, true, both, vetoed])
+    }
+
+    /// The spoil aid judged this decision (`verdict` from [`SpecialistEnv::spoil_vetoes`]) and `action` is taken;
+    /// `replaced`: the aid swapped the actor's draw for it. Counted in the episode's [`SpoilAidStats`].
+    pub fn note_spoil_aid(&mut self, verdict: &SpoilVetoes, action: Option<Action>, replaced: bool) {
+        let s = &mut self.spoil_aid;
+        s.judged += 1;
+        s.vetoed += u32::from(verdict.vetoed != 0);
+        s.frames += u64::from(verdict.frames);
+        if replaced {
+            s.replaced += 1;
+            match action.map(|a| a.kind) {
+                Some(zelda::ActionKind::Move) => s.instead_move += 1,
+                Some(zelda::ActionKind::Wait) => s.instead_wait += 1,
+                _ => s.instead_other += 1,
+            }
+        }
     }
 
     /// What a run continuing from the current state needs beyond the machine: the route step Link is
@@ -1362,6 +1514,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.blocks = 0;
         self.boss = BossTransitions::default();
         self.bomb_stats = BombStats::default();
+        self.spoil_aid = SpoilAidStats::default();
+        self.spoil_open = None;
         self.bomb_audit = BombAudit::default();
         self.clip_stats = ClipStats::default();
         self.episode_steps = 0;
@@ -1409,6 +1563,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
             blocks: self.blocks,
             boss: self.boss,
             bomb_stats: self.bomb_stats,
+            spoil_aid: self.spoil_aid,
             bomb_audit: self.bomb_audit.clone(),
             clip_stats: self.clip_stats,
             clips_allowed: self.clips_allowed,
@@ -1441,6 +1596,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.blocks = snapshot.blocks;
         self.boss = snapshot.boss;
         self.bomb_stats = snapshot.bomb_stats;
+        self.spoil_aid = snapshot.spoil_aid;
         self.bomb_audit.clone_from(&snapshot.bomb_audit);
         self.clip_stats = snapshot.clip_stats;
         self.clips_allowed = snapshot.clips_allowed;
@@ -1704,6 +1860,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 blocks: self.blocks,
                 bombs_used: self.cheats.used.bombs,
                 bomb_stats: self.bomb_stats,
+                spoil_aid: self.spoil_aid,
                 cheated: self.cheats.cheated,
                 returned: self.cheats.returned,
                 boss: self.boss,
@@ -1819,6 +1976,66 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
     }
 }
 
+/// The spoil aid's verdict at one decision ([`SpecialistEnv::spoil_vetoes`]): bit `i` of `vetoed` is
+/// `spoil_aid_actions()[i]` would spoil a live weapon bomb; of `judged`, it was offered and played; `frames`, what the
+/// windows emulated.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpoilVetoes {
+    pub vetoed: u32,
+    pub judged: u32,
+    pub frames: u32,
+}
+
+/// The decision [`SpecialistEnv::spoil_candidates`] opened: its step, the live weapon bombs ((laying step, slot)) and,
+/// once a candidate spoils, the WAIT 8 window's ends.
+#[derive(Clone, Debug)]
+struct SpoilOpen {
+    step: u32,
+    live: Vec<(u32, u8)>,
+    base: Option<Vec<zelda::bomb_check::BombEnd>>,
+}
+
+/// The spoil aid's count in an episode (a teacher aid: `docs/spoil-aid.md`): decisions it judged, those with a veto,
+/// those whose draw it replaced (by what took the swing's place: a MOVE, a WAIT, anything else), and the frames its
+/// windows emulated. The episode's info carries it as `spoil_aid` where it judged something.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpoilAidStats {
+    pub judged: u32,
+    pub vetoed: u32,
+    pub replaced: u32,
+    pub instead_move: u32,
+    pub instead_wait: u32,
+    pub instead_other: u32,
+    pub frames: u64,
+}
+
+impl SpoilAidStats {
+    pub fn json(&self) -> Value {
+        json!({"judged": self.judged, "vetoed": self.vetoed, "replaced": self.replaced,
+               "instead_move": self.instead_move, "instead_wait": self.instead_wait,
+               "instead_other": self.instead_other, "frames": self.frames})
+    }
+}
+
+/// The spoil aid's candidates, in the order of [`SpoilVetoes`]' bits: every swing whose touch `Credit::swung` records
+/// (the blade, a shot, an arrow): SWORD and BEAMS, plain then SPLIT, and ARROW, each N, S, W, E.
+pub fn spoil_aid_actions() -> Vec<Action> {
+    use zelda::{ActionKind, Direction, Form};
+    let ways = [Direction::N, Direction::S, Direction::W, Direction::E];
+    let mut out = Vec::with_capacity(20);
+    for kind in [ActionKind::Sword, ActionKind::Beams] {
+        for form in [Form::Plain, Form::Split] {
+            for &way in &ways {
+                out.push(Action::new(kind, way, 0).and_then(|a| a.with_form(form)).expect("a swing"));
+            }
+        }
+    }
+    for &way in &ways {
+        out.push(Action::new(ActionKind::Arrow, way, 0).expect("an arrow"));
+    }
+    out
+}
+
 /// The spoil check's window at most (`SpecialistEnv::check_spoil`): a swing (13 frames) and a bomb's fuse, blast and
 /// clouds from its laying (`$30 + $18 + $0C`, asm:Bomb_StateTimes), with room to spare.
 pub const SPOIL_WINDOW_FRAMES: u32 = 160;
@@ -1834,12 +2051,30 @@ fn bomb_window<N: Nes>(
     live: &[(u32, u8)],
     first: Action,
 ) -> Option<(Vec<zelda::bomb_check::BombEnd>, u32)> {
+    swing_window(session, audit, walls, step, live, first).map(|(ended, frames, _)| (ended, frames))
+}
+
+/// [`bomb_window`], and whether `first`'s own step carries the reward's swing-step charge on a weapon bomb (a
+/// [`zelda::ledger::EarlySpoil`] not at a wall, `Change::relook`: a target the bomb would have caught with no swing
+/// and now misses; `docs/bomb-proximity.md` §8.2). The window plays under `LookAhead::All` (`Session::try_steps`), so
+/// the charge is judged in evaluation envs too.
+fn swing_window<N: Nes>(
+    session: &mut Session<N>,
+    audit: &BombAudit,
+    walls: &zelda::bomb_check::RouteWalls,
+    step: u32,
+    live: &[(u32, u8)],
+    first: Action,
+) -> Option<(Vec<zelda::bomb_check::BombEnd>, u32, bool)> {
     let mut audit = audit.clone();
     let base = audit.ended.len();
-    let (mut n, mut frames) = (step, 0u32);
+    let (mut n, mut frames, mut charged) = (step, 0u32, false);
     let wait = Action::parse("WAIT 8").expect("WAIT 8");
     session
         .try_steps(first, wait, SPOIL_WINDOW_FRAMES, |c| {
+            if n == step {
+                charged = c.credit.spoiled.iter().any(|s| !s.wall);
+            }
             audit.update(c, n, walls);
             n += 1;
             frames += c.frames + c.menu_frames;
@@ -1847,7 +2082,7 @@ fn bomb_window<N: Nes>(
         })
         .ok()?;
     let ended = audit.ended[base..].iter().filter(|e| live.contains(&(e.laid, e.slot))).cloned().collect();
-    Some((ended, frames))
+    Some((ended, frames, charged))
 }
 
 /// The visit tracker's view of `state` with Link's natural keys (a cheated key is no key gained).

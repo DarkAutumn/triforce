@@ -67,6 +67,32 @@ pub struct Trial {
     pub frames: u32,
 }
 
+/// The spoil aid's verdict at one decision ([`crate::PoolEnv::spoil_judge`]; a teacher aid, never the full model's:
+/// `docs/spoil-aid.md`): the env's bits of the candidates it vetoed and of those it judged, the frames its windows
+/// emulated, and the policy's probability on candidates left unjudged (a label judges the likeliest first until under
+/// [`SPOIL_LEFT`]; acting alone judges only what it needs).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpoilVerdict {
+    pub vetoed: u32,
+    pub judged: u32,
+    pub frames: u32,
+    pub left: f32,
+}
+
+/// A label's candidates are judged in descending probability until the probability left on unjudged ones is under
+/// this share of the row (the lead, Dec 22: twenty swings under 1% each can still hold a lot together).
+pub const SPOIL_LEFT: f32 = 0.02;
+
+/// The spoil aid in a rollout ([`crate::Pool::rollout_spoil`]): `Label` judges each decision's candidates for the
+/// teacher's labels and records the verdicts ([`EnvRollout::spoil`]), the actor's actions untouched (a student acting);
+/// `Act` also has the actor's draw judged first and a vetoed draw replaced by the decision's next alternative that
+/// isn't vetoed (a teacher acting).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpoilAid {
+    Label,
+    Act,
+}
+
 /// What the env reports about the moment of a decision ([`crate::PoolEnv::situation`]); act modes read it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Situation {
@@ -112,6 +138,26 @@ pub trait Actor<A>: Send + Sync {
     /// is taken as the actor chose it. Plays only.
     fn foresight(&self, _policy: i64, _situation: Situation) -> Option<policy::act::Foresight> {
         None
+    }
+
+    /// Whether policy `policy`'s act mode carries the spoil aid (`+spoil`; a teacher aid and a test tool, never the
+    /// full model's: `docs/spoil-aid.md`). Plays only; a rollout takes it from [`SpoilAid`].
+    fn spoil_aid(&self, _policy: i64) -> bool {
+        false
+    }
+
+    /// The policy's probability of each of `actions` (0 for an illegal one) at the decision [`Actor::act`] just made
+    /// with the same arguments and `scratch`, into `out`; false where the actor can't say (the spoil aid's label then
+    /// judges every candidate).
+    fn probabilities(
+        &self,
+        _obs: &ObsData,
+        _policy: i64,
+        _scratch: &mut Self::Scratch,
+        _actions: &[A],
+        _out: &mut Vec<f32>,
+    ) -> Result<bool, String> {
+        Ok(false)
     }
 
     /// The decision's next candidates after `first` (the action [`Actor::act`] chose with the same arguments), best
@@ -243,6 +289,9 @@ pub struct EnvRollout<A> {
     /// fewer legal actions), and per decision the frames its trials emulated.
     pub tried: Vec<Option<(A, bool, bool)>>,
     pub tried_frames: Vec<u32>,
+    /// With [`SpoilAid`] only (empty otherwise): per decision the spoil aid's verdict (default where it judged
+    /// nothing) and whether it replaced the actor's draw.
+    pub spoil: Vec<(SpoilVerdict, bool)>,
     /// [`crate::Pool::rollout_planned`] only (empty otherwise): each decision's [`SearchRow`], None where the
     /// planner passed it on to the actor.
     pub search: Vec<Option<SearchRow<A>>>,
@@ -272,6 +321,7 @@ impl<A> EnvRollout<A> {
             waste: Vec::with_capacity(steps),
             tried: Vec::new(),
             tried_frames: Vec::new(),
+            spoil: Vec::new(),
             search: Vec::new(),
         }
     }

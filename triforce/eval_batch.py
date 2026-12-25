@@ -1034,6 +1034,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--redo', action='store_true', help="measure entries again that an earlier run measured")
     parser.add_argument('--logs-dir', default=None, help=f"event logs root (default ${LOGS_DIR_ENV} or <repo>/logs)")
     parser.add_argument('--models-dir', default=None)
+    parser.add_argument('--teacher-aid', action='store_true',
+                        help="allow the spoil aid (+spoil, a teacher aid and a test tool: docs/spoil-aid.md) in an "
+                             "--evaluate entry or --acts; a chain never carries it")
     parser.add_argument('--team', default=None,
                         help="the store's team every entry plays (NAME, current, NAME+SLOT=RUN...); chain outputs "
                              "default to the job's folder of the store and every chain is filed by the job")
@@ -1211,6 +1214,7 @@ def build_entries(args, team: Optional[str] = None, output_root: Optional[Path] 
         entries += teacher_entries(args.name, args.judged, options, runs=args.runs, route=args.teacher_route,
                                    chains_dir=Path(args.chains_dir or CHAINS_DIR).resolve(),
                                    report=not args.no_report)
+    check_spoil_aid(args)
     for kind, value in getattr(args, 'entries', None) or []:
         if kind == 'chain':
             entries.append(chain_entry(*split_entry(value), options))
@@ -1237,6 +1241,24 @@ def build_entries(args, team: Optional[str] = None, output_root: Optional[Path] 
     if not entries:
         raise BatchError("nothing to run: give --chains, --families, --chain, --evaluate or --teacher")
     return entries
+
+
+def check_spoil_aid(args):
+    """The spoil aid (``+spoil``) is a teacher aid and a test tool, never a version's games (the owner's rule of Dec
+    12; the lead, Dec 22; ``docs/spoil-aid.md``): a chain entry with it is refused (a chain doesn't carry it), an
+    ``--evaluate`` entry or ``--acts`` with it unless ``--teacher-aid``. Raises BatchError."""
+    from .registry import SPOIL_REFUSED, spoil_act  # pylint: disable=import-outside-toplevel
+    if spoil_act(args.act):
+        raise BatchError(f"--act {args.act}: {SPOIL_REFUSED}; a chain doesn't carry it")
+    for kind, value in getattr(args, 'entries', None) or []:
+        words = value.split() if isinstance(value, str) else []
+        if not any(spoil_act(word.split('=', 1)[-1]) for word in words):
+            if not (kind == 'families' and any(spoil_act(a) for a in args.acts.split(','))):
+                continue
+        if kind in ('chain', 'chains'):
+            raise BatchError(f"--{kind} {value}: {SPOIL_REFUSED}; a chain doesn't carry it")
+        if not args.teacher_aid:
+            raise BatchError(f"--{kind} {value}: {SPOIL_REFUSED}; give --teacher-aid to evaluate a teacher with it")
 
 
 def main(argv=None) -> int:

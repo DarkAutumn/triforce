@@ -15,7 +15,13 @@ untried): hit labels on the actor's own states, recorded with no update. ``--sta
 to that route's states (as lab training's); ``--teacher KEY=CKPT`` has another network play a family's rooms (with
 ``--actor teacher``: one actor a family, e.g. each family's own combination).  A teacher whose checkpoint its health
 check flags (``lab.health``: taken after a collapse) is refused unless ``--allow-unhealthy-teacher KEY`` names it;
-``dataset.json`` records every teacher's health (``teacher_health``)."""
+``dataset.json`` records every teacher's health (``teacher_health``). ``--spoil-aid`` (the spoil aid, a teacher aid
+and never the full model's: ``docs/spoil-aid.md``): with a live weapon bomb the swings that would spoil it get
+probability 0 in ``teacher_joint`` (the rest renormalised) and, the teacher acting, are not drawn; every shard has
+``spoil_vetoed`` (int32 bits over ``_native.SPOIL_AID_JOINTS``, 0: the row untouched), ``spoil_mass`` (float16, the
+teacher's probability taken out), ``spoil_left`` (float16, its probability on swings left unjudged: they are judged
+likeliest first until under 0.02) and ``spoil_replaced`` (bool, the actor's draw was swapped); ``dataset.json`` says
+``spoil_aid`` ('act' or 'label')."""
 
 import argparse
 import json
@@ -24,8 +30,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import torch
 
-from .. import registry
+from .. import _native, registry
 from ..events import progress_job
 from ..jobs import announce, work
 from ..nets.serve import flag
@@ -61,6 +68,10 @@ def parse_args(argv=None):
     parser.add_argument('--logs-dir', default=None, help="the log folder's root (default logs/, $TRIFORCE_LOGS_DIR)")
     parser.add_argument('--try-others', default=None, metavar='K:P',
                         help="the look-ahead's verdict on K other candidates on a share P of the decisions")
+    parser.add_argument('--spoil-aid', action='store_true',
+                        help="the spoil aid, a teacher aid (docs/spoil-aid.md): with a live weapon bomb the swings "
+                             "that would spoil it are taken out of the teacher's labels (and, the teacher acting, out "
+                             "of its draws); each shard marks the rows it edited")
     return parser.parse_args(argv)
 
 
@@ -69,10 +80,18 @@ def shard_arrays(batch: dict) -> dict:
     observation key, the mask, the action taken, the teacher's labels, the family index, the taken action's outcome
     (``health_lost``, ``hits``, ``blocked``, ``beam_lined``) and, with ``--try-others``, the look-ahead's verdicts.
     ``scripts/experiments/r36_merge_record.py`` writes its shards with it too (stage 2: one recording carries the
-    teachers' labels and the hit labels)."""
+    teachers' labels and the hit labels). With the spoil aid (a teacher aid: ``spoil_label``) the teacher's labels
+    are the aided ones, and ``spoil_vetoed``, ``spoil_mass``, ``spoil_left`` and ``spoil_replaced`` say which rows
+    were edited and how much of the swings' probability was left unjudged."""
     arrays = {f'obs/{k}': v.numpy() for k, v in batch['obs'].items()}
+    joint = batch['teacher_joint']
+    if 'spoil_vetoed' in batch:
+        joint, mass = spoil_label(joint, batch['spoil_vetoed'])
+        arrays.update(spoil_vetoed=batch['spoil_vetoed'].numpy().astype(np.int32),
+                      spoil_mass=mass.numpy().astype(np.float16), spoil_replaced=batch['spoil_replaced'].numpy(),
+                      spoil_left=batch['spoil_left'].numpy().astype(np.float16))
     arrays.update(action_mask=batch['masks'].numpy(), action=batch['actions'].numpy(),
-                  teacher_joint=batch['teacher_joint'].numpy(), teacher_value=batch['teacher_value'].numpy(),
+                  teacher_joint=joint.numpy(), teacher_value=batch['teacher_value'].numpy(),
                   family=batch['family'].numpy(), health_lost=batch['health_lost'].numpy(),
                   hits=batch['hits'].numpy(), blocked=batch['blocked'].numpy(),
                   beam_lined=batch['beam_lined'].numpy())
@@ -80,6 +99,26 @@ def shard_arrays(batch: dict) -> dict:
         arrays.update(tried_actions=batch['tried_actions'].numpy(), tried_lost=batch['tried_lost'].numpy(),
                       tried_blocked=batch['tried_blocked'].numpy())
     return arrays
+
+
+def spoil_label(joint: torch.Tensor, vetoed: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The spoil aid's edit of a teacher's labels (a teacher aid, never the full model's: ``docs/spoil-aid.md``):
+    ``joint`` ``[n, 352]`` log-probs, ``vetoed`` ``[n]`` bits over ``_native.SPOIL_AID_JOINTS`` (the swings that would
+    spoil a live weapon bomb). Each row with a veto gets those joint actions at -inf and the rest renormalised; a row
+    with no other legal action (never seen: MOVE and WAIT are never vetoed) is left as it was. Returns (the labels,
+    the vetoed probability per row, 0 where nothing was vetoed)."""
+    joints = torch.as_tensor(_native.SPOIL_AID_JOINTS, dtype=torch.int64)
+    bits = (vetoed.to(torch.int64).unsqueeze(1) >> torch.arange(len(joints))) & 1
+    out = torch.zeros(joint.shape, dtype=torch.bool)
+    rows, cols = torch.nonzero(bits, as_tuple=True)
+    out[rows, joints[cols]] = True
+    out &= torch.isfinite(joint)
+    mass = torch.where(out, joint.float().exp(), torch.zeros(())).sum(dim=1)
+    kept = torch.where(out, torch.full((), float('-inf')), joint.float())
+    edit = out.any(dim=1) & torch.isfinite(kept).any(dim=1)
+    edited = kept - torch.logsumexp(kept, dim=1, keepdim=True)
+    labels = torch.where(edit.unsqueeze(1), edited, joint.float()).to(joint.dtype)
+    return labels, torch.where(edit, mass, torch.zeros(()))
 
 
 def main(argv=None) -> Path:
@@ -117,10 +156,11 @@ def main(argv=None) -> Path:
         from .train import parse_try_others  # pylint: disable=import-outside-toplevel
         collector = MultiCollector(families, out / 'run', args.steps_per_env, 0.99, 0.95, seed=args.seed,
                                    states_dir=args.states_dir, teachers=teachers, actor=args.actor,
-                                   tried=parse_try_others(args.try_others))
+                                   tried=parse_try_others(args.try_others), spoil_aid=args.spoil_aid)
         (out / 'dataset.json').write_text(json.dumps({
             'families': keys, 'actor': args.actor, 'student': args.student, 'teachers': teachers.paths,
             'teacher_health': health, 'try_others': args.try_others, 'state_route': args.state_route,
+            'spoil_aid': collector.spoil_aid,
             'envs': collector.shares, 'steps_per_env': args.steps_per_env, 'seed': args.seed}, indent=2),
             encoding='utf-8')
         try:

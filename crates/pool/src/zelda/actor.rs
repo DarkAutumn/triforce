@@ -270,6 +270,38 @@ impl Actor<ZeldaAction> for PolicyActor {
         }
     }
 
+    /// The act mode's `+spoil` (a teacher aid and a test tool, never the full model's: `docs/spoil-aid.md`); a replay
+    /// takes its recorded actions.
+    fn spoil_aid(&self, policy: i64) -> bool {
+        self.replay.is_none() && self.policy(policy).is_ok_and(|p| self.modes[p].spoil)
+    }
+
+    /// The policy's probabilities of `actions` (the spoil aid's order of its candidates, `docs/spoil-aid.md`).
+    fn probabilities(
+        &self,
+        obs: &ObsData,
+        policy: i64,
+        s: &mut ActorScratch,
+        actions: &[ZeldaAction],
+        out: &mut Vec<f32>,
+    ) -> Result<bool, String> {
+        let p = self.policy(policy)?;
+        let net = &self.policies[p];
+        let mut vectors: [&[f32]; MAX_VECTORS] = [&[]; MAX_VECTORS];
+        let input = input(self, p, obs, &mut vectors);
+        let n = net.joint_size();
+        s.joint.resize(n, 0.0);
+        net.joint_log_probs(&input, &mut s.scratches[p], &mut s.joint[..n]).map_err(|e| e.0)?;
+        for action in actions {
+            let index = match action.map(usize::try_from) {
+                [Ok(k), Ok(d), Ok(u)] => net.joint_index([k, d, u]),
+                _ => return Err(format!("bad action {action:?}")),
+            };
+            out.push(s.joint[index].exp());
+        }
+        Ok(true)
+    }
+
     /// Ranked as the decision's own rule ranks: argmax by the policy's joint log-prob, a draw by ln q + the Gumbel
     /// noise of the decision's key (the order in which Gumbel-argmax would have drawn them). `first`'s record: its
     /// joint index, log-prob and rank among the legal joint actions by the policy's log-prob.

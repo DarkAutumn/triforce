@@ -20,7 +20,7 @@ use numpy::{
 use crate::external::PyExternalPolicy;
 use crate::policy::{PyPolicy, parse_act_mode};
 use policy::ActMode;
-use pool::rollout::{EnvRollout, Play, Record, TryOthers};
+use pool::rollout::{EnvRollout, Play, Record, SpoilAid, TryOthers};
 use pool::zelda::{
     ChainRunEnv, ClipsSwitch, EvalEnv, EvalJob, ExternalQueue, GumbelSearch, HybridActor, ModelLease, Net, PolicyActor,
     RgbFn, SearchConfig, TaskEnv, TrainEnv, ZeldaAction,
@@ -618,7 +618,7 @@ fn rollout_array<'py, T: numpy::Element>(
 }
 
 /// The `EnvPool.rollout` buffer keys (`obs` holds one per observation key).
-const ROLLOUT_KEYS: [&str; 28] = [
+const ROLLOUT_KEYS: [&str; 33] = [
     "obs",
     "starts",
     "actions",
@@ -647,6 +647,11 @@ const ROLLOUT_KEYS: [&str; 28] = [
     "tried_lost",
     "tried_blocked",
     "tried_frames",
+    "spoil_vetoed",
+    "spoil_judged",
+    "spoil_replaced",
+    "spoil_frames",
+    "spoil_left",
 ];
 
 /// `EnvPool.rollout`'s `search` dict as a [`SearchConfig`] (missing keys keep their defaults).
@@ -734,6 +739,14 @@ struct RolloutOut<'py> {
     tried_lost: Option<PyReadwriteArrayDyn<'py, i64>>,
     tried_blocked: Option<PyReadwriteArrayDyn<'py, i64>>,
     tried_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
+    /// The spoil aid's verdicts ([`SpoilAid`]; a teacher aid: `docs/spoil-aid.md`): per row the vetoed candidates'
+    /// bits (`SPOIL_AID_JOINTS`' order; 0 where nothing was vetoed or judged), the judged ones', whether the actor's
+    /// draw was replaced, and the frames the windows emulated.
+    spoil_vetoed: Option<PyReadwriteArrayDyn<'py, i64>>,
+    spoil_judged: Option<PyReadwriteArrayDyn<'py, i64>>,
+    spoil_replaced: Option<PyReadwriteArrayDyn<'py, bool>>,
+    spoil_frames: Option<PyReadwriteArrayDyn<'py, i64>>,
+    spoil_left: Option<PyReadwriteArrayDyn<'py, f32>>,
 }
 
 /// Joint actions of the search's improved policy: `kind * 32 + direction * 4 + duration` (11 kinds × 8 directions
@@ -902,6 +915,11 @@ impl<'py> RolloutOut<'py> {
             tried_lost: rollout_array(out, "tried_lost", &[n, steps, tried_k])?,
             tried_blocked: rollout_array(out, "tried_blocked", &[n, steps, tried_k])?,
             tried_frames: rollout_array(out, "tried_frames", &[n, steps])?,
+            spoil_vetoed: rollout_array(out, "spoil_vetoed", &[n, steps])?,
+            spoil_judged: rollout_array(out, "spoil_judged", &[n, steps])?,
+            spoil_replaced: rollout_array(out, "spoil_replaced", &[n, steps])?,
+            spoil_frames: rollout_array(out, "spoil_frames", &[n, steps])?,
+            spoil_left: rollout_array(out, "spoil_left", &[n, steps])?,
         })
     }
 
@@ -994,6 +1012,27 @@ impl<'py> RolloutOut<'py> {
             if let Some(a) = self.tried_frames.as_mut() {
                 let frames: Vec<i64> = (0..steps).map(|t| r.tried_frames.get(t).map_or(0, |&f| f as i64)).collect();
                 rows(a.as_slice_mut()?, *env, steps, &frames);
+            }
+            let verdict = |t: usize| r.spoil.get(t).copied().unwrap_or_default();
+            if let Some(a) = self.spoil_vetoed.as_mut() {
+                let flat: Vec<i64> = (0..steps).map(|t| i64::from(verdict(t).0.vetoed)).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            if let Some(a) = self.spoil_judged.as_mut() {
+                let flat: Vec<i64> = (0..steps).map(|t| i64::from(verdict(t).0.judged)).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            if let Some(a) = self.spoil_replaced.as_mut() {
+                let flat: Vec<bool> = (0..steps).map(|t| verdict(t).1).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            if let Some(a) = self.spoil_frames.as_mut() {
+                let flat: Vec<i64> = (0..steps).map(|t| i64::from(verdict(t).0.frames)).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
+            }
+            if let Some(a) = self.spoil_left.as_mut() {
+                let flat: Vec<f32> = (0..steps).map(|t| verdict(t).0.left).collect();
+                rows(a.as_slice_mut()?, *env, steps, &flat);
             }
         }
         Ok(())
@@ -1284,8 +1323,15 @@ impl PyEnvPool {
     /// unchanged), written to `tried_actions` `[n, steps, K, 3]` int64, `tried_lost` `[n, steps, K]` int64 (1:
     /// it lost health, 0: it didn't; -1 / -1 where nothing was tried), `tried_blocked` likewise (1: a Bubble's touch
     /// landed in it) and `tried_frames` `[n, steps]` int64 (the
-    /// frames the decision's trials emulated).
-    #[pyo3(signature = (policies, steps, out, deterministic=false, search=None, tried=None))]
+    /// frames the decision's trials emulated). `spoil_aid` (train pools only; a teacher aid and never the full model's,
+    /// `docs/spoil-aid.md`): None, 'label' (every decision with a live weapon bomb and a swing offered is judged for
+    /// the labels, its swings in descending probability until under 2% is left unjudged: `spoil_vetoed` and
+    /// `spoil_judged` `[n, steps]` int64 (bits over `SPOIL_AID_JOINTS`), `spoil_frames` `[n, steps]` int64,
+    /// `spoil_left` `[n, steps]` float32 (the probability left on unjudged swings); the actions unchanged) or 'act'
+    /// (also the draw judged and a vetoed one replaced by the decision's next alternative that isn't,
+    /// `spoil_replaced` `[n, steps]` bool). Not with `search`.
+    #[pyo3(signature = (policies, steps, out, deterministic=false, search=None, tried=None, spoil_aid=None))]
+    #[allow(clippy::too_many_arguments)]
     fn rollout(
         &self,
         py: Python<'_>,
@@ -1295,11 +1341,21 @@ impl PyEnvPool {
         deterministic: bool,
         search: Option<&Bound<'_, PyDict>>,
         tried: Option<&Bound<'_, PyDict>>,
+        spoil_aid: Option<&str>,
     ) -> PyResult<usize> {
         self.check_policies(policies.len())?;
         let others = tried.map(try_others).transpose()?;
         if others.is_some() && !matches!(self.kind, Kind::Train) {
             return Err(PyValueError::new_err("tried needs a TrainTask pool"));
+        }
+        let spoil = match spoil_aid {
+            None => None,
+            Some("label") => Some(SpoilAid::Label),
+            Some("act") => Some(SpoilAid::Act),
+            Some(other) => return Err(PyValueError::new_err(format!("spoil_aid {other:?}: 'label' or 'act'"))),
+        };
+        if spoil.is_some() && (!matches!(self.kind, Kind::Train) || search.is_some()) {
+            return Err(PyValueError::new_err("spoil_aid needs a TrainTask pool and no search"));
         }
         let tried_k = others.map_or(0, |o| o.candidates as usize);
         let (nets, external) = split_policies(&policies)?;
@@ -1315,9 +1371,10 @@ impl PyEnvPool {
             let mut buffers = RolloutOut::borrow(out, self.pool.num_envs(), steps, None, tried_k)?;
             let rollouts = interruptible(
                 py,
-                || match others {
-                    None => self.pool.rollout(steps, actor),
-                    Some(others) => self.pool.rollout_trying(steps, actor, others),
+                || match (others, spoil) {
+                    (others, Some(spoil)) => self.pool.rollout_spoil(steps, actor, others, spoil),
+                    (None, None) => self.pool.rollout(steps, actor),
+                    (Some(others), None) => self.pool.rollout_trying(steps, actor, others),
                 },
                 || self.pool.cancel_rollouts(),
             )?
@@ -1343,11 +1400,12 @@ impl PyEnvPool {
         };
         let rollouts = interruptible(
             py,
-            || match (planner, others) {
-                (None, None) => self.pool.rollout(steps, actor),
-                (None, Some(others)) => self.pool.rollout_trying(steps, actor, others),
-                (Some(planner), None) => self.pool.rollout_planned(steps, actor, planner),
-                (Some(planner), Some(others)) => self.pool.rollout_planned_trying(steps, actor, planner, others),
+            || match (planner, others, spoil) {
+                (None, others, Some(spoil)) => self.pool.rollout_spoil(steps, actor, others, spoil),
+                (None, None, None) => self.pool.rollout(steps, actor),
+                (None, Some(others), None) => self.pool.rollout_trying(steps, actor, others),
+                (Some(planner), None, _) => self.pool.rollout_planned(steps, actor, planner),
+                (Some(planner), Some(others), _) => self.pool.rollout_planned_trying(steps, actor, planner, others),
             },
             || self.pool.cancel_rollouts(),
         )?

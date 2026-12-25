@@ -63,9 +63,16 @@ members first, then ``--keys``) when there are any.
 ``teacher_health``: its checkpoint's health, ``lab.health``), the student
 likewise, the task (``task``: yaml and effective config with their hashes, ``manifest.task``), the observation
 switches it recorded with (``obs``), the data it drew (``data``: seed and harvested states by content,
-``manifest.data``), ``try_others``, and the code and ROM (``manifest.code``, ``manifest.rom``). With ``--state-route`` a
-source with an episode started outside the route's namespace fails before its ``meta.json`` is written
-(``foreign_starts``; round 38 found 1,280 such episodes, ``d2first``'s harvest)."""
+``manifest.data``), ``try_others``, ``spoil_aid``, and the code and ROM (``manifest.code``, ``manifest.rom``). With
+``--state-route`` a source with an episode started outside the route's namespace fails before its ``meta.json`` is
+written (``foreign_starts``; round 38 found 1,280 such episodes, ``d2first``'s harvest).
+
+``--spoil-aid`` (off by default) is the spoil aid, a teacher aid and never the full model's (``docs/spoil-aid.md``;
+the lead, Dec 22): on a decision with a live weapon bomb, the swings the spoil check says would spoil its catch get
+probability 0 in the teacher's labels (the rest renormalised) and, the teacher acting, are not drawn; the student's
+observation and mask are unchanged. Shards mark the rows edited (``lab.record.shard_arrays``: ``spoil_vetoed``,
+``spoil_mass``, ``spoil_replaced``); ``meta.json``'s ``spoil_aid`` counts them (rows judged, edited, replaced, the
+probability taken out, the frames its windows emulated)."""
 
 import argparse
 import json
@@ -250,14 +257,17 @@ def switches_off(network, config) -> list[str]:
 
 
 def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, teachers: Teachers, envs: int,
-           student=None, tried=None) -> dict:
+           student=None, tried=None, spoil_aid: bool = False) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     began = time.time()
     collector = MultiCollector([Family(key, config, envs)], out / 'run', STEPS_PER_ENV,
                                0.99, 0.95, seed=seed, states_dir=states_dir, teachers=teachers,
-                               actor='teacher' if student is None else 'student', tried=tried)
+                               actor='teacher' if student is None else 'student', tried=tried, spoil_aid=spoil_aid)
     rows = episodes = 0
     used: dict = {}
+    # The spoil aid's count (a teacher aid, docs/spoil-aid.md): rows judged, rows edited, draws replaced, the
+    # teacher's probability taken out, the most left unjudged on a row, the frames its windows emulated.
+    aid = {'judged': 0, 'edited': 0, 'replaced': 0, 'mass': 0.0, 'left_max': 0.0, 'frames': 0}
     try:
         network = teachers.networks[key] if student is None else student
         # The next rollout plays while a shard is written (``lab.record.rollout_shards``, Perf56).
@@ -265,13 +275,22 @@ def record(key: str, config, states_dir, out: Path, rollouts: int, seed: int, te
             for event in events:
                 name = str(event['info'].get('start_state', '?'))
                 used[name] = used.get(name, 0) + 1
-            np.savez_compressed(out / f'shard-{shard:04d}.npz', **shard_arrays(batch))
+            arrays = shard_arrays(batch)
+            np.savez_compressed(out / f'shard-{shard:04d}.npz', **arrays)
             rows += batch['masks'].shape[0]
             episodes = len(events)
+            if 'spoil_vetoed' in arrays:
+                aid['judged'] += int((batch['spoil_judged'] != 0).sum())
+                aid['edited'] += int((arrays['spoil_vetoed'] != 0).sum())
+                aid['replaced'] += int(arrays['spoil_replaced'].sum())
+                aid['mass'] += float(arrays['spoil_mass'].astype(np.float64).sum())
+                aid['left_max'] = max(aid['left_max'], float(batch['spoil_left'].max()))
+                aid['frames'] += int(batch['spoil_frames'].sum())
     finally:
         collector.close()
     return {'key': key, 'rows': rows, 'seconds': round(time.time() - began, 1), 'last_rollout_episodes': episodes,
-            'seed': seed, 'start_states_used': dict(sorted(used.items()))}
+            'seed': seed, 'start_states_used': dict(sorted(used.items())),
+            'spoil_aid': {'mode': collector.spoil_aid, **aid} if spoil_aid else None}
 
 
 def main(argv=None):
@@ -303,6 +322,10 @@ def main(argv=None):
     parser.add_argument('--try-others', default=None, metavar='K:P',
                         help="the look-ahead's verdicts on K other candidates on a share P of the decisions (the hit "
                              "head's labels; lab.train's)")
+    parser.add_argument('--spoil-aid', action='store_true',
+                        help="the spoil aid, a teacher aid (docs/spoil-aid.md; off by default): with a live weapon "
+                             "bomb the swings that would spoil it are taken out of the teacher's labels and, the "
+                             "teacher acting, out of its draws; shards mark the rows edited, meta.json counts them")
     parser.add_argument('--state-route', default=None, metavar='ROUTE',
                         help="resets on this route's states alone (lab.collect.route_only), entries only its harvest "
                              "(default: the --group's route)")
@@ -420,7 +443,8 @@ def main(argv=None):
             target = out / key / source
             if not (target / 'meta.json').is_file():
                 teachers = Teachers([key], args.device, root, {key: str(teacher_files[key])})
-                meta = record(key, config, sdir, target, rollouts, seed, teachers, args.parallel, student, tried)
+                meta = record(key, config, sdir, target, rollouts, seed, teachers, args.parallel, student, tried,
+                              args.spoil_aid)
                 foreign = foreign_starts(meta['start_states_used'], args.state_route) if args.state_route else []
                 if foreign:
                     raise SystemExit(f"{key} {source}: {len(foreign)} start states outside {args.state_route}'s "

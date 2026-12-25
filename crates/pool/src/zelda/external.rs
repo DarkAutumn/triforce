@@ -446,6 +446,38 @@ impl Actor<ZeldaAction> for HybridActor {
         }
     }
 
+    /// The act mode's `+spoil` (a teacher aid and a test tool, never the full model's: `docs/spoil-aid.md`), for a
+    /// served network as for a Rust one.
+    fn spoil_aid(&self, policy: i64) -> bool {
+        self.net(policy).is_ok_and(|(p, _)| self.modes[p].spoil)
+    }
+
+    /// The policy's probabilities of `actions` (the spoil aid's order of its candidates): a served network's from the
+    /// joint log-probs its decision left in the scratch.
+    fn probabilities(
+        &self,
+        obs: &ObsData,
+        policy: i64,
+        s: &mut HybridScratch,
+        actions: &[ZeldaAction],
+        out: &mut Vec<f32>,
+    ) -> Result<bool, String> {
+        match self.net(policy)? {
+            (_, Net::Native(i)) => self.native.probabilities(obs, i as i64, &mut s.native, actions, out),
+            (_, Net::External(_)) => {
+                let heads = self.queue.heads();
+                for action in actions {
+                    let head = match action.map(usize::try_from) {
+                        [Ok(k), Ok(d), Ok(u)] => [k, d, u],
+                        _ => return Err(format!("bad action {action:?}")),
+                    };
+                    out.push(heads.last_log_prob(&s.acting, head).exp());
+                }
+                Ok(true)
+            }
+        }
+    }
+
     fn alternatives(
         &self,
         obs: &ObsData,
