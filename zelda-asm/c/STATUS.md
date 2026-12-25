@@ -54,7 +54,7 @@ run with the default number is owed.
 | `bank2/second-quest-bank-stub.c` | proven (default sweep), on added calls only: no recorded call of `Profile_SwitchToSecondQuest` fell on a frame the recording steps; 2 of its 35 changed instructions are accepted as unable to change a result, over the 5% the other files keep to |
 | `bank0/drive-audio-tune0.c` | proven (default sweep) |
 | `bank0/sound-effects.c` | proven (default sweep) |
-| `bank0/tune1-and-samples.c` | not proven |
+| `bank0/tune1-and-samples.c` | proven (default sweep) |
 | `bank0/note-emit-vibrato.c` | proven (default sweep) |
 | `bank0/drive-song.c` | not proven |
 | `bank0/song-note-tables.c` | proven (default sweep) |

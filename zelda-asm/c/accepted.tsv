@@ -840,3 +840,4 @@ Sfx_ContinueSword	branch	Sfx_ContinueSword+5	always taken: the ten notes of Sfx_
 Sfx_Drive	branch	Sfx_Drive@ContinueBombSfx+5	always taken: the 24 notes of Sfx_BombNotes that EffectCounter $18-1 reads are not 0; a note of 0 would run on into the flame's start
 Sfx_ContinueStairs	branch	Sfx_ContinueStairs+12	always taken: BNE right after LDA #$10, the asm's jump to Sfx_SetVolumeAndLength (Sfx_ContinueStairs)
 sound-effects.c	mutant	bank0/sound-effects.c: `if (note != 0)`: 0 -> 1 #3	a value the game never produces: no note of Sfx_BombNotes is 0 or 1 (the smallest is $1F)
+Sample_Drive	branch	Sample_Drive@ChangeSampleLow+2	always taken: BEQ right after LDX #$00, the asm's jump over @ChangeSampleMid (Sample_Drive)
