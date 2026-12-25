@@ -15,8 +15,10 @@
 //! not exact: frames, total, terms, same end; `end` the episode's ending and outcome, `err`, `fam` the family, `ep`
 //! the episode, `rs` and `ns` the route step before and after, `room`, `hp` hearts and containers after, `wg` what
 //! training would grant, `pre` and `post` RAM facts before and after: hearts byte `$66F`, partial `$670`, bombs,
-//! keys, rupees, room kills `$34F`, kill streak `$627`, Link's x and y; `en` monsters alive after, `obj` the objective
-//! after, `notes` the reading's), then `{"footer": ...}`.
+//! keys, rupees, room kills `$34F`, kill streak `$627`, Link's x and y, the Bubble's sword-block timer `$4C`; `en`
+//! monsters alive after, `obj` the objective after, `it` the dropped items lying after as [id, timer], `ob` the
+//! objective's [own bombs, bag drops, bombs ahead], `phi` the walking potential after (absent off the wavefront),
+//! `notes` the reading's), then `{"footer": ...}`.
 //!
 //! `--replay-out RP.tfreplay --meta META.json`: the scored game also as a reward-play replay, which
 //! `reward-play.py --replay RP.tfreplay` plays back with its panels: the recording reward play made (INPUTS, EDITS,
@@ -35,8 +37,9 @@ use std::sync::Arc;
 use zcore::{MachineState, Rom, ZCore};
 use zelda::SessionSnapshot;
 
-/// The RAM facts kept beside each step: `$66F`, `$670`, bombs, keys, rupees, room kills, kill streak, Link's x, y.
-const FACTS: [usize; 9] = [0x66F, 0x670, 0x658, 0x66E, 0x66D, 0x34F, 0x627, 0x70, 0x84];
+/// The RAM facts kept beside each step: `$66F`, `$670`, bombs, keys, rupees, room kills, kill streak, Link's x, y,
+/// the Bubble's sword-block timer (asm:SwordBlockedLongTimer).
+const FACTS: [usize; 10] = [0x66F, 0x670, 0x658, 0x66E, 0x66D, 0x34F, 0x627, 0x70, 0x84, 0x4C];
 /// RAM of the controller bytes: no game state (`reward_play::PADS`).
 const PADS: std::ops::RangeInclusive<u16> = 0xF8..=0xFB;
 
@@ -122,6 +125,16 @@ fn line(play: &RewardPlay<ZCore, Store>, r: &StepReport, pre: Facts) -> Value {
     let g = &r.would_grant;
     if g.bombs != 0 || g.keys != 0 || g.rupees != 0 {
         o.insert("wg".into(), json!([g.bombs, g.keys, g.rupees]));
+    }
+    let items: Vec<Value> = state.items.iter().map(|it| json!([it.id, it.timer])).collect();
+    if !items.is_empty() {
+        o.insert("it".into(), json!(items));
+    }
+    if let Some(a) = play.env().objective() {
+        o.insert("ob".into(), json!([a.objective.own_bombs, a.objective.bag_drops, a.objective.bombs_ahead]));
+        if let Some(phi) = env::critic::potential(state, a.wavefront.as_deref()) {
+            o.insert("phi".into(), json!(phi));
+        }
     }
     out
 }
