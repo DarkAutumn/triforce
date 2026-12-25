@@ -5174,7 +5174,9 @@ wait on that landing. I do want you to review and make sure the result is sensic
 2.0.6.0 was landed and tagged first (`v2.0.6.0`, `24848f2b`); what follows it on main is outside the version. A piece lands when the
 lead has reviewed it and its suites pass; tools and options that are off by default bump nothing. First, the same day: the spoil
 aid, the weighted loss, the lower learning rate after a rollback, a chain's stop at the first cheat with its room limit, the reward
-scorer and the bomb read over whole games. With every option off, ten whole games and a short training are what they were. To come,
+scorer and the bomb read over whole games. With every option off, whole games are what they were, and so is training: `gen7-one/r3c1-s1` trained on
+goriya and darknut for 3 iterations, no update rolled back, ends with the same weights at `v2.0.6.0`, on `r46-int` and on `hundred3`
+(CPU; Hundred2). An earlier check of the same thing had every update rolled back, so its equal networks proved nothing. To come,
 each on its own review: the disassembly's C (`asmc-4`), the 100% route (`hundred3`, which must leave any% untouched), the reward
 hunt's tool.
 
