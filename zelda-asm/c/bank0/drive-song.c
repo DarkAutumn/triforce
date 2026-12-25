@@ -49,7 +49,8 @@
 #define Script_LengthBit        0x80    /* a note length (its low 3 bits index the table); a note follows */
 #define Trg_EndPassage          0xF0    /* triangle: the end of a repeated passage */
                                         /* triangle: $F1-$FF start a passage played (value - $F0) times */
-#define Noise_SoundMask         0x3E    /* a noise byte's bits 5-4 are the drum sound */
+#define Noise_SoundMask         0x30    /* a noise byte's bits 5-4 are the drum sound (asm: AND #$3E, then */
+                                        /* four shifts drop bits 3-1) */
 
 #define Sq_NoSweep              0x7F
 #define Trg_LinearNote          0x1F

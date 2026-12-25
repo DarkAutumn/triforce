@@ -56,7 +56,7 @@ run with the default number is owed.
 | `bank0/sound-effects.c` | proven (default sweep) |
 | `bank0/tune1-and-samples.c` | proven (default sweep) |
 | `bank0/note-emit-vibrato.c` | proven (default sweep) |
-| `bank0/drive-song.c` | not proven |
+| `bank0/drive-song.c` | proven (default sweep); the last phrase of each chained song ending, and each kind of song request, on states with those bytes written in |
 | `bank0/song-note-tables.c` | proven (default sweep) |
 
 ## Caveats
