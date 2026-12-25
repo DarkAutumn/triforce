@@ -52,7 +52,7 @@ run with the default number is owed.
 | `bank2/mode13-win-game.c` | proven (default sweep) |
 | `bank2/credits.c` | proven (default sweep); the second quest's line with the player's name and deaths on states with those bytes written in (the recorded games end the first quest) |
 | `bank2/second-quest-bank-stub.c` | proven (default sweep), on added calls only: no recorded call of `Profile_SwitchToSecondQuest` fell on a frame the recording steps; 2 of its 35 changed instructions are accepted as unable to change a result, over the 5% the other files keep to |
-| `bank0/drive-audio-tune0.c` | not proven |
+| `bank0/drive-audio-tune0.c` | proven (default sweep) |
 | `bank0/sound-effects.c` | not proven |
 | `bank0/tune1-and-samples.c` | not proven |
 | `bank0/note-emit-vibrato.c` | not proven |
