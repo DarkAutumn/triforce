@@ -380,6 +380,17 @@ steps move to `hundred-a`, which takes the name `hundred` when the draft is empt
 - No plain way for the lake (0x3e's wrap exit into 0x3d only): none is built any more (the owner, Nov 18). The bomb
   reserves are d3first's numbers at the same doors, carried over and decided by no one for this route; it has no
   `bomb_rules:`.
+- **2:0x4f's N wall is a route wall** (Dec 25): `requires_bombs: true` on the route's own game.yaml entry, as every
+  room whose wall a route leaves through has it. Without it the path search had no way N (a bomb wall is passed only
+  in a `requires_bombs` room) and the walk's task offered no BOMB, so the walk failed there; with it the wall is
+  opened by Link's own bomb where he holds one and by a granted, counted one where he doesn't.
+- **Walked whole** (Dec 22-25, `python -m triforce.entry_states walk --route hundred-a`): every step that can be
+  crossed, 95 doors, from power on to Level 2's last room, none by a script. Two fights were ended by the game's
+  own deaths (the sparkle): 3:0x59's Darknuts from N and 2:0x4f's Blue Goriyas. The states are **not installed**: the audit
+  finds no problem in any of the 95 and two directory problems, `ORPHAN hundred_2_4fw_0` and `hundred_2_3fs_0`,
+  the doors into the route's two own rooms, which no family's `start_states` names (they could only be named in a
+  family's file, which every other route reads, or by the route's own tasks, which the audit does not read yet).
+  Installing them also makes every task that names no `state_routes` draw them. Both are the 100% route's next work.
 
 **The rest cannot be route data yet.** The loader (`crates/zelda/src/game_map.rs`, `parse_step`, `assemble`)
 refuses it at these points, in the order the route meets them:
