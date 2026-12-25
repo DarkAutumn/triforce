@@ -5242,3 +5242,14 @@ training a 100% run yet".
 The owner, on the 100% network's swing pay (docs/wand-swing-study.md): "No from farther should pay just the damage it inflicts. I
 think we'll drop that from any% too for the next retrain." It supersedes his range rewards of round 38 for both networks from the
 next generation on: a beam pays for the damage it lands, whatever the distance. 2.0.6.0's tasks stay as they are.
+
+## 2026-12-25 — Zelda's code as generated Rust inside zcore
+
+The owner: "I don't want to wait. I'm going to go ahead and approve the zelda-as-rust as you've suggested [...] I think especially
+for the lookaheads this will be important to build." The C stays for reading ("The C was for readability for me, not as something
+to run"). What is built (agent RustZelda, branch `rust-zelda`, spec `~/zelda/rust-zelda.md`): Rust generated from the original game
+code with each instruction's exact timing, run by zcore wherever it can; the interpreter stays as the fallback and the judge; every
+frame of every test game equal, so training and official games can both use it. No hand-written port: it would have no cycle counts
+(lag frames, and so luck, depend on them) and 31,000 more lines to keep right. A senior review of the spec, of the first slice and of
+the whole before it lands. ratnes itself is not adopted (`~/zelda/ratnes.md`); two checks it suggested run beside this (a published
+movie on zcore, our record on another emulator: agent MovieCheck).
