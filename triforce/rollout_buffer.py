@@ -30,6 +30,10 @@ Layout (``n`` envs, ``T`` steps per env; index ``T`` holds the observation to re
   float32 ``[n, T]`` (the policy's probability on swings left unjudged, under 0.02 a row).
 - A recurrent network's sequences (``recompute_sequence``): ``chunk_states`` ``[n, T / L, *state]``, the learner's
   state at the start of every ``L`` decisions (``chunk_length``), for truncated back-propagation through time.
+- The lean update's copy (``triforce.lean``): ``card``, what ``upload`` put on the device: ``obs`` (the flat rows of the
+  blocks the learner reads, integers in ``lean.NARROW``'s types), ``last`` (index ``T``'s observations), ``masks``,
+  ``actions`` and, once ``recompute`` ran with ``keep``, ``aux`` (the auxiliary outputs it kept). ``recompute`` and
+  ``flatten`` read it while it is there; ``flatten`` hands it over and drops it.
 
 Frame-aware GAE (design §5.4).  Steps take different numbers of frames, so step ``t`` that lasted ``f_t``
 frames uses ``gamma_t = gamma ** (f_t / FRAMES_PER_DISCOUNT)`` and ``lambda_t = lambda ** (f_t /
@@ -47,13 +51,15 @@ import torch
 from gymnasium import spaces
 
 from .actions import JOINT_SIZE, MASK_SIZE
+from .lean import NARROW, take_rows
 from .model import MASK_KEY
 
 FRAMES_PER_DISCOUNT = 8.0
 
 
-def _storage(shape, integer: bool, n_envs, length):
-    return torch.zeros(n_envs, length, *shape, dtype=torch.int64 if integer else torch.float32)
+def _storage(shape, integer: bool, n_envs, length, pinned: bool = False):
+    return torch.zeros(n_envs, length, *shape, dtype=torch.int64 if integer else torch.float32,
+                       pin_memory=pinned and not integer)
 
 
 def _space_layout(space) -> tuple[tuple, bool]:
@@ -73,12 +79,23 @@ def frame_aware_gae(rewards, values, frames, dones_next, last_value, gamma, lam,
         last_value: ``[...]`` value of the observation after step T-1 (ignored if that step ended an episode).
     """
     # pylint: disable=too-many-arguments, too-many-positional-arguments
-    rewards = torch.as_tensor(rewards, dtype=torch.float64)
-    values64 = torch.as_tensor(values, dtype=torch.float64)
+    return _trace(*_discounted(rewards, values, frames, dones_next, gamma, lam, frames_per_discount), last_value,
+                  values)
+
+
+def _discounted(rewards, values, frames, dones_next, gamma, lam, frames_per_discount=FRAMES_PER_DISCOUNT) -> tuple:
+    """``frame_aware_gae``'s inputs in float64: rewards, values, each step's gamma and lambda, 1 - done."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments
     exponent = torch.as_tensor(frames, dtype=torch.float64) / frames_per_discount
-    step_gamma = torch.pow(torch.tensor(gamma, dtype=torch.float64), exponent)
-    step_lambda = torch.pow(torch.tensor(lam, dtype=torch.float64), exponent)
-    nonterminal = 1.0 - torch.as_tensor(dones_next, dtype=torch.float64)
+    return (torch.as_tensor(rewards, dtype=torch.float64), torch.as_tensor(values, dtype=torch.float64),
+            torch.pow(torch.tensor(gamma, dtype=torch.float64), exponent),
+            torch.pow(torch.tensor(lam, dtype=torch.float64), exponent),
+            1.0 - torch.as_tensor(dones_next, dtype=torch.float64))
+
+
+def _trace(rewards, values64, step_gamma, step_lambda, nonterminal, last_value, values):
+    """``frame_aware_gae``'s backward loop over ``_discounted``'s tensors: (returns, advantages), float32."""
+    # pylint: disable=too-many-arguments, too-many-positional-arguments
     advantages = torch.zeros_like(rewards)
     last_gae = torch.zeros(rewards.shape[:-1], dtype=torch.float64)
     next_value = torch.as_tensor(last_value, dtype=torch.float64).reshape(rewards.shape[:-1])
@@ -91,15 +108,38 @@ def frame_aware_gae(rewards, values, frames, dones_next, last_value, gamma, lam,
     return advantages + torch.as_tensor(values).to(torch.float32), advantages
 
 
+def compute_returns_together(buffers: list['RolloutBuffer'], last_values: list):
+    """``RolloutBuffer.compute_returns`` of every buffer in one loop over the steps, the same bits: each buffer's
+    discounts are computed apart (a power's last bit can depend on where in a vector it is computed), and the loop adds
+    and multiplies env by env. Buffers of different lengths take a loop each."""
+    if len({b.memory_length for b in buffers}) > 1:
+        for buffer, last in zip(buffers, last_values):
+            buffer.compute_returns(last)
+        return
+    parts = []
+    for buffer, last in zip(buffers, last_values):
+        buffer.last_values.copy_(torch.as_tensor(last).cpu().reshape(-1))
+        parts.append(_discounted(buffer.rewards, buffer.logp_ent_val[:, :, 2], buffer.frames, buffer.dones[:, 1:],
+                                 buffer.gamma, buffer.lam))
+    returns, advantages = _trace(*(torch.cat(columns) for columns in zip(*parts)),
+                                 torch.cat([b.last_values for b in buffers]),
+                                 torch.cat([b.logp_ent_val[:, :, 2] for b in buffers]))
+    envs = [b.n_envs for b in buffers]
+    for buffer, own_returns, own_advantages in zip(buffers, returns.split(envs), advantages.split(envs)):
+        buffer.returns.copy_(own_returns)
+        buffer.advantages.copy_(own_advantages)
+
+
 class RolloutBuffer:
     """Env-major rollout storage for ``n_envs`` envs × ``memory_length`` steps."""
     # pylint: disable=too-many-instance-attributes
 
     def __init__(self, memory_length: int, n_envs: int, observation_space, gamma: float, lam: float,
-                 search: bool = False, tried: int = 0, spoil: bool = False):
+                 search: bool = False, tried: int = 0, spoil: bool = False, pinned: bool = False):
         """``observation_space``: a ``spaces.Dict``, or a pool's ``obs_spec`` (key → ``{'shape', 'dtype'}``).
         ``search``: also keep the search's ``search_mask`` and ``search_policy``; ``tried``: candidates a decision
-        of ``EnvPool.rollout(tried=...)``; ``spoil``: keep the spoil aid's verdicts (``spoil_aid=...``)."""
+        of ``EnvPool.rollout(tried=...)``; ``spoil``: keep the spoil aid's verdicts (``spoil_aid=...``); ``pinned``:
+        what ``upload`` copies lies in page-locked memory (needs the GPU)."""
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.memory_length = memory_length
         self.n_envs = n_envs
@@ -110,11 +150,14 @@ class RolloutBuffer:
         else:
             layout = {key: (tuple(spec['shape']), bool(np.issubdtype(np.dtype(spec['dtype']), np.integer)))
                       for key, spec in observation_space.items()}
-        self.observation = {key: _storage(shape, integer, n_envs, memory_length + 1)
+        self.pinned = pinned
+        self.observation = {key: _storage(shape, integer, n_envs, memory_length + 1, pinned)
                             for key, (shape, integer) in layout.items() if key != MASK_KEY}
-        self.masks = torch.zeros(n_envs, memory_length + 1, MASK_SIZE, dtype=torch.bool)
+        self._narrow: dict[str, torch.Tensor] = {}      # ``upload``'s narrow copies of the integer blocks
+        self.card: Optional[dict] = None
+        self.masks = torch.zeros(n_envs, memory_length + 1, MASK_SIZE, dtype=torch.bool, pin_memory=pinned)
         self.dones = torch.zeros(n_envs, memory_length + 1, dtype=torch.float32)
-        self.actions = torch.zeros(n_envs, memory_length, 3, dtype=torch.int64)
+        self.actions = torch.zeros(n_envs, memory_length, 3, dtype=torch.int64, pin_memory=pinned)
         self.logp_ent_val = torch.zeros(n_envs, memory_length, 3, dtype=torch.float32)
         self.rewards = torch.zeros(n_envs, memory_length, dtype=torch.float32)
         self.reward_abs_max = 0.0
@@ -182,29 +225,58 @@ class RolloutBuffer:
             views['search_policy'] = self.search_policy.numpy()
         return views
 
+    def upload(self, device, reads):
+        """Copies the blocks ``reads`` names, the masks and the actions to ``device`` once, as ``card`` (the module
+        docstring)."""
+        length, card = self.memory_length, {}
+        for key in sorted(reads):
+            value = self.observation[key]
+            if key in NARROW:
+                if key not in self._narrow:
+                    self._narrow[key] = torch.from_numpy(np.zeros(value.shape, NARROW[key]))
+                    if self.pinned:
+                        self._narrow[key] = self._narrow[key].pin_memory()
+                # numpy's cast: one thread. Torch's would wake its OpenMP helpers on the cores the games play on.
+                np.copyto(self._narrow[key].numpy(), value.numpy(), casting='unsafe')
+                value = self._narrow[key]
+            card[key] = value.to(device, non_blocking=True)
+        self.card = {'obs': {k: v[:, :length].reshape(-1, *v.shape[2:]) for k, v in card.items()},
+                     'last': {k: v[:, length].clone() for k, v in card.items()},
+                     'masks': self.masks.to(device, non_blocking=True)[:, :length].reshape(-1, MASK_SIZE),
+                     'actions': self.actions.to(device, non_blocking=True).reshape(-1, 3)}
+
     @torch.no_grad()
-    def recompute(self, network, device, chunk: int = 4096):
+    def recompute(self, network, device, chunk: int = 4096, keep: tuple = ()):
         """Replaces the actors' log-prob, entropy and value with ``network``'s (torch) over every stored step, and
         returns the values ``[n]`` of the observations at index ``T``: the update then compares torch with torch,
         never with the Rust actor's numerics.  Rollouts run one update behind the learner (``ppo.PPO.train``); the
         log-prob is the learner's current policy's, not the acting one's (measured: with the acting policy's, the
         KL early stop spends its budget on that lag and learning halves).  The network is moved to ``device`` first,
-        so the forward runs there."""
+        so the forward runs there. After ``upload`` it reads ``card``; ``keep`` then names auxiliary outputs of this
+        pass to keep there (``lab.auxiliary.held_out`` reads them)."""
         network.to(device)
         network.eval()
         length = self.memory_length
-        obs = {key: value[:, :length].reshape(-1, *value.shape[2:]) for key, value in self.observation.items()}
-        masks = self.masks[:, :length].reshape(-1, MASK_SIZE)
-        actions = self.actions.reshape(-1, 3)
+        if self.card is None:
+            obs = {key: value[:, :length].reshape(-1, *value.shape[2:]) for key, value in self.observation.items()}
+            masks = self.masks[:, :length].reshape(-1, MASK_SIZE)
+            actions = self.actions.reshape(-1, 3)
+            last = {key: value[:, length] for key, value in self.observation.items()}
+        else:
+            obs, masks, actions, last = (self.card[k] for k in ('obs', 'masks', 'actions', 'last'))
+        kept: dict = {name: [] for name in keep}
         out = torch.empty(actions.shape[0], 3)
         for begin in range(0, actions.shape[0], chunk):
             rows = slice(begin, begin + chunk)
-            result = network.evaluate({k: v[rows].to(device) for k, v in obs.items()}, masks[rows].to(device),
-                                      actions[rows].to(device))
+            result = network.evaluate({k: v.to(device) for k, v in take_rows(obs, rows).items()},
+                                      masks[rows].to(device), actions[rows].to(device))
             out[rows] = torch.stack([result.log_prob, result.entropy, result.value], dim=-1).cpu()
+            for name, parts in kept.items():
+                parts.append(result.aux[name])
         self.logp_ent_val.copy_(out.view(self.n_envs, length, 3))
-        last = {key: value[:, length].to(device) for key, value in self.observation.items()}
-        return network.get_value(last).cpu()
+        if kept:
+            self.card['aux'] = {name: torch.cat(parts) for name, parts in kept.items()}
+        return network.get_value({k: v.to(device) for k, v in take_rows(last, slice(None)).items()}).cpu()
 
     @torch.no_grad()
     def recompute_sequence(self, network, device, state, chunk_length: int):
@@ -267,12 +339,19 @@ class RolloutBuffer:
                                self.last_values, self.gamma, 1.0)
 
     def flatten(self, device) -> dict:
-        """Batch tensors [n·T, ...] for optimization (``search_mask``/``search_policy`` only with search)."""
+        """Batch tensors [n·T, ...] for optimization (``search_mask``/``search_policy`` only with search); after
+        ``upload`` the observations, masks and actions (and ``held_aux``, the auxiliary outputs kept) are ``card``'s."""
         length = self.memory_length
-        batch = {'obs': {key: value[:, :length].reshape(-1, *value.shape[2:]).to(device)
-                         for key, value in self.observation.items()}}
-        batch['masks'] = self.masks[:, :length].reshape(-1, MASK_SIZE).to(device)
-        batch['actions'] = self.actions.reshape(-1, 3).to(device)
+        card, self.card = self.card, None
+        if card is None:
+            batch = {'obs': {key: value[:, :length].reshape(-1, *value.shape[2:]).to(device)
+                             for key, value in self.observation.items()}}
+            batch['masks'] = self.masks[:, :length].reshape(-1, MASK_SIZE).to(device)
+            batch['actions'] = self.actions.reshape(-1, 3).to(device)
+        else:
+            batch = {'obs': card['obs'], 'masks': card['masks'], 'actions': card['actions']}
+            if 'aux' in card:
+                batch['held_aux'] = card['aux']
         batch['logprobs'] = self.logp_ent_val[:, :, 0].reshape(-1).to(device)
         batch['values'] = self.logp_ent_val[:, :, 2].reshape(-1).to(device)
         batch['advantages'] = self.advantages.reshape(-1).to(device)

@@ -20,12 +20,15 @@ from typing import Optional
 import torch
 
 from .. import _native, lineage, paths, registry, store
+from ..actions import JOINT_SIZE
 from ..inputs import (MissingInput, check_curriculum, check_harvested, check_start_states, declaration,
                       harvested_gaps, phase_share, phase_tracks, seed_phase_tracks, seed_tracks,
                       small_harvested_entries, track_starts, untracked)
+from ..lean import GRID_ROW, GRID_TABLE, once_each, take_rows, with_grids
 from ..paths import SPECIALISTS_DIR
 from ..metrics import RolloutMetrics
 from ..ppo import Collector, check_discount
+from ..rollout_buffer import compute_returns_together
 from ..specialist import SpecialistConfig, load_specialist
 
 CHUNK = 4096
@@ -370,21 +373,37 @@ class Teachers:
 
     @torch.no_grad()
     def label(self, key: str, obs: dict, masks: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """(joint log-probs ``[n, J]``, values ``[n]``) of ``key``'s teacher on the rows, on the CPU; a lab network's
-        from one forward a chunk (``LabNet.joint_and_value``, Perf56)."""
+        """(joint log-probs ``[n, J]``, values ``[n]``) of ``key``'s teacher on the rows, where the rows are (host
+        memory, or the lean update's copy on the device); a lab network's from one forward a chunk
+        (``LabNet.joint_and_value``, Perf56)."""
         network = self.networks[key]
         joints, values = [], []
         for begin in range(0, masks.shape[0], CHUNK):
             rows = slice(begin, begin + CHUNK)
-            part = {k: v[rows].to(self.device) for k, v in obs.items()}
+            part = {k: v.to(self.device) for k, v in take_rows(obs, rows).items()}
+            if getattr(network, 'lean', 0) < 2:
+                part = with_grids(part)
             mask = masks[rows].to(self.device)
             if hasattr(network, 'joint_and_value'):
                 joint, value = network.joint_and_value(part, mask)
             else:
                 joint, value = network.joint_log_probs(part, mask), network.get_value(part)
-            joints.append(joint.cpu())
-            values.append(value.cpu())
+            joints.append(joint.to(masks.device))
+            values.append(value.to(masks.device))
         return torch.cat(joints), torch.cat(values)
+
+    def label_weighted(self, keys: list[str], buffers: list) -> Optional[list]:
+        """``label`` of each key's uploaded buffer, for the lean update: a key whose weight is 0 has no term, so its
+        teacher does not run (its rows: no legal action, which ``ppo.joint_kl`` counts as 0). None when none runs."""
+        if not any(self.weights[key] for key in keys):
+            return None
+        labels = []
+        for key, buffer in zip(keys, buffers):
+            masks = buffer.card['masks']
+            labels.append(self.label(key, buffer.card['obs'], masks) if self.weights[key] else (
+                torch.full((len(masks), JOINT_SIZE), -torch.inf, device=masks.device),
+                torch.zeros(len(masks), device=masks.device)))
+        return labels
 
 
 class BufferSet:
@@ -412,16 +431,19 @@ class BufferSet:
 
     def flatten(self, device) -> dict:
         parts = [b.flatten(device) for b in self.buffers]
-        batch = {'obs': {key: torch.cat([p['obs'][key] for p in parts]) for key in parts[0]['obs']}}
+        batch = {'obs': {key: parts[0]['obs'][key] if key == GRID_TABLE else torch.cat([p['obs'][key] for p in parts])
+                         for key in parts[0]['obs']}}
         for key in parts[0]:
-            if key != 'obs':
+            if key == 'held_aux':
+                batch[key] = {name: torch.cat([p[key][name] for p in parts]) for name in parts[0][key]}
+            elif key != 'obs':
                 batch[key] = torch.cat([p[key] for p in parts])
         batch['family'] = self.family.to(device)
         if self.labels is not None:
             batch['teacher_joint'] = torch.cat([joint for joint, _ in self.labels]).to(device)
             batch['teacher_value'] = torch.cat([value for _, value in self.labels]).to(device)
-            if self.weight is not None:
-                batch['teacher_weight'] = self.weight.to(device)
+        if self.weight is not None:     # without labels too: the lean update, every weight 0 (``losses/teacher_kl`` 0)
+            batch['teacher_weight'] = self.weight.to(device)
         return batch
 
 
@@ -430,15 +452,20 @@ class MultiCollector:
     network trained acts) or 'teacher' (each family's teacher acts; ``teachers`` needed).  ``spoil_aid``: the spoil
     aid, a teacher aid for stage 2's recordings and never the full model's (``docs/spoil-aid.md``): every decision
     with a live weapon bomb is judged (``EnvPool.rollout(spoil_aid=...)``), and with the teacher acting its vetoed
-    draws are replaced ('act'; a student acting keeps its own, 'label')."""
+    draws are replaced ('act'; a student acting keeps its own, 'label'). ``lean``: the lean update's level
+    (``triforce.lean``), ``reads`` the observation blocks the student and the teachers that run read, ``pinned`` the
+    rollouts in page-locked memory, ``keep_aux`` the auxiliary outputs the recompute keeps for ``held_out`` (at level
+    2)."""
 
     def __init__(self, families: list[Family], run_dir: Path, steps_per_env: int, gamma: float, lam: float, *,
                  seed: int, states_dir=None, curricula: Optional[dict] = None,
                  teachers: Optional[Teachers] = None, actor: str = 'student', tried: Optional[dict] = None,
-                 chunk_length: int = 16, sampler: Optional['NeedSampler'] = None, spoil_aid: bool = False):
+                 chunk_length: int = 16, sampler: Optional['NeedSampler'] = None, spoil_aid: bool = False,
+                 lean: int = 0, reads: frozenset = frozenset(), pinned: bool = False, keep_aux: tuple = ()):
         # pylint: disable=too-many-arguments
         if actor not in ('student', 'teacher') or (actor == 'teacher' and teachers is None):
             raise ValueError(f"actor {actor!r}: 'student', or 'teacher' with teachers")
+        self.lean, self.reads, self.keep_aux = lean, reads, keep_aux
         self.spoil_aid = ('act' if actor == 'teacher' else 'label') if spoil_aid else None
         self.families = families
         self.keys = [f.key for f in families]
@@ -455,7 +482,8 @@ class MultiCollector:
             pool = _native.EnvPool(task, num_envs=family.envs, threads=family.envs, seed=seed + 7919 * i)
             self.pools.append(pool)
             self.collectors.append(Collector(pool, steps_per_env, gamma, lam, budget=family.config.max_steps,
-                                             tried=tried, chunk_length=chunk_length, spoil_aid=self.spoil_aid))
+                                             tried=tried, chunk_length=chunk_length, spoil_aid=self.spoil_aid,
+                                             pinned=pinned))
         self.steps_per_env = steps_per_env
         self.tried = tried
         self.chunk_length = chunk_length
@@ -568,15 +596,39 @@ class MultiCollector:
             if self.sampler is not None:
                 self.sampler.observe(self.keys[i], collector.episodes)
 
+    def _ready_lean(self, network, device) -> Optional[list]:
+        """``ready``'s work on one copy of the rollouts (``triforce.lean``); returns the teachers' labels."""
+        buffers = [collector.buffer for collector in self.collectors]
+        for buffer in buffers:
+            buffer.upload(device, self.reads)
+        if self.lean >= 2:
+            stores = [part for buffer in buffers for part in (buffer.card['obs'], buffer.card['last'])]
+            grids = [part.pop('grid') for part in stores]
+            table, number = once_each(torch.cat(grids))
+            # Every forward encodes the whole table: worth it while it stays far below a minibatch's rows.
+            self.serve_stats['charts/different_grids'] = float(len(table))
+            for part, own in zip(stores, number.split([len(g) for g in grids])):
+                part.update({GRID_ROW: own, GRID_TABLE: table})
+        last = [buffer.recompute(network, device, keep=self.keep_aux if self.lean >= 2 else ()) for buffer in buffers]
+        for buffer in buffers:
+            buffer.add_bootstrap()
+        compute_returns_together(buffers, last)
+        self.by_family = {key: collector.measure() for key, collector in zip(self.keys, self.collectors)}
+        return None if self.teachers is None else self.teachers.label_weighted(self.keys, buffers)
+
     def ready(self, network, device) -> RolloutMetrics:
         began = time.time()
-        self.by_family = {key: collector.ready(network, device) for key, collector in zip(self.keys, self.collectors)}
         labels = None
-        if self.teachers is not None:
-            labels = []
-            for key, collector in zip(self.keys, self.collectors):
-                obs, masks = BufferSet.rows(collector.buffer)
-                labels.append(self.teachers.label(key, obs, masks))
+        if self.lean:
+            labels = self._ready_lean(network, device)
+        else:
+            self.by_family = {key: collector.ready(network, device)
+                              for key, collector in zip(self.keys, self.collectors)}
+            if self.teachers is not None:
+                labels = []
+                for key, collector in zip(self.keys, self.collectors):
+                    obs, masks = BufferSet.rows(collector.buffer)
+                    labels.append(self.teachers.label(key, obs, masks))
         self.buffer = BufferSet(self.keys, [c.buffer for c in self.collectors], labels,
                                 None if self.teachers is None else [self.teachers.weights[k] for k in self.keys])
         self.recompute_seconds = time.time() - began

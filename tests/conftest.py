@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import signal
+import sys
 import tempfile
 import threading
 import time
@@ -318,6 +319,16 @@ def serve_state(monkeypatch):
     from triforce.nets import serve  # pylint: disable=import-outside-toplevel
     monkeypatch.setattr(serve, '_LEARNER', {'on': False, 'graphs': False})
     monkeypatch.setattr(serve, '_DEFAULT', None)
+
+
+@pytest.fixture(autouse=True)
+def torch_kernels():
+    """A lab training run in a test turns torch's deterministic kernels on for the worker's process
+    (``lean.use_deterministic_kernels``): off again for the next test."""
+    yield
+    torch = sys.modules.get('torch')
+    if torch is not None and torch.are_deterministic_algorithms_enabled():
+        torch.use_deterministic_algorithms(False)
 
 
 TEST_TIMEOUT_ENV = 'TRIFORCE_TEST_TIMEOUT'

@@ -34,6 +34,7 @@ import torch
 import torch.nn.functional as F
 
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS
+from ..lean import take_rows
 
 TARGETS = ('hit', 'hit_or_blocked', 'damaged', 'hearts_lost', 'frames', 'calm', 'progress', 'waste')
 BINARY = ('hit', 'hit_or_blocked', 'damaged', 'calm')
@@ -95,10 +96,11 @@ def _loss(target: str, prediction: torch.Tensor, value: torch.Tensor) -> torch.T
     return 0.5 * (prediction - value).pow(2).sum()
 
 
-def aux_loss(losses: list[AuxLoss], aux: dict, batch: dict, rows) -> tuple[torch.Tensor, dict]:
+def aux_loss(losses: list[AuxLoss], aux: dict, batch: dict, rows, read: bool = True) -> tuple[torch.Tensor, dict]:
     """The weighted sum of ``losses`` on a minibatch (``aux``: its outputs, row for row with ``rows`` of the
     flattened ``batch``) and stats ``losses/aux_<output>`` (each loss's mean over its labels) and
-    ``charts/aux_<output>_labels`` (labels a row: above 1 where tried candidates add theirs)."""
+    ``charts/aux_<output>_labels`` (labels a row: above 1 where tried candidates add theirs). ``read`` off: the losses
+    in the stats stay tensors, so the caller waits for the card once, for the minibatch it reports."""
     total = torch.zeros((), device=batch['actions'].device)
     stats = {}
     for spec in losses:
@@ -114,16 +116,17 @@ def aux_loss(losses: list[AuxLoss], aux: dict, batch: dict, rows) -> tuple[torch
             if spec.target in JUDGED and 'tried_lost' in batch:
                 lost = tried_labels(spec.target, batch, rows)        # [n, K]: -1 untried
                 tried = lost >= 0
-                if tried.any():
-                    index = joint_index(batch['tried_actions'][rows].clamp(min=0))
-                    loss = loss + _loss(spec.target, prediction.gather(1, index)[tried], lost[tried].float())
-                    labels += int(tried.sum())
+                index = joint_index(batch['tried_actions'][rows].clamp(min=0))
+                verdicts = lost[tried].float()      # its size waits for the card, once
+                if len(verdicts):
+                    loss = loss + _loss(spec.target, prediction.gather(1, index)[tried], verdicts)
+                    labels += len(verdicts)
         else:
             loss = _loss(spec.target, prediction.view(-1), value)
             labels = value.numel()
         loss = loss / max(1, labels)
         total = total + spec.coeff * loss
-        stats[f'losses/aux_{spec.output}'] = float(loss.detach())
+        stats[f'losses/aux_{spec.output}'] = float(loss.detach()) if read else loss.detach()
         stats[f'charts/aux_{spec.output}_labels'] = labels / max(1, value.numel())
     return total, stats
 
@@ -143,21 +146,24 @@ def held_out(losses: list[AuxLoss], network, batch: dict, chunk: int = 4096) -> 
     policy's own states. ``charts/aux_<output>_pr_taken``: precision = recall on the actions taken (their real
     outcome; the model's own draws of experiment 2's bench); ``..._pr_judged``: on every judged candidate (the taken
     ones and, with ``--try-others``, the tried ones); ``..._lost_taken`` / ``..._lost_judged`` the positive labels
-    behind each (pool iterations by them)."""
+    behind each (pool iterations by them). A batch whose recompute kept these outputs (``RolloutBuffer.recompute``'s
+    ``keep``: the same weights, the same rows) is read from them (``held_aux``)."""
     judged = [s for s in losses if s.target in JUDGED]
     if not judged:
         return {}
     rows = batch['actions'].shape[0]
-    outputs: dict = {s.output: [] for s in judged}
-    with torch.no_grad():
-        for start in range(0, rows, chunk):
-            part = slice(start, min(rows, start + chunk))
-            out = network.evaluate({k: v[part] for k, v in batch['obs'].items()}, batch['masks'][part],
-                                   batch['actions'][part])
-            for name in outputs:
-                if out.aux[name].dim() != 2:
-                    raise ValueError(f"held_out: {name} is not a per-action output")
-                outputs[name].append(out.aux[name])
+    outputs = {name: [value] for name, value in batch.get('held_aux', {}).items()}
+    if not outputs:
+        outputs = {s.output: [] for s in judged}
+        with torch.no_grad():
+            for start in range(0, rows, chunk):
+                part = slice(start, min(rows, start + chunk))
+                out = network.evaluate(take_rows(batch['obs'], part), batch['masks'][part], batch['actions'][part])
+                for name, parts in outputs.items():
+                    parts.append(out.aux[name])
+    for name, parts in outputs.items():
+        if parts[0].dim() != 2:
+            raise ValueError(f"held_out: {name} is not a per-action output")
     stats = {}
     taken = joint_index(batch['actions']).unsqueeze(-1)
     every = slice(None)

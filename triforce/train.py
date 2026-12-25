@@ -409,12 +409,12 @@ def interrupt_on_sigterm():
 @contextmanager
 def interrupts_held():
     """A block a SIGTERM must not cut (``interrupt_on_sigterm``): the KeyboardInterrupt comes as it ends.  An
-    exception raised in library code that waits on a ``threading.Condition`` is not always a KeyboardInterrupt:
-    TensorBoard's writer puts each scalar on a bounded queue, and the interrupt raised while ``queue.put`` waits for
-    room can surface as ``RuntimeError: release unlocked lock`` (``Condition.wait`` re-acquires its lock in a Python
-    ``finally``), which no ``except KeyboardInterrupt`` catches: the training ends in a traceback, exit 1, without
-    its summary (Gen40fix: ``test_an_interrupted_run_saves_but_exits_130`` under load, whose SIGTERM follows the
-    first line of ``metrics.jsonl``, written just before the scalars)."""
+    exception raised in library code that waits on a ``threading.Condition`` is not always a KeyboardInterrupt: when
+    TensorBoard's bounded queue was still filled from the training's own thread (``MetricsLogger`` has one for it
+    now), the interrupt raised while ``queue.put`` waited for room could surface as ``RuntimeError: release unlocked
+    lock`` (``Condition.wait`` re-acquires its lock in a Python ``finally``), which no ``except KeyboardInterrupt``
+    catches: the training ended in a traceback, exit 1, without its summary (Gen40fix:
+    ``test_an_interrupted_run_saves_but_exits_130`` under load)."""
     _HELD['depth'] += 1
     try:
         yield
@@ -1176,7 +1176,7 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
         if stop:
             stop = confirm_stop(result.iteration)
         state['metrics'] = metrics
-        with interrupts_held():                 # TensorBoard's queue: a SIGTERM waits for the scalars
+        with interrupts_held():                 # a SIGTERM waits for the line of metrics
             logger.log(state['iteration'], state['steps'], metrics)
         print(f"[train] iter={state['iteration']} steps={state['steps']} " + format_summary(metrics), flush=True)
         elapsed = time.time() - started
@@ -1218,9 +1218,9 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
         status = 'interrupted'
     finally:
         pool.close()
-        logger.close()
         if state['iteration'] > start_iteration and state['saved'] != state['iteration']:
-            save()
+            save()              # before the logger: its thread's error surfaces as it closes
+        logger.close()
 
     elapsed = time.time() - started
     trained = state['steps'] - start_steps

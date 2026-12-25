@@ -29,6 +29,7 @@ import torch
 from torch import nn
 
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
+from ..lean import GRID_ROW, GRID_TABLE
 from ..model import (CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_CONTACT_KEY, ENTITY_FEATURES_KEY, ENTITY_REL_KEY,
                      ENTITY_SHOOTER_KEY, ENTITY_THREAT_KEY, ENTITY_TYPES_KEY, ENTITY_WIZZROBE_KEY, GRID_KEY, ROOM_KEY,
                      _SPECIAL_KEYS, GridEncoder, ModelConfig, layer_init)
@@ -52,8 +53,11 @@ HIT_SHAPES = {'joint': JOINT, 'kind_direction': NUM_KINDS * NUM_DIRECTIONS, 'non
 class HitNet(LabNet):
     """Room embedding, grid convs, float vectors and Link's token over the entity tokens -> trunk; trunk (and the hit
     probabilities, stopped, with ``feed``) -> policy tower -> today's heads; trunk -> value tower; trunk -> hit
-    tower -> ``aux['hit']``. ``detach_body``: the hit loss trains its own tower only."""
+    tower -> ``aux['hit']``. ``detach_body``: the hit loss trains its own tower only. ``link_only`` (the lean update's
+    second level sets it on the network it trains; not a setting, no checkpoint holds it): the last transformer layer
+    computes Link's token alone, the only one read after it, with the same parameters."""
     arch = 'hitnet'
+    lean = 2
     defaults = {'tokens': ['type', 'features', 'rel', 'contact'], 'room': True, 'd_model': 128, 'layers': 2,
                 'attention_heads': 4, 'type_dim': 16, 'link_out': 128, 'hidden_dim': 256, 'depth': 3,
                 'hit': 'joint', 'hit_dim': 256, 'hit_depth': 3, 'hit_prior': 0.05, 'feed': False,
@@ -88,6 +92,7 @@ class HitNet(LabNet):
         layer = nn.TransformerEncoderLayer(d_model=d, nhead=c['attention_heads'], dim_feedforward=2 * d,
                                            batch_first=True, dropout=0.0)
         self.transformer = nn.TransformerEncoder(layer, num_layers=c['layers'], enable_nested_tensor=False)
+        self.link_only = False
         self.link_out = layer_init(nn.Linear(d, c['link_out']))
         height, width = spec[GRID_KEY]['shape']
         self.grid_encoder = GridEncoder(spec[GRID_KEY]['vocab'], height, width, grid)
@@ -110,6 +115,18 @@ class HitNet(LabNet):
         self.duration_head = layer_init(nn.Linear(hidden, NUM_DURATIONS), std=0.01)
         self.value_head = layer_init(nn.Linear(hidden, 1), std=1.0)
 
+    def _attend(self, tokens: torch.Tensor, empty: torch.Tensor) -> torch.Tensor:
+        """Link's token (the first of ``tokens`` ``[B, 1 + slots, d]``) after the transformer, ``[B, d]``; ``empty``
+        ``[B, 1 + slots]``: the slots nothing attends to."""
+        if not self.link_only:
+            return self.transformer(tokens, src_key_padding_mask=empty)[:, 0]
+        *before, last = self.transformer.layers
+        for layer in before:
+            tokens = layer(tokens, src_key_padding_mask=empty)
+        link = tokens[:, :1]        # ``last``'s own steps (norms after, ReLU, no dropout) for one query
+        link = last.norm1(link + last.self_attn(link, tokens, tokens, key_padding_mask=empty, need_weights=False)[0])
+        return last.norm2(link + last.linear2(torch.relu(last.linear1(link))))[:, 0]
+
     def trunk(self, obs: dict) -> torch.Tensor:
         """``[B, feature_dim]``: room, Link's final token, grid, float vectors."""
         ef = obs[ENTITY_FEATURES_KEY].float()
@@ -121,8 +138,12 @@ class HitNet(LabNet):
         link_in = torch.cat([obs[k].float() for k in self.link_keys], dim=-1)
         link = (self.link_proj(link_in) + self.role[0]).unsqueeze(1)
         mask = torch.cat([torch.zeros_like(empty[:, :1]), empty], dim=1)
-        y = self.transformer(torch.cat([link, tokens], dim=1), src_key_padding_mask=mask)
-        blocks = [torch.relu(self.link_out(y[:, 0])), self.grid_encoder(obs[GRID_KEY])]
+        y = self._attend(torch.cat([link, tokens], dim=1), mask)
+        if GRID_TABLE in obs:           # each different grid once (``triforce.lean``)
+            grid = self.grid_encoder(obs[GRID_TABLE]).index_select(0, obs[GRID_ROW])
+        else:
+            grid = self.grid_encoder(obs[GRID_KEY])
+        blocks = [torch.relu(self.link_out(y)), grid]
         if self.config['room']:
             blocks.insert(0, self.room_embedding(obs[ROOM_KEY].long().reshape(-1)))
         return torch.cat(blocks + [obs[k].float() for k in self.vector_keys], dim=-1)

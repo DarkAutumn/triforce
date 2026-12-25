@@ -336,18 +336,21 @@ def test_a_learner_process_serves_eagerly_beside_its_own_gpu_work(observations, 
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need the GPU")
+@pytest.mark.parametrize('arch', ['wide', 'hitnet'])
 def test_a_lab_trainer_captures_every_bucket_at_its_first_batch_then_replays_beside_its_learner(observations,
-                                                                                                monkeypatch):
+                                                                                                monkeypatch, arch):
     """The lab trainer (``learner_process(graphs=True)``, round40.md "Where a teacher's time goes"): the network's
     every batch bucket is captured at its first batch, while nothing else uses the GPU; later batches replay beside
     the learner's own GPU work on another thread and answer as the eager forward does; a later rollout's
     ``serve_copy`` copies the new weights into the same served copy (its graphs kept and reading them), and never
-    captures again.  ``TRIFORCE_SERVE_GRAPHS=0`` still serves eagerly."""
+    captures again.  ``TRIFORCE_SERVE_GRAPHS=0`` still serves eagerly.  ``hitnet``: as the lean update's level 2
+    trains it (``link_only``), the served copy too."""
     import threading
     monkeypatch.setattr(serve_module, '_LEARNER', {'on': False, 'graphs': False})
     serve_module.learner_process(graphs=True)
     torch.manual_seed(11)
-    learner_net = nets.create('wide', native_spec(), hidden_dim=64, depth=2).to('cuda')
+    learner_net = nets.create(arch, native_spec(), hidden_dim=64, depth=2).to('cuda')
+    learner_net.link_only = True        # read by hitnet alone
     answered = []
 
     class Queue:

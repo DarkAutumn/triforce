@@ -22,6 +22,7 @@ import torch
 from torch import nn
 
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
+from ..lean import GRID_ROW, GRID_TABLE
 from ..model import MASK_KEY, PolicyOutput, ZeldaPolicy, _masked_head, split_noise
 
 
@@ -111,9 +112,12 @@ class NetConfig(dict):
 class LabNet(nn.Module):
     """Base of every lab network: subclasses set ``arch`` and ``defaults``, build their layers in ``__init__``
     (call ``super().__init__(config)`` first: ``self.config`` then holds the defaults with the given settings over
-    them) and implement ``heads``.  The rest (what the learner, the evaluations and the chains call) is here."""
+    them) and implement ``heads``.  The rest (what the learner, the evaluations and the chains call) is here.
+    ``lean``: the highest level of the lean update (``triforce.lean``) proven for the class; from 2 on its ``heads``
+    reads ``lean.GRID_TABLE`` and ``lean.GRID_ROW`` where they stand in for the grids."""
     arch: ClassVar[str] = ''
     defaults: ClassVar[dict] = {}
+    lean: ClassVar[int] = 0
 
     def __init__(self, config: dict):
         super().__init__()
@@ -150,6 +154,9 @@ class LabNet(nn.Module):
         dropped, except the action mask); ``ZeldaPolicy._batch``."""
         device, result = self.device, {}
         for key, value in obs.items():
+            if key in (GRID_TABLE, GRID_ROW):       # the learner's own, on its device (``triforce.lean``)
+                result[key] = value
+                continue
             spec = self.config.obs_spec.get(key)
             if spec is None and key != MASK_KEY:
                 continue
@@ -165,7 +172,7 @@ class LabNet(nn.Module):
 
     def _heads(self, obs: dict) -> Heads:
         """The heads of a batch of independent rows (a recurrent network from its initial state)."""
-        batch = next(iter(obs.values())).shape[0]
+        batch = next(v for k, v in obs.items() if k != GRID_TABLE).shape[0]
         state = self.initial_state(batch)
         return self.heads(obs, None if state is None else state.to(self.device))[0]
 

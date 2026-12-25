@@ -53,6 +53,7 @@ from torch import nn
 
 from .metrics import EpisodeTracker, RolloutMetrics
 from .lab.auxiliary import aux_loss, held_out
+from .lean import GRID_ROW, GRID_TABLE, once_each, take_rows
 from .plr import PrioritizedReplay
 from .rollout_buffer import RolloutBuffer
 from ._native import PBRS_GAMMA
@@ -164,12 +165,13 @@ class Collector:
     ``EnvPool.rollout``'s (None, 'label' or 'act': the spoil aid, a teacher aid, ``docs/spoil-aid.md``; the buffers
     keep its verdicts).  A recurrent
     network (``LabNet.recurrent``) is readied in sequence order (``RolloutBuffer.recompute_sequence``, sequences of
-    ``chunk_length``) from the state the last rollout ended with (``carry``, per env).
+    ``chunk_length``) from the state the last rollout ended with (``carry``, per env). ``pinned``: the buffers'
+    observations in page-locked memory (``RolloutBuffer.upload``, the lean update's).
     """
 
     def __init__(self, pool, memory_length: int, gamma: float, lam: float, search: Optional[dict] = None,
                  budget: Optional[int] = None, tried: Optional[dict] = None, chunk_length: int = 16,
-                 spoil_aid: Optional[str] = None):
+                 spoil_aid: Optional[str] = None, pinned: bool = False):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.pool = pool
         self.n_envs = pool.num_envs
@@ -179,6 +181,7 @@ class Collector:
         self.gamma, self.lam = gamma, lam
         self.chunk_length = chunk_length
         self.carry = None
+        self.pinned = pinned
         self._buffers = [self._new_buffer(memory_length) for _ in range(2)]
         self.tracker = EpisodeTracker(budget)
         self._views = [buffer.rollout_buffers() for buffer in self._buffers]
@@ -194,7 +197,7 @@ class Collector:
         return RolloutBuffer(memory_length, self.n_envs, self.pool.obs_spec, self.gamma, self.lam,
                              search=self.search is not None,
                              tried=0 if self.tried is None else int(self.tried['candidates']),
-                             spoil=self.spoil_aid is not None)
+                             spoil=self.spoil_aid is not None, pinned=self.pinned)
 
     def resize(self, memory_length: int):
         """The next rollout (``start``) takes ``memory_length`` decisions an env (the lab's sampling across
@@ -257,7 +260,7 @@ class Collector:
     def ready(self, network: nn.Module, device) -> RolloutMetrics:
         """Readies the taken ``buffer`` for an update (the learner's log-probs and values, returns) and returns its
         metrics."""
-        buffer, events = self.buffer, self.episodes
+        buffer = self.buffer
         began = time.time()
         if getattr(network, 'recurrent', False):
             last_values, self.carry = buffer.recompute_sequence(network, device, self.carry, self.chunk_length)
@@ -266,7 +269,11 @@ class Collector:
         self.recompute_seconds = time.time() - began
         buffer.add_bootstrap()
         buffer.compute_returns(last_values)
+        return self.measure()
 
+    def measure(self) -> RolloutMetrics:
+        """The readied ``buffer``'s metrics (its steps and episodes; ``tracker`` follows them)."""
+        buffer, events = self.buffer, self.episodes
         metrics = RolloutMetrics()
         metrics.add_steps(buffer.actions.reshape(-1, 3).numpy(), buffer.frames.reshape(-1).numpy(),
                           buffer.interrupts.reshape(-1).numpy())
@@ -404,12 +411,14 @@ class PPO:
         # Auxiliary targets (triforce.lab.auxiliary): losses on a lab network's named auxiliary outputs; and
         # what readies them (None: off).
         self.aux_losses: list = []
+        self.lean = 0       # the lean update's level (triforce.lean; the lab trainer sets it with its collector's)
 
     def _demo_rows(self, minibatch_size: int):
         """The demonstration rows where an update reads them, placed once.  On the device when they fit in one
         minibatch or in memory there (at most ``DEMO_DEVICE_BYTES``, and on CUDA a quarter of what is free), so each
         minibatch's sample is gathered on the device; else in host memory, each sample moved as it is drawn (round
-        28: a gather from host memory per minibatch cost several seconds an update)."""
+        28: a gather from host memory per minibatch cost several seconds an update). At the lean update's level 2 the
+        rows on the device hold their grids' numbers."""
         if self._demo_placed is None:
             obs, masks, targets = self.demo_batch
             size = sum(t.numel() * t.element_size() for t in (*obs.values(), masks, targets))
@@ -419,6 +428,9 @@ class PPO:
             if targets.shape[0] <= minibatch_size or size <= room:
                 obs, masks, targets = ({k: v.to(self.device) for k, v in obs.items()}, masks.to(self.device),
                                        targets.to(self.device))
+                if self.lean >= 2:
+                    table, number = once_each(obs.pop('grid'))
+                    obs = {**obs, GRID_ROW: number, GRID_TABLE: table}
             self._demo_placed = (obs, masks, targets)
             if self.demo_weights is not None:
                 self._demo_weights_placed = self.demo_weights.to(self.device, torch.float32)
@@ -434,9 +446,10 @@ class PPO:
             generator = torch.Generator().manual_seed(self._demo_accuracy_draws)
             self._demo_accuracy_draws += 1
             pick = torch.randperm(rows, generator=generator)[:DEMO_ACCURACY_ROWS].to(targets.device)
-            obs, masks, targets = {k: v[pick] for k, v in obs.items()}, masks[pick], targets[pick]
+            obs, masks, targets = take_rows(obs, pick), masks[pick], targets[pick]
         predicted = torch.cat([
-            network.get_action({k: v[part].to(self.device) for k, v in obs.items()}, masks[part].to(self.device),
+            network.get_action({k: v.to(self.device) for k, v in take_rows(obs, part).items()},
+                               masks[part].to(self.device),
                                deterministic=True).to(targets.device)
             for part in torch.split(torch.arange(targets.shape[0], device=targets.device), minibatch_size)])
         return compute_demo_accuracy(predicted, targets)
@@ -674,7 +687,7 @@ class PPO:
                 # Exactly `minibatches` near-equal parts (sizes differ by at most 1): no tiny tail minibatch.
                 for part in torch.tensor_split(order, min(cfg.minibatches, units)):
                     mb = (part[:, None] * length + torch.arange(length, device=self.device)).reshape(-1)
-                    mb_obs = {k: v[mb] for k, v in b_obs.items()}
+                    mb_obs = take_rows(b_obs, mb)
                     out, joint_of = minibatch_forward(network, mb_obs, b_masks[mb], b_actions[mb],
                                                       None if sequence is None else (batch['starts'][mb],
                                                                                      sequence[part]))
@@ -690,7 +703,7 @@ class PPO:
                         with torch.no_grad():
                             old_approx_kl = (-logratio).mean()
                             approx_kl = ((ratio - 1) - logratio).mean()
-                            clipfracs.append(((ratio - 1.0).abs() > cfg.clip_coeff).float().mean().item())
+                            clipfracs.append(((ratio - 1.0).abs() > cfg.clip_coeff).float().mean())
 
                         mb_adv = b_advantages[mb][pg_rows]
                         if cfg.norm_advantages and mb_adv.numel() > 1:
@@ -724,7 +737,7 @@ class PPO:
                         if pick is not None:
                             pick = pick.to(demo[2].device)
                             demo_lp = demo_log_prob(network,
-                                                    {k: v[pick].to(self.device) for k, v in demo[0].items()},
+                                                    {k: v.to(self.device) for k, v in take_rows(demo[0], pick).items()},
                                                     demo[1][pick].to(self.device), demo[2][pick].to(self.device))
                         else:
                             demo_lp = demo_log_prob(network, demo[0], demo[1], demo[2])
@@ -749,7 +762,7 @@ class PPO:
                         rehearse_kl = joint_kl(r_joint, network.joint_log_probs(r_obs, r_masks))
                         loss = loss + self.rehearsal_coeff * rehearse_kl
                     if self.aux_losses:
-                        aux_term, aux_stats = aux_loss(self.aux_losses, out.aux, batch, mb)
+                        aux_term, aux_stats = aux_loss(self.aux_losses, out.aux, batch, mb, read=False)
                         loss = loss + aux_term
                     if sil is not None and len(sil) > 0:
                         sil_obs, sil_masks, sil_actions, sil_returns = sil.sample(minibatch_size, self.device)
@@ -781,7 +794,7 @@ class PPO:
 
         network.eval()
         with torch.no_grad():
-            head_stats = network.head_entropies(b_obs, b_masks, b_actions)
+            head_stats = network.head_entropies(take_rows(b_obs, slice(None)), b_masks, b_actions)
             demo_accuracy = None
             if demo is not None:
                 demo_accuracy = self._demo_accuracy(network, demo, minibatch_size)
@@ -798,6 +811,9 @@ class PPO:
                         (target.argmax(dim=-1) == joint.argmax(dim=-1)).float().mean())
         network.train()
 
+        placed = self.rehearsal.place(self.device) if self.rehearsal is not None and self.lean else None
+
+        clipfracs = torch.stack(clipfracs).tolist() if clipfracs else []
         var_y = torch.var(b_returns)
         explained_var = float('nan') if var_y == 0 else float(1 - torch.var(b_returns - b_values) / var_y)
         stats = {
@@ -831,13 +847,15 @@ class PPO:
             stats['charts/sil_positive_share'] = sil_positive_share
         stats.update(search_stats)
         if self.aux_losses:
-            stats.update(aux_stats)
+            stats.update({name: float(value) for name, value in aux_stats.items()})
             stats.update(held_stats)
-        if b_teacher is not None:
+        if b_teacher is not None or b_teacher_weight is not None:   # weights alone: no teacher ran, every one is 0
             stats['losses/teacher_kl'] = teacher_kl.item()
             stats['charts/teacher_coeff'] = self.teacher_coeff
         if self.rehearsal is not None:
             stats['losses/rehearse_kl'] = rehearse_kl.item()
+        if placed is not None:
+            stats['charts/rehearse_on_card'] = float(placed['card'])
         return stats
 
     def auxiliary_phase(self, network: nn.Module) -> dict:

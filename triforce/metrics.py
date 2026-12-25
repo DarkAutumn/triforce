@@ -91,6 +91,8 @@ TensorBoard and to ``metrics.jsonl`` in the run directory.
 import json
 import math
 import os
+import queue
+import threading
 import time
 from collections import Counter
 from typing import Optional
@@ -526,16 +528,37 @@ class EpisodeTracker:
 
 
 class MetricsLogger:
-    """TensorBoard + JSONL metric sink for one training run."""
+    """TensorBoard + JSONL metric sink for one training run. The JSONL line is written as it is logged; the thousand
+    TensorBoard scalars of an iteration go out on a thread (their bounded queue held the learner 0.3 to 0.7 s an
+    iteration on a busy machine, FastUpdate, Dec 25), which ``close`` waits for."""
 
     def __init__(self, run_dir: str, tensorboard: bool = True):
         os.makedirs(run_dir, exist_ok=True)
         self.run_dir = run_dir
         self.jsonl_path = os.path.join(run_dir, 'metrics.jsonl')
         self._writer = None
+        self._error: Optional[Exception] = None     # what the thread died of, raised by the next ``log`` or ``close``
         if tensorboard:
             from torch.utils.tensorboard import SummaryWriter  # pylint: disable=import-outside-toplevel
             self._writer = SummaryWriter(os.path.join(run_dir, 'tb'))
+            self._scalars: queue.SimpleQueue = queue.SimpleQueue()
+            self._thread = threading.Thread(target=self._write_scalars, name='tensorboard', daemon=True)
+            self._thread.start()
+
+    def _write_scalars(self):
+        try:
+            while (item := self._scalars.get()) is not None:
+                steps, values = item
+                for name, value in values.items():
+                    self._writer.add_scalar(name, value, steps)
+                self._writer.flush()
+        except Exception as error:  # pylint: disable=broad-except
+            self._error = error
+
+    def _raise_error(self):
+        if self._error is not None:
+            error, self._error = self._error, None
+            raise error
 
     def log(self, iteration: int, steps: int, metrics: dict[str, float]):
         """Writes one iteration's metrics."""
@@ -544,15 +567,17 @@ class MetricsLogger:
         with open(self.jsonl_path, 'a', encoding='utf-8') as file:
             file.write(json.dumps(record) + '\n')
         if self._writer is not None:
-            for name, value in clean.items():
-                self._writer.add_scalar(name, value, steps)
-            self._writer.flush()
+            self._raise_error()
+            self._scalars.put((steps, clean))
 
     def close(self):
-        """Closes the TensorBoard writer."""
+        """Writes what is still queued and closes the TensorBoard writer."""
         if self._writer is not None:
+            self._scalars.put(None)
+            self._thread.join()
             self._writer.close()
             self._writer = None
+            self._raise_error()
 
 
 def read_jsonl(path: str) -> list[dict]:

@@ -60,7 +60,7 @@ from typing import Optional
 
 import torch
 
-from .. import lineage, manifest, nets, paths, registry, store
+from .. import lean, lineage, manifest, nets, paths, registry, store
 from ..best_of_n import success_by_state
 from ..demos import load_demos, recipe as demo_recipe, row_weights
 from ..inputs import MissingInput, check_arrival_table, check_unfitted_hearts, task_demos
@@ -75,12 +75,12 @@ from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward, 
 from ..train import (CONFIRM_EPISODES, EXIT_INTERRUPTED, EarlyStop, curriculum_spec, interrupt_on_sigterm,
                      interrupts_held, resolve_warm_start, run_status)
 from . import groups, health, watch
-from .auxiliary import AuxLoss, aux_loss, held_out
+from .auxiliary import JUDGED, AuxLoss, aux_loss, held_out
 from .collect import (MultiCollector, NeedSampler, Teachers, data_options, demos_folder, parse_families,
                       teacher_paths)
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
-                     read_reference, when_set, widen_loaded)
+                     network_reads, read_reference, when_set, widen_loaded)
 from .rehearse import STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
@@ -665,7 +665,8 @@ def write_run_health(out_dir: Path, parallel: int = 8, states_dir=None,
     return judged
 
 
-def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict) -> dict:
+def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent: bool, teacher_weights: dict,
+                      switches: Optional[dict] = None) -> dict:
     """The manifest's ``training``: what the run trains with besides its tasks, data and networks."""
     teacher = None
     if args.teacher_coeff > 0 or args.mode == 'imitate':
@@ -699,12 +700,39 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
             # The update's switches (Perf56, docs/performance.md "Where a lab training's time goes"): a run that
             # inherits one from its shell differs (``TRIFORCE_PPO_SYNC=1`` is another training: each rollout acts with
             # the updated weights). A manifest without them is an older run: two forwards a minibatch, the plain draw.
-            'switches': update_switches()}
+            'switches': switches or update_switches()}
 
 
-def update_switches() -> dict:
-    """``training.switches``: ``ppo.sync_rollouts``, ``ppo.shared_heads`` and ``lab.rehearse``'s staged draws."""
-    return {'sync': sync_rollouts(), 'shared_heads': shared_heads(), 'rehearse_staged': flag(STAGED_ENV, True)}
+def update_switches(level: int = 0, deterministic: bool = False) -> dict:
+    """``training.switches``: ``ppo.sync_rollouts``, ``ppo.shared_heads``, ``lab.rehearse``'s staged draws, and, only
+    when on (a manifest without them reads as before), the lean update's ``level`` and the deterministic kernels
+    (``triforce.lean``)."""
+    return {'sync': sync_rollouts(), 'shared_heads': shared_heads(), 'rehearse_staged': flag(STAGED_ENV, True),
+            **({'lean': level} if level else {}), **({'deterministic': True} if deterministic else {})}
+
+
+def update_choice(args, resume: Optional['Resume']) -> dict:
+    """The lean update's level this run asks for, and whether that update runs on deterministic kernels: the shell's
+    (``TRIFORCE_PPO_LEAN``, ``TRIFORCE_PPO_DETERMINISTIC``), or for a resumed run the ones it recorded, whatever the
+    shell sets (said when they differ) unless ``--except training.switches`` lets the resume change them."""
+    asked = {'lean': lean.requested(), 'deterministic': flag(lean.DETERMINISTIC_ENV, False)}
+    if resume is None or 'training.switches' in args.except_:
+        return asked
+    recorded = resume.record['manifest']['training'].get('switches') or {}
+    own = {'lean': recorded.get('lean', 0), 'deterministic': bool(recorded.get('deterministic'))}
+    if own != asked and (lean.LEAN_ENV in os.environ or lean.DETERMINISTIC_ENV in os.environ):
+        print(f"[lab] update: the resumed run's own switches ({own}), not this shell's ({asked}); --except "
+              f"training.switches changes them", flush=True)
+    return own
+
+
+def lean_level(network, mode: str, wanted: int) -> int:
+    """The lean update's level this run trains at: ``wanted``, or below it, with a line that says why, for a network or
+    a mode it is not proven for."""
+    level, why = lean.level_for(network, wanted) if mode == 'ppo' else (0, f'--mode {mode} is not proven')
+    if level < wanted:
+        print(f"[lab] update: lean level {level}, not {wanted}: {why}", flush=True)
+    return level
 
 
 def switches_text(switches: dict) -> str:
@@ -712,7 +740,9 @@ def switches_text(switches: dict) -> str:
     return ', '.join([
         'each rollout after the update (TRIFORCE_PPO_SYNC=1)' if switches['sync'] else 'the rollout beside the update',
         'one forward a minibatch' if switches['shared_heads'] else 'two forwards a minibatch (TRIFORCE_PPO_SHARED_HEADS=0)',
-        'staged rehearsal draws' if switches['rehearse_staged'] else 'plain rehearsal draws (TRIFORCE_REHEARSE_STAGED=0)'])
+        'staged rehearsal draws' if switches['rehearse_staged'] else 'plain rehearsal draws (TRIFORCE_REHEARSE_STAGED=0)',
+        *([f"lean level {switches['lean']} (TRIFORCE_PPO_LEAN)"] if switches.get('lean') else []),
+        *(['deterministic kernels (TRIFORCE_PPO_DETERMINISTIC)'] if switches.get('deterministic') else [])])
 
 
 def serving_text(network, served: dict) -> str:
@@ -764,6 +794,7 @@ def main(argv=None) -> Path:
     models = registry.models_root(args.models_dir)
     team = registry.team_in_use(args.models_dir)
     resume = find_resume(args, team, models) if args.resume else None
+    choice = update_choice(args, resume)
     shares = {**(group.shares if group is not None else {}),
               **{k: float(w) for k, _, w in (s.partition('=') for s in args.shares)}}
     data = data_options(args.data)
@@ -851,9 +882,14 @@ def main(argv=None) -> Path:
     teacher_files = ({key: str(path) for key, path in teacher_paths(keys, models, overrides, args.state_route).items()}
                      if wants_teachers else None)
     teacher_health = judge_teachers(args, teacher_files, rehearsed, weights)
+    level = lean_level(network, args.mode, choice['lean'])
+    deterministic = level > 0 and choice['deterministic']
+    if deterministic:
+        lean.use_deterministic_kernels()
     recipe = build_recipe(args, families, network, group=group, envs={f.key: f.envs for f in families},
                           source=source, teachers=teacher_files, demos=args.demos or (), demo_groups=demo_groups,
-                          training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights),
+                          training=training_settings(args, cfg, tried, steps_per_env, recurrent, weights,
+                                                     update_switches(level, deterministic)),
                           seeds={'seed': seed, 'pools': pool_seed}, sources=sources)
     if args.same_recipe_as:
         check_same(recipe, read_reference(args.same_recipe_as), args.except_,
@@ -914,7 +950,7 @@ def main(argv=None) -> Path:
     with logged_job(f'lab-{args.name}', KIND, RunLog.runs(keys, run_id, out_dir, total, args.iterations),
                     args.logs_dir, work=work(train_steps=total), families=keys, run_dir=str(out_dir),
                     mode=args.mode) as plan:
-        interrupt_on_sigterm()  # SIGTERM waits out a TensorBoard write (interrupts_held); logged_job restores it
+        interrupt_on_sigterm()  # SIGTERM waits for an iteration's metrics (interrupts_held); logged_job restores it
         served = recipe['training']['serve']['forward'] if isinstance(network, LabNet) else None
         log = RunLog(plan, keys, run_id, (network_name(network.config.to_dict(), served),
                                           sum(f.envs for f in families), lookahead_text(tried)))
@@ -937,9 +973,13 @@ def main(argv=None) -> Path:
             run['teacher_ids'] = teachers.identities
             write_json_atomic(out_dir / 'run.json', run, default=str)
         rehearsal = None
+        if level >= 2:
+            network.link_only = True
         if args.rehearse:
             rehearsal = Rehearsal(Path(args.rehearse), rehearsed, args.rehearse_rows, seed=rehearse_seeds['rows'],
-                                  draw_seed=rehearse_seeds['draws'])
+                                  draw_seed=rehearse_seeds['draws'], reads=network_reads(network) if level else None)
+            if level >= 2:
+                rehearsal.number_grids(args.device)
             print(f"[lab] rehearsal: {rehearsal.rows:,} rows of {len(rehearsed)} keys from {args.rehearse} "
                   f"(weight {args.rehearse_coeff})", flush=True)
         curricula = {}
@@ -961,16 +1001,23 @@ def main(argv=None) -> Path:
         ppo.aux_losses = aux_losses
         ppo.rehearsal = rehearsal
         ppo.rehearsal_coeff = args.rehearse_coeff
+        ppo.lean = level
         if args.demos:
             ppo.demo_batch = load_demos(args.demos)
             ppo.demo_weights = row_weights(args.demos, demo_groups)
             drawn = 'every row alike' if demo_groups is None else f'{len(set(demo_groups))} groups, equal shares'
             print(f"[lab] demonstrations: {ppo.demo_batch[2].shape[0]} rows from {', '.join(args.demos)} "
                   f"(weight {args.demo_coeff}; {drawn})", flush=True)
+        reads = frozenset().union(network_reads(network), *(
+            network_reads(teachers.networks[key]) for key in keys if teachers is not None and teachers.weights[key]))
         collector = MultiCollector(families, out_dir, steps_per_env, cfg.gamma, cfg.lam, seed=pool_seed,
                                    states_dir=args.states_dir, curricula=curricula, teachers=teachers,
                                    actor=args.actor if args.mode == 'imitate' else 'student', tried=tried,
-                                   chunk_length=args.bptt, sampler=sampler)
+                                   chunk_length=args.bptt, sampler=sampler, lean=level, reads=reads,
+                                   # Not with the need sampler: it makes new buffers as its shares move, and locking
+                                   # their pages each time costs more than the faster copy saves.
+                                   pinned=bool(level) and args.device == 'cuda' and sampler is None,
+                                   keep_aux=tuple(sorted({s.output for s in aux_losses if s.target in JUDGED})))
         stopper = FamilyStop(args, collector, steps_per_env) if args.stop_success is not None else None
         arch = nets.arch_of(network.config.to_dict())
         print(f"[lab] {args.name} run={run_id} dir={out_dir} arch={arch} "
@@ -995,6 +1042,9 @@ def main(argv=None) -> Path:
             state['iteration'], state['steps'] = iteration, result.total_steps
             metrics = {**result.rollout.summary(), **result.stats, **collector.serve_stats,
                        **collector.family_metrics()}
+            if rehearsal is not None and rehearsal.placed != run.get('rehearsal_placed'):
+                run['rehearsal_placed'] = rehearsal.placed
+                write_json_atomic(out_dir / 'run.json', run, default=str)
             if torch.cuda.is_available():       # the learner's and the served copy's memory (torch's cache, graphs)
                 metrics['charts/gpu_reserved_gb'] = torch.cuda.memory_reserved() / 2 ** 30
                 metrics['charts/gpu_peak_reserved_gb'] = torch.cuda.max_memory_reserved() / 2 ** 30
@@ -1002,7 +1052,7 @@ def main(argv=None) -> Path:
             state['metrics'] = metrics
             state['rollout_steps'] += metrics.get('rollout/steps', 0.0)
             state['rollout_seconds'] += metrics.get('charts/rollout_seconds', 0.0)
-            with interrupts_held():             # TensorBoard's queue: a SIGTERM waits for the scalars
+            with interrupts_held():             # a SIGTERM waits for the line of metrics
                 logger.log(iteration, result.total_steps, metrics)
             watcher.add(iteration, metrics)
             log.progress(iteration, args.iterations, result.total_steps, total, metrics, ppo.teacher_coeff)
@@ -1069,9 +1119,9 @@ def main(argv=None) -> Path:
             raise
         finally:
             collector.close()
-            logger.close()
-            if state['iteration'] > start_iteration:
+            if state['iteration'] > start_iteration:    # before the logger: its thread's error surfaces as it closes
                 save()
+            logger.close()
         frozen = state['frozen'] is not None and not args.no_frozen_stop and status == 'completed'
         status = 'early_stop' if state['stopped_early'] else 'frozen' if frozen else status
         summary = {'status': status, 'iterations': state['iteration'], 'steps': state['steps'],

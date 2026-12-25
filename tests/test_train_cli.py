@@ -598,10 +598,10 @@ def test_an_interrupted_run_saves_but_exits_130(states_dir, tmp_path):
 
 def test_a_sigterm_while_the_metrics_are_written_waits_for_them(tmp_path):
     """A SIGTERM (``interrupt_on_sigterm``) that comes while an iteration's metrics are written is raised once they
-    are (``interrupts_held``): every TensorBoard scalar is queued and the writer closes.  Raised in the middle,
-    while TensorBoard's bounded queue made ``put`` wait, it can surface as ``RuntimeError: release unlocked lock``
-    (seen with an interrupt timed into ``add_scalar`` alone), past the training's ``except KeyboardInterrupt``: the
-    way the test above exited 1 instead of 130 in full suite runs under load."""
+    are handed over (``interrupts_held``), and every TensorBoard scalar, on its own thread, is still written when the
+    writer closes.  Raised in the middle on the training's thread, while TensorBoard's bounded queue made ``put``
+    wait, it could surface as ``RuntimeError: release unlocked lock``, past the training's ``except
+    KeyboardInterrupt``: the way the test above exited 1 instead of 130 in full suite runs under load."""
     previous = signal.getsignal(signal.SIGTERM)
     train.interrupt_on_sigterm()
     try:
@@ -619,8 +619,10 @@ def test_a_sigterm_while_the_metrics_are_written_waits_for_them(tmp_path):
         with pytest.raises(KeyboardInterrupt, match=f'signal {int(signal.SIGTERM)}'):
             with train.interrupts_held():
                 logger.log(1, 32, values)
-        assert queued == list(values)
+                while not queued:
+                    time.sleep(0.001)
         logger.close()
+        assert queued == list(values)
         with pytest.raises(KeyboardInterrupt):                     # outside the block it interrupts at once
             os.kill(os.getpid(), signal.SIGTERM)
             time.sleep(5)

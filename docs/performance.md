@@ -631,6 +631,86 @@ unmapped address): reverted. TF32 matmuls (changes the floats; inconclusive unde
   second at load 19-55; no Xid since). Its medians: a rollout 17.1 s, ready and update 15.3 s, the families' barrier
   9% (the PPO arm is rollout-bound now).
 
+## The lean update (FastUpdate, Dec 25)
+
+A PPO arm's update (`ready` and `optimize`) with less moved to the card and nothing computed twice: `triforce/lean.py`.
+The measurements behind it are in `~/zelda/research/fast-update/measurements.md`, the plan and what became of it in
+`~/zelda/fast-update.md`. The recipe measured is `gen7-one/r3c1-s1`'s: 28 games, 22,932 rows, the hit head, rehearsal x3,
+six teachers of weight 0.
+
+**The levels** (`TRIFORCE_PPO_LEAN`, read when a run starts, recorded as `training.switches.lean`):
+
+- **0**: the update as it was.
+- **1, the same bits.** The rollout is collected in page-locked memory and goes to the card once, in narrow integers and
+  without the blocks no network of the run reads; the recompute, the teachers' labels and the update read that copy. A
+  teacher of weight 0 is not run. One loop computes every family's returns. The rehearsal's rows move into the card's
+  memory once they fit.
+- **2, the same mathematics in another order.** Also: each different tile grid is encoded once and every row takes its
+  result by number (72 to 77 different ones in a rollout, 250 to 330 with a minibatch's rehearsal rows); the last
+  transformer layer computes Link's token alone, the only one anything reads; the hit head's held-out reading comes from
+  the recompute's pass.
+
+A network kind has the highest level proven for it (`LabNet.lean`): `hitnet` has 2, every other kind 0, and so have
+`--mode imitate` and recurrent networks. A run held below what was asked prints one line that says why.
+
+**What to know when using it:**
+
+- **A resumed run keeps the level it recorded**, whatever the shell sets, and says so when they differ. `--resume ...
+  --except training.switches` changes it. A new run compared with an older one (`--same-recipe-as`) needs the same
+  `--except`.
+- **The rehearsal's rows (1.9 to 2.5 GB) go onto the card once 2 GB more stay free.** Every update asks again until
+  they are there. Until then they stay in host memory as before, each update is slower, a warning says so, and
+  `charts/rehearse_on_card` is 0. `run.json` has what was found, with its numbers, in `rehearsal_placed`.
+  `TRIFORCE_REHEARSE_CARD=0` keeps them off the card.
+- `TRIFORCE_PPO_DETERMINISTIC=1`: torch's deterministic kernels, under which an update repeats bit for bit
+  (`training.switches.deterministic`).
+- `charts/different_grids` (level 2): how many different grids the rollout held. The gain rests on it being small.
+- At every level the TensorBoard scalars are written on a thread of their own (`MetricsLogger`); the checkpoint is saved
+  before the logger closes.
+
+**What it gives.** A saved update of 19 minibatches alone (load 26 to 31): 7.8 s at level 0, 3.0 at level 1, 1.7 at level
+2. In the training's own loop, medians of iterations 3 to 7:
+
+| Level | Load | `ready` + `optimize` | The learner's own CPU | torch's helper threads' CPU | The training's card memory |
+|---|---:|---:|---:|---:|---:|
+| 0 (3 runs) | 66-87 | 24.7-29.6 s | 4.8-5.4 s | 27-30 s | 9.9 GB |
+| 1 (1 run) | 43 | 6.3 s | 1.2 s | 0.3 s | 10.4 GB |
+| 2 (2 runs) | 44-47 | 6.4-7.6 s | 1.2-1.4 s | 0.4 s | 7.1 GB |
+| 2, deterministic (2 runs) | 39-46 | 5.4-5.6 s | 1.1-1.2 s | 0.3 s | 7.3 GB |
+
+These runs played on the interpreting zcore, from before `3c0126b6`. Their loads were not equal, so only the CPU seconds
+compare one to one. At levels 1 and 2 the rollout (17-27 s there) set the pace of the iteration.
+
+**On the generated engine** (`0f765f2e`, `zcore: units` in the manifest) the update sets the pace with the rollout. Level
+2, 8 iterations a run, medians of 3 to 7, two runs each way in turn, load 29-40:
+
+| | The update beside the rollout | After it (`TRIFORCE_PPO_SYNC=1`) |
+|---|---:|---:|
+| Iteration | 6.4, 7.1 s | 7.9, 7.7 s |
+| Rollout | 5.0, 6.4 s | 5.5, 5.6 s |
+| `ready` + `optimize` | 5.2, 5.5 s | 2.5, 2.5 s |
+| The network server's busy time a batch | 2.1, 2.1 ms | 1.4, 1.6 ms |
+
+So the learner and the server slow each other: a batch takes the server about 40% longer beside an update, and the
+update twice as long beside the server. The rollouts' own seconds overlap and do not show it.
+
+**How it was proven** (`scripts/experiments/fast_update/`: `capture.py` saves a training's updates, `replay.py` runs them
+again; `--what exact`, `rounding`, `speed`; `capture.py --insitu` measures the loop):
+
+- Level 1 under deterministic kernels: equal bits in the returns, the weights, Adam's state and all 30 statistics, on
+  seven saved updates of three recipes (teachers of weight 0, teachers of weight up to 1, a teacher with demonstrations).
+- Level 2 in 64-bit floats: the first minibatch's gradient within 2.5e-15 of level 0's, the recompute within about
+  1e-15. None of 68,796 actions changes under one shared draw, and the KL stops three updates at the same minibatch.
+- In 32-bit floats a level 2 update ends 3-5% of the update's own size from level 0's. The rounding is the card's TF32
+  convolutions: level 0 without TF32 ends 2-3.5% from level 0 with it, and without TF32 both levels' first gradients
+  lie 2.4e-5 from the 64-bit one (with it 5.9e-3 at level 0, 8.5e-3 at level 2).
+- Two trainings of 100 iterations at level 2 against their twins at level 0 (`gen7-one/droptwin-l2-s1`, `-s2` and
+  `droptwin-s1`, `-s2`): no rollback, no Xid, the curves close together. Ten doors, 1,500 runs each: deaths 0.35 and
+  0.39% against 0.53 and 0.45%, no door beyond 2 standard errors. Hits a visit 0.26 and 0.27 against 0.29 and 0.28, but
+  four doors are beyond 2 standard errors over the arrivals, three with fewer hits and one with more (7x1a). Two seeds of
+  level 0 differ as much at two doors, so that error is too small for a comparison of trainings; with the trainings as
+  the unit no difference shows. Two seeds a level would only show a large one.
+
 ## What's left
 
 In order of size, for ow-zora p16:
