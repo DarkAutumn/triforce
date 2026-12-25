@@ -142,7 +142,8 @@ def _args(cache: Path, **over) -> argparse.Namespace:
     keys = json.loads((cache / 'cache.json').read_text())['keys'] if (cache / 'cache.json').is_file() else []
     values = dict(cache=str(cache), name='stage', run_id='s1', arch='hitnet', arch_config=json.dumps(SMALL),
                   init=None, epochs=None, batch=256, lr=None, value_coeff=0.02, aux=['hit=hit:1.0'], fraction=1.0,
-                  sources=None, val_data=None, val_shards=4, seed=0, device='cpu', allow_unhealthy_teacher=keys)
+                  sources=None, val_data=None, val_shards=4, edited_weight=1.0, seed=0, device='cpu',
+                  allow_unhealthy_teacher=keys)
     values.update(over)
     return argparse.Namespace(**values)
 
@@ -172,6 +173,38 @@ def test_imitation_trains_the_hit_head_in_the_same_pass(distill, tmp_path, monke
     second = json.loads((tmp_path / 'models' / 'stage' / 's2' / 'distill.json').read_text())
     assert (second['args']['epochs'], second['args']['lr']) == (distill.LATER['epochs'], distill.LATER['lr'])
     assert second['init']['sha1'] == registry.checkpoint_sha1(run)
+
+
+def test_the_rows_the_spoil_aid_edited_weigh_more_in_the_policy_term(distill, tmp_path, monkeypatch):
+    monkeypatch.setenv('TRIFORCE_MODELS_DIR', str(tmp_path / 'models'))
+    monkeypatch.delenv('TRIFORCE_TEAM', raising=False)
+    _recording(tmp_path / 'data', 'zol@d3first', 2, 2, True, 1)
+    distill.build_cache([str(tmp_path / 'data')], tmp_path / 'plain')
+    with pytest.raises(SystemExit, match='no row to train on was edited'):
+        distill.train(_args(tmp_path / 'plain', epochs=1, edited_weight=10.0))
+    # The aid's column, and on its rows (one in 32) a label of their own: nearly all of it on one action.
+    label = torch.log_softmax(8.0 * torch.nn.functional.one_hot(torch.tensor(5), 352).float(), -1).numpy()
+    for path in (tmp_path / 'data').glob('*/*/shard-*.npz'):
+        arrays = dict(np.load(path))
+        arrays['spoil_vetoed'] = (np.arange(len(arrays['teacher_joint'])) % 32 == 0).astype(np.int32)
+        arrays['teacher_joint'][::32] = label
+        np.savez_compressed(path, **arrays)
+    distill.build_cache([str(tmp_path / 'data')], tmp_path / 'aided')
+    data = distill.Data(tmp_path / 'aided')
+    rows = np.flatnonzero(~data.held)
+    weights = distill.edited_weights(data, rows, 30.0)
+    assert weights[rows].mean() == pytest.approx(1.0) and weights[0] / weights[1] == pytest.approx(30.0)
+    assert distill.edited_weights(data, rows, 1.0) is None
+    with pytest.raises(SystemExit, match='above 0'):
+        distill.edited_weights(data, rows, 0.0)
+    found = {}
+    for run_id, weight in (('plain', 1.0), ('weighted', 30.0)):
+        distill.train(_args(tmp_path / 'aided', run_id=run_id, epochs=2, edited_weight=weight))
+        record = json.loads((tmp_path / 'models' / 'stage' / run_id / 'distill.json').read_text())
+        assert record['args']['edited_weight'] == weight
+        found[run_id] = record['history'][-1]['val_edited']
+        assert set(found[run_id]) == {'total', 'zol@d3first'} and found[run_id]['total']['rows'] == 2 * 512 // 32
+    assert found['weighted']['total']['kl'] < found['plain']['total']['kl']
 
 
 def test_a_student_of_recordings_offering_the_split_swing_is_stamped_and_plays_a_split_task(distill, tmp_path,

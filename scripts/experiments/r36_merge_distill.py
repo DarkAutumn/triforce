@@ -21,10 +21,13 @@ binary cross-entropy of the hit head on the action taken and the look-ahead's tr
 cosine decay; one forward a minibatch. From scratch (``--arch``, ``--arch-config``: ``lab.recipe.create_network``) the
 defaults are round 38's first pass (20 epochs, lr 1e-3, value weight 0.02); from ``--init`` (a checkpoint, a run dir
 or a store run ``NAME/RUN``: a second pass, or a correction round's imitation) its second (5 epochs, lr 3e-4); each
-is an option. A student that reads a block whose observation switch was off in a source it trains on is refused
-(``lab.recipe.network_reads``: it would learn from zeros), and so are rows of a teacher whose checkpoint its health
-check flags (``lab.health.check_cache``: each source's recorded run and iteration judged for its key, taken after a
-collapse in one of its rooms), or cannot judge (no training metrics, no teacher recorded), unless
+is an option.  ``--edited-weight W`` weighs the policy term of the rows whose label the spoil aid edited
+(``spoil_vetoed`` in a recording made with ``--spoil-aid``) W times the others, all weights scaled so the average
+training row stays at 1 (``edited_weights``); the value and auxiliary losses stay unweighted, and ``train_kl`` is
+then the weighted mean.  A student that reads a block whose observation switch was off in a source it trains on is
+refused (``lab.recipe.network_reads``: it would learn from zeros), and so are rows of a teacher whose checkpoint its
+health check flags (``lab.health.check_cache``: each source's recorded run and iteration judged for its key, taken
+after a collapse in one of its rooms), or cannot judge (no training metrics, no teacher recorded), unless
 ``--allow-unhealthy-teacher KEY`` names the key (``distill.json`` ``teacher_health`` and the store run's data record
 it). Held out: the last env of every rollout (each env's
 episodes are its own, so the held-out rows are whole episodes, a tenth with 10 envs; round 38's env 9). Reported per
@@ -77,6 +80,7 @@ DTYPES = {'obs/room_id': np.int16, 'obs/entity_types': np.uint8, 'obs/grid': np.
 # The fields an auxiliary loss reads (``lab.auxiliary``), as the learner's batch holds them.
 LABELS = ('action', 'health_lost', 'hits', 'blocked', 'tried_actions', 'tried_lost', 'tried_blocked')
 SKIPPED = ('family',)       # a recording's family index: the cache's ``key`` holds it
+EDITED = 'spoil_vetoed'     # not 0: the spoil aid edited the row's label (a recording made with ``--spoil-aid``)
 SHAPE = (11, 8, 4)
 # Round 38's recipe: the first pass from scratch, then each later pass from the one before.
 FIRST = {'epochs': 20, 'lr': 1e-3}
@@ -161,6 +165,7 @@ class Data:
             setattr(self, name, np.load(cache / f'{name}.npy'))
         self.held = np.load(cache / 'held.npy').astype(bool)
         self.keys = self.meta['keys']
+        self.edited = np.asarray(self.arrays[EDITED]) != 0 if EDITED in self.fields else None
 
     def batch(self, rows: np.ndarray, device) -> tuple[dict, torch.Tensor, torch.Tensor, torch.Tensor]:
         rows = np.sort(rows)
@@ -272,13 +277,28 @@ def evaluate(network, data: Data, rows: np.ndarray, device, aux_losses=(), batch
     return {'total': total, 'keys': result}
 
 
-def prefetch(data: Data, order: np.ndarray, batch: int, device, labels: bool, depth: int = 4):
+def edited_weights(data: Data, train_rows: np.ndarray, weight: float) -> np.ndarray | None:
+    """Each cache row's weight in the policy term under ``--edited-weight``: ``weight`` for a row the spoil aid edited
+    against 1 for the others, scaled to average 1 over ``train_rows``. None at 1: the unweighted loss."""
+    if weight == 1.0:
+        return None
+    if not (math.isfinite(weight) and weight > 0):
+        raise SystemExit(f"--edited-weight {weight}: a finite weight above 0")
+    if data.edited is None or not data.edited[train_rows].any():
+        raise SystemExit("--edited-weight: no row to train on was edited by the spoil aid (r36_merge_record.py "
+                         f"--spoil-aid, in every recording of the cache: {EDITED})")
+    weights = np.where(data.edited, weight, 1.0)
+    return (weights / weights[train_rows].mean()).astype(np.float32)
+
+
+def prefetch(data: Data, order: np.ndarray, batch: int, device, labels: bool, weights=None, depth: int = 4):
     q: queue.Queue = queue.Queue(depth)
 
     def work():
         for begin in range(0, len(order) - batch + 1, batch):
             part = np.sort(order[begin:begin + batch])
-            q.put((*data.batch(part, device), data.labels(part, device) if labels else None))
+            q.put((*data.batch(part, device), data.labels(part, device) if labels else None,
+                   None if weights is None else torch.from_numpy(weights[part]).to(device)))
         q.put(None)
 
     threading.Thread(target=work, daemon=True).start()
@@ -332,6 +352,7 @@ def file_in_store(args, data, init, train_rows: int, teacher_health: dict) -> 's
     provenance = {'kind': 'distill-cache', 'cache': str(cache),
                   'cache_json_sha256': manifest.file_sha256(cache / 'cache.json'), 'rows': data.meta['rows'],
                   'train_rows': train_rows, 'sources': args.sources, 'fraction': args.fraction,
+                  'edited_weight': args.edited_weight,
                   'from': list(data.meta.get('from', [])),
                   'teachers': sorted({str(r['teacher']) for r in recorded if r.get('teacher')}),
                   'students': sorted({str(r['student']) for r in recorded if r.get('student')}),
@@ -369,6 +390,7 @@ def train(args):
     held = held & (data.shard < args.val_shards)
     val_rows = np.flatnonzero(held & (data.data == data.meta['data'].index(args.val_data))
                               if args.val_data else held)
+    weights = edited_weights(data, train_rows, args.edited_weight)
     network, init = initial_network(args)
     split = trained_split(data.meta.get('recorded', []), args.sources, init)
     refused = refused_sources(network, data, args.sources)
@@ -416,8 +438,8 @@ def train(args):
     began = time.time()
     try:
         for epoch in range(1, args.epochs + 1):
-            run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses, optimizer, schedule,
-                      history, epoch, root, began, {'parameters': params, 'init': init, 'split_swing': split})
+            run_epoch(args, network, data, train_rows, val_rows, weights, rng, device, aux_losses, optimizer,
+                      schedule, history, epoch, root, began, {'parameters': params, 'init': init, 'split_swing': split})
     except BaseException as error:
         stopped = {'epochs': len(history), 'of': args.epochs, 'error': f"{type(error).__name__}: {error}"}
         if not history:
@@ -440,18 +462,30 @@ def train(args):
     print(f"[distill] done: {registry.checkpoint_path(args.name, args.run_id, root)}", flush=True)
 
 
-def run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses, optimizer, schedule, history: list,
-              epoch: int, root, began: float, extra: dict):
-    """One epoch over ``train_rows`` and its held-out evaluation, then the checkpoint and the epoch's row of
-    ``history`` together (a SIGTERM waits for both: ``history`` is always what the saved network trained)."""
+def evaluate_edited(network, data: Data, val_rows: np.ndarray, device) -> dict | None:
+    """The held-out rows the spoil aid edited, in total and per key that has any: rows, KL to the edited label and the
+    joint's top-1 agreement. None when there are none."""
+    rows = val_rows[data.edited[val_rows]] if data.edited is not None else val_rows[:0]
+    if not len(rows):
+        return None
+    val = evaluate(network, data, rows, device)
+    return {name: {k: found[k] for k in ('rows', 'kl', 'joint')}
+            for name, found in {'total': val['total'], **val['keys']}.items() if found['rows']}
+
+
+def run_epoch(args, network, data, train_rows, val_rows, weights, rng, device, aux_losses, optimizer, schedule,
+              history: list, epoch: int, root, began: float, extra: dict):
+    """One epoch over ``train_rows`` (``weights``: ``edited_weights``) and its held-out evaluation, then the checkpoint
+    and the epoch's row of ``history`` together (a SIGTERM waits for both: ``history`` is always what the saved network
+    trained)."""
     # pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
     step = schedule.last_epoch      # the optimizer steps so far (LambdaLR counts one a step)
     order = rng.permutation(train_rows)
     kl_sum, v_sum, n = 0.0, 0.0, 0
     aux_sum: dict = {}
-    for obs, mask, joint, value, labels in prefetch(data, order, args.batch, device, bool(aux_losses)):
+    for obs, mask, joint, value, labels, weight in prefetch(data, order, args.batch, device, bool(aux_losses), weights):
         student, student_value, aux = forward(network, obs, mask)
-        kl = joint_kl(joint, student)
+        kl = joint_kl(joint, student, weight)
         vloss = 0.5 * (student_value - value).pow(2).mean()
         loss = kl + args.value_coeff * vloss
         if aux_losses:
@@ -469,13 +503,16 @@ def run_epoch(args, network, data, train_rows, val_rows, rng, device, aux_losses
         v_sum += float(vloss.detach())
         n += 1
     val = evaluate(network, data, val_rows, device, aux_losses)
+    edited = evaluate_edited(network, data, val_rows, device)
     row = {'epoch': epoch, 'train_kl': kl_sum / max(1, n), 'train_value': v_sum / max(1, n),
            **{f'train_aux_{k}': v / max(1, n) for k, v in aux_sum.items()},
-           'val': val['total'], 'seconds': round(time.time() - began, 1)}
+           'val': val['total'], **({'val_edited': edited} if edited else {}), 'seconds': round(time.time() - began, 1)}
     hit = ''.join(f" | aux {k} train {row[f'train_aux_{k}']:.4f} held out {val['total'][f'aux_{k}']:.4f}"
                   + (f" P=R taken {val['total'][f'aux_{k}_pr_taken']:.3f} judged "
                      f"{val['total'][f'aux_{k}_pr_judged']:.3f}" if f'aux_{k}_pr_taken' in val['total'] else '')
                   for k in aux_sum)
+    if edited:
+        hit += f" | edited rows held out kl {edited['total']['kl']:.4f} ({edited['total']['rows']})"
     print(f"[distill] epoch {epoch}: train kl {row['train_kl']:.4f} | held out kl {val['total']['kl']:.4f} "
           f"joint {val['total']['joint']:.3f} kind {val['total']['kind']:.3f} dir {val['total']['direction']:.3f} "
           f"dur {val['total']['duration']:.3f} value se {val['total']['value_se']:.3f}{hit} "
@@ -516,6 +553,9 @@ def main(argv=None):
                    help="held-out rows from the first N rollouts of a source only (the same set at every --fraction)")
     t.add_argument('--seed', type=int, default=36)
     t.add_argument('--device', default='cuda')
+    t.add_argument('--edited-weight', type=float, default=1.0, metavar='W',
+                   help="the policy term's weight of a row whose label the spoil aid edited, against 1 for the others "
+                        "(scaled: the average training row stays at 1)")
     t.add_argument('--allow-unhealthy-teacher', nargs='+', action='extend', default=[], metavar='KEY',
                    help="train on these keys' rows although their recorded teacher's checkpoint is flagged by its "
                         "health check (triforce.lab.health); recorded in distill.json and the store run")

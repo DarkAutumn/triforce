@@ -1565,6 +1565,10 @@ or by room (`docs/training-preflight.md` P11).
   offered is refused at the plan (`registry.split_problem`). The cache records each source's `split_swing`, and the
   student is stamped `split_swing` when a source it trains on offered it (or its `--init` network was), so the
   families with the switch on play it (`registry.check_split`).
+- **The spoil aid's rows** (`r36_merge_distill.py train --edited-weight W`; recordings made with `--spoil-aid`): the
+  policy term of a row whose label the aid edited (`spoil_vetoed`) weighs W times the others, the weights scaled so the
+  average training row stays at 1; 1 (the default) is the unweighted loss. With any W, `distill.json`'s `val_edited`
+  gives the held-out edited rows' KL and top-1 agreement each epoch, in total and by key.
 - A family whose every room on the route is a room slot (Wallmaster) has its own keys neither loaded nor checked
   by the runner (`registry.rooms_cover`): the student's team `2.0.2.0+@GROUP=RUN...` leaves 2.0.2.0's old
   `wallmaster@d3first` in place, which no step plays.
