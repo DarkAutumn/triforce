@@ -835,3 +835,8 @@ credits.c	mutant	bank2/credits.c: `if ((next_row & 0x1F) >= NameTableRows)`: 0x1
 Song_ShapeVolume	branch	Song_ShapeVolume+10	a value the game never produces: every entry of Song_EnvelopeVolumes that an envelope offset 0-$20 reads has a low nibble of 4 to 9 (offset $20 reads Sfx_SwordNotes' first byte, $47), so with the low nibbles selected the branch is always taken
 song-note-tables.c	mutant	bank0/song-note-tables.c: `if ((SongEnvelopeSelector & Selector_LowNibbles) && low != 0)`: 0 -> 1	a value the game never produces: no entry of Song_EnvelopeVolumes that an envelope offset 0-$20 reads has a low nibble of 0 or 1 (they are 4 to 9)
 Audio_Drive	branch	Audio_Drive+14	always taken: BNE right after LDA #$0F, the asm's jump over the drivers to @Paused (Audio_Drive)
+Sfx_ContinueArrow	branch	Sfx_ContinueArrow+5	always taken: the five notes of Sfx_ArrowNotes that EffectCounter 5-1 reads are not 0; a note of 0 would run on into Sfx_StartStairs
+Sfx_ContinueSword	branch	Sfx_ContinueSword+5	always taken: the ten notes of Sfx_SwordNotes that EffectCounter $0A-1 reads are not 0; a note of 0 would run on into Sfx_Drive
+Sfx_Drive	branch	Sfx_Drive@ContinueBombSfx+5	always taken: the 24 notes of Sfx_BombNotes that EffectCounter $18-1 reads are not 0; a note of 0 would run on into the flame's start
+Sfx_ContinueStairs	branch	Sfx_ContinueStairs+12	always taken: BNE right after LDA #$10, the asm's jump to Sfx_SetVolumeAndLength (Sfx_ContinueStairs)
+sound-effects.c	mutant	bank0/sound-effects.c: `if (note != 0)`: 0 -> 1 #3	a value the game never produces: no note of Sfx_BombNotes is 0 or 1 (the smallest is $1F)

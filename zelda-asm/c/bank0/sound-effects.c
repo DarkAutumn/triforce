@@ -11,13 +11,8 @@
  */
 #include "../zelda.h"
 
-/* EffectRequest and CurEffect, a bit each; a new effect puts the whole request byte in CurEffect. */
-#define Effect_Sword            0x01
-#define Effect_Arrow            0x02
-#define Effect_Flame            0x04
-#define Effect_Stairs           0x08
-#define Effect_Bomb             0x10
-#define Effect_Sea              0x20
+/* EffectRequest and CurEffect, a bit each, from bit 0: sword, arrow, flame, stairs, bomb, sea. A new effect
+ * puts the whole request byte in CurEffect. */
 #define Effect_SilenceSamples   0x80    /* EffectRequest: not an effect, stops the sample and tune 1 */
 
 /* Lengths in frames. */
@@ -245,12 +240,21 @@ static bool NextRequestBit(void)
     return bit;
 }
 
+/* The next bit of the effect playing, shifted out of a copy of CurEffect (asm: LSR A / BCS). */
+static bool NextPlayingBit(u8 *playing)
+{
+    bool bit = *playing & 1;
+    *playing >>= 1;
+    return bit;
+}
+
 /* ------------------------------------------------------------------------------------------------
  * Sfx_Drive  bank 0 $99A0                                                                 asm:Sfx_Drive
  * Starts a requested noise effect or continues the one playing, for one frame.
  *
- * The request byte is used up as its bits are tested. Hands back X: the note or period of the effect
- * played, or X as it came when nothing wrote it.
+ * The request byte is used up as its bits are tested, from bit 0, each effect's request before its bit of
+ * the effect playing; the sea alone continues before it starts again. Hands back X: the note or period of
+ * the effect played, or X as it came when nothing wrote it.
  */
 u8 Sfx_Drive(u8 x_kept /*X*/)  /* returns X */
 {
@@ -261,16 +265,16 @@ u8 Sfx_Drive(u8 x_kept /*X*/)  /* returns X */
     }
     u8 playing = CurEffect;
     if (NextRequestBit())           return Sfx_StartSword(x_kept, request);
-    if (playing & Effect_Sword)     return Sfx_ContinueSword(x_kept);
+    if (NextPlayingBit(&playing))   return Sfx_ContinueSword(x_kept);
     if (NextRequestBit())           return Sfx_StartArrow(x_kept, request);
-    if (playing & Effect_Arrow)     return Sfx_ContinueArrow(x_kept);
+    if (NextPlayingBit(&playing))   return Sfx_ContinueArrow(x_kept);
     if (NextRequestBit())           return PlayFlameSfx(request);
-    if (playing & Effect_Flame)     return ContinueFlameSfx();
+    if (NextPlayingBit(&playing))   return ContinueFlameSfx();
     if (NextRequestBit())           return Sfx_StartStairs(x_kept, request);
-    if (playing & Effect_Stairs)    return Sfx_ContinueStairs(x_kept);
+    if (NextPlayingBit(&playing))   return Sfx_ContinueStairs(x_kept);
     if (NextRequestBit())           return PlayBombSfx(request);
-    if (playing & Effect_Bomb)      return ContinueBombSfx();
-    if (playing & Effect_Sea)       return ContinueSeaSfx();
+    if (NextPlayingBit(&playing))   return ContinueBombSfx();
+    if (NextPlayingBit(&playing))   return ContinueSeaSfx();
     if (NextRequestBit())           return PlaySeaSfx(request);
     return x_kept;
 }
