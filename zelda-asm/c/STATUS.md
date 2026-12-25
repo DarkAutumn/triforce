@@ -11,27 +11,26 @@ Data tables are never translated: `zelda.h` declares every data label as an arra
 
 | Bank | What it holds | Topic files | With C | Not yet in C |
 |---|---|---:|---:|---|
-| 0 | sound driver, songs, effects | 7 | 6 (0 proven) | `song-data` (data) |
+| 0 | sound driver, songs, effects | 7 | 6 | `song-data` (data) |
 | 1 | caves, persons, whirlwind; status bar, items, collision, damage, knockback | 34 | 33 | `common-code-header` (no code: segment and import declarations) |
-| 2 | title, story, file menu, save, ending, credits | 17 | 17 (4 proven) | none; one routine of `second-quest-bank-stub`, `Mmc1_SwitchBank_Bank2`, is left as assembly (mapper writes) |
+| 2 | title, story, file menu, save, ending, credits | 17 | 17 | none; one routine of `second-quest-bank-stub`, `Mmc1_SwitchBank_Bank2`, is left as assembly (mapper writes) |
 | 3 | pattern transfer | 1 | 1 | none |
 | 4 | monsters, bosses, tile objects, drops | 47 | 47 | none |
 | 5 | room entry and layout, doors, scrolling, submenu, input, warps, modes | 43 | 41 | `room-layouts-ow`, `room-layouts-uw` (data) |
 | 6 | level data, transfer buffers | 5 | 1 | `quest2-replacements`, `level-blocks-common-data`, `transfer-bufs-static` (data) |
 | 7 | reset, NMI, modes, play update, Link, weapons, object tables | 28 | 27 | `reset-mmc1-vectors` (mapper writes; left as assembly) |
 
-Every file with C in banks 1 and 3 to 7 is proven, with the caveats below: all of the code the game runs while it
-is played, from the start of a game to the ending (apart from the reset code in bank 7), and the transfer of a
-level's patterns (bank 3). In banks 0 and 2 the C is written and compiles, and is proven only where the list
-below says so.
+Every file with C is proven, with the caveats below: all of the code the game runs while it is played, from the
+start of a game to the ending (apart from the reset code in bank 7), the transfer of a level's patterns (bank 3),
+the sound driver (bank 0), and the title, the file menus, saving, the ending and the credits (bank 2).
 
-## Banks 0 and 2: written, not all proven
+## Banks 0 and 2: how each file is proven
 
-The sound driver (bank 0) and the title, the file menus, saving, the ending and the credits (bank 2) are written in
-C. A file listed as **not proven** has not been compared with the assembly yet: read it as a draft that may be
-wrong. Their proofs use fewer swept calls per routine than the other banks' (10 instead of 40; 4 for the routines
-that read whole save files), the machine being busy; a file proven so says "sweep 10" or "sweep 4" here, and the
-run with the default number is owed.
+Play reaches little of this code on its own (a recorded game enters a name once and ends once), so more of the
+proof here stands on calls started at a routine's entry and on states with bytes written in than in the other
+banks; each row says where. "Default sweep" is the same number of swept calls per routine as the other banks
+(40). Four files have fewer or none, because their routines read whole save files and a swept call is rerun for
+every value of every byte read; the run with the default number is owed for each.
 
 | File | State |
 |---|---|
@@ -39,7 +38,7 @@ run with the default number is owed.
 | `bank2/demo-tables-init.c` | proven (default sweep) |
 | `bank2/mode0-demo.c` | proven at sweep 2 (`Mode0Demo_Update_Sub2` reads the save files and formats them; it runs longer than a frame, so it has no recorded calls of its own); the default sweep is owed |
 | `bank2/demo-story-scroll.c` | proven (default sweep) |
-| `bank2/title-animation.c` | proven at sweep 10; the default sweep is owed |
+| `bank2/title-animation.c` | proven (default sweep) |
 | `bank2/register-eliminate-init.c` | proven (default sweep) |
 | `bank2/register-eliminate-update.c` | proven (default sweep); the End that writes the names (one that starts with ZELDA, one that differs from it at the fifth letter, a blank one), and Start in the eliminate screen, on states with those bytes written in; `ModeFEliminate_DeleteSlot` has no recorded call of its own |
 | `bank2/register-name-input.c` | proven (default sweep) |
@@ -102,6 +101,15 @@ run with the default number is owed.
 - **Accepted gaps.** [accepted.tsv](accepted.tsv) lists every branch that always goes one way, every changed
   instruction that cannot change a result, every value the game never produces and every precondition, each with
   its reason. Live code that no case reaches is never accepted; the commit that proved the file lists it as open.
+- **Save file B over the common code (bank 2).** The game writes its save file B (`$6880`-`$6DA1`) over the first
+  `$112` bytes of the common code's copy in RAM and copies the code again at the next level load
+  ([CURIOSITIES.md](CURIOSITIES.md), C213). The proof used to refuse every recorded call made in a frame after such
+  a write; since Dec 24 it refuses one only when the call runs a changed byte, so the recorded calls of the save
+  routines made after file B is written are compared like any other. None runs a changed byte.
+- **States with save bytes written in (bank 2).** The repair of a damaged save file, a save of the second or third
+  slot, the second quest's credits line and a name that starts the second quest are proven from states with
+  those bytes written in (the commit of each file lists them). The damaged files are what a save cut by power off
+  or a weak battery leaves; no recorded game has one.
 
 ## Documents
 
