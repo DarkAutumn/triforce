@@ -586,6 +586,55 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         assert {key for key in own.keys() | bare.keys() if own.get(key) != bare.get(key)} == {'rooms'}, family
 
 
+def test_no_d3first_task_draws_another_routes_states(tmp_path):
+    """With another route's states installed (here a `hundred_*` state beside every `d3first` door, in the states
+    dir, in each family's harvested folder and as a curriculum track), every `d3first` task still draws its own
+    route's alone: its seed states, its harvested states and the tracks its training keeps. It holds by each task's
+    `state_routes: [d3first]`; a task that names no `state_routes` (the families' own files, which the old `d2first`
+    team reads) draws every namespace's, `hundred`'s too, as it already draws `d3first`'s. So installing the 100%
+    route's walk changes nothing any% trains from, and this test is what says so before the first is installed."""
+    require_rom()
+    states = tmp_path / 'states'
+    states.mkdir()
+    for path in REPO_STATES_DIR.glob('*.state'):
+        os.symlink(path, states / path.name)
+        if path.name.startswith('d3first_'):
+            os.symlink(path, states / f"hundred_{path.name[len('d3first_'):]}")
+    assert _native.state_namespace('hundred_3_7cs_0') == 'hundred' and _native.route_namespace('hundred-a') == 'hundred'
+    for family in GENERATION:
+        config = load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml'))
+        assert list(config.state_routes) == ['d3first'], family
+        drawn = [Path(p).name for p in config.resolve_start_states(str(states))]
+        # Its own route's doors, and for ow-start the game's start state, which no route owns (`start.state`).
+        seeds = [name for name in drawn if name.startswith('d3first_')]
+        assert seeds and [name for name in drawn if name not in seeds] == (['start.state'] if family == 'ow-start' else [])
+        assert not any(_native.state_namespace(name[:-len('.state')]) == 'hundred' for name in drawn), family
+        # The other route's state of every one of those doors lies beside it, and is not drawn.
+        assert all((states / f"hundred_{name[len('d3first_'):]}").exists() for name in seeds), family
+        door = seeds[0][len('d3first_'):-len('_0.state')]
+        # Harvested: the family's folder holds an arrival of the door in each namespace.
+        folder = tmp_path / 'harvested' / family
+        folder.mkdir(parents=True)
+        for namespace in ('d3first_', 'hundred_', ''):
+            os.symlink(states / seeds[0], folder / f'{namespace}{door}_h1000_1.state')
+        harvested = config.replace(harvested_states=str(folder)).resolve_harvested_states(str(states))
+        assert [Path(p).name for p in harvested] == [f'd3first_{door}_h1000_1.state'], (family, harvested)
+        # Curriculum: a track explored from the door in each route's namespace.
+        tracks = tmp_path / 'tracks' / family
+        for namespace in ('d3first_', 'hundred_'):
+            track = tracks / f'{namespace}{door}_0'
+            track.mkdir(parents=True)
+            (track / 'trajectory.json').write_text(json.dumps({'success': True, 'start_state': f'{namespace}{door}_0'}))
+            (track / '0000.state').write_bytes(b'')
+        kept = inputs.seed_tracks(config, str(tracks), str(states))
+        assert all(start.startswith('d3first_') for start in kept.values()), (family, kept)
+        declared = any(fnmatch.fnmatchcase(f'd3first_{door}_0', glob) for glob in inputs.untracked(config))
+        assert (f'd3first_{door}_0' in kept.values()) == (not declared), (family, kept)
+    # The families' own files name no route: they draw every namespace's states of their rooms.
+    bare = [Path(p).name for p in load_specialist('darknut').resolve_start_states(str(states))]
+    assert any(name.startswith('hundred_') for name in bare) and any(name.startswith('d3first_') for name in bare)
+
+
 def test_a_d3first_chain_takes_the_route_tasks_observation_switches_and_nothing_else():
     """`SpecialistConfig.for_chain` (`GameData::chain_specialist`): the family's own task with the route task's `obs`
     block (`CHAIN_FROM_ROUTE_TASK`); items, rewards and every other rule stay the bare task's."""
