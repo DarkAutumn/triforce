@@ -1985,3 +1985,28 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   trainings at one price (0.11 touches a visit at 7x49, 0.22 at 9x10), which its +0.24 and +0.47 at 7x49 still exceed; a far beam
   kill in a room only crossed costs a win about 8.5 s in all (paying beams only where the room must be fought is agreed, Dec 22).
   Tools: `reward_score` and `drop_scan` (`crates/pool/examples/`).
+- **The tables of cheated items read the three every route counts** (Hundred2, Dec 24): `run_stats`, `room_stats`,
+  `land`'s best-run rule, `evaluate`, `metrics`, `golden`, `replay.cheated`. A route that turns `cheats:
+  {blue_candle: true}` on writes `cheated_candles` in its records and names `candles` in its replays' META; teach
+  those tables the route's items then (`_native.route_cheat_items(route)`, `runner.ROUTE_CHEAT_ITEMS`). Replaces
+  Part 1's "Cheated candles are not in 'uncheated'".
+- **The equality proofs as a tool** (Hundred2, Dec 25): `streams.py` (two sets of replays stream by stream, the
+  network's float noise counted), `traincheck2.py` and `real.sh` (a training with standing updates on several
+  trees), the reward scorer's line compare: today scripts under `~/zelda/research/hundred/proof3/`. A `triforce`
+  verb that runs all three against the landed version's tree would make "this branch changes nothing any% plays or
+  is paid" one command.
+- **A training A/B whose updates are all rolled back proves the rollout, not the update** (the lead, Dec 25):
+  Merges206's first check and Hundred2's copy of it had every update rolled back by the KL guard, so the equal
+  network hashes were the start's. Use a learning rate the guard keeps, or the guard off, and check that the
+  weights moved.
+- **A walk does not say whose bomb opened a wall** (Hundred2, Dec 25; `entry_states.walk_crossing`): the explorer
+  plays with the cheat ledger, and the replay's terminal info (`cheated`) is dropped, so `walk.json` cannot tell a
+  wall opened by a granted bomb from one opened by Link's own. Keep `info['cheated']` in the door's record and print
+  it on the step's line; a door reached with a granted item is then named, and the audit can flag the states after it.
+- **An express window is too short for a fight the explorer cannot end** (Hundred2, Dec 25): 2x4f on `hundred-a`
+  (three Blue Goriyas, a treasure, a bomb wall) took the explorer's four attempts, the sparkle, and more attempts,
+  past ten minutes, twice. Walk windows need the regular lane where a step's `clear:` is a fight.
+- **Seven old scaffold scripts copy the families' files alone** (`scripts/experiments/r26_walk_scaffold.py`,
+  `r27_walk_scaffold.py`, `r28_walk_scaffold.py`, `r28_demos.py`, `r29_fight_scaffold.py`, `r29_route_scaffold.py`,
+  `r29_data_ab.py`): such a copy no longer loads while routes.yaml holds a route with rooms of its own
+  (`hundred-a`); the refusal names the missing file. Left as they are (the lead, Dec 25).

@@ -5190,3 +5190,25 @@ networks PPO starts from hardly stall any more, so there was nothing to cut. (Ni
 the Grumble, so no run can pass them: they are out of the figures; a first reading had taken them for stalls.) Not used in
 PPO. It says nothing about stage 1, where a teacher from scratch still finds a stall nearly free in 29 of 34 tasks (the reward
 hunt's list): that is a question for the next generation's recipe.
+
+## 2026-12-25 — The 100% route's first part is on main, reviewed against "any% never carries 100%'s items, code or network shape" (the lead)
+
+- **The review** (`~/zelda/research/hundred/REVIEW-ANY.md`; branch `hundred3`, tag `archive/hundred3`): network shape, schema numbers, action kinds and
+  `OBS_SPEC` untouched; the wand is no action kind. Four things any% carried that were not inert engine code, and the
+  ruling on each: **R1** the fourth cheated item in every record: the items a run counts are the route's own, so a
+  `d3first` record, replay META and metric are the landed version's; **R2** five any% task hashes changed by two
+  100% rooms in the families' files: the rooms go into the route's own task files and a test pins every `d3first`
+  task; **R3** any%'s executor and attack code cut into pieces the wand shares: fine as engine code, proven, not
+  argued; **R4** and the rules without a switch: a route switch for anything that could change a mask any% is
+  offered (the band's MOVE rule, mode `$C`'s entry), a test from `d3first`'s walked doors for the rest.
+- **Proven on the landed version, r46-int and the branch:** 40 whole games equal to the official set's in the raw
+  records and in every replay stream; the reward scorer equal on 8 games, 32,159 steps; a real network's three PPO
+  iterations ending on the same weights on all three trees (`gen7-one/r3c1-s1`, CPU), which also settles the six
+  pieces landed on r46-int on Dec 24.
+- **Left as it is:** a replay's META `tables.routes` names every route the build knows, so an any% replay names
+  `hundred-a` in that list (a list of names carries nothing of 100% into play; the indexes do not move).
+- **Start states:** a task that names no `state_routes` draws every namespace's states. Every `d3first` task names
+  its own; the families' own files would draw `hundred_*` states as they draw `d3first`'s. A test holds the first.
+- **Not in it:** the walk's 95 door states (whole, from power on): the audit reads only the families' files and calls the route's two
+  own rooms' states orphans. They wait in `~/zelda/research/hundred/walk-states/` for the owner's answers on the two networks
+  (`~/zelda/research/hundred/TWO-NETWORKS.md`).

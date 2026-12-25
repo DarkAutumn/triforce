@@ -48,8 +48,8 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   at the first cheat and its room limit (`scripts/clean_games.py`); and two tools, the reward scorer
   (`crates/pool/examples/reward_score.rs`) and the bomb read over whole games (`teacher bombs --games`).
 - **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
-  together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's line,
-  `hundred2`, is reviewed against that rule before it becomes anyone's base.
+  together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's first
+  part is on `main` since Dec 25, reviewed against that rule.
 
 ## Goal
 
@@ -166,17 +166,23 @@ up with ideas, test them, keep what helps, and log everything. [+]
   each is judged: "Winning then time at first. We'll eventually be time as long as we win." What follows (the lead):
   100%'s action kinds (the wand) and item inputs belong to 100%'s network alone, so the code carries a network shape
   and an action set per route before 100%'s line is merged; a teacher that serves both routes has any%'s shape.
-- **The 100% route's line is `hundred2`** (Dec 22; worktree `../triforce-hundred2`; decisions 2026-12-22 "The 100%
-  route's standing answers"): r45-int plus the Dec 11-15 `hundred*` branches and `vwrap`, carried by cherry-pick (they
-  are from before the Dec 10 rewrite: never `git merge` one). It holds the items' rules
-  (`zelda::{wand,shops,potion,rocks,locks,shield}`), the vertical wrap, the candle cheat, the draft `hundred`
-  (`triforce/draft_routes.yaml`, `docs/routes/hundred.md`, both on that branch) and its first part as a route,
-  `hundred-a` (start to Level 2's triforce, namespace `hundred`). It waits on its branch until 2.0.6.0 has landed, and
-  it is reviewed against "Any% and 100% are two networks" above before it becomes anyone's base: as it stands it adds a
-  record field and shared code to any%'s path (proven to change no play). When it is brought to r46-int's tip the proof
-  is repeated (`_native.route_steps('d3first')` identical, 40 power-on games identical run for run). The older
-  `hundred*` and `vwrap` branches and worktrees are superseded by it; `hundred-wire` is a reference only (its schema
-  numbers were taken).
+- **The 100% route's first part is on `main`** (Dec 25; branch `hundred3`, tag `archive/hundred3`; decisions 2026-12-25): the
+  items' rules (`zelda::{wand,shops,potion,rocks,locks,shield}`), the vertical wrap, the candle cheat, the draft `hundred`
+  (`triforce/draft_routes.yaml`, `docs/routes/hundred.md`) and its first part as a route, `hundred-a` (start to Level 2's
+  triforce, namespace `hundred`). No network plays it and none of its states is installed. **What another route adds lives in
+  that route's own files, and any%'s are pinned:** a route's own rooms are listed by its own tasks
+  (`specialists/hundred-a/<family>.yaml`: the family's rooms and its own), never by a family's shared file; the cheated items
+  a record names are the route's (`zelda::cheats::Counted`); the band's MOVE rule and the shortcut cave's entry are behind
+  route switches (`GameMap::plays_band`, `Executor::rock_pushes`); `crates/zelda/tests/any_percent.rs` proves from
+  `d3first`'s walked doors that it reaches none of the rules without a switch; `tests/test_inputs.py` pins every `d3first`
+  task to its hash (a deliberate change to an any% task updates its row and says so) and proves none draws another route's
+  states. The older `hundred*` and `vwrap` branches are superseded; `hundred-wire` is a reference only.
+- **A branch that must not change any% is proven against the landed version three ways** (Dec 24-25): (a) whole games from
+  power on, the store's team on the official set's seeds, equal in the raw records and in every replay stream (the
+  network's floats differ in their last bits between two runs of one build: compare against that); (b) the reward scorer
+  over recorded games, wins and losses, every step line equal; (c) a training whose updates **stand**: a real network
+  through `lab.train` on the CPU, its weights changed and equal across the trees. Equal hashes after updates the KL guard
+  rolled back prove nothing.
 - **Families are by enemy, not by dungeon** (`docs/specialists.md`, `docs/decisions.md` 2026-11-03): a Red Goriya room
   needs the same skills anywhere. Group rooms by the enemies in them, but don't boil it down to one model per enemy type
   or per room beyond what the owner asks for. Since 2.0.1.0 teachers are trained by group (`triforce/groups.yaml`), and
