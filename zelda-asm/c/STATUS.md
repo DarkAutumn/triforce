@@ -43,7 +43,7 @@ value of every byte read; the run with swept calls is owed for both.
 | `bank2/register-eliminate-update.c` | proven (default sweep); the End that writes the names (one that starts with ZELDA, one that differs from it at the fifth letter, a blank one), and Start in the eliminate screen, on states with those bytes written in; `ModeFEliminate_DeleteSlot` has no recorded call of its own |
 | `bank2/register-name-input.c` | proven (default sweep) |
 | `bank2/register-cursor-sprites.c` | proven (default sweep) |
-| `bank2/mode1-init-save-files.c` | proven without swept calls (its routines read whole save files: a swept call costs about a thousand million instructions; a run with them is owed); `Save_CommitOrRepairFiles`, `Save_FormatFileA` and `Save_FormatFileB` run longer than a frame and have no recorded calls of their own; the repair of a damaged file on states with one or two save bytes changed |
+| `bank2/mode1-init-save-files.c` | proven (default sweep); `Save_CommitOrRepairFiles`, `Save_FormatFileA` and `Save_FormatFileB` run longer than a frame and have no recorded calls of their own; the routines that take a file's address set are swept only through their callers; the repair of a damaged file on states with one or two save bytes changed |
 | `bank2/mode1-slot-tiles.c` | proven (default sweep) |
 | `bank2/mode1-menu-update.c` | proven (default sweep) |
 | `bank2/moded-save.c` | proven without swept calls (as `mode1-init-save-files.c`; a run with them is owed); `ModeDSave_Update_Sub0BuildFileB` and `Save_CopyFileBToFileA` run longer than a frame and have no recorded calls of their own; a save of slots 1 and 2 and a pending file on states with those bytes written in (the recorded games save slot 0) |
