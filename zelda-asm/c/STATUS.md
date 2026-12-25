@@ -51,7 +51,7 @@ run with the default number is owed.
 | `bank2/mode13-ending-init.c` | proven (default sweep) |
 | `bank2/mode13-win-game.c` | not proven |
 | `bank2/credits.c` | not proven |
-| `bank2/second-quest-bank-stub.c` | not proven |
+| `bank2/second-quest-bank-stub.c` | proven (default sweep), on added calls only: no recorded call of `Profile_SwitchToSecondQuest` fell on a frame the recording steps; 2 of its 35 changed instructions are accepted as unable to change a result, over the 5% the other files keep to |
 | `bank0/drive-audio-tune0.c` | not proven |
 | `bank0/sound-effects.c` | not proven |
 | `bank0/tune1-and-samples.c` | not proven |
