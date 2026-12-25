@@ -42,7 +42,7 @@ run with the default number is owed.
 | `bank2/title-animation.c` | proven at sweep 10; the default sweep is owed |
 | `bank2/register-eliminate-init.c` | not proven |
 | `bank2/register-eliminate-update.c` | not proven |
-| `bank2/register-name-input.c` | not proven |
+| `bank2/register-name-input.c` | proven (default sweep) |
 | `bank2/register-cursor-sprites.c` | not proven |
 | `bank2/mode1-init-save-files.c` | not proven |
 | `bank2/mode1-slot-tiles.c` | proven (default sweep) |
