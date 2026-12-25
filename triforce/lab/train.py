@@ -80,7 +80,7 @@ from .collect import (MultiCollector, NeedSampler, Teachers, data_options, demos
                       teacher_paths)
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
-                     read_reference, widen_loaded)
+                     read_reference, when_set, widen_loaded)
 from .rehearse import STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
@@ -687,7 +687,7 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
                     'keys': args.rehearse_keys, 'rows': args.rehearse_rows, 'coeff': args.rehearse_coeff}
     return {'mode': args.mode, 'actor': args.actor if args.mode == 'imitate' else 'student',
             'iterations': args.iterations, 'parallel': args.parallel, 'steps_per_env': steps_per_env,
-            'ppo': cfg.to_dict(), 'aux': list(args.aux), 'try_others': tried,
+            'ppo': when_set(cfg.to_dict()), 'aux': list(args.aux), 'try_others': tried,
             'bptt': args.bptt if recurrent else None, 'teacher': teacher, 'sampling': sampling, 'rehearse': rehearse,
             'stop': None if args.stop_success is None else {'success': args.stop_success,
                                                             'patience': args.stop_patience},

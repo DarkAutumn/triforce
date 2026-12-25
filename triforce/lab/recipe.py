@@ -37,10 +37,23 @@ from ..demos import SWITCHES_KEY, recorded_switches
 from ..model import CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_THREAT_KEY, MASK_KEY, TOKEN_KEYS, obs_spec_from_space
 from ..nets.hitnet import widen_tokens
 from ..observation import observation_space
+from ..ppo import PPOConfig
 
 # The switches whose blocks only a network that asks for them reads (``model.TOKEN_KEYS``): switch -> its keys.
 # ``obs.target`` and ``obs.objective`` fill vector blocks every network reads; ``check_obs_agree`` covers them.
 SWITCH_KEYS = {'threat': (ENTITY_THREAT_KEY,), 'chase': (CHASE_KEY, ENTITY_CHASE_KEY)}
+# Settings a manifest holds only when one of them is set (the pattern of a checkpoint's ``split_swing``: off, and
+# not written then): setting -> its default.  A run from before they existed then has the recipe of one that leaves
+# them off, and is resumed and compared without ``--except``.
+WHEN_SET = {'rollback_lr_factor': PPOConfig.rollback_lr_factor, 'rollback_lr_clean': PPOConfig.rollback_lr_clean}
+
+
+def when_set(values: dict) -> dict:
+    """``values`` (the parsed arguments, PPO's settings) without the ``WHEN_SET`` settings while all of them hold
+    their defaults; with one set, all are written."""
+    if any(values.get(key, default) != default for key, default in WHEN_SET.items()):
+        return dict(values)
+    return {key: value for key, value in values.items() if key not in WHEN_SET}
 
 
 class Refused(Exception):
@@ -297,8 +310,8 @@ def build(args, families, network, *, group=None, envs: dict, source=None, teach
         networks['teachers'] = {key: manifest.network(path) for key, path in teachers.items()}
     task = {'group': None if group is None else group.record(), 'route': args.state_route,
             'tasks': {f.key: task_entry(f) for f in families}, 'envs': dict(envs)}
-    return manifest.build('lab-train', arguments_=vars(args), seeds=seeds, task=task, data=data, networks=networks,
-                          training=training, models=manifest.models(args.models_dir))
+    return manifest.build('lab-train', arguments_=when_set(vars(args)), seeds=seeds, task=task, data=data,
+                          networks=networks, training=training, models=manifest.models(args.models_dir))
 
 
 def read_reference(reference: str) -> dict:

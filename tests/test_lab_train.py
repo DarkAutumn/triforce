@@ -169,16 +169,28 @@ def test_the_critic_weight_is_a_flag_and_recorded(capsys):
 
 def test_the_rollback_learning_rate_is_off_by_default_checked_and_recorded(capsys):
     """``--rollback-lr-factor`` and ``--rollback-lr-clean`` (PPO's rule after a rolled-back update, off unless asked):
-    PPO's settings in the manifest record them; a factor outside (0, 1] and a clean count without a factor are
-    refused."""
+    the manifest's arguments and PPO settings record both when either is set and neither at the defaults, so a run
+    from before the flags has the recipe of a run without them; a factor outside (0, 1] and a clean count without a
+    factor are refused."""
+    from triforce.lab import recipe
     base = ['--name', 'x', '--families', 'zol']
     args = train.parse_args(base)
     assert (args.rollback_lr_factor, args.rollback_lr_clean, args.no_frozen_stop) == (1.0, 0, False)
+    args.aux = []
+    default = train.training_settings(args, train.PPOConfig(), None, 64, False, {})['ppo']
+    written = recipe.when_set(vars(args))
+    for recorded in (default, written):
+        assert 'rollback_lr_factor' not in recorded and 'rollback_lr_clean' not in recorded
+    assert default == {key: value for key, value in train.PPOConfig().to_dict().items() if key not in recipe.WHEN_SET}
+    assert set(vars(args)) - set(written) == set(recipe.WHEN_SET)
     args = train.parse_args([*base, '--rollback-lr-factor', '0.5', '--rollback-lr-clean', '20'])
     args.aux = []
     cfg = train.PPOConfig(rollback_lr_factor=args.rollback_lr_factor, rollback_lr_clean=args.rollback_lr_clean)
-    recorded = train.training_settings(args, cfg, None, 64, False, {})['ppo']
-    assert (recorded['rollback_lr_factor'], recorded['rollback_lr_clean']) == (0.5, 20)
+    for recorded in (train.training_settings(args, cfg, None, 64, False, {})['ppo'], recipe.when_set(vars(args))):
+        assert (recorded['rollback_lr_factor'], recorded['rollback_lr_clean']) == (0.5, 20)
+    args = train.parse_args([*base, '--rollback-lr-factor', '0.5'])           # the factor alone: both are written
+    written = recipe.when_set(vars(args))
+    assert (written['rollback_lr_factor'], written['rollback_lr_clean']) == (0.5, 0)
     for flags, message in ((['--rollback-lr-factor', '0'], 'a factor in (0, 1]'),
                            (['--rollback-lr-factor', '1.5'], 'a factor in (0, 1]'),
                            (['--rollback-lr-clean', '5'], 'only with --rollback-lr-factor below 1'),

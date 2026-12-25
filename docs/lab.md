@@ -408,9 +408,11 @@ the limit lets the update through and Adam's moments move again. The rate stays 
 with `--rollback-lr-clean K` returns to the configured one after K updates in a row that were not rolled back.
 `charts/learning_rate` is the rate each update used, `charts/lr_scale` its share of the configured rate (logged
 only with the flag); a checkpoint keeps the scale (`lab.lr`), so `--resume` goes on at the lowered rate. Both flags
-are recipe: `arguments.rollback_lr_factor`, `arguments.rollback_lr_clean` and `training.ppo`'s two fields are new in
-every manifest, so `--same-recipe-as` (or `--resume`) against a run from before Dec 22 names
-`--except rollback_lr_factor,rollback_lr_clean`. Refused: a factor outside (0, 1], a clean count without a factor,
+are recipe, written only when one of them is set (`lab.recipe.WHEN_SET`, the pattern of a checkpoint's
+`split_swing`): at their defaults neither `arguments` nor `training.ppo` holds them, so a run from before Dec 22 is
+resumed and compared (`--same-recipe-as`) without `--except`, and a run that sets one holds both and differs from
+it by them (`--except rollback_lr_factor,rollback_lr_clean`). Refused: a factor outside (0, 1], a clean count
+without a factor,
 either with `--mode imitate`.
 
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
