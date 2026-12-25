@@ -62,10 +62,9 @@ def replay_bombs(path: str) -> list:
     """One evaluation replay's bombs: {'room', 'wall', 'spoiled', 'killed_first', 'wasted', 'lost', 'swing', 'swings',
     'charged', 'predicted', 'landed', 'nothing'} each (the module's rule; ``teacher_check.bomb_fates``' frames and
     helpers; the split by how a target was lost: SpoilWhy's ``load.mechanism``)."""
-    # pylint: disable=too-many-locals, too-many-branches, import-outside-toplevel
+    # pylint: disable=too-many-locals, import-outside-toplevel
     from ... import _native
-    from ..teacher_check import (BLAST_REACH, BOMB_SLOTS, SWINGS, _by, _drops, _dying, _monster, _overlaps, _predict,
-                                 _row)
+    from ..teacher_check import BOMB_SLOTS, _predict, _row
     data = Path(path).read_bytes()
     replay = _native.Replay(data)
     decisions = replay.decisions() if callable(replay.decisions) else replay.decisions
@@ -125,59 +124,73 @@ def replay_bombs(path: str) -> list:
     start = row(f0)
     room = f"{start['level']}x{start['room']:02x}"
     for x in bombs:
-        frame, end, slot, blast, blast_end, stop = (x['frame'], x['end'], x['slot'], x['blast'], x['blast_end'],
-                                                    x['stop'])
-        real = []
-        for f in range(frame + 1, stop + 1):
-            before, after = row(f - 1), row(f)
-            for s, damage, killed in _drops(before, after):
-                # a kill that leaves another monster in the slot is a split (a Vire's Keese, a Zol's Gels)
-                split = (killed and after['type'][s] != before['type'][s] and _monster(after['type'][s])
-                         and not _dying(before, s))
-                real.append((f, s, killed, _by(before, after, s, damage, killed), split))
-        predicted = _predict(_native, game, states[end], slot) if end in states else []
-        landed = 0
-        lost = dict.fromkeys(LOST, 0)
-        for s in predicted:
-            if any(h[1] == s and 'bomb' in h[3] and h[0] > end for h in real):
-                landed += 1
-                continue
-            window = blast_end or stop
-            kind = row(end)['type'][s]
-            dead = [h for h in real if h[1] == s and h[2] and h[0] > end]
-            overlap = ([f for f in range(blast, window + 1) if _overlaps(row(f), slot, s) and row(f)['type'][s] == kind]
-                       if blast else [])
-            how = None                          # the rule the tables always had: whether the target was lost at all
-            if dead and dead[0][0] <= window and (blast is None or dead[0][0] < blast or not overlap):
-                if 'bomb' not in dead[0][3]:
-                    how = 'split' if dead[0][4] else 'killed first'
-            elif overlap and all(row(f)['inv'][s] for f in overlap):
-                how = 'flash'
-            elif not overlap and any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3])
-                                     and h[0] <= window for h in real):
-                how = 'shoved'
-            if how is None:
-                continue
-            # which of the two: by the first touch of another weapon on it after the bomb was laid
-            touches = [h for h in real if h[1] == s and h[0] > end and 'bomb' not in h[3] and h[0] <= window]
-            lost[first_touch(how, None if not touches else (touches[0][2], touches[0][4]))] += 1
-        killed_first, wasted = bomb_fate(lost)
-        fuse_end = blast or stop
-        swing_frames = [f for f, _, other in steps[x['index'] + 1:]
-                        if other.split()[0] in SWINGS and end <= f < fuse_end]
-
-        def inside(at, s, slot=slot):   # _overlaps' box (asm:Bomb_CheckBombOrFireVsMonster) without its blast state
-            mx, my = at['x'][s] + (4 if at['attr'][s] & 0x40 else 8), at['y'][s] + 8
-            return abs(at['x'][slot] + 8 - mx) < BLAST_REACH and abs(at['y'][slot] + 8 - my) < BLAST_REACH
-        charged = sum(any(inside(row(f), s) for s in predicted) for f in swing_frames)
+        end, stop = x['end'], x['stop']
+        predicted = _predict(_native, game, states[end], x['slot']) if end in states else []
         w0, w1 = walls(end), walls(min(stop, last - 1))
         wall = bool(w0 and w1 and w0[0] == w1[0] and w1[1] < w0[1])
-        hit_any = any('bomb' in h[3] and h[0] > end for h in real)
-        out.append({'room': room, 'wall': wall, 'spoiled': killed_first or wasted, 'killed_first': killed_first,
-                    'wasted': wasted, 'lost': {how: count for how, count in lost.items() if count},
-                    'swing': bool(swing_frames), 'predicted': len(predicted), 'landed': landed,
-                    'nothing': not hit_any and not wall, 'swings': len(swing_frames), 'charged': charged})
+        out.append(judge_bomb(row, steps, x, predicted, room, wall)[0])
     return out
+
+
+def judge_bomb(row, steps: list, bomb: dict, predicted: list, room: str, wall: bool) -> tuple[dict, int]:
+    """One laid bomb judged from the frames (the module's rule): (``replay_bombs``' dict, the predicted targets that
+    were the bomb's **own miss**: the blast played to its end and never hurt them, and no other weapon touched them).
+    ``row(frame)``: the frame's ``teacher_check._row``; ``steps``: the visit's decisions (frame, end, label);
+    ``bomb``: {'index' (its BOMB step in ``steps``), 'frame', 'end', 'slot', 'blast', 'blast_end', 'stop'};
+    ``predicted``: the slots its look-ahead caught; ``wall``: its blast opened a wall."""
+    # pylint: disable=too-many-locals, too-many-branches, too-many-arguments, too-many-positional-arguments
+    # pylint: disable=import-outside-toplevel
+    from ..teacher_check import BLAST_REACH, SWINGS, _by, _drops, _dying, _monster, _overlaps
+    frame, end, slot, blast, blast_end, stop = (bomb['frame'], bomb['end'], bomb['slot'], bomb['blast'],
+                                                bomb['blast_end'], bomb['stop'])
+    real = []
+    for f in range(frame + 1, stop + 1):
+        before, after = row(f - 1), row(f)
+        for s, damage, killed in _drops(before, after):
+            # a kill that leaves another monster in the slot is a split (a Vire's Keese, a Zol's Gels)
+            split = (killed and after['type'][s] != before['type'][s] and _monster(after['type'][s])
+                     and not _dying(before, s))
+            real.append((f, s, killed, _by(before, after, s, damage, killed), split))
+    landed = own = 0
+    lost = dict.fromkeys(LOST, 0)
+    for s in predicted:
+        if any(h[1] == s and 'bomb' in h[3] and h[0] > end for h in real):
+            landed += 1
+            continue
+        window = blast_end or stop
+        kind = row(end)['type'][s]
+        dead = [h for h in real if h[1] == s and h[2] and h[0] > end]
+        overlap = ([f for f in range(blast, window + 1) if _overlaps(row(f), slot, s) and row(f)['type'][s] == kind]
+                   if blast else [])
+        how = None                          # the rule the tables always had: whether the target was lost at all
+        if dead and dead[0][0] <= window and (blast is None or dead[0][0] < blast or not overlap):
+            if 'bomb' not in dead[0][3]:
+                how = 'split' if dead[0][4] else 'killed first'
+        elif overlap and all(row(f)['inv'][s] for f in overlap):
+            how = 'flash'
+        elif not overlap and any(h[1] == s and h[0] > end and ('sword' in h[3] or 'shot' in h[3])
+                                 and h[0] <= window for h in real):
+            how = 'shoved'
+        touches = [h for h in real if h[1] == s and h[0] > end and 'bomb' not in h[3] and h[0] <= window]
+        if how is None:
+            own += blast_end is not None and not touches
+            continue
+        # which of the two: by the first touch of another weapon on it after the bomb was laid
+        lost[first_touch(how, None if not touches else (touches[0][2], touches[0][4]))] += 1
+    killed_first, wasted = bomb_fate(lost)
+    fuse_end = blast or stop
+    swing_frames = [f for f, _, other in steps[bomb['index'] + 1:]
+                    if other.split()[0] in SWINGS and end <= f < fuse_end]
+
+    def inside(at, s):          # _overlaps' box (asm:Bomb_CheckBombOrFireVsMonster) without its blast state
+        mx, my = at['x'][s] + (4 if at['attr'][s] & 0x40 else 8), at['y'][s] + 8
+        return abs(at['x'][slot] + 8 - mx) < BLAST_REACH and abs(at['y'][slot] + 8 - my) < BLAST_REACH
+    charged = sum(any(inside(row(f), s) for s in predicted) for f in swing_frames)
+    hit_any = any('bomb' in h[3] and h[0] > end for h in real)
+    return {'room': room, 'wall': wall, 'spoiled': killed_first or wasted, 'killed_first': killed_first,
+            'wasted': wasted, 'lost': {how: count for how, count in lost.items() if count},
+            'swing': bool(swing_frames), 'predicted': len(predicted), 'landed': landed,
+            'nothing': not hit_any and not wall, 'swings': len(swing_frames), 'charged': charged}, own
 
 
 LOST = ('killed first', 'split', 'flash', 'shoved', 'hit, killed later')

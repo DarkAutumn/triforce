@@ -785,6 +785,8 @@ T=".venv/bin/python -m triforce.lab.teacher"                   # no job: these r
 $T table DIR --ref old=DIR2 --ref games=games:FILE [--doors 3_59,3_5b] [--only-flags] [--md F] [--json F]
 $T sweep --read DIR;  $T confirm DIR --read;  $T drops new=DIR old=DIR2 --rooms 7x1c
 $T bombs r1:it2166=DIR r1:it2280=DIR r1:final=DIR r2:it2280=DIR r2:it2394=DIR r2:final=DIR    # reads grouped by run
+$P bombs --games OUT.jsonl DIR... --scan [--limit 500] [--procs 8]    # whole games: a line a game, appended
+$T bombs --games OUT.jsonl [MORE.jsonl ...] --name LABEL [--md F]     # spoiled bombs a game and a win
 $T waits DIR --ref old=DIR2;  $T slots r1=DIR r2=DIR2 --confirm r1=DIR3 r2=DIR4;  $T ledger DIR --slot darknut --ref ...
 $T launch plan.yaml [--run] [--only TEACHER]
 ```
@@ -848,6 +850,32 @@ $T launch plan.yaml [--run] [--only TEACHER]
   difference an effect only where each run has its three reads and every read of one lies beyond every read of the
   other.  With one read a column it says so.  `tables.judge` holds to the same: the bombs wasted decide between two
   sides only with that spread given and a difference beyond twice it.
+- **The bomb read over whole games** (`bombs --games`, `teacher/gamebombs.py`; SpoilWhy and SpoilCount, Dec 23,
+  for the owner's "How many spoiled bombs per run? [...] both spoiled bombs per game, and spoiled bombs per win"):
+  the same rule (`reads.judge_bomb`, `first_touch`, `bomb_fate`) over every room visit of a game from power on.
+  `replay_bombs` reads one room, up to the first room change; a whole game needed five things more, and they are the
+  tool's own now: (1) the loop over the replay's room visits, the frames traced only while a bomb lives; (2) **the
+  bomb's own miss** (a monster its look-ahead caught that the blast never hurt and no other weapon touched, the
+  bomb played to its end), a column of its own; (3) `cut`, a bomb Link left behind or the game ended on; (4) the
+  overworld's **rock walls** (ox2c, ox05), which the game state's `bomb_walls` does not hold: the room's secret
+  flag set during the bomb's life makes it a wall bomb (asm:Secret_RevealAndFlagTileObj); (5) wall against weapon
+  **anchored to the records**: a bomb whose blast opened a wall is a wall bomb only up to the number its visit's
+  record laid at the wall, so a bomb laid to kill that also opened a wall off the route (8x3e) is a weapon bomb,
+  as the records count it (the report prints what the scan's raw rule would give).  A bomb is in one class only:
+  wasted by a swing (the headline: the reward's spoil), then its own miss, then target killed first.  `--scan`
+  with `--games` is a job (about 35 s a game a process; 500 games took 22 to 39 minutes at 8): it appends a line a
+  game to OUT.jsonl and skips a game already there or in a `--skip` file, so a stopped chunk is run again as it
+  was and a set is scanned in chunks (`--limit`), one job after another; `--sample N` scans a random N.  Without
+  `--scan` it prints the tables of the scan files: a game and a win with standard errors over games (bombs used
+  by the records; laid, wasted, own miss, killed first, hurt nothing by the scan), their shares of the weapon
+  bombs, the headline by room, the wins with nothing cheated against the others, and the scan against the
+  replays' own visit records (bombs laid, wall bombs, the look-ahead).  On a one-room replay it gives
+  `replay_bombs`' bombs field for field (`tests/test_lab_teacher.py`).  2.0.5.0's 5,000 games: wasted by a swing
+  2.757 ± 0.026 a game and 3.114 ± 0.032 a win (11.2% of the weapon bombs), the bomb's own miss 0.571 and 0.612,
+  target killed first 1.137 and 1.316; the scan lays the records' count of bombs in 4,643 of the 5,000 games.
+  The headline reads about 8% above the reward's own count where the two were compared bomb by bomb (walkers r1:
+  173 against the env's 160 spoils by a swing), and in 10 of 320 visits checked the scan's prediction (the game
+  played on with no input) and the build's look-ahead at the lay differ: the cause is not found.
 - **The drops and WAIT** (`drops`, `waits`): heart, fairy and bomb drops taken in winning visits, with the hearts
   in and out; WAIT in frames by door.
 - **Several runs of one teacher** (`slots`; the owner, Dec 22; P11): the best single run first; a family, then a

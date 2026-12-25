@@ -11,7 +11,7 @@ import pytest
 
 from triforce.lab import teacher_check as tc
 from triforce.lab.teacher import __main__ as cli
-from triforce.lab.teacher import launch, ledger, play, reads, records, slots, stats, sweep, tables
+from triforce.lab.teacher import gamebombs, launch, ledger, play, reads, records, slots, stats, sweep, tables
 
 S1RUN206 = Path.home() / 'git/triforce-gen69/target/s1run206'
 
@@ -783,3 +783,87 @@ def test_what_a_run_plays_of_the_arrivals(tmp_path):
     names = ['d3first_3_59n_h1_4', 'd3first_3_59n_h2_4', 'd3first_3_59n_h3_4', 'd3first_3_5bw_h1_9']
     assert play.first_of_each_door(names, 2) == ['d3first_3_59n_h1_4', 'd3first_3_59n_h2_4', 'd3first_3_5bw_h1_9']
     assert play.first_of_each_door(names, None) == names
+
+
+# ------------------------------------------------------------------------------------------------ whole games
+
+ONE_ROOM = sorted((Path(__file__).parent / 'fixtures' / 'spoil_aid').glob('*.tfreplay'))    # teachers' arrival replays
+
+
+def test_a_one_room_replay_reads_the_same_as_a_game_as_by_the_room_read(tmp_path):
+    """``gamebombs.game_bombs`` is ``reads.replay_bombs``' rule over every room visit: on a replay of one room its
+    bombs are the room read's field for field, and what it adds is beside them.  The scan appends a line a game and
+    does not scan a game twice."""
+    from .conftest import require_rom
+    require_rom()
+    assert len(ONE_ROOM) == 3
+    bombs = 0
+    for path in ONE_ROOM:
+        theirs = reads.replay_bombs(str(path))
+        found = gamebombs.game_bombs(str(path))
+        assert [{key: bomb[key] for key in their} for bomb, their in zip(found['bombs'], theirs)] == theirs
+        assert len(found['bombs']) == len(theirs)
+        for bomb in found['bombs']:
+            assert not bomb['rock'] and not (bomb['own_miss'] and bomb['wasted'])       # a dungeon; one class only
+            assert set(bomb) - set(theirs[0]) == {'rock', 'own_miss', 'own', 'cut', 'frame', 'visit', 'step', 'cave',
+                                                  'walls'}
+        bombs += len(theirs)
+    assert bombs >= 3
+    out = tmp_path / 'scan.jsonl'
+    assert gamebombs.scan(out, [str(ONE_ROOM[0].parent)], limit=2, procs=1, log=lambda text: None) == 0
+    assert len(gamebombs.load_games([out])) == 2
+    assert gamebombs.scan(out, [str(ONE_ROOM[0].parent)], procs=1, log=lambda text: None) == 0
+    games = gamebombs.load_games([out])
+    assert sorted(game['path'] for game in games) == [str(path) for path in ONE_ROOM]
+    assert len(out.read_text(encoding='utf-8').splitlines()) == 3
+    assert sum(len(game['bombs']) for game in games) == bombs
+    assert gamebombs.scan(out, [str(ONE_ROOM[0].parent)], procs=1, log=lambda text: None) == 0    # nothing left
+    assert len(out.read_text(encoding='utf-8').splitlines()) == 3
+
+
+def _game(name: str, bombs: list, visits: list, cheats=None) -> dict:
+    """A scanned game: ``visits`` as (index, used, placed, laid at the wall, granted)."""
+    rows = []
+    for index, used, placed, wall, granted in visits:
+        row = dict.fromkeys(gamebombs.VISIT_KEYS, 0)
+        row.update(index=index, level=8, room='0x3e', bombs_used=used, bomb_placed=placed, wall_bomb_laid=wall,
+                   cheated_bombs=granted)
+        rows.append([row[key] for key in gamebombs.VISIT_KEYS])
+    return {'path': name, 'ending': 'win' if 'win' in name else 'death', 'frames': 100, 'seed': 0,
+            'cheats': cheats or {}, 'bombs': bombs, 'visits': rows}
+
+
+def _laid(frame: int, visit: int = 0, **fields) -> dict:
+    return {**_bomb(room='8x3e', **{key: value for key, value in fields.items() if key != 'own_miss'}),
+            'own_miss': fields.get('own_miss', False), 'frame': frame, 'visit': visit, 'rock': False, 'own': 0,
+            'cut': False, 'step': 1, 'cave': False, 'walls': [1, 1]}
+
+
+def test_whole_games_split_wall_bombs_by_the_records_and_count_a_game_and_a_win():
+    # visit 0's record laid one bomb at its wall: of the two whose blast opened a wall the first is the wall bomb,
+    # the second (laid to kill, it opened a wall off the route) a weapon bomb, wasted
+    win = _game('00000001-win.tfreplay', [_laid(10, wall=True), _laid(20, wall=True, wasted=True),
+                                          _laid(30, wasted=True), _laid(40, own_miss=True), _laid(50, killed_first=True)],
+                [(0, 6, 5, 1, 2)], cheats={'bombs': 2})
+    lost = _game('00000002-death.tfreplay', [_laid(10)], [(0, 1, 1, 0, 0)])
+    clean = _game('00000003-win.tfreplay', [_laid(10, wasted=True)], [(0, 1, 1, 0, 0)])
+    games = [win, lost, clean]
+    assert gamebombs.split_walls(games) == 1
+    assert [bomb['as_wall'] for bomb in win['bombs']] == [True, False, False, False, False]
+    assert dict(gamebombs.record_counts(win)) == {'used': 6, 'wall': 1, 'weapon': 5, 'granted': 2, 'own': 4,
+                                                  'placed': 5}
+    assert gamebombs.won(win) and not gamebombs.won(lost)
+    text = gamebombs.report(games, 'three games')
+    assert '## three games: 3 games scanned, 2 won' in text
+    # wasted: 2 + 0 + 1 over three games, 2 + 1 over two wins; the standard errors over games
+    assert '| **weapon bombs wasted by a swing** | 1.000 ± 0.577 | 1.500 ± 0.500 |' in text
+    assert "| weapon bombs: the bomb's own miss | 0.333 ± 0.333 | 0.500 ± 0.500 |" in text
+    assert '| weapon bombs: target killed first | 0.333 ± 0.333 | 0.500 ± 0.500 |' in text
+    assert '| · weapon bombs (the scan) | 2.00 ± 1.00 | 2.50 ± 1.50 |' in text
+    assert '| · granted (the records) | 0.67 ± 0.67 | 1.00 ± 1.00 |' in text
+    assert '| 8x3e | 1.000 ± 0.577 | 2.00 | 50% |' in text
+    assert '**Wins with nothing cheated** (1): wasted by a swing 1.000 ± nan a win' in text
+    assert "by it the headline would be 0.667 a game instead of 1.000" in text
+    assert gamebombs.mean_se([1, 2, 3]) == (2.0, pytest.approx(math.sqrt(1 / 3)))
+    share, error = gamebombs.ratio_se([1, 1], [2, 2])
+    assert share == 0.5 and error == 0.0

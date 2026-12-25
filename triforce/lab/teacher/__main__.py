@@ -8,6 +8,8 @@
     sweep --read DIR [--ref ...]                                  the checkpoints side by side and the pick
     confirm DIR --seed S [--episodes N] [--against LABEL,..]      the pick again on fresh seeds (a job; --read: no play)
     bombs [LABEL=]DIR ... [--scan]                                wall and weapon bombs, spoiled, charged swings
+    bombs --games OUT.jsonl DIR|LIST ... --scan [--sample N] [--limit N] [--skip FILE ...]     whole games (a job)
+    bombs --games SCAN.jsonl ... [--name LABEL] [--top N]         spoiled bombs a game and a win, by room
     drops [LABEL=]DIR ... [--rooms 7x1c]                          heart, fairy and bomb drops taken in winning visits
     waits DIR [--ref ...]                                         WAIT in frames by door
     slots NAME=DIR ... [--confirm NAME=DIR ...]                   several runs of one teacher: the team's slots
@@ -25,7 +27,7 @@ import sys
 from pathlib import Path
 
 from . import launch as launching
-from . import ledger, play, reads, records, slots, sweep, tables
+from . import gamebombs, ledger, play, reads, records, slots, sweep, tables
 
 
 def _list(text) -> list:
@@ -216,6 +218,16 @@ def cmd_bombs(args) -> int:
     if args.scan:
         from ...jobs import require_job  # pylint: disable=import-outside-toplevel
         require_job()
+    if args.games:
+        if args.scan:
+            if len(args.columns) < 2:
+                raise SystemExit("bombs --games --scan: OUT.jsonl, then the folders or lists of the games' replays")
+            return 1 if gamebombs.scan(Path(args.columns[0]), args.columns[1:], args.sample, args.sample_seed,
+                                       args.skip, args.limit, args.procs, _log) else 0
+        _emit(args, gamebombs.report(gamebombs.load_games(args.columns),
+                                     args.name or ', '.join(Path(f).stem for f in args.columns), args.top))
+        return 0
+    if args.scan:
         for text in args.columns:
             folder = Path(records.parse_named(text)[1])
             reads.scan(folder / 'replays', folder / reads.BOMBS, args.procs, _log)
@@ -373,6 +385,16 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--seeds', action='store_true',
                    help="a group's reads are runs of other training seeds, not checkpoints: two a group are enough")
     p.add_argument('--procs', type=int, default=12)
+    p.add_argument('--games', action='store_true',
+                   help="whole games (triforce.lab.teacher.gamebombs). With --scan: OUT.jsonl, then folders or lists "
+                        "of their replays; a line a game is appended and a game already scanned is skipped. "
+                        "Without: the tables of the scan files named")
+    p.add_argument('--sample', type=int, default=None, help="--games --scan: a random N of the games")
+    p.add_argument('--sample-seed', type=int, default=gamebombs.SEED)
+    p.add_argument('--skip', nargs='*', default=None, help="--games --scan: games in these scans are not scanned again")
+    p.add_argument('--limit', type=int, default=None, help="--games --scan: at most N games this call")
+    p.add_argument('--name', default=None, help="--games: the tables' title")
+    p.add_argument('--top', type=int, default=10, help="--games: the rooms shown")
     output(p)
     p.set_defaults(func=cmd_bombs)
 
