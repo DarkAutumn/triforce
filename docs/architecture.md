@@ -22,7 +22,7 @@ flowchart LR
 | Crate / module | Owns |
 |---|---|
 | `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)` (controller 2 idle) and `run_frame_pads(buttons, buttons2, render)` (both pads set every frame), `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
-| `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
+| `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). `wand.rs`: the wand and the book, a 100% run's item no action kind names yet (the swing, the magic shot's course and forecast, the book's fire, what each hurts), played by `Executor::execute_wand` / `Session::use_wand` and credited by the look-ahead and the ledger (tests `wand.rs`, `wand_damage.rs`, `attacks.rs`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
 | `crates/env` | `config.rs` (`SpecialistConfig`, `GameData`, cross-file validation), `rewards.rs` + `critic.rs`, `end_conditions.rs`, `observation.rs` (`ObservationBuilder`, schema v2), `objective.rs`, `start_states.rs`, `curriculum.rs`, `specialist_env.rs` (`SpecialistEnv`), `chain.rs` (`ChainEnv`, `Route`, `RoomRecord`, `RunResult`), `explore.rs` (`Explorer`, `AcceptSpec`). |
 | `crates/pool` | Generic threaded `Pool<E: PoolEnv>` (`pool.rs`), buffer layout (`layout.rs`), frame pacing/render control (`control.rs`); `zelda/` holds the Train/Eval/ChainRun envs and pool events. |
 | `crates/triforce-py` | `triforce._native` (PyO3): `Game`, `GameState`, `Change`, `Snapshot`, `Env`, `EnvPool` + `TrainTask`/`EvalTask`/`ChainTask`, `Policy`, `keyed_noise`, `SpecialistConfig`, `CurriculumSpec`, `Explorer`/`AcceptSpec`/`explore_states`, `Replay`/`ReplayPlayer`/`replay_verify|stitch|truncate`, `ReplayFeed`/`ReplayScreen`, `route_steps`, `routes`, `route_alternates`, `game_rooms`, `families`, `specialist_for`, `paths`, `OBS_SPEC` and other constants, exception types. |
@@ -713,6 +713,24 @@ Link's state 0, no knockback, and
   `GameView::lays_ladder`). Room 0x1f's wall gap (X `$80`, Y < `$56`, asm:Tile_GetAtObjOffset@SetTile) is in the room
   model and the mask. The run-time switch off waits while `objectives::stranded` (no exit walkable, one with the
   skips: 0x5f's water), so the clip way holds there.
+- **vertical wrap and the band** (overworld, N, S; the owner's 100% route, Dec 15; zelda-asm/docs/mechanics.md "The
+  vertical wrap and the status bar"): only in a room whose game.yaml entry for the route says `hud: true`
+  (`Room::with_hud`; the `hundred` entries of 0x6b, 0x6c, 0x6d). Link's Y is 8 bits, so past the top and bottom
+  bounds lies a band of 11 grid rows (Y `$E5`-`$FD` below the screen, `$05`-`$35` over the status bar), encoded as
+  tile rows `room::BAND_ROW` + 21..31 (`Room::link_tile`, `GameView::path_tile`); there the game's own lookup
+  (`Room::game_walkable`, asm:Tile_GetAtObjOffset ported for any position, reads past the tile map included) decides
+  the mask and the path search (`Wavefront::compute_hud`; `Wavefront::step` the band's geometry for the target walk).
+  The skips (`clips::hud_target`): the vertical wrap from the play area, T the bound, the macro holding the heading
+  round the band until the lookup stops Link over the status bar more than one grid point past T or brings him round
+  to the opposite bound (`clips::vwrap_at`; 0x6b's X `$B8` ends at Y `$2D`); inside the band its wrap (W, E: 0x6c's
+  from X `$10` ends at X `$F8`) and its block clip (N, S: 0x6d's T = Y `$2D` at X `$28`, the way back onto the play
+  area); all jumps of the path search. A game.yaml W/E exit with `hud: true` is left over the status bar: the
+  objective's targets are the band's edge (`room::band_exit_starts`) and `exit_is_correct` wants Link in the band
+  (0x6b's play-area E edge leads into 0x6c's W pocket). The mask's band rule (`GameView::can_link_move`) is the
+  route's: it holds only on a route that plays a band (`GameMap::plays_band`: a `hud` room in the route's own map),
+  and there in every overworld room, for a Link walked on from a `hud` room's band into its neighbour's; on every
+  other route (`d3first`) MOVE's rule and everything else is unchanged (`crates/zelda/tests/vwrap.rs`,
+  `crates/env/tests/vwrap.rs`, `crates/zelda/tests/any_percent.rs`).
 - **block clip** (dungeon, N or S; no ladder out): not in a doorway, X on the column line and inside the X border
   band, T the first grid point ahead (at most 16 pixels) whose N/S test is blocked by a square that also blocks 8
   pixels further (a 16-pixel square of blocks, statues or wall, never water `$F4`: with the ladder one square of
@@ -843,6 +861,36 @@ ladder clip cut by a Gel or Keese hit, then `MOVE N 16`). `CLIP_STATS` has 7 fie
 **Wrap veto.** `objectives::wraps_into_wrong_exits` drops a wrap when the objective leaves by the landing edge only
 within its game.yaml `span` and the landing row is outside it (0x5b: rows `$B5` and `$BD` vetoed, `$55` and `$5D`
 kept); a wrap whose landing edge the objective doesn't use (it goes S) stays.
+
+### The power bracelet's rocks (`crates/zelda/src/rocks.rs`; for a 100% run, inert today)
+
+No route takes the power bracelet; `zelda::rocks` holds what a 100% run needs of it, tested in the game
+(`crates/zelda/tests/bracelet.rs`) and wired into nothing that today's networks see, are offered or are rewarded.
+The rules (asm:Rock_Update; zelda-asm/docs/items.md "Power Bracelet"): a room's rock is its tile object (slot `$0B`,
+type `$62`, tile `$C8`); it waits for a push only with `InvBracelet` and in the quest its secret belongs to (room
+attribute F bits 7-6). Quest 1's rocks are in overworld rooms 0x1d, 0x23, 0x49 and 0x79 (the four shortcut rooms);
+those of 0x09, 0x11 and 0x1b are quest 2's and never move in quest 1. Link pushes on the rock's column within `$10`
+pixels (his Y + 3), up from below or down from above, never sideways; a press from rest on a push spot starts the
+slide on its third frame, a held one on its first, and a walk up or down the column starts it the frame Link comes
+within reach (with the bracelet a walk through that column pushes the rock unasked). The rock slides `$10` pixels at
+half a pixel a frame (31 frames up, 32 down from the room entry's fraction; `rocks::slide_frames` follows
+asm:Obj_MoveByQSpeed), Link held back while within `$10` of it,
+and on its last frame the stairs appear at the room's shortcut spot (0x1d (`$50`, `$70`), 0x23 (`$40`, `$90`), 0x49
+(`$50`, `$70`), 0x79 (`$90`, `$90`): never where the rock stood; in 0x23 and 0x79 inside a ring of rocks the push
+opens), room flag `$20` is set and the slot empties. The flag puts the stairs back on every later entry; the rock is
+laid out again on its own square, where in 0x23 and 0x79 it closes the ring again. The stairs lead to the shortcut
+cave (mode `$C`): its stairs 1-3 (X `$50`, `$80`, `$B0`, Y `$9D`) lead 1-3 places on in the shortcut list, where Link
+comes out at the room's exit spot facing down.
+
+The module gives the predicates (`movable`, `push_way`, `is_push_direction`, `follows_slide`, `push_spots`), the
+forecast (`push_forecast`, `slide_frames_left`, `link_blocked_by_slide`), what appears (`stairs_spot`, `stairs_shown`,
+`stairs_flag`), the objective's targets (`targets`, in the shortcut rooms only: the stairs where Link can walk to them,
+else the push spots), and the shortcut cave (`in_shortcut_cave`, `shortcut_destination`).
+`Session::set_rock_pushes(true)` (off by default; nothing sets it) offers MOVE N/S into the rock where it pushes and
+has the executor hold such a MOVE behind the slide until it ends, a walk-in MOVE from the frame it starts the slide;
+the executor also waits out the shortcut cave's init like a cave's (mode `$C` with `IsUpdatingMode` clear, a mode no
+route reaches). Wiring the bracelet into the action space, the observation and the objective is the later 100% run's
+integration step.
 
 ## Observation (`crates/env/src/observation.rs`)
 
@@ -1308,9 +1356,10 @@ Bombs ($658), keys ($66E) and rupees ($66D) stay natural (never refilled; `items
 action) except where the room Link is in needs some. **2.0.2.0: memory is edited only when it matters** (the owner,
 Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "What goes into 2.0.2.0"):
 
-- **On demand: bombs, and the arrows' rupees** (`CheatLedger::on_demand`, `cheats::OnDemand`). Where Link must use
-  the item to progress and holds none, the env tells the session (`Session::set_on_demand`, every step with the
-  other masks); the mask lifts the game's own refusal for lack of the item (`actions::compute_action_mask_on_demand`;
+- **On demand: bombs, the arrows' rupees, the blue candle's flame** (`CheatLedger::on_demand`, `cheats::OnDemand`).
+  Where Link must use the item to progress and holds none, the env tells the session (`Session::set_on_demand`,
+  every step with the other masks); the mask lifts the game's own refusal for lack of the item
+  (`actions::compute_action_mask_on_demand`;
   every other rule of the kind stands), a replay's MASKS names it `on-demand`, and `Session::act` writes the one unit
   in just before the chosen action plays, if the mask allows that action (`Change::on_demand`; `previous` already
   holds it; a lenient caller's masked BOMB is played as the game would, with nothing written). A bomb comes selected
@@ -1342,6 +1391,30 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
     facings (N under Gohma, Ganon's brown phase) stand. 8:0x4c's Pols Voices get no arrow at all (its step's
     `arrows: false`, `GameCompletion::step_arrows`, mask reason `arrows-off`; its `requires_rupees: 9` and
     `rupee_reserve: 8` gone: the owner, "Arrows aren't needed in that room").
+  - CANDLE with the blue candle's flame used (the cheated blue candle; the owner, Dec 11, for the 100% route: "If we
+    only have the blue candle and accidently waste its flame [...] let the blue candle go again, but it's now a
+    cheated +1 of blue candles"). **Off on every route**: a route turns it on with routes.yaml's top-level `cheats:
+    {ROUTE: {blue_candle: true}}` (`game_map::Cheats`, `GameCompletion::candle_cheat`); `d3first` doesn't need it
+    (the owner, Dec 11). The blue candle makes one fire a room visit: every fire sets `HasUsedCandle` ($513,
+    `Var::CandleUsed`), asm:Candle_Wield refuses the blue candle while it is set (the red one never), and every room
+    entry zeroes it (asm:Room_EnterCommon). A fire burns a tree only standing, on its last frame (timer 1), its middle
+    within $10 pixels of the tree's on both axes: about 94 frames after the press (asm:Tree_Update, asm:Fire_Update).
+    The rule: Link holds the blue candle (`InvCandle` 1), its flame of the visit is used (`GameView::blue_flame_used`),
+    and a fire made here would burn the tree the objective heads for (`GameCompletion::candle_facings` not 0: the
+    route's `Secret::Burn` tree not yet burned, the objective its stairs, no fire of Link's burning, Link in one of its
+    windows), for a family that plays the candle. CANDLE is then offered toward the tree only (the route's CANDLE
+    facings, the same aim test as the CANDLE mask's), never as a weapon and never in a dungeon. The "unit" is the
+    flame: `cheats::CheatItem::Candles`, whose count is the flame still to make (`CheatItem::count`: 1 with a candle
+    held and the flag clear), written in as the flag cleared (`CheatItem::byte`) and spent by the fire, one cheated
+    candle. A flame given back whose press the game dropped is taken back at once (`CheatLedger::after_action`,
+    counted `returned`), and one whose action ended in another room is returned with nothing written (the room entry
+    cleared the flag: `CheatItem::room_bound`): the flag is the room's, so no flame is ever outstanding between
+    actions and the state contexts and checkpoints carry none. A route step's `grant:` never names candles. Tests:
+    `a_cheated_flame_is_one_cheated_candle`, `the_blue_candle_comes_on_demand_only_for_the_routes_burn`,
+    `the_cheats_switch_is_off_unless_a_route_names_it`, `crates/env/tests/candle_cheat.rs` (0x6d's tree on `d3first`
+    with the switch on for the test: a wasted flame then the cheated one, the stairs, one cheated candle; none off the
+    window, while the wasted fire burns, once burned, at 0x4d's shop tree, with the red candle or the switch off; a
+    dropped press; a room entry's natural flame; the switch inert while the flame is unused).
   - Backtest: `scripts/on_demand_backtest.py` walks saved replays and checks every decision with BOMB legal at 0
     bombs (ARROW at 0 rupees) against the rule, from the replays alone (to be run at the end of 2.0.2.0's training).
   Tests: the ledger's and the env's unit tests (`an_on_demand_bomb_is_one_cheated_use_and_never_returned`,
@@ -1363,7 +1436,10 @@ Nov 28: "I want to stop editing memory to 'prime' bombs"; decisions 2026-11-28 "
   objective follows it, so one-room training (the start state's step) and chains (the step of every room entered)
   agree; off the route there is no key need. The loader refuses a step that skips a key room's key (`treasure: skip`
   or `refuse`) while leaving by a locked door: that wait would never end. A grant taken back unused is counted
-  (`CheatLedger::returned`); the d3first walks assert none (`d3first_walks.rs`);
+  (`CheatLedger::returned`); the d3first walks assert none (`d3first_walks.rs`). **The magic key** (`$664`; Dec 11,
+  for the 100% run) opens every locked door on touch and the game never reads or lowers `InvKeys` for a door again
+  (asm:Door_TouchKey): while it is held no key is needed, granted (by a room or a route step's `grant:`) or counted
+  (`crates/zelda/tests/magic_key.rs`: Dungeons 3, 7 and 9's route doors at 0 and 2 keys);
 - **On need: the shops' rupees:** the game.yaml `requires_rupees: N` amount of a shop's cave the route buys from
   (round 26: 0x44's cave 80 for the wood arrow, 0x34's cave 60 for the food), until a ware is bought there (the
   overworld room's item flag `$10`, set by any purchase) and not while a rupee change is pending (`$67D`/`$67E`: the
@@ -1401,14 +1477,24 @@ the granted units are used first, so a pickup over a cheated bomb still counts t
 (0x2c: Link leaves with exactly the 4 bombs he picked up, 1 cheated). Leaving the room takes back what the room still
 grants, never natural units nor a route's (above); elsewhere counts go up and down
 naturally. Visits count `keys_gained` on natural keys (`CheatLedger::natural`), so a cheated key is no gain.
-Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees): terminal `info['bombs'] = {used}` and
-`info['cheated'] = {bombs, keys, rupees}` → training `bombs/used` and `cheated/bombs`, `cheated/keys`,
-`cheated/rupees` per episode (progress events too); eval records `bombs`, `cheated` and per-visit `bombs_used`,
-`cheated_bombs`/`cheated_keys`/`cheated_rupees` → `mean_bombs_used`, `mean_cheated_<item>` (overall, per room and
-start state) and `visited_rooms` `bombs_used_per_visit`, `cheated_<item>_per_visit` (zelda-map's sidebar shows the
-non-zero ones); chain `RoomRecord.bombs_used`, `cheated_bombs/keys/rupees` and `runner.chain_summary`'s `cheated_<item>`
-totals and `runs_with_cheated_<item>`; room events carry the run's `cheated` dict, shown in the watch player's
-footer (`cheated: 2 bombs, 1 key`, when any): such a game wasn't beaten naturally.
+Reports (`_native.CHEAT_ITEMS` = bombs, keys, rupees: what every route counts): terminal
+`info['bombs'] = {used}` and `info['cheated'] = {bombs, keys, rupees}` → training `bombs/used` and
+`cheated/<item>` per episode (progress events too); eval records `bombs`, `cheated` and per-visit `bombs_used`,
+`cheated_<item>` → `mean_bombs_used`, `mean_cheated_<item>` (overall, per room and start state) and `visited_rooms`
+`bombs_used_per_visit`, `cheated_<item>_per_visit` (zelda-map's sidebar shows the non-zero ones); chain
+`RoomRecord.bombs_used`, `cheated_bombs/keys/rupees` and `runner.chain_summary`'s `cheated_<item>` totals and
+`runs_with_cheated_<item>`; `triforce stats` (`run_stats`) per visit; a replay's CHEATS records and
+VISIT records; room events carry the run's `cheated` dict, shown in the watch player's footer (`cheated: 2 bombs, 1
+key`, when any): such a game wasn't beaten naturally.
+**Which items a record names is the route's** (`zelda::cheats::Counted`, Dec 24; the owner, Dec 22: any% never
+carries 100%'s items): a route whose routes.yaml `cheats:` turns the blue candle's on counts `candles` beside the
+three, and then, only then, its records carry it: `info['cheated']['candles']`, a room record's and a visit's
+`cheated_candles`, a replay's META `cheat_items` (the names its CHEATS `item` byte indexes; a reader knows all
+four, `replay::CHEAT_ITEMS`), `_native.route_cheat_items(route)`, `runner.ROUTE_CHEAT_ITEMS`. The ledger that made
+the counts says which (`ItemCounts::counted`, set from the route when it starts). No route has the cheat, so every
+record today is as it was before the candle cheat was built; the statistics that tabulate cheated items
+(`run_stats`, `room_stats`, `land`'s rule, `evaluate`) read the three and learn a route's own item when a route has
+one.
 
 Bomb use (`zelda::bombs::BombStats`, `_native.BOMB_STATS`, the owner Nov 11): `placed`, `hits` (credited to the placing
 step: every session looks ahead for bombs), `misses` (placed, no hit), `damage` (dealt by those hits, in wood-sword
@@ -1437,6 +1523,44 @@ Digdogger (round 24): RECORDER is offered only where a big Digdogger ($38/$39) h
 starts his split (FluteUsedState $51B rising from 0 with a big one in the room) pays `reward-recorder-split` (0.75)
 once per room and episode; a recorder use is never `penalty-attack-miss`. The small Digdogger ($18) is in
 `enemy::BOSS_KINDS`: its hits pay `reward-boss-hit`, and its death is the boss kill for linger's `boss_kill_steps`.
+
+### Locked doors and the magic key (`crates/zelda/src/locks.rs`)
+
+asm:Door_TouchKey as one rule (`locks::touch_key_door`: open, a door command running, the magic key, no key, a key
+spent, in the game's order) and the predicates the rest asks it: `opens_locked_doors` (the MOVE mask's doorway,
+`GameView::can_pass_doorway`), `locked_doors_open`/`unlockable_doors` (the locked doors the wavefronts take for ways
+through: `env::objective`'s PBRS and `target` wavefront, `linger::room_wavefront`, the re-planner's `walkable`),
+`search_keys` (the key count the key-aware map search plans with: 99 with the magic key) and `key_door_touch` (the
+handler's outcome on the next frame; the look-ahead's `attack::door_touch` runs the same rule). Without the magic key
+each is exactly the key-count rule it replaced (`keys > 0`, `keys`), and no `d3first` state holds it, so today's
+route plans and plays as before. Shutters, bomb walls and false walls never take a key. Emulator-checked in
+`crates/zelda/tests/magic_key.rs`: a locked door of each of the nine dungeons, a frame at a time against
+`key_door_touch`, opens with the magic key on the frames a key opens it in and spends none (at 0 and 3 keys), and is
+saved open in both rooms; with neither it is a wall; the magic key opens no shutter or bomb wall.
+
+### The economy for a 100% run (`crates/zelda/src/shops.rs`, `potion.rs`; Dec 11)
+
+Not on the route and not wired into any action, mask, observation or reward: today's two purchases (0x44's arrows,
+0x34's food) stay a MOVE onto the ware with the rupees topped up by `cheats::shop_need`, and no route takes a potion.
+What a 100% run needs is here as rules and a controller-only driver, proven in the game by
+`crates/zelda/tests/shops.rs` (from the start state each cave is entered through 0x77's cave mouth with the room id
+set to a room of that cave, as `triforce/probe.py` does; a dungeon room by the probe's door method):
+
+- `shops::CAVES`: every overworld cave `$10`-`$23` (selector byte, ware bytes, prices, a first-quest room), checked
+  against the overworld block and the cave's RAM; `cave_flags` builds `CaveFlags` as asm:Cave_Init_SetUpTextAndWares.
+- A purchase: `shops::deal` (asm:Cave_State2TalkOrShopOrDoorCharge: X exact, Y within 5 of `$98`, no debit pending,
+  `InvRupees` >= price, the sword caves' container tests, hints, the money game, the gifts) and `Inventory::take`
+  (asm:Item_Take's classes and caps); `Inventory::after` is the settled inventory. `RupeeCount` is
+  asm:Inv_ChangeRupees frame by frame (one rupee each even frame, the cap of 255 dropping a credit, the floor of 0
+  dropping a debit); `credit`/`debit` the settled purse.
+- `shops::bomb_offer`: the `$4F` seller of level 5 `$17` and level 7 `$48` (+4 capacity, refill, 100 rupees tested
+  on `InvRupees` alone). `shops::money_game`: the order and amounts drawn from `Random+1`/`+2`, the payout.
+  `shops::kills_to_fairy`: the kill counter's fairy at exactly 16 kills since Link was hurt.
+- `potion.rs`: `Refill` (asm:World_FillHearts, 43 frames an empty heart), `can_drink`, the letter's place on the item
+  screen (`letter_selectable`: hidden under a potion) and `selection_after_last_dose`.
+- Drivers (buttons only, any `Nes`): `shops::drive::{until_free, walk_to, walk_onto_ware, buy, until_settled}`,
+  `potion::drive::{drink, show_letter}`, and `submenu::select` (the item screen, the same procedure as the
+  executor's `select_item`, for the items no action uses yet).
 
 ### Lingering (`crates/zelda/src/linger.rs`)
 

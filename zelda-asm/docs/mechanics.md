@@ -21,20 +21,20 @@ Contents (generated; `L` = line in this file):
 - L310 Tile collision and walking half into blocks
 - L367 Screen edges and room transitions
 - L423 Screen wrap (overworld)
-- L512 Grid-point skip: block clip, ladder clip and their run-up
-- L806 Doorways, doors, keys, shutters and bomb walls
-- L863 Push blocks and room secrets
-- L898 Stairs, cellars and caves
-- L941 Lost Woods and Lost Hills (mazes)
-- L956 Special-cased rooms
-- L997 Ladder and raft
-- L1021 Monster spawning, edge spawns and respawn (room history)
-- L1087 Who chases what
-- L1141 Combat: collision boxes, damage, invincibility, knockback, stun
-- L1218 Hearts, rings and death
-- L1255 Room flags and saved state
-- L1284 Level data formats
-- L1297 Second quest differences
+- L522 Grid-point skip: block clip, ladder clip and their run-up
+- L816 Doorways, doors, keys, shutters and bomb walls
+- L873 Push blocks and room secrets
+- L908 Stairs, cellars and caves
+- L951 Lost Woods and Lost Hills (mazes)
+- L966 Special-cased rooms
+- L1007 Ladder and raft
+- L1031 Monster spawning, edge spawns and respawn (room history)
+- L1097 Who chases what
+- L1151 Combat: collision boxes, damage, invincibility, knockback, stun
+- L1228 Hearts, rings and death
+- L1265 Room flags and saved state
+- L1294 Level data formats
+- L1307 Second quest differences
 <!-- /toc -->
 
 # Game modes and the frame loop
@@ -502,6 +502,16 @@ reproduced frame by frame.
 - Down: Link passes `$DD` (`$DC` to `$DE`) to `$E5`. At `$E5` and `$ED` the hotspot Y is `$DD` or more, so there is no look-ahead: they read rows 0 and 1 of columns c + 1 and c + 2. From `$F5` the hotspot Y has wrapped and the look-ahead is back: `$F5` to `$25` read rows 3 to 9 of those columns (row 2 is never read), `$2D` and `$35` rows 0 and 1 of his own columns. `Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) · [c](../c/bank7/tile-collision.c#L71)]
 - Down, traces: room `$67`, X = `$70`: stops at `$E5` (row 0 solid there); Up brings him back to `$DD`, where Down then changes rooms normally. Room `$3D`, X = `$70`: he goes round and comes down from the top edge. [`Tile_GetAtObjOffset@FetchTile`](../asm/bank7/tile-collision.asm#L144)
 
+**The vertical wrap and the status bar** (trace: rooms `$6B`, `$6C`, `$6D`, frame by frame, monsters removed unless said)
+- The run-up and the press are the bottom edge's of "The rule": Link walks down onto Y = `$D5`, two frames later he is at `$D8` (offset 3, fraction `$00`), one frame of Right sends him back to `$D6` (offset `$F9`, `ObjDir` up, `ObjInputDir` right), and from there Down carries him over `$DD` without a test (offset 1 at `$DE`) to `$E5` on the tenth Down frame; from then on he is a walker tested on every grid point, 8 pixels apart: `$ED`, `$F5`, `$FD`, `$05` ... `$2D` on the 15th, 21st, 27th, 33rd ... 63rd frame. `Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](../c/bank5/link-handle-input.c#L208)] `Obj_MoveByQSpeed` [[asm](../asm/bank7/walker-move.asm#L244) · [c](../c/bank7/walker-move.c#L142)]
+- Where he stops is the first grid point whose test (the list above: rows 0-1 and 3-9 of columns c + 1 and c + 2, then rows 0-1 of his own) finds a solid tile. Room `$6B`'s bottom opening is X = `$B0`-`$D0`: from `$B0`, `$C0`, `$C8` and `$D0` he stops at `$E5`, 8 pixels below the bound (row 0 of the next columns is a tree); from `$B8` columns 24-25 are open on rows 0-1 and 3-9 and he stops at `$2D` over the status bar, where row 0 of his own column 23 is a tree. [`Tile_GetAtObjOffset@FetchTile`](../asm/bank7/tile-collision.asm#L144)
+- There he is in play (`GameMode` 5, the room unchanged), his sprite drawn over the status bar's hearts. Facing left or right A swings the sword (Link state `$11`, the sword at Y `$30`) and B uses the item (the candle's fire flies along Y `$2D`); facing up or down neither: Y `$2D` is in the up outer band (Y < `$45`), which is tested facing up and, facing down, as the side behind him. With room `$6B`'s monsters alive he stood 1200 frames at (`$B8`, `$2D`) without a hit: they keep to Y `$4E` and below. `Link_FilterInput` [[asm](../asm/bank5/border-input-mask.asm#L54) · [c](../c/bank5/border-input-mask.c#L37)] [`Link_MaskInputInBorder@MaskButtons`](../asm/bank5/border-input-mask.asm#L133) `Walker_CheckRoomBound` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L298) · [c](../c/bank7/walker-collision-screen-edge.c#L240)]
+- The band past the bounds (Y `$E5`-`$FD` below, `$05`-`$35` over the status bar) is walked like the play area, by the same lookup: a step left or right on Y `$E5`, `$ED`, `$F5`, `$FD`, `$05`, `$0D`, `$15`, `$1D`, `$25`, `$2D` reads row 0, 1 ... 9 of the column after the usual one (X - 8 or X + `$10`, then + 1); on Y `$35` row 0 of the usual column. A step up from `$E5` reads row 21 of his own columns (back into the play area at `$DD`), a step down from `$35` row 1 (into it at `$3D`). No up or down screen edge test matches in the band (they need Y = `$3D` or `$DD`); the left and right ones work as anywhere: from X = `$F0` Right changes the room and he comes in at X = `$00` on the same Y (`$6B` to `$6C` on Y `$2D`). `Tile_GetAtObjOffset` [[asm](../asm/bank7/tile-collision.asm#L97) · [c](../c/bank7/tile-collision.c#L71)] `Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) · [c](../c/bank7/walker-collision-screen-edge.c#L185)]
+- From X = `$F0` and `$F8` the reads can run past the tile map (column 31 and the next): they land on the palette transfer records copied to `$67F0` (`3F 00 20 0F 30 00 12 0F 16 27 ...` up to `$680F`), all below `$89`, so walkable. [`Transfer_MenuPalettesBuf`](../asm/bank6/level-blocks-common-data.asm#L146) [`PlayAreaTiles`](../asm/Variables.inc#L691)
+- Room `$6C`: its wall in columns 10-11 (rows 0-15) is read on every band row, so walking the band from the left he stops at X = `$38`; up from there the column X = `$38` runs round the band to `$E5`. Its other side is reached by the band's own wrap: from X = `$10` on Y `$2D` (or `$25`) the run-up of the left wrap (X `$05`, offset `$FD`, fraction `$80`; Up one frame) takes him over X = `$00` to `$F8` on the tenth Left frame, where his left test reads column 31, a tree, and he stops. From X = `$F8` the up and down tests read past the map: he walks the column freely; Right takes him to X = `$00` (no edge test at `$F8`); on Y `$05` and `$0D` (rows 4-5 of column 31 open) Left takes him to `$F0`, from where Right enters room `$6D` at (`$00`, `$05`) or (`$00`, `$0D`). `Link_CheckScreenEdge` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L243) · [c](../c/bank7/walker-collision-screen-edge.c#L185)] [`Tile_GetAtObjOffset@FetchTile`](../asm/bank7/tile-collision.asm#L144)
+- Room `$6D`, the edge of the band: over the status bar Link reaches X = `$00`-`$88` on Y `$05`-`$0D` and the columns X = `$18`-`$28` down to `$2D` (X = `$28` also on round the band to `$E5`-`$FD`), and nothing in the play area: a step down from Y `$2D` reads row 0 of his own columns, trees but for columns 6-7 (X = `$30`); X = `$30` is reached only on Y `$05` and `$0D`, from where down is shut on `$0D` (row 6 of columns 7-8), and on `$2D` his right test from X = `$28` reads column 8, row 9: a tree. Down held for 120 frames at X = `$18`, `$20` or `$28` moves nothing. `Walker_TestTileAhead` [[asm](../asm/bank7/walker-collision-screen-edge.asm#L138) · [c](../c/bank7/walker-collision-screen-edge.c#L78)]
+- The block clip down at that edge (T = `$2D`) gets him out: from `$1D` (G') to `$25` (G), two frames on to `$28` (offset 3, fraction `$00`), Right one frame (`$26`, offset `$F9`), then Down: he passes `$2D` without a test and stops at `$35` on the tenth Down frame (row 1 of his columns, trees). From X = `$20` or `$28` a step right on `$35` reads row 0 of the usual column, open: on to X = `$30`, where down reads rows 1 and on of columns 6-7, open: he walks into the play area at (`$30`, `$3D`) and down its corridor to rows 4-5 (Y `$55`-`$5D`), the row left of the tree at (`$A0`, `$60`). From X = `$18` the clip leaves him shut in at `$35` (only up). The skip right across X = `$28` on `$2D` (G' `$18`) works too: he stops at `$30` on the tenth Right frame and walks down into the play area. `Link_ModifyDirOnGridLine` [[asm](../asm/bank5/link-handle-input.asm#L338) · [c](../c/bank5/link-handle-input.c#L208)] [`Tile_GetAtObjOffset@FetchTile`](../asm/bank7/tile-collision.asm#L144)
+
 **Why it cannot happen in dungeons**
 - A dungeon screen edge is reached only inside a doorway; everywhere else the room bounds hold Link, a laid ladder aside (`# Screen edges and room transitions`, "Dungeon edges"). [`Walker_Move@CheckBoundary`](../asm/bank7/walker-move.asm#L185) `Doorway_CheckLink` [[asm](../asm/bank5/doorway.asm#L137) · [c](../c/bank5/doorway.c#L83)]
 - In a doorway an input that is only perpendicular is replaced by the facing direction, on every frame: Link keeps walking forward. `Link_ModifyDirInDoorway` [[asm](../asm/bank5/doorway.asm#L52) · [c](../c/bank5/doorway.c#L36)]
@@ -887,7 +897,7 @@ Dungeon rooms only. Each side of a room has one door type from the level block; 
 **Overworld secrets (tile objects in slot `$0B`)**
 - A room has at most one tile object, made from a placeholder square of its layout: rock `$62`, rock wall `$63`, tree `$64`, gravestone `$65`. `RoomLayout_CheckTileObj` [[asm](../asm/bank5/layout-room-ow.asm#L267) · [c](../c/bank5/layout-room-ow.c#L144)] [`RoomLayout_TileObjTypes`](../asm/bank5/layout-room-ow.asm#L59)
 - Attribute F bits 7-6 say whose secret it is (0 both quests, 1 Q1 only, 2 Q2 only); in the other quest the tile object does nothing. `Secret_IsForOtherQuest` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L331) · [c](../c/bank4/rock-wall-tree-secrets.c#L218)]
-- Rock (needs `InvBracelet`) and gravestone (needs nothing): Link's X = object X, |Link Y + 3 - object Y| < `$11`, vertical input exactly toward it; no push timer; they move only up or down, `$10` pixels in 32 frames. `Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) · [c](../c/bank4/rock-wall-tree-secrets.c#L42)] [`Rock_PushDirs`](../asm/bank4/rock-wall-tree-secrets.asm#L51)
+- Rock (needs `InvBracelet`) and gravestone (needs nothing): Link's X = object X, |Link Y + 3 - object Y| < `$11`, vertical input exactly toward it; no push timer; they move only up or down, `$10` pixels in 31 frames up, 32 down. `Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) · [c](../c/bank4/rock-wall-tree-secrets.c#L42)] [`Rock_PushDirs`](../asm/bank4/rock-wall-tree-secrets.asm#L51) `Obj_MoveByQSpeed` [[asm](../asm/bank7/walker-move.asm#L244) · [c](../c/bank7/walker-move.c#L142)]
 - After the push, stairs appear at the room's shortcut position (level info position picked by attribute F bits 5-4), not where the object stood, and room flag `$20` is set. `Rock_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L62) · [c](../c/bank4/rock-wall-tree-secrets.c#L42)] `Room_GetShortcutOrItemXYForRoomId` [[asm](../asm/bank1/bomb-candle-wield.asm#L280) · [c](../c/bank1/bomb-candle-wield.c#L204)]
 - Rock wall: opens to a cave mouth when a bomb in slot `$10` or `$11` is in its blast state `$13` with midpoints less than `$10` pixels apart on both axes. `RockWall_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L214) · [c](../c/bank4/rock-wall-tree-secrets.c#L124)] `Collision_CheckTileObjWeapon` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L304) · [c](../c/bank4/rock-wall-tree-secrets.c#L202)]
 - Tree: becomes stairs when a standing fire (state `$22`) in slot `$10` or `$11` has its timer below 2 (about to go out) within the same distance, midpoints less than `$10` pixels apart (trace, room `$6D`: a fire standing at X `$97` burned the tree on the frame its timer went from 2 to 1; at X `$90`, exactly `$10` away, it did not). `Tree_Update` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L249) · [c](../c/bank4/rock-wall-tree-secrets.c#L151)] `Collision_CheckTileObjWeapon` [[asm](../asm/bank4/rock-wall-tree-secrets.asm#L304) · [c](../c/bank4/rock-wall-tree-secrets.c#L202)]
