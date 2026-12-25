@@ -3220,6 +3220,12 @@ rooms:
   location: '0x4f'
   routes: [hundred-a]
   specialist: goriya  # the 100% route's first part: W -> N, three Blue Goriyas for the magic boomerang, the N bomb wall
+  # The route leaves by the N bomb wall into 0x3f: a path search passes a bomb wall only in a `requires_bombs` room
+  # (or once it is open), so without this the route has no way N here and its walk stops (Dec 25: 12 attempts, none
+  # out). As in every room whose wall a route leaves through (4:0x11, 3:0x4c), it also means BOMB on demand at that
+  # wall with an empty bag (zelda::cheats), counted as a cheated bomb. On `hundred-a` only: the shared room and every
+  # other route are as they were. The owner's bomb rules for the 100% route are not written yet.
+  requires_bombs: true
 - level: 2
   location: '0x5e'
   specialist: goriya
