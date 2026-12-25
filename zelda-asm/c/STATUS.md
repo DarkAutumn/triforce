@@ -38,7 +38,7 @@ run with the default number is owed.
 | `bank2/common-patterns.c` | proven (default sweep) |
 | `bank2/demo-tables-init.c` | proven (default sweep) |
 | `bank2/mode0-demo.c` | proven at sweep 2 (`Mode0Demo_Update_Sub2` reads the save files and formats them; it runs longer than a frame, so it has no recorded calls of its own); the default sweep is owed |
-| `bank2/demo-story-scroll.c` | not proven |
+| `bank2/demo-story-scroll.c` | proven (default sweep) |
 | `bank2/title-animation.c` | proven at sweep 10; the default sweep is owed |
 | `bank2/register-eliminate-init.c` | not proven |
 | `bank2/register-eliminate-update.c` | not proven |
