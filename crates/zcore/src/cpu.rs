@@ -172,7 +172,7 @@ impl Cpu {
     pub const SP_BASE: u16 = 0x0100;
 
     /// Master clocks in a cycle (`start_cycles + end_cycles`, which never change).
-    const MASTER_CLOCKS: u32 = 12;
+    pub(crate) const MASTER_CLOCKS: u32 = 12;
 
     /// `JMP` absolute opcode.
     pub const JMP_ABS: u8 = 0x4C;
@@ -414,7 +414,7 @@ impl Bus {
     /// Whether [`Bus::handle_interrupts`] would leave everything as it is: no interrupt input
     /// high and no interrupt flag up (the DMA bits are not its business).
     #[inline(always)]
-    fn interrupts_quiet(&self) -> bool {
+    pub(crate) fn interrupts_quiet(&self) -> bool {
         !self.apu.irq_pending()
             && !self.ppu.nmi_pending
             && self.cpu.irq_flags.bits() & 0x1F == 0
@@ -433,11 +433,13 @@ impl Bus {
     /// [`Bus::ppu_sync`] to an explicit master clock.
     #[inline(never)]
     pub(crate) fn ppu_sync_to(&mut self, clock: u32) {
-        self.ppu_clock_to(clock);
+        let moved = self.ppu_catch_up(clock);
         if self.ppu.nmi_pending {
             self.irq_quiet = false;
         }
-        self.set_ppu_deadline();
+        if moved {
+            self.set_ppu_deadline();
+        }
     }
 
     /// Sets [`Bus::ppu_deadline`] from the PPU's next VBlank-edge dot.
@@ -450,7 +452,7 @@ impl Bus {
     /// a chip: short of the one whose tick reaches [`Bus::tick_deadline`] and the one whose end reaches
     /// [`Bus::ppu_deadline`].
     #[inline(always)]
-    fn quiet_cycles(&self) -> u32 {
+    pub(crate) fn quiet_cycles(&self) -> u32 {
         let by_apu = self.tick_deadline.saturating_sub(self.apu.master_clock).saturating_sub(1);
         let by_ppu = self.ppu_deadline.saturating_sub(self.cpu.master_clock).saturating_sub(1) / Cpu::MASTER_CLOCKS;
         by_apu.min(by_ppu)
@@ -458,7 +460,7 @@ impl Bus {
 
     /// Counts `n` cycles, at most [`Bus::quiet_cycles`].
     #[inline(always)]
-    fn count_cycles(&mut self, n: u32) {
+    pub(crate) fn count_cycles(&mut self, n: u32) {
         let State { cpu, apu, .. } = &mut self.state;
         cpu.cycle = cpu.cycle.wrapping_add(n);
         cpu.master_clock = cpu.master_clock.wrapping_add(n * Cpu::MASTER_CLOCKS);
@@ -778,16 +780,29 @@ impl Bus {
 
     /// Runs instructions until the frame counter advances (VBlank starts), then synchronizes.
     pub fn clock_frame(&mut self) {
-        // The PPU is caught up between frames; anything may have changed it, the APU or the
-        // interrupt state since.
-        self.set_ppu_deadline();
-        self.tick_deadline = 0;
-        self.irq_quiet = false;
+        self.start_steps();
+        self.finish_frame();
+    }
+
+    /// The instructions up to the start of the next frame, wherever this one stands.
+    pub(crate) fn finish_frame(&mut self) {
         let frame = self.ppu.frame_number();
-        while frame == self.ppu.frame_number() {
-            self.step_instr();
+        if self.units_on() && self.trace.is_none() {
+            while frame == self.ppu.frame_number() {
+                self.run_units();
+                self.step_instr();
+            }
+        } else {
+            while frame == self.ppu.frame_number() {
+                self.step_instr();
+            }
         }
         self.clock_sync();
+    }
+
+    /// One instruction of the interpreter inside a frame, for [`crate::units::judge`].
+    pub(crate) fn step_plain(&mut self) {
+        self.step_instr();
     }
 
     /// Runs the CPU one instruction, leaving the PPU caught up with it.
@@ -987,6 +1002,34 @@ mod tests {
         assert_eq!(lens, [513, 514]);
     }
 
+    /// A catch-up inside an idle line leaves [`Bus::ppu_deadline`] alone: the next edge of vertical blank is where a new
+    /// look would find it, from anywhere in a frame.
+    #[test]
+    fn the_deadline_kept_by_a_catch_up_is_the_one_a_new_look_finds() {
+        use super::*;
+        use crate::ppu::Ppu;
+        let mut kept = 0;
+        for mask in [0x00, 0x1E] {
+            for line in [0u32, 100, 239, 240, 241, 242, 260, 261] {
+                for dot in [0u32, 1, 2, 100, 255, 337, 338, 339, 340] {
+                    for step in 0..12 {
+                        let mut bus = Bus::default();
+                        bus.render = false;
+                        bus.write_mask(mask);
+                        bus.ppu_clock_to((line * 341 + dot) * Ppu::DIVIDER);
+                        bus.set_ppu_deadline();
+                        let before = bus.ppu_deadline;
+                        bus.ppu_sync_to(bus.ppu.master_clock + step * Ppu::DIVIDER);
+                        kept += usize::from(bus.ppu_deadline == before);
+                        let again = bus.ppu.next_event_clock() + Cpu::PPU_OFFSET;
+                        assert_eq!(bus.ppu_deadline, again, "line {line} dot {dot}, {step} dots, $2001 {mask:02X}");
+                    }
+                }
+            }
+        }
+        assert!(kept > 500, "{kept}");
+    }
+
     /// The two DMAs done at once leave what the loop leaves, cycle for cycle: [`Bus::handle_dma`] on two copies of one
     /// console, one of which is told that an interrupt input may be up, which is all it takes to go through the loop.
     #[test]
@@ -1045,7 +1088,7 @@ mod tests {
             bus.tick_deadline = bus.apu.next_clock();
             let halted_at = [0x0010, 0x8000, 0xC123, 0x2002, 0x4016, 0x4015][draw(6) as usize];
 
-            let outcomes = [true, false].map(|quiet| {
+            let mut outcomes = [true, false].map(|quiet| {
                 let mut one = Bus::default();
                 one.load_cart({
                     let mut cart = Cart::empty();
@@ -1062,6 +1105,14 @@ mod tests {
             });
             let bytes = outcomes.each_ref().map(|one| postcard::to_allocvec(&one.state).unwrap());
             assert!(bytes[0] == bytes[1], "round {round}: halted at ${halted_at:04X}, sample {sample}");
+            // And the cycles after it, in which the next fetch, an IRQ or a frame's edge may fall.
+            let after = draw(2000);
+            let bytes = outcomes.each_mut().map(|one| {
+                (0..after).for_each(|_| _ = one.read(0x0010));
+                one.ppu_sync();
+                postcard::to_allocvec(&one.state).unwrap()
+            });
+            assert!(bytes[0] == bytes[1], "round {round}, {after} cycles later: sample {sample}");
             // Rounds in which nothing stood in the way of doing it at once.
             let clear = Bus::repeats_unseen(halted_at) && bus.quiet_cycles() > 520;
             taken[usize::from(sample)] += usize::from(clear);

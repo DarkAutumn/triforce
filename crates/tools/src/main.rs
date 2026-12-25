@@ -56,6 +56,9 @@ enum Cmd {
     LadderDiff {
         /// Golden directory (default: the committed corpus/golden).
         dir: Option<PathBuf>,
+        /// As `tf replay verify --unseen`.
+        #[arg(long)]
+        unseen: Option<PathBuf>,
         #[arg(long)]
         jobs: Option<usize>,
     },
@@ -187,6 +190,10 @@ enum ReplayCmd {
     Verify {
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// With `TRIFORCE_ZCORE_UNITS=check` (every frame on both engines, the whole state): where to write the units
+        /// none of these replays came through.
+        #[arg(long)]
+        unseen: Option<PathBuf>,
         /// Where a replay recorded from a named state file finds it (default: triforce/states).
         #[arg(long)]
         states_dir: Option<PathBuf>,
@@ -328,12 +335,29 @@ fn check_movie_rom(movie: &Movie, rom: &rom::RomInfo, path: &Path) -> Result<()>
     Ok(())
 }
 
+/// With `TRIFORCE_ZCORE_UNITS=check`: how many of the units this process came through; the others go to `unseen`.
+fn units_played(unseen: Option<&Path>) -> Result<()> {
+    use ::zcore::{Engine, units::judge};
+    if Engine::default() == Engine::Check {
+        let (all, never) = (judge::places().len(), judge::unseen());
+        println!("{} of {all} units ran, {} never", all - never.len(), never.len());
+        if let Some(path) = unseen {
+            std::fs::write(path, never.iter().map(|p| format!("{p:X?}\n")).collect::<String>())?;
+        }
+    }
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<i32> {
     let rom = rom::load(cli.rom.as_deref())?;
     match cli.cmd {
         Cmd::Movie { cmd } => movie_cmd(cmd, &rom),
         Cmd::LadderGolden { movies, out, short, jobs: j } => corpus::ladder_golden(&rom, &movies, short, &out, jobs(j)),
-        Cmd::LadderDiff { dir, jobs: j } => corpus::ladder_diff(&rom, &dir.unwrap_or_else(corpus::golden_dir), jobs(j)),
+        Cmd::LadderDiff { dir, unseen, jobs: j } => {
+            let code = corpus::ladder_diff(&rom, &dir.unwrap_or_else(corpus::golden_dir), jobs(j))?;
+            units_played(unseen.as_deref())?;
+            Ok(code)
+        }
         Cmd::Trace { movie, frame, count } => trace(&rom, &movie, frame, count),
         Cmd::Corpus { cmd } => match cmd {
             CorpusCmd::Sync => corpus::sync(),
@@ -795,7 +819,7 @@ fn replay_cmd(cmd: ReplayCmd, rom: &rom::RomInfo) -> Result<i32> {
             println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(0)
         }
-        ReplayCmd::Verify { files, states_dir, jobs: j } => {
+        ReplayCmd::Verify { files, unseen, states_dir, jobs: j } => {
             let rom = ::zcore::Rom::from_ines(&rom.bytes)?;
             let dir = states_dir.unwrap_or_else(|| rom::workspace_root().join("triforce/states"));
             let resolve = |name: &str| std::fs::read(state_path(&dir, name));
@@ -803,17 +827,25 @@ fn replay_cmd(cmd: ReplayCmd, rom: &rom::RomInfo) -> Result<i32> {
             let results = corpus::par_map(&files, jobs(j), |file| {
                 read_replay(file).and_then(|replay| Ok(tfreplay::verify(rom.clone(), replay, &resolve)?))
             });
-            let mut failed = false;
+            let (mut failed, mut frames, mut states) = (0, 0, 0);
             for (file, result) in files.iter().zip(results) {
                 match result {
-                    Ok(r) => println!("{}: ok, {} frames, {} edits, {} states", file.display(), r.frames, r.edits, r.states),
+                    Ok(r) => {
+                        println!("{}: ok, {} frames, {} edits, {} states", file.display(), r.frames, r.edits, r.states);
+                        frames += r.frames as u64;
+                        states += r.states as u64;
+                    }
                     Err(e) => {
-                        failed = true;
+                        failed += 1;
                         println!("{}: {e:#}", file.display());
                     }
                 }
             }
-            Ok(i32::from(failed))
+            let engine = ::zcore::Engine::default().name();
+            // The replays' lines alone are the output.
+            eprintln!("{} replays on {engine}: {failed} failed, {frames} frames and {states} states agreed", files.len());
+            units_played(unseen.as_deref())?;
+            Ok(i32::from(failed > 0))
         }
         ReplayCmd::Clip { files, room, visit, playable, out, states_dir, jobs: j } => {
             let rom = ::zcore::Rom::from_ines(&rom.bytes)?;

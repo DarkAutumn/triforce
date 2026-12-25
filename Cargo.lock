@@ -1694,6 +1694,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "units"
+version = "2.0.6"
+dependencies = [
+ "anyhow",
+ "paths",
+ "test-rom",
+]
+
+[[package]]
 name = "unsafe-libyaml"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2014,6 +2023,7 @@ dependencies = [
  "serde_json",
  "sha1_smol",
  "test-rom",
+ "units",
  "zstd",
 ]
 

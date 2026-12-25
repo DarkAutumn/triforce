@@ -10,8 +10,9 @@ use crate::{
     input::Player,
     mapper::Mapper,
     memory::PrgRom,
+    units::judge,
 };
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// Frame width in pixels (the whole picture, no overscan crop).
 pub const WIDTH: usize = 256;
@@ -113,6 +114,19 @@ impl Rom {
         self.payload_sha1
     }
 
+    /// A console with this cartridge, just powered on.
+    pub(crate) fn console(&self) -> Bus {
+        let mut cart = Cart::from_rom("zelda.nes", &mut &self.bytes[..]).expect("a validated Zelda ROM loads");
+        // Share the ROM's image rather than keep the copy the cart was parsed into.
+        cart.prg_rom = Arc::clone(&self.prg);
+        let mut bus = Bus::new();
+        bus.load_cart(cart);
+        bus.reset(ResetKind::Hard);
+        // Power-on spec (TFMOVIE v1): an empty, zero-filled battery.
+        bus.memory.prg_ram_mut().fill(0);
+        bus
+    }
+
     /// The PRG-ROM image (eight 16 KiB banks, the last one fixed at `$C000`).
     pub fn prg(&self) -> &[u8] {
         &self.bytes[16..]
@@ -183,6 +197,44 @@ impl MachineState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpuJammed;
 
+/// What plays a frame ([`ZCore::set_engine`]). The machine is the same whichever does, every byte and cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// The interpreter alone.
+    Interpreter,
+    /// The game's code as Rust ([`crate::units`]) wherever it can't be told from the interpreter.
+    Units,
+    /// Both, every frame from the same state: a difference panics and names the first wrong unit.
+    Check,
+}
+
+impl Engine {
+    /// Names the engine of every new console of a process: `0` (the default) the interpreter, `1` the units, `check`
+    /// both.
+    pub const ENV: &str = "TRIFORCE_ZCORE_UNITS";
+
+    /// Its name in a run's records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Interpreter => "interpreter",
+            Self::Units => "units",
+            Self::Check => "check",
+        }
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        static CHOSEN: LazyLock<Engine> = LazyLock::new(|| match std::env::var(Engine::ENV).as_deref() {
+            Err(_) | Ok("0") => Engine::Interpreter,
+            Ok("1") => Engine::Units,
+            Ok("check") => Engine::Check,
+            Ok(other) => panic!("{}={other}: 0, 1 or check", Engine::ENV),
+        });
+        *CHOSEN
+    }
+}
+
 /// One Zelda console.
 pub struct ZCore {
     rom: Arc<Rom>,
@@ -193,24 +245,20 @@ pub struct ZCore {
     cycles: u64,
     rendered: bool,
     pixels: Box<[u8; WIDTH * HEIGHT]>,
+    engine: Engine,
 }
 
 impl ZCore {
     /// Power on: CPU RAM $00, battery PRG-RAM zeroed, no frame run yet.
     pub fn power_on(rom: Arc<Rom>) -> Self {
-        let mut cart =
-            Cart::from_rom("zelda.nes", &mut &rom.bytes[..]).expect("a validated Zelda ROM loads");
-        // Share the ROM's image rather than keep the copy the cart was parsed into.
-        cart.prg_rom = Arc::clone(&rom.prg);
-        let mut bus = Bus::new();
-        bus.load_cart(cart);
-        bus.reset(ResetKind::Hard);
-        // Power-on spec (TFMOVIE v1): an empty, zero-filled battery.
-        bus.memory.prg_ram_mut().fill(0);
+        let mut bus = rom.console();
+        let engine = Engine::default();
+        bus.set_units(engine == Engine::Units);
         Self {
             rom,
             cycles: u64::from(bus.cpu.cycle),
             bus,
+            engine,
             frame: 0,
             rendered: false,
             pixels: Box::new([0; WIDTH * HEIGHT]),
@@ -237,8 +285,18 @@ impl ZCore {
         self.bus.input.joypad_mut(Player::One).buttons = buttons;
         self.bus.input.joypad_mut(Player::Two).buttons = buttons2;
         let start = self.bus.cpu.cycle;
+        let units = (self.engine == Engine::Check).then(|| self.play_with_units());
         self.bus.sound.begin_frame(self.bus.apu.cpu_cycle);
-        self.bus.clock_frame();
+        if units.is_some() {
+            self.bus.clock_frame_noting_units();
+        } else {
+            self.bus.clock_frame();
+        }
+        if let Some(both) = units
+            && let Err(what) = judge::differs(&both.1, &self.bus.state, false)
+        {
+            panic!("zcore: frame {}: {what}: {}", self.frame, judge::blame(&mut self.bus, &both.0));
+        }
         self.bus.sound.end_frame(self.bus.apu.cpu_cycle);
         assert!(!self.bus.cpu.corrupted, "zcore: the CPU jammed");
         self.cycles += u64::from(self.bus.cpu.cycle.wrapping_sub(start));
@@ -249,6 +307,26 @@ impl ZCore {
                 *dst = (src & 0x3F) as u8;
             }
         }
+    }
+
+    /// Chooses what plays the frames from here on; a new console has [`Engine::ENV`]'s.
+    pub fn set_engine(&mut self, engine: Engine) {
+        self.engine = engine;
+        self.bus.set_units(engine == Engine::Units);
+    }
+
+    /// The coming frame as the units play it: the state before it, which stands again, and the state after.
+    #[cold]
+    #[inline(never)]
+    fn play_with_units(&mut self) -> Box<(State, State)> {
+        let before = self.bus.state;
+        // A trace is the interpreter's: with one, nothing runs as units.
+        let trace = self.bus.trace.take();
+        self.bus.set_units(true);
+        self.bus.clock_frame();
+        self.bus.set_units(false);
+        self.bus.trace = trace;
+        Box::new((before, std::mem::replace(&mut self.bus.state, before)))
     }
 
     /// Starts or stops keeping each frame's sound events ([`ZCore::sound`]). Emulation is identical either

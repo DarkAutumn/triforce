@@ -1782,6 +1782,25 @@ mod tests {
     use super::{AddrMode, Instr};
     use crate::cpu::Cpu;
 
+    /// The generator of the units has the instructions' names, modes and cycles in a table of its own, so that it builds
+    /// without this crate.
+    #[test]
+    fn the_units_generator_counts_the_same_cycles() {
+        use units::opcodes::{Instr as I, Mode, official};
+        for opcode in 0..=255u8 {
+            let Some((instr, mode, cycles)) = official(opcode) else { continue };
+            let here = Cpu::INSTR_REF[usize::from(opcode)];
+            assert_eq!(cycles, u32::from(here.cycles), "${opcode:02X}");
+            assert_eq!(format!("{instr:?}"), format!("{:?}", here.instr), "${opcode:02X}");
+            let len = match mode {
+                Mode::Imp | Mode::Acc => 0,
+                Mode::Abs | Mode::AbsX | Mode::AbsY | Mode::Ind => 2,
+                _ => 1,
+            };
+            assert!(instr == I::BRK || len == here.addr_mode.operand_len(), "${opcode:02X}");
+        }
+    }
+
     /// `AddrMode::OTH` gathers opcodes that do not share a mode, so naming it from the mode alone
     /// would report `JSR` and the unofficial stores as the same thing.
     #[test]

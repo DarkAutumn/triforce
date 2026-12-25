@@ -38,6 +38,7 @@ use crate::{
     mapper::Mapper,
     memory::{ConstArray, Memory, PRG_ROM_SIZE, PrgRom},
     ppu::{self, Ppu},
+    units::{self, Units},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -73,8 +74,10 @@ pub struct Bus {
     pub(crate) trace: Option<TraceHook>,
     /// The PPU runs behind the CPU and is caught up only when something can observe it (see
     /// [`Bus::ppu_sync`]). CPU master clock at which it must be caught up, checked every cycle,
-    /// because a VBlank-edge dot (one is the frame boundary) may be due. Recomputed on every
-    /// catch-up.
+    /// because a VBlank-edge dot (one is the frame boundary) may be due. It stands
+    /// through a catch-up inside an idle line ([`Bus::ppu_catch_up`]), which moves the PPU's clock
+    /// and its place alike; whoever moves `scanline`, `cycle` or `ppu.master_clock` otherwise calls
+    /// [`Bus::set_ppu_deadline`].
     pub(crate) ppu_deadline: u32,
     /// The APU's `master_clock` from which a CPU cycle has board or APU work to do
     /// ([`Apu::next_clock`], or every cycle while the board counts down a write). Zero (work on
@@ -88,6 +91,8 @@ pub struct Bus {
     /// What a sound synthesizer needs of the APU's register writes ([`crate::sound`]). Written,
     /// never read by the machine, and no part of its state.
     pub(crate) sound: crate::sound::Tap,
+    /// The game's code as Rust ([`crate::units`]): what is mapped where, and whether it runs at all.
+    pub(crate) units: Units,
 }
 
 impl Deref for Bus {
@@ -137,6 +142,7 @@ impl Bus {
             tick_deadline: 0,
             irq_quiet: false,
             sound: crate::sound::Tap::default(),
+            units: Units::new(),
         }
     }
 
@@ -440,6 +446,9 @@ impl Bus {
                 // board counts the cycles after a write.
                 self.ppu_sync();
                 self.tick_deadline = 0;
+                self.units.remap = true;
+            } else if addr >= 0x6000 && units::in_ram_code(usize::from(addr) - 0x6000) {
+                self.units.code_was_written();
             }
             // Data store first, then let the board act on any register the write hit.
             // Destructured so both fields can be borrowed at once.

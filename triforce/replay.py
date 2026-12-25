@@ -41,8 +41,10 @@ def meta(kind: str, models: list, route: Optional[str] = None, stop_at: Optional
     policy index the network that played it, described without any path (``provenance.replay_models``), with the
     outputs each network's decisions keep described once in ``outputs`` (``provenance.OUTPUTS``); the finished
     replay describes a network that made no decision in it by ``BRIEF_MODEL_KEYS`` alone; ``code`` and
-    ``commit``: the checkout that played (``git describe``, ``git rev-parse HEAD``)."""
-    return {'triforce': __version__, 'code': code_version(), 'commit': code_commit(), 'data': data_hash(),
+    ``commit``: the checkout that played (``git describe``, ``git rev-parse HEAD``); ``zcore``: what played its
+    emulator's frames ('interpreter', 'units' or 'check': the same game whichever it was)."""
+    return {'triforce': __version__, 'code': code_version(), 'commit': code_commit(), 'zcore': _native.ZCORE_ENGINE,
+            'data': data_hash(),
             'kind': kind, 'route': route, 'stop_at': stop_at, 'models': models, 'outputs': OUTPUTS, **extra}
 
 

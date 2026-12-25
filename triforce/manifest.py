@@ -103,12 +103,14 @@ def _git(*args) -> Optional[str]:
 
 
 def code() -> dict:
-    """The code that runs: commit, describe, the tracked files that differ from HEAD, branch, version, module."""
+    """The code that runs: commit, describe, the tracked files that differ from HEAD, branch, version, module, and what
+    plays the emulator's frames (``zcore``: 'interpreter', 'units' or 'check'; the same game whichever it is)."""
+    from . import _native  # pylint: disable=import-outside-toplevel
     dirty = _git('diff', '--name-only', 'HEAD')
     stamp = module_build.read_stamp(ROOT) or {}
     return {'commit': _git('rev-parse', 'HEAD'), 'describe': _git('describe', '--always', '--dirty'),
             'dirty': sorted(dirty.splitlines()) if dirty else [], 'branch': _git('rev-parse', '--abbrev-ref', 'HEAD'),
-            'version': __version__,
+            'version': __version__, 'zcore': _native.ZCORE_ENGINE,
             'module': {'sources': stamp.get('sources'), 'sha1': stamp.get('module_sha1'), 'built': stamp.get('built'),
                        'problem': module_build.problem(ROOT)}}
 

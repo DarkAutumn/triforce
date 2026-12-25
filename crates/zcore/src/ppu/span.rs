@@ -69,6 +69,30 @@ impl Ppu {
         }
     }
 
+    /// Runs `dots` dots of a line on which nothing is fetched or drawn, of which none begins or ends the line: the
+    /// background registers shift empty, and a new PPUADDR arrives. False, with nothing done, for any others.
+    #[inline(always)]
+    fn idle_dots(&mut self, dots: u32) -> bool {
+        let from = self.cycle + 1;
+        let to = u32::from(self.cycle) + dots;
+        if self.cycle == 0
+            || to >= u32::from(cycle::END)
+            || self.mask_rendering_enabled && self.is_render_scanline
+            || self.mask_pending_rendering_update
+            || self.mask_prev_rendering_enabled != self.mask_rendering_enabled
+        {
+            return false;
+        }
+        let to = to as u16;
+        self.shift_bg(
+            overlap(from, to, cycle::VISIBLE_START, cycle::VISIBLE_END)
+                + overlap(from, to, cycle::BG_PREFETCH_START, cycle::BG_PREFETCH_END),
+        );
+        self.scroll.delayed_update_by(dots);
+        self.cycle = to;
+        true
+    }
+
     /// Shifts the background tile registers by `n` dots.
     #[inline(always)]
     const fn shift_bg(&mut self, n: u16) {
@@ -186,14 +210,21 @@ impl Bus {
     /// Clocks the PPU forward until it catches up to `clock` master cycles.
     #[inline]
     pub fn ppu_clock_to(&mut self, clock: u32) {
-        let divider = u32::from(self.ppu.clock_divider);
-        let start = self.ppu.master_clock;
-        if start + divider > clock {
-            return;
+        self.ppu_catch_up(clock);
+    }
+
+    /// [`Bus::ppu_clock_to`]; false when no more came to pass than time ([`Ppu::idle_dots`]), so that the next edge of
+    /// vertical blank stands where it stood.
+    #[inline(always)]
+    pub(crate) fn ppu_catch_up(&mut self, clock: u32) -> bool {
+        let dots = clock.saturating_sub(self.ppu.master_clock) / Ppu::DIVIDER;
+        self.ppu.master_clock += dots * Ppu::DIVIDER;
+        let drawn = self.render && self.ppu.is_visible_scanline;
+        if !drawn && self.ppu.idle_dots(dots) {
+            return false;
         }
-        let dots = (clock - start) / divider;
-        self.ppu.master_clock = start + dots * divider;
         self.ppu_run(dots);
+        true
     }
 
     /// Runs `dots` PPU clocks.
@@ -524,6 +555,33 @@ impl Bus {
         self.ppu.spr_zero_visible = self.ppu.spr_range.lines[usize::from(end - 1)] & 1 != 0;
         self.ppu.scanline = end;
         u32::from(end - start) * LINE
+    }
+
+    /// Master clocks from here in which sprite 0 can hardly hit: to the start of the first line that may show a pixel of
+    /// it. `None`: not before a vertical blank edge. A guess for `Bus::pass_over`, which looks before it trusts it.
+    pub(crate) fn clocks_without_a_hit(&self) -> Option<u32> {
+        let ppu = &self.ppu;
+        if ppu.status_spr_zero_hit || !ppu.mask_rendering_enabled || !(ppu.show_bg() && ppu.show_spr()) {
+            return None;
+        }
+        // The pre-render line comes before line 0.
+        let line = match ppu.scanline {
+            line if line < size::HEIGHT => i32::from(line),
+            line if line == ppu.prerender_scanline => -1,
+            _ => return None,
+        };
+        if ppu.zero_may_hit() {
+            return Some(0);
+        }
+        let entry = ppu.oam_entry(0);
+        let y = u16::from(entry[0]);
+        (y..(y + ppu.ctrl_spr_height).min(size::HEIGHT - 1)).filter(|&l| i32::from(l) >= line).find(|&l| {
+            let sprite = self.fetch_sprite(entry, l);
+            sprite.tile_lo | sprite.tile_hi != 0
+        }).map(|l| {
+            let dots = (i32::from(l) + 1 - line) * (i32::from(cycle::END) + 1) - i32::from(ppu.cycle);
+            dots as u32 * Ppu::DIVIDER
+        })
     }
 
     /// At the start of a line on which nothing is fetched, as [`Bus::skip_lines`]: whole lines of the same kind, which

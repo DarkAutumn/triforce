@@ -452,6 +452,8 @@ mod _native {
         m.add("VERSION", include_str!("../../../VERSION").trim())?;
         m.add("REPLAY_VERSION", ::replay::REPLAY_VERSION)?;
         m.add("STATE_VERSION", ::zcore::state_file::VERSION)?;
+        // What plays this process's consoles (`TRIFORCE_ZCORE_UNITS`): in every manifest and every replay's META.
+        m.add("ZCORE_ENGINE", ::zcore::Engine::default().name())?;
         m.add("WATCH_VERSION", zelda::watch::SECTION_VERSION)?;
         m.add("SWING_CHECK_VERSION", zelda::swing_check::VERSION)?;
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;

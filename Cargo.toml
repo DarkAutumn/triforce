@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/zcore",
+    "crates/units",
     "crates/zelda",
     "crates/env",
     "crates/pool",

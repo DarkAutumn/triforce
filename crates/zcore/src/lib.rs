@@ -22,6 +22,9 @@ pub mod mapper;
 pub mod memory;
 #[doc(hidden)]
 pub mod ppu;
+#[doc(hidden)]
+#[allow(missing_docs)]
+pub mod units;
 
 // The TetaNES frame-at-a-time driver and RGBA video filters, kept for the CPU/PPU/APU test-ROM
 // harness (`common::tests`) only.
@@ -35,5 +38,5 @@ pub mod sound;
 pub mod state_file;
 pub mod tracks;
 pub use cpu::{TraceHook, TraceRow};
-pub use machine::{CpuJammed, MachineState, Rom, RomError, ZCore};
+pub use machine::{CpuJammed, Engine, MachineState, Rom, RomError, ZCore};
 pub use state_file::StateFormatError;

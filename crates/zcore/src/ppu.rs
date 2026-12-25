@@ -540,6 +540,9 @@ impl Ppu {
     }
 
     /// Return the current frame number.
+    /// Master clocks in a dot: [`Ppu::clock_divider`], which never changes (`MachineState::validate`).
+    pub(crate) const DIVIDER: u32 = cycle::DIVIDER_NTSC as u32;
+
     #[inline(always)]
     #[must_use]
     pub const fn frame_number(&self) -> u32 {
@@ -611,7 +614,7 @@ impl Ppu {
         let vblank_start = dots_to(self.vblank_scanline, cycle::VBLANK);
         let vblank_end = dots_to(self.prerender_scanline, cycle::VBLANK);
         let dots = vblank_start.min(vblank_end) - 1;
-        self.master_clock + dots * u32::from(self.clock_divider)
+        self.master_clock + dots * Self::DIVIDER
     }
 
     #[inline(always)]
@@ -851,6 +854,13 @@ impl Ppu {
             }
         }
         self.spr_range = range;
+    }
+
+    /// Writes OAM entry `sprite` past the registers.
+    pub(crate) fn set_sprite(&mut self, sprite: u8, bytes: [u8; 4]) {
+        let at = usize::from(sprite & 0x3F) << 2;
+        self.oamdata[at..at + 4].copy_from_slice(&bytes);
+        self.spr_range.valid = false;
     }
 
     /// OAM entry `sprite`: Y, tile, attributes, X.

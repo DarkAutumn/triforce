@@ -402,6 +402,22 @@ impl Memory {
             .expect("PRG_RAM_SIZE bytes")
     }
 
+    /// Maps a 16 KiB ROM bank at `$8000`.
+    #[inline(always)]
+    pub(crate) fn set_low_bank(&mut self, bank: u8) {
+        let base = usize::from(bank) * 0x4000 % PRG_ROM_SIZE;
+        for (i, page) in self.rom_pages[..ROM_PAGES / 2].iter_mut().enumerate() {
+            *page = (base + i * PAGE_SIZE) as u32;
+        }
+    }
+
+    /// Whether cartridge RAM is at `$6000-$7FFF`, whole and writable.
+    pub(crate) fn prg_ram_in(&self) -> bool {
+        const FIRST: usize = 0x6000 >> PAGE_SHIFT;
+        (0..PRG_RAM_SIZE / PAGE_SIZE)
+            .all(|i| self.prg_pages[FIRST + i] == Page::new(PRG_RAM_START + i * PAGE_SIZE, true))
+    }
+
     /// Whether the cart's RAM is battery-backed, and so survives a power cycle.
     #[must_use]
     pub const fn battery_backed(&self) -> bool {

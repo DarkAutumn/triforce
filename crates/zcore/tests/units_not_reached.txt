@@ -1,0 +1,284 @@
+(Bank(0), 994B) never went on at $9952
+(Bank(0), 9999) never went on at $99A0
+(Bank(0), 99A0) never went on at $99E0
+(Bank(0), 99A0) never went on at $99FD
+(Bank(0), 9AFA) never went on at $9AE7
+(Bank(0), 9AFA) never went on at $9B17
+(Bank(0), 9AFA) never went on at $9B25
+(Bank(0), 9AFA) never went on at $9B32
+(Bank(0), 9BAF) never went on at $9BB3
+(Bank(0), 9C83) never went on at $9C93
+(Bank(0), 9C93) never went on at $9C97
+(Bank(0), 9C97) never went on at $9C9B
+(Bank(0), 9C9F) never went on at $9C9D
+(Bank(0), 9CBA) never went on at $9CC6
+(Bank(0), 9CC6) never went on at $9CD2
+(Bank(0), 9CD2) never went on at $9CDE
+(Bank(0), 9D2C) never handed over $9D37
+(Bank(1), 86EA) never went on at $8705
+(Bank(1), 86EA) never went on at $870F
+(Bank(1), 87D1) never went on at $87F2
+(Bank(1), 882B) never handed over $8858
+(Bank(1), 887A) never went on at $730C
+(Bank(1), 89C8) never went on at $89D6
+(Bank(1), 8A2A) never went on at $8A40
+(Bank(1), 8A8E) never went on at $FEB1
+(Bank(1), 8BA6) never went on at $8BB8
+(Bank(1), 8C5A) never went on at $8C6F
+(Bank(1), 8D12) never handed over $8D3A
+(Bank(1), 8D73) never handed over $8D83
+(Bank(1), 8D8E) never handed over $8DB3
+(Bank(1), A018) never went on at $71DE
+(Bank(1), A17C) never went on at $A196
+(Bank(1), A1CE) never went on at $A1D2
+(Bank(1), A1D2) never went on at $A1D6
+(Bank(2), 803E) never handed over $804E
+(Bank(2), 8059) never handed over $807E
+(Bank(2), 962D) never went on at $963E
+(Bank(2), 9686) never went on at $96A2
+(Bank(2), 96DD) never went on at $971F
+(Bank(2), 96DD) never went on at $9724
+(Bank(2), 979F) never went on at $97D8
+(Bank(2), 9830) never handed over $983B
+(Bank(2), 983C) never handed over $9853
+(Bank(2), 9E36) never went on at $9E47
+(Bank(2), 9E6D) never went on at $9E89
+(Bank(2), 9E6D) never went on at $9E95
+(Bank(2), 9E95) never went on at $9E99
+(Bank(2), 9EB2) never went on at $9EB9
+(Bank(2), 9EF0) never went on at $9EFF
+(Bank(2), 9F0D) never handed over $9F20
+(Bank(2), 9F0D) never went on at $9D2A
+(Bank(2), 9F2A) never handed over $9F47
+(Bank(2), 9F2A) never handed over $9F4D
+(Bank(2), 9F57) never went on at $9F57
+(Bank(2), 9F79) never went on at $9F94
+(Bank(2), A04D) never went on at $A0F0
+(Bank(2), A07C) never went on at $A0F0
+(Bank(2), A1C3) never handed over $A1CE
+(Bank(2), A1DD) never handed over $A1E8
+(Bank(2), A2B4) never went on at $A764
+(Bank(2), A2D3) never went on at $A2FC
+(Bank(2), A336) never handed over $A340
+(Bank(2), A336) never went on at $A351
+(Bank(2), A383) never handed over $A391
+(Bank(2), A383) never handed over $A393
+(Bank(2), A383) never handed over $A395
+(Bank(2), A383) never went on at $6DF1
+(Bank(2), A3CB) never handed over $A3DD
+(Bank(2), A3CB) never handed over $A3E0
+(Bank(2), A3CB) never went on at a return or a pointer
+(Bank(2), A410) never handed over $A41A
+(Bank(2), A410) never went on at $A42B
+(Bank(2), A45D) never handed over $A46B
+(Bank(2), A45D) never handed over $A46D
+(Bank(2), A45D) never handed over $A46F
+(Bank(2), A45D) never went on at $9D2A
+(Bank(2), A629) never went on at $EBA1
+(Bank(2), A71F) never went on at $9D2A
+(Bank(2), A741) never went on at $A764
+(Bank(2), A782) never handed over $A78F
+(Bank(2), A782) never handed over $A791
+(Bank(2), A782) never handed over $A793
+(Bank(2), A782) never handed over $A795
+(Bank(2), A782) never handed over $A797
+(Bank(2), A782) never handed over $A799
+(Bank(2), A782) never handed over $A79B
+(Bank(2), A782) never handed over $A79E
+(Bank(2), A782) never handed over $A7A1
+(Bank(2), A7D3) never handed over $A802
+(Bank(2), A9AB) never handed over $A9C2
+(Bank(2), A9AB) never handed over $A9D2
+(Bank(2), AAB9) never went on at $AB3C
+(Bank(2), AE17) never went on at $AE2C
+(Bank(2), AE63) never went on at $AEDF
+(Bank(2), AE8A) never handed over $AE9B
+(Bank(2), AE9F) never went on at $AEBD
+(Bank(3), 80F5) never handed over $811A
+(Bank(4), 8015) never went on at $8019
+(Bank(4), 80D0) never went on at $80DC
+(Bank(4), 8190) never went on at $81AC
+(Bank(4), 8232) never went on at $8262
+(Bank(4), 8232) never went on at $E862
+(Bank(4), 8293) never went on at $8297
+(Bank(4), 82D7) never went on at $82F6
+(Bank(4), 8352) never went on at $8371
+(Bank(4), 8755) never went on at $8759
+(Bank(4), 87A0) never went on at $82AF
+(Bank(4), 8886) never went on at $88C2
+(Bank(4), 8A6D) never went on at $8A86
+(Bank(4), 8AA9) never went on at $8ACA
+(Bank(4), 8ACD) never went on at $8AE4
+(Bank(4), 8B9D) never went on at $8BAD
+(Bank(4), 8B9D) never went on at $EEB8
+(Bank(4), 8CD4) never went on at $7314
+(Bank(4), 8CD4) never went on at $8D09
+(Bank(4), 8D2B) never went on at $8D42
+(Bank(4), 8DB0) never went on at $8DCC
+(Bank(4), 8E71) never went on at $E862
+(Bank(4), 8EEE) never went on at $8F01
+(Bank(4), 8F89) never went on at $8F9C
+(Bank(4), 8FB0) never went on at $F182
+(Bank(4), 9367) never went on at $9377
+(Bank(4), 93B1) never went on at $B179
+(Bank(4), 94D4) never went on at $9501
+(Bank(4), 9599) never went on at $9621
+(Bank(4), 9775) never handed over $977C
+(Bank(4), 99CA) never went on at $99FB
+(Bank(4), 9A87) never went on at $9AAB
+(Bank(4), 9A87) never went on at $9AC3
+(Bank(4), 9EEB) never went on at $9EFC
+(Bank(4), 9F58) never went on at $9F7A
+(Bank(4), A035) never went on at $9F9A
+(Bank(4), A458) never went on at $7C54
+(Bank(4), A69D) never went on at $A6AA
+(Bank(4), A6AA) never went on at $A6B5
+(Bank(4), A6C5) never went on at $A6CB
+(Bank(4), A76B) never went on at $A78C
+(Bank(4), AA8B) never went on at $AAC6
+(Bank(4), AA8B) never went on at $AAD8
+(Bank(4), AA8B) never went on at $AAFA
+(Bank(4), AAEA) never went on at $AAF1
+(Bank(4), ACAA) never went on at $ACBC
+(Bank(4), AF33) never went on at $7D5F
+(Bank(4), AF6D) never went on at $AF71
+(Bank(4), AF71) never went on at $AF75
+(Bank(4), B09F) never went on at $B0F5
+(Bank(4), B0D1) never went on at $B0DB
+(Bank(4), B104) never went on at $B115
+(Bank(4), B1DD) never went on at $B1E4
+(Bank(4), B370) never went on at $B378
+(Bank(5), 805E) never went on at $8062
+(Bank(5), 8062) never went on at $8066
+(Bank(5), 806C) never went on at $8070
+(Bank(5), 807E) never went on at $7021
+(Bank(5), 807E) never went on at $80B3
+(Bank(5), 8208) never went on at $821F
+(Bank(5), 8244) never went on at $8221
+(Bank(5), 8358) never went on at $835C
+(Bank(5), 8397) never went on at $839E
+(Bank(5), 8506) never went on at $8520
+(Bank(5), 852F) never went on at $856D
+(Bank(5), 877B) never went on at $AC16
+(Bank(5), 8B8B) never went on at $8BA8
+(Bank(5), 8C4C) never went on at $8C53
+(Bank(5), 8CF5) never went on at $8CFB
+(Bank(5), 8D01) never went on at $8D0D
+(Bank(5), 8D1B) never went on at $8D51
+(Bank(5), 8ED7) never went on at $8EEF
+(Bank(5), 8EEF) never went on at $8F02
+(Bank(5), 8EEF) never went on at $8F05
+(Bank(5), 8F20) never went on at $8F42
+(Bank(5), 8F20) never went on at $8F72
+(Bank(5), 8FAB) never went on at $8FCD
+(Bank(5), 8FE5) never went on at $901F
+(Bank(5), 91BE) never went on at $91D6
+(Bank(5), 91D1) never went on at $91D6
+(Bank(5), 923A) never handed over $9242
+(Bank(5), 926B) never went on at $928B
+(Bank(5), 9297) never went on at $92C6
+(Bank(5), A434) never went on at $A43C
+(Bank(5), A460) never handed over $A472
+(Bank(5), A4A5) never handed over $A4B7
+(Bank(5), A4C4) never handed over $A4CE
+(Bank(5), A4CF) never handed over $A4D3
+(Bank(5), A4CF) never went on at $A4D5
+(Bank(5), A508) never went on at $A514
+(Bank(5), A514) never went on at $A518
+(Bank(5), A528) never went on at $A545
+(Bank(5), A540) never went on at $A514
+(Bank(5), A74A) never handed over $A75E
+(Bank(5), A7C1) never handed over $A7CF
+(Bank(5), A7C1) never handed over $A7D8
+(Bank(5), A7E0) never handed over $A7EC
+(Bank(5), A86D) never went on at $A877
+(Bank(5), AA2E) never handed over $AA42
+(Bank(5), AA59) never went on at $AA7B
+(Bank(5), AA59) never went on at $AA83
+(Bank(5), AA7B) never went on at $AA83
+(Bank(5), AAF1) never handed over $AAFD
+(Bank(5), AAF1) never handed over $AB06
+(Bank(5), AB0E) never handed over $AB1C
+(Bank(5), AB0E) never handed over $AB27
+(Bank(5), AB5E) never went on at $AB62
+(Bank(5), AB6B) never went on at $AB73
+(Bank(5), AB85) never went on at $ABBB
+(Bank(5), ABBC) never went on at $ABC4
+(Bank(5), B005) never went on at $B009
+(Bank(5), B010) never went on at $B016
+(Bank(5), B026) never went on at $B02A
+(Bank(5), B02A) never went on at $B036
+(Bank(5), B143) never went on at $B147
+(Bank(5), B147) never went on at $B14B
+(Bank(5), B14B) never went on at $B14F
+(Bank(5), B14F) never went on at $B153
+(Bank(5), B323) never went on at $B32F
+(Bank(5), B366) never went on at $B379
+(Bank(5), B3F4) never went on at $B413
+(Bank(5), B49F) never went on at $B4AC
+(Bank(5), B4CF) never handed over $B4E5
+(Bank(5), B4FB) never handed over $B512
+(Bank(5), B5EB) never went on at $B5EF
+(Bank(5), B665) never went on at $B66C
+(Bank(5), B72D) never went on at $B756
+(Bank(5), B7F4) never went on at $B7E0
+(Bank(5), B813) never went on at $B81C
+(Bank(5), B889) never went on at $B872
+(Bank(6), A0D6) never went on at $A0E1
+(Fixed, E5BF) never went on at $E5D2
+(Fixed, E5E2) never handed over $E5F0
+(Fixed, E651) never handed over $E678
+(Fixed, E6B8) never handed over $E6BE
+(Fixed, E6B8) never went on at $E6C0
+(Fixed, E71C) never went on at $E731
+(Fixed, E731) never went on at $E735
+(Fixed, E783) never went on at $E78A
+(Fixed, E7B7) never went on at $E7CB
+(Fixed, E7EE) never went on at $E7FE
+(Fixed, E7FE) never went on at $E848
+(Fixed, E8E9) never handed over $E8F5
+(Fixed, E8F8) never went on at $FFAC
+(Fixed, EA84) never went on at $EA89
+(Fixed, EA98) never went on at $EAC9
+(Fixed, EAAB) never went on at $EAB8
+(Fixed, EAB8) never went on at $EABC
+(Fixed, EDF4) never went on at $EDFA
+(Fixed, EE48) never handed over $EE60
+(Fixed, EE48) never handed over $EE70
+(Fixed, F231) never went on at $F238
+(Fixed, F325) never went on at $F35A
+(Fixed, F3BB) never went on at $F3D1
+(Fixed, F484) never went on at $F411
+(Fixed, F5B6) never went on at $F5D6
+(Fixed, F611) never went on at $F635
+(Fixed, F80E) never went on at $F823
+(Fixed, F882) never went on at $F886
+(Fixed, FA4F) never went on at $FAAE
+(Fixed, FC95) never went on at $FCC7
+(Fixed, FECA) never went on at $FED1
+(Fixed, FEF4) never went on at $FF29
+(Fixed, FFAC) never handed over $FFB0
+(Fixed, FFAC) never handed over $FFB8
+(Ram, 6D7C) never went on at $6D80
+(Ram, 6EB6) never went on at $6EBA
+(Ram, 6EC0) never went on at $6EC4
+(Ram, 6FE8) never went on at $7000
+(Ram, 71BB) never went on at $71CE
+(Ram, 71BB) never went on at $71D2
+(Ram, 735D) never went on at $730C
+(Ram, 73C2) never went on at $73B9
+(Ram, 73C2) never went on at $7404
+(Ram, 73C2) never went on at $7410
+(Ram, 73C2) never went on at $744B
+(Ram, 7413) never went on at $7419
+(Ram, 74E2) never went on at $7507
+(Ram, 7516) never handed over $7526
+(Ram, 752F) never went on at $7543
+(Ram, 752F) never went on at $756A
+(Ram, 7558) never handed over $7565
+(Ram, 7558) never went on at $7566
+(Ram, 77DB) never went on at $77DF
+(Ram, 7B20) never went on at $7B3A
+(Ram, 7B4F) never went on at $7B5B
+(Ram, 7D89) never went on at $7C54
+(Ram, 7EB0) never went on at $7EC0

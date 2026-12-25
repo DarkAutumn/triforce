@@ -114,6 +114,35 @@ impl Mapper {
         dispatch!(self, m => m.write_register(memory, addr, val))
     }
 
+    /// [`Mapper::write_register`] of the bank register (`$E000-$FFFF`), with the cycles the board counts down after it
+    /// already over; whether the register took its five bits. `None`, with nothing done, for a store that does more
+    /// than bring in a bank at `$8000`: bit 7 (a reset of the shift register), a fifth bit that takes cartridge RAM
+    /// away, or a fifth bit on a board that maps otherwise than Zelda plays.
+    ///
+    /// The register's own path maps every window anew from the registers. All but the one at `$8000` are what they
+    /// were: nothing but the registers ever set them.
+    #[inline(always)]
+    pub(crate) fn store_bank_bit(&mut self, memory: &mut Memory, val: u8) -> Option<bool> {
+        let Self::Sxrom(Sxrom { mmc1 }) = self else { return None };
+        debug_assert!(mmc1.write_just_occurred == 0, "a store the board would not take");
+        if val & 0x80 != 0 {
+            return None;
+        }
+        if mmc1.shift_count < 4 {
+            mmc1.write_buffer = mmc1.write_buffer >> 1 | (val & 1) << 4;
+            mmc1.shift_count += 1;
+            return Some(false);
+        }
+        if val & 1 != 0 || !(mmc1.prg_mode && mmc1.prg_bank_select) || mmc1.prg_ram_disabled {
+            return None;
+        }
+        mmc1.prg = mmc1.write_buffer >> 1;
+        mmc1.write_buffer = 0;
+        mmc1.shift_count = 0;
+        memory.set_low_bank(mmc1.prg);
+        Some(true)
+    }
+
     /// Rebuild the page tables from this board's register state.
     pub fn update_banks(&mut self, memory: &mut Memory) {
         dispatch!(self, m => m.update_banks(memory))
@@ -267,6 +296,47 @@ mod tests {
             matches!(err, Error::Unimplemented(4)),
             "expected Unimplemented(4), got {err:?}"
         );
+    }
+
+    /// [`Mapper::store_bank_bit`] beside the register's own path and the two cycles after it, from every state of the
+    /// shift register and both of each mode: the same board and the same windows, or nothing touched.
+    #[test]
+    fn a_bank_bit_at_once_is_the_registers_own_path() {
+        let mut cart = test_utils::page_indexed_cart(128 * 1024, 0);
+        let mapper = Sxrom::load(&mut cart).expect("valid mapper");
+        let (mut taken, mut left) = (0, 0);
+        for case in 0..5 * 32 * 16 * 4u32 {
+            let (mut mapper, mut memory) = (mapper, cart.memory);
+            let Mapper::Sxrom(board) = &mut mapper else { unreachable!() };
+            let mmc1 = &mut board.mmc1;
+            mmc1.shift_count = (case % 5) as u8;
+            mmc1.write_buffer = (case / 5 % 32) as u8;
+            let modes = case / 160 % 16;
+            mmc1.prg_mode = modes & 1 == 0;
+            mmc1.prg_bank_select = modes & 2 == 0;
+            mmc1.prg_ram_disabled = modes & 4 != 0;
+            mmc1.chr_mode = modes & 8 != 0;
+            mmc1.prg = (case % 8) as u8;
+            mapper.update_banks(&mut memory);
+            let val = [0x00, 0x01, 0x80, 0x81][case as usize / 2560];
+
+            let (mut slow, mut slow_memory) = (mapper, memory);
+            slow.write_register(&mut slow_memory, 0xE000, val);
+            slow.clock();
+            slow.clock();
+            let (mut fast, mut fast_memory) = (mapper, memory);
+            let done = fast.store_bank_bit(&mut fast_memory, val);
+            let bytes = |mapper: &Mapper, memory: &Memory| postcard::to_allocvec(&(mapper, memory)).unwrap();
+            if let Some(whole) = done {
+                taken += 1;
+                assert_eq!(whole, case % 5 == 4, "case {case}");
+                assert!(bytes(&fast, &fast_memory) == bytes(&slow, &slow_memory), "case {case}: {fast:?}, {slow:?}");
+            } else {
+                left += 1;
+                assert!(bytes(&fast, &fast_memory) == bytes(&mapper, &memory), "case {case} touched the board");
+            }
+        }
+        assert!(taken > 4000 && left > 4000, "{taken} taken, {left} left");
     }
 
     /// The page tables are part of the `Copy` state and travel with it through serde, so a

@@ -159,6 +159,17 @@ impl Scroll {
         false
     }
 
+    /// `dots` of [`Scroll::delayed_update`].
+    #[inline(always)]
+    pub(crate) const fn delayed_update_by(&mut self, dots: u32) {
+        if self.delay_v_cycles as u32 > dots {
+            self.delay_v_cycles -= dots as u8;
+        } else if self.delay_v_cycles > 0 {
+            self.delay_v_cycles = 0;
+            self.v = self.delay_v;
+        }
+    }
+
     // Increment PPUADDR v by either 1 (going across) or 32 (going down)
     // Address wraps around
     #[inline(always)]

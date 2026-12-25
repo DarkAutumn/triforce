@@ -1,0 +1,13 @@
+[package]
+name = "units"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+paths = { path = "../paths" }
+
+[dev-dependencies]
+test-rom = { path = "../test-rom" }
