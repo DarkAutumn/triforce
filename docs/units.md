@@ -124,9 +124,10 @@ sample timer runs any number of expiries at once. These shortcuts count on deriv
   writes the units none of the games ran; `tf ladder-diff --unseen` does it for the movies. Once a version, some of its
   official games go through it.
 
-**What stood behind turning it on** (Dec 25): the 5,000 official games of 2.0.6.0 (582 million frames) and every
-committed replay ended in the same machine; 54 of those games at the final commit (81 more two commits earlier), 28
-of older versions and all 84 movies had every frame compared, the whole state; 48 official games were the same games
-on both engines; 30 deliberate breakages each failed a test. 165 units no recording ever ran (the fairy's pond, the
-money game, life-or-money, the bomb-capacity man, the game's unused routines): for those the first two rows of the
-table answer.
+**What stood behind turning it on** (Dec 25): the 5,000 official games of 2.0.6.0 (582 million frames), the 1,346 wins
+of the 25,000 uncheated-win games (255 million), 1,400 games of seven older versions (75 million) and every committed
+replay ended in the same machine; 54 official games at the final commit (81 more two commits earlier), 28 of older
+versions and all 84 movies had every frame compared, the whole state; 48 official games were the same games on both
+engines; 30 deliberate breakages each failed a test. The bomb-capacity man's room was played every frame on both
+engines too, 20 bargains in 40 walks. 146 units no recording ever ran (the fairy's pond, the money game,
+life-or-money, the game's unused routines): for those the first two rows of the table answer.
