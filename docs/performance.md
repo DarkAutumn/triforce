@@ -415,7 +415,7 @@ cycles move with what else the machine does, the instructions do not).
 |---|---:|---:|
 | Before | 1,452,000 | 834,000 |
 | Lines nobody looks at, DMAs and the sample timer at once | 998,000 | 677,000 |
-| Zelda's own code as generated Rust (`TRIFORCE_ZCORE_UNITS=1`) | 112,000 | 56,000 |
+| Zelda's own code as generated Rust | 106,000 | 58,000 |
 
 **Lines nobody looks at** (`ppu/span.rs`). The picture chip was 45% of a headless frame. A catch-up that spans whole lines
 now works out what they leave (scroll, sprite slots, the overflow flag) from where they start; it plays the lines on
@@ -431,9 +431,9 @@ cycles up to it and then is the interpreter's own; whatever a unit cannot know (
 bank register, code the game has changed in cartridge RAM) it hands to the interpreter in front of the instruction,
 undone. The game's own code costs about 5 host instructions per instruction, 21,000 a frame.
 
-**The interpreter stays** as the fallback and the judge. `TRIFORCE_ZCORE_UNITS=0|1|check` picks the engine for a process
-(`ZCore::set_engine` for a console); `check` plays every frame on both and stops at the first difference, naming the
-unit. A run's manifest and a replay's META name the engine that played (`zcore`).
+**The interpreter stays** as the fallback and the judge. The units play by default; `TRIFORCE_ZCORE_UNITS=0|1|check`
+picks the engine for a process (`ZCore::set_engine` for a console). `check` plays every frame on both and stops at the
+first difference, naming the unit. A run's manifest and a replay's META name the engine that played (`zcore`).
 
 **Keeping it true.** A change to a chip needs nothing in the units; a change to the four counters or the two deadlines
 changes `units.rs` as well. Both engines share the chips, so comparing them says nothing about a chip: for that the

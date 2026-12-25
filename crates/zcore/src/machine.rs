@@ -209,7 +209,7 @@ pub enum Engine {
 }
 
 impl Engine {
-    /// Names the engine of every new console of a process: `0` (the default) the interpreter, `1` the units, `check`
+    /// Names the engine of every new console of a process: `0` the interpreter, `1` (the default) the units, `check`
     /// both.
     pub const ENV: &str = "TRIFORCE_ZCORE_UNITS";
 
@@ -226,8 +226,8 @@ impl Engine {
 impl Default for Engine {
     fn default() -> Self {
         static CHOSEN: LazyLock<Engine> = LazyLock::new(|| match std::env::var(Engine::ENV).as_deref() {
-            Err(_) | Ok("0") => Engine::Interpreter,
-            Ok("1") => Engine::Units,
+            Ok("0") => Engine::Interpreter,
+            Err(_) | Ok("1") => Engine::Units,
             Ok("check") => Engine::Check,
             Ok(other) => panic!("{}={other}: 0, 1 or check", Engine::ENV),
         });
