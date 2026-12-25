@@ -1972,3 +1972,16 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   Grumble, so every start drawn from them trains and measures a lost room (3% of the door). A harvest should drop, or name, an
   arrival without the item its route step needs (food at 7x28; arrows, the recorder and the raft where a step uses them), and
   `teacher play` should refuse to count one.
+- **Bomb packs left lying (RewardHunt2, Dec 24-25; `~/zelda/research/reward-hunt/DROPS.md`):** 5,490 packs left with room in the
+  bag in 2.0.6.0's 5,000 games (1.10 a game, 0.45 with the bag empty), most of them in six rooms: 7x1a, 1x23, 7x29, 7x1c, 1x44, 2x5e.
+  The pack is the one target the network is shown; the door's 20 outweighs its 0.5, and leaving costs nothing in the goriya and
+  digdogger tasks. Teachers leave them too. Where leaving one fails the episode (`drops-left`) he takes them (Dodongo 4,666 of 4,666,
+  Manhandla 3,882 of 3,886); at 3.0 a pack, 84%. By arithmetic the packs left could cover at most 1.28 of the 4.07 bombs granted a
+  game and make at most 796 more wins clean (264 today). To try, on the owner's word: `endings: {drops-left: soft-failure}` in goriya
+  and boss-digdogger, narrowed (reachable, 4 or fewer in the bag, ticks left for the walk), as a PPO arm from the landed network
+  against its twin; read packs taken, hits, deaths, granted bombs and clean wins.
+- **Smaller notes from the same hunt:** a stall that is a failure still pays at the door when the cutoff is 200 steps away (9x10's
+  stuck visit, six failures paid, worth +1.04 at entry); the Bubble arm of Dec 23 is to be read against the spread between two
+  trainings at one price (0.11 touches a visit at 7x49, 0.22 at 9x10), which its +0.24 and +0.47 at 7x49 still exceed; a far beam
+  kill in a room only crossed costs a win about 8.5 s in all (paying beams only where the room must be fought is agreed, Dec 22).
+  Tools: `reward_score` and `drop_scan` (`crates/pool/examples/`).
