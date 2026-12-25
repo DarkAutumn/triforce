@@ -74,7 +74,11 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      InvLetter=1'` (repeatable) writes them into the first `--poke-states` start states (10) before recording.
      Their cases are counted in the report's `poked` column and marked `poked` in mismatches: equivalence, not
      play; never cite them as what the game does.
-   - `--mutate` runs `--jobs` mutants at a time (4), each to its first failing case.
+   - `--mutate` runs `--jobs` mutants at a time (4), each to its first failing case. The clock kills nothing: a
+     mutant that reaches its time limit beside the others (4 times the clean run) runs again alone with ten
+     times that; the report's `late:` line counts them, and `loops:` names one that still does not end (counted
+     with the killed). Until Dec 25 the first limit was a kill, so a score taken on a loaded machine before
+     then may count a mutant that cannot change a result.
 5. `python3 zelda-asm/tools/asm.py gen` and `python3 zelda-asm/tools/asm.py check --final`: ok.
 6. Commit the file (with names.tsv, accepted.tsv and header changes; not zelda.h) with its numbers in the message:
    calls per tier, agreements, instructions run, branches both ways, mutation score. One commit per file.

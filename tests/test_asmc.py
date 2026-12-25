@@ -121,6 +121,54 @@ def test_mutants_swap_comparisons_and_step_numbers(tmp_path):
     assert [mid for mid, _ in prove.mutants(path, "/* a line added */\n\n" + path.read_text())] == ids
 
 
+def test_a_mutant_is_never_killed_by_the_clock_alone():
+    """Dec 25 (credits.c): two mutants that cannot change a result were scored killed on a loaded machine (job
+    #11555) and survived on a quiet one (#11563): a run past its time limit counted as a kill. A mutant that reaches
+    the limit beside the others is late and runs again alone with ten times the limit; its cases then decide, and
+    only one that still does not end is named `loops`."""
+    prove = load("prove")
+    done = lambda code: subprocess.CompletedProcess([], code, "", "")
+    calls = []
+
+    def runs(*codes):
+        """A mutant's `run`: the given return codes in order, each call's (timeout, cases) noted."""
+        left = list(codes)
+        calls.clear()
+        return lambda timeout, only: (calls.append((timeout, only)), done(left.pop(0)))[1]
+
+    late, fail, ok = prove.TIMED_OUT, 1, 0
+    assert late not in (fail, ok)
+    # Beside the others: a failing case kills, the killers of the latest mutants first; passing every case survives.
+    assert prove.mutant_verdict(runs(fail), 10.0, first=[7, 9])[0] == "killed" and calls == [(10.0, [7, 9])]
+    assert prove.mutant_verdict(runs(ok, fail), 10.0, first=[7])[0] == "killed"
+    assert calls == [(10.0, [7]), (10.0, None)]
+    assert prove.mutant_verdict(runs(ok, ok), 10.0, first=[7])[0] == "survives"
+    assert prove.mutant_verdict(runs(ok), 10.0)[0] == "survives" and calls == [(10.0, None)]
+    # The limit reached, on the killers or on all the cases: late, never killed.
+    assert prove.mutant_verdict(runs(late), 10.0, first=[7])[0] == "late" and len(calls) == 1
+    assert prove.mutant_verdict(runs(ok, late), 10.0, first=[7])[0] == "late"
+    assert prove.mutant_verdict(runs(late), 10.0)[0] == "late"
+    # Alone, with ten times the limit, on every case: the cases decide; still not ended, it loops.
+    assert prove.late_verdict(runs(ok), 10.0) == "survives" and calls == [(prove.LOOP_TIMES * 10.0, None)]
+    assert prove.LOOP_TIMES == 10
+    assert prove.late_verdict(runs(fail), 10.0) == "killed"
+    assert prove.late_verdict(runs(late), 10.0) == "loops"
+
+
+def test_a_harness_past_its_time_limit_is_told_from_a_failing_case(tmp_path):
+    """run_harness: a run stopped at its limit returns TIMED_OUT, a failing case 1 (a stand-in harness that
+    sleeps, and one that fails at once)."""
+    prove = load("prove")
+    (tmp_path / "prg.bin").write_bytes(b"")
+    harness = tmp_path / "harness"
+    harness.write_text("#!/bin/sh\nsleep 5\n")
+    harness.chmod(0o755)
+    assert prove.run_harness(tmp_path, tmp_path / "cases.bin", timeout=0.2).returncode == prove.TIMED_OUT
+    harness.write_text("#!/bin/sh\necho 'case 0 X 0 0 0 FAIL 0 no'\nexit 1\n")
+    run = prove.run_harness(tmp_path, tmp_path / "cases.bin", timeout=5)
+    assert run.returncode == 1 and "FAIL" in run.stdout
+
+
 def test_generated_prototypes_are_current():
     result = subprocess.run([sys.executable, str(ASMC / "protos.py"), "--check"], capture_output=True, text=True)
     if "ROM not found" in result.stdout + result.stderr:
