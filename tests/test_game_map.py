@@ -433,9 +433,10 @@ def test_specialist_tags():
     assert [native.specialist_for(room) for room in own] == [None] * len(own)
     assert [native.specialist_for(room, 'd2first') for room in own] == [None] * len(own)
     d7 = {(7, room, False) for room in (0x79, 0x69, 0x59, 0x49, 0x38, 0x28, 0x18, 0x19, 0x1a, 0x1b, 0x29, 0x2b)}
-    # 2:0x4f (the magic boomerang's Blue Goriyas) is hundred-a's, tagged in its own game.yaml entry.
-    assert {tuple(r) for r in native.families()['goriya']} == {(1, 0x44, False), (1, 0x23, False), (2, 0x5e, False),
-                                                                (2, 0x1e, False), (2, 0x4f, False)} | d7
+    # 2:0x4f (the magic boomerang's Blue Goriyas) and 2:0x3f are hundred-a's alone: tagged in its own game.yaml
+    # entries and listed by its own tasks (specialists/hundred-a/), not by the families every route shares.
+    assert {tuple(r) for r in native.families()['goriya']} == {(1, 0x44, False), (1, 0x23, False),
+                                                                (2, 0x5e, False), (2, 0x1e, False)} | d7
     assert native.specialist_for((2, 0x4f)) is None and native.specialist_for((2, 0x4f), 'd3first') is None
     assert [native.specialist_for(room, 'hundred-a') for room in [(2, 0x4f), (2, 0x3f)]] == ['goriya', 'trap-room']
 
@@ -468,8 +469,8 @@ def test_the_bow_detour_goes_north_from_0x43_and_back():
                       (0x43, False, 'N', 'E', 'stalfos-keese-gel'), (0x44, False, 'W', 'E', 'goriya')]
     assert steps[start + 4]['waypoint'] == 'bow'
     assert native.game_rooms()[(1, 0x7f, True)]['treasure'] == 'bow'
-    assert native.families()['trap-room'] == [(1, 0x22, False), (2, 0x3f, False), (3, 0x4c, False), (3, 0x5a, False),
-                                              (4, 0x02, False), (4, 0x11, False), (6, 0x48, False)]
+    assert native.families()['trap-room'] == [(1, 0x22, False), (3, 0x4c, False), (3, 0x5a, False), (4, 0x02, False),
+                                              (4, 0x11, False), (6, 0x48, False)]
     assert native.families()['equipment-room'] == [(1, 0x7f, True), (3, 0x0f, True), (4, 0x60, True), (5, 0x04, True),
                                                    (5, 0x07, True), (7, 0x4a, True), (7, 0x7b, True), (6, 0x08, True),
                                                    (8, 0x2f, True), (9, 0x60, True), (9, 0x70, True), (9, 0x75, True),

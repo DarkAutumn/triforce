@@ -2277,6 +2277,10 @@ pub struct ChainConfigs {
     pub every: Arc<SpecialistConfig>,
     /// Its own task with the route task's [`TRAINED_FROM_ROUTE_TASK`] keys: a slot whose network trained on it.
     pub trained: Arc<SpecialistConfig>,
+    /// The route task's `rooms:` (the family's own where it names none). A route's task may list rooms beyond the
+    /// family's: the rooms only that route's own game.yaml entries tag with the family (`hundred-a`'s 2:0x4f), so the
+    /// family's file, which every other route's task reads, stays as it is ([`GameData::cross_check`]).
+    pub rooms: Vec<MapLocation>,
 }
 
 /// `own` with `keys` taken from `task` (the route's task, merged; a key the task leaves out: its default).
@@ -2323,7 +2327,11 @@ fn chain_specialists(
             let task = task_value(&path, &mut Vec::new())?;
             let every = overlay(own, &task, &CHAIN_FROM_ROUTE_TASK, &path, map)?;
             let trained = overlay(own, &task, &TRAINED_FROM_ROUTE_TASK, &path, map)?;
-            configs.insert(family.clone(), ChainConfigs { every, trained });
+            let rooms = match task.get("rooms") {
+                Some(_) => overlay(own, &task, &["rooms"], &path, map)?.rooms.clone(),
+                None => own.rooms.clone(),
+            };
+            configs.insert(family.clone(), ChainConfigs { every, trained, rooms });
         }
         if !configs.is_empty() {
             out.insert(route.clone(), configs);
@@ -2487,6 +2495,9 @@ impl GameData {
     }
 
     /// Configs == game.yaml tags == routes.yaml families; every route step's room is tagged with its specialist.
+    /// A route whose own task for a family lists rooms beyond the family's ([`ChainConfigs::rooms`]) keeps the rooms
+    /// only its own game.yaml entries tag: that task lists the family's rooms and the route's, and the family's file
+    /// does not list them (so no other route's task changes when one route adds a room).
     /// `triforce/heart_value.json` is not checked here but where a specialist is handed out ([`Self::specialist`]):
     /// after a route change the data, the route and the fitter (`python -m triforce.heart_value`, which reads the
     /// route through this) must still load to refit it (round 26).
@@ -2502,9 +2513,16 @@ impl GameData {
         for (name, config) in &self.specialists {
             self.chain_hp_in(config, false)?;
             let rooms: BTreeSet<MapLocation> = config.rooms.iter().copied().collect();
-            // The rooms any route plays with the tag (a route's own game.yaml rooms included, phase X).
-            let tagged: BTreeSet<MapLocation> =
-                self.map.played_maps().flat_map(|map| map.rooms_for_specialist(name)).collect();
+            // The rooms any route plays with the tag (a route's own game.yaml rooms included, phase X), but the
+            // rooms a route tags that its own task lists beyond the family's: those are that task's to list. (A
+            // route's task is not otherwise held to its rooms, as it never was: `d3first`'s files are read as before.)
+            let mut tagged: BTreeSet<MapLocation> = self.map.rooms_for_specialist(name).into_iter().collect();
+            for route in self.map.routes.keys() {
+                let own: &[MapLocation] =
+                    self.chain_specialists.get(route).and_then(|tasks| tasks.get(name)).map_or(&[], |task| &task.rooms);
+                let played = self.map.for_route(route).rooms_for_specialist(name);
+                tagged.extend(played.into_iter().filter(|room| rooms.contains(room) || !own.contains(room)));
+            }
             if rooms != tagged {
                 return err(format!(
                     "specialists/{name}.yaml: rooms: {} != game.yaml rooms tagged `specialist: {name}` {}",

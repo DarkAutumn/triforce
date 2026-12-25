@@ -1,5 +1,5 @@
 name: trap-room
-rooms: ['(1, 0x22)', '(2, 0x3f)', '(3, 0x5a)', '(3, 0x4c)', '(4, 0x11)', '(4, 0x02)', '(6, 0x48)']   # 2:0x3f: the 100% route's first part (hundred-a), no start state yet
+rooms: ['(1, 0x22)', '(3, 0x5a)', '(3, 0x4c)', '(4, 0x11)', '(4, 0x02)', '(6, 0x48)']
 start_states: ['1_22*_[0-9]', '3_5a*_[0-9]', '3_4c*_[0-9]', '4_11*_[0-9]', '4_02*_[0-9]', '6_48*_[0-9]']
 success: [exit-correct]
 reward_profile: default

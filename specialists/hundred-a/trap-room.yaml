@@ -1,0 +1,7 @@
+# trap-room@hundred-a: the family's task (specialists/trap-room.yaml, which every other route reads unchanged) with
+# the one room only the 100% route's first part plays: 2:0x3f, four traps and four Blue Keese, crossed S to W
+# (game.yaml's `routes: [hundred-a]` entry tags it). Listed here and not in the family's file, so no any% task changes
+# for it; no `state_routes` until the route's states are installed (specialists/hundred-a/goriya.yaml says why), then
+# `state_routes: [hundred-a]` and '2_3f*_[0-9]'.
+extends: ../trap-room.yaml
+rooms: ['(1, 0x22)', '(2, 0x3f)', '(3, 0x5a)', '(3, 0x4c)', '(4, 0x11)', '(4, 0x02)', '(6, 0x48)']

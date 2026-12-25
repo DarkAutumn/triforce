@@ -32,6 +32,14 @@ fn copy_data() -> tempfile::TempDir {
         )
         .unwrap();
     }
+    // And `hundred-a`'s own tasks: they list the rooms only that route tags (2:0x4f, 2:0x3f), which the families'
+    // files leave to them (`GameData::cross_check`).
+    let own = tmp.path().join("specialists/hundred-a");
+    std::fs::create_dir_all(&own).unwrap();
+    for entry in std::fs::read_dir(repo.join("specialists/hundred-a")).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, own.join(path.file_name().unwrap())).unwrap();
+    }
     tmp
 }
 

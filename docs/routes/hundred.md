@@ -372,9 +372,11 @@ steps move to `hundred-a`, which takes the name `hundred` when the draft is empt
 - Level 4's block was split so that the three routes share what they play alike: `dungeon-4` (to the island),
   `dungeon-4-key` (0x11 N for 0x01's key: `d2first`, `d3first`), `dungeon-4-gleeok` (every route).
 - game.yaml: `hundred-a` joins `d3first`'s own entries of 0x76 (the wrap), 3:0x4a, 3:0x69 (the line) and 0x3d (the
-  Armos cave); its own entries tag 2:0x4f (goriya) and 2:0x3f (trap-room), and `specialists/goriya.yaml` and
-  `specialists/trap-room.yaml` list them (a family's rooms are its tags; neither room has a start state or a task
-  that draws it; `trap-room@d3first` inherits the list). Both tags are the lead's or the owner's to change.
+  Armos cave); its own entries tag 2:0x4f (goriya) and 2:0x3f (trap-room), and its own tasks list them:
+  `specialists/hundred-a/goriya.yaml` and `trap-room.yaml`, each the family's task with the family's rooms and that
+  one (Dec 24; the loader's cross-check lets a route's own task list the rooms only that route tags). The families'
+  own files, which every `d3first` task reads, do not name them: no any% task changes for a 100% room. Neither room
+  has a start state yet. Both tags are the lead's or the owner's to change.
 - No plain way for the lake (0x3e's wrap exit into 0x3d only): none is built any more (the owner, Nov 18). The bomb
   reserves are d3first's numbers at the same doors, carried over and decided by no one for this route; it has no
   `bomb_rules:`.
