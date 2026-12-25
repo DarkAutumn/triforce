@@ -1011,7 +1011,7 @@ git's `replays/`, whose record says 30:21.051 by its own board frames, 109,443).
 record run below is from other seeds. **Against 2.0.5.0**, paired by seed with its two sets on the same seeds (`triforce
 stats speed --base`, jobs #11427, #11428): seeds 2500-4999 +23.4 ± 1.2 points, −38.3 ± 1.1 s in the 1,419 games both won;
 seeds 0-2499 +19.3 ± 1.1 points, −39.7 ± 1.0 s in 1,526. Uncheated wins +4.5 ± 0.5 and +3.1 ± 0.5 points (264 against
-75). **Bombs** (1,000 of the 5,000 games, drawn at random): 1.94 ± 0.05 spoiled by a swing a game and 2.02 ± 0.05 a win
+75). **Bombs** (all 5,000 games): 1.98 ± 0.02 spoiled by a swing a game and 2.09 ± 0.02 a win
 (2.0.5.0 2.76 ± 0.03 and 3.11 ± 0.03 by the same count, over its 5,000), 7.4% of the weapon bombs laid against 11.2%; 47.6
 and 49.9 bombs used (43.8 and 50.1). Over all 5,000, 4.07 cheated a game (4.34) and 4.30 a win (4.83): Manhandla 3x4d
 down to 3,025 from 5,017, 7x19 up to 2,895 from 1,005.
