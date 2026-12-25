@@ -422,14 +422,15 @@ now works out what they leave (scroll, sprite slots, the overflow flag) from whe
 which sprite 0 could hit, the line in front of them and the last one. A sprite DMA of work RAM in vertical blank is one
 copy, a sample fetch one step, and the DMC's timer runs any number of its expiries at once.
 
-**Zelda's own code as Rust** (`crates/units` writes it, `zcore::units` runs it). `cargo run --release -p units -- write`
-reads the ROM and `zelda-asm`'s labels and writes one Rust function for every straight run of the game's instructions, a
-*unit*: 4,309 of them in `crates/zcore/src/units/`. A unit does what its instructions do to registers, flags and memory
-and takes off their cycles; it starts only when the longest way through it ends before anything else in the console can
-happen (`Bus::quiet_cycles`), and goes on into the next unit by a jump. An access of a chip at a fixed address counts the
-cycles up to it and then is the interpreter's own; whatever a unit cannot know (a pointer into the chips, a reset of the
-bank register, code the game has changed in cartridge RAM) it hands to the interpreter in front of the instruction,
-undone. The game's own code costs about 5 host instructions per instruction, 21,000 a frame.
+**Zelda's own code as Rust** (`crates/units` writes it, `zcore::units` runs it; the design: `docs/units.md`).
+`cargo run --release -p units -- write` reads the ROM and `zelda-asm`'s labels and writes one Rust function for every
+straight run of the game's instructions, a *unit*: 4,309 of them in `crates/zcore/src/units/`. A unit does what its
+instructions do to registers, flags and memory and takes off their cycles; it starts only when the longest way through
+it ends before anything else in the console can happen (`Bus::quiet_cycles`), and goes on into the next unit by a
+jump. An access of a chip at a fixed address counts the cycles up to it and then is the interpreter's own; whatever a
+unit cannot know (a pointer into the chips, a reset of the bank register, code the game has changed in cartridge RAM)
+it hands to the interpreter in front of the instruction, undone. The game's own code costs about 5 host instructions
+per instruction, 21,000 a frame.
 
 **The interpreter stays** as the fallback and the judge. The units play by default; `TRIFORCE_ZCORE_UNITS=0|1|check`
 picks the engine for a process (`ZCore::set_engine` for a console). `check` plays every frame on both and stops at the

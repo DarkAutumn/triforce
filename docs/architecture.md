@@ -21,7 +21,8 @@ flowchart LR
 
 | Crate / module | Owns |
 |---|---|
-| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)` (controller 2 idle) and `run_frame_pads(buttons, buttons2, render)` (both pads set every frame), `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. |
+| `crates/zcore` | Zelda-only NES core (MMC1), cut down from TetaNES (`UPSTREAM.md`), hardware timing. `machine.rs`: `Rom::from_ines`, `ZCore` (`power_on`, `reset` (the console's RESET button), `run_frame(buttons, render)` (controller 2 idle) and `run_frame_pads(buttons, buttons2, render)` (both pads set every frame), `pixels`/`rgb`, `ram`/`prg_ram`, `poke`, `snapshot`/`restore` of a `Copy` `MachineState`). `state_file.rs`: `TFZSTATE` `.state` files (version 7: opaque sections beside the machine, version 6 still read; "State files" below; the session's side, the watch's section, is `crates/zelda/src/state_file.rs`); gzip (legacy stable-retro) files raise `StateFormatError`. `units.rs`, `units/`: Zelda's own code as generated Rust, what plays by default ("What plays a frame" below). |
+| `crates/units` | Writes `crates/zcore/src/units/` from the ROM and the labels of `zelda-asm` (`cargo run --release -p units -- write`; `write-each` for the proof). No dependency on `zcore`. |
 | `crates/zelda` | Game model and session, ported from the old Python stack: `vars`/`tables` (RAM variables, game data), `enums.rs` (object ids and `ObjectClass`, the one classifier), `game.rs` (`GameView`: Link, enemies, items, projectiles, hazards), `room`/`room_state`/`tiles` (wavefront, doors, tile grid), `actions.rs` (`Action`, `ActionMask`, `compute_action_mask`), `executor.rs` (option executor: timed options, interrupts, uncontrollable skip), `blocks.rs` (shield collisions), `change.rs` + `ledger.rs` (`Change`, look-ahead `FutureCreditLedger`), `cheats.rs`, `room_entry.rs`, `game_map.rs` (`game.yaml`/`routes.yaml`), `objectives.rs` (`GameCompletion`), `hearts.rs`, `linger.rs`, `visits.rs`, `session.rs` (`Session`). `wand.rs`: the wand and the book, a 100% run's item no action kind names yet (the swing, the magic shot's course and forecast, the book's fire, what each hurts), played by `Executor::execute_wand` / `Session::use_wand` and credited by the look-ahead and the ledger (tests `wand.rs`, `wand_damage.rs`, `attacks.rs`). The `Nes` trait (`nes.rs`) abstracts the core so tests can run on zcore or a scripted double. `graphics/` (the video's): rooms, tile maps, palettes, monsters' spawn places and sprite draws decoded from the ROM without the emulator, proven against it by `tests/room_graphics.rs`, `room_monsters.rs`, `room_sprites.rs`. |
 | `crates/env` | `config.rs` (`SpecialistConfig`, `GameData`, cross-file validation), `rewards.rs` + `critic.rs`, `end_conditions.rs`, `observation.rs` (`ObservationBuilder`, schema v2), `objective.rs`, `start_states.rs`, `curriculum.rs`, `specialist_env.rs` (`SpecialistEnv`), `chain.rs` (`ChainEnv`, `Route`, `RoomRecord`, `RunResult`), `explore.rs` (`Explorer`, `AcceptSpec`). |
 | `crates/pool` | Generic threaded `Pool<E: PoolEnv>` (`pool.rs`), buffer layout (`layout.rs`), frame pacing/render control (`control.rs`); `zelda/` holds the Train/Eval/ChainRun envs and pool events. |
@@ -4662,6 +4663,25 @@ For planning a part of the game before any of it is built (Nov 13; `docs/routes/
   key door, bomb wall, shutter on its side, stairs with what the cellar holds or where the tunnel leads); the
   Labels overlay (each room's id, flags, monsters, treasure and the selected route's notes); dungeon rooms without
   a savestate are pictured through the probe.
+
+## What plays a frame (`crates/zcore/src/units.rs`, `crates/units`; Dec 25)
+
+A **unit** is a Rust function that does the work of a straight run of the game's own instructions, with their exact cycles.
+There are 4,309, generated from the ROM's bytes and the disassembly's labels and committed. `Bus::finish_frame` runs units
+while the interrupt inputs are quiet, no DMA waits and the unit's longest way ends before the next deadline of the sound
+unit or the picture chip (`Bus::quiet_cycles`); the interpreter plays everything else, one instruction at least after every
+run of units. The machine after a frame is the interpreter's, every byte and cycle, so states, replays and digests do not
+depend on it.
+
+| `TRIFORCE_ZCORE_UNITS` | `zcore::Engine` | |
+|---|---|---|
+| unset, `1` | `Units` | The units, and the interpreter where they hand over |
+| `0` | `Interpreter` | The interpreter alone: the fallback |
+| `check` | `Check` | Both from the same state every frame; the first difference panics and names the unit |
+
+It is kept true by a test of every unit beside the interpreter, by the committed goldens on both engines, and by whole
+games in `check` once a version. The design, the rules of a hand-over, the picture chip's shortcuts and what to do when
+zcore changes: `docs/units.md`. What it costs and gains: `docs/performance.md`, "zcore speed (Dec 25)".
 
 ## Emulator verification (`tf`, `corpus/`)
 

@@ -1,6 +1,6 @@
 //! The game's own code as Rust: what [`Bus::clock_frame`] runs wherever it cannot be told from the interpreter.
 //!
-//! `tf units write` turns every instruction the disassembly knows into a **unit**, a function that does the work of a
+//! `crates/units` turns every instruction the disassembly knows into a **unit**, a function that does the work of a
 //! straight run of instructions on the machine's own RAM, with the registers in its arguments and the cycles it may
 //! still take in `left`. A unit goes on to the next one by a call in tail position. Nothing here is state: the
 //! machine between two instructions is the one the interpreter would have left, byte for byte, and

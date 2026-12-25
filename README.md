@@ -148,7 +148,8 @@ Trained models aren't checked in either (they're too big), so watching the agent
   `docs/experiments/round*.md` and `docs/experiments/backlog.md`.
 - Design and status: `docs/architecture.md` (modules and contracts), `docs/decisions.md` (departures from
   the design), `docs/progress.md` (Phase 0–2 status, historical), `docs/performance.md` (training throughput: benchmarks,
-  profiles, `scripts/train_bench.sh` / `scripts/profile_train.sh`), `docs/rust-actor.md` (the agent acting in
+  profiles, `scripts/train_bench.sh` / `scripts/profile_train.sh`), `docs/units.md` (what plays a frame: Zelda's own
+  code as generated Rust inside zcore), `docs/rust-actor.md` (the agent acting in
   Rust: rollouts, plays, replay files).
 - Game knowledge: `docs/ram-catalog.md` (RAM features), `docs/routes/d3first.md` and `docs/routes/d2first.md` (the
   two routes; `docs/route.md` is the old milestone1 route),
