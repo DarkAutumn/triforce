@@ -73,7 +73,8 @@ u8 Song_PrepareEnvelope(u8 *duty_byte /*X*/, u8 *sweep_byte /*Y*/)
 u8 Song_ShapeVolume(u8 envelope_offset /*Y*/)
 {
     u8 volumes = Song_EnvelopeVolumes[envelope_offset];
-    if ((SongEnvelopeSelector & Selector_LowNibbles) && (volumes & 0x0F) != 0)
-        return (volumes & 0x0F) | Sq_ConstantVolume;
+    u8 low = volumes & 0x0F;
+    if ((SongEnvelopeSelector & Selector_LowNibbles) && low != 0)
+        return low | Sq_ConstantVolume;
     return volumes >> 4 | Sq_ConstantVolume;
 }

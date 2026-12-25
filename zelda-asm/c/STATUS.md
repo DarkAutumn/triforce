@@ -57,7 +57,7 @@ run with the default number is owed.
 | `bank0/tune1-and-samples.c` | not proven |
 | `bank0/note-emit-vibrato.c` | proven (default sweep) |
 | `bank0/drive-song.c` | not proven |
-| `bank0/song-note-tables.c` | not proven |
+| `bank0/song-note-tables.c` | proven (default sweep) |
 
 ## Caveats
 
