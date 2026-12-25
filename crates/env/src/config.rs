@@ -1643,6 +1643,12 @@ pub struct SpecialistConfig {
     /// (`rewards::score_step`).
     #[serde(default)]
     pub endings: IndexMap<String, String>,
+    /// `drops_left_narrow: true` (Dec 25, the narrowed `drops-left`; DROPS.md §6): the task's `drops-left` ending
+    /// (which `endings` must name) fires only for a pack Link could walk to from where he stands, with ticks for the
+    /// walk and a margin, while his own bombs are 4 or fewer (`objective::bombs_left_in_reach`). Default false: the
+    /// ending as round 43 has it; absent from the JSON (the pinned task hashes) while false.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub drops_left_narrow: bool,
     #[serde(default = "default_profile")]
     pub reward_profile: String,
     #[serde(default)]
@@ -1942,6 +1948,12 @@ impl SpecialistConfig {
                     ),
                 ));
             }
+        }
+        if self.drops_left_narrow && !self.endings.contains_key(DROPS_LEFT) {
+            return Err(fail(
+                "drops_left_narrow",
+                format!("narrows the {DROPS_LEFT:?} ending, which endings must name (as a failure)"),
+            ));
         }
         if !REWARD_PROFILES.contains(&self.reward_profile.as_str()) {
             return Err(fail(
@@ -2398,8 +2410,8 @@ pub const CHAIN_FROM_ROUTE_TASK: [&str; 1] = ["obs"];
 /// ledger's wall-grant rule and the aimless score. `max_steps` and `no_progress_steps`: the room's step budget and its
 /// quiet-step cutoff, as the episode had them. `one_room`: a fresh observation (history reset) on every room entry.
 /// The rest stays the family's own and is never read by a chain: `rooms` (only a reward track's), `success`,
-/// `endings`, `no_damage_steps` (the chain has its own stall rule), `start_states`, `state_routes`, `route`,
-/// `ram_randomization`, `curriculum`, `harvested_*`, `demos`, `warm_start`, `notes`.
+/// `endings`, `drops_left_narrow`, `no_damage_steps` (the chain has its own stall rule), `start_states`,
+/// `state_routes`, `route`, `ram_randomization`, `curriculum`, `harvested_*`, `demos`, `warm_start`, `notes`.
 pub const TRAINED_FROM_ROUTE_TASK: [&str; 7] =
     ["obs", "items", "clips", "reward", "max_steps", "no_progress_steps", "one_room"];
 
@@ -3164,6 +3176,46 @@ mod tests {
         assert_eq!(load("merged.yaml").ram_randomization.room_kills.len(), 1, "an empty mapping keeps the base's");
         let kept = load("kept.yaml").ram_randomization;
         assert_eq!(kept.staged_rooms(None), [((7, 0x1a), (1, 2))]);
+    }
+
+    /// `drops_left_narrow` (Dec 25, the narrowed `drops-left`): off unless named and absent from the JSON (the pinned
+    /// task hashes) while off; on, only beside a `drops-left` ending, and written. A per-task overlay over a family
+    /// that names no `drops-left` (goriya, boss-digdogger) turns both on in one file, its `endings` merged with the
+    /// family's own.
+    #[test]
+    fn drops_left_narrow_is_off_unless_named_and_needs_the_ending() {
+        let off = minimal("").unwrap();
+        assert!(!off.drops_left_narrow && off.to_json().get("drops_left_narrow").is_none());
+        assert!(!minimal("drops_left_narrow: false").unwrap().drops_left_narrow);
+        let e = minimal("drops_left_narrow: true").unwrap_err().0;
+        assert!(e.contains("drops_left_narrow") && e.contains("drops-left"), "{e}");
+        assert!(minimal("drops_left_narrow: maybe\nendings: {drops-left: soft-failure}").is_err());
+        let on = minimal("drops_left_narrow: true\nendings: {drops-left: soft-failure}").unwrap();
+        assert!(on.drops_left_narrow);
+        assert_eq!(on.to_json()["drops_left_narrow"], serde_json::json!(true));
+        assert_eq!(SpecialistConfig::from_json(on.to_json(), Some(&GameMap::builtin())).unwrap(), on);
+
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write("family.yaml", "name: t\nrooms: ['(1, 0x73)']\nsuccess: [exit-correct]\nendings: {exit-wrong: hard-failure}\n");
+        let family = dir.path().join("family.yaml");
+        // As `ppo_tasks.py --set 'goriya={"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}'`
+        // writes it (yaml.safe_dump, the family's file by its absolute path).
+        write(
+            "overlay.yaml",
+            &format!(
+                "drops_left_narrow: true\nendings:\n  drops-left: soft-failure\nextends: {}\n",
+                family.display()
+            ),
+        );
+        write("narrow-only.yaml", &format!("drops_left_narrow: true\nextends: {}\n", family.display()));
+        let load = |name: &str| SpecialistConfig::from_file(&dir.path().join(name), Some(&GameMap::builtin()));
+        let task = load("overlay.yaml").unwrap();
+        assert!(task.drops_left_narrow);
+        assert_eq!(task.endings.get(DROPS_LEFT).map(String::as_str), Some(SOFT_FAILURE));
+        assert_eq!(task.endings.get("exit-wrong").map(String::as_str), Some(HARD_FAILURE), "the family's own stays");
+        assert!(load("narrow-only.yaml").is_err(), "the ending must be named too");
+        assert!(!load("family.yaml").unwrap().drops_left_narrow);
     }
 
     /// `ram_randomization.reasons` names hearts and bombs draw settings only, and says something.

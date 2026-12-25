@@ -444,8 +444,12 @@ pub fn score_step(
         map: c.map,
         linger_tail_steps: c.quiet_steps,
     });
-    // Round 43 (`endings: {drops-left: ...}`, Manhandla and Dodongo): a correct exit that leaves wanted bombs lying.
-    if ending.as_deref() == Some(EXIT_CORRECT) && config.endings.contains_key(DROPS_LEFT) && drops_left(c) {
+    // Round 43 (`endings: {drops-left: ...}`, Manhandla and Dodongo): a correct exit that leaves wanted bombs lying
+    // (with `drops_left_narrow`, only packs he could walk to and take whole).
+    if ending.as_deref() == Some(EXIT_CORRECT)
+        && config.endings.contains_key(DROPS_LEFT)
+        && drops_left(c, config.drops_left_narrow)
+    {
         ending = Some(DROPS_LEFT.to_owned());
     }
     // 2.0.5.1 (`endings: {whirlwind-missed: ...}`, ow-zora's dock warps): the step's whirlwind went by without Link.
@@ -582,10 +586,16 @@ pub fn price_predictions(
 pub const PRICED_SUBSET_ENTRIES: usize = 6;
 
 /// The step leaves its room with wanted bomb drops lying behind ([`crate::objective::bombs_left_behind`] of the state
-/// before the exit, with the bag as that state's objective counted it).
-pub fn drops_left(c: &Critique) -> bool {
-    c.change.previous.full_location() != c.change.state.full_location()
-        && crate::objective::bombs_left_behind(&c.change.previous, c.prev_objective.own_bombs) > 0
+/// before the exit, with the bag as that state's objective counted it); `narrow` (the task's `drops_left_narrow`):
+/// only those [`crate::objective::bombs_left_in_reach`] counts, by that state's objective.
+pub fn drops_left(c: &Critique, narrow: bool) -> bool {
+    let before = &c.change.previous;
+    before.full_location() != c.change.state.full_location()
+        && if narrow {
+            crate::objective::bombs_left_in_reach(before, c.prev_objective) > 0
+        } else {
+            crate::objective::bombs_left_behind(before, c.prev_objective.own_bombs) > 0
+        }
 }
 
 /// The step ends with its room's whirlwind gone by without Link ([`zelda::whirlwind::missed`]: made by a play of this

@@ -345,6 +345,9 @@ pub struct GameplayCritic {
     /// The task names `drops-left` in its `endings` (round 43, Manhandla and Dodongo): an exit leaving wanted bombs
     /// lying pays no exit reward, as that ending ends it ([`crate::rewards::drops_left`]).
     pub drops_left_ends: bool,
+    /// The task's `drops_left_narrow`: [`Self::drops_left_ends`] counts only the packs Link could walk to and take
+    /// whole ([`crate::objective::bombs_left_in_reach`]).
+    pub drops_left_narrow: bool,
     /// `reward.keep_fairy` (2.0.4.0, W6): a kill that throws the 16th-kill fairy away pays no hit reward
     /// ([`GameplayCritic::withheld`]), and taking a fairy pays `reward-gained-fairy`
     /// ([`GameplayCritic::critique_fairy`]).
@@ -424,6 +427,7 @@ impl GameplayCritic {
             bomb_catch_min: 0,
             neutral_retreat: true,
             drops_left_ends: false,
+            drops_left_narrow: false,
             keep_fairy: false,
             cellar_keese: false,
             correct_locations: HashSet::new(),
@@ -480,6 +484,7 @@ impl GameplayCritic {
         critic.key_waste = config.reward.key_waste;
         critic.neutral_retreat = config.endings.get(RETREAT).is_none_or(|outcome| outcome == NEUTRAL);
         critic.drops_left_ends = config.endings.contains_key(DROPS_LEFT);
+        critic.drops_left_narrow = config.drops_left_narrow;
         critic.keep_fairy = config.reward.keep_fairy;
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
@@ -1509,7 +1514,7 @@ impl GameplayCritic {
         }
         // Round 43: leaving a carrier alive where the step's carriers come first pays no exit (`carrier-left`), nor
         // leaving wanted bombs lying where the task ends that (`drops-left`).
-        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c);
+        let left_behind = self.drops_left_ends && crate::rewards::drops_left(c, self.drops_left_narrow);
         if exit_taken_is_correct(c.map, change, c.prev_objective, curr)
             && !c.prev_objective.carriers_first()
             && !left_behind

@@ -2208,6 +2208,12 @@ exit that leaves wanted bombs lying in the room (`objective::bombs_left_behind`:
 size, the drop not about to vanish) ends the episode as that failure, with no exit reward (`rewards::score_step`, the
 critic). Leaving a carrier alive where the route step says `carriers: fight` ends it `carrier-left` (a soft failure;
 `zelda::objectives::Objective::carriers_first`). Neither is a chain's: a chain goes on along the route.
+`drops_left_narrow: true` beside it (Dec 25, off by default and absent from the task's JSON while off; refused without
+`drops-left` named) narrows that ending (`objective::bombs_left_in_reach`, `~/zelda/research/reward-hunt/DROPS.md` §6):
+in the state the exit step starts from, only a pack Link can walk to from where he stands by the target rule's own
+reach test (`objective::walk_distance`), with ticks for that walk and a margin (ticks × 2 ≥ tiles × 6 + 30 frames),
+while his own bombs are 4 or fewer. Live monsters are not read. A per-task overlay turns it on in one file:
+`{"endings": {"drops-left": "soft-failure"}, "drops_left_narrow": true}`.
 A task may name `whirlwind-missed` the same way (2.0.5.1, ow-zora's d3first task, its two dock warps; only as a
 failure): the step on which the room's whirlwind has left the screen without Link (`zelda::whirlwind::missed`: summoned
 this visit, no whirlwind object left, Link not carried; `rewards::whirlwind_missed`) ends the episode as that failure,

@@ -3899,3 +3899,159 @@ fn other_weapons_pay_as_without_the_term() {
     let r = critique(&mut by_damage(), &counted(step(&cave, &cave, "SWORD N"), &[(2, 1)], &[(1, 4)]));
     assert_eq!(names(&r), ["penalty-attack-cave"]);
 }
+
+// --- Dec 25: the narrowed `drops-left` (`drops_left_narrow`; ~/zelda/research/reward-hunt/DROPS.md §6) ---
+
+/// A pack on Link's row in [`Ram::new`]'s 0x44, a few tiles W of him (an open floor in a synthetic image: tile 0
+/// walks everywhere).
+const PACK_NEAR: (u8, u8) = (64, 141);
+/// Beyond [`water_wall`].
+const PACK_FAR: (u8, u8) = (192, 141);
+
+/// `ram` with a dropped bomb pack (object type $60, item BOMBS) in object slot $B at `at`, `ticks` lifetime ticks left.
+fn pack(ram: &Ram, at: (u8, u8), ticks: u8) -> Ram {
+    let mut r = ram.clone();
+    let slot = 0xB;
+    r.0[tables::OBJ_ID.0 + slot] = 0x60;
+    r.0[tables::OBJ_STATUS.0 + slot] = zelda::enums::item::BOMBS as u8;
+    r.0[tables::ITEM_TIMER.0 + slot] = ticks;
+    r.0[tables::OBJ_POS_X.0 + slot] = at.0;
+    r.0[tables::OBJ_POS_Y.0 + slot] = at.1;
+    r
+}
+
+/// `ram` with water from the top of the room to the bottom in columns 18 and 19: Link (column 15) can't walk to
+/// [`PACK_FAR`] (column 24).
+fn water_wall(ram: &Ram) -> Ram {
+    let mut r = ram.clone();
+    let tiles = tables::TILE_LAYOUT.0;
+    for column in [18, 19] {
+        r.0[tiles + column * 22..tiles + column * 22 + 22].fill(zelda::room::WATER_TILE);
+    }
+    r
+}
+
+/// goriya's task (it names no `drops-left`) with the ending named (`named`) and `drops_left_narrow` (`narrow`).
+fn drops_config(named: bool, narrow: bool) -> SpecialistConfig {
+    let mut config = (*common::game_data().specialist("goriya").unwrap()).clone();
+    assert!(!config.endings.contains_key(env::end_conditions::DROPS_LEFT) && !config.drops_left_narrow);
+    if named {
+        config.endings.insert(env::end_conditions::DROPS_LEFT.into(), env::rewards::SOFT_FAILURE.into());
+    }
+    config.drops_left_narrow = narrow;
+    config
+}
+
+/// The objective of the exit E with `own` of Link's own bombs (`Objective::own_bombs`: a granted one is not his).
+fn bag_objective(own: i32) -> Objective {
+    Objective { own_bombs: own, ..objective(&[EAST]) }
+}
+
+/// The step from `before` to `after` (an exit E into 0x45 unless `after` stays) scored under `config`.
+fn drops_scored(config: &SpecialistConfig, before: &Ram, after: &Ram, own: i32) -> env::rewards::Scored {
+    let change = step(before, after, "MOVE E 8");
+    let objective = bag_objective(own);
+    let mut critic = GameplayCritic::for_config(config).unwrap();
+    let mut ends = EndConditions::new(&config.rooms, &config.success, config.one_room, None, None, 2000);
+    let c = Critique {
+        change: &change,
+        map: &MAP,
+        prev_objective: &objective,
+        objective: &objective,
+        prev_wavefront: None,
+        wavefront: None,
+        quiet_steps: 0,
+    };
+    score_step(config, &mut critic, &mut ends, &c, 1.0, 1, &change.state, &HeartContext::default()).unwrap()
+}
+
+/// Link's walking distance to the pack of `ram` by the target rule's reach test (`objective::walk_distance`).
+fn pack_distance(ram: &Ram, own: i32) -> Option<i32> {
+    let state = ram.view();
+    let item = state.items.iter().find(|it| it.id == zelda::enums::item::BOMBS).expect("a pack");
+    let tiles: Vec<Target> = item.take_tiles(state.link_bounds()).into_iter().map(Target::Tile).collect();
+    env::objective::walk_distance(&state, &bag_objective(own), &tiles)
+}
+
+/// DROPS.md §6's cases: (case, the state the exit starts from, the state it ends in, Link's own bombs, the RAM's
+/// bombs, does `drops-left` fire as round 43 has it, does the narrowed form fire).
+fn drops_cases() -> Vec<(String, Ram, Ram, i32, u8, bool, bool)> {
+    let room = Ram::new().with(Var::BombMax, 8);
+    let near = pack(&room, PACK_NEAR, 0xFF);
+    let d = pack_distance(&near, 4).expect("the near pack is walked to");
+    assert!(d > 0, "{d}");
+    // ticks × 2 ≥ d × 6 + 30 frames: 3d + 15 ticks just do.
+    let enough = u8::try_from(3 * d + 15).unwrap();
+    let walled = water_wall(&room);
+    let far = pack(&walled, PACK_FAR, 0xFF);
+    assert_eq!(pack_distance(&far, 4), None, "beyond the water");
+    assert!(pack_distance(&pack(&room, PACK_FAR, 0xFF), 4).is_some(), "without the water it is walked to");
+    let mut crowded = near.clone();
+    for slot in 1..=3 {
+        crowded.enemy(slot, enemy::RED_GORIYA, 0x30 + 0x20 * slot as u8, 0x60);
+    }
+    let out = |ram: &Ram| ram.room(EAST);
+    let mut cases = vec![
+        ("the bag full of his own bombs".to_owned(), near.clone(), out(&near), 8, 8, false, false),
+        ("a granted bomb in a bag at 4 of his own".to_owned(), near.clone(), out(&near), 4, 8, true, true),
+        ("the bag at 4, a reachable pack with ticks".to_owned(), near.clone(), out(&near), 4, 4, true, true),
+        ("an empty bag, a reachable pack with ticks".to_owned(), near.clone(), out(&near), 0, 0, true, true),
+        ("a pack out of reach".to_owned(), far.clone(), out(&far), 4, 4, true, false),
+        (format!("{enough} ticks: the walk of {d} tiles and the margin"), pack(&room, PACK_NEAR, enough),
+            out(&room), 4, 4, true, true),
+        (format!("{} ticks: too few for the walk and the margin", enough - 1), pack(&room, PACK_NEAR, enough - 1),
+            out(&room), 4, 4, true, false),
+        ("a pack with under 16 ticks".to_owned(), pack(&room, PACK_NEAR, 15), out(&room), 4, 4, false, false),
+        ("a vanished pack".to_owned(), room.clone(), out(&room), 4, 4, false, false),
+        ("a pack that falls during the exit step".to_owned(), room.clone(), out(&near), 4, 4, false, false),
+        ("a pack that fell one decision before he leaves".to_owned(), near.clone(), out(&room), 4, 4, true, true),
+        ("a reachable pack among live monsters".to_owned(), crowded.clone(), out(&crowded), 4, 4, true, true),
+    ];
+    for own in 5..=8 {
+        cases.push((format!("the bag at {own} of 8"), near.clone(), out(&near), own, own as u8, own < 8, false));
+    }
+    cases
+}
+
+/// Off (the default), `drops-left` is round 43's for every case of DROPS.md §6's table: a correct exit ends
+/// `drops-left` (a soft failure, no exit reward) wherever a pack of 16+ ticks lies and the bag has room for one of
+/// his own; never where the task does not name the ending.
+#[test]
+fn drops_left_off_the_narrow_form_is_round_43s() {
+    let (named, plain) = (drops_config(true, false), drops_config(false, false));
+    for (case, before, after, own, held, fires, _) in drops_cases() {
+        let (before, after) = (before.with(Var::Bombs, held), after.with(Var::Bombs, held));
+        let scored = drops_scored(&named, &before, &after, own);
+        let want = if fires { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
+        assert_eq!(scored.ending.as_deref(), Some(want), "{case}");
+        assert_eq!(scored.rewards.contains("reward-new-location"), !fires, "{case}: {:?}", names(&scored.rewards));
+        if fires {
+            assert_eq!(scored.outcome, Some(env::rewards::SOFT_FAILURE), "{case}");
+            assert!(scored.terminated, "{case}");
+        }
+        let scored = drops_scored(&plain, &before, &after, own);
+        assert_eq!(scored.ending.as_deref(), Some(EXIT_CORRECT), "{case}: the ending not named");
+        assert!(scored.rewards.contains("reward-new-location"), "{case}");
+    }
+}
+
+/// `drops_left_narrow: true`: the ending fires only for a pack Link could walk to (the target rule's reach test),
+/// with ticks for the walk and a margin (ticks × 2 ≥ tiles × 6 + 30 frames), while his own bombs are 4 or fewer;
+/// the state before the exit step as before, the live monsters unread.
+#[test]
+fn drops_left_narrow_fires_only_for_a_pack_he_could_walk_to_and_take_whole() {
+    let narrow = drops_config(true, true);
+    for (case, before, after, own, held, _, fires) in drops_cases() {
+        let (before, after) = (before.with(Var::Bombs, held), after.with(Var::Bombs, held));
+        let scored = drops_scored(&narrow, &before, &after, own);
+        let want = if fires { env::end_conditions::DROPS_LEFT } else { EXIT_CORRECT };
+        assert_eq!(scored.ending.as_deref(), Some(want), "{case}");
+        assert_eq!(scored.rewards.contains("reward-new-location"), !fires, "{case}: {:?}", names(&scored.rewards));
+        if fires {
+            assert_eq!(scored.outcome, Some(env::rewards::SOFT_FAILURE), "{case}");
+        }
+    }
+    // No exit, no ending: a step inside the room leaves nothing behind.
+    let near = pack(&Ram::new().with(Var::BombMax, 8), PACK_NEAR, 0xFF);
+    assert_eq!(drops_scored(&narrow, &near, &near, 0).ending, None);
+}

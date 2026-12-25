@@ -41,7 +41,8 @@ pub const CARRIER_LEFT: &str = "carrier-left";
 /// Round 43 (the owner: Manhandla and Dodongo must not leave bombs behind): a correct exit while wanted bomb drops lie
 /// in the room (`objective::bombs_left_behind`: the bag has room). Opt-in: only a task whose `endings` names it ends
 /// there (`rewards::score_step`), as the failure it gives; training only, a chain goes on (its room record counts
-/// `bomb_drop_left`).
+/// `bomb_drop_left`). The task's `drops_left_narrow` narrows it (Dec 25, `objective::bombs_left_in_reach`): only a pack
+/// Link could walk to, with ticks for the walk and a margin, while his own bombs are 4 or fewer.
 pub const DROPS_LEFT: &str = "drops-left";
 /// 2.0.5.1 (the owner, Dec 18, CaveEntry's proposal 2: "Teach the moment"): the whirlwind of a route step's play came
 /// and went without Link (`crate::rewards::whirlwind_missed`). Until then such an episode went on to a neutral
