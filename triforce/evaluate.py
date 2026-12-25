@@ -30,9 +30,8 @@ adds the hearts wasted by picking them up at (or near) full health, and ``hearts
 ``hearts_left`` are means per episode (also per room and per start state).  ``mean_bombs_used`` are bombs placed per
 episode (``records[i]['bombs']``), ``mean_bomb_<stat>`` its ``_native.BOMB_STATS`` (placed, hits, misses, damage,
 tenth_kills, tenth_tries, armed, picked_up: crates/zelda/src/bombs.rs) and ``mean_cheated_bombs`` / ``mean_cheated_keys`` / ``mean_cheated_rupees``
-/ ``mean_cheated_candles`` cheated items used per episode (``records[i]['cheated']``: a bomb Link asked for on demand at
-a wall or in a ``bomb_weapon`` room, a rupee for Gohma's or Ganon's arrow, a key at a locked route door, rupees in
-``requires_rupees`` shops, the blue candle's flame given back at a route's tree (``cheats: {blue_candle: true}``):
+cheated items used per episode (``records[i]['cheated']``: a bomb Link asked for on demand at a wall or in a
+``bomb_weapon`` room, a rupee for Gohma's or Ganon's arrow, a key at a locked route door, rupees in ``requires_rupees`` shops:
 crates/zelda/src/cheats.rs), also per room and per start state.  ``mean_boss_stuns`` / ``mean_boss_eats`` are
 Dodongo stuns (a bomb's smoke; the sword can kill him then) and bombs he swallowed per episode
 (``records[i]['boss']``: ``stuns``, ``eats``;
@@ -64,7 +63,7 @@ round 38), ``sword_blocked_frames`` (the frames of the steps begun with the swor
 ``calm_decisions``, ``calm_away``, ``calm_reversals``: ``zelda::aimless``, round 38), ``drops``/``pickups``
 per item kind (bombs, rupee, blue_rupee, heart, fairy, clock; zeros
 omitted), ``keys_gained`` (natural keys: a cheated key is no gain), ``bombs_used`` (bombs placed),
-``bomb_<stat>`` (``_native.BOMB_STATS``), ``cheated_<item>`` (``_native.CHEAT_ITEMS``: cheated items used),
+``bomb_<stat>`` (``_native.BOMB_STATS``), ``cheated_bombs``/``cheated_keys``/``cheated_rupees`` (cheated items used),
 ``boss_stuns``/``boss_eats`` (Dodongo stunned, bombs swallowed), ``clip_<stat>`` (``_native.CLIP_STATS``) and ``exit``:
 ``n``/``s``/``e``/``w`` or ``cave`` when Link left the room, else how the episode ended there,
 ``death``/``success``/``timeout``/``other``).  ``visited_rooms`` aggregates them per
@@ -73,7 +72,7 @@ room entered (keyed like ``by_room``, which only knows start rooms): ``visits``,
 ``hits_per_visit``, ``no_hit_rate``, ``hits_dealt_per_visit``, ``bubble_touches_per_visit``,
 ``sword_blocked_frames_per_visit``, ``<aimless field>_per_visit``, ``keys_per_visit``, ``bombs_used_per_visit``,
 ``bomb_<stat>_per_visit``,
-``cheated_<item>_per_visit``, ``boss_stuns_per_visit``,
+``cheated_bombs_per_visit``, ``cheated_keys_per_visit``, ``cheated_rupees_per_visit``, ``boss_stuns_per_visit``,
 ``boss_eats_per_visit``, ``clip_<stat>_per_visit``, ``drops_per_visit``,
 ``pickups_per_visit``), tagged with the ``specialist``.  Readers
 merging several evaluations weight by visits.
@@ -173,8 +172,7 @@ def _cheat_stats(records: list[dict]) -> dict:
                        for stat in _native.BOMB_STATS})
     cheated = [record['cheated'] for record in records if 'cheated' in record]
     if cheated:
-        # A record from before the cheated blue candle (Dec 11) has no `candles`: none were cheated then.
-        result.update({f'mean_cheated_{item}': sum(c.get(item, 0) for c in cheated) / len(cheated)
+        result.update({f'mean_cheated_{item}': sum(c[item] for c in cheated) / len(cheated)
                        for item in _native.CHEAT_ITEMS})
     return result
 

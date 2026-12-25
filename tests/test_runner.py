@@ -140,12 +140,11 @@ def test_chain_summary_totals_cheated_items_and_the_runs_that_used_any():
                        for i, (bombs, keys) in enumerate(rooms))
         return r
     results = [run((1, 0), (1, 1)), run((0, 0)), run((0, 2))]
-    assert results[0].cheated == {'bombs': 2, 'keys': 1, 'rupees': 0, 'candles': 0}
+    assert results[0].cheated == {'bombs': 2, 'keys': 1, 'rupees': 0}
     summary = chain_summary(results)
     assert (summary['cheated_bombs'], summary['runs_with_cheated_bombs']) == (2, 1)
     assert (summary['cheated_keys'], summary['runs_with_cheated_keys']) == (3, 2)
     assert (summary['cheated_rupees'], summary['runs_with_cheated_rupees']) == (0, 0)
-    assert (summary['cheated_candles'], summary['runs_with_cheated_candles']) == (0, 0)
     assert 'bombs_cheated' not in summary
 
 

@@ -444,7 +444,13 @@ fn the_switch_changes_nothing_while_the_flame_is_unused() {
         assert!(!on_demand(on.mask_rules()));
     }
     assert_eq!(on.session().state().room().stairs_tiles(), [TREE]);
-    assert_eq!((on.cheats.cheated, off.cheats.cheated), (Default::default(), Default::default()));
+    assert!(!on.cheats.cheated.any() && !off.cheats.cheated.any(), "nothing cheated");
+    // What each route's records name (the route's own data, `zelda::cheats::Counted`): candles only with the cheat.
+    let names = |env: &Env| env.cheats.cheated.items().iter().map(|item| item.name()).collect::<Vec<_>>();
+    assert_eq!(names(&on), ["bombs", "keys", "rupees", "candles"]);
+    assert_eq!(names(&off), ["bombs", "keys", "rupees"]);
+    let plain = env::specialist_env::cheated_json(&off.cheats.cheated);
+    assert_eq!(plain, serde_json::json!({"bombs": 0, "keys": 0, "rupees": 0}));
 }
 
 /// A chain counts it as the specialist env does: the flame wasted, CANDLE W on demand in the window, chosen by the
@@ -476,4 +482,18 @@ fn a_chain_counts_the_cheated_candle() {
     }
     assert_eq!(c.session().state().room().stairs_tiles(), [TREE]);
     assert_eq!(c.cheated()[CheatItem::Candles], 1);
+    // The run's room record names the candle beside the three: the route's cheats say so.
+    let record = c.result().expect("the run's result").to_json();
+    let room = record["rooms"].as_array().unwrap().last().unwrap();
+    let zero = serde_json::json!(0);
+    assert_eq!(room["cheated_candles"], 1, "{room}");
+    assert_eq!((&room["cheated_bombs"], &room["cheated_keys"], &room["cheated_rupees"]), (&zero, &zero, &zero));
+    // On the shipped data (no route has the cheat) the same chain's record names no candle.
+    let Some(nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut plain = chain(nes, dir.path(), &data(None));
+    chain_step(&mut plain, "WAIT 4");
+    let record = plain.result().expect("the run's result").to_json();
+    let room = record["rooms"].as_array().unwrap().last().unwrap();
+    assert!(room.get("cheated_candles").is_none() && room.get("cheated_rupees").is_some(), "{room}");
 }

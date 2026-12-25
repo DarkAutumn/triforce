@@ -329,6 +329,15 @@ fn route_namespace(py: Python<'_>, route: &str) -> PyResult<Option<String>> {
     Ok(known_route(&data, route)?.map.namespace(route).map(str::to_owned))
 }
 
+/// The cheated items `route`'s records count, by name (`zelda::cheats::Counted`): `CHEAT_ITEMS`, and after them the
+/// items its own routes.yaml `cheats:` turns on (`candles`: the blue candle's flames; no route today).
+#[pyfunction]
+fn route_cheat_items(py: Python<'_>, route: &str) -> PyResult<Vec<&'static str>> {
+    let data = context::data(py, None)?;
+    let cheats = known_route(&data, route)?.map.cheats.get(route).copied().unwrap_or_default();
+    Ok(zelda::cheats::Counted::of(cheats).items().iter().map(|item| item.name()).collect())
+}
+
 /// The index of the step up to which `route`'s own runs play (routes.yaml `own_models_until`, round 32), None for
 /// a route whose own runs play everywhere (`GameMap::own_models_until`).
 #[pyfunction]
@@ -396,7 +405,8 @@ mod _native {
 
     #[pymodule_export]
     use super::{
-        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_namespace,
+        arrival_index, families, game_rooms, own_models_until, paths, room_entry, route_alternates, route_cheat_items,
+        route_namespace,
         route_state, route_steps, route_stretches, routes, specialist_for, start_on_route, state_name, state_namespace,
         step_policy, wall_fight_steps,
     };
@@ -551,9 +561,10 @@ mod _native {
             "OUTCOMES",
             pyo3::types::PyTuple::new(py, env::rewards::OUTCOMES)?,
         )?;
+        // The cheated items every route counts; a route's own beside them: `route_cheat_items`.
         m.add(
             "CHEAT_ITEMS",
-            pyo3::types::PyTuple::new(py, zelda::cheats::CheatItem::ALL.iter().map(|i| i.name()))?,
+            pyo3::types::PyTuple::new(py, zelda::cheats::CheatItem::EVERY_ROUTE.iter().map(|i| i.name()))?,
         )?;
         m.add(
             "BOMB_STATS",

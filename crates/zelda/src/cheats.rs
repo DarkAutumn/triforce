@@ -91,6 +91,8 @@ pub enum CheatItem {
 
 impl CheatItem {
     pub const ALL: [CheatItem; 4] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees, CheatItem::Candles];
+    /// The items every route cheats and counts ([`Counted`]).
+    pub const EVERY_ROUTE: [CheatItem; 3] = [CheatItem::Bombs, CheatItem::Keys, CheatItem::Rupees];
 
     /// The RAM byte: the count; the candle's `HasUsedCandle` ($513), which [`CheatItem::count`] turns into a count.
     pub const fn var(self) -> Var {
@@ -157,13 +159,45 @@ impl CheatItem {
     }
 }
 
-/// One value per [`CheatItem`].
+/// Which cheated items a route's records name (`cheated_<item>` of a room record and a visit, the env's `cheated`
+/// and `returned`, a replay's META `cheat_items`, the metrics): the three every route cheats, and beside them the
+/// item a route's own routes.yaml `cheats:` turns on. Route data ([`Counted::of`]), carried with the counts from
+/// the ledger that made them ([`ItemCounts::counted`]), so a record of a route without the candle cheat (every
+/// route today, `d3first` for good: the owner, Dec 22, any% never carries 100%'s items) names bombs, keys and
+/// rupees and nothing else, as it did before the cheat existed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Counted {
+    /// Bombs, keys, rupees.
+    #[default]
+    EveryRoute,
+    /// And the blue candle's flames (`cheats: {blue_candle: true}`).
+    Candles,
+}
+
+impl Counted {
+    /// What a route with `cheats` counts.
+    pub const fn of(cheats: crate::game_map::Cheats) -> Counted {
+        if cheats.blue_candle { Counted::Candles } else { Counted::EveryRoute }
+    }
+
+    /// The items, in [`CheatItem::ALL`]'s order (a replay's CHEATS `item` byte indexes them).
+    pub const fn items(self) -> &'static [CheatItem] {
+        match self {
+            Counted::EveryRoute => &CheatItem::EVERY_ROUTE,
+            Counted::Candles => &CheatItem::ALL,
+        }
+    }
+}
+
+/// One value per [`CheatItem`], and which of them the route that made the counts names in its records
+/// ([`Counted`]; the default, every route's three, wherever no ledger set it: needs, grants, a state's counts).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ItemCounts<T = u32> {
     pub bombs: T,
     pub keys: T,
     pub rupees: T,
     pub candles: T,
+    pub counted: Counted,
 }
 
 impl<T> ItemCounts<T> {
@@ -173,7 +207,13 @@ impl<T> ItemCounts<T> {
             keys: f(CheatItem::Keys),
             rupees: f(CheatItem::Rupees),
             candles: f(CheatItem::Candles),
+            counted: Counted::EveryRoute,
         }
+    }
+
+    /// The items a record of these counts names ([`Counted::items`]).
+    pub const fn items(&self) -> &'static [CheatItem] {
+        self.counted.items()
     }
 }
 
@@ -212,6 +252,7 @@ impl<T: AddAssign + Copy> AddAssign for ItemCounts<T> {
         for item in CheatItem::ALL {
             self[item] += other[item];
         }
+        self.counted = self.counted.max(other.counted);
     }
 }
 
@@ -255,6 +296,7 @@ pub fn needs(
         keys: key_need(map, completion, prev, state),
         rupees: shop_need(map, state),
         candles: 0,
+        counted: Counted::EveryRoute,
     }
 }
 
@@ -404,7 +446,9 @@ pub struct Grants {
 pub struct CheatLedger {
     /// Units used so far (only `bombs` is reported: bombs placed).
     pub used: ItemCounts,
-    /// Cheated units used so far.
+    /// Cheated units used so far. Its [`ItemCounts::counted`] (and `returned`'s) is the route's, set when the ledger
+    /// starts on a route ([`CheatLedger::begin`], [`CheatLedger::resume`]) and kept across [`CheatLedger::reset`]:
+    /// every record made from these counts names the route's items.
     pub cheated: ItemCounts,
     /// Units a room granted and took back on leaving, never used (module doc): a key granted on need, or an on-demand
     /// unit whose action the game dropped (Link hit before the press). Reported with the cheats (the env's terminal
@@ -426,6 +470,7 @@ pub struct CheatLedger {
 impl CheatLedger {
     /// Starts counting in `room` with `count` of each item (nothing used or granted yet).
     pub fn reset(&mut self, room: MapLocation, need: ItemCounts<i32>, count: ItemCounts<i32>) -> CheatStep {
+        let counted = self.cheated.counted;
         *self = CheatLedger {
             held: ItemCounts::from_fn(|item| Held {
                 count: count[item],
@@ -433,6 +478,8 @@ impl CheatLedger {
             }),
             room: Some(room),
             natural: self.natural,
+            cheated: ItemCounts { counted, ..ItemCounts::default() },
+            returned: ItemCounts { counted, ..ItemCounts::default() },
             ..CheatLedger::default()
         };
         self.settle(room, need, count)
@@ -457,6 +504,7 @@ impl CheatLedger {
         };
         let left = self.room != Some(room);
         let mut step = CheatStep::default();
+        step.cheated.counted = self.cheated.counted;
         for item in CheatItem::ALL {
             let held = &mut self.held[item];
             let now = count[item];
@@ -569,6 +617,7 @@ impl CheatLedger {
     fn start<N: Nes>(&mut self, session: &mut Session<N>, completion: &GameCompletion) -> Arc<GameView> {
         let state = session.state().clone();
         let need = needs(session.game_map(), completion, None, &state);
+        self.cheated.counted = Counted::of(completion.cheats());
         let step = self.reset(state.full_location(), need, Self::counts(&state));
         Self::write(session, step)
     }
@@ -688,15 +737,15 @@ mod tests {
     const OUTSIDE: MapLocation = MapLocation::new(0, 0x10, false);
 
     fn of(bombs: i32, keys: i32, rupees: i32) -> ItemCounts<i32> {
-        ItemCounts { bombs, keys, rupees, candles: 0 }
+        ItemCounts { bombs, keys, rupees, ..ItemCounts::default() }
     }
 
     fn set(bombs: Option<u8>, keys: Option<u8>, rupees: Option<u8>) -> ItemCounts<Option<u8>> {
-        ItemCounts { bombs, keys, rupees, candles: None }
+        ItemCounts { bombs, keys, rupees, ..ItemCounts::default() }
     }
 
     fn cheats(bombs: u32, keys: u32, rupees: u32) -> ItemCounts {
-        ItemCounts { bombs, keys, rupees, candles: 0 }
+        ItemCounts { bombs, keys, rupees, ..ItemCounts::default() }
     }
 
     /// A blue candle's flame to make (1) or not (0), nothing else.
@@ -704,9 +753,10 @@ mod tests {
         ItemCounts { candles: n, ..ItemCounts::default() }
     }
 
-    const NONE: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 0, rupees: 0, candles: 0 };
-    const BOMB: ItemCounts<i32> = ItemCounts { bombs: 1, keys: 0, rupees: 0, candles: 0 };
-    const KEY: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 1, rupees: 0, candles: 0 };
+    const EVERY: Counted = Counted::EveryRoute;
+    const NONE: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 0, rupees: 0, candles: 0, counted: EVERY };
+    const BOMB: ItemCounts<i32> = ItemCounts { bombs: 1, keys: 0, rupees: 0, candles: 0, counted: EVERY };
+    const KEY: ItemCounts<i32> = ItemCounts { bombs: 0, keys: 1, rupees: 0, candles: 0, counted: EVERY };
 
     /// The owner, Dec 11 (module doc): the blue candle's flame given back on demand is one cheated candle when its
     /// fire is made; the room's own flame used and a room entry's fresh one are natural, never cheated; a flame given

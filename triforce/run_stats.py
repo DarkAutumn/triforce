@@ -18,9 +18,9 @@ error; numbers the records lack are null, never zero):
   ``game_ended``; ``furthest_step``.
 - ``all``, ``by_step``, ``by_room``, ``by_family``: visits, runs, exits, wrong exits, deaths, stuck, other endings;
   per visit: hits, hearts lost, health in and out, frames (with median and 90th percentile), linger (longest quiet
-  stretch, terminal tail), bombs used, keys used, cheated bombs, keys, rupees and candles, shots, shots lined up,
-  lined-up decisions and those not fired, kills far, near and other, shots that hit, beams lost, frames holding the
-  beams and the visit frame they were first lost (``crates/zelda/src/beams.rs``).
+  stretch, terminal tail), bombs used, keys used, cheated bombs, keys and rupees, shots, shots lined up, lined-up
+  decisions and those not fired, kills far, near and other, shots that hit, beams lost, frames holding the beams and
+  the visit frame they were first lost (``crates/zelda/src/beams.rs``).
 - ``beams``: rooms cleared holding the beams and the frames to the entry of the room that took them (from each
   visit's health, any record), the frame they were first lost (round 40's counters), runs that never lost them,
   where they were lost first.
@@ -142,12 +142,10 @@ def distribution(values: list) -> Optional[dict]:
 
 # A visit's per-visit figures (``visit_figures``), in the order the reader shows them.
 VISIT_MEANS = ('hits', 'hearts_lost', 'health_in', 'health_out', 'linger_max_frames', 'linger_tail_frames',
-               'bombs_used', 'keys_used', 'cheated_bombs', 'cheated_keys', 'cheated_rupees', 'cheated_candles', 'shots',
-               'shots_lined', 'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other', 'kill_distance',
-               'shots_hit', 'beams_lost', 'held_frames', 'beams_lost_visit', 'aimless_frames')
-# A run's cheated items: ``items``.  A cheated blue candle (`cheated_candles`, off on every route) is not among them
-# yet: a route that turns `cheats: {blue_candle: true}` on adds it here, and every reader of an older stats file then
-# needs it read as 0.
+               'bombs_used', 'keys_used', 'cheated_bombs', 'cheated_keys', 'cheated_rupees', 'shots', 'shots_lined',
+               'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other', 'kill_distance', 'shots_hit',
+               'beams_lost', 'held_frames', 'beams_lost_visit', 'aimless_frames')
+# A run's cheated items: ``items``.
 ITEM_RUN_FIELDS = ('cheated_bombs', 'cheated_keys', 'cheated_rupees')
 BEAM_FIELDS = ('shots', 'shots_lined', 'lined', 'lined_unfired', 'kills_far', 'kills_near', 'kills_other',
                'kill_distance', 'beams_lost')
@@ -171,7 +169,7 @@ def visit_figures(visit: dict, kind: str = 'chain') -> dict:
         'linger_max_frames': linger.get('max_frames'), 'linger_tail_frames': linger.get('tail_frames'),
         'bombs_used': visit.get('bombs_used'), 'keys_used': keys,
         'cheated_bombs': visit.get('cheated_bombs'), 'cheated_keys': visit.get('cheated_keys'),
-        'cheated_rupees': visit.get('cheated_rupees'), 'cheated_candles': visit.get('cheated_candles'),
+        'cheated_rupees': visit.get('cheated_rupees'),
         **{field: visit.get(f'beam_{field}') for field in BEAM_FIELDS},
         'shots_hit': visit.get('beam_shots_hit') if new else None,
         'held_frames': visit.get('beam_held_frames') if new else None,

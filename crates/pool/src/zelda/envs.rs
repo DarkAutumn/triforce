@@ -294,9 +294,11 @@ fn context((step, grants): (Option<usize>, Grants)) -> Context {
     }
 }
 
-/// Records the cheated items spent since `seen` (the episode's count then) and moves `seen` on to `now`.
+/// Records the cheated items spent since `seen` (the episode's count then) and moves `seen` on to `now`; the
+/// recording's META names the items `now`'s route counts (`ItemCounts::items`).
 fn record_cheats<N: Nes>(nes: &mut PoolNes<N>, seen: &mut ItemCounts, now: ItemCounts) {
     if let Some(rec) = nes.recorder_mut() {
+        rec.name_cheat_items(now.items().len());
         for (index, item) in CheatItem::ALL.into_iter().enumerate() {
             if now[item] > seen[item] {
                 rec.cheat(index as u8, now[item] - seen[item]);

@@ -836,7 +836,7 @@ def test_a_show_reads_what_the_strip_says_from_the_replay(recordings):  # pylint
     # The names the strip shows are game.yaml's (the owner's canonical ones carry a `*`, Nov 24).
     assert play_grid.room_names() == {room: info['name'] for room, info in _native.game_rooms().items()
                                       if info['name']}
-    assert last['cheated'] == {'bombs': 0, 'keys': 0, 'rupees': 0, 'candles': 0}
+    assert last['cheated'] == {'bombs': 0, 'keys': 0, 'rupees': 0}
 
     # A run from power on is watched from the moment the models took over; before it there is no room.
     boot = Show((recordings / '00000002-stuck.tfreplay').read_bytes(), 'random')

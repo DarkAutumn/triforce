@@ -276,8 +276,7 @@ def report(args) -> int:
     if skipped:
         print(f"\nno run {args.run!r}: {', '.join(skipped)}")
     if chains:
-        print('\n| segment | runs | arrivals | hearts at arrival | cheated bombs / keys / rupees / candles (runs) '
-              '| where runs end |')
+        print('\n| segment | runs | arrivals | hearts at arrival | cheated bombs / keys / rupees (runs) | where runs end |')
         print('|---|---:|---|---|---|---|')
         for row in chains:
             ends = ', '.join(f"{k} ×{n}" for k, n in row['where_runs_end'])

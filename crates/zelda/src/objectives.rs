@@ -1400,6 +1400,11 @@ impl GameCompletion {
         self.cheats.blue_candle && self.candle_facings(state).is_some_and(|facings| facings != 0)
     }
 
+    /// The route's `cheats:` (what its records count beside every route's items: `crate::cheats::Counted`).
+    pub fn cheats(&self) -> Cheats {
+        self.cheats
+    }
+
     /// The routes.yaml `grant:` of the route step Link is playing (round 32, `crate::cheats::CheatLedger::follow_route`);
     /// None off the route or on a step without one.
     pub fn step_grant(&self) -> Option<crate::cheats::ItemCounts<u8>> {

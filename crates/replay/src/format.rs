@@ -72,8 +72,12 @@ pub(crate) const SOURCE_POWER_ON: u8 = 0;
 pub(crate) const SOURCE_FILE: u8 = 1;
 pub(crate) const SOURCE_EMBEDDED: u8 = 2;
 
-/// CHEATS `item` values, indexed by the byte (`candles`: the cheated blue candle's flames, Dec 11).
+/// CHEATS `item` values, indexed by the byte (`candles`: the cheated blue candle's flames, Dec 11): every name a
+/// reader knows. A recording's META `cheat_items` names the first of them its route counts
+/// ([`EVERY_ROUTE_CHEAT_ITEMS`] of them unless the route's own cheats add one, `Recorder::name_cheat_items`).
 pub const CHEAT_ITEMS: [&str; 4] = ["bombs", "keys", "rupees", "candles"];
+/// The first of [`CHEAT_ITEMS`] every route counts: bombs, keys, rupees.
+pub const EVERY_ROUTE_CHEAT_ITEMS: usize = 3;
 /// The controller byte's bits (META `buttons`).
 pub const BUTTONS: [(&str, u8); 8] = [
     ("A", 1),

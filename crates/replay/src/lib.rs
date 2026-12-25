@@ -121,7 +121,8 @@ mod recorder;
 pub use edit::{Rewrite, Window, rewrite, stitch, truncate};
 pub use format::{
     BUTTONS, CHEAT_ITEMS, Cheat, Context, Decision, Dist, ENDING_DEATH, ENDING_ERROR, ENDING_OTHER, ENDING_STUCK,
-    ENDING_UNKNOWN, ENDING_WIN, ENDINGS, EVENT_NAMES, Edit, Ending, Event, EventRecord, Foresight, MAGIC, Mask,
+    ENDING_UNKNOWN, ENDING_WIN, ENDINGS, EVENT_NAMES, EVERY_ROUTE_CHEAT_ITEMS, Edit, Ending, Event, EventRecord,
+    Foresight, MAGIC, Mask,
     OBJECTIVE_BAG_DROPS, OBJECTIVE_CLIPS, OBJECTIVE_DROPS_FIRST, OBJECTIVE_TREASURE_REFUSED, OUTCOME_CLASSES,
     REPLAY_VERSION, ReplayError, Reward, RoomRef, STATE_KINDS, Source, State, StateKind, TARGET_OBS,
     TARGET_REWARD_ONLY, TargetRef, Targets, actions, file_hash, legal_joint, log_prob_of, quantize_log_prob,

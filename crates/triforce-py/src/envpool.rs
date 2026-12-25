@@ -237,7 +237,7 @@ fn with_checkpoint(route: Route, map: &zelda::GameMap, checkpoint: &Bound<'_, Py
         };
         // No flame of the blue candle is ever outstanding across a state (`CheatLedger::after_action` takes an unused
         // one back at once), so a checkpoint carries none.
-        Ok(zelda::cheats::ItemCounts { bombs, keys, rupees, candles: 0 })
+        Ok(zelda::cheats::ItemCounts { bombs, keys, rupees, ..Default::default() })
     };
     let granted = zelda::cheats::Grants { room: counts("granted")?, route: counts("route_granted")? };
     let redraw = match checkpoint.get_item("randomize_rng")? {

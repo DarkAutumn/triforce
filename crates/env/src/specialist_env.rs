@@ -203,9 +203,10 @@ pub fn decisions_json(d: &DecisionStats) -> Value {
     v
 }
 
-/// `{bombs, keys, rupees}`: cheated items used (`zelda::cheats`).
+/// `{bombs, keys, rupees}`: cheated items used (`zelda::cheats`), the items the counts' route names
+/// (`ItemCounts::items`: `candles` too on a route whose `cheats:` turns the blue candle's on).
 pub fn cheated_json(c: &ItemCounts) -> Value {
-    Value::Object(CheatItem::ALL.iter().map(|&item| (item.name().to_owned(), json!(c[item]))).collect())
+    Value::Object(c.items().iter().map(|&item| (item.name().to_owned(), json!(c[item]))).collect())
 }
 
 /// `{used, placed, hits, misses, tenth_kills, tenth_tries, armed, picked_up}`: bombs used (the cheat ledger's

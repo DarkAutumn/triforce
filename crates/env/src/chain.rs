@@ -585,7 +585,7 @@ impl RoomRecord {
         if let Some(policy) = &self.policy {
             o.insert("policy".into(), json!(policy));
         }
-        for item in CheatItem::ALL {
+        for &item in self.cheated.items() {
             o.insert(format!("cheated_{}", item.name()), json!(self.cheated[item]));
         }
         for (name, value) in self.bombs.fields() {

@@ -254,7 +254,7 @@ def test_a_chain_row_counts_the_cheated_items_up_to_the_arrival(tmp_path):
     died = _run(1, [{**_room(0, '0x44'), 'cheated_keys': 1}, {**_room(0, '0x34', outcome='death'), 'cheated_rupees': 60}])
     clean = _run(2, [_room(0, '0x44'), _room(7, '0x79')])
     row = yardstick.chain_row('post-d5', _chain(tmp_path, [arrived, died, clean]), '7:0x79')
-    assert row['arrived'] == 2 and row['cheated'] == {'bombs': 0, 'keys': 1, 'rupees': 110, 'candles': 0}
+    assert row['arrived'] == 2 and row['cheated'] == {'bombs': 0, 'keys': 1, 'rupees': 110}
     assert row['runs_with_cheats'] == 2
     whole = yardstick.chain_row('d7', _chain(tmp_path, [arrived, clean]))
-    assert whole['cheated'] == {'bombs': 1, 'keys': 0, 'rupees': 50, 'candles': 0} and whole['runs_with_cheats'] == 1
+    assert whole['cheated'] == {'bombs': 1, 'keys': 0, 'rupees': 50} and whole['runs_with_cheats'] == 1

@@ -1474,7 +1474,8 @@ fn a_run_continued_from_a_checkpoint_stitches_onto_the_run_that_made_it() {
     let end = first.end_state();
     assert_eq!(end.context.step, Some(25));
 
-    let counts = |[bombs, keys, rupees]: [u8; 3]| zelda::cheats::ItemCounts { bombs, keys, rupees, candles: 0 };
+    let counts =
+        |[bombs, keys, rupees]: [u8; 3]| zelda::cheats::ItemCounts { bombs, keys, rupees, ..Default::default() };
     let granted =
         zelda::cheats::Grants { room: counts(end.context.granted), route: counts(end.context.route_granted) };
     let route = Route::load(&data.map, &data.states_dir, "d2first", None, None).unwrap();
@@ -1544,6 +1545,10 @@ fn the_replay_tables_are_the_games() {
     assert_eq!(actions::FORMS.map(<[&str]>::to_vec).to_vec(), ActionKind::ALL.map(forms).to_vec());
     assert_eq!(actions::DISTRIBUTION, MASK_SIZE);
     assert_eq!(replay::CHEAT_ITEMS.to_vec(), zelda::cheats::CheatItem::ALL.map(|i| i.name()).to_vec());
+    assert_eq!(
+        replay::CHEAT_ITEMS[..replay::EVERY_ROUTE_CHEAT_ITEMS].to_vec(),
+        zelda::cheats::CheatItem::EVERY_ROUTE.map(|i| i.name()).to_vec()
+    );
     assert_eq!(replay::OUTCOME_CLASSES.to_vec(), env::rewards::OUTCOMES.to_vec());
 }
 

@@ -50,8 +50,8 @@ A chain room entry (``chain_entry``): ``runs`` (of the scope), ``entered`` (runs
 runs: survival out of it), per visit ``hearts_lost`` (``max(0, health_in - health_out)``), ``hearts_gained``,
 ``hearts_change``, ``hearts_healed``, ``hits`` (actions that lost health: the records' ``hits``, round 22; None in
 files from before it), ``steps``, ``frames``, ``clips`` (``clip_done``; None in files from before clips), ``bombs``
-(placed) and ``cheated_bombs``, ``cheated_keys``, ``cheated_rupees``, ``cheated_candles`` (the cheat ledger's items
-the visit was handed: each per visit and, ``cheated``, summed), the aimless score (round 38, ``zelda::aimless``: each of
+(placed) and ``cheated_bombs``, ``cheated_keys``, ``cheated_rupees`` (the cheat ledger's items the visit was handed:
+each per visit and, ``cheated``, summed), the aimless score (round 38, ``zelda::aimless``: each of
 ``_native.AIMLESS_FIELDS`` per visit, ``aimless_frames_per_visit`` ... ``calm_reversals_per_visit``, and
 ``aimless_frames`` summed over the visits; None in files from before it), then ``wrong_exits`` (visits that left by a
 wrong exit), ``outcomes`` (visits by
@@ -120,8 +120,7 @@ PLAYING_OUTCOMES = ('exit-correct', 'exit-wrong', 'retreat', 'milestone', 'in-pr
 STEP_BACK, STEP_AHEAD = 2, 8            # assign_steps: how far from the route cursor a visit may match a step
 DIGITS = 5
 SWITCHES = ('on', 'off')               # the run-time clips switch (triforce.clips.name)
-# RoomRecord: the cheat ledger's items per visit
-CHEATED = ('cheated_bombs', 'cheated_keys', 'cheated_rupees', 'cheated_candles')
+CHEATED = ('cheated_bombs', 'cheated_keys', 'cheated_rupees')      # RoomRecord: the cheat ledger's items per visit
 BOTH = 'both'                          # load_evals_by_clips: every visit, both switch states together
 
 

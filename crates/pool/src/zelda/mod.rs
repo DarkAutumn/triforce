@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use zelda::bombs::BombStats;
 use zelda::clips::ClipStats;
-use zelda::cheats::{CheatItem, ItemCounts};
+use zelda::cheats::ItemCounts;
 use zelda::executor::Interrupt;
 use zelda::hearts::HeartSummary;
 use zelda::linger::LingerSummary;
@@ -235,7 +235,7 @@ pub fn visit_json(v: &RoomVisit) -> Value {
         "decisions": decisions_json(&v.decisions),
     });
     let o = m.as_object_mut().expect("object");
-    for item in CheatItem::ALL {
+    for &item in v.cheated.items() {
         o.insert(format!("cheated_{}", item.name()), json!(v.cheated[item]));
     }
     for (name, value) in v.aimless.fields() {

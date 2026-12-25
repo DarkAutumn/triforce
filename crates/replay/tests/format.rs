@@ -255,7 +255,7 @@ fn a_recording_reads_back_every_stream() {
         json!({"kind": "win", "result": "success", "outcome": "milestone", "reason": "took the triforce"})
     );
     assert_eq!(meta["buttons"]["START"], 8);
-    assert_eq!(meta["cheat_items"], json!(["bombs", "keys", "rupees", "candles"]));
+    assert_eq!(meta["cheat_items"], json!(["bombs", "keys", "rupees"]));
     assert_eq!(meta["reward_terms"], json!(["move", "time", "hit"]));
     assert_eq!(meta["actions"]["distribution"], DIST);
     assert_eq!(meta["actions"]["kinds"].as_array().unwrap().len(), 11);

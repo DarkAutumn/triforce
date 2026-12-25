@@ -252,6 +252,9 @@ def _start_step(steps: List[dict], label: str) -> int:
 # Fields older room records carry that no record writes now; ``RunResult.from_dict`` drops them. ``b_slot_writes``
 # (2.0.5.0's B rule, the boomerang taken off B; removed when d3first stopped taking Dungeon 1's boomerang).
 RETIRED_ROOM_FIELDS = frozenset({'b_slot_writes'})
+# The cheated items only a route's own routes.yaml `cheats:` counts (`zelda::cheats::Counted`; every route counts
+# ``_native.CHEAT_ITEMS``): a room record carries ``cheated_<item>`` for one only on such a route.
+ROUTE_CHEAT_ITEMS = ('candles',)
 
 
 @dataclass
@@ -292,14 +295,16 @@ class RoomRecord:
     blocks: int = 0
     no_damage_max: Optional[int] = None     # longest stretch of actions without damage dealt or taken (None: older)
     # Bombs placed during the visit, and cheated items used (a room that needs an item Link lacks grants it: a bomb
-    # in requires-bombs rooms, a key at a locked route door, rupees in requires-rupees shops, the blue candle's flame
-    # given back at a route's tree on a route with `cheats: {blue_candle: true}`; crates/zelda/src/cheats.rs).  0 in
-    # older records.
+    # in requires-bombs rooms, a key at a locked route door, rupees in requires-rupees shops;
+    # crates/zelda/src/cheats.rs).  0 in older records.
     bombs_used: int = 0
     cheated_bombs: int = 0
     cheated_keys: int = 0
     cheated_rupees: int = 0
-    cheated_candles: int = 0
+    # A route's own cheated item (`ROUTE_CHEAT_ITEMS`): the blue candle's flames given back at a route's tree, on a
+    # route with routes.yaml `cheats: {blue_candle: true}` (none today).  None, and absent from the written record,
+    # where the run's route does not count it: a `d3first` record names bombs, keys and rupees and nothing else.
+    cheated_candles: Optional[int] = None
     # Dodongo stuns (a bomb's smoke) and bombs he swallowed during the visit (crates/env/src/critic.rs
     # BossTransitions).  0 in older records.
     boss_stuns: int = 0
@@ -492,15 +497,24 @@ class RunResult:
 
     @property
     def cheated(self) -> Dict[str, int]:
-        """Cheated items used in the run, per item (``_native.CHEAT_ITEMS``): any means it wasn't beaten naturally."""
-        return {item: sum(getattr(room, f'cheated_{item}') for room in self.rooms) for item in _native.CHEAT_ITEMS}
+        """Cheated items used in the run, per item: any means it wasn't beaten naturally.  The items every route
+        counts (``_native.CHEAT_ITEMS``) and, where the run's rooms count one, the route's own
+        (``ROUTE_CHEAT_ITEMS``: ``_native.route_cheat_items``)."""
+        own = [item for item in ROUTE_CHEAT_ITEMS
+               if any(getattr(room, f'cheated_{item}') is not None for room in self.rooms)]
+        return {item: sum(getattr(room, f'cheated_{item}') or 0 for room in self.rooms)
+                for item in (*_native.CHEAT_ITEMS, *own)}
 
     def to_dict(self) -> dict:
-        """JSON-friendly dict (a room's ``policy`` only where it is not the family's)."""
+        """JSON-friendly dict (a room's ``policy`` only where it is not the family's; a route's own cheated item
+        only where the route counts it)."""
         data = asdict(self)
         for room in data['rooms']:
             if room['policy'] is None:
                 del room['policy']
+            for item in ROUTE_CHEAT_ITEMS:
+                if room[f'cheated_{item}'] is None:
+                    del room[f'cheated_{item}']
         return data
 
     @staticmethod
@@ -1225,8 +1239,8 @@ def chain_summary(results: List[RunResult]) -> dict:
 
     ``arrival_keys`` counts successful runs by the keys Link carried into the milestone room (a ``stop_at`` room,
     or the room of the route's last triforce), so milestone arrivals and full key carriage stay separate
-    counters.  ``cheated_<item>`` totals the cheated items used (bombs, keys, rupees, candles: the blue candle's
-    flames) and ``runs_with_cheated_<item>`` counts the runs that used any."""
+    counters.  ``cheated_<item>`` totals the cheated items used (bombs, keys, rupees; a route's own item where its
+    runs count one, ``RunResult.cheated``) and ``runs_with_cheated_<item>`` counts the runs that used any."""
     runs = len(results)
     successes = sum(r.result == 'success' for r in results)
     failures: Dict[str, int] = {}
@@ -1245,9 +1259,9 @@ def chain_summary(results: List[RunResult]) -> dict:
                'arrival_keys': dict(sorted(arrival_keys.items())),
                'failures': dict(sorted(failures.items(), key=lambda kv: -kv[1])),
                'errors': sorted({r.reason for r in results if r.result == 'error'})}
-    for item in _native.CHEAT_ITEMS:
-        summary[f'cheated_{item}'] = sum(c[item] for c in cheated)
-        summary[f'runs_with_cheated_{item}'] = sum(c[item] > 0 for c in cheated)
+    for item in dict.fromkeys(item for c in cheated for item in c) or _native.CHEAT_ITEMS:
+        summary[f'cheated_{item}'] = sum(c.get(item, 0) for c in cheated)
+        summary[f'runs_with_cheated_{item}'] = sum(c.get(item, 0) > 0 for c in cheated)
     return summary
 
 
