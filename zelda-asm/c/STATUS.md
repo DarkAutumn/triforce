@@ -43,7 +43,7 @@ run with the default number is owed.
 | `bank2/register-eliminate-init.c` | not proven |
 | `bank2/register-eliminate-update.c` | not proven |
 | `bank2/register-name-input.c` | proven (default sweep) |
-| `bank2/register-cursor-sprites.c` | not proven |
+| `bank2/register-cursor-sprites.c` | proven (default sweep) |
 | `bank2/mode1-init-save-files.c` | not proven |
 | `bank2/mode1-slot-tiles.c` | proven (default sweep) |
 | `bank2/mode1-menu-update.c` | proven at sweep 4 (`Mode1Menu_Update_Sub1Load` copies a whole save file); the default sweep is owed |
