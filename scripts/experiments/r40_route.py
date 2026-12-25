@@ -80,8 +80,9 @@ def takes_treasure(step):
     return step['treasure'] not in ('skip', 'refuse', 'clear')
 
 
-def key_events(steps, rooms):
-    """[(index, room, change, what)] of every key pickup and key door on the way, in order."""
+def key_events(steps, rooms, magic_key_at=None):
+    """[(index, room, change, what)] of every key pickup and key door on the way, in order.  `magic_key_at`: the step
+    index that takes the magic key (a draft's 8:0x0f cellar): from it on no key door costs one (asm:Door_TouchKey)."""
     taken, opened, events = set(), set(), []
     for s in steps:
         at = (s['level'], s['room'], s['in_cave'])
@@ -98,12 +99,47 @@ def key_events(steps, rooms):
                 opened.add(ident)
                 if (s['level'], s['room'], s['exit']) in FREE_DOORS:
                     what.append(f"{s['exit']} key door (the door trick: no key)")
+                elif magic_key_at is not None and s['index'] >= magic_key_at:
+                    what.append(f"{s['exit']} key door (the magic key: no key)")
                 else:
                     change -= 1
                     what.append(f"{s['exit']} key door")
         if what:
             events.append((s['index'], name(*at), change, ', '.join(what)))
     return events
+
+
+def draft_key_ledger(draft: str = 'hundred'):
+    """A draft route's key ledger on its clip way (triforce/draft_routes.yaml) over d3first's map: a step's own
+    `treasure:` decides whether it takes its room's key; a step without one follows d3first's step with the same
+    room, entry and exit (its `treasure:`, e.g. 3:0x6b's key left), and a step d3first doesn't have takes its key.
+    The magic key (the step in 8:0x0f's cellar) opens every key door after it.  Returns (steps, events, keys after
+    each step)."""
+    from triforce import draft_routes  # pylint: disable=import-outside-toplevel
+    from triforce._native import game_rooms, route_steps  # pylint: disable=import-outside-toplevel
+    def same(s):
+        return s['level'], s['room'], s['in_cave'], s['entry'], s['exit']
+    d3first = {same(s): s['treasure'] for s in route_steps(ROUTE)}
+    steps = [dict(s, treasure=s['treasure'] or d3first.get(same(s)))
+             for s in draft_routes.steps(draft) if s['way'] in (None, 'clips')]
+    magic = next((s['index'] for s in steps if (s['level'], s['room'], s['in_cave']) == (8, 0x0F, True)), None)
+    events = key_events(steps, game_rooms(ROUTE), magic)
+    return steps, events, ledger_after(steps, events)
+
+
+def show_draft_ledger(draft: str):
+    steps, events, after = draft_key_ledger(draft)
+    print(f'## Keys of the draft {draft} (clip way, a run that takes every key it takes)\n')
+    print('| Step | Room | Event | Change | Keys after |\n|---:|---|---|---:|---:|')
+    for i, room, c, what in events:
+        print(f"| {i} | {room} | {what} | {c:+d} | {after[i]} |")
+    print('\n| Level | Lowest after a step in it | At |\n|---:|---:|---|')
+    for level in sorted({s['level'] for s in steps} - {0}):
+        inside = [s['index'] for s in steps if s['level'] == level]
+        low = min(after[i] for i in inside)
+        print(f"| {level} | {low} | {[i for i in inside if after[i] == low][:4]} |")
+    print(f"\nNever below 0: {min(after.values()) >= 0}; left at the end {after[steps[-1]['index']]}.")
+    return 0 if min(after.values()) >= 0 else 1
 
 
 # The fights that throw bombs as a weapon (routes.yaml: a step's own `bomb_reserve` for its fight, or game.yaml's
@@ -412,13 +448,16 @@ def check_or_patch(patch: bool):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
-    parser.add_argument('what', choices=('steps', 'ledger', 'check', 'patch'))
+    parser.add_argument('what', choices=('steps', 'ledger', 'check', 'patch', 'draft-ledger'))
+    parser.add_argument('draft', nargs='?', default='hundred', help='draft-ledger: the draft route (draft_routes.yaml)')
     args = parser.parse_args()
     if args.what == 'steps':
         show_steps()
     elif args.what == 'ledger':
         _, mismatch = show_ledger()
         return 1 if mismatch else 0
+    elif args.what == 'draft-ledger':
+        return show_draft_ledger(args.draft)
     else:
         check_or_patch(args.what == 'patch')
     return 0
