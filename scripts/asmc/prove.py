@@ -320,7 +320,8 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     tg.append("void run_target(int t, const u8 in[4], Outcome *o) { run[t](in, o); }\n")
     ranges, rom = ram_code(labels)
     tg.append(f"const u16 ram_code[][2] = {{{', '.join(f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in ranges)}}};")
-    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};\n")
+    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};")
+    tg.append(f"const u8 op_len[256] = {{{', '.join(str(oplen(op)) for op in range(256))}}};\n")
     (out / "targets.c").write_text("\n".join(tg))
     dom = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
            "#define in_y in[2]", "int in_domain(int t, const u8 in[4])", "{", "    (void)in;", "    switch (t) {"]

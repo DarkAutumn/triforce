@@ -38,6 +38,8 @@ void run_target(int target, const u8 in[4], Outcome *o);
 extern const u16 ram_code[][2];
 extern const int ram_code_count;
 extern const int ram_code_rom;
+/* The length of a 6502 instruction by its opcode (prove.py's oplen; targets.c). */
+extern const u8 op_len[256];
 /* Whether a case's entry (MEM and the registers in = A X Y P) is inside the routine's declared domain (its
  * preconditions; accepted.tsv rows of kind `domain`). A swept or forced case outside it is skipped; a played
  * one fails (the domain is wrong). */

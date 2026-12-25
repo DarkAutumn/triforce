@@ -46,7 +46,11 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      A swept or forced call in which the game calls a banked routine's address with another bank mapped, or a
      call returns into the routine's banked code with another bank mapped (a swept byte opens a path its entry
      bank never takes, a swept ReturnToBank4), or one whose entry changes bank 1's code in RAM (a table read
-     past its end onto code), is counted outside by itself; no domain row needed.
+     past its end onto code), is counted outside by itself; no domain row needed. A played call whose entry has
+     such a changed byte fails only when the call runs it (opcode or operand of an instruction of translated
+     code the recording lists): the game writes its save file B ($6880-$6DA1) over that code from $6C90 on and
+     copies the code again at the next level load. Until Dec 24 every such played call failed; the change only
+     takes failures away, so the proofs made before it stand without a new run.
    - A gap (an instruction no agreeing call ran, a branch taken one way only, a routine without calls) or a
      surviving mutant: make a call reach it (more --forced, --sweep, --cases), or accept it in accepted.tsv
      with a reason (dead code; a value the game never produces; an equivalent mutant), citing the label. Copy
