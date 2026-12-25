@@ -47,7 +47,7 @@ run with the default number is owed.
 | `bank2/mode1-init-save-files.c` | proven without swept calls (its routines read whole save files: a swept call costs about a thousand million instructions; a run with them is owed); `Save_CommitOrRepairFiles`, `Save_FormatFileA` and `Save_FormatFileB` run longer than a frame and have no recorded calls of their own; the repair of a damaged file on states with one or two save bytes changed |
 | `bank2/mode1-slot-tiles.c` | proven (default sweep) |
 | `bank2/mode1-menu-update.c` | proven at sweep 4 (`Mode1Menu_Update_Sub1Load` copies a whole save file); the default sweep is owed |
-| `bank2/moded-save.c` | not proven |
+| `bank2/moded-save.c` | proven without swept calls (as `mode1-init-save-files.c`; a run with them is owed); `ModeDSave_Update_Sub0BuildFileB` and `Save_CopyFileBToFileA` run longer than a frame and have no recorded calls of their own; a save of slots 1 and 2 and a pending file on states with those bytes written in (the recorded games save slot 0) |
 | `bank2/mode13-ending-init.c` | proven (default sweep) |
 | `bank2/mode13-win-game.c` | proven (default sweep) |
 | `bank2/credits.c` | proven (default sweep); the second quest's line with the player's name and deaths on states with those bytes written in (the recorded games end the first quest) |
