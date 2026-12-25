@@ -5019,6 +5019,8 @@ holds the research, the design and the proof.
   the run folder, its metrics' SHA-256, its checkpoints, the settings and the SHA-256 of `lab/health.py`.
 - Not decided: the learning rate after a rollback. `--rollback-lr-factor` is on branch `genfixes` (`6e806808`), off
   and recipe; it is left out of 2.0.6.0's PPO worktree and merged after it is cut. No run uses it until measured.
+  (Dec 24: on `r46-int`, off; its two settings are written into a recipe only when set, so an older run needs no
+  `--except`.)
 
 ## 2026-12-22 — The demonstration sample is taken by strata (GenFixes; for the next generation)
 
@@ -5067,7 +5069,7 @@ holds the research, the design and the proof.
   run; any% is today's `d3first` (the owner, Dec 22). The questions two routes raise:
   `~/zelda/research/hundred/TWO-ROUTES.md` §5.
 
-## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md` on branch `spoil-aid`)
+## 2026-12-22 — The spoil aid, a teacher aid at recording time (BombProx; `docs/spoil-aid.md`; on `r46-int` since Dec 24)
 
 - **What it is:** where a teacher has a live weapon bomb, the swings that would spoil it are taken out of the
   teacher's distribution in stage 2's recordings, and not played when the teacher acts. A swing is refused when the
@@ -5082,7 +5084,7 @@ holds the research, the design and the proof.
   `6d5323e0`), beside a seed-2 plain student as the measure of student-to-student spread. Whole games decide. A probe
   set on unseen seeds reads each student's probability on the refused swings. The signal is thin (about 1% of the
   Olive Garden's rows edited): a trainer flag that weights the edited rows is prepared (`stage2-weight`,
-  `66c9ad0d`) and used only if the twin does not learn it.
+  `66c9ad0d`; on `r46-int` since Dec 24, `--edited-weight`) and used only if the twin does not learn it.
 
 ## 2026-12-22 — The owner's answers: the stall arm, the reward shortlist, any% and 100%
 
@@ -5138,7 +5140,8 @@ price isn't known. What does lower them is practice: 4.4 to about 3.2 a visit at
 - **The bomb rules stay as they are** (backlog, "The bomb ledger of the route": three sets of limits played with the
   student; the owner's to change).
 - **Not in this landing:** the spoil aid, the weighted loss and the reward scorer (branches `spoil-aid`, `stage2-weight`,
-  `reward-hunt`), and the 100% route (`hundred2`).
+  `reward-hunt`), and the 100% route (`hundred2`). (The first three are on `r46-int` since Dec 24, each off unless
+  asked for, brought over by cherry-pick.)
 
 ## 2026-12-24 — 2.0.6.0 is `gen7-one/r3c1-s1` (the lead)
 

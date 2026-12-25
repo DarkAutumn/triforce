@@ -1842,7 +1842,7 @@ here is scheduled; each names its first test.
   decisions (up to 63 in a row), 9x14 8.9%. No path: ox55 N 47%, 3x4a E 28%, 7x0d W 23%, 8x3f W 22%. For the next
   observation schema: a longer scale, and "no path" told apart from "far".
 - **RewardHunt's shortlist (Dec 22; `~/zelda/research/reward-hunt/README.md`, 92 of 2.0.5.0's games scored with
-  training's own rewards; tool `crates/pool/examples/reward_score.rs` on branch `reward-hunt` `d7b78676`, to merge):**
+  training's own rewards; tool `crates/pool/examples/reward_score.rs`, on `r46-int` since Dec 24):**
   - **A stall is nearly free in 29 of 34 tasks:** standing still for ever costs at most 2.6 discounted, and a stall
     cutoff is not a failure in goriya, wallmaster, like-like and lanmola (the mechanism exists since round 34). 7x28's
     stuck visit is worth -0.45 at entry (a clean pass +12.7); 14 of the 25 slowest wins stood 2.3 to 5.5 minutes in
@@ -1958,3 +1958,13 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   1,283, two in 63). asm:Zelda_State1WaitForEnding waits on the timer of the slot X is left at, in these traces Link's
   own (`$28`), which still read 2 instead of 1 on the touch in the longer ones; its comment and `level-9.md` say always
   one. So a win's board time is its run's frames + 1 or + 0: only the emulator tells (`board.board_time` measures it).
+- **A chain's record is not byte for byte the same run to run: two float sums a room** (Merges206, Dec 24; jobs
+  #11474, #11476, #11477). The same ten power-on games (seeds 0-9, team 2.0.6.0, `--parallel 10`) played twice by one
+  build give the same result, frames, steps, rooms, replay inputs, memory edits, cheats, end memory and decisions,
+  and records that differ in `decisions.act_entropy` (2,287 of the 2,347 rooms) and `decisions.surprisal` (1,927).
+  `r46-int`'s build against the six pieces' gave the same picture (2,290 and 1,903 rooms; a room's entropy
+  2.9008558958566937 against 2.9008557754859794; at most 9e-6 of the value for the entropy and 3e-4 for the
+  surprisal), and so did the official set's games, played at `--parallel 20` (2,315 and 1,969). No decision
+  differed in any of the thirty pairs of games. The cause was not looked for (a guess: which envs share a forward
+  pass depends on timing, and the probabilities' last bits with it). So "the same run" is told by its replay and
+  its record's other fields, never by the record's bytes.

@@ -29,7 +29,9 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   network (seeds 5000-6999), outside the official sets (`replays/`, and the store's `best/record-uncheated-under-30/`).
   The pick was close: `gen7-one/r2c2-s2` is level over 3,000 games and about 4 s faster (decisions 2026-12-24).
 - **Branches.** `main` holds everything of `r45-int` up to the landing. `land-206` is the landing's reference: `r45-int`
-  with main's own commits since Dec 18 brought in. The next integration branch is cut from `main` after the landing.
+  with main's own commits since Dec 18 brought in. The integration branch is `r46-int`, cut from `main` after the
+  landing. Main got the landing as themed commits, so its history shares none with `r45-int`: a branch cut from
+  `r45-int` or a frozen worktree is never merged, its work comes over by cherry-pick or by paths.
 - **The frozen worktrees of 2.0.6.0:** `../triforce-gen69` (`af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`)
   trained the teachers, `gen72` (`6daafebb`) the student, `gen73` (`1e7dbd40`) the PPO networks; the official sets were
   played from `../triforce-land-206`. 2.0.6.0 is played from main. 2.0.5.0 is played from a worktree at `v2.0.5.0`
@@ -40,8 +42,11 @@ Written at 2.0.6.0's landing. When this block is replaced, move it whole to the 
   (Wallmaster's two, the Olive Garden, 7x1b); the default slots keep the old `d2first` networks. The teachers are
   `gen7-teachers`.
 - **For the next generation, built and not used in 2.0.6.0:** 7x1b W and Patra as teachers of their own (`groups.yaml`);
-  the demonstration sample by strata; the 7x0d teacher on the walking potential that is held through a gap. On branches:
-  the spoil aid and the weighted loss (`spoil-aid`, `stage2-weight`), the reward scorer (`reward-hunt`).
+  the demonstration sample by strata; the 7x0d teacher on the walking potential that is held through a gap. On
+  `r46-int` since Dec 24, each off unless asked for: the spoil aid (`docs/spoil-aid.md`, `--spoil-aid`) and the
+  weighted loss (`--edited-weight`), the lower learning rate after a rollback (`--rollback-lr-factor`), a chain's stop
+  at the first cheat and its room limit (`scripts/clean_games.py`); and two tools, the reward scorer
+  (`crates/pool/examples/reward_score.rs`) and the bomb read over whole games (`teacher bombs --games`).
 - **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
   together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's line,
   `hundred2`, is reviewed against that rule before it becomes anyone's base.
@@ -168,7 +173,7 @@ up with ideas, test them, keep what helps, and log everything. [+]
   (`triforce/draft_routes.yaml`, `docs/routes/hundred.md`, both on that branch) and its first part as a route,
   `hundred-a` (start to Level 2's triforce, namespace `hundred`). It waits on its branch until 2.0.6.0 has landed, and
   it is reviewed against "Any% and 100% are two networks" above before it becomes anyone's base: as it stands it adds a
-  record field and shared code to any%'s path (proven to change no play). When it is brought to r45-int's tip the proof
+  record field and shared code to any%'s path (proven to change no play). When it is brought to r46-int's tip the proof
   is repeated (`_native.route_steps('d3first')` identical, 40 power-on games identical run for run). The older
   `hundred*` and `vwrap` branches and worktrees are superseded by it; `hundred-wire` is a reference only (its schema
   numbers were taken).
@@ -387,7 +392,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   read, say) is never pushed and is taken out again when the themes are integrated; even that is to be avoided.
   **Until everything outstanding is coalesced onto main** (the owner, Dec 10, "over the next week or so"), the lead does
   all merging and integrating: agents commit on their own branch and report; nobody else merges into the integration
-  branch (`r44-int` then, `r45-int` today), main or any shared branch. Main's history was rewritten on Dec 10 (old main:
+  branch (`r44-int` then, `r46-int` today), main or any shared branch. Main's history was rewritten on Dec 10 (old main:
   tag `archive/main-before-rewrite`), so a branch cut before then is never merged with main in either direction; its
   work reaches main by paths.
 - **Every completed stretch lands in the main checkout and is pushed, playable** (the owner, Nov 17: "after each
@@ -467,7 +472,7 @@ Other agents can skip this section: these rules are the lead's own duties.
 ### Branches, worktrees and review
 
 - **Branches and worktrees** (Nov 28; the review itself is "The lead reviews" above). A piece of work is a branch from
-  the integration branch (`r45-int` today) in its own worktree: `triforce job setup NAME --from origin/r45-int --agent
+  the integration branch (`r46-int` today) in its own worktree: `triforce job setup NAME --from origin/r46-int --agent
   NAME` (`../triforce-NAME`, venv and build included). Order: build → the lead's review (a reviewer agent for anything
   large) → merge by exact commit hash into the integration branch → `triforce job build` (if Rust changed) → `triforce
   job test python rust asm check` → push → then run. **Trainings and long judgements run from frozen worktrees** cut at
