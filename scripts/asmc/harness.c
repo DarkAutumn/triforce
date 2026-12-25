@@ -151,24 +151,50 @@ static void apply(u8 *mem, const Event *e)
 
 /* Bank 1's code in RAM (ram_code, prove.py): the game runs those bytes and the C never reads them, so an entry
  * that changes one (a sweep of a byte a routine reads as a table entry $FF past its start: Arrow_Draw's frame
- * table onto Anim_WriteMirroredSpritePair's STA $03 operand) runs other code than the asm. Outside the domain for
- * a swept or forced case, a failure for a played one. */
-static void check_ram_code(const Event *entry)
+ * table onto Anim_WriteMirroredSpritePair's STA $03 operand) may run other code than the asm. Outside the domain
+ * for a swept or forced case. A played case fails only when it ran a changed byte: the game itself writes its
+ * save file B ($6880-$6DA1) over the code from $6C90 on and copies the code again at the next level load, and
+ * the calls it makes in between run none of it. `cover` is the case's COVER record (the instructions of
+ * translated code it ran, each `bank, address`; code inside an untranslated call is not listed, and its effect
+ * is the recording's); a changed byte that is the opcode or an operand of a listed instruction fails the case,
+ * and so does any changed byte when the case has no COVER record. */
+static void check_ram_code(const Event *entry, const u8 *cover)
 {
-    static u8 is_code[0x2000];
+    static u8 is_code[0x2000], changed[0x2000];
     static int built;
     if (!built) {
         for (int r = 0; r < ram_code_count; r++)
             memset(is_code + ram_code[r][0] - 0x6000, 1, ram_code[r][1] - ram_code[r][0] + 1);
         built = 1;
     }
+    int any = 0;
     for (u32 i = 0; i < entry->ndiff; i++) {
         const u8 *d = entry->diff + 3 * i;
         u16 addr = d[0] | d[1] << 8;
         if (addr >= 0x6000 && addr < 0x8000 && is_code[addr - 0x6000] && d[2] != prg[addr + ram_code_rom]) {
-            case_outside = case_tier != 0;
-            fail("$%04X, bank 1's code in RAM, is $%02X, not the ROM's $%02X", addr, d[2], prg[addr + ram_code_rom]);
+            if (case_tier != 0 || !cover) {
+                case_outside = case_tier != 0;
+                fail("$%04X, bank 1's code in RAM, is $%02X, not the ROM's $%02X%s", addr, d[2],
+                     prg[addr + ram_code_rom], case_tier != 0 ? "" : " (the case does not say what it ran)");
+            }
+            if (!any)
+                memset(changed, 0, sizeof changed);
+            changed[addr - 0x6000] = 1;
+            any = 1;
         }
+    }
+    if (!any)
+        return;
+    u16 npc = cover[0] | cover[1] << 8;
+    for (const u8 *c = cover + 2; npc--; c += 3) {
+        u16 pc = c[1] | c[2] << 8;
+        if (pc < 0x6000 || pc >= 0x8000)
+            continue;
+        /* The opcode as the game had it at the entry; changed, it fails here whatever its length. */
+        for (u16 a = pc; a < pc + op_len[MEM[pc]] && a < 0x8000; a++)
+            if (changed[a - 0x6000])
+                fail("$%04X, bank 1's code in RAM, is $%02X, not the ROM's $%02X, and the call runs it (the "
+                     "instruction at $%04X)", a, MEM[a], prg[a + ram_code_rom], pc);
     }
 }
 
@@ -478,7 +504,7 @@ int main(int argc, char **argv)
             memset(&o, 0, sizeof o);
             if (!in_domain(target, regs_in))
                 fail("a played call outside the declared domain");
-            check_ram_code(&entry);
+            check_ram_code(&entry, cover);
             run_target(target, regs_in, &o);
             skip_quiet();
             Event *e = &ev[cur];

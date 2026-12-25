@@ -596,21 +596,25 @@ def test_every_suite_of_test_all_runs_whatever_the_one_before_did(queue, tmp_pat
 
 
 def test_steps_marked_together_run_at_the_same_time(queue, tmp_path):
-    """The suites of a test job run side by side (the Python suite is one process on one core for minutes): two
-    2-second suites end in about two seconds, not four."""
+    """The suites of a test job run side by side (the Python suite is one process on one core for minutes): each of
+    two suites passes only when it sees the other running."""
     repo = tmp_path / 'repo'
     for folder in ('tests', 'zelda-asm/tools'):
         (repo / folder).mkdir(parents=True)
     (repo / '.git').mkdir()
-    slow = "import time\n\ndef test_slow():\n    time.sleep(2)\n"
-    (repo / 'zelda-asm' / 'tools' / 'test_slow.py').write_text(slow)
-    (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text("import time\ntime.sleep(2)\nprint('check: ok')\n")
-    started = time.monotonic()
+    # Each marks that it runs, then waits for the other's mark: one after the other, the first would never see it.
+    meet = ("import pathlib, time\n\ndef meet(mine, other):\n    pathlib.Path({0!r}, mine).touch()\n"
+            "    until = time.monotonic() + 60\n    while not pathlib.Path({0!r}, other).exists():\n"
+            "        assert time.monotonic() < until, 'the other suite never ran beside this one'\n"
+            "        time.sleep(0.05)\n").format(str(tmp_path))
+    (repo / 'zelda-asm' / 'tools' / 'test_slow.py').write_text(
+        meet + "\ndef test_slow():\n    meet('asm-runs', 'check-runs')\n")
+    (repo / 'zelda-asm' / 'tools' / 'asm.py').write_text(
+        meet + "\nmeet('check-runs', 'asm-runs')\nprint('check: ok')\n")
     process = queue.start('test', 'check', 'asm', '--agent', 'tester', '--task', 'suites', cwd=repo)
     assert process.wait(timeout=120) == 0
     row = queue.row('asm+check')                    # a list of suites, shown in the queue's order
     assert [step['name'] for step in row['steps']] == ['test asm', 'asm check']
-    assert row['finished_ts'] - row['admitted_ts'] < 3.6, time.monotonic() - started
     refused = queue.start('test', 'asm', 'check', '--agent', 'tester', '--task', 'suites', '--', '-k', 'x', cwd=repo)
     assert refused.wait(timeout=60) == 2            # options after -- go to one suite
 

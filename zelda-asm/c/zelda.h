@@ -75,7 +75,7 @@ void hw_write(u16 reg, u8 value);
 /* ---- bank0/drive-audio-tune0 ---- */
 /* asm:Audio_Drive  bank 0 $9825. Runs the sound driver for one frame: all channel drivers, then clears the
  * sound requests. */
-void Audio_Drive(u8 x_in /*X*/);  /* clobbers X */
+void Audio_Drive(u8 leaked_x /*X*/);  /* clobbers X */
 /* asm:Audio_DriveTune0_SilenceSong  bank 0 $98C9. Jump to Song_Silence for tune 0 request $80 (within branch
  * range of Audio_DriveTune0). */
 void Audio_DriveTune0_SilenceSong(void);
@@ -90,39 +90,39 @@ void Audio_DriveTune0(void);  /* clobbers X */
 void Sample_Silence(void);
 /* asm:Sfx_StartArrow  bank 0 $993A. Starts the arrow effect (5 frames). The effect entry points below share
  * code by falling through. */
-u8   Sfx_StartArrow(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartArrow(u8 x_kept /*X*/, u8 request /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueArrow  bank 0 $994B. Plays the next note of the arrow effect. */
-u8   Sfx_ContinueArrow(u8 x_in /*X*/);  /* returns X */
+u8   Sfx_ContinueArrow(u8 x_kept /*X*/);  /* returns X */
 /* asm:Sfx_StartStairs  bank 0 $9952. Starts the stairs effect ($38 frames). IN: Y = original EffectRequest. */
-u8   Sfx_StartStairs(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartStairs(u8 x_kept /*X*/, u8 request /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueStairs  bank 0 $995D. Plays the next frame of the stairs effect; EffectScratch counts
  * $0C..1 within one step. */
-u8   Sfx_ContinueStairs(u8 x_in /*X*/);  /* returns X */
+u8   Sfx_ContinueStairs(u8 x_kept /*X*/);  /* returns X */
 /* asm:Sfx_PlayNote  bank 0 $996E. Sets the noise channel from a sound effect note. IN: A = volume (high
  * nibble), period (low nibble). */
-u8   Sfx_PlayNote(u8 volume /*A*/);  /* returns X */
+u8   Sfx_PlayNote(u8 note /*A*/);  /* returns X */
 /* asm:Sfx_SetVolumeAndLength  bank 0 $997B. Writes A to NoiseVolume, reloads the noise length and counts
  * EffectCounter down. */
-void Sfx_SetVolumeAndLength(u8 a_in /*A*/);
+void Sfx_SetVolumeAndLength(u8 volume_byte /*A*/);
 /* asm:Sfx_SilenceIfEnded  bank 0 $9985. Ends the current effect (mutes noise, clears CurEffect) if the Z
  * flag is set (counter reached 0). */
-void Sfx_SilenceIfEnded(bool zero_in /*Z*/);
+void Sfx_SilenceIfEnded(bool ended /*Z*/);
 /* asm:Sfx_StartSword  bank 0 $9992. Starts the sword effect ($0A frames). IN: Y = original EffectRequest. */
-u8   Sfx_StartSword(u8 x_in /*X*/, u8 y_in /*Y*/);  /* returns X */
+u8   Sfx_StartSword(u8 x_kept /*X*/, u8 request /*Y*/);  /* returns X */
 /* asm:Sfx_ContinueSword  bank 0 $9999. Plays the next note of the sword effect. */
-u8   Sfx_ContinueSword(u8 x_in /*X*/);  /* returns X */
+u8   Sfx_ContinueSword(u8 x_kept /*X*/);  /* returns X */
 /* asm:Sfx_Drive  bank 0 $99A0. Starts a requested noise effect or continues the one playing, for one frame. */
-u8   Sfx_Drive(u8 x_in /*X*/);  /* returns X */
+u8   Sfx_Drive(u8 x_kept /*X*/);  /* returns X */
 
 #define Sfx_BombNotes (&MEM[0x9A3D])  /* asm:Sfx_BombNotes  bank 0 $9A3D; TABLE: bomb effect notes; index = EffectCounter - 1 (read from the end); volume/period nibbles. */
 
 /* ---- bank0/tune1-and-samples ---- */
 /* asm:Audio_DriveTune1  bank 0 $9AD5. Starts a requested tune on square channel 1 or advances the current
  * one by one frame. */
-u8   Audio_DriveTune1(u8 x_in /*X*/);  /* returns X */
+u8   Audio_DriveTune1(u8 x_kept /*X*/);  /* returns X */
 /* asm:Sample_Drive  bank 0 $9B85. Starts a requested DMC sample, times the one playing, and restarts looping
  * or background samples. */
-void Sample_Drive(u8 x_in /*X*/);  /* clobbers X */
+void Sample_Drive(u8 leaked_x /*X*/);  /* clobbers X */
 
 #define Audio_Tune1Scripts (&MEM[0x9A55])  /* asm:Audio_Tune1Scripts  bank 0 $9A55; TABLE: tune channel 1 scripts. Bytes 0-7 = script offset (from Audio_Tune1Scripts) of tune bit 0-7; the */
 #define Audio_Tune1EnvelopeDuties (&MEM[0x9B65])  /* asm:Audio_Tune1EnvelopeDuties  bank 0 $9B65; TABLE: Sq1Duty values (duty $80, constant volume 5-$F) for tunes $10 and $80; index = */
@@ -135,7 +135,7 @@ void Sample_Drive(u8 x_in /*X*/);  /* clobbers X */
 void Audio_SetSq0DutyAndSweep(u8 duty_byte /*X*/, u8 sweep_byte /*Y*/);
 /* asm:Unused_EmitSquareNoteWithDutyAndSweep0  bank 0 $9C0A. Unreferenced entry: sets square 0 duty (X) and
  * sweep (Y), then falls into Audio_EmitSquareNote0. */
-void Unused_EmitSquareNoteWithDutyAndSweep0(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);
+void Unused_EmitSquareNoteWithDutyAndSweep0(u8 note_id /*A*/, u8 duty_byte /*X*/, u8 sweep_byte /*Y*/);
 /* asm:Audio_EmitSquareNote0  bank 0 $9C0D. Starts a note on square channel 0 from its period table entry;
  * does nothing for a rest. */
 u8   Audio_EmitSquareNote0(u8 note_id /*A*/, u8 *note_id_out /*Y*/);
@@ -145,7 +145,7 @@ void Audio_EmitNote_Return(void);
 void Audio_SetSq1DutyAndSweep(u8 duty_byte /*X*/, u8 sweep_byte /*Y*/);
 /* asm:Unused_EmitSquareNoteWithDutyAndSweep1  bank 0 $9C28. Unreferenced entry: sets square 1 duty (X) and
  * sweep (Y), then falls into Audio_EmitSquareNote1. */
-void Unused_EmitSquareNoteWithDutyAndSweep1(u8 a_in /*A*/, u8 x_in /*X*/, u8 y_in /*Y*/);
+void Unused_EmitSquareNoteWithDutyAndSweep1(u8 note_id /*A*/, u8 duty_byte /*X*/, u8 sweep_byte /*Y*/);
 /* asm:Audio_EmitSquareNote1  bank 0 $9C2B. Starts a note on square channel 1 from its period table entry;
  * does nothing for a rest. */
 u8   Audio_EmitSquareNote1(u8 note_id /*A*/, u8 *note_id_out /*Y*/);
@@ -163,26 +163,26 @@ void Song_Drive_KeepPlaying(void);  /* clobbers X */
 void Song_Drive(void);  /* clobbers X */
 /* asm:Song_SetPrevPhraseIndex  bank 0 $9C9D. Stores Y as the phrase index before the first phrase of a
  * multi-phrase song (or its loop point). */
-void Song_SetPrevPhraseIndex(u8 a_in /*A*/, u8 y_in /*Y*/);  /* clobbers X */
+void Song_SetPrevPhraseIndex(u8 song /*A*/, u8 phrase_before /*Y*/);  /* clobbers X */
 /* asm:Song_PlayNextPhrase  bank 0 $9C9F. Picks the next phrase of the song in A: advances SongPhraseIndex,
  * wrapping to the song's loop point. */
-void Song_PlayNextPhrase(u8 a_in /*A*/);  /* clobbers X */
+void Song_PlayNextPhrase(u8 song /*A*/);  /* clobbers X */
 /* asm:Song_PrepPhrase  bank 0 $9CE5. Loads the phrase header for Song_PhraseHeaderOffsets entry Y (1-based)
  * and resets all track positions and counters. */
-void Song_PrepPhrase(u8 y_in /*Y*/);  /* clobbers X */
+void Song_PrepPhrase(u8 phrase /*Y*/);  /* clobbers X */
 /* asm:Song_PlayFrame  bank 0 $9D2C. Plays one frame of the current phrase, starting with the square 1 track. */
 void Song_PlayFrame(void);  /* clobbers X */
 /* asm:Song_Silence  bank 0 $9D46. Stops the song: clears CurSong and disables, then re-enables, the four
  * tone and noise channels. */
 void Song_Silence(void);
 /* asm:Song_PlayAgain  bank 0 $9D54. Jump to Song_PlayNextPhrase for a song that repeats or continues. */
-void Song_PlayAgain(u8 a_in /*A*/);  /* clobbers X */
+void Song_PlayAgain(u8 song /*A*/);  /* clobbers X */
 /* asm:Song_PrepSq1Note  bank 0 $9D57. Handles a square 1 length control byte: sets the note length, then
  * reads the note that follows. */
-void Song_PrepSq1Note(u8 a_in /*A*/);  /* clobbers X */
+void Song_PrepSq1Note(u8 control_byte /*A*/);  /* clobbers X */
 /* asm:Song_PlaySq1Note  bank 0 $9D65. Starts the square 1 note in A (unless tune channel 1 is playing) and
  * reloads its note counter. */
-void Song_PlaySq1Note(u8 a_in /*A*/);  /* clobbers X */
+void Song_PlaySq1Note(u8 note_id /*A*/);  /* clobbers X */
 /* asm:Song_ApplySq1Effects  bank 0 $9D83. Per-frame volume envelope and vibrato for square 1; then the
  * square 0, triangle and noise tracks. */
 void Song_ApplySq1Effects(void);  /* clobbers X */
@@ -196,10 +196,10 @@ u8   Song_GetNoiseNoteLength(u8 noise_track_byte /*A*/, u8 *original_byte /*X*/)
 u8   Song_GetNoteLength(u8 control_byte /*A*/);
 /* asm:Unused_GetSongNoteLengthWithAbsIndex  bank 0 $9EF1. Unreferenced routine: note length for the low 3
  * bits of A from Song_NoteLengths0, ignoring the base. */
-void Unused_GetSongNoteLengthWithAbsIndex(u8 a_in /*A*/);
+void Unused_GetSongNoteLengthWithAbsIndex(u8 control_byte /*A*/);
 /* asm:Song_PrepareEnvelope  bank 0 $9F72. Loads the starting envelope offset and the duty and sweep bytes
  * for a new song note. */
-u8   Song_PrepareEnvelope(u8 *x_out /*X*/, u8 *y_out /*Y*/);
+u8   Song_PrepareEnvelope(u8 *duty_byte /*X*/, u8 *sweep_byte /*Y*/);
 /* asm:Song_ShapeVolume  bank 0 $9F7C. Computes the duty/volume byte of a song's square channel for the
  * current envelope offset. */
 u8   Song_ShapeVolume(u8 envelope_offset /*Y*/);
@@ -1021,7 +1021,7 @@ void Mmc1_SwitchBank_Bank1(u8 bank_number /*A*/);
 void Chr_TransferCommonPatterns(void);  /* clobbers X */
 /* asm:Chr_TransferPatternBlock_Bank2  bank 2 $804F. Writes one pattern block to PPU memory and increments
  * PatternBlockIndex. */
-void Chr_TransferPatternBlock_Bank2(u8 a_in /*A*/);
+void Chr_TransferPatternBlock_Bank2(u8 ppu_addr_lo /*A*/);
 
 #define Chr_CommonPatternBlockAddrs (&MEM[0x8000])  /* asm:Chr_CommonPatternBlockAddrs  bank 2 $8000; TABLE: CPU address of each common pattern block; index = PatternBlockIndex (0-2). */
 #define Chr_CommonPatternBlockSizes (&MEM[0x8006])  /* asm:Chr_CommonPatternBlockSizes  bank 2 $8006; TABLE: size in bytes of each common pattern block, high byte first; index = PatternBlockIndex. */
@@ -1081,7 +1081,7 @@ void Mode0Demo_Init_TransferStoryPalette(void);  /* clobbers X */
 void Mode0Demo_Init_TransferStoryTiles(void);
 /* asm:Mode0Demo_Init_End  bank 2 $95A2. Shared end of both demo inits: A = TileBufSelector to cue; resets
  * DemoSubphase, sets IsUpdatingMode. */
-void Mode0Demo_Init_End(u8 a_in /*A*/);
+void Mode0Demo_Init_End(u8 selector /*A*/);
 
 #define Title_InitialSprites (&MEM[0x90EE])  /* asm:Title_InitialSprites  bank 2 $90EE; TABLE: the 28 title screen sprites as OAM records (Y, tile, attributes, X), copied to Sprites every */
 #define Demo_LineAttrs (&MEM[0x915E])  /* asm:Demo_LineAttrs  bank 2 $915E; TABLE: flags of each 8-pixel line of the story scroll; index = DemoLineIndex (0-174); */
@@ -1123,7 +1123,7 @@ void Demo_SpawnLineItems(void);  /* clobbers X */
 void Demo_AnimateObjects(void);  /* clobbers X */
 /* asm:Unused_DemoDecSpriteYs  bank 2 $97C5. Dead code (no reference to it): decrements bytes of Sprites+80
  * indexed by 4 or $C, then A-4 down. */
-void Unused_DemoDecSpriteYs(u8 a_in /*A*/);  /* clobbers X */
+void Unused_DemoDecSpriteYs(u8 offset /*A*/);  /* clobbers X */
 /* asm:Demo_DrawFairy  bank 2 $97D8. Draws the parade fairy (item id $23) in place, switching between 2
  * frames every 4 frames. */
 void Demo_DrawFairy(u8 obj_index /*X*/);  /* clobbers X */
@@ -1149,10 +1149,10 @@ void Title_AnimateSpritesAndGlow(void);  /* clobbers X */
 void Title_UpdateWaterfall(void);  /* clobbers X */
 /* asm:Title_DrawWaterfallWave  bank 2 $98F5. Moves one waterfall wave down 2 pixels (wrapping to $B2) and
  * writes its 4 sprites. */
-bool Title_DrawWaterfallWave(u8 x_in /*X*/, u8 *x_out /*X*/);
+bool Title_DrawWaterfallWave(u8 wave /*X*/);
 /* asm:Title_DrawWaterfallCrest  bank 2 $9943. Writes the 4 sprites of the waterfall crest at Y = $A8,
  * alternating two tile sets every 8 frames. */
-void Title_DrawWaterfallCrest(bool carry_in /*C*/);  /* clobbers X */
+void Title_DrawWaterfallCrest(bool carry /*C*/);  /* clobbers X */
 /* asm:Mode0Demo_Animate_Phase0_Sub1  bank 2 $9B79. Title subphase 1: fades the title palettes to black in 14
  * timed steps, then starts the story phase. */
 void Mode0Demo_Animate_Phase0_Sub1(void);  /* clobbers X */
@@ -1200,7 +1200,7 @@ void ModeERegister_Update(void);  /* clobbers X */
 void ModeFEliminate_Update(void);  /* clobbers X */
 /* asm:ModeERegister_ResetNameInput  bank 2 $9FDE. Clears the name-entry state (CharBoardIndex,
  * IsNameFieldInitialized, NameCharOffset); IN: A = 0. */
-void ModeERegister_ResetNameInput(u8 a_in /*A*/);
+void ModeERegister_ResetNameInput(u8 zero /*A*/);
 /* asm:ModeFEliminate_DeleteSlot  bank 2 $9FE8. Eliminates the save slot CurSaveSlot: formats file A and
  * blanks the name on screen and in slot info. */
 void ModeFEliminate_DeleteSlot(void);  /* clobbers X */
@@ -1212,13 +1212,13 @@ void ModeFEliminate_DeleteSlot(void);  /* clobbers X */
  * board; none held resets the repeat state. */
 void ModeERegister_HandleDirections(void);  /* clobbers X */
 /* asm:ModeERegister_ResetButtonRepeat  bank 2 $A017. Clears the button hold/repeat state; IN: A = 0. */
-void ModeERegister_ResetButtonRepeat(u8 a_in /*A*/);
+void ModeERegister_ResetButtonRepeat(u8 zero /*A*/);
 /* asm:ModeERegister_MoveCharBoardCursor  bank 2 $A021. Moves the character-board cursor one step in the held
  * direction, with auto-repeat and wrapping. */
 void ModeERegister_MoveCharBoardCursor(u8 direction_bits_held /*A*/);  /* clobbers X */
 /* asm:ModeERegister_StepCharBoardCursorY  bank 2 $A0F0. Moves the character-board cursor one row down or up,
  * wrapping at the bottom or top. */
-void ModeERegister_StepCharBoardCursorY(u8 x_in /*X*/);  /* clobbers X */
+void ModeERegister_StepCharBoardCursorY(u8 triplet /*X*/);  /* clobbers X */
 /* asm:ModeERegister_StepCharBoardCursorY_Return  bank 2 $A10A. Shared return of the routines above and
  * below. */
 void ModeERegister_StepCharBoardCursorY_Return(void);
@@ -1241,7 +1241,7 @@ void ModeERegister_SetNameCursorSpriteX(void);
 void ModeERegister_WriteCharBoardCursorSprite(void);
 /* asm:ModeERegister_FlashCursorY  bank 2 $A1F7. Turns a cursor Y into its sprite Y, hiding the sprite on
  * alternate 8-frame periods. */
-u8   ModeERegister_FlashCursorY(u8 a_in /*A*/);  /* returns Y */
+u8   ModeERegister_FlashCursorY(u8 cursor_y /*A*/);  /* returns Y */
 /* asm:ModeERegister_CycleSlotOnSelect  bank 2 $A204. Modes $E and $F: on Select, moves the slot cursor to
  * the next slot or "End". */
 void ModeERegister_CycleSlotOnSelect(void);
@@ -1258,7 +1258,7 @@ void Save_CommitOrRepairFiles(void);  /* clobbers X */
 void Save_CalcFileAChecksum(void);
 /* asm:Save_AddToFileAChecksum  bank 2 $A351. Adds A to the 16-bit sum at [0E] (high) and [0F] (low); also
  * the tail of the routine above. */
-void Save_AddToFileAChecksum(u8 a_in /*A*/);
+void Save_AddToFileAChecksum(u8 value /*A*/);
 /* asm:Save_FormatFileA  bank 2 $A35D. Erases the current slot's file A and its slot info, then stores fresh
  * markers and checksum. */
 void Save_FormatFileA(void);  /* clobbers X */
@@ -1270,7 +1270,7 @@ void Save_StoreFileBChecksumUncommitted(void);
 void Save_CalcFileBChecksum(void);
 /* asm:Save_AddToFileBChecksum  bank 2 $A42B. Adds A to the 16-bit sum at [CE] (high) and [CF] (low); also
  * the tail of the routine above. */
-void Save_AddToFileBChecksum(u8 a_in /*A*/);
+void Save_AddToFileBChecksum(u8 value /*A*/);
 /* asm:Save_FormatFileB  bank 2 $A437. Erases the current slot's file B (name to spaces, the rest to 0) and
  * marks it committed. */
 void Save_FormatFileB(void);  /* clobbers X */

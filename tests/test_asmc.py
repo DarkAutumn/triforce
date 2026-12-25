@@ -121,6 +121,54 @@ def test_mutants_swap_comparisons_and_step_numbers(tmp_path):
     assert [mid for mid, _ in prove.mutants(path, "/* a line added */\n\n" + path.read_text())] == ids
 
 
+def test_a_mutant_is_never_killed_by_the_clock_alone():
+    """Dec 25 (credits.c): two mutants that cannot change a result were scored killed on a loaded machine (job
+    #11555) and survived on a quiet one (#11563): a run past its time limit counted as a kill. A mutant that reaches
+    the limit beside the others is late and runs again alone with ten times the limit; its cases then decide, and
+    only one that still does not end is named `loops`."""
+    prove = load("prove")
+    done = lambda code: subprocess.CompletedProcess([], code, "", "")
+    calls = []
+
+    def runs(*codes):
+        """A mutant's `run`: the given return codes in order, each call's (timeout, cases) noted."""
+        left = list(codes)
+        calls.clear()
+        return lambda timeout, only: (calls.append((timeout, only)), done(left.pop(0)))[1]
+
+    late, fail, ok = prove.TIMED_OUT, 1, 0
+    assert late not in (fail, ok)
+    # Beside the others: a failing case kills, the killers of the latest mutants first; passing every case survives.
+    assert prove.mutant_verdict(runs(fail), 10.0, first=[7, 9])[0] == "killed" and calls == [(10.0, [7, 9])]
+    assert prove.mutant_verdict(runs(ok, fail), 10.0, first=[7])[0] == "killed"
+    assert calls == [(10.0, [7]), (10.0, None)]
+    assert prove.mutant_verdict(runs(ok, ok), 10.0, first=[7])[0] == "survives"
+    assert prove.mutant_verdict(runs(ok), 10.0)[0] == "survives" and calls == [(10.0, None)]
+    # The limit reached, on the killers or on all the cases: late, never killed.
+    assert prove.mutant_verdict(runs(late), 10.0, first=[7])[0] == "late" and len(calls) == 1
+    assert prove.mutant_verdict(runs(ok, late), 10.0, first=[7])[0] == "late"
+    assert prove.mutant_verdict(runs(late), 10.0)[0] == "late"
+    # Alone, with ten times the limit, on every case: the cases decide; still not ended, it loops.
+    assert prove.late_verdict(runs(ok), 10.0) == "survives" and calls == [(prove.LOOP_TIMES * 10.0, None)]
+    assert prove.LOOP_TIMES == 10
+    assert prove.late_verdict(runs(fail), 10.0) == "killed"
+    assert prove.late_verdict(runs(late), 10.0) == "loops"
+
+
+def test_a_harness_past_its_time_limit_is_told_from_a_failing_case(tmp_path):
+    """run_harness: a run stopped at its limit returns TIMED_OUT, a failing case 1 (a stand-in harness that
+    sleeps, and one that fails at once)."""
+    prove = load("prove")
+    (tmp_path / "prg.bin").write_bytes(b"")
+    harness = tmp_path / "harness"
+    harness.write_text("#!/bin/sh\nsleep 5\n")
+    harness.chmod(0o755)
+    assert prove.run_harness(tmp_path, tmp_path / "cases.bin", timeout=0.2).returncode == prove.TIMED_OUT
+    harness.write_text("#!/bin/sh\necho 'case 0 X 0 0 0 FAIL 0 no'\nexit 1\n")
+    run = prove.run_harness(tmp_path, tmp_path / "cases.bin", timeout=5)
+    assert run.returncode == 1 and "FAIL" in run.stdout
+
+
 def test_generated_prototypes_are_current():
     result = subprocess.run([sys.executable, str(ASMC / "protos.py"), "--check"], capture_output=True, text=True)
     if "ROM not found" in result.stdout + result.stderr:
@@ -581,30 +629,74 @@ def test_a_c_read_through_the_ram_mirror_sees_its_own_stores(tmp_path):
     assert " ok " in lines[0], lines[0]
 
 
-def test_an_entry_that_changes_bank_1_code_in_ram_is_outside_unless_played(tmp_path):
-    """Dec 8 (the sweep's boomerang-arrow-food.c): Arrow_Draw with ObjDir 0 read a frame table $FF past its start,
-    onto Anim_WriteMirroredSpritePair's STA $03 operand in RAM; the sweep changed that byte and the game ran STA $01.
-    An entry whose bank-1 code in RAM differs from the ROM runs other code: outside if swept or forced, a failure if
-    played. Hand-made: an empty C RoomFlags_MarkVisited, entries that change the first code byte or keep it."""
-    require_rom()
+def ram_code_cases(tmp_path):
+    """For the tests of bank 1's code in RAM: a harness with an empty C RoomFlags_MarkVisited, the first
+    instruction of that code (`LDA #imm` at $6C90, the next at $6C92) as the ROM has it, and `run(*cases)`, the
+    harness's verdicts and lines for hand-made cases `case(tier, entry, ran, end)`: the entry diff, the RAM-code
+    instructions the COVER record lists (None: no COVER record), the diff at the return."""
     prove, labels, out = one_routine_harness(tmp_path, "")
     ranges, rom = prove.ram_code(labels)
     addr = ranges[0][0]
-    assert addr == 0x6C90
-    value = prove.prg_image()[addr + rom]
+    assert addr == 0x6C90 and ranges[0][1] >= addr + 2
+    opcode, operand = prove.prg_image()[addr + rom:][:2]
+    assert prove.oplen(opcode) == 2
     regs = bytes([0, 0, 0, 0x04])
 
-    def case(tier, byte):
+    def case(tier, entry, ran=(), end=()):
         rec = bytes([0xCA, tier]) + struct.pack("<HHII", 0, 0, 0, 0) + bytes([7]) + regs + bytes([0xF0])
-        rec += diff_record([(addr, byte)]) + bytes([7]) + struct.pack("<HH", 0, 0)
-        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record([])
+        rec += diff_record(entry)
+        if ran is not None:
+            rec += bytes([7]) + struct.pack("<H", len(ran)) + b"".join(struct.pack("<BH", 1, pc) for pc in ran)
+            rec += struct.pack("<H", 0)
+        return rec + bytes([6]) + regs + bytes([0xF0, 7]) + diff_record(end)
 
-    path = out / "cases.bin"
-    path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + case(1, value ^ 0xFF)
-                     + case(2, value ^ 0xFF) + case(0, value ^ 0xFF) + case(1, value))
-    lines = prove.run_harness(out, path).stdout.split("\n")
-    assert [line.split()[6] for line in lines[:4]] == ["skip", "skip", "FAIL", "ok"], lines[:4]
-    assert lines[0].endswith(f"$6C90, bank 1's code in RAM, is ${value ^ 0xFF:02X}, not the ROM's ${value:02X}")
+    def run(*cases):
+        path = out / "cases.bin"
+        path.write_bytes(bytes([0xFB]) + struct.pack("<I", 0) + bytes(0x2800) + b"".join(cases))
+        lines = prove.run_harness(out, path).stdout.split("\n")[:len(cases)]
+        return [line.split()[6] for line in lines], lines
+
+    return addr, opcode, operand, case, run
+
+
+def test_an_entry_that_changes_bank_1_code_in_ram_is_outside_when_swept_or_forced(tmp_path):
+    """Dec 8 (the sweep's boomerang-arrow-food.c): Arrow_Draw with ObjDir 0 read a frame table $FF past its start,
+    onto Anim_WriteMirroredSpritePair's STA $03 operand in RAM; the sweep changed that byte and the game ran STA $01.
+    A swept or forced entry whose bank-1 code in RAM differs from the ROM is outside, whatever it ran; one that
+    writes the ROM's own byte is not."""
+    require_rom()
+    addr, opcode, _, case, run = ram_code_cases(tmp_path)
+    verdicts, lines = run(case(1, [(addr, opcode ^ 0xFF)]), case(2, [(addr, opcode ^ 0xFF)]),
+                          case(1, [(addr, opcode)]))
+    assert verdicts == ["skip", "skip", "ok"], lines
+    assert lines[0].endswith(f"$6C90, bank 1's code in RAM, is ${opcode ^ 0xFF:02X}, not the ROM's ${opcode:02X}")
+
+
+def test_a_played_call_fails_on_changed_ram_code_only_when_it_runs_it(tmp_path):
+    """Dec 24 (mode1-init-save-files.c): the game writes its save file B ($6880-$6DA1) over bank 1's code in RAM
+    from $6C90 on (Save_FormatFileB, a registration, a save) and copies the code again at the next level load; the
+    calls in between run none of it, and every recorded one failed. A played case with a changed byte of that code
+    at its entry fails when the byte is the opcode or an operand of an instruction its COVER record lists, and when
+    it has no COVER record; otherwise it runs and is compared as any other."""
+    require_rom()
+    addr, opcode, operand, case, run = ram_code_cases(tmp_path)
+    intact = [(addr, opcode), (addr + 1, operand)]
+    verdicts, lines = run(
+        case(0, [(addr, opcode ^ 0xFF), (addr + 1, operand)], ran=[addr]),         # runs the changed opcode
+        case(0, [(addr, opcode), (addr + 1, operand ^ 0xFF)], ran=[addr]),         # runs the changed operand
+        case(0, [(addr, opcode ^ 0xFF), (addr + 1, operand ^ 0xFF)], ran=[addr + 2]),  # runs the next instruction
+        case(0, [(addr, opcode ^ 0xFF)], ran=[]),                                  # runs no code in RAM
+        case(0, [(addr, opcode ^ 0xFF)], ran=[], end=[(0x0005, 0x42)]),            # ... and is still compared
+        case(0, [(addr, opcode ^ 0xFF)], ran=None),                                # no record of what it ran
+        case(0, intact, ran=[addr]))                                               # the ROM's bytes, run
+    assert verdicts == ["FAIL", "FAIL", "ok", "ok", "FAIL", "FAIL", "ok"], lines
+    assert lines[0].endswith(f"$6C90, bank 1's code in RAM, is ${opcode ^ 0xFF:02X}, not the ROM's ${opcode:02X}, "
+                             "and the call runs it (the instruction at $6C90)"), lines[0]
+    assert lines[1].endswith(f"$6C91, bank 1's code in RAM, is ${operand ^ 0xFF:02X}, not the ROM's ${operand:02X}, "
+                             "and the call runs it (the instruction at $6C90)"), lines[1]
+    assert lines[4].endswith("after the return: RAM $0005 is $00 in C, $42 in the game"), lines[4]
+    assert lines[5].endswith(f"$6C90, bank 1's code in RAM, is ${opcode ^ 0xFF:02X}, not the ROM's ${opcode:02X} "
+                             "(the case does not say what it ran)"), lines[5]
 
 
 def test_a_routine_leaving_another_bank_selected_leaves_it_in_mem(tmp_path):

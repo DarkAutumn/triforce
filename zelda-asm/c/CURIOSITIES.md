@@ -1,7 +1,7 @@
 # Zelda 1 curiosities: quirks, bugs and oddities proven in code
 
 Quirks, bugs, dead code and oddities in *The Legend of Zelda* (NES, PRG0 / revision 0), each read from the
-code and then tried in real play. Entries are numbered C1-C212 and grouped by subject. For one trick taken
+code and then tried in real play. Entries are numbered C1-C213 and grouped by subject. For one trick taken
 apart step by step in the same way, see [RAFT-SKIP.md](RAFT-SKIP.md), the worked example.
 
 **How entries are verified.**
@@ -6627,7 +6627,7 @@ save file (file B). Saving writes the checksums over the code; every level load 
 ```
 [asm/bank1/modeb-cave-save-sprites.asm](../asm/bank1/modeb-cave-save-sprites.asm) notes that the stored checksum "does not survive a reset". It is
 harmless because the save sequence commits file B to file A straight away ([asm/bank2/mode1-init-save-files.asm](../asm/bank2/mode1-init-save-files.asm),
-`Save_CommitOrRepairFiles` [[asm](../asm/bank2/mode1-init-save-files.asm#L82)]), before any cave can run.
+`Save_CommitOrRepairFiles` [[asm](../asm/bank2/mode1-init-save-files.asm#L82) · [c](bank2/mode1-init-save-files.c#L76)]), before any cave can run.
 
 **Interest:** ★★★ "The game saves on top of its own code" is a great one-liner.
 **Probably known?** Likely new outside disassembly circles.
@@ -7196,6 +7196,44 @@ to real time.
 **Interest:** ★ (a summary).
 **Probably known?** n/a. **Confidence:** high.
 **Possible in real play?** in play: each limit can be met in a crowded room (see C16, C87, C111).
+
+### C213. ★★ The register screen erases a save file over $100 bytes of the game's own running code
+
+**What happens.** C184 tells how six bytes of the cave code double as the checksums of the staging save files
+(file B). The overlap is much larger: file B's area runs from $6880 to $6DA1, and the common code that the game
+copies into cartridge RAM starts at $6C90. The world flags of the third slot's file B ($6C10-$6D8F) lie over the
+first $100 bytes of that code, the three slots' single bytes ($6D90-$6D9B) over the next twelve, and the
+checksums over the last six. Opening the register or the eliminate screen erases all three file B's, so it
+writes zeros over the routine that starts a mode's update, the rupee counter, the status bar's text and number
+formatting, the two sound request helpers and the start of the cave's walk-in step. Registering a name and saving
+a game write there too: any slot's single bytes and checksum, and the third slot's world flags. A call of any of
+those routines would then run zeros or save data. None comes:
+the title, the file menus and the save do not use them, and every level load copies the whole block of code
+into RAM again before play starts.
+
+**Why, in the code.** `Save_FormatFileB` [[asm](../asm/bank2/mode1-init-save-files.asm#L359) · [c](bank2/mode1-init-save-files.c#L239)] clears the $180 world flags through the slot's pointer, which for the
+third slot is $6C10 ([`Save_FileBAddressSet2`](../asm/bank2/register-eliminate-init.asm#L66)):
+```c
+    for (u16 left = FileWorldFlagsSize; left != 0; left--) {
+        MEM[W16(B_WorldFlagsPtr)] = 0;
+        SetW16(B_WorldFlagsPtr, W16(B_WorldFlagsPtr) + 1);
+    }
+```
+`ModeERegister_Init_Full` [[asm](../asm/bank2/register-eliminate-init.asm#L184) · [c](bank2/register-eliminate-init.c#L58)] does it for all three slots on its first frame. The code overwritten starts at
+`Mode_BeginUpdate` [[asm](../asm/bank1/status-bar-rupees.asm#L53) · [c](bank1/status-bar-rupees.c#L29)] ($6C90) and ends inside `ModeBCave_Init_Sub7_EnterCave` [[asm](../asm/bank1/modeb-cave-save-sprites.asm#L104) · [c](bank1/modeb-cave-save-sprites.c#L59)]. It comes back in
+`Bank_CopyCommonCodeToRam` [[asm](../asm/bank1/copy-code-demo-patterns.asm#L37) · [c](bank1/copy-code-demo-patterns.c#L28)], called once after power on (`Mode_InitGameOrMode` [[asm](../asm/bank7/init-mode-dispatch.asm#L60) · [c](bank7/init-mode-dispatch.c#L29)]) and at the start of
+every level load (`Mode2Load_Init` [[asm](../asm/bank7/init-mode-dispatch.asm#L147) · [c](bank7/init-mode-dispatch.c#L109)]).
+
+**How a player would see it.** Never in the game. In a RAM viewer: open the register screen and $6C90-$6D9B
+turn to zeros; start a game and the code is there again.
+
+**Interest:** ★★ (C184's one-liner, some forty times larger: a program that overwrites part of itself as a matter
+of routine and is saved by the order of its modes).
+**Probably known?** Likely new.
+**Possible in real play?** in play: every visit to the register or the eliminate screen. Seen in recorded calls:
+in the frame that erases the files, $6C90, $6D90 and $6D91 read $00 while the save routines run.
+**Confidence:** High for the overlap, the writes and the copy. That nothing calls the overwritten routines before
+the next level load is shown by the game working, not by a search of every path [inferred].
 
 ---
 

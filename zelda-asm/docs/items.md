@@ -201,7 +201,7 @@ A bomb is an object in slot `$10` or `$11` (shared with fires) that sits where i
 
 **RAM**
 - `InvBombs` (`$658`): bombs held, 0 to `InvMaxBombs`. [`InvBombs`](../asm/Variables.inc#L558)
-- `InvMaxBombs` (`$67C`): capacity; 8 in a newly registered file and after the switch to Q2. [`InvMaxBombs`](../asm/Variables.inc#L607) [`ModeERegister_Update`](../asm/bank2/register-eliminate-update.asm#L42) [`Profile_SwitchToSecondQuest`](../asm/bank2/second-quest-bank-stub.asm#L45)
+- `InvMaxBombs` (`$67C`): capacity; 8 in a newly registered file and after the switch to Q2. [`InvMaxBombs`](../asm/Variables.inc#L607) `ModeERegister_Update` [[asm](../asm/bank2/register-eliminate-update.asm#L42) · [c](../c/bank2/register-eliminate-update.c#L47)] `Profile_SwitchToSecondQuest` [[asm](../asm/bank2/second-quest-bank-stub.asm#L45) · [c](../c/bank2/second-quest-bank-stub.c#L28)]
 - A bomb's `ObjState` is `$11`-`$14`; a fire in the same slots is `$21`/`$22`; 0 = empty slot. `Bomb_UpdateBombOrFire` [[asm](../asm/bank7/bomb.asm#L71) · [c](../c/bank7/bomb.c#L43)]
 
 **Use**
@@ -823,7 +823,7 @@ Link's health is two bytes. One heart is `$0100` in damage terms: one step of th
 - `$066F`: high nibble = heart containers - 1, low nibble = full hearts. [`HeartValues`](../asm/Variables.inc#L593)
 - `$0670`: fill of the heart after the full ones: 0 empty, `$01`-`$7F` drawn as half, `$80`-`$FF` drawn as full. [`HeartPartial`](../asm/Variables.inc#L595), `Text_FormatHeartRows` [[asm](../asm/bank1/format-decimal-hearts.asm#L81) · [c](../c/bank1/format-decimal-hearts.c#L76)]
 - Full health is low nibble = high nibble with `HeartPartial` = `$FF`: the last heart is always the partial one. `Item_TakeHeartsNoSound` [[asm](../asm/bank1/take-item.asm#L475) · [c](../c/bank1/take-item.c#L300)], `Inv_CompareHeartsToContainers` [[asm](../asm/bank1/take-item.asm#L507) · [c](../c/bank1/take-item.c#L321)]
-- A new file starts with `HeartValues` = `$22`, `HeartPartial` = `$FF`: 3 containers, all full. [`ModeERegister_Update`](../asm/bank2/register-eliminate-update.asm#L42)
+- A new file starts with `HeartValues` = `$22`, `HeartPartial` = `$FF`: 3 containers, all full. `ModeERegister_Update` [[asm](../asm/bank2/register-eliminate-update.asm#L42) · [c](../c/bank2/register-eliminate-update.c#L47)]
 - `$066B` (the fairy's slot) is never written: a fairy only heals. [`InvFairy`](../asm/Variables.inc#L578)
 
 **Effect**
@@ -925,7 +925,7 @@ Link's health is two bytes. One heart is `$0100` in damage terms: one step of th
 - Leevers: a Blue Leever stops moving but still sinks and resurfaces; a Red Leever is held only in its surfaced state 3. `Leever_UpdateBlue` [[asm](../asm/bank4/leever.asm#L79) · [c](../c/bank4/leever.c#L47)], `Leever_UpdateRed` [[asm](../asm/bank4/leever.asm#L252) · [c](../c/bank4/leever.c#L174)]
 - The boulder spawner keeps making Boulders. `Boulder_UpdateSpawner` [[asm](../asm/bank4/tektite-boulder.asm#L62) · [c](../c/bank4/tektite-boulder.c#L56)]
 - A Rope stops moving but its rush test still sets direction and speed. `Rope_Update` [[asm](../asm/bank4/rope.asm#L51) · [c](../c/bank4/rope.c#L43)]
-- Cleared (`InvClock` = 0) on every room entry (modes 4, 9, `$B`, `$C`: caves and cellars too), on leaving a room (mode 6), by the continue menu and when a file is loaded. `Link_ResetStateAndClock` [[asm](../asm/bank7/init-mode-dispatch.asm#L354) · [c](../c/bank7/init-mode-dispatch.c#L266)], `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)], `Mode6Leave_Init` [[asm](../asm/bank5/mode3-mode6-init.asm#L214) · [c](../c/bank5/mode3-mode6-init.c#L184)], [`Mode1Menu_Update_Sub1Load`](../asm/bank2/mode1-menu-update.asm#L104)
+- Cleared (`InvClock` = 0) on every room entry (modes 4, 9, `$B`, `$C`: caves and cellars too), on leaving a room (mode 6), by the continue menu and when a file is loaded. `Link_ResetStateAndClock` [[asm](../asm/bank7/init-mode-dispatch.asm#L354) · [c](../c/bank7/init-mode-dispatch.c#L266)], `Room_EnterCommon` [[asm](../asm/bank5/enter-room.asm#L143) · [c](../c/bank5/enter-room.c#L148)], `Mode6Leave_Init` [[asm](../asm/bank5/mode3-mode6-init.asm#L214) · [c](../c/bank5/mode3-mode6-init.c#L184)], `Mode1Menu_Update_Sub1Load` [[asm](../asm/bank2/mode1-menu-update.asm#L104) · [c](../c/bank2/mode1-menu-update.c#L100)]
 
 **Pickup**
 - Plain class 0 item: `InvClock` = 1. `Item_Take` [[asm](../asm/bank1/take-item.asm#L259) · [c](../c/bank1/take-item.c#L152)]

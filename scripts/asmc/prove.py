@@ -21,7 +21,9 @@
    --reuse) also mutates each C file (comparisons <, <=, >, >=, ==, != swapped; numbers +-1) and reports the
    share of mutants some case kills: a file's acceptance number (not computed while calls mismatch). A mutant
    stops at its first failing case, the cases that killed the latest mutants tried first; --jobs mutants run
-   at a time. Writes OUT/report.txt and OUT/summary.json.
+   at a time; one that reaches its time limit there runs again alone with ten times the limit, and counts as
+   `loops`, named apart from the killed, only when it still does not end. Writes OUT/report.txt and
+   OUT/summary.json.
 Exit status 1 on any mismatch or unaccepted gap (or surviving mutant with --mutate).
 
 zelda-asm/c/accepted.tsv: `routine<TAB>kind<TAB>item<TAB>reason`, kind `no-cases`, `instruction` or `branch`
@@ -320,7 +322,8 @@ def write_generated(out, labels, translated, externals, targets, domains=(), sit
     tg.append("void run_target(int t, const u8 in[4], Outcome *o) { run[t](in, o); }\n")
     ranges, rom = ram_code(labels)
     tg.append(f"const u16 ram_code[][2] = {{{', '.join(f'{{0x{a:04X}, 0x{b:04X}}}' for a, b in ranges)}}};")
-    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};\n")
+    tg.append(f"const int ram_code_count = {len(ranges)};\nconst int ram_code_rom = {rom};")
+    tg.append(f"const u8 op_len[256] = {{{', '.join(str(oplen(op)) for op in range(256))}}};\n")
     (out / "targets.c").write_text("\n".join(tg))
     dom = ['#include "harness.h"', '#include "preconditions.h"\n', "#define in_a in[0]", "#define in_x in[1]",
            "#define in_y in[2]", "int in_domain(int t, const u8 in[4])", "{", "    (void)in;", "    switch (t) {"]
@@ -518,10 +521,13 @@ def load_accepted():
     return accepted, domains
 
 
+TIMED_OUT = 124         # run_harness's returncode for a run stopped at its time limit
+
+
 def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeout=None, agreed=None):
     """The harness on `cases` (`only_cases`: only those case numbers; `agreed`: a file of one byte per case, only
-    the cases it marks, a C-made exit from the domain failing). Past `timeout` seconds (a mutant that loops
-    forever) the run counts as failed: returncode 1."""
+    the cases it marks, a C-made exit from the domain failing). Past `timeout` seconds the run is stopped:
+    returncode TIMED_OUT (not 0, and not a failing case's 1: mutant_verdict)."""
     cmd = [str(out / "harness"), str(cases), str(out / "prg.bin")] + (["--first-fail"] if first_fail else []) \
         + (["--cover", str(cover)] if cover else []) \
         + (["--cases", ",".join(map(str, only_cases))] if only_cases else []) \
@@ -529,7 +535,7 @@ def run_harness(out, cases, first_fail=False, cover=None, only_cases=None, timeo
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 1, "", f"timed out after {timeout} s")
+        return subprocess.CompletedProcess(cmd, TIMED_OUT, "", f"timed out after {timeout} s")
 
 
 # ---- mutation ----------------------------------------------------------------------------------------------
@@ -576,17 +582,48 @@ def mutants(path, text=None):
 
 
 KILLERS_TRIED = 32      # the cases that killed the latest mutants, tried first on each mutant
-MUTANT_TIMES = 4       # a mutant's run past this many times the clean run's (at least 10 s) loops forever: killed
+MUTANT_TIMES = 4        # a mutant's run past this many times the clean run's (at least 10 s) is late: run again alone
+LOOP_TIMES = 10         # a late mutant alone gets this many times that limit; past it, it loops
+
+
+def mutant_verdict(run, limit, first=()):
+    """A mutant's first verdict, beside the other mutants: 'killed' (a case fails), 'survives' (every case
+    passes) or 'late' (a run reached `limit` seconds: on a busy machine a slow run and an endless loop look the
+    same, so the clock alone kills nothing; late_verdict settles it). `run(timeout, only_cases)` runs the
+    mutant's harness to its first failing case and returns the finished process (run_harness); `first`, the
+    cases that killed the latest mutants, are tried before all of them. Returns (verdict, the deciding run)."""
+    if first:
+        r = run(limit, first)
+        if r.returncode == TIMED_OUT:
+            return "late", r
+        if r.returncode != 0:
+            return "killed", r
+    r = run(limit, None)
+    if r.returncode == TIMED_OUT:
+        return "late", r
+    return ("survives" if r.returncode == 0 else "killed"), r
+
+
+def late_verdict(run, limit):
+    """A late mutant's verdict, run again with nothing beside it and LOOP_TIMES the limit: 'killed', 'survives',
+    or 'loops' when it still does not end (the changed C never returns: counted with the killed, named apart)."""
+    r = run(LOOP_TIMES * limit, None)
+    if r.returncode == TIMED_OUT:
+        return "loops"
+    return "survives" if r.returncode == 0 else "killed"
 
 
 def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
-    """{file: (killed, total, [surviving ids])}. A mutant runs the cases the clean run agreed on (OUT/agreed.bin),
-    and a case it takes outside the domain fails: the entry did not change, the C did (Util_ClearRam0300UpTo
-    entered outside its domain because save-ram-clear-ram.c's mutant ClearLastPage $07 -> $08 passed it 8). It
-    is killed by its first failing case: the cases that killed the latest mutants are tried first (`--cases`),
-    and only a mutant they all pass runs every case (to its first failure); one that runs past MUTANT_TIMES the
-    clean run (`clean_seconds`) loops forever, killed. `jobs` mutants at a time, each in its own copy of the C
-    and of the objects."""
+    """{file: {"killed": n, "total": n, "survivors": [ids], "loops": [ids], "late": n}}. A mutant runs the cases
+    the clean run agreed on (OUT/agreed.bin), and a case it takes outside the domain fails: the entry did not
+    change, the C did (Util_ClearRam0300UpTo entered outside its domain because save-ram-clear-ram.c's mutant
+    ClearLastPage $07 -> $08 passed it 8). It is killed by its first failing case: the cases that killed the
+    latest mutants are tried first (`--cases`), and only a mutant they all pass runs every case (to its first
+    failure). `jobs` mutants at a time, each in its own copy of the C and of the objects. One whose run reaches
+    MUTANT_TIMES the clean run (`clean_seconds`) is late ("late": how many) and runs again after the others,
+    alone, with LOOP_TIMES that limit: killed or surviving by its cases, or in "loops" (not in "killed") when it
+    still does not end. Until Dec 25 the first limit alone counted as a kill: on a loaded machine a mutant that
+    cannot change a result was so scored killed (credits.c, jobs #11555 and #11563)."""
     limit = max(10.0, MUTANT_TIMES * clean_seconds)
     with tempfile.TemporaryDirectory() as tmp:
         slots = queue.Queue()
@@ -601,41 +638,45 @@ def mutation_scores(out, cc, cases, files, jobs=4, clean_seconds=60.0):
             slots.put((cdir, mout, originals))
         killers, lock = [], threading.Lock()
 
-        def killed(path, text):
+        def verdict(path, text, late=False):
             cdir, mout, originals = slots.get()
             src = cdir / path.relative_to(CDIR)
+            run = lambda timeout, only: run_harness(mout, cases, True, only_cases=only, timeout=timeout,
+                                                    agreed=out / "agreed.bin")
             try:
                 src.write_text(text)
                 try:
                     build(mout, cc, cdir, only=src, quiet=True)
                 except subprocess.CalledProcessError:
-                    return True               # does not compile: not a behaviour mutant, counts as killed
+                    return "killed"           # does not compile: not a behaviour mutant, counts as killed
+                if late:
+                    return late_verdict(run, limit)
                 with lock:
                     first = killers[-KILLERS_TRIED:]
-                if first and run_harness(mout, cases, True, only_cases=first, timeout=limit,
-                                         agreed=out / "agreed.bin").returncode != 0:
-                    return True
-                run = run_harness(mout, cases, first_fail=True, timeout=limit, agreed=out / "agreed.bin")
-                if run.returncode == 0:
-                    return False
-                m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", run.stdout, re.M)
-                if m:
+                result, r = mutant_verdict(run, limit, first)
+                m = re.search(r"^case (\d+) \S+ \d+ \d+ \d+ FAIL ", r.stdout, re.M)
+                if result == "killed" and m:
                     with lock:
                         if int(m[1]) not in killers:
                             killers.append(int(m[1]))
-                return True
+                return result
             finally:
                 src.write_text(path.read_text())
                 object_of(mout, src, cdir).write_bytes(originals[path])
                 slots.put((cdir, mout, originals))
 
         scores = {}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-            for path in files:
-                ms = mutants(path)
-                results = list(pool.map(lambda m, path=path: killed(path, m[1]), ms))
-                survivors = [mid for (mid, _), k in zip(ms, results) if not k]
-                scores[str(path.relative_to(CDIR))] = (len(ms) - len(survivors), len(ms), survivors)
+        for path in files:
+            ms = mutants(path)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+                results = list(pool.map(lambda m, path=path: verdict(path, m[1]), ms))
+            late = [i for i, r in enumerate(results) if r == "late"]
+            for i in late:                    # the pool has ended: nothing runs beside these
+                results[i] = verdict(path, ms[i][1], late=True)
+            scores[str(path.relative_to(CDIR))] = {
+                "killed": results.count("killed"), "total": len(ms), "late": len(late),
+                "survivors": [mid for (mid, _), r in zip(ms, results) if r == "survives"],
+                "loops": [mid for (mid, _), r in zip(ms, results) if r == "loops"]}
     return scores
 
 
@@ -830,17 +871,22 @@ def main(argv=None):
     elif args.mutate:
         files = sorted({translated[n][3] for n in targets})
         scores = mutation_scores(args.out, args.cc, cases, files, args.jobs, clean)
-        rows.append(f"\n{'mutation score':40} {'killed':>6} {'accepted':>8} {'of':>6}  score (killed or accepted)")
-        for f, (killed, total, survivors) in scores.items():
+        rows.append(f"\n{'mutation score':40} {'killed':>6} {'loops':>5} {'accepted':>8} {'of':>6}  "
+                    "score (killed, looping or accepted)")
+        for f, s in scores.items():
+            total, survivors = s["total"], s["survivors"]
             routine = Path(f).name
             open_ones = [mid for mid in survivors if (routine, "mutant", mid) not in accepted]
             settled = total - len(open_ones)
             score = f"{100 * settled / total:.0f}%" if total else "n/a (nothing to mutate)"
-            rows.append(f"{f:40} {killed:6} {len(survivors) - len(open_ones):8} {total:6}  {score}")
+            rows.append(f"{f:40} {s['killed']:6} {len(s['loops']):5} {len(survivors) - len(open_ones):8} {total:6}  "
+                        f"{score}")
+            if s["late"]:
+                rows.append(f"    late: {s['late']} reached the time limit beside the others and ran again alone")
+            rows += [f"    loops: {mid}" for mid in s["loops"]]
             rows += [f"    survives: {mid}{'  (open)' if mid in open_ones else '  (accepted)'}" for mid in survivors]
             surviving += open_ones
-            stats.setdefault("mutation", {})[f] = {"killed": killed, "total": total, "survivors": survivors,
-                                                   "open": open_ones}
+            stats.setdefault("mutation", {})[f] = dict(s, open=open_ones)
 
     report = "\n".join(rows)
     print(report)

@@ -46,7 +46,14 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      A swept or forced call in which the game calls a banked routine's address with another bank mapped, or a
      call returns into the routine's banked code with another bank mapped (a swept byte opens a path its entry
      bank never takes, a swept ReturnToBank4), or one whose entry changes bank 1's code in RAM (a table read
-     past its end onto code), is counted outside by itself; no domain row needed.
+     past its end onto code), is counted outside by itself; no domain row needed. A played call whose entry has
+     such a changed byte fails only when the call runs it (opcode or operand of an instruction of translated
+     code the recording lists): the game writes its save file B ($6880-$6DA1) over that code from $6C90 on and
+     copies the code again at the next level load. Until Dec 24 every such played call failed; the change only
+     takes failures away, so the proofs made before it stand without a new run. The check looks only at bytes
+     written in the call's own frame before its entry, not at code changed in earlier frames or by the call
+     itself; neither limit can make a wrong C pass, the comparison being against what the game really did,
+     changed code or not: they can only cost a failure that is not the C's.
    - A gap (an instruction no agreeing call ran, a branch taken one way only, a routine without calls) or a
      surviving mutant: make a call reach it (more --forced, --sweep, --cases), or accept it in accepted.tsv
      with a reason (dead code; a value the game never produces; an equivalent mutant), citing the label. Copy
@@ -67,7 +74,11 @@ zelda.h: regenerate it in your worktree to compile and prove; the lead regenerat
      InvLetter=1'` (repeatable) writes them into the first `--poke-states` start states (10) before recording.
      Their cases are counted in the report's `poked` column and marked `poked` in mismatches: equivalence, not
      play; never cite them as what the game does.
-   - `--mutate` runs `--jobs` mutants at a time (4), each to its first failing case.
+   - `--mutate` runs `--jobs` mutants at a time (4), each to its first failing case. The clock kills nothing: a
+     mutant that reaches its time limit beside the others (4 times the clean run) runs again alone with ten
+     times that; the report's `late:` line counts them, and `loops:` names one that still does not end (counted
+     with the killed). Until Dec 25 the first limit was a kill, so a score taken on a loaded machine before
+     then may count a mutant that cannot change a result.
 5. `python3 zelda-asm/tools/asm.py gen` and `python3 zelda-asm/tools/asm.py check --final`: ok.
 6. Commit the file (with names.tsv, accepted.tsv and header changes; not zelda.h) with its numbers in the message:
    calls per tier, agreements, instructions run, branches both ways, mutation score. One commit per file.

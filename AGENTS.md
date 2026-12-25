@@ -817,10 +817,11 @@ Other agents can skip this section: these rules are the lead's own duties.
   `python zelda-asm/tools/asm.py where Name` finds it, and translates an old upstream name or `file:line`;
   `asm.py check` verifies every `asm:` citation in the repo). Edit it only by its README's rules (never the code;
   renames through `asm.py rename`; `asm.py gen` and `asm.py check --final` afterwards).
-  Pseudo-C (owner approved Dec 7; phase 0 tooling done, fan-out per `zelda-asm/c/PLAN.md`): `zelda-asm/c/` renders
-  routines as C, each proven against the original by `scripts/asmc/prove.py` (played, swept and forced calls recorded by
-  `tf asmc-record` with `ZCore::step_instruction` / `ZCore::redirect`; mutation score with `--mutate`);
-  `scripts/asmc/protos.py` generates `c/zelda.h`; the agent brief is `scripts/asmc/BRIEF.md`. [+]
+  The same code as C (complete since Dec 25, all the code the game runs: `zelda-asm/c/STATUS.md`): `zelda-asm/c/` renders
+  every routine as C, each proven against the original by `scripts/asmc/prove.py` (played, swept and forced calls
+  recorded by `tf asmc-record` with `ZCore::step_instruction` / `ZCore::redirect`; mutation score with `--mutate`: a
+  mutant is never killed by the clock alone); `scripts/asmc/protos.py` generates `c/zelda.h`; a change to a file is
+  proven again by `scripts/asmc/BRIEF.md`. [+]
 - **Monsters don't always chase Link; they often chase "shadow Link"** (the owner; `docs/ram-catalog.md` `$60–$62`,
   `asm:Mode5Play_UpdateWorld`). The actual instruction order copies current Link X/Y before flipping to the alternate
   mode, so normally it mirrors the current position even if Link moved (the upstream "last frame" comment was wrong).

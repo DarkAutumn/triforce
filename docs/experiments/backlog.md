@@ -1864,11 +1864,10 @@ here is scheduled; each names its first test.
   Hash it into the manifest, and let a task or `--data` name the table.
 - **`triforce/chain_hp.d3first.json` grew threefold in a generation** (Landing206, Dec 24: 5.7 to 18.6 MB, 2.0.5.0's 5,000
   games in place of 2,000): it could be stored compactly.
-- **The disassembly's stage 3 as C, paused for the queue** (AsmC, Dec 22; branch `asmc-3` `b3b1d000`): banks 0, 2 and 3
-  are written and compile (24 files); 5 are proven (bank 3's one file and four of bank 2), 19 are committed as not
-  proven. Resume when 2.0.6.0's jobs no longer fill the queue: `~/zelda/research/handoff/asmc-tools/proofs.md` has
-  the remaining proofs in order as ready commands and the default sweeps owed; the save-file routines are expected to
-  be provable on played and forced calls only. At the merge: `scripts/asmc/protos.py`, then `protodiff.py`.
+- [x] **The disassembly's stage 3 as C** (AsmC, landed Dec 25): banks 0, 2 and 3, 24 files, all proven; with the earlier
+  banks, all the code the game runs from power on to the credits is C (`zelda-asm/c/STATUS.md`). Left open: mutation
+  scores of banks 1, 4, 5, 6 and 7 taken before Dec 25 counted a mutant past its time limit as killed, so a loaded
+  machine may have hidden a survivor; only a rerun of `prove.py --mutate` shows it (hours of queue; do it when it is idle).
 
 **The 100% line (Hundred, Dec 22; branch `hundred2`, `~/zelda/research/hundred/`):**
 
