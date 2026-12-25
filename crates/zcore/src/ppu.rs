@@ -277,11 +277,42 @@ pub(crate) struct SpriteRange {
     valid: bool,
     height: u16,
     lines: [u64; size::HEIGHT as usize],
+    /// How many sprites are in range of each line, at most 64.
+    counts: [u8; size::HEIGHT as usize],
+    /// The most of them.
+    most: u8,
+    /// The lines with eight or more, where evaluation reaches its overflow logic: a bit a line.
+    crowded: [u64; 4],
+}
+
+impl SpriteRange {
+    /// The first crowded line from `line` on, or the line after the last visible one.
+    fn crowded_from(&self, line: u16) -> u16 {
+        if line >= size::HEIGHT {
+            return size::HEIGHT;
+        }
+        let word = usize::from(line / 64);
+        let mut bits = self.crowded[word] & (u64::MAX << (line % 64));
+        for (at, next) in (word..4).zip((word + 1..4).map(Some).chain([None])) {
+            if bits != 0 {
+                return at as u16 * 64 + bits.trailing_zeros() as u16;
+            }
+            bits = next.map_or(0, |n| self.crowded[n]);
+        }
+        size::HEIGHT
+    }
 }
 
 impl Default for SpriteRange {
     fn default() -> Self {
-        Self { valid: false, height: 0, lines: [0; size::HEIGHT as usize] }
+        Self {
+            valid: false,
+            height: 0,
+            lines: [0; size::HEIGHT as usize],
+            counts: [0; size::HEIGHT as usize],
+            most: 0,
+            crowded: [0; 4],
+        }
     }
 }
 
@@ -778,24 +809,62 @@ impl Ppu {
     #[inline(always)]
     fn sprites_in_range(&mut self, scanline: u16) -> u64 {
         debug_assert!(scanline < size::HEIGHT, "sprite evaluation runs on visible lines");
+        self.fresh_sprite_range();
+        self.spr_range.lines[usize::from(scanline) % size::HEIGHT as usize]
+    }
+
+    /// Whether the fields kept beside `scanline` and `mask_bits` for speed say what those say.
+    pub(crate) fn derived_fields_hold(&self) -> bool {
+        let (visible, prerender) = (self.scanline <= scanline::VISIBLE_END, self.scanline == self.prerender_scanline);
+        let mut decoded = *self;
+        decoded.update_draw_thresholds();
+        self.is_visible_scanline == visible
+            && self.is_prerender_scanline == prerender
+            && self.is_render_scanline == (visible | prerender)
+            && self.mask_min_draw_bg_cycle == decoded.mask_min_draw_bg_cycle
+            && self.mask_min_draw_spr_cycle == decoded.mask_min_draw_spr_cycle
+    }
+
+    /// Makes [`Ppu::spr_range`] good for OAM and the sprite height as they are.
+    #[inline(always)]
+    fn fresh_sprite_range(&mut self) {
         if !self.spr_range.valid || self.spr_range.height != self.ctrl_spr_height {
             self.rebuild_sprite_range();
         }
-        self.spr_range.lines[usize::from(scanline) % size::HEIGHT as usize]
     }
 
     #[cold]
     #[inline(never)]
     fn rebuild_sprite_range(&mut self) {
         let height = self.ctrl_spr_height;
-        let mut lines = [0u64; size::HEIGHT as usize];
+        let mut range = SpriteRange { valid: true, height, ..SpriteRange::default() };
         for sprite in 0..64 {
             let y = u16::from(self.oamdata[sprite << 2]);
             for line in y..(y + height).min(size::HEIGHT) {
-                lines[usize::from(line)] |= 1 << sprite;
+                let at = usize::from(line);
+                range.lines[at] |= 1 << sprite;
+                range.counts[at] += 1;
+                range.most = range.most.max(range.counts[at]);
+                if range.counts[at] == 8 {
+                    range.crowded[at / 64] |= 1 << (at % 64);
+                }
             }
         }
-        self.spr_range = SpriteRange { valid: true, height, lines };
+        self.spr_range = range;
+    }
+
+    /// OAM entry `sprite`: Y, tile, attributes, X.
+    #[inline(always)]
+    fn oam_entry(&self, sprite: usize) -> [u8; 4] {
+        let at = (sprite & 0x3F) << 2;
+        [self.oamdata[at], self.oamdata[at + 1], self.oamdata[at + 2], self.oamdata[at + 3]]
+    }
+
+    /// Whether this line could still set the sprite 0 hit flag: sprite 0 is on it with a pixel to show.
+    #[inline(always)]
+    fn zero_may_hit(&self) -> bool {
+        let sprite = &self.sprites[0];
+        self.spr_zero_visible && !self.status_spr_zero_hit && (sprite.tile_lo | sprite.tile_hi) != 0
     }
 
     fn spr_eval_cycle(&mut self) {
@@ -1112,6 +1181,30 @@ impl Ppu {
         }
     }
 
+    /// 256 writes to `$2004` while nothing renders, OAMADDR ending where it began.
+    pub(crate) fn write_oam_page(&mut self, bytes: &[u8; 256]) {
+        // The attribute byte's bits 2-4 do not exist.
+        const BITS: [u8; 256] = {
+            let mut bits = [0xFF; 256];
+            let mut i = 2;
+            while i < 256 {
+                bits[i] = 0xE3;
+                i += 4;
+            }
+            bits
+        };
+        let mut oam = *bytes;
+        oam.rotate_right(usize::from(self.oamaddr));
+        for (byte, bits) in oam.iter_mut().zip(&BITS) {
+            *byte &= bits;
+        }
+        self.write_open_bus(bytes[255]);
+        if *self.oamdata != oam {
+            *self.oamdata = oam;
+            self.spr_range.valid = false;
+        }
+    }
+
     // $2005 | W   | PPUSCROLL
     //       |     | There are two scroll registers, vertical and horizontal,
     //       |     | which are both written via this port. The first value written
@@ -1307,69 +1400,50 @@ impl Bus {
     /// Loads one sprite slot of the next scanline (dots 260, 268, ..., 316).
     #[inline(never)]
     fn load_sprites(&mut self, cycle: u16) {
-        // Local variables improve cache locality
-        let scanline = self.ppu.scanline;
-        let spr_count = usize::from(self.ppu.spr_count);
+        let slot = usize::from((cycle - cycle::SPR_FETCH_START) / 8);
+        // A slot with no sprite fetches the dummy tile $FF, which leaves nothing behind.
+        if slot >= usize::from(self.ppu.spr_count) {
+            return;
+        }
+        let entry = std::array::from_fn(|i| self.ppu.secondary_oamdata[(slot << 2) + i]);
+        let sprite = self.fetch_sprite(entry, self.ppu.scanline);
+        self.ppu.sprites[slot] = sprite;
+        // Indexed by pixel x (dot - 1): the last pixel, x = 255, is dot 256.
+        let x = usize::from(sprite.x);
+        for dot in &mut self.ppu.spr_cover[x..(x + 8).min(256)] {
+            *dot |= 1 << slot;
+        }
+    }
 
-        let idx = (cycle - cycle::SPR_FETCH_START) as usize / 8;
-        let oam_idx = idx << 2;
-
-        if let [y, tile_index, attr, x] = self.ppu.secondary_oamdata[oam_idx..=oam_idx + 3] {
-            let x = u16::from(x);
-            let y = u16::from(y);
-            let mut tile_index = u16::from(tile_index);
-            let flip_vertical = (attr & 0x80) == 0x80;
-
-            let height = self.ppu.ctrl_spr_height;
-            // Should be in the range 0..=7 or 0..=15 depending on sprite height
-            let mut line_offset = if (y..y + height).contains(&scanline) {
-                scanline - y
-            } else {
-                0
-            };
-            if flip_vertical {
-                line_offset = height - 1 - line_offset;
+    /// The sprite of an OAM entry (Y, tile, attributes, X) as `line`'s fetches load it.
+    #[inline(always)]
+    fn fetch_sprite(&self, [y, tile_index, attr, x]: [u8; 4], line: u16) -> Sprite {
+        let y = u16::from(y);
+        let tile_index = u16::from(tile_index);
+        let height = self.ppu.ctrl_spr_height;
+        // In 0..=7 or 0..=15 by the sprite height.
+        let mut line_offset = if (y..y + height).contains(&line) { line - y } else { 0 };
+        if attr & 0x80 != 0 {
+            line_offset = height - 1 - line_offset;
+        }
+        let tile_addr = if height == 16 {
+            // Bit 0 of the tile index picks the pattern table.
+            if line_offset >= 8 {
+                line_offset += 8;
             }
-
-            if idx >= spr_count {
-                line_offset = 0;
-                tile_index = 0xFF;
-            }
-
-            let tile_addr = if height == 16 {
-                // Use bit 0 of tile index to determine pattern table
-                let sprite_select = (tile_index & 0x01) * 0x1000;
-                if line_offset >= 8 {
-                    line_offset += 8;
-                }
-                sprite_select | ((tile_index & 0xFE) << 4) | line_offset
-            } else {
-                self.ppu.ctrl_spr_select | (tile_index << 4) | line_offset
-            };
-
-            if idx < spr_count {
-                self.ppu.sprites[idx] = Sprite {
-                    x,
-                    y,
-                    tile_addr,
-                    tile_lo: self.chr_read(tile_addr),
-                    tile_hi: self.chr_read(tile_addr + 8),
-                    palette: ((attr & 0x03) << 2) | 0x10,
-                    bg_priority: (attr & 0x20) == 0x20,
-                    flip_horizontal: (attr & 0x40) == 0x40,
-                };
-                // Indexed by pixel x (dot - 1): the last pixel, x = 255, is dot 256.
-                let x = usize::from(x);
-                let bit = 1 << idx;
-                for dot in &mut self.ppu.spr_cover[x..(x + 8).min(256)] {
-                    *dot |= bit;
-                }
-            } else {
-                // Fetches for remaining sprites/hidden fetch tile $FF
-                // Required for accurate MMC3 IRQ
-                let _ = self.chr_read(tile_addr);
-                let _ = self.chr_read(tile_addr + 8);
-            }
+            (tile_index & 0x01) * 0x1000 | (tile_index & 0xFE) << 4 | line_offset
+        } else {
+            self.ppu.ctrl_spr_select | (tile_index << 4) | line_offset
+        };
+        Sprite {
+            x: u16::from(x),
+            y,
+            tile_addr,
+            tile_lo: self.chr_peek(tile_addr),
+            tile_hi: self.chr_peek(tile_addr + 8),
+            palette: ((attr & 0x03) << 2) | 0x10,
+            bg_priority: attr & 0x20 != 0,
+            flip_horizontal: attr & 0x40 != 0,
         }
     }
 

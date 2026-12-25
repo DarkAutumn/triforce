@@ -181,6 +181,16 @@ impl Dmc {
                 self.cycle = target;
                 return;
             }
+            if self.buffer_empty && self.bits_remaining > 0 {
+                // With no byte to start on, the expiries only count bits around: all of them at once.
+                let after_first = remaining - self.counter as u32 - 1;
+                let more = after_first / (self.period as u32 + 1);
+                self.cycle += self.counter as u32 + 1 + more * (self.period as u32 + 1);
+                self.counter = self.period;
+                let shifted = 8 - self.bits_remaining as u32 + 1 + more;
+                self.bits_remaining = 8 - (shifted % 8) as u8;
+                continue;
+            }
             // `counter + 1` cycles to the expiry: the counter counts down on every cycle but the
             // one it reads zero on, which reloads it.
             self.cycle += self.counter as u32 + 1;
@@ -222,5 +232,63 @@ impl Dmc {
         self.buffer_empty = true;
         self.init = 0;
         self.bits_remaining = 0x08;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`Dmc::clock_to`] an expiry at a time, as it was before it counted them at once.
+    fn clock_by_expiries(dmc: &mut Dmc, target: u32) {
+        while target > dmc.cycle {
+            let remaining = target - dmc.cycle;
+            if remaining <= u32::from(dmc.counter) {
+                dmc.counter -= remaining as u16;
+                dmc.cycle = target;
+                return;
+            }
+            dmc.cycle += u32::from(dmc.counter) + 1;
+            dmc.counter = dmc.period;
+            dmc.step_output();
+        }
+    }
+
+    /// However many expiries lie between two calls, on one or behind the timer, with a byte buffered or none, with a
+    /// `$4010` or `$4015` write between them.
+    #[test]
+    fn the_timer_run_at_once_is_the_timer_run_by_expiries() {
+        let mut seed = 1u32;
+        let mut draw = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        for _ in 0..4_000 {
+            let mut at_once = Dmc::new();
+            at_once.period = Dmc::period(draw(16) as u8);
+            at_once.counter = draw(428) as u16;
+            at_once.bits_remaining = 1 + draw(8) as u8;
+            at_once.buffer_empty = draw(3) != 0;
+            at_once.bytes_remaining = draw(3) as u16;
+            at_once.cycle = draw(100);
+            let mut by_expiries = at_once;
+            for _ in 0..6 {
+                let per = u32::from(at_once.period) + 1;
+                let target = match draw(4) {
+                    // On an expiry, and behind the timer.
+                    0 => at_once.cycle + u32::from(at_once.counter) + 1 + draw(20) * per,
+                    1 => at_once.cycle.saturating_sub(draw(3)),
+                    _ => at_once.cycle + draw(3_000),
+                };
+                at_once.clock_to(target);
+                clock_by_expiries(&mut by_expiries, target);
+                assert_eq!(format!("{at_once:?}"), format!("{by_expiries:?}"));
+                let (rate, enable) = (draw(16) as u8, draw(2) == 0);
+                for dmc in [&mut at_once, &mut by_expiries] {
+                    dmc.write_timer(rate);
+                    dmc.set_enabled(enable, target);
+                }
+            }
+        }
     }
 }

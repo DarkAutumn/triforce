@@ -169,6 +169,8 @@ impl MachineState {
             (s.ppu.scanline <= 261 && s.ppu.cycle <= 340, "PPU position"),
             (s.apu.frame_counter.step < s.apu.frame_counter.step_cycles.len(), "APU frame counter step"),
             (s.memory.pages_in_arena(), "memory page outside the arena"),
+            ((1..=8).contains(&s.apu.dmc.bits_remaining), "DMC bit count"),
+            (s.ppu.derived_fields_hold(), "PPU fields another field decides"),
         ];
         match checks.iter().find(|(ok, _)| !ok) {
             Some((_, what)) => Err(format!("invalid machine state: {what}")),

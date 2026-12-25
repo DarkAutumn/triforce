@@ -14,7 +14,7 @@
 //! interface; the stable entry point is [`ZCore`](crate::ZCore).
 
 use crate::{
-    bus::Bus,
+    bus::{Bus, State},
     common::ResetKind,
     cpu::instr::AddrMode,
 };
@@ -170,6 +170,9 @@ impl Cpu {
     pub const POWER_ON_SP: u8 = 0xFD;
     /// Stack Pointer base address.
     pub const SP_BASE: u16 = 0x0100;
+
+    /// Master clocks in a cycle (`start_cycles + end_cycles`, which never change).
+    const MASTER_CLOCKS: u32 = 12;
 
     /// `JMP` absolute opcode.
     pub const JMP_ABS: u8 = 0x4C;
@@ -443,6 +446,26 @@ impl Bus {
         self.ppu_deadline = self.ppu.next_event_clock() + Cpu::PPU_OFFSET;
     }
 
+    /// How many cycles from here do nothing but count, with the interrupt inputs quiet, no DMA waiting and no access to
+    /// a chip: short of the one whose tick reaches [`Bus::tick_deadline`] and the one whose end reaches
+    /// [`Bus::ppu_deadline`].
+    #[inline(always)]
+    fn quiet_cycles(&self) -> u32 {
+        let by_apu = self.tick_deadline.saturating_sub(self.apu.master_clock).saturating_sub(1);
+        let by_ppu = self.ppu_deadline.saturating_sub(self.cpu.master_clock).saturating_sub(1) / Cpu::MASTER_CLOCKS;
+        by_apu.min(by_ppu)
+    }
+
+    /// Counts `n` cycles, at most [`Bus::quiet_cycles`].
+    #[inline(always)]
+    fn count_cycles(&mut self, n: u32) {
+        let State { cpu, apu, .. } = &mut self.state;
+        cpu.cycle = cpu.cycle.wrapping_add(n);
+        cpu.master_clock = cpu.master_clock.wrapping_add(n * Cpu::MASTER_CLOCKS);
+        apu.cpu_cycle = apu.cpu_cycle.wrapping_add(n);
+        apu.master_clock += n;
+    }
+
     /// A DMA cycle: the first after the halt clears it, the next the DMC's dummy read; OAM DMA
     /// cycles count as those for a DMC fetch that comes in while it runs.
     #[inline(always)]
@@ -469,6 +492,9 @@ impl Bus {
         self.cpu_bus_read(addr);
         self.end_cycle(self.cpu.start_cycles + 1);
         self.cpu.clear_irq_flags(IrqFlags::DMA_HALT);
+        if self.oam_dma_at_once(addr) || self.sample_fetch_at_once(addr) {
+            return;
+        }
 
         let skip_dummy_reads = addr == 0x4016 || addr == 0x4017;
         let mut oam_offset = 0;
@@ -489,14 +515,7 @@ impl Bus {
                     self.start_dma_cycle();
                     let sample = self.cpu_bus_read(self.apu.dmc.dma_addr());
                     self.end_cycle(self.cpu.start_cycles + 1);
-                    if self.apu.dmc.bytes_remaining > 0 {
-                        self.sound.sample(self.state.apu.cpu_cycle, sample);
-                    }
-                    self.apu.dmc.load_buffer();
-                    self.cpu.clear_irq_flags(IrqFlags::DMA_DMC);
-                    // The buffer moved the DMC's next fetch, and the last byte may raise its IRQ.
-                    self.tick_deadline = 0;
-                    self.irq_quiet = false;
+                    self.sample_fetched(sample);
                 } else if let Some(oam_addr) = dma_oam_addr {
                     self.start_dma_cycle();
                     read_val = self.cpu_bus_read(oam_addr + oam_offset);
@@ -529,6 +548,68 @@ impl Bus {
                 self.end_cycle(self.cpu.start_cycles + 1);
             }
         }
+    }
+
+    /// A DMA repeats the read the CPU halted on while it aligns: nobody sees that in plain memory.
+    const fn repeats_unseen(halted_at: u16) -> bool {
+        halted_at < 0x2000 || halted_at >= 0x4100
+    }
+
+    /// The rest of a DMC sample fetch in one step, when nothing else can happen until it is over: a dummy cycle and an
+    /// aligning one, or the aligning one alone on an odd cycle, and the fetch. False, with nothing done, otherwise.
+    fn sample_fetch_at_once(&mut self, halted_at: u16) -> bool {
+        let waiting = IrqFlags::DMA_DMC | IrqFlags::DMA_DUMMY_READ;
+        let cycles = 3 - (self.cpu.cycle & 1);
+        if self.cpu.irq_flags.bits() != waiting.bits()
+            || self.cpu.dma_oam_addr.is_some()
+            || !Self::repeats_unseen(halted_at)
+            || !self.irq_quiet
+            || self.quiet_cycles() < cycles
+        {
+            return false;
+        }
+        self.count_cycles(cycles);
+        let sample = self.cpu_bus_read(self.apu.dmc.dma_addr());
+        self.sample_fetched(sample);
+        true
+    }
+
+    /// A sample byte reaches the DMC.
+    #[inline(always)]
+    fn sample_fetched(&mut self, sample: u8) {
+        if self.apu.dmc.bytes_remaining > 0 {
+            self.sound.sample(self.state.apu.cpu_cycle, sample);
+        }
+        self.apu.dmc.load_buffer();
+        self.cpu.clear_irq_flags(IrqFlags::DMA_DMC | IrqFlags::DMA_DUMMY_READ);
+        // The buffer moved the DMC's next fetch, and the last byte may raise its IRQ.
+        self.tick_deadline = 0;
+        self.irq_quiet = false;
+    }
+
+    /// The rest of an OAM DMA of work RAM as one copy, when nothing can happen until it is over: no sample fetch, no
+    /// interrupt, no deadline, and the PPU taking every write (it renders nothing meanwhile). What
+    /// [`Bus::handle_dma`]'s loop does is then 256 writes to `$2004` and a count of cycles: one to align, on an odd
+    /// cycle, and two a byte. False otherwise, with nothing done but the PPU caught up.
+    fn oam_dma_at_once(&mut self, halted_at: u16) -> bool {
+        let Some(page) = self.cpu.dma_oam_addr else { return false };
+        let cycles = (self.cpu.cycle & 1) + 512;
+        if page >= 0x2000 || !Self::repeats_unseen(halted_at) || !self.irq_quiet || !self.cpu.irq_flags.is_empty() || self.quiet_cycles() < cycles {
+            return false;
+        }
+        self.ppu_sync();
+        // A line that fetches begins only after a deadline (the pre-render line's first dot).
+        if (self.ppu.mask_rendering_enabled || self.ppu.mask_pending_rendering_update) && self.ppu.is_render_scanline {
+            return false;
+        }
+        let from = usize::from(page & 0x07FF);
+        let State { ppu, wram, .. } = &mut self.state;
+        let bytes: &[u8; 256] = wram[from..from + 256].try_into().expect("a page");
+        ppu.write_oam_page(bytes);
+        self.open_bus = self.wram[from + 255];
+        self.cpu.dma_oam_addr = None;
+        self.count_cycles(cycles);
+        true
     }
 
     // Stack Functions
@@ -779,28 +860,11 @@ impl Bus {
 
     #[inline(never)]
     fn skip_jmp_self(&mut self, pc: u16) {
-        // A read is `start_cycles - 1` master clocks, the bus access, then `end_cycles + 1`.
-        let per_iteration = 3 * (u32::from(self.cpu.start_cycles) + u32::from(self.cpu.end_cycles));
-        // After its last cycle the APU counter must still be short of `tick_deadline` (checked
-        // after each tick) and the master clock short of `ppu_deadline` (checked at each end).
-        let by_apu = self
-            .tick_deadline
-            .saturating_sub(self.apu.master_clock)
-            .saturating_sub(1)
-            / 3;
-        let by_ppu = self
-            .ppu_deadline
-            .saturating_sub(self.cpu.master_clock)
-            .saturating_sub(1)
-            / per_iteration;
-        let n = by_apu.min(by_ppu);
+        let n = self.quiet_cycles() / 3;
         if n == 0 {
             return;
         }
-        self.cpu.master_clock = self.cpu.master_clock.wrapping_add(n * per_iteration);
-        self.cpu.cycle = self.cpu.cycle.wrapping_add(3 * n);
-        self.apu.cpu_cycle = self.apu.cpu_cycle.wrapping_add(3 * n);
-        self.apu.master_clock += 3 * n;
+        self.count_cycles(3 * n);
         self.open_bus = self.prg_peek(pc + 2);
         self.cpu.addr_mode = AddrMode::ABS;
         self.cpu.operand = pc;
@@ -921,6 +985,88 @@ mod tests {
         }
         lens.sort_unstable();
         assert_eq!(lens, [513, 514]);
+    }
+
+    /// The two DMAs done at once leave what the loop leaves, cycle for cycle: [`Bus::handle_dma`] on two copies of one
+    /// console, one of which is told that an interrupt input may be up, which is all it takes to go through the loop.
+    #[test]
+    fn a_dma_at_once_leaves_what_the_loop_leaves() {
+        use super::*;
+        let mut seed = 7u64;
+        let mut draw = |n: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % n
+        };
+        let mut taken = [0; 2];
+        for round in 0..6000 {
+            let mut bus = Bus::default();
+            let mut cart = Cart::empty();
+            cart.mapper = Nrom::load(&mut cart).unwrap();
+            bus.load_cart(cart);
+            bus.reset(ResetKind::Hard);
+            for at in 0..0x800 {
+                bus.wram[at] = draw(256) as u8;
+            }
+            for at in 0..256 {
+                bus.ppu.oamdata[at] = draw(256) as u8 & if at % 4 == 2 { 0xE3 } else { 0xFF };
+            }
+            // Somewhere in a frame, vertical blank and its last lines more often than not; rendering on or off.
+            bus.write_mask([0x00, 0x1E, 0x08, 0x10][draw(4) as usize]);
+            let line = [draw(262), 241, 240, 250, 250 + draw(12)][draw(5) as usize];
+            bus.ppu_clock_to(((line * 341 + draw(341)) * 4) as u32);
+            if draw(8) == 0 {
+                // One more change of rendering, still settling.
+                bus.write_mask([0x00, 0x1E][draw(2) as usize]);
+            }
+            bus.cpu.master_clock = bus.ppu.master_clock + 1 + draw(12) as u32;
+            bus.cpu.cycle = draw(1000) as u32;
+            bus.ppu.oamaddr = [0x00, 0x00, 0x01, 0xFE, draw(256) as u8][draw(5) as usize];
+            bus.apu.frame_counter.write_buffer = None;
+            bus.apu.dmc.bytes_remaining = draw(3) as u16;
+            bus.apu.dmc.sample_length = 1;
+            bus.apu.dmc.addr = 0xC000 + draw(0x4000) as u16;
+            bus.apu.dmc.irq_enabled = draw(2) == 0;
+            // A byte buffered, so that a fetch may come while the other DMA runs.
+            bus.apu.dmc.buffer_empty = draw(3) != 0;
+            bus.apu.dmc.bits_remaining = 1 + draw(8) as u8;
+            bus.apu.dmc.counter = draw(54) as u16;
+            bus.apu.dmc.period = 53;
+            let sample = draw(2) == 0;
+            if sample {
+                bus.cpu.irq_flags = IrqFlags::DMA_DMC | IrqFlags::DMA_HALT | IrqFlags::DMA_DUMMY_READ;
+                bus.apu.dmc.buffer_empty = true;
+            }
+            if !sample || draw(8) == 0 {
+                bus.cpu.irq_flags.insert(IrqFlags::DMA_HALT);
+                let page = [0x0000, 0x0200, 0x0700, 0x1F00, 0x6000, 0x8000][draw(6) as usize];
+                bus.cpu.dma_oam_addr = Some(page);
+            }
+            bus.set_ppu_deadline();
+            bus.tick_deadline = bus.apu.next_clock();
+            let halted_at = [0x0010, 0x8000, 0xC123, 0x2002, 0x4016, 0x4015][draw(6) as usize];
+
+            let outcomes = [true, false].map(|quiet| {
+                let mut one = Bus::default();
+                one.load_cart({
+                    let mut cart = Cart::empty();
+                    cart.mapper = Nrom::load(&mut cart).unwrap();
+                    cart
+                });
+                one.state = bus.state;
+                (one.ppu_deadline, one.tick_deadline) = (bus.ppu_deadline, bus.tick_deadline);
+                one.irq_quiet = quiet;
+                one.handle_dma(halted_at);
+                // The lazy PPU may stand behind by different amounts.
+                one.ppu_sync();
+                one
+            });
+            let bytes = outcomes.each_ref().map(|one| postcard::to_allocvec(&one.state).unwrap());
+            assert!(bytes[0] == bytes[1], "round {round}: halted at ${halted_at:04X}, sample {sample}");
+            // Rounds in which nothing stood in the way of doing it at once.
+            let clear = Bus::repeats_unseen(halted_at) && bus.quiet_cycles() > 520;
+            taken[usize::from(sample)] += usize::from(clear);
+        }
+        assert!(taken[0] > 500 && taken[1] > 500, "{taken:?}");
     }
 
     /// A playing DMC sample halts the CPU for each byte, 3 or 4 cycles between NOPs, once per

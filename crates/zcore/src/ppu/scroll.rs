@@ -229,6 +229,22 @@ impl Scroll {
         self.v = v;
     }
 
+    /// Steps Y `lines` times, as `lines` calls of [`Scroll::increment_y`] would.
+    pub const fn increment_y_by(&mut self, mut lines: u16) {
+        const ROWS: u16 = (Scroll::Y_MAX_COL + 1) * 8;
+        // Rows 30 and 31 are the attribute table's: they wrap without switching nametables.
+        while lines > 0 && (self.v & Self::COARSE_Y_MASK) >> 5 > Self::Y_MAX_COL {
+            self.increment_y();
+            lines -= 1;
+        }
+        let row = ((self.v & Self::COARSE_Y_MASK) >> 5) * 8 + ((self.v & Self::FINE_Y_MASK) >> 12) + lines;
+        if (row / ROWS) & 1 == 1 {
+            self.v ^= Self::NT_Y_MASK;
+        }
+        let row = row % ROWS;
+        self.v = (self.v & !(Self::FINE_Y_MASK | Self::COARSE_Y_MASK)) | (row >> 3) << 5 | (row & 7) << 12;
+    }
+
     #[inline(always)]
     pub const fn reset_latch(&mut self) {
         self.write_latch = false;

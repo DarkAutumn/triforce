@@ -404,6 +404,23 @@ commit with it; the idle-loop skip already in) and at `76272ea` (mean of 2 and 4
   it would leave different `sprites[]` in snapshots), and threaded/tail-call dispatch (needs the unstable
   `become`).
 
+## zcore speed (Dec 25)
+
+The rule stays: bit for bit the same machine after every frame, so states, replays and digests stand. Host instructions
+and cycles in user mode for one headless frame of recorded play: 15,000 frames, ten windows of each of five corpus
+movies (`tf bench --movie ... --render off` with 400 and with 100 frames a window under `perf stat`, the difference; the
+cycles move with what else the machine does, the instructions do not).
+
+| Build | Instructions | Cycles |
+|---|---:|---:|
+| Before | 1,452,000 | 834,000 |
+| Lines nobody looks at, DMAs and the sample timer at once | 998,000 | 677,000 |
+
+**Lines nobody looks at** (`ppu/span.rs`). The picture chip was 45% of a headless frame. A catch-up that spans whole lines
+now works out what they leave (scroll, sprite slots, the overflow flag) from where they start; it plays the lines on
+which sprite 0 could hit, the line in front of them and the last one. A sprite DMA of work RAM in vertical blank is one
+copy, a sample fetch one step, and the DMC's timer runs any number of its expiries at once.
+
 ## How many envs (`--parallel`)
 
 `scripts/parallel_study.py` (results in `target/perf/parallel/nov7/`), at `76272ea`, one run at a time, 4,096

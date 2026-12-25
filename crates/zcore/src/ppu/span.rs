@@ -8,13 +8,16 @@
 //! - rendering a visible or pre-render line ([`Bus::render_span`]);
 //! - idling: rendering off, or a post-render or vblank line ([`Bus::idle_span`]).
 //!
+//! A line that is not drawn is mostly not even run: whole lines whose only marks are scroll steps and sprite slots are
+//! passed over at once ([`Bus::skip_lines`]).
+//!
 //! Each leaves exactly the state the same dots through `ppu_clock` would. A dot in any other state
 //! (a $2001 enable change or a $2006 address still settling) goes through `ppu_clock`.
 
 use crate::{
     bus::{Bus, FrameBuffer},
     memory::ConstArray,
-    ppu::{Ppu, addr, cycle, is_palette, scroll::Scroll},
+    ppu::{Ppu, addr, cycle, is_palette, scroll::Scroll, size},
 };
 
 /// Last dot whose background fetches a headless line may skip: from dot 233 on, the last three
@@ -45,6 +48,27 @@ static SPREAD_BITS: [u64; 256] = {
 };
 
 impl Ppu {
+    /// What evaluation leaves of a line with eight sprites or more (OAMADDR 0 at its start), beyond the eight. It goes
+    /// on from the eighth with the hardware's fault: after a sprite out of range it steps to the next one's next byte,
+    /// and reads that as its row. The first in range raises the overflow flag, and the counter of the reads after it
+    /// ends at 0 before the line does, from wherever a line cut short had left it: 96 pairs of dots, of which the
+    /// eighth sprite at index `e` leaves `71 - e`, and the last find takes `63 - e` and three more.
+    fn overflow_eval(&mut self, line: u16) {
+        let mut sprites = self.spr_range.lines[usize::from(line)];
+        for _ in 0..7 {
+            sprites &= sprites - 1;
+        }
+        let after = sprites.trailing_zeros() as usize + 1;
+        let found = (after..64).enumerate().any(|(byte, sprite)| {
+            let y = u16::from(self.oamdata[sprite << 2 | byte & 3]);
+            (y..y + self.ctrl_spr_height).contains(&line)
+        });
+        if found {
+            self.status_spr_overflow = true;
+            self.overflow_count = 0;
+        }
+    }
+
     /// Shifts the background tile registers by `n` dots.
     #[inline(always)]
     const fn shift_bg(&mut self, n: u16) {
@@ -190,8 +214,16 @@ impl Bus {
                 dots -= 1;
                 continue;
             }
-            let span = dots.min(u32::from(cycle::END - ppu.cycle)) as u16;
-            let ran = if ppu.mask_rendering_enabled && ppu.is_render_scanline {
+            let renders = ppu.mask_rendering_enabled && ppu.is_render_scanline;
+            if ppu.cycle == 0 && !self.render {
+                if !renders {
+                    dots -= self.skip_idle_lines(dots);
+                } else if ppu.is_visible_scanline {
+                    dots -= self.skip_lines(dots);
+                }
+            }
+            let span = dots.min(u32::from(cycle::END - self.ppu.cycle)) as u16;
+            let ran = if renders {
                 self.render_span(span)
             } else {
                 self.idle_span(span)
@@ -304,7 +336,7 @@ impl Bus {
         // Nothing drawn and no sprite 0 hit possible: up to the last three tiles, whose fetches
         // overwrite every bit of fetch state the line leaves (tile address and bytes, attribute
         // latches, shift registers), only `v`'s coarse X steps matter.
-        let draws = visible && (self.render || self.ppu.spr_zero_visible);
+        let draws = visible && (self.render || self.ppu.zero_may_hit());
         if !draws && to == cycle::VISIBLE_END && dot <= SKIP_FETCH_END {
             let steps = SKIP_FETCH_END / 8 - (dot - 1) / 8;
             increment_x_by(&mut self.ppu.scroll, steps);
@@ -333,7 +365,7 @@ impl Bus {
                                 }
                             }
                         }
-                        None if ppu.spr_zero_visible && !ppu.status_spr_zero_hit => {
+                        None if ppu.zero_may_hit() => {
                             for d in dot..dot + 8 {
                                 ppu.headless_sprite_zero_hit(d);
                                 ppu.shift_bg(1);
@@ -427,6 +459,114 @@ impl Bus {
     }
 }
 
+/// Lines nobody looks at, passed over: a headless line that touches no flag leaves only its scroll steps and its
+/// sprite slots to the lines after it.
+impl Bus {
+    /// At the start of a visible line with rendering on and settled, nothing being drawn and `dots` clocks to run:
+    /// passes over as many whole lines as leave nothing but what is set here, and says how many clocks that was. The
+    /// line it stops at is within `dots` whole, and must be played.
+    ///
+    /// What a line leaves behind it: `v` stepped to the next line; the fetch state (tile address and bytes, palette
+    /// latches, shift registers, secondary OAM, `spr_cover`, the evaluation's own variables), all of it set again by
+    /// any line played whole; the sprite slots it filled, which stay until a line with as many sprites; the
+    /// `overflow_count` and the overflow flag, which only a line with eight sprites in range touches, by its evaluation
+    /// alone; the hit flag. So a passed line has no chance of a hit, one with eight sprites is still evaluated, and the
+    /// line in front of a line that may hit is played, for its fetches.
+    fn skip_lines(&mut self, dots: u32) -> u32 {
+        const LINE: u32 = cycle::END as u32 + 1;
+        let start = self.ppu.scanline;
+        let whole = (dots / LINE).min(u32::from(size::HEIGHT - start)) as u16;
+        // Evaluation starts at OAMADDR, which every line's sprite fetches put back to 0.
+        if whole < 2 || self.ppu.oamaddr != 0 {
+            return 0;
+        }
+        self.ppu.fresh_sprite_range();
+        let end = self.line_before_hit(start, start + whole - 1);
+        if end <= start {
+            return 0;
+        }
+
+        // In their order: the overflow logic's counter goes from one crowded line to the next. Once the flag is up and
+        // the counter down, a line leaves both so ([`Ppu::overflow_eval`]).
+        let mut line = self.ppu.spr_range.crowded_from(start);
+        while line < end && !(self.ppu.status_spr_overflow && self.ppu.overflow_count == 0) {
+            self.ppu.overflow_eval(line);
+            line = self.ppu.spr_range.crowded_from(line + 1);
+        }
+
+        let scroll = &mut self.ppu.scroll;
+        scroll.increment_y_by(end - start);
+        scroll.copy_x();
+        scroll.increment_x();
+        scroll.increment_x();
+
+        // Each of the eight slots keeps the sprite of the last line that filled it.
+        let mut have = 0;
+        for line in (start..end).rev() {
+            let range = &self.ppu.spr_range;
+            let count = range.counts[usize::from(line)].min(8);
+            if count > have {
+                let mut sprites = range.lines[usize::from(line)];
+                for slot in 0..count {
+                    let index = sprites.trailing_zeros() as usize;
+                    sprites &= sprites - 1;
+                    if slot >= have {
+                        let entry = self.ppu.oam_entry(index);
+                        self.ppu.sprites[usize::from(slot)] = self.fetch_sprite(entry, line);
+                    }
+                }
+                have = count;
+                if have == self.ppu.spr_range.most.min(8) {
+                    break;
+                }
+            }
+        }
+        self.ppu.spr_zero_visible = self.ppu.spr_range.lines[usize::from(end - 1)] & 1 != 0;
+        self.ppu.scanline = end;
+        u32::from(end - start) * LINE
+    }
+
+    /// At the start of a line on which nothing is fetched, as [`Bus::skip_lines`]: whole lines of the same kind, which
+    /// only shift the background registers empty. Not past the lines whose first dot or whose end does something
+    /// (vertical blank's edges, the end of the picture).
+    fn skip_idle_lines(&mut self, dots: u32) -> u32 {
+        const LINE: u32 = cycle::END as u32 + 1;
+        let ppu = &mut self.ppu;
+        let last = match ppu.scanline {
+            0..size::HEIGHT => size::HEIGHT - 1,
+            line if line > ppu.vblank_scanline && line < ppu.prerender_scanline => ppu.prerender_scanline - 1,
+            _ => return 0,
+        };
+        let lines = (dots / LINE).min(u32::from(last - ppu.scanline)) as u16;
+        if lines > 0 {
+            ppu.shift_bg(16);
+            ppu.scanline += lines;
+        }
+        u32::from(lines) * LINE
+    }
+
+    /// The line in front of the first of `start..=end` on which sprite 0 could hit, else `end`.
+    fn line_before_hit(&self, start: u16, end: u16) -> u16 {
+        let ppu = &self.ppu;
+        if ppu.status_spr_zero_hit || !(ppu.show_bg() && ppu.show_spr()) {
+            return end;
+        }
+        // The sprites a line shows were fetched on the line before: here, by lines already played.
+        if ppu.zero_may_hit() {
+            return start.saturating_sub(1);
+        }
+        let entry = ppu.oam_entry(0);
+        let first = u16::from(entry[0]).max(start);
+        for line in first..end.min(u16::from(entry[0]) + ppu.ctrl_spr_height) {
+            let sprite = self.fetch_sprite(entry, line);
+            if sprite.tile_lo | sprite.tile_hi != 0 {
+                return line;
+            }
+        }
+        end
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{bus::Bus, cart::Cart, common::ResetKind};
@@ -512,6 +652,86 @@ mod tests {
                         assert!(dot.frame()[..] == span.frame()[..], "seed {seed} step {step}: span picture");
                         assert!(dot.frame()[..] == split.frame()[..], "seed {seed} step {step}: split picture");
                     }
+                }
+            }
+        }
+    }
+
+    /// [`Bus::skip_lines`]' promise, checked as above over stretches of many lines and whole frames: few sprites and
+    /// lines with more than eight, both sprite heights, sprite 0 with and without a pixel, OAMADDR moved, rendering
+    /// switched on and off anywhere.
+    #[test]
+    fn lines_passed_over_match_the_dot_loop() {
+        for seed in 1..=40u64 {
+            let mut rng = Lcg(seed * 7919);
+            let (mut dot, mut span) = (bus(seed, false), bus(seed, false));
+            let mut pick = |from: &[u64]| from[(rng.next() % from.len() as u64) as usize];
+            let shown = pick(&[1, 4, 12, 64]);
+            // Many sprites on few lines crowd them.
+            let band = pick(&[40, 240]);
+            // The rows of sprite 0's tiles that show nothing: none, the first few, or all.
+            let empty_rows = pick(&[0, 3, 9, 16]) as u16;
+            // What rendering is switched back to: both layers, one of them, or the left column clipped.
+            let shows = pick(&[0x1E, 0x1E, 0x08, 0x10, 0x18, 0x0E, 0x1C]) as u8;
+            let oam: Vec<u8> = (0..256)
+                .map(|i| match (i / 4 < shown, i % 4) {
+                    (false, 0) => 0xF8,
+                    (true, 0) => (rng.next() % band) as u8,
+                    _ => rng.byte(),
+                })
+                .collect();
+            for b in [&mut dot, &mut span] {
+                b.ppu.oamdata.copy_from_slice(&oam);
+                b.ppu.spr_range.valid = false;
+                for table in [0u16, 0x1000] {
+                    // The tile, or the two of a tall sprite, eight rows each and their second planes.
+                    let tile = u16::from(oam[1] & 0xFE) << 4;
+                    for row in 0..empty_rows {
+                        let at = table | tile | (row & 8) << 1 | row & 7;
+                        b.ppu_bus_write(at, 0);
+                        b.ppu_bus_write(at | 8, 0);
+                    }
+                }
+                b.ppu_register_write(0x2001, shows);
+            }
+            for step in 0..160 {
+                let gap = match rng.next() % 5 {
+                    0 => rng.next() % 400,
+                    1 => rng.next() % 4_000,
+                    // Into sprite 0's rows: what the PPU knows of them must not outlive them.
+                    2 => {
+                        let line = (u64::from(oam[0]) + 1 + rng.next() % 12).min(239);
+                        let here = u64::from(dot.ppu.scanline) * 341 + u64::from(dot.ppu.cycle);
+                        (line * 341 + rng.next() % 341 + 262 * 341 - here) % (262 * 341)
+                    }
+                    _ => rng.next() % 100_000,
+                } as u32;
+                for _ in 0..gap {
+                    dot.ppu.master_clock += u32::from(dot.ppu.clock_divider);
+                    dot.ppu_clock();
+                }
+                span.ppu_clock_to(span.ppu.master_clock + gap * u32::from(span.ppu.clock_divider));
+                let same = |dot: &Bus, span: &Bus| {
+                    postcard::to_allocvec(&dot.state).unwrap() == postcard::to_allocvec(&span.state).unwrap()
+                };
+                assert!(same(&dot, &span), "seed {seed} step {step}, {gap} dots");
+                // Mostly a status read; else any register, and rendering soon on again.
+                let (kind, val) = (rng.next(), rng.byte());
+                let kind = if kind % 5 < 3 { 8 } else { kind };
+                assert_eq!(access(&mut dot, kind, val), access(&mut span, kind, val), "seed {seed} step {step}");
+                // Rendering back on, or off for a while, as in a scroll or a room's load.
+                let mask = match rng.next() % 8 {
+                    0..4 => Some(shows),
+                    4 | 5 => Some(shows & 0xE7),
+                    _ => None,
+                };
+                for b in [&mut dot, &mut span] {
+                    mask.into_iter().for_each(|mask| b.ppu_register_write(0x2001, mask));
+                }
+                // An evaluation cut short by a write leaves the counter anywhere.
+                if rng.next() % 8 == 0 {
+                    let count = rng.byte() & 3;
+                    (dot.ppu.overflow_count, span.ppu.overflow_count) = (count, count);
                 }
             }
         }
