@@ -5212,3 +5212,27 @@ hunt's list): that is a question for the next generation's recipe.
 - **Not in it:** the walk's 95 door states (whole, from power on): the audit reads only the families' files and calls the route's two
   own rooms' states orphans. They wait in `~/zelda/research/hundred/walk-states/` for the owner's answers on the two networks
   (`~/zelda/research/hundred/TWO-NETWORKS.md`).
+
+## 2026-12-25 — The two networks, any% and 100%: the owner's nine answers
+
+Asked in the check-in of Dec 25, from `~/zelda/research/hundred/TWO-NETWORKS.md`; "we are still building out the 100% code, not
+training a 100% run yet".
+
+1. **"The same items"** is the items in Link's hands at the door, "ignoring how many bombs/keys/hearts. Though do of course make sure
+   the room has the same entrance from link and exit target": a teacher is shared at a route step only where the kit, the entry and
+   the exit (and what the step is there for) are the same.
+2. Once 100% holds something any% never does, every later room is its own teachers' (accepted).
+3. A shared room uses any%'s teacher as it is (accepted).
+4. **A 100% teacher starts from the settled any% teacher of the same generation:** "We may eventually need to start 100% as its own
+   thing, but a version where we try this first is the right approach."
+5. **The wand is extra forms of the sword swing** (both buttons; both with the split), "but the reward signal needs to be CLEAR.
+   Similar to how we did the split swing, where we make SURE that spoiling a sword attack using the wand is correctly discouraged by
+   ensuring the sword swing is more value there. In short, make sure every scenario is covered and that the rewards are always higher
+   when we do more damage than times we would do lower damage." The scenarios: docs/split-swing-design.md §1.1-1.6 (facing up within
+   about 24 pixels the rod's wind-up hits first and the blade's hit is lost; at full hearts the magic shot replaces the beam; the
+   monsters the wand can't hurt; the split's two sides).
+6. A 100% win holds every item, "but it should be impossible to get that far and not have all of the items": the route enforces it
+   (a step whose item was not taken does not go on), and the check at the end is an assertion, not a statistic.
+7. One set of 2,500 official games on unseen seeds (accepted).
+8. 100%'s teachers may train beside any%'s PPO, any%'s jobs first (accepted).
+9. No bar on 100%'s win rate for the landing: it lands with what it wins, said plainly (accepted).
