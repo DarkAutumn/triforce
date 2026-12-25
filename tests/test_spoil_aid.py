@@ -111,9 +111,9 @@ def _darknut_env():
 
 
 def _replayed(name, tmp_path):
-    """A teacher's arrival replay (test 3's, `~/zelda/research/spoil-aid`) played again through the training env,
-    decision for decision, RAM checked equal to the replay's before each: yields (env, decision, action) before the
-    action is stepped; the caller steps it."""
+    """A teacher's arrival replay (of the spoil aid's deciding test, docs/spoil-aid.md) played again through the
+    training env, decision for decision, RAM checked equal to the replay's before each: yields (env, decision,
+    action) before the action is stepped; the caller steps it."""
     data = (FIXTURES / name).read_bytes()
     replay = _native.Replay(data)
     decisions = replay.decisions() if callable(replay.decisions) else replay.decisions

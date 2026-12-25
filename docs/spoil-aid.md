@@ -8,7 +8,8 @@ swings that would spoil that bomb's catch are taken out of a teacher's choices. 
 
 ## Why (the lead, Dec 22)
 
-SpoilWhy (`~/zelda/research/spoil-why/README.md`) found that 2.0.6.0's teachers still swing into their own fuses:
+SpoilWhy's report (Dec 22: why 2.0.6.0's teachers spoil their own bombs) found that they still swing into their own
+fuses:
 
 - The spoil charge (`docs/bomb-proximity.md` §8) lands on the right step at about −1.0, but it is paid about 4 times in
   a 14,742-step iteration.
@@ -88,7 +89,7 @@ rule needs it, only on decisions with a live weapon bomb and a swing offered. Me
 recorder flags, `--parallel 2`, 2,048 decisions): darknut@d3first[5x05] 7.0 ms a decision plain, 9.7 aided (94
 decisions judged); vire@d3first 5.2 and 4.3 (5 judged). Whole arrivals at the Olive Garden, bombs live much of the
 time, cost more: 300 aided 5x05 E arrivals took 232 s at `--parallel 2`, against 127 s plain at `--parallel 4`. The
-deciding test's report is `~/zelda/research/spoil-aid/README.md`.
+deciding test's numbers are in `docs/decisions.md`, 2026-12-22 "The spoil aid", from BombProx's report of that day.
 
 ## What it leaves: the bomb's own misses
 
@@ -97,7 +98,7 @@ walks off before the blast with no swing touching it. The reward charges those a
 misses them as well, so the aid has nothing to remove. In the deciding test (walkers r1-it2166 from 2.0.5.0's
 arrivals at 4x31 W, Dec 22) the aid cut the swing spoils from 16 to 1, and 12 of the 13 reward-spoiled bombs left were
 the bomb's own misses. Those, and where the teachers lay their bombs, are the next thing to look at. The test's table
-reports the two lines apart (`~/zelda/research/spoil-aid/scripts/compare.py`).
+reports the two lines apart (the reward's spoils by a swing, and its spoils with no swing).
 
 ## Tests
 
