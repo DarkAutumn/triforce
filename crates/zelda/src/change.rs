@@ -5,7 +5,7 @@ use crate::clips::ClipOutcome;
 use crate::blocks::ProjectileBlock;
 use crate::enums::{AnimationKind, AnimationState, Direction, MapLocation, enemy};
 use crate::executor::{Interrupt, Machine, OptionResult};
-use crate::game::GameView;
+use crate::game::{GameView, animation_state};
 use crate::game_map::{MAZE_STEP, Maze};
 use crate::ledger::{
     FrameLog, FutureCreditLedger, HitFrame, Prediction, Settlement, add_hit, take_hit, weapon_bit, weapon_bits,
@@ -588,33 +588,35 @@ impl Change {
         for var in disabled_slots(weapon).into_iter().filter(|&v| !(rod && fire_slot(v))) {
             m.nes.poke(var.addr(), 0);
         }
-        let map = start.game_map().clone();
-        let mut curr = start.clone();
         let mut frame = start.frame;
         let mut log = FrameLog::default();
         let mut before = HitFrame::read(m.nes.ram());
-        for _ in 0..LOOK_AHEAD_MAX_FRAMES {
+        // Nothing more to follow, by the RAM a frame left: another room, Link dead, the weapon gone.
+        let over = |ram: &[u8], log: &FrameLog| {
             let ended = if rod {
-                log.magic_ends.first().is_some_and(|e| e.fire.is_none_or(|f| !f.burns(&curr)))
+                log.magic_ends.first().is_some_and(|e| e.fire.is_none_or(|f| !f.burns(ram)))
             } else {
-                curr.animation_state(weapon) == AnimationState::Inactive
+                animation_state(ram, weapon) == AnimationState::Inactive
             };
-            if curr.game_over() || start.location() != curr.location() || ended {
-                break;
-            }
+            let at = |var: Var| ram[usize::from(var.addr())];
+            crate::executor::is_game_over_mode(at(Var::Mode)) || at(Var::Location) != start.location() || ended
+        };
+        let mut done = over(start.ram(), &log);
+        while !done && frame - start.frame < u64::from(LOOK_AHEAD_MAX_FRAMES) {
             m.nes.poke(Var::HeartsAndContainers.addr(), 0xFF);
             m.nes.run_frame(0, false);
             frame += 1;
             let after = HitFrame::read(m.nes.ram());
             before.log(&after, frame, &mut log);
             before = after;
-            curr = Arc::new(GameView::new(
-                &m.ram_image(),
-                frame,
-                start.just_exited_cave,
-                map.clone(),
-            ));
+            done = over(m.nes.ram(), &log);
         }
+        // The room as the window left it: the only frame of it decoded.
+        let curr = if frame == start.frame {
+            start.clone()
+        } else {
+            Arc::new(GameView::new(&m.ram_image(), frame, start.just_exited_cave, start.game_map().clone()))
+        };
         let mut prediction = Prediction { weapon: Some(weapon), rod, ..Default::default() };
         if matches!(weapon, AnimationKind::Bomb1 | AnimationKind::Bomb2) {
             let slot = u16::from(weapon_slot(weapon));

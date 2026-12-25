@@ -1754,41 +1754,47 @@ impl GameView {
 
     /// State of a weapon animation slot.
     pub fn animation_state(&self, kind: AnimationKind) -> AnimationState {
-        let active = |b: bool| {
-            if b {
-                AnimationState::Active
-            } else {
-                AnimationState::Inactive
-            }
-        };
-        match kind {
-            AnimationKind::Beams => match self.byte(Var::BeamAnimation) {
-                ANIMATION_BEAMS_ACTIVE => AnimationState::Active,
-                ANIMATION_BEAMS_HIT => AnimationState::Hit,
-                _ => AnimationState::Inactive,
-            },
-            AnimationKind::Magic => active(
-                self.byte(Var::BeamAnimation) == ANIMATION_MAGIC_ROD_ACTIVE
-                    || self.byte(Var::BombOrFlameAnimation) == ANIMATION_FLAME_ACTIVE,
-            ),
-            AnimationKind::Flame1 => {
-                active(self.byte(Var::BombOrFlameAnimation) == ANIMATION_FLAME_ACTIVE)
-            }
-            AnimationKind::Flame2 => {
-                active(self.byte(Var::BombOrFlameAnimation2) == ANIMATION_FLAME_ACTIVE)
-            }
-            AnimationKind::Bomb1 => bomb_state(self.byte(Var::BombOrFlameAnimation)),
-            AnimationKind::Bomb2 => bomb_state(self.byte(Var::BombOrFlameAnimation2)),
-            AnimationKind::Arrow => active(
-                (ANIMATION_ARROW_ACTIVE..=ANIMATION_ARROW_END)
-                    .contains(&self.byte(Var::ArrowMagicAnimation)),
-            ),
-            AnimationKind::Boomerang => active(
-                (ANIMATION_BOOMERANG_MIN..=ANIMATION_BOOMERANG_MAX)
-                    .contains(&self.byte(Var::BaitOrBoomerangAnimation)),
-            ),
-            AnimationKind::Bait => panic!("animation state of {kind:?} is not implemented"),
+        animation_state(&self.ram[..], kind)
+    }
+}
+
+/// State of a weapon animation slot in CPU RAM (`ram[..0x800]`).
+pub fn animation_state(ram: &[u8], kind: AnimationKind) -> AnimationState {
+    let byte = |var: Var| ram[usize::from(var.addr())];
+    let active = |b: bool| {
+        if b {
+            AnimationState::Active
+        } else {
+            AnimationState::Inactive
         }
+    };
+    match kind {
+        AnimationKind::Beams => match byte(Var::BeamAnimation) {
+            ANIMATION_BEAMS_ACTIVE => AnimationState::Active,
+            ANIMATION_BEAMS_HIT => AnimationState::Hit,
+            _ => AnimationState::Inactive,
+        },
+        AnimationKind::Magic => active(
+            byte(Var::BeamAnimation) == ANIMATION_MAGIC_ROD_ACTIVE
+                || byte(Var::BombOrFlameAnimation) == ANIMATION_FLAME_ACTIVE,
+        ),
+        AnimationKind::Flame1 => {
+            active(byte(Var::BombOrFlameAnimation) == ANIMATION_FLAME_ACTIVE)
+        }
+        AnimationKind::Flame2 => {
+            active(byte(Var::BombOrFlameAnimation2) == ANIMATION_FLAME_ACTIVE)
+        }
+        AnimationKind::Bomb1 => bomb_state(byte(Var::BombOrFlameAnimation)),
+        AnimationKind::Bomb2 => bomb_state(byte(Var::BombOrFlameAnimation2)),
+        AnimationKind::Arrow => active(
+            (ANIMATION_ARROW_ACTIVE..=ANIMATION_ARROW_END)
+                .contains(&byte(Var::ArrowMagicAnimation)),
+        ),
+        AnimationKind::Boomerang => active(
+            (ANIMATION_BOOMERANG_MIN..=ANIMATION_BOOMERANG_MAX)
+                .contains(&byte(Var::BaitOrBoomerangAnimation)),
+        ),
+        AnimationKind::Bait => panic!("animation state of {kind:?} is not implemented"),
     }
 }
 

@@ -306,14 +306,13 @@ impl BookFire {
         })
     }
 
-    /// It still burns in `state`: its slot stands at its place. A book fire lit later in the same slot ends it in the
+    /// It still burns in CPU RAM `ram[..0x800]`: its slot stands at its place. A book fire lit later in the same slot ends it in the
     /// ledger ([`FutureCreditLedger::end_shot`]); the frame count is no bound (the fire's timer stops on the item
     /// sub-screen, asm:Nmi_Isr, while the session's frames go on).
-    pub fn burns(&self, state: &GameView) -> bool {
-        let slot = u16::from(self.bit.trailing_zeros() as u8 + SWORD);
-        state.peek(OBJ_STATE as u16 + slot) == crate::wand::FIRE_STATE
-            && (state.peek(tables::OBJ_POS_X.0 as u16 + slot), state.peek(tables::OBJ_POS_Y.0 as u16 + slot))
-                == (self.x, self.y)
+    pub fn burns(&self, ram: &[u8]) -> bool {
+        let slot = usize::from(self.bit.trailing_zeros() as u8 + SWORD);
+        ram[OBJ_STATE + slot] == crate::wand::FIRE_STATE
+            && (ram[tables::OBJ_POS_X.0 + slot], ram[tables::OBJ_POS_Y.0 + slot]) == (self.x, self.y)
     }
 }
 
@@ -757,7 +756,7 @@ impl FutureCreditLedger {
             // without a fire.
             let weapon_ended = if p.rod {
                 match p.end {
-                    Some(e) => e.fire.is_none_or(|f| !f.burns(state)),
+                    Some(e) => e.fire.is_none_or(|f| !f.burns(state.ram())),
                     None => state.peek(crate::wand::ADDR_SHOT) != crate::wand::SHOT_STATE,
                 }
             } else {
