@@ -126,6 +126,7 @@ chain_runs!(
     same_seed_same_run,
     no_room_progress_threshold_replaces_flat_budget,
     no_room_progress_preserves_global_guard_and_disabled_budget,
+    a_room_limit_caps_every_familys_budget,
     room_exit_resets_visit_clock,
     lynel_retreat_continues_the_run,
     cave_bounce_hits_the_wrong_exit_limit,
@@ -336,6 +337,32 @@ fn no_room_progress_preserves_global_guard_and_disabled_budget(
             r.rooms.last().unwrap().linger.unwrap().tail_steps as u64,
             r.steps
         );
+        nes = c.into_parts().0.into_nes();
+    }
+    nes
+}
+
+/// `ChainEnv::max_room_steps`: whatever the family's own budget (a flat one far above it, a no-progress threshold with
+/// no budget at all), the run ends on the limit's action in the room; without it neither has ended by then.
+fn a_room_limit_caps_every_familys_budget(mut nes: ZCore, data: &Arc<GameData>) -> ZCore {
+    for (no_progress, limit) in [(None, None), (None, Some(6)), (Some(500), None), (Some(500), Some(6))] {
+        let mut c = chain(nes, data, d2first(data));
+        c.max_steps = 12;
+        c.max_room_steps = limit;
+        c.configs.insert(
+            "ow-start".into(),
+            config(data, "ow-start", |c| {
+                c.no_progress_steps = no_progress;
+                c.max_steps = 3000;
+            }),
+        );
+        let r = drive(&mut c, 0, |_, _| parse("WAIT 8"));
+        assert_eq!((r.steps, r.rooms.len(), r.rooms[0].outcome.as_str()), (limit.unwrap_or(12), 1, "stuck"));
+        let reason = match limit {
+            Some(_) => "room-limit: ow-start took 6 actions in (level 0, room 0x77) (limit 6)",
+            None => "run exceeded 12 steps",
+        };
+        assert_eq!(r.reason, reason);
         nes = c.into_parts().0.into_nes();
     }
     nes

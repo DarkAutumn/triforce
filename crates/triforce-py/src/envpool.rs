@@ -163,7 +163,9 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 /// published (the next run doesn't publish) until `EnvPool.set_hold(env, False)`. `harvest` (a directory, off by
 /// default): every correct room entry where the acting specialist changes saves its pre-entry state as
 /// `harvest/<specialist>/<level>_<room><side>_h<seed>_<n>.state` (`ChainEnv::set_harvest`); with
-/// `harvest_every_room` every correct room entry does, also one from a room of the same family.
+/// `harvest_every_room` every correct room entry does, also one from a room of the same family. `stop_on_cheat` (off
+/// by default): a run ends at its first cheated item, its last room `cheated` (`ChainEnv::stop_on_cheat`).
+/// `max_room_steps` (off by default): it ends `stuck` on that many actions in one room (`ChainEnv::max_room_steps`).
 ///
 /// A run starts from the game start state, or from one of: `start_from` (a state name or path); `power_on`
 /// (`{'name': 'LINK', 'delay': None}`: console power on, the name registered after `delay` idle frames on the
@@ -188,6 +190,8 @@ pub struct PyChainTask {
     seeds: Vec<u64>,
     max_steps: u64,
     stall_steps: Option<u64>,
+    stop_on_cheat: bool,
+    max_room_steps: Option<u64>,
     hold_finished_frame: bool,
     missing: HashMap<String, String>,
     states_dir: Option<PathBuf>,
@@ -248,7 +252,8 @@ impl PyChainTask {
     #[pyo3(signature = (configs, route, seeds, stop_at=None, start_from=None, max_steps=50000, missing=None,
                         states_dir=None, stall_steps=None, hold_finished_frame=false, harvest=None,
                         stop_step=None, power_on=None, checkpoint=None, clips=true, clips_off_from=None,
-                        clips_live=false, policies=None, harvest_every_room=false, arrivals=None))]
+                        clips_live=false, policies=None, harvest_every_room=false, arrivals=None,
+                        stop_on_cheat=false, max_room_steps=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -272,6 +277,8 @@ impl PyChainTask {
         policies: Option<Vec<String>>,
         harvest_every_room: bool,
         arrivals: Option<Vec<String>>,
+        stop_on_cheat: bool,
+        max_room_steps: Option<u64>,
     ) -> PyResult<Self> {
         check_seeds(seeds.iter().copied())?;
         let configs = configs
@@ -367,6 +374,8 @@ impl PyChainTask {
             seeds,
             max_steps,
             stall_steps,
+            stop_on_cheat,
+            max_room_steps,
             hold_finished_frame,
             missing: missing.unwrap_or_default(),
             states_dir,
@@ -544,6 +553,8 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
             chain.route_parts = route_parts.clone();
             chain.max_steps = t.max_steps;
             chain.stall_steps = t.stall_steps;
+            chain.stop_on_cheat = t.stop_on_cheat;
+            chain.max_room_steps = t.max_room_steps;
             chain.set_harvest(t.harvest.clone(), t.harvest_every_room);
             env.missing_mut().extend(t.missing.clone());
             env.set_hold_finished(t.hold_finished_frame);

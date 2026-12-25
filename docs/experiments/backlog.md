@@ -1950,3 +1950,11 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   back 3.1 s; Patra 1 entered with fewer than 4 bombs 3.9 s; aimless walking 2.3 s. The best network in hand at every door
   is worth about 27 s. BombRules' estimate beside it: a clean win under 30:00 is about 1 game in 100,000 today, 1 in 110
   if every win were 60 s faster. The Bubble price (0.05, kept Dec 18) is the owner's; these seconds weren't known then.
+- **`board.board_span` can't time a late seed** (Run25k, Dec 24, read in the code): it looks for the clock's start in a
+  replay's first 60,000 frames, and a power-on run of seed 14,900 or later still waits on the file-select screen then
+  (4 frames a seed), so `board_time` would count the wait as play. No official set reaches such seeds. The control
+  event's frame says where to look, as `scripts/clean_games.py` `check_win` does.
+- **Zelda's touch is one or two frames before the end of the game** (Run25k, Dec 24; 1,346 clean wins played back: one in
+  1,283, two in 63). asm:Zelda_State1WaitForEnding waits on the timer of the slot X is left at, in these traces Link's
+  own (`$28`), which still read 2 instead of 1 on the touch in the longer ones; its comment and `level-9.md` say always
+  one. So a win's board time is its run's frames + 1 or + 0: only the emulator tells (`board.board_time` measures it).

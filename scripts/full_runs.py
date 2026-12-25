@@ -87,7 +87,7 @@ SCHEMA = 1                                   # the runs-250 record's layout
 STUCK_KEPT = 3                               # stuck runs kept, each in a different room
 DOCS = ROOT / 'docs' / 'runs250'
 # A run's end (``ending``): win, death, error, else stuck by its reason's kind (crates/env/src/chain.rs).
-STUCK_KINDS = ('bounce-limit', 'wrong-exit-limit', 'retreat-limit', 'dock-warp-missed')
+STUCK_KINDS = ('bounce-limit', 'wrong-exit-limit', 'retreat-limit', 'dock-warp-missed', 'room-limit')
 RUN_FIELDS = ('seed', 'ending', 'room', 'step', 'furthest_step', 'triforces', 'cheated_bombs', 'cheated_keys',
               'cheated_rupees', 'frames')
 # A room at a route step (step None: off the route): its visits, the runs that entered it there, the runs that died or

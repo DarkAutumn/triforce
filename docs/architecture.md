@@ -3224,6 +3224,17 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   (`wrong-exit-limit: ...`; `RunResult.wrong_exits` counts them), and so does the 5th return in a row into the room
   before the last, back and forth between two rooms whatever the exits (`bounce-limit: ...`, `MAX_BOUNCES`;
   crossings through a `retreat` exit don't count).
+- **Two more limits, off by default** (Dec 24; `ChainEnv::stop_on_cheat` and `max_room_steps`, `Runner(limits={...})`,
+  `ChainPool`; off, a run is byte for byte what it was). `stop_on_cheat` ends a run on the action that spends its first
+  cheated item, before any other ending of that action, a win included: `failure`, the last room's outcome `cheated`,
+  the reason `cheated: 1 bombs in (level 7, room 0x1a), route step 169, frame 63660` (a grant given and taken back
+  unused is no cheat, as in every record). `max_room_steps` ends it `stuck` (`room-limit: ...`) on that many actions in
+  one room, every family alike (the family's own budget, 2,000 or more, is a floor the owner found too long). The
+  provenance and a replay's META `chain` name the limits that were on. `eval-chain` does not take them.
+- **A long run of games that stop at the first cheat** (the owner, Dec 24: 25,000 of them): `scripts/clean_games.py`
+  (`start`, `status`, `finish`, `report`; its docstring says what each keeps). Every win is an uncheated one and is kept
+  as a replay named by its time; every game leaves a slim record (a few KB: `slim`), of which `scripts/clean_report.py`
+  makes the report. `stored` cuts games already played where the limits would have ended them and `prove` compares.
 - `env::ChainEnv` plays one route run; `runner.Runner(models_dir=None, checkpoints=None, act=None,
   max_steps=50000, specialist_configs=None, networks=None, parallel=1, threads=None, states_dir=None,
   harvest=None)` lets a `ChainTask` pool play

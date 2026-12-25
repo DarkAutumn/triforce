@@ -278,7 +278,8 @@ class RoomRecord:
     # d3first's bag from Dungeon 5's entrance; bombs_in + route_bombs_in is the bag).  0 in older records.
     route_bombs_in: int = 0
     outcome: str = 'in-progress'    # exit-correct, exit-wrong, retreat, retreat-limit, missed (heart waypoint), death,
-    #                                 stuck (room or run budgets, wrong-exit or bounce limit), milestone, error
+    #                                 stuck (room or run budgets, wrong-exit or bounce limit), cheated (the run stopped
+    #                                 at its first cheated item: ``ChainPool`` stop_on_cheat), milestone, error
     # Dropped hearts during the visit: healed = real hearts gained, wasted = taken - healed, left = still on the
     # floor when the visit ended.
     hearts_dropped: int = 0
@@ -977,14 +978,19 @@ class ChainPool:
     run holds the env's picture on its last screen until ``pool.set_hold(env, False)`` (a watched cell's result
     pause).  ``clips_live``:
     ``pool.set_clips_allowed`` also flips the runs in progress, from their next decision (the route re-plans);
-    without it the switch reaches only the runs started afterwards."""
+    without it the switch reaches only the runs started afterwards.  ``stop_on_cheat``: a run ends at its first
+    cheated bomb, key or rupee (as its record counts them), a failure whose last room's outcome is ``cheated`` and
+    whose reason names the item, the room, the route step and the frame; a win of such a pool is an uncheated one.
+    ``max_room_steps`` (None = off): a run ends ``stuck`` (``room-limit``) on that many actions in one room, whatever
+    its family's own budget."""
 
     def __init__(self, route: Route, seeds: Sequence[int], policies: Policies, num_envs: int = 1,
                  threads: Optional[int] = None, seed: int = 0, fps: float = 0.0,
                  act: Optional[str] = None,
                  max_steps: int = DEFAULT_MAX_STEPS, states_dir=None, record: Optional[dict] = None,
                  stall_steps: Optional[int] = None, replays: Optional[ReplayDir] = None, harvest=None,
-                 hold_finished_frame: bool = False, clips_live: bool = False, harvest_every_room: bool = False):
+                 hold_finished_frame: bool = False, clips_live: bool = False, harvest_every_room: bool = False,
+                 stop_on_cheat: bool = False, max_room_steps: Optional[int] = None):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         if replays is not None and record is None:
             raise ValueError("a replay folder needs record options (replay.record_options)")
@@ -1003,7 +1009,8 @@ class ChainPool:
                                  arrivals=None if route.arrivals is None else list(route.arrivals['states']),
                                  clips=route.clips, clips_off_from=route.clips_off_from,
                                  hold_finished_frame=hold_finished_frame, clips_live=clips_live,
-                                 policies=policies.names, harvest_every_room=harvest_every_room)
+                                 policies=policies.names, harvest_every_room=harvest_every_room,
+                                 stop_on_cheat=stop_on_cheat, max_room_steps=max_room_steps)
         num_envs = max(1, min(num_envs, len(seeds)))
         self.pool = _native.EnvPool(task, num_envs=num_envs, threads=threads, seed=seed, fps=fps, record=record)
 
@@ -1061,7 +1068,7 @@ class Runner:
                  specialist_configs: Optional[Dict[str, SpecialistConfig]] = None,
                  networks: Optional[Dict[str, object]] = None, parallel: int = 1, threads: Optional[int] = None,
                  states_dir=None, harvest=None, route: Optional[str] = None, harvest_every_room: bool = False,
-                 headless: Iterable[str] = ()):
+                 headless: Iterable[str] = (), limits: Optional[dict] = None):
         """
         checkpoints: specialist name → checkpoint path, overriding the registry's promoted model.
         specialist_configs: specialist name → loaded config, replacing its canonical YAML at runtime.
@@ -1073,6 +1080,8 @@ class Runner:
         route: the route whose promoted runs play (phase X: ``promoted.<route>`` over ``promoted``; None: ``promoted``).
         headless: the ``checkpoints`` keys declared to play without the hit head of the network they replace
         (``Policies``).
+        limits: ``ChainPool``'s ``stop_on_cheat`` and ``max_room_steps``, those that are on; the provenance and the
+        recordings' META ``chain`` carry them.
         """
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.policies = Policies(models_dir, checkpoints, specialist_configs, networks, route=route, headless=headless)
@@ -1083,6 +1092,7 @@ class Runner:
         self.states_dir = states_dir
         self.harvest = harvest
         self.harvest_every_room = harvest_every_room
+        self.limits = dict(limits or {})
 
     def pool(self, route: Route, seeds: Sequence[int], **kwargs) -> ChainPool:
         """A chain pool over this runner's policies (``kwargs``: ``num_envs``, ``threads``, ``fps``, ``seed``,
@@ -1091,11 +1101,11 @@ class Runner:
         kwargs.setdefault('threads', self.threads)
         return ChainPool(route, seeds, self.policies, act=self.act, max_steps=self.max_steps,
                          states_dir=self.states_dir, harvest=self.harvest,
-                         harvest_every_room=self.harvest_every_room, **kwargs)
+                         harvest_every_room=self.harvest_every_room, **self.limits, **kwargs)
 
     def record_meta(self, route: Route, **extra) -> dict:
         """The META object of recordings of ``route`` played by this runner (``chain_meta``)."""
-        return chain_meta(self.policies, self.act, route, max_steps=self.max_steps, **extra)
+        return chain_meta(self.policies, self.act, route, max_steps=self.max_steps, limits=self.limits, **extra)
 
     def provenance(self, route: Route) -> dict:
         """What plays ``route``: per policy its name, checkpoint, the run's own family and run id (the checkpoint's;
@@ -1113,7 +1123,7 @@ class Runner:
             model['config_sha256'] = hashlib.sha256(config.to_json().encode()).hexdigest()
         return {**route_header(route), 'max_steps': self.max_steps, 'models': models,
                 'missing': dict(sorted(policies.missing.items())), 'version': __version__, 'code': code_version(),
-                'data': data_hash()}
+                'data': data_hash(), **self.limits}
 
     def run_many(self, route: Route, seeds: Sequence[int],
                  on_result: Optional[Callable[[RunResult], None]] = None, record: Optional[dict] = None,
@@ -1333,12 +1343,13 @@ def route_header(route: Route) -> dict:
 
 
 def chain_meta(policies: Policies, act: Optional[str], route: Route, max_steps: Optional[int] = None,
-               **extra) -> dict:
+               limits: Optional[dict] = None, **extra) -> dict:
     """The META object of recordings of ``route`` played by ``policies`` (``replay.meta``; ``act``:
     ``ChainPool``'s; ``extra``: more entries): what ``replay.record_options`` takes.  Its ``chain`` is the chain's
     provenance a reader needs without the repository (``replay.chain_records``): ``route_header`` (a start state by
     name, never a path), the step cap, the families without a network (names only: the reasons name paths), and the
-    route's length and triforce steps (``route_steps``, ``triforces``: [[step, level], ...])."""
+    route's length and triforce steps (``route_steps``, ``triforces``: [[step, level], ...]) and the runner's
+    ``limits``, if any."""
     models = replay_models(policies.names, policies.policies, policies.modes(act), policies.described)
     for model, config in zip(models, policies.configs):
         model['config_sha256'] = hashlib.sha256(config.to_json().encode()).hexdigest()
@@ -1347,5 +1358,6 @@ def chain_meta(policies: Policies, act: Optional[str], route: Route, max_steps: 
         header['start_from'] = Path(header['start_from']).name.removesuffix('.state')
     steps = _native.route_steps(route.name)
     chain = {**header, 'max_steps': max_steps, 'missing': sorted(policies.missing), 'route_steps': len(steps),
-             'triforces': [[step['index'], step['level']] for step in steps if step.get('exit') == 'triforce']}
+             'triforces': [[step['index'], step['level']] for step in steps if step.get('exit') == 'triforce'],
+             **(limits or {})}
     return replay.meta('chain', models, route.name, stop_text(route), chain=chain, **extra)

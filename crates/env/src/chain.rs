@@ -410,8 +410,8 @@ pub struct RoomRecord {
     /// (round 32: d3first's bag; `bombs_in` + this is the bag).
     pub route_bombs_in: i32,
     /// in-progress, exit-correct, exit-wrong, retreat (the route step's `retreat` exit), retreat-limit (one retreat
-    /// more than `MAX_RETREATS`: the run ends), missed (a route `heart` waypoint missed), death, stuck, milestone,
-    /// error.
+    /// more than `MAX_RETREATS`: the run ends), missed (a route `heart` waypoint missed), death, stuck, cheated (the
+    /// run stopped at its first cheated item, [`ChainEnv::stop_on_cheat`]), milestone, error.
     pub outcome: String,
     pub hearts_dropped: u32,
     pub hearts_taken: u32,
@@ -720,6 +720,10 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     pub max_steps: u64,
     /// Floor of the per-room step budget (`MIN_ROOM_STEPS`).
     pub min_room_steps: u64,
+    /// Actions a run may take in one room, every family alike (None, the default: no such limit): the `n`-th in a
+    /// visit that has not left ends the run `stuck` (`room-limit`), however large the family's own budget is and
+    /// whether or not it has one. The owner, Dec 24: 2,000 is too long to wait.
+    pub max_room_steps: Option<u64>,
     /// Retreats a run may take (`MAX_RETREATS`); one more ends it as `retreat-limit`.
     pub max_retreats: u32,
     /// Wrong exits into tagged rooms a run may take (`MAX_WRONG_EXITS`); reaching it ends the run `stuck`.
@@ -730,6 +734,10 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     /// Player stall budget (`play-zelda.py`; None = off): after this many actions in a room without damage dealt
     /// or taken [`ChainEnv::stalled`] turns true; after twice as many the run ends `stuck`.
     pub stall_steps: Option<u64>,
+    /// End the run on the action that spends its first cheated item (off by default: a run goes on). What counts is
+    /// what the records count, granted units used (`CheatStep::cheated`): a grant given and taken back unused doesn't.
+    /// It comes before every other ending of that action, a win included.
+    pub stop_on_cheat: bool,
     /// Handoff harvesting ([`ChainEnv::set_harvest`]): the root the pre-entry states go under.
     harvest: Option<PathBuf>,
     /// Harvest every correct room entry, not only handoffs ([`ChainEnv::set_harvest`]'s `every_room`).
@@ -795,10 +803,12 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             route,
             max_steps: DEFAULT_MAX_STEPS,
             min_room_steps: MIN_ROOM_STEPS,
+            max_room_steps: None,
             max_retreats: MAX_RETREATS,
             max_wrong_exits: MAX_WRONG_EXITS,
             max_bounces: MAX_BOUNCES,
             stall_steps: None,
+            stop_on_cheat: false,
             harvest: None,
             harvest_every_room: false,
             no_damage: 0,
@@ -1350,6 +1360,24 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.objective = Some(objective);
         self.prev_objective = Some(prev_objective);
         self.change = Some(change);
+        if self.stop_on_cheat
+            && let Some(item) = CheatItem::ALL.into_iter().find(|&item| cheats.cheated[item] > 0)
+        {
+            self.result.as_mut().unwrap().rooms.last_mut().unwrap().outcome = "cheated".into();
+            self.finish_record(&state);
+            let result = self.result.as_mut().unwrap();
+            let record = result.rooms.last().unwrap();
+            let at = record.step.map_or("off the route".into(), |step| format!("route step {step}"));
+            result.reason = format!(
+                "cheated: {} {} in {}, {at}, frame {}",
+                cheats.cheated[item],
+                item.name(),
+                describe(record.location()),
+                result.frames
+            );
+            result.result = "failure".into();
+            return Ok(ChainStatus::Done(result.clone()));
+        }
         if state.game_over() {
             let result = self.result.as_mut().unwrap();
             result.rooms.last_mut().unwrap().outcome = "death".into();
@@ -1841,6 +1869,11 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let stuck = stuck.or_else(|| {
             (result.steps >= self.max_steps)
                 .then(|| format!("run exceeded {} steps", self.max_steps))
+        });
+        let stuck = stuck.or_else(|| {
+            self.max_room_steps
+                .filter(|&limit| steps >= limit)
+                .map(|limit| format!("room-limit: {name} took {steps} actions in {} (limit {limit})", describe(location)))
         });
         if let Some(reason) = stuck {
             self.result

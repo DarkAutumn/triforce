@@ -423,6 +423,21 @@ def test_supplied_config_no_progress_ends_runs(states_dir, models_dir):
     assert chain_summary(results)['successes'] == 0
 
 
+def test_a_runners_limits_end_its_runs_and_are_on_record(states_dir, models_dir):
+    """``Runner(limits=...)``: the room limit ends a run ``stuck`` though its family's budget is larger, and the
+    provenance and the recordings' META say which limits were on; a runner without any says nothing of them."""
+    route = Route.load('d2first')
+    ends = {}
+    for name, limits in (('plain', None), ('limited', {'stop_on_cheat': True, 'max_room_steps': 5})):
+        runner = Runner(models_dir=models_dir, networks={'ow-start': scripted('WAIT 8')}, states_dir=states_dir,
+                        max_steps=8, limits=limits)
+        result = runner.run(route)
+        ends[name] = (result.steps, result.rooms[-1].outcome, result.reason.split(':')[0])
+        for told in (runner.provenance(route), runner.record_meta(route)['chain']):
+            assert {key: told[key] for key in ('stop_on_cheat', 'max_room_steps') if key in told} == (limits or {})
+    assert ends == {'plain': (8, 'stuck', 'run exceeded 8 steps'), 'limited': (5, 'stuck', 'room-limit')}
+
+
 def test_a_chain_run_replays_its_actions_to_the_same_probabilities(states_dir, models_dir):
     """A chain run's recorded actions (``EnvPool.play(record='actions')``) fed back to the same models
     (``replay=``) give the same run and, decision by decision, the same probabilities and values, bit for bit.  A

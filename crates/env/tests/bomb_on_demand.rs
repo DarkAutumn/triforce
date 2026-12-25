@@ -75,12 +75,9 @@ fn wait_and_check(c: &mut C, steps: usize, what: &str) -> bool {
     seen
 }
 
-/// Link on the spot the wall `d` of his room is bombed from, facing it, then a WAIT for the masks; BOMB `d` laid
-/// there: the bomb written in, selected on B and spent at once, one cheated bomb, the bag empty, nothing returned.
-/// The empty bag has taken bombs off B, and the cheated bomb needs no trip to the item screen (the owner, Dec 8): a
-/// trial of it plays fewer frames than the item screen's scroll in alone and leaves B as it found it; so does the
-/// BOMB itself.
-fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
+/// Link on the spot the wall `d` of his room is bombed from, facing it, then a WAIT for the masks; the BOMB `d` to lay
+/// there, which must be on offer.
+fn stand_at_the_wall(c: &mut C, d: Direction, what: &str) -> Action {
     // The spot the objective sends Link to (`zelda::objectives::bomb_spot`): 16 pixels in from the wall's hotspot.
     let hotspot = zelda::game::BombWall::hotspot(d);
     let (dx, dy) = match d {
@@ -94,6 +91,16 @@ fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
     let ChainStatus::Act { .. } = c.step(Action::parse("WAIT 4").unwrap()).unwrap() else { panic!("{what}: ended") };
     let bomb = Action::new(ActionKind::Bomb, d, 0).unwrap();
     assert!(c.session().mask().is_allowed(&bomb), "{what}: BOMB {d:?} on demand at the wall: {}", c.session().mask());
+    bomb
+}
+
+/// BOMB `d` laid at the wall ([`stand_at_the_wall`]): the bomb written in, selected on B and spent at once, one cheated
+/// bomb, the bag empty, nothing returned.
+/// The empty bag has taken bombs off B, and the cheated bomb needs no trip to the item screen (the owner, Dec 8): a
+/// trial of it plays fewer frames than the item screen's scroll in alone and leaves B as it found it; so does the
+/// BOMB itself.
+fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
+    let bomb = stand_at_the_wall(c, d, what);
     // The item screen scrolls in for 64 frames before it takes any input (`zelda::submenu`).
     const MENU_OPENING: u32 = 64;
     let selected = c.session().state().var(Var::SelectedItem);
@@ -149,6 +156,38 @@ fn the_wall_bomb_comes_on_demand_when_the_wall_is_next() {
     assert!(check(&c, "7:0x1a from the cellar"), "the E wall is the objective on entering");
     wait_and_check(&mut c, 10, "7:0x1a from the cellar");
     bomb_the_wall(&mut c, Direction::E, "7:0x1a from the cellar");
+}
+
+/// `ChainEnv::stop_on_cheat`: the same decisions with it off and on. Off, the cheated bomb is counted and the run goes
+/// on; on, the run ends on that very action, with the counts, steps and frames the other has there, `cheated` its last
+/// room's outcome and the item, room, step and frame in its reason. A bomb on offer and not laid stops nothing.
+#[test]
+fn a_run_can_stop_at_its_first_cheated_item() {
+    let Some(mut nes) = open_core() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut runs = Vec::new();
+    for stop in [false, true] {
+        let mut c = empty_bag(nes, dir.path(), "d3first_7_1ac_0");
+        c.stop_on_cheat = stop;
+        let what = format!("stop_on_cheat {stop}");
+        assert!(wait_and_check(&mut c, 10, &what), "{what}: a bomb on offer");
+        let bomb = stand_at_the_wall(&mut c, Direction::E, &what);
+        let ended = matches!(c.step(bomb).unwrap(), ChainStatus::Done(_));
+        assert_eq!(ended, stop, "{what}");
+        runs.push(c.result().unwrap().clone());
+        nes = c.into_parts().0.into_nes();
+    }
+    let [on, stopped] = &runs[..] else { unreachable!() };
+    let (room, last) = (&on.rooms[0], &stopped.rooms[0]);
+    assert_eq!((on.result.as_str(), room.outcome.as_str()), ("in-progress", "in-progress"));
+    assert_eq!((stopped.result.as_str(), last.outcome.as_str()), ("failure", "cheated"));
+    let step = last.step.expect("on the route");
+    assert_eq!(
+        stopped.reason,
+        format!("cheated: 1 bombs in (level 7, room 0x1a), route step {step}, frame {}", stopped.frames)
+    );
+    assert_eq!((on.steps, on.frames, room.step), (stopped.steps, stopped.frames, last.step));
+    assert_eq!((room.cheated, last.cheated.bombs, last.bombs_out), (last.cheated, 1, 0));
 }
 
 /// 3:0x5b's last pass (W -> E) with an empty bag: no BOMB during the fight for the room's bombs; with the fight and
