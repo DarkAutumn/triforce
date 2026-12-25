@@ -28,9 +28,8 @@ the sound driver (bank 0), and the title, the file menus, saving, the ending and
 
 Play reaches little of this code on its own (a recorded game enters a name once and ends once), so more of the
 proof here stands on calls started at a routine's entry and on states with bytes written in than in the other
-banks; each row says where. "Default sweep" is the same number of swept calls per routine as the other banks
-(40). Two files have none, because their routines read whole save files and a swept call is rerun for every
-value of every byte read; the run with swept calls is owed for both.
+banks; each row says where. Every file is proven with the same number of swept calls per routine as the other
+banks (the default, 40).
 
 | File | State |
 |---|---|
@@ -46,7 +45,7 @@ value of every byte read; the run with swept calls is owed for both.
 | `bank2/mode1-init-save-files.c` | proven (default sweep); `Save_CommitOrRepairFiles`, `Save_FormatFileA` and `Save_FormatFileB` run longer than a frame and have no recorded calls of their own; the routines that take a file's address set are swept only through their callers; the repair of a damaged file on states with one or two save bytes changed |
 | `bank2/mode1-slot-tiles.c` | proven (default sweep) |
 | `bank2/mode1-menu-update.c` | proven (default sweep) |
-| `bank2/moded-save.c` | proven without swept calls (as `mode1-init-save-files.c`; a run with them is owed); `ModeDSave_Update_Sub0BuildFileB` and `Save_CopyFileBToFileA` run longer than a frame and have no recorded calls of their own; a save of slots 1 and 2 and a pending file on states with those bytes written in (the recorded games save slot 0) |
+| `bank2/moded-save.c` | proven (default sweep); `ModeDSave_Update_Sub0BuildFileB` and `Save_CopyFileBToFileA` run longer than a frame and have no recorded calls of their own; a save of slots 1 and 2 and a pending file on states with those bytes written in (the recorded games save slot 0) |
 | `bank2/mode13-ending-init.c` | proven (default sweep) |
 | `bank2/mode13-win-game.c` | proven (default sweep) |
 | `bank2/credits.c` | proven (default sweep); the second quest's line with the player's name and deaths on states with those bytes written in (the recorded games end the first quest) |
