@@ -143,7 +143,7 @@ def test_imitation_refuses_the_flags_its_loss_ignores(capsys):
     assert train.parse_args([*base, '--teacher-coeff', '1.0']).teacher_coeff == 1.0
     for flags in (['--teacher-coeff', '0.5'], ['--teacher-hold', '3'], ['--teacher-fade', '3'],
                   ['--teacher-floor', '0.3'], ['--teacher-weight', 'zol=0'], ['--rehearse', 'cache'],
-                  ['--vf-coeff', '0.1']):
+                  ['--vf-coeff', '0.1'], ['--rollback-lr-factor', '0.5']):
         with pytest.raises(SystemExit):
             train.parse_args([*base, *flags])
         assert f'{flags[0]}: --mode imitate does not use them' in capsys.readouterr().err
@@ -165,6 +165,27 @@ def test_the_critic_weight_is_a_flag_and_recorded(capsys):
     with pytest.raises(SystemExit):
         train.parse_args([*base, '--vf-coeff', '-0.1'])
     assert "--vf-coeff -0.1: the critic's weight is 0 or more" in capsys.readouterr().err
+
+
+def test_the_rollback_learning_rate_is_off_by_default_checked_and_recorded(capsys):
+    """``--rollback-lr-factor`` and ``--rollback-lr-clean`` (PPO's rule after a rolled-back update, off unless asked):
+    PPO's settings in the manifest record them; a factor outside (0, 1] and a clean count without a factor are
+    refused."""
+    base = ['--name', 'x', '--families', 'zol']
+    args = train.parse_args(base)
+    assert (args.rollback_lr_factor, args.rollback_lr_clean, args.no_frozen_stop) == (1.0, 0, False)
+    args = train.parse_args([*base, '--rollback-lr-factor', '0.5', '--rollback-lr-clean', '20'])
+    args.aux = []
+    cfg = train.PPOConfig(rollback_lr_factor=args.rollback_lr_factor, rollback_lr_clean=args.rollback_lr_clean)
+    recorded = train.training_settings(args, cfg, None, 64, False, {})['ppo']
+    assert (recorded['rollback_lr_factor'], recorded['rollback_lr_clean']) == (0.5, 20)
+    for flags, message in ((['--rollback-lr-factor', '0'], 'a factor in (0, 1]'),
+                           (['--rollback-lr-factor', '1.5'], 'a factor in (0, 1]'),
+                           (['--rollback-lr-clean', '5'], 'only with --rollback-lr-factor below 1'),
+                           (['--rollback-lr-factor', '0.5', '--rollback-lr-clean', '-1'], '0 or more updates')):
+        with pytest.raises(SystemExit):
+            train.parse_args([*base, *flags])
+        assert message in capsys.readouterr().err
 
 
 def test_imitation_alone_with_the_teachers_acting_and_the_recorder(tmp_path, logs_dir):

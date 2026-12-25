@@ -153,6 +153,13 @@ def parse_args(argv=None):
     parser.add_argument('--vf-coeff', type=float, default=PPOConfig.vf_coeff,
                         help="the critic's ½(V - R)² weight in PPO's loss (Ppo53: its gradient reaches the policy "
                              "through the shared trunk)")
+    parser.add_argument('--rollback-lr-factor', type=float, default=PPOConfig.rollback_lr_factor,
+                        help="multiply the learning rate by this after every update PPO's KL guard rolls back (0.5 "
+                             "halves it, again after each further rollback; default 1: the same step size is tried "
+                             "again, where a run can freeze)")
+    parser.add_argument('--rollback-lr-clean', type=int, default=PPOConfig.rollback_lr_clean,
+                        help="with --rollback-lr-factor: the full learning rate returns after this many updates in a "
+                             "row that were not rolled back (default 0: it stays lowered for the rest of the run)")
     parser.add_argument('--device', default='cuda', choices=['cpu', 'cuda'])
     parser.add_argument('--run-id', default=None)
     parser.add_argument('--models-dir', default=None)
@@ -226,7 +233,9 @@ def parse_args(argv=None):
             ('--teacher-coeff', args.teacher_coeff, (0.0, 1.0)), ('--teacher-hold', args.teacher_hold, (0,)),
             ('--teacher-fade', args.teacher_fade, (0,)), ('--teacher-floor', args.teacher_floor, (0.0,)),
             ('--teacher-weight', args.teacher_weight, ([],)), ('--rehearse', args.rehearse, (None,)),
-            ('--vf-coeff', args.vf_coeff, (PPOConfig.vf_coeff,))) if value not in default]
+            ('--vf-coeff', args.vf_coeff, (PPOConfig.vf_coeff,)),
+            ('--rollback-lr-factor', args.rollback_lr_factor, (PPOConfig.rollback_lr_factor,)),
+            ('--rollback-lr-clean', args.rollback_lr_clean, (PPOConfig.rollback_lr_clean,))) if value not in default]
         if ignored:
             parser.error(f"{', '.join(ignored)}: --mode imitate does not use them (its loss is the teachers' KL at "
                          f"weight 1, --teacher-value-coeff and --aux)")
@@ -241,6 +250,12 @@ def parse_args(argv=None):
                      f"never reaches a floor (it stays --teacher-coeff {args.teacher_coeff})")
     if args.vf_coeff < 0:
         parser.error(f"--vf-coeff {args.vf_coeff}: the critic's weight is 0 or more")
+    if not 0.0 < args.rollback_lr_factor <= 1.0:
+        parser.error(f"--rollback-lr-factor {args.rollback_lr_factor}: a factor in (0, 1] (0.5 halves the learning "
+                     f"rate after a rolled-back update; 1 leaves it)")
+    if args.rollback_lr_clean < 0 or (args.rollback_lr_clean and args.rollback_lr_factor == 1.0):
+        parser.error(f"--rollback-lr-clean {args.rollback_lr_clean}: 0 or more updates, and only with "
+                     f"--rollback-lr-factor below 1 (nothing is lowered without it)")
     for flag, value in (('--name', args.name), ('--run-id', args.run_id)):
         if value and '+' in value:
             parser.error(f"{flag}: '+' separates the slots of a team spec, so no --team could name this run; use '-' "
@@ -825,7 +840,8 @@ def main(argv=None) -> Path:
     rehearse_seeds = {'rows': started or 0, 'draws': (started or 0) + RESUME_SEED_STRIDE * start_iteration}
     cfg = PPOConfig(target_steps=steps_per_env * args.parallel, learning_rate=args.learning_rate,
                     ent_coeff=args.ent_coeff, num_epochs=args.epochs, vf_coeff=args.vf_coeff,
-                    demo_bc_coeff=args.demo_coeff if args.demos else 0.0)
+                    demo_bc_coeff=args.demo_coeff if args.demos else 0.0,
+                    rollback_lr_factor=args.rollback_lr_factor, rollback_lr_clean=args.rollback_lr_clean)
     wants_teachers = args.teacher_coeff > 0 or args.mode == 'imitate'
     overrides = dict(item.split('=', 1) for item in args.teacher)
     weights = {k: float(w) for k, _, w in (item.partition('=') for item in args.teacher_weight)}
@@ -941,6 +957,7 @@ def main(argv=None) -> Path:
         for family in families:
             (out_dir / 'tasks' / family.key).mkdir(parents=True, exist_ok=True)
         ppo = PPO(cfg, device=args.device, optimizer_state=optimizer_state)
+        ppo.restore_lr(lab_state.get('lr'))     # a resumed run's learning rate as its rollbacks left it
         ppo.aux_losses = aux_losses
         ppo.rehearsal = rehearsal
         ppo.rehearsal_coeff = args.rehearse_coeff
@@ -969,7 +986,7 @@ def main(argv=None) -> Path:
             registry.save_checkpoint(args.name, run_id, network, ppo.optimizer, iterations=state['iteration'],
                                      steps=state['steps'], metrics=state['metrics'], root=root,
                                      extra={'families': keys, 'lab': {
-                                         'mode': args.mode, 'source': source,
+                                         'mode': args.mode, 'source': source, 'lr': ppo.lr_state(),
                                          'sampler': None if sampler is None else sampler.state()}},
                                      split_swing=registry.split_trained(f.config for f in families))
 

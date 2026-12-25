@@ -83,6 +83,85 @@ def test_kl_rollback_restores_weights_and_optimizer_state():
             assert torch.equal(restored['state'][param_id][key], value), (param_id, key)
 
 
+def test_a_rolled_back_update_lowers_the_learning_rate_only_when_asked():
+    """``rollback_lr_factor`` (off by default): each rolled-back update multiplies the next update's rate by it, the
+    stats show the rate and scale the update used, and ``rollback_lr_clean`` updates in a row that pass bring the
+    configured rate back; a checkpoint's ``lr_state`` restores it."""
+    _seed()
+    network = ZeldaPolicy(synthetic.observation_space(), SMALL)
+    buffer = _filled_buffer(network)
+    rate = 0.01
+    rolls = {'learning_rate': rate, 'num_epochs': 3, 'target_kl': 1e-6, 'kl_rollback': 1.0}  # every update rolls back
+    passes = {'learning_rate': rate, 'num_epochs': 1, 'target_kl': None, 'kl_rollback': None}
+    ppo = PPO(PPOConfig(**rolls))
+    stats = ppo.optimize(network, buffer)
+    assert stats['losses/kl_rollback'] == 1.0 and ppo.optimizer.param_groups[0]['lr'] == rate    # as before
+    assert 'charts/lr_scale' not in stats and ppo.lr_state() == {'scale': 1.0, 'clean': 0}
+
+    ppo = PPO(PPOConfig(**rolls, rollback_lr_factor=0.5, rollback_lr_clean=2))
+    weights = copy.deepcopy(network.state_dict())
+    for scale in (1.0, 0.5):                        # still past the limit at half the rate: halved again
+        stats = ppo.optimize(network, buffer)
+        assert (stats['losses/kl_rollback'], stats['charts/learning_rate'], stats['charts/lr_scale']) == (
+            1.0, rate * scale, scale)
+        assert ppo.optimizer.param_groups[0]['lr'] == rate * scale / 2
+    assert ppo.lr_state() == {'scale': 0.25, 'clean': 0}
+    for key, value in network.state_dict().items():
+        assert torch.equal(value, weights[key]), key
+    # two updates in a row that pass: the first still at the lowered rate, then the configured one is back
+    ppo.config = PPOConfig(**passes, rollback_lr_factor=0.5, rollback_lr_clean=2)
+    assert ppo.optimize(network, buffer)['charts/learning_rate'] == rate / 4
+    assert ppo.lr_state() == {'scale': 0.25, 'clean': 1}
+    resumed = PPO(ppo.config, optimizer_state=copy.deepcopy(ppo.optimizer.state_dict()))
+    resumed.restore_lr(ppo.lr_state())
+    assert resumed.setup_optimizer(network).param_groups[0]['lr'] == rate / 4 and resumed.clean_updates == 1
+    assert ppo.optimize(network, buffer)['charts/learning_rate'] == rate / 4
+    assert ppo.lr_state() == {'scale': 1.0, 'clean': 0} and ppo.optimizer.param_groups[0]['lr'] == rate
+    # rollback_lr_clean 0: lowered for the rest of the run
+    ppo = PPO(PPOConfig(**rolls, rollback_lr_factor=0.5))
+    ppo.optimize(network, buffer)
+    ppo.config = PPOConfig(**passes, rollback_lr_factor=0.5)
+    for _ in range(3):
+        assert ppo.optimize(network, buffer)['charts/learning_rate'] == rate / 2
+
+
+def test_halving_the_rate_gets_an_update_through_that_rolls_back_for_good_at_the_full_rate():
+    """The freeze and its cure (gen7-darknut-5x05/c1): an update whose one gradient step moves the policy past the
+    rollback limit is undone, weights and optimizer, so the same step comes again and rolls back again, for good; at
+    half the rate the same step stays inside the limit and the network trains on."""
+    def update(ppo, network, buffer):
+        _seed(1)                                    # the same minibatches every time: the very same step again
+        return ppo.optimize(network, buffer)
+
+    def fresh():
+        _seed()
+        network = ZeldaPolicy(synthetic.observation_space(), SMALL)
+        return network, _filled_buffer(network)
+
+    # The KL one step leaves (read at the second minibatch) at the full rate and at half of it; the limit between.
+    step = {'num_epochs': 1, 'minibatches': 2, 'ent_coeff': 0.0}
+    moved = []
+    for rate in (1e-3, 5e-4):
+        network, buffer = fresh()
+        moved.append(update(PPO(PPOConfig(learning_rate=rate, target_kl=None, kl_rollback=None, **step)), network,
+                            buffer)['losses/approx_kl'])
+    assert moved[0] > 2 * moved[1] > 0
+    limit = (moved[0] * moved[1]) ** 0.5
+
+    network, buffer = fresh()
+    weights = copy.deepcopy(network.state_dict())
+    frozen = PPO(PPOConfig(learning_rate=1e-3, target_kl=limit, kl_rollback=1.0, **step))
+    assert [update(frozen, network, buffer)['losses/kl_rollback'] for _ in range(4)] == [1.0] * 4
+    assert all(torch.equal(value, weights[key]) for key, value in network.state_dict().items())
+
+    halved = PPO(PPOConfig(learning_rate=1e-3, target_kl=limit, kl_rollback=1.0, rollback_lr_factor=0.5, **step))
+    stats = [update(halved, network, buffer) for _ in range(2)]
+    assert [s['losses/kl_rollback'] for s in stats] == [1.0, 0.0]
+    assert [s['charts/learning_rate'] for s in stats] == [1e-3, 5e-4]
+    assert stats[1]['losses/approx_kl'] == pytest.approx(moved[1])
+    assert not all(torch.equal(value, weights[key]) for key, value in network.state_dict().items())
+
+
 def _assert_same(network, weights, optimizer, optimizer_state):
     for key, value in network.state_dict().items():
         assert torch.equal(value, weights[key]), key

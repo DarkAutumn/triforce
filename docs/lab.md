@@ -400,6 +400,19 @@ every run did before (the flag is still raised, and said once in the log); the s
 recipe (`manifest.RUN_PATHS`: a run from before it resumes, and is compared, without `--except`). Imitation runs
 log no rollback and are never flagged. `triforce train` (one family, no health check) is unchanged.
 
+**A lower learning rate after a rollback, off by default** (Dec 22; not measured on a real run, so no recipe uses
+it). `--rollback-lr-factor F` (`PPOConfig.rollback_lr_factor`; 0.5 halves) multiplies the learning rate by F after
+every rolled-back update, again after each further one, so the step that was undone comes back smaller instead of
+the same: the approx_kl of one step falls with about the square of the rate, and the first rate that stays inside
+the limit lets the update through and Adam's moments move again. The rate stays lowered for the rest of the run, or
+with `--rollback-lr-clean K` returns to the configured one after K updates in a row that were not rolled back.
+`charts/learning_rate` is the rate each update used, `charts/lr_scale` its share of the configured rate (logged
+only with the flag); a checkpoint keeps the scale (`lab.lr`), so `--resume` goes on at the lowered rate. Both flags
+are recipe: `arguments.rollback_lr_factor`, `arguments.rollback_lr_clean` and `training.ppo`'s two fields are new in
+every manifest, so `--same-recipe-as` (or `--resume`) against a run from before Dec 22 names
+`--except rollback_lr_factor,rollback_lr_clean`. Refused: a factor outside (0, 1], a clean count without a factor,
+either with `--mode imitate`.
+
 A checkpoint is healthy when no judged room is flagged, unjudged when none could be judged (the run's first 30%: no
 level yet); the **last healthy checkpoint** is the latest healthy one.
 

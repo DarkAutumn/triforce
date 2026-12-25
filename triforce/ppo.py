@@ -1,7 +1,8 @@
 """PPO trainer (port of v1 ``ml_ppo``) for one specialist.
 
 Kept from v1: KL early stop, KL rollback (weights *and* optimizer state restored when KL exceeds
-``kl_rollback × target_kl``), checkpointable optimizer state, per-minibatch advantage normalization, legacy
+``kl_rollback × target_kl``; optionally the learning rate lowered after it, ``PPOConfig.rollback_lr_factor``),
+checkpointable optimizer state, per-minibatch advantage normalization, legacy
 time-limit termination, optional behavior-cloning term on a fixed batch (``demo_batch``: best-of-N's best runs),
 optional self-imitation learning (``SilReplay``; Oh et al., 2018), optional Gumbel expert iteration
 (``PPOConfig.search``).
@@ -100,6 +101,13 @@ class PPOConfig:
     clip_val_loss: bool = False
     target_kl: Optional[float] = 0.02
     kl_rollback: Optional[float] = 4.0
+    # What follows an update the KL guard rolled back (2.0.6.0): the weights and the optimizer are restored, so the
+    # next iteration tries the same step size from the same place, and gen7-darknut-5x05/c1 rolled back 87 updates in
+    # a row.  Every rolled-back update multiplies the learning rate by ``rollback_lr_factor`` (0.5 halves it, again
+    # after each further rollback; 1: off) for the rest of the run, or until ``rollback_lr_clean`` updates in a row
+    # were not rolled back, which brings the configured rate back (0: never).  Off by default: not measured yet.
+    rollback_lr_factor: float = 1.0
+    rollback_lr_clean: int = 0
     demo_bc_coeff: float = 0.0
     # Self-imitation learning (better-play §3): weight of the SIL loss on replayed rows whose λ=1 return beat the
     # critic (0 = off), its value-term weight β, and how many such rows the replay keeps (FIFO).
@@ -374,6 +382,10 @@ class PPO:
         self.sil: Optional[SilReplay] = None       # created by the first optimize with sil_coeff > 0
         self.ppg: Optional[PPGStore] = None        # created by the first train() with ppg
         self.aux_optimizer: Optional[torch.optim.Optimizer] = None
+        # The learning rate's scale after rolled-back updates (``PPOConfig.rollback_lr_factor``; 1: the configured
+        # rate) and the updates in a row since the last rollback; a checkpoint keeps both (``lr_state``).
+        self.lr_scale = 1.0
+        self.clean_updates = 0
         # Imitation of teachers (triforce.lab): weight of KL(teacher ‖ π_θ) on rows whose batch carries
         # ``teacher_joint`` (and of ½(V − V_teacher)² with ``teacher_value``); the lab's schedule sets it per update.
         self.teacher_coeff = 0.0
@@ -428,18 +440,46 @@ class PPO:
         """Creates the Adam optimizer for network (restoring checkpointed state if given)."""
         network.to(self.device)
         if self.optimizer is None:
-            self.optimizer = torch.optim.Adam(network.parameters(), lr=self.config.learning_rate,
+            self.optimizer = torch.optim.Adam(network.parameters(), lr=self.config.learning_rate * self.lr_scale,
                                               eps=self.config.epsilon)
             if self._pending_optimizer_state is not None:
                 self.optimizer.load_state_dict(self._pending_optimizer_state)
                 self._pending_optimizer_state = None
                 for group in self.optimizer.param_groups:
-                    group['lr'] = self.config.learning_rate
+                    group['lr'] = self.config.learning_rate * self.lr_scale
                 for state in self.optimizer.state.values():
                     for key, value in state.items():
                         if isinstance(value, torch.Tensor) and key != 'step':
                             state[key] = value.to(self.device)
         return self.optimizer
+
+    def lr_state(self) -> dict:
+        """What a checkpoint keeps of the learning rate lowered after rollbacks (``restore_lr``)."""
+        return {'scale': self.lr_scale, 'clean': self.clean_updates}
+
+    def restore_lr(self, state: Optional[dict]):
+        """A resumed run's ``lr_state`` (None: a checkpoint without one, the configured rate)."""
+        if state:
+            self.lr_scale, self.clean_updates = float(state['scale']), int(state['clean'])
+            self._set_lr()
+
+    def _set_lr(self):
+        if self.optimizer is not None:
+            for group in self.optimizer.param_groups:
+                group['lr'] = self.config.learning_rate * self.lr_scale
+
+    def _lr_after(self, rolled_back: bool):
+        """The next update's learning rate (``PPOConfig.rollback_lr_factor``): the scale times the factor after a
+        rolled-back update; back to the configured rate once ``rollback_lr_clean`` updates in a row passed."""
+        cfg = self.config
+        if rolled_back:
+            self.lr_scale *= cfg.rollback_lr_factor
+            self.clean_updates = 0
+        elif self.lr_scale < 1.0 and cfg.rollback_lr_clean > 0:
+            self.clean_updates += 1
+            if self.clean_updates >= cfg.rollback_lr_clean:
+                self.lr_scale, self.clean_updates = 1.0, 0
+        self._set_lr()
 
     # ------------------------------------------------------------------ training loop
 
@@ -569,6 +609,7 @@ class PPO:
         # pylint: disable=too-many-locals, too-many-statements, too-many-branches
         cfg = self.config
         optimizer = self.setup_optimizer(network)
+        learning_rate, lr_scale = optimizer.param_groups[0]['lr'], self.lr_scale     # this update's
         network.to(self.device)
         network.train()
 
@@ -728,6 +769,8 @@ class PPO:
         if rolled_back:
             network.load_state_dict(saved_state)
             optimizer.load_state_dict(saved_optimizer)
+        if cfg.rollback_lr_factor < 1.0:
+            self._lr_after(rolled_back)     # after the restore: it brings the old rate back with the optimizer
 
         network.eval()
         with torch.no_grad():
@@ -751,7 +794,7 @@ class PPO:
         var_y = torch.var(b_returns)
         explained_var = float('nan') if var_y == 0 else float(1 - torch.var(b_returns - b_values) / var_y)
         stats = {
-            'charts/learning_rate': optimizer.param_groups[0]['lr'],
+            'charts/learning_rate': learning_rate,
             'charts/ent_coeff': self.ent_coeff,
             'losses/value_loss': v_loss.item(),
             'losses/policy_loss': pg_loss.item(),
@@ -768,6 +811,8 @@ class PPO:
             'charts/return_mean': float(b_returns.mean()),
             **head_stats,
         }
+        if cfg.rollback_lr_factor < 1.0:
+            stats['charts/lr_scale'] = lr_scale
         if demo is not None:
             stats['losses/demo_bc_loss'] = demo_bc_loss.item()
             stats['charts/demo_bc_accuracy'] = demo_accuracy
