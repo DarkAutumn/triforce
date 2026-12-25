@@ -20,9 +20,9 @@ import numpy as np
 import torch
 
 LEAN_ENV = 'TRIFORCE_PPO_LEAN'
-# '1': torch's deterministic kernels for the whole process: an update then repeats bit for bit (without them the
-# gradients of what is gathered by number, the embeddings and the table of grids, add up in no fixed order). Recorded as
-# ``training.switches.deterministic``.
+# '0': the lean update without torch's deterministic kernels. With them (for the whole process) an update repeats bit for
+# bit; without them the gradients of what is gathered by number, the embeddings and the table of grids, add up in no
+# fixed order. They cost nothing measurable at level 2. Recorded as ``training.switches.deterministic``.
 DETERMINISTIC_ENV = 'TRIFORCE_PPO_DETERMINISTIC'
 
 # Observation blocks of small integers, by the type a distillation cache stores them in: moved and kept so, widened to
@@ -36,8 +36,8 @@ HASH_CHUNK = 16384
 
 
 def requested() -> int:
-    """``TRIFORCE_PPO_LEAN``: 0 (the default), 1 or 2."""
-    text = os.environ.get(LEAN_ENV) or '0'
+    """``TRIFORCE_PPO_LEAN``: 0, 1 or 2 (the default)."""
+    text = os.environ.get(LEAN_ENV) or '2'
     if text not in ('0', '1', '2'):
         raise SystemExit(f"{LEAN_ENV}={text}: 0, 1 or 2")
     return int(text)

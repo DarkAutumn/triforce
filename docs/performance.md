@@ -638,7 +638,7 @@ The measurements behind it are in `~/zelda/research/fast-update/measurements.md`
 `~/zelda/fast-update.md`. The recipe measured is `gen7-one/r3c1-s1`'s: 28 games, 22,932 rows, the hit head, rehearsal x3,
 six teachers of weight 0.
 
-**The levels** (`TRIFORCE_PPO_LEAN`, read when a run starts, recorded as `training.switches.lean`):
+**The levels** (`TRIFORCE_PPO_LEAN`, 2 by default, read when a run starts, recorded as `training.switches.lean`):
 
 - **0**: the update as it was.
 - **1, the same bits.** The rollout is collected in page-locked memory and goes to the card once, in narrow integers and
@@ -662,8 +662,8 @@ A network kind has the highest level proven for it (`LabNet.lean`): `hitnet` has
   they are there. Until then they stay in host memory as before, each update is slower, a warning says so, and
   `charts/rehearse_on_card` is 0. `run.json` has what was found, with its numbers, in `rehearsal_placed`.
   `TRIFORCE_REHEARSE_CARD=0` keeps them off the card.
-- `TRIFORCE_PPO_DETERMINISTIC=1`: torch's deterministic kernels, under which an update repeats bit for bit
-  (`training.switches.deterministic`).
+- **A lean update runs on torch's deterministic kernels**, under which it repeats bit for bit
+  (`training.switches.deterministic`); at level 2 they cost nothing measurable. `TRIFORCE_PPO_DETERMINISTIC=0`: without.
 - `charts/different_grids` (level 2): how many different grids the rollout held. The gain rests on it being small.
 - At every level the TensorBoard scalars are written on a thread of their own (`MetricsLogger`); the checkpoint is saved
   before the logger closes.

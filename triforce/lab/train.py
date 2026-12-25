@@ -715,7 +715,7 @@ def update_choice(args, resume: Optional['Resume']) -> dict:
     """The lean update's level this run asks for, and whether that update runs on deterministic kernels: the shell's
     (``TRIFORCE_PPO_LEAN``, ``TRIFORCE_PPO_DETERMINISTIC``), or for a resumed run the ones it recorded, whatever the
     shell sets (said when they differ) unless ``--except training.switches`` lets the resume change them."""
-    asked = {'lean': lean.requested(), 'deterministic': flag(lean.DETERMINISTIC_ENV, False)}
+    asked = {'lean': lean.requested(), 'deterministic': flag(lean.DETERMINISTIC_ENV, True)}
     if resume is None or 'training.switches' in args.except_:
         return asked
     recorded = resume.record['manifest']['training'].get('switches') or {}

@@ -316,18 +316,22 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
 
 
 def test_the_level_is_the_networks_and_a_resumed_runs_own(monkeypatch, capsys):
-    monkeypatch.setenv(lean.LEAN_ENV, '2')
+    assert lean.requested() == 2
     wide = nets.create('wide', native_spec(), hidden_dim=16, depth=1)
     assert train.lean_level(_network(), 'ppo', 2) == 2 and capsys.readouterr().out == ''
     assert train.lean_level(wide, 'ppo', 2) == 0 and 'WidePolicy' in capsys.readouterr().out
     assert train.lean_level(_network(), 'imitate', 2) == 0 and 'imitate' in capsys.readouterr().out
-    args = SimpleNamespace(except_=[])
-    assert train.update_choice(args, None) == {'lean': 2, 'deterministic': False}
-    for switches, level in (({'sync': False}, 0), ({'lean': 1}, 1)):
-        resume = SimpleNamespace(record={'manifest': {'training': {'switches': switches}}})
-        assert train.update_choice(args, resume)['lean'] == level
-        assert "the resumed run's own switches" in capsys.readouterr().out
-        assert train.update_choice(SimpleNamespace(except_=['training.switches']), resume)['lean'] == 2
+    args, allowed = SimpleNamespace(except_=[]), SimpleNamespace(except_=['training.switches'])
+    new = {'lean': 2, 'deterministic': True}
+    assert train.update_choice(args, None) == new
+    old, first = (SimpleNamespace(record={'manifest': {'training': {'switches': switches}}})
+                  for switches in ({'sync': False}, {'lean': 1}))
+    assert train.update_choice(args, old) == {'lean': 0, 'deterministic': False}
+    assert train.update_choice(args, first) == {'lean': 1, 'deterministic': False}
+    assert train.update_choice(allowed, old) == new and capsys.readouterr().out == ''
+    monkeypatch.setenv(lean.LEAN_ENV, '2')
+    assert train.update_choice(args, old)['lean'] == 0
+    assert "the resumed run's own switches" in capsys.readouterr().out
     assert 'lean' not in train.update_switches() and 'deterministic' not in train.update_switches()
     switches = train.update_switches(2, True)
     assert (switches['lean'], switches['deterministic']) == (2, True)
@@ -344,9 +348,11 @@ def _argv(tmp_path, *more):
             '--aux', 'hit=hit:0.5', '--try-others', '2:0.5', *more]
 
 
-@pytest.mark.parametrize('level', ['1', '2'])
+@pytest.mark.parametrize('level', ['1', None])
 def test_a_lean_run_trains_records_its_level_and_resumes_at_it(tmp_path, monkeypatch, level):
-    monkeypatch.setenv(lean.LEAN_ENV, level)
+    if level:
+        monkeypatch.setenv(lean.LEAN_ENV, level)
+    level = level or '2'
     argv = _argv(tmp_path, '--save-every', '1')
     interrupted = PPO.optimize
     seen = []
@@ -362,7 +368,8 @@ def test_a_lean_run_trains_records_its_level_and_resumes_at_it(tmp_path, monkeyp
     assert train.main([*argv, '--iterations', '2', '--resume', 'lean/r1']) == run
     assert seen == [(int(level), level == '2')] * 3
     record = json.loads((run / 'run.json').read_text())
-    assert record['manifest']['training']['switches']['lean'] == int(level)
+    switches = record['manifest']['training']['switches']
+    assert switches['lean'] == int(level) and switches['deterministic']
     assert len((run / 'metrics.jsonl').read_text().splitlines()) == 2
 
 
