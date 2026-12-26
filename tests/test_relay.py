@@ -56,7 +56,7 @@ class Hand:
                 on_result(RunResult(ROUTE, seed, 'error', last))
                 continue
             result = game(self.piece, seed, last, bombs=self.bombs, **self.held)
-            for step in relay.course(result.to_dict(), self.piece)['steps']:
+            for step in relay.course(result.to_dict(), self.piece, STEPS)['steps']:
                 folder = self.keep / str(step)
                 folder.mkdir(parents=True, exist_ok=True)
                 # One bomb lent by the room, 41 rupees.
@@ -266,11 +266,59 @@ def test_a_game_that_left_the_route_is_told_from_one_that_stayed(folder):
     """A wrong way out of a room is that room's, wherever off the route the game ended and however."""
     piece = folder.next_piece()
     run = game(piece, 0, 5).to_dict()
-    assert relay.course(run, piece)['end'] == 'died'
+    assert relay.course(run, piece, STEPS)['end'] == 'died'
     run['rooms'][-1]['outcome'] = 'exit-wrong'
     run['rooms'].append({**run['rooms'][-1], 'step': None, 'room': '0x01', 'outcome': 'death'})
-    did = relay.course(run, piece)
+    did = relay.course(run, piece, STEPS)
     assert did['end'] == 'strayed' and max(did['steps']) == 5
+
+
+def test_a_game_that_leaves_out_a_part_of_the_route_did_not_play_it(folder):
+    """The relay, Dec 26: 268 of 277 games left 0:0x1e by W instead of E, past 0x0f's hundred rupees, and were on the
+    route again four steps from the candle's shop, which they could not pay. The room they left by is the one that stops
+    them, not the shop."""
+    piece = folder.next_piece()
+    whole = game(piece, 0).to_dict()
+    run = {**whole, 'rooms': [dict(room) for room in whole['rooms'] if room['step'] not in (6, 7)]}
+    run['rooms'][5]['outcome'] = 'exit-wrong'
+    did = relay.course(run, piece, STEPS)
+    assert did['end'] == 'strayed' and max(did['steps']) == 5
+    assert did['ahead'] == {room['index'] for room in run['rooms'][6:]}
+    # Back where it left, it goes on as any other game.
+    back = {**whole, 'rooms': [dict(room) for room in (*whole['rooms'][:6], whole['rooms'][9], *whole['rooms'][5:])]}
+    back['rooms'][5]['outcome'] = back['rooms'][6]['outcome'] = 'exit-wrong'
+    for index, room in enumerate(back['rooms']):
+        room['index'] = index
+    did = relay.course(back, piece, STEPS)
+    assert did['end'] == 'won' and did['ahead'] == {6} and did['steps'].keys() == set(range(piece['to'] + 1))
+    # No finisher, no arrival in what it left out or after.
+    write_jsonl(folder.games_file(piece), [RunResult.from_dict(run)])
+    folder.save()
+    assert folder.finishers(piece) == [] and folder.tries(piece)[5] == {'tries': 1, 'strayed': 1}
+    placed, mapping = folder.placed()
+    assert max(row['step'] for row in placed) == 5 and mapping['left_out'][relay.AHEAD] > 0
+
+
+def test_a_stretchs_other_way_is_no_part_left_out():
+    clips, plain = ([step['index'] for step in STEPS if step['way'] == way] for way in ('clips', 'plain'))
+    assert not relay.leaves_out(STEPS, clips[1], plain[3] + 1)          # the clip way, past the plain way's steps
+    assert not relay.leaves_out(STEPS, clips[0] - 1, plain[0])          # the plain way, past the clip way's
+    assert relay.leaves_out(STEPS, clips[0], plain[3] + 1) and relay.leaves_out(STEPS, clips[0] - 1, plain[3] + 1)
+    assert relay.leaves_out(STEPS, 3, 5) and not relay.leaves_out(STEPS, 3, 4)
+
+
+def test_a_game_that_walks_off_the_map_strayed(folder):
+    """The engine ends it as an error (0:0x4e, E of the food's shop, has no family); it is the room's own miss."""
+    piece = folder.next_piece()
+
+    class OffTheMap(Hand):
+        def run_many(self, route, seeds, on_result):
+            for seed in seeds:
+                result = game(piece, seed, 5)
+                result.result, result.reason = 'error', f'Room (level 0, room 0x4e) {relay.NO_NETWORK} in game.yaml'
+                on_result(result)
+    folder.play(OffTheMap(piece, None), piece, folder.missing(piece))
+    assert folder.runs(piece, errors=True) == {} and folder.tries(piece)[5] == {'tries': 100, 'strayed': 100}
 
 
 def test_batches_fit_the_time_left(folder):
