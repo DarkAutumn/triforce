@@ -1473,6 +1473,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         gc.set_clips(self.config.clips.enabled);
         gc.set_wrap_ways(self.config.clips.wrap_ways);
         gc.set_keep_fairy(self.config.reward.keep_fairy);
+        gc.set_push_trip(self.config.reward.push_trip);
         gc.set_clips_allowed(self.clips_allowed);
         self.pending_clips = None;
         // The cheated items (a key, a shop's rupees the room needs) are in the state everything below starts from.

@@ -688,6 +688,20 @@ def test_the_wrap_way_is_on_for_0x1e_alone():
     assert '0_1ew' not in demos['groups'] and len(demos['files']) == len(demos['groups']) == 9
 
 
+def test_the_push_blocks_whole_trip_is_off_until_a_task_takes_it(tmp_path):
+    """`_push_trip.yaml` over a d3first task turns `reward.push_trip` on and changes nothing else; no d3first task,
+    2.0.6.0's, has it set (their hashes are pinned above)."""
+    require_rom()
+    folder = ROOT / 'specialists' / 'd3first'
+    task = load_specialist(str(folder / 'wizzrobe.yaml')).to_dict()
+    arm = tmp_path / 'wizzrobe.yaml'
+    arm.write_text(f"extends: [{folder / 'wizzrobe.yaml'}, {folder / '_push_trip.yaml'}]\n", encoding='utf-8')
+    trip = load_specialist(str(arm)).to_dict()
+    assert 'push_trip' not in task['reward'] and trip['reward'] == {**task['reward'], 'push_trip': True}
+    assert {key for key in task.keys() | trip.keys() if task.get(key) != trip.get(key)} == {'reward'}
+    assert '_push_trip' not in SpecialistConfig.names()
+
+
 def test_no_other_routes_task_draws_the_hundred_routes_states(tmp_path):
     """A route's start states are drawn by the tasks that name the route in `state_routes`, and by a task naming none
     only where the route says `default_states` (routes.yaml: `d3first`, which the families' base tasks were built for

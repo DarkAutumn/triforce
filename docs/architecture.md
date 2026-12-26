@@ -3333,7 +3333,13 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   reveals (Dungeon 4's Breakfast Room: any way; the map objective's cache key holds whether the room has stairs),
   `push_block_opens: E` for a shutter on the step's exit side (Dungeon 4's 0x12: any way). A block moves only once
   the room's monsters are dead (`IsRoomAllDead` $34D; Bubbles don't count), so until then the objective is to fight.
-  `reward-pushed-block` pays for a push in a listed direction.
+  `reward-pushed-block` pays for a push in a listed direction. **The push block's side:** every spot is a target, so the
+  nearest leads, whatever the walk after it. Under a task's `reward.push_trip` (off in 2.0.6.0's tasks;
+  `GameCompletion::set_push_trip`, a chain sets it per room) only the spot whose whole trip is shortest is: the walk to
+  it, 16 frames of pressing, then the longer of the block's 32 frames of sliding and the walk to the stairs (tile (26,
+  4) where the push reveals them) or the shutter with the block a square on (`GameView::room_after_push`). 9:0x10: E from
+  inside its C shuts the corridor to the stairs, W from the corridor doesn't. 7:0x0d says the same as data
+  (`push_block: [W]`).
 - **Path costs** (round 25): game.yaml `path_costs: [{cols: [c0, c1], rows: [r0, r1], cost: N}]` on a room
   (`GameRoom::path_costs`, `Room::with_path_costs` in `GameView::room`) charges every step of the path search onto
   one of those Link tiles (inclusive rectangles, the wavefront's tile grid: X / 8, (Y - `$3D`) / 8, his feet on the

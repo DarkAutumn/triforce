@@ -484,6 +484,11 @@ pub struct RewardConfig {
     /// heart heal pays. Off by default (absent from the JSON).
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub keep_fairy: bool,
+    /// The push block's side chosen by the whole trip (the lead, Dec 26, on RoomSearch's 9:0x10): the walk to the spot,
+    /// the push, and the way on to the stairs or the shutter with the block where the push leaves it, not the nearest
+    /// spot alone (`zelda::objectives::GameCompletion::set_push_trip`). Off by default (absent from the JSON).
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub push_trip: bool,
     /// 2.0.4.0 (W3, the cellar stall: `~/zelda/research/cellar-stall.md` §7): in an underworld cellar whose objective
     /// is the exit (the item taken, or a tunnel), the Keese neither make the room threatened for `penalty-aimless`
     /// (`zelda::aimless::AimlessState::of_cellar`) nor pay for a hit (`reward-hit`, the beam terms). Off by default
@@ -552,6 +557,7 @@ impl Default for RewardConfig {
             exit_health_weight: 0.5,
             heart_value: HeartValueConfig::default(),
             keep_fairy: false,
+            push_trip: false,
             cellar_keese: false,
             split_one_side: SPLIT_ONE_SIDE,
             split_both: SPLIT_BOTH,

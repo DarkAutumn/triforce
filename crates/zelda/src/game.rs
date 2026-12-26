@@ -9,7 +9,7 @@ use crate::enums::{
     GAMEPLAY_START_Y, Position, SwordKind, Tile, enemy,
 };
 use crate::game_map::GameMap;
-use crate::room::{Room, Tiles};
+use crate::room::{COLS, ROWS, Room, Tiles};
 use crate::tables::{self, RAM_SIZE, SRAM_OFFSET};
 use crate::vars::Var;
 use crate::watch::Watch;
@@ -24,6 +24,8 @@ const OBJ_BLOCK_ID: u8 = 0x68;
 /// The pushed gravestone's tile object (Q1 room 0x21, in the push block's slot).
 const OBJ_GRAVESTONE_ID: u8 = 0x65;
 const PUSH_BLOCK_SLOT: usize = 11;
+/// The first of the floor tiles a push block leaves where it stood (asm:PushBlock_State0Idle), walkable like the rest.
+const PUSHED_FROM_TILE: u8 = 0x74;
 /// asm:RoomFirstUnwalkableTile: tiles at or above it block movement.
 const ADDR_FIRST_UNWALKABLE: u16 = 0x34A;
 
@@ -877,6 +879,33 @@ impl GameView {
             (col + 1, row),
             (col + 1, row + 1),
         ]
+    }
+
+    /// The room once the pending push block has been pushed `direction`: its square is floor and it stands a square
+    /// on, whatever was there (asm:PushBlock_State0Idle writes the floor tiles, asm:PushBlock_State1Moving the block's
+    /// where it arrives, untested). None without a pending block.
+    pub fn room_after_push(&self, direction: Direction) -> Option<Room> {
+        let block = self.push_block_tiles();
+        if block.is_empty() {
+            return None;
+        }
+        let (dx, dy) = match direction {
+            Direction::N => (0, -2),
+            Direction::S => (0, 2),
+            Direction::W => (-2, 0),
+            _ => (2, 0),
+        };
+        let index = |(c, r): Tile| (c * ROWS + r) as usize;
+        let mut tiles = *self.current_tiles();
+        for &tile in &block {
+            tiles[index(tile)] = PUSHED_FROM_TILE;
+        }
+        for &(c, r) in &block {
+            if (0..COLS).contains(&(c + dx)) && (0..ROWS).contains(&(r + dy)) {
+                tiles[index((c + dx, r + dy))] = self.current_tiles()[index((c, r))];
+            }
+        }
+        Some(RoomInputs { tiles: &tiles, ..self.room_inputs() }.build())
     }
 
     /// Whether a MOVE in `direction` pushes the pending push block: Link touches it, the room is clear

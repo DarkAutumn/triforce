@@ -321,6 +321,15 @@ been retrained on the corrected order):
     played blind against his 0.15. Played in 13 of 4,623 games.
   - 0:0x2d S -> N (109) and 0:0x4f S -> N (184) by the vertical wrap: about 10 frames each by the count of tiles, not
     played; CLIP N and S are offered on no any% room.
+- [ ] **9:0x10's block pushed W from the corridor** (the lead, Dec 26, on RoomSearch's find). Built, off:
+  `reward.push_trip` (docs/architecture.md "The push block's side"), `specialists/d3first/_push_trip.yaml`. By script
+  from 40 states at the last kill of real games, a room's frames from there to the stairs or door: 9:0x10 396 with the
+  nearest side (E every time), 343 with the whole trip's (W 28, E 12), 347 always W; the eight other rooms with a push
+  change by 3 frames or fewer. 2.0.6.0 untrained, the same arrivals and seeds both ways: 9:0x10 1,497 of 1,500 won both
+  ways and 26.3 ± 2.4 frames slower with the switch. It still pushes E in about four of five visits, 43 ± 4 frames later
+  than before; where it takes W instead of E (108 of 600) it saves 43 ± 10. The seven others looked at (500 each; 7:0x0d
+  is W by data): the same wins, -1.9 to +2.1 frames. So it stays off for 2.0.6.0 and is for a generation that trains
+  with it, 9:0x10 alone being worth it (`push_block: [W]` there, as 7:0x0d has, gives nearly as much in data alone).
 - [ ] **Later, the owner's stated goal:** a win without a cheated bomb. Drops only; the walls' shortfall is counted
   until the bomb economy closes it (old backlog "A win without a cheated bomb").
 

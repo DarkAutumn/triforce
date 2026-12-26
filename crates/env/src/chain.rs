@@ -1366,6 +1366,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         gc.set_clips(clips.enabled);
         gc.set_wrap_ways(clips.wrap_ways);
         gc.set_keep_fairy(self.keep_fairy_in(state.full_location()));
+        gc.set_push_trip(self.push_trip_in(state.full_location()));
         self.clips_allowed = self.route.clips;
         self.clips_flipped = false;
         gc.set_clips_allowed(self.clips_allowed);
@@ -1451,14 +1452,15 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         let route_step = self.objectives.as_ref().and_then(GameCompletion::step);
         let entered = state.full_location() != change.previous.full_location();
         // A new room: the path search follows its family's `clips:` switch from the objective on, the fight's targets
-        // its `reward.keep_fairy`.
+        // its `reward.keep_fairy`, a push block's side its `reward.push_trip`.
         let here = state.full_location();
-        let switches = entered.then(|| (self.clips_in(here), self.keep_fairy_in(here)));
+        let switches = entered.then(|| (self.clips_in(here), self.keep_fairy_in(here), self.push_trip_in(here)));
         let gc = self.objectives.as_mut().expect("run started");
-        if let Some((clips, keep_fairy)) = switches {
+        if let Some((clips, keep_fairy, push_trip)) = switches {
             gc.set_clips(clips.enabled);
             gc.set_wrap_ways(clips.wrap_ways);
             gc.set_keep_fairy(keep_fairy);
+            gc.set_push_trip(push_trip);
         }
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
         let mut flip = self.pending_clips.take().filter(|&on| on != self.clips_allowed);
@@ -1795,6 +1797,11 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     /// The `reward.keep_fairy` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
     fn keep_fairy_in(&self, location: MapLocation) -> bool {
         self.room_config(location).is_some_and(|config| config.reward.keep_fairy)
+    }
+
+    /// The `reward.push_trip` switch of `location`'s family ([`ChainEnv::room_config`]; false without one).
+    fn push_trip_in(&self, location: MapLocation) -> bool {
+        self.room_config(location).is_some_and(|config| config.reward.push_trip)
     }
 
     /// The aimless score's view of `state` (`zelda::aimless`): the acting family's shaping says which dropped items
