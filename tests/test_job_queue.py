@@ -202,7 +202,7 @@ def test_the_cards_own_free_memory_counts_and_is_read_again(queue):
     """Another program holds it: the player, another project."""
     queue.set_card(3.0)
     held = queue.run('held', *sleeper(0), extra=('--vram', '5G'))
-    wait_until(lambda: 'the card has 3.0 GB left beside other programs' in held.out.read_text(), 60, "it says why")
+    wait_until(lambda: 'it needs 5.0 GB, 3.0 GB free on the card; ' in held.out.read_text(), 60, "it says why")
     queue.set_card(6.0)
     assert held.wait(timeout=60) == 0
 
@@ -297,9 +297,24 @@ def test_every_job_has_a_unit_of_its_own_with_its_prioritys_share(queue, tmp_pat
                               '1m', '--priority', str(priority), '--', PYTHON, '-c', code)
         assert process.wait(timeout=60) == 0, process.out.read_text()
         seen[name] = record.read_text().split()
-    assert [int(weight) for _, weight in seen.values()] == [50, 30, 10, 1]
+    assert [int(weight) for _, weight in seen.values()] == [100, 100, 100, 10]
     assert len({cgroup for cgroup, _ in seen.values()}) == 4
     assert all(cgroup.rsplit('/', 1)[1].startswith('tfjob-') for cgroup, _ in seen.values())
+
+
+def test_the_owners_player_stands_above_the_jobs_but_not_inside_one(monkeypatch):
+    if subprocess.run(['systemctl', '--user', 'show', '-p', 'Version'], capture_output=True, check=False).returncode:
+        pytest.skip("no systemd user session")
+    code = ("from triforce import jobunit; before = jobunit.own_unit(); jobunit.stand_out('a-player'); "
+            "unit = jobunit.own_unit(); path = open('/proc/self/cgroup').read().split('0::')[1].strip(); "
+            "print(unit != before, unit, open(f'/sys/fs/cgroup{path}/cpu.weight').read())")
+
+    def out() -> list[str]:
+        return subprocess.run([PYTHON, '-c', code], capture_output=True, text=True, cwd=ROOT, check=True).stdout.split()
+    assert out()[0] == 'False'                      # the tests run as a job
+    monkeypatch.delenv(jobs.JOB_ID_ENV)
+    moved, unit, weight = out()
+    assert (moved, weight) == ('True', '1000') and unit.startswith('triforce-a-player-')
 
 
 def fake_checkout(tmp_path: Path) -> Path:
@@ -379,6 +394,20 @@ def test_a_killed_wrapper_takes_its_command_with_it_and_frees_its_place(queue, t
     after = queue.run('after', *sleeper(0), timeout='2h')
     assert after.wait(timeout=60) == 0
     assert queue.status('killed') == 'dead'
+
+
+def test_what_outlives_a_killed_wrapper_keeps_its_slot_under_a_red_flag(queue, tmp_path):
+    pid_file = tmp_path / 'left.pid'
+    process = queue.run('killed', 'bash', '-c', f'sleep 600 & echo $! > {pid_file}; wait')
+    wait_until(lambda: pid_file.exists() and pid_file.read_text(), 30, "the command")
+    process.kill()
+    process.wait()
+    beside = queue.run('beside', *sleeper(0))
+    assert beside.wait(timeout=60) == 0 and queue.row('beside')['place'] == 'regular-2'
+    assert queue.status('killed') == 'running'
+    assert [flag['code'] for flag in queue.row('killed')['flags']].count('orphaned') == 1
+    os.kill(int(pid_file.read_text()), signal.SIGKILL)
+    assert queue.run('after', *sleeper(0)).wait(timeout=60) == 0 and queue.status('killed') == 'dead'
 
 
 def test_a_wrapper_killed_while_it_waits_leaves_the_line_to_the_next(queue):

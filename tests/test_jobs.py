@@ -615,9 +615,10 @@ def test_the_record_keeps_every_job_and_says_how_long_each_number_waited(tmp_pat
         {'priority': 2, 'jobs': 1, 'median': 100, 'most': 100, 'longest': 100, 'job': 3}]
 
 
-def ended(con, key: str, peak, status='completed', vram=None, iterations=None):
-    con.execute("INSERT INTO jobs (status, priority, vram_key, gpu_peak_mb, vram, speed) VALUES (?, 2, ?, ?, ?, ?)",
-                (status, key, peak, vram, None if iterations is None else json.dumps({'iterations': iterations})))
+def ended(con, key: str, peak, status='completed', vram=None, iterations=None, short=None):
+    con.execute("INSERT INTO jobs (status, priority, admitted_ts, vram_key, gpu_peak_mb, vram, card_short_mb, speed) "
+                "VALUES (?, 2, 1, ?, ?, ?, ?, ?)",
+                (status, key, peak, vram, short, None if iterations is None else json.dumps({'iterations': iterations})))
 
 
 def test_a_setups_need_is_the_most_its_last_runs_took_and_no_other_setup_answers(tmp_path):
@@ -626,21 +627,32 @@ def test_a_setups_need_is_the_most_its_last_runs_took_and_no_other_setup_answers
     measured) says nothing; a setup that used no card needs none."""
     con = q.connect(tmp_path)
     try:
-        assert q.recorded_need(con, 'a') is None
+        assert q.recorded_need(con, 'a', 19456.0) is None
         ended(con, 'a', 6000.0)
-        need, ids = q.recorded_need(con, 'a')
+        need, ids = q.recorded_need(con, 'a', 19456.0)
         assert need == pytest.approx(62 * 102.4) and ids == [1]                 # 6300 MB -> 6.2 GB
         ended(con, 'a', 6300.0, vram=need)                                      # filled its cache to the limit
-        assert q.recorded_need(con, 'a')[0] == pytest.approx(need)
+        assert q.recorded_need(con, 'a', 19456.0)[0] == pytest.approx(need)
         for status, iterations in (('failed', 90), (q.OVER_BUDGET, 90), ('timeout', 2), ('interrupted', None)):
             ended(con, 'a', 9000.0, status, iterations=iterations)
         ended(con, 'a', None)
-        assert q.recorded_need(con, 'a') == (pytest.approx(need), [2, 1])
+        assert q.recorded_need(con, 'a', 19456.0) == (pytest.approx(need), [2, 1])
         ended(con, 'a', 7000.0, 'timeout', iterations=3)                        # measured for a minute or two
-        assert q.recorded_need(con, 'a')[0] == pytest.approx(72 * 102.4)
-        assert q.recorded_need(con, 'b') is None
+        assert q.recorded_need(con, 'a', 19456.0)[0] == pytest.approx(72 * 102.4)
+        assert q.recorded_need(con, 'b', 19456.0) is None
         ended(con, 'b', 0.0)
-        assert q.recorded_need(con, 'b')[0] == 0
+        assert q.recorded_need(con, 'b', 19456.0)[0] == 0
+        # A batch holds itself to nothing: what it took beyond its first guess counts.
+        ended(con, 'c', 3000.0, vram=1536.0)
+        assert q.recorded_need(con, 'c', 19456.0)[0] >= 3256
+        # A training that had no room for its rows is given it next time, where there can be that much.
+        ended(con, 'd', 5000.0, vram=5100.0, short=3000.0)
+        assert 8100 <= q.recorded_need(con, 'd', 19456.0)[0] < 8210
+        assert q.recorded_need(con, 'd', 8000.0)[0] < 5210
+        # What a refusal says of a run stopped too early.
+        assert q.unsettled(con, 'a') is None
+        ended(con, 'e', 5000.0, 'timeout', iterations=2)
+        assert q.recorded_need(con, 'e', 19456.0) is None and q.unsettled(con, 'e')[1] == 2
     finally:
         con.close()
 

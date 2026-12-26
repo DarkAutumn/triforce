@@ -600,7 +600,9 @@ Other agents can skip this section: these rules are the lead's own duties.
   - **`--vram 6G`: every job that uses the graphics card says what it needs, or the queue knows it** from the last runs
     of the same setup on the same code. A training without either is refused, and the refusal says how to measure it in
     a minute or two. A training holds itself to its number and ends `over-budget` (exit 75) when it needs more: queue
-    it again with a larger one. A red flag `card-undeclared` means your job used the card and never said so.
+    it again with a larger one. A red flag `card-undeclared` means your job used the card and never said so,
+    `card-over` that it took more than it said; a job of several processes on the card at once says how many with
+    `--vram-processes N`.
   - **`--after JOB` only when you need that job's result**, never to take turns or to spare the card: the line does
     both. With `--after-ok` the job ends `skipped` (exit 3) unless the other completed. Queue a pipeline up front with
     `--detach`, which prints the job's id: `set -e; T=$(triforce job run --detach ... -- TRAINING); triforce job run
@@ -652,8 +654,8 @@ Other agents can skip this section: these rules are the lead's own duties.
     like any other; the wrapper switches the old tree's own queue code off (`TRIFORCE_NO_WAIT=1`). Exempt: the owner's
     interactive tools (`play-zelda.py`, `zelda-map.py`, `training-gui.py`) and what finishes in a few seconds on one
     core (`tf replay info`, `triforce list`, `git`). When unsure: heavier than a build or a test goes through the
-    queue. **The CPU, not the GPU, is what runs out** (the owner, Nov 17): every job runs in a unit of its own with a
-    share by its number (50, 30, 10 and 1 against 100 for each of the owner's programs), so his player comes first. [+]
+    queue. **The CPU, not the GPU, is what runs out** (the owner, Nov 17): every job runs in a unit of its own
+    with the share of any program (a 3 and more a tenth), and his player raises itself above them all. [+]
 - **Every job is in the queue, shown with its progress** (the owner, Nov 13, Nov 18, Nov 23). The queue
   (`$XDG_STATE_HOME/triforce/queue.db`, else `~/.local/state/triforce/queue.db`; `triforce/jobqueue.py`) holds every job
   of every worktree: who (`Agent: A Task: T Sub-task: S`), the description, its state, its progress, and its log folder,
@@ -758,7 +760,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   commit of the lock (`uv lock --upgrade-package`), never into one venv. Python 3.12; RTX 4090, 10 cores / 20 threads.
   ROM at `roms/zelda.nes`, `$TRIFORCE_ROM` or the shared store's `rom/zelda.nes`; `triforce job setup BRANCH` makes a
   worktree that reads the store. After changing
-  any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`, niced; then
+  any crate, rebuild the module: `triforce job build --agent A --task T` (`maturin develop --release`; then
   the video's module `trivideo` in `video/py`, which zelda-map's room pictures and `video/`'s tools need; then
   `tf`, `cargo build --release -p triforce-tools --features zelda/zcore`, which the C proof of `zelda-asm/c` runs). The
   build stamps each module with the sources it was built from; the queued tools refuse a module without that stamp

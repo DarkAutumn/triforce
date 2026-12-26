@@ -116,7 +116,8 @@ _COLUMNS = {
     'log_dir': 'TEXT', 'plan': 'TEXT', 'steps': 'TEXT', 'progress': 'TEXT', 'flags': 'TEXT',
     # Graphics memory in megabytes: what the job may take (None: it said it uses no card), the setup its record answers
     # for (``gpu.setup``), and what its processes hold now and held at most (``jobunit.CardWatch``; None: not measured).
-    'vram': 'REAL', 'vram_key': 'TEXT', 'gpu_mb': 'REAL', 'gpu_peak_mb': 'REAL',
+    # ``card_short_mb``: what a training would have kept on the card and had no room for (``jobs.card_short``).
+    'vram': 'REAL', 'vram_key': 'TEXT', 'gpu_mb': 'REAL', 'gpu_peak_mb': 'REAL', 'card_short_mb': 'REAL',
     # ``run --after`` (``jobline.after_states``): ``after`` the jobs it waits for (ids, JSON), ``after_ok`` 1 when each
     # must have completed, ``ready_ts`` when the last of them ended (None while one still runs or waits).
     'after': 'TEXT', 'after_ok': 'INTEGER', 'ready_ts': 'REAL',
@@ -333,14 +334,25 @@ def set_setting(con: sqlite3.Connection, key: str, value: Optional[str], ts: flo
     con.execute("INSERT OR REPLACE INTO settings (key, value, ts) VALUES (?, ?, ?)", (key, value, ts))
 
 
+ORPHANED = 'orphaned'
+
+
 def sweep(con: sqlite3.Connection, directory: Path, now: Optional[float] = None) -> list[int]:
-    """Marks ``dead`` every live job whose wrapper is gone (its job lock is free) and removes its lock file; returns
-    their ids.  Call inside a transaction (a job joins and takes its lock in one, so none is swept while it joins)."""
+    """Marks ``dead`` every live job of which nothing is left (its job lock is free) and removes its lock file; returns
+    their ids.  A running job whose wrapper alone is gone (killed with SIGKILL; what its command had started lives on)
+    keeps what it takes and gets a red flag.  Call inside a transaction (a job
+    joins and takes its lock in one, so none is swept while it joins)."""
     now = time.time() if now is None else now
     dead = []
-    for row in con.execute("SELECT id FROM jobs WHERE status IN ('queued', 'running')").fetchall():
+    for row in con.execute("SELECT id, status, pid, flags FROM jobs WHERE status IN ('queued', 'running')").fetchall():
         if lock_free(lock_path(directory, f"job-{row['id']}")):
             dead.append(row['id'])
+        elif row['status'] == 'running' and row['pid'] and not os.path.exists(f"/proc/{row['pid']}"):
+            flags = json.loads(row['flags'] or '[]')
+            if all(flag['code'] != ORPHANED for flag in flags):
+                text = ("its wrapper was killed and what it had started still runs, in its slot and without its "
+                        "--timeout: stop those processes by hand")
+                update(con, row['id'], flags=[*flags, {'level': 'red', 'code': ORPHANED, 'text': text}])
     for job_id in dead:
         update(con, job_id, status='dead', finished_ts=now)
         try:
@@ -565,23 +577,40 @@ def typical_seconds(con: sqlite3.Connection, name: str) -> Optional[float]:
 RECORDS = 5                          # the latest runs of a setup its need is taken from
 HEADROOM = 0.05                      # what a job may take beyond the most a run of its setup took ...
 HEADROOM_MB = 256.0                  # ... and at least this: a cache in other pieces
-SETTLED_ITERATIONS = 3               # a stopped training has shown what it needs after this many
+# A stopped training has shown what it needs after this many: 40 of the generation's teachers and PPO runs grew by 0.18
+# GB at most after their third iteration, over 200 to 4,700 more (Dec 26).
+SETTLED_ITERATIONS = 3
+OVER_MB = 128.0                      # a job that held this much more than it asked for did not stay within it
 
 
-def recorded_need(con: sqlite3.Connection, key: str) -> Optional[tuple[float, list[int]]]:
+def recorded_need(con: sqlite3.Connection, key: str, most: float) -> Optional[tuple[float, list[int]]]:
     """(the megabytes a job of the setup ``key`` needs, the jobs that say so): over its ``RECORDS`` latest runs that
-    completed, or trained ``SETTLED_ITERATIONS``, the most of what each took and the headroom, but never more than it
-    had asked for: that was enough.  None without such a run."""
+    completed, or trained ``SETTLED_ITERATIONS``, the most of what each took and the headroom.  A run that stayed within
+    what it had asked for needs no more than that; one that had no room for all it keeps on the card needs that room
+    too, where all jobs together (``most``) have it.  None without such a run."""
     needs, ids = [], []
     for row in con.execute(
-            "SELECT id, vram, gpu_peak_mb FROM jobs WHERE vram_key = ? AND gpu_peak_mb IS NOT NULL AND (status = "
-            "'completed' OR (status IN ('interrupted', 'timeout') AND json_extract(speed, '$.iterations') >= ?)) "
+            "SELECT id, vram, gpu_peak_mb, card_short_mb FROM jobs WHERE vram_key = ? AND gpu_peak_mb IS NOT NULL AND "
+            "(status = 'completed' OR (status IN ('interrupted', 'timeout') AND json_extract(speed, '$.iterations') >= ?)) "
             "ORDER BY id DESC LIMIT ?", (key, SETTLED_ITERATIONS, RECORDS)):
         peak = row['gpu_peak_mb']
         need = 0.0 if peak <= 0 else peak + max(HEADROOM * peak, HEADROOM_MB)
-        needs.append(need if row['vram'] is None else min(need, row['vram']))
+        if row['vram'] is not None and peak <= row['vram'] + OVER_MB:
+            need = min(need, row['vram'])
+        if row['card_short_mb'] and need + row['card_short_mb'] <= most:
+            need += row['card_short_mb']
+        needs.append(need)
         ids.append(row['id'])
     return (math.ceil(round(max(needs) / 102.4, 6)) * 102.4, ids) if needs else None
+
+
+def unsettled(con: sqlite3.Connection, key: str) -> Optional[tuple[int, int]]:
+    """(id, iterations) of the last stopped run of ``key`` that had trained too few iterations to count."""
+    row = con.execute("SELECT id, json_extract(speed, '$.iterations') AS done FROM jobs WHERE vram_key = ? AND "
+                      "status IN ('interrupted', 'timeout') AND admitted_ts IS NOT NULL ORDER BY id DESC LIMIT 1",
+                      (key,)).fetchone()
+    done = None if row is None else row['done'] or 0
+    return None if done is None or done >= SETTLED_ITERATIONS else (row['id'], done)
 
 
 # ------------------------------------------------------------------------------------------------ the record

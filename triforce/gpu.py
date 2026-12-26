@@ -6,7 +6,7 @@ to take (docs/job-queue.md "Graphics memory").
 - **The budget.** The queue gives a job's processes ``$TRIFORCE_PROCESS_VRAM_MB``: the megabytes one process of it may
   hold (``run --vram`` or the record, over ``--vram-processes``). A training holds itself to that (``hold``: PyTorch's
   per-process limit, less the CUDA context, which lies outside PyTorch's allocator), sizes what it keeps on the card by
-  it (``room``, ``share_free``), never by what happens to be free, and ends with ``OVER_BUDGET_CODE`` and one line when
+  it (``room``), never by what happens to be free, and ends with ``OVER_BUDGET_CODE`` and one line when
   it needs more (``over_budget``).
 - **The setup** (``setup``): what names a tool's memory use for the queue's record, so that a run is looked up by the
   runs of the same recipe on the same code and by no others.
@@ -112,12 +112,6 @@ def room(device) -> int:
     (the whole card's without one), whatever else is on the card."""
     import torch        # pylint: disable=import-outside-toplevel
     return _limit(device) - torch.cuda.max_memory_allocated(device)
-
-
-def share_free(device) -> int:
-    """The bytes of the limit (the whole card without one) that no tensor of this process holds now."""
-    import torch        # pylint: disable=import-outside-toplevel
-    return _limit(device) - torch.cuda.memory_allocated(device)
 
 
 def out_of_memory(error: Optional[BaseException]) -> bool:

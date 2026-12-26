@@ -52,18 +52,21 @@ the card, the source files. Comments, seeds, rooms, weights and the number of it
 from before a change to the update never answers for the runs after it.
 
 - **A training without a record or `--vram` is refused.** Measure it in a minute or two: the same command with
-  `--priority 1 --timeout 4m --vram 14G`. It is stopped after its first iterations, and its peak is on record. Queue
-  the same command again without those three options; with `--resume NAME/RUN` it goes on from there.
+  `--priority 1 --timeout 4m --vram 14G`. It is stopped after its first iterations, and its peak is on record (three
+  iterations are enough: 40 of our runs grew by 0.18 GB at most after their third). Queue the same command again
+  without those three options; with `--resume NAME/RUN` it goes on from there.
 - A chain, an evaluation or a batch is taken to need 1.5 GB until its setup is on record, a python suite 4.5 GB.
 - Any other command that uses the card and doesn't say so gets a red flag, `card-undeclared`. The same command on the
   same commit is looked up from then on.
 
 **A training holds itself to its need.** `lab.train` and `triforce train` limit PyTorch to it (less 640 MB for CUDA
 itself, which lies outside PyTorch's count), and what they keep on the card (the rehearsal's rows, the demonstrations)
-is decided by that limit, no longer by what happened to be free: one recipe is one size. A training that needs more
-fails with exit code 75 and the line `asked for 6.0 GB, needed more`, and the job ends `over-budget`: queue it again
-with a larger `--vram`. Nothing is killed from outside. A job of several processes on the card at once shares its need
-among them with `--vram-processes N`. Other jobs are measured and flagged (`card-over`), not limited.
+is decided by the recipe and that limit, no longer by what happened to be free: one recipe is one size. Rows that find
+no room stay in host memory and make every update slower: the job gets the note `card-short`, and the next run of the
+setup asks for that room too. A training that needs more fails with exit code 75 and the line `asked for 6.0 GB, needed
+more`, and the job ends `over-budget`: queue it again with a larger `--vram`. Nothing is killed from outside. A job of
+several processes on the card at once shares its need among them with `--vram-processes N`. Other jobs are measured and
+flagged (`card-over`), not limited; the next run of the setup asks for what this one took.
 
 **A job too big for the memory that is left** is not passed for ever, and the card doesn't stand empty for it. Once the
 first such job has a slot, a job behind it that uses the card starts only if it fits now and will have ended before the
@@ -73,13 +76,42 @@ when it is free, and jobs that fit go ahead.
 
 ## Shares
 
-Every job runs in a systemd unit of its own, detached or not, with a weight by its number: 50, 30, 10, and 1 for 3 and
-more. A program of the owner's has 100. The kernel divides a busy processor by these weights; what nobody else wants,
-any job may use. Niceness is gone: it counts only inside one unit, so it did nothing between a job and the player.
+Every job runs in a systemd unit of its own, detached or not, with a weight by its number: 100 for 0, 1 and 2, as any
+program has, and 10 for 3 and more. The kernel divides a busy processor by these weights; what nobody else wants, any
+job may use. Niceness is gone: it counts only inside one unit, so it did nothing between a job and anything else.
 
-Measured on Dec 26: five programs of four busy processes each on the same two processors for 40 seconds. A plain
-program got 40.8 seconds of processor time, a job of priority 0 22.9, of 1 13.6, of 2 4.5, of 3 0.3: 100 to 56 to 33 to
-11 to 1.
+**His player raises itself instead.** `play-zelda.py`, `emu-zelda.py`, `reward-play.py` and the training GUI move into
+a unit of their own with the weight 1000 when they start (`jobunit.stand_out`; not inside a job; without systemd they
+run as before).
+
+Why not lower the jobs: the first design gave 50, 30, 10 and 1 against 100 for every program. But the programs at 100
+are also whatever agents run in their terminals, and other projects, and a training needs its processors at once, many
+times a second. Measured on Dec 26, the full-size Goriya teacher (20 games, 16,384 steps a round) beside a plain
+program that wants the same 8 processors:
+
+| Weight of the training | Seconds a round |
+|---|---|
+| 100, nothing beside | 6.7 |
+| 100 | 7.4 |
+| 50 | 11.5 |
+| 30 | 17 |
+| 10 | did not get to its first round in 200 seconds |
+
+On the whole machine the same teacher at 10 went from 2.5 seconds a round to 45 while jobs at 100 ran beside it.
+
+A program that draws 60 frames a second with 4 ms of work each, beside four jobs that want its 4 processors (a frame
+has 16.7 ms):
+
+| Weight of the jobs | Weight of the program | Half its frames done within | 99 of 100 within |
+|---|---|---|---|
+| 10 | 100 | 6.6 ms | 9.8 ms |
+| 30 | 100 | 8.7 ms | 11.8 ms |
+| 50 | 100 | 10.3 ms | 15.7 ms |
+| 100 | 100 | 69 ms | 126 ms |
+| 100 | 1000 | 12.9 ms | 15.9 ms |
+
+That the weights divide the processor as they say was measured too: five programs of four busy processes each on two
+processors got 100 to 56 to 33 to 11 to 1 at the weights 100, 50, 30, 10 and 1.
 
 The same weights are set for the disk, **and have no effect yet**: systemd hands a user's units the processor, the
 memory and the process count to divide, not the disk, and the disks' scheduler (`mq-deadline`) knows no weights. It
@@ -120,7 +152,7 @@ urgent-load: 75
 start-every: 20s
 graphics-memory: 19G
 short-job: 30m
-cpu-share: [50, 30, 10, 1]
+cpu-share: [100, 100, 100, 10]
 ```
 
 The number of entries is the number of slots. Agents don't edit it.
@@ -132,6 +164,8 @@ The number of entries is the number of slots. Agents don't edit it.
 - A job is alive while its lock file is held, by its wrapper and then by its command too. The kernel drops the lock
   when they are gone, however they went; the next look marks the job `dead`. After a reboot that is every job of
   before.
+- What outlives a wrapper that was killed with SIGKILL keeps its slot and its memory and gets the red flag `orphaned`:
+  end those processes by hand.
 - A wrapper that doesn't answer when its turn comes (suspended with Ctrl-Z) is passed after 30 seconds.
 - The order goes by the job's id, so a clock that jumps changes no order and holds nobody.
 - Without `nvidia-smi` the 19 GB still hold; only what other programs take is unknown.
@@ -170,26 +204,30 @@ direction, not the minute). Every short `--express` job is taken as a 1. Minutes
 
 ## The cutover
 
-Done once, by the lead, right after the change has landed on `main`:
+Done once, by the lead: he merges and runs `--apply` back to back.
 
-1. `.venv/bin/python scripts/queue_cutover.py` says what it will do. `--apply` does it in a few seconds: it copies
-   `queue.db`, adds the new columns and the guard against old code, writes the new `queues.yaml` (the old one stays
-   beside it), writes every agent's waiting jobs as commands into `~/.local/state/triforce/requeue-AGENT.sh`, and stops
-   their wrappers.
-2. Restart the training GUI (`uv run training-gui.py`).
-3. Tell the agents (the text below).
-4. Once the last old job has ended: `scripts/queue_cutover.py --finish` drops the lanes' columns. Then the script,
+1. `.venv/bin/python scripts/queue_cutover.py` on the branch says what it will do and shows every agent's list. It
+   changes nothing.
+2. Merge into `main`. From then on the new `triforce job` refuses to work on the old file and says so; the old wrappers
+   go on.
+3. `.venv/bin/python scripts/queue_cutover.py --apply`, a few seconds: it writes every agent's waiting jobs as commands
+   into `~/.local/state/triforce/requeue-AGENT.sh` and stops their wrappers. If one won't stop, it says which and has
+   changed nothing else: end that one by hand and run it again (the files still hold every job). Then it copies
+   `queue.db` to `queue-lanes.db`, adds the columns and the guard against old code, and writes the new `queues.yaml`
+   (the old one stays beside it as `queues.yaml.lanes`).
+4. Restart the training GUI (`uv run training-gui.py`).
+5. Send the agents the text below.
+6. Once the last old job has ended: `scripts/queue_cutover.py --finish` drops the lanes' columns. Then the script,
    `tests/test_queue_cutover.py` and this section are deleted.
 
-**What happens to a job of the old queue.** *One that runs* is not touched. Its wrapper has the old code in memory,
-writes its progress and its end into the same file, and its id stays good for `--after`. It holds its slot if it was in
-`regular-1` or `regular-2`, and its memory counts by what its training reports and by what the card says is free. *One
-that waits* never starts: from the change on, the database refuses it. The script stops its wrapper as `kill` does, so
-it ends `interrupted` and a `job wait` on it returns. Should the script miss one, that wrapper ends with an error the
-moment its turn would have come, without having started its command.
+**A job of the old queue that runs** goes on. Its wrapper has the old code in memory, writes its progress and its end
+into the same file, and its id stays good for `--after`. It holds its slot if it is in `regular-1` or `regular-2`, and
+its memory counts by what its training reports and by what the card says is free. A detached one gets the share of a
+priority 2.
 
-**Between the landing and `--apply`** the new `triforce job` refuses to work on the old file and says so; the old
-wrappers go on as before.
+**One that waits** ends `interrupted`, and a `job wait` on it returns. Should an old wrapper ever be left over, the
+database refuses its start, `triforce job list` shows it as "of the old queue and never starts", and the line goes on
+beside it.
 
 **A checkout that has not taken the change** can't queue: its `triforce job` ends with a line that says what to do.
 What it runs under a job already goes on, and its tools may be queued with main's CLI.
@@ -198,12 +236,27 @@ What it runs under a job already goes on, and its tools may be queued with main'
 
 For the agents:
 
-> The job queue has changed (docs/job-queue.md). Your waiting jobs were stopped, not your running ones. Merge main into
-> your worktree. Your jobs are in `~/.local/state/triforce/requeue-<you>.sh`, as commands with their `--after`: read
-> it, drop what you no longer need, set each `--priority` (1: at most 30 minutes and somebody waits for it; 2: normal;
-> 3: when there is room), take out every `--after` that was only there to take turns, and run it. A training needs
-> `--vram` or a measured run first; the refusal says how. `--express`, `--training` and `job top` are gone.
+> The job queue has changed: one line, one number (docs/job-queue.md). Your running jobs go on; your waiting jobs were
+> stopped and are waiting for you as commands in `~/.local/state/triforce/requeue-<your agent name>.sh` (no file: you
+> had none). Do this now, in this order:
+>
+> 1. Merge main into your worktree. Until then its `triforce job` is refused; main's works everywhere
+>    (`~/git/triforce/.venv/bin/triforce job ...` from your folder).
+> 2. Open your file. Delete what you no longer need. Set each `--priority`: 1 if it takes 30 minutes at most and
+>    somebody waits for it, 2 for everything else, 3 when there is room. Take out every `--after` that was only there
+>    to take turns; keep it where the job needs the other's result. Where it says NEW-ID-OF-123, write the new id, from
+>    whoever's job it is. Builds, suites, setups and races are comments: queue those by hand.
+> 3. A job that uses the graphics card needs `--vram`. Your trainings have a number from your last ones; one of our
+>    tools run directly may go without (the queue knows chains and evaluations; for a training it says how to measure
+>    it in 4 minutes). A shell script that plays or trains needs it written.
+> 4. Run it: `bash ~/.local/state/triforce/requeue-<you>.sh`. If a line is refused, fix it and run the file again: what
+>    is queued already is left alone.
+> 5. In your own scripts and notes: `--express` is now `--priority 1`, `--training` and `job top` are gone, a sweep is
+>    `--priority 3`.
+>
+> Then `triforce job list`: it says why the first job waits, and each of yours why it does. Don't stagger your jobs by
+> hand any more; the line does it.
 
-To go back: revert the merge, put `queues.yaml.lanes` back, and in `queue.db` drop the triggers `jobs_join` and
-`jobs_start` and set `PRAGMA user_version = 0`. The added columns do the old code no harm; after `--finish`, use the
-copy `queue-lanes.db`.
+**To go back**, before `--finish`: stop the jobs of the new line or let them end, `scripts/queue_cutover.py --undo`
+(the guards, the version and the old `queues.yaml`), then revert the merge. The added columns do the old code no harm.
+After `--finish` there is no way back but the copy, which lacks everything since.

@@ -17,6 +17,7 @@ import numpy as np
 import torch
 
 from .. import gpu
+from ..jobs import card_short
 from ..lean import GRID_ROW, GRID_TABLE, NARROW, once_each
 from ..nets.serve import flag
 
@@ -107,6 +108,7 @@ class Rehearsal:
             found['why'] = f"{CARD_ENV}=0"
         elif size + PLACE_MARGIN > room:
             found['why'] = "the job's graphics memory has no room for them"
+            card_short((size + PLACE_MARGIN) / gpu.MB, "the rehearsal's rows")
         else:
             try:
                 self.obs, self.masks, self.joint, self.value = (

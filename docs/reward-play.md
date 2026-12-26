@@ -266,8 +266,9 @@ GIL. It used 21% of a core but waited runnable-and-not-running on the run queue 
 20 cores. The scorer's thread (Rust, no GIL) used 5% of a core; gc pauses stayed under a millisecond. Nice did not
 protect it: the queue's jobs ran at nice 15 but each in its own systemd unit, and cgroup v2 shares the CPU between
 cgroups by their weight first (`cpu.weight`, 100 for every unit and for the terminal's scope) and by nice only within
-one cgroup. So two trainings at about 13 cores competed with the game as equals. Since Dec 26 every job has a weight
-below the desktop's by its priority, a training 10 (`docs/job-queue.md` "Shares").
+one cgroup. So two trainings at about 13 cores competed with the game as equals. (This page said that the queue
+started its units at `CPUWeight=10` since Dec 20: it never did.) Since Dec 26 the game moves itself into a unit of its
+own with the weight 1000 at its start, ten times a job's (`docs/job-queue.md` "Shares", measured).
 
 Measured with `scripts/reward_play_frametimes.py` (the window on its own timer, driven by 2.0.5.0's inputs through
 press and release, 60 s, two trainings running on the 20 cores), the time between two frames reaching the picture:

@@ -68,8 +68,9 @@ graphics-memory: 19G
 # A `run` of priority 1 is stopped after this long, and refused if it is expected to take longer.
 short-job: 30m
 
-# Share of the processor and the disk for priority 0, 1, 2, and 3 and more.  Your own programs have 100 each.
-cpu-share: [50, 30, 10, 1]
+# Share of the processor and the disk for priority 0, 1, 2, and 3 and more.  Any program of
+# yours has 100, the players and the training GUI 1000.
+cpu-share: [100, 100, 100, 10]
 """
 
 
@@ -94,7 +95,7 @@ class Config:
     start_every: float = 20.0
     memory: float = 19 * 1024.0
     short_job: float = 1800.0
-    cpu_share: tuple = (50, 30, 10, 1)
+    cpu_share: tuple = (100, 100, 100, 10)
     path: Optional[Path] = None
     source: str = 'default'
     ignored: Optional[str] = None
@@ -152,7 +153,7 @@ SETTINGS = {
     'start-every': ('start_every', _time(0, 3600), "a time up to an hour, with its unit (20s, 1m), or 0"),
     'graphics-memory': ('memory', _memory, "an amount with its unit (19G)"),
     'short-job': ('short_job', _time(60, 86400), "a time from a minute to a day, with its unit (30m)"),
-    'cpu-share': ('cpu_share', _shares, "four whole numbers from 1 to 100: [50, 30, 10, 1]"),
+    'cpu-share': ('cpu_share', _shares, "four whole numbers from 1 to 100: [100, 100, 100, 10]"),
 }
 
 
@@ -195,7 +196,10 @@ def load_config(directory: Optional[Path] = None, con: Optional[sqlite3.Connecti
         kept = None if con is None else q.setting(con, 'queue')
         if kept is None:
             return Config(path=path, ignored=problem)
-        return replace(parse_config(kept[0]), path=path, source='last good', ignored=problem)
+        try:
+            return replace(parse_config(kept[0]), path=path, source='last good', ignored=problem)
+        except ConfigError:             # kept by code of another version, with settings this one doesn't know
+            return Config(path=path, ignored=problem)
     if con is not None:
         kept = q.setting(con, 'queue')
         if kept is None or kept[0] != text:
@@ -211,18 +215,20 @@ def after_pending(job: dict) -> bool:
 
 
 def line(jobs: list[dict]) -> list[dict]:
-    """The waiting jobs in the order they start: by priority, then by when they joined."""
-    return sorted((job for job in jobs if job.get('status') == 'queued'),
+    """The waiting jobs in the order they start: by priority, then by when they joined.  A row without a priority, of
+    code from before the one line, never starts (``jobqueue.GUARDS``) and is not in it."""
+    return sorted((job for job in jobs if job.get('status') == 'queued' and job.get('priority') is not None),
                   key=lambda job: (job['priority'], job['id']))
 
 
 def numbered(jobs: list[dict]) -> list[tuple]:
-    """``line`` as [(job, its place)]: numbered from 1, a job that waits for its ``--after`` jobs None."""
+    """``line`` as [(job, its place)]: numbered from 1, a job that waits for its ``--after`` jobs None; after them the
+    waiting jobs that never start (``line``), without one."""
     out, place = [], 0
     for job in line(jobs):
         place += not after_pending(job)
         out.append((job, None if after_pending(job) else place))
-    return out
+    return out + [(job, None) for job in jobs if job.get('status') == 'queued' and job.get('priority') is None]
 
 
 @dataclass
@@ -273,9 +279,20 @@ def charge(job: dict) -> float:
     return max(job.get('vram') or 0.0, seen or 0.0)
 
 
-def length(job: dict) -> float:
-    """How long a waiting job will run at most as far as anyone knows: its estimate, else its timeout."""
-    known = [value for value in (job.get('estimate'), job.get('timeout')) if value]
+def promised(running: list[dict]) -> float:
+    """What the running jobs may still take of the graphics memory they asked for."""
+    return sum(charge(job) - (job.get('gpu_mb') or 0.0) for job in running if job.get('vram'))
+
+
+def on_card(free: float, others: float) -> str:
+    """``16.1 GB free on the card, 15.5 GB of it promised to running jobs``."""
+    return f"{gpu.gigabytes(free)} free on the card" + (
+        '' if others < 100 else f", {gpu.gigabytes(others)} of it promised to running jobs")
+
+
+def length(config: Config, job: dict) -> float:
+    """How long a waiting job will run at most as far as anyone knows: its estimate, or when it is stopped."""
+    known = [value for value in (job.get('estimate'), stop_after(config, job)) if value]
     return min(known) if known else FOREVER
 
 
@@ -295,9 +312,9 @@ class Memory:
         self.total = config.memory
         self.running = running
         self.left = config.memory - sum(charge(job) for job in running)
-        self.free = FOREVER
-        if card is not None and card.free is not None:
-            self.free = card.free - sum(charge(job) - (job.get('gpu_mb') or 0.0) for job in running if job.get('vram'))
+        self.promised = promised(running)
+        self.card_free = FOREVER if card is None or card.free is None else card.free
+        self.free = self.card_free - self.promised
 
     def fits(self, need: float) -> bool:
         return need <= self.left and need <= self.free
@@ -305,6 +322,7 @@ class Memory:
     def take(self, need: float):
         self.left -= need
         self.free -= need
+        self.promised += need
 
     def soonest(self, need: float, now: float) -> tuple[Optional[float], Optional[dict]]:
         """(when ``need`` could fit, the job whose end makes the room), by the running jobs' time left; (None, None)
@@ -375,7 +393,7 @@ def decide(config: Config, jobs: list[dict], machine: Machine, now: float, passe
         place, word, text = slot(config, job, taken, machine.load)
         need = job.get('vram') or 0.0
         if place is not None and need:
-            word, text, blocked = _memory_hold(job, need, room, first, now)
+            word, text, blocked = _memory_hold(job, need, length(config, job), room, first, now)
             if blocked is not None and first is None:
                 first = (job, blocked)
         if not word and gap and job['priority'] > q.URGENT:
@@ -397,9 +415,9 @@ def decide(config: Config, jobs: list[dict], machine: Machine, now: float, passe
     return found
 
 
-def _memory_hold(job: dict, need: float, room: Memory, first: Optional[tuple], now: float) -> tuple:
-    """(a word, a sentence, when there is room where that is known): what the graphics memory has against ``job``
-    starting now; ('', '', None) for nothing."""
+def _memory_hold(job: dict, need: float, runs: float, room: Memory, first: Optional[tuple], now: float) -> tuple:
+    """(a word, a sentence, when there is room where that is known): what the graphics memory has against ``job``,
+    which ``runs`` that long, starting now; ('', '', None) for nothing."""
     size = gpu.gigabytes(need)
     if need > room.total:
         return 'memory', f"can never start: it needs {size} of graphics memory, and all jobs together have " \
@@ -407,11 +425,11 @@ def _memory_hold(job: dict, need: float, room: Memory, first: Optional[tuple], n
     if not room.fits(need):
         when, ending = room.soonest(need, now)
         why = (f"{gpu.gigabytes(max(0.0, room.left))} of our {gpu.gigabytes(room.total)} are left" if need > room.left
-               else f"the card has {gpu.gigabytes(max(0.0, room.free))} left beside other programs")
-        soon = ("; nobody knows when there is more" if when is None
+               else on_card(room.card_free, room.promised))
+        soon = ("; nobody knows when the other programs give more back" if when is None
                 else f"; room in about {q.duration(when - now)}, when #{ending['id']} ends")
         return 'memory', f"waits for graphics memory: it needs {size}, {why}{soon}", when
-    if first is not None and now + length(job) > first[1]:
+    if first is not None and now + runs > first[1]:
         return 'memory', (f"waits behind #{first[0]['id']}, which needs the graphics memory in about "
                           f"{q.duration(first[1] - now)}: this one would still run then"), None
     return '', '', None
@@ -548,7 +566,7 @@ class Survey:
         card = self.machine.card
         if card is not None:
             parts.append("the card can't be read" if card.free is None else
-                         f"{gpu.gigabytes(card.free)} free on the card")
+                         on_card(card.free, promised(self.running())))
         return ' · '.join(parts)
 
     def first(self) -> str:
@@ -567,7 +585,9 @@ def survey(con: sqlite3.Connection, directory: Path, now: float, jobs: Optional[
     machine = machine_now(con, now, SHOWN_SECONDS)
     found = decide(config, jobs, machine, now)
     for job in jobs:
-        if job['status'] == 'queued':
+        if job['status'] == 'queued' and job['priority'] is None:
+            job['hold'], job['waits'] = 'never', "is of the old queue and never starts: queue it anew"
+        elif job['status'] == 'queued':
             job['hold'], job['waits'] = (_hold_after(job, after.get(job['id'])) if after_pending(job)
                                          else found.holds.get(job['id'], ('', 'starts now')))
     return Survey(config, jobs, machine)
@@ -622,9 +642,16 @@ def set_priority(con: sqlite3.Connection, directory: Path, job_id: int, priority
         job = rows[0]
         if job['status'] != 'queued':
             raise PriorityError(f"job #{job_id} is {job['status']}, not waiting: only a waiting job's number changes")
+        if job['priority'] is None:
+            raise PriorityError(f"job #{job_id} is of the old queue and never starts: queue it anew")
         if not leader(agent) and agent != job['agent']:
             raise PriorityError(f"job #{job_id} is {job['agent']}'s: {agent} changes only its own jobs")
-        check_priority(load_config(directory, con), priority, agent, job['verb'], length(job))
-        q.update(con, job_id, priority=priority)
+        config = load_config(directory, con)
+        known = [value for value in (job.get('estimate'), job.get('timeout')) if value]
+        check_priority(config, priority, agent, job['verb'], min(known, default=FOREVER))
+        if agent != job['agent']:
+            job['flags'] = [*(job.get('flags') or []), {
+                'level': 'note', 'code': 'renumbered', 'text': f"priority {job['priority']} to {priority} by {agent}"}]
         job['priority'] = priority
+        q.update(con, job_id, priority=priority, flags=job.get('flags'))
     return job

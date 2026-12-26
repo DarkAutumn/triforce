@@ -19,7 +19,7 @@ assert limit == (1024 - gpu.CONTEXT_MB) * gpu.MB == gpu.room('cuda')
 kept = torch.zeros(200 * gpu.MB, dtype=torch.uint8, device='cuda')
 gone = torch.zeros(100 * gpu.MB, dtype=torch.uint8, device='cuda')
 del gone
-assert gpu.room('cuda') == limit - 300 * gpu.MB and gpu.share_free('cuda') == limit - 200 * gpu.MB
+assert gpu.room('cuda') == limit - 300 * gpu.MB
 torch.ones(300 * gpu.MB // 2, dtype=torch.uint8, device='cuda')         # its cache is given back before it fails
 try:
     torch.zeros(250 * gpu.MB, dtype=torch.uint8, device='cuda')

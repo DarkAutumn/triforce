@@ -2629,8 +2629,8 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
 - **The card** (`gpu.py`): a job's need is in its row (`vram`), its setup's key too (`vram_key`), what it took last
   (`gpu_mb`) and at most (`gpu_peak_mb`), both measured by the wrapper over every process of the job
   (`jobunit.CardWatch`). The command finds its budget in `$TRIFORCE_PROCESS_VRAM_MB`; `gpu.hold` gives it to PyTorch,
-  `gpu.room` and `gpu.share_free` say what is left of it, `gpu.over_budget` tells its end from any other out of memory.
-- **The unit** (`jobunit.enter`): a detached job's service gets its weights by `systemctl set-property`; a wrapper started in
+  `gpu.room` says what is left of it, `gpu.over_budget` tells its end from any other out of memory.
+- **The unit** (`jobunit.enter`): a detached job's service gets its weight by `systemctl set-property`; a wrapper started in
   a shell moves itself into a transient scope (D-Bus, about 24 ms) before it starts its command.
 - **No older code beside it**: every row has a priority, and two triggers (`jobqueue.GUARDS`) refuse a row without one
   to join or to start. The schema is changed by the cutover's script alone; this code refuses a file without it

@@ -108,7 +108,7 @@ from typing import Optional
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from triforce import _native, golden, registry, replay
+from triforce import _native, golden, jobunit, registry, replay
 from triforce.play_grid import DEFAULT_CAPACITY, DEFAULT_PATIENCE, NES_FPS, QUEUES, SOURCES, Mix, ReplayGrid
 from triforce.play_view import GRID, Window, parse_grid
 from triforce.runner import STOP_AT_HELP, RunnerError, add_power_on_arguments, parse_stop, power_on_options
@@ -271,6 +271,7 @@ def menu_acts(act: str, fixed_delay: bool) -> list:
 def main(argv=None) -> int:
     parser = build_parser()
     args = parse_args(argv, parser)
+    jobunit.stand_out('play-zelda')
     cols, rows = args.grid
     # The models act in Rust; torch only loads them.  One thread: its pool of one per core makes that load take
     # tens of seconds on a machine that is busy training (docs/experiments/backlog.md, Driver).

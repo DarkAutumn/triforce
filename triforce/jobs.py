@@ -143,6 +143,17 @@ def flag(code: str, text: str, level: str = 'red'):
                  (json.dumps({'level': level, 'code': code, 'text': text}), job))
 
 
+def card_short(megabytes: float, what: str):
+    """Says that this job had no room in its graphics memory for ``megabytes`` of ``what``, which stays in host memory:
+    a note on the job, and the next run of its setup is given the room (``jobqueue.recorded_need``)."""
+    flag('card-short', f"{what} ({megabytes / 1024:.1f} GB) had no room in the job's graphics memory: every update is "
+                       f"slower. The next run of this setup asks for it too, if all jobs together have that much",
+         'note')
+    job = job_id()
+    if job is not None:
+        _execute("UPDATE jobs SET card_short_mb = ? WHERE id = ?", (megabytes, job))
+
+
 def record_plan(log_dir, plan):
     """Records this job's log folder and plan in its row (the first one only: a script that runs several plans is
     shown by its first)."""

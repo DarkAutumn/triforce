@@ -12,6 +12,7 @@ from typing import Callable, Optional
 from . import gpu
 from . import jobload
 from . import jobqueue as q
+from .jobs import JOB_ID_ENV
 
 ASK_SECONDS = 10.0
 PROC, CGROUPS = Path('/proc'), Path('/sys/fs/cgroup')
@@ -37,25 +38,37 @@ def _systemd(command: list[str]) -> Optional[str]:
     return None if out.returncode == 0 else out.stderr.strip() or f'exit {out.returncode}'
 
 
-def enter(name: str, share: int) -> Optional[str]:
-    """Gives this wrapper, and so the command it starts, ``share`` of the processor and the disk (systemd's CPUWeight
-    and IOWeight; a program of the owner's has 100): the kernel divides the machine between units, and niceness counts
-    only inside one.  A detached job is its unit's main process and sets its own unit's; any other moves itself into
-    a new scope.  Returns why it could not (no systemd user session: the job runs all the same), None when it did."""
-    weights = [f'{kind}={share}' for kind in ('CPUWeight', 'IOWeight')]
+def enter(name: str, share: int, kind: str = 'tfjob') -> Optional[str]:
+    """Gives this process, and so whatever it starts, ``share`` of the processor and the disk (systemd's CPUWeight
+    and IOWeight; any program has 100): the kernel divides the machine between units, and niceness counts only inside
+    one.  The main process of a unit (a detached job) sets its own unit's; any other moves itself into a new scope,
+    ``<kind>-<name>-<pid>``.  Returns why it could not (no systemd user session: it runs all the same), None when it
+    did."""
     if os.environ.get('SYSTEMD_EXEC_PID') == str(os.getpid()):
-        return _systemd(['systemctl', '--user', 'set-property', '--runtime', own_unit() or '', *weights])
-    unit = f"tfjob-{re.sub(r'[^A-Za-z0-9_.]+', '-', name)[:80]}-{os.getpid()}.scope"
+        return _systemd(['systemctl', '--user', 'set-property', '--runtime', own_unit() or '', f'CPUWeight={share}',
+                         f'IOWeight={share}'])
+    unit = f"{kind}-{re.sub(r'[^A-Za-z0-9_.]+', '-', name)[:80]}-{os.getpid()}.scope"
     failed = _systemd(['busctl', '--user', 'call', 'org.freedesktop.systemd1', '/org/freedesktop/systemd1',
                        'org.freedesktop.systemd1.Manager', 'StartTransientUnit', 'ssa(sv)a(sa(sv))', unit, 'fail', '4',
                        'PIDs', 'au', '1', str(os.getpid()), 'CPUWeight', 't', str(share), 'IOWeight', 't', str(share),
-                       'Description', 's', f'triforce job {name}', '0'])
+                       'Description', 's', f'triforce {name}', '0'])
     until = time.monotonic() + ASK_SECONDS
     while failed is None and own_unit() != unit:        # systemd moves the process after it has answered
         if time.monotonic() > until:
             return f'{unit} did not start'
         time.sleep(0.01)
     return failed
+
+
+PLAYER_SHARE = 1000
+
+
+def stand_out(name: str):
+    """Puts a window of the owner's (the players, the training GUI) above everything else that wants the processor, at
+    its start: beside jobs of the same share a player's frames came late (docs/job-queue.md "Shares").  Without systemd
+    it runs as any program does; inside a job (a benchmark) it keeps the job's."""
+    if os.environ.get(JOB_ID_ENV) is None:
+        enter(name, PLAYER_SHARE, 'triforce')
 
 
 # Flags (``jobs.flag``'s shape).

@@ -303,8 +303,11 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
     numbered.number_grids('cuda')
     assert card.place('cuda')['card'] and numbered.place('cuda')['card']
     room[0] = rehearse.PLACE_MARGIN
+    short = []
+    monkeypatch.setattr(rehearse, 'card_short', lambda megabytes, what: short.append(megabytes))
     assert not full.place('cuda')['card'] and full.place('cuda') is full.placed
     assert capsys.readouterr().out.count('stay in host memory') == 1
+    assert len(short) == 1 and short[0] > rehearse.PLACE_MARGIN / rehearse.gpu.MB       # asked for next time
     room[0] = 2 * rehearse.PLACE_MARGIN
     assert full.place('cuda') is full.placed and not full.placed['card']        # settled at the first update
     failed, told = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads, values=True) for _ in range(2))

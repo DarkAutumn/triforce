@@ -222,7 +222,7 @@ def test_a_run_of_priority_1_is_stopped_and_a_build_keeps_its_own_time():
 def test_the_default_file_says_what_is_in_force_without_it():
     assert jobline.parse_config(jobline.DEFAULT_TEXT) == Config()
     assert (CONFIG.regular, CONFIG.fast, CONFIG.memory) == ((None, 50, 45, 35), (None, 45), 19 * GB)
-    assert [CONFIG.share(priority) for priority in (0, 1, 2, 3, 65535)] == [50, 30, 10, 1, 1]
+    assert [CONFIG.share(priority) for priority in (0, 1, 2, 3, 65535)] == [100, 100, 100, 10, 10]
 
 
 def test_each_setting_is_read_and_a_missing_one_keeps_its_default():
@@ -367,6 +367,9 @@ def test_a_broken_settings_file_keeps_the_last_good_one_for_every_wrapper(queue)
     assert held.hold == 'slot' and f'{path} is ignored (line 1: regular-slots' in held.reason(queue.row(mine))
     path.write_text('regular-slots: [always, 50]\n')                 # read again at the next look
     assert queue.turn(mine).place == 'regular-2'
+    path.write_text('no-such-setting: 1\n')
+    q.set_setting(queue.con, 'queue', 'a-later-setting: 2\n', NOW)      # kept by code that knows it
+    assert queue.turn(mine).config.source == 'default'
 
 
 def test_another_number_for_a_waiting_job_by_its_agent_the_lead_or_the_owner(queue):
@@ -377,6 +380,8 @@ def test_another_number_for_a_waiting_job_by_its_agent_the_lead_or_the_owner(que
         return jobline.set_priority(queue.con, queue.folder, job_id, priority, agent)['priority']
     assert (give(mine, 3, 'Fresh40'), give(mine, 1, 'lead'), give(mine, 0, 'owner')) == (3, 1, 0)
     assert queue.row(mine)['priority'] == 0
+    assert [flag['text'] for flag in queue.row(mine)['flags']] == ['priority 3 to 1 by lead',
+                                                                   'priority 1 to 0 by owner']
     for job_id, priority, agent, why in ((mine, 0, 'Fresh40', 'for the lead and the owner alone'),
                                          (mine, 3, 'Other', "Fresh40's: Other changes only its own"),
                                          (long, 1, 'Fresh40', 'jobs of 30 minutes at most'),
@@ -384,6 +389,19 @@ def test_another_number_for_a_waiting_job_by_its_agent_the_lead_or_the_owner(que
                                          (999, 1, 'lead', 'not in the queue')):
         with pytest.raises(jobline.PriorityError, match=why):
             give(job_id, priority, agent)
+
+
+def test_a_waiting_row_without_a_number_is_shown_and_never_starts(queue):
+    """An old wrapper's, left over from before the one line: it takes no turn, no place in the line, no number."""
+    queue.con.execute('DROP TRIGGER jobs_join')
+    old, mine = queue.add(priority=None, name='old'), queue.add()
+    assert queue.turn(mine).place == 'regular-1'
+    with q.transaction(queue.con):
+        state = jobline.survey(queue.con, queue.folder, NOW)
+    assert [(job['id'], place) for job, place in jobline.numbered(state.jobs)] == [(mine, 1), (old, None)]
+    assert 'never starts' in state.jobs[0]['waits'] and state.first().startswith(f'next: #{mine}')
+    with pytest.raises(jobline.PriorityError, match='never starts'):
+        jobline.set_priority(queue.con, queue.folder, old, 1, 'lead')
 
 
 def test_the_survey_says_how_full_the_machine_is_and_why_the_first_waits(queue):
@@ -395,7 +413,7 @@ def test_the_survey_says_how_full_the_machine_is_and_why_the_first_waits(queue):
         jobline.keep_card(queue.con, gpu.Card(NOW - 10, 24 * GB, 13 * GB))
         state = jobline.survey(queue.con, queue.folder, NOW)
     assert state.summary() == ('regular slots 1 of 4 · fast slots 1 of 2 · load 5.0 · graphics memory 10.0 of 19.0 GB '
-                               '· 13.0 GB free on the card')
+                               '· 13.0 GB free on the card, 1.0 GB of it promised to running jobs')
     assert state.first() == (f'next: #{big} big (train) waits for graphics memory: it needs 12.0 GB, 9.0 GB of our '
                              f'19.0 GB are left; room in about 1 hour, when #1 ends')
     assert [job['hold'] for job in state.jobs if job['id'] in (behind, big)] == ['after #1', 'memory']

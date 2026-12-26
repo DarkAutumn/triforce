@@ -1283,13 +1283,22 @@ def _estimate(work: dict) -> float:
         con.close()
 
 
+def settings() -> jobline.Config:
+    """The settings in force, as the line goes by them (``jobline.load_config``)."""
+    con = q.connect()
+    try:
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            return jobline.load_config(q.queue_dir(), con)
+    finally:
+        con.close()
+
+
 def check_priority(args, seconds: Optional[float]):
     """``jobline.check_priority`` for a job expected to take ``seconds`` (None: nobody knows), stopped at its
     ``--timeout``."""
     known = [value for value in (seconds, getattr(args, 'timeout', None)) if value is not None]
     try:
-        jobline.check_priority(jobline.load_config(), args.priority, args.agent, args.verb,
-                               min(known, default=jobline.FOREVER))
+        jobline.check_priority(settings(), args.priority, args.agent, args.verb, min(known, default=jobline.FOREVER))
     except jobline.PriorityError as error:
         raise JobError(str(error)) from error
 
@@ -1299,7 +1308,7 @@ the queue doesn't know how much graphics memory this training takes: no run of i
 Measure it in a minute or two, with the same command and room to spare:
     triforce job run --priority 1 --timeout 4m --vram 14G ... -- COMMAND
 It is stopped after its first iterations and its peak goes on record. Then queue the same command without --vram (a run
-of the lab goes on from there with --resume NAME/RUN). Or say what it may take: --vram 7G."""
+of the lab goes on from there with --resume NAME/RUN). Or say with --vram what it may take: too little ends the run."""
 
 
 def card_need(args, card: Optional[dict], training: bool) -> tuple[Optional[float], Optional[str]]:
@@ -1308,11 +1317,11 @@ def card_need(args, card: Optional[dict], training: bool) -> tuple[Optional[floa
     is taken to need at first (``gpu.setup``).  Refused: a training that has none of them, and more than all jobs
     together may take.  ``card``: the tool's setup, None for one that said it uses no card."""
     key = None if card is None else card['key']
-    need, said = args.vram, None
+    need, said, total = args.vram, None, settings().memory
     if need is None and card is not None:
         con = q.connect()
         try:
-            record = q.recorded_need(con, key)
+            record, short = q.recorded_need(con, key, total), q.unsettled(con, key)
         finally:
             con.close()
         if record is not None:
@@ -1321,10 +1330,11 @@ def card_need(args, card: Optional[dict], training: bool) -> tuple[Optional[floa
         elif card.get('first') is not None:
             need, said = card['first'], "until a run of this setup is on record"
         elif training:
-            raise JobError(MEASURE)
+            raise JobError(MEASURE + ('' if short is None else
+                                      f"\n#{short[0]} trained {short[1]} iterations of it, {q.SETTLED_ITERATIONS} are "
+                                      f"needed: give it a longer --timeout."))
     if need is not None and said is not None:
         say(f"graphics memory: {gpu.gigabytes(need)}, {said}")
-    total = jobline.load_config().memory
     if need is not None and need > total:
         raise JobError(f"{gpu.gigabytes(need)} of graphics memory: all jobs together have {gpu.gigabytes(total)}, so "
                        f"it could never start")
@@ -1664,7 +1674,7 @@ def cmd_list(args) -> int:
         con.close()
     running = [job for job in jobs if job['status'] == 'running']
     places = {job['id']: place for job, place in jobline.numbered(jobs)}
-    waiting = jobline.line(jobs)
+    waiting = [job for job, _ in jobline.numbered(jobs)]
     ended = sorted((job for job in jobs if job['status'] in q.ENDED), key=lambda job: -(job['finished_ts'] or 0))
     print(state.summary())
     if state.first():

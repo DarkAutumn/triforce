@@ -283,7 +283,7 @@ The lowest number starts first, then who came first: 0 needed now (the lead and 
 for it (builds and suites), 2 the default, 3 and more when there is room. A job starts when a slot is open (they open by
 the load average) and its graphics memory fits (19 GB for all jobs together); a training without `--vram` or a record of
 its memory is refused with how to measure it. The numbers are the owner's file, `~/.local/state/triforce/queues.yaml`.
-Every job has a share of the processor by its number, below the owner's programs. The tools
+Every job has the share of the processor any program has (a 3 and more a tenth); the owner's player raises itself. The tools
 (`triforce train|evaluate|eval-chain|eval-batch|select-checkpoint`, `train_round.py`, `full_runs.py`, the lab's
 train, record and bench, every script that plays, trains or crunches) refuse to run outside a job unless a terminal
 is attached, so the commands under "Commands" work as typed at a shell. The queue is one SQLite database

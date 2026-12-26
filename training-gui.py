@@ -98,7 +98,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QHBoxLayout
                                QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QTabBar,
                                QTabWidget, QVBoxLayout, QWidget)
 
-from triforce import gpu, jobline, jobload, jobqueue, jobspeed, runplan, runplan_board
+from triforce import gpu, jobline, jobload, jobqueue, jobspeed, jobunit, runplan, runplan_board
 from triforce.jobqueue import RECENT_SECONDS
 
 PLAN_FILE = 'training.json'
@@ -7552,6 +7552,7 @@ def main(argv=None) -> int:
     except ValueError as error:
         parser.error(str(error))
     server = None
+    jobunit.stand_out('training-gui')
     loads = jobload.JobLoads()          # one sampler for the window and the web view
     if not args.no_web:
         try:

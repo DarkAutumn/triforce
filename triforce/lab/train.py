@@ -82,7 +82,7 @@ from .collect import (MultiCollector, NeedSampler, Teachers, data_options, demos
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
                      network_reads, read_reference, when_set, widen_loaded)
-from .rehearse import STAGED_ENV, Rehearsal
+from .rehearse import CARD_ENV, STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
 KIND = 'lab-train'          # the plan kind of a lab run's log folder
@@ -742,6 +742,7 @@ def card_setup(args, network, training: dict, teacher_files: Optional[dict],
     files = {key: sorted(Path(path).stat().st_size for path in set(paths_)) for key, paths_ in
              (('teachers', (teacher_files or {}).values()), ('demos', args.demos or ()))}
     rehearse = training['rehearse'] and {'rows': args.rehearse_rows, 'keys': len(rehearsed),
+                                         'card': flag(CARD_ENV, True), 'values': args.rehearse_value_coeff > 0,
                                          'cache': training['rehearse']['cache_json_sha256']}
     parts = {'network': config, 'games': args.parallel, **files, 'rehearse': rehearse,
              'ppo': {key: training['ppo'].get(key) for key in ('target_steps', 'minibatches', 'sil_capacity', 'search')},
@@ -810,7 +811,8 @@ def cli(argv=None) -> int:
     """``python -m triforce.lab.train`` (a job: ``triforce job run -- ...``): trains, then exits 0, ``EXIT_INTERRUPTED``
     when the run was interrupted (SIGTERM, the queue's stop: its checkpoint and summary saved, ``--resume`` continues
     it) or stopped before training started, ``EXIT_FROZEN`` when it stopped frozen on the KL rollback (the module
-    docstring), ``gpu.OVER_BUDGET_CODE`` when it needed more graphics memory than its job asked for, 2 when refused (``recipe.Refused``: the message says what to change)."""
+    docstring), ``gpu.OVER_BUDGET_CODE`` when it needed more graphics memory than its job asked for, 2 when refused
+    (``recipe.Refused``: the message says what to change)."""
     interrupt_on_sigterm()
     try:
         out_dir = main(argv)
