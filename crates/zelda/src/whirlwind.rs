@@ -172,6 +172,15 @@ pub fn macro_facing(state: &GameView, level: u8) -> Option<Direction> {
         .map(|(_, d)| d)
 }
 
+/// Whether the whirlwind's plays, the first of them facing one of `facings`, start for Link as `link` has him (his place
+/// and facing, never what holds him for the moment), as [`macro_facing`] judges it for where he stands.
+pub fn starts_at(state: &GameView, link: crate::attack::Link, facings: u8) -> bool {
+    let link = crate::attack::Link { paralyzed: false, shoved: false, state: 0, ..link };
+    let plays = |d| crate::attack::plan_at(state, crate::ActionKind::Recorder, d, link).is_some();
+    let turns = |d: Direction| facings & d.value() != 0 && plays(d);
+    plays(Direction::None) && (facings & link.dir != 0 || Direction::CARDINALS.into_iter().any(turns))
+}
+
 /// The facing a dock warp's first play ([`Warp::Dock`], Link in the water on the dock's row) is made with in
 /// `state`: Link's own when it starts a sequence of the fewest plays ([`plays`]), else N for a step up or W for a step
 /// down, as `Executor::run_warp` turns him before each later play (the water ahead blocks both: the turn moves him

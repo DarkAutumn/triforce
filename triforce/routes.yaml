@@ -1270,6 +1270,8 @@ macros:
   hundred:
     whirlwinds: [{level: 0, room: '0x0b'}, {level: 0, room: '0x4d'}, {level: 0, room: '0x52'}]
     ganon_opening: true
+    # He comes into 0x52 by its N edge, where the game drops the B press: he is led to where it plays (the lead, Dec 26).
+    whirlwind_spots: true
 # The cheated blue candle (the owner, Dec 11, for the 100% route: "If we only have the blue candle and accidently
 # waste its flame [...] let the blue candle go again, but it's now a cheated +1 of blue candles"): a top-level
 # `cheats: {ROUTE: {blue_candle: true}}` turns it on for ROUTE (zelda::game_map::Cheats; zelda::cheats "On demand").

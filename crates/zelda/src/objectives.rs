@@ -22,7 +22,7 @@ use crate::room_entry::ROOM_FLAGS_OW;
 use crate::room_state::{SecretTrigger, decode_room_state, room_flags};
 use rand::{Rng, RngExt};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 pub const FLAG_ITEM_TAKEN: u8 = 0x10;
@@ -675,6 +675,37 @@ fn purchase_held(kind: &str, state: &GameView) -> Option<bool> {
         WAYPOINT_BLUE_CANDLE => Some(state.var(crate::vars::Var::Candle) != 0),
         _ => None,
     }
+}
+
+/// Where Link starts the whirlwind's plays, the first of them facing one of `facings` ([`crate::whirlwind::starts_at`]):
+/// his own tile where he can as he stands; else (at a screen edge the game drops his B press) the first tile he walks to
+/// where he can, straight on before a turn (the relay, Dec 26: 1,000 of 1,000 games that came into 0:0x52 from N went
+/// back out; one step S of the edge he plays at once).
+fn playable_spot(state: &GameView, facings: u8) -> Tile {
+    use crate::attack::Link;
+    let (here, link) = (state.link.tile(), Link::read(&state.ram()[..0x800]));
+    if crate::whirlwind::starts_at(state, link, facings) {
+        return here;
+    }
+    let mut ways = [Direction::S, Direction::N, Direction::E, Direction::W];
+    ways.sort_by_key(|d| d.value() != link.dir);
+    let (mut seen, mut todo) = (BTreeSet::from([here]), VecDeque::from([here]));
+    while let Some((c, r)) = todo.pop_front() {
+        for d in ways.into_iter().filter(|&d| state.room().can_move(c, r, d)) {
+            let (dx, dy) = d.vector();
+            let tile = (c + dx as i32, r + dy as i32);
+            if !(0..32).contains(&tile.0) || !(0..22).contains(&tile.1) || !seen.insert(tile) {
+                continue;
+            }
+            // A tile's grid point: X `8c`, Y `$3D + 8r`.
+            let (x, y) = ((tile.0 * 8) as u8, (tile.1 * 8 + 0x3D) as u8);
+            if crate::whirlwind::starts_at(state, Link { x, y, dir: d.value(), offset: 0, frac: 0, ..link }, facings) {
+                return tile;
+            }
+            todo.push_back(tile);
+        }
+    }
+    here
 }
 
 /// What the map objective's next rooms come from: the route step Link plays in this room, or the shortest way to
@@ -1902,8 +1933,11 @@ impl GameCompletion {
         if entered && self.apply_off_pending(state) && self.repick {
             self.pick_step(state);
         }
-        if entered && self.step.is_none() {
-            self.check_skipped_item(state);
+        if entered {
+            match self.step {
+                None => self.check_skipped_item(state),
+                Some(step) => self.check_skipped_rupees(step, state),
+            }
         }
         self.room_bombs_taken = self.bomb_floors.is_some()
             && self.takes_room_bombs(here)
@@ -2056,7 +2090,8 @@ impl GameCompletion {
 
     /// The whirlwind step's objective (round 26), when Link plays one in his room ([`crate::whirlwind::plan`]): the
     /// landing room (the next step's) is the correct exit, the target his own tile, on the coming whirlwind's row
-    /// (play while the mask offers RECORDER, then stand still; [`GameCompletion::recorder_facings`]). A whirlwind that
+    /// (play while the mask offers RECORDER, then stand still; [`GameCompletion::recorder_facings`]), or on a route with
+    /// `macros: {whirlwind_spots: true}` the nearest place where the recorder can be played ([`playable_spot`]). A whirlwind that
     /// came and went comes again only once the room is entered again: then the room's edges Link can walk to are
     /// retreats (no failure) and their exits the targets, and the neighbour leads back ([`GameCompletion::target`]).
     /// Without the level's triforce piece no whirlwind goes there: the route is `missed`.
@@ -2067,7 +2102,8 @@ impl GameCompletion {
         let landing = self.map.routes[&self.route][self.step? + 1].location();
         let mut objective = self.no_objective(state);
         let tile = |x: i32, y: i32| Position::new(x, y).tile();
-        match crate::whirlwind::plan(state, level) {
+        let plan = crate::whirlwind::plan(state, level);
+        match plan {
             Plan::Never => {
                 self.missed = Some(format!("no triforce piece of level {level}: no whirlwind goes to {landing}"));
             }
@@ -2094,11 +2130,13 @@ impl GameCompletion {
                 // The dock warp (round 36): the land below the water spot beside the dock (its G, where the clip into
                 // the water starts), until Link stands in the water there (`crate::clips::dock_spot`).
                 let spot = dock.then(|| crate::clips::dock_spot(state.room())).flatten();
-                let (x, y) = match spot {
-                    Some((x, row)) if !crate::clips::on_dock_spot(state) => (x, row + 16),
-                    _ => (state.link.position.x, state.link.position.y),
+                let at = match spot {
+                    Some((x, row)) if !crate::clips::on_dock_spot(state) => tile(x, row + 16),
+                    _ => match plan {
+                        Plan::Play { facings, .. } if !dock && self.macros.whirlwind_spots => playable_spot(state, facings),
+                        _ => state.link.tile(),
+                    },
                 };
-                let at = tile(x, y);
                 objective.targets.insert(Target::Tile(at));
                 let role = if spot.is_some() { Role::DockWarp(at) } else { Role::Whirlwind { row: at.1 } };
                 objective.labels.push((Target::Tile(at), role));
@@ -2227,6 +2265,27 @@ impl GameCompletion {
         if let Some(room) = skipped.map(|i| steps[i].location()) {
             let item = self.map.get(room).and_then(|r| r.treasure.as_deref()).unwrap_or("item").replace('-', " ");
             self.missed = Some(format!("went past {room} without the {item}"));
+        }
+    }
+
+    /// A route that enforces its items: Link is on the route again past a cave whose rupees it counts on, and never took
+    /// them (the relay, Dec 26: 268 of 277 games left 0:0x1e by W, past 0x0f's hundred, onto the later step of 0x1d).
+    /// The steps ahead match him, for no count of rupees is part of a step, but the cave stays the waypoint: in the
+    /// candle's shop he was led out, and outside it back in, to the end of the game.
+    fn check_skipped_rupees(&mut self, step: usize, state: &GameView) {
+        if self.items.is_none() || self.missed.is_some() {
+            return;
+        }
+        let steps = &self.map.routes[&self.route];
+        let skipped = self.waypoints.iter().find(|w| {
+            w.kind == WAYPOINT_RUPEES
+                && w.step < step
+                && steps[w.step].on_way(self.way)
+                && !item_taken(w.location, state)
+        });
+        if let Some(cave) = skipped.map(|w| w.location) {
+            let room = MapLocation::new(cave.level, cave.value, false);
+            self.missed = Some(format!("went past {room} without the rupees"));
         }
     }
 

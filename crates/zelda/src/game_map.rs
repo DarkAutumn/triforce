@@ -1461,13 +1461,17 @@ pub struct Macros {
     /// of Ganon's fight, Link on the S door's column (`crate::objectives::ganon_opening`), the mask is SWORD W alone and
     /// the executor walks the opening line before the swing (`crate::executor::Executor::ganon_opening`).
     pub ganon_opening: bool,
+    /// `whirlwind_spots: true` (the lead, Dec 26, for the 100% route): while the recorder can't be played where Link
+    /// stands (a screen edge he came in by: 0:0x52 from N), the whirlwind step's target is the nearest place where it
+    /// can, not his own tile (`crate::objectives`' `playable_spot`).
+    pub whirlwind_spots: bool,
 }
 
 impl Macros {
     /// The `macros:` entry `v` of the route `route`, whose `whirlwinds` must be its steps' whirlwind rooms.
     fn parse(route: &str, v: &Value, steps: &[RouteStep]) -> Result<Macros, MapError> {
         let what = format!("routes.yaml: macros: {route}");
-        check_keys(v, &["whirlwinds", "unaided_docks", "ganon_opening"], &what)?;
+        check_keys(v, &["whirlwinds", "unaided_docks", "ganon_opening", "whirlwind_spots"], &what)?;
         let mut whirlwinds = BTreeSet::new();
         if let Some(list) = get(v, "whirlwinds") {
             let Some(list) = list.as_sequence() else {
@@ -1487,6 +1491,7 @@ impl Macros {
             whirlwinds,
             unaided_docks: flag(v, "unaided_docks", &what)?,
             ganon_opening: flag(v, "ganon_opening", &what)?,
+            whirlwind_spots: flag(v, "whirlwind_spots", &what)?,
         })
     }
 }

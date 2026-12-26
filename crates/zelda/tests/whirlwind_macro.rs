@@ -10,16 +10,17 @@
 
 mod common;
 
-use common::{Counted, load_named_state, open_core};
+use common::{Counted, HUNDRED, load_named_state, open_core};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::sync::Arc;
-use zelda::enums::ActionKind;
+use zelda::enums::{ActionKind, Direction, Tile};
 use zelda::game::GameView;
 use zelda::game_map::{GAME_YAML, Macros, ROUTES_YAML};
 use zelda::objectives::GameCompletion;
+use zelda::room::Target;
 use zelda::whirlwind::Warp;
-use zelda::{Action, GameMap, LoadOptions, MapLocation, Session};
+use zelda::{Action, GameMap, LoadOptions, MapLocation, Session, Var};
 
 type S = Session<Counted>;
 
@@ -65,12 +66,16 @@ struct Walk {
 
 impl Walk {
     fn start(map: &Arc<GameMap>, state: &str, room: u8) -> Option<Walk> {
+        Walk::on(map, ROUTE, state, room)
+    }
+
+    fn on(map: &Arc<GameMap>, route: &str, state: &str, room: u8) -> Option<Walk> {
         let core = open_core()?;
         let mut s = Session::new(Counted(core, 0), map.clone());
         s.load(&load_named_state(state), &LoadOptions::default(), &mut ChaCha8Rng::seed_from_u64(0)).unwrap();
         s.set_clips(true);
-        let step = map.routes[ROUTE].iter().position(|st| st.location() == ow(room) && st.exit == "recorder").unwrap();
-        let gc = GameCompletion::new(map.clone(), ROUTE, Some(step)).unwrap();
+        let step = map.routes[route].iter().position(|st| st.location() == ow(room) && st.exit == "recorder").unwrap();
+        let gc = GameCompletion::new(map.clone(), route, Some(step)).unwrap();
         let mut w = Walk { s, gc, prev: None };
         w.wire();
         Some(w)
@@ -322,4 +327,79 @@ fn the_dock_column_stops_a_move_only_where_the_clip_is_offered() {
     assert!(!w.allowed("CLIP N") && w.allowed("MOVE W 8") && w.allowed("MOVE E 8"), "{}", w.s.mask());
     w.act("MOVE W 8");
     assert!(at(&w).0 < x && at(&w).1 == y, "walked W off the column: {:?}", at(&w));
+}
+
+/// Puts Link at (`x`, `y`) facing `d`, on the grid, and gives back his tile and the whirlwind step's targets.
+fn stand(w: &mut Walk, x: i32, y: i32, d: Direction) -> (Tile, Vec<Target>) {
+    let link = [(Var::LinkX, x as u8), (Var::LinkY, y as u8), (Var::LinkDirection, d.value()), (Var::LinkGridOffset, 0)];
+    w.s.apply_ram(&link);
+    let state = w.s.state().clone();
+    let targets = w.gc.objectives(Some(&state), &state).targets.into_iter().collect();
+    w.s.set_warp(w.gc.warp(&state));
+    (state.link.tile(), targets)
+}
+
+/// The 100% route's 0x52, as Link comes in by its N edge (Y `$3D`, facing down): the game drops the B press there, so
+/// RECORDER is not offered and the target is the tile one step S, no longer his own (the relay, Dec 26: 1,000 of 1,000
+/// games went back N). One step on he may play, his own tile is the target, and one RECORDER lands him in 0x37.
+#[test]
+fn at_the_edge_he_comes_in_by_the_target_is_where_the_recorder_plays() {
+    let map = Arc::new(GameMap::builtin()).route_map(HUNDRED);
+    let Some(mut w) = Walk::on(&map, HUNDRED, "hundred_0_52n_0", 0x52) else { return };
+    let state = w.s.state().clone();
+    let (at, here) = (state.link.position, state.link.tile());
+    assert_eq!((at.y, state.link.direction, w.allowed("RECORDER")), (0x3D, Direction::S, false));
+    let targets = stand(&mut w, at.x, at.y, Direction::S).1;
+    assert_eq!(targets, [Target::Tile((here.0, here.1 + 1))]);
+    w.tidy();
+    w.act("MOVE S 8");
+    let state = w.s.state().clone();
+    assert!(state.link.tile().1 > here.1 && state.link.tile().0 == here.0);
+    let targets: Vec<_> = w.gc.objectives(Some(&state), &state).targets.into_iter().collect();
+    assert_eq!(targets, [Target::Tile(state.link.tile())]);
+    assert!(w.allowed("RECORDER"));
+    w.tidy();
+    w.act("RECORDER");
+    assert_eq!(w.landing(0x52).0, ow(0x37));
+}
+
+/// In each of the 100% route's whirlwind rooms, on every tile Link can walk to and whichever way he faces: where
+/// RECORDER is offered his own tile is the target, elsewhere another tile on which it can be. Any%'s target is his own
+/// tile wherever he stands, as its networks learned it.
+#[test]
+fn no_place_of_a_whirlwind_room_is_a_target_the_recorder_is_not_played_on() {
+    let hundred = Arc::new(GameMap::builtin()).route_map(HUNDRED);
+    let rooms = [("hundred_0_0bc_0", 0x0b), ("hundred_0_4dc_0", 0x4d), ("hundred_0_52n_0", 0x52)];
+    for (state, room) in rooms {
+        let Some(mut w) = Walk::on(&hundred, HUNDRED, state, room) else { return };
+        w.tidy();
+        w.wire();
+        let (mut shut, mut open) = (0, 0);
+        let from = w.s.state().path_tile();
+        let walk = w.s.state().room().step_wavefront(&[Target::Tile(from)]);
+        for (tile, d) in (0..22).flat_map(|r| (0..31).map(move |c| (c, r))).flat_map(|t| Direction::CARDINALS.map(|d| (t, d))) {
+            if walk.get(tile).is_none() {
+                continue;
+            }
+            let (own, targets) = stand(&mut w, tile.0 * 8, tile.1 * 8 + 0x3D, d);
+            assert_eq!((own, targets.len()), (tile, 1));
+            let Target::Tile(aim) = targets[0] else { panic!("{targets:?}") };
+            if w.allowed("RECORDER") {
+                assert_eq!(aim, tile, "{room:#04x} facing {d:?}");
+                open += 1;
+            } else {
+                assert_ne!(aim, tile, "{room:#04x} facing {d:?}");
+                let offered = Direction::CARDINALS.into_iter().any(|d| {
+                    stand(&mut w, aim.0 * 8, aim.1 * 8 + 0x3D, d);
+                    w.allowed("RECORDER")
+                });
+                assert!(offered, "{room:#04x}: from {tile:?} to {aim:?}");
+                shut += 1;
+            }
+        }
+        assert!(shut > 0 && open > shut, "{room:#04x}: {shut} shut, {open} open");
+    }
+    let Some(mut w) = Walk::start(&map_on(), "d3first_0_0bc_0", 0x0b) else { return };
+    let (own, targets) = stand(&mut w, 0x70, 0x3D, Direction::S);
+    assert_eq!(targets, [Target::Tile(own)]);
 }
