@@ -5430,3 +5430,14 @@ under 45), because today's Goriya twins ran at 2,900 steps a second each at load
 a smaller job passes a big one only if it ends before the big one could start; CPU shares by cgroup weight (50, 30, 10, 1 against his programs' 100), since
 nice does nothing between groups. `--after` means only "I need that job's result". Cutover without backward compatibility: every agent takes the change in,
 cancels its waiting jobs and queues them anew; what runs drains. Built by agent QueueThree, reviewed by fable, in force before 2.1.0.0's long training.
+
+## 2026-12-26 — The 100% route played from power on, and three of its rules (the lead's; `~/zelda/research/next-version/relay/whole.md`)
+
+2.0.6.1's repaired network played `hundred` as a relay from power on to Zelda (each leg from real arrivals; ox1e, ox7b, ox6d with the planner, ox52 with
+evenly drawn choices): 597 of 1,000 finish the last leg, Ganon in all of them. 303 of its steps pass at 98% or better or share any%'s teacher; 37 need their
+own training, mostly any%'s habits (ox1e W, 2x4e N) and Dungeon 8's 8x1e. Its arrivals are 100%'s start table.
+1. **ox0f passed without its rupees ends the game** by name, as an item left out does (before, he went in and out of the candle shop until he was stuck).
+2. **The whistle's target is the nearest place where the recorder can be played**, on `hundred` only (ox52 from N: 0 of 1,000 before, 60 of 60 after).
+3. **Pay by damage only from the rod on** (`swing_damage_with_rod`, `hundred` only). Trial T6, goriya with the wooden sword on any%: more hits in both seeds
+   (+0.48, +0.28 a round of its 18 doors), wins and time without a common sign. So any% keeps the settled pay; with the rod in hand he chooses between weapons
+   and the pay has something to say. A trial of four short trainings at Dungeon 7's Goriya doors settles it before 100%'s teachers train.
