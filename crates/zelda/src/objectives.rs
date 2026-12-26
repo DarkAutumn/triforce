@@ -859,6 +859,7 @@ pub struct RouteMemory {
     pub wrap_ways: bool,
     pub clips_allowed: bool,
     pub keep_fairy: bool,
+    pub push_trip: bool,
     pub way: bool,
     pub entry: Option<String>,
     pub repick: bool,
@@ -1003,6 +1004,7 @@ impl GameCompletion {
             wrap_ways,
             clips_allowed,
             keep_fairy,
+            push_trip,
             way,
             entry,
             repick,
@@ -1036,6 +1038,7 @@ impl GameCompletion {
             wrap_ways: *wrap_ways,
             clips_allowed: *clips_allowed,
             keep_fairy: *keep_fairy,
+            push_trip: *push_trip,
             way: *way,
             entry: entry.clone(),
             repick: *repick,
@@ -1075,6 +1078,7 @@ impl GameCompletion {
         gc.wrap_ways = memory.wrap_ways;
         gc.clips_allowed = memory.clips_allowed;
         gc.keep_fairy = memory.keep_fairy;
+        gc.push_trip = memory.push_trip;
         gc.way = memory.way;
         gc.entry = memory.entry;
         gc.repick = memory.repick;
