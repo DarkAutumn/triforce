@@ -13,7 +13,7 @@ bomb beside it if one exists), rewritten by the full search with the student, an
     python scripts/experiments/demo_rewrite_proof.py OUT [--student gen5-teachers] [--jobs 8] [--key SET/SEED/INDEX]
         [--sample FILE --scan WORK/NAME/scan.jsonl]
 
-Run once (an express job). The source is 2.0.4.0's no-pickup N=150 sample (`../triforce-gen55`), version-2 criteria
+Run once (a short job). The source is 2.0.4.0's no-pickup N=150 sample (`../triforce-gen55`), version-2 criteria
 (a Darknut room is no refuse step, so version 3 judges its visits alike), scanned here; or a sample a `demo_rewrite
 scan` already judged (`--sample` and its `--scan` ledger: the smoke's, every visit of 50 games), its candidates read
 from the ledger.

@@ -519,8 +519,8 @@ probabilities' last digits (at most 0.00003), as between any two runs. It is no 
 last digit, another batch can pick the other.
 
 **What the machine's other work does to it.** The kernel shares the processors between systemd units first, and every
-queue job is one unit at the same weight: a chain with 41 threads gets the share of one job with one, and `nice` counts
-only between threads of the same job (measured Dec 25: two units on one processor, nice 0 and 15, got the same time; in
+queue job is one unit: a chain with 41 threads gets the share of one job with one (since Dec 26 by its priority:
+`docs/job-queue.md` "Shares"), and `nice` counts only between threads of the same job (measured Dec 25: two units on one processor, nice 0 and 15, got the same time; in
 one unit 22 to 1). At load 83 to 116 a chain got one processor of 20 and 1,100 to 1,500 decisions a second. Lowering the
 games' threads under the server's within the job was tried there and gained nothing: 1,312 decisions a second at nice
 15, 1,272 at 17, 888 at 19, and the same 0.74 to 0.75 ms of CPU a decision.

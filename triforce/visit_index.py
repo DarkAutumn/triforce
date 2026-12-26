@@ -16,7 +16,7 @@ beside it). Any version's set: the route is the checking-out code's (``_native.r
 by the set's own code (``--route-steps``: the JSON list ``_native.route_steps(route)`` gives there), checked
 against every visit's record (room and specialist at its step) before anything is judged.
 
-**Built** (``build``, one express job per part of the games): every replay is played once on the emulator alone
+**Built** (``build``, one short job per part of the games): every replay is played once on the emulator alone
 (``_native.ReplayPlayer``), its visits judged frame by frame while it plays (``VisitJudge``), each visit dropped at
 its first failure (fail early) while the game plays on to its next visit. What a visit's record already says
 fails it (``record_failures``) is never played for. ``merge`` joins the parts into:
@@ -59,7 +59,7 @@ taken whole and gives the rest back to the step's others in proportion, so a ste
 report mark it ``short``: there the games themselves must supply more.  An index built before the strata (its rows
 and summary without them) gets them from the set's records when it is read (``record_strata``: no replay is played).
 
-**Demonstrations from the sample** (``demos``, one express job per part of its games; 2.0.5.0, the owner, Dec 14):
+**Demonstrations from the sample** (``demos``, one short job per part of its games; 2.0.5.0, the owner, Dec 14):
 each game's replay is played once, and each of its sampled visits is played again through **today's** env and task
 (``demo_env``: the visit's family task on the route, its observation, mask and executor, the split swing as it has
 it; the entry state loaded exactly, nothing drawn) with the old network's recorded actions (DECISIONS, named by the

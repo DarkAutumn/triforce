@@ -44,7 +44,7 @@ import os
 import signal
 import sys
 
-from triforce import _native, golden, registry, replay, store
+from triforce import _native, golden, gpu, registry, replay, store
 from triforce.jobs import announce
 from triforce.jobs import progress as job_progress
 from triforce.runner import (STOP_AT_HELP, Route, Runner, RunnerError, add_power_on_arguments, parse_stop,
@@ -217,7 +217,8 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     registry.use_team(args.team, args.models_dir)
     if args.golden:             # a race: a job of the machine's queue (the dry call ends here)
-        announce('golden')
+        announce('golden', card=gpu.serving('golden race', games=args.parallel, route=args.route, team=args.team,
+                                            models=args.models_dir))
     team = registry.team_in_use(args.models_dir)
     if team is not None:        # a race ends by its time limit (SIGTERM): its replays are filed all the same
         signal.signal(signal.SIGTERM, _interrupt)

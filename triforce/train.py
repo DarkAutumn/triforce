@@ -115,7 +115,7 @@ from typing import Deque, Dict, Iterable, Optional
 
 import torch
 
-from . import lineage, manifest, paths, registry, store
+from . import gpu, lineage, manifest, paths, registry, store
 from ._native import CurriculumSpec, EnvPool, TrainTask
 from .best_of_n import collect_best, success_by_state
 from .clips import OFF_LABEL, episode_jobs
@@ -441,7 +441,8 @@ def run_status(run_dir) -> Optional[str]:
 def cli(argv=None) -> int:
     """``python -m triforce.train`` / ``triforce train`` (a job: ``triforce job run -- ...``, ``jobs.announce``):
     trains, then exits 0, or ``EXIT_INTERRUPTED`` if the run was interrupted (its checkpoint and summary are still
-    saved) or stopped before training started."""
+    saved) or stopped before training started, ``gpu.OVER_BUDGET_CODE`` when it needed more graphics memory than its
+    job asked for."""
     interrupt_on_sigterm()
     try:
         run_dir = main(argv)
@@ -451,6 +452,12 @@ def cli(argv=None) -> int:
     except (MissingInput, RecipeMismatch) as error:
         print(f"triforce train: error: {error}", file=sys.stderr, flush=True)
         return 2
+    except Exception as error:
+        over = gpu.over_budget(error)
+        if over is None:
+            raise
+        print(f"[train] graphics memory: {over}", file=sys.stderr, flush=True)
+        return gpu.OVER_BUDGET_CODE
     return EXIT_INTERRUPTED if run_status(run_dir) == 'interrupted' else 0
 
 
@@ -518,6 +525,20 @@ def initial_model(args, config: SpecialistConfig, root):
     return network, None, 0, 0, source, parent
 
 
+# Arguments that change nothing in the graphics memory a training takes.
+WEIGHTLESS_ARGS = ('run_id', 'resume', 'seed', 'iterations', 'learning_rate', 'ent_coeff', 'events', 'logs_dir', 'load',
+                   'save_every', 'same_recipe_as', 'except_', 'start_state', 'states_dir', 'models_dir')
+
+
+def card_setup(args) -> Optional[dict]:
+    """What the graphics memory of this training is on record by (``gpu.setup``)."""
+    if args.device != 'cuda':
+        return None
+    return gpu.setup(f"training, {args.specialist}, {args.parallel} games",
+                     {key: value for key, value in vars(args).items() if key not in WEIGHTLESS_ARGS},
+                     (*gpu.TRAIN_CODE, 'plr.py', 'train.py'))
+
+
 def steps_per_iteration(args) -> int:
     """Env steps one iteration trains: ``--steps-per-update`` rounded down to a multiple of ``--parallel`` (each env
     steps ``steps_per_update // parallel`` decisions)."""
@@ -555,7 +576,7 @@ def open_events(args, specialist: str, run_id: str, run_dir: Path, argv: list[st
     plan = TrainingPlan(stream.parent, specialist, 'train', [{
         'specialist': specialist, 'run_id': run_id, 'events': stream.name, 'run_dir': str(run_dir),
         'target_iterations': args.iterations, 'target_steps': args.iterations * steps_per_iteration(args)}],
-                        command=['python', '-m', 'triforce.train', *argv], nice=os.nice(0),
+                        command=['python', '-m', 'triforce.train', *argv],
                         work=work(train_steps=args.iterations * steps_per_iteration(args)))
     plan.update_run(0, status='running')
     print(f"[train] events: {stream}")
@@ -750,6 +771,7 @@ def main(argv=None) -> Path:
     argv = sys.argv[1:] if argv is None else list(argv)
     from .nets.serve import learner_process  # pylint: disable=import-outside-toplevel
     learner_process()           # its learner uses the GPU beside the rollouts' server: no CUDA graphs there
+    gpu.hold()                  # the job's graphics memory (``triforce job run --vram``), before anything is there
     args = parse_args(argv)
     validate_args(args)
     if args.seed is not None:
@@ -798,7 +820,7 @@ def main(argv=None) -> Path:
     recipe['sources'] = {'models': registry.models_source(args.models_dir), **sources}
     if args.same_recipe_as:
         check_same_recipe(recipe, args.same_recipe_as, args.except_)
-    announce('train', work(train_steps=args.iterations * steps_per_iteration(args)), specialist)
+    announce('train', work(train_steps=args.iterations * steps_per_iteration(args)), specialist, card_setup(args))
     where = where_to(args, task)
     run_id = where.run.name if where.run is not None else args.run_id or registry.new_run_id()
     out_dir = registry.run_dir(specialist, run_id, where.root)
@@ -1027,7 +1049,7 @@ def _train(args, specialist: str, run_id: str, where: Where, out_dir: Path, even
                    'parameters': network.parameter_count(), 'model_config': network.config.to_dict(),
                    'ppo_config': ppo_config.to_dict(), 'start_iteration': start_iteration,
                    'start_steps': start_steps, 'curriculum': trajectories, 'curriculum_tracks': tracks,
-                   'harvested': harvested, 'nice': os.nice(0), 'manifest': recipe, **stored}, file, indent=2,
+                   'harvested': harvested, 'manifest': recipe, **stored}, file, indent=2,
                   default=str)
     recipe_flags(args, config, recipe, start_iteration, where.models)
 

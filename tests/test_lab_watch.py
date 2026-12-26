@@ -245,8 +245,8 @@ def queue(tmp_path, monkeypatch):
 def test_the_job_wait_says_a_new_health_line_at_once(queue, monkeypatch):
     """``jobs.report_health`` writes the job's ``health``; ``triforce job wait`` says its line at the first look and
     again only when it changes, and ``list``'s lines carry it."""
-    job_id = queue.execute("INSERT INTO jobs (agent, task, name, kind, status) VALUES ('a', 't', 'n', 'train', "
-                           "'running')").lastrowid
+    job_id = queue.execute("INSERT INTO jobs (agent, task, name, kind, status, priority) VALUES ('a', 't', 'n', "
+                           "'train', 'running', 2)").lastrowid
     monkeypatch.setenv(jobs.JOB_ID_ENV, str(job_id))
     monkeypatch.setattr(q, 'unit_job', lambda unit: job_id)
     seen: dict = {}

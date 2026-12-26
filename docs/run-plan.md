@@ -200,8 +200,8 @@ node, so a ready item has no blockers and every blocker tree ends in work that c
   says how far: "not yet: 4 left in build". It follows the board's columns, which is how the owner reads them.
 - **Ready now**: items shown ready, grouped by phase in order.
 - **What each agent is doing**: in-progress and blocked items by owner, with their live jobs and marks; and, while a
-  plan is active, the queue's running jobs of the jobs lane linked to no item of an active plan, by agent
-  ("unplanned work": either a link is missing or the plan is). The tools lane (builds and suites) is left out.
+  plan is active, the queue's running jobs linked to no item of an active plan, by agent
+  ("unplanned work": either a link is missing or the plan is). Builds, suites and setups are left out.
 
 The graph is acyclic by construction: every write that adds an edge (`depend`, `add --after`, `phase gate --add-*`,
 `phase add` with a gate, moving an item to another phase, `edit --closing`, `cancel --replace-with`, `phase remove
@@ -614,7 +614,7 @@ PLAN = {"plan": {"id", "version", "title", "doc", "status", "created_ts", "creat
         "now_strip": {"running": [int], "ready": [int], "blocked": [int], "results_in": [int]},
                                                       # item ids; running = every item shown in progress, by look:
                                                       # a job running first, then no job, then queued
-        "unplanned": [JOB_ROW_SUMMARY, ...],          # running jobs-lane jobs linked to no item of an active plan
+        "unplanned": [JOB_ROW_SUMMARY, ...],          # running jobs but builds and suites linked to no item of an active plan
         "who": [{"agent": str, "items": [int], "unplanned": [int]}, ...]}   # by agent name
 COUNTS = {"planned": int, "ready": int, "in_progress": int, "blocked": int, "done": int, "cancelled": int}
 LOOKS = COUNTS but "in_progress" split: {"in_progress": int (a job running, or the queue unreadable),
@@ -878,7 +878,7 @@ that could not be read this scan (the job parts greyed, "queue unreadable", the 
   from the same `job_view` data, with their rate and time left; SLOW and OVERRUN marked; job ids in the tooltip and
   the detail pane; a queued item says which job waits; an in-progress item with no live job says "in progress
   since"), ready, blocked (with the hold reason or the job's failure), results in. Under the strip, muted, and only
-  while a plan is active: the running jobs of the jobs lane linked to no item ("not in the plan").
+  while a plan is active: the running jobs but builds and suites linked to no item ("not in the plan").
 - **The phase board**: one column a phase, in order, scrolled both ways (fourteen teachers and fourteen reads don't
   fit 920 pixels). A done or dropped phase folds to its head (click to unfold); on opening, the board scrolls to the
   first phase that is not done. Each column's head: number, title, a state icon, a **segmented bar of its items by

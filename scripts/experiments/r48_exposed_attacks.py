@@ -2,7 +2,7 @@
 before it is switched on (the owner, Nov 26: "penalize attacking near projectiles if there's no enemies near the
 agent").
 
-    triforce job run --agent A --task T --subtask exposed --express --timeout 20m -- \\
+    triforce job run --agent A --task T --subtask exposed --priority 1 --timeout 20m -- \\
         .venv/bin/python scripts/experiments/r48_exposed_attacks.py ROOT --out target/r48/exposed.json
 
 ROOT holds `<team>-<leg>/*.tfreplay` (the overworld recordings of `target/ow-shots/`: teams `new` and `old`, 50 runs a

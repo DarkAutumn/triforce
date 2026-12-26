@@ -300,7 +300,8 @@ def test_the_wrapper_dry_call_writes_the_training_steps_and_creates_nothing(tmp_
                           'cpu', '--models-dir', str(tmp_path / 'models'), '--logs-dir', str(tmp_path / 'logs')],
                          env=environ, cwd=ROOT, capture_output=True, text=True, timeout=120, check=False)
     assert out.returncode == 0, out.stderr
-    assert json.loads(estimate.read_text()) == {'kind': 'train', 'work': {'train_steps': 192}, 'name': 'lab-dry'}
+    assert json.loads(estimate.read_text()) == {
+        'kind': 'train', 'work': {'train_steps': 192}, 'name': 'lab-dry', 'card': None}      # on the processor
     assert sorted(p.name for p in tmp_path.iterdir()) == ['estimate.json']
 
 

@@ -35,7 +35,7 @@ teacher in some plays the base's runs elsewhere, so its paired difference is the
 
 **Several checkpoints, small** (``checkpoints``, round 41): a teacher's numbered checkpoints (each a sealed run of its
 own, ``store.checkpoint_run``, made by its first chain's job) on the same scopes and the same seeds, one chain a
-checkpoint and scope so each fits the queue's express place: ``--plan`` prints one ``triforce job run --express
+checkpoint and scope so each is a short job (priority 1): ``--plan`` prints one ``triforce job run --priority 1
 --timeout 10m --detach`` command a chain not yet played (``eval-batch <tag>-it<NNNNNN> --teacher
 GROUP=FAMILY/RUN@itN --scopes S --no-report``), ``--submit`` queues them; run without either it reads the chains
 played (in ``--chains-dir`` or filed in the store), skips nothing it has and lists the rest, and writes one table by
@@ -607,7 +607,7 @@ def _job(agent: str, task: str, subtask: str, desc: str, timeout: str) -> list[s
     # the last guard (`triforce job run` refuses a longer one).
     from .job import fit_description  # pylint: disable=import-outside-toplevel
     return [_triforce(), 'job', 'run', '--agent', agent, '--task', task, '--subtask', subtask,
-            '--desc', fit_description(desc), '--express', '--timeout', timeout, '--detach', '--']
+            '--desc', fit_description(desc), '--priority', '1', '--timeout', timeout, '--detach', '--']
 
 
 def _others(plan: CheckpointsPlan) -> str:
@@ -622,7 +622,7 @@ def _triforce() -> str:
 
 
 def piece_command(plan: CheckpointsPlan, piece: Piece, agent: str, task: str, timeout: str = '10m') -> list[str]:
-    """The queue's command for one piece: an express job (``--timeout``, detached) of ``eval-batch`` with the teacher
+    """The queue's command for one piece: a job of priority 1 (``--timeout``, detached) of ``eval-batch`` with the teacher
     at that checkpoint on that scope alone (``--with`` the others), no report (``judge checkpoints`` collects).  It
     measures every checkpoint, a flagged one too (``--allow-unhealthy-teacher``: the report shows each one's health)."""
     name = f"{plan.group}-it{piece.iteration:06d}-{piece.judged.scope.name}"
@@ -771,7 +771,7 @@ def checkpoints_report(result: dict) -> str:
 
 def checkpoints_main(args) -> int:
     """``triforce judge checkpoints``: with ``--plan`` the pieces and a queue command for each one not played (the
-    control's too); ``--submit`` queues those (express, detached; a ``--with`` checkpoint's run made first);
+    control's too); ``--submit`` queues those (priority 1, detached; a ``--with`` checkpoint's run made first);
     otherwise the table of the pieces played, written beside the chains (``<tag>-checkpoints.md`` / ``.json``;
     ``-vs-<base>`` added beside another ``--base``) and, once every piece is in, filed in the store."""
     import subprocess  # pylint: disable=import-outside-toplevel
@@ -921,12 +921,12 @@ def main(argv=None) -> int:
                          "teacher judged beside the walkers' best checkpoint")
     ck.add_argument('--control', default=None, help="the control's tag: today's team (with --with) on this code's "
                                                     "route, same scopes and seeds (default control-<team>[-...]-r<N>)")
-    ck.add_argument('--plan', action='store_true', help="the pieces and a `triforce job run --express` command for "
+    ck.add_argument('--plan', action='store_true', help="the pieces and a `triforce job run --priority 1` command for "
                                                        "each not played; run nothing")
-    ck.add_argument('--submit', action='store_true', help="queue those commands (express, detached)")
+    ck.add_argument('--submit', action='store_true', help="queue those commands (priority 1, detached)")
     ck.add_argument('--agent', default=os.environ.get('TRIFORCE_AGENT') or 'AGENT', help="the jobs' --agent")
     ck.add_argument('--task', default='judge-checkpoints', help="the jobs' --task")
-    ck.add_argument('--timeout', default='10m', help="each job's --timeout (the express place: 10m at most)")
+    ck.add_argument('--timeout', default='10m', help="each job's --timeout (30m at most)")
     args = parser.parse_args(argv)
     try:
         if args.command == 'checkpoints':

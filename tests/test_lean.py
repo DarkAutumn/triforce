@@ -204,7 +204,7 @@ def test_a_lean_update_on_the_gpu_is_the_update_as_it_was(tmp_path, monkeypatch,
     """From page-locked rollouts, with the asynchronous copies (the bits themselves, under deterministic kernels, are
     ``scripts/experiments/fast_update/replay.py --what exact``'s, on real updates)."""
     cache, case = _cache(tmp_path / 'cache'), CASES['one weight 0, one 0.5']
-    monkeypatch.setattr(torch.cuda, 'mem_get_info', lambda device: (2 * rehearse.PLACE_MARGIN, 0))
+    monkeypatch.setattr(rehearse.gpu, 'room', lambda device: 2 * rehearse.PLACE_MARGIN)
     (old, _, old_stats), (new, _, new_stats) = (_update(cache, at, device='cuda', **case) for at in (0, level))
     assert new_stats.pop('charts/rehearse_on_card') == 1.0 and old_stats.keys() == new_stats.keys()
     for name, value in old.items():
@@ -295,20 +295,21 @@ def test_a_teacher_of_weight_0_does_not_run(monkeypatch):
 @CUDA
 def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monkeypatch, capsys):
     """The same draws before and after ``place``; with no room for the rows they stay, said once and recorded: too
-    little free (until there is enough), a move that fails half way, or a run told to leave them."""
-    cache, free = _cache(tmp_path / 'cache'), [2 * rehearse.PLACE_MARGIN]
-    monkeypatch.setattr(torch.cuda, 'mem_get_info', lambda device: (free[0], 0))    # whatever else fills the card
+    little in the job's own memory, a move that fails half way, or a run told to leave them."""
+    cache, room = _cache(tmp_path / 'cache'), [2 * rehearse.PLACE_MARGIN]
+    monkeypatch.setattr(rehearse.gpu, 'room', lambda device: room[0])
     reads = network_reads(_network())
-    host, card, numbered, full, later = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads, values=True) for _ in range(5))
+    host, card, numbered, full = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads, values=True) for _ in range(4))
     numbered.number_grids('cuda')
     assert card.place('cuda')['card'] and numbered.place('cuda')['card']
-    free[0] = rehearse.PLACE_MARGIN
+    room[0] = rehearse.PLACE_MARGIN
+    short = []
+    monkeypatch.setattr(rehearse, 'card_short', lambda megabytes, what: short.append(megabytes))
     assert not full.place('cuda')['card'] and full.place('cuda') is full.placed
     assert capsys.readouterr().out.count('stay in host memory') == 1
-    assert not later.place('cuda')['card'] and not later.place('cuda')['card']
-    free[0] = 2 * rehearse.PLACE_MARGIN
-    assert later.place('cuda')['card'] and later.placed['update'] == 3 and later.masks.is_cuda
-    assert 'on the card since update 3' in capsys.readouterr().out
+    assert len(short) == 1 and short[0] > rehearse.PLACE_MARGIN / rehearse.gpu.MB       # asked for next time
+    room[0] = 2 * rehearse.PLACE_MARGIN
+    assert full.place('cuda') is full.placed and not full.placed['card']        # settled at the first update
     failed, told = (Rehearsal(cache, ['x'], 40, seed=1, reads=reads, values=True) for _ in range(2))
     move, moves = torch.Tensor.to, []
 
@@ -319,7 +320,7 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
         return move(self, *args, **kwargs)
     with monkeypatch.context() as patch:
         patch.setattr(torch.Tensor, 'to', out_of_memory)
-        assert 'after all' in failed.place('cuda')['why']
+        assert 'the card had no room' in failed.place('cuda')['why']
     assert failed.place('cuda') is failed.placed and len(moves) == 4        # not tried again
     assert not any(v.is_cuda for v in (*failed.obs.values(), failed.masks, failed.joint))
     with monkeypatch.context() as patch:
@@ -329,7 +330,7 @@ def test_the_rehearsals_rows_on_the_card_draw_as_from_host_memory(tmp_path, monk
     assert 'entity_contact' not in card.obs and card.masks.is_cuda and not full.masks.is_cuda
     for _ in range(3):
         want = host.sample(16, 'cuda')
-        for other in (card, full, numbered, later, failed, told):
+        for other in (card, full, numbered, failed, told):
             obs, masks, joint, value = other.sample(16, 'cuda')
             obs = lean.with_grids(obs)
             assert obs.keys() == want[0].keys() and torch.equal(masks, want[1]) and torch.equal(joint, want[2])

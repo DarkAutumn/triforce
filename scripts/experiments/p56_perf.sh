@@ -1,8 +1,8 @@
 #!/bin/bash
 # Perf56 (Nov 28): where a training's time goes, the generation's two lab training kinds at their real shapes, a few
-# iterations each, one express job a run, into this worktree's target/p56/models (never the store):
+# iterations each, one short job a run, into this worktree's target/p56/models (never the store):
 #
-#     scripts/experiments/p56_perf.sh REP CONFIG...            (one express job a config)
+#     scripts/experiments/p56_perf.sh REP CONFIG...            (one short job a config)
 #     SERIAL=1 scripts/experiments/p56_perf.sh REP CONFIG...   (one job running the configs one after another, in the
 #                                                               order given: arms of an A/B meet the same load)
 #
@@ -87,7 +87,8 @@ EOF
         "${command[@]}" 2>&1 | grep -v -E '^\[lab\] iter=|no entity_shooter' || true
         continue
     fi
-    .venv/bin/triforce job run --agent Perf56 --task perf56 --subtask "$tag-r$rep" --express --timeout 10m \
+    .venv/bin/triforce job run --agent Perf56 --task perf56 --subtask "$tag-r$rep" --priority 1 --timeout 10m \
+        --vram "${VRAM:-14G}" \
         --desc "Speed: $kind recipe ($tag), $iterations iterations, models in the worktree." \
         --detach -- "${command[@]}" 2>&1 | tail -n 1
 done

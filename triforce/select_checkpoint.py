@@ -56,7 +56,8 @@ from typing import Callable, Optional
 
 from . import paths, store
 from .cli import CHAIN_GAMES
-from .eval_batch import (BatchError, Entry, Options, arrival, arrival_hearts, bare_state, batch_work,
+from .eval_batch import (BatchError, Entry, Options, arrival, arrival_hearts, bare_state, batch_card,
+                         batch_work,
                          chain_entry, check_chain_scopes, parse_target, read_runs, route_segments, run_batch,
                          segment_starts)
 from .jobs import announce
@@ -613,10 +614,10 @@ def main(argv=None) -> int:
         except BatchError as error:
             print(f"triforce select-checkpoint: error: {error}", file=sys.stderr)
             return 2
-        announce('batch', batch_work(entries), plan.options.batch)
+        announce('batch', batch_work(entries), plan.options.batch, batch_card(entries, plan.options.team))
         plan.chains_dir.mkdir(parents=True, exist_ok=True)
         code = run_batch(plan.options.batch, entries, logs_dir=args.logs_dir, cores=args.parallel,
-                         nice=os.nice(0), command=[sys.executable, '-m', 'triforce.select_checkpoint', *argv],
+                         command=[sys.executable, '-m', 'triforce.select_checkpoint', *argv],
                          extra={'models_dir': args.models_dir, 'selection': str(plan.run_dir)})
         if code == 130:
             return code

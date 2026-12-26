@@ -257,18 +257,18 @@ on the scoring or the panels:
 - **The window fits the screen it lands on** (on Wayland the compositor picks it): panels beside the picture at the
   asked scale if that fits, else under it (a portrait screen), else a smaller scale. A window larger than its screen
   was squeezed, its panels laid over the picture, and each frame repainted them too.
-- **Priority:** run it from a terminal at normal priority; started niced (as the queue's jobs are) it says so.
+- **Priority:** run it from a terminal at normal priority; started niced it says so.
 
 **The known cause under load** (the owner's own 15-minute session, Dec 20, recorded read-only from `/proc` every 2 s;
 `~/zelda/research/reward-play-live/`): the game's thread was starved of CPU by the scheduler, not held by Python's
 GIL. It used 21% of a core but waited runnable-and-not-running on the run queue 36% of the time (p50 of 2 s windows
 36%, p90 53%, max 65%): 1.67 s of waiting for each second it ran, preempted 194 times a second, with load 27-40 on
 20 cores. The scorer's thread (Rust, no GIL) used 5% of a core; gc pauses stayed under a millisecond. Nice did not
-protect it: the queue's jobs run at nice 15 but each in its own systemd unit, and cgroup v2 shares the CPU between
+protect it: the queue's jobs ran at nice 15 but each in its own systemd unit, and cgroup v2 shares the CPU between
 cgroups by their weight first (`cpu.weight`, 100 for every unit and for the terminal's scope) and by nice only within
-one cgroup. So two trainings at about 13 cores competed with the game as equals. Since Dec 20 the queue starts its
-units at `CPUWeight=10`, which makes them yield to the desktop; with trainings at the default weight, play when the
-machine is idle.
+one cgroup. So two trainings at about 13 cores competed with the game as equals. (This page said that the queue
+started its units at `CPUWeight=10` since Dec 20: it never did.) Since Dec 26 the game moves itself into a unit of its
+own with the weight 1000 at its start, ten times a job's (`docs/job-queue.md` "Shares", measured).
 
 Measured with `scripts/reward_play_frametimes.py` (the window on its own timer, driven by 2.0.5.0's inputs through
 press and release, 60 s, two trainings running on the 20 cores), the time between two frames reaching the picture:

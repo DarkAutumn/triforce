@@ -390,8 +390,8 @@ of any version but 3. 2.0.5.0's sets are indexed by this code (version 3) from t
 ## 6. The job shape
 
 - **Three queued jobs**, one a pass, each reporting `jobs.progress`: `scan` (replays inspected), `rewalk` (visits
-  rewalked), `finish` (visits rechecked). Each pass is one job over everything, so the owner sees one bar a pass: on
-  the regular queue, detached, `--jobs 8` processes (the rule while two trainings run). Express fits the dry runs:
+  rewalked), `finish` (visits rechecked). Each pass is one job over everything, so the owner sees one bar a pass:
+  detached, `--jobs 8` processes (the rule while two trainings run). Priority 1 fits the dry runs:
   `--limit N` and `--rooms ROOM ...`.
 - **Stopping**: one SIGTERM to the job, or `systemctl --user stop UNIT`: the parent stops its workers and exits 143.
   Each finished replay or visit is in the ledger, appended and synced as it finishes; the rows files are written
@@ -559,16 +559,16 @@ T=".venv/bin/triforce job run --agent AGENT --task 2.0.5.1"
 
 # 0. The visit index (criteria version 3) and the sample, as the mined demonstrations are made (docs/lab.md "Mined
 #    demonstrations"): build each set in parts and merge, sample both at N=150; the base demos from the same sample.
-for I in $(seq 0 31); do $T --subtask index-a-$I --express --timeout 15m \
+for I in $(seq 0 31); do $T --subtask index-a-$I --priority 1 --timeout 15m \
    --desc "visit index (v3) of 2.0.5.0 set A, part $I of 32" -- \
    .venv/bin/python -m triforce.visit_index build $A --part $I/32 --jobs 7; done     # the same for $B
-$T --subtask index-merge --express --timeout 10m --desc "visit index of 2.0.5.0: merge both sets" -- \
+$T --subtask index-merge --priority 1 --timeout 10m --desc "visit index of 2.0.5.0: merge both sets" -- \
    sh -c ".venv/bin/python -m triforce.visit_index merge $A && .venv/bin/python -m triforce.visit_index merge $B"
-$T --subtask sample --express --timeout 10m --desc "visit sample N=150 of 2.0.5.0's 5,000 games" -- \
+$T --subtask sample --priority 1 --timeout 10m --desc "visit sample N=150 of 2.0.5.0's 5,000 games" -- \
    .venv/bin/python -m triforce.visit_index sample $A $B --n 150 --out SAMPLE.jsonl
-for I in $(seq 0 7); do $T --subtask demos-$I --express --timeout 15m --desc "base demos of the sample, part $I/8" \
+for I in $(seq 0 7); do $T --subtask demos-$I --priority 1 --timeout 15m --desc "base demos of the sample, part $I/8" \
    -- .venv/bin/python -m triforce.visit_index demos SAMPLE.jsonl --out BASE --part $I/8 --jobs 8; done
-$T --subtask demos-merge --express --timeout 10m --desc "base demos: merge" -- \
+$T --subtask demos-merge --priority 1 --timeout 10m --desc "base demos: merge" -- \
    .venv/bin/python -m triforce.visit_index demos-merge SAMPLE.jsonl --out BASE
 
 # 1. Pass 1, the scan: one detached regular job, its bar "replays" (label scan).
@@ -588,7 +588,7 @@ $T --subtask rewrite-retry --detach --timeout 24h --desc "demo rewrite pass 2: t
    --retry over-budget no-safe-branch unqualified --budget-frames 450000 --wall 600
 
 # 3. The recheck, the corpus and its snapshot: one job, its bar "visits" (label finish).
-$T --subtask rewrite-finish --express --timeout 1h --desc "demo rewrite: recheck, write and install $NAME" -- \
+$T --subtask rewrite-finish --timeout 1h --desc "demo rewrite: recheck, write and install $NAME" -- \
    .venv/bin/python -m triforce.demo_rewrite finish --name $NAME --base BASE --install --jobs 8
 ```
 

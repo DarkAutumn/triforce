@@ -1,42 +1,42 @@
-"""``triforce job``: every heavy job on the machine goes through here (the owner, Nov 23; ``triforce.jobqueue`` is
-the scheduler).  Every verb blocks until the work is done; the command's stdout and stderr pass through untouched and
-the exit code is the command's (the wrapper's own lines go to stderr, ``triforce job: ...``).  Stopping the wrapper
-(SIGTERM, SIGINT, SIGHUP) stops the job: forwarded to the command's process group, which never outlives the wrapper.
+"""``triforce job``: every heavy job on the machine goes through here (the owner, Nov 23; docs/job-queue.md;
+``triforce.jobline`` decides whose turn it is).  Every verb blocks until the work is done; the command's stdout and
+stderr pass through untouched and the exit code is the command's (the wrapper's own lines go to stderr, ``triforce job:
+...``).  Stopping the wrapper (SIGTERM, SIGINT, SIGHUP) stops the job: forwarded to the command's process group, which
+never outlives the wrapper.
 
-    triforce job run --agent A --task T --subtask S --desc "one sentence" [--express] [--timeout 40m] [--training]
+    triforce job run --agent A --task T --subtask S --desc "one sentence" [--priority N] [--timeout 40m] [--vram 6G]
                      [--after JOB[,JOB] [--after-ok]] -- COMMAND...
     triforce job golden --agent A --task T --timeout 10m [--subtask S] [--desc ...] [--version V] [-- racer options]
     triforce job build --agent A --task T [--timeout D] [-- maturin options]
     triforce job test SUITE... --agent A --task T [--build] [--timeout D] [-- one suite's options]
                                                   (SUITE: python, asm, check, rust; all = the four)
     triforce job setup BRANCH [--from main] [--agent A] [--frozen-lock]
-    triforce job list [--all] [--calibration]
-    triforce job history [--since 24h] [--agent A] [--metrics] [--json]
+    triforce job list [--all] [--calibration]           (the line, the slots, the load, the graphics memory)
+    triforce job priority ID N --agent A                (another number for a waiting job)
+    triforce job history [--since 24h] [--agent A] [--waits] [--json]
     triforce job run|golden|build|test ... --detach     (start outside this shell; prints the job's id)
     triforce job run|golden ... --item ITEM [--answers N]  (link the job to a run plan item, through main's CLI)
     triforce job wait UNIT... [--timeout 30m]           (follow detached jobs; stopping it stops nothing)
-    triforce job top ID [--undo]                        (the owner's: a waiting job to the top of its own line)
-    triforce job queues [--init]                        (the queues in force, what runs and waits; --init: the file)
 
-``run`` takes the job's place in line before the command starts and runs it at nice ``RUN_NICE``.  A training or
-evaluation tool of this code (``jobs.announce``) is asked its work first (a dry call: its arguments are checked, an
-argument error exits as the tool's, before any wait) and estimated by the queue's rates; any other command (a script,
-an old version's tool) needs ``--timeout``, its stated duration and its estimate.  ``--timeout`` stops the command
-(SIGTERM, then SIGKILL after ``GRACE_SECONDS``) and the job ends ``timeout``.  ``golden`` races the golden path
-(``zelda-headless.py --golden`` with ``GOLDEN_FLAGS``) for at most ``--timeout``, its estimate; running out of time
-is a result ("no golden path in N minutes", exit 0), and every replay it made is archived
-(``scripts/archive_replays.py``).  ``build`` and ``test`` use the tools lane (the tools queue of the queues' file,
-first come first served, never behind a training or a chain) at nice ``TOOL_NICE`` with ``CARGO_BUILD_JOBS`` =
-``CARGO_JOBS``; ``test --build`` is one entry with both steps.  ``setup`` makes a worktree ``../triforce-<branch>``,
-its venv with exactly ``uv.lock``'s libraries (``triforce.libraries``; a start whose lock is out of date is refused
-before anything is made, unless ``--frozen-lock``) and its build, as one tools-lane entry (with the shared store: no
-links, the worktree reads the store; before it: ``roms``, ``trajectories`` and the harvested states linked from the
-main checkout).
+``--priority``: 0 needed now (the lead and the owner alone), 1 short and holding somebody up (a ``run`` is stopped
+after 30 minutes; builds, suites and setups are 1 by default), 2 normal (the default), 3 and more when there is room.
+The lowest number starts first, within a number the one that joined first.
+
+``run`` takes the job's place in the line before the command starts.  A training or evaluation tool of this code
+(``jobs.announce``) is asked its work first (a dry call: its arguments are checked, an argument error exits as the
+tool's, before any wait) and estimated by the queue's rates; any other command (a script, an old version's tool) needs
+``--timeout``, its stated duration and its estimate.  ``--timeout`` stops the command (SIGTERM, then SIGKILL after
+``GRACE_SECONDS``) and the job ends ``timeout``.  ``--vram``: the graphics memory it may take; without it the queue
+takes the record of the same setup on the same code, and refuses a training that has none (``card_need``).  ``golden``
+races the golden path (``zelda-headless.py --golden`` with ``GOLDEN_FLAGS``) for at most ``--timeout``, its estimate;
+running out of time is a result ("no golden path in N minutes", exit 0), and every replay it made is archived
+(``scripts/archive_replays.py``).  ``build`` and ``test`` run with ``CARGO_BUILD_JOBS`` = ``CARGO_JOBS``; ``test
+--build`` is one entry with both steps.  ``setup`` makes a worktree ``../triforce-<branch>``, its venv with exactly
+``uv.lock``'s libraries (``triforce.libraries``; a start whose lock is out of date is refused before anything is made,
+unless ``--frozen-lock``) and its build, as one entry (with the shared store: no links, the worktree reads the store;
+before it: ``roms``, ``trajectories`` and the harvested states linked from the main checkout).
 Priority and time limits are the queue's: ``nice``, ``ionice``, ``timeout`` or ``CARGO_BUILD_JOBS=`` after ``--`` are
-refused.  ``top`` moves a waiting job to the top of its own line, or back (``jobqueue.move_to_top``; the training
-GUI's right click does the same): the owner's; agents don't use it on their own work.  ``queues`` prints the queues in
-force (``queue_dir()/queues.yaml``, ``jobqueue.load_config``), what each runs, what waits and whether it is open;
-``--init`` writes the default file for the owner to edit.
+refused.
 
 This module imports neither ``triforce._native`` nor torch: it works before the first build.
 """
@@ -56,13 +56,11 @@ import time
 from pathlib import Path
 from typing import Callable, Optional, Union
 
-from . import build
+from . import build, gpu, jobline
 from . import jobqueue as q
-from . import jobs, jobspeed, libraries
+from . import jobs, jobspeed, jobunit, libraries
 from .jobs import JOB_ESTIMATE_ENV, JOB_ID_ENV, JOB_LABEL_ENV
 
-RUN_NICE = 15               # trainings, evaluations, chains, golden races, scripts
-TOOL_NICE = 10              # builds and test suites: above the jobs, below the owner's player
 CARGO_JOBS = 4
 GRACE_SECONDS = 30.0        # after a timeout's or a stop's SIGTERM, the command's group is killed
 SKIPPED_CODE = 3            # the exit of an --after-ok job not run because one of its jobs did not complete
@@ -72,24 +70,25 @@ DETACH_LATE_CODE = 124      # ... and its exit when the job did not join in that
 PLAN_SECONDS = 30.0         # ``--item``: how long main's `triforce plan` may take to check, link or settle
 PLAN_POLL_SECONDS = 1.0     # ... and how often a running job looks whether its link ended (to reap it)
 STEP_POLL_SECONDS = 0.25    # how often a job with several commands running looks which of them ended
+AFTER_POLLS = 5             # a job that waits for its --after jobs looks this many times less often
 WAIT_POLL_SECONDS = 5.0     # how often `triforce job wait` looks whether a detached job ended
 WAIT_REPORT_SECONDS = 300.0 # how often `triforce job wait` says a running job's progress and steps a second
 WAIT_TAIL_LINES = 40        # how much of a detached job's output `triforce job wait` shows when it ended
 DESC_LIMIT = 120
 GOLDEN_FLAGS = ('--golden', '--power-on', '--clips', 'on', '--act', 'model', '--parallel', '16')
 REFUSED_PROGRAMS = ('nice', 'ionice', 'renice', 'chrt', 'timeout')
-REFUSED_ASSIGNMENTS = ('CARGO_BUILD_JOBS=', 'TRIFORCE_NICE=', 'TRIFORCE_JOB_ID=', 'TRIFORCE_JOB_LABEL=')
+REFUSED_ASSIGNMENTS = ('CARGO_BUILD_JOBS=', 'TRIFORCE_JOB_ID=', 'TRIFORCE_JOB_LABEL=', f'{gpu.BUDGET_ENV}=')
 OLD_QUEUE_OFF = {'TRIFORCE_NO_WAIT': '1'}   # an old version's own queue code: off under the queue (its --no-wait)
 TOOL_COMMANDS = ('train', 'evaluate', 'eval-chain', 'eval-batch', 'select-checkpoint')
 TOOL_MODULES = ('triforce.train', 'triforce.evaluate', 'triforce.eval_batch', 'triforce.select_checkpoint',
                 'triforce.lab.train', 'triforce.lab.record', 'triforce.lab.bench')
 TOOL_SCRIPTS = ('train_round.py', 'full_runs.py', 'zelda-headless.py')
 SUITES = ('python', 'asm', 'check', 'rust')     # ``triforce job test``'s suites, in the order they are shown
+SUITE_MB = 4608.0                           # the python suite's, until a run is on record (4.3 GB on Dec 26)
 TEAM_ENV = 'TRIFORCE_TEAM'                  # store.TEAM_ENV: the team the test suites play (``test_steps``)
 MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'      # registry.MODELS_DIR_ENV: a models folder, kept when the caller sets it
 # The Python suite's processes (pytest-xdist, a test to whichever is free).  Measured Nov 23 on a quiet machine
-# (load 3-5): one process 410-433 s; 6 processes 78 s, 8 61 s, 12 71 s.  The tools lane runs two test jobs at
-# once: two suites of 8 leave 4 of the 20 threads to the owner's player and the jobs.
+# (load 3-5): one process 410-433 s; 6 processes 78 s, 8 61 s, 12 71 s.
 PYTEST_WORKERS = 8
 # The Rust suite: the release-tests profile is release without link-time optimisation (Cargo.toml). The video's
 # crates (video/crates/*) build with the workspace but are their own suite (video/DESIGN.md "Ground rules").
@@ -115,6 +114,22 @@ def parse_duration(text: str) -> float:
     if total <= 0:
         raise argparse.ArgumentTypeError(f"'{text}' is not a positive duration")
     return total
+
+
+def parse_memory(text: str) -> float:
+    """``6G``, ``6.5G``, ``900M`` -> megabytes (``jobline.memory``)."""
+    value = jobline.memory(text)
+    if not value:
+        raise argparse.ArgumentTypeError(f"'{text}' is not an amount of memory (6G, 6.5G, 900M)")
+    return value
+
+
+def parse_priority(text: str) -> int:
+    if not text.isdigit() or int(text) > q.LOWEST:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a priority: a whole number from 0 to {q.LOWEST} (0 needed "
+                                         f"now, 1 short and holding somebody up, 2 normal, 3 and more when there is "
+                                         f"room)")
+    return int(text)
 
 
 def job_ids(text: str) -> list[int]:
@@ -156,7 +171,7 @@ def check_command(command: list[str], options: bool = False):
 
     def refuse(token: str):
         raise JobError(f"'{token}' after --: priority, time limits and the cargo job count are the queue's "
-                       f"(--timeout is the time limit; nice and CARGO_BUILD_JOBS are set by the verb)")
+                       f"(--priority and --timeout say them; CARGO_BUILD_JOBS is set by the verb)")
     for index, token in enumerate(command):
         if token.startswith(REFUSED_ASSIGNMENTS):
             refuse(token)
@@ -221,7 +236,7 @@ def tool_of(command: list[str], cwd: Path) -> Optional[tuple[str, Path]]:
 
 def ask_work(command: list[str], cwd: Path) -> Union[int, dict]:
     """The dry call: runs ``command`` with ``$TRIFORCE_JOB_ESTIMATE`` set; the tool checks its arguments and writes
-    ``{kind, work, name}`` before it loads anything.  Returns that dict, else the command's exit code (an argument
+    ``{kind, work, name, card}`` before it loads anything.  Returns that dict, else the command's exit code (an argument
     error, or a command that needed no queue: help, a report)."""
     with tempfile.TemporaryDirectory(prefix='triforce-job-') as folder:
         answer = Path(folder) / 'work.json'
@@ -259,7 +274,7 @@ class Skipped(Exception):
 
 
 class Wrapper:
-    """One job: joins the line (``join``), waits for a place (``wait``), runs its steps as children and records
+    """One job: joins the line (``join``), waits for its turn (``wait``), runs its steps as children and records
     how it ended (``finish``).  Its every write waits out a database another connection keeps locked past the busy
     timeout (``transaction``) for up to ``patience`` seconds (``jobqueue.LOCKED_SECONDS``)."""
 
@@ -270,12 +285,12 @@ class Wrapper:
         self.id: Optional[int] = None
         self.row: dict = {}
         self.job_fd: Optional[int] = None
-        self.place_fd: Optional[int] = None
-        self.queue: Optional[q.Queue] = None             # the queue of the place it took (``wait``)
+        self.config = jobline.Config()                  # the settings its turn was decided by (``wait``)
         self.children: list[subprocess.Popen] = []      # the commands running now (several: steps run together)
         self.stopped: Optional[int] = None
         self.timed_out = False
         self.deadline: Optional[float] = None
+        self.processes = 1                              # ``--vram-processes``: how many share its graphics memory
         self.plan_link: Optional['PlanLink'] = None     # ``--item``: its link process, reaped in the loops
         for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(signum, self._signal)
@@ -319,8 +334,7 @@ class Wrapper:
         """Records the job as ``queued`` and holds its job lock (its liveness) from the same transaction on, which first
         makes the schema or brings it up to this code's (``jobqueue.setup``: a join alone changes it)."""
         now = time.time()
-        row = {**fields, 'status': 'queued', 'queued_ts': now, 'host': os.uname().nodename, 'pid': os.getpid(),
-               'nice': fields.get('nice')}
+        row = {**fields, 'status': 'queued', 'queued_ts': now, 'host': os.uname().nodename, 'pid': os.getpid()}
         columns = [key for key in row if key in q._COLUMNS]     # pylint: disable=protected-access
         values = [json.dumps(row[key]) if key in q._JSON and row[key] is not None else row[key]  # pylint: disable=protected-access
                   for key in columns]
@@ -344,41 +358,42 @@ class Wrapper:
         return self.id
 
     def wait(self) -> float:
-        """Blocks until the job has a place (its lock held and its row ``running``, the place's queue in ``queue``);
-        returns the seconds waited.  ``Skipped`` for an ``--after-ok`` job whose jobs did not all complete.  What it
-        waits for is said at once, every ``UPDATE_SECONDS``, and when it changes (its file's warning, or what holds
-        it, ``Turn.hold``, but for the load's coming and going)."""
+        """Blocks until it is the job's turn (its row ``running`` in its place, by the settings in ``config``); returns
+        the seconds waited.  ``Skipped`` for an ``--after-ok`` job whose jobs did not all complete.  What it waits for
+        is said at once, every ``UPDATE_SECONDS``, and when that changes (but for the load's coming and going)."""
         began = time.monotonic()
-        update = ignored = hold = None
+        update = said = None
+        card = None
         while True:
             self.check_stop()
             with self.transaction():
                 now = time.time()
-                current = q.turn(self.con, self.directory, self.id, now)
+                if card is not None:
+                    jobline.keep_card(self.con, card)
+                current = jobline.turn(self.con, self.directory, self.id, now)
                 if current.place is not None:
-                    fd = q.take_lock(q.lock_path(self.directory, current.place))
-                    if fd is not None:
-                        self.place_fd, self.queue = fd, current.queue
-                        q.update(self.con, self.id, status='running', place=current.place, admitted_ts=now)
-                        # The estimate as the line reckoned it (``refresh_estimates`` may have changed it since the
-                        # join): the ``--express`` stop and the start line read it.
-                        (stored,) = q.read_jobs(self.con, 'id = ?', (self.id,))
-                        self.row.update(status='running', place=current.place, admitted_ts=now,
-                                        estimate=stored['estimate'])
+                    q.update(self.con, self.id, status='running', place=current.place, admitted_ts=now)
+                    # As the line knows it now: its priority may have been changed and its estimate refreshed since.
+                    (self.row,) = q.read_jobs(self.con, 'id = ?', (self.id,))
             waited = time.monotonic() - began
-            if self.place_fd is not None:
+            if current.place is not None:
+                self.config = current.config
                 return waited
             if current.skip:
                 raise Skipped(current.skip)
-            changed = current.hold != hold and 'load' not in (current.hold, hold) or current.ignored != ignored
-            if update is None or time.monotonic() >= update or changed:
-                say(f"{self.name} {current.reason(self.row)}. It starts by itself; next update in "
-                    f"{q.duration(q.UPDATE_SECONDS)}.")
-                update, ignored = time.monotonic() + q.UPDATE_SECONDS, current.ignored
-            hold = current.hold
+            if current.ask and card is None:
+                card = gpu.read_card()          # outside the transaction: nobody waits for nvidia-smi
+                continue
+            card = None
+            news = (current.hold if current.hold not in ('load', 'slot', 'start') else 'slot', current.config.ignored)
+            if update is None or time.monotonic() >= update or news != said:
+                (self.row,) = q.read_jobs(self.con, 'id = ?', (self.id,))
+                say(f"{self.name} (priority {self.row['priority']}) {current.reason(self.row)}. It starts by itself; "
+                    f"next update in {q.duration(q.UPDATE_SECONDS)}.")
+                update, said = time.monotonic() + q.UPDATE_SECONDS, news
             if self.plan_link is not None:
                 self.plan_link.poll()
-            time.sleep(q.POLL_SECONDS)
+            time.sleep(q.POLL_SECONDS * (AFTER_POLLS if current.hold.startswith('after') else 1))
 
     def set_steps(self, steps: list[dict]):
         self.record(steps=steps)
@@ -397,16 +412,15 @@ class Wrapper:
             say(f"{self.name}: its {', '.join(fields)} not recorded ({error}); the job goes on")
 
     def run_commands(self, steps: list[Step], env: dict, ended=None) -> list[int]:
-        """Runs ``steps``' commands at the same time (one step: just it), each in its own process group at the job's
-        niceness with the place lock handed down (the place stays taken while anything holding it runs); returns
-        their exit codes (128 + signal when killed, 127 for a program that isn't there).  One command's output
+        """Runs ``steps``' commands at the same time (one step: just it), each in its own process group with the job's
+        lock handed down (should the wrapper be killed, the job counts until the last of them is gone); returns their
+        exit codes (128 + signal when killed, 127 for a program that isn't there).  One command's output
         passes straight through; several are each kept and shown whole, in order, once all have ended.
         ``ended(index, code)`` is called as each command ends (the job's steps then show which suite is done while
         the others still run)."""
         codes: list = [None] * len(steps)
         outputs: list = [None] * len(steps)
         running: list[tuple[int, subprocess.Popen]] = []
-        os.set_inheritable(self.place_fd, True)
         try:
             for index, step in enumerate(steps):
                 if callable(step.command):
@@ -418,8 +432,7 @@ class Wrapper:
                     child = subprocess.Popen(step.command, cwd=step.cwd, env={**env, **step.env},  # pylint: disable=consider-using-with
                                              stdout=outputs[index],
                                              stderr=None if outputs[index] is None else subprocess.STDOUT,
-                                             preexec_fn=q.child_setup(self.row['nice'], os.getpid()),
-                                             pass_fds=(self.place_fd,))
+                                             preexec_fn=q.child_setup(os.getpid()), pass_fds=(self.job_fd,))
                 except OSError as error:        # no such program: the step fails as a shell's would
                     say(f"{step.name}: {error}")
                     codes[index] = 127
@@ -490,6 +503,9 @@ class Wrapper:
         suite."""
         env = {key: value for key, value in os.environ.items() if key != JOB_ESTIMATE_ENV}
         env.update({JOB_ID_ENV: str(self.id), JOB_LABEL_ENV: self.row['name'], **OLD_QUEUE_OFF})
+        env.pop(gpu.BUDGET_ENV, None)       # another job's, when this one is started inside it
+        if self.row.get('vram'):
+            env[gpu.BUDGET_ENV] = f"{self.row['vram'] / self.processes:.0f}"
         self.deadline = None if timeout is None else time.monotonic() + timeout
         progress = [{'name': step.name, 'status': 'pending'} for step in steps]
         groups: list[list[int]] = []
@@ -537,17 +553,15 @@ class Wrapper:
             work = q.chain_seconds(work, actual, status, plan if isinstance(plan, dict) else None)
         with self.transaction():
             q.update(self.con, self.id, status=status, finished_ts=now, exit_code=code, result=result)
-            moved = self.con.execute("SELECT moved_ts FROM jobs WHERE id = ?", (self.id,)).fetchone()
-            self.con.execute("INSERT INTO history (job, kind, work, estimate, actual, status, finished_ts, moved) "
-                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            self.con.execute("INSERT INTO history (job, kind, work, estimate, actual, status, finished_ts) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
                              (self.id, self.row.get('kind'), json.dumps(work), self.row.get('estimate'), actual,
-                              status, now, int(moved is not None and moved['moved_ts'] is not None)))
+                              status, now))
             if isinstance(work, dict) and work.get('chains'):
                 q.refresh_estimates(self.con)    # what its chains took moves the live chains' estimates
-        for fd in (self.place_fd, self.job_fd):
-            if fd is not None:
-                os.close(fd)
-        self.place_fd = self.job_fd = None
+        if self.job_fd is not None:
+            os.close(self.job_fd)
+        self.job_fd = None
         try:        # the job's lock file has done its work (a late probe of it only recreates an empty file)
             q.lock_path(self.directory, f'job-{self.id}').unlink()
         except OSError:
@@ -684,12 +698,13 @@ def main_cli() -> Optional[Path]:
 
 def run_job(fields: dict, steps: list[Step], timeout: Optional[float] = None,
             on_timeout: Optional[Callable[[], str]] = None, after: Optional[Callable[[], None]] = None,
-            lines: Optional[tuple] = None, plan_link: Optional[PlanLink] = None) -> int:
+            lines: Optional[tuple] = None, plan_link: Optional[PlanLink] = None, processes: int = 1) -> int:
     """Joins, waits, runs ``steps`` and finishes one job; returns the exit code.  ``on_timeout``: running out of
-    time is a result (its text; exit 0); ``after``: runs inside the job's place once its steps ended (an archive);
+    time is a result (its text; exit 0); ``after``: runs inside the job once its steps ended (an archive);
     ``lines``: (file, total, unit) counted as the job's progress; ``plan_link``: ``--item``'s link, started once the
-    job joined and finished before the wrapper returns."""
+    job joined and finished before the wrapper returns; ``processes``: how many share the job's graphics memory."""
     wrapper = Wrapper()
+    wrapper.processes = processes
     try:
         return _run_job(wrapper, fields, steps, timeout, on_timeout, after, lines, plan_link)
     finally:
@@ -708,21 +723,26 @@ def _run_job(wrapper: 'Wrapper', fields: dict, steps: list[Step], timeout: Optio
         waited = wrapper.wait()
         row = wrapper.row
         est = '' if row.get('estimate') is None else f", estimated {q.duration(row['estimate'])}"
-        # ``--express`` in a queue with a max-job-length: it promised to be that short, and is stopped at it.
-        length = None if wrapper.queue is None else wrapper.queue.stops(row)
-        stopped_at = length is not None and (timeout is None or length < timeout)
-        if stopped_at:
-            timeout = length
-        say(f"{wrapper.name} starts ({row['place']}, nice {row['nice']}{est})"
+        # A ``run`` of priority 1 promised to be short, and is stopped when it isn't.
+        stops = jobline.stop_after(wrapper.config, {**row, 'timeout': timeout})
+        cut, timeout = stops != timeout, stops
+        share = wrapper.config.share(row['priority'])
+        outside = jobunit.enter(f"{row['name']}-{row['id']}", share)
+        vram = '' if not row.get('vram') else f", {gpu.gigabytes(row['vram'])} of graphics memory"
+        say(f"{wrapper.name} starts ({row['place']}, priority {row['priority']}{vram}{est})"
             + (f" after waiting {q.duration(waited)}" if waited >= 1 else '')
-            + (f"; --express: stopped at {q.duration(length)}" if stopped_at else ''))
+            + (f"; a run of priority 1 is stopped at {q.duration(stops)}" if cut else ''))
+        if outside is not None:
+            say(f"note: it runs without a processor share of its own ({outside})")
         began = time.monotonic()
         stop = threading.Event()
         if lines is not None:
             threading.Thread(target=count_lines, args=(*lines, stop), daemon=True).start()
         # A training's steps a second: sampled, judged against its normal, a notice when it turns SLOW (jobspeed).
         watch = jobspeed.Watch(wrapper.id, say, wrapper.directory)
-        threading.Thread(target=watch.run, args=(stop,), daemon=True).start()
+        card = jobunit.CardWatch(wrapper.id, row.get('vram'), outside is None, say, wrapper.directory)
+        for watcher in (watch, card):
+            threading.Thread(target=watcher.run, args=(stop,), daemon=True).start()
         try:
             code = wrapper.run_steps(steps, timeout)
         finally:
@@ -730,14 +750,16 @@ def _run_job(wrapper: 'Wrapper', fields: dict, steps: list[Step], timeout: Optio
         result = None
         if wrapper.timed_out:
             status = 'timeout'
-            if stopped_at:
-                result, code = f"stopped at {wrapper.queue.name}'s {q.duration(length)} (--express)", 124
+            if cut:
+                result, code = f"stopped at {q.duration(stops)}, as a run of priority 1 is", 124
             elif on_timeout is not None:
                 result, status, code = on_timeout(), 'completed', 0
             else:
                 code = 124
         elif wrapper.stopped is not None:
             status, code = 'interrupted', code or 128 + wrapper.stopped
+        elif code == gpu.OVER_BUDGET_CODE and row.get('vram'):
+            status, result = q.OVER_BUDGET, gpu.asked_text(row['vram'])
         else:
             status = 'completed' if code == 0 else 'failed'
         if after is not None and not wrapper.stopped:
@@ -798,19 +820,26 @@ def _common(parser: argparse.ArgumentParser, subtask: bool = True, desc: bool = 
                              "runs whatever becomes of the caller; `triforce job wait UNIT` watches it")
 
 
+def _priority_argument(parser: argparse.ArgumentParser, default: int):
+    parser.add_argument('--priority', type=parse_priority, default=default, metavar='N',
+                        help=f"0: needed now (the lead and the owner alone); 1: short and holding somebody up; 2: "
+                             f"normal; 3 and more: when there is room; the lowest starts first (default {default})")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='triforce job', description=__doc__.split('\n\n', maxsplit=1)[0])
     sub = parser.add_subparsers(dest='verb', required=True)
     run = sub.add_parser('run', help="run a command in the job queue (-- COMMAND...)")
     _common(run)
-    run.add_argument('--express', action='store_true',
-                     help="may take a queue with a max-job-length (express) whatever the estimate, and is stopped "
-                          "there at that length (`triforce job queues` shows the lengths)")
-    run.add_argument('--training', action='store_true',
-                     help="the command trains (a script around a training): it counts toward the machine's "
-                          "max-trainings and goes first in line, as `triforce train` and `triforce.lab.train` do")
+    _priority_argument(run, q.NORMAL)
+    run.add_argument('--vram', type=parse_memory, default=None, metavar='AMOUNT',
+                     help="the graphics memory the job may take, all its processes together (6G, 900M): a training "
+                          "holds itself to it; default: what the last runs of the same setup took")
+    run.add_argument('--vram-processes', type=int, default=1, metavar='N',
+                     help="how many processes of the job share --vram at the same time, each an equal part")
     run.add_argument('--after', type=job_ids, action='append', default=[], metavar='JOB[,JOB]',
-                     help="wait in line, taking no place, until these jobs (their ids) have ended, however they ended")
+                     help="only for a job that needs these jobs' results: it is passed in the line until they (their "
+                          "ids) have ended, however they ended")
     run.add_argument('--after-ok', action='store_true',
                      help="with --after: each must have completed, else this job ends skipped without running "
                           f"(exit {SKIPPED_CODE})")
@@ -831,51 +860,48 @@ def build_parser() -> argparse.ArgumentParser:
     _common(golden, subtask=False, desc=False)
     golden.add_argument('--subtask', default=None, help="default: the version raced (or the --models-dir team)")
     golden.add_argument('--desc', default=None)
-    golden.add_argument('--timeout', type=parse_duration, required=True,
-                        help="how long the race may run: its estimate (under a queue's max-job-length, e.g. "
-                             "express's 10m, it may take that queue)")
+    _priority_argument(golden, q.NORMAL)
+    golden.add_argument('--timeout', type=parse_duration, required=True, help="how long the race may run: its estimate")
     golden.add_argument('--out', default=None, help="the replays' folder (default runs/golden/<yymmdd-hhmmss>)")
     golden.add_argument('--count', type=int, default=1, help="golden paths raced, each from its own seeds")
     golden.add_argument('--version', default=None,
                         help="the version the race lands (its replays archived under it; default the checkout's "
                              "VERSION: a replay's META says the version of the code that played)")
     _item_arguments(golden)
-    builder = sub.add_parser('build', help="maturin develop --release in this checkout (tools lane), then its stamp")
+    builder = sub.add_parser('build', help="maturin develop --release in this checkout, then its stamp")
     _common(builder, subtask=False, desc=False)
+    _priority_argument(builder, q.SHORT)
     builder.add_argument('--timeout', type=parse_duration, default=None)
-    test = sub.add_parser('test', help="test suites in this checkout, run side by side (tools lane)")
+    test = sub.add_parser('test', help="test suites in this checkout, run side by side")
     test.add_argument('suites', nargs='+', choices=(*SUITES, 'all'), metavar='SUITE',
                       help=f"one or more of {', '.join(SUITES)}; all: the four")
     _common(test, subtask=False, desc=False)
     test.add_argument('--build', action='store_true', help="build first, as one entry with both steps")
+    _priority_argument(test, q.SHORT)
     test.add_argument('--timeout', type=parse_duration, default=None)
     setup = sub.add_parser('setup', help="a worktree ../triforce-<branch> with its links, venv and build")
     setup.add_argument('branch')
     setup.add_argument('--from', dest='start', default='main')
     setup.add_argument('--agent', default=None, help="default: the branch")
+    _priority_argument(setup, q.SHORT)
     setup.add_argument('--frozen-lock', action='store_true',
                        help="install the start's uv.lock as it stands though it is behind its pyproject.toml (the tags "
                             "before 2.0.2.0; those from 2.0.0.16 on then lack pytest-xdist)")
     show = sub.add_parser('list', help="the queue: running, waiting and recently finished jobs")
     show.add_argument('--all', action='store_true', help="every finished job, not only the last hour's")
     show.add_argument('--calibration', action='store_true', help="estimates against actual times, per kind")
-    top = sub.add_parser('top', help="move a waiting job to the top of its own line (the owner's; agents don't use "
-                                     "it on their own work), or back to its own place (--undo)")
-    top.add_argument('job', type=int, help="the job's id (triforce job list)")
-    top.add_argument('--undo', action='store_true', help="back to its own place in the line")
-    queues = sub.add_parser('queues', help="the queues in force (queue_dir()/queues.yaml, the owner's to edit): what "
-                                           "runs, what waits, which are open")
-    queues.add_argument('--init', action='store_true',
-                        help="write the default file first (never over one that is there)")
+    number = sub.add_parser('priority', help="give a waiting job another number (your own; the lead and the owner any)")
+    number.add_argument('job', type=int, help="the job's id (triforce job list)")
+    number.add_argument('priority', type=parse_priority, metavar='N', help="0 to 65535, the lowest starts first")
+    number.add_argument('--agent', required=True, help="your name, as the job was queued with")
     doctor = sub.add_parser('doctor', help="the checks every job start makes, for a checkout (exit 1 on a red flag)")
     doctor.add_argument('path', nargs='?', default='.', help="a folder of the checkout (default this one)")
     past = sub.add_parser('history', help="every job that ended: when it queued, started and ended, where it ran")
     past.add_argument('--since', type=parse_duration, default=None, metavar='DURATION',
                       help="only jobs that ended within this long (24h, 90m); default: all")
     past.add_argument('--agent', default=None, help="only this agent's jobs")
-    past.add_argument('--metrics', action='store_true',
-                      help="the lanes against what the jobs really took, and the kinds of job that are always quick")
-    past.add_argument('--json', action='store_true', help="the rows (or the metrics) as JSON")
+    past.add_argument('--waits', action='store_true', help="how long the jobs of each priority waited, not the jobs")
+    past.add_argument('--json', action='store_true', help="the rows (or the waits) as JSON")
     wait = sub.add_parser('wait', help="wait for detached jobs (--detach) to end; safe to stop and start again")
     wait.add_argument('units', nargs='+', metavar='UNIT',
                       help="the unit names --detach said on stderr (its stdout is the job's id)")
@@ -924,7 +950,8 @@ def detach(args, head: list[str], extra: list[str]) -> int:
     command = [*(arg for arg in head if arg != '--detach'), *(['--', *extra] if extra else [])]
     # Not the caller's job's: the unit runs outside it (a training queued from inside a job, a job --after the caller).
     env = [f'--setenv={key}={value}' for key, value in os.environ.items()
-           if '\n' not in value and key not in (JOB_ID_ENV, JOB_LABEL_ENV)]
+           if '\n' not in value and key not in (JOB_ID_ENV, JOB_LABEL_ENV, gpu.BUDGET_ENV, 'SYSTEMD_EXEC_PID',
+                                                'INVOCATION_ID')]
     # ``-P``: the unit starts in the caller's folder, which must not be searched for modules (an old-version tree's
     # own ``triforce`` package there would shadow this one: "No module named triforce.job", Nov 23).
     subprocess.run(['systemd-run', '--user', '--collect', '--quiet', f'--unit={unit}',
@@ -1155,8 +1182,8 @@ def checkout_flags(root: Path, module: bool = True) -> list[dict]:
     return flags
 
 
-def _fields(args, verb: str, lane: str, kind: str, command: list, cwd: Path, nice: int, subtask: Optional[str],
-            description: str, **extra) -> dict:
+def _fields(args, verb: str, kind: str, command: list, cwd: Path, subtask: Optional[str], description: str,
+            **extra) -> dict:
     """A job's row as it joins the line, with its checkout's flags (``checkout_flags``: a build or a suite builds or
     tests the module, so its stamp is not looked at), each also said."""
     facts = q.git_facts(cwd)
@@ -1165,8 +1192,9 @@ def _fields(args, verb: str, lane: str, kind: str, command: list, cwd: Path, nic
     for entry in flags:
         say(f"{'RED FLAG' if entry['level'] == 'red' else 'note'} {entry['code']}: {entry['text']}")
     return {'agent': args.agent, 'task': args.task, 'subtask': subtask, 'description': description, 'verb': verb,
-            'lane': lane, 'kind': kind, 'name': q.job_label(args.agent, args.task, subtask), 'command': command,
-            'cwd': str(cwd), **facts, 'nice': max(nice, os.nice(0)), 'flags': flags, **extra}
+            'priority': args.priority, 'kind': kind, 'name': q.job_label(args.agent, args.task, subtask),
+            'command': command,
+            'cwd': str(cwd), **facts, 'flags': flags, **extra}
 
 
 def cmd_doctor(args) -> int:
@@ -1255,10 +1283,81 @@ def _estimate(work: dict) -> float:
         con.close()
 
 
+def settings() -> jobline.Config:
+    """The settings in force, as the line goes by them (``jobline.load_config``)."""
+    con = q.connect()
+    try:
+        with q.transaction(con, q.LOCKED_SECONDS, say):
+            return jobline.load_config(q.queue_dir(), con)
+    finally:
+        con.close()
+
+
+def check_priority(args, seconds: Optional[float]):
+    """``jobline.check_priority`` for a job expected to take ``seconds`` (None: nobody knows), stopped at its
+    ``--timeout``."""
+    known = [value for value in (seconds, getattr(args, 'timeout', None)) if value is not None]
+    try:
+        jobline.check_priority(settings(), args.priority, args.agent, args.verb, min(known, default=jobline.FOREVER))
+    except jobline.PriorityError as error:
+        raise JobError(str(error)) from error
+
+
+MEASURE = """\
+the queue doesn't know how much graphics memory this training takes: no run of its setup on this code is on record.
+Measure it in a minute or two, with the same command and room to spare:
+    triforce job run --priority 1 --timeout 4m --vram 14G ... -- COMMAND
+It is stopped after its first iterations and its peak goes on record. Then queue the same command without --vram (a run
+of the lab goes on from there with --resume NAME/RUN). Or say with --vram what it may take: too little ends the run."""
+
+
+def card_need(args, card: Optional[dict], training: bool) -> tuple[Optional[float], Optional[str]]:
+    """(the graphics memory the job may take in megabytes, None for a job that uses no card; the setup its record
+    answers for): ``--vram``, else what the last runs of the setup took (``jobqueue.recorded_need``), else what its tool
+    is taken to need at first (``gpu.setup``).  Refused: a training that has none of them, and more than all jobs
+    together may take.  ``card``: the tool's setup, None for one that said it uses no card."""
+    key = None if card is None else card['key']
+    need, said, total = args.vram, None, settings().memory
+    if need is None and card is not None:
+        con = q.connect()
+        try:
+            record, short = q.recorded_need(con, key, total), q.unsettled(con, key)
+        finally:
+            con.close()
+        if record is not None:
+            need = record[0] or None
+            said = f"as the last runs of this setup took ({', '.join(f'#{job}' for job in record[1])})"
+        elif card.get('first') is not None:
+            need, said = card['first'], "until a run of this setup is on record"
+        elif training:
+            raise JobError(MEASURE + ('' if short is None else
+                                      f"\n#{short[0]} trained {short[1]} iterations of it, {q.SETTLED_ITERATIONS} are "
+                                      f"needed: give it a longer --timeout."))
+    if need is not None and said is not None:
+        say(f"graphics memory: {gpu.gigabytes(need)}, {said}")
+    if need is not None and need > total:
+        raise JobError(f"{gpu.gigabytes(need)} of graphics memory: all jobs together have {gpu.gigabytes(total)}, so "
+                       f"it could never start")
+    return need, key
+
+
+def _typical(name: str) -> Optional[float]:
+    con = q.connect()
+    try:
+        return q.typical_seconds(con, name)
+    finally:
+        con.close()
+
+
 def check_run(args) -> list[int]:
-    """What ``run`` refuses before anything starts (``--detach`` before its unit): ``--after-ok`` without
+    """What ``run`` refuses before anything starts (``--detach`` before its unit): a priority the caller may not use,
+    ``--vram-processes`` without ``--vram`` or under 1; ``--after-ok`` without
     ``--after``; an ``--after`` id the queue has no job of; inside a job, a ``--after`` on that job, itself or through
     the ``--after`` of the jobs it names (it would wait for its own end).  Returns the ``--after`` ids."""
+    if args.priority == q.URGENT or args.timeout is not None:
+        check_priority(args, args.timeout)
+    if args.vram_processes < 1 or (args.vram_processes > 1 and args.vram is None):
+        raise JobError("--vram-processes N goes with --vram, and N is 1 or more")
     after = sorted({job_id for ids in args.after for job_id in ids})
     if args.after_ok and not after:
         raise JobError("--after-ok goes with --after")
@@ -1288,7 +1387,7 @@ def check_run(args) -> list[int]:
 
 
 # A command that names a training's entry point trains, whatever runs it (``bash -c '... -m triforce.lab.train ...'``):
-# it is a training without --training (Dec 18: a script's training is a training of the GPU's like any other).
+# its graphics memory must be known like any other training's.
 TRAINING_COMMAND = re.compile(r'(?<![\w.])triforce\.(?:lab\.)?train(?![\w.])|(?<![\w.])train_round\.py(?!\w)'
                               r'|(?<![\w.-])(?:triforce|tf)(?:\s+--models-dir[= ]\S+)?\s+train(?![\w-])')
 
@@ -1305,36 +1404,33 @@ def cmd_run(args, command: list[str]) -> int:
     cwd = Path.cwd()
     found = tool_of(command, cwd)
     kind, work, estimate = 'script', None, args.timeout
+    card = gpu.command_setup(command, q.git_facts(cwd)['commit_id'])
     if found is not None:
         answer = ask_work(command, cwd)
         if isinstance(answer, int):
             return answer
         kind, work = answer['kind'], answer['work'] or None
+        if 'card' in answer and kind != 'script':       # a tool of an older checkout doesn't say
+            card = answer['card']
         if work is not None:
             estimate = round(_estimate(work), 1)
     if work is None and args.timeout is None:
         raise JobError("the queue can't measure this command (a script, a tool's subcommand without a work amount, "
                        "an old version's tool): give --timeout, its duration (e.g. --timeout 40m)")
-    if kind != q.TRAINING_KIND and (args.training or trains(command)):
-        if not args.training:
-            say("note: the command runs a training: it is queued as one (one of the machine's max-trainings, first in "
-                "line)")
-        kind = q.TRAINING_KIND
+    training = kind == q.TRAINING_KIND or trains(command)
+    check_priority(args, estimate)
     parent = jobs.job_id()
-    if parent and kind == q.TRAINING_KIND:
-        raise JobError(f"a training inside job #{parent} would wait for a training slot its job may hold: run it as "
-                       f"the job's own command, or queue it with --detach")
-    probe = {'express': args.express, 'estimate': estimate}
-    length = next((stop for queue in q.load_config().queues if (stop := queue.stops(probe))), None)
-    if length is not None:
-        say(f"note: --express with an estimate over {q.duration(length)}: stopped at {q.duration(length)} if it takes "
-            f"a place with that max-job-length")
-    fields = _fields(args, 'run', q.JOBS_LANE, kind, command, cwd, RUN_NICE, args.subtask, description,
-                     work=work, estimate=estimate, express=int(args.express), timeout=args.timeout,
+    if parent and training:
+        raise JobError(f"a training inside job #{parent} would wait for the slot and the graphics memory its own job "
+                       f"holds: run it as the job's own command, or queue it with --detach")
+    vram, key = card_need(args, card, training)
+    fields = _fields(args, 'run', q.TRAINING_KIND if training else kind, command, cwd, args.subtask, description,
+                     work=work, estimate=estimate, timeout=args.timeout, vram=vram, vram_key=key,
                      after=after or None, after_ok=int(args.after_ok) if after else None)
     lines = None if args.progress_lines is None else (cwd / args.progress_lines, args.total, args.unit)
     link = plan_link(args)
-    return run_job(fields, [Step('run', command, cwd)], args.timeout, lines=lines, plan_link=link)
+    return run_job(fields, [Step('run', command, cwd)], args.timeout, lines=lines, plan_link=link,
+                   processes=args.vram_processes)
 
 
 def cmd_progress(args) -> int:
@@ -1383,8 +1479,11 @@ def cmd_golden(args, extra: list[str]) -> int:
     answer = ask_work(command, root)
     if isinstance(answer, int):
         return answer
-    fields = _fields(args, 'golden', q.JOBS_LANE, 'golden', command, root, RUN_NICE, subtask, description,
-                     work=None, estimate=args.timeout, express=0, timeout=args.timeout)
+    check_priority(args, args.timeout)
+    args.vram = None
+    vram, key = card_need(args, answer.get('card'), False)
+    fields = _fields(args, 'golden', 'golden', command, root, subtask, description, work=None, estimate=args.timeout,
+                     timeout=args.timeout, vram=vram, vram_key=key)
 
     archiver = root / 'scripts' / 'archive_replays.py'
     # An older checkout's archiver has no --version (it names by META, as before); this one's files the race as the
@@ -1468,8 +1567,9 @@ def cmd_build(args, extra: list[str]) -> int:
     check_command(extra, options=True)
     root = _tools_root()
     steps = build_steps(root, extra)
-    fields = _fields(args, 'build', q.TOOLS_LANE, 'build', steps[0].command, root, TOOL_NICE, None,
-                     f"Build of {root.name}.", timeout=args.timeout)
+    check_priority(args, None)
+    fields = _fields(args, 'build', 'build', steps[0].command, root, None, f"Build of {root.name}.",
+                     timeout=args.timeout, estimate=_typical('build'))
     return run_job(fields, steps, args.timeout)
 
 
@@ -1482,12 +1582,14 @@ def cmd_test(args, extra: list[str]) -> int:
     steps = (build_steps(root, []) if args.build else []) + test_steps(root, suites, extra)
     named = 'all' if suites == list(SUITES) else '+'.join(suites)
     subtask = f"{named}{'+build' if args.build else ''}"
-    # A full suite (python's eight pytest workers, rust's test programs six at a time): one at a time (``max-suites``).
-    kind = q.SUITE_KIND if {'python', 'rust'} & set(suites) else 'test'
-    fields = _fields(args, 'test', q.TOOLS_LANE, kind, [part for step in steps if not callable(step.command)
-                                                       for part in (step.command + [';'])][:-1],
-                     root, TOOL_NICE, subtask, f"{'Build, then the ' if args.build else 'The '}"
-                     f"{', '.join(suites)} tests of {root.name}.", timeout=args.timeout)
+    check_priority(args, None)
+    args.vram = None
+    vram, key = card_need(args, {'key': 'suite python', 'first': SUITE_MB} if 'python' in suites else None, False)
+    fields = _fields(args, 'test', 'test', [part for step in steps if not callable(step.command)
+                                            for part in (step.command + [';'])][:-1],
+                     root, subtask, f"{'Build, then the ' if args.build else 'The '}"
+                     f"{', '.join(suites)} tests of {root.name}.", timeout=args.timeout,
+                     estimate=_typical(f'test {subtask}'), vram=vram, vram_key=key)
     return run_job(fields, steps, args.timeout)
 
 
@@ -1504,6 +1606,7 @@ def cmd_setup(args) -> int:
         raise JobError(f"{target} exists")
     args.agent = args.agent or args.branch
     args.task = 'setup'
+    check_priority(args, None)
 
     def link() -> int:
         # With the shared store (``triforce.paths.store_exists``) a worktree gets no links and no models folder: its
@@ -1536,10 +1639,10 @@ def cmd_setup(args) -> int:
              Step('build requirement', ['uv', 'pip', 'install', '--python', venv_python, BUILD_REQUIREMENT], target),
              Step('install', libraries.sync_command(args.frozen_lock), target),
              *build_steps(target, [], has(f'{build.VIDEO.project}/pyproject.toml'), has('crates/tools/Cargo.toml'))]
-    fields = _fields(args, 'setup', q.TOOLS_LANE, 'setup',
+    fields = _fields(args, 'setup', 'setup',
                      ['triforce', 'job', 'setup', args.branch, '--from', args.start,
-                      *(['--frozen-lock'] if args.frozen_lock else [])], main, TOOL_NICE, args.branch,
-                     f"Worktree {target.name} from {args.start}: links, venv and build.")
+                      *(['--frozen-lock'] if args.frozen_lock else [])], main, args.branch,
+                     f"Worktree {target.name} from {args.start}: links, venv and build.", estimate=_typical('setup'))
     code = run_job(fields, steps)
     if code == 0:
         print(f"{target} is ready: cd {target}")
@@ -1559,21 +1662,23 @@ def cmd_list(args) -> int:
             print('rates: ' + ', '.join(f"{unit} {rate:.3g} s (default {q.DEFAULT_RATES[unit]:.3g})"
                                         for unit, rate in rates.items()))
             return 0
+        jobline.refresh_card(con, say)
         with q.transaction(con, q.LOCKED_SECONDS, say):
             now = time.time()       # once the lock is ours: a wait for a locked database leaves no stale time
             q.sweep(con, q.queue_dir(), now)
             since = 0.0 if args.all else now - q.RECENT_SECONDS
             jobs = q.read_jobs(con, "status IN ('queued', 'running') OR finished_ts >= ?", (since,))
-            state = q.survey(con, q.queue_dir(), now, jobs)
+            state = jobline.survey(con, q.queue_dir(), now, jobs)
         speeds = {job['id']: speed_lines(con, job) for job in jobs if job.get('speed')}
     finally:
         con.close()
     running = [job for job in jobs if job['status'] == 'running']
-    waiting = [*q.line(jobs, q.JOBS_LANE, now), *q.line(jobs, q.TOOLS_LANE, now)]
-    places = {job['id']: place for lane in (q.JOBS_LANE, q.TOOLS_LANE)       # a job held by --after or a slot: none
-              for job, place in q.numbered(q.line(jobs, lane, now))}
+    places = {job['id']: place for job, place in jobline.numbered(jobs)}
+    waiting = [job for job, _ in jobline.numbered(jobs)]
     ended = sorted((job for job in jobs if job['status'] in q.ENDED), key=lambda job: -(job['finished_ts'] or 0))
-    print(f"queues: {state.summary()}")
+    print(state.summary())
+    if state.first():
+        print(state.first())
     if state.config.warning():
         print(f"WARNING: {state.config.warning()}")
     for title, group in (('running', running), ('waiting', waiting), ('finished', ended)):
@@ -1581,9 +1686,9 @@ def cmd_list(args) -> int:
             continue
         print(f"{title}:")
         for job in group:
-            lines = q.describe(job, now, places.get(job['id']), state.config)
+            lines = q.describe(job, now, places.get(job['id']))
             if job['status'] == 'queued':
-                lines.insert(3, job.get('waits') or state.waits(job))
+                lines.insert(3, job['waits'])
             lines[3:3] = [*speeds.get(job['id'], []), *([health_line(job)] if health_line(job) else [])]
             print(f"  #{job['id']} {lines[0]}")
             for line in lines[1:]:
@@ -1607,52 +1712,35 @@ def speed_lines(con, job: dict) -> list[str]:
 
 def cmd_history(args) -> int:
     """``triforce job history``: the queue's record of every ended job (``jobqueue.past``), newest last; with
-    ``--metrics`` what the owner checks from it (``jobqueue.lane_metrics``)."""
+    ``--waits`` how long each priority waited (``jobqueue.waits_by_number``)."""
     con = q.connect()
     try:
         rows = q.past(con, None if args.since is None else time.time() - args.since, args.agent)
-        with q.transaction(con, q.LOCKED_SECONDS, say):
-            config = q.load_config(q.queue_dir(), con)
     finally:
         con.close()
-    if args.metrics:
-        metrics = q.lane_metrics(rows, config)
+    if args.waits:
+        waits = q.waits_by_number(rows)
         if args.json:
-            print(json.dumps(metrics, indent=1))
+            print(json.dumps(waits, indent=1))
             return 0
-        limited = [queue for queue in config.queues if queue.max_job_length is not None]
-        others = [queue for queue in config.lane(q.JOBS_LANE) if queue.max_job_length is None]
-        shortest = min((queue.max_job_length for queue in limited), default=None)
-        for title, key, queues in (
-                (f"in {' or '.join(f'{queue.name} (at most {q.short(queue.max_job_length)})' for queue in limited)}"
-                 f" but ran longer", 'express_long', limited),
-                (f"in {' or '.join(queue.name for queue in others)} but ran {q.duration(shortest)} or less",
-                 'regular_short', others)):
-            if shortest is None:
-                break
-            total = sum(metrics['jobs'].get(queue.name, 0) for queue in queues)
-            print(f"{title}: {len(metrics[key])} of {total} jobs")
-            for row in metrics[key]:
-                print(f"  #{row['id']} {row['name']}  ran {q.short(row['ran'])} (estimated "
-                      f"{q.short(row['estimate'])}{', asked --express' if row['express'] else ''})  {row['what']}")
-        print(f"kinds of job always out of the queue within {q.duration(q.QUICK_SECONDS)} of joining it "
-              f"({q.QUICK_JOBS} jobs or more): {len(metrics['always_quick'])}")
-        for group in metrics['always_quick']:
-            print(f"  {group['what']}: {group['jobs']} jobs, longest {q.short(group['longest'])} "
-                  f"(waited at most {q.short(group['waited'])})")
+        print(f"{'priority':>8s} {'jobs':>5s} {'median wait':>12s} {'9 in 10 under':>14s} {'longest':>8s}")
+        for row in waits:
+            print(f"{row['priority']:8d} {row['jobs']:5d} {q.short(row['median']):>12s} {q.short(row['most']):>14s} "
+                  f"{q.short(row['longest']):>8s} (#{row['job']})")
         return 0
     if args.json:
         print(json.dumps(rows, indent=1))
         return 0
-    print(f"{'id':>5s} {'queued':19s} {'waited':>7s} {'ran':>7s} {'est':>7s} {'place':10s} {'status':11s} job / command")
+    print(f"{'id':>5s} {'queued':19s} {'waited':>7s} {'ran':>7s} {'est':>7s} {'priority':>8s} {'place':10s} "
+          f"{'card':>7s} {'status':11s} job / command")
     for row in rows:
         print(f"{row['id']:5d} {(q.iso(row['queued_ts']) or '?')[:19]:19s} {q.short(row['waited']):>7s} "
-              f"{q.short(row['ran']):>7s} {q.short(row['estimate']):>7s} {row['place'] or '-':10s} "
+              f"{q.short(row['ran']):>7s} {q.short(row['estimate']):>7s} "
+              f"{'-' if row['priority'] is None else row['priority']:>8} {row['place'] or '-':10s} "
+              f"{'-' if not row['gpu_peak_mb'] else gpu.gigabytes(row['gpu_peak_mb']):>7s} "
               f"{row['status']:11s} {row['name']}  {row['what']}")
         for line in q.flag_lines(row):
             print(f"{'':5s} {line}")
-        if row.get('moved_ts') is not None:
-            print(f"{'':5s} {q.MOVED_MARK} at {(q.iso(row['moved_ts']) or '?')[:19]}")
     return 0
 
 
@@ -1698,11 +1786,10 @@ def cmd_speed(args) -> int:
                 continue
             end = 'running' if job['status'] == 'running' else (q.iso(job.get('finished_ts')) or '?')[:16]
             print(f"#{job['id']} {job.get('name')} [{report.get('shape')}] {job['status']}")
-            last = '' if report.get('gpu_mb') is None else f" (last {report['gpu_mb'] / 1024:.1f} GB)"
-            gpu = ('' if report.get('gpu_peak_mb') is None else
-                   f", GPU memory peak {report['gpu_peak_mb'] / 1024:.1f} GB{last}")
+            peak = job.get('gpu_peak_mb')
             print(f"    {(q.iso(job.get('admitted_ts')) or '?')[:16]} to {end}, {report.get('steps') or 0:,.0f} steps"
-                  + gpu + ('' if not report.get('backfilled') else ' (backfilled from its run folder: no load average)'))
+                  + ('' if peak is None else f", GPU memory peak {gpu.gigabytes(peak)}")
+                  + ('' if not report.get('backfilled') else ' (backfilled from its run folder: no load average)'))
             line = jobspeed.final_line(con, job) or ''
             print(f"    {line.split(' speed: ', 1)[-1]}")
             if job['status'] == 'running':
@@ -1712,51 +1799,25 @@ def cmd_speed(args) -> int:
     return 0
 
 
-def cmd_top(args) -> int:
-    """``triforce job top ID [--undo]``: the waiting job to the top of its own line, or back to its place
-    (``jobqueue.move_to_top``); prints that line as it now stands, numbered as ``list`` numbers it (a job held by its
-    ``--after`` jobs or a slot has no number).  A job that isn't waiting is an error naming its status."""
-    con = q.connect()
+def cmd_priority(args) -> int:
+    """``triforce job priority ID N --agent A`` (``jobline.set_priority``); prints the line as it then stands."""
+    directory = q.queue_dir()
+    con = q.connect(directory)
     try:
         try:
-            job = q.move_to_top(con, args.job, undo=args.undo)
-        except q.MoveError as error:
+            job = jobline.set_priority(con, directory, args.job, args.priority, args.agent)
+        except jobline.PriorityError as error:
             raise JobError(str(error)) from error
         with q.transaction(con, q.LOCKED_SECONDS, say):
             now = time.time()
-            q.sweep(con, q.queue_dir(), now)
-            jobs = q.read_jobs(con, "status IN ('queued', 'running')")
-            state = q.survey(con, q.queue_dir(), now, jobs)
-    finally:
-        con.close()
-    what = 'back to its own place in' if args.undo else 'moved to the top of'
-    print(f"#{job['id']} {job.get('name') or '?'} {what} the {job['lane']} line; the line now:")
-    for waiting, place in q.numbered(q.line(jobs, job['lane'], now)):
-        print(f"  {f'{place:2d}.' if place else ' -.'} #{waiting['id']} {waiting.get('name') or '?'}  "
-              f"{q.tags(waiting, now, place, state.config)}")
-    return 0
-
-
-def cmd_queues(args) -> int:
-    """``triforce job queues [--init]``: the queues in force (``jobqueue.survey``: where they come from, the ignored
-    file's warning, the load reading, each queue open or closed with why, what runs and waits; each line in the order
-    it starts, with what each job waits for); ``--init`` writes the default file first (``write_default_config``,
-    never over one that is there)."""
-    directory = q.queue_dir()
-    if args.init:
-        try:
-            print(f"wrote {q.write_default_config(directory)}: edit and save it, every waiting job reads it")
-        except FileExistsError as error:
-            raise JobError(f"{q.config_path(directory)} is there already: edit it, or move it away first") from error
-    con = q.connect(directory)
-    try:
-        with q.transaction(con, q.LOCKED_SECONDS, say):
-            now = time.time()
             q.sweep(con, directory, now)
-            state = q.survey(con, directory, now)
+            state = jobline.survey(con, directory, now)
     finally:
         con.close()
-    print('\n'.join(state.lines(now)))
+    print(f"#{job['id']} {job.get('name') or '?'} has priority {args.priority}; the line now:")
+    for waiting, place in jobline.numbered(state.jobs):
+        print(f"  {f'{place:2d}.' if place else ' -.'} #{waiting['id']} {waiting.get('name') or '?'}  "
+              f"{q.tags(waiting, now, place)}")
     return 0
 
 
@@ -1769,16 +1830,15 @@ def main(argv=None) -> int:
             return detach(args, head, extra)
         if args.verb == 'run':
             return cmd_run(args, extra)
-        if extra and args.verb in ('setup', 'list', 'progress', 'history', 'wait', 'doctor', 'top', 'queues',
-                                   'speed'):
+        if extra and args.verb in ('setup', 'list', 'progress', 'history', 'wait', 'doctor', 'priority', 'speed'):
             raise JobError(f"{args.verb} takes nothing after --")
         verbs = {'golden': cmd_golden, 'build': cmd_build, 'test': cmd_test}
         if args.verb in verbs:
             return verbs[args.verb](args, extra)
         return {'setup': cmd_setup, 'list': cmd_list, 'progress': cmd_progress, 'history': cmd_history,
-                'wait': cmd_wait, 'doctor': cmd_doctor, 'top': cmd_top, 'queues': cmd_queues,
+                'wait': cmd_wait, 'doctor': cmd_doctor, 'priority': cmd_priority,
                 'speed': cmd_speed}[args.verb](args)
-    except JobError as error:
+    except (JobError, q.OldQueue) as error:
         print(f"triforce job: error: {error}", file=sys.stderr)
         return 2
 

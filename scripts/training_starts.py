@@ -27,7 +27,7 @@ another model than the tasks' ``arrivals_from``, a route or walk changed since t
 Read-only. Run it from the checkout whose code trains (its venv: the state loader, the route and the task loader are
 that code's), through the queue (it loads every start state once):
 
-    triforce job run --express --agent A --task T --subtask starts --desc '...' --timeout 20m -- \\
+    triforce job run --priority 1 --agent A --task T --subtask starts --desc '...' --timeout 20m -- \\
       .venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 \\
       --train new=tree:. --family boss-gleeok@d3first --out target/preflight/gleeok.md
 

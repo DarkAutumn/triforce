@@ -16,6 +16,8 @@ from typing import Optional
 import numpy as np
 import torch
 
+from .. import gpu
+from ..jobs import card_short
 from ..lean import GRID_ROW, GRID_TABLE, NARROW, once_each
 from ..nets.serve import flag
 
@@ -28,8 +30,8 @@ STAGED_ENV = 'TRIFORCE_REHEARSE_STAGED'
 # ``TRIFORCE_REHEARSE_CARD=0``: the lean update leaves the rows in host memory (a run that shares the card and should
 # leave the room to the other). The same draws either way.
 CARD_ENV = 'TRIFORCE_REHEARSE_CARD'
-# The card's memory ``place`` leaves free beside the rows: what the desktop and the network server still ask for.
-PLACE_MARGIN = 2 << 30
+# What ``place`` leaves beside the rows: the allocator's cache lies in other pieces with them there.
+PLACE_MARGIN = 128 << 20
 
 
 class Rehearsal:
@@ -83,7 +85,6 @@ class Rehearsal:
         self._copied: Optional[torch.cuda.Event] = None
         self.table: Optional[torch.Tensor] = None       # the different grids, on the device (``number_grids``)
         self.placed: Optional[dict] = None      # where the rows are and why (``place``)
-        self._tries: Optional[int] = 0          # updates that asked for the card; None: not asked again
 
     def number_grids(self, device):
         """From now on a draw holds its rows' grid numbers and the table of the different grids (``lean.once_each``)."""
@@ -91,41 +92,36 @@ class Rehearsal:
         self.obs[GRID_ROW] = number.cpu()
 
     def place(self, device) -> Optional[dict]:
-        """Moves the rows into the GPU's memory once it has room for them and ``PLACE_MARGIN`` more; until then they
-        stay in host memory, which is said once: the same draws either way, only slower. Called after every update: by
-        the first one's end torch holds what an update needs, so the free memory is what is really left, and a card
-        full of another job's tensors empties again. Returns ``placed``: whether they are on the card, their size and
-        what was free in GB, the update it was settled after, and why not. None on the CPU."""
+        """Moves the rows into the GPU's memory when the job's own has room for them and ``PLACE_MARGIN`` more
+        (``gpu.room``: whatever else is on the card, so one recipe is one size); else they stay in host memory, which is
+        said: the same draws either way, only slower. Called after every update and settled at the first: by its end
+        torch has held what an update needs. Returns ``placed``: whether they are on the card, their size and the room
+        in GB, and why not. None on the CPU."""
         if torch.device(device).type != 'cuda':
             return None
-        if self._tries is None:
+        if self.placed is not None:
             return self.placed
-        self._tries += 1
         size = sum(v.numel() * v.element_size() for v in self._tensors().values())
-        free = torch.cuda.mem_get_info(device)[0]
-        found = {'card': False, 'gb': round(size / 2 ** 30, 2), 'free_gb': round(free / 2 ** 30, 2),
-                 'update': self._tries}
+        room = gpu.room(device)
+        found = {'card': False, 'gb': round(size / 2 ** 30, 2), 'room_gb': round(room / 2 ** 30, 2)}
         if not flag(CARD_ENV, True):
-            found['why'], self._tries = f"{CARD_ENV}=0", None
-        elif size + PLACE_MARGIN > free:
-            found['why'] = f"no room beside the {PLACE_MARGIN / 2 ** 30:g} GB kept free"
+            found['why'] = f"{CARD_ENV}=0"
+        elif size + PLACE_MARGIN > room:
+            found['why'] = "the job's graphics memory has no room for them"
+            card_short((size + PLACE_MARGIN) / gpu.MB, "the rehearsal's rows")
         else:
             try:
                 self.obs, self.masks, self.joint, self.value = (
                     {k: v.to(device) for k, v in self.obs.items()}, self.masks.to(device), self.joint.to(device),
                     None if self.value is None else self.value.to(device))
                 self._buffers, found['card'] = None, True
-            except torch.OutOfMemoryError:      # another process was quicker, or this one's own cap is lower
-                found['why'] = 'the card had no room for them after all'
-            self._tries = None
-        if self.placed is None and not found['card']:
+            except torch.OutOfMemoryError:      # other programs fill the card itself
+                found['why'] = 'the card had no room for them'
+        if not found['card']:
             print(f"triforce: warning: the rehearsal's rows stay in host memory, so every update is slower: "
-                  f"{found['why']} (they need {found['gb']} GB, {found['free_gb']} GB is free)", flush=True)
-        elif self.placed is not None and found['card']:
-            print(f"triforce: the rehearsal's rows are on the card since update {found['update']}", flush=True)
-        if self.placed is None or found['card']:
-            self.placed = found
-        return self.placed
+                  f"{found['why']} (they need {found['gb']} GB, {found['room_gb']} GB are left)", flush=True)
+        self.placed = found
+        return found
 
     def _tensors(self) -> dict:
         """Everything a draw gathers, by name."""

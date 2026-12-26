@@ -60,7 +60,7 @@ from typing import Optional
 
 import torch
 
-from .. import lean, lineage, manifest, nets, paths, registry, repair, store
+from .. import gpu, lean, lineage, manifest, nets, paths, registry, repair, store
 from ..best_of_n import success_by_state
 from ..demos import load_demos, recipe as demo_recipe, row_weights
 from ..inputs import MissingInput, check_arrival_table, check_unfitted_hearts, task_demos
@@ -82,12 +82,11 @@ from .collect import (MultiCollector, NeedSampler, Teachers, data_options, demos
 from .recipe import (Refused, build as build_recipe, check_clips_off, check_demos, check_network_reads,
                      check_obs_agree, check_rehearsal, check_routes, check_same, check_warm_start, create_network,
                      network_reads, read_reference, when_set, widen_loaded)
-from .rehearse import STAGED_ENV, Rehearsal
+from .rehearse import CARD_ENV, STAGED_ENV, Rehearsal
 
 REFERENCE = Path(__file__).with_name('reference.json')
 KIND = 'lab-train'          # the plan kind of a lab run's log folder
 EXIT_FROZEN = 4             # the run stopped FROZEN (lab.health): its updates kept rolling back
-GPU_FRACTION_ENV = 'TRIFORCE_GPU_FRACTION'  # a measurement's cap on torch's share of the card (unset: none)
 # The run's numbers (besides the family's own) every family's progress event carries: the teacher term and the
 # auxiliary losses are the one network's.
 SHARED_METRICS = ('losses/teacher_kl', 'charts/teacher_agreement', 'losses/approx_kl', 'losses/policy_loss',
@@ -733,6 +732,28 @@ def training_settings(args, cfg: PPOConfig, tried, steps_per_env: int, recurrent
             'switches': switches or update_switches()}
 
 
+def card_setup(args, network, training: dict, teacher_files: Optional[dict],
+               rehearsed: Optional[list]) -> Optional[dict]:
+    """What the graphics memory of this training is on record by (``gpu.setup``): everything it holds there follows from
+    these.  Not which rooms, seeds, weights or how many iterations: a teacher answers for another of the same size."""
+    if args.device != 'cuda':
+        return None
+    config = network.config.to_dict()
+    files = {key: sorted(Path(path).stat().st_size for path in set(paths_)) for key, paths_ in
+             (('teachers', (teacher_files or {}).values()), ('demos', args.demos or ()))}
+    rehearse = training['rehearse'] and {'rows': args.rehearse_rows, 'keys': len(rehearsed),
+                                         'card': flag(CARD_ENV, True), 'values': args.rehearse_value_coeff > 0,
+                                         'cache': training['rehearse']['cache_json_sha256']}
+    parts = {'network': config, 'games': args.parallel, **files, 'rehearse': rehearse,
+             'ppo': {key: training['ppo'].get(key) for key in ('target_steps', 'minibatches', 'sil_capacity', 'search')},
+             **{key: training[key] for key in ('mode', 'actor', 'steps_per_env', 'aux', 'try_others', 'bptt', 'serve',
+                                               'switches')},
+             'teacher': training['teacher'] is not None, 'sampling': training['sampling']['kind']}
+    served = training['serve']['forward'] if isinstance(network, LabNet) else None
+    return gpu.setup(f"lab training, {network_name(config, served)}, {args.parallel} games", parts,
+                     (*gpu.TRAIN_CODE, 'lab/auxiliary.py', 'lab/collect.py', 'lab/rehearse.py', 'lab/train.py'))
+
+
 def update_switches(level: int = 0, deterministic: bool = False) -> dict:
     """``training.switches``: ``ppo.sync_rollouts``, ``ppo.shared_heads``, ``lab.rehearse``'s staged draws, and, only
     when on (a manifest without them reads as before), the lean update's ``level`` and the deterministic kernels
@@ -790,7 +811,8 @@ def cli(argv=None) -> int:
     """``python -m triforce.lab.train`` (a job: ``triforce job run -- ...``): trains, then exits 0, ``EXIT_INTERRUPTED``
     when the run was interrupted (SIGTERM, the queue's stop: its checkpoint and summary saved, ``--resume`` continues
     it) or stopped before training started, ``EXIT_FROZEN`` when it stopped frozen on the KL rollback (the module
-    docstring), 2 when refused (``recipe.Refused``: the message says what to change)."""
+    docstring), ``gpu.OVER_BUDGET_CODE`` when it needed more graphics memory than its job asked for, 2 when refused
+    (``recipe.Refused``: the message says what to change)."""
     interrupt_on_sigterm()
     try:
         out_dir = main(argv)
@@ -800,6 +822,12 @@ def cli(argv=None) -> int:
     except Refused as error:
         print(f"python -m triforce.lab.train: refused: {error}", file=sys.stderr, flush=True)
         return 2
+    except Exception as error:
+        over = gpu.over_budget(error)
+        if over is None:
+            raise
+        print(f"[lab] graphics memory: {over}", file=sys.stderr, flush=True)
+        return gpu.OVER_BUDGET_CODE
     return {'interrupted': EXIT_INTERRUPTED, 'frozen': EXIT_FROZEN}.get(run_status(out_dir), 0)
 
 
@@ -810,10 +838,7 @@ def main(argv=None) -> Path:
     # Its learner uses the GPU beside the rollouts' server: the server captures its CUDA graphs only during the first
     # rollout, while the learner waits for it (``nets.serve.learner_process``).
     learner_process(graphs=True)
-    if os.environ.get(GPU_FRACTION_ENV) and torch.cuda.is_available():
-        # A measurement's cap (round40.md "Where a teacher's time goes"): torch's allocator stops at this share of
-        # the card, so the suites beside it keep their memory; an allocation past it fails as out of memory.
-        torch.cuda.set_per_process_memory_fraction(float(os.environ[GPU_FRACTION_ENV]))
+    gpu.hold()          # the job's graphics memory (``triforce job run --vram``), before anything is on the card
     group = expand_group(args)
     sources = apply_network(args, group)
     if args.seed is not None:
@@ -925,7 +950,8 @@ def main(argv=None) -> Path:
                    f"--same-recipe-as {args.same_recipe_as}")
     if resume is not None:
         check_same(recipe, resume.record['manifest'], args.except_, f"--resume {args.resume} (its recorded recipe)")
-    announce('train', work(train_steps=total - start_iteration * steps_per_env * args.parallel), f'lab-{args.name}')
+    announce('train', work(train_steps=total - start_iteration * steps_per_env * args.parallel), f'lab-{args.name}',
+             card_setup(args, network, recipe['training'], teacher_files, rehearsed))
 
     stored = None
     if resume is not None:

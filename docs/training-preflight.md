@@ -17,7 +17,7 @@ each table).
 ## The card
 
 Run from the worktree that will train (`cd ~/git/triforce-genN`), with its venv, through the queue (`triforce job run
---express --agent A --task T --subtask S --desc "..." --timeout 30m -- COMMAND`). The scripts only read. Then read
+--priority 1 --agent A --task T --subtask S --desc "..." --timeout 30m -- COMMAND`). The scripts only read. Then read
 each report's "Look here" and the items it points to.
 
 | stage | commands | items |
@@ -67,7 +67,7 @@ meet, and may leave out the one he will.
 
 ```
 cd ~/git/triforce-<the worktree that trains>
-triforce job run --express --agent A --task T --subtask starts --desc "starts vs arrivals" --timeout 30m -- \
+triforce job run --priority 1 --agent A --task T --subtask starts --desc "starts vs arrivals" --timeout 30m -- \
   .venv/bin/python scripts/training_starts.py report --preset 2.0.2.0 --train new=tree:. \
   [--family KEY ...] [--arrivals whole=whole:2.0.2.0] [--arrivals mine=PATH/*.jsonl] --out target/preflight/starts.md
 ```
@@ -544,7 +544,7 @@ teacher that trades one room for another may be the better one; the one to catch
   1,000 visits, with a target killed first told from a bomb wasted (`bombs`; a difference between runs in such a
   habit is an effect only on three late checkpoints or two seeds a run, and the checkpoint-to-checkpoint spread is
   printed beside it), the drops by room (`drops`). `ledger` drafts the row. The generation's trainings and
-  every read behind them are queued from one plan (`launch`: lanes by GPU memory; a room teacher continues its
+  every read behind them are queued from one plan (`launch`: each with its `--vram`; a room teacher continues its
   group's network, fired when the group's run completes).
 - The team's chains with the new teacher beside the previous generation's: P1's report with `--arrivals
   new=CHAINS...` (hearts on arrival and hearts lost a visit by door), and `scripts/room_arrivals.py LEVEL ROOM

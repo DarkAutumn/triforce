@@ -5430,6 +5430,24 @@ under 45), because today's Goriya twins ran at 2,900 steps a second each at load
 a smaller job passes a big one only if it ends before the big one could start; CPU shares by cgroup weight (50, 30, 10, 1 against his programs' 100), since
 nice does nothing between groups. `--after` means only "I need that job's result". Cutover without backward compatibility: every agent takes the change in,
 cancels its waiting jobs and queues them anew; what runs drains. Built by agent QueueThree, reviewed by fable, in force before 2.1.0.0's long training.
+The last 14 days played through the rules showed the jobs of priority 2 waiting four times as long as in the lanes, three quarters of it for the third and
+fourth regular slot; the owner left the loads to the lead, who took 50, 45, 35 and a start every 20 seconds (`docs/job-queue.md` "Measured").
+
+**The shares were changed before it went in** (the lead, on QueueThree's measurements). Jobs below every program would have starved the trainings: the programs
+at 100 are also what agents run in their terminals. The full-size Goriya teacher beside a program that wants the same 8 processors, seconds a round:
+
+| Its weight | 100, nothing beside | 100 | 50 | 30 | 10 |
+|---|---|---|---|---|---|
+| Seconds a round | 6.7 | 7.4 | 11.5 | 17 | not one in 200 s |
+
+A program of 60 frames a second beside four jobs that want its processors, 99 of 100 frames done within (a frame has 16.7 ms):
+
+| Jobs at / the program at | 10 / 100 | 30 / 100 | 50 / 100 | 100 / 100 | 100 / 1000 |
+|---|---|---|---|---|---|
+| | 9.8 ms | 11.8 ms | 15.7 ms | 126 ms | 15.9 ms |
+
+So: jobs 100, 100, 100 and 10, nothing of ours above the owner's own programs, and his players and the training GUI raise themselves to 1000 when they start.
+Until then every job had 100: the `CPUWeight=10` that docs/reward-play.md named was never in the code.
 
 ## 2026-12-26 — The 100% route played from power on, and three of its rules (the lead's; `~/zelda/research/next-version/relay/whole.md`)
 

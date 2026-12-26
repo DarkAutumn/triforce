@@ -86,7 +86,9 @@ def test_evaluate_answers_the_wrapper_dry_call_and_creates_nothing(states_dir, t
                          env=environ, capture_output=True, text=True, timeout=120, check=False)
     assert out.returncode == 0, out.stderr
     episodes = evaluate.episode_count(load_specialist(str(config)), 3)
-    assert episodes >= 3 and json.loads(estimate.read_text()) == {
+    answer = json.loads(estimate.read_text())
+    assert answer.pop('card')['key'].startswith('evaluation #')         # what its graphics memory is looked up by
+    assert episodes >= 3 and answer == {
         'kind': 'eval', 'work': {'eval_episodes': episodes}, 'name': 'eval-ow-start'}
     assert sorted(p.name for p in tmp_path.iterdir()) == ['estimate.json', 'ow-start.yaml', 'run']
 
