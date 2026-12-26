@@ -94,7 +94,7 @@ def hit_aid_arguments(parser):
                              f"{HIT_AID}): the actions that cost a hit are taken out of the teacher's labels in visits "
                              "that end well and, the teacher acting, out of its draws")
     parser.add_argument('--hit-aid-plain', nargs='*', default=list(HIT_PLAIN), metavar='ROOM',
-                        help=f"rooms the hit aid leaves alone (default {' '.join(HIT_PLAIN)})")
+                        help=f"rooms the hit aid leaves alone (7x0d; a cellar 9x4fc; default {' '.join(HIT_PLAIN)})")
     parser.add_argument('--hit-aid-sure-plain', nargs='*', default=[], metavar='ROOM',
                         help="rooms where the label of a teacher sure of a refused action (2%% or less left) stays its own")
 
@@ -111,7 +111,9 @@ def hit_options(args) -> dict | None:
         raise SystemExit(f"--hit-aid: {error}") from None
 
     def rooms(names):
-        return [(int(level), int(room, 16), False) for level, room in (store.parse_room(n).split('x') for n in names)]
+        caves = [len(name) == 5 and name.endswith('c') for name in names]
+        tags = [store.parse_room(name[:4] if cave else name).split('x') for name, cave in zip(names, caves)]
+        return [(int(level), int(room, 16), cave) for (level, room), cave in zip(tags, caves)]
     return {'aid': args.hit_aid, 'plain': rooms(args.hit_aid_plain), 'sure_plain': rooms(args.hit_aid_sure_plain)}
 
 

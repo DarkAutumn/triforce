@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from triforce import _native
-from triforce.lab.record import hit_label, settled
+from triforce.lab.record import hit_label, hit_options, parse_args, settled
 from triforce.rollout_buffer import RolloutBuffer
 from triforce.zelda_enums import ActionKind
 
@@ -105,3 +105,11 @@ def test_the_rollout_refuses_what_is_no_hit_aid(tmp_path):
     for aid in ({'aid': 'plan:4:2'}, {'act': True}, {'aid': 'hits:16:4:0.25:8:16', 'share': 1}):
         with pytest.raises(ValueError, match='hit_aid'):
             _rollout(tmp_path, json.dumps(aid)[:8].strip('{"'), aid, steps=8)
+
+
+def test_the_rooms_left_plain_are_named_as_the_owner_names_them():
+    def options(*more):
+        return hit_options(parse_args(['--families', 'zol', '--out', 'x', *more]))
+    assert options() is None
+    assert options('--hit-aid')['plain'] == [(7, 0x0d, False), (7, 0x2a, False)]
+    assert options('--hit-aid', '--hit-aid-sure-plain', '7x0c', '9x4fc')['sure_plain'] == [(7, 0x0c, False), (9, 0x4f, True)]
