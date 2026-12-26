@@ -5372,3 +5372,9 @@ Changes in: the screen wraps at ox1e (2.0.6.1) and ox31 (if its test passes). Th
 ## 2026-12-26 — The next version learns from 2.0.6.1's games and is measured against it (the owner asked why from 2.0.6.0)
 
 The plan was written before 2.0.6.1 existed. Its official 5,000 games give the arrivals, tables and demonstrations.
+
+## 2026-12-26 — The next version is 2.1.0.0; before it, less open work and one more look at speed (the owner)
+
+"This will be 2.1.0.0 not 2.0.7.0. Adding 100% route is a major change." Before any long training: "quiesce down the work to a managable bit first", then
+one more round of optimisation: measure what is still the bottleneck in running games, and whether any other part of the game is worth turning into Rust
+instead of emulating it. It needn't be long, and "nothing worthwhile" is an answer; 10 to 25% would be "unexpected but incredible". Then his go.
