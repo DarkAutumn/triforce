@@ -468,8 +468,24 @@ impl GameplayCritic {
         }
     }
 
-    /// The configured critic (`create_critic`); errors for an unknown `reward_profile`.
+    /// The configured critic (`create_critic`); errors for an unknown `reward_profile`. It pays by
+    /// `reward.swing_damage` wherever that is on: [`GameplayCritic::for_state`] asks where.
     pub fn for_config(config: &SpecialistConfig) -> Result<GameplayCritic, ConfigError> {
+        Self::paying(config, config.reward.swing_damage > 0.0)
+    }
+
+    /// The critic of an episode, or of a chain's room, that starts at `state`
+    /// ([`SpecialistConfig::pays_by_damage`]).
+    pub fn for_state(config: &SpecialistConfig, state: &GameView) -> Result<GameplayCritic, ConfigError> {
+        Self::paying(config, config.pays_by_damage(state))
+    }
+
+    /// Whether swings are paid by their damage: its session must count so ([`zelda::Session::set_count_by_damage`]).
+    pub fn pays_by_damage(&self) -> bool {
+        self.swing.is_some()
+    }
+
+    fn paying(config: &SpecialistConfig, by_damage: bool) -> Result<GameplayCritic, ConfigError> {
         if !REWARD_PROFILES.contains(&config.reward_profile.as_str()) {
             return Err(ConfigError(format!(
                 "specialists/{}.yaml: reward_profile: unknown {:?}; known: {REWARD_PROFILES:?}",
@@ -482,7 +498,8 @@ impl GameplayCritic {
             config.reward.quiet_enemy_penalty,
         );
         critic.block_own_decay = config.reward.block_own_decay;
-        critic.fights = config.reward.decay_beyond_health.then(Fights::default);
+        critic.fights = (config.reward.decay_beyond_health && (by_damage || !config.reward.swing_damage_with_rod))
+            .then(Fights::default);
         critic.fixed_pickup_reward = config.reward.fixed_pickup_reward;
         critic.boss_ate_bomb_penalty = config.reward.boss_ate_bomb_penalty;
         critic.left_drop_penalty = config.reward.left_drop_penalty;
@@ -508,7 +525,14 @@ impl GameplayCritic {
         critic.cellar_keese = config.reward.cellar_keese;
         critic.split_one_side = config.reward.split_one_side;
         critic.split_both = config.reward.split_both;
-        critic.swing = (config.reward.swing_damage > 0.0).then(|| {
+        if by_damage {
+            // What pays a swing's hit otherwise (0 in the task already unless it names `swing_damage_with_rod`).
+            critic.beam_kill_reward = 0.0;
+            critic.beam_timed_reward = 0.0;
+            critic.beam_unfired_penalty = 0.0;
+            critic.orbiter_hit = 0.0;
+        }
+        critic.swing = by_damage.then(|| {
             let burn = config.reward.burn_in_reach.expect("a task that names swing_damage names burn_in_reach");
             SwingPay::new(config.reward.swing_damage, burn)
         });

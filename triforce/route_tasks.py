@@ -14,7 +14,8 @@ every family its steps name, and this writes them all, each:
   of the route's steps and any other its own game.yaml entries (``routes: [<route>]``) give the family; ``start_states:`` the base task's globs
   of the rooms a walk of the route enters and one for each such room they do not cover;
 - ``items: {wand: true}``: the magic wand in the swing (docs/wand-action.md), offered once Link holds the rod, and with it
-  the pay that prices a swing by its damage (``SWING_PAY``) in place of the terms that price its range (``SWING_TERMS``);
+  the pay that prices a swing by its damage (``SWING_PAY``), where he holds the rod; at the doors before it the base
+  task's own terms pay, as in the network it starts from;
 - ``candle: true`` beside it where the route burns a tree in a room of the family (a step out by the ``cave`` of a room
   whose game.yaml entrance is ``how: burn``) and the base task leaves the candle off: ``d3first`` burns only 0x6d's;
 - its two fitted tables off, with the reason: the arrivals (``ram_randomization.chain_hp`` and ``chain_bombs``) and
@@ -48,9 +49,9 @@ WHY = "no 100% game exists to fit {table} from (the owner, Dec 25: nothing train
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
 # What a unit of a swing's damage pays, and what a burn costs where the blade could have reached (docs/wand-swing-study.md
-# 7: the owner and the lead, Dec 25); and the terms that pay a swing by its range or its place, off beside it.
-SWING_PAY = {'swing_damage': 0.0625, 'burn_in_reach': 1}
-SWING_TERMS = ('beam_kill_reward', 'beam_timed_reward', 'beam_unfired_penalty', 'orbiter_hit')
+# 7: the owner and the lead, Dec 25), with the room's decay by health; from the rod on alone (trial T6, Dec 26: with the
+# wooden sword, all this route has until then but for 15 doors, the pay by damage only cost hits).
+SWING_PAY = {'swing_damage': 0.0625, 'burn_in_reach': 1, 'swing_damage_with_rod': True, 'decay_beyond_health': True}
 
 
 def room_text(room) -> str:
@@ -157,10 +158,9 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
               "reward:",
               f"  # The heart price reads triforce/heart_value.{namespace}.json, which no 100% game exists to fit: off.",
               "  heart_value: {exit: false, potential: 0, min_per_heart: 0}",
-              "  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);",
-              "  # nothing else may pay a swing's hit then."]
-    lines += [f"  {key}: {value:g}" for key, value in SWING_PAY.items()]
-    lines += [f"  {key}: 0" for key in SWING_TERMS if theirs['reward'].get(key)]
+              "  # Where he holds the rod, a swing is paid by the damage it does, sword and wand alike (docs/wand-swing-study.md 5),",
+              "  # and nothing else pays its hit; at the doors before it, d3first's own terms pay."]
+    lines += [f"  {key}: {str(value).lower() if isinstance(value, bool) else format(value, 'g')}" for key, value in SWING_PAY.items()]
     if (theirs['reward'].get('clump_spot') or {}).get('kill'):
         lines.append("  clump_spot: {kill: 0}")
     return '\n'.join(lines) + '\n'

@@ -776,6 +776,31 @@ fn no_damage_frames_counts_the_console_frames() {
     panic!("not ended after {frames} frames");
 }
 
+/// `reward.swing_damage_with_rod`: one env, its episodes paid by damage where they start with the rod and by the task's
+/// own terms where they don't, whichever came before; a saved episode comes back with its pay.
+#[test]
+fn the_pay_by_damage_waits_for_the_rod() {
+    let Some(nes) = open_core() else { return };
+    let mut env = make_env(nes, "goriya", None, |c| {
+        c.reward.swing_damage = 0.0625;
+        c.reward.burn_in_reach = Some(1.0);
+        c.reward.swing_damage_with_rod = true;
+    });
+    let mut saved = Vec::new();
+    // Dungeon 7's same door on both routes: any%'s has no rod, 100%'s has.
+    for (start, held) in [("d3first_7_18s_0", false), ("hundred_7_18s_0", true), ("d3first_7_18s_0", false), ("hundred_7_18s_0", true)] {
+        env.reset(Some(0), Some(start)).unwrap();
+        assert_eq!((env.pays_by_damage(), env.session().counts_by_damage()), (held, held), "{start}");
+        act(&mut env, "MOVE N 8");
+        saved.push((held, env.save()));
+    }
+    for (held, episode) in &saved {
+        env.load(episode);
+        assert_eq!((env.pays_by_damage(), env.session().counts_by_damage()), (*held, *held));
+        act(&mut env, "MOVE N 8");
+    }
+}
+
 #[test]
 fn no_room_progress_keeps_episode_cap() {
     let Some(nes) = open_core() else { return };

@@ -2065,13 +2065,17 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,
                 };
-                self.session.set_count_by_damage(self.rewards && config.reward.swing_damage > 0.0);
                 self.session.set_weapon_hits_only(self.rewards && config.reward.weapon_hits_only);
                 self.current = Some(Acting {
                     name: Arc::from(key.as_str()),
                     config,
                 });
+            } else if let Some(track) = &mut self.track
+                && track.pays_by_damage() != config.pays_by_damage(&state)
+            {
+                *track = RewardTrack::new(config, &state, &objective).map_err(|e| e.0)?;
             }
+            self.session.set_count_by_damage(self.track.as_ref().is_some_and(RewardTrack::pays_by_damage));
             self.update_disabled_kinds();
             let at = self.aimless_state(&state, &objective);
             self.aimless.reset(&at, || linger_wavefront(&state, &objective, None));
