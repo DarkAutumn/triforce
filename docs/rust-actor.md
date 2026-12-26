@@ -224,7 +224,7 @@ default) the aid edits the teacher's labels as the spoil aid does (`docs/spoil-a
   hold under 2% of what the label may keep. The refused get probability 0 and the rest is scaled up
   (`lab.record.hit_label`). A teacher sure of a refused action (2% or less for clean ones) is taught its clean actions
   among the K likeliest alone (no cost in any of the S futures, no wrong way out), about what the aid would have it do;
-  with none the row stays its own. `hit_sure` marks these rows, `--sure-weight` weighs them, and
+  with none, or one alone that it holds under 0.1%, the row stays its own. `hit_sure` marks these rows, `--sure-weight` weighs them, and
   `--hit-aid-sure-plain ROOM` leaves them the teacher's own in a room where they only put the hit off. The teacher acting, a
   refused draw is replaced as in a play; a student's play is left alone.
 - **Only visits that ended in success teach** (`lab.record.settled`, `hit_label`): the rows of the others keep the

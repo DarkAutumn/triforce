@@ -286,10 +286,9 @@ def evaluate(network, data: Data, rows: np.ndarray, device, aux_losses=(), batch
     return {'total': total, 'keys': result}
 
 
-def edited_weights(data: Data, train_rows: np.ndarray, weight: float, sure: float | None = None) -> np.ndarray | None:
+def edited_weights(data: Data, train_rows: np.ndarray, weight: float, sure: float = 1.0) -> np.ndarray | None:
     """Each cache row's weight in the policy term under ``--edited-weight``: ``weight`` for a row a teacher aid edited
-    (``sure``, default the same, for one whose teacher was sure of what was refused) against 1 for the others, scaled to average 1 over ``train_rows``. None at 1: the unweighted loss."""
-    sure = weight if sure is None else sure
+    (``sure`` for one whose teacher was sure of what was refused: far from the teacher as it is, it weighs much by itself) against 1 for the others, scaled to average 1 over ``train_rows``. None at 1: the unweighted loss."""
     if weight == sure == 1.0:
         return None
     if not all(math.isfinite(w) and w > 0 for w in (weight, sure)):
@@ -567,8 +566,9 @@ def main(argv=None):
     t.add_argument('--edited-weight', type=float, default=1.0, metavar='W',
                    help="the policy term's weight of a row whose label a teacher aid edited, against 1 for the others "
                         "(scaled: the average training row stays at 1)")
-    t.add_argument('--sure-weight', type=float, default=None, metavar='S',
-                   help="that weight for the rows whose teacher was sure of what the hit aid refused (default: W)")
+    t.add_argument('--sure-weight', type=float, default=1.0, metavar='S',
+                   help="that weight for the rows whose teacher was sure of what the hit aid refused (default 1, "
+                        "whatever W: their labels are far from the teacher's, so they already weigh much")
     t.add_argument('--allow-unhealthy-teacher', nargs='+', action='extend', default=[], metavar='KEY',
                    help="train on these keys' rows although their recorded teacher's checkpoint is flagged by its "
                         "health check (triforce.lab.health); recorded in distill.json and the store run")

@@ -315,7 +315,8 @@ def count_hits(doors: dict, batch: dict, arrays: dict):
     """Adds a shard's rows under the hit aid to ``doors``: door ('': a visit still open at the recording's end) -> its
     ``rows``, those of visits that ``won``, those with a ``refused`` action, ``edited``, ``replaced``, and ``kept`` (won,
     unedited, and the teacher more likely than not to do what was refused: its label still teaches the hit), ``sure``
-    (edited, and 2% or less of the teacher was left: its clean actions alone), the trials'
+    (edited, and 2% or less of the teacher was left: its clean actions alone; ``sure_actions``: how many, ``sure_bits``:
+    -log2 of its probability on them), ``thin`` (won, and left alone for having one clean action under 0.1% only), the trials'
     ``frames``, and the teacher's probability on what an edit took out (``mass``), on the refused actions of the kept rows
     (``kept_mass``) and on wrong ways out over the edited (``wrong``: none of it is left in the label)."""
     doors_of = {start: '' if start is None else door_of(start)[0] for start in set(batch['visit_start'])}
@@ -326,7 +327,11 @@ def count_hits(doors: dict, batch: dict, arrays: dict):
     kept = arrays['visit_won'] & ~edited & (on_refused > 0.5)
     columns = {'rows': np.ones(len(names), int), 'won': arrays['visit_won'], 'refused': any_refused, 'edited': edited,
                'replaced': arrays['hit_replaced'], 'kept': kept,
-               'sure': arrays['hit_sure'], 'frames': batch['hit_frames'].numpy(),
+               'thin': arrays['visit_won'] & ~edited & batch['hit_sure'].numpy() & batch['hit_clean'].numpy().any(axis=1),
+               'sure': arrays['hit_sure'],
+               'sure_actions': np.isfinite(arrays['teacher_joint']).sum(axis=1) * arrays['hit_sure'],
+               'sure_bits': -np.log2(np.maximum(arrays['hit_kept'], 1e-30)).astype(np.float64) * arrays['hit_sure'],
+               'frames': batch['hit_frames'].numpy(),
                'mass': arrays['hit_mass'].astype(np.float64), 'kept_mass': on_refused * kept,
                'wrong': np.where(batch['hit_wrong'].numpy(), teacher, 0).sum(axis=1) * edited}
     for door in np.unique(names):

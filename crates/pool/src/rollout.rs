@@ -118,8 +118,8 @@ pub struct HitRow<A> {
     /// The label is one to edit: something likely was refused, something may stay, and the rest was tried for wrong ways
     /// out (a `sure` one keeps nothing of the rest).
     pub edits: bool,
-    /// The teacher is sure of what was refused: [`HIT_LEAST`] or less of it is left. Its label is to be its clean actions
-    /// alone ([`HitVerdict::clean`]); with none, it isn't one to edit.
+    /// The teacher is sure of what was refused: over half of it is on that, [`HIT_LEAST`] or less on what may stay. Its label is to be its clean actions
+    /// alone ([`HitVerdict::clean`]); with none, or a single one under [`HIT_THIN`], it isn't one to edit.
     pub sure: bool,
     /// The actor's draw was swapped.
     pub replaced: bool,
@@ -150,6 +150,8 @@ pub const HIT_LEFT: f64 = 0.02;
 /// A teacher with this much or less left for clean actions is sure of what was refused: its label becomes the clean ones
 /// among those judged, alone (`lab.record.hit_label`), so nothing else of it is looked at.
 pub const HIT_LEAST: f64 = 0.02;
+/// A sure teacher's label is not made of one clean action it holds under this: the whole label on four tries.
+pub const HIT_THIN: f32 = 0.001;
 /// Of a label to be edited, the actions left are tried once for a wrong way out until they hold under this share of
 /// what it keeps.
 pub const WRONG_LEFT: f64 = 0.001;

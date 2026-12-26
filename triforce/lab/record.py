@@ -25,7 +25,8 @@ likeliest first until under 0.02) and ``spoil_replaced`` (bool, the actor's draw
 "In a recording"): the actions that cost a hit get probability 0 in ``teacher_joint`` where the visit ended well
 (``hit_label``) and, the teacher acting, are not drawn; every shard has ``hit_refused`` and ``hit_wrong`` (uint8
 ``[n, 44]``: the 352 joint actions' bits, ``np.packbits``: refused; out of the room by a wrong way), ``hit_mass``
-(float16, the teacher's probability taken out, 0: the row untouched), ``hit_left`` (float16, its probability on actions
+(float16, the teacher's probability taken out, 0: the row untouched), ``hit_kept`` (float32, its probability on what
+the label holds), ``hit_left`` (float16, its probability on actions
 not judged), ``hit_sure`` (bool: edited, and 2% or less of the teacher was left, so the label is its clean actions
 alone), ``hit_replaced`` (bool, the actor's draw was swapped), ``visit`` (int64, the visit's key) and ``visit_won``
 (bool); ``dataset.json`` says ``hit_aid``."""
@@ -134,7 +135,8 @@ def shard_arrays(batch: dict) -> dict:
         judged = batch['hit_judged']
         left = torch.where(judged, 0.0, joint.float().exp()).sum(dim=1)
         joint, mass = hit_label(joint, batch)
-        arrays.update(hit_mass=mass.numpy().astype(np.float16), hit_left=left.numpy().astype(np.float16),
+        kept = torch.where(torch.isfinite(joint), batch['teacher_joint'].float().exp(), torch.zeros(())).sum(dim=1)
+        arrays.update(hit_mass=mass.numpy().astype(np.float16), hit_kept=kept.numpy(), hit_left=left.numpy().astype(np.float16),
                       hit_sure=(mass > 0).numpy() & batch['hit_sure'].numpy(),
                       hit_replaced=batch['hit_replaced'].numpy(), visit_won=batch['visit_won'].numpy(),
                       visit=batch['job'].numpy(),

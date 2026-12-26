@@ -3,7 +3,7 @@
 use crate::control::EnvControl;
 use crate::layout::{ObsData, ObsLayout, ObsRow, Staged};
 use crate::rollout::{
-    Actor, Decision, EnvRollout, Exit, Foresee, Foreseen, HIT_LEAST, HIT_LEFT, HitRollout, HitRow, HitVerdict, Play,
+    Actor, Decision, EnvRollout, Exit, Foresee, Foreseen, HIT_LEAST, HIT_LEFT, HIT_THIN, HitRollout, HitRow, HitVerdict, Play,
     PlanError, Planner, Record, SPOIL_LEFT, SearchRow, Situation, SpoilAid, SpoilVerdict, Trial, TryOthers, WRONG_LEFT,
 };
 use parking_lot::{Condvar, Mutex};
@@ -1292,11 +1292,13 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
     }
     s.legal.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut unjudged: f64 = s.legal.iter().map(|&(_, p)| f64::from(p)).sum();
-    let mut stays = 0.0;
+    let (mut stays, mut out) = (0.0, 0.0);
     let mut next = 0;
     while next < s.legal.len()
-        && unjudged >= HIT_LEFT * stays
-        && (stays + unjudged > HIT_LEAST || next < candidates)
+        && match stays > HIT_LEAST {
+            true => unjudged >= HIT_LEFT * stays,
+            false => stays + unjudged > HIT_LEAST || out > 0.5 && next < candidates,
+        }
     {
         let (a, p) = &s.legal[next];
         next += 1;
@@ -1308,13 +1310,15 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
             continue;
         }
         let i = hit_judge(env, id, slot, &aid.foresight, a, &mut row, &mut s.exits, &mut s.ways)?;
-        if row.judged[i].refused == Some(false) && !row.judged[i].wrong {
+        if row.judged[i].refused == Some(true) {
+            out += f64::from(*p);
+        } else if !row.judged[i].wrong {
             stays += f64::from(*p);
         }
     }
-    let any = row.judged.iter().any(|v| v.refused == Some(true));
-    (row.edits, row.sure) = (any && stays > HIT_LEAST, any && stays <= HIT_LEAST);
+    (row.edits, row.sure) = (out > 0.0 && stays > HIT_LEAST, out > 0.5 && stays <= HIT_LEAST);
     if row.sure && !sure_plain {
+        let (mut clean, mut held) = (0, 0.0);
         let strict = policy::act::Foresight { share: 0.0, ..aid.foresight };
         for i in 0..row.judged.len() {
             if row.judged[i].refused != Some(false) || row.judged[i].wrong {
@@ -1325,9 +1329,13 @@ fn hit_aid<E: PoolEnv, Ac: Actor<E::Action>>(
             let action = row.judged[i].action.clone();
             let cost = refused(env, id, slot, &strict, &action, Exits::Note(&mut s.ways), &mut foresee)?;
             row.frames += foresee.frames;
-            row.judged[i].clean = cost == Some(false) && s.ways.iter().all(|exit| !exit.wrong);
-            row.edits |= row.judged[i].clean;
+            if cost == Some(false) && s.ways.iter().all(|exit| !exit.wrong) {
+                row.judged[i].clean = true;
+                clean += 1;
+                held += s.legal.iter().find(|(a, _)| *a == action).map_or(0.0, |&(_, p)| p);
+            }
         }
+        row.edits = clean > 1 || held >= HIT_THIN;
     }
     if row.edits && !row.sure {
         for (a, p) in &s.legal[next..] {

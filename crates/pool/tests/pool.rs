@@ -911,6 +911,11 @@ fn a_sure_teachers_label_keeps_only_what_is_clean_in_every_future() {
         assert!(row.edits && of(1).refused == Some(false) && !of(1).clean && of(2).clean, "{row:?}");
     }
     assert!(rows(vec![1]).iter().all(|row| row.sure && !row.edits));
+    // One clean action the teacher hardly holds makes no label.
+    let cfg = Config { touching: vec![0], ..Config::default() };
+    let thin = pool(2, 1, 5, cfg).rollout_aided(16, ranked(Some([0.9995, 0.0005, 0.0, 0.0, 0.0])), None, None, hits(false, None, vec![]));
+    let thin: Vec<_> = thin.unwrap().into_iter().flat_map(|(_, r)| r.hit).collect();
+    assert!(thin.iter().all(|row| row.sure && !row.edits && row.judged.iter().any(|v| v.clean)));
 }
 
 /// The spoil aid in a rollout (a teacher aid, `docs/spoil-aid.md`): `Label` records the verdicts and keeps the
