@@ -145,6 +145,14 @@ clips: {enabled: true, off_share: 0}
 # under observation schema 14 (docs/bomb-proximity.md §9: base 261219-mined14, the same sample converted again, and
 # `demo_rewrite finish --rerender`, every visit's actions kept). The harvest and the tracks stay:
 # `--data harvested=261219-gen7h --data demos=261219-gen14`.
+# 2.1.0.0 (Lessons, Dec 26): everything is of 2.0.6.1's official games on seeds 40000-42999 (43000-44999 are held out for
+# the paired measurement, `scripts/training_set.py`). The harvest is 261226-gen8h (at most 300 a door: 79,772 arrivals at
+# 266 doors; 26 with the red candle before 7x4a's cellar set aside), played on the console's first timing and checked
+# against the walk of the second: a real state of the route is as good a start on either. The demonstrations are 150
+# qualifying visits a route step by strata (a dropped pack of bombs one of them), rewritten (wrong swings, missed and
+# spoiled bombs), with 0x31's screen wrap and 9x10's push from the corridor by script (`scripts/taught_ways.py`). The
+# tracks' snapshot is pinned in `triforce/data_pins.yaml`; these two are named at the launch:
+# `--data harvested=261226-gen8h --data demos=261226-gen16`.
 # A task states another share only for a reason (wallmaster: its 7x0d room slot).
 harvested_fraction: 0.5
 # The previous model whose whole games the generation's arrivals come from: the harvested arrival states above and the
@@ -161,7 +169,8 @@ harvested_fraction: 0.5
 # 2.0.4.0: the table and the harvest are 2.0.3.0's (its two official 1000-game sets from power on, Dungeon 9 included).
 # 2.0.5.0: 2.0.4.0's (the same two sets of 2.0.4.0's games; the table refit on r45-int's route, Data205).
 # 2.0.5.1: 2.0.5.0's (its two official sets of 2,500 games from power on, seeds 0-4999; Data2051, Dec 18).
-arrivals_from: 2.0.5.0
+# 2.1.0.0: 2.0.6.1's (3,000 of its games, seeds 40000-42999; Lessons, Dec 26).
+arrivals_from: 2.0.6.1
 # The room memory as saved (round 43): the seed states are walked from power on (States44) and hold what real play
 # leaves in a room the route comes back to (3:0x5b's last pass two Darknuts, 1:0x23 from W none); refilling it at the
 # load would serve a room no play brings there. The reset rule writes the door's spawn cycle, chase state, divider

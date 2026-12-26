@@ -443,18 +443,18 @@ BARE_EFFECTIVE = {
 #   (boss-manhandla), 0x1e's demonstrations back (ow-tektite). A chain with an older network plays as before: its rows'
 #   first column stands.
 D3FIRST_EFFECTIVE = {
-    'boss-aquamentus': '7476eabc343836f6', 'boss-digdogger': 'c81bc29908599013', 'boss-dodongo': '51b403f1e16764a0',
-    'boss-gleeok': '87648f6b2632fd81', 'boss-gohma': 'f5d98c5469ea3747', 'boss-manhandla': '232ad34284a6d042',
-    'd2-rope': '27c1a3904740ee52', 'darknut': 'dc2b490596dd7049', 'dodongo-crossing': 'ef15ce22baec087e',
-    'equipment-room': 'b0008a3baddbcdb9', 'ganon': '56909f4f538ffa03', 'gibdo': '4cad5c973ece5ac0',
-    'goriya': 'f51e9c54c7713574', 'lanmola': '12e6d71f09fcf9c6', 'like-like': '95cf1c105fd953f2',
-    'moldorm': '4384b25b3afc1fb6', 'ow-boulder': '71a800189652572b', 'ow-ghini': '67e79434b5e78862',
-    'ow-leever': '0fcbf33667dea3f9', 'ow-lynel': 'cdb42e38b5bb5953', 'ow-moblin': 'f19c8a9fe0397fdd',
-    'ow-octorok': '67d8980a46563bea', 'ow-peahat': '1666663777ab54ce', 'ow-start': '9f0b1ab728d506d2',
-    'ow-tektite': '0bf97f08ac0ead2c', 'ow-zora': 'e4b55904559d645c', 'patra': '934910cefc95f37b',
-    'pols-voice': 'e33046060a95adfb', 'stalfos-keese-gel': 'f7281301fec47130', 'trap-room': '5d40d96c7b1aa789',
-    'vire': 'd60731f9da347298', 'wallmaster': 'c808625f8d6dcf67', 'wizzrobe': '7f88ec8b63388d1c',
-    'zol': 'ecf833dc5f452af9',
+    'boss-aquamentus': 'd5f7692aff9668ce', 'boss-digdogger': 'd369a31b36343f31', 'boss-dodongo': 'fbdcffe1c938ec60',
+    'boss-gleeok': '5eccccd1be2d634e', 'boss-gohma': '0742f74625d2967a', 'boss-manhandla': 'dd9bd5297b3a48b3',
+    'd2-rope': '0d25ca4a713169f1', 'darknut': 'c979d632db2589ec', 'dodongo-crossing': '479cb544647e6fca',
+    'equipment-room': 'bcedd0f362356c68', 'ganon': '02b86380d36d1849', 'gibdo': '4d058dca69f1f683',
+    'goriya': 'fc451f985956a86b', 'lanmola': '1f4be8394edd6c3e', 'like-like': 'a8b50da6e96b5e5a',
+    'moldorm': '5f22392c41035fd2', 'ow-boulder': '663154d40a43fd22', 'ow-ghini': 'e7887c197bd5d664',
+    'ow-leever': 'e653f18c34fa1686', 'ow-lynel': '15405e2456900df3', 'ow-moblin': '081339c2cb81c956',
+    'ow-octorok': '0e1aad11b620e16d', 'ow-peahat': 'f9800a1beced7684', 'ow-start': '2b708d2dbaa8cf74',
+    'ow-tektite': '4d062b8fc048db75', 'ow-zora': '454cb051fb9bae83', 'patra': '6b565bb5b4929901',
+    'pols-voice': '307594f4c3343353', 'stalfos-keese-gel': '0a99003ac29e1eff', 'trap-room': 'c30b5736ff7a3f71',
+    'vire': '5477a5af7d2e0ad8', 'wallmaster': '5cf7c126063cf935', 'wizzrobe': '14ded37b5da1113e',
+    'zol': '4ac991f11712fd95',
 }
 D3FIRST_CHAIN = {
     'boss-aquamentus': ('05715f7ac0a0bf8b', '099069174a1281ac'),
@@ -534,8 +534,8 @@ def test_every_generation_task_trains_from_scratch_with_the_generations_inputs()
 
 
 # The generation's demonstrations: the demos snapshot `_generation.yaml`'s data line names (`--data demos=NAME`;
-# installed in the store, not its current one). 2.0.6.0: 2.0.5.1's corpus re-rendered under schema 14.
-GENERATION_DEMOS = '261219-gen14'
+# installed in the store, not its current one). 2.1.0.0: mined from 2.0.6.1's games.
+GENERATION_DEMOS = '261226-gen16'
 
 
 def test_every_generation_tasks_demos_resolve_in_the_generations_snapshot():

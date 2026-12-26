@@ -58,9 +58,9 @@ def test_the_generation_draws_half_from_the_previous_models_refit_by_default():
         'draws': {'hp': [0.15, 'max'], 'full_hp': 0.5, 'chain_hp': 0.5, 'chain_bombs': 0.8, 'bombs': [0, 8],
                   'bombs_share': 1.0, 'room_bombs': None, 'room_bombs_share': None, 'room_bomb_counts': None,
                   'room_low_hearts': None},
-        'arrivals_from': '2.0.5.0', 'harvested_fraction': 0.5}
+        'arrivals_from': '2.0.6.1', 'harvested_fraction': 0.5}
     table = json.loads((Path(__file__).resolve().parents[1] / 'triforce' / 'chain_hp.d3first.json').read_text())
-    assert table['provenance']['model'] == '2.0.5.0'
+    assert table['provenance']['model'] == '2.0.6.1'
     assert set(starts.DRAW_SETTINGS) == set(starts.generation_defaults(ROUTE)['draws'])
     assert len(TASKS) == 34
 
@@ -186,7 +186,7 @@ def test_a_task_draws_as_its_generation_does_or_says_why(key):
         f"{key}: a hearts or bombs draw differs from {GENERATION.name} without ram_randomization.reasons (or one "
         f"awaited now has its reason: take it off AWAITING_A_REASON)")
     assert starts.idle_reasons(task, defaults) == [], f"{key}: a reason for a draw that is the generation's"
-    assert task['harvested_fraction'] == harvested_share(key) and task['arrivals_from'] == '2.0.5.0'
+    assert task['harvested_fraction'] == harvested_share(key) and task['arrivals_from'] == '2.0.6.1'
     assert starts.task_problems(key) == {'unreasoned': AWAITING_A_REASON.get(key, []), 'idle_reasons': [],
                                          'unjustified': [], 'ungoverned': False}
 
