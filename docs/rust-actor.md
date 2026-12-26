@@ -193,8 +193,7 @@ files stay the rule alone). Its cost is one extra emulation of each decision's a
 
 **The hit aid: `MODE+hits:K:S:R:A:N`, a teacher aid and a test tool, never the full model's** (the owner's rule of
 Dec 12: the full model gets no engine-side corrections; teachers may have aids). It is the honest planner with these
-differences (`policy::act::HitAid`), and the one foresight a served network carries (`HybridActor`; today's networks are
-served, `docs/lab.md`):
+differences (`policy::act::HitAid`):
 
 - **A Bubble's touch and a Wallmaster's grab cost what a hit does.** A candidate is refused when, in more than the share
   R of the S redrawn futures, it loses health, a Bubble touches Link, a Wallmaster carries him off, or he is caught:
