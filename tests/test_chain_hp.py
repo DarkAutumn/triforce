@@ -203,3 +203,24 @@ def test_a_table_is_fitted_from_whole_games_only(tmp_path, capsys):
     # Without --model the old table is written as before, from any chain.
     assert chain_hp.main([str(segment), '--route', ROUTE, '--out', str(out)]) == 0
     assert json.loads(out.read_text()) == {'1:0x23': [4.0]}
+
+
+def test_a_table_is_taken_over_onto_a_new_walk_of_the_same_steps_alone(tmp_path):
+    """The lead, Dec 26: the 100% route is walked again on the second console timing, and what Link arrives with doesn't
+    depend on it. The table then says both walks and why; a route with other steps needs a fit of its own."""
+    fitted = _fit(tmp_path, _games())
+    path = tmp_path / 'table.json'
+
+    def stamped(identity: dict) -> dict:
+        path.write_text(json.dumps({**fitted, 'provenance': {**fitted['provenance'], 'identity': identity}}))
+        assert chain_hp.main(['--stamp', str(path), '--why', 'another timing']) == 0
+        return json.loads(path.read_text())
+    today = fitted['provenance']['identity']
+    older = {**today, 'entry_states_sha256': '0' * 64}
+    table = stamped(older)
+    assert table['doors'] == fitted['doors'] and chain_hp.table_problems(table, '2.0.2.0', ROUTE) == []
+    before, = table['provenance']['stamped']
+    assert (before['identity'], before['why']) == (older, 'another timing')
+    for identity in (today, {**older, 'route_steps_sha256': '0' * 64}):
+        with pytest.raises(SystemExit):
+            stamped(identity)
