@@ -138,7 +138,8 @@ def course(run: dict, piece: dict, steps: list) -> dict:
             there[piece['to']] = rooms[-1]
         else:
             ahead.add(rooms[-1]['index'])
-    lost = rooms[-1]['step'] is None or rooms[-1]['index'] in ahead or off_the_map(run)
+    # `missed`: the engine ended it for an item or a cave's rupees left behind, on the record of the room he left.
+    lost = rooms[-1]['step'] is None or rooms[-1]['index'] in ahead or rooms[-1]['outcome'] == 'missed' or off_the_map(run)
     end = 'won' if won else 'strayed' if lost else 'died' if run['reason'].startswith('died in') else 'stuck'
     return {'steps': there, 'end': end, 'ahead': ahead}
 

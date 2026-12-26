@@ -694,7 +694,7 @@ fn playable_spot(state: &GameView, facings: u8) -> Tile {
         for d in ways.into_iter().filter(|&d| state.room().can_move(c, r, d)) {
             let (dx, dy) = d.vector();
             let tile = (c + dx as i32, r + dy as i32);
-            if !(0..32).contains(&tile.0) || !(0..22).contains(&tile.1) || !seen.insert(tile) {
+            if !(0..32).contains(&tile.0) || !(0..22).contains(&tile.1) || tile == here {
                 continue;
             }
             // A tile's grid point: X `8c`, Y `$3D + 8r`.
@@ -702,7 +702,9 @@ fn playable_spot(state: &GameView, facings: u8) -> Tile {
             if crate::whirlwind::starts_at(state, Link { x, y, dir: d.value(), offset: 0, frac: 0, ..link }, facings) {
                 return tile;
             }
-            todo.push_back(tile);
+            if seen.insert(tile) {
+                todo.push_back(tile);
+            }
         }
     }
     here
@@ -1933,11 +1935,8 @@ impl GameCompletion {
         if entered && self.apply_off_pending(state) && self.repick {
             self.pick_step(state);
         }
-        if entered {
-            match self.step {
-                None => self.check_skipped_item(state),
-                Some(step) => self.check_skipped_rupees(step, state),
-            }
+        if entered && self.step.is_none() {
+            self.check_skipped_item(state);
         }
         self.room_bombs_taken = self.bomb_floors.is_some()
             && self.takes_room_bombs(here)
@@ -1972,6 +1971,9 @@ impl GameCompletion {
         }
         self.open_raft_crossings(state);
         self.check_cave_waypoint(prev, state);
+        if entered && let Some(step) = self.step {
+            self.check_skipped_rupees(step, state);
+        }
         self.check_more_bombs_man(state);
         // Every finished waypoint goes, not one per call (a completion without a step keeps them all at first); the
         // heart and shop baselines with it, so the next waypoint (0x2f's cave after 0x2c's) is judged on its own.
@@ -2271,15 +2273,18 @@ impl GameCompletion {
     /// A route that enforces its items: Link is on the route again past a cave whose rupees it counts on, and never took
     /// them (the relay, Dec 26: 268 of 277 games left 0:0x1e by W, past 0x0f's hundred, onto the later step of 0x1d).
     /// The steps ahead match him, for no count of rupees is part of a step, but the cave stays the waypoint: in the
-    /// candle's shop he was led out, and outside it back in, to the end of the game.
+    /// candle's shop he was led out, and outside it back in, to the end of the game. In the cave's own room he has not
+    /// gone past it: back out of the cave without them he is led in again.
     fn check_skipped_rupees(&mut self, step: usize, state: &GameView) {
         if self.items.is_none() || self.missed.is_some() {
             return;
         }
         let steps = &self.map.routes[&self.route];
+        let here = state.full_location();
         let skipped = self.waypoints.iter().find(|w| {
             w.kind == WAYPOINT_RUPEES
                 && w.step < step
+                && (w.location.level, w.location.value) != (here.level, here.value)
                 && steps[w.step].on_way(self.way)
                 && !item_taken(w.location, state)
         });

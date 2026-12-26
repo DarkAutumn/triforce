@@ -331,6 +331,15 @@ def test_a_stretchs_other_way_is_no_part_left_out():
     assert relay.leaves_out(STEPS, 3, 5) and not relay.leaves_out(STEPS, 3, 4)
 
 
+def test_a_game_the_engine_ends_for_what_it_left_behind_strayed(folder):
+    """"went past (0, 0x0f) without the rupees" is booked on the room he left the wrong way: 0:0x1e's, on the route."""
+    piece = folder.next_piece()
+    run = game(piece, 0, 5).to_dict()
+    run['reason'], run['rooms'][-1]['outcome'] = 'went past (0, 0x0f) without the rupees', 'missed'
+    did = relay.course(run, piece, STEPS)
+    assert did['end'] == 'strayed' and max(did['steps']) == 5
+
+
 def test_a_game_that_walks_off_the_map_strayed(folder):
     """The engine ends it as an error (0:0x4e, E of the food's shop, has no family); it is the room's own miss."""
     piece = folder.next_piece()

@@ -158,6 +158,32 @@ fn a_caves_rupees_gone_past_miss_the_route_by_name() {
     assert_eq!(past("d3first", any, (0x1e, "W"), ["d3first_0_1ew_0", "d3first_0_1de_0"], false), None);
 }
 
+/// Out of 0x0f's cave with its rupees still there, Link has not gone past them: nothing is missed and the cave is where he
+/// is led. Out of the room without them, they are missed as left there.
+#[test]
+fn a_cave_left_without_its_rupees_leads_back_in() {
+    if open_core().is_none() {
+        return;
+    }
+    let map = map();
+    let cave = MapLocation::new(0, 0x0F, true);
+    let step = map.routes[HUNDRED].iter().position(|s| s.location() == cave).unwrap();
+    let untaken = |name: &str| {
+        let mut ram = image(name);
+        ram[ROOM_FLAGS_OW as usize + 0x0F] &= !FLAG_ITEM_TAKEN;
+        view(&map, &ram)
+    };
+    let (inside, outside, onward) =
+        (untaken("hundred_0_0fcave_0"), untaken("hundred_0_0fc_0"), untaken("hundred_0_1fn_0"));
+    let mut gc = GameCompletion::new(map.clone(), HUNDRED, Some(step)).unwrap();
+    gc.objectives(None, &inside);
+    let objective = gc.objectives(Some(&inside), &outside);
+    assert_eq!(gc.missed(), None);
+    assert!(objective.next_rooms.contains(&cave), "{:?}", objective.next_rooms);
+    gc.objectives(Some(&outside), &onward);
+    assert_eq!(gc.missed(), Some("left (0, 0x0f) without the rupees"));
+}
+
 /// The end's assertion: nothing missing with the whole list, the part that is by name, and nothing asked of any%.
 #[test]
 fn the_end_names_what_is_missing() {

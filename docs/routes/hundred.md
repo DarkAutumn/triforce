@@ -434,7 +434,8 @@ heart container` (the lead, Dec 26). So it does when he goes past such a room an
 played on off the route to the end). So it does past a cave whose rupees the route counts on, though no step counts his
 rupees: `went past (0, 0x0f) without the rupees` (Dec 26: 268 of the relay's 277 games left 0x1e by W and were on the
 route again at 0x1d; with 0x0f's rupees still the waypoint, the candle's shop led them out and its door back in to the
-end). It ends the same way for a Link who comes to a more-bombs man with fewer than his
+end). In the cave's own room nothing is missed yet: out of the cave without them he is led back in. It ends the same way
+for a Link who comes to a more-bombs man with fewer than his
 100 rupees. The loader refuses
 the route if its steps end short of the list, and a chain that reaches the end without the whole list ends as an error
 (`missing_at_the_end`). (`items: enforced` is the same without the two checks at the end, for a route still being

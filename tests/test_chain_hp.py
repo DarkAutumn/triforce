@@ -224,3 +224,6 @@ def test_a_table_is_taken_over_onto_a_new_walk_of_the_same_steps_alone(tmp_path)
     for identity in (today, {**older, 'route_steps_sha256': '0' * 64}):
         with pytest.raises(SystemExit):
             stamped(identity)
+    del fitted['provenance']['route']
+    with pytest.raises(chain_hp.TableError):
+        chain_hp.stamp(fitted, 'another timing')

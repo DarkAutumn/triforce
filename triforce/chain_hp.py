@@ -237,7 +237,7 @@ def stamp(table: dict, why: str) -> dict:
     steps are no longer those it was fitted on, or nothing changed."""
     from .arrivals import IDENTITY_WORDS, code, identity, stale     # pylint: disable=import-outside-toplevel
     provenance = table.get('provenance') or {}
-    if 'doors' not in table or 'identity' not in provenance:
+    if 'doors' not in table or not {'identity', 'route'} <= provenance.keys():
         raise TableError("the old format says nothing of the route and the walk it was fitted on")
     today = identity(provenance['route'])
     changed = stale(provenance['identity'], today)
