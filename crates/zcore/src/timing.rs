@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 /// [`MachineState`](crate::MachineState): a state of either plays on in either, by the rules of the console it is
 /// restored to. A run from power on replays only in the timing it was recorded in, so a replay names it.
 ///
-/// `V2` starts as MesenCE 2.2.1 does on its defaults (the emulator speedrunners play; docs/decisions.md, 2026-12-25),
-/// so a run plays there as the movie it is here. What a console does is in `~/zelda/movie-check.md`.
+/// `V2`, the default since 2.1.0.0, starts as MesenCE 2.2.1 does on its defaults (the emulator speedrunners play;
+/// docs/decisions.md, 2026-12-25), so a run plays there as the movie it is here. What a console does is in `~/zelda/movie-check.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Timing {
     /// TetaNES' start and rules: every run recorded before version 9 of the replay format.
@@ -34,7 +34,7 @@ pub enum Timing {
 }
 
 impl Timing {
-    /// Names the timing of every console a process powers on without saying which: `1` (the default) or `2`.
+    /// Names the timing of every console a process powers on without saying which: `1` or `2` (the default).
     pub const ENV: &str = "TRIFORCE_ZCORE_TIMING";
 
     /// Its name in a replay.
@@ -54,8 +54,8 @@ impl Timing {
 impl Default for Timing {
     fn default() -> Self {
         static CHOSEN: LazyLock<Timing> = LazyLock::new(|| match std::env::var(Timing::ENV).as_deref() {
-            Err(_) | Ok("1") => Timing::V1,
-            Ok("2") => Timing::V2,
+            Ok("1") => Timing::V1,
+            Err(_) | Ok("2") => Timing::V2,
             Ok(other) => panic!("{}={other}: 1 or 2", Timing::ENV),
         });
         *CHOSEN

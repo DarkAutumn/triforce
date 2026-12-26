@@ -26,7 +26,8 @@ Written at 2.0.6.1's landing. When this block is replaced, move it whole to the 
 - **Branches.** `r46-int` is the integration branch; `main` is fast-forwarded to it when a batch is tested. The official games were played from
   `../triforce-gen82` (`c3305329`, 2.0.6.0's code and the three changes). 2.0.6.0 is played from a worktree at its tag; its team plays from
   main too, with 0x1e's wrap and the Lagoons' rule.
-- **On `main` and off, for 2.1.0.0:** the second console timing (`docs/architecture.md`), the 100% route `hundred` with its tasks and the wand
+- **On since Dec 26, for 2.1.0.0:** the second console timing (`docs/architecture.md`), full 32-bit math.
+- **On `main` and off, for 2.1.0.0:** the 100% route `hundred` with its tasks and the wand
   (`docs/routes/hundred.md`, `docs/wand-action.md`), the reward switches (`docs/reward-faults.md`, `reward.swing_damage`), the hit aid (`+hits`,
   `docs/rust-actor.md`), the spoil aid, the weighted loss, the relay (`triforce.relay`).
 - **The Contra project shares this machine:** slow trainings are not looked into until the owner says it is finished (Dec 26).
@@ -773,11 +774,13 @@ Other agents can skip this section: these rules are the lead's own duties.
   manifest and a replay's META say which (`zcore`). A change to a chip in zcore is judged by the goldens on both engines; a
   change to the counters or deadlines changes `units.rs` too. Once a version, play some of its official games in `check`
   (docs/performance.md "Zelda's own code as Rust").
-- **The console's timing (Dec 25): `V1` is every default; `V2` is built and off** (`zcore::Timing`,
+- **The console's timing: `V2` is every default since 2.1.0.0** (Dec 26; `zcore::Timing`,
   `TRIFORCE_ZCORE_TIMING=1|2`; docs/architecture.md, "The console's timing"). `V2` starts and runs as MesenCE 2.2.1, so
   a run plays there as the plain movie it is (`tf replay to-mmo`). A replay names its timing (version 9; older ones are
-  `V1`) and plays on that console; a state holds none. The next generation turns the default, with the steps listed
-  there. A change to a chip is judged on both timings and both engines.
+  `V1`) and plays on that console; a state holds none. A tool that plays the recorded actions of 2.0.6.1's or older games
+  through today's env needs `TRIFORCE_ZCORE_TIMING=1`. A change to a chip is judged on both timings and both engines.
+- **No TF32 anywhere** (the owner, Dec 26): `triforce/model.py` turns it off as it is imported, before any network is
+  built; a manifest says so (`math`); `tests/test_full_precision.py` fails when it is on.
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python` (`pytest -q -n 8
   --dist worksteal tests`: eight processes, pytest-xdist; about a minute on a quiet machine, 7 minutes in one process:
   `-- -n 0`), `asm` (`pytest -q zelda-asm/tools`), `check` (`asm.py check`), `rust` (`cargo test --profile release-tests
@@ -865,7 +868,7 @@ Other agents can skip this section: these rules are the lead's own duties.
   first cave, and seed 32767 waits 0 again (`power_on::FRAME_RULES`), so `eval-chain` refuses a power-on chain that
   would play two seeds 32767 apart with models that don't draw. The frame rule: the sword cave's walk down moves Link
   only when `FrameCounter AND 3 = 0` (asm:Mode10Stairs_Update_Full). The idle frames are skipped through saved machine
-  states (`triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000: a run idles at most 1999
+  states (`triforce/states/power_on_v2/idle_<frames>.state`, one every 2000 frames up to 130000: a run idles at most 1999
   frames itself); the run is the same with or without them. **Regenerate them with `python -m triforce.entry_states
   idle` whenever the state format or the emulator's behaviour changes** (`cargo test -p env --test power_on_idle` fails
   until then). The name is 1 to 8 of A–Z, 0–9 and space; a run refuses `ZELDA` (it starts the second quest;

@@ -78,8 +78,7 @@ pub fn write(rom: &RomInfo, file: &Path, out: &Path) -> Result<()> {
     let run = Run::read(bytes, rom.payload_sha1).with_context(|| format!("{} can't be an .mmo", file.display()))?;
     ensure!(
         run.timing == Some(Timing::V2),
-        "{} was recorded in {}: only a run of the console's second timing plays on Mesen line for line \
-         (TRIFORCE_ZCORE_TIMING=2 records one)",
+        "{} was recorded in {}: only a run of the console's second timing plays on Mesen line for line",
         file.display(),
         run.timing.map_or("a timing it does not name", Timing::name)
     );

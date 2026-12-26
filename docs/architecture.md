@@ -3025,7 +3025,8 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   consumed, built before it starts and written under `manifest` into a training's `run.json`, a chain's
   `<output>.meta.json` and an evaluation's `<output>.meta.json`: `code` (commit, `describe`, the tracked files that
   differ from HEAD, branch, version, the module's stamp and any `build.problem`), `libraries` (numpy, torch and the
-  CUDA libraries the process runs on, by version; since schema 3, Dec 26), `rom` (SHA-1), `task` (family, yaml
+  CUDA libraries the process runs on, by version; since schema 3, Dec 26), `math` (whether the card may round to TF32,
+  `model.math_switches`; since schema 4, Dec 26), `rom` (SHA-1), `task` (family, yaml
   label and SHA-256, the effective config after defaults; a chain: its route and every network's config SHA-256),
   `data` (per data set where it came from, how many files and a content hash: the seed states per `start_states`
   glob, the harvested states with the fraction drawn, the curriculum's files with `untracked`, demonstration files;
@@ -3040,7 +3041,7 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   lab's `--state-route` view) is hashed through its links.
 - **Diffs and arms** (`triforce manifest diff A B [--json]`, `show X`): A and B are run dirs, store runs `NAME/RUN`,
   `run.json` files, chain outputs or their `.meta.json`, or statistics files; every difference one line, grouped
-  (code, libraries, task, data, networks, training, arguments, then the run's own fields). A record from before manifests
+  (code, libraries, math, task, data, networks, training, arguments, then the run's own fields). A record from before manifests
   is read for what it holds (`legacy_train`: the args, the harvested count, the curriculum's tracks, the warm start;
   `legacy_chain`: the provenance's networks and route) and lists what it cannot say (`unknown`). `train
   --same-recipe-as RUN [--except KEY,...]` (and the lab's, and the lab's `--resume` against its own record) refuses
@@ -3397,7 +3398,7 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   (asm:Mode10Stairs_Update_Full), so four consecutive delays reach the cave on the same frame with the same random
   numbers and a step of 4 always reaches it on another (zelda-asm/docs/mechanics.md "Random numbers", decisions
   2026-11-27); no memory is written and the load randomization is skipped; the idle is skipped through
-  `triforce/states/power_on/idle_<frames>.state`, one every 2000 frames up to 130000, when the files are there);
+  `triforce/states/power_on_v2/idle_<frames>.state`, one every 2000 frames up to 130000, when the files are there);
   `checkpoint` (`{'state': TFZSTATE
   bytes, 'step', 'granted'}`: the state another run ended
   in, restored as is on its route step with the cheat ledger's grants, no frame run and nothing redrawn; an
@@ -4772,8 +4773,8 @@ use, as the plain movie it is (`tf replay to-mmo`).
 
 | `TRIFORCE_ZCORE_TIMING` | `zcore::Timing` | |
 |---|---|---|
-| unset, `1` | `V1` | TetaNES' start and rules: every run recorded before replay version 9 |
-| `2` | `V2` | Mesen's start, and the rules in which `V1` differs from it |
+| `1` | `V1` | TetaNES' start and rules: every run recorded before replay version 9, and to 2.0.6.1 |
+| unset, `2` | `V2` | Mesen's start, and the rules in which `V1` differs from it. The default since 2.1.0.0 |
 
 - **The start:** the picture stands five dots further at the first instruction; the first pre-render line is whole and the
   second a dot short, where `V1` has it the other way; the sample timer ticks two CPU cycles sooner.
@@ -4795,22 +4796,26 @@ use, as the plain movie it is (`tf replay to-mmo`).
   is the same on `V2` and MesenCE 2.2.1, lag frame for lag frame. 2.0.6.0 wins as often on either: 882 and 880 of the
   same 1,000 seeds.
 
-**How a generation switches to `V2`.** Nothing of it is done; every default is `V1`.
+**How 2.1.0.0 switched to `V2`** (Dec 26), and what a later change of the default asks for again:
 
-1. `Timing::default` becomes `V2`. From there every console a process powers on is one: training, chains, play, recordings.
-2. The power-on idle states: `python -m triforce.entry_states idle` writes the 65 files into `power_on_v2/`.
-3. The start states: both walks anew, `d3first`'s and the 100% route's, each from power on on `V2`, for the rule that a
-   route's states come from one real walk. Harvested states and tracks can stay as starts: a state holds no timing.
-   The files don't say which console walked them: keep a walk in a folder of its own, with its harvest's record.
+1. `Timing::default` names it: every console a process powers on is one, in training, chains, play and recordings.
+2. The power-on idle states: `python -m triforce.entry_states idle` wrote the 65 files of `power_on_v2/`.
+3. The start states: both walks anew, `d3first`'s and the 100% route's, each from power on, for the rule that a route's
+   states come from one real walk. Harvested states and tracks can stay as starts: a state holds no timing.
+   A state file doesn't say which console walked it; the walk's record does (`timing`; none: `V1`), and a walk is not
+   resumed on the other.
 4. The committed goldens (`corpus/golden/`) and the pinned digests of tests that power on: written anew, once, in the
-   commit that turns the default. A TFMOVIE names no timing and plays on the process's console: look at each corpus
-   movie once on `V2`, that it still does what its name says (`power_on_to_start` first; others start from it).
-5. The tests' idle states: with `power_on_v2/` there, `crates/env/tests/power_on_idle.rs` and
-   `tests/test_entry_states.py` check them, and `crates/pool/tests/zelda.rs` may use them again.
+   commit that turned the default. A TFMOVIE names no timing and plays on the process's console: each corpus movie was
+   looked at on `V2` (all 84 play the game they played on `V1`: of 1,226,472 frames 18 end with another byte in RAM, none a
+   movie's last, and every movie ends on the same RAM).
+5. Tests that mean one timing name it; the others follow the default.
 6. Runs in flight: a chain begun on one timing is finished on it. A continuation on the other can't be joined to it.
 7. Nothing for old recordings: a replay of version 8 or older, or one that names `V1`, plays on a `V1` console. That needs
-   `V1`'s code for as long as they are to play.
-8. The networks need no training for it.
+   `V1`'s code for as long as they are to play. **Recorded actions are another matter:** a tool that plays a game's
+   actions again through today's env (`visit_index`, `demo_rewrite`) powers on the process's console, so give it
+   `TRIFORCE_ZCORE_TIMING=1` for games of 2.0.6.1 and older; else a visit whose sample fetches fall otherwise leaves the
+   recording and is dropped.
+8. The networks needed no training for it.
 
 The evidence for each rule, and where the chips and Mesen disagree: `~/zelda/movie-check.md`, "The Mesen difference,
 explained".

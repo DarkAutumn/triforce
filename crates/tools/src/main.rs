@@ -210,7 +210,7 @@ enum ReplayCmd {
         out: PathBuf,
     },
     /// A run from power on as a movie of Mesen 2's own (`.mmo`), with its settings: Mesen plays no `.fm2`. A run
-    /// recorded in the console's second timing (`TRIFORCE_ZCORE_TIMING=2`) plays there line for line. FILE as
+    /// recorded in the console's second timing (every run since 2.1.0.0) plays there line for line. FILE as
     /// `to-fm2`'s; one of the first timing, or that presses RESET, is refused.
     ToMmo {
         file: PathBuf,
@@ -220,6 +220,8 @@ enum ReplayCmd {
     /// An FCEUX movie (`.fm2`, text) of our ROM from power on, played on zcore and written as a TFREPLAY (or, with
     /// an output named `*.tfmovie`, as a TFMOVIE, which has neither controller 2 nor RESET). Emulators boot a
     /// frame or so apart: a movie that goes wrong at once wants an input line added or taken away at its start.
+    /// An `.fm2` names no timing of the console: one made of a run of 2.0.6.1 or older (`to-fm2`) wants
+    /// `TRIFORCE_ZCORE_TIMING=1`.
     FromFm2 {
         file: PathBuf,
         #[arg(short, long)]

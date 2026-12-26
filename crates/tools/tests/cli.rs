@@ -531,7 +531,8 @@ fn movie_import_refuses_a_replay_that_presses_controller_2() {
 }
 
 /// A power-on replay crosses to an `.fm2` and back with every frame of both controllers (the corpus's Up+A run) and
-/// ends in the same machine; a RESET crosses too; TFMOVIEs cross both ways.
+/// ends in the same machine, on the console's timing it was recorded in (an `.fm2` names none); a RESET crosses too;
+/// TFMOVIEs cross both ways.
 #[test]
 fn fm2_movies_round_trip() {
     if !have_rom() {
@@ -539,7 +540,7 @@ fn fm2_movies_round_trip() {
     }
     let tmp = TempDir::new("fm2");
     let ok = |args: &[&str]| {
-        let out = tf(args);
+        let out = tf_command().env("TRIFORCE_ZCORE_TIMING", "1").args(args).output().expect("tf runs");
         assert_eq!(out.status.code(), Some(0), "{args:?}: {}{}", stdout(&out), stderr(&out));
     };
     let replay = |path: &Path| Replay::parse(std::fs::read(path).unwrap()).unwrap();
