@@ -1226,8 +1226,8 @@ bomb_rules:
     - {level: 5, room: '0x66', cap: 1}
     - {level: 1, room: '0x35', cap: 1}
     - {level: 7, room: '0x2a', cap: 1}
-    - {level: 8, room: '0x5e', cap: 2}
-    - {level: 8, room: '0x3e', cap: 2}
+    - {level: 8, room: '0x5e', cap: 0}
+    - {level: 8, room: '0x3e', cap: 0}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     wall_fight_rooms: [{level: 1, room: '0x53'}]
     tenth_off:

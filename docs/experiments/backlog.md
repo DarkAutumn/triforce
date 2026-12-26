@@ -1020,7 +1020,7 @@ paired on fresh seeds and 9x16's hits a visit.
     the Zora's ObjDir is its body image (2 front, 3 back, asm:Burrower_Update), read with its state's q-speed as a
     walk to the left; a Red Wizzrobe never walks but keeps the q-speed `$20` of its init, read as half a pixel a
     frame along its facing. Wrong values, not hidden ones; one line each in `zelda::contact::velocity`.
-- **Ganon's hidden position and heading reach the network (for a later retrain)** (the owner, Dec 3: "it's a big
+- **DONE in 2.0.4.0 but for item 4 (his room's frame counter): Ganon's hidden position and heading reach the network** (the owner, Dec 3: "it's a big
   problem but that fight is going to be so annoying without it"; nothing of it is in 2.0.3.0, and nothing in 2.0.3.0
   may change his fight). The audit's findings (items 1, 2 and 4; file and line are `r42-int`'s):
   - **Item 1, his true position through the target.** While he is blue and not drawn the fight objective's targets

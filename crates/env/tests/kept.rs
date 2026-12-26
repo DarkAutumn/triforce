@@ -73,9 +73,9 @@ fn play(chain: &mut Chain, actions: &[Action], at: &mut usize, mut seen: impl Fn
     }
 }
 
-/// The first uncheated win under 30:00.
-const GAME: &str = "replays/2.0.6.0_d3first_single-run_single-network_135926f.tfreplay";
-const SEED: u64 = 6799;
+/// 2.0.6.1's record, 29:54.6 with nothing cheated.
+const GAME: &str = "replays/2.0.6.1_d3first_single-run_single-network_149968f.tfreplay";
+const SEED: u64 = 43129;
 
 #[test]
 fn a_game_cut_at_every_step_is_the_unbroken_game() {

@@ -432,8 +432,10 @@ Rust too.
 **The goal, reached on December 24, 2026.** The goal set for the project on December 18 was a whole game under 30
 minutes with nothing cheated. One network of version 2.0.6.0 played it in **29:58.155**: from console power on to Zelda
 in one unbroken run, with no cheated bomb, key or rupee and nothing edited in the game's memory. It is one game of the
-3,000 that network had played by then, and it is in the repository:
+3,000 that network had played by then. Two days later version 2.0.6.1 played one in **29:54.644**, today's record. Both are in the
+repository:
 
 ```
+.venv/bin/python play-zelda.py 1x1 replays/2.0.6.1_d3first_single-run_single-network_149968f.tfreplay
 .venv/bin/python play-zelda.py 1x1 replays/2.0.6.0_d3first_single-run_single-network_135926f.tfreplay
 ```

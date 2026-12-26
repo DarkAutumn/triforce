@@ -7,15 +7,13 @@ tags `v<VERSION>`, `docs/experiments/round*.md`, `docs/decisions.md`, `docs/expe
 branches, the backup's index (`/backup/triforce/INDEX.md`) and the old development checkout `triforce2` (below,
 "History not in this repository").
 
-**The goal, reached: an uncheated win under 30:00.** 2.0.6.0's network, `gen7-one/r3c1-s1`, played the whole game from
-power on in **29:58.155** (seed 6799, Dec 24): nothing cheated, no edit in the replay. It is the goal the owner set on Dec
-18, and he says it "meets the goal of the project". One game of the 3,000 the network had played by then
-("2.0.6.0" below, "The record run").
+**The goal, reached: an uncheated win under 30:00.** First by 2.0.6.0's network, `gen7-one/r3c1-s1`, on Dec 24: **29:58.155** (seed 6799),
+nothing cheated, no edit in the replay. It is the goal the owner set on Dec 18, and he says it "meets the goal of the project" ("2.0.6.0"
+below, "The record run"). **The record is 2.0.6.1's 29:54.644** (seed 43129, Dec 26), from its official games.
 
-**The best model: 2.0.6.0** (`gen7-one/r3c1-s1`; the store's current team, what `play-zelda.py` plays): 2,200 of
-2,500 whole games from power on on fresh seeds 2500-4999 (2.0.5.0 1,615), 2,200 of 2,500 on seeds 0-2499 (1,718),
-the median win 31:06.1 (31:44.4), the best uncheated win of those 5,000 30:21.034 (30:43.714). The best is not always
-the newest (decisions 2026-11-28): more games finished beyond noise wins; at parity, faster wins.
+**The best model: 2.0.6.1** (`gen7-one/drops-l2-s2`; the store's current team, what `play-zelda.py` plays): 4,458 of 5,000 whole games from power
+on, 89.2% (2.0.6.0 88.0%), the median win 31:00.9 (31:06.1), 362 uncheated wins (264). The best is not always the newest (decisions
+2026-11-28): more games finished beyond noise wins; at parity, faster wins.
 
 ## What a version is here
 
@@ -1034,6 +1032,34 @@ ground beyond noise. 8x3e is no better: 2.1% against 2.0%.
 **What this code no longer plays.** Every network of observation schema 13 or older is refused, so no 2.0.5.x or older
 team plays; `convert-model` widens none of them. Replays stay at version 8 and every older replay still verifies and
 plays. 2.0.5.0 is played from its own code: a worktree at `v2.0.5.0` with `--team 2.0.5.0`.
+
+### 2.0.6.1 (Dec 25-26: r46-int; landed Dec 26, tag `v2.0.6.1`)
+
+2.0.6.0's network continued, and two changes to how he plays. **The owner accepted it over the lead's bar** (decisions
+2026-12-26): "if we aren't losing more and we have less cheated bombs, and it's the right behavior, why wouldn't we accept it?"
+
+- **He goes back for dropped bombs.** `gen7-one/drops-l2-s2`: `r3c1-s1` (2.0.6.0) and 100 iterations more, in which leaving a
+  Goriya's or a Digdogger's room with 4 bombs or fewer in hand while reachable bombs lie there ends the episode as a failure
+  (`endings: {drops-left: soft-failure}`, `drops_left_narrow`; training only). He takes 90% of the drops in 7x1a and 7x29, 8 to 10%
+  before. Seed 2 of two; each with a twin trained without the rule.
+- **0x1e W to E by the screen wrap** (the owner, Dec 25; `clips: {wrap_ways}` in ow-tektite's task): blocked by our own exit rule since
+  2.0.1.0. No training. 2.0.6.0's network with it, 1,000 games against its own on the same seeds: 310 ± 68 frames shorter where both won,
+  879 wins against 883, 0.008 hits there against 0.306.
+- **No weapon bombs in the Blue Lagoons,** 8x5e and 8x3e (the owner, Dec 26: "Yes turn it on"); the 10th kill's stays.
+
+**Results.** Two official sets of 2,500 whole games from power on, seeds 40000-42499 (`route-po`) and 42500-44999
+(`route-po-fresh`), which nobody had read, played from `../triforce-gen82` (`c3305329`), 2.0.6.0's code but for these three:
+**4,458 of 5,000 (89.2 ± 0.4%)**, 2,238 and 2,220; 2.0.6.0 won 88.0 ± 0.5% on its own seeds. Median win 31:00.852 (31:06.1), p10 30:36.8,
+p90 31:30.3. **362 uncheated wins (264).** 3.72 bombs cheated a game (4.07). **8x3e ends 8 games (96):** its wrong door needed the hole of his own
+bomb. The lost games end at 3x4d 75, 4x13 74, 9x30 48, 9x04 37, 9x10 30, 5x25 25, 3x5b 24, 5x47 23. By dungeon: 3 97.5%, 4 98.4%, 1 and 2 100%, 5
+97.8%, 7 99.6%, 6 99.4%, 8 99.6% (97.9%), 9 96.5% (97.2%). On the same seeds, 5000-5999, the network alone (no wrap, today's bombs in the Lagoons) against
+2.0.6.0: 879 wins and 883, 80 clean and 60, 3.45 bombs cheated and 4.07.
+
+**The record: 29:54.644 with nothing cheated,** seed 43129 (107,856 frames), from the official sets themselves: the best run,
+`2.0.6.1_d3first_single-run_single-network_149968f.tfreplay`, in `best/` and git's `replays/`. It beats 2.0.6.0's 29:58.155 and is the only
+uncheated win of the 5,000 under 30:00.
+
+**Played as** `--team 2.0.6.1`. The replays' META says 2.0.6.0, the version of the tree they were played from.
 
 ## The current workflow: the fresh generation (2.0.1.0)
 

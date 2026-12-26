@@ -5395,3 +5395,17 @@ that fight takes 13 s. The wins are the wrong exit of 8x3e, which needs the hole
 1. **No weapon bombs in the Blue Lagoons:** "Yes turn it on." It supersedes his two a room of Dec 4. In force from 2.0.6.1, whose
    networks were trained with two; the 10th kill's bomb stays.
 2. **8x3f is still fought at 7 or fewer:** "Leave it."
+3. **`hundred` has the same rule** (the lead): it plays by `d3first`'s bomb rules (Dec 25), and its bombs are the scarcer ones.
+
+## 2026-12-26 — Go for 2.1.0.0, the long training included (the owner)
+
+"You have a go for all of that. Including starting the long training. You can pause before the long training and ask if something comes up that I
+should respond to, but if all goes well with this prep work, just go." The plan: `~/zelda/next-version.md` (learns from 2.0.6.1's games, measured against
+2.0.6.1). Order: 2.0.6.1 and the speed work land; the learning trials (the 9x10 planner student, the hit aid's); the second timing, both walks, the data,
+the 100% relay; then the training. Three or four agents at a time. He says when it lands.
+1. **Two additions from the backlog** ("Yep"): a stall costs the teachers from scratch (standing still for ever is nearly free in 29 of 34 tasks); the
+   planner is aimed at 3x4d and 4x13 (75 and 74 of 2.0.6.1's 542 lost games) if the 9x10 trial works.
+2. **Waiting:** kills counted toward a bomb drop, a path distance beyond 32 tiles: both change what the network sees, and its inputs stay 2.0.6.1's so that
+   the two can be compared. Ganon has been hidden since 2.0.4.0 but for his room's frame counter.
+3. **The Contra project shares the machine again:** slow trainings are not looked into until the owner says Contra is finished.
+4. The graphics card's link stays at 2 lanes for now ("We'll just ignore it for now").

@@ -606,7 +606,7 @@ the magic key, which any% never does.
 | `kit` | 232 |
 | `exit` | 30 |
 | `entry` | 30 |
-| `room data` | 21 |
+| `room data` (0x1e and 0x31: any%'s screen wraps among them) | 23 |
 | `room` | 14 |
 | `route rules` | 11 |
 | `treasure` | 3 |

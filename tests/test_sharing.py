@@ -190,7 +190,7 @@ def test_the_hundred_route_shares_its_first_leg_with_any_percent(teacher_doors):
     assert sharing.summary(pairings) == {
         'steps': 362, 'shared': 50, 'own': 312,
         'kept apart by': {'room never entered': 75, 'entry': 30, 'exit': 30, 'treasure': 3, 'objective': 3, 'clear': 2,
-                          'rules': 1, 'route rules': 11, 'room data': 21, 'kit': 232, 'room': 14}}
+                          'rules': 1, 'route rules': 11, 'room data': 23, 'kit': 232, 'room': 14}}
     assert max(pairing.step['index'] for pairing in pairings if pairing.shared) == 60
 
 

@@ -12,44 +12,24 @@ shortened here: a bullet ending `[+]` kept its rules and the owner's words and l
 `docs/history.md` as it stood on Dec 22 (part 2, under the same title; part 1 for a bullet from an older block). The
 old words of the rules reworded on Dec 22 are its part 3.
 
-## Where things stand (Dec 24)
+## Where things stand (Dec 26)
 
-Written at 2.0.6.0's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
+Written at 2.0.6.1's landing. When this block is replaced, move it whole to the top of `docs/history.md`.
 
-- **The best model is 2.0.6.0, landed Dec 24** (tag `v2.0.6.0`; `docs/model-versions.md` "2.0.6.0" and
-  `docs/retrospectives/2.0.6.md`; its ledger, `docs/retrospectives/2.0.6.0-ledger.md`): the sixth fresh generation's
-  one network, `gen7-one/r3c1-s1`, the store's current team. The bomb proximity in the observation (observation
-  schema 14, the only one this code reads; `docs/bomb-proximity.md`); action schema 5 and replay version 8 as before.
-  The whole game from power on, two official sets of 2,500: **4,400 of 5,000 (88.0%)**; the headline is the second, seeds
-  2500-4999, which no candidate was trained on or chosen by: **2,200 of 2,500** (2.0.5.0 1,615). The first, 2,200 too
-  (1,718), holds the seeds that gave the training its starts (0-999) and that the network was chosen on (1300-2299). The
-  median win 31:06.1; 264 uncheated wins, the best 30:21.0 (seed 4603). Its lost games end at 8x3e (96, 91 of them by the
-  wrong door into 8x2e), Manhandla 3x4d (89), Gleeok's 4x13 (68, more than 2.0.5.0's 31), 9x30 (35), 9x04 (27), 9x10 (24).
-  **The record run is the first uncheated win under 30:00: 29:58.155**, seed 6799, from the run-off that picked the
-  network (seeds 5000-6999), outside the official sets (`replays/`, and the store's `best/record-uncheated-under-30/`).
-  The pick was close: `gen7-one/r2c2-s2` is level over 3,000 games and about 4 s faster (decisions 2026-12-24).
-- **Branches.** `main` holds everything of `r45-int` up to the landing. `land-206` is the landing's reference: `r45-int`
-  with main's own commits since Dec 18 brought in. The integration branch is `r46-int`, cut from `main` after the
-  landing. Main got the landing as themed commits, so its history shares none with `r45-int`: a branch cut from
-  `r45-int` or a frozen worktree is never merged, its work comes over by cherry-pick or by paths.
-- **The frozen worktrees of 2.0.6.0:** `../triforce-gen69` (`af6c8e7d`), `gen70` (`6d8a23b0`) and `gen71` (`74b0651f`)
-  trained the teachers, `gen72` (`6daafebb`) the student, `gen73` (`1e7dbd40`) the PPO networks; the official sets were
-  played from `../triforce-land-206`. 2.0.6.0 is played from main. 2.0.5.0 is played from a worktree at `v2.0.5.0`
-  (`--team 2.0.5.0`).
-- **What main no longer plays:** every network of observation schema 13 or older (2.0.5.0 and before); every older
-  replay still verifies and plays.
-- **The store team** `2.0.6.0` is 2.0.2.0's team with the one network in every `d3first` slot, the room slots included
-  (Wallmaster's two, the Olive Garden, 7x1b); the default slots keep the old `d2first` networks. The teachers are
-  `gen7-teachers`.
-- **For the next generation, built and not used in 2.0.6.0:** 7x1b W and Patra as teachers of their own (`groups.yaml`);
-  the demonstration sample by strata; the 7x0d teacher on the walking potential that is held through a gap. On
-  `main` since Dec 24, after the tag (so not in `v2.0.6.0`), each off unless asked for: the spoil aid (`docs/spoil-aid.md`, `--spoil-aid`) and the
-  weighted loss (`--edited-weight`), the lower learning rate after a rollback (`--rollback-lr-factor`), a chain's stop
-  at the first cheat and its room limit (`scripts/clean_games.py`); and two tools, the reward scorer
-  (`crates/pool/examples/reward_score.rs`) and the bomb read over whole games (`teacher bombs --games`).
-- **Next** (the owner, Dec 22; "Any% and 100% are two networks" below): the version after 2.0.6.0 lands two networks
-  together, one for any% (today's `d3first`) and one for 100%. Any% is finished first. The 100% route's first
-  part is on `main` since Dec 25, reviewed against that rule.
+- **The best model is 2.0.6.1, landed Dec 26** (tag `v2.0.6.1`; `docs/model-versions.md` "2.0.6.1"): 2.0.6.0's network continued with the
+  bomb-drop rule, `gen7-one/drops-l2-s2`, the store's current team; 0x1e by the screen wrap; no weapon bombs in the Blue Lagoons. Two
+  official sets, seeds 40000-44999: **4,458 of 5,000 (89.2%)**, the median win 31:00.9, 362 uncheated. **The record: 29:54.644 with nothing
+  cheated** (seed 43129). Its lost games end at Manhandla 3x4d (75), Gleeok's 4x13 (74), 9x30 (48), 9x04 (37), 9x10 (30).
+- **The next version is 2.1.0.0** (the owner: "Adding 100% route is a major change"): two networks landed together, any% and the first 100%. He
+  gave the go for all of it on Dec 26, the long training included (decisions 2026-12-26 "Go for 2.1.0.0"). It learns from 2.0.6.1's games and is
+  measured against 2.0.6.1; any%'s inputs stay as they are. The plan is `~/zelda/next-version.md`.
+- **Branches.** `r46-int` is the integration branch; `main` is fast-forwarded to it when a batch is tested. The official games were played from
+  `../triforce-gen82` (`c3305329`, 2.0.6.0's code and the three changes). 2.0.6.0 is played from a worktree at its tag; its team plays from
+  main too, with 0x1e's wrap and the Lagoons' rule.
+- **On `main` and off, for 2.1.0.0:** the second console timing (`docs/architecture.md`), the 100% route `hundred` with its tasks and the wand
+  (`docs/routes/hundred.md`, `docs/wand-action.md`), the reward switches (`docs/reward-faults.md`, `reward.swing_damage`), the hit aid (`+hits`,
+  `docs/rust-actor.md`), the spoil aid, the weighted loss, the relay (`triforce.relay`).
+- **The Contra project shares this machine:** slow trainings are not looked into until the owner says it is finished (Dec 26).
 
 ## Goal
 
