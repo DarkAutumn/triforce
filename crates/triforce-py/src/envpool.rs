@@ -9,7 +9,7 @@ use crate::errors::{ConfigError, pool_err};
 use crate::game::{FRAME_SHAPE, rgb};
 use crate::signals::interruptible;
 use env::SharedCurriculum;
-use env::chain::Route;
+use env::chain::{Bag, LegStart, Route};
 use env::config::{GameData, SpecialistConfig, parse_room};
 use env::specialist_env::{EnvOptions, ShapingDial, cheated_json};
 use env::start_states::{StartWeights, state_label};
@@ -166,6 +166,8 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 /// `harvest_every_room` every correct room entry does, also one from a room of the same family. `stop_on_cheat` (off
 /// by default): a run ends at its first cheated item, its last room `cheated` (`ChainEnv::stop_on_cheat`).
 /// `max_room_steps` (off by default): it ends `stuck` on that many actions in one room (`ChainEnv::max_room_steps`).
+/// `keep` (a directory, off by default): every run is kept whole at each route step it gets to, `keep/<step>/<seed>.state`
+/// and `.json` (`ChainEnv::set_keep`), for another run to go on from (`relay`).
 ///
 /// A run starts from the game start state, or from one of: `start_from` (a state name or path); `power_on`
 /// (`{'name': 'LINK', 'delay': None}`: console power on, the name registered after `delay` idle frames on the
@@ -174,7 +176,10 @@ fn check_seeds(seeds: impl IntoIterator<Item = u64>) -> PyResult<()> {
 /// [bombs, keys, rupees], 'route_granted': [bombs, keys, rupees], 'randomize_rng': False}`: a state another run
 /// reached, as is (Link holds `granted` of a room's grant and `route_granted` of a route step's,
 /// `zelda::cheats`), or with `randomize_rng` a natural RNG state
-/// drawn per run seed, so that runs acting by argmax differ; an entry of `Replay.states()` is one). It ends at the route's
+/// drawn per run seed, so that runs acting by argmax differ; an entry of `Replay.states()` is one); `relay`
+/// (`{'step': int, 'randomize_rng': bool, 'starts': {seed: START}}`: every run from its own start on route step `step`,
+/// `env::chain::RunStart::Relay`: START the `.state` file of a kept run, or `(start state, [half hearts, bombs, keys,
+/// rupees])`, the walk's state with that bag). It ends at the route's
 /// end, or on entering `stop_at` (a room) or route step `stop_step`'s room (on the route). `clips` / `clips_off_from`:
 /// the run-time clips switch every run starts with and where it turns off (round 22); `EnvPool.set_clips_allowed`
 /// changes it while the pool plays: for the runs started from then on, and with `clips_live` also for the runs in
@@ -198,6 +203,7 @@ pub struct PyChainTask {
     harvest: Option<PathBuf>,
     harvest_every_room: bool,
     clips_live: bool,
+    keep: Option<PathBuf>,
 }
 
 fn config_err(message: impl Into<String>) -> PyErr {
@@ -248,6 +254,25 @@ fn with_checkpoint(route: Route, map: &zelda::GameMap, checkpoint: &Bound<'_, Py
     Ok(route.redrawing_rng(redraw))
 }
 
+/// `route` as one leg of a relay (`ChainTask`'s `relay` dict): each seed's start.
+fn with_relay(route: Route, map: &zelda::GameMap, relay: &Bound<'_, PyDict>) -> PyResult<Route> {
+    let field = |key: &str| relay.get_item(key)?.ok_or_else(|| config_err(format!("the relay has no {key}")));
+    let mut starts = HashMap::new();
+    let given = field("starts")?;
+    for (seed, start) in given.cast::<PyDict>().map_err(|_| config_err("relay['starts'] must be a dict"))?.iter() {
+        let start = if let Ok(kept) = start.extract::<String>() {
+            LegStart::Kept(kept)
+        } else {
+            let (start_state, [half_hearts, bombs, keys, rupees]) = start.extract::<(String, [u8; 4])>().map_err(|_| {
+                config_err("a relay start is a kept run's state file, or (start state, [half hearts, bombs, keys, rupees])")
+            })?;
+            LegStart::Walked { start_state, bag: Bag { half_hearts, bombs, keys, rupees } }
+        };
+        starts.insert(seed.extract::<u64>()?, start);
+    }
+    route.with_relay(map, starts, field("step")?.extract()?, field("randomize_rng")?.extract()?).map_err(config_err)
+}
+
 #[pymethods]
 impl PyChainTask {
     #[new]
@@ -255,7 +280,7 @@ impl PyChainTask {
                         states_dir=None, stall_steps=None, hold_finished_frame=false, harvest=None,
                         stop_step=None, power_on=None, checkpoint=None, clips=true, clips_off_from=None,
                         clips_live=false, policies=None, harvest_every_room=false, arrivals=None,
-                        stop_on_cheat=false, max_room_steps=None))]
+                        stop_on_cheat=false, max_room_steps=None, relay=None, keep=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -281,6 +306,8 @@ impl PyChainTask {
         arrivals: Option<Vec<String>>,
         stop_on_cheat: bool,
         max_room_steps: Option<u64>,
+        relay: Option<&Bound<'_, PyDict>>,
+        keep: Option<PathBuf>,
     ) -> PyResult<Self> {
         check_seeds(seeds.iter().copied())?;
         let configs = configs
@@ -309,6 +336,9 @@ impl PyChainTask {
         }
         if let Some(checkpoint) = checkpoint {
             route = with_checkpoint(route, &data.map, checkpoint)?;
+        }
+        if let Some(relay) = relay {
+            route = with_relay(route, &data.map, relay)?;
         }
         if let Some(states) = arrivals {
             route = route.with_arrivals(&data.map, states).map_err(config_err)?;
@@ -383,6 +413,7 @@ impl PyChainTask {
             states_dir,
             harvest,
             harvest_every_room,
+            keep,
             clips_live,
         })
     }
@@ -562,6 +593,7 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
             chain.stop_on_cheat = t.stop_on_cheat;
             chain.max_room_steps = t.max_room_steps;
             chain.set_harvest(t.harvest.clone(), t.harvest_every_room);
+            chain.set_keep(t.keep.clone());
             env.missing_mut().extend(t.missing.clone());
             env.set_hold_finished(t.hold_finished_frame);
             env.set_clips_switch(switch.clone(), t.clips_live);

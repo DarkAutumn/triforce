@@ -561,7 +561,8 @@ The route's start states are `hundred_*` files in the one states folder, and onl
 - **No arrival table, no training**: `inputs.check_route_tables`, one of the checks every training makes before it
   starts, refuses a task that draws a namespace without `triforce/chain_hp.<namespace>.json`, whatever shares the
   task draws. The tasks above load, are played in a chain and are walked; none can be trained until a table fitted
-  from the route's own games exists.
+  from the route's own games exists. It comes from the relay (`triforce/relay.py`): 2.0.6.0's any% network plays the
+  route in nine legs, each from the games that finished the leg before.
 - **The audit** (`python -m triforce.entry_states audit [--route hundred]`) reads each route's own tasks for
   the states they configure, so a `hundred_*` state is no orphan.
 

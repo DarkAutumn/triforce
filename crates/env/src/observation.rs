@@ -1567,6 +1567,26 @@ impl ObservationBuilder {
         )
     }
 
+    /// The first observation of a run that goes on in a new builder (`crate::kept`), as the builder of the run it
+    /// continues would have built it on entering a room of the same policy: what that builder remembered of the room
+    /// before is in the watch (`zelda::watch::LastSeen`), and of the last action the observation holds only what is
+    /// given. The room is another than that memory's, so no velocity comes from it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resume(
+        &mut self,
+        state: &GameView,
+        objective: &Objective,
+        wavefront: Option<&Wavefront>,
+        mask: &ActionMask,
+        action: &Action,
+        frames: u32,
+        interrupt: Option<Interrupt>,
+    ) -> Observation {
+        let saved = state.watch().last_seen();
+        (self.prev_room, self.prev_types, self.last_seen) = (saved.room, saved.types, saved.at);
+        self.build_state(state, objective, wavefront, mask, Some(action), frames, interrupt, false)
+    }
+
     /// The observation `frames` frames after the builder's last one with no action between, for a caller that runs the
     /// frames itself (`Session::press`: probes, and tests that watch a room frame by frame): the measured velocities
     /// and what the builder remembers of hidden objects move on as after a step.

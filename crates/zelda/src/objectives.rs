@@ -115,7 +115,7 @@ const SWORD_UPGRADES: [(SwordKind, &str, i32); 3] = [
     (SwordKind::White, "magic-sword", 12),
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum ObjectiveKind {
     None = 0,
     Move = 1,
@@ -810,6 +810,40 @@ pub struct GameCompletion {
     off_pending: bool,
 }
 
+/// What a run's [`GameCompletion`] holds beyond its route's data ([`GameCompletion::memory`]): the fields of the same
+/// names, the open waypoints by their route step.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RouteMemory {
+    pub step: Option<usize>,
+    pub last_step: Option<usize>,
+    pub entry_bombs: i32,
+    pub entry_item_taken: bool,
+    pub cheated_bombs: i32,
+    pub visit_own_bombs: i32,
+    pub wall_bomb_laid: bool,
+    pub wall_fight_bomb_laid: bool,
+    pub visit_weapon_bombs: u8,
+    pub room_bombs_taken: bool,
+    pub rooms: Vec<(MapLocation, Option<String>)>,
+    pub collected_key_rooms: BTreeSet<MapLocation>,
+    pub opened_doors: BTreeSet<(MapLocation, String)>,
+    pub seeded_location: Option<MapLocation>,
+    pub waypoints: Vec<usize>,
+    pub heart_baseline: Option<i32>,
+    pub shop_baseline: Option<bool>,
+    pub last_kind: ObjectiveKind,
+    pub missed: Option<String>,
+    pub rafts_open: bool,
+    pub clips: bool,
+    pub clips_allowed: bool,
+    pub keep_fairy: bool,
+    pub way: bool,
+    pub entry: Option<String>,
+    pub repick: bool,
+    pub replan: Option<usize>,
+    pub off_pending: bool,
+}
+
 impl GameCompletion {
     /// `step` is the route step the episode starts at: waypoints before it are done, and its exit is the correct one
     /// until Link leaves the room. The route follows the start step's way (the clip way from a shared step) until
@@ -898,6 +932,128 @@ impl GameCompletion {
             replan: None,
             off_pending: false,
         })
+    }
+
+    /// What this run's route state has learnt on the way ([`RouteMemory`]), for a run that goes on in another process
+    /// (`env::kept`). Everything else of it is the route's data, or a cache of what is here.
+    pub fn memory(&self) -> RouteMemory {
+        // Every field by name: a new one is a decision to make here.
+        let GameCompletion {
+            map: _,
+            route: _,
+            progress: _,
+            items: _,
+            step,
+            last_step,
+            reserves: _,
+            bomb_floors: _,
+            room_credits: _,
+            rupee_reserves: _,
+            bombs_ahead: _,
+            bomb_rules: _,
+            macros: _,
+            cheats: _,
+            entry_bombs,
+            entry_item_taken,
+            start_entry: _,
+            cheated_bombs,
+            visit_own_bombs,
+            wall_bomb_laid,
+            wall_fight_bomb_laid,
+            visit_weapon_bombs,
+            room_bombs_taken,
+            rooms,
+            last_route: _,
+            collected_key_rooms,
+            opened_doors,
+            closest: _,
+            seeded_location,
+            waypoints,
+            heart_baseline,
+            shop_baseline,
+            sword_caves: _,
+            last_kind,
+            missed,
+            rafts_open,
+            clips,
+            clips_allowed,
+            keep_fairy,
+            way,
+            entry,
+            repick,
+            replan,
+            off_pending,
+        } = self;
+        let mut rooms: Vec<_> = rooms.iter().map(|(at, item)| (*at, item.clone())).collect();
+        rooms.sort();
+        RouteMemory {
+            step: *step,
+            last_step: *last_step,
+            entry_bombs: *entry_bombs,
+            entry_item_taken: *entry_item_taken,
+            cheated_bombs: *cheated_bombs,
+            visit_own_bombs: *visit_own_bombs,
+            wall_bomb_laid: *wall_bomb_laid,
+            wall_fight_bomb_laid: *wall_fight_bomb_laid,
+            visit_weapon_bombs: *visit_weapon_bombs,
+            room_bombs_taken: *room_bombs_taken,
+            rooms,
+            collected_key_rooms: collected_key_rooms.clone(),
+            opened_doors: opened_doors.clone(),
+            seeded_location: *seeded_location,
+            waypoints: waypoints.iter().map(|w| w.step).collect(),
+            heart_baseline: *heart_baseline,
+            shop_baseline: *shop_baseline,
+            last_kind: *last_kind,
+            missed: missed.clone(),
+            rafts_open: *rafts_open,
+            clips: *clips,
+            clips_allowed: *clips_allowed,
+            keep_fairy: *keep_fairy,
+            way: *way,
+            entry: entry.clone(),
+            repick: *repick,
+            replan: *replan,
+            off_pending: *off_pending,
+        }
+    }
+
+    /// The route state of a run on `route` that left `memory` ([`GameCompletion::memory`]).
+    pub fn remembering(map: Arc<GameMap>, route: &str, memory: RouteMemory) -> Result<GameCompletion, String> {
+        let mut gc = GameCompletion::new(map, route, memory.step)?;
+        let steps = &gc.map.routes[route];
+        if memory.last_step.is_some_and(|last| last >= steps.len()) {
+            return Err(format!("the kept run's last step {:?} is no step of route '{route}'", memory.last_step));
+        }
+        // The waypoints still open, not those from the step on: one before it may be among them.
+        gc.waypoints = route_waypoints(steps).into_iter().filter(|w| memory.waypoints.contains(&w.step)).collect();
+        gc.last_step = memory.last_step;
+        gc.entry_bombs = memory.entry_bombs;
+        gc.entry_item_taken = memory.entry_item_taken;
+        gc.cheated_bombs = memory.cheated_bombs;
+        gc.visit_own_bombs = memory.visit_own_bombs;
+        gc.wall_bomb_laid = memory.wall_bomb_laid;
+        gc.wall_fight_bomb_laid = memory.wall_fight_bomb_laid;
+        gc.visit_weapon_bombs = memory.visit_weapon_bombs;
+        gc.room_bombs_taken = memory.room_bombs_taken;
+        gc.rooms = memory.rooms.into_iter().collect();
+        gc.collected_key_rooms = memory.collected_key_rooms;
+        gc.opened_doors = memory.opened_doors;
+        gc.seeded_location = memory.seeded_location;
+        gc.heart_baseline = memory.heart_baseline;
+        gc.shop_baseline = memory.shop_baseline;
+        gc.last_kind = memory.last_kind;
+        gc.missed = memory.missed;
+        gc.rafts_open = memory.rafts_open;
+        gc.clips = memory.clips;
+        gc.clips_allowed = memory.clips_allowed;
+        gc.keep_fairy = memory.keep_fairy;
+        gc.way = memory.way;
+        gc.entry = memory.entry;
+        gc.repick = memory.repick;
+        gc.replan = memory.replan;
+        gc.off_pending = memory.off_pending;
+        Ok(gc)
     }
 
     /// Whether the acting specialist has clips on (its `clips:` switch; a chain sets it per room).

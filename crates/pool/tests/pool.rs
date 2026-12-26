@@ -154,6 +154,7 @@ impl PoolEnv for Fake {
         Ok(Some(Start {
             policy: (self.index % 2) as i64,
             job: self.index as i64 * 1000 + i64::from(self.episode),
+            step: 0,
         }))
     }
 

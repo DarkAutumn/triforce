@@ -149,8 +149,8 @@ def test_a_hit_head_run_trains_on_its_labels_and_plays_without_trials(states_dir
     metrics = lines[-1].get('metrics', lines[-1])
     assert 'losses/aux_hit' in metrics and metrics['charts/aux_hit_labels'] > 1.0     # tried candidates add labels
     assert metrics['family/ow-start/frames_per_decision'] > 0 and metrics['family/ow-start/tried_frames_per_decision'] > 0
-    # At play the network is served from the observation alone: it plays with no trial, and foresight (which tries
-    # actions in the emulator) is refused for it.
+    # At play the network is served from the observation alone; foresight (which tries actions in the emulator) is the
+    # act mode's.
     config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=12)
 
     def play(act):
@@ -158,5 +158,4 @@ def test_a_hit_head_run_trains_on_its_labels_and_plays_without_trials(states_dir
                                    states_dir=states_dir, act=act, clips='on')
 
     assert play('argmax')['episodes'] == 2
-    with pytest.raises(ValueError, match='no foresight'):
-        play('argmax+guard:2')
+    assert play('argmax+guard:2')['episodes'] == 2

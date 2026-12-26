@@ -618,7 +618,7 @@ where
         self.rooms.report_info(&info, events);
         self.job = (policy::noise::mix(self.job_base.wrapping_add(self.episodes)) >> 1) as i64;
         self.episodes += 1;
-        Ok(Some(Start { policy: 0, job: self.job }))
+        Ok(Some(Start { job: self.job, ..Start::default() }))
     }
 
     fn step(
@@ -843,8 +843,8 @@ where
             clips_fixed: info.clips_fixed,
         });
         Ok(Some(Start {
-            policy: 0,
             job: self.episode.as_ref().expect("episode started").job.seed as i64,
+            ..Start::default()
         }))
     }
 
@@ -1226,6 +1226,7 @@ where
                 return Ok(Some(Start {
                     policy,
                     job: seed as i64,
+                    step: self.chain.result().map_or(0, |r| r.steps as i64),
                 }));
             }
         }

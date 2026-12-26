@@ -128,6 +128,9 @@ pub struct Start {
     /// the episode's decision count (`job` / `step` columns) so a caller can key per-decision randomness to the
     /// job instead of the env that happens to play it.
     pub job: i64,
+    /// The decisions the episode took before it was taken up here (a relay's chain run, `env::kept`; 0 for every
+    /// other): its count, and so the randomness keyed by it, goes on from there.
+    pub step: i64,
 }
 
 /// What `step` returns besides the observation.
@@ -843,15 +846,16 @@ fn start<E: PoolEnv>(
         Some(s) => {
             slot.policy = s.policy;
             slot.job = s.job;
+            slot.step = s.step;
             slot.finished = false;
         }
         None => {
             slot.policy = -1;
             slot.job = -1;
+            slot.step = 0;
             slot.finished = true;
         }
     }
-    slot.step = 0;
     Ok(())
 }
 

@@ -141,8 +141,9 @@ as envs; a waiting thread costs no CPU), the server gathers what is pending. Wit
 blocks until a request comes (`IDLE_SECONDS`; Nov 23: it used to wake ten times a second on a 0.1 s timeout).
 `EnvPool.play` and `EnvPool.rollout`
 take Rust and served policies in one list (`HybridActor`), so a chain can play an experimental network for some
-families and today's for the rest. Not for served networks: foresight (`guard`, `plan`), search, recorded
-distributions and action replays (refused when the pool starts).
+families and today's for the rest. Foresight (`guard`, `plan`) tries a served network's actions as a Rust one's
+(Dec 25, for `triforce.relay`'s stopped doors). Not for served networks: search, recorded distributions and action
+replays (refused when the pool starts).
 
 **Recurrent state, per env.** Each env's actor scratch has a slot; the server keeps a recurrent network's state per
 (network, slot), starts it over at a job's decision 0 or a new job, and a bootstrap value request (a truncation)
@@ -1518,8 +1519,8 @@ to pool iterations by; the precision is NaN, so not logged, in a rollout without
 **A hit head feeding the action choice** (`nets/hithead.py`, `hithead`): today's body plus a hit tower and a
 per-action hit head (`aux['hit']`, 352 logits) trained only by its own loss; its probabilities, gradient stopped, are
 an extra input to the policy tower (`hit_input`; off: an auxiliary target only; `detach_body`: the hit loss leaves
-the encoders alone too). At play it is served like any network: it plays from the observation alone, with no
-trial, and an act mode with foresight is refused for it as for any served network (`tests/test_lab_aux.py`).
+the encoders alone too). At play it is served like any network: it plays from the observation alone (an act mode with
+foresight tries its actions as any network's: `tests/test_lab_aux.py`).
 
 ```
 python -m triforce.lab.train --name hit --families darknut --parallel 8 --iterations 200 --arch hithead \

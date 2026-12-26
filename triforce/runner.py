@@ -66,12 +66,15 @@ class Route:
     # Whole-game arrivals the runs start from in place of the start state's machine (2.0.3.0, ``Route.load``):
     # ``{'set', 'model', 'door', 'states': [paths, sorted]}``; None: the start state itself.
     arrivals: Optional[dict] = None
+    # One leg of a relay (``triforce.relay``): ``{'step', 'randomize_rng', 'starts': {seed: START}}``, every run from
+    # its own start on route step ``step``, as ``_native.ChainTask``'s ``relay`` takes it.
+    relay: Optional[dict] = None
 
     @staticmethod
     def load(name: str, stop_at: Optional[MapLocation] = None, start_from: Optional[str] = None,
              states_dir=None, *, stop_step: Optional[int] = None, power_on: Optional[dict] = None,
              checkpoint: Optional[dict] = None, clips: bool = True, clips_off_from=None,
-             arrivals: Optional[str] = None) -> 'Route':
+             arrivals: Optional[str] = None, relay: Optional[dict] = None) -> 'Route':
         """Loads a route from routes.yaml.  ``stop_at`` ends it on entering that room, ``stop_step`` on reaching
         that route step, instead of on its last step's triforce.  One of ``start_from`` (a savestate, e.g. a
         route entry state like ``2_7ds_0``, in ``states_dir``, default ``paths.STATES_DIR``, or a path),
@@ -79,7 +82,7 @@ class Route:
         stop must be after the start's route step, and a power-on name and delay must be ones the game takes
         (the native ``Route`` checks the same when the chain task is built).  ``arrivals`` (with ``start_from``): a
         set of whole-game arrivals (a harvest's folder or a harvested snapshot's name, ``triforce.arrivals``); each
-        run then starts from the set's arrival at ``start_from``'s door that its seed picks."""
+        run then starts from the set's arrival at ``start_from``'s door that its seed picks.  ``relay``: the field's."""
         # pylint: disable=too-many-arguments, too-many-branches
         try:
             steps = _native.route_steps(name)
@@ -96,10 +99,10 @@ class Route:
         if start_from == 'start':
             start_from = None
         starts = [what for what, given in (('a start state (--from)', start_from), ('a power-on start', power_on),
-                                           ('a checkpoint', checkpoint)) if given is not None]
+                                           ('a checkpoint', checkpoint), ("a relay's leg", relay)) if given is not None]
         if len(starts) > 1:
             raise RunnerError(f"{' and '.join(starts)} are exclusive: each replaces the game start")
-        start = 0
+        start = 0 if relay is None else relay['step']
         if start_from is not None:      # phase X: `--route d3first --from 3_7cs_0` plays d3first_3_7cs_0
             try:
                 start_from = _native.route_state(name, start_from)
@@ -149,7 +152,7 @@ class Route:
                 raise RunnerError(str(err)) from err
             found = {'set': folder.name, 'model': manifest.get('model'), 'door': door, 'states': states}
         return Route(name, start_from or 'start', stop_at, stop_step, power_on, checkpoint, start, clips,
-                     clips_off_from, found)
+                     clips_off_from, found, relay)
 
     def steps_played(self) -> int:
         """How many route steps a run that gets to the end plays (an estimate's chain work, ``jobs.work``)."""
@@ -1006,7 +1009,9 @@ class ChainPool:
     whose reason names the item, the room, the route step and the frame; a win of such a pool is an uncheated one.
     ``max_room_steps`` (None = off): a run ends ``stuck`` (``room-limit``) on that many actions in one room, whatever
     its family's own budget.  ``threads`` None: a thread a game when a served network acts (a game then mostly waits
-    for its answer), else the pool's own default, min(``num_envs``, cores)."""
+    for its answer), else the pool's own default, min(``num_envs``, cores).  ``keep`` (a directory; None = off): every
+    run is kept whole at each route step it gets to, ``keep/<step>/<seed>.state`` and ``.json``, for another to go on
+    from (``Route.relay``)."""
 
     def __init__(self, route: Route, seeds: Sequence[int], policies: Policies, num_envs: int = 1,
                  threads: Optional[int] = None, seed: int = 0, fps: float = 0.0,
@@ -1014,7 +1019,7 @@ class ChainPool:
                  max_steps: int = DEFAULT_MAX_STEPS, states_dir=None, record: Optional[dict] = None,
                  stall_steps: Optional[int] = None, replays: Optional[ReplayDir] = None, harvest=None,
                  hold_finished_frame: bool = False, clips_live: bool = False, harvest_every_room: bool = False,
-                 stop_on_cheat: bool = False, max_room_steps: Optional[int] = None):
+                 stop_on_cheat: bool = False, max_room_steps: Optional[int] = None, keep=None):
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         if replays is not None and record is None:
             raise ValueError("a replay folder needs record options (replay.record_options)")
@@ -1034,7 +1039,8 @@ class ChainPool:
                                  clips=route.clips, clips_off_from=route.clips_off_from,
                                  hold_finished_frame=hold_finished_frame, clips_live=clips_live,
                                  policies=policies.names, harvest_every_room=harvest_every_room,
-                                 stop_on_cheat=stop_on_cheat, max_room_steps=max_room_steps)
+                                 stop_on_cheat=stop_on_cheat, max_room_steps=max_room_steps, relay=route.relay,
+                                 keep=None if keep is None else str(keep))
         num_envs = max(1, min(num_envs, len(seeds)))
         if threads is None and any(isinstance(p, _native.ExternalPolicy) for p in policies.policies):
             threads = num_envs
@@ -1094,7 +1100,7 @@ class Runner:
                  specialist_configs: Optional[Dict[str, SpecialistConfig]] = None,
                  networks: Optional[Dict[str, object]] = None, parallel: int = 1, threads: Optional[int] = None,
                  states_dir=None, harvest=None, route: Optional[str] = None, harvest_every_room: bool = False,
-                 headless: Iterable[str] = (), limits: Optional[dict] = None):
+                 headless: Iterable[str] = (), limits: Optional[dict] = None, keep=None):
         """
         checkpoints: specialist name → checkpoint path, overriding the registry's promoted model.
         specialist_configs: specialist name → loaded config, replacing its canonical YAML at runtime.
@@ -1108,6 +1114,7 @@ class Runner:
         (``Policies``).
         limits: ``ChainPool``'s ``stop_on_cheat`` and ``max_room_steps``, those that are on; the provenance and the
         recordings' META ``chain`` carry them.
+        keep: the folder runs are kept in at every route step (``ChainPool``).
         """
         # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.policies = Policies(models_dir, checkpoints, specialist_configs, networks, route=route, headless=headless)
@@ -1119,6 +1126,7 @@ class Runner:
         self.harvest = harvest
         self.harvest_every_room = harvest_every_room
         self.limits = dict(limits or {})
+        self.keep = keep
 
     def pool(self, route: Route, seeds: Sequence[int], **kwargs) -> ChainPool:
         """A chain pool over this runner's policies (``kwargs``: ``num_envs``, ``threads``, ``fps``, ``seed``,
@@ -1127,7 +1135,7 @@ class Runner:
         kwargs.setdefault('threads', self.threads)
         return ChainPool(route, seeds, self.policies, act=self.act, max_steps=self.max_steps,
                          states_dir=self.states_dir, harvest=self.harvest,
-                         harvest_every_room=self.harvest_every_room, **self.limits, **kwargs)
+                         harvest_every_room=self.harvest_every_room, keep=self.keep, **self.limits, **kwargs)
 
     def record_meta(self, route: Route, **extra) -> dict:
         """The META object of recordings of ``route`` played by this runner (``chain_meta``)."""
@@ -1365,6 +1373,8 @@ def route_header(route: Route) -> dict:
         header['arrivals'] = {'set': route.arrivals['set'], 'model': route.arrivals['model'],
                               'door': route.arrivals['door'], 'states': len(names),
                               'sha256': hashlib.sha256('\n'.join(names).encode()).hexdigest()}
+    if route.relay is not None:
+        header['relay'] = {'step': route.relay['step'], 'randomize_rng': route.relay['randomize_rng']}
     return header
 
 

@@ -42,8 +42,8 @@ impl PoolEnv for Slow {
         self.t = 0;
         obs.i64(0)[0] = self.index as i64;
         Ok(Some(Start {
-            policy: 0,
             job: self.episode,
+            ..Start::default()
         }))
     }
 

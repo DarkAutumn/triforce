@@ -237,7 +237,7 @@ def test_a_hitnet_run_trains_its_head_and_plays_without_trials(states_dir, tmp_p
     spec = network.config.obs_spec
     assert checkpoint['obs_schema_version'] == 14
     assert spec['entity_features']['shape'][1] == 41 and spec['link']['shape'][0] == 104
-    # Served from the observation alone: plays with no trial; foresight (actions tried in the emulator) is refused.
+    # Served from the observation alone; foresight (actions tried in the emulator) is the act mode's.
     config = _native.SpecialistConfig.load('ow-start').replace(start_states=['start'], max_steps=12)
 
     def play(act):
@@ -245,8 +245,7 @@ def test_a_hitnet_run_trains_its_head_and_plays_without_trials(states_dir, tmp_p
                                    states_dir=states_dir, act=act, clips='on')
 
     assert play('argmax')['episodes'] == 2
-    with pytest.raises(ValueError, match='no foresight'):
-        play('argmax+guard:2')
+    assert play('argmax+guard:2')['episodes'] == 2
 
 
 def test_a_loaded_run_is_widened_to_the_runs_token_groups(tmp_path, capsys):

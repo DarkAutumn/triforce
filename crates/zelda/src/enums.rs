@@ -489,7 +489,7 @@ impl Position {
 
 /// A room: level, room id ($EB, row in the high nibble) and whether Link is in a sub-room: an overworld cave (mode
 /// $B, same room id) or an underworld item cellar (mode 9; the cellar's own room id, e.g. Dungeon 1's 0x7f under 0x22).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct MapLocation {
     pub level: u8,
     pub value: u8,

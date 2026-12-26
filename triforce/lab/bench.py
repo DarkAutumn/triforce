@@ -508,7 +508,7 @@ def main(argv=None) -> int:
     r.add_argument('--out', required=True)
     r.add_argument('--act', default=None,
                    help="another act mode than the manifest's (e.g. the planner beside a result: "
-                        "temperature:0.5+relax:16+plan:16:1; served networks refuse foresight)")
+                        "temperature:0.5+relax:16+plan:16:1)")
     s = sub.add_parser('speed')
     s.add_argument('--key', default='zol')
     s.add_argument('--paths', nargs='+', default=['rust', 'cpu', 'cuda'],

@@ -441,6 +441,18 @@ pub struct Grants {
     pub route: ItemCounts<u8>,
 }
 
+/// What a run's [`CheatLedger`] holds ([`CheatLedger::memory`]), a value an item in [`CheatItem::ALL`]'s order;
+/// `held`: (count, granted by the room, granted by the route).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LedgerMemory {
+    pub used: [u32; 4],
+    pub cheated: [u32; 4],
+    pub returned: [u32; 4],
+    pub held: [(i32, i32, i32); 4],
+    pub room: Option<MapLocation>,
+    pub route_step: Option<usize>,
+}
+
 /// An episode's or run's cheated-items bookkeeping (module doc).
 #[derive(Clone, Debug, Default)]
 pub struct CheatLedger {
@@ -620,6 +632,39 @@ impl CheatLedger {
         self.cheated.counted = Counted::of(completion.cheats());
         let step = self.reset(state.full_location(), need, Self::counts(&state));
         Self::write(session, step)
+    }
+
+    /// What this run's ledger holds, for a run that goes on in another process (`env::kept`).
+    pub fn memory(&self) -> LedgerMemory {
+        // Every field by name: a new one is a decision to make here.
+        let CheatLedger { used, cheated, returned, held, room, route_step, natural: _, would_grant: _ } = self;
+        LedgerMemory {
+            used: CheatItem::ALL.map(|item| used[item]),
+            cheated: CheatItem::ALL.map(|item| cheated[item]),
+            returned: CheatItem::ALL.map(|item| returned[item]),
+            held: CheatItem::ALL.map(|item| (held[item].count, held[item].granted, held[item].route)),
+            room: *room,
+            route_step: *route_step,
+        }
+    }
+
+    /// Takes up `memory` where the run that left it stood, on `completion`'s route: nothing is granted or written.
+    pub fn remember(&mut self, memory: &LedgerMemory, completion: &GameCompletion) {
+        let counted = Counted::of(completion.cheats());
+        let of = |values: &[u32; 4]| ItemCounts { counted, ..ItemCounts::from_fn(|item| values[item as usize]) };
+        *self = CheatLedger {
+            used: ItemCounts::from_fn(|item| memory.used[item as usize]),
+            cheated: of(&memory.cheated),
+            returned: of(&memory.returned),
+            held: ItemCounts::from_fn(|item| {
+                let (count, granted, route) = memory.held[item as usize];
+                Held { count, granted, route }
+            }),
+            room: memory.room,
+            route_step: memory.route_step,
+            natural: self.natural,
+            would_grant: ItemCounts::default(),
+        };
     }
 
     /// What is offered on demand in `state` (module doc): BOMB with an empty bag where a bomb is required to progress

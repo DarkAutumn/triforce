@@ -18,11 +18,12 @@ use crate::critic::BossTransitions;
 use crate::error::EnvError;
 use crate::heart_value::HeartContext;
 use crate::objective;
+use crate::kept::{Kept, LastAction, Visited};
 use crate::observation::{Observation, ObservationBuilder};
 use crate::reward_track::RewardTrack;
 use crate::rewards::Scored;
 use crate::specialist_env::{decisions_json, linger_json};
-use crate::start_states::{StateName, StateStore, harvest_filename, state_entry, state_visit};
+use crate::start_states::{StateName, StateStore, harvest_filename, hearts_encoding, state_entry, state_visit};
 use rand_chacha::ChaCha8Rng;
 use serde_json::{Value, json};
 use std::borrow::Cow;
@@ -47,7 +48,7 @@ use zelda::room::Wavefront;
 use zelda::goals::{GoalRecord, GoalTracker, step_goals};
 use zelda::supply::{DropNote, SupplyStats, SupplyTracker};
 use zelda::wall_fights::WallBombStats;
-use zelda::{Action, ActionKind, Change, LoadOptions, MapLocation, Nes, Session};
+use zelda::{Action, ActionKind, Change, Interrupt, LoadOptions, MapLocation, Nes, Session, Var};
 
 /// Default run cap.
 pub const DEFAULT_MAX_STEPS: u64 = 50_000;
@@ -78,6 +79,29 @@ pub enum RunStart {
     /// it is: Link is on route step `step` and holds `granted` cheat-granted items (a room's and the route's).  With
     /// `redraw_rng` a natural RNG state is drawn per run after the state is restored ([`Route::redrawing_rng`]).
     Checkpoint { state: Arc<[u8]>, step: usize, granted: Grants, redraw_rng: bool },
+    /// Each run from its own start on route step `step`, by its seed ([`Route::with_relay`]): one leg of a relay.
+    /// `redraw_rng`: a natural RNG state is drawn from the run's seed when it takes a kept run up; without it a run
+    /// under the kept run's own seed is that run going on, byte for byte (`crate::kept`).
+    Relay { starts: Arc<HashMap<u64, LegStart>>, step: usize, redraw_rng: bool },
+}
+
+/// Where one run of a relay's leg starts ([`RunStart::Relay`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LegStart {
+    /// A run another one left at the leg's first step ([`ChainEnv::set_keep`]): its `.state` file, whose `.json` lies
+    /// beside it.
+    Kept(String),
+    /// The walk's own state of the leg's first step (`start_state`, a file name or path) with what another run held.
+    Walked { start_state: String, bag: Bag },
+}
+
+/// What Link holds when he starts from the walk's state ([`LegStart::Walked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bag {
+    pub half_hearts: u8,
+    pub bombs: u8,
+    pub keys: u8,
+    pub rupees: u8,
 }
 
 /// Where a run turns the clips switch off ([`Route::with_clips`]; `eval-chain --clips-off-from`).
@@ -191,7 +215,7 @@ impl Route {
     /// from the game start).
     fn first_step(&self, map: &GameMap) -> usize {
         match &self.start {
-            RunStart::Checkpoint { step, .. } => *step,
+            RunStart::Checkpoint { step, .. } | RunStart::Relay { step, .. } => *step,
             RunStart::PowerOn { .. } => 0,
             RunStart::State => start_step(map, &self.name, &self.start_state, self.clips),
         }
@@ -244,6 +268,24 @@ impl Route {
             ));
         }
         self.start = RunStart::Checkpoint { state, step, granted, redraw_rng: false };
+        Ok(self)
+    }
+
+    /// The route as one leg of a relay (see [`RunStart::Relay`]): the run of each seed from its own start in `starts`,
+    /// all of them on route step `step`. Only for a route loaded without `start_from`.
+    pub fn with_relay(
+        mut self,
+        map: &GameMap,
+        starts: HashMap<u64, LegStart>,
+        step: usize,
+        redraw_rng: bool,
+    ) -> Result<Route, String> {
+        self.from_game_start("a relay's leg")?;
+        let steps = map.routes[&self.name].len();
+        if step >= steps {
+            return Err(format!("the leg's first step {step} is not a step of route '{}' ({steps} steps)", self.name));
+        }
+        self.start = RunStart::Relay { starts: Arc::new(starts), step, redraw_rng };
         Ok(self)
     }
 
@@ -675,20 +717,24 @@ pub fn describe(location: MapLocation) -> String {
     )
 }
 
-/// How many room entries in a row, ending with entering `location` after `rooms`, went back into the room before
-/// the last one (A B A B ...: 2 after A B A B).  A crossing through a `retreat` exit and the way back from it are one
-/// round trip, capped by `MAX_RETREATS`: neither entry counts, and neither breaks the run of them (CaveReentry, Dec 17:
-/// a missed whirlwind's retreat out of 0x3f into 0x2f and straight back counted a return per miss, where the old
-/// detour through 0x2f's cave had broken the run).
-fn returns_in_a_row(rooms: &[RoomRecord], location: MapLocation) -> u32 {
-    let entered = |i: usize| rooms.get(i).map_or(location, RoomRecord::location);
+/// How many room entries in a row, ending with entering `location` after `visits` earlier ones (`visit(i)`: the i-th's
+/// room and outcome), went back into the room before the last one (A B A B ...: 2 after A B A B).  A crossing through
+/// a `retreat` exit and the way back from it are one round trip, capped by `MAX_RETREATS`: neither entry counts, and
+/// neither breaks the run of them (CaveReentry, Dec 17: a missed whirlwind's retreat out of 0x3f into 0x2f and straight
+/// back counted a return per miss, where the old detour through 0x2f's cave had broken the run).
+fn returns_in_a_row<'a>(
+    visits: usize,
+    visit: impl Fn(usize) -> (MapLocation, &'a str),
+    location: MapLocation,
+) -> u32 {
+    let entered = |i: usize| if i == visits { location } else { visit(i).0 };
     let mut count = 0;
-    for i in (2..=rooms.len()).rev() {
+    for i in (2..=visits).rev() {
         if entered(i) != entered(i - 2) {
             break;
         }
         // Room i was entered by leaving room i - 1, back into room i - 2.
-        if !rooms[i - 1].outcome.starts_with("retreat") && !rooms[i - 2].outcome.starts_with("retreat") {
+        if !visit(i - 1).1.starts_with("retreat") && !visit(i - 2).1.starts_with("retreat") {
             count += 1;
         }
     }
@@ -785,6 +831,13 @@ pub struct ChainEnv<N: Nes, St: StateStore<N::State>> {
     clips_flipped: bool,
     /// A flip that takes effect at the room entry just made: the new room's record lists it at step 0.
     entry_flip: Option<bool>,
+    /// Where runs are kept at the route's steps ([`ChainEnv::set_keep`]), and the last step this run was kept at.
+    keep: Option<PathBuf>,
+    kept_step: Option<usize>,
+    /// The rooms the run visited before it was taken up here (a kept run's, `crate::kept`; empty for every other).
+    before: Vec<Visited>,
+    /// The policy and the last action of the kept run just taken up, until its first room is entered.
+    taken_up: Option<(String, LastAction)>,
 }
 
 impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
@@ -837,6 +890,10 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             pending_clips: None,
             clips_flipped: false,
             entry_flip: None,
+            keep: None,
+            kept_step: None,
+            before: Vec::new(),
+            taken_up: None,
         }
     }
 
@@ -975,6 +1032,65 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.harvest_every_room = every_room;
     }
 
+    /// Whether a room of `family` is a handoff: another family than the one that acted (a route's own run handing its
+    /// family's room to the default run is none).
+    fn is_handoff(&self, family: &str) -> bool {
+        self.current.as_ref().is_none_or(|c| zelda::game_map::split_policy(&c.name).0 != family)
+    }
+
+    /// Keeps every run in `dir` (None = off) at each route step it gets to by the route's own exits, the first time it
+    /// does: `dir/<step>/<seed>.state` and `.json` (`crate::kept`), for another run to go on from
+    /// ([`RunStart::Relay`]). The stop step's room then counts as entered by the run that stops there: with a harvest
+    /// on, its pre-entry state is harvested by that run, not by those that go on.
+    pub fn set_keep(&mut self, dir: Option<PathBuf>) {
+        self.keep = dir;
+    }
+
+    /// Writes the run as it stands on entering step `step`'s room, before that room is tracked. An entry no kept run
+    /// says all of is an error, never kept as less: a step's `grant:` (written after the objective was asked for) and a
+    /// clips flip on this entry (the room's record names it); no relay's route has either.
+    fn keep_run(&self, step: usize) -> Result<(), String> {
+        let (Some(dir), Some(result), Some(gc), Some(change), Some(current)) =
+            (&self.keep, &self.result, &self.objectives, &self.change, &self.current)
+        else {
+            return Ok(());
+        };
+        if gc.step_grant().is_some() || self.entry_flip.is_some() {
+            return Err(format!("step {step} grants items or flips the clips: a run can't be kept there"));
+        }
+        let dir = dir.join(step.to_string());
+        let snapshot = self.session.snapshot();
+        let visited = |r: &RoomRecord| Visited { location: r.location(), outcome: r.outcome.clone(), step: r.step };
+        let kept = Kept {
+            version: crate::kept::VERSION,
+            route: self.route.name.clone(),
+            step,
+            session_frames: snapshot.total_frames,
+            session_steps: snapshot.steps,
+            steps: result.steps,
+            frames: result.frames,
+            retreats: result.retreats,
+            wrong_exits: result.wrong_exits,
+            rooms: self.before.iter().cloned().chain(result.rooms.iter().map(visited)).collect(),
+            completion: gc.memory(),
+            cheats: self.cheats.memory(),
+            clips_allowed: self.clips_allowed,
+            clips_flipped: self.clips_flipped,
+            acting: current.name.to_string(),
+            last: LastAction {
+                action: change.action.to_indices(),
+                frames: change.frames,
+                interrupt: change.interrupt.map(|i| i.index()),
+            },
+        };
+        let path = dir.join(format!("{}.state", result.seed.unwrap_or(0)));
+        std::fs::create_dir_all(&dir)
+            .map_err(EnvError::from)
+            .and_then(|()| kept.write(&path))
+            .and_then(|()| self.store.save(&path, &snapshot))
+            .map_err(|e| format!("keep {}: {e}", path.display()))
+    }
+
     /// Saves the pre-entry state of the room entry just made (a handoff to `name`, or any entry with
     /// `harvest_every_room`; room index `n`), named for the route visit of the step Link plays there.
     fn harvest_entry(&self, name: &str, n: usize) -> Result<(), String> {
@@ -1016,13 +1132,18 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
     /// The route's start state loaded as a fresh run (a natural RNG state and the spawns drawn from `rng`) and its
     /// route state; with arrivals ([`Route::with_arrivals`]) the run's own arrival state, its room's memory as saved.
     fn start_from_state(&mut self, seed: Option<u64>, rng: &mut ChaCha8Rng) -> Result<GameCompletion, EnvError> {
-        let arrival = !self.route.arrivals.is_empty();
         let name = self.route.run_state(seed).to_owned();
-        let saved = self.store.load(&name)?;
+        self.load_start(&name, !self.route.arrivals.is_empty(), rng)?;
+        self.game_start_route(&name, rng)
+    }
+
+    /// Loads the state `name` as a fresh run's start; `arrival`: its room's memory as saved.
+    fn load_start(&mut self, name: &str, arrival: bool, rng: &mut ChaCha8Rng) -> Result<(), EnvError> {
+        let saved = self.store.load(name)?;
         // Round 29: a start in a room the route comes back to enters it with the kills its earlier visit left
         // (routes.yaml `banked_kills`, on the way the run's clips switch starts on), as a played run finds it. An
         // arrival holds the kills its own run left there.
-        let banked_kills = StateName::parse(&name)
+        let banked_kills = StateName::parse(name)
             .filter(|_| !arrival)
             .and_then(|named| {
                 let kills = zelda::objectives::start_banked_kills(
@@ -1049,7 +1170,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             ..Default::default()
         };
         self.session.load_watched(&saved.machine, &saved.watch, &opts, rng)?;
-        self.game_start_route(&name, rng)
+        Ok(())
     }
 
     /// The route state of a run whose session stands at the state named `start_state` would load.
@@ -1122,6 +1243,62 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         GameCompletion::new(self.session.game_map().clone(), &self.route.name, Some(step)).map_err(EnvError::State)
     }
 
+    /// The walk's state `name` loaded as a fresh run's start, with `bag` in place of what the walk held there
+    /// ([`LegStart::Walked`]; no more than Link can hold).
+    fn start_from_walk(&mut self, name: &str, bag: Bag, rng: &mut ChaCha8Rng) -> Result<GameCompletion, EnvError> {
+        self.load_start(name, false, rng)?;
+        let state = self.session.state();
+        let [containers, partial] = hearts_encoding(i64::from(bag.half_hearts), i64::from(state.max_health()));
+        let bombs = bag.bombs.min(state.var(Var::BombMax).clamp(0, 255) as u8);
+        self.session.apply_ram(&[
+            containers,
+            partial,
+            (Var::Bombs, bombs),
+            (Var::Keys, bag.keys),
+            (Var::Rupees, bag.rupees),
+        ]);
+        self.game_start_route(name, rng)
+    }
+
+    /// Takes the kept run `path` up where it stopped (`crate::kept`), the result's totals and the ledger with it: its
+    /// route state, and the objective of the room it stands in.
+    fn take_up(
+        &mut self,
+        path: &str,
+        step: usize,
+        redraw_rng: bool,
+        rng: &mut ChaCha8Rng,
+    ) -> Result<(GameCompletion, Objective), EnvError> {
+        let kept = Kept::read(Path::new(path))?;
+        if (kept.route.as_str(), kept.step) != (self.route.name.as_str(), step) {
+            return Err(EnvError::State(format!(
+                "{path} was kept at step {} of route '{}', not at step {step} of '{}'",
+                kept.step, kept.route, self.route.name
+            )));
+        }
+        let mut snapshot = self.store.load(path)?;
+        (snapshot.total_frames, snapshot.steps) = (kept.session_frames, kept.session_steps);
+        self.session.restore(&snapshot);
+        if redraw_rng {
+            self.session.write_rng(zelda::rng::draw_phase(rng));
+        }
+        let map = self.session.game_map().clone();
+        let mut gc = GameCompletion::remembering(map, &self.route.name, kept.completion).map_err(EnvError::State)?;
+        self.cheats.remember(&kept.cheats, &gc);
+        let result = self.result.as_mut().expect("run started");
+        (result.steps, result.frames) = (kept.steps, kept.frames);
+        (result.retreats, result.wrong_exits) = (kept.retreats, kept.wrong_exits);
+        self.before = kept.rooms;
+        self.clips_allowed = kept.clips_allowed;
+        self.clips_flipped = kept.clips_flipped;
+        self.taken_up = Some((kept.acting, kept.last));
+        self.kept_step = Some(step);
+        // The route's memory is of after this room was entered, so asking again changes nothing in it.
+        let state = self.session.state().clone();
+        let objective = gc.objectives(None, &state);
+        Ok((gc, objective))
+    }
+
     /// Starts a run as the route says ([`RunStart`]); `rng` draws what the start leaves to chance (a start
     /// state's RNG bytes and spawn); a power-on start's delay comes from `seed`.  A start that can't be loaded
     /// ends the run as `error`.
@@ -1149,12 +1326,32 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.scored = None;
         self.booted = None;
         self.decision = None;
+        self.before.clear();
+        self.taken_up = None;
+        self.kept_step = None;
+        self.pending_clips = None;
+        self.entry_flip = None;
         let (started, granted) = match self.route.start.clone() {
             RunStart::State => (self.start_from_state(seed, rng), None),
             RunStart::PowerOn { name, delay } => (self.start_from_power_on(&name, delay, seed, rng), None),
             RunStart::Checkpoint { state, step, granted, redraw_rng } => {
                 (self.start_from_checkpoint(&state, step, redraw_rng, rng), Some(granted))
             }
+            RunStart::Relay { starts, step, redraw_rng } => match seed.and_then(|seed| starts.get(&seed)) {
+                None => (Err(EnvError::State(format!("the leg has no start for seed {seed:?}"))), None),
+                Some(LegStart::Walked { start_state, bag }) => (self.start_from_walk(start_state, *bag, rng), None),
+                Some(LegStart::Kept(path)) => {
+                    return match self.take_up(path, step, redraw_rng, rng) {
+                        Ok((gc, objective)) => {
+                            self.objective = Some(objective);
+                            self.objectives = Some(gc);
+                            Ok(self.advance())
+                        }
+                        Err(EnvError::State(reason)) => Ok(self.error(reason)),
+                        Err(e) => Err(e),
+                    };
+                }
+            },
         };
         let mut gc = match started {
             Ok(gc) => gc,
@@ -1168,9 +1365,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         gc.set_clips(self.clips_in(state.full_location()));
         gc.set_keep_fairy(self.keep_fairy_in(state.full_location()));
         self.clips_allowed = self.route.clips;
-        self.pending_clips = None;
         self.clips_flipped = false;
-        self.entry_flip = None;
         gc.set_clips_allowed(self.clips_allowed);
         // The route's bag tests count Link's own bombs: the ledger's grants left out (round 40).
         gc.set_cheated_bombs(self.cheats.outstanding(CheatItem::Bombs));
@@ -1404,7 +1599,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             let result = self.result.as_mut().unwrap();
             result.result = "success".into();
             result.reason = format!("took the level {level} triforce");
-            let index = result.rooms.len();
+            let index = self.before.len() + result.rooms.len();
             let location = state.full_location();
             result
                 .rooms
@@ -1427,7 +1622,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             let result = self.result.as_mut().unwrap();
             result.result = "success".into();
             result.reason = format!("the game ended in {}", describe(state.full_location()));
-            let index = result.rooms.len();
+            let index = self.before.len() + result.rooms.len();
             let location = state.full_location();
             result
                 .rooms
@@ -1717,16 +1912,37 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             // The stop room, or the stop step's room entered by the route's own exit from the room before it
             // (a wrong exit can land there too, with the step's progress: that is not reaching the step).
             let stop_step = self.route.terminal_step.filter(|&k| exit_correct && on_step == Some(k));
-            if Some(location) == self.route.terminal || stop_step.is_some() {
+            let (visits, here) = (self.before.len() + result.rooms.len(), result.rooms.len());
+            let earlier = |i: usize| match i.checked_sub(self.before.len()) {
+                Some(i) => (result.rooms[i].location(), result.rooms[i].outcome.as_str()),
+                None => (self.before[i].location, self.before[i].outcome.as_str()),
+            };
+            // A run just taken up made this entry, and was judged for it, before it was kept.
+            let bounces = if here == 0 { 0 } else { returns_in_a_row(visits, earlier, location) };
+            // A kept run goes on, so what would end the unbroken run at this entry ends it here, a stop step too.
+            let goes_on = self.keep.is_none() || bounces < self.max_bounces;
+            let family = || map.get(location).and_then(|room| room.specialist.clone());
+            if let Some(step) = on_step.filter(|&step| exit_correct && goes_on && self.kept_step.is_none_or(|k| k < step))
+                && self.keep.is_some()
+            {
+                self.keep_run(step)?;
+                self.kept_step = Some(step);
+                if stop_step.is_some()
+                    && let Some(family) = family().filter(|family| self.harvest_every_room || self.is_handoff(family))
+                {
+                    self.harvest_entry(&family, visits)?;
+                }
+            }
+            let result = self.result.as_mut().unwrap();
+            if Some(location) == self.route.terminal || (stop_step.is_some() && goes_on) {
                 result.result = "success".into();
                 result.reason = match stop_step {
                     Some(k) => format!("reached route step {k} {}", describe(location)),
                     None => format!("entered {}", describe(location)),
                 };
-                let index = result.rooms.len();
                 result
                     .rooms
-                    .push(RoomRecord::new(index, location, "-", &state, keys, "milestone", self.clips_allowed));
+                    .push(RoomRecord::new(visits, location, "-", &state, keys, "milestone", self.clips_allowed));
                 return Ok(ChainStatus::Done(result.clone()));
             }
             let room = map.get(location);
@@ -1766,7 +1982,6 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     return Ok(ChainStatus::Done(result.clone()));
                 }
             }
-            let bounces = returns_in_a_row(&result.rooms, location);
             if bounces >= self.max_bounces {
                 let record = result.rooms.last_mut().unwrap();
                 record.outcome = "stuck".into();
@@ -1789,12 +2004,13 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     describe(location)
                 ));
             };
-            let index = result.rooms.len();
-            let part_step = on_step.or_else(|| result.rooms.iter().rev().find_map(|r| r.step));
+            let part_step = on_step
+                .or_else(|| result.rooms.iter().rev().find_map(|r| r.step))
+                .or_else(|| self.before.iter().rev().find_map(|r| r.step));
             let key = self.policy_key(&map, part_step, &name, location);
             let result = self.result.as_mut().unwrap();
             let mut record =
-                RoomRecord::new(index, location, &name, &state, keys, "in-progress", self.clips_allowed);
+                RoomRecord::new(visits, location, &name, &state, keys, "in-progress", self.clips_allowed);
             record.step = on_step;
             record.policy = (key != name).then(|| key.clone());
             record.clips_flips.extend(self.entry_flip.take().map(|on| (0, on)));
@@ -1823,10 +2039,11 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             let fresh = switch || config.one_room;
             // A handoff is a change of family (a route's own run handing its family's room to the default run is
             // none); it is always a switch.
-            let handoff = self.current.as_ref().is_none_or(|c| zelda::game_map::split_policy(&c.name).0 != name);
+            let handoff = self.is_handoff(&name);
             if exit_correct && (handoff || self.harvest_every_room) {
-                self.harvest_entry(&name, index)?;
+                self.harvest_entry(&name, visits)?;
             }
+            let taken_up = self.taken_up.take().filter(|(policy, _)| *policy == key && !config.one_room);
             if switch {
                 self.builder = ObservationBuilder::new(config.obs.objective, config.obs.target)
                     .with_hidden_positions(config.obs.hidden_positions)
@@ -1852,7 +2069,16 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
             if fresh {
                 let seen = self.seen_objective(&objective);
                 let wavefront = self.target_wavefront(&seen);
-                obs = self.builder.reset(&state, &seen, wavefront.as_ref(), self.session.mask());
+                let (state, wavefront, mask) = (&*state, wavefront.as_ref(), self.session.mask());
+                obs = match taken_up {
+                    // The policy played the room before too, so its observation goes on (as `build_obs` below).
+                    Some((_, LastAction { action: [k, d, u], frames, interrupt })) => {
+                        let action = Action::from_indices(k, d, u).map_err(|e| e.0)?;
+                        let interrupt = interrupt.and_then(|i| Interrupt::ALL.get(i).copied());
+                        self.builder.resume(state, &seen, wavefront, mask, &action, frames, interrupt)
+                    }
+                    None => self.builder.reset(state, &seen, wavefront, mask),
+                };
             } else {
                 obs = self.build_obs(&objective);
             }
@@ -2094,17 +2320,14 @@ mod tests {
     /// caps those): a missed whirlwind's 0x3f -> 0x2f -> 0x3f counts no return; a wrong exit out and back counts both.
     #[test]
     fn a_retreat_and_the_way_back_count_no_return() {
-        let state = GameView::new(&[0; zelda::tables::RAM_SIZE], 0, false, Arc::new(GameMap::builtin()));
         let (dock, take_any) = (MapLocation::new(0, 0x3f, false), MapLocation::new(0, 0x2f, false));
-        let visits = |outcomes: &[&str]| -> Vec<RoomRecord> {
+        let returns = |outcomes: &[&str]| {
             let at = |i: usize| if i % 2 == 0 { dock } else { take_any };
-            outcomes.iter().enumerate().map(|(i, o)| RoomRecord::new(i, at(i), "-", &state, (0, 0, 0), o, true)).collect()
+            returns_in_a_row(outcomes.len(), |i| (at(i), outcomes[i]), dock)
         };
-        let misses = visits(&["retreat", "exit-correct", "retreat", "exit-correct", "retreat", "exit-correct"]);
-        assert_eq!(returns_in_a_row(&misses, dock), 0);
-        let wrong = visits(&["exit-wrong", "exit-correct", "exit-wrong", "exit-correct"]);
-        assert_eq!(returns_in_a_row(&wrong, dock), 3);
-        let mixed = visits(&["exit-wrong", "exit-correct", "retreat", "exit-correct"]);
-        assert_eq!(returns_in_a_row(&mixed, dock), 1, "the wrong exit's way back; the retreat's round trip none");
+        assert_eq!(returns(&["retreat", "exit-correct", "retreat", "exit-correct", "retreat", "exit-correct"]), 0);
+        assert_eq!(returns(&["exit-wrong", "exit-correct", "exit-wrong", "exit-correct"]), 3);
+        let mixed = returns(&["exit-wrong", "exit-correct", "retreat", "exit-correct"]);
+        assert_eq!(mixed, 1, "the wrong exit's way back; the retreat's round trip none");
     }
 }

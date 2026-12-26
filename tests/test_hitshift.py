@@ -12,7 +12,6 @@ import torch
 import torch.nn.functional as F
 
 from triforce import _native, golden, nets, registry, replay
-from triforce.evaluate import evaluate_specialist
 from triforce.nets.base import factored_joint
 from triforce.nets.hitshift import HitShift
 from triforce.play_grid import ReplayGrid
@@ -178,17 +177,17 @@ def test_play_zeldas_simulations_start_with_it(shift_models, states_dir, source)
                 part.close()
 
 
-def test_it_plays_without_trials(shift_models):
-    """An evaluation plays it from the observation alone; an act mode that tries actions in the emulator (the
-    planner) is refused for it."""
-    state = require_state(SEGMENT_STATE)
-    config = _native.SpecialistConfig.load('ow-octorok').replace(start_states=[state.stem], max_steps=12)
-    run = registry.run_dir('ow-octorok', 'shift-w8', shift_models)
+def test_it_plays_alone_and_with_the_planner(shift_models, states_dir):
+    """It plays from the observation alone; under an act mode that tries actions in the emulator (the honest planner,
+    ``triforce.relay``'s at a stopped door) every decision is tried, and one that would cost health is replaced by the
+    next the network would have drawn."""
+    route = Route.load('d2first', start_from=str(require_state(SEGMENT_STATE)))
 
     def play(act):
-        return evaluate_specialist(config, run, episodes_per_state=2, parallel=2, seed=2, states_dir=state.parent,
-                                   act=act, clips='on')
+        runner = Runner(models_dir=shift_models, max_steps=80, states_dir=states_dir, act=act, parallel=2)
+        return [room.decisions for run in runner.run_many(route, range(6)) for room in run.rooms if room.decisions]
 
-    assert play(registry.act_mode(run))['episodes'] >= 2
-    with pytest.raises(ValueError, match='no foresight'):
-        play('temperature:0.5+relax:16+plan:16:1')
+    assert not any('foresight' in decisions for decisions in play(registry.DEFAULT_ACT))
+    planned = [decisions for decisions in play(registry.PLAN_ACT) if decisions.get('n')]
+    outcomes = [sum(column) for column in zip(*(decisions['foresight']['outcomes'] for decisions in planned))]
+    assert sum(outcomes) == sum(decisions['n'] for decisions in planned) and outcomes[1] > 0, outcomes

@@ -3,6 +3,7 @@ from (``ram_randomization.chain_hp`` and ``chain_bombs``).
 
     python -m triforce.chain_hp --model NAME [--route d3first] [CHAINS.jsonl ...] [--out FILE]
     python -m triforce.chain_hp CHAINS.jsonl ... [--route ROUTE] [--out triforce/chain_hp.json]
+    python -m triforce.chain_hp --relay DIR [--out FILE]
 
 A fit is a job of the machine's queue (``jobs.require_job``; it reads every chain file given): ``triforce job run
 --agent A --task T --subtask S --desc '...' --timeout 20m -- python -m triforce.chain_hp ...``; the chain files read
@@ -29,6 +30,12 @@ as the source of its arrivals (``arrivals_from``); ``triforce.inputs.check_arriv
 draws from a table that is not there, of the old format, of another model or of another route's steps, or that
 falls back at a seed door neither the table nor the task declares; and ``table_problems`` (the preflight reports)
 says when the route or the walk has changed since.
+
+**With ``--relay``** the same table is fitted from a relay's folder (``triforce.relay``): a route no network was trained
+for has no plain whole games, and its arrivals come from legs, each game going on from one that finished the leg before.
+Every game names its parent there, and each line is walked back to console power on before anything is fitted; the
+arrivals of lines that start at the walk's state behind a stopped door are left out and their doors declared
+``unfitted``. At most 300 arrivals a door are kept, by a hash of seed and room.
 
 **Without ``--model``** the table is the old one: hearts by room (``"<level>:0x<room>[:cave]"``), no bombs and no
 provenance, as ``triforce/chain_hp.json`` (round 30's) and ``triforce/chain_hp.d3first.json`` (Teach61's refit of
@@ -168,6 +175,58 @@ def fit(model: str, route: str, chains: List[str]) -> dict:
             'doors': doors}
 
 
+def fit_relay(root) -> dict:
+    """The table of format 2 from the relay in folder ``root`` (module doc): the arrivals of its games whose line of
+    parents goes back to console power on, at most ``arrivals.PER_DOOR`` a door. Every other door of the route is
+    declared unfitted, with why; so is one whose arrivals descend from fewer than ``MIN_CHAIN_SAMPLES`` parents, for
+    those hold a handful of bags many times over. Raises ``TableError`` where a line of parents has a gap, and for a
+    relay still being played: its doors to come would pass for doors with a reason."""
+    from ._native import MIN_CHAIN_SAMPLES, route_steps     # pylint: disable=import-outside-toplevel
+    from .arrivals import PER_DOOR, bag, chosen, code, door_of_step, identity  # pylint: disable=import-outside-toplevel
+    from .relay import Relay, RelayError        # pylint: disable=import-outside-toplevel
+    try:
+        relay = Relay(root)
+        provenance = relay.provenance()
+    except RelayError as error:
+        raise TableError(str(error)) from error
+    if provenance['finished'] is None:
+        raise TableError(f"{root} isn't finished (`python -m triforce.relay show` has its table so far)")
+    if provenance['identity'] != identity(relay.route):
+        raise TableError(f"{root} was played on another route, walk or state format than this checkout's")
+    placed, mapping = relay.placed()
+    found: Dict[str, dict] = {}
+    lines: Dict[str, set] = {}
+    behind: Dict[str, str] = {}
+    for row in placed:
+        if row['behind'] is not None:
+            behind.setdefault(row['door'], row['behind'])
+            continue
+        record = row['record']
+        pair = (float(record['health_in']), min(max(bag(record), 0), 255))
+        found.setdefault(row['door'], {})[(row['seed'], record['index'])] = pair
+        lines.setdefault(row['door'], set()).add(row['line'])
+    doors, unfitted = {}, {}
+    for door in dict.fromkeys(door_of_step(step) for step in route_steps(relay.route)[1:]):
+        pairs = found.get(door, {})
+        if len(lines.get(door, ())) >= MIN_CHAIN_SAMPLES:
+            kept = sorted(pairs[key] for key in chosen(sorted(pairs), PER_DOOR))
+            doors[door] = {'hearts': [h for h, _ in kept], 'bombs': [b for _, b in kept]}
+        elif door in behind:
+            unfitted[door] = f"no arrival of an unbroken game: the relay's games are behind the stopped door {behind[door]}"
+        else:
+            unfitted[door] = (f"{len(pairs)} arrivals of unbroken games from {len(lines.get(door, ()))} parents, fewer "
+                              f"than {MIN_CHAIN_SAMPLES}")
+    if not doors:
+        raise TableError(f"no door of {root} has the arrivals of {MIN_CHAIN_SAMPLES} unbroken games")
+    provenance['parents'] = {door: len(lines[door]) for door in sorted(doors)}
+    return {'format': FORMAT,
+            'provenance': {'model': relay.state['model'], 'route': relay.route, 'fitted': time.strftime('%Y-%m-%d'),
+                           'code': code(), 'relay': provenance, 'identity': identity(relay.route),
+                           'arrivals': sum(len(door['hearts']) for door in doors.values()),
+                           'mapping': {**mapping, 'unfitted': {**mapping['unfitted'], **unfitted}}},
+            'doors': dict(sorted(doors.items()))}
+
+
 def placing(mapping: dict) -> str:
     """A table's or a fit's placing (``arrivals.RouteMap.describe``) in words: the arrivals left out by reason, the
     shift and the route change."""
@@ -217,7 +276,12 @@ def main(argv=None):
                              "triforce/chain_hp.NS.json, the profile its states' trainings read); with --model "
                              "default the main route")
     parser.add_argument('--out', default=None, help="default triforce/chain_hp.json (or the route's, --route)")
+    parser.add_argument('--relay', default=None, metavar='DIR',
+                        help="fit from a relay's folder (triforce.relay): the arrivals of its games whose line of "
+                             "parents goes back to console power on; its model and route are the folder's")
     args = parser.parse_args(argv)
+    if args.relay is not None and (args.model is not None or args.route is not None or args.chains):
+        parser.error("--relay says which model, route and games: name none beside it")
     if args.model is not None and args.route is None:
         from .registry import MAIN_ROUTE    # pylint: disable=import-outside-toplevel
         args.route = MAIN_ROUTE
@@ -225,16 +289,15 @@ def main(argv=None):
         from . import paths                 # pylint: disable=import-outside-toplevel
         from .arrivals import WHOLE         # pylint: disable=import-outside-toplevel
         args.chains = [str(paths.version_replays(args.model, '1000') / 'chains' / f'{WHOLE}.jsonl')]
-    if not args.chains:
-        parser.error("name the chain files (or --model, a landed version)")
+    if not args.chains and args.relay is None:
+        parser.error("name the chain files (or --model, a landed version, or --relay)")
     missing = [path for path in args.chains if not os.path.isfile(path)]
     if missing:
         parser.error(f"no such chain file: {', '.join(missing)}")
     jobs.require_job()
-    if args.out is None:
-        from ._native import route_namespace  # pylint: disable=import-outside-toplevel
-        args.out = table_path(route_namespace(args.route) if args.route else None)
-    if args.model is None:
+    from ._native import route_namespace  # pylint: disable=import-outside-toplevel
+    if args.relay is None and args.model is None:
+        args.out = args.out or table_path(route_namespace(args.route) if args.route else None)
         profile = build_profile(args.chains)
         # Atomically: every training, eval and chain process parses this file at startup.
         write_json_atomic(args.out, profile, indent=1)
@@ -242,9 +305,11 @@ def main(argv=None):
             print(f"{key:12} {len(values):5} visits  mean {sum(values) / len(values):.2f} hearts")
         return 0
     try:
-        table = fit(args.model, args.route, args.chains)
+        table = fit(args.model, args.route, args.chains) if args.relay is None else fit_relay(args.relay)
     except TableError as error:
         parser.exit(2, f"python -m triforce.chain_hp: error: {error}\n")
+    args.model, args.route = table['provenance']['model'], table['provenance']['route']
+    args.out = args.out or table_path(route_namespace(args.route))
     write_json_atomic(args.out, table, indent=1)
     for door, arrivals in table['doors'].items():
         hearts, bombs = arrivals['hearts'], arrivals['bombs']

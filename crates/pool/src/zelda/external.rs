@@ -283,8 +283,8 @@ pub enum Net {
 }
 
 /// The pool's actor when some policy is external: native policies act as [`PolicyActor`] does, external ones
-/// through the [`ExternalQueue`]. Foresight, alternatives, recorded distributions and replays are the native
-/// networks' only (refused for external ones when the actor is built).
+/// through the [`ExternalQueue`]. Recorded plays are scored by the native networks only (`EnvPool.replay` refuses
+/// external ones).
 pub struct HybridActor {
     native: PolicyActor,
     queue: Arc<ExternalQueue>,
@@ -321,11 +321,6 @@ impl HybridActor {
     ) -> Result<HybridActor, String> {
         if modes.len() != nets.len() {
             return Err(format!("{} act modes for {} policies", modes.len(), nets.len()));
-        }
-        for (net, mode) in nets.iter().zip(&modes) {
-            if matches!(net, Net::External(_)) && (mode.foresight(None).is_some() || mode.foresight(Some((0.0, 1.0))).is_some()) {
-                return Err(format!("act mode {mode}: an external network has no foresight"));
-            }
         }
         let mask = queue
             .layout()
@@ -448,7 +443,8 @@ impl Actor<ZeldaAction> for HybridActor {
     fn foresight(&self, policy: i64, situation: Situation) -> Option<Foresight> {
         match self.net(policy) {
             Ok((_, Net::Native(i))) => self.native.foresight(i as i64, situation),
-            _ => None,
+            Ok((p, Net::External(_))) => self.modes[p].foresight(situation.health),
+            Err(_) => None,
         }
     }
 

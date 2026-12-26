@@ -3097,6 +3097,16 @@ bound is a reward term gone wrong, read the day it appears (`docs/training-prefl
   `arrivals_from` names a model (every `d3first` task, `_generation.yaml`) draws only from a table keyed by door
   fitted from it: none (the old format) draws nothing, another model's or one that does not say refuses the task
   (`GameData::arrivals`, `GameData::check_chain_hp`).
+- **A route no network was trained for** (Dec 25): `python -m triforce.relay` plays it in legs, one a dungeon, each
+  leg's games going on from the games that finished the leg before (the module's doc has the rules). What a game hands
+  on is `env::kept`: the machine with its watch as a state file, and beside it, as JSON, all the chain knows that the
+  rest of the run depends on (the route's memory, the cheat ledger, the run's totals and rooms, the clips switch, the
+  last action). A new field of `GameCompletion` or `CheatLedger` doesn't compile until `memory()` says whether it is
+  one of these. `ChainEnv::set_keep` writes a run at its stop step, `RunStart::Relay` takes it up; with the luck left
+  alone the cut game is the unbroken one (`crates/env/tests/kept.rs`: a whole game cut at every step it reached;
+  `relay prove`: the real network). `python -m triforce.chain_hp --relay DIR` fits the route's table from the games
+  whose parents go back to console power on, and declares every other door `unfitted`; `relay harvest` gives the same
+  arrivals as start states.
 - The hp a reset draws is written in the game's own bytes (`start_states::hearts_encoding`, `_native.hearts_encoding`;
   zelda-asm/docs/mechanics.md "Heart bytes"): n half hearts are (n - 1) / 2 full hearts in `HeartValues`' low nibble
   besides the partial heart, `$FF` for a whole number of hearts and `$7F` for a half, full health every container
