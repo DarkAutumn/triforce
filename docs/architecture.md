@@ -247,8 +247,17 @@ swing's shot and fire keep an account in the ledger (`Prediction::swing`), whate
 both are over (`reward-swing-settled`, `penalty-swing-settled`), scaled up by the discount since. `burn_in_reach` is
 what a burn on a monster within the blade's reach from where Link fired costs, in blade hits; it has no default. A task
 that leaves it out, or that also pays `beam_kill_reward`, `beam_timed_reward`, `beam_unfired_penalty`, `orbiter_hit` or
-`clump_spot.kill`, is refused. `Session::swing_wand` plays the wand's swings, with the sword on the same press or not,
-split or not; no action kind names them yet.
+`clump_spot.kill`, is refused. `Session::swing_wand` plays the wand by itself or with the sword outside the mask's rules:
+the studies' control.
+
+**The magic wand in the swing** (100% alone; docs/wand-action.md): `items: {wand: true}` (default false and not written
+then; needs `reward.swing_damage`) offers SWORD's and BEAMS' third-head forms WAND and WAND-SPLIT, A and B on one frame
+(`Session::set_wand_forms`, `zelda::wand::allow_forms`; every refusal named, `wand::refusal`); while a Bubble's touch
+blocks the sword they are offered without the plain forms and swing the wand alone. The task's observations have two more
+keys, `wand` and `entity_wand` (`env::wand_obs`, after `OBS_SPEC`'s), and its files are written under action schema 6 and
+observation schema 15; every other task keeps 5 and 14, its keys, masks and bytes. A chain has the keys as soon as one of
+its families offers the wand (`EnvPool.wand`), and serves its networks on a queue of that layout
+(`nets.serve.default_server(wand)`).
 
 BOMB follows the acting family's `items: {bombs: MODE}` (`env::config::BombUse`, the owner Nov 11; in `SpecialistEnv` and
 chains, recomputed every step): `never`; `tenth`, only for the 10th damage-free kill (`$50` HelpDropCount = 9: a

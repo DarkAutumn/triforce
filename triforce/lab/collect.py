@@ -32,6 +32,7 @@ from ..rollout_buffer import compute_returns_together
 from ..specialist import SpecialistConfig, load_specialist
 
 CHUNK = 4096
+_ROD = _native.LINK_FEATURES.index('rod')
 
 
 @dataclass
@@ -350,7 +351,7 @@ class Teachers:
     given checkpoints; ``teacher_paths``), on ``device``, labelling rows in batches: joint log-probs ``[n, 352]`` and
     values.  ``weights``: key -> the weight of its rows' teacher term (default 1; 0: no teacher term for that key).
     ``configs``: key -> the task its teacher plays and labels (``registry.check_split``: a family with the split swing
-    on refuses a teacher that never learned it)."""
+    on refuses a teacher that never learned it; ``wandless``: the magic wand's refusal, by row)."""
 
     def __init__(self, keys, device, root=None, checkpoints: Optional[dict] = None,
                  weights: Optional[dict] = None, route: Optional[str] = None, configs: Optional[dict] = None):
@@ -361,6 +362,9 @@ class Teachers:
         self.paths: dict[str, str] = {}
         # Each teacher as run.json names it (round 40, `lineage.identity`: family, run, iterations, SHA-1).
         self.identities: dict[str, dict] = {}
+        # Keys whose task offers the magic wand and whose teacher never learned it (an any% network, shared where the
+        # two routes play a door with the same kit): it labels, and only rows where Link doesn't hold the rod yet.
+        self.wandless: set[str] = set()
         loaded: dict[str, tuple] = {}
         saves: dict[str, dict] = {}
         chosen = teacher_paths(keys, root, checkpoints, route)
@@ -372,12 +376,18 @@ class Teachers:
                 loaded[real] = network.to(self.device).eval(), lineage.identity(saves[real], path)
             if configs and key in configs:
                 registry.check_split(saves[real], path, [configs[key]])
+                if registry.wand_on(configs[key]) and not registry.reads_wand(saves[real]):
+                    self.wandless.add(key)
+                else:
+                    registry.check_forms(saves[real], path, [configs[key]])
             self.networks[key], self.identities[key] = loaded[real]
             self.paths[key] = str(path)
         self._native: dict[str, object] = {}
 
     def native(self, key: str):
         """The teacher of ``key`` as a pool policy (teacher-acting rollouts)."""
+        if key in self.wandless:
+            raise registry.SchemaMismatchError(f"{key}: {self.paths[key]} can't play a task with items: {{wand: true}}")
         if key not in self._native:
             self._native[key] = self.networks[key].to_native()
         return self._native[key]
@@ -395,6 +405,10 @@ class Teachers:
             if getattr(network, 'lean', 0) < 2:
                 part = with_grids(part)
             mask = masks[rows].to(self.device)
+            if key in self.wandless and bool((part['link'][:, _ROD] > 0).any()):
+                raise ValueError(f"{key}: a row where Link holds the magic rod, labelled by {self.paths[key]}, which never "
+                                 "learned it: its odds would teach the student never to use the wand, and its weights "
+                                 "behind the rod are random. Leave that door to a teacher of the 100% route")
             if hasattr(network, 'joint_and_value'):
                 joint, value = network.joint_and_value(part, mask)
             else:
@@ -568,7 +582,7 @@ class MultiCollector:
         """(batches, rows, busy seconds, graphs replayed) of the process's network server, None when none serves
         (``nets.serve``)."""
         from ..nets import serve  # pylint: disable=import-outside-toplevel
-        server = serve._DEFAULT  # pylint: disable=protected-access
+        server = serve.running_server()
         return None if server is None else (server.batches, server.rows, server.busy,
                                             float(server.graphs and server.replaying))
 
@@ -590,7 +604,7 @@ class MultiCollector:
                                 'charts/serve_batches_per_second': batches / self.rollout_seconds,
                                 'charts/serve_busy': busy / self.rollout_seconds, 'charts/serve_graphs': began[3]}
             from ..nets import serve  # pylint: disable=import-outside-toplevel
-            audit = serve._DEFAULT.audit  # pylint: disable=protected-access
+            audit = serve.running_server().audit
             if audit is not None:       # ``$TRIFORCE_SERVE_AUDIT``: the run's graphed answers so far against eager
                 self.serve_stats.update({f'charts/serve_audit_{key}': value for key, value in audit.items()})
         if self.rollout_seconds > 0 and len(self.collectors) > 1 and self._ended and None not in self._ended:

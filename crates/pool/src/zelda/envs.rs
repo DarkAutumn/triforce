@@ -217,13 +217,14 @@ fn begin_episode<N: Nes>(nes: &mut PoolNes<N>, control: &EnvControl, rooms: &mut
 /// Once the episode's start is loaded and Link is controllable: says where the recording starts (the state
 /// file, embedded or by name and hash; `booted`: a power-on start's name and delay), the natural RNG phase the
 /// start wrote (META `rng_phase`; its bytes are the frame-0 edits), and marks the models taking over.
-/// `context`: what a run continuing from the start state needs.
+/// `context`: what a run continuing from the start state needs; `wand`: the run is offered the wand's forms.
 fn start_recording<N: Nes, St: StateStore<N::State>>(
     session: &mut Session<PoolNes<N>>,
     store: &PoolStore<St>,
     context: Context,
     booted: Option<(&str, u32)>,
     tables: &Tables,
+    wand: bool,
 ) -> Result<(), EnvError> {
     let rng_phase = session.rng_phase();
     let nes = session.nes_mut();
@@ -234,6 +235,9 @@ fn start_recording<N: Nes, St: StateStore<N::State>>(
         return Ok(());
     };
     rec.set_rng_phase(rng_phase);
+    if wand {
+        rec.name_wand_forms();
+    }
     match origin {
         Origin::Name(name) => {
             let bytes = store.bytes(&name)?;
@@ -563,7 +567,7 @@ where
     type Error = EnvError;
 
     fn layout(&self) -> ObsLayout {
-        obs_layout()
+        obs_layout(self.env.config.items.wand)
     }
 
     fn situation(&self) -> Situation {
@@ -607,8 +611,9 @@ where
         let (o, info) = self.env.reset(None, None)?;
         self.cheated = info.cheated;
         let context = context(self.env.context());
+        let wand = self.env.config.items.wand;
         let (session, store) = self.env.session_and_store();
-        start_recording(session, store, context, None, &self.tables)?;
+        start_recording(session, store, context, None, &self.tables, wand)?;
         write_observation(&o, &mut obs);
         self.rooms.report_info(&info, events);
         self.job = (policy::noise::mix(self.job_base.wrapping_add(self.episodes)) >> 1) as i64;
@@ -770,7 +775,7 @@ where
     type Error = EnvError;
 
     fn layout(&self) -> ObsLayout {
-        obs_layout()
+        obs_layout(self.env.config.items.wand)
     }
 
     fn situation(&self) -> Situation {
@@ -824,8 +829,9 @@ where
         let (o, info) = self.env.reset(Some(job.seed), Some(&job.start_state))?;
         self.cheated = info.cheated;
         let context = context(self.env.context());
+        let wand = self.env.config.items.wand;
         let (session, store) = self.env.session_and_store();
-        start_recording(session, store, context, None, &self.tables)?;
+        start_recording(session, store, context, None, &self.tables, wand)?;
         write_observation(&o, &mut obs);
         self.rooms.report_info(&info, events);
         self.episode = Some(EvalEpisode {
@@ -1153,7 +1159,7 @@ where
     type Error = EnvError;
 
     fn layout(&self) -> ObsLayout {
-        obs_layout()
+        obs_layout(self.chain.offers_wand())
     }
 
     fn situation(&self) -> Situation {
@@ -1208,9 +1214,11 @@ where
             let status = self.chain.reset(Some(seed), &mut rng)?;
             let context = context(self.chain.context());
             let booted = self.chain.booted().map(|(name, delay)| (name.to_owned(), delay));
+            let wand = self.chain.offers_wand();
             let (session, store) = self.chain.session_and_store();
             let tables = &self.tables;
-            start_recording(session, store, context, booted.as_ref().map(|(name, delay)| (name.as_str(), *delay)), tables)?;
+            let booted = booted.as_ref().map(|(name, delay)| (name.as_str(), *delay));
+            start_recording(session, store, context, booted, tables, wand)?;
             if matches!(status, ChainStatus::Act { .. }) {
                 self.record_progress(None)?;
             }
@@ -1274,7 +1282,11 @@ where
     type Error = EnvError;
 
     fn layout(&self) -> ObsLayout {
-        obs_layout()
+        match self {
+            TaskEnv::Train(e) => e.layout(),
+            TaskEnv::Eval(e) => e.layout(),
+            TaskEnv::Chain(e) => e.layout(),
+        }
     }
 
     fn situation(&self) -> Situation {

@@ -577,7 +577,8 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
                 .with_hidden_positions(config.obs.hidden_positions)
                 .with_threat(config.obs.threat)
                 .with_chase(config.obs.chase)
-                .with_ganon_masked(config.obs.ganon_masked),
+                .with_ganon_masked(config.obs.ganon_masked)
+                .with_wand(config.items.wand),
             specialist: Arc::from(config.name.as_str()),
             config,
             data,
@@ -1450,6 +1451,7 @@ impl<N: Nes, St: StateStore<N::State>> SpecialistEnv<N, St> {
         self.mask_rules = rules;
         self.session.set_clips(self.config.clips.enabled);
         self.session.set_split_swings(self.config.items.split_swing);
+        self.session.set_wand_forms(self.config.items.wand);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
         let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
         self.session.set_clips_allowed(allowed);

@@ -207,7 +207,7 @@ fn step_dict<'py>(py: Python<'py>, r: &StepReport) -> PyResult<Bound<'py, PyDict
     d.set_item("kind", r.action.kind.name())?;
     d.set_item("direction", r.action.direction.name())?;
     d.set_item("duration", is_timed(r.action.kind).then_some(r.action.duration))?;
-    d.set_item("split", r.action.form == zelda::Form::Split)?;
+    d.set_item("split", r.action.form.is_split())?;
     d.set_item("frames", r.reading.frames)?;
     d.set_item("walked", r.reading.walked)?;
     d.set_item("still", r.reading.still)?;

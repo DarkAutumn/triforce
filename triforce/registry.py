@@ -55,9 +55,11 @@ from typing import Optional
 import torch
 
 from . import __version__, paths, store
-from ._native import ACTION_SCHEMA_VERSION, OBS_SCHEMA_VERSION, OBS_SPEC, OLDEST_ACTION_SCHEMA, OLDEST_OBS_SCHEMA
+from ._native import (ACTION_SCHEMA_VERSION, OBS_SCHEMA_VERSION, OBS_SPEC, OLDEST_ACTION_SCHEMA, OLDEST_OBS_SCHEMA,
+                      WAND_ACTION_SCHEMA, WAND_OBS_SCHEMA, WAND_OBS_SPEC)
 from ._native import act_mode as act_mode_spelling
 from ._native import routes as native_routes
+from .model import WAND_KEY
 
 MODELS_DIR_ENV = 'TRIFORCE_MODELS_DIR'
 TEAM_ENV = store.TEAM_ENV
@@ -255,17 +257,24 @@ def checkpoint_path(specialist: str, run_id: str, root=None) -> Path:
     return run_dir(specialist, run_id, root) / CHECKPOINT_NAME
 
 
+def schema_numbers(network) -> dict:
+    """The two schema numbers a checkpoint of ``network`` is written under: the wand's with its keys in the layout."""
+    wand = WAND_KEY in (network.config.to_dict().get('obs_spec') or {})
+    return {'obs_schema_version': WAND_OBS_SCHEMA if wand else obs_schema_version(),
+            'action_schema_version': WAND_ACTION_SCHEMA if wand else ACTION_SCHEMA_VERSION}
+
+
 def save_checkpoint(specialist: str, run_id: str, network, optimizer=None, *, iterations: int = 0, steps: int = 0,
                     metrics: Optional[dict] = None, root=None, extra: Optional[dict] = None,
                     split_swing: bool = False) -> Path:
     """Writes ``ckpt.pt`` atomically and returns its path.  ``network`` is a ``model.ZeldaPolicy``.  ``split_swing``:
-    the run that trained it offered the split swing (``split_trained``; ``split_problem`` reads it)."""
+    the run that trained it offered the split swing (``split_trained``; ``split_problem`` reads it).  A network with the
+    wand's keys in its layout (100%'s) is written under the wand's two schemas."""
     # pylint: disable=too-many-arguments
     path = checkpoint_path(specialist, run_id, root)
     path.parent.mkdir(parents=True, exist_ok=True)
     checkpoint = {
-        'obs_schema_version': obs_schema_version(),
-        'action_schema_version': ACTION_SCHEMA_VERSION,
+        **schema_numbers(network),
         'split_swing': bool(split_swing),
         'specialist': specialist,
         'run_id': run_id,
@@ -402,7 +411,7 @@ def _obs_layout_problem(checkpoint: dict) -> Optional[str]:
     if not spec:
         return "no obs_spec in model_config"
     for key, entry in spec.items():
-        current = OBS_SPEC.get(key)
+        current = OBS_SPEC.get(key) or WAND_OBS_SPEC.get(key)
         if current is None:
             return f"key '{key}' is not in the current observation"
         if list(entry.get('shape', ())) != list(current['shape']) or entry.get('vocab') != current['vocab']:
@@ -414,19 +423,30 @@ def _obs_layout_problem(checkpoint: dict) -> Optional[str]:
 def schema_problem(checkpoint: dict) -> Optional[str]:
     """Why this code can't load ``checkpoint`` (a loaded dict), None when it can: decided by the schema numbers and
     the network architecture it records (AGENTS.md "Versioning"), never by its run's ``version``."""
-    from . import nets  # pylint: disable=import-outside-toplevel,cyclic-import
-    action = checkpoint.get('action_schema_version')
+    action, obs = checkpoint.get('action_schema_version'), checkpoint.get('obs_schema_version')
+    if reads_wand(checkpoint) or action == WAND_ACTION_SCHEMA or obs == WAND_OBS_SCHEMA:
+        # A 100% network's two schemas and its keys go together: no older one has them.
+        if (action, obs) != (WAND_ACTION_SCHEMA, WAND_OBS_SCHEMA) or not reads_wand(checkpoint):
+            return (f"action schema {action}, observation schema {obs}, the magic wand's keys "
+                    f"{'in' if reads_wand(checkpoint) else 'not in'} its layout; a network with the wand has action "
+                    f"schema {WAND_ACTION_SCHEMA}, observation schema {WAND_OBS_SCHEMA} and the keys")
+        layout = _obs_layout_problem(checkpoint)
+        return f"observation schema {obs}: {layout}" if layout is not None else _arch_problem(checkpoint)
     # Action schema 5 (the split swing) gave SWORD's and BEAMS' unused third head the form: a schema 4 network has
     # the same heads and shapes and plays unchanged while the split is masked (its family's switch off).
     if not isinstance(action, int) or not OLDEST_ACTION_SCHEMA <= action <= ACTION_SCHEMA_VERSION:
         return f"action schema {action}, this code reads schemas {OLDEST_ACTION_SCHEMA} to {ACTION_SCHEMA_VERSION}"
-    obs = checkpoint.get('obs_schema_version')
     if not isinstance(obs, int) or not OLDEST_OBS_SCHEMA <= obs <= OBS_SCHEMA_VERSION:
         hint = f"; {CONVERT_HINT}" if obs == CONVERTIBLE_OBS_SCHEMA else ""
         return f"observation schema {obs}, this code reads schemas {OLDEST_OBS_SCHEMA} to {OBS_SCHEMA_VERSION}{hint}"
     layout = _obs_layout_problem(checkpoint) if obs < OBS_SCHEMA_VERSION else None
     if layout is not None:
         return f"observation schema {obs}: {layout}"
+    return _arch_problem(checkpoint)
+
+
+def _arch_problem(checkpoint: dict) -> Optional[str]:
+    from . import nets  # pylint: disable=import-outside-toplevel,cyclic-import
     arch = nets.arch_of(checkpoint.get('model_config'))
     if arch not in nets.names():
         return f"network architecture {arch!r}, this code builds {nets.names()}"
@@ -475,11 +495,46 @@ def split_problem(checkpoint: dict, config) -> Optional[str]:
 
 def check_split(checkpoint: dict, path, configs) -> None:
     """Raises SchemaMismatchError when ``split_problem`` refuses ``checkpoint`` (loaded from ``path``) for any of
-    ``configs``."""
+    ``configs``: what a warm start is held to.  A network that plays them is held to ``check_forms``."""
+    _refuse(checkpoint, path, configs, split_problem)
+
+
+def wand_on(config) -> bool:
+    """``config`` (a ``SpecialistConfig``) offers the magic wand in the swings: ``items: {wand: true}``."""
+    return bool((config.to_dict().get('items') or {}).get('wand'))
+
+
+def reads_wand(checkpoint: dict) -> bool:
+    """The checkpoint's network has the wand's observation keys in its layout, and so its head: a 100% network."""
+    return WAND_KEY in ((checkpoint.get('model_config') or {}).get('obs_spec') or {})
+
+
+def wand_problem(checkpoint: dict, config) -> Optional[str]:
+    """Why ``checkpoint`` can't play ``config`` for the magic wand's sake, None when it can: a task that offers the
+    wand and a network that never knew it, or the other way round (any% and 100% are two networks)."""
+    offered = wand_on(config)
+    if offered == reads_wand(checkpoint):
+        return None
+    if offered:
+        return (f"it knows nothing of the magic wand, and {config.name} offers it (items: {{wand: true}}): start a "
+                "training of the 100% route from it (lab.train --load, with the 'wand' token group), or make a 100% "
+                "network of it to play (python -m triforce.repair RUN --plays ROUTE --wand SHARE --out FILE)")
+    return (f"it plays with the magic wand, and {config.name} doesn't offer it: a 100% network plays tasks with "
+            "items: {wand: true}")
+
+
+def check_forms(checkpoint: dict, path, configs) -> None:
+    """Raises SchemaMismatchError when ``checkpoint`` (loaded from ``path``) can't play the swings any of ``configs``
+    offers: the split's (``split_problem``) or the wand's (``wand_problem``)."""
+    _refuse(checkpoint, path, configs, split_problem, wand_problem)
+
+
+def _refuse(checkpoint: dict, path, configs, *checks) -> None:
     for config in configs:
-        problem = split_problem(checkpoint, config)
-        if problem is not None:
-            raise SchemaMismatchError(f"{path}: can't play this model: {problem}")
+        for check in checks:
+            problem = check(checkpoint, config)
+            if problem is not None:
+                raise SchemaMismatchError(f"{path}: can't play this model: {problem}")
 
 
 def load_model(path, check_schema: bool = True, obs_spec: Optional[dict] = None):

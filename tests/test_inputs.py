@@ -589,9 +589,10 @@ def test_no_other_routes_data_changes_an_any_percent_task():
     another route's rooms and states live in that route's own tasks. `hundred`'s are `specialists/hundred/`, one
     for every family its steps name and no other file, each what `triforce.route_tasks` writes: `d3first`'s task of
     the family on the route's own states, with the rooms the route's map tags (its own among them, each with a
-    start-state glob), the two fitted tables off for a stated reason and the candle on in the families whose trees it
-    burns; nothing else differs. So a chain of the route plays every family with the switches a `d3first` chain does,
-    but for the heart price it has no table for and those candles."""
+    start-state glob), the two fitted tables off for a stated reason, the magic wand on with the pay it needs
+    (docs/wand-action.md) and the candle in the families whose trees it burns; nothing else differs. So a chain of the
+    route plays every family with the switches a `d3first` chain does, but for the heart price it has no table for, the
+    wand with its pay and those candles."""
     require_rom()
     assert sorted(D3FIRST_EFFECTIVE) == sorted(D3FIRST_CHAIN) == sorted(GENERATION)
     trained = {family: _effective(load_specialist(str(ROOT / 'specialists' / 'd3first' / f'{family}.yaml')))
@@ -614,7 +615,8 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         differing = {key for key in own.keys() | theirs.keys() if own.get(key) != theirs.get(key)}
         assert {'state_routes', 'ram_randomization'} <= differing, family
         assert differing <= {'state_routes', 'ram_randomization', 'reward', 'rooms', 'start_states', 'items'}, (family, differing)
-        assert own['items'] == ({**theirs['items'], 'candle': True} if family in trees.values() else theirs['items']), family
+        extra = {'wand': True, **({'candle': True} if family in trees.values() else {})}
+        assert own['items'] == {**theirs['items'], **extra} and 'wand' not in theirs['items'], family
         assert (own['state_routes'], theirs['state_routes']) == (['hundred'], ['d3first']), family
         # The draws: the two table shares off, each with its reason; every other draw is d3first's.
         draws, their_draws = own['ram_randomization'], theirs['ram_randomization']
@@ -622,11 +624,15 @@ def test_no_other_routes_data_changes_an_any_percent_task():
         assert all('100% game' in draws['reasons'][key] for key in ('chain_hp', 'chain_bombs')), family
         assert {key for key in draws.keys() | their_draws.keys() if draws.get(key) != their_draws.get(key)} \
             <= {'chain_hp', 'chain_bombs', 'reasons'}, family
-        # The reward: the heart price off (it reads a table), every other term d3first's.
+        # The reward: the heart price off (it reads a table); a swing paid by its damage alone, sword and wand alike
+        # (docs/wand-swing-study.md 7), so no term for its range or for Patra's orbiters; every other term d3first's.
         price = own['reward']['heart_value']
         assert (price.get('exit', False), price.get('potential', 0), price.get('min_per_heart', 0)) == (False, 0, 0)
-        assert {key: value for key, value in own['reward'].items() if key != 'heart_value'} \
-            == {key: value for key, value in theirs['reward'].items() if key != 'heart_value'}, family
+        assert (own['reward']['swing_damage'], own['reward']['burn_in_reach']) == (0.0625, 1.0), family
+        swing = {'heart_value', 'swing_damage', 'burn_in_reach', *route_tasks.SWING_TERMS}
+        assert not any(own['reward'].get(key) for key in route_tasks.SWING_TERMS), family
+        assert {key: value for key, value in own['reward'].items() if key not in swing} \
+            == {key: value for key, value in theirs['reward'].items() if key not in swing}, family
         # The rooms: each tagged with the family on the route's own map, every room of the route's steps of the
         # family among them, and a start-state glob for each room added.
         assert all(_native.specialist_for(room, 'hundred') == family for room in own['rooms']), family

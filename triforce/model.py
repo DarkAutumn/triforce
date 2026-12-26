@@ -72,8 +72,12 @@ CHASE_KEY = 'chase'
 ENTITY_CHASE_KEY = 'entity_chase'
 ENTITY_SHOOTER_KEY = 'entity_shooter'
 ENTITY_WIZZROBE_KEY = 'entity_wizzrobe'
+# Schema 15's two (``env::wand_obs``): only in the observations of a 100% task that offers the magic wand
+# (``items: {wand: true}``), and in the layout of a network trained on one.
+WAND_KEY = 'wand'
+ENTITY_WAND_KEY = 'entity_wand'
 TOKEN_KEYS = (ENTITY_REL_KEY, ENTITY_CONTACT_KEY, ENTITY_THREAT_KEY, CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_SHOOTER_KEY,
-              ENTITY_WIZZROBE_KEY)
+              ENTITY_WIZZROBE_KEY, WAND_KEY, ENTITY_WAND_KEY)
 _SPECIAL_KEYS = (ROOM_KEY, ENTITY_TYPES_KEY, ENTITY_FEATURES_KEY, GRID_KEY, MASK_KEY) + TOKEN_KEYS
 
 
@@ -510,9 +514,10 @@ class ZeldaPolicy(nn.Module):
         """Trainable parameter count."""
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
-    def to_native(self):
+    def to_native(self, wand: Optional[bool] = None):  # pylint: disable=unused-argument
         """The same network as a Rust ``_native.Policy`` (``crates/policy``): the config and float32 copies of the
-        weights. Rollouts, evaluation and replays act with it; torch stays the learner."""
+        weights. Rollouts, evaluation and replays act with it; torch stays the learner.  ``wand``
+        (``nets.LabNet.to_native``'s) changes nothing: the pool finds the network's keys in its own layout."""
         from ._native import Policy  # pylint: disable=import-outside-toplevel
         weights = {name: value.detach().to('cpu', torch.float32).contiguous().numpy()
                    for name, value in self.state_dict().items()}

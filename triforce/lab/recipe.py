@@ -32,9 +32,10 @@ from typing import Optional
 
 import numpy as np
 
-from .. import manifest, nets, paths
+from .. import manifest, nets, paths, registry
 from ..demos import SWITCHES_KEY, recorded_switches
-from ..model import CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_THREAT_KEY, MASK_KEY, TOKEN_KEYS, obs_spec_from_space
+from ..model import (CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_THREAT_KEY, MASK_KEY, TOKEN_KEYS, WAND_KEY,
+                     obs_spec_from_space)
 from ..nets.hitnet import widen_tokens
 from ..observation import observation_space
 from ..ppo import PPOConfig
@@ -106,8 +107,9 @@ def check_clips_off(families, allow: bool):
                       f"off_share: 0}}`, or pass --allow-clips-off if he asked for clips-off training")
 
 def check_obs_agree(families):
-    """Every task of the run sets every ``obs.`` switch alike."""
-    settings = {f.key: _obs(f) for f in families}
+    """Every task of the run sets every ``obs.`` switch alike, and all or none offer the magic wand, whose blocks are in
+    the observation only then."""
+    settings = {f.key: {**_obs(f), 'the wand (items.wand)': registry.wand_on(f.config)} for f in families}
     lines = []
     for name in sorted({k for obs in settings.values() for k in obs}):
         values: dict = {}
@@ -134,10 +136,17 @@ def network_reads(network) -> set[str]:
 
 
 def check_network_reads(network, families):
-    """The network reads an opt-in block exactly when the tasks' switch fills it (``check_obs_agree`` first)."""
+    """The network reads an opt-in block exactly when the tasks' switch fills it (``check_obs_agree`` first), the
+    wand's two exactly when they offer the wand."""
     reads = network_reads(network)
     obs = _obs(families[0])
     arch = network.config.to_dict().get('arch') or 'zelda'
+    offered = registry.wand_on(families[0].config)
+    if offered != (WAND_KEY in reads):
+        raise Refused(f"the tasks offer the magic wand (items: {{wand: true}}) and the network ({arch}) reads nothing of "
+                      "it: train a hitnet with the 'wand' token group in --arch-config tokens" if offered else
+                      f"the network ({arch}) plays with the magic wand and the tasks don't offer it: a 100% network "
+                      "trains on tasks with items: {wand: true}")
     for switch, keys in SWITCH_KEYS.items():
         read = sorted(k for k in keys if k in reads)
         if read and not obs.get(switch):
@@ -170,6 +179,10 @@ def check_demos(network, families, files):
             missing = sorted(reads - held)
             if missing:
                 problems.append(f"{path}: no {', '.join(missing)}")
+                continue
+            if WAND_KEY in held and WAND_KEY not in reads:
+                problems.append(f"{path}: recorded in a 100% task that offers the magic wand, whose swings the network "
+                                "doesn't know")
                 continue
             shapes = {k: tuple(data[f'obs/{k}'].shape[1:]) for k in sorted(reads)}
             wrong = [f"{k} {list(shape)} (today's {spec[k]['shape']})" for k, shape in shapes.items()
@@ -214,6 +227,9 @@ def check_rehearsal(network, cache, keys):
     meta = json.loads((Path(cache) / 'cache.json').read_text(encoding='utf-8'))
     reads = network_reads(network)
     held = {f[len('obs/'):] for f in meta.get('fields', []) if f.startswith('obs/')}
+    if WAND_KEY in held and WAND_KEY not in reads:
+        raise Refused(f"--rehearse {cache}: rows of 100% tasks that offer the magic wand, whose swings the network "
+                      "doesn't know: they would train the odds of forms it never plays")
     missing = sorted(reads - held)
     switched = sorted(k for keys_ in SWITCH_KEYS.values() for k in keys_ if k in reads)
     if missing:
@@ -228,11 +244,17 @@ def check_rehearsal(network, cache, keys):
                       "with --rehearse-keys)\n  " + '\n  '.join(problems))
 
 
+def layout(arch_config: Optional[dict] = None) -> dict:
+    """Today's observation layout for a network with ``arch_config``: with the wand's two keys when its token groups
+    name ``wand`` (a 100% network's), else every other network's."""
+    return obs_spec_from_space(observation_space(wand='wand' in ((arch_config or {}).get('tokens') or ())))
+
+
 def create_network(arch: str, arch_config: Optional[dict] = None, families=None):
     """A fresh network of ``arch`` (``nets``) with ``arch_config`` on today's observation layout; with ``families``
     (``lab.collect.parse_families``) the tasks' switches are checked against it first (``check_obs_agree``,
     ``check_network_reads``: ``Refused``)."""
-    network = nets.create(arch, obs_spec_from_space(observation_space()), **(arch_config or {}))
+    network = nets.create(arch, layout(arch_config), **(arch_config or {}))
     if families:
         check_obs_agree(families)
         check_network_reads(network, families)
@@ -255,7 +277,7 @@ def widen_loaded(network, arch: str, arch_config: Optional[dict] = None):
     if not added:
         return network, []
     try:
-        return widen_tokens(network, tokens, obs_spec_from_space(observation_space())), added
+        return widen_tokens(network, tokens, layout(arch_config), arch_config.get('wand_share')), added
     except ValueError as error:
         raise Refused(f"--load: {error}") from None
 

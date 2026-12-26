@@ -9,6 +9,7 @@ extends: ../d3first/ow-moblin.yaml
 state_routes: [hundred]
 rooms: ['(0, 0x3d)', '(0, 0x4d)', '(0, 0x5b)', '(0, 0x5c)', '(0, 0x5d)', '(0, 0x63)', '(0, 0x73)', '(0, 0x53)', '(0, 0x52)', '(0, 0x51)', '(0, 0x6d)', '(0, 0x6e)', '(0, 0x42)', '(0, 0x61)', '(0, 0x62)', '(0, 0x62, cave)', '(0, 0x3d, cave)', '(0, 0x4d, cave)', '(0, 0x6b)', '(0, 0x6b, cave)', '(0, 0x6c)']
 start_states: ['0_3d*_[0-9]', '0_4d*_[0-9]', '0_5d*_[0-9]', '0_63*_[0-9]', '0_73*_[0-9]', '0_53*_[0-9]', '0_52*_[0-9]', '0_51*_[0-9]', '0_6d*_[0-9]', '0_42*_[0-9]', '0_5b*_[0-9]', '0_5c*_[0-9]', '0_62*_[0-9]', '0_6b*_[0-9]', '0_6c*_[0-9]', '0_6e*_[0-9]']
+items: {wand: true}
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -18,3 +19,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

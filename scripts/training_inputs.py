@@ -178,10 +178,15 @@ def store_rows(ref: str, health: Health) -> dict:
                         f"{health.verdict(ref_t, ident['iterations'])}")
     rehearsed = rehearsal(record, rehearse) if rehearse else '–'
     checkpoint = record.get('checkpoint') or {}
+    repair = record.get('repair') or {}
+    met, done = repair.get('met') or {}, 'neutralised' if repair.get('applied') else 'left as it is'
+    unmet = [f"{', '.join(map(str, found))}" for found in (met.get('columns') or {}).values()]
+    unmet += [f"{len(found)} codes of {key}" for key, found in (met.get('codes') or {}).items()]
     return {
         'run': ref, 'commit': f"{code.get('branch')} {commit[:8]} ({code.get('version')})",
         'network': f"{network.get('arch') or record.get('arch')} {arch.get('hidden_dim', '?')} "
-                   f"{'/'.join(arch.get('tokens') or [])}",
+                   f"{'/'.join(arch.get('tokens') or [])}"
+                   + (f"; untrained in its parent, {done}: {'; '.join(unmet)}" if unmet else ''),
         'chain_hp': table_age(commit),
         'demos': ', '.join(demos) or '–', 'tasks': tasks, 'teachers': teachers, 'rehearse': rehearsed,
         'mode': training.get('mode', '?'), 'health': health.verdict(ref, checkpoint.get('iteration')),

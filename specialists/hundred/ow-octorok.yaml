@@ -6,6 +6,7 @@
 extends: ../d3first/ow-octorok.yaml
 state_routes: [hundred]
 start_states: ['0_37*_[0-9]', '0_4c*_[0-9]', '0_3c*_[0-9]', '0_64*_[0-9]', '0_57*_[0-9]', '0_58*_[0-9]']
+items: {wand: true}
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -15,3 +16,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

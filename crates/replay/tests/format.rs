@@ -354,6 +354,18 @@ fn a_recording_reads_back_every_stream() {
     assert_eq!(names.mask_text(&split), "SWORD[N,E]+SPLIT");
     assert_eq!(names.mask_json(&split)["kinds"]["SWORD"]["forms"], json!(["SPLIT"]));
     assert_eq!(names.mask_text(&Mask { durations: [0; 16], ..split.clone() }), "SWORD[N,E]");
+    // A recording offered the wand names four forms; the sword blocked, its two are offered without the plain swing.
+    let mut four = meta.clone();
+    let actions = four.get_mut("actions").and_then(|a| a.as_object_mut()).expect("META actions");
+    assert_eq!(actions["forms"][2], json!(["", "SPLIT"]), "any%'s name two");
+    actions.insert("forms".into(), json!(replay::actions::WAND_FORMS));
+    let four = replay::Names::of(&four);
+    assert_eq!([2, 3].map(|u| four.action_text(3, 2, u)), ["BEAMS W WAND", "BEAMS W WAND-SPLIT"]);
+    let row = |bits: u16| Mask { durations: split.durations.map(|d| if d == 0 { 0 } else { bits as _ }), ..split.clone() };
+    assert_eq!(four.mask_text(&row(0b1111)), "SWORD[N,E]+SPLIT+WAND+WAND-SPLIT");
+    assert_eq!(four.mask_text(&row(0b1100)), "SWORD[N,E]=WAND+WAND-SPLIT");
+    assert_eq!(four.mask_json(&row(0b1100))["kinds"]["SWORD"]["plain"], json!(false));
+    assert!(four.mask_json(&row(0b1111))["kinds"]["SWORD"].get("plain").is_none());
 
     let states: Vec<_> = replay.states().collect();
     assert_eq!(

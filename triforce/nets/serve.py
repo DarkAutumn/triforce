@@ -33,6 +33,7 @@ import torch
 
 from .. import _native
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
+from ..model import WAND_KEY
 
 DEFAULT_GATHER = 0.005      # at most this many seconds a batch waits for the other active envs' rows (eager forwards)
 GRAPH_GATHER = 0.001        # ... with CUDA graphs (a forward is cheap: answering sooner beats a fuller batch)
@@ -204,7 +205,8 @@ class Server:
     """Serves networks to pools through one queue (the module docstring)."""
 
     def __init__(self, device=None, gather: Optional[float] = None, threads: int = CPU_THREADS,
-                 half: Optional[bool] = None, graphs: Optional[bool] = None):
+                 half: Optional[bool] = None, graphs: Optional[bool] = None, wand: bool = False):
+        # pylint: disable=too-many-arguments, too-many-positional-arguments
         self.device = torch.device(device) if device is not None else serve_device()
         self.half = (serve_half() if half is None else half) and self.device.type == 'cuda'
         # CUDA graphs (``_Graph``) for networks without recurrent state, per batch size bucket; a network whose
@@ -237,7 +239,7 @@ class Server:
             # torch's default (every core) contends with the pool's workers: measured 4 decisions/s on 10 envs.
             torch.set_num_threads(threads)
         self._seen: dict[int, float] = {}       # slot -> when it last asked (the envs a batch waits for)
-        self.queue = _native.ExternalQueue()
+        self.queue = _native.ExternalQueue(wand)
         self.models: dict[int, torch.nn.Module] = {}
         self._keys: dict = {}
         self._states: dict[tuple[int, int], tuple[int, torch.Tensor]] = {}
@@ -285,7 +287,8 @@ class Server:
                 self._captured.discard(index)
                 self.graph_bytes -= self._graph_bytes.pop(index, 0)
         self._start()
-        return self.queue.policy(index, weights_hash(network))
+        spec = getattr(getattr(network, 'config', None), 'obs_spec', None)      # a script says nothing of its inputs
+        return self.queue.policy(index, weights_hash(network), wand=None if spec is None else WAND_KEY in spec)
 
     def serve_copy(self, network: torch.nn.Module, key=None):
         """``policy`` of a frozen copy of ``network`` (``key`` default: the network object, so a training run's
@@ -526,12 +529,19 @@ def _close_servers():
         server.close("the process is exiting")
 
 
-_DEFAULT: Optional[Server] = None
+_DEFAULTS: dict[bool, Server] = {}
 
 
-def default_server() -> Server:
-    """The process's server (created on first use)."""
-    global _DEFAULT  # pylint: disable=global-statement
-    if _DEFAULT is None or _DEFAULT.queue.closed:
-        _DEFAULT = Server()
-    return _DEFAULT
+def default_server(wand: bool = False) -> Server:
+    """The process's server (created on first use) for the pools without the wand's observation keys, or with
+    ``wand`` for those with them (``EnvPool.wand``): a queue holds one layout."""
+    server = _DEFAULTS.get(wand)
+    if server is None or server.queue.closed:
+        server = _DEFAULTS[wand] = Server(wand=wand)
+    return server
+
+
+def running_server() -> Optional[Server]:
+    """The server a training's rollouts use, None when none serves: its tasks are all with the wand or all without
+    (``lab.recipe.check_obs_agree``)."""
+    return next(iter(_DEFAULTS.values()), None)

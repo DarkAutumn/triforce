@@ -198,7 +198,7 @@ fn best<'a>(taken: &Action, tries: impl Iterator<Item = &'a SwingTry>) -> Option
 
 /// Judges the swing `taken` at a decision whose mask is `mask` and whose state holds `countable` counted monsters
 /// ([`countable`]); `play` plays a swing from the decision's state and undoes it (None: the executor refused it, and
-/// it is left out). None when `taken` is no swing or can't be played. The swings are played as the rule needs them:
+/// it is left out). None when `taken` is no sword swing or can't be played. The swings are played as the rule needs them:
 /// the taken one, then the splits, then (for a split that isn't two-sided, no split being) the plain swings.
 ///
 /// A swing that costs Link health is never the right one in place of a taken swing that cost none: a plain swing is
@@ -213,7 +213,8 @@ pub fn judge(
     countable: usize,
     mut play: impl FnMut(Action) -> Option<SwingTry>,
 ) -> Option<Judgement> {
-    if !matches!(taken.kind, ActionKind::Sword | ActionKind::Beams) {
+    // The wand's forms (100%'s) are judged by nobody: the rule is any%'s, sword swings against sword swings.
+    if !matches!(taken.kind, ActionKind::Sword | ActionKind::Beams) || taken.form.has_wand() {
         return None;
     }
     let t = play(taken)?;

@@ -117,6 +117,11 @@ pub mod actions {
     /// 5): SWORD's and BEAMS' plain swing (`""`) and split (`SPLIT`); empty for every other kind.  The third head
     /// applies to a kind that is [`TIMED`] or has forms.
     pub const FORMS: [&[&str]; 11] = [&[], &[], &["", "SPLIT"], &["", "SPLIT"], &[], &[], &[], &[], &[], &[], &[]];
+    /// [`FORMS`] of a recording offered the wand's too (action schema 6, `Recorder::name_wand_forms`): 100%'s alone.
+    pub const WAND_FORMS: [&[&str]; 11] = {
+        let swing: &[&str] = &["", "SPLIT", "WAND", "WAND-SPLIT"];
+        [&[], &[], swing, swing, &[], &[], &[], &[], &[], &[], &[]]
+    };
     /// The button a kind presses: 0 none, 1 A, 2 B (CLIP: the d-pad only, the grid-point skip macro).
     pub const KIND_BUTTONS: [u8; 11] = [0, 0, 1, 1, 2, 2, 2, 0, 2, 2, 2];
     /// The d-pad bits of each direction.

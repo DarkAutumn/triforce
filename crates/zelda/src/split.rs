@@ -14,7 +14,7 @@
 //! than [`EARLIEST_TURN`]; with no hit there, on [`LAST_TURN`] (11: the blade's last hitting frame, the beam made on 12
 //! leaving the new way), so a split that misses its first side still lands the second (the owner, Dec 13).
 
-use crate::actions::ActionMask;
+use crate::actions::{ActionMask, Form};
 use crate::enums::{ActionKind, Direction};
 use crate::game::GameView;
 use crate::vars::Var;
@@ -224,11 +224,20 @@ pub fn refusal(mask: &ActionMask, state: &GameView, kind: ActionKind, clocks: &[
 
 /// Offers SWORD's and BEAMS' split ([`ActionMask::allow_split`]) wherever their plain swing is offered and
 /// [`refusal`] finds nothing. Run last on a mask: the split is offered for a kind, not a direction, so it holds for
-/// every direction the kind is offered in.
+/// every direction the kind is offered in. Where the wand's form is on the kind (`crate::wand::allow_forms`) its split
+/// is offered too, if B gets through facing the other way; alone where the wand is alone, the sword blocked.
 pub fn allow_splits(mask: &mut ActionMask, state: &GameView, clocks: &[(i32, i32)]) {
     for kind in [ActionKind::Sword, ActionKind::Beams] {
-        if mask.kind[kind.index()] && refusal(mask, state, kind, clocks).is_none() {
+        if !mask.kind[kind.index()] || refusal(mask, state, kind, clocks).is_some() {
+            continue;
+        }
+        let forms = mask.forms(kind);
+        if forms.contains(&Form::Plain) {
             mask.allow_split(kind);
+        }
+        let turns = |d: Direction| crate::attack::plan_wand(state, d.opposite()).is_some();
+        if forms.contains(&Form::Wand) && mask.directions(kind).into_iter().all(turns) {
+            mask.allow_form(kind, Form::WandSplit);
         }
     }
 }

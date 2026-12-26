@@ -9,7 +9,7 @@ extends: ../d3first/ow-peahat.yaml
 state_routes: [hundred]
 rooms: ['(0, 0x45)', '(0, 0x1d)', '(0, 0x1f)', '(0, 0x27)', '(0, 0x28)', '(0, 0x24)', '(0, 0x25)', '(0, 0x25, cave)', '(0, 0x26)', '(0, 0x28, cave)']
 start_states: ['0_45*_[0-9]', '0_1d*_[0-9]', '0_1f*_[0-9]', '0_27*_[0-9]', '0_28*_[0-9]', '0_24*_[0-9]', '0_25*_[0-9]', '0_26*_[0-9]']
-items: {candle: true}   # the trees this route burns are this family's rooms
+items: {candle: true, wand: true}   # the trees this route burns are this family's rooms
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -19,3 +19,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

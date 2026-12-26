@@ -9,7 +9,8 @@ features), schema 8's ``entity_threat`` in ``ENTITY_THREAT_FEATURES`` (``_native
 ``obs.threat`` on), schema 9's ``chase`` and ``entity_chase`` in ``CHASE_FEATURES`` and ``ENTITY_CHASE_FEATURES``
 (``_native.chase_blocks`` from a RAM snapshot; filled with ``obs.chase`` on), schema 10's ``entity_shooter`` in
 ``ENTITY_SHOOTER_FEATURES`` and schema 11's ``entity_wizzrobe`` in ``ENTITY_WIZZROBE_FEATURES`` (always filled, from
-RAM and the frames watched: ``_native.Watch``; docs/observation-2.0.2.0.md).
+RAM and the frames watched: ``_native.Watch``; docs/observation-2.0.2.0.md).  Schema 15's ``wand`` and ``entity_wand``
+(``WAND_FEATURES``, ``ENTITY_WAND_FEATURES``) are only in the observations of a 100% task that offers the magic wand.
 """
 
 import gymnasium as gym
@@ -17,23 +18,24 @@ import numpy as np
 
 from ._native import (CHASE_FEATURES, ENTITY_CHASE_FEATURES, ENTITY_CONTACT_FEATURES, ENTITY_FEATURES,
                       ENTITY_REL_FEATURES, ENTITY_SHOOTER_FEATURES, ENTITY_THREAT_FEATURES, ENTITY_VOCAB,
-                      ENTITY_WIZZROBE_FEATURES, HISTORY_FEATURES, LINK_FEATURES, NUM_ENTITY_SLOTS, NUM_TILE_CLASSES,
-                      OBJECTIVE_FEATURES, OBS_SCHEMA_VERSION, OBS_SPEC, ROOM_STATE_FEATURES, ROOM_VOCAB,
-                      TARGET_FEATURES)
+                      ENTITY_WAND_FEATURES, ENTITY_WIZZROBE_FEATURES, HISTORY_FEATURES, LINK_FEATURES,
+                      NUM_ENTITY_SLOTS, NUM_TILE_CLASSES, OBJECTIVE_FEATURES, OBS_SCHEMA_VERSION, OBS_SPEC,
+                      ROOM_STATE_FEATURES, ROOM_VOCAB, TARGET_FEATURES, WAND_FEATURES, WAND_OBS_SCHEMA, WAND_OBS_SPEC)
 
 __all__ = ['CHASE_FEATURES', 'ENTITY_CHASE_FEATURES', 'ENTITY_CONTACT_FEATURES', 'ENTITY_FEATURES',
            'ENTITY_REL_FEATURES', 'ENTITY_SHOOTER_FEATURES', 'ENTITY_THREAT_FEATURES', 'ENTITY_VOCAB',
-           'ENTITY_WIZZROBE_FEATURES', 'HISTORY_FEATURES', 'LINK_FEATURES', 'NUM_ENTITY_SLOTS', 'NUM_TILE_CLASSES',
-           'OBJECTIVE_FEATURES', 'OBS_SCHEMA_VERSION', 'OBS_SPEC', 'ROOM_STATE_FEATURES', 'ROOM_VOCAB',
-           'TARGET_FEATURES', 'observation_space']
+           'ENTITY_WAND_FEATURES', 'ENTITY_WIZZROBE_FEATURES', 'HISTORY_FEATURES', 'LINK_FEATURES', 'NUM_ENTITY_SLOTS',
+           'NUM_TILE_CLASSES', 'OBJECTIVE_FEATURES', 'OBS_SCHEMA_VERSION', 'OBS_SPEC', 'ROOM_STATE_FEATURES',
+           'ROOM_VOCAB', 'TARGET_FEATURES', 'WAND_FEATURES', 'WAND_OBS_SCHEMA', 'WAND_OBS_SPEC', 'observation_space']
 
 _DTYPES = {'int64': np.int64, 'float32': np.float32, 'bool': bool}
 
 
-def observation_space() -> gym.spaces.Dict:
-    """The gymnasium space of every observation, in ``OBS_SPEC`` key order."""
+def observation_space(wand: bool = False) -> gym.spaces.Dict:
+    """The gymnasium space of every observation, in ``OBS_SPEC`` key order; with ``wand`` a 100% task's
+    (``items: {wand: true}``), which has ``WAND_OBS_SPEC``'s two keys after them."""
     space = {}
-    for key, spec in OBS_SPEC.items():
+    for key, spec in (OBS_SPEC | WAND_OBS_SPEC if wand else OBS_SPEC).items():
         dtype = _DTYPES[spec['dtype']]
         low, high = spec['low'], spec['high']
         if dtype is not np.float32:

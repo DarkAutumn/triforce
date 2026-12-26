@@ -268,6 +268,9 @@ impl Names {
             let mut entry = json!({"directions": directions, "durations": durations});
             if !self.timed(k) && !self.forms(k).is_empty() {
                 entry["forms"] = json!(self.offered_forms(k, m));
+                if !self.offers_plain(k, m) {
+                    entry["plain"] = json!(false);
+                }
             }
             kinds.insert(self.kind(k), entry);
         }
@@ -291,8 +294,13 @@ impl Names {
             .collect()
     }
 
+    /// `m` offers kind `k`'s plain swing (`""`): always, but where its row names other forms and not that one.
+    fn offers_plain(&self, k: usize, m: &Mask) -> bool {
+        m.durations[k] == 0 || m.durations[k] & 1 != 0
+    }
+
     /// A MASKS record for people: `MOVE[N,S,W,E] WAIT SWORD[N]+SPLIT BOMB blocked: tenth` (`+SPLIT`: the kind's
-    /// split swing is offered too).
+    /// split swing is offered too; `SWORD[N]=WAND+WAND-SPLIT`: those alone, not the plain swing, the sword blocked).
     pub fn mask_text(&self, m: &Mask) -> String {
         let mut parts: Vec<String> = Vec::new();
         for k in (0..16).filter(|&k| m.allows(k)) {
@@ -301,8 +309,10 @@ impl Names {
                 .map(|d| self.direction(d))
                 .collect();
             let mut text = if dirs.is_empty() { self.kind(k) } else { format!("{}[{}]", self.kind(k), dirs.join(",")) };
-            for form in self.offered_forms(k, m) {
-                text += &format!("+{form}");
+            let plain = self.offers_plain(k, m);
+            for (i, form) in self.offered_forms(k, m).into_iter().enumerate() {
+                text += if plain || i > 0 { "+" } else { "=" };
+                text += &form;
             }
             parts.push(text);
         }

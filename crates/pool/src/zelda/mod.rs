@@ -31,6 +31,7 @@ pub use search::{GumbelSearch, SearchConfig, SearchScratch};
 use crate::layout::{Dtype, KeySpec, ObsLayout, ObsRow};
 use env::chain::RunResult;
 use env::observation::{GRID_COLS, OBS_SPEC, Observation};
+use env::wand_obs::WAND_OBS_SPEC;
 use env::specialist_env::{StepInfo, bombs_json, cheated_json, clips_json, decisions_json, hearts_json, linger_json};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -68,12 +69,17 @@ pub const ENTITY_CHASE: usize = 14;
 pub const ENTITY_SHOOTER: usize = 15;
 /// Schema 11's per-entity key, after it.
 pub const ENTITY_WIZZROBE: usize = 16;
+/// Schema 15's two, in the layout of a task with `items: {wand}` alone ([`obs_layout`]).
+pub const WAND: usize = 17;
+pub const ENTITY_WAND: usize = 18;
 
-/// The observation layout of `env::OBS_SPEC` (schema v2).
-pub fn obs_layout() -> ObsLayout {
+/// The observation layout of `env::OBS_SPEC` (schema v2), and with `wand` the wand's two keys after it
+/// (`env::wand_obs::WAND_OBS_SPEC`).
+pub fn obs_layout(wand: bool) -> ObsLayout {
     ObsLayout::new(
         OBS_SPEC
             .iter()
+            .chain(if wand { &WAND_OBS_SPEC[..] } else { &[] })
             .map(|k| {
                 let dtype = Dtype::from_numpy(k.dtype).expect("OBS_SPEC dtype");
                 KeySpec::new(k.key, k.shape, dtype)
@@ -82,7 +88,8 @@ pub fn obs_layout() -> ObsLayout {
     )
 }
 
-/// Writes every key of `obs` (the tile grid widens to int64).
+/// Writes every key of `obs` (the tile grid widens to int64) into a row of its layout: [`obs_layout`] with the wand's
+/// keys where `obs` has them.
 pub fn write_observation(obs: &Observation, row: &mut ObsRow<'_>) {
     row.i64(ROOM_ID)[0] = obs.room_id;
     row.f32(ROOM_STATE).copy_from_slice(&obs.room_state);
@@ -107,6 +114,10 @@ pub fn write_observation(obs: &Observation, row: &mut ObsRow<'_>) {
     row.f32(ENTITY_CHASE).copy_from_slice(obs.entity_chase.as_flattened());
     row.f32(ENTITY_SHOOTER).copy_from_slice(obs.entity_shooter.as_flattened());
     row.f32(ENTITY_WIZZROBE).copy_from_slice(obs.entity_wizzrobe.as_flattened());
+    if let Some(w) = &obs.wand {
+        row.f32(WAND).copy_from_slice(&w.wand);
+        row.f32(ENTITY_WAND).copy_from_slice(w.entity_wand.as_flattened());
+    }
 }
 
 /// Names of the interrupt codes: index 0 is no interrupt, `1 + i` is `Interrupt::ALL[i]`.
@@ -282,6 +293,7 @@ mod tests {
         ENTITY_THREAT_SIZE, ENTITY_WIZZROBE_SIZE, GRID_ROWS, HISTORY_SIZE, LINK_SIZE, NUM_ENTITY_SLOTS, OBJECTIVE_SIZE,
         ROOM_STATE_SIZE, TARGET_SIZE,
     };
+    use env::wand_obs::{ENTITY_WAND_SIZE, WAND_SIZE, WandBlock};
     use zelda::MASK_SIZE;
 
     #[test]
@@ -306,7 +318,7 @@ mod tests {
             (ENTITY_WIZZROBE, "entity_wizzrobe"),
         ];
         assert_eq!(names.len(), OBS_SPEC.len());
-        let layout = obs_layout();
+        let layout = obs_layout(false);
         for (index, name) in names {
             assert_eq!(OBS_SPEC[index].key, name);
             assert_eq!(layout.key(name), Some(index));
@@ -345,6 +357,7 @@ mod tests {
             entity_chase: [[0.0; ENTITY_CHASE_SIZE]; NUM_ENTITY_SLOTS],
             entity_shooter: [[0.0; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS],
             entity_wizzrobe: [[0.0; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS],
+            wand: None,
         };
         obs.room_state.iter_mut().for_each(|v| *v = next());
         obs.link.iter_mut().for_each(|v| *v = next());
@@ -373,7 +386,7 @@ mod tests {
         for (i, m) in obs.action_mask.iter_mut().enumerate() {
             *m = i % 3 == 0;
         }
-        let mut data = ObsData::new(Arc::new(obs_layout()));
+        let mut data = ObsData::new(Arc::new(obs_layout(false)));
         write_observation(&obs, &mut data.row());
         assert_eq!(data.i64(ROOM_ID), [777]);
         assert_eq!(data.f32(ROOM_STATE), obs.room_state);
@@ -396,5 +409,19 @@ mod tests {
         assert_eq!(data.f32(ENTITY_CHASE), obs.entity_chase.as_flattened());
         assert_eq!(data.f32(ENTITY_SHOOTER), obs.entity_shooter.as_flattened());
         assert_eq!(data.f32(ENTITY_WIZZROBE), obs.entity_wizzrobe.as_flattened());
+
+        // The wand's two keys come after every key any% has, which stay where they are.
+        let mut wand = WandBlock { wand: [0.0; WAND_SIZE], entity_wand: [[0.0; ENTITY_WAND_SIZE]; NUM_ENTITY_SLOTS] };
+        wand.wand.iter_mut().for_each(|v| *v = next());
+        wand.entity_wand.iter_mut().flatten().for_each(|v| *v = next());
+        obs.wand = Some(wand.clone());
+        let (plain, layout) = (obs_layout(false), obs_layout(true));
+        assert_eq!(layout.keys()[..plain.keys().len()], plain.keys()[..]);
+        assert_eq!((layout.key("wand"), layout.key("entity_wand")), (Some(WAND), Some(ENTITY_WAND)));
+        let mut both = ObsData::new(Arc::new(layout));
+        write_observation(&obs, &mut both.row());
+        assert_eq!((both.f32(WAND), both.f32(ENTITY_WAND)), (&wand.wand[..], wand.entity_wand.as_flattened()));
+        assert_eq!(both.f32(LINK), data.f32(LINK));
+        assert_eq!(both.bool(ACTION_MASK), data.bool(ACTION_MASK));
     }
 }

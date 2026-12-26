@@ -404,14 +404,17 @@ impl<'a> Fight<'a> {
         self.lab.frames.lock().clear();
         let s = &mut self.lab.s;
         let change = match what {
+            // The wand alone with the sword free: no action's, the study's control.
+            Do::Swing(Move { with: With::Wand, split, to }) => s.swing_wand(WandSwing { direction: to, sword: false, split }),
             Do::Swing(mv) => {
-                let form = if mv.split { Form::Split } else { Form::Plain };
-                if mv.with == With::Sword {
-                    let kind = if s.state().are_beams_available() { ActionKind::Beams } else { ActionKind::Sword };
-                    s.act(Action { kind, direction: mv.to, duration: 0, form })
-                } else {
-                    s.swing_wand(WandSwing { direction: mv.to, sword: mv.with == With::Both, split: mv.split })
-                }
+                let kind = if s.state().are_beams_available() { ActionKind::Beams } else { ActionKind::Sword };
+                let form = match (mv.with == With::Both, mv.split) {
+                    (false, false) => Form::Plain,
+                    (false, true) => Form::Split,
+                    (true, false) => Form::Wand,
+                    (true, true) => Form::WandSplit,
+                };
+                s.act(Action { kind, direction: mv.to, duration: 0, form })
             }
             Do::Wait => s.act(or_shove(s.state(), Action::new(ActionKind::Wait, Direction::S, 16).unwrap())),
             Do::Walk(way) => s.act(or_shove(s.state(), Action::new(ActionKind::Move, way, 16).unwrap())),

@@ -24,15 +24,16 @@ ahead: the head reads the observation alone and the network is served like any o
 """
 
 import math
+from typing import Optional
 
 import torch
 from torch import nn
 
-from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
+from ..actions import FORM_KINDS, NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS, SWORD_FORMS
 from ..lean import GRID_ROW, GRID_TABLE
 from ..model import (CHASE_KEY, ENTITY_CHASE_KEY, ENTITY_CONTACT_KEY, ENTITY_FEATURES_KEY, ENTITY_REL_KEY,
-                     ENTITY_SHOOTER_KEY, ENTITY_THREAT_KEY, ENTITY_TYPES_KEY, ENTITY_WIZZROBE_KEY, GRID_KEY, ROOM_KEY,
-                     _SPECIAL_KEYS, GridEncoder, ModelConfig, layer_init)
+                     ENTITY_SHOOTER_KEY, ENTITY_THREAT_KEY, ENTITY_TYPES_KEY, ENTITY_WAND_KEY, ENTITY_WIZZROBE_KEY,
+                     GRID_KEY, ROOM_KEY, WAND_KEY, _SPECIAL_KEYS, GridEncoder, ModelConfig, layer_init)
 from . import register
 from .base import Heads, LabNet
 from .wide import tower
@@ -43,10 +44,20 @@ LINK_KEY = 'link'
 # reads its blocks where it always did.
 TOKEN_GROUPS = {'features': ENTITY_FEATURES_KEY, 'rel': ENTITY_REL_KEY, 'contact': ENTITY_CONTACT_KEY,
                 'threat': ENTITY_THREAT_KEY, 'chase': ENTITY_CHASE_KEY, 'shooter': ENTITY_SHOOTER_KEY,
-                'wizzrobe': ENTITY_WIZZROBE_KEY}
+                'wizzrobe': ENTITY_WIZZROBE_KEY, 'wand': ENTITY_WAND_KEY}
 # Blocks a token group adds to Link's own token.
-LINK_GROUPS = {'chase': CHASE_KEY}
+LINK_GROUPS = {'chase': CHASE_KEY, 'wand': WAND_KEY}
 HIT_SHAPES = {'joint': JOINT, 'kind_direction': NUM_KINDS * NUM_DIRECTIONS, 'none': 0}
+# The wand's share of the swings a network starts with, where its config doesn't say.
+WAND_SHARE = 0.1
+
+
+def sampled_share(played: float) -> float:
+    """The share of its swings a network has to give a form in its own odds, those training samples from, for the form to
+    be ``played`` of the swings it plays: the act rule (``temperature:0.5``, ``registry.DEFAULT_ACT``) squares the odds
+    between any two actions (docs/rust-actor.md "A new form under the act rule")."""
+    odds = math.sqrt(played / (1 - played))
+    return odds / (1 + odds)
 
 
 @register
@@ -55,13 +66,21 @@ class HitNet(LabNet):
     probabilities, stopped, with ``feed``) -> policy tower -> today's heads; trunk -> value tower; trunk -> hit
     tower -> ``aux['hit']``. ``detach_body``: the hit loss trains its own tower only. ``link_only`` (the lean update's
     second level sets it on the network it trains; not a setting, no checkpoint holds it): the last transformer layer
-    computes Link's token alone, the only one read after it, with the same parameters."""
+    computes Link's token alone, the only one read after it, with the same parameters.
+
+    The token group ``wand`` (a 100% network's alone, on the layout with schema 15's keys) reads the wand's two blocks
+    and adds the wand's head: SWORD's and BEAMS' third-head slots 2 and 3 (``actions.FORM_NAMES``: WAND, WAND-SPLIT)
+    are slots 0 and 1 plus one learned number a kind, at the start the share ``wand_share`` of the swings the network
+    **plays** (a setting: how often a fresh or widened network tries the wand). Played, the odds are squared
+    (``sampled_share``): the default 10% of the swings played is 25% of those sampled in training. The raw slots were
+    never trained in any network."""
     arch = 'hitnet'
     lean = 2
     defaults = {'tokens': ['type', 'features', 'rel', 'contact'], 'room': True, 'd_model': 128, 'layers': 2,
                 'attention_heads': 4, 'type_dim': 16, 'link_out': 128, 'hidden_dim': 256, 'depth': 3,
                 'hit': 'joint', 'hit_dim': 256, 'hit_depth': 3, 'hit_prior': 0.05, 'feed': False,
                 'detach_body': False}
+    optional = frozenset({'wand_share'})
 
     def __init__(self, config: dict):
         super().__init__(config)
@@ -73,6 +92,12 @@ class HitNet(LabNet):
             raise ValueError(f"hitnet hit {c['hit']!r}: one of {sorted(HIT_SHAPES)}")
         if c['feed'] and c['hit'] == 'none':
             raise ValueError("hitnet feed needs a hit head")
+        if 'wand' in c['tokens']:
+            c.setdefault('wand_share', WAND_SHARE)
+            if not 0 < c['wand_share'] < 1:
+                raise ValueError(f"hitnet wand_share {c['wand_share']}: a share between 0 and 1")
+        elif 'wand_share' in c:
+            raise ValueError("hitnet wand_share is the start of the wand's head, which only the token group 'wand' has")
         self.token_keys = [TOKEN_GROUPS[g] for g in TOKEN_GROUPS if g in c['tokens']]
         self.link_keys = [LINK_KEY] + [LINK_GROUPS[g] for g in LINK_GROUPS if g in c['tokens']]
         missing = [k for k in self.token_keys + self.link_keys if k not in spec]
@@ -114,6 +139,15 @@ class HitNet(LabNet):
         self.direction_head = layer_init(nn.Linear(hidden, NUM_DIRECTIONS), std=0.01)
         self.duration_head = layer_init(nn.Linear(hidden, NUM_DURATIONS), std=0.01)
         self.value_head = layer_init(nn.Linear(hidden, 1), std=1.0)
+        self.wand_head = None
+        if 'wand' in c['tokens']:
+            # The odds of the wand in a swing against the same swing without it: one number a kind, at the start
+            # `wand_share`'s whatever the state.
+            self.wand_head = nn.Linear(hidden, 1)
+            nn.init.zeros_(self.wand_head.weight)
+            share = sampled_share(c['wand_share'])
+            nn.init.constant_(self.wand_head.bias, math.log(share / (1 - share)))
+            self.register_buffer('swing_kinds', torch.tensor(sorted(int(k) for k in FORM_KINDS)), persistent=False)
 
     def _attend(self, tokens: torch.Tensor, empty: torch.Tensor) -> torch.Tensor:
         """Link's token (the first of ``tokens`` ``[B, 1 + slots, d]``) after the transformer, ``[B, d]``; ``empty``
@@ -148,6 +182,28 @@ class HitNet(LabNet):
             blocks.insert(0, self.room_embedding(obs[ROOM_KEY].long().reshape(-1)))
         return torch.cat(blocks + [obs[k].float() for k in self.vector_keys], dim=-1)
 
+    def raw_inputs(self) -> list[tuple[str, str, int, int]]:
+        """Where observation columns enter the network as they are: (weight, observation key, its first column in the
+        weight, its width), a row for every layer that reads a key (``triforce.repair``)."""
+        spec, rows = self.config.obs_spec, []
+        for name, keys in (('token_proj.weight', self.token_keys), ('link_proj.weight', self.link_keys)):
+            at = 0
+            for key in keys:
+                rows.append((name, key, at, spec[key]['shape'][-1]))
+                at += spec[key]['shape'][-1]
+        start = self.feature_dim - sum(spec[k]['shape'][0] for k in self.vector_keys)
+        for name in ('policy_tower', 'value_tower') + (('hit_tower',) if self.hit_outputs else ()):
+            at = start
+            for key in self.vector_keys:
+                rows.append((f'{name}.0.weight', key, at, spec[key]['shape'][0]))
+                at += spec[key]['shape'][0]
+        return rows
+
+    def codes(self) -> list[tuple[str, str]]:
+        """The tables that give an id of the observation its vector: (weight, observation key), a row an id."""
+        tables = [('room_embedding.weight', ROOM_KEY)] if self.config['room'] else []
+        return tables + ([('type_embedding.weight', ENTITY_TYPES_KEY)] if 'type' in self.config['tokens'] else [])
+
     def hit_logits(self, features: torch.Tensor) -> torch.Tensor:
         """The hit head's own outputs (``[B, 352]`` or ``[B, 88]``)."""
         return self.hit_head(self.hit_tower(features.detach() if self.config['detach_body'] else features))
@@ -162,7 +218,12 @@ class HitNet(LabNet):
                 policy_input = torch.cat([features, torch.sigmoid(own).detach()], dim=-1)
         policy = self.policy_tower(policy_input)
         conditioned = torch.relu(self.kind_condition(policy).unsqueeze(1) + self.kind_embedding.weight)
-        return Heads(self.kind_head(policy), self.direction_head(conditioned), self.duration_head(conditioned),
+        duration = self.duration_head(conditioned)
+        if self.wand_head is not None:
+            swings = duration[:, self.swing_kinds, :SWORD_FORMS]
+            with_wand = swings + self.wand_head(conditioned[:, self.swing_kinds])
+            duration = duration.index_copy(1, self.swing_kinds, torch.cat([swings, with_wand], dim=-1))
+        return Heads(self.kind_head(policy), self.direction_head(conditioned), duration,
                      self.value_head(self.value_tower(features)).view(-1), aux), None
 
 
@@ -176,12 +237,15 @@ def _blocks(tokens, spec: dict, type_dim: int):
     return {'token_proj.weight': token, 'link_proj.weight': link}
 
 
-def widen_tokens(network: HitNet, tokens, obs_spec: dict) -> HitNet:
+def widen_tokens(network: HitNet, tokens, obs_spec: dict, wand_share: Optional[float] = None) -> HitNet:
     """``network`` rebuilt to read the token groups ``tokens`` (its own and more) on the layout ``obs_spec``: every
     weight copied, the projections' input columns of the added groups zero, so the widened network computes exactly
     what ``network`` does whatever the new blocks hold (docs/lab.md "Continuing with a new input"), and training grows
-    them from there.  A dropped group, a block or layer whose shape the new layout changes, or a loaded parameter the
-    rebuilt network has no place for is refused (``ValueError``)."""
+    them from there.  The group ``wand`` brings its head too, started at ``wand_share`` (default the class's; a share of
+    the swings it plays, ``sampled_share`` of those it samples): the logits of the wand's forms change and nothing
+    else, so with them masked it is ``network``.  A dropped group, a
+    block or layer whose shape the new layout changes, or a loaded parameter the rebuilt network has no place for is
+    refused (``ValueError``)."""
     old = network.config
     dropped = sorted(set(old['tokens']) - set(tokens))
     unknown = sorted(set(tokens) - set(TOKEN_GROUPS) - {'type'})
@@ -189,7 +253,8 @@ def widen_tokens(network: HitNet, tokens, obs_spec: dict) -> HitNet:
         raise ValueError(f"hitnet tokens {old['tokens']} can't become {list(tokens)}: "
                          + (f"dropped {dropped}" if dropped else f"unknown {unknown}"))
     ordered = [g for g in ('type', *TOKEN_GROUPS) if g in set(tokens)]
-    wide = HitNet({**old.to_dict(), 'tokens': ordered, 'obs_spec': obs_spec})
+    share = {'wand_share': wand_share} if wand_share is not None else {}
+    wide = HitNet({**old.to_dict(), **share, 'tokens': ordered, 'obs_spec': obs_spec})
     before, after = _blocks(old['tokens'], old.obs_spec, old['type_dim']), _blocks(ordered, obs_spec, old['type_dim'])
     state = network.state_dict()
     lost = sorted(set(state) - set(wide.state_dict()))
@@ -211,8 +276,8 @@ def widen_tokens(network: HitNet, tokens, obs_spec: dict) -> HitNet:
                     value[:, start:start + width] = state[name][:, at:at + width]
                     at += width
             elif name not in state:
-                if not name.startswith('type_embedding.'):
-                    raise ValueError(f"widening adds {name}, which only the type embedding may")
+                if not name.startswith(('type_embedding.', 'wand_head.')):
+                    raise ValueError(f"widening adds {name}, which only the type embedding and the wand's head may")
             elif value.shape != state[name].shape:
                 raise ValueError(f"widening changes {name} from {tuple(state[name].shape)} to {tuple(value.shape)}: the "
                                  "new layout is not the network's plus token blocks")

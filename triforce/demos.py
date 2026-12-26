@@ -24,7 +24,7 @@ import numpy as np
 import torch
 
 from . import _native
-from .model import MASK_KEY
+from .model import MASK_KEY, WAND_KEY
 
 ANY_DURATION = -1
 DEFAULT_COEFF = 0.2         # the cloning weight when neither the command line nor a task names one
@@ -69,8 +69,8 @@ def facing_of(obs: dict) -> str:
 
 def legal(mask, indices: tuple[int, int, int]) -> bool:
     """Whether the action mask (``[kinds | kinds × directions | kinds × durations]``) allows the action: its kind,
-    and its direction and duration where the kind's row offers any; a split swing (a form kind's third index past
-    0) only where its row offers it (an all-False row is the plain swing alone)."""
+    and its direction and duration where the kind's row offers any; a swing's form (a form kind's third index) where
+    its row offers it, an all-False row being the plain swing alone."""
     mask = np.asarray(mask).astype(bool)
     kind, direction, duration = indices
     kinds, directions, durations = len(_KINDS), len(_DIRECTIONS), len(_DURATIONS)
@@ -190,7 +190,8 @@ def write_demos(path, arrays: dict, switches: Optional[dict] = None):
     demonstrations, ``visit_index demos``) to ``path`` (``.npz``), with this code's action schema and, given, the task's
     ``obs:`` switches the rows were recorded with (:data:`SWITCHES_KEY`: ``lab.recipe.check_demos`` reads them, where
     an all-zero block cannot tell an empty room from a switch left off)."""
-    arrays = {**arrays, 'action_schema': np.asarray(_native.ACTION_SCHEMA_VERSION, dtype=np.int64)}
+    schema = _native.WAND_ACTION_SCHEMA if f'obs/{WAND_KEY}' in arrays else _native.ACTION_SCHEMA_VERSION
+    arrays = {**arrays, 'action_schema': np.asarray(schema, dtype=np.int64)}
     if switches is not None:
         arrays[SWITCHES_KEY] = np.asarray(json.dumps(switches, sort_keys=True))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -208,16 +209,22 @@ def load_demos(paths) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tens
     on an action schema this code doesn't read (or before files named theirs: schema 3 and older) is refused
     (ValueError): its index triples mean other actions (schema 4 gave WAIT a direction and the lengths 0-16).  A
     schema 4 file reads as it is when its SWORD and BEAMS rows are plain swings (third index 0 or
-    :data:`ANY_DURATION`): schema 5 only gave that head the split (index 1), which schema 4 never offered."""
+    :data:`ANY_DURATION`): schema 5 only gave that head the split (index 1), which schema 4 never offered.  Rows with
+    the magic wand's keys (a 100% task's) are in schema 6."""
     parts = []
     for path in paths:
         with np.load(path) as data:
             parts.append({k: data[k] for k in data.files})
         schema = int(parts[-1]['action_schema']) if 'action_schema' in parts[-1] else None
+        rows = parts[-1]['actions']
+        if f'obs/{WAND_KEY}' in parts[-1]:
+            if schema != _native.WAND_ACTION_SCHEMA:
+                raise ValueError(f"{path}: rows with the magic wand's keys under action schema {schema}, not "
+                                 f"{_native.WAND_ACTION_SCHEMA}")
+            continue
         if schema is None or not _native.OLDEST_ACTION_SCHEMA <= schema <= _native.ACTION_SCHEMA_VERSION:
             raise ValueError(f"{path}: demonstrations of action schema {schema or '3 or older'}, this code reads "
                              f"{_native.OLDEST_ACTION_SCHEMA} to {_native.ACTION_SCHEMA_VERSION}: record them again")
-        rows = parts[-1]['actions']
         if schema < _native.ACTION_SCHEMA_VERSION and (np.isin(rows[:, 0], _FORM_KINDS) & (rows[:, 2] > 0)).any():
             raise ValueError(f"{path}: action schema {schema} demonstrations with a swing's third index past 0, "
                              "which schema 5 reads as a split: record them again")

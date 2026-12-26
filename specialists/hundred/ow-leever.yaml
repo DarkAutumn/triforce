@@ -9,7 +9,7 @@ extends: ../d3first/ow-leever.yaml
 state_routes: [hundred]
 rooms: ['(0, 0x48)', '(0, 0x75)', '(0, 0x0b)', '(0, 0x34)', '(0, 0x34, cave)', '(0, 0x48, cave)', '(0, 0x7b)', '(0, 0x7b, cave)']
 start_states: ['0_48*_[0-9]', '0_75*_[0-9]', '0_0b*_[0-9]', '0_7b*_[0-9]']
-items: {candle: true}   # the trees this route burns are this family's rooms
+items: {candle: true, wand: true}   # the trees this route burns are this family's rooms
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -19,3 +19,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

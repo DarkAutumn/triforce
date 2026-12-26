@@ -3,7 +3,7 @@
 
 use crate::config::{PySpecialistConfig, extract_config, room_value};
 use crate::context::{self, TfzStore};
-use crate::convert::{LAYOUT, json_to_py, room_of};
+use crate::convert::{json_to_py, layout, room_of};
 use crate::envs::PyCurriculumSpec;
 use crate::errors::{ConfigError, pool_err};
 use crate::game::{FRAME_SHAPE, rgb};
@@ -26,7 +26,7 @@ use pool::zelda::{
     RgbFn, SearchConfig, TaskEnv, TrainEnv, ZeldaAction,
     ZeldaEvent,
 };
-use pool::{Column, Dtype, EnvInit, Jobs, Pool, PoolOptions};
+use pool::{Column, Dtype, EnvInit, Jobs, ObsLayout, Pool, PoolOptions};
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
@@ -412,6 +412,8 @@ pub struct PyEnvPool {
     pool: Pool<Task>,
     curriculum: Option<SharedCurriculum>,
     policies: Vec<String>,
+    /// Whether each policy's task offers the magic wand (`items: {wand}`).
+    offers_wand: Vec<bool>,
     kind: Kind,
     /// The train pool's shared shaping scale (None for eval and chain pools).
     shaping: Option<ShapingDial>,
@@ -479,6 +481,7 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
             pool,
             curriculum,
             policies: vec![t.config.name.clone()],
+            offers_wand: vec![t.config.items.wand],
             kind: Kind::Train,
             shaping: Some(shaping),
             start_weights,
@@ -513,6 +516,7 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
             pool,
             curriculum: None,
             policies: vec![t.config.name.clone()],
+            offers_wand: vec![t.config.items.wand],
             kind: Kind::Eval,
             shaping: None,
             start_weights: None,
@@ -568,6 +572,7 @@ fn build(py: Python<'_>, task: &Bound<'_, PyAny>, opts: PoolOptions) -> PyResult
             pool,
             curriculum: None,
             policies: t.names.clone(),
+            offers_wand: t.configs.iter().map(|c| c.items.wand).collect(),
             kind: Kind::Chain,
             shaping: None,
             start_weights: None,
@@ -722,6 +727,8 @@ enum ObsArray<'py> {
 
 /// The rollout buffers of `EnvPool.rollout`, checked and borrowed before the rollout runs.
 struct RolloutOut<'py> {
+    /// The pool's observation keys, `obs`' order.
+    layout: Arc<ObsLayout>,
     steps: usize,
     obs: Vec<ObsArray<'py>>,
     starts: PyReadwriteArrayDyn<'py, f32>,
@@ -866,6 +873,7 @@ impl<'py> SearchOut<'py> {
 impl<'py> RolloutOut<'py> {
     fn borrow(
         out: &Bound<'py, PyDict>,
+        layout: &Arc<ObsLayout>,
         n: usize,
         steps: usize,
         search_k: Option<usize>,
@@ -886,12 +894,12 @@ impl<'py> RolloutOut<'py> {
         }
         for key in obs.keys() {
             let key: String = key.extract()?;
-            if !LAYOUT.keys().iter().any(|k| k.name == key) {
+            if !layout.keys().iter().any(|k| k.name == key) {
                 return Err(PyValueError::new_err(format!("unknown observation buffer {key:?}")));
             }
         }
-        let mut columns = Vec::with_capacity(LAYOUT.keys().len());
-        for key in LAYOUT.keys() {
+        let mut columns = Vec::with_capacity(layout.keys().len());
+        for key in layout.keys() {
             let mut shape = vec![n, steps + 1];
             shape.extend(&key.shape);
             let name = &key.name;
@@ -902,6 +910,7 @@ impl<'py> RolloutOut<'py> {
             });
         }
         Ok(RolloutOut {
+            layout: layout.clone(),
             steps,
             obs: columns,
             starts: required(rollout_array(out, "starts", &[n, steps + 1])?, "starts")?,
@@ -942,14 +951,14 @@ impl<'py> RolloutOut<'py> {
             dst[env * width..env * width + src.len()].copy_from_slice(src);
         }
         let steps = self.steps;
-        for (k, key) in LAYOUT.keys().iter().enumerate() {
+        for (k, key) in self.layout.keys().iter().enumerate() {
             let width = (steps + 1) * key.len();
             for (env, r) in rollouts {
                 match (&mut self.obs[k], &r.obs.columns[k]) {
                     (ObsArray::I64(a), Column::I64(c)) => rows(a.as_slice_mut()?, *env, width, c),
                     (ObsArray::F32(a), Column::F32(c)) => rows(a.as_slice_mut()?, *env, width, c),
                     (ObsArray::Bool(a), Column::Bool(c)) => rows(a.as_slice_mut()?, *env, width, c),
-                    _ => unreachable!("the pool's layout is LAYOUT"),
+                    _ => unreachable!("the buffers are of the pool's layout"),
                 }
             }
         }
@@ -1137,7 +1146,12 @@ fn event_dict<'py>(
 }
 
 /// A recorded episode as a dict (see `EnvPool.poll_plays`).
-fn play_dict<'py>(py: Python<'py>, env: usize, play: &Play<ZeldaAction>) -> PyResult<Bound<'py, PyDict>> {
+fn play_dict<'py>(
+    py: Python<'py>,
+    layout: &ObsLayout,
+    env: usize,
+    play: &Play<ZeldaAction>,
+) -> PyResult<Bound<'py, PyDict>> {
     let n = play.steps();
     let d = PyDict::new(py);
     d.set_item("env", env)?;
@@ -1153,7 +1167,7 @@ fn play_dict<'py>(py: Python<'py>, env: usize, play: &Play<ZeldaAction>) -> PyRe
     d.set_item("act_entropy", PyArray::from_vec(py, column(|d| d.act_entropy)))?;
     if let Some(obs) = &play.obs {
         let o = PyDict::new(py);
-        for (key, column) in LAYOUT.keys().iter().zip(&obs.columns) {
+        for (key, column) in layout.keys().iter().zip(&obs.columns) {
             let mut shape = vec![n];
             shape.extend(&key.shape);
             let array = match column {
@@ -1294,13 +1308,19 @@ impl PyEnvPool {
     #[getter]
     fn obs_spec<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
-        for key in LAYOUT.keys() {
+        for key in self.pool.layout().keys() {
             let spec = PyDict::new(py);
             spec.set_item("shape", key.shape.clone())?;
             spec.set_item("dtype", key.dtype.numpy())?;
             out.set_item(&key.name, spec)?;
         }
         Ok(out)
+    }
+
+    /// The pool's observations have the wand's two keys: a 100% task's (`items: {wand}`).
+    #[getter]
+    fn wand(&self) -> bool {
+        self.pool.layout() == layout(true)
     }
 
     /// Rolls every active env out `steps` decisions on the worker threads, the Rust `policies` (one
@@ -1356,7 +1376,7 @@ impl PyEnvPool {
         tried: Option<&Bound<'_, PyDict>>,
         spoil_aid: Option<&str>,
     ) -> PyResult<usize> {
-        self.check_policies(policies.len())?;
+        self.check_policies(&policies)?;
         let others = tried.map(try_others).transpose()?;
         if others.is_some() && !matches!(self.kind, Kind::Train) {
             return Err(PyValueError::new_err("tried needs a TrainTask pool"));
@@ -1370,6 +1390,12 @@ impl PyEnvPool {
         if spoil.is_some() && (!matches!(self.kind, Kind::Train) || search.is_some()) {
             return Err(PyValueError::new_err("spoil_aid needs a TrainTask pool and no search"));
         }
+        if spoil.is_some() && self.wand() {
+            return Err(PyValueError::new_err(
+                "spoil_aid judges the sword's swings and arrows, not the wand's (items: {wand}): a wand swing that \
+                 spoils a bomb would pass unjudged",
+            ));
+        }
         let tried_k = others.map_or(0, |o| o.candidates as usize);
         let (nets, external) = split_policies(&policies)?;
         // Training samples from the unmodified policy (PPO needs it); act modes are for plays.
@@ -1378,10 +1404,13 @@ impl PyEnvPool {
             if search.is_some() {
                 return Err(PyValueError::new_err("search needs Rust networks (an ExternalPolicy has no search)"));
             }
-            let native = PolicyActor::new(&LAYOUT, nets.clone(), vec![mode; nets.len()]).map_err(PyValueError::new_err)?;
+            self.check_queue(&queue)?;
+            let native = PolicyActor::new(self.pool.layout(), nets.clone(), vec![mode; nets.len()])
+                .map_err(PyValueError::new_err)?;
             let modes = vec![mode; which.len()];
             let actor = Arc::new(HybridActor::new(native, queue, which, modes, leases).map_err(PyValueError::new_err)?);
-            let mut buffers = RolloutOut::borrow(out, self.pool.num_envs(), steps, None, tried_k)?;
+            let n = self.pool.num_envs();
+            let mut buffers = RolloutOut::borrow(out, self.pool.layout(), n, steps, None, tried_k)?;
             let rollouts = interruptible(
                 py,
                 || match (others, spoil) {
@@ -1396,19 +1425,20 @@ impl PyEnvPool {
             return Ok(rollouts.len());
         }
         let modes = vec![mode; nets.len()];
-        let actor = Arc::new(PolicyActor::new(&LAYOUT, nets, modes).map_err(PyValueError::new_err)?);
+        let actor = Arc::new(PolicyActor::new(self.pool.layout(), nets, modes).map_err(PyValueError::new_err)?);
         let search = search.map(search_config).transpose()?;
         if search.is_some() && !matches!(self.kind, Kind::Train) {
             return Err(PyValueError::new_err("search needs a TrainTask pool"));
         }
+        let n = self.pool.num_envs();
         let mut buffers =
-            RolloutOut::borrow(out, self.pool.num_envs(), steps, search.as_ref().map(|s| s.candidates), tried_k)?;
+            RolloutOut::borrow(out, self.pool.layout(), n, steps, search.as_ref().map(|s| s.candidates), tried_k)?;
         // Ctrl-C (on the main thread) cancels the rollout before its next step or search simulation and raises
         // KeyboardInterrupt; the envs stay ready.
         let planner = match search {
             None => None,
             Some(config) => Some(Arc::new(
-                GumbelSearch::new(&LAYOUT, actor.clone(), config).map_err(PyValueError::new_err)?,
+                GumbelSearch::new(self.pool.layout(), actor.clone(), config).map_err(PyValueError::new_err)?,
             )),
         };
         let rollouts = interruptible(
@@ -1461,7 +1491,7 @@ impl PyEnvPool {
                 )));
             }
         };
-        self.check_policies(policies.len())?;
+        self.check_policies(&policies)?;
         let (nets, external) = split_policies(&policies)?;
         let count = policies.len();
         let modes: Vec<ActMode> = match act {
@@ -1482,6 +1512,7 @@ impl PyEnvPool {
             },
         };
         if let Some((queue, which, leases)) = external {
+            self.check_queue(&queue)?;
             if replay.is_some() {
                 return Err(PyValueError::new_err(
                     "replays need Rust networks (an ExternalPolicy can't score a recorded action)",
@@ -1493,7 +1524,7 @@ impl PyEnvPool {
                 .filter(|(n, _)| matches!(n, Net::Native(_)))
                 .map(|(_, m)| *m)
                 .collect();
-            let native = PolicyActor::new(&LAYOUT, nets, native_modes)
+            let native = PolicyActor::new(self.pool.layout(), nets, native_modes)
                 .map_err(PyValueError::new_err)?
                 .with_acting(true)
                 .with_distributions(true);
@@ -1501,7 +1532,7 @@ impl PyEnvPool {
             return py.detach(|| self.pool.play(Arc::new(actor), record)).map_err(pool_err);
         }
         let actor = match replay {
-            None => PolicyActor::new(&LAYOUT, nets, modes),
+            None => PolicyActor::new(self.pool.layout(), nets, modes),
             Some(plays) => {
                 let mut actions = HashMap::new();
                 for (job, a) in plays {
@@ -1515,7 +1546,7 @@ impl PyEnvPool {
                     let flat = a.as_slice().map_err(|e| PyValueError::new_err(e.to_string()))?;
                     actions.insert(job, flat.as_chunks::<3>().0.to_vec());
                 }
-                PolicyActor::replay(&LAYOUT, nets, modes, actions)
+                PolicyActor::replay(self.pool.layout(), nets, modes, actions)
             }
         }
         .map_err(PyValueError::new_err)?
@@ -1558,7 +1589,7 @@ impl PyEnvPool {
     fn poll_plays<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
         let list = PyList::empty(py);
         for (env, play) in self.pool.poll_plays() {
-            list.append(play_dict(py, env, &play)?)?;
+            list.append(play_dict(py, self.pool.layout(), env, &play)?)?;
         }
         Ok(list)
     }
@@ -1735,15 +1766,44 @@ pub fn rooms(locations: &[zelda::MapLocation]) -> Vec<(u8, u8, bool)> {
 impl PyEnvPool {
     /// The pool acts with one policy per name in `policies` (a train pool: its specialist; a chain pool: its
     /// configs): a list of another length is refused before any env runs (an env would fail on its first decision
-    /// and stay failed).
-    fn check_policies(&self, got: usize) -> PyResult<()> {
-        if got == self.policies.len() {
+    /// and stay failed), and so is a network that knows the magic wand on a task without it, or the other way round:
+    /// the one plays swings it was never trained to give, the other never swings the wand it was offered.
+    fn check_policies(&self, policies: &[Bound<'_, PyAny>]) -> PyResult<()> {
+        if policies.len() != self.policies.len() {
+            return Err(PyValueError::new_err(format!(
+                "the pool has {} policies {:?}, got {}",
+                self.policies.len(),
+                self.policies,
+                policies.len()
+            )));
+        }
+        for ((policy, name), &offered) in policies.iter().zip(&self.policies).zip(&self.offers_wand) {
+            let reads = match policy.cast::<PyExternalPolicy>() {
+                Ok(served) => served.get().wand,
+                // A Rust network has none of the wand's keys: only a `hitnet` does, and that is served.
+                Err(_) => Some(false),
+            };
+            if reads.is_some_and(|reads| reads != offered) {
+                return Err(PyValueError::new_err(format!(
+                    "{name}: its task offers the magic wand (items: {{wand}}): {offered}; the network given for it knows \
+                     the wand: {}",
+                    !offered
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The server's networks read the observation the pool's envs build: a queue of the other layout is refused.
+    fn check_queue(&self, queue: &ExternalQueue) -> PyResult<()> {
+        if queue.layout() == &**self.pool.layout() {
             return Ok(());
         }
         Err(PyValueError::new_err(format!(
-            "the pool has {} policies {:?}, got {got}",
-            self.policies.len(),
-            self.policies
+            "the pool's observations have the wand's keys: {}; the networks are served on a queue where that is {} \
+             (triforce.nets.serve.default_server(wand=...))",
+            self.wand(),
+            !self.wand()
         )))
     }
 

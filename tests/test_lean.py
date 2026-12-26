@@ -95,6 +95,7 @@ def _teachers(weights: dict, device: str = 'cpu') -> Teachers:
     out.weights = {key: weights.get(key, 1.0) for key in FAMILIES}
     out.networks = {key: _network(20 + i).to(device).eval() for i, key in enumerate(FAMILIES)}
     out.networks['c'] = random_network(30).to(device).eval()
+    out.wandless = set()
     return out
 
 

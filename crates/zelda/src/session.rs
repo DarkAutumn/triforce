@@ -120,6 +120,8 @@ pub struct Session<N: Nes> {
     /// The family offers SWORD's and BEAMS' split swing (`crate::split`; a specialist's `items: {split_swing}`, off by
     /// default: with it off every mask is what it was before action schema 5).
     split_swings: bool,
+    /// The family offers the wand's forms of the same two (`crate::wand`; a 100% task's `items: {wand}`, off by default).
+    wand_forms: bool,
     /// Wraps (W/E) the objective says not to offer: their landing leaves the room only through an exit the
     /// objective doesn't count (`crate::objectives::wraps_into_wrong_exits`; the env sets it every step).
     vetoed_wraps: Vec<Direction>,
@@ -202,6 +204,7 @@ impl<N: Nes> Session<N> {
             clips: false,
             clips_allowed: true,
             split_swings: false,
+            wand_forms: false,
             vetoed_wraps: Vec::new(),
             bomb_targets: None,
             bomb_catch: 0,
@@ -368,6 +371,16 @@ impl<N: Nes> Session<N> {
     /// The family's split switch ([`Session::set_split_swings`]).
     pub fn split_swings(&self) -> bool {
         self.split_swings
+    }
+
+    /// Offer the wand's forms where they work ([`crate::wand::allow_forms`]); the env sets it from the family's
+    /// `items: {wand}`, a 100% task's. The mask is recomputed when it changes.
+    pub fn set_wand_forms(&mut self, on: bool) {
+        if self.wand_forms == on {
+            return;
+        }
+        self.wand_forms = on;
+        self.refresh_mask();
     }
 
     /// The run-time clips switch (round 22): off masks CLIP whatever the family says, from the mask this call
@@ -856,12 +869,11 @@ impl<N: Nes> Session<N> {
         Ok(self.finish_option(prev, action, result, on_demand))
     }
 
-    /// Plays a swing with the wand in it (`crate::wand`: a 100% run's item no action kind names yet; the executor's
-    /// [`crate::executor::Executor::execute_wand`]) and returns what changed, the look-ahead crediting its shot and the
-    /// book's fire as it credits every weapon. Played as [`Self::act`] plays an attack the mask may not offer: as the
-    /// game would (no swing where the buttons can't make one; `crate::wand::directions` is the offer). The change's
-    /// `action` is SWORD in the swing's direction and form, its stand-in until an action kind names the wand
-    /// ([`Change::wand`] holds the swing).
+    /// Plays a swing with the wand in it (`crate::wand`), with or without the sword, and returns what changed: what
+    /// [`Self::act`] does with SWORD's and BEAMS' WAND forms, and the one way to swing the wand alone while the sword
+    /// is free, which no mask offers (the study's control, docs/wand-swing-study.md). Played whether the mask offers it
+    /// or not: as the game would, no swing where the buttons can't make one. The change's `action` is SWORD's form
+    /// in the swing's direction; [`Change::wand`] holds what swung.
     pub fn swing_wand(&mut self, swing: WandSwing) -> Result<Change, ZeldaError> {
         let prev = self.state.clone().ok_or(ZeldaError::NotLoaded)?;
         let (total, steps) = (self.total_frames, self.steps);
@@ -870,7 +882,7 @@ impl<N: Nes> Session<N> {
         // The rod is a swing to a pending bomb's target (`crate::ledger::SWING_BITS`), as the sword is.
         self.unswung = self.unswung_catches(true);
         let result = self.executor.execute_wand(&mut self.machine, swing, &prev, &mut capture(total, steps))?;
-        let form = if swing.split { crate::actions::Form::Split } else { crate::actions::Form::Plain };
+        let form = if swing.split { crate::actions::Form::WandSplit } else { crate::actions::Form::Wand };
         let action = Action { kind: ActionKind::Sword, direction: swing.direction, duration: 0, form };
         Ok(self.finish_option(prev, action, result, None))
     }
@@ -1130,6 +1142,11 @@ impl<N: Nes> Session<N> {
 
     fn compute_mask(&self, state: &GameView) -> ActionMask {
         let mut mask = compute_action_mask_on_demand(state, self.on_demand);
+        if self.wand_forms {
+            crate::wand::offer_alone(&mut mask, state);
+            // The SWORD it adds keeps out of the fence as every other does; what the base mask fenced stays as it is.
+            crate::actions::fence_clocks(&mut mask, state, &state.fenced_clocks());
+        }
         if self.executor.rock_pushes {
             crate::rocks::allow_pushes(&mut mask, state);
         }
@@ -1188,7 +1205,11 @@ impl<N: Nes> Session<N> {
                 }
             }
         }
-        // The split swing, last of the per-direction rules (it is offered for a kind, every direction it has).
+        // The wand's forms, then the split swing, last of the per-direction rules (each is offered for a kind, every
+        // direction it has).
+        if self.wand_forms {
+            crate::wand::allow_forms(&mut mask, state);
+        }
         if self.split_swings {
             let mut clocks = state.fenced_clocks();
             if self.walk_fence {

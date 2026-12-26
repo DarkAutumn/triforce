@@ -241,6 +241,13 @@ nothing.
   table older than the walk or the route is a question: what made it, and does it still describe today's play?
 - `python scripts/experiments/r40_route.py check` (a job): every `d3first` state against the route's ledger (keys,
   items, containers, taken flags).
+- A run that starts from another network (`--load`), on tasks its parent never played: `python -m triforce.repair
+  NAME/RUN_DIR --plays ROUTE` (a job) lists the inputs and codes the route's start states show that no training of the
+  parent ever touched. Those weights are still their random draw: 2.0.6.0's network had 8 such item inputs and the codes of
+  74 rooms on the 100% route, and they changed its best action at 15% of its doors. A run whose tasks offer the magic wand
+  starts with them neutralised, or is refused where the parent's history can't tell; any other changes nothing without
+  `--repair-untrained` (docs/lab.md "What the parent never saw"). `run.json`'s `repair` and `training_inputs.py --run` show
+  which. A network that only plays there (no training) needs `--out FILE`.
 - After any walk (a segment's too): the tables made from the walk are rebuilt on it before anything is explored or
   trained, the reset rule (`scripts/experiments/r43_seeds.py reach` then `rule`, `triforce/entry_rule.<ns>.json`) and
   the hearts and bombs table (`python -m triforce.chain_hp --model VERSION`), and `python -m triforce.start_audit`

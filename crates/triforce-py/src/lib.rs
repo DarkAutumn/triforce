@@ -532,8 +532,12 @@ mod _native {
             zelda::actions::ACTION_SCHEMA_VERSION,
         )?;
         m.add("OLDEST_ACTION_SCHEMA", zelda::actions::OLDEST_ACTION_SCHEMA)?;
-        // SWORD's and BEAMS' third head is a form (schema 5): its names, "" the plain swing (zelda::actions::FORM_NAMES).
+        // What a task with `items: {wand}` writes instead of ACTION_SCHEMA_VERSION: the wand's two forms.
+        m.add("WAND_ACTION_SCHEMA", zelda::actions::WAND_ACTION_SCHEMA)?;
+        // SWORD's and BEAMS' third head is a form (schema 5): its names, "" the plain swing (zelda::actions::FORM_NAMES);
+        // the first SWORD_FORMS of them without the wand.
         m.add("FORM_NAMES", pyo3::types::PyTuple::new(py, zelda::actions::FORM_NAMES)?)?;
+        m.add("SWORD_FORMS", zelda::actions::SWORD_FORMS)?;
         m.add("MASK_SIZE", zelda::MASK_SIZE)?;
         // The spoil aid's candidates as joint indices (`kind * 32 + direction * 4 + duration`), in the order of its
         // verdicts' bits (`env::specialist_env::spoil_aid_actions`; a teacher aid: docs/spoil-aid.md).
@@ -547,17 +551,26 @@ mod _native {
         m.add("SPOIL_AID_JOINTS", pyo3::types::PyTuple::new(py, joints)?)?;
         m.add("DEFAULT_ROUTE", zelda::game_map::DEFAULT_ROUTE)?;
         m.add("FRAME_SHAPE", (240usize, 256usize, 3usize))?;
-        let spec = PyDict::new(py);
-        for k in obs::OBS_SPEC {
-            let d = PyDict::new(py);
-            d.set_item("shape", pyo3::types::PyTuple::new(py, k.shape)?)?;
-            d.set_item("vocab", k.vocab)?;
-            d.set_item("dtype", k.dtype)?;
-            d.set_item("low", k.low)?;
-            d.set_item("high", k.high)?;
-            spec.set_item(k.key, d)?;
-        }
-        m.add("OBS_SPEC", spec)?;
+        let spec_dict = |specs: &[obs::ObsKeySpec]| -> PyResult<Bound<'_, PyDict>> {
+            let spec = PyDict::new(py);
+            for k in specs {
+                let d = PyDict::new(py);
+                d.set_item("shape", pyo3::types::PyTuple::new(py, k.shape)?)?;
+                d.set_item("vocab", k.vocab)?;
+                d.set_item("dtype", k.dtype)?;
+                d.set_item("low", k.low)?;
+                d.set_item("high", k.high)?;
+                spec.set_item(k.key, d)?;
+            }
+            Ok(spec)
+        };
+        m.add("OBS_SPEC", spec_dict(&obs::OBS_SPEC)?)?;
+        // The wand's two keys (schema 15), only in the observations of a task with `items: {wand}` (env::wand_obs).
+        m.add("WAND_OBS_SPEC", spec_dict(&env::wand_obs::WAND_OBS_SPEC)?)?;
+        m.add("WAND_OBS_SCHEMA", env::wand_obs::WAND_OBS_SCHEMA)?;
+        let (wand, entity_wand) = env::wand_obs::feature_names();
+        m.add("WAND_FEATURES", pyo3::types::PyTuple::new(py, wand)?)?;
+        m.add("ENTITY_WAND_FEATURES", pyo3::types::PyTuple::new(py, entity_wand)?)?;
         let names = obs::feature_names();
         m.add(
             "ROOM_STATE_FEATURES",

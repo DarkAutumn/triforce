@@ -886,6 +886,11 @@ pub struct ItemsConfig {
     /// it masks as before the schema.
     #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
     pub split_swing: bool,
+    /// The wand's forms of the same two (action schema 6, docs/wand-action.md; `zelda::wand::allow_forms`), offered where
+    /// they work once Link holds the wand, and the wand's two observation keys (schema 15, `crate::wand_obs`). A 100%
+    /// task's; off by default, and not written then: any%'s masks, observation and files know nothing of it.
+    #[serde(default, deserialize_with = "de_bool", skip_serializing_if = "is_false")]
+    pub wand: bool,
     /// Round 40 (Darknut40's switched-off proposal; the owner: "you always want to hit 2+ darknuts with one bomb"):
     /// a weapon BOMB of a `free` family is offered only facing where a bomb laid now would hurt this many monsters
     /// or more (`zelda::darknut_rules::bomb_catch`); 0 (the default): no such limit. [`ItemsConfig::bomb_catch_in`]
@@ -925,6 +930,7 @@ impl Default for ItemsConfig {
             food: false,
             candle: false,
             split_swing: false,
+            wand: false,
             bomb_catch: 0,
             efficacy: true,
             tenth: true,
@@ -1968,6 +1974,12 @@ impl SpecialistConfig {
                     "a split hitting both sides pays at least one side's share: {} < split_one_side {}",
                     self.reward.split_both, self.reward.split_one_side
                 ),
+            ));
+        }
+        if self.items.wand && self.reward.swing_damage <= 0.0 {
+            return Err(fail(
+                "items.wand",
+                "needs reward.swing_damage: the wand's swings are paid by the damage they do (docs/wand-swing-study.md)".into(),
             ));
         }
         // More damage always pays more only while nothing else pays a swing's hit.

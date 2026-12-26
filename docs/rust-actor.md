@@ -130,6 +130,20 @@ every mode: the same
 seed plays the same actions on any env or thread, and a replay records inputs, so it verifies whatever the mode.
 Masks hold by construction (illegal joint actions have probability 0 and are never kept).
 
+**A new form under the act rule (2.0.7, the magic wand).** The project's mode squares every probability (T 0.5), so what
+is new and small almost never plays. A form given a share s of its action is played at s² / (s² + (1-s)²) of it:
+
+| Share sampled, in training | 10% | 25% | 33% | 50% |
+|---|---|---|---|---|
+| Share played | 1.2% | 10% | 20% | 50% |
+
+- **State a new form's share as the share played,** and start its head at the odds (p / (1-p))^T: 10% played is 25%
+  sampled (`nets.hitnet.sampled_share`, the wand's `wand_share`). A test holds it through `_native.act_probabilities` with
+  `registry.DEFAULT_ACT` itself.
+- **The action it belongs to loses weight against the others,** by s² + (1-s)²: 0.625 at 25%, 0.82 at 10%. A network that
+  played a swing in 90% of a state's draws plays one in 85% once the wand is offered at 25%. Sampled, nothing changes.
+  Training moves the odds from there; a play of a network nothing was trained in has it as it is.
+
 **Low health (round 25): `MODE+low:H:LOW`.** A mode may end with a low-health part: `LOW` (any mode above, with its
 own stall rule) at every decision where Link holds `H` hearts or fewer (`low:2`; halves allowed: `low:1.5`) or `H`
 percent of his maximum or less (`low:40%`), `MODE` at every other (`policy::act::{Style, Low, Threshold}`). The

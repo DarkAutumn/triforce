@@ -6,6 +6,7 @@
 //! them; entity positions and velocities use f32 arithmetic as numpy's float32 arrays do.
 
 use crate::config::HiddenPositions;
+use crate::wand_obs::{WandBlock, wand_block};
 use std::sync::LazyLock;
 use zelda::actions::{
     ActionMask, DIRECTIONS, DURATIONS, MASK_SIZE, direction_index, duration_index, is_directional,
@@ -867,7 +868,7 @@ pub const OBS_SPEC: [ObsKeySpec; 17] = [
     },
 ];
 
-/// One observation (every key of `OBS_SPEC`).
+/// One observation (every key of `OBS_SPEC`, and the wand's two where the task has them).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     pub room_id: i64,
@@ -898,6 +899,8 @@ pub struct Observation {
     pub entity_shooter: [[f32; ENTITY_SHOOTER_SIZE]; NUM_ENTITY_SLOTS],
     /// Schema 11: per entity slot, a blue Wizzrobe's movement as a player could learn it (`wizzrobe_block`).
     pub entity_wizzrobe: [[f32; ENTITY_WIZZROBE_SIZE]; NUM_ENTITY_SLOTS],
+    /// Schema 15, a task with `items: {wand}` alone: the wand's two keys (`crate::wand_obs`).
+    pub wand: Option<WandBlock>,
 }
 
 /// `room_id` embedding index for (level, in_cave, room).
@@ -1442,6 +1445,8 @@ pub struct ObservationBuilder {
     /// Ganon while invisible shows no facing, RAM velocity or touch forecast (`obs.ganon_masked`; the env hands the
     /// builder the objective as a player can know it, `crate::objective::observed`).
     pub ganon_masked: bool,
+    /// Build the wand's two keys (`items: {wand}`; `crate::wand_obs`).
+    pub wand: bool,
     prev_room: Option<(u8, bool, u8)>,
     prev_types: [i64; NUM_ENTITY_SLOTS],
     prev_xy: [[f32; 2]; NUM_ENTITY_SLOTS],
@@ -1465,6 +1470,7 @@ impl ObservationBuilder {
             threat: false,
             chase: false,
             ganon_masked: false,
+            wand: false,
             prev_room: None,
             prev_types: [0; NUM_ENTITY_SLOTS],
             prev_xy: [[0.0; 2]; NUM_ENTITY_SLOTS],
@@ -1495,6 +1501,12 @@ impl ObservationBuilder {
     /// The builder with `obs.ganon_masked` = `on`.
     pub fn with_ganon_masked(mut self, on: bool) -> ObservationBuilder {
         self.ganon_masked = on;
+        self
+    }
+
+    /// The builder with the wand's keys (`items: {wand}`, a 100% task's; `crate::wand_obs`) when `on`.
+    pub fn with_wand(mut self, on: bool) -> ObservationBuilder {
+        self.wand = on;
         self
     }
 
@@ -1602,6 +1614,10 @@ impl ObservationBuilder {
         } else {
             [[0.0; ENTITY_THREAT_SIZE]; NUM_ENTITY_SLOTS]
         };
+        let wand = self.wand.then(|| {
+            // The monsters a player sees: one that isn't drawn has no columns and no shot is said to meet it.
+            wand_block(state, &grid, |slot| entity_features[usize::from(slot) - 1][e::VISIBLE] > 0.0)
+        });
         let (chase, entity_chase) = if self.chase {
             chase_blocks(state.ram(), state.watch())
         } else {
@@ -1631,6 +1647,7 @@ impl ObservationBuilder {
             entity_chase,
             entity_shooter,
             entity_wizzrobe,
+            wand,
         }
     }
 
@@ -1845,10 +1862,11 @@ impl ObservationBuilder {
             {
                 v[h::DURATION + i] = 1.0;
             }
-            // A swing's form (action schema 5) on the same third-head columns: SPLIT sets its index, PLAIN nothing,
-            // so every action of schema 4 encodes as it did.
-            if a.form != Form::Plain {
-                v[h::DURATION + a.form.index()] = 1.0;
+            // A swing's form (action schema 5) on the same third-head columns: a split sets SPLIT's index, a plain swing
+            // nothing, so every action of schema 4 encodes as it did. With the wand in it (schema 6) it reads as the
+            // sword's own: slots 2 and 3 have only ever meant a length here, and the `wand` key shows the rest.
+            if a.form.is_split() {
+                v[h::DURATION + Form::Split.index()] = 1.0;
             }
             v[h::FRAMES] = (frames as f64 / HISTORY_FRAMES_SCALE).min(1.0) as f32;
         }
@@ -2408,6 +2426,9 @@ mod tests {
         assert_eq!(split[h::KIND + ActionKind::Sword.index()], 1.0);
         let differ: Vec<usize> = (0..HISTORY_SIZE).filter(|&i| split[i] != plain[i]).collect();
         assert_eq!(differ, [h::DURATION + 1]);
+        // With the wand in it (schema 6, a 100% task's) a swing reads as the sword's own.
+        assert_eq!(history("SWORD E WAND"), plain);
+        assert_eq!(history("SWORD E WAND-SPLIT"), split);
     }
 
     #[test]

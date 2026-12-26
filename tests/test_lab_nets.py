@@ -361,7 +361,7 @@ def test_a_lab_trainer_captures_every_bucket_at_its_first_batch_then_replays_bes
             answered.append(logits.copy())
 
         @staticmethod
-        def policy(index, weights):
+        def policy(index, weights, wand=None):
             return index
 
     def ask(server, n):

@@ -23,7 +23,7 @@ from torch import nn
 
 from ..actions import NUM_DIRECTIONS, NUM_DURATIONS, NUM_KINDS
 from ..lean import GRID_ROW, GRID_TABLE
-from ..model import MASK_KEY, PolicyOutput, ZeldaPolicy, _masked_head, split_noise
+from ..model import MASK_KEY, WAND_KEY, PolicyOutput, ZeldaPolicy, _masked_head, split_noise
 
 
 @dataclass
@@ -118,13 +118,15 @@ class LabNet(nn.Module):
     arch: ClassVar[str] = ''
     defaults: ClassVar[dict] = {}
     lean: ClassVar[int] = 0
+    # Settings only some networks of the arch have (the subclass says which): a config without them stays without.
+    optional: ClassVar[frozenset] = frozenset()
 
     def __init__(self, config: dict):
         super().__init__()
         config = dict(config)
         if config.get('arch', self.arch) != self.arch:
             raise ValueError(f"model_config arch {config['arch']!r} given to {type(self).__name__} ({self.arch!r})")
-        unknown = set(config) - set(self.defaults) - {'arch', 'obs_spec'}
+        unknown = set(config) - set(self.defaults) - self.optional - {'arch', 'obs_spec'}
         if unknown:
             raise ValueError(f"Unknown {self.arch} config keys: {sorted(unknown)}")
         if not config.get('obs_spec'):
@@ -251,8 +253,10 @@ class LabNet(nn.Module):
     def parameter_count(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
-    def to_native(self):
+    def to_native(self, wand: Optional[bool] = None):
         """The network as a pool policy: an ``_native.ExternalPolicy`` served from this process (``serve``), on a
-        frozen copy of the current weights (the learner may change these meanwhile)."""
+        frozen copy of the current weights (the learner may change these meanwhile).  ``wand``: the pool it will play
+        in has the wand's observation keys (``EnvPool.wand``); None: it does exactly when the network reads them, so
+        only a chain, where a network that doesn't may play beside one that does, has to say."""
         from .serve import default_server  # pylint: disable=import-outside-toplevel
-        return default_server().serve_copy(self)
+        return default_server(WAND_KEY in self.config.obs_spec if wand is None else wand).serve_copy(self)

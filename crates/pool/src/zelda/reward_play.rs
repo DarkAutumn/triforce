@@ -756,11 +756,11 @@ pub fn room_name(room: MapLocation) -> String {
     format!("{level}x{:02x}{}", room.value, if room.in_cave { "c" } else { "" })
 }
 
-/// `MOVE W 16`, `SWORD SPLIT E`, `WAIT`: an action for people.
+/// `MOVE W 16`, `SWORD SPLIT E`, `BEAMS WAND N`, `WAIT`: an action for people.
 pub fn action_text(action: &Action) -> String {
     let mut parts = vec![action.kind.name().to_owned()];
-    if action.form == zelda::Form::Split {
-        parts.push("SPLIT".into());
+    if action.form != zelda::Form::Plain {
+        parts.push(action.form.name().into());
     }
     if action.direction != Direction::None {
         parts.push(action.direction.name().into());

@@ -12,6 +12,11 @@ use std::fmt;
 /// [`Form`] on the third head, `SPLIT` the split swing (docs/split-swing-design.md; no shape changes, and with the
 /// split masked, as it is unless a family's `items: {split_swing}` is on, a schema 4 network acts as before).
 pub const ACTION_SCHEMA_VERSION: u32 = 5;
+/// 6: a swing's forms with the wand in it ([`Form::Wand`], [`Form::WandSplit`]), on third-head slots schema 5 left
+/// unused. No shape changes. Only a task with `items: {wand: true}` offers them and writes this number; every other task
+/// writes [`ACTION_SCHEMA_VERSION`], and any%'s files say nothing of it (the owner, Dec 22: 100%'s items, code and
+/// network shape stay out of any%).
+pub const WAND_ACTION_SCHEMA: u32 = 6;
 /// The oldest action schema a network may have and still act under this one, unconverted: schema 4's heads mean what
 /// they did, and its SWORD and BEAMS third-head rows (`SPLIT`) are masked while the split is off.
 pub const OLDEST_ACTION_SCHEMA: u32 = 4;
@@ -68,17 +73,23 @@ pub const fn is_diagonal(kind: ActionKind) -> bool {
 
 /// A swing's form (action schema 5): the third head's choice for the kinds that have forms ([`has_forms`]). `Split`
 /// is the split swing: pressed facing the opposite of the action's direction, turned to it mid-swing, so the blade
-/// sweeps both sides and the beam leaves the action's way (`crate::split`).
+/// sweeps both sides and the beam leaves the action's way (`crate::split`). `Wand` and `WandSplit` (schema 6, 100%'s
+/// alone: `crate::wand::allow_forms`) are the same two with B pressed on A's frame; while a Bubble's touch blocks the
+/// sword the game reads B alone, and the wand swings by itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Form {
     #[default]
     Plain,
     Split,
+    Wand,
+    WandSplit,
 }
 
 /// The forms' third-head order and names ("" for the plain swing).
-pub const FORMS: [Form; 2] = [Form::Plain, Form::Split];
-pub const FORM_NAMES: [&str; 2] = ["", "SPLIT"];
+pub const FORMS: [Form; 4] = [Form::Plain, Form::Split, Form::Wand, Form::WandSplit];
+pub const FORM_NAMES: [&str; 4] = ["", "SPLIT", "WAND", "WAND-SPLIT"];
+/// The forms a task without `items: {wand}` knows: what any%'s files name (schema 5).
+pub const SWORD_FORMS: usize = 2;
 
 impl Form {
     pub const fn index(self) -> usize {
@@ -92,9 +103,43 @@ impl Form {
     pub const fn name(self) -> &'static str {
         FORM_NAMES[self as usize]
     }
+
+    /// The swing turns to its direction mid-swing (`crate::split`).
+    pub const fn is_split(self) -> bool {
+        matches!(self, Form::Split | Form::WandSplit)
+    }
+
+    /// B is pressed with A (`crate::wand`).
+    pub const fn has_wand(self) -> bool {
+        matches!(self, Form::Wand | Form::WandSplit)
+    }
 }
 
-/// SWORD and BEAMS take a [`Form`] on the third head (schema 5).
+/// The forms a mask offers of one swing ([`ActionMask::forms`]), as a slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Forms {
+    held: [Form; 4],
+    len: usize,
+}
+
+impl std::ops::Deref for Forms {
+    type Target = [Form];
+
+    fn deref(&self) -> &[Form] {
+        &self.held[..self.len]
+    }
+}
+
+impl IntoIterator for Forms {
+    type Item = Form;
+    type IntoIter = std::iter::Take<std::array::IntoIter<Form, 4>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.held.into_iter().take(self.len)
+    }
+}
+
+/// SWORD and BEAMS take a [`Form`] on the third head (schema 5; the wand's two, schema 6).
 pub const fn has_forms(kind: ActionKind) -> bool {
     matches!(kind, ActionKind::Sword | ActionKind::Beams)
 }
@@ -180,7 +225,7 @@ impl Action {
     }
 
     /// From head outputs, ignoring heads that don't apply (the third for a kind neither timed nor with forms; for
-    /// SWORD and BEAMS it is the [`Form`]: 1 is the split, 2 and up an error). Errors for out-of-range indices and for
+    /// SWORD and BEAMS it is the [`Form`]). Errors for out-of-range indices and for
     /// diagonal directions on kinds that can't use them.
     pub fn from_indices(
         kind: usize,
@@ -235,8 +280,8 @@ impl Action {
         ]
     }
 
-    /// Parses 'MOVE N 16', 'sword e', 'sword e split', 'wait 8', 'wait w 0', 'boomerang nw' (timed kinds default to 16;
-    /// a WAIT without a direction is a plain WAIT, Link's facing).
+    /// Parses 'MOVE N 16', 'sword e', 'sword e split', 'beams n wand-split', 'wait 8', 'wait w 0', 'boomerang nw' (timed
+    /// kinds default to 16; a WAIT without a direction is a plain WAIT, Link's facing).
     pub fn parse(text: &str) -> Result<Action, ActionError> {
         let upper = text.to_uppercase();
         let mut parts = upper.split_whitespace().peekable();
@@ -264,9 +309,11 @@ impl Action {
             };
         }
         let mut form = Form::Plain;
-        if has_forms(kind) && parts.peek() == Some(&Form::Split.name()) {
+        if has_forms(kind)
+            && let Some(named) = FORMS.into_iter().skip(1).find(|f| parts.peek() == Some(&f.name()))
+        {
             parts.next();
-            form = Form::Split;
+            form = named;
         }
         let rest: Vec<&str> = parts.collect();
         if !rest.is_empty() {
@@ -355,6 +402,33 @@ impl ActionMask {
         has_forms(kind) && self.duration[kind.index()][Form::Split.index()]
     }
 
+    /// Offers `kind`'s swing with the wand in it (`crate::wand::allow_forms`): beside the plain swing, or alone where the
+    /// sword is blocked (`alone`). The split's own rules add its split ([`ActionMask::allow_form`]).
+    pub fn allow_wand(&mut self, kind: ActionKind, alone: bool) {
+        self.duration[kind.index()][Form::Plain.index()] = !alone;
+        self.allow_form(kind, Form::Wand);
+    }
+
+    /// Offers `form` of `kind`'s swing, whatever else its row holds.
+    pub fn allow_form(&mut self, kind: ActionKind, form: Form) {
+        debug_assert!(has_forms(kind) && self.kind[kind.index()], "{} is offered and has forms", kind.name());
+        self.duration[kind.index()][form.index()] = true;
+    }
+
+    /// The forms of `kind`'s swing the mask offers, in the head's order: the plain swing alone where its row is all
+    /// false.
+    pub fn forms(&self, kind: ActionKind) -> Forms {
+        let row = &self.duration[kind.index()];
+        let offered = has_forms(kind) && self.kind[kind.index()];
+        let alone = !row.contains(&true);
+        let mut forms = Forms { held: [Form::Plain; 4], len: 0 };
+        for form in FORMS.into_iter().filter(|f| offered && if alone { *f == Form::Plain } else { row[f.index()] }) {
+            forms.held[forms.len] = form;
+            forms.len += 1;
+        }
+        forms
+    }
+
     /// Whether the mask allows `action`; a plain WAIT (no direction, Link's facing) wherever WAIT is.
     pub fn is_allowed(&self, action: &Action) -> bool {
         let k = action.kind.index();
@@ -373,7 +447,10 @@ impl ActionMask {
         {
             return false;
         }
-        if has_forms(action.kind) && action.form != Form::Plain && !self.duration[k][action.form.index()] {
+        // A swing's row all false is the plain swing alone; with a form on it, what it says (while the sword is blocked
+        // the wand's forms are on and the plain swing is not).
+        let forms = &self.duration[k];
+        if has_forms(action.kind) && !forms[action.form.index()] && (action.form != Form::Plain || forms.contains(&true)) {
             return false;
         }
         true
@@ -821,10 +898,11 @@ mod tests {
             Action::from_indices(1, 2, 2).unwrap(),
             Action::parse("WAIT W 8").unwrap()
         );
-        // SWORD's third head is its form (schema 5): 0 plain, 1 split, more an error.
+        // SWORD's third head is its form (schema 5; the wand's, schema 6): 0 plain, 1 split, 2 wand, 3 wand-split.
         assert_eq!(Action::from_indices(2, 3, 0).unwrap(), Action::parse("SWORD E").unwrap());
         assert_eq!(Action::from_indices(2, 3, 1).unwrap(), Action::parse("SWORD E SPLIT").unwrap());
-        assert!(Action::from_indices(2, 3, 3).is_err());
+        assert_eq!(Action::from_indices(2, 3, 3).unwrap(), Action::parse("SWORD E WAND-SPLIT").unwrap());
+        assert!(Action::from_indices(2, 3, 4).is_err());
         assert_eq!(Action::from_indices(4, 3, 3).unwrap(), Action::parse("BOMB E").unwrap());
         assert_eq!(Action::from_indices(8, 3, 2).unwrap(), Action::parse("RECORDER").unwrap());
     }
@@ -860,5 +938,28 @@ mod tests {
         assert!(mask.is_allowed(&Action::parse("WAIT 16").unwrap()), "a plain WAIT wherever WAIT is");
         assert!(!mask.is_allowed(&Action::parse("WAIT N 0").unwrap()));
         assert_eq!(mask.to_string(), "MOVE[N] WAIT[E] RECORDER");
+    }
+
+    /// A swing's row says which forms are offered: all false is the plain swing alone, the wand's beside it or, the
+    /// sword blocked, without it.
+    #[test]
+    fn a_swings_row_holds_its_forms() {
+        let forms = |set: &dyn Fn(&mut ActionMask)| {
+            let mut mask = ActionMask::default();
+            mask.allow(ActionKind::Sword, Some(Direction::E));
+            set(&mut mask);
+            assert_eq!(ActionMask::from_flat(&mask.to_flat()), mask);
+            let named = mask.forms(ActionKind::Sword);
+            for form in FORMS {
+                let action = Action::new(ActionKind::Sword, Direction::E, 0).unwrap().with_form(form).unwrap();
+                assert_eq!(mask.is_allowed(&action), named.contains(&form), "{action} in {named:?}");
+            }
+            named
+        };
+        assert_eq!(*forms(&|_| ()), [Form::Plain]);
+        assert_eq!(*forms(&|m| m.allow_split(ActionKind::Sword)), [Form::Plain, Form::Split]);
+        assert_eq!(*forms(&|m| m.allow_wand(ActionKind::Sword, false)), [Form::Plain, Form::Wand]);
+        assert_eq!(*forms(&|m| m.allow_wand(ActionKind::Sword, true)), [Form::Wand]);
+        assert!(ActionMask::default().forms(ActionKind::Sword).is_empty());
     }
 }

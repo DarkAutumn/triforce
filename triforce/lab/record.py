@@ -150,7 +150,7 @@ def main(argv=None) -> Path:
         teachers = Teachers(keys, args.device, root, checkpoints=overrides, route=args.state_route, configs=configs)
         if args.student:
             student, saved = registry.load_model(args.student)
-            registry.check_split(saved, args.student, list(configs.values()))
+            registry.check_forms(saved, args.student, list(configs.values()))
         else:
             student = teachers.networks[keys[0]]
         from .train import parse_try_others  # pylint: disable=import-outside-toplevel

@@ -12,7 +12,11 @@ use serde_json::{Map, Number, Value};
 use std::sync::{Arc, LazyLock};
 use zelda::Action;
 
-pub static LAYOUT: LazyLock<Arc<ObsLayout>> = LazyLock::new(|| Arc::new(obs_layout()));
+/// The pools' observation layouts (`obs_layout`): every task's, and with the wand's two keys a 100% task's.
+pub fn layout(wand: bool) -> &'static Arc<ObsLayout> {
+    static LAYOUTS: LazyLock<[Arc<ObsLayout>; 2]> = LazyLock::new(|| [false, true].map(|w| Arc::new(obs_layout(w))));
+    &LAYOUTS[usize::from(wand)]
+}
 
 /// A JSON value as plain Python objects (dicts keep key order).
 pub fn json_to_py<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
@@ -124,9 +128,9 @@ pub fn py_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     )))
 }
 
-/// An observation as `{key: ndarray}` (`OBS_SPEC` shapes and dtypes).
+/// An observation as `{key: ndarray}` (`OBS_SPEC` shapes and dtypes, and `WAND_OBS_SPEC`'s where it has them).
 pub fn obs_to_dict<'py>(py: Python<'py>, obs: &Observation) -> PyResult<Bound<'py, PyDict>> {
-    let mut data = ObsData::new(LAYOUT.clone());
+    let mut data = ObsData::new(layout(obs.wand.is_some()).clone());
     write_observation(obs, &mut data.row());
     obs_data_to_dict(py, &data)
 }

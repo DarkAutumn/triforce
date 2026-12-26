@@ -46,6 +46,8 @@ pub struct Recorder {
     cheats: Stream,
     /// How many of [`CHEAT_ITEMS`] the recording's META names ([`Recorder::name_cheat_items`]).
     cheat_items: usize,
+    /// META names the wand's forms ([`Recorder::name_wand_forms`]).
+    wand: bool,
     states: Stream,
     events: Stream,
     rewards: Stream,
@@ -115,6 +117,7 @@ impl Recorder {
             last_load: None,
             loads: 0,
             cheat_items: crate::format::EVERY_ROUTE_CHEAT_ITEMS,
+            wand: false,
         }
     }
 
@@ -219,6 +222,12 @@ impl Recorder {
     /// `cheat_items` names those. Never fewer than every route's three or than the CHEATS stream holds.
     pub fn name_cheat_items(&mut self, count: usize) {
         self.cheat_items = self.cheat_items.max(count).min(CHEAT_ITEMS.len());
+    }
+
+    /// The recording's families are offered the wand's forms (`items: {wand}`, a 100% task's): META `actions` names the
+    /// four forms ([`actions::WAND_FORMS`]). Without it a replay is what it was before they existed.
+    pub fn name_wand_forms(&mut self) {
+        self.wand = true;
     }
 
     pub fn event(&mut self, event: Event) {
@@ -380,7 +389,7 @@ impl Recorder {
         if let Some(Value::Array(models)) = meta.get_mut("models") {
             brief_models(models, &self.acted);
         }
-        meta.insert("actions".into(), actions_meta(self.distribution.unwrap_or(actions::DISTRIBUTION)));
+        meta.insert("actions".into(), actions_meta(self.distribution.unwrap_or(actions::DISTRIBUTION), self.wand));
         meta.extend(std::mem::take(&mut self.meta));
         // The console a run from power on needs again: this process's, as every one that is recorded
         // (`ZCore::power_on`; only the player powers another on).
@@ -485,7 +494,7 @@ pub(crate) fn merge_models(a: &Value, b: &Value) -> Option<Value> {
         .map(Value::Array)
 }
 
-fn actions_meta(distribution: usize) -> Value {
+fn actions_meta(distribution: usize, wand: bool) -> Value {
     let kinds = distribution / (1 + actions::DIRECTIONS.len() + actions::DURATIONS.len());
     json!({
         "kinds": actions::KINDS,
@@ -494,7 +503,7 @@ fn actions_meta(distribution: usize) -> Value {
         "wait_durations": actions::WAIT_DURATIONS,
         "directional": actions::DIRECTIONAL,
         "timed": actions::TIMED,
-        "forms": actions::FORMS,
+        "forms": if wand { actions::WAND_FORMS } else { actions::FORMS },
         "kind_buttons": actions::KIND_BUTTONS,
         "direction_buttons": actions::DIRECTION_BUTTONS,
         "distribution": distribution,

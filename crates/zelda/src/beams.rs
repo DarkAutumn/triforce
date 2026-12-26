@@ -193,9 +193,10 @@ pub fn lined_up_at(state: &GameView, start: ShotStart) -> Vec<(Direction, u8)> {
 }
 
 /// The step fired a sword shot: a BEAMS action from a state that could, and the shot's slot holds a flying sword shot
-/// after it.
+/// after it. Not where the wand swung with it: its magic shot takes the slot.
 pub fn fired(change: &Change) -> bool {
     change.action.kind == ActionKind::Beams
+        && change.wand.is_none()
         && change.previous.are_beams_available()
         && change.state.animation_state(AnimationKind::Beams) != AnimationState::Inactive
 }

@@ -8,6 +8,7 @@ extends: ../d3first/stalfos-keese-gel.yaml
 state_routes: [hundred]
 rooms: ['(1, 0x73)', '(1, 0x72)', '(1, 0x74)', '(1, 0x63)', '(1, 0x53)', '(1, 0x52)', '(1, 0x42)', '(1, 0x43)', '(1, 0x36)', '(1, 0x33)', '(3, 0x4a)', '(4, 0x51)', '(4, 0x21)', '(4, 0x01)', '(6, 0x79)', '(6, 0x58)', '(6, 0x0c)', '(8, 0x7e)', '(8, 0x2c)', '(9, 0x76)', '(9, 0x66)', '(9, 0x26)', '(9, 0x06)', '(9, 0x62)', '(5, 0x16)', '(5, 0x17)']
 start_states: ['1_73*_[0-9]', '1_63*_[0-9]', '1_53*_[0-9]', '1_43*_[0-9]', '1_36*_[0-9]', '1_33*_[0-9]', '3_4a*_[0-9]', '4_51*_[0-9]', '4_21*_[0-9]', '6_79*_[0-9]', '6_58*_[0-9]', '6_0c*_[0-9]', '8_7e*_[0-9]', '8_2c*_[0-9]', '9_76*_[0-9]', '9_66*_[0-9]', '9_06*_[0-9]', '9_62*_[0-9]', '5_16*_[0-9]', '5_17*_[0-9]', '9_26*_[0-9]']
+items: {wand: true}
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -17,3 +18,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

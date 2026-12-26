@@ -318,7 +318,7 @@ def serve_state(monkeypatch):
     trainer does (no hit logits in its answers)."""
     from triforce.nets import serve  # pylint: disable=import-outside-toplevel
     monkeypatch.setattr(serve, '_LEARNER', {'on': False, 'graphs': False})
-    monkeypatch.setattr(serve, '_DEFAULT', None)
+    monkeypatch.setattr(serve, '_DEFAULTS', {})
 
 
 @pytest.fixture(autouse=True)

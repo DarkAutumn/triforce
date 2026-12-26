@@ -374,6 +374,23 @@ def test_a_rehearsal_of_rows_recorded_with_a_switch_off_is_refused(tmp_path):
         recipe.check_rehearsal(network, cache, ['zol@d3first'])
 
 
+def test_a_rehearsal_of_100_percent_rows_is_refused_to_a_network_without_the_wand(tmp_path):
+    """As a demonstration file is: their mask offers swings with the magic wand, whose odds an any% network's third head
+    was never trained to give."""
+    recorded = [{'data': 'd', 'key': 'zol', 'source': 'resets', 'obs': {'threat': True, 'chase': True}}]
+    groups = ['type', 'features', 'rel']
+    for wand in (False, True):
+        cache = tmp_path / f'cache-{wand}'
+        cache.mkdir()
+        fields = [f'obs/{k}' for k in recipe.layout({'tokens': ['wand'] if wand else []})] + ['action_mask', 'teacher_joint']
+        (cache / 'cache.json').write_text(json.dumps({'keys': ['zol'], 'fields': fields, 'recorded': recorded}))
+    network = recipe.create_network('hitnet', {'tokens': groups})
+    recipe.check_rehearsal(network, tmp_path / 'cache-False', ['zol'])
+    with pytest.raises(recipe.Refused, match='offer the magic wand'):
+        recipe.check_rehearsal(network, tmp_path / 'cache-True', ['zol'])
+    recipe.check_rehearsal(recipe.create_network('hitnet', {'tokens': [*groups, 'wand']}), tmp_path / 'cache-True', ['zol'])
+
+
 def test_lab_train_refuses_a_rehearsal_cache_recorded_with_its_students_switch_off(tmp_path):
     """The reviewer's case end to end: a threat-reading hitnet on a threat task, ``--rehearse`` a cache whose source
     recorded no switches on: refused before anything is made (it trained, pulled toward zeros)."""

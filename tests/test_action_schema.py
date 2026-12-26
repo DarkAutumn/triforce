@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from triforce import _native, registry
+from triforce import _native, demos, registry
 from triforce.actions import (DIAGONAL_KINDS, DIRECTIONAL_KINDS, DIRECTIONS, DURATIONS, FORM_KINDS, FORM_NAMES,
-                              JOINT_SIZE, KINDS, MASK_SIZE, TIMED_KINDS, WAIT_DURATIONS, Action, ActionMask,
-                              durations)
+                              JOINT_SIZE, KINDS, MASK_SIZE, SWORD_FORMS, TIMED_KINDS, WAIT_DURATIONS, Action,
+                              ActionMask, durations)
 from triforce.zelda_enums import ActionKind, Direction
 
 
@@ -27,7 +27,7 @@ def test_the_head_sets_today():
     assert TIMED_KINDS == {ActionKind.MOVE, ActionKind.WAIT}
     assert DIRECTIONAL_KINDS == set(ActionKind) - {ActionKind.RECORDER}
     assert DIAGONAL_KINDS == {ActionKind.BOOMERANG}
-    assert FORM_KINDS == {ActionKind.SWORD, ActionKind.BEAMS} and FORM_NAMES == ('', 'SPLIT')
+    assert FORM_KINDS == {ActionKind.SWORD, ActionKind.BEAMS} and FORM_NAMES == ('', 'SPLIT', 'WAND', 'WAND-SPLIT')
     assert (durations(ActionKind.MOVE), durations(ActionKind.WAIT)) == ((4, 8, 16, 32), (0, 4, 8, 16))
 
 
@@ -73,6 +73,24 @@ def test_a_split_swing_is_its_kind_s_third_index():
     assert mask.is_allowed(plain) and not mask.is_allowed(split) and str(mask) == 'SWORD[E]'
     mask.duration[ActionKind.SWORD, :2] = True                       # zelda ActionMask::allow_split
     assert mask.is_allowed(split) and mask.allows_split(ActionKind.SWORD) and str(mask) == 'SWORD[E]+SPLIT'
+
+
+def test_the_wand_s_forms_are_the_third_index_past_the_sword_s():
+    """Schema 6 (a 100% task's alone): slots 2 and 3 are the plain swing and the split with the wand on B; a mask
+    may offer them without the plain swing, the sword blocked."""
+    wand, both = Action.parse('sword e wand'), Action.parse('BEAMS N WAND-SPLIT')
+    assert (str(wand), wand.to_indices().tolist()) == ('SWORD E WAND', [int(ActionKind.SWORD), 3, 2])
+    assert Action.from_indices(int(ActionKind.BEAMS), 0, 3) == both and SWORD_FORMS == 2
+    mask = ActionMask()
+    mask.allow(ActionKind.SWORD, Direction.E)
+    assert not mask.is_allowed(wand)
+    mask.duration[ActionKind.SWORD, [0, 1, 2, 3]] = True
+    assert mask.is_allowed(wand) and str(mask) == 'SWORD[E]+SPLIT+WAND+WAND-SPLIT'
+    mask.duration[ActionKind.SWORD, :2] = False
+    assert str(mask) == 'SWORD[E]=WAND+WAND-SPLIT' and mask.is_allowed(wand)
+    assert not mask.is_allowed(Action.parse('SWORD E')) and not mask.allows_split(ActionKind.SWORD)
+    flat = mask.to_flat()
+    assert demos.legal(flat, (int(ActionKind.SWORD), 3, 2)) and not demos.legal(flat, (int(ActionKind.SWORD), 3, 0))
 
 
 def test_a_2_0_1_x_network_is_refused():

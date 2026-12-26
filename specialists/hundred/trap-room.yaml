@@ -8,6 +8,7 @@ extends: ../d3first/trap-room.yaml
 state_routes: [hundred]
 rooms: ['(1, 0x22)', '(3, 0x5a)', '(3, 0x4c)', '(4, 0x11)', '(4, 0x02)', '(6, 0x48)', '(2, 0x3f)']
 start_states: ['1_22*_[0-9]', '3_5a*_[0-9]', '3_4c*_[0-9]', '4_11*_[0-9]', '6_48*_[0-9]', '2_3f*_[0-9]']
+items: {wand: true}
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -17,3 +18,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

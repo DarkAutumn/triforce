@@ -2,7 +2,7 @@
 //! (`pool::zelda::external`, docs/lab.md). `EnvPool.play` and `EnvPool.rollout` take an `ExternalPolicy` wherever
 //! they take a `Policy`; a server thread (`triforce.nets.serve`) loops `take` → its networks → `answer`.
 
-use crate::convert::LAYOUT;
+use crate::convert::layout;
 use numpy::{PyArray, PyArray1, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use policy::logits::Heads;
 use pool::zelda::{ExternalQueue, ModelLease, Request};
@@ -29,6 +29,8 @@ pub struct PyExternalPolicy {
     pub(crate) lease: Arc<ModelLease>,
     #[pyo3(get)]
     hash: u64,
+    /// Whether it reads the wand's keys, where it says (`ExternalQueue.policy`).
+    pub(crate) wand: Option<bool>,
 }
 
 fn duration(seconds: f64) -> Duration {
@@ -37,27 +39,32 @@ fn duration(seconds: f64) -> Duration {
 
 #[pymethods]
 impl PyExternalQueue {
-    /// A queue for networks with the Zelda heads (kinds, directions, durations) on the pool's observation layout.
+    /// A queue for networks with the Zelda heads (kinds, directions, durations) on the observation layout of the pools
+    /// it serves: `wand`, the one with the wand's two keys (`EnvPool.wand`).
     #[new]
-    fn new() -> PyExternalQueue {
+    #[pyo3(signature = (wand=false))]
+    fn new(wand: bool) -> PyExternalQueue {
         let heads = Heads {
             kinds: zelda::actions::NUM_KINDS,
             directions: zelda::actions::NUM_DIRECTIONS,
             durations: zelda::actions::NUM_DURATIONS,
         };
         PyExternalQueue {
-            inner: Arc::new(ExternalQueue::new(&LAYOUT, heads)),
-            taken: Mutex::new((ObsColumns::new(&LAYOUT, 0), Vec::new())),
+            inner: Arc::new(ExternalQueue::new(layout(wand), heads)),
+            taken: Mutex::new((ObsColumns::new(layout(wand), 0), Vec::new())),
         }
     }
 
-    /// The policy that acts with the server's network `model` (`hash`: its weights' identity).
-    #[pyo3(signature = (model, hash=0))]
-    fn policy(&self, model: usize, hash: u64) -> PyExternalPolicy {
+    /// The policy that acts with the server's network `model` (`hash`: its weights' identity). `wand`: the network reads
+    /// the wand's keys, so it plays the tasks with `items: {wand}` and no other (the pool refuses the rest); None: it
+    /// says nothing of its inputs (a script).
+    #[pyo3(signature = (model, hash=0, wand=None))]
+    fn policy(&self, model: usize, hash: u64, wand: Option<bool>) -> PyExternalPolicy {
         PyExternalPolicy {
             queue: self.inner.clone(),
             lease: self.inner.lease(model),
             hash,
+            wand,
         }
     }
 
@@ -88,7 +95,7 @@ impl PyExternalQueue {
         let n = requests.len();
         let d = PyDict::new(py);
         let o = PyDict::new(py);
-        for (key, column) in LAYOUT.keys().iter().zip(&obs.columns) {
+        for (key, column) in self.inner.layout().keys().iter().zip(&obs.columns) {
             let mut shape = vec![n];
             shape.extend(&key.shape);
             let array = match column {

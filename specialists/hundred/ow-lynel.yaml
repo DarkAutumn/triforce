@@ -8,6 +8,7 @@ extends: ../d3first/ow-lynel.yaml
 state_routes: [hundred]
 rooms: ['(0, 0x0a)', '(0, 0x0a, cave)', '(0, 0x50)', '(0, 0x60)', '(0, 0x32)', '(0, 0x22)', '(0, 0x07)', '(0, 0x06)', '(0, 0x05)', '(0, 0x23)', '(0, 0x23, cave)', '(0, 0x33)']
 start_states: ['0_50*_[0-9]', '0_60*_[0-9]', '0_05*_[0-9]', '0_06*_[0-9]', '0_07*_[0-9]', '0_22*_[0-9]', '0_32*_[0-9]', '0_23*_[0-9]', '0_33*_[0-9]']
+items: {wand: true}
 ram_randomization:
   chain_hp: 0
   chain_bombs: 0
@@ -17,3 +18,10 @@ ram_randomization:
 reward:
   # The heart price reads triforce/heart_value.hundred.json, which no 100% game exists to fit: off.
   heart_value: {exit: false, potential: 0, min_per_heart: 0}
+  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);
+  # nothing else may pay a swing's hit then.
+  swing_damage: 0.0625
+  burn_in_reach: 1
+  beam_kill_reward: 0
+  beam_timed_reward: 0
+  beam_unfired_penalty: 0

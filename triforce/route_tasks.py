@@ -13,7 +13,9 @@ every family its steps name, and this writes them all, each:
 - ``rooms:`` the base task's rooms as far as the route's own map tags them with the family, and the rooms of the
   route's steps beyond those (game.yaml's ``routes: [<route>]`` entries); ``start_states:`` the base task's globs
   of the rooms a walk of the route enters and one for each such room they do not cover;
-- ``items: {candle: true}`` where the route burns a tree in a room of the family (a step out by the ``cave`` of a room
+- ``items: {wand: true}``: the magic wand in the swing (docs/wand-action.md), offered once Link holds the rod, and with it
+  the pay that prices a swing by its damage (``SWING_PAY``) in place of the terms that price its range (``SWING_TERMS``);
+- ``candle: true`` beside it where the route burns a tree in a room of the family (a step out by the ``cave`` of a room
   whose game.yaml entrance is ``how: burn``) and the base task leaves the candle off: ``d3first`` burns only 0x6d's;
 - its two fitted tables off, with the reason: the arrivals (``ram_randomization.chain_hp`` and ``chain_bombs``) and
   the heart price (``reward.heart_value``). No whole game of the route exists to fit them from; with them off the
@@ -45,6 +47,10 @@ ROUTE, BASE = 'hundred', 'd3first'
 WHY = "no 100% game exists to fit {table} from (the owner, Dec 25: nothing trains for it yet)"
 # A `start_states` glob of one room's door states (`3_4b*_[0-9]`); anything else (`start`) is kept as it is.
 ROOM_GLOB = re.compile(r'\d_[0-9a-f]{2}')
+# What a unit of a swing's damage pays, and what a burn costs where the blade could have reached (docs/wand-swing-study.md
+# 7: the owner and the lead, Dec 25); and the terms that pay a swing by its range or its place, off beside it.
+SWING_PAY = {'swing_damage': 0.0625, 'burn_in_reach': 1}
+SWING_TERMS = ('beam_kill_reward', 'beam_timed_reward', 'beam_unfired_penalty', 'orbiter_hit')
 
 
 def room_text(room) -> str:
@@ -134,15 +140,22 @@ def render(family: str, route: str = ROUTE, base: str = BASE) -> str:
         lines.append("rooms: [" + ', '.join(f"'{room}'" for room in rooms) + "]")
     if globs != list(theirs.get('start_states') or []):
         lines.append("start_states: [" + ', '.join(f"'{glob}'" for glob in globs) + "]")
-    if family in burned_trees(route).values() and not (theirs.get('items') or {}).get('candle'):
-        lines.append("items: {candle: true}   # the trees this route burns are this family's rooms")
+    burns = family in burned_trees(route).values() and not (theirs.get('items') or {}).get('candle')
+    lines.append("items: {candle: true, wand: true}   # the trees this route burns are this family's rooms" if burns
+                 else "items: {wand: true}")
     namespace = _native.route_namespace(route)
     why = WHY.format(table=f"chain_hp.{namespace}.json")
     lines += ["ram_randomization:", "  chain_hp: 0", "  chain_bombs: 0", "  reasons:",
               f"    chain_hp: \"{why}\"", f"    chain_bombs: \"{why}\"",
               "reward:",
               f"  # The heart price reads triforce/heart_value.{namespace}.json, which no 100% game exists to fit: off.",
-              "  heart_value: {exit: false, potential: 0, min_per_heart: 0}"]
+              "  heart_value: {exit: false, potential: 0, min_per_heart: 0}",
+              "  # A swing is paid by the damage it does, sword and wand alike, whatever the range (docs/wand-swing-study.md 5);",
+              "  # nothing else may pay a swing's hit then."]
+    lines += [f"  {key}: {value:g}" for key, value in SWING_PAY.items()]
+    lines += [f"  {key}: 0" for key in SWING_TERMS if theirs['reward'].get(key)]
+    if (theirs['reward'].get('clump_spot') or {}).get('kill'):
+        lines.append("  clump_spot: {kill: 0}")
     return '\n'.join(lines) + '\n'
 
 

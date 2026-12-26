@@ -14,8 +14,9 @@ mod common;
 
 use common::{load_named_state, open_core};
 use parking_lot::Mutex;
-use rand::SeedableRng;
+use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use zcore::ZCore;
 use zelda::enums::enemy;
@@ -23,7 +24,7 @@ use zelda::ledger::{ARROW, BOMB_1, BOMB_2, FrameHit, FrameLog, HitFrame, SHOT, w
 use zelda::room_state::decode_room_state;
 use zelda::tiles::build_grid;
 use zelda::wand::{self, Part, WandSwing};
-use zelda::{Direction, GameMap, LoadOptions, LookAhead, Session};
+use zelda::{Direction, GameMap, LoadOptions, LookAhead, Session, contact};
 
 type S = Session<ZCore>;
 
@@ -280,7 +281,8 @@ fn the_swing_on_each_monster() {
             let e = view.enemy_by_index(slot).unwrap().clone();
             let hp = view.peek(HP + u16::from(slot));
             let grid = build_grid(&view, &decode_room_state(view.ram()));
-            let forecast = wand::swing_meets(&view, &grid, Direction::N);
+            let forecast = wand::press(&view, Direction::N)
+                .map_or(Vec::new(), |press| wand::swing_meets(&view, &grid, &press, |_| true));
             let frames = watch(&mut s, |s| {
                 s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
             });
@@ -404,7 +406,7 @@ fn the_forecast_names_the_shots_monster_and_frame() {
         set_up(&mut s, slot, (m.0, m.1, 0), (l.0, l.1, d.value()));
         let view = s.state().clone();
         let grid = build_grid(&view, &decode_room_state(view.ram()));
-        let forecast = wand::shot_meets(&view, &grid, d);
+        let forecast = wand::shot_meets(&view, &grid, &wand::press(&view, d).unwrap(), |_| true);
         let frames = watch(&mut s, |s| {
             s.swing_wand(WandSwing::plain(d)).unwrap();
             s.press(0, 90);
@@ -422,13 +424,117 @@ fn the_forecast_names_the_shots_monster_and_frame() {
     set_up(&mut s, slot, (0x78, 0x8B, 0), (0x78, 0x95, Direction::N.value()));
     let view = s.state().clone();
     let grid = build_grid(&view, &decode_room_state(view.ram()));
-    assert_eq!(wand::shot_meets(&view, &grid, Direction::N), None, "the swing's flash lets the shot through");
+    let press = wand::press(&view, Direction::N).unwrap();
+    assert!(wand::shot_meets(&view, &grid, &press, |_| true).is_none(), "the swing's flash lets the shot through");
     let frames = watch(&mut s, |s| {
         s.swing_wand(WandSwing::plain(Direction::N)).unwrap();
         s.press(0, 60);
     });
     let end = frames.windows(2).position(|w| w[0][0xBA] == 0x80 && w[1][0xBA] == 0).expect("the shot ends") + 1;
     assert!(frames[end][0x92] < 0x60, "the shot ended at the top bound, not on the monster: Y {:#x}", frames[end][0x92]);
+}
+
+/// A blow, type by type, in the dungeons, a cellar and on the overworld: a monster the rod hurts is pushed exactly as far
+/// as [`wand::push`] says, or stays; and the magic shot of the same swing ends where the forecast has it, on the monster
+/// where the blow left it, or on nothing.
+#[test]
+fn a_blow_leaves_each_type_where_the_forecast_has_it() {
+    let Some(mut s) = session() else { return };
+    let cellar = Case { state: "1_7fcave_0", id: enemy::BLUE_KEESE };
+    let mut rng = ChaCha8Rng::seed_from_u64(41);
+    let mut wrong: Vec<String> = Vec::new();
+    let mut tally: BTreeMap<u8, (u32, u32, u32)> = BTreeMap::new();
+    // A Zol and a Vire fly on to the wall and split there, not foreseen; a Gel has no health and dies of any blow.
+    let left = |id: u8| !matches!(id, enemy::ZOL | enemy::VIRE | enemy::BLUE_GEL);
+    for case in cases().iter().chain([&cellar]).filter(|c| wand::hurts(c.id, Part::Swing) && left(c.id)) {
+        let slot = enter(&mut s, case.state, case.id, false);
+        let room = s.snapshot();
+        for draw in 0..150 {
+            s.restore(&room);
+            let d = Direction::CARDINALS[rng.random_range(0..4)];
+            let (dx, dy): (i32, i32) = match d {
+                Direction::N => (0, -1),
+                Direction::S => (0, 1),
+                Direction::W => (-1, 0),
+                _ => (1, 0),
+            };
+            // The monster as it walks: on a grid point, or between two with the offset its memory has then; Link on his
+            // own finer grid, where the rod reaches it.
+            let facing = Direction::CARDINALS[rng.random_range(0..4)];
+            let along = matches!(facing, Direction::N | Direction::S);
+            let (gx, gy): (i32, i32) = (16 * rng.random_range(3..12), 16 * rng.random_range(6..10) - 3);
+            let offset = if rng.random_range(0..2) == 0 { 0 } else { rng.random_range(1..16) };
+            let (mx, my) = if along { (gx, gy + offset) } else { (gx + offset, gy) };
+            let spots: Vec<(i32, i32)> = (-3..=3)
+                .flat_map(|i| (-3..=3).map(move |j| (mx / 8 * 8 + 8 * i, my / 8 * 8 + 5 + 8 * j)))
+                .filter(|&(x, y)| {
+                    let (ahead, beside) = ((mx - x) * dx + (my - y) * dy, (mx - x) * dy + (my - y) * dx);
+                    (9..=16).contains(&ahead) && beside.abs() <= 6
+                })
+                .collect();
+            if spots.is_empty() {
+                continue;
+            }
+            let (lx, ly) = spots[rng.random_range(0..spots.len())];
+            set_up(&mut s, slot, (mx as u8, my as u8, facing.value()), (lx as u8, ly as u8, d.value()));
+            let of = |base: u16| base + u16::from(slot);
+            for (addr, v) in [(of(HP), 0xF0), (of(INVINCIBILITY), 0), (of(0x394), offset as u8)] {
+                s.nes_mut().poke(addr, v);
+            }
+            s.apply_ram(&[]);
+            let view = s.state().clone();
+            let grid = build_grid(&view, &decode_room_state(view.ram()));
+            // On the floor, both of them, and the monster at both ends of its step: one the test puts into a wall is no
+            // forecast's business.
+            let floor = |x: i32, y: i32| contact::travel_up_to((x - 1) as f32, y as f32, 1.0, 0.0, &grid, 1) == 1.0;
+            let ends = floor(gx, gy) && floor(gx + if along { 0 } else { 16 }, gy + if along { 16 } else { 0 });
+            let Some(press) = wand::press(&view, d).filter(|_| floor(lx, ly) && ends) else { continue };
+            let forecast = wand::shot_meets(&view, &grid, &press, |i| i == slot);
+            let frames = watch(&mut s, |s| {
+                s.swing_wand(WandSwing::plain(d)).unwrap();
+                s.press(0, 90);
+            });
+            let i = usize::from(slot);
+            let at = |f: usize| (i32::from(frames[f][usize::from(X) + i]), i32::from(frames[f][usize::from(Y) + i]));
+            let hp = |f: usize| frames[f][usize::from(HP) + i];
+            let press = press_frame(&frames);
+            let hit = (press..press + 14).find(|&f| hp(f) < hp(f - 1));
+            // Struck: a Zol or a Vire that splits is another monster from then on, a Wizzrobe may be gone.
+            let kind = |f: usize| frames[f][0x34F + i];
+            let Some(hit) = hit.filter(|&f| (f..f + 24).all(|g| kind(g) == case.id)) else { continue };
+            let entry = tally.entry(case.id).or_default();
+            entry.0 += 1;
+            let (from, to) = (at(hit - 1), at(hit + 24));
+            let moved = (to.0 - from.0) * dx + (to.1 - from.1) * dy;
+            let e = view.enemy_by_index(slot).unwrap();
+            let want = wand::push(&view, e, d, (from.0 as f32, from.1 as f32), 0) as i32;
+            entry.1 += u32::from(moved > 0);
+            let name = format!("{} {:#04x} draw {draw}: monster {mx},{my} facing {facing:?}, Link {lx},{ly} {d:?}", case.state, case.id);
+            if moved != want {
+                wrong.push(format!("{name}: pushed {moved}, forecast {want}"));
+            }
+            let end = (press + 1..frames.len()).find(|&f| frames[f - 1][0xBA] == 0x80 && frames[f][0xBA] == 0);
+            let Some(end) = end else { continue };
+            match forecast {
+                Some(f) => {
+                    entry.2 += 1;
+                    if (f.frame as usize).abs_diff(end - press) > 1 {
+                        wrong.push(format!("{name}: the shot ends on {}, forecast {}", end - press, f.frame));
+                    }
+                }
+                // The flash ends a frame sooner or later, as its count falls every second frame.
+                None if (hit + 1..=end).any(|f| hp(f) < hp(f - 1)) && !(31..=33).contains(&(end - hit)) => {
+                    wrong.push(format!("{name}: the shot hits on {}, none forecast", end - press));
+                }
+                None => {}
+            }
+        }
+    }
+    println!("type: struck, pushed, shots met\n{tally:#04x?}");
+    assert!(wrong.is_empty(), "{} wrong\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    // Ropes stay: the clock that holds this test's monsters keeps them from being pushed.
+    let (pushed, still): (Vec<_>, Vec<_>) = tally.iter().filter(|(_, t)| t.0 > 5).partition(|(_, t)| t.1 > 0);
+    assert!(pushed.len() > 12 && still.len() > 3, "{} types pushed, {} not", pushed.len(), still.len());
 }
 
 /// The look-ahead credits the swing's step with what the shot and the book's fire will do, and the ledger lands it

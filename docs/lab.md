@@ -986,6 +986,29 @@ changes another layer's shape, or a loaded parameter the rebuilt network has no 
 names what `triforce train`'s does (`train.resolve_warm_start`): a checkpoint or run dir, a store run `FAMILY/RUN`,
 a team slot `family@route`, a family.
 
+**What the parent never saw** (`triforce.repair`): an input no training row ever lit still has the random weights it was
+drawn with, and so does the code of a room or a monster no row ever showed. The first time a new task shows one, it pushes
+the network at random. What happens at `--load`:
+
+| The run | What `--load` does |
+|---|---|
+| Its tasks offer the magic wand (a 100% run) | neutralises them; refuses when the history can't say whether something its tasks show was trained, unless `--accept-unjudged` |
+| `--repair-untrained` | the same |
+| Any other | **starts from the loaded weights bit for bit,** and says in one line which rooms, inputs and monsters its tasks show were never trained. Nothing wrong with the history can stop it |
+
+- **How they are found,** run by run back to the first, not from a list: a column or a code equal to the parent's bit for
+  bit wasn't trained in the run, one that differs was. The first run has no parent: its optimizer's record decides
+  (`exp_avg_sq` 0: no gradient ever came), unless it is over 40,000 updates long, as the record fades; or the rows a
+  distilled student learned from (`distill.cache`); and an input column is as long as it was drawn until it is trained.
+- **What can't be judged is left random and named.** The report says what each run was judged by, and which rows are gone.
+  Keep the cache of a line's first student: for 2.0.6.0's network that is `im768`'s,
+  `triforce-stage2-206/target/s2-206/data/cache1`.
+- **What is done:** an untrained column becomes 0 (it learns from there like any other); an untrained room's code the average
+  of the trained rooms its family plays; any other untrained code the average of the trained ones. On an observation with
+  none of them the network computes exactly what it did.
+- **It is recorded** in `run.json` (`repair`) and in the checkpoint (`lab.repaired`), and what was neutralised once is never
+  judged again: from then on it holds zeros and averages, not the random draw the witnesses know.
+
 The overworld teacher with schema 10's `shooter` group (round40.md "Every shooter"): `triforce/groups.yaml`'s
 `overworld` reads it (since Stage52 every teacher's network block does, and every generation task turns
 `obs.shooter` on), so its continuation is

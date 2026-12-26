@@ -3,9 +3,10 @@
 Every specialist shares this schema.  A model emits three integers ``(kind, direction, duration)``.
 Direction and duration only apply to some kinds; for the others the index is ignored and the mask
 row is all False (the model must treat that head as not applicable).  SWORD's and BEAMS' third head
-is a form instead (schema 5, ``FORM_KINDS``): 0 the plain swing, 1 the split; their row is all False
-where only the plain swing is offered.  Legal-action masks are computed natively (``zelda::actions``);
-``ActionMask`` here only reads and writes the flat form.
+is a form instead (schema 5, ``FORM_KINDS``): 0 the plain swing, 1 the split, and in a 100% task 2 and 3
+the same with the magic wand (schema 6); their row is all False where only the plain swing is offered.
+Legal-action masks are computed natively (``zelda::actions``); ``ActionMask`` here only reads and writes
+the flat form.
 """
 
 from dataclasses import dataclass
@@ -51,9 +52,12 @@ def duration_index(kind: ActionKind) -> dict:
 TIMED_KINDS = frozenset(ActionKind[name] for name in _native.TIMED_KINDS)
 DIRECTIONAL_KINDS = frozenset(ActionKind[name] for name in _native.DIRECTIONAL_KINDS)
 DIAGONAL_KINDS = frozenset(ActionKind[name] for name in _native.DIAGONAL_KINDS)
-# Kinds whose third head is a form (schema 5): FORM_NAMES[i], '' the plain swing, 'SPLIT' the split swing.
+# Kinds whose third head is a form (schema 5): FORM_NAMES[i], '' the plain swing, 'SPLIT' the split swing, and with the
+# magic wand in them (schema 6, only where a task has `items: {wand: true}`) 'WAND' and 'WAND-SPLIT'; the first
+# SWORD_FORMS are the sword's own.
 FORM_KINDS = frozenset(ActionKind[name] for name in _native.FORM_KINDS)
 FORM_NAMES = tuple(_native.FORM_NAMES)
+SWORD_FORMS = _native.SWORD_FORMS
 FORM_INDEX = {f: i for i, f in enumerate(FORM_NAMES)}
 assert FORM_NAMES[0] == '' and not FORM_KINDS & TIMED_KINDS, "a form kind's third head is not a length"
 
@@ -68,7 +72,8 @@ JOINT_SIZE = NUM_KINDS * NUM_DIRECTIONS * NUM_DURATIONS
 class Action:
     """A timed option chosen by the agent. A WAIT without a direction is a plain WAIT (the way Link faces; the
     native session plays it as the WAIT toward his facing). ``form``: a FORM_KINDS swing's form ('' plain, 'SPLIT':
-    pressed facing away from ``direction``, turning to it; ``direction`` is the side it ends on)."""
+    pressed facing away from ``direction``, turning to it; ``direction`` is the side it ends on; 'WAND' and
+    'WAND-SPLIT': the same two with the magic wand on B's button, pressed on the sword's frame)."""
     kind: ActionKind
     direction: Direction = Direction.NONE
     duration: int = 0
@@ -88,7 +93,7 @@ class Action:
     @staticmethod
     def from_indices(kind: int, direction: int, duration: int) -> 'Action':
         """Builds an action from head outputs, ignoring heads that don't apply to the kind (for SWORD and BEAMS the
-        third head is the form: 1 the split, 2 and up an error)."""
+        third head is the form, ``FORM_NAMES``)."""
         kind = ActionKind(int(kind))
         dir_value = DIRECTIONS[int(direction)] if kind in DIRECTIONAL_KINDS else Direction.NONE
         dur_value = durations(kind)[int(duration)] if kind in TIMED_KINDS else 0
@@ -120,7 +125,8 @@ class Action:
 
     @staticmethod
     def parse(text: str) -> 'Action':
-        """Parses 'MOVE N 16', 'sword e', 'sword e split', 'wait 8', 'wait w 0', 'boomerang nw'."""
+        """Parses 'MOVE N 16', 'sword e', 'sword e split', 'beams n wand-split', 'wait 8', 'wait w 0',
+        'boomerang nw'."""
         parts = text.upper().split()
         kind = ActionKind[parts[0]]
         rest = parts[1:]
@@ -156,19 +162,26 @@ class ActionMask:
         """Whether a concrete action is legal under this mask (a plain WAIT wherever WAIT is)."""
         if not self.kind[action.kind]:
             return False
+        kind_forms = self.forms(action.kind) if action.kind in FORM_KINDS else None
         plain_wait = action.kind == ActionKind.WAIT and action.direction == Direction.NONE
         if action.kind in DIRECTIONAL_KINDS and not plain_wait \
                 and not self.direction[action.kind, DIRECTION_INDEX[action.direction]]:
             return False
         if action.kind in TIMED_KINDS and not self.duration[action.kind, duration_index(action.kind)[action.duration]]:
             return False
-        if action.form and not self.duration[action.kind, FORM_INDEX[action.form]]:
-            return False
-        return True
+        return kind_forms is None or action.form in kind_forms
+
+    def forms(self, kind: ActionKind) -> list:
+        """The forms of kind's swing the mask offers, in the head's order: the plain swing alone where its row is all
+        False; with the sword blocked the wand's without it (``zelda::actions::ActionMask::forms``)."""
+        if kind not in FORM_KINDS or not self.kind[kind]:
+            return []
+        row = self.duration[kind]
+        return [form for form, offered in zip(FORM_NAMES, row) if offered] if row.any() else ['']
 
     def allows_split(self, kind: ActionKind) -> bool:
         """Whether kind's split swing is offered (its third-head row's SPLIT entry, zelda ActionMask::allow_split)."""
-        return kind in FORM_KINDS and bool(self.duration[kind, FORM_INDEX['SPLIT']])
+        return 'SPLIT' in self.forms(kind)
 
     def directions(self, kind: ActionKind):
         """Allowed directions for kind."""
@@ -196,7 +209,8 @@ class ActionMask:
             text = kind.name
             if kind in DIRECTIONAL_KINDS:
                 text += '[' + ','.join(d.name for d in self.directions(kind)) + ']'
-            if self.allows_split(kind):
-                text += '+SPLIT'
+            forms = self.forms(kind)
+            if len(forms) > 1 or forms[:1] not in ([], ['']):
+                text += ('+' if '' in forms else '=') + '+'.join(form for form in forms if form)
             parts.append(text)
         return ' '.join(parts)

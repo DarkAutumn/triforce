@@ -715,6 +715,20 @@ impl Room {
         }
     }
 
+    /// Whether the game lets a monster standing on a grid point at (px, py) on in `direction`
+    /// (asm:GetCollidingTileMoving): by Link's hotspot, but 16 pixels ahead of it going up or left, not 8; up and down
+    /// the larger of the two tiles decides, as for him ([`Room::is_vertical_walkable`]), and no ladder lies there.
+    pub fn lets_monster(&self, px: i32, py: i32, direction: Direction) -> bool {
+        let (px, py) = match direction {
+            Direction::N => (px, py - 8),
+            Direction::W => (px - 8, py),
+            _ => (px, py),
+        };
+        let value = |&(c, r): &Tile| if in_bounds(c, r) { self.tile(c, r) } else { 0 };
+        let read = Self::hotspot_tiles(px, py, direction).into_iter().max_by_key(value);
+        read.is_none_or(|(c, r)| self.is_tile_walkable(c, r))
+    }
+
     fn hotspot_hits(&self, px: i32, py: i32, direction: Direction, values: &[u8]) -> bool {
         Self::hotspot_tiles(px, py, direction)
             .into_iter()

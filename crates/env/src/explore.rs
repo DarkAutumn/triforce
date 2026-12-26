@@ -259,11 +259,17 @@ pub fn random_action<R: Rng + ?Sized>(
         0
     };
     let action = Action::new(kind, direction, duration).expect("legal action");
-    // The split where the mask offers it, half the time (no draw where it isn't: today's sequence unchanged).
-    if mask.allows_split(kind) && rng.random::<bool>() {
-        return action.with_form(zelda::Form::Split).expect("a kind with forms");
-    }
-    action
+    // The split where the mask offers it, half the time (no draw where it isn't: today's sequence unchanged); with the
+    // wand's forms offered, any of the forms alike.
+    let forms = mask.forms(kind);
+    let form = if forms.iter().any(|f| f.has_wand()) {
+        forms[rng.random_range(0..forms.len())]
+    } else if mask.allows_split(kind) && rng.random::<bool>() {
+        zelda::Form::Split
+    } else {
+        zelda::Form::Plain
+    };
+    action.with_form(form).expect("a kind with forms")
 }
 
 /// The specialist's config without RAM randomization: explore states as they are; the run-time clips switch on (no

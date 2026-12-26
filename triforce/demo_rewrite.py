@@ -488,9 +488,13 @@ def scan_game(task: tuple) -> dict:
 
 def scan(args) -> int:
     """Pass 1 (module doc)."""
+    from . import registry                                   # pylint: disable=import-outside-toplevel
     sample = Path(args.sample).resolve()
     rooms = parse_rooms(args.rooms)
     tasks = sample_tasks(sample, args.route, rooms)
+    if any(registry.wand_on(V.demo_task(s['specialist'], args.route)) for s in _route_steps(args.route)):
+        raise CorpusError(f"{args.route}'s tasks offer the magic wand: the corrections know the sword's own swings alone "
+                          "(``sweep``), and the corpus is written under any%'s observation schema")
     jobs.require_job()
     folder = work_dir(args.name, args.work, create=True)
     left = sorted(set(args.rewalk_left or ()))
@@ -677,7 +681,7 @@ def student_policy(spec: str, route: str, step: int) -> tuple[str, object, str, 
     """The student team ``spec``'s network for route step ``step``, as a chain picks it (the step's room slot where
     the team has one, else the engine's key for the step, ``_native.step_policy``, over the team's view): (its policy
     key, the network (``TorchStudent``), its checkpoint file, its act mode: how the version's official games drew its
-    actions). Loaded once a process, refused as a chain refuses it (``registry.check_split`` on the family's task)."""
+    actions). Loaded once a process, refused as a chain refuses it (``registry.check_forms`` on the family's task)."""
     from . import _native, registry, store                   # pylint: disable=import-outside-toplevel
     s = _route_steps(route)[step]
     family = s['specialist']
@@ -690,7 +694,7 @@ def student_policy(spec: str, route: str, step: int) -> tuple[str, object, str, 
     if (spec, key) not in _STUDENTS:
         path = registry.policy_checkpoint(key, view, route)
         network, saved = registry.load_model(path)
-        registry.check_split(saved, path, [V.demo_task(family, route)])
+        registry.check_forms(saved, path, [V.demo_task(family, route)])
         _STUDENTS[(spec, key)] = (TorchStudent(network), str(store.out_of_view(path)), registry.act_mode(path))
     return (key, *_STUDENTS[(spec, key)])
 

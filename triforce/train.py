@@ -497,6 +497,9 @@ def initial_model(args, config: SpecialistConfig, root):
         source = str(resolve_warm_start(args.load, root))
     else:
         source = str(resolve_warm_start(config.warm_start, root)) if config.warm_start else None
+    if registry.wand_on(config):
+        raise SystemExit(f"{config.name} offers the magic wand (items: {{wand: true}}): a 100% network trains in the lab "
+                         "(python -m triforce.lab.train, a hitnet with the 'wand' token group)")
     if source is None:
         network = ZeldaPolicy(observation_space(), ModelConfig())
         return network, None, 0, 0, None, None
@@ -504,7 +507,7 @@ def initial_model(args, config: SpecialistConfig, root):
     # obs.target wants the full layout: an older checkpoint without `target` is widened (zero-initialised inputs).
     wanted = obs_spec_from_space(observation_space()) if config.obs.target else None
     network, checkpoint = registry.load_model(source, obs_spec=wanted)
-    registry.check_split(checkpoint, source, [config])
+    registry.check_forms(checkpoint, source, [config])
     parent = lineage.identity(checkpoint, source)
     added = sorted(set(network.config.obs_spec) - set(checkpoint['model_config']['obs_spec']))
     if added:

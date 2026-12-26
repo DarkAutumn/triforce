@@ -196,7 +196,7 @@ fn specialist_config(data: &GameData, name: &str, max_steps: i64) -> Arc<env::Sp
 }
 
 fn obs_data(obs: &Observation) -> ObsData {
-    let mut data = ObsData::new(Arc::new(obs_layout()));
+    let mut data = ObsData::new(Arc::new(obs_layout(false)));
     write_observation(obs, &mut data.row());
     data
 }
@@ -582,7 +582,7 @@ fn a_chain_specialist_without_a_model_ends_the_run_as_error() {
         .to_owned();
     env.missing_mut()
         .insert(first.clone(), format!("no promoted model for {first}"));
-    let mut obs = ObsData::new(Arc::new(obs_layout()));
+    let mut obs = ObsData::new(Arc::new(obs_layout(false)));
     let mut events = Vec::new();
     assert_eq!(env.reset(obs.row(), &mut events).unwrap(), None);
     let [ZeldaEvent::Run(r)] = &events[..] else {
@@ -747,7 +747,7 @@ where
     E: PoolEnv<Action = ZeldaAction, Event = ZeldaEvent, Error = EnvError>,
 {
     control.set_recording(options);
-    let mut obs = ObsData::new(Arc::new(obs_layout()));
+    let mut obs = ObsData::new(Arc::new(obs_layout(false)));
     let mut events = Vec::new();
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let start = env.reset(obs.row(), &mut events).unwrap().expect("an episode");
@@ -838,7 +838,7 @@ fn recorded_eval_episodes_replay_to_the_same_machine() {
     assert!(u64::from(replay.frames() - control_frame.frame) >= record.frames);
     // Evaluation runs no look-ahead but for bombs: zcore ran exactly the recorded frames since it powered on.
     assert_eq!(emulated, u64::from(replay.frames()));
-    let mut obs = ObsData::new(Arc::new(obs_layout()));
+    let mut obs = ObsData::new(Arc::new(obs_layout(false)));
     assert_eq!(env.reset(obs.row(), &mut Vec::new()).unwrap(), None, "one job");
     let (replayed_ram, replayed_prg_ram) = replayed(&replay);
     assert!(replayed_ram == ram, "RAM after replay");
@@ -904,7 +904,7 @@ where
     St: StateStore<MachineState> + Send + 'static,
 {
     control.set_recording(Some(Arc::new(options)));
-    let mut obs = ObsData::new(Arc::new(obs_layout()));
+    let mut obs = ObsData::new(Arc::new(obs_layout(false)));
     let mut events = Vec::new();
     let start = env.reset(obs.row(), &mut events).unwrap().expect("a run");
     loop {
@@ -1544,8 +1544,12 @@ fn the_replay_tables_are_the_games() {
     assert_eq!(actions::WAIT_DURATIONS, zelda::actions::WAIT_DURATIONS);
     assert_eq!(actions::DIRECTIONAL.to_vec(), ActionKind::ALL.map(zelda::actions::is_directional).to_vec());
     assert_eq!(actions::TIMED.to_vec(), ActionKind::ALL.map(zelda::actions::is_timed).to_vec());
-    let forms = |k| if zelda::actions::has_forms(k) { zelda::actions::FORM_NAMES.to_vec() } else { vec![] };
-    assert_eq!(actions::FORMS.map(<[&str]>::to_vec).to_vec(), ActionKind::ALL.map(forms).to_vec());
+    let forms = |most: usize| {
+        let named = |k| if zelda::actions::has_forms(k) { zelda::actions::FORM_NAMES[..most].to_vec() } else { vec![] };
+        ActionKind::ALL.map(named).to_vec()
+    };
+    assert_eq!(actions::FORMS.map(<[&str]>::to_vec).to_vec(), forms(zelda::actions::SWORD_FORMS));
+    assert_eq!(actions::WAND_FORMS.map(<[&str]>::to_vec).to_vec(), forms(zelda::actions::FORMS.len()));
     assert_eq!(actions::DISTRIBUTION, MASK_SIZE);
     assert_eq!(replay::CHEAT_ITEMS.to_vec(), zelda::cheats::CheatItem::ALL.map(|i| i.name()).to_vec());
     assert_eq!(
@@ -1614,7 +1618,7 @@ fn eval_jobs_are_shared_and_each_result_is_independent_of_the_env() {
     let data = data();
     // Directly: one env plays every job in order.
     let mut direct = eval_env(a, &data, Jobs::new(eval_jobs()), init());
-    let mut obs = ObsData::new(Arc::new(obs_layout()));
+    let mut obs = ObsData::new(Arc::new(obs_layout(false)));
     let mut events = Vec::new();
     let mut expected = Vec::new();
     while direct.reset(obs.row(), &mut events).unwrap().is_some() {
@@ -1702,7 +1706,7 @@ fn a_chain_specialist_outside_the_pool_policies_ends_the_run_as_error() {
         .specialist_for(zelda::MapLocation::new(0, 0x77, false))
         .unwrap()
         .to_owned();
-    let mut obs = ObsData::new(Arc::new(obs_layout()));
+    let mut obs = ObsData::new(Arc::new(obs_layout(false)));
     let mut events = Vec::new();
     // Every seed's run fails at once, so one reset drains the list: a run event per seed, then finished.
     assert_eq!(env.reset(obs.row(), &mut events).unwrap(), None);
@@ -1726,7 +1730,7 @@ fn simulate_futures<E>(env: &mut E, obs: &ObsData, rng: &mut ChaCha8Rng, futures
 where
     E: SearchEnv<Action = ZeldaAction, Error = EnvError>,
 {
-    let mut sim = ObsData::new(Arc::new(obs_layout()));
+    let mut sim = ObsData::new(Arc::new(obs_layout(false)));
     let snapshot = env.begin_search().unwrap();
     for f in 0..futures {
         env.load(&snapshot);
@@ -1761,7 +1765,7 @@ fn a_search_leaves_the_env_exactly_where_it_was() {
     }
     let mut a = TrainEnv::new(config.clone(), data.clone(), nes_a, TfzStore, opts(), init_a, Some(rgb)).unwrap();
     let mut b = TrainEnv::new(config, data.clone(), nes_b, TfzStore, opts(), init_b, Some(rgb)).unwrap();
-    let (mut obs_a, mut obs_b) = (ObsData::new(Arc::new(obs_layout())), ObsData::new(Arc::new(obs_layout())));
+    let (mut obs_a, mut obs_b) = (ObsData::new(Arc::new(obs_layout(false))), ObsData::new(Arc::new(obs_layout(false))));
     let (mut events_a, mut events_b) = (Vec::new(), Vec::new());
     a.reset(obs_a.row(), &mut events_a).unwrap();
     b.reset(obs_b.row(), &mut events_b).unwrap();

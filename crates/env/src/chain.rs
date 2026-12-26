@@ -1564,6 +1564,7 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         self.mask_rules = rules;
         self.session.set_clips(config.clips.enabled);
         self.session.set_split_swings(config.items.split_swing);
+        self.session.set_wand_forms(config.items.wand);
         // The switch in force: a switch off waits while Link stands stranded without the skips (round 24).
         let allowed = self.objectives.as_ref().map_or(self.clips_allowed, GameCompletion::clips_allowed);
         self.session.set_clips_allowed(allowed);
@@ -1612,7 +1613,20 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
         if let Some(c) = self.configs.get(name) {
             return Ok(c.clone());
         }
-        self.data.chain_specialist(name, &self.route.name, false).map_err(|e| e.0)
+        let config = self.data.chain_specialist(name, &self.route.name, false).map_err(|e| e.0)?;
+        // The run's observations were laid out for the caller's configs ([`ChainEnv::offers_wand`]).
+        if config.items.wand && !self.offers_wand() {
+            return Err(format!("{name} offers the magic wand (items: {{wand}}) and the run was given no config that does: \
+                                its observations lack the wand's keys"));
+        }
+        Ok(config)
+    }
+
+    /// Some family of the run plays with the wand (`items: {wand}`): every observation of the run then has its two keys
+    /// (`crate::wand_obs`), whichever family acts. The caller's configs decide; a family's own that would, without one,
+    /// is refused ([`ChainEnv::config_for`]).
+    pub fn offers_wand(&self) -> bool {
+        self.configs.values().any(|c| c.items.wand)
     }
 
     /// The config policy `key` (family `name`'s slot) plays with: the caller's for the key, else
@@ -1818,7 +1832,8 @@ impl<N: Nes, St: StateStore<N::State>> ChainEnv<N, St> {
                     .with_hidden_positions(config.obs.hidden_positions)
                     .with_threat(config.obs.threat)
                     .with_chase(config.obs.chase)
-                    .with_ganon_masked(config.obs.ganon_masked);
+                    .with_ganon_masked(config.obs.ganon_masked)
+                    .with_wand(self.offers_wand());
                 self.track = match self.rewards {
                     true => Some(RewardTrack::new(config.clone(), &state, &objective).map_err(|e| e.0)?),
                     false => None,

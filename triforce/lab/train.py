@@ -60,7 +60,7 @@ from typing import Optional
 
 import torch
 
-from .. import lean, lineage, manifest, nets, paths, registry, store
+from .. import lean, lineage, manifest, nets, paths, registry, repair, store
 from ..best_of_n import success_by_state
 from ..demos import load_demos, recipe as demo_recipe, row_weights
 from ..inputs import MissingInput, check_arrival_table, check_unfitted_hearts, task_demos
@@ -69,6 +69,7 @@ from ..jobs import Speed, announce, report_health, work
 from ..jobspeed import lookahead_text, network_name
 from ..jobs import progress as job_progress
 from ..nets.base import LabNet
+from ..nets.hitnet import sampled_share
 from ..nets.serve import flag, learner_process, serve_mode
 from ..metrics import MetricsLogger, format_summary
 from ..ppo import PPO, IterationResult, PPOConfig, joint_kl, minibatch_forward, shared_heads, sync_rollouts
@@ -128,6 +129,12 @@ def parse_args(argv=None):
     parser.add_argument('--load', default=None,
                         help="checkpoint or run dir to start from (its arch; a hitnet the run's tokens give more "
                              "groups is widened, their inputs zero: docs/lab.md \"Continuing with a new input\")")
+    parser.add_argument('--repair-untrained', action='store_true',
+                        help="--load: neutralise what the loaded network was never trained on (docs/lab.md \"What the "
+                             "parent never saw\"); a run whose tasks offer the magic wand always does")
+    parser.add_argument('--accept-unjudged', action='store_true',
+                        help="with that: start though the network's history can't say whether something these tasks show "
+                             "was ever trained (it is left as it is)")
     parser.add_argument('--mode', default='ppo', choices=['ppo', 'imitate'])
     parser.add_argument('--actor', default='student', choices=['student', 'teacher'],
                         help="who acts in the rollouts (imitate only; ppo always the student)")
@@ -273,11 +280,14 @@ def teacher_coeff(args, iteration: int) -> float:
 
 
 def initial_network(args, models, families):
-    """(network, source, parent): ``parent`` the loaded checkpoint's identity (``lineage.identity``), None from
+    """(network, source, parent, repair): ``parent`` the loaded checkpoint's identity (``lineage.identity``), None from
     scratch.  ``--load`` resolves as ``triforce train``'s (``train.resolve_warm_start``: a path, a store run
     ``FAMILY/RUN``, a team slot ``family@route``, a family); refused when one of ``families`` has the split swing on
     and it never learned it (``registry.check_split``). A loaded ``hitnet`` the run's ``--arch-config`` (or group
-    file) gives more token groups is widened to them (``recipe.widen_loaded``: the new inputs start at zero)."""
+    file) gives more token groups is widened to them (``recipe.widen_loaded``: the new inputs start at zero).  What the
+    loaded network was never trained on (``triforce.repair``) is neutralised for a run whose tasks offer the magic wand
+    or with ``--repair-untrained``; any other run starts from the loaded weights bit for bit, and only says what it
+    found.  ``repair``: the report, for ``run.json``."""
     if args.load:
         try:
             path = resolve_warm_start(args.load, models)
@@ -285,12 +295,24 @@ def initial_network(args, models, families):
             raise SystemExit(f"--load: {error}") from None
         network, checkpoint = registry.load_model(path)
         registry.check_split(checkpoint, path, [f.config for f in families])
+        # Before the network gets anything new: what is added starts at 0 and needs no repair.
+        configs = [f.config for f in families]
+        try:
+            network, report = repair.warm_start(path, network, configs, args.states_dir,
+                                                apply=repair.applies(configs, args.repair_untrained),
+                                                accept=args.accept_unjudged)
+        except repair.RepairError as error:
+            raise SystemExit(f"--load {args.load}: {error}") from None
+        print(f"[lab] --load {args.load}: {repair.describe(report)}", flush=True)
         network, added = widen_loaded(network, args.arch, json.loads(args.arch_config))
         if added:
             print(f"[lab] --load {args.load}: widened with the token group(s) {', '.join(added)} (their input "
-                  "columns zero: it acts exactly as loaded)", flush=True)
-        return network, str(path), lineage.identity(checkpoint, path)
-    return create_network(args.arch, json.loads(args.arch_config)), None, None
+                  "columns zero: it acts exactly as loaded"
+                  + (f", but for the wand's forms where they are legal: {network.config['wand_share']:.0%} of the swings "
+                     f"it plays, {sampled_share(network.config['wand_share']):.0%} of those it samples in training)"
+                     if 'wand' in added else ")"), flush=True)
+        return network, str(path), lineage.identity(checkpoint, path), report
+    return create_network(args.arch, json.loads(args.arch_config)), None, None, None
 
 
 def link_families(root: Path, name: str, run_id: str, keys: list[str]):
@@ -835,15 +857,16 @@ def main(argv=None) -> Path:
     optimizer_state, lab_state = None, {}
     if resume is not None and resume.checkpoint is not None:
         network, checkpoint = registry.load_model(resume.checkpoint)
-        registry.check_split(checkpoint, resume.checkpoint, [f.config for f in families])
+        registry.check_forms(checkpoint, resume.checkpoint, [f.config for f in families])
         source, parent = resume.record.get('source'), resume.record.get('parent')
+        repaired = resume.record.get('repair')
         start_iteration, start_steps = int(checkpoint['iterations']), int(checkpoint['steps'])
         optimizer_state, lab_state = checkpoint.get('optimizer'), checkpoint.get('lab') or {}
         if start_iteration >= args.iterations:
             raise SystemExit(f"--resume {args.resume}: its checkpoint is at iteration {start_iteration} of "
                              f"{args.iterations}: nothing left to train")
     else:
-        network, source, parent = initial_network(args, models, families)
+        network, source, parent, repaired = initial_network(args, models, families)
     check_network_reads(network, families)
     check_demos(network, families, args.demos)
     rehearsed = None
@@ -924,7 +947,8 @@ def main(argv=None) -> Path:
                'group': None if group is None else group.name, 'families': keys,
                'envs': {f.key: f.envs for f in families}, 'arch': nets.arch_of(network.config.to_dict()),
                'parameters': network.parameter_count(), 'model_config': network.config.to_dict(),
-               'ppo_config': cfg.to_dict(), 'source': source, 'parent': parent, 'teachers': teacher_files,
+               'ppo_config': cfg.to_dict(), 'source': source, 'parent': parent, 'repair': repaired,
+               'teachers': teacher_files,
                'teacher_ids': None, 'teacher_health': teacher_health,
                'demos': manifest.demo_entries(args.demos or (), demo_groups), 'manifest': recipe}
     else:
@@ -1034,7 +1058,9 @@ def main(argv=None) -> Path:
                                      steps=state['steps'], metrics=state['metrics'], root=root,
                                      extra={'families': keys, 'lab': {
                                          'mode': args.mode, 'source': source, 'lr': ppo.lr_state(),
-                                         'sampler': None if sampler is None else sampler.state()}},
+                                         'sampler': None if sampler is None else sampler.state(),
+                                         # What no later judgement may take for untrained again (``triforce.repair``).
+                                         **({'repaired': repaired['repaired']} if 'repaired' in (repaired or {}) else {})}},
                                      split_swing=registry.split_trained(f.config for f in families))
 
         def on_iteration(result: IterationResult):

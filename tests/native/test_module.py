@@ -7,7 +7,12 @@ def test_constants():
     assert native.FRAME_SHAPE == (240, 256, 3)
     assert native.OBS_SCHEMA_VERSION == 14 and native.OLDEST_OBS_SCHEMA == 14
     assert native.ACTION_SCHEMA_VERSION == 5 and native.OLDEST_ACTION_SCHEMA == 4
-    assert native.FORM_NAMES == ('', 'SPLIT') and native.FORM_KINDS == ('SWORD', 'BEAMS')
+    assert native.FORM_NAMES == ('', 'SPLIT', 'WAND', 'WAND-SPLIT') and native.FORM_KINDS == ('SWORD', 'BEAMS')
+    # The magic wand's schemas and keys: a 100% task's alone, beside the numbers and the layout every other task has.
+    assert native.SWORD_FORMS == 2 and native.WAND_ACTION_SCHEMA == 6 and native.WAND_OBS_SCHEMA == 15
+    assert {k: v['shape'] for k, v in native.WAND_OBS_SPEC.items()} == {
+        'wand': (len(native.WAND_FEATURES),), 'entity_wand': (12, len(native.ENTITY_WAND_FEATURES))}
+    assert not set(native.WAND_OBS_SPEC) & set(native.OBS_SPEC)
     spec = native.OBS_SPEC
     assert list(spec) == ['room_id', 'room_state', 'link', 'entity_types', 'entity_features', 'grid', 'history',
                           'objective', 'target', 'action_mask', 'entity_rel', 'entity_contact', 'entity_threat',

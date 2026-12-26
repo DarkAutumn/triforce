@@ -116,7 +116,7 @@ def test_schema_mismatch_raises(tmp_path, key, words):
     network, _ = _trained()
     path = registry.save_checkpoint('d1-test', 'old', network, root=tmp_path)
     checkpoint = torch.load(path, weights_only=False)
-    checkpoint[key] += 1
+    checkpoint[key] += 2            # the next number up is the wand's, a 100% network's
     torch.save(checkpoint, path)
     with pytest.raises(registry.SchemaMismatchError, match=f"can't load this model: {words}"):
         registry.load_checkpoint(path)
@@ -451,9 +451,12 @@ def test_a_model_loads_by_its_schemas_and_its_version_is_provenance(tmp_path):
     for change, message in (
             ({'action_schema_version': _native.OLDEST_ACTION_SCHEMA - 1},
              f"action schema {_native.OLDEST_ACTION_SCHEMA - 1}, {reads}"),
-            ({'action_schema_version': action + 1}, f"action schema {action + 1}, {reads}"),
+            ({'action_schema_version': action + 2}, f"action schema {action + 2}, {reads}"),
             ({'action_schema_version': None}, f"action schema None, {reads}"),
-            ({'obs_schema_version': obs + 1}, f"observation schema {obs + 1}, this code reads schemas {oldest} to "),
+            ({'obs_schema_version': obs + 2}, f"observation schema {obs + 2}, this code reads schemas {oldest} to "),
+            # The wand's numbers on a network without its keys.
+            ({'action_schema_version': action + 1, 'obs_schema_version': obs + 1},
+             f"action schema {action + 1}, observation schema {obs + 1}, the magic wand's keys not in its layout"),
             ({'obs_schema_version': oldest - 1}, f"observation schema {oldest - 1}, this code reads schemas"),
             ({'model_config': {**checkpoint['model_config'], 'arch': 'nope'}}, "network architecture 'nope', this "
                                                                                "code builds \\['zelda'")):

@@ -24,9 +24,10 @@ from . import __version__, _native, replay, store
 from .paths import SPECIALISTS_DIR, STATES_DIR
 from .provenance import (checkpoint_description, checkpoint_label, code_version, data_hash, has_hit_head,
                          location_text, models_header, network_description, replay_models)
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_room, check_split,
+from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_forms, check_room,
                        checkpoint_sha1, load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint,
-                       room_keys, room_policy, rooms_cover, route_part_key, route_policy, split_policy)
+                       reads_wand, room_keys, room_policy, rooms_cover, route_part_key, route_policy, split_policy,
+                       wand_on)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -671,6 +672,7 @@ class Policies:
         described: Dict[str, dict] = {}
         reads: Dict[str, Dict[str, str]] = {}
         saves: Dict[str, dict] = {}
+        playing: list = []      # per key the network that plays it
         for name in sorted(known):
             keys = [name]
             if parts:
@@ -722,28 +724,33 @@ class Policies:
                     if real not in loaded:
                         with torch.random.fork_rng():   # building the network draws init weights; keep seeds intact
                             network, saved = load_model(path)
-                            loaded[real] = network.to_native()
+                            loaded[real] = network
                             described[real] = checkpoint_description(network, saved, path)
                             reads[real] = switched_reads(network)
                             saves[real] = saved
-                    native = loaded[real]
+                    network = loaded[real]
                     read = reads[real]
                     saved = saves[real]
                     self.described[key] = described[real]
                     self.checkpoints[key] = str(path)
                     act = act_mode(path)
                 else:
-                    native = loaded.setdefault(f'network:{id(network)}', network.to_native())
                     read = switched_reads(network)
                     self.described[key] = network_description(network)
-                config = configs.get(name) or chain_config(name, route, trained=bool(read))
+                # A slot plays by the route task's rules where its network was trained on them: it reads their blocks.
+                trained = bool(read) or reads_wand({'model_config': network.config.to_dict()})
+                config = configs.get(name) or chain_config(name, route, trained=trained)
                 if saved is not None:
-                    check_split(saved, path, [config])
+                    check_forms(saved, path, [config])
                 check_inputs(key, read, config, route, given=name in configs)
                 self.names.append(key)
                 self.configs.append(config)
-                self.policies.append(native)
+                playing.append(network)
                 self.acts.append(act)
+        # One pool plays them all: with the wand's observation keys as soon as one of its tasks offers the wand.
+        wand = any(wand_on(config) for config in self.configs)
+        native = {number: network.to_native(wand) for number, network in {id(n): n for n in playing}.items()}
+        self.policies = [native[id(network)] for network in playing]
         self._check_heads(overrides, set(headless), models_dir, route)
 
     def _check_heads(self, overrides: Dict[str, str], headless: set, models_dir, route: Optional[str]):
