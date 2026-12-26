@@ -38,6 +38,7 @@ use crate::{
     mapper::Mapper,
     memory::{ConstArray, Memory, PRG_ROM_SIZE, PrgRom},
     ppu::{self, Ppu},
+    timing::Timing,
     units::{self, Units},
 };
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,11 @@ pub struct Bus {
     pub(crate) sound: crate::sound::Tap,
     /// The game's code as Rust ([`crate::units`]): what is mapped where, and whether it runs at all.
     pub(crate) units: Units,
+    /// This console's start and rules.
+    pub(crate) timing: Timing,
+    /// The DMC was switched off while a fetch of its halts the CPU ([`Bus::handle_dma`]). Never up between
+    /// instructions, so no part of the state.
+    pub(crate) fetch_given_up: bool,
 }
 
 impl Deref for Bus {
@@ -127,9 +133,11 @@ impl Default for Bus {
 }
 
 impl Bus {
-    /// Creates a console with no cart, drawing pixels.
+    /// Creates a console with no cart and the process's timing, drawing pixels.
     pub fn new() -> Self {
         Self {
+            timing: Timing::default(),
+            fetch_given_up: false,
             state: State::new(),
             prg_rom: NO_PRG_ROM.clone(),
             frame: vec![0; ppu::size::FRAME]
@@ -192,18 +200,28 @@ impl Bus {
     pub fn reset(&mut self, kind: ResetKind) {
         self.frame.fill(0);
         self.state.reset_components(kind);
+        self.state.input.forget_last_read();
         self.tick_deadline = 0;
         self.irq_quiet = false;
         // Read straight off the bus so the components are not clocked during the reset itself.
         let lo = self.cpu_bus_read(Cpu::RESET_VECTOR);
         let hi = self.cpu_bus_read(Cpu::RESET_VECTOR + 1);
         self.cpu.pc = u16::from_le_bytes([lo, hi]);
+        if self.timing == Timing::V2 {
+            self.apu.dmc.counter -= 2;
+            self.ppu.frame_count = 1;
+        }
         // The CPU takes 7 cycles to reset/power on (an interrupt sequence with the writes
         // suppressed; nesdev "CPU interrupts"), the PPU and APU running alongside.
         self.set_ppu_deadline();
         for _ in 0..7 {
             self.start_cycle(self.cpu.start_cycles - 1);
             self.end_cycle(self.cpu.start_cycles + 1);
+        }
+        if self.timing == Timing::V2 {
+            self.ppu_sync();
+            self.ppu.cycle += 5;
+            self.set_ppu_deadline();
         }
     }
 }
@@ -354,11 +372,23 @@ impl Bus {
     fn cpu_clock_due(&mut self) {
         let State { mapper, apu, cpu, .. } = &mut self.state;
         mapper.clock();
+        let stopping = apu.dmc.stopping();
         apu.clock_due();
         if apu.dmc.dma_pending {
             apu.dmc.dma_pending = false;
             cpu.irq_flags
                 .insert(IrqFlags::DMA_DMC | IrqFlags::DMA_HALT | IrqFlags::DMA_DUMMY_READ);
+        }
+        if stopping && !apu.dmc.stopping() && cpu.irq_flags(IrqFlags::DMA_DMC) {
+            if cpu.irq_flags(IrqFlags::DMA_HALT) {
+                // The CPU has yet to halt for the fetch, or is in the cycle that does: nothing follows.
+                cpu.clear_irq_flags(IrqFlags::DMA_DMC | IrqFlags::DMA_DUMMY_READ);
+                if cpu.dma_oam_addr.is_none() {
+                    cpu.clear_irq_flags(IrqFlags::DMA_HALT);
+                }
+            } else {
+                self.fetch_given_up = true;
+            }
         }
         self.tick_deadline = if mapper.clocking() {
             0
@@ -403,7 +433,12 @@ impl Bus {
     pub(crate) fn ppu_register_read(&mut self, addr: u16) -> u8 {
         self.ppu_sync();
         match addr {
-            0x2002 => self.ppu.read_status(),
+            0x2002 => {
+                if self.timing == Timing::V2 {
+                    self.ppu.drop_sprite_flags_early();
+                }
+                self.ppu.read_status()
+            }
             0x2004 => self.ppu.read_oamdata(),
             0x2007 => self.read_data(),
             _ => self.ppu.open_bus_now(),
@@ -463,7 +498,8 @@ impl Bus {
                     self.tick_deadline = 0;
                     self.irq_quiet = false;
                     self.sound.write(self.state.apu.cpu_cycle, addr, val);
-                    self.apu.write(addr, val);
+                    let timing = self.timing;
+                    self.apu.write(addr, val, timing);
                 }
                 0x4016 => self.input.write(val),
                 // $4014: OAM DMA is handled by the CPU.
@@ -730,6 +766,7 @@ mod test {
     #[test]
     fn write_dmc() {
         let mut bus = Bus::default();
+        bus.timing = Timing::V1;
 
         bus.cpu_bus_write(0x4013, 0x02);
         assert_eq!(bus.apu.dmc.sample_length, 0x21, "$4013 is n*16 + 1");

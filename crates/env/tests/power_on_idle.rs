@@ -4,11 +4,15 @@
 
 mod common;
 
-use zelda::power_on::{IDLE_STATES, IDLE_STEP, idle, idle_state_name, to_file_select};
+use zelda::power_on::{IDLE_STATES, IDLE_STEP, idle, idle_state_name, idle_states_dir, to_file_select};
 
 #[test]
 fn the_idle_states_are_the_machines_idling_reaches() {
     let (Some(rom), Some(mut nes)) = (common::rom(), common::open_core()) else { return };
+    if nes.timing() == zcore::Timing::V2 && !common::states_dir().join(idle_states_dir()).is_dir() {
+        // The second timing's are written when a generation turns to it (docs/architecture.md, "The console's timing").
+        return;
+    }
     to_file_select(&mut nes).unwrap();
     for index in 1..=IDLE_STATES {
         let frames = index * IDLE_STEP;

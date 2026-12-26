@@ -37,6 +37,8 @@ pub mod machine;
 pub mod sound;
 pub mod state_file;
 pub mod tracks;
+pub mod timing;
 pub use cpu::{TraceHook, TraceRow};
 pub use machine::{CpuJammed, Engine, MachineState, Rom, RomError, ZCore};
 pub use state_file::StateFormatError;
+pub use timing::Timing;

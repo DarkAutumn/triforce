@@ -17,6 +17,12 @@ otherwise; where it cannot know, it hands over in front of the instruction, with
 | `0` | `Interpreter` | The interpreter alone |
 | `check` | `Check` | Both, every frame from the same state. The first difference panics and names the frame, the unit, its cycle in the frame and what differs |
 
+**The units know nothing of the console's timing** (`zcore::Timing`, `V1` or `V2`; `docs/architecture.md`, "The console's
+timing"): what differs is in the chips, which both engines share, and in where the clocks stand at power on. The one rule
+near a unit's work, the dot on which sprite 0's flag falls, sits in the `$2002` read itself; `Bus::pass_over` never counts
+a read that late, since the edge of vertical blank a dot on is a deadline. Compare the engines on both timings after a
+change: `TRIFORCE_ZCORE_TIMING=1|2`.
+
 `ZCore::set_engine` picks it for one console. A run's manifest and a replay's META name it (`zcore`). `step_instruction`
 and a trace always use the interpreter. The test ROMs never see a unit: only the ROM `Rom::from_ines` demands has them.
 

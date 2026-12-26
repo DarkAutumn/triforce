@@ -24,7 +24,8 @@
 //! asm:Submenu_UpdateActive), so a replay that pressed none is version 6's bytes but the version number; a replay
 //! without the section (every earlier version too) has nothing pressed on controller 2; 8 (action schema 5): META
 //! `actions.forms` names SWORD's and BEAMS' third head (`""`, `SPLIT`: the split swing), a replay without it plain
-//! swings only.
+//! swings only; 9 (the console's second timing): META `timing` names the `zcore::Timing` it was recorded in (`V1`,
+//! `V2`), a replay without it `V1`.
 //!
 //! # Loading a savestate
 //!
@@ -102,7 +103,8 @@
 //! "outcome", "reason"}`); `rng_phase` when the start wrote a natural RNG state (its steps from reset; the
 //! bytes are the frame-0 EDITS of `$18-$24`); `buttons` (the controller byte's bits, INPUTS' and INPUTS2's alike);
 //! `cheat_items`; with
-//! REWARDS `reward_terms` (names in first-use order); `actions` ([`actions`]); the env's entries
+//! REWARDS `reward_terms` (names in first-use order); `actions` ([`actions`]); `timing` (the console's,
+//! `zcore::Timing`: the player powers on the same); the env's entries
 //! ([`Recorder::set_meta`]: `tables`, a chain run's `run`); after a stitch `segments` (`{frames, seed, ending}` per
 //! joined replay, with its `rng_phase` when it has one).  A rewrite with windows ([`rewrite`]) has `kind` `clip` and
 //! `clip`: the source's input frames `from..to` and `kind`, with what the caller adds (`tf replay clip`: the source

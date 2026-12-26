@@ -81,7 +81,17 @@ fn boot_error<T>(message: impl Into<String>) -> Result<T, ZeldaError> {
 /// The state store name of the machine `frames` idle frames into the file-select screen
 /// (`power_on/idle_02000`).
 pub fn idle_state_name(frames: u32) -> String {
-    format!("power_on/idle_{frames:05}")
+    format!("{}/idle_{frames:05}", idle_states_dir())
+}
+
+/// Where the idle states of this process's consoles lie in the state store. Each timing of the console walks its own:
+/// the clocks they stand at differ.
+pub fn idle_states_dir() -> &'static str {
+    #[cfg(feature = "zcore")]
+    if zcore::Timing::default() == zcore::Timing::V2 {
+        return "power_on_v2";
+    }
+    "power_on"
 }
 
 /// The idle frames of the saved state a run with `delay` starts from (0: none, it starts at power on).

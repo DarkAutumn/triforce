@@ -42,17 +42,39 @@ Brought in step on Dec 25:
 |---|---|
 | `v` wraps in 15 bits | both |
 | The I/O latch (`aae5fa9f`, `fa207a55`) and the palette peek at `$2007` (`6a71b4a9`) | TetaNES, from here |
+| Reads of `$4016` or `$4017` in consecutive cycles shift an NES-001's pads once | TetaNES (`6c7b5d06`), then here at both timings: Zelda has no such read of its own |
 
-Known and open:
+### The two timings beside TetaNES
 
-| Difference | Why it waits |
+`Timing::V1` is the console imported from TetaNES: its power-on phase and its DMC rules, plus one fault of our own.
+`Timing::V2` is made so that a run plays on MesenCE 2.2.1 as it does here (`src/timing.rs`; docs/architecture.md, "The
+console's timing"). A fix for V2 can't go into V1: recorded runs play in V1 and have to stay as they are. TetaNES
+holds no runs of ours, so a fix there needs no switch.
+
+| Rule | V1 | V2 | TetaNES `bugs` | For TetaNES |
+|---|---|---|---|---|
+| A sample byte that comes after an output cycle ended waits for the end of the next | no | yes | yes | Has it, with a test since `5de0236e`. It runs the DMC every cycle while bytes remain. V1's fault is ours: since `4b3a71b4` the timer stands behind while the buffer is empty. |
+| An enable's countdown goes on through the last cycle of the APU's block (10,000 cycles) | no | yes | no | To port: the block is the emulator's, not the chip's. `clock_lazy` syncs on that cycle and skips `Dmc::should_clock`. |
+| While the CPU waits on a read of `$4000-$401F`, a fetch also reads the register that the low five bits of its address name | no | yes | no | To port: the chip does it (nesdev "DMA", "Register conflicts"). |
+| The bus then keeps the byte a pad and the sample made together, and a pad drives only its low five bits | no | yes | no | To port with the one above (AccuracyCoin, "DMC DMA Bus Conflicts"). `input_read` there gives `\| 0x40`, as V1. |
+| A channel switched off stops two or three cycles later, and a fetch caught in between is given up | no | yes | no | To port: a console shows it (Fiskbit's explicit stop test; AccuracyCoin, "Explicit DMA Abort"). |
+| An output cycle that ends while a channel starts asks for no byte: the start will | no | yes | no | To port (AccuracyCoin, "Delta Modulation Channel"). |
+| The start: the picture five dots further, the first pre-render line whole, the sample timer two cycles sooner | no | yes | no | Not to port: it is Mesen's phase at power on, taken so that our runs play there. |
+| The sprite 0 and overflow flags fall on the pre-render line's first dot | no | yes | no | Never: this is Mesen's fault. The chip drops them a dot later, with the vertical blank flag, and so does TetaNES. |
+
+None of the five to port is in TetaNES yet. Each goes there with a test; AccuracyCoin (MIT) covers four of them.
+
+Both timings and TetaNES differ from the chip in these, known and left so here:
+
+| What the chip does | Why it isn't here |
 |---|---|
-| **A sample byte is taken too early here.** The DMC's timer stands behind while its buffer is empty (`Dmc::next_event`), and `Bus::sample_fetched` fills the buffer without running the timer up to that cycle first. An output cycle that ended just before the byte came then finds it, takes it and asks for the next one at once: a fetch, 3 or 4 CPU cycles, that the console makes an output cycle later. Since `4b3a71b4`. | Its fix breaks one of 2,631 replays (official game 00001409 of 2.0.6.0, whose lag frames move). It waits for the version that makes the start states anew (backlog, "The console's timing, version 2"). |
-| **Reads of `$4016` or `$4017` in consecutive cycles shift the pads each time here,** where an NES-001's shift once, as TetaNES has it now. Only a DMA's repeated reads are treated so (`Bus::handle_dma`). | Zelda has no such read of its own. It waits for the same version. |
-| **A sample enabled just before the APU's cycle block ends is fetched a cycle late, in both.** On the block's last cycle `Apu::clock_due` (`clock_lazy` there) syncs and skips the enable's countdown (`Dmc::clock_init`). Mesen counts it. Found by reading (the review of Dec 25), not measured. | It would move cycles in recorded games too, so here it waits for the same version. |
+| A `$4010` write on the cycle the sample timer reloads gives that reload the new rate (AccuracyCoin, "DMC Reload Timing") | MesenCE keeps the old rate, and V2 follows it. Zelda does meet it, and most games then part. It is one switch, `Dmc::RELOAD_TAKES_NEW_RATE`, and turning it would be a timing of its own. |
+| A `$4015` read clears the frame IRQ flag at the start of the next APU cycle, not at once (AccuracyCoin, "Frame Counter IRQ") | Zelda never reads `$4015`, and it would take a byte of state. |
+| Samples of one byte have an extra or a cut-off fetch when they end beside an output cycle (AccuracyCoin, "Implicit DMA Abort") | Zelda's shortest sample is 161 bytes. |
 
-The first was found with both cores side by side on an official game, every instruction compared: equal for 20,025
-frames, then this. With the fix they are equal through that whole game, 467,741,542 steps.
+V1's fault was found with both cores side by side on an official game, every instruction compared: equal for 20,025
+frames, then a fetch an output cycle too early. With that rule alone they are equal through the whole game, 467,741,542
+steps. It breaks one of 2,631 recorded replays (official game 00001409 of 2.0.6.0), so V1 keeps the fault.
 
 Differences meant to stay:
 

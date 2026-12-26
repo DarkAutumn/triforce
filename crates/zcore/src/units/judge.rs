@@ -73,7 +73,7 @@ pub struct Ran {
 
 impl Judge {
     pub fn new(rom: &Rom) -> Self {
-        let bus = || rom.console();
+        let bus = || rom.console(crate::Timing::default());
         Self { units: bus(), interpreter: bus() }
     }
 

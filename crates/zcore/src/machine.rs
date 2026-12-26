@@ -10,6 +10,7 @@ use crate::{
     input::Player,
     mapper::Mapper,
     memory::PrgRom,
+    timing::Timing,
     units::judge,
 };
 use std::sync::{Arc, LazyLock};
@@ -115,11 +116,12 @@ impl Rom {
     }
 
     /// A console with this cartridge, just powered on.
-    pub(crate) fn console(&self) -> Bus {
+    pub(crate) fn console(&self, timing: Timing) -> Bus {
         let mut cart = Cart::from_rom("zelda.nes", &mut &self.bytes[..]).expect("a validated Zelda ROM loads");
         // Share the ROM's image rather than keep the copy the cart was parsed into.
         cart.prg_rom = Arc::clone(&self.prg);
         let mut bus = Bus::new();
+        bus.timing = timing;
         bus.load_cart(cart);
         bus.reset(ResetKind::Hard);
         // Power-on spec (TFMOVIE v1): an empty, zero-filled battery.
@@ -250,9 +252,15 @@ pub struct ZCore {
 }
 
 impl ZCore {
-    /// Power on: CPU RAM $00, battery PRG-RAM zeroed, no frame run yet.
+    /// Power on: CPU RAM $00, battery PRG-RAM zeroed, no frame run yet. The console has the process's timing
+    /// ([`Timing::ENV`]).
     pub fn power_on(rom: Arc<Rom>) -> Self {
-        let mut bus = rom.console();
+        Self::power_on_as(rom, Timing::default())
+    }
+
+    /// [`ZCore::power_on`] with this timing.
+    pub fn power_on_as(rom: Arc<Rom>, timing: Timing) -> Self {
+        let mut bus = rom.console(timing);
         let engine = Engine::default();
         bus.set_units(engine == Engine::Units);
         Self {
@@ -264,6 +272,11 @@ impl ZCore {
             rendered: false,
             pixels: Box::new([0; WIDTH * HEIGHT]),
         }
+    }
+
+    /// The console's timing.
+    pub const fn timing(&self) -> Timing {
+        self.bus.timing
     }
 
     /// The ROM this console runs.

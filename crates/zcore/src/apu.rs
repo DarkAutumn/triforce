@@ -20,6 +20,7 @@ use crate::{
         length_counter::LengthCounter,
     },
     common::ResetKind,
+    timing::Timing,
 };
 use serde::{Deserialize, Serialize};
 
@@ -95,6 +96,10 @@ impl Apu {
     #[inline(always)]
     pub fn clock_due(&mut self) {
         if self.master_clock == Self::CYCLE_SIZE - 1 {
+            // A countdown of `Timing::V1` loses this cycle.
+            if self.dmc.init & (Dmc::STOPS | Dmc::HOLDS) != 0 {
+                self.dmc.clock_init();
+            }
             self.clock_sync();
         } else if self.should_clock() {
             self.clock_to(self.master_clock);
@@ -166,7 +171,7 @@ impl Apu {
 
     /// A write to `$4000-$4013`, `$4015` or `$4017`. Every mapped register first brings the
     /// frame counter up to date; `$4009` and `$400D` are unmapped and do nothing.
-    pub fn write(&mut self, addr: u16, val: u8) {
+    pub fn write(&mut self, addr: u16, val: u8, timing: Timing) {
         if matches!(addr, 0x4009 | 0x400D) {
             return;
         }
@@ -183,7 +188,7 @@ impl Apu {
             0x4007 => self.write_length(Channel::Pulse2, val),
             0x400B => self.write_length(Channel::Triangle, val),
             0x400F => self.write_length(Channel::Noise, val),
-            0x4010 => self.dmc.write_timer(val),
+            0x4010 => self.dmc.write_timer(val, timing),
             0x4012 => self.dmc.write_addr(val),
             0x4013 => self.dmc.write_length(val),
             0x4015 => {
@@ -191,7 +196,7 @@ impl Apu {
                 self.pulse2.set_enabled(val & 0x02 == 0x02);
                 self.triangle.set_enabled(val & 0x04 == 0x04);
                 self.noise.set_enabled(val & 0x08 == 0x08);
-                self.dmc.set_enabled(val & 0x10 == 0x10, self.cpu_cycle);
+                self.dmc.set_enabled(val & 0x10 == 0x10, self.cpu_cycle, timing);
                 self.dmc.irq_pending = false;
             }
             0x4017 => self.frame_counter.write(val, self.cpu_cycle),

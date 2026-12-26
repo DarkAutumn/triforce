@@ -530,6 +530,117 @@ fn movie_import_refuses_a_replay_that_presses_controller_2() {
     assert!(!tmp.join("movies/up-a.tfmovie").exists());
 }
 
+/// A power-on replay crosses to an `.fm2` and back with every frame of both controllers (the corpus's Up+A run) and
+/// ends in the same machine; a RESET crosses too; TFMOVIEs cross both ways.
+#[test]
+fn fm2_movies_round_trip() {
+    if !have_rom() {
+        return;
+    }
+    let tmp = TempDir::new("fm2");
+    let ok = |args: &[&str]| {
+        let out = tf(args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {}{}", stdout(&out), stderr(&out));
+    };
+    let replay = |path: &Path| Replay::parse(std::fs::read(path).unwrap()).unwrap();
+    let source = "corpus/replays/v7-up-a-continue.tfreplay";
+    ok(&["replay", "to-fm2", source, "-o", &tmp.arg("up-a.fm2")]);
+    ok(&["replay", "from-fm2", &tmp.arg("up-a.fm2"), "-o", &tmp.arg("up-a.tfreplay")]);
+    ok(&["replay", "verify", &tmp.arg("up-a.tfreplay")]);
+    let (before, after) = (replay(&repo().join(source)), replay(&tmp.join("up-a.tfreplay")));
+    assert!(after.uses_pad2());
+    assert_eq!((after.inputs(), after.inputs2()), (before.inputs(), before.inputs2()));
+    let rom = Rom::from_ines(&test_rom::bytes().unwrap()).unwrap();
+    assert!(state_file::same_machine(&rom, before.end_state().blob, after.end_state().blob).unwrap());
+
+    // RESET at frame 700 of the same run.
+    let text = std::fs::read_to_string(tmp.join("up-a.fm2")).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let first = lines.iter().position(|l| l.starts_with('|')).unwrap();
+    lines[first + 700].replace_range(1..2, "1");
+    let text = lines.join("\n") + "\n";
+    std::fs::write(tmp.join("reset.fm2"), &text).unwrap();
+    ok(&["replay", "from-fm2", &tmp.arg("reset.fm2"), "-o", &tmp.arg("reset.tfreplay")]);
+    ok(&["replay", "verify", &tmp.arg("reset.tfreplay")]);
+    let resets: Vec<u32> = replay(&tmp.join("reset.tfreplay")).events().map(Result::unwrap)
+        .filter(|e| e.event == tfreplay::Event::Reset).map(|e| e.frame).collect();
+    assert_eq!(resets, [700]);
+    ok(&["replay", "to-fm2", &tmp.arg("reset.tfreplay"), "-o", &tmp.arg("reset-again.fm2")]);
+    assert_eq!(std::fs::read_to_string(tmp.join("reset-again.fm2")).unwrap(), text);
+
+    ok(&["replay", "to-fm2", "corpus/movies/power_on_to_start.tfmovie", "-o", &tmp.arg("start.fm2")]);
+    ok(&["replay", "from-fm2", &tmp.arg("start.fm2"), "-o", &tmp.arg("start.tfmovie")]);
+    let (before, after) = (Movie::load(&repo().join("corpus/movies/power_on_to_start.tfmovie")).unwrap(),
+                           Movie::load(&tmp.join("start.tfmovie")).unwrap());
+    assert_eq!((after.inputs, after.rom_sha1), (before.inputs, before.rom_sha1));
+}
+
+/// A run of the console's second timing becomes a movie of Mesen's own, its RESET and one of the first timing are
+/// refused; what a process of one timing recorded verifies in a process of the other, a RESET in it too, and a cut
+/// keeps the name.
+#[test]
+fn mmo_movies_are_of_the_second_timing() {
+    if !have_rom() {
+        return;
+    }
+    let tmp = TempDir::new("mmo");
+    let second = |args: &[&str]| tf_command().env("TRIFORCE_ZCORE_TIMING", "2").args(args).output().expect("tf runs");
+    let first = |args: &[&str]| tf_command().env("TRIFORCE_ZCORE_TIMING", "1").args(args).output().expect("tf runs");
+    let ok = |out: Output| assert_eq!(out.status.code(), Some(0), "{}{}", stdout(&out), stderr(&out));
+    ok(first(&["replay", "to-fm2", "corpus/replays/v7-up-a-continue.tfreplay", "-o", &tmp.arg("run.fm2")]));
+    ok(second(&["replay", "from-fm2", &tmp.arg("run.fm2"), "-o", &tmp.arg("v2.tfreplay")]));
+    ok(first(&["replay", "verify", &tmp.arg("v2.tfreplay")]));
+    let out = first(&["replay", "info", &tmp.arg("v2.tfreplay")]);
+    assert!(stdout(&out).contains("timing:   V2"), "{}", stdout(&out));
+    ok(first(&["replay", "to-mmo", &tmp.arg("v2.tfreplay"), "-o", &tmp.arg("v2.mmo")]));
+    let movie = std::fs::read(tmp.join("v2.mmo")).unwrap();
+    assert!(movie.starts_with(b"PK\x03\x04") && movie.windows(8).any(|w| w == b"|..|....") );
+
+    for (file, why) in [("corpus/replays/v7-up-a-continue.tfreplay", "recorded in V1"),
+                        ("corpus/movies/power_on_to_start.tfmovie", "a timing it does not name")] {
+        let out = first(&["replay", "to-mmo", file, "-o", &tmp.arg("refused.mmo")]);
+        assert!(out.status.code() != Some(0) && stderr(&out).contains(why), "{file}: {}", stderr(&out));
+        assert!(!tmp.join("refused.mmo").exists());
+    }
+
+    let text = std::fs::read_to_string(tmp.join("run.fm2")).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let start = lines.iter().position(|l| l.starts_with('|')).unwrap();
+    lines[start + 700].replace_range(1..2, "1");
+    std::fs::write(tmp.join("reset.fm2"), lines.join("\n") + "\n").unwrap();
+    ok(second(&["replay", "from-fm2", &tmp.arg("reset.fm2"), "-o", &tmp.arg("reset.tfreplay")]));
+    ok(first(&["replay", "verify", &tmp.arg("reset.tfreplay")]));
+    let out = first(&["replay", "to-mmo", &tmp.arg("reset.tfreplay"), "-o", &tmp.arg("refused.mmo")]);
+    assert!(out.status.code() != Some(0) && stderr(&out).contains("presses RESET"), "{}", stderr(&out));
+}
+
+/// What an `.fm2` can't say is refused and nothing is written: memory edits, savestates loaded, another start; a
+/// TFMOVIE of controller 2.
+#[test]
+fn fm2_refuses_what_cannot_cross() {
+    if !have_rom() {
+        return;
+    }
+    let tmp = TempDir::new("fm2-refused");
+    for (file, why) in [
+        ("replays/golden-d3first-51-networks.tfreplay", "it holds 18 memory edits"),
+        ("replays/v6-power-on-load.tfreplay", "it loads savestates"),
+        ("replays/v0-state.tfreplay", "it does not start at power on"),
+        ("movies/random-1.tfmovie", "it does not start at power on"),
+    ] {
+        let out = tf(&["replay", "to-fm2", &format!("corpus/{file}"), "-o", &tmp.arg("out.fm2")]);
+        assert_eq!(out.status.code(), Some(2), "{file}: {}", stdout(&out));
+        assert!(stderr(&out).contains(why), "{file}: {}", stderr(&out));
+        assert!(!tmp.join("out.fm2").exists(), "{file}");
+    }
+    let up_a = tf(&["replay", "to-fm2", "corpus/replays/v7-up-a-continue.tfreplay", "-o", &tmp.arg("up-a.fm2")]);
+    assert_eq!(up_a.status.code(), Some(0), "{}", stderr(&up_a));
+    let out = tf(&["replay", "from-fm2", &tmp.arg("up-a.fm2"), "-o", &tmp.arg("up-a.tfmovie")]);
+    assert_eq!(out.status.code(), Some(2), "{}", stdout(&out));
+    assert!(stderr(&out).contains("presses controller 2, which a TFMOVIE does not record"), "{}", stderr(&out));
+    assert!(!tmp.join("up-a.tfmovie").exists());
+}
+
 #[test]
 fn corpus_check_passes() {
     if !have_rom() {

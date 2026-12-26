@@ -17,6 +17,7 @@ use crate::{
     bus::{Bus, State},
     common::ResetKind,
     cpu::instr::AddrMode,
+    timing::Timing,
 };
 use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
@@ -486,7 +487,7 @@ impl Bus {
     /// copies 256 bytes as get/put pairs after aligning to a get cycle (513 or 514 cycles from a
     /// `$4014` write), a DMC sample fetch reads on a get cycle after its halt and a dummy cycle
     /// (3 or 4 cycles alone, fewer inside an OAM DMA, whose cycles count as its halt and dummy).
-    /// The CPU's repeated reads do not repeat for `$4016`/`$4017` (the joypads would shift).
+    /// Of the CPU's repeated reads of `$4016`/`$4017` the joypads see one (`Input::read_port_on`).
     #[cold]
     #[inline(never)]
     fn handle_dma(&mut self, addr: u16) {
@@ -498,11 +499,12 @@ impl Bus {
             return;
         }
 
-        let skip_dummy_reads = addr == 0x4016 || addr == 0x4017;
         let mut oam_offset = 0;
         let mut oam_dma_count = 0;
         let mut read_val = 0;
         loop {
+            // The fetch was given up during the cycle before: it halts for this one still, and no further.
+            let given_up = std::mem::take(&mut self.fetch_given_up);
             let dma_dmc = self.cpu.irq_flags(IrqFlags::DMA_DMC);
             let dma_oam_addr = self.cpu.dma_oam_addr;
             if !dma_dmc && dma_oam_addr.is_none() {
@@ -515,7 +517,7 @@ impl Bus {
                 {
                     // The DMC's fetch, its halt and dummy cycles done.
                     self.start_dma_cycle();
-                    let sample = self.cpu_bus_read(self.apu.dmc.dma_addr());
+                    let sample = self.sample_read(addr);
                     self.end_cycle(self.cpu.start_cycles + 1);
                     self.sample_fetched(sample);
                 } else if let Some(oam_addr) = dma_oam_addr {
@@ -527,9 +529,7 @@ impl Bus {
                 } else {
                     // A DMC fetch still halting or on its dummy cycle, no OAM DMA.
                     self.start_dma_cycle();
-                    if !skip_dummy_reads {
-                        self.cpu_bus_read(addr);
-                    }
+                    self.cpu_bus_read(addr);
                     self.end_cycle(self.cpu.start_cycles + 1);
                 }
             } else if dma_oam_addr.is_some() && oam_dma_count & 0x01 == 0x01 {
@@ -544,12 +544,36 @@ impl Bus {
             } else {
                 // Align to a get cycle for OAM DMA or the DMC's fetch.
                 self.start_dma_cycle();
-                if !skip_dummy_reads {
-                    self.cpu_bus_read(addr);
-                }
+                self.cpu_bus_read(addr);
                 self.end_cycle(self.cpu.start_cycles + 1);
             }
+            if given_up {
+                self.cpu.clear_irq_flags(IrqFlags::DMA_DMC | IrqFlags::DMA_HALT | IrqFlags::DMA_DUMMY_READ);
+            }
         }
+    }
+
+    /// The fetch's read, while the CPU waits on a read of `halted_at`.
+    ///
+    /// The chip picks one of its own registers by the low five bits of the address on the bus and the upper eleven of
+    /// the CPU's, which stand still while it waits (nesdev "DMA", "Register conflicts"). So with the CPU waiting on
+    /// `$4000-$401F` the fetch reads a register along with the sample, whichever the sample's address names. With the
+    /// CPU on `$4016` and a sample at `$xx16`, that is the pad it reads anyway, and the pad sees one long read.
+    fn sample_read(&mut self, halted_at: u16) -> u8 {
+        let from = self.apu.dmc.dma_addr();
+        let register = 0x4000 | (from & 0x1F);
+        if self.timing == Timing::V1 || halted_at & 0xFFE0 != 0x4000 || !matches!(register, 0x4015..=0x4017) {
+            return self.cpu_bus_read(from);
+        }
+        let read = self.cpu_bus_read(register);
+        let sample = self.cpu_bus_read(from);
+        if register == 0x4015 {
+            // It answers inside the chip: the channel gets it, the bus doesn't.
+            return read;
+        }
+        // The pad drives the low five lines. The bus keeps its bits there, and the channel gets what neither pulls low.
+        self.open_bus = sample & 0xE0 | read & 0x1F;
+        sample & (read | 0xE0)
     }
 
     /// A DMA repeats the read the CPU halted on while it aligns: nobody sees that in plain memory.
@@ -582,8 +606,15 @@ impl Bus {
         if self.apu.dmc.bytes_remaining > 0 {
             self.sound.sample(self.state.apu.cpu_cycle, sample);
         }
+        if self.timing == Timing::V2 {
+            // The DMC's timer stands behind while the buffer is empty (`Dmc::next_event`). An output cycle that ended
+            // before this byte came found no byte: it must not find this one.
+            let clock = self.apu.master_clock;
+            self.apu.dmc.clock_to(clock);
+        }
         self.apu.dmc.load_buffer();
         self.cpu.clear_irq_flags(IrqFlags::DMA_DMC | IrqFlags::DMA_DUMMY_READ);
+        self.fetch_given_up = false;
         // The buffer moved the DMC's next fetch, and the last byte may raise its IRQ.
         self.tick_deadline = 0;
         self.irq_quiet = false;
@@ -1030,6 +1061,53 @@ mod tests {
         assert!(kept > 500, "{kept}");
     }
 
+    /// A byte that comes after an output cycle ended is not taken by that one: the next fetch waits for the end of the
+    /// next. For every place of the timer beside an enable, halted in memory and at an address that keeps
+    /// [`Bus::handle_dma`] in its loop.
+    #[test]
+    fn a_late_sample_byte_waits_for_the_next_output_cycle() {
+        use super::*;
+        let mut seen = [0; 2];
+        for halted_at in [0x0000, 0x4018] {
+            for odd in [false, true] {
+                for counter in 0..=20 {
+                    let mut bus = Bus::default();
+                    bus.timing = Timing::V2;
+                    let mut cart = Cart::empty();
+                    cart.mapper = Nrom::load(&mut cart).unwrap();
+                    bus.load_cart(cart);
+                    bus.reset(ResetKind::Hard);
+                    if odd {
+                        let _ = bus.read(0x0000);
+                    }
+                    bus.write(0x4010, 0x0F);
+                    bus.write(0x4013, 0x01);
+                    bus.write(0x4015, 0x10);
+                    // The output cycle ends `counter + 1` cycles from here, its buffer empty.
+                    bus.apu.dmc.bits_remaining = 1;
+                    bus.apu.dmc.counter = counter;
+                    let end = bus.apu.master_clock + u32::from(counter) + 1;
+                    let mut came = None;
+                    while bus.apu.master_clock < end + 40 {
+                        let _ = bus.read(halted_at);
+                        if came.is_none() && bus.apu.dmc.bytes_remaining < 17 {
+                            // The read the CPU halted on follows the fetch.
+                            came = Some(bus.apu.master_clock - 1);
+                        }
+                    }
+                    let in_time = came.expect("the first fetch") < end;
+                    assert_eq!(
+                        17 - bus.apu.dmc.bytes_remaining,
+                        1 + u16::from(in_time),
+                        "halted at ${halted_at:04X}, odd {odd}, counter {counter}: fetches"
+                    );
+                    seen[usize::from(in_time)] += 1;
+                }
+            }
+        }
+        assert!(seen[0] > 10 && seen[1] > 10, "{seen:?}");
+    }
+
     /// The two DMAs done at once leave what the loop leaves, cycle for cycle: [`Bus::handle_dma`] on two copies of one
     /// console, one of which is told that an interrupt input may be up, which is all it takes to go through the loop.
     #[test]
@@ -1043,6 +1121,7 @@ mod tests {
         let mut taken = [0; 2];
         for round in 0..6000 {
             let mut bus = Bus::default();
+            bus.timing = [Timing::V1, Timing::V2][draw(2) as usize];
             let mut cart = Cart::empty();
             cart.mapper = Nrom::load(&mut cart).unwrap();
             bus.load_cart(cart);

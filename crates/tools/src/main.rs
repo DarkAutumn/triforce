@@ -8,6 +8,8 @@
 mod asmc;
 mod clip;
 mod corpus;
+mod fm2;
+mod mmo;
 use movie as formats;
 mod replay;
 mod rom;
@@ -199,6 +201,29 @@ enum ReplayCmd {
         states_dir: Option<PathBuf>,
         #[arg(long)]
         jobs: Option<usize>,
+    },
+    /// A run from power on as an FCEUX movie (`.fm2`): one line a frame, both controllers, the RESET button. FILE
+    /// is a TFREPLAY or a TFMOVIE; one with memory edits, savestates loaded or another start is refused.
+    ToFm2 {
+        file: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// A run from power on as a movie of Mesen 2's own (`.mmo`), with its settings: Mesen plays no `.fm2`. A run
+    /// recorded in the console's second timing (`TRIFORCE_ZCORE_TIMING=2`) plays there line for line. FILE as
+    /// `to-fm2`'s; one of the first timing, or that presses RESET, is refused.
+    ToMmo {
+        file: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+    /// An FCEUX movie (`.fm2`, text) of our ROM from power on, played on zcore and written as a TFREPLAY (or, with
+    /// an output named `*.tfmovie`, as a TFMOVIE, which has neither controller 2 nor RESET). Emulators boot a
+    /// frame or so apart: a movie that goes wrong at once wants an input line added or taken away at its start.
+    FromFm2 {
+        file: PathBuf,
+        #[arg(short, long)]
+        out: PathBuf,
     },
     /// List what the agent was steered to (TARGETS, version 2): one line per objective change, with the room it
     /// was in ("8:0x4c frame 140213: MOVE {bomb-wall N (15, 2)} -> 8:0x3c"); `--masks` adds the mask's changes,
@@ -759,6 +784,7 @@ fn replay_cmd(cmd: ReplayCmd, rom: &rom::RomInfo) -> Result<i32> {
                 },
             };
             println!("version:  {}", replay.version());
+            println!("timing:   {}", replay.meta()?.get("timing").and_then(|t| t.as_str()).unwrap_or("V1"));
             println!("frames:   {}", replay.frames());
             println!("ending:   {}", replay.ending_name());
             println!("source:   {source}");
@@ -809,6 +835,18 @@ fn replay_cmd(cmd: ReplayCmd, rom: &rom::RomInfo) -> Result<i32> {
         }
         ReplayCmd::Targets { file, room, masks, decisions } => {
             replay_targets(&read_replay(&file)?, room.as_deref(), masks, decisions)?;
+            Ok(0)
+        }
+        ReplayCmd::ToFm2 { file, out } => {
+            fm2::write(rom, &file, &out)?;
+            Ok(0)
+        }
+        ReplayCmd::ToMmo { file, out } => {
+            mmo::write(rom, &file, &out)?;
+            Ok(0)
+        }
+        ReplayCmd::FromFm2 { file, out } => {
+            fm2::read(rom, &file, &out)?;
             Ok(0)
         }
         ReplayCmd::Sound { file, out, from, frames, check, states_dir } => {

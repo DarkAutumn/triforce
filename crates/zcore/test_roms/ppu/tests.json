@@ -184,7 +184,7 @@
     "name": "spr_overflow_obscure",
     "frames": [
       {
-        "number": 22,
+        "number": 30,
         "hash": 7930864775209885475
       }
     ]
@@ -301,8 +301,8 @@
     "name": "vbl_nmi_suppression",
     "frames": [
       {
-        "number": 165,
-        "hash": 11565747234567092543
+        "number": 175,
+        "hash": 11113820737471414206
       }
     ]
   },
@@ -319,8 +319,8 @@
     "name": "vbl_timing",
     "frames": [
       {
-        "number": 153,
-        "hash": 8016893805681573651
+        "number": 160,
+        "hash": 1711131072439883698
       }
     ]
   },
@@ -490,6 +490,7 @@
   },
   {
     "name": "scanline",
+    "timing": "V1",
     "frames": [
       {
         "number": 10,

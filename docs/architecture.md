@@ -3961,6 +3961,16 @@ A record at frame `k` applies after input frame `k - 1` and before input frame `
   source's frames machine for machine (`crates/replay/tests/player.rs`, `crates/tools/tests/cli.rs`); `tf replay
   info` prints its `clip:`. Like any replay from a state it starts silent, and unwatched: its START is cut by the
   emulator alone and carries no watch.
+- **FCEUX movies.** `tf replay to-fm2 FILE -o OUT.fm2` writes a run from power on (a TFREPLAY or a TFMOVIE) as an
+  `.fm2`, which other emulators read: a line a frame with both controllers and the RESET button. A run with memory
+  edits, savestates loaded or another start is refused. `tf replay from-fm2 FILE.fm2 -o OUT` plays a movie of our
+  ROM on zcore and writes it as a TFREPLAY that verifies, or as a TFMOVIE when OUT ends in `.tfmovie`
+  (`crates/tools/src/fm2.rs`). Both formats start a frame at vertical blank; emulators boot a frame or so apart,
+  so a foreign movie may want an input line taken away at its start (TASVideos 3232, made on FCEUX: one). A long
+  movie may part later too: the sample channel's fetches disturb controller reads as on a console, the game reads
+  again and a full frame then lags where another emulator's does not. `tf replay to-mmo FILE -o OUT.mmo` writes the
+  same runs as a movie of Mesen 2's own (`crates/tools/src/mmo.rs`), which plays no `.fm2`: a run recorded in the
+  console's second timing is the same there, cycle for cycle (below, "Timing").
 - **Compatibility.** `REPLAY_VERSION` is its own integer, bumped by every format change (the owner, Nov 23:
   replays never need to be readable by older readers); a reader refuses a newer version by name and reads every
   older one. `corpus/replays/` holds recorded replays that must keep verifying (`AGENTS.md`, Versioning).
@@ -4706,6 +4716,57 @@ depend on it.
 It is kept true by a test of every unit beside the interpreter, by the committed goldens on both engines, and by whole
 games in `check` once a version. The design, the rules of a hand-over, the picture chip's shortcuts and what to do when
 zcore changes: `docs/units.md`. What it costs and gains: `docs/performance.md`, "zcore speed (Dec 25)".
+
+## The console's timing (`crates/zcore/src/timing.rs`; Dec 25)
+
+A console has one of two timings, a property of the `ZCore` like its engine and never of its `MachineState`: a state of
+either plays on in either. `V2` is made so that a run recorded here plays on MesenCE 2.2.1, the emulator speedrunners
+use, as the plain movie it is (`tf replay to-mmo`).
+
+| `TRIFORCE_ZCORE_TIMING` | `zcore::Timing` | |
+|---|---|---|
+| unset, `1` | `V1` | TetaNES' start and rules: every run recorded before replay version 9 |
+| `2` | `V2` | Mesen's start, and the rules in which `V1` differs from it |
+
+- **The start:** the picture stands five dots further at the first instruction; the first pre-render line is whole and the
+  second a dot short, where `V1` has it the other way; the sample timer ticks two CPU cycles sooner.
+- **The rules,** all about the sample channel (DMC): a byte that comes after an output cycle ended waits for the end of the
+  next; a fetch that holds up a read of `$4000-$401F` reads the register its own address names too, so a sample at `$xx16`
+  costs no button and one at `$xx17` costs the other pad one; a channel switched off stops two or three cycles later; an
+  output cycle that ends while a channel starts asks for nothing. And one rule that is Mesen's and not the chip's: the
+  sprite 0 flag falls one dot early.
+- **One rule is a switch of its own, off:** `Dmc::RELOAD_TAKES_NEW_RATE`. When the game writes a sample's rate (`$4010`) in
+  the very cycle the sample timer reloads, a console takes the new rate (AccuracyCoin, "DMC Reload Timing") and MesenCE
+  2.2.1 the old one. `V2` does as Mesen while it is off. Four games in five meet it, about twice each. With the
+  console's rule 150 of 264 won `V2` games, played as plain movies, no longer reach Zelda; so runs recorded with it on
+  would no longer play on Mesen, and turning it is a new timing with a name of its own.
+- **Replays** name it (META `timing`; none: `V1`) and `Player::open` powers on that console. `stitch` refuses two that
+  differ. `ZCore::power_on_as` picks it for one console, `ZCore::power_on` takes the process's; a manifest names it.
+- **Power-on idle states** are walked on the console they are for: `power_on/` for `V1`, `power_on_v2/` for `V2`. Without
+  the files a run idles from power on.
+- **What was measured** (Dec 25): at `V1` the record plays as before in all 135,926 frames. A whole game as a plain movie
+  is the same on `V2` and MesenCE 2.2.1, lag frame for lag frame. 2.0.6.0 wins as often on either: 882 and 880 of the
+  same 1,000 seeds.
+
+**How a generation switches to `V2`.** Nothing of it is done; every default is `V1`.
+
+1. `Timing::default` becomes `V2`. From there every console a process powers on is one: training, chains, play, recordings.
+2. The power-on idle states: `python -m triforce.entry_states idle` writes the 65 files into `power_on_v2/`.
+3. The start states: both walks anew, `d3first`'s and the 100% route's, each from power on on `V2`, for the rule that a
+   route's states come from one real walk. Harvested states and tracks can stay as starts: a state holds no timing.
+   The files don't say which console walked them: keep a walk in a folder of its own, with its harvest's record.
+4. The committed goldens (`corpus/golden/`) and the pinned digests of tests that power on: written anew, once, in the
+   commit that turns the default. A TFMOVIE names no timing and plays on the process's console: look at each corpus
+   movie once on `V2`, that it still does what its name says (`power_on_to_start` first; others start from it).
+5. The tests' idle states: with `power_on_v2/` there, `crates/env/tests/power_on_idle.rs` and
+   `tests/test_entry_states.py` check them, and `crates/pool/tests/zelda.rs` may use them again.
+6. Runs in flight: a chain begun on one timing is finished on it. A continuation on the other can't be joined to it.
+7. Nothing for old recordings: a replay of version 8 or older, or one that names `V1`, plays on a `V1` console. That needs
+   `V1`'s code for as long as they are to play.
+8. The networks need no training for it.
+
+The evidence for each rule, and where the chips and Mesen disagree: `~/zelda/movie-check.md`, "The Mesen difference,
+explained".
 
 ## Emulator verification (`tf`, `corpus/`)
 

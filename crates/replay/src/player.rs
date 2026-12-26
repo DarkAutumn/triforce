@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use zcore::state_file::{self, StateFormatError};
 use zcore::tracks::{Mix, Tracks};
-use zcore::{MachineState, Rom, ZCore};
+use zcore::{MachineState, Rom, Timing, ZCore};
 
 use crate::edit::{Rewrite, Window, rewrite};
 use crate::format::{Edit, Event, ReplayError, Source, StateKind, file_hash, format_error};
@@ -106,7 +106,13 @@ impl Player {
         if replay.rom_sha1() != rom.payload_sha1() {
             return Err(ReplayError::Source("the replay was recorded on a different ROM".into()));
         }
-        let mut nes = ZCore::power_on(rom.clone());
+        let timing = match replay.meta()?.get("timing") {
+            None => Timing::V1,
+            Some(name) => name.as_str().and_then(Timing::from_name).ok_or_else(|| {
+                ReplayError::Source(format!("the replay was recorded in timing {name}, which this build doesn't know"))
+            })?,
+        };
+        let mut nes = ZCore::power_on_as(rom.clone(), timing);
         match replay.source()? {
             Source::PowerOn { .. } => {}
             Source::File { name, file_hash: recorded } => {

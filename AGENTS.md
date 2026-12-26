@@ -786,6 +786,11 @@ Other agents can skip this section: these rules are the lead's own duties.
   manifest and a replay's META say which (`zcore`). A change to a chip in zcore is judged by the goldens on both engines; a
   change to the counters or deadlines changes `units.rs` too. Once a version, play some of its official games in `check`
   (docs/performance.md "Zelda's own code as Rust").
+- **The console's timing (Dec 25): `V1` is every default; `V2` is built and off** (`zcore::Timing`,
+  `TRIFORCE_ZCORE_TIMING=1|2`; docs/architecture.md, "The console's timing"). `V2` starts and runs as MesenCE 2.2.1, so
+  a run plays there as the plain movie it is (`tf replay to-mmo`). A replay names its timing (version 9; older ones are
+  `V1`) and plays on that console; a state holds none. The next generation turns the default, with the steps listed
+  there. A change to a chip is judged on both timings and both engines.
 - Tests: `triforce job test SUITE... --agent A --task T [--build] [--timeout 60m]`, the suites `python` (`pytest -q -n 8
   --dist worksteal tests`: eight processes, pytest-xdist; about a minute on a quiet machine, 7 minutes in one process:
   `-- -n 0`), `asm` (`pytest -q zelda-asm/tools`), `check` (`asm.py check`), `rust` (`cargo test --profile release-tests

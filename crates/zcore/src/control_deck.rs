@@ -9,6 +9,7 @@ use crate::{
     common::ResetKind,
     input::{Joypad, Player},
     mapper,
+    timing::Timing,
     video::{Frame, Video, VideoFilter},
 };
 use bitflags::bitflags;
@@ -291,6 +292,11 @@ impl ControlDeck {
         self.bus.input.joypad_mut(slot)
     }
 
+    /// Which console this is, for a ROM not loaded yet.
+    pub const fn set_timing(&mut self, timing: Timing) {
+        self.bus.timing = timing;
+    }
+
     /// Set the video filter for frame buffer output when calling [`ControlDeck::frame_buffer`].
     #[inline]
     pub const fn set_filter(&mut self, filter: VideoFilter) {
@@ -459,12 +465,13 @@ mod tests {
         let target = pc_after(100);
 
         let mut deck = spritecans();
+        let frame = deck.frame_number();
         assert!(
             deck.clock_frame_until(|bus| bus.cpu.pc == target)
                 .expect("clocks")
         );
         assert_eq!(deck.bus().cpu.pc, target);
-        assert_eq!(deck.frame_number(), 0, "the frame was clocked to the end");
+        assert_eq!(deck.frame_number(), frame, "the frame was clocked to the end");
     }
 
     /// Stopping is between instructions and nothing else, so a run broken in the middle ends up

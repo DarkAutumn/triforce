@@ -10,7 +10,7 @@ use replay::{
 };
 use serde_json::{Map, json};
 use zcore::tracks::{Mix, Tracks};
-use zcore::{Rom, ZCore, state_file};
+use zcore::{Rom, Timing, ZCore, state_file};
 
 const START: u8 = 0x08;
 
@@ -139,6 +139,54 @@ fn a_restored_mark_plays_on_as_playing_straight() {
         }
         assert!(!player.step(false).unwrap());
     }
+}
+
+/// The recording `bytes` with its META's console timing written over (the names are equally long).
+fn named(bytes: &[u8], timing: &str) -> Replay {
+    let mine = format!("\"timing\":\"{}\"", Timing::default().name()).into_bytes();
+    let at = bytes.windows(mine.len()).position(|w| w == mine).expect("META names the timing");
+    let mut bytes = bytes.to_vec();
+    bytes[at..at + mine.len()].copy_from_slice(format!("\"timing\":\"{timing}\"").as_bytes());
+    Replay::parse(bytes).unwrap()
+}
+
+/// A replay plays on the console it names, whatever the process powers on: here the clocks at the first frame tell
+/// the two apart. One that names none is of `V1`; a name this build doesn't know is refused; two consoles' runs
+/// don't join.
+#[test]
+fn a_replay_plays_in_the_timing_it_names() {
+    let Some(rom) = rom() else { return };
+    let (bytes, _) = power_on_replay(&rom);
+    for timing in [Timing::V1, Timing::V2] {
+        let mut player = Player::open(rom.clone(), named(&bytes, timing.name()), &no_files).unwrap();
+        assert_eq!(player.nes().timing(), timing);
+        assert!(player.step(false).unwrap());
+        let mut nes = ZCore::power_on_as(rom.clone(), timing);
+        nes.run_frame(0, false);
+        assert!(state_file::machines_equal(&player.nes().snapshot(), &nes.snapshot()), "{timing:?}");
+    }
+    let cut = truncate(&named(&bytes, "V2"), 1).unwrap();
+    assert_eq!(Replay::parse(cut).unwrap().meta().unwrap()["timing"], "V2", "a cut keeps the name");
+
+    let old = Replay::parse(std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/replays/v7-up-a-continue.tfreplay")).unwrap());
+    assert_eq!(Player::open(rom.clone(), old.unwrap(), &no_files).unwrap().nes().timing(), Timing::V1);
+    let unknown = Player::open(rom.clone(), named(&bytes, "V9"), &no_files).map(|_| ());
+    assert!(matches!(&unknown, Err(ReplayError::Source(why)) if why.contains("V9")), "{unknown:?}");
+
+    let mut second = Recorder::new(Arc::new(RecordOptions { embed_start: true, ..RecordOptions::default() }));
+    let first = Replay::parse(bytes).unwrap();
+    let mut player = Player::open(rom.clone(), first.clone(), &no_files).unwrap();
+    while player.step(false).unwrap() {}
+    player.finish().unwrap();
+    let start = state_file::encode(&rom, &player.nes().snapshot(), 0);
+    second.set_source(Source::Embedded);
+    second.state(StateKind::Start, Context::default(), &start);
+    let second = second.finish(0, Ending::default(), Context::default(), &start);
+    let same = |a: &[u8], b: &[u8]| state_file::same_machine(&rom, a, b).unwrap();
+    assert!(stitch(&first, &named(&second, Timing::default().name()), &same).is_ok());
+    let other = if Timing::default() == Timing::V1 { "V2" } else { "V1" };
+    let refused = stitch(&first, &named(&second, other), &same);
+    assert!(matches!(&refused, Err(e) if e.to_string().contains("timing")), "{:?}", refused.map(|_| ()));
 }
 
 /// A RESET event (version 3) presses the console's RESET before its frame's edits: a recording with one between

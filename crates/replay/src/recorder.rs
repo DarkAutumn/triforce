@@ -382,6 +382,10 @@ impl Recorder {
         }
         meta.insert("actions".into(), actions_meta(self.distribution.unwrap_or(actions::DISTRIBUTION)));
         meta.extend(std::mem::take(&mut self.meta));
+        // The console a run from power on needs again: this process's, as every one that is recorded
+        // (`ZCore::power_on`; only the player powers another on).
+        #[cfg(feature = "zcore")]
+        meta.insert("timing".into(), json!(zcore::Timing::default().name()));
         let meta = serde_json::to_vec(&Value::Object(meta)).expect("JSON serializes");
 
         let mut runs = Runs::default();

@@ -114,7 +114,8 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
 from . import jobs
-from ._native import DEFAULT_ROUTE, AcceptSpec, Explorer, Game, Snapshot, game_rooms, power_on_idle_states, state_info
+from ._native import (DEFAULT_ROUTE, IDLE_STATES_DIR, AcceptSpec, Explorer, Game, Snapshot, game_rooms,
+                      power_on_idle_states, state_info)
 from ._native import route_alternates, route_namespace, route_state
 from ._native import route_steps as native_route_steps
 from ._native import routes as native_routes
@@ -302,8 +303,9 @@ def write_start_state(out: str = STATES_DIR, max_frames: int = 600) -> str:
 
 def write_idle_states(out: Optional[str] = None) -> List[str]:
     """Writes the power-on idle states (``_native.power_on_idle_states``) as ``<out>/<name>.state``, atomically;
-    ``out`` defaults to ``<states dir>/power_on``, where power-on runs look for them.  Returns the paths."""
-    out = out or os.path.join(STATES_DIR, 'power_on')
+    ``out`` defaults to ``<states dir>/power_on`` (``power_on_v2`` in the console's second timing), where power-on
+    runs look for them.  Returns the paths."""
+    out = out or os.path.join(STATES_DIR, IDLE_STATES_DIR)
     os.makedirs(out, exist_ok=True)
     paths = []
     for name, data in power_on_idle_states():

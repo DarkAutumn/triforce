@@ -171,6 +171,11 @@ pub fn stitch(
     if meta_a.get("tables") != meta_b.get("tables") {
         return differ("tables");
     }
+    // A replay without it is of `V1`.
+    let timing = |meta: &Map<String, Value>| meta.get("timing").and_then(Value::as_str).unwrap_or("V1").to_owned();
+    if timing(&meta_a) != timing(&meta_b) {
+        return differ("timing");
+    }
     let Some(frames) = a.frames().checked_add(b.frames()) else {
         return stitch_error("the joined replay would run past 2^32 frames");
     };

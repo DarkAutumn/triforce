@@ -6,7 +6,7 @@
 // tools that digest machine state, not a stable surface - see the module docs on `apu`.
 #![allow(missing_docs)]
 
-use crate::common::ResetKind;
+use crate::{common::ResetKind, timing::Timing};
 use serde::{Deserialize, Serialize};
 
 /// The DMC's timer and sample reader: when it asks the CPU for a sample byte (DMA), the bytes
@@ -44,7 +44,8 @@ pub struct Dmc {
     pub sample_length: u16,
     /// Whether the sample buffer is empty.
     pub buffer_empty: bool,
-    /// Cycles until the fetch a `$4015` enable starts (0: none pending).
+    /// Cycles until a `$4015` write takes effect (0: none pending): an enable's fetch, or with [`Dmc::STOPS`] a
+    /// disable. [`Dmc::HOLDS`] stands beside the count of an enable that keeps an output cycle from asking for a byte.
     pub init: u8,
     /// Bits left in the current output cycle.
     pub bits_remaining: u8,
@@ -57,6 +58,18 @@ impl Default for Dmc {
 }
 
 impl Dmc {
+    /// In `init`: the channel stops when the count ends ([`Timing::V2`]).
+    pub const STOPS: u8 = 0x80;
+    /// In `init`: an output cycle that ends before the count asks for no byte, the count's end will ([`Timing::V2`]).
+    pub const HOLDS: u8 = 0x40;
+    /// Whether a `$4010` write in the very cycle the timer reloads gives that reload the new rate, in [`Timing::V2`].
+    ///
+    /// On a console it does (AccuracyCoin, "DMC Reload Timing"). In MesenCE 2.2.1 it doesn't, and `V2` is there so that
+    /// a run plays on Mesen as here. Four games of Zelda in five meet it, about twice each, and more than half of the won
+    /// ones then no longer play as recorded. So this is the owner's to turn, and turned it is a timing of its own
+    /// (`docs/architecture.md`, "The console's timing").
+    pub const RELOAD_TAKES_NEW_RATE: bool = false;
+
     const PERIOD_TABLE_NTSC: [u16; 16] = [
         428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54,
     ];
@@ -117,9 +130,14 @@ impl Dmc {
     }
 
     /// $4010 flags and rate.
-    pub const fn write_timer(&mut self, val: u8) {
+    pub fn write_timer(&mut self, val: u8, timing: Timing) {
         self.irq_enabled = val & 0x80 == 0x80;
         self.loops = val & 0x40 == 0x40;
+        // A full counter was reloaded in this cycle. (Or it came down from a slower rate, the second change of rate within
+        // one period: the game writes this register at most once a frame.)
+        if Self::RELOAD_TAKES_NEW_RATE && timing == Timing::V2 && self.counter == self.period {
+            self.counter = Self::period(val);
+        }
         self.period = Self::period(val);
         if !self.irq_enabled {
             self.irq_pending = false;
@@ -137,22 +155,42 @@ impl Dmc {
     }
 
     /// $4015 bit 4. `cycle` is the CPU cycle of the write: an enable that has to fetch does so
-    /// 2 or 3 cycles later, by its parity.
-    pub const fn set_enabled(&mut self, enabled: bool, cycle: u32) {
+    /// 2 or 3 cycles later, by its parity. In [`Timing::V2`] a disable too takes that long.
+    pub fn set_enabled(&mut self, enabled: bool, cycle: u32, timing: Timing) {
+        let delay = if cycle & 0x01 == 0x00 { 2 } else { 3 };
         if !enabled {
-            self.bytes_remaining = 0;
+            match timing {
+                Timing::V1 => self.bytes_remaining = 0,
+                Timing::V2 if self.init & Self::STOPS == 0 => self.init = Self::STOPS | delay,
+                Timing::V2 => (),
+            }
         } else if self.bytes_remaining == 0 {
             self.init_sample();
-            self.init = if cycle & 0x01 == 0x00 { 2 } else { 3 };
+            self.init = match timing {
+                Timing::V1 => delay,
+                Timing::V2 => Self::HOLDS | delay,
+            };
         }
     }
 
-    /// One cycle of an enable's fetch countdown (`init` above zero).
+    /// One cycle of the countdown to a `$4015` write's effect (`init` above zero).
     pub const fn clock_init(&mut self) {
         self.init -= 1;
-        if self.init == 0 && self.buffer_empty && self.bytes_remaining > 0 {
+        if self.init & !(Self::STOPS | Self::HOLDS) > 0 {
+            return;
+        }
+        if self.init & Self::STOPS != 0 {
+            self.bytes_remaining = 0;
+        } else if self.buffer_empty && self.bytes_remaining > 0 {
             self.dma_pending = true;
         }
+        self.init = 0;
+    }
+
+    /// Whether a disable has yet to take effect.
+    #[must_use]
+    pub const fn stopping(&self) -> bool {
+        self.init & Self::STOPS != 0
     }
 
     /// The APU cycle from which the DMC has something to do: every cycle of an enable's
@@ -207,7 +245,7 @@ impl Dmc {
             self.bits_remaining = 8;
             if !self.buffer_empty {
                 self.buffer_empty = true;
-                if self.bytes_remaining > 0 {
+                if self.bytes_remaining > 0 && self.init & Self::HOLDS == 0 {
                     self.dma_pending = true;
                 }
             }
@@ -284,9 +322,10 @@ mod tests {
                 clock_by_expiries(&mut by_expiries, target);
                 assert_eq!(format!("{at_once:?}"), format!("{by_expiries:?}"));
                 let (rate, enable) = (draw(16) as u8, draw(2) == 0);
+                let timing = [Timing::V1, Timing::V2][draw(2) as usize];
                 for dmc in [&mut at_once, &mut by_expiries] {
-                    dmc.write_timer(rate);
-                    dmc.set_enabled(enable, target);
+                    dmc.write_timer(rate, timing);
+                    dmc.set_enabled(enable, target, timing);
                 }
             }
         }

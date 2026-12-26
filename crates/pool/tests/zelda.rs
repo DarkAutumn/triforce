@@ -133,8 +133,11 @@ impl StateStore<MachineState> for TfzStore {
         Ok(ZCore::power_on(rom().ok_or_else(|| state_error("ROM not found"))?).snapshot())
     }
 
-    /// The checked-in idle states (`triforce/states/power_on`).
+    /// The checked-in idle states (`triforce/states/power_on`); the console's second timing has none yet.
     fn power_on_idle(&self, frames: u32) -> Result<Option<MachineState>, EnvError> {
+        if ZCore::power_on(rom().ok_or_else(|| state_error("ROM not found"))?).timing() == zcore::Timing::V2 {
+            return Ok(None);
+        }
         Ok(Some(self.load(&zelda::power_on::idle_state_name(frames))?.machine))
     }
 }

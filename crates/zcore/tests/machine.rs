@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use zcore::{Rom, ZCore, state_file};
+use zcore::{Rom, Timing, ZCore, state_file};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -432,16 +432,18 @@ fn trace_hook_observes_without_changing_anything() {
 /// Pins the `postcard` body of the power-on state (not the zstd file, whose bytes a zstd upgrade may
 /// change): any change to `MachineState`'s layout or to the power-on state changes it and must bump
 /// `state_file::VERSION` with a decoder for the version before (then update this digest). Version 7 did not
-/// change it (sections beside the machine): the digest is version 6's.
+/// change it (sections beside the machine): `V1`'s digest is version 6's.
 #[test]
 fn power_on_state_body_is_pinned() {
     let Some(rom) = rom() else { return };
-    let body = postcard::to_allocvec(&ZCore::power_on(rom.clone()).snapshot()).unwrap();
     assert_eq!((state_file::OLDEST_VERSION, state_file::VERSION), (6, 7));
-    assert_eq!(
-        blake3::hash(&body).to_hex().as_str(),
-        "6d71c4d4481ba5590740e2c14198d3c22694a91ba7a3edc0e4f485b5738ba0d4"
-    );
+    for (timing, digest) in [
+        (Timing::V1, "6d71c4d4481ba5590740e2c14198d3c22694a91ba7a3edc0e4f485b5738ba0d4"),
+        (Timing::V2, "dcdf8f10e79b06dc6d16274dad2e34a664dc0f4bca0f73ad44947dd607b386ae"),
+    ] {
+        let body = postcard::to_allocvec(&ZCore::power_on_as(rom.clone(), timing).snapshot()).unwrap();
+        assert_eq!(blake3::hash(&body).to_hex().as_str(), digest, "{timing:?}");
+    }
 }
 
 /// Mid-game pins, sensitive to field order and meaning where the power-on state is all zeros:

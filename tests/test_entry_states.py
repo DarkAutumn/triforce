@@ -157,7 +157,9 @@ def test_idle_writes_the_shipped_power_on_idle_states(tmp_path, capsys):
     written = sorted(p.name for p in tmp_path.iterdir())
     assert written == sorted(names)
     assert capsys.readouterr().out.splitlines() == [str(tmp_path / name) for name in names]
-    shipped = REPO_STATES_DIR / 'power_on'
+    shipped = REPO_STATES_DIR / native.IDLE_STATES_DIR
+    if not shipped.is_dir():
+        pytest.skip(f'{shipped.name}: the second timing has no idle states yet')
 
     def machine(path):
         data = path.read_bytes()

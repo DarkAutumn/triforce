@@ -22,8 +22,10 @@ pub const MAGIC: &[u8; 8] = b"TFREPLAY";
 /// was pressed (the Up+A trick): a replay that never pressed one is byte for byte what version 6 wrote but the
 /// version number, and an earlier version has nothing pressed on controller 2.  Version 8 (action schema 5, the
 /// split swing): META `actions` names SWORD's and BEAMS' forms (`forms`, [`actions::FORMS`]), the names their third
-/// head indexes; a replay without `forms` (version 7 and earlier) has plain swings only.
-pub const REPLAY_VERSION: u32 = 8;
+/// head indexes; a replay without `forms` (version 7 and earlier) has plain swings only.  Version 9 (the console's
+/// second timing): META `timing` names the `zcore::Timing` of the console that recorded, and the player powers on
+/// that one; a replay without `timing` (version 8 and earlier) is of `V1`.
+pub const REPLAY_VERSION: u32 = 9;
 
 pub(crate) const HEADER_LEN: usize = 48;
 pub(crate) const ENTRY_LEN: usize = 32;

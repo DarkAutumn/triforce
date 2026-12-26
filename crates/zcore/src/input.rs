@@ -6,7 +6,7 @@
 //! Up=0x10, Down=0x20, Left=0x40, Right=0x80), set by the caller as it is; opposing D-Pad
 //! directions are not filtered.
 
-use crate::bus::Bus;
+use crate::{bus::Bus, timing::Timing};
 #[cfg(test)]
 use crate::common::ResetKind;
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,21 @@ impl JoypadBtn {
 pub struct Input {
     /// The two controller ports.
     pub joypads: [Joypad; 2],
+    /// The last $4016/$4017 read, which one in the very next cycle continues.
+    //
+    // Not in a state file: those are taken between instructions, and an instruction's first cycle
+    // fetches its opcode.
+    #[serde(skip)]
+    last_read: Option<PortRead>,
+}
+
+/// One $4016/$4017 read.
+#[derive(Debug, Copy, Clone)]
+struct PortRead {
+    player: Player,
+    /// The CPU cycle it took.
+    cycle: u32,
+    val: u8,
 }
 
 impl Input {
@@ -75,12 +90,30 @@ impl Input {
     pub const fn new() -> Self {
         Self {
             joypads: [Joypad::new(); 2],
+            last_read: None,
         }
     }
 
     /// Mutably borrows one port's controller, which is how buttons are set.
     pub const fn joypad_mut(&mut self, player: Player) -> &mut Joypad {
         &mut self.joypads[player as usize]
+    }
+
+    /// Reads one controller port on a CPU cycle, as [`Input::read_port`] unless the cycle before
+    /// read the same port.
+    ///
+    /// The CPU holds the port's clock line low through reads in consecutive cycles, so an NES-001's
+    /// controllers shift once for all of them. That happens when a DMA repeats the read it halted,
+    /// or in an instruction such as `SLO $4016,X`.
+    ///
+    /// See: <https://www.nesdev.org/wiki/Controller_reading_code#DPCM_conflict>
+    const fn read_port_on(&mut self, player: Player, cycle: u32) -> u8 {
+        let val = match self.last_read {
+            Some(last) if last.player as u8 == player as u8 && cycle.wrapping_sub(last.cycle) == 1 => last.val,
+            _ => self.read_port(player),
+        };
+        self.last_read = Some(PortRead { player, cycle, val });
+        val
     }
 
     /// Reads one controller port, shifting its register on.
@@ -98,6 +131,12 @@ impl Input {
     pub const fn write(&mut self, val: u8) {
         self.joypads[0].write(val);
         self.joypads[1].write(val);
+        self.last_read = None;
+    }
+
+    /// The CPU's cycles start over: no read to come continues the last one.
+    pub const fn forget_last_read(&mut self) {
+        self.last_read = None;
     }
 
     /// Resets input state.
@@ -112,7 +151,14 @@ impl Input {
 impl Bus {
     /// Reads $4016/$4017 for one port, shifting the controller's register on.
     pub(crate) const fn input_read(&mut self, player: Player) -> u8 {
-        self.state.input.read_port(player) | 0x40
+        let cycle = self.state.cpu.cycle;
+        // Nobody drives the upper three lines: they keep the byte before, the address's high one but after a sample
+        // fetch that shared the bus (`Bus::sample_read`).
+        let upper = match self.timing {
+            Timing::V1 => 0x40,
+            Timing::V2 => self.state.open_bus & 0xE0,
+        };
+        self.state.input.read_port_on(player, cycle) | upper
     }
 
     /// Reads $4016/$4017 without shifting.
@@ -192,5 +238,48 @@ impl Joypad {
         self.buttons = 0;
         self.index = 0;
         self.strobe = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A console whose port one holds A and Select, just strobed.
+    fn strobed() -> Bus {
+        let mut bus = Bus::default();
+        bus.timing = Timing::V1;
+        bus.input.joypads[0].press(JoypadBtn::A);
+        bus.input.joypads[0].press(JoypadBtn::Select);
+        bus.write(0x4016, 0x01);
+        bus.write(0x4016, 0x00);
+        bus
+    }
+
+    #[test]
+    fn port_reads_in_consecutive_cycles_shift_once() {
+        let mut bus = strobed();
+        for _ in 0..3 {
+            assert_eq!(bus.read(0x4016), 0x41, "A, held");
+        }
+        // The other port has a clock line of its own, and its read ends the run.
+        assert_eq!(bus.read(0x4017), 0x40);
+        assert_eq!(bus.read(0x4016), 0x40, "B");
+        let _ = bus.read(0x0000);
+        assert_eq!(bus.read(0x4016), 0x41, "Select");
+    }
+
+    /// `SLO $4016,X` reads its address twice before it writes.
+    #[test]
+    fn read_modify_write_shifts_a_pad_once() {
+        let mut bus = strobed();
+        for (addr, val) in [(0x0010, 0x1F), (0x0011, 0x16), (0x0012, 0x40)] {
+            bus.cpu_bus_write(addr, val);
+        }
+        bus.cpu.pc = 0x0010;
+        bus.cpu.x = 0;
+        bus.input.joypads[0].buttons = 0;
+        bus.clock_instr();
+        assert_eq!(bus.input.joypads[0].index, 1);
     }
 }

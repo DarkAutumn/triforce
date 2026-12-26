@@ -15,10 +15,13 @@ pub enum ResetKind {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::{
+        bus::Bus,
+        cart::Cart,
         common::ResetKind,
         control_deck::{Config, ControlDeck},
         input::{JoypadBtn, Player},
         ppu::size,
+        timing::Timing,
         video::VideoFilter,
     };
     use anyhow::Context;
@@ -103,6 +106,9 @@ pub(crate) mod tests {
     #[must_use]
     struct RomTest {
         name: String,
+        /// The console it runs on ([`Timing::name`]), when its pictures are that one's; else the process's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timing: Option<String>,
         frames: Vec<TestFrame>,
     }
 
@@ -222,13 +228,16 @@ pub(crate) mod tests {
         Ok((file, tests))
     }
 
-    fn load_control_deck<P: AsRef<Path>>(path: P) -> ControlDeck {
+    fn load_control_deck<P: AsRef<Path>>(path: P, timing: Option<&str>) -> ControlDeck {
         let path = path.as_ref();
         let mut rom = BufReader::new(File::open(path).expect("failed to open path"));
         let mut deck = ControlDeck::with_config(Config {
             filter: VideoFilter::Pixellate,
             ..Default::default()
         });
+        if let Some(name) = timing {
+            deck.set_timing(Timing::from_name(name).expect("a timing's name"));
+        }
         deck.load_rom(path.to_string_lossy(), &mut rom)
             .expect("failed to load rom");
         deck
@@ -338,7 +347,7 @@ pub(crate) mod tests {
             .with_extension("nes");
         assert!(rom.exists(), "No test rom found for {rom:?}");
 
-        let mut deck = load_control_deck(&rom);
+        let mut deck = load_control_deck(&rom, test.timing.as_deref());
         let mut results = Vec::new();
         let mut tones = ToneCounter::default();
         assert!(!test.frames.is_empty(), "No test frames found for {rom:?}");
@@ -875,4 +884,66 @@ pub(crate) mod tests {
         square,
         triangle,
     );
+
+    /// `AccuracyCoin`'s tests of the DMC, its DMA and the pads, on both timings: the byte each leaves on page 4. The
+    /// low two bits are 1 for a pass and 2 for a failure; the rest is the behaviour it found (there are several
+    /// right ones, by the chip's revision) or the number of the check that failed.
+    ///
+    /// The program was made for an RP2A03G and an RP2C02G. Its README names the checks. `DMA + $2002 Read` is left
+    /// out: it lines itself up by the frame IRQ flag that a `$4015` read clears an APU cycle later on the chip and at
+    /// once here, so whether it passes depends on the cycle it starts on.
+    ///
+    /// See: <https://github.com/100thCoin/AccuracyCoin> (commit `df7b38b3`; MIT, `AccuracyCoin-LICENSE.txt`)
+    #[test]
+    fn accuracy_coin() {
+        const fn failed(check: u8) -> u8 {
+            check << 2 | 2
+        }
+        // (test, where its result is, V1, V2)
+        const RESULTS: [(&str, u16, u8, u8); 15] = [
+            ("DMA + Open Bus", 0x046C, 1, 1),
+            ("DMA + $2007 Read", 0x044C, 1, 1),
+            ("DMA + $2007 Write", 0x044F, 1, 1),
+            ("DMA + $4015 Read", 0x045D, 1, 1),
+            ("DMA + $4016 Read", 0x045E, 5, 5),
+            // The byte a pad and the sample leave on the bus together.
+            ("DMC DMA Bus Conflicts", 0x046B, failed(2), 1),
+            ("DMC DMA + OAM DMA", 0x0477, 1, 1),
+            ("Explicit DMA Abort", 0x0479, failed(2), 1),
+            // Samples of one byte. Zelda's shortest is 161.
+            ("Implicit DMA Abort", 0x0478, failed(2), failed(2)),
+            ("Delta Modulation Channel", 0x046A, failed(21), 1),
+            ("Controller Clocking", 0x047A, failed(7), 5),
+            ("DMA Landing on Write", 0x0496, 5, 5),
+            // A `$4010` write on the cycle the timer reloads: the chip takes the new period. Zelda can meet it, and V2
+            // keeps the old one as Mesen does, so that a run plays there as here.
+            ("DMC Reload Timing", 0x0497, failed(1), if crate::apu::dmc::Dmc::RELOAD_TAKES_NEW_RATE { 1 } else { failed(1) }),
+            // A `$4015` read clears the frame IRQ flag an APU cycle later on the chip. Zelda never reads `$4015`.
+            ("Frame Counter IRQ", 0x0467, failed(7), failed(7)),
+            ("DMC Playback Rate", 0x0498, 1, 1),
+        ];
+        /// `RunningAllTests`, and how many have run once it falls.
+        const RUNNING: u16 = 0x0035;
+        const RUN: u16 = 0x0037;
+
+        let rom = Path::new(env!("CARGO_MANIFEST_DIR")).join("test_roms/apu/AccuracyCoin.nes");
+        let rom = fs::read(rom).unwrap();
+        for timing in [Timing::V1, Timing::V2] {
+            let mut bus = Bus::default();
+            bus.timing = timing;
+            bus.load_cart(Cart::from_rom("AccuracyCoin", &mut &rom[..]).unwrap());
+            bus.reset(ResetKind::Hard);
+            // Start, in the menu with the cursor at the top, runs every test.
+            for frame in 0..4_600 {
+                bus.input.joypads[0].buttons = if (120..123).contains(&frame) { JoypadBtn::Start.bit() } else { 0 };
+                bus.clock_frame();
+            }
+            assert_eq!((bus.peek(RUNNING), bus.peek(RUN)), (0, 147), "{timing:?}: every test ran");
+            for (test, at, v1, v2) in RESULTS {
+                let want = if timing == Timing::V1 { v1 } else { v2 };
+                let got = bus.peek(at);
+                assert_eq!(got, want, "{timing:?}, {test}: ${got:02X}, not ${want:02X}");
+            }
+        }
+    }
 }

@@ -1924,19 +1924,12 @@ Under the "REMIND THE OWNER at the 100% run" item, replace "built on branch `hun
   the steps it changes (mistakes M39). **Built Dec 25, off** (`reward.beam_hit_reward`, `beam_distance_reward`,
   `overworld_walls`, `beam_first_frame`, `weapon_hits_only`; the tables: docs/reward-faults.md): the generation's task
   file names them when the owner's plan is settled.
-- **The console's timing, version 2: for the version that makes the start states anew** (the lead, Dec 25; PpuBugFix,
-  `~/zelda/dmc-timing.md`; designed, not built). Together: (1) **the sample byte that comes late waits for the next
-  output cycle** (`dmc-fix.patch` with its test): with the fix one of 2,631 replays breaks, official game 00001409 of
-  2.0.6.0, and the rest verify bit for bit; (2) **the sample channel's timer starts at 1,024 CPU cycles, not 430** (the
-  chip's circuit, by ratnes; Mesen 2.1.1 has 430 as we do; `~/zelda/movie-check.md`): the record as a plain movie loses
-  its way with it, and given a line per frame of the game it ends beside Zelda; (3) **pad reads in consecutive cycles
-  shift once** (an NES-001; TetaNES has it since Dec 25), which Zelda never meets (`pads-in-step.patch`); (4) the
-  enable's countdown on the APU block's last cycle, in both cores (`crates/zcore/UPSTREAM.md`), if measuring confirms it.
-  The patches are in `~/zelda/research/dmc-timing/`. The way in: `zcore::Timing { V1, V2 }` beside `Engine` on `ZCore`,
-  never in `MachineState`. `REPLAY_VERSION` 9 names it in META, and version 8 and older play as V1, bit for bit. A state
-  needs no new layout: a one-byte section beside the machine (absent: V1) says which console walked it, for the audit.
-  To make again: the 65 power-on idle states, the committed goldens and the `d3first` walk; harvested states and tracks
-  may stay as starts. Networks should need no retraining for it: expected, not tried.
+- **The console's timing, version 2: built, off; the next generation turns it on** (`zcore::Timing::V2`, Dec 25;
+  `docs/architecture.md`, "The console's timing", has the rules, the evidence and the steps of the switch). 2.0.6.0 won
+  882 of 1,000 whole games on it (seeds 2500-3499) and 880 on `V1`. A `$4010` write in the
+  cycle the sample timer reloads takes the old rate, as in Mesen, not the new one, as on a console
+  (`Dmc::RELOAD_TAKES_NEW_RATE`, off; decisions 2026-12-26; the owner may overrule until the version trains). The sample timer starts where Mesen's does, by the owner's word, not at
+  the 1,024 cycles the chip's circuit gives.
 - **A network shape and an action set per route** (the owner, Dec 22: any% isn't polluted with 100%'s items, code or
   network shape): the design to make before `hundred2` is anyone's base: which of the action kinds, observation
   columns and schemas are global today, how a 100% network carries the wand while any%'s stays bit for bit as it is,

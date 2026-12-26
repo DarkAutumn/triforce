@@ -1080,6 +1080,16 @@ impl Ppu {
         self.color_bits_applied = through;
     }
 
+    /// The sprite flags of a read on the pre-render line's first dot in [`Timing::V2`](crate::Timing::V2): down
+    /// already. The chip drops them with the vertical blank flag, a dot later; Mesen doesn't.
+    #[inline(always)]
+    pub const fn drop_sprite_flags_early(&mut self) {
+        if self.scanline == self.prerender_scanline && self.cycle == cycle::START {
+            self.set_spr_zero_hit(false);
+            self.set_spr_overflow(false);
+        }
+    }
+
     // $2002 | R   | PPUSTATUS
     //       | 0-5 | Unknown (???)
     //       |   6 | Sprite0 Hit Flag, 1 = PPU rendering has hit sprite #0

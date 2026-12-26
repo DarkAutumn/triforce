@@ -454,6 +454,9 @@ mod _native {
         m.add("STATE_VERSION", ::zcore::state_file::VERSION)?;
         // What plays this process's consoles (`TRIFORCE_ZCORE_UNITS`): in every manifest and every replay's META.
         m.add("ZCORE_ENGINE", ::zcore::Engine::default().name())?;
+        // The timing of this process's consoles (`TRIFORCE_ZCORE_TIMING`); a replay plays in the one it names.
+        m.add("ZCORE_TIMING", ::zcore::Timing::default().name())?;
+        m.add("IDLE_STATES_DIR", zelda::power_on::idle_states_dir())?;
         m.add("WATCH_VERSION", zelda::watch::SECTION_VERSION)?;
         m.add("SWING_CHECK_VERSION", zelda::swing_check::VERSION)?;
         m.add("POWER_ON_FRAME_RULE", zelda::power_on::FRAME_RULE)?;
