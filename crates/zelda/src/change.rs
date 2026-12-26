@@ -611,6 +611,15 @@ impl Change {
         rose(Var::SwordBlockedLongTimer) || rose(Var::SwordBlocked)
     }
 
+    /// A Wallmaster carried Link off: from a room with one alive he is more than a room away, without a triforce taken.
+    pub fn wallmastered(&self) -> bool {
+        let (from, to) = (self.previous.full_location(), self.state.full_location());
+        from != to
+            && !self.gained_triforce()
+            && self.previous.enemies.iter().any(|e| e.id == enemy::WALLMASTER)
+            && from.manhattan_distance(to) > 1
+    }
+
     /// The step made the 10th damage-free kill (`$50` 9 → 10, or 9 → 0 when the forced drop already fell within
     /// the step and the kill count went up; a hit to Link that clears both is no kill).
     pub fn tenth_kill(&self) -> bool {

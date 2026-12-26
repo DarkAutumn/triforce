@@ -276,14 +276,14 @@ def _cmd_eval_chain(args):
     from .events import EventLog, has_plan, logged_job
     from .jobs import announce, work
     from . import manifest, store
-    from .registry import SPOIL_REFUSED, act_override, draws, spoil_act, team_in_use, use_team
+    from .registry import AID_REFUSED, act_override, draws, teacher_aid_act, team_in_use, use_team
     from .runner import (RunnerError, check_configs, check_overrides, check_scope, check_team, parse_overrides,
                          power_on_options)
     from .specialist import load_specialist
-    if spoil_act(args.act):
-        # A chain keeps no record of Link's bombs to judge with (`ChainRunEnv` refuses it too), and nothing may play
-        # a version's games with it by accident (the lead, Dec 22).
-        raise RunnerError(f"--act {args.act}: {SPOIL_REFUSED}; a chain doesn't carry it (play it with triforce "
+    if teacher_aid_act(args.act):
+        # A chain keeps no record of Link's bombs to judge with, and nothing may play a version's games with a teacher
+        # aid by accident (`ChainRunEnv` refuses both too; the lead, Dec 22).
+        raise RunnerError(f"--act {args.act}: {AID_REFUSED}; a chain doesn't carry them (play them with triforce "
                           f"evaluate from a harvest's states)")
     nice = os.nice(0)
     use_team(args.team, args.models_dir)

@@ -63,6 +63,8 @@ pub struct Trial {
     pub lost: bool,
     /// A Bubble's touch landed in it (`zelda::Change::bubble_touched`).
     pub blocked: bool,
+    /// The room it took the agent out to, by the env's own number for it (None: it is where it was).
+    pub left: Option<u32>,
     /// Frames the trial emulated.
     pub frames: u32,
 }

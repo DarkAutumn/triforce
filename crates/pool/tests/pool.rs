@@ -1,7 +1,8 @@
 //! The pool on a fake env whose rows depend only on its seeded generator and its actions, acting with a test
 //! actor whose actions depend only on the observation.
 
-use pool::rollout::{Actor, Decision, EnvRollout, Play, Record, Situation, SpoilAid, SpoilVerdict};
+use policy::act::{Foresight, HitAid};
+use pool::rollout::{Actor, Decision, EnvRollout, Foreseen, Play, Record, Situation, SpoilAid, SpoilVerdict, Trial};
 use pool::{
     Dtype, EnvControl, EnvInit, KeySpec, ObsData, ObsLayout, ObsRow, Outcome, Pool, PoolEnv, PoolError,
     PoolOptions, Start,
@@ -31,6 +32,12 @@ struct Config {
     hold_after_episode: bool,
     /// The spoil aid's vetoes at every decision (empty: nothing to judge).
     spoil_vetoed: Vec<i64>,
+    /// Actions whose trial touches a Bubble (and costs no health).
+    touching: Vec<i64>,
+    /// Actions whose trial leaves the room, and the room each leaves to.
+    leaving: Vec<(i64, u32)>,
+    /// The stall count grows at every decision (else every decision is progress).
+    stalls: bool,
 }
 
 impl Default for Config {
@@ -45,6 +52,9 @@ impl Default for Config {
             error_at: None,
             hold_after_episode: false,
             spoil_vetoed: Vec::new(),
+            touching: Vec::new(),
+            leaving: Vec::new(),
+            stalls: false,
         }
     }
 }
@@ -137,6 +147,15 @@ impl PoolEnv for Fake {
 
     fn spoil_judge(&mut self, action: &i64) -> Result<Option<(bool, u32)>, String> {
         Ok(Some((self.cfg.spoil_vetoed.contains(action), 7)))
+    }
+
+    fn trial(&mut self, action: &i64, _: Option<u64>, _: Option<u32>) -> Result<Option<Trial>, String> {
+        let left = self.cfg.leaving.iter().find(|&&(a, _)| a == *action).map(|&(_, room)| room);
+        Ok(Some(Trial { lost: false, blocked: self.cfg.touching.contains(action), left, frames: 3 }))
+    }
+
+    fn situation(&self) -> Situation {
+        Situation { stall: if self.cfg.stalls { self.t } else { 0 }, health: None }
     }
 
     fn reset(&mut self, obs: ObsRow<'_>, _: &mut Vec<Event>) -> Result<Option<Start>, String> {
@@ -664,6 +683,7 @@ fn finished_envs_leave_the_pool() {
 /// probability of each action (`Actor::probabilities`); None: it can't say (a label then judges every candidate).
 struct Ranked {
     probs: Option<[f32; 5]>,
+    foresight: Option<Foresight>,
 }
 
 impl Actor<i64> for Ranked {
@@ -679,6 +699,15 @@ impl Actor<i64> for Ranked {
         let Some(probs) = self.probs else { return Ok(false) };
         out.extend(actions.iter().map(|&a| probs[a as usize]));
         Ok(true)
+    }
+
+    fn foresight(&self, _: i64, _: Situation) -> Option<Foresight> {
+        self.foresight
+    }
+
+    /// With a foresight: the tests of both aids together ask for it by the env's vetoes.
+    fn spoil_aid(&self, _: i64) -> bool {
+        self.foresight.is_some()
     }
 
     fn alternatives(
@@ -705,7 +734,77 @@ impl Actor<i64> for Ranked {
 }
 
 fn ranked(probs: Option<[f32; 5]>) -> Arc<Ranked> {
-    Arc::new(Ranked { probs })
+    Arc::new(Ranked { probs, foresight: None })
+}
+
+/// Every decision of a play by [`Ranked`] (act mode's foresight the hit aid, and the spoil aid where `cfg` vetoes),
+/// by episode: the action taken and what the aid did.
+fn aided(cfg: Config, foresight: Foresight) -> Vec<Vec<(i64, Option<Foreseen>)>> {
+    let pool = pool(2, 1, 5, Config { episode_len: Some(4), max_episodes: Some(5), ..cfg });
+    pool.play(Arc::new(Ranked { probs: None, foresight: Some(foresight) }), Record::Actions).unwrap();
+    assert!(pool.wait_idle(None).unwrap());
+    let plays = pool.poll_plays();
+    assert_eq!(plays.len(), 10);
+    let taken = |p: Play<i64>| p.actions.into_iter().zip(p.decisions).map(|(a, d)| (a, d.foresee.map(|f| f.outcome)));
+    plays.into_iter().map(|(_, p)| taken(p).collect()).collect()
+}
+
+const HIT_AID: Foresight = Foresight { candidates: 5, futures: 2, share: 0.0, aid: Some(HitAid { ahead: 8, release: 0 }) };
+
+/// The hit aid in a play (a teacher aid, docs/rust-actor.md "The hit aid"): a Bubble's touch refuses an action for it
+/// and not for `plan`; the next alternative without one is taken, and where every candidate touches the draw stands.
+#[test]
+fn the_hit_aid_refuses_a_bubbles_touch_and_never_everything() {
+    let play = |touching: Vec<i64>, foresight| aided(Config { touching, ..Config::default() }, foresight).concat();
+    let with = play(vec![0, 1], HIT_AID);
+    assert!(with.iter().all(|&(a, _)| a >= 2));
+    for outcome in [Foreseen::Replaced, Foreseen::Safe] {
+        assert!(with.iter().any(|&(_, o)| o == Some(outcome)), "{outcome:?}");
+    }
+    let planned = play(vec![0, 1], Foresight { aid: None, ..HIT_AID });
+    assert!(planned.iter().any(|&(a, _)| a < 2) && planned.iter().all(|&(_, o)| o == Some(Foreseen::Safe)));
+    let nowhere = play((0..5).collect(), HIT_AID);
+    assert!(nowhere.iter().all(|&(_, o)| o == Some(Foreseen::Unsafe)));
+}
+
+/// The hit aid takes Link out of the room only to where the actor's own draw was taking him.
+#[test]
+fn the_hit_aid_chooses_no_way_out_of_the_room() {
+    // Action 0 is refused; the next choices after it are 1, 2, 3, 4.
+    let instead = |leaving: Vec<(i64, u32)>| {
+        let taken = aided(Config { touching: vec![0], leaving, ..Config::default() }, HIT_AID).concat();
+        assert!(taken.iter().any(|&(a, o)| a == 1 && o == Some(Foreseen::Safe)), "the actor's own way out stands");
+        let mut found: Vec<i64> = taken.into_iter().filter(|&(_, o)| o == Some(Foreseen::Replaced)).map(|(a, _)| a).collect();
+        found.dedup();
+        found
+    };
+    assert_eq!(instead(vec![(1, 7), (2, 8)]), [3], "a draw that stays: no alternative leaves");
+    assert_eq!(instead(vec![(0, 7), (1, 8), (2, 7)]), [2], "a draw that leaves: only to the same room");
+}
+
+/// The hit aid falls silent once it has replaced its count of decisions without progress, and speaks again after
+/// progress and in the next episode.
+#[test]
+fn the_hit_aid_is_silent_after_its_replacements_until_there_is_progress() {
+    let foresight = Foresight { aid: Some(HitAid { ahead: 8, release: 1 }), ..HIT_AID };
+    let play = |stalls| aided(Config { touching: vec![0, 1, 2], stalls, ..Config::default() }, foresight);
+    let mut silent = 0;
+    for episode in play(true) {
+        let first = episode.iter().position(|&(_, o)| o == Some(Foreseen::Replaced)).unwrap_or(episode.len());
+        assert!(episode[..first].iter().all(|&(_, o)| o == Some(Foreseen::Safe)));
+        assert!(episode.iter().skip(first + 1).all(|&(_, o)| o.is_none()));
+        silent += episode.len().saturating_sub(first + 1);
+    }
+    assert!(silent > 0);
+    assert!(play(false).concat().iter().all(|&(_, o)| o.is_some()), "progress at every decision");
+}
+
+/// Both teacher aids at once: what the spoil aid vetoes is no alternative of the hit aid's.
+#[test]
+fn the_hit_aid_takes_no_swing_the_spoil_aid_vetoes() {
+    let cfg = Config { spoil_vetoed: vec![0, 3], touching: vec![1, 4], ..Config::default() };
+    let taken = aided(cfg, HIT_AID).concat();
+    assert!(taken.iter().all(|&(a, _)| a == 2), "{taken:?}");
 }
 
 /// The spoil aid in a rollout (a teacher aid, `docs/spoil-aid.md`): `Label` records the verdicts and keeps the

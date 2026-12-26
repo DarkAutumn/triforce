@@ -105,7 +105,7 @@ fn bomb_the_wall(c: &mut C, d: Direction, what: &str) {
     const MENU_OPENING: u32 = 64;
     let selected = c.session().state().var(Var::SelectedItem);
     assert_ne!(selected, 1, "{what}: the empty bag took bombs off B");
-    let trial = c.session_mut().trial(bomb, None).unwrap();
+    let trial = c.session_mut().trial(bomb, None, 0).unwrap();
     assert!(trial.frames < MENU_OPENING, "{what}: the trial went through the item screen ({} frames)", trial.frames);
     assert_eq!(c.session().state().var(Var::SelectedItem), selected, "{what}: B as it was after the trial");
     assert_eq!(c.session().nes().peek(Var::SelectedItem.addr()), selected as u8, "{what}: B in RAM after the trial");

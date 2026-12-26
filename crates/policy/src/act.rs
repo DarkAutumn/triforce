@@ -198,6 +198,10 @@ pub enum Threshold {
 ///   a phase keyed by the job, the decision and the future, the same S futures for every candidate), and a candidate
 ///   is refused when it loses health in more than the share R of them (default 0: in any). Planning with a model of
 ///   the game, not peeking at its future.
+/// - `hits:K:S:R:A:N` (`aid`): the hit aid, a teacher aid and a test tool, never the full model's (the owner's rule of
+///   Dec 12; docs/rust-actor.md "The hit aid"). As `plan`, but a Bubble's touch counts as lost health does, a
+///   candidate is followed for the `A` frames after it ([`HitAid::ahead`]), and the aid is silent once it has replaced
+///   `N` decisions without progress between them ([`HitAid::release`]).
 ///
 /// K = 1 tries only the decision's own action: play is unchanged, the trials are only counted.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -205,7 +209,23 @@ pub struct Foresight {
     pub candidates: u32,
     pub futures: u32,
     pub share: f32,
+    pub aid: Option<HitAid>,
 }
+
+/// What the hit aid adds to a [`Foresight`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HitAid {
+    /// Frames an action is followed: it also costs when Link, standing still or walking any one way for this long
+    /// after it, is hurt or touched whichever he does. 0: the action alone; else at least [`MIN_AHEAD`].
+    pub ahead: u32,
+    /// The aid is silent from this many decisions it replaced since the last progress until there is progress (0:
+    /// never silent). So nothing the room needs (a door, a bomb, a blow that costs a hit) stays out of reach.
+    pub release: u32,
+}
+
+/// The fewest frames the hit aid follows an action: a WAIT of one frame is judged on no less than a trial's shortest
+/// (`zelda::session::MIN_TRIAL_FRAMES`).
+pub const MIN_AHEAD: u32 = 4;
 
 impl Foresight {
     /// Trials of one candidate: one against the game's own future, else one per redrawn future.
@@ -221,6 +241,11 @@ impl Foresight {
     /// Whether `losses` of `done` trials already decide [`Foresight::refuses`] (the rest can't change it).
     pub fn decided(&self, losses: u32, done: u32) -> bool {
         self.refuses(losses) || !self.refuses(losses + (self.trials() - done))
+    }
+
+    /// Whether the aid is silent once it has replaced `replaced` decisions since the last progress.
+    pub fn spent(&self, replaced: u32) -> bool {
+        self.aid.is_some_and(|aid| aid.release > 0 && replaced >= aid.release)
     }
 }
 
@@ -382,7 +407,9 @@ impl fmt::Display for Threshold {
 impl fmt::Display for Foresight {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (k, s, r) = (self.candidates, self.futures, self.share);
-        if s == 0 {
+        if let Some(HitAid { ahead, release }) = self.aid {
+            write!(f, "hits:{k}:{s}:{r}:{ahead}:{release}")
+        } else if s == 0 {
             write!(f, "guard:{k}")
         } else if r == 0.0 {
             write!(f, "plan:{k}:{s}")
@@ -415,7 +442,8 @@ impl FromStr for ActMode {
     type Err = String;
 
     /// `STYLE` or `STYLE+low:H:STYLE` (the low part last: everything after `low:H:` is its style); either style may
-    /// carry one foresight part, `+guard:K` or `+plan:K:S[:R]`; `+spoil` anywhere (once) is the whole mode's.
+    /// carry one foresight part, `+guard:K`, `+plan:K:S[:R]` or `+hits:K:S:R:A:N`; `+spoil` anywhere (once) is the
+    /// whole mode's.
     fn from_str(text: &str) -> Result<ActMode, String> {
         let text = text.trim();
         let parts: Vec<&str> = text.split('+').collect();
@@ -456,21 +484,21 @@ impl FromStr for ActMode {
     }
 }
 
-/// A style with an optional foresight part (`guard:K`, `plan:K:S[:R]`; K ≥ 1 candidates, S ≥ 1 futures, 0 ≤ R < 1);
-/// `text` is the whole mode.
+/// A style with an optional foresight part (`guard:K`, `plan:K:S[:R]`, `hits:K:S:R:A:N`; K ≥ 1 candidates, S ≥ 1
+/// futures, 0 ≤ R < 1, A 0 or at least [`MIN_AHEAD`] frames, N ≥ 0 decisions); `text` is the whole mode.
 fn parse_foresight(text: &str, part: &str) -> Result<(Style, Option<Foresight>), String> {
     let mut foresight = None;
     let mut rest = Vec::new();
     for item in part.split('+') {
         let (name, args) = match item.split_once(':') {
-            Some((name @ ("guard" | "plan"), args)) => (name, args),
+            Some((name @ ("guard" | "plan" | "hits"), args)) => (name, args),
             _ => {
                 rest.push(item);
                 continue;
             }
         };
         if foresight.is_some() {
-            return Err(format!("act mode {text:?}: one foresight part (guard or plan) per mode"));
+            return Err(format!("act mode {text:?}: one foresight part (guard, plan or hits) per mode"));
         }
         let whole = |what: &str, v: &str| {
             v.parse::<u32>()
@@ -478,30 +506,42 @@ fn parse_foresight(text: &str, part: &str) -> Result<(Style, Option<Foresight>),
                 .filter(|&n| n >= 1)
                 .ok_or_else(|| format!("act mode {text:?}: {name} needs a whole number of {what}, 1 or more, got {v:?}"))
         };
+        let share = |v: &str| {
+            v.parse::<f32>()
+                .ok()
+                .filter(|r| (0.0..1.0).contains(r))
+                .ok_or_else(|| format!("act mode {text:?}: {name}'s share must be in [0, 1), got {v:?}"))
+        };
+        let count = |what: &str, v: &str| {
+            v.parse::<u32>().map_err(|_| format!("act mode {text:?}: {name} needs a whole number of {what}, got {v:?}"))
+        };
         let args: Vec<&str> = args.split(':').collect();
         foresight = Some(match (name, args.as_slice()) {
             ("guard", [k]) => Foresight {
                 candidates: whole("candidates", k)?,
                 futures: 0,
                 share: 0.0,
+                aid: None,
             },
-            ("plan", [k, s, r @ ..]) if r.len() <= 1 => {
-                let share = match r {
-                    [] => 0.0,
-                    [r] => r
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|r| (0.0..1.0).contains(r))
-                        .ok_or_else(|| format!("act mode {text:?}: plan's share must be in [0, 1), got {r:?}"))?,
-                    _ => unreachable!(),
-                };
+            ("plan", [k, s, r @ ..]) if r.len() <= 1 => Foresight {
+                candidates: whole("candidates", k)?,
+                futures: whole("futures", s)?,
+                share: r.first().map_or(Ok(0.0), |r| share(r))?,
+                aid: None,
+            },
+            ("hits", [k, s, r, a, n]) => {
+                let ahead = count("frames", a)?;
+                if (1..MIN_AHEAD).contains(&ahead) {
+                    return Err(format!("act mode {text:?}: hits follows an action 0 or at least {MIN_AHEAD} frames"));
+                }
                 Foresight {
                     candidates: whole("candidates", k)?,
                     futures: whole("futures", s)?,
-                    share,
+                    share: share(r)?,
+                    aid: Some(HitAid { ahead, release: count("decisions", n)? }),
                 }
             }
-            _ => return Err(format!("act mode {text:?}: {item:?} is not guard:K or plan:K:S[:R]")),
+            _ => return Err(format!("act mode {text:?}: {item:?} is not guard:K, plan:K:S[:R] or hits:K:S:R:A:N")),
         });
     }
     if foresight.is_some() && rest.is_empty() {
@@ -752,6 +792,8 @@ mod tests {
             ("temperature:0.5+relax:16+spoil", "temperature:0.5+relax:16+spoil"),
             ("spoil+argmax", "argmax+spoil"),
             ("sample+guard:3+low:1:argmax+spoil", "sample+guard:3+spoil+low:1:argmax"),
+            ("hits:16:4:0.25:8:32+temperature:0.5+relax:16", "temperature:0.5+relax:16+hits:16:4:0.25:8:32"),
+            ("argmax+hits:8:1:0:0:0+spoil", "argmax+hits:8:1:0:0:0+spoil"),
         ] {
             let mode: ActMode = text.parse().unwrap();
             assert_eq!(mode.to_string(), canonical, "{text}");
@@ -770,6 +812,9 @@ mod tests {
             "argmax+low:2:guard:4", "argmax+guard:4+plan:4:2", "argmax+plan:4", "argmax+plan:4:0",
             "argmax+plan:0:4", "argmax+plan:4:2:1", "argmax+plan:4:2:-0.1", "argmax+plan:4:2:0.5:1", "plan:4:2",
             "argmax+plan:4:2:x", "spoil", "argmax+spoil+spoil",
+            "argmax+hits", "hits:8:1:0:0:0", "argmax+hits:8:1", "argmax+hits:8:0:0:0:0", "argmax+hits:0:1:0:0:0",
+            "argmax+hits:8:1:1:0:0", "argmax+hits:8:1:0:-1:0", "argmax+hits:8:1:0:0:x", "argmax+hits:8:1:0:3:0",
+            "argmax+hits:8:1:0:0:0+plan:4:2",
         ] {
             assert!(bad.parse::<ActMode>().is_err(), "{bad:?} parsed");
         }
@@ -792,13 +837,13 @@ mod tests {
     #[test]
     fn foresight_follows_the_health_part_and_refuses_by_its_share() {
         let mode: ActMode = "temperature:0.5+relax:16+low:2:temperature:0.5+relax:16+guard:8".parse().unwrap();
-        let guard = Foresight { candidates: 8, futures: 0, share: 0.0 };
+        let guard = Foresight { candidates: 8, futures: 0, share: 0.0, aid: None };
         assert_eq!(mode.foresight(Some((2.5, 5.0))), None);
         assert_eq!(mode.foresight(Some((2.0, 5.0))), Some(guard));
         assert_eq!(mode.foresight(None), None);
         assert_eq!(mode.choose(0, Some((2.0, 5.0))), mode.choose(0, Some((3.0, 5.0))));
         let plan = "argmax+plan:3:4:0.5".parse::<ActMode>().unwrap().foresight(None).unwrap();
-        assert_eq!(plan, Foresight { candidates: 3, futures: 4, share: 0.5 });
+        assert_eq!(plan, Foresight { candidates: 3, futures: 4, share: 0.5, aid: None });
         // The game's own future: one trial, refused on a loss.
         assert_eq!(guard.trials(), 1);
         assert!(!guard.refuses(0) && guard.refuses(1));
@@ -810,6 +855,16 @@ mod tests {
         // "Any" (share 0): the first loss decides.
         let any = Foresight { share: 0.0, ..plan };
         assert!(any.decided(1, 1) && !any.decided(0, 3) && any.decided(0, 4));
+    }
+
+    #[test]
+    fn the_hit_aid_is_spent_after_its_replacements() {
+        let aid = |text: &str| text.parse::<ActMode>().unwrap().foresight(None).unwrap();
+        let some = aid("argmax+hits:16:4:0.25:8:32");
+        assert_eq!(some.aid, Some(HitAid { ahead: 8, release: 32 }));
+        assert!(!some.spent(31) && some.spent(32));
+        assert!(!some.refuses(1) && some.refuses(2));
+        assert!(!aid("argmax+hits:16:4:0.25:8:0").spent(100_000) && !aid("argmax+plan:4:2").spent(100_000));
     }
 
     #[test]

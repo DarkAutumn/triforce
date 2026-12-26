@@ -15,7 +15,6 @@ use crate::rewards::{HARD_FAILURE, NEUTRAL, OUTCOMES, SOFT_FAILURE, SUCCESS};
 use indexmap::IndexMap;
 use std::collections::HashSet;
 use std::fmt;
-use zelda::enums::enemy;
 use zelda::objectives::{Objective, exit_is_correct};
 use zelda::{Change, GameMap, MapLocation};
 
@@ -244,14 +243,7 @@ impl EndCondition {
         let (prev, curr) = (&v.change.previous, &v.change.state);
         match self {
             EndCondition::GameOver => curr.game_over().then(|| DEATH.to_owned()),
-            EndCondition::Wallmastered => (prev.full_location() != curr.full_location()
-                && !v.change.gained_triforce()
-                && prev.enemies.iter().any(|e| e.id == enemy::WALLMASTER)
-                && prev
-                    .full_location()
-                    .manhattan_distance(curr.full_location())
-                    > 1)
-            .then(|| WALLMASTERED.to_owned()),
+            EndCondition::Wallmastered => v.change.wallmastered().then(|| WALLMASTERED.to_owned()),
             EndCondition::GainedTriforce => v
                 .change
                 .gained_triforce()

@@ -83,18 +83,25 @@ fn link_health<M: Nes>(session: &Session<M>) -> Option<(f32, f32)> {
 
 /// [`PoolEnv::trial`] on `session` ([`Session::trial`]: back to exactly where it stood, a recording cut back to it,
 /// nothing published); `future`: the game's random numbers redrawn first at a natural phase drawn from this key
-/// (`zelda::rng::draw_phase`, as a search's future). A masked action counts as lost (never taken).
-fn trial<M: Nes>(session: &mut Session<M>, action: &ZeldaAction, future: Option<u64>) -> Result<Option<Trial>, EnvError> {
+/// (`zelda::rng::draw_phase`, as a search's future); `ahead`: how far the hit aid follows the action, for which no way
+/// out after it and a Wallmaster's grab count as lost too. A masked action counts as lost (never taken).
+fn trial<M: Nes>(
+    session: &mut Session<M>,
+    action: &ZeldaAction,
+    future: Option<u64>,
+    ahead: Option<u32>,
+) -> Result<Option<Trial>, EnvError> {
     let [kind, direction, duration] = head_indices(*action)?;
     let action = Action::from_indices(kind, direction, duration).map_err(|e| EnvError::InvalidAction(e.0))?;
     if session.try_state().is_none() || !session.mask().is_allowed(&action) {
-        return Ok(Some(Trial { lost: true, blocked: false, frames: 0 }));
+        return Ok(Some(Trial { lost: true, blocked: false, left: None, frames: 0 }));
     }
     let phase = future.map(|key| zelda::rng::draw_phase(&mut ChaCha8Rng::seed_from_u64(key)));
-    let outcome = session.trial(action, phase)?;
+    let outcome = session.trial(action, phase, ahead.unwrap_or(0))?;
     Ok(Some(Trial {
-        lost: outcome.lost(),
+        lost: outcome.lost() || outcome.caught || ahead.is_some() && outcome.wallmastered,
         blocked: outcome.blocked,
+        left: outcome.left.map(|to| u32::from_be_bytes([0, to.level, to.value, to.in_cave as u8])),
         frames: outcome.frames,
     }))
 }
@@ -578,8 +585,8 @@ where
     }
 
     /// Training's look-ahead labels for actions not taken (`TryOthers`): the same trial as an evaluation's.
-    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>) -> Result<Option<Trial>, EnvError> {
-        trial(self.env.session_mut(), action, future)
+    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>, ahead: Option<u32>) -> Result<Option<Trial>, EnvError> {
+        trial(self.env.session_mut(), action, future, ahead)
     }
 
     fn decided(&mut self, d: &Decided<'_, ZeldaAction>) {
@@ -785,8 +792,8 @@ where
         }
     }
 
-    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>) -> Result<Option<Trial>, EnvError> {
-        trial(self.env.session_mut(), action, future)
+    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>, ahead: Option<u32>) -> Result<Option<Trial>, EnvError> {
+        trial(self.env.session_mut(), action, future, ahead)
     }
 
     fn decided(&mut self, d: &Decided<'_, ZeldaAction>) {
@@ -1169,8 +1176,16 @@ where
         }
     }
 
-    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>) -> Result<Option<Trial>, EnvError> {
-        trial(self.chain.session_mut(), action, future)
+    /// A chain carries no hit aid (`+hits`, a teacher aid: docs/rust-actor.md "The hit aid"): a version's games are
+    /// never played with it. `eval-chain` refuses the act mode first.
+    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>, ahead: Option<u32>) -> Result<Option<Trial>, EnvError> {
+        if ahead.is_some() {
+            return Err(EnvError::InvalidAction(
+                "the hit aid (+hits) is a teacher aid for specialist plays and recordings; a chain doesn't carry it"
+                    .into(),
+            ));
+        }
+        trial(self.chain.session_mut(), action, future, None)
     }
 
     fn decided(&mut self, d: &Decided<'_, ZeldaAction>) {
@@ -1298,11 +1313,11 @@ where
         }
     }
 
-    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>) -> Result<Option<Trial>, EnvError> {
+    fn trial(&mut self, action: &ZeldaAction, future: Option<u64>, ahead: Option<u32>) -> Result<Option<Trial>, EnvError> {
         match self {
-            TaskEnv::Train(e) => e.trial(action, future),
-            TaskEnv::Eval(e) => e.trial(action, future),
-            TaskEnv::Chain(e) => e.trial(action, future),
+            TaskEnv::Train(e) => e.trial(action, future, ahead),
+            TaskEnv::Eval(e) => e.trial(action, future, ahead),
+            TaskEnv::Chain(e) => e.trial(action, future, ahead),
         }
     }
 

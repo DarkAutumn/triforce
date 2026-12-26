@@ -103,7 +103,7 @@ fn a_save_load_and_a_trial_mid_room_leave_the_next_observation_bit_identical() {
     assert_eq!(first, again);
     // A trial (look-ahead, then back) between: the same.
     env.load(&saved);
-    env.session_mut().trial(action(41), None).unwrap();
+    env.session_mut().trial(action(41), None, 0).unwrap();
     assert_eq!(*env.session().state().watch(), watch);
     assert_eq!(env.step(action(40)).unwrap().obs, first);
 }

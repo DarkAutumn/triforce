@@ -114,19 +114,21 @@ ACT_HELP = ("act mode: sample, argmax, temperature:T, floor:P, minp:R, topp:P, e
             "combination, optionally with foresight (+guard:K: try the action against the game's own future and take "
             "the next of the K best that loses no health; +plan:K:S[:R]: the same against S futures with the game's "
             "random numbers redrawn, refused when it loses health in more than the share R of them) and followed by "
-            "+low:H:MODE (MODE while Link holds H hearts or fewer, or H%% of his maximum); +spoil is the spoil aid, a "
-            "teacher aid and a test tool, never a version's games (docs/spoil-aid.md) (docs/rust-actor.md \"Act "
-            "modes\")")
+            "+low:H:MODE (MODE while Link holds H hearts or fewer, or H%% of his maximum); teacher aids and test tools, "
+            "never a version's games: +spoil, the spoil aid (docs/spoil-aid.md), and +hits:K:S:R:A:N, the hit aid "
+            "(plan that also minds a Bubble's touch and the A frames after the action, silent after N decisions without "
+            "progress; docs/rust-actor.md \"The hit aid\") (docs/rust-actor.md \"Act modes\")")
 
 
-def spoil_act(act) -> bool:
-    """Act mode ``act`` carries the spoil aid (``+spoil``: a teacher aid and a test tool, never the full model's;
-    ``docs/spoil-aid.md``)."""
-    return bool(act) and 'spoil' in str(act).split('+')
+def teacher_aid_act(act) -> bool:
+    """Act mode ``act`` carries a teacher aid (``+spoil``, ``docs/spoil-aid.md``; ``+hits:...``, docs/rust-actor.md
+    "The hit aid"): for teachers and tests, never the full model's."""
+    return bool(act) and any(part == 'spoil' or 'hits:' in part for part in str(act).split('+'))
 
 
-SPOIL_REFUSED = ("the spoil aid (+spoil) is a teacher aid and a test tool, never a version's games (the owner's rule "
-                 "of Dec 12: the full model gets no engine-side corrections; docs/spoil-aid.md)")
+AID_REFUSED = ("the spoil aid (+spoil) and the hit aid (+hits) are teacher aids and test tools, never a version's games "
+               "(the owner's rule of Dec 12: the full model gets no engine-side corrections; docs/spoil-aid.md, "
+               "docs/rust-actor.md \"The hit aid\")")
 
 
 # How the play tools (play-zelda.py with its live cell, zelda-headless.py, the golden path) act by default: never

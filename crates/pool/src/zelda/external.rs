@@ -283,8 +283,8 @@ pub enum Net {
 }
 
 /// The pool's actor when some policy is external: native policies act as [`PolicyActor`] does, external ones
-/// through the [`ExternalQueue`]. Recorded plays are scored by the native networks only (`EnvPool.replay` refuses
-/// external ones).
+/// through the [`ExternalQueue`], with every foresight (the planner's and the teachers' aids). Recorded plays are scored
+/// by the native networks only (`EnvPool.replay` refuses external ones).
 pub struct HybridActor {
     native: PolicyActor,
     queue: Arc<ExternalQueue>,
@@ -301,9 +301,11 @@ pub struct HybridScratch {
     logits: Vec<f32>,
     acting: LogitScratch,
     /// A served decision's ranked alternatives ([`Heads::ranked`]).
-    ranked: Vec<([usize; 3], f32)>,
-    /// The last decision was a served network's: its distribution (when kept) and its hit head's danger.
+    ranked: Vec<([usize; 3], f32, f32)>,
+    /// The last decision was a served network's: what it reported, its distribution (when kept) and its hit head's
+    /// danger.
     external: bool,
+    decision: Decision,
     dist: Vec<f32>,
     danger: Vec<f32>,
     hit: bool,
@@ -355,6 +357,7 @@ impl Actor<ZeldaAction> for HybridActor {
             acting: self.queue.heads().scratch(),
             ranked: Vec::new(),
             external: false,
+            decision: Decision::default(),
             dist: vec![0.0; if self.native.keeps_distributions() { self.queue.heads().size() } else { 0 }],
             danger: vec![0.0; self.queue.heads().joint_size()],
             hit: false,
@@ -396,19 +399,17 @@ impl Actor<ZeldaAction> for HybridActor {
                 }
                 let [k, d, u] = out.action;
                 let (draw, low) = self.modes[p].draw(situation.stall, situation.health);
-                Ok((
-                    [k as i64, d as i64, u as i64],
-                    Decision {
-                        log_prob: out.log_prob,
-                        entropy: out.entropy,
-                        value: out.value,
-                        act_log_prob: acting.log_prob,
-                        act_entropy: acting.entropy,
-                        foresee: None,
-                        draw,
-                        low,
-                    },
-                ))
+                s.decision = Decision {
+                    log_prob: out.log_prob,
+                    entropy: out.entropy,
+                    value: out.value,
+                    act_log_prob: acting.log_prob,
+                    act_entropy: acting.entropy,
+                    foresee: None,
+                    draw,
+                    low,
+                };
+                Ok(([k as i64, d as i64, u as i64], s.decision))
             }
         }
     }
@@ -505,10 +506,12 @@ impl Actor<ZeldaAction> for HybridActor {
                 let first = [head(first[0])?, head(first[1])?, head(first[2])?];
                 s.ranked.clear();
                 self.queue.heads().ranked(choose, job, step, first, k.saturating_sub(1), &mut s.acting, &mut s.ranked);
-                out.extend(s.ranked.drain(..).map(|([a, b, c], log_prob)| {
-                    ([a as i64, b as i64, c as i64], Decision { log_prob, ..Decision::default() })
+                // The state's part of the decision (value, entropies) is every alternative's.
+                out.extend(s.ranked.drain(..).map(|([a, b, c], log_prob, act_log_prob)| {
+                    ([a as i64, b as i64, c as i64], Decision { log_prob, act_log_prob, ..s.decision })
                 }));
-                Ok(None)
+                let (index, log_prob, rank) = self.queue.heads().last_rank(&s.acting, first);
+                Ok(Some(Refused { index: index as u16, log_prob, rank: rank as u16 }))
             }
         }
     }

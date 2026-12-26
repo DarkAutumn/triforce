@@ -145,6 +145,14 @@ impl Heads {
         s.joint[self.joint_index(action)]
     }
 
+    /// `action` at the decision [`Heads::act`] last ran on with `s`: its joint index, its log-prob and its rank among
+    /// the joint actions by log-prob (0: the likeliest).
+    pub fn last_rank(&self, s: &LogitScratch, action: [usize; 3]) -> (usize, f32, usize) {
+        let index = self.joint_index(action);
+        let log_prob = s.joint[index];
+        (index, log_prob, s.joint.iter().filter(|&&lp| lp > log_prob).count())
+    }
+
     /// The factored distribution of `logits` under `mask` ([`crate::Policy::evaluate_with_distribution`]'s layout
     /// and values: what a Rust network with these logits reports), into `dist` ([`Heads::size`] values).
     pub fn distribution(&self, logits: &[f32], mask: &[bool], dist: &mut [f32]) {
@@ -164,10 +172,11 @@ impl Heads {
         }
     }
 
-    /// The decision's next candidates after `first`, best first, at most `k`, each with its joint log-prob, appended
-    /// to `out`: ranked as the Rust actor ranks its alternatives (`PolicyActor::alternatives`: argmax by the joint
-    /// log-prob; a draw by ln q + the Gumbel noise of the decision's key). Reads the joint log-probs [`Heads::act`]
-    /// left in `s`: call it right after `act` for the same decision.
+    /// The decision's next candidates after `first`, best first, at most `k`, each with its joint log-prob and its
+    /// log-prob under the distribution it is drawn from ([`Acting::log_prob`]; 0 for argmax), appended to `out`:
+    /// ranked as the Rust actor ranks its alternatives (`PolicyActor::alternatives`: argmax by the joint log-prob; a
+    /// draw by ln q + the Gumbel noise of the decision's key). Reads the joint log-probs [`Heads::act`] left in `s`:
+    /// call it right after `act` for the same decision.
     #[allow(clippy::too_many_arguments)]
     pub fn ranked(
         &self,
@@ -177,7 +186,7 @@ impl Heads {
         first: [usize; 3],
         k: usize,
         s: &mut LogitScratch,
-        out: &mut Vec<([usize; 3], f32)>,
+        out: &mut Vec<([usize; 3], f32, f32)>,
     ) {
         let n = self.joint_size();
         match choose {
@@ -199,7 +208,11 @@ impl Heads {
         s.order.clear();
         s.order.extend((0..n).filter(|&i| i != skip && score[i].is_finite()));
         s.order.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(a.cmp(&b)));
-        out.extend(s.order.iter().take(k).map(|&i| (self.joint_action(i), s.joint[i])));
+        let drawn = |i: usize| match choose {
+            Choose::Argmax => 0.0,
+            Choose::Draw(_) => (score[i] - s.joint_noise[i] as f64) as f32,
+        };
+        out.extend(s.order.iter().take(k).map(|&i| (self.joint_action(i), s.joint[i], drawn(i))));
         s.order.resize(n, 0);
     }
 

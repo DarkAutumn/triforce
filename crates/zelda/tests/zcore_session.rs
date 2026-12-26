@@ -559,6 +559,26 @@ fn whole(s: &Session<ZCore>) -> impl PartialEq + std::fmt::Debug + use<> {
     )
 }
 
+/// Of standing still and walking each way for `frames` frames from here, how many cost neither health nor life nor
+/// the sword to a Bubble and leave no monster holding Link; the session is left as it was.
+fn ways_out(s: &mut Session<ZCore>, frames: u32) -> usize {
+    const PADS: [u8; 5] = [0, 0x10, 0x20, 0x40, 0x80];
+    let vitals = |ram: &[u8; 0x800]| ((ram[0x66F] & 0x0F, ram[0x670]), ram[0x4C], ram[0x52E]);
+    let from = s.nes().snapshot();
+    let before = vitals(s.nes().ram());
+    let clean = PADS.into_iter().filter(|&pad| {
+        s.nes_mut().restore(&from);
+        (0..frames).for_each(|_| s.nes_mut().run_frame(pad, false));
+        let after = vitals(s.nes().ram());
+        let (mode, state) = (s.nes().ram()[0x12], s.nes().ram()[0xAC]);
+        let gone = matches!(mode, 0x08 | 0x11) || mode == 5 && state & 0x40 != 0;
+        !gone && after.0 >= before.0 && after.1 <= before.1 && after.2 <= before.2
+    });
+    let clean = clean.count();
+    s.nes_mut().restore(&from);
+    clean
+}
+
 /// Round 25 (act modes' foresight, `policy::act::Foresight`): `Session::trial` leaves the session exactly as it was,
 /// trying the game's own future or a redrawn one, an action that loses health, wins nothing or leaves the room; and a
 /// session that tries several actions before every step plays frame for frame as its twin that never tries any.
@@ -576,23 +596,27 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
     }
     // Seed 6: seed 5's walk left the room for 2:0x6e (no hits) once the 2.0.2.0 mask changed its draws.
     let mut rng = ChaCha8Rng::seed_from_u64(6);
-    let (mut lost, mut redrawn_differs) = (0, 0);
+    let (mut lost, mut redrawn_differs, mut caught, mut some) = (0, 0, 0, 0);
     for step in 0..300 {
         if s.state().game_over() {
             break;
         }
         let action = random_action(s.mask(), &mut rng);
         let before = whole(&s);
-        let own = s.trial(action, None).unwrap();
+        let own = s.trial(action, None, 0).unwrap();
         assert_eq!(whole(&s), before, "step {step}: the game's own future");
         for phase in [rng.random_range(0..32767), rng.random_range(0..32767)] {
-            let other = s.trial(action, Some(phase)).unwrap();
+            let other = s.trial(action, Some(phase), 0).unwrap();
             assert_eq!(whole(&s), before, "step {step}: a redrawn future");
             redrawn_differs += (other != own) as u32;
         }
         let other_action = random_action(s.mask(), &mut rng);
-        s.trial(other_action, None).unwrap();
+        s.trial(other_action, None, 0).unwrap();
         assert_eq!(whole(&s), before, "step {step}: another action");
+        // The hit aid's look, near and far: over seconds of standing or walking one way, the Goriyas reach Link.
+        let ahead = [16, 64, 240][step % 3];
+        let followed = s.trial(action, None, ahead).unwrap();
+        assert_eq!(whole(&s), before, "step {step}: followed {ahead} frames");
         let (real, twin) = (s.act(action).unwrap(), t.act(action).unwrap());
         assert_eq!(s.nes().ram(), t.nes().ram(), "step {step}");
         assert_eq!((s.frame(), s.total_frames), (t.frame(), t.total_frames), "step {step}");
@@ -609,6 +633,15 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
             assert!(own.health_lost >= real.health_lost, "step {step}");
         }
         lost += own.lost() as u32;
+        // Followed further, the action itself costs what the step does; whether Link is caught after it is what the
+        // five ways from the step's end come to.
+        assert_eq!((followed.health_lost, followed.game_over), (real.health_lost, real.state.game_over()), "step {step}");
+        assert_eq!(followed.blocked, real.bubble_touched(), "step {step}");
+        let clean = !followed.lost() && !followed.blocked && !real.entered_room();
+        let ways = if clean { ways_out(&mut s, ahead) } else { 1 };
+        assert_eq!(followed.caught, ways == 0, "step {step}: {ways} of five ways out");
+        caught += followed.caught as u32;
+        some += (1..5).contains(&ways) as u32 * clean as u32;
     }
     let end = s.state();
     assert!(
@@ -620,5 +653,6 @@ fn a_trial_leaves_the_session_exactly_as_it_was() {
         end.game_over()
     );
     assert!(redrawn_differs > 0, "a redrawn future plays differently");
+    assert!(caught > 0 && some > 0, "clean actions with no way out after them ({caught}), with some ({some})");
     assert_eq!(s.last_pre_entry().is_some(), t.last_pre_entry().is_some());
 }

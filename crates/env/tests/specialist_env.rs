@@ -3779,7 +3779,7 @@ fn an_on_demand_bomb_round_trips_through_a_trial_and_a_save() {
         assert!(zelda::bombs::live_bombs(s).next().is_none(), "{what}: no bomb on the floor");
         assert!(env.mask_rules().contains(&(ActionKind::Bomb, "on-demand")), "{what}: {:?}", env.mask_rules());
     };
-    env.session_mut().trial(bomb, None).unwrap();
+    env.session_mut().trial(bomb, None, 0).unwrap();
     unchanged(&env, "after a trial");
     let snapshot = env.save();
     env.simulate(bomb).unwrap();

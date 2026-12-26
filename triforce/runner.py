@@ -24,10 +24,10 @@ from . import __version__, _native, replay, store
 from .paths import SPECIALISTS_DIR, STATES_DIR
 from .provenance import (checkpoint_description, checkpoint_label, code_version, data_hash, has_hit_head,
                          location_text, models_header, network_description, replay_models)
-from .registry import (CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_forms, check_room,
+from .registry import (AID_REFUSED, CHECKPOINT_NAME, DEFAULT_ACT, act_mode, canonical_policy, check_forms, check_room,
                        checkpoint_sha1, load_checkpoint, load_model, own_models_until, parse_act, policy_checkpoint,
                        reads_wand, room_keys, room_policy, rooms_cover, route_part_key, route_policy, split_policy,
-                       wand_on)
+                       teacher_aid_act, wand_on)
 from .replay import ReplayDir
 from .specialist import SpecialistConfig, list_specialists, load_specialist
 from .zelda_enums import MapLocation
@@ -784,8 +784,13 @@ class Policies:
                 raise RunnerError(f"--headless {key}: {path} replaces no network with a hit head that it lacks")
 
     def modes(self, act: Optional[str] = None) -> List[str]:
-        """Per policy the act mode it plays by: its own (``acts``) for None, else ``act`` for every policy."""
-        return list(self.acts) if act is None else [parse_act(act)] * len(self.policies)
+        """Per policy the act mode it plays by: its own (``acts``) for None, else ``act`` for every policy. A teacher
+        aid is refused, whichever way it came: nothing plays a version's games with one (the owner, Dec 12)."""
+        modes = list(self.acts) if act is None else [parse_act(act)] * len(self.policies)
+        for name, mode in zip(self.names, modes):
+            if teacher_aid_act(mode):
+                raise RunnerError(f"{name} acts by {mode}: {AID_REFUSED}; a chain doesn't carry them")
+        return modes
 
 
 def check_team(route: Route, policies: Policies):

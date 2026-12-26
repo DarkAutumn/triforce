@@ -4,7 +4,7 @@ use crate::actions::{Action, ActionMask, compute_action_mask_on_demand};
 use crate::clips::{self, OpenClip};
 use crate::change::{Change, LookAhead};
 use crate::enums::{ActionKind, Direction};
-use crate::executor::{Executor, FrameSink, MODE_CAVE, Machine, OptionResult, ZeldaError};
+use crate::executor::{Executor, FrameSink, MODE_CAVE, Machine, OptionResult, ZeldaError, direction_buttons, is_game_over_mode};
 use crate::game::GameView;
 use crate::game_map::GameMap;
 use crate::ledger::FutureCreditLedger;
@@ -80,6 +80,13 @@ pub struct TrialOutcome {
     pub game_over: bool,
     /// A Bubble's touch landed in the action ([`crate::Change::bubble_touched`]; the lab's labels, not `lost`).
     pub blocked: bool,
+    /// Followed further (`ahead` of [`Session::trial`]): neither standing still nor walking any one way after the
+    /// action keeps Link from losing health, his life or his sword to a Bubble, or from a monster's hold.
+    pub caught: bool,
+    /// Where the action took Link out of the room to ([`crate::Change::entered_room`]; None: he is in it still), and
+    /// whether in a Wallmaster's hand ([`crate::Change::wallmastered`]).
+    pub left: Option<crate::enums::MapLocation>,
+    pub wallmastered: bool,
     /// Frames the trial emulated (the option's, menus included; no look-ahead).
     pub frames: u32,
 }
@@ -88,6 +95,39 @@ impl TrialOutcome {
     /// The action would cost Link health or his life.
     pub fn lost(&self) -> bool {
         self.health_lost > 0.0 || self.game_over
+    }
+}
+
+/// What a hit or a Bubble's touch takes from Link, read from RAM.
+struct Vitals {
+    /// Whole hearts, then the last one's part.
+    hearts: (u8, u8),
+    /// The two bytes a Bubble's touch raises ([`Change::bubble_touched`]).
+    blocked: [u8; 2],
+    dead: bool,
+    /// Halted in play: a Wallmaster or a Like Like has him (Link's state $40,
+    /// asm:Collision_CheckMonsterVsWeaponsAndLink@CheckCaptors).
+    held: bool,
+}
+
+impl Vitals {
+    fn read(ram: &[u8; 0x800]) -> Vitals {
+        use crate::executor::{ADDR_LINK_STATUS, ADDR_MODE, STUN_FLAG};
+        const MODE_PLAY: u8 = 5;
+        let byte = |var: Var| ram[usize::from(var.addr())];
+        Vitals {
+            hearts: (byte(Var::HeartsAndContainers) & 0x0F, byte(Var::PartialHearts)),
+            blocked: [Var::SwordBlockedLongTimer, Var::SwordBlocked].map(byte),
+            dead: is_game_over_mode(ram[ADDR_MODE]),
+            held: ram[ADDR_MODE] == MODE_PLAY && ram[ADDR_LINK_STATUS] & STUN_FLAG != 0,
+        }
+    }
+
+    /// Nothing was taken since `before`, and nothing holds Link.
+    fn kept(&self, before: &Vitals) -> bool {
+        let [long, red] = self.blocked;
+        let sword = long <= before.blocked[0] && red <= before.blocked[1];
+        !self.dead && !self.held && self.hearts >= before.hearts && sword
     }
 }
 
@@ -1009,7 +1049,11 @@ impl<N: Nes> Session<N> {
     /// what they cost counts as the action's (the lead's decision, 2.0.2.0: WAIT 0 is 1 frame and WAIT D 0 2, and
     /// a guard or planner judging them on those alone would almost never refuse them; the shortest action before
     /// schema 4 ran 4-5).
-    pub fn trial(&mut self, action: Action, rng_phase: Option<u32>) -> Result<TrialOutcome, ZeldaError> {
+    ///
+    /// `ahead` above 0 (the hit aid, docs/rust-actor.md "The hit aid"): instead, a clean action that leaves Link in
+    /// the room is followed for so many frames, once standing still and once walking each way, until one of them is
+    /// clean ([`TrialOutcome::caught`]: none was).
+    pub fn trial(&mut self, action: Action, rng_phase: Option<u32>, ahead: u32) -> Result<TrialOutcome, ZeldaError> {
         let checkpoint = self.checkpoint();
         let pre_entry = self.executor.last_pre_entry.take();
         let simulating = self.simulating();
@@ -1023,7 +1067,11 @@ impl<N: Nes> Session<N> {
         let result = self.act(action);
         // The frames of no buttons up to the horizon, and what they cost: hearts, life, a Bubble's touch.
         let padded = match &result {
-            Ok(change) if !change.state.game_over() && self.machine.frame - start < u64::from(MIN_TRIAL_FRAMES) => {
+            Ok(change)
+                if ahead == 0
+                    && !change.state.game_over()
+                    && self.machine.frame - start < u64::from(MIN_TRIAL_FRAMES) =>
+            {
                 self.machine.step(0, MIN_TRIAL_FRAMES - (self.machine.frame - start) as u32);
                 let after = self.build_state();
                 let rose = |var: Var| after.peek(var.addr()) > change.state.peek(var.addr());
@@ -1035,6 +1083,11 @@ impl<N: Nes> Session<N> {
             }
             _ => None,
         };
+        let caught = ahead > 0
+            && result.as_ref().is_ok_and(|c| {
+                c.health_lost <= 0.0 && !c.state.game_over() && !c.bubble_touched() && !c.entered_room()
+            })
+            && !self.escapes(ahead);
         let frames = (self.machine.frame - start) as u32;
         self.resume(&checkpoint);
         self.look_ahead = look_ahead;
@@ -1046,7 +1099,23 @@ impl<N: Nes> Session<N> {
             health_lost: change.health_lost + lost,
             game_over: change.state.game_over() || over,
             blocked: change.bubble_touched() || touched,
+            caught,
+            left: change.entered_room().then(|| change.state.full_location()),
+            wallmastered: change.wallmastered(),
             frames,
+        })
+    }
+
+    /// Whether Link, from where the machine stands, can stand still or walk some one way for `frames` frames and
+    /// lose neither health nor life nor his sword to a Bubble. Only for a trial: the machine is left where the last
+    /// try ended.
+    fn escapes(&mut self, frames: u32) -> bool {
+        let from = self.machine.nes.snapshot();
+        let before = Vitals::read(self.machine.ram());
+        std::iter::once(0).chain(Direction::CARDINALS.map(direction_buttons)).any(|buttons| {
+            self.machine.nes.restore(&from);
+            self.machine.step(buttons, frames);
+            Vitals::read(self.machine.ram()).kept(&before)
         })
     }
 
@@ -1392,6 +1461,34 @@ mod tests {
         s.set_on_demand(OnDemand { bomb: true, ..OnDemand::NONE });
         s.apply_ram(&[]);
         s
+    }
+
+    /// [`Vitals`] against the game's own bytes: a hit borrows from the whole hearts ($66F, $670; asm:Link_BeHarmed), a
+    /// Bubble's touch loads its timers up ($4C to $10, $52E set), and a heart taken, a timer running down or nothing at
+    /// all costs nothing; dying does whatever the hearts say.
+    #[test]
+    fn vitals_see_a_hit_a_touch_and_a_death_and_nothing_else() {
+        let ram = |hearts: u8, partial: u8, long: u8, red: u8, mode: u8| {
+            let mut ram = [0u8; 0x800];
+            (ram[0x66F], ram[0x670], ram[0x4C], ram[0x52E], ram[0x12]) = (hearts, partial, long, red, mode);
+            Vitals::read(&ram)
+        };
+        let before = ram(0x94, 0x70, 0x0C, 0, 5);
+        for (after, kept, what) in [
+            (ram(0x94, 0x70, 0x0C, 0, 5), true, "nothing"),
+            (ram(0x94, 0x30, 0x0C, 0, 5), false, "a hit within the last heart"),
+            (ram(0x93, 0xF0, 0x0C, 0, 5), false, "a hit that borrows a whole heart"),
+            (ram(0x95, 0x70, 0x0C, 0, 5), true, "a heart taken"),
+            (ram(0xA5, 0x70, 0x0C, 0, 5), true, "a container"),
+            (ram(0x94, 0x70, 0x03, 0, 5), true, "the timer running down"),
+            (ram(0x94, 0x70, 0x10, 0, 5), false, "a second touch"),
+            (ram(0x94, 0x70, 0x0C, 1, 5), false, "a red Bubble's touch"),
+            (ram(0x94, 0x70, 0x0C, 0, 0x11), false, "dying"),
+            (ram(0x94, 0x70, 0x0C, 0, 7), true, "out by a door"),
+            (Vitals { held: true, ..ram(0x94, 0x70, 0x0C, 0, 5) }, false, "in a Wallmaster's hand"),
+        ] {
+            assert_eq!(after.kept(&before), kept, "{what}");
+        }
     }
 
     /// An on-demand BOMB whose option fails takes back everything written for it: the bomb ($658) and, when the

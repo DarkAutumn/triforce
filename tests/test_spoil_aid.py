@@ -37,8 +37,8 @@ def test_the_label_takes_the_vetoed_swings_out_and_renormalises_the_rest():
 
 def test_the_act_mode_carries_it_and_the_chain_tools_refuse_it():
     assert registry.parse_act('temperature:0.5+relax:16+spoil') == 'temperature:0.5+relax:16+spoil'
-    assert registry.spoil_act('temperature:0.5+relax:16+spoil') and not registry.spoil_act('temperature:0.5')
-    assert not registry.spoil_act('model')
+    assert registry.teacher_aid_act('temperature:0.5+relax:16+spoil')
+    assert not registry.teacher_aid_act('temperature:0.5') and not registry.teacher_aid_act('model')
 
 
 def _pool(tmp_path, name, bombs=None, seed=1):

@@ -191,6 +191,33 @@ reported beside them in chain reports, for the golden path and play (`play-zelda
 files stay the rule alone). Its cost is one extra emulation of each decision's action (about 2x a run's frames).
 `guard:K` stays a comparison only.
 
+**The hit aid: `MODE+hits:K:S:R:A:N`, a teacher aid and a test tool, never the full model's** (the owner's rule of
+Dec 12: the full model gets no engine-side corrections; teachers may have aids). It is the honest planner with these
+differences (`policy::act::HitAid`), and the one foresight a served network carries (`HybridActor`; today's networks are
+served, `docs/lab.md`):
+
+- **A Bubble's touch and a Wallmaster's grab cost what a hit does.** A candidate is refused when, in more than the share
+  R of the S redrawn futures, it loses health, a Bubble touches Link, a Wallmaster carries him off, or he is caught:
+- **Caught: the action is followed for A frames** (0: not at all; else 4 or more). From where it ends, Link stands
+  still for A frames, or walks one way for A frames, each of the four; if every one of the five costs him, the action
+  led him there (`Session::trial`, `TrialOutcome::caught`; a monster holding him at the end costs too). One clean way
+  is enough: what the next decision can still avoid is that decision's to avoid. It replaces `plan`'s floor of 4 frames
+  of no buttons after a shorter action. An action that leaves the room is not followed, a way that leaves it is clean,
+  and no way has a sword. No network plays in the look, so it costs emulated frames alone: usually A a future, since
+  standing still is tried first.
+- **It takes no way out of the room the network didn't draw** (the first sweep, Dec 26: refused at a door, Link's next
+  choice was often the door he had come in by, and nearly every run lost under the aid was a wrong exit). An
+  alternative that leaves the room in any of its futures is refused, whatever R, unless it goes where the decision's own
+  action went.
+- **It is silent once it has replaced N decisions without progress between them** (progress: the stall signal below
+  starts over; 0: never silent) until there is progress. So a door, a bomb or a blow that can't be had without a hit is
+  never out of reach.
+
+Where every candidate is refused the decision's own action stands, as with `guard` and `plan`. With `+spoil` too, a swing
+the spoil aid vetoes is no alternative. The visits' `decisions.foresight` say what the aid did. Whatever plays a chain
+refuses it (`runner.Policies.modes`, and the chain env itself), and `eval-batch` allows it in `--evaluate` / `--acts`
+only with `--teacher-aid`.
+
 **The stall signal of `escape` and `relax`** is the env's linger count (`zelda::linger`,
 `LingerTracker::tail_steps`): steps since the last hit, kill, pickup, heal, room change or new best approach to the
 objective on a frozen wavefront, the same count the `no-room-progress` ending and the chain's stall check read. The
