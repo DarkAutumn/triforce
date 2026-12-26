@@ -395,16 +395,17 @@ needed beyond d3first's data:
 | 0x42 S to 0x52, the whistle to Level 1, the way to Level 9 | 304-313 | 0x52's whirlwind |
 | Level 9: the red ring, the silver arrow, Ganon, Zelda | 314-361 | d2first's ring detour, d3first's way to Ganon |
 
-**Walked from power on to Zelda's room** (Dec 22-25, `python -m triforce.entry_states walk --route hundred`): every
-door of the clip way and of the plain ways, each entered from the machine the walk itself carried there. At all of
-them Link held exactly what the route's data gives the step. What the explorer did not play by itself:
+**Walked from power on to Zelda's room** (`python -m triforce.entry_states walk --route hundred`; first Dec 22-25, the
+installed walk Dec 26, on the console's second timing): all 354 doors of the clip way and of the plain ways, each
+entered from the machine the walk itself carried there. At all of them Link held exactly what the route's data gives
+the step. What the explorer did not play by itself:
 
 | Where | How |
 |---|---|
-| 3:0x59 from N (its Darknuts), 2:0x4f's Goriyas, 5:0x05 (d3first's walk too), 5:0x66 (d3first's too) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer |
-| 0x46 (step 158), 9:0x61 from the cave (step 349) | the explorer once more with Link's hearts filled |
-| 9:0x61 to its stairs (step 338) | the block clip by `scripts/experiments/r44_clip61.py --route hundred`, unhurt |
-| 9:0x42, Ganon (step 360) | a scripted fighter, unhurt from the one heart the walk had left; its actions are in the walk's record |
+| 3:0x59 (step 13), 4:0x32 (38), 2:0x4f (91), 5:0x05 (137), 5:0x66 (144) | the fight ended by the game's own deaths (the sparkle), then crossed by the explorer |
+| 0x21 out of the cave (step 202) | a script: S on the W side, where any%'s games leave (docs/routes/d3first.md) |
+| 9:0x61 to its stairs (step 338) | the block clip by `scripts/experiments/r44_clip61.py`'s way, unhurt |
+| 9:0x42, Ganon (step 360) | a scripted fighter, unhurt from the half heart the walk had left; its actions are in the walk's record |
 
 What the walk found wrong and what was fixed: 0x24's Armos hid the bracelet from the objective (the side it may be
 touched from was asked only of an entrance); the families of 0x48 and 0x28 never held the candle, so their trees could
@@ -607,7 +608,7 @@ the magic key, which any% never does.
 | `exit` | 30 |
 | `entry` | 30 |
 | `room data` (0x1e and 0x31: any%'s screen wraps among them) | 23 |
-| `room` | 14 |
+| `room` | 12 |
 | `route rules` | 11 |
 | `treasure` | 3 |
 | `objective` | 3 |
