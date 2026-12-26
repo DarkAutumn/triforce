@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from triforce import build
+from triforce.cli import CHAIN_GAMES
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('full_runs', ROOT / 'scripts' / 'full_runs.py')
@@ -172,7 +173,7 @@ def test_the_wrapper_dry_call_writes_the_chain_work_and_creates_nothing(tmp_path
     assert json.loads(estimate.read_text()) == {
         'kind': 'chain', 'name': 'full-runs',
         'work': {'chain_steps': 3 * played,
-                 'chains': [{'shape': f'{full_runs.ROUTE}:0-{played}', 'runs': 3, 'parallel': 40, 'steps': played}]}}
+                 'chains': [{'shape': f'{full_runs.ROUTE}:0-{played}', 'runs': 3, 'parallel': CHAIN_GAMES, 'steps': played}]}}
     assert not out.exists()
 
 
