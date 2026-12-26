@@ -155,10 +155,12 @@ def wrap_out(way: Way) -> None:
         raise Off(f"the wrap did not go out E ({way.info.get('ending')})")
 
 
-def exact_env(family: str):
-    """The family's task as training plays it, its states loaded exactly and nothing drawn."""
+def exact_env(family: str, timing: str = ''):
+    """The family's task as training plays it, its states loaded exactly and nothing drawn; on the console timing of
+    today (``_native.ZCORE_TIMING``), or on ``timing``, a recording's, where its own decisions are played first."""
+    from triforce import _native                            # pylint: disable=import-outside-toplevel
     from triforce.visit_index import demo_env              # pylint: disable=import-outside-toplevel
-    env = demo_env(family, ROUTE)
+    env = demo_env(family, ROUTE, timing or _native.ZCORE_TIMING)
     env.set_clips_allowed(True)
     return env
 
@@ -349,18 +351,16 @@ def _push(task: tuple) -> dict:
     """One game: its last kill's moment in 9x10, the scripted push from it, and the start."""
     from open_wall_starts import recorded                   # pylint: disable=import-outside-toplevel,import-error
     from triforce import _native                            # pylint: disable=import-outside-toplevel
-    from triforce.visit_index import check_timing          # pylint: disable=import-outside-toplevel
     path, seed, index, out, draw, corridor = task
     row = {'seed': seed, 'visit': index}
     try:
         data = path.read_bytes()
         replay = _native.Replay(data)
-        check_timing(replay.meta, path.name)
         _, record, _, decisions = recorded(replay, index)
         arrival = next((a for a in _native.replay_arrivals(data) if a['index'] == index), None)
         if arrival is None or arrival['entry'] != 'S':
             raise Off('no arrival of the visit from S')
-        player, env = _native.ReplayPlayer(data), exact_env(PUSH_FAMILY)
+        player, env = _native.ReplayPlayer(data), exact_env(PUSH_FAMILY, replay.meta.get('timing', 'V1'))
         player.seek(decisions[0][0])
         with tempfile.TemporaryDirectory(prefix='push-') as folder:
             start = Path(folder) / f'{ROUTE}_{PUSH_DOOR}_h{seed}_{index}.state'
@@ -451,7 +451,7 @@ def _push_demo(task: tuple) -> dict:
         first = next(f for f in replay['frames'] if f >= row['frame_in'])
         with tempfile.TemporaryDirectory(prefix='push-demo-') as links:
             link = V.visit_start(row, ROUTE, int(first), game, Path(links), Path(set_dir))
-            env, obs = V.reset_visit(row, ROUTE, link, True)
+            env, obs = V.reset_visit(row, ROUTE, link, True, replay['timing'])
         way = Way(env, obs)
         for action in actions:
             if cleared(env.state.ram) and not wanted_drop(env):

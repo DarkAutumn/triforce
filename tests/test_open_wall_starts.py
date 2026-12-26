@@ -94,8 +94,11 @@ def _track(folder: Path, kind: str, start: str, name: str):
 
 
 def test_the_switch_draws_these_alone_and_is_off_in_every_task(tmp_path):
-    for path in task_files(ROOT / 'specialists' / 'd3first'):
-        assert 'phase_kinds' not in load_specialist(str(path)).to_dict()['curriculum'], path.stem
+    """No task draws the open wall's starts (0 of 2.0.6.1's 5,000 games left by the hole). The two that draw a kind of start by
+    name draw another: ow-ghini the way to 0x31's wrap, wizzrobe 9x10's push (`scripts/taught_ways.py`, 2.1.0.0)."""
+    drawn = {path.stem: load_specialist(str(path)).to_dict()['curriculum'].get('phase_kinds')
+             for path in task_files(ROOT / 'specialists' / 'd3first')}
+    assert {family: kinds for family, kinds in drawn.items() if kinds} == {'ow-ghini': ['wrap'], 'wizzrobe': ['push']}
     overlay = tmp_path / 'darknut.yaml'
     folder = ROOT / 'specialists' / 'd3first'
     overlay.write_text(json.dumps({'extends': [task_yaml(PART), str(folder / '_open_wall_starts.yaml')]}))
