@@ -1,4 +1,4 @@
-"""``scripts/training_set.py``: the games of a measured set a training may learn from (seeds 0-999 and 5000 up), as a set
+"""``scripts/training_set.py``: the games of a measured set a training may learn from (its ``TRAINING`` seeds), as a set
 the data tools read."""
 
 import importlib.util
@@ -63,10 +63,14 @@ def test_measured_seeds_are_refused(tmp_path, capsys):
     held = chain(tmp_path / 'held', [2500, 2501])
     with pytest.raises(SystemExit, match='no game on a training seed'):
         training_set.main([str(held), '--out', str(tmp_path / 'none')])
-    for span in ('0-1000', '1300-2299', '4999-6000'):
+    for span in ('0-1000', '1300-2299', '4999-6000', '42500-43000', '40000-45000'):
         with pytest.raises(SystemExit):
             training_set.main([str(held), '--out', str(tmp_path / 'x'), '--seeds', span])
-        assert 'seeds 0-999 and 5000 up only' in capsys.readouterr().err
+        assert 'seeds 0-999, 5000-42999 and 45000 up only' in capsys.readouterr().err
     mixed = chain(tmp_path / 'mixed', [1, 2, 6000])
     assert training_set.main([str(mixed), '--out', str(tmp_path / 'some'), '--seeds', '2-900']) == 0
     assert [run['seed'] for run in SetFiles(tmp_path / 'some' / 'route-po.jsonl').runs()] == [2]
+    # 2.0.6.1's second official set: its first 500 games teach, the others are the next version's measurement.
+    second = chain(tmp_path / 'second', [42500, 42999, 43000, 44999])
+    assert training_set.main([str(second), '--out', str(tmp_path / 'taught')]) == 0
+    assert [run['seed'] for run in SetFiles(tmp_path / 'taught' / 'route-po.jsonl').runs()] == [42500, 42999]

@@ -1185,8 +1185,10 @@ since 2.0.5.1 `chain_bombs: 0.8` and `bombs_share: 1.0`: four seed resets in fiv
   7x28; `NEEDS-ARROWS`: Gohma; `harvest_audit.needed_items`; the audit marks such a state `ITEMS`): a game can pass both
   shops by and still reach 7x28, 9 of 298 arrivals in `261219-gen7h`. Games of one team played by two builds may be
   harvested together (`played.codes`).
-- **Which games training may learn from** (`scripts/training_set.py`): seeds 0-999 and 5000 up. The official sets are
-  seeds 0-4999 and the picks are read on seeds from 1000, so a game of 1000-4999 is a measurement. The script takes the
+- **Which games training may learn from** (`scripts/training_set.py`): seeds 0-999, 5000-42999 and 45000 up. 2.0.6.0's
+  official sets are seeds 0-4999 and picks were read on seeds from 1000, so a game of 1000-4999 is a measurement.
+  2.0.6.1's official sets are 40000-44999: 40000-42999 teach the next version and 43000-44999 stay held out, for its
+  games paired with 2.0.6.1's. The script takes the
   training seeds' games out of a set, as a set of its own (records, provenance, links to the replays) that the harvest,
   `chain_hp --model` and `visit_index build` read as any; seeds outside the rule are refused.
 

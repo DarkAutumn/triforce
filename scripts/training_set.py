@@ -2,9 +2,10 @@
 """The games of a measured set that training may learn from, as a set of their own (Dec 25, for the generation after
 2.0.6.0).
 
-An official landing plays seeds 0-4999, and a version's picks are read on seeds from 1000 up. A game a training starts
-from or is taught by is no measurement of what it trains, so its data comes from seeds 0-999 and 5000 up
-(``TRAINING``; 0-999 is where each version's PPO starts were harvested before too).
+A game a training starts from or is taught by is no measurement of what it trains. 2.0.6.0's official landing played seeds
+0-4999, and picks were read on seeds from 1000 up; 2.0.6.1's played 40000-44999, all of its whole games, so they are split:
+40000-42999 teach, 43000-44999 stay for the next version's games paired with its own. Training data comes from ``TRAINING``
+(0-999 is where each version's PPO starts were harvested before too).
 
     triforce job run --agent A --task T --subtask set --desc "..." --timeout 20m -- \\
         .venv/bin/python scripts/training_set.py SET.jsonl [SET.jsonl ...] --out DIR [--seeds 0-999 ...]
@@ -22,7 +23,9 @@ import re
 import sys
 from pathlib import Path
 
-TRAINING = ((0, 999), (5000, None))         # seeds a training may learn from, inclusive; None: no end
+# Seeds a training may learn from, inclusive; None: no end.
+TRAINING = ((0, 999), (5000, 42999), (45000, None))
+RULE = '0-999, 5000-42999 and 45000 up'
 SEED = re.compile(rb'"seed": *(\d+)')
 
 
@@ -66,7 +69,7 @@ def subset(records: Path, out: Path, wanted: list, taken: set) -> Path:
                     raise SystemExit(f"{records} holds seed {seed} twice")
                 kept[seed] = line
     if not kept:
-        raise SystemExit(f"{records} holds no game on a training seed (0-999 or 5000 up"
+        raise SystemExit(f"{records} holds no game on a training seed ({RULE}"
                          + (', of those asked for)' if wanted else ')'))
     seeds = sorted(kept)
     name = files.stem if files.stem not in taken else f'{files.stem}-{seeds[0]}'
@@ -103,7 +106,7 @@ def main(argv=None) -> int:
     outside = [f'{first}-{last}' for first, last in args.seeds
                if not any(a <= first and (b is None or last <= b) for a, b in TRAINING)]
     if outside:
-        parser.error(f"--seeds {', '.join(outside)}: a training learns from seeds 0-999 and 5000 up only")
+        parser.error(f"--seeds {', '.join(outside)}: a training learns from seeds {RULE} only")
     from triforce import jobs                           # pylint: disable=import-outside-toplevel
     jobs.require_job()
     if args.out.exists():
