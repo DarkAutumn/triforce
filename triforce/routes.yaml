@@ -845,8 +845,9 @@ d3first:
 # Breakfast Room (4:0x32) cap 2, floor 3 (Nov 28: "allow up to 2 bombs to be used in the breakfast room, not dropping
 # below 5 bombs"; the owner lowered the floor to 3, Dec 2); both Aquamentus rooms cap 1, floor 3 (1:0x35: "only use a
 # bomb if we are at...4 or more [...] we do need to save more bombs for the run"; 7:0x2a); both Blue Lagoons, 8:0x5e and
-# 8:0x3e (the Blue Darknut rooms), cap 2, floor 2 (2.0.3.0; the owner, Dec 4: "For both blue lagoons, allow a max of 2
-# used bombs each"; the floor is the route's reserve there, `bomb_reserve: 2` from 8:0x5e); the Burn Unit (5:0x66, the
+# 8:0x3e (the Blue Darknut rooms), cap 0, floor 2: no weapon bomb, the 10th kill's only (2.0.6.1; the owner, Dec 26, on
+# 1,600 games played each way: "Yes turn it on"; cap 2 from 2.0.3.0; the floor is the route's reserve there,
+# `bomb_reserve: 2` from 8:0x5e, and the network reads it); the Burn Unit (5:0x66, the
 # Gibdos and the key) cap 1, floor 3 (2.0.5.1; the owner, Dec 18, watching 2.0.5.0's best run: "Allow 1 bomb in burn
 # unit if the agent has [...] 4 or more bombs [...] We want to catch gibdos with that blast"), with `min_enemies` 2 there,
 # so the one bomb is laid only while two or more Gibdos live; the fight's pass (W -> N) only, as `fights_only` keeps
@@ -1187,9 +1188,6 @@ bomb_rules:
     fights_only: true
     treasure_below: 8
     treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}]
-    # Off, the owner's to turn on (docs/routes/d3first.md "Waiting for the owner"): 8:0x3f fought at 6 bombs or fewer, not 7.
-    # Turning it on is this line for the one above.
-    # treasure_below_rooms: [{level: 3, room: '0x5b', below: 7}, {level: 9, room: '0x16', below: 4}, {level: 7, room: '0x1b', below: 6}, {level: 8, room: '0x3f', below: 7}]
     treasure_wall_only: true
     carrier_targets: true
     bomb_budgets:
@@ -1197,12 +1195,8 @@ bomb_rules:
     - {level: 4, room: '0x32', cap: 2, floor: 3}
     - {level: 1, room: '0x35', cap: 1, floor: 3}
     - {level: 7, room: '0x2a', cap: 1, floor: 3}
-    - {level: 8, room: '0x5e', cap: 2, floor: 2}
-    - {level: 8, room: '0x3e', cap: 2, floor: 2}
-    # Off, the owner's to turn on (the same place): no weapon bombs in the Blue Lagoons.  Turning it on is these two
-    # lines for the two above; the floor stays, since the network reads it as its reserve.
-    # - {level: 8, room: '0x5e', cap: 0, floor: 2}
-    # - {level: 8, room: '0x3e', cap: 0, floor: 2}
+    - {level: 8, room: '0x5e', cap: 0, floor: 2}
+    - {level: 8, room: '0x3e', cap: 0, floor: 2}
     - {level: 5, room: '0x66', cap: 1, floor: 3}
     wall_first_rooms: [{level: 3, room: '0x5b'}]
     wall_fight_rooms: [{level: 1, room: '0x53'}, {level: 9, room: '0x56'}]

@@ -341,8 +341,13 @@ under its name switches them on there):
   anyway"; its floor replaces the step's `bomb_reserve: 5` in the room; First Factor 3:0x5b is back under
   `treasure_wall_only`: the wall's bomb and the 10th kill's only); the Breakfast Room 4:0x32 cap 2, floor 3 ("allow up
   to 2 bombs to be used in the breakfast room, not dropping below 5 bombs"; the owner lowered the floor to 3, Dec 2);
-  Aquamentus 1:0x35 cap 1, floor 3 ("only use a bomb if we are at...4 or more"), 7:0x2a cap 1, floor 3. A list under
-  the route's name, not a step field: the steps are in blocks `d2first` shares.
+  Aquamentus 1:0x35 cap 1, floor 3 ("only use a bomb if we are at...4 or more"), 7:0x2a cap 1, floor 3; both Blue
+  Lagoons, 8:0x5e and 8:0x3e, cap 0, floor 2: no weapon bomb, the 10th kill's only (2.0.6.1, the owner, Dec 26: "Yes
+  turn it on"; cap 2 from 2.0.3.0; the floor stays because the network reads it as its reserve). Played with 2.0.6.0's
+  network from its own arrivals at 8:0x5e to the end, 1,600 games a way, paired by seed, against cap 2: wins 2.0 ± 0.5 s
+  faster, +1.3 ± 0.6 games won in 100 (the wrong exits of 8:0x3e, which need the hole of a weapon bomb), bombs cheated
+  +0.02 ± 0.02 a game (decisions 2026-12-26 "No weapon bombs in the Blue Lagoons"). A list under the route's name, not a
+  step field: the steps are in blocks `d2first` shares.
 - 2.0.2.0, no priming (the owner, Nov 28: "I want to stop editing memory to 'prime' bombs"): a wall's bomb is never
   written into the bag up front; with an empty bag BOMB is offered on demand while the wall the step leaves through
   is the objective, and the one bomb is written in when it is chosen (`zelda::cheats`, docs/architecture.md "Cheated
@@ -366,14 +371,8 @@ under its name switches them on there):
   2.0.4.0 candidate's 51 bombs there in 1000 games were all 10th-kill tries, 9 visits left with an empty bag, and 8 of
   those cheated 6:0x28's wall bomb. A room list under the route's name, not a step field: the steps are in blocks
   `d2first` shares.
-- **Waiting for the owner** (Dec 26; his question of Dec 25, `docs/owner/route-notes-261225.md`): two changes stand beside the
-  lines they replace in routes.yaml, as comments, off, with their tests (`specialist_env.rs`: `the_blue_lagoons_without_weapon_bombs_keep_the_tenth_kills`,
-  `eight_3f_is_passed_with_7_bombs_once_turned_on`). (a) No weapon bombs in the Blue Lagoons (`cap: 0` in 8:0x5e and 8:0x3e; the 10th
-  kill's stays). (b) 8:0x3f fought at 6 bombs or fewer (`below: 7`). Played with 2.0.6.0's network from its own arrivals at 8:0x5e to
-  the end, 1,600 games a way, paired by seed: (a) wins 2.0 ± 0.5 s faster and +1.3 ± 0.6 games in 100 (the wrong exits of 8:0x3e, which
-  need the hole of a weapon bomb), bombs cheated +0.02 ± 0.02 a game; (b) on top of (a) 1.05 ± 0.22 s faster, wins −0.4 ± 0.3 in 100,
-  bombs cheated +0.02 ± 0.01. Turning one on also means the pinned rules in `game_map.rs` (`a_route_names_its_bomb_rules`) and, for
-  (a), `both_blue_lagoons_play_their_budgets`.
+- 8:0x3f stays fought at 7 bombs or fewer (the owner, Dec 26: "Leave it."). Measured beside the Blue Lagoons' rule, in the same games:
+  fought at 6 or fewer a win is 1.05 ± 0.22 s faster, wins −0.4 ± 0.3 in 100, bombs cheated +0.02 ± 0.01 a game.
 
 The dungeon steps of `d3first` by what the rules make of them (step numbers of 2.0.0.7; the engine's objective as
 the scout read it every 30 frames of the golden replay, round37.md; cellars left out). **Clear**: BOMB by the
@@ -391,7 +390,7 @@ bomb wall (one bomb). **Owner's**: no weapon bomb, the wall's and the 10th kill'
 | 5 | 0x05 E→cave (128); 0x66 W→N (135); 0x24 E→N (143) | — | — | 0x66 S→W (123); 0x65 E→W (124) | — | 0x76 S→N (122); 0x64 E→cave (125); 0x06 cave→W (127); 0x05 cave→E (130); 0x06 W→cave (131); 0x64 cave→E (133); 0x65 W→E (134, its bombs a pickup < 8); 0x56 S→E (136); 0x57 W→N (137); 0x47 S→N (138); 0x37 S→N (139); 0x27 S→W (140); 0x26 E→W (141); 0x25 E→W (142); 0x14 S→triforce (144) |
 | 7 | 0x49 S→N (161); 0x1c W→N (171); 0x0d W→cave (173); 0x2a W→E (176) | 0x1b W→E (170) | — | 0x69 S→N (159); 0x19 W→E (166); 0x1a cave→E (169); 0x0c S→E (172); 0x29 cave→E (175) | — | 0x79 S→N (158); 0x59 S→N (160); 0x39 S→W (162); 0x38 E→N (163); 0x28 S→N (164); 0x18 S→E (165); 0x1a W→cave (167); 0x2b W→triforce (177) |
 | 6 | 0x58 S→N (200); 0x38 S→N (202); 0x39 N→E (205); 0x3a W→cave (206); 0x2d N→W (209); 0x1c S→N (211) | — | — | 0x28 S→E (203) | — | 0x79 S→W (197); 0x78 E→N (198); 0x68 S→N (199); 0x48 S→N (201); 0x29 W→S (204); 0x1d cave→S (208); 0x2c E→N (210); 0x0c S→triforce (212) |
-| 8 | 0x5e S→N (221); 0x3e S→E (223); 0x3c S→N (227) | 0x3f W→cave (224) | — | 0x6e S→N (220); 0x4c cave→N (226) | — | 0x7e S→N (219); 0x4e S→N (222); 0x2c S→triforce (228) |
+| 8 | 0x3c S→N (227) | 0x3f W→cave (224) | — | 0x6e S→N (220); 0x4c cave→N (226) | 0x5e S→N (221), 0x3e S→E (223): fights without a weapon bomb since 2.0.6.1 (the owner, Dec 26) | 0x7e S→N (219); 0x4e S→N (222); 0x2c S→triforce (228) |
 | 9 | 0x14 cave→E (249); 0x05 E→cave (264); 0x61 E→cave (269, plain way; round 44: the clip way, 268, clips past its Patra); 0x10 S→cave (273); 0x30 E→cave (284); 0x52 cave→N (289); 0x42 S→N (290) | 0x16 S→N (262) | 0x56 S→W (246: its key, round 39); 0x20 cave→N (272, plain way) | 0x26 N→E (252); 0x27 W→N (253); 0x17 S→N (254); 0x06 S→W (263); 0x20 cave→N (271); 0x31 S→W (283); 0x04 cave→W (286) | — | 0x76 S→N (244); 0x66 S→N (245); 0x55 E→cave (247); 0x15 W→E (250); 0x16 W→S (251); 0x07 S→cave (255); 0x07 cave→S (257, 258); 0x17 N→S (259); 0x27 N→W (260); 0x26 E→N (261); 0x63 cave→W (266); 0x62 E→W (267); 0x61 E→cave (268, clip way); 0x10 cave→S (275); 0x20 N→cave (276, 277); 0x61 cave→N (279, 280); 0x51 S→N (281); 0x41 S→N (282); 0x03 E→cave (287); 0x32 S→end (291) |
 
 A clear room becomes a crossing once its fight is over (3:0x59's Darknuts dead, a treasure taken, a shutter open):

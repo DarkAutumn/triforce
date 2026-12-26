@@ -5378,3 +5378,20 @@ The plan was written before 2.0.6.1 existed. Its official 5,000 games give the a
 "This will be 2.1.0.0 not 2.0.7.0. Adding 100% route is a major change." Before any long training: "quiesce down the work to a managable bit first", then
 one more round of optimisation: measure what is still the bottleneck in running games, and whether any other part of the game is worth turning into Rust
 instead of emulating it. It needn't be long, and "nothing worthwhile" is an answer; 10 to 25% would be "unexpected but incredible". Then his go.
+
+## 2026-12-26 — No weapon bombs in the Blue Lagoons (2.0.6.1); 8x3f stays as it is
+
+The owner's question of Dec 25 (docs/owner/route-notes-261225.md): are the bombs in Blue Lagoon 1 and 2 worth fighting 8x3f for? Measured
+with 2.0.6.0's network from its own arrivals at 8x5e, played to the end of the game, 1,600 games each way, paired by seed:
+
+| Against today | A win | Won, in 100 | Bombs cheated a game |
+|---|---|---|---|
+| no weapon bombs in 8x5e and 8x3e | 2.0 ± 0.5 s faster | +1.3 ± 0.6 | +0.02 ± 0.02 |
+| and 8x3f fought at 6 bombs or fewer, not 7 | 3.0 ± 0.4 s faster | +0.9 ± 0.6 | +0.04 ± 0.02 |
+
+The bombs save 1.2 s in the two rooms and cost more afterwards: with them kept, Patra 1 is fought in 15% of the games instead of 33%, and
+that fight takes 13 s. The wins are the wrong exit of 8x3e, which needs the hole of his own bomb.
+
+1. **No weapon bombs in the Blue Lagoons:** "Yes turn it on." It supersedes his two a room of Dec 4. In force from 2.0.6.1, whose
+   networks were trained with two; the 10th kill's bomb stays.
+2. **8x3f is still fought at 7 or fewer:** "Leave it."
